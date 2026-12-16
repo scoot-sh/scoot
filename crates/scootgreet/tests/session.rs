@@ -521,6 +521,90 @@ fn greetd_stopping_the_wrapper_stops_the_supervisor_and_cage() {
     let _ = Command::new("kill").arg(&greeter).status();
 }
 
+/// A script that died before its children asked to die with it: no login
+/// screen starts that nothing would stop.
+#[test]
+fn nothing_starts_for_a_parent_that_is_gone() {
+    let rig = Rig::new();
+    rig.script("cage", &format!("echo started >{}", rig.word("started")));
+    // Alive, and not the parent of what is started here.
+    let mut other = Command::new("sleep").arg("60").spawn().expect("sleeps");
+    let stranger = other.id().to_string();
+    let (cage, greeter) = (rig.path("cage"), rig.path("greeter"));
+    let (cage, greeter) = (
+        cage.to_str().expect("UTF-8"),
+        greeter.to_str().expect("UTF-8"),
+    );
+    let own = std::process::id().to_string();
+    for (args, status, started) in [
+        (
+            vec![
+                "session",
+                "--cage",
+                cage,
+                "--greeter",
+                greeter,
+                "--parent",
+                &stranger,
+            ],
+            1,
+            false,
+        ),
+        (vec!["run-cage", &stranger, cage, greeter], 127, false),
+        // And with the right one it does start.
+        (vec!["run-cage", &own, cage, greeter], 0, true),
+    ] {
+        let output = Command::new(BIN)
+            .args(&args)
+            .env("GREETD_SOCK", rig.greetd.path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("runs");
+        assert_eq!(output.status.code(), Some(status), "{args:?}");
+        assert_eq!(rig.path("started").exists(), started, "{args:?}");
+        assert_eq!(stderr(&output).contains("gone"), !started, "{args:?}");
+    }
+    assert!(
+        rig.greetd.request_types().is_empty(),
+        "greetd is left alone"
+    );
+    other.kill().expect("killed");
+    other.wait().expect("reaped");
+}
+
+#[test]
+fn the_wrapper_tells_the_supervisor_its_own_pid() {
+    let rig = Rig::new();
+    rig.script("scootgreet", &format!("echo \"$*\" >{}", rig.word("args")));
+    let mut chain = rig.start();
+    let pid = chain.id();
+    chain.wait().expect("exits");
+    let args = std::fs::read_to_string(rig.path("args")).expect("args");
+    assert!(
+        args.trim_end().ends_with(&format!(" --parent {pid}")),
+        "{args}"
+    );
+}
+
+#[test]
+fn the_text_login_cannot_dump_core() {
+    let rig = Rig::new();
+    rig.script(
+        "agreety",
+        &format!("{{ ulimit -Sc; ulimit -Hc; }} >{}", rig.word("core")),
+    );
+    // From a limit that is not 0 already, as far as this machine lets one.
+    let run = format!(
+        "ulimit -Sc \"$(ulimit -Hc)\"; ulimit -Sc; exec {}",
+        rig.word("scootgreet-fallback")
+    );
+    let output = Command::new("/bin/sh").args(["-c", &run]).output();
+    let before = String::from_utf8(output.expect("runs").stdout).expect("UTF-8");
+    assert_ne!(before.trim(), "0", "this machine's own hard limit is 0");
+    let seen = std::fs::read_to_string(rig.path("core")).expect("agreety ran");
+    assert_eq!(seen, "0\n0\n");
+}
+
 /// Keys typed at the login screen pass through cage and the greeter.
 #[test]
 fn cage_and_the_greeter_cannot_dump_core_or_see_a_stray_descriptor() {
@@ -559,7 +643,8 @@ fn the_text_login_runs_again_only_after_an_error() {
     }
 }
 
-/// Five starts in ten seconds and systemd leaves greetd stopped.
+/// Five starts in 30 s, with greetd's own unit, and systemd leaves greetd
+/// stopped.
 #[test]
 fn a_text_login_that_cannot_run_waits_before_it_fails() {
     for missing in [true, false] {
@@ -573,7 +658,7 @@ fn a_text_login_that_cannot_run_waits_before_it_fails() {
             .output()
             .expect("runs");
         assert_eq!(output.status.code(), Some(if missing { 127 } else { 1 }));
-        assert!(started.elapsed() >= Duration::from_secs(5));
+        assert!(started.elapsed() >= Duration::from_secs(10));
         assert!(stderr(&output).contains("Ctrl+Alt+F2"));
     }
 }

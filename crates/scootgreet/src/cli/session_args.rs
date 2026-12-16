@@ -25,6 +25,8 @@ pub struct SessionArgs {
     pub greeter: Option<PathBuf>,
     pub config: PathBuf,
     pub log: PathBuf,
+    /// The script's pid, checked against the real parent.
+    pub parent: Option<i32>,
 }
 
 /// `run-cage PARENT CAGE GREETER`: what `supervisor::stage` does with them.
@@ -39,6 +41,7 @@ pub struct StageArgs {
 /// `session`'s flags: [`Command::Session`], or [`Command::Help`] for `-h`.
 pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Command, Error> {
     let (mut cage, mut greeter, mut config, mut log) = (None, None, None, None);
+    let mut parent = None;
     while let Some(arg) = args.next() {
         let (name, attached) = match arg.split_once('=') {
             Some((name, value)) if name.starts_with("--") => (name, Some(value)),
@@ -50,6 +53,14 @@ pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Comma
             "--greeter" => (&mut greeter, "--greeter"),
             "--config" => (&mut config, "--config"),
             "--log" => (&mut log, "--log"),
+            "--parent" => {
+                let value = attached
+                    .or_else(|| args.next())
+                    .ok_or(Error::MissingValue("--parent"))?;
+                let pid = value.parse().ok().filter(|pid| *pid > 0);
+                set(&mut parent, pid.ok_or(Error::BadParent)?, "--parent")?;
+                continue;
+            }
             other if other.starts_with('-') => {
                 return Err(Error::UnknownSessionFlag(other.to_owned()));
             }
@@ -65,6 +76,7 @@ pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Comma
         greeter,
         config: config.unwrap_or_else(|| CONFIG.into()),
         log: log.unwrap_or_else(|| LOG.into()),
+        parent,
     }))
 }
 

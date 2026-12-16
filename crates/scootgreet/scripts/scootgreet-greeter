@@ -13,7 +13,7 @@ cage=@cage@
 fallback=@fallback@
 log=@log@
 
-"$scootgreet" session --cage "$cage" --log "$log" && exit 0
+"$scootgreet" session --cage "$cage" --log "$log" --parent $$ && exit 0
 status=$?
 
 # scootgreet says why itself, unless it is what failed, so its status is

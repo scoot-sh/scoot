@@ -12,7 +12,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use rustix::process::{Signal, getppid, set_parent_process_death_signal};
+use rustix::process::{Signal, set_parent_process_death_signal};
 use scoot_rt::print::warn;
 
 use crate::cli::{CAGE_STAGE, StageArgs};
@@ -54,7 +54,7 @@ pub fn run(args: &StageArgs) -> i32 {
 fn become_cage(args: &StageArgs) -> io::Result<std::convert::Infallible> {
     set_parent_process_death_signal(Some(Signal::KILL))?;
     // Died before the line above: nobody would send the signal.
-    if getppid().map(|pid| pid.as_raw_nonzero().get()) != Some(args.parent) {
+    if !super::is_parent(args.parent) {
         return Err(io::Error::other("the supervisor is gone"));
     }
     // The pipe moves off stdin to a descriptor that cage and the greeter

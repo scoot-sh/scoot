@@ -26,8 +26,10 @@ fi
 "$agreety" "$@" && exit 0
 status=$?
 
-# Not at once: systemd stops restarting a greetd that fails five times in
-# ten seconds, and then this console has no login at all.
-echo "The text login failed (status $status). Trying again in 5 seconds; Ctrl+Alt+F2 opens another console." >&2
-sleep 5
+# Not at once. greetd ends with its greeter, and systemd gives up on a
+# greetd started five times within 30 s (greetd's own unit; 10 s by
+# default, as on NixOS): this console would then have no login at all. Five
+# waits of 10 s are past either limit.
+echo "The text login failed (status $status). Trying again in 10 seconds; Ctrl+Alt+F2 opens another console." >&2
+sleep 10
 exit "$status"

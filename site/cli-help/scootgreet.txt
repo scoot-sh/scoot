@@ -5,7 +5,7 @@ Usage:
   scootgreet login --user USER [--session NAME] [--answers-fd N]
                    [--max-attempts N]
   scootgreet session [--cage PATH] [--greeter PATH] [--config FILE]
-                     [--log FILE]
+                     [--log FILE] [--parent PID]
   scootgreet --help | --version
 
 login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
@@ -38,6 +38,8 @@ Options for session (every PATH and FILE is absolute):
                      (default: /etc/scoot/greet.toml)
   --log FILE         where each failure is noted
                      (default: /var/lib/scootgreet/fallback.log)
+  --parent PID       do nothing unless PID started this; the script's own
+                     pid, so that no login screen outlives it
 
   -h, --help         this text
   -V, --version      the version

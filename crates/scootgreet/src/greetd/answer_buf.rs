@@ -50,7 +50,7 @@ impl AnswerBuf {
 
     /// The whole buffer, for the tests that read it back after a wipe.
     #[cfg(test)]
-    fn raw(&self) -> &[u8] {
+    pub fn raw(&self) -> &[u8] {
         self.bytes.as_bytes()
     }
 }

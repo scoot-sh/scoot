@@ -29,7 +29,7 @@ Usage:
   scootgreet login --user USER [--session NAME] [--answers-fd N]
                    [--max-attempts N]
   scootgreet session [--cage PATH] [--greeter PATH] [--config FILE]
-                     [--log FILE]
+                     [--log FILE] [--parent PID]
   scootgreet --help | --version
 
 login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
@@ -62,6 +62,8 @@ Options for session (every PATH and FILE is absolute):
                      (default: /etc/scoot/greet.toml)
   --log FILE         where each failure is noted
                      (default: /var/lib/scootgreet/fallback.log)
+  --parent PID       do nothing unless PID started this; the script's own
+                     pid, so that no login screen outlives it
 
   -h, --help         this text
   -V, --version      the version
@@ -118,6 +120,8 @@ pub enum Error {
     UnknownSessionFlag(String),
     /// A `session` path that is not absolute.
     NotAbsolute(&'static str),
+    /// A `--parent` that is not a pid.
+    BadParent,
     /// A word that is not a flag. Not echoed, for the same reason.
     Positional,
     /// A flag that would carry an answer on argv.
@@ -146,8 +150,10 @@ impl fmt::Display for Error {
             ),
             Self::UnknownSessionFlag(flag) => write!(
                 f,
-                "unknown flag `{flag}`; session takes --cage, --greeter, --config and --log"
+                "unknown flag `{flag}`; session takes --cage, --greeter, --config, --log and \
+                 --parent"
             ),
+            Self::BadParent => write!(f, "--parent needs a process id"),
             Self::NotAbsolute(flag) => write!(f, "{flag} needs an absolute path"),
             Self::UnknownFlag(flag) => write!(
                 f,

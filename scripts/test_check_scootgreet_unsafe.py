@@ -57,8 +57,9 @@ def gate(crate, env=ENV):
 
 def workspace(tmp):
     """A workspace holding copies of scootgreet and the crates it builds
-    on; returns the scootgreet copy. The root manifest's `[patch]` (a git
-    fork they never reach) is dropped, so the build needs no fetch."""
+    on; returns the scootgreet copy. The root manifest is whole: its
+    `[patch]` names forks scootui's dependencies resolve to, which any
+    build of scootgreet has already fetched."""
     (tmp / "crates").mkdir()
     # Fresh mtimes (`shutil.copy`, not `copy2`): every copy has the same
     # paths relative to its workspace, so cargo gives them the same build
@@ -71,9 +72,7 @@ def workspace(tmp):
     for name in BUILDS_ON:
         shutil.copytree(ROOT / "crates" / name, tmp / "crates" / name, ignore=ignore)
     shutil.copy(ROOT / "Cargo.lock", tmp / "Cargo.lock")
-    manifest = (ROOT / "Cargo.toml").read_text()
-    manifest = re.sub(r"(?ms)^\[patch\.[^\]]*\].*?(?=^\[|\Z)", "", manifest)
-    (tmp / "Cargo.toml").write_text(manifest)
+    shutil.copy(ROOT / "Cargo.toml", tmp / "Cargo.toml")
     return tmp / "crates/scootgreet"
 
 

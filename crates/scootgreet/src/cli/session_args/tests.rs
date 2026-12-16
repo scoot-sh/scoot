@@ -19,6 +19,7 @@ fn session_has_a_default_for_every_path() {
             greeter: None,
             config: "/etc/scoot/greet.toml".into(),
             log: "/var/lib/scootgreet/fallback.log".into(),
+            parent: None,
         }))
     );
 }
@@ -34,12 +35,15 @@ fn session_takes_each_path_attached_or_as_the_next_word() {
             "--config",
             "/c.toml",
             "--log=/d.log",
+            "--parent",
+            "42",
         ]),
         Ok(Command::Session(SessionArgs {
             cage: "/a/cage".into(),
             greeter: Some("/b/greeter".into()),
             config: "/c.toml".into(),
             log: "/d.log".into(),
+            parent: Some(42),
         }))
     );
     assert_eq!(run(&["session", "--help"]), Ok(Command::Help));
@@ -56,6 +60,10 @@ fn session_usage_errors() {
             &["--user", "alice"],
             Error::UnknownSessionFlag("--user".into()),
         ),
+        (&["--parent", "0"], Error::BadParent),
+        (&["--parent=hunter2"], Error::BadParent),
+        (&["--parent"], Error::MissingValue("--parent")),
+        (&["--parent=1", "--parent=2"], Error::Repeated("--parent")),
         (&["hunter2"], Error::Positional),
     ] {
         let mut full = vec!["session"];

@@ -46,7 +46,7 @@ use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::process::{Pid, PidfdFlags, Signal, kill_process_group, pidfd_open};
+use rustix::process::{Pid, PidfdFlags, Signal, getppid, kill_process_group, pidfd_open};
 
 use crate::cli::SessionArgs;
 use crate::greetd::client;
@@ -125,6 +125,12 @@ pub fn run(args: &SessionArgs, env: &Env, err: &mut impl Write) -> i32 {
     }
     // The script greetd knows by pid: when greetd stops it, this goes too.
     let _ = rustix::process::set_parent_process_death_signal(Some(Signal::TERM));
+    // Gone before the line above: nobody would send the signal, and greetd
+    // may already be starting the next one.
+    if args.parent.is_some_and(|pid| !is_parent(pid)) {
+        say.line(format_args!("the process that started this is gone"));
+        return FAILED;
+    }
     let (startup, complaint) = config::startup_timeout(&args.config);
     if let Some(why) = complaint {
         say.line(format_args!(
@@ -158,6 +164,12 @@ pub fn run(args: &SessionArgs, env: &Env, err: &mut impl Write) -> i32 {
     say.line(format_args!("{failure}; text login follows"));
     log::append(&args.log, &format!("scootgreet session: {failure}"));
     FAILED
+}
+
+/// Whether `pid` is this process's parent: false once it has died, as this
+/// process then has another.
+fn is_parent(pid: i32) -> bool {
+    getppid().map(|parent| parent.as_raw_nonzero().get()) == Some(pid)
 }
 
 /// Runs cage and the greeter until a session is accepted or the login
