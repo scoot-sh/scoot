@@ -887,6 +887,7 @@ fn an_ipc_step_on_a_shown_keyboard_cycle_idles_out() {
     // once and handed an idle deadline.
     press(&mut fixture, "Alt_L");
     tap(&mut fixture, "Tab");
+    let before = Instant::now();
     switcher(&mut fixture, SwitcherStep::Next, None);
     assert_eq!(fixture.state.switcher.cycle.origin(), Origin::Ipc);
     assert!(fixture.state.switcher.cycle.is_visible());
@@ -896,6 +897,15 @@ fn an_ipc_step_on_a_shown_keyboard_cycle_idles_out() {
         "an IPC cycle does not commit on a release"
     );
     assert!(fixture.state.switcher.timer.is_some());
+    // The step ran after `before`, so its deadline is no earlier than
+    // before + IPC_IDLE however long the step took.
+    fixture
+        .state
+        .note_switcher_timeout(before + IPC_IDLE - Duration::from_millis(1));
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "idled out before its deadline"
+    );
     fixture
         .state
         .note_switcher_timeout(Instant::now() + IPC_IDLE + Duration::from_secs(1));

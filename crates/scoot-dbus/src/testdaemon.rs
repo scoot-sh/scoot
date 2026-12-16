@@ -9,7 +9,7 @@
 //! `SCOOTBAR_REQUIRE_DBUS_DAEMON` is set, which makes that a failure (CI
 //! sets it, as the integration tests do for `scoot`).
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -241,12 +241,28 @@ pub fn until(conn: &mut Conn, mut want: impl FnMut(&Event) -> bool) -> Event {
     }
 }
 
+/// One read of at least a byte, retried when a signal interrupts it: a
+/// read on a socket with a receive timeout returns `EINTR` even when the
+/// process was only stopped and continued (signal(7)).
+fn read_some(stream: &mut impl Read, buf: &mut [u8]) -> usize {
+    loop {
+        match stream.read(buf) {
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            read => {
+                let n = read.expect("the client keeps talking during set-up");
+                assert_ne!(n, 0, "the client hung up during set-up");
+                return n;
+            }
+        }
+    }
+}
+
 /// Reads from `stream` until `want` has been read, byte by byte.
-fn read_until(stream: &mut UnixStream, want: &[u8]) {
+fn read_until(stream: &mut impl Read, want: &[u8]) {
     let mut got = Vec::new();
     let mut byte = [0u8; 1];
     while !got.ends_with(want) {
-        assert_eq!(stream.read(&mut byte).unwrap(), 1);
+        read_some(stream, &mut byte);
         got.push(byte[0]);
     }
 }
@@ -255,10 +271,15 @@ fn read_until(stream: &mut UnixStream, want: &[u8]) {
 /// names itself `:1.7`), and returns. Blocking, with a ten-second read
 /// timeout so a client that stops talking fails the test.
 pub fn serve_setup(stream: &mut UnixStream) {
-    use super::proto::{Message, Writer, frame_at};
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
+    serve_setup_on(stream);
+}
+
+/// [`serve_setup`] on any stream, for the test that interrupts its reads.
+pub(crate) fn serve_setup_on(stream: &mut (impl Read + Write)) {
+    use super::proto::{Message, Writer, frame_at};
     read_until(stream, b"AUTH EXTERNAL\r\n");
     stream.write_all(b"DATA\r\n").unwrap();
     read_until(stream, b"DATA\r\n");
@@ -270,7 +291,7 @@ pub fn serve_setup(stream: &mut UnixStream) {
         if let Ok(Some(len)) = frame_at(&staged) {
             break len;
         }
-        let n = stream.read(&mut chunk).unwrap();
+        let n = read_some(stream, &mut chunk);
         staged.extend_from_slice(&chunk[..n]);
     };
     let call = Message::parse(&staged[..len]).unwrap();

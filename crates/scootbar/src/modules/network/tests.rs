@@ -495,11 +495,38 @@ fn wait_file_until(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("{}: {e}", file.display())),
         }
-        if std::time::Instant::now() > deadline {
+        let now = std::time::Instant::now();
+        if now > deadline {
+            // Both times: a shared deadline can have passed before this
+            // wait began, so the wait's own length says little.
             return Err(format!(
-                "the child never wrote {} in {:?}",
+                "the child never wrote {} by a deadline that passed {:.1}s ago (this wait ran {:.1}s)",
                 file.display(),
-                start.elapsed()
+                (now - deadline).as_secs_f64(),
+                (now - start).as_secs_f64()
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Waits until a recorder's part file holds `want`, its output so far.
+/// Fails at once if the recording itself is there: the recorder still
+/// has output to come, so it published the file before it was whole.
+fn wait_part_within(file: &std::path::Path, want: &str, patience: Duration) -> Result<(), String> {
+    let part = part_of(file);
+    let start = std::time::Instant::now();
+    loop {
+        if file.exists() {
+            return Err(format!("{} appeared before it was whole", file.display()));
+        }
+        if std::fs::read(&part).unwrap_or_default() == want.as_bytes() {
+            return Ok(());
+        }
+        if start.elapsed() > patience {
+            return Err(format!(
+                "the child never wrote its first bytes to {}",
+                part.display()
             ));
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -551,6 +578,61 @@ fn a_wait_past_its_shared_deadline_fails_naming_the_file() {
 }
 
 #[test]
+fn a_wait_past_its_shared_deadline_says_how_long_ago_it_passed() {
+    // The wait itself runs for next to nothing: what the reader needs is
+    // how far past the shared deadline it began.
+    const LATE: Duration = Duration::from_secs(5);
+    let (_, dir, file) = record_menu("overrun");
+    let why = wait_file_until(&file, "Wimbly\n", std::time::Instant::now() - LATE)
+        .expect_err("no child wrote the file, yet the wait passed");
+    let ago: f64 = why
+        .split_once("passed ")
+        .and_then(|(_, rest)| rest.split_once("s ago"))
+        .and_then(|(secs, _)| secs.parse().ok())
+        .unwrap_or_else(|| panic!("no time since the deadline: {why}"));
+    assert!(ago >= LATE.as_secs_f64(), "{why}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_recording_published_before_it_is_whole_fails_the_partial_wait() {
+    // Whether the part file holds the first bytes, whether the recording
+    // is there already, and how the wait then ends.
+    for (partial, published, want) in [
+        (true, false, None),
+        (true, true, Some("appeared before it was whole")),
+        (false, true, Some("appeared before it was whole")),
+        (false, false, Some("never wrote its first bytes")),
+    ] {
+        let (_, dir, file) = record_menu("published");
+        if partial {
+            std::fs::write(part_of(&file), "Alp").unwrap();
+        }
+        if published {
+            std::fs::write(&file, "Alp").unwrap();
+        }
+        // Only the last case has a timeout to run out.
+        let patience = if partial || published {
+            CHILD_PATIENCE
+        } else {
+            Duration::from_millis(50)
+        };
+        let start = std::time::Instant::now();
+        let got = wait_part_within(&file, "Alp", patience);
+        let case = format!("part file {partial}, recording {published}: {got:?}");
+        match want {
+            None => assert_eq!(got, Ok(()), "{case}"),
+            Some(want) => assert!(got.is_err_and(|why| why.contains(want)), "{case}"),
+        }
+        assert!(
+            start.elapsed() < CHILD_PATIENCE / 2,
+            "{case}: ran out its patience"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[test]
 fn a_recording_still_being_written_is_not_read() {
     // The child has its first bytes and waits for the rest: nothing is
     // read until it has written them all.
@@ -566,15 +648,8 @@ fn a_recording_still_being_written_is_not_read() {
     stdin.flush().unwrap();
     // The first bytes are in the child's part file, so the check below
     // runs against a write in progress, however slow the child.
-    let part = part_of(&file);
-    let start = std::time::Instant::now();
-    while std::fs::read(&part).unwrap_or_default() != b"Alp" {
-        assert!(
-            start.elapsed() < CHILD_PATIENCE,
-            "the child never wrote its first bytes to {}",
-            part.display()
-        );
-        std::thread::sleep(Duration::from_millis(10));
+    if let Err(why) = wait_part_within(&file, "Alp", CHILD_PATIENCE) {
+        panic!("{why}");
     }
     assert!(
         wait_file_within(&file, "Alp", Duration::from_millis(100)).is_err(),
