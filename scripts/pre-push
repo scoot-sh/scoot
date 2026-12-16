@@ -27,6 +27,11 @@ files, and the steps run side by side, so a push waits seconds:
   release-plz.toml or a crate's Cargo.toml changed. Needs the v* tags.
 - A check script's own tests, when that script or its tests changed, and
   the check itself on the repository.
+- feature matrix: a reminder, never a failure, to run
+  scripts/clippy-features on each changed crate that has Cargo features.
+  It builds every feature set, minutes per crate, so the gate only names
+  the command; scootbar's matrix is about 40 builds, so leave that one to
+  CI unless the change is to its features.
 
 Exit 0 when every step passed, 1 when one failed, 2 when the gate itself
 cannot run (no merge base, a bad argument, an existing hook in the way),
@@ -76,7 +81,11 @@ SELF_TESTS = {
     "scripts/check-ci-filters.py": "scripts/test_check_ci_filters.py",
     "scripts/check-release-plz-crates": "scripts/test_check_release_plz_crates.py",
     "scripts/pre-push": "scripts/test_pre_push.py",
+    "scripts/clippy-features": "scripts/test_clippy_features.py",
 }
+
+# Crates whose feature matrix is too slow to suggest running before a push.
+SLOW_MATRIX = {"scootbar": "about 40 builds"}
 
 
 class Step:
@@ -131,14 +140,45 @@ def package_name(root, crate_dir):
         return crate_dir.rsplit("/", 1)[-1]
 
 
-def changed_crates(root, paths):
-    """Workspace packages with a changed file, fuzz crates (own workspaces) aside."""
+def changed_crate_dirs(paths):
+    """Workspace crate dirs with a changed file, fuzz crates (own workspaces) aside."""
     dirs = set()
     for path in paths:
         parts = path.split("/")
         if len(parts) > 2 and parts[0] == "crates" and parts[2] != "fuzz":
             dirs.add(f"crates/{parts[1]}")
-    return sorted(filter(None, (package_name(root, d) for d in dirs)))
+    return sorted(dirs)
+
+
+def changed_crates(root, paths):
+    """Workspace packages with a changed file, fuzz crates (own workspaces) aside."""
+    return sorted(filter(None, (package_name(root, d) for d in changed_crate_dirs(paths))))
+
+
+def has_features(root, crate_dir):
+    """Whether the crate's manifest declares a feature besides `default`."""
+    try:
+        data = tomllib.loads((root / crate_dir / "Cargo.toml").read_text())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    features = data.get("features")
+    return isinstance(features, dict) and any(f != "default" for f in features)
+
+
+def feature_matrix_reminder(names):
+    """The reminder for crates with features: run the matrix, but leave the
+    slow ones to CI."""
+    quick = [n for n in names if n not in SLOW_MATRIX]
+    lines = []
+    if quick:
+        lines.append(f"run scripts/clippy-features {' '.join(quick)} (every feature set; "
+                     "CI runs the same matrix)")
+    for name in names:
+        if name in SLOW_MATRIX:
+            lines.append(f"{name}'s matrix is slow ({SLOW_MATRIX[name]}): CI's {name} job runs it; "
+                         f"run scripts/clippy-features {name} yourself when the change touches "
+                         "its features")
+    return WARN, "\n".join(lines)
 
 
 def nix_fmt(root, files):
@@ -190,6 +230,12 @@ def plan(root, paths, title, title_is_a_guess=False):
             return run(["cargo", "fmt", "--check", *packages], root)
         label = "every crate" if every_crate else ", ".join(crates)
         steps.append(Step(f"cargo fmt ({label})", cargo_fmt))
+
+    featured = sorted(filter(None, (package_name(root, d) for d in changed_crate_dirs(paths)
+                                    if has_features(root, d))))
+    if featured:
+        steps.append(Step(f"feature matrix ({', '.join(featured)})",
+                          lambda: feature_matrix_reminder(featured)))
 
     manifests = [p for p in paths if p.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock")]
     if manifests or "scripts/check-fuzz-locks" in paths:

@@ -38,11 +38,14 @@ and names the variable that would make it a failure.
 
 Every Cargo feature is built and tested alone, with all of them and with
 none, because the module contract (`modules/tests.rs`) only checks the
-modules compiled into the build it runs in:
+modules compiled into the build it runs in. `scripts/clippy-features`
+lints every set CI lints (also `popup` beside each module), about 40
+builds; `--list` prints them, so you can run the one you changed:
 
 ```sh
-devenv shell -- cargo clippy -p scootbar --no-default-features --all-targets -- -D warnings
-devenv shell -- cargo clippy -p scootbar --no-default-features --features clock --all-targets -- -D warnings
+devenv shell -- scripts/clippy-features --list scootbar
+devenv shell -- scripts/clippy-features scootbar
+devenv shell -- cargo clippy -p scootbar --all-targets --no-default-features --features clock -- -D warnings
 devenv shell -- cargo nextest run -p scootbar --bin scootbar --all-features
 devenv shell -- cargo nextest run -p scootbar --bin scootbar --no-default-features
 devenv shell -- cargo nextest run -p scootbar --bin scootbar --no-default-features --features clock

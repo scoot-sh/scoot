@@ -90,7 +90,10 @@ the repository rules, the PR title, `nix fmt` and `cargo fmt` on what
 changed, the fuzz lockfiles, the CI path filters and release-plz's crate
 list. It does not cover the lab or actionlint. It looks only at files
 changed since `origin/main` (committed or not) and takes a few seconds.
-The full suites stay in CI.
+The full suites stay in CI. For a changed crate with Cargo features it
+prints a reminder (a `warn` line, never a failure) to run
+`scripts/clippy-features <pkg>`, which lints every feature set as CI
+does; scootbar's matrix is about 40 builds, so CI runs that one.
 
 ```sh
 scripts/pre-push                           # check this branch

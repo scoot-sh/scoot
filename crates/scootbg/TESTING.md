@@ -13,6 +13,7 @@ SCOOTBG_REQUIRE_SCOOT=1 SCOOTBG_REQUIRE_SWAY=1 \
   devenv shell -- soft-egl cargo nextest run -p scootbg -p scootbg-mem
 devenv shell -- cargo test -p scootbg -p scootbg-mem
 devenv shell -- cargo clippy -p scootbg -p scootbg-mem --all-targets -- -D warnings
+devenv shell -- scripts/clippy-features scootbg-mem   # every feature set
 devenv shell -- cargo fmt --check -p scootbg -p scootbg-mem
 ```
 

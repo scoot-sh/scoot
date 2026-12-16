@@ -126,6 +126,39 @@ class Gate(unittest.TestCase):
         self.assertIn("cargo fmt --check -p the-lib", self.calls())
         self.assertNotIn("check-fuzz-locks", " ".join(self.calls()))
 
+    def test_a_crate_with_features_gets_a_feature_matrix_reminder_and_passes(self):
+        self.change("crates/lib/Cargo.toml",
+                    '[package]\nname = "the-lib"\nversion = "0.1.0"\n\n'
+                    '[features]\ndefault = ["a"]\na = []\n')
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("warn feature matrix (the-lib)", result.stdout)
+        self.assertIn("run scripts/clippy-features the-lib", result.stdout)
+        self.assertNotIn("clippy", " ".join(self.calls()))
+
+    def test_scootbar_is_named_as_slow_and_left_to_ci(self):
+        crate = self.repo / "crates" / "scootbar"
+        (crate / "src").mkdir(parents=True)
+        (crate / "src" / "main.rs").write_text("")
+        (crate / "Cargo.toml").write_text('[package]\nname = "scootbar"\nversion = "0.1.0"\n\n'
+                                          '[features]\nclock = []\n')
+        self.change("crates/lib/Cargo.toml",
+                    '[package]\nname = "the-lib"\nversion = "0.1.0"\n\n[features]\na = []\n',
+                    subject="fix(the-lib,scootbar): change")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("run scripts/clippy-features the-lib (", result.stdout)
+        self.assertIn("scootbar's matrix is slow", result.stdout)
+        self.assertIn("CI's scootbar job runs it", result.stdout)
+
+    def test_a_crate_without_features_gets_no_reminder(self):
+        for manifest in ('[package]\nname = "the-lib"\nversion = "0.2.0"\n',
+                         '[package]\nname = "the-lib"\nversion = "0.3.0"\n\n'
+                         '[features]\ndefault = []\n'):
+            with self.subTest(manifest=manifest):
+                self.change("crates/lib/Cargo.toml", manifest)
+                self.assertNotIn("feature matrix", self.gate().stdout)
+
     def test_a_crate_whose_manifest_does_not_parse_still_goes_to_cargo_fmt(self):
         self.change("crates/lib/Cargo.toml", "[package\n")
         self.gate()
