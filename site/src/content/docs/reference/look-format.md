@@ -191,8 +191,9 @@ place in an override.
 
 `[state]` makes each interactive state a color at an alpha over the
 surface. scootbar's popups and tooltips read it, and so do scootnotify's
-cards. Without the table nothing changes. An empty table turns the ladder
-on with every default:
+cards. Without the table both draw the defaults below. What the table
+adds is the bar's own capsules: with it they carry the hairline and lit
+row too. An empty table does that with every default:
 
 ```toml title="look.toml"
 [state]

@@ -16,8 +16,10 @@ layout gap (`margin = "gap"`, see [Margins](#margins)), in three sections.
   behind its app's color dot.
 - **Center:** empty.
 - **Right, status:** network, volume, battery, Bluetooth, media and
-  brightness, then the tray, the notification [bell](./modules.md#the-bell)
-  and the clock at the far edge. Each status module shows only when it has
+  brightness, then the tray, the notification [bell](./modules.md#the-bell),
+  the clock, and the [power](./modules.md#power) button at the far edge,
+  whose menu locks, logs out, suspends, restarts or shuts down with a
+  confirm click. Each status module shows only when it has
   something to report: battery only where a battery exists, brightness only
   with a backlight, media only while a player runs, Bluetooth only while a
   device is connected (`connected-only`).
@@ -190,7 +192,7 @@ lit row inside the frame's top. A look with a [`[state]`
 table](../reference/look-format.md#state-ladder) sets all five; you can
 also set them yourself.
 
-| Key | What it paints | Default when another state key is set |
+| Key | What it paints | Default |
 | --- | --- | --- |
 | `state-hover` | a hovered (or keyboard-cursor) row | `fg` at 8 % |
 | `state-pressed` | a row while the button is held over it | `fg` at 22 % |
@@ -199,12 +201,15 @@ also set them yourself.
 | `highlight` | the lit top row | white at 6 % |
 
 Type: `#rrggbb` (opaque) or `#rrggbbaa` (alpha as the last byte, `00`
-transparent to `ff` opaque). Default: unset. Each tint is blended over
-what the popup drew under it, so the same value lifts any background.
-With none of the five set, popups draw a `dim` frame, a `dim` hovered row
-and no lit row. Setting any one turns on all five, each one left out
-taking the default above. Reload: `scootbar msg reload` applies them to
-the next popup or tooltip.
+transparent to `ff` opaque). Each tint is blended over what the popup
+drew under it, so the same value lifts any background. Popups and
+tooltips always draw the five, each one you leave out taking the default
+above, so with no settings they match scootnotify's cards. Row fills are
+rounded and inset from the frame. Reload: `scootbar msg reload` applies
+them to the next popup or tooltip.
+
+Setting any of the five also draws the bar's own [capsules](#shape-one-bar-a-capsule-per-section-or-one-capsule) with
+the hairline and lit row; with none set, the bar itself draws neither.
 
 ```toml title="bar.toml"
 [colors]

@@ -311,6 +311,10 @@ describe("scootnotify's notification center (twin of crates/scootnotify center/l
     expect(BUILTIN_PATHS.bell).toBe(path("BELL"))
     expect(BUILTIN_PATHS["bell:quiet"]).toBe(path("MOON"))
   })
+  it("draws the power module's own symbol", () => {
+    const power = readFileSync(fileURLToPath(new URL("../../crates/scootbar/src/modules/power/mod.rs", import.meta.url)), "utf8")
+    expect(BUILTIN_PATHS.power).toBe(power.match(/pub const ICON_PATH: &str = "([^"]+)";/)?.[1])
+  })
 })
 
 describe("the ring tint (twin of app_color.rs rotate_toward_hue)", () => {

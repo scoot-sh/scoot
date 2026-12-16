@@ -119,7 +119,7 @@ export function moduleView(id: string, bar: BarLook, s: Sample, networkText: boo
     case "looks":
       return { id, kind: "std", icon: DEFAULT_GLYPHS.looks, text: s.look, cls: "normal", binding: true, popup: "looks", label: "Looks" }
     case "power":
-      return { id, kind: "std", icon: icon("power.icon") ?? DEFAULT_GLYPHS.power, cls: "normal", binding: true, popup: "power", label: "Power" }
+      return { id, kind: "std", icon: icon("power.icon") ?? "power", cls: "normal", binding: true, popup: "power", label: "Power" }
     case "terminal":
       return { id, kind: "std", icon: icon("button.terminal.icon") ?? DEFAULT_GLYPHS.terminal, cls: "normal", binding: true, label: "Terminal" }
     case "browser":

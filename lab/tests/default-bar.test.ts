@@ -15,7 +15,7 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
     const bar = builtInBar()
     expect(bar.left).toEqual(["workspaces", "minimap", "window-title"])
     expect(bar.center).toEqual([])
-    expect(bar.right).toEqual(["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"])
+    expect(bar.right).toEqual(["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"])
     expect(bar.left).toEqual(file.left)
     expect(bar.right).toEqual(file.right)
     // margin = "gap": the layout gap on every side (the default 12).
