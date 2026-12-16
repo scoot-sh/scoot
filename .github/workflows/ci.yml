@@ -56,9 +56,9 @@ on:
     # full. This is a workflow-level filter, which pull_request must not use
     # (a workflow that never starts leaves a required check waiting forever;
     # see the `changes` job) but which is safe here: nothing requires a check
-    # on a push to main. It replaces asking every commit message to say
-    # `[skip ci]`, a token GitHub honors anywhere in the message, including
-    # in a body that merely mentions it. Keep it in step with the classify
+    # on a push to main. It replaces asking every commit message to carry
+    # GitHub's skip-CI token, which GitHub honors anywhere in the message,
+    # including in a body that merely mentions it. Keep it in step with the classify
     # job's `*.md | docs/* | dev/*` case.
     paths-ignore:
       - '**.md'
@@ -991,9 +991,9 @@ jobs:
       - name: The check's own tests
         run: python3 scripts/test_check_release_plz_crates.py
 
-  # The repository's mechanical rules (scripts/check-repo-rules): spelling,
-  # no names after issue numbers, one nixpkgs pin, ci-ok's needs, the pnpm
-  # deps pins' lockfile records. A few seconds of python with no build, so it
+  # The repository's mechanical rules (scripts/check-repo-rules, which
+  # lists them): spelling, no names after issue numbers, one nixpkgs pin,
+  # ci-ok's needs, the pnpm deps pins' lockfile records, and more. A few seconds of python with no build, so it
   # runs on every change. The fuzz lockfile check is here too: a stale
   # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
   # `cargo fetch --locked`. It resolves with the runner image's cargo and
@@ -1018,7 +1018,8 @@ jobs:
 
   # The squash commit's subject is the changelog entry, filed by scope: it
   # must use a commit type from CLAUDE.md and name every crate whose
-  # non-test code changes (scripts/check-pr-title). On a PR it checks the
+  # non-test code changes (scripts/check-pr-title). The same job refuses a
+  # skip-CI instruction in the PR's title, body or commits. On a PR it checks the
   # PR's current title; in the merge queue, the subject of the queued
   # commit itself, which is what lands, so a retitle after the last push
   # is still caught. Seconds of python and no build, like repo-rules, so it
@@ -1053,6 +1054,28 @@ jobs:
             git diff --name-only --no-renames HEAD^1 HEAD | scripts/check-pr-title --head-commit
           else
             git diff --name-only --no-renames HEAD^1 HEAD | scripts/check-pr-title
+          fi
+      # GitHub skips CI for a commit whose message carries a skip-CI
+      # instruction anywhere, and a squash lands the PR's title and body as
+      # the commit message: one there would reach main untested. On a PR,
+      # check the title, the body and every commit; in the queue, the
+      # queued commit itself.
+      - name: No skip-CI instruction in the PR or its commits
+        shell: bash
+        env:
+          # Untrusted input: only ever in env, never in `run:`.
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            git log -1 --format=%B HEAD | scripts/check-repo-rules --skip-ci-text
+          else
+            {
+              printf '%s\n%s\n' "$TITLE" "$BODY"
+              gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits" --jq '.[].commit.message'
+            } | scripts/check-repo-rules --skip-ci-text
           fi
 
   # The promo script (scripts/promo-shots.sh): a real run needs nix and
@@ -1180,7 +1203,7 @@ jobs:
         if: ${{ failure() && steps.build.outcome == 'failure' }}
         run: |
           if grep -q 'hash mismatch' "$RUNNER_TEMP/docs-site-build.log"; then
-            echo "::error title=Stale pnpmDeps hash::A pnpm lockfile (site/ or lab/) and its pin (nix/docs-site.nix or nix/design-lab.nix) disagree. On a Linux box run scripts/update-pnpm-deps-hash and commit the .nix file it names (see dev/pnpm-deps-hash.md)."
+            echo "::error title=Stale pnpmDeps hash::A pnpm lockfile (site/ or lab/) and its pin (nix/docs-site.nix or nix/design-lab.nix) disagree. On an x86_64 Linux box run scripts/update-pnpm-deps-hash and commit the .nix file it names (see dev/pnpm-deps-hash.md)."
           fi
 
       # The installer served at scoot.sh/install.sh, against a fake release

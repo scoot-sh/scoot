@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
   linux:
     needs: changes
+    if: needs.changes.outputs.linux == 'true'
   ci-ok:
     if: always()
     needs:
@@ -136,6 +137,16 @@ fn open_up(path: &Path) {
 }
 """
 
+CORE_TOML = """[package]
+name = "scoot-core"
+description = "Platform-independent window management state and layout for scoot"
+
+[dependencies]
+
+[dev-dependencies]
+proptest = "1"
+"""
+
 
 SITE_LOCK = "lockfileVersion: '9.0'\npackages:\n  astro@7.4.14: {}\n"
 LAB_LOCK = "lockfileVersion: '9.0'\npackages:\n  vite@8.0.0: {}\n"
@@ -159,6 +170,7 @@ def pin_file(record, pin_hash=OLD_HASH):
         f"{record_line}"
         f'    hash = "{pin_hash}";\n'
         "  };\n"
+        '  meta.platforms = [ "x86_64-linux" ];\n'
         "}\n"
     )
 
@@ -182,6 +194,8 @@ class Repo:
         self.write("lab/pnpm-lock.yaml", LAB_LOCK)
         self.write("nix/docs-site.nix", pin_file(sha256(SITE_LOCK)))
         self.write("nix/design-lab.nix", pin_file(sha256(LAB_LOCK)))
+        self.write("crates/scoot-core/Cargo.toml", CORE_TOML)
+        self.write("crates/scoot-core/src/lib.rs", "//! Layout state: no Wayland, no I/O.\npub mod layout;\n")
 
     def write(self, path, text):
         target = self.root / path
@@ -580,7 +594,7 @@ class PnpmPins(unittest.TestCase):
         self.assert_fails_with("lab/pnpm-lock.yaml")
 
 
-@unittest.skipUnless(platform.system() == "Linux", "update-pnpm-deps-hash runs only on Linux")
+@unittest.skipUnless((platform.system(), platform.machine()) == ("Linux", "x86_64"), "update-pnpm-deps-hash runs only on x86_64 Linux")
 class RePin(unittest.TestCase):
     """scripts/update-pnpm-deps-hash writes the lockfile record beside each pin."""
 
@@ -624,6 +638,371 @@ class RePin(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("left as it was", result.stderr)
         self.assertEqual(self.pins(), before)
+
+
+# Built from parts so no file here spells them: the issue key the bare-key
+# rule refuses, and GitHub's skip-CI instructions.
+ISSUE_KEY = "YAC" + "-1178"
+SKIP_INSTRUCTIONS = tuple(
+    "[" + a + " " + b + "]"
+    for a, b in (("skip", "ci"), ("ci", "skip"), ("no", "ci"), ("skip", "actions"), ("actions", "skip"))
+) + ("skip" + "-checks: true", "skip" + "-checks:true")
+
+SMITHAY_REV = "b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb"
+WAYLAND_REV = "70f81e005179463fb4d46ac68045a7f21eb5aff2"
+
+
+def fork_hash_key(repo, rev):
+    return f'"git+https://github.com/scoot-sh/{repo}?rev={rev}#{rev}" =\n  "sha256-AAAA=";\n'
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def assert_passes(self):
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        return result
+
+    def assert_fails(self, *needles):
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        for needle in needles:
+            self.assertIn(needle, result.stdout)
+        return result
+
+
+class WindowManagerWording(Case):
+    """scoot is a compositor, never a "window manager", wherever it says
+    what it is."""
+
+    def test_the_readme_calling_scoot_a_window_manager_fails(self):
+        self.repo.write("README.md", "# scoot\n\nA scrolling window manager.\n")
+        self.assert_fails("README.md:3", "compositor")
+
+    def test_the_cli_help_page_saying_window_manager_fails(self):
+        self.repo.write("docs/cli-help.md", "scoot -- a Wayland Window Manager\n")
+        self.assert_fails("docs/cli-help.md:1")
+
+    def test_a_crate_description_saying_window_manager_fails(self):
+        self.repo.write("crates/scootbar/Cargo.toml", '[package]\nname = "scootbar"\ndescription = "A bar for any Wayland window-manager"\n')
+        self.assert_fails("crates/scootbar/Cargo.toml:3")
+
+    def test_help_text_saying_window_manager_fails(self):
+        for path in ("crates/scootbar/src/help.rs", "crates/scoot/src/cli.rs", "crates/scootlock/src/main.rs", "crates/scoot/src/cli/msg.rs"):
+            with self.subTest(path=path):
+                self.repo.write(path, 'const HELP: &str = "\\\nscoot: a scrolling\nwindow manager for Wayland\n";\n')
+                self.assert_fails(f"{path}:3")
+                (self.repo.root / path).unlink()
+                subprocess.run(["git", "rm", "-q", "--cached", path], cwd=self.repo.root, check=True)
+
+    def test_scoot_core_window_management_passes(self):
+        self.repo.write("README.md", "scoot-core holds the window management state.\n")
+        self.assert_passes()
+
+    def test_an_x11_window_manager_in_a_comment_or_a_log_line_passes(self):
+        self.repo.write("crates/scoot/src/cli.rs", "// XWayland's window manager attaches at READY.\nfn a() {}\n")
+        self.repo.write("crates/scoot/src/compositor/xwayland/mod.rs", 'warn!("its window manager could not attach");\n')
+        self.repo.write("crates/scoot/src/cli/tests.rs", 'assert!(!help.contains("window manager"));\n')
+        self.assert_passes()
+
+
+class BareIssueKeys(Case):
+    """Code cites an issue by its Linear URL, never by a bare key."""
+
+    def test_a_bare_issue_key_in_code_fails(self):
+        for path in ("crates/scootnotify/src/markup/tests.rs", "lab/src/tokens/lab-ext.ts", "lab/tests/engine.test.ts", "scripts/check-x", "nix/modules/x.nix"):
+            with self.subTest(path=path):
+                self.repo.write(path, f"// {ISSUE_KEY}: CR, VT and FF end a line.\n")
+                self.assert_fails(f"{path}:1", "Linear URL")
+                (self.repo.root / path).unlink()
+                subprocess.run(["git", "rm", "-q", "--cached", path], cwd=self.repo.root, check=True)
+
+    def test_an_issue_key_inside_a_linear_url_passes(self):
+        self.repo.write("crates/scoot/src/a.rs", f"// See https://linear.app/yackey-labs/issue/{ISSUE_KEY}/line-breaks.\n")
+        self.assert_passes()
+
+    def test_a_bare_issue_key_outside_the_code_trees_passes(self):
+        self.repo.write("dev/benchmarks/notes.md", f"{ISSUE_KEY} landed.\n")
+        self.repo.write("site/src/content/docs/a.md", f"{ISSUE_KEY}\n")
+        self.assert_passes()
+
+    def test_pr_history_in_a_comment_only_warns(self):
+        self.repo.write("crates/scoot-core/src/layout.rs", "// PR #243's re-review: 142 ms at n = 1000.\n")
+        result = self.assert_passes()
+        self.assertIn("warning", result.stdout + result.stderr)
+        self.assertIn("crates/scoot-core/src/layout.rs:1", result.stdout + result.stderr)
+
+
+class CorePlatformIndependence(Case):
+    """scoot-core takes events and actions in and gives an arrangement out:
+    no dependencies, no I/O, no Wayland."""
+
+    def test_a_new_dependency_fails(self):
+        self.repo.write("crates/scoot-core/Cargo.toml", CORE_TOML.replace("[dependencies]\n", '[dependencies]\nserde = "1"\n'))
+        self.assert_fails("crates/scoot-core/Cargo.toml", "`serde`")
+
+    def test_a_platform_only_dependency_fails(self):
+        self.repo.write("crates/scoot-core/Cargo.toml", CORE_TOML + "\n[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n")
+        self.assert_fails("crates/scoot-core/Cargo.toml", "`libc`")
+
+    def test_a_dev_dependency_passes(self):
+        self.assert_passes()
+
+    def test_io_threads_processes_or_wayland_in_core_code_fail(self):
+        for line in ("use std::fs;", "let s = std::net::TcpStream::connect(a);", "use std::{collections::HashMap, process};",
+                     "std::thread::spawn(f);", "use wayland_server::Display;", "use smithay::desktop::Space;",
+                     "use ::std::fs::File;"):
+            with self.subTest(line=line):
+                self.repo.write("crates/scoot-core/src/world/io.rs", f"fn a() {{}}\n{line}\n")
+                self.assert_fails("crates/scoot-core/src/world/io.rs:2")
+
+    def test_the_same_use_in_tests_or_a_comment_passes(self):
+        self.repo.write("crates/scoot-core/src/world/tests/bench.rs", "use std::time::Instant;\nuse std::fs;\n")
+        self.repo.write("crates/scoot-core/src/layout.rs", "// No std::fs or wayland here.\npub fn a() {}\n\n#[cfg(test)]\nmod tests {\n    use std::thread;\n}\n")
+        self.assert_passes()
+
+    def test_other_std_modules_pass(self):
+        self.repo.write("crates/scoot-core/src/world/mod.rs", "use std::collections::HashMap;\nuse std::fmt;\nuse std::sync::Arc;\n")
+        self.assert_passes()
+
+
+class Forks(Case):
+    """A git dependency is one of scoot-sh's forks, recorded in dev/forks.md
+    and keyed in flake.nix's outputHashes at the same rev."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.write("Cargo.toml", f'[workspace]\nmembers = ["crates/*"]\n\n[patch.crates-io]\nwayland-backend = {{ git = "https://github.com/scoot-sh/wayland-rs", rev = "{WAYLAND_REV}" }}\n')
+        self.repo.write("crates/scoot/Cargo.toml", f"[package]\nname = \"scoot\"\n\n[target.'cfg(target_os = \"linux\")'.dependencies.smithay]\ngit = \"https://github.com/scoot-sh/smithay\"\nrev = \"{SMITHAY_REV}\"\ndefault-features = false\n")
+        self.repo.write("dev/forks.md", f"| smithay | `crates/scoot/Cargo.toml` rev `{SMITHAY_REV[:8]}` |\n| wayland-rs | rev `{WAYLAND_REV[:8]}` |\n")
+        self.flake = f'{{ inputs.nixpkgs.url = "github:NixOS/nixpkgs/{REV}"; outputHashes = {{\n' + fork_hash_key("smithay", SMITHAY_REV) + fork_hash_key("wayland-rs", WAYLAND_REV) + "}; }\n"
+        self.repo.write("flake.nix", self.flake)
+        self.repo.write("CLAUDE.md", "Forks: `dev/forks.md`.\n")
+
+    def test_forks_that_agree_pass(self):
+        self.assert_passes()
+
+    def test_a_git_dependency_outside_scoot_sh_fails(self):
+        self.repo.write("crates/scootbar/Cargo.toml", '[package]\nname = "scootbar"\n\n[dependencies]\nfoo = { git = "https://github.com/someone/foo", rev = "' + "1" * 40 + '" }\n')
+        self.assert_fails("crates/scootbar/Cargo.toml", "`foo`", "github.com/scoot-sh/")
+
+    def test_a_git_dependency_with_no_rev_fails(self):
+        self.repo.write("crates/scootbar/Cargo.toml", '[package]\nname = "scootbar"\n\n[dependencies]\nfoo = { git = "https://github.com/scoot-sh/foo", branch = "main" }\n')
+        self.assert_fails("crates/scootbar/Cargo.toml", "`foo`", "rev")
+
+    def test_a_rev_missing_from_the_forks_doc_fails(self):
+        self.repo.write("dev/forks.md", f"| smithay | rev `{SMITHAY_REV[:8]}` |\n")
+        self.assert_fails("Cargo.toml", "`wayland-backend`", "dev/forks.md")
+
+    def test_a_rev_missing_from_the_flake_output_hashes_fails(self):
+        self.repo.write("flake.nix", self.flake.replace(f"?rev={SMITHAY_REV}#{SMITHAY_REV}", f"?rev={OTHER}#{OTHER}"))
+        self.assert_fails("crates/scoot/Cargo.toml", "`smithay`", "outputHashes")
+
+
+class ConditionalCiJobs(Case):
+    """Every CI job but the three that must always run is gated by an `if:`."""
+
+    def test_a_job_with_no_if_fails(self):
+        self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", "  lint:\n    needs: changes\n    runs-on: ubuntu-latest\n  ci-ok:").replace("      - linux\n", "      - linux\n      - lint\n"))
+        self.assert_fails("`lint` has no `if:`")
+
+    def test_an_if_on_a_step_does_not_gate_the_job(self):
+        steps = "  lint:\n    needs: changes\n    steps:\n      - name: x\n        if: always()\n        run: true\n  ci-ok:"
+        self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", steps).replace("      - linux\n", "      - linux\n      - lint\n"))
+        self.assert_fails("`lint` has no `if:`")
+
+    def test_the_always_run_jobs_need_no_if(self):
+        always = "  repo-rules:\n    runs-on: ubuntu-latest\n  ci-ok:"
+        self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", always).replace("      - linux\n", "      - linux\n      - repo-rules\n"))
+        self.assert_passes()
+
+
+class SkipCiText(unittest.TestCase):
+    """`--skip-ci-text` refuses text that would stop GitHub running CI."""
+
+    def check(self, text):
+        return subprocess.run([str(SCRIPT), "--skip-ci-text"], input=text, capture_output=True, text=True)
+
+    def test_each_skip_instruction_fails(self):
+        for token in SKIP_INSTRUCTIONS + tuple(t.upper() for t in SKIP_INSTRUCTIONS):
+            with self.subTest(token=token):
+                result = self.check(f"fix(scoot): a title\n\nbody line {token} here\n")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("line 3", result.stdout)
+
+    def test_ordinary_text_passes(self):
+        for text in ("", "ci(ci): skip the nightly when nothing changed\n\n[skip] [ci] no CI change\n"):
+            with self.subTest(text=text):
+                result = self.check(text)
+                self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_no_file_here_spells_an_instruction(self):
+        for path in (SCRIPT, Path(__file__), SCRIPT.parents[1] / ".github/workflows/ci.yml"):
+            text = path.read_text().lower()
+            for token in SKIP_INSTRUCTIONS:
+                self.assertNotIn(token, text, path)
+
+    def test_ci_feeds_the_pr_title_body_and_commits_to_it_on_pull_requests(self):
+        ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
+        self.assertIn("scripts/check-repo-rules --skip-ci-text", ci)
+        at = ci.index("scripts/check-repo-rules --skip-ci-text")
+        step = ci[at - 1200:at + 400]
+        for needle in ("github.event.pull_request.title", "github.event.pull_request.body", "/commits"):
+            self.assertIn(needle, step)
+
+
+class LinkedAgentDocs(Case):
+    """Every top-level dev/*.md and every .claude/ file is reachable from
+    CLAUDE.md, dev/README.md, an agent or a skill. Claude Code lists the
+    agents and skills themselves."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.write("CLAUDE.md", "See `dev/README.md` and `dev/forks.md`. Roles: `scoot-reviewer`. The `backlog` skill.\n")
+        self.repo.write("dev/README.md", "CI's shape ([ci.md](ci.md)).\n")
+        self.repo.write("dev/forks.md", "# Forks\n")
+        self.repo.write("dev/ci.md", "# CI\n")
+        self.repo.write(".claude/agents/scoot-reviewer.md", "Review.\n")
+        self.repo.write(".claude/skills/backlog/SKILL.md", "See [queries](queries.md).\n")
+        self.repo.write(".claude/skills/backlog/queries.md", "list_issues\n")
+        self.repo.write(".claude/settings.json", "{}\n")
+
+    def test_linked_docs_pass(self):
+        self.assert_passes()
+
+    def test_an_orphan_dev_doc_fails(self):
+        self.repo.write("dev/agent-pitfalls.md", "# Pitfalls\nSee dev/agent-pitfalls.md.\n")
+        self.assert_fails("dev/agent-pitfalls.md", "linked")
+
+    def test_a_dev_doc_linked_only_from_elsewhere_fails(self):
+        self.repo.write("dev/kache.md", "# kache\n")
+        self.repo.write("site/src/content/docs/a.md", "dev/kache.md\n")
+        self.assert_fails("dev/kache.md")
+
+    def test_a_nested_dev_doc_needs_no_link(self):
+        self.repo.write("dev/benchmarks/run.md", "# A run\n")
+        self.assert_passes()
+
+    def test_an_unlinked_file_beside_a_skill_fails(self):
+        self.repo.write(".claude/skills/backlog/old-queries.md", "list_issues\n")
+        result = self.assert_fails(".claude/skills/backlog/old-queries.md")
+        self.assertNotIn("settings.json", result.stdout)
+
+    def test_a_file_linked_only_from_itself_fails(self):
+        self.repo.write(".claude/skills/backlog/notes.md", "See [notes](notes.md).\n")
+        self.assert_fails(".claude/skills/backlog/notes.md")
+
+    def test_skills_and_agents_need_no_link(self):
+        self.repo.write(".claude/skills/release/SKILL.md", "Release.\n")
+        self.repo.write(".claude/agents/scoot-implementer.md", "Implement.\n")
+        self.assert_passes()
+
+
+class CitedNamesExist(Case):
+    """Paths, skills, agents and tests that CLAUDE.md and .claude/ cite exist."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.write("scripts/smoke-test.sh", "#!/bin/sh\n")
+        self.repo.write("crates/scoot/src/config/tests.rs", "fn an_unwritable_parent_is_a_loud_refusal() {}\n")
+        self.repo.write("crates/scootbar/fuzz/Cargo.lock", "\n")
+        self.repo.write(".claude/agents/scoot-reviewer.md", "Read `CLAUDE.md`.\n")
+        self.repo.write(".claude/skills/backlog/SKILL.md", "Cite by URL.\n")
+        self.repo.write("CLAUDE.md", (
+            "Run `scripts/smoke-test.sh` and `crates/*/fuzz/Cargo.lock`, see `crates/scoot/src/`.\n"
+            "As `config::tests::an_unwritable_parent_is_a_loud_refusal` does.\n"
+            "The `backlog` skill; `scoot-reviewer`; `scoot-core`; `.claude/agents/scoot-reviewer.md`.\n"
+            "Skip `~/.cargo/git/checkouts/smithay-*/<rev>`, `/mnt/scoot`, `https://linear.app/x/y`, `.#docs-site`, `$HOME/x`.\n"
+            "```sh\ntarget/debug/scoot --headless\n```\n"
+        ))
+
+    def test_cited_names_that_exist_pass(self):
+        self.assert_passes()
+
+    def test_a_missing_path_fails(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "Run `scripts/gone.sh`.\n")
+        self.assert_fails("CLAUDE.md:8: `scripts/gone.sh`")
+
+    def test_a_missing_link_target_fails(self):
+        self.repo.write(".claude/agents/scoot-reviewer.md", "Read [the forks](../../dev/gone.md).\n")
+        self.assert_fails(".claude/agents/scoot-reviewer.md:1: `../../dev/gone.md`")
+
+    def test_a_relative_link_that_resolves_passes(self):
+        self.repo.write(".claude/agents/scoot-reviewer.md", "Read [smoke](../../scripts/smoke-test.sh).\n")
+        self.assert_passes()
+
+    def test_a_glob_that_matches_nothing_fails(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "And `crates/*/fuzz/Cargo.toml`.\n")
+        self.assert_fails("`crates/*/fuzz/Cargo.toml`")
+
+    def test_a_missing_test_fails(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "As `config::tests::a_renamed_away_test` does.\n")
+        self.assert_fails("`config::tests::a_renamed_away_test`")
+
+    def test_a_missing_skill_fails(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "The `ghost` skill covers it.\n")
+        self.assert_fails("`ghost`", "skill")
+
+    def test_a_plugin_skill_is_not_checked(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "The `yackey:factory` skill.\n")
+        self.assert_passes()
+
+    def test_a_missing_role_fails(self):
+        self.repo.write(".claude/agents/scoot-reviewer.md", "Then brief a `scoot-tester`.\n")
+        self.assert_fails(".claude/agents/scoot-reviewer.md:1: `scoot-tester`")
+
+    def test_a_path_in_a_fence_is_not_checked(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "```\nscripts/gone.sh\n```\n")
+        self.assert_passes()
+
+    def test_another_repos_path_in_the_release_skill_is_allowed(self):
+        self.repo.write(".claude/skills/release/SKILL.md", "Pins vX.Y.Z (`iso/target`, `tests/patch_consistency.py`).\n")
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "The `release` skill.\n")
+        self.assert_passes()
+
+    def test_the_same_path_elsewhere_fails(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `iso/target`.\n")
+        self.assert_fails("`iso/target`")
+
+
+class DocsBuildPlatforms(Case):
+    """The docs site and the lab build only on x86_64-linux: the pnpm deps
+    hash differs elsewhere."""
+
+    def test_both_declaring_x86_64_linux_pass(self):
+        self.assert_passes()
+
+    def test_declaring_darwin_or_no_platform_fails(self):
+        for pin, lockfile in PINS:
+            for platforms in ("  meta.platforms = lib.platforms.linux ++ lib.platforms.darwin;\n", ""):
+                with self.subTest(pin=pin, platforms=platforms):
+                    lock_text = self.repo.read(lockfile)
+                    text = pin_file(sha256(lock_text)).replace('  meta.platforms = [ "x86_64-linux" ];\n', platforms)
+                    self.repo.write(pin, text)
+                    self.assert_fails(pin, "x86_64-linux")
+                    self.repo.write(pin, pin_file(sha256(lock_text)))
+
+
+class HomePathForms(Case):
+    """The home-path rule's other spellings of a real home directory."""
+
+    def test_other_spellings_of_a_home_directory_fail(self):
+        for path in ("file://localhost/home/" + MADE_UP + "/a.png", "file:////home/" + MADE_UP + "/a",
+                     "/mnt/c/Users/" + MADE_UP + "/x", "C:\\Users\\" + MADE_UP + "\\x", "C:\\\\Users\\\\" + MADE_UP,
+                     "/data/home/" + MADE_UP + "/x", "/etc/profiles/per-user/" + MADE_UP + "/bin/fuzzel"):
+            with self.subTest(path=path):
+                self.repo.write("dev/run.log", path + "\n")
+                self.assert_fails("dev/run.log:1: a home directory")
+
+    def test_generic_and_variable_forms_pass(self):
+        self.repo.write("dev/run.log", "/etc/profiles/per-user/user/bin/fuzzel\n/etc/profiles/per-user/$user/bin\nfile://localhost/tmp/r\nC:\\Users\\user\\x\n")
+        self.assert_passes()
 
 
 if __name__ == "__main__":
