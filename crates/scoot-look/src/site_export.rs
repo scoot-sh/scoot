@@ -53,7 +53,6 @@ pub fn key_paths<T: for<'de> Deserialize<'de>>() -> Vec<String> {
     let mut trying: Option<EnumAt> = None;
     for _ in 0..MAX_ATTEMPTS {
         walk.open.borrow_mut().clear();
-        walk.met.borrow_mut().clear();
         if T::deserialize(Recorder {
             walk: &walk,
             path: String::new(),
@@ -131,7 +130,8 @@ struct Walk {
     open: RefCell<Vec<String>>,
     /// Every enum met so far.
     enums: RefCell<BTreeMap<EnumAt, Turn>>,
-    /// The enums this pass met, each before any inside its variant.
+    /// The enums each pass met, in order: an enum comes before any inside its
+    /// variant, and the last pass's come last.
     met: RefCell<Vec<EnumAt>>,
 }
 
