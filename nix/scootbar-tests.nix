@@ -561,9 +561,10 @@ let
     "profile: the power menu sits last on the right with the built-in's popup click" =
       lib.last (settingsOf profile).right == "power"
       && builtInPower.on-click == "popup"
-      && (settingsOf profile).power == {
-        on-click = "popup";
-      };
+      &&
+        (settingsOf profile).power == {
+          on-click = "popup";
+        };
     "profile with power but no popup feature: no power place and no power table" =
       !(has "power" (settingsOf profilePowerNoPopup).right)
       && !((settingsOf profilePowerNoPopup) ? power)
@@ -572,10 +573,11 @@ let
       !((settingsOf profileFeatures) ? power);
     "profile: a user's power keys sit beside the profile's, theirs winning" =
       (settingsOf profilePowerUser).power.icon == "P"
-      && (settingsOf profilePowerUser).power.lock-command == [
-        "loginctl"
-        "lock-session"
-      ]
+      &&
+        (settingsOf profilePowerUser).power.lock-command == [
+          "loginctl"
+          "lock-session"
+        ]
       && (settingsOf profilePowerUser).power.on-click == "lock"
       && !((settingsOf profilePowerUser).power ? icon-path)
       && has "power" (settingsOf profilePowerUser).right;
