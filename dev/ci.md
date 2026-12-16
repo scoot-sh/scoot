@@ -86,17 +86,19 @@ touches only an isolated client, such as `scootlaunch` or `scootnotify`,
 grows by that job's one-process step, about 2-3 min.
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
-the nightly has its own group so it cannot displace a push run.
+the nightly has its own group so it cannot displace a push run. Caches save
+only on pushes to main and dispatches on main. `nix-build.yml` owns the
+release package builds, not per-PR CI.
 
 The `pr-title` job (`scripts/check-pr-title`) runs on every PR run and in
 the merge queue, ungated like repo-rules because it is seconds of Python.
-A PR edit starts no run, so a retitle after the last push is caught in the
+GitHub squashes a one-commit PR under its commit's subject instead of the
+PR title, so on such a PR the job checks that subject too. A PR edit starts
+no run, so a retitle after the last push is caught in the
 queue, where the job checks the queued squash commit's own subject. The
 same job fails on a skip-CI instruction in the PR's title, body or commits
 (`scripts/check-repo-rules --skip-ci-text`): a squash would carry it to
-main, and GitHub would skip CI there. Caches save
-only on pushes to main and dispatches on main. `nix-build.yml` owns the
-release package builds, not per-PR CI.
+main, and GitHub would skip CI there.
 
 `packaging.yml`'s advisory check (`cargo deny check advisories`) runs
 weekly (Mondays 06:00 UTC) as well as on dependency changes. When a

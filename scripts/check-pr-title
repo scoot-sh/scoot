@@ -16,11 +16,13 @@ changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
   .claude/ -> claude), and on a scope that is neither a package nor one of
   nix, ci, docs, deps, claude and lab.
 
-The title is untrusted input, so it never comes from the command line:
+The titles are untrusted input, so they never come from the command line:
 
 - On a PR, the PR's current title from the API when PR_NUMBER and
   GITHUB_REPOSITORY are set (a re-run replays its event's old title),
-  else the TITLE environment variable.
+  else the TITLE environment variable. When PR_COMMITS is 1, the PR's
+  commit (HEAD^2, HEAD being the PR's merge commit) is checked too: GitHub
+  squashes a one-commit PR under that commit's subject, not the title.
 - With --head-commit (the merge queue), the subject of HEAD, the squash
   commit that will land, without its trailing ` (#N)`.
 
@@ -167,37 +169,45 @@ def squash_title(subject):
     return PR_SUFFIX.sub("", subject.rstrip("\n"))
 
 
-def head_subject():
+def subject_of(rev):
     return subprocess.run(
-        ["git", "log", "-1", "--format=%s", "HEAD"], check=True, capture_output=True, text=True
-    ).stdout
+        ["git", "log", "-1", "--format=%s", rev], check=True, capture_output=True, text=True
+    ).stdout.removesuffix("\n")
 
 
 def main(argv):
     args = argv[1:]
+    titles = {}  # {title: what to add when it fails}
     if args == ["--head-commit"]:
-        title = squash_title(head_subject())
+        titles[squash_title(subject_of("HEAD"))] = (
+            "this is the queued squash commit's subject: retitle the PR "
+            "(a one-commit PR takes its commit's subject instead) and queue it again"
+        )
     elif not args:
         title = current_title(os.environ, fetch_title)
+        if title is None:
+            print("::error title=PR title::TITLE is not set")
+            return 2
+        titles[title] = None
+        if os.environ.get("PR_COMMITS") == "1":
+            titles.setdefault(subject_of("HEAD^2"), (
+                "this is the subject of the PR's one commit, which the squash uses instead of "
+                "the PR title: reword the commit, or push a second one so the title is used"
+            ))
     else:
         print(__doc__, file=sys.stderr)
         return 2
-    if title is None:
-        print("::error title=PR title::TITLE is not set")
-        return 2
     paths = [line for line in sys.stdin.read().splitlines() if line]
-    errors, warnings = check(title, paths, Path.cwd())
-    print(f"title: {escape(title)}")
-    for warning in warnings:
-        print(f"::warning title=PR title::{escape(warning)}")
-    for error in errors:
-        print(f"::error title=PR title::{escape(error)}")
-    if errors and args:
-        print(
-            "::error title=PR title::this is the queued squash commit's subject: retitle the PR "
-            "(a one-commit PR takes its commit's subject instead) and queue it again"
-        )
-    return 1 if errors else 0
+    failed = False
+    for title, hint in titles.items():
+        errors, warnings = check(title, paths, Path.cwd())
+        print(f"title: {escape(title)}")
+        for warning in warnings:
+            print(f"::warning title=PR title::{escape(warning)}")
+        for error in errors + ([hint] if errors and hint else []):
+            print(f"::error title=PR title::{escape(error)}")
+        failed = failed or bool(errors)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
