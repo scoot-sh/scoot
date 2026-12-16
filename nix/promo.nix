@@ -72,7 +72,6 @@ let
       scoot.wait_for_unit("multi-user.target")
       scoot.copy_from_host(os.environ["PROMO_INPUT"], "/tmp/input.tar")
       scoot.succeed("chmod 644 /tmp/input.tar")
-      scoot.succeed("(top -b -d 2 -w 150 | awk '/^%Cpu/ || ($8 == \"R\" || $9 > 5)' > /dev/console 2>&1) &")
       try:
           scoot.succeed("runuser -l scoot -c ${shoot} 2>&1 | tee /dev/console")
       finally:

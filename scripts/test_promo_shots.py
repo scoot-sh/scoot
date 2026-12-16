@@ -181,6 +181,15 @@ class PromoShotsRefusals(unittest.TestCase):
         self.assertEqual([a for a in calls.read_text().split() if a.startswith("pinned#")],
                          [f"pinned#{name}" for name in listed])
 
+    def test_the_session_can_look_up_the_looks_fonts(self):
+        # `scoot look apply` finds a font's file with fc-match, and without
+        # it draws the bar and the terminals in some other font.
+        self.assertIn("fontconfig", (SCRIPT.parent / "promo-packages").read_text().splitlines())
+        # The note promo-shots.sh stops on, as `scoot look apply` words it.
+        note = "font files unchecked"
+        self.assertIn(note, SCRIPT.read_text())
+        self.assertIn(note, (SCRIPT.parent.parent / "crates/scootctl/src/look/apply.rs").read_text())
+
     def test_a_missing_prebuilt_app_is_named(self):
         result = self.run_script("stills", "afterglow", str(self.tmp / "out"), PROMO_APPS="/nowhere/foot")
         self.assertNotEqual(result.returncode, 0)

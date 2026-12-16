@@ -840,6 +840,8 @@ EOF
   i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || die "the private bus did not start"; pause 0.1; done
 
   scoot look apply "$LOOK" --no-toolkit >"$DIR/logs/look.log" 2>&1 || { cat "$DIR/logs/look.log"; die "look apply failed"; }
+  # Without fc-match the bar and the terminals draw some other font.
+  ! grep -F 'font files unchecked' "$DIR/logs/look.log" >&2 || die "the look's fonts were not found"
   scoot --headless --width "$W" --height "$H" --socket "$SCOOT_SOCKET" >"$DIR/logs/scoot.log" 2>&1 &
   SCOOT_PID=$!
   i=0; until scoot msg outputs >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 150 ] || die "scoot did not start (see $DIR/logs/scoot.log)"; pause 0.1; done

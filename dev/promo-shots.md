@@ -116,8 +116,10 @@ gh run download RUN_ID --dir ~/promo-ci
 ```
 
 `-f commit=SHA` sets `PROMO_COMMIT`. Add `--ref BRANCH` to shoot a branch.
-Check each clip's line in `capture.txt` (the run's log prints it): the
-runner is shared, so a clip can have hitches.
+Check each clip's line in `capture.txt` (the run's log prints it). On the
+hosted runners the stills are promo quality, but some clips are not: the
+notification, launcher and lock clips had 4 to 18 hitches, in the VM and
+out of it. Record those on a faster or quieter machine.
 
 The VM is `nix/promo.nix`, and `scripts/promo-nixos.sh` is the part that
 runs outside it. `nix flake check` evaluates the VM but does not build it.
