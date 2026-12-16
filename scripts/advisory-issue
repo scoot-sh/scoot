@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Keep one scoot-sh/scoot issue in step with the RustSec advisory check.
+
+packaging.yml's `advisory-issue` job calls this after the weekly scheduled
+(or a dispatched) `cargo deny check advisories` on main:
+
+- failure, no tracking issue open: open one listing each advisory and
+  linking the run.
+- failure, tracking issue open: rewrite its body with the current list and
+  run. A comment is added only when the set of advisories changed, so a
+  weekly repeat of the same failure adds no noise.
+- success, tracking issue open: comment with the passing run and close it.
+- success, none open: do nothing.
+
+The tracking issue is an open issue carrying LABEL whose body starts with
+MARKER. Both are required, so a human issue that only mentions an advisory,
+or that someone labels by hand, is never edited or closed.
+
+The reports are `cargo deny --format json check advisories` output (JSON
+lines; anything else on a line is skipped), one file per manifest, named
+after it with `/` as `__` (`crates__scootbar__fuzz__Cargo.toml.json`). Only
+error diagnostics count: they are what fails the check. A failure with no
+readable error (the advisory DB fetch failed, say) still opens the issue,
+which then says to read the run.
+
+GitHub is reached only through `gh api`, with GH_TOKEN from the job.
+
+    scripts/advisory-issue --outcome failure --reports DIR --run-url URL
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+LABEL = "cargo-deny-advisory"
+MARKER = "<!-- scoot:cargo-deny-advisories -->"
+TITLE = "RustSec advisory check is failing on main"
+KEYS_RE = re.compile(r"<!-- advisory-keys: (\[.*?\]) -->")
+
+
+class GhError(RuntimeError):
+    pass
+
+
+class Gh:
+    """`gh api` with a JSON body on stdin and a JSON answer on stdout."""
+
+    def api(self, method, path, body=None):
+        cmd = ["gh", "api", "--method", method, path]
+        if body is not None:
+            cmd += ["--input", "-"]
+        result = subprocess.run(
+            cmd,
+            input=None if body is None else json.dumps(body),
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            raise GhError(f"{method} {path}: {result.stderr.strip()}")
+        return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+@dataclass
+class Finding:
+    key: str
+    crate: str
+    kind: str
+    title: str
+    manifests: list
+
+
+def manifest_of(report):
+    return report.name.removesuffix(".json").replace("__", "/")
+
+
+def read_reports(directory):
+    """Every error diagnostic in the reports, one Finding per advisory."""
+    findings = {}
+    if not directory.is_dir():
+        return []
+    for report in sorted(directory.glob("*.json")):
+        manifest = manifest_of(report)
+        for line in report.read_text(errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict) or entry.get("type") != "diagnostic":
+                continue
+            fields = entry.get("fields") or {}
+            if fields.get("severity") != "error":
+                continue
+            advisory = fields.get("advisory") or {}
+            labels = fields.get("labels") or [{}]
+            span = (labels[0] or {}).get("span", "")
+            crate = " ".join(span.split()[:2])
+            message = fields.get("message", "")
+            key = advisory.get("id") or f"{fields.get('code', 'error')}: {crate}: {message}"
+            finding = findings.get(key)
+            if finding is None:
+                finding = findings[key] = Finding(
+                    key=key,
+                    crate=crate or advisory.get("package", ""),
+                    kind=fields.get("code") or advisory.get("informational") or "error",
+                    title=advisory.get("title") or message,
+                    manifests=[],
+                )
+            if manifest not in finding.manifests:
+                finding.manifests.append(manifest)
+    return sorted(findings.values(), key=lambda f: f.key)
+
+
+def plain(text):
+    """Advisory text on one line, with no mention or markup it can add."""
+    text = " ".join(str(text).split())
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("@", "@​")
+
+
+def advisory_link(key):
+    if re.fullmatch(r"RUSTSEC-\d{4}-\d{4}", key):
+        return f"[{key}](https://rustsec.org/advisories/{key})"
+    return plain(key)
+
+
+def render_body(findings, run_url):
+    lines = [
+        MARKER,
+        "The RustSec advisory check (`cargo deny check advisories`, the advisories "
+        "job in `.github/workflows/packaging.yml`) is failing on main.",
+        "",
+        f"Last failing run: {run_url}",
+        "",
+    ]
+    if findings:
+        for f in findings:
+            where = ", ".join(f"`{m}`" for m in f.manifests)
+            lines.append(f"- {advisory_link(f.key)}: {plain(f.crate)}, {plain(f.kind)}: {plain(f.title)} ({where})")
+    else:
+        lines.append("No advisory could be read from the reports (the advisory database fetch may have failed). See the run's log.")
+    lines += [
+        "",
+        "Fix it by upgrading the crate, or record an accepted risk with a reason in "
+        "`deny.toml`'s `[advisories] ignore` list. This issue closes itself when the "
+        "check passes on the next scheduled or dispatched run.",
+        f"<!-- advisory-keys: {json.dumps([f.key for f in findings])} -->",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def recorded_keys(body):
+    match = KEYS_RE.search(body or "")
+    if not match:
+        return []
+    try:
+        return json.loads(match.group(1))
+    except ValueError:
+        return []
+
+
+def tracking_issues(gh, repo):
+    issues = gh.api("GET", f"repos/{repo}/issues?state=open&labels={LABEL}&per_page=100") or []
+    found = [
+        i for i in issues
+        if "pull_request" not in i
+        and (i.get("body") or "").startswith(MARKER)
+        and any(label.get("name") == LABEL for label in i.get("labels", []))
+    ]
+    return sorted(found, key=lambda i: i["number"])
+
+
+def ensure_label(gh, repo):
+    try:
+        gh.api("POST", f"repos/{repo}/labels", {
+            "name": LABEL,
+            "color": "b60205",
+            "description": "Opened and closed by packaging.yml's RustSec advisory check",
+        })
+    except GhError as err:
+        if "HTTP 422" not in str(err):
+            raise
+
+
+def sync(gh, repo, outcome, findings, run_url):
+    if outcome not in ("success", "failure"):
+        sys.exit(f"advisory-issue: unknown outcome {outcome!r} (want success or failure)")
+    issues = tracking_issues(gh, repo)
+    if outcome == "success":
+        for issue in issues:
+            n = issue["number"]
+            gh.api("POST", f"repos/{repo}/issues/{n}/comments", {
+                "body": f"The advisory check passed in {run_url}. Closing.",
+            })
+            gh.api("PATCH", f"repos/{repo}/issues/{n}", {"state": "closed", "state_reason": "completed"})
+            print(f"closed #{n}")
+        if not issues:
+            print("check passed, no tracking issue open: nothing to do")
+        return
+    body = render_body(findings, run_url)
+    if not issues:
+        ensure_label(gh, repo)
+        issue = gh.api("POST", f"repos/{repo}/issues", {"title": TITLE, "body": body, "labels": [LABEL]})
+        print(f"opened #{issue['number']}")
+        return
+    issue = issues[0]
+    n = issue["number"]
+    before = set(recorded_keys(issue.get("body")))
+    now = {f.key for f in findings}
+    gh.api("PATCH", f"repos/{repo}/issues/{n}", {"body": body})
+    if before != now:
+        parts = []
+        if now - before:
+            parts.append("new: " + ", ".join(advisory_link(k) for k in sorted(now - before)))
+        if before - now:
+            parts.append("no longer failing: " + ", ".join(advisory_link(k) for k in sorted(before - now)))
+        gh.api("POST", f"repos/{repo}/issues/{n}/comments", {
+            "body": f"Still failing in {run_url}. The advisories changed ({'; '.join(parts)}).",
+        })
+    print(f"updated #{n}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--outcome", required=True, choices=("success", "failure"))
+    parser.add_argument("--reports", required=True, type=Path)
+    parser.add_argument("--run-url", required=True)
+    args = parser.parse_args()
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not repo:
+        sys.exit("advisory-issue: GITHUB_REPOSITORY is not set")
+    findings = read_reports(args.reports) if args.outcome == "failure" else []
+    try:
+        sync(Gh(), repo, args.outcome, findings, args.run_url)
+    except GhError as err:
+        sys.exit(f"advisory-issue: {err}")
+
+
+if __name__ == "__main__":
+    main()
