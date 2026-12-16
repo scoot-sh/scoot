@@ -28,9 +28,6 @@ on:
         description: The commit whose history the apps show (empty for the ref's own)
         type: string
         default: ''
-  # TEMPORARY, to prove `commit` in the VM; removed in the next commit.
-  push:
-    branches: [factory/YAC-1235-promo-on-nixos]
 
 permissions:
   contents: read
@@ -41,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        look: [linen]
+        look: ${{ fromJSON(inputs.look == 'afterglow' && '["afterglow"]' || inputs.look == 'linen' && '["linen"]' || '["afterglow","linen"]') }}
     # x86_64, whose hosted runners have KVM; the arm ones do not.
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -66,8 +63,8 @@ jobs:
       - name: Shoot
         env:
           LOOK: ${{ matrix.look }}
-          MODE: ${{ inputs.mode || 'stills' }}
-          PROMO_COMMIT: ${{ inputs.commit || '211a6811' }}
+          MODE: ${{ inputs.mode || 'all' }}
+          PROMO_COMMIT: ${{ inputs.commit }}
         run: |
           ./result-promo/bin/scoot-promo "$MODE" "$LOOK" "$RUNNER_TEMP/promo"
 
