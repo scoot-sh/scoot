@@ -202,7 +202,9 @@ describe("a grooves record as a scene's sun", () => {
 
 describe("the grooves docs", () => {
   it("show GROOVES_EXAMPLE as the catalog's grooves example, and the schema says how to see the grooves", () => {
-    expect(describeCatalog().programs.grooves.example).toEqual(GROOVES_EXAMPLE)
+    const grooves = describeCatalog().programs.grooves
+    expect(grooves).toBeDefined()
+    expect(grooves!.example).toEqual(GROOVES_EXAMPLE)
     const shader = (sceneJsonSchema() as { properties: { layers: { items: { oneOf: { description: string; properties: { type: { const: string } } }[] } } } }).properties.layers.items.oneOf.find((b) => b.properties.type.const === "shader")!
     expect(shader.description).toContain("give the disc about r / 4 grooves or fewer to see them (48 at r 200)")
   })
