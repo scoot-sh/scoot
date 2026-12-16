@@ -24,7 +24,7 @@ export const SCHEMES = ["dark", "light"] as const
 export type Scheme = (typeof SCHEMES)[number]
 export const TIMES = ["dawn", "day", "dusk", "night"] as const
 export type TimeOfDay = (typeof TIMES)[number]
-/** Lab-only: a season needs a hemisphere, so a location (lab/src/fidelity.ts). */
+/** Lab-only: a season needs a hemisphere, so a location (lab/src/fidelity/approximations/scene-variants.ts). */
 export const SEASONS = ["spring", "summer", "autumn", "winter"] as const
 export type Season = (typeof SEASONS)[number]
 

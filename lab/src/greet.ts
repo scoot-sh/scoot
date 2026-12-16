@@ -5,8 +5,8 @@
 // what that step shows. Pure, so the tests pin every state; the directions
 // draw the same view model and differ only in composition.
 //
-// The greeter is lab-only today (no crates/scootgreet UI yet); fidelity.ts
-// names it and every native effect it needs. The widgets are the auth
+// The greeter is lab-only today (no crates/scootgreet UI yet); fidelity/gaps/
+// greeter.ts names it and every native effect it needs. The widgets are the auth
 // kit's (src/scene/auth/: the password field and its message row, the user
 // and session pickers, the power row, the clock), the same components the
 // lock screen draws, and the text rules are the kit's too: one sanitizer

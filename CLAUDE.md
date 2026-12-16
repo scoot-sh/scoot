@@ -25,7 +25,9 @@ jobs enforce the mechanical rules; this file holds what no check can catch.
   and the popups the change touches), posted for afterglow and linen.
 - **Lab == native** (user, 2026-11-29). A design change lands in the lab
   (`lab/src`, `lab/LOOKS.md`, `lab/README.md`) and the crates in the same PR,
-  and `lab/src/fidelity.ts` names every difference left. Visual PRs post lab
+  and the lab's fidelity list names every difference left: a gap in
+  `lab/src/fidelity/gaps/`, an approximation in
+  `lab/src/fidelity/approximations/`. Visual PRs post lab
   and native previews side by side, and review checks they match.
 - **MIT.** niri (GPL-3.0) and OmniWM (GPL-2.0-only) may inspire design; never
   copy their code or assets, cursor themes included.
