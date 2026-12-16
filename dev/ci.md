@@ -90,6 +90,19 @@ the nightly has its own group so it cannot displace a push run.
 The `pr-title` job (`scripts/check-pr-title`) runs on every PR run and in
 the merge queue, ungated like repo-rules because it is seconds of Python.
 A PR edit starts no run, so a retitle after the last push is caught in the
-queue, where the job checks the queued squash commit's own subject. Caches save
+queue, where the job checks the queued squash commit's own subject. The
+same job fails on a skip-CI instruction in the PR's title, body or commits
+(`scripts/check-repo-rules --skip-ci-text`): a squash would carry it to
+main, and GitHub would skip CI there. Caches save
 only on pushes to main and dispatches on main. `nix-build.yml` owns the
 release package builds, not per-PR CI.
+
+`packaging.yml`'s advisory check (`cargo deny check advisories`) runs
+weekly (Mondays 06:00 UTC) as well as on dependency changes. When a
+scheduled or dispatched run on main fails, its `advisory-issue` job opens
+an issue labelled `cargo-deny-advisory` in scoot-sh/scoot that lists each
+advisory and links the run, or updates the one already open. The next
+scheduled or dispatched run that passes closes it. PRs and pushes only
+show the red job. The logic is `scripts/advisory-issue`; its tests
+(`scripts/test_advisory_issue.py`, run by repo-rules) use recorded
+cargo-deny output and a stubbed `gh`.

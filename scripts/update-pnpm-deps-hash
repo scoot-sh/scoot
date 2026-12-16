@@ -19,8 +19,10 @@
 # line restores the file being updated. A pin and record that are already
 # correct are left byte-for-byte as they were.
 #
-# The hash is Linux-specific (a Mac computes a different value), so this
-# refuses to run elsewhere. On a Mac, run it on the dev VM or any Linux box.
+# The hash is x86_64-linux's (aarch64 and Darwin vendor a different tree,
+# and the flake offers .#docs-site on x86_64-linux alone), so this refuses
+# to run elsewhere. Elsewhere, take the `got:` hash from CI's Docs site log
+# (dev/pnpm-deps-hash.md).
 set -eu
 
 die() {
@@ -28,8 +30,8 @@ die() {
     exit 1
 }
 
-[ "$(uname -s)" = Linux ] ||
-    die "the canonical pnpmDeps hash must be computed on Linux ($(uname -s) computes a different one); run this on the dev VM or another Linux box"
+[ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] ||
+    die "the pnpmDeps hash is x86_64-linux's ($(uname -s) $(uname -m) computes a different one); run this on an x86_64 Linux box, or take the got: hash from CI's Docs site log"
 command -v nix >/dev/null 2>&1 || die "nix not found on PATH"
 command -v sha256sum >/dev/null 2>&1 || die "sha256sum not found on PATH"
 

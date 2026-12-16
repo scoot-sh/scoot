@@ -124,7 +124,7 @@ node scripts/check-bundle.mjs dist ../looks src/looks
 ```
 
 `tests/bundle.test.ts` pins the gate on planted files. After a change to
-`pnpm-lock.yaml`, run `scripts/update-pnpm-deps-hash` (Linux) to update the
+`pnpm-lock.yaml`, run `scripts/update-pnpm-deps-hash` (x86_64 Linux) to update the
 pin in `nix/design-lab.nix`.
 
 ## What it shows

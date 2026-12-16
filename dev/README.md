@@ -5,8 +5,12 @@ Material for maintainers and reviewers, not users: how to build and test
 ([forks.md](forks.md)), measurements ([benches/](benches/benchmarks.md)),
 the scootbar and scootbg testing guides
 ([scootbar](../crates/scootbar/TESTING.md),
-[scootbg](../crates/scootbg/TESTING.md)), and how to make the promo screenshots
-and clips ([promo-shots.md](promo-shots.md)). It is never deployed, and a
+[scootbg](../crates/scootbg/TESTING.md)), how to make the promo screenshots
+and clips ([promo-shots.md](promo-shots.md)), re-pinning the docs site's
+and the lab's pnpm deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)), why
+`scootui` links libxkbcommon
+([scootui-keyboard-link.md](scootui-keyboard-link.md)), and the pitfalls
+agents have hit in this repo ([agent-pitfalls.md](agent-pitfalls.md)). It is never deployed, and a
 dev-only push starts no workflow. Planning lives in Linear (see
 `CLAUDE.md`); the user reference is the site, https://www.scoot.sh/.
 

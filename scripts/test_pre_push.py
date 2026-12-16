@@ -600,7 +600,7 @@ class PlantedViolations(unittest.TestCase):
         return result
 
     def test_the_clean_base_passes(self):
-        (self.repo / "dev" / "note.md").write_text("A note.\n")
+        (self.repo / "dev" / "benchmarks" / "note.md").write_text("A note.\n")
         commit(self.repo, "docs: a note")
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
