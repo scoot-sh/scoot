@@ -601,11 +601,12 @@ jobs:
                 # advisory-issue job): repo-rules runs its tests on every
                 # change, so a change to it alone runs nothing more.
                 scripts/advisory-issue | scripts/test_advisory_issue.py | scripts/testdata/advisory-issue/*) ;;
-                # The pre-push gate (scripts/pre-push): the repo-rules job
-                # runs its tests on every change, so a change to it alone
-                # runs nothing more. The same for the feature-matrix
-                # script's tests.
+                # The pre-push gate (scripts/pre-push) and its Claude Code
+                # hook: the repo-rules job runs their tests on every change,
+                # so a change to them alone runs nothing more. The same for
+                # the feature-matrix script's tests.
                 scripts/pre-push | scripts/test_pre_push.py | scripts/test_clippy_features.py) ;;
+                scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
                 # The feature-matrix script: the jobs that call it
                 # (scripts/check-ci-filters.py finds them).
                 scripts/clippy-features)
@@ -1072,10 +1073,10 @@ jobs:
   # seconds instead of at the fuzz step's `cargo fetch --locked`. It
   # resolves with the runner image's cargo and builds nothing. So are the
   # tests of scripts/pre-push, the local gate that runs these checks before
-  # a push, of packaging.yml's advisory tracking-issue script, which calls
-  # no network, and of scripts/clippy-features, the feature matrix (its
-  # planted-feature test runs `cargo metadata` on a scratch crate, which
-  # needs no build either).
+  # a push, and of its Claude Code hook, of packaging.yml's advisory
+  # tracking-issue script, which calls no network, and of
+  # scripts/clippy-features, the feature matrix (its planted-feature test
+  # runs `cargo metadata` on a scratch crate, which needs no build either).
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
@@ -1092,6 +1093,8 @@ jobs:
         run: python3 scripts/test_check_fuzz_locks.py
       - name: The pre-push gate's own tests
         run: python3 scripts/test_pre_push.py
+      - name: The pre-push gate's Claude Code hook tests
+        run: python3 scripts/test_pre_push_claude_hook.py
       - name: The advisory tracking-issue script's tests (gh stubbed)
         run: python3 scripts/test_advisory_issue.py
       - name: The feature-matrix script's own tests

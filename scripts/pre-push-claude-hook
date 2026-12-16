@@ -1,0 +1,24 @@
+#!/bin/sh
+# The Claude Code PreToolUse hook that runs scripts/pre-push before an
+# agent's `git push` (settings entry in dev/README.md). Most commands hold
+# no "push" and pass here without starting another process; the rest go to
+# pre-push-claude-hook.py. Exit 2 blocks the command and any other nonzero
+# exit lets it run, so only the body's own "blocked" code (20) becomes 2:
+# python3 itself exits 2 when it cannot open a script.
+IFS= read -r input # Claude Code sends one line of JSON
+case $input in
+  *"}") ;;
+  *) input=$input$(cat) ;;
+esac
+case $input in
+  *push*) ;;
+  *) exit 0 ;;
+esac
+printf '%s\n' "$input" | python3 -S "${0%/*}/pre-push-claude-hook.py"
+status=$?
+case $status in
+  0 | 1) exit "$status" ;;
+  20) exit 2 ;;
+esac
+echo "pre-push hook: push not checked: python3 exited $status" >&2
+exit 1
