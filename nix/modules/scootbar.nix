@@ -154,9 +154,9 @@ let
   # The power menu's table rides with its place: the built-in's click
   # that opens the menu (a rendered file replaces the built-in's tables
   # whole, and without it a click does nothing). The icon needs no key:
-  # with none the module draws scootbar's own power symbol, the one the
-  # built-in names, so a user's `icon` is never refused beside a second
-  # icon key the profile wrote.
+  # with none the module draws scootbar's own power symbol (the built-in
+  # names no icon key either), so a user's `icon` is never refused beside
+  # a second icon key the profile wrote.
   powerPlaced = profileOn && profileManagesBar && layoutKept "power";
   barLeft = lib.filter layoutKept barBuiltIn.left;
   barRight = lib.filter layoutKept barBuiltIn.right;

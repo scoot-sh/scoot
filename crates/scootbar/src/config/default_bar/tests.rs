@@ -87,16 +87,22 @@ fn the_power_button_sits_last_with_an_icon_and_a_click_that_opens_its_menu() {
     assert!(config.modules.power.commands.iter().all(Vec::is_empty));
 }
 
-/// The file's power icon is the module's own fallback symbol, so the
-/// design lab (which reads this file) and a bar whose `[power]` names no
-/// icon (the desktop profile's) draw the same thing.
+/// The file's `[power]` names no icon key: the module draws its own
+/// fallback symbol, which the design lab draws too. An icon key here would
+/// sit beside a look's `power.icon` (on the look allowlist) when the look
+/// merges over this default, and the bar refuses two icon keys, losing
+/// the whole look layer.
 #[cfg(feature = "power")]
 #[test]
-fn the_default_power_icon_is_the_modules_own_symbol() {
+fn the_default_power_button_names_no_icon_key_and_draws_the_modules_own_symbol() {
     let table: toml::Table = SOURCE.parse().expect("the source is TOML");
+    let power = table["power"].as_table().expect("a [power] table");
+    for key in ["icon", "icon-path", "icon-viewbox", "icon-image"] {
+        assert!(!power.contains_key(key), "[power] {key}");
+    }
     assert_eq!(
-        table["power"]["icon-path"].as_str(),
-        Some(crate::modules::power::ICON_PATH)
+        super::config().modules.power.icon,
+        crate::modules::power::symbol()
     );
 }
 

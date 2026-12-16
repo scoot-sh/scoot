@@ -15,7 +15,7 @@ export const BUILTIN_PATHS: Record<string, string> = {
   // crescent it turns into while do-not-disturb holds notifications.
   bell: "M12 3C8.9 3 6.5 5.4 6.5 8.6L6.5 13.5 4.6 16.4C4.3 16.9 4.6 17.5 5.2 17.5L18.8 17.5C19.4 17.5 19.7 16.9 19.4 16.4L17.5 13.5 17.5 8.6C17.5 5.4 15.1 3 12 3ZM9.8 18.8L14.2 18.8C14 20 13.1 20.9 12 20.9 10.9 20.9 10 20 9.8 18.8Z",
   // The power module's own symbol (power/mod.rs ICON_PATH): what it shows
-  // with no icon set, and the default bar's `power.icon-path`.
+  // with no icon set, as the default bar's [power] (which names none) does.
   power: "M17.5 5.9C20.6 8.3 21.8 12.3 20.5 15.9C19.3 19.6 15.8 22 12 22C8.2 22 4.7 19.6 3.5 15.9C2.2 12.3 3.4 8.3 6.5 5.9L7.7 7.5C5.3 9.3 4.4 12.5 5.4 15.3C6.4 18.1 9 20 12 20C15 20 17.6 18.1 18.6 15.3C19.6 12.5 18.7 9.3 16.3 7.5zM12 2C12.6 2 13 2.4 13 3L13 11C13 11.6 12.6 12 12 12C11.4 12 11 11.6 11 11L11 3C11 2.4 11.4 2 12 2z",
   "bell:quiet": "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z",
 }

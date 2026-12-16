@@ -16,7 +16,8 @@
 # and its table ignored. A look layer applies on top, as over any file.
 #
 # The icons are scootbar's own path icons (SVG path data, 24 by 24, fills
-# only), one weight, sized to the bar's text.
+# only), one weight, sized to the bar's text. The power button names none:
+# it draws the module's own symbol, so a look's `power.icon` can replace it.
 
 left = ["workspaces", "minimap", "window-title"]
 center = []
@@ -60,5 +61,4 @@ icon-path = "M12 8C9.8 8 8 9.8 8 12C8 14.2 9.8 16 12 16C14.2 16 16 14.2 16 12C16
 [bell.notifications]
 
 [power]
-icon-path = "M17.5 5.9C20.6 8.3 21.8 12.3 20.5 15.9C19.3 19.6 15.8 22 12 22C8.2 22 4.7 19.6 3.5 15.9C2.2 12.3 3.4 8.3 6.5 5.9L7.7 7.5C5.3 9.3 4.4 12.5 5.4 15.3C6.4 18.1 9 20 12 20C15 20 17.6 18.1 18.6 15.3C19.6 12.5 18.7 9.3 16.3 7.5zM12 2C12.6 2 13 2.4 13 3L13 11C13 11.6 12.6 12 12 12C11.4 12 11 11.6 11 11L11 3C11 2.4 11.4 2 12 2z"
 on-click = "popup"

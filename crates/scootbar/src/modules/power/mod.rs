@@ -78,8 +78,9 @@ pub const ID: &str = "power";
 
 /// scootbar's own power symbol (SVG path data, 24 by 24, fills only: an
 /// open ring and the bar through its gap), the icon when `[power]` names
-/// none. `default-bar.toml`'s `[power] icon-path` is this same path, so the
-/// design lab, which reads that file, draws what the bar draws.
+/// none. `default-bar.toml` names no power icon, so this is the default
+/// bar's (and the design lab draws the same path: its `BUILTIN_PATHS`).
+/// No icon key there means a look's `power.icon` never lands beside one.
 pub const ICON_PATH: &str = "M17.5 5.9C20.6 8.3 21.8 12.3 20.5 15.9C19.3 19.6 15.8 22 12 22C8.2 22 4.7 19.6 3.5 15.9C2.2 12.3 3.4 8.3 6.5 5.9L7.7 7.5C5.3 9.3 4.4 12.5 5.4 15.3C6.4 18.1 9 20 12 20C15 20 17.6 18.1 18.6 15.3C19.6 12.5 18.7 9.3 16.3 7.5zM12 2C12.6 2 13 2.4 13 3L13 11C13 11.6 12.6 12 12 12C11.4 12 11 11.6 11 11L11 3C11 2.4 11.4 2 12 2z";
 
 /// The actions a binding or an agent may name: one per row, plus the
