@@ -364,8 +364,9 @@ class RepoRules(unittest.TestCase):
         return "\n".join(RULES.check_early_grep_pipes(self.repo.root, [path]))
 
     def test_a_shell_script_is_held_to_the_grep_rule_only_under_pipefail(self):
-        pipefail = ("set -euo pipefail", "set -o pipefail", "set -e -o pipefail", "  set -Eeuo pipefail")
-        without = ("set -eu", "# set -o pipefail", "set +o pipefail", "echo pipefail")
+        pipefail = ("set -euo pipefail", "set -o pipefail", "set -e -o pipefail", "  set -Eeuo pipefail",
+                    "docker run i bash -euo pipefail -c '", "sh -o pipefail -c '")
+        without = ("set -eu", "# set -o pipefail", "set +o pipefail", "echo pipefail", "bash -eu -c '", "# bash -o pipefail -c '")
         for path, shebang in (("scripts/a.sh", ""), ("scripts/a", "#!/usr/bin/env bash\n"), ("nix/a", "#!/bin/bash\n")):
             for option in pipefail + without:
                 for line in self.EARLY + self.LATE:
@@ -379,7 +380,9 @@ class RepoRules(unittest.TestCase):
 
     def test_a_nix_build_is_held_to_the_grep_rule(self):
         for build, held in (("runCommand \"a\" { } ''", True), ("stdenv.mkDerivation { buildPhase = ''", True),
-                            ("writeShellApplication { text = ''", True), ("writeShellScript \"a\" ''", False)):
+                            ("writeShellApplication { text = ''", True), ("craneLib.buildPackage { preCheck = ''", True),
+                            ("buildRustPackage { postInstall = ''", True), ("a.overrideAttrs (old: { postPatch = ''", True),
+                            ("writeShellScript \"a\" ''", False)):
             for line in self.EARLY + self.LATE:
                 with self.subTest(build=build, line=line):
                     out = self.early_greps("nix/a.nix", f"{build}\n  {line}\n''\n")
@@ -391,7 +394,8 @@ class RepoRules(unittest.TestCase):
         (None, None, None, False),
         ("bash", None, None, True),
         ('"bash"', None, None, True),
-        ("bash  # with pipefail", None, None, True),
+        ("bash  # stops at the first failure", None, None, True),
+        ("sh  # no pipefail", None, None, False),
         ("sh", None, None, False),
         ("bash {0}", None, None, False),
         ("nix develop --command bash -euo pipefail {0}", None, None, True),
@@ -424,10 +428,21 @@ class RepoRules(unittest.TestCase):
                     self.assertEqual(bool(out), held and line in self.EARLY, out)
         for step, script, held in ((None, "set -o pipefail\na | grep -q x", True), ("bash", "cat <<E\n- a | grep -q x\nE", True),
                                    (None, "cat <<E\n- a\n  shell: bash\nE\na | grep -q x", False),
-                                   (None, "cat <<E\n- a | grep -q x\nE", False)):
+                                   (None, "cat <<E\n- a | grep -q x\nE", False),
+                                   (None, "docker run i bash -euo pipefail -c '\n  a | grep -q x'", True),
+                                   (None, "docker run i bash -eu -c '\n  a | grep -q x'", False)):
             with self.subTest(step=step, script=script):
                 out = self.early_greps(".github/workflows/other.yml", self.workflow(step, None, None, script))
                 self.assertEqual(bool(out), held, out)
+
+    def test_a_composite_action_step_is_held_to_the_grep_rule_only_under_pipefail(self):
+        for shell, held in (("bash", True), ("sh", False), ("bash -euo pipefail {0}", True)):
+            for line in self.EARLY + self.LATE:
+                with self.subTest(shell=shell, line=line):
+                    body = "".join(f"        {part}\n" for part in line.split("\n"))
+                    out = self.early_greps(".github/actions/a/action.yml", "name: a\nruns:\n  using: composite\n"
+                                           f"  steps:\n    - shell: {shell}\n      run: |\n{body}")
+                    self.assertEqual(bool(out), held and line in self.EARLY, out)
 
     def test_a_job_missing_from_ci_ok_fails(self):
         self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", "  lint:\n    needs: changes\n  ci-ok:"))
