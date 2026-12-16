@@ -524,7 +524,8 @@ exec 9<>"$S/never"
 pause() { read -r -t "$1" -u 9 || true; }
 
 # Identity: user and group `scoot` for uid 0, host `scoot`, files-only NSS.
-echo scoot >/proc/sys/kernel/hostname
+# (Not through /proc/sys, which only lets the real root write it.)
+hostname scoot
 printf 'scoot:x:0:0:scoot:%s:/bin/sh\nnobody:x:65534:65534:nobody:/:/bin/false\n' "$S/home" >"$S/passwd"
 printf 'scoot:x:0:\nnogroup:x:65534:\n' >"$S/group"
 printf 'passwd: files\ngroup: files\nhosts: files\n' >"$S/nsswitch.conf"

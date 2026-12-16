@@ -21,6 +21,7 @@ gnused
 gawk
 procps
 util-linux
+unixtools.hostname
 inter
 jetbrains-mono
 nerd-fonts.symbols-only
