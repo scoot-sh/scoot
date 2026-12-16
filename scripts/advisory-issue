@@ -120,9 +120,9 @@ def read_reports(directory):
 
 def plain(text):
     """Advisory text on one line. It cannot add a mention (@), an issue
-    cross-reference (#123), a markdown link or image ([..](..)) or HTML,
-    even behind a backslash of its own; a bare URL still autolinks, which is
-    harmless."""
+    cross-reference (#123, GH-123 or a github.com URL), a markdown link or
+    image ([..](..)) or HTML, even behind a backslash of its own. Any other
+    bare URL still autolinks, which is harmless."""
     text = " ".join(str(text).split())
     for raw, safe in (
         ("\\", "\\\\"),  # first: the escapes below add backslashes
@@ -131,7 +131,7 @@ def plain(text):
         ("@", "@\u200b"), ("#", "#\u200b"),
     ):
         text = text.replace(raw, safe)
-    return text
+    return re.sub(r"(?i)(\bgh(?=-\d)|\bgithub\.com(?=/))", "\\1\N{ZERO WIDTH SPACE}", text)
 
 
 def advisory_link(key):
@@ -211,7 +211,7 @@ def recorded_findings(body):
         return []
     try:
         entries = json.loads(match.group(1))
-    except ValueError:
+    except (ValueError, RecursionError):  # not JSON, or nested too deeply
         return []
     return [f for f in map(finding_from, entries) if f]
 
