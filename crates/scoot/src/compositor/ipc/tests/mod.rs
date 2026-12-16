@@ -327,14 +327,61 @@ fn a_waiter_is_finished_with_once_its_answer_has_gone_out() {
     );
 }
 
+/// Ends the client's side of the socket itself, not just this process's
+/// handle to it. `drop` alone is not enough in a test: while any other thread
+/// in the process is spawning a child, that child holds a copy of every fd
+/// (close-on-exec ones included) until it execs, so the peer can still be open
+/// at the moment of the next write. `cargo test` runs this file alongside
+/// tests that spawn processes; a shutdown reaches the socket through every
+/// copy.
+fn hang_up(client: UnixStream) {
+    client
+        .shutdown(std::net::Shutdown::Both)
+        .expect("shuts the peer down");
+    drop(client);
+}
+
 #[test]
 fn a_waiter_whose_peer_is_gone_is_dropped_rather_than_retried_forever() {
     let started = Instant::now();
     let (mut wait, client) = stalled(started, 10, 60_000);
-    drop(client);
+    hang_up(client);
     assert!(
         !wait.advance(started + ms(20), started),
         "a write to a closed peer has to end the waiter, whatever its timeout"
+    );
+}
+
+#[test]
+fn a_waiter_whose_peer_hung_up_is_dropped_even_while_a_copy_of_the_peer_is_open() {
+    // A copy of the client's fd -- a child it forked, or one this process is
+    // forking right now -- does not keep a hung-up peer alive.
+    let started = Instant::now();
+    let (mut wait, client) = stalled(started, 10, 60_000);
+    let _copy = client.try_clone().expect("a second fd for the peer");
+    hang_up(client);
+    assert!(
+        !wait.advance(started + ms(20), started),
+        "a write to a hung-up peer has to end the waiter, whatever its timeout"
+    );
+}
+
+#[test]
+fn a_peer_still_open_through_another_fd_is_waited_on_until_its_timeout() {
+    // Closing one fd of the client is not the client going away: another copy
+    // keeps the connection up, so this is a client that is not reading, and
+    // only its own timeout ends the waiter.
+    let started = Instant::now();
+    let (mut wait, client) = stalled(started, 10, 500);
+    let _copy = client.try_clone().expect("a second fd for the peer");
+    drop(client);
+    assert!(
+        wait.advance(started + ms(20), started),
+        "a connection still open through another fd was dropped as gone"
+    );
+    assert!(
+        !wait.advance(started + ms(520), started),
+        "no byte taken for the whole timeout must still end the waiter"
     );
 }
 
