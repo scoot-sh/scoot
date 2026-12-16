@@ -7,7 +7,7 @@ use std::os::unix::net::UnixStream;
 
 use rustix::event::PollFlags;
 
-use super::tests::{Echo, Scratch, claim, pair, read_available, service};
+use super::tests::{Echo, Scratch, claim, hang_up, pair, read_available, service};
 use super::{MAX_CONNECTIONS, Server, Status};
 
 fn ok(out: &mut Vec<u8>) {
@@ -71,7 +71,7 @@ fn a_client_that_hangs_up_while_waiting_is_closed() {
     let mut echo = Echo::default();
     client.write_all(b"later\n").unwrap();
     assert_eq!(service(&mut conn, &mut echo), Status::Keep);
-    drop(client);
+    hang_up(client);
     // What poll reports for it now, with no events asked for.
     let mut fds = [rustix::event::PollFd::new(conn.stream(), conn.interest())];
     let zero = rustix::event::Timespec {

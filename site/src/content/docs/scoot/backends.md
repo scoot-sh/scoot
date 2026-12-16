@@ -194,7 +194,7 @@ a render-only node:
 scoot --tty --gpu /dev/dri/card0 -- foot
 ```
 
-```toml
+```toml title="config.toml"
 [tty]
 gpu = "/dev/dri/card0"
 ```

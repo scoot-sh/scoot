@@ -90,7 +90,7 @@ defaults, then the file, then the flags; a reload keeps the flags over
 the file. An overview of the keys (each module's full set is on
 [Modules](./modules.md)):
 
-```toml
+```toml title="bar.toml"
 outputs = "all"       # or ["DP-1", "eDP-1"]: see Outputs
 left = ["workspaces"]
 center = ["clock"]

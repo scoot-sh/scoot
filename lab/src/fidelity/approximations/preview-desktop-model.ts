@@ -1,0 +1,6 @@
+import type { LabApproximation } from "../types"
+
+export default {
+  id: "preview-desktop-model",
+  what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused, and no window shadow: the preview leaves the look's effects.shadow off the windows, which scoot and the stage draw), and the bar's fill, radius, margins and shadow, its shape (one fill, a capsule per section, one centered capsule) and chrome (chips, separators). Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased (also for a window with no ring, which scoot cuts as a 1 px staircase: under a pixel apart at the preview's size). The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits a bake's grain: a grain of 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px (the photo wallpapers of afterglow and linen carry none).",
+} satisfies LabApproximation

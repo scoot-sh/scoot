@@ -13,7 +13,7 @@ trailing `# lab.*` comments, so each file is still a valid scoot look.
 
 Every look is designed native-first: the "scoot-native only" render is what
 ships today, and it has to stand on its own. Gap effects (listed in
-[`src/fidelity.ts`](src/fidelity.ts) with their CPU cost) are polish on top.
+[`src/fidelity/gaps/`](src/fidelity/gaps/) with their CPU cost) are polish on top.
 
 ## Judging a look
 
@@ -317,7 +317,7 @@ A look whose `look.toml` names variant files of its own
 that matches now from scootbg, by the rule the lab's tests and scootbg's
 share (`crates/scootbg/src/variant/cases.json`): every condition holds,
 the heaviest match wins (season 4, time 2, scheme 1), else the base.
-`src/fidelity.ts` (`scene-variants`) names what only the lab does.
+[`scene-variants`](src/fidelity/approximations/scene-variants.ts) names what only the lab does.
 
 ### Output shapes
 
@@ -336,7 +336,7 @@ the lab's tests, scoot-look's and scootbg's share
 (`crates/scootbg/src/aspect/cases.json`); the lab desktop picks the same
 way for its 2560x1080 output. Afterglow and linen, the two defaults, ship
 them as crops of their photos (0.1 to 0.33 MB each); a look without them
-keeps its one file, cover-cropped. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
+keeps its one file, cover-cropped. [`wallpaper-aspects`](src/fidelity/approximations/wallpaper-aspects.ts) names what differs.
 
 ## The scene library
 
@@ -410,7 +410,7 @@ per group).
 ## The greeter
 
 scootgreet's login screen, mocked in the lab before any native UI exists
-(`gap:greeter` in [`src/fidelity.ts`](src/fidelity.ts): nothing of it ships
+([`gap:greeter`](src/fidelity/gaps/greeter.ts): nothing of it ships
 yet). It follows the input-components UX brief
 (`https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf`, direction C and
 "Greeter in the same grammar"). Its widgets are the auth kit's

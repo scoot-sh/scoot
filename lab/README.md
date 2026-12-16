@@ -201,9 +201,16 @@ description and CPU cost. "scoot-native only" draws
 native effects alone, so the picture is what ships; "aspirational" (the
 default) also draws gap effects and badges each surface that uses one.
 
+Each gap is one file, `src/fidelity/gaps/<id>.ts`, and one line of
+`src/fidelity/gap-ids.ts`, which sets the order and the `GapId` type, so a
+misspelled id fails the typecheck. `gap-ids.ts` merges by union
+(`.gitattributes`): two PRs that each add a gap don't conflict, and
+`tests/fidelity-list.test.ts` fails on an id listed twice or listed with no
+file.
+
 The lab and scoot change together (`CLAUDE.md`, "Lab == native"): a
 native design decision lands in the lab's tokens and mocks in the same PR
-as the crates, and `LAB_APPROXIMATIONS` in `src/fidelity.ts` names each
+as the crates, and an entry in `src/fidelity/approximations/` names each
 place the lab draws a native effect a little differently. The shared
 tokens are pinned against their Rust sources: `tests/signature.test.ts`
 reads `crates/scoot-look/src/app_color.rs` (the app color) and the
@@ -1287,7 +1294,7 @@ machine. [Determinism](#determinism) says how that is checked.
 params' extremes under afterglow and linen and fails when a case draws no
 land or near-black land (a NaN in the lit shader renders black). In the page
 on a real GPU a layer can differ in the last bit of a float from the bake
-(`gl-layers-on-a-gpu` in [`src/fidelity.ts`](src/fidelity.ts)).
+([`gl-layers-on-a-gpu`](src/fidelity/approximations/gl-layers-on-a-gpu.ts)).
 
 #### scene3d: a lit 3D still
 
@@ -1503,8 +1510,8 @@ A styled scene needs WebGL2: it runs on the same three.js renderer as the
 WebGL layers. Without WebGL2, `lab.validateWallpaper`,
 `lab.composeWallpaper` and `lab.generateLook` refuse it with one sentence
 and nothing changes. The live SVG preview does not show the chain; the
-raster the lab paints and the baked WebP do (`style-chain-bake-only` in
-[`src/fidelity.ts`](src/fidelity.ts)). The chain's time counts toward the
+raster the lab paints and the baked WebP do
+([`style-chain-bake-only`](src/fidelity/approximations/style-chain-bake-only.ts)). The chain's time counts toward the
 2 s ceiling, and the bitmap cache key includes the chain. A spec without
 `style`, or with an empty one, keeps its hash, file name and bytes. A stage
 whose shader fails to compile in this browser fails the raster with a
@@ -2509,8 +2516,10 @@ src/agent.ts   createAgent, window.lab, the WebMCP tool list
 src/tool-ui.ts each WebMCP tool's control in the page (see "Every tool gets a control")
 src/webmcp.ts  the one WebMCP registration path and its status
 origin-trial.mjs  the published page's origin-trial tokens (WebMCP)
-src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS
-               (where the lab draws a native effect slightly differently)
+src/fidelity.ts  the fidelity gate: GAPS, NATIVE_EFFECTS, LAB_APPROXIMATIONS, gathered from
+               fidelity/: gaps/<id>.ts (one gap each: description, CPU cost), gap-ids.ts
+               (their order and the GapId type), approximations/<id>.ts (where the lab
+               draws a native effect slightly differently)
 tests/         vitest
 ```
 

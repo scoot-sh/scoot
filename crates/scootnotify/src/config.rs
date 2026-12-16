@@ -715,4 +715,6 @@ impl Config {
 }
 
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod tests;

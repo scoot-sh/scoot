@@ -442,6 +442,33 @@ jobs:
                 # Before `*.md`, which runs nothing.
                 README.md)
                   promo=true ;;
+                # The help text and config keys the site's snippet gate
+                # reads: each crate's tests pin its own copy, so an edit
+                # here runs that crate's job as well as the site's.
+                site/cli-help/scoot.txt | site/config-keys/config.toml.txt)
+                  scoot=true
+                  docs_site=true ;;
+                site/cli-help/scoot-look.txt | site/config-keys/look.toml.txt)
+                  look=true
+                  docs_site=true ;;
+                site/cli-help/scootbar.txt | site/config-keys/bar.toml.txt)
+                  scootbar=true
+                  docs_site=true ;;
+                site/cli-help/scootbg.txt)
+                  scootbg=true
+                  docs_site=true ;;
+                site/cli-help/scootnotify.txt | site/config-keys/notify.toml.txt)
+                  scootnotify=true
+                  docs_site=true ;;
+                site/cli-help/scootlaunch.txt | site/config-keys/launch.toml.txt)
+                  scootlaunch=true
+                  docs_site=true ;;
+                site/cli-help/scootlock.txt)
+                  scootlock=true
+                  docs_site=true ;;
+                site/cli-help/scootgreet.txt)
+                  scootgreet=true
+                  docs_site=true ;;
                 # Before `*.md`: the site's own pages are Markdown, and a
                 # content-only site change must still build the site.
                 site/*)
@@ -541,6 +568,10 @@ jobs:
                 # advisory-issue job): repo-rules runs its tests on every
                 # change, so a change to it alone runs nothing more.
                 scripts/advisory-issue | scripts/test_advisory_issue.py | scripts/testdata/advisory-issue/*) ;;
+                # The pre-push gate (scripts/pre-push): the repo-rules job
+                # runs its tests on every change, so a change to it alone
+                # runs nothing more.
+                scripts/pre-push | scripts/test_pre_push.py) ;;
                 # The Arch PKGBUILDs and their README: the Arch container
                 # workflow (arch.yml) owns them, so a change there alone
                 # runs nothing here.
@@ -970,7 +1001,8 @@ jobs:
   # runs on every change. The fuzz lockfile check is here too: a stale
   # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
   # `cargo fetch --locked`. It resolves with the runner image's cargo and
-  # builds nothing. So are the tests of packaging.yml's advisory
+  # builds nothing. So are the tests of scripts/pre-push, the local gate
+  # that runs these checks before a push, and of packaging.yml's advisory
   # tracking-issue script, which calls no network.
   repo-rules:
     name: repo rules
@@ -986,6 +1018,8 @@ jobs:
         run: scripts/check-fuzz-locks
       - name: The fuzz lockfile check's own tests
         run: python3 scripts/test_check_fuzz_locks.py
+      - name: The pre-push gate's own tests
+        run: python3 scripts/test_pre_push.py
       - name: The advisory tracking-issue script's tests (gh stubbed)
         run: python3 scripts/test_advisory_issue.py
 

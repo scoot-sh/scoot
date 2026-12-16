@@ -25,7 +25,9 @@ jobs enforce the mechanical rules; this file holds what no check can catch.
   and the popups the change touches), posted for afterglow and linen.
 - **Lab == native** (user, 2026-11-29). A design change lands in the lab
   (`lab/src`, `lab/LOOKS.md`, `lab/README.md`) and the crates in the same PR,
-  and `lab/src/fidelity.ts` names every difference left. Visual PRs post lab
+  and the lab's fidelity list names every difference left: a gap in
+  `lab/src/fidelity/gaps/`, an approximation in
+  `lab/src/fidelity/approximations/`. Visual PRs post lab
   and native previews side by side, and review checks they match.
 - **MIT.** niri (GPL-3.0) and OmniWM (GPL-2.0-only) may inspire design; never
   copy their code or assets, cursor themes included.
@@ -107,6 +109,7 @@ devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
 
 scootbar and scootbg: `crates/scootbar/TESTING.md`,
 `crates/scootbg/TESTING.md`.
+Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechanical checks (`dev/README.md`).
 
 - **nextest is the runner** (user, 2026-09-19). CI's gated one-process
   `cargo test` pass runs in the merge queue (for the changed packages), on
@@ -117,6 +120,8 @@ scootbar and scootbg: `crates/scootbar/TESTING.md`,
   `scoot_rt::test_support::write_executable`, never `fs::write` plus
   `set_permissions`: under one-process `cargo test`, a fork in another
   test thread keeps the write descriptor and the run fails "Text file busy".
+  `scripts/check-repo-rules` flags the pattern in test files; a function
+  whose file is never run says so with `// repo-rules: not-run`.
 - **Hardware evidence is a cache keyed by commit.** The implementer records
   exact commands, the SHA and raw output, not a summary. The reviewer checks
   the SHA first: if the code changed, redo the evidence for what it

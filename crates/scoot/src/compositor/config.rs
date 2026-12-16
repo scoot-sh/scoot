@@ -3462,6 +3462,7 @@ mod tests {
     mod ring_glow;
     mod ring_tint;
     mod scroll;
+    mod site_copy;
     mod toast;
     mod wallpaper_variants;
     mod window_edge;

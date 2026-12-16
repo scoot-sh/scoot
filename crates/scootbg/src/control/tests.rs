@@ -78,6 +78,28 @@ pub(super) fn service(conn: &mut Conn, echo: &mut Echo) -> Status {
     conn.service(PollFlags::IN, &mut scratch, echo)
 }
 
+/// Ends the client's side of the socket itself, not just this process's
+/// handle to it. `drop` alone is not enough in a test: while another thread
+/// of the test process spawns a child, that child holds a copy of every fd
+/// until it execs, so the client can still be open when the test looks. A
+/// shutdown reaches the socket through every copy.
+pub(super) fn hang_up(client: UnixStream) {
+    client
+        .shutdown(std::net::Shutdown::Both)
+        .expect("shuts the client down");
+    drop(client);
+}
+
+/// Leaves a socket file at `path` with nothing listening behind it, the way
+/// a crashed daemon does. The listener is shut down before the drop for the
+/// reason [`hang_up`] gives: a child forked meanwhile would otherwise keep it
+/// accepting connections.
+pub(super) fn stale_socket(path: &Path) {
+    let listener = UnixListener::bind(path).unwrap();
+    rustix::net::shutdown(&listener, rustix::net::Shutdown::Both).expect("shuts the listener down");
+    drop(listener);
+}
+
 pub(super) fn read_available(stream: &mut UnixStream) -> String {
     stream.set_nonblocking(true).unwrap();
     let mut all = Vec::new();
@@ -216,7 +238,7 @@ fn a_burst_of_tiny_requests_is_all_answered() {
 fn a_client_that_vanishes_is_closed() {
     let (mut conn, client) = pair();
     let mut echo = Echo::default();
-    drop(client);
+    hang_up(client);
     assert_eq!(service(&mut conn, &mut echo), Status::Close);
 }
 
@@ -225,7 +247,7 @@ fn a_reply_to_a_vanished_client_closes_without_a_panic() {
     let (mut conn, mut client) = pair();
     let mut echo = Echo::default();
     client.write_all(b"x\n").unwrap();
-    drop(client);
+    hang_up(client);
     // The read gets the line and the EOF; the reply write gets EPIPE
     // (SIGPIPE is ignored by Rust's runtime).
     let first = service(&mut conn, &mut echo);
@@ -291,7 +313,7 @@ fn a_stale_socket_is_replaced() {
     let scratch = Scratch::new("stale");
     let paths = scratch.paths();
     // A crashed daemon: the socket file is there, nothing listens.
-    drop(UnixListener::bind(&paths.socket).unwrap());
+    stale_socket(&paths.socket);
     assert!(is_socket(&paths.socket));
     assert!(UnixStream::connect(&paths.socket).is_err());
     let claim = claim(&scratch).unwrap();

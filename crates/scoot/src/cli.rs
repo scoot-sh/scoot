@@ -2231,3 +2231,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod site_copy_tests;

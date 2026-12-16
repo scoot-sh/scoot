@@ -14,6 +14,8 @@ use std::ffi::OsString;
 use std::fmt;
 
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod tests;
 
 pub const HELP: &str = "\

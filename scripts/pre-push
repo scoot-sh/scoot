@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Run the cheap, mechanical CI checks on this branch before it is pushed.
+
+    scripts/pre-push [--base REF] [--title TITLE]
+    scripts/pre-push --install-hook
+
+Each step runs only when the files it guards changed since the merge base
+with REF (default origin/main), counting uncommitted edits to tracked
+files, and the steps run side by side, so a push waits seconds:
+
+- repo rules: scripts/check-repo-rules (spelling, names, the nixpkgs pin,
+  ci-ok's needs, the pnpm deps pins). Always.
+- PR title: scripts/check-pr-title against --title or $SCOOT_PR_TITLE
+  (the title a squash merge lands), else the subject of the branch's only
+  commit. On a branch of several commits with no title given, the last
+  subject is only a guess, so a mismatch is a warning.
+- nix fmt: `nix fmt -- --check` on changed .nix files, or on all of them
+  when flake.lock changed (it pins the formatter). When nix cannot
+  evaluate the flake, nixfmt from PATH (the dev shell has the pinned one).
+- cargo fmt: `cargo fmt --check -p <package>` for each changed crate, or
+  `--all` when rustfmt.toml changed.
+- fuzz locks: scripts/check-fuzz-locks, when a Cargo.toml or Cargo.lock
+  changed.
+- CI filters: scripts/check-ci-filters.py and its tests, when ci.yml or a
+  Cargo.toml changed.
+- release-plz crates: scripts/check-release-plz-crates, when
+  release-plz.toml or a crate's Cargo.toml changed. Needs the v* tags.
+- A check script's own tests, when that script or its tests changed, and
+  the check itself on the repository.
+
+Exit 0 when every step passed, 1 when one failed, 2 when the gate itself
+cannot run (no merge base, a bad argument, an existing hook in the way),
+3 when nothing failed but a step was skipped because its tool is missing.
+A check that crashes or dies on a signal fails its step.
+
+Run by hand, the gate checks the working tree, uncommitted edits
+included. As a hook it checks what is pushed: it refuses (exit 2) a push
+from a checkout with uncommitted changes or untracked files (not
+ignored), or of a ref other than HEAD, since it would check something
+else.
+
+--install-hook installs a git pre-push hook that runs this script (in any
+worktree), on request only. The hook lets a push through on exit 3, with
+the skip notes printed. `git push --no-verify` bypasses it.
+Stdlib only; tests in scripts/test_pre_push.py.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PASS, FAIL, SKIP = 0, 1, 3
+WARN = "warn"  # reported, never in the exit code
+ZERO_SHA = "0" * 40
+
+HOOK = """#!/bin/sh
+# Installed by scripts/pre-push --install-hook; delete this file to remove it.
+top=$(git rev-parse --show-toplevel) || exit 1
+if [ -x "$top/scripts/pre-push" ]; then
+  exec "$top/scripts/pre-push" --hook
+fi
+echo "pre-push: $top has no scripts/pre-push, nothing checked" >&2
+"""
+
+# Check scripts and their tests: a change to either runs the tests.
+SELF_TESTS = {
+    "scripts/check-repo-rules": "scripts/test_check_repo_rules.py",
+    "scripts/check-pr-title": "scripts/test_check_pr_title.py",
+    "scripts/check-fuzz-locks": "scripts/test_check_fuzz_locks.py",
+    "scripts/check-ci-filters.py": "scripts/test_check_ci_filters.py",
+    "scripts/check-release-plz-crates": "scripts/test_check_release_plz_crates.py",
+    "scripts/pre-push": "scripts/test_pre_push.py",
+}
+
+
+class Step:
+    def __init__(self, name, run):
+        self.name, self.run = name, run
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+
+
+def run(cmd, root, stdin=None, env=None):
+    """(status, output) of one command: FAIL on any nonzero exit or signal."""
+    try:
+        proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, input=stdin,
+                              env=env, stdin=None if stdin is not None else subprocess.DEVNULL)
+    except OSError as err:
+        return FAIL, f"could not run {cmd[0]}: {err}"
+    output = (proc.stdout + proc.stderr).strip()
+    if proc.returncode < 0:
+        output += f"\n{cmd[0]} died on signal {-proc.returncode}"
+    return (PASS if proc.returncode == 0 else FAIL), output
+
+
+def run_all(cmds, root):
+    """Run commands in order; stop at the first failure."""
+    outputs = []
+    for cmd in cmds:
+        status, output = run(cmd, root)
+        if output:
+            outputs.append(output)
+        if status != PASS:
+            return status, "\n".join(outputs)
+    return PASS, "\n".join(outputs)
+
+
+def missing(*tools):
+    gone = [t for t in tools if shutil.which(t) is None]
+    return f"{', '.join(gone)} not found on PATH" if gone else None
+
+
+def package_name(root, crate_dir):
+    """The package's name; its directory's when the manifest does not parse
+    (cargo then fails the step on it); None for a removed crate."""
+    manifest = root / crate_dir / "Cargo.toml"
+    if not manifest.is_file():
+        return None
+    try:
+        return tomllib.loads(manifest.read_text())["package"]["name"]
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError):
+        return crate_dir.rsplit("/", 1)[-1]
+
+
+def changed_crates(root, paths):
+    """Workspace packages with a changed file, fuzz crates (own workspaces) aside."""
+    dirs = set()
+    for path in paths:
+        parts = path.split("/")
+        if len(parts) > 2 and parts[0] == "crates" and parts[2] != "fuzz":
+            dirs.add(f"crates/{parts[1]}")
+    return sorted(filter(None, (package_name(root, d) for d in dirs)))
+
+
+def nix_fmt(root, files):
+    if missing("nix") is None:
+        status, output = run(["nix", "fmt", "--", "--check", *files], root)
+        if status == PASS or any(f in output for f in files):
+            return status, output
+        note = f"nix fmt could not run the formatter:\n{output}\n"
+    else:
+        note = "nix not found on PATH; "
+    if missing("nixfmt") is None:
+        status, output = run(["nixfmt", "--check", *files], root)
+        return status, f"{note}used nixfmt from PATH ({shutil.which('nixfmt')})\n{output}".strip()
+    return SKIP, f"{note}no nixfmt on PATH either (run inside `devenv shell`)"
+
+
+def plan(root, paths, title, title_is_a_guess=False):
+    """The steps that apply to these changed paths."""
+    steps = [Step("repo rules", lambda: run(["scripts/check-repo-rules"], root))]
+    py = [sys.executable]
+
+    if title is not None:
+        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY")}
+        env["TITLE"] = title
+        def pr_title():
+            status, output = run(["scripts/check-pr-title"], root,
+                                 stdin="".join(p + "\n" for p in paths), env=env)
+            if status == FAIL and title_is_a_guess:
+                return WARN, (output + "\nthe branch has several commits, so its last subject "
+                              "may not be the PR title: pass --title or set SCOOT_PR_TITLE")
+            return status, output
+        steps.append(Step(f"PR title ({title})", pr_title))
+
+    if "flake.lock" in paths:
+        paths = paths + git(root, "ls-files", "*.nix").stdout.splitlines()
+    nix_files = sorted({p for p in paths if p.endswith(".nix") and (root / p).is_file()})
+    if nix_files:
+        steps.append(Step(f"nix fmt ({len(nix_files)} file(s))", lambda: nix_fmt(root, nix_files)))
+
+    crates = changed_crates(root, paths)
+    every_crate = any(p in ("rustfmt.toml", ".rustfmt.toml") for p in paths)
+    if crates or every_crate:
+        packages = ["--all"] if every_crate else [a for c in crates for a in ("-p", c)]
+
+        def cargo_fmt():
+            gone = missing("cargo", "rustfmt")
+            if gone:
+                return SKIP, gone
+            return run(["cargo", "fmt", "--check", *packages], root)
+        label = "every crate" if every_crate else ", ".join(crates)
+        steps.append(Step(f"cargo fmt ({label})", cargo_fmt))
+
+    manifests = [p for p in paths if p.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock")]
+    if manifests or "scripts/check-fuzz-locks" in paths:
+        def fuzz_locks():
+            gone = missing("cargo")
+            return (SKIP, gone) if gone else run(["scripts/check-fuzz-locks"], root)
+        steps.append(Step("fuzz locks", fuzz_locks))
+
+    if (".github/workflows/ci.yml" in paths or "scripts/check-ci-filters.py" in paths
+            or any(p.endswith("Cargo.toml") for p in manifests)):
+        steps.append(Step("CI filters", lambda: run_all(
+            [py + ["scripts/test_check_ci_filters.py"], py + ["scripts/check-ci-filters.py"]],
+            root)))
+
+    crate_manifest = any(p.startswith("crates/") and p.count("/") == 2 and p.endswith("/Cargo.toml")
+                         for p in paths)
+    if "release-plz.toml" in paths or crate_manifest or "scripts/check-release-plz-crates" in paths:
+        def release_plz():
+            if not git(root, "tag", "--list", "v*").stdout.strip():
+                return SKIP, "no v* tags in this clone (git fetch --tags)"
+            return run(["scripts/check-release-plz-crates"], root)
+        steps.append(Step("release-plz crates", release_plz))
+
+    for script, test in SELF_TESTS.items():
+        if (script in paths or test in paths) and (root / test).is_file():
+            steps.append(Step(f"tests: {test}", lambda t=test: run(py + [t], root)))
+    return steps
+
+
+def changed_paths(root, base):
+    """(paths changed since the merge base, the branch's subjects newest first, error)."""
+    merge_base = git(root, "merge-base", base, "HEAD")
+    if merge_base.returncode != 0:
+        return None, None, f"no merge base with {base}: {merge_base.stderr.strip()} (git fetch, or pass --base)"
+    sha = merge_base.stdout.strip()
+    diff = git(root, "diff", "--name-only", "--no-renames", sha)
+    if diff.returncode != 0:
+        return None, None, f"git diff failed: {diff.stderr.strip()}"
+    subjects = git(root, "log", "--no-merges", "--format=%s", f"{sha}..HEAD").stdout.splitlines()
+    return [p for p in diff.stdout.splitlines() if p], subjects, None
+
+
+def install_hook(root):
+    hooks = git(root, "rev-parse", "--git-path", "hooks")
+    if hooks.returncode != 0:
+        print(f"pre-push: not a git checkout: {hooks.stderr.strip()}", file=sys.stderr)
+        return 2
+    path = (root / hooks.stdout.strip()) / "pre-push"
+    if path.exists():
+        if path.read_text() == HOOK:
+            print(f"pre-push: hook already installed at {path}")
+            return 0
+        print(f"pre-push: {path} exists and is not this gate's hook; left it alone", file=sys.stderr)
+        return 2
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(HOOK)
+    path.chmod(0o755)
+    print(f"pre-push: installed {path}; delete it to remove the hook")
+    return 0
+
+
+def pushed_branches(stdin_text):
+    """(remote ref, local sha) of each ref the push updates but tags: git's
+    pre-push lines, without deletions. None when git gave none."""
+    lines = [line.split() for line in stdin_text.splitlines() if line.strip()]
+    if not lines:
+        return None
+    return [(f[2], f[1]) for f in lines
+            if len(f) == 4 and f[1] != ZERO_SHA and not f[2].startswith("refs/tags/")]
+
+
+def hook_refusal(root, branches):
+    """Why the hook cannot check this push, or None."""
+    head = git(root, "rev-parse", "HEAD").stdout.strip()
+    for ref, sha in branches or []:
+        if sha != head:
+            return (f"this push sends {ref} at {sha[:12]}, but the hook checks HEAD "
+                    f"({head[:12]}): check that branch out and push again")
+    if git(root, "status", "--porcelain", "--untracked-files=normal").stdout.strip():
+        return ("the checkout has uncommitted changes or untracked files, which the checks "
+                "would see but the push leaves out: commit them, or `git stash -u`, "
+                "then push again")
+    return None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--base", default="origin/main", help="compare against this ref (default origin/main)")
+    ap.add_argument("--title", help="the PR title to check (default $SCOOT_PR_TITLE, else the branch's commit subject)")
+    ap.add_argument("--install-hook", action="store_true", help="install the git pre-push hook")
+    ap.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exit_:
+        return 0 if exit_.code == 0 else 2
+    root = Path(args.root).resolve()
+
+    if args.install_hook:
+        return install_hook(root)
+    if args.hook:
+        branches = pushed_branches("" if sys.stdin.isatty() else sys.stdin.read())
+        if branches == []:
+            return 0  # only deletions and tags: nothing to check
+        refusal = hook_refusal(root, branches)
+        if refusal:
+            print(f"pre-push: {refusal}", file=sys.stderr)
+            print("pre-push: push with --no-verify to skip the hook", file=sys.stderr)
+            return 2
+
+    paths, subjects, error = changed_paths(root, args.base)
+    if error:
+        print(f"pre-push: {error}", file=sys.stderr)
+        if args.hook:
+            print("pre-push: push with --no-verify to skip the hook", file=sys.stderr)
+        return 2
+    title = args.title if args.title is not None else os.environ.get("SCOOT_PR_TITLE") or None
+    title_is_a_guess = False
+    if title is None and subjects:
+        title, title_is_a_guess = subjects[0], len(subjects) > 1
+    steps = plan(root, paths, title, title_is_a_guess)
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=len(steps)) as pool:
+        futures = [(step, pool.submit(timed, step)) for step in steps]
+        results = [(step, *future.result()) for step, future in futures]
+
+    worst = PASS
+    for step, (status, output), seconds in results:
+        label = {PASS: "ok  ", FAIL: "FAIL", SKIP: "skip", WARN: "warn"}[status]
+        print(f"{label} {step.name} ({seconds:.1f}s)")
+        if status != PASS and output:
+            print("     " + output.replace("\n", "\n     "))
+        if status != WARN:
+            worst = FAIL if FAIL in (worst, status) else max(worst, status)
+    dirty = git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip()
+    summary = f"pre-push: {len(paths)} changed file(s) since {args.base}, {time.monotonic() - started:.1f}s"
+    if dirty:
+        summary += "; checked the working tree, which has uncommitted changes"
+    print(summary)
+    if worst == FAIL:
+        print("pre-push: a check failed; fix it, or push with --no-verify to skip the hook")
+    if args.hook and worst == SKIP:
+        print("pre-push: pushing anyway; the skipped steps run in CI")
+        return 0
+    return worst
+
+
+def timed(step):
+    started = time.monotonic()
+    try:
+        result = step.run()
+    except Exception as err:  # a bug in a step must fail it, never pass it
+        result = (FAIL, f"the step crashed: {err!r}")
+    return result, time.monotonic() - started
+
+
+if __name__ == "__main__":
+    sys.exit(main())
