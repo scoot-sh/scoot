@@ -203,7 +203,8 @@ run_round() {
         # (`input_seat{name="scoot"}`), which made the first version of this
         # script report a socket-path-too-long failure as a seat conflict.
         # Misattributing a failure to the mechanism under test is the exact
-        # trap CLAUDE.md records from the EPERM/seat-busy incident.
+        # trap of the EPERM/seat-busy incident
+        # (https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673).
         local last why
         last=$(grep -aE '^scoot: |^error|panicked' "$log" | tail -1)
         [ -n "$last" ] || last=$(tail -1 "$log")

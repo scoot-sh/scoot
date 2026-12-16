@@ -896,8 +896,8 @@ fn ensure_flood_headroom() {
 /// driven straight against `WlBuffers` through a server-side client
 /// that never binds anything, so process-wide fd pressure cannot reach
 /// it. This is the pin that holds even on a machine whose table cannot
-/// fit the live flood above: the structural split `CLAUDE.md` names
-/// for this class (tests that do not depend on process-shared state).
+/// fit the live flood above: the structural split for this class
+/// (tests that do not depend on process-shared state).
 /// The flood keeps the integration shape -- real icon-factory wire
 /// buffers sharing the one budget -- while this test owns the count.
 #[test]

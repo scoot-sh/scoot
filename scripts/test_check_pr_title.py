@@ -41,7 +41,7 @@ class Check(unittest.TestCase):
     def check(self, title, paths):
         return mod.check(title, paths, self.root)
 
-    # A title with a type outside CLAUDE.md's list fails.
+    # A title with a type outside the list fails.
     def test_a_type_outside_the_list_fails(self):
         for bad in ("feature(scoot): x", "revert(scoot): x", "Fix(scoot): x", 'Revert "fix(scoot): x"'):
             errors, _ = self.check(bad, ["crates/scoot/src/main.rs"])

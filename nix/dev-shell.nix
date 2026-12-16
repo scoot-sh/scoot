@@ -21,7 +21,7 @@ rec {
     # The flake's formatter, for scripts/pre-push where `nix fmt` cannot
     # read the checkout (a git worktree).
     pkgs.nixfmt
-    # Part of the documented verification set (see `CLAUDE.md`).
+    # Part of the verification set (`dev/README.md`, "Verifying a change").
     pkgs.cargo-nextest
     # `scoot look install GIT-URL` spawns `git`, and scootctl's tests build
     # local repositories with it and clone them over `file://`.

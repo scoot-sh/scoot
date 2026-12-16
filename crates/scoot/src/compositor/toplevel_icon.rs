@@ -23,9 +23,9 @@
 //! correct across commits, unmaps and destruction. Mirroring it into a
 //! `HashMap<WindowId, String>` here would add a second copy that has to be
 //! invalidated on every one of those transitions -- the class of bug
-//! `CLAUDE.md`'s worked example is about -- to save a lookup on a path that
-//! runs when an agent asks for a window list, not per frame and not per
-//! event.
+//! the `scoot-reviewer` brief's anchor case is about -- to save a lookup
+//! on a path that runs when an agent asks for a window list, not per frame
+//! and not per event.
 //!
 //! # The gap this leaves
 //!
