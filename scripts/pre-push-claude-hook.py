@@ -13,18 +13,20 @@ worktree is checked by its own gate.
   stderr, which the agent sees, names the failed checks.
 - The gate passes, skips (3) or only warns: the command runs.
 - No `git push` in the command (`echo "git push"`, `git log --grep
-  push`, a commit message), `git push --no-verify`, a push that only
-  deletes branches, or a checkout with no scripts/pre-push: it runs.
-- Anything unexpected (bad JSON, a missing directory, a gate that cannot
-  run or crashes, gates that take over SCOOT_PRE_PUSH_HOOK_TIMEOUT seconds
-  together, default 240, or a bug here): it runs, and stderr says why the
-  push was not checked.
+  push`, a commit message), `git push --no-verify`, a push of only tags or
+  branch deletions, or a checkout with no scripts/pre-push: it runs.
+- The push sends a ref that is not what is checked out, or anything
+  unexpected happens (bad JSON, a missing directory, a gate that cannot run
+  or crashes, gates that take over SCOOT_PRE_PUSH_HOOK_TIMEOUT seconds
+  together, default 240, or a bug here): it runs, and stderr says what was
+  not checked.
 
 The hook runs before the whole command, so it sees the checkout as it is
-then. For a `git commit -m ... && git push` it tells the gate the subject
-to come (--next-subject). It reads the command's text, not the shell's
-mind: a push inside double quotes (`out="$(git push)"`), a script, a git
-alias or a heredoc fed to a shell is not seen.
+then. For a `git add -A && git commit -m ... && git push` it tells the gate
+the files and the subject to come (--new-files, --next-subject). It reads
+the command's text, not the shell's mind: a push inside double quotes
+(`out="$(git push)"`), a script, a git alias or a heredoc fed to a shell is
+not seen.
 
 Stdlib only; tests in scripts/test_pre_push_claude_hook.py.
 """
@@ -44,6 +46,11 @@ RUNNERS = {"env": {"-u", "-C"}, "command": set(), "exec": {"-a"}, "nohup": set()
 SHELLS = {"sh", "bash", "dash", "zsh"}
 # git's global options that take the next word as their value.
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+PUSH_VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+# Substitutions whose value the hook knows: the checkout, and what is on it.
+KNOWN = {"$(git rev-parse --show-toplevel)": ".", "$(git branch --show-current)": "HEAD",
+         "$(git rev-parse --abbrev-ref HEAD)": "HEAD"}
+MESSAGE_HEREDOC = re.compile(r"\$\(cat <<(-?)[ \t]*(['\"]?)(\w+)\2[ \t]*\n")
 OPERATORS, REDIRECTS = set(";&|()\n"), set("<>")
 
 
@@ -72,7 +79,7 @@ def after_heredocs(text, start, pending):
 def code_only(text):
     """The command without what the shell does not run: comments, heredoc
     bodies and escaped newlines. Quoted text, such as a message made with
-    `-m "$(cat <<'EOF' ...)"`, is left whole."""
+    `-m "$(cat <<'EOF' ...)"`, is left whole, its own quotes escaped."""
     out, quote, pending, i = [], None, [], 0
     while i < len(text):
         c = text[i]
@@ -82,6 +89,11 @@ def code_only(text):
             if text[i + 1:i + 2] != "\n":
                 out.append(text[i:i + 2])
             i += 2
+            continue
+        elif quote == '"' and (heredoc := MESSAGE_HEREDOC.match(text, i)):
+            end = after_heredocs(text, heredoc.end(), [(heredoc[3], heredoc[1])])
+            out.append(heredoc[0].replace('"', "") + re.sub(r'(["\\])', r"\\\1", text[heredoc.end():end]))
+            i = max(end, heredoc.end())
             continue
         elif quote == '"':
             quote = None if c == '"' else quote
@@ -113,7 +125,9 @@ def code_only(text):
 def shell_words(command):
     """Words and runs of operator characters, in order."""
     import shlex
-    text = code_only(command.replace("$(git rev-parse --show-toplevel)", "."))
+    for substitution, value in KNOWN.items():
+        command = command.replace(substitution, value)
+    text = code_only(command)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n<>")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -180,13 +194,92 @@ def git_call(argv):
     return (dirs, argv[i], argv[i + 1:]) if i < len(argv) else None
 
 
-def only_deletes(args):
-    """Whether a push only deletes remote branches, which the gate has no
-    say in (the git hook lets those through too)."""
-    if "--delete" in args or "-d" in args:
-        return True
-    refspecs = [a for a in args if not a.startswith("-")][1:]
-    return bool(refspecs) and all(r.startswith(":") and r != ":" for r in refspecs)
+def push_sources(args, variables):
+    """The refs a push sends, without deletions and what is plainly a tag:
+    like the git hook, the gate has no say in those."""
+    if {"-d", "--delete", "-h", "--help"} & set(args):
+        return []
+    refs, words = [], iter(args)
+    for word in words:
+        if word in PUSH_VALUE_OPTIONS:
+            next(words, None)
+        elif not word.startswith("-"):
+            refs.append(expand(word, variables))
+    if {"--all", "--branches", "--mirror"} & set(args):
+        return ["HEAD", "every branch"]
+    if not refs[1:]:
+        return [] if "--tags" in args else ["HEAD"]
+    sources, refs = [], iter(refs[1:])
+    for ref in refs:
+        source, _, destination = ref.lstrip("+").partition(":")
+        if ref == "tag":
+            next(refs, None)
+        elif ref == ":":
+            sources += ["HEAD", "every matching branch"]
+        elif source and not (source + "\n" + destination).count("refs/tags/"):
+            sources.append(source)
+    return sources
+
+
+class Plan:
+    """What the command does to one checkout before it pushes."""
+
+    def __init__(self):
+        self.adding, self.flags, self.notes = [], [], []
+        self.commits, self.tags, self.branch, self.switched = False, set(), None, None
+
+    def add(self, args, where, root, variables):
+        if any(re.fullmatch(r"-[a-zA-Z]*u[a-zA-Z]*|--update", a) for a in args):
+            return  # tracked files only, which the gate sees anyway
+        paths = [expand(a, variables) for a in args if not a.startswith("-")]
+        if not paths and any(re.fullmatch(r"-[a-zA-Z]*A[a-zA-Z]*|--all", a) for a in args):
+            paths = [root]
+        for path in paths:
+            if re.search(r"[$`{]|^:", path):
+                self.notes.append(f"the new files of `git add {path}`")
+            else:
+                self.adding += ["--new-files", moved(where, path, variables)]
+
+    def commit(self, args):
+        self.flags += self.adding + (commit_subject(args) or [])
+        self.adding, self.commits = [], True
+
+    def checkout(self, args, where, variables):
+        names = [expand(a, variables) for a in args if a == "-" or not a.startswith("-")]
+        if "--" in args or len(names) != 1:
+            if not any(a in ("-b", "-B", "-c", "-C") for a in args):
+                return  # files, not a branch
+        elif any(a in ("-b", "-B", "-c", "-C", "--create") for a in args):
+            self.branch = names[0]
+            return
+        elif os.path.exists(os.path.join(where, names[0])):
+            return
+        self.switched, self.branch = (names or ["another branch"])[0], None
+
+    def judge(self, root, sources):
+        """(whether the gate's checkout is what the push sends, what it
+        sends besides)."""
+        if sources == ["HEAD"] and not self.switched:
+            return True, []
+        current = git_output(root, "symbolic-ref", "-q", "--short", "HEAD")
+        if self.switched and self.switched != current:
+            return False, [f"{self.switched}, which the command checks out first"]
+        name = self.branch or current
+        here = {"HEAD", "@", name, f"heads/{name}", f"refs/heads/{name}"}
+        checked, others = False, []
+        for source in sources:
+            if source in here:
+                checked = True
+            elif source in self.tags or (
+                    git_output(root, "rev-parse", "-q", "--verify", f"refs/tags/{source}")
+                    and not git_output(root, "rev-parse", "-q", "--verify", f"refs/heads/{source}")):
+                continue
+            elif not self.commits and git_output(root, "rev-parse", "HEAD") == git_output(
+                    root, "rev-parse", "-q", "--verify", source + "^{commit}"):
+                checked = True
+            else:
+                others.append(f"{source} (the checkout is on {name or 'no branch'})")
+        return checked, others
 
 
 def commit_subject(args):
@@ -215,21 +308,33 @@ def commit_subject(args):
     return ["--amended-subject" if amend else "--next-subject", subject]
 
 
-def moved(here, target, variables):
-    """here after `cd target`, with ~ and the $VARS the command or the
-    hook's environment sets expanded."""
+def expand(text, variables):
+    """text with the $VARS the command or the hook's environment sets
+    expanded; a `$` that is left means its value is not known."""
     def value(match):
         name = match[1] or match[2]
         return variables.get(name, os.environ.get(name, match[0]))
-    target = re.sub(r"\$(?:\{(\w+)\}|(\w+))", value, target)
-    return os.path.normpath(os.path.join(here, os.path.expanduser(target)))
+    return re.sub(r"\$(?:\{(\w+)\}|(\w+))", value, text)
+
+
+def moved(here, target, variables):
+    """here after `cd target`."""
+    target = os.path.expanduser(expand(target, variables))
+    return os.path.normpath(os.path.join(here, target))
+
+
+def git_output(root, *args):
+    import subprocess
+    return subprocess.run(["git", "-C", root, *args], stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                          errors="replace").stdout.strip()
 
 
 def pushes(command, here, variables=None):
-    """[(directory, gate arguments)] of each `git push` the command runs
-    that the gate should check, in order."""
+    """[(directory, gate arguments, whether to run the gate, what it does
+    not check)] of each `git push` the command runs, in order."""
     variables = dict(variables or {})
-    found, planned, subshells, previous = [], [], [], here
+    found, plans, subshells, previous = [], {}, [], here
     for argv in simple_commands(shell_words(command)):
         if argv == "(":
             subshells.append(here)
@@ -258,12 +363,31 @@ def pushes(command, here, variables=None):
             where = here
             for directory in dirs:
                 where = moved(where, directory, variables)
-            if subcommand == "commit":
-                planned.append((checkout_of(where), commit_subject(args) or []))
-            elif subcommand == "push" and "--no-verify" not in args and not only_deletes(args):
-                extra = [a for root, flags in planned if root == checkout_of(where) for a in flags]
+            root = checkout_of(where)
+            plan = plans.setdefault(root, Plan())
+            if root is None:
+                if subcommand == "push":
+                    found.append((where, [], True, []))
+            elif subcommand == "add":
+                plan.add(args, where, root, variables)
+            elif subcommand == "commit":
+                plan.commit(args)
+            elif subcommand == "tag":
+                plan.tags.update(expand(a, variables) for a in args)
+            elif subcommand in ("checkout", "switch"):
+                plan.checkout(args, where, variables)
+            elif (subcommand == "push" and "--no-verify" not in args
+                    and (sources := push_sources(args, variables))):
+                extra = list(plan.flags)
                 title = {**variables, **assigns}.get("SCOOT_PR_TITLE")
-                found.append((where, extra + (["--title", title] if title else [])))
+                title = title and expand(title, variables)
+                if title and ("$" in title or "`" in title):
+                    extra += ["--next-subject", ""]  # not known: no title can block
+                elif title:
+                    extra += ["--title", title]
+                checked, others = plan.judge(root, sources)
+                if checked or others:
+                    found.append((where, extra, checked, others + plan.notes))
     return found
 
 
@@ -329,13 +453,17 @@ def check(raw):
         timeout = DEFAULT_TIMEOUT
     deadline = time.monotonic() + timeout
     verdict, seen = ALLOW, []
-    for directory, extra in found:
+    for directory, extra, checked, unchecked in found:
         if not os.path.isdir(directory):
             verdict = max(verdict, fail_open(f"no directory {directory}"))
             continue
         root = checkout_of(directory)
         if (root is None or (root, extra) in seen
                 or not os.path.isfile(os.path.join(root, "scripts", "pre-push"))):
+            continue
+        if unchecked:
+            verdict = max(verdict, fail_open("it sends " + ", ".join(unchecked)))
+        if not checked:
             continue
         seen.append((root, extra))
         code, message = run_gate(root, extra, deadline - time.monotonic())

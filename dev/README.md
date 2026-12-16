@@ -169,7 +169,7 @@ of several commits the last subject is checked but a mismatch only warns.
 | Exit | Meaning |
 |------|---------|
 | 0 | every check passed |
-| 1 | a check failed; its output follows its `FAIL` line |
+| 1 | a check failed (`FAIL`) or could not finish (`died`); its output follows |
 | 2 | the gate cannot run, for example no merge base with `origin/main` |
 | 3 | nothing failed, but a check was skipped because its tool is missing |
 
@@ -195,14 +195,17 @@ and lets one through on exit 3, printing what it skipped.
 Claude Code agent's Bash command, in the checkout it pushes from, so
 worktrees and cloud sessions need no git hook. A failed check blocks the
 command and the agent sees why; a skip or a warning does not.
-`git push --no-verify` bypasses it. If the gate cannot run or takes over
-240 seconds (`SCOOT_PRE_PUSH_HOOK_TIMEOUT`), the push goes ahead with a
-note that it was not checked.
+`git push --no-verify` bypasses it, and a push of only tags or branch
+deletions is not checked. If the push sends something other than what is
+checked out, or the gate cannot run or takes over 240 seconds
+(`SCOOT_PRE_PUSH_HOOK_TIMEOUT`), the push goes ahead with a note that it
+was not checked.
 
 The hook runs the gate with `--quick`: every check, but not the check
 scripts' own tests, which CI runs. The gate sees the checkout as it is
-before the command runs, so fix and push in separate commands:
-`cargo fmt && git push` is checked unformatted. If the PR title differs
+before the command runs, plus the files a `git add` in it names, so fix
+and push in separate commands: `cargo fmt && git push` is checked
+unformatted. If the PR title differs
 from the commit subject, push with `SCOOT_PR_TITLE='...' git push`.
 
 It is on when `.claude/settings.json` has this entry:
@@ -232,6 +235,9 @@ It is on when `.claude/settings.json` has this entry:
 `if` keeps Claude Code from starting the hook for commands that run no
 git. It also hides a push inside another program's arguments, such as
 `bash -c 'git push'` or `devenv shell -- git push`: those are not checked.
+The hook also misses, without a note, a push in a quoted `$(...)` or
+backticks or behind `eval` or `setsid`, and with `env -C` or `--git-dir`
+it checks the directory the command runs in instead.
 
 A green check is not full coverage: a GitHub runner has no seat, VT,
 `/dev/dri` or GPU, so `--tty`, `--nested`, every GPU path and performance

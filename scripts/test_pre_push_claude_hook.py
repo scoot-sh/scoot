@@ -5,12 +5,13 @@ that runs the pre-push gate before an agent's `git push`.
 Each test feeds the hook the JSON Claude Code sends on stdin. The checkout
 is a throwaway repository whose scripts/pre-push is a stub that logs its
 arguments and directory and exits with a planted code, and `git` on PATH
-is a stub that logs, so a test sees exactly what the hook ran.
+logs its arguments before it runs, so a test sees what the hook ran.
 
 Run: python3 scripts/test_pre_push_claude_hook.py
 """
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -58,18 +59,31 @@ def executable(path, text):
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t",
+                           *args], check=True, capture_output=True, text=True).stdout
+
+
 class Hook(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name).resolve()
         self.state, self.bin = base / "state", base / "bin"
         self.state.mkdir()
-        self.repo = self.checkout(base / "repo")
-        self.other = self.checkout(base / "worktree")
-        (self.repo / "sub" / "dir").mkdir(parents=True)
+        self.repo, self.other = base / "repo", base / "worktree"
         self.plain = base / "plain"  # a git checkout that is not scoot
-        (self.plain / ".git").mkdir(parents=True)
-        executable(self.bin / "git", f'#!/bin/sh\necho "git $*" >>"{self.state}/git.log"\n')
+        for path in (self.repo, self.plain):
+            git(base, "init", "-q", "-b", "main", str(path))
+        executable(self.repo / "scripts" / "pre-push", STUB_GATE.format(state=str(self.state)))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "chore: base")
+        git(self.repo, "checkout", "-q", "-b", "topic")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "docs: topic")
+        git(self.repo, "worktree", "add", "-q", "-b", "other", str(self.other))
+        git(self.repo, "tag", "v1.0", "main")
+        (self.repo / "sub" / "dir").mkdir(parents=True)
+        executable(self.bin / "git", f'#!/bin/sh\necho "git $*" >>"{self.state}/git.log"\n'
+                                     f'exec {shutil.which("git")} "$@"\n')
         self.env = dict(os.environ)
         self.env["PATH"] = f"{self.bin}{os.pathsep}{self.env.get('PATH', '')}"
         self.env.pop("SCOOT_PR_TITLE", None)
@@ -77,13 +91,6 @@ class Hook(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
-
-    def checkout(self, path):
-        """A scoot worktree: a .git file and a stub scripts/pre-push."""
-        path.mkdir(parents=True)
-        (path / ".git").write_text("gitdir: elsewhere\n")
-        executable(path / "scripts" / "pre-push", STUB_GATE.format(state=str(self.state)))
-        return path
 
     def plant(self, rc=0, out="", sleep=None, checkout=None):
         """What the stub gate does, in every checkout or in this one."""
@@ -253,6 +260,12 @@ class Hook(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, "")
 
+    def test_gates_of_one_command_share_the_time_limit(self):
+        # Each gate alone fits in the limit; both do not.
+        self.plant(sleep=3)
+        self.env["SCOOT_PRE_PUSH_HOOK_TIMEOUT"] = "5"
+        self.assert_fails_open(self.hook(f"git push; git -C {self.other} push"), "in time")
+
     # -- everything else passes at once --------------------------------------
 
     def test_commands_without_push_pass_before_python_git_or_the_gate_start(self):
@@ -283,6 +296,7 @@ class Hook(unittest.TestCase):
             "git stash push -m wip",
             "printf '%s\\n' 'cd x && git push'",
             "cat <<'EOF'\ngit push\nEOF",
+            "git commit -m \"$(cat <<'EOF'\ndocs: \"x\"\n\nsay \"\ngit push\n\" or \\\\\nEOF\n)\"",
             "rg push",
             "pushd /tmp",
             "# git push once this passes\ncargo test",
@@ -308,7 +322,65 @@ class Hook(unittest.TestCase):
         self.assert_passed_through("git push origin --delete old")
         self.assert_passed_through("git push -d origin old")
         self.assert_passed_through("git push origin :old :older 2>&1")
-        self.assert_gated("git push origin :")  # pushes the matching branches
+
+    def test_a_push_of_only_tags_passes_through(self):
+        for command in ("git push --tags", "git push origin --tags", "git push origin v1.0",
+                        "git push origin tag v1.0", "git push origin refs/tags/v1.0",
+                        "git push origin HEAD:refs/tags/v2.0",
+                        "git tag -a v2.0 -m 'scoot 2.0' && git push origin v2.0"):
+            with self.subTest(command=command):
+                self.assert_passed_through(command)
+        self.assert_gated("git push origin HEAD v1.0")
+        self.assert_gated("git push --tags origin topic")
+        self.assert_gated("git push --follow-tags")
+
+    def test_a_help_request_passes_through(self):
+        self.assert_passed_through("git push -h")
+        self.assert_passed_through("git push --help")
+
+    # -- what the push sends --------------------------------------------------
+
+    def test_a_push_of_what_is_checked_out_runs_the_gate(self):
+        for command in ("git push origin topic", "git push -u origin topic:renamed",
+                        "git push origin +refs/heads/topic", "git push origin @",
+                        "git push --repo origin", "git push -o x origin topic",
+                        'git push origin "$(git branch --show-current)"',
+                        "git push -u origin $(git rev-parse --abbrev-ref HEAD)",
+                        "B=topic; git push origin $B",
+                        f"git push origin {git(self.repo, 'rev-parse', 'HEAD').strip()}",
+                        "git push origin other",  # another name for the same commit
+                        "git checkout topic && git push",
+                        "git checkout -- scripts && git push",
+                        "git checkout scripts && git push",
+                        "git checkout -b new && git commit -m 'docs: x' && git push -u origin new",
+                        "git switch -c new && git push -u origin new"):
+            with self.subTest(command=command):
+                self.assert_gated(command)
+
+    def test_a_push_of_another_ref_is_not_checked_and_says_so(self):
+        for command, name in (("git push origin main", "main"),
+                              ("git push origin main:topic", "main"),
+                              ("git push origin gone", "gone"),
+                              ('git push origin "$UNSET_BRANCH"', "$UNSET_BRANCH"),
+                              ("git commit -m 'docs: x' && git push origin other", "other"),
+                              ("git checkout main && git push", "main"),
+                              ("git switch - && git push", "-"),
+                              ("git checkout -b new main && git push", "new")):
+            with self.subTest(command=command):
+                self.assert_fails_open(self.hook(command), f"it sends {name}")
+                self.assertEqual(self.gate_runs(), [])
+
+    def test_a_push_of_head_and_another_ref_checks_head_and_names_the_other(self):
+        for refs, name in (("HEAD main", "main"), (":", "every matching branch"),
+                           ("--all", "every branch")):
+            for rc, expected in ((0, 1), (1, 2)):
+                with self.subTest(refs=refs, rc=rc):
+                    self.plant(rc, GATE_FAILURE if rc else "")
+                    result = self.hook(f"git push origin {refs}")
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    self.assertIn(f"not checked: it sends {name}", result.stderr)
+                    self.assertEqual(len(self.gate_runs()), 1)
+                    (self.state / "gate.log").unlink()
 
     def test_a_push_outside_a_scoot_checkout_passes_through(self):
         self.assert_passed_through("git push", cwd=self.plain)
@@ -429,6 +501,50 @@ class Hook(unittest.TestCase):
                 self.assertEqual(len(runs), 1, runs)
                 self.assertNotIn("subject", runs[0])
                 (self.state / "gate.log").unlink()
+
+    def test_files_added_by_a_commit_in_the_same_command_are_named(self):
+        for add, paths in (("git add -A", [""]), ("git add --all", [""]), ("git add .", ["sub"]),
+                           ("git add new.rs ../b.rs", ["sub/new.rs", "b.rs"]),
+                           ("git add -- 'x y.rs'", ["sub/x y.rs"]),
+                           ("D=dir; git add $D", ["sub/dir"]), ("git add -u", []), ("true", [])):
+            with self.subTest(add=add):
+                result = self.hook(f"{add} && git commit -m 'docs: x' && git push", cwd=self.repo / "sub")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                flags = "".join(f"--new-files {self.repo / p} " for p in paths)
+                self.assertEqual(self.gate_runs(),
+                                 [f"{self.repo}|--quick {flags}--next-subject docs: x"])
+                (self.state / "gate.log").unlink()
+
+    def test_files_the_command_hides_are_reported_not_checked(self):
+        for path in ('"$FILES_UNSET"', "src/{a,b}.rs", "':!skip'"):
+            with self.subTest(path=path):
+                result = self.hook(f"git add {path} && git commit -m 'docs: x' && git push")
+                self.assert_fails_open(result, "new files")
+                self.assertEqual(len(self.gate_runs()), 1)
+                (self.state / "gate.log").unlink()
+
+    def test_files_added_after_the_commit_are_not_named(self):
+        self.hook("git commit -m 'docs: x' && git add -A && git push")
+        self.assertNotIn("--new-files", self.gate_runs()[0])
+
+    def test_a_title_in_a_variable_is_expanded(self):
+        for command in ('T="fix(scoot): y"; SCOOT_PR_TITLE="$T" git push',
+                        'export T="fix(scoot): y"\nSCOOT_PR_TITLE="${T}" git push'):
+            with self.subTest(command=command):
+                self.hook(command)
+                self.assertEqual(self.gate_runs(), [f"{self.repo}|--quick --title fix(scoot): y"])
+                (self.state / "gate.log").unlink()
+
+    def test_a_title_the_command_hides_is_not_known_and_never_enforced(self):
+        # An empty --next-subject makes the branch's own subject only a guess.
+        for title in ('"$TITLE_UNSET"', '"$(git log -1 --format=%s)"', "$(git log -1 --format=%s)",
+                      '"`git log -1 --format=%s`"'):
+            with self.subTest(title=title):
+                for command in (f"SCOOT_PR_TITLE={title} git push",
+                                f"T={title}; SCOOT_PR_TITLE=$T git push"):
+                    self.hook(command)
+                    self.assertEqual(self.gate_runs(), [f"{self.repo}|--quick --next-subject "])
+                    (self.state / "gate.log").unlink()
 
     def test_a_title_set_on_the_push_goes_to_the_gate(self):
         self.hook("SCOOT_PR_TITLE='fix(scoot): the title' git push")

@@ -358,6 +358,26 @@ class Gate(unittest.TestCase):
         self.assertNotIn("PR title", result.stdout)
         self.assertEqual(self.gate().returncode, 1)
 
+    def test_new_files_are_in_scope_for_every_check_and_stay_untracked(self):
+        new = self.repo / "crates" / "lib" / "src" / "new.rs"
+        new.write_text("")
+        (self.repo / "stray.nix").write_text("")
+        executable(self.repo / "scripts" / "check-repo-rules",
+                   "#!/bin/sh\ngit ls-files | grep new.rs && exit 1\nexit 0\n")
+        before = git(self.repo, "status", "--porcelain")
+        result = self.gate("--new-files", str(self.repo / "crates"), "--next-subject", "docs: x")
+        self.assertRegex(result.stdout, r"(?m)^FAIL repo rules")
+        self.assertIn("cargo fmt (the-lib)", result.stdout)
+        self.assertNotIn("nix fmt", result.stdout)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), before)
+        self.assertIn("nix fmt (1 file(s))", self.gate("--new-files", str(self.repo)).stdout)
+        self.assertNotIn("cargo fmt", self.gate().stdout)
+
+    def test_new_files_that_are_not_there_stop_the_gate(self):
+        result = self.gate("--new-files", str(self.repo / "gone.rs"))
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("gone.rs", result.stderr)
+
     def test_a_given_title_beats_a_next_subject(self):
         result = self.gate("--title", "fix(the-lib): given", "--next-subject", "docs: next")
         self.assertIn("PR title (fix(the-lib): given)", result.stdout)
@@ -472,6 +492,9 @@ class Gate(unittest.TestCase):
         result = self.gate()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("signal 9", result.stdout)
+        # Not a finding, so not a FAIL line: the Claude Code hook blocks on those.
+        self.assertRegex(result.stdout, r"(?m)^died repo rules")
+        self.assertNotRegex(result.stdout, r"(?m)^FAIL ")
 
     def test_a_check_that_crashes_with_a_traceback_fails_the_gate(self):
         executable(self.repo / "scripts" / "check-repo-rules",
@@ -487,6 +510,7 @@ class Gate(unittest.TestCase):
         result = self.gate()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("could not run scripts/check-repo-rules", result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^died repo rules")
 
     def test_a_step_that_raises_fails_rather_than_passes(self):
         loader = importlib.machinery.SourceFileLoader("pre_push", str(GATE))
@@ -498,7 +522,7 @@ class Gate(unittest.TestCase):
             raise ValueError("bug")
 
         (status, output), _ = module.timed(module.Step("x", boom))
-        self.assertEqual(status, module.FAIL)
+        self.assertEqual(status, module.DIED)
         self.assertIn("bug", output)
 
     def test_a_failure_beats_a_skip(self):
