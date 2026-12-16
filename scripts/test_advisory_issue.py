@@ -31,10 +31,13 @@ RUN_2 = "https://github.com/scoot-sh/scoot/actions/runs/2"
 class FakeGitHub:
     """The REST calls the script makes, against an in-memory issue list."""
 
-    def __init__(self, issues=None):
+    def __init__(self, issues=None, keeps_labels=True):
         self.issues = issues or []
         self.labels = set()
         self.writes = []
+        # False: GitHub silently drops the labels of a new issue, as it does
+        # for a token without push access.
+        self.keeps_labels = keeps_labels
 
     def api(self, method, path, body=None):
         if method != "GET":
@@ -59,7 +62,7 @@ class FakeGitHub:
                 "title": body["title"],
                 "body": body["body"],
                 "state": "open",
-                "labels_names": list(body.get("labels", [])),
+                "labels_names": list(body.get("labels", [])) if self.keeps_labels else [],
                 "comments": [],
             }
             issue["labels"] = [{"name": n} for n in issue["labels_names"]]
@@ -169,6 +172,22 @@ class RenderBody(unittest.TestCase):
         self.assertNotIn("<img>", body)
         self.assertNotIn("\nnext", body)
 
+    def test_advisory_text_cannot_add_links_or_cross_references(self):
+        finding = mod.Finding("RUSTSEC-0000-0001", "x 1.0", "unsound", "see [here](https://example.org) and #123", ["Cargo.toml"])
+        body = mod.render_body([finding], RUN_1)
+        # The hidden record keeps the text as it was; only what renders counts.
+        shown = body.split("<!-- advisory-findings:")[0]
+        self.assertNotIn("[here](", shown)
+        self.assertNotIn("#123", body)
+        self.assertEqual(mod.recorded_findings(body)[0].title, "see [here](https://example.org) and #123")
+
+    def test_a_key_holding_a_comment_end_cannot_escape_the_hidden_record(self):
+        finding = mod.Finding("yanked: x 1.0: a --> @everyone", "x 1.0", "yanked", "a --> @everyone", ["Cargo.toml"])
+        body = mod.render_body([finding], RUN_1)
+        self.assertNotIn("@everyone", body)
+        self.assertEqual(body.count("-->"), 2)  # the marker's and the record's own
+        self.assertEqual(mod.recorded_keys(body), ["yanked: x 1.0: a --> @everyone"])
+
     def test_the_body_records_its_advisory_keys(self):
         body = mod.render_body(failing_findings(), RUN_1)
         self.assertEqual(mod.recorded_keys(body), ["RUSTSEC-2024-0436", "RUSTSEC-2026-0192"])
@@ -204,6 +223,26 @@ class Sync(unittest.TestCase):
         [comment] = gh.issues[0]["comments"]
         self.assertIn("RUSTSEC-2026-0192", comment)
         self.assertIn(RUN_2, comment)
+
+    def test_an_unreadable_failure_keeps_the_last_list_and_posts_no_change(self):
+        gh = FakeGitHub()
+        mod.sync(gh, REPO, "failure", failing_findings(), RUN_1)
+        mod.sync(gh, REPO, "failure", [], RUN_2)
+        issue = gh.issues[0]
+        self.assertEqual(issue["comments"], [])
+        self.assertIn(RUN_2, issue["body"])
+        self.assertIn("could not be read", issue["body"])
+        self.assertIn("RUSTSEC-2024-0436", issue["body"])
+        self.assertEqual(mod.recorded_keys(issue["body"]), ["RUSTSEC-2024-0436", "RUSTSEC-2026-0192"])
+        # The next readable run with the same advisories is no change either.
+        mod.sync(gh, REPO, "failure", failing_findings(), RUN_1)
+        self.assertEqual(issue["comments"], [])
+        self.assertNotIn("could not be read", issue["body"])
+
+    def test_a_new_issue_whose_label_github_dropped_fails_loudly(self):
+        gh = FakeGitHub(keeps_labels=False)
+        with self.assertRaises(mod.GhError):
+            mod.sync(gh, REPO, "failure", failing_findings(), RUN_1)
 
     def test_a_pass_with_an_open_issue_comments_and_closes_it(self):
         gh = FakeGitHub()
@@ -284,7 +323,7 @@ while i < len(args):
 state["calls"].append([method, path, body])
 out = []
 if method == "POST" and path.endswith("/issues"):
-    out = {"number": 42}
+    out = {"number": 42, "labels": [{"name": name} for name in body["labels"]]}
 json.dump(state, open(state_path, "w"))
 print(json.dumps(out))
 '''

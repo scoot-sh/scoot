@@ -21,7 +21,9 @@ lines; anything else on a line is skipped), one file per manifest, named
 after it with `/` as `__` (`crates__scootbar__fuzz__Cargo.toml.json`). Only
 error diagnostics count: they are what fails the check. A failure with no
 readable error (the advisory DB fetch failed, say) still opens the issue,
-which then says to read the run.
+which then says to read the run; an issue already open keeps its last list
+(recorded in a hidden comment in its body) and says this run could not be
+read, with no "changed" comment.
 
 GitHub is reached only through `gh api`, with GH_TOKEN from the job.
 
@@ -33,13 +35,13 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 LABEL = "cargo-deny-advisory"
 MARKER = "<!-- scoot:cargo-deny-advisories -->"
 TITLE = "RustSec advisory check is failing on main"
-KEYS_RE = re.compile(r"<!-- advisory-keys: (\[.*?\]) -->")
+FINDINGS_RE = re.compile(r"<!-- advisory-findings: (\[.*?\]) -->")
 
 
 class GhError(RuntimeError):
@@ -115,9 +117,17 @@ def read_reports(directory):
 
 
 def plain(text):
-    """Advisory text on one line, with no mention or markup it can add."""
+    """Advisory text on one line. It cannot add a mention (@), an issue
+    cross-reference (#123), a markdown link or image ([..](..)) or HTML; a
+    bare URL still autolinks, which is harmless."""
     text = " ".join(str(text).split())
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("@", "@​")
+    for raw, safe in (
+        ("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"),
+        ("[", "\\["), ("]", "\\]"),
+        ("@", "@\u200b"), ("#", "#\u200b"),
+    ):
+        text = text.replace(raw, safe)
+    return text
 
 
 def advisory_link(key):
@@ -126,7 +136,18 @@ def advisory_link(key):
     return plain(key)
 
 
-def render_body(findings, run_url):
+def hidden_json(value):
+    """JSON safe inside an HTML comment: no `<` or `>`, so no early `-->`,
+    and no raw `@` or `#` (both only ever inside its strings)."""
+    text = json.dumps(value)
+    for raw, safe in (("<", "\\u003c"), (">", "\\u003e"), ("@", "\\u0040"), ("#", "\\u0023")):
+        text = text.replace(raw, safe)
+    return text
+
+
+def render_body(findings, run_url, unread=False):
+    """The issue body. With `unread`, `findings` are the previous run's: this
+    run failed but its advisories could not be read."""
     lines = [
         MARKER,
         "The RustSec advisory check (`cargo deny check advisories`, the advisories "
@@ -135,9 +156,16 @@ def render_body(findings, run_url):
         f"Last failing run: {run_url}",
         "",
     ]
+    if unread and findings:
+        lines += [
+            "This run's advisories could not be read (the advisory database fetch "
+            "may have failed); see its log. The list below is from the last run "
+            "that could be read.",
+            "",
+        ]
     if findings:
         for f in findings:
-            where = ", ".join(f"`{m}`" for m in f.manifests)
+            where = ", ".join(f"`{plain(m)}`" for m in f.manifests)
             lines.append(f"- {advisory_link(f.key)}: {plain(f.crate)}, {plain(f.kind)}: {plain(f.title)} ({where})")
     else:
         lines.append("No advisory could be read from the reports (the advisory database fetch may have failed). See the run's log.")
@@ -146,28 +174,33 @@ def render_body(findings, run_url):
         "Fix it by upgrading the crate, or record an accepted risk with a reason in "
         "`deny.toml`'s `[advisories] ignore` list. This issue closes itself when the "
         "check passes on the next scheduled or dispatched run.",
-        f"<!-- advisory-keys: {json.dumps([f.key for f in findings])} -->",
+        f"<!-- advisory-findings: {hidden_json([asdict(f) for f in findings])} -->",
     ]
     return "\n".join(lines) + "\n"
 
 
-def recorded_keys(body):
-    match = KEYS_RE.search(body or "")
+def recorded_findings(body):
+    """The findings a body was rendered from, or [] if it records none."""
+    match = FINDINGS_RE.search(body or "")
     if not match:
         return []
     try:
-        return json.loads(match.group(1))
-    except ValueError:
+        return [Finding(**entry) for entry in json.loads(match.group(1))]
+    except (ValueError, TypeError):
         return []
 
 
+def recorded_keys(body):
+    return [f.key for f in recorded_findings(body)]
+
+
 def tracking_issues(gh, repo):
+    # The query filters on LABEL; the marker keeps out a human issue that
+    # carries the label.
     issues = gh.api("GET", f"repos/{repo}/issues?state=open&labels={LABEL}&per_page=100") or []
     found = [
         i for i in issues
-        if "pull_request" not in i
-        and (i.get("body") or "").startswith(MARKER)
-        and any(label.get("name") == LABEL for label in i.get("labels", []))
+        if "pull_request" not in i and (i.get("body") or "").startswith(MARKER)
     ]
     return sorted(found, key=lambda i: i["number"])
 
@@ -199,17 +232,30 @@ def sync(gh, repo, outcome, findings, run_url):
         if not issues:
             print("check passed, no tracking issue open: nothing to do")
         return
-    body = render_body(findings, run_url)
     if not issues:
         ensure_label(gh, repo)
-        issue = gh.api("POST", f"repos/{repo}/issues", {"title": TITLE, "body": body, "labels": [LABEL]})
+        issue = gh.api("POST", f"repos/{repo}/issues", {
+            "title": TITLE, "body": render_body(findings, run_url), "labels": [LABEL],
+        })
+        # GitHub drops labels it will not let this token set, silently. An
+        # unlabelled issue is never found again, so every later failure
+        # would open another: fail loudly instead.
+        if not any(label.get("name") == LABEL for label in (issue or {}).get("labels", [])):
+            raise GhError(f"opened #{(issue or {}).get('number')} but GitHub did not keep its {LABEL} label")
         print(f"opened #{issue['number']}")
         return
     issue = issues[0]
     n = issue["number"]
-    before = set(recorded_keys(issue.get("body")))
+    previous = recorded_findings(issue.get("body"))
+    if not findings:
+        # This run's advisories could not be read: keep the last list and
+        # say so, rather than report every advisory as fixed.
+        gh.api("PATCH", f"repos/{repo}/issues/{n}", {"body": render_body(previous, run_url, unread=True)})
+        print(f"updated #{n} (this run's advisories could not be read)")
+        return
+    before = {f.key for f in previous}
     now = {f.key for f in findings}
-    gh.api("PATCH", f"repos/{repo}/issues/{n}", {"body": body})
+    gh.api("PATCH", f"repos/{repo}/issues/{n}", {"body": render_body(findings, run_url)})
     if before != now:
         parts = []
         if now - before:
