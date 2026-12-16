@@ -85,7 +85,7 @@ class Gate(unittest.TestCase):
             executable(self.bin / tool, stub(self.log))
         self.env = dict(os.environ)
         self.env["PATH"] = f"{self.bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
-        for var in ("PR_NUMBER", "GITHUB_REPOSITORY", "TITLE"):
+        for var in ("PR_NUMBER", "GITHUB_REPOSITORY", "TITLE", "SCOOT_PR_TITLE"):
             self.env.pop(var, None)
 
     def tearDown(self):
@@ -588,7 +588,7 @@ class PlantedViolations(unittest.TestCase):
         target.write_text(text.replace(old, new))
 
     def gate(self, *args):
-        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY")}
+        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY", "SCOOT_PR_TITLE")}
         return subprocess.run([sys.executable, str(GATE), "--root", str(self.repo), *args],
                               capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 
