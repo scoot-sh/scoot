@@ -25,10 +25,10 @@ export const SUN_ANCHOR_HELP = "the scene's first sun, crescent or sun emblem la
 
 /** What each anchor is, for the catalog an agent reads. */
 export const ANCHOR_HELP: Record<Anchor, string> = {
-  focus: "the middle of the third the scene's composition names (right unless composition says left or center), at least 120 px below the bar",
+  focus: "the middle of the third the scene's composition names (right unless composition says left or center); y: 0.2 of the height above the horizon, and at least 120 px below the bar",
   horizon: "the horizon line (x: the canvas center)",
   bar: "the bottom of the bar band (x: the canvas center)",
-  open: "the center of the widest area scoot's default layouts leave uncovered (an empty workspace and one window at the default width), below the bar; it follows the output's aspect",
+  open: "the center of the widest area scoot's default layouts leave uncovered (an empty workspace and one window at the default 1/2 width: right of that window); y: the middle of the height below the bar. It follows the output's aspect and the bar, so it is the same place relative to the first window on a 16:10 laptop and an ultrawide",
   "thirds.tl": "the upper-left rule-of-thirds point (1/3 across, 1/3 down)",
   "thirds.tr": "the upper-right rule-of-thirds point (2/3 across, 1/3 down)",
   "thirds.bl": "the lower-left rule-of-thirds point (1/3 across, 2/3 down)",

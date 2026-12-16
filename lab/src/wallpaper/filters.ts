@@ -27,8 +27,8 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const
 
 /** The params that shape a ramp's input: which luma range spans the ramp, and its direction. */
 const RANGE: Record<string, ParamDef> = {
-  low: num(0, 0.95, 0, "luma (0 black .. 1 white) that maps to the ramp's first color; darker clamps"),
-  high: num(0.05, 1, 1, "luma that maps to the ramp's last color; lighter clamps. The validator refuses a high less than 0.05 above low"),
+  low: num(0, 0.95, 0, "luma (0 black .. 1 white) that maps to the ramp's first color; darker clamps. Raise low and lower high when a scene uses only part of the ramp"),
+  high: num(0.05, 1, 1, "luma that maps to the ramp's last color; lighter clamps. The validator refuses a high less than 0.05 above low (the JSON Schema cannot say this)"),
   invert: { kind: "bool", default: false, help: "turn the ramp over: dark parts take the lightest color" },
 }
 
@@ -221,7 +221,7 @@ function duotoneFilter(p: Params, e: Env): string {
 
 // --- the catalog entries ------------------------------------------------------------------
 
-const RAMP_HELP = "the ramp of roles; ordered dark to light by the look's own lightness at render time (so a scene keeps its tones under a light and a dark look)"
+const RAMP_HELP = "the ramp of roles; ordered dark to light by the look's own lightness at render time (so a scene keeps its tones when a look flips polarity). To make the scene look the same under every look, draw its picture in grays ({ mix: [black, white], t }) and let only this ramp name look roles: over a scene drawn in look roles its tones move with the look (under a light look they can all land in the light half of the ramp)"
 
 export const FILTER_PRIMITIVES: Primitive[] = [
   {
@@ -252,7 +252,7 @@ export const FILTER_PRIMITIVES: Primitive[] = [
       mode: { kind: "enum", options: ["ramp", "color"], default: "ramp", help: "ramp: quantize to the colors; color: keep each cell's color" },
       colors: { kind: "colors", min: 2, max: 8, default: ["ground", "near", "mid", "far", "horizon", "glow", "sun"], help: `ramp mode: ${RAMP_HELP}` },
       ...RANGE,
-      dither: num(0, 1, 0.5, "ramp mode: ordered dither strength (0 none, 1 one full band)"),
+      dither: num(0, 1, 0.5, "ramp mode: ordered 4x4 Bayer dither strength (0 none, 1 one full band)"),
       smooth: num(0, 1, 0.4, "average each cell before sampling it (0: its center pixel, crisper; 1: a blur of a cell)"),
     },
     check: rangeCheck,

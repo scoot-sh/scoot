@@ -42,6 +42,7 @@
 // dither may follow it.
 
 import type { Params } from "../../catalog.ts"
+import { RASTER_BUDGET } from "../../budget.ts"
 import { ANCHORS } from "../../anchors.ts"
 import type { PointStage } from "../types.ts"
 
@@ -153,11 +154,11 @@ export const paper: PointStage = {
   class: 4,
   kind: "point",
   gbuffer: true,
-  help: "The scene as cut paper stacked in a shallow box: each solid layer casts a short, soft shadow (toward shadowColor) onto the layers behind it, away from the light; a thin highlight catches its cut edge on the side facing the light; and each layer, the sky included, has its own faint fiber texture and paper tone. Lengths are design px. Class 4 (material): after paint, tone and line stages, before lens, print and grain. It adds no noise.",
+  help: `The scene as cut paper stacked in a shallow box: each solid layer casts a short, soft shadow (toward shadowColor) onto the layers behind it, away from the light; a thin highlight catches its cut edge on the side facing the light; and each layer, the sky included, has its own faint fiber texture and paper tone, so two sheets of one color still separate. It reads the G-buffer, so it works on any scene's solid layers without new geometry. Lengths are design px, so the picture is the same at every size. Class 4 (material): after paint, tone and line stages (so shadows fall across lines), before lens, print and grain. It adds no noise: a film's grain or a dither may follow it. quiet turns the fiber and the edge highlight down inside the bar band; the shadow is low-frequency and stays. layers limits where it draws, not what casts: a sheet outside the scope still shadows one inside it. Each sheet's fiber angle, fiber and tone come from its layer ID and the stage's seed. Cost: one point-wise pass merged into the pass before it, plus the G-buffer: about 3.4 of the ${RASTER_BUDGET}-pass raster budget at its defaults over a plain sky, 1.7 with every part at 0; with a film and a scoped quantize it still fits over a four-ridge scene.`,
   params: {
-    light: { kind: "enum", options: ANCHORS, default: "focus", help: "where the light stands: an anchor (the focus is where a scene's sun usually is); shadows fall away from it" },
+    light: { kind: "enum", options: ANCHORS, default: "focus", help: "where the light stands: an anchor; shadows fall away from it. At the focus, where a scene's sun usually is, a sun casts no ring and the hills' shadows fall behind the hills in front; a light off to a side or above (thirds.tl) shows the paper cut best, as a lamp over the box would" },
     shadow: num(0, 1, 0.35, "how dark the shadows are, toward shadowColor (0: none; in light looks keep it near 0.25)"),
-    depth: num(2, 40, 14, "how far a shadow reaches from its casting edge, design px (how deep the box is between sheets); shorter within 480 design px of the light, none at it"),
+    depth: num(2, 40, 14, "how far a shadow reaches from its casting edge, design px (how deep the box is between sheets). The light stands in front of the box, so shadows are shorter near it: full length 480 design px away, none at the light"),
     softness: num(0, 16, 6, "the shadow's soft edge, design px: 0 crisp, 16 soft (it also lays a faint contact shadow just past each cut edge)"),
     shadowColor: { kind: "color", default: "ink", help: "the shadow's color, multiplied in: a role (ink or ground)" },
     edge: num(0, 1, 0.4, "how bright the highlight on each layer's cut edge facing the light is (0: none); one design px wide"),
