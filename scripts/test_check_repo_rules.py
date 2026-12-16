@@ -460,6 +460,11 @@ class RepoRules(unittest.TestCase):
         self.assert_fails("crates/scoot/src/spawn/tests.rs:5: `a_stub_runs`")
         self.assertEqual(self.repo.check().stdout.count("chmods it executable"), 1)
 
+    def test_code_after_a_nested_function_is_checked_once(self):
+        self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace("fn a_stub_runs() {\n", "fn a_stub_runs() {\n    fn nested() {}\n"))
+        self.assert_fails("crates/scoot/src/spawn/tests.rs:8: `a_stub_runs`")
+        self.assertEqual(self.repo.check().stdout.count("chmods it executable"), 1)
+
     def test_the_marker_covers_neither_an_outer_nor_a_nested_function(self):
         marker = "    // repo-rules: not-run\n"
         in_nested = WRITE_NESTED_FN_CHMOD.replace("Permissions {\n", "Permissions {\n" + marker)
@@ -488,6 +493,11 @@ class RepoRules(unittest.TestCase):
                     self.repo.write("crates/scoot/src/spawn/tests.rs", text)
                     line = text[:text.index("std::fs::set_permissions")].count("\n") + 1
                     self.assert_fails(f"crates/scoot/src/spawn/tests.rs:{line}: code outside any function writes")
+
+    def test_a_function_with_no_body_does_not_take_in_the_code_after_it(self):
+        body = WRITE_THEN_CHMOD.split("{\n", 1)[1].rsplit("}", 1)[0]
+        self.repo.write("crates/scoot/src/spawn/tests.rs", "trait Stub {\n    fn path(&self) -> PathBuf;\n    const RUN: fn() = || {\n" + body + "    };\n}\n")
+        self.assert_fails("crates/scoot/src/spawn/tests.rs:6: code outside any function writes")
 
     def test_a_marker_outside_any_function_covers_only_the_code_up_to_the_next_function(self):
         body = WRITE_THEN_CHMOD.split("{\n", 1)[1].rsplit("}", 1)[0]
