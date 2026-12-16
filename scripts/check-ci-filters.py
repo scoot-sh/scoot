@@ -285,7 +285,7 @@ def _literal_paths(text, root, crate_dir):
     """In a file that builds paths on CARGO_MANIFEST_DIR, every string
     literal with a `/` naming an existing path from the crate dir or the
     repo root: a root joined later, a `format!("{}/../..")`, a list."""
-    found = []
+    found = []  # (path, offset)
     for m in _LITERAL.finditer(text):
         lit = m.group(1)
         if lit.startswith("{}"):
@@ -297,8 +297,31 @@ def _literal_paths(text, root, crate_dir):
         for base in (crate_dir, root):
             path = Path(os.path.normpath(base / rel))
             if root in path.parents and os.path.lexists(path):
-                found.append(path)
+                found.append((path, m.start()))
     return found
+
+
+_TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
+_SKIP = re.compile(r'//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
+                   r"|'(?:\\.|[^\\'])'", re.S)
+
+
+def _test_spans(text):
+    """[(start, end)] of each inline `#[cfg(test)] mod name { ... }`, braces
+    matched outside comments, strings and char literals (to the end of the
+    file if they never close)."""
+    spans = []
+    for m in _TEST_MOD.finditer(text):
+        depth, pos = 1, m.end()
+        while depth and pos < len(text):
+            skip = _SKIP.match(text, pos)
+            if skip and skip.end() > pos:
+                pos = skip.end()
+                continue
+            depth += {"{": 1, "}": -1}.get(text[pos], 0)
+            pos += 1
+        spans.append((m.start(), pos))
+    return spans
 
 
 def _is_test_file(rel):
@@ -319,11 +342,13 @@ def _walk(top, suffix=""):
 def _reads(root, crate_dir):
     """[(source, read path, is_test)] for every relative read in crate_dir's
     Rust source, both paths lexical (symlinks kept) and absolute. A read that
-    does not exist is cut back to its nearest existing ancestor."""
+    does not exist is cut back to its nearest existing ancestor. A read is a
+    test read in a test file or inside an inline `#[cfg(test)] mod`."""
     reads = []
     for src in _walk(crate_dir, ".rs"):
         text = src.read_text(errors="replace")
-        found = [src.parent / (m.group(1) or m.group(2)) for m in _REL_TO_FILE.finditer(text)]
+        found = [(src.parent / (m.group(1) or m.group(2)), m.start())
+                 for m in _REL_TO_FILE.finditer(text)]
         for m in _MANIFEST_DIR.finditer(text):
             segments, pos = [], m.end()
             while (s := _SEGMENT.match(text, pos)):
@@ -334,15 +359,18 @@ def _reads(root, crate_dir):
                     segments.append(lit.lstrip("/"))
                 pos = s.end()
             if segments:
-                found.append(crate_dir.joinpath(*segments))
+                found.append((crate_dir.joinpath(*segments), m.start()))
         if _MANIFEST_DIR.search(text):
             found += _literal_paths(text, root, crate_dir)
-        for target in found:
+        test_file = _is_test_file(src.relative_to(crate_dir))
+        spans = [] if test_file else _test_spans(text)
+        for target, offset in found:
             path = Path(os.path.normpath(target))
             while not os.path.lexists(path) and root in path.parents:
                 path = path.parent
             if root in path.parents:
-                reads.append((src, path, _is_test_file(src.relative_to(crate_dir))))
+                in_test = test_file or any(a <= offset < b for a, b in spans)
+                reads.append((src, path, in_test))
     return reads
 
 

@@ -699,6 +699,27 @@ fn b() -> String { format!("{}/../../scripts/promo-shots.sh", env!("CARGO_MANIFE
         self.assertTrue(any("job plant-primary" in e and "ring-tint-sweep.json" in e for e in errors), errors)
         self.assertTrue(any("job plant-primary" in e and "promo-shots.sh" in e for e in errors), errors)
 
+    def test_a_read_inside_an_inline_test_module_is_a_test_read(self):
+        lib = """
+const LIB: &str = include_str!("../../../looks/afterglow/look.toml");
+#[cfg(test)]
+mod tests {
+    // a brace in a comment: {
+    const BRACE: char = '{';
+    fn pin() {
+        let s = format!("{}", "}");
+        site_export::pin(env!("CARGO_MANIFEST_DIR"), "site/cli-help/scoot-look.txt", &s);
+    }
+}
+fn after() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../addons") }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = scratch_tree(tmp, crates={"scootplant": crate("scootplant", lib=lib)})
+            reads = {r.as_posix(): t for _src, r, t in cf.crate_reads(tree, tree / "crates/scootplant")}
+        self.assertEqual(reads, {"looks/afterglow/look.toml": False,
+                                 "site/cli-help/scoot-look.txt": True,
+                                 "addons": False})
+
     def test_test_files_are_told_from_library_files(self):
         for rel, is_test in (("src/lib.rs", False), ("src/tests.rs", True), ("tests/shots.rs", True),
                              ("src/foo/tests/mod.rs", True), ("src/picker_tests.rs", True),
