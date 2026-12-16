@@ -16,7 +16,12 @@ side so a run costs the longest job, not the sum:
 - `linux-xwayland` and `linux-minimal` each restore the `linux` cargo cache
   read-only and rebuild Smithay under their own feature unification.
   Neither saves: a feature-rebuilt `target/` is useless to the default
-  build and would only cost a second multi-GB cache line.
+  build and would only cost a second multi-GB cache line. The three jobs
+  also share out clippy on scoot's feature sets (defaults in `linux`, none
+  and `gpu-scanout` alone in `linux-minimal`, `xwayland` alone in
+  `linux-xwayland`) instead of calling `scripts/clippy-features scoot`: a
+  set is about a minute of Smithay, so one job running all four would become
+  the longest. `scripts/test_clippy_features.py` fails if a set is missing.
 - `scootbar-modules`, `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
   each restore the shared `scootbar-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo

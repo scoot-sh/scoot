@@ -193,9 +193,12 @@ _TESTS = re.compile(r"\bcargo\s+(?:nextest|test|clippy)\b|ci-cargo-test|scripts/
 _PKG_ARG = re.compile(r"""(?:^|\s)(?:-p|--package)(?:\s+|=)["']?([\w-]+)(?![\w$-])""")
 CLIPPY_FEATURES = "scripts/clippy-features"
 # a call of the feature-matrix script with its words up to a shell
-# operator (a case pattern, `scripts/clippy-features)`, has none)
+# operator or a comment (a case pattern, `scripts/clippy-features)`, has none)
 _CLIPPY_FEATURES_RUN = re.compile(
-    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)]+)+)")
+    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)#][^\s;&|)]*)+)")
+# A `#` comment after code. One with a quote in it is left in, since the
+# `#` may be inside a string that code follows: `run "a # b" VAR=1`.
+_TRAILING_COMMENT = re.compile(r"""\s#[^"']*$""")
 
 
 # a command that builds, checks, lints or tests (not a step name or a path)
@@ -206,7 +209,7 @@ _COMMAND = re.compile(
 def _clippy_features_runs(code):
     """[[argument, ...]] of each lint run of scripts/clippy-features in code."""
     runs = []
-    for m in _CLIPPY_FEATURES_RUN.finditer(code):
+    for m in _CLIPPY_FEATURES_RUN.finditer(_TRAILING_COMMENT.sub("", code)):
         args = m.group(1).split()
         if "--list" not in args and "--names" not in args:
             runs.append(args)
@@ -257,11 +260,6 @@ def runs_cargo(job_text):
     """Whether any command in the job builds, checks, lints or tests."""
     return any(_is_command(line) and not line.strip().startswith("- name:")
                for line in _lines(job_text))
-
-
-# A `#` comment after code. One with a quote in it is left in, since the
-# `#` may be inside a string that code follows: `run "a # b" VAR=1`.
-_TRAILING_COMMENT = re.compile(r"""\s#[^"']*$""")
 
 
 def _names_variable(root, variable):

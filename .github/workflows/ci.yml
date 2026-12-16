@@ -610,8 +610,10 @@ jobs:
                 # The feature-matrix script: the jobs that call it
                 # (scripts/check-ci-filters.py finds them).
                 scripts/clippy-features)
+                  scoot=true
                   scootbar=true
-                  scootbg=true ;;
+                  scootbg=true
+                  scootlaunch=true ;;
                 # The session entry each package installs: scootgreet's
                 # session tests parse all three. Before the packaging arms.
                 packaging/arch/scoot/scoot.desktop | packaging/deb/scoot.desktop | packaging/rpm/scoot.desktop)
@@ -1406,10 +1408,18 @@ jobs:
       # gh #173 / gh #486 rationale.
 
       # Also a superset of the documented `-p scoot --all-targets`, for the
-      # same reason: their dependencies are built here anyway.
+      # same reason: their dependencies are built here anyway. Then each
+      # feature set of scoot-ipc, which the workspace build lints only with
+      # `core` on. scoot's own sets are split over three jobs, since each one
+      # rebuilds Smithay (about a minute): the defaults here, none and
+      # `gpu-scanout` alone in linux-minimal, `xwayland` alone in
+      # linux-xwayland. scripts/test_clippy_features.py fails when a set of
+      # scoot's has no clippy run in this file.
       - name: cargo clippy
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          scripts/clippy-features scoot-ipc
 
       # ------------------------------------------------------------------
       # The GPU-free build is a HARD REQUIREMENT, not a preference: scoot has
@@ -1745,7 +1755,9 @@ jobs:
           export SCOOT_REQUIRE_XWAYLAND=1
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
-          cargo clippy -p scoot --all-targets --features xwayland -- -D warnings
+          # `xwayland` without the other defaults: `--features xwayland` is the
+          # default set, which the linux job lints.
+          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
           # scootbar and scootbg too: `look_apply_cli` and the look-golden suite
           # run the real bar and wallpaper daemon beside the test's scoot, and this
           # job restores only the cargo registry, so nothing else
@@ -1939,6 +1951,7 @@ jobs:
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
           cargo clippy -p scoot --all-targets --no-default-features -- -D warnings
+          cargo clippy -p scoot --all-targets --no-default-features --features gpu-scanout -- -D warnings
           # No bar in this job: the look-golden scenes skip without one, as
           # documented (`look_golden_screenshots.rs`). A stale cache-restored
           # `target/debug/scootbar` would run them instead of skipping --
@@ -2876,10 +2889,11 @@ jobs:
 
       # scootlaunch is `#![forbid(unsafe_code)]`, which rustc enforces;
       # its one file open with `O_NONBLOCK` is rustix's, checked in the
-      # scootbg job's twin gate below.
-      - name: cargo clippy
+      # scootbg job's twin gate below. Every feature set, so the build
+      # without `svg` is linted too.
+      - name: cargo clippy, every feature set
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo clippy -p scootlaunch --all-targets -- -D warnings
+        run: scripts/clippy-features scootlaunch
 
       # Windows mode is tested on sway as well as scoot (both serve
       # wlr-foreign-toplevel-management): a headless sway, pixman, no GPU,
