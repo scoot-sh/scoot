@@ -718,5 +718,134 @@ fn b() -> String { format!("{}/../../scripts/promo-shots.sh", env!("CARGO_MANIFE
         self.assertEqual(probes.get("addons/looks/evergreen/credits.json"), "docs_site")
 
 
+# The one-process `cargo test` pass (scripts/ci-cargo-test and the `linux`
+# job's gated step) and the workflow-level SCOOT_CI_ONE_PROCESS_TESTS that
+# switches it. A PR run cannot exercise merge_group, schedule or dispatch,
+# so the gate expression is evaluated here for every event ci.yml takes.
+EVENTS = ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"]
+
+
+def one_process_gate():
+    m = re.search(r"(?m)^env:\n  SCOOT_CI_ONE_PROCESS_TESTS: \$\{\{ (.+?) \}\}$", CI_YML)
+    assert m, "workflow-level SCOOT_CI_ONE_PROCESS_TESTS not found"
+    return m.group(1)
+
+
+def evaluate_gate(expr, event):
+    """Evaluate an `&&`/`||` chain of `github.event_name ==/!= 'x'` atoms."""
+    def atom(m):
+        equal = m.group(1) == "=="
+        return str((event == m.group(2)) == equal)
+    py = re.sub(r"github\.event_name\s*(==|!=)\s*'([\w-]+)'", atom, expr)
+    py = py.replace("&&", " and ").replace("||", " or ")
+    leftover = re.sub(r"\b(True|False|and|or)\b|[()\s]", "", py)
+    assert not leftover, f"gate uses more than event_name tests: {leftover!r}"
+    return "true" if eval(py) else "false"  # only True/False/and/or remain
+
+
+def jobs():
+    body = CI_YML.split("\njobs:\n", 1)[1]
+    parts = re.split(r"(?m)^  ([\w-]+):\n", body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def runs_one_process_pass(job_body):
+    return ("scripts/ci-cargo-test" in job_body
+            or "env.SCOOT_CI_ONE_PROCESS_TESTS" in job_body)
+
+
+_OUTPUT = r"needs\.changes\.outputs\.[\w-]+ != 'false'"
+# `${{ !cancelled() && X }}` where X is one output test, or a parenthesised
+# `||` of output tests: nothing else may switch a one-process job on.
+GATED_IF = re.compile(
+    r"\$\{\{ !cancelled\(\) && "
+    rf"({_OUTPUT}|\({_OUTPUT}(?: \|\| {_OUTPUT})+\))"
+    r" \}\}")
+
+
+def classify_gates(job_body):
+    m = re.search(r"(?m)^    if: (.+)$", job_body)
+    return m.group(1) if m else None
+
+
+class OneProcessGateTest(unittest.TestCase):
+    def test_the_merge_queue_runs_the_one_process_pass(self):
+        self.assertEqual(evaluate_gate(one_process_gate(), "merge_group"), "true")
+
+    def test_pull_requests_skip_the_one_process_pass(self):
+        self.assertEqual(evaluate_gate(one_process_gate(), "pull_request"), "false")
+
+    def test_main_nightly_and_dispatch_run_the_one_process_pass(self):
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.assertEqual(evaluate_gate(one_process_gate(), event), "true")
+
+    def test_ci_yml_takes_exactly_these_events(self):
+        on = re.search(r"(?ms)^on:\n(.*?)^\S", CI_YML).group(1)
+        self.assertEqual(sorted(re.findall(r"(?m)^  (\w+):", on)), sorted(EVENTS))
+
+    def test_the_linux_step_skips_only_on_an_explicit_false(self):
+        steps = re.findall(r"(?m)^\s+if: (.*SCOOT_CI_ONE_PROCESS_TESTS.*)$", CI_YML)
+        self.assertEqual(steps, ["env.SCOOT_CI_ONE_PROCESS_TESTS != 'false'"])
+
+    def test_every_one_process_job_is_gated_on_a_changed_package(self):
+        gated = {name: body for name, body in jobs().items() if runs_one_process_pass(body)}
+        self.assertIn("linux", gated)
+        for name, body in gated.items():
+            with self.subTest(job=name):
+                cond = classify_gates(body)
+                self.assertIsNotNone(cond, f"{name} runs on every event")
+                # The whole condition, not just one atom in it: a clause
+                # OR-ed beside the outputs (an event test, always()) would
+                # run the job when nothing it builds changed.
+                m = GATED_IF.fullmatch(cond)
+                self.assertIsNotNone(m, f"{name} is not gated only by the classify job: {cond}")
+                for out in re.findall(r"outputs\.([\w-]+)", m.group(1)):
+                    self.assertIn(out.replace("-", "_"), JOBS)
+
+    def test_a_docs_only_merge_group_runs_no_cargo_test(self):
+        flags = classify(["CLAUDE.md", "dev/ci.md", "docs/versioning.md",
+                          "crates/scootbar/TESTING.md"])
+        for name, body in jobs().items():
+            if not runs_one_process_pass(body) and "cargo test" not in body:
+                continue
+            with self.subTest(job=name):
+                cond = classify_gates(body) or ""
+                outputs = re.findall(r"needs\.changes\.outputs\.([\w-]+) != 'false'", cond)
+                self.assertTrue(outputs, f"{name} runs cargo test ungated")
+                running = [o for o in outputs if flags.get(o.replace("-", "_")) != "false"]
+                self.assertEqual(running, [], f"{name} would run on a docs-only group")
+
+
+class CiCargoTestScriptTest(unittest.TestCase):
+    """scripts/ci-cargo-test: skip only on an exact `false`, otherwise exec cargo."""
+
+    def run_script(self, value):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp, "cargo")
+            stub.write_text('#!/bin/sh\necho "stub-cargo $*"\n')
+            stub.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            if value is not None:
+                env["SCOOT_CI_ONE_PROCESS_TESTS"] = value
+            out = subprocess.run([str(ROOT / "scripts/ci-cargo-test"), "-p", "scoot-core"],
+                                 capture_output=True, text=True, env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout
+
+    def test_false_prints_a_skip_line_naming_where_the_pass_runs(self):
+        out = self.run_script("false")
+        self.assertNotIn("stub-cargo", out)
+        self.assertIn("skipped: cargo test -p scoot-core", out)
+        self.assertIn("merge queue", out)
+
+    def test_anything_else_runs_cargo_test(self):
+        for value in ("true", None, "", "1"):
+            with self.subTest(value=value):
+                self.assertIn("stub-cargo test -p scoot-core", self.run_script(value))
+
+
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]])
