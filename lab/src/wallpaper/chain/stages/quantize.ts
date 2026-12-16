@@ -258,14 +258,14 @@ export const quantize: PointStage = {
   type: "quantize",
   class: (p: Params): StageClass => (p.dither === "none" ? 2 : 6),
   kind: "point",
-  help: "Snaps each pixel to the nearest of a few palette roles (roles), or to tone steps along a ramp of roles (ramp + steps), in OKLab; with a dither, an ordered pattern between the two nearest (in linear light) keeps each area's average. Without a dither it is a tone stage (flat bands); with one it is the chain's print stage and adds noise (unless spread is 0).",
+  help: "Snaps each pixel to the nearest of a few palette roles (roles), or to tone steps along a ramp of roles (ramp + steps), in OKLab; with a dither, an ordered pattern between the two nearest keeps each area's average in linear light (an sRGB 128 gray dithered in black and white is 21.6% white, the way the eye averages it, not 50%; this holds for roles and for a ramp whose lightness runs one way, and a ramp that turns back keeps only its order). Without a dither (dither none) it is a tone stage (class 2: flat bands that line and lens stages can follow); with one it is the chain's print stage (class 6) and adds noise, so it needs grain 0 and no other print or noise stage (at spread 0 it adds no noise, and grain is allowed). quiet narrows the dither inside the bar band the way spread does, toward flat color. The spec's seed offsets the threshold map, so two scenes do not share a pattern. Edges stay at full resolution; only the dither pattern is coarser. A per-layer ramp is not available: ramp takes roles only. Cost: one point-wise pass, merged with point-wise neighbors; more roles, more steps and a dither each cost more taps (four dithered roles about 1.85 of the 8.5 passes).",
   params: {
     roles: colors(0, MAX_ROLES, `the colors to snap to, 2 to ${MAX_ROLES} roles (nearest in OKLab); give this or ramp`),
-    ramp: colors(0, MAX_RAMP, `a ramp of 2 to ${MAX_RAMP} roles, first to last, quantized to steps tones along it by OKLab lightness; give this or roles`),
+    ramp: colors(0, MAX_RAMP, `a ramp of 2 to ${MAX_RAMP} roles, first to last, with steps tones evenly along it (mixed in OKLab); give this or roles. A pixel's OKLab lightness picks its place between the two steps whose lightness brackets it, so ["ink", "paper"] reads the scene as tones of ink on paper. This needs the ramp's lightness to run one way: a ramp that turns back (["ink", "paper", "ink"] under most looks) spaces its steps evenly from the first role's lightness to the last's, and when the two ends have the same lightness (within 0.02) the whole 0..1 lightness range maps onto the ramp evenly`),
     steps: { kind: "int", min: 2, max: MAX_STEPS, default: 4, help: "tones along the ramp, its ends included (ramp only)" },
-    dither: { kind: "enum", options: DITHERS, default: "blue", help: "the ordered dither between the two nearest colors: none (flat bands), bayer4, bayer8, ign (interleaved gradient noise) or blue (64 x 64 void-and-cluster)" },
-    cell: { kind: "number", min: 0.5, max: 16, default: 1, help: "the dither's cell, design px (rounded to whole output px): 1 is fine, 2 to 4 a chunky print" },
-    spread: { kind: "number", min: 0, max: 1, default: 1, help: "how wide the dither is: 1 keeps each area's average color, 0 is the hard split (flat bands)" },
+    dither: { kind: "enum", options: DITHERS, default: "blue", help: "the threshold map of the ordered dither between the two nearest colors: none (flat bands), bayer4 or bayer8 (a 4x4 or 8x8 Bayer matrix), ign (interleaved gradient noise) or blue (a 64 x 64 void-and-cluster blue-noise map); none makes it a tone stage, any other a print stage" },
+    cell: { kind: "number", min: 0.5, max: 16, default: 1, help: "the dither's cell, design px (rounded to whole output px, at least 1): 1 is fine grain, 2 to 4 a chunky print; edges stay at full resolution, only the dither pattern is coarser" },
+    spread: { kind: "number", min: 0, max: 1, default: 1, help: "how wide the dither is: 1 keeps each area's average color, 0 is the hard split (the same as none, and it adds no noise)" },
   },
   example: { type: "quantize", roles: ["ground", "near", "horizon", "paper"], dither: "blue", cell: 2, spread: 0.8 },
   check: (p) => {
@@ -284,7 +284,7 @@ export const quantize: PointStage = {
   // (the scan for the two steps around the pixel's lightness), and 4 more for
   // a dither (its map and the linear-light split). Measured with
   // scripts/quantize-check.cjs on SwiftShader against the invert fixture (a
-  // 3-tap pass: no taps of its own; lab/README.md); upper bounds, as COST is.
+  // 3-tap pass: no taps of its own; dev/lab-wallpaper-engine.md); upper bounds, as COST is.
   taps: (p) => 3 + (usesRamp(p) ? 5 + 0.6 * (p.steps as number) : 2.5 * Math.max(2, (p.roles as unknown[]).length)) + (p.dither === "none" ? 0 : 4),
   uniforms: (p, ctx) => {
     const ramp = usesRamp(p)

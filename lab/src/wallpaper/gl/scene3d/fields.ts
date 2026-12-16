@@ -5,7 +5,7 @@
 // JSON Schema and the agent-facing description, so the three never drift.
 
 import type { ColorRef } from "../../palette.ts"
-import { ROLES } from "../../palette.ts"
+import { MIX_PROPERTIES, ROLES } from "../../palette.ts"
 
 export type Field =
   | { kind: "number"; min: number; max: number; default: number; help: string }
@@ -140,7 +140,7 @@ export function checkObject(fields: Fields, v: unknown, path: string, err: Err):
 const colorSchema = {
   anyOf: [
     { enum: [...ROLES] },
-    { type: "object", additionalProperties: false, required: ["mix", "t"], properties: { mix: { type: "array", minItems: 2, maxItems: 2, items: { enum: [...ROLES] } }, t: { type: "number", minimum: 0, maximum: 1 } } },
+    { type: "object", additionalProperties: false, required: ["mix", "t"], properties: MIX_PROPERTIES },
   ],
 }
 

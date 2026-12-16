@@ -39,7 +39,7 @@ export const SHARED_PARAMS = {
     min: 0,
     max: 1,
     default: 0.6,
-    help: "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there)",
+    help: "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there); it fades out over 24 design px below the band. Low-frequency work (a shadow, bloom, a vignette) stays",
   },
 } as const satisfies Record<string, ParamDef>
 

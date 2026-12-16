@@ -34,6 +34,12 @@ export const ROLES = [
   "magenta",
   "cyan",
 ] as const
+
+/** The JSON Schema properties of a { mix: [role, role], t } color, described. */
+export const MIX_PROPERTIES = {
+  mix: { type: "array", minItems: 2, maxItems: 2, items: { enum: [...ROLES] }, description: "the two palette roles to mix, from and to" },
+  t: { type: "number", minimum: 0, maximum: 1, description: "how far from the first role toward the second, in OKLab (0: the first, 1: the second)" },
+}
 export type Role = (typeof ROLES)[number]
 export type WallPalette = Record<Role, string>
 

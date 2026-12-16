@@ -354,7 +354,7 @@ export const CATALOG: Primitive[] = [
     type: "wisp",
     // Each strand is two 25-point edges of a path: about 3.3k characters at 4 strands, sway 200, height 600 (measured), so 800 per element with headroom.
     chars: 800,
-    help: "A thin wisp of steam or smoke rising from a point (a mug's steam: aim it at a scene3d prop's anchor, prop:mug.steam): a few tapered, swaying strands fading upward, softly blurred.",
+    help: "A thin wisp of steam or smoke rising from a point (a mug's steam: aim it at a scene3d prop's anchor, prop:mug.steam): a few tapered, swaying strands fading upward, softly blurred. It costs a gradient over its box plus a blur over that box.",
     cost: "cheap",
     params: {
       x: px("x", "focus", "where it rises from"),
@@ -451,7 +451,7 @@ export const CATALOG: Primitive[] = [
       color: col("star", "color"),
       size: num(0.4, 4, 1.6, "largest radius, px (with trails: sets the trails' stroke widths, all under 1 px)"),
       calm: { kind: "bool", default: true, help: "keep the bar band empty" },
-      trails: { ...num(0, 1, 0, "star trails: the arc each star sweeps around the pole, 0..1 of a quarter turn (0 = dots). Every star sweeps the same angle, so trails are short near the pole and long far from it. They stay inside the band (below the bar when calm), fade out toward the bar and toward the band's bottom, and come in three tiers: many faint, some brighter, a bright few tinted from `tints`. Use fewer stars than for dots (120 to 240)"), late: true },
+      trails: { ...num(0, 1, 0, "star trails: the arc each star sweeps around the pole, 0..1 of a quarter turn (0 = dots). Every star sweeps the same angle, so trails are short near the pole and long far from it. They stay inside the band (below the bar when calm), fade out toward the bar and toward the band's bottom, and come in three tiers: many faint, some brighter, a bright few tinted from `tints`, each tier a little wider than the last. The arcs are cut exactly at the band's edges, then fade in over the band's first fifth and out again toward its bottom, so the top of the screen stays calm and the horizon clear. Each tier and tint is one path, so 600 trails are at most six elements. Use fewer stars than for dots (120 to 240)"), late: true },
       pole: { kind: "point", default: [{ at: "focus", d: 0 }, { at: "bar", d: 0.2 }], help: "[x, y]: the point the sky turns around, used only when trails > 0 (ignored at 0). The default is on the canvas in the open third, a fifth of the height under the bar, so whole rings circle a center above the subject; a pole off the canvas gives long, nearly straight arcs", late: true },
       tints: { kind: "colors", min: 1, max: 4, default: ["star", "glow", "accent"], help: "the bright trails' colors, each bright trail one of them (seeded); used only when trails > 0", late: true },
     },
@@ -701,7 +701,7 @@ export const CATALOG: Primitive[] = [
   },
   {
     type: "building",
-    help: "A small piece of architecture: a pagoda, a cabin with lit windows, a white house, a city tower (a flat-roofed block, a seeded few of its windows lit; a row of them makes a skyline), or an observatory (a shaded white dome with its slit open, a warm light inside rising as a faint beam, the sky's light on its rim, and a door lamp pooling light on the ground; put it on the highest ridge under star trails). A focal subject, except a tower (a skyline is background).",
+    help: "A small piece of architecture: a pagoda, a cabin with lit windows, a white house, a city tower (a flat-roofed block, a seeded few of its windows lit; a row of them makes a skyline), or an observatory (a shaded white dome with its slit open, a warm light inside rising as a faint beam, the sky's light on its rim, and a door lamp pooling light on the ground; put it on the highest ridge under star trails, with a glow at the horizon before the ridges it stands on for depth). An observatory is 1.4 times the cabin's scale at the same size, stands on on/line like the cabin, and its drum reaches down to the ground on a slope. A tower costs two solid fills over its box. A focal subject, except a tower (a skyline is background).",
     cost: "free",
     subject: (p) => p.kind !== "tower",
     params: {
@@ -714,7 +714,7 @@ export const CATALOG: Primitive[] = [
       detail: col("accent", "lit windows (cabin, tower), roof (house), the warm light: slit, beam, door lamp and its pool (observatory)"),
       trim: col("paper", "roof snow (cabin), windows and door (house), the dome's lit side (observatory; its shadow side mixes toward body; none: the body color)", true),
       // Observatory only: refused on another kind, where they would silently do nothing.
-      slit: { ...num(0, 1, BUILDING_SLIT.slit, "how far the dome's slit is open, 0 closed (a seam) to 1 (a fifth of the dome wide)"), only: { param: "kind", is: ["observatory"] }, late: true },
+      slit: { ...num(0, 1, BUILDING_SLIT.slit, "how far the dome's slit is open onto slitColor, 0 closed (a seam) to 1 (a fifth of the dome wide), the warm detail light glowing low inside and rising as a faint beam above the dome. slit, slitColor and rim shape only the observatory: on any other kind they are refused with the reason, even at their defaults"), only: { param: "kind", is: ["observatory"] }, late: true },
       slitColor: { ...col(BUILDING_SLIT.slitColor, "the slit's dark interior and the door"), only: { param: "kind", is: ["observatory"] }, late: true },
       rim: { ...col(BUILDING_SLIT.rim, "the sky's light along the dome's upper edge, or none", true), only: { param: "kind", is: ["observatory"] }, late: true },
     },
