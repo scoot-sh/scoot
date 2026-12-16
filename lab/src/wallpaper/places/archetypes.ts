@@ -76,7 +76,7 @@ export interface Archetype {
 
 export const ARCHETYPE: Record<ArchetypeName, Archetype> = {
   harbor: {
-    help: "a dense core on a bay: set-back towers, water towers and masts on the roofs",
+    help: "a dense core on a bay: set-back towers, water towers and masts on the roofs; its landmark a tower with setbacks from one side and a slanted or flat top",
     bands: 3,
     count: 34,
     height: 340,
@@ -97,7 +97,7 @@ export const ARCHETYPE: Record<ArchetypeName, Archetype> = {
     landmark: { width: 0.22, tiers: [2, 3], shrink: [0.62, 0.8], offset: 1, crowns: ["wedge", "wedge", "flat"], steep: 0.7, lantern: 0.25, needle: [0, 0.08], pod: false },
   },
   rain: {
-    help: "a rain megacity: tall slabs in many layers, mist between them, masts everywhere",
+    help: "a rain megacity: tall slabs in 4 bands, heavy mist between them, masts everywhere, cyan and magenta light; its landmark a tall slab, a slanted top or a lantern, a needle",
     bands: 4,
     count: 46,
     height: 560,
@@ -117,7 +117,7 @@ export const ARCHETYPE: Record<ArchetypeName, Archetype> = {
     landmark: { width: 0.15, tiers: [2, 3], shrink: [0.72, 0.9], offset: 0.8, crowns: ["wedge", "flat"], steep: 0.7, lantern: 0.5, needle: [0.06, 0.14], pod: false },
   },
   desert: {
-    help: "a low, warm city on the sand: flat roofs and small domes under one needle tower",
+    help: "a low, warm city on the sand in 2 bands: flat roofs and small domes; its landmark a needle tower with a wide lit deck",
     bands: 2,
     count: 24,
     height: 150,
@@ -137,7 +137,7 @@ export const ARCHETYPE: Record<ArchetypeName, Archetype> = {
     landmark: { width: 0.05, tiers: [1, 1], shrink: [1, 1], offset: 0, crowns: ["flat"], steep: 0.7, lantern: 0, needle: [0.26, 0.34], pod: true },
   },
   riverside: {
-    help: "an old riverside: low stone rows, domes and spires, a domed landmark with a lantern",
+    help: "an old riverside: low stone rows, gables, domes and spires; its landmark a domed hall on a drum, with a lantern",
     bands: 3,
     count: 40,
     height: 190,
@@ -157,7 +157,7 @@ export const ARCHETYPE: Record<ArchetypeName, Archetype> = {
     landmark: { width: 0.34, tiers: [2, 3], shrink: [0.55, 0.75], offset: 0, crowns: ["dome"], steep: 0.8, lantern: 0.9, needle: [0.04, 0.1], pod: false },
   },
   alpine: {
-    help: "a small alpine town: steep gables and a slender bell tower, for a scene with mountains behind",
+    help: "a small alpine town: steep gables, for a scene with mountains behind; its landmark a slender tower with a steep pyramid roof",
     bands: 2,
     count: 22,
     height: 120,

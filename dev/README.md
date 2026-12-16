@@ -9,7 +9,9 @@ the scootbar and scootbg testing guides
 and clips ([promo-shots.md](promo-shots.md)), re-pinning the docs site's
 and the lab's pnpm deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)), why
 `scootui` links libxkbcommon
-([scootui-keyboard-link.md](scootui-keyboard-link.md)), and the pitfalls
+([scootui-keyboard-link.md](scootui-keyboard-link.md)), how the design lab's
+wallpaper engine draws, prices and checks a scene
+([lab-wallpaper-engine.md](lab-wallpaper-engine.md)), and the pitfalls
 agents have hit in this repo ([agent-pitfalls.md](agent-pitfalls.md)). It is never deployed, and a
 dev-only push starts no workflow. Planning lives in Linear (the
 `backlog` skill); the user reference is the site, https://www.scoot.sh/.
@@ -78,6 +80,10 @@ scootbar and scootbg have their own:
 [`crates/scootbar/TESTING.md`](../crates/scootbar/TESTING.md) and
 [`crates/scootbg/TESTING.md`](../crates/scootbg/TESTING.md).
 
+For a crate ci.yml lints with `scripts/clippy-features`, run
+`devenv shell -- scripts/clippy-features <pkg>` to lint every feature set
+as CI does; leave scootbar's ~40 builds to CI.
+
 ## devenv
 
 `devenv shell` gives a shell with the same contents (both read
@@ -142,7 +148,11 @@ the repository rules, the PR title, `nix fmt` and `cargo fmt` on what
 changed, the fuzz lockfiles, the CI path filters and release-plz's crate
 list. It does not cover the lab or actionlint. It looks only at files
 changed since `origin/main` (committed or not) and takes a few seconds.
-The full suites stay in CI.
+The full suites stay in CI. When a crate that ci.yml lints with
+`scripts/clippy-features` changes (more than its Markdown), it prints a
+reminder (a `warn` line, never a failure) to run
+`scripts/clippy-features <pkg>`, which lints every feature set as CI
+does; scootbar's matrix is about 40 builds, so CI runs that one.
 
 ```sh
 scripts/pre-push                           # check this branch

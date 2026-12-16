@@ -85,7 +85,7 @@ class Gate(unittest.TestCase):
             executable(self.bin / tool, stub(self.log))
         self.env = dict(os.environ)
         self.env["PATH"] = f"{self.bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
-        for var in ("PR_NUMBER", "GITHUB_REPOSITORY", "TITLE"):
+        for var in ("PR_NUMBER", "GITHUB_REPOSITORY", "TITLE", "SCOOT_PR_TITLE"):
             self.env.pop(var, None)
 
     def tearDown(self):
@@ -125,6 +125,100 @@ class Gate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("cargo fmt --check -p the-lib", self.calls())
         self.assertNotIn("check-fuzz-locks", " ".join(self.calls()))
+
+    # -- the feature matrix reminder ------------------------------------------
+
+    CI_YML = (
+        "jobs:\n"
+        "  lint:\n"
+        "    steps:\n"
+        "      # scripts/clippy-features scootlaunch (a comment, not a call)\n"
+        "      - run: |\n"
+        "          scripts/clippy-features scootbar scootui {extra}\n"
+        "          features=$(scripts/clippy-features --names scoot)\n"
+        "          scripts/clippy-features --list scoot-ipc\n"
+        "  changes:\n"
+        "    steps:\n"
+        "      - run: |\n"
+        "          case $path in\n"
+        "            scripts/clippy-features) ;;\n"
+        "          esac\n")
+
+    def crate(self, dirname, name, features="[features]\na = []\n"):
+        crate = self.repo / "crates" / dirname
+        (crate / "src").mkdir(parents=True, exist_ok=True)
+        (crate / "src" / "lib.rs").write_text("")
+        (crate / "Cargo.toml").write_text(
+            f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n{features}')
+
+    def with_ci(self, extra=""):
+        """Crates scoot, scootlaunch, scoot-ipc, scootui and scootbar, all with
+        features, and a ci.yml that runs the matrix on scootbar, scootui and
+        extra, committed as the base."""
+        for name in ("scoot", "scootlaunch", "scoot-ipc", "scootui", "scootbar"):
+            self.crate(name, name)
+        (self.repo / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".github" / "workflows" / "ci.yml").write_text(self.CI_YML.format(extra=extra))
+        commit(self.repo, "ci(ci): base")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def touch(self, *paths, subject="fix(scoot): change"):
+        for path in paths:
+            (self.repo / path).write_text("// changed\n")
+        commit(self.repo, subject)
+
+    def test_a_crate_ci_runs_the_matrix_on_gets_a_reminder_and_passes(self):
+        self.with_ci()
+        self.touch("crates/scootui/src/lib.rs", subject="fix(scootui): change")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("warn feature matrix (scootui)", result.stdout)
+        self.assertIn("run scripts/clippy-features scootui (", result.stdout)
+        self.assertNotIn("clippy", " ".join(self.calls()))
+
+    def test_no_reminder_for_a_crate_ci_does_not_run_the_matrix_on(self):
+        # All three have features; ci.yml names scoot only in --names,
+        # scoot-ipc only in --list and scootlaunch only in a comment.
+        self.with_ci()
+        self.touch("crates/scoot/src/lib.rs", "crates/scootlaunch/src/lib.rs",
+                   "crates/scoot-ipc/src/lib.rs", subject="fix(scoot,scootlaunch,scoot-ipc): x")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("feature matrix", result.stdout)
+
+    def test_scootbar_is_named_as_slow_and_left_to_ci(self):
+        self.with_ci()
+        self.touch("crates/scootbar/src/lib.rs", "crates/scootui/src/lib.rs",
+                   subject="fix(scootbar,scootui): change")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("run scripts/clippy-features scootui (", result.stdout)
+        self.assertIn("scootbar's matrix is slow", result.stdout)
+        self.assertIn("CI's scootbar job runs it", result.stdout)
+        self.assertNotIn("clippy-features scootbar scootui", result.stdout)
+
+    def test_a_crate_added_to_cis_matrix_gets_the_reminder_with_no_other_change(self):
+        self.with_ci()
+        self.touch("crates/scootlaunch/src/lib.rs", subject="fix(scootlaunch): change")
+        self.assertNotIn("feature matrix", self.gate().stdout)
+        (self.repo / ".github" / "workflows" / "ci.yml").write_text(
+            self.CI_YML.format(extra="scootlaunch"))
+        commit(self.repo, "ci(ci): lint scootlaunch's feature sets")
+        self.assertIn("warn feature matrix (scootlaunch)", self.gate().stdout)
+
+    def test_a_docs_only_change_to_a_matrix_crate_gets_no_reminder(self):
+        self.with_ci()
+        self.change("crates/scootui/README.md", subject="docs(scootui): change")
+        self.assertNotIn("feature matrix", self.gate().stdout)
+        self.change("crates/scootui/src/lib.rs", subject="fix(scootui): change")
+        self.assertIn("feature matrix (scootui)", self.gate().stdout)
+
+    def test_no_ci_yml_means_no_reminder(self):
+        self.crate("scootui", "scootui")
+        commit(self.repo, "chore: base")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.change("crates/scootui/src/lib.rs", subject="fix(scootui): change")
+        self.assertNotIn("feature matrix", self.gate().stdout)
 
     def test_a_crate_whose_manifest_does_not_parse_still_goes_to_cargo_fmt(self):
         self.change("crates/lib/Cargo.toml", "[package\n")
@@ -555,7 +649,7 @@ class PlantedViolations(unittest.TestCase):
         target.write_text(text.replace(old, new))
 
     def gate(self, *args):
-        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY")}
+        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY", "SCOOT_PR_TITLE")}
         return subprocess.run([sys.executable, str(GATE), "--root", str(self.repo), *args],
                               capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 

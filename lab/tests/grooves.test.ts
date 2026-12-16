@@ -201,11 +201,12 @@ describe("a grooves record as a scene's sun", () => {
 })
 
 describe("the grooves docs", () => {
-  it("show GROOVES_EXAMPLE as the README's example, in one palette", async () => {
-    const { readFileSync } = await import("node:fs")
-    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
-    const block = readme.slice(readme.indexOf("```json", readme.indexOf("**`shader` program `grooves`**")) + 7)
-    expect(JSON.parse(block.slice(0, block.indexOf("```")))).toEqual(GROOVES_EXAMPLE)
+  it("show GROOVES_EXAMPLE as the catalog's grooves example, and the schema says how to see the grooves", () => {
+    const grooves = describeCatalog().programs.grooves
+    expect(grooves).toBeDefined()
+    expect(grooves!.example).toEqual(GROOVES_EXAMPLE)
+    const shader = (sceneJsonSchema() as { properties: { layers: { items: { oneOf: { description: string; properties: { type: { const: string } } }[] } } } }).properties.layers.items.oneOf.find((b) => b.properties.type.const === "shader")!
+    expect(shader.description).toContain("give the disc about r / 4 grooves or fewer to see them (48 at r 200)")
   })
 })
 

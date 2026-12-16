@@ -260,7 +260,7 @@ const tallBand = (p: Params) => Math.min(1080, (1 - Math.max(ROOF_MIN, typeof p.
 export const ROOFTOP: Primitive = {
   type: "rooftop",
   chars: 600,
-  help: "A foreground of rooftops: the viewer stands on a roof. A near silhouette of parapets along the bottom of the canvas from one edge (or both), with a wooden water tower on a steel stand, vent stacks, AC boxes, potted trees and a string of warm bulbs sagging between two poles. Frames a scene; put it last (before any filter).",
+  help: "A foreground of rooftops: the viewer stands on a roof. A near silhouette of parapets along the bottom of the canvas from one edge (or both), with a wooden water tower on a steel stand, vent stacks, AC boxes, potted trees and a string of warm bulbs sagging between two poles. Frames a scene; put it last (before any filter). The parapet runs in one to three seeded steps, and every prop stands whole on one run. No tree stands under the string of bulbs, and the tower is never between the poles. Props are scaled down when the roofline is high, so the water tower (the tallest) and the halo stay under the keep-clear rule's bar band at any top and bar height; the rule does not box it for that reason. Legs, braces, ladder rungs and poles are drawn in whole output pixels.",
   cost: "free",
   params: {
     edge: { kind: "enum", options: ["auto", "left", "right", "both"], default: "auto", help: "which side the roof runs in from: auto = the edge beyond the focus (both for a centered composition); with the default right composition that is the side scoot's default window layouts leave open; both leaves an opening under the focus" },
@@ -271,8 +271,8 @@ export const ROOFTOP: Primitive = {
     towerX: { kind: "pos", axis: "x", default: 0.95, help: "where the water tower stands; off the roof, it is mirrored across the canvas (so the default 0.95 stands it near the outer edge of a roof from either side), then moved whole onto the nearest roof" },
     color: { kind: "color", default: "ground", help: "the silhouette: parapets, props, the tower, the poles and the bulbs' cable" },
     rim: { kind: "color", default: "none", optional: true, help: "a thin lit edge along the parapet tops, or none" },
-    bulbs: { kind: "color", default: "glow", optional: true, help: "the string of bulbs between two poles, or none (no poles either)" },
-    glow: num(0, 1, 0.5, "opacity of the one soft halo along the string of bulbs (0 = none)"),
+    bulbs: { kind: "color", default: "glow", optional: true, help: "the string of small bulbs hanging as a catenary between the tops of two poles on the roof, or none (no poles either)" },
+    glow: num(0, 1, 0.5, "opacity of the one soft halo along the string of bulbs (0 = none), its filter region the string's box"),
   },
   // A handful of paths; marks counted at a tenth of an element each, as the bridge does.
   elements: (p) => 12 + 0.1 * (6 * propCount(p) + bulbCount(p) + 60),

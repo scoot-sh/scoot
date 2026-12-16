@@ -76,7 +76,7 @@ export const SET: Fields = {
 }
 
 export const KEY: Fields = {
-  from: { kind: "enum", options: ["window", "angle"], default: "window", help: "window: from the center of the pane nearest the window's center toward the subject (from azimuth and elevation when the set has no window); angle: from azimuth and elevation" },
+  from: { kind: "enum", options: ["window", "angle"], default: "window", help: "window: from the center of the pane nearest the window's center toward the subject, so a mullion never shades it (from azimuth and elevation when the set has no window); angle: from azimuth and elevation" },
   azimuth: num(-180, 180, 150, "angle: the light's direction around the vertical, degrees (0: from behind the scene, backlit, which a wall blocks; 180: from the camera's side). The default comes from the front right, so with no window the key lights the props"),
   elevation: num(2, 90, 30, "angle: the light's height, degrees"),
   color: { kind: "color", default: "glow", help: "the key light's tint" },
@@ -243,8 +243,8 @@ function objectParam(help: string, check: (v: unknown, path: string, err: Err) =
 
 const cameraSchema = () => ({
   anyOf: [
-    { type: "object", additionalProperties: false, properties: { kind: { const: "perspective" }, ...objectProperties(PERSPECTIVE) } },
-    { type: "object", additionalProperties: false, required: ["kind"], properties: { kind: { const: "ortho" }, ...objectProperties(ORTHO) } },
+    { type: "object", additionalProperties: false, properties: { kind: { const: "perspective", description: "a perspective camera at eye looking at look (the default kind)" }, ...objectProperties(PERSPECTIVE) } },
+    { type: "object", additionalProperties: false, required: ["kind"], properties: { kind: { const: "ortho", description: "an orthographic view from azimuth and elevation (elevation 90: a flat lay), zoom sizing the frame" }, ...objectProperties(ORTHO) } },
   ],
 })
 const nodeSchema = (def: PropDef) => ({
@@ -253,10 +253,10 @@ const nodeSchema = (def: PropDef) => ({
   required: ["kind"],
   description: def.help,
   properties: {
-    kind: { const: def.kind },
+    kind: { const: def.kind, description: `the prop: ${def.kind}` },
     ...objectProperties(NODE),
-    params: { type: "object", additionalProperties: false, properties: objectProperties(propParams(def)) },
-    roles: { type: "object", additionalProperties: false, properties: objectProperties(propRoles(def)) },
+    params: { type: "object", additionalProperties: false, description: `the ${def.kind}'s own params`, properties: objectProperties(propParams(def)) },
+    roles: { type: "object", additionalProperties: false, description: `colors for the ${def.kind}'s parts: part name to a role or mix`, properties: objectProperties(propRoles(def)) },
   },
 })
 
@@ -264,13 +264,13 @@ export const DEFAULT_SET = { desk: defaults(DESK), wall: defaults(WALL), floor: 
 
 export const SCENE3D_PARAMS: Record<string, ParamDef> = {
   camera: objectParam(
-    'the camera: { "kind": "perspective", fov, eye, look } or { "kind": "ortho", azimuth, elevation, zoom, look }; it trucks sideways so the subject lands on `anchor`',
+    'the camera: { "kind": "perspective", fov, eye, look } or { "kind": "ortho", azimuth, elevation, zoom, look }, in meters; it trucks sideways so the subject node\'s center lands on `anchor` in every composition. The rest of the room moves with it, so a prop can run off a side in another composition or on a 16:10 screen: lab.validateWallpaper warns when one leaves the canvas at 1920x1080 or 1280x800',
     checkCamera,
     { kind: "perspective", ...defaults(PERSPECTIVE) },
     cameraSchema,
   ),
   anchor: { kind: "pos", axis: "x", default: "focus", help: "the screen x the subject node's center lands on (the camera trucks sideways to put it there)" },
-  set: objectParam("the room: desk, wall, floor and window; each piece listed is built, an omitted one is none (omit `set` for a desk and a wall)", checkSet, DEFAULT_SET, () => ({ type: "object", additionalProperties: false, properties: objectProperties(SET) })),
+  set: objectParam("the room: desk, wall, floor and window; each piece listed is built, an omitted one is none (omit `set` for a desk and a wall). The window needs a wall, and its clear glass draws nothing, so the layers before the scene3d layer are the view outside: paint the look's sky and sun first and aim them at \"set:window\"", checkSet, DEFAULT_SET, () => ({ type: "object", additionalProperties: false, properties: objectProperties(SET) })),
   light: objectParam("the light: one key light with a shadow, the window's soft fill, hemisphere ambient, an optional lamp, occlusion, poster bands and split-tone warmth", checkLight, defaults(LIGHT), () => ({ type: "object", additionalProperties: false, properties: objectProperties(LIGHT) })),
   nodes: objectParam(`the props, from the registry (${PROP_KINDS.join(", ")}): kind, at, yaw, scale, seed, vary, subject, material, params and roles; at most ${SCENE3D_LIMITS.nodes}`, checkNodes, [], () => ({ type: "array", maxItems: SCENE3D_LIMITS.nodes, items: { oneOf: PROPS.map(nodeSchema) } })),
   art: { kind: "colors", min: 5, max: 5, default: ["accent", "accent-2", "paper", "ground", "sun"], help: "the cover-art palette (sleeves): five roles" },

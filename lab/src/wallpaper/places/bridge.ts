@@ -197,7 +197,7 @@ const SPANNED: When = { param: "kind", is: ["suspension", "arch"] }
 export const BRIDGE: Primitive = {
   type: "bridge",
   chars: 600,
-  help: "A long bridge crossing the canvas side-on: a suspension bridge (two towers, cables hanging as catenaries, a comb of hangers), an arch, or a viaduct of round arches; its deck runs edge to edge with a dotted line of deck lamps and one soft halo. Put it before water so it reflects. A focal subject.",
+  help: "A long bridge crossing the canvas side-on: a suspension bridge (two towers, cables hanging as catenaries, a comb of hangers), an arch, or a viaduct of round arches; its deck runs edge to edge with a dotted line of deck lamps and one soft halo. Piers, tower feet and the viaduct's wall run to the bottom, so put water after the bridge: it covers what is under its waterline and mirrors the towers, cables and lamps. A focal subject: its main tower (or crown, or the arch at x for a viaduct) is what the one-window warning checks and a { mirror: subject } counterweight reflects. Towers, crowns, beacons and the halo stay out of the keep-clear rule's bar band (the bar plus the default 0.03 margin, at least 24 px) whatever towerHeight says, and a deck inside it is lowered out of it, so a bridge passes the bar rule at its defaults; the rule boxes it as its whole width from the highest beacon down, so a larger keepClear.margin refuses a bridge that reaches into it. Hangers, posts, towers and piers are drawn in whole output pixels (1 px wide up to 1440p, 2 px at 4K), so a comb of hangers stays crisp lines at 4K.",
   cost: "cheap",
   subject: true,
   params: {
@@ -210,9 +210,9 @@ export const BRIDGE: Primitive = {
     sag: { ...num(0, 1, 0.85, "how far the main cable dips toward the deck at mid-span: 0 straight between the tower tops, 1 down to the deck"), only: { param: "kind", is: ["suspension"] } },
     hangers: { ...int(0, 200, 48, "vertical hangers over a suspension bridge's main span (its side spans keep the same spacing), or over the arch: hangers above the deck, spandrel posts below"), only: SPANNED },
     color: { kind: "color", default: "near", help: "silhouette: towers, deck, piers, cables and hangers" },
-    lamps: { kind: "color", default: "glow", optional: true, help: "deck lamps and tower beacons, or none" },
+    lamps: { kind: "color", default: "glow", optional: true, help: "a dotted lamp line along the deck (lampStep px apart, a seeded few dark) and beacons on the tower tops, or none" },
     lampStep: num(6, 200, 26, "spacing of the deck lamps, px"),
-    glow: num(0, 1, 0.45, "opacity of the one soft halo over the lamp line (0 = none)"),
+    glow: num(0, 1, 0.45, "opacity of the one soft halo over the lamp line (0 = none): a single blurred stroke whose filter region is the deck's band, so it costs a strip, not the canvas"),
   },
   // A handful of paths; their marks counted at a tenth of an element each
   // (chars per element is measured for that) so the markup bound holds.

@@ -8,7 +8,10 @@ Nothing here is a hand-kept job list:
   `if:` names. A crate change must run every job whose crates are that
   crate or depend on it (`cargo metadata --no-deps`, or the manifests when
   cargo is absent). Dev-dependencies count only for crates whose tests the
-  job compiles, as cargo builds them. A cargo command that names no crate
+  job compiles, as cargo builds them. `scripts/clippy-features PKG...`
+  lints the crates it names, tests included (not with --list or --names,
+  which build nothing), and a change to the script must run every job that
+  calls it. A cargo command that names no crate
   fails unless UNATTRIBUTED gives the reason.
 - The classify variables come from the `changes` job's `outputs:` block.
 - A crate's reads from outside its own directory come from its Rust
@@ -184,15 +187,43 @@ GATED_IF = re.compile(
     rf"({_OUTPUT}|\({_OUTPUT}(?: \|\| {_OUTPUT})+\))"
     r" \}\}")
 
-_CARGO = re.compile(r"\bcargo\b|ci-cargo-test")
+_CARGO = re.compile(r"\bcargo\b|ci-cargo-test|scripts/clippy-features")
 # commands that compile a crate's tests: its test files' reads matter there
-_TESTS = re.compile(r"\bcargo\s+(?:nextest|test|clippy)\b|ci-cargo-test")
+_TESTS = re.compile(r"\bcargo\s+(?:nextest|test|clippy)\b|ci-cargo-test|scripts/clippy-features")
 _PKG_ARG = re.compile(r"""(?:^|\s)(?:-p|--package)(?:\s+|=)["']?([\w-]+)(?![\w$-])""")
+CLIPPY_FEATURES = "scripts/clippy-features"
+# a call of the feature-matrix script with its words up to a shell
+# operator (a case pattern, `scripts/clippy-features)`, has none)
+_CLIPPY_FEATURES_RUN = re.compile(
+    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)]+)+)")
 
 
 # a command that builds, checks, lints or tests (not a step name or a path)
 _COMMAND = re.compile(
     r"\bcargo\s+(?:build|check|clippy|test|nextest|fmt|fuzz|run|bench|doc)\b|ci-cargo-test")
+
+
+def _clippy_features_runs(code):
+    """[[argument, ...]] of each lint run of scripts/clippy-features in code."""
+    runs = []
+    for m in _CLIPPY_FEATURES_RUN.finditer(code):
+        args = m.group(1).split()
+        if "--list" not in args and "--names" not in args:
+            runs.append(args)
+    return runs
+
+
+def _is_command(code):
+    """Whether code builds, checks, lints or tests."""
+    return bool(_COMMAND.search(code) or _clippy_features_runs(code))
+
+
+def named_packages(code):
+    """The crates a command names: -p/--package, or clippy-features' words."""
+    named = _PKG_ARG.findall(code)
+    for args in _clippy_features_runs(code):
+        named += [a for a in args if re.fullmatch(r"[\w-]+", a)]
+    return named
 
 
 def _lines(job_text):
@@ -218,13 +249,13 @@ def job_packages(job_text, packages, tested_only=False):
             continue
         if tested_only and not _TESTS.search(line):
             continue
-        found |= {p for p in _PKG_ARG.findall(line) if p in packages}
+        found |= {p for p in named_packages(line) if p in packages}
     return found
 
 
 def runs_cargo(job_text):
     """Whether any command in the job builds, checks, lints or tests."""
-    return any(_COMMAND.search(line) and not line.strip().startswith("- name:")
+    return any(_is_command(line) and not line.strip().startswith("- name:")
                for line in _lines(job_text))
 
 
@@ -265,7 +296,7 @@ def unattributed(job_text, packages):
             continue
         for code in re.split(r"&&|\|\||;|\|", line):
             code = code.strip()
-            if not _COMMAND.search(code) or any(p in packages for p in _PKG_ARG.findall(code)):
+            if not _is_command(code) or any(p in packages for p in named_packages(code)):
                 continue
             if not any(re.search(pattern, code) for pattern, _why in UNATTRIBUTED):
                 bad.append(code)
@@ -489,6 +520,9 @@ def check(root, exemptions=None, read_exemptions=None):
         for where in _names_variable(root, variable):
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because CI "
                           f"never sets {variable}, but {where} names it")
+    for name, (_g, _t, _c) in table.items():
+        if any(CLIPPY_FEATURES in line for line in _lines(all_jobs[name])):
+            probes.append((CLIPPY_FEATURES, name, f"job {name} runs {CLIPPY_FEATURES}"))
     for dirname, pkg in sorted(dir_to_pkg.items()):
         # Every file of the crate, so a narrower arm for one file (the
         # switcher, sample.rs) is held to the same fan-out as the crate's.
