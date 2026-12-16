@@ -151,13 +151,14 @@ PNPM_HASH_LINE = re.compile(r'^\s*hash = "[^"]*";$')
 PNPM_LOCK_RECORD = re.compile(r"^\s*# pnpm-lock sha256: ([0-9a-f]{64})$")
 RE_PIN = "run scripts/update-pnpm-deps-hash on x86_64 Linux and commit what it changes"
 
-# A pipe (not `||`) into grep with an option that stops it early: -q,
-# --quiet, --silent, -m N or --max-count. Option clusters count too (-qxF,
-# -ai -m1), and a grep on the line after the pipe.
-PIPE_INTO_EARLY_GREP = re.compile(
-    r"(?<!\|)\|&?\s*(?:\w+=\S*\s+)*[ef]?grep\b(?:\s+-\S+)*?"
-    r"\s+(?:-[a-zA-Z]*[qm]|--quiet\b|--silent\b|--max-count\b)"
+# A grep with an option that stops it early: -q, --quiet, --silent, -m N or
+# --max-count, clusters too (-qxF, -ai -m1). Then what stands before one that
+# reads a pipe (not `||`), which may end the line before. Apart, since a
+# regex that starts with a fixed word is many times faster.
+EARLY_GREP = re.compile(
+    r"grep\b(?:\s+-\S+)*?\s+(?:-[a-zA-Z]*[qm]|--quiet\b|--silent\b|--max-count\b)"
 )
+INTO_GREP = re.compile(r"(?<!\|)\|&?\s*(?:\w+=\S*\s+)*[ef]?\Z")
 PIPEFAIL = re.compile(r"\bset\s[^\n;&|]*-\w*o\s+pipefail\b")
 SHELL_SHEBANG = re.compile(r"#!.*\b(?:ba|da|k|z)?sh\b")
 WORKFLOW = re.compile(r"^\.github/(?:workflows/[^/]+|actions/.+/action)\.ya?ml$")
@@ -667,14 +668,21 @@ def check_early_grep_pipes(root, paths):
         text = read_text(root, path) or ""
         if not (workflow or nix or path.endswith((".sh", ".bash")) or SHELL_SHEBANG.match(text)):
             continue
+        if not EARLY_GREP.search(text):
+            continue
         code = without_comment_lines(text)
         if workflow:
             # `run: |` is YAML's, not a pipe into the script's first line.
             code = re.sub(r"(?m):[ \t]+[|>][-+\d]*[ \t]*$", ":", code)
         elif not (NIX_PIPEFAIL if nix else PIPEFAIL).search(code):
             continue
-        for match in PIPE_INTO_EARLY_GREP.finditer(code):
-            n = code.count("\n", 0, match.start())
+        for match in EARLY_GREP.finditer(code):
+            start = match.start()
+            before = code[max(0, start - 200):start]
+            pipe = INTO_GREP.search(before)
+            if not pipe:
+                continue
+            n = code.count("\n", 0, start - len(before) + pipe.start())
             if workflow and not step_sets_pipefail(code.split("\n"), n):
                 continue
             yield (
