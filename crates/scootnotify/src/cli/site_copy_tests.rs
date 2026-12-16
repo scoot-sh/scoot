@@ -45,16 +45,27 @@ fn tree() -> Vec<(&'static str, Vec<&'static str>)> {
 }
 
 #[test]
-fn every_listed_command_word_is_one_the_parser_takes_and_no_other_is() {
-    for (command, words) in tree() {
-        let mut args: Vec<&str> = command.split(' ').skip(1).collect();
-        args.push("zz-not-a-command");
-        assert!(refused(&args), "`{command}` takes a word it does not list");
-        for word in words {
-            let last = args.len() - 1;
-            args[last] = word;
-            assert!(!refused(&args), "`{command}` lists `{word}` but refuses it");
-        }
+fn each_command_takes_its_listed_words_and_refuses_the_other_commands_words() {
+    scoot_look::site_export::check_commands(&tree(), refused);
+}
+
+#[test]
+fn both_errors_that_list_the_msg_commands_list_every_one() {
+    let commands = tree()
+        .into_iter()
+        .find(|(command, _)| *command == "scootnotify msg")
+        .map(|(_, words)| words.join(", "))
+        .expect("the msg commands");
+    for args in [&["msg"][..], &["msg", "zz-not-a-command"]] {
+        let argv: Vec<String> = std::iter::once(&"scootnotify")
+            .chain(args)
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        let error = super::parse_args(&argv).expect_err("no such command");
+        assert!(
+            error.ends_with(&format!("(they are: {commands})")),
+            "{error}"
+        );
     }
 }
 
