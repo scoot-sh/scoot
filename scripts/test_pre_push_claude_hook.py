@@ -507,13 +507,27 @@ class Hook(unittest.TestCase):
                 if how == "hook":
                     hook.terminate()
                 elif how == "process group":
-                    os.killpg(hook.pid, signal.SIGTERM)
+                    # Several at once, as when the front end passes its own on.
+                    for _ in range(20):
+                        try:
+                            os.killpg(hook.pid, signal.SIGTERM)
+                        except ProcessLookupError:
+                            break
+                        time.sleep(0.0001)
                 self.assertEqual(hook.wait(30), 1, hook.stderr.read())
                 hook.stdout.close()
                 hook.stderr.close()
                 for pid in started:
                     self.assertTrue(gone(pid), f"{pid} still runs")
                 self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_a_second_signal_does_not_cut_the_stopping_short(self):
+        code = (f"import runpy, signal\nstopped = runpy.run_path({str(HOOK) + '.py'!r})['stopped']\n"
+                "try:\n    stopped(signal.SIGTERM, None)\nexcept SystemExit as exit_:\n"
+                "    signal.raise_signal(signal.SIGTERM)\n    signal.raise_signal(signal.SIGHUP)\n"
+                "    print('finished', exit_.code)\n")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, "finished 1\n"), result.stderr)
 
     def test_a_gate_that_is_not_executable_still_runs(self):
         (self.repo / "scripts" / "pre-push").chmod(0o644)

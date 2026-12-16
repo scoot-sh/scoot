@@ -401,12 +401,19 @@ def checkout_of(directory):
     return directory
 
 
+def stopped(_signum, _frame):
+    """Leave through run_gate's finally. Only once: a second signal (the
+    front end passes on one the whole group got) must not cut that short."""
+    import signal
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, signal.SIG_IGN)
+    sys.exit(FAIL_OPEN)
+
+
 def stop_gate(gate):
     """End the gate and its checks; SIGTERM lets it remove its files first."""
     import signal
     import subprocess
-    for signum in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(signum, signal.SIG_IGN)  # a second one must not cut this short
     for signum in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(gate.pid, signum)
@@ -420,7 +427,7 @@ def run_gate(root, extra, timeout):
     import signal
     import subprocess
     for signum in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(signum, lambda *_: sys.exit(FAIL_OPEN))  # through the finally below
+        signal.signal(signum, stopped)
     try:
         # Its own process group, so stop_gate ends the checks it started too.
         gate = subprocess.Popen([sys.executable, os.path.join(root, "scripts", "pre-push"),
