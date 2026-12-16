@@ -75,21 +75,52 @@ fn session_usage_errors() {
 }
 
 #[test]
-fn the_stage_takes_exactly_a_pid_and_two_absolute_paths() {
+fn greet_takes_a_config_and_nothing_else() {
+    let greet = |config: &str| {
+        Ok(Command::Greet(GreetArgs {
+            config: config.into(),
+        }))
+    };
+    assert_eq!(run(&["greet"]), greet("/etc/scoot/greet.toml"));
+    assert_eq!(run(&["greet", "--config", "/a.toml"]), greet("/a.toml"));
+    assert_eq!(run(&["greet", "--config=/a.toml"]), greet("/a.toml"));
+    assert_eq!(run(&["greet", "-h"]), Ok(Command::Help));
+    for (args, error) in [
+        (&["--config", "a.toml"][..], Error::NotAbsolute("--config")),
+        (&["--config"], Error::MissingValue("--config")),
+        (&["--config=/a", "--config=/b"], Error::Repeated("--config")),
+        (
+            &["--user", "alice"],
+            Error::UnknownGreetFlag("--user".into()),
+        ),
+        (&["hunter2"], Error::Positional),
+    ] {
+        let mut full = vec!["greet"];
+        full.extend_from_slice(args);
+        let got = run(&full);
+        assert_eq!(got, Err(error), "{args:?}");
+        assert!(!got.expect_err("refused").to_string().contains("hunter2"));
+    }
+}
+
+#[test]
+fn the_stage_takes_exactly_a_pid_and_three_absolute_paths() {
     assert_eq!(
-        run(&[CAGE_STAGE, "42", "/a/cage", "/b/greeter"]),
+        run(&[CAGE_STAGE, "42", "/a/cage", "/b/greeter", "/c.toml"]),
         Ok(Command::CageStage(StageArgs {
             parent: 42,
             cage: "/a/cage".into(),
             greeter: "/b/greeter".into(),
+            config: "/c.toml".into(),
         }))
     );
     for args in [
         &[CAGE_STAGE][..],
-        &[CAGE_STAGE, "42", "/a/cage"],
-        &[CAGE_STAGE, "x", "/a/cage", "/b/greeter"],
-        &[CAGE_STAGE, "42", "cage", "/b/greeter"],
-        &[CAGE_STAGE, "42", "/a/cage", "/b/greeter", "more"],
+        &[CAGE_STAGE, "42", "/a/cage", "/b/greeter"],
+        &[CAGE_STAGE, "x", "/a/cage", "/b/greeter", "/c.toml"],
+        &[CAGE_STAGE, "42", "cage", "/b/greeter", "/c.toml"],
+        &[CAGE_STAGE, "42", "/a/cage", "/b/greeter", "c.toml"],
+        &[CAGE_STAGE, "42", "/a/cage", "/b/greeter", "/c.toml", "more"],
     ] {
         assert!(run(args).is_err(), "{args:?}");
     }

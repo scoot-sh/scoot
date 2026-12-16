@@ -1,0 +1,832 @@
+//! What the login screen is doing: one field at a time, the username first
+//! and then whatever PAM asks, over the same conversation `scootgreet
+//! login` drives. It owns the conversation and what is typed, and knows
+//! nothing of Wayland or of the socket ([`Wire`]), so every order of keys,
+//! answers and failures is a test.
+//!
+//! **Nobody is stuck.** Every failure leads back to a field: a refusal to
+//! the next prompt once its wait is over, a login service that went away to
+//! a new connection, an error from it to the username. The exceptions end
+//! the program, and the text login follows (`supervisor`).
+//!
+//! **One wording for every refusal.** A typed username may not exist, so a
+//! refusal always says the same, waits the same, and from the third on
+//! counts down the same. greetd's own description of it goes nowhere.
+//!
+//! **What is typed ahead.** Between a refusal, or a username, and the next
+//! prompt a person goes on typing. That text is kept for a prompt that is
+//! the plain hidden "Password" and dropped for anything else: a password
+//! must never land in a field that shows it, or answer another question.
+//!
+//! **Secrets.** A hidden answer is typed into locked pages and wiped when it
+//! is sent, when Escape leaves it, and when nobody types for a while; an
+//! answer PAM asks to show is on the screen and in ordinary memory, and is
+//! wiped the same.
+
+use std::time::{Duration, Instant};
+
+use scootui::auth_screen::input::{KeyAction, KeyTarget};
+use scootui::bound_text::{
+    GREET_MAX_MESSAGES, GREETER_MESSAGE, NAME, bound_text, bound_text_into, prompt_label_into,
+};
+use scootui::entry::{
+    Entry, FAILED_TYPED_NAME, LOCKOUT_OVER, MessageKind, PasswordEntry, PasswordFieldState,
+    SIGNING_IN, STILL_CHECKING, SecretBuf,
+};
+use scootui::surface::auth::{BUSY_DELAY_MS, BUSY_STOP_MS};
+
+use crate::greetd::conversation::{Conversation, Login, Next, Reason};
+use crate::greetd::frame::{Request, Response};
+use crate::greetd::secret::MAX_ANSWER;
+
+#[cfg(test)]
+mod tests;
+
+/// The login service went away, or was never there.
+pub const OFFLINE: &str = "Login service unavailable. Trying again…";
+/// greetd answered with an error that is not a refusal.
+pub const SERVICE_ERROR: &str = "The login service reported an error. Try again.";
+/// The password was right and the session did not start.
+pub const NOT_STARTED: &str = "Signed in, but your session did not start. Try again.";
+/// After a message that asks for a finger.
+const FINGER: &str = "Or wait to type your password.";
+/// The card's title until it names someone.
+pub const TITLE: &str = "Sign in";
+
+/// How long until the next try at a login service that is gone.
+pub const RECONNECT: Duration = Duration::from_secs(2);
+/// A wait longer than this is shown as a countdown with the field closed;
+/// a shorter one leaves it open, and what is typed is kept.
+const SHORT_WAIT: Duration = Duration::from_secs(2);
+/// The longest username typed, in bytes.
+const MAX_USERNAME: usize = 256;
+/// About what two lines under the field hold, in characters: older messages
+/// are dropped so that the newest always shows.
+const ROOM: usize = 100;
+
+const BUSY: Duration = Duration::from_millis(BUSY_DELAY_MS as u64);
+const SLOW: Duration = Duration::from_millis(BUSY_STOP_MS as u64);
+
+/// The way to greetd. An error means the connection is of no more use.
+pub trait Wire {
+    fn send(&mut self, request: Request<'_>) -> Result<(), Broken>;
+    /// Sends `answer` in its own frame and wipes that frame.
+    fn answer(&mut self, answer: &[u8]) -> Result<(), Broken>;
+}
+
+/// The connection to greetd cannot be used any more. Said where it is found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Broken;
+
+/// What the card is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// Asking who. `closing`: the login left behind is still being
+    /// cancelled, and `go` says Enter was pressed meanwhile.
+    Username {
+        closing: bool,
+        go: bool,
+    },
+    /// greetd has the turn. `answered`: PAM has had an answer in this
+    /// attempt, so nothing typed now is for it.
+    Waiting {
+        since: Instant,
+        answered: bool,
+    },
+    /// PAM asks.
+    Prompt {
+        echo: bool,
+    },
+    /// Refused, until then; `again`: the same person is asked again after.
+    Refused {
+        until: Instant,
+        long: bool,
+        again: bool,
+    },
+    /// No login service; the next try is then.
+    Offline {
+        retry_at: Instant,
+    },
+    Done(Ending),
+}
+
+/// How the screen ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// greetd has the session.
+    Accepted,
+    /// The connection broke while greetd was starting the session: it may
+    /// have, and it starts one only once the greeter is gone.
+    Unknown,
+}
+
+/// The message row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Row<'a> {
+    Empty,
+    Line(MessageKind, &'a str),
+    /// Closed for this long.
+    Countdown {
+        left_ms: u32,
+    },
+}
+
+/// What is typed into, for the painter.
+#[derive(Debug, Clone, Copy)]
+pub enum Field<'a> {
+    Plain(&'a Entry),
+    Hidden(&'a PasswordEntry<SecretBuf>),
+}
+
+/// Where what is typed goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Username,
+    Shown,
+    Hidden,
+}
+
+/// Everything but the conversation, so that what it hands out (borrowed from
+/// it) can be taken in here.
+struct Card {
+    stage: Stage,
+    username: Entry,
+    hidden: PasswordEntry<SecretBuf>,
+    shown: Entry,
+    /// Enter was pressed on text typed ahead.
+    go: bool,
+    /// The prompt's label, bounded.
+    prompt: String,
+    /// PAM's messages in this attempt, oldest first, bounded.
+    notes: Vec<String>,
+    /// What the row says, and how; empty for nothing.
+    said: String,
+    kind: MessageKind,
+    /// `said` is about something over: the next key takes it away.
+    stale: bool,
+    /// The last attempt was refused and nothing was typed since.
+    refused: bool,
+    /// Who the card names, bounded.
+    name: String,
+    /// PAM's message has been taken in and greetd waits to hear so.
+    owes_ack: bool,
+    /// The conversation ended: make it ready for another.
+    ended: bool,
+    last_key: Option<Instant>,
+}
+
+pub struct Flow {
+    conversation: Conversation,
+    card: Card,
+}
+
+impl Flow {
+    /// Asking who, with greetd not reached yet: [`Self::connected`] or
+    /// [`Self::offline`] comes next. `hidden` is where a password goes.
+    pub fn new(cmd: Vec<String>, env: Vec<String>, hidden: SecretBuf) -> Self {
+        let login = Login {
+            username: String::new(),
+            cmd,
+            env,
+        };
+        Self {
+            // PAM and the wait between refusals bound the attempts here.
+            conversation: Conversation::new(login, u32::MAX),
+            card: Card {
+                stage: Stage::Username {
+                    closing: false,
+                    go: false,
+                },
+                username: Entry::new(MAX_USERNAME),
+                hidden: PasswordEntry::new(hidden),
+                shown: Entry::new(MAX_ANSWER),
+                go: false,
+                prompt: String::new(),
+                notes: Vec::with_capacity(GREET_MAX_MESSAGES + 1),
+                said: String::new(),
+                kind: MessageKind::Info,
+                stale: false,
+                refused: false,
+                name: String::new(),
+                owes_ack: false,
+                ended: false,
+                last_key: None,
+            },
+        }
+    }
+
+    /// greetd is reachable. Cancels what an earlier greeter left there, and
+    /// takes up the login a broken connection interrupted.
+    pub fn connected(&mut self, wire: &mut impl Wire, now: Instant) {
+        self.card.hush();
+        if self.card.name.is_empty() {
+            self.card.ask_who();
+        } else {
+            self.begin(wire, now);
+        }
+    }
+
+    /// greetd is gone, or could not be reached.
+    pub fn offline(&mut self, now: Instant) {
+        if matches!(self.card.stage, Stage::Done(_)) {
+            return;
+        }
+        self.card.wipe();
+        if self.conversation.start_pending() {
+            self.card.stage = Stage::Done(Ending::Unknown);
+            return;
+        }
+        // An Enter on a username waiting for the connection goes ahead when
+        // there is one.
+        if let Stage::Username { go: true, .. } = self.card.stage {
+            self.card.name = bound_text(self.card.username.text().trim(), &NAME);
+        }
+        self.restart();
+        self.card.notes.clear();
+        self.card.say(MessageKind::Warning, OFFLINE, true);
+        self.card.stage = Stage::Offline {
+            retry_at: now + RECONNECT,
+        };
+    }
+
+    /// When to try greetd again, while it is gone.
+    pub fn reconnect_at(&self) -> Option<Instant> {
+        match self.card.stage {
+            Stage::Offline { retry_at } => Some(retry_at),
+            _ => None,
+        }
+    }
+
+    pub fn ending(&self) -> Option<Ending> {
+        match self.card.stage {
+            Stage::Done(ending) => Some(ending),
+            _ => None,
+        }
+    }
+
+    /// greetd answered.
+    pub fn on_response(&mut self, wire: &mut impl Wire, response: &Response, now: Instant) {
+        if let Stage::Username { closing, go } = self.card.stage {
+            // The answer to the cancel that left a login, whatever it says
+            // (`conversation`: an error means the session is gone too).
+            // Nothing else is ever outstanding here.
+            if closing {
+                self.card.ask_who();
+                if go {
+                    self.enter_username(wire, now);
+                }
+            }
+            return;
+        }
+        let next = self.conversation.on_response(response, now);
+        self.card.take(next, wire, now);
+        self.settle(wire, now);
+    }
+
+    /// One key, after [`Self::target`] took its text.
+    pub fn key(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
+        match action {
+            KeyAction::Submit => self.submit(wire, now),
+            KeyAction::Next if matches!(self.card.stage, Stage::Username { .. }) => {
+                self.submit(wire, now);
+            }
+            KeyAction::Cancel | KeyAction::Previous => self.back(wire, action, now),
+            KeyAction::Cleared | KeyAction::Edited => self.card.edited(now),
+            KeyAction::Next | KeyAction::Indicators | KeyAction::Ignored => {}
+        }
+    }
+
+    /// What the keys edit, and whether they may.
+    pub fn target(&mut self) -> (&mut dyn KeyTarget, bool) {
+        let open = self.card.open();
+        let target: &mut dyn KeyTarget = match self.card.target() {
+            Target::Username => &mut self.card.username,
+            Target::Shown => &mut self.card.shown,
+            Target::Hidden => &mut self.card.hidden,
+        };
+        (target, open)
+    }
+
+    /// Time passed: the next attempt after a wait, a forgotten answer.
+    pub fn tick(&mut self, wire: &mut impl Wire, now: Instant) {
+        if let Stage::Refused { until, long, again } = self.card.stage
+            && now >= until
+        {
+            if long {
+                self.card.hush();
+                self.card.say(MessageKind::Info, LOCKOUT_OVER, true);
+            }
+            if again {
+                self.begin(wire, now);
+            } else {
+                self.restart();
+                self.card.ask_who();
+            }
+        }
+    }
+
+    /// Wipes an answer nobody has added to for `after`. Whether it did.
+    pub fn forget_if_idle(&mut self, now: Instant, after: Duration) -> bool {
+        let due = self.forget_at(after).is_some_and(|at| now >= at);
+        if due {
+            self.card.wipe();
+            self.card.last_key = None;
+        }
+        due
+    }
+
+    /// When a half-typed answer is wiped. A username is no secret.
+    pub fn forget_at(&self, after: Duration) -> Option<Instant> {
+        if self.card.hidden.is_empty() && self.card.shown.is_empty() {
+            return None;
+        }
+        self.card.last_key.and_then(|at| at.checked_add(after))
+    }
+
+    /// When the screen next changes by itself.
+    pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        match self.card.stage {
+            Stage::Waiting { since, .. } => [since + BUSY, since + SLOW]
+                .into_iter()
+                .find(|at| now < *at),
+            Stage::Refused { until, long, .. } => Some(if long {
+                // The next whole second of the countdown.
+                let left = until.saturating_duration_since(now);
+                until
+                    .checked_sub(Duration::from_secs(whole_seconds(left).saturating_sub(1)))
+                    .unwrap_or(until)
+            } else {
+                until
+            }),
+            Stage::Offline { retry_at } => Some(retry_at),
+            Stage::Username { .. } | Stage::Prompt { .. } | Stage::Done(_) => None,
+        }
+    }
+
+    /// The card's title: who is signing in.
+    pub fn title(&self) -> &str {
+        if self.names_someone() {
+            &self.card.name
+        } else {
+            TITLE
+        }
+    }
+
+    /// Whether the card is about someone, rather than asking who.
+    pub fn names_someone(&self) -> bool {
+        !self.card.name.is_empty()
+    }
+
+    pub fn field(&self) -> Field<'_> {
+        match self.card.target() {
+            Target::Username => Field::Plain(&self.card.username),
+            Target::Shown => Field::Plain(&self.card.shown),
+            Target::Hidden => Field::Hidden(&self.card.hidden),
+        }
+    }
+
+    /// The field's label; empty for the plain password.
+    pub fn prompt(&self) -> &str {
+        match self.card.stage {
+            _ if self.card.target() == Target::Username => "Username",
+            Stage::Prompt { .. } => &self.card.prompt,
+            _ => "",
+        }
+    }
+
+    pub fn state(&self) -> PasswordFieldState {
+        let card = &self.card;
+        let empty = match card.target() {
+            Target::Username => card.username.is_empty(),
+            Target::Shown => card.shown.is_empty(),
+            Target::Hidden => card.hidden.is_empty(),
+        };
+        match card.stage {
+            Stage::Offline { .. } | Stage::Done(_) => PasswordFieldState::Disabled,
+            Stage::Refused { long: true, .. } => PasswordFieldState::Lockout,
+            Stage::Waiting { .. } if card.wants_finger() => PasswordFieldState::Disabled,
+            Stage::Waiting { answered: true, .. } => PasswordFieldState::Checking,
+            _ if card.refused => PasswordFieldState::Failed,
+            _ if !empty => PasswordFieldState::Typing,
+            Stage::Waiting { .. } => PasswordFieldState::Checking,
+            _ => PasswordFieldState::Idle,
+        }
+    }
+
+    pub fn row(&self, now: Instant) -> Row<'_> {
+        let card = &self.card;
+        match card.stage {
+            Stage::Refused {
+                until, long: true, ..
+            } => {
+                let left = whole_seconds(until.saturating_duration_since(now));
+                return Row::Countdown {
+                    left_ms: u32::try_from(left.saturating_mul(1000)).unwrap_or(u32::MAX),
+                };
+            }
+            Stage::Waiting { since, .. } if card.said.is_empty() => {
+                let passed = now.saturating_duration_since(since);
+                return if passed >= SLOW {
+                    Row::Line(MessageKind::Info, STILL_CHECKING)
+                } else if passed >= BUSY {
+                    Row::Line(MessageKind::Info, SIGNING_IN)
+                } else {
+                    Row::Empty
+                };
+            }
+            _ => {}
+        }
+        if card.said.is_empty() {
+            Row::Empty
+        } else {
+            Row::Line(card.kind, &card.said)
+        }
+    }
+
+    /// Whether the card waits for someone to type and has nothing to say.
+    pub fn at_rest(&self) -> bool {
+        matches!(
+            self.card.stage,
+            Stage::Username { .. } | Stage::Prompt { .. }
+        ) && self.card.said.is_empty()
+    }
+
+    /// Whether Escape leads back to the username.
+    pub fn can_go_back(&self) -> bool {
+        matches!(
+            self.card.stage,
+            Stage::Prompt { .. } | Stage::Refused { .. }
+        )
+    }
+
+    fn submit(&mut self, wire: &mut impl Wire, now: Instant) {
+        match self.card.stage {
+            Stage::Username { closing: true, .. } => {
+                if !self.card.username.text().trim().is_empty() {
+                    self.card.stage = Stage::Username {
+                        closing: true,
+                        go: true,
+                    };
+                }
+            }
+            Stage::Username { closing: false, .. } => self.enter_username(wire, now),
+            Stage::Prompt { echo } => self.answer(wire, echo, now),
+            // For the prompt that is about to come.
+            Stage::Waiting { .. } | Stage::Refused { .. } => {
+                if self.card.open() && !self.card.hidden.is_empty() {
+                    self.card.go = true;
+                }
+            }
+            Stage::Offline { .. } | Stage::Done(_) => {}
+        }
+    }
+
+    fn enter_username(&mut self, wire: &mut impl Wire, now: Instant) {
+        let name = self.card.username.text().trim();
+        if name.is_empty() {
+            return;
+        }
+        self.card.name = bound_text(name, &NAME);
+        if self.card.name.is_empty() {
+            // Nothing in it can be drawn, and no account is called that.
+            self.card.name.push('?');
+        }
+        self.card.hush();
+        self.restart();
+        self.begin(wire, now);
+    }
+
+    fn answer(&mut self, wire: &mut impl Wire, echo: bool, now: Instant) {
+        // An empty password is a slip of the finger that PAM would count.
+        // Any other prompt may mean "press Enter".
+        if !echo && self.card.hidden.is_empty() && self.card.asks_password() {
+            return;
+        }
+        let sent = if echo {
+            wire.answer(self.card.shown.text().as_bytes())
+        } else {
+            wire.answer(self.card.hidden.secret_bytes())
+        };
+        self.card.wipe();
+        self.card.hush();
+        if sent.is_err() {
+            self.offline(now);
+            return;
+        }
+        let next = self.conversation.answer_sent();
+        self.card.stage = Stage::Waiting {
+            since: now,
+            answered: true,
+        };
+        self.card.take(next, wire, now);
+        self.settle(wire, now);
+    }
+
+    /// Escape, or Shift+Tab: back to the username, which is kept. While
+    /// greetd has the turn there is no going back: it answers nobody until
+    /// PAM is done, and a cancel would wait behind it.
+    fn back(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
+        match self.card.stage {
+            Stage::Prompt { .. } => {
+                self.card.wipe();
+                self.card.hush();
+                let sent = match self.conversation.abort() {
+                    Next::Send(request) => wire.send(request),
+                    _ => Err(Broken),
+                };
+                if sent.is_err() {
+                    self.offline(now);
+                    return;
+                }
+                self.card.ask_who();
+                self.card.stage = Stage::Username {
+                    closing: true,
+                    go: false,
+                };
+            }
+            Stage::Refused { .. } => {
+                // Already cancelled. The wait stays with the conversation.
+                self.card.hush();
+                self.card.wipe();
+                self.restart();
+                self.card.ask_who();
+            }
+            Stage::Username { .. } if action == KeyAction::Cancel => self.card.edited(now),
+            _ => {}
+        }
+    }
+
+    fn begin(&mut self, wire: &mut impl Wire, now: Instant) {
+        self.card.notes.clear();
+        self.card.stage = Stage::Waiting {
+            since: now,
+            answered: false,
+        };
+        let next = self.conversation.begin(now);
+        self.card.take(next, wire, now);
+        self.settle(wire, now);
+    }
+
+    /// Acknowledges PAM's messages, and makes an ended conversation ready.
+    fn settle(&mut self, wire: &mut impl Wire, now: Instant) {
+        if std::mem::take(&mut self.card.owes_ack) {
+            let next = self.conversation.acknowledged();
+            self.card.take(next, wire, now);
+        }
+        if std::mem::take(&mut self.card.ended) {
+            self.restart();
+        }
+        if let Stage::Offline { .. } = self.card.stage {
+            self.offline(now);
+        }
+        if let Stage::Prompt { echo: false } = self.card.stage
+            && std::mem::take(&mut self.card.go)
+        {
+            self.answer(wire, false, now);
+        }
+    }
+
+    fn restart(&mut self) {
+        let name = self.card.username.text().trim();
+        self.conversation.restart(name);
+    }
+}
+
+impl Card {
+    /// Takes in what the conversation says comes next.
+    fn take(&mut self, next: Next<'_>, wire: &mut impl Wire, now: Instant) {
+        match next {
+            Next::Send(request) => {
+                if wire.send(request).is_err() {
+                    self.stage = Stage::Offline { retry_at: now };
+                }
+            }
+            Next::Await => {}
+            Next::Ask { echo, prompt } => {
+                prompt_label_into(prompt, &mut self.prompt);
+                if echo || !self.asks_password() {
+                    self.wipe();
+                }
+                self.stage = Stage::Prompt { echo };
+                if !self.stale && !self.notes.is_empty() {
+                    // The sensor is no longer waited for.
+                    self.notes.retain(|note| !names_finger(note));
+                    self.compose();
+                }
+            }
+            Next::Notice { error, text } => {
+                self.note(error, text);
+                self.owes_ack = true;
+            }
+            Next::Rejected {
+                locked_until,
+                retry,
+            } => {
+                self.refused = true;
+                self.wait(locked_until, retry, now);
+                // What PAM said about it (no session while the system goes
+                // down) says more than that it failed.
+                if self.notes.is_empty() {
+                    self.say(MessageKind::Error, FAILED_TYPED_NAME, true);
+                } else {
+                    self.kind = MessageKind::Error;
+                    self.stale = true;
+                }
+            }
+            // Another name does not shorten the wait.
+            Next::Wait(until) => {
+                self.wait(until, true, now);
+            }
+            Next::Started => {
+                self.wipe();
+                self.stage = Stage::Done(Ending::Accepted);
+            }
+            Next::Failed(failure) => {
+                self.wipe();
+                self.ended = true;
+                if !failure.cancelled {
+                    self.stage = Stage::Offline { retry_at: now };
+                    return;
+                }
+                let text = match failure.reason {
+                    Reason::StartFailed(_) => NOT_STARTED,
+                    _ => SERVICE_ERROR,
+                };
+                log_failure(failure.reason);
+                self.ask_who();
+                self.say(MessageKind::Error, text, true);
+            }
+        }
+    }
+
+    fn wait(&mut self, until: Instant, again: bool, now: Instant) {
+        let long = until.saturating_duration_since(now) > SHORT_WAIT;
+        if long {
+            self.wipe();
+        }
+        self.stage = Stage::Refused { until, long, again };
+    }
+
+    /// The card asks who again. The name typed last is still in the field.
+    fn ask_who(&mut self) {
+        self.wipe();
+        self.name.clear();
+        self.stage = Stage::Username {
+            closing: false,
+            go: false,
+        };
+    }
+
+    /// A message from PAM: the newest few, as many as two lines hold.
+    fn note(&mut self, error: bool, text: &str) {
+        let mut note = String::new();
+        bound_text_into(text, &GREETER_MESSAGE, &mut note);
+        if note.is_empty() {
+            return;
+        }
+        if self.stale {
+            self.hush();
+        }
+        if self.notes.len() == GREET_MAX_MESSAGES {
+            self.notes.remove(0);
+        }
+        if self.notes.is_empty() {
+            self.kind = MessageKind::Info;
+        }
+        if error {
+            self.kind = MessageKind::Error;
+        }
+        self.notes.push(note);
+        if self.wants_finger() {
+            // Typed before the sensor was asked for: nothing reads it now.
+            self.wipe();
+        }
+        self.compose();
+    }
+
+    /// The row from PAM's messages: the newest, with as many before it as
+    /// fit.
+    fn compose(&mut self) {
+        self.said.clear();
+        let Some(last) = self.notes.len().checked_sub(1) else {
+            return;
+        };
+        let mut room = ROOM;
+        let mut first = last;
+        for (at, note) in self.notes.iter().enumerate().rev() {
+            let length = note.chars().count() + 1;
+            if at != first && length > room {
+                break;
+            }
+            room = room.saturating_sub(length);
+            first = at;
+        }
+        for note in &self.notes[first..] {
+            if !self.said.is_empty() {
+                self.said.push(' ');
+            }
+            self.said.push_str(note);
+        }
+        if self.wants_finger() {
+            if !self.said.ends_with(['.', '!', '?', '…']) {
+                self.said.push('.');
+            }
+            self.said.push(' ');
+            self.said.push_str(FINGER);
+        }
+    }
+
+    /// Whether PAM is at a fingerprint reader: greetd answers nothing until
+    /// the module gives up, so neither a key nor Escape can do anything.
+    /// `pam_fprintd` names the finger in each of its messages; a translated
+    /// one is shown all the same, with the field merely busy.
+    fn wants_finger(&self) -> bool {
+        matches!(self.stage, Stage::Waiting { .. })
+            && self.notes.last().is_some_and(|note| names_finger(note))
+    }
+
+    fn say(&mut self, kind: MessageKind, text: &str, stale: bool) {
+        self.said.clear();
+        self.said.push_str(text);
+        self.kind = kind;
+        self.stale = stale;
+    }
+
+    /// Nothing to say, and no refusal to show.
+    fn hush(&mut self) {
+        self.said.clear();
+        self.notes.clear();
+        self.stale = false;
+        self.refused = false;
+    }
+
+    fn edited(&mut self, now: Instant) {
+        self.last_key = Some(now);
+        self.go = false;
+        if let Stage::Username { closing, .. } = self.stage {
+            self.stage = Stage::Username { closing, go: false };
+        }
+        if self.stale {
+            self.hush();
+        }
+    }
+
+    /// Both answers, and an Enter waiting to send one.
+    fn wipe(&mut self) {
+        self.hidden.clear();
+        self.shown.wipe();
+        self.go = false;
+    }
+
+    fn asks_password(&self) -> bool {
+        self.prompt.is_empty() || self.prompt.eq_ignore_ascii_case("password")
+    }
+
+    fn target(&self) -> Target {
+        match self.stage {
+            Stage::Username { .. } => Target::Username,
+            Stage::Prompt { echo: true } => Target::Shown,
+            // Interrupted before anyone was named.
+            Stage::Offline { .. } if self.name.is_empty() => Target::Username,
+            _ => Target::Hidden,
+        }
+    }
+
+    /// Whether keys edit the field now.
+    fn open(&self) -> bool {
+        match self.stage {
+            Stage::Username { .. } | Stage::Prompt { .. } => true,
+            Stage::Waiting { answered, .. } => !answered && !self.wants_finger(),
+            Stage::Refused { long, again, .. } => !long && again,
+            Stage::Offline { .. } | Stage::Done(_) => false,
+        }
+    }
+}
+
+fn names_finger(note: &str) -> bool {
+    note.to_lowercase().contains("finger")
+}
+
+/// Why a login ended without a refusal, for the system log: the screen says
+/// only that it did.
+fn log_failure(reason: Reason<'_>) {
+    use crate::login::clean;
+    match reason {
+        Reason::Greetd(text) => note(format_args!("greetd: {}", clean(text))),
+        Reason::StartFailed(text) => note(format_args!(
+            "greetd could not start the session: {}",
+            clean(text)
+        )),
+        Reason::Protocol(why) | Reason::Misuse(why) => note(format_args!("greetd: {why}")),
+        Reason::Aborted | Reason::Refused => {}
+    }
+}
+
+fn note(message: std::fmt::Arguments<'_>) {
+    scoot_rt::print::warn(format_args!("scootgreet: {message}"));
+}
+
+/// Rounded up, so a countdown never says 0 while it runs.
+fn whole_seconds(left: Duration) -> u64 {
+    left.as_secs() + u64::from(left.subsec_nanos() > 0)
+}

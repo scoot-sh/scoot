@@ -56,7 +56,7 @@ use crate::protect;
 mod config;
 mod log;
 pub mod stage;
-mod watch;
+pub mod watch;
 
 #[cfg(test)]
 mod tests;
@@ -194,7 +194,7 @@ fn login_screen(args: &SessionArgs, limits: &Limits) -> Result<(), Failure> {
     let flags = rustix::fs::fcntl_getfl(&signs).map_err(|e| Failure::Start(e.into()))?;
     rustix::fs::fcntl_setfl(&signs, flags | rustix::fs::OFlags::NONBLOCK)
         .map_err(|e| Failure::Start(e.into()))?;
-    let child = stage::command(&args.cage, &greeter, OwnedFd::from(writer))
+    let child = stage::command(&args.cage, &greeter, &args.config, OwnedFd::from(writer))
         .spawn()
         .map_err(Failure::Start)?;
     supervise(child, signs, limits)

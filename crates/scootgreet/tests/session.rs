@@ -553,9 +553,17 @@ fn nothing_starts_for_a_parent_that_is_gone() {
             1,
             false,
         ),
-        (vec!["run-cage", &stranger, cage, greeter], 127, false),
+        (
+            vec!["run-cage", &stranger, cage, greeter, "/greet.toml"],
+            127,
+            false,
+        ),
         // And with the right one it does start.
-        (vec!["run-cage", &own, cage, greeter], 0, true),
+        (
+            vec!["run-cage", &own, cage, greeter, "/greet.toml"],
+            0,
+            true,
+        ),
     ] {
         let output = Command::new(BIN)
             .args(&args)

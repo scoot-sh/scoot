@@ -47,6 +47,11 @@ pub enum Pam {
     /// A refusal with nothing asked (`auth requisite pam_deny.so`, a
     /// `pam_faillock preauth` lockout): the attempt fails at this step.
     Deny,
+    /// PAM is busy this long (a fingerprint reader waited for, a slow
+    /// check): no answer comes in the meantime.
+    Pause(Duration),
+    /// greetd drops the connection here, once.
+    HangUp,
 }
 
 /// What PAM says when an answer is wrong, as greetd words it
@@ -86,6 +91,11 @@ struct Context {
     /// Answer the next request of this type with a length header over any
     /// sane cap, then stop reading (a hostile or broken server).
     oversize_after: Option<&'static str>,
+    /// How long the response being made takes.
+    pause: Duration,
+    hang_up: bool,
+    /// It has hung up once.
+    hung_up: bool,
 }
 
 pub struct FakeGreetd {
@@ -206,15 +216,23 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
                 return;
             }
         };
-        let response = {
+        let (response, pause, hang_up) = {
             let mut context = lock();
             context.requests.push(request.clone());
             let response = handle(&mut context, &request);
             if let Some(response) = &response {
                 context.responses.push(response.clone());
             }
-            response
+            (
+                response,
+                std::mem::take(&mut context.pause),
+                std::mem::take(&mut context.hang_up),
+            )
         };
+        thread::sleep(pause);
+        if hang_up {
+            return;
+        }
         let hostile = {
             let mut context = lock();
             let hit = context.oversize_after.is_some()
@@ -286,6 +304,7 @@ fn handle(context: &mut Context, request: &Value) -> Option<Value> {
                 Pam::Secret(_, want) | Pam::Visible(_, want) => response.as_deref() == Some(want),
                 Pam::Info(_) | Pam::Error(_) => true,
                 Pam::Deny => false,
+                Pam::Pause(_) | Pam::HangUp => unreachable!("never asked"),
             };
             if !passed {
                 session.failed = Some(AUTH_ERR.to_owned());
@@ -333,6 +352,14 @@ fn question(context: &mut Context) -> Value {
     if let Some(failed) = &session.failed {
         return error("auth_error", failed);
     }
+    while let Some(step) = session.steps.front() {
+        match step {
+            Pam::Pause(time) => context.pause += *time,
+            Pam::HangUp => context.hang_up = !std::mem::replace(&mut context.hung_up, true),
+            _ => break,
+        }
+        session.steps.pop_front();
+    }
     match session.steps.pop_front() {
         None => json!({"type": "success"}),
         Some(Pam::Deny) => {
@@ -345,7 +372,7 @@ fn question(context: &mut Context) -> Value {
                 Pam::Visible(text, _) => ("visible", *text),
                 Pam::Info(text) => ("info", *text),
                 Pam::Error(text) => ("error", *text),
-                Pam::Deny => unreachable!("handled above"),
+                Pam::Deny | Pam::Pause(_) | Pam::HangUp => unreachable!("handled above"),
             };
             session.asked = Some(step);
             json!({"type": "auth_message", "auth_message_type": kind, "auth_message": text})

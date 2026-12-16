@@ -450,7 +450,7 @@ export function worstRatio(scrim: string, fg: string, stops: { at: number; a: nu
 }
 
 /**
- * The scrim solver (scootlock's bake, crates/scootlock/src/bake.rs): raise
+ * The scrim solver (scootlock's bake, crates/scootui/src/auth_screen/bake.rs): raise
  * the text side's alpha from `pair`'s in SCRIM_STEP/255 steps until every
  * ink reaches its ratio over every sample, each at the profile's own alpha
  * at that sample's x (an output narrower than 16:9 puts the clock on the

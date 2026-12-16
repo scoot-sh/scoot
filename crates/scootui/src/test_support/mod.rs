@@ -259,6 +259,19 @@ impl Session {
         env: &[(&str, &str)],
         require: &str,
     ) -> Option<Self> {
+        Self::scoot_sized(app, tag, outputs, (1600, 1000), config, env, require)
+    }
+
+    /// [`Session::scoot_requiring_with_env`] with outputs of `size` pixels.
+    pub fn scoot_sized(
+        app: &Path,
+        tag: &str,
+        outputs: u32,
+        size: (u32, u32),
+        config: &str,
+        env: &[(&str, &str)],
+        require: &str,
+    ) -> Option<Self> {
         let Some(scoot) = scoot_bin(app) else {
             skip(
                 require,
@@ -277,7 +290,8 @@ impl Session {
         let mut compositor = Command::new(&scoot);
         compositor
             .args(["--headless", "--outputs", &outputs.to_string()])
-            .args(["--width", "1600", "--height", "1000"])
+            .args(["--width", &size.0.to_string()])
+            .args(["--height", &size.1.to_string()])
             .arg("--socket")
             .arg(scratch.socket("scoot.sock"))
             .arg("--config")

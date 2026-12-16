@@ -1,0 +1,255 @@
+//! The real login screen on a headless scoot, against the fake greetd: typed
+//! at through scoot's own input injection, looked at through its
+//! screenshots.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use scootui::test_support::{PATIENCE, Session};
+use serde_json::Value;
+
+use super::fake_greetd::{FakeGreetd, Pam};
+
+const BIN: &str = env!("CARGO_BIN_EXE_scootgreet");
+
+pub struct Options<'a> {
+    /// `greet.toml`.
+    pub config: &'a str,
+    /// The installed look's fragment.
+    pub look: Option<&'a str>,
+    pub outputs: u32,
+    pub size: (u32, u32),
+    /// The compositor's settings.
+    pub scoot: &'a str,
+    pub env: &'a [(&'a str, &'a str)],
+}
+
+impl Default for Options<'_> {
+    fn default() -> Self {
+        Self {
+            config: "",
+            look: None,
+            outputs: 1,
+            size: (1280, 800),
+            scoot: "",
+            env: &[],
+        }
+    }
+}
+
+pub struct Desk {
+    // Before the session: the screen goes first.
+    pub greeter: Greeter,
+    pub session: Session,
+    pub greetd: FakeGreetd,
+}
+
+pub struct Greeter {
+    child: Child,
+    log: PathBuf,
+    /// What it has written for the supervisor.
+    signs: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Drop for Greeter {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Greeter {
+    /// Starts `scootgreet greet` with `envs` and nothing else it could take
+    /// from the machine.
+    pub fn start(dir: &Path, envs: &[(&str, &std::ffi::OsStr)]) -> Self {
+        let log = dir.join("greeter.log");
+        // The pipe as descriptor 3, the way the supervisor hands it on.
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exec \"$@\" 3>&1 1>/dev/null", "sh", BIN, "greet"])
+            .arg("--config")
+            .arg(dir.join("etc/greet.toml"))
+            .env("XDG_RUNTIME_DIR", dir)
+            .env("XDG_DATA_DIRS", dir.join("share"))
+            .env("SCOOTGREET_ALIVE_FD", "3")
+            .env_remove("XKB_DEFAULT_OPTIONS")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("WAYLAND_DEBUG")
+            .env_remove("GREETD_SOCK")
+            .envs(envs.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let signs = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&signs);
+        let mut pipe = child.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            let mut byte = [0];
+            while matches!(pipe.read(&mut byte), Ok(1)) {
+                heard.lock().unwrap().push(byte[0]);
+            }
+        });
+        Self { child, log, signs }
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
+    pub fn signs(&self) -> Vec<u8> {
+        self.signs.lock().unwrap().clone()
+    }
+
+    /// Waits for it to end by itself.
+    pub fn status(&mut self) -> Option<i32> {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status.code();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the login screen never ended; it said: {}",
+                self.log()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    pub fn wait(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !done(self) {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                panic!("{what}: the login screen ended ({status}): {}", self.log());
+            }
+            assert!(
+                Instant::now() < deadline,
+                "never {what}; the login screen said: {}",
+                self.log()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Writes `greet.toml`, the look beside it and one session into `dir`. With
+/// no look given, one that names the test font, so that no test depends on
+/// the fonts of the machine.
+pub fn settings(dir: &Path, config: &str, look: Option<&str>) {
+    std::fs::create_dir_all(dir.join("etc/look")).unwrap();
+    std::fs::write(dir.join("etc/greet.toml"), config).unwrap();
+    let font = dir.join("seven.ttf");
+    std::fs::write(&font, scootui::testfont::build()).unwrap();
+    let look = look.map_or_else(
+        || format!("font-file = \"{}\"\n", font.display()),
+        str::to_owned,
+    );
+    std::fs::write(dir.join("etc/look/greet.toml"), look).unwrap();
+    let sessions = dir.join("share/wayland-sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        sessions.join("scoot.desktop"),
+        "[Desktop Entry]\nExec=scoot-session\nDesktopNames=scoot\n",
+    )
+    .unwrap();
+}
+
+impl Desk {
+    /// The login screen, up; `None` (said on stderr) without a scoot binary.
+    pub fn start(tag: &str, scripts: &[(&str, Vec<Pam>)], options: &Options<'_>) -> Option<Self> {
+        let session = Session::scoot_sized(
+            Path::new(BIN),
+            tag,
+            options.outputs,
+            options.size,
+            options.scoot,
+            options.env,
+            "SCOOTGREET_REQUIRE_SCOOT",
+        )?;
+        let dir = session.runtime_dir().to_owned();
+        settings(&dir, options.config, options.look);
+        let greetd = FakeGreetd::start(scripts);
+        let mut envs: Vec<(&str, &std::ffi::OsStr)> = vec![
+            ("WAYLAND_DISPLAY", session.wayland_display.as_ref()),
+            ("GREETD_SOCK", greetd.path().as_os_str()),
+        ];
+        envs.extend(options.env.iter().map(|(k, v)| (*k, (*v).as_ref())));
+        let mut greeter = Greeter::start(&dir, &envs);
+        greeter.wait("up", |greeter| !greeter.signs().is_empty());
+        Some(Self {
+            greeter,
+            session,
+            greetd,
+        })
+    }
+
+    pub fn type_text(&self, text: &str) {
+        let text = serde_json::to_string(text).unwrap();
+        self.ok(&format!(r#"{{"type":"type","text":{text}}}"#));
+    }
+
+    pub fn key(&self, keys: &str) {
+        self.ok(&format!(r#"{{"type":"key","keys":"{keys}"}}"#));
+    }
+
+    fn ok(&self, request: &str) {
+        let reply: Value = self.session.scoot_ipc(request);
+        assert_ne!(reply["type"], "error", "{request}: {reply}");
+    }
+
+    /// Types `name` and waits until greetd has asked its first question.
+    pub fn sign_in_as(&self, name: &str) {
+        let before = self.greetd.creates();
+        self.type_text(name);
+        self.key("Return");
+        self.greetd.wait_for("a login", |greetd| {
+            greetd.creates() > before && greetd.responses().len() == greetd.requests().len()
+        });
+        // The answer is on its way; what is typed now is kept for it.
+    }
+
+    /// The screen's pixels once two looks in a row agree.
+    pub fn settled(&self, output: u64) -> Vec<u8> {
+        let deadline = Instant::now() + PATIENCE;
+        let mut last = self.png(output);
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let next = self.png(output);
+            if next == last {
+                return next;
+            }
+            assert!(Instant::now() < deadline, "the screen never settles");
+            last = next;
+        }
+    }
+
+    pub fn png(&self, output: u64) -> Vec<u8> {
+        use base64::Engine as _;
+        let reply = self.session.scoot_ipc(&format!(
+            r#"{{"type":"screenshot","output":{output},"cursor":false}}"#
+        ));
+        base64::engine::general_purpose::STANDARD
+            .decode(reply["png"].as_str().expect("a screenshot"))
+            .unwrap()
+    }
+
+    /// greetd has the session and the screen has ended as it should.
+    pub fn assert_logged_in(&mut self, user: &str) {
+        self.greetd
+            .wait_for("the session", |greetd| greetd.scheduled().is_some());
+        let scheduled = self.greetd.scheduled().unwrap();
+        assert_eq!(scheduled.user, user);
+        assert_eq!(scheduled.cmd, ["scoot-session"]);
+        assert_eq!(self.greeter.status(), Some(0), "{}", self.greeter.log());
+        assert_eq!(self.greeter.signs().last(), Some(&b'S'));
+    }
+}

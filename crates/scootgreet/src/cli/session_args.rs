@@ -1,4 +1,5 @@
-//! `scootgreet session`'s flags, and the arguments of the child it starts.
+//! `scootgreet session`'s and `scootgreet greet`'s flags, and the arguments
+//! of the child that `session` starts.
 //! Every path is absolute: greetd's environment is not a place to look a
 //! program up in, and the wrapper script has each path written into it.
 
@@ -18,6 +19,9 @@ const LOG: &str = "/var/lib/scootgreet/fallback.log";
 /// its own child; it is in no help text because nobody else should.
 pub const CAGE_STAGE: &str = "run-cage";
 
+/// The command word of the login screen, which the stage has cage run.
+pub const GREET: &str = "greet";
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct SessionArgs {
     pub cage: PathBuf,
@@ -29,13 +33,20 @@ pub struct SessionArgs {
     pub parent: Option<i32>,
 }
 
-/// `run-cage PARENT CAGE GREETER`: what `supervisor::stage` does with them.
+#[derive(Debug, PartialEq, Eq)]
+pub struct GreetArgs {
+    pub config: PathBuf,
+}
+
+/// `run-cage PARENT CAGE GREETER CONFIG`: what `supervisor::stage` does with them.
 #[derive(Debug, PartialEq, Eq)]
 pub struct StageArgs {
     /// The supervisor's pid, checked against the real parent.
     pub parent: i32,
     pub cage: PathBuf,
     pub greeter: PathBuf,
+    /// For the greeter's `--config`.
+    pub config: PathBuf,
 }
 
 /// `session`'s flags: [`Command::Session`], or [`Command::Help`] for `-h`.
@@ -80,16 +91,48 @@ pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Comma
     }))
 }
 
+/// `greet`'s flags: [`Command::Greet`], or [`Command::Help`] for `-h`.
+pub(super) fn parse_greet<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Command, Error> {
+    let mut config = None;
+    while let Some(arg) = args.next() {
+        let (name, attached) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+            _ => (arg, None),
+        };
+        match name {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--config" => {
+                let value = attached
+                    .or_else(|| args.next())
+                    .ok_or(Error::MissingValue("--config"))?;
+                set(&mut config, absolute(value, "--config")?, "--config")?;
+            }
+            other if other.starts_with('-') => {
+                return Err(Error::UnknownGreetFlag(other.to_owned()));
+            }
+            _ => return Err(Error::Positional),
+        }
+    }
+    Ok(Command::Greet(GreetArgs {
+        config: config.unwrap_or_else(|| CONFIG.into()),
+    }))
+}
+
 pub(super) fn parse_stage<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<StageArgs, Error> {
-    let (Some(parent), Some(cage), Some(greeter), None) =
-        (args.next(), args.next(), args.next(), args.next())
-    else {
+    let (Some(parent), Some(cage), Some(greeter), Some(config), None) = (
+        args.next(),
+        args.next(),
+        args.next(),
+        args.next(),
+        args.next(),
+    ) else {
         return Err(Error::UnknownCommand);
     };
     Ok(StageArgs {
         parent: parent.parse().map_err(|_| Error::UnknownCommand)?,
         cage: absolute(cage, "--cage")?,
         greeter: absolute(greeter, "--greeter")?,
+        config: absolute(config, "--config")?,
     })
 }
 

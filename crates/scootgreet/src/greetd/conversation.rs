@@ -1,8 +1,8 @@
 //! The greetd conversation as a pure state machine: responses in, the next
 //! step out. No I/O and no clock of its own (the caller passes `now`), so
 //! every order of responses, and the retry delay, is testable without a
-//! socket or a sleep. The headless `scootgreet login` drives it today; the
-//! graphical greeter drives the same machine later.
+//! socket or a sleep. The headless `scootgreet login` and the login screen
+//! (`screen::flow`) drive the same machine.
 //!
 //! **The cancel discipline.** greetd 0.10.3 keeps a session under
 //! configuration until someone cancels it: an EOF on the greeter's
@@ -440,6 +440,25 @@ impl Conversation {
                 })
             }
         }
+    }
+
+    /// Makes the conversation ready for [`Conversation::begin`] again, for
+    /// `username` (the same one or another): after a failure, after the
+    /// connection broke, or when someone else wants to log in. `begin`
+    /// cancels first, so whatever greetd still has configured goes. The
+    /// refusals so far and the wait after them stay: another name is no way
+    /// around the wait. Does nothing once a session is scheduled.
+    pub fn restart(&mut self, username: &str) {
+        if self.state == State::Started {
+            return;
+        }
+        self.login.username.clear();
+        self.login.username.push_str(username);
+        self.state = State::Idle;
+        self.attempts = 0;
+        self.answered = false;
+        self.unanswerable = false;
+        self.answers_exhausted = false;
     }
 
     fn cancel_then_fail(&mut self, failed: Failed, description: &str) -> Next<'_> {
