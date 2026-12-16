@@ -286,6 +286,12 @@ class RepoRules(unittest.TestCase):
         self.repo.write("crates/scoot/src/paint.rs", f"// the background {BRITISH}\n")
         self.assert_fails("crates/scoot/src/paint.rs:1")
 
+    def test_a_capitalized_british_spelling_fails(self):
+        for word in (BRITISH.capitalize(), BRITISH.upper()):
+            with self.subTest(word=word):
+                self.repo.write("crates/scoot/src/paint.rs", f"fn a() {{}}\n// {word} of the bar\n")
+                self.assert_fails("crates/scoot/src/paint.rs:2")
+
     def test_british_spelling_in_a_test_fails_too(self):
         self.repo.write("crates/scoot/src/paint/tests.rs", f'parse("{BRITISH} = 1");\n')
         self.assert_fails("crates/scoot/src/paint/tests.rs:1")
@@ -310,7 +316,7 @@ class RepoRules(unittest.TestCase):
 
     def test_a_function_named_after_an_issue_fails(self):
         self.repo.write("crates/scoot/src/a.rs", "#[test]\nfn yac_885_timeline_leak() {}\n")
-        self.assert_fails("yac_885_timeline_leak")
+        self.assert_fails("crates/scoot/src/a.rs:2: `yac_885_timeline_leak`")
 
     def test_a_number_that_is_not_an_issue_is_allowed(self):
         self.repo.write("crates/scoot/src/a.rs", "fn a_hard_limit_of_1024_changes_nothing() {}\nfn approve_2() {}\n")
@@ -462,6 +468,40 @@ class RepoRules(unittest.TestCase):
             with self.subTest(text=text):
                 self.repo.write("crates/scoot/src/spawn/tests.rs", text)
                 self.assert_fails("`a_stub_runs` writes a file")
+
+    def test_a_function_whose_signature_holds_braces_fails(self):
+        for signature in ("fn a_stub_runs() -> Foo<{ N }> {", "fn a_stub_runs<const N: usize = { 3 }>() {",
+                          "fn a_stub_runs<const N: usize = { 3 }, const M: usize = 1>() {",
+                          "fn a_stub_runs() -> [u8; { N }] {",
+                          "fn a_stub_runs<const N: usize>()\nwhere\n    Assert<{ N > 1 }>: IsTrue,\n{"):
+            with self.subTest(signature=signature):
+                self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace("fn a_stub_runs() {", signature))
+                self.assert_fails(f"crates/scoot/src/spawn/tests.rs:{7 + signature.count(chr(10))}: `a_stub_runs`")
+
+    def test_a_write_and_a_chmod_outside_any_function_fail(self):
+        body = WRITE_THEN_CHMOD.split("{\n", 1)[1].rsplit("}", 1)[0]
+        before = "trait Stub {\n    fn path(&self) -> PathBuf;\n}\nfn a() {}\n"
+        for item in ("macro_rules! stub {\n    () => {{\n%s    }};\n}\n",
+                     "static STUB: LazyLock<()> = LazyLock::new(|| {\n\n%s});\n"):
+            for text in (before + item % body, item % body + before, before.replace("fn a() {}\n", "") + item % body):
+                with self.subTest(text=text):
+                    self.repo.write("crates/scoot/src/spawn/tests.rs", text)
+                    line = text[:text.index("std::fs::set_permissions")].count("\n") + 1
+                    self.assert_fails(f"crates/scoot/src/spawn/tests.rs:{line}: code outside any function writes")
+
+    def test_a_marker_outside_any_function_covers_only_the_code_up_to_the_next_function(self):
+        body = WRITE_THEN_CHMOD.split("{\n", 1)[1].rsplit("}", 1)[0]
+        macro = "macro_rules! stub {\n    () => {{\n%s    }};\n}\n" % body
+        marker = "// repo-rules: not-run\n"
+        self.repo.write("crates/scoot/src/spawn/tests.rs", marker + macro)
+        self.assert_passes()
+        self.repo.write("crates/scoot/src/spawn/tests.rs", marker + "fn a() {}\n" + macro)
+        self.assert_fails("code outside any function writes")
+
+    def test_a_function_a_macro_names_is_a_function(self):
+        stub = WRITE_THEN_CHMOD.split("#[test]\n")[1].replace("a_stub_runs", "$name")
+        self.repo.write("crates/scoot/src/spawn/tests.rs", "macro_rules! stub {\n    ($name:ident) => {\n" + stub + "    };\n}\n")
+        self.assert_fails("crates/scoot/src/spawn/tests.rs:6: `$name` writes")
 
     def test_a_commented_out_chmod_passes(self):
         chmod = WRITE_THEN_CHMOD[WRITE_THEN_CHMOD.index("    std::fs::set_permissions"):WRITE_THEN_CHMOD.index("    run(")]
@@ -872,7 +912,8 @@ class CorePlatformIndependence(Case):
 
     def test_renaming_or_glob_importing_std_in_core_code_fails(self):
         for line in ("use std as s;", "use ::std as s;", "extern crate std as s;", "use std::{self as s};",
-                     "use std::{fmt, self as s};", "use std::{fmt::{self, Write}, self as s};", "use std::{\n    self as s,\n};", "use std::*;"):
+                     "use std::{fmt, self as s};", "use std::{fmt::{self, Write}, self as s};", "use std::{\n    self as s,\n};", "use std::*;",
+                     "use std::{*};", "use std::{fmt, *};", "use std::{fmt::{self, Write}, *};"):
             with self.subTest(line=line):
                 self.repo.write("crates/scoot-core/src/world/io.rs", f"fn a() {{}}\n{line}\n")
                 self.assert_fails("crates/scoot-core/src/world/io.rs:2")
@@ -884,7 +925,7 @@ class CorePlatformIndependence(Case):
                 self.assert_fails("crates/scoot-core/src/world/io.rs:2")
 
     def test_importing_std_itself_or_renaming_one_of_its_modules_passes(self):
-        self.repo.write("crates/scoot-core/src/world/mod.rs", "use std::{self, fmt::{self as f, Write}};\nuse std::collections::*;\n")
+        self.repo.write("crates/scoot-core/src/world/mod.rs", "use std::{self, fmt::{self as f, Write}};\nuse std::collections::*;\nuse std::{cmp::*, iter::{*}};\n")
         self.assert_passes()
 
     def test_io_after_a_string_holding_two_slashes_fails(self):

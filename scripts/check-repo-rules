@@ -93,6 +93,8 @@ FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
 TEST_FILE = re.compile(r"(?:^|/)tests(?:/.*)?\.rs$")
 FN_ITEM = re.compile(r"\bfn\s+(\$?\w+)")
 BRACKET_OR_SEMICOLON = re.compile(r"[()\[\]{};]")
+# What follows a `}` in a signature (`Foo<{ N }>`), not one that ends a body.
+IN_GENERICS = re.compile(r"\s*[>,]")
 BRACKET_OR_COMMA = re.compile(r"[()\[\]{},]")
 # A Rust comment, or a string or character literal. A lifetime is neither:
 # no quote follows its first character.
@@ -194,10 +196,10 @@ CORE_FORBIDDEN = re.compile(
 # A grouped import, matched over the whole file: rustfmt splits a long one
 # across lines (`use std::{\n    fs,\n};`).
 CORE_FORBIDDEN_GROUP = re.compile(r"\bstd::\{[^;]*?\b(?:fs|net|process|thread)\b")
-# `std as s`, `std::{self as s}` or `std::*`, after which `s::fs` or a bare
-# `fs` is std's. `std::{fmt::{self as f}}` renames only fmt.
+# `std as s`, `std::{self as s}`, `std::*` or `std::{*}`, after which
+# `s::fs` or a bare `fs` is std's. `std::{fmt::{self as f}}` renames only fmt.
 CORE_STD_RENAMED = re.compile(
-    r"\bstd\s+as\b|\bstd::\*|\bstd::\{(?:[^;{}]|\{[^{}]*\})*?\bself\s+as\b"
+    r"\bstd\s+as\b|\bstd::\*|\bstd::\{(?:[^;{}]|\{[^{}]*\})*?(?:\bself\s+as\b|(?<!:)\*)"
 )
 INLINE_TEST_MODULE = re.compile(r"^\s*#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", re.MULTILINE)
 
@@ -482,10 +484,21 @@ def functions(masked):
         for match in BRACKET_OR_SEMICOLON.finditer(masked, item.end()):
             c = match.group()
             depth += (c in "([{") - (c in ")]}")
-            if depth <= 0 and c in "};":
+            if depth <= 0 and c in "};" and not IN_GENERICS.match(masked, match.end()):
                 end = match.end()
                 break
         yield item.group(1), item.start(), end
+
+
+def gaps(spans, end):
+    """The spans outside every function, where a macro or a static can hold
+    code: up to the first function, between functions and after the last."""
+    reached = 0
+    for _, first, last in spans:
+        if first > reached:
+            yield None, reached, first
+        reached = max(reached, last)
+    yield None, reached, end
 
 
 def own_text(text, start, end, spans):
@@ -533,7 +546,7 @@ def check_test_executables(root, paths):
             continue
         code, masked = mask_rust(text, literals=False), mask_rust(text)
         spans = list(functions(masked))
-        for name, start, end in spans:
+        for name, start, end in spans + list(gaps(spans, len(text))):
             if "set_permissions" not in masked[start:end] or (path, name) in TEST_EXECUTABLE_ALLOWED:
                 continue
             if NOT_RUN in own_text(text, start, end, spans):
@@ -541,8 +554,9 @@ def check_test_executables(root, paths):
             body, body_code = (own_text(t, start, end, spans) for t in (masked, code))
             for offset in chmods_of_written_files(body, body_code):
                 line = text.count("\n", 0, start + offset) + 1
+                where = f"`{name}`" if name else "code outside any function"
                 yield (
-                    f"{path}:{line}: `{name}` writes a file and chmods it executable; "
+                    f"{path}:{line}: {where} writes a file and chmods it executable; "
                     "write it with scoot_rt::test_support::write_executable, or one-process "
                     "`cargo test` can fail to run it \"Text file busy\" (mark a file that "
                     f"is never run `{NOT_RUN}`)"
