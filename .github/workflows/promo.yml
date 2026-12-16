@@ -37,11 +37,12 @@ permissions:
 
 jobs:
   shoot:
-    name: shoot ${{ matrix.look }}
+    name: shoot ${{ matrix.look }} ${{ matrix.variant }}
     strategy:
       fail-fast: false
       matrix:
-        look: ${{ fromJSON(inputs.look == 'afterglow' && '["afterglow"]' || inputs.look == 'linen' && '["linen"]' || '["afterglow","linen"]') }}
+        look: [afterglow]
+        variant: [vm, vm-thp, runner]
     # x86_64, whose hosted runners have KVM; the arm ones do not.
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -69,7 +70,14 @@ jobs:
           MODE: ${{ inputs.mode || 'all' }}
           PROMO_COMMIT: ${{ inputs.commit }}
         run: |
-          ./result-promo/bin/scoot-promo "$MODE" "$LOOK" "$RUNNER_TEMP/promo"
+          nproc; lscpu | head -20; cat /sys/kernel/mm/transparent_hugepage/*enabled
+          case "${{ matrix.variant }}" in
+            vm) ./result-promo/bin/scoot-promo clips "$LOOK" "$RUNNER_TEMP/promo" ;;
+            vm-thp) echo advise | sudo tee /sys/kernel/mm/transparent_hugepage/shmem_enabled
+              ./result-promo/bin/scoot-promo clips "$LOOK" "$RUNNER_TEMP/promo" ;;
+            runner) sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+              BIN=$(ls -d /nix/store/*-scoot-promo-binaries/release) scripts/promo-shots.sh clips "$LOOK" "$RUNNER_TEMP/promo" ;;
+          esac
 
       - name: How many fresh frames each clip caught
         if: ${{ !cancelled() }}
@@ -80,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
-          name: promo-${{ matrix.look }}
+          name: promo-${{ matrix.look }}-${{ matrix.variant }}
           path: ${{ runner.temp }}/promo/${{ matrix.look }}/runs/
           include-hidden-files: true
           retention-days: 14

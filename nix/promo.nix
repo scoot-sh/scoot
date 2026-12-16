@@ -58,10 +58,6 @@ let
     # The host name is the node's name, `scoot`.
     nodes.scoot = {
       users.users.scoot.isNormalUser = true;
-      # `scoot look apply` checks the bar's part of a look before the look's
-      # own font is in place, so the bar needs its usual one, as anywhere.
-      fonts.fontDir.enable = true;
-      fonts.packages = [ pkgs.dejavu_fonts ];
       # The bar's placeholder link (see promo-shots.sh).
       boot.kernelModules = [ "dummy" ];
       virtualisation = {
@@ -76,6 +72,7 @@ let
       scoot.wait_for_unit("multi-user.target")
       scoot.copy_from_host(os.environ["PROMO_INPUT"], "/tmp/input.tar")
       scoot.succeed("chmod 644 /tmp/input.tar")
+      scoot.succeed("(top -b -d 2 -w 150 | awk '/^%Cpu/ || ($8 == \"R\" || $9 > 5)' > /dev/console 2>&1) &")
       try:
           scoot.succeed("runuser -l scoot -c ${shoot} 2>&1 | tee /dev/console")
       finally:

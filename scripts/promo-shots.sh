@@ -884,7 +884,7 @@ stills() { # size
   DIR=$OUT/$1
   start_session "$1" ""
   # Workspace 1: the hero, fastfetch alone.
-  term fastfetch 'clear; run fastfetch'
+  term fastfetch 'run fastfetch'
   width 2
   shot hero
 
@@ -1071,7 +1071,7 @@ binds = true'
 
   # Workspace 2: fastfetch.
   focus_ws 1
-  term fastfetch 'clear; run fastfetch'
+  term fastfetch 'run fastfetch'
   width 2
   focus_ws 0
   scoot msg action scroll-view-to-column 0 >/dev/null
