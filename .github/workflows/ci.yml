@@ -597,6 +597,10 @@ jobs:
                 # tests on every change, so a change to it alone runs nothing
                 # more.
                 scripts/check-fuzz-locks | scripts/test_check_fuzz_locks.py) ;;
+                # The advisory tracking-issue script (packaging.yml's
+                # advisory-issue job): repo-rules runs its tests on every
+                # change, so a change to it alone runs nothing more.
+                scripts/advisory-issue | scripts/test_advisory_issue.py | scripts/testdata/advisory-issue/*) ;;
                 # The pre-push gate (scripts/pre-push): the repo-rules job
                 # runs its tests on every change, so a change to it alone
                 # runs nothing more.
@@ -1061,7 +1065,8 @@ jobs:
   # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
   # `cargo fetch --locked`. It resolves with the runner image's cargo and
   # builds nothing. So are the tests of scripts/pre-push, the local gate
-  # that runs these checks before a push.
+  # that runs these checks before a push, and of packaging.yml's advisory
+  # tracking-issue script, which calls no network.
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
@@ -1078,6 +1083,8 @@ jobs:
         run: python3 scripts/test_check_fuzz_locks.py
       - name: The pre-push gate's own tests
         run: python3 scripts/test_pre_push.py
+      - name: The advisory tracking-issue script's tests (gh stubbed)
+        run: python3 scripts/test_advisory_issue.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
   # must use a commit type from CLAUDE.md and name every crate whose
