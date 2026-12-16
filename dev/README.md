@@ -55,8 +55,9 @@ soft-egl cargo nextest run --workspace   # without it the GLES tests fail on a G
 scripts/smoke-test.sh                    # without soft-egl: don't hand it Mesa
 ```
 
-Never export `soft-egl`'s setting shell-wide. A local smoke run doesn't
-prove the GPU-free path; CI's smoke step does.
+Never export the variables `soft-egl` sets (`LD_LIBRARY_PATH` and
+`__EGL_VENDOR_LIBRARY_DIRS`) shell-wide. A local smoke run doesn't prove the
+GPU-free path; CI's smoke step does.
 
 To build and drive scoot by hand:
 
