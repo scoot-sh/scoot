@@ -536,6 +536,7 @@ fn nothing_starts_for_a_parent_that_is_gone() {
         greeter.to_str().expect("UTF-8"),
     );
     let own = std::process::id().to_string();
+    let log = rig.path("state/fallback.log");
     for (args, status, started) in [
         (
             vec![
@@ -544,6 +545,8 @@ fn nothing_starts_for_a_parent_that_is_gone() {
                 cage,
                 "--greeter",
                 greeter,
+                "--log",
+                log.to_str().expect("UTF-8"),
                 "--parent",
                 &stranger,
             ],
@@ -567,6 +570,11 @@ fn nothing_starts_for_a_parent_that_is_gone() {
     assert!(
         rig.greetd.request_types().is_empty(),
         "greetd is left alone"
+    );
+    let noted = rig.log();
+    assert!(
+        noted.contains(&format!("process {stranger}, named by --parent")),
+        "the log says why: {noted}"
     );
     other.kill().expect("killed");
     other.wait().expect("reaped");

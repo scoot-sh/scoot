@@ -75,6 +75,7 @@ const REAP: Duration = Duration::from_secs(2);
 /// Why there is no login screen. Names programs, times and statuses only.
 #[derive(Debug)]
 enum Failure {
+    NotParent(i32),
     NoSocket,
     /// A program that cannot be run, found before anything was started.
     Program(PathBuf, io::Error),
@@ -88,6 +89,10 @@ enum Failure {
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotParent(pid) => write!(
+                f,
+                "process {pid}, named by --parent, is gone or did not start this directly"
+            ),
             Self::NoSocket => write!(f, "GREETD_SOCK is not set"),
             Self::Program(path, error) => write!(f, "cannot run {}: {error}", path.display()),
             Self::Start(error) => write!(f, "the login screen did not start: {error}"),
@@ -127,8 +132,10 @@ pub fn run(args: &SessionArgs, env: &Env, err: &mut impl Write) -> i32 {
     let _ = rustix::process::set_parent_process_death_signal(Some(Signal::TERM));
     // Gone before the line above: nobody would send the signal, and greetd
     // may already be starting the next one.
-    if args.parent.is_some_and(|pid| !is_parent(pid)) {
-        say.line(format_args!("the process that started this is gone"));
+    if let Some(pid) = args.parent.filter(|&pid| !is_parent(pid)) {
+        let failure = Failure::NotParent(pid);
+        say.line(format_args!("{failure}"));
+        log::append(&args.log, &format!("scootgreet session: {failure}"));
         return FAILED;
     }
     let (startup, complaint) = config::startup_timeout(&args.config);
