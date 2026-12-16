@@ -156,6 +156,9 @@ CASES = {
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "scootgreet", "portal", "look", "lab"},
     "resources/scoot-session": {"session"},
+    # the feature matrix: the jobs that call it
+    "scripts/clippy-features": {"scootbar", "scootbg"},
+    "scripts/test_clippy_features.py": set(),
 }
 
 
@@ -205,6 +208,13 @@ NOT_RUN = {
     "docs/examples/afterglow/notify.toml": {"scoot", "scootbg", "scootbar",
                                          "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
                                          "release_config", "session"},
+    # the feature matrix runs in the scootbar and scootbg jobs only; its
+    # tests in repo-rules, which runs on every change
+    "scripts/clippy-features": {"scoot", "scootlaunch", "scootnotify", "scootgreet",
+                                "portal", "look", "lab", "release_config", "session"},
+    "scripts/test_clippy_features.py": {"scoot", "scootbg", "scootbar", "scootlaunch",
+                                        "scootnotify", "scootgreet", "portal", "look", "lab",
+                                        "release_config", "session"},
 }
 
 
@@ -395,6 +405,50 @@ class JobsFromCiYmlTest(unittest.TestCase):
         self.assertEqual(cf.job_packages(text, packages), {"scoot-look", "scoot", "scootbg"})
         self.assertEqual(cf.job_packages("run: mkdir -p scoot\n# cargo build -p scootbg\n", packages),
                          set())
+
+
+class ClippyFeaturesTest(unittest.TestCase):
+    """scripts/clippy-features PKG... lints the crates it names, and a
+    change to the script runs every job that calls it."""
+
+    def test_the_scripts_words_are_the_jobs_crates_and_its_tests_are_compiled(self):
+        packages = {"scootbar", "scootui", "scootbg-mem"}
+        text = "          scripts/clippy-features scootbar scootui && echo done\n"
+        self.assertEqual(cf.job_packages(text, packages), {"scootbar", "scootui"})
+        self.assertEqual(cf.job_packages(text, packages, tested_only=True), {"scootbar", "scootui"})
+
+    def test_list_and_names_build_nothing(self):
+        packages = {"scootbar"}
+        for text in ("modules=$(scripts/clippy-features --names scootbar)\n",
+                     "scripts/clippy-features --list scootbar\n"):
+            with self.subTest(text=text):
+                self.assertEqual(cf.job_packages(text, packages), set())
+                self.assertFalse(cf.runs_cargo(text))
+
+    def test_a_case_pattern_naming_the_script_is_no_call(self):
+        self.assertFalse(cf.runs_cargo("                scripts/clippy-features)\n"))
+        self.assertFalse(cf.runs_cargo("                scripts/clippy-features | other)\n"))
+
+    def test_a_planted_job_calling_the_script_is_held_to_its_crates(self):
+        errors = new_errors(plant_job(CI_YML, "planted", "scripts/clippy-features scootlaunch",
+                                      gate="look"))
+        self.assertTrue(any("job planted" in e and "crates/scootlaunch/" in e for e in errors), errors)
+
+    def test_a_call_naming_no_crate_is_unattributed(self):
+        errors = new_errors(plant_job(CI_YML, "planted", 'scripts/clippy-features "$PKG"', gate="look"))
+        self.assertTrue(any("unattributed" in e and "planted" in e for e in errors), errors)
+
+    def test_a_script_change_must_run_every_job_that_calls_it(self):
+        errors = new_errors(plant_job(CI_YML, "planted", "scripts/clippy-features scoot-look",
+                                      gate="look"))
+        self.assertTrue(any("scripts/clippy-features must run job planted" in e for e in errors),
+                        errors)
+        arm = "                scripts/clippy-features)\n"
+        start = CI_YML.index(arm) + len(arm)
+        end = CI_YML.index(";;", start) + 2
+        errors = new_errors(CI_YML[:start] + "                  scootbar=true ;;" + CI_YML[end:])
+        self.assertTrue(any("scripts/clippy-features must run job scootbg" in e for e in errors),
+                        errors)
 
 
 class DevDependencyTest(unittest.TestCase):
