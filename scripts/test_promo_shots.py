@@ -492,6 +492,19 @@ class PromoShotsSets(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"commit={head}", (self.latest() / "passed.txt").read_text())
 
+    def test_promo_commit_uses_the_prebuilt_git_where_there_is_no_other(self):
+        # As in the NixOS VM, whose user has no git of its own.
+        head = subprocess.run(["git", "-C", str(SCRIPT.parent), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        app = self.tmp / "git-app" / "bin"
+        app.mkdir(parents=True)
+        (self.path / "git").rename(app / "git")
+        result = self.run_script(PROMO_COMMIT=head[:10])
+        self.assertIn("PROMO_COMMIT needs git on PATH", result.stderr)
+        result = self.run_script(PROMO_COMMIT=head[:10], PROMO_APPS=str(app.parent))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"commit={head}", (self.latest() / "passed.txt").read_text())
+
     def test_a_look_directory_goes_in_by_copy_under_its_own_name(self):
         look = self.tmp / "elsewhere" / "my-dusk"
         (look / "apps").mkdir(parents=True)

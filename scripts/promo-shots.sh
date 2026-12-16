@@ -441,8 +441,10 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   # The commit the apps show: HEAD, or PROMO_COMMIT to pin it.
   COMMIT=""
   if [ -n "${PROMO_COMMIT:-}" ]; then
-    command -v git >/dev/null 2>&1 || die "PROMO_COMMIT needs git on PATH"
-    COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$PROMO_COMMIT^{commit}") ||
+    git=git
+    for path in ${PROMO_APPS:-}; do [ ! -x "$path/bin/git" ] || git=$path/bin/git; done
+    command -v "$git" >/dev/null 2>&1 || die "PROMO_COMMIT needs git on PATH"
+    COMMIT=$("$git" -C "$REPO" rev-parse --verify --quiet "$PROMO_COMMIT^{commit}") ||
       die "PROMO_COMMIT '$PROMO_COMMIT' is not a commit in $REPO"
   fi
   if [ -n "${PROMO_APPS:-}" ]; then
