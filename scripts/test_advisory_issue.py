@@ -202,6 +202,10 @@ class RenderBody(unittest.TestCase):
             (r"\[here\](url)", r"\\\[here\\\](url)"),
             ("<b>&", "&" + "lt;b&" + "gt;&" + "amp;"),
             ("@a #1", "@\N{ZERO WIDTH SPACE}a #\N{ZERO WIDTH SPACE}1"),
+            ("GH-12 gh-3", "GH\N{ZERO WIDTH SPACE}-12 gh\N{ZERO WIDTH SPACE}-3"),
+            ("https://github.com/a/b/issues/1", "https://github.com\N{ZERO WIDTH SPACE}/a/b/issues/1"),
+            ("http://www.GitHub.com/a/b/pull/1", "http://www.GitHub.com\N{ZERO WIDTH SPACE}/a/b/pull/1"),
+            ("high-12 GH-x github.community/1 https://example.org/issues/1",) * 2,
         ):
             with self.subTest(raw=raw):
                 self.assertEqual(mod.plain(raw), safe)
@@ -270,7 +274,9 @@ class EditedRecord(unittest.TestCase):
                     self.assertIn("RUSTSEC-2024-0436", gh.issues[0]["body"])
 
     def test_a_record_that_is_not_json_reads_as_empty(self):
-        self.assertEqual(mod.recorded_findings("<!-- advisory-findings: [oops] -->"), [])
+        for record in ("[oops]", "[" * 60_000 + "]" * 60_000):
+            with self.subTest(record=record[:8]):
+                self.assertEqual(mod.recorded_findings(f"<!-- advisory-findings: {record} -->"), [])
 
 
 class Sync(unittest.TestCase):

@@ -16,23 +16,27 @@
 //!   anything under it passes.
 //!
 //! An array of tables adds no segment: `[[outputs]] name = ...` is
-//! `outputs.name`, as one entry of it reads.
+//! `outputs.name`, as one entry of it reads. An enum's value is a string, not
+//! a key, but a variant that holds data is a table keyed by the variant:
+//! `shape = { rounded = { radius = 4 } }` is `shape.rounded.radius`.
 //!
 //! The walk feeds every leaf a placeholder (`false`, `1`, `""`). A type
 //! whose own `Deserialize` refuses the placeholder fails there; the walk
 //! then retries with that path left out, keeping what it already
-//! recorded, so a validating leaf costs nothing but its own subtree. A
+//! recorded, so a validating leaf costs nothing but its own subtree. An enum
+//! shows one variant a pass, so the walk runs again for each one left. A
 //! cold path for tests and tooling, never the apps' read path.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, IntoDeserializer, Visitor};
 
-/// The most retries the walk takes, one per refusing leaf: far above any
-/// real schema, so hitting it means the walk is stuck, not slow.
+/// The most passes the walk takes, one per enum variant and refusing leaf:
+/// far above any real schema, so hitting it means the walk is stuck, not
+/// slow.
 const MAX_ATTEMPTS: usize = 4096;
 
 /// Every key path `T` accepts, sorted, one per entry (see the module docs
@@ -41,22 +45,44 @@ const MAX_ATTEMPTS: usize = 4096;
 /// # Panics
 ///
 /// If the top-level type itself refuses the walk (it is not a table), or
-/// the walk needs more than [`MAX_ATTEMPTS`] retries.
+/// the walk needs more than [`MAX_ATTEMPTS`] passes.
 pub fn key_paths<T: for<'de> Deserialize<'de>>() -> Vec<String> {
     let walk = Walk::default();
+    // The enum this pass shows another variant of, when the pass before it
+    // succeeded: a failure anywhere else is then that variant's doing.
+    let mut trying: Option<EnumAt> = None;
     for _ in 0..MAX_ATTEMPTS {
         walk.open.borrow_mut().clear();
+        walk.met.borrow_mut().clear();
         if T::deserialize(Recorder {
             walk: &walk,
             path: String::new(),
         })
         .is_ok()
         {
+            trying = walk.next_variant();
+            if trying.is_some() {
+                continue;
+            }
             let mut paths: Vec<String> = walk.found.into_inner().into_iter().collect();
             paths.retain(|path| !path.is_empty());
             return paths;
         }
-        let failed = walk.open.borrow().last().cloned().unwrap_or_default();
+        let mut failed = walk.open.borrow().last().cloned().unwrap_or_default();
+        let refusing = trying
+            .take()
+            .filter(|at| !walk.inside_variant(at, &failed))
+            .or_else(|| walk.enum_refusing(&failed));
+        if let Some(at) = refusing {
+            match walk.pass_over(&at) {
+                Passed::Trying => {
+                    trying = Some(at);
+                    continue;
+                }
+                Passed::Settled => continue,
+                Passed::NoneTaken => failed = at.0,
+            }
+        }
         assert!(
             !failed.is_empty(),
             "key_paths: the top-level type refused the walk"
@@ -66,19 +92,47 @@ pub fn key_paths<T: for<'de> Deserialize<'de>>() -> Vec<String> {
             "key_paths: `{failed}` refused the walk twice"
         );
     }
-    panic!("key_paths: more than {MAX_ATTEMPTS} refusing leaves");
+    panic!("key_paths: more than {MAX_ATTEMPTS} passes");
 }
 
-/// What one walk shares across its recorders and retries.
+/// An enum in the walked type: its path and its type's name.
+type EnumAt = (String, &'static str);
+
+/// Which variant of one enum each pass shows.
+struct Turn {
+    variants: &'static [&'static str],
+    /// The variant this pass shows.
+    now: usize,
+    /// The last variant a whole pass took.
+    taken: Option<usize>,
+    /// The first variant not shown yet.
+    next: usize,
+}
+
+/// What [`Walk::pass_over`] left the enum showing.
+enum Passed {
+    /// The next variant, after one a whole pass took.
+    Trying,
+    /// The first variant still to be taken, or the last one that was.
+    Settled,
+    /// Nothing: it refused every variant.
+    NoneTaken,
+}
+
+/// What one walk shares across its recorders and passes.
 #[derive(Default)]
 struct Walk {
-    /// Every path recorded so far, kept across retries.
+    /// Every path recorded so far, kept across passes.
     found: RefCell<BTreeSet<String>>,
     /// Paths left out after they refused a placeholder.
     skip: RefCell<BTreeSet<String>>,
     /// The paths entered and not yet left: after a failure, the last one is
     /// where it failed.
     open: RefCell<Vec<String>>,
+    /// Every enum met so far.
+    enums: RefCell<BTreeMap<EnumAt, Turn>>,
+    /// The enums this pass met, each before any inside its variant.
+    met: RefCell<Vec<EnumAt>>,
 }
 
 impl Walk {
@@ -88,6 +142,87 @@ impl Walk {
 
     fn skipped(&self, path: &str) -> bool {
         self.skip.borrow().contains(path)
+    }
+
+    /// The variant this pass shows of the enum `at`.
+    fn variant(&self, at: EnumAt, variants: &'static [&'static str]) -> Option<&'static str> {
+        let mut enums = self.enums.borrow_mut();
+        let turn = enums.entry(at.clone()).or_insert(Turn {
+            variants,
+            now: 0,
+            taken: None,
+            next: 1,
+        });
+        self.met.borrow_mut().push(at);
+        turn.variants.get(turn.now).copied()
+    }
+
+    /// After a pass that succeeded: moves one enum on to a variant not shown
+    /// yet, or returns `None` when every variant was. The last enum met goes
+    /// first, so one inside a variant is done before that variant gives way.
+    fn next_variant(&self) -> Option<EnumAt> {
+        let mut enums = self.enums.borrow_mut();
+        let met = self.met.borrow();
+        for at in met.iter() {
+            if let Some(turn) = enums.get_mut(at) {
+                turn.taken = Some(turn.now);
+            }
+        }
+        met.iter().rev().find_map(|at| {
+            let turn = enums.get_mut(at)?;
+            (turn.next < turn.variants.len()).then(|| {
+                turn.now = turn.next;
+                turn.next += 1;
+                at.clone()
+            })
+        })
+    }
+
+    /// The path of the variant the enum `at` shows.
+    fn variant_path(&self, at: &EnumAt) -> Option<String> {
+        let enums = self.enums.borrow();
+        let turn = enums.get(at)?;
+        Some(child(&at.0, turn.variants.get(turn.now)?))
+    }
+
+    /// Whether `path` is below the variant the enum `at` shows.
+    fn inside_variant(&self, at: &EnumAt, path: &str) -> bool {
+        self.variant_path(at)
+            .and_then(|variant| path.strip_prefix(variant.as_str()))
+            .is_some_and(|rest| rest.starts_with('.'))
+    }
+
+    /// The enum that refused its variant, when the walk failed at `path`.
+    fn enum_refusing(&self, path: &str) -> Option<EnumAt> {
+        let met = self.met.borrow();
+        met.iter()
+            .rev()
+            .find(|at| at.0 == path || self.variant_path(at).as_deref() == Some(path))
+            .cloned()
+    }
+
+    /// Moves the enum `at` past a variant that refused the walk.
+    fn pass_over(&self, at: &EnumAt) -> Passed {
+        let mut enums = self.enums.borrow_mut();
+        let Some(turn) = enums.get_mut(at) else {
+            return Passed::NoneTaken;
+        };
+        if turn.next < turn.variants.len() {
+            turn.now = turn.next;
+            turn.next += 1;
+            return if turn.taken.is_some() {
+                Passed::Trying
+            } else {
+                Passed::Settled
+            };
+        }
+        match turn.taken {
+            Some(taken) if taken != turn.now => {
+                turn.now = taken;
+                Passed::Settled
+            }
+            _ => Passed::NoneTaken,
+        }
     }
 }
 
@@ -275,19 +410,19 @@ impl<'de> de::Deserializer<'de> for Recorder<'_> {
         self.enter(|| visitor.visit_map(map))
     }
 
-    /// The first variant: a TOML enum is a string, and its name is the
-    /// value, not a key.
+    /// One variant a pass. A plain variant is a string, the value and not a
+    /// key; one that holds data is a table keyed by its name.
     fn deserialize_enum<V: Visitor<'de>>(
         self,
-        _name: &'static str,
+        name: &'static str,
         variants: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, Refused> {
-        let Some(variant) = variants.first() else {
+        let Some(variant) = self.walk.variant((self.path.clone(), name), variants) else {
             return Err(de::Error::custom("an enum with no variants"));
         };
         let access = Variant {
-            recorder: self.at(self.path.clone()),
+            recorder: self.at(child(&self.path, variant)),
             name: variant,
         };
         self.enter(|| visitor.visit_enum(access))
@@ -349,7 +484,7 @@ impl<'de> de::SeqAccess<'de> for Elements<'_> {
     }
 }
 
-/// The first variant of an enum, at the enum's path.
+/// One variant of an enum, at the variant's own path.
 struct Variant<'w> {
     recorder: Recorder<'w>,
     name: &'static str,
@@ -376,10 +511,12 @@ impl<'de> de::VariantAccess<'de> for Recorder<'_> {
     }
 
     fn newtype_variant_seed<S: DeserializeSeed<'de>>(self, seed: S) -> Result<S::Value, Refused> {
+        self.walk.record(self.path.clone());
         seed.deserialize(self)
     }
 
     fn tuple_variant<V: Visitor<'de>>(self, len: usize, visitor: V) -> Result<V::Value, Refused> {
+        self.walk.record(self.path.clone());
         de::Deserializer::deserialize_tuple(self, len, visitor)
     }
 
@@ -388,6 +525,7 @@ impl<'de> de::VariantAccess<'de> for Recorder<'_> {
         fields: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, Refused> {
+        self.walk.record(self.path.clone());
         de::Deserializer::deserialize_struct(self, "", fields, visitor)
     }
 }
@@ -447,6 +585,34 @@ pub fn render_commands(tree: &[(&str, Vec<&str>)]) -> String {
         text.push('\n');
     }
     text
+}
+
+/// Checks a command tree against the parser it describes: each command must
+/// take every word listed for it and refuse each word listed only for
+/// another command, and one no command has. `refused` gets the arguments
+/// after the binary's name and says whether the parser refuses the last one.
+///
+/// # Panics
+///
+/// On the first word the parser and the tree disagree about.
+pub fn check_commands(tree: &[(&str, Vec<&str>)], refused: impl Fn(&[&str]) -> bool) {
+    let mut every: BTreeSet<&str> = tree.iter().flat_map(|(_, words)| words).copied().collect();
+    every.insert("zz-not-a-command");
+    for (command, words) in tree {
+        for word in &every {
+            let args: Vec<&str> = command.split(' ').skip(1).chain([*word]).collect();
+            let listed = words.contains(word);
+            assert!(
+                refused(&args) != listed,
+                "`{command}` {} `{word}`",
+                if listed {
+                    "lists but refuses"
+                } else {
+                    "takes but does not list"
+                }
+            );
+        }
+    }
 }
 
 /// The variable that makes [`pin`] rewrite its file instead of comparing.

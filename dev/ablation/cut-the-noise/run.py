@@ -273,12 +273,17 @@ def probe_total(probes):
     return sum(points for points, passed in probes.values() if passed)
 
 
+def copy_checker():
+    for name in ("check-repo-rules", "rust_source.py"):  # the checker and what it imports
+        shutil.copy(REPO / "scripts" / name, OUT / name)
+
+
 def cmd_run(args):
     states = args.states.split(",") if args.states else list(STATES)
     tasks = args.tasks.split(",") if args.tasks else list(TASKS)
     OUT.mkdir(parents=True, exist_ok=True)
     # One copy of the HEAD checker grades every state, including those from before it existed.
-    shutil.copy(REPO / "scripts/check-repo-rules", OUT / "check-repo-rules")
+    copy_checker()
     work = [(s, t, r) for t in tasks for s in states if s in TASKS[t] for r in range(1, args.reps + 1)]
     random.shuffle(work)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
@@ -376,7 +381,7 @@ def cmd_score(_args):
 
 def cmd_selftest(_args):
     OUT.mkdir(parents=True, exist_ok=True)
-    shutil.copy(REPO / "scripts/check-repo-rules", OUT / "check-repo-rules")
+    copy_checker()
     failures = []
     for state in ("main", "pr"):
         for task in TASKS:

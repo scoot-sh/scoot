@@ -1089,6 +1089,8 @@ jobs:
         run: scripts/check-repo-rules
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
+      - name: The tests of the Rust-masking helper it shares with check-ci-filters
+        run: python3 scripts/test_rust_source.py
       - name: The fuzz crates' lockfiles are current
         run: scripts/check-fuzz-locks
       - name: The fuzz lockfile check's own tests
@@ -1997,8 +1999,9 @@ jobs:
 
   # (No separate `gpu-scanout,xwayland` pair job anymore: the defaults now
   # include the scanout tier, so `--features xwayland` in `linux-xwayland`
-  # *is* the pair build -- its clippy, both test runners and smoke run cover
-  # the unification the old `gpu-xwayland` job existed for. The single `scoot`
+  # *is* the pair build -- both test runners and the smoke run cover the
+  # unification the old `gpu-xwayland` job existed for, and `linux` lints
+  # it (linux-xwayland's clippy is `xwayland` alone). The single `scoot`
   # package's own full release build stays covered by `nix-build.yml`.)
 
   # scootbg, the wallpaper daemon (crates/scootbg, crates/scootbg-mem): its

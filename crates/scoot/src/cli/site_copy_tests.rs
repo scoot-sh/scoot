@@ -19,15 +19,20 @@ fn refused(args: &[&str]) -> bool {
 /// Every command that takes a command word, with the words it takes, and
 /// `record`, which takes none (so `scoot record extra` is refused on the site).
 fn tree() -> Vec<(&'static str, Vec<&'static str>)> {
+    // `scoot msg help` has the client's pages only; `scoot help` adds its own.
+    let mut msg_help: Vec<&str> = scootctl::help::Topic::names().collect();
+    msg_help.extend(scootctl::help::REQUESTS.iter().map(|request| request.verb));
     let mut help = vec!["config", "look", "help"];
-    help.extend(scootctl::help::Topic::names());
-    help.extend(scootctl::help::REQUESTS.iter().map(|request| request.verb));
+    help.extend(&msg_help);
     let mut msg = vec!["help"];
     msg.extend(scootctl::help::REQUESTS.iter().map(|request| request.verb));
+    let mut look = scootctl::look::COMMANDS.to_vec();
+    look.push("help");
     vec![
         ("scoot", vec!["msg", "look", "record", "help"]),
         ("scoot help", help),
         ("scoot msg", msg),
+        ("scoot msg help", msg_help),
         (
             "scoot msg action",
             scootctl::help::ACTIONS
@@ -35,24 +40,15 @@ fn tree() -> Vec<(&'static str, Vec<&'static str>)> {
                 .map(|action| action.name)
                 .collect(),
         ),
-        ("scoot look", scootctl::look::COMMANDS.to_vec()),
+        ("scoot look", look),
         ("scoot look target", vec!["add"]),
         ("scoot record", Vec::new()),
     ]
 }
 
 #[test]
-fn every_listed_command_word_is_one_the_parser_takes_and_no_other_is() {
-    for (command, words) in tree() {
-        let mut args: Vec<&str> = command.split(' ').skip(1).collect();
-        args.push("zz-not-a-command");
-        assert!(refused(&args), "`{command}` takes a word it does not list");
-        for word in words {
-            let last = args.len() - 1;
-            args[last] = word;
-            assert!(!refused(&args), "`{command}` lists `{word}` but refuses it");
-        }
-    }
+fn each_command_takes_its_listed_words_and_refuses_the_other_commands_words() {
+    scoot_look::site_export::check_commands(&tree(), refused);
 }
 
 #[test]

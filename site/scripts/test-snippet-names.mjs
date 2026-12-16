@@ -50,7 +50,7 @@ COMMANDS:
     ),
   ],
   ['scoot-look', parseHelp('scoot-look', '@@ commands: scoot-look: validate contrast\n  scoot-look validate <dir> [--origin user]\n')],
-  ['scootlock', parseHelp('scootlock', '@@ commands: scootlock:\n  scootlock [--grace SECONDS]\n')],
+  ['scootlock', parseHelp('scootlock', '@@ commands: scootlock:\n  scootlock [--grace SECONDS]\n  --ink-color, --fill-color HEX\n')],
 ]);
 
 // Commands and flags.
@@ -88,6 +88,66 @@ expect(
 expect('sudo and env assignments are skipped', checkShell('FOO=1 sudo scoot --bogus\n', help), [
   '`scoot`: no flag `--bogus`',
 ]);
+// What can stand before a command: each form must reach `scoot msg windos`
+// and let `scoot msg windows` through.
+for (const [before, after = ''] of [
+  ['if ', '; then true; fi'],
+  ['if true; then ', '; fi'],
+  ['if false; then true; elif ', '; then true; fi'],
+  ['if false; then true; else ', '; fi'],
+  ['while ', '; do true; done'],
+  ['until ', '; do true; done'],
+  ['while true; do ', '; done'],
+  ['! '],
+  ['if ! ', '; then true; fi'],
+  ['{ ', '; }'],
+  ['sudo -E '],
+  ['sudo -u user '],
+  ['sudo -Eu user '],
+  ['sudo -uuser '],
+  ['sudo --user user '],
+  ['sudo --user=user -- '],
+  ['sudo FOO=1 '],
+  ['env -i FOO=1 '],
+  ['env -u FOO '],
+  ['exec -a name '],
+  ['time -p '],
+  ['timeout 5 '],
+  ['timeout -k 1 -s KILL 5s '],
+  ['timeout --kill-after=1 --signal KILL 5 '],
+  ['watch -n 1 '],
+  ['watch -n1 -d '],
+  ['echo a | xargs '],
+  ['echo a | xargs -I {} -P4 '],
+  ['nice '],
+  ['nice -n 10 '],
+  ['nice -10 '],
+  ['sudo -E timeout 5 nice '],
+]) {
+  expect(`a command is checked after \`${before}\``, checkShell(`${before}scoot msg windos${after}\n`, help), [
+    '`scoot msg`: no command `windos`',
+  ]);
+  expect(`a right command passes after \`${before}\``, checkShell(`${before}scoot msg windows${after}\n`, help), []);
+}
+expect(
+  'a wrapper\'s own words are not the command',
+  checkShell('sudo -u scoot foot --bogus\ntimeout 5 foot scoot --bogus\necho if scoot --bogus\ncommand -v scoot\nsudo\ntimeout -k\n', help),
+  [],
+);
+
+// A flag before the command word: the walk goes on past one that takes no
+// value, and stops at one whose value the next word may be.
+expect('a word after a flag with no value is checked', checkShell('scoot look --json aply\n', help), [
+  '`scoot look`: no command `aply`',
+]);
+expect('a word after a flag with its value attached is checked', checkShell('scoot look --for=20 aply\n', help), [
+  '`scoot look`: no command `aply`',
+]);
+expect(
+  'a right command after a flag passes, and so does a flag\'s value',
+  checkShell('scoot look --json apply linen\nscoot look --for 20 apply\nscoot msg --out shot.png\nscoot-look --origin user\nscootlock --grace five\nscootlock --ink-color ffffff\n', help),
+  [],
+);
 expect('a continued line is one command', checkShell('scoot --headless \\\n  --nope\n', help), [
   '`scoot`: no flag `--nope`',
 ]);
@@ -222,6 +282,14 @@ for (const file of ['config.toml', 'bar.toml', 'notify.toml', 'look.toml']) {
 expect('real: a planted wrong flag fails', checkShell('scootbar daemon --hieght 32\n', realHelp), [
   '`scootbar`: no flag `--hieght`',
 ]);
+expect('real: a wrong request after --json fails', checkShell('scoot msg --json windos\n', realHelp), [
+  '`scoot msg`: no command `windos`',
+]);
+expect('real: a wrong topic after msg help fails', checkShell('scoot msg help windos\nscoot msg help config\n', realHelp), [
+  '`scoot msg help`: no command `windos`',
+  '`scoot msg help`: no command `config`',
+]);
+expect('real: the right topic passes', checkShell('scoot msg help windows\nscoot help config\n', realHelp), []);
 expect('real: the right flag passes', checkShell('scootbar daemon --height 32\n', realHelp), []);
 expect('real: a request is not a look command', checkShell('scoot look windows\n', realHelp), [
   '`scoot look`: no command `windows`',

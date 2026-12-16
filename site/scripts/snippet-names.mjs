@@ -15,14 +15,17 @@
 //     line (`*` is a key the user names, `**` anything below).
 //
 // Shell blocks (```sh, ```bash): each command that starts with a scoot
-// binary (after pipes, `$(`, `sudo` and `VAR=value` too, and inside a
-// double-quoted `"$(...)"`) must use long flags its help names, and its
+// binary (after pipes, `$(`, `if`, `!`, `VAR=value` and wrappers such as
+// `sudo -E` or `timeout 5` too, and inside a double-quoted `"$(...)"`)
+// must use long flags its help names, and its
 // leading words must walk its command tree: while the command so far is in
 // the tree, the next word must be one of the words listed for it
 // (`scoot msg windows`, never `scoot windows` or `scoot msg action
 // windows`). A command the tree does not list takes values, so the walk
-// stops there, as it does at the first flag, quoted word, number or
-// placeholder (`<name>`, `COMMAND`). What follows `--` (or `spawn`) is
+// stops there, as it does at the first quoted word, number, placeholder
+// (`<name>`, `COMMAND`) or flag whose next word may be its value. It goes
+// on past `--flag=value` and a flag the help shows with no value
+// (`[--json]`). What follows `--` (or `spawn`) is
 // another program's. In a transcript, the lines before the first `$ `
 // line and the `$ ` lines are commands; what follows a `$ ` line is its
 // output.
@@ -40,8 +43,32 @@ import { parse as parseToml } from 'smol-toml';
 
 const root = new URL('..', import.meta.url).pathname;
 
-// Words before the command that leave it the same command.
-const PREFIXES = new Set(['sudo', 'exec', 'env', 'nohup', 'command', 'time']);
+// Shell words a command can follow.
+const KEYWORDS = new Set(['if', 'elif', 'then', 'else', 'while', 'until', 'do', '!', '{']);
+
+// Programs that run the command after their own options: the options whose
+// value is the next word, and how many words come before the command.
+const WRAPPERS = new Map(
+  Object.entries({
+    sudo: {
+      values: '-C -D -g -h -p -R -r -t -T -U -u --close-from --chdir --group --host --prompt --chroot --role --type --command-timeout --other-user --user',
+    },
+    exec: { values: '-a' },
+    env: { values: '-C -u --chdir --unset' },
+    nohup: {},
+    command: {},
+    time: { values: '-f -o --format --output' },
+    timeout: { values: '-k -s --kill-after --signal', operands: 1 },
+    watch: { values: '-n -q --interval --equexit' },
+    xargs: {
+      values: '-a -d -E -I -L -n -P -s --arg-file --delimiter --max-lines --max-args --max-procs --max-chars',
+    },
+    nice: { values: '-n --adjustment' },
+  }).map(([name, { values = '', operands = 0 }]) => [
+    name,
+    { values: new Set(values.split(' ')), operands },
+  ]),
+);
 
 const readDir = (dir, suffix) =>
   new Map(
@@ -215,18 +242,55 @@ const placeholder = (word) => /^[A-Z][A-Z0-9_.-]*$/.test(word) || /[<>[\]{}|$=/~
 // (`scoot msg action spawn foot --server`).
 const HANDS_OFF = { scoot: ['spawn'] };
 
+// The options of `words[0]`, a wrapper, and its operands, dropped.
+const unwrap = (words, { values, operands }) => {
+  let at = 1;
+  while (at < words.length && words[at].text.startsWith('-')) {
+    const option = words[at].text;
+    at += 1;
+    if (option === '--') break;
+    if (option.startsWith('--')) {
+      if (values.has(option)) at += 1;
+      continue;
+    }
+    // A cluster (`-En`): the first letter that takes a value has the rest
+    // of the word as its value, or the next word when nothing is left.
+    const letter = [...option.slice(1)].findIndex((c) => values.has(`-${c}`));
+    if (letter !== -1 && letter === option.length - 2) at += 1;
+  }
+  return words.slice(at + operands);
+};
+
+// A command's words from its program on: without the keywords, variables
+// and wrappers before it.
+const program = (words) => {
+  let rest = words;
+  while (rest.length > 0 && !rest[0].quoted) {
+    const { text } = rest[0];
+    if (KEYWORDS.has(text) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(text)) rest = rest.slice(1);
+    else if (WRAPPERS.has(text)) rest = unwrap(rest, WRAPPERS.get(text));
+    else break;
+  }
+  return rest;
+};
+
+// Whether the help shows `flag` with no value: closed by a bracket, a `|`
+// or its description's column somewhere, and nowhere followed by a value
+// (`--out PATH`, `--renderer cpu|gpu`, `--outputs 1-8`).
+const takesNoValue = (helpText, flag) => {
+  const name = `(?:^|[^A-Za-z0-9-])${escape(flag)}`;
+  return (
+    new RegExp(`${name}(?:[\\])|]| {2}|$)`, 'm').test(helpText) &&
+    !new RegExp(`${name}[= ](?:[A-Z0-9<]|[a-z0-9-]+\\|)`).test(helpText)
+  );
+};
+
 const asHelp = (binary, help) => (typeof help === 'string' ? parseHelp(binary, help) : help);
 
 /** What is wrong with the scoot commands in one shell block. */
 export const checkShell = (text, helps) => {
   const problems = [];
-  for (let words of commands(text)) {
-    while (
-      words.length > 0 &&
-      (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0].text) || PREFIXES.has(words[0].text))
-    ) {
-      words = words.slice(1);
-    }
+  for (const words of commands(text).map(program)) {
     const binary = words[0]?.text;
     if (binary === undefined || words[0].quoted || !helps.has(binary)) continue;
     const help = asHelp(binary, helps.get(binary));
@@ -237,8 +301,12 @@ export const checkShell = (text, helps) => {
       if (word === '--' || handsOff.includes(chain[chain.length - 1])) break;
       const flag = quoted ? undefined : /^\[?(--[A-Za-z0-9][A-Za-z0-9-]*)/.exec(word)?.[1];
       if (flag !== undefined) {
-        commandsOpen = false;
-        if (!hasFlag(help.all, flag)) problems.push(`\`${binary}\`: no flag \`${flag}\``);
+        if (!hasFlag(help.all, flag)) {
+          problems.push(`\`${binary}\`: no flag \`${flag}\``);
+          commandsOpen = false;
+        } else if (!word.includes('=') && !takesNoValue(help.all, flag)) {
+          commandsOpen = false;
+        }
         continue;
       }
       if (!commandsOpen) continue;

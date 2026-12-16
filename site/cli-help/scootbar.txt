@@ -1,6 +1,6 @@
 @@ commands: scootbar: daemon msg help
 @@ commands: scootbar help: daemon msg help
-@@ commands: scootbar msg: query layout invoke toast subscribe reload hide show toggle version kill set
+@@ commands: scootbar msg: query layout invoke toast subscribe reload hide show toggle version kill set help
 @@ page: scootbar
 scootbar -- status bar for Wayland
 

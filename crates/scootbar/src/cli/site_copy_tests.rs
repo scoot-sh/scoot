@@ -47,23 +47,15 @@ fn tree() -> Vec<(&'static str, Vec<&'static str>)> {
             crate::help::MSG_COMMANDS
                 .iter()
                 .map(|command| command.name)
+                .chain(["help"])
                 .collect(),
         ),
     ]
 }
 
 #[test]
-fn every_listed_command_word_is_one_the_parser_takes_and_no_other_is() {
-    for (command, words) in tree() {
-        let mut args: Vec<&str> = command.split(' ').skip(1).collect();
-        args.push("zz-not-a-command");
-        assert!(refused(&args), "`{command}` takes a word it does not list");
-        for word in words {
-            let last = args.len() - 1;
-            args[last] = word;
-            assert!(!refused(&args), "`{command}` lists `{word}` but refuses it");
-        }
-    }
+fn each_command_takes_its_listed_words_and_refuses_the_other_commands_words() {
+    scoot_look::site_export::check_commands(&tree(), refused);
 }
 
 #[test]
