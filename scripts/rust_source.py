@@ -8,10 +8,12 @@ import re
 
 # The start of a block comment (they nest, so mask_rust finds the end), a
 # line comment, or a string or character literal. A lifetime is none of
-# them: no quote follows its first character.
+# them: no quote follows its first character. Every alternative starts with
+# a fixed character, which makes the search several times faster; so the `b`
+# or `c` of a `b"..."` or `cr"..."` stays, which hides nothing.
 _NOT_CODE = re.compile(
     r"/\*|//[^\n]*"
-    r'|\b[bc]?r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
+    r'|r(#*)".*?"\1|"[^"\\]*(?:\\.[^"\\]*)*"'
     r"|'(?:\\.[^'\n]*|[^'\\\n])'",
     re.DOTALL,
 )
@@ -19,6 +21,8 @@ _NOT_CODE = re.compile(
 
 def blank(text):
     """text with every character but its newlines turned to a space."""
+    if "\n" not in text:
+        return " " * len(text)
     return "\n".join([" " * len(line) for line in text.split("\n")])
 
 

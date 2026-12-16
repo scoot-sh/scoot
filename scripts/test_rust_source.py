@@ -50,8 +50,8 @@ class MaskRust(unittest.TestCase):
     def test_only_code_stays_and_every_offset_with_it(self):
         for name, (text, _comment) in self.NOT_CODE.items():
             with self.subTest(form=name):
-                # The `b` of a plain byte literal stays, which hides nothing.
-                kept = "b" if text.startswith(('b"', "b'")) else ""
+                # The `b` or `c` of a literal stays.
+                kept = text[0] if text[0] in "bc" else ""
                 self.assertEqual(self.masked(f"a = {text}\n; b {{ c }}"),
                                  f"a = {kept}{rs.blank(text[len(kept):])}\n; b {{ c }}")
 
