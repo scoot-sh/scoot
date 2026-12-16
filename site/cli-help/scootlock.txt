@@ -1,3 +1,4 @@
+@@ commands: scootlock:
 scootlock: lock the session until the user's password is accepted.
 
 Usage: scootlock [--font PATH] [--ready-fd FD] [--output NAME]

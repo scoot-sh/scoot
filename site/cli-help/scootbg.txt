@@ -1,3 +1,5 @@
+@@ commands: scootbg: daemon set clear query version kill apply-config check-image sample-image help
+@@ commands: scootbg help: daemon set clear query version kill apply-config check-image sample-image
 @@ page: scootbg
 scootbg -- wallpaper daemon for Wayland
 

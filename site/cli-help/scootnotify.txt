@@ -1,3 +1,7 @@
+@@ commands: scootnotify: daemon msg
+@@ commands: scootnotify msg: list history dnd restore clear center stack dismiss go invoke reload subscribe wait version
+@@ commands: scootnotify msg center: open close toggle status
+@@ commands: scootnotify msg dnd: on off toggle status
 scootnotify: the notification daemon
 
 Usage:

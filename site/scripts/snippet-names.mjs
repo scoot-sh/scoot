@@ -2,22 +2,30 @@
 // in the docs' snippets must be ones the real binaries and files take.
 //
 // The truth comes from two folders the Rust tests write and pin (so a
-// change to a binary's help or a config struct fails its crate's tests
-// until the copy here is refreshed, and this check needs no Rust):
+// change to a binary's help, its parser or a config struct fails its
+// crate's tests until the copy here is refreshed, and this check needs no
+// Rust):
 //
-//   - `cli-help/<binary>.txt`: every help page the binary prints, each
+//   - `cli-help/<binary>.txt`: first the binary's command tree, one
+//     `@@ commands: <command>: <word> <word>` line for each command that
+//     takes a command word (the Rust test checks the parser takes each word
+//     listed and refuses any other), then every help page it prints, each
 //     under an `@@ page: <command>` line.
 //   - `config-keys/<file>.txt`: every key the file takes, one dotted path a
 //     line (`*` is a key the user names, `**` anything below).
 //
 // Shell blocks (```sh, ```bash): each command that starts with a scoot
-// binary (after pipes, `$(`, `sudo` and `VAR=value` too) must use long
-// flags its help names, and its leading command words (`scoot msg
-// windows`) must be commands its parent's help page lists: in a usage line
-// after the whole command, or as a row of a command table. Only the words
-// before the first flag are commands, and only the ones under a parent in
-// NESTED below. What follows `--` (or `spawn`) is another program's. In a
-// transcript, only the `$ ` lines are read.
+// binary (after pipes, `$(`, `sudo` and `VAR=value` too, and inside a
+// double-quoted `"$(...)"`) must use long flags its help names, and its
+// leading words must walk its command tree: while the command so far is in
+// the tree, the next word must be one of the words listed for it
+// (`scoot msg windows`, never `scoot windows` or `scoot msg action
+// windows`). A command the tree does not list takes values, so the walk
+// stops there, as it does at the first flag, quoted word, number or
+// placeholder (`<name>`, `COMMAND`). What follows `--` (or `spawn`) is
+// another program's. In a transcript, the lines before the first `$ `
+// line and the `$ ` lines are commands; what follows a `$ ` line is its
+// output.
 //
 // TOML blocks: each names its file in an Expressive Code title. A title in
 // config-keys/ (```toml title="config.toml") has every key checked; any
@@ -32,20 +40,6 @@ import { parse as parseToml } from 'smol-toml';
 
 const root = new URL('..', import.meta.url).pathname;
 
-// The command words that take another command word after them. A word not
-// here ends the chain, so its arguments (look names, values) are never
-// read as commands.
-const NESTED = {
-  scoot: ['msg', 'look', 'help', 'action', 'target'],
-  'scoot-look': [],
-  scootbar: ['msg', 'help'],
-  scootbg: ['help'],
-  scootnotify: ['msg', 'center', 'dnd'],
-  scootlaunch: [],
-  scootlock: [],
-  scootgreet: [],
-};
-
 // Words before the command that leave it the same command.
 const PREFIXES = new Set(['sudo', 'exec', 'env', 'nohup', 'command', 'time']);
 
@@ -56,26 +50,36 @@ const readDir = (dir, suffix) =>
       .map((name) => [name.slice(0, -suffix.length), readFileSync(join(dir, name), 'utf8')]),
   );
 
-// The line that opens each page of a help copy, naming its command (the
-// Rust side's `scoot_look::site_export::PAGE_MARK`).
+// The lines that open each help page and list each command's words (the
+// Rust side's `scoot_look::site_export::{PAGE_MARK, COMMANDS_MARK}`).
 const PAGE_MARK = '@@ page: ';
+const COMMANDS_MARK = '@@ commands: ';
 
 /**
- * One binary's help copy as `{ all, pages }`: the whole text (for flags)
- * and its pages by command (`scoot msg`). A copy with no page marks is one
- * page, the binary's own.
+ * One binary's help copy as `{ all, pages, commands }`: the whole text (for
+ * flags), its pages by command (`scoot msg`), and its command tree: the
+ * words each command takes, by command. A command missing from the tree
+ * takes no command word.
  */
 export const parseHelp = (binary, text) => {
   const pages = new Map();
+  const tree = new Map();
   let command = binary;
   for (const line of text.split('\n')) {
+    if (line.startsWith(COMMANDS_MARK)) {
+      const rest = line.slice(COMMANDS_MARK.length);
+      const colon = rest.lastIndexOf(':');
+      const words = rest.slice(colon + 1).trim().split(/\s+/).filter(Boolean);
+      tree.set(rest.slice(0, colon).trim(), new Set(words));
+      continue;
+    }
     if (line.startsWith(PAGE_MARK)) {
       command = line.slice(PAGE_MARK.length).trim();
       continue;
     }
     pages.set(command, `${pages.get(command) ?? ''}${line}\n`);
   }
-  return { all: text, pages };
+  return { all: text, pages, commands: tree };
 };
 
 /** Every binary's help, by binary name (see `parseHelp`). */
@@ -93,8 +97,41 @@ export const fenceInfo = (meta) => {
   return { title, unchecked: /(?:^|\s)unchecked(?:\s|$)/.test(bare) };
 };
 
-// Splits shell text into commands (arrays of words), dropping comments and
-// quotes. Not a shell: enough to find where each command starts.
+const PROMPT = /^[ \t]*\$ /;
+
+// A transcript (`$ scoot msg windows` then its output): the lines before
+// the first prompt are commands too; the lines after a prompt are output.
+const unTranscript = (src) => {
+  if (!PROMPT.test(src) && !/\n[ \t]*\$ /.test(src)) return src;
+  let prompted = false;
+  return src
+    .split('\n')
+    .map((line) => {
+      if (PROMPT.test(line)) {
+        prompted = true;
+        return line.replace(PROMPT, '');
+      }
+      return prompted ? '' : line;
+    })
+    .join('\n');
+};
+
+// Where the `$(` at `open` (the `$`) closes, counting nested parentheses.
+const closing = (src, open) => {
+  let depth = 0;
+  for (let j = open + 1; j < src.length; j += 1) {
+    if (src[j] === '(') depth += 1;
+    else if (src[j] === ')') {
+      depth -= 1;
+      if (depth === 0) return j;
+    }
+  }
+  return src.length;
+};
+
+// Splits shell text into commands (arrays of `{ text, quoted }` words),
+// dropping comments and quotes. Not a shell: enough to find where each
+// command starts. A `$(...)` inside double quotes is its own command.
 const commands = (text) => {
   const result = [];
   let words = [];
@@ -111,16 +148,7 @@ const commands = (text) => {
     if (words.length > 0) result.push(words);
     words = [];
   };
-  let src = text.replace(/\\\n/g, ' ');
-  // A transcript (`$ scoot msg windows` then its output): only the
-  // prompted lines are commands.
-  if (/^[ \t]*\$ /m.test(src)) {
-    src = src
-      .split('\n')
-      .filter((line) => /^[ \t]*\$ /.test(line))
-      .map((line) => line.replace(/^[ \t]*\$ /, ''))
-      .join('\n');
-  }
+  const src = unTranscript(text.replace(/\\\n/g, ' '));
   for (let i = 0; i < src.length; i += 1) {
     const c = src[i];
     if ((c === "'" || c === '"') && word === null) quoted = true;
@@ -133,7 +161,22 @@ const commands = (text) => {
       let j = i + 1;
       let inner = '';
       while (j < src.length && src[j] !== '"') {
-        if (src[j] === '\\' && j + 1 < src.length) j += 1;
+        if (src[j] === '\\' && j + 1 < src.length) {
+          j += 1;
+        } else if (src[j] === '$' && src[j + 1] === '(') {
+          const end = closing(src, j + 1);
+          result.push(...commands(src.slice(j + 2, end)));
+          inner += '$(…)';
+          j = end + 1;
+          continue;
+        } else if (src[j] === '`') {
+          const end = src.indexOf('`', j + 1);
+          const stop = end === -1 ? src.length : end;
+          result.push(...commands(src.slice(j + 1, stop)));
+          inner += '$(…)';
+          j = stop + 1;
+          continue;
+        }
         inner += src[j];
         j += 1;
       }
@@ -164,40 +207,9 @@ const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const hasFlag = (helpText, flag) =>
   new RegExp(`(?:^|[^A-Za-z0-9-])${escape(flag)}(?![A-Za-z0-9-])`).test(helpText);
 
-// The page a command word under `chain` is looked up on: the chain's own
-// page, else the nearest parent's (`scoot msg action` is on `scoot msg`).
-const pageFor = (help, chain) => {
-  for (let n = chain.length; n > 0; n -= 1) {
-    const page = help.pages.get(chain.slice(0, n).join(' '));
-    if (page !== undefined) return page;
-  }
-  return '';
-};
-
-// A command word the page lists: after the whole command in a usage line
-// (`scoot msg windows`, `dnd [on|off|toggle]`), or opening a row of a
-// command table (`    apply       render ...`, `    windows`,
-// `    focus-column|move-column   left|right`, `    target add  ...`
-// under `target`). Prose never counts, even
-// a line that happens to start with the word: a row sits at most eight
-// columns in and the word ends the row or is followed by a wide gap, a
-// `|`, a bracket, a placeholder or one more command word.
-const hasCommand = (page, chain, word) => {
-  const w = escape(word);
-  const alts = '(?:[A-Za-z0-9-]+\\s*\\|\\s*)*';
-  const usage = new RegExp(
-    `(?:^|[^A-Za-z0-9-])${escape(chain.join(' '))}\\s+\\[?${alts}${w}(?![A-Za-z0-9-])`,
-  );
-  const row = new RegExp(
-    `^(?: {0,8}|\\t)(?:${escape(chain[chain.length - 1])}\\s+)?${alts}${w}(?=$|\\s{2,}|\\s*\\||\\s+[[<(A-Z]|\\s+[a-z][A-Za-z0-9-]*(?:\\s{2,}|\\||$))`,
-    'm',
-  );
-  return usage.test(page) || row.test(page);
-};
-
 // A word that stands for a value in usage text (`COMMAND`, `<dir>`,
-// `[open|close]`), not a command.
-const placeholder = (word) => /^[A-Z][A-Z0-9_.-]*$/.test(word) || /[<>[\]{}|$=/~.]/.test(word);
+// `[open|close]`, `$NAME`), not a command.
+const placeholder = (word) => /^[A-Z][A-Z0-9_.-]*$/.test(word) || /[<>[\]{}|$=/~.…]/.test(word);
 
 // Command words after which the rest of the line is another program's
 // (`scoot msg action spawn foot --server`).
@@ -216,9 +228,8 @@ export const checkShell = (text, helps) => {
       words = words.slice(1);
     }
     const binary = words[0]?.text;
-    if (binary === undefined || !helps.has(binary)) continue;
+    if (binary === undefined || words[0].quoted || !helps.has(binary)) continue;
     const help = asHelp(binary, helps.get(binary));
-    const nested = NESTED[binary] ?? [];
     const handsOff = HANDS_OFF[binary] ?? [];
     const chain = [binary];
     let commandsOpen = true;
@@ -230,21 +241,13 @@ export const checkShell = (text, helps) => {
         if (!hasFlag(help.all, flag)) problems.push(`\`${binary}\`: no flag \`${flag}\``);
         continue;
       }
-      if (word.startsWith('-') || quoted) {
-        commandsOpen = false;
-        continue;
-      }
       if (!commandsOpen) continue;
-      const parent = chain[chain.length - 1];
-      if (chain.length > 1 && !nested.includes(parent)) {
+      const takes = help.commands.get(chain.join(' '));
+      if (takes === undefined || word.startsWith('-') || quoted || placeholder(word) || /^[0-9]/.test(word)) {
         commandsOpen = false;
         continue;
       }
-      if (placeholder(word) || /^[0-9]/.test(word)) {
-        commandsOpen = false;
-        continue;
-      }
-      if (!hasCommand(pageFor(help, chain), chain, word)) {
+      if (!takes.has(word)) {
         problems.push(`\`${chain.join(' ')}\`: no command \`${word}\``);
         commandsOpen = false;
         continue;

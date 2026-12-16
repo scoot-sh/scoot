@@ -11,26 +11,46 @@ const expect = (name, got, want) => {
   if (!ok) failures.push(`${name}: expected [${want.join(' | ')}], got [${got.join(' | ')}]`);
 };
 
+// A small help copy: a command tree, then pages. Only the tree decides
+// command words; the pages are for flags.
 const help = new Map([
   [
     'scoot',
-    `USAGE:
+    parseHelp(
+      'scoot',
+      `@@ commands: scoot: msg look help
+@@ commands: scoot msg: windows screenshot action
+@@ commands: scoot msg action: focus-column spawn quit
+@@ commands: scoot look: apply list validate target
+@@ commands: scoot look target: add
+@@ page: scoot
+USAGE:
     scoot --headless [OPTIONS] [-- COMMAND...]
     scoot look COMMAND [--json]
     scoot msg REQUEST
-COMMANDS:
-    apply       render and swap a look (--for SECONDS)
-    list        the catalog
+    scoot ffmpeg | grep
+@@ page: scoot msg
 REQUESTS:
     windows     every window
     screenshot [--out PATH]
     action NAME
-ACTIONS:
-    focus-column left|right
+the daemon answers; apply it again
+@@ page: scoot look
+COMMANDS:
+    apply       render and swap a look (--for SECONDS)
+    list        the catalog
 `,
+    ),
   ],
-  ['scootnotify', '  scootnotify msg dnd [on|off|toggle|status]\n'],
-  ['scoot-look', '  scoot-look validate <dir> [--origin user]\n  scoot-look contrast <dir>\n'],
+  [
+    'scootnotify',
+    parseHelp(
+      'scootnotify',
+      '@@ commands: scootnotify: daemon msg\n@@ commands: scootnotify msg: dnd list\n@@ commands: scootnotify msg dnd: on off toggle status\n  scootnotify msg dnd [on|off|toggle|status]\n',
+    ),
+  ],
+  ['scoot-look', parseHelp('scoot-look', '@@ commands: scoot-look: validate contrast\n  scoot-look validate <dir> [--origin user]\n')],
+  ['scootlock', parseHelp('scootlock', '@@ commands: scootlock:\n  scootlock [--grace SECONDS]\n')],
 ]);
 
 // Commands and flags.
@@ -51,7 +71,7 @@ expect('the right binary for the command passes', checkShell('scoot-look contras
 expect('a flag with = keeps only its name', checkShell('scoot look apply x --for=20\n', help), []);
 expect(
   'values, placeholders and quoted text are not commands',
-  checkShell("scoot look apply afterglow\nscoot msg action focus-column left\nscoot look COMMAND [--json]\nscoot msg screenshot --out \"$dir/a b.png\"\n", help),
+  checkShell("scoot look apply afterglow\nscoot msg action focus-column left\nscoot look COMMAND [--json]\nscoot msg screenshot --out \"$dir/a b.png\"\nscoot msg <request>\n", help),
   [],
 );
 expect(
@@ -71,62 +91,45 @@ expect('sudo and env assignments are skipped', checkShell('FOO=1 sudo scoot --bo
 expect('a continued line is one command', checkShell('scoot --headless \\\n  --nope\n', help), [
   '`scoot`: no flag `--nope`',
 ]);
-expect('a binary with no help file is not checked', checkShell('scootlock --anything\n', help), []);
+expect('a binary with no help file is not checked', checkShell('scootbg --anything\n', help), []);
 expect('a scoot name inside a word is not a command', checkShell('echo scoot --bogus\n./scoot --bogus\n', help), []);
-
 expect('a command among alternatives passes', checkShell('scootnotify msg dnd toggle\n', help), []);
 expect('a word outside the alternatives fails', checkShell('scootnotify msg dnd flip\n', help), [
   '`scootnotify msg dnd`: no command `flip`',
 ]);
-
-// Pages: a command word is looked up on its parent's page only, and only
-// as a usage or table row, never in prose.
-const paged = new Map([
-  [
-    'scoot',
-    parseHelp(
-      'scoot',
-      `@@ page: scoot
-USAGE:
-    scoot look COMMAND
-    scoot msg REQUEST
-@@ page: scoot msg
-REQUESTS:
-    windows     every window
-    look-apply NAME
-    action NAME
-ACTIONS:
-    focus-column left|right
-    spawn CMD
-the daemon answers; apply it again
-@@ page: scoot look
-COMMANDS:
-    apply       render and swap a look
-    validate    check a directory
-    target add  add a pack of targets
-                the catalog, in search order
-`,
-    ),
-  ],
+expect('a binary with an empty tree takes no command word', checkShell('scootlock on\n', help), [
+  '`scootlock`: no command `on`',
 ]);
+
+// The tree, not the pages: a word passes only under the command that takes
+// it, wherever else it appears (another page, prose, a usage line that
+// runs into a pipe).
 for (const [line, parent, word] of [
+  ['scoot windows', 'scoot', 'windows'],
+  ['scoot screenshot --out a.png', 'scoot', 'screenshot'],
+  ['scoot focus-column left', 'scoot', 'focus-column'],
+  ['scoot msg focus-column left', 'scoot msg', 'focus-column'],
+  ['scoot msg quit', 'scoot msg', 'quit'],
+  ['scoot msg action windows', 'scoot msg action', 'windows'],
   ['scoot msg validate x', 'scoot msg', 'validate'],
   ['scoot look windows', 'scoot look', 'windows'],
   ['scoot msg apply afterglow', 'scoot msg', 'apply'],
-  ['scoot look focus-column', 'scoot look', 'focus-column'],
   ['scoot msg the', 'scoot msg', 'the'],
-  ['scoot look the', 'scoot look', 'the'],
+  ['scoot ffmpeg', 'scoot', 'ffmpeg'],
   ['scoot look target remove ./pack', 'scoot look target', 'remove'],
+  ['scootnotify msg daemon', 'scootnotify msg', 'daemon'],
+  ['scootnotify msg msg', 'scootnotify msg', 'msg'],
 ]) {
-  expect(`a word from another page or from prose fails: ${line}`, checkShell(`${line}\n`, paged), [
+  expect(`a word outside its parent's list fails: ${line}`, checkShell(`${line}\n`, help), [
     `\`${parent}\`: no command \`${word}\``,
   ]);
 }
 expect(
-  'each command passes on its own page',
-  checkShell('scoot msg windows\nscoot look apply linen\nscoot look validate ./x\nscoot look target add ./pack\nscoot msg action focus-column left\n', paged),
+  'each command passes under its own parent',
+  checkShell('scoot msg windows\nscoot look apply linen\nscoot look validate ./x\nscoot look target add ./pack\nscoot msg action focus-column left\nscoot msg action quit\n', help),
   [],
 );
+expect('a command with no list takes values', checkShell('scoot look apply windows msg\n', help), []);
 
 // Transcripts, quoted values and spawned programs.
 expect('a prompted line is checked', checkShell('$ scoot msg windos\n{"windows": []}\n', help), [
@@ -137,10 +140,20 @@ expect(
   checkShell('$ scoot msg windows\nscoot --bogus is what it printed\n', help),
   [],
 );
+expect(
+  'the lines before a transcript\'s first prompt are commands',
+  checkShell('scoot msg windos\n$ scoot msg windows\n', help),
+  ['`scoot msg`: no command `windos`'],
+);
+expect('a $( inside double quotes is a command', checkShell('echo "$(scoot msg windos)"\necho "`scoot --bogus`"\n', help), [
+  '`scoot msg`: no command `windos`',
+  '`scoot`: no flag `--bogus`',
+]);
 expect('a quoted value is not a flag', checkShell('scoot msg screenshot --out "--weird"\n', help), []);
+expect('a quoted scoot is a value', checkShell('echo "scoot windows"\nprintf "%s" "scoot msg x"\n', help), []);
 expect(
   'what follows spawn is another program\'s',
-  checkShell('scoot msg action spawn foot --server\n', paged),
+  checkShell('scoot msg action spawn foot --server\n', help),
   [],
 );
 
@@ -223,6 +236,61 @@ expect('real: prose is not a command', checkShell('scoot msg the\nscootbar msg d
 expect('real: the ticket\'s wrong binary fails', checkShell('scoot look contrast ./dusk\n', realHelp), [
   '`scoot look`: no command `contrast`',
 ]);
+for (const line of [
+  'scoot windows',
+  'scoot screenshot --out a.png',
+  'scoot type',
+  'scoot keyboard',
+  'scoot focus-column',
+  'scoot msg focus-column left',
+  'scoot msg quit',
+  'scoot msg action windows',
+  'scoot msg action screenshot',
+  'scootnotify msg daemon',
+  'scootnotify msg msg',
+  'scoot ffmpeg',
+  'scootgreet answer',
+  'scootgreet descriptor N',
+  'scootgreet exits',
+  'scootlock dies',
+  'scootlock on',
+  'scootnotify section',
+  'scoot help enabled',
+  'scootbar msg machine-readable',
+]) {
+  const got = checkShell(`${line}\n`, realHelp);
+  if (got.length !== 1 || !got[0].includes('no command')) {
+    failures.push(`real: a wrong-parent or prose word fails: ${line}: got [${got.join(' | ')}]`);
+  }
+}
+expect(
+  'real: the corrected commands pass',
+  checkShell('scoot msg windows\nscoot msg screenshot --out a.png\nscoot msg action focus-column left\nscoot msg action quit\nscootnotify msg dnd on\nscootgreet login\nscoot-look validate ./x\n', realHelp),
+  [],
+);
+
+// Brute force over the real trees: under every command the tree lists,
+// every word that appears anywhere in that binary's help passes exactly
+// when the tree lists it there (the Rust tests check each list against the
+// binary's parser).
+let tried = 0;
+for (const [binary, parsed] of realHelp) {
+  const words = new Set(parsed.all.match(/[a-z][a-z0-9-]*/g));
+  words.add('zz-not-a-command');
+  for (const [path, takes] of parsed.commands) {
+    for (const word of words) {
+      tried += 1;
+      const got = checkShell(`${path} ${word}\n`, realHelp);
+      const refused = got.some((p) => p.includes('no command'));
+      if (refused === takes.has(word)) {
+        failures.push(`real brute force: \`${path} ${word}\` ${refused ? 'refused' : 'passed'}: [${got.join(' | ')}]`);
+      }
+    }
+  }
+  if (!parsed.commands.has(binary)) failures.push(`cli-help: ${binary} lists no command tree`);
+}
+if (tried < 1000) failures.push(`real brute force tried only ${tried} words`);
+
 expect('real: a planted wrong key fails', checkToml('[layout]\ngapp = 8\n', 'config.toml', realKeys), [
   'config.toml: no key `layout.gapp`',
 ]);

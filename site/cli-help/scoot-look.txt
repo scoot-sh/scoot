@@ -1,3 +1,4 @@
+@@ commands: scoot-look: validate build import-base16 from-pixels contrast
 usage:
   scoot-look validate <dir> [--origin shipped|declared|user|installed] [--name NAME] [--trust]
   scoot-look build <dir> --out <dir> [--wallpaper-abs PATH] [--ui-font-file PATH] [--no-popup] [--origin shipped|declared|user|installed] [--name NAME] [--catalog DIR] [--trust]

@@ -171,3 +171,12 @@ fn rendered_pages_each_open_with_their_command_and_end_a_line() {
         "@@ page: app\nUSAGE: app msg\n@@ page: app msg\n    windows\n"
     );
 }
+
+#[test]
+fn a_command_tree_renders_one_line_per_command() {
+    let text = super::render_commands(&[("app", vec!["daemon", "msg"]), ("app msg", vec![])]);
+    assert_eq!(
+        text,
+        "@@ commands: app: daemon msg\n@@ commands: app msg:\n"
+    );
+}

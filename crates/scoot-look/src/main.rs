@@ -61,6 +61,17 @@ usage:
   scoot-look contrast <dir> [--origin shipped|declared|user|installed] [--name NAME]
 ";
 
+/// The command words `main` matches, in `USAGE`'s order (the site copy's
+/// command list; a test checks both against `main`).
+#[cfg(test)]
+const COMMANDS: &[&str] = &[
+    "validate",
+    "build",
+    "import-base16",
+    "from-pixels",
+    "contrast",
+];
+
 fn usage() -> ! {
     eprint!("{USAGE}");
     std::process::exit(2);
@@ -1055,11 +1066,31 @@ mod tests {
 
     #[test]
     fn usage_matches_its_site_copy() {
+        let mut text =
+            scoot_look::site_export::render_commands(&[("scoot-look", COMMANDS.to_vec())]);
+        text.push_str(USAGE);
         scoot_look::site_export::pin(
             env!("CARGO_MANIFEST_DIR"),
             "site/cli-help/scoot-look.txt",
-            USAGE,
+            &text,
         );
+    }
+
+    #[test]
+    fn the_command_words_are_the_usage_lines_and_main_matches_each() {
+        let usage: Vec<&str> = USAGE
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("scoot-look "))
+            .filter_map(|rest| rest.split(' ').next())
+            .collect();
+        assert_eq!(usage, COMMANDS);
+        let source = include_str!("main.rs");
+        for command in COMMANDS {
+            assert!(
+                source.contains(&format!("        \"{command}\" => {{")),
+                "main does not match `{command}`"
+            );
+        }
     }
 
     #[test]

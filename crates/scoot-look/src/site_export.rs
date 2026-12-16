@@ -425,6 +425,30 @@ pub fn render_pages<'a>(
     text
 }
 
+/// The line that lists the command words one command takes, at the top of
+/// a `site/cli-help/` copy: `@@ commands: scoot msg: version windows ...`.
+/// A command with no such line takes no command word (what follows it is
+/// a value); one listed with no words takes none at all.
+pub const COMMANDS_MARK: &str = "@@ commands: ";
+
+/// Renders the command tree a binary takes: one [`COMMANDS_MARK`] line per
+/// command, its words space-separated. The caller checks each list against
+/// its real parser before pinning it.
+pub fn render_commands(tree: &[(&str, Vec<&str>)]) -> String {
+    let mut text = String::new();
+    for (command, words) in tree {
+        text.push_str(COMMANDS_MARK);
+        text.push_str(command);
+        text.push(':');
+        for word in words {
+            text.push(' ');
+            text.push_str(word);
+        }
+        text.push('\n');
+    }
+    text
+}
+
 /// The variable that makes [`pin`] rewrite its file instead of comparing.
 pub const UPDATE_VAR: &str = "SCOOT_UPDATE_SITE";
 

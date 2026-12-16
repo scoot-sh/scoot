@@ -1,3 +1,10 @@
+@@ commands: scoot: msg look record help
+@@ commands: scoot help: config look help requests actions exit-codes environment version outputs windows reload keyboard locked lock switcher binds output-power output-scale action screenshot toast pointer key type wait-idle subscribe look-apply looks shortcut-register shortcut-unregister shortcuts shortcut-bind
+@@ commands: scoot msg: help version outputs windows reload keyboard locked lock switcher binds output-power output-scale action screenshot toast pointer key type wait-idle subscribe look-apply looks shortcut-register shortcut-unregister shortcuts shortcut-bind
+@@ commands: scoot msg action: focus-column move-column consume-or-expel focus-window move-window focus-workspace move-window-to-workspace focus-window-id focus-recent switcher focus-workspace-index move-window-to-workspace-index focus-output move-window-to-output focus-output-index move-window-to-output-index focus-output-left focus-output-right move-window-to-output-left move-window-to-output-right cycle-column-width set-column-width scroll-view-to-column toggle-fullscreen set-fullscreen toggle-maximize set-maximized toggle-floating set-floating toggle-floating-focus move-floating resize-floating close spawn show-keymap lock quit
+@@ commands: scoot look: list current show validate build apply next prev random pick sync toolkit new watch preview install target export save wiring auto
+@@ commands: scoot look target: add
+@@ commands: scoot record:
 @@ page: scoot
 scoot -- a scrolling-tiling Wayland compositor
 

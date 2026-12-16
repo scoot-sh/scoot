@@ -1,3 +1,4 @@
+@@ commands: scootgreet: login
 scootgreet: a greeter for greetd
 
 Usage:
