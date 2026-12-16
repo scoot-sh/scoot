@@ -13,11 +13,8 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check-repo-rules")
-BRITISH = (
-    importlib.machinery.SourceFileLoader("check_repo_rules", str(SCRIPT))
-    .load_module()
-    .BRITISH_SPELLING_OF_COLOR
-)
+RULES = importlib.machinery.SourceFileLoader("check_repo_rules", str(SCRIPT)).load_module()
+BRITISH = RULES.BRITISH_SPELLING_OF_COLOR
 REV = "78cc855faf4382e44b781c23bf9f456b924ef0e2"
 OTHER = "0" * 40
 # A made-up first name: never a real person's.
@@ -337,11 +334,12 @@ class RepoRules(unittest.TestCase):
     def test_a_smoke_test_pipe_into_any_early_exit_grep_fails(self):
         for grep in ("grep -qxF -- x", "grep -ai -m1 x", "grep --quiet x", "grep -E --max-count=1 x", "grep -c x | grep -q 1"):
             with self.subTest(grep=grep):
-                self.repo.write("scripts/smoke-test.sh", f"scoot msg looks | {grep}\n")
-                self.assert_fails("scripts/smoke-test.sh:1")
+                self.repo.write("scripts/smoke-test.sh", f"set -euo pipefail\nscoot msg looks | {grep}\n")
+                self.assert_fails("scripts/smoke-test.sh:2")
 
     def test_a_smoke_test_that_searches_captured_output_passes(self):
         self.repo.write("scripts/smoke-test.sh", (
+            "set -euo pipefail\n"
             "# Not `producer | grep -q`: under pipefail that can read as no match.\n"
             "looks=$(scoot msg looks) && text_has \"$looks\" linen\n"
             "grep -q linen \"$log\"\n"
@@ -349,6 +347,86 @@ class RepoRules(unittest.TestCase):
         ))
         result = self.repo.check()
         self.assertEqual(result.returncode, 0, result.stdout)
+
+    # A pipe into an early-exit grep, and lines that only look like one.
+    EARLY = ("a | grep -q x", "a |& grep -Fxq x", "a | LC_ALL=C grep -q x", "a | egrep -m1 x", "a |\n  grep -q x",
+             "a \\\n  | grep -q x", "if ! a | b | grep -q x; then c; fi")
+    LATE = ("a || grep -q x f", "grep -q x <<<\"$(a)\"", "a | grep -c x", "a | sed x && grep -q x f",
+            "# a | grep -q x", "a | grep x | head -1")
+
+    def early_greps(self, path, text):
+        """The grep rule's findings in one file. In process: the matrices
+        below would start Python hundreds of times."""
+        target = self.repo.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        RULES.read_text.cache_clear()
+        return "\n".join(RULES.check_early_grep_pipes(self.repo.root, [path]))
+
+    def test_a_shell_script_is_held_to_the_grep_rule_only_under_pipefail(self):
+        pipefail = ("set -euo pipefail", "set -o pipefail", "set -e -o pipefail", "  set -Eeuo pipefail")
+        without = ("set -eu", "# set -o pipefail", "set +o pipefail", "echo pipefail")
+        for path, shebang in (("scripts/a.sh", ""), ("scripts/a", "#!/usr/bin/env bash\n"), ("nix/a", "#!/bin/bash\n")):
+            for option in pipefail + without:
+                for line in self.EARLY + self.LATE:
+                    with self.subTest(path=path, option=option, line=line):
+                        out = self.early_greps(path, f"{shebang}{option}\n{line}\n")
+                        self.assertEqual(bool(out), option in pipefail and line in self.EARLY, out)
+
+    def test_the_grep_rule_reads_no_file_that_is_not_a_script(self):
+        for path in ("docs/a.md", "scripts/a.py", "dev/benches/app/run.sh", "dev/benchmarks/app/run.sh"):
+            self.assertEqual(self.early_greps(path, "set -euo pipefail\na | grep -q x\n"), "")
+
+    def test_a_nix_build_is_held_to_the_grep_rule(self):
+        for build, held in (("runCommand \"a\" { } ''", True), ("stdenv.mkDerivation { buildPhase = ''", True),
+                            ("writeShellApplication { text = ''", True), ("writeShellScript \"a\" ''", False)):
+            for line in self.EARLY + self.LATE:
+                with self.subTest(build=build, line=line):
+                    out = self.early_greps("nix/a.nix", f"{build}\n  {line}\n''\n")
+                    self.assertEqual(bool(out), held and line in self.EARLY, out)
+
+    # A step's own `shell:`, its job's default and the workflow's, then
+    # whether the step runs under pipefail.
+    SHELLS = (
+        (None, None, None, False),
+        ("bash", None, None, True),
+        ('"bash"', None, None, True),
+        ("bash  # with pipefail", None, None, True),
+        ("sh", None, None, False),
+        ("bash {0}", None, None, False),
+        ("nix develop --command bash -euo pipefail {0}", None, None, True),
+        (None, "bash", None, True),
+        (None, None, "bash", True),
+        (None, "sh", "bash", False),
+        (None, "bash", "sh", True),
+        ("sh", "bash", "bash", False),
+        ("bash", "sh", "sh", True),
+    )
+
+    def workflow(self, step, job, top, script):
+        default = "{0}defaults:\n{0}  run:\n{0}    shell: {1}\n"
+        body = "".join(f"          {line}\n" for line in script.split("\n"))
+        return (
+            "name: Other\n" + (default.format("", top) if top else "")
+            + "jobs:\n  before:\n    defaults:\n      run:\n        shell: bash\n"
+            "    steps:\n      - run: true\n        shell: bash\n"
+            "  held:\n" + (default.format("    ", job) if job else "")
+            + "    steps:\n      - shell: bash\n        run: true\n"
+            "      - name: the step\n" + (f"        shell: {step}\n" if step else "")
+            + f"        run: |\n{body}"
+            "      - name: the next\n        shell: bash\n        run: |\n          grep -q x f\n")
+
+    def test_a_workflow_step_is_held_to_the_grep_rule_only_under_pipefail(self):
+        for step, job, top, held in self.SHELLS:
+            for line in self.EARLY + self.LATE:
+                with self.subTest(step=step, job=job, top=top, line=line):
+                    out = self.early_greps(".github/workflows/other.yml", self.workflow(step, job, top, line))
+                    self.assertEqual(bool(out), held and line in self.EARLY, out)
+        for script, held in (("set -o pipefail\na | grep -q x", True), ("cat <<E\n- a\n  shell: bash\nE\na | grep -q x", False),
+                             ("cat <<E\n- a | grep -q x\nE", False)):
+            with self.subTest(script=script):
+                out = self.early_greps(".github/workflows/other.yml", self.workflow(None, None, None, script))
+                self.assertEqual(bool(out), held, out)
 
     def test_a_job_missing_from_ci_ok_fails(self):
         self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", "  lint:\n    needs: changes\n  ci-ok:"))
