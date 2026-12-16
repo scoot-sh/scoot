@@ -20,6 +20,8 @@ use std::fmt;
 use scootui::color::Color;
 
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod tests;
 
 /// The command line's modes: at most one per invocation. The bare

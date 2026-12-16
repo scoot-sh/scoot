@@ -23,7 +23,7 @@ reply says why.
 
 The defaults:
 
-```toml
+```toml title="notify.toml"
 width_px = 400
 max_visible = 3
 stack = "list"
@@ -218,7 +218,7 @@ scootnotify msg dnd status   # or with no argument: the mode, its source, quiet 
 **Quiet hours** turn do-not-disturb on and off by the local clock every
 day:
 
-```toml
+```toml title="notify.toml"
 dnd_from = "22:00"
 dnd_to = "07:00"
 ```
@@ -313,7 +313,7 @@ with no match key matches everything. Every matching rule applies; for
 the single-value actions the later rule wins; every matching `exec`
 runs. At most 32 rules.
 
-```toml
+```toml title="notify.toml"
 [[rule]]
 app_name = "Mail"
 category = "email."
@@ -443,7 +443,7 @@ Depth, motion, card styles and title weight can also be set in
 per key over whatever look is active, so one setting turns a shadow or a
 spring on for every look. A key the file does not set stays the look's.
 
-```toml
+```toml title="notify.toml"
 [effects]
 shadow = "soft"
 motion = "spring"
@@ -498,7 +498,7 @@ and theme](../../desktop/look/#look-independent-effects)).
 A look can give the cards a shadow and a gradient fill. Both are off by
 default. Set them in `look.toml`:
 
-```toml
+```toml title="look.toml"
 [effects]
 shadow = "soft"      # none | soft | deep | glow
 fill = "gradient"    # solid | gradient
@@ -545,7 +545,7 @@ center: each shows the wallpaper behind it, blurred, under its own fill.
 Set it in `look.toml`, or for every look in `notify.toml`'s `[effects]`
 table ([Effects over any look](#effects-over-any-look)):
 
-```toml
+```toml title="look.toml"
 [effects]
 backdrop = "frosted"   # none | frosted
 backdrop-tint = 0.82   # the fill's alpha over the blur, 0 to 1
@@ -758,7 +758,7 @@ A look can mark each card with an accent, give the cards a pill outline,
 and choose between each app's own color and the look's `accent`. These
 are notifier keys, in the look's `[apps.scootnotify]` table, quoted:
 
-```toml
+```toml title="look.toml"
 [apps.scootnotify]
 "card.mark" = "stripe"      # none | stripe | dot | badge
 "card.shape" = "pill"       # rounded | pill
@@ -875,7 +875,7 @@ unshown, the log says why once, and the next card tries again.
 `title.weight` and `title.spacing` set the summary apart from the body;
 the meta line and the body keep their weight.
 
-```toml
+```toml title="look.toml"
 [apps.scootnotify]
 "title.weight" = 800    # 100 to 900
 "title.spacing" = 1     # -2 to 8, pixels after each character
@@ -902,7 +902,7 @@ A look can make cards move: a new card slides, fades, grows or drops in,
 a closed card fades out, and the cards beside it spring into the space
 it left. Motion is off by default.
 
-```toml
+```toml title="look.toml"
 [effects]
 motion = "spring"          # none | ease-out | spring
 motion-duration-ms = 380   # 0 to 1000

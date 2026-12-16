@@ -148,7 +148,7 @@ Bindings live in `[binds]` in `~/.config/scoot/config.toml`, as `"combo" =
 "action string"` ([the bind grammar](#the-bind-grammar)). To open a
 different terminal:
 
-```toml
+```toml title="config.toml"
 [binds]
 "super+Return" = "spawn alacritty"
 ```
@@ -184,7 +184,7 @@ that resolve to the same combination (`"Super+H"` and `"super+h"`) are
 
 To remove a default instead of rebinding its combo, unbind it:
 
-```toml
+```toml title="config.toml"
 [binds]
 "super+h" = "none"
 ```
@@ -197,7 +197,7 @@ warns and is listed as skipped. The table form takes it too (`{ action =
 
 A bind can also be a table with the action under `action` and two opt-ins:
 
-```toml
+```toml title="config.toml"
 [binds]
 "XF86AudioRaiseVolume" = { action = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+", repeat = true, allow_when_locked = true }
 ```
@@ -219,7 +219,7 @@ What `Super+f` (fullscreen) and `Super+m` (maximize) do to the layout is on
 A bind can name a scroll direction instead of a key: `scroll-left`,
 `scroll-right`, `scroll-up` or `scroll-down`, with any modifiers.
 
-```toml
+```toml title="config.toml"
 [binds]
 "super+scroll-left"  = "focus-column left"
 "super+scroll-right" = "focus-column right"
@@ -299,7 +299,7 @@ Some apps want a key that works whichever window has focus: push-to-talk, a
 record toggle. The app registers its shortcut over IPC, and *you* assign
 the chord, in `[global_shortcuts]` keyed by `app-id:shortcut-id`:
 
-```toml
+```toml title="config.toml"
 [global_shortcuts]
 "org.example.recorder:toggle-record" = "super+ctrl+r"
 ```

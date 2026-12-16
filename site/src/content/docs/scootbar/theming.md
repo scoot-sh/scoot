@@ -22,7 +22,7 @@ effects off (or on) whatever the look says, use [`[effects]`](./configure.md#eff
 A bar without scoot has no state link. It pins a rendered fragment
 instead:
 
-```toml
+```toml title="bar.toml"
 [look]
 layer = "/run/current-system/sw/share/scoot/rendered/afterglow/bar.toml"
 ```

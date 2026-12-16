@@ -123,7 +123,7 @@ Each dropped scale the file disagrees with is listed in `applied` as
 Each entry is an action string: anything `scoot msg action` would
 accept and a `[binds]` value could contain:
 
-```toml
+```toml title="config.toml"
 [autostart]
 commands = [
     "spawn waybar",
@@ -143,7 +143,7 @@ entry (`quit` included) is refused by name.
 | `command` | string or array of strings | `"scootlock"` | live | The locker scoot runs, with no shell. A string is split on whitespace, like `spawn`; an array is the arguments as written, like `[switcher] command`, for an argument with a space in it. |
 | `idle_timeout` | integer (seconds) | `0` (off) | live; the count starts over | Lock after this long without input. |
 
-```toml
+```toml title="config.toml"
 [lock]
 command = "scootlock"
 idle_timeout = 600   # lock after ten minutes without input
@@ -200,7 +200,7 @@ The `\*` is required: swayidle runs each command through `sh -c`, which
 would expand a bare `*` to file names; `wlopm` needs a literal `*` for
 "every output".
 
-```toml
+```toml title="config.toml"
 [autostart]
 commands = [
     "spawn /home/you/.config/scoot/idle.sh",
@@ -219,7 +219,7 @@ off` switches a panel off over IPC.
 | `duration_ms` | integer | `150` | live, later slides and fades only | How long one slide or fade takes. `0` snaps immediately. Clamped `0..=500`. |
 | `easing` | string | `"ease-out"` | live, later slides and fades only | The curve: `"ease-out"` (default), `"linear"`, or `"spring"` (overshoots ~9% past the target, then settles; still lands exactly on time). Anything else warns and uses the default. |
 
-```toml
+```toml title="config.toml"
 [animation]
 enabled = true
 duration_ms = 150
@@ -242,7 +242,7 @@ workspace snaps. Each output animates independently.
 |---|---|---|---|---|
 | `reduce-transparency` | boolean | `false` | live | Make scootnotify's frosted or translucent surfaces opaque: the notification cards, their pill and the notification center draw their fill at full opacity, with no wallpaper behind it. Windows, the bar, the launcher and the wallpaper are unchanged. |
 
-```toml
+```toml title="config.toml"
 [accessibility]
 reduce-transparency = true
 ```
@@ -287,7 +287,7 @@ wob shows the level.
 | `look` | boolean | `true` | live | A look identity change. |
 | `volume` / `brightness` / `microphone` | boolean | `true` | live | The no-bar corner toast. With it off the wob OSD still shows the level; the bar's module toast, when one runs, is not this table's either. |
 
-```toml
+```toml title="config.toml"
 [toast]
 # enable = true
 # duration = 2200
@@ -326,7 +326,7 @@ too frequent, and the bar already shows the workspace.
 |---|---|---|---|---|
 | `step` | number | `60` | live | Units of continuous scroll (two-finger touchpad scroll) per bind step. A wheel click is 15 units, so the default is four clicks' worth. Clamped `1..=10000`; a non-number or non-finite value warns and uses the default. Wheels that report clicks ignore it: one click is one step. |
 
-```toml
+```toml title="config.toml"
 [scroll]
 step = 40
 ```
@@ -349,7 +349,7 @@ gestures](./keybindings.md#touchpad-gestures).
 | `sensitivity` | number | `1.0` | live | Scales how far the strip follows the fingers; `1.0` is one logical pixel per libinput swipe unit. Raise it if swipes feel short. Clamped `0.1..=10`; a non-number or non-finite value warns and uses `1.0`. |
 | `client_gestures` | bool | `false` | restart | Offer windows the `zwp_pointer_gestures_v1` protocol, so a browser or viewer can use the pad's pinch and hold and the swipes that are not scoot's. Anything but `true` or `false` warns and uses `false`. |
 
-```toml
+```toml title="config.toml"
 [gestures]
 swipe_fingers = 4
 vertical = "focus-window"
@@ -372,7 +372,7 @@ In a `--nested` session `client_gestures` also decides what scoot asks its
 host for: pinch and hold only with it on, swipe always (see
 [Gestures in a nested session](./backends.md#gestures-in-a-nested-session)).
 
-```toml
+```toml title="config.toml"
 [gestures]
 client_gestures = true
 ```
@@ -383,7 +383,7 @@ client_gestures = true
 
 ## Example config.toml
 
-```toml
+```toml title="config.toml"
 [layout]
 gap = 8
 column_widths = [0.25, 0.5, 0.75, 1.0]

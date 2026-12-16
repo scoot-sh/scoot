@@ -57,7 +57,7 @@ not read (an `--angle` on a fade, a `--feather` on a bloom) is accepted
 and ignored. `clear` takes no transition and lands at once: there is
 nothing to blend. In TOML the keys are strings:
 
-```toml
+```toml title="config.toml"
 [wallpaper]
 image = "/home/me/Pictures/dune.jpg"
 transition = "bloom"

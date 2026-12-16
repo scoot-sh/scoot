@@ -79,6 +79,8 @@ pic-scale-safe = "0.1"
 # Dev-only: the binary itself does none of this, and none of it reaches
 # its dependency tree.
 [dev-dependencies]
+# The site-copy pin of the help text (`scoot_look::site_export`). Test-only.
+scoot-look.workspace = true
 # The pin that the frosted backdrop's file (`crate::backdrop`) is what the
 # shell apps' reader (`scootui::backdrop`) takes. Test-only.
 scootui = { path = "../scootui", default-features = false, features = ["frost"] }

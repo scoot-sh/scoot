@@ -598,4 +598,6 @@ fn parse_wait(words: &[String]) -> Result<Msg, String> {
 }
 
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod tests;

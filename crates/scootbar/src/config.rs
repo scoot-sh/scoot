@@ -65,6 +65,8 @@ mod outputs;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod spacing_tests;
 #[cfg(test)]
 mod state_tests;
