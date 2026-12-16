@@ -11,6 +11,7 @@
 
 import type { Env, ParamDef, Params, Primitive } from "../catalog.ts"
 import { box, CANVAS, clamp01, COST, span } from "../cost.ts"
+import { RASTER_BUDGET } from "../budget.ts"
 import { f } from "../svg.ts"
 import type { ColorRef } from "../palette.ts"
 import type { GrooveDisc, ShaderJob, TerrainJob } from "./jobs.ts"
@@ -260,7 +261,7 @@ export function embed(e: Env, url: string | null, blend: Blend = "normal"): stri
 export const GL_PRIMITIVES: Primitive[] = [
   {
     type: "shader",
-    help: `A fragment-shader field over the canvas or a band of it, from a curated program: ${PROGRAMS.map((p) => `${p}: ${PROGRAM_HELP[p]}`).join("; ")}. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. Raw GLSL is not accepted (a glsl key is an unknown param): a shader's cost could not be known before it runs, and a runaway loop stalls the GPU process or SwiftShader for seconds. A full-canvas shader with many octaves eats the raster budget: a warp at 6 octaves costs 7.5, so three GL layers fit only when most are small or drawn below full resolution.`,
+    help: `A fragment-shader field over the canvas or a band of it, from a curated program: ${PROGRAMS.map((p) => `${p}: ${PROGRAM_HELP[p]}`).join("; ")}. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. Raw GLSL is not accepted (a glsl key is an unknown param): a shader's cost could not be known before it runs, and a runaway loop stalls the GPU process or SwiftShader for seconds. A full-canvas shader with many octaves eats the raster budget: a full-canvas warp at 6 octaves costs about ${shaderRaster({ type: "shader", program: "warp", octaves: 6 }).toFixed(1)} of the ${RASTER_BUDGET}-pass raster budget, so three GL layers fit only when most are small or drawn below full resolution.`,
     cost: "moderate",
     gl: true,
     // A subject only as the groove sun; subjectWhen describes the rule for an agent.

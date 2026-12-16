@@ -20,7 +20,8 @@ import { MIX_PROPERTIES, ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "./gl/programs.ts"
-import { STYLE_LIMITS, validateStyle } from "./chain/validate.ts"
+import { validateStyle } from "./chain/validate.ts"
+import { RASTER_BUDGET, STYLE_LIMITS } from "./budget.ts"
 import { idLayers } from "./chain/idrules.ts"
 import { MAX_IDS } from "./chain/gbuffer.ts"
 import { describeStyles, styleSchema } from "./chain/describe.ts"
@@ -64,7 +65,7 @@ export const LIMITS = {
   /** Filter layers (duotone, pixelate, outline): each redraws the whole picture below it through a filter. */
   wraps: 3,
   /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
-  raster: 8.5,
+  raster: RASTER_BUDGET,
   /** The base's and every variant's raster cost together (variants.ts). */
   variantRaster: VARIANT_LIMITS.raster,
   /** Stages in a style chain, and its shader passes after merging (chain/validate.ts). */
