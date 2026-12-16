@@ -89,11 +89,13 @@ permissions:
 # shares a process with its neighbours (CLAUDE.md,
 # "Verification"). Measured on runs 46428968397, 46510554541 and 46517117096,
 # it was 3.7-7.5 min of each of the three Linux compositor jobs, the
-# PR's critical path. The trade-off: a shared-process failure now shows
-# as a red push run on main, after the merge, not on the PR. Fail safe:
-# the script treats an unset variable as "run".
+# PR's critical path, so PRs skip it. The merge queue runs it, so a
+# shared-process failure blocks the merge instead of turning main red;
+# there it runs only in the jobs the `changes` job marked changed, like
+# every other job. The queue cost is in dev/ci.md. Fail safe: the script
+# treats an unset variable as "run".
 env:
-  SCOOT_CI_ONE_PROCESS_TESTS: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+  SCOOT_CI_ONE_PROCESS_TESTS: ${{ github.event_name != 'pull_request' }}
 
 # Superseded PR runs are cancelled: pushing twice to a branch in a minute
 # should not leave two full Smithay builds competing for a runner. Keyed by
@@ -528,7 +530,8 @@ jobs:
                 scripts/scootbar-unit-test.sh | scripts/scootbar-stylix-test.sh) ;;
                 # The pnpm hash helper: run by hand on a Linux box after a
                 # site or lab lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
-                # executes it; the docs-site job checks the pin it writes.
+                # executes it; repo-rules (always run) tests it and checks the
+                # lockfile record it writes, and the docs-site job the pin.
                 scripts/update-pnpm-deps-hash) ;;
                 # The fuzz lockfile check: the repo-rules job runs it and its
                 # tests on every change, so a change to it alone runs nothing
@@ -958,11 +961,12 @@ jobs:
         run: python3 scripts/test_check_release_plz_crates.py
 
   # The repository's mechanical rules (scripts/check-repo-rules): spelling,
-  # no names after issue numbers, one nixpkgs pin, ci-ok's needs. A few
-  # seconds of python with no build, so it runs on every change. The fuzz
-  # lockfile check is here too: a stale `crates/*/fuzz/Cargo.lock` fails
-  # in seconds instead of at the fuzz step's `cargo fetch --locked`. It
-  # resolves with the runner image's cargo and builds nothing.
+  # no names after issue numbers, one nixpkgs pin, ci-ok's needs, the pnpm
+  # deps pins' lockfile records. A few seconds of python with no build, so it
+  # runs on every change. The fuzz lockfile check is here too: a stale
+  # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
+  # `cargo fetch --locked`. It resolves with the runner image's cargo and
+  # builds nothing.
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
@@ -1371,9 +1375,9 @@ jobs:
       # one process, so it catches exactly that, and cannot catch what nextest
       # catches. Since 2026-09-19 `cargo test` is no longer a required local
       # step (`CLAUDE.md`, "Verification"), which makes this the
-      # only place that coverage is still taken. Not on pull requests (see
-      # SCOOT_CI_ONE_PROCESS_TESTS at the top); the other jobs take the
-      # same pass through scripts/ci-cargo-test.
+      # only place that coverage is still taken. Not on pull requests, but
+      # in the merge queue (see SCOOT_CI_ONE_PROCESS_TESTS at the top); the
+      # other jobs take the same pass through scripts/ci-cargo-test.
       - name: cargo test (one process -- the coverage nextest cannot give)
         if: env.SCOOT_CI_ONE_PROCESS_TESTS != 'false'
         shell: nix develop --command bash -euo pipefail {0}
@@ -1893,8 +1897,8 @@ jobs:
         run: cargo check --manifest-path crates/scootbg/fuzz/Cargo.toml --target-dir target/scootbg-fuzz --locked
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one (main and
-      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS).
+      # each test in its own process, `cargo test` shares one (not on pull
+      # requests, see SCOOT_CI_ONE_PROCESS_TESTS).
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
         run: |
@@ -2067,8 +2071,8 @@ jobs:
         run: cargo clippy -p scoot-look --all-targets -- -D warnings
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one (main and
-      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS).
+      # each test in its own process, `cargo test` shares one (not on pull
+      # requests, see SCOOT_CI_ONE_PROCESS_TESTS).
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
         run: |
@@ -2766,8 +2770,8 @@ jobs:
           echo "SCOOTBAR_TEST_SWAY=$sway/bin/sway" >>"$GITHUB_ENV"
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one (main and
-      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS). The panel
+      # each test in its own process, `cargo test` shares one (not on pull
+      # requests, see SCOOT_CI_ONE_PROCESS_TESTS). The panel
       # integration tests drive the real binary under a headless scoot
       # they start themselves, so this job builds it first; and
       # `SCOOTLAUNCH_REQUIRE_SCOOT` and `SCOOTLAUNCH_REQUIRE_SWAY` turn
@@ -3063,8 +3067,8 @@ jobs:
         run: cargo clippy -p scootnotify --all-targets -- -D warnings
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one (main and
-      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS). The popup
+      # each test in its own process, `cargo test` shares one (not on pull
+      # requests, see SCOOT_CI_ONE_PROCESS_TESTS). The popup
       # integration tests drive the real binary under headless compositors
       # they start themselves, so this job builds scoot first; and the
       # REQUIRE variables turn their skips into failures, so this job
@@ -3323,8 +3327,8 @@ jobs:
         run: cargo clippy -p scoot-globalshortcuts-portal --all-targets -- -D warnings
 
       # Both runners, for the reason the Linux job gives: nextest isolates
-      # each test in its own process, `cargo test` shares one (main and
-      # nightly only, see SCOOT_CI_ONE_PROCESS_TESTS). The bus
+      # each test in its own process, `cargo test` shares one (not on pull
+      # requests, see SCOOT_CI_ONE_PROCESS_TESTS). The bus
       # integration test starts a private `dbus-daemon` and drives the
       # real backend binary; without one it would skip quietly.
       - name: cargo nextest and cargo test
