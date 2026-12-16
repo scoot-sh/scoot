@@ -18,20 +18,20 @@ use std::os::fd::AsFd as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use scootui::entry::SecretProtection;
+
 use crate::answers::{self, Answers, Prefetch, Source};
 use crate::cli::LoginArgs;
 use crate::fd;
+use crate::greetd::answer_buf::AnswerBuf;
 use crate::greetd::client::{self, Client};
 use crate::greetd::conversation::{Conversation, Failure, Login, Next, Reason};
-use crate::greetd::frame::Request;
-use crate::greetd::secret::{AnswerBuf, FrameError};
+use crate::greetd::secret::FrameError;
+use crate::protect;
 use crate::session;
 
 #[cfg(test)]
 mod tests;
-
-/// How long the clean-up cancel waits for greetd before giving up.
-const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The longest message from greetd or PAM printed, in bytes.
 const MAX_MESSAGE: usize = 512;
@@ -98,31 +98,10 @@ pub fn run(args: &LoginArgs, env: &Env, err: &mut impl Write) -> i32 {
         }
     };
     // No copy of an answer outside this process, even after a panic
-    // (`panic = "abort"` skips zeroing). Non-dumpable: no `ptrace` or
-    // `/proc/PID/mem` from other processes of the greeter's uid. Core size
-    // limit 0, soft and hard: no core file either, which non-dumpable
-    // alone does not give where `fs.suid_dumpable` is 2 (systemd sets it,
-    // and systemd-coredump then stores root-only cores; it honors
-    // `RLIMIT_CORE`, as the kernel does for a file `core_pattern`). If
-    // either cannot be set, no answer is read.
-    if let Err(error) =
-        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
-    {
-        say.line(format_args!(
-            "could not mark the process non-dumpable ({error}); refusing to read answers"
-        ));
-        return SETUP;
-    }
-    if let Err(error) = rustix::process::setrlimit(
-        rustix::process::Resource::Core,
-        rustix::process::Rlimit {
-            current: Some(0),
-            maximum: Some(0),
-        },
-    ) {
-        say.line(format_args!(
-            "could not set the core size limit to 0 ({error}); refusing to read answers"
-        ));
+    // (`panic = "abort"` skips the wipe). If that cannot be had, no answer
+    // is read.
+    if let Err(why) = protect::refuse_dumps() {
+        say.line(format_args!("{why}; refusing to read answers"));
         return SETUP;
     }
     let name = args.session.as_deref().unwrap_or(session::DEFAULT);
@@ -176,7 +155,9 @@ pub fn run(args: &LoginArgs, env: &Env, err: &mut impl Write) -> i32 {
         Err(failed) => {
             if !failed.cancelled {
                 drop(client);
-                cleanup(sock);
+                // The login has failed either way, so a cancel that does
+                // not go through changes nothing here.
+                let _ = client::cancel_pending(sock);
             }
             failed.status
         }
@@ -293,6 +274,12 @@ pub fn drive<S: Read + Write, R: Source, W: Write>(
     let mut response;
     // One frame buffer for the run, wiped after every answer.
     let mut frame = AnswerBuf::new();
+    for protection in [answers.protection(), frame.protection()] {
+        if !protection.is_complete() {
+            say.line(format_args!("{}", unprotected(protection)));
+            break;
+        }
+    }
     // Set when an answer could not be used: the failure that follows exits
     // with SETUP rather than FAILED.
     let mut unusable = false;
@@ -443,6 +430,19 @@ fn answer<S: Read + Write, R: Source>(
     }
 }
 
+/// The one warning when the kernel refused a protection: the login goes on,
+/// since refusing it would lock the person out.
+fn unprotected(got: SecretProtection) -> String {
+    let word = |granted| if granted { "yes" } else { "no" };
+    format!(
+        "answers are not fully protected in memory, going on (locked: {}, left out of core \
+         dumps: {}, wiped in a forked child: {})",
+        word(got.locked),
+        word(got.dont_dump),
+        word(got.wipe_on_fork)
+    )
+}
+
 fn unusable_text(error: &answers::Error) -> String {
     match error {
         answers::Error::Io(error) => format!("reading answers: {error}"),
@@ -485,20 +485,6 @@ fn report<W: Write>(say: &mut Say<'_, W>, failure: Failure<'_>) {
         Reason::Aborted => say.line(format_args!("login abandoned")),
         Reason::Refused => say.line(format_args!("login failed; no further attempt")),
         Reason::Misuse(why) => say.line(format_args!("internal error: {why}")),
-    }
-}
-
-/// Reconnects once and cancels, so a broken run leaves nothing configured.
-/// Best effort, bounded by [`CLEANUP_TIMEOUT`]: the login has failed either
-/// way. A cancel cannot undo a scheduled session; it only clears one being
-/// configured.
-fn cleanup(sock: &Path) {
-    let Ok(mut client) = Client::connect(sock) else {
-        return;
-    };
-    let _ = client.set_timeout(Some(CLEANUP_TIMEOUT));
-    if client.send(Request::CancelSession).is_ok() {
-        let _ = client.recv();
     }
 }
 
