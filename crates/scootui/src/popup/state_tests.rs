@@ -719,6 +719,19 @@ fn with_a_ladder_a_row_fill_is_a_rounded_shape_inset_from_the_frame() {
             step,
             "{name}: a rounded corner, not a square"
         );
+        // Along the row's middle the shape reaches exactly ROW_INSET past
+        // the label's clip on each side (the lab's rows draw the same).
+        let mid = r.y0 + (r.y1 - r.y0) / 2;
+        let left = FRAME + PAD - reach;
+        let right = shot.layout.width - FRAME - PAD + reach;
+        assert_eq!(shot.at(left, mid), step, "{name}: the left reach");
+        assert_eq!(
+            shot.at(left - 1, mid),
+            theme.background,
+            "{name}: no further"
+        );
+        assert_eq!(shot.at(right - 1, mid), step, "{name}: the right reach");
+        assert_eq!(shot.at(right, mid), theme.background, "{name}: no further");
     }
 }
 
