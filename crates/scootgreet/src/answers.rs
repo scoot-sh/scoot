@@ -3,8 +3,8 @@
 //! The source is read one byte at a time, unbuffered: a buffered reader
 //! (`std::io::Stdin` keeps 8 KiB) would hold every line still to come in a
 //! buffer nobody clears, and would read past the current answer. Each byte
-//! goes straight into one fixed-capacity, zeroize-on-drop buffer that is
-//! wiped before the next answer is read and on every error. A line ends at
+//! goes straight into one fixed, locked buffer (`scootui::entry::SecretBuf`)
+//! that is wiped before the next answer is read and on every error. A line ends at
 //! `\n`; one `\r` before it is dropped too (a file written on Windows). The
 //! last line needs no newline. No error carries any part of an answer; the
 //! ones about a line name it by number.
@@ -13,7 +13,7 @@ use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Seek as _};
 
-use zeroize::{Zeroize, Zeroizing};
+use scootui::entry::{SecretBuf, SecretProtection};
 
 use crate::greetd::secret::MAX_ANSWER;
 
@@ -188,9 +188,11 @@ pub enum Prefetch {
 /// Reads answers line by line from an unbuffered source.
 pub struct Answers<R> {
     source: R,
-    /// Capacity `MAX_ANSWER + 1`, fixed: a byte past the cap is the
-    /// overflow check, so the vector never grows.
-    line: Zeroizing<Vec<u8>>,
+    /// `MAX_ANSWER + 1` bytes, fixed: the last is where a byte past the cap
+    /// lands before it is refused.
+    line: SecretBuf,
+    /// How many bytes of `line` the current answer takes.
+    len: usize,
     /// Lines read so far, for the errors that name one.
     lines: usize,
     /// A read has returned end of input.
@@ -204,7 +206,8 @@ impl<R: Source> Answers<R> {
     pub fn new(source: R) -> Self {
         Self {
             source,
-            line: Zeroizing::new(Vec::with_capacity(MAX_ANSWER + 1)),
+            line: SecretBuf::locked(MAX_ANSWER + 1),
+            len: 0,
             lines: 0,
             eof: false,
             ready: false,
@@ -248,7 +251,7 @@ impl<R: Source> Answers<R> {
         if !std::mem::take(&mut self.ready) && !self.read_line()? {
             return Ok(None);
         }
-        std::str::from_utf8(&self.line)
+        std::str::from_utf8(self.answer())
             .map(Some)
             .map_err(|_| Error::NotUtf8(self.lines))
     }
@@ -256,11 +259,14 @@ impl<R: Source> Answers<R> {
     /// Reads one line into `line` and validates it; false at end of input.
     fn read_line(&mut self) -> Result<bool, Error> {
         self.wipe();
-        let mut byte = [0u8; 1];
         let mut any = false;
         let number = self.lines + 1;
         let failed = loop {
-            match self.source.read(&mut byte) {
+            // Straight into its place in the locked buffer: no copy of it
+            // ever sits on the stack. `len` is at most `MAX_ANSWER`.
+            let at = self.len;
+            let slot = &mut self.line.as_mut_bytes()[at..=at];
+            match self.source.read(slot) {
                 Ok(0) => {
                     self.eof = true;
                     break None;
@@ -279,15 +285,14 @@ impl<R: Source> Answers<R> {
                 Err(error) => break Some(Error::Io(error)),
             }
             any = true;
-            if byte[0] == b'\n' {
+            if self.line.as_bytes()[at] == b'\n' {
                 break None;
             }
-            if self.line.len() == MAX_ANSWER {
+            if at == MAX_ANSWER {
                 break Some(Error::TooLong(number));
             }
-            self.line.push(byte[0]);
+            self.len = at + 1;
         };
-        byte.zeroize();
         if let Some(error) = failed {
             self.wipe();
             return Err(error);
@@ -296,39 +301,39 @@ impl<R: Source> Answers<R> {
             return Ok(false);
         }
         self.lines = number;
-        if self.line.last() == Some(&b'\r') {
-            self.line.pop();
+        if self.answer().last() == Some(&b'\r') {
+            self.len -= 1;
         }
-        debug_assert!(self.line.capacity() == MAX_ANSWER + 1, "never grew");
-        if self.line.contains(&0) {
+        if self.answer().contains(&0) {
             self.wipe();
             return Err(Error::Nul(number));
         }
-        if std::str::from_utf8(&self.line).is_err() {
+        if std::str::from_utf8(self.answer()).is_err() {
             self.wipe();
             return Err(Error::NotUtf8(number));
         }
         Ok(true)
     }
 
-    /// Zeroes the current answer in place and empties the buffer.
+    fn answer(&self) -> &[u8] {
+        &self.line.as_bytes()[..self.len]
+    }
+
+    /// Zeroes the whole buffer in place: no current answer.
     pub fn wipe(&mut self) {
         self.ready = false;
-        self.zero_contents();
-        // `Vec::zeroize` zeroes the spare capacity too, then clears; the
-        // allocation is kept.
-        self.line.zeroize();
+        self.len = 0;
+        self.line.clear();
     }
 
-    /// Zeroes the bytes in place, keeping the length, so a test can read
-    /// them back.
-    fn zero_contents(&mut self) {
-        self.line.as_mut_slice().zeroize();
+    /// What the kernel granted the buffer's pages. Not a secret.
+    pub fn protection(&self) -> SecretProtection {
+        self.line.protection()
     }
 
-    /// The buffer, for the tests that read it back after a wipe.
+    /// The whole buffer, for the tests that read it back after a wipe.
     #[cfg(test)]
-    fn raw(&self) -> &Vec<u8> {
-        &self.line
+    fn raw(&self) -> &[u8] {
+        self.line.as_bytes()
     }
 }

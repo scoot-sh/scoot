@@ -1,5 +1,6 @@
 //! The command line: `scootgreet login --user USER [--session NAME]
-//! [--answers-fd N] [--max-attempts N]`, plus `--help` and `--version`.
+//! [--answers-fd N] [--max-attempts N]`, `scootgreet session`
+//! (`session_args`), plus `--help` and `--version`.
 //! Arguments arrive as `OsString`s; one that is not UTF-8 is a usage error
 //! (never echoed), not a panic.
 //!
@@ -13,10 +14,13 @@
 use std::ffi::OsString;
 use std::fmt;
 
+mod session_args;
 #[cfg(test)]
 mod site_copy_tests;
 #[cfg(test)]
 mod tests;
+
+pub use session_args::{CAGE_STAGE, SessionArgs, StageArgs};
 
 pub const HELP: &str = "\
 scootgreet: a greeter for greetd
@@ -24,6 +28,8 @@ scootgreet: a greeter for greetd
 Usage:
   scootgreet login --user USER [--session NAME] [--answers-fd N]
                    [--max-attempts N]
+  scootgreet session [--cage PATH] [--greeter PATH] [--config FILE]
+                     [--log FILE]
   scootgreet --help | --version
 
 login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
@@ -34,23 +40,44 @@ login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
         succeeds, the answers run out, PAM refuses without asking
         anything, or N attempts were made.
 
-Options:
+session Run the graphical login screen under cage and watch it. When it
+        does not start, stops answering or exits without a login, stop
+        it, say why on the console and in the log, and exit non-zero.
+        The scootgreet-greeter script runs this, and a text login after
+        any failure: set that script as greetd's command, not this. The
+        login screen itself is not built yet.
+
+Options for login:
   --user USER        the account to log in (required)
   --session NAME     the session to start: wayland-sessions/NAME.desktop
                      under $XDG_DATA_DIRS (default: scoot)
   --answers-fd N     read answers from inherited file descriptor N
                      (a pipe, a socket or a file), not stdin
   --max-attempts N   at most N login attempts, 1 to 100 (default: 3)
+
+Options for session (every PATH and FILE is absolute):
+  --cage PATH        the cage program (default: /usr/bin/cage)
+  --greeter PATH     the login screen (default: this program)
+  --config FILE      where startup-timeout, in seconds, is read from
+                     (default: /etc/scoot/greet.toml)
+  --log FILE         where each failure is noted
+                     (default: /var/lib/scootgreet/fallback.log)
+
   -h, --help         this text
   -V, --version      the version
 
-Exit status:
+Exit status of login:
   0  greetd accepted the session; it starts when scootgreet exits
   1  the login failed; nothing was started
   2  a usage or setup error, no answer on input, or an unusable
      answer (too long, not UTF-8, a NUL byte)
   3  the connection broke after the session was requested; greetd may
      or may not start it
+
+Exit status of session:
+  0  greetd accepted a session; it starts when scootgreet exits
+  1  the login screen failed; a text login should follow
+  2  a usage error
 
 Docs: https://www.scoot.sh/scootgreet/login/
 ";
@@ -60,6 +87,9 @@ pub enum Command {
     Help,
     Version,
     Login(LoginArgs),
+    Session(SessionArgs),
+    /// What `session` starts as its child; not for people (`StageArgs`).
+    CageStage(StageArgs),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -80,10 +110,14 @@ pub const MAX_ATTEMPTS: u32 = 100;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     NoCommand,
-    /// A word that is not `login`. Not echoed: it could be an answer
+    /// A word that is not a command. Not echoed: it could be an answer
     /// typed in the wrong place.
     UnknownCommand,
     UnknownFlag(String),
+    /// A flag `session` does not take.
+    UnknownSessionFlag(String),
+    /// A `session` path that is not absolute.
+    NotAbsolute(&'static str),
     /// A word that is not a flag. Not echoed, for the same reason.
     Positional,
     /// A flag that would carry an answer on argv.
@@ -102,12 +136,19 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoCommand => write!(f, "no command; try `scootgreet --help`"),
-            Self::UnknownCommand => write!(f, "unknown command; the command is `login`"),
+            Self::UnknownCommand => {
+                write!(f, "unknown command; the commands are `login` and `session`")
+            }
             Self::Positional => write!(
                 f,
-                "unexpected argument (not shown); login takes only flags, and answers go on \
-                 stdin or --answers-fd"
+                "unexpected argument (not shown); scootgreet takes only flags after the \
+                 command, and answers go on stdin or --answers-fd"
             ),
+            Self::UnknownSessionFlag(flag) => write!(
+                f,
+                "unknown flag `{flag}`; session takes --cage, --greeter, --config and --log"
+            ),
+            Self::NotAbsolute(flag) => write!(f, "{flag} needs an absolute path"),
             Self::UnknownFlag(flag) => write!(
                 f,
                 "unknown flag `{flag}`; login takes --user, --session, --answers-fd and \
@@ -153,15 +194,16 @@ pub fn parse_os(argv: Vec<OsString>) -> Result<Command, Error> {
 /// Parses argv (`argv[0]` included).
 pub fn parse(argv: &[String]) -> Result<Command, Error> {
     let mut args = argv.iter().skip(1).map(String::as_str);
-    let command = match args.next() {
+    match args.next() {
         None => return Err(Error::NoCommand),
         Some("-h" | "--help") => return Ok(Command::Help),
         Some("-V" | "--version") => return Ok(Command::Version),
-        Some("login") => "login",
+        Some("login") => {}
+        Some("session") => return session_args::parse(args),
+        Some(CAGE_STAGE) => return session_args::parse_stage(args).map(Command::CageStage),
         Some(other) if other.starts_with('-') => return Err(flag_error(other)),
         Some(_) => return Err(Error::UnknownCommand),
     };
-    debug_assert_eq!(command, "login");
     let mut user = None;
     let mut session = None;
     let mut answers_fd = None;

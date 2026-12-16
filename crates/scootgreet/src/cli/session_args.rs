@@ -1,0 +1,91 @@
+//! `scootgreet session`'s flags, and the arguments of the child it starts.
+//! Every path is absolute: greetd's environment is not a place to look a
+//! program up in, and the wrapper script has each path written into it.
+
+use std::path::{Path, PathBuf};
+
+use super::{Command, Error, set};
+
+#[cfg(test)]
+mod tests;
+
+/// Where the packages put cage.
+const CAGE: &str = "/usr/bin/cage";
+const CONFIG: &str = "/etc/scoot/greet.toml";
+const LOG: &str = "/var/lib/scootgreet/fallback.log";
+
+/// The command word of the process that becomes cage. `session` runs it as
+/// its own child; it is in no help text because nobody else should.
+pub const CAGE_STAGE: &str = "run-cage";
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SessionArgs {
+    pub cage: PathBuf,
+    /// The login screen cage runs; this program when not given.
+    pub greeter: Option<PathBuf>,
+    pub config: PathBuf,
+    pub log: PathBuf,
+}
+
+/// `run-cage PARENT CAGE GREETER`: what `supervisor::stage` does with them.
+#[derive(Debug, PartialEq, Eq)]
+pub struct StageArgs {
+    /// The supervisor's pid, checked against the real parent.
+    pub parent: i32,
+    pub cage: PathBuf,
+    pub greeter: PathBuf,
+}
+
+/// `session`'s flags: [`Command::Session`], or [`Command::Help`] for `-h`.
+pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Command, Error> {
+    let (mut cage, mut greeter, mut config, mut log) = (None, None, None, None);
+    while let Some(arg) = args.next() {
+        let (name, attached) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+            _ => (arg, None),
+        };
+        let (slot, flag) = match name {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--cage" => (&mut cage, "--cage"),
+            "--greeter" => (&mut greeter, "--greeter"),
+            "--config" => (&mut config, "--config"),
+            "--log" => (&mut log, "--log"),
+            other if other.starts_with('-') => {
+                return Err(Error::UnknownSessionFlag(other.to_owned()));
+            }
+            _ => return Err(Error::Positional),
+        };
+        let value = attached
+            .or_else(|| args.next())
+            .ok_or(Error::MissingValue(flag))?;
+        set(slot, absolute(value, flag)?, flag)?;
+    }
+    Ok(Command::Session(SessionArgs {
+        cage: cage.unwrap_or_else(|| CAGE.into()),
+        greeter,
+        config: config.unwrap_or_else(|| CONFIG.into()),
+        log: log.unwrap_or_else(|| LOG.into()),
+    }))
+}
+
+pub(super) fn parse_stage<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<StageArgs, Error> {
+    let (Some(parent), Some(cage), Some(greeter), None) =
+        (args.next(), args.next(), args.next(), args.next())
+    else {
+        return Err(Error::UnknownCommand);
+    };
+    Ok(StageArgs {
+        parent: parent.parse().map_err(|_| Error::UnknownCommand)?,
+        cage: absolute(cage, "--cage")?,
+        greeter: absolute(greeter, "--greeter")?,
+    })
+}
+
+fn absolute(value: &str, flag: &'static str) -> Result<PathBuf, Error> {
+    let path = Path::new(value);
+    if path.is_absolute() {
+        Ok(path.to_owned())
+    } else {
+        Err(Error::NotAbsolute(flag))
+    }
+}

@@ -1,0 +1,27 @@
+#!/bin/sh
+# scootgreet-greeter: greetd's greeter command. It runs the graphical login
+# screen and, when that fails in any way, a text login.
+#
+# greetd runs its command as `sh -c "exec COMMAND"`, so a `||` written in
+# greetd's own config would never run: it has to be in a script.
+#
+# Whoever installs this replaces each @NAME@ with a shell-quoted absolute
+# path, and keeps the file executable: greetd cannot start it otherwise.
+# Both scripts find `date` and `sleep` on the PATH greetd's PAM service sets.
+scootgreet=@scootgreet@
+cage=@cage@
+fallback=@fallback@
+log=@log@
+
+"$scootgreet" session --cage "$cage" --log "$log" && exit 0
+status=$?
+
+# scootgreet says why itself, unless it is what failed, so its status is
+# noted here too. In the background, and whatever comes of it: a log that
+# cannot be written must not stand between anyone and the login.
+{
+    printf '%s scootgreet-greeter: scootgreet session exited with status %s\n' \
+        "$(date -u +%FT%TZ)" "$status"
+} 2>/dev/null >>"$log" &
+
+exec "$fallback"

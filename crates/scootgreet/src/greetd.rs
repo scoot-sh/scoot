@@ -4,6 +4,7 @@
 //! `scootgreet login` and, later, the graphical greeter both build on it.
 //! The design is `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a`, "The greetd client".
 
+pub mod answer_buf;
 pub mod client;
 pub mod conversation;
 pub mod frame;
