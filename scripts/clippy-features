@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Run clippy on every feature set of the named packages, as CI does.
+
+    scripts/clippy-features [--list | --names] PACKAGE...
+
+The feature lists come from `cargo metadata`, so a new feature joins the
+matrix with no change here or in ci.yml. For each package, in order:
+
+- the default features;
+- `--no-default-features`;
+- each feature alone (`--no-default-features --features F`), `default`
+  aside;
+- each feature beside a companion: a package whose manifest has
+  `[package.metadata.clippy-features] with-each = ["popup"]` also builds
+  `popup,F` for every other feature F (scootbar's popups are a facility a
+  module's content rides on, not a module).
+
+A set that enables the same features as one before it is not built
+again (`--no-default-features` on a package with no defaults, say). Every command is
+`cargo clippy -p PACKAGE --all-targets ... -- -D warnings`; all of them
+run, and the failures are listed at the end, so one run shows every
+broken set. --list prints the commands without running them; --names
+prints each package's features, `default` aside, space-separated, one
+line per package, for other loops over them (ci.yml's per-feature tests).
+
+Exit 0 when every set passed, 1 when one failed, 2 on a bad argument, an
+unknown package or a `cargo metadata` failure.
+Stdlib only; tests in scripts/test_clippy_features.py.
+"""
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def feature_sets(package):
+    """[(label, cargo feature args)] for one `cargo metadata` package."""
+    features = package.get("features") or {}
+    named = sorted(f for f in features if f != "default")
+    companions = ((package.get("metadata") or {}).get("clippy-features") or {}).get("with-each") or []
+    unknown = [c for c in companions if c not in named]
+    if unknown:
+        raise ValueError(f"{package['name']}: clippy-features with-each names "
+                         f"{', '.join(unknown)}, not a feature of the package")
+
+    sets = [("default features", ()), ("no default features", ("--no-default-features",))]
+    for feature in named:
+        sets.append((f"{feature} alone", ("--no-default-features", "--features", feature)))
+    for companion in companions:
+        for feature in named:
+            if feature != companion:
+                sets.append((f"{companion} and {feature}",
+                             ("--no-default-features", "--features", f"{companion},{feature}")))
+
+    seen, unique = set(), []
+    for label, args in sets:
+        key = _resolved(features, args)
+        if key not in seen:
+            seen.add(key)
+            unique.append((label, args))
+    return unique
+
+
+def _resolved(features, args):
+    """The feature set cargo enables for these args: features named
+    directly and through other features, `dep:` and `crate/feature`
+    entries aside (they follow from the named ones)."""
+    if "--no-default-features" in args:
+        todo = args[args.index("--features") + 1].split(",") if "--features" in args else []
+    else:
+        todo = ["default"] if "default" in features else []
+    on = set()
+    while todo:
+        f = todo.pop()
+        if f in on or f not in features:
+            continue
+        on.add(f)
+        todo.extend(features[f])
+    on.discard("default")
+    return frozenset(on)
+
+
+def commands(packages):
+    """[(package, label, argv)] for every set of every package, in order."""
+    out = []
+    for package in packages:
+        for label, args in feature_sets(package):
+            argv = ["cargo", "clippy", "-p", package["name"], "--all-targets", *args,
+                    "--", "-D", "warnings"]
+            out.append((package["name"], label, argv))
+    return out
+
+
+def metadata(root):
+    proc = subprocess.run(
+        ["cargo", "metadata", "--no-deps", "--format-version", "1",
+         "--manifest-path", str(root / "Cargo.toml")],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if proc.returncode != 0:
+        raise RuntimeError(f"cargo metadata failed:\n{proc.stderr.strip()}")
+    return json.loads(proc.stdout)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("packages", nargs="+", metavar="PACKAGE", help="workspace packages to lint")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true", help="print the commands, run nothing")
+    mode.add_argument("--names", action="store_true",
+                      help="print each package's features (default aside), run nothing")
+    ap.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exit_:
+        return 0 if exit_.code == 0 else 2
+    root = Path(args.root).resolve()
+
+    try:
+        meta = metadata(root)
+    except (OSError, RuntimeError, ValueError) as err:
+        print(f"clippy-features: {err}", file=sys.stderr)
+        return 2
+    by_name = {p["name"]: p for p in meta["packages"]}
+    unknown = [name for name in args.packages if name not in by_name]
+    if unknown:
+        print(f"clippy-features: not a workspace package: {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    if args.names:
+        for name in dict.fromkeys(args.packages):
+            print(" ".join(sorted(f for f in by_name[name].get("features") or {} if f != "default")))
+        return 0
+    try:
+        plan = commands([by_name[name] for name in dict.fromkeys(args.packages)])
+    except ValueError as err:
+        print(f"clippy-features: {err}", file=sys.stderr)
+        return 2
+
+    if args.list:
+        for _, _, argv in plan:
+            print(" ".join(argv))
+        return 0
+
+    failed = []
+    for i, (name, label, argv) in enumerate(plan, 1):
+        print(f"--- [{i}/{len(plan)}] {name}: {label}", flush=True)
+        if subprocess.run(argv, cwd=root, stdin=subprocess.DEVNULL).returncode != 0:
+            failed.append((name, label, argv))
+    if failed:
+        print(f"clippy-features: {len(failed)} of {len(plan)} feature sets failed:")
+        for name, label, argv in failed:
+            print(f"  {name}: {label}: {' '.join(argv)}")
+        return 1
+    print(f"clippy-features: all {len(plan)} feature sets passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -603,8 +603,14 @@ jobs:
                 scripts/advisory-issue | scripts/test_advisory_issue.py | scripts/testdata/advisory-issue/*) ;;
                 # The pre-push gate (scripts/pre-push): the repo-rules job
                 # runs its tests on every change, so a change to it alone
-                # runs nothing more.
-                scripts/pre-push | scripts/test_pre_push.py) ;;
+                # runs nothing more. The same for the feature-matrix
+                # script's tests.
+                scripts/pre-push | scripts/test_pre_push.py | scripts/test_clippy_features.py) ;;
+                # The feature-matrix script: the jobs that call it
+                # (scripts/check-ci-filters.py finds them).
+                scripts/clippy-features)
+                  scootbar=true
+                  scootbg=true ;;
                 # The session entry each package installs: scootgreet's
                 # session tests parse all three. Before the packaging arms.
                 packaging/arch/scoot/scoot.desktop | packaging/deb/scoot.desktop | packaging/rpm/scoot.desktop)
@@ -1065,8 +1071,10 @@ jobs:
   # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
   # `cargo fetch --locked`. It resolves with the runner image's cargo and
   # builds nothing. So are the tests of scripts/pre-push, the local gate
-  # that runs these checks before a push, and of packaging.yml's advisory
-  # tracking-issue script, which calls no network.
+  # that runs these checks before a push, of packaging.yml's advisory
+  # tracking-issue script, which calls no network, and of
+  # scripts/clippy-features, the feature matrix (its planted-feature test
+  # runs `cargo metadata` on a scratch crate, which needs no build either).
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
@@ -1085,6 +1093,8 @@ jobs:
         run: python3 scripts/test_pre_push.py
       - name: The advisory tracking-issue script's tests (gh stubbed)
         run: python3 scripts/test_advisory_issue.py
+      - name: The feature-matrix script's own tests
+        run: python3 scripts/test_clippy_features.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
   # must use a commit type from CLAUDE.md and name every crate whose
@@ -2009,10 +2019,10 @@ jobs:
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           cargo clippy -p scootbg -p scootbg-mem --all-targets -- -D warnings
-          # The off-by-default secret features (scootui's password entry
-          # turns them on; scootbg never does), each with its own unsafe.
-          cargo clippy -p scootbg-mem --all-targets --features wipe -- -D warnings
-          cargo clippy -p scootbg-mem --all-targets --features locked -- -D warnings
+          # scootbg-mem's off-by-default secret features (scootui's password
+          # entry turns them on; scootbg never does), each with its own
+          # unsafe: every feature set, from `cargo metadata`.
+          scripts/clippy-features scootbg-mem
 
       # The fuzz crate (crates/scootbg/fuzz) is its own workspace, so no
       # other step compiles it, and it builds the image modules by
@@ -2463,55 +2473,21 @@ jobs:
       - name: Benchmark harness tests
         run: python3 -m unittest discover -s scripts/scootbar-bench -p 'test_*.py'
 
-      # scootbar's features, read from its manifest (every feature but
-      # `default`: one per module, and `icon-image`, the optional PNG
-      # decoder; crates/scootbar/Cargo.toml says so), for the feature
-      # matrix in the next step, so a new module joins the matrix
-      # with no change here.
-      - name: List scootbar's modules
-        shell: nix develop --command bash -euo pipefail {0}
-        run: |
-          modules=$(cargo metadata --no-deps --format-version 1 \
-            | jq -r '[.packages[] | select(.name == "scootbar") | .features | keys[] | select(. != "default")] | join(" ")')
-          [ -n "$modules" ] || { echo "::error title=no scootbar modules::cargo metadata listed no features"; exit 1; }
-          echo "modules: $modules"
-          echo "SCOOTBAR_MODULES=$modules" >>"$GITHUB_ENV"
-
       # scootbar is `#![forbid(unsafe_code)]`, which rustc enforces; its
       # two mappings (the shm buffer, a font on a read-only mount) are
-      # scootbg-mem's, checked in the scootbg job. The Cargo-feature matrix:
-      # the default build, the smallest (every module left out), which must
-      # stay buildable, and each module alone, so no module leans on
-      # another's code.
+      # scootbg-mem's, checked in the scootbg job. The Cargo-feature matrix
+      # (scripts/clippy-features, from `cargo metadata`, so a new feature
+      # joins it with no change here): the default build, the smallest,
+      # which must stay buildable, each feature alone, so no feature leans
+      # on another's code, and scootbar's `popup` beside each module (its
+      # Cargo.toml says why). The same for the extracted crates: the drawing
+      # half, its leaf, the Wayland scaffolding, the on-demand surfaces, the
+      # control socket and the seat keyboard; and the D-Bus client, which
+      # has no features, so one build covers it.
       - name: cargo clippy, every feature set
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          cargo clippy -p scootbar --all-targets -- -D warnings
-          cargo clippy -p scootbar --no-default-features --all-targets -- -D warnings
-          for module in $SCOOTBAR_MODULES; do
-            echo "--- $module alone"
-            cargo clippy -p scootbar --no-default-features --features "$module" --all-targets -- -D warnings
-          done
-          # `popup` is not a module but a bar facility a module's content
-          # rides on, so it is also built with each module: with `clock`
-          # (which has none) it had dead code that "each alone" never saw.
-          for module in $SCOOTBAR_MODULES; do
-            [ "$module" = popup ] && continue
-            echo "--- popup and $module"
-            cargo clippy -p scootbar --no-default-features --features "popup,$module" --all-targets -- -D warnings
-          done
-          # The extracted crates: the drawing half, its leaf, the Wayland
-          # scaffolding, the on-demand surfaces, the control socket and the
-          # seat keyboard, with the same matrix
-          # (default, smallest, each feature alone) so no feature leans on
-          # another crate's code; and the D-Bus client, which has no
-          # features, so one build covers it.
-          cargo clippy -p scootui -p scoot-rt --all-targets -- -D warnings
-          cargo clippy -p scootui --no-default-features --all-targets -- -D warnings
-          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support frost; do
-            echo "--- scootui $feature alone"
-            cargo clippy -p scootui --no-default-features --features "$feature" --all-targets -- -D warnings
-          done
+          scripts/clippy-features scootbar scootui scoot-rt
           cargo clippy -p scoot-dbus --all-targets -- -D warnings
 
       # No C beyond what std links, as for scootbg: no `libc` crate in the
@@ -2573,14 +2549,20 @@ jobs:
             scootbar-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
             scootbar-cargo-
 
-      - name: List scootbar's modules
+      # scootbar's and scootui's features, from `cargo metadata` through
+      # scripts/clippy-features (the lint job's matrix), for the per-feature
+      # tests below, so a new feature joins them with no change here.
+      - name: List scootbar's and scootui's features
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          modules=$(cargo metadata --no-deps --format-version 1 \
-            | jq -r '[.packages[] | select(.name == "scootbar") | .features | keys[] | select(. != "default")] | join(" ")')
+          modules=$(scripts/clippy-features --names scootbar)
+          features=$(scripts/clippy-features --names scootui)
           [ -n "$modules" ] || { echo "::error title=no scootbar modules::cargo metadata listed no features"; exit 1; }
-          echo "modules: $modules"
+          [ -n "$features" ] || { echo "::error title=no scootui features::cargo metadata listed no features"; exit 1; }
+          echo "scootbar: $modules"
+          echo "scootui: $features"
           echo "SCOOTBAR_MODULES=$modules" >>"$GITHUB_ENV"
+          echo "SCOOTUI_FEATURES=$features" >>"$GITHUB_ENV"
 
       # Both runners on the default build, for the reason the Linux job
       # gives. Then the unit tests of every other feature set: every module
@@ -2626,7 +2608,7 @@ jobs:
           cargo nextest run -p scootui -p scoot-rt --no-fail-fast
           scripts/ci-cargo-test -p scootui -p scoot-rt
           cargo nextest run -p scootui --no-default-features --no-fail-fast
-          for feature in widgets entry locked-secret icons png tray wayland control surfaces keyboard test-support frost; do
+          for feature in $SCOOTUI_FEATURES; do
             echo "--- scootui $feature alone"
             cargo nextest run -p scootui --no-default-features --features "$feature" --no-fail-fast
           done

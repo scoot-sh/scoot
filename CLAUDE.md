@@ -109,6 +109,11 @@ devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
 
 scootbar and scootbg: `crates/scootbar/TESTING.md`,
 `crates/scootbg/TESTING.md`.
+
+For a crate ci.yml lints with `scripts/clippy-features`, run
+`devenv shell -- scripts/clippy-features <pkg>` to lint every feature set
+as CI does; leave scootbar's ~40 builds to CI.
+
 Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechanical checks (`dev/README.md`).
 
 - **nextest is the runner** (user, 2026-09-19). CI's gated one-process
