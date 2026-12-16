@@ -38,6 +38,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from rust_source import mask_rust, matching_end
+
 # (job, crate) pairs where a job builds a crate only as a fixture binary and
 # ci.yml documents why a change to that crate alone need not run the job.
 # A pair whose job no longer names the crate fails the check.
@@ -274,9 +276,10 @@ def _names_variable(root, variable):
     `[env]` key) in .github, scripts, packaging, nix, .cargo and .config, or
     in a root *.nix file. Nothing there reads these variables, so a mention
     is taken as a setting, echoed text included: `echo "VAR=x"` sets VAR
-    when a line further on sends it to $GITHUB_ENV. Binary files are skipped,
-    and so are this check and its tests, which plant such mentions on
-    purpose."""
+    when a line further on sends it to $GITHUB_ENV. Missed: a setting after
+    an unquoted `#` that starts no comment, in a heredoc (`A=x # y VAR=1`)
+    or an expansion (`x=${y/ #/} VAR=1`). Binary files are skipped, and so
+    are this check and its tests, which plant such mentions on purpose."""
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])")
     tops = [root / d for d in (".github", "scripts", "packaging", "nix", ".cargo", ".config")]
     files = [p for top in tops if top.is_dir() for p in _walk(top)]
@@ -344,47 +347,19 @@ def _literal_paths(text, root, crate_dir):
 
 
 _TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
-# a comment (only the start of a block one, since they nest), or a string
-# or char literal
-_NOT_CODE = re.compile(r'//[^\n]*|/\*|r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
-                       r"|'(?:\\.[^']*|[^\\'])'", re.S)
-
-
-def _matching_end(text, pos, opening, closing):
-    """Where the bracket opened just before pos closes, nested pairs
-    included; the end of the text if it never does."""
-    depth = 1
-    for m in re.compile(f"{re.escape(opening)}|{re.escape(closing)}").finditer(text, pos):
-        depth += 1 if m.group() == opening else -1
-        if not depth:
-            return m.end()
-    return len(text)
-
-
-def _blank(text, literals):
-    """Rust text with its comments, and with literals its string and char
-    literals, turned into spaces; every offset stays the same."""
-    out, pos = [], 0
-    while m := _NOT_CODE.search(text, pos):
-        comment = m.group().startswith("/")
-        end = _matching_end(text, m.end(), "/*", "*/") if m.group() == "/*" else m.end()
-        out += [text[pos:m.start()],
-                " " * (end - m.start()) if comment or literals else text[m.start():end]]
-        pos = end
-    return "".join(out) + text[pos:]
 
 
 def _test_spans(text):
     """[(start, end)] of each inline `#[cfg(test)] mod name { ... }`, read
     outside comments, strings and char literals."""
-    code = _blank(text, literals=True)
-    return [(m.start(), _matching_end(code, m.end(), "{", "}")) for m in _TEST_MOD.finditer(code)]
+    code = mask_rust(text)
+    return [(m.start(), matching_end(code, m.end(), "{", "}")) for m in _TEST_MOD.finditer(code)]
 
 
 def _reads_variable(text, variable):
     """Whether Rust code reads the variable with `var` or `var_os`."""
     return bool(re.search(rf'\bvar(?:_os)?\(\s*"{re.escape(variable)}"\s*\)',
-                          _blank(text, literals=False)))
+                          mask_rust(text, literals=False)))
 
 
 def _is_test_file(rel):

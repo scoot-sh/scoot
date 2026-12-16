@@ -483,7 +483,7 @@ fn gone(started: Option<&mut Child>) -> String {
             }
         }
     }
-    "the daemon closed the connection before answering (stopped by `scootbg kill`, or it \
+    "the daemon closed the connection before answering (it was stopped, or it \
      lost the compositor); the section may not be applied: run apply-config again"
         .to_owned()
 }

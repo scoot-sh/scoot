@@ -201,8 +201,10 @@ jobs:
   #                                           runners, the fuzz targets for
   #                                           their budget, and the no-libc
   #                                           plus release-links gates).
-  #                                           crates/scoot-rt/* fans out to
-  #                                           it too. No always-run job.
+  #                                           crates/scoot-rt/*, crates/scootui/*,
+  #                                           crates/scootbg-mem/* and
+  #                                           crates/scoot-look/* fan out to it
+  #                                           too. No always-run job.
   #   crates/scootnotify/                -> scootnotify=true (scootnotify
   #                                           job: fmt, clippy, both test
   #                                           runners, the fuzz targets for
@@ -762,6 +764,7 @@ jobs:
                   scootbg=true
                   scootbar=true
                   scootlaunch=true
+                  scootgreet=true
                   scootnotify=true
                   scootlock=true
                   portal=true ;;
@@ -813,12 +816,14 @@ jobs:
                 crates/scootnotify/*)
                   scootnotify=true ;;
                 # The greetd greeter (crates/scootgreet): its own job below,
-                # gated on this output. It prints through scoot-rt (above);
-                # the workspace manifests catch it through the catch-all,
-                # which also runs this job. Nothing else fans out to it.
-                # Its unsafe gate and the gate's mutation tests run in that job;
-                # the lockout-table generator writes into the crate.
-                crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations)
+                # gated on this output. It prints through scoot-rt and keeps
+                # answers in scootui's locked buffer, so scoot-rt, scootui
+                # and what scootui builds on (scootbg-mem, scoot-look) fan
+                # out to it; the workspace manifests catch it through the
+                # catch-all, which also runs this job.
+                # Its unsafe gate, the gate's mutation tests and the run on a
+                # real greetd are in that job; the lockout-table generator writes into the crate.
+                crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations | scripts/scootgreet-greetd-test)
                   scootgreet=true ;;
                 # The screen locker (crates/scootlock): its own job below,
                 # gated on this output. It draws through scootui, reads the
@@ -842,8 +847,9 @@ jobs:
                 # types through its entry and list, maps its on-demand
                 # surfaces and decodes its seat keyboard; scootnotify's
                 # stack maps its on-demand surfaces and draws its text
-                # and icons through it, and scootgreet joins as its
-                # ticket lands, per https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its
+                # and icons through it; scootgreet keeps its answers in
+                # its locked buffer, and draws with it when the login
+                # screen lands, per https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its
                 # manifest also runs the Linux job, as scootbar's does.
                 # Every scootui file does too: the bar draws through it,
                 # so a drawing change moves the look-golden pixels the
@@ -853,6 +859,7 @@ jobs:
                   scoot=true
                   scootbar=true
                   scootlaunch=true
+                  scootgreet=true
                   scootnotify=true
                   scootlock=true ;;
                 # The docs site's token file reads scootui's surface
@@ -865,6 +872,7 @@ jobs:
                   scoot=true
                   scootbar=true
                   scootlaunch=true
+                  scootgreet=true
                   scootnotify=true
                   scootlock=true
                   lab=true
@@ -877,6 +885,7 @@ jobs:
                   scoot=true
                   scootbar=true
                   scootlaunch=true
+                  scootgreet=true
                   scootnotify=true
                   scootlock=true
                   lab=true ;;
@@ -885,6 +894,7 @@ jobs:
                   scoot=true
                   scootbar=true
                   scootlaunch=true
+                  scootgreet=true
                   scootnotify=true
                   scootlock=true ;;
                 # The leaf both scootui and scoot-dbus depend on
@@ -948,6 +958,7 @@ jobs:
                   scoot=true
                   scootbar=true
                   scootlaunch=true
+                  scootgreet=true
                   scootnotify=true
                   scootlock=true ;;
                 # The shipped looks (looks/): the scoot-look test over the
@@ -1098,6 +1109,8 @@ jobs:
         run: scripts/check-repo-rules
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
+      - name: The tests of the Rust-masking helper it shares with check-ci-filters
+        run: python3 scripts/test_rust_source.py
       - name: The fuzz crates' lockfiles are current
         run: scripts/check-fuzz-locks
       - name: The fuzz lockfile check's own tests
@@ -2008,8 +2021,9 @@ jobs:
 
   # (No separate `gpu-scanout,xwayland` pair job anymore: the defaults now
   # include the scanout tier, so `--features xwayland` in `linux-xwayland`
-  # *is* the pair build -- its clippy, both test runners and smoke run cover
-  # the unification the old `gpu-xwayland` job existed for. The single `scoot`
+  # *is* the pair build -- both test runners and the smoke run cover the
+  # unification the old `gpu-xwayland` job existed for, and `linux` lints
+  # it (linux-xwayland's clippy is `xwayland` alone). The single `scoot`
   # package's own full release build stays covered by `nix-build.yml`.)
 
   # scootbg, the wallpaper daemon (crates/scootbg, crates/scootbg-mem): its
@@ -3035,11 +3049,12 @@ jobs:
 
   # scootgreet, the greeter for greetd (crates/scootgreet/): the frame
   # codec, the hand-built answer frame, the conversation with its cancel
-  # discipline and rate limit, and the headless `scootgreet login`, whose
-  # integration tests drive the real binary against a fake greetd (no
-  # greetd, no PAM, no root needed). Runs when the crate changes, when
-  # scoot-rt changes (its one workspace dependency), on the catch-all, and
-  # on every push to main; fail open like the other jobs (only an explicit
+  # discipline and rate limit, the headless `scootgreet login` and the
+  # supervisor with its wrapper and text-login scripts, whose integration
+  # tests drive the real binary against a fake greetd (no greetd, no PAM, no
+  # root needed), and then the same chain on a real greetd. Runs when the crate changes, when
+  # scoot-rt, scootui or what scootui builds on changes, on the catch-all,
+  # and on every push to main; fail open like the other jobs (only an explicit
   # `false` skips).
   scootgreet:
     name: scootgreet (greetd client)
@@ -3125,6 +3140,20 @@ jobs:
             exit 1
           fi
           echo "ok: links only what std links"
+
+      # The release binary above and the shipped scripts under a real greetd,
+      # agreety, PAM and cage (headless), from the pinned nixpkgs: whatever
+      # breaks, a text login that works. Root for greetd and PAM, in mount
+      # and process namespaces of its own; the script's head names the three
+      # stand-ins (console, login screen, session).
+      - name: The login chain on a real greetd
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          greetd=$(nix build --inputs-from . nixpkgs#greetd --no-link --print-out-paths)
+          cage=$(nix build --inputs-from . nixpkgs#cage --no-link --print-out-paths)
+          sudo env PATH="$PATH" scripts/scootgreet-greetd-test \
+            --scootgreet target/release/scootgreet --greetd "$greetd/bin/greetd" \
+            --agreety "$greetd/bin/agreety" --cage "$cage/bin/cage"
 
       # The fuzz targets (crates/scootgreet/fuzz, its own workspace, which no
       # step above compiles) for a fixed budget from a fixed seed, from the

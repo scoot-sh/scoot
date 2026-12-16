@@ -112,6 +112,7 @@ SELF_TESTS = {
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
     "scripts/pre-push-claude-hook.py": "scripts/test_pre_push_claude_hook.py",
     "scripts/clippy-features": "scripts/test_clippy_features.py",
+    "scripts/rust_source.py": "scripts/test_rust_source.py",
     "scripts/advisory-issue": "scripts/test_advisory_issue.py",
     "scripts/testdata/advisory-issue/": "scripts/test_advisory_issue.py",
 }
@@ -323,6 +324,7 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
     filter_inputs = any(p == ".github/workflows/ci.yml" or p.endswith("/Cargo.toml")
                         or p == "Cargo.toml" for p in paths)
     if (filter_inputs or "scripts/check-ci-filters.py" in paths
+            or "scripts/rust_source.py" in paths
             or any(p.startswith("crates/") for p in paths)):
         steps.append(Step("CI filters", lambda: run([sys.executable, "scripts/check-ci-filters.py"], root)))
 

@@ -4,12 +4,12 @@
 //! Built by hand, never through `serde_json::to_string`, which would leave
 //! the answer in a growing `String` nobody clears. [`write_answer_frame`]
 //! takes the answer as bytes and writes into a slice the caller owns, so
-//! the caller decides where the secret lives: today a zeroize-on-drop
-//! buffer ([`AnswerBuf`]), from `greet-greetd-client` a locked page. It
-//! never allocates and never writes past the slice. There is no `Debug` or
-//! `Display` on anything holding an answer.
-
-use zeroize::{Zeroize as _, Zeroizing};
+//! the caller decides where the secret lives (the locked pages of
+//! `answer_buf::AnswerBuf`). It never allocates and never writes past the
+//! slice. There is no `Debug` or `Display` on anything holding an answer.
+//!
+//! This file and `frame.rs` are all the fuzz targets compile, by
+//! `#[path]`: keep it free of other dependencies.
 
 use super::frame::{self, HEADER, MAX_FRAME};
 
@@ -68,41 +68,4 @@ pub fn write_answer_frame(answer: &[u8], out: &mut [u8]) -> Result<usize, FrameE
     at += SUFFIX.len();
     debug_assert_eq!(at, total);
     Ok(total)
-}
-
-/// A zeroize-on-drop buffer for one answer frame at a time: allocated once
-/// at its full size, never resized, wiped after every write.
-pub struct AnswerBuf {
-    bytes: Zeroizing<Vec<u8>>,
-    len: usize,
-}
-
-impl AnswerBuf {
-    pub fn new() -> Self {
-        Self {
-            bytes: Zeroizing::new(vec![0; MAX_ANSWER_FRAME]),
-            len: 0,
-        }
-    }
-
-    /// Encodes `answer`, replacing the previous frame; the frame's bytes.
-    pub fn encode(&mut self, answer: &[u8]) -> Result<&[u8], FrameError> {
-        self.wipe();
-        self.len = write_answer_frame(answer, &mut self.bytes)?;
-        Ok(&self.bytes[..self.len])
-    }
-
-    /// Overwrites the whole buffer with zeros through `zeroize`'s volatile
-    /// writes, so the compiler cannot drop the stores. The caller does this
-    /// the moment the frame is written; drop does it again.
-    pub fn wipe(&mut self) {
-        self.bytes.as_mut_slice().zeroize();
-        self.len = 0;
-    }
-
-    /// The whole buffer, for the tests that read it back after a wipe.
-    #[cfg(test)]
-    fn raw(&self) -> &Vec<u8> {
-        &self.bytes
-    }
 }

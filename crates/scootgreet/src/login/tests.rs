@@ -559,3 +559,51 @@ fn clean_trims_space_that_a_dropped_character_hid() {
     assert_eq!(clean("\u{ad} Password: \u{200b}").to_string(), "Password:");
     assert_eq!(clean("\u{feff}\u{202e}").to_string(), "");
 }
+
+/// greetd's side of one write: takes it, or takes it and then fails.
+struct OneWrite {
+    taken: Vec<u8>,
+    fails: bool,
+}
+
+impl Read for OneWrite {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Ok(0)
+    }
+}
+
+impl Write for OneWrite {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.taken.extend_from_slice(buf);
+        if self.fails {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// PAM may check an answer for as long as it likes: neither buffer holds it
+/// meanwhile, nor after a write that failed.
+#[test]
+fn both_buffers_are_wiped_as_soon_as_an_answer_is_written() {
+    for fails in [false, true] {
+        let mut client = Client::new(OneWrite {
+            taken: Vec::new(),
+            fails,
+        });
+        let mut answers = Answers::new(&b"hunter2\n"[..]);
+        let mut frame = AnswerBuf::new();
+        let result = answer(&mut client, &mut answers, &mut frame);
+        assert_eq!(result.is_err(), fails);
+        let taken = &client.stream_mut().taken;
+        assert!(
+            taken.windows(7).any(|bytes| bytes == b"hunter2"),
+            "the answer went through both buffers"
+        );
+        assert!(answers.raw().iter().all(|&byte| byte == 0), "{fails}");
+        assert!(frame.raw().iter().all(|&byte| byte == 0), "{fails}");
+    }
+}

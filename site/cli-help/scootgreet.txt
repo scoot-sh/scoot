@@ -1,9 +1,11 @@
-@@ commands: scootgreet: login
+@@ commands: scootgreet: login session
 scootgreet: a greeter for greetd
 
 Usage:
   scootgreet login --user USER [--session NAME] [--answers-fd N]
                    [--max-attempts N]
+  scootgreet session [--cage PATH] [--greeter PATH] [--config FILE]
+                     [--log FILE] [--parent PID]
   scootgreet --help | --version
 
 login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
@@ -14,22 +16,45 @@ login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
         succeeds, the answers run out, PAM refuses without asking
         anything, or N attempts were made.
 
-Options:
+session Run the graphical login screen under cage and watch it. When it
+        does not start, stops answering or exits without a login, stop
+        it, say why on the console and in the log, and exit non-zero.
+        The scootgreet-greeter script runs this, and a text login after
+        any failure: set that script as greetd's command, not this. The
+        login screen itself is not built yet.
+
+Options for login:
   --user USER        the account to log in (required)
   --session NAME     the session to start: wayland-sessions/NAME.desktop
                      under $XDG_DATA_DIRS (default: scoot)
   --answers-fd N     read answers from inherited file descriptor N
                      (a pipe, a socket or a file), not stdin
   --max-attempts N   at most N login attempts, 1 to 100 (default: 3)
+
+Options for session (every PATH and FILE is absolute):
+  --cage PATH        the cage program (default: /usr/bin/cage)
+  --greeter PATH     the login screen (default: this program)
+  --config FILE      where startup-timeout, in seconds, is read from
+                     (default: /etc/scoot/greet.toml)
+  --log FILE         where each failure is noted
+                     (default: /var/lib/scootgreet/fallback.log)
+  --parent PID       do nothing unless PID started this; the script's own
+                     pid, so that no login screen outlives it
+
   -h, --help         this text
   -V, --version      the version
 
-Exit status:
+Exit status of login:
   0  greetd accepted the session; it starts when scootgreet exits
   1  the login failed; nothing was started
   2  a usage or setup error, no answer on input, or an unusable
      answer (too long, not UTF-8, a NUL byte)
   3  the connection broke after the session was requested; greetd may
      or may not start it
+
+Exit status of session:
+  0  greetd accepted a session; it starts when scootgreet exits
+  1  the login screen failed; a text login should follow
+  2  a usage error
 
 Docs: https://www.scoot.sh/scootgreet/login/

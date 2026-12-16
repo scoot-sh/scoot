@@ -258,10 +258,9 @@ class ScootsSets(unittest.TestCase):
         runs = {line.strip() for line in
                 (ROOT / ".github" / "workflows" / "ci.yml").read_text().splitlines()}
         # The defaults are the workspace lint's.
-        self.assertIn("cargo clippy --workspace --all-targets -- -D warnings", runs)
-        for command in others:
+        for command in ("cargo clippy --workspace --all-targets -- -D warnings", *others):
             with self.subTest(command=command):
-                self.assertIn(command, runs)
+                self.assertTrue(command in runs, f"no step of ci.yml runs `{command}`")
 
 
 if __name__ == "__main__":

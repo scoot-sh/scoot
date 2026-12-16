@@ -26,8 +26,8 @@
 //! the output's wallpaper choice changes and its pixels exist, an output
 //! that goes away loses its line and file, and a `clear` does the same.
 //! A start wipes whatever a daemon that died left, and a clean exit removes
-//! the directory; a daemon killed by a signal leaves its last pictures,
-//! which are still the last wallpapers it showed.
+//! the directory; a daemon that crashed or got SIGKILL leaves its last
+//! pictures, which are still the last wallpapers it showed.
 //!
 //! This module only keeps the directory. Which picture an output gets is
 //! `daemon::lockscreen`'s.

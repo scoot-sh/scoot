@@ -15,6 +15,32 @@ fn all(input: &[u8]) -> Vec<Result<String, String>> {
     }
 }
 
+/// No byte of any answer is left anywhere in the buffer.
+fn wiped<R: Source>(answers: &Answers<R>) -> bool {
+    answers.raw().len() == MAX_ANSWER + 1 && answers.raw().iter().all(|&byte| byte == 0)
+}
+
+#[test]
+fn answers_live_in_locked_undumped_pages() {
+    let answers = Answers::new(&b""[..]);
+    let protection = answers.protection();
+    assert_eq!(protection.storage, scootui::entry::SecretStorage::Region);
+    assert!(protection.dont_dump && protection.wipe_on_fork);
+}
+
+#[test]
+fn every_refused_line_leaves_no_byte_behind() {
+    for input in [
+        &b"s3cret\0junk\n"[..],
+        b"s3cret\xff\n",
+        &[b'x'; MAX_ANSWER + 1],
+    ] {
+        let mut answers = Answers::new(input);
+        assert!(answers.next_answer().is_err());
+        assert!(wiped(&answers));
+    }
+}
+
 #[test]
 fn lines_are_answers() {
     assert_eq!(
@@ -89,16 +115,12 @@ fn reading_stops_at_the_newline() {
 #[test]
 fn the_buffer_never_grows_and_reads_back_zero_after_a_wipe() {
     let mut answers = Answers::new(&b"correct horse\nx\n"[..]);
-    let capacity = answers.raw().capacity();
+    let at = answers.raw().as_ptr_range();
     assert_eq!(answers.next_answer().expect("reads"), Some("correct horse"));
-    assert_eq!(answers.raw().capacity(), capacity);
-    let len = answers.raw().len();
-    answers.zero_contents();
-    assert_eq!(answers.raw().len(), len);
-    assert!(answers.raw().iter().all(|&b| b == 0), "{:?}", answers.raw());
+    assert!(answers.raw().starts_with(b"correct horse"), "it was there");
     answers.wipe();
-    assert!(answers.raw().is_empty());
-    assert_eq!(answers.raw().capacity(), capacity, "the allocation is kept");
+    assert!(wiped(&answers));
+    assert_eq!(answers.raw().as_ptr_range(), at, "the same pages, whole");
     // The next answer replaces it, never appends.
     assert_eq!(answers.next_answer().expect("reads"), Some("x"));
 }
@@ -144,7 +166,7 @@ fn a_nul_byte_is_refused_by_line_number_without_echoing() {
     assert!(matches!(error, Error::Nul(2)), "{error:?}");
     let text = error.to_string();
     assert_eq!(text, "answer line 2 contains a NUL byte");
-    assert!(answers.raw().is_empty(), "wiped");
+    assert!(wiped(&answers));
 }
 
 #[test]
@@ -182,8 +204,7 @@ fn a_read_error_wipes_the_partial_answer() {
     }
     let mut answers = Answers::new(Breaks(b"partial-secret"));
     assert!(matches!(answers.next_answer(), Err(Error::Io(_))));
-    assert!(answers.raw().is_empty());
-    assert_eq!(answers.raw().capacity(), MAX_ANSWER + 1, "allocation kept");
+    assert!(wiped(&answers));
 }
 
 #[test]
@@ -261,7 +282,7 @@ fn prefetch_validates_ahead_and_hands_the_answer_out_once() {
 fn prefetch_finds_an_unusable_answer_before_any_prompt() {
     let mut answers = Answers::new(&b"pw\0junk\n"[..]);
     assert!(matches!(answers.prefetch(), Err(Error::Nul(1))));
-    assert!(answers.raw().is_empty(), "wiped");
+    assert!(wiped(&answers));
     let mut answers = Answers::new(&b""[..]);
     assert_eq!(answers.prefetch().expect("empty"), Prefetch::Exhausted);
 }
@@ -341,7 +362,7 @@ fn a_failed_wait_wipes_the_partial_answer() {
     }
     let mut answers = Answers::new(Stalls(b"partial-secret"));
     assert!(matches!(answers.next_answer(), Err(Error::Io(_))));
-    assert!(answers.raw().is_empty());
+    assert!(wiped(&answers));
 }
 
 #[test]
