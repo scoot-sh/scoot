@@ -15,23 +15,29 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "scripts" / "pre-push-claude-hook"
 
-# The stub gate: logs "<cwd>|<args>" and exits with the code in gate.rc,
-# after printing the text in gate.out and sleeping gate.sleep seconds.
-STUB_GATE = """import os, sys, time
+# The stub gate: logs "<cwd>|<args>", prints the text in gate.out and exits
+# with the code in gate.rc. With gate.sleep it first starts a check that
+# holds its output open, logs the check's pid, and waits that many seconds.
+# A file in the checkout's own directory of the state wins.
+STUB_GATE = """import os, subprocess, sys, time
 state = {state!r}
 def read(name, default=""):
-    try:
-        return open(os.path.join(state, name)).read()
-    except OSError:
-        return default
+    for path in (os.path.join(state, os.path.basename(os.getcwd()), name), os.path.join(state, name)):
+        if os.path.exists(path):
+            return open(path).read()
+    return default
 open(os.path.join(state, "gate.log"), "a").write(os.getcwd() + "|" + " ".join(sys.argv[1:]) + "\\n")
-time.sleep(float(read("gate.sleep", "0")))
+if seconds := read("gate.sleep"):
+    check = subprocess.Popen(["sleep", seconds])
+    open(os.path.join(state, "check.pid"), "w").write(str(check.pid))
+    time.sleep(float(seconds))
 sys.stdout.write(read("gate.out"))
 sys.exit(int(read("gate.rc", "0")))
 """
@@ -73,17 +79,20 @@ class Hook(unittest.TestCase):
         self.tmp.cleanup()
 
     def checkout(self, path):
-        """A scoot checkout: a .git (a file, as in a worktree, for variety
-        does not matter to the hook) and a stub scripts/pre-push."""
-        (path / ".git").mkdir(parents=True)
+        """A scoot worktree: a .git file and a stub scripts/pre-push."""
+        path.mkdir(parents=True)
+        (path / ".git").write_text("gitdir: elsewhere\n")
         executable(path / "scripts" / "pre-push", STUB_GATE.format(state=str(self.state)))
         return path
 
-    def plant(self, rc=0, out="", sleep=None):
-        (self.state / "gate.rc").write_text(str(rc))
-        (self.state / "gate.out").write_text(out)
+    def plant(self, rc=0, out="", sleep=None, checkout=None):
+        """What the stub gate does, in every checkout or in this one."""
+        state = self.state / checkout.name if checkout else self.state
+        state.mkdir(exist_ok=True)
+        (state / "gate.rc").write_text(str(rc))
+        (state / "gate.out").write_text(out)
         if sleep is not None:
-            (self.state / "gate.sleep").write_text(str(sleep))
+            (state / "gate.sleep").write_text(str(sleep))
 
     def hook(self, command=None, cwd=None, payload=None, raw=None, env=None):
         if raw is None:
@@ -143,6 +152,22 @@ class Hook(unittest.TestCase):
             "git push # comment",
             "git push --dry-run",
             "bash -c 'git push'",
+            "bash -lc 'git push'",
+            "/usr/bin/git push",
+            "nice -n 10 git push",
+            "timeout -k 5 60 git push",
+            "git push 2>&1 | tail -5",
+            "git push>push.log",
+            "if cargo test; then git push; fi",
+            "for r in a b; do git push $r; done",
+            "! git push",
+            "{ git push; }",
+            "git \\\n  push origin HEAD",
+            "# don't wait\ngit push\n# it's done",
+            "echo $((1 << 2))\ngit push",
+            "cat <<EOF\ndon't\nEOF\ngit push",
+            "git push origin HEAD :old",
+            "git push -o ci.skip origin HEAD",
             "sh -c \"cd sub && git push\"",
         ):
             with self.subTest(command=command):
@@ -157,6 +182,20 @@ class Hook(unittest.TestCase):
         self.assert_gated("git push", where=self.other, cwd=self.other / "scripts")
         self.env["SCOOT_TEST_WORKTREE"] = str(self.other)
         self.assert_gated('cd "$SCOOT_TEST_WORKTREE" && git push', where=self.other)
+        for command in (f"cd '{self.other}' && git push",
+                        f"WT={self.other}; cd $WT && git push",
+                        f'export WT={self.other}\ngit -C "${{WT}}" push',
+                        f"git -C {self.other} \\\n  push",
+                        f"bash -c 'cd {self.other} && git push'"):
+            with self.subTest(command=command):
+                self.assert_gated(command, where=self.other)
+        for command in (f"(cd {self.other} && git status); git push",
+                        f"cd {self.other} && git fetch && cd - && git push",
+                        f"pushd {self.other}; git fetch; popd; git push",
+                        'cd "$(git rev-parse --show-toplevel)" && git push',
+                        "cd $(git rev-parse --show-toplevel) && git push"):
+            with self.subTest(command=command):
+                self.assert_gated(command, where=self.repo, cwd=self.repo / "sub")
 
     def test_pushes_in_two_checkouts_run_both_gates(self):
         result = self.hook(f"git push && git -C {self.other} push")
@@ -177,10 +216,32 @@ class Hook(unittest.TestCase):
         self.assertIn("the title does not name scootbar", result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_a_failure_in_one_of_two_checkouts_blocks(self):
+    def test_a_block_says_the_gate_ran_before_the_command(self):
+        # `cargo fmt && git push` is checked unformatted: the agent has to
+        # know that its fix has not run.
         self.plant(rc=1, out=GATE_FAILURE)
-        result = self.hook(f"git push && git -C {self.other} push")
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Nothing in this command has run", self.hook("cargo fmt && git push").stderr)
+
+    def test_a_failure_in_either_of_two_checkouts_blocks(self):
+        outcomes = {"pass": (0, ""), "block": (1, GATE_FAILURE), "broken": (2, "no merge base\n")}
+        for first in outcomes:
+            for second in outcomes:
+                with self.subTest(first=first, second=second):
+                    for checkout, (rc, out) in ((self.repo, outcomes[first]),
+                                                (self.other, outcomes[second])):
+                        self.plant(rc, out, checkout=checkout)
+                    result = self.hook(f"git push && git -C {self.other} push")
+                    expected = (2 if "block" in (first, second)
+                                else 1 if "broken" in (first, second) else 0)
+                    self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_only_exit_1_with_a_failed_check_blocks(self):
+        for rc in (0, 1, 2, 3, 7, 20):
+            for out in (GATE_FAILURE, "", "warn FAIL is only mentioned\n"):
+                with self.subTest(rc=rc, out=out):
+                    self.plant(rc, out)
+                    expected = (2 if rc == 1 and out == GATE_FAILURE else 0 if rc in (0, 3) else 1)
+                    self.assertEqual(self.hook("git push").returncode, expected)
 
     def test_a_passing_skipping_or_warning_gate_lets_the_push_go(self):
         for rc, out in ((0, "ok   repo rules (1.9s)\n"),
@@ -233,6 +294,21 @@ class Hook(unittest.TestCase):
     def test_no_verify_bypasses_the_gate_like_the_git_hook(self):
         self.assert_passed_through("git push --no-verify")
         self.assert_passed_through("git push origin HEAD --no-verify")
+        self.assert_passed_through("git push 2>&1 --no-verify")
+        self.assert_passed_through("git push \\\n  --no-verify")
+
+    def test_no_verify_bypasses_only_its_own_push(self):
+        for command in (f"git -C {self.other} push --no-verify; git push",
+                        f"git push; git -C {self.other} push --no-verify",
+                        "git commit --no-verify -m 'docs: x' && git push"):
+            with self.subTest(command=command):
+                self.assert_gated(command)
+
+    def test_a_push_that_only_deletes_branches_passes_through(self):
+        self.assert_passed_through("git push origin --delete old")
+        self.assert_passed_through("git push -d origin old")
+        self.assert_passed_through("git push origin :old :older 2>&1")
+        self.assert_gated("git push origin :")  # pushes the matching branches
 
     def test_a_push_outside_a_scoot_checkout_passes_through(self):
         self.assert_passed_through("git push", cwd=self.plain)
@@ -260,9 +336,16 @@ class Hook(unittest.TestCase):
                                "tool_input": {"command": ["git", "push"]}}), "input")
         self.assertEqual(self.gate_runs(), [])
 
+    def test_json_on_several_lines_is_read_whole(self):
+        event = {"tool_name": "Bash", "cwd": str(self.repo), "tool_input": {"command": "git push"}}
+        self.hook(raw=json.dumps(event, indent=2))
+        self.hook(raw=json.dumps(event) + "\n")
+        self.assertEqual(len(self.gate_runs()), 2)
+
     def test_an_unparseable_command_with_a_push_still_runs_the_gate(self):
         # When in doubt, check: an unbalanced quote is not a reason to skip.
         self.assert_gated("git push 'unterminated")
+        self.assert_gated("git add -A\ngit push 'unterminated")
 
     def test_a_missing_working_directory_fails_open(self):
         self.assert_fails_open(self.hook("git push", cwd=Path(self.tmp.name) / "gone"),
@@ -286,7 +369,14 @@ class Hook(unittest.TestCase):
     def test_a_gate_that_hangs_is_stopped_and_fails_open(self):
         self.plant(rc=1, out=GATE_FAILURE, sleep=30)
         self.env["SCOOT_PRE_PUSH_HOOK_TIMEOUT"] = "1"
-        self.assert_fails_open(self.hook("git push"), "1 s")
+        started = time.monotonic()
+        # Two gates share the limit, so the settings entry's timeout holds.
+        self.assert_fails_open(self.hook(f"git push; git -C {self.other} push"), "in time")
+        self.assertLess(time.monotonic() - started, 15)
+        # The check the gate started, which held its output open, is gone.
+        check = (self.state / "check.pid").read_text()
+        state = subprocess.run(["ps", "-o", "stat=", "-p", check], capture_output=True, text=True)
+        self.assertIn(state.stdout.strip()[:1], ("", "Z"))
 
     def test_a_gate_that_is_not_executable_still_runs(self):
         (self.repo / "scripts" / "pre-push").chmod(0o644)
@@ -315,8 +405,22 @@ class Hook(unittest.TestCase):
                 self.assertIn(" ".join(expected), runs[0])
                 (self.state / "gate.log").unlink()
 
-    def test_a_commit_after_the_push_or_without_a_message_is_not_passed(self):
-        for command in ('git push && git commit -m "fix: later"', "git commit && git push",
+    def test_a_commit_whose_message_the_command_hides_gives_an_empty_subject(self):
+        # The old subject is not the title any more, and a guess could block.
+        for commit, flag in (("git commit", "--next-subject"),
+                             ("git commit -F msg.txt", "--next-subject"),
+                             ("git commit -Fmsg.txt", "--next-subject"),
+                             ('git commit -m "$MSG"', "--next-subject"),
+                             ('git commit -m "$(cat msg.txt)"', "--next-subject"),
+                             ("git commit --amend", "--amended-subject"),
+                             ("git commit --amend -F msg.txt", "--amended-subject")):
+            with self.subTest(commit=commit):
+                self.hook(f"{commit} && git push")
+                self.assertEqual(self.gate_runs(), [f"{self.repo}|--quick {flag} "])
+                (self.state / "gate.log").unlink()
+
+    def test_a_commit_that_does_not_change_the_title_is_not_passed(self):
+        for command in ('git push && git commit -m "fix: later"',
                         f'git -C {self.other} commit -m "fix: elsewhere" && git push',
                         "git commit --amend --no-edit && git push"):
             with self.subTest(command=command):
@@ -328,19 +432,21 @@ class Hook(unittest.TestCase):
 
     def test_a_title_set_on_the_push_goes_to_the_gate(self):
         self.hook("SCOOT_PR_TITLE='fix(scoot): the title' git push")
-        self.assertIn("--title fix(scoot): the title", self.gate_runs()[0])
+        self.hook("export SCOOT_PR_TITLE='fix(scoot): the title'; git push")
+        for run in self.gate_runs():
+            self.assertIn("--title fix(scoot): the title", run)
+        self.assertEqual(len(self.gate_runs()), 2)
 
     # -- the front end never blocks by accident -----------------------------
 
     def test_a_missing_python_body_fails_open_not_blocked(self):
-        # python3 exits 2 on a missing script, and 2 would block: the front
-        # end checks first.
+        # python3 exits 2 on a missing script, and 2 would block.
         front = Path(self.tmp.name) / "lonely" / "pre-push-claude-hook"
         executable(front, HOOK.read_text())
         result = subprocess.run([str(front)], input=json.dumps(
             {"tool_name": "Bash", "cwd": str(self.repo), "tool_input": {"command": "git push"}}),
             capture_output=True, text=True, env=self.env, timeout=60)
-        self.assert_fails_open(result, "pre-push-claude-hook.py")
+        self.assert_fails_open(result, "python3 exited 2")
 
     def test_a_python_that_dies_fails_open(self):
         broken = Path(self.tmp.name) / "broken-bin"

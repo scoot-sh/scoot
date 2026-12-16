@@ -1073,10 +1073,10 @@ jobs:
   # `cargo fetch --locked`. It resolves with the runner image's cargo and
   # builds nothing. So are the tests of scripts/pre-push, the local gate
   # that runs these checks before a push, and of its Claude Code hook, of
-  # packaging.yml's advisory
-  # tracking-issue script, which calls no network, and of
-  # scripts/clippy-features, the feature matrix (its planted-feature test
-  # runs `cargo metadata` on a scratch crate, which needs no build either).
+  # packaging.yml's advisory tracking-issue script, which calls no network,
+  # and of scripts/clippy-features, the feature matrix (its planted-feature
+  # test runs `cargo metadata` on a scratch crate, which needs no build
+  # either).
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest

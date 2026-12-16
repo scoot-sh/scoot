@@ -191,17 +191,21 @@ and lets one through on exit 3, printing what it skipped.
 
 #### Agents: the Claude Code hook
 
-`scripts/pre-push-claude-hook` runs the gate before every `git push` a
-Claude Code agent's Bash command makes, in the checkout the push runs in,
-so worktrees and cloud sessions are covered without a git hook. It passes
-`--quick`, which skips the check scripts' own test suites (CI runs them)
-and keeps every check, so a push waits about two seconds. A failed check
-blocks the push and shows the agent the gate's output; a skip or a
-warning does not. Commands with no `git push` pass at once, and so does
-`git push --no-verify`. If the hook cannot read its input or the gate
-cannot run, the command goes ahead and the hook says why.
+`scripts/pre-push-claude-hook` runs the gate before each `git push` in a
+Claude Code agent's Bash command, in the checkout it pushes from, so
+worktrees and cloud sessions need no git hook. A failed check blocks the
+command and the agent sees why; a skip or a warning does not.
+`git push --no-verify` bypasses it. If the gate cannot run or takes over
+240 seconds (`SCOOT_PRE_PUSH_HOOK_TIMEOUT`), the push goes ahead with a
+note that it was not checked.
 
-It goes in `.claude/settings.json`:
+The hook runs the gate with `--quick`: every check, but not the check
+scripts' own tests, which CI runs. The gate sees the checkout as it is
+before the command runs, so fix and push in separate commands:
+`cargo fmt && git push` is checked unformatted. If the PR title differs
+from the commit subject, push with `SCOOT_PR_TITLE='...' git push`.
+
+It is on when `.claude/settings.json` has this entry:
 
 ```json
 {
@@ -215,7 +219,8 @@ It goes in `.claude/settings.json`:
             "if": "Bash(git *)",
             "command": "${CLAUDE_PROJECT_DIR}/scripts/pre-push-claude-hook",
             "args": [],
-            "timeout": 300
+            "timeout": 300,
+            "onFailure": "continue"
           }
         ]
       }
@@ -224,10 +229,9 @@ It goes in `.claude/settings.json`:
 }
 ```
 
-The `if` filter keeps Claude Code from starting the hook for commands
-that run no git; a push hidden from it, such as `bash -c 'git push'`, is
-not checked. The hook stops the gate after 240 seconds
-(`SCOOT_PRE_PUSH_HOOK_TIMEOUT`) and lets the push go.
+`if` keeps Claude Code from starting the hook for commands that run no
+git. It also hides a push inside another program's arguments, such as
+`bash -c 'git push'` or `devenv shell -- git push`: those are not checked.
 
 A green check is not full coverage: a GitHub runner has no seat, VT,
 `/dev/dri` or GPU, so `--tty`, `--nested`, every GPU path and performance

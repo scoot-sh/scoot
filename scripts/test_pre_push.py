@@ -345,6 +345,19 @@ class Gate(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("PR title (fix(the-lib): amended)", result.stdout)
 
+    def test_an_unknown_subject_never_fails_the_title_check(self):
+        # A commit whose message the hook cannot read: "".
+        self.plant("check-pr-title")
+        self.assertNotIn("PR title", self.gate("--next-subject", "").stdout)
+        self.change("README.md", subject="docs: one")
+        result = self.gate("--next-subject", "")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^warn PR title \(docs: one\)")
+        result = self.gate("--amended-subject", "")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("PR title", result.stdout)
+        self.assertEqual(self.gate().returncode, 1)
+
     def test_a_given_title_beats_a_next_subject(self):
         result = self.gate("--title", "fix(the-lib): given", "--next-subject", "docs: next")
         self.assertIn("PR title (fix(the-lib): given)", result.stdout)

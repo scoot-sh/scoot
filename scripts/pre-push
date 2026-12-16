@@ -50,7 +50,7 @@ else.
 --next-subject and --amended-subject (for the Claude Code hook, which
 runs before a `git commit -m ... && git push` makes its commit) name the
 subject of a commit about to be made, or of the amend about to replace
-the newest one, so the PR title check sees it.
+the newest one, so the PR title check sees it; "" when it is not known.
 
 --install-hook installs a git pre-push hook that runs this script (in any
 worktree), on request only. The hook lets a push through on exit 3, with
@@ -400,8 +400,9 @@ def main(argv=None):
         subjects[0:0 if kind == "new" else 1] = [subject]
     title = args.title if args.title is not None else os.environ.get("SCOOT_PR_TITLE") or None
     title_is_a_guess = False
-    if title is None and subjects:
-        title, title_is_a_guess = subjects[0], len(subjects) > 1
+    known = [s for s in subjects if s]
+    if title is None and known:
+        title, title_is_a_guess = known[0], len(subjects) > 1
     steps = plan(root, paths, title, title_is_a_guess, args.quick)
 
     started = time.monotonic()
