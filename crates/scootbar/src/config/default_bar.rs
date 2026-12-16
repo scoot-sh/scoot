@@ -4,7 +4,8 @@
 //!
 //! The file names modules this binary may not have (a build with some
 //! features off): [`value`] drops those from the lists and drops their
-//! tables before the parse, so a smaller build starts with what it has
+//! tables before the parse (the power menu too in a build without popups,
+//! since its click opens one), so a smaller build starts with what it has
 //! instead of refusing its own default. [`config`] falls back to the
 //! plain [`Config::default`] only if the parse fails, which the tests rule
 //! out for the default build.
@@ -24,7 +25,7 @@ pub const PATH: &str = "<built-in default>";
 
 /// The built-in modules the default places, by id: each is dropped (its
 /// table and its places in the lists) when this build lacks it.
-const PLACED: [&str; 11] = [
+const PLACED: [&str; 12] = [
     "workspaces",
     "minimap",
     "window-title",
@@ -36,7 +37,14 @@ const PLACED: [&str; 11] = [
     "brightness",
     "tray",
     "clock",
+    POWER,
 ];
+
+/// The power menu's id. Its table binds the click to `popup`, so a build
+/// without popups drops it as one without the module does: a button that
+/// cannot open its menu is not placed, and the default never names an
+/// action the build refuses.
+const POWER: &str = "power";
 
 /// The notification bell's name in the lists, defined by `[bell.notifications]`.
 const BELL: &str = "notifications";
@@ -46,7 +54,10 @@ pub fn value() -> toml::Value {
     let Ok(mut table) = SOURCE.parse::<toml::Table>() else {
         return toml::Value::Table(toml::Table::new());
     };
-    let built = |id: &str| crate::modules::REGISTRY.iter().any(|spec| spec.id == id);
+    let built = |id: &str| {
+        crate::modules::REGISTRY.iter().any(|spec| spec.id == id)
+            && (id != POWER || cfg!(feature = "popup"))
+    };
     let missing: Vec<&str> = PLACED.iter().copied().filter(|id| !built(id)).collect();
     for id in &missing {
         table.remove(*id);

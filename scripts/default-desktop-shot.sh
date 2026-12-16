@@ -68,6 +68,11 @@
 #              the center, as `Super+v` runs it (`scootlaunch --dmenu` on
 #              a made-up `cliphist list`: `id<TAB>text`, newest first):
 #              LOOK-clipboard.png, the docs' clipboard-picker.png
+#   POWER      `1` also opens the bar's power menu with a click on its
+#              icon, the pointer on its first row: LOOK-power.png; then
+#              arms Shut down (`scootbar msg invoke power poweroff`, the
+#              first of its two clicks): LOOK-power-armed.png, and the
+#              module's `query` as LOOK-power.json. Nothing is performed
 #   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
 #              to measure text contrast on the composited pixels: each
 #              surface shot over exactly what lies under it
@@ -401,5 +406,30 @@ if [ "${PICKER:-}" = 1 ]; then
   scootlaunch --looks-msg cancel >/dev/null || true
   wait "$PICKER_PID" 2>/dev/null || true
   ls -l "$OUT/$LOOK-picker.png" "$OUT/$LOOK-picker-moved.png"
+fi
+if [ "${POWER:-}" = 1 ]; then
+  # The bar's power menu, opened with a real click on the power module
+  # (its rectangle from `scootbar msg layout`), with the pointer resting
+  # on the menu's first row; then a destructive row armed, as the first
+  # click on it does: its inline confirm.
+  scootnotify msg center close >/dev/null 2>&1 || true
+  sleep 0.5
+  rect=$(scootbar msg layout | jq -r '[.outputs[0].modules[] | select(.id == "power")][0] // empty | "\(.x) \(.y) \(.width) \(.height)"')
+  [ -n "$rect" ] || { echo "default-desktop-shot: the bar shows no power module"; exit 1; }
+  # shellcheck disable=SC2086 # four numbers
+  set -- $rect
+  px=$(($1 + $3 / 2)) py=$(($2 + $4 / 2))
+  scoot msg pointer click "$px" "$py" >/dev/null
+  sleep 1
+  # Down onto the first row: past the gap under the bar and the popup's
+  # top padding, into its first 1.9 em row.
+  scoot msg pointer move "$((px - 30))" "$(($2 + $4 + 44))" >/dev/null
+  sleep 0.6
+  scoot msg screenshot --out "$OUT/$LOOK-power.png"
+  scootbar msg invoke power poweroff >/dev/null
+  sleep 0.8
+  scoot msg screenshot --out "$OUT/$LOOK-power-armed.png"
+  scootbar msg query power >"$OUT/$LOOK-power.json" 2>&1 || true
+  ls -l "$OUT/$LOOK-power.png" "$OUT/$LOOK-power-armed.png"
 fi
 ls -l "$OUT/$LOOK-desktop.png" "$OUT/$LOOK-switcher.png" "$OUT/$LOOK-center.png"

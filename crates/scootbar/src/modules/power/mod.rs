@@ -1,18 +1,20 @@
 //! The power module: lock, log out, suspend, restart and shut down from
 //! a popup menu with a confirm step.
 //!
-//! One icon (the docs' example is MDI power, U+F0425) and no text: a click
-//! bound to `popup` (`on-click = "popup"`, as the volume slider's) opens
-//! a popup with one row per action.
+//! One icon and no text: scootbar's own power symbol ([`ICON_PATH`])
+//! unless the config sets one, and the built-in default bar places it last
+//! on the right (`default-bar.toml`). A click bound to `popup`
+//! (`on-click = "popup"`, as the volume slider's) opens a popup with one
+//! row per action.
 //! The first click on a destructive row arms only that row (its label
-//! becomes "...? Click again"); a second click on the same row within
-//! [`CONFIRM_WINDOW`] performs it and closes the popup. Clicking another
-//! row or waiting out the window disarms. The arm survives popup refills
-//! and reopens (an armed label is longer, so arming resizes the popup,
-//! which reopens it): a close does not disarm at once, but reopening
-//! within the window shows the armed row with its explicit confirm label
-//! — never a hidden trap — and the window bounds any staleness. Lock
-//! needs no confirm.
+//! becomes "...? Click again", drawn in the danger fill); a second click
+//! on the same row within [`CONFIRM_WINDOW`] performs it and closes the
+//! popup. Clicking another row or waiting out the window disarms. The arm
+//! survives popup refills and reopens (an armed label is longer, so
+//! arming resizes the popup, which reopens it): a close does not disarm
+//! at once, but reopening within the window shows the armed row with its
+//! explicit confirm label — never a hidden trap — and the window bounds
+//! any staleness. Lock needs no confirm.
 //!
 //! What each row does (every row overridable with a `*-command` argv list,
 //! never through a shell, and hideable with `rows`):
@@ -73,6 +75,12 @@ mod tests;
 
 /// The id `--left`, `--center` and `--right` name it by.
 pub const ID: &str = "power";
+
+/// scootbar's own power symbol (SVG path data, 24 by 24, fills only: an
+/// open ring and the bar through its gap), the icon when `[power]` names
+/// none. `default-bar.toml`'s `[power] icon-path` is this same path, so the
+/// design lab, which reads that file, draws what the bar draws.
+pub const ICON_PATH: &str = "M17.5 5.9C20.6 8.3 21.8 12.3 20.5 15.9C19.3 19.6 15.8 22 12 22C8.2 22 4.7 19.6 3.5 15.9C2.2 12.3 3.4 8.3 6.5 5.9L7.7 7.5C5.3 9.3 4.4 12.5 5.4 15.3C6.4 18.1 9 20 12 20C15 20 17.6 18.1 18.6 15.3C19.6 12.5 18.7 9.3 16.3 7.5zM12 2C12.6 2 13 2.4 13 3L13 11C13 11.6 12.6 12 12 12C11.4 12 11 11.6 11 11L11 3C11 2.4 11.4 2 12 2z";
 
 /// The actions a binding or an agent may name: one per row, plus the
 /// popup itself (`on-click = "popup"`). None takes a number.
@@ -171,10 +179,11 @@ impl Row {
 }
 
 /// The module's options.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
-    /// The bar icon, shown with no text. None shows nothing (the module
-    /// takes no space until the icon is set: see the docs' example).
+    /// The bar icon, shown with no text: the config's, else scootbar's
+    /// own power symbol ([`ICON_PATH`]). None (only a hand-built
+    /// `Settings`) shows nothing and takes no space.
     pub icon: Option<Icon>,
     /// One glyph each, drawn before its row's label instead of nothing. A
     /// row with none shows its label alone. (Popup rows only: without the
@@ -186,6 +195,29 @@ pub struct Settings {
     /// Per-row command overrides (`lock-command` and friends): empty runs
     /// the row's own path instead.
     pub commands: [Vec<String>; 5],
+}
+
+impl Default for Settings {
+    /// Every row shown with its own command, and scootbar's own symbol.
+    fn default() -> Self {
+        Self {
+            icon: symbol(),
+            row_icons: Default::default(),
+            hidden: [false; 5],
+            commands: Default::default(),
+        }
+    }
+}
+
+/// scootbar's own power symbol ([`ICON_PATH`]), as a path icon: what the
+/// module shows when the config names no icon. The path is a constant a
+/// test parses, so this is never `None`; were it ever to be, the module
+/// would show nothing rather than refuse a config over a value the user
+/// never wrote.
+pub fn symbol() -> Option<Icon> {
+    crate::icon::path::Vector::parse(ICON_PATH, crate::icon::path::ViewBox::default())
+        .ok()
+        .map(|vector| Icon::Art(crate::icon::Art::Vector(std::sync::Arc::new(vector))))
 }
 
 pub fn init(settings: &super::Settings) -> Init {
@@ -445,7 +477,7 @@ impl Module for Power {
     }
 
     /// The icon, with no text: nothing at all without one (the module
-    /// then takes no space). The tooltip names the rows shown and any
+    /// then takes no space; the config always gives one). The tooltip names the rows shown and any
     /// failure, so a hover says what a click offers.
     fn view(&self, _output: &OutputView<'_>, view: &mut View) {
         let Some(icon) = &self.icon else {
@@ -529,12 +561,13 @@ impl Module for Power {
             // A row that performs closes the popup after its action runs;
             // a row that arms stays open for the second click.
             let closes = row == Row::Lock || armed;
+            // The armed row is the confirm: the notification card's
+            // danger fill (`urgent` washed over the popup), so the row
+            // that ends the session reads as destructive, not as a choice.
             let pushed = match self.row_icons[row.index()] {
-                Some(Icon::Glyph(glyph)) if armed => content.button(
+                Some(Icon::Glyph(glyph)) if armed => content.danger(
                     format_args!("{glyph} {}? Click again", row.label()),
                     row.name(),
-                    None,
-                    true,
                     closes,
                 ),
                 Some(Icon::Glyph(glyph)) => content.button(
@@ -544,11 +577,9 @@ impl Module for Power {
                     false,
                     closes,
                 ),
-                _ if armed => content.button(
+                _ if armed => content.danger(
                     format_args!("{}? Click again", row.label()),
                     row.name(),
-                    None,
-                    true,
                     closes,
                 ),
                 _ => content.button(

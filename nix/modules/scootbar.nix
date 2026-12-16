@@ -139,13 +139,25 @@ let
   # names and, for `notifications`, when the profile defines the table
   # (the bell for scootnotify, the push module for mako). A file naming an
   # unknown id is refused at start, unlike the crate's built-in path which
-  # drops it. `notifications` is carried by the `push` feature.
+  # drops it. `notifications` is carried by the `push` feature. `power`
+  # needs `popup` too: its click opens the menu, and a build without
+  # popups refuses the `popup` action (the crate's built-in path drops it
+  # the same way, `crates/scootbar/src/config/default_bar.rs`).
   layoutKept =
     id:
     let
       feature = if id == "notifications" then "push" else id;
     in
-    builtIn feature && (id != "notifications" || notifBarModuleNeeded);
+    builtIn feature
+    && (id != "notifications" || notifBarModuleNeeded)
+    && (id != "power" || builtIn "popup");
+  # The power menu's table rides with its place: the built-in's click
+  # that opens the menu (a rendered file replaces the built-in's tables
+  # whole, and without it a click does nothing). The icon needs no key:
+  # with none the module draws scootbar's own power symbol, the one the
+  # built-in names, so a user's `icon` is never refused beside a second
+  # icon key the profile wrote.
+  powerPlaced = profileOn && profileManagesBar && layoutKept "power";
   barLeft = lib.filter layoutKept barBuiltIn.left;
   barRight = lib.filter layoutKept barBuiltIn.right;
   pickerWired =
@@ -481,6 +493,15 @@ in
           ];
         };
       };
+    })
+
+    # The power menu's bar half (see `powerPlaced` above): the built-in's
+    # click that opens the menu, a priority below the user's, so an
+    # `on-click` set in `settings.power` wins. Defined even where a user's
+    # own `right` leaves the module out (an unplaced table is read and
+    # never drawn), as the push module's is.
+    (lib.mkIf (powerPlaced && cfg.enable) {
+      programs.scootbar.settings.power.on-click = lib.mkOptionDefault barBuiltIn.power.on-click;
     })
 
     # The apps pickers' bar half (see `pickerWired` above): each

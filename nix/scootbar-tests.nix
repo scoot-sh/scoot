@@ -503,7 +503,34 @@ let
       file = profileFeatures.config.programs.scootbar.configFile;
       bar = profileFeatures.config.programs.scootbar.finalPackage;
     };
+    profile-power-user = {
+      file = profilePowerUser.config.programs.scootbar.configFile;
+      bar = profilePowerUser.config.programs.scootbar.finalPackage;
+    };
   };
+  # The power menu: a build with the module but no popups (its click
+  # opens one), and a user's own keys over the profile's.
+  profilePowerNoPopup = evalHomeCataloged { } {
+    enable = true;
+    features = [
+      "clock"
+      "power"
+    ];
+  };
+  # A user's own glyph icon beside the profile's table: the profile
+  # writes no icon key, so the bar never sees two (it refuses that).
+  profilePowerUser = evalHomeCataloged { } {
+    enable = true;
+    settings.power = {
+      icon = "P";
+      on-click = "lock";
+      lock-command = [
+        "loginctl"
+        "lock-session"
+      ];
+    };
+  };
+  builtInPower = (builtins.fromTOML (builtins.readFile ../crates/scootbar/default-bar.toml)).power;
   profileMargin0 = evalHomeCataloged { } {
     enable = true;
     settings.bar.margin = 0;
@@ -531,6 +558,30 @@ let
       has "volume" (settingsOf profile).right
       && has "brightness" (settingsOf profile).right
       && has "workspaces" (settingsOf profile).left;
+    "profile: the power menu sits last on the right with the built-in's popup click" =
+      lib.last (settingsOf profile).right == "power"
+      && builtInPower.on-click == "popup"
+      && (settingsOf profile).power == {
+        on-click = "popup";
+      };
+    "profile with power but no popup feature: no power place and no power table" =
+      !(has "power" (settingsOf profilePowerNoPopup).right)
+      && !((settingsOf profilePowerNoPopup) ? power)
+      && (settingsOf profilePowerNoPopup).right == [ "clock" ];
+    "profile with features clock,workspaces: no power table either" =
+      !((settingsOf profileFeatures) ? power);
+    "profile: a user's power keys sit beside the profile's, theirs winning" =
+      (settingsOf profilePowerUser).power.icon == "P"
+      && (settingsOf profilePowerUser).power.lock-command == [
+        "loginctl"
+        "lock-session"
+      ]
+      && (settingsOf profilePowerUser).power.on-click == "lock"
+      && !((settingsOf profilePowerUser).power ? icon-path)
+      && has "power" (settingsOf profilePowerUser).right;
+    "profile with desktop.bar.enable off: no power table" = !((settingsOf profileBarOff) ? power);
+    "no profile (scoot beside the bar, desktop off): no power table" =
+      !((settingsOf standaloneWithScoot) ? power);
     "profile with notifications off: the layout drops the bell/push id" =
       !(has "notifications" (settingsOf profileNoNotif).right)
       && has "volume" (settingsOf profileNoNotif).right;
