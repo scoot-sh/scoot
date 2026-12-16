@@ -113,6 +113,19 @@ def failing_findings(manifests=("Cargo.toml",)):
         return mod.read_reports(d)
 
 
+# GitHub answers 422 to an issue body longer than this many characters.
+GITHUB_BODY_LIMIT = 65536
+
+
+def many_findings(count):
+    return [
+        mod.Finding(f"RUSTSEC-2026-{n:04}", "some-crate-name 1.22.333", "unmaintained",
+                    "some-crate-name is unmaintained; use another crate instead",
+                    ["Cargo.toml", "crates/scootbar/fuzz/Cargo.toml", "crates/scootgreet/fuzz/Cargo.toml"])
+        for n in range(count)
+    ]
+
+
 class ReadReports(unittest.TestCase):
     def test_each_failing_advisory_is_listed_with_crate_kind_and_lockfile(self):
         findings = failing_findings()
@@ -181,6 +194,42 @@ class RenderBody(unittest.TestCase):
         self.assertNotIn("#123", body)
         self.assertEqual(mod.recorded_findings(body)[0].title, "see [here](https://example.org) and #123")
 
+    def test_every_character_that_could_start_markup_is_escaped(self):
+        for raw, safe in (
+            ("[here](url)", r"\[here\](url)"),
+            ("![x](url)", r"!\[x\](url)"),
+            # An escape already in the text must not undo the added one.
+            (r"\[here\](url)", r"\\\[here\\\](url)"),
+            ("<b>&", "&" + "lt;b&" + "gt;&" + "amp;"),
+            ("@a #1", "@\N{ZERO WIDTH SPACE}a #\N{ZERO WIDTH SPACE}1"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(mod.plain(raw), safe)
+
+    def test_a_manifest_name_cannot_add_markup(self):
+        finding = mod.Finding("RUSTSEC-0000-0001", "x 1.0", "unsound", "t", ["a`@someone[x](y)/Cargo.toml"])
+        shown = mod.render_body([finding], RUN_1).split("<!-- advisory-findings:")[0]
+        self.assertNotIn("@someone", shown)
+        self.assertNotIn("[x](", shown)
+
+    def test_a_long_list_is_cut_to_fit_and_says_how_many_are_left_out(self):
+        findings = many_findings(160)
+        for unread in (False, True):
+            with self.subTest(unread=unread):
+                body = mod.render_body(findings, RUN_1, unread=unread)
+                self.assertLess(len(body), GITHUB_BODY_LIMIT)
+                listed = body.count("\n- [RUSTSEC-")
+                self.assertGreater(listed, 50)
+                self.assertIn(f"\n- ...and {160 - listed} more", body)
+                self.assertIn("deny.toml", body)
+                # The record stays whole, so the next run sees no change.
+                self.assertEqual(mod.recorded_findings(body), findings)
+
+    def test_a_list_that_fits_is_shown_whole(self):
+        body = mod.render_body(many_findings(100), RUN_1)
+        self.assertEqual(body.count("\n- [RUSTSEC-"), 100)
+        self.assertNotIn(" more", body)
+
     def test_a_key_holding_a_comment_end_cannot_escape_the_hidden_record(self):
         finding = mod.Finding("yanked: x 1.0: a --> @everyone", "x 1.0", "yanked", "a --> @everyone", ["Cargo.toml"])
         body = mod.render_body([finding], RUN_1)
@@ -191,6 +240,37 @@ class RenderBody(unittest.TestCase):
     def test_the_body_records_its_advisory_keys(self):
         body = mod.render_body(failing_findings(), RUN_1)
         self.assertEqual(mod.recorded_keys(body), ["RUSTSEC-2024-0436", "RUSTSEC-2026-0192"])
+
+
+class EditedRecord(unittest.TestCase):
+    """Someone edited the issue body by hand: a bad entry is dropped, the rest kept."""
+
+    GOOD = {"key": "RUSTSEC-2024-0436", "crate": "paste 1.0.15", "kind": "unmaintained",
+            "title": "paste - no longer maintained", "manifests": ["Cargo.toml"]}
+
+    def bad_entries(self):
+        yield "not an object", 7
+        yield "a string", "RUSTSEC-2024-0436"
+        yield "an unknown field", {**self.GOOD, "extra": "x"}
+        for field in self.GOOD:
+            yield f"no {field}", {k: v for k, v in self.GOOD.items() if k != field}
+            for value in (None, 7, ["x", 7], {"x": "y"}):
+                yield f"{field}={value!r}", {**self.GOOD, field: value}
+        yield "manifests as a string", {**self.GOOD, "manifests": "Cargo.toml"}
+
+    def test_a_bad_entry_is_dropped_and_the_next_run_updates_the_issue(self):
+        for name, bad in self.bad_entries():
+            with self.subTest(entry=name):
+                body = f"{mod.MARKER}\n<!-- advisory-findings: {json.dumps([bad, self.GOOD])} -->\n"
+                self.assertEqual(mod.recorded_findings(body), [mod.Finding(**self.GOOD)])
+                for findings in (failing_findings(), []):
+                    gh = FakeGitHub([tracking_issue(8, body)])
+                    mod.sync(gh, REPO, "failure", findings, RUN_2)
+                    self.assertIn(RUN_2, gh.issues[0]["body"])
+                    self.assertIn("RUSTSEC-2024-0436", gh.issues[0]["body"])
+
+    def test_a_record_that_is_not_json_reads_as_empty(self):
+        self.assertEqual(mod.recorded_findings("<!-- advisory-findings: [oops] -->"), [])
 
 
 class Sync(unittest.TestCase):
