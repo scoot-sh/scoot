@@ -41,7 +41,7 @@ DEFAULT_TIMEOUT = 240
 KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
 # Commands that run the command after them, with their options that take a value.
 RUNNERS = {"env": {"-u", "-C"}, "command": set(), "exec": {"-a"}, "nohup": set(), "time": set(),
-           "timeout": {"-s", "-k"}, "nice": {"-n"}, "stdbuf": {"-i", "-o", "-e"},
+           "timeout": {"-s", "--signal", "-k", "--kill-after"}, "nice": {"-n"}, "stdbuf": {"-i", "-o", "-e"},
            "sudo": {"-u", "-g"}}
 SHELLS = {"sh", "bash", "dash", "zsh"}
 # git's global options that take the next word as their value.
@@ -229,13 +229,16 @@ class Plan:
         self.commits, self.tags, self.branch, self.switched = False, set(), None, None
 
     def add(self, args, where, root, variables):
-        if any(re.fullmatch(r"-[a-zA-Z]*u[a-zA-Z]*|--update", a) for a in args):
+        end = args.index("--") if "--" in args else len(args)
+        options = [a for a in args[:end] if a.startswith("-")]
+        if any(re.fullmatch(r"-[a-zA-Z]*u[a-zA-Z]*|--update", a) for a in options):
             return  # tracked files only, which the gate sees anyway
-        paths = [expand(a, variables) for a in args if not a.startswith("-")]
-        if not paths and any(re.fullmatch(r"-[a-zA-Z]*A[a-zA-Z]*|--all", a) for a in args):
+        paths = [expand(a, variables) for a in args[:end] + args[end + 1:] if a not in options]
+        paths += [a for a in options if a.startswith("--pathspec-from-file")]
+        if not paths and any(re.fullmatch(r"-[a-zA-Z]*A[a-zA-Z]*|--all", a) for a in options):
             paths = [root]
         for path in paths:
-            if re.search(r"[$`{]|^:", path):
+            if re.search(r"[$`{]|^:|^--pathspec", path):
                 self.notes.append(f"the new files of `git add {path}`")
             else:
                 self.adding += ["--new-files", moved(where, path, variables)]
@@ -244,17 +247,14 @@ class Plan:
         self.flags += self.adding + (commit_subject(args) or [])
         self.adding, self.commits = [], True
 
-    def checkout(self, args, where, variables):
+    def checkout(self, args, variables):
+        """Only a new branch here and `-- FILES` keep what the gate sees. A
+        lone name can be a branch or a file, so it counts as a branch."""
         names = [expand(a, variables) for a in args if a == "-" or not a.startswith("-")]
-        if "--" in args or len(names) != 1:
-            if not any(a in ("-b", "-B", "-c", "-C") for a in args):
-                return  # files, not a branch
-        elif any(a in ("-b", "-B", "-c", "-C", "--create") for a in args):
+        if len(names) == 1 and {"-b", "-B", "-c", "-C", "--create"} & set(args):
             self.branch = names[0]
-            return
-        elif os.path.exists(os.path.join(where, names[0])):
-            return
-        self.switched, self.branch = (names or ["another branch"])[0], None
+        elif "--" not in args:
+            self.switched, self.branch = (names or ["another branch"])[0], None
 
     def judge(self, root, sources):
         """(whether the gate's checkout is what the push sends, what it
@@ -268,14 +268,14 @@ class Plan:
         here = {"HEAD", "@", name, f"heads/{name}", f"refs/heads/{name}"}
         checked, others = False, []
         for source in sources:
+            commit = git_output(root, "rev-parse", "-q", "--verify", source + "^{commit}")
             if source in here:
                 checked = True
-            elif source in self.tags or (
+            elif source in self.tags and not commit or (  # a tag the command makes, or one there is
                     git_output(root, "rev-parse", "-q", "--verify", f"refs/tags/{source}")
                     and not git_output(root, "rev-parse", "-q", "--verify", f"refs/heads/{source}")):
                 continue
-            elif not self.commits and git_output(root, "rev-parse", "HEAD") == git_output(
-                    root, "rev-parse", "-q", "--verify", source + "^{commit}"):
+            elif not self.commits and commit == git_output(root, "rev-parse", "HEAD"):
                 checked = True
             else:
                 others.append(f"{source} (the checkout is on {name or 'no branch'})")
@@ -368,14 +368,14 @@ def pushes(command, here, variables=None):
             if root is None:
                 if subcommand == "push":
                     found.append((where, [], True, []))
-            elif subcommand == "add":
+            elif subcommand in ("add", "stage"):
                 plan.add(args, where, root, variables)
             elif subcommand == "commit":
                 plan.commit(args)
             elif subcommand == "tag":
                 plan.tags.update(expand(a, variables) for a in args)
             elif subcommand in ("checkout", "switch"):
-                plan.checkout(args, where, variables)
+                plan.checkout(args, variables)
             elif (subcommand == "push" and "--no-verify" not in args
                     and (sources := push_sources(args, variables))):
                 extra = list(plan.flags)
@@ -401,24 +401,46 @@ def checkout_of(directory):
     return directory
 
 
+def stop_gate(gate):
+    """End the gate and its checks; SIGTERM lets it remove its files first."""
+    import signal
+    import subprocess
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, signal.SIG_IGN)  # a second one must not cut this short
+    for signum in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(gate.pid, signum)
+            gate.wait(5)
+        except (ProcessLookupError, PermissionError, subprocess.TimeoutExpired):
+            pass
+
+
 def run_gate(root, extra, timeout):
     """(ALLOW, FAIL_OPEN or BLOCK, message) of the gate in this checkout."""
     import signal
     import subprocess
+    for signum in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, lambda *_: sys.exit(FAIL_OPEN))  # through the finally below
     try:
-        # Its own process group, so a timeout stops the checks it started too.
+        # Its own process group, so stop_gate ends the checks it started too.
         gate = subprocess.Popen([sys.executable, os.path.join(root, "scripts", "pre-push"),
                                  "--quick", *extra], cwd=root, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                errors="replace", start_new_session=True)
+                                errors="replace", start_new_session=True,
+                                env={**os.environ, "SCOOT_PRE_PUSH_TRACKED": "1"})
     except OSError as err:
         return FAIL_OPEN, f"could not run the gate in {root}: {err}"
     try:
         output = gate.communicate(timeout=max(timeout, 0))[0].strip()
     except subprocess.TimeoutExpired:
-        os.killpg(gate.pid, signal.SIGKILL)
         return FAIL_OPEN, f"the gate in {root} did not finish in time and was stopped"
+    finally:
+        if gate.returncode is None:
+            stop_gate(gate)
     if gate.returncode in (0, 3):
+        unseen = re.search(r"^warn new files \((.*)\) \(", output, re.MULTILINE)
+        if unseen:
+            return FAIL_OPEN, f"the new files {unseen[1]}; the rest was checked\n{output}"
         return ALLOW, output
     failed = re.findall(r"^FAIL (.*?)(?: \([\d.]+s\))?$", output, re.MULTILINE)
     if gate.returncode == 1 and failed:
@@ -450,6 +472,8 @@ def check(raw):
     try:
         timeout = float(os.environ.get("SCOOT_PRE_PUSH_HOOK_TIMEOUT") or DEFAULT_TIMEOUT)
     except ValueError:
+        timeout = DEFAULT_TIMEOUT
+    if not 0 <= timeout < 86400:  # nan and inf too
         timeout = DEFAULT_TIMEOUT
     deadline = time.monotonic() + timeout
     verdict, seen = ALLOW, []
