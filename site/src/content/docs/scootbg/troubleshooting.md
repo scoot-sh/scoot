@@ -30,8 +30,7 @@ description: "Wallpaper symptoms and their fixes — images, links, outputs, res
   re-downloads instead. See [Restore](./restore.md).
 - *A second daemon / stale socket.* One daemon per display; a second
   `scootbg daemon` refuses while one runs, and a socket left by a dead
-  one is replaced. Signals leave the socket file; the next daemon
-  replaces it.
+  one is replaced.
 - *A transition lands at once, is refused, or has a soft edge.* See the
   symptoms at the end of [Transitions](./transitions.md).
 

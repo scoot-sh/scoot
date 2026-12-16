@@ -14,11 +14,12 @@
 //! writes, and the file on disk ends as the last one.
 //!
 //! **On the way out** the daemon waits, bounded, for a write under way
-//! ([`Saver::flush`]), so `scootbg kill` straight after a `set` keeps it.
-//! A signal kills the process where it stands: the rename is atomic, so
-//! the file is the old one or the new one, never half of each, and at
-//! worst a temporary file is left behind (named for the one write, so it
-//! is never another's: [`temp_path`]).
+//! ([`Saver::flush`]), so `scootbg kill` or a SIGTERM straight after a
+//! `set` keeps it. SIGKILL, or a disk slower than the wait, ends the
+//! process where it stands: the rename is atomic, so the file is the old one
+//! or the new one, never half of each, and at worst a temporary file is left
+//! behind (named for the one write, so it is never another's:
+//! [`temp_path`]).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -121,12 +122,25 @@ fn drain(file: &Path, shared: &(Mutex<Slot>, Condvar)) {
                 }
             }
         };
+        #[cfg(debug_assertions)]
+        held();
         if let Err(error) = write_atomic(file, text.as_bytes()) {
             warn(format_args!(
                 "scootbg: cannot save the wallpaper to {} (written through a temporary \
                  file beside it, then renamed): {error}",
                 file.display()
             ));
+        }
+    }
+}
+
+/// A slow disk for the integration tests, in a debug build only: no save is
+/// written while the file `SCOOTBG_DEBUG_HOLD_SAVES` names is there.
+#[cfg(debug_assertions)]
+fn held() {
+    if let Some(hold) = std::env::var_os("SCOOTBG_DEBUG_HOLD_SAVES") {
+        while Path::new(&hold).exists() {
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }

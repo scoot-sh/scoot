@@ -81,11 +81,14 @@ other:
   `crates/scootbg/src/daemon/crash.rs` guards against.
 - **`#![forbid(unsafe_code)]` in `scootbg`.** The only `unsafe` is in
   `scootbg-mem` (the global allocator that returns large blocks to the
-  kernel, and the `wl_shm` mapping), each block with a written safety
-  argument. It is not named `-sys` because it binds no native library.
-  Signals are not caught: the default action kills the daemon, and the
-  stale socket it leaves is harmless because a lock, not the file, says a
-  daemon is alive ([record](https://linear.app/yackey-labs/issue/YAC-1094)).
+  kernel, the `wl_shm` mapping, and the handler for SIGTERM, SIGINT and
+  SIGHUP), each block with a written safety argument. It is not named
+  `-sys` because it binds no native library.
+- **A signal stops the daemon as `scootbg kill` does.** The handler only
+  wakes the loop, which waits up to 2 s for the last save and exits; a loop
+  stuck in a system call is ended by SIGALRM after 5 s. A socket left by a
+  crash is harmless because a lock, not the file, says a daemon is alive
+  ([record](https://linear.app/yackey-labs/issue/YAC-1094)).
 - **Malformed input never panics where it can be avoided.** Sizes and file
   contents are validated before a decoder or the scaler sees them; a bad
   file is an error reply. A panic aborts the daemon.

@@ -282,7 +282,7 @@ fn a_restart_wipes_stale_pictures_and_rebuilds_the_current_ones() {
     let Some(session) = Session::start_with("lockscreen-restart", 1, "") else {
         return;
     };
-    // What a daemon killed by a signal leaves behind.
+    // What a daemon that crashed leaves behind.
     let stale = dir(&session);
     std::fs::create_dir_all(&stale).unwrap();
     std::fs::write(stale.join("output-77.png"), b"stale").unwrap();

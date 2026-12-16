@@ -130,11 +130,10 @@ plugged in stay saved too.
     --no-restore    start with nothing shown; the state is still read, and
                     a `set` or `clear` then updates it as usual
 
-Runs until `scootbg kill` (exit status 0) or until the compositor goes
-away (exit status 1); either way the socket is removed. SIGTERM, SIGINT and
-SIGHUP end it at once and leave the socket file behind; that is harmless:
-other commands then report no daemon running, and the next `scootbg daemon`
-replaces the file.
+Runs until `scootbg kill`, SIGTERM, SIGINT or SIGHUP (exit status 0) or
+until the compositor goes away (exit status 1). Each way it first finishes
+saving the last change, for at most 2 seconds, then removes the socket. A
+signal ignored when the daemon starts, as under `nohup`, stays ignored.
 
 One daemon per display: a second one exits with an error while the first
 is alive. A socket left behind by a daemon that crashed is replaced.
@@ -143,7 +142,7 @@ EXAMPLE:
     scootbg daemon --profile work
 
 EXIT CODES:
-    0  `scootbg kill` stopped it (help counts too)
+    0  `scootbg kill` or a signal stopped it (help counts too)
     1  the compositor went away, or no second daemon while one runs
     2  usage error: an unknown flag or profile (the error names it)
 
