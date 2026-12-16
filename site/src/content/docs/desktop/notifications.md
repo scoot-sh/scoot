@@ -31,7 +31,7 @@ Do-not-disturb and the unread count reach the bar through its
 `notifications` module, which the profile defines but does not place.
 Place it with one line in your bar config:
 
-```toml
+```toml title="bar.toml"
 right = ["notifications", "clock"]
 ```
 

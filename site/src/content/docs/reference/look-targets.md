@@ -119,7 +119,7 @@ A look can tune the colors, fonts and font sizes one of your targets
 renders, per target. It adds a `[targets.<name>]` table to its
 `look.toml`, where `<name>` is the name of a target you created or added:
 
-```toml
+```toml title="look.toml"
 [targets.kitty-colors]
 "palette.background" = "#101820"
 "terminal.color1" = "#E06C75"

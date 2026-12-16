@@ -16,6 +16,8 @@ use crate::modules::{self, REGISTRY};
 use crate::policy::{self, MAX_OUTPUTS, PolicyError, Select};
 
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod tests;
 
 // The help text is put together from pieces, so a build without a module

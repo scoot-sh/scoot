@@ -46,7 +46,7 @@ snow). Dark mode for apps, the terminal's color theme and a wallpaper
 `variant`'s `scheme` follow it; the lock screen's scrim follows
 `background`, dark under dark chrome.
 
-```toml
+```toml title="look.toml"
 schema = 1
 name = "dusk"
 title = "Dusk"
@@ -98,7 +98,7 @@ color = "#2B3648"
 | `targets.<name>` | Overrides for your own look target of that name: quoted `palette.*` and `terminal.color0` to `terminal.color15` keys set to `#rrggbb`, `fonts.ui`, `fonts.sans` or `fonts.mono` set to a family, and the four font sizes set to 4 to 192. Ignored when you have no such target. See [Look targets](./look-targets.md#overrides-from-a-look). |
 | `apps.<app>` | Per-app overrides: the app's own dotted config key, quoted. Only allowlisted keys parse, each checked against its value kind (below); anything else refuses by name. |
 
-```toml
+```toml title="look.toml"
 [apps.scootbar]
 "workspaces.inactive-color" = "#B595AD"
 ```
@@ -194,7 +194,7 @@ surface. scootbar's popups and tooltips read it, and so do scootnotify's
 cards. Without the table nothing changes. An empty table turns the ladder
 on with every default:
 
-```toml
+```toml title="look.toml"
 [state]
 ```
 
@@ -210,7 +210,7 @@ the key's default role.
 | `hairline` | the one-pixel frame | `{ role = "foreground", alpha = 0.10 }` |
 | `highlight` | a one-pixel lit row inside the frame's top, fading across the corners | `{ role = "white", alpha = 0.06 }` |
 
-```toml
+```toml title="look.toml"
 [state]
 hover = { alpha = 0.06 }
 selected = { role = "accent", alpha = 0.25 }

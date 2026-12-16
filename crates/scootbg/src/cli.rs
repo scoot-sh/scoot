@@ -22,6 +22,8 @@ use crate::section::{Section, SectionError};
 use crate::state::{Profile, ProfileError};
 
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod tests;
 
 /// Everything in [`usage`] before the SEE ALSO tail: the commands, the

@@ -1090,6 +1090,7 @@ dependencies = [
  "png",
  "rustix 1.1.6",
  "scoot-ipc",
+ "scoot-look",
  "scoot-rt",
  "scoot-version",
  "scootbg-mem",

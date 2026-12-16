@@ -132,7 +132,7 @@ system's `deny`, usually `--max-attempts 1`.
 default, `scoot`, is the entry scoot's packages install. To use another
 directory, set the variable in the command:
 
-```toml
+```toml title="/etc/greetd/config.toml"
 [default_session]
 command = "env XDG_DATA_DIRS=/opt/sessions scootgreet login --user alice --session test < /etc/greetd/answers"
 user = "greeter"

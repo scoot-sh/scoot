@@ -98,6 +98,10 @@ pub mod retired;
 pub mod scene;
 pub mod schema;
 pub mod shadow;
+// Test and tooling support (the docs site's copies), not part of the look
+// format: hidden from the docs, never read by the apps at run time.
+#[doc(hidden)]
+pub mod site_export;
 pub mod state;
 pub mod static_leaves;
 pub mod sun;
