@@ -692,6 +692,15 @@ fn workspace_events(trace: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Whether the manager's first batch is in: the compositor has announced its
+/// workspaces. Not just any `done`: `wl_output` sends one at start-up.
+#[cfg(all(feature = "clock", feature = "workspaces"))]
+fn batch_heard(trace: &str) -> bool {
+    workspace_events(trace)
+        .iter()
+        .any(|line| line.contains("ext_workspace_manager_v1@") && line.contains(".done, "))
+}
+
 /// A config file placing `left` in the session's font, a clock in the
 /// center, and the bar 28 high.
 #[cfg(feature = "clock")]
@@ -782,7 +791,7 @@ fn a_bar_with_the_module_binds_the_protocol_once_and_hears_the_changes() {
     let path = placing(&session, "\"workspaces\"");
     let mut bar = traced_daemon(&session, &path);
     session.wait_for(&mut bar.0, "the first batch", |session| {
-        session.bar_stderr().contains(".done, ").then_some(())
+        batch_heard(&session.bar_stderr()).then_some(())
     });
     churn(&session, &mut bar);
     let trace = session.bar_stderr();
@@ -807,8 +816,10 @@ fn a_reload_binds_and_releases_the_protocol_with_the_module() {
 
     placing(&session, "\"workspaces\"");
     reload(&session);
+    // Else the next reload may overtake it, and the bar lets go of a manager
+    // that has no handles yet.
     session.wait_for(&mut bar.0, "the manager's first batch", |session| {
-        session.bar_stderr().contains(".done, ").then_some(())
+        batch_heard(&session.bar_stderr()).then_some(())
     });
     let trace = session.bar_stderr();
     assert_eq!(bound(&trace, "ext_workspace_manager_v1"), 1, "{trace}");
