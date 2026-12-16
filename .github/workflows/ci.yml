@@ -993,8 +993,8 @@ jobs:
 
   # The repository's mechanical rules (scripts/check-repo-rules, which
   # lists them): spelling, no names after issue numbers, one nixpkgs pin,
-  # ci-ok's needs, the pnpm deps pins' lockfile records, and more. A few seconds of python with no build, so it
-  # runs on every change. The fuzz lockfile check is here too: a stale
+  # ci-ok's needs, the pnpm deps pins' lockfile records, and more. A few
+  # seconds of python with no build, so it runs on every change. The fuzz lockfile check is here too: a stale
   # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
   # `cargo fetch --locked`. It resolves with the runner image's cargo and
   # builds nothing. So are the tests of scripts/pre-push, the local gate

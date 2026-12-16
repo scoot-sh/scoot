@@ -792,10 +792,13 @@ def check_cited_names(root, paths):
                     if path_exists(relative, tracked_set, dirs):
                         continue
                     # A backticked token is a repo path only if it starts at
-                    # a top-level entry (`scripts/...`); `origin/main`,
-                    # `and/or` or `target/debug/scoot` are not. A link is
-                    # always a path.
-                    if not is_link and token.split("/", 1)[0] not in top_level:
+                    # a top-level entry (`scripts/...`) or with ./ or ../;
+                    # `origin/main`, `and/or` or `target/debug/scoot` are
+                    # not. A link is always a path. By design a typo in the
+                    # first directory (`script/x`) passes, as text like
+                    # `origin/main` does: nothing tells the two apart.
+                    relative_form = token.startswith(("./", "../"))
+                    if not (is_link or relative_form) and token.split("/", 1)[0] not in top_level:
                         continue
                     if not path_exists(posixpath.normpath(token), tracked_set, dirs):
                         yield f"{doc}:{n}: `{token}` names no file in the repository"

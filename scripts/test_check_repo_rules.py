@@ -992,6 +992,15 @@ class CitedNamesExist(Case):
         self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `scripts/no-such-script` and `crates/scoot/src/gone.rs`.\n")
         self.assert_fails("`scripts/no-such-script`", "`crates/scoot/src/gone.rs`")
 
+    def test_a_missing_relative_path_fails(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `./scripts/no-such-script` and `../dev/nothere.md`.\n")
+        self.repo.write(".claude/skills/backlog/SKILL.md", "See `./queries-gone.md` and `../backlog/gone.md`.\n")
+        self.assert_fails(
+            "CLAUDE.md:8: `./scripts/no-such-script`", "CLAUDE.md:8: `../dev/nothere.md`",
+            ".claude/skills/backlog/SKILL.md:1: `./queries-gone.md`",
+            ".claude/skills/backlog/SKILL.md:1: `../backlog/gone.md`",
+        )
+
     def test_another_repos_paths_in_the_release_skill_pass(self):
         self.repo.write(".claude/skills/release/SKILL.md", "Pins vX.Y.Z (`iso/target`, `tests/patch_consistency.py`, `ci/bump-scoot-vX.Y.Z`).\n")
         self.assert_passes()
