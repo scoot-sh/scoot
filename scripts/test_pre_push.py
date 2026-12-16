@@ -848,37 +848,50 @@ class Gate(unittest.TestCase):
         self.assertIn("uncommitted changes", result.stdout)
 
 
-@unittest.skipUnless(shutil.which("cargo") and shutil.which("rustfmt"),
-                     "the real checks need cargo and rustfmt")
+needs_cargo = unittest.skipUnless(shutil.which("cargo") and shutil.which("rustfmt"),
+                                  "this check needs cargo and rustfmt")
+
+
 class PlantedViolations(unittest.TestCase):
     """Each real check, given a real violation, fails the gate.
 
-    A clone of this repository at HEAD, with this checkout's scripts/ on
-    top, is the base (origin/main); each case commits one violation."""
+    The base (origin/main) is a clone of this repository at HEAD with this
+    checkout's scripts/ on top and two crates of the tests' own, so that no
+    case depends on what a real crate's files say. Each case commits one
+    violation."""
 
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
         cls.repo = Path(cls.tmp.name) / "repo"
         git(ROOT, "clone", "-q", "--shared", str(ROOT), str(cls.repo))
         shutil.copytree(ROOT / "scripts", cls.repo / "scripts", dirs_exist_ok=True)
+        for name in ("planted-lib", "planted-app"):
+            cls.crate(name)
         commit(cls.repo, "chore: base")
-        git(cls.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(cls.repo, "tag", "v999.0.0")  # the last release holds every crate
         cls.base = git(cls.repo, "rev-parse", "HEAD").strip()
 
     @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
+    def crate(cls, name, dependencies=""):
+        crate = cls.repo / "crates" / name
+        (crate / "src").mkdir(parents=True, exist_ok=True)
+        (crate / "src" / "lib.rs").write_text("//! Planted by a test.\n")
+        (crate / "Cargo.toml").write_text(
+            f'[package]\nname = "{name}"\nversion.workspace = true\nedition.workspace = true\n'
+            f'license.workspace = true\n\n[dependencies]\n{dependencies}')
 
     def setUp(self):
         git(self.repo, "reset", "-q", "--hard", self.base)
         git(self.repo, "clean", "-qfd")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 
-    def edit(self, path, old, new):
-        target = self.repo / path
-        text = target.read_text()
-        self.assertEqual(text.count(old), 1, f"{path} no longer holds {old!r}")
-        target.write_text(text.replace(old, new))
+    def rebase_on(self, check, subject):
+        """Commit a fixture that this check passes as the new base."""
+        commit(self.repo, subject)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        subprocess.run([sys.executable, f"scripts/{check}"], cwd=self.repo, check=True)
 
     def gate(self, *args):
         env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY", "SCOOT_PR_TITLE")}
@@ -887,58 +900,78 @@ class PlantedViolations(unittest.TestCase):
 
     def assert_fails(self, step, subject, *args):
         commit(self.repo, subject)
-        result = self.gate(*args)
+        result = self.gate("--quick", *args)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertRegex(result.stdout, rf"(?m)^FAIL {step}")
         return result
 
     def test_the_clean_base_passes(self):
-        (self.repo / "dev" / "benchmarks" / "note.md").write_text("A note.\n")
+        (self.repo / "dev" / "benches" / "note.md").write_text("A note.\n")
         commit(self.repo, "docs: a note")
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_british_spelling_fails_repo_rules(self):
-        (self.repo / "dev" / "note.md").write_text("The " + "col" + "our of it.\n")
-        self.assert_fails("repo rules", "docs: a note")
+        (self.repo / "dev" / "benches" / "note.md").write_text("The " + "col" + "our of it.\n")
+        self.assertIn("dev/benches/note.md:1", self.assert_fails("repo rules", "docs: a note").stdout)
 
     def test_a_title_without_the_changed_crate_fails(self):
-        with (self.repo / "crates" / "scoot-version" / "src" / "lib.rs").open("a") as f:
-            f.write("\n// a comment\n")
-        self.assert_fails("PR title", "fix: no scope")
+        (self.repo / "crates" / "planted-lib" / "src" / "lib.rs").write_text("//! Changed.\n")
+        self.assertIn("planted-lib", self.assert_fails("PR title", "fix: no scope").stdout)
 
-    def test_an_unformatted_crate_fails_cargo_fmt(self):
-        with (self.repo / "crates" / "scoot-version" / "src" / "lib.rs").open("a") as f:
-            f.write("\nfn   unformatted( ){}\n")
-        self.assert_fails("cargo fmt", "fix(scoot-version): x")
+    @needs_cargo
+    def test_an_unformatted_crate_fails_cargo_fmt_without_color_codes(self):
+        (self.repo / "crates" / "planted-lib" / "src" / "lib.rs").write_text("fn   unformatted( ){}\n")
+        output = self.assert_fails("cargo fmt", "fix(planted-lib): x").stdout
+        self.assertIn("fn unformatted() {}", output)
+        self.assertNotIn("\x1b", output)
 
+    @needs_cargo
     def test_a_fuzz_crate_dependency_without_its_lock_fails_fuzz_locks(self):
-        self.edit("crates/scootnotify/fuzz/Cargo.toml", 'scootnotify = { path = ".." }\n',
-                  'scootnotify = { path = ".." }\nscoot-version = { path = "../../scoot-version" }\n')
-        self.assert_fails("fuzz locks", "test(scootnotify): x")
+        fuzz = self.repo / "crates" / "planted-lib" / "fuzz"
+        (fuzz / "src").mkdir(parents=True)
+        (fuzz / "src" / "lib.rs").write_text("")
+        manifest = fuzz / "Cargo.toml"
+        manifest.write_text('[package]\nname = "planted-lib-fuzz"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                            '[workspace]\n\n[dependencies]\nplanted-lib = { path = ".." }\n')
+        subprocess.run(["cargo", "generate-lockfile", "--offline", "--manifest-path", str(manifest)],
+                       check=True, capture_output=True)
+        self.rebase_on("check-fuzz-locks", "test(planted-lib): a fuzz crate")
+        with manifest.open("a") as f:
+            f.write('planted-app = { path = "../../planted-app" }\n')
+        result = self.assert_fails("fuzz locks", "test(planted-lib): x")
+        self.assertIn("crates/planted-lib/fuzz/Cargo.lock", result.stdout)
 
     def test_a_dependency_the_classifier_does_not_fan_out_fails_ci_filters(self):
-        self.edit("crates/scoot-look/Cargo.toml", "serde.workspace = true\n",
-                  "serde.workspace = true\nscoot-version.workspace = true\n")
-        self.assert_fails("CI filters", "fix(scoot-look): x")
+        # One job tests planted-app, and a change to planted-lib does not run it.
+        ci = self.repo / ".github" / "workflows" / "ci.yml"
+        text, arms = re.subn(r'(while IFS= read -r path; do\n\s*case "\$path" in\n)',
+                             r"\1crates/planted-lib/*) scootbar=true ;;\n"
+                             r"crates/planted-app/*) scootbg=true ;;\n", ci.read_text(), count=1)
+        self.assertEqual(arms, 1, "ci.yml's classify block has changed shape")
+        ci.write_text(text + "\n  planted:\n    needs: changes\n"
+                      "    if: ${{ !cancelled() && needs.changes.outputs.scootbg != 'false' }}\n"
+                      "    steps:\n      - run: cargo test -p planted-app\n")
+        self.rebase_on("check-ci-filters.py", "ci(ci): a job")
+        self.crate("planted-app", 'planted-lib = { path = "../planted-lib" }\n')
+        result = self.assert_fails("CI filters", "fix(planted-app): x")
+        self.assertIn("crates/planted-lib/src/lib.rs must run job planted", result.stdout)
 
     def test_a_new_crate_without_a_release_plz_entry_fails(self):
-        if not git(self.repo, "tag", "--list", "v*").strip():
-            self.skipTest("this clone has no v* tags")
-        crate = self.repo / "crates" / "brand-new"
-        (crate / "src").mkdir(parents=True)
-        (crate / "Cargo.toml").write_text(
-            '[package]\nname = "brand-new"\nversion.workspace = true\nedition.workspace = true\n'
-            'license.workspace = true\n')
-        (crate / "src" / "lib.rs").write_text("")
-        self.assert_fails("release-plz crates", "feat(brand-new): x")
+        self.crate("brand-new")
+        self.assertIn('"brand-new" is not in v999.0.0',
+                      self.assert_fails("release-plz crates", "feat(brand-new): x").stdout)
 
-    def test_an_unformatted_nix_file_fails_or_is_skipped_never_passed(self):
+    def test_an_unformatted_nix_file_fails_or_without_nix_is_skipped(self):
+        # ci.yml's nix-check job has a nix and runs this test too.
         (self.repo / "nix" / "planted.nix").write_text("{a=1;}\n")
+        if shutil.which("nix") or shutil.which("nixfmt"):
+            self.assertIn("nix/planted.nix", self.assert_fails("nix fmt", "build(nix): x").stdout)
+            return
         commit(self.repo, "build(nix): x")
-        result = self.gate()
-        self.assertIn(result.returncode, (1, 3), result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r"(?m)^(FAIL|skip) nix fmt")
+        result = self.gate("--quick")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^skip nix fmt")
 
 
 if __name__ == "__main__":

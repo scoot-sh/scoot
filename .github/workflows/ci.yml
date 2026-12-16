@@ -1318,6 +1318,11 @@ jobs:
         run: |
           git ls-files -z '*.nix' | xargs -0 nix fmt -- --check
 
+      # The repo-rules job runs the rest of these tests, but has no nix, so
+      # the gate only skips `nix fmt` there. Here it must fail a bad file.
+      - name: The pre-push gate's nix fmt check fails an unformatted file
+        run: python3 scripts/test_pre_push.py -v -k nix_file_fails PlantedViolations
+
       - name: nix flake check
         run: nix flake check -L
 
