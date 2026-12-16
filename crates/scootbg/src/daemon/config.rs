@@ -389,7 +389,10 @@ fn adopt(state: &mut State, profile: Profile) -> Record {
     // newest. This stalls the loop only then, and only as long as the disk
     // takes to finish a write of a few hundred bytes.
     if let Some(old) = state.retired.iter().find(|old| *old.profile() == profile)
-        && !old.flush(super::SAVE_GRACE)
+        && {
+            state.stalled_since.get_or_insert_with(Instant::now);
+            !old.flush(super::SAVE_GRACE)
+        }
     {
         warn(format_args!(
             "scootbg: the state file of profile {:?} was still being written after {} s; \

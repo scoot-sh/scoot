@@ -130,21 +130,34 @@ fn more_signals_do_not_cut_the_save_short() {
     assert_eq!(status.code(), Some(0), "{status}");
 }
 
-/// Saves that never finish, of three profiles: the stop gives up on all of
-/// them together and says so, by a signal as by `kill`. Waiting for each in
-/// turn would run into the limit on the whole stop, which ends the process
-/// by SIGALRM instead.
+/// Makes the daemon save a color in `profile`'s file from now on.
+fn apply(session: &Session, profile: &str) {
+    let section = format!(r#"{{"color":"{RED}"}}"#);
+    ok(session, &["apply-config", "--profile", profile, &section]);
+}
+
+/// Saves that never finish: the stop gives up on them and says so, by a
+/// signal as by `kill`. One is given 2 s (the profile left behind has
+/// nothing to save, so it adds nothing), several 4 s together. Waiting 2 s
+/// for each of three would run into the limit on the whole stop, which ends
+/// the process by SIGALRM instead.
 #[test]
 fn a_stuck_disk_does_not_hold_the_stop() {
     let Some(session) = Session::start("st-stuck") else {
         return;
     };
-    for by in ["kill", "SIGTERM"] {
+    let several = &["one", "two", "three"][..];
+    for (by, profiles, secs) in [
+        ("kill", &several[..1], 2),
+        ("SIGTERM", &several[..1], 2),
+        ("kill", several, 4),
+        ("SIGTERM", several, 4),
+    ] {
+        let case = format!("{by}, {profiles:?}");
         let hold = Hold::new(&session);
         let mut daemon = hold.daemon(&session);
-        for profile in ["one", "two", "three"] {
-            let section = format!(r#"{{"color":"{RED}"}}"#);
-            ok(&session, &["apply-config", "--profile", profile, &section]);
+        for profile in profiles {
+            apply(&session, profile);
         }
         if by == "kill" {
             ok(&session, &["kill"]);
@@ -152,12 +165,80 @@ fn a_stuck_disk_does_not_hold_the_stop() {
             deliver(&daemon, Signal::TERM);
         }
         let status = wait_exit(&mut daemon);
-        assert_eq!(status.code(), Some(0), "{by}: {status}");
+        assert_eq!(status.code(), Some(0), "{case}: {status}");
         let log = log(&session);
-        assert!(log.contains("still being written after 2 s"), "{by}: {log}");
-        assert!(!state_file(&session, "three").exists(), "{by}");
-        assert!(!session.socket().exists(), "{by}");
+        let said = format!("still being written after {secs} s");
+        assert!(log.contains(&said), "{case}: {log}");
+        for profile in profiles {
+            assert!(!state_file(&session, profile).exists(), "{case}");
+        }
+        assert!(!session.socket().exists(), "{case}");
     }
+}
+
+/// On a disk too slow for one save's 2 s, the saves of two profiles are both
+/// waited for: the current one's and the one `apply-config` left.
+#[test]
+fn the_saves_of_two_profiles_survive_a_slow_disk() {
+    let Some(session) = Session::start("st-slow") else {
+        return;
+    };
+    let hold = Hold::new(&session);
+    let mut daemon = hold.daemon(&session);
+    apply(&session, "one");
+    apply(&session, "two");
+    deliver(&daemon, Signal::TERM);
+    // The disk: past one save's wait, well inside that of two.
+    std::thread::sleep(Duration::from_millis(2500));
+    hold.release();
+    let status = wait_exit(&mut daemon);
+    assert_eq!(status.code(), Some(0), "{status}");
+    for profile in ["one", "two"] {
+        let state = read_state(&session, profile);
+        assert!(
+            state.contains(&format!("all color {RED}\n")),
+            "{profile}: {state:?}"
+        );
+    }
+    assert!(!log(&session).contains("still being written"));
+}
+
+/// The loop itself waits for a save when `apply-config` goes back to a
+/// profile still being written. A signal that comes then has its stop's
+/// limit running already, so the wait on the way out is the shorter for it:
+/// both in full would end in SIGALRM, with the socket left behind.
+#[test]
+fn a_signal_while_the_loop_waits_for_a_stuck_save_still_ends_cleanly() {
+    let Some(session) = Session::start("st-stall") else {
+        return;
+    };
+    let hold = Hold::new(&session);
+    let mut daemon = hold.daemon(&session);
+    apply(&session, "one");
+    apply(&session, "two");
+    let mut back = session
+        .scootbg()
+        .args([
+            "apply-config",
+            "--profile",
+            "one",
+            r##"{"color":"#0000ff"}"##,
+        ])
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while log(&session).matches("saving profile \"one\"").count() < 2 {
+        assert!(Instant::now() < deadline, "never back: {}", log(&session));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    deliver(&daemon, Signal::TERM);
+    let status = wait_exit(&mut daemon);
+    let _ = back.wait();
+    let log = log(&session);
+    assert_eq!(status.code(), Some(0), "{status}: {log}");
+    assert!(log.contains("stopping without waiting"), "{log}");
+    assert!(!session.socket().exists());
 }
 
 /// A save that fails ends the wait: nothing more will come of it.

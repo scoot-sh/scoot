@@ -267,5 +267,6 @@ One daemon per display: its socket is
 `$WAYLAND_DISPLAY` (`wayland-0` when it is unset or empty). A second
 `scootbg daemon` refuses while one runs, and a socket left by a dead one
 is replaced (a crash at start-up can leave an empty `.scootbg-*`
-directory beside it, safe to delete). The daemon exits 0 on `kill` and 1
-when the compositor goes away. Every command exits 2 on a usage error.
+directory beside it, safe to delete). The daemon exits 0 on `kill`,
+SIGTERM, SIGINT or SIGHUP, and 1 when the compositor goes away. Every
+command exits 2 on a usage error.

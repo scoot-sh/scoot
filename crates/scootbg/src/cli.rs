@@ -132,8 +132,9 @@ plugged in stay saved too.
 
 Runs until `scootbg kill`, SIGTERM, SIGINT or SIGHUP (exit status 0) or
 until the compositor goes away (exit status 1). Each way it first finishes
-saving the last change, for at most 2 seconds, then removes the socket. A
-signal ignored when the daemon starts, as under `nohup`, stays ignored.
+saving the last change, for at most 2 seconds (4 when several profiles are
+still being saved), then removes the socket. A signal ignored when the
+daemon starts, as under `nohup`, stays ignored.
 
 One daemon per display: a second one exits with an error while the first
 is alive. A socket left behind by a daemon that crashed is replaced.

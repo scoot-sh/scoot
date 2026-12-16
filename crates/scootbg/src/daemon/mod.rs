@@ -133,16 +133,29 @@ impl fmt::Display for Error {
     }
 }
 
-/// How long the daemon waits on its way out for a state file write under
-/// way (`crate::state::saver`), all of them together. A write is a few
-/// hundred bytes; only a stalled disk takes longer.
+/// How long the daemon waits for one state file write under way
+/// (`crate::state::saver`). A write is a few hundred bytes; only a stalled
+/// disk takes longer.
 pub(super) const SAVE_GRACE: Duration = Duration::from_secs(2);
 
+/// The longest a stop waits for saves, however many there are: inside
+/// [`STOP_LIMIT`], with room to finish up.
+const STOP_GRACE: Duration = Duration::from_secs(4);
+
 /// When a signal's stop is given up and the process ended (SIGALRM), in
-/// seconds: only a loop stuck in a system call gets there. Room for
-/// [`SAVE_GRACE`] twice, as the loop may be waiting one out itself
-/// (`config::adopt`).
+/// seconds: only a loop stuck in a system call gets there.
 const STOP_LIMIT: u32 = 5;
+
+/// How long the stop waits for `busy` writers, all of them together: they
+/// share one disk, so the more there are the longer each takes. `stalled`
+/// is how long this turn of the loop has already waited for a save
+/// (`config::adopt`): the signal may have come as that began.
+fn stop_grace(busy: usize, stalled: Duration) -> Duration {
+    let busy = u32::try_from(busy).unwrap_or(u32::MAX);
+    SAVE_GRACE
+        .saturating_mul(busy)
+        .min(STOP_GRACE.saturating_sub(stalled))
+}
 
 /// Runs the daemon until it is told to stop or cannot go on. `start` is
 /// the section a daemon started by `apply-config` starts from
@@ -209,20 +222,23 @@ fn serve(options: DaemonOptions, start: Option<&Start>) -> Result<(), Error> {
     // Before the socket goes: a `kill` client, answered once it does, then
     // finds the last change on disk.
     let state = &daemon.wayland.state;
+    let writers = || std::iter::once(&state.saved).chain(&state.retired);
+    let busy = writers().filter(|saved| !saved.idle()).count();
+    let stalled = state
+        .stalled_since
+        .map_or(Duration::ZERO, |at| at.elapsed());
+    let grace = stop_grace(busy, stalled);
     // Every writer (not `&&`, which would skip the rest after one that ran
-    // out), to one deadline: they write side by side, and the stop's bound
-    // must not grow with their number.
-    let deadline = Instant::now() + SAVE_GRACE;
-    let flushed = std::iter::once(&state.saved)
-        .chain(&state.retired)
-        .fold(true, |all, saved| {
-            saved.flush(deadline.saturating_duration_since(Instant::now())) & all
-        });
+    // out), to one deadline: they write side by side.
+    let deadline = Instant::now() + grace;
+    let flushed = writers().fold(true, |all, saved| {
+        saved.flush(deadline.saturating_duration_since(Instant::now())) & all
+    });
     if !flushed {
         warn(format_args!(
-            "scootbg: the state file was still being written after {} s; stopping \
+            "scootbg: the state file was still being written after {:.0} s; stopping \
              without waiting for it",
-            SAVE_GRACE.as_secs()
+            grace.as_secs_f64()
         ));
     }
     // Socket and lock first, so a `kill` client that waits for its
@@ -278,6 +294,7 @@ impl Daemon {
             if stop::requested() {
                 return Ok(());
             }
+            self.wayland.state.stalled_since = None;
             self.wayland.dispatch_pending().map_err(Error::Dispatch)?;
             // Replies nobody can receive any more are not waited for; this
             // is what bounds the waiting lists (`crate::waiters`).

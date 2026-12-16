@@ -901,3 +901,31 @@ fn a_clear_with_a_transition_is_an_error_now() {
     );
     assert!(fake.changes.is_empty());
 }
+
+/// One save gets 2 s, several up to 4 s together, however many there are,
+/// and what the loop already waited only ever counts against those 4 s.
+#[test]
+fn a_stop_waits_longer_for_more_saves_but_never_past_its_bound() {
+    use super::stop_grace;
+    use std::time::Duration;
+    let ms = Duration::from_millis;
+    for (busy, stalled, grace) in [
+        (0, 0, 0),
+        (0, 3000, 0),
+        (1, 0, 2000),
+        (1, 2000, 2000),
+        (1, 2500, 1500),
+        (2, 0, 4000),
+        (2, 500, 3500),
+        (3, 0, 4000),
+        (3, 2000, 2000),
+        (3, 9000, 0),
+        (usize::MAX, 0, 4000),
+    ] {
+        assert_eq!(
+            stop_grace(busy, ms(stalled)),
+            ms(grace),
+            "{busy} busy, {stalled} ms stalled"
+        );
+    }
+}
