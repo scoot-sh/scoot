@@ -83,6 +83,37 @@ Build and test steps run through `nix develop`, so the flake stays the only
 dependency list. Packages (`nix build`) build on merge to main in
 `nix-build.yml`, not per PR.
 
+### Before you push
+
+`scripts/pre-push` runs the quick checks CI fails pull requests on most:
+the repository rules, the PR title, `nix fmt` and `cargo fmt` on what
+changed, the fuzz lockfiles, the CI path filters and release-plz's crate
+list. It looks only at files changed since `origin/main` (committed or
+not) and takes a few seconds. The full suites stay in CI.
+
+```sh
+scripts/pre-push                         # the title is the last commit's subject
+scripts/pre-push --title 'fix(scoot): x'   # check the PR title you will use
+scripts/pre-push --install-hook          # run it on every `git push`
+```
+
+| Exit | Meaning |
+|------|---------|
+| 0 | every check passed |
+| 1 | a check failed; its output follows its `FAIL` line |
+| 2 | the gate cannot run, for example no merge base with `origin/main` |
+| 3 | nothing failed, but a check was skipped because its tool is missing |
+
+Run it inside `devenv shell` for the pinned `cargo`, `rustfmt` and
+`nixfmt`. In a git worktree `nix fmt` can fail to read the checkout; the
+gate then uses `nixfmt` from `PATH`, and skips the step if there is none.
+
+The hook is installed only when you ask, into the checkout's hooks
+directory, so it covers every worktree. It blocks a push on exit 1 or 2
+and lets one through on exit 3, printing what it skipped.
+`git push --no-verify` bypasses it; delete `.git/hooks/pre-push` to
+remove it.
+
 A green check is not full coverage: a GitHub runner has no seat, VT,
 `/dev/dri` or GPU, so `--tty`, `--nested`, every GPU path and performance
 work stay manual on the dev VM ([`vm/README.md`](../vm/README.md)).

@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""Tests for scripts/pre-push.
+
+`Gate` runs the gate on a throwaway repository whose check scripts and
+tools (cargo, nix, ...) are stubs, to pin what runs when and the exit
+codes. `PlantedViolations` runs it on a clone of this repository with the
+real checks and plants one violation per check: each must fail the gate.
+"""
+import importlib.machinery
+import importlib.util
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GATE = ROOT / "scripts" / "pre-push"
+CHECKS = ("check-repo-rules", "check-pr-title", "check-fuzz-locks", "check-release-plz-crates")
+PY_CHECKS = ("check-ci-filters.py", "test_check_ci_filters.py")
+
+
+def executable(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True,
+                          text=True).stdout
+
+
+def commit(cwd, subject):
+    git(cwd, "add", "-A")
+    git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
+        "-m", subject)
+
+
+def stub(log):
+    """A stub that logs its name and arguments, and fails when the file
+    `<its name>.fail` sits next to the log, or dies on SIGKILL for `.kill`."""
+    return (
+        "#!/bin/sh\n"
+        'name=$(basename "$0")\n'
+        f'echo "$name $*" >>"{log}"\n'
+        f'[ -e "{log.parent}/$name.kill" ] && kill -9 $$\n'
+        f'if [ -e "{log.parent}/$name.fail" ]; then echo "$name: planted failure"; exit 1; fi\n'
+        "exit 0\n"
+    )
+
+
+class Gate(unittest.TestCase):
+    """The gate's own logic, on stub checks and stub tools."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.repo, self.bin, self.state = base / "repo", base / "bin", base / "state"
+        self.state.mkdir()
+        self.log = self.state / "calls"
+        self.log.touch()
+        for name in CHECKS:
+            executable(self.repo / "scripts" / name, stub(self.log))
+        for name in PY_CHECKS:
+            # Run by the gate's own Python, so they are Python that logs.
+            (self.repo / "scripts" / name).write_text(
+                "import os, sys\n"
+                f"open({str(self.log)!r}, 'a').write({name!r} + '\\n')\n"
+                f"sys.exit(1 if os.path.exists({str(self.state / (name + '.fail'))!r}) else 0)\n")
+        crate = self.repo / "crates" / "lib"
+        (crate / "src").mkdir(parents=True)
+        (crate / "Cargo.toml").write_text('[package]\nname = "the-lib"\nversion = "0.1.0"\n')
+        (crate / "src" / "lib.rs").write_text("")
+        (self.repo / "README.md").write_text("hi\n")
+        git(self.repo.parent, "init", "-q", "-b", "main", str(self.repo))
+        commit(self.repo, "chore: base")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "tag", "v0.1.0")
+        git(self.repo, "checkout", "-q", "-b", "topic")
+        for tool in ("cargo", "rustfmt", "nix", "nixfmt"):
+            executable(self.bin / tool, stub(self.log))
+        self.env = dict(os.environ)
+        self.env["PATH"] = f"{self.bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}/usr/bin:/bin"
+        for var in ("PR_NUMBER", "GITHUB_REPOSITORY", "TITLE"):
+            self.env.pop(var, None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def change(self, path, text="x\n", subject="fix(the-lib): change"):
+        target = self.repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        commit(self.repo, subject)
+
+    def gate(self, *args, stdin=""):
+        return subprocess.run([sys.executable, str(GATE), "--root", str(self.repo), *args],
+                              capture_output=True, text=True, env=self.env, input=stdin)
+
+    def calls(self):
+        return self.log.read_text().splitlines()
+
+    def plant(self, name, kind="fail"):
+        (self.state / f"{name}.{kind}").touch()
+
+    def no_tool(self, tool):
+        (self.bin / tool).unlink()
+
+    # -- scope ---------------------------------------------------------------
+
+    def test_a_docs_change_runs_only_the_repo_rules_and_the_title(self):
+        self.change("README.md")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        names = sorted(call.split()[0] for call in self.calls())
+        self.assertEqual(names, ["check-pr-title", "check-repo-rules"])
+
+    def test_a_crate_source_change_runs_cargo_fmt_for_that_package_by_name(self):
+        self.change("crates/lib/src/lib.rs")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("cargo fmt --check -p the-lib", self.calls())
+        self.assertNotIn("check-fuzz-locks", " ".join(self.calls()))
+
+    def test_a_crate_whose_manifest_does_not_parse_still_goes_to_cargo_fmt(self):
+        self.change("crates/lib/Cargo.toml", "[package\n")
+        self.gate()
+        self.assertIn("cargo fmt --check -p lib", self.calls())
+
+    def test_a_removed_crate_is_not_given_to_cargo_fmt(self):
+        shutil.rmtree(self.repo / "crates" / "lib")
+        commit(self.repo, "refactor(the-lib): remove")
+        self.gate()
+        self.assertFalse([c for c in self.calls() if c.startswith("cargo fmt")], self.calls())
+
+    def test_a_fuzz_crate_file_is_not_given_to_cargo_fmt(self):
+        self.change("crates/lib/fuzz/src/main.rs")
+        self.gate()
+        self.assertFalse([c for c in self.calls() if c.startswith("cargo fmt")], self.calls())
+
+    def test_a_manifest_change_runs_fuzz_locks_ci_filters_and_release_plz(self):
+        self.change("crates/lib/Cargo.toml", '[package]\nname = "the-lib"\nversion = "0.2.0"\n')
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = " ".join(self.calls())
+        for check in ("check-fuzz-locks", "check-ci-filters.py", "test_check_ci_filters.py",
+                      "check-release-plz-crates"):
+            self.assertIn(check, calls)
+
+    def test_a_ci_yml_change_runs_the_ci_filters_and_not_the_fuzz_locks(self):
+        self.change(".github/workflows/ci.yml")
+        self.gate()
+        calls = " ".join(self.calls())
+        self.assertIn("check-ci-filters.py", calls)
+        self.assertNotIn("check-fuzz-locks", calls)
+
+    def test_a_check_script_change_runs_its_own_tests(self):
+        (self.repo / "scripts" / "test_check_repo_rules.py").write_text(
+            f"open({str(self.log)!r}, 'a').write('test_check_repo_rules.py\\n')\n")
+        self.change("scripts/check-repo-rules", stub(self.log), subject="ci(ci): change")
+        self.gate()
+        self.assertIn("test_check_repo_rules.py", self.calls())
+
+    def test_an_uncommitted_edit_to_a_tracked_file_is_in_scope(self):
+        (self.repo / "crates" / "lib" / "src" / "lib.rs").write_text("// edited\n")
+        result = self.gate()
+        self.assertIn("cargo fmt --check -p the-lib", self.calls())
+        self.assertIn("uncommitted changes", result.stdout)
+
+    def test_a_changed_nix_file_goes_to_nix_fmt(self):
+        self.change("nix/thing.nix", "{ }\n", subject="build(nix): x")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("nix fmt -- --check nix/thing.nix", self.calls())
+
+    def test_a_deleted_nix_file_is_not_formatted(self):
+        self.change("nix/thing.nix", "{ }\n", subject="build(nix): x")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        (self.repo / "nix" / "thing.nix").unlink()
+        commit(self.repo, "build(nix): drop")
+        self.gate()
+        self.assertFalse([c for c in self.calls() if c.startswith("nix")], self.calls())
+
+    # -- the PR title ----------------------------------------------------------
+
+    def test_the_title_is_the_last_non_merge_subject_with_the_changed_paths(self):
+        self.change("README.md", subject="docs: the subject")
+        result = self.gate()
+        self.assertIn("PR title (docs: the subject)", result.stdout)
+
+    def test_title_overrides_the_subject_and_the_ci_api_variables_are_ignored(self):
+        self.change("README.md", subject="docs: the subject")
+        self.env.update(PR_NUMBER="1", GITHUB_REPOSITORY="o/r")
+        executable(self.repo / "scripts" / "check-pr-title",
+                   '#!/bin/sh\n[ -z "$PR_NUMBER$GITHUB_REPOSITORY" ] || exit 9\n'
+                   f'echo "title=$TITLE paths=$(cat | tr "\\n" ,)" >>"{self.log}"\n')
+        commit(self.repo, "docs: the subject")
+        result = self.gate("--title", "docs: given")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("title=docs: given paths=README.md,scripts/check-pr-title,", self.calls())
+
+    def test_a_branch_with_no_commits_skips_the_title(self):
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("check-pr-title", " ".join(self.calls()))
+
+    # -- failures ----------------------------------------------------------------
+
+    def test_each_failing_check_fails_the_gate_with_exit_1(self):
+        cases = {
+            "check-repo-rules": ("README.md", "repo rules"),
+            "check-pr-title": ("README.md", "PR title"),
+            "check-fuzz-locks": ("crates/lib/Cargo.toml", "fuzz locks"),
+            "check-release-plz-crates": ("crates/lib/Cargo.toml", "release-plz crates"),
+            "check-ci-filters.py": ("crates/lib/Cargo.toml", "CI filters"),
+            "cargo": ("crates/lib/src/lib.rs", "cargo fmt"),
+            "nix": ("a.nix", "nix fmt"),
+        }
+        for n, (check, (path, step)) in enumerate(cases.items()):
+            with self.subTest(check=check):
+                text = f'[package]\nname = "the-lib"\nversion = "0.{n}.0"\n' \
+                    if path.endswith("Cargo.toml") else f"{n}\n"
+                self.change(path, text)
+                self.plant(check)
+                if check == "nix":
+                    # nix fmt names the file it refuses, so no fallback.
+                    executable(self.bin / "nix", '#!/bin/sh\necho "a.nix: not formatted"; exit 1\n')
+                result = self.gate()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertRegex(result.stdout, rf"(?m)^FAIL {step}")
+                (self.state / f"{check}.fail").unlink()
+
+    def test_a_check_killed_by_a_signal_fails_the_gate(self):
+        self.change("README.md")
+        self.plant("check-repo-rules", "kill")
+        result = self.gate()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("signal 9", result.stdout)
+
+    def test_a_check_that_crashes_with_a_traceback_fails_the_gate(self):
+        executable(self.repo / "scripts" / "check-repo-rules",
+                   f"#!{sys.executable}\nraise RuntimeError('boom')\n")
+        commit(self.repo, "ci(ci): crash")
+        result = self.gate()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("RuntimeError: boom", result.stdout)
+
+    def test_a_missing_check_script_fails_the_gate(self):
+        (self.repo / "scripts" / "check-repo-rules").unlink()
+        commit(self.repo, "ci(ci): drop")
+        result = self.gate()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("could not run scripts/check-repo-rules", result.stdout)
+
+    def test_a_step_that_raises_fails_rather_than_passes(self):
+        loader = importlib.machinery.SourceFileLoader("pre_push", str(GATE))
+        spec = importlib.util.spec_from_loader("pre_push", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+
+        def boom():
+            raise ValueError("bug")
+
+        (status, output), _ = module.timed(module.Step("x", boom))
+        self.assertEqual(status, module.FAIL)
+        self.assertIn("bug", output)
+
+    def test_a_failure_beats_a_skip(self):
+        self.change("crates/lib/src/lib.rs")
+        self.no_tool("cargo")
+        self.plant("check-repo-rules")
+        self.assertEqual(self.gate().returncode, 1)
+
+    # -- missing tools and setup -------------------------------------------------
+
+    def test_a_missing_cargo_skips_its_steps_with_a_note_and_exit_3(self):
+        self.change("crates/lib/Cargo.toml", '[package]\nname = "the-lib"\nversion = "0.2.0"\n')
+        self.no_tool("cargo")
+        result = self.gate()
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^skip cargo fmt")
+        self.assertRegex(result.stdout, r"(?m)^skip fuzz locks")
+        self.assertIn("cargo not found on PATH", result.stdout)
+        self.assertNotIn("check-fuzz-locks", " ".join(self.calls()))
+
+    def test_the_hook_lets_a_push_through_when_only_skips_happened(self):
+        self.change("crates/lib/src/lib.rs")
+        self.no_tool("rustfmt")
+        result = self.gate("--hook")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("rustfmt not found on PATH", result.stdout)
+        self.assertIn("pushing anyway", result.stdout)
+
+    def test_the_hook_blocks_a_push_when_a_check_fails(self):
+        self.change("README.md")
+        self.plant("check-repo-rules")
+        self.assertEqual(self.gate("--hook").returncode, 1)
+
+    def test_nix_fmt_falls_back_to_nixfmt_when_nix_cannot_evaluate_the_flake(self):
+        self.change("a.nix", "{ }\n")
+        executable(self.bin / "nix", "#!/bin/sh\necho 'error: getting Git object'; exit 1\n")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("nixfmt --check a.nix", self.calls())
+
+    def test_nix_fmt_with_neither_nix_nor_nixfmt_is_a_skip(self):
+        self.change("a.nix", "{ }\n")
+        self.no_tool("nix")
+        self.no_tool("nixfmt")
+        result = self.gate()
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^skip nix fmt")
+
+    def test_release_plz_without_tags_is_a_skip(self):
+        git(self.repo, "tag", "-d", "v0.1.0")
+        self.change("release-plz.toml")
+        result = self.gate()
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("git fetch --tags", result.stdout)
+
+    def test_no_merge_base_is_exit_2(self):
+        result = self.gate("--base", "origin/nowhere")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("no merge base with origin/nowhere", result.stderr)
+
+    def test_the_hook_blocks_a_push_it_cannot_check_and_names_the_bypass(self):
+        result = self.gate("--hook", "--base", "origin/nowhere")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("--no-verify", result.stderr)
+
+    def test_a_bad_argument_is_exit_2(self):
+        self.assertEqual(self.gate("--bogus").returncode, 2)
+
+    # -- the hook ------------------------------------------------------------------
+
+    def hook_path(self):
+        return self.repo / ".git" / "hooks" / "pre-push"
+
+    def test_the_hook_is_installed_only_on_request_and_idempotently(self):
+        self.gate()
+        self.assertFalse(self.hook_path().exists())
+        first = self.gate("--install-hook")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertTrue(os.access(self.hook_path(), os.X_OK))
+        again = self.gate("--install-hook")
+        self.assertEqual(again.returncode, 0)
+        self.assertIn("already installed", again.stdout)
+
+    def test_install_leaves_another_hook_alone(self):
+        executable(self.hook_path(), "#!/bin/sh\nexit 0\n")
+        result = self.gate("--install-hook")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.hook_path().read_text(), "#!/bin/sh\nexit 0\n")
+
+    def test_the_installed_hook_runs_the_gate_in_a_worktree_and_blocks_a_bad_push(self):
+        shutil.copy(GATE, self.repo / "scripts" / "pre-push")
+        commit(self.repo, "ci(ci): the gate")
+        self.assertEqual(self.gate("--install-hook").returncode, 0)
+        remote = Path(self.tmp.name) / "remote.git"
+        git(self.repo.parent, "init", "-q", "--bare", str(remote))
+        git(self.repo, "remote", "add", "origin", str(remote))
+        git(self.repo, "push", "-q", "--no-verify", "origin", "main:main")
+        git(self.repo, "fetch", "-q", "origin")
+        tree = Path(self.tmp.name) / "wt"
+        git(self.repo, "worktree", "add", "-q", "-b", "feature", str(tree), "topic")
+        (tree / "README.md").write_text("changed\n")
+        commit(tree, "docs: change")
+        self.plant("check-repo-rules")
+        push = subprocess.run(["git", "-C", str(tree), "push", "-q", "origin", "feature"],
+                              capture_output=True, text=True, env=self.env)
+        self.assertNotEqual(push.returncode, 0, push.stdout + push.stderr)
+        self.assertIn("FAIL repo rules", push.stdout + push.stderr)
+        (self.state / "check-repo-rules.fail").unlink()
+        push = subprocess.run(["git", "-C", str(tree), "push", "-q", "origin", "feature"],
+                              capture_output=True, text=True, env=self.env)
+        self.assertEqual(push.returncode, 0, push.stdout + push.stderr)
+
+    def test_the_hook_passes_a_push_that_only_deletes(self):
+        self.plant("check-repo-rules")
+        line = f"(delete) {'0' * 40} refs/heads/old {'1' * 40}\n"
+        self.assertEqual(self.gate("--hook", stdin=line).returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+
+@unittest.skipUnless(shutil.which("cargo") and shutil.which("rustfmt"),
+                     "the real checks need cargo and rustfmt")
+class PlantedViolations(unittest.TestCase):
+    """Each real check, given a real violation, fails the gate.
+
+    A clone of this repository at HEAD, with this checkout's scripts/ on
+    top, is the base (origin/main); each case commits one violation."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = Path(cls.tmp.name) / "repo"
+        git(ROOT, "clone", "-q", "--shared", str(ROOT), str(cls.repo))
+        shutil.copytree(ROOT / "scripts", cls.repo / "scripts", dirs_exist_ok=True)
+        commit(cls.repo, "chore: base")
+        git(cls.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        cls.base = git(cls.repo, "rev-parse", "HEAD").strip()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        git(self.repo, "reset", "-q", "--hard", self.base)
+        git(self.repo, "clean", "-qfd")
+
+    def edit(self, path, old, new):
+        target = self.repo / path
+        text = target.read_text()
+        self.assertEqual(text.count(old), 1, f"{path} no longer holds {old!r}")
+        target.write_text(text.replace(old, new))
+
+    def gate(self, *args):
+        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY")}
+        return subprocess.run([sys.executable, str(GATE), "--root", str(self.repo), *args],
+                              capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+
+    def assert_fails(self, step, subject, *args):
+        commit(self.repo, subject)
+        result = self.gate(*args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, rf"(?m)^FAIL {step}")
+        return result
+
+    def test_the_clean_base_passes(self):
+        (self.repo / "dev" / "note.md").write_text("A note.\n")
+        commit(self.repo, "docs: a note")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_british_spelling_fails_repo_rules(self):
+        (self.repo / "dev" / "note.md").write_text("The " + "col" + "our of it.\n")
+        self.assert_fails("repo rules", "docs: a note")
+
+    def test_a_title_without_the_changed_crate_fails(self):
+        with (self.repo / "crates" / "scoot-version" / "src" / "lib.rs").open("a") as f:
+            f.write("\n// a comment\n")
+        self.assert_fails("PR title", "fix: no scope")
+
+    def test_an_unformatted_crate_fails_cargo_fmt(self):
+        with (self.repo / "crates" / "scoot-version" / "src" / "lib.rs").open("a") as f:
+            f.write("\nfn   unformatted( ){}\n")
+        self.assert_fails("cargo fmt", "fix(scoot-version): x")
+
+    def test_a_fuzz_crate_dependency_without_its_lock_fails_fuzz_locks(self):
+        self.edit("crates/scootnotify/fuzz/Cargo.toml", 'scootnotify = { path = ".." }\n',
+                  'scootnotify = { path = ".." }\nscoot-version = { path = "../../scoot-version" }\n')
+        self.assert_fails("fuzz locks", "test(scootnotify): x")
+
+    def test_a_dependency_the_classifier_does_not_fan_out_fails_ci_filters(self):
+        self.edit("crates/scoot-look/Cargo.toml", "serde.workspace = true\n",
+                  "serde.workspace = true\nscoot-version.workspace = true\n")
+        self.assert_fails("CI filters", "fix(scoot-look): x")
+
+    def test_a_new_crate_without_a_release_plz_entry_fails(self):
+        if not git(self.repo, "tag", "--list", "v*").strip():
+            self.skipTest("this clone has no v* tags")
+        crate = self.repo / "crates" / "brand-new"
+        (crate / "src").mkdir(parents=True)
+        (crate / "Cargo.toml").write_text(
+            '[package]\nname = "brand-new"\nversion.workspace = true\nedition.workspace = true\n'
+            'license.workspace = true\n')
+        (crate / "src" / "lib.rs").write_text("")
+        self.assert_fails("release-plz crates", "feat(brand-new): x")
+
+    def test_an_unformatted_nix_file_fails_or_is_skipped_never_passed(self):
+        (self.repo / "nix" / "planted.nix").write_text("{a=1;}\n")
+        commit(self.repo, "build(nix): x")
+        result = self.gate()
+        self.assertIn(result.returncode, (1, 3), result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^(FAIL|skip) nix fmt")
+
+
+if __name__ == "__main__":
+    unittest.main()
