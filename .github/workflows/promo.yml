@@ -1,0 +1,87 @@
+# The promo screenshots and clips, shot inside a NixOS VM built from this
+# flake (`nix run .#promo`, nix/promo.nix), so fastfetch shows the NixOS it
+# runs on. How to run it and what comes out: dev/promo-shots.md.
+#
+# By hand only: a run boots a VM and records for minutes, and nothing needs
+# one per change. `nix flake check` (ci.yml's nix-check job) evaluates the
+# VM, and ci.yml's promo job tests the scripts, so neither rots between runs.
+#
+# Publishes nothing: the output is this run's artifact, and the job can only
+# read the repository.
+
+name: promo shots (NixOS VM)
+
+on:
+  workflow_dispatch:
+    inputs:
+      look:
+        description: The look to shoot
+        type: choice
+        options: [both, afterglow, linen]
+        default: both
+      mode:
+        description: What to make
+        type: choice
+        options: [all, stills, clips]
+        default: all
+      commit:
+        description: The commit whose history the apps show (empty for the ref's own)
+        type: string
+        default: ''
+  # TEMPORARY, to prove the workflow before it is on main.
+  push:
+    branches: [factory/YAC-1235-promo-on-nixos]
+
+permissions:
+  contents: read
+
+jobs:
+  shoot:
+    name: shoot ${{ matrix.look }}
+    strategy:
+      fail-fast: false
+      matrix:
+        look: ${{ fromJSON(inputs.look == 'afterglow' && '["afterglow"]' || inputs.look == 'linen' && '["linen"]' || '["afterglow","linen"]') }}
+    # x86_64, whose hosted runners have KVM; the arm ones do not.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # All of it, so `commit` can name any commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Also makes /dev/kvm usable by this user.
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      # Pull only: main's binaries are already built.
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      - name: Build the VM
+        run: nix build .#promo --out-link result-promo
+
+      - name: Shoot
+        env:
+          LOOK: ${{ matrix.look }}
+          MODE: ${{ inputs.mode || 'all' }}
+          PROMO_COMMIT: ${{ inputs.commit }}
+        run: |
+          ./result-promo/bin/scoot-promo "$MODE" "$LOOK" "$RUNNER_TEMP/promo"
+
+      - name: How many fresh frames each clip caught
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP"/promo/*/latest/clips/capture.txt || echo "no clips"
+
+      # A failed run's partial set too: its logs say why. The sets are dot
+      # directories then, and hold dot-file markers.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: promo-${{ matrix.look }}
+          path: ${{ runner.temp }}/promo/${{ matrix.look }}/runs/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error

@@ -324,10 +324,12 @@ jobs:
   #   scripts/bump-downstream, scripts/test_bump_downstream.py
   #                                        -> nothing here: release.yml's
   #                                           lint job owns them.
-  #   scripts/promo-shots.sh,
-  #   scripts/test_promo_shots.py          -> promo=true (promo job: the
-  #                                           script's tests, with ffmpeg,
+  #   scripts/promo-shots.sh, scripts/promo-nixos.sh, their tests and
+  #   .github/workflows/promo.yml          -> promo=true (promo job: the
+  #                                           scripts' tests, with ffmpeg,
   #                                           and shellcheck).
+  #   scripts/promo-packages               -> promo, and scoot: nix/promo.nix
+  #                                           reads it in `nix flake check`.
   #   packaging/deb/*                        -> nothing here: the Debian
   #                                           container workflow
   #                                           (deb.yml) owns those files,
@@ -535,10 +537,17 @@ jobs:
                 docs/examples/look-targets/*)
                   scoot=true ;;
                 *.md | docs/* | dev/*) ;;
-                # The promo scripts and their tests: the promo job tests and
-                # shellchecks them; nothing builds from them.
-                scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py)
+                # The promo scripts and their tests, and the manual workflow
+                # that shoots in a NixOS VM: the promo job tests and
+                # shellchecks them; nothing CI builds comes from them.
+                scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/promo-nixos.sh | scripts/test_promo_nixos.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py | .github/workflows/promo.yml)
                   promo=true ;;
+                # The promo packages: promo-shots.sh reads the list, and so
+                # does nix/promo.nix, which the `nix-check` job's
+                # `nix flake check` evaluates.
+                scripts/promo-packages)
+                  promo=true
+                  scoot=true ;;
                 # The ring sweeps scoot-look's app_color tests and the
                 # design lab's tests read, and the from-image cases
                 # scoot-look's tests/from_image.rs and the lab's twin read:
@@ -1169,7 +1178,8 @@ jobs:
 
   # The promo script (scripts/promo-shots.sh): a real run needs nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
-  # process-list check are seconds of python. The same job tests
+  # process-list check are seconds of python. So are the tests of
+  # scripts/promo-nixos.sh, which runs it in a NixOS VM (promo.yml, by hand). The same job tests
   # scripts/promo-site-assets.sh (the homepage tour and the README's
   # poster, from a promo set) and the tour assets committed from it. The stitch tests need
   # ffmpeg, which the runner image lacks, so this job installs it and
@@ -1192,8 +1202,9 @@ jobs:
           PROMO_TESTS_NEED_FFMPEG: "1"
         run: |
           python3 scripts/test_promo_shots.py
+          python3 scripts/test_promo_nixos.py
           python3 scripts/test_promo_site_assets.py
-          shellcheck scripts/promo-shots.sh scripts/promo-site-assets.sh
+          shellcheck scripts/promo-shots.sh scripts/promo-nixos.sh scripts/promo-site-assets.sh
 
   # The session launcher harness (scripts/scoot-session-test.sh): the proof
   # that the greeter-started session orders the display import before

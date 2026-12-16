@@ -32,8 +32,12 @@
 #   SIZES      which sizes `stills` shoots, space-separated (default: all
 #              three)
 #   CLIP_SIZE  the size `clips` records at (default 1080p)
-#   NIXPKGS    the nixpkgs the apps, fonts and tools come from (default: the
-#              rev flake.nix pins, as a shallow git+https ref)
+#   NIXPKGS    the nixpkgs the apps, fonts and tools (scripts/promo-packages)
+#              come from (default: the rev flake.nix pins, as a shallow
+#              git+https ref)
+#   PROMO_APPS the same packages already built, as space-separated store
+#              paths: nothing is fetched and nix is not needed. The NixOS VM
+#              (nix/promo.nix) sets it
 #   SETTLE     seconds to let a new window's app draw before waiting for the
 #              screen to go quiet (default 2)
 #   PROMO_COMMIT  the commit whose last eight commits the apps show
@@ -78,6 +82,40 @@ check_cmdlines() {
       esac
     done
   done
+}
+
+# fastfetch_config LOOK OS_RELEASE: fastfetch's config for the hero. It shows
+# only what the session is (compositor, look, terminal, font, shell,
+# display). On NixOS (by that os-release file's ID) it also shows the distro,
+# with fastfetch's own NixOS logo and OS line. On any other host the distro
+# only describes the machine the script ran on, not scoot, so a scoot
+# wordmark stands in for the logo. Kernel, CPU, memory and uptime stay out
+# everywhere.
+fastfetch_config() {
+  local id logo os=""
+  id=$(sed -n 's/^ID=//p' "$2" 2>/dev/null | tr -d "\"'") || true # none to read: not NixOS
+  if [ "$id" = nixos ]; then
+    logo='"type": "builtin", "source": "nixos"' os='"os", '
+  else
+    # shellcheck disable=SC2016 # $1 is fastfetch's first logo color
+    logo='"type": "data",
+    "source": "$1███████ ███████ ███████ ███████ ████████\n$1██      ██      ██   ██ ██   ██    ██\n$1███████ ██      ██   ██ ██   ██    ██\n$1     ██ ██      ██   ██ ██   ██    ██\n$1███████ ███████ ███████ ███████    ██",
+    "color": { "1": "magenta" }'
+  fi
+  cat <<EOF
+{
+  "logo": {
+    $logo,
+    "padding": { "top": 1, "left": 1, "right": 4 }
+  },
+  "display": { "separator": "  " },
+  "modules": [
+    "title", "separator", $os"wm",
+    { "type": "custom", "key": "Look", "format": "$1" },
+    "terminal", "terminalfont", "shell", "display", "break", "colors"
+  ]
+}
+EOF
 }
 
 # --- Sets: every run writes a fresh one. ---
@@ -263,6 +301,9 @@ look_name() {
 # `promo-shots.sh --merge-config USER SCALE EXTRA` prints merge_config's
 # result, for tests.
 if [ "${1:-}" = --merge-config ]; then merge_config "${2:?}" "${3:?}" "${4:-}"; exit $?; fi
+# `promo-shots.sh --fastfetch-config LOOK OS_RELEASE` prints
+# fastfetch_config's result, for tests.
+if [ "${1:-}" = --fastfetch-config ]; then fastfetch_config "${2:?}" "${3:?}"; exit $?; fi
 # `promo-shots.sh --stitch-plan DIR` prints the tour's clips found in DIR.
 # `--stitch DIR` joins them: into DIR itself for a clips dir, or, for a look
 # dir (OUT/LOOK), into a new set from the newest copy of each clip.
@@ -379,17 +420,21 @@ if [ -z "${PROMO_STAGE:-}" ]; then
     COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$PROMO_COMMIT^{commit}") ||
       die "PROMO_COMMIT '$PROMO_COMMIT' is not a commit in $REPO"
   fi
-  command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
-  REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
-  [ -n "$REV" ] || die "could not read the nixpkgs rev from flake.nix"
-  NIXPKGS=${NIXPKGS:-"git+https://github.com/NixOS/nixpkgs?rev=$REV&shallow=1"}
-  PKGS="foot fastfetch btop helix yazi lazygit git bashInteractive file dbus systemdMinimal jq
-    iproute2 coreutils findutils gawk procps util-linux inter jetbrains-mono nerd-fonts.symbols-only linux-pam
-    wtype ffmpeg"
-  args=()
-  for p in $PKGS; do args+=("$NIXPKGS#$p"); done
-  echo "promo-shots: fetching apps, fonts and tools from $NIXPKGS"
-  STORE=$(nix build --no-link --print-out-paths "${args[@]}") || die "nix build of the apps failed"
+  if [ -n "${PROMO_APPS:-}" ]; then
+    for path in $PROMO_APPS; do [ -d "$path" ] || die "PROMO_APPS names $path, which is not a directory"; done
+    STORE=$PROMO_APPS
+  else
+    command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
+    REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
+    [ -n "$REV" ] || die "could not read the nixpkgs rev from flake.nix"
+    NIXPKGS=${NIXPKGS:-"git+https://github.com/NixOS/nixpkgs?rev=$REV&shallow=1"}
+    args=()
+    while IFS= read -r p; do
+      case "$p" in "" | "#"*) ;; *) args+=("$NIXPKGS#$p") ;; esac
+    done <"$REPO/scripts/promo-packages"
+    echo "promo-shots: fetching apps, fonts and tools from $NIXPKGS"
+    STORE=$(nix build --no-link --print-out-paths "${args[@]}") || die "nix build of the apps failed"
+  fi
   TOOLS="" FONTS="" DATA="" PAM=""
   for path in $STORE; do
     [ -d "$path/bin" ] && TOOLS="$TOOLS:$path/bin"
@@ -499,7 +544,8 @@ UNLOCK=""
 if [ -n "$PROMO_PAM" ] && [ -d /etc/pam.d ]; then
   mkdir -p "$S/pam.d"
   # shellcheck disable=SC2016 # the $(...) belongs to the written script
-  printf '#!/bin/sh\n[ "$(head -c 64 | tr -d "\\000\\n")" = scoot ]\n' >"$S/pam-check"
+  # With its own PATH: pam_exec passes none, and NixOS's sh then finds no tools.
+  printf '#!/bin/sh\nPATH="%s"\n[ "$(head -c 64 | tr -d "\\000\\n")" = scoot ]\n' "$PROMO_TOOLS" >"$S/pam-check"
   chmod 755 "$S/pam-check"
   printf 'auth required %s/pam_exec.so expose_authtok quiet %s\naccount required %s/pam_permit.so\n' \
     "$PROMO_PAM" "$S/pam-check" "$PROMO_PAM" >"$S/pam.d/scootlock"
@@ -649,26 +695,7 @@ git:
   autoFetch: false
   autoRefresh: false
 EOF
-# fastfetch: a scoot wordmark for a logo, and only what this session is
-# (compositor, look, terminal, font, shell, display). The host's distro,
-# kernel, CPU, memory and uptime stay out: they describe the machine the
-# script ran on, not scoot.
-cat >"$XDG_CONFIG_HOME/fastfetch/config.jsonc" <<EOF
-{
-  "logo": {
-    "type": "data",
-    "source": "\$1███████ ███████ ███████ ███████ ████████\n\$1██      ██      ██   ██ ██   ██    ██\n\$1███████ ██      ██   ██ ██   ██    ██\n\$1     ██ ██      ██   ██ ██   ██    ██\n\$1███████ ███████ ███████ ███████    ██",
-    "color": { "1": "magenta" },
-    "padding": { "top": 1, "left": 1, "right": 4 }
-  },
-  "display": { "separator": "  " },
-  "modules": [
-    "title", "separator", "wm",
-    { "type": "custom", "key": "Look", "format": "$LOOK" },
-    "terminal", "terminalfont", "shell", "display", "break", "colors"
-  ]
-}
-EOF
+fastfetch_config "$LOOK" /etc/os-release >"$XDG_CONFIG_HOME/fastfetch/config.jsonc"
 # A prompt in the terminal palette, `$` whatever the uid inside. PROMO_RUN
 # is the command line the terminal starts with.
 cat >"$S/bashrc" <<'EOF'

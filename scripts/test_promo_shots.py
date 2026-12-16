@@ -12,6 +12,7 @@ so nothing is built, fetched or launched. The full run (namespaces, apps,
 captures) needs nix and a few minutes; dev/promo-shots.md covers it.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -141,6 +142,69 @@ class PromoShotsRefusals(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("needs nix", result.stderr)
         self.assertFalse(out.exists(), "nothing is written before the checks pass")
+
+    def test_prebuilt_apps_stand_in_for_nix_and_only_for_nix(self):
+        # PROMO_APPS set or not, nix there or not. The stub nix records its
+        # arguments and fails, so a run that reaches it stops there; one that
+        # skips it stops at the stub unshare.
+        calls = self.tmp / "calls"
+        bins = {"nix": f'#!/bin/sh\necho "$@" >"{calls}"\nexit 1\n', "unshare": "#!/bin/sh\necho reached-session >&2\nexit 1\n"}
+        for tool in ("date", "mktemp", "chmod", "rm"):
+            (self.path / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin") or shutil.which(tool))
+        (self.path / "unshare").write_text(bins["unshare"])
+        (self.path / "unshare").chmod(0o755)
+        apps = self.tmp / "app"
+        apps.mkdir()
+        for given in (True, False):
+            for nix in (True, False):
+                with self.subTest(apps=given, nix=nix):
+                    calls.unlink(missing_ok=True)
+                    (self.path / "nix").unlink(missing_ok=True)
+                    if nix:
+                        (self.path / "nix").write_text(bins["nix"])
+                        (self.path / "nix").chmod(0o755)
+                    env = {"PROMO_APPS": f"{apps} {apps}"} if given else {}
+                    result = self.run_script("stills", "afterglow", str(self.tmp / f"out-{given}-{nix}"),
+                                             TMPDIR=str(self.tmp), **env)
+                    self.assertEqual("reached-session" in result.stderr, given, result.stderr)
+                    self.assertEqual(calls.exists(), nix and not given)
+                    self.assertEqual("needs nix" in result.stderr, not nix and not given)
+
+    def test_nix_builds_every_listed_package(self):
+        calls = self.tmp / "calls"
+        (self.path / "nix").write_text(f'#!/bin/sh\necho "$@" >"{calls}"\nexit 1\n')
+        (self.path / "nix").chmod(0o755)
+        self.run_script("stills", "afterglow", str(self.tmp / "out"), NIXPKGS="pinned")
+        listed = [line for line in (SCRIPT.parent / "promo-packages").read_text().splitlines()
+                  if line and not line.startswith("#")]
+        self.assertIn("fastfetch", listed)
+        self.assertEqual([a for a in calls.read_text().split() if a.startswith("pinned#")],
+                         [f"pinned#{name}" for name in listed])
+
+    def test_a_missing_prebuilt_app_is_named(self):
+        result = self.run_script("stills", "afterglow", str(self.tmp / "out"), PROMO_APPS="/nowhere/foot")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PROMO_APPS names /nowhere/foot", result.stderr)
+
+    def test_fastfetch_shows_the_distro_only_where_it_is_nixos(self):
+        for text, nixos in (('NAME=NixOS\nID=nixos\n', True), ('ID="nixos"\n', True),
+                            ("ID=ubuntu\nID_LIKE=debian\n", False), ("ID=other\nID_LIKE=nixos\n", False),
+                            ("VARIANT_ID=nixos\n", False), (None, False)):
+            with self.subTest(os_release=text):
+                release = self.tmp / "os-release"
+                release.unlink(missing_ok=True)
+                if text is not None:
+                    release.write_text(text)
+                result = subprocess.run(["bash", str(SCRIPT), "--fastfetch-config", "linen", str(release)],
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                config = json.loads(result.stdout)
+                self.assertEqual("os" in config["modules"], nixos)
+                self.assertEqual(config["logo"].get("source") == "nixos", nixos)
+                self.assertEqual(config["logo"]["type"], "builtin" if nixos else "data")
+                self.assertIn({"type": "custom", "key": "Look", "format": "linen"}, config["modules"])
+                for private in ("host", "kernel", "cpu", "memory", "uptime"):
+                    self.assertNotIn(private, config["modules"])
 
     def test_a_look_dir_the_script_did_not_make_is_refused_and_left_alone(self):
         out = self.tmp / "out"
