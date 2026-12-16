@@ -1067,9 +1067,9 @@ jobs:
   # The repository's mechanical rules (scripts/check-repo-rules, which
   # lists them): spelling, no names after issue numbers, one nixpkgs pin,
   # ci-ok's needs, the pnpm deps pins' lockfile records, and more. A few
-  # seconds of python with no build, so it runs on every change. The fuzz lockfile check is here too: a stale
-  # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
-  # `cargo fetch --locked`. It resolves with the runner image's cargo and
+  # seconds of python with no build, so it runs on every change. The fuzz
+  # lockfile check is here too: a stale `crates/*/fuzz/Cargo.lock` fails in
+  # seconds instead of at the fuzz step's `cargo fetch --locked`. It resolves with the runner image's cargo and
   # builds nothing. So are the tests of scripts/pre-push, the local gate
   # that runs these checks before a push, of packaging.yml's advisory
   # tracking-issue script, which calls no network, and of
@@ -1097,9 +1097,9 @@ jobs:
         run: python3 scripts/test_clippy_features.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
-  # must use a commit type from scripts/check-pr-title and name every crate whose
-  # non-test code changes (scripts/check-pr-title). The same job refuses a
-  # skip-CI instruction in the PR's title, body or commits. On a PR it checks the
+  # must use an allowed commit type and name every crate whose non-test code
+  # changes (scripts/check-pr-title). The same job refuses a skip-CI
+  # instruction in the PR's title, body or commits. On a PR it checks the
   # PR's current title; in the merge queue, the subject of the queued
   # commit itself, which is what lands, so a retitle after the last push
   # is still caught. Seconds of python and no build, like repo-rules, so it
