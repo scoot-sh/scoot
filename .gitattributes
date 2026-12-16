@@ -1,0 +1,4 @@
+# Union merge: both sides' added lines are kept, with no conflict. Only for a
+# file where every line that changes is a whole entry, so any union is still
+# valid, and where a test catches what union can get wrong (a line twice).
+lab/src/fidelity/gap-ids.ts merge=union

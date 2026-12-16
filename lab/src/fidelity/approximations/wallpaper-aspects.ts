@@ -1,0 +1,6 @@
+import type { LabApproximation } from "../types"
+
+export default {
+  id: "wallpaper-aspects",
+  what: "A look whose [wallpaper] sets aspects (afterglow and linen: 16:9, 16:10, 21:9, 9:16) ships a file per extra shape beside its image (wallpaper.21x9.webp; a variant's beside its own, wallpaper.<variant>.21x9.webp), for those two photo looks cropped from the credited original; scootbg shows each output the file nearest its own shape, and the lab's desktop shows the file nearest the chosen output (1920x1080, 1280x800, 2560x1080), each cover-scaled, so the picture is lab == native at those sizes. What differs: the lab offers no portrait output, so a 9:16 file is shown natively only (and left out of the lab bundle); the lab desktop picks among the base image's aspect files, not a variant's; and a look with no aspects is its one file cover-cropped on both sides. The lab's export bakes no aspect files, so a look whose wallpaper it renders exports without aspects (its one file at the lab output's shape, cover-cropped elsewhere), whatever the scene's outputs.aspects lists. A scene cannot yet change its composition per aspect (no when.aspect): each aspect is the same scene drawn at that size, a terrain keeping its vertical field of view (or, with outputs.fit \"horizontal\", the 16:9 frame's horizontal one).",
+} satisfies LabApproximation

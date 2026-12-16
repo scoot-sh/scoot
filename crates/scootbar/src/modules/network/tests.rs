@@ -459,13 +459,28 @@ fn record_menu(tag: &str) -> (Vec<String>, std::path::PathBuf, std::path::PathBu
 /// The wait ends when the file lands, however long the scheduler held the
 /// child; it fails past [`CHILD_PATIENCE`] only if it never does.
 fn wait_file(file: &std::path::Path, want: &str) {
-    if let Err(why) = wait_file_within(file, want, CHILD_PATIENCE) {
+    wait_file_by(file, want, std::time::Instant::now() + CHILD_PATIENCE);
+}
+
+/// [`wait_file`] against a deadline a test's waits share, so several of
+/// them cannot add up past the test runner's limit.
+fn wait_file_by(file: &std::path::Path, want: &str, deadline: std::time::Instant) {
+    if let Err(why) = wait_file_until(file, want, deadline) {
         panic!("{why}");
     }
 }
 
 /// [`wait_file`] with its patience given, for the tests that pin it.
 fn wait_file_within(file: &std::path::Path, want: &str, patience: Duration) -> Result<(), String> {
+    wait_file_until(file, want, std::time::Instant::now() + patience)
+}
+
+/// [`wait_file`] up to `deadline`, the error naming the file.
+fn wait_file_until(
+    file: &std::path::Path,
+    want: &str,
+    deadline: std::time::Instant,
+) -> Result<(), String> {
     let start = std::time::Instant::now();
     loop {
         match std::fs::read_to_string(file) {
@@ -480,10 +495,11 @@ fn wait_file_within(file: &std::path::Path, want: &str, patience: Duration) -> R
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("{}: {e}", file.display())),
         }
-        if start.elapsed() > patience {
+        if std::time::Instant::now() > deadline {
             return Err(format!(
-                "the child never wrote {} in {patience:?}",
-                file.display()
+                "the child never wrote {} in {:?}",
+                file.display(),
+                start.elapsed()
             ));
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -514,6 +530,27 @@ fn a_recording_satisfies_one_wait_only() {
 }
 
 #[test]
+fn a_wait_past_its_shared_deadline_fails_naming_the_file() {
+    // A test's waits share one deadline: once it has passed, the next
+    // wait fails at once, naming the file, instead of starting a fresh
+    // patience of its own.
+    let (_, dir, file) = record_menu("deadline");
+    let deadline = std::time::Instant::now();
+    let start = std::time::Instant::now();
+    let why = wait_file_until(&file, "Wimbly\n", deadline)
+        .expect_err("no child wrote the file, yet the wait passed");
+    assert!(
+        start.elapsed() < CHILD_PATIENCE / 2,
+        "the wait outlived its deadline"
+    );
+    assert!(
+        why.contains(&file.display().to_string()),
+        "the timeout does not name the file: {why}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn a_recording_still_being_written_is_not_read() {
     // The child has its first bytes and waits for the rest: nothing is
     // read until it has written them all.
@@ -527,9 +564,18 @@ fn a_recording_still_being_written_is_not_read() {
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(b"Alp").unwrap();
     stdin.flush().unwrap();
-    // Time for cat to copy the first bytes. A stalled cat only makes
-    // this pass for the wrong reason, never fail.
-    std::thread::sleep(Duration::from_millis(300));
+    // The first bytes are in the child's part file, so the check below
+    // runs against a write in progress, however slow the child.
+    let part = part_of(&file);
+    let start = std::time::Instant::now();
+    while std::fs::read(&part).unwrap_or_default() != b"Alp" {
+        assert!(
+            start.elapsed() < CHILD_PATIENCE,
+            "the child never wrote its first bytes to {}",
+            part.display()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(
         wait_file_within(&file, "Alp", Duration::from_millis(100)).is_err(),
         "a partial write was read"
@@ -1238,8 +1284,11 @@ fn the_menu_is_fed_the_scan_and_reaped() {
     let output = crate::modules::OutputView { name: None };
     assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
     assert_eq!(harness.source_count(), 4);
+    wait_file(&file, "Wimbly\n");
     // A second click replaces it (ending the first if it still runs, or
-    // reaping it): still one menu source, and the list fed twice over.
+    // reaping it): still one menu source, and the second menu is fed the
+    // list too. The first wait took the first menu's file, so this one
+    // passes only on the second's.
     assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
     assert_eq!(harness.source_count(), 4);
     wait_file(&file, "Wimbly\n");
@@ -2206,16 +2255,32 @@ mod popup_list {
         let _ = fake.sent();
     }
 
+    /// One deadline for every wait in a test with more than three: the waits
+    /// share it, so a lost child fails with the wait's own message naming its
+    /// file, well inside nextest's 120 s terminate-after, instead of a bare
+    /// TIMEOUT once several [`CHILD_PATIENCE`] waits add up past it.
+    const TEST_PATIENCE: Duration = Duration::from_secs(90);
+
     /// Whether `pid` names a live process: the tests' way to prove a
     /// replaced or dropped child is really gone (reaped, not a zombie).
     fn alive(pid: u32) -> bool {
         std::path::Path::new(&format!("/proc/{pid}")).exists()
     }
 
-    /// The pids `command` recorded so far, waiting up to
-    /// [`CHILD_PATIENCE`] for `want`: a spawn writes its pidfile at once,
-    /// but the test never assumes when the scheduler runs it.
+    /// The pids `command` recorded, waiting up to [`CHILD_PATIENCE`] for
+    /// `want` of them: a spawn writes its pidfile at once, but the test
+    /// never assumes when the scheduler runs it. Fails naming the pid
+    /// file if they never come.
     fn wait_pids(pids: &std::path::Path, want: usize) -> Vec<u32> {
+        wait_pids_within(pids, want, CHILD_PATIENCE).unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// [`wait_pids`] with its patience given, for the tests that pin it.
+    fn wait_pids_within(
+        pids: &std::path::Path,
+        want: usize,
+        patience: Duration,
+    ) -> Result<Vec<u32>, String> {
         let start = std::time::Instant::now();
         loop {
             let found = std::fs::read_to_string(pids)
@@ -2223,11 +2288,36 @@ mod popup_list {
                 .lines()
                 .filter_map(|line| line.trim().parse::<u32>().ok())
                 .collect::<Vec<_>>();
-            if found.len() >= want || start.elapsed() > CHILD_PATIENCE {
-                return found;
+            if found.len() >= want {
+                return Ok(found);
+            }
+            if start.elapsed() > patience {
+                return Err(format!(
+                    "{} held {} pids, not {want}, after {patience:?}",
+                    pids.display(),
+                    found.len()
+                ));
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn a_pid_wait_that_runs_out_names_the_pid_file() {
+        let dir = tempdir("pid-wait");
+        let pids = dir.join("pids");
+        std::fs::write(&pids, "4242\n").unwrap();
+        assert_eq!(
+            wait_pids_within(&pids, 1, Duration::from_millis(100)),
+            Ok(vec![4242])
+        );
+        let why = wait_pids_within(&pids, 2, Duration::from_millis(100))
+            .expect_err("a second pid never came, yet the wait passed");
+        assert!(
+            why.contains(&pids.display().to_string()),
+            "the timeout does not name the pid file: {why}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// A command that records its pid in `pids` and never exits: the
@@ -2325,6 +2415,7 @@ mod popup_list {
             menu_command: command,
             ..Settings::default()
         };
+        let deadline = std::time::Instant::now() + TEST_PATIENCE;
         let (mut harness, fake) = Fake::start(&settings);
         wifi(&fake, b"Wimbly", -50);
         assert_eq!(drive(&mut harness), Update::Changed);
@@ -2350,7 +2441,7 @@ mod popup_list {
         let output = crate::modules::OutputView { name: None };
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
-        wait_file(&file, "Wimbly\n");
+        wait_file_by(&file, "Wimbly\n", deadline);
         let (_, genl) = fake.sent();
         let d1 = request_seq(
             &genl,
@@ -2360,20 +2451,20 @@ mod popup_list {
         assert_eq!(drive(&mut harness), Update::Changed);
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
-        wait_file(&file, "Alpha\n");
+        wait_file_by(&file, "Alpha\n", deadline);
         // D1 page P2 arrives late: it appends, it must not clear P1.
         fake.genl(&fake::scan(&[(b"Beta", -7000, false)]));
         let _ = drive(&mut harness);
         // Menu 3 proves the list: P1 and P2, not P2 alone.
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
-        wait_file(&file, "Alpha\nBeta\n");
+        wait_file_by(&file, "Alpha\nBeta\n", deadline);
         // D1's terminator ends it; the list stands for D2's refill.
         fake.genl(&fake::done_seq(d1));
         assert_eq!(drive(&mut harness), Update::Unchanged);
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
-        wait_file(&file, "Alpha\nBeta\n");
+        wait_file_by(&file, "Alpha\nBeta\n", deadline);
         // D2 refills: its first page resets, nothing doubles.
         let (_, genl) = fake.sent();
         fake.genl(&fake::station(-50));
@@ -2395,7 +2486,7 @@ mod popup_list {
         assert_eq!(drive(&mut harness), Update::Unchanged);
         assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
         let _ = drive(&mut harness);
-        wait_file(&file, "Alpha\nBeta\n");
+        wait_file_by(&file, "Alpha\nBeta\n", deadline);
         std::fs::remove_dir_all(&dir).ok();
         let _ = fake.sent();
     }
