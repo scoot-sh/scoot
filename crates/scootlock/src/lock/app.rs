@@ -63,6 +63,9 @@ pub mod exit {
 /// How long a half-typed password stays in the field with no key.
 pub const IDLE_CLEAR: std::time::Duration = std::time::Duration::from_secs(10);
 
+#[cfg(test)]
+mod idle_tests;
+
 /// Where the lock stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {

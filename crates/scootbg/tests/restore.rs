@@ -116,8 +116,7 @@ fn write_png(path: &Path, rgb: [u8; 3]) {
 
 /// `set` a color and an image, stop the daemon, start it again: the same
 /// wallpaper, by screenshot, with nothing on stderr. Once through `kill`,
-/// once through SIGTERM (the file is written in the background: waited
-/// for here, then the daemon killed where it stands).
+/// once through SIGTERM. A save still under way then is `tests/stop.rs`'s.
 #[test]
 fn a_set_survives_a_restart() {
     let Some(session) = Session::start("rs-again") else {

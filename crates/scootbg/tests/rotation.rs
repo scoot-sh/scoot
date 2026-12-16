@@ -99,6 +99,58 @@ fn kill(session: &Session, daemon: &mut std::process::Child) {
     assert!(common::wait_exit(daemon).success());
 }
 
+/// The files of a slideshow's directory in the order the daemon opens them
+/// (inotify), which it does once for each step it draws. The kernel queues
+/// every open, so none is missed however late the test looks; the state
+/// file is no such record, as a save that spans an even number of steps
+/// over two files names the same one every time.
+struct Steps {
+    watch: std::os::fd::OwnedFd,
+    /// Opened and not yet waited for, oldest first.
+    opened: std::collections::VecDeque<String>,
+}
+
+impl Steps {
+    /// Watches `dir` from now on. Closes are watched too: without one
+    /// between them, two opens of a file unread in a row merge into one.
+    fn watch(dir: &Path) -> Self {
+        use rustix::fs::inotify::{CreateFlags, WatchFlags, add_watch, init};
+        let watch = init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+        add_watch(&watch, dir, WatchFlags::OPEN | WatchFlags::CLOSE_NOWRITE).unwrap();
+        Self {
+            watch,
+            opened: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// Waits for `file` to be opened after every open waited for so far.
+    fn wait(&mut self, what: &str, file: &str) {
+        use rustix::fs::inotify::{ReadFlags, Reader};
+        let name = Path::new(file).file_name().unwrap().to_str().unwrap();
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            while let Some(opened) = self.opened.pop_front() {
+                if opened == name {
+                    return;
+                }
+            }
+            let mut buf = [std::mem::MaybeUninit::uninit(); 4096];
+            let mut reader = Reader::new(&self.watch, &mut buf);
+            while let Ok(event) = reader.next() {
+                if event.events().contains(ReadFlags::OPEN)
+                    && let Some(opened) = event.file_name()
+                {
+                    self.opened.push_back(opened.to_str().unwrap().to_owned());
+                }
+            }
+            if self.opened.is_empty() {
+                assert!(Instant::now() < deadline, "{what}: never opened {name}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+}
+
 /// Voluntary plus involuntary context switches of a process.
 fn switches(pid: u32) -> u64 {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
@@ -299,11 +351,10 @@ fn no_slideshow_means_no_wakeups() {
 /// construction of the one path steps share with single `set`s) and the
 /// daemon settles back to no wakeups.
 ///
-/// Stepping is proven through the state file, not pixels: each step
-/// records its file synchronously on the loop, while pixels wait on the
-/// decode worker and a transition finish waits on frames, both of which a
-/// loaded box delays past the 1 s debug steps (the same reason the busy
-/// test reads the state file). Both files decode, so no step can fail and
+/// Stepping is proven by the files the daemon opens ([`Steps`]), not by
+/// pixels or the state file: a transition's finish waits on frames, which
+/// a loaded box delays past the 1 s debug steps, and a save keeps only the
+/// newest step. Both files decode, so no step can fail and
 /// poison the `set`'s wait the way a failing step can under contention;
 /// the undecodable-file interplay lives in the first-file test instead.
 #[test]
@@ -315,6 +366,7 @@ fn a_slideshow_step_animates_through_its_transition() {
     configured(&session, 1);
     let dir = session.runtime_dir().join("wallpapers");
     let (red, blue) = two_images(&dir);
+    let mut steps = Steps::watch(&dir);
 
     ok(
         &session,
@@ -341,24 +393,12 @@ fn a_slideshow_step_animates_through_its_transition() {
     // file's own fade ends before `set` returns, so any fade seen is a step's, and
     // starting one needs only the step's pixels, so a loaded box still shows it.
     session.query_until("the step animates", |o| o[0]["transition"] == json!("fade"));
-    let state_file = session.state_home.join("scootbg").join("default");
-    for (what, needle) in [
-        ("the rotation steps", blue.clone()),
-        ("the rotation cycles", red.clone()),
-        ("the rotation steps again", blue.clone()),
+    for (what, file) in [
+        ("the rotation steps", &blue),
+        ("the rotation cycles", &red),
+        ("the rotation steps again", &blue),
     ] {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            let text = std::fs::read_to_string(&state_file).unwrap_or_default();
-            if text.contains(&needle) {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{what}: never recorded {needle}; state: {text}"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        steps.wait(what, file);
     }
     session.query_until("a later step animates too", |o| {
         o[0]["transition"] == json!("fade")
@@ -388,9 +428,8 @@ fn a_slideshow_step_animates_through_its_transition() {
 /// says so (rather than "nothing was changed"), `query` reports the new
 /// directory, and the show advances past the bad file at the next step.
 /// The bad file fails only its own turn: later steps still animate through
-/// the request's transition, proven the same state-file way as the
-/// transition test (a loaded box delays pixels and finishes past the
-/// 1 s steps).
+/// the request's transition, proven by the files opened as in the
+/// transition test.
 #[test]
 fn a_slideshow_with_an_undecodable_first_file_starts_and_advances() {
     let Some(session) = Session::start_sized("rotation-first-bad", SMALL, SMALL) else {
@@ -412,10 +451,13 @@ fn a_slideshow_with_an_undecodable_first_file_starts_and_advances() {
 
     let other = session.runtime_dir().join("elsewhere");
     std::fs::create_dir_all(&other).unwrap();
-    std::fs::write(other.join("00-bad.txt"), b"not an image").unwrap();
+    let bad = other.join("00-bad.txt");
+    std::fs::write(&bad, b"not an image").unwrap();
+    let bad = path_str(&bad).to_owned();
     let good = other.join("01-good.png");
     write_png(&good, 64, 64, [0, 0, 255]);
     let good = path_str(&good).to_owned();
+    let mut steps = Steps::watch(&other);
 
     // The trial itself is the bad file, so it fails fast and deterministically,
     // however loaded the box is: no step can overtake it.
@@ -442,30 +484,15 @@ fn a_slideshow_with_an_undecodable_first_file_starts_and_advances() {
         "the slideshow started"
     );
     // ... and the steps keep firing past the file that cannot be shown:
-    // the recorded choice moves on to the good file, the bad one again at
-    // its turn, then cycles. (The failed trial records nothing, and the
+    // the show moves on to the good file, the bad one again at its turn,
+    // then cycles. (The failed trial records nothing, and the
     // bad step's pixels never come, so no animation starts for either.)
-    let state_file = session.state_home.join("scootbg").join("default");
-    for (what, needle) in [
-        (
-            "the slideshow advances past its bad first file",
-            good.clone(),
-        ),
-        ("the bad file fails only its own turn", "00-bad".to_owned()),
-        ("the slideshow cycles past it", good.clone()),
+    for (what, file) in [
+        ("the slideshow advances past its bad first file", &good),
+        ("the bad file fails only its own turn", &bad),
+        ("the slideshow cycles past it", &good),
     ] {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            let text = std::fs::read_to_string(&state_file).unwrap_or_default();
-            if text.contains(&needle) {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{what}: never recorded {needle}; state: {text}"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        steps.wait(what, file);
     }
     // ... and a good step animates: the failed steps wedged nothing.
     session.query_until("a step past the failure animates", |o| {
@@ -501,7 +528,11 @@ fn a_refused_second_slideshow_keeps_the_running_one() {
     let slow = session.runtime_dir().join("slow");
     std::fs::create_dir_all(&slow).unwrap();
     write_png(&slow.join("00-big.png"), 4000, 3000, [0, 128, 0]);
-    write_png(&slow.join("01-red.png"), 64, 64, [255, 0, 0]);
+    // Many files to step through, so a slow save cannot keep landing on the
+    // first one again.
+    for i in 1..=20 {
+        write_png(&slow.join(format!("{i:02}-red.png")), 64, 64, [255, 0, 0]);
+    }
 
     ok(&session, &["set", path_str(&dir), "--every", "1m"]);
     assert_eq!(shows(&session)[0]["image"], json!(red));
@@ -564,11 +595,13 @@ fn a_refused_second_slideshow_keeps_the_running_one() {
     // the loop, while pixels wait on the decode worker, which this test
     // deliberately keeps saturated.
     let state_file = session.state_home.join("scootbg").join("default");
-    let needle = format!("{}/01-red", path_str(&slow));
+    let steps: Vec<String> = (1..=20)
+        .map(|i| format!("{}/{i:02}-red", path_str(&slow)))
+        .collect();
     let deadline = Instant::now() + PATIENCE;
     loop {
         let text = std::fs::read_to_string(&state_file).unwrap_or_default();
-        if text.contains(&needle) {
+        if steps.iter().any(|step| text.contains(step)) {
             break;
         }
         assert!(

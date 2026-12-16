@@ -26,15 +26,17 @@
 //! `crate::waiters`). A static wallpaper asks for no frame callbacks, so
 //! once drawn it costs no wakeups.
 //!
-//! `kill` (exit 0) and the compositor going away or a protocol error
-//! (exit 1) remove the socket file on the way out. **Signals keep their
-//! default action:** SIGTERM, SIGINT or SIGHUP kill the process on the spot
-//! and leave the socket file behind. That is harmless by construction: the
-//! kernel drops the daemon's `flock` with the process, clients get
-//! `ECONNREFUSED` on the dead socket and report "not running", and the next
-//! `scootbg daemon` sees the free lock and replaces the stale file. (Catching
-//! signals would need `unsafe` rustix APIs that are hidden and unstable, as
-//! rustix has no `signalfd`; see https://linear.app/yackey-labs/issue/YAC-1094.)
+//! `kill`, SIGTERM, SIGINT and SIGHUP (exit 0) and the compositor going away
+//! or a protocol error (exit 1) all leave the loop for the same way out
+//! ([`serve`]): it waits, bounded, for the last save, then removes the socket
+//! file. A signal only sets a flag and wakes the loop (`scootbg_mem::stop`),
+//! and a loop that cannot get there is ended by [`STOP_LIMIT`]. A signal
+//! that comes before the loop has anything to save (while connecting) or
+//! one that cannot be caught kills the process on the spot and leaves the
+//! socket file behind. That is harmless by construction: the kernel drops
+//! the daemon's `flock` with the process, clients get `ECONNREFUSED` on the
+//! dead socket and report "not running", and the next `scootbg daemon` sees
+//! the free lock and replaces the stale file.
 
 mod backdrop;
 mod canvas;
@@ -64,6 +66,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
+use scootbg_mem::stop;
 use wayland_client::backend::WaylandError as BackendError;
 
 use crate::cli::DaemonOptions;
@@ -82,7 +85,7 @@ pub use config::Start;
 /// Why the daemon stopped.
 #[derive(Debug)]
 pub enum Exit {
-    /// `kill`: a clean, requested stop.
+    /// `kill` or a signal: a clean, requested stop.
     Stopped,
     /// Anything else: printed, exit status 1.
     Failed(Error),
@@ -131,9 +134,15 @@ impl fmt::Display for Error {
 }
 
 /// How long the daemon waits on its way out for a state file write under
-/// way (`crate::state::saver`). A write is a few hundred bytes; only a
-/// stalled disk takes longer.
+/// way (`crate::state::saver`), all of them together. A write is a few
+/// hundred bytes; only a stalled disk takes longer.
 pub(super) const SAVE_GRACE: Duration = Duration::from_secs(2);
+
+/// When a signal's stop is given up and the process ended (SIGALRM), in
+/// seconds: only a loop stuck in a system call gets there. Room for
+/// [`SAVE_GRACE`] twice, as the loop may be waiting one out itself
+/// (`config::adopt`).
+const STOP_LIMIT: u32 = 5;
 
 /// Runs the daemon until it is told to stop or cannot go on. `start` is
 /// the section a daemon started by `apply-config` starts from
@@ -164,6 +173,9 @@ fn serve(options: DaemonOptions, start: Option<&Start>) -> Result<(), Error> {
     let (mut wayland, missing) = Wayland::connect(images, saved).map_err(Error::Wayland)?;
     wayland.state.lockscreen = crate::lockscreen::PictureDir::lock(&paths.lockscreen);
     wayland.state.backdrops = crate::lockscreen::PictureDir::backdrop(&paths.backdrop);
+    // Not before connecting, which may block: until then a signal has
+    // nothing to lose and keeps its default action.
+    stop::install(wayland.state.images.worker.waker(), STOP_LIMIT);
     match start {
         None => restore::apply(&mut wayland.state, record, options.restore),
         Some(start) => config::start(&mut wayland.state, record, start),
@@ -197,11 +209,15 @@ fn serve(options: DaemonOptions, start: Option<&Start>) -> Result<(), Error> {
     // Before the socket goes: a `kill` client, answered once it does, then
     // finds the last change on disk.
     let state = &daemon.wayland.state;
-    // Every writer, each given the grace (not `&&`, which would skip the
-    // rest after one that ran out).
+    // Every writer (not `&&`, which would skip the rest after one that ran
+    // out), to one deadline: they write side by side, and the stop's bound
+    // must not grow with their number.
+    let deadline = Instant::now() + SAVE_GRACE;
     let flushed = std::iter::once(&state.saved)
         .chain(&state.retired)
-        .fold(true, |all, saved| saved.flush(SAVE_GRACE) & all);
+        .fold(true, |all, saved| {
+            saved.flush(deadline.saturating_duration_since(Instant::now())) & all
+        });
     if !flushed {
         warn(format_args!(
             "scootbg: the state file was still being written after {} s; stopping \
@@ -257,6 +273,11 @@ enum Timer {
 impl Daemon {
     fn run(&mut self, claim: &Claim) -> Result<(), Error> {
         loop {
+            // Before anything else is served: a request that comes from now
+            // on gets no answer, as its connection closes.
+            if stop::requested() {
+                return Ok(());
+            }
             self.wayland.dispatch_pending().map_err(Error::Dispatch)?;
             // Replies nobody can receive any more are not waited for; this
             // is what bounds the waiting lists (`crate::waiters`).
