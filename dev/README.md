@@ -5,8 +5,10 @@ Material for maintainers and reviewers, not users: how to build and test
 ([forks.md](forks.md)), measurements ([benches/](benches/benchmarks.md)),
 the scootbar and scootbg testing guides
 ([scootbar](../crates/scootbar/TESTING.md),
-[scootbg](../crates/scootbg/TESTING.md)), and how to make the promo screenshots
-and clips ([promo-shots.md](promo-shots.md)). It is never deployed, and a
+[scootbg](../crates/scootbg/TESTING.md)), how to make the promo screenshots
+and clips ([promo-shots.md](promo-shots.md)), and how the design lab's
+wallpaper engine draws, prices and checks a scene
+([lab-wallpaper-engine.md](lab-wallpaper-engine.md)). It is never deployed, and a
 dev-only push starts no workflow. Planning lives in Linear (see
 `CLAUDE.md`); the user reference is the site, https://www.scoot.sh/.
 
