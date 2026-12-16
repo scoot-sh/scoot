@@ -1087,13 +1087,14 @@ pub fn paint(
                         span,
                     );
                 }
-            } else if scene.shadow.is_some() || bar_rect.width != canvas.width() {
+            } else if scene.shadow.is_some() {
                 // Solid-only partial under a shadow: the bar is not the
                 // whole surface (the shadow's room sits beside or below
-                // it), so its corners are not the surface's. Redraw the
-                // module's columns the whole paint's way, as a capsule's
-                // slice does with the bar as its one capsule: cleared, the
-                // shadow, then the rounded fill, all cut to the columns.
+                // it, and only a shadow makes that room), so its corners
+                // are not the surface's. Redraw the module's columns the
+                // whole paint's way, as a capsule's slice does with the bar
+                // as its one capsule: cleared, the shadow, then the rounded
+                // fill, all cut to the columns.
                 let clip = scootui::region::Rect {
                     x: span.x,
                     y: bar_y,
