@@ -15,7 +15,9 @@
 //!   dragging, each new value an [`Activate`];
 //! - **a button**, one row that is activated on release over it. A *list* is
 //!   a column of buttons, one marked `selected`: there is no separate
-//!   widget, because a list is nothing a button does not do.
+//!   widget, because a list is nothing a button does not do. A `danger`
+//!   button (the power menu's armed confirm) is the same row in the
+//!   notification card's danger fill.
 //!
 //! What an interaction does is always a **module action by name** (an
 //! [`Activate`]): the daemon performs it through [`crate::action::perform`]
@@ -90,11 +92,16 @@ pub enum Kind {
     /// the current choice of a list. `closes` closes the popup on release:
     /// a list row that acts and goes away (the network list's), as against
     /// a button that stays up for another press (the volume popup's mute).
+    /// `danger` draws the row as a destructive action waiting for its
+    /// confirm: `urgent` washed over the popup's fill at the ladder's
+    /// pressed step, the fill the notification card's and the greeter's
+    /// danger buttons take.
     Button {
         action: &'static str,
         arg: Option<i32>,
         selected: bool,
         closes: bool,
+        danger: bool,
     },
 }
 
@@ -193,6 +200,28 @@ impl Content {
                 arg,
                 selected,
                 closes,
+                danger: false,
+            },
+            label,
+        )
+    }
+
+    /// A destructive button waiting for its confirm (the power menu's
+    /// armed row): a button in the danger fill, never `selected`. `closes`
+    /// as [`Content::button`]'s.
+    pub fn danger(
+        &mut self,
+        label: fmt::Arguments<'_>,
+        action: &'static str,
+        closes: bool,
+    ) -> bool {
+        self.push(
+            Kind::Button {
+                action,
+                arg: None,
+                selected: false,
+                closes,
+                danger: true,
             },
             label,
         )

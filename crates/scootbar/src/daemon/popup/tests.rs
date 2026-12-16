@@ -223,3 +223,27 @@ fn warm_entrance_frames_allocate_nothing_once_pooled() {
     });
     assert_eq!(allocations, 0, "warm entrance frames allocated");
 }
+
+#[test]
+fn a_popup_is_painted_with_a_state_ladder_even_when_the_bar_has_none() {
+    use scootui::theme::StateColors;
+    let bar = crate::theme::Theme::default();
+    assert_eq!(bar.state, None, "the bar's own theme carries no ladder");
+    let popup = super::popup_theme(&bar);
+    assert_eq!(popup.state, Some(StateColors::ladder(bar.foreground)));
+    assert_eq!(
+        crate::theme::Theme {
+            state: None,
+            ..popup
+        },
+        bar,
+        "only the ladder changes"
+    );
+    // A look's own ladder wins over the default steps.
+    let custom = StateColors::ladder(bar.accent);
+    let looked = crate::theme::Theme {
+        state: Some(custom),
+        ..bar
+    };
+    assert_eq!(super::popup_theme(&looked).state, Some(custom));
+}

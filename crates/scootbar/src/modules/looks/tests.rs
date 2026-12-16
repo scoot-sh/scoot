@@ -75,6 +75,7 @@ fn labels(content: &Content) -> Vec<(String, &'static str, Option<i32>, bool, bo
                     arg,
                     selected,
                     closes,
+                    ..
                 } => (action, arg, selected, closes),
                 Kind::Text | Kind::Slider { .. } => ("", None, false, false),
             };

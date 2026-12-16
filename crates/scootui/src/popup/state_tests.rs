@@ -1,6 +1,8 @@
 //! The state ladder in a popup: without one every paint path writes the
 //! bytes it always did; with one the frame is the hairline, the rows'
-//! fills follow hover, press and selection, and the top edge is lit.
+//! fills follow hover, press and selection as the shared surface
+//! language's inset rounded rows, and the top edge is lit. A danger row
+//! (the power menu's confirm) takes the card's danger fill either way.
 
 use ab_glyph::{FontArc, FontVec};
 
@@ -177,10 +179,11 @@ impl Shot {
         rgb(&self.pixels, self.layout.width, x, y)
     }
 
-    /// A probe inside row `row`, clear of its label (the right side).
+    /// A probe inside row `row`, clear of its label: the middle of the
+    /// row, well inside the rounded fill a laddered row takes.
     fn row(&self, row: usize) -> Color {
         let r = self.layout.rows()[row];
-        self.at(self.layout.width - 3, r.y0 + 1)
+        self.at(self.layout.width / 2, r.y0 + (r.y1 - r.y0) / 2)
     }
 }
 
@@ -374,7 +377,11 @@ fn the_depth_path_paints_the_ladder_over_its_gradient() {
             "r{radius} bottom"
         );
         let r = layout.rows()[2];
-        assert_eq!(at(w - 3, r.y0 + 1), state.hover.color, "r{radius} hover");
+        assert_eq!(
+            at(w / 2, r.y0 + (r.y1 - r.y0) / 2),
+            state.hover.color,
+            "r{radius} hover"
+        );
         assert_eq!(alpha(&pixels, w, w / 2, h / 2), 255);
     }
 }
@@ -507,8 +514,9 @@ fn on_a_gradient_hover_moves_every_row_toward_the_foreground() {
         for row in 0..content.widgets().len() {
             let hovered = gradient_shot(&content, &layout, background, fg, fill, Some(row));
             let r = layout.rows()[row];
-            for y in [r.y0 + 1, r.y1 - 2] {
-                let (before, after) = (rgb(&rest, w, w - 3, y), rgb(&hovered, w, w - 3, y));
+            // The top and bottom of the row's rounded fill, in its middle.
+            for y in [r.y0 + 2, r.y1 - 3] {
+                let (before, after) = (rgb(&rest, w, w / 2, y), rgb(&hovered, w, w / 2, y));
                 let toward = |c: Color| i32::from(fg.r).abs_diff(i32::from(c.r));
                 assert!(
                     toward(after) < toward(before),
@@ -655,4 +663,132 @@ fn a_warm_laddered_popup_allocates_nothing() {
         }
     });
     assert_eq!(allocations, 0);
+}
+
+/// Where a laddered button row's fill stops: the shape the row takes.
+/// Probes at its edge and inside it, on row `row` of `shot`.
+fn edges(shot: &Shot, row: usize) -> (Color, Color, Color, Color) {
+    let r = shot.layout.rows()[row];
+    let mid = r.y0 + (r.y1 - r.y0) / 2;
+    let w = shot.layout.width;
+    (
+        // Just inside the frame: the popup's own fill, not the row's.
+        shot.at(FRAME, mid),
+        // The middle of the row: the step.
+        shot.at(w / 2, mid),
+        // The row's first and last pixel rows: one logical pixel of the
+        // popup's fill keeps neighbouring fills apart.
+        shot.at(w / 2, r.y0),
+        shot.at(w / 2, r.y1 - 1),
+    )
+}
+
+#[test]
+fn with_a_ladder_a_row_fill_is_a_rounded_shape_inset_from_the_frame() {
+    let theme = laddered();
+    let state = theme.state.unwrap();
+    for (name, shot, row, step) in [
+        ("hover", shoot(&theme, hover_on(2), 0), 2, state.hover.color),
+        (
+            "pressed",
+            shoot(&theme, press_on(4), 0),
+            4,
+            state.pressed.color,
+        ),
+        (
+            "selected",
+            shoot(&theme, |_, _| Interaction::default(), 0),
+            3,
+            state.selected.color,
+        ),
+    ] {
+        let (edge, middle, top, bottom) = edges(&shot, row);
+        assert_eq!(middle, step, "{name}: the step fills the row");
+        assert_eq!(
+            edge, theme.background,
+            "{name}: the frame side stays the fill"
+        );
+        assert_eq!(top, theme.background, "{name}: a pixel of fill above");
+        assert_eq!(bottom, theme.background, "{name}: a pixel of fill below");
+        // The shape's corner is rounded: its corner pixel is not the step.
+        let r = shot.layout.rows()[row];
+        let reach = crate::surface::ROW_INSET;
+        let corner_x = (FRAME + PAD).saturating_sub(reach);
+        assert_ne!(
+            shot.at(corner_x, r.y0 + 1),
+            step,
+            "{name}: a rounded corner, not a square"
+        );
+    }
+}
+
+#[test]
+fn without_a_ladder_a_hovered_row_keeps_the_edge_to_edge_dim_band() {
+    let theme = Theme::default();
+    let shot = shoot(&theme, hover_on(2), 0);
+    let (edge, middle, top, _) = edges(&shot, 2);
+    assert_eq!(middle, theme.dim);
+    assert_eq!(edge, theme.dim, "the band reaches the frame");
+    assert_eq!(top, theme.dim, "the band fills the row's height");
+}
+
+/// One plain row and one danger row, labels short so the middle is clear.
+fn with_danger() -> Content {
+    let mut content = Content::default();
+    assert!(content.button(format_args!("a"), "lock", None, false, true));
+    assert!(content.danger(format_args!("p"), "poweroff", true));
+    content
+}
+
+fn shoot_danger(theme: &Theme, hover: Option<usize>) -> Shot {
+    let content = with_danger();
+    let mut layout = Layout::default();
+    layout.compute(&content, &text(), EM, PAD, FRAME);
+    let (w, h) = (layout.width, layout.height);
+    let interaction = match hover {
+        Some(row) => hover_on(row)(&content, &layout),
+        None => Interaction::default(),
+    };
+    let round = Round::new(0, FRAME, w, h);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+    paint(
+        &mut canvas,
+        &mut text(),
+        theme,
+        &content,
+        &layout,
+        &interaction,
+        EM,
+        &round,
+    );
+    Shot { layout, pixels }
+}
+
+#[test]
+fn a_danger_row_is_urgent_over_the_fill_at_the_pressed_step_with_or_without_a_ladder() {
+    for (name, theme) in [("plain", Theme::default()), ("laddered", laddered())] {
+        let danger = theme.background.mix(theme.urgent, StateColors::PRESSED);
+        let rest = shoot_danger(&theme, None);
+        let (edge, middle, top, _) = edges(&rest, 1);
+        assert_eq!(middle, danger, "{name}: the card's danger fill");
+        assert_eq!(edge, theme.background, "{name}: inset from the frame");
+        assert_eq!(top, theme.background, "{name}: a pixel of fill above");
+        assert_eq!(
+            rest.row(0),
+            theme.background,
+            "{name}: the plain row beside it is unfilled"
+        );
+        // Under the pointer the ladder's hover step lies over the danger
+        // fill (the default ladder of the foreground without one).
+        let ladder = theme
+            .state
+            .unwrap_or_else(|| StateColors::ladder(theme.foreground));
+        let hovered = shoot_danger(&theme, Some(1));
+        assert_eq!(
+            hovered.row(1),
+            danger.mix(ladder.hover.color, ladder.hover.alpha),
+            "{name}: hover over danger"
+        );
+    }
 }
