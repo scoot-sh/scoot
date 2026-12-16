@@ -860,11 +860,11 @@ fn a_subscriber_started_mid_cycle_gets_the_whole_state() {
     assert!(drain(&mut events).is_empty());
 }
 
-/// An agent stepping a cycle the keyboard opened (and already showed)
-/// takes it over: it stays visible and idles out like any IPC cycle,
-/// instead of waiting forever on a timer the keyboard cycle had dropped.
+/// An agent stepping a cycle the keyboard opened and already showed takes
+/// it over. Showing it dropped the cycle's timer, so the step has to start
+/// one: without it the cycle would never idle out.
 #[test]
-fn an_ipc_step_on_a_shown_keyboard_cycle_idles_out() {
+fn an_ipc_step_on_a_shown_keyboard_cycle_starts_its_idle_timer() {
     let mut fixture = fixture();
     for id in 1..=3 {
         open(&mut fixture, id);
@@ -880,13 +880,38 @@ fn an_ipc_step_on_a_shown_keyboard_cycle_idles_out() {
         fixture.state.switcher.timer.is_none(),
         "shown: no timer left"
     );
-    release(&mut fixture, "Alt_L");
-    assert_eq!(focused(&fixture), Some(2));
 
-    // Opened by the keyboard, hidden still, then stepped over IPC: shown at
-    // once and handed an idle deadline.
+    switcher(&mut fixture, SwitcherStep::Next, None);
+    assert_eq!(fixture.state.switcher.cycle.origin(), Origin::Ipc);
+    assert!(fixture.state.switcher.cycle.is_visible());
+    assert!(
+        fixture.state.switcher.timer.is_some(),
+        "nothing will close the cycle"
+    );
+    release(&mut fixture, "Alt_L");
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "an IPC cycle does not commit on a release"
+    );
+    fixture
+        .state
+        .note_switcher_timeout(Instant::now() + IPC_IDLE + Duration::from_secs(1));
+    assert!(!fixture.state.switcher.cycle.is_open());
+    assert_eq!(focused(&fixture), Some(3), "idling out moves nothing");
+}
+
+/// An agent stepping a cycle the keyboard opened but has not shown yet
+/// takes it over: it shows at once, outlives the modifier's release and
+/// idles out at the IPC deadline, not before.
+#[test]
+fn an_ipc_step_on_a_hidden_keyboard_cycle_shows_it_and_idles_out() {
+    let mut fixture = fixture();
+    for id in 1..=3 {
+        open(&mut fixture, id);
+    }
     press(&mut fixture, "Alt_L");
     tap(&mut fixture, "Tab");
+    assert!(!fixture.state.switcher.cycle.is_visible());
     let before = Instant::now();
     switcher(&mut fixture, SwitcherStep::Next, None);
     assert_eq!(fixture.state.switcher.cycle.origin(), Origin::Ipc);
@@ -910,7 +935,7 @@ fn an_ipc_step_on_a_shown_keyboard_cycle_idles_out() {
         .state
         .note_switcher_timeout(Instant::now() + IPC_IDLE + Duration::from_secs(1));
     assert!(!fixture.state.switcher.cycle.is_open());
-    assert_eq!(focused(&fixture), Some(2), "idling out moves nothing");
+    assert_eq!(focused(&fixture), Some(3), "idling out moves nothing");
 }
 
 /// A switcher rebound to a key the cycle does not know by itself steps the
