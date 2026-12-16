@@ -122,7 +122,7 @@ describe("gap-ids.ts under a union merge", () => {
     expect(read("../../.gitattributes")).toMatch(/^lab\/src\/fidelity\/gap-ids\.ts merge=union$/m)
   })
 
-  it("keeps every changing line a whole entry or a comment, so any union of two sides is valid TypeScript", () => {
+  it("keeps every line of the list a whole entry or a comment, so a union of two sides that edit only the list is valid TypeScript", () => {
     const body = read("../src/fidelity/gap-ids.ts").split("\n")
     const open = body.indexOf("export const GAP_IDS = [")
     const close = body.indexOf("] as const")

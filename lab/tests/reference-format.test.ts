@@ -1,6 +1,6 @@
 // The Reference and Scene tabs' pure helpers (src/editor/reference/format.ts).
 import { describe, expect, it } from "vitest"
-import { brief, filterWords, fmt, jsonErrorOffset, kindSummary, lineColumn, matches, pamLines, parseSceneJson, pct } from "../src/editor/reference/format"
+import { brief, filterWords, fmt, jsonErrorOffset, kindSummary, LEAD_MAX, lineColumn, matches, pamLines, parseSceneJson, pct, splitLead } from "../src/editor/reference/format"
 
 describe("kindSummary", () => {
   it("reads a range, options, a format and a length", () => {
@@ -128,5 +128,32 @@ describe("pamLines", () => {
   it("is null (the sample) when nothing is typed", () => {
     expect(pamLines("")).toBeNull()
     expect(pamLines(" \n \n")).toBeNull()
+  })
+})
+
+describe("splitLead", () => {
+  const whole = (text: string, max?: number) => {
+    const { lead, rest } = splitLead(text, max)
+    expect(lead + rest).toBe(text)
+    return { lead, rest }
+  }
+  it("keeps a text that fits whole, however many sentences", () => {
+    expect(whole("Fill the canvas. CPU: free.")).toEqual({ lead: "Fill the canvas. CPU: free.", rest: "" })
+    expect(whole("")).toEqual({ lead: "", rest: "" })
+    expect(whole("One. Two.", 9).rest).toBe("")
+    expect(whole("One. Two.", 8)).toEqual({ lead: "One.", rest: " Two." })
+  })
+  it("leads with the first sentence of a longer one, past points that end none", () => {
+    expect(whole("Uses 1.4 of lab.composeWallpaper's budget, e.g. a blur. Then more text.", 60).lead).toBe("Uses 1.4 of lab.composeWallpaper's budget, e.g. a blur.")
+  })
+  it("cuts a first sentence that is too long between words", () => {
+    expect(whole("one two three four five. Six.", 12)).toEqual({ lead: "one two", rest: " three four five. Six." })
+    expect(whole("one two three", 7)).toEqual({ lead: "one two", rest: " three" })
+    expect(whole("x".repeat(30), 10).lead).toBe("x".repeat(10))
+  })
+  it("never leads with more than the limit", () => {
+    const text = "The quick brown fox jumps. Over the lazy dog, e.g. twice! Is it done? Yes."
+    for (let max = 1; max <= text.length; max++) expect(whole(text, max).lead.length, String(max)).toBeLessThanOrEqual(max)
+    expect(whole(`${"word ".repeat(400)}.`).lead.length).toBeLessThanOrEqual(LEAD_MAX)
   })
 })

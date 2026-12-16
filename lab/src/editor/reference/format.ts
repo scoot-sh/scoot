@@ -31,6 +31,25 @@ export function brief(v: unknown, max = 60): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s
 }
 
+/** The longest text a schema entry shows whole, and the longest lead of one that is folded. */
+export const LEAD_MAX = 180
+
+/**
+ * A description split for a folded entry: `lead` is what shows first (the
+ * first sentence, or as many whole words as fit when that is longer than
+ * `max`), `rest` what opening it adds. `lead + rest` is always the text,
+ * and `rest` is empty when the text fits in `max`.
+ */
+export function splitLead(text: string, max = LEAD_MAX): { lead: string; rest: string } {
+  if (text.length <= max) return { lead: text, rest: "" }
+  // A sentence ends at . ! or ? before a space, but not at "e.g." or "i.e.".
+  const end = /(?<!\b(?:e\.g|i\.e))[.!?](?=\s)/.exec(text)
+  if (end && end.index < max) return { lead: text.slice(0, end.index + 1), rest: text.slice(end.index + 1) }
+  const space = text.lastIndexOf(" ", max)
+  const at = space > 0 ? space : max
+  return { lead: text.slice(0, at), rest: text.slice(at) }
+}
+
 /**
  * The words of a filter, lowercased: a row matches when every word is in
  * one of its fields. An empty filter matches everything.

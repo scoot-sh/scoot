@@ -64,7 +64,7 @@ export const LIMITS = {
   gl: 3,
   /** Filter layers (duotone, pixelate, outline): each redraws the whole picture below it through a filter. */
   wraps: 3,
-  /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
+  /** See RASTER_BUDGET (budget.ts). */
   raster: RASTER_BUDGET,
   /** The base's and every variant's raster cost together (variants.ts). */
   variantRaster: VARIANT_LIMITS.raster,

@@ -48,7 +48,7 @@ const MAX_DIAMETER: u32 = MAX_SOURCE * 4;
 /// Whether `c` joins the grapheme before it: combining marks, variation
 /// selectors, the emoji skin tones, ZWJ and ZWNJ, the tag characters. Not
 /// all of UAX #29 (no table in std): enough for the names a desktop shows,
-/// with the rest named in the lab's `fidelity.ts`.
+/// with the rest named in the lab's `auth-avatar` gap.
 fn extends(c: char) -> bool {
     matches!(
         c,

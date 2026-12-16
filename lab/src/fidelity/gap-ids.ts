@@ -2,8 +2,11 @@
 // line here with its file in gaps/<id>.ts. This file is `merge=union` in
 // .gitattributes: two branches that each add a gap merge with no conflict,
 // and tests/fidelity-list.test.ts catches what a union merge can get wrong
-// (an id twice, an id with no file, a file with no id). Keep each line a
-// whole entry or a comment.
+// (an id twice, an id with no file, a file with no id). Keep each line of
+// the list a whole entry or a comment, so a union of the two sides is still
+// TypeScript. That holds for the list's lines only: if both sides edit the
+// `export const` line, the closing `] as const` or the GapId type, the
+// union keeps both versions, and the typecheck fails.
 export const GAP_IDS = [
   "backdrop-blur",
   "wallpaper-preblur",

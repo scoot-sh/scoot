@@ -243,7 +243,7 @@ describe("the floating layer's edges", () => {
 })
 
 describe("lab == native", () => {
-  it("fidelity.ts names the mirrored judging desktop as lab-only", async () => {
+  it("the approximations list names the mirrored judging desktop as lab-only", async () => {
     const { LAB_APPROXIMATIONS } = await import("../src/fidelity")
     const a = LAB_APPROXIMATIONS.find((x) => x.id === "judging-desktop-mirror")
     expect(a?.what).toMatch(/strip always starts at the output's left edge/)
