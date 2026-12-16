@@ -23,13 +23,9 @@ import { allStages, classOf, className, lastClassOf, SHARED_KEYS, stageByType } 
 import { CLASS_NAMES, PRINT_CLASS, type LayerScope, type StageClass, type StageDef, type StageRegion, type StyleStage } from "./types.ts"
 import { idKind, idRule } from "./idrules.ts"
 import { MAX_IDS } from "./gbuffer.ts"
+import { STYLE_LIMITS } from "../budget.ts"
 
-export const STYLE_LIMITS = {
-  /** Stages in a chain. */
-  styles: 6,
-  /** Shader passes after merging (point-wise stages merge into the pass before them). */
-  stylePasses: 12,
-} as const
+export { STYLE_LIMITS }
 
 /** The params every stage takes, run by the runner rather than the stage. */
 export const SHARED_PARAMS = {
@@ -39,7 +35,7 @@ export const SHARED_PARAMS = {
     min: 0,
     max: 1,
     default: 0.6,
-    help: "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there)",
+    help: "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there); it fades out over 24 design px below the band. Low-frequency work (a shadow, bloom, a vignette) stays",
   },
 } as const satisfies Record<string, ParamDef>
 

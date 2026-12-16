@@ -9,7 +9,9 @@ the scootbar and scootbg testing guides
 and clips ([promo-shots.md](promo-shots.md)), re-pinning the docs site's
 and the lab's pnpm deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)), why
 `scootui` links libxkbcommon
-([scootui-keyboard-link.md](scootui-keyboard-link.md)), and the pitfalls
+([scootui-keyboard-link.md](scootui-keyboard-link.md)), how the design lab's
+wallpaper engine draws, prices and checks a scene
+([lab-wallpaper-engine.md](lab-wallpaper-engine.md)), and the pitfalls
 agents have hit in this repo ([agent-pitfalls.md](agent-pitfalls.md)). It is never deployed, and a
 dev-only push starts no workflow. Planning lives in Linear (see
 `CLAUDE.md`); the user reference is the site, https://www.scoot.sh/.

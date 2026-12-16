@@ -92,9 +92,9 @@ export const SKYLINE_PARAMS: Record<string, ParamDef> = {
   bands: fromArchetype(int(1, 4, 3, "depth bands, far to near (3 or 4: the farthest is a hazy silhouette with a sprinkle of lights)")),
   count: fromArchetype(int(8, 120, 34, "towers per band")),
   height: fromArchetype(num(40, 900, 340, "tallest tower of the downtown band, px (the nearest is 0.62 of it, farther bands step down)")),
-  landmark: { kind: "bool", default: true, help: "the archetype's own landmark tower at x: seeded tiers, crown, lantern, needle or pod, a stronger lit run" },
+  landmark: { kind: "bool", default: true, help: "the archetype's own landmark tower at x: seeded tiers, crown, lantern, needle or pod, with a beacon on its tip and its windows lit in whole floors, a stronger run than its neighbors" },
   landmarkHeight: fromArchetype(num(40, 1000, 500, "the landmark to its tip, px")),
-  windows: fromArchetype(num(0, 1, 0.5, "how many windows are lit (0.5: 10 to 50% per building; 0: none)")),
+  windows: fromArchetype(num(0, 1, 0.5, "how many windows are lit, a share hashed per building (0.5: 10 to 50%; 1: double that; 0: none)")),
   clusters: fromArchetype(num(0, 1, 0.55, "0 lit windows scattered .. 1 whole floors lit together")),
   lights: fromArchetype({ kind: "colors", min: 1, max: 3, default: ["glow", "sun", "paper"], help: "window light colors; each building takes one (paper stays light under light looks, where star is ink)" }),
   far: { kind: "color", default: "far", help: "farthest band" },
@@ -102,8 +102,8 @@ export const SKYLINE_PARAMS: Record<string, ParamDef> = {
   near: { kind: "color", default: "near", help: "nearest band, a silhouette" },
   haze: { kind: "color", default: "haze", help: "the air the far bands fade into" },
   mist: fromArchetype(num(0, 1, 0.35, "far bands mixed toward haze, and mist at their feet")),
-  rim: { kind: "color", default: "glow", optional: true, help: "rim of light on the landmark's side facing the focus, or none" },
-  roof: fromArchetype(num(0, 1, 0.45, "share of towers with a roof shape: the archetype's water towers, masts, AC boxes, stepped crowns, domes, spires or gables")),
+  rim: { kind: "color", default: "glow", optional: true, help: "rim of light on the landmark's side facing the focus (both sides when it stands at the focus), or none" },
+  roof: fromArchetype(num(0, 1, 0.45, "share of towers with a roof shape: the archetype's water towers on stilts, antenna masts (with a beacons light), AC boxes, stepped crowns, domes, spires or gables")),
   beacons: { kind: "color", default: "red", optional: true, help: "beacon lights on masts and the landmark's tip, or none" },
 }
 
@@ -475,7 +475,7 @@ function massing(x0: number, x1: number, base: number, top: number, count: numbe
 export const SKYLINE: Primitive = {
   type: "skyline",
   chars: 280,
-  help: "A city of scoot's own in depth bands: lit windows in runs, roof shapes, and the archetype's landmark tower at x. A focal subject. `archetype` (harbor, rain, desert, riverside, alpine) fills every param you leave out; a param you set wins. Stays out of the bar band; put water after it at its base for the reflection.",
+  help: "A city of scoot's own in depth bands: lit windows in runs, roof shapes, and the archetype's landmark tower at x. A focal subject. `archetype` (harbor, rain, desert, riverside, alpine) fills every param you leave out; a param you set wins. Put a water layer after it at the same height for the reflection (the water's ripples break every lit window into streaks), or dunes for ground; the critique checks the landmark tower. The cities are invented: none is a real place, and none of their towers is modeled on a real building. The archetype sets the city's build (its height distribution, setbacks, roof shapes, window grid and landmark recipe); the landmark is built from generic parts (tiers, a crown, a lantern, a needle, a deck) and the seed picks among them, so each seed gives a different tower, and another seed another city. The validator leaves the archetype's params out of the normalized spec instead of filling a default. Bands are drawn far to near, colored from far through mid to near and mixed toward haze by mist, with a haze gradient at the foot of every band but the nearest; the band behind the nearest is downtown (the tallest towers, gathered around x), the nearest a lower waterfront. Towers never overlap within a band; each is a stack of set-back tiers drawn as one polygon. Unlit windows keep a trace of light, never pure black. Nothing reaches into the bar band: towers, roof shapes, the landmark, the beacons' halos and the mist stop 0.03 of the height under it (at least 24 px), the default keepClear margin, so a skyline is never refused by default; under a wider keepClear.margin a tall one is, with the reason. The keep-clear rules box it (the full width, from its tallest possible point to its shore) and warn when the one-window layout covers its landmark. Every window and tower edge is snapped to a whole output pixel, so thousands of 2 to 9 px windows stay crisp at 2560x1440 and 4K instead of shimmering into gray; so its markup depends on the output size, and the same spec renders the same bytes at a given size. Cheap: all the lit windows of one color are one path filled by one gradient, so a band is at most 8 elements however many windows it has; a harbor skyline at the archetype's values costs about 0.5 of the raster budget, the largest about 2.7.",
   cost: "cheap",
   subject: true,
   params: SKYLINE_PARAMS,

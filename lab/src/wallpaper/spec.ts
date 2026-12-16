@@ -16,11 +16,12 @@
 
 import { CATALOG, CHARS_PER_ELEMENT, holds, PRIMITIVE_BY_TYPE, SUBJECT_TYPES, type ParamDef, type Params } from "./catalog.ts"
 import { legacySceneHash, sceneHash } from "./grain.ts"
-import { ROLES, type ColorRef, type Role } from "./palette.ts"
+import { MIX_PROPERTIES, ROLES, type ColorRef, type Role } from "./palette.ts"
 import { clip } from "../clip.ts"
 import { COST } from "./cost.ts"
 import { PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "./gl/programs.ts"
-import { STYLE_LIMITS, validateStyle } from "./chain/validate.ts"
+import { validateStyle } from "./chain/validate.ts"
+import { RASTER_BUDGET, STYLE_LIMITS } from "./budget.ts"
 import { idLayers } from "./chain/idrules.ts"
 import { MAX_IDS } from "./chain/gbuffer.ts"
 import { describeStyles, styleSchema } from "./chain/describe.ts"
@@ -64,7 +65,7 @@ export const LIMITS = {
   /** Filter layers (duotone, pixelate, outline): each redraws the whole picture below it through a filter. */
   wraps: 3,
   /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
-  raster: 8.5,
+  raster: RASTER_BUDGET,
   /** The base's and every variant's raster cost together (variants.ts). */
   variantRaster: VARIANT_LIMITS.raster,
   /** Stages in a style chain, and its shader passes after merging (chain/validate.ts). */
@@ -914,7 +915,7 @@ export const legacySpecFile = (spec: unknown) => `wallpaper-${legacySceneHash(ha
 const colorSchema = (optional: boolean) => {
   const alts: object[] = [
     { enum: [...ROLES] },
-    { type: "object", additionalProperties: false, required: ["mix", "t"], properties: { mix: { type: "array", minItems: 2, maxItems: 2, items: { enum: [...ROLES] } }, t: { type: "number", minimum: 0, maximum: 1 } } },
+    { type: "object", additionalProperties: false, required: ["mix", "t"], properties: MIX_PROPERTIES },
   ]
   if (optional) alts.push({ const: "none" })
   return { anyOf: alts }
@@ -925,12 +926,23 @@ const posSchema = (sun: boolean) => ({
     { type: "number", minimum: -0.5, maximum: 1.5 },
     { enum: sun ? [...ANCHORS, SUN_ANCHOR] : [...ANCHORS] },
     namedSchema,
-    { type: "object", additionalProperties: false, required: ["at", "d"], properties: { at: { anyOf: [{ enum: sun ? [...ANCHORS, SUN_ANCHOR] : [...ANCHORS] }, namedSchema] }, d: { type: "number", minimum: -1, maximum: 1 } } },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["at", "d"],
+      properties: {
+        at: { anyOf: [{ enum: sun ? [...ANCHORS, SUN_ANCHOR] : [...ANCHORS] }, namedSchema], description: "the anchor the offset starts from" },
+        d: { type: "number", minimum: -1, maximum: 1, description: "the offset from the anchor, a fraction of the canvas on this axis (negative: left or up)" },
+      },
+    },
     {
       type: "object",
       additionalProperties: false,
       required: ["mirror"],
-      properties: { mirror: { const: "subject" }, scale: { type: "number", minimum: MIRROR_SCALE.min, maximum: MIRROR_SCALE.max, default: MIRROR_SCALE.default } },
+      properties: {
+        mirror: { const: "subject", description: "a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on this axis, so it moves with the subject when composition changes. The subject itself cannot mirror, and a scene without one is refused" },
+        scale: { type: "number", minimum: MIRROR_SCALE.min, maximum: MIRROR_SCALE.max, default: MIRROR_SCALE.default, description: "the share of the subject's distance from the center to land at (0.5: halfway)" },
+      },
     },
   ],
 })
@@ -997,29 +1009,30 @@ export function sceneJsonSchema(): object {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://scoot.sh/schemas/wallpaper-scene-1.json",
     title: "scoot wallpaper scene",
-    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.raster} full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), ${LIMITS.filtered} filtered layers, ${LIMITS.water} water layers, ${LIMITS.gl} WebGL layers and ${LIMITS.wraps} filter layers (duotone, pixelate, outline).`,
+    description: `A procedural wallpaper: layers of primitives whose colors are palette roles, so the scene re-themes with any look. Validators also cap the total at ${LIMITS.elements} estimated elements and ${LIMITS.raster} full-canvas filter passes of raster cost (every fill, gradient, pattern, mask and filter costs by the share of the canvas it covers; a mirroring water layer doubles both totals before it), ${LIMITS.filtered} filtered layers, ${LIMITS.water} water layers, ${LIMITS.gl} WebGL layers and ${LIMITS.wraps} filter layers (duotone, pixelate, outline). Colors are palette role names or { "mix": [role, role], "t": 0..1 }, so the scene re-themes; pin fixes a role to a hex. Positions (x, y and the like) are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, resolved on each axis (${ANCHORS.map((a) => `${a}: ${ANCHOR_HELP[a]}`).join("; ")}; prop:<id>, prop:<id>.<anchor> and set:window: where a scene3d layer's prop or window lands on screen), { "at": anchor, "d": -1..1 } for an anchor plus an offset fraction, or a counterweight { "mirror": "subject", "scale": 0..1 }. Px params are in a 1920-wide design space (height by the output's aspect) and scale with the output. Raster cost is in full-canvas filter passes: one Gaussian blur over the whole 1920x1080 canvas is one, so eight canvas-sized blurs fit. Blurs, drop shadows and noise textures cost most, then masks (a pattern's fade and a sun's bands each mask the whole canvas), then gradients and patterns over the whole canvas. lab.validateWallpaper reports a spec's elements and raster; past a limit the spec is refused with the reason, and nothing changes. The cost is an upper bound: no valid spec should draw slower than its cost says, measured against canvas-sized blurs, and a new primitive is priced at or above what it measures, never below. A hard ceiling backs it: lab.composeWallpaper rasterizes the scene before applying it and times the draw; a draw over 2 s changes nothing and returns an error with the time it took, and until the page reloads composeWallpaper and lab.generateLook refuse that spec at once; the wallpaper on screen is never hidden. Building the markup is guarded separately (8 MB or 2.5 s). Bitmaps are cached in IndexedDB, keyed by scene, palette, size and renderer version, so a reload paints the cached bitmap (if IndexedDB is missing, blocked or slow, the page draws instead). A saved scene that is over the budget when the page loads is dropped. A spec whose crisp layer reaches into the bar band is refused wherever a spec is checked (a look's wallpaper.scene.json, an imported look.toml, lab.setToken, lab.composeWallpaper); keepClear.bar false loads it as it is. A scene draws to the same WebP every time in one browser build: every random draw comes from its seed, and nothing reads a clock.`,
     type: "object",
     additionalProperties: false,
     required: ["version", "layers"],
     properties: {
-      version: { const: SPEC_VERSION },
-      name: { type: "string", maxLength: 200 },
-      description: { type: "string", maxLength: 200 },
-      seed: { type: "integer", minimum: 0, maximum: 2147483647, default: 1 },
-      grain: { type: "number", minimum: 0, maximum: 0.2, default: 0.04 },
-      horizon: { type: "number", minimum: HORIZON_MIN, maximum: HORIZON_MAX, default: 0.72 },
-      composition: { enum: [...COMPOSITIONS], default: "right", description: `${COMPOSITION_HELP[0]!.toUpperCase()}${COMPOSITION_HELP.slice(1)}.` },
+      version: { const: SPEC_VERSION, description: "the scene format's version" },
+      name: { type: "string", maxLength: 200, description: "the scene's name; part of the scene's hash, so it names the baked file (an exported scene is named after the look's title)" },
+      description: { type: "string", maxLength: 200, description: "a line about the scene; part of the scene's hash like any key (an exported scene loses the base scene's description)" },
+      seed: { type: "integer", minimum: 0, maximum: 2147483647, default: 1, description: "the seed every random draw comes from: the same spec draws the same picture, and another seed another picture" },
+      grain: { type: "number", minimum: 0, maximum: 0.2, default: 0.04, description: "film grain over the whole output, after the style chain (0: none). It dithers the output, so keep it above 0 under a soft gradient drawn at resolution 0.25, or it can band; a chain with a noise stage needs 0" },
+      horizon: { type: "number", minimum: HORIZON_MIN, maximum: HORIZON_MAX, default: 0.72, description: "the horizon's height, a fraction of the canvas height: where the horizon anchor resolves and land layers stand by default" },
+      composition: { enum: [...COMPOSITIONS], default: "right", description: `${COMPOSITION_HELP[0]!.toUpperCase()}${COMPOSITION_HELP.slice(1)}. scoot opens new columns from the left edge, so a right-third subject still shows with one window open. Put the subject at x: "focus" and lay the rest out around it (a counterweight at x: { "mirror": "subject" } lands on the other side), so changing the side keeps the picture balanced and the side the first window leaves open still has something to look at.` },
       keepClear: {
         type: "object",
         additionalProperties: false,
-        description: KEEP_CLEAR_HELP,
+        description: `${KEEP_CLEAR_HELP} The validator places the layers it can box from their params; a grooves disc is boxed r wide and r (1 - tilt) tall a side. A building or tree on land is not checked (its height comes from the land drawn under it), and neither are land (ridges, lowpoly, dunes, waves, water, forest, cypresses, terrain3d), fields (sky, fill, glow, blob, stars, aurora, columns, halftone, pattern, texture, any other shader, linework), shadowed and the filters, nor rooftop, which scales its props so it cannot reach the band. The one-window warning (in lab.validateWallpaper's warnings) never refuses the spec: a left composition is covered by design; lab.critique() still checks the rendered subjects against every layout. Optional, and it never changes the spec's hash.`,
         properties: {
-          bar: { type: "boolean", default: KEEP_CLEAR.bar },
-          margin: { type: "number", minimum: KEEP_CLEAR.margin.min, maximum: KEEP_CLEAR.margin.max, default: KEEP_CLEAR.margin.default, description: "extra band below the bar, a fraction of the canvas height" },
+          bar: { type: "boolean", default: KEEP_CLEAR.bar, description: "false turns the bar-band error off, for every layer" },
+          margin: { type: "number", minimum: KEEP_CLEAR.margin.min, maximum: KEEP_CLEAR.margin.max, default: KEEP_CLEAR.margin.default, description: "extra band below the bar, a fraction of the canvas height (0.03 is 32 px at 1080p)" },
         },
       },
-      pin: { type: "object", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }])) },
+      pin: { type: "object", additionalProperties: false, description: "palette roles fixed to hex colors, whatever the look. The Generate tab drops pins, so every color comes from the palette a variant is drawn with; lab.critique() judges a pinned color against the role it replaces, so pinning away from the palette counts as drift", properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$", description: `the ${r} role as a #rrggbb hex` }])) },
       layers: {
+        description: `The layers, painted in order, back to front. ${LAYER_ORDER_HELP}`,
         type: "array",
         minItems: 1,
         maxItems: LIMITS.layers,
@@ -1029,7 +1042,7 @@ export function sceneJsonSchema(): object {
             description: `${p.help} CPU: ${p.cost}.`,
             additionalProperties: false,
             required: ["type"],
-            properties: { type: { const: p.type }, note: { type: "string", maxLength: 200 }, id: idSchema, ...Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, paramSchema(d)])) },
+            properties: { type: { const: p.type, description: `the primitive: ${p.type}` }, note: noteSchema, id: idSchema, ...Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, paramSchema(d)])) },
             ...onlySchema(p.params),
           })),
         },
@@ -1042,35 +1055,41 @@ export function sceneJsonSchema(): object {
         required: ["aspects"],
         description: OUTPUTS_HELP,
         properties: {
-          aspects: { type: "array", minItems: 1, maxItems: ASPECT_LIMITS.aspects, items: { type: "string", pattern: "^ *[0-9]{1,3}:[0-9]{1,3} *$" }, description: 'the shapes baked, "16:9" (the base) first' },
-          fit: { enum: ["vertical", "horizontal"], default: "vertical" },
+          aspects: { type: "array", minItems: 1, maxItems: ASPECT_LIMITS.aspects, items: { type: "string", pattern: "^ *[0-9]{1,3}:[0-9]{1,3} *$" }, description: 'the shapes baked, "16:9" (the base) first. The keep-clear checks run at each, 1920 wide; what a shape adds to the 16:9 check (a band it reaches, a window that covers its subject there) starts "at 21:9:", and a layer the 16:9 check already names is not named again. It never changes the spec\'s hash' },
+          fit: { enum: ["vertical", "horizontal"], default: "vertical", description: "how a terrain3d layer's camera follows the shape: vertical keeps its vertical field of view, so an ultrawide shows more of the terrain's sides; horizontal keeps the 16:9 frame's horizontal one, so a portrait output sees the same width of land. The default leaves the hash as it is; horizontal changes it" },
         },
       },
       variants: {
         type: "array",
         maxItems: VARIANT_LIMITS.variants,
-        description: VARIANT_HELP,
+        description: `${VARIANT_HELP} lab_compose_wallpaper and lab_sweep take variant to draw one; the Scene tab has a variant choice once the text has variants. Neither variants nor a layer's id changes the spec's hash.`,
         items: {
           type: "object",
           additionalProperties: false,
           required: ["name", "when", "patch"],
           properties: {
-            name: { type: "string", pattern: NAME.source },
-            note: { type: "string", maxLength: 200 },
+            name: { type: "string", pattern: NAME.source, description: "the variant's name" },
+            note: noteSchema,
             when: {
               type: "object",
               additionalProperties: false,
               minProperties: 1,
-              properties: { scheme: { enum: [...SCHEMES] }, time: { enum: [...TIMES] }, season: { enum: [...SEASONS], description: "lab-only: scoot never knows the season" } },
+              description: "when it shows: every condition given must hold (scheme weighs 1, time 2, season 4; the heaviest match wins)",
+              properties: {
+                scheme: { enum: [...SCHEMES], description: "the look's scheme" },
+                time: { enum: [...TIMES], description: "the time of day (natively, scootbg's clock)" },
+                season: { enum: [...SEASONS], description: "lab-only: scoot never knows the season" },
+              },
             },
             patch: {
               type: "object",
               additionalProperties: false,
+              description: "what the variant changes, merged over the base",
               properties: {
                 layers: { type: "object", description: "params by layer id, merged over that layer's (never type or id)", propertyNames: { pattern: NAME.source }, additionalProperties: { type: "object" } },
-                pin: { type: "object", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }])) },
-                roles: { type: "object", description: "role remaps (from: to) in every color, stops and colors param", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { enum: [...ROLES] }])) },
-                time: { enum: [...TIMES] },
+                pin: { type: "object", additionalProperties: false, description: "roles fixed to hex colors in this variant", properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$", description: `the ${r} role as a #rrggbb hex` }])) },
+                roles: { type: "object", description: "role remaps (from: to) in every color, stops and colors param", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { enum: [...ROLES], description: `the role that replaces ${r}` }])) },
+                time: { enum: [...TIMES], description: "the time-of-day preset for this variant, as the top-level time" },
               },
             },
           },
@@ -1080,7 +1099,11 @@ export function sceneJsonSchema(): object {
   }
 }
 
-const idSchema = { type: "string", pattern: NAME.source, description: "the name a variant's patch reaches this layer by; never a pixel" }
+const idSchema = { type: "string", pattern: NAME.source, description: "the name a variant's patch reaches this layer by (a lowercase letter, then up to 31 lowercase letters, digits or hyphens); never a pixel, and never part of the spec's hash" }
+const noteSchema = { type: "string", maxLength: 200, description: "a comment for people and agents, never drawn; it changes the scene's hash like any key" }
+
+/** How the layers stack and what draws them, for the schema's layers description. */
+const LAYER_ORDER_HELP = `ridges, lowpoly and dunes publish lines that later forest, cypresses, building and linework layers stand on (on: land, line). water mirrors everything above it (a mirroring water layer doubles the raster cost before it); shadowed shadows the previous layer. duotone, pixelate and outline are filters: each transforms every layer before it, WebGL layers included, the way a water mirror copies them, and the layers after it draw on top unchanged (at most ${LIMITS.wraps}; they nest). They take only the picture below them and palette roles, as a style-chain stage does, but sit at a place in the stack, so layers after them (stars, an accent sun) stay unfiltered; like every SVG layer they bake into the WebP and need no WebGL. shader, terrain3d and scene3d (at most ${LIMITS.gl}) are drawn with WebGL2 (three.js) into a bitmap the size of the output that the scene embeds in the layer's place: the layers before show through their transparent parts (a terrain's sky, a shader band's soft edges), the layers after paint on top, a water mirror reflects them, a filter takes them, and the grain covers them. scoot never runs them: the lab bakes them into the WebP. Each costs ${COST.gl} of the raster budget for its bitmap plus its draw; the costs are calibrated on SwiftShader, WebGL's software renderer, which is how a box with no GPU runs it, and a program's first draw in a page session also compiles it, outside the estimate and the ceiling. The bitmaps are drawn before the raster and count toward the 2 s ceiling; they are kept in memory by job (the layer's resolved params, colors, seed and output size), so a scene renders again without drawing again, and three.js loads with the first GL layer. Without WebGL2, lab.validateWallpaper, lab.composeWallpaper and lab.generateLook refuse a scene with a GL layer with one sentence, and nothing changes; a GL scene the page would paint live (a lab token) shows the look's own image or color instead, and a layer whose draw fails (a lost context) is refused the same way for the rest of the session. The scene's subject is its first subject layer (sun, crescent, peak, spires, a building but a tower, emblem, skyline, bridge, or a shader with program grooves); lab.describeCatalog() marks each primitive that is one (subject, or subjectWhen for one that is a subject only under a param), and the keep-clear rules and counterweights treat every subject alike.`
 
 /** The catalog as data for an agent: every primitive, its params with ranges, cost and an example. */
 export function describeCatalog() {

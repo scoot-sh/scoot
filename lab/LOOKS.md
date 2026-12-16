@@ -64,8 +64,8 @@ generated scenes; the generator below is for a user's own looks.
 
 Each scene names the third of the output its subject sits in
 (`composition`); how that decides when the subject shows, and the
-keep-clear rules around the bar, are in the README's
-[Designing with an agent](README.md#designing-with-an-agent). Both shipped
+keep-clear rules around the bar, are in the scene schema's `composition`
+and `keepClear` descriptions (README, [The scene format](README.md#the-scene-format)). Both shipped
 looks keep their subject on the right, the side the first columns leave
 open:
 
@@ -298,7 +298,7 @@ from the same spec, 1920 px wide (2560 or 3840 when asked).
 
 `gap:procedural-wallpaper` is a future scootbg that renders a spec itself
 at wallpaper-set time, per output, once, on its worker. The raster budget
-(README, [Designing with an agent](README.md#designing-with-an-agent))
+(the scene schema's root description; README, [The scene format](README.md#the-scene-format))
 bounds that cost to about eight canvas-sized blurs. What it buys: one small
 text file per look instead of a WebP per resolution, exact pixels at any
 output size, and a wallpaper that follows the palette. What it costs: a
