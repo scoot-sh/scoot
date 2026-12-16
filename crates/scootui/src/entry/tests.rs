@@ -501,3 +501,18 @@ fn activation_carries_an_owned_id() {
     let empty = Selector::new(5);
     assert!(empty.activate("x").is_none());
 }
+
+#[test]
+fn a_wiped_line_is_zeroed_over_its_whole_buffer() {
+    let mut entry = Entry::new(64);
+    entry.insert_text("a one-time code 123456");
+    entry.backspace();
+    let zeroed = entry.zero();
+    assert!(zeroed.len() >= 64 && zeroed.iter().all(|&b| b == 0));
+    entry.clear();
+    entry.insert_text("again");
+    let ((), allocated) = count_allocations(|| entry.wipe());
+    assert_eq!(allocated, 0);
+    assert!(entry.is_empty());
+    assert_eq!((entry.caret(), entry.selected_all()), (0, false));
+}

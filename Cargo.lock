@@ -1139,6 +1139,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
@@ -1178,14 +1180,10 @@ dependencies = [
  "scootbg-mem",
  "scootui",
  "serde_json",
- "toml",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
  "wayland-server",
- "xkbcommon",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -1226,12 +1224,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "ttf-parser",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "xkbcommon",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

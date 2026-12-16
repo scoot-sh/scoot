@@ -355,3 +355,91 @@ fn a_layout_within_its_band_moves_every_box_by_the_bands_origin() {
     // Every dynamic box lies inside the band.
     assert!(local.dynamic().right() <= band.w && local.dynamic().bottom() <= band.h);
 }
+
+/// The message row's two lines, which must show on every output.
+fn foot(l: &Layout, s: f32) -> u32 {
+    l.card.unwrap().message.rect.y + dev(MESSAGE_LINE * MESSAGE_ROWS, s)
+}
+
+#[test]
+fn a_fitted_layout_with_room_is_the_lock_screens() {
+    for (w, h, scale) in [
+        (1920, 1080, 1),
+        (1280, 800, 1),
+        (3840, 2160, 2),
+        (800, 1280, 1),
+    ] {
+        assert_eq!(
+            fitted(w, h, scale, 1.0, Side::Left),
+            (layout(w, h, scale, Side::Left, true), scale as f32),
+            "{w}x{h}@{scale}"
+        );
+    }
+}
+
+#[test]
+fn a_fitted_layout_keeps_the_field_and_its_message_on_small_screens() {
+    for (w, h, scale) in [
+        (640, 480, 1),
+        (800, 480, 1),
+        (800, 600, 1),
+        (1024, 600, 1),
+        (480, 640, 1),
+        (1280, 720, 2),
+        (1366, 768, 2),
+        (1920, 1080, 3),
+    ] {
+        for side in [Side::Left, Side::Right, Side::Center] {
+            for text_scale in [1.0, 1.25, 1.5, 2.0] {
+                let (l, s) = fitted(w, h, scale, text_scale, side);
+                let at = format!("{w}x{h}@{scale} x{text_scale} {side:?}");
+                assert!(
+                    s >= scale as f32,
+                    "{at}: never smaller than the output's scale"
+                );
+                assert!(foot(&l, s) <= h, "{at}: the message row shows");
+                let field = l.card.unwrap().field;
+                assert!(field.right() <= w && field.bottom() <= h, "{at}: {field:?}");
+                assert!(l.clock.bottom() <= l.card.unwrap().avatar.y, "{at}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_text_scale_enlarges_everything_where_it_fits_and_junk_is_one() {
+    let (l, s) = fitted(1920, 1080, 1, 1.5, Side::Left);
+    assert_eq!(s, 1.5);
+    // 360 or 320 logical px of field (720 logical px tall: the small one).
+    assert_eq!(l.card.unwrap().field.w, 480);
+    for junk in [f32::NAN, f32::INFINITY, 0.0, -3.0] {
+        assert_eq!(fitted(1920, 1080, 1, junk, Side::Left).1, 1.0, "{junk}");
+    }
+    assert_eq!(fitted(7680, 4320, 1, 9.0, Side::Left).1, 2.0, "at most 2");
+}
+
+#[test]
+fn degenerate_outputs_fit_without_panicking() {
+    for (w, h) in [(0, 0), (1, 1), (10, 4000), (4000, 10), (u32::MAX, u32::MAX)] {
+        for side in [Side::Left, Side::Center] {
+            let (l, s) = fitted(w, h, 16, 2.0, side);
+            assert!(s.is_finite() && l.clock.right() <= w && l.clock.bottom() <= h);
+        }
+    }
+}
+
+#[test]
+fn a_card_that_names_nobody_starts_its_line_where_the_avatar_was() {
+    for side in [Side::Left, Side::Right, Side::Center] {
+        let with = layout(1920, 1080, 1, side, true);
+        let without = with.without_avatar();
+        let (a, b) = (with.card.unwrap(), without.card.unwrap());
+        assert!(b.avatar.is_empty());
+        assert_eq!((b.field, b.message, b.rect), (a.field, a.message, a.rect));
+        match side {
+            Side::Left => assert_eq!(b.name.rect.x, a.avatar.x),
+            Side::Right => assert_eq!(b.name.rect.right(), a.avatar.right()),
+            Side::Center => assert_eq!(b.name, a.name),
+        }
+    }
+}

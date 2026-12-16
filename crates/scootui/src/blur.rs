@@ -6,6 +6,7 @@
 
 /// The largest box radius, in picture pixels: a picture is at most 480
 /// wide, and a blur past this is a flat color anyway.
+#[cfg(feature = "frost")]
 pub const MAX_RADIUS: u32 = 128;
 
 /// Passes: three box passes approximate a Gaussian.

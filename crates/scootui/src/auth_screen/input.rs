@@ -1,26 +1,23 @@
-//! Keys into the password field: the seat keyboard (scootui's, which
+//! Keys into the screen's field: the seat keyboard (scootui's, which
 //! decodes any layout through xkbcommon, with Compose for dead keys and
-//! timer-driven repeat), plus what only a locker needs on top: the
+//! timer-driven repeat), plus what only such a screen needs on top: the
 //! Control modifier, the layout names for the layout line, and the key
 //! table (Enter submits, Escape and Ctrl+U clear, edit keys edit,
 //! printable text types, everything else is ignored).
 //!
-//! **No input method, ever.** scootlock never binds `zwp_text_input` or
+//! **No input method, ever.** Neither screen binds `zwp_text_input` or
 //! any IME protocol: a password must not pass through another client.
 //! Dead keys and compose sequences work through the XKB Compose table
 //! for the session locale instead, inside this process.
 //!
 //! The per-key UTF-8 buffer lives on this struct and is wiped after every
 //! key that may have put a character of the password in it.
-//!
-//! This is the thin adapter the shared scootui input components (the
-//! secure field, the caps/layout indicator) will replace.
 
 use std::ffi::OsString;
 use std::os::fd::{AsFd, OwnedFd};
 
-use scootui::entry::{PasswordEntry, SecretStore};
-use scootui::keyboard::{KeyOutput, KeyState, KeyboardSeat, MIN_TEXT_BYTES, read_keymap_bytes};
+use crate::entry::{Entry, PasswordEntry, SecretStore};
+use crate::keyboard::{KeyOutput, KeyState, KeyboardSeat, MIN_TEXT_BYTES, read_keymap_bytes};
 use wayland_client::WEnum;
 use wayland_client::protocol::wl_keyboard;
 use xkbcommon::xkb;
@@ -33,18 +30,54 @@ mod tests;
 const KEY_RETURN: u32 = 0xff0d;
 const KEY_KP_ENTER: u32 = 0xff8d;
 const KEY_ESCAPE: u32 = 0xff1b;
+const KEY_TAB: u32 = 0xff09;
+const KEY_LEFT_TAB: u32 = 0xfe20;
 
 /// The most layouts whose names are kept, and the most characters each.
 const MAX_LAYOUTS: usize = 8;
 const MAX_LAYOUT_NAME: usize = 48;
+
+/// What keys edit.
+pub trait KeyTarget {
+    /// Empties it.
+    fn clear(&mut self);
+    /// One key; whether it was an edit.
+    fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool;
+}
+
+impl<S: SecretStore> KeyTarget for PasswordEntry<S> {
+    fn clear(&mut self) {
+        PasswordEntry::clear(self);
+    }
+
+    fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool {
+        PasswordEntry::apply_key(self, keysym, ctrl, text)
+    }
+}
+
+impl KeyTarget for Entry {
+    fn clear(&mut self) {
+        Entry::clear(self);
+    }
+
+    fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool {
+        Entry::apply_key(self, keysym, ctrl, text)
+    }
+}
 
 /// What a key did to the field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyAction {
     /// Enter: check the password.
     Submit,
-    /// Escape or Ctrl+U: the field was cleared.
+    /// Escape: the field was cleared.
     Cancel,
+    /// Ctrl+U: the field was cleared.
+    Cleared,
+    /// Tab: on to the next field, where there is one.
+    Next,
+    /// Shift+Tab: back to the one before.
+    Previous,
     /// The field's text or caret changed.
     Edited,
     /// Something the screen shows changed (Caps Lock, the layout).
@@ -62,7 +95,10 @@ pub struct Input {
     layouts: Vec<String>,
     group: u32,
     caps: bool,
+    num: bool,
     locale: OsString,
+    /// The program, before its warnings.
+    app: &'static str,
 }
 
 impl std::fmt::Debug for Input {
@@ -87,7 +123,7 @@ pub fn session_locale() -> OsString {
 }
 
 impl Input {
-    pub fn new(locale: OsString) -> Self {
+    pub fn new(app: &'static str, locale: OsString) -> Self {
         Self {
             seat: KeyboardSeat::new(),
             text: [0; MIN_TEXT_BYTES],
@@ -97,13 +133,20 @@ impl Input {
             layouts: Vec::new(),
             group: 0,
             caps: false,
+            num: false,
             locale,
+            app,
         }
     }
 
     /// Caps Lock is on.
     pub fn caps_lock(&self) -> bool {
         self.caps
+    }
+
+    /// Num Lock is on.
+    pub fn num_lock(&self) -> bool {
+        self.num
     }
 
     /// The active layout's name, when the keymap has more than one.
@@ -144,7 +187,7 @@ impl Input {
             .layouts()
             .take(MAX_LAYOUTS)
             .map(|name| {
-                scootui::bound_text::bound_text(name, &scootui::bound_text::NAME)
+                crate::bound_text::bound_text(name, &crate::bound_text::NAME)
                     .chars()
                     .take(MAX_LAYOUT_NAME)
                     .collect()
@@ -162,7 +205,7 @@ impl Input {
     pub fn on_event(
         &mut self,
         event: wl_keyboard::Event,
-        entry: &mut PasswordEntry<impl SecretStore>,
+        entry: &mut (impl KeyTarget + ?Sized),
         accepts_typing: bool,
     ) -> KeyAction {
         use wl_keyboard::Event as Kb;
@@ -172,7 +215,8 @@ impl Input {
                 let format: u32 = format.into();
                 if let Err(error) = self.seat.keymap_event(format, fd.as_fd()) {
                     scoot_rt::print::warn(format_args!(
-                        "scootlock: the keymap refuses to load ({error}); keeping the last one"
+                        "{}: the keymap refuses to load ({error}); keeping the last one",
+                        self.app
                     ));
                 }
                 self.seat.set_compose_locale(&self.locale);
@@ -238,7 +282,7 @@ impl Input {
     /// The repeat timer fired: repeat the held key (Backspace held).
     pub fn on_repeat(
         &mut self,
-        entry: &mut PasswordEntry<impl SecretStore>,
+        entry: &mut (impl KeyTarget + ?Sized),
         accepts_typing: bool,
     ) -> KeyAction {
         let action = match self.seat.tick(&mut self.text) {
@@ -249,20 +293,21 @@ impl Input {
         action
     }
 
-    /// Re-read Caps Lock: [`KeyAction::Indicators`] when it changed.
+    /// Re-read Caps Lock and Num Lock: [`KeyAction::Indicators`] when either
+    /// changed.
     fn refresh_indicators(&mut self) -> KeyAction {
-        let caps = self.seat.caps_lock();
-        if caps == self.caps {
+        let locks = (self.seat.caps_lock(), self.seat.num_lock());
+        if locks == (self.caps, self.num) {
             return KeyAction::Ignored;
         }
-        self.caps = caps;
+        (self.caps, self.num) = locks;
         KeyAction::Indicators
     }
 
     fn apply(
         &mut self,
         out: KeyOutput,
-        entry: &mut PasswordEntry<impl SecretStore>,
+        entry: &mut (impl KeyTarget + ?Sized),
         accepts_typing: bool,
     ) -> KeyAction {
         let text = self
@@ -296,7 +341,7 @@ pub fn apply_key(
     repeat: bool,
     ctrl: bool,
     text: &str,
-    entry: &mut PasswordEntry<impl SecretStore>,
+    entry: &mut (impl KeyTarget + ?Sized),
     accepts_typing: bool,
 ) -> KeyAction {
     match keysym {
@@ -308,7 +353,11 @@ pub fn apply_key(
             }
             return KeyAction::Cancel;
         }
-        KEY_RETURN | KEY_KP_ENTER | KEY_ESCAPE => return KeyAction::Ignored,
+        KEY_TAB if !repeat => return KeyAction::Next,
+        KEY_LEFT_TAB if !repeat => return KeyAction::Previous,
+        KEY_RETURN | KEY_KP_ENTER | KEY_ESCAPE | KEY_TAB | KEY_LEFT_TAB => {
+            return KeyAction::Ignored;
+        }
         _ => {}
     }
     if !accepts_typing {
@@ -316,7 +365,7 @@ pub fn apply_key(
     }
     if ctrl && (keysym == u32::from(b'u') || keysym == u32::from(b'U') || keysym == 0x15) {
         entry.clear();
-        return KeyAction::Cancel;
+        return KeyAction::Cleared;
     }
     if entry.apply_key(keysym, ctrl, if ctrl { "" } else { text }) {
         KeyAction::Edited

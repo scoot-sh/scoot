@@ -2,7 +2,7 @@
 //! the spinner, reduced motion, and frames that allocate nothing.
 
 use scootui::bound_text::LOCK_MESSAGE;
-use scootui::entry::{FieldClock, MessageLine, PasswordEntry};
+use scootui::entry::{Avatar, FieldClock, MessageLine, PasswordEntry};
 use scootui::motion::Curve;
 use scootui::paint::Canvas;
 use scootui::surface::auth::{BUSY_DELAY_MS, SHAKE};
@@ -10,7 +10,7 @@ use scootui::text::Text;
 
 use super::*;
 use crate::auth::policy::{Progress, UiState};
-use crate::layout::{self, Side};
+use crate::layout::{self, Rect, Side};
 use crate::look::Look;
 
 const W: u32 = 1920;

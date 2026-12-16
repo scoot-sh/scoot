@@ -56,10 +56,9 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::{FileType, Mode, OFlags, fstat, inotify, open};
 
+use crate::blur;
 use crate::paint::Canvas;
 use crate::region::Rect;
-
-mod blur;
 
 #[cfg(test)]
 mod tests;

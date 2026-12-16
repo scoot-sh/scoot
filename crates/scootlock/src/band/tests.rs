@@ -5,8 +5,10 @@ use scootui::text::Text;
 
 use super::*;
 use crate::auth::policy::UiState;
-use crate::layout::{self, Side};
-use crate::view::{field_view, row_for, show_row};
+use crate::clock::ClockText;
+use crate::layout::{self, Rect, Side};
+use crate::look::Look;
+use crate::view::{self, CardContent, Inks, Kit, field_view, row_for, show_row};
 
 fn test_text() -> Text {
     static FONT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();

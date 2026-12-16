@@ -41,7 +41,7 @@ const MONTHS: [&str; 12] = [
 
 /// 12- or 24-hour time, from `LC_TIME`: scootui's, which its auth kit
 /// clock shares.
-pub use scootui::entry::HourCycle;
+pub use crate::entry::HourCycle;
 
 /// The clock's two lines for one minute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

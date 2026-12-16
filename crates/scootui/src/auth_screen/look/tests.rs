@@ -117,3 +117,39 @@ fn a_refused_motion_is_a_note_and_stays_still() {
         }
     }
 }
+
+#[test]
+fn high_contrast_is_black_and_white_and_still() {
+    let black = rgb(0, 0, 0);
+    let white = rgb(0xff, 0xff, 0xff);
+    let dark = Look::default().contrasted();
+    assert_eq!((dark.background, dark.foreground), (black, white));
+    assert_eq!((dark.dim, dark.accent_fg), (white, black));
+    assert!(dark.high_contrast && dark.reduced_motion());
+    let (light, _) = parse("[colors]\nbackground = \"#ffffff\"\nforeground = \"#222222\"");
+    let light = light.contrasted();
+    assert_eq!((light.background, light.foreground), (white, black));
+    assert_eq!(light.radius, Look::default().radius, "shapes stay");
+}
+
+#[test]
+fn an_overlay_changes_only_its_own_keys() {
+    let (base, _) = parse("motion = \"spring\"\n[colors]\naccent = \"#102030\"");
+    let mut look = base.clone();
+    let mut notes = Vec::new();
+    let table = "[colors]\nforeground = \"#eeeeee\"\naccent = \"nonsense\""
+        .parse()
+        .unwrap();
+    overlay(&mut look, &table, &mut notes);
+    assert_eq!(look.foreground, rgb(0xee, 0xee, 0xee));
+    assert_eq!(
+        look.accent, base.accent,
+        "a refused key keeps what was there"
+    );
+    assert_eq!(
+        look.motion,
+        Curve::Spring,
+        "an absent key keeps what was there"
+    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+}

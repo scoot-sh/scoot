@@ -43,10 +43,10 @@
 
 use std::path::{Path, PathBuf};
 
-use scootui::color::Color;
-use scootui::motion::{Curve, DEFAULT_BOUNCE};
+use crate::color::Color;
+use crate::motion::{Curve, DEFAULT_BOUNCE};
 
-use crate::layout::Side;
+use super::layout::Side;
 
 #[cfg(test)]
 mod tests;
@@ -83,6 +83,8 @@ pub struct Look {
     pub motion: Curve,
     /// The spring's overshoot (`motion-bounce`, 0 to 1).
     pub bounce: f32,
+    /// Black and white, a flat backdrop, stronger rings ([`Look::contrasted`]).
+    pub high_contrast: bool,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -110,11 +112,36 @@ impl Default for Look {
             display_family: String::new(),
             motion: Curve::Spring,
             bounce: 0.15,
+            high_contrast: false,
         }
     }
 }
 
 impl Look {
+    /// This look in high contrast: white on black, or black on white for a
+    /// light look, and no motion.
+    pub fn contrasted(self) -> Self {
+        let (black, white) = (rgb(0, 0, 0), rgb(0xff, 0xff, 0xff));
+        let (paper, ink) = if super::bake::is_dark(self.background) {
+            (black, white)
+        } else {
+            (white, black)
+        };
+        Self {
+            background: paper,
+            foreground: ink,
+            dim: ink,
+            accent: ink,
+            urgent: ink,
+            surface: paper,
+            border: ink,
+            accent_fg: paper,
+            motion: Curve::None,
+            high_contrast: true,
+            ..self
+        }
+    }
+
     /// Whether the field's motion is reduced: the look has no motion.
     pub fn reduced_motion(&self) -> bool {
         self.motion == Curve::None
@@ -173,14 +200,21 @@ pub fn parse(text: &str) -> (Look, Vec<String>) {
             return (look, notes);
         }
     };
-    for (key, value) in &table {
+    overlay(&mut look, &table, &mut notes);
+    (look, notes)
+}
+
+/// Lays `table`'s keys over `look`; every refused or unknown key is a note
+/// and leaves what `look` had.
+pub fn overlay(look: &mut Look, table: &toml::Table, notes: &mut Vec<String>) {
+    for (key, value) in table {
         if key == "colors" {
             let Some(colors) = value.as_table() else {
                 notes.push(String::from("`colors` is not a table: skipped"));
                 continue;
             };
             for (name, color) in colors {
-                set_color(&mut look, name, color, &mut notes);
+                set_color(look, name, color, notes);
             }
             continue;
         }
@@ -189,9 +223,8 @@ pub fn parse(text: &str) -> (Look, Vec<String>) {
             // (both are opaque and show no icons).
             continue;
         }
-        set_dotless(&mut look, key, value, &mut notes);
+        set_dotless(look, key, value, notes);
     }
-    (look, notes)
 }
 
 fn set_color(look: &mut Look, name: &str, value: &toml::Value, notes: &mut Vec<String>) {
