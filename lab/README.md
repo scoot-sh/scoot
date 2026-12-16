@@ -206,7 +206,8 @@ Each gap is one file, `src/fidelity/gaps/<id>.ts`, and one line of
 misspelled id fails the typecheck. `gap-ids.ts` merges by union
 (`.gitattributes`): two PRs that each add a gap don't conflict, and
 `tests/fidelity-list.test.ts` fails on an id listed twice or listed with no
-file.
+file. After such a merge, delete any id in `gap-ids.ts` whose file is gone:
+two PRs that each remove one of two adjacent ids bring both back.
 
 The lab and scoot change together (`CLAUDE.md`, "Lab == native"): a
 native design decision lands in the lab's tokens and mocks in the same PR
@@ -1067,7 +1068,8 @@ origin-trial.mjs  the published page's origin-trial tokens (WebMCP)
 src/fidelity.ts  the fidelity gate: GAPS, NATIVE_EFFECTS, LAB_APPROXIMATIONS, gathered from
                fidelity/: gaps/<id>.ts (one gap each: description, CPU cost), gap-ids.ts
                (their order and the GapId type), approximations/<id>.ts (where the lab
-               draws a native effect slightly differently)
+               draws a native effect slightly differently), types.ts (the entries'
+               types), gather.ts (collects the files and names what is wrong, pure)
 tests/         vitest
 ```
 
