@@ -57,6 +57,7 @@ Usage: scripts/check-repo-rules [repo-root]
        scripts/check-repo-rules --skip-ci-text < text
 """
 import fnmatch
+import functools
 import hashlib
 import json
 import posixpath
@@ -264,6 +265,8 @@ def tracked(root):
     return [p for p in out.decode().split("\0") if p]
 
 
+# Every rule reads the tree through this, and most read the same files.
+@functools.lru_cache(maxsize=None)
 def read_text(root, path):
     try:
         return (root / path).read_text(encoding="utf-8")
@@ -276,7 +279,7 @@ def check_color_spelling(root, paths):
         if any(rule.search(path) for rule in BRITISH_COLOR_ALLOWED):
             continue
         text = read_text(root, path)
-        if text is None:
+        if text is None or BRITISH_SPELLING_OF_COLOR not in text.lower():
             continue
         for n, line in enumerate(text.splitlines(), 1):
             if BRITISH_COLOR.search(line):
@@ -291,9 +294,9 @@ def check_issue_names(root, paths):
             yield f"{path}: name it for what it holds, not an issue or PR number"
         if path.endswith(".rs"):
             text = read_text(root, path) or ""
-            for n, line in enumerate(text.splitlines(), 1):
-                match = RUST_FN.search(line)
-                if match and ISSUE_NAMED_IDENT.search(match.group(1)):
+            for match in RUST_FN.finditer(text):
+                if ISSUE_NAMED_IDENT.search(match.group(1)):
+                    n = text.count("\n", 0, match.start()) + 1
                     yield (
                         f"{path}:{n}: `{match.group(1)}` is named after an issue "
                         "or PR number; name it for what it does"
