@@ -185,10 +185,16 @@ class PromoShotsRefusals(unittest.TestCase):
         # `scoot look apply` finds a font's file with fc-match, and without
         # it draws the bar and the terminals in some other font.
         self.assertIn("fontconfig", (SCRIPT.parent / "promo-packages").read_text().splitlines())
-        # The note promo-shots.sh stops on, as `scoot look apply` words it.
-        note = "font files unchecked"
-        self.assertIn(note, SCRIPT.read_text())
-        self.assertIn(note, (SCRIPT.parent.parent / "crates/scootctl/src/look/apply.rs").read_text())
+        # The note's wording is pinned by scootctl's look/apply/tests.rs.
+        log = self.tmp / "look.log"
+        for note, found in (("note: font ui `Inter`: /fonts/Inter.ttc", True),
+                            ("note: no `fc-match` on PATH: font files unchecked", False)):
+            with self.subTest(note=note):
+                log.write_text(f"applied: linen\n{note}\n")
+                result = subprocess.run(["bash", str(SCRIPT), "--check-look-log", str(log)],
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode == 0, found)
+                self.assertEqual("the look's fonts were not found" in result.stderr, not found)
 
     def test_a_missing_prebuilt_app_is_named(self):
         result = self.run_script("stills", "afterglow", str(self.tmp / "out"), PROMO_APPS="/nowhere/foot")
@@ -214,6 +220,8 @@ class PromoShotsRefusals(unittest.TestCase):
                 self.assertIn({"type": "custom", "key": "Look", "format": "linen"}, config["modules"])
                 for private in ("host", "kernel", "cpu", "memory", "uptime"):
                     self.assertNotIn(private, config["modules"])
+        # Only a run on NixOS would show the session reading another file.
+        self.assertIn('\nfastfetch_config "$LOOK" /etc/os-release >', SCRIPT.read_text())
 
     def test_a_look_dir_the_script_did_not_make_is_refused_and_left_alone(self):
         out = self.tmp / "out"

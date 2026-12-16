@@ -70,7 +70,7 @@ jobs:
 
       - name: How many fresh frames each clip caught
         if: ${{ !cancelled() }}
-        run: cat "$RUNNER_TEMP"/promo/*/latest/clips/capture.txt || echo "no clips"
+        run: find "$RUNNER_TEMP/promo" -path '*/runs/*/clips/capture.txt' -exec cat {} + | grep . || echo "no clips"
 
       # A failed run's partial set too: its logs say why. The sets are dot
       # directories then, and hold dot-file markers.

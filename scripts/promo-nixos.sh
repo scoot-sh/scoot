@@ -18,11 +18,11 @@ die() { echo "promo-nixos: $*" >&2; exit 1; }
 usage="usage: nix run .#promo -- [--only NAME[,NAME...]] stills|clips|all LOOK OUT"
 MARKER=.promo-shots
 
-args=()
+args=() ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --only) args+=("--only=${2:?$usage}"); shift 2 ;;
-    --only=*) args+=("$1"); shift ;;
+    --only) ONLY=${2:?$usage}; shift 2 ;;
+    --only=*) ONLY=${1#--only=}; shift ;;
     --*) die "the VM run takes no '$1' (scripts/promo-shots.sh may); $usage" ;;
     *) break ;;
   esac
@@ -30,10 +30,12 @@ done
 [ $# -eq 3 ] || die "$usage"
 MODE=$1 LOOK=$2 OUT=$3
 case "$MODE" in stills|clips|all) ;; *) die "$usage" ;; esac
+[ -z "$ONLY" ] || args+=("--only=$ONLY")
 args+=("$MODE" "$LOOK")
 
 REPO=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$REPO/scripts/promo-shots.sh" ] ||
   die "run it from a scoot checkout"
+bash "$REPO/scripts/promo-shots.sh" --check-request "$MODE" "$ONLY" || exit 1
 case "$LOOK" in */* | . | ..) die "the VM run takes a shipped look's name, not a path" ;; esac
 [ -f "$REPO/looks/$LOOK/look.toml" ] || die "no shipped look named '$LOOK' in $REPO/looks"
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] ||
@@ -69,6 +71,8 @@ trap 'rm -rf "$SCRATCH"' EXIT
 IN=$SCRATCH/input
 mkdir -p "$IN" "$SCRATCH/result"
 git init -q "$IN/repo"
+# Or a fetch repacks it in the background while tar reads it.
+git -C "$IN/repo" config maintenance.auto false
 git -C "$IN/repo" fetch -q --depth=9 "$REPO" HEAD
 git -C "$IN/repo" checkout -q --detach FETCH_HEAD
 [ -z "$COMMIT" ] || git -C "$IN/repo" fetch -q --depth=9 "$REPO" "$COMMIT"

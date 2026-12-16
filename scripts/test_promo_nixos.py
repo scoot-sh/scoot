@@ -57,7 +57,7 @@ class PromoNixos(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.repo = self.tmp / "checkout"
         (self.repo / "scripts").mkdir(parents=True)
-        (self.repo / "scripts" / "promo-shots.sh").write_text("echo hello\n")
+        shutil.copy(SCRIPT.with_name("promo-shots.sh"), self.repo / "scripts")
         (self.repo / "looks" / "afterglow").mkdir(parents=True)
         (self.repo / "looks" / "afterglow" / "look.toml").write_text('name = "afterglow"\n')
         git(self.repo, "init", "-q")
@@ -93,10 +93,14 @@ class PromoNixos(unittest.TestCase):
             (("--config", "f", "stills", "afterglow", out), "takes no '--config'"),
             (("stills", "./looks/afterglow", out), "not a path"),
             (("stills", "nosuchlook", out), "no shipped look named 'nosuchlook'"),
+            (("--only", "hero,movie", "stills", "afterglow", out), "unknown name 'movie'"),
+            (("--only=tour", "stills", "afterglow", out), "unknown name 'tour'"),
         ):
             with self.subTest(args=args):
                 self.assert_refused(self.run_script(*args), message)
         self.assert_refused(self.run_script("stills", "afterglow", out, PROMO_COMMIT="nope"), "is not a commit")
+        for name in ("SIZES", "CLIP_SIZE"):
+            self.assert_refused(self.run_script("stills", "afterglow", out, **{name: "junk"}), "unknown size 'junk'")
         self.assert_refused(self.run_script("stills", "afterglow", out, cwd=self.tmp), "from a scoot checkout")
 
     def test_uncommitted_changes_are_refused_but_untracked_files_are_not(self):
@@ -142,6 +146,15 @@ class PromoNixos(unittest.TestCase):
             if path.is_file():
                 self.assertNotIn(str(self.tmp).encode(), path.read_bytes(), f"{path} names this machine's path")
 
+    def test_git_never_repacks_the_clone_while_it_is_archived(self):
+        # A fetch starts git's maintenance in the background, and tar fails
+        # on a file that changes while it reads it.
+        trace = self.tmp / "trace"
+        result = self.run_script("stills", "afterglow", str(self.out), PROMO_COMMIT="HEAD", GIT_TRACE=str(trace))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("fetch", trace.read_text())
+        self.assertEqual(re.findall(r"built-in: git (?:maintenance|gc).*", trace.read_text()), [])
+
     def test_a_new_set_joins_the_old_ones_and_moves_latest(self):
         for stamp in ("20260101T000000Z", "20260102T000000Z"):
             result = self.run_script("stills", "afterglow", str(self.out), stamp=stamp)
@@ -183,6 +196,19 @@ class PromoWorkflow(unittest.TestCase):
     def test_its_token_can_only_read(self):
         self.assertEqual(re.findall(r"(?m)^ *permissions:\n((?: +\S.*\n)+)", self.TEXT), ["  contents: read\n"])
         self.assertNotIn("secrets.", self.TEXT)
+
+    def test_the_log_shows_the_clips_of_a_failed_run_too(self):
+        command = re.search(r"each clip caught\n.*\n +run: (.*)", self.TEXT).group(1)
+        for name, text in (("20260101T000000Z", "opening 1 frames\n"), (".20260101T000000Z.partial", "lock 2 frames\n"),
+                           (None, "no clips\n")):
+            with self.subTest(set=name), tempfile.TemporaryDirectory() as tmp:
+                if name:
+                    clips = Path(tmp) / "promo" / "linen" / "runs" / name / "clips"
+                    clips.mkdir(parents=True)
+                    (clips / "capture.txt").write_text(text)
+                result = subprocess.run(["bash", "-e", "-c", command], env={**os.environ, "RUNNER_TEMP": tmp},
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual((result.returncode, result.stdout), (0, text))
 
     def test_every_action_is_pinned_to_a_commit(self):
         uses = re.findall(r"uses: (\S+)", self.TEXT)

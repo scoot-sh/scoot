@@ -87,6 +87,32 @@ check_cmdlines() {
   done
 }
 
+# check_request MODE ONLY: refuses a mode, an --only name or a SIZES or
+# CLIP_SIZE value there is no such thing as. promo-nixos.sh asks it too,
+# before it boots a VM.
+check_request() {
+  local known n s
+  case "$1" in
+    stills) known=$STILLS ;;
+    clips) known=$CLIPS ;;
+    all) known="$STILLS $CLIPS" ;;
+    *) die "$usage" ;;
+  esac
+  for n in ${2//,/ }; do
+    case " $known " in *" $n "*) ;; *) die "unknown name '$n' for $1 (one of: $known)" ;; esac
+  done
+  [ -z "$2" ] || [ -n "${2//,/}" ] || die "--only needs at least one name"
+  for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
+    case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
+  done
+}
+
+# check_look_log LOG: stops if `scoot look apply` (its output is LOG) had no
+# fc-match: the bar and the terminals then draw some other font.
+check_look_log() {
+  ! grep -F 'font files unchecked' "$1" >&2 || die "the look's fonts were not found"
+}
+
 # fastfetch_config LOOK OS_RELEASE: fastfetch's config for the hero. It shows
 # only what the session is (compositor, look, terminal, font, shell,
 # display). On NixOS (by that os-release file's ID) it also shows the distro,
@@ -307,6 +333,10 @@ if [ "${1:-}" = --merge-config ]; then merge_config "${2:?}" "${3:?}" "${4:-}"; 
 # `promo-shots.sh --fastfetch-config LOOK OS_RELEASE` prints
 # fastfetch_config's result, for tests.
 if [ "${1:-}" = --fastfetch-config ]; then fastfetch_config "${2:?}" "${3:?}"; exit $?; fi
+# `promo-shots.sh --check-look-log LOG` runs that check, for tests.
+if [ "${1:-}" = --check-look-log ]; then check_look_log "${2:?}"; exit $?; fi
+# `promo-shots.sh --check-request MODE ONLY`: see check_request.
+if [ "${1:-}" = --check-request ]; then check_request "${2:?}" "${3:-}"; exit 0; fi
 # `promo-shots.sh --stitch-plan DIR` prints the tour's clips found in DIR.
 # `--stitch DIR` joins them: into DIR itself for a clips dir, or, for a look
 # dir (OUT/LOOK), into a new set from the newest copy of each clip.
@@ -358,12 +388,7 @@ if [ -z "${PROMO_STAGE:-}" ]; then
     esac
   done
   MODE=${1:?$usage} LOOK=${2:?$usage} OUT=${3:?$usage}
-  case "$MODE" in stills|clips|all) ;; *) die "$usage" ;; esac
-  case "$MODE" in stills) known=$STILLS ;; clips) known=$CLIPS ;; all) known="$STILLS $CLIPS" ;; esac
-  for n in ${ONLY//,/ }; do
-    case " $known " in *" $n "*) ;; *) die "unknown name '$n' for $MODE (one of: $known)" ;; esac
-  done
-  [ -z "$ONLY" ] || [ -n "${ONLY//,/}" ] || die "--only needs at least one name"
+  check_request "$MODE" "$ONLY"
   REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   BINARIES="scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock"
   have_all() { for b in $BINARIES; do [ -x "$1/$b" ] || return 1; done; }
@@ -404,9 +429,6 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   done
   abspath() { [ -z "$1" ] || echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
   CONFIG_FILE=$(abspath "$CONFIG_FILE") BAR_FILE=$(abspath "$BAR_FILE")
-  for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
-    case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
-  done
   # Each run writes a new set beside the old ones (see new_set); a look dir
   # that holds anything this script did not make is never written into.
   LOOKDIR=$OUT/$LOOK
@@ -840,8 +862,7 @@ EOF
   i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || die "the private bus did not start"; pause 0.1; done
 
   scoot look apply "$LOOK" --no-toolkit >"$DIR/logs/look.log" 2>&1 || { cat "$DIR/logs/look.log"; die "look apply failed"; }
-  # Without fc-match the bar and the terminals draw some other font.
-  ! grep -F 'font files unchecked' "$DIR/logs/look.log" >&2 || die "the look's fonts were not found"
+  check_look_log "$DIR/logs/look.log"
   scoot --headless --width "$W" --height "$H" --socket "$SCOOT_SOCKET" >"$DIR/logs/scoot.log" 2>&1 &
   SCOOT_PID=$!
   i=0; until scoot msg outputs >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 150 ] || die "scoot did not start (see $DIR/logs/scoot.log)"; pause 0.1; done
