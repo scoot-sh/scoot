@@ -53,8 +53,8 @@ FIXTURE_EXEMPTIONS = {
 
 # (reading source, read path) pairs whose test CI never runs, with the
 # environment variable the test needs and why. An entry fails as stale
-# once the source no longer reads the path or names the variable, or once
-# a workflow, script, Nix or cargo config file names the variable.
+# once the source no longer reads the path or the variable, or once a
+# workflow, script, packaging, Nix or cargo config file names the variable.
 READ_EXEMPTIONS = {
     ("crates/scootlock/tests/shots.rs", "addons/looks"): (
         "SCOOTLOCK_SHOTS",
@@ -259,15 +259,22 @@ def runs_cargo(job_text):
                for line in _lines(job_text))
 
 
+# A `#` comment after code. One with a quote in it is left in, since the
+# `#` may be inside a string that code follows: `run "a # b" VAR=1`.
+_TRAILING_COMMENT = re.compile(r"""\s#[^"']*$""")
+
+
 def _names_variable(root, variable):
     """Files that could set variable for CI: any non-comment mention of the
     name (`VAR=`, `export VAR`, `--set-env VAR`, `os.environ["VAR"]`, a
-    `[env]` key) in .github/workflows, scripts, nix, .cargo and .config, or
+    `[env]` key) in .github, scripts, packaging, nix, .cargo and .config, or
     in a root *.nix file. Nothing there reads these variables, so a mention
-    is taken as a setting. Binary files are skipped, and so are this check
-    and its tests, which plant such mentions on purpose."""
+    is taken as a setting, echoed text included: `echo "VAR=x"` sets VAR
+    when a line further on sends it to $GITHUB_ENV. Binary files are skipped,
+    and so are this check and its tests, which plant such mentions on
+    purpose."""
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])")
-    tops = [root / d for d in (".github/workflows", "scripts", "nix", ".cargo", ".config")]
+    tops = [root / d for d in (".github", "scripts", "packaging", "nix", ".cargo", ".config")]
     files = [p for top in tops if top.is_dir() for p in _walk(top)]
     files += sorted(p for p in root.glob("*.nix") if p.is_file())
     hits = []
@@ -281,7 +288,7 @@ def _names_variable(root, variable):
         if b"\0" in data:
             continue
         for line in data.decode(errors="replace").splitlines():
-            if not line.lstrip().startswith("#") and pattern.search(line):
+            if not line.lstrip().startswith("#") and pattern.search(_TRAILING_COMMENT.sub("", line)):
                 hits.append(path.relative_to(root).as_posix())
                 break
     return hits
@@ -333,26 +340,47 @@ def _literal_paths(text, root, crate_dir):
 
 
 _TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
-_SKIP = re.compile(r'//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
-                   r"|'(?:\\.|[^\\'])'", re.S)
+# a comment (only the start of a block one, since they nest), or a string
+# or char literal
+_NOT_CODE = re.compile(r'//[^\n]*|/\*|r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
+                       r"|'(?:\\.[^']*|[^\\'])'", re.S)
+
+
+def _matching_end(text, pos, opening, closing):
+    """Where the bracket opened just before pos closes, nested pairs
+    included; the end of the text if it never does."""
+    depth = 1
+    for m in re.compile(f"{re.escape(opening)}|{re.escape(closing)}").finditer(text, pos):
+        depth += 1 if m.group() == opening else -1
+        if not depth:
+            return m.end()
+    return len(text)
+
+
+def _blank(text, literals):
+    """Rust text with its comments, and with literals its string and char
+    literals, turned into spaces; every offset stays the same."""
+    out, pos = [], 0
+    while m := _NOT_CODE.search(text, pos):
+        comment = m.group().startswith("/")
+        end = _matching_end(text, m.end(), "/*", "*/") if m.group() == "/*" else m.end()
+        out += [text[pos:m.start()],
+                " " * (end - m.start()) if comment or literals else text[m.start():end]]
+        pos = end
+    return "".join(out) + text[pos:]
 
 
 def _test_spans(text):
-    """[(start, end)] of each inline `#[cfg(test)] mod name { ... }`, braces
-    matched outside comments, strings and char literals (to the end of the
-    file if they never close)."""
-    spans = []
-    for m in _TEST_MOD.finditer(text):
-        depth, pos = 1, m.end()
-        while depth and pos < len(text):
-            skip = _SKIP.match(text, pos)
-            if skip and skip.end() > pos:
-                pos = skip.end()
-                continue
-            depth += {"{": 1, "}": -1}.get(text[pos], 0)
-            pos += 1
-        spans.append((m.start(), pos))
-    return spans
+    """[(start, end)] of each inline `#[cfg(test)] mod name { ... }`, read
+    outside comments, strings and char literals."""
+    code = _blank(text, literals=True)
+    return [(m.start(), _matching_end(code, m.end(), "{", "}")) for m in _TEST_MOD.finditer(code)]
+
+
+def _reads_variable(text, variable):
+    """Whether Rust code reads the variable with `var` or `var_os`."""
+    return bool(re.search(rf'\bvar(?:_os)?\(\s*"{re.escape(variable)}"\s*\)',
+                          _blank(text, literals=False)))
 
 
 def _is_test_file(rel):
@@ -513,10 +541,9 @@ def check(root, exemptions=None, read_exemptions=None):
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS but {src} "
                           f"no longer reads {rel}")
         source = root / src
-        if source.is_file() and not re.search(
-                rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])", source.read_text()):
+        if source.is_file() and not _reads_variable(source.read_text(), variable):
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because the "
-                          f"test needs {variable}, but {src} no longer names it")
+                          f"test needs {variable}, but {src} no longer reads it")
         for where in _names_variable(root, variable):
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because CI "
                           f"never sets {variable}, but {where} names it")

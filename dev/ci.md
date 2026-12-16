@@ -48,9 +48,10 @@ side so a run costs the longest job, not the sum:
     builds it. A read directory means every file under it. Files read
     only at runtime or by Nix go in `HAND_PROBES`. A read whose test CI
     never runs (it needs an environment variable that no workflow, script,
-    Nix file or cargo config names) goes in `READ_EXEMPTIONS`. The entry
-    fails once one of those names the variable, or once the test stops
-    reading the path or naming the variable.
+    packaging file, Nix file or cargo config names) goes in
+    `READ_EXEMPTIONS`. The entry fails once one of those names the variable
+    outside a comment, or once the test stops reading the path or the
+    variable.
   - A job that runs any cargo command has an `if` of exactly
     `${{ !cancelled() && <changes outputs != 'false', joined by ||> }}`.
 

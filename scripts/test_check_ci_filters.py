@@ -567,6 +567,18 @@ class ReadExemptionTest(unittest.TestCase):
         ".cargo/config.toml": '[env]\nSCOOTLOCK_SHOTS = "/tmp/shots"\n',
         "devenv-extra.nix": '{ env.SCOOTLOCK_SHOTS = "/tmp/shots"; }\n',
         ".config/nextest.toml": '[env]\nSCOOTLOCK_SHOTS = "/tmp/shots"\n',
+        ".github/actions/shots/action.yml":
+            'runs:\n  using: composite\n  steps:\n    - run: SCOOTLOCK_SHOTS=/tmp/shots cargo test\n',
+        "packaging/arch/shots.install": 'export SCOOTLOCK_SHOTS=/tmp/shots\n',
+        # A setting beside a `#` that starts no comment, or before a real one.
+        "scripts/quoted-hash.sh": 'run "a # b" SCOOTLOCK_SHOTS=/tmp/shots\n',
+        "scripts/quoted-hash-single.sh": "run 'a # b' SCOOTLOCK_SHOTS=/tmp/shots\n",
+        "scripts/inner-hash.sh": 'run a#b SCOOTLOCK_SHOTS=/tmp/shots\n',
+        "scripts/then-comment.sh": 'export SCOOTLOCK_SHOTS=/tmp/shots # write the shots\n',
+        # Echoed text can be a setting, with the redirect lines away, so
+        # every echo of the name counts.
+        "scripts/github-env.sh":
+            '{\n  echo "SCOOTLOCK_SHOTS=/tmp/shots"\n} >>"$GITHUB_ENV"\n',
     }
     NOT_SETTINGS = {
         "scripts/__pycache__/test_check_ci_filters.cpython-313.pyc":
@@ -574,6 +586,8 @@ class ReadExemptionTest(unittest.TestCase):
         "scripts/__pycache__/notes.txt": "SCOOTLOCK_SHOTS=/tmp/shots\n",
         "scripts/blob.bin": b"SCOOTLOCK_SHOTS=1\x00",
         "scripts/comment.sh": "# SCOOTLOCK_SHOTS=dir writes the shots\n",
+        "scripts/trailing.sh": 'run "a b" # SCOOTLOCK_SHOTS=dir writes the shots\n',
+        ".github/actions/noted/action.yml": "name: noted # not SCOOTLOCK_SHOTS\n",
         "scripts/longer.sh": "FOO_SCOOTLOCK_SHOTS=1\nSCOOTLOCK_SHOTS_PICTURE=me.png\n",
         "crates/scootplant/build.sh": "SCOOTLOCK_SHOTS=1\n",
     }
@@ -603,7 +617,27 @@ class ReadExemptionTest(unittest.TestCase):
     def test_an_exemption_whose_source_no_longer_names_its_variable_is_stale(self):
         exemptions = {self.SHOTS: ("SCOOTLOCK_SHOTS_GONE", "x")}
         errors = cf.check(ROOT, read_exemptions=exemptions)
-        self.assertTrue(any("stale exemption" in e and "no longer names it" in e for e in errors), errors)
+        self.assertTrue(any("stale exemption" in e and "no longer reads it" in e for e in errors), errors)
+
+    def test_only_code_that_reads_the_variable_keeps_the_exemption(self):
+        read = 'const LOOKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons/looks");\n'
+        source = "crates/scootplant/tests/shots.rs"
+        exemptions = {**cf.READ_EXEMPTIONS, (source, "addons/looks"): ("PLANT_SHOTS", "x")}
+        for code, stale in (
+            ('fn f() { std::env::var_os("PLANT_SHOTS"); }', False),
+            ('fn f() { env::var( "PLANT_SHOTS" ); }', False),
+            ('//! Runs only when `PLANT_SHOTS=DIR` is set.', True),
+            ('// was: var_os("PLANT_SHOTS")', True),
+            ('/* was: /* nested */ var_os("PLANT_SHOTS") */', True),
+            ('fn f() { panic!("set PLANT_SHOTS"); }', True),
+            ('fn f() { std::env::var_os("PLANT_SHOTS_PICTURE"); }', True),
+            ('fn f() { std::env::remove_var("PLANT_SHOTS"); }', True),
+        ):
+            with self.subTest(code=code):
+                plant = {**crate("scootplant"), "tests/shots.rs": read + code + "\n"}
+                errors = new_errors(crates={"scootplant": plant}, read_exemptions=exemptions)
+                self.assertEqual(any("stale exemption" in e and "no longer reads it" in e
+                                     for e in errors), stale, errors)
 
     def test_the_addons_arm_does_not_run_scootlock(self):
         self.assertIn(self.SHOTS, cf.READ_EXEMPTIONS)
@@ -773,6 +807,50 @@ fn after() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ad
         self.assertEqual(reads, {"looks/afterglow/look.toml": False,
                                  "site/cli-help/scoot-look.txt": True,
                                  "addons": False})
+
+    def planted_reads(self, lib):
+        """{read path: is_test} of a planted crate's src/lib.rs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = scratch_tree(tmp, crates={"scootplant": crate("scootplant", lib=lib)})
+            return {r.as_posix(): t for _src, r, t in cf.crate_reads(tree, tree / "crates/scootplant")}
+
+    # Text that is not code, each with one unmatched brace inside.
+    NOT_CODE = {
+        "line comment": "// %s\n",
+        "block comment": "/* %s */",
+        "nested block comment": "/* /* a */ %s */",
+        "string": 'let s = "%s";',
+        "string after an escaped quote": 'let s = "\\" %s";',
+        "raw string": 'let s = r#"a " %s"#;',
+    }
+
+    def test_braces_outside_code_do_not_move_the_end_of_a_test_module(self):
+        texts = {name: form % "{" for name, form in self.NOT_CODE.items()}
+        texts["char"] = "let c = '{';"
+        texts["unicode escape"] = r"""let c = ['\u{41}','"','{'];"""
+        for name, text in texts.items():
+            for brace, text in (("{", text), ("}", text.replace("{", "}"))):
+                if name == "unicode escape" and brace == "}":
+                    continue
+                with self.subTest(form=name, brace=brace):
+                    self.assertEqual(self.planted_reads(f"""
+#[cfg(test)]
+mod tests {{
+    fn pin() {{ {text} }}
+    const IN: &str = include_str!("../../../looks/afterglow/look.toml");
+}}
+const AFTER: &str = include_str!("../../../lab/tests/fixtures/bound-text.json");
+"""), {"looks/afterglow/look.toml": True, "lab/tests/fixtures/bound-text.json": False})
+
+    def test_a_test_module_named_outside_code_starts_none(self):
+        for name, form in self.NOT_CODE.items():
+            with self.subTest(form=name):
+                text = form % "#[cfg(test)] mod x {"
+                # No closing brace after it: one would end a false module.
+                self.assertEqual(self.planted_reads(f"""
+{text}
+const LIB: &str = include_str!("../../../looks/afterglow/look.toml");
+"""), {"looks/afterglow/look.toml": False})
 
     def test_test_files_are_told_from_library_files(self):
         for rel, is_test in (("src/lib.rs", False), ("src/tests.rs", True), ("tests/shots.rs", True),
