@@ -7535,9 +7535,37 @@ let
       # ISO built from it) stays free.
       (
         assert !(built ? scoot-look-evergreen);
-        assert lib.attrNames (lib.filterAttrs (_: isUnfree) built) == [ "docs-site" ];
+        assert
+          lib.attrNames (lib.filterAttrs (_: isUnfree) built) == lib.optional (built ? docs-site) "docs-site";
         true
       )
+      # The docs site is a package on x86_64-linux alone: its pnpm deps
+      # hashes are that system's (nix/docs-site.nix).
+      (
+        assert (built ? docs-site) == (system == "x86_64-linux");
+        true
+      )
+      # The allowance is the Unsplash License alone: any other unfree
+      # licence, alone or beside it, is refused.
+      (
+        assert allowUnsplashOnly (withLicense unsplashLicense);
+        assert allowUnsplashOnly (withLicense [
+          lib.licenses.mit
+          unsplashLicense
+        ]);
+        assert !(allowUnsplashOnly (withLicense lib.licenses.unfreeRedistributable));
+        assert !(allowUnsplashOnly (withLicense lib.licenses.unfree));
+        assert
+          !(allowUnsplashOnly (withLicense [
+            unsplashLicense
+            lib.licenses.unfreeRedistributable
+          ]));
+        # A look-alike with Unsplash's name but other terms is not it.
+        assert !(allowUnsplashOnly (withLicense (unsplashLicense // { redistributable = false; })));
+        true
+      )
+    ]
+    ++ lib.optionals (withFlake && built ? docs-site) [
       # The docs site declares every licence it carries: MIT, the shipped
       # looks' wallpaper licences and the Unsplash License of the evergreen
       # screenshots (NOTICE), so nixpkgs counts it unfree, redistributable.
@@ -7565,25 +7593,6 @@ let
         assert !(isUnfree built.docs-site.lab);
         true
       )
-      # The allowance is the Unsplash License alone: any other unfree
-      # licence, alone or beside it, is refused.
-      (
-        assert allowUnsplashOnly (withLicense unsplashLicense);
-        assert allowUnsplashOnly (withLicense [
-          lib.licenses.mit
-          unsplashLicense
-        ]);
-        assert !(allowUnsplashOnly (withLicense lib.licenses.unfreeRedistributable));
-        assert !(allowUnsplashOnly (withLicense lib.licenses.unfree));
-        assert
-          !(allowUnsplashOnly (withLicense [
-            unsplashLicense
-            lib.licenses.unfreeRedistributable
-          ]));
-        # A look-alike with Unsplash's name but other terms is not it.
-        assert !(allowUnsplashOnly (withLicense (unsplashLicense // { redistributable = false; })));
-        true
-      )
       # Built from a package set without the allowance (nixpkgs' default
       # config), the docs site is refused like any unfree package.
       (
@@ -7592,6 +7601,8 @@ let
           .success;
         true
       )
+    ]
+    ++ lib.optionals withFlake [
       # ...never a shipped look: the module default (every shipped look)
       # and `lookPacks.shipped` (../looks) leave it out.
       (

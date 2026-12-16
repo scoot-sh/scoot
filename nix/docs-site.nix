@@ -30,7 +30,7 @@
 # resolves every asset the lab's page and stylesheet name.
 #
 # Updating the `pnpmDeps.hash` below after `site/pnpm-lock.yaml` changes: run
-# `scripts/update-pnpm-deps-hash` on Linux (dev/pnpm-deps-hash.md). By hand:
+# `scripts/update-pnpm-deps-hash` on x86_64 Linux (dev/pnpm-deps-hash.md). By hand:
 # set it to `""`, run `nix build .#docs-site.pnpmDeps`, copy the `got:
 # sha256-…` value back here, and set the `# pnpm-lock sha256:` line above
 # it to `sha256sum site/pnpm-lock.yaml` (scripts/check-repo-rules checks it).
@@ -132,6 +132,8 @@ stdenv.mkDerivation (finalAttrs: {
     ++ [
       (import ./lib/look-addon-licenses.nix { inherit lib; } evergreenCredits.license)
     ];
-    platforms = lib.platforms.linux ++ lib.platforms.darwin;
+    # The pnpm deps hash above is x86_64-linux's: fetchPnpmDeps vendors a
+    # different tree on aarch64 and Darwin, so the build fails there.
+    platforms = [ "x86_64-linux" ];
   };
 })
