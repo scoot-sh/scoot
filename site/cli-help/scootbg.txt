@@ -1,0 +1,488 @@
+@@ commands: scootbg: daemon set clear query version kill apply-config check-image sample-image help
+@@ commands: scootbg help: daemon set clear query version kill apply-config check-image sample-image
+@@ page: scootbg
+scootbg -- wallpaper daemon for Wayland
+
+Early days: colors and images (PNG, JPEG, GIF, WebP; an animated GIF,
+APNG or animated WebP shows its first frame) work, and the daemon
+shows the last ones again when it next starts.
+
+USAGE:
+    scootbg COMMAND
+    scootbg COMMAND --help
+    scootbg --version
+    scootbg --help [--json]
+    scootbg help [COMMAND|--json]
+
+COMMANDS:
+    daemon     run the daemon for this Wayland display
+    set        show a color or an image on every output, or on one
+    clear      back to the compositor's own background
+    query      print what each output shows, as JSON
+    version    print the running daemon's version and protocol, as JSON
+    kill       stop the running daemon
+    apply-config
+               apply scoot's [wallpaper] section, starting the daemon if
+               none runs (what scoot runs; see `scootbg apply-config --help`)
+    check-image
+               validate an image file without showing it (what `scoot look`
+               runs over a look's wallpaper; see `scootbg check-image --help`)
+    sample-image
+               print an image's pixels, at most 256 px a side, as a binary
+               pixel map (what `scoot look new --from-image` reads; see
+               `scootbg sample-image --help`)
+
+The daemon listens on $XDG_RUNTIME_DIR/scootbg-NAME.sock, where NAME is the
+last component of $WAYLAND_DISPLAY (wayland-0 when unset); every other
+command talks to it there.
+
+EXAMPLES:
+    scootbg daemon
+    scootbg set '#1e1e2e'
+    scootbg query
+    scootbg kill
+
+EXIT CODES:
+    0  success: the reply is on stdout (help and --version count)
+    1  the run failed: no daemon, a refused value, drawing failed
+    2  usage error: an unknown command, flag or value (the error names it)
+
+ENVIRONMENT:
+    WAYLAND_DISPLAY  the compositor to show the wallpaper on
+    XDG_RUNTIME_DIR  where the control socket lives (scootbg-NAME.sock)
+    XDG_STATE_HOME   where profiles are saved (~/.local/state/scootbg)
+
+SEE ALSO:
+    `scootbg help set`, `scootbg set --help`, `scootbg --help --json`
+    docs: https://www.scoot.sh/scootbg/cli.md
+    agents start at https://www.scoot.sh/llms.txt
+@@ page: scootbg daemon
+scootbg daemon -- run the wallpaper daemon
+
+USAGE:
+    scootbg daemon [--profile NAME] [--no-restore]
+
+Connects to the compositor named by $WAYLAND_DISPLAY, which must support
+wlr-layer-shell, and serves requests on $XDG_RUNTIME_DIR/scootbg-NAME.sock.
+Each output gets one background-layer surface, kept across outputs coming
+and going; with no outputs at all the daemon waits for one.
+
+Every `set` and `clear` is saved, per output, in the profile's state file,
+$XDG_STATE_HOME/scootbg/PROFILE (~/.local/state/scootbg/PROFILE when
+XDG_STATE_HOME is unset, empty or relative), and the daemon shows it again
+when it next starts. If there is no state directory to use, or the file
+cannot be used (unreadable, or written by a newer scootbg), saving is off
+until the daemon restarts, stderr says how to recover, and `scootbg query`
+reports "saving":false. A saved image that is gone (moved, deleted) is
+skipped with a warning on stderr, and that output shows the compositor's
+own background; the daemon starts all the same, and the entry stays saved
+until a `set` or `clear` replaces it. Choices for outputs that are not
+plugged in stay saved too.
+
+    --profile NAME  which state to restore and save (default: default).
+                    Sessions with different profiles never restore each
+                    other's wallpaper; two sessions sharing one share it,
+                    the last change winning. NAME is 1 to 64 of A-Z, a-z,
+                    0-9, '.', '_' and '-', not starting with '.' and
+                    without '..'
+    --no-restore    start with nothing shown; the state is still read, and
+                    a `set` or `clear` then updates it as usual
+
+Runs until `scootbg kill` (exit status 0) or until the compositor goes
+away (exit status 1); either way the socket is removed. SIGTERM, SIGINT and
+SIGHUP end it at once and leave the socket file behind; that is harmless:
+other commands then report no daemon running, and the next `scootbg daemon`
+replaces the file.
+
+One daemon per display: a second one exits with an error while the first
+is alive. A socket left behind by a daemon that crashed is replaced.
+
+EXAMPLE:
+    scootbg daemon --profile work
+
+EXIT CODES:
+    0  `scootbg kill` stopped it (help counts too)
+    1  the compositor went away, or no second daemon while one runs
+    2  usage error: an unknown flag or profile (the error names it)
+
+SEE ALSO:
+    `scootbg help daemon` prints this page; `scootbg --help --json` is the
+    machine-readable form
+    docs: https://www.scoot.sh/scootbg/cli.md
+    agents start at https://www.scoot.sh/llms.txt
+@@ page: scootbg set
+scootbg set -- show a color, an image or a rotating directory, on every output, or on one
+
+USAGE:
+    scootbg set '#rrggbb' [--output NAME] [--workspace NAME] [--transition KIND ...]
+    scootbg set PATH [--output NAME] [--workspace NAME] [--mode MODE] [--fill '#rrggbb']
+                     [--filter FILTER] [--no-animate] [--transition KIND ...]
+    scootbg set URL [--output NAME] [--workspace NAME] [--mode MODE] [--fill '#rrggbb']
+                    [--filter FILTER] [--sha256 HEX] [--no-animate] [--transition KIND ...]
+    scootbg set DIR --every DURATION [--shuffle] [--output NAME] [--mode MODE]
+                    [--fill '#rrggbb'] [--filter FILTER] [--transition KIND ...]
+
+    KIND ... is [--duration-ms MS] [--easing EASING] [--angle DEGREES]
+               [--position X,Y] [--feather PX] [--glow '#rrggbb']
+
+An argument starting with '#' is a color: '#' and six hex digits, either
+case, such as '#1e1e2e'; quote it, since the shell reads '#' as a comment.
+Wallpapers are opaque, so there is no alpha.
+
+A directory (with --every) is a slideshow: its regular files in turn, one
+every DURATION, on one timer, without polling the directory. DURATION is a
+number and `s`, `m`, `h` or `d`, such as `30m`: at least `1m`, whole
+minutes, at most `7d`. The files are tried sorted by name, or shuffled
+once with --shuffle; a file that is not an image fails to draw when its
+turn comes (as a `set` of it would) until the next rotation. An animated
+file shows its first frame, checked per step like one `set` (past 64
+frames or 64 MiB of frames that step fails); `--no-animate` with
+`--every` is a usage error: stilling is per image. At most
+10,000 files are listed: a larger directory is refused, naming the cap,
+rather than stalling the daemon's loop to list it. The first
+file shows before `set` returns, as an image does. A new `set`, a `clear`
+or a changed `apply-config` stops the slideshow, as does the directory
+going away (at the next step, said on stderr: restarting the show takes a
+fresh `set`); restarting the daemon
+shows the last image, without resuming it. One slideshow runs at a time.
+
+An `http://` or `https://` URL is downloaded once and cached
+(`$XDG_CACHE_HOME/scootbg/`, else `~/.cache/scootbg/`): a file already
+there is shown, otherwise `curl` fetches it on a worker thread (off the
+event loop), the download verified against `--sha256 HEX` (64 hex digits,
+as `sha256sum` prints) when given, written atomically, then shown. Until
+then — and when the fetch fails — the compositor's background shows and
+the error says why; nothing is retried in a loop (a new `set`, a changed
+section, a reconfigured output, or a restart tries again). `file://` and
+other schemes are not fetched. Prefer `https`, and pin `--sha256`.
+
+Anything else is the path of an image: PNG, JPEG, GIF or WebP, told
+apart by content, not by name. An animated GIF, APNG or animated WebP
+shows its first frame (up to 64 frames and 64 MiB of frames; past that
+the `set` is refused and `--no-animate` shows the first frame instead;
+playing frame by frame is a follow-up). It is made
+absolute here, so a relative path means from this directory. A file whose
+name starts with '#' is given as './#name.png'. The file is read when the
+daemon gets the request (and again for an output plugged in later), not
+kept in memory. EXIF orientation is applied (a JPEG's, a WebP's, or a
+PNG's eXIf chunk).
+
+    --mode MODE      how the image fits the output:
+                       fill     cover it, cropping what overflows, centred
+                                (the default)
+                       fit      all of it, as large as fits, centred, the
+                                rest in the fill color
+                       stretch  the output's size, whatever the aspect
+                       center   unscaled, centred: cropped if larger, the
+                                rest in the fill color
+                       tile     unscaled, repeated from the top-left corner
+    --fill '#rrggbb' the color around a fitted or centred image, and under
+                     a transparent one (default '#000000')
+    --filter FILTER  the scaling filter: lanczos3 (the default), catmull-rom,
+                     bilinear or nearest (hard pixels, for pixel art)
+    --no-animate     show the first frame only: a still with zero idle
+                     cost, for an animation past the size cap or where
+                     stillness is wanted (one image only: a color or a
+                     slideshow takes none)
+    --sha256 HEX     pin a URL's bytes (64 hex digits, as `sha256sum`
+                     prints): anything else fails instead of showing
+    --every DURATION rotate through a directory: its files in turn, one
+                     every DURATION, such as `30m` (a number and `s`, `m`,
+                     `h` or `d`; at least `1m`, whole minutes, at most `7d`)
+    --shuffle        cycle the directory in a shuffled order, shuffled once
+                     when set (needs --every)
+    --transition KIND
+                     how the new wallpaper arrives: none (the default: it
+                     lands at once), fade, wipe, grow, or one that reads
+                     the new picture: bloom (opens from its brightest
+                     region, the front following its light), curtain
+                     (drops in from an edge, the top by default), dawn
+                     (its highlights and top first) or dusk (its shadows
+                     and bottom first). With a kind, the change animates
+                     from what is on screen now; a newer `set`
+                     mid-transition starts from the frame showing then,
+                     never queued behind it
+    --duration-ms MS how long the transition takes, in milliseconds
+                     (default 500; 0 lands at once; at most 60000)
+    --easing EASING  how it moves through the time: linear, ease-in,
+                     ease-out (the default), ease-in-out or smooth
+    --angle DEGREES  a wipe's or curtain's direction in degrees, clockwise
+                     from the positive x-axis: 0 comes in from the left
+                     edge (a wipe's default), 90 from the top (a curtain's
+                     default), 180 from the right, 270 from the bottom
+    --position X,Y   where a grow or bloom starts, as fractions of the
+                     width and height (a grow's default 0.5,0.5, the
+                     center; a bloom without one opens from the new
+                     picture's brightest region, else the center)
+    --feather PX     a wipe's or grow's soft edge, in pixels (default 3%
+                     of the output's shorter side; 0 is a hard edge;
+                     at most 8192, and drawn no wider than 35% of the
+                     sweep: a wipe's distance across the output, a
+                     grow's from its position to the farthest corner);
+                     the other kinds have their own
+    --glow '#rrggbb' a color that glows in the soft front of a bloom,
+                     curtain, dawn, dusk or feathered wipe or grow, such
+                     as the new look's accent (default none)
+
+Without --output, every output shows it, including outputs plugged in
+later, and any choice made for a single output is replaced. With --output
+NAME (a connector name, as `scootbg query` lists them), only that output
+does, and it keeps it when it is unplugged and plugged back in. A name that
+no output has now is an error, and nothing is changed.
+
+With --workspace NAME, the wallpaper is for one workspace instead: while
+the workspace NAME (the name the compositor announces, "1", "2", ... on
+scoot, as `scootbg query` lists them per output) is active, the targeted
+outputs show it, arriving through the transition given here when the
+workspace turns active; otherwise they show their own wallpaper. With
+--output as well, only that output does. The daemon follows the
+compositor's ext-workspace-v1 protocol to learn which workspace is
+active, so this works on any compositor with it, not only scoot; without
+it the mapping waits (and is still saved) until one does. A newer `set`
+covers an older `set --workspace`, and a newer `set --workspace` covers
+an older `set`: whichever you changed last wins. `scootbg clear
+--workspace NAME` takes the mapping back off. A mapped animated image
+shows its first frame like any image (the same frame and byte caps,
+checked when it is set); `--no-animate` beside `--workspace` stills it,
+live-only like any still. A directory slideshow cannot be mapped per
+workspace: it is a usage error.
+
+Returns once every targeted output shows it and the compositor has
+processed it, so a screenshot taken straight after shows it. With a
+transition, that means once the animation has finished: the reply waits
+for the last frame, not the first. An image that
+cannot be shown (no such file, not an image, too large, truncated or
+corrupt) is an error, and every output keeps what it showed. A directory
+with no files in it is an error too, as is one past the 10,000-file
+listing cap or with an entry that cannot be read, changing nothing;
+with files, the
+first shows before `set` returns, and the rest follow on the timer, each
+step animating through `--transition` like one image's `set`. When the
+first file itself cannot be shown, the slideshow still starts (the reply
+says so, and the rotation changes): that file fails its turns like any
+file that is not an image, until the next rotation. An output
+unplugged meanwhile is left out of that wait; an output whose surface is
+not configured yet is waited for, until a round trip after scootbg made
+it (one the compositor is slower than that to configure is drawn when it
+is, and does not hold up the reply); an output scootbg gave up on (`gave-up`
+in `scootbg query`, said on stderr) is left out, shows nothing, and does
+not change the exit status. When a newer `set` or `clear` replaces the
+choice before this image is shown, this one changes nothing (it may never
+be decoded) and returns with status 0 once the newer one is shown, as a
+replaced color does. Prints nothing on success.
+
+The choice is saved and shown again when the daemon next starts (see
+`scootbg daemon --help`): a color at once, an image once it has decoded.
+A `--no-animate` still is live-only: after a restart the animation caps
+are checked again, so an over-cap animation is refused then and the
+output loses its wallpaper until the next `set`.
+
+Exit status: 0 once shown; 1 when no daemon is running, the output is
+unknown, the image cannot be shown, the directory holds no files, holds
+more than 10,000 files, or has an unreadable entry, or
+drawing failed (the daemon's stderr
+says why); 2 for a usage error, such as a malformed color, an unknown
+mode, a directory without --every, an --every without a directory, or a
+--no-animate with --every, or a slideshow with --workspace.
+
+EXAMPLES:
+    scootbg set '#1e1e2e'
+    scootbg set ~/wallpapers/sunset.jpg --mode fill
+    scootbg set ~/wallpapers/grid.png --mode tile --output DP-1
+    scootbg set ~/wallpapers --every 30m --shuffle
+    scootbg set '#101014' --transition fade --duration-ms 800
+    scootbg set ~/wallpapers/city.png --transition wipe --angle 90
+    scootbg set ~/wallpapers/dune.jpg --transition bloom --duration-ms 1000 \
+        --glow '#fd8c60'
+
+SEE ALSO:
+    `scootbg help set` prints this page; `scootbg --help --json` is the
+    machine-readable form
+@@ page: scootbg clear
+scootbg clear -- back to the compositor's own background
+
+USAGE:
+    scootbg clear
+    scootbg clear --output NAME
+    scootbg clear --workspace NAME [--output NAME]
+
+Takes the wallpaper off every output (without --output, including any
+choice made for a single output), or off the output named NAME, so the
+compositor's own background shows. With --workspace NAME, takes only the
+mapping for that workspace off (that output's own wallpaper shows while
+it is active); without --output, for every output. The daemon keeps running. A `clear`
+lands at once and takes no transition: there is no wallpaper to blend
+from or to. An output
+plugged in later shows nothing until the next `scootbg set`, unless a
+color was set for it by name.
+
+Returns once the compositor has processed it, like `set`, and prints
+nothing on success. Saved like a `set`, so the daemon starts with it
+cleared. Exit status as for `set`.
+
+SEE ALSO:
+    `scootbg help clear` prints this page; `scootbg --help --json` is the
+    machine-readable form
+@@ page: scootbg query
+scootbg query -- print what each output shows
+
+USAGE:
+    scootbg query
+
+Prints the daemon's reply, one line of JSON with one entry per output:
+{"type":"outputs","outputs":[...],"workspaces":[...],
+"saving":true,"profile":"default"}
+Each entry has the output's name, description, mode, scale, transform and
+logical size, its surface's state: waiting, pending, configured (with its
+size), closed or gave-up (until the output is replugged), whether drawing
+what it should show failed (draw_failed) and why (draw_error, as the
+daemon's stderr says it), and what it shows: {"color":"#rrggbb"},
+{"image":"/path","mode":"fill","fill":"#rrggbb",
+"filter":"lanczos3"}, or null for nothing. `workspace` names the
+workspace active on the output now ("1", "2", ... on scoot), or null
+while unknown. After the outputs, `workspaces` lists the live
+per-workspace mappings (`scootbg set --workspace`): each with its output
+(null for every output), its workspace, and what it shows. After the
+lists, "saving"
+says whether changes are saved for the next start (see `scootbg daemon
+--help`), and "profile" whose state is restored and saved: the
+daemon's --profile, or the last one an `apply-config` made it adopt.
+
+SEE ALSO:
+    `scootbg help query` prints this page; `scootbg --help --json` is the
+    machine-readable form
+@@ page: scootbg version
+scootbg version -- ask the running daemon for its version
+
+USAGE:
+    scootbg version
+
+Prints the daemon's reply, one line of JSON:
+{"type":"version","protocol":N,"version":"X.Y.Z"}
+`scootbg --version` prints this binary's own version without a daemon.
+
+SEE ALSO:
+    `scootbg help version` prints this page; `scootbg --help --json` is the
+    machine-readable form
+@@ page: scootbg kill
+scootbg kill -- stop the running daemon
+
+USAGE:
+    scootbg kill
+
+Returns once the daemon has removed its socket and closed the connection,
+so a new `scootbg daemon` can start straight after.
+
+Exit status: 0 once the daemon has stopped; 1 with "no scootbg daemon is
+running" when none answers (none started, or it died and left its socket
+file behind); 1 for any other error.
+
+SEE ALSO:
+    `scootbg help kill` prints this page; `scootbg --help --json` is the
+    machine-readable form
+@@ page: scootbg apply-config
+scootbg apply-config -- apply scoot's [wallpaper] section
+
+USAGE:
+    scootbg apply-config [--profile NAME] JSON
+
+What scoot runs at start-up and on every reload while its config has a
+[wallpaper] section; you rarely need it yourself. JSON is the section, as
+one object ('{}' when the section is gone):
+
+    {"image": "/abs/path.jpg", "mode": "fill",
+     "output": {"DP-2": {"color": "#101014"}},
+     "command": "scootbg"}
+
+At the top, the wallpaper for every output: "image" (an absolute path)
+or "color" ("#rrggbb"), never both, and for an image "mode", "fill"
+and "filter", as `scootbg set` takes them; neither is nothing (the
+compositor's own background). "output" holds per-output tables by
+connector name, each the same keys; an empty one means nothing there. Each
+table stands alone: an output's image does not take the top level's mode.
+"command" is scoot's, and ignored. Anything else is refused: an unknown
+key, a key given twice, null, a relative path, a malformed color, an
+unknown mode or filter, more than 256 outputs, over 63 KiB.
+
+Whichever you changed last wins: the section is applied only if it changed
+since the last apply-config for this profile (a fingerprint of it is kept
+in the profile's state, see `scootbg daemon --help`). Unchanged, what
+shows stays, so a `scootbg set` made since survives restarts and reloads
+until you next change the section itself. "command" is not part of the
+fingerprint.
+
+When a daemon answers, it is sent the section and adopts --profile NAME
+(default: default): from then on it restores and saves that profile's
+state, whatever profile it started with. When none does, apply-config
+starts one, detached (its own session, its stderr this command's), with
+the section as its starting point, then sends it the section as above.
+Two started at once settle it by the daemon's lock: one daemon runs, and
+both sections reach it. With no daemon and an empty section ('{}', or only
+"command"), it starts none: it records the clear in the profile's state
+file, so a later `scootbg daemon --profile NAME` shows nothing.
+
+A daemon from another scootbg build is reported on stderr: a different
+version is a warning (the section is still sent); a different protocol, or
+a daemon too old to know apply-config, is an error. A caller that reads
+this command's stderr to its end waits for a daemon it started too, which
+writes there: send stderr to a file or a log, not a pipe read to the end.
+
+Returns once every output shows what it should and the compositor has
+processed it, as `set` does; prints nothing on success.
+
+Exit status: 0 applied, or unchanged, and shown; 1 no daemon could be
+started or reached within 5 s, no reply within 30 s, the daemon closed the
+connection before answering, a daemon from another protocol or too old,
+an image in the section that is not a file (the rest is applied; every
+run says so until the file is back, and the first run after shows it,
+unless a `scootbg set` has replaced it there since), drawing failed, or
+the state file could not be written; 2 for a usage error, the section
+refused above included.
+
+SEE ALSO:
+    `scootbg help apply-config` prints this page; `scootbg --help --json`
+    is the machine-readable form
+@@ page: scootbg check-image
+scootbg check-image -- validate an image file without showing it
+
+USAGE:
+    scootbg check-image PATH
+
+What `scoot look apply` runs over a look's wallpaper before a swap: the
+byte cap (32 MiB) from the file's size, then the pixel cap from the header, then a
+full decode (the byte cap is a `check-image` gate; a swap-time apply
+enforces the pixel cap and the decode),
+answered before anything is repointed. Prints `ok: <format> <WxH>,
+<bytes> bytes` and exits 0; anything else exits 1 naming the reason. A
+symlink, a directory, a FIFO, a device, a missing file, an unknown format
+and a corrupt or oversize image all refuse. Opening cannot hang: the file
+is opened without blocking and refused unless it is a regular file.
+
+Exit status: 0 the image validates; 1 it does not; 2 for a usage error.
+
+SEE ALSO:
+    `scootbg help check-image` prints this page; `scootbg --help --json`
+    is the machine-readable form
+@@ page: scootbg sample-image
+scootbg sample-image -- print an image's pixels at a bounded size
+
+USAGE:
+    scootbg sample-image PATH [--max N]
+
+What `scoot look new --from-image` runs to read a wallpaper's colors, and
+scootlaunch's look picker to draw its thumbnails. The file is checked
+exactly as `check-image` checks it (byte cap, pixel cap, full decode),
+then area-averaged in its displayed orientation (EXIF applied) to at most
+256 pixels on its long edge (`--max N`: N, 1 to 1024), and written to
+stdout as
+a binary pixel map: `P6`, the width and height, `255`, then three bytes a
+pixel. An image already that small is written pixel for pixel.
+Transparency is flattened over black. Refuses with exit 1 whatever
+`check-image` refuses, naming the reason.
+
+Exit status: 0 the pixels are on stdout; 1 the image is refused; 2 for a
+usage error.
+
+SEE ALSO:
+    `scootbg help sample-image` prints this page; `scootbg --help --json`
+    is the machine-readable form

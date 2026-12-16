@@ -29,7 +29,7 @@ scootnotify daemon, so there is nothing else to install; the bar's
 
   A scoot keybinding (`~/.config/scoot/config.toml`):
 
-  ```toml
+  ```toml title="config.toml"
   [binds]
   "super+alt+n" = "spawn scootnotify msg center toggle"
   ```
@@ -135,7 +135,7 @@ The `[center]` table in `notify.toml`:
   `"right"`. Example: `side = "left"`. Reload: `msg reload`, from the
   next open.
 
-```toml
+```toml title="notify.toml"
 [center]
 width_px = 400
 edge = "top"

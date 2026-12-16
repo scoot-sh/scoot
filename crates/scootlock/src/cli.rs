@@ -10,6 +10,8 @@
 use std::path::PathBuf;
 
 #[cfg(test)]
+mod site_copy_tests;
+#[cfg(test)]
 mod tests;
 
 /// What the command line asked for.

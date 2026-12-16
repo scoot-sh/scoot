@@ -143,7 +143,7 @@ scootnotify msg dismiss 999
   action, or closes the card when it has none. The cards never take the
   keyboard, so bind it in scoot beside a bind for `msg dismiss`:
 
-  ```toml
+  ```toml title="config.toml"
   # scoot.toml
   [binds]
   "super+n" = "spawn scootnotify msg go"

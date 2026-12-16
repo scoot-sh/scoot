@@ -120,14 +120,14 @@ logical pixels):
 | `active-color` | a color, unset by default | the active pill's fill instead of `accent`. The `hover` color still wins under the pointer. |
 | `inactive-color` | a color, unset by default | inactive numbers' ink instead of `fg` (inactive dots are `dim` unless set). |
 
-```toml
+```toml title="bar.toml"
 # A rounded pill, lifted 4 off the bar's edges
 [workspaces]
 pill-shape = "pill"
 pill-inset = 4
 ```
 
-```toml
+```toml title="bar.toml"
 # The active number underlined instead of filled; the others dimmed
 [workspaces]
 pill-shape = "underline"
@@ -135,13 +135,13 @@ pill-inset = 5         # lifts the underline 5 off the bar's bottom edge
 inactive-color = "#8e918d"
 ```
 
-```toml
+```toml title="bar.toml"
 # More room between the numbers (each number's pill and click target follow)
 [workspaces]
 item-gap = 4
 ```
 
-```toml
+```toml title="bar.toml"
 # A circle around a one-digit number
 [bar]
 padding = 10
@@ -150,7 +150,7 @@ pill-shape = "circle"
 pill-inset = 3
 ```
 
-```toml
+```toml title="bar.toml"
 # A square tile around a one-digit number (the default look, spelled out)
 [workspaces]
 pill-shape = "square"
@@ -196,7 +196,7 @@ each block as wide as its column, the focused column in the accent, the
 part of the strip on screen outlined. Each bar shows its own output's
 strip.
 
-```toml
+```toml title="bar.toml"
 left = ["workspaces", "minimap", "window-title"]
 ```
 
@@ -267,7 +267,7 @@ left = ["workspaces", "minimap", "window-title"]
 
 Every key applies on `scootbar msg reload`.
 
-```toml
+```toml title="bar.toml"
 # A wider minimap with no empty capsule
 [minimap]
 max-width = 80
@@ -441,7 +441,7 @@ one icon per item, drawn at the output's real device pixels.
 - **Scroll direction.** GTK and KDE items read the scroll's sign
   oppositely, so one setting covers the whole tray:
 
-  ```toml
+  ```toml title="bar.toml"
   [tray]
   scroll-convention = "qt"   # KDE items like kmix; default "gtk" for GTK/Ayatana items
   ```
@@ -561,7 +561,7 @@ confirm step, so a stray click never ends the session (a bare
 - **What it shows** is one icon and no text, so set one or the module
   shows nothing (the example is MDI power, U+F0425, in a Nerd Font):
 
-```toml
+```toml title="bar.toml"
 [power]
 icon = "\U000F0425"
 on-click = "popup"
@@ -608,7 +608,7 @@ on-click = "popup"
 
 The active look's name, and the catalog as a popup to pick from.
 
-```toml
+```toml title="bar.toml"
 [looks]
 on-click = "popup"
 icon = "★"
@@ -664,7 +664,7 @@ action:
 
 A value is one of:
 
-```toml
+```toml title="bar.toml" unchecked
 on-scroll-down = "next"                          # an action the module defines
 on-middle-click = "activate 3"                   # ... with a whole number
 on-click = { exec = ["foot", "-e", "btop"] }     # a command, run directly
@@ -723,7 +723,7 @@ output's edge would cut it.
 
 **Opt-in.** Nothing opens a popup until the config binds one:
 
-```toml
+```toml title="bar.toml"
 [volume]
 on-click = "popup"      # the slider, instead of the default mute
 ```
@@ -773,7 +773,7 @@ pointer has rested on it for `bar.tooltip-delay` milliseconds, and gone
 when the pointer leaves. A build without the `popup` Cargo feature has no
 tooltips and refuses the key.
 
-```toml
+```toml title="bar.toml"
 [bar]
 tooltip-delay = 300     # ms, 0 to 10000; 0 turns tooltips off (default 500)
 ```
@@ -812,7 +812,7 @@ center's [bell](#the-bell), defined the same way). Each is defined by a
 table named for its kind and **a name of your choosing**. The lists then
 place it by that name like any built-in module:
 
-```toml
+```toml title="bar.toml"
 left   = ["workspaces", "launcher"]
 right  = ["weather", "status", "clock"]
 
@@ -873,7 +873,7 @@ An update's own `icon` replaces the static one while set.
 The name `notifications` is reserved by convention for the notification
 daemons: place it once, and the running daemon keeps it current.
 
-```toml
+```toml title="bar.toml"
 center = ["notifications"]
 
 [push.notifications]
@@ -901,7 +901,7 @@ notifications. A click opens scootnotify's
 [notification center](../scootnotify/center.md) from this bar's edge, on
 the output clicked; a right click flips do-not-disturb.
 
-```toml
+```toml title="bar.toml"
 right = ["notifications", "clock"]
 
 [bell.notifications]
@@ -1005,7 +1005,7 @@ values have no change notification, so showing them means sampling on a
 timer. Each recipe below is one `exec` module, so you choose the interval.
 Place them by name like any module:
 
-```toml
+```toml title="bar.toml"
 right = ["cpu", "mem", "pressure", "clock"]
 ```
 
@@ -1016,7 +1016,7 @@ that script, while an unchanged one keeps running.
 minute (`CPU 42%`). Sampling every second would cost sixty times the
 spawns for a number that jitters, so keep it coarse:
 
-```toml
+```toml title="bar.toml"
 [exec.cpu]
 command = ["sh", "-c", "while :; do set -- $(awk '/^cpu /{print $2+$3+$4, $2+$3+$4+$5}' /proc/stat); sleep 1; awk -v b1=\"$1\" -v t1=\"$2\" '/^cpu /{t=$2+$3+$4+$5; u=(t>t1)?($2+$3+$4-b1)*100/(t-t1):0; if(u<0)u=0; printf \"CPU %.0f%%\\n\", u}' /proc/stat; sleep 60; done"]
 format = "text"
@@ -1027,7 +1027,7 @@ placeholder = "..."
 once a minute, from `MemAvailable` where the kernel has it, else
 `MemFree`:
 
-```toml
+```toml title="bar.toml"
 [exec.mem]
 command = ["sh", "-c", "while :; do awk '/^MemTotal:/{t=$2} /^MemFree:/{f=$2} /^MemAvailable:/{a=$2} END{if(a==\"\")a=f; if(t>0) printf \"MEM %.0f%%\\n\", (t-a)*100/t}' /proc/meminfo; sleep 60; done"]
 format = "text"
@@ -1096,7 +1096,7 @@ while True:
 EOF
 ```
 
-```toml
+```toml title="bar.toml"
 [exec.pressure]
 command = ["sh", "-c", "exec python3 \"$HOME/.config/scoot/pressure.py\" memory"]
 format = "text"
@@ -1158,7 +1158,7 @@ module takes none.
 | `icon-viewbox` | `"min-x min-y width height"`, only with `icon-path`; default `"0 0 24 24"` | which part of the path's plane is the icon, fitted into the square and centered |
 | `icon-image` | an absolute path to a PNG file (a build with `--features icon-image`) | scaled to the size, in its own colors (not tinted) |
 
-```toml
+```toml title="bar.toml"
 [clock]
 # Material's "home", straight from an SVG's <path d="...">:
 icon-path = "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"
@@ -1214,7 +1214,7 @@ Glyphs from a symbol font in the [font chain](./configure.md#fallback-fonts-and-
 (Nerd Font's Material Design set; see
 [Pictogrammers/MDI](https://pictogrammers.com/library/mdi/)):
 
-```toml
+```toml title="bar.toml"
 [bar]
 fallback-fonts = ["/path/to/SymbolsNerdFont-Regular.ttf"]
 

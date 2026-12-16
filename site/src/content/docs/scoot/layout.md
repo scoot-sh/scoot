@@ -11,7 +11,7 @@ description: "Gaps, column widths, and the default new-column width."
 | `column_widths` | array of floats | `[1/3, 1/2, 2/3]` | live | Column widths as fractions of the output width, in the order `cycle-column-width` steps through and `set-column-width N` indexes into (0-based). Non-finite or non-positive entries are dropped; an empty list falls back to the built-in three. A shorter list clamps live columns onto the nearest surviving entry. |
 | `default_column_width` | integer (unsigned) | `1` | live (new windows) | Index into `column_widths` for newly created columns (`1` selects `0.5`, half the output). Too large clamps to the last valid index; negative is an error that discards the whole file. Existing columns keep their width. |
 
-```toml
+```toml title="config.toml"
 [layout]
 gap = 8
 column_widths = [0.25, 0.5, 0.75, 1.0]
@@ -27,7 +27,7 @@ stack's inset, so the cards' top and right edges line up with the windows'.
 
 Set `gap` once to change all of them:
 
-```toml
+```toml title="config.toml"
 # ~/.config/scoot/config.toml
 [layout]
 gap = 16    # 0 for no gaps anywhere

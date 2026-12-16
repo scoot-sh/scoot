@@ -8,7 +8,7 @@ default; `[[outputs]]` entries override per connector (matched by the
 name `scoot msg outputs` lists: `eDP-1`, `DP-1` under `--tty`;
 `headless`, `headless-2` under `--headless`).
 
-```toml
+```toml title="config.toml"
 [output]
 scale = 1.5            # every output without an entry of its own
 
@@ -54,7 +54,7 @@ Three pairs of actions reach across screens: stepping relatively,
 naming a screen by position, and naming it by id. The relative pair has
 the default binds:
 
-```toml
+```toml title="config.toml"
 [binds]
 "super+comma" = "focus-output-left"
 "super+period" = "focus-output-right"

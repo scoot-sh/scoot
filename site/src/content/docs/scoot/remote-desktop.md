@@ -18,7 +18,7 @@ WAYLAND_DISPLAY=wayland-1 wayvnc -o headless 127.0.0.1 5900
 
 with, in the config file:
 
-```toml
+```toml title="config.toml"
 [virtual_input]
 enabled = true
 ```
@@ -26,7 +26,7 @@ enabled = true
 For keybindings over VNC too (a webtop, or scoot in a browser where the
 remote user is the only user), add the second switch:
 
-```toml
+```toml title="config.toml"
 [virtual_input]
 enabled = true
 binds = true

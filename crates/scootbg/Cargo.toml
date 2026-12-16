@@ -81,6 +81,8 @@ pic-scale-safe = "0.1"
 [dev-dependencies]
 # The shared harness's socket paths, checked against the Unix limit.
 scoot-rt = { workspace = true, features = ["test-support"] }
+# The site-copy pin of the help text (`scoot_look::site_export`). Test-only.
+scoot-look.workspace = true
 # The pin that the frosted backdrop's file (`crate::backdrop`) is what the
 # shell apps' reader (`scootui::backdrop`) takes. Test-only.
 scootui = { path = "../scootui", default-features = false, features = ["frost"] }

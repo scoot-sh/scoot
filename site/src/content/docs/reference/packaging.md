@@ -36,7 +36,7 @@ The two git dependencies (the Smithay and `wayland-backend` forks)
 resolve from `vendor/` through this part of the tarball's
 `.cargo/config.toml`:
 
-```toml
+```toml title=".cargo/config.toml"
 [source.crates-io]
 replace-with = "vendored-sources"
 

@@ -101,7 +101,7 @@ running bar is safe.
 `font-weight` sets how heavy the bar's text is, as a CSS weight: 400 is
 regular, 500 medium, 600 semibold, 700 bold.
 
-```toml
+```toml title="bar.toml"
 [bar]
 font-weight = 500   # 100 to 900; default 400
 ```
@@ -141,7 +141,7 @@ supplies them on NixOS).
 Font, Material Symbols, Font Awesome) given as text in the config, with the
 symbol font as a fallback. The clock takes one, drawn before the time:
 
-```toml
+```toml title="bar.toml"
 [bar]
 fallback-fonts = ["/path/to/SymbolsNerdFont-Regular.ttf"]
 [clock]
@@ -206,7 +206,7 @@ and no lit row. Setting any one turns on all five, each one left out
 taking the default above. Reload: `scootbar msg reload` applies them to
 the next popup or tooltip.
 
-```toml
+```toml title="bar.toml"
 [colors]
 background = "#1e1e2e"
 hairline = "#cdd6f41a"
@@ -248,7 +248,7 @@ starts.
 scoot. Type: a path to a `bar.toml` fragment, relative to the config
 file's directory. Default: unset, the state link.
 
-```toml
+```toml title="bar.toml"
 [look]
 layer = "/run/current-system/sw/share/scoot/rendered/afterglow/bar.toml"
 ```
@@ -307,7 +307,7 @@ Changing either on a running bar takes a `reload`.
 To toggle the bar from a key, bind it in scoot's own config (the bar takes
 no keyboard, so it has no hotkey of its own):
 
-```toml
+```toml title="config.toml"
 [binds]
 "super+shift+b" = "spawn scootbar msg toggle"
 ```
@@ -320,7 +320,7 @@ output's bar. `NAME` is the compositor's own name for the output (the
 connector, `DP-1`, `eDP-1`, `HDMI-A-1`; `scoot msg outputs` on scoot,
 `swaymsg -t get_outputs` on sway).
 
-```toml
+```toml title="bar.toml"
 outputs = ["eDP-1", "DP-1"]     # before any [table]: TOML puts later keys in it
 left = ["workspaces"]
 right = ["clock"]
@@ -335,7 +335,7 @@ right = ["clock"]
 A 4K panel next to a 1080p one wants a different em. Give the denser
 output its own size:
 
-```toml
+```toml title="bar.toml"
 [output."DP-1"]                 # the 4K panel: larger text, same bar
 font-size = 20                  # 1 to 256, as [bar] font-size; absent is the shared value
 ```
@@ -424,7 +424,7 @@ modules) until you set `margin` yourself, `0` included. Type: `"gap"`, or
 numbers as above. Default in a `bar.toml` that sets no `margin`: `0`
 (flush). Reload: `msg reload`, which also asks scoot for its gap again.
 
-```toml
+```toml title="bar.toml"
 # ~/.config/scoot/bar.toml: a floating bar on the windows' grid
 [bar]
 margin = "gap"
@@ -458,7 +458,7 @@ two sections, beside a module with nothing to show, or at the bar's ends.
 `0`, the default, draws none. In a section whose list has a `"|"` mark,
 only the marked gaps draw (see [Layout](#layout)).
 
-```toml
+```toml title="bar.toml"
 left = ["workspaces", "clock"]
 
 [bar]
@@ -472,7 +472,7 @@ margin = 4             # 4 more either side: the gaps beside it are 20
 Group related modules with no line inside the group and lines between
 groups:
 
-```toml
+```toml title="bar.toml"
 left = ["cpu", "load", "|", "memory", "|", "disk"]
 
 [bar]
@@ -496,7 +496,7 @@ included).
 | `[bar] motion-duration-ms` | 0 to 1000 | 250 | how long the slide takes |
 | `[bar] motion-bounce` | 0 to 1 | 1.0 | how far a `spring` overshoots |
 
-```toml
+```toml title="bar.toml"
 [bar]
 height = 28
 margin = "8,8"     # match scoot's [layout] gap: see Margins
@@ -535,7 +535,7 @@ gradient or an entrance on for every look. A key the file does not set
 stays the look's, and a key the look does not set keeps the built-in
 default (`none`, `solid`, `none`, 250, 1.0).
 
-```toml
+```toml title="bar.toml"
 [effects]
 shadow = "soft"
 fill = "gradient"
@@ -585,7 +585,7 @@ and exports it as `bar.toml`.
 - **`island`** draws one capsule as wide as its content, centered on the
   bar. The sections run left, center, right inside it, 12 px apart.
 
-```toml
+```toml title="bar.toml"
 # Three floating capsules on the windows' grid
 [bar]
 margin = "gap"
@@ -594,7 +594,7 @@ opacity = 0.86
 shape = "islands"
 ```
 
-```toml
+```toml title="bar.toml"
 # Everything in one centered capsule
 [bar]
 margin = "gap"
@@ -636,7 +636,7 @@ shape = "island"
   still choose which gaps get a line. Under `shape = "island"` a line also
   goes between the sections.
 
-```toml
+```toml title="bar.toml"
 # Chips on a floating bar
 [bar]
 radius = 14
@@ -644,7 +644,7 @@ spacing = 6
 chrome = "chips"
 ```
 
-```toml
+```toml title="bar.toml"
 # A hairline between the workspaces and the title only
 left = ["workspaces", "minimap", "|", "window-title"]
 

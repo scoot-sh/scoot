@@ -107,6 +107,7 @@ devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
 
 scootbar and scootbg: `crates/scootbar/TESTING.md`,
 `crates/scootbg/TESTING.md`.
+Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechanical checks (`dev/README.md`).
 
 - **nextest is the runner** (user, 2026-09-19). CI's gated one-process
   `cargo test` pass runs in the merge queue (for the changed packages), on
@@ -117,6 +118,8 @@ scootbar and scootbg: `crates/scootbar/TESTING.md`,
   `scoot_rt::test_support::write_executable`, never `fs::write` plus
   `set_permissions`: under one-process `cargo test`, a fork in another
   test thread keeps the write descriptor and the run fails "Text file busy".
+  `scripts/check-repo-rules` flags the pattern in test files; a function
+  whose file is never run says so with `// repo-rules: not-run`.
 - **Hardware evidence is a cache keyed by commit.** The implementer records
   exact commands, the SHA and raw output, not a summary. The reviewer checks
   the SHA first: if the code changed, redo the evidence for what it

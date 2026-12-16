@@ -1,0 +1,640 @@
+@@ commands: scoot: msg look record help
+@@ commands: scoot help: config look help requests actions exit-codes environment version outputs windows reload keyboard locked lock switcher binds output-power output-scale action screenshot toast pointer key type wait-idle subscribe look-apply looks shortcut-register shortcut-unregister shortcuts shortcut-bind
+@@ commands: scoot msg: help version outputs windows reload keyboard locked lock switcher binds output-power output-scale action screenshot toast pointer key type wait-idle subscribe look-apply looks shortcut-register shortcut-unregister shortcuts shortcut-bind
+@@ commands: scoot msg action: focus-column move-column consume-or-expel focus-window move-window focus-workspace move-window-to-workspace focus-window-id focus-recent switcher focus-workspace-index move-window-to-workspace-index focus-output move-window-to-output focus-output-index move-window-to-output-index focus-output-left focus-output-right move-window-to-output-left move-window-to-output-right cycle-column-width set-column-width scroll-view-to-column toggle-fullscreen set-fullscreen toggle-maximize set-maximized toggle-floating set-floating toggle-floating-focus move-floating resize-floating close spawn show-keymap lock quit
+@@ commands: scoot look: list current show validate build apply next prev random pick sync toolkit new watch preview install target export save wiring auto
+@@ commands: scoot look target: add
+@@ commands: scoot record:
+@@ page: scoot
+scoot -- a scrolling-tiling Wayland compositor
+
+USAGE:
+    scoot --headless [OPTIONS] [-- COMMAND...]
+    scoot --nested [OPTIONS] [-- COMMAND...]
+    scoot --tty [OPTIONS] [-- COMMAND...]
+    scoot --print-default-config [--write]
+    scoot --version
+    scoot look COMMAND [--json]
+    scoot record [--output NAME]
+    scoot msg REQUEST
+    scoot msg --help [--json]
+    scoot msg help [TOPIC|VERB|--json]
+    scoot --help [--json]
+    scoot help [TOPIC|--json]
+
+OPTIONS (backends in brackets: all means --headless, --nested and --tty):
+    --width 1-65535      output width in pixels (default 1600) [headless, nested]
+    --height 1-65535     output height in pixels (default 1000) [headless, nested]
+    --outputs 1-8        headless outputs, left to right (default 1) [headless]
+    --gpu PATH           DRM device, when the automatic choice is wrong [tty]
+    --mode WxH           display mode, when the preferred one is wrong [tty]
+    --renderer cpu|gpu|auto  which renderer composites each frame [all]
+    --xwayland           run an XWayland server inside the session [all]
+    --private-look       keep this session's look swaps off the user state [all]
+    --socket PATH        where the IPC socket lives [all]
+    --config PATH        which config file to read [all]
+    -- COMMAND...        run once the compositor is up, with WAYLAND_DISPLAY set
+
+REQUESTS:
+    version | outputs | windows
+    action ACTION [ARGUMENT...]
+    reload [--look] [--wait-wallpaper]
+        re-read the config file and re-apply it live (--look: look layer only)
+        (`--look`: only the look layer, under the file's snapshot -- a swap
+        applies no pending edits; `--wait-wallpaper`: park the reply until
+        the wallpaper run lands, or 30 s passes)
+    keyboard                        the active keyboard layout's name and
+                                    index -- what a layout indicator shows
+    locked                          whether the session is locked -- the
+                                    side-effect-free lock probe
+    lock [--wait]                   lock the session: run the [lock] command
+                                    (--wait: answer once it is locked, or
+                                    fail after 10 s)
+    switcher                        the window switcher's state: open or
+                                    not, its windows and the selection
+    binds [--json]                  the live keymap: every combo, its action,
+                                    where it came from, its flags, plus the
+                                    config binds that were skipped (JSON
+                                    with --json, for agents)
+    output-power ID|all on|off        switch an output's panel off or on --
+                                     what an idle daemon drives at idle and
+                                     resume (`outputs` reports the state)
+    output-scale ID|NAME SCALE|reset  set an output's scale live (0.5 to 4),
+                                     or reset it to the config's -- runtime
+                                     state: a reload or a restart restores
+                                     the config's scale
+    screenshot [--output ID] [--out FILE] [--no-cursor]
+                                    the pointer is drawn in unless
+                                    --no-cursor
+    toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]
+                                    a brief, history-free confirmation on a
+                                    corner (the [toast] config gates it) --
+                                    what a script says after copying a
+                                    screenshot; no MESSAGE derives one for
+                                    screenshot, clipboard, reload, look,
+                                    volume, brightness and microphone
+    pointer move X Y | pointer click X Y [left|right|middle|back|forward]
+    pointer button left|right|middle|back|forward press|release | pointer scroll DX DY
+    key COMBO                       e.g. Return, ctrl+shift+t -- name the key
+                                    as it is unmodified plus the modifiers to
+                                    hold (shift+1, not exclam)
+    type TEXT                       types text, working out each character's
+                                    own modifiers from the active layout
+    wait-idle [--quiet-ms N] [--timeout-ms N]
+    subscribe [EVENT...]          stream events until killed (default: output;
+                                    known events: output, keyboard, workspace,
+                                    lock, look, global-shortcut, columns,
+                                    switcher, accessibility, toast)
+    look-apply NAME                   swap the active look and wait for the
+                                    swap to land (answered when the swap's
+                                    child exits: `look_applied`, or `error`)
+    looks                             the catalog, the active look and the
+                                    session's state dir
+    shortcut-register APP_ID SHORTCUT_ID [--trigger COMBO] [--description TEXT]
+                                    register a portal global shortcut (the
+                                    trigger is a hint only; the user binds it)
+    shortcut-unregister APP_ID SHORTCUT_ID
+                                    remove one global-shortcut registration
+    shortcuts                         list every registered global shortcut
+    shortcut-bind APP_ID SHORTCUT_ID COMBO|reset
+                                    bind a registered shortcut (or reset it)
+
+ACTIONS:
+    focus-column|move-column|consume-or-expel   left|right
+    focus-window|move-window                    up|down
+    focus-workspace|move-window-to-workspace    up|down
+    focus-window-id ID | focus-workspace-index N [--output ID]
+    focus-recent N | switcher next|prev|cancel | switcher commit [ID]
+    move-window-to-workspace-index N | focus-output ID
+    move-window-to-output ID | focus-output-index N
+    move-window-to-output-index N | focus-output-left | focus-output-right
+    move-window-to-output-left | move-window-to-output-right
+    cycle-column-width | set-column-width N | scroll-view-to-column N
+    toggle-fullscreen
+    set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off
+    close | spawn COMMAND... | show-keymap | lock | quit
+    toggle-floating | set-floating ID on|off | toggle-floating-focus
+    move-floating ID X Y | resize-floating ID WIDTH HEIGHT
+
+EXAMPLES:
+    scoot --headless --outputs 2 -- foot
+    scoot --print-default-config > ~/.config/scoot/config.toml
+    scoot msg windows
+    scoot msg action focus-workspace-index 2
+    scoot msg screenshot --out /tmp/shot.png
+    scoot look list
+    scoot look apply linen
+    scoot record | ffmpeg -f image2pipe -c:v ppm -framerate 60 -i - clip.mp4
+
+EXIT CODES:
+    0  success: the reply is on stdout (help and --version count)
+    1  the request failed: no daemon, a refused request, a failed write
+    2  usage error: an unknown verb, flag or value (the error names it)
+
+ENVIRONMENT:
+    WAYLAND_DISPLAY  the caller's display: --nested presents there as a window
+    SCOOT_RENDERER  if --renderer is absent: cpu, gpu or auto; beats [renderer] backend
+    SCOOT_SOCKET  the IPC socket's path; the default is $XDG_RUNTIME_DIR/scoot.sock
+    XDG_RUNTIME_DIR  where the default socket lives; missing is a one-line startup error
+    XDG_CONFIG_HOME  where the config file lives (~/.config/scoot/config.toml by default)
+
+SEE ALSO:
+    `scoot help config`, `scoot look --help`, `scoot msg help requests`, `scoot msg help actions`
+    docs: https://www.scoot.sh/scoot/configure.md and https://www.scoot.sh/msg/
+    agents start at https://www.scoot.sh/llms.txt
+@@ page: scoot help
+CONFIG:
+    The config file ($XDG_CONFIG_HOME/scoot/config.toml) holds every option;
+    a flag given replaces the file's value for its own option. Sections:
+
+    [layout] [appearance] [animation] [accessibility] [toast] [scroll]
+    [gestures] [output] [[outputs]] [renderer] [tty] [xwayland] [virtual_input]
+    [binds] [global_shortcuts] [autostart] [floating] [[window_rule]] [switcher]
+    [lock] [wallpaper]
+
+    `[tty] gpu`, `[renderer] backend`, `[xwayland] enabled` and `[virtual_input]
+    enabled|binds` take effect on restart; a reload refuses them.
+
+    `scoot --print-default-config` prints a starting file generated from the
+    compositor's own live defaults; with `--write` it places the file (never
+    overwriting). 
+    `scoot msg reload`: re-read the config file and re-apply it live (--look: look layer only).
+    docs: https://www.scoot.sh/scoot/configure.md
+    agents start at https://www.scoot.sh/llms.txt
+@@ page: scoot msg
+scoot msg -- remote-control client for the scoot Wayland compositor
+
+USAGE:
+    scoot msg REQUEST
+    scoot msg --help [--json]
+    scoot msg help [TOPIC|VERB|--json]
+
+REQUESTS:
+    version | outputs | windows
+    action ACTION [ARGUMENT...]
+    reload [--look] [--wait-wallpaper]
+        re-read the config file and re-apply it live (--look: look layer only)
+        (`--look`: only the look layer, under the file's snapshot -- a swap
+        applies no pending edits; `--wait-wallpaper`: park the reply until
+        the wallpaper run lands, or 30 s passes)
+    keyboard                        the active keyboard layout's name and
+                                    index -- what a layout indicator shows
+    locked                          whether the session is locked -- the
+                                    side-effect-free lock probe
+    lock [--wait]                   lock the session: run the [lock] command
+                                    (--wait: answer once it is locked, or
+                                    fail after 10 s)
+    switcher                        the window switcher's state: open or
+                                    not, its windows and the selection
+    binds [--json]                  the live keymap: every combo, its action,
+                                    where it came from, its flags, plus the
+                                    config binds that were skipped (JSON
+                                    with --json, for agents)
+    output-power ID|all on|off        switch an output's panel off or on --
+                                     what an idle daemon drives at idle and
+                                     resume (`outputs` reports the state)
+    output-scale ID|NAME SCALE|reset  set an output's scale live (0.5 to 4),
+                                     or reset it to the config's -- runtime
+                                     state: a reload or a restart restores
+                                     the config's scale
+    screenshot [--output ID] [--out FILE] [--no-cursor]
+                                    the pointer is drawn in unless
+                                    --no-cursor
+    toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]
+                                    a brief, history-free confirmation on a
+                                    corner (the [toast] config gates it) --
+                                    what a script says after copying a
+                                    screenshot; no MESSAGE derives one for
+                                    screenshot, clipboard, reload, look,
+                                    volume, brightness and microphone
+    pointer move X Y | pointer click X Y [left|right|middle|back|forward]
+    pointer button left|right|middle|back|forward press|release | pointer scroll DX DY
+    key COMBO                       e.g. Return, ctrl+shift+t -- name the key
+                                    as it is unmodified plus the modifiers to
+                                    hold (shift+1, not exclam)
+    type TEXT                       types text, working out each character's
+                                    own modifiers from the active layout
+    wait-idle [--quiet-ms N] [--timeout-ms N]
+    subscribe [EVENT...]          stream events until killed (default: output;
+                                    known events: output, keyboard, workspace,
+                                    lock, look, global-shortcut, columns,
+                                    switcher, accessibility, toast)
+    look-apply NAME                   swap the active look and wait for the
+                                    swap to land (answered when the swap's
+                                    child exits: `look_applied`, or `error`)
+    looks                             the catalog, the active look and the
+                                    session's state dir
+    shortcut-register APP_ID SHORTCUT_ID [--trigger COMBO] [--description TEXT]
+                                    register a portal global shortcut (the
+                                    trigger is a hint only; the user binds it)
+    shortcut-unregister APP_ID SHORTCUT_ID
+                                    remove one global-shortcut registration
+    shortcuts                         list every registered global shortcut
+    shortcut-bind APP_ID SHORTCUT_ID COMBO|reset
+                                    bind a registered shortcut (or reset it)
+
+ACTIONS:
+    focus-column|move-column|consume-or-expel   left|right
+    focus-window|move-window                    up|down
+    focus-workspace|move-window-to-workspace    up|down
+    focus-window-id ID | focus-workspace-index N [--output ID]
+    focus-recent N | switcher next|prev|cancel | switcher commit [ID]
+    move-window-to-workspace-index N | focus-output ID
+    move-window-to-output ID | focus-output-index N
+    move-window-to-output-index N | focus-output-left | focus-output-right
+    move-window-to-output-left | move-window-to-output-right
+    cycle-column-width | set-column-width N | scroll-view-to-column N
+    toggle-fullscreen
+    set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off
+    close | spawn COMMAND... | show-keymap | lock | quit
+    toggle-floating | set-floating ID on|off | toggle-floating-focus
+    move-floating ID X Y | resize-floating ID WIDTH HEIGHT
+
+EXAMPLES:
+    scoot msg version
+        `{"type":"version",...}`
+    scoot msg outputs
+        `{"type":"outputs","outputs":[...]}`
+    scoot msg windows
+        `{"type":"windows","windows":[{"id":7,...}]}`
+    scoot msg reload --wait-wallpaper
+        `{"type":"reloaded",...}`
+    scoot msg keyboard
+        `{"type":"keyboard","index":0,"name":"English (US)"}`
+    scoot msg locked
+        `{"type":"locked","locked":false}`
+    -- and `help <verb>` (e.g. `help screenshot`) prints one verb's row
+
+EXIT CODES:
+    0  success: the reply is on stdout (help and --version count)
+    1  the request failed: no daemon, a refused request, a failed write
+    2  usage error: an unknown verb, flag or value (the error names it)
+
+ENVIRONMENT:
+    SCOOT_SOCKET  the IPC socket's path; the default is $XDG_RUNTIME_DIR/scoot.sock
+    XDG_RUNTIME_DIR  where the default socket lives; missing is a one-line startup error
+
+SEE ALSO:
+    `help requests`, `help actions`, `help exit-codes`, `help environment`
+    docs: https://www.scoot.sh/msg/
+    agents start at https://www.scoot.sh/llms.txt
+@@ page: scoot look
+scoot look -- list, inspect and atomically swap looks
+
+USAGE:
+look list [--names] [--json]
+    look current [--json]
+    look show NAME [--json]
+    look validate DIR|NAME [--origin shipped|declared|user|installed] [--trust] [--json]
+    look build DIR|NAME --out DIR [--origin shipped|declared|user|installed] [--trust] [--json]
+    look apply [NAME] [--wallpaper LOOK|own] [--for SECONDS] [--keep] [--no-toolkit] [--trust] [--no-helix] [--no-btop] [--no-leaves] [--from-compositor] [--only-if-generation N] [--json]
+    look next|prev|random [--json]
+    look pick [--json]
+    look sync [--no-toolkit] [--json]
+    look toolkit [on|off] [--json]
+    look new NAME (--from BASE | --from-image PATH [--dark | --light] [--base LOOK | --no-base]) [--json]
+    look watch DIR [--no-toolkit] [--origin shipped|declared|user|installed] [--json]
+    look preview [NAME] [--capture] [--out FILE] [--width N] [--height N] [--timeout SECS] [--origin shipped|declared|user|installed] [--json]
+    look install PATH|GIT-URL [--trust] [--json]
+    look target add PATH [--trust] [--json]
+    look export NAME [--out FILE] [--json]
+    look save NAME [--json]
+    look wiring [--json]
+    look auto [--light NAME --dark NAME (--schedule HH:MM/HH:MM | --sun --latitude N --longitude E | --follow-portal) | --off] [--json]
+
+    --state DIR takes the look state (default: $SCOOT_LOOK_STATE, then
+    $XDG_STATE_HOME/scoot, then ~/.local/state/scoot); --socket PATH takes
+    the compositor socket (default: $SCOOT_SOCKET, then
+    $XDG_RUNTIME_DIR/scoot.sock); shipped looks come from $SCOOT_LOOKS_DIR,
+    then share/scoot/looks beside the binary, then /usr/local and /usr
+
+COMMANDS:
+    list        the catalog in search order (user, installed, home-manager,
+                system, shipped), with shadowed names marked. --names
+                prints one name per line, for scripting
+    current     the active look, the link, and every shadowed key
+    show        one look's tokens, wallpaper, fonts and contrast
+    validate    resolve and check a look without touching anything (a
+                directory or a catalog name: paths need a slash, `./name`
+                for the working directory; --origin sets the origin a
+                directory validates as; --trust keeps an installed look's
+                apps/ leaves)
+    build       render a look into --out without applying it (same target
+                and flags as validate; --out is required)
+    apply       render, validate, record, repoint, then reload each app's
+                look layer in order (the compositor, then every bar),
+                signal the third-party daemons (mako, fcitx5, the OSD and
+                night-light units, best-effort) and the terminal leaves
+                (SIGUSR1 to your own hx, SIGUSR2 to your own btop,
+                best-effort; starship follows on the next prompt),
+                rolling back on a refusal. NAME is required, except for
+                bare `apply --keep`, which keeps the previewed look.
+                --wallpaper LOOK wears that catalog look's wallpaper
+                instead of NAME's own (`own` goes back to its own): the
+                lender's picture and transition position, with NAME's own
+                transition, duration, feather and glow; the choice is
+                recorded with NAME, so applying NAME again keeps it and any
+                other look starts on its own
+                --no-toolkit skips the toolkit step (dconf keys and
+                toolkit files, including the color-scheme write) for this
+                apply (the first apply with no record adopts each key
+                whatever it holds); --trust keeps an installed look's
+                Helix, btop, starship and Neovim leaves (printing them first)
+                instead of dropping them; --no-helix and --no-btop skip
+                that app's signal for this apply (the leaf still renders);
+                --no-leaves skips the daemons' reloads (mako, scootnotify,
+                fcitx5, the OSD and night-light units) and the look
+                targets' reload commands, as a live preview does (the
+                files still render);
+                --from-compositor marks the choice as compositor-driven
+                (internal: the compositor's own IPC child passes it;
+                `current` shows it); --for SECONDS previews the look and
+                reverts after the delay (a detached child, so closing the
+                terminal never strands it; SECONDS is 1 or more); --keep
+                with a name applies for good and cancels any pending
+                preview, bare cancels a pending preview and stays on the
+                current look (refuses when none is pending);
+                --only-if-generation
+                N applies only while the recorded generation still equals
+                N (internal: the compositor's timed-preview revert passes
+                the generation its preview wrote, so the revert stands
+                down instead of undoing a newer choice)
+    next        the next catalog look after the active one, wrapping
+    prev        the previous catalog look before the active one, wrapping
+    random      a random catalog look other than the active one
+    pick        choose a look and its wallpaper in scootlaunch's look
+                picker (live preview, Enter keeps, Esc restores), or,
+                without scootlaunch on PATH, through
+                fuzzel's dmenu: needs a live Wayland display (a stale
+                display with no socket refuses like none at all); a cancel
+                applies nothing
+    sync        the home-manager rule: start on the declared default with
+                no state, switch when it changed, fall back when the live
+                choice left the catalog, else keep the live choice and
+                re-resolve it; a null default removes the layer; opted-out
+                theme targets (`look-nix-targets` beside the default)
+                render without their pieces
+    toolkit     show whether the toolkit step is on, or persist
+                `toolkit on|off` in look.json
+    new         start a user-authored look under `user-looks/`: extending a
+                catalog base (`--from`, shipped, declared or user, never
+                installed), or generated from an image (`--from-image`:
+                palette, terminal colors and wallpaper from the picture,
+                every contrast pair held to the shipped bars; polarity
+                from the image unless --dark or --light; the look extends
+                afterglow (dark) or linen (light) and overrides only its
+                colors; --base LOOK names another base, --no-base makes
+                a complete look)
+    watch       validate and apply a source directory on every save,
+                debounced, rendering into one reused cache slot; an invalid
+                save is refused loudly and the last good look stays; runs
+                until interrupted. --no-toolkit skips the toolkit step per
+                save; --origin sets the origin the directory validates as
+    preview     show a look's preview image, or `--capture` it from a
+                private headless session (the active look when unnamed;
+                Linux only: the headless session is the compositor).
+                --out FILE moves the PNG (default: beside the look's
+                look.toml); --width/--height size the output (default
+                1600x1000); --timeout SECS bounds the wait (default 60);
+                --origin sets the origin a directory validates as
+    install     install someone else's look from a directory, a tarball or
+                an https:// or ssh:// git URL (the repository root is the
+                look; read without a checkout) into `installed-looks/`:
+                regular files only, only the file
+                kinds a look uses, `license` required, never under another
+                look's name; `apps/` leaves drop unless `--trust` (which
+                prints them first); a URL wallpaper is fetched, verified
+                and cached now, so a later swap makes no network request
+    target add  add a pack of look targets (a target directory, or a
+                directory of them) to your `look-targets/`: prints each
+                target's output, its reload command and its whole template,
+                and adds nothing without `--trust`; a pack is never part
+                of a look, and installed looks still cannot carry targets
+    export      write a source look as a tarball (plain ustar `.tar`,
+                `--out FILE`, else `<name>.tar` here) for handing over;
+                installs back unchanged
+    save        snapshot your own appearance and color values (the
+                compositor's `[appearance]` and `[wallpaper]`, the bar's
+                `[colors]`) as a source look in `user-looks/`, extending
+                the recorded live look (apply one first)
+    auto        opt-in light/dark switching by a systemd user unit (never a
+                daemon). `auto --light A --dark B --schedule 07:00/19:00`
+                installs a timer that applies A from 07:00 and B from 19:00
+                (the system's local time zone; a boundary missed while the
+                machine was off runs at the next start). `auto --light A
+                --dark B --sun --latitude 51.5074 --longitude -0.1278`
+                applies A while the Sun is up there and B after it sets
+                (sunrise and sunset computed from the place, in decimal
+                degrees, north and east positive; no network, no time zone
+                to give; a polar day or night keeps the side it has). A
+                daily and login-time timer arms a one-shot timer for the
+                next sunrise or sunset, kept in $XDG_RUNTIME_DIR. `auto
+                --light A --dark B --follow-portal` installs a path unit on the dconf
+                database instead: when the desktop's light/dark setting
+                (`color-scheme`) disagrees with the active look's polarity,
+                it applies A (light) or B (dark); A must be a light look
+                and B a dark one. Either form applies what is due now;
+                naming a look that does not exist refuses at once. One
+                trigger at a time: setting up one removes the others. Bare
+                `auto` shows what is installed; `auto --off` disables the
+                trigger and removes the unit files it wrote
+                (`scoot-look-auto.service` and `.timer` or `.path` in
+                ~/.config/systemd/user), leaving any file it did not write.
+                Needs a systemd user manager (and `dconf` for
+                --follow-portal)
+    wiring      check the one-time non-Nix setup the active look still
+                needs (foot include, mako include, wob command, fcitx5
+                theme link, Helix/btop/starship/nvim pointers, launcher flags,
+                lock merger): each step reported wired, missing (with the
+                exact fix), manual (the command to run) or absent (the
+                look carries no leaf for it). Read-only; needs an applied
+                look first
+
+There are no per-command help pages: `scoot look apply --help` refuses
+(NAME-shaped words starting with `-` never name a look). This page
+lists every command and flag.
+
+The catalog is the union of the source directories, in fixed order:
+your own looks, installed looks, home-manager looks, system looks,
+then the shipped ones (see the --state/--socket/SCOOT_LOOKS_DIR lines
+above for where each half comes from). A name that exists twice
+resolves to the earliest; `list` marks the later one shadowed. An
+empty catalog is never an error in itself: `list` prints `no looks
+found`, and every other command names the fix (set SCOOT_LOOKS_DIR
+to a looks/ directory, or `scoot look install` a handed-over
+tarball).
+
+A look is presentation only (colors, fonts, opacity, shape, cursor, the
+wallpaper): a swap never applies pending edits to your own files, and a
+refusal keeps the running look. On a home-manager machine the catalog is
+`~/.local/share/scoot/looks` (sources) and
+`~/.local/share/scoot/rendered` (renders), the declared default is
+`~/.config/scoot/look-default`, and each activation runs `scoot look
+sync` after the links and dconf land.
+
+EXIT CODES:
+    0  success: the reply is on stdout (help counts)
+    1  the run failed: an unknown look, a refused value, a refused reload
+    2  usage error: an unknown command, flag or value (the error names it)
+@@ page: scoot msg
+REQUESTS:
+    version
+        the running compositor's version and IPC protocol
+        e.g. `scoot msg version`
+    outputs
+        every output's name, rectangle, scale and power state
+        e.g. `scoot msg outputs`
+    windows
+        every window: id, app id, title, output, workspace, focus
+        e.g. `scoot msg windows`
+    reload [--look] [--wait-wallpaper]
+        re-read the config file and re-apply it live (--look: look layer only)
+        e.g. `scoot msg reload --wait-wallpaper`
+    keyboard
+        the active keyboard layout's name and index
+        e.g. `scoot msg keyboard`
+    locked
+        whether the session is locked (answered locked or not)
+        e.g. `scoot msg locked`
+    lock [--wait]
+        lock the session: run the [lock] command (--wait: answer once it is locked, up to 10 s)
+        e.g. `scoot msg lock --wait`
+    switcher
+        the window switcher's state: open or not, its windows and the selection
+        e.g. `scoot msg switcher`
+    binds [--json]
+        the live keymap: every combo, its action, source and flags, plus skipped config binds
+        e.g. `scoot msg binds`
+    output-power ID|all on|off
+        switch an output's panel off or on
+        e.g. `scoot msg output-power all off`
+    output-scale ID|NAME SCALE|reset
+        set an output's scale live (0.5 to 4), or reset it; a reload restores the config's
+        e.g. `scoot msg output-scale DP-1 1.5`
+    action ACTION [ARGUMENT...]
+        run a layout action (see `help actions`)
+        e.g. `scoot msg action focus-column left`
+    screenshot [--output ID] [--out FILE] [--no-cursor]
+        capture the screen as PNG (stdout, or FILE with --out)
+        e.g. `scoot msg screenshot --out /tmp/shot.png`
+    toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]
+        a brief, history-free confirmation on a corner (the [toast] config gates it)
+        e.g. `scoot msg toast clipboard "Screenshot copied"`
+    pointer move X Y | pointer click X Y [left|right|middle|back|forward]
+        move, click, press/release, or scroll (also: pointer button, pointer scroll)
+        e.g. `scoot msg pointer click 800 500`
+    key COMBO
+        press one key combination (e.g. Return, ctrl+shift+t)
+        e.g. `scoot msg key super+Return`
+    type TEXT
+        type text on the active keyboard layout
+        e.g. `scoot msg type "hello"`
+    wait-idle [--quiet-ms N] [--timeout-ms N]
+        block until nothing has redrawn for --quiet-ms (default 200)
+        e.g. `scoot msg wait-idle --quiet-ms 200`
+    subscribe [EVENT...]
+        stream events of the named kinds (listed in `scoot msg --help`)
+        e.g. `scoot msg subscribe workspace`
+    look-apply NAME
+        swap the active look and wait for the swap to land (answered when the swap's child exits)
+        e.g. `scoot msg look-apply linen`
+    looks
+        the catalog, the active look and the session's state directory
+        e.g. `scoot msg looks`
+    shortcut-register APP_ID SHORTCUT_ID [--trigger COMBO] [--description TEXT]
+        register a portal global shortcut (the trigger is a hint only; the user binds the chord)
+        e.g. `scoot msg shortcut-register org.obs-studio toggle-record --trigger super+ctrl+r`
+    shortcut-unregister APP_ID SHORTCUT_ID
+        remove one global-shortcut registration
+        e.g. `scoot msg shortcut-unregister org.obs-studio toggle-record`
+    shortcuts
+        list every registered global shortcut with its user binding and conflict state
+        e.g. `scoot msg shortcuts`
+    shortcut-bind APP_ID SHORTCUT_ID COMBO|reset
+        bind a registered shortcut to a user chord (or reset it to unbound)
+        e.g. `scoot msg shortcut-bind org.obs-studio toggle-record super+ctrl+r`
+@@ page: scoot msg
+ACTIONS:
+    focus-column left|right
+        focus the neighbouring column
+    move-column left|right
+        move the focused column sideways
+    consume-or-expel left|right
+        consume into or expel from the neighbouring column
+    focus-window up|down
+        focus the window above or below
+    move-window up|down
+        move the focused window up or down
+    focus-workspace up|down
+        switch to the workspace above or below
+    move-window-to-workspace up|down
+        send the focused window to the workspace above or below
+    focus-window-id ID
+        focus a window by id (see `windows`)
+    focus-recent N
+        focus the window at rank N of the focus history (1 is the previous window)
+    switcher next|prev|cancel | commit [ID]
+        drive the window switcher (Alt+Tab): open or step, focus the selection, or close
+    focus-workspace-index N [--output ID]
+        switch to workspace N (0-based) on the focused or named output
+    move-window-to-workspace-index N
+        send the focused window to workspace N (0-based)
+    focus-output ID
+        focus an output by id (see `outputs`)
+    move-window-to-output ID
+        send the focused window to an output by id
+    focus-output-index N
+        focus the Nth output (0-based, creation order)
+    move-window-to-output-index N
+        send the focused window to the Nth output
+    focus-output-left (none)
+        focus the output to the left
+    focus-output-right (none)
+        focus the output to the right
+    move-window-to-output-left (none)
+        send the focused window to the output on the left
+    move-window-to-output-right (none)
+        send the focused window to the output on the right
+    cycle-column-width (none)
+        step the focused column through its widths
+    set-column-width N
+        set the focused column's width preset by index
+    scroll-view-to-column N
+        focus column N (0-based, strip order) and scroll it to the usable edge
+    toggle-fullscreen (none)
+        toggle fullscreen on the focused window
+    set-fullscreen ID on|off
+        set fullscreen on a window by id
+    toggle-maximize (none)
+        toggle maximize on the focused window
+    set-maximized ID on|off
+        set maximize on a window by id
+    toggle-floating (none)
+        toggle floating on the focused window
+    set-floating ID on|off
+        set floating on a window by id
+    toggle-floating-focus (none)
+        toggle focus between floating and tiled windows
+    move-floating ID X Y
+        move a floating window to logical coordinates
+    resize-floating ID WIDTH HEIGHT
+        resize a floating window
+    close (none)
+        close the focused window
+    spawn COMMAND...
+        run a program (the rest of the line is the command)
+    show-keymap (none)
+        open the live keymap in a terminal (a pager; follows Super+Return)
+    lock (none)
+        lock the session (the [lock] command); a no-op while locked
+    quit (none)
+        quit the compositor
+@@ page: scoot msg
+EXIT CODES:
+    0  success: the reply is on stdout (help and --version count)
+    1  the request failed: no daemon, a refused request, a failed write
+    2  usage error: an unknown verb, flag or value (the error names it)
+@@ page: scoot msg
+ENVIRONMENT:
+    SCOOT_SOCKET  the IPC socket's path; the default is $XDG_RUNTIME_DIR/scoot.sock
+    XDG_RUNTIME_DIR  where the default socket lives; missing is a one-line startup error
