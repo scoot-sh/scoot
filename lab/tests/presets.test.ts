@@ -41,7 +41,7 @@ describe("shipped looks as presets", () => {
     expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 4, inactiveColor: "#948f9c" })
     expect(p.desktop.layout.gap).toBe(12)
     expect(p.desktop.terminalAlpha).toBe(0.82)
-    expect(bar.right).toEqual(["network", "volume", "battery", "clock"])
+    expect(bar.right).toEqual(["network", "volume", "battery", "clock", "power"])
     expect(launchLook(p.look, r)).toMatchObject({ motion: "spring", motionMs: 240, shadow: "deep" })
     expect(notifyLook(p.look, r)).toMatchObject({ enter: "slide", motionMs: 240 })
   })
