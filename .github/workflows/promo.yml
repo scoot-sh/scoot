@@ -28,9 +28,6 @@ on:
         description: The commit whose history the apps show (empty for the ref's own)
         type: string
         default: ''
-  # TEMPORARY, to prove the workflow before it is on main.
-  push:
-    branches: [factory/YAC-1235-promo-on-nixos]
 
 permissions:
   contents: read
