@@ -422,10 +422,11 @@ class RepoRules(unittest.TestCase):
                 with self.subTest(step=step, job=job, top=top, line=line):
                     out = self.early_greps(".github/workflows/other.yml", self.workflow(step, job, top, line))
                     self.assertEqual(bool(out), held and line in self.EARLY, out)
-        for script, held in (("set -o pipefail\na | grep -q x", True), ("cat <<E\n- a\n  shell: bash\nE\na | grep -q x", False),
-                             ("cat <<E\n- a | grep -q x\nE", False)):
-            with self.subTest(script=script):
-                out = self.early_greps(".github/workflows/other.yml", self.workflow(None, None, None, script))
+        for step, script, held in ((None, "set -o pipefail\na | grep -q x", True), ("bash", "cat <<E\n- a | grep -q x\nE", True),
+                                   (None, "cat <<E\n- a\n  shell: bash\nE\na | grep -q x", False),
+                                   (None, "cat <<E\n- a | grep -q x\nE", False)):
+            with self.subTest(step=step, script=script):
+                out = self.early_greps(".github/workflows/other.yml", self.workflow(step, None, None, script))
                 self.assertEqual(bool(out), held, out)
 
     def test_a_job_missing_from_ci_ok_fails(self):
