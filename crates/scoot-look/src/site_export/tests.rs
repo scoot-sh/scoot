@@ -188,8 +188,9 @@ fn every_variant_that_holds_data_is_a_key_with_its_fields_below_it() {
     );
 }
 
-/// Each refuses some of its variants: the first, the last, all of them, and
-/// one only once the whole value is read.
+/// Each refuses some of its variants: the first, the last, all of them, one
+/// only once the whole value is read, and two that only the struct around
+/// the enum refuses.
 #[allow(dead_code)]
 #[derive(Deserialize)]
 struct Choosy {
@@ -199,6 +200,8 @@ struct Choosy {
     all: Option<RefusesAll>,
     #[serde(deserialize_with = "not_tall")]
     checked: Checked,
+    #[serde(deserialize_with = "only_ends")]
+    around: Around,
     end: Output,
 }
 
@@ -206,7 +209,15 @@ struct Choosy {
 #[derive(Deserialize)]
 enum RefusesFirst {
     A(Never),
-    B { b: u32 },
+    B {
+        b: u32,
+    },
+    /// Taken, but for one field: that field is left out, not the variant.
+    C {
+        #[serde(default)]
+        refused: Option<Never>,
+        c: Output,
+    },
 }
 
 #[allow(dead_code)]
@@ -240,12 +251,37 @@ fn not_tall<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Checked
     }
 }
 
+#[derive(Deserialize)]
+struct Around {
+    kind: Kind,
+}
+
+#[allow(dead_code)]
+#[derive(Deserialize)]
+enum Kind {
+    A { a: u32 },
+    B { b: u32 },
+    C { c: u32 },
+    D { d: u32 },
+}
+
+/// Fails at the struct's path, which does not name the enum inside it.
+fn only_ends<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Around, D::Error> {
+    let around = Around::deserialize(deserializer)?;
+    match around.kind {
+        Kind::B { .. } | Kind::C { .. } => Err(serde::de::Error::custom("a middle kind")),
+        Kind::A { .. } | Kind::D { .. } => Ok(around),
+    }
+}
+
 #[test]
 fn a_variant_that_refuses_the_walk_hides_no_other_key() {
     let paths = key_paths::<Choosy>();
     for expected in [
         "first.A",
         "first.B.b",
+        "first.C.refused",
+        "first.C.c.name",
         "last.A.a",
         "last.B",
         "all",
@@ -254,6 +290,10 @@ fn a_variant_that_refuses_the_walk_hides_no_other_key() {
         "checked.Short.s",
         "checked.Tall.t",
         "checked.Wide.w",
+        "around.kind.A.a",
+        "around.kind.B.b",
+        "around.kind.C.c",
+        "around.kind.D.d",
         "end.name",
     ] {
         assert!(

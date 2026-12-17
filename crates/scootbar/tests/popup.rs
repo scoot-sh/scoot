@@ -22,7 +22,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use common::{Reaper, Session, Shot, rgb, wakeups};
+use common::{PATIENCE, Reaper, Session, Shot, rgb, wakeups};
 
 const BAR: &str = "#102030";
 const FG: &str = "#f0f0f0";
@@ -37,6 +37,8 @@ const HEIGHT: u32 = 40;
 const MODULE: (u32, u32) = (800, 20);
 /// The binding that makes a click open the popup.
 const BINDING: &str = "on-click = \"popup\"\n";
+/// How long a toast stays after the last request (`toast::HOLD`).
+const TOAST_HOLD: Duration = Duration::from_millis(1600);
 
 fn config(extra: &str) -> String {
     config_bar("", extra)
@@ -57,6 +59,8 @@ struct Rig {
     bar: Reaper,
     server: pulse::Server,
     file: PathBuf,
+    /// While this file exists, no toast goes by itself.
+    hold: PathBuf,
     /// A row through the middle of the bar.
     bar_y: u32,
 }
@@ -105,7 +109,11 @@ impl Rig {
         let file = session.runtime_dir().join("bar.toml");
         fs::write(&file, config_bar(bar_extra, extra)).unwrap();
         let address = server.address();
-        let mut vars = vec![("PULSE_SERVER", address.as_str())];
+        let hold = session.runtime_dir().join("hold-toast");
+        let mut vars = vec![
+            ("PULSE_SERVER", address.as_str()),
+            ("SCOOTBAR_DEBUG_HOLD_TOAST", hold.to_str().unwrap()),
+        ];
         vars.extend_from_slice(env);
         let mut args = vec!["--config", file.to_str().unwrap()];
         args.extend_from_slice(placement);
@@ -115,6 +123,7 @@ impl Rig {
             bar,
             server,
             file,
+            hold,
             bar_y: if placement.contains(&"bottom") {
                 1000 - HEIGHT / 2
             } else {
@@ -133,7 +142,11 @@ impl Rig {
         let file = session.runtime_dir().join("bar.toml");
         fs::write(&file, config_bar("", BINDING)).unwrap();
         let address = server.address();
-        let vars = vec![("PULSE_SERVER", address.as_str())];
+        let hold = session.runtime_dir().join("hold-toast");
+        let vars = [
+            ("PULSE_SERVER", address.as_str()),
+            ("SCOOTBAR_DEBUG_HOLD_TOAST", hold.to_str().unwrap()),
+        ];
         let mut args = vec!["--config", file.to_str().unwrap()];
         args.extend_from_slice(placement);
         let bar = Reaper(session.bar_with_env(&args, &vars));
@@ -142,6 +155,7 @@ impl Rig {
             bar,
             server,
             file,
+            hold,
             bar_y: HEIGHT * 2,
         };
         // At 2x the bar is 80 device pixels tall and the module's glyphs
@@ -182,6 +196,16 @@ impl Rig {
             });
     }
 
+    /// Keeps a toast up until [`Rig::release_toast`]: a screenshot can take
+    /// longer than a toast lasts when the machine is busy.
+    fn hold_toast(&self) {
+        fs::write(&self.hold, b"").unwrap();
+    }
+
+    fn release_toast(&self) {
+        fs::remove_file(&self.hold).unwrap();
+    }
+
     fn ipc(&self, request: &str) {
         let reply = self.session.scoot_ipc(request);
         assert_eq!(reply["type"], "ok", "{request}: {reply}");
@@ -216,7 +240,7 @@ impl Rig {
     /// returns the shot that satisfied it: the evidence is the frame the
     /// assertion read, never a later capture that can land after the hold.
     fn wait_popup(&mut self, shown: bool, what: &str) -> Shot {
-        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        let deadline = std::time::Instant::now() + PATIENCE;
         loop {
             let shot = self.shot();
             if (shot.at(MODULE.0, HEIGHT + 2) == rgb(BAR)) == shown {
@@ -291,6 +315,7 @@ fn a_toast_emerges_under_its_module_and_goes_after_its_hold() {
     let Some(mut rig) = Rig::start("toast-module") else {
         return;
     };
+    rig.hold_toast();
     let out = rig.msg(&["toast", "volume", "49"]);
     assert!(
         out.status.success(),
@@ -299,6 +324,7 @@ fn a_toast_emerges_under_its_module_and_goes_after_its_hold() {
     );
     let shown = rig.wait_popup(true, "the toast shown under the volume module");
     rig.save_shot("toast-module", &shown);
+    rig.release_toast();
     rig.wait_popup(false, "the toast gone after its hold");
     rig.alive();
     rig.clean();
@@ -306,30 +332,50 @@ fn a_toast_emerges_under_its_module_and_goes_after_its_hold() {
 
 #[test]
 fn a_burst_keeps_one_toast_and_extends_its_hold() {
-    let Some(mut rig) = Rig::start("toast-burst") else {
+    let Some(mut rig) = Rig::start_with("toast-burst", BINDING, &[("WAYLAND_DEBUG", "1")]) else {
         return;
     };
+    rig.hold_toast();
     assert!(rig.msg(&["toast", "volume", "49"]).status.success());
     rig.wait_popup(true, "the first toast shown");
-    std::thread::sleep(Duration::from_millis(1000));
+    // Past the first request's deadline, so only the second's can keep the
+    // toast up once it is let go.
+    std::thread::sleep(TOAST_HOLD);
+    let asked = std::time::Instant::now();
     assert!(rig.msg(&["toast", "volume", "50"]).status.success());
-    // 1.9 s after the first and 0.9 s after the second: the one popup is
-    // still up because the second request extended its hold.
-    std::thread::sleep(Duration::from_millis(900));
+    rig.release_toast();
+    // The bar's own request, not a screenshot: one can take longer than a
+    // hold, and a toast that went at once would pass for one that held.
+    rig.session.wait_for(
+        &mut rig.bar.0,
+        "the retargeted toast destroyed",
+        |session| {
+            session
+                .bar_stderr()
+                .lines()
+                .any(|line| line.contains("-> xdg_popup@") && line.contains(".destroy()"))
+                .then_some(())
+        },
+    );
     assert!(
-        rig.popup_shown(),
+        asked.elapsed() >= TOAST_HOLD,
         "the retargeted toast went at the first request's deadline"
     );
-    rig.wait_popup(false, "the retargeted toast gone after the second hold");
+    assert_eq!(
+        popups_in(&rig.session.bar_stderr()),
+        1,
+        "more than one toast"
+    );
     rig.alive();
     rig.clean();
 }
 
 #[test]
 fn a_burst_across_more_digits_keeps_showing() {
-    let Some(mut rig) = Rig::start("toast-digits") else {
+    let Some(mut rig) = Rig::start_with("toast-digits", BINDING, &[("WAYLAND_DEBUG", "1")]) else {
         return;
     };
+    rig.hold_toast();
     assert!(rig.msg(&["toast", "volume", "99"]).status.success());
     rig.wait_popup(true, "the 99% toast shown");
     // The popup floors at 13 em and the line at these sizes is narrower,
@@ -337,20 +383,38 @@ fn a_burst_across_more_digits_keeps_showing() {
     // reopen branch is defensive for a longer label. It must not blink.
     assert!(rig.msg(&["toast", "volume", "100"]).status.success());
     rig.wait_popup(true, "the 100% toast still shown");
+    rig.release_toast();
     rig.wait_popup(false, "the 100% toast gone after its hold");
+    // A screenshot can miss a blink; the bar's requests cannot.
+    assert_eq!(popups_in(&rig.session.bar_stderr()), 1, "the toast blinked");
     rig.alive();
     rig.clean();
 }
 
 #[test]
 fn hiding_the_bar_takes_the_toast_with_it() {
-    let Some(mut rig) = Rig::start("toast-hide") else {
+    let Some(mut rig) = Rig::start_with("toast-hide", BINDING, &[("WAYLAND_DEBUG", "1")]) else {
         return;
     };
+    // Held for good: only hiding the bar can take it away.
+    rig.hold_toast();
     assert!(rig.msg(&["toast", "volume", "49"]).status.success());
     rig.wait_popup(true, "the toast shown");
     assert!(rig.msg(&["hide"]).status.success());
     rig.wait_popup(false, "the toast gone with its bar");
+    // scoot unmaps a popup whose bar is gone, so the pixels say nothing of
+    // the bar's part: it destroys the toast, and before the surface under it.
+    let trace = rig.session.bar_stderr();
+    let destroyed = |object: &str| {
+        trace
+            .lines()
+            .position(|line| line.contains(object) && line.contains(".destroy()"))
+            .unwrap_or_else(|| panic!("{object} never destroyed"))
+    };
+    assert!(
+        destroyed("-> xdg_popup@") < destroyed("-> zwlr_layer_surface_v1@"),
+        "the bar went before its toast"
+    );
     rig.alive();
     rig.clean();
 }
@@ -473,10 +537,12 @@ fn a_toast_with_motion_none_appears_and_goes_without_frames() {
     ) else {
         return;
     };
+    rig.hold_toast();
     assert!(rig.msg(&["toast", "volume", "49"]).status.success());
     rig.wait_popup(true, "the toast shown with no entrance");
     // No room was reserved and no frame callback is owed; the hold alone
     // takes it away.
+    rig.release_toast();
     rig.wait_popup(false, "the toast gone with no exit frames");
     rig.alive();
     rig.clean();
@@ -487,6 +553,7 @@ fn a_toast_draws_at_scale_2() {
     let Some(mut rig) = Rig::start_scaled("toast-2x", &["--center", "volume"]) else {
         return;
     };
+    rig.hold_toast();
     let out = rig.msg(&["toast", "volume", "49"]);
     assert!(
         out.status.success(),
@@ -496,7 +563,7 @@ fn a_toast_draws_at_scale_2() {
     // The popup's fill anywhere under the 2x bar (2 * HEIGHT device
     // pixels down): the toast is drawn at the output's scale, the way
     // every popup is.
-    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         let shot = rig.shot();
         let shown = (2 * HEIGHT..2 * HEIGHT + 300).any(|y| {
@@ -525,6 +592,7 @@ fn a_toast_without_its_module_at_scale_2_anchors_at_the_right_end() {
     let Some(mut rig) = Rig::start_scaled("toast-corner-2x", &["--center", "clock"]) else {
         return;
     };
+    rig.hold_toast();
     let out = rig.msg(&["toast", "volume", "49"]);
     assert!(
         out.status.success(),
@@ -535,7 +603,7 @@ fn a_toast_without_its_module_at_scale_2_anchors_at_the_right_end() {
     // fill is at the right end of the 1600-device-pixel output, never the
     // middle (a logical-width span passed as device pixels lands there).
     let y = 2 * HEIGHT + 2;
-    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         let shot = rig.shot();
         let right = (1400..shot.width).any(|x| shot.at(x, y) == rgb(BAR));
@@ -554,9 +622,10 @@ fn a_toast_without_its_module_at_scale_2_anchors_at_the_right_end() {
         rig.alive();
         std::thread::sleep(Duration::from_millis(20));
     }
+    rig.release_toast();
     // And it still goes at its hold: the anchor mismatch this test guards
     // used to rebuild it every turn, so it never drew at all.
-    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         let shot = rig.shot();
         if !(1400..shot.width).any(|x| shot.at(x, y) == rgb(BAR)) {
@@ -581,6 +650,7 @@ fn a_toast_without_its_module_enters_from_the_bars_corner() {
     let Some(mut rig) = Rig::start_placed("toast-corner", "", &[], &["--center", "clock"]) else {
         return;
     };
+    rig.hold_toast();
     let out = rig.msg(&["toast", "volume", "49"]);
     assert!(
         out.status.success(),
@@ -589,7 +659,7 @@ fn a_toast_without_its_module_enters_from_the_bars_corner() {
     );
     // Not under the centre where the volume module would be, but at the
     // bar's right end, the usual corner.
-    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         let shot = rig.shot();
         if toast_at(&shot, 1580) && !toast_at(&shot, 800) {

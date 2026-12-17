@@ -29,8 +29,9 @@
   `--quiet`, `-m`): a producer still writing when grep stops dies of
   SIGPIPE, and the pipeline reads as "no match" although grep matched.
   Search captured output instead. Checked in shell scripts that set
-  pipefail, in workflow steps whose shell or script does, and in .nix files
-  that build with stdenv, which sets it. The scripts of past measurements
+  pipefail, in workflow steps whose shell or script does (a script for
+  `docker run ... bash -o pipefail -c` too), and in .nix files that build
+  with stdenv, which sets it. The scripts of past measurements
   under dev/ are exempt.
 - scoot is a "compositor", never a "window manager": not in README.md,
   docs/cli-help.md, a crate's `description` or a crate's help text.
@@ -159,13 +160,17 @@ EARLY_GREP = re.compile(
     r"grep\b(?:\s+-\S+)*?\s+(?:-[a-zA-Z]*[qm]|--quiet\b|--silent\b|--max-count\b)"
 )
 INTO_GREP = re.compile(r"(?<!\|)\|&?\s*(?:\w+=\S*\s+)*[ef]?\Z")
-PIPEFAIL = re.compile(r"\bset\s[^\n;&|]*-\w*o\s+pipefail\b")
+# `set -o pipefail`, or a script handed to a shell started with it, as a
+# `docker run ... bash -euo pipefail -c '...'` is.
+PIPEFAIL = re.compile(r"\b(?:set|bash|sh)\s(?:\\\n|[^\n;&|])*-\w*o\s+pipefail\b")
 SHELL_SHEBANG = re.compile(r"#!.*\b(?:ba|da|k|z)?sh\b")
 WORKFLOW = re.compile(r"^\.github/(?:workflows/[^/]+|actions/.+/action)\.ya?ml$")
 WORKFLOW_SHELL = re.compile(r"^ *(?:- )?shell:\s*(.*)$")
-# stdenv's setup sets pipefail for the builds it runs, and
-# writeShellApplication for its script.
-NIX_PIPEFAIL = re.compile(r"\b(?:runCommand\w*|mkDerivation|writeShellApplication)\b")
+# stdenv's setup sets pipefail for the builds it runs (crane's and
+# buildRustPackage's among them), and writeShellApplication for its script.
+NIX_PIPEFAIL = re.compile(
+    r"\b(?:runCommand\w*|mkDerivation|buildPackage|buildRustPackage|overrideAttrs|writeShellApplication)\b"
+)
 # The scripts of past measurements, kept as they ran.
 RECORDED_RUNS = ("dev/benches/", "dev/benchmarks/")
 
