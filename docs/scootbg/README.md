@@ -85,8 +85,9 @@ other:
   SIGHUP), each block with a written safety argument. It is not named
   `-sys` because it binds no native library.
 - **A signal stops the daemon as `scootbg kill` does.** The handler only
-  wakes the loop, which waits up to 2 s for the last save and exits; a loop
-  stuck in a system call is ended by SIGALRM after 5 s. A socket left by a
+  wakes the loop, which waits up to 2 s for the last save (4 s for several
+  profiles') and exits; a loop stuck in a system call is ended by SIGALRM
+  after 5 s. A socket left by a
   crash is harmless because a lock, not the file, says a daemon is alive
   ([record](https://linear.app/yackey-labs/issue/YAC-1094)).
 - **Malformed input never panics where it can be avoided.** Sizes and file

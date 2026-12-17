@@ -10,8 +10,9 @@ is saved, per output, in a state file, `$XDG_STATE_HOME/scootbg/PROFILE`
 (`~/.local/state/scootbg/PROFILE` when `XDG_STATE_HOME` is unset or not
 absolute), and `scootbg daemon` shows it again when it starts. Stopping
 the daemon, by `scootbg kill`, a signal such as SIGTERM, or logging out,
-first waits up to 2 seconds for the last save; if the disk takes longer,
-that change can be lost, and stderr says so.
+first waits up to 2 seconds for the last save, or up to 4 when several
+profiles are still being saved; if the disk takes longer, that change can
+be lost, and stderr says so.
 
 - **A profile, not a display, names the state.** `--profile NAME` picks
   it (default `default`): 1 to 64 of `A-Z a-z 0-9 . _ -`, not starting

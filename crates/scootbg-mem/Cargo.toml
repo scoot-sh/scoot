@@ -12,10 +12,11 @@ publish = false
 #
 # `rustix` with its `linux_raw` backend (the default on Linux): raw syscalls,
 # no `libc` crate and no C. `mm` for the allocator's and the shm buffer's
-# mappings, `fs` for the sealed memfd. Decided in
+# mappings, `fs` for the sealed memfd, `time` for when a stop was asked
+# for (`stop`). Decided in
 # https://linear.app/yackey-labs/issue/YAC-1095 (§6b, §9, §11).
 [dependencies]
-rustix = { version = "1", default-features = false, features = ["std", "mm", "fs"] }
+rustix = { version = "1", default-features = false, features = ["std", "mm", "fs", "time"] }
 
 # Both off by default, so scootbg's and scootbar's release binaries build
 # exactly what they did before: neither links code it does not use.

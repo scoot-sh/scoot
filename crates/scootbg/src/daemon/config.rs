@@ -387,15 +387,17 @@ fn adopt(state: &mut State, profile: Profile) -> Record {
     // Adopted again while its old writer still writes (A, B, A within one
     // save): wait for that write, bounded, so the file read below is the
     // newest. This stalls the loop only then, and only as long as the disk
-    // takes to finish a write of a few hundred bytes.
+    // takes to finish a write of a few hundred bytes. A signal's stop
+    // counts this wait too.
+    let grace = super::stop_grace(1, scootbg_mem::stop::elapsed());
     if let Some(old) = state.retired.iter().find(|old| *old.profile() == profile)
-        && !old.flush(super::SAVE_GRACE)
+        && !old.flush(grace)
     {
         warn(format_args!(
-            "scootbg: the state file of profile {:?} was still being written after {} s; \
+            "scootbg: the state file of profile {:?} was still being written after {:.0} s; \
                  reading it as it is",
             profile.as_str(),
-            super::SAVE_GRACE.as_secs()
+            grace.as_secs_f64()
         ));
     }
     let (mut saved, record) = restore::load(profile);

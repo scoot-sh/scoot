@@ -1,10 +1,11 @@
 //! A stop by signal the caller's poll loop can act on: SIGTERM, SIGINT and
-//! SIGHUP set a flag and wake the loop, which then winds up in its own time
-//! instead of dying where it stands.
+//! SIGHUP record when the first came and wake the loop, which then winds up
+//! in its own time instead of dying where it stands.
 //!
-//! **The handler does three things**, each async-signal-safe: an atomic
-//! swap, `alarm(2)` the first time, and one `write` (a raw system call) to
-//! a descriptor the loop already polls. No allocation, no lock, no logging.
+//! **The handler does four things**, each async-signal-safe: it reads the
+//! clock, stores that in an atomic if it is the first, then calls `alarm(2)`,
+//! and makes one `write` (a raw system call) to a descriptor the loop already
+//! polls. No allocation, no lock, no logging.
 //!
 //! **A stop stays bounded whatever the loop is doing.** A caught signal
 //! only asks, and a loop stuck in a system call (a dead network mount)
@@ -22,8 +23,11 @@
 
 use std::ffi::{c_int, c_uint};
 use std::os::fd::OwnedFd;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use rustix::time::{ClockId, clock_gettime};
 
 const SIGHUP: c_int = 1;
 const SIGINT: c_int = 2;
@@ -41,7 +45,8 @@ unsafe extern "C" {
     safe fn alarm(seconds: c_uint) -> c_uint;
 }
 
-static REQUESTED: AtomicBool = AtomicBool::new(false);
+/// When the first signal came, by [`now`]; 0 until then.
+static ASKED_AT: AtomicU64 = AtomicU64::new(0);
 static LIMIT_SECS: AtomicU32 = AtomicU32::new(0);
 /// Never dropped, so the handler can never write to a closed descriptor,
 /// or to another file that took its number.
@@ -58,6 +63,9 @@ pub fn install(wake: Arc<OwnedFd>, limit_secs: u32) {
         return;
     }
     LIMIT_SECS.store(limit_secs, Ordering::SeqCst);
+    // rustix looks the clock's function up on first use, which allocates:
+    // here, so never in the handler.
+    now();
     // Else a SIGALRM ignored by the parent would leave a stop unbounded.
     // SAFETY: a valid signal number and `SIG_DFL`.
     unsafe { signal(SIGALRM, DEFAULT) };
@@ -75,11 +83,33 @@ pub fn install(wake: Arc<OwnedFd>, limit_secs: u32) {
 
 /// Whether a signal has asked for a stop.
 pub fn requested() -> bool {
-    REQUESTED.load(Ordering::SeqCst)
+    ASKED_AT.load(Ordering::SeqCst) != 0
+}
+
+/// How much of the limit has gone: the time since the first signal, or
+/// zero if none has come.
+pub fn elapsed() -> Duration {
+    match ASKED_AT.load(Ordering::SeqCst) {
+        0 => Duration::ZERO,
+        at => Duration::from_nanos(now().saturating_sub(at)),
+    }
+}
+
+/// Nanoseconds on the clock `alarm` runs by (it stands still while the
+/// machine sleeps). Never 0.
+fn now() -> u64 {
+    let time = clock_gettime(ClockId::Monotonic);
+    let secs = u64::try_from(time.tv_sec).unwrap_or(0);
+    let nanos = u64::try_from(time.tv_nsec).unwrap_or(0);
+    secs.saturating_mul(1_000_000_000)
+        .saturating_add(nanos)
+        .max(1)
 }
 
 extern "C" fn on_signal(_number: c_int) {
-    if !REQUESTED.swap(true, Ordering::SeqCst) {
+    // Before `alarm`, so `elapsed` is never short of what the limit counts.
+    let first = ASKED_AT.compare_exchange(0, now(), Ordering::SeqCst, Ordering::SeqCst);
+    if first.is_ok() {
         alarm(LIMIT_SECS.load(Ordering::SeqCst));
     }
     // `get` is one atomic load. rustix's `write` is the bare system call:
