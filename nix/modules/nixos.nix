@@ -1652,10 +1652,11 @@ in
       # The idle policy on with the profile (each still individually
       # disable-able at plain priority): the tools below install, the
       # lid rule locks docked lids, and the user units come from the
-      # home-manager side.
+      # home-manager side. The lock and the inhibitor follow the policy,
+      # so `idle.enable = false` alone turns everything off.
       programs.scoot.desktop.idle.enable = lib.mkDefault true;
-      programs.scoot.desktop.idle.lock.enable = lib.mkDefault true;
-      programs.scoot.desktop.idle.mediaInhibit.enable = lib.mkDefault true;
+      programs.scoot.desktop.idle.lock.enable = lib.mkDefault cfg.desktop.idle.enable;
+      programs.scoot.desktop.idle.mediaInhibit.enable = lib.mkDefault cfg.desktop.idle.enable;
 
       # The notification daemon on with the profile (still
       # individually disable-able at plain priority): the package

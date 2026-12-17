@@ -254,6 +254,14 @@ let
       hashA = color: "'#${lib.removePrefix "#" color}ff'";
     in
     lib.optionalString captureThemed " -c ${hashA look.appearance.focus_ring_active_color} -s ${hashA look.barColors.accent}";
+
+  # The lock action (`idle.lock.command`), through a shell as the idle
+  # timeout and the bar's Lock row run it: as bind words, its quotes and
+  # `&&` would reach the program as plain arguments.
+  lockScript = pkgs.writeShellScriptBin "scoot-lock" ''
+    exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg cfg.desktop.idle.lock.command}
+  '';
+
   captureOutput = pkgs.writeShellScriptBin "scoot-capture-output" ''
     d="$HOME/Pictures"
     mkdir -p "$d"
@@ -429,7 +437,7 @@ let
         mediaStop = hwBind "spawn ${playerctl} stop";
         mediaNext = hwBind "spawn ${playerctl} next";
         mediaPrev = hwBind "spawn ${playerctl} previous";
-        lock = "spawn ${cfg.desktop.idle.lock.command}";
+        lock = "spawn ${lockScript}/bin/scoot-lock";
         launcher = "spawn ${launcherScript}/bin/scoot-launcher";
         launcherRun = "spawn ${launcherScript}/bin/scoot-launcher --list-executables-in-path";
         clipboard = "spawn ${clipboardPick}/bin/scoot-clipboard-pick";

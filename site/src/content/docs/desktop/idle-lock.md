@@ -19,7 +19,9 @@ Both run `idle.lock.command`.
 
 The menu has no Lock while the locker is off (`idle.lock.enable` or
 `idle.enable` is `false`), or when you set up the bar yourself
-(`bar.enable = false`). To run something else, or to choose the rows:
+(`bar.enable = false`). A bar set up only in `configuration.nix` has no
+Lock either: the idle policy runs from your home configuration, so set up
+the profile there too, or set `lock-command`. To run something else, or to choose the rows:
 
 ```nix title="home.nix"
 programs.scootbar.settings.power = {
@@ -90,14 +92,14 @@ Changes apply on rebuild/switch, without logging out:
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `desktop.idle.enable` | bool | `true` with the profile | run the policy (dim, screens off, sleep lock, audio hold) |
+| `desktop.idle.enable` | bool | `true` with the profile | run the policy (dim, lock, screens off, sleep lock, audio hold); `false` turns all of it off |
 | `desktop.idle.dimTimeout` | int (seconds) | `120` | inactivity before dimming; `0` disables the step |
 | `desktop.idle.dimLevel` | int (percent, 1-100) | `10` | brightness the dim step sets |
 | `desktop.idle.lockTimeout` | int (seconds) | `240` | inactivity before locking; `0` disables the step (sleep still locks) |
 | `desktop.idle.offTimeout` | int (seconds) | `300` | inactivity before outputs power off; `0` disables the step |
-| `desktop.idle.mediaInhibit.enable` | bool | `true` with the profile | hold idle while audio plays (needs PipeWire or PulseAudio) |
-| `desktop.idle.lock.enable` | bool | `true` with the profile | lock through the locker below |
-| `desktop.idle.lock.command` | string | `loginctl lock-session` | the lock action that the timeout, `Super+Escape`, Lock in the bar's power menu, lid close and sleep all run |
+| `desktop.idle.mediaInhibit.enable` | bool | follows `idle.enable` with the profile | hold idle while audio plays (needs PipeWire or PulseAudio) |
+| `desktop.idle.lock.enable` | bool | follows `idle.enable` with the profile | lock through the locker below |
+| `desktop.idle.lock.command` | string | `loginctl lock-session` | the lock action that the timeout, `Super+Escape` and Lock in the bar's power menu run, each through a shell, so spaces, double quotes and `&&` work; a single quote fails the rebuild. Lid close and sleep start the locker directly |
 | `desktop.idle.lock.daemon` | enum (`"scootlock"`, `"swaylock-effects"`, `"swaylock"`) | `"scootlock"` | the locker: scootlock, swaylock-effects (blurred screen, always-visible indicator, unlock message), or stock swaylock (indicator only while typing, no message); see [Use swaylock](#use-swaylock) |
 | `desktop.idle.lock.settings` | attrset of string | `{ }` | with a swaylock daemon, extra swaylock lines over the themed ones, winning per key; scootlock ignores them with a warning |
 | `desktop.theme.targets.lock.enable` | bool | `true` | with a swaylock daemon, theme it from the look; `false` keeps swaylock's own style. scootlock always follows the look |
@@ -108,8 +110,9 @@ programs.scoot.desktop = {
   # Later to bed: lock at 10 min, screens off at 15.
   idle.lockTimeout = 600;
   idle.offTimeout = 900;
-  # Turn pieces off:
+  # Turn all of it off:
   # idle.enable = false;
+  # Or only pieces:
   # idle.lock.enable = false;
   # idle.mediaInhibit.enable = false;
 };
@@ -171,8 +174,12 @@ message.
 - *The timeout passes and the session never locks.* The locker probably
   exits at once: run `scootlock` (or `swaylock -f -C
   ~/.config/swaylock/config`) by hand and read its error.
-- *`loginctl lock-session` does nothing visible.* `scoot-idle` is not
-  running or `lock.enable` is off.
+- *`loginctl lock-session` or `Super+Escape` does nothing visible.*
+  `scoot-idle` is not running, or `idle.enable` or `lock.enable` is
+  off.
+- *The rebuild says `idle.lock.enable` needs `idle.enable`.* You turned
+  the policy off but set `idle.lock.enable = true` yourself. Remove that
+  line. The same goes for `idle.mediaInhibit.enable`.
 - *Music dims the panel.* Check `systemctl --user status
   scoot-audio-inhibit`; without a running audio server it stays
   stopped.

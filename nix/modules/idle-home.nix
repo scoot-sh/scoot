@@ -479,7 +479,9 @@ in
         description = ''
           The stable lock action: what the idle timeout runs, what the
           keymap's `Super+Escape` bind runs (see `keys-home.nix`) and
-          what Lock in the bar's power menu runs -- lid-close and manual locks share this path through
+          what Lock in the bar's power menu runs, each through a shell, so
+          double quotes and `&&` work and a single quote is refused.
+          Lid-close and manual locks share the default's path through
           logind, which the locker's `lock` event listens on. An
           absolute store path by default, so user units never depend on
           PATH; a bare `loginctl lock-session` works wherever logind
@@ -728,11 +730,13 @@ in
 
     # The profile turns the policy on (each still individually
     # disable-able at plain priority, the way `session.enable` works on
-    # the NixOS side).
+    # the NixOS side). The lock and the inhibitor follow the policy, so
+    # `idle.enable = false` alone turns everything off; one set on by hand
+    # without the policy is still refused below.
     (lib.mkIf cfg.desktop.enable {
       programs.scoot.desktop.idle.enable = lib.mkDefault true;
-      programs.scoot.desktop.idle.lock.enable = lib.mkDefault true;
-      programs.scoot.desktop.idle.mediaInhibit.enable = lib.mkDefault true;
+      programs.scoot.desktop.idle.lock.enable = lib.mkDefault idle.enable;
+      programs.scoot.desktop.idle.mediaInhibit.enable = lib.mkDefault idle.enable;
     })
 
     # Refusals that must fire whatever else is on (kept outside
