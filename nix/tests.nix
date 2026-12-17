@@ -2659,10 +2659,39 @@ let
     command = [
       null
       "my-locker --now"
+      "loginctl lock-session"
       defaultLockCommand
+    ];
+    # Set with `mkDefault`, as another module would: it counts as set.
+    weak = [
+      false
+      true
     ];
   };
   defaultLockCommand = "${lib.getExe' pkgs.systemd "loginctl"} lock-session";
+  # ...the docs' way to keep the key locking with the policy off: scoot's
+  # own `lock` runs the locker `lock.daemon` names, whichever it is.
+  hmLockOffLocker =
+    daemon:
+    evalHomeModules
+      [
+        ({ config, ... }: {
+          programs.scoot.settings.lock.command = lib.getExe config.programs.scoot.desktop.idle.lock.package;
+        })
+      ]
+      {
+        enable = true;
+        desktop.enable = true;
+        desktop.idle.enable = false;
+        desktop.idle.lock.daemon = daemon;
+      };
+  # ...a hand-set `loginctl lock-session` with the policy off.
+  hmLockOffLoginctl = evalHome {
+    enable = true;
+    desktop.enable = true;
+    desktop.idle.enable = false;
+    desktop.idle.lock.command = "loginctl lock-session";
+  };
   # ...the lock off, with the key removed, and with the user's own bind.
   hmLockOffNoBind = evalHome {
     enable = true;
@@ -2780,6 +2809,22 @@ let
     "spawn ${pkgs.writeShellScriptBin "scoot-lock" ''
       exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg command}
     ''}/bin/scoot-lock";
+  # ...and where nothing of the profile's answers it: one line first, which
+  # scoot logs.
+  unansweredLine = "scoot-lock: nothing in the desktop profile answers \"loginctl lock-session\" while its locker is off, so this locks only if a listener of your own does. To use scoot's own lock, remove programs.scoot.desktop.idle.lock.command; to use the profile's locker, turn idle.enable and idle.lock.enable on.";
+  lockBindUnanswered =
+    command:
+    "spawn ${pkgs.writeShellScriptBin "scoot-lock" ''
+      echo ${lib.escapeShellArg unansweredLine} >&2
+      exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg command}
+    ''}/bin/scoot-lock";
+  lockLoginctlPaths = pkgs.writeText "lock-loginctl-paths.json" (
+    builtins.toJSON {
+      off = hmLockOffLoginctl.config.programs.scoot.settings.binds."super+escape";
+      on = hmLockCmd.config.programs.scoot.settings.binds."super+escape";
+      line = unansweredLine;
+    }
+  );
   # ...with an empty lock action, and a quote-carrying one (each
   # refused at eval: the action renders inside single quotes on the
   # swayidle timeout line).
@@ -17247,7 +17292,8 @@ let
   # The lock key and the bar's Lock row never do nothing in silence: with
   # no listener for logind's Lock and the command left at its default, the
   # key is scoot's own `lock` (which locks, or logs why it cannot) and the
-  # menu has no Lock row. A command set by hand always runs from the key.
+  # menu has no Lock row. A command that was set always runs from the key;
+  # a `loginctl lock-session` nothing answers says so first.
   _lockKeyPins = lib.optionals isLinux (
     lib.concatMap (
       case:
@@ -17266,7 +17312,9 @@ let
             // lib.optionalAttrs (case.lock != null || case.command != null) {
               lock =
                 lib.optionalAttrs (case.lock != null) { enable = case.lock; }
-                // lib.optionalAttrs (case.command != null) { inherit (case) command; };
+                // lib.optionalAttrs (case.command != null) {
+                  command = if case.weak then lib.mkDefault case.command else case.command;
+                };
             };
         };
         home = evalHomeDesktop config { package = fakeBar; };
@@ -17283,7 +17331,18 @@ let
         )
         (
           assert lib.assertMsg (
-            refused || key == (if lockOn || case.command != null then lockBind command else "lock")
+            refused
+            ||
+              key == (
+                if lockOn then
+                  lockBind command
+                else if case.command == null then
+                  "lock"
+                else if case.command == "my-locker --now" then
+                  lockBind command
+                else
+                  lockBindUnanswered command
+              )
           ) "${name "home"}: ${key}";
           true
         )
@@ -17311,7 +17370,7 @@ let
           true
         )
       ]
-    ) lockKeyCases
+    ) (lib.filter (case: case.command != null || !case.weak) lockKeyCases)
     ++ [
       (
         assert !(hmLockOffNoBind.config.programs.scoot.settings.binds ? "super+escape");
@@ -17321,9 +17380,27 @@ let
         assert hmLockOffOwnBind.config.programs.scoot.settings.binds."super+escape" == "spawn my-locker";
         true
       )
-      # The package the docs say to install for the key with the policy off.
       (
-        assert hmIdleOff.config.programs.scoot.desktop.idle.lock.package == fakeLockScoot;
+        assert
+          map
+            (
+              daemon:
+              let
+                eval = hmLockOffLocker daemon;
+              in
+              assert allAssertionsHold eval.config;
+              assert eval.config.programs.scoot.settings.binds."super+escape" == "lock";
+              eval.config.programs.scoot.settings.lock.command
+            )
+            [
+              "scootlock"
+              "swaylock-effects"
+              "swaylock"
+            ] == [
+            (lib.getExe fakeLockScoot)
+            (lib.getExe pkgs.swaylock-effects)
+            (lib.getExe pkgs.swaylock)
+          ];
         true
       )
     ]
@@ -19519,6 +19596,24 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
         assert (code, got) == (0, "<two  spaces><a \"b\">done"), (name, argv, code, got)
     ' ${lockShellPaths}
     echo "ok: the key, the menu and the timeout run the same lock action"
+
+    # 11g. The key with a hand-set `loginctl lock-session`: it runs either
+    #      way, and says on stderr that nothing answers it only while the
+    #      locker is off. A stand-in `loginctl`.
+    mkdir lock-bin
+    printf '%s\n' '#!${pkgs.runtimeShell}' 'echo "$@" >> "$LOCK_OUT"' > lock-bin/loginctl
+    chmod +x lock-bin/loginctl
+    python3 -c '
+    import json, os, subprocess, sys
+    want = json.load(open(sys.argv[1]))
+    for name, stderr in (("off", want["line"] + "\n"), ("on", "")):
+        out = os.path.abspath("loginctl-" + name)
+        env = {**os.environ, "LOCK_OUT": out, "PATH": os.path.abspath("lock-bin") + ":" + os.environ["PATH"]}
+        run = subprocess.run(want[name].split()[1:], env=env, capture_output=True, text=True)
+        got = (run.returncode, run.stdout, run.stderr, open(out).read())
+        assert got == (0, "", stderr, "lock-session\n"), (name, got)
+    ' ${lockLoginctlPaths}
+    echo "ok: a lock command nothing answers runs, and says so"
 
     # 12. Locker config, linen: the look's roles as swaylock leaves
     #     (screen and indicator backgrounds, active ring, accent key

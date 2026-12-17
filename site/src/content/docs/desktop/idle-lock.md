@@ -128,22 +128,26 @@ close. The profile installs no locker, and nothing answers
 
 `Super+Escape` then runs scoot's own `lock`, which starts `scootlock`. If
 it cannot start, the session stays unlocked and scoot's log says why. To
-keep the key working, install scootlock:
+keep the key working, point it at the locker `idle.lock.daemon` names,
+which this also installs:
 
 ```nix title="home.nix"
-{ config, ... }:
+{ config, lib, ... }:
 {
   programs.scoot.desktop.idle.enable = false;
-  home.packages = [ config.programs.scoot.desktop.idle.lock.package ];
+  programs.scoot.settings.lock.command =
+    lib.getExe config.programs.scoot.desktop.idle.lock.package;
 }
 ```
 
-It also needs its PAM service, which the scoot NixOS module declares. To
-use another locker, set `programs.scoot.settings.lock.command` to it
-([Lock in the compositor reference](../scoot/configure.md#lock)).
+The locker also needs its PAM service, which the scoot NixOS module
+declares for scootlock and swaylock. Any other locker works too ([Lock in
+the compositor reference](../scoot/configure.md#lock)).
 
 If something of your own listens for `loginctl lock-session`, set the
-command yourself. The key then runs it, whatever the idle options say:
+command yourself. The key then runs it, whatever the idle options say.
+While the profile's locker is off, each press also logs that nothing in
+the profile answers it:
 
 ```nix title="home.nix"
 programs.scoot.desktop.idle.lock.command = "loginctl lock-session";

@@ -262,18 +262,27 @@ let
   # Only where that locks something: the default asks logind, and the
   # profile's one listener is the idle policy with its lock on. Without it
   # the bind is scoot's own `lock`, which locks or logs why it cannot. A
-  # command set by hand always runs: its author knows what answers it.
+  # command that was set always runs. If it asks logind all the same, the
+  # script first says on stderr, which scoot logs, that the profile does
+  # not answer: their own listener may, and nothing here can tell.
   idle = cfg.desktop.idle;
   lockCommandSet =
     options.programs.scoot.desktop.idle.lock.command.highestPrio < (lib.mkOptionDefault null).priority;
-  lockAction =
-    if (idle.enable && idle.lock.enable) || lockCommandSet then
-      "spawn ${lockScript}/bin/scoot-lock"
-    else
-      "lock";
-  lockScript = pkgs.writeShellScriptBin "scoot-lock" ''
-    exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg idle.lock.command}
-  '';
+  lockerOn = idle.enable && idle.lock.enable;
+  lockUnanswered =
+    !lockerOn
+    &&
+      builtins.match ".*loginctl[[:space:]]([^;&|]*[[:space:]])?lock-session.*" idle.lock.command != null;
+  lockUnansweredLine = "scoot-lock: nothing in the desktop profile answers \"loginctl lock-session\" while its locker is off, so this locks only if a listener of your own does. To use scoot's own lock, remove programs.scoot.desktop.idle.lock.command; to use the profile's locker, turn idle.enable and idle.lock.enable on.";
+  lockAction = if lockerOn || lockCommandSet then "spawn ${lockScript}/bin/scoot-lock" else "lock";
+  lockScript = pkgs.writeShellScriptBin "scoot-lock" (
+    lib.optionalString lockUnanswered ''
+      echo ${lib.escapeShellArg lockUnansweredLine} >&2
+    ''
+    + ''
+      exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg idle.lock.command}
+    ''
+  );
 
   captureOutput = pkgs.writeShellScriptBin "scoot-capture-output" ''
     d="$HOME/Pictures"

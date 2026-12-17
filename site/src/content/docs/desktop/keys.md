@@ -13,7 +13,7 @@ compositor's own defaults stay window management only.
 | `XF86AudioMute` | default sink mute toggle | PipeWire running |
 | `XF86AudioMicMute` | default source mute toggle | PipeWire running |
 | `XF86AudioPlay` / `Pause` / `Stop` / `Next` / `Prev` | play-pause / pause / stop / next / previous | a player speaking MPRIS |
-| `Super+Escape` | lock | `idle.lock.enable`; with it off, [a locker you install](./idle-lock.md#lock-with-idle-off) |
+| `Super+Escape` | lock | `idle.lock.enable`; with it off, [a locker you set up](./idle-lock.md#lock-with-idle-off) |
 | `Super+d` | launcher (XDG apps) | `launcher.enable` |
 | `Ctrl+Alt+Space` | run menu (`PATH` executables) | `launcher.enable` |
 | `Super+v` | clipboard picker | `clipboard.enable` |

@@ -487,7 +487,7 @@ in
               else
                 "loginctl lock-session";
             defaultText = lib.literalExpression ''if pkgs.stdenv.hostPlatform.isLinux then "''${lib.getExe' pkgs.systemd "loginctl"} lock-session" else "loginctl lock-session"'';
-            example = "loginctl lock-session";
+            example = "swaylock -f";
             # As on the home-manager side.
             apply = lib.removeSuffix "\n";
             description = ''
@@ -2721,7 +2721,7 @@ in
           message = ''
             programs.scoot.desktop.idle.lock.command is empty, blank
             or contains a single quote or a newline: set the full lock
-            action to run on one line (e.g. `loginctl lock-session`).
+            action to run on one line (e.g. `swaylock -f`).
           '';
         }
       ];
