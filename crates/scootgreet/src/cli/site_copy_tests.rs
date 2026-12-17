@@ -1,11 +1,9 @@
 //! The help text the docs site checks its `scootgreet` examples against:
-//! the one command word it takes, checked against the real parser, then
+//! the command words it takes, checked against the real parser, then
 //! its help page.
 //!
 //! This is `scoot_look::site_export::pin` and `render_commands` written
-//! out by hand: scootgreet's audited dependency set
-//! (`scripts/check-scootgreet-unsafe`) stays scoot-rt alone, tests
-//! included. Keep the format and `SCOOT_UPDATE_SITE` in step with them.
+//! out by hand, so the login's tests pull in nothing for it. Keep the format and `SCOOT_UPDATE_SITE` in step with them.
 
 use super::{Error, parse};
 
@@ -17,11 +15,10 @@ fn argv(words: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn login_is_its_one_command_word() {
-    assert!(!matches!(
-        parse(&argv(&["login"])),
-        Err(Error::UnknownCommand)
-    ));
+fn its_command_words_are_login_and_session() {
+    for word in ["login", "session"] {
+        assert!(!matches!(parse(&argv(&[word])), Err(Error::UnknownCommand)));
+    }
     assert!(matches!(
         parse(&argv(&["zz-not-a-command"])),
         Err(Error::UnknownCommand)
@@ -30,7 +27,7 @@ fn login_is_its_one_command_word() {
 
 #[test]
 fn help_text_matches_its_site_copy() {
-    let text = format!("@@ commands: scootgreet: login\n{}", super::HELP);
+    let text = format!("@@ commands: scootgreet: login session\n{}", super::HELP);
     let path = "site/cli-help/scootgreet.txt";
     let full = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")

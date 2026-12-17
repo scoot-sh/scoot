@@ -3,8 +3,8 @@
 a second unsafe use into scootgreet must be refused, and the real tree
 passes.
 
-Each mutant is a copy of the crate (with scoot-rt and the root manifest
-and lock, so it builds offline) with one edit, checked by the gate, which
+Each mutant is a copy of the crate (with the crates it builds on and the
+root manifest and lock, so it builds offline) with one edit, checked by the gate, which
 builds it. The bypasses a text scan missed are also built without the
 gate, to show they compile under the crate's `deny(unsafe_code)`: the deny
 alone does not stop them.
@@ -27,6 +27,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GATE = Path(os.environ.get("SCOOTGREET_UNSAFE_GATE", ROOT / "scripts" / "check-scootgreet-unsafe"))
 CRATE = ROOT / "crates" / "scootgreet"
+
+# Its workspace dependencies, theirs, and their dev-dependencies: cargo
+# reads every manifest.
+BUILDS_ON = ("scoot-rt", "scootui", "scoot-look", "scootbg-mem", "scoot-core", "scoot-ipc")
 
 # One real unsafe operation, for the mutants to hide.
 OP = "unsafe { std::ptr::read(&0u8) }"
@@ -52,21 +56,23 @@ def gate(crate, env=ENV):
 
 
 def workspace(tmp):
-    """A workspace holding copies of scootgreet and scoot-rt; returns the
-    scootgreet copy. The root manifest's `[patch]` (a git fork the two
-    crates never reach) is dropped, so the build needs no fetch."""
+    """A workspace holding copies of scootgreet and the crates it builds
+    on; returns the scootgreet copy. The root manifest is whole: its
+    `[patch]` names forks scootui's dependencies resolve to, which any
+    build of scootgreet has already fetched."""
     (tmp / "crates").mkdir()
     # Fresh mtimes (`shutil.copy`, not `copy2`): every copy has the same
     # paths relative to its workspace, so cargo gives them the same build
     # units, and a copied file older than the last mutant's build would
     # count as unchanged and replay that mutant's diagnostics.
     ignore = shutil.ignore_patterns("target", "corpus", "regressions")
-    for name in ("scootgreet", "scoot-rt"):
-        shutil.copytree(ROOT / "crates" / name, tmp / "crates" / name, ignore=ignore, copy_function=shutil.copy)
+    shutil.copytree(CRATE, tmp / "crates/scootgreet", ignore=ignore, copy_function=shutil.copy)
+    # The others keep their times, so they are built once: no mutant edits
+    # them.
+    for name in BUILDS_ON:
+        shutil.copytree(ROOT / "crates" / name, tmp / "crates" / name, ignore=ignore)
     shutil.copy(ROOT / "Cargo.lock", tmp / "Cargo.lock")
-    manifest = (ROOT / "Cargo.toml").read_text()
-    manifest = re.sub(r"(?ms)^\[patch\.[^\]]*\].*?(?=^\[|\Z)", "", manifest)
-    (tmp / "Cargo.toml").write_text(manifest)
+    shutil.copy(ROOT / "Cargo.toml", tmp / "Cargo.toml")
     return tmp / "crates/scootgreet"
 
 

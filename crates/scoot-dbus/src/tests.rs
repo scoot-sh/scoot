@@ -435,6 +435,39 @@ fn the_scripted_daemon_survives_interrupted_reads() {
     assert_eq!(conn.unwrap().unique(), ":1.7");
 }
 
+/// A socket whose first read times out; a second finds the peer gone.
+struct TimesOut {
+    timed_out: bool,
+}
+
+impl Read for TimesOut {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        if self.timed_out {
+            return Ok(0);
+        }
+        self.timed_out = true;
+        Err(std::io::ErrorKind::WouldBlock.into())
+    }
+}
+
+impl Write for TimesOut {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Only an interrupted read is retried: a client that stops talking fails
+/// the scripted daemon at its first read timeout.
+#[test]
+#[should_panic(expected = "the client keeps talking during set-up")]
+fn the_scripted_daemon_fails_when_a_read_times_out() {
+    super::testdaemon::serve_setup_on(&mut TimesOut { timed_out: false });
+}
+
 /// A client that hangs up before its `Hello` fails the scripted daemon
 /// instead of leaving it reading end-of-file forever.
 #[test]

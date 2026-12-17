@@ -66,12 +66,15 @@ CASES = {
     "crates/scoot-core/src/lib.rs": {"scoot", "scootbg", "scootbar", "portal"},
     "crates/scoot-ipc/src/socket.rs": {"scoot", "scootbg", "scootbar", "portal"},
     "crates/scootctl/src/main.rs": {"scoot"},
-    "crates/scoot-look/src/schema.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "look", "lab"},
+    "crates/scoot-look/src/schema.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
+                                        "scootgreet", "look", "lab"},
     "crates/scoot-rt/src/lib.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
                                    "scootgreet", "portal"},
     "crates/scoot-dbus/src/conn.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "portal"},
-    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "scootlock"},
-    "crates/scootbg-mem/src/lib.rs": {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "portal"},
+    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
+                                     "scootgreet", "scootlock"},
+    "crates/scootbg-mem/src/lib.rs": {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify",
+                                      "scootgreet", "portal"},
     # leaf apps (plus the integration jobs that run on either side).
     # scootbar fans out to scoot too: the look-golden suite runs the real
     # bar beside its headless scoot in the scoot jobs.
@@ -87,10 +90,11 @@ CASES = {
     "crates/scootgreet/src/main.rs": {"scootgreet"},
     "crates/scootgreet/fuzz/fuzz_targets/frame.rs": {"scootgreet"},
     "scripts/check-scootgreet-unsafe": {"scootgreet"},
+    "scripts/scootgreet-greetd-test": {"scootgreet"},
     "crates/scootlock/src/main.rs": {"scootlock"},
     "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal"},
     "crates/scootbar/Cargo.toml": {"scoot", "scootbar"},
-    "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify"},
+    "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify", "scootgreet"},
     # shared roots and infra: fail open
     "Cargo.toml": {"scoot", "scootbg", "scootbar", "scootlaunch",
                    "scootnotify", "scootgreet", "portal", "look"},

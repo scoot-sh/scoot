@@ -1,9 +1,10 @@
 //! `scootgreet`: a greeter for greetd.
 //!
 //! Today it holds the greetd client (the frame codec, the answer frame, the
-//! conversation with its cancel discipline) and `scootgreet login`, the
-//! headless login for agents and VM tests. The graphical greeter and its
-//! supervisor build on the same client. The design is
+//! conversation with its cancel discipline), `scootgreet login`, the
+//! headless login for agents and VM tests, and `scootgreet session`, the
+//! supervisor of the graphical login screen, which is still to come and
+//! builds on the same client. The design is
 //! `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a`.
 //!
 //! One `unsafe` function (`fd::adopt_raw`, which takes ownership of the
@@ -22,7 +23,9 @@ mod cli;
 mod fd;
 mod greetd;
 mod login;
+mod protect;
 mod session;
+mod supervisor;
 
 use scoot_rt::print::{print, warn};
 
@@ -41,6 +44,10 @@ fn run(argv: Vec<std::ffi::OsString>) -> i32 {
         Ok(cli::Command::Login(args)) => {
             login::run(&args, &login::Env::from_process(), &mut std::io::stderr())
         }
+        Ok(cli::Command::Session(args)) => {
+            supervisor::run(&args, &login::Env::from_process(), &mut std::io::stderr())
+        }
+        Ok(cli::Command::CageStage(args)) => supervisor::stage::run(&args),
         Err(error) => {
             warn(format_args!("scootgreet: {error}"));
             2

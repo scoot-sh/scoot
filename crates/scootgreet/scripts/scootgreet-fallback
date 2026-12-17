@@ -1,0 +1,35 @@
+#!/bin/sh
+# scootgreet-fallback: the text login, greetd's own agreety.
+#
+# Whoever installs this replaces each @NAME@ with a shell-quoted word and
+# keeps the file executable. @session@ is the command a login starts, with
+# an absolute path ('' for none: agreety then asks for a command). It is
+# written in here, not read from a config, because this runs when
+# everything else has failed.
+agreety=@agreety@
+session=@session@
+
+# agreety reads a password: no core dump of it.
+ulimit -c 0 2>/dev/null || :
+
+if [ -n "$session" ]; then
+    set -- --cmd "$session"
+else
+    set --
+fi
+
+# Twice: agreety gives up with an error when it finds a login another
+# greeter left half done, but cancels that login first. A zero status ends
+# it either way: a session is starting, or the attempts are used up and
+# greetd starts over.
+"$agreety" "$@" && exit 0
+"$agreety" "$@" && exit 0
+status=$?
+
+# Not at once. greetd ends with its greeter, and systemd gives up on a
+# greetd started five times within 30 s (greetd's own unit; 10 s by
+# default, as on NixOS): this console would then have no login at all. Five
+# waits of 10 s are past either limit.
+echo "The text login failed (status $status). Trying again in 10 seconds; Ctrl+Alt+F2 opens another console." >&2
+sleep 10
+exit "$status"

@@ -1,6 +1,6 @@
 [package]
 name = "scootgreet"
-description = "Greeter for greetd: the greetd client, its conversation and cancel discipline, and a headless login (scootgreet login) for agents and VM tests"
+description = "Greeter for greetd: the greetd client, its conversation and cancel discipline, a headless login (scootgreet login) for agents and VM tests, and the supervisor of the login screen with its text-login fallback"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,13 +11,19 @@ publish = false
 scoot-rt.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-zeroize = "1"
-rustix = { version = "1", default-features = false, features = ["std", "process", "event", "fs"] }
+# `SecretBuf` in locked, never-dumped pages, for the answers and the frame
+# built from them. Nothing that draws, yet.
+scootui = { path = "../scootui", default-features = false, features = ["locked-secret"] }
+# `startup-timeout` in `greet.toml`: the version every app pins, already in
+# the tree under scootui.
+toml = "1"
+rustix = { version = "1", default-features = false, features = ["std", "process", "event", "fs", "stdio"] }
 
 # Scratch dirs in the session and fake-greetd tests: the version scootbar
 # and scootlaunch already carry (same lock entry, MIT OR Apache-2.0).
 [dev-dependencies]
-# The fake greetd's socket path, checked against the Unix limit.
+# The fake greetd's socket path, checked against the Unix limit, and the
+# stand-in cage and greeter scripts.
 scoot-rt = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 

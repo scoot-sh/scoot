@@ -1,0 +1,513 @@
+#!/usr/bin/env python3
+"""Run scootgreet's login chain on a real greetd.
+
+    sudo scripts/scootgreet-greetd-test --scootgreet BIN --greetd BIN \\
+        --agreety BIN --cage BIN
+
+The shipped scripts (crates/scootgreet/scripts), the real `scootgreet
+session`, greetd, agreety, PAM with a password, and cage on wlroots'
+headless backend. Each scenario starts its own greetd and breaks one thing;
+what has to come out is a session of the test account, from the login
+screen or from the text login.
+
+Three stand-ins, because there is no seat and no login screen yet: a pty
+for the console (greetd's `vt = "none"`; `setsid -c` makes it agreety's
+terminal, as greetd does with a real VT), a shell script for the greeter
+(it logs in with `scootgreet login`), and a script that leaves a note for
+the desktop session. So no VT switch, no real display and no real input is
+covered here.
+
+Needs root, for greetd and PAM. It touches nothing of the machine: it runs
+in mount and process namespaces of its own, with an overlay over /etc (a
+made-up account, PAM service and greetd config), a tmpfs over /run, and
+every process it started gone when it ends. Stdlib only.
+"""
+import argparse
+import os
+import pty
+import re
+import select
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "crates/scootgreet/scripts"
+T = Path("/run/scootgreet-test")
+PASSWORD = "correct-horse"
+# crypt(3) of it, SHA-512.
+HASH = "$6$scootgreettest$/Z1R1tuX/AP376cWfKWyl/GHX3lpMuDnTUMY4ZYNEZn7zGcLUw7cfsv2rEPln7xSqybeK0F3Au2LaSz9qTjG11"
+GREETER, ALICE = 990, 991
+PATIENCE = 30
+
+GREETER_SCRIPT = """#!/bin/sh
+echo $$ >{t}/greeter.pid
+[ "$1" = hang ] || printf . >&"$SCOOTGREET_ALIVE_FD"
+case $1 in
+login)
+    echo {password} | {t}/scootgreet login --user alice --session note || exit 1
+    printf S >&"$SCOOTGREET_ALIVE_FD" ;;
+retry)
+    printf '%s\\n' wrong {password} | {t}/scootgreet login --user alice --session note || exit 1
+    printf S >&"$SCOOTGREET_ALIVE_FD" ;;
+prompt)
+    # Becomes a login that stays at its password prompt: the pipe never ends.
+    exec {t}/scootgreet login --user alice --session note <>{t}/greeter/answers ;;
+*)
+    exec sleep 1000 ;;
+esac
+"""
+NOTE_SCRIPT = """#!/bin/sh
+PATH={path}
+echo "$1 $(id -un) ${{GREETD_SOCK-nosock}}" >{t}/alice/note.new
+mv {t}/alice/note.new {t}/alice/note
+"""
+
+
+def run(*command):
+    subprocess.run([str(word) for word in command], check=True)
+
+
+def executable(path, text):
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+def set_up(args):
+    """The private /etc and /run. Only ever called inside the namespaces."""
+    run("mount", "-t", "tmpfs", "-o", "mode=755", "tmpfs", "/run")
+    T.mkdir()
+    for name in ("upper", "work"):
+        (T / name).mkdir()
+    run("mount", "-t", "overlay", "overlay", "-o",
+        f"lowerdir=/etc,upperdir={T}/upper,workdir={T}/work", "/etc")
+    etc = Path("/etc")
+    for name in ("passwd", "group", "shadow", "nsswitch.conf", "pam.d", "scoot"):
+        path = etc / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    (etc / "passwd").write_text(
+        "root:x:0:0::/root:/bin/sh\n"
+        f"greeter:x:{GREETER}:{GREETER}::/:/bin/sh\n"
+        f"alice:x:{ALICE}:{ALICE}::{T}/alice:/bin/sh\n")
+    (etc / "group").write_text(f"root:x:0:\ngreeter:x:{GREETER}:\nalice:x:{ALICE}:\n")
+    (etc / "shadow").write_text(f"root:*:1::::::\ngreeter:*:1::::::\nalice:{HASH}:1::::::\n")
+    (etc / "shadow").chmod(0o600)
+    (etc / "nsswitch.conf").write_text("passwd: files\ngroup: files\nshadow: files\n")
+    (etc / "scoot").mkdir()
+    (etc / "pam.d").mkdir()
+    (etc / "pam.d/greetd").write_text(
+        "auth required pam_unix.so\naccount required pam_unix.so\n"
+        "session required pam_permit.so\n")
+    # nixpkgs' pam_unix looks for its helper where NixOS puts setuid
+    # programs. greetd's worker is root, so a plain link will do.
+    if found := re.search(rb"/nix/store/[\w.+-]+-linux-pam-[\w.+-]+(?=/lib)",
+                          Path(args.greetd).read_bytes()):
+        wrappers = Path("/run/wrappers/bin")
+        wrappers.mkdir(parents=True)
+        (wrappers / "unix_chkpwd").symlink_to(Path(found[0].decode()) / "bin/unix_chkpwd")
+    for name, owner in (("alice", ALICE), ("greeter", GREETER), ("state", GREETER)):
+        (T / name).mkdir(mode=0o700)
+        os.chown(T / name, owner, owner)
+    shutil.copy(args.scootgreet, T / "scootgreet")
+    executable(T / "note", NOTE_SCRIPT.format(t=T, path=os.environ["PATH"]))
+    executable(T / "fails", "#!/bin/sh\nexit 1\n")
+    executable(T / "aborts", "#!/bin/sh\nkill -ABRT $$\n")
+    os.mkfifo(T / "greeter/answers")
+    os.chown(T / "greeter/answers", GREETER, GREETER)
+    sessions = T / "share/wayland-sessions"
+    sessions.mkdir(parents=True)
+    (sessions / "note.desktop").write_text(
+        f"[Desktop Entry]\nName=note\nExec={T}/note screen\n")
+
+
+class Chain:
+    """One greetd and what runs under it."""
+
+    def __init__(self, args, mode, scootgreet=T / "scootgreet", cage=None,
+                 log=T / "state/fallback.log", config=None, session=f"{T}/note text"):
+        for stale in (T / "alice/note", T / "greeter.pid", T / "state/fallback.log"):
+            stale.unlink(missing_ok=True)
+        pid_file = T / "greeter.pid"
+        pid_file.touch()
+        os.chown(pid_file, GREETER, GREETER)
+        toml = Path("/etc/scoot/greet.toml")
+        toml.unlink(missing_ok=True)
+        if config is not None:
+            toml.write_text(config)
+        executable(T / "login-screen", GREETER_SCRIPT.format(t=T, password=PASSWORD))
+        # `session` runs its greeter with no arguments, and the wrapper
+        # passes no --greeter: the login screen is scootgreet itself.
+        executable(T / "greeter-command", f"#!/bin/sh\nexec {T}/login-screen {mode}\n")
+        executable(T / "supervisor",
+                   f'#!/bin/sh\nexec {shlex.quote(str(scootgreet))} "$@" --greeter {T}/greeter-command\n')
+        words = {
+            "scootgreet": T / "supervisor", "cage": cage or args.cage,
+            "fallback": T / "scootgreet-fallback", "log": log,
+            "agreety": args.agreety, "session": session,
+        }
+        for name in ("scootgreet-greeter", "scootgreet-fallback"):
+            text = (SCRIPTS / name).read_text()
+            for key, value in words.items():
+                text = re.sub(f"(?m)^{key}=@{key}@$",
+                              lambda _, k=key, v=value: f"{k}={shlex.quote(str(v))}", text)
+            executable(T / name, text)
+        executable(T / "start", "#!/bin/sh\nexec " + shlex.join([
+            shutil.which("env"), f"PATH={os.environ['PATH']}",
+            "WLR_BACKENDS=headless", "WLR_RENDERER=pixman", "WLR_LIBINPUT_NO_DEVICES=1",
+            f"XDG_RUNTIME_DIR={T}/greeter", f"XDG_DATA_DIRS={T}/share",
+            shutil.which("setsid"), "-c", str(T / "scootgreet-greeter")]) + "\n")
+        (T / "greetd.toml").write_text(
+            '[terminal]\nvt = "none"\n[general]\nsource_profile = false\n'
+            f'[default_session]\nuser = "greeter"\ncommand = "{T}/start"\n')
+        self.console, slave = pty.openpty()
+        self.greetd = subprocess.Popen(
+            [args.greetd, "--config", T / "greetd.toml"],
+            stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+        os.close(slave)
+        self.seen = self.transcript = ""
+
+    def wait(self, what, done):
+        until = time.monotonic() + PATIENCE
+        while not (found := done()):
+            if time.monotonic() > until:
+                raise AssertionError(f"timed out waiting for {what}")
+            if self.greetd.poll() is not None and not done():
+                raise AssertionError(f"greetd ended before {what}")
+            if select.select([self.console], [], [], 0.05)[0]:
+                try:
+                    text = os.read(self.console, 4096).decode(errors="replace")
+                    self.seen += text
+                    self.transcript += text
+                except OSError:
+                    time.sleep(0.05)
+        return found
+
+    def shows(self, text):
+        """Waits for `text` on the console, and forgets what led up to it."""
+        self.wait(f"{text!r} on the console", lambda: text in self.seen)
+        before, _, self.seen = self.seen.partition(text)
+        return before
+
+    def types(self, line):
+        os.write(self.console, f"{line}\n".encode())
+
+    def text_login(self, password=PASSWORD):
+        before = self.shows("login: ")
+        self.types("alice")
+        self.shows("Password: ")
+        self.types(password)
+        return before
+
+    def session(self):
+        """What the session that started wrote: from where, as whom."""
+        note = T / "alice/note"
+        self.wait("a session", note.exists)
+        return note.read_text().split()
+
+    def greeter(self):
+        return int(self.wait("the login screen", (T / "greeter.pid").read_text))
+
+    def half_done(self):
+        """The login screen, with a login open in greetd."""
+        pid = self.greeter()
+        # One worker for the greeter's own session and one for the login.
+        self.wait("a login at its prompt",
+                  lambda: len(processes("--session-worker")) == 2
+                  and processes("login", "--user", "alice"))
+        time.sleep(0.5)
+        return pid
+
+    def log(self, text):
+        path = T / "state/fallback.log"
+        self.wait(f"{text!r} in the log", lambda: path.exists() and text in path.read_text())
+
+    def end(self):
+        self.greetd.send_signal(signal.SIGTERM)
+        try:
+            self.greetd.wait(PATIENCE)
+        except subprocess.TimeoutExpired:
+            self.greetd.kill()
+            self.greetd.wait()
+        os.close(self.console)
+        # This is the namespace's init: everything here is the test's.
+        until = time.monotonic() + 2
+        while others() and time.monotonic() < until:
+            time.sleep(0.05)
+            reap()
+        left = [command_line(pid) for pid in others()]
+        for pid in others():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        while others():
+            time.sleep(0.02)
+            reap()
+        return left
+
+
+def reap():
+    try:
+        while os.waitpid(-1, os.WNOHANG)[0]:
+            pass
+    except ChildProcessError:
+        pass
+
+
+def command_line(pid):
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_text().split("\0")[:-1]
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
+def others():
+    """Every live process but this one."""
+    return [int(p.name) for p in Path("/proc").iterdir()
+            if p.name.isdigit() and int(p.name) != os.getpid() and command_line(p.name)]
+
+
+def processes(*words):
+    return [pid for pid in others() if set(words) <= set(command_line(pid))]
+
+
+def cage_pid(args, chain):
+    name = Path(args.cage).name
+    found = lambda: [pid for pid in others()
+                     if (line := command_line(pid)) and Path(line[0]).name in (name, f".{name}-wrapped")]
+    return chain.wait("cage", found)[0]
+
+
+# The scenarios. Each takes the arguments and a list to put its chain in.
+
+def screen_login(args, start):
+    chain = start(mode="login")
+    assert chain.session() == ["screen", "alice", "nosock"]
+    assert "login: " not in chain.seen, "a text login too"
+
+
+def screen_login_after_a_wrong_password(args, start):
+    chain = start(mode="retry")
+    assert chain.session() == ["screen", "alice", "nosock"]
+    assert "login incorrect" in chain.seen
+
+
+def bad_config(args, start):
+    chain = start(mode="login", config="startup-timeout = soon")
+    assert chain.session() == ["screen", "alice", "nosock"]
+
+
+def supervisor_missing(args, start):
+    chain = start(mode="login", scootgreet=T / "missing")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("exited with status 127")
+
+
+def supervisor_exits_at_once(args, start):
+    chain = start(mode="login", scootgreet=T / "fails")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("exited with status 1")
+
+
+def supervisor_aborts(args, start):
+    chain = start(mode="login", scootgreet=T / "aborts")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("exited with status 134")
+
+
+def no_session_command(args, start):
+    chain = start(mode="login", cage=T / "fails", session="")
+    chain.text_login()
+    chain.shows("Command: ")
+    chain.types(f"{T}/note typed")
+    assert chain.session() == ["typed", "alice", "nosock"]
+
+
+def cage_missing(args, start):
+    chain = start(mode="login", cage=T / "missing")
+    assert "text login follows" in chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("cannot run")
+
+
+def cage_cannot_start(args, start):
+    chain = start(mode="login", cage=T / "fails")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+
+
+def never_draws(args, start):
+    chain = start(mode="hang", config="startup-timeout = 2")
+    assert "no first frame within 2 s" in chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    assert not processes("sleep", "1000"), "the login screen is still there"
+
+
+def greeter_crashes_at_a_prompt(args, start):
+    chain = start(mode="prompt")
+    # Not SIGSEGV: Rust's handler for it ignores one that no fault caused.
+    os.kill(chain.half_done(), signal.SIGABRT)
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("signal 6")
+
+
+def greeter_killed_at_a_prompt(args, start):
+    chain = start(mode="prompt")
+    os.kill(chain.half_done(), signal.SIGKILL)
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("signal 9")
+
+
+def cage_killed_at_a_prompt(args, start):
+    chain = start(mode="prompt")
+    chain.half_done()
+    os.kill(cage_pid(args, chain), signal.SIGKILL)
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("cage was killed by signal 9")
+
+
+def supervisor_killed_at_a_prompt(args, start):
+    chain = start(mode="prompt")
+    chain.half_done()
+    cage = cage_pid(args, chain)
+    os.kill(processes("session", "--cage")[0], signal.SIGKILL)
+    # Nobody was left to cancel the half-done login: the first text login
+    # meets it and cancels it, and the second gets through.
+    chain.shows("login: ")
+    chain.types("alice")
+    chain.shows("a session is already being configured")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    assert cage not in others(), "cage is still there"
+
+
+def log_not_writable(args, start):
+    chain = start(mode="login", cage=T / "fails", log="/proc/nowhere/fallback.log")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+
+
+def wrong_password_first(args, start):
+    chain = start(mode="login", cage=T / "fails")
+    chain.text_login(password="wrong")
+    chain.shows("Login incorrect")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+
+
+def greetd_stopped(args, start):
+    chain = start(mode="stay")
+    chain.greeter()
+    cage_pid(args, chain)
+    # The stand-in greeter does not notice its display going, as a Wayland
+    # client would.
+    left = [line for line in chain.end() if "sleep" not in line]
+    assert not left, f"still running after greetd stopped: {left}"
+
+
+SCENARIOS = [
+    screen_login, screen_login_after_a_wrong_password, bad_config,
+    supervisor_missing, supervisor_exits_at_once, supervisor_aborts, supervisor_killed_at_a_prompt,
+    cage_missing, cage_cannot_start, cage_killed_at_a_prompt,
+    never_draws, greeter_crashes_at_a_prompt, greeter_killed_at_a_prompt,
+    log_not_writable, wrong_password_first, no_session_command, greetd_stopped,
+]
+
+
+def inside(args):
+    set_up(args)
+    failed = 0
+    for scenario in SCENARIOS:
+        chains = []
+
+        def start(**options):
+            chains.append(Chain(args, **options))
+            return chains[-1]
+
+        started = time.monotonic()
+        error = None
+        try:
+            scenario(args, start)
+        except (AssertionError, OSError, IndexError, ValueError) as caught:
+            error = f"{type(caught).__name__}: {caught}"
+            failed += 1
+        took = time.monotonic() - started
+        for chain in chains:
+            if chain.greetd.returncode is None:
+                chain.end()
+        print(f"{'FAIL' if error else 'ok  '} {scenario.__name__} ({took:.1f} s)", flush=True)
+        if error:
+            print(f"     {error}")
+        if error or args.transcript:
+            log = T / "state/fallback.log"
+            console = chains[-1].transcript if chains else ""
+            for source, text in (("console", console), ("log", log.read_text() if log.exists() else "")):
+                for line in text[-4000:].splitlines():
+                    print(f"     {source}: {line!r}", flush=True)
+    print(f"{len(SCENARIOS) - failed} of {len(SCENARIOS)} passed")
+    return 1 if failed else 0
+
+
+def machine():
+    """What a run could change on the machine, read from outside."""
+    etc = [Path("/etc") / name for name in ("passwd", "group", "shadow", "nsswitch.conf")]
+    return {
+        "accounts": [path.read_bytes() if path.exists() else None for path in etc],
+        "PAM and config": [sorted(os.listdir(path)) if path.is_dir() else None
+                           for path in (Path("/etc/pam.d"), Path("/etc/scoot"))],
+        "files": T.exists(),
+        "mounts": [line for line in Path("/proc/self/mountinfo").read_text().splitlines()
+                   if str(T) in line],
+        "processes": [line for pid in others() if str(T) in " ".join(line := command_line(pid))],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    for name in ("scootgreet", "greetd", "agreety", "cage"):
+        parser.add_argument(f"--{name}", required=True, type=os.path.abspath, metavar="BIN")
+    parser.add_argument("--transcript", action="store_true",
+                        help="print every scenario's console and log, not only a failed one's")
+    parser.add_argument("--inside", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    for name in ("scootgreet", "greetd", "agreety", "cage"):
+        if not os.access(getattr(args, name), os.X_OK):
+            parser.error(f"--{name}: {getattr(args, name)} is not a program")
+    if os.geteuid() != 0:
+        print("needs root: greetd and PAM do (see --help)", file=sys.stderr)
+        return 2
+    if args.inside:
+        # Never set anything up in the machine's own namespaces.
+        if os.getpid() != 1 or os.readlink("/proc/self/ns/mnt") == args.inside:
+            print("not in namespaces of its own", file=sys.stderr)
+            return 2
+        return inside(args)
+    before = machine()
+    code = subprocess.run([
+        "unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc",
+        "--propagation", "private", sys.executable, "-I", os.path.abspath(__file__),
+        *sys.argv[1:], "--inside", os.readlink("/proc/self/ns/mnt")]).returncode
+    after = machine()
+    if changed := [what for what in before if before[what] != after[what]]:
+        print(f"FAIL changed on the machine: {', '.join(changed)}")
+        return 1
+    print("ok   the machine is as it was: accounts, PAM, files, mounts, processes")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
