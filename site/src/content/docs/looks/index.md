@@ -263,10 +263,15 @@ notification daemon, OSD, input method and night light. Apps that are
 not running are skipped; with nothing running, the next session starts
 on the new look. A font the look names that is not installed falls
 back to the look's other families, then fontconfig's generic answer,
-with a note. Only a system with no usable font at all refuses the look
-(`no usable font file was found`), because the bar cannot start without
-one: install the DejaVu package the message names for your distribution,
-or fontconfig if `fc-match` is missing, then apply again.
+with a note.
+
+The bar cannot start without a font, so a look that leaves it none is
+refused. The message names the font file that could not be used, if there
+was one. To fix it, install DejaVu Sans (`fonts-dejavu-core` on Debian
+and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on openSUSE,
+`ttf-dejavu` on Arch), or on NixOS set
+`fonts.packages = [ pkgs.dejavu_fonts ];` and
+`fonts.fontDir.enable = true;`, then apply again.
 
 `scoot look pick` (`Super+Shift+P`) opens [scootlaunch's look
 picker](../scootlaunch/looks.md): a column per look with its wallpapers

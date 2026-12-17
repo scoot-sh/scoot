@@ -785,42 +785,35 @@ impl Drop for ScratchDir {
     }
 }
 
-/// What to install when no font can be used: DejaVu Sans, the family the
-/// shell apps look for first, as each distribution packages it.
-const INSTALL_A_FONT: &str = "install DejaVu Sans (`fonts-dejavu-core` on Debian and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on openSUSE, `ttf-dejavu` on Arch, `dejavu_fonts` on NixOS)";
+/// What to do when no font can be used: DejaVu Sans, the family the shell
+/// apps look for first, as each distribution packages it. A font package on
+/// NixOS does nothing by itself: `fonts.packages` shows it to fontconfig,
+/// and `fonts.fontDir` puts it where the bar looks without `fc-match`
+/// (scootui's `WELL_KNOWN`). The site's page on looks repeats it.
+const INSTALL_A_FONT: &str = "install DejaVu Sans (`fonts-dejavu-core` on Debian and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on openSUSE, `ttf-dejavu` on Arch), or on NixOS set `fonts.packages = [ pkgs.dejavu_fonts ];` and `fonts.fontDir.enable = true;`";
 
-/// The refusal for a bar that found no font it can use, from what it printed
-/// (`stderr`); `None` when it refused for another reason. The bar's own
-/// advice (`--font PATH`) is for who starts it by hand, so it is left out;
-/// what was wrong with a font file it did find is kept. scootui's font
-/// tests pin the words looked for here.
-fn no_font_refusal(stderr: &str, has_fc_match: bool) -> Option<String> {
-    let (named, rest) = stderr
-        .lines()
-        .filter_map(|line| line.split_once("no font: "))
-        .find_map(|(_, why)| why.split_once("none of the usual font files is usable"))?;
-    let named = named.trim_end_matches(", and ");
-    let tried = rest
-        .split_once("); ")
-        .map_or("", |(_advice, tried)| tried)
-        .trim();
-    let unusable: Vec<&str> = [named, tried]
-        .into_iter()
-        .filter(|why| !why.is_empty())
-        .collect();
-    let unusable = if unusable.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", truncate_head(&unusable.join("; "), 4096))
-    };
-    let fontconfig = if has_fc_match {
-        ""
-    } else {
-        ", or fontconfig (`fc-match`) to use a font you already have"
-    };
-    Some(format!(
-        "no usable font file was found{unusable}, and the bar cannot start without one; {INSTALL_A_FONT}{fontconfig}"
-    ))
+/// The refusal for a bar with no font it can use, from what it printed
+/// (`stderr`); `None` when it refused for another reason. There are two
+/// ways there: the file the look gave it cannot be used, or it was given
+/// none and no usual file is usable. What was wrong with each file is kept;
+/// the bar's own advice (`--font PATH`) is for who starts it by hand, so it
+/// is left out. scootui's font tests pin the words looked for here.
+fn no_font_refusal(stderr: &str) -> Option<String> {
+    stderr.lines().find_map(|line| {
+        let said = line.strip_prefix("scootbar: ")?;
+        if let Some(file) = said.strip_prefix("cannot use the font ") {
+            return Some(format!(
+                "the bar cannot use the font {file}, and cannot start without one; replace or remove that file, and {INSTALL_A_FONT}"
+            ));
+        }
+        let rest = said.strip_prefix("no font: none of the usual font files is usable")?;
+        let tried = rest
+            .split_once("); ")
+            .map_or(String::new(), |(_advice, tried)| format!(" ({tried})"));
+        Some(format!(
+            "no usable font file was found{tried}, and the bar cannot start without one; {INSTALL_A_FONT}"
+        ))
+    })
 }
 
 /// A bar's refusal that stops a swap, naming the look it refused.
@@ -5247,10 +5240,10 @@ impl Checks for ProdChecks {
             // (`popup-radius`) past the first line's `TOML parse error at …
             // ` summary, and the popup-less re-render keys off that name.
             let detail = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            if let Some(refusal) = no_font_refusal(&detail, self.fc_match.is_some()) {
+            let detail = truncate_head(&detail, 4096);
+            if let Some(refusal) = no_font_refusal(&detail) {
                 return Err(refusal);
             }
-            let detail = truncate_head(&detail, 4096);
             Err(format!(
                 "bar fragment refused by scootbar daemon --check{}",
                 if detail.is_empty() {

@@ -89,9 +89,13 @@ fn a_given_font_that_fails_is_an_error_naming_it() {
     let error = find(Some(&junk)).unwrap_err();
     assert!(matches!(error, Error::Given { .. }));
     let message = error.to_string();
-    assert!(
-        message.contains("junk.ttf") && message.contains("not a TrueType"),
-        "{message}"
+    // Read by `scoot look apply` too, as the refusal below is.
+    assert_eq!(
+        message,
+        format!(
+            "cannot use the font {}: not a TrueType or OpenType font",
+            junk.display()
+        )
     );
     let good = scratch.file("seven.ttf", &testfont::build());
     assert_eq!(find(Some(&good)).unwrap().path, good);
@@ -118,7 +122,7 @@ fn with_none_found_the_refusal_says_how_to_give_one() {
     }
     .to_string();
     assert!(
-        message.contains("/x/DejaVuSans.ttf: not a TrueType"),
+        message.ends_with("DejaVuSans.ttf); /x/DejaVuSans.ttf: not a TrueType or OpenType font"),
         "{message}"
     );
 }

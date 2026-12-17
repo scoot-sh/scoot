@@ -149,6 +149,7 @@ impl CompositorReload for FakeCompositor {
 #[derive(Default)]
 struct FakeChecks {
     font_dir: Option<PathBuf>,
+    bar_refuse: Option<String>,
 }
 
 impl FakeChecks {
@@ -158,6 +159,7 @@ impl FakeChecks {
         }
         Self {
             font_dir: Some(dir.to_owned()),
+            bar_refuse: None,
         }
     }
 }
@@ -181,7 +183,10 @@ impl Checks for FakeChecks {
 
     fn bar_fragment(&self, fragment: &Path) -> Result<Availability<()>, String> {
         assert!(fragment.is_file(), "the bar fragment renders");
-        Ok(Availability::Available(()))
+        match &self.bar_refuse {
+            Some(refusal) => Err(refusal.clone()),
+            None => Ok(Availability::Available(())),
+        }
     }
 
     fn foot_fragment(&self, fragment: &Path) -> Result<Availability<()>, String> {
@@ -296,6 +301,26 @@ fn a_save_applies_into_one_reused_slot() {
     assert!(
         scoot.contains("#1A2B3C"),
         "the slot carries the edit:\n{scoot}"
+    );
+}
+
+#[test]
+fn a_save_the_bar_refuses_names_the_look() {
+    let fixture = fixture("bar-refuses");
+    let checks = FakeChecks {
+        bar_refuse: Some("no usable font file was found".to_owned()),
+        ..FakeChecks::default()
+    };
+    let failure = save(
+        &fixture,
+        &options(),
+        &checks,
+        &mut FakeCompositor::not_running(),
+    )
+    .expect_err("the bar refuses");
+    assert_eq!(
+        failure.message,
+        "cannot apply `mine`: no usable font file was found"
     );
 }
 
