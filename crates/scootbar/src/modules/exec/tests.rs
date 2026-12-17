@@ -304,14 +304,26 @@ fn the_wait_never_overflows() {
 fn a_command_that_exits_is_started_again_with_a_growing_wait() {
     let dir = Dir::new("restart");
     let log = dir.file("runs");
-    let mut harness = module(&format!("echo run >> {}", log.display()), Format::Text);
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(700) {
-        let _ = harness.wait(Duration::from_millis(20));
-    }
-    let runs = fs::read_to_string(&log).unwrap_or_default().lines().count();
-    // 0, +20, +40, +80, +80, ...: about 9 in 700 ms, and far from a spin.
-    assert!((4..=12).contains(&runs), "{runs} runs in 700 ms");
+    let settings = Settings {
+        restart: Restart {
+            first: Duration::from_millis(20),
+            max: Duration::from_secs(1),
+            stable: Duration::from_secs(60),
+        },
+        ..settings(&format!("echo run >> {}", log.display()), Format::Text)
+    };
+    let began = Instant::now();
+    let mut harness = Harness::new(start("test", &settings).expect("starts"));
+    until(&mut harness, "ran six times", |_| {
+        fs::read_to_string(&log).unwrap_or_default().lines().count() >= 6
+    });
+    // The waits between six runs. A busy machine adds to them (each run
+    // starts a process) and nothing can shorten them, so there is no upper
+    // bound: how many runs fit in a fixed time says how busy it is. Five
+    // waits that did not grow would be 100 ms.
+    let waits = Duration::from_millis(20 + 40 + 80 + 160 + 320);
+    let took = began.elapsed();
+    assert!(took >= waits, "six runs in {took:?}, waits are {waits:?}");
 }
 
 #[test]

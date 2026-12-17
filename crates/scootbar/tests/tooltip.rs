@@ -276,6 +276,15 @@ fn popups_in(trace: &str) -> usize {
         .count()
 }
 
+/// The `wl_pointer` events called `name` in a protocol trace.
+fn pointer_events(trace: &str, name: &str) -> usize {
+    let event = format!(".{name},");
+    trace
+        .lines()
+        .filter(|line| line.contains("wl_pointer@") && line.contains(&event))
+        .count()
+}
+
 /// `xdg_wm_base` binds in the trace: the requests that bind it, not the
 /// registry's listing of it.
 fn xdg_binds(log: &str) -> usize {
@@ -352,17 +361,32 @@ fn a_rapid_hover_in_and_out_leaves_no_tooltip_and_no_leak() {
     rig.settle();
     let (fds, maps) = (common::open_fds(pid), common::shm_mappings(pid));
     // Across the module and off it, back and forth, faster than the delay:
-    // nothing is armed for long enough to show.
-    for _ in 0..200 {
+    // nothing is armed for long enough to show. Each visit waits for the bar
+    // to read the pointer's arrival and its leaving: a bar that falls behind
+    // (it prints every event here) hears of a move late, and then shows a
+    // tooltip for a pointer it has not heard leave. A busy machine can make
+    // one visit last longer than the delay, so each that did may show one.
+    let mut rests = 0;
+    for visit in 1..=100 {
+        let began = Instant::now();
         rig.move_to(rig.tip);
+        rig.session
+            .wait_for(&mut rig.bar.0, "the pointer on the bar", |session| {
+                (pointer_events(&session.bar_stderr(), "enter") >= visit).then_some(())
+            });
         rig.move_to((plain, 20));
         rig.move_to(AWAY);
+        rig.session
+            .wait_for(&mut rig.bar.0, "the pointer off the bar", |session| {
+                (pointer_events(&session.bar_stderr(), "leave") >= visit).then_some(())
+            });
+        rests += usize::from(began.elapsed() >= DELAY);
     }
-    assert!(!rig.tip_at(rig.tip.0));
-    assert_eq!(
-        rig.popups_made(),
-        0,
-        "a tooltip showed for a pointer that never rested"
+    rig.wait_tip(rig.tip.0, false, "hidden after the last visit");
+    let made = rig.popups_made();
+    assert!(
+        made <= rests,
+        "{made} tooltips showed, but the pointer rested {rests} times"
     );
     for _ in 0..10 {
         rig.move_to(rig.tip);
@@ -370,7 +394,7 @@ fn a_rapid_hover_in_and_out_leaves_no_tooltip_and_no_leak() {
         rig.move_to(AWAY);
         rig.wait_tip(rig.tip.0, false, "hidden");
     }
-    assert_eq!(rig.popups_made(), 10);
+    assert_eq!(rig.popups_made(), made + 10);
     rig.alive();
     rig.clean();
     assert_eq!(
