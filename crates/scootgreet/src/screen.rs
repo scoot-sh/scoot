@@ -22,6 +22,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags};
+use rustix::process::{Signal, getppid, set_parent_process_death_signal};
 use scoot_rt::print::warn;
 use scootui::auth_screen::clock::{self, ClockText, HourCycle};
 use scootui::auth_screen::input::{self, Input};
@@ -67,6 +68,7 @@ pub fn run(args: &GreetArgs, env: &Env) -> i32 {
         warn(format_args!("scootgreet: {why}; going on without it"));
         Alive::alone()
     });
+    go_with_cage();
     if std::env::var_os(TEST_HANG).is_some_and(|value| value == "1") {
         loop {
             std::thread::park();
@@ -82,6 +84,22 @@ pub fn run(args: &GreetArgs, env: &Env) -> i32 {
             warn(format_args!("scootgreet: {why}"));
             SETUP
         }
+    }
+}
+
+/// Has the kernel stop this with cage, whatever it is doing then. When the
+/// supervisor dies it takes only cage along, and a screen that hangs would
+/// not see that its display is gone: it would run on beside the text login.
+fn go_with_cage() {
+    let cage = getppid();
+    let asked = set_parent_process_death_signal(Some(Signal::KILL));
+    if let Err(why) = asked {
+        warn(format_args!(
+            "scootgreet: staying when cage goes ({why}); going on"
+        ));
+    } else if getppid() != cage {
+        // Gone in between: nobody would send the signal.
+        std::process::exit(FAILED);
     }
 }
 
