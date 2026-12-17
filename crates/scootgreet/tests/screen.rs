@@ -633,6 +633,22 @@ impl Shots {
         self.keep(desk.settled(output), name);
     }
 
+    /// As `take`, with `text` typed into the empty field. A half-typed
+    /// answer is dropped after a while, so a picture that took long may show
+    /// the field empty again: typed and taken once more then.
+    fn take_typed(&mut self, desk: &Desk, text: &str, name: &str) {
+        for _ in 0..5 {
+            desk.key("ctrl+u");
+            let typed = Instant::now();
+            desk.type_text(text);
+            let png = desk.settled(1);
+            if typed.elapsed() < Duration::from_secs(8) {
+                return self.keep(png, name);
+            }
+        }
+        panic!("{name}: no picture before the answer was dropped");
+    }
+
     fn keep(&mut self, png: Vec<u8>, name: &str) {
         if let Some(dir) = &self.dir {
             std::fs::create_dir_all(dir).unwrap();
@@ -716,13 +732,9 @@ fn every_prompt_and_message_looks_different() {
     shots.take(&desk, 1, "username-typed");
     desk.sign_in_as("ce");
     shots.take(&desk, 1, "password");
-    desk.type_text("hunter2x");
-    shots.take(&desk, 1, "password-typed");
+    shots.take_typed(&desk, "hunter2x", "password-typed");
     desk.key("Caps_Lock");
-    // Half-typed passwords go after a while.
-    desk.key("ctrl+u");
-    desk.type_text("HUNTER2X");
-    shots.take(&desk, 1, "caps-lock");
+    shots.take_typed(&desk, "HUNTER2X", "caps-lock");
     desk.key("Caps_Lock");
     back(&desk);
     for (name, shot) in [
@@ -737,9 +749,10 @@ fn every_prompt_and_message_looks_different() {
         desk.sign_in_as(name);
         if shot == "visible-prompt" {
             desk.settled(1);
-            desk.type_text("4821");
+            shots.take_typed(&desk, "4821", shot);
+        } else {
+            shots.take(&desk, 1, shot);
         }
-        shots.take(&desk, 1, shot);
         back(&desk);
     }
 }
