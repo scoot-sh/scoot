@@ -323,11 +323,14 @@ fn a_flooding_command_costs_the_bar_no_memory_and_no_descriptors() {
         });
     let pid = rig.pid();
     let fds = settled_fds(pid);
-    let rss = |pid: u32| -> u64 {
+    // The bar's own memory only: `VmRSS` also counts file pages (the binary,
+    // the font), which the kernel drops and reads back under memory pressure
+    // whatever the bar does.
+    let anon = |pid: u32| -> u64 {
         fs::read_to_string(format!("/proc/{pid}/status"))
             .unwrap()
             .lines()
-            .find_map(|l| l.strip_prefix("VmRSS:"))
+            .find_map(|l| l.strip_prefix("RssAnon:"))
             .and_then(|v| v.split_whitespace().next()?.parse().ok())
             .unwrap()
     };
@@ -338,18 +341,23 @@ fn a_flooding_command_costs_the_bar_no_memory_and_no_descriptors() {
         // utime and stime: fields 14 and 15 of the stat line.
         fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
     };
-    let (rss0, cpu0) = (rss(pid), cpu(pid));
+    let (anon0, cpu0) = (anon(pid), cpu(pid));
     let started = Instant::now();
     std::thread::sleep(Duration::from_secs(3));
-    let (rss1, cpu1) = (rss(pid), cpu(pid));
+    let (anon1, cpu1) = (anon(pid), cpu(pid));
     let seconds = started.elapsed().as_secs_f64();
     // Jiffies are 10 ms: the bar's CPU share over the flood.
     let share = (cpu1 - cpu0) as f64 / 100.0 / seconds;
     eprintln!(
-        "flood: rss {rss0} -> {rss1} kB, cpu {:.1}%, fds {fds}",
+        "flood: anonymous memory {anon0} -> {anon1} kB, cpu {:.1}%, fds {fds}",
         share * 100.0
     );
-    assert!(rss1 <= rss0 + 1024, "rss grew {rss0} -> {rss1} kB");
+    // The bar reads a chunk of at most 4 kB a frame, so a bar that kept the
+    // output would grow by some 700 kB here; one that does not stays flat.
+    assert!(
+        anon1 <= anon0 + 256,
+        "anonymous memory grew {anon0} -> {anon1} kB"
+    );
     assert!(
         share < 0.25,
         "the bar spent {:.0}% of a core on a flood",
