@@ -99,6 +99,8 @@ describe("the login screen that ships", () => {
         expect(html, scenario).toContain('data-lock="field"')
         expect(html, scenario).not.toMatch(/data-greet-(power|form|users)/)
         expect(html.includes('data-lock="avatar"'), scenario).toBe(scenario !== "idle")
+        // The screen's own wait is no word on the account.
+        expect(html, scenario).not.toContain("Locked")
       }
       state.fidelity = "aspirational"
       expect(await draw()).toContain("data-greet-power")

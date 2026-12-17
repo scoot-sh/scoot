@@ -290,7 +290,9 @@ const capsuleStyle = computed(() => {
     cursor: interactive.value ? "text" : "default",
   }
 })
-const placeholder = computed(() => (props.state === "lockout" ? "Locked" : promptLabel(props.prompt) || "Password"))
+// A caller that names the prompt keeps it in a lockout: the login screen's own
+// wait must not say that the account is locked (scootui FieldView::placeholder).
+const placeholder = computed(() => promptLabel(props.prompt) || (props.state === "lockout" ? "Locked" : "Password"))
 /** A prompt other than the username and the plain password stays above the field while typing ("Verification code", "New password"). */
 const label = computed(() => (props.state === "lockout" ? null : labelAbove(props.prompt)))
 /**
@@ -476,7 +478,7 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
           <LayoutChip :code="layout" :name="layoutName" />
           <span v-if="slot === 'spinner'" class="glyph" :style="{ color: a.accent }"><Spinner :size="a.px(SLOT_GLYPH)" :spinning="busyPhase === 'spinning'" /></span>
           <span v-else-if="slot === 'alert'" class="glyph" :style="{ color: a.urgent }" role="img" aria-label="Didn't work"><AuthGlyph name="alert" :size="a.px(SLOT_GLYPH)" :stroke="1.7" /></span>
-          <span v-else-if="slot === 'lock'" class="glyph" :style="{ color: a.dim }" role="img" aria-label="Locked"><AuthGlyph name="lock" :size="a.px(SLOT_GLYPH)" :stroke="1.6" /></span>
+          <span v-else-if="slot === 'lock'" class="glyph" :style="{ color: a.dim }" role="img" :aria-label="promptLabel(prompt) ? 'Closed' : 'Locked'"><AuthGlyph name="lock" :size="a.px(SLOT_GLYPH)" :stroke="1.6" /></span>
           <CapsIndicator :on="slot === 'caps'" />
         </div>
       </div>

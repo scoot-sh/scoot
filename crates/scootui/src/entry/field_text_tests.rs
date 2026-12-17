@@ -282,6 +282,11 @@ fn the_prompt_is_the_placeholder_and_a_label_unless_it_asks_for_the_password() {
     v.prompt = "Username";
     assert_eq!((v.placeholder(), v.label_text()), ("Username", None));
     v.state = PasswordFieldState::Lockout;
+    // Who names the prompt keeps it: the login screen's own wait says
+    // nothing of the account.
+    v.prompt = "Password";
+    assert_eq!(v.placeholder(), "Password");
+    v.prompt = "";
     assert_eq!(v.placeholder(), "Locked");
 
     // The label's line, above the ring's reach on the lifted field.

@@ -108,7 +108,7 @@ const now = computed(() => (authKit.time ? new Date(authKit.time) : null))
 // list, or Other…) is not known to exist, a picked one is.
 const typedName = computed(() => authKit.picker === "typed" || selected.value === OTHER_USER)
 const failText = computed(() => {
-  if (authKit.state === "failed" && typedName.value) return "That username and password didn't match. Try again."
+  if (authKit.state === "failed" && typedName.value) return "Wrong username or password. Try again."
   if (authKit.state === "lockout" && typedName.value) return null
   return authKit.message
 })

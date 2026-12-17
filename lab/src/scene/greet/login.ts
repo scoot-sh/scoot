@@ -10,7 +10,7 @@ import { SAMPLE_CHECKING_MS, type LockModel } from "../lock/options"
 
 /** The card's title until it names someone. */
 export const LOGIN_TITLE = "Sign in"
-export const LOGIN_FAILED = "That username and password didn't match. Try again."
+export const LOGIN_FAILED = "Wrong username or password. Try again."
 export const LOGIN_BUSY = "Signing in…"
 /** After a message that asks for a finger. */
 export const LOGIN_FINGER = "Or wait to type your password."

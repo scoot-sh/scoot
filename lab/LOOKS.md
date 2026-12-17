@@ -502,7 +502,7 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   while checking, then PAM's notes.
 - **Scenarios** (`lab.setGreeter({ scenario })`, presets over the field):
   `idle`, `typing`, `checking`, `failed` ("That password didn't work. Try
-  again." or, after a typed name, "That username and password didn't match.
+  again." or, after a typed name, "Wrong username or password.
   Try again."), `lockout` (the greeter's own, below), `info` (an info line
   with PAM's wording, bounded, while the field stays idle), `otp` (the same
   field with `echo` on and the prompt "Verification code", after a checked

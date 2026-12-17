@@ -368,7 +368,7 @@ export function greetView(s: GreetState): GreetView {
       break
     case "failed":
       fields.push(field("secret", "Password", "failed", true))
-      messages.push({ kind: "error", text: typed ? "That username and password didn't match. Try again." : "That password didn't work. Try again." })
+      messages.push({ kind: "error", text: typed ? "Wrong username or password. Try again." : "That password didn't work. Try again." })
       break
     case "lockout": {
       // The greeter's own backoff, whatever the cause: its countdown, never

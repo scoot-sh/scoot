@@ -221,7 +221,7 @@ pub struct FieldView<'a> {
     pub layout_switch: Option<&'a str>,
     /// PAM's prompt as `bound_text::prompt_label_into` leaves it
     /// ("Password", "Verification code"; empty for the plain one): the
-    /// placeholder ("Password" when empty, "Locked" in a lockout), and a
+    /// placeholder (when empty "Password", or "Locked" in a lockout), and a
     /// label above the field when it asks for anything but the username or
     /// the password.
     pub prompt: &'a str,
@@ -244,10 +244,12 @@ pub struct FieldView<'a> {
 impl FieldView<'_> {
     /// What the empty field says.
     pub(super) fn placeholder(&self) -> &str {
-        if self.state == PasswordFieldState::Lockout {
-            "Locked"
-        } else if self.prompt.is_empty() {
-            "Password"
+        if self.prompt.is_empty() {
+            if self.state == PasswordFieldState::Lockout {
+                "Locked"
+            } else {
+                "Password"
+            }
         } else {
             self.prompt
         }
