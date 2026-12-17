@@ -576,7 +576,7 @@ fn every_layout_types_a_name_and_a_password_under_cage() {
         });
         // cage ends with what it runs, and with its status.
         assert_eq!(cage.greeter.status(), Some(0), "{}", cage.greeter.log());
-        assert_eq!(cage.greeter.signs().last(), Some(&b'S'));
+        cage.greeter.assert_accepted();
     }
 }
 

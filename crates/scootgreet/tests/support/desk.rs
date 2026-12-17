@@ -132,6 +132,16 @@ impl Greeter {
         }
     }
 
+    /// Its last word was that greetd has the session. The exit may be seen
+    /// before the thread that reads the pipe has got that far.
+    pub fn assert_accepted(&self) {
+        let until = Instant::now() + PATIENCE;
+        while self.signs().last() != Some(&b'S') {
+            assert!(Instant::now() < until, "never accepted: {:?}", self.signs());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     pub fn wait(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let deadline = Instant::now() + PATIENCE;
         while !done(self) {
@@ -257,7 +267,7 @@ impl Desk {
         assert_eq!(scheduled.user, user);
         assert_eq!(scheduled.cmd, ["scoot-session"]);
         assert_eq!(self.greeter.status(), Some(0), "{}", self.greeter.log());
-        assert_eq!(self.greeter.signs().last(), Some(&b'S'));
+        self.greeter.assert_accepted();
     }
 }
 
