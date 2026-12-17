@@ -1,0 +1,124 @@
+---
+title: The login screen
+description: "scootgreet's graphical login screen for greetd: setting it up by hand, its settings in greet.toml, what it shows, and the text login behind it."
+---
+
+scootgreet's login screen asks for your username and password and starts your
+session through greetd. It looks like scoot's lock screen and draws without
+a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
+that shows one program. If the login screen cannot start, crashes or stops
+responding, greetd's text login takes its place.
+
+It is not packaged yet, so you set it up by hand. It asks for a username
+(there is no list of users), always starts the same session, and has no
+power buttons. On NixOS, the packaged login screen is still ReGreet: see
+[The login screen](../desktop/login.md) of the desktop profile.
+
+## Set it up
+
+Try it on a machine you can reach another way, over SSH for example. You need
+greetd with its `agreety`, and cage.
+
+1. Build scootgreet and install it:
+
+   ```sh
+   cargo build --release -p scootgreet
+   sudo install -m 755 target/release/scootgreet /usr/local/bin/
+   ```
+
+2. Both scripts in `crates/scootgreet/scripts` start with lines such as
+   `cage=@cage@`. Replace each `@name@` with an absolute path:
+
+   | Name | Value |
+   |---|---|
+   | `@scootgreet@` | `/usr/local/bin/scootgreet` |
+   | `@cage@` | where cage is, e.g. `/usr/bin/cage` |
+   | `@fallback@` | `/usr/local/bin/scootgreet-fallback` |
+   | `@log@` | `/var/lib/scootgreet/fallback.log` |
+   | `@agreety@` | where agreety is, e.g. `/usr/bin/agreety` |
+   | `@session@` | what the text login starts, e.g. `/usr/bin/scoot-session` |
+
+   Then install them, with a directory for the log:
+
+   ```sh
+   sudo install -m 755 scootgreet-greeter scootgreet-fallback /usr/local/bin/
+   sudo install -d -o greeter -g greeter /var/lib/scootgreet
+   ```
+
+3. Set the first script as greetd's command. Keep a copy of the old file:
+
+   ```toml title="/etc/greetd/config.toml"
+   [terminal]
+   vt = 1
+
+   [default_session]
+   command = "/usr/local/bin/scootgreet-greeter"
+   user = "greeter"
+   ```
+
+4. Restart the machine, or greetd. Restarting greetd ends your session.
+
+To undo it, put the old `config.toml` back.
+
+## Logging in
+
+Type your username and press Enter, then answer what the machine asks: a
+password, and a one-time code or a new password if your account needs one.
+
+- **Escape**, or Shift+Tab, goes back to the username.
+- **Caps Lock** shows as an arrow in the field and a line under it. The
+  layout shows in the field when you have more than one.
+- After a wrong password the screen waits before the next try: 1 s at first,
+  then twice as long each time, up to 16 s.
+- While the machine waits for your finger on a fingerprint reader, the
+  field is closed and Escape does nothing, because greetd cannot stop that
+  wait. It ends by itself, and then you can type your password.
+
+On several screens, every screen shows the wallpaper and the clock, and one
+shows the field.
+
+## Settings
+
+`/etc/scoot/greet.toml`, read each time the login screen starts. Every key is
+optional, and so is the file. A setting that cannot be used keeps its
+default, and the screen names it and still logs you in.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `session` | desktop-file id | `scoot`, else the first installed | The session to start: `wayland-sessions/NAME.desktop`. |
+| `output` | output name | the first | The screen that shows the field, e.g. `"eDP-1"`. |
+| `text-scale` | number, 1 to 2 | `1` | Draws everything this much larger, as far as the screen has room. |
+| `high-contrast` | bool | `false` | Plain black and white, with strong borders. |
+| `wallpaper.image` | absolute path | none | A PNG or JPEG behind the field, blurred. The `greeter` user must be able to read it. |
+| `startup-timeout` | seconds | `15` | How long the screen may take to appear before the text login takes over. |
+
+```toml title="/etc/scoot/greet.toml"
+text-scale = 1.25
+
+[wallpaper]
+image = "/usr/share/backgrounds/hills.jpg"
+```
+
+The colors and fonts come from a look. Copy its login-screen file to
+`/etc/scoot/look/greet.toml`:
+
+```sh
+scoot look build linen --out /tmp/linen
+sudo install -D -m 644 /tmp/linen/greet.toml /etc/scoot/look/greet.toml
+```
+
+The same keys in `greet.toml` itself win over the look's. They are listed
+in [the look format](../reference/look-format.md). With no look, the colors
+are afterglow's.
+
+## When the text login comes up
+
+The console says why, and so does `/var/lib/scootgreet/fallback.log`.
+
+| It says | Why |
+|---|---|
+| `no first frame within 15 s` | Nothing was drawn in time. This is also what happens with no screen connected. |
+| `cannot run` | cage or scootgreet is not where the script says. |
+| `was killed by signal` | The program crashed or was stopped. |
+
+Log in there as usual. The login screen is tried again at the next logout.

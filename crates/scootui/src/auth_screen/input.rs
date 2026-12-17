@@ -149,12 +149,15 @@ impl Input {
         self.num
     }
 
-    /// The active layout's name, when the keymap has more than one.
+    /// The active layout's name, when it has one and the keymap more than one.
     pub fn layout_name(&self) -> Option<&str> {
         if self.layouts.len() < 2 {
             return None;
         }
-        self.layouts.get(self.group as usize).map(String::as_str)
+        self.layouts
+            .get(self.group as usize)
+            .map(String::as_str)
+            .filter(|name| !name.is_empty())
     }
 
     /// Whether the seat's keyboard focus is on one of our surfaces.
@@ -183,10 +186,11 @@ impl Input {
         ) else {
             return;
         };
-        self.layouts = keymap
-            .layouts()
+        // By index: the crate's `layouts()` crashes on one without a name.
+        self.layouts = (0..keymap.num_layouts())
             .take(MAX_LAYOUTS)
-            .map(|name| {
+            .map(|layout| {
+                let name = keymap.layout_get_name(layout);
                 crate::bound_text::bound_text(name, &crate::bound_text::NAME)
                     .chars()
                     .take(MAX_LAYOUT_NAME)

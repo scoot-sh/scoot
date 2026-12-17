@@ -1,19 +1,20 @@
 ---
 title: scootgreet
-description: "scootgreet, the greeter for greetd: today the headless login for agents and VM tests; the graphical greeter comes later."
+description: "scootgreet, the greeter for greetd: a graphical login screen that needs no GPU, and a headless login for agents and VM tests."
 ---
 
 scootgreet is a greeter for [greetd](https://git.sr.ht/~kennylevinsen/greetd),
-the login manager. Today it has one command to use, `scootgreet login`, which
-logs a user in through greetd with no screen and no keyboard: every PAM
-prompt is answered from stdin or a file descriptor. It is for agents and
-VM test harnesses that need a real login, not for people at a console.
+the login manager. It has two ways to log in:
 
-The graphical login screen is not built yet. Until it is, the login screen
-is ReGreet; see [The login screen](../desktop/login.md). The part that will
-run it, `scootgreet session`, is in the program already: it starts the login
-screen, watches it, and hands over to a text login when it fails. It has
-nothing to show yet, so do not set it as greetd's greeter.
+- **[The login screen](./screen.md)** is for people: a username, a password
+  and whatever else your machine asks, drawn without a GPU. A text login
+  takes over whenever it fails.
+- **[`scootgreet login`](./login.md)** is for agents and VM tests that need a
+  real login with no screen and no keyboard: it answers every prompt from
+  stdin or a file descriptor.
+
+Neither is packaged yet. The scoot desktop on NixOS still uses ReGreet; see
+[its login screen](../desktop/login.md).
 
 ## What `scootgreet login` does
 

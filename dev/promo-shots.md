@@ -250,10 +250,9 @@ without them. Still, look over every shot at 100% before it goes anywhere.
   wallpaper alone and the bar arrives on camera. Its windows are spawned without the
   `SETTLE` wait: each gets the time its open animation and first frame
   take, then the next opens.
-- No login screen: scootgreet is today a headless login for agents and VM
-  tests (`scootgreet login`), with no Wayland client or screen to shoot.
-  scootui's login parts (avatar, user and session pickers, power menu)
-  are library code no binary draws yet. The login clip waits for the
+- No login screen yet: `scootgreet greet` draws one, but the user and
+  session pickers and the power menu are still library code no binary
+  draws. The login clip waits for the finished
   graphical greeter ([YAC-527](https://linear.app/yackey-labs/issue/YAC-527)).
 - No cava: it draws nothing without audio.
 

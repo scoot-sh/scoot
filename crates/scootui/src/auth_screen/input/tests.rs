@@ -260,6 +260,34 @@ fn a_single_layout_shows_no_chip() {
 }
 
 #[test]
+fn layouts_without_a_name_type_and_show_no_chip() {
+    // What wtype and some remote desktops send.
+    let unnamed: String = us_de()
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("name["))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(unnamed, us_de());
+    let mut input = Input::new("test", "C".into());
+    let mut buf = [0u8; 8];
+    let mut entry = PasswordEntry::new(&mut buf[..]);
+    input.on_event(
+        Event::Keymap {
+            format: WEnum::Value(KeymapFormat::XkbV1),
+            fd: keymap_fd(&unnamed),
+            size: unnamed.len() as u32 + 1,
+        },
+        &mut entry,
+        true,
+    );
+    assert_eq!(input.layouts.len(), 2);
+    assert_eq!(input.layout_name(), None);
+    input.seat.enter();
+    input.on_event(key(30, true), &mut entry, true);
+    assert_eq!(entry.secret_bytes(), b"a");
+}
+
+#[test]
 fn a_garbage_keymap_keeps_the_seat_usable() {
     let mut input = Input::new("test", "C".into());
     let mut buf = [0u8; 8];
