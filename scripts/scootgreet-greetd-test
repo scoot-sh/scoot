@@ -2,7 +2,7 @@
 """Run scootgreet's login chain on a real greetd.
 
     sudo scripts/scootgreet-greetd-test --scootgreet BIN --greetd BIN \\
-        --agreety BIN --cage BIN
+        --agreety BIN --cage BIN --wtype BIN
 
 The shipped scripts (crates/scootgreet/scripts), the real `scootgreet
 session`, greetd, agreety, PAM with a password, and cage on wlroots'
@@ -10,12 +10,15 @@ headless backend. Each scenario starts its own greetd and breaks one thing;
 what has to come out is a session of the test account, from the login
 screen or from the text login.
 
-Three stand-ins, because there is no seat and no login screen yet: a pty
-for the console (greetd's `vt = "none"`; `setsid -c` makes it agreety's
-terminal, as greetd does with a real VT), a shell script for the greeter
-(it logs in with `scootgreet login`), and a script that leaves a note for
-the desktop session. So no VT switch, no real display and no real input is
-covered here.
+The `login_screen_*` scenarios run the login screen that ships, typed at by
+wtype. The others break what is around it, with a shell script in its place
+that fails on demand (it logs in with `scootgreet login`).
+
+Two more stand-ins, because there is no seat: a pty for the console
+(greetd's `vt = "none"`; `setsid -c` makes it agreety's terminal, as greetd
+does with a real VT), and a script that leaves a note for the desktop
+session. So no VT switch, no real display and no real keyboard is covered
+here.
 
 Needs root, for greetd and PAM. It touches nothing of the machine: it runs
 in mount and process namespaces of its own, with an overlay over /etc (a
@@ -61,6 +64,12 @@ prompt)
 *)
     exec sleep 1000 ;;
 esac
+"""
+# The login screen that ships, with what it tells the compositor on the side:
+# how a scenario knows that it is up.
+REAL_GREETER = """#!/bin/sh
+echo $$ >{t}/greeter.pid
+{env} WAYLAND_DEBUG=1 exec {t}/scootgreet "$@" 2>{t}/greeter/trace
 """
 NOTE_SCRIPT = """#!/bin/sh
 PATH={path}
@@ -132,8 +141,10 @@ class Chain:
     """One greetd and what runs under it."""
 
     def __init__(self, args, mode, scootgreet=T / "scootgreet", cage=None,
-                 log=T / "state/fallback.log", config=None, session=f"{T}/note text"):
-        for stale in (T / "alice/note", T / "greeter.pid", T / "state/fallback.log"):
+                 log=T / "state/fallback.log", config=None, session=f"{T}/note text", env=""):
+        self.wtype = args.wtype
+        for stale in (T / "alice/note", T / "greeter.pid", T / "state/fallback.log",
+                      T / "greeter/trace", *T.glob("greeter/wayland-*")):
             stale.unlink(missing_ok=True)
         pid_file = T / "greeter.pid"
         pid_file.touch()
@@ -145,7 +156,9 @@ class Chain:
         executable(T / "login-screen", GREETER_SCRIPT.format(t=T, password=PASSWORD))
         # `session` runs its greeter with no arguments, and the wrapper
         # passes no --greeter: the login screen is scootgreet itself.
-        executable(T / "greeter-command", f"#!/bin/sh\nexec {T}/login-screen {mode}\n")
+        executable(T / "greeter-command",
+                   REAL_GREETER.format(t=T, env=env) if mode == "real"
+                   else f"#!/bin/sh\nexec {T}/login-screen {mode}\n")
         executable(T / "supervisor",
                    f'#!/bin/sh\nexec {shlex.quote(str(scootgreet))} "$@" --greeter {T}/greeter-command\n')
         words = {
@@ -214,6 +227,30 @@ class Chain:
 
     def greeter(self):
         return int(self.wait("the login screen", (T / "greeter.pid").read_text))
+
+    def screen_up(self):
+        """Waits until the login screen that ships shows something."""
+        trace = T / "greeter/trace"
+        self.wait("the login screen's first frame",
+                  lambda: trace.exists() and ".attach(" in trace.read_text(errors="replace"))
+
+    def types_at_screen(self, line):
+        """Types `line` and Enter at the login screen. wtype plugs in a
+        keyboard of its own; the pause lets the screen take it first."""
+        socket, = self.wait("cage's socket", lambda: [
+            p for p in T.glob("greeter/wayland-*") if p.suffix != ".lock"])
+        subprocess.run([self.wtype, "-s", "1000", line, "-k", "Return"], check=True, timeout=PATIENCE,
+                       env={"XDG_RUNTIME_DIR": str(T / "greeter"), "WAYLAND_DISPLAY": socket.name})
+
+    def signs_in(self, *passwords):
+        """The username, then each password once the one before is refused:
+        nothing is typed while one is checked."""
+        self.screen_up()
+        self.types_at_screen("alice")
+        self.types_at_screen(passwords[0])
+        for password in passwords[1:]:
+            self.shows("AUTH_ERR")
+            self.types_at_screen(password)
 
     def half_done(self):
         """The login screen, with a login open in greetd."""
@@ -287,6 +324,26 @@ def cage_pid(args, chain):
 
 
 # The scenarios. Each takes the arguments and a list to put its chain in.
+
+def login_screen_logs_in(args, start):
+    chain = start(mode="real")
+    chain.signs_in(PASSWORD)
+    assert chain.session() == ["screen", "alice", "nosock"]
+    assert "login: " not in chain.seen, "a text login too"
+
+
+def login_screen_takes_a_second_try(args, start):
+    chain = start(mode="real", config="text-scale = enormous")
+    chain.signs_in("wrong", PASSWORD)
+    assert chain.session() == ["screen", "alice", "nosock"]
+
+
+def login_screen_hangs(args, start):
+    chain = start(mode="real", env="SCOOTGREET_TEST_HANG=1", config="startup-timeout = 2")
+    assert "no first frame within 2 s" in chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    assert not processes("greet", "--config"), "the login screen is still there"
+
 
 def screen_login(args, start):
     chain = start(mode="login")
@@ -420,6 +477,7 @@ def greetd_stopped(args, start):
 
 
 SCENARIOS = [
+    login_screen_logs_in, login_screen_takes_a_second_try, login_screen_hangs,
     screen_login, screen_login_after_a_wrong_password, bad_config,
     supervisor_missing, supervisor_exits_at_once, supervisor_aborts, supervisor_killed_at_a_prompt,
     cage_missing, cage_cannot_start, cage_killed_at_a_prompt,
@@ -478,13 +536,13 @@ def machine():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    for name in ("scootgreet", "greetd", "agreety", "cage"):
+    for name in ("scootgreet", "greetd", "agreety", "cage", "wtype"):
         parser.add_argument(f"--{name}", required=True, type=os.path.abspath, metavar="BIN")
     parser.add_argument("--transcript", action="store_true",
                         help="print every scenario's console and log, not only a failed one's")
     parser.add_argument("--inside", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    for name in ("scootgreet", "greetd", "agreety", "cage"):
+    for name in ("scootgreet", "greetd", "agreety", "cage", "wtype"):
         if not os.access(getattr(args, name), os.X_OK):
             parser.error(f"--{name}: {getattr(args, name)} is not a program")
     if os.geteuid() != 0:
