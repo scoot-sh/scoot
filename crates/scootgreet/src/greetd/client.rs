@@ -38,6 +38,23 @@ impl fmt::Display for Error {
     }
 }
 
+/// How long [`cancel_pending`] waits for greetd, per read and write.
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Connects, cancels whatever session is being configured, and closes: what
+/// clears a session a dead greeter left behind. Bounded, because greetd
+/// answers nobody while a PAM module blocks. It cannot undo a session
+/// greetd has accepted.
+pub fn cancel_pending(sock: &Path) -> Result<(), Error> {
+    let mut client = Client::connect(sock).map_err(Error::Io)?;
+    client
+        .set_timeout(Some(CANCEL_TIMEOUT))
+        .map_err(Error::Io)?;
+    client.send(Request::CancelSession)?;
+    // An error answer still means the session is gone (`conversation.rs`).
+    client.recv().map(|_| ())
+}
+
 pub struct Client<S = UnixStream> {
     stream: S,
     read: Vec<u8>,

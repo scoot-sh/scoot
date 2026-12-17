@@ -186,7 +186,10 @@ long messages are cut at 512 bytes.
 - **No stale login left behind.** scootgreet cancels before every new
   attempt and after every error, and reconnects to cancel if the connection
   breaks mid-login, so an abandoned login never blocks the next one.
-- **Answers stay out of reach.** Answers are zeroed after use. The process
+- **Answers stay out of reach.** Answers are kept in memory that is locked
+  (never swapped to disk) and left out of core dumps, and are zeroed after
+  use. If the system does not allow that, scootgreet says so once and goes
+  on. The process
   is non-dumpable (no `ptrace` or memory reads by the same user) and its
   core size limit is 0, so a crash writes no core file to a path or to
   systemd-coredump. A `core_pattern` pipe handler such as apport still

@@ -937,3 +937,84 @@ fn one_wrong_answer_over_a_closed_socket_is_one_attempt() {
         assert_eq!(greetd.creates(), 1, "{close}: exactly one PAM attempt");
     }
 }
+
+/// Starts a login that has its first answer and waits at the second prompt.
+fn at_the_second_prompt(greetd: &FakeGreetd, data: &Path, shell: &str) -> Child {
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", &format!("{shell} exec {BIN} \"$@\""), "sh"])
+        .args(["login", "--user", "alice", "--session", "test"])
+        .env("GREETD_SOCK", greetd.path())
+        .env("XDG_DATA_DIRS", data)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawns");
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin")
+        .write_all(b"hunter2\n")
+        .expect("writes");
+    greetd.wait_for("the first answer", |greetd| {
+        greetd
+            .request_types()
+            .iter()
+            .any(|kind| kind == "post_auth_message_response")
+    });
+    child
+}
+
+fn two_prompts() -> FakeGreetd {
+    FakeGreetd::start(&[(
+        "alice",
+        vec![
+            Pam::Secret("Password: ", "hunter2"),
+            Pam::Visible("Code: ", "123456"),
+        ],
+    )])
+}
+
+fn finish(mut child: Child) -> Output {
+    let mut stdin = child.stdin.take().expect("stdin");
+    stdin.write_all(b"123456\n").expect("writes");
+    drop(stdin);
+    child.wait_with_output().expect("exits")
+}
+
+#[test]
+fn answers_are_kept_in_locked_memory() {
+    let greetd = two_prompts();
+    let data = sessions();
+    let child = at_the_second_prompt(&greetd, data.path(), "");
+    let status = std::fs::read_to_string(format!("/proc/{}/status", child.id())).expect("status");
+    let locked: u64 = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmLck:"))
+        .and_then(|rest| rest.trim().strip_suffix(" kB")?.parse().ok())
+        .expect("VmLck");
+    let output = finish(child);
+    let err = stderr(&output);
+    assert_eq!(output.status.code(), Some(0), "{err}");
+    // Unless this machine has no locked memory to give, which is then said.
+    if !err.contains("not fully protected") {
+        // An answer's page and a frame's two.
+        assert!(locked >= 12, "VmLck is {locked} kB");
+    }
+}
+
+#[test]
+fn without_locked_memory_the_login_goes_on_and_says_so_once() {
+    let greetd = two_prompts();
+    let data = sessions();
+    let output = finish(at_the_second_prompt(&greetd, data.path(), "ulimit -l 0;"));
+    let err = stderr(&output);
+    assert_eq!(output.status.code(), Some(0), "{err}");
+    // CAP_IPC_LOCK (root) is not bound by the limit.
+    let said = err.matches("not fully protected in memory").count();
+    let root = std::fs::read_to_string("/proc/self/status")
+        .expect("status")
+        .lines()
+        .any(|line| line.starts_with("Uid:\t0\t"));
+    assert!(said == 1 || (root && said == 0), "{err}");
+    assert!(!err.contains("hunter2") && !err.contains("123456"), "{err}");
+}

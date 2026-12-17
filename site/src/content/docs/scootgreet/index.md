@@ -4,13 +4,16 @@ description: "scootgreet, the greeter for greetd: today the headless login for a
 ---
 
 scootgreet is a greeter for [greetd](https://git.sr.ht/~kennylevinsen/greetd),
-the login manager. Today it ships one command, `scootgreet login`, which
+the login manager. Today it has one command to use, `scootgreet login`, which
 logs a user in through greetd with no screen and no keyboard: every PAM
 prompt is answered from stdin or a file descriptor. It is for agents and
 VM test harnesses that need a real login, not for people at a console.
 
 The graphical login screen is not built yet. Until it is, the login screen
-is ReGreet; see [The login screen](../desktop/login.md).
+is ReGreet; see [The login screen](../desktop/login.md). The part that will
+run it, `scootgreet session`, is in the program already: it starts the login
+screen, watches it, and hands over to a text login when it fails. It has
+nothing to show yet, so do not set it as greetd's greeter.
 
 ## What `scootgreet login` does
 
