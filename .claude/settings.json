@@ -2,6 +2,9 @@
   "permissions": {
     "allow": [
       "Bash(gh pr merge:*)"
+    ],
+    "deny": [
+      "Bash(kache init:*)"
     ]
   },
   "hooks": {

@@ -14,7 +14,9 @@ Readers don't arrive suspicious; they arrive with a question.
 Name the audiences before editing. Here they are usually end users (can I
 run and configure this?), integrators (will my client or toolkit work?) and
 automation authors (what exactly will the API refuse?). Give the file to
-one of them and link the rest out. A README belongs to users.
+one of them and link the rest out. A README belongs to users, and changes
+only when what scoot is or does changes. Write plainly; history and
+internals go in `dev/` or the PR.
 
 ## 2. Cut defensive constructions
 

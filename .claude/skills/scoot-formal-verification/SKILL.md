@@ -1,6 +1,6 @@
 ---
 name: scoot-formal-verification
-description: 'Scoot-specific formal verification: pick and run the right tool on scoot code — Lean for unbounded algorithm/spec proofs, Kani for panics and overflow in the real Rust, TLA+ for concurrent protocols — and connect the result to tests and benchmarks. Use whenever asked to prove, verify, model-check, formalize, or find a bug in an algorithm, invariant, state machine, allocator, layout formula, protocol, or hot-path rewrite; whenever someone mentions Lean, Kani, TLA+, TLC, Apalache, refinement, "prove it", "is this always true", "can this overflow", "can two of these run", or "does the new one match the old one"; and before landing an optimization whose equivalence matters. Also use when deciding whether formal methods are worth it at all.'
+description: 'Prove, model-check or verify scoot code with Lean, Kani or TLA+: algorithms, invariants, overflow and panics, protocols, races. Use when asked "can this overflow" or "is this always true", before landing a rewrite that must match the old code, or to decide if it is worth it.'
 ---
 
 # Formal verification in scoot
