@@ -442,6 +442,38 @@ fn long_and_odd_names_and_messages_do_not_stop_a_login() {
     }
 }
 
+#[test]
+fn every_scale_and_the_smallest_screens_show_what_is_typed_and_log_in() {
+    let cases = [
+        ("1", (640, 480)),
+        ("1", (320, 240)),
+        ("1.5", (1280, 800)),
+        ("2", (1280, 800)),
+        ("3", (1920, 1080)),
+        ("3", (640, 480)),
+    ];
+    let mut shots = Shots::new();
+    for (scale, size) in cases {
+        let options = Options {
+            look: shots.look.as_deref(),
+            size,
+            scoot: &format!("[output]\nscale = {scale}\n"),
+            ..Options::default()
+        };
+        let Some(mut desk) = Desk::start("scale", &[("alice", password())], &options) else {
+            return;
+        };
+        let at = format!("{}x{}-at-{scale}", size.0, size.1);
+        shots.take(&desk, 1, &format!("{at}-empty"));
+        desk.type_text("alice");
+        shots.take(&desk, 1, &format!("{at}-typed"));
+        desk.key("Return");
+        desk.type_text(PASSWORD);
+        desk.key("Return");
+        desk.assert_logged_in("alice");
+    }
+}
+
 /// What a login is typed with: a layout, its variant and options, the keys
 /// (a name in full, or the characters of a text) and what they spell.
 struct Typing {

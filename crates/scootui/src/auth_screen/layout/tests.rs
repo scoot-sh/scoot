@@ -423,6 +423,25 @@ fn a_fitted_layout_keeps_the_field_and_its_message_on_small_screens() {
 }
 
 #[test]
+fn an_output_too_small_for_its_own_scale_is_drawn_at_a_smaller_one() {
+    for (w, h, scale) in [(640, 480, 3), (800, 480, 2), (800, 600, 4)] {
+        for side in [Side::Left, Side::Right, Side::Center] {
+            for text_scale in [1.0, 2.0] {
+                let (l, s) = fitted(w, h, scale, text_scale, side);
+                let at = format!("{w}x{h}@{scale} x{text_scale} {side:?}");
+                assert!((1.0..scale as f32).contains(&s), "{at}: {s}");
+                let field = l.card.unwrap().field;
+                assert!(field.right() <= w && foot(&l, s) <= h, "{at}: {field:?}");
+                assert!(l.clock.bottom() <= l.card.unwrap().avatar.y, "{at}");
+            }
+        }
+    }
+    // Nothing is drawn smaller than 1, whether it fits or not.
+    assert_eq!(fitted(320, 240, 1, 2.0, Side::Left).1, 1.0);
+    assert_eq!(fitted(320, 240, 3, 1.0, Side::Left).1, 1.0);
+}
+
+#[test]
 fn a_text_scale_enlarges_everything_where_it_fits_and_junk_is_one() {
     let (l, s) = fitted(1920, 1080, 1, 1.5, Side::Left);
     assert_eq!(s, 1.5);

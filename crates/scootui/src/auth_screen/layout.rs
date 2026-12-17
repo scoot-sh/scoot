@@ -481,8 +481,9 @@ const FIT_STEP: f32 = 0.05;
 
 /// [`layout`] with everything drawn `text_scale` times larger, made to fit:
 /// a screen too short for the spec's places moves up until its message row
-/// shows, and a text scale that still has no room comes down, to 1 at the
-/// least. Returns the layout and the scale it is drawn at.
+/// shows, and a text scale that still has no room comes down. So does the
+/// output's own scale where the card has no room at it, to 1 at the least,
+/// the smallest the painters draw. Returns the layout and the scale it is drawn at.
 pub fn fitted(width: u32, height: u32, scale: u32, text_scale: f32, side: Side) -> (Layout, f32) {
     let base = scale.clamp(1, 16) as f32;
     let mut zoom = if text_scale.is_finite() {
@@ -490,12 +491,13 @@ pub fn fitted(width: u32, height: u32, scale: u32, text_scale: f32, side: Side) 
     } else {
         1.0
     };
+    let least = 1.0 / base;
     loop {
-        let s = base * zoom;
+        let s = (base * zoom).max(1.0);
         let mut out = placed(width, height, s, side, true);
         let (over, room) = out.overflow(s);
         let wide = out.card.is_none_or(|c| c.field.right() <= width);
-        if zoom <= 1.0 || (over <= room && wide) {
+        if zoom <= least || (over <= room && wide) {
             out.raise(over.min(room));
             if let Some(card) = out.card.as_mut() {
                 // Where a labelled card's user row goes is the card's too.
@@ -506,7 +508,9 @@ pub fn fitted(width: u32, height: u32, scale: u32, text_scale: f32, side: Side) 
             }
             return (out.on_screen(), s);
         }
-        zoom = (zoom - FIT_STEP).max(1.0);
+        // Through 1 exactly: the output's scale, where that fits.
+        let floor = if zoom > 1.0 { 1.0 } else { least };
+        zoom = (zoom - FIT_STEP).max(floor);
     }
 }
 
