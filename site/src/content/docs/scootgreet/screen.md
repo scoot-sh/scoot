@@ -16,8 +16,15 @@ power buttons. On NixOS, the packaged login screen is still ReGreet: see
 
 ## Set it up
 
-Try it on a machine you can reach another way, over SSH for example. You need
-greetd with its `agreety`, and cage.
+This replaces how you log in to the machine. Before you start, make sure of a
+way back in that does not go through greetd:
+
+- **Another console.** Press `Ctrl+Alt+F2` and log in there once. Most
+  distributions start a login on it. `Ctrl+Alt+F1` switches back.
+- **The text login.** It takes over when the login screen fails, and needs
+  greetd too.
+
+You need greetd with its `agreety`, and cage.
 
 1. Build scootgreet and install it:
 
@@ -58,12 +65,17 @@ greetd with its `agreety`, and cage.
 
 4. Restart the machine, or greetd. Restarting greetd ends your session.
 
-To undo it, put the old `config.toml` back.
+To undo it, log in on the other console, put the old `config.toml` back and
+restart greetd.
 
 ## Logging in
 
 Type your username and press Enter, then answer what the machine asks: a
-password, and a one-time code or a new password if your account needs one.
+password, and a one-time code if your account needs one.
+
+You cannot change an expired password here, because greetd does not support
+it. Log in on another console (`Ctrl+Alt+F2`), which asks for the new one, then
+switch back.
 
 - **Escape**, or Shift+Tab, goes back to the username.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
@@ -73,6 +85,12 @@ password, and a one-time code or a new password if your account needs one.
 - While the machine waits for your finger on a fingerprint reader, the
   field is closed and Escape does nothing, because greetd cannot stop that
   wait. It ends by itself, and then you can type your password.
+- If the machine does not answer for 45 seconds, the screen says so. Escape
+  then leaves for the text login, and after 6 minutes the screen does that by
+  itself. The text login may have to wait for the same answer. Another console
+  (`Ctrl+Alt+F2`) does not.
+
+The clock shows 12 or 24 hours by the `LC_TIME` or `LANG` greetd runs with.
 
 On several screens, every screen shows the wallpaper and the clock, and one
 shows the field.
@@ -120,5 +138,7 @@ The console says why, and so does `/var/lib/scootgreet/fallback.log`.
 | `no first frame within 15 s` | Nothing was drawn in time. This is also what happens with no screen connected. |
 | `cannot run` | cage or scootgreet is not where the script says. |
 | `was killed by signal` | The program crashed or was stopped. |
+| `greetd does not answer` | The login service was busy for 6 minutes, or you pressed Escape after the screen said so. The log says only `exited with status 1`. |
+| `greetd keeps closing the connection` | The login service failed six times in a row. The log says only `exited with status 1`. |
 
 Log in there as usual. The login screen is tried again at the next logout.
