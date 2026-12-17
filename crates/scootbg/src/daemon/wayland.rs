@@ -169,9 +169,6 @@ pub struct State {
     /// (an idle one has nothing to lose), so this holds at most one per
     /// write under way.
     pub retired: Vec<Saved>,
-    /// When this turn of the loop first waited for one of them
-    /// (`config::adopt`), if it did: a stop allows for it.
-    pub stalled_since: Option<std::time::Instant>,
     /// The transitions running on outputs (`daemon::transition`), and the
     /// timer pacing them: empty and disarmed while idle.
     pub transitions: Transitions,
@@ -271,7 +268,6 @@ impl Wayland {
             ready: Vec::with_capacity(WAITERS + MAX_TRIALS),
             saved,
             retired: Vec::new(),
-            stalled_since: None,
             transitions: Transitions::default(),
             rotation: None,
             variants: None,

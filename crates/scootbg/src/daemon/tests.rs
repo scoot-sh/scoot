@@ -903,13 +903,13 @@ fn a_clear_with_a_transition_is_an_error_now() {
 }
 
 /// One save gets 2 s, several up to 4 s together, however many there are,
-/// and what the loop already waited only ever counts against those 4 s.
+/// and the time since the signal only ever counts against those 4 s.
 #[test]
 fn a_stop_waits_longer_for_more_saves_but_never_past_its_bound() {
     use super::stop_grace;
     use std::time::Duration;
     let ms = Duration::from_millis;
-    for (busy, stalled, grace) in [
+    for (busy, elapsed, grace) in [
         (0, 0, 0),
         (0, 3000, 0),
         (1, 0, 2000),
@@ -923,9 +923,9 @@ fn a_stop_waits_longer_for_more_saves_but_never_past_its_bound() {
         (usize::MAX, 0, 4000),
     ] {
         assert_eq!(
-            stop_grace(busy, ms(stalled)),
+            stop_grace(busy, ms(elapsed)),
             ms(grace),
-            "{busy} busy, {stalled} ms stalled"
+            "{busy} busy, {elapsed} ms since the signal"
         );
     }
 }

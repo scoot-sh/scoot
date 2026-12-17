@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -203,42 +203,168 @@ fn the_saves_of_two_profiles_survive_a_slow_disk() {
     assert!(!log(&session).contains("still being written"));
 }
 
+/// Sends `request` on a connection of its own, not waiting for the answer.
+fn send(session: &Session, request: &str) -> UnixStream {
+    let mut client = UnixStream::connect(session.socket()).unwrap();
+    writeln!(client, "{request}").unwrap();
+    client
+}
+
+fn applying(profile: &str) -> String {
+    format!(
+        r#"{{"protocol":1,"type":"apply-config","profile":"{profile}","config":{{"color":"{RED}"}}}}"#
+    )
+}
+
 /// The loop itself waits for a save when `apply-config` goes back to a
 /// profile still being written. A signal that comes then has its stop's
-/// limit running already, so the wait on the way out is the shorter for it:
-/// both in full would end in SIGALRM, with the socket left behind.
+/// limit running already, so every wait after it, in that turn of the loop
+/// and on the way out, is within the one bound: each in full would end in
+/// SIGALRM, with the socket left behind.
 #[test]
-fn a_signal_while_the_loop_waits_for_a_stuck_save_still_ends_cleanly() {
+fn a_signal_while_the_loop_waits_for_stuck_saves_still_ends_cleanly() {
     let Some(session) = Session::start("st-stall") else {
         return;
     };
-    let hold = Hold::new(&session);
-    let mut daemon = hold.daemon(&session);
-    apply(&session, "one");
-    apply(&session, "two");
-    let mut back = session
-        .scootbg()
-        .args([
-            "apply-config",
-            "--profile",
-            "one",
-            r##"{"color":"#0000ff"}"##,
-        ])
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + PATIENCE;
-    while log(&session).matches("saving profile \"one\"").count() < 2 {
-        assert!(Instant::now() < deadline, "never back: {}", log(&session));
-        std::thread::sleep(Duration::from_millis(5));
+    let profiles = ["one", "two", "three", "four"];
+    for queued in [&profiles[1..1], &profiles[1..]] {
+        let hold = Hold::new(&session);
+        let mut daemon = hold.daemon(&session);
+        for profile in profiles {
+            apply(&session, profile);
+        }
+        let adopted = |count: usize| {
+            let deadline = Instant::now() + PATIENCE;
+            while log(&session)
+                .matches("restoring and saving profile")
+                .count()
+                < count
+            {
+                assert!(Instant::now() < deadline, "{count}: {}", log(&session));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // The first waits alone. The queued ones come meanwhile, so one
+        // turn of the loop then takes them all.
+        let mut clients = vec![send(&session, &applying("one"))];
+        adopted(5);
+        clients.extend(
+            queued
+                .iter()
+                .map(|profile| send(&session, &applying(profile))),
+        );
+        adopted(5 + queued.len().min(1));
+        deliver(&daemon, Signal::TERM);
+        let status = wait_exit(&mut daemon);
+        let log = log(&session);
+        assert_eq!(status.code(), Some(0), "{queued:?}, {status}: {log}");
+        assert!(log.contains("stopping without waiting"), "{log}");
+        assert!(!session.socket().exists(), "{queued:?}");
     }
+}
+
+/// A long turn of the loop before the stop is asked for takes nothing from
+/// it: `kill` has no limit to keep to, and a signal's starts as it comes.
+#[test]
+fn waits_before_a_stop_is_asked_for_do_not_shorten_it() {
+    let Some(session) = Session::start("st-turn") else {
+        return;
+    };
+    let profiles = ["one", "two", "three"];
+    for kill in [true, false] {
+        let hold = Hold::new(&session);
+        let mut daemon = hold.daemon(&session);
+        for profile in profiles {
+            apply(&session, profile);
+        }
+        let logged = |what: &str, count: usize| {
+            let deadline = Instant::now() + PATIENCE;
+            while log(&session).matches(what).count() < count {
+                assert!(Instant::now() < deadline, "{what}: {}", log(&session));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // The first waits alone; the others, sent meanwhile, then share one
+        // turn of the loop, and wait 2 s each.
+        let mut clients = vec![send(&session, &applying("one"))];
+        logged("restoring and saving profile", 4);
+        clients.push(send(&session, &applying("two")));
+        clients.push(send(&session, &applying("three")));
+        if kill {
+            clients.push(send(&session, r#"{"protocol":1,"type":"kill"}"#));
+            logged("reading it as it is", 3);
+        } else {
+            logged("reading it as it is", 2);
+            std::thread::sleep(Duration::from_millis(1500));
+            deliver(&daemon, Signal::TERM);
+            logged("reading it as it is", 3);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        hold.release();
+        let status = wait_exit(&mut daemon);
+        let log = log(&session);
+        assert_eq!(status.code(), Some(0), "kill {kill}, {status}: {log}");
+        assert!(!log.contains("stopping without"), "kill {kill}: {log}");
+        for profile in profiles {
+            let state = read_state(&session, profile);
+            assert!(state.contains(&format!("all color {RED}\n")), "{state:?}");
+        }
+        std::fs::remove_dir_all(session.state_home.join("scootbg")).unwrap();
+    }
+}
+
+/// Only the time since the signal counts against the stop's bound: not what
+/// the daemon did before it, such as going back to a profile and then
+/// sleeping, in the same turn of the loop.
+#[test]
+fn a_profile_change_long_before_a_signal_does_not_shorten_the_stop() {
+    let Some(session) = Session::start("st-slept") else {
+        return;
+    };
+    let hold = Hold::new(&session);
+    hold.release();
+    let mut daemon = hold.daemon(&session);
+    for profile in ["one", "two"] {
+        apply(&session, profile);
+        common::saved(&session, profile, &format!("all color {RED}"));
+    }
+    let hold = Hold::new(&session);
+    // On one connection, so the second is taken as the first's answer goes
+    // out, right before the loop sleeps. The missing picture has it answered
+    // at once, with nothing to draw that would wake the loop again.
+    let missing = session.scratch.0.join("missing.png");
+    let client = send(
+        &session,
+        &format!(
+            r#"{{"protocol":1,"type":"set","color":"{BLUE}"}}
+{{"protocol":1,"type":"apply-config","profile":"one","config":{{"color":"{BLUE}","output":{{"none":{{"image":"{}"}}}}}}}}"#,
+            missing.display()
+        ),
+    );
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut replies = BufReader::new(&client).lines();
+    for _ in 0..2 {
+        replies.next().unwrap().unwrap();
+    }
+    // Longer than a stop may wait in all.
+    std::thread::sleep(Duration::from_millis(4500));
     deliver(&daemon, Signal::TERM);
+    std::thread::sleep(Duration::from_millis(300));
+    hold.release();
     let status = wait_exit(&mut daemon);
-    let _ = back.wait();
-    let log = log(&session);
-    assert_eq!(status.code(), Some(0), "{status}: {log}");
-    assert!(log.contains("stopping without waiting"), "{log}");
-    assert!(!session.socket().exists());
+    assert_eq!(status.code(), Some(0), "{status}");
+    assert!(
+        !log(&session).contains("still being written"),
+        "{}",
+        log(&session)
+    );
+    for profile in ["one", "two"] {
+        let state = read_state(&session, profile);
+        assert!(
+            state.contains(&format!("all color {BLUE}\n")),
+            "{profile}: {state:?}"
+        );
+    }
 }
 
 /// A save that fails ends the wait: nothing more will come of it.

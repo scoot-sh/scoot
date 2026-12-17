@@ -87,8 +87,8 @@ fn ends_by_itself(mut child: Child) {
     assert_eq!(status.signal(), Some(Signal::ALARM.as_raw()), "{status}");
 }
 
-/// A signal sets the flag and writes one `eventfd` increment, and the
-/// process carries on to end as it likes.
+/// A signal sets the flag, starts the clock and writes one `eventfd`
+/// increment, and the process carries on to end as it likes.
 #[test]
 fn a_signal_wakes_the_loop_and_sets_the_flag() {
     if in_child() {
@@ -96,11 +96,23 @@ fn a_signal_wakes_the_loop_and_sets_the_flag() {
         wake.set_nonblocking(true).unwrap();
         scootbg_mem::stop::install(Arc::new(OwnedFd::from(wake)), 60);
         assert!(!scootbg_mem::stop::requested());
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(scootbg_mem::stop::elapsed(), Duration::ZERO);
+        let before = Instant::now();
         ready();
         let mut counter = [0; 8];
         peer.read_exact(&mut counter).unwrap();
         assert_eq!(u64::from_ne_bytes(counter), 1);
         assert!(scootbg_mem::stop::requested());
+        // Counted from the first signal, however many follow.
+        let first = Instant::now();
+        std::thread::sleep(Duration::from_millis(100));
+        kill_process(rustix::process::getpid(), Signal::TERM).unwrap();
+        peer.read_exact(&mut counter).unwrap();
+        let least = first.elapsed();
+        let elapsed = scootbg_mem::stop::elapsed();
+        assert!(elapsed >= least, "{elapsed:?}");
+        assert!(elapsed <= before.elapsed(), "{elapsed:?}");
         std::process::exit(7);
     }
     for signal in [Signal::TERM, Signal::INT, Signal::HUP] {

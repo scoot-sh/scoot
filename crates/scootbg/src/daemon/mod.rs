@@ -147,14 +147,14 @@ const STOP_GRACE: Duration = Duration::from_secs(4);
 const STOP_LIMIT: u32 = 5;
 
 /// How long the stop waits for `busy` writers, all of them together: they
-/// share one disk, so the more there are the longer each takes. `stalled`
-/// is how long this turn of the loop has already waited for a save
-/// (`config::adopt`): the signal may have come as that began.
-fn stop_grace(busy: usize, stalled: Duration) -> Duration {
+/// share one disk, so the more there are the longer each takes. `elapsed`
+/// is how much of [`STOP_LIMIT`] has gone: the time since the signal, zero
+/// when there was none (`kill` has no such limit).
+pub(super) fn stop_grace(busy: usize, elapsed: Duration) -> Duration {
     let busy = u32::try_from(busy).unwrap_or(u32::MAX);
     SAVE_GRACE
         .saturating_mul(busy)
-        .min(STOP_GRACE.saturating_sub(stalled))
+        .min(STOP_GRACE.saturating_sub(elapsed))
 }
 
 /// Runs the daemon until it is told to stop or cannot go on. `start` is
@@ -224,10 +224,7 @@ fn serve(options: DaemonOptions, start: Option<&Start>) -> Result<(), Error> {
     let state = &daemon.wayland.state;
     let writers = || std::iter::once(&state.saved).chain(&state.retired);
     let busy = writers().filter(|saved| !saved.idle()).count();
-    let stalled = state
-        .stalled_since
-        .map_or(Duration::ZERO, |at| at.elapsed());
-    let grace = stop_grace(busy, stalled);
+    let grace = stop_grace(busy, stop::elapsed());
     // Every writer (not `&&`, which would skip the rest after one that ran
     // out), to one deadline: they write side by side.
     let deadline = Instant::now() + grace;
@@ -294,7 +291,6 @@ impl Daemon {
             if stop::requested() {
                 return Ok(());
             }
-            self.wayland.state.stalled_since = None;
             self.wayland.dispatch_pending().map_err(Error::Dispatch)?;
             // Replies nobody can receive any more are not waited for; this
             // is what bounds the waiting lists (`crate::waiters`).
