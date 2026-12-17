@@ -11,8 +11,10 @@ scripts/promo-shots.sh clips  afterglow ~/promo   # MP4, GIF and WebP, and the t
 scripts/promo-shots.sh all    linen     ~/promo   # both
 ```
 
+To show scoot on NixOS, run the same script [in a NixOS VM](#on-nixos).
+
 It needs nix and unprivileged user namespaces. The apps, fonts and tools
-(fastfetch, btop, Helix, yazi, lazygit, foot, wtype, ffmpeg,
+(`scripts/promo-packages`: fastfetch, btop, Helix, yazi, lazygit, foot, wtype, ffmpeg,
 util-linux, Inter, JetBrains Mono, Nerd Font symbols) come from the nixpkgs rev that
 `flake.nix` pins. They are fetched on the first run and kept out of the dev
 shell. A run of `all` takes about ten minutes.
@@ -33,7 +35,7 @@ set (`OUT/LOOK/latest` once the run is done):
 
 | Name | Shows |
 | --- | --- |
-| `hero` | fastfetch alone on a workspace, with a scoot wordmark for a logo |
+| `hero` | fastfetch alone on a workspace, with a scoot wordmark for a logo, or on NixOS the NixOS logo and OS line |
 | `duo` | Helix on `crates/scoot-core/src/layout.rs` beside btop |
 | `trio` | lazygit (a third), yazi (a half) and `git log --graph` (a third): wider than the screen, so the history runs off the right edge |
 | `launcher` | scootlaunch searching `he` over the duo |
@@ -77,8 +79,51 @@ Each session's logs go in a `logs/` directory beside its output (`SET/1080p/logs
 | `SIZES` | `4k 1080p ultrawide` | the sizes `stills` shoots |
 | `CLIP_SIZE` | `1080p` | the size `clips` records at |
 | `NIXPKGS` | the `flake.nix` rev, as a shallow `git+https` ref | where the apps come from |
+| `PROMO_APPS` | unset | the packages in `scripts/promo-packages`, already built, as space-separated store paths. nix is then not needed. The [NixOS VM](#on-nixos) sets it |
 | `PROMO_COMMIT` | `HEAD` | the commit whose history the apps show (see [Neutral by construction](#neutral-by-construction)) |
 | `SETTLE` | `2` | seconds a new window gets to draw before the wait for a quiet screen |
+
+## On NixOS
+
+`nix run .#promo` boots a NixOS VM built from this flake and runs the same
+script in it, so fastfetch shows the NixOS logo and OS line because that is
+the system it runs on. Never get there by editing `/etc/os-release` or a
+picture.
+
+```sh
+nix run .#promo -- all afterglow ~/promo
+nix run .#promo -- --only hero,duo stills linen ~/promo
+```
+
+The set lands in `OUT/LOOK` as any other, and `SIZES`, `CLIP_SIZE`,
+`SETTLE` and `PROMO_COMMIT` work as above. What differs:
+
+- It shoots `HEAD`, with release binaries built from the checkout, so it
+  refuses a checkout with uncommitted changes.
+- It takes a shipped look's name and `--only`. For your own look, config or
+  bar, or for `--replace` and `--stitch`, use the script itself.
+- Clips need `/dev/kvm`. Without it the VM is emulated: `stills` still runs,
+  slowly, and `clips` and `all` are refused.
+- The VM uses 4 cores and 8 GB of memory. Its disk goes in `$TMPDIR`
+  (default `/tmp`) and is deleted when it ends.
+
+CI runs it by hand only, one job per look, and keeps each set as an
+artifact for 14 days:
+
+```sh
+gh workflow run promo.yml -f look=both -f mode=all
+gh run download RUN_ID --dir ~/promo-ci
+```
+
+`-f commit=SHA` sets `PROMO_COMMIT`. Add `--ref BRANCH` to shoot a branch.
+Check each clip's line in `capture.txt` (the run's log prints it). On the
+hosted runners the stills are promo quality, but some clips are not: the
+notification clip had 4 to 16 hitches in every run, and the launcher and
+lock clips from 0 to 18. Run it again, or record those on a faster or
+quieter machine.
+
+The VM is `nix/promo.nix`, and `scripts/promo-nixos.sh` is the part that
+runs outside it. `nix flake check` evaluates the VM but does not build it.
 
 ## Re-running
 
@@ -200,7 +245,9 @@ namespaces. Inside them:
   bar shows no Wi-Fi name, and `/sys` is remounted for that network, so
   nothing reads the host's interface counters.
 - fastfetch shows a scoot wordmark and only what the session is
-  (compositor, look, terminal, font, shell, display). The host's distro,
+  (compositor, look, terminal, font, shell, display). On NixOS, by the
+  `ID` in `/etc/os-release`, it shows the NixOS logo and the OS line
+  instead of the wordmark. Any other host's distro, and every host's
   kernel, CPU, memory and uptime describe the machine the script ran on,
   so they stay out. For the same reason btop shows only its process list,
   not its CPU, memory and network boxes.
@@ -262,8 +309,8 @@ without them. Still, look over every shot at 100% before it goes anywhere.
 The script makes no distro assumptions, so it runs unchanged inside a
 NixOS guest. It needs:
 
-- `bash` at `/usr/bin/env bash`, `nix` with flakes on `PATH`, and the
-  checkout's own `flake.nix` (for the nixpkgs rev).
+- `bash` at `/usr/bin/env bash`, and `nix` with flakes on `PATH` and the
+  checkout's own `flake.nix` (for the nixpkgs rev), or `PROMO_APPS`.
 - Unprivileged user namespaces (`kernel.unprivileged_userns_clone` or the
   distro's equivalent left on). Everything else, `unshare` and `mount`
   included, comes from the pinned nixpkgs.

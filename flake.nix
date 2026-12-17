@@ -762,6 +762,19 @@
           # where the bar looks; a separate output so `scootbar` never
           # carries one (see nix/scootbar-demo.nix).
           scootbar-demo = pkgs.callPackage ./nix/scootbar-demo.nix { inherit scootbar; };
+          # `nix run .#promo`: the promo screenshots and clips, shot in a
+          # NixOS VM (see nix/promo.nix).
+          promo = pkgs.callPackage ./nix/promo.nix {
+            binaries = [
+              scoot
+              scoot-look
+              scootbg
+              scootbar
+              scootnotify
+              scootlaunch
+              scootlock
+            ];
+          };
         }
       );
 
@@ -788,6 +801,10 @@
           scootbar-demo = {
             type = "app";
             program = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.scootbar-demo;
+          };
+          promo = {
+            type = "app";
+            program = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.promo;
           };
         }
       );

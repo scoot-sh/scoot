@@ -2456,6 +2456,20 @@ fn a_missing_font_family_refuses_despite_a_fallback_file() {
     assert!(refusal.contains("not installed"), "{refusal}");
 }
 
+#[test]
+fn without_fc_match_the_note_says_font_files_go_unchecked() {
+    // scripts/promo-shots.sh stops on these words: pictures in the wrong
+    // fonts are no use.
+    use super::ProdChecks;
+    let checks = ProdChecks::none();
+    for answer in [checks.font_file("Inter"), checks.fallback_font_file()] {
+        let Ok(Availability::Unavailable(note)) = answer else {
+            panic!("no resolver, so no answer");
+        };
+        assert!(note.contains("font files unchecked"), "{note}");
+    }
+}
+
 /// The `font` and `font-file` values of a rendered shell-app fragment.
 fn font_keys(fragment: &Path) -> (Option<String>, Option<String>) {
     let text = std::fs::read_to_string(fragment).expect("a fragment");

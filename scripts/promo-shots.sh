@@ -32,8 +32,12 @@
 #   SIZES      which sizes `stills` shoots, space-separated (default: all
 #              three)
 #   CLIP_SIZE  the size `clips` records at (default 1080p)
-#   NIXPKGS    the nixpkgs the apps, fonts and tools come from (default: the
-#              rev flake.nix pins, as a shallow git+https ref)
+#   NIXPKGS    the nixpkgs the apps, fonts and tools (scripts/promo-packages)
+#              come from (default: the rev flake.nix pins, as a shallow
+#              git+https ref)
+#   PROMO_APPS the same packages already built, as space-separated store
+#              paths: nothing is fetched and nix is not needed. The NixOS VM
+#              (nix/promo.nix) sets it
 #   SETTLE     seconds to let a new window's app draw before waiting for the
 #              screen to go quiet (default 2)
 #   PROMO_COMMIT  the commit whose last eight commits the apps show
@@ -62,11 +66,14 @@ CLIPS="opening notification columns switcher-alt switcher-super launcher lock to
 
 # check_cmdlines NEEDLE...: fails, naming the process, if any command line
 # under /proc holds one of the paths. A path that is one of the neutral
-# roots, or a parent of one, is no leak and is skipped.
+# roots, or a parent of one, is no leak and is skipped. So is the session's
+# own home, /tmp/scoot/home/scoot, which holds the home of a caller who is
+# really called scoot.
 check_cmdlines() {
   local f cmd n roots=" /tmp/scoot/ /tmp/src/ /tmp/out/"
   for f in /proc/[0-9]*/cmdline; do
     cmd=$(tr '\0' ' ' 2>/dev/null <"$f") || continue
+    cmd=${cmd//\/tmp\/scoot\/home\//}
     for n in "$@"; do
       n=${n%/}
       [ -n "$n" ] || continue
@@ -78,6 +85,66 @@ check_cmdlines() {
       esac
     done
   done
+}
+
+# check_request MODE ONLY: refuses a mode, an --only name or a SIZES or
+# CLIP_SIZE value there is no such thing as. promo-nixos.sh asks it too,
+# before it boots a VM.
+check_request() {
+  local known n s
+  case "$1" in
+    stills) known=$STILLS ;;
+    clips) known=$CLIPS ;;
+    all) known="$STILLS $CLIPS" ;;
+    *) die "$usage" ;;
+  esac
+  for n in ${2//,/ }; do
+    case " $known " in *" $n "*) ;; *) die "unknown name '$n' for $1 (one of: $known)" ;; esac
+  done
+  [ -z "$2" ] || [ -n "${2//,/}" ] || die "--only needs at least one name"
+  for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
+    case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
+  done
+}
+
+# check_look_log LOG: stops if `scoot look apply` (its output is LOG) had no
+# fc-match: the bar and the terminals then draw some other font.
+check_look_log() {
+  ! grep -F 'font files unchecked' "$1" >&2 || die "the look's fonts were not found"
+}
+
+# fastfetch_config LOOK OS_RELEASE: fastfetch's config for the hero. It shows
+# only what the session is (compositor, look, terminal, font, shell,
+# display). On NixOS (by that os-release file's ID) it also shows the distro,
+# with fastfetch's own NixOS logo and OS line. On any other host the distro
+# only describes the machine the script ran on, not scoot, so a scoot
+# wordmark stands in for the logo. Kernel, CPU, memory and uptime stay out
+# everywhere.
+fastfetch_config() {
+  local id logo os=""
+  id=$(sed -n 's/^ID=//p' "$2" 2>/dev/null | tr -d "\"'") || true # none to read: not NixOS
+  if [ "$id" = nixos ]; then
+    logo='"type": "builtin", "source": "nixos"' os='"os", '
+  else
+    # shellcheck disable=SC2016 # $1 is fastfetch's first logo color
+    logo='"type": "data",
+    "source": "$1███████ ███████ ███████ ███████ ████████\n$1██      ██      ██   ██ ██   ██    ██\n$1███████ ██      ██   ██ ██   ██    ██\n$1     ██ ██      ██   ██ ██   ██    ██\n$1███████ ███████ ███████ ███████    ██",
+    "color": { "1": "magenta" }'
+  fi
+  cat <<EOF
+{
+  "logo": {
+    $logo,
+    "padding": { "top": 1, "left": 1, "right": 4 }
+  },
+  "display": { "separator": "  " },
+  "modules": [
+    "title", "separator", $os"wm",
+    { "type": "custom", "key": "Look", "format": "$1" },
+    "terminal", "terminalfont", "shell", "display", "break", "colors"
+  ]
+}
+EOF
 }
 
 # --- Sets: every run writes a fresh one. ---
@@ -263,6 +330,13 @@ look_name() {
 # `promo-shots.sh --merge-config USER SCALE EXTRA` prints merge_config's
 # result, for tests.
 if [ "${1:-}" = --merge-config ]; then merge_config "${2:?}" "${3:?}" "${4:-}"; exit $?; fi
+# `promo-shots.sh --fastfetch-config LOOK OS_RELEASE` prints
+# fastfetch_config's result, for tests.
+if [ "${1:-}" = --fastfetch-config ]; then fastfetch_config "${2:?}" "${3:?}"; exit $?; fi
+# `promo-shots.sh --check-look-log LOG` runs that check, for tests.
+if [ "${1:-}" = --check-look-log ]; then check_look_log "${2:?}"; exit $?; fi
+# `promo-shots.sh --check-request MODE ONLY`: see check_request.
+if [ "${1:-}" = --check-request ]; then check_request "${2:?}" "${3:-}"; exit 0; fi
 # `promo-shots.sh --stitch-plan DIR` prints the tour's clips found in DIR.
 # `--stitch DIR` joins them: into DIR itself for a clips dir, or, for a look
 # dir (OUT/LOOK), into a new set from the newest copy of each clip.
@@ -314,12 +388,7 @@ if [ -z "${PROMO_STAGE:-}" ]; then
     esac
   done
   MODE=${1:?$usage} LOOK=${2:?$usage} OUT=${3:?$usage}
-  case "$MODE" in stills|clips|all) ;; *) die "$usage" ;; esac
-  case "$MODE" in stills) known=$STILLS ;; clips) known=$CLIPS ;; all) known="$STILLS $CLIPS" ;; esac
-  for n in ${ONLY//,/ }; do
-    case " $known " in *" $n "*) ;; *) die "unknown name '$n' for $MODE (one of: $known)" ;; esac
-  done
-  [ -z "$ONLY" ] || [ -n "${ONLY//,/}" ] || die "--only needs at least one name"
+  check_request "$MODE" "$ONLY"
   REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   BINARIES="scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock"
   have_all() { for b in $BINARIES; do [ -x "$1/$b" ] || return 1; done; }
@@ -360,9 +429,6 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   done
   abspath() { [ -z "$1" ] || echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
   CONFIG_FILE=$(abspath "$CONFIG_FILE") BAR_FILE=$(abspath "$BAR_FILE")
-  for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
-    case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
-  done
   # Each run writes a new set beside the old ones (see new_set); a look dir
   # that holds anything this script did not make is never written into.
   LOOKDIR=$OUT/$LOOK
@@ -375,26 +441,34 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   # The commit the apps show: HEAD, or PROMO_COMMIT to pin it.
   COMMIT=""
   if [ -n "${PROMO_COMMIT:-}" ]; then
-    command -v git >/dev/null 2>&1 || die "PROMO_COMMIT needs git on PATH"
-    COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$PROMO_COMMIT^{commit}") ||
+    git=git
+    for path in ${PROMO_APPS:-}; do [ ! -x "$path/bin/git" ] || git=$path/bin/git; done
+    command -v "$git" >/dev/null 2>&1 || die "PROMO_COMMIT needs git on PATH"
+    COMMIT=$("$git" -C "$REPO" rev-parse --verify --quiet "$PROMO_COMMIT^{commit}") ||
       die "PROMO_COMMIT '$PROMO_COMMIT' is not a commit in $REPO"
   fi
-  command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
-  REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
-  [ -n "$REV" ] || die "could not read the nixpkgs rev from flake.nix"
-  NIXPKGS=${NIXPKGS:-"git+https://github.com/NixOS/nixpkgs?rev=$REV&shallow=1"}
-  PKGS="foot fastfetch btop helix yazi lazygit git bashInteractive file dbus systemdMinimal jq
-    iproute2 coreutils findutils gawk procps util-linux inter jetbrains-mono nerd-fonts.symbols-only linux-pam
-    wtype ffmpeg"
-  args=()
-  for p in $PKGS; do args+=("$NIXPKGS#$p"); done
-  echo "promo-shots: fetching apps, fonts and tools from $NIXPKGS"
-  STORE=$(nix build --no-link --print-out-paths "${args[@]}") || die "nix build of the apps failed"
+  if [ -n "${PROMO_APPS:-}" ]; then
+    for path in $PROMO_APPS; do [ -d "$path" ] || die "PROMO_APPS names $path, which is not a directory"; done
+    STORE=$PROMO_APPS
+  else
+    command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
+    REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
+    [ -n "$REV" ] || die "could not read the nixpkgs rev from flake.nix"
+    NIXPKGS=${NIXPKGS:-"git+https://github.com/NixOS/nixpkgs?rev=$REV&shallow=1"}
+    args=()
+    while IFS= read -r p; do
+      case "$p" in "" | "#"*) ;; *) args+=("$NIXPKGS#$p") ;; esac
+    done <"$REPO/scripts/promo-packages"
+    echo "promo-shots: fetching apps, fonts and tools from $NIXPKGS"
+    STORE=$(nix build --no-link --print-out-paths "${args[@]}") || die "nix build of the apps failed"
+  fi
   TOOLS="" FONTS="" DATA="" PAM=""
   for path in $STORE; do
     [ -d "$path/bin" ] && TOOLS="$TOOLS:$path/bin"
     [ -d "$path/share/fonts" ] && FONTS="$FONTS:$path/share/fonts"
-    [ -d "$path/share/applications" ] && DATA="$DATA:$path/share"
+    # The launcher's entries, and the fonts again: scoot's own clients look
+    # for the look's font under XDG_DATA_DIRS, not through fontconfig.
+    if [ -d "$path/share/applications" ] || [ -d "$path/share/fonts" ]; then DATA="$DATA:$path/share"; fi
     [ -f "$path/lib/security/pam_exec.so" ] && PAM=$path/lib/security
   done
   mkdir -p "$LOOKDIR"
@@ -479,7 +553,8 @@ exec 9<>"$S/never"
 pause() { read -r -t "$1" -u 9 || true; }
 
 # Identity: user and group `scoot` for uid 0, host `scoot`, files-only NSS.
-echo scoot >/proc/sys/kernel/hostname
+# (Not through /proc/sys, which only lets the real root write it.)
+hostname scoot
 printf 'scoot:x:0:0:scoot:%s:/bin/sh\nnobody:x:65534:65534:nobody:/:/bin/false\n' "$S/home" >"$S/passwd"
 printf 'scoot:x:0:\nnogroup:x:65534:\n' >"$S/group"
 printf 'passwd: files\ngroup: files\nhosts: files\n' >"$S/nsswitch.conf"
@@ -499,7 +574,8 @@ UNLOCK=""
 if [ -n "$PROMO_PAM" ] && [ -d /etc/pam.d ]; then
   mkdir -p "$S/pam.d"
   # shellcheck disable=SC2016 # the $(...) belongs to the written script
-  printf '#!/bin/sh\n[ "$(head -c 64 | tr -d "\\000\\n")" = scoot ]\n' >"$S/pam-check"
+  # With its own PATH: pam_exec passes none, and NixOS's sh then finds no tools.
+  printf '#!/bin/sh\nPATH="%s"\n[ "$(head -c 64 | tr -d "\\000\\n")" = scoot ]\n' "$PROMO_TOOLS" >"$S/pam-check"
   chmod 755 "$S/pam-check"
   printf 'auth required %s/pam_exec.so expose_authtok quiet %s\naccount required %s/pam_permit.so\n' \
     "$PROMO_PAM" "$S/pam-check" "$PROMO_PAM" >"$S/pam.d/scootlock"
@@ -649,26 +725,7 @@ git:
   autoFetch: false
   autoRefresh: false
 EOF
-# fastfetch: a scoot wordmark for a logo, and only what this session is
-# (compositor, look, terminal, font, shell, display). The host's distro,
-# kernel, CPU, memory and uptime stay out: they describe the machine the
-# script ran on, not scoot.
-cat >"$XDG_CONFIG_HOME/fastfetch/config.jsonc" <<EOF
-{
-  "logo": {
-    "type": "data",
-    "source": "\$1███████ ███████ ███████ ███████ ████████\n\$1██      ██      ██   ██ ██   ██    ██\n\$1███████ ██      ██   ██ ██   ██    ██\n\$1     ██ ██      ██   ██ ██   ██    ██\n\$1███████ ███████ ███████ ███████    ██",
-    "color": { "1": "magenta" },
-    "padding": { "top": 1, "left": 1, "right": 4 }
-  },
-  "display": { "separator": "  " },
-  "modules": [
-    "title", "separator", "wm",
-    { "type": "custom", "key": "Look", "format": "$LOOK" },
-    "terminal", "terminalfont", "shell", "display", "break", "colors"
-  ]
-}
-EOF
+fastfetch_config "$LOOK" /etc/os-release >"$XDG_CONFIG_HOME/fastfetch/config.jsonc"
 # A prompt in the terminal palette, `$` whatever the uid inside. PROMO_RUN
 # is the command line the terminal starts with.
 cat >"$S/bashrc" <<'EOF'
@@ -807,6 +864,7 @@ EOF
   i=0; until [ -S "$RT/bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || die "the private bus did not start"; pause 0.1; done
 
   scoot look apply "$LOOK" --no-toolkit >"$DIR/logs/look.log" 2>&1 || { cat "$DIR/logs/look.log"; die "look apply failed"; }
+  check_look_log "$DIR/logs/look.log"
   scoot --headless --width "$W" --height "$H" --socket "$SCOOT_SOCKET" >"$DIR/logs/scoot.log" 2>&1 &
   SCOOT_PID=$!
   i=0; until scoot msg outputs >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 150 ] || die "scoot did not start (see $DIR/logs/scoot.log)"; pause 0.1; done
@@ -851,7 +909,7 @@ stills() { # size
   DIR=$OUT/$1
   start_session "$1" ""
   # Workspace 1: the hero, fastfetch alone.
-  term fastfetch 'clear; run fastfetch'
+  term fastfetch 'run fastfetch'
   width 2
   shot hero
 
@@ -1038,7 +1096,7 @@ binds = true'
 
   # Workspace 2: fastfetch.
   focus_ws 1
-  term fastfetch 'clear; run fastfetch'
+  term fastfetch 'run fastfetch'
   width 2
   focus_ws 0
   scoot msg action scroll-view-to-column 0 >/dev/null

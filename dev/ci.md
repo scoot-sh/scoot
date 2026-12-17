@@ -105,6 +105,10 @@ same job fails on a skip-CI instruction in the PR's title, body or commits
 (`scripts/check-repo-rules --skip-ci-text`): a squash would carry it to
 main, and GitHub would skip CI there.
 
+`promo.yml` runs only by hand: it shoots the promo set in a NixOS VM
+([promo-shots.md](promo-shots.md#on-nixos)) and keeps it as an artifact.
+`nix-check` evaluates that VM and the `promo` job tests its scripts.
+
 `packaging.yml`'s advisory check (`cargo deny check advisories`) runs
 weekly (Mondays 06:00 UTC) as well as on dependency changes. When a
 scheduled or dispatched run on main fails, its `advisory-issue` job opens

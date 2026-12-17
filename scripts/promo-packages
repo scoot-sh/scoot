@@ -1,0 +1,31 @@
+# The apps, fonts and tools scripts/promo-shots.sh runs, as nixpkgs attribute
+# names, one per line. The script builds them from the rev flake.nix pins;
+# nix/promo.nix puts the same list in the NixOS VM `nix run .#promo` boots.
+foot
+fastfetch
+btop
+helix
+yazi
+lazygit
+git
+bashInteractive
+file
+dbus
+systemdMinimal
+jq
+iproute2
+coreutils
+findutils
+gnugrep
+gnused
+gawk
+procps
+util-linux
+fontconfig
+unixtools.hostname
+inter
+jetbrains-mono
+nerd-fonts.symbols-only
+linux-pam
+wtype
+ffmpeg
