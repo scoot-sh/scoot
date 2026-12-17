@@ -18,8 +18,8 @@ layout gap (`margin = "gap"`, see [Margins](#margins)), in three sections.
 - **Right, status:** network, volume, battery, Bluetooth, media and
   brightness, then the tray, the notification [bell](./modules.md#the-bell),
   the clock, and the [power](./modules.md#power) button at the far edge,
-  whose menu locks, logs out, suspends, restarts or shuts down with a
-  confirm click. Each status module shows only when it has
+  whose menu logs out, suspends, restarts or shuts down with a confirm
+  click (and locks, once you set a `lock-command`). Each status module shows only when it has
   something to report: battery only where a battery exists, brightness only
   with a backlight, media only while a player runs, Bluetooth only while a
   device is connected (`connected-only`).

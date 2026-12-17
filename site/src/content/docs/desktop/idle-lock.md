@@ -13,6 +13,21 @@ Idle and lock come on with the profile. After this long without input:
 | sleep | locks first, then sleeps |
 | docked lid close | locks, does not suspend |
 
+To lock now, press `Super+Escape`, or click the power button at the end
+of the bar and choose **Lock**. Lock runs at once, with no second click.
+Both run `idle.lock.command`.
+
+The menu has no Lock while the locker is off (`idle.lock.enable` or
+`idle.enable` is `false`), or when you set up the bar yourself
+(`bar.enable = false`). To run something else, or to choose the rows:
+
+```nix title="home.nix"
+programs.scootbar.settings.power = {
+  lock-command = [ "my-locker" ];        # replaces the profile's command
+  # rows = [ "logout" "poweroff" ];      # only these rows, so no Lock
+};
+```
+
 Anything playing audio holds the whole sequence off, so music or a
 call never dims the panel. Any input restarts every timer. The same
 timeouts apply on AC and battery.
@@ -82,7 +97,7 @@ Changes apply on rebuild/switch, without logging out:
 | `desktop.idle.offTimeout` | int (seconds) | `300` | inactivity before outputs power off; `0` disables the step |
 | `desktop.idle.mediaInhibit.enable` | bool | `true` with the profile | hold idle while audio plays (needs PipeWire or PulseAudio) |
 | `desktop.idle.lock.enable` | bool | `true` with the profile | lock through the locker below |
-| `desktop.idle.lock.command` | string | `loginctl lock-session` | the lock action that the timeout, `Super+Escape`, lid close and sleep all run |
+| `desktop.idle.lock.command` | string | `loginctl lock-session` | the lock action that the timeout, `Super+Escape`, Lock in the bar's power menu, lid close and sleep all run |
 | `desktop.idle.lock.daemon` | enum (`"scootlock"`, `"swaylock-effects"`, `"swaylock"`) | `"scootlock"` | the locker: scootlock, swaylock-effects (blurred screen, always-visible indicator, unlock message), or stock swaylock (indicator only while typing, no message); see [Use swaylock](#use-swaylock) |
 | `desktop.idle.lock.settings` | attrset of string | `{ }` | with a swaylock daemon, extra swaylock lines over the themed ones, winning per key; scootlock ignores them with a warning |
 | `desktop.theme.targets.lock.enable` | bool | `true` | with a swaylock daemon, theme it from the look; `false` keeps swaylock's own style. scootlock always follows the look |

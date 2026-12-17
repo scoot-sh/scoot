@@ -3,10 +3,12 @@
 //! repaint byte-identical to a fresh whole one.
 
 use super::{Bar, HEIGHT, WIDTH, alpha, buffer, frame, pixel, read, rgb};
+use crate::bar::Edge;
+use crate::density::Scale;
 use crate::layout::Section;
-use crate::modules::Class;
+use crate::modules::{Class, OutputView};
 use crate::render::shape::{CHIP_GAP, ladder};
-use crate::render::{BarShape, Chrome, Record, damage};
+use crate::render::{BarShape, Chrome, Record, damage, dev_room};
 use scootui::effects::{FillStyle, ShadowStyle};
 use scootui::theme::StateColors;
 
@@ -467,6 +469,53 @@ fn a_shadowed_span_bars_end_module_repaints_with_its_rounded_corner() {
                 // slice, not a whole paint.
                 let text = format!("{}:01", index + 1);
                 partial_matches_whole(&mut bar, index, &text);
+            }
+        }
+    }
+}
+
+/// Only a shadow makes the bar narrower or shorter than its surface, on
+/// either edge, at any scale and margin, and on a scene reused across a
+/// style change: so a partial repaint asks only whether there is a shadow
+/// to know which corners are the bar's.
+#[test]
+fn a_bar_smaller_than_its_surface_always_has_a_shadow() {
+    for shape in [BarShape::Span, BarShape::Islands, BarShape::Island] {
+        let mut bar = shaped(shape, Chrome::None, &SECTIONS);
+        for edge in [Edge::Top, Edge::Bottom] {
+            for scale in [Scale::Integer(1), Scale::Fractional(150), Scale::Integer(2)] {
+                for side in [0, 3, 12, 100] {
+                    for shadow in [
+                        ShadowStyle::Soft,
+                        ShadowStyle::None,
+                        ShadowStyle::Deep,
+                        ShadowStyle::Glow,
+                        ShadowStyle::None,
+                    ] {
+                        bar.style.shadow = shadow;
+                        bar.scene.edge = edge;
+                        bar.scene.margin = scootui::bar::Margin {
+                            top: side,
+                            right: side,
+                            bottom: side,
+                            left: side,
+                        };
+                        bar.scene.update(
+                            &bar.placed,
+                            &OutputView { name: None },
+                            Some(&bar.text),
+                            &bar.style,
+                            scale,
+                            frame().size,
+                        );
+                        let room = dev_room(&bar.style, scale, edge, bar.scene.margin);
+                        assert_eq!(
+                            room.is_zero(),
+                            bar.scene.shadow.is_none(),
+                            "{shape:?} {edge:?} {scale:?} margin {side} {shadow:?}"
+                        );
+                    }
+                }
             }
         }
     }
