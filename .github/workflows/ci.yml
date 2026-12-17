@@ -2976,21 +2976,7 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          libc_via=$(cargo tree -p scootlaunch -e normal -i libc --prefix none | awk '{ print $1 }')
-          echo "$libc_via"
-          bad=$(echo "$libc_via" | grep -vE '^(libc|xkbcommon|scootui|scootlaunch)$' || true)
-          if [ -n "$bad" ]; then
-            echo "::error title=scootlaunch reaches the libc crate past xkbcommon::$bad"
-            exit 1
-          fi
-          # `cargo tree -i` names scootui and scootlaunch as fine (the libc
-          # chain runs through them), so a `libc` line in either manifest
-          # would pass it: refuse that directly.
-          if grep -nE '^libc[[:space:]]*(=|\.)' crates/scootlaunch/Cargo.toml crates/scootui/Cargo.toml; then
-            echo "::error title=a first-party crate depends on the libc crate directly::scootlaunch and scootui reach libc only through xkbcommon"
-            exit 1
-          fi
-          echo "ok: the libc crate enters only through xkbcommon"
+          scripts/check-libc-via-xkbcommon scootlaunch
           # Weighed alone, never in a --workspace build (feature unification).
           RUSTFLAGS="-D warnings" cargo build --release -p scootlaunch
           echo "release binary: $(stat -c %s target/release/scootlaunch) bytes (stripped)"
@@ -3148,13 +3134,9 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          tree=$(cargo tree -p scootgreet -e normal --prefix none)
-          if grep -q '^libc ' <<<"$tree"; then
-            cargo tree -p scootgreet -e normal -i libc
-            echo "::error title=scootgreet reaches the libc crate::the greeter builds on rustix's linux_raw backend"
-            exit 1
-          fi
-          echo "ok: no libc crate"
+          # libc by way of xkbcommon alone, as scootlaunch: it types the
+          # login on the seat keyboard.
+          scripts/check-libc-via-xkbcommon scootgreet
           # Weighed alone, never in a --workspace build (feature unification).
           RUSTFLAGS="-D warnings" cargo build --release -p scootgreet
           echo "release binary: $(stat -c %s target/release/scootgreet) bytes (stripped)"
