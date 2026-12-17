@@ -488,6 +488,8 @@ in
                 "loginctl lock-session";
             defaultText = lib.literalExpression ''if pkgs.stdenv.hostPlatform.isLinux then "''${lib.getExe' pkgs.systemd "loginctl"} lock-session" else "loginctl lock-session"'';
             example = "loginctl lock-session";
+            # As on the home-manager side.
+            apply = lib.removeSuffix "\n";
             description = ''
               The stable lock action: the same default and meaning as
               the home-manager side's `idle.lock.command` (the idle
@@ -2711,14 +2713,15 @@ in
           # explicitly empty or whitespace-only value would run a no-op
           # (the session never locking while `lock.enable` says it
           # does), and a single quote would break out of the quoting
-          # and corrupt the config line.
+          # and corrupt the config line, as would a newline.
           assertion =
             builtins.match "^[[:space:]]*$" cfg.desktop.idle.lock.command == null
-            && builtins.match ".*'.*" cfg.desktop.idle.lock.command == null;
+            && !lib.hasInfix "'" cfg.desktop.idle.lock.command
+            && !lib.hasInfix "\n" cfg.desktop.idle.lock.command;
           message = ''
             programs.scoot.desktop.idle.lock.command is empty, blank
-            or contains a single quote: set the full lock action to run
-            (e.g. `loginctl lock-session`).
+            or contains a single quote or a newline: set the full lock
+            action to run on one line (e.g. `loginctl lock-session`).
           '';
         }
       ];

@@ -15,7 +15,8 @@ Idle and lock come on with the profile. After this long without input:
 
 To lock now, press `Super+Escape`, or click the power button at the end
 of the bar and choose **Lock**. Lock runs at once, with no second click.
-Both run `idle.lock.command`.
+Both run `idle.lock.command`. With the locker off, the key works
+differently: see [Lock with idle off](#lock-with-idle-off).
 
 The menu has no Lock while the locker is off (`idle.lock.enable` or
 `idle.enable` is `false`), or when you set up the bar yourself
@@ -99,7 +100,7 @@ Changes apply on rebuild/switch, without logging out:
 | `desktop.idle.offTimeout` | int (seconds) | `300` | inactivity before outputs power off; `0` disables the step |
 | `desktop.idle.mediaInhibit.enable` | bool | follows `idle.enable` with the profile | hold idle while audio plays (needs PipeWire or PulseAudio) |
 | `desktop.idle.lock.enable` | bool | follows `idle.enable` with the profile | lock through the locker below |
-| `desktop.idle.lock.command` | string | `loginctl lock-session` | the lock action that the timeout, `Super+Escape` and Lock in the bar's power menu run, each through a shell, so spaces, double quotes and `&&` work; a single quote fails the rebuild. Lid close and sleep start the locker directly |
+| `desktop.idle.lock.command` | string | `loginctl lock-session` | the lock action that the timeout, `Super+Escape` and Lock in the bar's power menu run, each through a shell, so spaces, double quotes and `&&` work; a single quote, or a newline before the end, fails the rebuild. Lid close and sleep start the locker directly |
 | `desktop.idle.lock.daemon` | enum (`"scootlock"`, `"swaylock-effects"`, `"swaylock"`) | `"scootlock"` | the locker: scootlock, swaylock-effects (blurred screen, always-visible indicator, unlock message), or stock swaylock (indicator only while typing, no message); see [Use swaylock](#use-swaylock) |
 | `desktop.idle.lock.settings` | attrset of string | `{ }` | with a swaylock daemon, extra swaylock lines over the themed ones, winning per key; scootlock ignores them with a warning |
 | `desktop.theme.targets.lock.enable` | bool | `true` | with a swaylock daemon, theme it from the look; `false` keeps swaylock's own style. scootlock always follows the look |
@@ -116,6 +117,36 @@ programs.scoot.desktop = {
   # idle.lock.enable = false;
   # idle.mediaInhibit.enable = false;
 };
+```
+
+## Lock with idle off
+
+With `idle.enable = false` or `idle.lock.enable = false`, nothing locks
+by itself: not after a while, not before sleep and not on a docked lid
+close. The profile installs no locker, and nothing answers
+`loginctl lock-session`.
+
+`Super+Escape` then runs scoot's own `lock`, which starts `scootlock`. If
+it cannot start, the session stays unlocked and scoot's log says why. To
+keep the key working, install scootlock:
+
+```nix title="home.nix"
+{ config, ... }:
+{
+  programs.scoot.desktop.idle.enable = false;
+  home.packages = [ config.programs.scoot.desktop.idle.lock.package ];
+}
+```
+
+It also needs its PAM service, which the scoot NixOS module declares. To
+use another locker, set `programs.scoot.settings.lock.command` to it
+([Lock in the compositor reference](../scoot/configure.md#lock)).
+
+If something of your own listens for `loginctl lock-session`, set the
+command yourself. The key then runs it, whatever the idle options say:
+
+```nix title="home.nix"
+programs.scoot.desktop.idle.lock.command = "loginctl lock-session";
 ```
 
 ## Use swaylock
@@ -174,9 +205,11 @@ message.
 - *The timeout passes and the session never locks.* The locker probably
   exits at once: run `scootlock` (or `swaylock -f -C
   ~/.config/swaylock/config`) by hand and read its error.
-- *`loginctl lock-session` or `Super+Escape` does nothing visible.*
-  `scoot-idle` is not running, or `idle.enable` or `lock.enable` is
-  off.
+- *`loginctl lock-session` does nothing visible.* `scoot-idle` is not
+  running, or `idle.enable` or `lock.enable` is off.
+- *`Super+Escape` does nothing visible.* With the locker on, check
+  `systemctl --user status scoot-idle`. With it off, scootlock is
+  probably not installed: see [Lock with idle off](#lock-with-idle-off).
 - *The rebuild says `idle.lock.enable` needs `idle.enable`.* You turned
   the policy off but set `idle.lock.enable = true` yourself. Remove that
   line. The same goes for `idle.mediaInhibit.enable`.
@@ -189,4 +222,5 @@ message.
 Without the flake, scoot locks by itself: `Super+Escape` and `[lock]
 idle_timeout` run scootlock, and swayidle switches the screens off; see
 [Lock in the compositor reference](../scoot/configure.md#lock). With the
-profile, `Super+Escape` runs `lock.command` instead of scoot's own bind.
+profile, `Super+Escape` runs `lock.command` instead of scoot's own bind,
+unless [the locker is off](#lock-with-idle-off).

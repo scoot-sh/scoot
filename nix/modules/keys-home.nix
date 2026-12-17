@@ -5,6 +5,7 @@
 # site/src/content/docs/desktop/keys.md ("Hardware keys and desktop actions").
 {
   config,
+  options,
   lib,
   pkgs,
   ...
@@ -258,8 +259,20 @@ let
   # The lock action (`idle.lock.command`), through a shell as the idle
   # timeout and the bar's Lock row run it: as bind words, its quotes and
   # `&&` would reach the program as plain arguments.
+  # Only where that locks something: the default asks logind, and the
+  # profile's one listener is the idle policy with its lock on. Without it
+  # the bind is scoot's own `lock`, which locks or logs why it cannot. A
+  # command set by hand always runs: its author knows what answers it.
+  idle = cfg.desktop.idle;
+  lockCommandSet =
+    options.programs.scoot.desktop.idle.lock.command.highestPrio < (lib.mkOptionDefault null).priority;
+  lockAction =
+    if (idle.enable && idle.lock.enable) || lockCommandSet then
+      "spawn ${lockScript}/bin/scoot-lock"
+    else
+      "lock";
   lockScript = pkgs.writeShellScriptBin "scoot-lock" ''
-    exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg cfg.desktop.idle.lock.command}
+    exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg idle.lock.command}
   '';
 
   captureOutput = pkgs.writeShellScriptBin "scoot-capture-output" ''
@@ -437,7 +450,7 @@ let
         mediaStop = hwBind "spawn ${playerctl} stop";
         mediaNext = hwBind "spawn ${playerctl} next";
         mediaPrev = hwBind "spawn ${playerctl} previous";
-        lock = "spawn ${lockScript}/bin/scoot-lock";
+        lock = lockAction;
         launcher = "spawn ${launcherScript}/bin/scoot-launcher";
         launcherRun = "spawn ${launcherScript}/bin/scoot-launcher --list-executables-in-path";
         clipboard = "spawn ${clipboardPick}/bin/scoot-clipboard-pick";

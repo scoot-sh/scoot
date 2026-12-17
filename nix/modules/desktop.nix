@@ -81,7 +81,7 @@ let
     lock = {
       combo = "super+escape";
       slot = null;
-      blurb = "lock through `idle.lock.command`";
+      blurb = "lock through `idle.lock.command`, or scoot's own `lock` while the locker is off";
     };
     launcher = {
       combo = "super+d";

@@ -476,11 +476,18 @@ in
             "loginctl lock-session";
         defaultText = lib.literalExpression ''if pkgs.stdenv.hostPlatform.isLinux then "''${lib.getExe' pkgs.systemd "loginctl"} lock-session" else "loginctl lock-session"'';
         example = "loginctl lock-session";
+        # The newline a Nix ``''`` string ends in is not part of the
+        # command.
+        apply = lib.removeSuffix "\n";
         description = ''
           The stable lock action: what the idle timeout runs, what the
           keymap's `Super+Escape` bind runs (see `keys-home.nix`) and
           what Lock in the bar's power menu runs, each through a shell, so
-          double quotes and `&&` work and a single quote is refused.
+          double quotes and `&&` work. One line: a single quote or a
+          newline inside it is refused. With `idle.enable` or
+          `lock.enable` off nothing answers the default, so
+          `Super+Escape` runs scoot's own `lock` action instead, unless
+          you set a command here.
           Lid-close and manual locks share the default's path through
           logind, which the locker's `lock` event listens on. An
           absolute store path by default, so user units never depend on
@@ -710,19 +717,21 @@ in
     # timeout line above, the keymap's `super+escape` bind): an
     # explicitly empty or whitespace-only value would run a no-op,
     # and a single quote would break out of the timeout line's
-    # quoting and corrupt the config line. (`builtins.match`
-    # returns null on no match, so each disjunct is false exactly
-    # for empty/blank and quote-carrying strings.)
+    # quoting and corrupt the config line. So would a newline: swayidle
+    # reads its config by line, and exits on the quote left open.
+    # (`builtins.match` returns null on no match, so the first
+    # conjunct is false exactly for empty/blank strings.)
     (lib.mkIf lockCommandConsumed {
       assertions = [
         {
           assertion =
             builtins.match "^[[:space:]]*$" idle.lock.command == null
-            && builtins.match ".*'.*" idle.lock.command == null;
+            && !lib.hasInfix "'" idle.lock.command
+            && !lib.hasInfix "\n" idle.lock.command;
           message = ''
             programs.scoot.desktop.idle.lock.command is empty, blank
-            or contains a single quote: set the full lock action to run
-            (e.g. `loginctl lock-session`).
+            or contains a single quote or a newline: set the full lock
+            action to run on one line (e.g. `loginctl lock-session`).
           '';
         }
       ];
