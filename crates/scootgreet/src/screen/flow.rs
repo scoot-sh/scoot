@@ -4,10 +4,22 @@
 //! nothing of Wayland or of the socket ([`Wire`]), so every order of keys,
 //! answers and failures is a test.
 //!
-//! **Nobody is stuck.** Every failure leads back to a field: a refusal to
-//! the next prompt once its wait is over, a login service that went away to
-//! a new connection, an error from it to the username. The exceptions end
-//! the program, and the text login follows (`supervisor`).
+//! **Nobody is stuck.** Every failure leads back to a field, or ends the
+//! program, and the text login follows (`supervisor`):
+//!
+//! - A refusal leads to the next prompt once its wait is over, and an error
+//!   from greetd to the username.
+//! - A login service that goes away is reached again, and the login it
+//!   interrupted goes on. Escape drops that login, also while the service is
+//!   away. A name whose login breaks the connection [`LOSSES_PER_NAME`] times
+//!   in a row is dropped too, which leaves an empty username field, and
+//!   [`MAX_LOSSES`] losses in a row, whoever signs in, end the program.
+//!   Only a service that cannot be reached at all is tried for ever: the
+//!   text login needs the same one.
+//! - A login service that owes an answer is waited for, since PAM may be slow
+//!   for a reason. After [`QUIET`] without a word the screen says so and
+//!   Escape ends the program; after [`GIVE_UP`] it ends by itself.
+//! - Messages without end are cut off (`conversation::MAX_NOTICES`).
 //!
 //! **One wording for every refusal.** A typed username may not exist, so a
 //! refusal always says the same, waits the same, and from the third on
@@ -52,6 +64,31 @@ pub const NOT_STARTED: &str = "Signed in, but your session did not start. Try ag
 const FINGER: &str = "Or wait to type your password.";
 /// The card's title until it names someone.
 pub const TITLE: &str = "Sign in";
+
+/// greetd owes an answer and has said nothing for a while. greetd answers
+/// nobody else meanwhile, so the text login may have to wait for it too;
+/// another console does not.
+pub const UNANSWERED: &str =
+    "The login service isn't answering. Press Escape for a text login, or Ctrl+Alt+F2.";
+/// The login of the name typed broke the connection again and again.
+pub const DROPPED: &str = "The login service stopped while signing in. Type your username again.";
+
+/// How long greetd may say nothing before the screen says so and Escape ends
+/// it. PAM's usual waits are over by then: a fail delay takes 2 s, a
+/// security key's touch and a `pam_fprintd` try 30 s each.
+pub const QUIET: Duration = Duration::from_secs(45);
+/// The same at a fingerprint reader, whose time can be set longer. The screen
+/// says what to do there until then.
+const QUIET_FINGER: Duration = Duration::from_secs(120);
+/// How long greetd may take to ask or decide, whatever it says meanwhile.
+/// Past the longest wait known: SSSD's client gives its service 5 minutes
+/// (`SSS_CLI_SOCKET_TIMEOUT`), systemd-homed 2.
+pub const GIVE_UP: Duration = Duration::from_secs(6 * 60);
+/// Connections lost in a row in one name's login before the name is dropped.
+pub const LOSSES_PER_NAME: u32 = 3;
+/// Connections lost in a row, with no login decided in between, before the
+/// text login's turn: two names' worth.
+pub const MAX_LOSSES: u32 = 2 * LOSSES_PER_NAME;
 
 /// How long until the next try at a login service that is gone.
 pub const RECONNECT: Duration = Duration::from_secs(2);
@@ -118,6 +155,8 @@ pub enum Ending {
     /// The connection broke while greetd was starting the session: it may
     /// have, and it starts one only once the greeter is gone.
     Unknown,
+    /// No login can be had here: the text login's turn.
+    GaveUp(&'static str),
 }
 
 /// The message row.
@@ -172,6 +211,19 @@ struct Card {
     owes_ack: bool,
     /// The conversation ended: make it ready for another.
     ended: bool,
+    /// The connection is of no more use.
+    broken: bool,
+    /// When greetd was asked what it has not decided yet, and when it last
+    /// said anything: of meaning only while it owes an answer
+    /// ([`Card::owed`]).
+    asked: Instant,
+    heard: Instant,
+    /// Connections lost since a login was last decided, and those of the
+    /// name's own login.
+    losses: u32,
+    name_losses: u32,
+    /// The name was dropped for its losses: said once greetd is back.
+    dropped: bool,
     last_key: Option<Instant>,
 }
 
@@ -189,6 +241,7 @@ impl Flow {
             cmd,
             env,
         };
+        let now = Instant::now();
         Self {
             // PAM and the wait between refusals bound the attempts here.
             conversation: Conversation::new(login, u32::MAX),
@@ -210,6 +263,12 @@ impl Flow {
                 name: String::new(),
                 owes_ack: false,
                 ended: false,
+                broken: false,
+                asked: now,
+                heard: now,
+                losses: 0,
+                name_losses: 0,
+                dropped: false,
                 last_key: None,
             },
         }
@@ -221,6 +280,9 @@ impl Flow {
         self.card.hush();
         if self.card.name.is_empty() {
             self.card.ask_who();
+            if std::mem::take(&mut self.card.dropped) {
+                self.card.say(MessageKind::Warning, DROPPED, true);
+            }
         } else {
             self.begin(wire, now);
         }
@@ -236,10 +298,26 @@ impl Flow {
             self.card.stage = Stage::Done(Ending::Unknown);
             return;
         }
+        // A try that did not reach it is no loss.
+        if !matches!(self.card.stage, Stage::Offline { .. }) {
+            self.card.losses = self.card.losses.saturating_add(1);
+            if self.card.losses >= MAX_LOSSES {
+                self.card.stage =
+                    Stage::Done(Ending::GaveUp("greetd keeps closing the connection"));
+                return;
+            }
+            if !self.card.name.is_empty() {
+                self.card.name_losses += 1;
+            }
+        }
         // An Enter on a username waiting for the connection goes ahead when
         // there is one.
         if let Stage::Username { go: true, .. } = self.card.stage {
             self.card.name = bound_text(self.card.username.text().trim(), &NAME);
+        }
+        if self.card.name_losses >= LOSSES_PER_NAME {
+            self.card.drop_name();
+            self.card.dropped = true;
         }
         self.restart();
         self.card.notes.clear();
@@ -266,6 +344,7 @@ impl Flow {
 
     /// greetd answered.
     pub fn on_response(&mut self, wire: &mut impl Wire, response: &Response, now: Instant) {
+        self.card.heard = now;
         if let Stage::Username { closing, go } = self.card.stage {
             // The answer to the cancel that left a login, whatever it says
             // (`conversation`: an error means the session is gone too).
@@ -309,6 +388,10 @@ impl Flow {
 
     /// Time passed: the next attempt after a wait, a forgotten answer.
     pub fn tick(&mut self, wire: &mut impl Wire, now: Instant) {
+        if self.card.owed() && now >= self.card.asked + GIVE_UP {
+            self.give_up();
+            return;
+        }
         if let Stage::Refused { until, long, again } = self.card.stage
             && now >= until
         {
@@ -345,10 +428,16 @@ impl Flow {
 
     /// When the screen next changes by itself.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
-        match self.card.stage {
-            Stage::Waiting { since, .. } => [since + BUSY, since + SLOW]
+        let card = &self.card;
+        let busy = match card.stage {
+            Stage::Waiting { since, .. } => [since + BUSY, since + SLOW],
+            _ => [now, now],
+        };
+        match card.stage {
+            _ if card.owed() => [busy[0], busy[1], card.quiet_at(), card.asked + GIVE_UP]
                 .into_iter()
-                .find(|at| now < *at),
+                .filter(|at| now < *at)
+                .min(),
             Stage::Refused { until, long, .. } => Some(if long {
                 // The next whole second of the countdown.
                 let left = until.saturating_duration_since(now);
@@ -359,7 +448,10 @@ impl Flow {
                 until
             }),
             Stage::Offline { retry_at } => Some(retry_at),
-            Stage::Username { .. } | Stage::Prompt { .. } | Stage::Done(_) => None,
+            Stage::Waiting { .. }
+            | Stage::Username { .. }
+            | Stage::Prompt { .. }
+            | Stage::Done(_) => None,
         }
     }
 
@@ -390,6 +482,9 @@ impl Flow {
         match self.card.stage {
             _ if self.card.target() == Target::Username => "Username",
             Stage::Prompt { .. } => &self.card.prompt,
+            // By name, since a closed field says "Locked" without one: here it
+            // is only this screen's own wait, not the person's account.
+            Stage::Refused { .. } => "Password",
             _ => "",
         }
     }
@@ -415,6 +510,9 @@ impl Flow {
 
     pub fn row(&self, now: Instant) -> Row<'_> {
         let card = &self.card;
+        if card.is_quiet(now) {
+            return Row::Line(MessageKind::Warning, UNANSWERED);
+        }
         match card.stage {
             Stage::Refused {
                 until, long: true, ..
@@ -492,6 +590,7 @@ impl Flow {
             self.card.name.push('?');
         }
         self.card.hush();
+        self.card.name_losses = 0;
         self.restart();
         self.begin(wire, now);
     }
@@ -518,15 +617,29 @@ impl Flow {
             since: now,
             answered: true,
         };
+        self.card.ask(now);
         self.card.take(next, wire, now);
         self.settle(wire, now);
     }
 
     /// Escape, or Shift+Tab: back to the username, which is kept. While
     /// greetd has the turn there is no going back: it answers nobody until
-    /// PAM is done, and a cancel would wait behind it.
+    /// PAM is done, and a cancel would wait behind it. Escape leaves for the
+    /// text login then, once the screen has said so.
     fn back(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
+        if self.card.is_quiet(now) {
+            if action == KeyAction::Cancel {
+                self.give_up();
+            }
+            return;
+        }
         match self.card.stage {
+            // The name may be what breaks the connection, so it goes too.
+            Stage::Offline { .. } => {
+                self.card.drop_name();
+                self.card.dropped = false;
+                self.restart();
+            }
             Stage::Prompt { .. } => {
                 self.card.wipe();
                 self.card.hush();
@@ -539,6 +652,7 @@ impl Flow {
                     return;
                 }
                 self.card.ask_who();
+                self.card.ask(now);
                 self.card.stage = Stage::Username {
                     closing: true,
                     go: false,
@@ -562,6 +676,7 @@ impl Flow {
             since: now,
             answered: false,
         };
+        self.card.ask(now);
         let next = self.conversation.begin(now);
         self.card.take(next, wire, now);
         self.settle(wire, now);
@@ -576,7 +691,7 @@ impl Flow {
         if std::mem::take(&mut self.card.ended) {
             self.restart();
         }
-        if let Stage::Offline { .. } = self.card.stage {
+        if std::mem::take(&mut self.card.broken) {
             self.offline(now);
         }
         if let Stage::Prompt { echo: false } = self.card.stage
@@ -584,6 +699,11 @@ impl Flow {
         {
             self.answer(wire, false, now);
         }
+    }
+
+    fn give_up(&mut self) {
+        self.card.wipe();
+        self.card.stage = Stage::Done(Ending::GaveUp("greetd does not answer"));
     }
 
     fn restart(&mut self) {
@@ -598,7 +718,7 @@ impl Card {
         match next {
             Next::Send(request) => {
                 if wire.send(request).is_err() {
-                    self.stage = Stage::Offline { retry_at: now };
+                    self.broken = true;
                 }
             }
             Next::Await => {}
@@ -623,6 +743,8 @@ impl Card {
                 retry,
             } => {
                 self.refused = true;
+                self.losses = 0;
+                self.name_losses = 0;
                 self.wait(locked_until, retry, now);
                 // What PAM said about it (no session while the system goes
                 // down) says more than that it failed.
@@ -645,7 +767,8 @@ impl Card {
                 self.wipe();
                 self.ended = true;
                 if !failure.cancelled {
-                    self.stage = Stage::Offline { retry_at: now };
+                    log_failure(failure.reason);
+                    self.broken = true;
                     return;
                 }
                 let text = match failure.reason {
@@ -665,6 +788,42 @@ impl Card {
             self.wipe();
         }
         self.stage = Stage::Refused { until, long, again };
+    }
+
+    /// greetd was asked something that is the login's next step.
+    fn ask(&mut self, now: Instant) {
+        self.asked = now;
+        self.heard = now;
+    }
+
+    /// Whether greetd owes an answer.
+    fn owed(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Waiting { .. } | Stage::Username { closing: true, .. }
+        )
+    }
+
+    /// When greetd has said nothing for too long, if it owes an answer.
+    fn quiet_at(&self) -> Instant {
+        self.heard
+            + if self.wants_finger() {
+                QUIET_FINGER
+            } else {
+                QUIET
+            }
+    }
+
+    fn is_quiet(&self, now: Instant) -> bool {
+        self.owed() && now >= self.quiet_at()
+    }
+
+    /// Nobody is signing in any more, and the field is empty.
+    fn drop_name(&mut self) {
+        self.wipe();
+        self.name.clear();
+        self.name_losses = 0;
+        self.username.clear();
     }
 
     /// The card asks who again. The name typed last is still in the field.

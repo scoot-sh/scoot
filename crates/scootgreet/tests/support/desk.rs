@@ -234,18 +234,27 @@ impl Desk {
         // The answer is on its way; what is typed now is kept for it.
     }
 
-    /// The screen's pixels once two looks in a row agree.
+    /// The screen's pixels once it has stopped drawing.
     pub fn settled(&self, output: u64) -> Vec<u8> {
-        let deadline = Instant::now() + PATIENCE;
-        let mut last = self.png(output);
-        loop {
-            std::thread::sleep(Duration::from_millis(250));
-            let next = self.png(output);
-            if next == last {
-                return next;
-            }
+        const QUIET: &str = r#"{"type":"wait_idle","quiet_ms":250,"timeout_ms":10000}"#;
+        let deadline = Instant::now() + 3 * PATIENCE;
+        while self.session.scoot_ipc(QUIET)["type"] != "idle" {
             assert!(Instant::now() < deadline, "the screen never settles");
-            last = next;
+        }
+        self.png(output)
+    }
+
+    /// The screen's pixels once they are no longer `before`. Quiet is not
+    /// enough after a key: on a busy machine the screen may not have got to
+    /// it yet.
+    pub fn changed(&self, output: u64, before: &[u8]) -> Vec<u8> {
+        let deadline = Instant::now() + 3 * PATIENCE;
+        loop {
+            let now = self.settled(output);
+            if now != before {
+                return now;
+            }
+            assert!(Instant::now() < deadline, "the screen never changes");
         }
     }
 

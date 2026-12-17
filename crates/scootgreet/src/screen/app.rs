@@ -154,6 +154,8 @@ pub struct App {
     pub row_wake: Option<Instant>,
     /// The field is moving: draw the card again then.
     pub field_wake: Option<Instant>,
+    /// What [`Self::arm`] said last.
+    pub armed: Option<Instant>,
 }
 
 impl App {
@@ -353,7 +355,7 @@ impl App {
     pub fn tick(&mut self, now: Instant) {
         self.alive.tick(now);
         // The heartbeat alone draws nothing.
-        if !self.due().is_some_and(|due| now >= due) {
+        if !self.armed.is_some_and(|due| now >= due) {
             return;
         }
         if self.flow.reconnect_at().is_some_and(|at| now >= at) {
@@ -364,9 +366,9 @@ impl App {
         self.turned();
     }
 
-    /// When the screen next changes by itself.
-    pub fn due(&self) -> Option<Instant> {
-        [
+    /// When the screen next changes by itself; [`Self::tick`] is due then.
+    pub fn arm(&mut self) -> Option<Instant> {
+        self.armed = [
             self.flow.deadline(Instant::now()),
             self.flow.forget_at(FORGET),
             self.row_wake,
@@ -374,7 +376,8 @@ impl App {
         ]
         .into_iter()
         .flatten()
-        .min()
+        .min();
+        self.armed
     }
 
     /// The flow may have moved on.
@@ -598,7 +601,31 @@ fn window_size(asked: (i32, i32), mode: (i32, i32), scale: i32) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{NO_SIZE, window_size};
+    use std::io::Read as _;
+    use std::os::unix::net::UnixListener;
+
+    use super::{AnswerBuf, Line, Link, NO_SIZE, Wire as _, window_size};
+
+    #[test]
+    fn a_sent_answer_leaves_nothing_in_the_frame_it_left_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("greetd");
+        let greetd = UnixListener::bind(&path).unwrap();
+        let zeros = |frame: &AnswerBuf| frame.raw().iter().all(|&byte| byte == 0);
+        let mut line = Line::new();
+        line.link = Some(Link::connect(&path).unwrap());
+        line.answer(b"correct horse").unwrap();
+        assert!(zeros(&line.frame), "after a write that went out");
+        let mut sent = [0; 4];
+        let (mut theirs, _) = greetd.accept().unwrap();
+        theirs.read_exact(&mut sent).unwrap();
+        let mut body = vec![0; u32::from_ne_bytes(sent) as usize];
+        theirs.read_exact(&mut body).unwrap();
+        assert!(String::from_utf8(body).unwrap().contains("correct horse"));
+        drop(theirs);
+        assert!(line.answer(b"correct horse").is_err());
+        assert!(zeros(&line.frame), "after one that did not");
+    }
 
     #[test]
     fn a_window_takes_the_size_asked_for_then_its_outputs_then_any() {

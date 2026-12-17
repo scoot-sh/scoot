@@ -22,7 +22,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use scootui::test_support::TYPED_LAYOUTS;
+use scootui::test_support::{PATIENCE, TYPED_LAYOUTS};
 use support::desk::{Caged, Desk, Greeter, Options, settings};
 use support::fake_greetd::{FakeGreetd, Pam};
 use support::virtual_keyboard::{VirtualKeyboard, can_compose};
@@ -118,7 +118,7 @@ fn a_screenshot_tells_two_passwords_of_one_length_apart_by_nothing() {
     let shown = |text: &str| {
         desk.key("ctrl+u");
         desk.type_text(text);
-        desk.settled(1)
+        desk.changed(1, &empty)
     };
     // The clock may pass a minute between two pictures, but not twice.
     let same = (0..3).any(|_| shown("iiiiiiii") == shown("WWWWWWWW"));
@@ -177,6 +177,104 @@ fn a_login_service_that_drops_the_connection_is_reached_again() {
     desk.greetd.wait_for("the second connection", |greetd| {
         greetd.connections() == 2 && greetd.creates() == 2
     });
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+}
+
+/// greetd breaks the connection whenever this name is typed: the next
+/// person, or the same one with another name, still gets in.
+#[test]
+fn a_name_that_breaks_the_login_service_traps_nobody() {
+    let start = || {
+        let scripts = [("alcie", vec![Pam::HangUpAlways]), ("alice", password())];
+        let desk = Desk::start("typo", &scripts, &Options::default())?;
+        desk.type_text("alcie");
+        desk.key("Return");
+        Some(desk)
+    };
+    let log_in = |desk: &mut Desk| {
+        desk.type_text("alice");
+        desk.key("Return");
+        desk.greetd.wait_for("the password", |greetd| {
+            let asked = greetd.responses().pop();
+            asked.is_some_and(|r| r["auth_message_type"] == "secret")
+        });
+        assert_eq!(desk.greetd.requests().last().unwrap()["username"], "alice");
+        desk.settled(1);
+        desk.type_text(PASSWORD);
+        desk.key("Return");
+        desk.assert_logged_in("alice");
+    };
+    let Some(mut desk) = start() else {
+        return;
+    };
+    let tried = |greetd: &FakeGreetd, times: usize| {
+        greetd.creates() == times && greetd.connections() == times + 1
+    };
+    // Escape, while the service is away.
+    desk.greetd
+        .wait_for("the first try", |greetd| greetd.creates() == 1);
+    desk.settled(1);
+    desk.key("Escape");
+    desk.greetd
+        .wait_for("the connection after it", |greetd| tried(greetd, 1));
+    log_in(&mut desk);
+    // Or nothing at all.
+    let Some(mut desk) = start() else {
+        return;
+    };
+    desk.greetd
+        .wait_for("the last try", |greetd| tried(greetd, 3));
+    log_in(&mut desk);
+}
+
+/// The wait itself, at its real length: nothing but a clock ends it.
+#[test]
+fn a_login_service_that_never_answers_is_said_and_escape_leaves() {
+    let scripts = [("alice", vec![Pam::Hold])];
+    let Some(mut desk) = Desk::start("hung", &scripts, &Options::default()) else {
+        return;
+    };
+    let began = Instant::now();
+    desk.type_text("alice");
+    desk.key("Return");
+    desk.greetd
+        .wait_for("the login", |greetd| greetd.creates() == 1);
+    // Too early to mean the text login.
+    desk.key("Escape");
+    // "Still checking…" from 10 s on, then not a frame until it is said.
+    std::thread::sleep(Duration::from_secs(20));
+    let checking = desk.settled(1);
+    std::thread::sleep(Duration::from_secs(44).saturating_sub(began.elapsed()));
+    desk.changed(1, &checking);
+    assert!(began.elapsed() >= Duration::from_secs(45), "too early");
+    desk.key("Escape");
+    assert_eq!(desk.greeter.status(), Some(1), "{}", desk.greeter.log());
+    assert!(desk.greeter.log().contains("does not answer"));
+    assert!(!desk.greeter.signs().contains(&b'S'));
+}
+
+#[test]
+fn messages_without_end_end_the_attempt_and_not_the_screen() {
+    let scripts = [
+        ("noisy", vec![Pam::Chatter("Still here.")]),
+        ("alice", password()),
+    ];
+    let Some(mut desk) = Desk::start("noisy", &scripts, &Options::default()) else {
+        return;
+    };
+    desk.type_text("noisy");
+    desk.key("Return");
+    desk.greetd.wait_for("the cancel", |greetd| {
+        greetd.creates() == 1 && greetd.request_types().last().unwrap() == "cancel_session"
+    });
+    let answers = desk.greetd.requests().len();
+    assert!(answers < 200, "{answers} requests");
+    desk.settled(1);
+    desk.key("ctrl+u");
+    desk.sign_in_as("alice");
     desk.settled(1);
     desk.type_text(PASSWORD);
     desk.key("Return");
@@ -284,11 +382,11 @@ fn every_output_is_covered_and_the_card_goes_where_the_settings_say() {
         let Some(desk) = two("named", &format!("output = \"{name}\"")) else {
             return;
         };
-        let before = [desk.settled(1), desk.settled(2)];
+        let output = index as u64 + 1;
+        let before = desk.settled(output);
         desk.type_text("abc");
-        let changed =
-            |output: usize| (0..2).all(|_| desk.settled(output as u64 + 1) != before[output]);
-        assert!(changed(index), "{name} has the card");
+        // Never, if this output does not have the card.
+        desk.changed(output, &before);
     }
 }
 
@@ -629,8 +727,19 @@ impl Shots {
         )
     }
 
+    /// The picture of a new state: one that no state before looked like.
     fn take(&mut self, desk: &Desk, output: u64, name: &str) {
-        self.keep(desk.settled(output), name);
+        let deadline = Instant::now() + 2 * PATIENCE;
+        let mut png = desk.settled(output);
+        while self.same_as(&png).is_some() && Instant::now() < deadline {
+            png = desk.settled(output);
+        }
+        self.keep(png, name);
+    }
+
+    fn same_as(&self, png: &[u8]) -> Option<&str> {
+        let same = self.seen.iter().find(|(_, other)| other == png)?;
+        Some(&same.0)
     }
 
     /// As `take`, with `text` typed into the empty field. A half-typed
@@ -639,9 +748,10 @@ impl Shots {
     fn take_typed(&mut self, desk: &Desk, text: &str, name: &str) {
         for _ in 0..5 {
             desk.key("ctrl+u");
+            let empty = desk.settled(1);
             let typed = Instant::now();
             desk.type_text(text);
-            let png = desk.settled(1);
+            let png = desk.changed(1, &empty);
             if typed.elapsed() < Duration::from_secs(8) {
                 return self.keep(png, name);
             }
@@ -654,7 +764,7 @@ impl Shots {
             std::fs::create_dir_all(dir).unwrap();
             std::fs::write(dir.join(format!("{name}.png")), &png).unwrap();
         }
-        if let Some((same, _)) = self.seen.iter().find(|(_, other)| *other == png) {
+        if let Some(same) = self.same_as(&png) {
             panic!("{name} looks like {same}");
         }
         self.seen.push((name.to_owned(), png));
@@ -679,7 +789,7 @@ fn scripts() -> Vec<(&'static str, Vec<Pam>)> {
             "finger",
             vec![
                 Pam::Info("Place your finger on the fingerprint reader"),
-                Pam::Pause(Duration::from_secs(8)),
+                Pam::Hold,
                 Pam::Secret("Password: ", PASSWORD),
             ],
         ),
@@ -694,7 +804,7 @@ fn scripts() -> Vec<(&'static str, Vec<Pam>)> {
             "slow",
             vec![
                 Pam::Secret("Password: ", "1"),
-                Pam::Pause(Duration::from_secs(8)),
+                Pam::Hold,
                 Pam::Secret("Password: ", "1"),
             ],
         ),
@@ -763,35 +873,35 @@ fn every_wait_looks_different() {
     let Some(desk) = shots.start("one", &scripts(), "", Options::default()) else {
         return;
     };
-    desk.settled(1);
     desk.type_text("finger");
+    let typed = desk.settled(1);
     desk.key("Return");
-    std::thread::sleep(Duration::from_millis(900));
-    let waits = desk.png(1);
+    let acknowledged = |greetd: &FakeGreetd| {
+        let last = greetd.request_types().pop();
+        last.is_some_and(|last| last == "post_auth_message_response")
+    };
+    desk.greetd.wait_for("the message", acknowledged);
+    shots.keep(desk.changed(1, &typed), "fingerprint");
     let asked = |greetd: &FakeGreetd| {
         greetd
             .responses()
             .last()
             .is_some_and(|r| r["auth_message_type"] == "secret")
     };
-    assert!(!asked(&desk.greetd), "the picture came after the wait");
-    shots.keep(waits, "fingerprint");
+    desk.greetd.release();
     desk.greetd.wait_for("the prompt", asked);
     back(&desk);
     desk.sign_in_as("slow");
+    desk.greetd.wait_for("the password", asked);
     desk.settled(1);
     let answers = desk.greetd.responses().len();
     desk.type_text("1");
     desk.key("Return");
+    desk.greetd.wait_for("the answer", acknowledged);
+    // The spinner comes after a moment and turns, so it never settles.
     std::thread::sleep(Duration::from_millis(900));
-    // The spinner turns, so it never settles.
-    let waits = desk.png(1);
-    assert_eq!(
-        desk.greetd.responses().len(),
-        answers,
-        "the picture came after the wait"
-    );
-    shots.keep(waits, "checking");
+    shots.keep(desk.png(1), "checking");
+    desk.greetd.release();
     desk.greetd.wait_for("the next prompt", |greetd| {
         greetd.responses().len() > answers
     });

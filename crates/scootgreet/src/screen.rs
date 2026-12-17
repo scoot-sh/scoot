@@ -173,6 +173,7 @@ fn start(
         alive,
         row_wake: None,
         field_wake: None,
+        armed: None,
     };
     app.ui
         .row
@@ -270,7 +271,7 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
             return gone();
         }
         clock_timer.arm(clock::next_minute(wall_seconds()));
-        let deadline = [app.due(), app.alive.due()].into_iter().flatten().min();
+        let deadline = [app.arm(), app.alive.due()].into_iter().flatten().min();
         timer.arm(deadline, Instant::now());
         let Some(guard) = queue.prepare_read() else {
             continue;
@@ -368,6 +369,12 @@ fn end(app: &mut App, ending: Ending) -> i32 {
             warn(format_args!(
                 "scootgreet: the connection broke while greetd was starting the session; it \
                  may or may not start"
+            ));
+            FAILED
+        }
+        Ending::GaveUp(why) => {
+            warn(format_args!(
+                "scootgreet: {why}; leaving for the text login"
             ));
             FAILED
         }

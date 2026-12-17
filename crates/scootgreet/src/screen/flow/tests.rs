@@ -193,7 +193,12 @@ fn the_busy_line_comes_after_a_moment_and_changes_when_it_is_slow() {
     assert_eq!(desk.row(), SIGNING_IN);
     desk.pass(SLOW);
     assert_eq!(desk.row(), STILL_CHECKING);
-    assert_eq!(desk.flow.deadline(desk.now), None, "and nothing wakes it");
+    let quiet = desk.flow.card.asked + QUIET;
+    assert_eq!(
+        desk.flow.deadline(desk.now),
+        Some(quiet),
+        "nothing wakes it before"
+    );
 }
 
 #[test]
@@ -676,4 +681,255 @@ fn a_half_typed_answer_is_forgotten_and_a_username_is_not() {
         assert_eq!(desk.typed().trim_start_matches('*'), "");
         assert!(desk.flow.can_go_back(), "the prompt is still there");
     }
+}
+
+#[test]
+fn escape_drops_the_login_a_lost_connection_interrupted() {
+    for action in [ESCAPE, KeyAction::Previous] {
+        for prompted in [false, true] {
+            let mut desk = Desk::new();
+            desk.enter_name("alcie");
+            if prompted {
+                desk.pam(Pam::Secret, "Password: ");
+                desk.type_text("half");
+            }
+            desk.flow.offline(desk.now);
+            assert_eq!(desk.flow.title(), "alcie");
+            desk.key(action);
+            assert_eq!(desk.flow.title(), TITLE);
+            assert_eq!(desk.typed(), "", "the name is gone from the field too");
+            assert_eq!(desk.row(), OFFLINE);
+            assert_eq!(desk.flow.reconnect_at(), Some(desk.now + RECONNECT));
+            desk.flow.connected(&mut desk.sent, desk.now);
+            assert_eq!(
+                (desk.sent.take(), desk.row()),
+                (String::new(), String::new())
+            );
+            desk.enter_name("alice");
+        }
+    }
+    // With nobody named there is nothing to drop, and it does no harm.
+    let mut desk = Desk::new();
+    desk.flow.offline(desk.now);
+    desk.key(ESCAPE);
+    assert_eq!(desk.row(), OFFLINE);
+}
+
+impl Desk {
+    /// The connection breaks, and greetd is back at the next try.
+    fn lose(&mut self) {
+        self.flow.offline(self.now);
+        if self.flow.ending().is_none() {
+            self.now += RECONNECT;
+            self.flow.connected(&mut self.sent, self.now);
+        }
+    }
+
+    /// The login that goes on after [`Self::lose`].
+    fn resumes(&mut self, name: &str) {
+        assert_eq!(self.sent.take(), "cancel");
+        self.say(Response::Success);
+        assert_eq!(self.sent.take(), format!("create:{name}"));
+    }
+}
+
+#[test]
+fn a_name_that_keeps_breaking_the_connection_is_dropped_and_then_the_screen_ends() {
+    let mut desk = Desk::new();
+    for (name, last) in [("alcie", false), ("alcei", true)] {
+        desk.enter_name(name);
+        for _ in 1..LOSSES_PER_NAME {
+            desk.lose();
+            desk.resumes(name);
+        }
+        desk.lose();
+        assert_eq!(desk.sent.take(), "", "{name} is not tried again");
+        if last {
+            break;
+        }
+        assert_eq!(desk.row(), DROPPED);
+        assert_eq!((desk.flow.title(), desk.typed()), (TITLE, String::new()));
+        assert_eq!(desk.flow.ending(), None);
+    }
+    assert!(matches!(desk.flow.ending(), Some(Ending::GaveUp(_))));
+}
+
+#[test]
+fn a_service_that_breaks_every_connection_at_once_ends_the_screen_too() {
+    let mut desk = Desk::new();
+    for _ in 1..MAX_LOSSES {
+        desk.lose();
+        assert_eq!(desk.flow.ending(), None);
+    }
+    desk.lose();
+    assert!(matches!(desk.flow.ending(), Some(Ending::GaveUp(_))));
+}
+
+#[test]
+fn a_decided_login_forgives_the_losses_and_a_failed_try_is_none() {
+    let mut desk = Desk::at_password();
+    for _ in 1..LOSSES_PER_NAME {
+        desk.lose();
+        desk.resumes("alice");
+    }
+    desk.pam(Pam::Secret, "Password: ");
+    desk.wrong();
+    desk.next_prompt(SEC);
+    for _ in 1..LOSSES_PER_NAME {
+        desk.lose();
+        desk.resumes("alice");
+    }
+    assert_eq!(desk.flow.title(), "alice");
+    // The service is gone for an hour: tried for all of it.
+    for _ in 0..1800 {
+        desk.flow.offline(desk.now);
+        desk.now += RECONNECT;
+    }
+    assert_eq!(desk.flow.ending(), None);
+    assert_eq!(desk.row(), OFFLINE);
+}
+
+#[test]
+fn an_answer_that_never_comes_is_said_and_then_ends_the_screen() {
+    type At = (&'static str, fn() -> Desk);
+    let stages: [At; 4] = [
+        ("asking who", || {
+            let mut desk = Desk::new();
+            desk.enter_name("alice");
+            desk
+        }),
+        ("checking", || {
+            let mut desk = Desk::at_password();
+            desk.type_text("right");
+            desk.key(ENTER);
+            desk
+        }),
+        ("starting", || {
+            let mut desk = Desk::at_password();
+            desk.type_text("right");
+            desk.key(ENTER);
+            desk.say(Response::Success);
+            desk
+        }),
+        ("leaving", || {
+            let mut desk = Desk::at_password();
+            desk.key(ESCAPE);
+            desk.key(ENTER);
+            desk
+        }),
+    ];
+    for (at, stage) in stages {
+        let mut desk = stage();
+        desk.sent.take();
+        desk.pass(QUIET - SEC);
+        assert_ne!(desk.row(), UNANSWERED, "{at}");
+        if at != "leaving" {
+            desk.key(ESCAPE);
+        }
+        assert_eq!(desk.flow.ending(), None, "{at}: too early for Escape");
+        assert_eq!(desk.flow.deadline(desk.now), Some(desk.now + SEC), "{at}");
+        desk.pass(SEC);
+        assert_eq!(desk.row(), UNANSWERED, "{at}");
+        for other in [KeyAction::Previous, ENTER, KeyAction::Next] {
+            desk.key(other);
+            assert_eq!(desk.flow.ending(), None, "{at}: only Escape leaves");
+        }
+        let end = desk.now + (GIVE_UP - QUIET);
+        assert_eq!(desk.flow.deadline(desk.now), Some(end), "{at}");
+        assert_eq!(desk.sent.take(), "", "{at}");
+        desk.key(ESCAPE);
+        assert!(
+            matches!(desk.flow.ending(), Some(Ending::GaveUp(_))),
+            "{at}"
+        );
+        // With nobody there it leaves by itself.
+        let mut desk = stage();
+        desk.pass(GIVE_UP - SEC);
+        assert_eq!(desk.flow.ending(), None, "{at}");
+        desk.pass(SEC);
+        assert!(
+            matches!(desk.flow.ending(), Some(Ending::GaveUp(_))),
+            "{at}"
+        );
+    }
+}
+
+#[test]
+fn a_late_answer_takes_the_warning_back() {
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    desk.pass(QUIET);
+    assert_eq!(desk.row(), UNANSWERED);
+    desk.pam(Pam::Secret, "Password: ");
+    assert_eq!(desk.row(), "");
+    // Now it is the person who takes as long as they like.
+    desk.pass(100 * GIVE_UP);
+    assert_eq!((desk.flow.ending(), desk.row()), (None, String::new()));
+}
+
+#[test]
+fn each_message_restarts_the_silence_but_not_the_whole_wait() {
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    let began = desk.now;
+    for _ in 0..GIVE_UP.as_secs() / QUIET.as_secs() + 2 {
+        if desk.flow.ending().is_some() {
+            break;
+        }
+        assert_ne!(desk.row(), UNANSWERED);
+        desk.pam(Pam::Info, "Touch your security key.");
+        desk.pass(QUIET - SEC);
+    }
+    assert!(matches!(desk.flow.ending(), Some(Ending::GaveUp(_))));
+    assert!(desk.now - began < GIVE_UP + QUIET);
+    // A reader's own time may be set long: its instruction stays.
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    desk.pam(Pam::Info, "Place your finger on the fingerprint reader");
+    desk.pass(QUIET_FINGER - SEC);
+    assert!(desk.row().starts_with("Place your finger"));
+    desk.pass(SEC);
+    assert_eq!(desk.row(), UNANSWERED);
+    desk.key(ESCAPE);
+    assert!(matches!(desk.flow.ending(), Some(Ending::GaveUp(_))));
+}
+
+#[test]
+fn messages_without_end_lead_back_to_the_username() {
+    use crate::greetd::conversation::MAX_NOTICES;
+    // The second is one the screen never shows.
+    for text in [
+        "Still here.",
+        "The account is locked due to 3 failed logins.",
+    ] {
+        let mut desk = Desk::new();
+        desk.enter_name("alice");
+        for _ in 0..MAX_NOTICES {
+            desk.pam(Pam::Info, text);
+            assert_eq!(desk.sent.take(), "ack");
+        }
+        desk.pam(Pam::Info, text);
+        assert_eq!(desk.sent.take(), "cancel");
+        desk.say(Response::Success);
+        assert_eq!(
+            (desk.flow.title(), desk.row().as_str()),
+            (TITLE, SERVICE_ERROR)
+        );
+        assert_eq!(desk.sent.take(), "");
+    }
+}
+
+#[test]
+fn this_screens_own_wait_never_calls_the_account_locked() {
+    let mut desk = Desk::at_password();
+    for wait in [SEC, 2 * SEC, 4 * SEC] {
+        desk.wrong();
+        if wait > SHORT_WAIT {
+            break;
+        }
+        desk.next_prompt(wait);
+    }
+    assert_eq!(desk.state(), PasswordFieldState::Lockout);
+    // With no prompt the field would say "Locked".
+    assert_eq!(desk.flow.prompt(), "Password");
 }
