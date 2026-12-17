@@ -187,11 +187,11 @@ fn a_login_service_that_drops_the_connection_is_reached_again() {
 /// person, or the same one with another name, still gets in.
 #[test]
 fn a_name_that_breaks_the_login_service_traps_nobody() {
+    let mut shots = Shots::new();
     let start = || {
         let scripts = [("alcie", vec![Pam::HangUpAlways]), ("alice", password())];
-        let desk = Desk::start("typo", &scripts, &Options::default())?;
+        let desk = shots.start("typo", &scripts, "", Options::default())?;
         desk.type_text("alcie");
-        desk.key("Return");
         Some(desk)
     };
     let log_in = |desk: &mut Desk| {
@@ -213,11 +213,17 @@ fn a_name_that_breaks_the_login_service_traps_nobody() {
     let tried = |greetd: &FakeGreetd, times: usize| {
         greetd.creates() == times && greetd.connections() == times + 1
     };
-    // Escape, while the service is away.
+    // Escape, while the service is away: for as long as this test needs.
+    let away = desk.greetd.path().with_extension("away");
+    std::fs::rename(desk.greetd.path(), &away).unwrap();
+    let typed = desk.settled(1);
+    desk.key("Return");
     desk.greetd
         .wait_for("the first try", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    let offline = desk.changed(1, &typed);
     desk.key("Escape");
+    desk.changed(1, &offline);
+    std::fs::rename(&away, desk.greetd.path()).unwrap();
     desk.greetd
         .wait_for("the connection after it", |greetd| tried(greetd, 1));
     log_in(&mut desk);
@@ -225,8 +231,10 @@ fn a_name_that_breaks_the_login_service_traps_nobody() {
     let Some(mut desk) = start() else {
         return;
     };
+    desk.key("Return");
     desk.greetd
         .wait_for("the last try", |greetd| tried(greetd, 3));
+    shots.keep(desk.settled(1), "name-dropped");
     log_in(&mut desk);
 }
 
@@ -234,7 +242,8 @@ fn a_name_that_breaks_the_login_service_traps_nobody() {
 #[test]
 fn a_login_service_that_never_answers_is_said_and_escape_leaves() {
     let scripts = [("alice", vec![Pam::Hold])];
-    let Some(mut desk) = Desk::start("hung", &scripts, &Options::default()) else {
+    let mut shots = Shots::new();
+    let Some(mut desk) = shots.start("hung", &scripts, "", Options::default()) else {
         return;
     };
     let began = Instant::now();
@@ -248,7 +257,7 @@ fn a_login_service_that_never_answers_is_said_and_escape_leaves() {
     std::thread::sleep(Duration::from_secs(20));
     let checking = desk.settled(1);
     std::thread::sleep(Duration::from_secs(44).saturating_sub(began.elapsed()));
-    desk.changed(1, &checking);
+    shots.keep(desk.changed(1, &checking), "not-answering");
     assert!(began.elapsed() >= Duration::from_secs(45), "too early");
     desk.key("Escape");
     assert_eq!(desk.greeter.status(), Some(1), "{}", desk.greeter.log());
