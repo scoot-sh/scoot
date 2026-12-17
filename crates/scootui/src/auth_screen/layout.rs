@@ -19,9 +19,9 @@
 //! that holds the keyboard, the **card** (avatar, name, field, message row
 //! and the field's ring glow).
 
-use scootui::entry::{FieldGeometry, RowShare};
-use scootui::surface::auth;
-use scootui::surface::auth::{GLOW_CENTER_PCT, GLOW_RADIUS_PCT};
+use crate::entry::{FieldGeometry, RowShare};
+use crate::surface::auth;
+use crate::surface::auth::{GLOW_CENTER_PCT, GLOW_RADIUS_PCT};
 
 #[cfg(test)]
 mod tests;
@@ -265,6 +265,89 @@ impl Layout {
         Some(Glow { x, y, radius })
     }
 
+    /// How far the message row's two lines reach past the output's foot at
+    /// scale `s`, and how far everything can move up.
+    fn overflow(&self, s: f32) -> (u32, u32) {
+        let margin = dev(FIT_MARGIN, s);
+        let Some(card) = self.card else {
+            return (0, 0);
+        };
+        let foot = card
+            .message
+            .rect
+            .y
+            .saturating_add(dev(MESSAGE_LINE * MESSAGE_ROWS, s))
+            .saturating_add(margin);
+        (
+            foot.saturating_sub(self.height),
+            self.clock.y.saturating_sub(margin),
+        )
+    }
+
+    /// The regions cut to the output.
+    fn on_screen(mut self) -> Layout {
+        self.clock = self.clock.clip(self.width, self.height);
+        self.column = self.column.clip(self.width, self.height);
+        if let Some(card) = self.card.as_mut() {
+            card.rect = card.rect.clip(self.width, self.height);
+        }
+        self
+    }
+
+    /// Everything `by` px higher.
+    fn raise(&mut self, by: u32) {
+        let boxes = [
+            &mut self.time.rect,
+            &mut self.date.rect,
+            &mut self.clock,
+            &mut self.column,
+        ];
+        let card = self.card.as_mut().map(|card| {
+            [
+                &mut card.avatar,
+                &mut card.name.rect,
+                &mut card.field,
+                &mut card.message.rect,
+                &mut card.rect,
+            ]
+        });
+        for rect in boxes.into_iter().chain(card.into_iter().flatten()) {
+            rect.y = rect.y.saturating_sub(by);
+        }
+    }
+
+    /// This layout for a card that names nobody: no avatar, and the name's
+    /// line over the avatar's place too.
+    pub fn without_avatar(mut self) -> Layout {
+        if let Some(card) = self.card.as_mut() {
+            if self.side != Side::Center {
+                let name = card.name.rect;
+                let line = name.union(card.avatar);
+                card.name.rect = Rect {
+                    x: line.x,
+                    w: line.w,
+                    ..name
+                };
+            }
+            card.avatar = Rect::default();
+        }
+        self
+    }
+
+    /// A [`fitted`] layout at scale `s` with a label above its field: the
+    /// avatar and the name a little higher, to leave it room.
+    pub fn with_label(mut self, s: f32) -> Layout {
+        if let Some(card) = self.card.as_mut() {
+            // Within the card's own region: a band-local layout's clock may
+            // not be in this band at all.
+            let room = card.avatar.y.saturating_sub(card.rect.y);
+            let by = dev(LABEL_RISE, s).min(room);
+            card.avatar.y = card.avatar.y.saturating_sub(by);
+            card.name.rect.y = card.name.rect.y.saturating_sub(by);
+        }
+        self
+    }
+
     /// Every region that ever changes after the first frame.
     pub fn dynamic(&self) -> Rect {
         let card = self.card.map(|c| c.rect).unwrap_or_default();
@@ -367,7 +450,11 @@ pub fn editorial(lw: f32, lh: f32, side: Side) -> bool {
 /// Lay out a `width` x `height` buffer at integer `scale`, with the text
 /// on `side`. `with_card`: this output shows the user stack.
 pub fn layout(width: u32, height: u32, scale: u32, side: Side, with_card: bool) -> Layout {
-    let s = scale.clamp(1, 16) as f32;
+    placed(width, height, scale.clamp(1, 16) as f32, side, with_card).on_screen()
+}
+
+/// Every box at any scale `s`, whether or not the output holds it.
+fn placed(width: u32, height: u32, s: f32, side: Side, with_card: bool) -> Layout {
     let (lw, lh) = (width as f32 / s, height as f32 / s);
     let side = if editorial(lw, lh, side) {
         side
@@ -380,12 +467,51 @@ pub fn layout(width: u32, height: u32, scale: u32, side: Side, with_card: bool) 
     };
     out.width = width;
     out.height = height;
-    out.clock = out.clock.clip(width, height);
-    out.column = out.column.clip(width, height);
-    if let Some(card) = out.card.as_mut() {
-        card.rect = card.rect.clip(width, height);
-    }
     out
+}
+
+/// The room a fitted screen keeps above its first line and under its last,
+/// logical px.
+const FIT_MARGIN: f32 = 8.0;
+/// How far the user row moves up from a field with a label above it,
+/// logical px.
+const LABEL_RISE: f32 = 8.0;
+/// How far a text scale that does not fit comes down at a time.
+const FIT_STEP: f32 = 0.05;
+
+/// [`layout`] with everything drawn `text_scale` times larger, made to fit:
+/// a screen too short for the spec's places moves up until its message row
+/// shows, and a text scale that still has no room comes down. So does the
+/// output's own scale where the card has no room at it, to 1 at the least,
+/// the smallest the painters draw. Returns the layout and the scale it is drawn at.
+pub fn fitted(width: u32, height: u32, scale: u32, text_scale: f32, side: Side) -> (Layout, f32) {
+    let base = scale.clamp(1, 16) as f32;
+    let mut zoom = if text_scale.is_finite() {
+        text_scale.clamp(1.0, 2.0)
+    } else {
+        1.0
+    };
+    let least = 1.0 / base;
+    loop {
+        let s = (base * zoom).max(1.0);
+        let mut out = placed(width, height, s, side, true);
+        let (over, room) = out.overflow(s);
+        let wide = out.card.is_none_or(|c| c.field.right() <= width);
+        if zoom <= least || (over <= room && wide) {
+            out.raise(over.min(room));
+            if let Some(card) = out.card.as_mut() {
+                // Where a labelled card's user row goes is the card's too.
+                let free = out.clock.bottom().min(card.rect.y);
+                let top = card.rect.y.saturating_sub(dev(LABEL_RISE, s)).max(free);
+                card.rect.h = card.rect.bottom() - top;
+                card.rect.y = top;
+            }
+            return (out.on_screen(), s);
+        }
+        // Through 1 exactly: the output's scale, where that fits.
+        let floor = if zoom > 1.0 { 1.0 } else { least };
+        zoom = (zoom - FIT_STEP).max(floor);
+    }
 }
 
 /// The field's size for an output `lh` tall: 360 x 48, or 320 x 44 under

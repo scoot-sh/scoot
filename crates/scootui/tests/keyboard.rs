@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use scootui::keyboard::{KeyboardSeat, MIN_TEXT_BYTES, dispatch_keyboard, negotiate_version};
-use scootui::test_support::Session;
+use scootui::test_support::{Session, TYPED_LAYOUTS};
 use wayland_client::protocol::{wl_compositor, wl_keyboard, wl_registry, wl_seat, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
@@ -31,68 +31,15 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
 const PATIENCE: Duration = Duration::from_secs(20);
 const KEY_A: u32 = 30;
 
-/// A typed-through case: the compositor's layout environment, what `scoot
-/// msg type` types, and what the seat must decode (the spike's rows).
-struct LayoutCase {
-    tag: &'static str,
-    env: &'static [(&'static str, &'static str)],
-    typed: &'static str,
-    expect: &'static str,
+/// The compositor's environment for a layout.
+fn layout_env<'a>(layout: &'a str, variant: &'a str) -> [(&'static str, &'a str); 4] {
+    [
+        ("XKB_DEFAULT_RULES", "evdev"),
+        ("XKB_DEFAULT_MODEL", "pc105"),
+        ("XKB_DEFAULT_LAYOUT", layout),
+        ("XKB_DEFAULT_VARIANT", variant),
+    ]
 }
-
-const LAYOUTS: &[LayoutCase] = &[
-    LayoutCase {
-        tag: "us",
-        env: &[
-            ("XKB_DEFAULT_RULES", "evdev"),
-            ("XKB_DEFAULT_MODEL", "pc105"),
-        ],
-        typed: "AbC xyz 123!?",
-        expect: "AbC xyz 123!?",
-    },
-    LayoutCase {
-        tag: "us-intl",
-        env: &[
-            ("XKB_DEFAULT_RULES", "evdev"),
-            ("XKB_DEFAULT_MODEL", "pc105"),
-            ("XKB_DEFAULT_LAYOUT", "us"),
-            ("XKB_DEFAULT_VARIANT", "intl"),
-        ],
-        typed: "café",
-        expect: "café",
-    },
-    LayoutCase {
-        tag: "de",
-        env: &[
-            ("XKB_DEFAULT_RULES", "evdev"),
-            ("XKB_DEFAULT_MODEL", "pc105"),
-            ("XKB_DEFAULT_LAYOUT", "de"),
-        ],
-        typed: "yYzZß?",
-        expect: "yYzZß?",
-    },
-    LayoutCase {
-        tag: "fr",
-        env: &[
-            ("XKB_DEFAULT_RULES", "evdev"),
-            ("XKB_DEFAULT_MODEL", "pc105"),
-            ("XKB_DEFAULT_LAYOUT", "fr"),
-        ],
-        typed: "aqz&1",
-        expect: "aqz&1",
-    },
-    LayoutCase {
-        tag: "dvorak",
-        env: &[
-            ("XKB_DEFAULT_RULES", "evdev"),
-            ("XKB_DEFAULT_MODEL", "pc105"),
-            ("XKB_DEFAULT_LAYOUT", "us"),
-            ("XKB_DEFAULT_VARIANT", "dvorak"),
-        ],
-        typed: "oea.",
-        expect: "oea.",
-    },
-];
 
 fn scoot_bin() -> PathBuf {
     if let Some(path) = std::env::var_os("SCOOTBAR_TEST_SCOOT").map(PathBuf::from) {
@@ -480,39 +427,38 @@ fn voluntary_switches() -> u64 {
 
 #[test]
 fn layout_set_types_through_msg_type() {
-    for case in LAYOUTS {
-        let Some(mut harness) = Harness::start(case.tag, "", case.env) else {
+    for case in TYPED_LAYOUTS {
+        let tag = format!("{}-{}", case.layout, case.variant);
+        let env = layout_env(case.layout, case.variant);
+        let Some(mut harness) = Harness::start(&tag, "", &env) else {
             continue;
         };
         // Compose for the intl row comes from the host's table (the
         // launcher will carry the session locale the same way); every
         // other row decodes direct, table or not.
         harness.map_window();
-        harness.type_text(case.typed);
+        harness.type_text(case.text);
         // Quiesce: releases arrive behind the presses.
         harness.pump(Duration::from_secs(2), |_| false);
         assert_eq!(
             harness.collected(),
-            case.expect,
-            "typed {:?} in {}",
-            case.typed,
-            case.tag
+            case.text,
+            "typed {:?} in {tag}",
+            case.text
         );
         // Idle with a mapped surface and no key held: the repeat timer
         // does not exist, so a 3 s wait takes (at most) the poll's own
         // wakeups, never a timer's.
         assert!(
             !harness.state.seat.repeat_armed(),
-            "{}: no repeat armed at idle",
-            case.tag
+            "{tag}: no repeat armed at idle"
         );
         let before = voluntary_switches();
         harness.pump(Duration::from_secs(3), |_| false);
         let after = voluntary_switches();
         assert!(
             after - before <= 8,
-            "{}: {} voluntary switches in 3 s idle (a 40 ms timer would take ~75)",
-            case.tag,
+            "{tag}: {} voluntary switches in 3 s idle (a 40 ms timer would take ~75)",
             after - before
         );
     }
@@ -521,7 +467,7 @@ fn layout_set_types_through_msg_type() {
 #[test]
 fn hold_repeats_release_and_focus_loss_stop() {
     let config = "[virtual_input]\nenabled = true\n";
-    let Some(mut harness) = Harness::start("repeat", config, LAYOUTS[0].env) else {
+    let Some(mut harness) = Harness::start("repeat", config, &layout_env("us", "")) else {
         return;
     };
     harness.map_window();

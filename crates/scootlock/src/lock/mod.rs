@@ -19,7 +19,7 @@
 //! clock), the policy's own deadline (the progress line, the lockout
 //! countdown), while the message row fades from one line to the next its
 //! next frame, and while the field moves (a tween, the spinner, the
-//! failure shake; `field.rs`) its next frame; it is re-armed only when
+//! failure shake; `auth_screen::drive`) its next frame; it is re-armed only when
 //! that changes. At idle, with no key held, no check running, no fade and
 //! a still field, the locker wakes once a minute.
 //!
@@ -41,10 +41,8 @@
 
 mod app;
 mod dispatch;
-mod field;
 mod output;
 mod ready;
-mod timer;
 
 pub use app::exit;
 
@@ -69,7 +67,7 @@ use crate::sys::passwd;
 use crate::sys::ready::ReadyFd;
 use crate::{avatar, backdrop, look};
 use app::{App, IDLE_CLEAR, Phase, Ui};
-use timer::{ClockTimer, Timer};
+use scootui::auth_screen::timer::{ClockTimer, Timer};
 
 /// What the command line chose.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -188,7 +186,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         notes: crate::auth::AttemptNotes::default(),
         last_key: None,
         idle_clear: options.idle_clear.unwrap_or(IDLE_CLEAR),
-        input: Input::new(input::session_locale()),
+        input: Input::new("scootlock", input::session_locale()),
         policy: Policy::new(),
         worker,
         ui: Ui {
@@ -205,7 +203,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             message: None,
             row: MessageLine::new(LOCK_MESSAGE),
             epoch: Instant::now(),
-            field: field::FieldDrive::default(),
+            field: scootui::auth_screen::drive::FieldDrive::default(),
             backdrops: None,
         },
         exit: None,

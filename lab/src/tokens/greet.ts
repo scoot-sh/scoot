@@ -1,9 +1,9 @@
-// The greeter's tokens: geometry, colors and the baked backdrop scootgreet
-// would draw with, from a look's palette, the shared surface language
+// The tokens of the greeter's lab-only design (gap:greeter): geometry, colors
+// and the baked backdrop, from a look's palette, the shared surface language
 // (./surface.ts, twin of scootui surface.rs) and the UX brief
-// (https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf). Lab-only until
-// crates/scootgreet grows its UI; then its layout constants become the twin,
-// as NATIVE_CENTER is scootnotify's. The components' own sizes (the field,
+// (https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf).
+// The login screen that ships takes the lock's (scene/lock/layout.ts).
+// The components' own sizes (the field,
 // buttons, avatars, the glow) are the auth kit's (./auth.ts, the twin of
 // scootui's surface/auth.rs); where a number here is one of them, it reads
 // the kit's. Pure, so tests pin the numbers.

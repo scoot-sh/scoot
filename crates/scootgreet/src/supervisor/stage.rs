@@ -1,5 +1,5 @@
 //! The step between the supervisor and cage, in a process of its own:
-//! `scootgreet run-cage PARENT CAGE GREETER`. It asks the kernel to kill it
+//! `scootgreet run-cage PARENT CAGE GREETER CONFIG`. It asks the kernel to kill it
 //! when the supervisor dies and then becomes cage, which keeps both that and
 //! the process id. Doing this here, after the fork and before cage, needs no
 //! `unsafe`, which a `pre_exec` hook would.
@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use rustix::process::{Signal, set_parent_process_death_signal};
 use scoot_rt::print::warn;
 
-use crate::cli::{CAGE_STAGE, StageArgs};
+use crate::cli::{CAGE_STAGE, GREET, StageArgs};
 
 /// The variable that tells the greeter which descriptor to write its signs
 /// of life to (the module docs of `supervisor`).
@@ -24,7 +24,7 @@ pub const ALIVE_FD: &str = "SCOOTGREET_ALIVE_FD";
 /// The child to start: this same program, the leader of a process group of
 /// its own, with the pipe as its stdin (the one descriptor a `Command`
 /// hands on without leaving it open to every other child).
-pub fn command(cage: &Path, greeter: &Path, signs: OwnedFd) -> Command {
+pub fn command(cage: &Path, greeter: &Path, config: &Path, signs: OwnedFd) -> Command {
     // The running program itself, even if its file was replaced since.
     let mut command = Command::new("/proc/self/exe");
     command
@@ -32,6 +32,7 @@ pub fn command(cage: &Path, greeter: &Path, signs: OwnedFd) -> Command {
         .arg(std::process::id().to_string())
         .arg(cage)
         .arg(greeter)
+        .arg(config)
         .stdin(Stdio::from(signs))
         .process_group(0);
     command
@@ -62,15 +63,16 @@ fn become_cage(args: &StageArgs) -> io::Result<std::convert::Infallible> {
     let signs = rustix::io::dup(io::stdin())?;
     rustix::stdio::dup2_stdin(File::open("/dev/null")?)?;
     Err(Command::new(&args.cage)
-        .args(arguments(&args.greeter))
+        .args(arguments(&args.greeter, &args.config))
         .env(ALIVE_FD, signs.as_raw_fd().to_string())
         .exec())
 }
 
 /// VT switching allowed, no decorations, one output (cage otherwise spans
-/// them all with one window).
-fn arguments(greeter: &Path) -> Vec<OsString> {
+/// them all with one window); then the greeter's own command line.
+fn arguments(greeter: &Path, config: &Path) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = ["-s", "-d", "-m", "last", "--"].map(Into::into).into();
     arguments.push(greeter.into());
+    arguments.extend([GREET.into(), "--config".into(), config.into()]);
     arguments
 }

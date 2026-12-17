@@ -166,7 +166,7 @@ export function worstIn(c: Composite, rect: Rect, ink: string, inkAlpha = 1, fil
  * start in SCRIM_STEP steps until `fg` reads 4.5:1 at the worst sample in
  * `column`, up to SCRIM_CAP. When even the cap falls short, the text side
  * takes high contrast's alpha (SCRIM_HIGH_CONTRAST), as scootlock's bake
- * does (crates/scootlock/src/bake.rs); `reached` false when that falls
+ * does (crates/scootui/src/auth_screen/bake.rs); `reached` false when that falls
  * short too.
  */
 export function solveScrim(c: Omit<Composite, "scrim">, start: ScrimAlphas, column: Rect, fg: string, need = 4.5): { scrim: ScrimAlphas; worst: number; reached: boolean } {

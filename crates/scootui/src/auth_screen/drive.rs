@@ -17,7 +17,7 @@
 
 use std::time::{Duration, Instant};
 
-use scootui::entry::FieldClock;
+use crate::entry::FieldClock;
 
 #[cfg(test)]
 mod tests;

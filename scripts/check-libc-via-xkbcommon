@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Checks that PACKAGE reaches the `libc` crate only through the `xkbcommon`
+# bindings' own FFI, by way of scootui: rustix stays on its `linux_raw`
+# backend, and neither crate calls C by itself.
+#
+#     scripts/check-libc-via-xkbcommon PACKAGE
+#
+# libxkbcommon is the one C library these programs need beyond std's: the
+# reference implementation of a seat keyboard, decided in
+# https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff
+# `cargo tree` resolves the host target, the one the binary ships for.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+package=${1:?usage: check-libc-via-xkbcommon PACKAGE}
+
+# A variable of its own, so that cargo failing fails this.
+tree=$(cargo tree -p "$package" -e normal -i libc --prefix none)
+reach=$(awk 'NF { print $1 }' <<<"$tree" | sort -u)
+echo "$reach"
+bad=$(grep -vxE "libc|xkbcommon|scootui|$package" <<<"$reach" || true)
+if [ -n "$bad" ]; then
+    echo "::error title=$package reaches the libc crate past xkbcommon::$(tr '\n' ' ' <<<"$bad")"
+    exit 1
+fi
+# The tree names these two as fine, since the chain runs through them, so a
+# `libc` of their own would pass it.
+if grep -nE '^libc[[:space:]]*(=|\.)|^\[.*dependencies\.libc\]|package[[:space:]]*=[[:space:]]*"libc"' \
+    "crates/$package/Cargo.toml" crates/scootui/Cargo.toml; then
+    echo "::error title=a first-party crate depends on the libc crate directly::$package and scootui reach libc only through xkbcommon"
+    exit 1
+fi
+echo "ok: the libc crate enters $package only through xkbcommon"

@@ -145,6 +145,16 @@ export function boundText(text: unknown, b: Bound): string {
 /** PAM's prompt as a placeholder: "Password: " → "Password" (brief §4). */
 export const promptLabel = (prompt: unknown) => boundText(prompt, BOUNDS.prompt).replace(/[\s:]+$/u, "")
 
+/**
+ * The label above the field: the prompt, unless it asks for what every
+ * sign-in asks for, which the placeholder already says (scootui's
+ * FieldView::label_text).
+ */
+export function labelAbove(prompt: unknown): string | null {
+  const p = promptLabel(prompt)
+  return ["", "password", "username"].includes(p.toLowerCase()) ? null : p
+}
+
 // What revealText escapes: every character that draws nothing, draws as a
 // blank, or moves or reorders text. Explicit lists, not \p{...}, so the
 // twin (bound_text.rs's `revealed`) and this agree whatever Unicode the

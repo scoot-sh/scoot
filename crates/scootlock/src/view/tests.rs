@@ -1,14 +1,49 @@
 use scootui::bound_text::LOCK_MESSAGE;
 use scootui::entry::{
-    FAILED, LOCKOUT_OVER, MessageKind, MessageLine, PasswordEntry, STILL_CHECKING, UNLOCKING,
+    Avatar, FAILED, LOCKOUT_OVER, MessageKind, MessageLine, PasswordEntry, STILL_CHECKING,
+    UNLOCKING,
 };
 use scootui::paint::Canvas;
 use scootui::text::Text;
 
 use super::*;
 use crate::auth::policy::{Progress, UiState};
-use crate::layout::{self, Side};
+use crate::layout::{self, Rect, Side};
 use crate::look::Look;
+
+/// Restore `rect` from `under` (the pristine backdrop of `under_rect`)
+/// into `scene` (`width` px wide): a full-frame
+/// repaint. The locker restores a band from its frame (`band::restore`).
+fn restore(scene: &mut [u8], width: u32, under: &[u8], under_rect: Rect, rect: Rect) {
+    let rect = intersect(rect, under_rect);
+    if rect.is_empty() {
+        return;
+    }
+    let stride = width as usize * 4;
+    let under_stride = under_rect.w as usize * 4;
+    let run = rect.w as usize * 4;
+    for y in rect.y..rect.bottom() {
+        let dst = y as usize * stride + rect.x as usize * 4;
+        let src = (y - under_rect.y) as usize * under_stride + (rect.x - under_rect.x) as usize * 4;
+        if let (Some(d), Some(s)) = (scene.get_mut(dst..dst + run), under.get(src..src + run)) {
+            d.copy_from_slice(s);
+        }
+    }
+}
+
+/// Copy `under_rect` of `scene` into `under`: the pristine backdrop,
+/// taken before anything is painted over it.
+fn capture(scene: &[u8], width: u32, under: &mut [u8], under_rect: Rect) {
+    let stride = width as usize * 4;
+    let run = under_rect.w as usize * 4;
+    for row in 0..under_rect.h as usize {
+        let src = (under_rect.y as usize + row) * stride + under_rect.x as usize * 4;
+        let dst = row * run;
+        if let (Some(s), Some(d)) = (scene.get(src..src + run), under.get_mut(dst..dst + run)) {
+            d.copy_from_slice(s);
+        }
+    }
+}
 
 /// The test font, written once per process so a test never reads it half-written.
 fn test_font() -> &'static std::path::Path {
@@ -180,31 +215,6 @@ fn layout_chips_are_short() {
     assert_eq!(short_layout(""), "");
     assert_eq!(short_layout("(x"), "(x");
     assert_eq!(short_layout(")("), ")(");
-}
-
-#[test]
-fn capitals_fit_their_buffer() {
-    let mut buf = [0u8; 8];
-    assert_eq!(ascii_upper("tuesday, december", &mut buf), "TUESDAY,");
-    let mut buf = [0u8; 3];
-    assert_eq!(ascii_upper("aé", &mut buf), "Aé");
-    let mut buf = [0u8; 2];
-    assert_eq!(ascii_upper("aé", &mut buf), "A");
-}
-
-#[test]
-fn the_capsule_distance_is_negative_inside() {
-    let r = Rect {
-        x: 10,
-        y: 10,
-        w: 100,
-        h: 40,
-    };
-    assert!(capsule_distance(60.0, 30.0, r) < 0.0);
-    assert!((capsule_distance(60.0, 10.0, r)).abs() < 1e-4);
-    assert!(capsule_distance(5.0, 30.0, r) > 0.0);
-    // A corner sits outside a capsule.
-    assert!(capsule_distance(11.0, 11.0, r) > 0.0);
 }
 
 #[test]

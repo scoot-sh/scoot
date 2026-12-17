@@ -251,6 +251,7 @@ export default defineConfig({
           label: 'scootgreet',
           items: [
             { label: 'Overview', slug: 'scootgreet' },
+            { label: 'The login screen', slug: 'scootgreet/screen' },
             { label: 'scootgreet login', slug: 'scootgreet/login' },
           ],
         },
@@ -365,7 +366,7 @@ export default defineConfig({
               label: 'scootgreet',
               paths: ['scootgreet', 'scootgreet/**'],
               description:
-                'The greetd greeter: the headless scootgreet login for agents and VM tests.',
+                'The greetd greeter: the login screen, its settings, and the headless scootgreet login for agents and VM tests.',
             },
             {
               label: 'scootlock',

@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use scoot_rt::tz::tzif::Tz;
+use scootui::auth_screen::drive::FieldDrive;
+use scootui::auth_screen::placement::{CardCandidate, card_output};
 use scootui::entry::{Avatar, MessageLine, PasswordEntry, SecretBuf};
 use scootui::text::Text;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -22,8 +24,7 @@ use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSe
 use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1;
 
-use super::field::FieldDrive;
-use super::output::{FrameInputs, LockSurface, Output};
+use super::output::{FrameInputs, LockSurface, OWNER, Output, Size};
 use super::ready::{self, Verdict};
 use crate::auth::policy::{Policy, UiState};
 use crate::auth::worker::{Event, Gone, SubmitError, Worker};
@@ -236,7 +237,7 @@ impl App {
             (band, subsurface)
         };
         let bands = [band(), band()];
-        output.lock = Some(LockSurface::new(surface, role, bands));
+        output.lock = Some(LockSurface::new(OWNER, surface, role, bands));
     }
 
     /// Cover every output that has no lock surface yet (after the lock
@@ -370,7 +371,7 @@ impl App {
     fn key_action(&mut self, action: KeyAction) {
         match action {
             KeyAction::Submit => self.submit(Instant::now()),
-            KeyAction::Cancel | KeyAction::Edited => {
+            KeyAction::Cancel | KeyAction::Cleared | KeyAction::Edited => {
                 self.last_key = Some(Instant::now());
                 self.policy.edited();
                 // The first key after a failure returns to typing; a
@@ -385,7 +386,7 @@ impl App {
                 self.dirty_card();
             }
             KeyAction::Indicators => self.dirty_card(),
-            KeyAction::Ignored => {}
+            KeyAction::Next | KeyAction::Previous | KeyAction::Ignored => {}
         }
     }
 
@@ -607,6 +608,8 @@ impl App {
             let mut inputs = FrameInputs {
                 look,
                 side: look.side,
+                size: Size::Fixed,
+                known: true,
                 text: text.as_mut(),
                 picture: picture.as_ref(),
                 clock,
@@ -650,57 +653,4 @@ fn picture_for(dir: Option<&std::path::Path>, name: Option<&str>) -> Option<back
             None
         }
     }
-}
-
-#[cfg(test)]
-mod card_tests;
-
-/// One output, as [`card_output`] weighs it.
-#[derive(Debug, Clone, Copy)]
-pub struct CardCandidate<'a> {
-    pub global: u32,
-    pub name: Option<&'a str>,
-    /// Its lock surface has been configured (it can draw).
-    pub configured: bool,
-    /// Its panel is on (`zwlr_output_power_v1`; true without it).
-    pub lit: bool,
-}
-
-/// The output that shows the card: the configured output named `start`
-/// (`--output NAME`), whichever output has the keyboard; else the one
-/// whose lock surface has the keyboard (`focus`); else the first
-/// configured one. Keys reach the field from any lock surface, so the
-/// card need not be where the keyboard is.
-///
-/// The rule runs over the outputs whose panel is on first, so the card
-/// never sits on a dark panel while another is lit: a named output that
-/// is off gives the card up until it comes back on. With every panel
-/// off, it runs over them all.
-pub fn card_output<'a>(
-    focus: Option<u32>,
-    start: Option<&str>,
-    outputs: impl Iterator<Item = CardCandidate<'a>> + Clone,
-) -> Option<u32> {
-    card_output_among(focus, start, outputs.clone().filter(|o| o.lit))
-        .or_else(|| card_output_among(focus, start, outputs))
-}
-
-/// [`card_output`]'s rule over `outputs`, lit or not.
-fn card_output_among<'a>(
-    focus: Option<u32>,
-    start: Option<&str>,
-    outputs: impl Iterator<Item = CardCandidate<'a>> + Clone,
-) -> Option<u32> {
-    let mut configured = outputs.clone().filter(|o| o.configured);
-    if let Some(start) = start
-        && let Some(named) = configured.clone().find(|o| o.name == Some(start))
-    {
-        return Some(named.global);
-    }
-    if let Some(focus) = focus
-        && outputs.clone().any(|o| o.global == focus)
-    {
-        return Some(focus);
-    }
-    configured.next().map(|o| o.global)
 }

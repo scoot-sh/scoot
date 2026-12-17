@@ -14,6 +14,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use scoot_rt::test_support::write_executable;
+use scootui::test_support::Reaper;
 use support::fake_greetd::{FakeGreetd, Pam};
 
 const BIN: &str = env!("CARGO_BIN_EXE_scootgreet");
@@ -58,6 +59,43 @@ fn replace(name: &'static str, body: &'static str) -> Break {
 struct Rig {
     dir: tempfile::TempDir,
     greetd: FakeGreetd,
+}
+
+/// Set, to the rig's directory, for everything a rig starts.
+const MARK: &str = "SCOOTGREET_TEST_RIG";
+
+/// Also when an assertion fails: a chain runs in process groups of its own,
+/// which no test runner stops, and a log writer waits at a FIFO for ever.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let mark = format!("{MARK}={}", self.dir.path().display());
+        // What is killed may just have started another.
+        for _ in 0..100 {
+            let left = marked(&mark);
+            if left.is_empty() {
+                return;
+            }
+            let _ = Command::new("kill")
+                .arg("-KILL")
+                .args(&left)
+                .stderr(Stdio::null())
+                .status();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// The live processes with `mark` in their environment.
+fn marked(mark: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let pid = entry.file_name().to_string_lossy().into_owned();
+        let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
+        if environ.split(|&b| b == 0).any(|var| var == mark.as_bytes()) && !gone(&pid) {
+            found.push(pid);
+        }
+    }
+    found
 }
 
 impl Rig {
@@ -138,6 +176,7 @@ impl Rig {
         Command::new("/bin/sh")
             .arg("-c")
             .arg(format!("exec {}", self.word("scootgreet-greeter")))
+            .env(MARK, self.dir.path())
             .env("GREETD_SOCK", self.greetd.path())
             .env("XDG_DATA_DIRS", self.path("share"))
             .stdin(Stdio::null())
@@ -192,6 +231,15 @@ fn gone(pid: &str) -> bool {
             .and_then(|rest| rest.chars().next()),
         None | Some('Z' | 'X')
     )
+}
+
+fn parent(pid: &str) -> String {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("it runs");
+    stat.rsplit(") ")
+        .next()
+        .and_then(|rest| rest.split(' ').nth(1))
+        .expect("a parent pid")
+        .to_owned()
 }
 
 fn stderr(output: &Output) -> String {
@@ -423,6 +471,7 @@ fn a_log_that_cannot_be_written_does_not_stop_the_text_login() {
         rig.install(SESSION, &log);
         let started = Instant::now();
         let mut chain = Command::new(rig.path("scootgreet-greeter"))
+            .env(MARK, rig.dir.path())
             .env("GREETD_SOCK", rig.greetd.path())
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
@@ -481,13 +530,7 @@ fn a_dead_supervisor_takes_cage_with_it() {
         let chain = rig.start();
         let cage = rig.pid("cage.pid");
         rig.pid("greeter.pid");
-        let stat = std::fs::read_to_string(format!("/proc/{cage}/stat")).expect("cage runs");
-        let supervisor = stat
-            .rsplit(") ")
-            .next()
-            .and_then(|rest| rest.split(' ').nth(1))
-            .expect("a parent pid")
-            .to_owned();
+        let supervisor = parent(&cage);
         let killed = Command::new("kill").args([signal, &supervisor]).status();
         assert!(killed.expect("kill runs").success());
         wait_for("cage to go", || gone(&cage));
@@ -496,6 +539,37 @@ fn a_dead_supervisor_takes_cage_with_it() {
         wait_for("the text login", || rig.calls() == one_text_login());
         let _ = Command::new("kill").arg(rig.pid("greeter.pid")).status();
         chain.wait_with_output().expect("exits");
+    }
+}
+
+/// It would otherwise run on beside the text login for ever: hung, it does
+/// not see that its display is gone either.
+#[test]
+fn a_hung_login_screen_goes_with_a_dead_supervisor() {
+    for signal in ["-KILL", "-TERM"] {
+        let rig = Rig::new();
+        stays(&rig);
+        rig.script(
+            "greeter",
+            &format!(
+                "echo $$ >{}; SCOOTGREET_TEST_HANG=1 exec {BIN} \"$@\"",
+                rig.word("greeter.pid")
+            ),
+        );
+        let chain = rig.start();
+        let greeter = rig.pid("greeter.pid");
+        wait_for("the login screen itself", || {
+            std::fs::read(format!("/proc/{greeter}/cmdline"))
+                .is_ok_and(|line| line.starts_with(BIN.as_bytes()))
+        });
+        // It asks to go with cage before it hangs.
+        std::thread::sleep(Duration::from_millis(200));
+        let supervisor = parent(&rig.pid("cage.pid"));
+        let killed = Command::new("kill").args([signal, &supervisor]).status();
+        assert!(killed.expect("kill runs").success());
+        wait_for("the login screen to go", || gone(&greeter));
+        chain.wait_with_output().expect("exits");
+        assert_eq!(rig.calls(), one_text_login());
     }
 }
 
@@ -528,8 +602,9 @@ fn nothing_starts_for_a_parent_that_is_gone() {
     let rig = Rig::new();
     rig.script("cage", &format!("echo started >{}", rig.word("started")));
     // Alive, and not the parent of what is started here.
-    let mut other = Command::new("sleep").arg("60").spawn().expect("sleeps");
-    let stranger = other.id().to_string();
+    let other = Command::new("sleep").arg("60").spawn().expect("sleeps");
+    let other = Reaper(other);
+    let stranger = other.0.id().to_string();
     let (cage, greeter) = (rig.path("cage"), rig.path("greeter"));
     let (cage, greeter) = (
         cage.to_str().expect("UTF-8"),
@@ -553,12 +628,21 @@ fn nothing_starts_for_a_parent_that_is_gone() {
             1,
             false,
         ),
-        (vec!["run-cage", &stranger, cage, greeter], 127, false),
+        (
+            vec!["run-cage", &stranger, cage, greeter, "/greet.toml"],
+            127,
+            false,
+        ),
         // And with the right one it does start.
-        (vec!["run-cage", &own, cage, greeter], 0, true),
+        (
+            vec!["run-cage", &own, cage, greeter, "/greet.toml"],
+            0,
+            true,
+        ),
     ] {
         let output = Command::new(BIN)
             .args(&args)
+            .env(MARK, rig.dir.path())
             .env("GREETD_SOCK", rig.greetd.path())
             .stdin(Stdio::null())
             .output()
@@ -576,8 +660,6 @@ fn nothing_starts_for_a_parent_that_is_gone() {
         noted.contains(&format!("process {stranger}, named by --parent")),
         "the log says why: {noted}"
     );
-    other.kill().expect("killed");
-    other.wait().expect("reaped");
 }
 
 #[test]

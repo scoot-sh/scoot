@@ -340,6 +340,22 @@ impl Entry {
         self.selected_all = false;
     }
 
+    /// [`Self::clear`], overwriting every byte the line ever held: for an
+    /// answer typed in plain sight that should still not stay in memory.
+    pub fn wipe(&mut self) {
+        self.zero();
+        self.clear();
+    }
+
+    /// Zeros over the whole buffer, what longer lines left behind
+    /// included: it is at its full capacity from the start, so this
+    /// allocates nothing. The bytes written.
+    pub(super) fn zero(&mut self) -> &[u8] {
+        self.text.resize(self.text.capacity(), 0);
+        scootbg_mem::wipe(&mut self.text);
+        &self.text
+    }
+
     /// Drop the selection, deleting the whole line when it was in
     /// force. True when there was a selection.
     fn clear_selected(&mut self) -> bool {

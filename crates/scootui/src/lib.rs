@@ -20,6 +20,8 @@
 //! flush, the gone check, the read after a poll), `control` (the control
 //! socket's server half: line framing, socket paths, the claim and the
 //! connection bounds, with the socket name a parameter of the app's),
+//! `auth-screen` (the lock screen's and the login screen's shared layout,
+//! backdrop, painting and surface),
 //! `keyboard` (the seat keyboard: keymap, modifiers, repeat, keysyms and
 //! UTF-8 into a caller-supplied buffer), `frost` (the frosted backdrop
 //! scootbg publishes, read, blurred and painted under a surface's fill,
@@ -99,6 +101,12 @@ pub mod popup;
 
 #[cfg(feature = "entry")]
 pub mod entry;
+
+#[cfg(feature = "auth-screen")]
+pub mod auth_screen;
+
+#[cfg(any(feature = "frost", feature = "auth-screen"))]
+mod blur;
 
 #[cfg(feature = "icons")]
 pub mod icon;

@@ -1,6 +1,6 @@
 [package]
 name = "scootgreet"
-description = "Greeter for greetd: the greetd client, its conversation and cancel discipline, a headless login (scootgreet login) for agents and VM tests, and the supervisor of the login screen with its text-login fallback"
+description = "Greeter for greetd: the greetd client, its conversation and cancel discipline, a headless login (scootgreet login) for agents and VM tests, the login screen, and its supervisor with the text-login fallback"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,13 +11,18 @@ publish = false
 scoot-rt.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# `SecretBuf` in locked, never-dumped pages, for the answers and the frame
-# built from them. Nothing that draws, yet.
-scootui = { path = "../scootui", default-features = false, features = ["locked-secret"] }
-# `startup-timeout` in `greet.toml`: the version every app pins, already in
+# The lock screen's design and parts (`auth-screen`), with `SecretBuf` in
+# locked, never-dumped pages for the answers and the frame built from them.
+# It brings libxkbcommon, the one C library past std's.
+scootui = { path = "../scootui", default-features = false, features = ["auth-screen"] }
+# `greet.toml`: the version every app pins, already in
 # the tree under scootui.
 toml = "1"
-rustix = { version = "1", default-features = false, features = ["std", "process", "event", "fs", "stdio"] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "event", "fs", "stdio", "net"] }
+# The login screen's Wayland objects, on the pure-Rust backend as in
+# scootlock: nothing links libwayland.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 # Scratch dirs in the session and fake-greetd tests: the version scootbar
 # and scootlaunch already carry (same lock entry, MIT OR Apache-2.0).
@@ -26,6 +31,16 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 # stand-in cage and greeter scripts.
 scoot-rt = { workspace = true, features = ["test-support"] }
 tempfile = "3"
+# The headless scoot and sway sessions the login screen is tested in. Never
+# in the shipped binary.
+scootui = { path = "../scootui", features = ["auth-screen", "test-support"] }
+base64.workspace = true
+# Compares screenshots without the clock, which changes by itself.
+png = "0.18"
+# A keyboard with a layout of its own for the login screen, as scootui's
+# keyboard test plugs one in: both already in the tree.
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+xkbcommon = { version = "0.9", default-features = false }
 
 [lints.rust]
 # One `#[allow(unsafe_code)]`: `src/fd.rs`, adopting `--answers-fd`.

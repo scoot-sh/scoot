@@ -64,7 +64,7 @@ pub const STILL_CHECKING: &str = "Still checking…";
 pub const FAILED: &str = "That password didn't work. Try again.";
 /// A failed attempt for a typed username: it never says which part was
 /// wrong.
-pub const FAILED_TYPED_NAME: &str = "That username and password didn't match. Try again.";
+pub const FAILED_TYPED_NAME: &str = "Wrong username or password. Try again.";
 /// The lockout's line once it is over.
 pub const LOCKOUT_OVER: &str = "You can try again now.";
 

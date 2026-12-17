@@ -58,6 +58,43 @@ use serde_json::Value;
 /// second, so this only bounds a wedge.
 pub const PATIENCE: Duration = Duration::from_secs(20);
 
+/// A layout and a text to type on it, every character of which it has a key
+/// for.
+pub struct TypedLayout {
+    pub layout: &'static str,
+    pub variant: &'static str,
+    pub text: &'static str,
+}
+
+/// The layouts everything that takes typing is tested with.
+pub const TYPED_LAYOUTS: &[TypedLayout] = &[
+    TypedLayout {
+        layout: "us",
+        variant: "",
+        text: "AbC xyz 123!?",
+    },
+    TypedLayout {
+        layout: "us",
+        variant: "intl",
+        text: "café",
+    },
+    TypedLayout {
+        layout: "de",
+        variant: "",
+        text: "yYzZß?",
+    },
+    TypedLayout {
+        layout: "fr",
+        variant: "",
+        text: "aqz&1",
+    },
+    TypedLayout {
+        layout: "us",
+        variant: "dvorak",
+        text: "oea.",
+    },
+];
+
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
@@ -259,6 +296,19 @@ impl Session {
         env: &[(&str, &str)],
         require: &str,
     ) -> Option<Self> {
+        Self::scoot_sized(app, tag, outputs, (1600, 1000), config, env, require)
+    }
+
+    /// [`Session::scoot_requiring_with_env`] with outputs of `size` pixels.
+    pub fn scoot_sized(
+        app: &Path,
+        tag: &str,
+        outputs: u32,
+        size: (u32, u32),
+        config: &str,
+        env: &[(&str, &str)],
+        require: &str,
+    ) -> Option<Self> {
         let Some(scoot) = scoot_bin(app) else {
             skip(
                 require,
@@ -277,7 +327,8 @@ impl Session {
         let mut compositor = Command::new(&scoot);
         compositor
             .args(["--headless", "--outputs", &outputs.to_string()])
-            .args(["--width", "1600", "--height", "1000"])
+            .args(["--width", &size.0.to_string()])
+            .args(["--height", &size.1.to_string()])
             .arg("--socket")
             .arg(scratch.socket("scoot.sock"))
             .arg("--config")

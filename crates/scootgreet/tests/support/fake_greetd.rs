@@ -47,6 +47,17 @@ pub enum Pam {
     /// A refusal with nothing asked (`auth requisite pam_deny.so`, a
     /// `pam_faillock preauth` lockout): the attempt fails at this step.
     Deny,
+    /// PAM is busy this long (a fingerprint reader waited for, a slow
+    /// check): no answer comes in the meantime.
+    Pause(Duration),
+    /// PAM says nothing more until [`FakeGreetd::release`].
+    Hold,
+    /// An `info` message, again and again.
+    Chatter(&'static str),
+    /// greetd drops the connection here, once.
+    HangUp,
+    /// greetd drops the connection here in every attempt.
+    HangUpAlways,
 }
 
 /// What PAM says when an answer is wrong, as greetd words it
@@ -86,6 +97,14 @@ struct Context {
     /// Answer the next request of this type with a length header over any
     /// sane cap, then stop reading (a hostile or broken server).
     oversize_after: Option<&'static str>,
+    /// How long the response being made takes.
+    pause: Duration,
+    /// The response being made waits for a release.
+    hold: bool,
+    released: bool,
+    hang_up: bool,
+    /// It has hung up once.
+    hung_up: bool,
 }
 
 pub struct FakeGreetd {
@@ -174,13 +193,18 @@ impl FakeGreetd {
             .collect()
     }
 
+    /// Lets PAM go on from a [`Pam::Hold`].
+    pub fn release(&self) {
+        self.lock().released = true;
+    }
+
     pub fn connections(&self) -> usize {
         self.lock().connections
     }
 
-    /// Waits until `done` holds, or fails the test after 10 s.
+    /// Waits until `done` holds, or fails the test after half a minute.
     pub fn wait_for(&self, what: &str, done: impl Fn(&FakeGreetd) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while !done(self) {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             thread::sleep(Duration::from_millis(10));
@@ -206,17 +230,29 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
                 return;
             }
         };
-        let response = {
+        let (response, pause, hold, hang_up) = {
             let mut context = lock();
             context.requests.push(request.clone());
             let response = handle(&mut context, &request);
+            (
+                response,
+                std::mem::take(&mut context.pause),
+                std::mem::take(&mut context.hold),
+                std::mem::take(&mut context.hang_up),
+            )
+        };
+        thread::sleep(pause);
+        while hold && !std::mem::take(&mut lock().released) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        if hang_up {
+            return;
+        }
+        let hostile = {
+            let mut context = lock();
             if let Some(response) = &response {
                 context.responses.push(response.clone());
             }
-            response
-        };
-        let hostile = {
-            let mut context = lock();
             let hit = context.oversize_after.is_some()
                 && request["type"].as_str() == context.oversize_after;
             if hit {
@@ -284,8 +320,11 @@ fn handle(context: &mut Context, request: &Value) -> Option<Value> {
             };
             let passed = match asked {
                 Pam::Secret(_, want) | Pam::Visible(_, want) => response.as_deref() == Some(want),
-                Pam::Info(_) | Pam::Error(_) => true,
+                Pam::Info(_) | Pam::Error(_) | Pam::Chatter(_) => true,
                 Pam::Deny => false,
+                Pam::Pause(_) | Pam::Hold | Pam::HangUp | Pam::HangUpAlways => {
+                    unreachable!("never asked")
+                }
             };
             if !passed {
                 session.failed = Some(AUTH_ERR.to_owned());
@@ -333,6 +372,16 @@ fn question(context: &mut Context) -> Value {
     if let Some(failed) = &session.failed {
         return error("auth_error", failed);
     }
+    while let Some(step) = session.steps.front() {
+        match step {
+            Pam::Pause(time) => context.pause += *time,
+            Pam::Hold => context.hold = true,
+            Pam::HangUpAlways => context.hang_up = true,
+            Pam::HangUp => context.hang_up = !std::mem::replace(&mut context.hung_up, true),
+            _ => break,
+        }
+        session.steps.pop_front();
+    }
     match session.steps.pop_front() {
         None => json!({"type": "success"}),
         Some(Pam::Deny) => {
@@ -345,7 +394,13 @@ fn question(context: &mut Context) -> Value {
                 Pam::Visible(text, _) => ("visible", *text),
                 Pam::Info(text) => ("info", *text),
                 Pam::Error(text) => ("error", *text),
-                Pam::Deny => unreachable!("handled above"),
+                Pam::Chatter(text) => {
+                    session.steps.push_front(step.clone());
+                    ("info", *text)
+                }
+                Pam::Deny | Pam::Pause(_) | Pam::Hold | Pam::HangUp | Pam::HangUpAlways => {
+                    unreachable!("handled above")
+                }
             };
             session.asked = Some(step);
             json!({"type": "auth_message", "auth_message_type": kind, "auth_message": text})

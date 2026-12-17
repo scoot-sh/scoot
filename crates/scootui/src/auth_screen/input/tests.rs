@@ -1,6 +1,6 @@
 use std::os::fd::OwnedFd;
 
-use scootui::entry::PasswordEntry;
+use crate::entry::PasswordEntry;
 use wayland_client::WEnum;
 use wayland_client::protocol::wl_keyboard::{self, Event, KeyState as WireState, KeymapFormat};
 
@@ -43,7 +43,7 @@ fn ctrl_u_clears_and_wipes() {
     entry.move_left();
     assert_eq!(
         apply_key(u32::from(b'u'), false, true, "\x15", &mut entry, true),
-        KeyAction::Cancel
+        KeyAction::Cleared
     );
     assert!(entry.is_empty());
     // Forgotten, not dropped: the entry's own drop would wipe the buffer
@@ -75,15 +75,19 @@ fn typing_edits_and_control_keys_do_not_type() {
         apply_key(u32::from(b'x'), false, true, "\x18", &mut entry, true),
         KeyAction::Ignored
     );
-    // Function keys, Tab and unknown keysyms type nothing.
+    // Function keys and unknown keysyms type nothing.
     assert_eq!(
         apply_key(0xffbe, false, false, "", &mut entry, true),
         KeyAction::Ignored
     );
-    assert_eq!(
-        apply_key(0xff09, false, false, "\t", &mut entry, true),
-        KeyAction::Ignored
-    );
+    // Tab types nothing either: it moves, once however long it is held.
+    for (key, action) in [(0xff09, KeyAction::Next), (0xfe20, KeyAction::Previous)] {
+        assert_eq!(apply_key(key, false, false, "\t", &mut entry, true), action);
+        assert_eq!(
+            apply_key(key, true, false, "\t", &mut entry, true),
+            KeyAction::Ignored
+        );
+    }
     assert_eq!(entry.secret_bytes(), b"a");
 }
 
@@ -153,7 +157,7 @@ fn key(code: u32, pressed: bool) -> Event {
 
 #[test]
 fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
-    let mut input = Input::new("C".into());
+    let mut input = Input::new("test", "C".into());
     let mut buf = [0u8; 64];
     let mut entry = PasswordEntry::new(&mut buf[..]);
     let text = us_de();
@@ -228,7 +232,7 @@ fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
     );
     assert_eq!(
         input.on_event(key(22, true), &mut entry, true),
-        KeyAction::Cancel
+        KeyAction::Cleared
     );
     assert!(entry.is_empty());
     let _ = wl_keyboard::KeyState::Released;
@@ -236,7 +240,7 @@ fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
 
 #[test]
 fn a_single_layout_shows_no_chip() {
-    let mut input = Input::new("C".into());
+    let mut input = Input::new("test", "C".into());
     let mut buf = [0u8; 8];
     let mut entry = PasswordEntry::new(&mut buf[..]);
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
@@ -256,8 +260,36 @@ fn a_single_layout_shows_no_chip() {
 }
 
 #[test]
+fn layouts_without_a_name_type_and_show_no_chip() {
+    // What wtype and some remote desktops send.
+    let unnamed: String = us_de()
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("name["))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(unnamed, us_de());
+    let mut input = Input::new("test", "C".into());
+    let mut buf = [0u8; 8];
+    let mut entry = PasswordEntry::new(&mut buf[..]);
+    input.on_event(
+        Event::Keymap {
+            format: WEnum::Value(KeymapFormat::XkbV1),
+            fd: keymap_fd(&unnamed),
+            size: unnamed.len() as u32 + 1,
+        },
+        &mut entry,
+        true,
+    );
+    assert_eq!(input.layouts.len(), 2);
+    assert_eq!(input.layout_name(), None);
+    input.seat.enter();
+    input.on_event(key(30, true), &mut entry, true);
+    assert_eq!(entry.secret_bytes(), b"a");
+}
+
+#[test]
 fn a_garbage_keymap_keeps_the_seat_usable() {
-    let mut input = Input::new("C".into());
+    let mut input = Input::new("test", "C".into());
     let mut buf = [0u8; 8];
     let mut entry = PasswordEntry::new(&mut buf[..]);
     input.on_event(

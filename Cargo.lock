@@ -1132,6 +1132,8 @@ dependencies = [
 name = "scootgreet"
 version = "0.8.1"
 dependencies = [
+ "base64",
+ "png",
  "rustix 1.1.6",
  "scoot-rt",
  "scootui",
@@ -1139,6 +1141,10 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "xkbcommon",
 ]
 
 [[package]]
@@ -1178,14 +1184,10 @@ dependencies = [
  "scootbg-mem",
  "scootui",
  "serde_json",
- "toml",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
  "wayland-server",
- "xkbcommon",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -1226,12 +1228,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "ttf-parser",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "xkbcommon",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

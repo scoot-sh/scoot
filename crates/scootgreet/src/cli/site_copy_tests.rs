@@ -15,8 +15,8 @@ fn argv(words: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn its_command_words_are_login_and_session() {
-    for word in ["login", "session"] {
+fn its_command_words_are_login_session_and_greet() {
+    for word in ["login", "session", "greet"] {
         assert!(!matches!(parse(&argv(&[word])), Err(Error::UnknownCommand)));
     }
     assert!(matches!(
@@ -27,7 +27,10 @@ fn its_command_words_are_login_and_session() {
 
 #[test]
 fn help_text_matches_its_site_copy() {
-    let text = format!("@@ commands: scootgreet: login session\n{}", super::HELP);
+    let text = format!(
+        "@@ commands: scootgreet: login session greet\n{}",
+        super::HELP
+    );
     let path = "site/cli-help/scootgreet.txt";
     let full = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")

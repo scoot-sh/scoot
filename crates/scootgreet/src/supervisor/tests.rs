@@ -18,8 +18,51 @@ fn run(script: &str, limits: &Limits) -> (Result<(), Failure>, Duration) {
         .process_group(0)
         .spawn()
         .expect("spawns");
+    let group = Group(Pid::from_child(&child));
     let started = Instant::now();
-    (supervise(child, signs, limits), started.elapsed())
+    let got = supervise(child, signs, limits);
+    let took = started.elapsed();
+    group.wait_gone(script);
+    (got, took)
+}
+
+/// The processes of one login screen, killed when the test is over, also by
+/// a failed assertion. A script that could run for ever ends by itself when
+/// the test is killed: nothing else would stop a group of its own.
+struct Group(Pid);
+
+impl Group {
+    /// How many are alive. A zombie is not: it waits for whoever adopted it.
+    fn left(&self) -> usize {
+        let group = self.0.as_raw_nonzero().to_string();
+        let entries = std::fs::read_dir("/proc").expect("/proc");
+        entries
+            .flatten()
+            .filter_map(|entry| std::fs::read_to_string(entry.path().join("stat")).ok())
+            .filter(|stat| {
+                let mut fields = stat.rsplit(") ").next().unwrap_or_default().split(' ');
+                let state = fields.next();
+                !matches!(state, Some("Z" | "X")) && fields.nth(1) == Some(&group)
+            })
+            .count()
+    }
+
+    fn wait_gone(&self, script: &str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.left() > 0 {
+            assert!(Instant::now() < until, "still running: {script}");
+            std::thread::sleep(10 * MS);
+        }
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        // The id is the group's for as long as one of it is left.
+        if self.left() > 0 {
+            let _ = kill_process_group(self.0, Signal::KILL);
+        }
+    }
 }
 
 /// Long enough that only the limit a test shortens can trip.
@@ -108,10 +151,19 @@ fn silence_after_the_first_frame_ends_it_and_signs_of_life_do_not() {
 
 #[test]
 fn a_greeter_that_never_stops_writing_does_not_hold_the_watch() {
-    let (got, _) = run(
-        "(while :; do printf .................... ; done >&0 2>/dev/null) & sleep 1; exit 7",
-        &limits(),
+    // By a descriptor of its own: a job in the background has no stdin. Its
+    // first failed write ends it, which is when nobody reads any more.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let wrote = dir.path().join("wrote");
+    let script = format!(
+        "exec 3>&0
+(n=0; while printf .................... >&3; do n=$((n+1)); [ $n -ne 20000 ] || : >{0}; done) 2>/dev/null &
+i=0; while [ ! -e {0} ] && kill -0 $! && [ $i -lt 200 ]; do sleep 0.1; i=$((i+1)); done; exit 7",
+        wrote.display()
     );
+    let (got, _) = run(&script, &limits());
+    // Several times what a pipe holds, so the watch was reading all along.
+    assert!(wrote.exists(), "the pipe was never flooded");
     assert_eq!(
         got.expect_err("no login").to_string(),
         "the login screen exited with status 7"

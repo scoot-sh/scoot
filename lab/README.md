@@ -143,8 +143,9 @@ update the pin in `nix/design-lab.nix`.
   aspirational mode only). Geometry follows the Rust sources
   (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
-  **Greeter** surface replaces the desktop with scootgreet's login screen,
-  a lab-only mock (`gap:greeter`; see [LOOKS.md](LOOKS.md#the-greeter)).
+  **Greeter** surface replaces the desktop with scootgreet's login screen:
+  in scoot-native mode the one that ships, in lab mode a fuller design
+  (`gap:greeter`; see [LOOKS.md](LOOKS.md#the-greeter)).
   [LOOKS.md](LOOKS.md) describes each surface's design.
 - **The auth kit** (the **Auth kit** surface): the lock screen's and
   greeter's components ([`src/scene/auth/`](src/scene/auth/), from the
@@ -279,7 +280,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
   | `lab.setCenter({ open?, variant?, ... })` | the notification center mock: its direction (see [LOOKS.md](LOOKS.md#notifications)), do-not-disturb, collapsed apps, focus, the pointer on an entry, the empty state, `icons` (the sample Power group's app icon on its tile) |
-  | `lab.setGreeter({ open?, variant?, scenario?, ... })` | the login greeter mock (lab-only; see [LOOKS.md](LOOKS.md#the-greeter)): its direction, scenario, users, session, power confirm, lockout and PAM messages. A bad key changes nothing. Returns the settings and what they show (`view`) |
+  | `lab.setGreeter({ open?, variant?, scenario?, ... })` | the login screen (see [LOOKS.md](LOOKS.md#the-greeter); in scoot-native mode only the scenario, Caps Lock, lockout and PAM messages show): its direction, scenario, users, session, power confirm, lockout and PAM messages. A bad key changes nothing. Returns the settings and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
   | `lab.setLock({ open?, variant?, state?, ... })` | the lock screen mock (scootlock; `gap:lock-subject-side` and `gap:lock-directions` aspirational only; see [LOOKS.md](LOOKS.md#lock-screen)): its direction, the field's state, caps lock, layout, a PAM message, the user's display name, login and whether they have a picture, the focused or another output; refused input changes nothing |
   | `lab.setPicker({ open?, query?, focus?, wallpaper? })`, `lab.pickerAction(action)`, `lab.picker()` | the look picker, the twin of `scootlaunch --looks` (see [LOOKS.md](LOOKS.md#the-look-picker)): open, filter and focus it, press a key, read its state with every column's and row's rect. `geometry.ts` and `inks.ts` are ports of `geometry.rs` and `inks.rs`, pinned by `tests/picker.test.ts`; `scripts/picker-shots.mjs` takes screenshots and measures contrast |
@@ -1051,8 +1052,9 @@ src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (ter
                editor, btop, browser, files, music, chat; covers/ the music
                player's credited record photos), bar/, Launcher,
                NotifyStack, Osd, Lock, Badges (+ badges.ts: where each gap
-               badge sits and what it names, pure), greet/ (the greeter mock:
-               Greeter and GreetForm, composing auth/'s components; direction.ts:
+               badge sits and what it names, pure), greet/ (the greeter:
+               login.ts, the screen that ships, drawn by lock/'s LockScreen, pure;
+               Greeter and GreetForm, the fuller design; direction.ts:
                the direction it draws, which the badges read too, pure);
                layout.ts and motion.ts (pure);
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)

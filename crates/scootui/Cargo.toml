@@ -63,6 +63,19 @@ frost = ["control", "rustix/process"]
 # dependency). Implied by no other feature: an app that does not type
 # pays nothing for it, and in particular links no new library.
 keyboard = ["wayland", "dep:xkbcommon", "rustix/time"]
+# The full-screen password screen scootlock and scootgreet share: layout,
+# backdrop, painting, look fragment, keys and one output's surface. The
+# decoders are the versions scootbg reads wallpapers with, `toml` the one
+# every app pins: no new package.
+auth-screen = [
+  "locked-secret",
+  "surfaces",
+  "keyboard",
+  "dep:png",
+  "dep:toml",
+  "dep:zune-jpeg",
+  "dep:zune-core",
+]
 # The headless-compositor harness the apps' integration tests share (the
 # scoot and sway sessions, the screenshot readers). Test support only:
 # never enabled in a shipped binary.
@@ -93,6 +106,9 @@ ab_glyph = "0.2"
 ttf-parser = { version = "0.25", default-features = false }
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 png = { version = "0.18", optional = true }
+zune-jpeg = { version = "0.5", optional = true }
+zune-core = { version = "0.5", optional = true }
+toml = { version = "1", optional = true }
 # The Wayland connection and its errors, for `wayland` (and through it
 # `test-support`), and for the `surfaces` glue: plain `wayland-client` on
 # its pure-Rust backend, as scootbar, so nothing links libwayland.

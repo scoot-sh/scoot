@@ -1,5 +1,6 @@
 //! Which session `start_session` starts: a `wayland-sessions` desktop entry
-//! found by id (`--session NAME`, default `scoot`) under
+//! found by id (`--session NAME` or the login screen's `session` setting,
+//! default `scoot`) under
 //! `$XDG_DATA_DIRS` (default `/usr/local/share:/usr/share`), the first
 //! directory holding `wayland-sessions/NAME.desktop` winning.
 //!
@@ -98,6 +99,46 @@ pub fn find(name: &str, data_dirs: Option<&OsStr>) -> Result<Session, Error> {
         }
     }
     Err(Error::NotFound(searched))
+}
+
+/// The session the login screen starts: `wanted` when it can be used, else
+/// [`DEFAULT`], else the first by name that can. The note says why it is not
+/// the one that was wanted. An error is [`DEFAULT`]'s: no session is usable.
+pub fn choose(
+    wanted: Option<&str>,
+    data_dirs: Option<&OsStr>,
+) -> Result<(Session, Option<String>), Error> {
+    let note = match wanted.map(|name| (name, find(name, data_dirs))) {
+        None => None,
+        Some((_, Ok(session))) => return Ok((session, None)),
+        Some((name, Err(error))) => Some(format!("session \"{name}\": {error}")),
+    };
+    let missing = match find(DEFAULT, data_dirs) {
+        Ok(session) => return Ok((session, note)),
+        Err(error) => error,
+    };
+    installed(data_dirs)
+        .iter()
+        .find_map(|name| find(name, data_dirs).ok())
+        .map(|session| (session, note))
+        .ok_or(missing)
+}
+
+/// The names of the session files there are, sorted.
+fn installed(data_dirs: Option<&OsStr>) -> Vec<String> {
+    let mut names: Vec<String> = search_dirs(data_dirs)
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir.join("wayland-sessions")).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            Some(name.strip_suffix(".desktop")?.to_owned())
+        })
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 fn load(name: &str, path: PathBuf, file: File) -> Result<Session, Error> {

@@ -1,8 +1,8 @@
 //! The greetd conversation as a pure state machine: responses in, the next
 //! step out. No I/O and no clock of its own (the caller passes `now`), so
 //! every order of responses, and the retry delay, is testable without a
-//! socket or a sleep. The headless `scootgreet login` drives it today; the
-//! graphical greeter drives the same machine later.
+//! socket or a sleep. The headless `scootgreet login` and the login screen
+//! (`screen::flow`) drive the same machine.
 //!
 //! **The cancel discipline.** greetd 0.10.3 keeps a session under
 //! configuration until someone cancels it: an EOF on the greeter's
@@ -60,6 +60,11 @@ mod tests;
 pub const RETRY_BASE: Duration = Duration::from_secs(1);
 /// The longest retry delay.
 pub const RETRY_CAP: Duration = Duration::from_secs(16);
+
+/// The most messages PAM may send without asking anything. Real stacks send
+/// a handful (`pam_fprintd` two or three for each of its three tries); a
+/// module that never stops would otherwise keep both ends busy for ever.
+pub const MAX_NOTICES: u32 = 100;
 
 /// How long to wait before the next attempt after `failures` consecutive
 /// `auth_error`s: 0 for none, then 1 s, 2 s, 4 s, 8 s and 16 s from then on.
@@ -205,6 +210,8 @@ pub struct Conversation {
     max_attempts: u32,
     /// Whether the current attempt has sent an answer to a prompt.
     answered: bool,
+    /// Messages since the attempt began or a prompt was answered.
+    notices: u32,
     /// Set when an attempt was refused before any answer: nothing the
     /// caller can send will change the next one.
     unanswerable: bool,
@@ -227,6 +234,7 @@ impl Conversation {
             attempts: 0,
             max_attempts: max_attempts.max(1),
             answered: false,
+            notices: 0,
             unanswerable: false,
             answers_exhausted: false,
             retry_at: None,
@@ -256,6 +264,7 @@ impl Conversation {
         }
         self.attempts = self.attempts.saturating_add(1);
         self.answered = false;
+        self.notices = 0;
         self.state = State::Cancelling(AfterCancel::Create);
         Next::Send(Request::CancelSession)
     }
@@ -266,6 +275,7 @@ impl Conversation {
             return self.misuse("answer_sent without a prompt");
         }
         self.answered = true;
+        self.notices = 0;
         self.state = State::Authenticating;
         Next::Await
     }
@@ -353,12 +363,17 @@ impl Conversation {
                         prompt: auth_message,
                     }
                 }
+                MessageKind::Info | MessageKind::Error if self.notices >= MAX_NOTICES => {
+                    self.cancel_then_fail(Failed::Protocol("PAM sends messages without end"), "")
+                }
                 // Lockout wording exists only for a tracked account: answer
                 // it, never show it.
                 MessageKind::Info | MessageKind::Error if is_lockout_message(auth_message) => {
+                    self.notices += 1;
                     Next::Send(Request::Acknowledge)
                 }
                 MessageKind::Info | MessageKind::Error => {
+                    self.notices += 1;
                     self.state = State::Noticing;
                     Next::Notice {
                         error: *auth_message_type == MessageKind::Error,
@@ -440,6 +455,25 @@ impl Conversation {
                 })
             }
         }
+    }
+
+    /// Makes the conversation ready for [`Conversation::begin`] again, for
+    /// `username` (the same one or another): after a failure, after the
+    /// connection broke, or when someone else wants to log in. `begin`
+    /// cancels first, so whatever greetd still has configured goes. The
+    /// refusals so far and the wait after them stay: another name is no way
+    /// around the wait. Does nothing once a session is scheduled.
+    pub fn restart(&mut self, username: &str) {
+        if self.state == State::Started {
+            return;
+        }
+        self.login.username.clear();
+        self.login.username.push_str(username);
+        self.state = State::Idle;
+        self.attempts = 0;
+        self.answered = false;
+        self.unanswerable = false;
+        self.answers_exhausted = false;
     }
 
     fn cancel_then_fail(&mut self, failed: Failed, description: &str) -> Next<'_> {

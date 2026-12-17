@@ -221,8 +221,9 @@ pub struct FieldView<'a> {
     pub layout_switch: Option<&'a str>,
     /// PAM's prompt as `bound_text::prompt_label_into` leaves it
     /// ("Password", "Verification code"; empty for the plain one): the
-    /// placeholder ("Password" when empty, "Locked" in a lockout), and a
-    /// label above the field when it asks for anything but the password.
+    /// placeholder (when empty "Password", or "Locked" in a lockout), and a
+    /// label above the field when it asks for anything but the username or
+    /// the password.
     pub prompt: &'a str,
     /// Milliseconds since the field entered `state`: the spinner's delay
     /// and turn, and the failure shake.
@@ -243,20 +244,25 @@ pub struct FieldView<'a> {
 impl FieldView<'_> {
     /// What the empty field says.
     pub(super) fn placeholder(&self) -> &str {
-        if self.state == PasswordFieldState::Lockout {
-            "Locked"
-        } else if self.prompt.is_empty() {
-            "Password"
+        if self.prompt.is_empty() {
+            if self.state == PasswordFieldState::Lockout {
+                "Locked"
+            } else {
+                "Password"
+            }
         } else {
             self.prompt
         }
     }
 
-    /// The prompt when it names something other than the password: the
-    /// label above the field, whatever the state.
-    pub(super) fn label_text(&self) -> Option<&str> {
-        (!self.prompt.is_empty() && !self.prompt.eq_ignore_ascii_case("password"))
-            .then_some(self.prompt)
+    /// The prompt when it asks for something a sign-in does not always ask
+    /// for: the label above the field, whatever the state.
+    pub fn label_text(&self) -> Option<&str> {
+        let usual = ["", "password", "username"];
+        (!usual
+            .iter()
+            .any(|usual| self.prompt.eq_ignore_ascii_case(usual)))
+        .then_some(self.prompt)
     }
 }
 

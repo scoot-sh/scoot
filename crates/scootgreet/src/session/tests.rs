@@ -203,3 +203,32 @@ fn an_oversized_file_is_refused() {
         Err(Error::Invalid(_, _))
     ));
 }
+
+#[test]
+fn the_login_screen_takes_the_wanted_session_then_scoot_then_any() {
+    let dir = tempfile::tempdir().unwrap();
+    let sessions = dir.path().join("wayland-sessions");
+    fs::create_dir(&sessions).unwrap();
+    let put = |name: &str, exec: &str| {
+        fs::write(
+            sessions.join(format!("{name}.desktop")),
+            format!("[Desktop Entry]\nExec={exec}\n"),
+        )
+        .unwrap();
+    };
+    let dirs = OsString::from(dir.path());
+    let chosen = |wanted: Option<&str>| {
+        choose(wanted, Some(&dirs)).map(|(session, note)| (session.cmd[0].clone(), note.is_some()))
+    };
+    assert!(chosen(None).is_err() && chosen(Some("sway")).is_err());
+    put("aaa-broken", "bad %U");
+    assert!(chosen(None).is_err(), "nothing usable");
+    put("sway", "sway");
+    assert_eq!(chosen(None).unwrap(), ("sway".into(), false));
+    put("scoot", "scoot-session");
+    assert_eq!(chosen(None).unwrap(), ("scoot-session".into(), false));
+    assert_eq!(chosen(Some("sway")).unwrap(), ("sway".into(), false));
+    for bad in ["gone", "aaa-broken", "../x"] {
+        assert_eq!(chosen(Some(bad)).unwrap(), ("scoot-session".into(), true));
+    }
+}

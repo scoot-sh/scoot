@@ -3,7 +3,7 @@
 //! `background` laid over the picture, a horizontal gradient for the
 //! editorial layout, flat for hero), the contrast solver that raises it
 //! where a busy picture would swallow the text, and the accent glow behind
-//! the clock. Every number is the auth kit's (`scootui::surface::auth`,
+//! the clock. Every number is the auth kit's (`crate::surface::auth`,
 //! twin of the lab's `lab/src/tokens/auth.ts`), so the lock screen and the
 //! greeter share one backdrop.
 //!
@@ -21,13 +21,13 @@
 //!
 //! Pure over pixels: every function takes the scene as bytes.
 
-use scootui::color::Color;
-use scootui::surface::auth::{
+use crate::color::Color;
+use crate::surface::auth::{
     self, GLOW_DARK, GLOW_LIGHT, SCRIM_CAP, SCRIM_DARK, SCRIM_HIGH_CONTRAST, SCRIM_LIGHT,
     SCRIM_STEP, Scrim,
 };
 
-use crate::layout::{Glow, Layout, Rect, Side};
+use super::layout::{Glow, Layout, Rect, Side};
 
 #[cfg(test)]
 mod tests;

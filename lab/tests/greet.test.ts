@@ -77,6 +77,8 @@ describe("the field's canonical states (shared with the lock screen)", () => {
       otp: ["typing", true, "Verification code"],
       // expired: the same field with another prompt, plus an info line.
       expired: ["typing", false, "Retype new password"],
+      // fingerprint: closed, nothing typed is read.
+      fingerprint: ["disabled", false, "Password"],
     }
     for (const scenario of GREET_SCENARIOS) {
       const f = prompt(greetView(at({ scenario, users: "list" })))
@@ -104,7 +106,7 @@ describe("what each scenario shows", () => {
         for (const t of [...v.hints, ...v.messages.map((m) => m.text)]) expect(t, `${users}/${scenario}`).not.toMatch(/\berror\b|invalid|!/i)
       }
     expect(greetView(at({ scenario: "failed", users: "list" })).messages).toEqual([{ kind: "error", text: "That password didn't work. Try again." }])
-    expect(greetView(at({ scenario: "failed" })).messages[0]!.text).toBe("That username and password didn't match. Try again.")
+    expect(greetView(at({ scenario: "failed" })).messages[0]!.text).toBe("Wrong username or password. Try again.")
     expect(greetView(at({ scenario: "info" })).messages).toEqual([{ kind: "info", text: GREET_SAMPLE.info }])
     const exp = greetView(at({ scenario: "expired", users: "list" }))
     expect(exp.messages).toEqual([{ kind: "info", text: GREET_SAMPLE.expired }])
@@ -117,9 +119,9 @@ describe("what each scenario shows", () => {
 
   it("decides typed or picked by how the user was chosen, never by the list's size", () => {
     const failed = (users: "typed" | "list", user: string) => greetView(at({ scenario: "failed", users, user })).messages[0]!.text
-    expect(failed("typed", "alex")).toBe("That username and password didn't match. Try again.")
+    expect(failed("typed", "alex")).toBe("Wrong username or password. Try again.")
     // Other… out of a list is a typed name: not known to exist.
-    expect(failed("list", OTHER_USER)).toBe("That username and password didn't match. Try again.")
+    expect(failed("list", OTHER_USER)).toBe("Wrong username or password. Try again.")
     for (const u of GREET_SAMPLE.users) expect(failed("list", u.name), u.name).toBe("That password didn't work. Try again.")
     expect(greetView(at({ users: "typed" })).typed).toBe(true)
     expect(greetView(at({ users: "list", user: OTHER_USER })).typed).toBe(true)

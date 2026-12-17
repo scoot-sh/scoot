@@ -1,6 +1,6 @@
 //! The command line: `scootgreet login --user USER [--session NAME]
-//! [--answers-fd N] [--max-attempts N]`, `scootgreet session`
-//! (`session_args`), plus `--help` and `--version`.
+//! [--answers-fd N] [--max-attempts N]`, `scootgreet session` and
+//! `scootgreet greet` (`session_args`), plus `--help` and `--version`.
 //! Arguments arrive as `OsString`s; one that is not UTF-8 is a usage error
 //! (never echoed), not a panic.
 //!
@@ -20,7 +20,7 @@ mod site_copy_tests;
 #[cfg(test)]
 mod tests;
 
-pub use session_args::{CAGE_STAGE, SessionArgs, StageArgs};
+pub use session_args::{CAGE_STAGE, GREET, GreetArgs, SessionArgs, StageArgs};
 
 pub const HELP: &str = "\
 scootgreet: a greeter for greetd
@@ -30,6 +30,7 @@ Usage:
                    [--max-attempts N]
   scootgreet session [--cage PATH] [--greeter PATH] [--config FILE]
                      [--log FILE] [--parent PID]
+  scootgreet greet [--config FILE]
   scootgreet --help | --version
 
 login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
@@ -44,8 +45,13 @@ session Run the graphical login screen under cage and watch it. When it
         does not start, stops answering or exits without a login, stop
         it, say why on the console and in the log, and exit non-zero.
         The scootgreet-greeter script runs this, and a text login after
-        any failure: set that script as greetd's command, not this. The
-        login screen itself is not built yet.
+        any failure: set that script as greetd's command, not this.
+
+greet   The login screen itself, a full-screen window on every output of
+        the compositor it is started in. session runs it; started by
+        hand it needs $GREETD_SOCK and $WAYLAND_DISPLAY, and shows how
+        a setting looks. A setting it cannot use keeps its default and
+        is named on the screen and in the log.
 
 Options for login:
   --user USER        the account to log in (required)
@@ -58,12 +64,15 @@ Options for login:
 Options for session (every PATH and FILE is absolute):
   --cage PATH        the cage program (default: /usr/bin/cage)
   --greeter PATH     the login screen (default: this program)
-  --config FILE      where startup-timeout, in seconds, is read from
+  --config FILE      the settings, startup-timeout among them
                      (default: /etc/scoot/greet.toml)
   --log FILE         where each failure is noted
                      (default: /var/lib/scootgreet/fallback.log)
   --parent PID       do nothing unless PID started this; the script's own
                      pid, so that no login screen outlives it
+
+Options for greet:
+  --config FILE      the settings (default: /etc/scoot/greet.toml)
 
   -h, --help         this text
   -V, --version      the version
@@ -81,6 +90,11 @@ Exit status of session:
   1  the login screen failed; a text login should follow
   2  a usage error
 
+Exit status of greet:
+  0  greetd accepted a session; it starts when scootgreet exits
+  1  the screen ended without a login
+  2  a usage or setup error: no compositor, no greetd, no session
+
 Docs: https://www.scoot.sh/scootgreet/login/
 ";
 
@@ -90,6 +104,7 @@ pub enum Command {
     Version,
     Login(LoginArgs),
     Session(SessionArgs),
+    Greet(GreetArgs),
     /// What `session` starts as its child; not for people (`StageArgs`).
     CageStage(StageArgs),
 }
@@ -118,7 +133,9 @@ pub enum Error {
     UnknownFlag(String),
     /// A flag `session` does not take.
     UnknownSessionFlag(String),
-    /// A `session` path that is not absolute.
+    /// A flag `greet` does not take.
+    UnknownGreetFlag(String),
+    /// A `session` or `greet` path that is not absolute.
     NotAbsolute(&'static str),
     /// A `--parent` that is not a pid.
     BadParent,
@@ -141,7 +158,10 @@ impl fmt::Display for Error {
         match self {
             Self::NoCommand => write!(f, "no command; try `scootgreet --help`"),
             Self::UnknownCommand => {
-                write!(f, "unknown command; the commands are `login` and `session`")
+                write!(
+                    f,
+                    "unknown command; the commands are `login`, `session` and `greet`"
+                )
             }
             Self::Positional => write!(
                 f,
@@ -153,6 +173,9 @@ impl fmt::Display for Error {
                 "unknown flag `{flag}`; session takes --cage, --greeter, --config, --log and \
                  --parent"
             ),
+            Self::UnknownGreetFlag(flag) => {
+                write!(f, "unknown flag `{flag}`; greet takes --config")
+            }
             Self::BadParent => write!(f, "--parent needs a process id"),
             Self::NotAbsolute(flag) => write!(f, "{flag} needs an absolute path"),
             Self::UnknownFlag(flag) => write!(
@@ -206,6 +229,7 @@ pub fn parse(argv: &[String]) -> Result<Command, Error> {
         Some("-V" | "--version") => return Ok(Command::Version),
         Some("login") => {}
         Some("session") => return session_args::parse(args),
+        Some(GREET) => return session_args::parse_greet(args),
         Some(CAGE_STAGE) => return session_args::parse_stage(args).map(Command::CageStage),
         Some(other) if other.starts_with('-') => return Err(flag_error(other)),
         Some(_) => return Err(Error::UnknownCommand),

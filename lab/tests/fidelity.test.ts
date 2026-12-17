@@ -14,6 +14,7 @@ import Desktop from "../src/scene/Desktop.vue"
 import Greeter from "../src/scene/greet/Greeter.vue"
 import { greetDrawn } from "../src/scene/greet/direction"
 import { provideTheme, themeFor } from "../src/scene/theme"
+import { provideWallpaper } from "../src/scene/wallpaper"
 import { GREET_SAMPLE, GREET_USER_MODES, GREET_VARIANTS, type GreetVariant } from "../src/greet"
 import { OTHER_USER } from "../src/scene/auth/types"
 import { editorialSide } from "../src/tokens/greet"
@@ -289,6 +290,7 @@ async function scene(o: { variant: GreetVariant; composition?: SceneComposition 
   const Host = defineComponent(() => {
     const t = themeFor("a")
     provideTheme(computed(() => t.value!))
+    provideWallpaper(computed(() => t.value!))
     return () => [h(Greeter), h(Badges)]
   })
   const html = await renderToString(createSSRApp(Host))

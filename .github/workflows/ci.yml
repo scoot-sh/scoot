@@ -532,6 +532,7 @@ jobs:
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   scootlock=true ;;
                 # The example target packs scootctl's tests read and render
                 # (look/apply/tests.rs, look/target_add/tests.rs: the linux
@@ -663,6 +664,7 @@ jobs:
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   scootlock=true
                   lab=true ;;
                 # The debug-only hotplug control (`SCOOT_TEST_HOTPLUG`): its
@@ -672,17 +674,20 @@ jobs:
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   scootlock=true ;;
                 crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs)
                   scootlaunch=true
                   lab=true ;;
-                # The compositor and its CLI. scootlaunch, scootnotify and
-                # scootlock build the scoot binary and run their live tests
-                # on it (REQUIRE_SCOOT), so a compositor change runs them.
+                # The compositor and its CLI. scootlaunch, scootnotify,
+                # scootgreet and scootlock build the scoot binary and run
+                # their live tests on it (REQUIRE_SCOOT), so a compositor
+                # change runs them.
                 crates/scoot/* | crates/scootctl/*)
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   scootlock=true ;;
                 scripts/smoke-test.sh)
                   scoot=true ;;
@@ -712,6 +717,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   scootlock=true
                   portal=true ;;
                 # The typo guesser and docs URL behind every binary's
@@ -720,7 +726,8 @@ jobs:
                 # scootnotify reads scoot's window list through its types
                 # to find a notification's source window, and scootlaunch's
                 # --switcher follows the switcher event over it. scootlock
-                # builds it through scootui.
+                # builds it through scootui, and scootgreet's tests with
+                # scoot.
                 crates/scoot-ipc/*)
                   scootlaunch=true
                   scoot=true
@@ -728,6 +735,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   scootlock=true
                   portal=true ;;
                 # The version label scoot, scootbg and scootbar print (and
@@ -739,6 +747,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
+                  scootgreet=true
                   scootlock=true ;;
                 # flake.nix takes the package description from this
                 # manifest, which the `nix-check` job's `nix flake check` reads.
@@ -847,10 +856,9 @@ jobs:
                 # types through its entry and list, maps its on-demand
                 # surfaces and decodes its seat keyboard; scootnotify's
                 # stack maps its on-demand surfaces and draws its text
-                # and icons through it; scootgreet keeps its answers in
-                # its locked buffer, and draws with it when the login
-                # screen lands, per https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its
-                # manifest also runs the Linux job, as scootbar's does.
+                # and icons through it; scootgreet and scootlock share its
+                # password screen and locked buffer). Its manifest also
+                # runs the Linux job, as scootbar's does.
                 # Every scootui file does too: the bar draws through it,
                 # so a drawing change moves the look-golden pixels the
                 # scoot jobs compare.
@@ -971,8 +979,8 @@ jobs:
                 # change runs that job too (scoot=true) as well as the
                 # look job. scootbg's retention test decodes afterglow's
                 # wallpaper (crates/scootbg/tests/retention.rs).
-                # scootlaunch's look tests and scootlock's bake tests read
-                # every shipped look too.
+                # scootlaunch's look tests and scootui's bake tests (run in
+                # the scootbar job) read every shipped look too.
                 # scootnotify's accent test reads every look's palette
                 # (look/style/tests.rs: each app's tile reads in every
                 # shipped look).
@@ -997,6 +1005,7 @@ jobs:
                   scoot=true
                   look=true
                   scootbg=true
+                  scootbar=true
                   scootlaunch=true
                   scootnotify=true
                   scootlock=true
@@ -1009,6 +1018,7 @@ jobs:
                   scoot=true
                   look=true
                   scootbg=true
+                  scootbar=true
                   scootlaunch=true
                   scootnotify=true
                   scootlock=true
@@ -2973,21 +2983,7 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          libc_via=$(cargo tree -p scootlaunch -e normal -i libc --prefix none | awk '{ print $1 }')
-          echo "$libc_via"
-          bad=$(echo "$libc_via" | grep -vE '^(libc|xkbcommon|scootui|scootlaunch)$' || true)
-          if [ -n "$bad" ]; then
-            echo "::error title=scootlaunch reaches the libc crate past xkbcommon::$bad"
-            exit 1
-          fi
-          # `cargo tree -i` names scootui and scootlaunch as fine (the libc
-          # chain runs through them), so a `libc` line in either manifest
-          # would pass it: refuse that directly.
-          if grep -nE '^libc[[:space:]]*(=|\.)' crates/scootlaunch/Cargo.toml crates/scootui/Cargo.toml; then
-            echo "::error title=a first-party crate depends on the libc crate directly::scootlaunch and scootui reach libc only through xkbcommon"
-            exit 1
-          fi
-          echo "ok: the libc crate enters only through xkbcommon"
+          scripts/check-libc-via-xkbcommon scootlaunch
           # Weighed alone, never in a --workspace build (feature unification).
           RUSTFLAGS="-D warnings" cargo build --release -p scootlaunch
           echo "release binary: $(stat -c %s target/release/scootlaunch) bytes (stripped)"
@@ -3057,10 +3053,11 @@ jobs:
   # scootgreet, the greeter for greetd (crates/scootgreet/): the frame
   # codec, the hand-built answer frame, the conversation with its cancel
   # discipline and rate limit, the headless `scootgreet login` and the
-  # supervisor with its wrapper and text-login scripts, whose integration
-  # tests drive the real binary against a fake greetd (no greetd, no PAM, no
-  # root needed), and then the same chain on a real greetd. Runs when the crate changes, when
-  # scoot-rt, scootui or what scootui builds on changes, on the catch-all,
+  # supervisor with its wrapper and text-login scripts, and the login screen,
+  # whose integration tests drive the real binary against a fake greetd (no
+  # greetd, no PAM, no root needed) on headless compositors, and then the same
+  # chain on a real greetd. Runs when the crate changes, when scoot (which the
+  # tests run on), scoot-rt, scootui or what they build on changes, on the catch-all,
   # and on every push to main; fail open like the other jobs (only an explicit
   # `false` skips).
   scootgreet:
@@ -3069,7 +3066,7 @@ jobs:
     # Fail open, as above.
     if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
 
@@ -3117,50 +3114,62 @@ jobs:
           python3 scripts/test_check_scootgreet_unsafe.py
           scripts/check-scootgreet-unsafe
 
-      # Both runners, for the reason the Linux job gives.
+      # Both runners, for the reason the Linux job gives. The login screen's
+      # tests run on a headless scoot (built here), a sway that plugs and
+      # unplugs outputs, and the cage it ships under, both from the pinned
+      # nixpkgs. REQUIRE turns their skips into failures.
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
+        env:
+          SCOOTGREET_REQUIRE_SCOOT: "1"
+          SCOOTGREET_REQUIRE_SWAY: "1"
+          SCOOTGREET_REQUIRE_CAGE: "1"
         run: |
+          sway=$(nix build --inputs-from . nixpkgs#sway --no-link --print-out-paths)
+          export SCOOTBAR_TEST_SWAY="$sway/bin/sway"
+          cage=$(nix build --inputs-from . nixpkgs#cage --no-link --print-out-paths)
+          export PATH="$cage/bin:$PATH"
+          cargo build -p scoot -p scootgreet
           cargo nextest run -p scootgreet --no-fail-fast
           cargo test -p scootgreet
 
       # No `libc` crate (rustix stays on its `linux_raw` backend), and the
-      # release binary links nothing past what std links: the login screen
-      # must not depend on a library that can be missing.
+      # release binary links nothing past what std links but libxkbcommon,
+      # which decodes the keyboard and which cage links too: where it is
+      # missing there is no login screen either way, and the text login
+      # follows.
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          tree=$(cargo tree -p scootgreet -e normal --prefix none)
-          if grep -q '^libc ' <<<"$tree"; then
-            cargo tree -p scootgreet -e normal -i libc
-            echo "::error title=scootgreet reaches the libc crate::the greeter builds on rustix's linux_raw backend"
-            exit 1
-          fi
-          echo "ok: no libc crate"
+          # libc by way of xkbcommon alone, as scootlaunch: it types the
+          # login on the seat keyboard.
+          scripts/check-libc-via-xkbcommon scootgreet
           # Weighed alone, never in a --workspace build (feature unification).
           RUSTFLAGS="-D warnings" cargo build --release -p scootgreet
           echo "release binary: $(stat -c %s target/release/scootgreet) bytes (stripped)"
           ldd target/release/scootgreet
-          extra=$(ldd target/release/scootgreet | awk '{ print $1 }' | grep -vE '^(linux-vdso|libc\.so|libm\.so|libgcc_s\.so|/)' || true)
+          extra=$(ldd target/release/scootgreet | awk '{ print $1 }' | grep -vE '^(linux-vdso|libc\.so|libm\.so|libgcc_s\.so|libxkbcommon\.so|/)' || true)
           if [ -n "$extra" ]; then
             echo "::error title=scootgreet links a library beyond std's::$(echo "$extra" | tr '\n' ' ')"
             exit 1
           fi
-          echo "ok: links only what std links"
+          echo "ok: links only what std links, and libxkbcommon"
 
       # The release binary above and the shipped scripts under a real greetd,
-      # agreety, PAM and cage (headless), from the pinned nixpkgs: whatever
-      # breaks, a text login that works. Root for greetd and PAM, in mount
-      # and process namespaces of its own; the script's head names the three
-      # stand-ins (console, login screen, session).
+      # agreety, PAM and cage (headless), from the pinned nixpkgs: a login
+      # typed at the login screen, and whatever breaks, a text login that
+      # works. Root for greetd and PAM, in mount and process namespaces of its
+      # own; the script's head names the stand-ins.
       - name: The login chain on a real greetd
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           greetd=$(nix build --inputs-from . nixpkgs#greetd --no-link --print-out-paths)
           cage=$(nix build --inputs-from . nixpkgs#cage --no-link --print-out-paths)
+          wtype=$(nix build --inputs-from . nixpkgs#wtype --no-link --print-out-paths)
           sudo env PATH="$PATH" scripts/scootgreet-greetd-test \
             --scootgreet target/release/scootgreet --greetd "$greetd/bin/greetd" \
-            --agreety "$greetd/bin/agreety" --cage "$cage/bin/cage"
+            --agreety "$greetd/bin/agreety" --cage "$cage/bin/cage" \
+            --wtype "$wtype/bin/wtype"
 
       # The fuzz targets (crates/scootgreet/fuzz, its own workspace, which no
       # step above compiles) for a fixed budget from a fixed seed, from the

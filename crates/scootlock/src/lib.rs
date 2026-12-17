@@ -29,16 +29,13 @@ compile_error!("scootlock runs on Linux only (Wayland and Linux-PAM)");
 pub mod auth;
 pub mod avatar;
 pub mod backdrop;
-pub mod bake;
 pub mod band;
 pub mod cli;
-pub mod clock;
-pub mod input;
-pub mod layout;
-pub mod look;
 pub mod secret;
 pub mod sys;
 pub mod view;
+
+pub use scootui::auth_screen::{bake, clock, input, layout, look};
 
 mod lock;
 

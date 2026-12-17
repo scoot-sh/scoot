@@ -58,7 +58,7 @@ import {
   SLOT_GLYPH,
 } from "../../tokens/auth"
 import AuthGlyph from "./AuthGlyph.vue"
-import { boundText, promptLabel, type Bound } from "./text"
+import { boundText, labelAbove, promptLabel, type Bound } from "./text"
 import CapsIndicator from "./CapsIndicator.vue"
 import LayoutChip from "./LayoutChip.vue"
 import MessageLine from "./MessageLine.vue"
@@ -91,7 +91,7 @@ const props = withDefaults(
     pasteAllowed: boolean
     lockoutSeconds?: number
     focused: boolean
-    /** PAM's prompt (untrusted, capped); "Password: " shows "Password". Any other prompt also stays as a label above the field. */
+    /** PAM's prompt (untrusted, capped); "Password: " shows "Password". Any prompt but that and "Username" also stays as a label above the field. */
     prompt?: string
     /** The busy line: "Unlocking…" on the lock, "Signing in…" on the greeter. */
     busyText?: string
@@ -290,12 +290,11 @@ const capsuleStyle = computed(() => {
     cursor: interactive.value ? "text" : "default",
   }
 })
-const placeholder = computed(() => (props.state === "lockout" ? "Locked" : promptLabel(props.prompt) || "Password"))
-/** A prompt other than the plain password one stays above the field while typing ("Verification code", "New password"). */
-const label = computed(() => {
-  const p = promptLabel(props.prompt)
-  return p && p.toLowerCase() !== "password" && props.state !== "lockout" ? p : null
-})
+// A caller that names the prompt keeps it in a lockout: the login screen's own
+// wait must not say that the account is locked (scootui FieldView::placeholder).
+const placeholder = computed(() => promptLabel(props.prompt) || (props.state === "lockout" ? "Locked" : "Password"))
+/** A prompt other than the username and the plain password stays above the field while typing ("Verification code", "New password"). */
+const label = computed(() => (props.state === "lockout" ? null : labelAbove(props.prompt)))
 /**
  * The echoed text: one plain line, the newest end kept in view, split at
  * the caret (scootui's paint_echo): a caret at the end sits 3 px after the
@@ -479,7 +478,7 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
           <LayoutChip :code="layout" :name="layoutName" />
           <span v-if="slot === 'spinner'" class="glyph" :style="{ color: a.accent }"><Spinner :size="a.px(SLOT_GLYPH)" :spinning="busyPhase === 'spinning'" /></span>
           <span v-else-if="slot === 'alert'" class="glyph" :style="{ color: a.urgent }" role="img" aria-label="Didn't work"><AuthGlyph name="alert" :size="a.px(SLOT_GLYPH)" :stroke="1.7" /></span>
-          <span v-else-if="slot === 'lock'" class="glyph" :style="{ color: a.dim }" role="img" aria-label="Locked"><AuthGlyph name="lock" :size="a.px(SLOT_GLYPH)" :stroke="1.6" /></span>
+          <span v-else-if="slot === 'lock'" class="glyph" :style="{ color: a.dim }" role="img" :aria-label="promptLabel(prompt) ? 'Closed' : 'Locked'"><AuthGlyph name="lock" :size="a.px(SLOT_GLYPH)" :stroke="1.6" /></span>
           <CapsIndicator :on="slot === 'caps'" />
         </div>
       </div>

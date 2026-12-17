@@ -1,7 +1,7 @@
 use super::*;
-use crate::layout::{self, Align, Line};
-use crate::look::Look;
-use crate::view::{self, Inks};
+use crate::auth_screen::layout::{self, Align, Line};
+use crate::auth_screen::look::Look;
+use crate::auth_screen::view::{self, Inks};
 
 fn solid(width: u32, height: u32, color: Color) -> Vec<u8> {
     let px = [color.b, color.g, color.r, 0xff];
@@ -310,7 +310,7 @@ fn shipped_looks() -> Vec<(String, Look)> {
                 ..scoot_look::render::RenderInputs::default()
             };
             let greet = scoot_look::render::render_greet(&resolved, &inputs).expect("renders");
-            let (look, notes) = crate::look::parse(&greet);
+            let (look, notes) = crate::auth_screen::look::parse(&greet);
             assert!(notes.is_empty(), "{name}: {notes:?}");
             (name.clone(), look)
         })

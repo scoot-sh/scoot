@@ -753,3 +753,94 @@ fn start_pending_is_true_only_while_start_session_is_in_flight() {
     c.on_response(&success(), now);
     assert!(!c.start_pending());
 }
+
+/// A conversation refused `times` times in a row, the last at `now`.
+fn refused(times: u32, now: Instant) -> Conversation {
+    let mut c = Conversation::new(login(), u32::MAX);
+    let mut at = now - Duration::from_secs(60 * u64::from(times));
+    for _ in 0..times {
+        at += Duration::from_secs(60);
+        assert_eq!(step(c.begin(at)), Step::Cancel);
+        c.on_response(&success(), at);
+        c.on_response(&prompt(MessageKind::Secret, "Password: "), at);
+        c.answer_sent();
+        c.on_response(&error(ErrorType::AuthError, "AUTH_ERR"), at);
+        c.on_response(&success(), at);
+    }
+    c
+}
+
+#[test]
+fn another_username_waits_out_the_refusals_of_the_last_one() {
+    let now = Instant::now();
+    let mut c = refused(3, now);
+    c.restart("bob");
+    let wait = now + Duration::from_secs(4);
+    assert_eq!(step(c.begin(now)), Step::Wait(wait));
+    assert_eq!(step(c.begin(wait)), Step::Cancel);
+    assert_eq!(
+        step(c.on_response(&success(), wait)),
+        Step::Create("bob".into())
+    );
+    // And the next refusal waits twice as long again.
+    c.on_response(&prompt(MessageKind::Secret, "Password: "), wait);
+    c.answer_sent();
+    c.on_response(&error(ErrorType::AuthError, "AUTH_ERR"), wait);
+    assert_eq!(
+        step(c.on_response(&success(), wait)),
+        Step::Rejected(wait + Duration::from_secs(8), true)
+    );
+}
+
+#[test]
+fn a_restart_at_any_point_cancels_before_it_creates() {
+    let now = Instant::now();
+    type Reach = fn(&mut Conversation, Instant);
+    let points: [(&str, Reach); 5] = [
+        ("nothing sent", |_, _| {}),
+        ("the cancel sent", |c, now| {
+            c.begin(now);
+        }),
+        ("created", |c, now| {
+            c.begin(now);
+            c.on_response(&success(), now);
+        }),
+        ("asked", |c, now| {
+            c.begin(now);
+            c.on_response(&success(), now);
+            c.on_response(&prompt(MessageKind::Secret, "Password: "), now);
+        }),
+        ("failed", |c, now| {
+            c.begin(now);
+            c.on_response(&success(), now);
+            c.on_response(&error(ErrorType::Error, "no"), now);
+            c.on_response(&success(), now);
+        }),
+    ];
+    for (at, reach) in points {
+        let mut c = Conversation::new(login(), 1);
+        reach(&mut c, now);
+        c.restart("bob");
+        assert_eq!(step(c.begin(now)), Step::Cancel, "{at}");
+        assert_eq!(
+            step(c.on_response(&success(), now)),
+            Step::Create("bob".into()),
+            "{at}"
+        );
+    }
+}
+
+#[test]
+fn a_restart_leaves_a_started_session_alone() {
+    let now = Instant::now();
+    let mut c = Conversation::new(login(), 1);
+    c.begin(now);
+    c.on_response(&success(), now);
+    assert_eq!(step(c.on_response(&success(), now)), Step::Start);
+    assert_eq!(step(c.on_response(&success(), now)), Step::Started);
+    c.restart("bob");
+    assert!(!matches!(
+        step(c.begin(now)),
+        Step::Cancel | Step::Create(_)
+    ));
+}
