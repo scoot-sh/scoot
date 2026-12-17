@@ -215,9 +215,12 @@ fn side_margins_wider_than_the_output_still_give_a_bar() {
     );
     assert!(!trace.contains("cannot draw"), "{trace}");
     assert!(bar.0.try_wait().unwrap().is_none(), "{trace}");
-    // It still reserves its height.
-    let usable = session.sway_usable();
-    assert_eq!(usable[0].1["y"].as_i64(), Some(28), "{usable:?}");
+    // It still reserves its height, once sway has the bar's first buffer:
+    // the trace shows the buffer made, which is before it is committed.
+    session.wait_for(&mut bar.0, "the bar's height reserved", |session| {
+        let usable = session.sway_usable();
+        (usable[0].1["y"].as_i64() == Some(28)).then_some(())
+    });
 }
 
 /// The clock's text on `output` as `scootbar msg query` reports it. Only

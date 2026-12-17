@@ -160,6 +160,9 @@ impl Rig {
         fs::write(&layer, "").unwrap();
         fs::write(&file, config(HEIGHT, "", &layer)).unwrap();
         let pulse = server.address();
+        // Keeps a toast up until the case ends it, however slow the machine.
+        let hold = session.runtime_dir().join("hold-toast");
+        fs::write(&hold, "").unwrap();
         // Without a bus of the test's own the tray would find the machine's.
         #[allow(unused_mut)]
         let mut bus = format!("unix:path={}/no-bus", session.runtime_dir().display());
@@ -176,6 +179,7 @@ impl Rig {
             &[
                 ("PULSE_SERVER", pulse.as_str()),
                 ("DBUS_SESSION_BUS_ADDRESS", bus.as_str()),
+                ("SCOOTBAR_DEBUG_HOLD_TOAST", hold.to_str().unwrap()),
                 ("WAYLAND_DEBUG", "1"),
             ],
         ));
@@ -317,11 +321,12 @@ fn check(session: Session, kind: Kind, end: End, on_sway: bool) -> Vec<String> {
     let Some(mut rig) = Rig::start(session, kind, on_sway) else {
         return Vec::new();
     };
+    let before = order(&rig.session.bar_stderr());
     assert_eq!(
-        order(&rig.session.bar_stderr()).bars_gone,
-        0,
+        before.bars_gone, 0,
         "{kind:?} hangs off the first bar surface"
     );
+    assert!(!before.live.is_empty(), "{kind:?} is gone already");
     rig.end(end);
     let after = rig
         .session
@@ -399,6 +404,9 @@ fn on_sway_hiding_the_bar_closes_its_popups_first() {
     on_sway(End::Hide);
 }
 
+/// sway closes the bar's surface before it withdraws the output's global, so
+/// this covers the `closed` path: the bar's surface and popups are gone by the
+/// time `State::global_remove` runs, whose own order no test here reaches.
 #[test]
 fn on_sway_an_unplugged_output_takes_the_popups_before_the_bar() {
     on_sway(End::Unplug);
