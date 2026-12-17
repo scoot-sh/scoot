@@ -2845,12 +2845,113 @@ fn no_usable_font_at_all_still_refuses() {
         &[],
     )
     .expect_err("no usable font at all refuses");
-    assert!(
-        failure.message.contains("no fallback font file exists"),
-        "{}",
-        failure.message
+    assert_eq!(
+        failure.message,
+        format!(
+            "cannot apply `look-a`: no usable font file was found: `ZZNoSuchUIFont`, `DejaVu Sans`, `DejaVu Sans Mono` are not installed and no fallback font file exists; {}",
+            super::INSTALL_A_FONT
+        )
     );
     assert!(!state.join("look.json").exists());
+}
+
+/// What `scootbar daemon --check` prints when no font can be used; the
+/// text is pinned on the bar's side by scootui's font tests.
+const BAR_HAS_NO_FONT: &str = "scootbar: no font: none of the usual font files is usable; give one with `--font PATH` (a .ttf or .otf file, such as DejaVuSans.ttf)";
+
+/// Production checks whose `scootbar` is a stand-in that prints `stderr`
+/// and refuses, with or without an `fc-match`.
+fn checks_with_refusing_bar(dir: &Path, stderr: &str, fc_match: bool) -> super::ProdChecks {
+    let said = dir.join("stderr");
+    std::fs::write(&said, stderr).expect("the stand-in's words");
+    let bar = dir.join("scootbar");
+    scoot_rt::test_support::write_executable(
+        &bar,
+        format!("#!/bin/sh\ncat '{}' >&2\nexit 1\n", said.display()),
+    )
+    .expect("a stand-in bar");
+    super::ProdChecks {
+        scootbar: Some(bar),
+        fc_match: fc_match.then(|| dir.join("fc-match")),
+        ..super::ProdChecks::none()
+    }
+}
+
+#[test]
+fn a_look_refused_for_want_of_a_font_says_so_and_what_to_install() {
+    let fixture = fixture("bar-no-font");
+    let checks = checks_with_refusing_bar(&fixture._root, BAR_HAS_NO_FONT, false);
+    let mut compositor = FakeCompositor::not_running();
+    let failure = apply_with_live(
+        "look-a",
+        &options(),
+        &fixture.catalog,
+        &fixture.cache,
+        &fixture.state,
+        Some(&fixture.config),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect_err("a bar with no font refuses the look");
+    assert_eq!(
+        failure.message,
+        format!(
+            "cannot apply `look-a`: no usable font file was found, and the bar cannot start without one; {}, or fontconfig (`fc-match`) to use a font you already have",
+            super::INSTALL_A_FONT
+        )
+    );
+    assert!(!fixture.state.join("look.json").exists());
+    // `validate` gives the same reason.
+    let validation =
+        validate_entry(&fixture.catalog, "look-a", &checks, false, None).expect("validatable");
+    assert_eq!(validation.errors.len(), 1, "{:?}", validation.errors);
+    assert!(
+        failure.message.ends_with(&validation.errors[0]),
+        "{:?}",
+        validation.errors
+    );
+}
+
+#[test]
+fn only_a_bar_without_a_font_is_reported_as_one_and_fontconfig_only_when_missing() {
+    let scratch = scratch("bar-refusals");
+    let refusal = |stderr: &str, fc_match: bool| {
+        checks_with_refusing_bar(scratch.path(), stderr, fc_match)
+            .bar_fragment(Path::new("bar.toml"))
+            .expect_err("the stand-in refuses")
+    };
+    for fc_match in [false, true] {
+        let no_font = refusal(BAR_HAS_NO_FONT, fc_match);
+        assert!(no_font.starts_with("no usable font file"), "{no_font}");
+        assert!(!no_font.contains("--font"), "{no_font}");
+        assert_eq!(no_font.contains("fc-match"), !fc_match, "{no_font}");
+        // Anything else the bar refuses still names the bar.
+        let other = refusal("scootbar: bar.toml: bad radius", fc_match);
+        assert_eq!(
+            other,
+            "bar fragment refused by scootbar daemon --check: scootbar: bar.toml: bad radius"
+        );
+    }
+}
+
+#[test]
+fn a_font_file_the_bar_could_not_use_is_still_named() {
+    let scratch = scratch("bar-bad-font");
+    let stderr = "scootbar: no font: the look's font file /f/fixed.pcf: not a TrueType or OpenType font, and none of the usual font files is usable; give one with `--font PATH` (a .ttf or .otf file, such as DejaVuSans.ttf); /usr/share/fonts/TTF/DejaVuSans.ttf: empty";
+    let refusal = checks_with_refusing_bar(scratch.path(), stderr, true)
+        .bar_fragment(Path::new("bar.toml"))
+        .expect_err("the stand-in refuses");
+    assert_eq!(
+        refusal,
+        format!(
+            "no usable font file was found (the look's font file /f/fixed.pcf: not a TrueType or OpenType font; /usr/share/fonts/TTF/DejaVuSans.ttf: empty), and the bar cannot start without one; {}",
+            super::INSTALL_A_FONT
+        )
+    );
 }
 
 #[test]
@@ -2908,7 +3009,7 @@ fn effectful_refusals_are_structured_not_bare_errors() {
     // `validate --json` always prints a document: effectful refusals land
     // in `errors`, only catalog failures refuse the command. With no
     // usable font file at all (every family refuses, no fallback probed),
-    // the three missing families refuse structurally.
+    // one error covers the three missing families.
     let fixture = fixture("structured");
     let checks = FakeChecks {
         font_dir: None,
@@ -2924,10 +3025,9 @@ fn effectful_refusals_are_structured_not_bare_errors() {
     };
     let validation =
         validate_entry(&fixture.catalog, "look-a", &checks, false, None).expect("validatable");
-    assert_eq!(validation.errors.len(), 3, "{:?}", validation.errors);
-    for error in &validation.errors {
-        assert!(error.contains("no fallback font file exists"), "{error}");
-    }
+    assert_eq!(validation.errors.len(), 1, "{:?}", validation.errors);
+    let error = &validation.errors[0];
+    assert!(error.contains("no fallback font file exists"), "{error}");
 }
 
 #[test]

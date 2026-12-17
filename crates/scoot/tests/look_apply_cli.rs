@@ -522,9 +522,13 @@ fn json_failure_shapes_are_documents_on_stdout() {
     let doc: serde_json::Value =
         serde_json::from_str(&String::from_utf8(out.stdout).expect("UTF-8")).expect("a JSON doc");
     assert_eq!(doc["valid"], false);
+    let errors = doc["errors"].as_array().expect("an errors list");
     assert!(
-        doc["errors"].as_array().expect("an errors list").len() >= 3,
-        "font refusals land in errors: {doc}"
+        errors.iter().any(|error| {
+            let error = error.as_str().unwrap_or_default();
+            error.contains("no usable font file was found") && error.contains("install ")
+        }),
+        "the font refusal lands in errors: {doc}"
     );
     let out = session.look(&["apply", "nosuchlook", "--json"]);
     assert_eq!(out.status.code(), Some(1), "apply fails");

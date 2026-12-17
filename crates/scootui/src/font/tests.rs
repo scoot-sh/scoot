@@ -105,6 +105,13 @@ fn with_none_found_the_refusal_says_how_to_give_one() {
     }
     .to_string();
     assert!(message.contains("--font PATH"), "{message}");
+    // `scoot look apply` reads this from a bar's stderr to say what to
+    // install (scootctl's `no_font_refusal`): change the two together.
+    assert_eq!(
+        message,
+        "no font: none of the usual font files is usable; give one with `--font PATH` \
+         (a .ttf or .otf file, such as DejaVuSans.ttf)"
+    );
     let message = Error::NoneFound {
         named: Vec::new(),
         tried: vec![(PathBuf::from("/x/DejaVuSans.ttf"), FileError::NotAFont)],
