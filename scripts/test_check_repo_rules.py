@@ -365,8 +365,10 @@ class RepoRules(unittest.TestCase):
 
     def test_a_shell_script_is_held_to_the_grep_rule_only_under_pipefail(self):
         pipefail = ("set -euo pipefail", "set -o pipefail", "set -e -o pipefail", "  set -Eeuo pipefail",
-                    "docker run i bash -euo pipefail -c '", "sh -o pipefail -c '")
-        without = ("set -eu", "# set -o pipefail", "set +o pipefail", "echo pipefail", "bash -eu -c '", "# bash -o pipefail -c '")
+                    "docker run i bash -euo pipefail -c '", "sh -o pipefail -c '",
+                    "docker run i bash \\\n  -euo pipefail -c '")
+        without = ("set -eu", "# set -o pipefail", "set +o pipefail", "echo pipefail", "bash -eu -c '", "# bash -o pipefail -c '",
+                   "bash a\n  -euo pipefail")
         for path, shebang in (("scripts/a.sh", ""), ("scripts/a", "#!/usr/bin/env bash\n"), ("nix/a", "#!/bin/bash\n")):
             for option in pipefail + without:
                 for line in self.EARLY + self.LATE:

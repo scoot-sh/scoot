@@ -344,7 +344,19 @@ fn a_burst_keeps_one_toast_and_extends_its_hold() {
     let asked = std::time::Instant::now();
     assert!(rig.msg(&["toast", "volume", "50"]).status.success());
     rig.release_toast();
-    rig.wait_popup(false, "the retargeted toast gone after the second hold");
+    // The bar's own request, not a screenshot: one can take longer than a
+    // hold, and a toast that went at once would pass for one that held.
+    rig.session.wait_for(
+        &mut rig.bar.0,
+        "the retargeted toast destroyed",
+        |session| {
+            session
+                .bar_stderr()
+                .lines()
+                .any(|line| line.contains("-> xdg_popup@") && line.contains(".destroy()"))
+                .then_some(())
+        },
+    );
     assert!(
         asked.elapsed() >= TOAST_HOLD,
         "the retargeted toast went at the first request's deadline"
@@ -360,7 +372,7 @@ fn a_burst_keeps_one_toast_and_extends_its_hold() {
 
 #[test]
 fn a_burst_across_more_digits_keeps_showing() {
-    let Some(mut rig) = Rig::start("toast-digits") else {
+    let Some(mut rig) = Rig::start_with("toast-digits", BINDING, &[("WAYLAND_DEBUG", "1")]) else {
         return;
     };
     rig.hold_toast();
@@ -373,6 +385,8 @@ fn a_burst_across_more_digits_keeps_showing() {
     rig.wait_popup(true, "the 100% toast still shown");
     rig.release_toast();
     rig.wait_popup(false, "the 100% toast gone after its hold");
+    // A screenshot can miss a blink; the bar's requests cannot.
+    assert_eq!(popups_in(&rig.session.bar_stderr()), 1, "the toast blinked");
     rig.alive();
     rig.clean();
 }

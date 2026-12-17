@@ -162,7 +162,7 @@ EARLY_GREP = re.compile(
 INTO_GREP = re.compile(r"(?<!\|)\|&?\s*(?:\w+=\S*\s+)*[ef]?\Z")
 # `set -o pipefail`, or a script handed to a shell started with it, as a
 # `docker run ... bash -euo pipefail -c '...'` is.
-PIPEFAIL = re.compile(r"\b(?:set|bash|sh)\s[^\n;&|]*-\w*o\s+pipefail\b")
+PIPEFAIL = re.compile(r"\b(?:set|bash|sh)\s(?:\\\n|[^\n;&|])*-\w*o\s+pipefail\b")
 SHELL_SHEBANG = re.compile(r"#!.*\b(?:ba|da|k|z)?sh\b")
 WORKFLOW = re.compile(r"^\.github/(?:workflows/[^/]+|actions/.+/action)\.ya?ml$")
 WORKFLOW_SHELL = re.compile(r"^ *(?:- )?shell:\s*(.*)$")
