@@ -1,7 +1,12 @@
 # `programs.scootbar` for home-manager: the config file and the systemd
 # user service. The options and the rendered file are in ./scootbar.nix;
 # the NixOS side is ./scootbar-nixos.nix. See See site/src/content/docs/scootbar/index.md..
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.programs.scootbar;
@@ -19,11 +24,32 @@ let
       "scoot-session.target"
     else
       "graphical-session.target";
+
+  # The profile's idle policy with its locker on: what makes
+  # `idle.lock.command` lock anything. Each `or` keeps this evaluating
+  # with the scoot module absent or without the idle options.
+  idle = desktopProfile.idle or { };
+  lockerOn = (idle.enable or false) && (idle.lock.enable or false);
 in
 {
   imports = [ ./scootbar.nix ];
 
   config = lib.mkIf cfg.enable {
+    # The power menu's Lock row, hidden without a command: the lock action
+    # the idle timeout and `Super+Escape` run, through a shell as the
+    # idle policy runs it (the option is one string, the bar takes an argv
+    # list). A priority below the user's, so a `lock-command` in
+    # `settings.power` wins; their `rows` can still hide the row. Not on
+    # the NixOS side: nothing there listens for the lock, and a Lock row
+    # that locks nothing is worse than none.
+    programs.scootbar.settings = lib.mkIf (cfg.powerPlaced && lockerOn) {
+      power.lock-command = lib.mkOptionDefault [
+        pkgs.runtimeShell
+        "-c"
+        idle.lock.command
+      ];
+    };
+
     home.packages = lib.optional (cfg.finalPackage != null) cfg.finalPackage;
 
     # The bar's default path, so `scootbar daemon` from a shell or an

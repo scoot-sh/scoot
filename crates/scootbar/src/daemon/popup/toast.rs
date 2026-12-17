@@ -42,6 +42,21 @@ use crate::render;
 /// How long a toast holds after the last request, before it slides back.
 pub const HOLD: Duration = Duration::from_millis(1600);
 
+/// For the integration tests, in a debug build only: no toast's hold ends
+/// while the file `SCOOTBAR_DEBUG_HOLD_TOAST` names is there. One screenshot
+/// can take longer than [`HOLD`] on a loaded machine.
+#[cfg(debug_assertions)]
+fn held() -> bool {
+    std::env::var_os("SCOOTBAR_DEBUG_HOLD_TOAST")
+        .is_some_and(|file| std::path::Path::new(&file).exists())
+}
+
+/// A release build has no knob.
+#[cfg(not(debug_assertions))]
+const fn held() -> bool {
+    false
+}
+
 impl State {
     /// Shows `value` of `max` for module `source`, or retargets the toast
     /// already up. `Err` says why not, for the control reply: no bar on
@@ -165,7 +180,11 @@ impl State {
             return Some(Duration::from_millis(16));
         }
         let now = *now.get_or_insert_with(Instant::now);
-        Some(until.saturating_duration_since(now))
+        let left = until.saturating_duration_since(now);
+        if left.is_zero() && held() {
+            return Some(Duration::from_millis(16));
+        }
+        Some(left)
     }
 
     /// Once a turn, after the bars draw: follows the module, starts the exit
@@ -211,7 +230,7 @@ impl State {
             // The scale is part of the surface: a change remakes it too.
             span != anchor || here != scale
         };
-        if open.leaving.is_none() && until.is_some_and(|until| now >= until) {
+        if open.leaving.is_none() && until.is_some_and(|until| now >= until) && !held() {
             if open.timing.active() && open.entered.is_some() {
                 open.leaving = Some(now);
                 open.dirty = true;

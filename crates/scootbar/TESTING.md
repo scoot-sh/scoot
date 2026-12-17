@@ -27,6 +27,7 @@ devenv shell -- cargo fmt --check -p scootbar
 | `SCOOTBAR_REQUIRE_SWAY` | no `sway` is a failure, not a skip (CI sets it) |
 | `SCOOTBAR_REQUIRE_DBUS_DAEMON` | no `dbus-daemon` on `PATH` is a failure, not a skip, for the tests that start a private bus (CI puts `nixpkgs#dbus^out` on `PATH`) |
 | `SCOOTBAR_DEBUG_NO_VIEWPORTER` | debug builds only: leaves `wp_viewporter` unbound, to test the integer-scale fallback |
+| `SCOOTBAR_DEBUG_HOLD_TOAST` | debug builds only: a toast stays up while the file it names exists, so a test can look at it however slow the machine |
 | `SCOOTBAR_BLESS` | rewrites the [snapshots](#snapshots) instead of comparing them |
 | `SCOOTBAR_POPUP_SHOTS`, `SCOOTBAR_TOOLTIP_SHOTS` | a directory where a failing popup or tooltip test leaves its screenshot as a PNG |
 | `SCOOTBAR_TEST_SET_CLOCK` | runs `clock_steps_and_summer_time_show_on_time`, which **sets the system clock**: root, on a disposable machine only |

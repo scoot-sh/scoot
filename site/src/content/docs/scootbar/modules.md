@@ -589,7 +589,8 @@ on-click = "popup"
   arguments of 4096 bytes), and hideable with `rows` (a subset of `lock`,
   `logout`, `suspend`, `reboot`, `poweroff`; all when absent):
   - Lock runs `lock-command`. There is no default, and the row is hidden
-    without one.
+    without one. The Nix desktop profile sets it to [its own lock
+    action](../desktop/idle-lock.md).
   - Log out runs `logout-command` when set, else quits scoot over its
     control socket; with neither available the row is hidden.
   - Suspend, restart and shut down run their command when set, else call

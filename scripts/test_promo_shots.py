@@ -12,6 +12,7 @@ so nothing is built, fetched or launched. The full run (namespaces, apps,
 captures) needs nix and a few minutes; dev/promo-shots.md covers it.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -141,6 +142,86 @@ class PromoShotsRefusals(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("needs nix", result.stderr)
         self.assertFalse(out.exists(), "nothing is written before the checks pass")
+
+    def test_prebuilt_apps_stand_in_for_nix_and_only_for_nix(self):
+        # PROMO_APPS set or not, nix there or not. The stub nix records its
+        # arguments and fails, so a run that reaches it stops there; one that
+        # skips it stops at the stub unshare.
+        calls = self.tmp / "calls"
+        bins = {"nix": f'#!/bin/sh\necho "$@" >"{calls}"\nexit 1\n', "unshare": "#!/bin/sh\necho reached-session >&2\nexit 1\n"}
+        for tool in ("date", "mktemp", "chmod", "rm"):
+            (self.path / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin") or shutil.which(tool))
+        (self.path / "unshare").write_text(bins["unshare"])
+        (self.path / "unshare").chmod(0o755)
+        apps = self.tmp / "app"
+        apps.mkdir()
+        for given in (True, False):
+            for nix in (True, False):
+                with self.subTest(apps=given, nix=nix):
+                    calls.unlink(missing_ok=True)
+                    (self.path / "nix").unlink(missing_ok=True)
+                    if nix:
+                        (self.path / "nix").write_text(bins["nix"])
+                        (self.path / "nix").chmod(0o755)
+                    env = {"PROMO_APPS": f"{apps} {apps}"} if given else {}
+                    result = self.run_script("stills", "afterglow", str(self.tmp / f"out-{given}-{nix}"),
+                                             TMPDIR=str(self.tmp), **env)
+                    self.assertEqual("reached-session" in result.stderr, given, result.stderr)
+                    self.assertEqual(calls.exists(), nix and not given)
+                    self.assertEqual("needs nix" in result.stderr, not nix and not given)
+
+    def test_nix_builds_every_listed_package(self):
+        calls = self.tmp / "calls"
+        (self.path / "nix").write_text(f'#!/bin/sh\necho "$@" >"{calls}"\nexit 1\n')
+        (self.path / "nix").chmod(0o755)
+        self.run_script("stills", "afterglow", str(self.tmp / "out"), NIXPKGS="pinned")
+        listed = [line for line in (SCRIPT.parent / "promo-packages").read_text().splitlines()
+                  if line and not line.startswith("#")]
+        self.assertIn("fastfetch", listed)
+        self.assertEqual([a for a in calls.read_text().split() if a.startswith("pinned#")],
+                         [f"pinned#{name}" for name in listed])
+
+    def test_the_session_can_look_up_the_looks_fonts(self):
+        # `scoot look apply` finds a font's file with fc-match, and without
+        # it draws the bar and the terminals in some other font.
+        self.assertIn("fontconfig", (SCRIPT.parent / "promo-packages").read_text().splitlines())
+        # The note's wording is pinned by scootctl's look/apply/tests.rs.
+        log = self.tmp / "look.log"
+        for note, found in (("note: font ui `Inter`: /fonts/Inter.ttc", True),
+                            ("note: no `fc-match` on PATH: font files unchecked", False)):
+            with self.subTest(note=note):
+                log.write_text(f"applied: linen\n{note}\n")
+                result = subprocess.run(["bash", str(SCRIPT), "--check-look-log", str(log)],
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode == 0, found)
+                self.assertEqual("the look's fonts were not found" in result.stderr, not found)
+
+    def test_a_missing_prebuilt_app_is_named(self):
+        result = self.run_script("stills", "afterglow", str(self.tmp / "out"), PROMO_APPS="/nowhere/foot")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PROMO_APPS names /nowhere/foot", result.stderr)
+
+    def test_fastfetch_shows_the_distro_only_where_it_is_nixos(self):
+        for text, nixos in (('NAME=NixOS\nID=nixos\n', True), ('ID="nixos"\n', True),
+                            ("ID=ubuntu\nID_LIKE=debian\n", False), ("ID=other\nID_LIKE=nixos\n", False),
+                            ("VARIANT_ID=nixos\n", False), (None, False)):
+            with self.subTest(os_release=text):
+                release = self.tmp / "os-release"
+                release.unlink(missing_ok=True)
+                if text is not None:
+                    release.write_text(text)
+                result = subprocess.run(["bash", str(SCRIPT), "--fastfetch-config", "linen", str(release)],
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                config = json.loads(result.stdout)
+                self.assertEqual("os" in config["modules"], nixos)
+                self.assertEqual(config["logo"].get("source") == "nixos", nixos)
+                self.assertEqual(config["logo"]["type"], "builtin" if nixos else "data")
+                self.assertIn({"type": "custom", "key": "Look", "format": "linen"}, config["modules"])
+                for private in ("host", "kernel", "cpu", "memory", "uptime"):
+                    self.assertNotIn(private, config["modules"])
+        # Only a run on NixOS would show the session reading another file.
+        self.assertIn('\nfastfetch_config "$LOOK" /etc/os-release >', SCRIPT.read_text())
 
     def test_a_look_dir_the_script_did_not_make_is_refused_and_left_alone(self):
         out = self.tmp / "out"
@@ -278,7 +359,7 @@ class PromoShotsOverrides(unittest.TestCase):
 FAKE_UNSHARE = """#!/bin/sh
 mkdir -p "$PROMO_OUT/1080p"
 printf '%s' "$FAKE_TAG" >"$PROMO_OUT/1080p/hero.png"
-printf '%s\\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" "look=$PROMO_LOOK" >"$PROMO_OUT/passed.txt"
+printf '%s\\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" "look=$PROMO_LOOK" "data=$PROMO_DATA" "fonts=$PROMO_FONTS" >"$PROMO_OUT/passed.txt"
 (cd "$PROMO_SCRATCH/scoot/overrides" && find . -type f | sort) >"$PROMO_OUT/overrides.txt"
 if [ -n "$FAKE_CLIPS" ]; then mkdir -p "$PROMO_OUT/clips"; cp "$FAKE_CLIPS"/*.mp4 "$PROMO_OUT/clips/"; fi
 exit "${FAKE_RC:-0}"
@@ -334,6 +415,16 @@ class PromoShotsSets(unittest.TestCase):
 
     def latest(self):
         return (self.look / "latest").resolve()
+
+    def test_packages_with_apps_or_fonts_are_data_dirs(self):
+        # scoot's clients look for the look's font under XDG_DATA_DIRS.
+        for package, holds in (("app", "applications"), ("font", "fonts"), ("tool", "man")):
+            (self.tmp / package / "share" / holds).mkdir(parents=True)
+        result = self.run_script(PROMO_APPS=" ".join(str(self.tmp / p) for p in ("app", "font", "tool")))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        passed = (self.latest() / "passed.txt").read_text().splitlines()
+        self.assertIn(f"data={self.tmp}/app/share:{self.tmp}/font/share", passed)
+        self.assertIn(f"fonts={self.tmp}/font/share/fonts", passed)
 
     def test_a_plain_rerun_writes_a_new_set_and_keeps_the_old(self):
         first = self.run_script(tag="first")
@@ -398,6 +489,19 @@ class PromoShotsSets(unittest.TestCase):
         head = subprocess.run(["git", "-C", str(SCRIPT.parent), "rev-parse", "HEAD"],
                               capture_output=True, text=True, check=True).stdout.strip()
         result = self.run_script(PROMO_COMMIT=head[:10])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"commit={head}", (self.latest() / "passed.txt").read_text())
+
+    def test_promo_commit_uses_the_prebuilt_git_where_there_is_no_other(self):
+        # As in the NixOS VM, whose user has no git of its own.
+        head = subprocess.run(["git", "-C", str(SCRIPT.parent), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        app = self.tmp / "git-app" / "bin"
+        app.mkdir(parents=True)
+        (self.path / "git").rename(app / "git")
+        result = self.run_script(PROMO_COMMIT=head[:10])
+        self.assertIn("PROMO_COMMIT needs git on PATH", result.stderr)
+        result = self.run_script(PROMO_COMMIT=head[:10], PROMO_APPS=str(app.parent))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"commit={head}", (self.latest() / "passed.txt").read_text())
 
@@ -541,6 +645,19 @@ class PromoShotsProcessListCheck(unittest.TestCase):
     def test_a_run_from_a_neutral_path_passes(self):
         result = self.check(SCRIPT)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_sessions_home_is_no_leak_of_a_home_it_ends_with(self):
+        # A caller called scoot: /home/scoot is inside /tmp/scoot/home/scoot.
+        name = f"scoot-{os.getpid()}"
+        for shown, leaks in ((f"/tmp/scoot/home/{name}", False), (f"/home/{name}/x", True),
+                             (f"/tmp/scoot/home/{name} /home/{name}", True)):
+            with self.subTest(shown=shown):
+                holder = subprocess.Popen(["sh", "-c", "read -r _", shown], stdin=subprocess.PIPE)
+                try:
+                    result = self.check(SCRIPT, home=f"/home/{name}")
+                    self.assertEqual(result.returncode, int(leaks), result.stderr)
+                finally:
+                    holder.communicate()
 
     def test_another_process_naming_the_checkout_is_caught_until_it_ends(self):
         holder = subprocess.Popen(

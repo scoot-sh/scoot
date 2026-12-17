@@ -220,6 +220,9 @@ let
       lookPackage ? fakeBar,
       notifications ? true,
       notificationPackage ? scootbar,
+      # The idle policy as the profile sets it: both switches on. Null
+      # stands for a scoot module with no idle options at all.
+      idle ? { },
     }:
     {
       options.programs.scoot.enable = lib.mkEnableOption "scoot";
@@ -241,6 +244,10 @@ let
         type = lib.types.raw;
         default = { };
       };
+      options.programs.scoot.desktop.idle = lib.mkOption {
+        type = lib.types.raw;
+        default = { };
+      };
       options.programs.scoot.stylix.enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -259,10 +266,26 @@ let
             package = if notifications then notificationPackage else null;
           };
           apps = { };
+          idle = lib.optionalAttrs (idle != null) {
+            enable = idle.enable or true;
+            lock = {
+              enable = idle.lock or true;
+              command = idle.command or lockAction;
+            };
+          };
         };
         stylix.enable = stylixEnable;
       };
     };
+
+  # The profile's `idle.lock.command` in the stub above, and what the bar
+  # runs for it: the string through a shell, as the idle policy runs it.
+  lockAction = "/stub/bin/loginctl lock-session";
+  lockArgv = command: [
+    pkgs.runtimeShell
+    "-c"
+    command
+  ];
 
   # A stand-in package that records the arguments `.override` was given.
   fakeBar = pkgs.runCommand "fake-scootbar" { } ''
@@ -317,6 +340,15 @@ let
     side = "nixos";
     extra = [ ];
   };
+  evalNixosCataloged =
+    scoot:
+    evalWith {
+      side = "nixos";
+      extra = [
+        (stylixStub { })
+        (scootStub scoot)
+      ];
+    };
 
   settingsOf = e: e.config.programs.scootbar.settings;
   warningsOf = e: e.config.warnings;
@@ -507,6 +539,10 @@ let
       file = profilePowerUser.config.programs.scootbar.configFile;
       bar = profilePowerUser.config.programs.scootbar.finalPackage;
     };
+    profile-power-rows = {
+      file = profilePowerRows.config.programs.scootbar.configFile;
+      bar = profilePowerRows.config.programs.scootbar.finalPackage;
+    };
   };
   # The power menu: a build with the module but no popups (its click
   # opens one), and a user's own keys over the profile's.
@@ -530,6 +566,56 @@ let
       ];
     };
   };
+  # A user's own rows, without Lock: the bar hides it whatever the command.
+  profilePowerRows = evalHomeCataloged { } {
+    enable = true;
+    settings.power.rows = [
+      "logout"
+      "poweroff"
+    ];
+  };
+  # Every switch the Lock row depends on, in every combination: the idle
+  # policy, the locker in it, the profile, and its hold on the bar.
+  lockMatrix = lib.cartesianProduct {
+    policy = [
+      true
+      false
+    ];
+    lock = [
+      true
+      false
+    ];
+    desktop = [
+      true
+      false
+    ];
+    barEnable = [
+      true
+      false
+    ];
+  };
+  lockMatrixWrong = lib.filter (
+    case:
+    let
+      settings = settingsOf (
+        evalHomeCataloged {
+          inherit (case) desktop barEnable;
+          idle = {
+            enable = case.policy;
+            inherit (case) lock;
+          };
+        } { enable = true; }
+      );
+      managed = case.desktop && case.barEnable;
+      expected =
+        lib.optionalAttrs managed { on-click = "popup"; }
+        // lib.optionalAttrs (managed && case.policy && case.lock) { lock-command = lockArgv lockAction; };
+    in
+    (settings.power or { }) != expected || (settings ? power) != managed
+  ) lockMatrix;
+  profileLockCustom = evalHomeCataloged { idle.command = "my-locker --now"; } { enable = true; };
+  profileNoIdleOptions = evalHomeCataloged { idle = null; } { enable = true; };
+  osProfile = evalNixosCataloged { } { enable = true; };
   builtInPower = (builtins.fromTOML (builtins.readFile ../crates/scootbar/default-bar.toml)).power;
   profileMargin0 = evalHomeCataloged { } {
     enable = true;
@@ -564,7 +650,29 @@ let
       &&
         (settingsOf profile).power == {
           on-click = "popup";
+          lock-command = lockArgv lockAction;
         };
+    "profile: Lock has a command exactly when the policy, the locker, the profile and its bar are all on" =
+      builtins.length lockMatrix == 16 && lockMatrixWrong == [ ];
+    "profile: the Lock row runs the profile's own lock action, whatever it is set to" =
+      ((settingsOf profileLockCustom).power.lock-command or null) == lockArgv "my-locker --now";
+    "profile: a user's rows win, and leave the profile's lock command alone" =
+      (settingsOf profilePowerRows).power == {
+        on-click = "popup";
+        lock-command = lockArgv lockAction;
+        rows = [
+          "logout"
+          "poweroff"
+        ];
+      };
+    "profile from a scoot module with no idle options: no lock command" =
+      (settingsOf profileNoIdleOptions).power == {
+        on-click = "popup";
+      };
+    "nixos: the menu without Lock, whose locker only the home side runs" =
+      (settingsOf osProfile).power == {
+        on-click = "popup";
+      };
     "profile with power but no popup feature: no power place and no power table" =
       !(has "power" (settingsOf profilePowerNoPopup).right)
       && !((settingsOf profilePowerNoPopup) ? power)
@@ -747,6 +855,7 @@ let
           profile
           profileNoNotif
           profileFeatures
+          profilePowerRows
           ;
       };
 in

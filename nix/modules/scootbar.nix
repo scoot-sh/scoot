@@ -285,6 +285,12 @@ in
       internal = true;
       description = "The rendered `bar.toml`.";
     };
+    powerPlaced = lib.mkOption {
+      type = lib.types.bool;
+      readOnly = true;
+      internal = true;
+      description = "Whether the desktop profile puts the power menu on this bar.";
+    };
     systemd.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -310,6 +316,7 @@ in
               buildFeatures = cfg.features;
             };
         configFile = tomlFormat.generate "scootbar-bar.toml" cfg.settings;
+        inherit powerPlaced;
       };
     }
 
@@ -499,7 +506,8 @@ in
     # click that opens the menu, a priority below the user's, so an
     # `on-click` set in `settings.power` wins. Defined even where a user's
     # own `right` leaves the module out (an unplaced table is read and
-    # never drawn), as the push module's is.
+    # never drawn), as the push module's is. The Lock row's command is
+    # ./scootbar-home.nix's: only that side runs the locker.
     (lib.mkIf (powerPlaced && cfg.enable) {
       programs.scootbar.settings.power.on-click = lib.mkOptionDefault barBuiltIn.power.on-click;
     })

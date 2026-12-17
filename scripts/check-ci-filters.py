@@ -69,6 +69,12 @@ READ_EXEMPTIONS = {
 HAND_PROBES = (
     ("scripts/promo-shots.sh", "promo"),
     ("scripts/test_promo_shots.py", "promo"),
+    ("scripts/promo-nixos.sh", "promo"),
+    ("scripts/test_promo_nixos.py", "promo"),
+    (".github/workflows/promo.yml", "promo"),
+    # nix/promo.nix reads it too, in the nix-check job's flake check.
+    ("scripts/promo-packages", "promo"),
+    ("scripts/promo-packages", "scoot"),
     # nix/docs-site.nix reads the add-on looks' credits for the site.
     ("addons/looks/evergreen/credits.json", "docs_site"),
 )
