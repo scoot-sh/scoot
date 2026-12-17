@@ -35,6 +35,8 @@ tempfile = "3"
 # in the shipped binary.
 scootui = { path = "../scootui", features = ["auth-screen", "test-support"] }
 base64.workspace = true
+# Compares screenshots without the clock, which changes by itself.
+png = "0.18"
 # A keyboard with a layout of its own for the login screen, as scootui's
 # keyboard test plugs one in: both already in the tree.
 wayland-protocols-misc = { version = "0.3", features = ["client"] }

@@ -246,12 +246,13 @@ impl Desk {
 
     /// The screen's pixels once they are no longer `before`. Quiet is not
     /// enough after a key: on a busy machine the screen may not have got to
-    /// it yet.
+    /// it yet. The clock does not count: a minute can turn at any time.
     pub fn changed(&self, output: u64, before: &[u8]) -> Vec<u8> {
         let deadline = Instant::now() + 3 * PATIENCE;
+        let before_card = card(before);
         loop {
             let now = self.settled(output);
-            if now != before {
+            if card(&now) != before_card {
                 return now;
             }
             assert!(Instant::now() < deadline, "the screen never changes");
@@ -278,6 +279,17 @@ impl Desk {
         assert_eq!(self.greeter.status(), Some(0), "{}", self.greeter.log());
         self.greeter.assert_accepted();
     }
+}
+
+/// The pixels of a screenshot below the date and the clock: the name, the
+/// field and the messages.
+fn card(png: &[u8]) -> Vec<u8> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(png));
+    let mut reader = decoder.read_info().expect("a screenshot");
+    let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
+    let info = reader.next_frame(&mut pixels).expect("its pixels");
+    // The clock ends at 62 % of the height.
+    pixels.split_off(info.height as usize * 13 / 20 * info.line_size)
 }
 
 /// The login screen as it ships, alone under a headless cage; `None` (said
