@@ -396,12 +396,13 @@ impl State {
             // waiting, hidden, or given up) keeps it, and `apply` below
             // carries out whatever `place` said.
             if entry.objects.layer.is_some() && current != desired {
+                // A popup hangs off the surface: gone before it.
+                #[cfg(feature = "popup")]
+                self.popup.close_for(entry.output.id());
                 if let Some(layer) = entry.objects.layer.take() {
                     layer.destroy();
                 }
                 self.input.forget(entry.output.id());
-                #[cfg(feature = "popup")]
-                self.popup.close_for(entry.output.id());
                 entry.output.recreate();
                 let id = entry.output.id();
                 let output = entry.objects.wl_output().clone();
