@@ -12,7 +12,7 @@ use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm,
     wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
 };
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
@@ -82,28 +82,13 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
     }
 }
 
-macro_rules! ignore {
-    ($object:ty, $data:ty) => {
-        impl Dispatch<$object, $data> for App {
-            fn event(
-                _: &mut App,
-                _: &$object,
-                _: <$object as Proxy>::Event,
-                _: &$data,
-                _: &Connection,
-                _: &QueueHandle<App>,
-            ) {
-            }
-        }
-    };
-}
-
-ignore!(wl_compositor::WlCompositor, ());
-ignore!(wl_subcompositor::WlSubcompositor, ());
-ignore!(wl_subsurface::WlSubsurface, u32);
-ignore!(wl_shm::WlShm, ());
-ignore!(wl_shm_pool::WlShmPool, ());
-ignore!(wp_presentation::WpPresentation, ());
+// What these say, if anything, changes nothing here.
+delegate_noop!(App: ignore wl_compositor::WlCompositor);
+delegate_noop!(App: ignore wl_subcompositor::WlSubcompositor);
+delegate_noop!(App: ignore wl_subsurface::WlSubsurface);
+delegate_noop!(App: ignore wl_shm::WlShm);
+delegate_noop!(App: ignore wl_shm_pool::WlShmPool);
+delegate_noop!(App: ignore wp_presentation::WpPresentation);
 
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for App {
     fn event(

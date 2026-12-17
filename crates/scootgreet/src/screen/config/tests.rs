@@ -67,7 +67,7 @@ fn a_refused_setting_keeps_its_default_and_says_so() {
         ("[wallpaper]\nimage = \"a.png\"", "wallpaper.image"),
         ("[wallpaper]\nimage = 1", "wallpaper.image"),
         ("[wallpaper]\nfit = \"fill\"", "wallpaper.fit"),
-        ("colour = 1", "colour"),
+        ("tint = 1", "tint"),
         ("[colors]\naccent = \"loud\"", "accent"),
         ("not toml", "TOML"),
     ] {

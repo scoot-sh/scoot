@@ -191,7 +191,7 @@ impl App {
         toplevel.set_app_id("scootgreet".to_owned());
         let band = || {
             let band = compositor.create_surface(&self.qh, global);
-            let subsurface = subcompositor.get_subsurface(&band, &surface, &self.qh, global);
+            let subsurface = subcompositor.get_subsurface(&band, &surface, &self.qh, ());
             (band, subsurface)
         };
         let bands = [band(), band()];
