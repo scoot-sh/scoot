@@ -141,8 +141,9 @@ which this also installs:
 ```
 
 The locker also needs its PAM service, which the scoot NixOS module
-declares for scootlock and swaylock. Any other locker works too ([Lock in
-the compositor reference](../scoot/configure.md#lock)).
+declares for scootlock and swaylock. Any other locker works too, if the
+command is the locker itself: `loginctl lock-session` here locks nothing
+([Lock in the compositor reference](../scoot/configure.md#lock)).
 
 If something of your own listens for `loginctl lock-session`, set the
 command yourself. The key then runs it, whatever the idle options say.

@@ -487,14 +487,16 @@ in
               else
                 "loginctl lock-session";
             defaultText = lib.literalExpression ''if pkgs.stdenv.hostPlatform.isLinux then "''${lib.getExe' pkgs.systemd "loginctl"} lock-session" else "loginctl lock-session"'';
-            example = "swaylock -f";
+            example = "loginctl lock-session";
             # As on the home-manager side.
             apply = lib.removeSuffix "\n";
             description = ''
               The stable lock action: the same default and meaning as
               the home-manager side's `idle.lock.command` (the idle
               timeout, the lid and manual locks all share this path
-              through logind).
+              through logind). To change the locker, set
+              `idle.lock.daemon`, not this: `loginctl lock-session`
+              needs the profile's locker on.
             '';
           };
         };
@@ -2721,7 +2723,7 @@ in
           message = ''
             programs.scoot.desktop.idle.lock.command is empty, blank
             or contains a single quote or a newline: set the full lock
-            action to run on one line (e.g. `swaylock -f`).
+            action to run on one line (e.g. `loginctl lock-session`).
           '';
         }
       ];

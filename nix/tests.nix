@@ -2685,6 +2685,19 @@ let
         desktop.idle.enable = false;
         desktop.idle.lock.daemon = daemon;
       };
+  # ...the option's own example, copied into the default setup.
+  lockExample = hmIdle.options.programs.scoot.desktop.idle.lock.command.example;
+  hmLockExample =
+    evalHomeDesktop
+      {
+        enable = true;
+        package = fakePkg;
+        desktop.enable = true;
+        desktop.idle.lock.command = lockExample;
+      }
+      {
+        package = fakeBar;
+      };
   # ...a hand-set `loginctl lock-session` with the policy off.
   hmLockOffLoginctl = evalHome {
     enable = true;
@@ -17372,6 +17385,39 @@ let
       ]
     ) (lib.filter (case: case.command != null || !case.weak) lockKeyCases)
     ++ [
+      # The option's example, copied into the default setup, locks through
+      # the profile's locker from the key, the menu and the timeout: each
+      # asks logind, and the locker's `lock` line answers. The refusals
+      # suggest the same command, on both sides.
+      (
+        assert lockExample == "loginctl lock-session";
+        assert osIdle.options.programs.scoot.desktop.idle.lock.command.example == lockExample;
+        assert allAssertionsHold hmLockExample.config;
+        assert hmLockExample.config.programs.scoot.settings.binds."super+escape" == lockBind lockExample;
+        assert
+          hmLockExample.config.programs.scootbar.settings.power.lock-command == [
+            pkgs.runtimeShell
+            "-c"
+            lockExample
+          ];
+        true
+      )
+      (
+        assert
+          let
+            lines = lib.splitString "\n" hmLockExample.config.xdg.configFile."swayidle/config".source.text;
+          in
+          lib.elem "timeout 240 '${lockExample}'" lines
+          && lib.any (line: lib.hasPrefix "lock '" line && lib.hasSuffix "/bin/scoot-locker'" line) lines;
+        true
+      )
+      (
+        assert lib.all (eval: lib.hasInfix "`${lockExample}`" (builtins.head (failing eval.config))) [
+          hmLockCmdEmpty
+          osLockCmdEmpty
+        ];
+        true
+      )
       (
         assert !(hmLockOffNoBind.config.programs.scoot.settings.binds ? "super+escape");
         true

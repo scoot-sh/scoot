@@ -475,7 +475,7 @@ in
           else
             "loginctl lock-session";
         defaultText = lib.literalExpression ''if pkgs.stdenv.hostPlatform.isLinux then "''${lib.getExe' pkgs.systemd "loginctl"} lock-session" else "loginctl lock-session"'';
-        example = "swaylock -f";
+        example = "loginctl lock-session";
         # The newline a Nix ``''`` string ends in is not part of the
         # command.
         apply = lib.removeSuffix "\n";
@@ -488,6 +488,11 @@ in
           `lock.enable` off nothing answers the default, so
           `Super+Escape` runs scoot's own `lock` action instead, unless
           you set a command here.
+          To change the locker, set `idle.lock.daemon`, not this:
+          `loginctl lock-session` starts whichever locker that names,
+          and needs the profile's locker on (`idle.enable` and
+          `lock.enable`). A command naming another locker needs that
+          locker installed.
           Lid-close and manual locks share the default's path through
           logind, which the locker's `lock` event listens on. An
           absolute store path by default, so user units never depend on
@@ -731,7 +736,7 @@ in
           message = ''
             programs.scoot.desktop.idle.lock.command is empty, blank
             or contains a single quote or a newline: set the full lock
-            action to run on one line (e.g. `swaylock -f`).
+            action to run on one line (e.g. `loginctl lock-session`).
           '';
         }
       ];
