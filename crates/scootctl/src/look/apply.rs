@@ -785,6 +785,45 @@ impl Drop for ScratchDir {
     }
 }
 
+/// What to do when no font can be used: DejaVu Sans, the family the shell
+/// apps look for first, as each distribution packages it. A font package on
+/// NixOS does nothing by itself: `fonts.packages` shows it to fontconfig,
+/// and `fonts.fontDir` puts it where the bar looks without `fc-match`
+/// (scootui's `WELL_KNOWN`). The site's page on looks repeats it. "Or
+/// reinstall" is for a broken file that the package already put there.
+const INSTALL_A_FONT: &str = "install or reinstall DejaVu Sans (`fonts-dejavu-core` on Debian and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on openSUSE, `ttf-dejavu` on Arch), or on NixOS set `fonts.packages = [ pkgs.dejavu_fonts ];` and `fonts.fontDir.enable = true;`";
+
+/// The refusal for a bar with no font it can use, from what it printed
+/// (`stderr`); `None` when it refused for another reason. There are two
+/// ways there: the file the look gave it cannot be used, or it was given
+/// none and no usual file is usable. The bar's words do not say whether a
+/// file it was given is the look's own or an installed one, so the advice
+/// covers both. What was wrong with each file is kept;
+/// the bar's own advice (`--font PATH`) is for who starts it by hand, so it
+/// is left out. scootui's font tests pin the words looked for here.
+fn no_font_refusal(stderr: &str) -> Option<String> {
+    stderr.lines().find_map(|line| {
+        let said = line.strip_prefix("scootbar: ")?;
+        if let Some(file) = said.strip_prefix("cannot use the font ") {
+            return Some(format!(
+                "the bar cannot use the font {file}, and cannot start without one; if the look brings that file, replace it, or remove its `[fonts.files]` entry to use an installed font; otherwise uninstall it, then {INSTALL_A_FONT}"
+            ));
+        }
+        let rest = said.strip_prefix("no font: none of the usual font files is usable")?;
+        let tried = rest
+            .split_once("); ")
+            .map_or(String::new(), |(_advice, tried)| format!(" ({tried})"));
+        Some(format!(
+            "no usable font file was found{tried}, and the bar cannot start without one; {INSTALL_A_FONT}"
+        ))
+    })
+}
+
+/// A bar's refusal that stops a swap, naming the look it refused.
+fn bar_refused(name: &str, message: &str) -> String {
+    format!("cannot apply `{name}`: {message}")
+}
+
 /// Renders the bar fragment and runs the installed binary's own parser over
 /// it — the same check `apply` and `build` run, so `validate` and `apply`
 /// agree on the bar. A missing binary is a note. On a missing-feature
@@ -1586,21 +1625,21 @@ pub(crate) fn check_inputs(
     let cover = resolved.iter().flatten().next().cloned();
     // Fontconfig's generic answer, probed once: sans-serif, then monospace.
     let mut generic: Option<String> = None;
-    let mut generic_note: Option<String> = None;
+    // Why fontconfig could not be asked, when it failed rather than
+    // answering that there is none.
+    let mut generic_error: Option<String> = None;
     if pending.iter().any(|slot| slot.is_some()) && cover.is_none() {
         match checks.fallback_font_file() {
             Ok(Availability::Available(path)) => {
-                generic = Some(path.clone());
-                generic_note = Some(format!("fontconfig fallback: {path}"));
+                generic = Some(path);
             }
-            Ok(Availability::Unavailable(note)) => {
-                generic_note = Some(note);
-            }
+            Ok(Availability::Unavailable(_)) => {}
             Err(error) => {
-                generic_note = Some(error);
+                generic_error = Some(error);
             }
         }
     }
+    let mut not_found: Vec<String> = Vec::new();
     for (index, slot) in pending.iter().enumerate() {
         let Some((key, family, was_refusal)) = slot else {
             continue;
@@ -1623,18 +1662,25 @@ pub(crate) fn check_inputs(
             resolved[index] = Some(path);
         } else if *was_refusal {
             // Truly no usable font file: drop the aside "(falling back)"
-            // note and record the refusal.
+            // note; one refusal below covers every family.
             validation.notes.pop();
-            validation.errors.push(format!(
-                "font `{family}` ({key}) is not installed and no fallback font file exists{}",
-                generic_note
-                    .as_deref()
-                    .map(|note| format!(" ({note})"))
-                    .unwrap_or_default()
-            ));
+            let family = format!("`{family}`");
+            if !not_found.contains(&family) {
+                not_found.push(family);
+            }
         }
         // An unchecked backend (no `fc-match`) has already pushed its note; the
         // look applies without a file.
+    }
+    if !not_found.is_empty() {
+        validation.errors.push(format!(
+            "no usable font file was found: {} {} not installed and no fallback font file exists{}; {INSTALL_A_FONT}",
+            not_found.join(", "),
+            if not_found.len() == 1 { "is" } else { "are" },
+            generic_error
+                .map(|error| format!(" ({error})"))
+                .unwrap_or_default()
+        ));
     }
     let ui_font_file: Option<String> = resolved.first().cloned().flatten();
     // foot's session default names the mono family only when fontconfig
@@ -3436,13 +3482,13 @@ pub(crate) fn render_for_swap(
             Err(message) => {
                 let fragment = match std::fs::read_to_string(target.join("bar.toml")) {
                     Ok(fragment) => fragment,
-                    Err(_) => return Err(message),
+                    Err(_) => return Err(bar_refused(name, &message)),
                 };
                 let Some(drop_) = bar_downgrade(&message, &fragment) else {
-                    return Err(message);
+                    return Err(bar_refused(name, &message));
                 };
                 if !drop_.apply_to(&mut render_inputs) {
-                    return Err(message);
+                    return Err(bar_refused(name, &message));
                 }
                 drops.push(drop_);
                 target = match &source {
@@ -3711,13 +3757,13 @@ pub fn apply_with_live(
             Err(message) => {
                 let fragment = match std::fs::read_to_string(target.join("bar.toml")) {
                     Ok(fragment) => fragment,
-                    Err(_) => return Err(refuse(message)),
+                    Err(_) => return Err(refuse(bar_refused(name, &message))),
                 };
                 let Some(drop_) = bar_downgrade(&message, &fragment) else {
-                    return Err(refuse(message));
+                    return Err(refuse(bar_refused(name, &message)));
                 };
                 if !drop_.apply_to(&mut render_inputs) {
-                    return Err(refuse(message));
+                    return Err(refuse(bar_refused(name, &message)));
                 }
                 drops.push(drop_);
                 target = render_cached(
@@ -5198,6 +5244,9 @@ impl Checks for ProdChecks {
             // ` summary, and the popup-less re-render keys off that name.
             let detail = String::from_utf8_lossy(&out.stderr).trim().to_owned();
             let detail = truncate_head(&detail, 4096);
+            if let Some(refusal) = no_font_refusal(&detail) {
+                return Err(refusal);
+            }
             Err(format!(
                 "bar fragment refused by scootbar daemon --check{}",
                 if detail.is_empty() {
