@@ -189,7 +189,6 @@ impl App {
         let toplevel = xdg.get_toplevel(&self.qh, global);
         toplevel.set_title("scootgreet".to_owned());
         toplevel.set_app_id("scootgreet".to_owned());
-        toplevel.set_fullscreen(Some(&output.wl_output));
         let band = || {
             let band = compositor.create_surface(&self.qh, global);
             let subsurface = subcompositor.get_subsurface(&band, &surface, &self.qh, global);
@@ -198,6 +197,9 @@ impl App {
         let bands = [band(), band()];
         // The commit that asks for the first configure.
         surface.commit();
+        // Only after it: cage up to 0.2.1 aborts on a window that asks for
+        // this before its first commit, and the text login would follow.
+        toplevel.set_fullscreen(Some(&output.wl_output));
         output.screen = Some(ScreenSurface::new(
             OWNER,
             surface,
