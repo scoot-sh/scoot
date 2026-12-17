@@ -526,7 +526,8 @@ fn json_failure_shapes_are_documents_on_stdout() {
     assert!(
         errors.iter().any(|error| {
             let error = error.as_str().unwrap_or_default();
-            error.contains("no usable font file was found") && error.contains("install ")
+            error.contains("no usable font file was found")
+                && error.contains("install or reinstall ")
         }),
         "the font refusal lands in errors: {doc}"
     );

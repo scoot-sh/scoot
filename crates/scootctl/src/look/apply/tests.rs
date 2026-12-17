@@ -2916,7 +2916,9 @@ fn a_look_refused_for_want_of_a_font_says_so_and_what_to_install() {
 #[test]
 fn each_way_a_bar_has_no_font_says_what_was_wrong_and_what_to_do() {
     let scratch = scratch("bar-refusals");
-    let install = super::INSTALL_A_FONT;
+    // Written out, not the constant: every name in it is one to check. The
+    // site's page on looks says the same.
+    let install = "install or reinstall DejaVu Sans (`fonts-dejavu-core` on Debian and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on openSUSE, `ttf-dejavu` on Arch), or on NixOS set `fonts.packages = [ pkgs.dejavu_fonts ];` and `fonts.fontDir.enable = true;`";
     // The bar's words are pinned in scootui's font tests.
     for (stderr, refusal) in [
         // No file given, and none in the usual places.
@@ -2938,7 +2940,7 @@ fn each_way_a_bar_has_no_font_says_what_was_wrong_and_what_to_do() {
             "scootbar: cannot use the font /f/fixed.bdf: not a TrueType or OpenType font"
                 .to_owned(),
             format!(
-                "the bar cannot use the font /f/fixed.bdf: not a TrueType or OpenType font, and cannot start without one; replace or remove that file, and {install}"
+                "the bar cannot use the font /f/fixed.bdf: not a TrueType or OpenType font, and cannot start without one; if the look brings that file, replace it, or remove its `[fonts.files]` entry to use an installed font; otherwise uninstall it, then {install}"
             ),
         ),
         // Anything else the bar refuses still names the bar.
