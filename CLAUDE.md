@@ -67,9 +67,8 @@ polish. If polish costs performance, correctness or coupling, it waits.
   build, test, bug bash, optimize, benchmark and independent review.
 - **Docs land in the same PR** as the feature: every new or changed config
   option, keybinding, CLI flag or IPC request goes on the site
-  (`site/OUTLINE.md` maps the sections). `README.md` changes only when what
-  scoot is or does changes. Write plainly; history and internals go in
-  `dev/` or the PR. The `update-docs` skill covers rewrites.
+  (`site/OUTLINE.md` maps the sections). Writing rules, `README.md`'s
+  included: the `update-docs` skill.
 - Name tests, files and functions for what they do, never after an issue or
   PR number.
 
