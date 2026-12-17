@@ -2821,16 +2821,23 @@ jobs:
         shell: nix develop --command bash -euo pipefail {0}
         run: cargo build -p scoot -p scootbar
 
-      - name: Fetch sway
+      # `dbus-daemon` too, for the tray menu in `popup_teardown`: required
+      # below, so a missing one fails instead of skipping (`^out`: see the
+      # scootbar-test job).
+      - name: Fetch sway and dbus-daemon
         run: |
           sway=$(nix build --inputs-from . nixpkgs#sway --no-link --print-out-paths)
           echo "SCOOTBAR_TEST_SWAY=$sway/bin/sway" >>"$GITHUB_ENV"
+          dbus=$(nix build --inputs-from . 'nixpkgs#dbus^out' --no-link --print-out-paths)
+          test -x "$dbus/bin/dbus-daemon"
+          echo "$dbus/bin" >>"$GITHUB_PATH"
 
       - name: Integration tests, compositors required
         shell: nix develop --command bash -euo pipefail {0}
         env:
           SCOOTBAR_REQUIRE_SCOOT: "1"
           SCOOTBAR_REQUIRE_SWAY: "1"
+          SCOOTBAR_REQUIRE_DBUS_DAEMON: "1"
         run: |
           cargo nextest run -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test popup_teardown --test tooltip --test visibility --test workspaces --test look_picker --no-fail-fast
           scripts/ci-cargo-test -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test popup_teardown --test tooltip --test visibility --test workspaces --test look_picker
