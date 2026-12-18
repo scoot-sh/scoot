@@ -68,6 +68,7 @@ use crate::compositor::test_support::{Harness, test_renderer};
 mod apply;
 mod columns;
 mod edge;
+mod flush;
 mod focus;
 mod glow;
 mod keys;

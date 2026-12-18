@@ -1094,7 +1094,7 @@ impl State {
         // dispatching the loop directly (every test harness) has no such
         // guarantee, and a flush with nothing queued costs no syscall (see
         // `mod.rs`'s `post_dispatch`).
-        let _ = self.display_handle.flush_clients();
+        self.flush_clients();
     }
 
     /// The two counters a session's due test reads, as of now.

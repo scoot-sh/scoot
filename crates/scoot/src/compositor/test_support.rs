@@ -288,10 +288,12 @@ impl<S, A> Harness<S, A> {
         A: Send + 'static,
     {
         let (server_end, client_end) = UnixStream::pair().expect("a socket pair");
+        // As `wayland_accept::admit` inserts a session's clients.
+        let data = Arc::new(ClientState::with_socket(&server_end));
         let client = self
             .state
             .display_handle
-            .insert_client(server_end, Arc::new(ClientState::default()))
+            .insert_client(server_end, data)
             .expect("an inserted client");
 
         let (step_tx, step_rx) = channel();
@@ -584,7 +586,7 @@ impl<S, A> Harness<S, A> {
                 .dispatch(Some(Duration::from_millis(1)), &mut self.state)
                 .expect("a compositor dispatch");
         }
-        let _ = self.state.display_handle.flush_clients();
+        self.state.flush_clients();
     }
 
     /// Dispatches for `duration` without asking for anything, so the frame

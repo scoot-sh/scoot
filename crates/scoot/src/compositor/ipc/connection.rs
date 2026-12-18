@@ -544,7 +544,7 @@ impl Connection {
             //
             // Once per wakeup, not per request, so a pipelined batch doesn't flush every
             // client once per line.
-            let _ = state.display_handle.flush_clients();
+            state.flush_clients();
         }
         if leaving {
             return Step::Close;

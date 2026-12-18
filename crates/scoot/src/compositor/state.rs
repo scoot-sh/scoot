@@ -5,6 +5,8 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Instant;
@@ -53,6 +55,7 @@ use crate::cli::RendererKind;
 
 use super::bind_budget::BindBudget;
 use super::bind_repeat::BindRepeat;
+use super::client_flush::ClientFlush;
 use super::cursor::{Cursor, CursorSink};
 use super::decorations::{Appearance, Decorations};
 use super::ext_workspace::ExtWorkspaceState;
@@ -98,6 +101,9 @@ pub struct State {
     pub display_handle: DisplayHandle,
     pub loop_handle: LoopHandle<'static, State>,
     pub loop_signal: LoopSignal,
+    /// Flushes clients and waits on the ones whose socket is full; see
+    /// `client_flush.rs`.
+    pub(crate) client_flush: ClientFlush,
     pub socket_name: OsString,
     pub ipc_path: Option<PathBuf>,
     /// The config file this session started from: the explicit `--config`
@@ -1486,6 +1492,7 @@ impl State {
         );
 
         Ok(Self {
+            client_flush: ClientFlush::new(dh.backend_handle()),
             start_time: Instant::now(),
             display_handle: dh,
             loop_handle: event_loop.handle(),
@@ -1784,7 +1791,7 @@ impl State {
                     // `post_dispatch`: a client with no surface yet, like `wayland-info`, has
                     // nothing else to prompt a flush before its next read. Free when nothing
                     // is queued.
-                    let _ = state.display_handle.flush_clients();
+                    state.flush_clients();
                     Ok(PostAction::Continue)
                 },
             )
@@ -2128,6 +2135,24 @@ fn socket_error(error: BindError, excluded: Option<&OsStr>) -> String {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// The number of the fd wayland-backend holds for this client's
+    /// connection, when scoot made the connection's `UnixStream`; `None` for
+    /// a client inserted without one. Read only by `client_flush.rs`, right
+    /// after a flush has shown the client is still connected, to add it to
+    /// an epoll instance that watches it for writability.
+    pub(crate) socket: Option<RawFd>,
+}
+
+impl ClientState {
+    /// The data for a client about to be inserted over `stream`, with the
+    /// socket's fd recorded so a client that falls behind can be waited on
+    /// (see `client_flush.rs`).
+    pub(crate) fn with_socket(stream: &UnixStream) -> Self {
+        Self {
+            socket: Some(stream.as_raw_fd()),
+            ..Self::default()
+        }
+    }
 }
 
 impl ClientData for ClientState {
