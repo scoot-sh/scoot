@@ -461,10 +461,10 @@ pub(super) fn admit(state: &mut State, stream: UnixStream, table: Option<Table>)
     // A new connection can fail under fd/id exhaustion; that's the
     // misbehaving-client's problem; a single bad file descriptor
     // shouldn't take down every other client's session.
-    match state
-        .display_handle
-        .insert_client(stream, Arc::new(ClientState::default()))
-    {
+    // With its socket's fd recorded, so a client that falls behind on events
+    // gets them as soon as it can take them (see `client_flush.rs`).
+    let data = Arc::new(ClientState::with_socket(&stream));
+    match state.display_handle.insert_client(stream, data) {
         // Counted against the cached table reading, so the rest of this
         // burst is judged against a count that includes this connection
         // (see `fd_pressure::table`).

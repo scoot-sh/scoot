@@ -841,7 +841,7 @@ impl State {
         // correct that by placement before any client is flushed to.
         self.reconcile_surface_membership();
         self.popups.cleanup();
-        let _ = self.display_handle.flush_clients();
+        self.flush_clients();
     }
 
     /// Recreates the render target at a new size. Returns whether it
