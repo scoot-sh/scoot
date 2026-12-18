@@ -35,6 +35,10 @@ const SYNCS: u32 = 20_000;
 /// The bytes scoot sends back for one sync.
 const REPLY: usize = 24;
 
+/// Dispatches after a flood is written, enough to read everything left in
+/// the client's socket one bounded read at a time.
+const DRAIN_DISPATCHES: u32 = 1_000;
+
 /// How long a client waits for what it is owed before the test fails.
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -126,7 +130,10 @@ fn flood(
             return false;
         }
     }
-    for _ in 0..20 {
+    // Each dispatch reads a client's socket at most once (4 KiB), so the
+    // up to ~200 KB left in it takes about fifty; a dispatch with nothing
+    // ready costs one empty poll.
+    for _ in 0..DRAIN_DISPATCHES {
         dispatch(fixture, Duration::ZERO);
     }
     clients(fixture).contains(id)
