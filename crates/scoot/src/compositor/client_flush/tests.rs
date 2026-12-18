@@ -377,9 +377,7 @@ fn a_client_behind_does_not_hold_up_another() {
 
 /// A well-behaved busy client: sends a batch of syncs, then waits for every
 /// reply before the next, until told to stop. (A client that writes without
-/// waiting keeps wayland-backend inside its dispatch of that one client for
-/// as long as it writes, with or without this module, which is not what is
-/// under test here.)
+/// waiting is `dispatch_fairness.rs`'s subject, not this module's.)
 fn keep_busy(mut client: UnixStream, stop: Arc<AtomicBool>) {
     let mut id = 2u32;
     let mut buf = vec![0u8; 1 << 16];

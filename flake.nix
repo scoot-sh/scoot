@@ -173,7 +173,7 @@
             # Two dependencies come from git, both scoot-sh forks pinned by
             # rev (dev/forks.md): Smithay (crates/scoot/Cargo.toml, upstream
             # `0ff00983` plus twenty-seven commits) and wayland-backend (the root
-            # Cargo.toml's `[patch.crates-io]`, the 0.3.17 release plus two
+            # Cargo.toml's `[patch.crates-io]`, the 0.3.17 release plus three
             # commits). A git source carries no crates.io checksum to vendor
             # against, so each checkout hash has to be recorded here, keyed
             # by the source URL as it appears in Cargo.lock (crane's
@@ -187,8 +187,8 @@
             outputHashes = {
               "git+https://github.com/scoot-sh/smithay?rev=b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb#b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb" =
                 "sha256-9+flWML4hGRNd4vsdGikC3wiDFM+Bp9GZALaAZty90w=";
-              "git+https://github.com/scoot-sh/wayland-rs?rev=70f81e005179463fb4d46ac68045a7f21eb5aff2#70f81e005179463fb4d46ac68045a7f21eb5aff2" =
-                "sha256-cANItBOi9o+Jb1+u86thcBgdb6u0u2becgJoMI/v4T8=";
+              "git+https://github.com/scoot-sh/wayland-rs?rev=2e85192e25423423fe515f9c9066819883d8fe74#2e85192e25423423fe515f9c9066819883d8fe74" =
+                "sha256-7fwo2QO9iSrbsozzjRz41Ju4Ys4TXt/UgP7TclzPtRg=";
             };
             strictDeps = true;
             # No test run in any crane derivation here, deliberately, for

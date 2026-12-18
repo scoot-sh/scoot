@@ -19,7 +19,7 @@ reason.
 | Fork | Upstream | Based on | Pinned in scoot | Why |
 | --- | --- | --- | --- | --- |
 | [`scoot-sh/smithay`](https://github.com/scoot-sh/smithay/tree/scoot/cursor-dmabuf-storage) | [Smithay/smithay](https://github.com/Smithay/smithay) | `0ff00983` (master, 2026-09-09) | `crates/scoot/Cargo.toml` rev `b65cbc5f` | a syncobj leak, XWayland selection and drag-and-drop bounds and correctness, a pixman edge bug, buffer scale without a new buffer, an XSETTINGS flush, cursor scanout from a compositor-owned dma-buf, a panic on seat loss, and a shared keymap file offset |
-| [`scoot-sh/wayland-rs`](https://github.com/scoot-sh/wayland-rs/tree/scoot/server-fd-queue-cap-adaptive) | [Smithay/wayland-rs](https://github.com/Smithay/wayland-rs) | `72f7fe0d` (wayland-backend 0.3.17, `v0.31.x`) | root `Cargo.toml` `[patch.crates-io]` rev `70f81e00` | one idle client could fill scoot's fd table with unclaimed received fds and shed every newcomer, `scoot msg` included |
+| [`scoot-sh/wayland-rs`](https://github.com/scoot-sh/wayland-rs/tree/scoot/server-fd-queue-cap-adaptive) | [Smithay/wayland-rs](https://github.com/Smithay/wayland-rs) | `72f7fe0d` (wayland-backend 0.3.17, `v0.31.x`) | root `Cargo.toml` `[patch.crates-io]` rev `2e85192e` | one idle client could fill scoot's fd table with unclaimed received fds and shed every newcomer, `scoot msg` included; one client writing without pause could stop scoot serving every other client, input and timer |
 
 ## `scoot-sh/smithay`
 
@@ -159,11 +159,13 @@ Checked against the pinned rev's source
 
 ## `scoot-sh/wayland-rs`
 
-**Branch:** `scoot/server-fd-queue-cap-adaptive`: `a39311b8` disconnects a
-client leaving too many received fds unclaimed, and `70f81e00` sizes the
-cap at one eighth of the soft `RLIMIT_NOFILE`, clamped to 128..=1024. The
-older `scoot/server-fd-queue-cap` (a fixed 128) is kept as it was; nothing
-pins it.
+**Branch:** `scoot/bounded-dispatch`, tip `2e85192e` pinned:
+`a39311b8` disconnects a client leaving too many received fds unclaimed,
+`70f81e00` sizes the cap at one eighth of the soft `RLIMIT_NOFILE`,
+clamped to 128..=1024, and `2e85192e` adds a bounded dispatch (below).
+`scoot/server-fd-queue-cap-adaptive` (tip `70f81e00`) and the older
+`scoot/server-fd-queue-cap` (a fixed 128) are kept as they were; nothing
+pins them.
 
 **Why the cap is adaptive:** the check runs before each read, so it counts
 fds a client sent ahead of the requests that claim them, and well-behaved
@@ -199,6 +201,63 @@ private field of the backend's `BufferedSocket`
 **Upstream status (last checked 2026-09-24):** unbounded in 0.3.17 and on
 master. No issue or PR exists; nothing filed from here. **Drop the fork
 when** a released wayland-backend bounds the queue.
+
+### The bounded dispatch (`2e85192e`)
+
+**What it fixes:** `Backend::dispatch_all_clients` reads a client's socket
+until it is empty and polls again until no client is ready
+(`rs/server_impl/common_poll.rs`, `dispatch_all_clients` and
+`dispatch_events_for` at `70f81e00`), so one client writing requests
+without pause kept it from returning: scoot served no other client, input
+or timer until that client stopped. The commit adds
+`Backend::dispatch_all_clients_bounded`: one `epoll::wait` pass, each ready
+client's socket read at most once (every complete request read is
+dispatched), the event buffer on the stack. What is left unread stays in
+the socket, so the backend's poll fd stays readable and scoot's
+level-triggered display source runs again on the next loop iteration,
+after the other sources. Opt-in: the existing methods behave as before;
+`Client::next_request` gained a parameter that they pass as `None` (read
+as often as needed, the old behaviour). The system backend's
+`dispatch_all_clients_bounded` is `dispatch_all_clients`, since libwayland
+already reads each client once per dispatch. scoot calls it from the
+display source in `crates/scoot/src/compositor/state.rs`.
+
+**What fails without it:** `crates/scoot/src/compositor/dispatch_fairness/tests.rs`
+(a well-behaved client waited 3.996 s for one reply beside a 4 s flood); the
+fork's own `wayland-backend/tests/server_bounded_dispatch.rs` pins the
+one-read bound, the order and the return under a flood.
+
+**Alternatives considered**
+([YAC-1366](https://linear.app/yackey-labs/issue/YAC-1366)), checked against
+the pinned rev, wayland-server 0.31.14 and Linux 6.18's `net/unix/af_unix.c`:
+
+- **Dispatch each client on its own**
+  (`Display::backend().dispatch_single_client`): it runs the same
+  `dispatch_events_for`, which loops on `next_request` until `WouldBlock`,
+  and `next_request` (`rs/server_impl/client.rs`) reads the socket again
+  whenever no whole request is buffered. It removes the outer loop, not
+  the inner one.
+- **Stop the loop from a request handler:** the loop ends only on
+  `WouldBlock`, an error or a killed client (`next_request` returns `EPIPE`
+  for a killed one), so the only lever is disconnecting the client, which
+  loses its work; the maintainer chose to slow a flooder, not drop it.
+  wayland-server has no per-request hook either (each interface's
+  `Dispatch` is separate), and a watchdog thread can't tell which client
+  is being dispatched.
+- **Throttle the socket:** `SO_RCVLOWAT` can't make a read with data
+  queued fail: `unix_stream_read_generic` returns what it copied
+  (`return copied ? : err`) and only an empty queue gives `EAGAIN`.
+  `SO_RCVBUF` isn't read for unix stream sockets (`af_unix.c` never reads
+  `sk_rcvbuf`); a sender is limited by its own `sk_sndbuf`, so the
+  flooder refills as fast as scoot drains.
+- **Relay each client through a socketpair scoot reads with a budget:**
+  `SO_PEERCRED` would name scoot instead of the client, every byte would be
+  copied twice, each client would cost two more fds, and received fds
+  would have to be relayed with `SCM_RIGHTS` on the hot path.
+
+**Upstream status (checked 2026-12-18):** the loop is unbounded in 0.3.17
+and at this fork's base. Nothing filed from here. **Drop the commit when**
+a released wayland-backend bounds a dispatch.
 
 **A candidate, not carried:** scoot caps each client's outgoing buffer at
 1 MiB through the public `DisplayHandle::set_default_max_buffer_size`
