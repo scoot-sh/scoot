@@ -14,9 +14,10 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use smithay::reexports::wayland_server::backend::ClientId;
+use smithay::reexports::wayland_server::backend::{ClientId, DisconnectReason};
 
 use super::Waiting;
 use crate::compositor::client_buffer::CLIENT_BUFFER_MAX;
@@ -267,8 +268,8 @@ fn a_client_with_no_known_socket_is_retried_until_it_catches_up() {
 }
 
 /// The backend's cap still disconnects a client that never reads, and the
-/// wait on it goes with it: the client sees its connection end (the
-/// duplicate fd the watch held is closed), and nothing waits on it.
+/// wait on it goes with it: the client sees its connection end (the watch
+/// never holds its socket open), and nothing waits on it.
 #[test]
 fn a_client_that_never_reads_is_still_disconnected_at_the_cap_and_not_kept_open() {
     let mut fixture = fixture();
@@ -372,4 +373,151 @@ fn a_client_behind_does_not_hold_up_another() {
     assert_eq!(got, REPLY * 100);
     assert_eq!(waiting(&fixture, &fast_id), None);
     assert_eq!(waiting(&fixture, &slow_id), Some(Waiting::Writable));
+}
+
+/// A well-behaved busy client: sends a batch of syncs, then waits for every
+/// reply before the next, until told to stop. (A client that writes without
+/// waiting keeps wayland-backend inside its dispatch of that one client for
+/// as long as it writes, with or without this module, which is not what is
+/// under test here.)
+fn keep_busy(mut client: UnixStream, stop: Arc<AtomicBool>) {
+    let mut id = 2u32;
+    let mut buf = vec![0u8; 1 << 16];
+    while !stop.load(Ordering::Relaxed) {
+        let bytes = syncs(id, 64);
+        id += 64;
+        let mut sent = 0;
+        while sent < bytes.len() && !stop.load(Ordering::Relaxed) {
+            match client.write(&bytes[sent..]) {
+                Ok(n) => sent += n,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::yield_now(),
+                Err(_) => return,
+            }
+        }
+        let mut got = 0;
+        while got < REPLY * 64 && !stop.load(Ordering::Relaxed) {
+            match client.read(&mut buf) {
+                Ok(0) => return,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::yield_now(),
+                Err(_) => return,
+            }
+        }
+    }
+}
+
+/// Ends the process if `progress` stops moving for 5 s before `done`: a
+/// hung dispatch fails the test instead of hanging the run.
+fn watchdog(progress: Arc<AtomicU64>, done: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut last = u64::MAX;
+        while !done.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_secs(5));
+            let now = progress.load(Ordering::Relaxed);
+            if now == last && !done.load(Ordering::Relaxed) {
+                eprintln!("no compositor dispatch returned for 5 s: the dispatch hung");
+                std::process::exit(99);
+            }
+            last = now;
+        }
+    });
+}
+
+/// A client scoot waits on, killed by the backend (as at the buffer cap
+/// while it handles another client's request), that then writes and hangs
+/// up while other clients keep the dispatch loop busy. Nothing scoot holds
+/// may keep the killed client's socket open: the backend takes a killed
+/// client out of its epoll only when that client's own read fails, so it
+/// would report the closed client ready forever and never return from its
+/// dispatch. A hang fails through the watchdog. The race is timing-bound;
+/// [`the_watch_never_keeps_a_closed_socket_in_another_epoll`] pins the
+/// property it depends on deterministically.
+#[test]
+fn a_waited_on_client_killed_while_others_are_served_does_not_hang_the_dispatch() {
+    let progress = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    watchdog(progress.clone(), done.clone());
+    for round in 0..12u64 {
+        let mut fixture = fixture();
+        let busy: Vec<_> = (0..4).map(|_| connect(&mut fixture).0).collect();
+        let (mut killed, killed_id) = connect(&mut fixture);
+        assert!(flood(&mut fixture, &mut killed, &killed_id, 2, SYNCS));
+        assert_eq!(waiting(&fixture, &killed_id), Some(Waiting::Writable));
+        let stop = Arc::new(AtomicBool::new(false));
+        let threads: Vec<_> = busy
+            .into_iter()
+            .map(|client| {
+                let stop = stop.clone();
+                std::thread::spawn(move || keep_busy(client, stop))
+            })
+            .collect();
+        std::thread::sleep(Duration::from_millis(5));
+        fixture
+            .state
+            .display_handle
+            .backend_handle()
+            .kill_client(killed_id.clone(), DisconnectReason::ConnectionClosed);
+        let delay = Duration::from_micros(round * 250);
+        let late = std::thread::spawn(move || {
+            std::thread::sleep(delay);
+            let _ = killed.write(&syncs(90_000, 1));
+            std::thread::sleep(Duration::from_millis(300));
+            drop(killed);
+        });
+        let until = Instant::now() + Duration::from_millis(150);
+        while Instant::now() < until {
+            dispatch(&mut fixture, Duration::from_millis(1));
+            progress.fetch_add(1, Ordering::Relaxed);
+        }
+        stop.store(true, Ordering::Relaxed);
+        for thread in threads {
+            let _ = thread.join();
+        }
+        let _ = late.join();
+        for _ in 0..5 {
+            dispatch(&mut fixture, Duration::ZERO);
+            progress.fetch_add(1, Ordering::Relaxed);
+        }
+        assert_eq!(fixture.state.client_flush.behind(), 0, "round {round}");
+    }
+    done.store(true, Ordering::Relaxed);
+}
+
+/// The watch keeps no reference to the socket it watches. Here a socket
+/// stands in for a client's, registered for reading in an epoll that
+/// stands in for wayland-backend's, which takes a killed client out only
+/// when the client's own read fails and otherwise relies on the close.
+/// Closing the socket must take it out of that epoll while scoot still
+/// watches it: a duplicate fd kept it there, closed and ready forever, and
+/// the backend's dispatch loop never returned.
+#[test]
+fn the_watch_never_keeps_a_closed_socket_in_another_epoll() {
+    use std::os::fd::AsFd;
+
+    use rustix::event::{Timespec, epoll};
+
+    let (server, peer) = UnixStream::pair().expect("a socket pair");
+    let backend = epoll::create(epoll::CreateFlags::CLOEXEC).expect("an epoll");
+    epoll::add(
+        &backend,
+        &server,
+        epoll::EventData::new_u64(7),
+        epoll::EventFlags::IN,
+    )
+    .expect("the socket in the stand-in backend's epoll");
+    let watch = super::watch_writable(server.as_fd()).expect("a watch");
+    drop(peer);
+    drop(server);
+    let mut events = Vec::with_capacity(4);
+    epoll::wait(
+        &backend,
+        rustix::buffer::spare_capacity(&mut events),
+        Some(&Timespec::default()),
+    )
+    .expect("an epoll wait");
+    assert!(
+        events.is_empty(),
+        "a closed socket is still reported ready, kept open by the watch"
+    );
+    drop(watch);
 }

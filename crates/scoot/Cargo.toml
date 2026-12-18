@@ -141,7 +141,7 @@ wayland-server = { version = "0.31", default-features = false, features = ["libw
 # there. "process" is for `geteuid` and "rand" for `getrandom` in
 # ipc/listener.rs, neither of which has a std equivalent; both add a feature to
 # a crate already here, not a crate (neither pulls in anything of its own).
-rustix = { version = "1", features = ["fs", "mm", "process", "rand"] }
+rustix = { version = "1", features = ["event", "fs", "mm", "process", "rand"] }
 # Parses the xcursor files of whatever cursor theme is installed on the
 # machine, for cursor/theme.rs. Nothing is vendored or shipped: this reads the
 # user's own theme at runtime, which is what sway/niri/anvil do and carries

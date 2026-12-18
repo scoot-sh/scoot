@@ -2138,8 +2138,8 @@ pub struct ClientState {
     /// The number of the fd wayland-backend holds for this client's
     /// connection, when scoot made the connection's `UnixStream`; `None` for
     /// a client inserted without one. Read only by `client_flush.rs`, right
-    /// after a flush has shown the client is still connected, to watch a
-    /// duplicate of it for writability.
+    /// after a flush has shown the client is still connected, to add it to
+    /// an epoll instance that watches it for writability.
     pub(crate) socket: Option<RawFd>,
 }
 

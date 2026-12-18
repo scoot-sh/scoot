@@ -16,8 +16,9 @@
 //! (`Handle::flush(Some(id))`), and lists its clients
 //! (`Handle::with_all_clients`), so this needs no fork. [`State::flush_clients`]
 //! flushes each client on its own and, for one whose socket is full, watches
-//! a duplicate of that socket for writability; the watch flushes that
-//! client when the socket drains and goes away once everything is sent.
+//! that socket for writability through an epoll instance of its own (never
+//! a duplicate fd: see [`ClientFlush::writable_watch`]); the watch flushes
+//! that client when the socket drains and goes away once everything is sent.
 //!
 //! - **A client that keeps up** costs nothing new: no watch, no extra fd and
 //!   no wakeup. A flush pass is one backend lock to list the clients, then
@@ -27,8 +28,9 @@
 //!   (unchanged). The watch is level-triggered on a socket that is not
 //!   writable, so it never fires meanwhile: no spinning.
 //! - **A client that is gone** (disconnected, or killed by the backend) is
-//!   dropped from the table at the next pass, and its watch and duplicate fd
-//!   with it, so the duplicate never keeps a dead connection open.
+//!   dropped from the table at the next pass, and its watch with it. The
+//!   watch never holds the socket open, so the backend's close releases it
+//!   at once, whatever killed the client.
 //! - **A client scoot has no fd for** (XWayland: Smithay makes its socket
 //!   and never hands it out) is retried on a timer instead, from
 //!   [`RETRY_FIRST`] doubling to [`RETRY_MAX`], only while it is behind.
@@ -42,6 +44,7 @@ use std::io;
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::time::Duration;
 
+use rustix::event::epoll;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
@@ -224,9 +227,11 @@ impl ClientFlush {
     /// Starts waiting on `id`: on its socket when scoot knows it, else on a
     /// timer.
     fn watch(&mut self, id: &ClientId, loop_handle: &LoopHandle<'static, State>) -> Wait {
-        if let Some(socket) = self.socket_of(id) {
+        if let Some(watch) = self.writable_watch(id) {
             let client = id.clone();
-            let source = Generic::new(socket, Interest::WRITE, Mode::Level);
+            // The epoll instance is readable while the socket is writable
+            // (or hung up).
+            let source = Generic::new(watch, Interest::READ, Mode::Level);
             match loop_handle.insert_source(source, move |_, _, state: &mut State| {
                 Ok(if state.client_flush.retry(&client) {
                     PostAction::Continue
@@ -260,28 +265,34 @@ impl ClientFlush {
         }
     }
 
-    /// A duplicate of `id`'s socket, to watch for writability, when it was
+    /// An epoll instance watching `id`'s socket for writability, when it was
     /// admitted with its fd recorded ([`ClientState::with_socket`]).
-    fn socket_of(&self, id: &ClientId) -> Option<OwnedFd> {
+    ///
+    /// An epoll instance, not a duplicate of the socket: an epoll interest
+    /// holds no reference to the socket, so when the backend closes its fd
+    /// the socket is released and leaves every interest list, the backend's
+    /// own included. A duplicate kept it open, and the backend, which takes
+    /// a killed client out of its epoll only when that client's own read
+    /// fails, then kept reporting the closed client ready and never returned
+    /// from `dispatch_clients`.
+    fn writable_watch(&self, id: &ClientId) -> Option<OwnedFd> {
         let data = self.handle.get_client_data(id.clone()).ok()?;
         let raw = data.downcast_ref::<ClientState>()?.socket?;
         // SAFETY: only called right after `Handle::flush(Some(id))` reported
         // `WouldBlock`, which it can only do for a client still in the
         // backend's store, whose `BufferedSocket` owns this fd (it was moved in
         // at `insert_client` and is closed only when the client is dropped).
-        // Nothing runs between that flush and this dup on this thread, so the
-        // number still names that socket.
+        // Nothing runs between that flush and this `epoll_ctl` on this
+        // thread, so the number still names that socket. The borrow ends with
+        // the call: the interest list keeps no fd number to go stale.
         let socket = unsafe { BorrowedFd::borrow_raw(raw) };
-        match socket.try_clone_to_owned() {
-            Ok(owned) => {
-                super::fd_pressure::note_opened(1);
-                Some(owned)
-            }
+        match watch_writable(socket) {
+            Ok(watch) => Some(watch),
             Err(error) => {
                 tracing::debug!(
                     ?id,
                     %error,
-                    "could not duplicate a wayland client's socket; retrying it on a timer"
+                    "could not watch a wayland client's socket; retrying it on a timer"
                 );
                 None
             }
@@ -325,6 +336,20 @@ impl ClientFlush {
             ),
         }
     }
+}
+
+/// A new epoll instance that is readable while `socket` is writable (or
+/// hung up), and that holds no reference to `socket`: see
+/// [`ClientFlush::writable_watch`].
+fn watch_writable(socket: BorrowedFd<'_>) -> rustix::io::Result<OwnedFd> {
+    let watch = epoll::create(epoll::CreateFlags::CLOEXEC)?;
+    epoll::add(
+        &watch,
+        socket,
+        epoll::EventData::new_u64(0),
+        epoll::EventFlags::OUT,
+    )?;
+    Ok(watch)
 }
 
 impl State {
