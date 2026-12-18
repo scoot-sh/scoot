@@ -38,6 +38,9 @@ const FRAME: &str = "#273544";
 const HEIGHT: u32 = 40;
 /// The tooltip's delay, in the bar's config.
 const DELAY: Duration = Duration::from_millis(300);
+/// How many of the rapid hover test's 100 visits may last past [`DELAY`]
+/// (and so may each show a tooltip) before the run proves nothing.
+const MAX_RESTS: usize = 10;
 /// The volume module, centered on the 1600-pixel output. Only the
 /// volume-gated test puts it there.
 #[cfg(feature = "volume")]
@@ -362,10 +365,12 @@ fn a_rapid_hover_in_and_out_leaves_no_tooltip_and_no_leak() {
     let (fds, maps) = (common::open_fds(pid), common::shm_mappings(pid));
     // Across the module and off it, back and forth, faster than the delay:
     // nothing is armed for long enough to show. Each visit waits for the bar
-    // to read the pointer's arrival and its leaving: a bar that falls behind
-    // (it prints every event here) hears of a move late, and then shows a
-    // tooltip for a pointer it has not heard leave. A busy machine can make
-    // one visit last longer than the delay, so each that did may show one.
+    // to read the pointer's arrival and its leaving, so the bar (which prints
+    // every event here) never falls far behind, and this test no longer
+    // catches scoot holding back events for a client that has (the scoot
+    // crate's `client_flush` tests do). A busy machine can make one visit
+    // last longer than the delay, so each that did may show one, up to
+    // MAX_RESTS: past that the check says little.
     let mut rests = 0;
     for visit in 1..=100 {
         let began = Instant::now();
@@ -383,6 +388,10 @@ fn a_rapid_hover_in_and_out_leaves_no_tooltip_and_no_leak() {
         rests += usize::from(began.elapsed() >= DELAY);
     }
     rig.wait_tip(rig.tip.0, false, "hidden after the last visit");
+    assert!(
+        rests <= MAX_RESTS,
+        "{rests} of 100 visits lasted past the {DELAY:?} delay (at most {MAX_RESTS} allowed)"
+    );
     let made = rig.popups_made();
     assert!(
         made <= rests,
