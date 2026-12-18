@@ -14,10 +14,10 @@
 //! 32 groups, string values cut at 1 KiB. A file breaking the line or
 //! group bound is skipped whole, never truncated into a wrong entry.
 //!
-//! Shared by the launcher's index and scootnotify's `desktop-entry` icon
-//! lookup. This file is `std`-only, so the fuzz target
-//! (`crates/scootlaunch/fuzz`) can compile it by `#[path]` with nothing
-//! else.
+//! Read by the launcher's index, scootui's icon themes (`index.theme` is
+//! this format) and scootgreet's session list. This file is `std`-only,
+//! so the fuzz target (`crates/scootlaunch/fuzz`) can compile it by
+//! `#[path]` with nothing else.
 
 #[cfg(test)]
 mod tests;

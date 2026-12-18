@@ -13,6 +13,9 @@ publish = false
 # Panic-free printing behind the binary's own name, shared with the
 # other shell apps instead of a third copy.
 scoot-rt.workspace = true
+# The desktop entry parser, localized keys and the `TryExec` lookup the
+# index reads with, shared with scootgreet's session list.
+scoot-xdg.workspace = true
 # The panel's widgets, on-demand layer surface, seat keyboard and
 # headless-test harness names: the entry and virtualized list, the
 # overlay exclusive-keyboard surface with its buffer pool, the keymap and

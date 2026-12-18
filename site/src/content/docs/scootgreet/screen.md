@@ -9,9 +9,8 @@ a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
 that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
-It is not packaged yet, so you set it up by hand. It asks for a username
-(there is no list of users), always starts the same session, and has no
-power buttons. On NixOS, the packaged login screen is still ReGreet: see
+It is not packaged yet, so you set it up by hand. It has no power buttons,
+and no menu of users or sessions yet: see [Who it offers](#who-it-offers). On NixOS, the packaged login screen is still ReGreet: see
 [The login screen](../desktop/login.md) of the desktop profile.
 
 ## Set it up
@@ -70,14 +69,16 @@ restart greetd.
 
 ## Logging in
 
-Type your username and press Enter, then answer what the machine asks: a
+If the screen already shows your name, type your password. Otherwise type
+your username and press Enter, then answer what the machine asks: a
 password, and a one-time code if your account needs one.
 
 You cannot change an expired password here, because greetd does not support
 it. Log in on another console (`Ctrl+Alt+F2`), which asks for the new one, then
 switch back.
 
-- **Escape**, or Shift+Tab, goes back to the username.
+- **Escape**, or Shift+Tab, goes back to the username. Use it to log in
+  as someone other than the person shown.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
@@ -95,6 +96,38 @@ The clock shows 12 or 24 hours by the `LC_TIME` or `LANG` greetd runs with.
 On several screens, every screen shows the wallpaper and the clock, and one
 shows the field.
 
+## Who it offers
+
+The screen shows a person by name when it knows who is likely to log in:
+
+- the last person who logged in here, if they are still on the machine;
+- else the only person on the machine;
+- else nobody, and you type a username.
+
+"On the machine" means a line in `/etc/passwd` with a user ID between
+`UID_MIN` and `UID_MAX` of `/etc/login.defs` (1000 and 60000 by default)
+and a shell that is not `nologin` or `false`. Accounts from LDAP or other
+directories are not listed; type their username. The person shown has their
+full name and the picture in `/var/lib/AccountsService/icons/NAME`, which
+the `greeter` user must be able to read. A typed username shows only what
+you typed, so the screen never tells whether an account exists.
+
+Each person gets the session they started last time, if it is still
+installed. Everyone else gets the `session` setting. Sessions are the
+`wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
+`/usr/local/share`, then `/usr/share`); the first directory with a given
+file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program
+hide it.
+
+The screen remembers the last person and each person's session in
+`/var/lib/scootgreet/state`: usernames and session names only. It writes the
+file after greetd accepts a login, so the `greeter` user must own
+`/var/lib/scootgreet` (step 2 above). If it cannot, it still logs you in
+and says why in the log. Delete the file to forget everything.
+
+If no session is installed, the screen starts `fallback-session` if you set
+it. Otherwise it says where it looked, and Escape leaves for the text login.
+
 ## Settings
 
 `/etc/scoot/greet.toml`, read each time the login screen starts. Every key is
@@ -103,7 +136,8 @@ default, and the screen names it and still logs you in.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `session` | desktop-file id | `scoot`, else the first installed | The session to start: `wayland-sessions/NAME.desktop`. |
+| `session` | desktop-file id | `scoot`, else the first installed | The session to start: `wayland-sessions/NAME.desktop`. A person's last session wins over it. |
+| `fallback-session` | command | none | What to start when no session is installed, e.g. `"scoot-session"`. It runs through `sh`, like a session's `Exec` line. |
 | `output` | output name | the first | The screen that shows the field, e.g. `"eDP-1"`. |
 | `text-scale` | number, 1 to 2 | `1` | Draws everything this much larger, as far as the screen has room. |
 | `high-contrast` | bool | `false` | Plain black and white, with strong borders. |
@@ -140,5 +174,6 @@ The console says why, and so does `/var/lib/scootgreet/fallback.log`.
 | `was killed by signal` | The program crashed or was stopped. |
 | `greetd does not answer` | The login service was busy for 6 minutes, or you pressed Escape after the screen said so. The log says only `exited with status 1`. |
 | `greetd keeps closing the connection` | The login service failed six times in a row. The log says only `exited with status 1`. |
+| `no session is installed` | No `wayland-sessions` file and no `fallback-session`, and you pressed Escape. The log says only `exited with status 1`. |
 
 Log in there as usual. The login screen is tried again at the next logout.

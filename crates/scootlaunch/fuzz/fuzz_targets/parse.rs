@@ -7,7 +7,7 @@
 
 use libfuzzer_sys::fuzz_target;
 
-#[path = "../../../scootui/src/desktop_entry.rs"]
+#[path = "../../../scoot-xdg/src/desktop_entry.rs"]
 mod parse;
 
 mod fuzz {

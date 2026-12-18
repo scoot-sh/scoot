@@ -5,9 +5,10 @@
 //! **It always comes up.** A setting, look, font or picture that cannot be
 //! used leaves its default, with a line in the system log and one on the
 //! screen. Only what it cannot log in without ends it: no compositor, no
-//! login service address, no session to start. It then exits non-zero and
-//! the text login follows (`supervisor`), as it does after a crash or a
-//! hang.
+//! login service address. It then exits non-zero and the text login follows
+//! (`supervisor`), as it does after a crash or a hang. With no session
+//! installed (and no `fallback-session`) it comes up closed: it says where
+//! it looked, and Escape leaves for the text login.
 //!
 //! **One thread, one `poll`**: the Wayland socket, greetd's
 //! (`greetd::link`), a timer for whatever comes next by itself, the clock's,
@@ -37,16 +38,19 @@ use wayland_client::{Connection, EventQueue};
 use crate::cli::GreetArgs;
 use crate::greetd::secret::MAX_ANSWER;
 use crate::login::Env;
-use crate::{protect, session};
+use crate::protect;
 use alive::Alive;
 use app::{App, Line, Ui};
-use flow::{Ending, Flow};
+use flow::Ending;
+use people::People;
 
 mod alive;
 mod app;
+mod choice;
 mod config;
 mod dispatch;
 mod flow;
+mod people;
 mod switch;
 mod wallpaper;
 
@@ -115,8 +119,13 @@ fn start(
         .map(PathBuf::from)
         .ok_or("GREETD_SOCK is not set; greetd starts this through scootgreet-greeter")?;
     let (config, mut notes) = config::load(&args.config);
-    let (session, note) = session::choose(config.session.as_deref(), env.xdg_data_dirs.as_deref())
-        .map_err(|error| format!("no session to start: {error}"))?;
+    let hidden = SecretBuf::locked(MAX_ANSWER);
+    if !hidden.protection().is_complete() {
+        warn(format_args!(
+            "scootgreet: a typed password is not fully protected in memory; going on"
+        ));
+    }
+    let (flow, people, note) = People::load(&config, env.xdg_data_dirs.as_deref(), hidden);
     notes.extend(note);
     for note in &notes {
         warn(format_args!("scootgreet: settings: {note}"));
@@ -124,12 +133,6 @@ fn start(
     let conn = Connection::connect_to_env().map_err(|error| format!("no compositor: {error}"))?;
     let (globals, queue) = registry_queue_init::<App>(&conn)
         .map_err(|error| format!("the compositor's globals: {error}"))?;
-    let hidden = SecretBuf::locked(MAX_ANSWER);
-    if !hidden.protection().is_complete() {
-        warn(format_args!(
-            "scootgreet: a typed password is not fully protected in memory; going on"
-        ));
-    }
     let now = Instant::now();
     let mut clock = ClockText::default();
     clock.set_cycle(HourCycle::from_env());
@@ -152,7 +155,7 @@ fn start(
         outputs: Vec::new(),
         focus: None,
         input: Input::new("scootgreet", input::session_locale()),
-        flow: Flow::new(session.cmd, session.env, hidden),
+        flow,
         line: Line::new(),
         greetd,
         ui: Ui {
@@ -169,6 +172,7 @@ fn start(
             field: scootui::auth_screen::drive::FieldDrive::default(),
             state: (PasswordFieldState::Idle, now),
             config,
+            people,
         },
         alive,
         row_wake: None,
@@ -201,7 +205,9 @@ fn start(
         );
     }
     app.cover_all();
-    app.connect(now);
+    if !app.flow.is_closed() {
+        app.connect(now);
+    }
     Ok((conn, queue, app))
 }
 
@@ -363,6 +369,7 @@ fn end(app: &mut App, ending: Ending) -> i32 {
     match ending {
         Ending::Accepted => {
             app.alive.accepted();
+            app.ui.people.remember(&app.flow);
             ACCEPTED
         }
         Ending::Unknown => {

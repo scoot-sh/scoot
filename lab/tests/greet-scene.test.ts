@@ -9,9 +9,10 @@ import { createSSRApp, computed, defineComponent, h } from "vue"
 import { renderToString } from "vue/server-renderer"
 import { GAPS } from "../src/fidelity"
 import { defaultGreet, GREET_SAMPLE, GREET_SCENARIOS, type GreetState } from "../src/greet"
+import { OTHER_USER } from "../src/scene/auth/types"
 import { labelAbove } from "../src/scene/auth/text"
 import Greeter from "../src/scene/greet/Greeter.vue"
-import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FINGER, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
+import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_FINGER, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
 import { LOCK } from "../src/scene/lock/layout"
 import { provideTheme, themeFor } from "../src/scene/theme"
 import { provideWallpaper } from "../src/scene/wallpaper"
@@ -46,7 +47,7 @@ describe("the login screen that ships", () => {
     const flow = rust("scootgreet/src/screen/flow.rs")
     for (const text of [LOGIN_TITLE, LOGIN_FINGER]) expect(flow).toContain(`"${text}"`)
     const kit = ["entry.rs", "entry/message.rs", "entry/field.rs"].map((f) => `../../crates/scootui/src/${f}`).filter((f) => existsSync(path(f))).map(read).join("\n")
-    for (const text of [LOGIN_FAILED, LOGIN_BUSY]) expect(kit).toContain(`"${text}"`)
+    for (const text of [LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_BUSY]) expect(kit).toContain(`"${text}"`)
     expect(rust("scootui/src/auth_screen/layout.rs")).toContain(`const LABEL_RISE: f32 = ${LOCK.labelRise}.0;`)
   })
 
@@ -59,9 +60,17 @@ describe("the login screen that ships", () => {
     expect(login({ scenario: "checking" }).chars).toBe(0)
   })
 
+  it("names the user it picked and asks for their password at once", () => {
+    expect(login({ scenario: "idle", users: "list", user: "sam" })).toMatchObject({ known: true, user: "Sam Okafor", login: "sam", prompt: "Password", echo: false })
+    expect(login({ scenario: "idle", users: "list", user: "build" })).toMatchObject({ known: true, user: "build", prompt: "Password" })
+    expect(login({ scenario: "idle", users: "list", user: OTHER_USER })).toMatchObject({ known: false, user: "Sign in", prompt: "Username" })
+    expect(login({ scenario: "typing", users: "list", user: "sam" })).toMatchObject({ user: "Sam Okafor" })
+  })
+
   it("words a lockout and a refusal the same for everyone", () => {
     for (const user of ["alex", "sam"]) for (const users of ["typed", "list"] as const) {
-      expect(login({ scenario: "failed", users, user }).message).toBe(LOGIN_FAILED)
+      expect(login({ scenario: "failed", users, user }).message).toBe(users === "list" ? LOGIN_FAILED_KNOWN : LOGIN_FAILED)
+      expect(login({ scenario: "failed", users, user: OTHER_USER }).message).toBe(LOGIN_FAILED)
       expect(login({ scenario: "lockout", users, user, lockoutSeconds: 30 })).toMatchObject({ state: "lockout", message: null, lockoutSeconds: 30 })
     }
     expect(login({ scenario: "lockout", lockoutSeconds: 0 })).toMatchObject({ state: "idle", message: "You can try again now." })

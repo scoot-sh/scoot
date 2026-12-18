@@ -122,3 +122,16 @@ git_tag_enable = true
 changelog_update = true
 changelog_path = "./CHANGELOG.md"
 changelog_include = ["scootctl", "scoot-core", "scoot-ipc", "scoot-version", "scoot-look", "scootbg", "scootbg-mem", "scootbar", "scootlaunch", "scootnotify", "scootgreet", "scootlock", "scoot-globalshortcuts-portal"]
+
+# Crates that first appeared after the last tag. Every package shares the
+# one `v{{ version }}` tag, so release-plz would find the last tag as their
+# latest release, check it out and fail with `cannot find package
+# "<crate>" in workspace`. A tag template no tag matches makes release-plz
+# treat a crate as never released, so it takes the workspace version bump
+# like the rest. Keep `git_tag_enable` off: the one tag is the `scoot`
+# package's. Drop an entry once a release containing its crate is tagged;
+# `scripts/check-release-plz-crates` (CI) fails when a new crate has no
+# entry here and warns about entries that are no longer needed.
+[[package]]
+name = "scoot-xdg"
+git_tag_name = "scoot-xdg-v{{ version }}"

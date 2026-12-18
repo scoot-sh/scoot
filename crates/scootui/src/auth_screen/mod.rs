@@ -7,9 +7,13 @@
 //! surface with its buffers ([`surface`]), and which output gets the card
 //! ([`placement`]).
 //!
+//! The user's AccountsService picture is read here too
+//! ([`account_picture`]).
+//!
 //! What a screen says and does (when to check a password, what a failure
 //! reads) is its app's.
 
+pub mod account_picture;
 pub mod bake;
 pub mod band;
 pub mod clock;

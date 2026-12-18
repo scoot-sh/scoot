@@ -4,6 +4,7 @@
 // the strings in the crate.
 
 import { GREET_SAMPLE, type GreetState } from "../../greet"
+import { OTHER_USER } from "../auth/types"
 import { lockoutText } from "../../tokens/auth"
 import { boundText, BOUNDS, GREET_MAX_MESSAGES } from "../auth/text"
 import { SAMPLE_CHECKING_MS, type LockModel } from "../lock/options"
@@ -11,6 +12,8 @@ import { SAMPLE_CHECKING_MS, type LockModel } from "../lock/options"
 /** The card's title until it names someone. */
 export const LOGIN_TITLE = "Sign in"
 export const LOGIN_FAILED = "Wrong username or password. Try again."
+/** A refusal for someone the screen named itself: the account is known to be there. */
+export const LOGIN_FAILED_KNOWN = "That password didn't work. Try again."
 export const LOGIN_BUSY = "Signing in…"
 /** After a message that asks for a finger. */
 export const LOGIN_FINGER = "Or wait to type your password."
@@ -26,8 +29,16 @@ export interface LoginScreen extends LockModel {
   busyText: string
 }
 
-/** What `s` shows on the native login screen. It has no user list, session menu or power buttons, so those settings change nothing. */
+/**
+ * What `s` shows on the native login screen. It draws no user list, session
+ * menu or power buttons. A listed user chosen in the lab stands for the one
+ * the native screen picks itself (the last to log in, else the only one):
+ * named by full name, asked for the password at once. "Other…" and no list
+ * are a typed name.
+ */
 export function loginScreen(s: GreetState): LoginScreen {
+  // As greetView: a login that is not listed is the first listed one.
+  const picked = s.users === "list" && s.user !== OTHER_USER ? (GREET_SAMPLE.users.find((u) => u.name === s.user) ?? GREET_SAMPLE.users[0]) : undefined
   const base: LoginScreen = {
     variant: "editorial",
     state: "idle",
@@ -38,8 +49,8 @@ export function loginScreen(s: GreetState): LoginScreen {
     lockoutSeconds: s.lockoutSeconds,
     checkingMs: SAMPLE_CHECKING_MS,
     output: "focused",
-    user: GREET_SAMPLE.typedUser,
-    login: GREET_SAMPLE.typedUser,
+    user: picked ? picked.full || picked.name : GREET_SAMPLE.typedUser,
+    login: picked ? picked.name : GREET_SAMPLE.typedUser,
     picture: false,
     known: true,
     prompt: "Password",
@@ -51,14 +62,14 @@ export function loginScreen(s: GreetState): LoginScreen {
   const notes = (all: readonly string[]) => all.slice(-GREET_MAX_MESSAGES).map((m) => boundText(m, BOUNDS.greeterMessage)).filter(Boolean).join(" ") || null
   switch (s.scenario) {
     case "idle":
-      return { ...base, known: false, user: LOGIN_TITLE, login: "", prompt: "Username", echo: true }
+      return picked ? base : { ...base, known: false, user: LOGIN_TITLE, login: "", prompt: "Username", echo: true }
     case "typing":
       return { ...base, state: "typing", chars: GREET_SAMPLE.typed }
     case "checking":
       // The answer is wiped as it is sent, so no dots (the lock keeps its).
       return { ...base, state: "checking" }
     case "failed":
-      return { ...base, state: "failed", message: LOGIN_FAILED }
+      return { ...base, state: "failed", message: picked ? LOGIN_FAILED_KNOWN : LOGIN_FAILED }
     case "lockout":
       return s.lockoutSeconds > 0 ? { ...base, state: "lockout" } : { ...base, message: lockoutText(0) }
     case "info":

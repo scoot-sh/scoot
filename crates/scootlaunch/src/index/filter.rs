@@ -14,7 +14,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Why a hidden entry is hidden. Rendered into `--list --all --json`
 /// as the `hidden` reason, so an agent asking "an app is missing" can
@@ -88,33 +88,6 @@ fn list_key(group: &super::parse::Group, key: &str) -> Option<Vec<String>> {
 /// non-executable target hides with [`HiddenReason::TryExec`].
 pub fn try_exec_hidden(group: &super::parse::Group, path_dirs: &[PathBuf]) -> Option<HiddenReason> {
     let raw = group.get("TryExec")?;
-    let target = raw.split([' ', '\t']).next().unwrap_or("");
-    if target.is_empty() {
-        return None;
-    }
-    let candidate = Path::new(target);
-    if target.contains('/') {
-        return match is_executable(candidate) {
-            true => None,
-            false => Some(HiddenReason::TryExec),
-        };
-    }
-    for dir in path_dirs {
-        if is_executable(&dir.join(target)) {
-            return None;
-        }
-    }
-    Some(HiddenReason::TryExec)
-}
-
-/// An executable file the launcher could spawn: a regular file
-/// (never a directory, which the kernel's execute bit also grants
-/// for search) with the execute bit the kernel would grant.
-/// `rustix::fs::access` answers for the real uid/gid, including ACLs
-/// and capabilities, where a mode-bits read would lie.
-fn is_executable(path: &Path) -> bool {
-    std::fs::metadata(path)
-        .map(|meta| meta.is_file())
-        .unwrap_or(false)
-        && rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
+    // The lookup is scoot-xdg's, shared with scootgreet's session list.
+    (!scoot_xdg::try_exec::found(raw, path_dirs)).then_some(HiddenReason::TryExec)
 }

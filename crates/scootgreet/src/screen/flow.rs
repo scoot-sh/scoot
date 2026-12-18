@@ -42,7 +42,7 @@ use scootui::bound_text::{
     GREET_MAX_MESSAGES, GREETER_MESSAGE, NAME, bound_text, bound_text_into, prompt_label_into,
 };
 use scootui::entry::{
-    Entry, FAILED_TYPED_NAME, LOCKOUT_OVER, MessageKind, PasswordEntry, PasswordFieldState,
+    Entry, FAILED, FAILED_TYPED_NAME, LOCKOUT_OVER, MessageKind, PasswordEntry, PasswordFieldState,
     SIGNING_IN, STILL_CHECKING, SecretBuf,
 };
 use scootui::surface::auth::{BUSY_DELAY_MS, BUSY_STOP_MS};
@@ -51,6 +51,10 @@ use crate::greetd::conversation::{Conversation, Login, Next, Reason};
 use crate::greetd::frame::{Request, Response};
 use crate::greetd::secret::MAX_ANSWER;
 
+use super::choice::Launch;
+
+#[cfg(test)]
+mod people_tests;
 #[cfg(test)]
 mod tests;
 
@@ -145,6 +149,9 @@ enum Stage {
         retry_at: Instant,
     },
     Done(Ending),
+    /// Nothing can be started here (no session installed): the field stays
+    /// closed, and Escape leaves for the text login.
+    Closed,
 }
 
 /// How the screen ends.
@@ -207,6 +214,9 @@ struct Card {
     refused: bool,
     /// Who the card names, bounded.
     name: String,
+    /// `name` was picked from the list, not typed: a refusal can say the
+    /// password was wrong, since the account is known to be there.
+    picked: bool,
     /// PAM's message has been taken in and greetd waits to hear so.
     owes_ack: bool,
     /// The conversation ended: make it ready for another.
@@ -230,6 +240,8 @@ struct Card {
 pub struct Flow {
     conversation: Conversation,
     card: Card,
+    /// Each person's session, when the screen knows more than one command.
+    launch: Option<Launch>,
 }
 
 impl Flow {
@@ -261,6 +273,7 @@ impl Flow {
                 stale: false,
                 refused: false,
                 name: String::new(),
+                picked: false,
                 owes_ack: false,
                 ended: false,
                 broken: false,
@@ -271,12 +284,69 @@ impl Flow {
                 dropped: false,
                 last_key: None,
             },
+            launch: None,
         }
+    }
+
+    /// Starts each login with its person's session.
+    pub fn with_launch(mut self, launch: Launch) -> Self {
+        self.launch = Some(launch);
+        self
+    }
+
+    /// Names `login`, picked from the list, at once: once greetd is reached
+    /// its login begins, and the field asks PAM's first question. Escape
+    /// goes back to a typed name, with `login` in the field.
+    pub fn with_picked(mut self, login: &str) -> Self {
+        self.card.username.clear();
+        let _ = self.card.username.insert_text(login);
+        self.card.name = bound_text(login, &NAME);
+        if self.card.name.is_empty() {
+            self.card.name.push('?');
+        }
+        self.card.picked = true;
+        self.conversation.restart(login);
+        self
+    }
+
+    /// Takes no login: `why` stays on the screen, the field stays closed,
+    /// and Escape ends the screen for the text login.
+    pub fn closed(mut self, why: &str) -> Self {
+        self.card.stage = Stage::Closed;
+        self.card.say(MessageKind::Warning, why, false);
+        self
+    }
+
+    /// Whether the screen takes no login ([`Self::closed`]).
+    pub fn is_closed(&self) -> bool {
+        self.card.stage == Stage::Closed
+    }
+
+    /// The login picked from the list, while the card names them.
+    pub fn picked(&self) -> Option<&str> {
+        (self.card.picked && self.names_someone()).then(|| self.conversation.username())
+    }
+
+    /// Once greetd has the session: whose, and which listed session it is
+    /// (`None` for a command that is none).
+    pub fn accepted(&self) -> Option<(&str, Option<&str>)> {
+        if self.ending() != Some(Ending::Accepted) {
+            return None;
+        }
+        let login = self.conversation.username();
+        let id = self
+            .launch
+            .as_ref()
+            .and_then(|launch| launch.for_user(login).id.as_deref());
+        Some((login, id))
     }
 
     /// greetd is reachable. Cancels what an earlier greeter left there, and
     /// takes up the login a broken connection interrupted.
     pub fn connected(&mut self, wire: &mut impl Wire, now: Instant) {
+        if self.is_closed() {
+            return;
+        }
         self.card.hush();
         if self.card.name.is_empty() {
             self.card.ask_who();
@@ -290,7 +360,7 @@ impl Flow {
 
     /// greetd is gone, or could not be reached.
     pub fn offline(&mut self, now: Instant) {
-        if matches!(self.card.stage, Stage::Done(_)) {
+        if matches!(self.card.stage, Stage::Done(_) | Stage::Closed) {
             return;
         }
         self.card.wipe();
@@ -451,7 +521,8 @@ impl Flow {
             Stage::Waiting { .. }
             | Stage::Username { .. }
             | Stage::Prompt { .. }
-            | Stage::Done(_) => None,
+            | Stage::Done(_)
+            | Stage::Closed => None,
         }
     }
 
@@ -497,7 +568,7 @@ impl Flow {
             Target::Hidden => card.hidden.is_empty(),
         };
         match card.stage {
-            Stage::Offline { .. } | Stage::Done(_) => PasswordFieldState::Disabled,
+            Stage::Offline { .. } | Stage::Done(_) | Stage::Closed => PasswordFieldState::Disabled,
             Stage::Refused { long: true, .. } => PasswordFieldState::Lockout,
             Stage::Waiting { .. } if card.wants_finger() => PasswordFieldState::Disabled,
             Stage::Waiting { answered: true, .. } => PasswordFieldState::Checking,
@@ -575,7 +646,7 @@ impl Flow {
                     self.card.go = true;
                 }
             }
-            Stage::Offline { .. } | Stage::Done(_) => {}
+            Stage::Offline { .. } | Stage::Done(_) | Stage::Closed => {}
         }
     }
 
@@ -666,11 +737,18 @@ impl Flow {
                 self.card.ask_who();
             }
             Stage::Username { .. } if action == KeyAction::Cancel => self.card.edited(now),
+            Stage::Closed if action == KeyAction::Cancel => {
+                self.card.stage = Stage::Done(Ending::GaveUp("no session is installed"));
+            }
             _ => {}
         }
     }
 
     fn begin(&mut self, wire: &mut impl Wire, now: Instant) {
+        if let Some(launch) = &self.launch {
+            let command = launch.for_user(self.conversation.username());
+            self.conversation.set_command(&command.cmd, &command.env);
+        }
         self.card.notes.clear();
         self.card.stage = Stage::Waiting {
             since: now,
@@ -749,7 +827,12 @@ impl Card {
                 // What PAM said about it (no session while the system goes
                 // down) says more than that it failed.
                 if self.notes.is_empty() {
-                    self.say(MessageKind::Error, FAILED_TYPED_NAME, true);
+                    let failed = if self.picked {
+                        FAILED
+                    } else {
+                        FAILED_TYPED_NAME
+                    };
+                    self.say(MessageKind::Error, failed, true);
                 } else {
                     self.kind = MessageKind::Error;
                     self.stale = true;
@@ -822,6 +905,7 @@ impl Card {
     fn drop_name(&mut self) {
         self.wipe();
         self.name.clear();
+        self.picked = false;
         self.name_losses = 0;
         self.username.clear();
     }
@@ -830,6 +914,7 @@ impl Card {
     fn ask_who(&mut self) {
         self.wipe();
         self.name.clear();
+        self.picked = false;
         self.stage = Stage::Username {
             closing: false,
             go: false,
@@ -943,7 +1028,7 @@ impl Card {
 
     fn target(&self) -> Target {
         match self.stage {
-            Stage::Username { .. } => Target::Username,
+            Stage::Username { .. } | Stage::Closed => Target::Username,
             Stage::Prompt { echo: true } => Target::Shown,
             // Interrupted before anyone was named.
             Stage::Offline { .. } if self.name.is_empty() => Target::Username,
@@ -957,7 +1042,7 @@ impl Card {
             Stage::Username { .. } | Stage::Prompt { .. } => true,
             Stage::Waiting { answered, .. } => !answered && !self.wants_finger(),
             Stage::Refused { long, again, .. } => !long && again,
-            Stage::Offline { .. } | Stage::Done(_) => false,
+            Stage::Offline { .. } | Stage::Done(_) | Stage::Closed => false,
         }
     }
 }
