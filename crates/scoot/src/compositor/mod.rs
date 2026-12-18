@@ -15,6 +15,7 @@ mod chrome_fade;
 mod client_buffer;
 mod client_fds;
 mod client_flush;
+mod dispatch_fairness;
 pub(crate) mod config;
 mod content_type;
 mod cursor;
