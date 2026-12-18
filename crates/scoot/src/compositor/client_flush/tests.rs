@@ -406,6 +406,17 @@ fn keep_busy(mut client: UnixStream, stop: Arc<AtomicBool>) {
     }
 }
 
+/// Sets its flag when dropped, so a test that panics also stands its
+/// watchdog down (under one-process `cargo test` the watchdog would
+/// otherwise end the whole run).
+struct Done(Arc<AtomicBool>);
+
+impl Drop for Done {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Ends the process if `progress` stops moving for 5 s before `done`: a
 /// hung dispatch fails the test instead of hanging the run.
 fn watchdog(progress: Arc<AtomicU64>, done: Arc<AtomicBool>) {
@@ -437,6 +448,7 @@ fn a_waited_on_client_killed_while_others_are_served_does_not_hang_the_dispatch(
     let progress = Arc::new(AtomicU64::new(0));
     let done = Arc::new(AtomicBool::new(false));
     watchdog(progress.clone(), done.clone());
+    let _done = Done(done);
     for round in 0..12u64 {
         let mut fixture = fixture();
         let busy: Vec<_> = (0..4).map(|_| connect(&mut fixture).0).collect();
@@ -480,7 +492,6 @@ fn a_waited_on_client_killed_while_others_are_served_does_not_hang_the_dispatch(
         }
         assert_eq!(fixture.state.client_flush.behind(), 0, "round {round}");
     }
-    done.store(true, Ordering::Relaxed);
 }
 
 /// The watch keeps no reference to the socket it watches. Here a socket
@@ -520,4 +531,81 @@ fn the_watch_never_keeps_a_closed_socket_in_another_epoll() {
         "a closed socket is still reported ready, kept open by the watch"
     );
     drop(watch);
+}
+
+/// A client scoot waits on that the backend kills and cleans up, with its
+/// peer still open (so no hang-up fires the watch and ends it on its own):
+/// the next pass closes the watch. A watch left behind would never fire
+/// again, its socket gone from its interest list, and keep an fd and a
+/// calloop source for the rest of the session, one per such client.
+#[test]
+fn a_waited_on_client_that_is_killed_leaves_no_watch_behind() {
+    let mut fixture = fixture();
+    let (mut steady, steady_id) = connect(&mut fixture);
+    let mut peers = Vec::new();
+    for round in 0..3u32 {
+        let (mut killed, killed_id) = connect(&mut fixture);
+        assert!(flood(&mut fixture, &mut killed, &killed_id, 2, SYNCS));
+        assert_eq!(waiting(&fixture, &killed_id), Some(Waiting::Writable));
+        assert_eq!(fixture.state.client_flush.watches(), 1, "round {round}");
+        fixture
+            .state
+            .display_handle
+            .backend_handle()
+            .kill_client(killed_id.clone(), DisconnectReason::ConnectionClosed);
+        // A well-behaved client's request runs the backend's dispatch, whose
+        // cleanup drops the killed client and closes its socket.
+        assert!(flood(&mut fixture, &mut steady, &steady_id, 2 + round, 1));
+        let (got, _) = drain(&mut fixture, &mut steady, REPLY);
+        assert_eq!(got, REPLY, "round {round}");
+        assert!(!clients(&fixture).contains(&killed_id), "round {round}");
+        assert_eq!(fixture.state.client_flush.behind(), 0, "round {round}");
+        assert_eq!(
+            fixture.state.client_flush.watches(),
+            0,
+            "round {round}: a killed client's watch outlived it"
+        );
+        // Only now: a hang-up before the cleanup would end the watch by itself.
+        peers.push(killed);
+    }
+    drop(peers);
+}
+
+/// A pass that finds a waited-on client caught up (its watch has not fired
+/// yet) ends the watch then and there.
+#[test]
+fn a_pass_that_finds_a_client_caught_up_ends_its_watch() {
+    let mut fixture = fixture();
+    let (mut client, id) = connect(&mut fixture);
+    assert!(flood(&mut fixture, &mut client, &id, 2, SYNCS));
+    assert_eq!(waiting(&fixture, &id), Some(Waiting::Writable));
+    let want = REPLY * SYNCS as usize;
+    let mut got = 0;
+    let mut buf = vec![0u8; 1 << 16];
+    // Read and flush by hand, never dispatching, so the watch cannot fire.
+    for _ in 0..10_000 {
+        while let Ok(n) = client.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            got += n;
+        }
+        fixture.state.flush_clients();
+        if waiting(&fixture, &id).is_none() {
+            break;
+        }
+    }
+    assert_eq!(waiting(&fixture, &id), None);
+    assert_eq!(
+        fixture.state.client_flush.watches(),
+        0,
+        "the watch outlived the backlog"
+    );
+    while let Ok(n) = client.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        got += n;
+    }
+    assert_eq!(got, want);
 }

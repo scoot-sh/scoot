@@ -40,8 +40,10 @@
 //!
 //! [`CLIENT_BUFFER_MAX`]: super::client_buffer::CLIENT_BUFFER_MAX
 
+use std::cell::Cell;
 use std::io;
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::rc::Rc;
 use std::time::Duration;
 
 use rustix::event::epoll;
@@ -106,6 +108,35 @@ struct Behind {
     wait: Wait,
 }
 
+/// A writability watch's epoll fd, counted while it lives: one that
+/// outlives its client is an fd and a calloop source leaked for the session.
+struct Watched {
+    fd: OwnedFd,
+    live: Rc<Cell<usize>>,
+}
+
+impl Watched {
+    fn new(fd: OwnedFd, live: &Rc<Cell<usize>>) -> Self {
+        live.set(live.get() + 1);
+        Self {
+            fd,
+            live: live.clone(),
+        }
+    }
+}
+
+impl AsFd for Watched {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.fd.as_fd()
+    }
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        self.live.set(self.live.get() - 1);
+    }
+}
+
 /// What the flush path has done, for tests and for a reviewer's eye.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Counts {
@@ -124,6 +155,8 @@ pub(crate) struct ClientFlush {
     /// The clients that are behind: empty while every client keeps up.
     behind: Vec<Behind>,
     counts: Counts,
+    /// Writability watches alive (see [`Watched`]).
+    watches: Rc<Cell<usize>>,
 }
 
 impl ClientFlush {
@@ -133,7 +166,14 @@ impl ClientFlush {
             ids: Vec::new(),
             behind: Vec::new(),
             counts: Counts::default(),
+            watches: Rc::new(Cell::new(0)),
         }
+    }
+
+    /// How many writability watches are alive.
+    #[cfg(test)]
+    pub(crate) fn watches(&self) -> usize {
+        self.watches.get()
     }
 
     /// How scoot waits on `id`, or `None` when it is not behind.
@@ -231,7 +271,11 @@ impl ClientFlush {
             let client = id.clone();
             // The epoll instance is readable while the socket is writable
             // (or hung up).
-            let source = Generic::new(watch, Interest::READ, Mode::Level);
+            let source = Generic::new(
+                Watched::new(watch, &self.watches),
+                Interest::READ,
+                Mode::Level,
+            );
             match loop_handle.insert_source(source, move |_, _, state: &mut State| {
                 Ok(if state.client_flush.retry(&client) {
                     PostAction::Continue
