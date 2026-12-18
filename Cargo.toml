@@ -39,9 +39,11 @@ strip = true
 opt-level = 3
 
 # A scoot-sh fork of wayland-backend, not upstream: the 0.3.17 release
-# (`72f7fe0d`, branch `v0.31.x`) plus two commits (`a39311b8`, `70f81e00`,
-# branch `scoot/server-fd-queue-cap-adaptive`), server side only. They
-# disconnect a client that leaves more than a cap of received fds unclaimed
+# (`72f7fe0d`, branch `v0.31.x`) plus three commits (`a39311b8`, `70f81e00`,
+# `2e85192e`, branch `scoot/bounded-dispatch`), server side only. The last
+# adds a bounded dispatch, so one client writing without pause can't keep
+# scoot from serving the others (`compositor/dispatch_fairness.rs`). The
+# first two disconnect a client that leaves more than a cap of received fds unclaimed
 # by any request: one eighth of the soft `RLIMIT_NOFILE` read when the client
 # connects, clamped to 128..=1024 (1024, libwayland-server's own bound, once
 # scoot has raised its limit at startup: `compositor/nofile.rs`). 0.3.17
@@ -52,4 +54,4 @@ opt-level = 3
 # dependency inside that repository). Why, the evidence, and when to drop
 # it: `dev/forks.md`. Verify claims about wayland-backend against this rev.
 [patch.crates-io]
-wayland-backend = { git = "https://github.com/scoot-sh/wayland-rs", rev = "70f81e005179463fb4d46ac68045a7f21eb5aff2" }
+wayland-backend = { git = "https://github.com/scoot-sh/wayland-rs", rev = "2e85192e25423423fe515f9c9066819883d8fe74" }

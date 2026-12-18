@@ -244,8 +244,9 @@
 //!   (wayland-backend calls `object_data.clone().destroyed(..)` and only
 //!   drops its `pending_destructors` vec afterwards --
 //!   `rs/server_impl/handle.rs:45-60`), so a `cleanup` run there would find
-//!   the `WeakDmabuf` still live and free nothing. `Backend::dispatch_all_clients`
-//!   runs that drop before it returns (`rs/server_impl/common_poll.rs:102-103`),
+//!   the `WeakDmabuf` still live and free nothing.
+//!   `Backend::dispatch_all_clients_bounded` (what the display source calls)
+//!   runs that drop before it returns (`rs/server_impl/common_poll.rs:167-168`),
 //!   and calloop runs idles after `dispatch_events` returns
 //!   (`loop_logic.rs:632-634`, and the same in `run`), so the drain lands in
 //!   the same dispatch as the destroy, one step later. One idle per batch, not

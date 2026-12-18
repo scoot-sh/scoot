@@ -1753,8 +1753,13 @@ impl State {
             .insert_source(
                 Generic::new(display, Interest::READ, Mode::Level),
                 |_, display, state: &mut State| {
+                    // One bounded pass, so a client that never stops writing
+                    // can't hold the loop (see `dispatch_fairness.rs`).
                     // Safety: the display outlives the event loop.
-                    let dispatched = unsafe { display.get_mut().dispatch_clients(state) };
+                    let dispatched = super::dispatch_fairness::dispatch_clients(
+                        unsafe { display.get_mut() },
+                        state,
+                    );
                     if let Err(error) = dispatched {
                         // wayland-backend catches a single client's protocol
                         // errors internally and drops just that client;

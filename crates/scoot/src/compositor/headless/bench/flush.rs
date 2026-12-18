@@ -66,7 +66,8 @@ fn scene(clients: usize, behind: usize) -> (Fixture, Vec<UnixStream>) {
                 .dispatch(Some(Duration::ZERO), &mut fixture.state)
                 .expect("a dispatch");
         }
-        for _ in 0..20 {
+        // Each dispatch reads the socket at most once (4 KiB).
+        for _ in 0..1_000 {
             fixture
                 .event_loop
                 .dispatch(Some(Duration::ZERO), &mut fixture.state)

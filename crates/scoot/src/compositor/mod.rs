@@ -21,6 +21,7 @@ mod cursor;
 mod cursor_hide;
 mod decorations;
 mod dispatch;
+mod dispatch_fairness;
 mod dmabuf;
 mod drawn;
 mod drm_syncobj;
