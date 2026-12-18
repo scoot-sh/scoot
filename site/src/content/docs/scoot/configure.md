@@ -182,7 +182,7 @@ password through PAM: [set up its service first](../scootlock/index.md#set-up-pa
 > Run `scoot msg lock`. An error there names the command that did not
 > start: install scootlock or set `command` to your locker. With the
 > [desktop profile](../desktop/idle-lock.md), `Super+Escape` runs the
-> profile's lock command instead.
+> profile's lock command instead, unless its locker is off.
 
 ### Screens off
 

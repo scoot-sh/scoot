@@ -2573,15 +2573,13 @@ let
     desktop.keys.enable = false;
   };
   # ...keys only (policy and locker off): an empty lock action still
-  # fails -- it renders into the keymap's `super+escape` bind.
+  # fails -- the keymap's `super+escape` bind runs it.
   hmKeysLockCmdEmpty = evalHome {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
     desktop.idle.enable = false;
-    desktop.idle.lock.enable = false;
-    desktop.idle.mediaInhibit.enable = false;
     desktop.idle.lock.command = "";
   };
 
@@ -2612,15 +2610,113 @@ let
     look = null;
     desktop.idle.lock.daemon = "swaylock-effects";
   };
-  # ...the policy off (each of the three switches back off: the
-  # profile turns the set on, and the lock and inhibitor refuse to run
-  # without it).
+  # ...the policy off, by its one switch: the lock and the inhibitor
+  # follow it.
   hmIdleOff = evalHome {
     enable = true;
     desktop.enable = true;
     desktop.idle.enable = false;
-    desktop.idle.lock.enable = false;
-    desktop.idle.mediaInhibit.enable = false;
+  };
+  # ...every way to set the three switches beside the profile, on both
+  # sides (`null` leaves one unset), for `_idleSwitchPins`.
+  idleSwitchCases = lib.cartesianProduct {
+    idle = [
+      null
+      true
+      false
+    ];
+    lock = [
+      null
+      true
+      false
+    ];
+    inhibit = [
+      null
+      true
+      false
+    ];
+  };
+  idleSwitches =
+    case:
+    lib.optionalAttrs (case.idle != null) { enable = case.idle; }
+    // lib.optionalAttrs (case.lock != null) { lock.enable = case.lock; }
+    // lib.optionalAttrs (case.inhibit != null) { mediaInhibit.enable = case.inhibit; };
+  # ...and every way to set what the lock key and the bar's Lock row run:
+  # the policy, the lock, and the command left alone, set to something
+  # else, or set by hand to the very text of the default (someone with a
+  # logind listener of their own), for `_lockKeyPins`.
+  lockKeyCases = lib.cartesianProduct {
+    idle = [
+      null
+      true
+      false
+    ];
+    lock = [
+      null
+      true
+      false
+    ];
+    command = [
+      null
+      "my-locker --now"
+      "loginctl lock-session"
+      defaultLockCommand
+    ];
+    # Set with `mkDefault`, as another module would: it counts as set.
+    weak = [
+      false
+      true
+    ];
+  };
+  defaultLockCommand = "${lib.getExe' pkgs.systemd "loginctl"} lock-session";
+  # ...the docs' way to keep the key locking with the policy off: scoot's
+  # own `lock` runs the locker `lock.daemon` names, whichever it is.
+  hmLockOffLocker =
+    daemon:
+    evalHomeModules
+      [
+        ({ config, ... }: {
+          programs.scoot.settings.lock.command = lib.getExe config.programs.scoot.desktop.idle.lock.package;
+        })
+      ]
+      {
+        enable = true;
+        desktop.enable = true;
+        desktop.idle.enable = false;
+        desktop.idle.lock.daemon = daemon;
+      };
+  # ...the option's own example, copied into the default setup.
+  lockExample = hmIdle.options.programs.scoot.desktop.idle.lock.command.example;
+  hmLockExample =
+    evalHomeDesktop
+      {
+        enable = true;
+        package = fakePkg;
+        desktop.enable = true;
+        desktop.idle.lock.command = lockExample;
+      }
+      {
+        package = fakeBar;
+      };
+  # ...a hand-set `loginctl lock-session` with the policy off.
+  hmLockOffLoginctl = evalHome {
+    enable = true;
+    desktop.enable = true;
+    desktop.idle.enable = false;
+    desktop.idle.lock.command = "loginctl lock-session";
+  };
+  # ...the lock off, with the key removed, and with the user's own bind.
+  hmLockOffNoBind = evalHome {
+    enable = true;
+    desktop.enable = true;
+    desktop.idle.enable = false;
+    desktop.keys.binds.lock.enable = false;
+  };
+  hmLockOffOwnBind = evalHome {
+    enable = true;
+    desktop.enable = true;
+    desktop.idle.enable = false;
+    settings.binds."super+escape" = "spawn my-locker";
   };
   # ...scootlock named by hand (the default, spelled out): its package
   # by default (the overlay's, a stand-in here), no swaylock config, a
@@ -2697,6 +2793,51 @@ let
     desktop.enable = true;
     desktop.idle.lock.command = "loginctl lock-session";
   };
+  # ...with a lock action only a shell runs as written: quoted spaces,
+  # an escaped quote and `&&`. A stand-in that writes what it got to a
+  # file; the build below runs it from each of the three places. With the
+  # newline a Nix ``''`` string ends in, which must not reach them.
+  lockShellCommand = ''printf "<%s>" "two  spaces" "a \"b\"" > "$LOCK_OUT" && printf done >> "$LOCK_OUT"'';
+  hmLockCmdShell =
+    evalHomeDesktop
+      {
+        enable = true;
+        package = fakePkg;
+        desktop.enable = true;
+        desktop.idle.lock.command = lockShellCommand + "\n";
+      }
+      {
+        package = fakeBar;
+      };
+  lockShellPaths = pkgs.writeText "lock-paths.json" (
+    builtins.toJSON {
+      key = hmLockCmdShell.config.programs.scoot.settings.binds."super+escape";
+      menu = hmLockCmdShell.config.programs.scootbar.settings.power.lock-command;
+      swayidle = hmLockCmdShell.config.xdg.configFile."swayidle/config".source;
+    }
+  );
+  # The script the `super+escape` bind runs for `command`.
+  lockBind =
+    command:
+    "spawn ${pkgs.writeShellScriptBin "scoot-lock" ''
+      exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg command}
+    ''}/bin/scoot-lock";
+  # ...and where nothing of the profile's answers it: one line first, which
+  # scoot logs.
+  unansweredLine = "scoot-lock: nothing in the desktop profile answers \"loginctl lock-session\" while its locker is off, so this locks only if a listener of your own does. To use scoot's own lock, remove programs.scoot.desktop.idle.lock.command; to use the profile's locker, turn idle.enable and idle.lock.enable on.";
+  lockBindUnanswered =
+    command:
+    "spawn ${pkgs.writeShellScriptBin "scoot-lock" ''
+      echo ${lib.escapeShellArg unansweredLine} >&2
+      exec ${pkgs.runtimeShell} -c ${lib.escapeShellArg command}
+    ''}/bin/scoot-lock";
+  lockLoginctlPaths = pkgs.writeText "lock-loginctl-paths.json" (
+    builtins.toJSON {
+      off = hmLockOffLoginctl.config.programs.scoot.settings.binds."super+escape";
+      on = hmLockCmd.config.programs.scoot.settings.binds."super+escape";
+      line = unansweredLine;
+    }
+  );
   # ...with an empty lock action, and a quote-carrying one (each
   # refused at eval: the action renders inside single quotes on the
   # swayidle timeout line).
@@ -2710,6 +2851,30 @@ let
     desktop.enable = true;
     desktop.idle.lock.command = "loginctl lock-session'; reboot";
   };
+  # ...with newlines: the one a Nix ``''`` string ends in is dropped, any
+  # other is refused (swayidle reads its config by line, and exits on the
+  # quote left open).
+  hmLockCmdTrailing = evalHome {
+    enable = true;
+    desktop.enable = true;
+    desktop.idle.lock.command = ''
+      loginctl lock-session
+    '';
+  };
+  hmLockCmdNewlines = map (
+    command:
+    evalHome {
+      enable = true;
+      desktop.enable = true;
+      desktop.idle.lock.command = command;
+    }
+  ) lockNewlineCommands;
+  lockNewlineCommands = [
+    "one\ntwo"
+    "\none"
+    "one\n\n"
+    "one\ntwo\n"
+  ];
   # ...with the dim step off and an out-of-range level (unread, so no
   # refusal: the range applies only while the step is on).
   hmIdleZeroBadLevel = evalHome {
@@ -3170,6 +3335,11 @@ let
     enable = true;
     desktop.clipboard.enable = true;
     desktop.clipboard.dbPath = "/home/scoot-test/cliphist'; reboot #";
+  };
+  hmClipBadDbNewline = evalHome {
+    enable = true;
+    desktop.clipboard.enable = true;
+    desktop.clipboard.dbPath = "/home/scoot-test/cliphist/db\n";
   };
   hmClipBadDbDollar = evalHome {
     enable = true;
@@ -6056,8 +6226,6 @@ let
     package = fakePkg;
     desktop.enable = true;
     desktop.idle.enable = false;
-    desktop.idle.lock.enable = false;
-    desktop.idle.mediaInhibit.enable = false;
   };
   # ...the lock off: the PAM service staying (the home side can lock
   # on its own) and no locker, the lid rule still locking
@@ -6240,6 +6408,24 @@ let
     desktop.enable = true;
     desktop.idle.lock.command = "loginctl lock-session'; reboot";
   };
+  # ...and with newlines, as on the home side.
+  osLockCmdTrailing = evalNixos {
+    enable = true;
+    package = fakePkg;
+    desktop.enable = true;
+    desktop.idle.lock.command = ''
+      loginctl lock-session
+    '';
+  };
+  osLockCmdNewlines = map (
+    command:
+    evalNixos {
+      enable = true;
+      package = fakePkg;
+      desktop.enable = true;
+      desktop.idle.lock.command = command;
+    }
+  ) lockNewlineCommands;
   # `desktop.greeter` is an alias for `programs.scoot.greeter`: through it
   # the profile lists a session in a ReGreet login.
   osDeskGreeter = evalNixosRegreet {
@@ -10676,6 +10862,16 @@ let
       assert lib.hasInfix "idle.lock.command" (builtins.head (failing hmLockCmdQuote.config));
       true
     )
+    # ...a newline at its end dropped, any other refused by name...
+    (
+      assert allAssertionsHold hmLockCmdTrailing.config;
+      assert hmLockCmdTrailing.config.programs.scoot.desktop.idle.lock.command == "loginctl lock-session";
+      true
+    )
+    (
+      assert lib.all refusesNewline hmLockCmdNewlines;
+      true
+    )
 
     # NixOS: the profile installs the five policy tools, the
     # notification daemon, the
@@ -10899,6 +11095,15 @@ let
     )
     (
       assert lib.hasInfix "idle.lock.command" (builtins.head (failing osLockCmdQuote.config));
+      true
+    )
+    (
+      assert allAssertionsHold osLockCmdTrailing.config;
+      assert osLockCmdTrailing.config.programs.scoot.desktop.idle.lock.command == "loginctl lock-session";
+      true
+    )
+    (
+      assert lib.all refusesNewline osLockCmdNewlines;
       true
     )
   ];
@@ -12252,6 +12457,14 @@ let
     )
     (
       assert lib.hasInfix "clipboard.dbPath" (builtins.head (failing hmClipBadDbQuote.config));
+      true
+    )
+    (
+      assert builtins.length (failing hmClipBadDbNewline.config) == 1;
+      true
+    )
+    (
+      assert lib.hasInfix "clipboard.dbPath" (builtins.head (failing hmClipBadDbNewline.config));
       true
     )
     (
@@ -17079,6 +17292,225 @@ let
     )
   ];
 
+  # An evaluation refused for a newline in the lock command, by name.
+  refusesNewline =
+    eval:
+    let
+      messages = failing eval.config;
+    in
+    builtins.length messages == 1
+    && lib.hasInfix "idle.lock.command" (builtins.head messages)
+    && lib.hasInfix "newline" (builtins.head messages);
+
+  # The lock key and the bar's Lock row never do nothing in silence: with
+  # no listener for logind's Lock and the command left at its default, the
+  # key is scoot's own `lock` (which locks, or logs why it cannot) and the
+  # menu has no Lock row. A command that was set always runs from the key;
+  # a `loginctl lock-session` nothing answers says so first.
+  _lockKeyPins = lib.optionals isLinux (
+    lib.concatMap (
+      case:
+      let
+        policy = case.idle != false;
+        lockOn = if case.lock == null then policy else case.lock;
+        # Refused by name: pinned in `_idleSwitchPins`.
+        refused = lockOn && !policy;
+        command = if case.command == null then defaultLockCommand else case.command;
+        config = {
+          enable = true;
+          package = fakePkg;
+          desktop.enable = true;
+          desktop.idle =
+            idleSwitches (case // { inhibit = null; })
+            // lib.optionalAttrs (case.lock != null || case.command != null) {
+              lock =
+                lib.optionalAttrs (case.lock != null) { enable = case.lock; }
+                // lib.optionalAttrs (case.command != null) {
+                  command = if case.weak then lib.mkDefault case.command else case.command;
+                };
+            };
+        };
+        home = evalHomeDesktop config { package = fakeBar; };
+        nixos = evalNixos config;
+        key = home.config.programs.scoot.settings.binds."super+escape";
+        row = home.config.programs.scootbar.settings.power.lock-command or null;
+        name = side: "lock key, ${side}, ${builtins.toJSON case}";
+      in
+      [
+        (
+          assert lib.assertMsg (allAssertionsHold home.config == !refused) (name "home accepted");
+          assert lib.assertMsg (allAssertionsHold nixos.config == !refused) (name "nixos accepted");
+          true
+        )
+        (
+          assert lib.assertMsg (
+            refused
+            ||
+              key == (
+                if lockOn then
+                  lockBind command
+                else if case.command == null then
+                  "lock"
+                else if case.command == "my-locker --now" then
+                  lockBind command
+                else
+                  lockBindUnanswered command
+              )
+          ) "${name "home"}: ${key}";
+          true
+        )
+        (
+          assert lib.assertMsg (
+            refused
+            ||
+              row == (
+                if lockOn then
+                  [
+                    pkgs.runtimeShell
+                    "-c"
+                    command
+                  ]
+                else
+                  null
+              )
+          ) "${name "menu"}: ${builtins.toJSON row}";
+          true
+        )
+        # The NixOS side writes no binds at all, so a profile set up only
+        # there leaves the key to scoot's own `lock` in every case.
+        (
+          assert lib.assertMsg (!(nixos.options.programs.scoot ? settings)) (name "nixos");
+          true
+        )
+      ]
+    ) (lib.filter (case: case.command != null || !case.weak) lockKeyCases)
+    ++ [
+      # The option's example, copied into the default setup, locks through
+      # the profile's locker from the key, the menu and the timeout: each
+      # asks logind, and the locker's `lock` line answers. The refusals
+      # suggest the same command, on both sides.
+      (
+        assert lockExample == "loginctl lock-session";
+        assert osIdle.options.programs.scoot.desktop.idle.lock.command.example == lockExample;
+        assert allAssertionsHold hmLockExample.config;
+        assert hmLockExample.config.programs.scoot.settings.binds."super+escape" == lockBind lockExample;
+        assert
+          hmLockExample.config.programs.scootbar.settings.power.lock-command == [
+            pkgs.runtimeShell
+            "-c"
+            lockExample
+          ];
+        true
+      )
+      (
+        assert
+          let
+            lines = lib.splitString "\n" hmLockExample.config.xdg.configFile."swayidle/config".source.text;
+          in
+          lib.elem "timeout 240 '${lockExample}'" lines
+          && lib.any (line: lib.hasPrefix "lock '" line && lib.hasSuffix "/bin/scoot-locker'" line) lines;
+        true
+      )
+      (
+        assert lib.all (eval: lib.hasInfix "`${lockExample}`" (builtins.head (failing eval.config))) [
+          hmLockCmdEmpty
+          osLockCmdEmpty
+        ];
+        true
+      )
+      (
+        assert !(hmLockOffNoBind.config.programs.scoot.settings.binds ? "super+escape");
+        true
+      )
+      (
+        assert hmLockOffOwnBind.config.programs.scoot.settings.binds."super+escape" == "spawn my-locker";
+        true
+      )
+      (
+        assert
+          map
+            (
+              daemon:
+              let
+                eval = hmLockOffLocker daemon;
+              in
+              assert allAssertionsHold eval.config;
+              assert eval.config.programs.scoot.settings.binds."super+escape" == "lock";
+              eval.config.programs.scoot.settings.lock.command
+            )
+            [
+              "scootlock"
+              "swaylock-effects"
+              "swaylock"
+            ] == [
+            (lib.getExe fakeLockScoot)
+            (lib.getExe pkgs.swaylock-effects)
+            (lib.getExe pkgs.swaylock)
+          ];
+        true
+      )
+    ]
+  );
+
+  # `idle.enable = false` alone turns the whole policy off; an inner
+  # switch set by hand keeps its value, and is refused by name when it is
+  # on without the policy.
+  _idleSwitchPins = lib.optionals isLinux (
+    lib.concatMap (
+      case:
+      let
+        policy = case.idle != false;
+        follows = switch: if switch == null then policy else switch;
+        lockOn = follows case.lock;
+        inhibitOn = follows case.inhibit;
+        refused =
+          lib.optional (lockOn && !policy) "idle.lock.enable needs"
+          ++ lib.optional (inhibitOn && !policy) "idle.mediaInhibit.enable needs";
+        config = {
+          enable = true;
+          package = fakePkg;
+          desktop.enable = true;
+          desktop.idle = idleSwitches case;
+        };
+        check =
+          side: eval:
+          let
+            idle = eval.config.programs.scoot.desktop.idle;
+            messages = failing eval.config;
+          in
+          lib.assertMsg (
+            idle.enable == policy
+            && idle.lock.enable == lockOn
+            && idle.mediaInhibit.enable == inhibitOn
+            && builtins.length messages == builtins.length refused
+            && lib.all (want: lib.any (lib.hasInfix want) messages) refused
+          ) "idle switches, ${side}, ${builtins.toJSON case}: ${builtins.toJSON messages}";
+        home = evalHome config;
+        units = home.config.systemd.user.services;
+      in
+      [
+        (
+          assert check "home" home;
+          true
+        )
+        (
+          assert check "nixos" (evalNixos config);
+          true
+        )
+        # What runs, wherever the configuration is accepted.
+        (
+          assert
+            refused != [ ]
+            ||
+              (units ? scoot-idle) == policy
+              && (units ? scoot-audio-inhibit) == inhibitOn
+              && (home.config.xdg.configFile ? "swayidle/config") == policy;
+          true
+        )
+      ]
+    ) idleSwitchCases
+  );
+
   # --- shared keymap (fail `nix flake check` at eval) ---
   #
   # Linux only: the actions name absolute store paths here (the bare
@@ -17162,7 +17594,7 @@ let
             repeat = true;
             allow_when_locked = true;
           };
-          "super+escape" = "spawn ${lib.getExe' pkgs.systemd "loginctl"} lock-session";
+          "super+escape" = lockBind "${lib.getExe' pkgs.systemd "loginctl"} lock-session";
           "super+d" = "spawn ${slotScriptBin hmKeys "scoot-launcher"}";
           "ctrl+alt+space" = "spawn ${slotScriptBin hmKeys "scoot-launcher"} --list-executables-in-path";
           "super+v" = "spawn ${slotScriptBin hmKeys "scoot-clipboard-pick"}";
@@ -17431,7 +17863,7 @@ let
       true
     )
     # ...and keys-only (policy and locker off): an empty lock action
-    # still fails -- it renders into `super+escape`...
+    # still fails -- `super+escape` runs it...
     (
       assert builtins.length (failing hmKeysLockCmdEmpty.config) == 1;
       true
@@ -17753,7 +18185,7 @@ let
             repeat = true;
             allow_when_locked = true;
           };
-          "super+escape" = "spawn loginctl lock-session";
+          "super+escape" = lockBind "loginctl lock-session";
           "super+n" = "spawn ${fakeNotifyScoot}/bin/scootnotify msg dismiss --all";
           "super+shift+n" = "spawn ${fakeNotifyScoot}/bin/scootnotify msg dnd toggle";
           "super+ctrl+n" = "spawn ${fakeNotifyScoot}/bin/scootnotify msg restore";
@@ -18716,6 +19148,8 @@ assert lib.all (x: x) _desktopPins;
 assert lib.all (x: x) _sessionPins;
 assert lib.all (x: x) _startLimitPins;
 assert lib.all (x: x) _idlePins;
+assert lib.all (x: x) _idleSwitchPins;
+assert lib.all (x: x) _lockKeyPins;
 assert lib.all (x: x) _notifPins;
 assert lib.all (x: x) _clipPins;
 assert lib.all (x: x) _appsPins;
@@ -19187,6 +19621,45 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      (and what the keymap's `super+escape` bind runs).
     grep -F "timeout 240 'loginctl lock-session'" ${idleCmdConf}
     echo "ok: the lock action override reaches the timeout"
+
+    # 11f. A lock action with quotes, spaces and `&&` does the same from
+    #      the key, the bar's menu and the timeout: each runs here the way
+    #      its program runs it (scoot splits a bind on whitespace, with no
+    #      shell; the bar runs an argv; swayidle splits its line like a
+    #      shell and hands the word to `sh -c`).
+    python3 -c '
+    import json, os, shlex, subprocess, sys
+    paths = json.load(open(sys.argv[1]))
+    verb, *key = paths["key"].split()
+    assert verb == "spawn", paths["key"]
+    lines = [shlex.split(l) for l in open(paths["swayidle"]) if l.startswith("timeout 240 ")]
+    assert len(lines) == 1 and len(lines[0]) == 3, lines
+    runs = {"key": key, "menu": paths["menu"], "timeout": ["sh", "-c", lines[0][2]]}
+    for name, argv in runs.items():
+        out = os.path.abspath("lock-" + name)
+        code = subprocess.run(argv, env={**os.environ, "LOCK_OUT": out}).returncode
+        got = open(out).read() if os.path.exists(out) else None
+        assert (code, got) == (0, "<two  spaces><a \"b\">done"), (name, argv, code, got)
+    ' ${lockShellPaths}
+    echo "ok: the key, the menu and the timeout run the same lock action"
+
+    # 11g. The key with a hand-set `loginctl lock-session`: it runs either
+    #      way, and says on stderr that nothing answers it only while the
+    #      locker is off. A stand-in `loginctl`.
+    mkdir lock-bin
+    printf '%s\n' '#!${pkgs.runtimeShell}' 'echo "$@" >> "$LOCK_OUT"' > lock-bin/loginctl
+    chmod +x lock-bin/loginctl
+    python3 -c '
+    import json, os, subprocess, sys
+    want = json.load(open(sys.argv[1]))
+    for name, stderr in (("off", want["line"] + "\n"), ("on", "")):
+        out = os.path.abspath("loginctl-" + name)
+        env = {**os.environ, "LOCK_OUT": out, "PATH": os.path.abspath("lock-bin") + ":" + os.environ["PATH"]}
+        run = subprocess.run(want[name].split()[1:], env=env, capture_output=True, text=True)
+        got = (run.returncode, run.stdout, run.stderr, open(out).read())
+        assert got == (0, "", stderr, "lock-session\n"), (name, got)
+    ' ${lockLoginctlPaths}
+    echo "ok: a lock command nothing answers runs, and says so"
 
     # 12. Locker config, linen: the look's roles as swaylock leaves
     #     (screen and indicator backgrounds, active ring, accent key
@@ -19832,7 +20305,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     bri = got["XF86MonBrightnessUp"]
     assert bri["action"].endswith("/bin/scoot-brightness up"), bri
     assert bri["repeat"] is True and bri["allow_when_locked"] is True, bri
-    assert got["super+escape"].endswith(" lock-session"), got["super+escape"]
+    assert got["super+escape"].endswith("/bin/scoot-lock"), got["super+escape"]
     assert isinstance(got["super+v"], str), got["super+v"]
     assert "/bin/scoot-clipboard-pick" in got["super+v"], got["super+v"]
     assert isinstance(got["super+d"], str), got["super+d"]
