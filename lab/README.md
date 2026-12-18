@@ -144,7 +144,8 @@ update the pin in `nix/design-lab.nix`.
   (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen:
-  in scoot-native mode the one that ships, in lab mode a fuller design
+  in scoot-native mode the one that ships (the card and the power row), in
+  lab mode a fuller design
   (`gap:greeter`; see [LOOKS.md](LOOKS.md#the-greeter)).
   [LOOKS.md](LOOKS.md) describes each surface's design.
 - **The auth kit** (the **Auth kit** surface): the lock screen's and

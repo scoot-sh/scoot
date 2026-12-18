@@ -26,7 +26,7 @@ export interface LoginScreen extends LockModel {
   busyText: string
 }
 
-/** What `s` shows on the native login screen. It has no user list, session menu or power buttons, so those settings change nothing. */
+/** What `s` shows on the native login screen's card. It has no user list or session menu, so those settings change nothing; the power row is Greeter.vue's, in the card's corner slot. */
 export function loginScreen(s: GreetState): LoginScreen {
   const base: LoginScreen = {
     variant: "editorial",

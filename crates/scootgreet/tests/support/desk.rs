@@ -86,6 +86,9 @@ impl Greeter {
             .env_remove("WAYLAND_SOCKET")
             .env_remove("WAYLAND_DEBUG")
             .env_remove("GREETD_SOCK")
+            // No test reaches the machine's own logind: a bus that is not
+            // there, unless the test brings its stand-in.
+            .env("DBUS_SYSTEM_BUS_ADDRESS", no_system_bus(dir))
             .envs(envs.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -108,8 +111,14 @@ impl Greeter {
         self.child.id()
     }
 
+    /// What it wrote on stderr, less the line that says the test's system
+    /// bus is not there (`no_system_bus`): that is the harness's doing.
     pub fn log(&self) -> String {
-        std::fs::read_to_string(&self.log).unwrap_or_default()
+        let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+        log.lines()
+            .filter(|line| !line.starts_with("scootgreet: power: no system bus"))
+            .map(|line| format!("{line}\n"))
+            .collect()
     }
 
     pub fn signs(&self) -> Vec<u8> {
@@ -216,6 +225,13 @@ impl Desk {
 
     pub fn key(&self, keys: &str) {
         self.ok(&format!(r#"{{"type":"key","keys":"{keys}"}}"#));
+    }
+
+    /// A left click at `(x, y)` on the first output, in logical pixels.
+    pub fn click(&self, x: u32, y: u32) {
+        self.ok(&format!(
+            r#"{{"type":"click","x":{x},"y":{y},"button":"left"}}"#
+        ));
     }
 
     fn ok(&self, request: &str) {
@@ -354,4 +370,10 @@ impl Caged {
                 .any(|line| line.contains("wl_keyboard") && line.contains("enter("))
         });
     }
+}
+
+/// A system bus address with nothing at it, in `dir`: the power buttons
+/// find no logind there and offer nothing.
+pub fn no_system_bus(dir: &Path) -> String {
+    format!("unix:path={}", dir.join("no-system-bus").display())
 }

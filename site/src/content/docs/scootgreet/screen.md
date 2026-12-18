@@ -10,8 +10,7 @@ that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
 It is not packaged yet, so you set it up by hand. It asks for a username
-(there is no list of users), always starts the same session, and has no
-power buttons. On NixOS, the packaged login screen is still ReGreet: see
+(there is no list of users) and always starts the same session. On NixOS, the packaged login screen is still ReGreet: see
 [The login screen](../desktop/login.md) of the desktop profile.
 
 ## Set it up
@@ -116,6 +115,35 @@ text-scale = 1.25
 [wallpaper]
 image = "/usr/share/backgrounds/hills.jpg"
 ```
+
+### Power buttons
+
+Suspend, Restart and Shut down sit in the bottom corner away from the text.
+Each asks systemd-logind, which turns off any button the system does not
+allow from the login screen; a button with a command of its own is always
+on. Restart and Shut down ask "Restart now?" first, with Cancel selected.
+Suspend acts at once. Tab moves from the field to the buttons, Escape goes
+back. If logind refuses, the screen says why under the buttons, for
+example "Can't shut down right now. Another session is blocking it."
+
+The buttons keep working while a login waits, for example on a
+fingerprint reader.
+
+To use your own commands instead of logind, give each as a list of words,
+the program first. It runs as the `greeter` user, without a shell:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `power.suspend-command` | list of strings | none: logind's `Suspend` | Run for Suspend. |
+| `power.reboot-command` | list of strings | none: logind's `Reboot` | Run for Restart. |
+| `power.poweroff-command` | list of strings | none: logind's `PowerOff` | Run for Shut down. |
+
+```toml title="/etc/scoot/greet.toml"
+[power]
+poweroff-command = ["/usr/local/bin/site-poweroff", "--now"]
+```
+
+If a command fails, the screen says so under the buttons.
 
 The colors and fonts come from a look. Copy its login-screen file to
 `/etc/scoot/look/greet.toml`:

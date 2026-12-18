@@ -177,6 +177,7 @@ impl Rig {
             .arg("-c")
             .arg(format!("exec {}", self.word("scootgreet-greeter")))
             .env(MARK, self.dir.path())
+            .env("DBUS_SYSTEM_BUS_ADDRESS", no_bus(self.dir.path()))
             .env("GREETD_SOCK", self.greetd.path())
             .env("XDG_DATA_DIRS", self.path("share"))
             .stdin(Stdio::null())
@@ -472,6 +473,7 @@ fn a_log_that_cannot_be_written_does_not_stop_the_text_login() {
         let started = Instant::now();
         let mut chain = Command::new(rig.path("scootgreet-greeter"))
             .env(MARK, rig.dir.path())
+            .env("DBUS_SYSTEM_BUS_ADDRESS", no_bus(rig.dir.path()))
             .env("GREETD_SOCK", rig.greetd.path())
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
@@ -643,6 +645,7 @@ fn nothing_starts_for_a_parent_that_is_gone() {
         let output = Command::new(BIN)
             .args(&args)
             .env(MARK, rig.dir.path())
+            .env("DBUS_SYSTEM_BUS_ADDRESS", no_bus(rig.dir.path()))
             .env("GREETD_SOCK", rig.greetd.path())
             .stdin(Stdio::null())
             .output()
@@ -770,4 +773,10 @@ fn the_shipped_scripts_are_executable_and_fully_filled_in() {
             assert!(!line.contains("=@"), "{name}: {line}");
         }
     }
+}
+
+/// A system bus address with nothing at it: no test reaches the machine's
+/// own logind.
+fn no_bus(dir: &std::path::Path) -> String {
+    format!("unix:path={}", dir.join("no-system-bus").display())
 }

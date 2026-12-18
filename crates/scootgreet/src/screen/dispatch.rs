@@ -3,7 +3,8 @@
 //! late event for one that has gone finds nothing and is dropped.
 //!
 //! Bound: `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_output`,
-//! `wl_seat` (for the keyboard only), `xdg_wm_base` and, when offered,
+//! `wl_seat` (the keyboard, and the pointer for the power buttons),
+//! `xdg_wm_base` and, when offered,
 //! `wp_presentation`. Never a text-input or input-method protocol: see
 //! `scootui::auth_screen::input`.
 
@@ -233,10 +234,11 @@ impl Dispatch<wl_buffer::WlBuffer, u32> for App {
         _: &Connection,
         _: &QueueHandle<App>,
     ) {
-        if let wl_buffer::Event::Release = event
-            && let Some(screen) = app.screen_mut(*global)
-        {
-            screen.released(buffer);
+        if let wl_buffer::Event::Release = event {
+            if let Some(screen) = app.screen_mut(*global) {
+                screen.released(buffer);
+            }
+            app.power.released(buffer);
         }
     }
 }
@@ -254,6 +256,9 @@ impl Dispatch<wl_seat::WlSeat, ()> for App {
             capabilities: WEnum::Value(caps),
         } = event
         {
+            // The pointer, for the power buttons alone.
+            app.power
+                .seat_capabilities(seat, caps.contains(wl_seat::Capability::Pointer), qh);
             // A keyboard may come and go: plugged in late, or after a
             // switch to another console.
             match (

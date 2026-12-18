@@ -18,6 +18,9 @@ use std::time::Duration;
 
 use super::conn::{Conn, Event};
 
+/// A stand-in service on the daemon: owns a name, answers, records.
+pub mod service;
+
 pub struct Daemon {
     child: Child,
     dir: PathBuf,

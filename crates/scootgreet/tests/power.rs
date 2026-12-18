@@ -1,0 +1,377 @@
+//! The power buttons on the real login screen: `scootgreet greet` on a
+//! headless scoot, with the fake greetd and a stand-in logind on a private
+//! bus (`support/fake_logind.rs`). Keys and clicks go in through scoot's
+//! input injection; what logind is asked comes out of the stand-in's record.
+//! Nothing here can reach the machine's own logind.
+//!
+//! Skips without a `scoot` binary (`SCOOTGREET_REQUIRE_SCOOT`) or a
+//! `dbus-daemon` (`SCOOTBAR_REQUIRE_DBUS_DAEMON`).
+
+#[allow(dead_code)] // The other tests use the rest.
+mod support {
+    pub mod desk;
+    pub mod fake_greetd;
+    pub mod fake_logind;
+}
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use support::desk::{Desk, Options};
+use support::fake_greetd::Pam;
+use support::fake_logind::{Call, FakeLogind, Reply, Script};
+
+/// The login screen up, with logind on its own bus answering `script`.
+fn start(
+    tag: &str,
+    scripts: &[(&str, Vec<Pam>)],
+    config: &str,
+    logind: &FakeLogind,
+) -> Option<Desk> {
+    let address = logind.address();
+    let env = [("DBUS_SYSTEM_BUS_ADDRESS", address.as_str())];
+    Desk::start(
+        tag,
+        scripts,
+        &Options {
+            config,
+            env: &env,
+            ..Options::default()
+        },
+    )
+}
+
+fn acted(member: &str) -> Call {
+    Call {
+        member: member.to_owned(),
+        signature: "b".to_owned(),
+        interactive: Some(false),
+    }
+}
+
+/// Waits until the screen has asked all three `Can*` and drawn what they
+/// said.
+fn asked(desk: &Desk, logind: &FakeLogind) {
+    logind.wait_for("the three asks", |calls| {
+        calls
+            .iter()
+            .filter(|call| call.member.starts_with("Can"))
+            .count()
+            >= 3
+    });
+    desk.settled(1);
+}
+
+/// Long enough for the confirm's guard (400 ms) to pass.
+const PAST_GUARD: Duration = Duration::from_millis(600);
+
+/// A login held by PAM (a fingerprint reader waiting for a finger) does not
+/// hold the buttons: Suspend acts at once, and Restart from its confirm.
+#[test]
+fn the_buttons_work_while_greetd_holds_the_login() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(desk) = start("power-held", &[("alice", vec![Pam::Hold])], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.type_text("alice");
+    desk.key("Return");
+    desk.greetd
+        .wait_for("the held login", |greetd| greetd.creates() == 1);
+
+    // Tab to Suspend, Enter: called at once.
+    desk.key("Tab");
+    desk.key("Return");
+    logind.wait_for("Suspend", |calls| {
+        calls.iter().any(|c| c.member == "Suspend")
+    });
+
+    // Tab to Restart, Enter opens its confirm on Cancel; Tab to the action,
+    // past the guard, Enter.
+    desk.key("Tab");
+    desk.key("Return");
+    desk.settled(1);
+    assert_eq!(
+        logind.actions(),
+        [acted("Suspend")],
+        "the confirm acts on nothing"
+    );
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Return");
+    logind.wait_for("Reboot", |calls| calls.iter().any(|c| c.member == "Reboot"));
+    assert_eq!(logind.actions(), [acted("Suspend"), acted("Reboot")]);
+    // And greetd still has the login it was holding.
+    assert_eq!(desk.greetd.creates(), 1);
+    assert!(
+        std::path::Path::new(&format!("/proc/{}", desk.greeter.pid())).exists(),
+        "the screen is still up: {}",
+        desk.greeter.log()
+    );
+}
+
+/// Escape, Cancel and a Tab out of the confirm each call nothing, and the
+/// field has its keys back after.
+#[test]
+fn a_cancelled_confirm_calls_nothing() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut desk) = start("power-cancel", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    // Shift+Tab to Shut down; Escape.
+    desk.key("shift+Tab");
+    desk.key("Return");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Escape");
+    // Enter on Cancel, where the confirm opens.
+    desk.key("Return");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Return");
+    // Out of it with Tab, Tab.
+    desk.key("Return");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Tab");
+    desk.settled(1);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    // Escape from the row is back on the field: a login goes on as ever.
+    desk.key("Escape");
+    desk.key("Escape");
+    desk.settled(1);
+    desk.sign_in_as("alice");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}
+
+/// What a click does: Suspend at once; Restart's confirm opened by a click
+/// and closed by a click away calls nothing.
+#[test]
+fn a_click_suspends_and_a_click_away_closes_the_confirm() {
+    let Some(logind) = FakeLogind::start(Script::all("challenge")) else {
+        return;
+    };
+    let Some(desk) = start("power-click", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    let (suspend, restart) = buttons();
+    desk.click(suspend.0, suspend.1);
+    logind.wait_for("Suspend", |calls| {
+        calls.iter().any(|c| c.member == "Suspend")
+    });
+    desk.click(restart.0, restart.1);
+    desk.settled(1);
+    desk.click(640, 200);
+    desk.settled(1);
+    assert_eq!(logind.actions(), [acted("Suspend")]);
+}
+
+/// With the text column on the right, the row is in the bottom-left corner,
+/// as the lab has it.
+#[test]
+fn the_row_moves_left_when_the_text_is_on_the_right() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(desk) = start(
+        "power-left",
+        &[("alice", password())],
+        "text-side = \"right\"\n",
+        &logind,
+    ) else {
+        return;
+    };
+    asked(&desk, &logind);
+    let (suspend, _) = buttons();
+    // Where Suspend is on the right, nothing.
+    desk.click(suspend.0, suspend.1);
+    desk.settled(1);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    // Suspend, the first button, 24 px in from the left.
+    desk.click(24 + 20, suspend.1);
+    logind.wait_for("Suspend", |calls| {
+        calls.iter().any(|c| c.member == "Suspend")
+    });
+    assert_eq!(logind.actions(), [acted("Suspend")]);
+}
+
+/// Where Suspend and Restart sit on a 1280×800 output at scale 1: the row's
+/// bottom-right corner 24 px in, three 40 px buttons 12 px apart.
+fn buttons() -> ((u32, u32), (u32, u32)) {
+    let y = 800 - 24 - 20;
+    let shut_down = 1280 - 24 - 20;
+    let restart = shut_down - 52;
+    let suspend = restart - 52;
+    ((suspend, y), (restart, y))
+}
+
+/// What logind does not offer is not offered: with nothing offered, Tab is
+/// the field's, as before the buttons.
+#[test]
+fn nothing_offered_leaves_tab_to_the_login() {
+    let Some(logind) = FakeLogind::start(Script {
+        can_suspend: Reply::Word("na"),
+        can_reboot: Reply::Word("no"),
+        can_power_off: Reply::Error("org.freedesktop.DBus.Error.AccessDenied"),
+        act: Reply::Done,
+    }) else {
+        return;
+    };
+    let Some(mut desk) = start("power-none", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    // Tab on the name submits it, as it always has.
+    desk.type_text("alice");
+    desk.key("Tab");
+    desk.greetd
+        .wait_for("the login", |greetd| greetd.creates() == 1);
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}
+
+/// A configured command runs instead of logind's call.
+#[test]
+fn a_configured_command_runs_instead_of_logind() {
+    let Some(logind) = FakeLogind::start(Script::all("no")) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let config = format!(
+        "[power]\nsuspend-command = [\"/bin/sh\", \"-c\", \"echo ran > \\\"$0\\\"\", \"{}\"]\n",
+        ran.display()
+    );
+    let Some(desk) = start("power-command", &[("alice", password())], &config, &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.key("Tab");
+    desk.key("Return");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !ran.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the command never ran: {}",
+            desk.greeter.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    desk.settled(1);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}
+
+const PASSWORD: &str = "correct-horse";
+
+fn password() -> Vec<Pam> {
+    vec![Pam::Secret("Password: ", PASSWORD)]
+}
+
+/// Each state of the row looks different, in the corner and only there:
+/// offered, a ring on Suspend, Restart's confirm, a refusal said, and one
+/// action not offered. `SCOOTGREET_SHOTS=DIR` keeps each picture (at
+/// 1920×1080, in the look `SCOOTGREET_SHOTS_LOOK` names), for review beside
+/// the lab's.
+#[test]
+fn each_state_of_the_row_is_drawn() {
+    let Some(logind) = FakeLogind::start(Script {
+        can_suspend: Reply::Word("yes"),
+        can_reboot: Reply::Word("challenge"),
+        can_power_off: Reply::Word("no"),
+        act: Reply::Error("org.freedesktop.login1.BlockedByInhibitorLock"),
+    }) else {
+        return;
+    };
+    let shots = std::env::var_os("SCOOTGREET_SHOTS").map(PathBuf::from);
+    let look_dir = std::env::var_os("SCOOTGREET_SHOTS_LOOK").map(PathBuf::from);
+    let look = look_dir
+        .as_ref()
+        .map(|dir| std::fs::read_to_string(dir.join("greet.toml")).unwrap());
+    let wallpaper = look_dir
+        .map(|dir| dir.join("wallpaper.png"))
+        .filter(|picture| picture.is_file())
+        .map(|picture| format!("[wallpaper]\nimage = \"{}\"\n", picture.display()))
+        .unwrap_or_default();
+    let size = if shots.is_some() {
+        (1920, 1080)
+    } else {
+        (1280, 800)
+    };
+    let address = logind.address();
+    let env = [("DBUS_SYSTEM_BUS_ADDRESS", address.as_str())];
+    let Some(desk) = Desk::start(
+        "power-looks",
+        &[("alice", password())],
+        &Options {
+            config: &wallpaper,
+            look: look.as_deref(),
+            size,
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    logind.wait_for("the three asks", |calls| calls.len() >= 3);
+    let mut seen: Vec<Vec<u8>> = Vec::new();
+    let mut take = |name: &str| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut png = desk.settled(1);
+        while seen
+            .iter()
+            .any(|other| corner(other, size) == corner(&png, size))
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{name} looks like a state before it"
+            );
+            png = desk.settled(1);
+        }
+        if let Some(dir) = &shots {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(format!("power-{name}.png")), &png).unwrap();
+        }
+        seen.push(png);
+    };
+    take("offered");
+    desk.key("Tab");
+    take("focused");
+    desk.key("Tab");
+    desk.key("Return");
+    take("confirm");
+    desk.key("Escape");
+    desk.key("shift+Tab");
+    desk.key("Return");
+    logind.wait_for("Suspend", |calls| {
+        calls.iter().any(|c| c.member == "Suspend")
+    });
+    take("refused");
+}
+
+/// The bottom-right quarter of a screenshot: where the row is.
+fn corner(png: &[u8], size: (u32, u32)) -> Vec<u8> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(png));
+    let mut reader = decoder.read_info().expect("a screenshot");
+    let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
+    let info = reader.next_frame(&mut pixels).expect("its pixels");
+    let bpp = info.line_size / info.width as usize;
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    let mut out = Vec::new();
+    for row in h * 3 / 4..h.min(info.height as usize) {
+        let start = row * info.line_size + w / 2 * bpp;
+        out.extend_from_slice(
+            &pixels[start..row * info.line_size + w.min(info.width as usize) * bpp],
+        );
+    }
+    out
+}

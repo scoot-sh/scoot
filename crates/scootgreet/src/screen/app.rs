@@ -32,6 +32,8 @@ use wayland_protocols::xdg::shell::client::xdg_wm_base::XdgWmBase;
 use super::alive::Alive;
 use super::config::Config;
 use super::flow::{Broken, Field, Flow, Row, Wire};
+use super::power::control::Route;
+use super::power::{Place, Power};
 use super::wallpaper::Wallpaper;
 use crate::greetd::answer_buf::AnswerBuf;
 use crate::greetd::frame::Request;
@@ -149,6 +151,8 @@ pub struct App {
     pub line: Line,
     pub greetd: PathBuf,
     pub ui: Ui,
+    /// Suspend, Restart and Shut down.
+    pub power: Power,
     pub alive: Alive,
     /// The message row is fading: draw the card again then.
     pub row_wake: Option<Instant>,
@@ -265,6 +269,7 @@ impl App {
         if let Some(screen) = self.screen_mut(global) {
             screen.shown = true;
             self.alive.shown(Instant::now());
+            self.power.begin();
         }
     }
 
@@ -294,6 +299,8 @@ impl App {
 
     pub fn key_event(&mut self, event: wl_keyboard::Event) {
         let (target, open) = self.flow.target();
+        // Nothing is typed into the field while a power button has focus.
+        let open = open && !self.power.has_focus();
         let action = self.input.on_event(event, target, open);
         self.key_action(action);
     }
@@ -301,6 +308,7 @@ impl App {
     /// The repeat timer fired.
     pub fn key_repeat(&mut self) {
         let (target, open) = self.flow.target();
+        let open = open && !self.power.has_focus();
         let action = self.input.on_repeat(target, open);
         self.key_action(action);
     }
@@ -309,8 +317,16 @@ impl App {
         if action == KeyAction::Ignored {
             return;
         }
-        self.flow.key(&mut self.line, action, Instant::now());
+        let now = Instant::now();
+        if self.power.key(action, now, self.ms(now)) == Route::Field {
+            self.flow.key(&mut self.line, action, now);
+        }
         self.turned();
+    }
+
+    /// `now` on the row's, the field's and the power row's clock.
+    pub fn ms(&self, now: Instant) -> u32 {
+        now.saturating_duration_since(self.ui.epoch).as_millis() as u32
     }
 
     /// greetd's socket has something.
@@ -361,6 +377,7 @@ impl App {
         if self.flow.reconnect_at().is_some_and(|at| now >= at) {
             self.connect(now);
         }
+        self.power.tick(now, self.ms(now));
         self.flow.tick(&mut self.line, now);
         self.flow.forget_if_idle(now, FORGET);
         self.turned();
@@ -368,11 +385,15 @@ impl App {
 
     /// When the screen next changes by itself; [`Self::tick`] is due then.
     pub fn arm(&mut self) -> Option<Instant> {
+        let now = Instant::now();
         self.armed = [
-            self.flow.deadline(Instant::now()),
+            self.flow.deadline(now),
             self.flow.forget_at(FORGET),
             self.row_wake,
             self.field_wake,
+            self.power
+                .next_wake(self.ms(now))
+                .map(|ms| now + Duration::from_millis(u64::from(ms))),
         ]
         .into_iter()
         .flatten()
@@ -438,6 +459,18 @@ impl App {
                 lit: true,
             }),
         );
+        self.power.prepare(
+            &mut self.outputs,
+            card_global,
+            &Place {
+                compositor: self.compositor.as_ref(),
+                subcompositor: self.subcompositor.as_ref(),
+                qh: &self.qh,
+                look: &self.ui.config.look,
+                text: self.ui.text.as_ref(),
+                text_scale: self.ui.config.text_scale,
+            },
+        );
         let now = Instant::now();
         let ui = &mut self.ui;
         let now_ms = now.saturating_duration_since(ui.epoch).as_millis() as u32;
@@ -491,7 +524,7 @@ impl App {
         ui.field.begin(now_ms);
         let view = FieldView {
             state,
-            focused: true,
+            focused: !self.power.has_focus(),
             caps_lock: self.input.caps_lock(),
             layout: layout.map(view::short_layout),
             layout_name: layout,
@@ -527,6 +560,13 @@ impl App {
             }
         }
         self.field_wake = ui.field.wake(now, self.field_wake);
+        self.power.draw(
+            &self.outputs,
+            &shm,
+            &self.qh,
+            self.ui.text.as_mut(),
+            &self.ui.config.look,
+        );
     }
 }
 

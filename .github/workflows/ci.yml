@@ -182,7 +182,9 @@ jobs:
   #                                           scootnotify=true (the server,
   #                                           below), scootlaunch=true
   #                                           (the scope move and the
-  #                                           application activation)
+  #                                           application activation),
+  #                                           scootgreet=true (the login
+  #                                           screen's logind power calls)
   #                                           and portal=true (the
   #                                           portal backend, below).
   #                                           No always-run job.
@@ -933,7 +935,7 @@ jobs:
                 # The shared D-Bus client (crates/scoot-dbus): scootbar's
                 # `conn`, `proto` and `link` plus the `mpris` and `bluez`
                 # readers, fanning out to every consumer (scootbar,
-                # scootnotify and scootlaunch, per
+                # scootnotify, scootlaunch and scootgreet's power buttons, per
                 # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its manifest also runs the
                 # Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
@@ -941,12 +943,14 @@ jobs:
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
+                  scootgreet=true
                   portal=true ;;
                 crates/scoot-dbus/*)
                   scoot=true
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
+                  scootgreet=true
                   portal=true ;;
                 # The look format crate (crates/scoot-look): its own job
                 # below. scootbar reads its allowlists and the compositor
@@ -3117,14 +3121,20 @@ jobs:
       # Both runners, for the reason the Linux job gives. The login screen's
       # tests run on a headless scoot (built here), a sway that plugs and
       # unplugs outputs, and the cage it ships under, both from the pinned
-      # nixpkgs. REQUIRE turns their skips into failures.
+      # nixpkgs; the power buttons' on a private `dbus-daemon` with a
+      # stand-in logind (`^out`: see the scootbar-test job). REQUIRE turns
+      # their skips into failures.
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
         env:
           SCOOTGREET_REQUIRE_SCOOT: "1"
           SCOOTGREET_REQUIRE_SWAY: "1"
           SCOOTGREET_REQUIRE_CAGE: "1"
+          SCOOTBAR_REQUIRE_DBUS_DAEMON: "1"
         run: |
+          dbus=$(nix build --inputs-from . 'nixpkgs#dbus^out' --no-link --print-out-paths)
+          test -x "$dbus/bin/dbus-daemon"
+          export PATH="$dbus/bin:$PATH"
           sway=$(nix build --inputs-from . nixpkgs#sway --no-link --print-out-paths)
           export SCOOTBAR_TEST_SWAY="$sway/bin/sway"
           cage=$(nix build --inputs-from . nixpkgs#cage --no-link --print-out-paths)

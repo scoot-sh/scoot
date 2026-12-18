@@ -30,7 +30,7 @@ CRATE = ROOT / "crates" / "scootgreet"
 
 # Its workspace dependencies, theirs, and their dev-dependencies: cargo
 # reads every manifest.
-BUILDS_ON = ("scoot-rt", "scootui", "scoot-look", "scootbg-mem", "scoot-core", "scoot-ipc")
+BUILDS_ON = ("scoot-rt", "scootui", "scoot-look", "scootbg-mem", "scoot-core", "scoot-ipc", "scoot-dbus")
 
 # One real unsafe operation, for the mutants to hide.
 OP = "unsafe { std::ptr::read(&0u8) }"

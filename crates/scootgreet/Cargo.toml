@@ -9,6 +9,10 @@ publish = false
 
 [dependencies]
 scoot-rt.workspace = true
+# The power buttons' logind calls on the system bus: the hand-rolled client
+# the bar, the launcher and the notifications already share (pure Rust on
+# rustix, no new package).
+scoot-dbus.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The lock screen's design and parts (`auth-screen`), with `SecretBuf` in

@@ -270,6 +270,8 @@ const at = (x: number, align: "center" | "left" | "right") =>
         @expired="over = true"
       />
     </div>
+    <!-- The login screen's power row (Greeter.vue fills it), in the corner away from the text: scootgreet's screen/power/row.rs. -->
+    <slot name="power" :side="L.side" />
   </div>
 </template>
 

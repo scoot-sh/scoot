@@ -1,0 +1,337 @@
+//! The row's keys and pointer, from the outcomes: Tab reaches the row and
+//! comes back, Suspend acts at once, Restart and Shut down act only after
+//! their confirm, and a cancel or a wait does nothing.
+
+use scootui::auth_screen::input::KeyAction::{
+    self, Cancel, Edited, Indicators, Next, Previous, Submit,
+};
+use scootui::entry::{PowerAction, PowerCan, PowerHit};
+use scootui::surface::auth::{CONFIRM_GUARD_MS, CONFIRM_REVERT_MS};
+
+use super::{Control, Effect, Route};
+
+const ALL: PowerCan = PowerCan {
+    suspend: true,
+    restart: true,
+    shut_down: true,
+};
+const NONE: PowerCan = PowerCan {
+    suspend: false,
+    restart: false,
+    shut_down: false,
+};
+
+fn offered(can: PowerCan) -> Control {
+    let mut control = Control::new();
+    control.set_can(can);
+    control
+}
+
+/// Feeds `keys` at `now`; what was performed.
+fn keys(control: &mut Control, keys: &[KeyAction], now: u32) -> Vec<PowerAction> {
+    keys.iter()
+        .filter_map(|&key| match control.key(key, now) {
+            Route::Taken(Effect { perform, .. }) => perform,
+            Route::Field => None,
+        })
+        .collect()
+}
+
+#[test]
+fn tab_walks_the_field_and_the_three_buttons_and_wraps() {
+    let mut control = offered(ALL);
+    assert!(!control.has_focus());
+    assert_eq!(
+        control.key(Next, 0),
+        Route::Taken(Effect {
+            repaint: true,
+            perform: None
+        })
+    );
+    assert_eq!(control.ring(), Some(PowerAction::Suspend));
+    control.key(Next, 0);
+    assert_eq!(control.ring(), Some(PowerAction::Restart));
+    control.key(Next, 0);
+    assert_eq!(control.ring(), Some(PowerAction::ShutDown));
+    control.key(Next, 0);
+    assert!(!control.has_focus(), "back on the field");
+    control.key(Previous, 0);
+    assert_eq!(
+        control.ring(),
+        Some(PowerAction::ShutDown),
+        "Shift+Tab wraps"
+    );
+    control.key(Previous, 0);
+    control.key(Previous, 0);
+    control.key(Previous, 0);
+    assert!(!control.has_focus());
+}
+
+#[test]
+fn every_key_but_tab_on_the_field_is_the_fields() {
+    let mut control = offered(ALL);
+    for key in [
+        Submit,
+        Cancel,
+        Edited,
+        Indicators,
+        KeyAction::Cleared,
+        KeyAction::Ignored,
+    ] {
+        assert_eq!(control.key(key, 0), Route::Field, "{key:?}");
+    }
+    assert!(!control.has_focus());
+}
+
+#[test]
+fn with_nothing_offered_tab_stays_the_fields() {
+    let mut control = offered(NONE);
+    assert_eq!(control.key(Next, 0), Route::Field);
+    assert_eq!(control.key(Previous, 0), Route::Field);
+    assert!(!control.has_focus());
+}
+
+#[test]
+fn tab_skips_what_is_not_offered() {
+    let mut control = offered(PowerCan {
+        suspend: false,
+        restart: true,
+        shut_down: false,
+    });
+    control.key(Next, 0);
+    assert_eq!(control.ring(), Some(PowerAction::Restart));
+    control.key(Next, 0);
+    assert!(!control.has_focus());
+}
+
+#[test]
+fn suspend_acts_at_once_and_not_twice_while_its_call_is_out() {
+    let mut control = offered(ALL);
+    control.key(Next, 0);
+    assert_eq!(keys(&mut control, &[Submit], 10), [PowerAction::Suspend]);
+    control.set_busy(PowerAction::Suspend, true);
+    assert!(keys(&mut control, &[Submit, Submit], 20).is_empty(), "busy");
+    control.set_busy(PowerAction::Suspend, false);
+    assert_eq!(keys(&mut control, &[Submit], 30), [PowerAction::Suspend]);
+}
+
+#[test]
+fn restart_acts_only_on_its_confirms_action_past_the_guard() {
+    let mut control = offered(ALL);
+    control.key(Next, 0);
+    control.key(Next, 0);
+    // Enter arms; Cancel holds focus, so a second Enter cancels.
+    assert!(keys(&mut control, &[Submit], 0).is_empty());
+    assert_eq!(control.widget().armed(), Some(PowerAction::Restart));
+    assert!(keys(&mut control, &[Submit], 10).is_empty());
+    assert_eq!(control.widget().armed(), None, "Enter on Cancel closes it");
+    // Armed again; Tab to the action; Enter inside the guard is ignored.
+    keys(&mut control, &[Submit], 1000);
+    keys(&mut control, &[Next], 1010);
+    assert!(keys(&mut control, &[Submit], 1000 + CONFIRM_GUARD_MS - 1).is_empty());
+    assert_eq!(control.widget().armed(), Some(PowerAction::Restart));
+    assert_eq!(
+        keys(&mut control, &[Submit], 1000 + CONFIRM_GUARD_MS),
+        [PowerAction::Restart]
+    );
+    assert_eq!(control.widget().armed(), None);
+    assert!(
+        control.has_focus(),
+        "focus stays on the button that armed it"
+    );
+    assert_eq!(control.ring(), Some(PowerAction::Restart));
+}
+
+#[test]
+fn shut_down_is_never_performed_by_escape_a_tab_out_or_the_wait() {
+    let enter = |control: &mut Control, now| {
+        control.key(Previous, now);
+        assert_eq!(control.ring(), Some(PowerAction::ShutDown));
+        keys(control, &[Submit], now);
+        assert_eq!(control.widget().armed(), Some(PowerAction::ShutDown));
+    };
+    let mut control = offered(ALL);
+    enter(&mut control, 0);
+    assert!(keys(&mut control, &[Cancel], 1000).is_empty());
+    assert_eq!(control.widget().armed(), None, "Escape closes it");
+    assert!(control.has_focus(), "on the button that opened it");
+
+    let mut control = offered(ALL);
+    enter(&mut control, 0);
+    assert!(keys(&mut control, &[Next, Next], 1000).is_empty());
+    assert_eq!(
+        control.widget().armed(),
+        None,
+        "a Tab past the action closes it"
+    );
+    assert!(!control.has_focus(), "and moves on, to the field");
+
+    let mut control = offered(ALL);
+    enter(&mut control, 0);
+    assert!(keys(&mut control, &[Previous], 1000).is_empty());
+    assert_eq!(
+        control.widget().armed(),
+        None,
+        "a Shift+Tab before Cancel closes it"
+    );
+    assert_eq!(control.ring(), Some(PowerAction::Restart));
+
+    let mut control = offered(ALL);
+    enter(&mut control, 0);
+    assert_eq!(control.tick(CONFIRM_REVERT_MS - 1), Effect::default());
+    assert_eq!(control.widget().armed(), Some(PowerAction::ShutDown));
+    assert_eq!(control.next_wake(CONFIRM_REVERT_MS - 1), Some(1));
+    assert_eq!(control.tick(CONFIRM_REVERT_MS).perform, None);
+    assert_eq!(
+        control.widget().armed(),
+        None,
+        "ten seconds untouched close it"
+    );
+    assert_eq!(control.next_wake(CONFIRM_REVERT_MS), None);
+    // An Enter that comes after the wait, before the tick, finds it closed.
+    let mut control = offered(ALL);
+    enter(&mut control, 0);
+    keys(&mut control, &[Next], 10);
+    assert!(keys(&mut control, &[Submit], 10 + CONFIRM_REVERT_MS).is_empty());
+    assert_eq!(control.widget().armed(), None);
+}
+
+#[test]
+fn escape_on_a_button_goes_back_to_the_field() {
+    let mut control = offered(ALL);
+    control.key(Next, 0);
+    assert!(control.has_focus());
+    assert!(keys(&mut control, &[Cancel], 0).is_empty());
+    assert!(!control.has_focus());
+}
+
+#[test]
+fn typing_on_the_row_goes_nowhere_and_caps_lock_is_the_fields() {
+    let mut control = offered(ALL);
+    control.key(Next, 0);
+    assert_eq!(control.key(Edited, 0), Route::Taken(Effect::default()));
+    assert_eq!(control.key(Indicators, 0), Route::Field);
+    assert!(control.has_focus());
+}
+
+#[test]
+fn withdrawing_the_armed_action_closes_it_and_the_focused_one_frees_focus() {
+    let mut control = offered(ALL);
+    control.key(Previous, 0);
+    keys(&mut control, &[Submit], 0);
+    assert_eq!(control.widget().armed(), Some(PowerAction::ShutDown));
+    control.set_can(PowerCan {
+        shut_down: false,
+        ..ALL
+    });
+    assert_eq!(control.widget().armed(), None);
+    assert!(!control.has_focus(), "a disabled button holds no focus");
+    // And nothing that comes after performs it.
+    assert!(keys(&mut control, &[Submit, Submit], 5000).is_empty());
+}
+
+#[test]
+fn the_same_offer_again_changes_nothing() {
+    let mut control = offered(ALL);
+    assert_eq!(control.set_can(ALL), Effect::default());
+}
+
+#[test]
+fn a_click_acts_when_pressed_and_released_on_the_same_button() {
+    let mut control = offered(ALL);
+    let suspend = Some(PowerHit::Row(PowerAction::Suspend));
+    control.pointer_down(suspend, 0);
+    assert_eq!(control.pressed(), suspend);
+    assert_eq!(
+        control.pointer_up(suspend, 5).perform,
+        Some(PowerAction::Suspend)
+    );
+    // Pressed on one, released off it: nothing.
+    control.pointer_down(suspend, 10);
+    assert_eq!(control.pointer_up(None, 15).perform, None);
+    assert_eq!(control.pressed(), None);
+    // A disabled one takes no press.
+    let mut control = offered(PowerCan {
+        suspend: false,
+        ..ALL
+    });
+    control.pointer_down(suspend, 0);
+    assert_eq!(control.pointer_up(suspend, 5).perform, None);
+}
+
+#[test]
+fn a_clicked_restart_needs_its_confirms_action_clicked_past_the_guard() {
+    let mut control = offered(ALL);
+    let restart = Some(PowerHit::Row(PowerAction::Restart));
+    let action = Some(PowerHit::Action);
+    control.pointer_down(restart, 0);
+    assert_eq!(control.pointer_up(restart, 10).perform, None);
+    assert_eq!(control.widget().armed(), Some(PowerAction::Restart));
+    // The second half of a double click lands inside the guard.
+    control.pointer_down(action, 100);
+    assert_eq!(control.pointer_up(action, 110).perform, None);
+    control.pointer_down(action, 600);
+    assert_eq!(
+        control.pointer_up(action, 610).perform,
+        Some(PowerAction::Restart)
+    );
+    assert_eq!(control.widget().armed(), None);
+}
+
+#[test]
+fn a_click_on_cancel_or_off_the_row_performs_nothing() {
+    let mut control = offered(ALL);
+    let shut_down = Some(PowerHit::Row(PowerAction::ShutDown));
+    control.pointer_down(shut_down, 0);
+    control.pointer_up(shut_down, 0);
+    control.pointer_down(Some(PowerHit::Cancel), 1000);
+    assert_eq!(
+        control.pointer_up(Some(PowerHit::Cancel), 1000).perform,
+        None
+    );
+    assert_eq!(control.widget().armed(), None);
+
+    control.pointer_down(shut_down, 2000);
+    control.pointer_up(shut_down, 2000);
+    assert_eq!(
+        control.pointer_off_row(),
+        Effect {
+            repaint: true,
+            perform: None
+        }
+    );
+    assert_eq!(control.widget().armed(), None);
+    assert!(!control.has_focus());
+
+    control.pointer_down(shut_down, 3000);
+    control.pointer_up(shut_down, 3000);
+    assert_eq!(control.pointer_down(None, 4000).perform, None);
+    assert_eq!(
+        control.widget().armed(),
+        None,
+        "a press beside the row closes it"
+    );
+}
+
+#[test]
+fn a_press_on_the_capsule_keeps_the_confirm_open_longer() {
+    let mut control = offered(ALL);
+    let restart = Some(PowerHit::Row(PowerAction::Restart));
+    control.pointer_down(restart, 0);
+    control.pointer_up(restart, 0);
+    control.pointer_down(Some(PowerHit::Capsule), CONFIRM_REVERT_MS - 10);
+    assert_eq!(control.tick(CONFIRM_REVERT_MS).perform, None);
+    assert_eq!(control.widget().armed(), Some(PowerAction::Restart));
+}
+
+#[test]
+fn a_pointer_on_a_button_moves_focus_there_without_a_ring() {
+    let mut control = offered(ALL);
+    control.pointer_down(Some(PowerHit::Row(PowerAction::Restart)), 0);
+    assert!(control.has_focus());
+    assert_eq!(control.ring(), None);
+    assert!(control.pointer_motion(Some(PowerHit::Row(PowerAction::Suspend))));
+    assert!(!control.pointer_motion(Some(PowerHit::Row(PowerAction::Suspend))));
+    assert!(control.pointer_leave());
+    assert_eq!(control.hover(), None);
+}

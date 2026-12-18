@@ -64,6 +64,12 @@ export const GREET_CONFIRMS = ["restart", "poweroff"] as const
 export type GreetConfirm = (typeof GREET_CONFIRMS)[number]
 /** Button labels, tooltips and focus labels (brief §4: "Restart", never "Reboot"). */
 export const POWER_LABEL: Record<GreetPower, string> = { suspend: "Suspend", restart: "Restart", poweroff: "Shut down" }
+/** What the row says under itself when logind refuses an action because another session holds an inhibitor (scootgreet's screen/power.rs `refusal`). */
+export const POWER_REFUSED: Record<GreetPower, string> = {
+  suspend: "Can't suspend right now. Another session is blocking it.",
+  restart: "Can't restart right now. Another session is blocking it.",
+  poweroff: "Can't shut down right now. Another session is blocking it.",
+}
 /** The inline confirm's question. */
 export const CONFIRM_TEXT: Record<GreetConfirm, string> = { restart: "Restart now?", poweroff: "Shut down now?" }
 
@@ -156,6 +162,8 @@ export interface GreetState {
   session: number
   /** Restart or Shut down waiting for its inline confirm, or null. */
   confirm: GreetConfirm | null
+  /** The action logind last refused, said under the row, or null. */
+  refused: GreetPower | null
   /** The lockout's remaining seconds; 0 means it is over. */
   lockoutSeconds: number
   /** PAM messages the `info` scenario shows, as they arrived (untrusted; bounded on the way to the screen). Null: the sample. */
@@ -172,6 +180,7 @@ export function defaultGreet(): GreetState {
     sessionOpen: false,
     session: 0,
     confirm: null,
+    refused: null,
     lockoutSeconds: GREET_SAMPLE.lockoutSeconds,
     pam: null,
   }
@@ -438,11 +447,12 @@ export interface GreetOptions {
   sessionOpen?: boolean
   session?: number
   confirm?: GreetConfirm | null
+  refused?: GreetPower | null
   lockoutSeconds?: number
   pam?: string[] | null
 }
 
-const KEYS = ["open", "variant", "scenario", "users", "user", "caps", "sessionOpen", "session", "confirm", "lockoutSeconds", "pam"] as const
+const KEYS = ["open", "variant", "scenario", "users", "user", "caps", "sessionOpen", "session", "confirm", "refused", "lockoutSeconds", "pam"] as const
 
 /** The state as setGreeter's options, under the same keys, so it round-trips through setGreeter. */
 export function greetOptionsOf(s: GreetState, open: boolean): Required<GreetOptions> {
@@ -456,6 +466,7 @@ export function greetOptionsOf(s: GreetState, open: boolean): Required<GreetOpti
     sessionOpen: s.sessionOpen,
     session: s.session,
     confirm: s.confirm,
+    refused: s.refused,
     lockoutSeconds: s.lockoutSeconds,
     pam: s.pam ? [...s.pam] : null,
   }
@@ -481,6 +492,7 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
   if (o.session !== undefined && !isIndex(o.session, GREET_SAMPLE.sessions.length)) return { ok: false, error: `session: a whole number 0 to ${GREET_SAMPLE.sessions.length - 1}` }
   if (o.confirm !== undefined && o.confirm !== null && !has(GREET_CONFIRMS, o.confirm))
     return { ok: false, error: `confirm: ${GREET_CONFIRMS.join(", ")} or null (Suspend has no confirm)` }
+  if (o.refused !== undefined && o.refused !== null && !has(GREET_POWER, o.refused)) return { ok: false, error: `refused: ${GREET_POWER.join(", ")} or null` }
   if (o.lockoutSeconds !== undefined && !isIndex(o.lockoutSeconds, 86401)) return { ok: false, error: "lockoutSeconds: a whole number 0 to 86400" }
   if (
     o.pam !== undefined &&
@@ -496,6 +508,7 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
   if (o.sessionOpen !== undefined) s.sessionOpen = o.sessionOpen as boolean
   if (o.session !== undefined) s.session = o.session as number
   if (o.confirm !== undefined) s.confirm = o.confirm as GreetConfirm | null
+  if (o.refused !== undefined) s.refused = o.refused as GreetPower | null
   if (o.lockoutSeconds !== undefined) s.lockoutSeconds = o.lockoutSeconds as number
   if (o.pam !== undefined) s.pam = o.pam === null ? null : [...(o.pam as string[])]
   return { ok: true }
@@ -513,7 +526,7 @@ export function describeGreeter() {
     sessions: [...GREET_SAMPLE.sessions],
     power: [...GREET_POWER],
     confirms: [...GREET_CONFIRMS],
-    options: "lab.setGreeter({ open, variant, scenario, users, user, caps, sessionOpen, session, confirm, lockoutSeconds, pam })",
+    options: "lab.setGreeter({ open, variant, scenario, users, user, caps, sessionOpen, session, confirm, refused, lockoutSeconds, pam })",
     bounds: { messages: GREET_MAX_MESSAGES, messageBytes: BOUNDS.greeterMessage.maxBytes, nameBytes: BOUNDS.name.maxBytes },
   }
 }
