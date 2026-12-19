@@ -517,13 +517,13 @@ fn with_no_session_installed_the_fallback_command_starts() {
 }
 
 const PEOPLE: &str = "root:x:0:0:root:/root:/bin/bash\n\
-                      alice:x:1000:1000:Alice Liddell:/home/alice:/bin/bash\n\
-                      bob:x:1001:1001:Bob:/home/bob:/bin/zsh\n";
+                      alice:x:1000:1000:Alice Liddell:/home/user:/bin/bash\n\
+                      bob:x:1001:1001:Bob:/home/user:/bin/zsh\n";
 
 #[test]
 fn the_only_listed_user_is_asked_for_their_password_at_once_and_remembered() {
     let options = Options {
-        passwd: "alice:x:1000:1000:Alice Liddell:/home/alice:/bin/bash\n",
+        passwd: "alice:x:1000:1000:Alice Liddell:/home/user:/bin/bash\n",
         ..Options::default()
     };
     let Some(mut desk) = Desk::start("picked", &[("alice", password())], &options) else {
@@ -996,7 +996,7 @@ type Case<'a> = (
 fn a_picked_user_and_no_session_look_different() {
     let mut shots = Shots::new();
     let picture = portrait();
-    let one = "alice:x:1000:1000:Alice Liddell:/home/alice:/bin/bash\n";
+    let one = "alice:x:1000:1000:Alice Liddell:/home/user:/bin/bash\n";
     let cases: [Case<'_>; 3] = [
         ("picked-picture", one, &[("alice", &picture)], &[]),
         ("picked-initials", one, &[], &[]),

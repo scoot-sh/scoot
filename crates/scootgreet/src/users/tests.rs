@@ -4,7 +4,7 @@ use std::path::Path;
 use super::passwd::{self, Account, MAX_LINE, MAX_NAME, MAX_USERS, UidRange, accounts, uid_range};
 use super::{MAX_PASSWD, Paths, avatar, read};
 
-const ALICE: &str = "alice:x:1000:100:Alice Liddell,Room 1,,:/home/alice:/bin/bash";
+const ALICE: &str = "alice:x:1000:100:Alice Liddell,Room 1,,:/home/user:/bin/bash";
 
 fn logins(text: &[u8], range: UidRange) -> Vec<String> {
     accounts(text, range).into_iter().map(|a| a.login).collect()
@@ -25,7 +25,7 @@ fn an_account_line_gives_its_login_uid_full_name_and_shell() {
 
 #[test]
 fn an_empty_shell_means_bin_sh_and_is_kept() {
-    let line = b"sh:x:1001:100::/home/sh:";
+    let line = b"sh:x:1001:100::/home/user:";
     assert_eq!(passwd::account(line).unwrap().shell, "/bin/sh");
     assert_eq!(logins(line, UidRange::default()), ["sh"]);
 }
@@ -116,7 +116,7 @@ fn a_huge_passwd_lists_at_most_the_bound_quickly() {
     let mut text = String::new();
     for n in 0..200_000u32 {
         text.push_str(&format!(
-            "user{n}:x:{}:1:User {n}:/home/u:/bin/sh\n",
+            "user{n}:x:{}:1:User {n}:/home/user:/bin/sh\n",
             1000 + n % 50_000
         ));
     }

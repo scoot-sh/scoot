@@ -119,6 +119,7 @@ fn try_exec_looks_on_the_path() {
     let bin = dirs.root.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let program = bin.join("sway");
+    // repo-rules: not-run (TryExec only checks that it could be run)
     std::fs::write(&program, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     dirs.write(
