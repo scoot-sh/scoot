@@ -66,6 +66,26 @@ fn each_person_starts_their_own_session() {
 }
 
 #[test]
+fn who_logged_in_is_saved_before_the_supervisor_hears_of_it() {
+    let mut desk = picked("bob");
+    desk.say(Response::Success);
+    desk.pam(Pam::Secret, "Password: ");
+    desk.type_text("pw");
+    desk.key(ENTER);
+    desk.say(Response::Success);
+    desk.say(Response::Success);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    let mut people = super::super::people::People::for_tests(path.clone());
+    let mut heard = None;
+    people.accept(&desk.flow, || {
+        heard = Some(std::fs::read_to_string(&path).unwrap_or_default());
+    });
+    let heard = heard.expect("the supervisor was told");
+    assert!(heard.contains("session bob sway\n"), "{heard:?}");
+}
+
+#[test]
 fn a_refusal_of_a_picked_user_says_the_password_was_wrong() {
     let mut desk = picked("alice");
     desk.say(Response::Success);

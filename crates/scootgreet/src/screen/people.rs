@@ -117,8 +117,27 @@ impl People {
     }
 
     /// greetd has the session: who signed in, and to which session, goes
-    /// into the state. A write that fails is a line in the system log.
-    pub fn remember(&mut self, flow: &Flow) {
+    /// into the state, and then `announce` tells the supervisor. In that
+    /// order: the supervisor stops this process a few seconds after it
+    /// hears, which could cut a slow write short. A write that fails is a
+    /// line in the system log.
+    pub fn accept(&mut self, flow: &Flow, announce: impl FnOnce()) {
+        self.remember(flow);
+        announce();
+    }
+
+    /// Nobody read from the machine, and the state at `state_path`.
+    #[cfg(test)]
+    pub fn for_tests(state_path: PathBuf) -> Self {
+        Self {
+            listed: Vec::new(),
+            chosen: None,
+            state: State::default(),
+            state_path,
+        }
+    }
+
+    fn remember(&mut self, flow: &Flow) {
         let Some((login, id)) = flow.accepted() else {
             return;
         };

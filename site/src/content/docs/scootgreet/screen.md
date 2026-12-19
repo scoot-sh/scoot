@@ -118,9 +118,12 @@ from and no menu of sessions. To log in as someone the screen does not show,
 press Escape and type the username.
 
 Each person gets the session they started last time, if it is still
-installed. Everyone else gets the `session` setting. Because the screen has
-no session menu, the `session` setting is the only way to start a different
-installed session for now. Sessions are the
+installed. The `session` setting is for everyone the screen has not
+remembered yet: once someone has logged in, their last session wins over it,
+and the screen has no session menu. To move a remembered person to another
+session, delete their `session` line in `/var/lib/scootgreet/state` (or the
+whole file, which also forgets who logged in last); their next login then
+starts the `session` setting. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
 file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program

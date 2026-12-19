@@ -22,8 +22,8 @@
 //! be regular, and are read up to [`session::MAX_FILE`]. Each directory's
 //! names are sorted and the first [`MAX_FILES`] kept (of at most
 //! [`MAX_SCAN`] entries looked at, so that a huge directory costs little),
-//! and at most [`MAX_SESSIONS`] sessions are offered. Nothing here fails: what cannot be read is a note for the
-//! system log.
+//! and at most [`MAX_SESSIONS`] sessions are offered. Nothing here fails:
+//! what cannot be read is a note for the system log.
 
 use std::collections::HashSet;
 use std::fs::File;

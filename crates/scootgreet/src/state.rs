@@ -26,6 +26,7 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rustix::fs::{FileType, Mode, OFlags};
 
@@ -190,9 +191,15 @@ pub fn load(path: &Path) -> (State, Option<String>) {
 /// greeter's own and holds a handful of files.
 const MAX_SWEEP: usize = 4096;
 
+/// How long a temporary file is left alone after it was last written. A
+/// save takes milliseconds.
+const SETTLE: Duration = Duration::from_secs(60);
+
 /// Removes `NAME.PID.new` beside `path`: what [`save`] leaves when it is
-/// stopped between creating its file and the rename. Only one login screen
-/// runs per seat, and it sweeps before it ever saves.
+/// stopped between creating its file and the rename. The directory is
+/// shared by the login screens of every seat, so a file whose process still
+/// runs, or that was written in the last [`SETTLE`], may be another
+/// screen's save in progress and is left alone.
 fn sweep(path: &Path) {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
         return;
@@ -207,16 +214,31 @@ fn sweep(path: &Path) {
     };
     for entry in listing.take(MAX_SWEEP).flatten() {
         let file = entry.file_name();
-        let left = file
+        let pid = file
             .to_str()
             .and_then(|file| file.strip_prefix(name))
             .and_then(|rest| rest.strip_prefix('.'))
             .and_then(|rest| rest.strip_suffix(".new"))
-            .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
-        if left {
+            .filter(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+        if pid.is_some_and(|pid| abandoned(&entry, pid)) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// No process `pid` runs, and the file has not been written for
+/// [`SETTLE`]. What cannot be told is not abandoned.
+fn abandoned(entry: &std::fs::DirEntry, pid: &str) -> bool {
+    let running = pid
+        .parse()
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .is_some_and(|pid| rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH));
+    !running
+        && entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age >= SETTLE))
 }
 
 fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {

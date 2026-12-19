@@ -182,8 +182,19 @@ fn a_save_replaces_a_symlink_and_never_writes_through_it() {
     assert_eq!(load(&path).0, remembered());
 }
 
+/// Written as `name`, and last written two minutes ago when `old`.
+fn left_behind(dir: &std::path::Path, name: &str, old: bool) {
+    let path = dir.join(name);
+    std::fs::write(&path, "half").unwrap();
+    if old {
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(then).unwrap();
+    }
+}
+
 #[test]
-fn loading_removes_what_any_cut_short_save_left_and_nothing_else() {
+fn loading_removes_what_a_stopped_save_left_and_nothing_else() {
     let (dir, path) = scratch();
     save(&path, &remembered()).unwrap();
     let keep = [
@@ -193,15 +204,42 @@ fn loading_removes_what_any_cut_short_save_left_and_nothing_else() {
         "other.123.new",
         "state.123",
     ];
-    let gone = ["state.1.new", "state.4194304.new"];
+    // Above the highest pid Linux hands out, and past what a pid can hold.
+    let gone = ["state.4194304.new", "state.99999999999.new"];
     for name in keep.iter().chain(&gone) {
-        std::fs::write(dir.path().join(name), "half").unwrap();
+        left_behind(dir.path(), name, true);
     }
     assert_eq!(load(&path), (remembered(), None));
     for name in gone {
         assert!(!dir.path().join(name).exists(), "{name}");
     }
     for name in keep {
+        assert!(dir.path().join(name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_save_another_screen_may_still_be_making_is_left_alone() {
+    let (dir, path) = scratch();
+    save(&path, &remembered()).unwrap();
+    // Its process runs (pid 1 is another user's, this test is its own),
+    // however long ago it was written.
+    let running = [
+        "state.1.new".to_owned(),
+        format!("state.{}.new", std::process::id()),
+    ];
+    for name in &running {
+        left_behind(dir.path(), name, true);
+    }
+    // Nothing runs as that pid, but it was written a moment ago: the pid
+    // may be in another namespace.
+    left_behind(dir.path(), "state.4194305.new", false);
+    assert_eq!(load(&path), (remembered(), None));
+    for name in running
+        .iter()
+        .map(String::as_str)
+        .chain(["state.4194305.new"])
+    {
         assert!(dir.path().join(name).exists(), "{name}");
     }
 }
