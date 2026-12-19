@@ -114,7 +114,9 @@ fn a_closed_screen_takes_no_login_and_escape_leaves() {
     let mut desk = Desk::with(|flow| flow.closed("No sessions installed."));
     assert!(desk.flow.is_closed());
     assert_eq!(desk.sent.take(), "", "connecting asks greetd nothing");
-    assert_eq!(desk.flow.state(), PasswordFieldState::Disabled);
+    // The lockout's quiet field (no ring, no caret, a padlock), saying why.
+    assert_eq!(desk.flow.state(), PasswordFieldState::Lockout);
+    assert_eq!(desk.flow.prompt(), CLOSED_PROMPT);
     assert_eq!(
         desk.flow.row(desk.now),
         Row::Line(MessageKind::Warning, "No sessions installed.")

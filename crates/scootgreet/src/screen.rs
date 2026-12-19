@@ -368,8 +368,11 @@ fn wait(
 fn end(app: &mut App, ending: Ending) -> i32 {
     match ending {
         Ending::Accepted => {
-            app.alive.accepted();
+            // Saved before the supervisor hears of the session: it stops
+            // this process a few seconds after, which could cut a slow
+            // write short. greetd already has the session either way.
             app.ui.people.remember(&app.flow);
+            app.alive.accepted();
             ACCEPTED
         }
         Ending::Unknown => {

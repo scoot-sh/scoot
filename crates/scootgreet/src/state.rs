@@ -10,7 +10,8 @@
 //! session bob sway
 //! ```
 //!
-//! Usernames and session ids only, nothing secret. **Reading never fails**:
+//! Usernames and session ids only, nothing secret, and readable by the
+//! greeter's user alone (0600): it says who signed in last. **Reading never fails**:
 //! a missing file is a first start, and a file that is too big, not text,
 //! or holds lines that are not one of the two forms leaves what cannot be
 //! read out, with a note for the system log. A last line with no newline
@@ -168,8 +169,10 @@ impl State {
 }
 
 /// The state at `path`, and what was wrong with it. A missing file says
-/// nothing.
+/// nothing. Temporary files that a save cut short left beside it (any
+/// process's: the pid in the name is gone by now) are removed first.
 pub fn load(path: &Path) -> (State, Option<String>) {
+    sweep(path);
     match read(path) {
         Ok(Some(bytes)) => {
             let (state, note) = State::parse(&bytes);
@@ -180,6 +183,39 @@ pub fn load(path: &Path) -> (State, Option<String>) {
         }
         Ok(None) => (State::default(), None),
         Err(why) => (State::default(), Some(format!("{}: {why}", path.display()))),
+    }
+}
+
+/// The most directory entries [`sweep`] looks at: the directory is the
+/// greeter's own and holds a handful of files.
+const MAX_SWEEP: usize = 4096;
+
+/// Removes `NAME.PID.new` beside `path`: what [`save`] leaves when it is
+/// stopped between creating its file and the rename. Only one login screen
+/// runs per seat, and it sweeps before it ever saves.
+fn sweep(path: &Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let Ok(listing) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in listing.take(MAX_SWEEP).flatten() {
+        let file = entry.file_name();
+        let left = file
+            .to_str()
+            .and_then(|file| file.strip_prefix(name))
+            .and_then(|rest| rest.strip_prefix('.'))
+            .and_then(|rest| rest.strip_suffix(".new"))
+            .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+        if left {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -227,7 +263,7 @@ pub fn save(path: &Path, state: &State) -> Result<(), String> {
         let fd = rustix::fs::open(
             &temporary,
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::from_raw_mode(0o644),
+            Mode::from_raw_mode(0o600),
         )
         .map_err(|error| said(&temporary, &error))?;
         let mut file = std::fs::File::from(fd);

@@ -10,7 +10,8 @@ that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
 It is not packaged yet, so you set it up by hand. It has no power buttons,
-and no menu of users or sessions yet: see [Who it offers](#who-it-offers). On NixOS, the packaged login screen is still ReGreet: see
+and you cannot yet choose a person or a session on it: it picks them, as
+[Who it offers](#who-it-offers) says. On NixOS, the packaged login screen is still ReGreet: see
 [The login screen](../desktop/login.md) of the desktop profile.
 
 ## Set it up
@@ -112,16 +113,22 @@ full name and the picture in `/var/lib/AccountsService/icons/NAME`, which
 the `greeter` user must be able to read. A typed username shows only what
 you typed, so the screen never tells whether an account exists.
 
+Choosing on the screen is not there yet: there is no list of people to pick
+from and no menu of sessions. To log in as someone the screen does not show,
+press Escape and type the username.
+
 Each person gets the session they started last time, if it is still
-installed. Everyone else gets the `session` setting. Sessions are the
+installed. Everyone else gets the `session` setting. Because the screen has
+no session menu, the `session` setting is the only way to start a different
+installed session for now. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
 file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program
 hide it.
 
 The screen remembers the last person and each person's session in
-`/var/lib/scootgreet/state`: usernames and session names only. It writes the
-file after greetd accepts a login, so the `greeter` user must own
+`/var/lib/scootgreet/state`: usernames and session names only, readable by
+the `greeter` user alone. It writes the file after greetd accepts a login, so the `greeter` user must own
 `/var/lib/scootgreet` (step 2 above). If it cannot, it still logs you in
 and says why in the log. Delete the file to forget everything.
 

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use scoot_xdg::locale::parse_locale;
 
-use super::{Env, Listing, MAX_SESSIONS, list, searched_text};
+use super::{Env, Listing, MAX_FILES, MAX_SESSIONS, list, searched_text};
 
 /// Data directories under one scratch directory, searched in this order.
 struct Dirs {
@@ -234,6 +234,27 @@ fn at_most_the_bound_is_offered() {
     let listing = list(&dirs.env());
     assert_eq!(listing.sessions.len(), MAX_SESSIONS);
     assert!(listing.notes.iter().any(|note| note.contains("more than")));
+}
+
+#[test]
+fn past_the_file_bound_the_first_names_are_kept_whatever_the_listing_order() {
+    let dirs = Dirs::new(&["share"]);
+    // Written last to first, so a listing in creation order or its reverse
+    // both differ from the order by name.
+    for n in (0..MAX_FILES + 100).rev() {
+        dirs.write("share", &format!("s{n:05}.desktop"), entry("S", "s"));
+    }
+    let listing = list(&dirs.env());
+    let expected: Vec<String> = (0..MAX_SESSIONS).map(|n| format!("s{n:05}")).collect();
+    assert_eq!(ids(&listing), expected);
+    assert!(
+        listing
+            .notes
+            .iter()
+            .any(|note| note.contains("first by name")),
+        "{:?}",
+        listing.notes
+    );
 }
 
 #[test]

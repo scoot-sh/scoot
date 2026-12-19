@@ -68,6 +68,8 @@ pub const NOT_STARTED: &str = "Signed in, but your session did not start. Try ag
 const FINGER: &str = "Or wait to type your password.";
 /// The card's title until it names someone.
 pub const TITLE: &str = "Sign in";
+/// What the closed field says when no session is installed.
+pub const CLOSED_PROMPT: &str = "No session to start";
 
 /// greetd owes an answer and has said nothing for a while. greetd answers
 /// nobody else meanwhile, so the text login may have to wait for it too;
@@ -551,6 +553,7 @@ impl Flow {
     /// The field's label; empty for the plain password.
     pub fn prompt(&self) -> &str {
         match self.card.stage {
+            Stage::Closed => CLOSED_PROMPT,
             _ if self.card.target() == Target::Username => "Username",
             Stage::Prompt { .. } => &self.card.prompt,
             // By name, since a closed field says "Locked" without one: here it
@@ -568,7 +571,10 @@ impl Flow {
             Target::Hidden => card.hidden.is_empty(),
         };
         match card.stage {
-            Stage::Offline { .. } | Stage::Done(_) | Stage::Closed => PasswordFieldState::Disabled,
+            // Drawn as the lockout's field: no ring, no caret, a padlock, so
+            // that it does not look like an input it is not taking.
+            Stage::Closed => PasswordFieldState::Lockout,
+            Stage::Offline { .. } | Stage::Done(_) => PasswordFieldState::Disabled,
             Stage::Refused { long: true, .. } => PasswordFieldState::Lockout,
             Stage::Waiting { .. } if card.wants_finger() => PasswordFieldState::Disabled,
             Stage::Waiting { answered: true, .. } => PasswordFieldState::Checking,

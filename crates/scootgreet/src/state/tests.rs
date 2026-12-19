@@ -183,6 +183,38 @@ fn a_save_replaces_a_symlink_and_never_writes_through_it() {
 }
 
 #[test]
+fn loading_removes_what_any_cut_short_save_left_and_nothing_else() {
+    let (dir, path) = scratch();
+    save(&path, &remembered()).unwrap();
+    let keep = [
+        "state.new",
+        "state.12a.new",
+        "state..new",
+        "other.123.new",
+        "state.123",
+    ];
+    let gone = ["state.1.new", "state.4194304.new"];
+    for name in keep.iter().chain(&gone) {
+        std::fs::write(dir.path().join(name), "half").unwrap();
+    }
+    assert_eq!(load(&path), (remembered(), None));
+    for name in gone {
+        assert!(!dir.path().join(name).exists(), "{name}");
+    }
+    for name in keep {
+        assert!(dir.path().join(name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn the_state_is_readable_by_its_owner_alone() {
+    let (_dir, path) = scratch();
+    save(&path, &remembered()).unwrap();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+}
+
+#[test]
 fn a_temporary_file_left_by_a_killed_save_does_not_stop_the_next() {
     let (dir, path) = scratch();
     let left = dir.path().join(format!("state.{}.new", std::process::id()));

@@ -19,9 +19,10 @@
 //!   uses.
 //!
 //! Files are opened without blocking (a FIFO cannot stall the screen), must
-//! be regular, and are read up to [`session::MAX_FILE`]. Each directory is
-//! listed up to [`MAX_FILES`] names, and at most [`MAX_SESSIONS`] sessions
-//! are offered. Nothing here fails: what cannot be read is a note for the
+//! be regular, and are read up to [`session::MAX_FILE`]. Each directory's
+//! names are sorted and the first [`MAX_FILES`] kept (of at most
+//! [`MAX_SCAN`] entries looked at, so that a huge directory costs little),
+//! and at most [`MAX_SESSIONS`] sessions are offered. Nothing here fails: what cannot be read is a note for the
 //! system log.
 
 use std::collections::HashSet;
@@ -42,6 +43,10 @@ mod tests;
 pub const MAX_SESSIONS: usize = 32;
 /// The most names read from one `wayland-sessions` directory.
 pub const MAX_FILES: usize = 1024;
+/// The most entries looked at in one `wayland-sessions` directory, sorted
+/// before [`MAX_FILES`] are kept. Only past this many is what is kept up to
+/// the order the file system lists them in.
+pub const MAX_SCAN: usize = 65_536;
 
 /// One session that can be started.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +148,7 @@ fn names(dir: &Path, notes: &mut Vec<String>) -> Vec<(String, PathBuf)> {
         }
     };
     let mut out: Vec<(String, PathBuf)> = Vec::new();
-    for entry in listing.take(MAX_FILES).flatten() {
+    for entry in listing.take(MAX_SCAN).flatten() {
         let name = entry.file_name();
         // A name that is not UTF-8, or not a plain id, names no session.
         let Some(id) = name
@@ -156,6 +161,13 @@ fn names(dir: &Path, notes: &mut Vec<String>) -> Vec<(String, PathBuf)> {
         out.push((id.to_owned(), entry.path()));
     }
     out.sort_unstable();
+    if out.len() > MAX_FILES {
+        notes.push(format!(
+            "{}: more than {MAX_FILES} sessions; reading the first by name",
+            dir.display()
+        ));
+        out.truncate(MAX_FILES);
+    }
     out
 }
 
