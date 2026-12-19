@@ -29,13 +29,14 @@ use rustix::event::PollFlags;
 use scoot_dbus::link::{Addr, Link};
 use scoot_rt::print::warn;
 use scootui::auth_screen::input::KeyAction;
-use scootui::entry::{ConfirmFocus, PowerAction, PowerActions, PowerCan};
+use scootui::entry::{ConfirmFocus, PickerKind, PowerAction, PowerActions, PowerCan, Stop};
 
 use command::{Ended, Running};
 use control::{Control, Effect, Route};
 use logind::{Done, Logind};
+pub use pointer::PickPointer;
 pub use present::Place;
-pub use row::Row;
+pub use row::{CornerHit, Row};
 use settings::Commands;
 
 mod command;
@@ -197,6 +198,68 @@ impl Power {
     /// Whether keys are the row's rather than the field's.
     pub fn has_focus(&self) -> bool {
         self.control.has_focus()
+    }
+
+    /// The row (and the chip) look different: draw them again.
+    pub fn repaint(&mut self) {
+        self.dirty = true;
+    }
+
+    /// The user row's and the chip's stops in the focus chain
+    /// (`Control::set_choices`).
+    pub fn set_choices(&mut self, users: Stop, sessions: Stop) {
+        let before = self.has_focus();
+        self.control.set_choices(users, sessions);
+        if before != self.has_focus() {
+            self.dirty = true;
+        }
+    }
+
+    /// The picker that has focus, if one does.
+    pub fn picker_focus(&self) -> Option<PickerKind> {
+        self.control.picker_focus()
+    }
+
+    /// Whether `kind`'s picker draws the keyboard's focus ring.
+    pub fn picker_ring(&self, kind: PickerKind) -> bool {
+        self.control.picker_ring(kind)
+    }
+
+    /// A click on `kind`'s row or chip: focus moves there.
+    pub fn pointer_picker(&mut self, kind: PickerKind, now: Instant) {
+        let effect = self.control.pointer_picker(kind);
+        self.act(effect, now);
+    }
+
+    /// Focus goes to the field.
+    pub fn focus_field(&mut self) {
+        self.dirty |= self.control.focus_field();
+    }
+
+    /// A key the field's keyboard does not decode, typed while a picker
+    /// has focus (`Control::picker_key`).
+    pub fn picker_key(&mut self, keysym: u32, text: &str, now: Instant, now_ms: u32) -> Route {
+        let before = self.has_focus();
+        let route = self.control.picker_key(keysym, text, now_ms);
+        if before != self.has_focus() {
+            self.dirty = true;
+        }
+        if let Route::Taken(effect) = route {
+            self.act(effect, now);
+        }
+        route
+    }
+
+    /// Where the session popup's entry, or the chip, is under the pointer
+    /// at `(x, y)` on the popup's surface.
+    pub fn popup_hit(
+        &self,
+        text: &scootui::text::Text,
+        picker: &scootui::entry::SessionPicker,
+        x: f64,
+        y: f64,
+    ) -> Option<CornerHit> {
+        self.row.as_ref()?.popup_hit(text, picker, x, y)
     }
 
     /// A key; `Route::Field` gives it to the login. `field_tab`: the

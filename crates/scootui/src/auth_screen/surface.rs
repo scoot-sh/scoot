@@ -356,6 +356,23 @@ impl<R: Role> ScreenSurface<R> {
         self.scale
     }
 
+    /// Where the card's parts are in the frame drawn last, in device px on
+    /// the whole window: what an app lays its own subsurface over (the
+    /// greeter's user row on the avatar). `labelled`: the field has a
+    /// label above it, which lifts the avatar and the name, as the frame
+    /// draws them. `None` before the first frame.
+    pub fn card_rects(&self, labelled: bool) -> Option<super::layout::Card> {
+        if self.dims == (0, 0) {
+            return None;
+        }
+        let layout = if labelled {
+            self.layout.with_label(self.drawn)
+        } else {
+            self.layout
+        };
+        layout.card
+    }
+
     /// A buffer was released by the compositor. Only the bands' are ever
     /// reused; a frame is never written after it is attached, so its
     /// release changes nothing.

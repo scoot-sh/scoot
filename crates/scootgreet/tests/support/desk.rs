@@ -31,6 +31,8 @@ pub struct Options<'a> {
     pub state: Option<&'a str>,
     /// AccountsService pictures: each login's file.
     pub pictures: &'a [(&'a str, &'a [u8])],
+    /// More sessions installed beside `scoot`: each id and its `Exec`.
+    pub sessions: &'a [(&'a str, &'a str)],
 }
 
 impl Default for Options<'_> {
@@ -45,6 +47,7 @@ impl Default for Options<'_> {
             passwd: "",
             state: None,
             pictures: &[],
+            sessions: &[],
         }
     }
 }
@@ -222,6 +225,14 @@ impl Desk {
         std::fs::create_dir_all(&icons).unwrap();
         for (login, picture) in options.pictures {
             std::fs::write(icons.join(login), picture).unwrap();
+        }
+        for (id, exec) in options.sessions {
+            std::fs::write(
+                dir.join("share/wayland-sessions")
+                    .join(format!("{id}.desktop")),
+                format!("[Desktop Entry]\nName={id}\nExec={exec}\n"),
+            )
+            .unwrap();
         }
         if let Some(state) = options.state {
             std::fs::write(dir.join("root/var/lib/scootgreet/state"), state).unwrap();

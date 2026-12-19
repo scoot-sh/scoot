@@ -3,7 +3,7 @@
 //! card is repainted to make one), drawn after them.
 
 use scootui::auth_screen::look::Look;
-use scootui::entry::PowerView;
+use scootui::entry::{PickerKind, PowerView, SessionPicker};
 use scootui::text::Text;
 use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_buffer::WlBuffer;
@@ -11,6 +11,7 @@ use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
 
+use super::row::Chip;
 use super::{Power, Row};
 use crate::screen::app::{App, Output};
 
@@ -22,6 +23,8 @@ pub struct Place<'a> {
     pub look: &'a Look,
     pub text: Option<&'a Text>,
     pub text_scale: f32,
+    /// The session chip's picker: the chip leads the row.
+    pub sessions: Option<&'a SessionPicker>,
 }
 
 impl Power {
@@ -66,7 +69,15 @@ impl Power {
             self.dirty = true;
         }
         if let Some(row) = self.row.as_mut()
-            && row.place(screen.scale(), place.text_scale, logical, place.look, text)
+            && row.place(
+                screen.scale(),
+                place.text_scale,
+                logical,
+                place.look,
+                text,
+                place.sessions,
+                self.refused.as_deref(),
+            )
         {
             // The place applies with the window's next commit: this
             // turn's, once the card has something to draw.
@@ -83,6 +94,7 @@ impl Power {
         qh: &QueueHandle<App>,
         text: Option<&mut Text>,
         look: &Look,
+        sessions: Option<&SessionPicker>,
     ) {
         let (Some(row), Some(text)) = (self.row.as_mut(), text) else {
             return;
@@ -106,7 +118,11 @@ impl Power {
             pressed: self.control.pressed(),
             reduced_motion: look.reduced_motion(),
         };
-        if row.draw(shm, qh, text, look, &view, self.refused.as_deref()) {
+        let chip = sessions.map(|picker| Chip {
+            picker,
+            ring: self.control.picker_ring(PickerKind::Sessions),
+        });
+        if row.draw(shm, qh, text, look, &view, self.refused.as_deref(), chip) {
             self.dirty = false;
         }
     }

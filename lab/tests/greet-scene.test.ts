@@ -14,6 +14,7 @@ import { labelAbove } from "../src/scene/auth/text"
 import Greeter from "../src/scene/greet/Greeter.vue"
 import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_FINGER, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
 import { LOCK } from "../src/scene/lock/layout"
+import { POWER_REFUSED_WIDTH } from "../src/tokens/auth"
 import { provideTheme, themeFor } from "../src/scene/theme"
 import { provideWallpaper } from "../src/scene/wallpaper"
 import { state } from "../src/state"
@@ -63,6 +64,21 @@ describe("the login screen that ships", () => {
     expect(rust("scootui/src/entry/power_paint.rs")).toContain("IconButtonPainter::new(style, scale).with_label_above()")
   })
 
+  it("keeps the end buttons' focus labels within the row, in both, so the corner's label keeps the inset", () => {
+    const power = read("../src/scene/auth/PowerActions.vue")
+    expect(power).toMatch(/:tip-align="tipAlign\(k\)"/)
+    expect(power).toContain(`k === "shutdown" ? "end" : k === "suspend" && !slots.lead ? "start" : "center"`)
+    const paint = rust("scootui/src/entry/power_paint.rs")
+    expect(paint).toContain("let start = layout.lead.map_or(layout.row[0].x, |lead| lead.x);")
+    expect(paint).toContain("self.icons.paint_within(canvas, text, &v, r.x, r.y, span);")
+  })
+
+  it("gives the refusal line the crate's width, room for the longest refusal on one line", () => {
+    expect(rust("scootui/src/surface/auth.rs")).toContain(`pub const POWER_REFUSED_WIDTH: u32 = ${POWER_REFUSED_WIDTH};`)
+    expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let width = px(POWER_REFUSED_WIDTH.min(logical.0.saturating_sub(2 * POWER_INSET)));")
+    expect(read("../src/scene/auth/PowerActions.vue")).toContain("maxWidth: `${a.px(POWER_REFUSED_WIDTH)}px`")
+  })
+
   it("says a refused power action in the crate's words", () => {
     const power = rust("scootgreet/src/screen/power.rs")
     expect(power).toContain('format!("Can\'t {verb} right now. Another session is blocking it.")')
@@ -86,6 +102,10 @@ describe("the login screen that ships", () => {
     expect(login({ scenario: "idle", users: "list", user: "sam" })).toMatchObject({ known: true, user: "Sam Okafor", login: "sam", prompt: "Password", echo: false })
     expect(login({ scenario: "idle", users: "list", user: "build" })).toMatchObject({ known: true, user: "build", prompt: "Password" })
     expect(login({ scenario: "idle", users: "list", user: OTHER_USER })).toMatchObject({ known: false, user: "Sign in", prompt: "Username" })
+    // A list puts the user row on the card, naming the chosen person or Other…, in place of the avatar and the name.
+    for (const user of ["sam", OTHER_USER]) expect(login({ scenario: "idle", users: "list", user }).listed, user).toBe(true)
+    expect(login({ scenario: "idle" }).listed).toBe(false)
+    expect(login({ scenario: "typing", users: "list", user: "sam" }).listed).toBe(true)
     expect(login({ scenario: "typing", users: "list", user: "sam" })).toMatchObject({ user: "Sam Okafor" })
   })
 

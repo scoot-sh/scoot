@@ -239,6 +239,9 @@ impl Dispatch<wl_buffer::WlBuffer, u32> for App {
                 screen.released(buffer);
             }
             app.power.released(buffer);
+            if let Some(row) = app.users_row.as_mut() {
+                row.released(buffer);
+            }
         }
     }
 }

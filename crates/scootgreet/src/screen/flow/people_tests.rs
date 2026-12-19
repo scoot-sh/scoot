@@ -111,9 +111,7 @@ fn escape_from_a_picked_user_asks_for_a_typed_name() {
     assert_eq!(desk.flow.picked(), None);
     assert!(!desk.flow.names_someone());
     assert_eq!(desk.flow.prompt(), "Username");
-    // The picked name is in the field; a name typed instead is a typed one.
-    desk.flow.target().0.clear();
-    desk.key(KeyAction::Edited);
+    // The field is empty; the name typed there is a typed one.
     desk.enter_name("bob");
     desk.pam(Pam::Secret, "Password: ");
     desk.type_text("wrong");
@@ -152,4 +150,101 @@ fn a_closed_screen_takes_no_login_and_escape_leaves() {
         Some(Ending::GaveUp("no session is installed"))
     );
     assert_eq!(desk.sent.take(), "");
+}
+
+/// What the username field holds.
+fn username(desk: &mut Desk) -> String {
+    match desk.flow.field() {
+        Field::Plain(entry) => entry.text().to_owned(),
+        Field::Hidden(_) => panic!("the field asks for a secret"),
+    }
+}
+
+/// The remembered (or picked) person's name was the screen's, not typed:
+/// going back from any later step leaves the username empty, so the name
+/// typed next is the whole name and not added to theirs.
+#[test]
+fn going_back_from_the_remembered_person_leaves_the_username_empty() {
+    for back in [ESCAPE, KeyAction::Previous] {
+        let mut desk = picked("alice");
+        desk.say(Response::Success);
+        desk.pam(Pam::Secret, "Password: ");
+        desk.sent.take();
+        desk.key(back);
+        assert_eq!(desk.sent.take(), "cancel", "{back:?}");
+        desk.say(Response::Success);
+        assert_eq!(desk.flow.prompt(), "Username", "{back:?}");
+        assert_eq!(username(&mut desk), "", "{back:?}");
+        desk.enter_name("bob");
+    }
+}
+
+#[test]
+fn going_back_during_the_wait_after_a_refusal_leaves_the_username_empty() {
+    for back in [ESCAPE, KeyAction::Previous] {
+        let mut desk = picked("alice");
+        desk.say(Response::Success);
+        desk.pam(Pam::Secret, "Password: ");
+        desk.type_text("wrong");
+        desk.key(ENTER);
+        desk.refuse();
+        desk.sent.take();
+        desk.key(back);
+        assert_eq!(desk.flow.prompt(), "Username", "{back:?}");
+        assert_eq!(username(&mut desk), "", "{back:?}");
+    }
+}
+
+#[test]
+fn going_back_while_greetd_is_unreachable_leaves_the_username_empty() {
+    for back in [ESCAPE, KeyAction::Previous] {
+        let mut desk = picked("alice");
+        desk.say(Response::Success);
+        desk.pam(Pam::Secret, "Password: ");
+        desk.flow.offline(desk.now);
+        desk.key(back);
+        assert_eq!(username(&mut desk), "", "{back:?}");
+    }
+}
+
+#[test]
+fn going_back_while_pam_checks_leaves_the_username_empty_once_greetd_answers() {
+    let mut desk = picked("alice");
+    desk.say(Response::Success);
+    desk.pam(Pam::Secret, "Password: ");
+    desk.type_text("wrong");
+    desk.key(ENTER);
+    desk.key(ESCAPE);
+    desk.refuse();
+    assert_eq!(desk.flow.prompt(), "Username");
+    assert_eq!(username(&mut desk), "");
+}
+
+/// A pick after the back was asked for is who signs in: the back does not
+/// empty the field under them.
+#[test]
+fn a_pick_after_going_back_while_pam_checks_is_kept() {
+    let mut desk = picked("alice");
+    desk.say(Response::Success);
+    desk.pam(Pam::Secret, "Password: ");
+    desk.type_text("wrong");
+    desk.key(ENTER);
+    desk.key(ESCAPE);
+    desk.flow.choose(&mut desk.sent, Some("bob"), desk.now);
+    desk.refuse();
+    assert_eq!(desk.flow.chosen_person(), Some("bob"));
+}
+
+/// A typed name is the person's own: going back keeps it to correct.
+#[test]
+fn going_back_from_a_typed_name_keeps_it() {
+    for back in [ESCAPE, KeyAction::Previous] {
+        let mut desk = Desk::with(|flow| flow.with_launch(launch()));
+        desk.enter_name("bob");
+        desk.pam(Pam::Secret, "Password: ");
+        desk.key(back);
+        assert_eq!(desk.sent.take(), "cancel", "{back:?}");
+        desk.say(Response::Success);
+        assert_eq!(username(&mut desk), "bob", "{back:?}");
+    }
 }

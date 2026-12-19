@@ -318,6 +318,12 @@ impl PowerPainter {
         let power = view.power;
         let layout = self.layout(text, power, right, bottom, lead);
         let (Some(action), Some(c)) = (power.armed(), layout.confirm) else {
+            // A focus label stays between the row's ends (the lead slot's
+            // start, when there is one): in the corner the row's end is
+            // the inset from the screen's edge.
+            let side = self.icons.side();
+            let start = layout.lead.map_or(layout.row[0].x, |lead| lead.x);
+            let span = (start, layout.row[2].x.saturating_add(side));
             for action in PowerAction::ALL {
                 let Some(r) = layout.row.get(action.index()) else {
                     continue;
@@ -335,7 +341,7 @@ impl PowerPainter {
                     focus_visible: allowed && view.ring == Some(action),
                     reduced_motion: view.reduced_motion,
                 };
-                self.icons.paint(canvas, text, &v, r.x, r.y);
+                self.icons.paint_within(canvas, text, &v, r.x, r.y, span);
             }
             return;
         };

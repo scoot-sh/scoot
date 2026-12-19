@@ -1029,6 +1029,36 @@ fn a_picked_user_and_no_session_look_different() {
     }
 }
 
+#[test]
+fn the_user_row_its_menu_and_the_session_popup_look_different() {
+    let mut shots = Shots::new();
+    let picture = portrait();
+    let options = Options {
+        passwd: PEOPLE,
+        pictures: &[("alice", &picture)],
+        state: Some("last-user alice\nsession alice scoot\n"),
+        sessions: &[("sway", "sway-session"), ("gnome", "gnome-session")],
+        ..Options::default()
+    };
+    let Some(desk) = shots.start("pick", &[("alice", password())], "", options) else {
+        return;
+    };
+    desk.greetd
+        .wait_for("alice's login", |greetd| greetd.creates() == 1);
+    shots.take(&desk, 1, "pick-row");
+    desk.key("shift+Tab");
+    shots.take(&desk, 1, "pick-row-focused");
+    desk.key("Return");
+    shots.take(&desk, 1, "pick-menu");
+    // Escape shuts the menu; Tab past the field reaches the chip.
+    desk.key("Escape");
+    desk.key("Tab");
+    desk.key("Tab");
+    shots.take(&desk, 1, "pick-chip-focused");
+    desk.key("Return");
+    shots.take(&desk, 1, "pick-sessions");
+}
+
 /// Back to an empty username.
 fn back(desk: &Desk) {
     desk.key("Escape");

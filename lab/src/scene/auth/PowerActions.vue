@@ -15,8 +15,8 @@
 // closes its confirm. The component only emits the action: the app
 // performs it. Native twin: scootui's entry::PowerActions (the state) and
 // PowerPainter (the paint).
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
-import { BUTTON_HEIGHT, CONFIRM_FADE_MS, CONFIRM_GUARD_MS, CONFIRM_REVERT_MS } from "../../tokens/auth"
+import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from "vue"
+import { BUTTON_HEIGHT, CONFIRM_FADE_MS, CONFIRM_GUARD_MS, CONFIRM_REVERT_MS, POWER_REFUSED_WIDTH } from "../../tokens/auth"
 import { boundText, BOUNDS } from "./text"
 import Button from "./Button.vue"
 import IconButton from "./IconButton.vue"
@@ -42,6 +42,9 @@ const LABEL: Record<PowerAction, string> = { suspend: "Suspend", restart: "Resta
 const ICON = { suspend: "suspend", restart: "restart", shutdown: "shutdown" } as const
 const ORDER: PowerAction[] = ["suspend", "restart", "shutdown"]
 const allowed = (k: PowerAction) => props.can[k] !== false
+// A focus label stays between the row's ends, the lead slot's start when there is one (natively PowerPainter::paint's span).
+const slots = useSlots()
+const tipAlign = (k: PowerAction) => (k === "shutdown" ? "end" : k === "suspend" && !slots.lead ? "start" : "center")
 
 const cancel = ref<InstanceType<typeof Button> | null>(null)
 const confirmEl = ref<HTMLElement | null>(null)
@@ -167,6 +170,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
           :label="allowed(k) ? LABEL[k] : `${LABEL[k]}: Not available on this system`"
           :disabled="!allowed(k)"
           tip-above
+          :tip-align="tipAlign(k)"
           :force="forceFocus === k ? 'focus' : undefined"
           @activate="press(k)"
         />
@@ -177,7 +181,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
         <Button kind="danger" :label="LABEL[armed]" @activate="confirm" />
       </div>
     </Transition>
-    <p v-if="refusedText" class="refused" :style="{ fontSize: `${a.px(13)}px`, color: a.fg }" role="alert">{{ refusedText }}</p>
+    <p v-if="refusedText" class="refused" :style="{ fontSize: `${a.px(13)}px`, maxWidth: `${a.px(POWER_REFUSED_WIDTH)}px`, color: a.fg }" role="alert">{{ refusedText }}</p>
   </div>
 </template>
 
@@ -199,7 +203,6 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
 }
 .refused {
   margin: 8px 0 0;
-  max-width: 360px;
   text-align: right;
 }
 .swap-enter-active,

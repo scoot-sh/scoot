@@ -51,8 +51,10 @@ use crate::greetd::conversation::{Conversation, Login, Next, Reason};
 use crate::greetd::frame::{Request, Response};
 use crate::greetd::secret::MAX_ANSWER;
 
-use super::choice::Launch;
+use super::choice::{Command, Launch};
 
+#[cfg(test)]
+mod choose_tests;
 #[cfg(test)]
 mod people_tests;
 #[cfg(test)]
@@ -206,6 +208,17 @@ struct Card {
     /// Escape or Shift+Tab was pressed while greetd had the turn: back to
     /// the username once it answers (`Flow::back`).
     back: bool,
+    /// The username field holds a person picked from the list, not a typed
+    /// name ([`Flow::choose`]): their login is the picked one's.
+    pick: bool,
+    /// A back was asked for while the username field held the screen's
+    /// name (the remembered or picked person's), not one typed: once the
+    /// back happens the field is emptied, so a name typed then is not
+    /// added to theirs.
+    forget_name: bool,
+    /// Someone was picked while greetd had the turn: once the card is back
+    /// at the username, their login begins.
+    enter_after_back: bool,
     /// The prompt's label, bounded.
     prompt: String,
     /// PAM's messages in this attempt, oldest first, bounded.
@@ -247,6 +260,9 @@ pub struct Flow {
     card: Card,
     /// Each person's session, when the screen knows more than one command.
     launch: Option<Launch>,
+    /// A session chosen on the screen, and for whom: `None` for whoever is
+    /// named next ([`Flow::choose_session`]).
+    chosen: Option<(Option<String>, Command)>,
 }
 
 impl Flow {
@@ -272,6 +288,9 @@ impl Flow {
                 shown: Entry::new(MAX_ANSWER),
                 go: false,
                 back: false,
+                pick: false,
+                forget_name: false,
+                enter_after_back: false,
                 prompt: String::new(),
                 notes: Vec::with_capacity(GREET_MAX_MESSAGES + 1),
                 said: String::new(),
@@ -291,6 +310,7 @@ impl Flow {
                 last_key: None,
             },
             launch: None,
+            chosen: None,
         }
     }
 
@@ -302,7 +322,7 @@ impl Flow {
 
     /// Names `login`, picked from the list, at once: once greetd is reached
     /// its login begins, and the field asks PAM's first question. Escape
-    /// goes back to a typed name, with `login` in the field.
+    /// goes back to a typed name, the field empty.
     pub fn with_picked(mut self, login: &str) -> Self {
         self.card.username.clear();
         let _ = self.card.username.insert_text(login);
@@ -311,6 +331,7 @@ impl Flow {
             self.card.name.push('?');
         }
         self.card.picked = true;
+        self.card.pick = true;
         self.conversation.restart(login);
         self
     }
@@ -333,6 +354,134 @@ impl Flow {
         (self.card.picked && self.names_someone()).then(|| self.conversation.username())
     }
 
+    /// The person picked from the list who signs in next: the one the card
+    /// names, or one picked while greetd still had the turn. `None` for a
+    /// typed name or none: the list's "Other…".
+    pub fn chosen_person(&self) -> Option<&str> {
+        self.card
+            .pick
+            .then(|| self.card.username.text().trim())
+            .filter(|login| !login.is_empty())
+    }
+
+    /// Someone picked from the list (`Some` login), or "Other…" (`None`).
+    /// The login under way, if any, is cancelled as Shift+Tab cancels it,
+    /// and the picked person's begins as if their name had been entered:
+    /// the field asks what PAM asks them. While greetd has the turn (PAM
+    /// checking an answer, or waiting for a finger) the cancel waits for its
+    /// answer, as Shift+Tab's does, and their login begins after; a login
+    /// that succeeds meanwhile goes on. "Other…" leaves the username asked
+    /// for, the field empty. Picking whoever is already picked changes
+    /// nothing.
+    pub fn choose(&mut self, wire: &mut impl Wire, who: Option<&str>, now: Instant) {
+        if matches!(self.card.stage, Stage::Done(_) | Stage::Closed) || who == self.chosen_person()
+        {
+            return;
+        }
+        self.card.enter_after_back = false;
+        self.card.forget_name = false;
+        self.card.username.clear();
+        if let Some(login) = who {
+            let _ = self.card.username.insert_text(login);
+        }
+        match self.card.stage {
+            Stage::Prompt { .. } | Stage::Refused { .. } => {
+                self.back(wire, KeyAction::Previous, now);
+            }
+            Stage::Waiting { .. } => {
+                // Enter typed ahead is superseded, as by Shift+Tab.
+                self.card.go = false;
+                self.card.back = true;
+                self.card.pick = who.is_some();
+                self.card.enter_after_back = who.is_some();
+                return;
+            }
+            _ => {}
+        }
+        self.card.pick = who.is_some();
+        match self.card.stage {
+            Stage::Username { closing: false, .. } if who.is_some() => {
+                self.enter_username(wire, now);
+            }
+            Stage::Username { closing: true, .. } => {
+                self.card.stage = Stage::Username {
+                    closing: true,
+                    go: who.is_some(),
+                };
+            }
+            // No login service (or it went while the cancel was sent): who
+            // is named, for when it is back (`connected`).
+            Stage::Offline { .. } => {
+                self.card.wipe();
+                self.card.name.clear();
+                self.card.picked = false;
+                self.card.name_losses = 0;
+                if let Some(login) = who {
+                    self.card.name = bound_text(login, &NAME);
+                    if self.card.name.is_empty() {
+                        self.card.name.push('?');
+                    }
+                    self.card.picked = true;
+                }
+                self.restart();
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether who signs in can still be chosen: not once the screen is
+    /// done, or closed.
+    pub fn takes_choice(&self) -> bool {
+        !matches!(self.card.stage, Stage::Done(_) | Stage::Closed)
+    }
+
+    /// Whether the session can still be chosen: not once greetd is
+    /// starting one either.
+    pub fn takes_session(&self) -> bool {
+        self.takes_choice() && !self.conversation.start_pending()
+    }
+
+    /// The session picked for whoever signs in next (the one the card
+    /// names or is about to, else whoever is named next): greetd starts it
+    /// for them, and it is remembered with them once it does. It holds
+    /// through a wrong password; picking another person shows theirs.
+    /// False, and nothing changes, once greetd has been asked to start the
+    /// session (or the screen takes no login).
+    pub fn choose_session(&mut self, command: Command) -> bool {
+        if matches!(self.card.stage, Stage::Done(_) | Stage::Closed)
+            || self.conversation.start_pending()
+        {
+            return false;
+        }
+        let who = self.who().map(str::to_owned);
+        if self.names_someone() && !self.card.enter_after_back {
+            self.conversation.set_command(&command.cmd, &command.env);
+        }
+        self.chosen = Some((who, command));
+        true
+    }
+
+    /// The id of the session whoever signs in next starts (`None` for the
+    /// fallback command, which is no listed session).
+    pub fn session_id(&self) -> Option<&str> {
+        let who = self.who();
+        let command = match (&self.chosen, who) {
+            (Some((None, command)), _) => Some(command),
+            (Some((Some(whom), command)), Some(who)) if whom == who => Some(command),
+            _ => self.launch.as_ref().map(|launch| match who {
+                Some(who) => launch.for_user(who),
+                None => launch.default_command(),
+            }),
+        };
+        command.and_then(|command| command.id.as_deref())
+    }
+
+    /// Who signs in next: a person picked, else the one the card names.
+    fn who(&self) -> Option<&str> {
+        self.chosen_person()
+            .or_else(|| self.names_someone().then(|| self.conversation.username()))
+    }
+
     /// Once greetd has the session: whose, and which listed session it is
     /// (`None` for a command that is none).
     pub fn accepted(&self) -> Option<(&str, Option<&str>)> {
@@ -340,10 +489,8 @@ impl Flow {
             return None;
         }
         let login = self.conversation.username();
-        let id = self
-            .launch
-            .as_ref()
-            .and_then(|launch| launch.for_user(login).id.as_deref());
+        let id = command_for(&self.chosen, self.launch.as_ref(), login)
+            .and_then(|command| command.id.as_deref());
         Some((login, id))
     }
 
@@ -388,9 +535,16 @@ impl Flow {
             }
         }
         // An Enter on a username waiting for the connection goes ahead when
-        // there is one.
+        // there is one, and so does a person picked while greetd had the
+        // turn.
         if let Stage::Username { go: true, .. } = self.card.stage {
             self.card.name = bound_text(self.card.username.text().trim(), &NAME);
+            self.card.picked = self.card.pick;
+        } else if std::mem::take(&mut self.card.enter_after_back) {
+            self.card.name = bound_text(self.card.username.text().trim(), &NAME);
+            self.card.picked = true;
+            self.card.pick = true;
+            self.card.name_losses = 0;
         }
         if self.card.name_losses >= LOSSES_PER_NAME {
             self.card.drop_name();
@@ -428,7 +582,7 @@ impl Flow {
             // Nothing else is ever outstanding here.
             if closing {
                 self.card.ask_who();
-                if go {
+                if go || std::mem::take(&mut self.card.enter_after_back) {
                     self.enter_username(wire, now);
                 }
             }
@@ -449,11 +603,30 @@ impl Flow {
                 _ => {}
             }
         }
+        // Someone picked meanwhile: their login, now that the card is back
+        // at the username (or once the cancel that took it there is answered).
+        if self.card.enter_after_back && !self.card.back {
+            match self.card.stage {
+                Stage::Username { closing: false, .. } => {
+                    self.card.enter_after_back = false;
+                    self.card.pick = true;
+                    self.enter_username(wire, now);
+                }
+                Stage::Username { closing: true, .. } => self.card.pick = true,
+                Stage::Waiting { .. } => {}
+                // A login that went on (started, refused for good) or a
+                // connection lost: the pick is not carried further here.
+                _ => self.card.enter_after_back = false,
+            }
+        }
     }
 
     /// One key, after [`Self::target`] took its text.
     pub fn key(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
         match action {
+            // A person picked while greetd had the turn is on the way: the
+            // Enter has nothing of theirs to send yet.
+            KeyAction::Submit if self.card.enter_after_back => {}
             KeyAction::Submit => {
                 // The latest key wins over a back still waiting.
                 self.card.back = false;
@@ -463,7 +636,17 @@ impl Flow {
             // never submits an answer (the power row's `Control` takes Tab
             // everywhere else, when there is a row).
             KeyAction::Next if self.tab_submits() => self.submit(wire, now),
-            KeyAction::Cancel | KeyAction::Previous => self.back(wire, action, now),
+            KeyAction::Cancel | KeyAction::Previous => {
+                // Back to the username: a person picked meanwhile is not
+                // signed in after all.
+                if std::mem::take(&mut self.card.enter_after_back) {
+                    self.card.pick = false;
+                }
+                // The remembered or picked person's name is not the
+                // person's at the keyboard: they type their own.
+                self.card.forget_name = self.card.picked;
+                self.back(wire, action, now);
+            }
             KeyAction::Cleared | KeyAction::Edited => self.card.edited(now),
             KeyAction::Next | KeyAction::Indicators | KeyAction::Ignored => {}
         }
@@ -709,6 +892,7 @@ impl Flow {
             // Nothing in it can be drawn, and no account is called that.
             self.card.name.push('?');
         }
+        self.card.picked = self.card.pick;
         self.card.hush();
         self.card.name_losses = 0;
         self.restart();
@@ -759,6 +943,12 @@ impl Flow {
             }
             return;
         }
+        // Waiting, the back (and the forgetting) happens once greetd answers.
+        let forget = !matches!(self.card.stage, Stage::Waiting { .. })
+            && std::mem::take(&mut self.card.forget_name);
+        if forget {
+            self.card.username.clear();
+        }
         match self.card.stage {
             // With nothing to cancel, Shift+Tab only forgets who was being
             // signed in: the name stays in the field, and once greetd is
@@ -768,6 +958,7 @@ impl Flow {
                     self.card.wipe();
                     self.card.name.clear();
                     self.card.picked = false;
+                    self.card.pick = false;
                     self.restart();
                 }
             }
@@ -781,6 +972,7 @@ impl Flow {
             Stage::Prompt { .. } => {
                 self.card.wipe();
                 self.card.hush();
+                self.card.pick = false;
                 let sent = match self.conversation.abort() {
                     Next::Send(request) => wire.send(request),
                     _ => Err(Broken),
@@ -800,6 +992,7 @@ impl Flow {
                 // Already cancelled. The wait stays with the conversation.
                 self.card.hush();
                 self.card.wipe();
+                self.card.pick = false;
                 self.restart();
                 self.card.ask_who();
             }
@@ -818,8 +1011,15 @@ impl Flow {
     }
 
     fn begin(&mut self, wire: &mut impl Wire, now: Instant) {
-        if let Some(launch) = &self.launch {
-            let command = launch.for_user(self.conversation.username());
+        // A session chosen before anyone was named is this person's now.
+        if let Some((who @ None, _)) = &mut self.chosen {
+            *who = Some(self.conversation.username().to_owned());
+        }
+        if let Some(command) = command_for(
+            &self.chosen,
+            self.launch.as_ref(),
+            self.conversation.username(),
+        ) {
             self.conversation.set_command(&command.cmd, &command.env);
         }
         self.card.notes.clear();
@@ -979,6 +1179,7 @@ impl Card {
         self.wipe();
         self.name.clear();
         self.picked = false;
+        self.pick = false;
         self.name_losses = 0;
         self.username.clear();
     }
@@ -1080,6 +1281,10 @@ impl Card {
     fn edited(&mut self, now: Instant) {
         self.last_key = Some(now);
         self.go = false;
+        // A name edited is a typed one.
+        if self.target() == Target::Username {
+            self.pick = false;
+        }
         if let Stage::Username { closing, .. } = self.stage {
             self.stage = Stage::Username { closing, go: false };
         }
@@ -1117,6 +1322,20 @@ impl Card {
             Stage::Refused { long, again, .. } => !long && again,
             Stage::Offline { .. } | Stage::Done(_) | Stage::Closed => false,
         }
+    }
+}
+
+/// What greetd is asked to start for `login`: the session chosen on the
+/// screen for them (or for whoever is named next), else their own.
+fn command_for<'a>(
+    chosen: &'a Option<(Option<String>, Command)>,
+    launch: Option<&'a Launch>,
+    login: &str,
+) -> Option<&'a Command> {
+    match chosen {
+        Some((None, command)) => Some(command),
+        Some((Some(whom), command)) if whom == login => Some(command),
+        _ => launch.map(|launch| launch.for_user(login)),
     }
 }
 

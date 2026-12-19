@@ -17,6 +17,7 @@ use scootui::entry::{Avatar, SecretBuf};
 use super::choice::{self, Plan};
 use super::config::Config;
 use super::flow::Flow;
+use super::pick::Choice;
 use crate::sessions;
 use crate::state::{self, State};
 use crate::users::{self, Account, Paths};
@@ -50,6 +51,8 @@ impl Chosen {
 }
 
 pub struct People {
+    /// Who to pick from, and which session.
+    pub choice: Choice,
     /// The logins the screen lists: only these are remembered as the last
     /// user.
     listed: Vec<String>,
@@ -83,6 +86,7 @@ impl People {
             config.fallback_session.as_deref(),
         );
         log.extend(notes.log);
+        let choice = Choice::new(&accounts, &listing, Some(&paths.icons), &mut log);
         for note in &log {
             warn(format_args!("scootgreet: {note}"));
         }
@@ -101,6 +105,7 @@ impl People {
             }
         };
         let people = Self {
+            choice,
             listed: accounts.into_iter().map(|account| account.login).collect(),
             chosen,
             state,
@@ -130,6 +135,7 @@ impl People {
     #[cfg(test)]
     pub fn for_tests(state_path: PathBuf) -> Self {
         Self {
+            choice: Choice::none(),
             listed: Vec::new(),
             chosen: None,
             state: State::default(),
