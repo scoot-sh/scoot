@@ -23,7 +23,7 @@ import { reactive } from "vue"
 import { LOCK_USER, SAMPLE_PICTURE, sampleUsers, SESSIONS } from "./screen"
 import { useAuthTheme } from "./theme"
 import { authReport, useBackdrop } from "./useBackdrop"
-import type { ButtonState } from "./types"
+import type { ButtonState, PowerAction } from "./types"
 import type { AuthKitState } from "./kit"
 
 const a = useAuthTheme()
@@ -96,7 +96,7 @@ const chain = useFocusChain(chainRoot, { typeIntoField: (n) => demo.type(n) })
 const chainSession = ref(0)
 const chainArmed = computed({
   get: () => (chainKit.armed === "none" ? null : chainKit.armed),
-  set: (v: "restart" | "shutdown" | null) => (chainKit.armed = v ?? "none"),
+  set: (v: PowerAction | null) => (chainKit.armed = v ?? "none"),
 })
 const label = computed(() => ({ color: a.value.fg, opacity: a.value.hc ? 1 : 0.9 }))
 const head = computed(() => ({ color: a.value.fg }))

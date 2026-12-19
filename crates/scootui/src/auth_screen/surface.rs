@@ -345,6 +345,17 @@ impl<R: Role> ScreenSurface<R> {
         self.configured.is_some()
     }
 
+    /// The configured size, in logical pixels, once a configure has
+    /// arrived: what a subsurface the app adds is placed in.
+    pub fn logical_size(&self) -> Option<(u32, u32)> {
+        self.configured
+    }
+
+    /// The buffer scale of the frame drawn last (1 before the first).
+    pub fn scale(&self) -> u32 {
+        self.scale
+    }
+
     /// A buffer was released by the compositor. Only the bands' are ever
     /// reused; a frame is never written after it is attached, so its
     /// release changes nothing.

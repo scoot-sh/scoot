@@ -146,7 +146,7 @@ fn the_row_draws_exactly_the_three_icon_buttons_in_their_states() {
         let drawn = paint(style, 1.5, &v, 0);
         // The same three buttons drawn one by one at the layout's places.
         let l = layout(style, 1.5, &p, 0);
-        let icons = IconButtonPainter::new(style, 1.5);
+        let icons = IconButtonPainter::new(style, 1.5).with_label_above();
         let mut want = canvas_pixels(W, H);
         let mut canvas = Canvas::new(&mut want, W, H).unwrap();
         let mut t = text();
@@ -408,6 +408,23 @@ fn every_power_change_repaints_inside_its_damage_rect() {
 }
 
 #[test]
+fn the_focus_label_is_over_the_buttons_inside_the_inset() {
+    // At the bottom edge with the row's 24 px inset, a label under a
+    // button would run off the screen; over it, it stays on and in the
+    // damage rect.
+    let painter = PowerPainter::new(afterglow(), 1.0);
+    let d = painter.damage(&text(), RIGHT, BOTTOM);
+    assert!(d.y.saturating_add(d.height) <= BOTTOM + 24, "{d:?}");
+    let icons = IconButtonPainter::new(afterglow(), 1.0).with_label_above();
+    let at = icons.damage(&text(), "Restart", 100, 100);
+    let under = IconButtonPainter::new(afterglow(), 1.0).damage(&text(), "Restart", 100, 100);
+    assert!(
+        at.y < 100 - 24 && at.y + at.height < under.y + under.height,
+        "{at:?} {under:?}"
+    );
+}
+
+#[test]
 fn the_damage_rect_stays_near_the_anchor() {
     // Not the whole screen: the confirm plus the focus labels' reach.
     let painter = PowerPainter::new(afterglow(), 1.0);
@@ -504,7 +521,8 @@ fn hash(pixels: &[u8]) -> u64 {
     hash
 }
 
-const GOLDEN_ROW_FOCUSED_LINEN: u64 = 10556268193373400881;
+// The focus label over the button (the row sits at the screen's bottom).
+const GOLDEN_ROW_FOCUSED_LINEN: u64 = 17843865982524175597;
 const GOLDEN_CONFIRM_SHUT_DOWN_AFTERGLOW: u64 = 17101559231691010556;
 
 #[test]

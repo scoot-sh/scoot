@@ -296,10 +296,11 @@ fn write_power_previews() {
                 pressed,
                 reduced_motion: false,
             };
-            // The widget's corner 24 px in, as the greeter's POWER_INSET,
-            // with room under the row for a focus label.
+            // The widget's corner 24 px in from the right and the bottom,
+            // as the greeter's POWER_INSET, with room over the row for a
+            // focus label.
             let (w, h) = (px(360), px(116));
-            let (right, bottom) = (w - px(24), px(64));
+            let (right, bottom) = (w - px(24), h - px(24));
             image(&dir, name, &look, (w, h), |canvas| {
                 painter.paint(canvas, &mut text, &v, right, bottom, 0);
             });

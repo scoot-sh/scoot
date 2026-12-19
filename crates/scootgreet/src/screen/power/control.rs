@@ -1,0 +1,443 @@
+//! Where keys and the pointer go now that the login screen has power
+//! buttons, and what the row does with them. Pure: no Wayland, no clock, no
+//! bus. The app feeds it and acts on [`Effect::perform`].
+//!
+//! The focus chain is the auth kit's (`scootui::entry::AuthChain`): the
+//! field, then Suspend, Restart and Shut down. The keys arrive already
+//! decoded by the field's keyboard (`KeyAction`), so only the ones the row
+//! needs are given to the chain, as the keysyms they came from:
+//!
+//! - **On the field**, Tab and Shift+Tab move in the visual order (WCAG
+//!   2.4.3): Tab to Suspend, whether the field is open or closed (PAM
+//!   checking, a finger waited for, a lockout, greetd gone). Tab never
+//!   submits a password. On the username step with a name typed, Tab enters
+//!   it and moves on to the password, the next field. Shift+Tab is the
+//!   reverse: on any step after the username it goes back to the username
+//!   (the login's own, `Flow::back`), and on the username to Shut down.
+//!   With no power action offered nothing follows the field, and Tab and
+//!   Shift+Tab stay the field's, as before the row.
+//!   Every power action confirms, with Cancel focused, so a Tab then Enter
+//!   (or Enter, Enter) from the field never powers anything off.
+//! - **On the row**, Tab and Shift+Tab walk the buttons and back to the
+//!   field; Enter and Space activate ([`Control::space`]: the app keeps a
+//!   Space typed there out of the field); Escape goes back to the field.
+//!   Any other key typed there goes back to the field, which takes it (UX
+//!   brief §1.7), and an open confirm closes.
+//! - **An open confirm** (any of the three) takes Tab and Shift+Tab
+//!   between Cancel and the action, Enter on the focused one, Escape to
+//!   close it. A Tab past either end closes it and moves on.
+//! - **The pointer**: a button acts when it is pressed and released on
+//!   the same thing. A press anywhere else on the screen closes an open
+//!   confirm and gives focus back to the field.
+//!
+//! An action the system does not offer is disabled: skipped by Tab, its
+//! presses ignored. One whose last call has not been answered yet is busy:
+//! pressed again, it does nothing, so a second Enter never suspends twice.
+
+use scootui::auth_screen::input::KeyAction;
+use scootui::entry::{
+    AuthChain, ChainOutcome, KEY_ESCAPE, KEY_ISO_LEFT_TAB, KEY_RETURN, KEY_SPACE, KEY_TAB, KeyMods,
+    PowerAction, PowerActions, PowerCan, PowerHit, PowerOutcome, Stop, StopKind,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// The field's place in the chain; the row's buttons follow it.
+pub const FIELD: usize = 0;
+
+fn stop_of(action: PowerAction) -> usize {
+    1 + action.index()
+}
+
+fn action_at(stop: usize) -> Option<PowerAction> {
+    PowerAction::ALL.get(stop.checked_sub(1)?).copied()
+}
+
+/// What an input did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Effect {
+    /// The row, or the field's focus, looks different.
+    pub repaint: bool,
+    /// Do this now.
+    pub perform: Option<PowerAction>,
+}
+
+impl Effect {
+    const NONE: Self = Self {
+        repaint: false,
+        perform: None,
+    };
+    const REPAINT: Self = Self {
+        repaint: true,
+        perform: None,
+    };
+}
+
+/// Where a key went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// The field's: give it to the login.
+    Field,
+    /// The row took it.
+    Taken(Effect),
+}
+
+/// The row's state and the focus chain it shares with the field.
+#[derive(Debug, Clone, Copy)]
+pub struct Control {
+    chain: AuthChain,
+    widget: PowerActions,
+    busy: [bool; 3],
+    hover: Option<PowerHit>,
+    pressed: Option<PowerHit>,
+    /// Tab is the field's: a typed username, which Tab enters (moving on to
+    /// the password).
+    field_tab: bool,
+    /// Shift+Tab is the field's: a step after the username, which it
+    /// leaves for the username.
+    field_back: bool,
+}
+
+impl Default for Control {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Control {
+    /// Focus on the field, and nothing offered yet.
+    pub fn new() -> Self {
+        let none = PowerCan {
+            suspend: false,
+            restart: false,
+            shut_down: false,
+        };
+        let widget = PowerActions::new(none);
+        let button = |action| widget.stop(action);
+        let chain = AuthChain::new(&[
+            Stop::new(StopKind::Field),
+            button(PowerAction::Suspend),
+            button(PowerAction::Restart),
+            button(PowerAction::ShutDown),
+        ]);
+        Self {
+            chain,
+            widget,
+            busy: [false; 3],
+            field_tab: false,
+            field_back: false,
+            hover: None,
+            pressed: None,
+        }
+    }
+
+    /// The row's state, for drawing.
+    pub fn widget(&self) -> &PowerActions {
+        &self.widget
+    }
+
+    /// Whether focus is on the row, not the field.
+    pub fn has_focus(&self) -> bool {
+        self.chain.focused().is_some_and(|at| at != FIELD)
+    }
+
+    /// The row button that draws the keyboard's focus ring.
+    pub fn ring(&self) -> Option<PowerAction> {
+        let at = self.chain.focused()?;
+        action_at(at).filter(|_| self.chain.ring_on(at))
+    }
+
+    pub fn hover(&self) -> Option<PowerHit> {
+        self.hover
+    }
+
+    pub fn pressed(&self) -> Option<PowerHit> {
+        self.pressed
+    }
+
+    /// Whether `action`'s last call is still unanswered.
+    pub fn busy(&self, action: PowerAction) -> bool {
+        self.busy.get(action.index()).copied().unwrap_or(false)
+    }
+
+    /// What the system offers now. Withdrawing the armed action closes its
+    /// confirm; withdrawing the focused one gives focus to the field.
+    pub fn set_can(&mut self, can: PowerCan) -> Effect {
+        if self.widget.can() == can {
+            return Effect::NONE;
+        }
+        self.widget.set_can(can);
+        self.sync();
+        if self.chain.focused().is_none() {
+            self.leave_row();
+        }
+        Effect::REPAINT
+    }
+
+    /// `action`'s call went out (`true`) or was answered (`false`).
+    /// Whether `action`'s call or command is out: a busy button takes no
+    /// press. Whether that changed.
+    pub fn set_busy(&mut self, action: PowerAction, busy: bool) -> bool {
+        let Some(slot) = self.busy.get_mut(action.index()) else {
+            return false;
+        };
+        if *slot == busy {
+            return false;
+        }
+        *slot = busy;
+        self.sync();
+        true
+    }
+
+    /// Whether the field takes Tab itself (a typed username, which Tab
+    /// enters), and Shift+Tab (any step after the username, which it leaves
+    /// for the username). Otherwise each reaches the row from the field.
+    pub fn set_field_keys(&mut self, field_tab: bool, field_back: bool) {
+        self.field_tab = field_tab;
+        self.field_back = field_back;
+    }
+
+    /// A key at `now` (milliseconds on the app's clock).
+    pub fn key(&mut self, action: KeyAction, now: u32) -> Route {
+        if !self.has_focus() {
+            return match action {
+                // A typed username: Tab enters it, moving on to the password.
+                KeyAction::Next if self.field_tab => Route::Field,
+                // A step after the username: Shift+Tab goes back to it.
+                KeyAction::Previous if self.field_back => Route::Field,
+                KeyAction::Next | KeyAction::Previous if self.offers_any() => {
+                    let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
+                    let out = self.chain.key(keysym, mods, "");
+                    let effect = self.after_chain(out, now);
+                    self.sync();
+                    Route::Taken(effect)
+                }
+                _ => Route::Field,
+            };
+        }
+        let Some((keysym, mods)) = keysym(action) else {
+            return match action {
+                // Typing off the field goes back to the field, which takes
+                // the key (UX brief §1.7): an open confirm closes.
+                KeyAction::Edited | KeyAction::Cleared => {
+                    self.leave_row();
+                    self.sync();
+                    Route::Field
+                }
+                // Caps Lock and the layout are the field's to show.
+                KeyAction::Indicators => Route::Field,
+                _ => Route::Taken(Effect::NONE),
+            };
+        };
+        Route::Taken(self.row_key(keysym, mods, now))
+    }
+
+    /// Space, typed while a power button (or the confirm) has focus: it
+    /// activates what has focus, as Enter does. Off the row it is the
+    /// field's.
+    pub fn space(&mut self, now: u32) -> Route {
+        if !self.has_focus() {
+            return Route::Field;
+        }
+        Route::Taken(self.row_key(KEY_SPACE, KeyMods::default(), now))
+    }
+
+    fn row_key(&mut self, keysym: u32, mods: KeyMods, now: u32) -> Effect {
+        let effect = if self.widget.armed().is_some() {
+            match self.widget.key(keysym, mods, now) {
+                PowerOutcome::Pass => {
+                    let out = self.chain.key(keysym, mods, "");
+                    self.after_chain(out, now)
+                }
+                outcome => self.after_widget(outcome),
+            }
+        } else {
+            let out = self.chain.key(keysym, mods, "");
+            self.after_chain(out, now)
+        };
+        self.sync();
+        effect
+    }
+
+    /// The pointer moved over the row (`Some`) or off its buttons.
+    pub fn pointer_motion(&mut self, hit: Option<PowerHit>) -> bool {
+        let changed = self.hover != hit;
+        self.hover = hit;
+        changed
+    }
+
+    /// The pointer left the row.
+    pub fn pointer_leave(&mut self) -> bool {
+        let changed = self.hover.is_some() || self.pressed.is_some();
+        self.hover = None;
+        self.pressed = None;
+        changed
+    }
+
+    /// A button went down over `hit` in the row.
+    pub fn pointer_down(&mut self, hit: Option<PowerHit>, now: u32) -> Effect {
+        if let PowerOutcome::Disarmed(_) = self.widget.input(now) {
+            // The confirm's wait ran out first: this press is spent on that.
+            self.pressed = None;
+            self.sync();
+            return Effect::REPAINT;
+        }
+        match hit {
+            None => self.pointer_off_row(),
+            Some(PowerHit::Capsule) => Effect::NONE,
+            Some(PowerHit::Row(action)) => {
+                if self.widget.allows(action) {
+                    let out = self.chain.pointer_focus(stop_of(action));
+                    let _ = self.after_chain(out, now);
+                    self.pressed = hit;
+                }
+                self.sync();
+                Effect::REPAINT
+            }
+            Some(PowerHit::Cancel | PowerHit::Action) => {
+                self.pressed = hit;
+                Effect::REPAINT
+            }
+        }
+    }
+
+    /// The button came up over `hit`: what it went down on acts, if it is
+    /// the same.
+    pub fn pointer_up(&mut self, hit: Option<PowerHit>, now: u32) -> Effect {
+        let Some(down) = self.pressed.take() else {
+            return Effect::NONE;
+        };
+        if hit != Some(down) {
+            return Effect::REPAINT;
+        }
+        let effect = match down {
+            PowerHit::Row(action) => {
+                let outcome = self.widget.press(action, now);
+                self.after_widget(outcome)
+            }
+            PowerHit::Cancel => {
+                let outcome = self.widget.cancel();
+                self.after_widget(outcome)
+            }
+            PowerHit::Action => {
+                let outcome = self.widget.confirm(now);
+                self.after_widget(outcome)
+            }
+            PowerHit::Capsule => Effect::NONE,
+        };
+        self.sync();
+        Effect {
+            repaint: true,
+            ..effect
+        }
+    }
+
+    /// A press on the screen off the row: an open confirm closes, and the
+    /// field has focus again.
+    pub fn pointer_off_row(&mut self) -> Effect {
+        let armed = self.widget.armed().is_some();
+        self.pressed = None;
+        if armed {
+            self.widget.cancel();
+        }
+        let moved = self.has_focus();
+        self.leave_row();
+        self.sync();
+        if armed || moved {
+            Effect::REPAINT
+        } else {
+            Effect::NONE
+        }
+    }
+
+    /// The app's clock reached `now`: an untouched confirm closes.
+    pub fn tick(&mut self, now: u32) -> Effect {
+        match self.widget.tick(now) {
+            PowerOutcome::Disarmed(_) => {
+                self.sync();
+                Effect::REPAINT
+            }
+            _ => Effect::NONE,
+        }
+    }
+
+    /// Milliseconds from `now` until [`Self::tick`] has something to do.
+    pub fn next_wake(&self, now: u32) -> Option<u32> {
+        self.widget.next_wake(now)
+    }
+
+    fn offers_any(&self) -> bool {
+        PowerAction::ALL.into_iter().any(|a| self.widget.allows(a))
+    }
+
+    fn leave_row(&mut self) {
+        let out = self.chain.pointer_focus(FIELD);
+        if let ChainOutcome::LeftOpen { .. } = out {
+            self.widget.cancel();
+        }
+    }
+
+    fn after_chain(&mut self, out: ChainOutcome, now: u32) -> Effect {
+        match out {
+            ChainOutcome::Moved(_) => Effect::REPAINT,
+            ChainOutcome::LeftOpen { .. } => {
+                self.widget.cancel();
+                Effect::REPAINT
+            }
+            ChainOutcome::Activate(at) => match action_at(at) {
+                Some(action) => {
+                    let outcome = self.widget.press(action, now);
+                    self.after_widget(outcome)
+                }
+                None => Effect::NONE,
+            },
+            ChainOutcome::Control(_) | ChainOutcome::TypeIntoField(_) | ChainOutcome::Ignored => {
+                Effect::NONE
+            }
+        }
+    }
+
+    fn after_widget(&mut self, outcome: PowerOutcome) -> Effect {
+        match outcome {
+            PowerOutcome::Armed(_) | PowerOutcome::Moved | PowerOutcome::Disarmed(_) => {
+                Effect::REPAINT
+            }
+            PowerOutcome::Perform(action) if self.busy(action) => Effect::REPAINT,
+            PowerOutcome::Perform(action) => Effect {
+                repaint: true,
+                perform: Some(action),
+            },
+            PowerOutcome::Ignored | PowerOutcome::Pass => Effect::NONE,
+        }
+    }
+
+    /// The chain's stops from the row's state: enabled when offered, open
+    /// while armed, busy while a call is out.
+    fn sync(&mut self) {
+        for action in PowerAction::ALL {
+            let mut stop = self.widget.stop(action);
+            stop.busy = self.busy(action);
+            self.chain.set_stop(stop_of(action), stop);
+        }
+    }
+}
+
+/// The keysym (and Shift) a decoded key came from, for the keys the row
+/// takes.
+fn keysym(action: KeyAction) -> Option<(u32, KeyMods)> {
+    let plain = KeyMods::default();
+    match action {
+        KeyAction::Submit => Some((KEY_RETURN, plain)),
+        KeyAction::Cancel => Some((KEY_ESCAPE, plain)),
+        KeyAction::Next => Some((KEY_TAB, plain)),
+        KeyAction::Previous => Some((
+            KEY_ISO_LEFT_TAB,
+            KeyMods {
+                shift: true,
+                ..plain
+            },
+        )),
+        KeyAction::Cleared | KeyAction::Edited | KeyAction::Indicators | KeyAction::Ignored => None,
+    }
+}

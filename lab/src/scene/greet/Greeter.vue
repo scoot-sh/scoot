@@ -5,9 +5,9 @@
 // no windows.
 //
 // In scoot-native mode it is what ships: the lock screen's card, drawn by
-// LockScreen.vue from greet/login.ts. The rest of this file is what does
-// not ship yet (gap:greeter): the user list, the sessions, the power row
-// and the other directions.
+// LockScreen.vue from greet/login.ts, and the kit's power row in the corner
+// away from the text. The rest of this file is what does not ship yet
+// (gap:greeter): the user list, the sessions and the other directions.
 //
 // Four directions own the composition; the widgets inside are the auth
 // kit's (src/scene/auth/: the clock, the password field and its message
@@ -32,7 +32,7 @@
 // keystrokes, and the clock is the only idle wake (once a minute).
 import { computed, ref } from "vue"
 import { OUTPUTS, state } from "../../state"
-import { armedOf, confirmOf, greetNow, greetView } from "../../greet"
+import { armedOf, confirmOf, greetNow, greetView, POWER_REFUSED } from "../../greet"
 import { clockPx, editorialX, GREET, greetColors, greetGlow, SCRIM, sizeClass } from "../../tokens/greet"
 import { columnWidth } from "../layout"
 import { rgba } from "../../tokens/color"
@@ -73,6 +73,8 @@ const cpx = computed(() => clockPx(out.value.h))
 const clockBox = ref({ w: 0, h: 0 })
 const clockW = computed(() => clockBox.value.w || cpx.value * 2.4)
 const clockAlign = computed(() => (drawn.value === "editorial" && side.value === "right" ? "right" : drawn.value === "hero" || drawn.value === "card" ? "center" : "left"))
+// The refusal under the row, as scootgreet says it (screen/power.rs `refusal`).
+const refusedLine = computed(() => (g.value.refused ? POWER_REFUSED[g.value.refused] : null))
 const armed = computed({
   get: () => armedOf(g.value.confirm),
   set: (v) => (state.greet.confirm = confirmOf(v)),
@@ -126,7 +128,14 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
 </script>
 
 <template>
-  <LockScreen v-if="shipped" :login="shipped" role="region" aria-label="Login" :data-greet-scenario="g.scenario" />
+  <LockScreen v-if="shipped" :login="shipped" role="region" aria-label="Login" :data-greet-scenario="g.scenario">
+    <!-- Natively too: the row bottom-right, bottom-left when the text takes the right (crates/scootgreet/src/screen/power/row.rs). -->
+    <template #power="{ side: textSide }">
+      <div class="power-slot" :class="textSide === 'right' ? 'at-left' : 'at-right'" data-greet-power>
+        <PowerActions v-model:armed="armed" :refused="refusedLine" />
+      </div>
+    </template>
+  </LockScreen>
   <div
     v-else
     class="greeter"
@@ -175,7 +184,7 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
 
     <!-- Suspend, Restart and Shut down: the kit's power row with its inline confirm (Cancel focused, 10 s revert). -->
     <div class="power-slot" :class="drawn === 'editorial' && side === 'right' ? 'at-left' : 'at-right'" data-greet-power>
-      <PowerActions v-model:armed="armed" />
+      <PowerActions v-model:armed="armed" :refused="refusedLine" />
     </div>
   </div>
 </template>

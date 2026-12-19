@@ -9,8 +9,8 @@ a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
 that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
-It is not packaged yet, so you set it up by hand. It has no power buttons,
-and you cannot yet choose a person or a session on it: it picks them, as
+It is not packaged yet, so you set it up by hand. You cannot yet choose a
+person or a session on it: it picks them, as
 [Who it offers](#who-it-offers) says. On NixOS, the packaged login screen is still ReGreet: see
 [The login screen](../desktop/login.md) of the desktop profile.
 
@@ -78,8 +78,18 @@ You cannot change an expired password here, because greetd does not support
 it. Log in on another console (`Ctrl+Alt+F2`), which asks for the new one, then
 switch back.
 
-- **Escape**, or Shift+Tab, goes back to the username. Use it to log in
-  as someone other than the person shown.
+- **Escape** or **Shift+Tab** goes back to the username, from the password
+  or any later question, and during the wait after wrong passwords. Use
+  it to log in as someone other than the person shown. The name stays in
+  the field, and the login so far is dropped: Enter starts a new one.
+  While a password is being checked, or the screen waits for a finger,
+  it goes back as soon as that is over: the login service takes nothing
+  else until then. While the login service is unreachable, Shift+Tab
+  still goes back, and Enter starts the new login once the service is back.
+- **Tab** on a typed username enters it, as Enter does. Anywhere else it
+  moves to the power buttons, and stays in the field when there are none:
+  it never sends a password. On the username, Shift+Tab moves to the last
+  power button.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
@@ -160,6 +170,51 @@ text-scale = 1.25
 [wallpaper]
 image = "/usr/share/backgrounds/hills.jpg"
 ```
+
+### Power buttons
+
+Suspend, Restart and Shut down sit in the bottom corner away from the text.
+Each asks systemd-logind whether the action is allowed. A button is off when
+logind says no. It is on when logind says yes, or yes after a password:
+the login screen cannot ask for that password, so if logind then wants one,
+the screen says "Can't shut down from the login screen on this system."
+A button with a command of its own is always on. Each asks first, "Suspend now?", "Restart now?" or "Shut down now?", with
+Cancel selected, so a Tab then Enter typed from habit only opens the
+question, and a second Enter closes it.
+
+Tab moves from the field to Suspend, Restart, Shut down and back to the
+field. Shift+Tab goes the other way from the username, and from a later
+question goes back to the username first. On a button, Enter or Space presses
+it, Escape goes back, and any other key goes back to the field with what
+you typed, closing any open question. While the field takes no typing
+(a password being checked, a finger waited for, the wait after wrong
+passwords), the key still goes back to the field, and what you typed is
+dropped. If logind refuses,
+the screen says why under the buttons, for example "Can't shut down right
+now. Another session is blocking it."
+
+The buttons keep working while a login waits, for example on a
+fingerprint reader.
+
+To use your own commands instead of logind, give each as a list of words,
+the program first. It runs as the `greeter` user, without a shell, from
+`/`, with the login screen's environment less greetd's socket and the
+display. Anyone who can edit `greet.toml` chooses what runs, so keep the
+file writable by root only:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `power.suspend-command` | list of strings | none: logind's `Suspend` | Run for Suspend. |
+| `power.reboot-command` | list of strings | none: logind's `Reboot` | Run for Restart. |
+| `power.poweroff-command` | list of strings | none: logind's `PowerOff` | Run for Shut down. |
+
+```toml title="/etc/scoot/greet.toml"
+[power]
+poweroff-command = ["/usr/local/bin/site-poweroff", "--now"]
+```
+
+If a command fails, or has not finished after a minute, the screen says so
+under the buttons. A command still running then is killed.
 
 The colors and fonts come from a look. Copy its login-screen file to
 `/etc/scoot/look/greet.toml`:

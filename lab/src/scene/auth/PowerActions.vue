@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The greeter's power row (brief §1.11): Suspend, Restart and Shut down as
-// 40 px icon buttons 12 px apart. Suspend acts at once (harmless, instantly
-// reversible). Restart and Shut down arm an inline confirm that replaces the
+// 40 px icon buttons 12 px apart. Each arms an inline confirm, Suspend too
+// (focus reaches the row by Tab from the field, so a Tab then Enter from
+// habit must land on a Cancel, never on an action), that replaces the
 // row in place (a 150 ms cross-fade): "Restart now?" [Cancel] [Restart],
 // with **Cancel focused**. Escape cancels; an activation within 400 ms of
 // arming is ignored (a double click or a double Enter never carries
@@ -26,7 +27,7 @@ const props = withDefaults(
   defineProps<{
     can?: Partial<Record<PowerAction, boolean>>
     /** The armed confirm (v-model:armed), or null for the row. */
-    armed?: "restart" | "shutdown" | null
+    armed?: PowerAction | null
     /** logind refused or the call failed: said in plain words beside the row. */
     refused?: string | null
     /** Pin focus rings for the component sheet. */
@@ -34,7 +35,7 @@ const props = withDefaults(
   }>(),
   { can: () => ({}), armed: null, refused: null, forceFocus: null },
 )
-const emit = defineEmits<{ action: [kind: PowerAction]; "update:armed": [v: "restart" | "shutdown" | null] }>()
+const emit = defineEmits<{ action: [kind: PowerAction]; "update:armed": [v: PowerAction | null] }>()
 const a = useAuthTheme()
 
 const LABEL: Record<PowerAction, string> = { suspend: "Suspend", restart: "Restart", shutdown: "Shut down" }
@@ -114,8 +115,7 @@ function onFocusOut(e: FocusEvent) {
 
 function press(k: PowerAction) {
   if (!allowed(k)) return
-  if (k === "suspend") emit("action", k)
-  else emit("update:armed", k)
+  emit("update:armed", k)
 }
 function confirm() {
   if (!props.armed || performance.now() - armedAt < CONFIRM_GUARD_MS) return
@@ -166,6 +166,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
           :icon="ICON[k]"
           :label="allowed(k) ? LABEL[k] : `${LABEL[k]}: Not available on this system`"
           :disabled="!allowed(k)"
+          tip-above
           :force="forceFocus === k ? 'focus' : undefined"
           @activate="press(k)"
         />

@@ -43,6 +43,7 @@ use alive::Alive;
 use app::{App, Line, Ui};
 use flow::Ending;
 use people::People;
+use power::Power;
 
 mod alive;
 mod app;
@@ -51,6 +52,7 @@ mod config;
 mod dispatch;
 mod flow;
 mod people;
+mod power;
 mod switch;
 mod wallpaper;
 
@@ -140,6 +142,7 @@ fn start(
     clock.update(wall_seconds(), &tz);
     let (text, why) = load_font(&config.look);
     notes.extend(why);
+    let power = Power::new(config.power.clone(), Power::system_bus());
     let switch = std::env::var("XKB_DEFAULT_OPTIONS")
         .ok()
         .and_then(|options| switch::keys(&options));
@@ -174,6 +177,7 @@ fn start(
             config,
             people,
         },
+        power,
         alive,
         row_wake: None,
         field_wake: None,
@@ -310,6 +314,9 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
         if ready.repeat {
             app.key_repeat();
         }
+        for (source, flags) in ready.power.into_iter().flatten() {
+            app.power.on_ready(source, flags);
+        }
     }
 }
 
@@ -320,6 +327,8 @@ struct Ready {
     timer: bool,
     clock: bool,
     repeat: bool,
+    /// The power row's sources that have something.
+    power: [Option<(power::Source, PollFlags)>; power::MAX_FDS],
 }
 
 fn wait(
@@ -345,16 +354,40 @@ fn wait(
     };
     let link_fd = link.map_or(wayland, std::os::fd::AsFd::as_fd);
     let repeat_fd = repeat.unwrap_or(wayland);
+    // The power row's: its bus and its commands, each in a slot of its own.
+    let mut theirs = [None; power::MAX_FDS];
+    let mut taken = 0;
+    app.power.watch(&mut |fd, flags, source| {
+        if let Some(slot) = theirs.get_mut(taken) {
+            *slot = Some((fd, flags, source));
+            taken += 1;
+        }
+    });
+    let power_fds = theirs.map(|slot| slot.map_or(wayland, |(fd, _, _)| fd));
     let mut fds = [
         PollFd::new(&wayland, wayland_flags),
         PollFd::new(&link_fd, flags(link.is_some())),
         PollFd::new(timer, PollFlags::IN),
         PollFd::new(clock_timer, PollFlags::IN),
         PollFd::new(&repeat_fd, flags(repeat.is_some())),
+        PollFd::new(&power_fds[0], theirs[0].map_or(PollFlags::empty(), |s| s.1)),
+        PollFd::new(&power_fds[1], theirs[1].map_or(PollFlags::empty(), |s| s.1)),
+        PollFd::new(&power_fds[2], theirs[2].map_or(PollFlags::empty(), |s| s.1)),
+        PollFd::new(&power_fds[3], theirs[3].map_or(PollFlags::empty(), |s| s.1)),
+        PollFd::new(&power_fds[4], theirs[4].map_or(PollFlags::empty(), |s| s.1)),
     ];
     match rustix::event::poll(&mut fds, None) {
         Ok(_) | Err(rustix::io::Errno::INTR) => {}
         Err(error) => return Err(error),
+    }
+    let mut power = [None; power::MAX_FDS];
+    for (at, slot) in theirs.iter().enumerate() {
+        let revents = fds.get(5 + at).map_or(PollFlags::empty(), PollFd::revents);
+        if let (Some((_, _, source)), Some(out)) = (slot, power.get_mut(at))
+            && !revents.is_empty()
+        {
+            *out = Some((*source, revents));
+        }
     }
     Ok(Ready {
         wayland: fds[0].revents(),
@@ -362,6 +395,7 @@ fn wait(
         timer: !fds[2].revents().is_empty(),
         clock: !fds[3].revents().is_empty(),
         repeat: repeat.is_some() && !fds[4].revents().is_empty(),
+        power,
     })
 }
 

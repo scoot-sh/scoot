@@ -29,6 +29,7 @@ const USERS = [...GREET_SAMPLE.users.map((u) => ({ value: u.name, label: u.full 
 const SESSIONS = GREET_SAMPLE.sessions.map((s, i) => ({ value: String(i), label: s }))
 const CONFIRMS = [
   { value: "none", label: "none" },
+  { value: "suspend", label: "Suspend" },
   { value: "restart", label: "Restart" },
   { value: "poweroff", label: "Shut down" },
 ]

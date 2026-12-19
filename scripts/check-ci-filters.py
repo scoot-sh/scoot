@@ -36,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from rust_source import mask_rust, matching_end
@@ -453,7 +454,12 @@ def run_classify(ci_yml, paths):
         "while IFS= read -r path; do\n" + reset + "\n" + case_body(ci_yml) + "\n"
         f'printf "%s\\t%s\\n" "$path" "{show}"\n'
         "done <<'SCOOT_PROBES'\n" + "\n".join(paths) + "\nSCOOT_PROBES\n")
-    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    # From a file, not `bash -c`: one argument holds at most 128 KiB
+    # (MAX_ARG_STRLEN), and the probe list outgrows that.
+    with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:
+        f.write(script)
+        f.flush()
+        out = subprocess.run(["bash", f.name], capture_output=True, text=True)
     if out.returncode != 0:
         raise SystemExit(f"::error title=classify block failed::{out.stderr}")
     got = {}

@@ -10,12 +10,13 @@ use scoot_rt::print::warn;
 use scoot_rt::tz::tzif::Tz;
 use scootui::auth_screen::clock::ClockText;
 use scootui::auth_screen::drive::FieldDrive;
-use scootui::auth_screen::input::{Input, KeyAction};
+use scootui::auth_screen::input::{Input, KeyAction, KeyTarget};
 use scootui::auth_screen::placement::{CardCandidate, card_output};
 use scootui::auth_screen::surface::{FrameInputs, Owner, ScreenSurface, Size, Toplevel};
 use scootui::auth_screen::view::{self, CardContent, Typed};
 use scootui::entry::{
-    Account, Avatar, FieldMotion, FieldView, MessageKind, MessageLine, PasswordFieldState, RowShare,
+    Account, Avatar, FieldMotion, FieldView, KEY_BACKSPACE, KEY_DELETE, KEY_KP_SPACE, KEY_SPACE,
+    MessageKind, MessageLine, PasswordFieldState, RowShare,
 };
 use scootui::text::Text;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -33,6 +34,8 @@ use super::alive::Alive;
 use super::config::Config;
 use super::flow::{Broken, Field, Flow, Row, Wire};
 use super::people::People;
+use super::power::control::Route;
+use super::power::{Place, Power};
 use super::wallpaper::Wallpaper;
 use crate::greetd::answer_buf::AnswerBuf;
 use crate::greetd::frame::Request;
@@ -152,6 +155,8 @@ pub struct App {
     pub line: Line,
     pub greetd: PathBuf,
     pub ui: Ui,
+    /// Suspend, Restart and Shut down.
+    pub power: Power,
     pub alive: Alive,
     /// The message row is fading: draw the card again then.
     pub row_wake: Option<Instant>,
@@ -268,6 +273,7 @@ impl App {
         if let Some(screen) = self.screen_mut(global) {
             screen.shown = true;
             self.alive.shown(Instant::now());
+            self.power.begin();
         }
     }
 
@@ -296,24 +302,93 @@ impl App {
     }
 
     pub fn key_event(&mut self, event: wl_keyboard::Event) {
-        let (target, open) = self.flow.target();
-        let action = self.input.on_event(event, target, open);
+        // A key typed while a power button has focus is still the field's:
+        // it goes in, and focus goes back there (`Control::key`). Space is
+        // the button's: it activates it and never reaches the field.
+        let row = self.power.has_focus();
+        let (field, open) = self.flow.target();
+        let mut keys = RowKeys {
+            field,
+            open,
+            row,
+            space: false,
+            typed: false,
+        };
+        let mut action = self.input.on_event(event, &mut keys, open || row);
+        let space = keys.space;
+        if row && !open && (keys.typed || action == KeyAction::Cleared) {
+            // Typing on the row while the field takes none: focus goes back
+            // to the field, and an open confirm closes (`Control::key`).
+            // The field takes nothing.
+            self.row_typed();
+            return;
+        }
+        if action == KeyAction::Cleared && !open {
+            // Ctrl+U while the field takes no typing.
+            action = KeyAction::Ignored;
+        } else if action == KeyAction::Cleared && row {
+            // Ctrl+U typed on a button: it goes back to the field, cleared.
+            self.flow.target().0.clear();
+        }
+        if space {
+            let now = Instant::now();
+            self.power.space(now, self.ms(now));
+            self.turned();
+            return;
+        }
         self.key_action(action);
     }
 
-    /// The repeat timer fired.
+    /// The repeat timer fired. A held Space on a power button does not
+    /// activate it again.
     pub fn key_repeat(&mut self) {
-        let (target, open) = self.flow.target();
-        let action = self.input.on_repeat(target, open);
-        self.key_action(action);
+        let row = self.power.has_focus();
+        let (field, open) = self.flow.target();
+        let mut keys = RowKeys {
+            field,
+            open,
+            row,
+            space: false,
+            typed: false,
+        };
+        let action = self.input.on_repeat(&mut keys, open || row);
+        if row && !open && (keys.typed || action == KeyAction::Cleared) {
+            self.row_typed();
+        } else if !keys.space && !(action == KeyAction::Cleared && !open) {
+            self.key_action(action);
+        }
+    }
+
+    /// A key that would type, typed on the power row while the field takes
+    /// none: the row's, as an edit (focus back to the field, a confirm
+    /// closed), and nothing for the login.
+    fn row_typed(&mut self) {
+        let now = Instant::now();
+        self.power
+            .key(KeyAction::Edited, now, self.ms(now), false, false);
+        self.turned();
     }
 
     fn key_action(&mut self, action: KeyAction) {
         if action == KeyAction::Ignored {
             return;
         }
-        self.flow.key(&mut self.line, action, Instant::now());
+        let now = Instant::now();
+        let field_tab = self.flow.tab_submits();
+        let field_back = self.flow.previous_goes_back();
+        if self
+            .power
+            .key(action, now, self.ms(now), field_tab, field_back)
+            == Route::Field
+        {
+            self.flow.key(&mut self.line, action, now);
+        }
         self.turned();
+    }
+
+    /// `now` on the row's, the field's and the power row's clock.
+    pub fn ms(&self, now: Instant) -> u32 {
+        now.saturating_duration_since(self.ui.epoch).as_millis() as u32
     }
 
     /// greetd's socket has something.
@@ -364,6 +439,7 @@ impl App {
         if self.flow.reconnect_at().is_some_and(|at| now >= at) {
             self.connect(now);
         }
+        self.power.tick(now, self.ms(now));
         self.flow.tick(&mut self.line, now);
         self.flow.forget_if_idle(now, FORGET);
         self.turned();
@@ -371,11 +447,15 @@ impl App {
 
     /// When the screen next changes by itself; [`Self::tick`] is due then.
     pub fn arm(&mut self) -> Option<Instant> {
+        let now = Instant::now();
         self.armed = [
-            self.flow.deadline(Instant::now()),
+            self.flow.deadline(now),
             self.flow.forget_at(FORGET),
             self.row_wake,
             self.field_wake,
+            self.power
+                .next_wake(now, self.ms(now))
+                .map(|ms| now + Duration::from_millis(u64::from(ms))),
         ]
         .into_iter()
         .flatten()
@@ -441,6 +521,18 @@ impl App {
                 lit: true,
             }),
         );
+        self.power.prepare(
+            &mut self.outputs,
+            card_global,
+            &Place {
+                compositor: self.compositor.as_ref(),
+                subcompositor: self.subcompositor.as_ref(),
+                qh: &self.qh,
+                look: &self.ui.config.look,
+                text: self.ui.text.as_ref(),
+                text_scale: self.ui.config.text_scale,
+            },
+        );
         let now = Instant::now();
         let ui = &mut self.ui;
         let now_ms = now.saturating_duration_since(ui.epoch).as_millis() as u32;
@@ -494,7 +586,7 @@ impl App {
         ui.field.begin(now_ms);
         let view = FieldView {
             state,
-            focused: true,
+            focused: !self.power.has_focus(),
             caps_lock: self.input.caps_lock(),
             layout: layout.map(view::short_layout),
             layout_name: layout,
@@ -537,6 +629,13 @@ impl App {
             }
         }
         self.field_wake = ui.field.wake(now, self.field_wake);
+        self.power.draw(
+            &self.outputs,
+            &shm,
+            &self.qh,
+            self.ui.text.as_mut(),
+            &self.ui.config.look,
+        );
     }
 }
 
@@ -609,6 +708,48 @@ fn window_size(asked: (i32, i32), mode: (i32, i32), scale: i32) -> (u32, u32) {
         side(asked.0, mode.0, NO_SIZE.0),
         side(asked.1, mode.1, NO_SIZE.1),
     )
+}
+
+/// The field as the keyboard sees it while the power row may have focus:
+/// with the row focused, Space is kept out of the field (`space`) for the
+/// button, and other keys reach the field only while it takes typing. A key
+/// that would type, typed on the row while the field takes none, is
+/// `typed`: it still takes focus back to the field and closes a confirm,
+/// and the field drops its text.
+struct RowKeys<'a> {
+    field: &'a mut dyn KeyTarget,
+    open: bool,
+    row: bool,
+    space: bool,
+    typed: bool,
+}
+
+impl KeyTarget for RowKeys<'_> {
+    fn clear(&mut self) {
+        // Escape on a power button goes back to the field and keeps what is
+        // in it; Ctrl+U there is cleared by `App::key_event` once it is
+        // known to be one.
+        if self.open && !self.row {
+            self.field.clear();
+        }
+    }
+
+    fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool {
+        if self.row && !ctrl && (keysym == KEY_SPACE || keysym == KEY_KP_SPACE) {
+            self.space = true;
+            return false;
+        }
+        if self.row && !self.open {
+            // Text, or an edit of it (Backspace, Delete): what the field
+            // would take if it were open.
+            self.typed = !ctrl
+                && (text.chars().any(|c| !c.is_control())
+                    || keysym == KEY_BACKSPACE
+                    || keysym == KEY_DELETE);
+            return false;
+        }
+        self.open && self.field.apply_key(keysym, ctrl, text)
+    }
 }
 
 #[cfg(test)]

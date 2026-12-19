@@ -53,6 +53,10 @@ pub struct IconButtonPainter {
     style: FieldStyle,
     shadow: Shadow,
     scale: f32,
+    /// The focus label goes over the button, not under it: for a row at
+    /// the screen's bottom edge, whose inset is less than the label's
+    /// reach.
+    label_above: bool,
 }
 
 impl IconButtonPainter {
@@ -69,7 +73,14 @@ impl IconButtonPainter {
             style,
             shadow,
             scale,
+            label_above: false,
         }
+    }
+
+    /// The same painter with the focus label over the button.
+    pub fn with_label_above(mut self) -> Self {
+        self.label_above = true;
+        self
     }
 
     pub fn style(&self) -> &FieldStyle {
@@ -85,8 +96,9 @@ impl IconButtonPainter {
         px(ICON_LABEL_TEXT, self.scale) as f32
     }
 
-    /// The label capsule under the button whose top-left is `(x, y)`, and
-    /// the label's drawn width; `None` for an empty label.
+    /// The label capsule under (or, [`Self::with_label_above`], over) the
+    /// button whose top-left is `(x, y)`, and the label's drawn width;
+    /// `None` for an empty label.
     fn label_box(&self, text: &Text, label: &str, x: u32, y: u32) -> Option<(Rect, u32)> {
         if label.is_empty() {
             return None;
@@ -100,11 +112,15 @@ impl IconButtonPainter {
         // Centered under the button; at the canvas's left edge it starts
         // there rather than past it.
         let center = x.saturating_add(side / 2);
+        let gap = px(ICON_LABEL_GAP, self.scale);
         Some((
             Rect {
                 x: center.saturating_sub(width / 2),
-                y: y.saturating_add(side)
-                    .saturating_add(px(ICON_LABEL_GAP, self.scale)),
+                y: if self.label_above {
+                    y.saturating_sub(gap.saturating_add(height))
+                } else {
+                    y.saturating_add(side).saturating_add(gap)
+                },
                 width,
                 height,
             },

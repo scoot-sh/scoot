@@ -36,6 +36,8 @@ pub struct Config {
     pub text_scale: f32,
     /// A picture behind the card.
     pub wallpaper: Option<PathBuf>,
+    /// `[power]`: commands run instead of logind's calls.
+    pub power: super::power::settings::Commands,
 }
 
 impl Default for Config {
@@ -47,6 +49,7 @@ impl Default for Config {
             fallback_session: None,
             text_scale: 1.0,
             wallpaper: None,
+            power: super::power::settings::Commands::default(),
         }
     }
 }
@@ -152,6 +155,7 @@ fn parse(text: &str, look: Look, notes: &mut Vec<String>) -> Config {
         }
         Some(_) => notes.push("`wallpaper` must be a table, [wallpaper]".to_owned()),
     }
+    config.power = super::power::settings::take(&mut table, notes);
     look::overlay(&mut config.look, &table, notes);
     if high_contrast {
         config.look = config.look.contrasted();

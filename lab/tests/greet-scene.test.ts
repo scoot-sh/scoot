@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import { createSSRApp, computed, defineComponent, h } from "vue"
 import { renderToString } from "vue/server-renderer"
 import { GAPS } from "../src/fidelity"
-import { defaultGreet, GREET_SAMPLE, GREET_SCENARIOS, type GreetState } from "../src/greet"
+import { defaultGreet, GREET_POWER, GREET_SAMPLE, GREET_SCENARIOS, POWER_REFUSED, type GreetState } from "../src/greet"
 import { OTHER_USER } from "../src/scene/auth/types"
 import { labelAbove } from "../src/scene/auth/text"
 import Greeter from "../src/scene/greet/Greeter.vue"
@@ -49,6 +49,28 @@ describe("the login screen that ships", () => {
     const kit = ["entry.rs", "entry/message.rs", "entry/field.rs"].map((f) => `../../crates/scootui/src/${f}`).filter((f) => existsSync(path(f))).map(read).join("\n")
     for (const text of [LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_BUSY]) expect(kit).toContain(`"${text}"`)
     expect(rust("scootui/src/auth_screen/layout.rs")).toContain(`const LABEL_RISE: f32 = ${LOCK.labelRise}.0;`)
+  })
+
+  it("confirms Suspend as Restart and Shut down, in both: a press only ever arms", () => {
+    expect(read("../src/scene/auth/PowerActions.vue")).toMatch(/function press\(k: PowerAction\) \{\s*if \(!allowed\(k\)\) return\s*emit\("update:armed", k\)\s*\}/)
+    const kit = rust("scootui/src/entry/power.rs")
+    expect(kit).toContain('Self::Suspend => "Suspend now?"')
+    expect(kit).not.toMatch(/fn confirms\(/)
+  })
+
+  it("puts the power row's focus label over its button, in both, so the screen's edge and the refusal line never cover it", () => {
+    expect(read("../src/scene/auth/PowerActions.vue")).toMatch(/<IconButton[\s\S]{0,600}?\btip-above\b/)
+    expect(rust("scootui/src/entry/power_paint.rs")).toContain("IconButtonPainter::new(style, scale).with_label_above()")
+  })
+
+  it("says a refused power action in the crate's words", () => {
+    const power = rust("scootgreet/src/screen/power.rs")
+    expect(power).toContain('format!("Can\'t {verb} right now. Another session is blocking it.")')
+    const verbs = { suspend: "suspend", restart: "restart", poweroff: "shut down" } as const
+    for (const a of GREET_POWER) {
+      expect(power).toContain(`=> "${verbs[a]}"`)
+      expect(POWER_REFUSED[a]).toBe(`Can't ${verbs[a]} right now. Another session is blocking it.`)
+    }
   })
 
   it("asks for one thing at a time, and shows a name only once it has one", () => {
@@ -106,11 +128,17 @@ describe("the login screen that ships", () => {
         const html = await draw()
         expect(html, scenario).toContain('data-surface="greeter"')
         expect(html, scenario).toContain('data-lock="field"')
-        expect(html, scenario).not.toMatch(/data-greet-(power|form|users)/)
+        expect(html, scenario).not.toMatch(/data-greet-(form|users)/)
+        // The power row ships (scootgreet's screen/power/).
+        expect(html, scenario).toContain("data-greet-power")
         expect(html.includes('data-lock="avatar"'), scenario).toBe(scenario !== "idle")
         // The screen's own wait is no word on the account.
         expect(html, scenario).not.toContain("Locked")
       }
+      // A refusal is said under the row, in the crate's words.
+      state.greet.refused = "poweroff"
+      expect(await draw()).toContain(POWER_REFUSED.poweroff.replace("'", "&#39;"))
+      state.greet.refused = null
       state.fidelity = "aspirational"
       expect(await draw()).toContain("data-greet-power")
     } finally {

@@ -3,7 +3,8 @@
 // frosted surface with a hairline and, on dark looks, the lit top edge; a
 // 20 px glyph in `foreground`. Hover lifts it a hover step, a press takes
 // the pressed step and scales the glyph to 0.96 for 80 ms. Its label is a
-// tooltip, and on keyboard focus also a small capsule under the button,
+// tooltip, and on keyboard focus also a small capsule under the button
+// (over it with `tipAbove`, for the power row at the screen's bottom edge),
 // so no meaning hangs on hover alone. No ghost buttons on the wallpaper:
 // the glyph's contrast must not depend on the photo. Native twin:
 // scootui's entry::IconButtonPainter.
@@ -17,7 +18,7 @@ import type { AuthIcon } from "./icons"
 import { useAuthTheme } from "./theme"
 import type { ButtonState } from "./types"
 
-const props = withDefaults(defineProps<{ icon: AuthIcon; label: string; force?: ButtonState; disabled?: boolean }>(), { force: undefined, disabled: false })
+const props = withDefaults(defineProps<{ icon: AuthIcon; label: string; force?: ButtonState; disabled?: boolean; tipAbove?: boolean }>(), { force: undefined, disabled: false, tipAbove: false })
 const emit = defineEmits<{ activate: [] }>()
 const a = useAuthTheme()
 const el = ref<HTMLButtonElement | null>(null)
@@ -52,7 +53,7 @@ const glyphStyle = computed(() => ({
 const tipStyle = computed(() => {
   const A = a.value
   return {
-    top: `calc(100% + ${A.px(ICON_LABEL_GAP)}px)`,
+    ...(props.tipAbove ? { bottom: `calc(100% + ${A.px(ICON_LABEL_GAP)}px)` } : { top: `calc(100% + ${A.px(ICON_LABEL_GAP)}px)` }),
     height: `${A.px(ICON_LABEL)}px`,
     minWidth: `${A.px(ICON_LABEL)}px`,
     padding: `0 ${A.px(ICON_LABEL_PAD)}px`,

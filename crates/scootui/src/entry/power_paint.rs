@@ -157,7 +157,9 @@ impl PowerPainter {
         // The capsule is never narrower than tall: one corner radius.
         shadow.prepare(height / 2, [(height, height)]);
         Self {
-            icons: IconButtonPainter::new(style, scale),
+            // Over the buttons: the row sits at the screen's bottom edge,
+            // nearer to it than a label under a button reaches.
+            icons: IconButtonPainter::new(style, scale).with_label_above(),
             buttons: ButtonPainter::new(style, scale),
             shadow,
             scale,

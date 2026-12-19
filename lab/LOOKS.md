@@ -412,13 +412,15 @@ per group).
 scootgreet's login screen is the lock screen asking for one thing at a
 time: the same date, clock, card, blurred wallpaper and motion. The card
 says "Sign in" and asks for a username; once it has one it shows it with the
-initial's tile and asks whatever PAM asks, in the same field. In scoot-native
-mode the lab draws exactly that (`src/scene/greet/login.ts`), from the
-scenarios below.
+initial's tile and asks whatever PAM asks, in the same field. The power row
+sits in the bottom corner away from the text, 24 px in (bottom-right, or
+bottom-left when the text takes the right). In scoot-native mode the lab
+draws exactly that (`src/scene/greet/login.ts` and the row in the card's
+power slot), from the scenarios below.
 
 In lab mode the surface draws a fuller design that does not ship yet
 ([`gap:greeter`](src/fidelity/gaps/greeter.ts) names each part): the user
-list, the session menu, the power row, and the directions. The rest of this
+list, the session menu and the directions. The rest of this
 section describes it. It follows the input-components UX brief
 (`https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf`, direction C and
 "Greeter in the same grammar"). Its widgets are the auth kit's
@@ -535,13 +537,25 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
 - **Session.** A quiet "scoot ▾" chip under the field, only when more than
   one session is installed; it opens a popup in the bar-popup language.
 - **Power.** The kit's power row: Suspend, Restart and Shut down as 40 px
-  frosted circles. Suspend acts at once; Restart and Shut down swap the row
-  for "Shut down now?" [Cancel] [Shut down] (40 px text buttons), Cancel
+  frosted circles. Each swaps the row for its confirm, "Shut down now?"
+  [Cancel] [Shut down] (40 px text buttons), Suspend's too, Cancel
   focused, no countdown, reverting after 10 s without input. The action
   ignores an activation in its first 400 ms. While open, the confirm takes
   every key but Tab; focus leaving it closes it, and when it closes with
-  focus inside, focus returns to the button that opened it. Native:
-  scootui's `PowerActions` and `PowerPainter`.
+  focus inside, focus returns to the button that opened it. Focus follows
+  the visual order: Tab from the field reaches Suspend, and Shift+Tab from
+  the password (or any later question) goes back to the username, the
+  name kept and the attempt dropped; from the username it reaches Shut
+  down. A focused
+  button's label shows over it, not under: the row is 24 px from the
+  bottom edge, nearer than a label under it would reach. An action logind
+  does not offer (`CanSuspend`, `CanReboot`, `CanPowerOff` answering
+  anything but `yes` or `challenge`) is drawn disabled. When logind refuses
+  one, the row says so under itself (13 px, right-aligned, at most 360 px):
+  "Can't shut down right now. Another session is blocking it."
+  (`lab.setGreeter({ refused: "poweroff" })`). Native: scootui's
+  `PowerActions` and `PowerPainter`, placed and called by scootgreet's
+  `screen/power/`.
 - **Keyboard focus.** The user picker, the session chip and each power
   button draw the kit's focus ring only when a key moves focus there.
 

@@ -30,11 +30,11 @@ export interface LoginScreen extends LockModel {
 }
 
 /**
- * What `s` shows on the native login screen. It draws no user list, session
- * menu or power buttons. A listed user chosen in the lab stands for the one
- * the native screen picks itself (the last to log in, else the only one):
- * named by full name, asked for the password at once. "Other…" and no list
- * are a typed name.
+ * What `s` shows on the native login screen. It draws no user list or
+ * session menu; the power row is Greeter.vue's, in the card's corner slot.
+ * A listed user chosen in the lab stands for the one the native screen
+ * picks itself (the last to log in, else the only one): named by full name,
+ * asked for the password at once. "Other…" and no list are a typed name.
  */
 export function loginScreen(s: GreetState): LoginScreen {
   // As greetView: a login that is not listed is the first listed one.

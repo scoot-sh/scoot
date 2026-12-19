@@ -1143,6 +1143,7 @@ dependencies = [
  "base64",
  "png",
  "rustix 1.1.6",
+ "scoot-dbus",
  "scoot-rt",
  "scoot-xdg",
  "scootui",
