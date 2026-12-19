@@ -107,6 +107,10 @@ pub struct SessionPickerPainter {
     scale: f32,
     chip_shadow: Shadow,
     popup_shadow: Shadow,
+    /// The widest a name draws in the chip, and in a popup row, before its
+    /// ellipsis: [`NAME_MAX`] until [`Self::fit`] narrows them.
+    chip_name: u32,
+    popup_name: u32,
 }
 
 impl SessionPickerPainter {
@@ -128,12 +132,44 @@ impl SessionPickerPainter {
             px(RADIUS, scale) + pad / 2,
             [(px(ROW, scale), px(ROW, scale))],
         );
+        let name = px(NAME_MAX, scale);
         Self {
             style,
             scale,
             chip_shadow,
             popup_shadow,
+            chip_name: name,
+            popup_name: name,
         }
+    }
+
+    /// Narrows the names so the chip's damage (box, ring and shadow) is at
+    /// most `chip` device px wide and the popup's at most `popup`: a
+    /// screen too narrow for a whole name ellipsizes it, and at the very
+    /// least the chip keeps its chevron. Never wider than [`NAME_MAX`].
+    pub fn fit(&mut self, chip: u32, popup: u32) {
+        let most = self.px(NAME_MAX);
+        // Away from the canvas's edge, so the shadow counts on both sides.
+        let chip_fixed = self.chip_damage(1 << 20, 1 << 20).width - self.chip_name;
+        self.chip_name = chip.saturating_sub(chip_fixed).min(most);
+        let shadow = self.popup_shadow.pad();
+        let popup_fixed = 2 * self.px(PAD_COMPACT)
+            + 2 * self.px(ROW_PAD)
+            + self.px(CHECK_GAP)
+            + self.px(CHECK)
+            + shadow.left
+            + shadow.right;
+        self.popup_name = popup.saturating_sub(popup_fixed).min(most);
+        // The popup is at least as wide as the chip, with its own shadow.
+        let chip_box = self.px(PAD_LEFT) + self.px(GAP) + self.px(CHEVRON) + self.px(PAD_RIGHT);
+        let under_popup = popup.saturating_sub(shadow.left + shadow.right + chip_box);
+        self.chip_name = self.chip_name.min(under_popup);
+    }
+
+    /// The chip's box at its widest, its name as long as [`Self::fit`]
+    /// lets it be: device px.
+    pub fn chip_width_widest(&self) -> u32 {
+        self.px(PAD_LEFT) + self.chip_name + self.px(GAP) + self.px(CHEVRON) + self.px(PAD_RIGHT)
     }
 
     pub fn style(&self) -> &FieldStyle {
@@ -164,7 +200,7 @@ impl SessionPickerPainter {
         }
         let name = text
             .measure_run(None, Self::label(picker), self.label_run())
-            .min(self.px(NAME_MAX));
+            .min(self.chip_name);
         let chevron = if picker.is_live() {
             self.px(GAP) + self.px(CHEVRON)
         } else {
@@ -180,7 +216,7 @@ impl SessionPickerPainter {
     /// with the ring and the shadow.
     pub fn chip_damage(&self, x: u32, y: u32) -> Rect {
         let width = self.px(PAD_LEFT)
-            + self.px(NAME_MAX)
+            + self.chip_name
             + self.px(GAP)
             + self.px(CHEVRON)
             + self.px(PAD_RIGHT);
@@ -200,7 +236,7 @@ impl SessionPickerPainter {
         };
         let name = text
             .measure_run(None, name, self.row_run())
-            .min(self.px(NAME_MAX));
+            .min(self.popup_name);
         let check = if index == picker.current() {
             self.px(CHECK_GAP) + self.px(CHECK)
         } else {
@@ -357,7 +393,7 @@ impl SessionPickerPainter {
         }
         let run = self.label_run();
         let left = x + self.px(PAD_LEFT);
-        let room = self.px(NAME_MAX);
+        let room = self.chip_name;
         let name = Self::label(picker);
         let mut buf = [0u8; MAX_TEXT];
         let shown = match cut_run(text, name, run, room, &mut buf) {

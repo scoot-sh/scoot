@@ -53,7 +53,7 @@ export type FieldState = (typeof FIELD_STATES)[number]
 export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired", "fingerprint"] as const
 export type GreetScenario = (typeof GREET_SCENARIOS)[number]
 
-/** "typed": no user list (the default: nothing enumerates /etc/passwd); "list": the config's `users`. */
+/** greet.toml's `user-list`: "list" lists the machine's people (natively the default); "typed", where the lab opens, is `user-list = false` (and a machine with one person or none): a Username field, nobody listed or named. */
 export const GREET_USER_MODES = ["typed", "list"] as const
 export type GreetUserMode = (typeof GREET_USER_MODES)[number]
 

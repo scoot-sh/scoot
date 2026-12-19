@@ -14,10 +14,10 @@ mod support {
 use std::time::{Duration, Instant};
 
 use scootui::auth_screen::layout::{self, Side};
-use scootui::entry::{MENU_GAP, MENU_ROW};
+use scootui::entry::{MENU_GAP, MENU_ROW, POPUP_GAP};
 use scootui::surface::ROW_INSET;
-use scootui::surface::auth::AVATAR_SMALL;
-use support::desk::{Desk, Options};
+use scootui::surface::auth::{AVATAR_SMALL, ICON_BUTTON, POWER_INSET};
+use support::desk::{Desk, Options, card};
 use support::fake_greetd::Pam;
 
 const PASSWORD: &str = "correct-horse";
@@ -409,14 +409,14 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
             let name = format!("pick-many-{}x{}-at-{scale}.png", size.0, size.1);
             std::fs::write(dir.join(name), &open).unwrap();
         }
-        // The field, under the clock (which may turn a minute meanwhile),
-        // stays put: the window did not move.
+        // The screen's left edge stays the wallpaper's: the window did
+        // not move.
         assert!(
-            !differs(&focused, &open, (0, h / 2, w / 3, h)),
+            !differs(&focused, &open, (0, 0, 2, h)),
             "{at}: the window moved"
         );
         // The popup's column, right of the clock.
-        let column = (w - w / 4, 0, w, h);
+        let column = (w / 2, 0, w, h);
         let top = first_change(&focused, &open, column).expect("the popup draws");
         assert!(
             top < h / 2,
@@ -426,11 +426,224 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         for _ in 0..31 {
             desk.key("Down");
         }
+        // The popup scrolled with the cursor: the last session's row, lit,
+        // is drawn just above the chip, where s00's popup showed another.
+        let s: u32 = scale.parse().unwrap();
+        let chip_top = h - s * (POWER_INSET + ICON_BUTTON);
+        let bottom_row = (
+            w / 2,
+            chip_top - s * (POPUP_GAP + 40),
+            w,
+            chip_top - s * POPUP_GAP,
+        );
+        until(&desk, "the last session's row", |png| {
+            differs(&open, png, bottom_row)
+        });
         desk.key("Return");
         until(&desk, "the popup closed", |png| {
-            !differs(&focused, png, (w - w / 4, 0, w, h / 2))
+            !differs(&focused, png, (w / 2, 0, w, h / 2))
         });
         let cmd = finish(&mut desk, "alice");
         assert_eq!(cmd, ["s31-session"], "{at}");
+    }
+}
+
+/// One thing a person does at the screen.
+type Step = &'static dyn Fn(&Desk);
+
+/// The screen with greet.toml's `user-list = false`, on a machine with
+/// people, a remembered person and a picture: each state is the card of a
+/// machine with nobody to list and nothing remembered, pixel for pixel,
+/// and the system log names nobody. A typed person still gets their
+/// remembered session.
+#[test]
+fn a_hidden_user_list_shows_and_logs_nobody_the_person_did_not_type() {
+    const BROKEN: &[u8] = b"not a picture";
+    let remembered = "last-user bob\nsession alice sway\n";
+    let hidden = Options {
+        config: "user-list = false\n",
+        passwd: PEOPLE,
+        state: Some(remembered),
+        pictures: &[("bob", BROKEN)],
+        sessions: SWAY,
+        ..Options::default()
+    };
+    // The same machine with the list on says who it read: the probes are
+    // real.
+    let listed = Options {
+        config: "",
+        ..hidden
+    };
+    let Some(shown) = Desk::start("pick-listed", &[("bob", password())], &listed) else {
+        return;
+    };
+    shown
+        .greetd
+        .wait_for("bob's login", |greetd| greetd.creates() == 1);
+    let log = shown.greeter.log();
+    assert!(log.contains("bob"), "the broken picture is said: {log}");
+    drop(shown);
+
+    let nobody = Options {
+        passwd: "root:x:0:0:root:/root:/bin/bash\n",
+        sessions: SWAY,
+        ..Options::default()
+    };
+    let scripts = [("zed", password()), ("alice", password())];
+    let Some(mut desk) = Desk::start("pick-hidden", &scripts, &hidden) else {
+        return;
+    };
+    let Some(plain) = Desk::start("pick-nobody", &scripts, &nobody) else {
+        return;
+    };
+    let same = |step: &str, a: &[u8], b: &[u8]| {
+        assert!(
+            card(a) == card(b),
+            "{step}: the hidden list's screen differs from a machine with nobody listed"
+        );
+    };
+    let (mut at, mut was) = (desk.settled(1), plain.settled(1));
+    same("at start", &at, &was);
+    assert!(desk.greetd.requests().is_empty(), "nobody is begun");
+    let steps: &[(&str, Step)] = &[
+        ("a typed name", &|d| d.type_text("zed")),
+        ("the password asked", &|d| d.key("Return")),
+        ("a wrong password", &|d| {
+            d.type_text("wrong");
+            d.key("Return");
+        }),
+        ("the chip", &|d| d.key("Tab")),
+        ("the session popup", &|d| d.key("Return")),
+        ("the popup closed", &|d| d.key("Escape")),
+        ("back to the field", &|d| d.key("Tab")),
+        ("back to the name", &|d| d.key("Escape")),
+    ];
+    for (step, act) in steps {
+        act(&desk);
+        act(&plain);
+        at = desk.changed(1, &at);
+        was = plain.changed(1, &was);
+        same(step, &at, &was);
+    }
+    let log = desk.greeter.log();
+    for name in ["alice", "Alice", "Liddell", "bob", "Bob"] {
+        assert!(!log.contains(name), "the log names {name}: {log}");
+    }
+    drop(plain);
+    // A typed person: their remembered session, and nobody remembered as
+    // the one to show next time.
+    desk.key("ctrl+u");
+    desk.sign_in_as("alice");
+    let cmd = finish(&mut desk, "alice");
+    assert_eq!(cmd, ["sway-session"], "alice's remembered session");
+    let state = state(&desk);
+    assert!(state.contains("last-user bob\n"), "{state}");
+    let log = desk.greeter.log();
+    for name in ["bob", "Bob", "Liddell"] {
+        assert!(!log.contains(name), "the log names {name}: {log}");
+    }
+}
+
+/// greetd stops answering while a remembered person is picked: once the
+/// screen says so, one Escape leaves for the text login whether focus is
+/// on the password, the user row or the session chip.
+#[test]
+fn escape_leaves_a_login_service_that_stopped_answering_from_any_control() {
+    let options = Options {
+        passwd: PEOPLE,
+        state: Some("last-user alice\n"),
+        sessions: SWAY,
+        ..Options::default()
+    };
+    let scripts = [("alice", vec![Pam::Hold])];
+    let mut desks = Vec::new();
+    for (tag, keys) in [
+        ("quiet-field", ""),
+        ("quiet-row", "shift+Tab"),
+        ("quiet-chip", "Tab"),
+    ] {
+        let Some(desk) = Desk::start(tag, &scripts, &options) else {
+            return;
+        };
+        desk.greetd
+            .wait_for("alice's login", |greetd| greetd.creates() == 1);
+        let before = desk.settled(1);
+        if !keys.is_empty() {
+            desk.key(keys);
+            desk.changed(1, &before);
+        }
+        desks.push((tag, Instant::now(), desk));
+    }
+    // greetd's silence is said at 45 s.
+    let (_, first, _) = &desks[0];
+    std::thread::sleep(Duration::from_secs(47).saturating_sub(first.elapsed()));
+    for (tag, began, mut desk) in desks {
+        std::thread::sleep(Duration::from_secs(47).saturating_sub(began.elapsed()));
+        desk.key("Escape");
+        assert_eq!(
+            desk.greeter.status(),
+            Some(1),
+            "{tag}: {}",
+            desk.greeter.log()
+        );
+        assert!(desk.greeter.log().contains("does not answer"), "{tag}");
+    }
+}
+
+/// The session chip, with real sessions' names, never pushes the power row
+/// or the window: at 800 and 640 logical px wide, and at 640×480 at scale
+/// 3 (where even the confirm is wider than the screen), the left edge and
+/// Shut down's 24 px corner draw exactly as with no chip at all.
+#[test]
+fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
+    const NAMED: &[(&str, &str, &str)] = &[
+        (
+            "gnome-classic-xorg",
+            "GNOME on Xorg (Classic)",
+            "gnome-session",
+        ),
+        ("plasma", "Plasma (Wayland)", "startplasma-wayland"),
+    ];
+    for (scale, size) in [
+        (1, (800, 600)),
+        (1, (640, 480)),
+        (2, (1280, 800)),
+        (3, (640, 480)),
+    ] {
+        let scoot = format!("[output]\nscale = {scale}\n");
+        let shot = |named: &[(&str, &str, &str)]| {
+            let options = Options {
+                passwd: PEOPLE,
+                named_sessions: named,
+                size,
+                scoot: &scoot,
+                ..Options::default()
+            };
+            let desk = Desk::start("pick-narrow", &[], &options)?;
+            Some(desk.settled(1))
+        };
+        let (Some(chip), Some(plain)) = (shot(NAMED), shot(&[])) else {
+            return;
+        };
+        let (w, h, _) = rgb(&chip);
+        let at = format!("{}x{} at {scale}", size.0, size.1);
+        if let Some(dir) = std::env::var_os("SCOOTGREET_SHOTS") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            for (png, what) in [(&chip, "chip"), (&plain, "no-chip")] {
+                let name = format!("narrow-{}x{}-at-{scale}-{what}.png", size.0, size.1);
+                std::fs::write(dir.join(name), png).unwrap();
+            }
+        }
+        assert!(
+            !differs(&chip, &plain, (0, 0, 2, h)),
+            "{at}: the window moved right"
+        );
+        let s = scale;
+        let shut_down = (w - s * 64, h - s * 64, w - s * 24, h - s * 24);
+        assert!(
+            !differs(&chip, &plain, shut_down),
+            "{at}: Shut down left its corner"
+        );
     }
 }

@@ -33,6 +33,8 @@ pub struct Options<'a> {
     pub pictures: &'a [(&'a str, &'a [u8])],
     /// More sessions installed beside `scoot`: each id and its `Exec`.
     pub sessions: &'a [(&'a str, &'a str)],
+    /// More still, each with a `Name` of its own: id, name and `Exec`.
+    pub named_sessions: &'a [(&'a str, &'a str, &'a str)],
 }
 
 impl Default for Options<'_> {
@@ -48,6 +50,7 @@ impl Default for Options<'_> {
             state: None,
             pictures: &[],
             sessions: &[],
+            named_sessions: &[],
         }
     }
 }
@@ -234,6 +237,14 @@ impl Desk {
             )
             .unwrap();
         }
+        for (id, name, exec) in options.named_sessions {
+            std::fs::write(
+                dir.join("share/wayland-sessions")
+                    .join(format!("{id}.desktop")),
+                format!("[Desktop Entry]\nName={name}\nExec={exec}\n"),
+            )
+            .unwrap();
+        }
         if let Some(state) = options.state {
             std::fs::write(dir.join("root/var/lib/scootgreet/state"), state).unwrap();
         }
@@ -333,7 +344,7 @@ impl Desk {
 
 /// The pixels of a screenshot below the date and the clock: the name, the
 /// field and the messages.
-fn card(png: &[u8]) -> Vec<u8> {
+pub fn card(png: &[u8]) -> Vec<u8> {
     let decoder = png::Decoder::new(std::io::Cursor::new(png));
     let mut reader = decoder.read_info().expect("a screenshot");
     let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];

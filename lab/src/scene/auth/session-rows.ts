@@ -23,3 +23,14 @@ export function popupRowsWithin(space: number, px: (n: number) => number = (n) =
   const gap = px(SESSION_ROW_GAP)
   return Math.max(1, Math.floor((Math.max(0, space - fixed) + gap) / (px(SESSION_ROW) + gap)))
 }
+
+/**
+ * The open popup's height cap for `count` sessions when `fit` rows fit:
+ * none when they all fit, else the height of `fit` rows and their pads,
+ * scrolled. `pad` is the popup's own (PAD_COMPACT, scaled).
+ */
+export function popupCap(count: number, fit: number, pad: number, px: (n: number) => number = (n) => n): { maxHeight?: string; overflowY?: "auto" } {
+  const shown = Math.min(count, fit)
+  if (shown >= count) return {}
+  return { maxHeight: `${2 * pad + shown * px(SESSION_ROW) + (shown - 1) * px(SESSION_ROW_GAP)}px`, overflowY: "auto" }
+}

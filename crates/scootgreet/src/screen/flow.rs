@@ -972,6 +972,12 @@ impl Flow {
         self.settle(wire, now);
     }
 
+    /// Whether greetd has been quiet so long that the screen says so:
+    /// Escape then leaves for the text login, wherever focus is.
+    pub fn is_quiet(&self, now: Instant) -> bool {
+        self.card.is_quiet(now)
+    }
+
     /// Escape, or Shift+Tab: back to the username, which is kept, and the
     /// login is cancelled, so the next Enter or Tab starts a fresh one.
     /// While greetd has the turn (PAM checking an answer, or waiting for a

@@ -15,7 +15,7 @@ import Greeter from "../src/scene/greet/Greeter.vue"
 import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_FINGER, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
 import { LOCK } from "../src/scene/lock/layout"
 import { POWER_REFUSED_WIDTH } from "../src/tokens/auth"
-import { popupRowsWithin, SESSION_POPUP_GAP, SESSION_ROW, SESSION_ROW_GAP, SESSION_SHADOW_TOP } from "../src/scene/auth/session-rows"
+import { popupCap, popupRowsWithin, SESSION_POPUP_GAP, SESSION_ROW, SESSION_ROW_GAP, SESSION_SHADOW_TOP } from "../src/scene/auth/session-rows"
 import { provideTheme, themeFor } from "../src/scene/theme"
 import { provideWallpaper } from "../src/scene/wallpaper"
 import { state } from "../src/state"
@@ -70,7 +70,9 @@ describe("the login screen that ships", () => {
     expect(power).toMatch(/:tip-align="tipAlign\(k\)"/)
     expect(power).toContain(`k === "shutdown" ? "end" : k === "suspend" && !slots.lead ? "start" : "center"`)
     const paint = rust("scootui/src/entry/power_paint.rs")
-    expect(paint).toContain("let start = layout.lead.map_or(layout.row[0].x, |lead| lead.x);")
+    // The lead slot's start on the row's line; on its own line above, the row's.
+    expect(paint).toContain("(Some(lead), LeadSlot::Before) => lead.x,")
+    expect(paint).toContain("_ => layout.row[0].x,")
     expect(paint).toContain("self.icons.paint_within(canvas, text, &v, r.x, r.y, span);")
   })
 
@@ -99,6 +101,12 @@ describe("the login screen that ships", () => {
     // The row's space: from the chip's top up to the window's top inset.
     expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let rows = sessions.popup_rows_within(space.saturating_sub(g.inset));")
     expect(read("../src/scene/auth/SessionPicker.vue")).toContain("popupRowsWithin(top - a.value.px(POWER_INSET), a.value.px)")
+    // The popup is capped at the rows that fit, and scrolls; all fitting, it is not.
+    expect(read("../src/scene/auth/SessionPicker.vue")).toContain("...popupCap(names.value.length, fit.value, pad, A.px)")
+    expect(popupCap(32, 4, 6)).toEqual({ maxHeight: `${2 * 6 + 4 * SESSION_ROW + 3 * SESSION_ROW_GAP}px`, overflowY: "auto" })
+    expect(popupCap(32, 4, 12, (n) => n * 2)).toEqual({ maxHeight: `${2 * 12 + 4 * 2 * SESSION_ROW + 3 * 2 * SESSION_ROW_GAP}px`, overflowY: "auto" })
+    expect(popupCap(3, 4, 6)).toEqual({})
+    expect(popupCap(3, Infinity, 6)).toEqual({})
   })
 
   it("says a refused power action in the crate's words", () => {

@@ -841,3 +841,37 @@ fn goldens() {
         ]
     );
 }
+
+#[test]
+fn a_fitted_chip_and_popup_stay_within_their_room_and_keep_the_chevron() {
+    let s = afterglow();
+    let long = SessionPicker::new(["GNOME on Xorg (Classic)", "Plasma (Wayland)"]);
+    let far = 1 << 20;
+    for scale in [1.0, 2.0] {
+        let mut painter = SessionPickerPainter::new(s, scale);
+        let whole = painter.chip_size(&text(), &long).0;
+        for room in [400, 200, 120] {
+            let room = (room as f32 * scale) as u32;
+            painter.fit(room, room);
+            let damage = painter.chip_damage(far, far).width;
+            assert!(damage <= room, "chip at {scale}: {damage} > {room}");
+            let (w, _) = painter.chip_size(&text(), &long);
+            assert!(w <= whole, "never wider than unfitted");
+            let mut open = long.clone();
+            open.open();
+            let popup = painter
+                .popup_damage(&text(), &open, PopupPlacement::default(), far, far)
+                .width;
+            if room >= (200.0 * scale) as u32 {
+                assert!(popup <= room, "popup at {scale}: {popup} > {room}");
+            }
+        }
+        // No room at all: the chip keeps its pads and chevron.
+        painter.fit(0, 0);
+        let (w, h) = painter.chip_size(&text(), &long);
+        assert!(w >= h, "a chevron chip, at least as wide as tall");
+        // Room again: the whole name.
+        painter.fit(u32::MAX / 4, u32::MAX / 4);
+        assert_eq!(painter.chip_size(&text(), &long).0, whole);
+    }
+}

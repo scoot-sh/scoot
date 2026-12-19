@@ -139,14 +139,24 @@ is never taken for a name. "Other…", last on the list, asks for a typed
 username, for an account the list does not show. Without the list, press
 Escape and type the username.
 
+To keep the machine's accounts private, set `user-list = false`. The
+screen then asks for a username every time: there is no list, and the last
+person is neither shown nor filled in. It doesn't read `/etc/passwd` or the
+pictures, so neither the screen nor its log names an account you didn't
+type. The session list still works, and each person still gets the session
+they started last time once they type their username.
+
 With two or more sessions installed, the session that starts shows beside
 the power buttons. Click it, or Tab to it and press Enter or Space, and pick
 another; Up and Down change it without opening the list. A long list
 shows what fits above it and scrolls. The pick holds through a wrong
 password, and the screen remembers it for the person who logs in. Picked
-before anyone is named, it is for whoever logs in, until you pick again. Each person gets the session they started last time, if it is
-still installed; the `session` setting is for everyone the screen has not
-remembered yet. Sessions are the
+before anyone is named, it is for whoever logs in, until you pick again.
+Each person gets the session they started last time, if it is still
+installed; the `session` setting is for everyone the screen has not
+remembered yet. On a narrow screen a long session name is shortened with
+"…", and on the narrowest the session sits on its own line above the power
+buttons. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
 file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program
@@ -174,6 +184,7 @@ default, and the screen names it and still logs you in.
 | `output` | output name | the first | The screen that shows the field, e.g. `"eDP-1"`. |
 | `text-scale` | number, 1 to 2 | `1` | Draws everything this much larger, as far as the screen has room. |
 | `high-contrast` | bool | `false` | Plain black and white, with strong borders. |
+| `user-list` | bool | `true` | List the machine's people to pick from. `false` always asks for a typed username and shows nobody ([Who it offers](#who-it-offers)). |
 | `wallpaper.image` | absolute path | none | A PNG or JPEG behind the field, blurred. The `greeter` user must be able to read it. |
 | `startup-timeout` | seconds | `15` | How long the screen may take to appear before the text login takes over. |
 

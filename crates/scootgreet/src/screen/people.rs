@@ -6,6 +6,12 @@
 //! full name and their AccountsService picture, read once here. A typed name
 //! never does: the card shows what was typed and its initials, so nothing on
 //! the screen says whether such an account exists.
+//!
+//! With greet.toml's `user-list = false` the machine's people are not read
+//! at all: no row, nobody named or prefilled, no picture loaded and no log
+//! line about an account, so neither the screen nor the system log says
+//! which accounts exist. The remembered person stays in the state, unused
+//! and not replaced; a typed person's remembered session still applies.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -70,7 +76,11 @@ impl People {
         hidden: SecretBuf,
     ) -> (Flow, Self, Option<String>) {
         let paths = Paths::from_process();
-        let (accounts, mut log) = users::read(&paths);
+        let (accounts, mut log) = if config.user_list {
+            users::read(&paths)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let listing = sessions::list(&sessions::Env {
             data_dirs: data_dirs.map(OsStr::to_owned),
             ..sessions::Env::from_process()

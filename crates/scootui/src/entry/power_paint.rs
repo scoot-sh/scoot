@@ -138,12 +138,25 @@ impl PowerView<'_> {
 }
 
 /// Draws the power row. Build once per look and scale, paint every frame.
+/// Where the caller's lead slot (the session chip) sits.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LeadSlot {
+    /// On the row's line, [`POWER_GAP`] before the first button.
+    #[default]
+    Before,
+    /// On a line of its own above the row and its focus labels, for a
+    /// screen too narrow for both on one line: lined up with the row's
+    /// start (`at_start`, the bottom-left corner) or its end.
+    Above { at_start: bool },
+}
+
 #[derive(Debug, Clone)]
 pub struct PowerPainter {
     icons: IconButtonPainter,
     buttons: ButtonPainter,
     shadow: Shadow,
     scale: f32,
+    lead_slot: LeadSlot,
 }
 
 impl PowerPainter {
@@ -163,7 +176,13 @@ impl PowerPainter {
             buttons: ButtonPainter::new(style, scale),
             shadow,
             scale,
+            lead_slot: LeadSlot::Before,
         }
+    }
+
+    /// Where [`Self::layout`] and [`Self::paint`] put the lead slot.
+    pub fn set_lead_slot(&mut self, slot: LeadSlot) {
+        self.lead_slot = slot;
     }
 
     pub fn style(&self) -> &FieldStyle {
@@ -192,6 +211,13 @@ impl PowerPainter {
             height: side,
         };
         [at(2), at(1), at(0)]
+    }
+
+    /// The left edge of the row's first button with the widget's
+    /// bottom-right corner at `(right, bottom)`: on one line, the lead
+    /// slot ends [`POWER_GAP`] before it.
+    pub fn row_start(&self, right: u32, bottom: u32) -> u32 {
+        self.row(right, bottom)[0].x
     }
 
     /// The confirm for `action` with its bottom-right corner at
@@ -260,14 +286,37 @@ impl PowerPainter {
         let confirm = power
             .armed()
             .map(|action| self.confirm(text, action, right, bottom));
-        let lead = (confirm.is_none() && lead > 0).then(|| {
-            let end = row[0].x.saturating_sub(px(POWER_GAP, self.scale));
-            let x = end.saturating_sub(lead);
-            Rect {
-                x,
-                y: row[0].y,
-                width: end - x,
-                height: row[0].height,
+        let lead = (confirm.is_none() && lead > 0).then(|| match self.lead_slot {
+            LeadSlot::Before => {
+                let end = row[0].x.saturating_sub(px(POWER_GAP, self.scale));
+                let x = end.saturating_sub(lead);
+                Rect {
+                    x,
+                    y: row[0].y,
+                    width: end - x,
+                    height: row[0].height,
+                }
+            }
+            LeadSlot::Above { at_start } => {
+                // Above the highest a focus label over a button reaches.
+                let top = PowerAction::ALL
+                    .iter()
+                    .zip(row)
+                    .map(|(action, r)| self.icons.damage(text, action.label(), r.x, r.y).y)
+                    .min()
+                    .unwrap_or(row[0].y);
+                let y = top.saturating_sub(px(POWER_GAP, self.scale) + row[0].height);
+                let x = if at_start {
+                    row[0].x
+                } else {
+                    right.saturating_sub(lead)
+                };
+                Rect {
+                    x,
+                    y,
+                    width: lead,
+                    height: row[0].height,
+                }
             }
         });
         PowerLayout { lead, row, confirm }
@@ -322,7 +371,10 @@ impl PowerPainter {
             // start, when there is one): in the corner the row's end is
             // the inset from the screen's edge.
             let side = self.icons.side();
-            let start = layout.lead.map_or(layout.row[0].x, |lead| lead.x);
+            let start = match (layout.lead, self.lead_slot) {
+                (Some(lead), LeadSlot::Before) => lead.x,
+                _ => layout.row[0].x,
+            };
             let span = (start, layout.row[2].x.saturating_add(side));
             for action in PowerAction::ALL {
                 let Some(r) = layout.row.get(action.index()) else {

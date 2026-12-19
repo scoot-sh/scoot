@@ -16,7 +16,7 @@ use super::field_tests::{afterglow, linen};
 use super::icon_button::{IconButtonPainter, IconButtonView};
 use super::line::KEY_TAB;
 use super::power::{PowerAction, PowerActions, PowerCan};
-use super::power_paint::{PowerHit, PowerLayout, PowerPainter, PowerView};
+use super::power_paint::{LeadSlot, PowerHit, PowerLayout, PowerPainter, PowerView};
 use crate::color::Color;
 use crate::paint::{Canvas, Span};
 use crate::region::Rect;
@@ -606,4 +606,42 @@ fn goldens() {
         [row, confirm],
         [GOLDEN_ROW_FOCUSED_LINEN, GOLDEN_CONFIRM_SHUT_DOWN_AFTERGLOW]
     );
+}
+
+#[test]
+fn a_lead_slot_above_the_row_clears_the_focus_labels_and_lines_up_with_an_end() {
+    let power = PowerActions::new(PowerCan {
+        suspend: true,
+        restart: true,
+        shut_down: true,
+    });
+    let text = text();
+    for at_start in [false, true] {
+        let mut painter = PowerPainter::new(afterglow(), 1.0);
+        painter.set_lead_slot(LeadSlot::Above { at_start });
+        // Room above for the slot: the labels and a line more.
+        let l = painter.layout(&text, &power, RIGHT, 400, 90);
+        let lead = l.lead.expect("a lead slot");
+        assert_eq!((lead.width, lead.height), (90, ICON_BUTTON));
+        let labels = PowerAction::ALL
+            .iter()
+            .zip(l.row)
+            .map(|(action, r)| {
+                IconButtonPainter::new(afterglow(), 1.0)
+                    .with_label_above()
+                    .damage(&text, action.label(), r.x, r.y)
+                    .y
+            })
+            .min()
+            .unwrap();
+        assert_eq!(lead.y + lead.height + 12, labels, "12 px over the labels");
+        if at_start {
+            assert_eq!(lead.x, l.row[0].x);
+        } else {
+            assert_eq!(lead.x + lead.width, RIGHT);
+        }
+        // The armed confirm still replaces it.
+        let confirm = painter.layout(&text, &armed(PowerAction::Restart), RIGHT, BOTTOM, 90);
+        assert!(confirm.lead.is_none());
+    }
 }

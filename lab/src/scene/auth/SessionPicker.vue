@@ -15,7 +15,7 @@
 // whole window.
 import { computed, nextTick, ref, watch } from "vue"
 import { CHIP_HEIGHT, ICON_BUTTON, POPUP_MS, POPUP_RISE, POWER_INSET } from "../../tokens/auth"
-import { popupRowsWithin, SESSION_ROW, SESSION_ROW_GAP } from "./session-rows"
+import { popupCap, popupRowsWithin } from "./session-rows"
 import { mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import { PAD_COMPACT, ROW_INSET, ROW_RADIUS, RADIUS } from "../../tokens/surface"
@@ -136,10 +136,8 @@ const chipStyle = computed(() => {
 const popupStyle = computed(() => {
   const A = a.value
   const pad = A.px(PAD_COMPACT)
-  const shown = Math.min(names.value.length, fit.value)
-  const rows = shown < names.value.length ? { maxHeight: `${2 * pad + shown * A.px(SESSION_ROW) + (shown - 1) * A.px(SESSION_ROW_GAP)}px`, overflowY: "auto" as const } : {}
   return {
-    ...rows,
+    ...popupCap(names.value.length, fit.value, pad, A.px),
     [props.up ? "bottom" : "top"]: `calc(100% + ${A.px(8)}px)`,
     [props.align === "right" ? "right" : "left"]: "0",
     padding: `${pad}px`,

@@ -415,6 +415,15 @@ impl App {
             return;
         }
         let now = Instant::now();
+        // greetd has stopped answering: Escape leaves for the text login
+        // from the field, the user row, the chip or a power button alike
+        // (the screen says so), never only moving focus.
+        if action == KeyAction::Cancel && self.flow.is_quiet(now) {
+            self.power.focus_field();
+            self.flow.key(&mut self.line, action, now);
+            self.turned();
+            return;
+        }
         let field_tab = self.flow.tab_submits();
         // Shift+Tab from a typed name's password goes back to the name.
         let field_back = self.flow.previous_goes_back();

@@ -29,7 +29,7 @@ use scootui::auth_screen::layout::Side;
 use scootui::auth_screen::look::Look;
 use scootui::auth_screen::view::field_style;
 use scootui::entry::{
-    PopupPlacement, PowerAction, PowerActions, PowerCan, PowerHit, PowerLayout, PowerPainter,
+    LeadSlot, PopupPlacement, PowerActions, PowerCan, PowerHit, PowerLayout, PowerPainter,
     PowerView, SessionPicker, SessionPickerPainter, SessionPickerView,
 };
 use scootui::paint::{Canvas, Span};
@@ -264,7 +264,8 @@ impl Row {
                     )
                 }
             };
-            let geometry = geometry(&painter, &picker_painter, text, key, drawn);
+            let (mut painter, mut picker_painter) = (painter, picker_painter);
+            let geometry = geometry(&mut painter, &mut picker_painter, text, key, drawn);
             self.painter = Some((painter, picker_painter, (scale, text_scale.to_bits())));
             moved = self.geometry.is_none_or(|g| g.origin != geometry.origin);
             self.geometry = Some(geometry);
@@ -306,7 +307,11 @@ impl Row {
             shut_down: true,
         });
         let at = painter.layout(text, &calm, g.corner.0, bottom, 1);
-        let row = at.row[PowerAction::Suspend.index()];
+        // The chip's slot, 1 px wide: its end, on the row's line or above.
+        let Some(lead) = at.lead else {
+            self.popup_geometry = None;
+            return false;
+        };
         // The popup opens above the row's buffer: everything here is
         // measured `shift` down and right of it, so nothing goes below 0.
         let scale = (*scale).max(1);
@@ -315,12 +320,12 @@ impl Row {
             + if g.left_side {
                 g.inset
             } else {
-                row.x.saturating_sub(px(LEAD_GAP, g))
+                lead.x + lead.width
             };
-        let top = shift + row.y;
+        let top = shift + lead.y;
         let place = placement_for(g.left_side);
         // The rows that fit between the chip and the window's top inset.
-        let chip_top = i64::from(g.origin.1) * i64::from(scale) + i64::from(row.y);
+        let chip_top = i64::from(g.origin.1) * i64::from(scale) + i64::from(lead.y);
         let space = u32::try_from(chip_top.max(0)).unwrap_or(u32::MAX);
         let rows = sessions.popup_rows_within(space.saturating_sub(g.inset));
         // Every chip and popup it can draw: one per current session.
@@ -558,8 +563,8 @@ fn grow(r: Rect, by: u32) -> Rect {
 }
 
 fn geometry(
-    painter: &PowerPainter,
-    sessions: &SessionPickerPainter,
+    painter: &mut PowerPainter,
+    sessions: &mut SessionPickerPainter,
     text: &Text,
     key: (u32, u32, (u32, u32), bool, bool),
     drawn: f32,
@@ -569,13 +574,41 @@ fn geometry(
     let round = |v: u32| v.div_ceil(scale) * scale;
     let px = |v: u32| (v as f32 * drawn).round() as u32;
     let reach = painter.damage(text, FAR, FAR);
-    // The chip at its widest, and its gap, lead the row.
-    let lead = if chip {
-        sessions.chip_damage(0, 0).width + px(LEAD_GAP)
-    } else {
-        0
-    };
-    let left = FAR.saturating_sub(reach.x) + lead;
+    // Everything the row draws stays inside the output's insets: a row
+    // surface reaching past the window's edge moves the whole window. The
+    // confirm replaces the row, chip and all, so the widest state is the
+    // confirm or the chip and the buttons, whichever is wider; the chip's
+    // name ellipsizes to the room the buttons leave (its chevron at least),
+    // and so do the popup's.
+    // Too narrow for even the bare chevron beside the buttons, the chip
+    // takes a line of its own above them.
+    let room = logical.0.saturating_sub(2 * POWER_INSET) * scale;
+    let buttons = FAR.saturating_sub(painter.row_start(FAR, FAR));
+    let mut all = reach;
+    painter.set_lead_slot(LeadSlot::Before);
+    if chip {
+        let beside = room.saturating_sub(buttons + px(LEAD_GAP));
+        // The popup lines up with the chip's edge away from the corner and
+        // opens over the row: from the inset across, or back from there.
+        sessions.fit(beside, if left_side { room } else { beside });
+        if sessions.chip_damage(FAR, FAR).width > beside {
+            painter.set_lead_slot(LeadSlot::Above {
+                at_start: left_side,
+            });
+            sessions.fit(room, room);
+        }
+        let calm = PowerActions::new(PowerCan {
+            suspend: true,
+            restart: true,
+            shut_down: true,
+        });
+        let at = painter.layout(text, &calm, FAR, FAR, sessions.chip_width_widest());
+        if let Some(lead) = at.lead {
+            all = union(all, sessions.chip_damage(lead.x, lead.y));
+        }
+    }
+    let left = FAR.saturating_sub(all.x);
+    let reach = all;
     let up = FAR.saturating_sub(reach.y);
     let right = round((reach.x + reach.width).saturating_sub(FAR));
     let down = round((reach.y + reach.height).saturating_sub(FAR));
@@ -601,14 +634,19 @@ fn geometry(
         (
             size,
             corner,
-            logical.0 as i32 - inset - (corner / scale) as i32,
+            // Never left of the window: if even the confirm is wider than
+            // the output (a tiny one at a large scale), the row is cut on
+            // the right rather than the window moved.
+            (logical.0 as i32 - inset - (corner / scale) as i32).max(0),
         )
     };
     let corner = (corner, height - down);
     let size = (size, height);
+    // Never above the window either: a row taller than the output leaves
+    // (a chip on its own line on a very short one) is cut at the bottom.
     let origin = (
         origin_x,
-        logical.1 as i32 - inset - (corner.1 / scale) as i32,
+        (logical.1 as i32 - inset - (corner.1 / scale) as i32).max(0),
     );
     Geometry {
         key,

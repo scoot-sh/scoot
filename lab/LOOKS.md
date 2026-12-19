@@ -469,8 +469,11 @@ reads as a desktop already running.
 
 What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
 
-- **Who.** By default a typed `Username` field: nothing enumerates
-  `/etc/passwd`. When `greet.toml` lists users, the kit's user picker shows
+- **Who.** greet.toml's `user-list` (on by default natively; the lab
+  opens with it off, its "User list" toggle). Off, a typed `Username`
+  field: nobody is listed, named or prefilled, and nothing reads
+  `/etc/passwd`, so neither the screen nor its log names an account that
+  was not typed; the session chip still works. On, the kit's user picker shows
   them (a menu in the editorial and column directions, an avatar row in the
   centered ones), each by its full name, the login name in its place when
   the full name is empty, with an initials circle in the user's own color (`app_color` of the login name:
