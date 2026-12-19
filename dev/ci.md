@@ -23,9 +23,9 @@ side so a run costs the longest job, not the sum:
   set is about a minute of Smithay, so one job running all four would become
   the longest. `scripts/test_clippy_features.py` fails if a set is missing.
 - `scootbar-modules`, `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
-  each restore the shared `scootbar-cargo-` line read-only, and none relies
+  each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo
-  keeps one `scootbar-cargo-` line under the 10 GB cache budget.
+  keeps one `scootbar-lt-cargo-` line under the 10 GB cache budget.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`

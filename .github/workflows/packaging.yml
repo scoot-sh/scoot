@@ -128,10 +128,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: packaging-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+          key: packaging-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
           restore-keys: |
-            linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            linux-cargo-
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
 
       - name: Stage the tarball and build it offline
         shell: nix develop --command bash -euo pipefail {0}
