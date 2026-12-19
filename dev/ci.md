@@ -9,6 +9,20 @@ side so a run costs the longest job, not the sum:
 
 - `linux` (default features: build, clippy, nextest, smoke) is the
   compositor gate, with no Nix evaluation of its own.
+- `linux`, `linux-xwayland` and `linux-minimal` are each a matrix. The
+  suites are CPU-bound on a runner's four cores, so nextest runs them in
+  halves (`--partition count:1/2` and `2/2`), each leg on its own runner
+  with its own build from the restored cache. The other work goes where it
+  evens the legs out: `1/2` runs the smoke test (and in `linux` lints),
+  `linux-minimal`'s `2/2` lints, and `linux-xwayland` has a `lint` leg
+  for clippy and the smoke run, since its suite is the longest. Outside pull requests each adds a
+  `one-process` leg for the `cargo test` pass below, so the queue waits
+  for the longest leg instead of nextest plus `cargo test` end to end. The
+  matrix reads the switch from the `changes` job's `one-process` output,
+  because a matrix cannot read `env`. A leg costs a runner, a cache
+  restore and a build of the workspace crates (about 3-4 min over its
+  share of the tests), and a free account runs 20 jobs at once across
+  every run, so add legs only where a suite is the critical path.
 - `nix-check` evaluates the flake once (`nix fmt`, `nix flake check`,
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
   systems. No job runs on a Mac: scoot is a Linux compositor, so the

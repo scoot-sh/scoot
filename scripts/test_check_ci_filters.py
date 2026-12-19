@@ -11,6 +11,7 @@ nothing.
 Run: python3 scripts/test_check_ci_filters.py [repo-root]
 """
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -914,8 +915,7 @@ def jobs():
 
 
 def runs_one_process_pass(job_body):
-    return ("scripts/ci-cargo-test" in job_body
-            or "env.SCOOT_CI_ONE_PROCESS_TESTS" in job_body)
+    return "scripts/ci-cargo-test" in job_body
 
 
 _OUTPUT = r"needs\.changes\.outputs\.[\w-]+ != 'false'"
@@ -948,9 +948,28 @@ class OneProcessGateTest(unittest.TestCase):
         on = re.search(r"(?ms)^on:\n(.*?)^\S", CI_YML).group(1)
         self.assertEqual(sorted(re.findall(r"(?m)^  (\w+):", on)), sorted(EVENTS))
 
-    def test_the_linux_step_skips_only_on_an_explicit_false(self):
+    def test_no_step_reads_the_switch_but_through_the_script(self):
         steps = re.findall(r"(?m)^\s+if: (.*SCOOT_CI_ONE_PROCESS_TESTS.*)$", CI_YML)
-        self.assertEqual(steps, ["env.SCOOT_CI_ONE_PROCESS_TESTS != 'false'"])
+        self.assertEqual(steps, [])
+
+    def test_the_linux_legs_add_the_one_process_pass_unless_it_is_off(self):
+        # A matrix cannot read `env`, so the changes job passes the switch
+        # on. An empty output, from a failed changes job, adds the leg too.
+        self.assertRegex(jobs()["changes"],
+                         r"(?m)^      one-process: \$\{\{ env\.SCOOT_CI_ONE_PROCESS_TESTS \}\}$")
+        for name in ("linux", "linux-xwayland", "linux-minimal"):
+            with self.subTest(job=name):
+                body = jobs()[name]
+                m = re.search(r"(?m)^        part: \$\{\{ fromJSON\(needs\.changes\.outputs\.one-process"
+                              r" == 'false' && '(\[.*?\])' \|\| '(\[.*?\])'\) \}\}$", body)
+                self.assertIsNotNone(m, f"{name} has no one-process matrix")
+                off, on = json.loads(m.group(1)), json.loads(m.group(2))
+                self.assertEqual(on, off + ["one-process"])
+                # Every shard of the suite, none dropped: 1/N up to N/N.
+                shards = [p for p in off if "/" in p]
+                self.assertEqual(shards, [f"{k}/{len(shards)}" for k in range(1, len(shards) + 1)])
+                self.assertIn('--partition "count:$PART"', body)
+                self.assertIn("scripts/ci-cargo-test -p scoot", body)
 
     def test_every_one_process_job_is_gated_on_a_changed_package(self):
         gated = {name: body for name, body in jobs().items() if runs_one_process_pass(body)}

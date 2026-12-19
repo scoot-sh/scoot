@@ -82,8 +82,8 @@ on:
 permissions:
   contents: read
 
-# The one-process `cargo test` pass (scripts/ci-cargo-test and the
-# `linux` job's `cargo test` step) runs on every event except
+# The one-process `cargo test` pass (scripts/ci-cargo-test; in the three
+# Linux jobs, a matrix leg of its own) runs on every event except
 # `pull_request`. nextest still runs on every PR; this pass repeats the
 # same suites in one process, which catches a test that breaks when it
 # shares a process with its neighbours (CLAUDE.md,
@@ -93,7 +93,8 @@ permissions:
 # shared-process failure blocks the merge instead of turning main red;
 # there it runs only in the jobs the `changes` job marked changed, like
 # every other job. The queue cost is in dev/ci.md. Fail safe: the script
-# treats an unset variable as "run".
+# treats an unset variable as "run", and the Linux matrices add the leg
+# unless the `changes` job passes on an explicit `false`.
 env:
   SCOOT_CI_ONE_PROCESS_TESTS: ${{ github.event_name != 'pull_request' }}
 
@@ -400,6 +401,9 @@ jobs:
       lab: ${{ steps.classify.outputs.lab }}
       lab-gl: ${{ steps.classify.outputs.lab_gl }}
       promo: ${{ steps.classify.outputs.promo }}
+      # Not a classify output: SCOOT_CI_ONE_PROCESS_TESTS (top of this
+      # file), for the Linux jobs' matrices, which cannot read `env`.
+      one-process: ${{ env.SCOOT_CI_ONE_PROCESS_TESTS }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -1393,12 +1397,22 @@ jobs:
         run: nix flake show --all-systems --json --no-write-lock-file > /dev/null
 
   linux:
-    name: Linux (compositor)
+    name: Linux (compositor, ${{ matrix.part }})
     needs: changes
     # Fail open: only an explicit `false` skips, so a failed `changes` job
     # (empty output) still runs this one instead of skipping it green.
     if: ${{ !cancelled() && needs.changes.outputs.scoot != 'false' }}
     runs-on: ubuntu-latest
+    # The suites are CPU-bound on a runner's four cores, so they run as
+    # halves (`nextest --partition count:`), each on its own runner with
+    # its own build from the same cache. `1/2` also lints, smoke-tests and
+    # saves the cache. The one-process pass is its own leg, added only where
+    # SCOOT_CI_ONE_PROCESS_TESTS runs it (the `changes` job passes the
+    # switch on; an empty one, from a failed `changes` job, adds the leg).
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.one-process == 'false' && '["1/2","2/2"]' || '["1/2","2/2","one-process"]') }}
     # 60: this job builds Smithay once (the default features, which include
     # the GPU scanout tier) and runs the
     # default suites and smoke. The xwayland and minimal rebuilds -- the
@@ -1461,6 +1475,7 @@ jobs:
       # a superset. `scoot-core` and `scoot-ipc` cost nothing extra to check
       # and nothing else checks them.
       - name: cargo fmt
+        if: matrix.part == '1/2'
         shell: nix develop --command bash -euo pipefail {0}
         run: cargo fmt --all --check
 
@@ -1479,6 +1494,7 @@ jobs:
       # linux-xwayland. scripts/test_clippy_features.py fails when a set of
       # scoot's has no clippy run in this file.
       - name: cargo clippy
+        if: matrix.part == '1/2'
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
@@ -1565,8 +1581,11 @@ jobs:
             echo "CI_EGL_VENDOR_DIRS=$mesa/share/glvnd/egl_vendor.d"
           } >>"$GITHUB_ENV"
 
-      - name: cargo nextest
+      - name: cargo nextest (${{ matrix.part }} of the tests)
+        if: matrix.part != 'one-process'
         shell: nix develop --command bash -euo pipefail {0}
+        env:
+          PART: ${{ matrix.part }}
         run: |
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
@@ -1582,7 +1601,7 @@ jobs:
           # `scootbg-integration`, so running them here too only repeats that
           # work (this job still builds scootbg for the smoke test's
           # [wallpaper] section below).
-          cargo nextest run -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl --no-fail-fast
+          cargo nextest run -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl --no-fail-fast --partition "count:$PART"
 
       # NOT a duplicate of the nextest run above -- do not delete it as one.
       # nextest runs every test in its own process, so it structurally cannot
@@ -1593,10 +1612,10 @@ jobs:
       # catches. Since 2026-09-19 `cargo test` is no longer a required local
       # step (`CLAUDE.md`, "Verification"), which makes this the
       # only place that coverage is still taken. Not on pull requests, but
-      # in the merge queue (see SCOOT_CI_ONE_PROCESS_TESTS at the top); the
-      # other jobs take the same pass through scripts/ci-cargo-test.
+      # in the merge queue (see SCOOT_CI_ONE_PROCESS_TESTS at the top), in
+      # its own matrix leg; the script skips it if the switch says so.
       - name: cargo test (one process -- the coverage nextest cannot give)
-        if: env.SCOOT_CI_ONE_PROCESS_TESTS != 'false'
+        if: matrix.part == 'one-process'
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
@@ -1604,7 +1623,7 @@ jobs:
           # Same golden-suite requirement as the nextest step above.
           export SCOOT_GOLDEN_REQUIRE_BAR=1
           # Same scope as the nextest step above, for the same reason.
-          cargo test -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl
+          scripts/ci-cargo-test -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl
 
       # The golden suite's failures, pixel by pixel: each failed look leaves
       # `look-<name>.actual.png` beside its golden, uploaded here so a
@@ -1613,7 +1632,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: look-golden-actual
+          name: look-golden-actual-${{ strategy.job-index }}
           path: crates/scoot/tests/goldens/*.actual.png
           if-no-files-found: ignore
 
@@ -1631,6 +1650,7 @@ jobs:
       # `flake.lock`, so they are pinned to the same revision as the dev
       # shell rather than to a second, floating one.
       - name: scripts/smoke-test.sh (--headless)
+        if: matrix.part == '1/2'
         timeout-minutes: 15
         env:
           SCOOT: ${{ runner.temp }}/scoot-default
@@ -1674,7 +1694,7 @@ jobs:
       # in the log. Same run condition as the save: this must also run when
       # the tests fail, or a red main would save unpruned.
       - name: Measure and prune the cargo cache before saving
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
+        if: ${{ !cancelled() && matrix.part == '1/2' && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         run: |
           du -sh target ~/.cargo/registry ~/.cargo/git 2>/dev/null || true
           rm -rf target/debug/incremental target/release/incremental
@@ -1691,7 +1711,7 @@ jobs:
         # the nightly either: it tests the tree the last push already saved,
         # and every key carries the run id, so a save there would only add a
         # duplicate multi-GB entry. Its restores keep the entries in use.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
+        if: ${{ !cancelled() && matrix.part == '1/2' && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -1718,12 +1738,18 @@ jobs:
   # `linux-cargo-` cache line (see the `linux` job's save step for why
   # only one line can exist under the 10 GB budget).
   linux-xwayland:
-    name: "Linux (xwayland)"
+    name: "Linux (xwayland, ${{ matrix.part }})"
     needs: changes
     # Fail open: only an explicit `false` skips, so a failed `changes` job
     # (empty output) still runs this one instead of skipping it green.
     if: ${{ !cancelled() && needs.changes.outputs.scoot != 'false' }}
     runs-on: ubuntu-latest
+    # Split as `linux` is, with one more leg: `lint` runs clippy and the
+    # smoke run and no tests, since this suite is the longest of the three.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.one-process == 'false' && '["lint","1/2","2/2"]' || '["lint","1/2","2/2","one-process"]') }}
     # One Smithay rebuild (xwayland unification) plus both suites and the
     # xwayland smoke run. Previously the second half of the serial
     # `linux-features` job alongside `--no-default-features`.
@@ -1766,6 +1792,7 @@ jobs:
       # is missing (see the `linux` job's note). The smoke step at the end
       # deliberately keeps running with no loadable EGL, as there.
       - name: Resolve a software EGL for the GLES tests
+        if: matrix.part != 'lint'
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           mesa=$(nix build --inputs-from . nixpkgs#mesa --no-link --print-out-paths | head -1)
@@ -1774,6 +1801,14 @@ jobs:
             echo "CI_EGL_LIBRARY_PATH=$LIBRARY_PATH:$mesa/lib"
             echo "CI_EGL_VENDOR_DIRS=$mesa/share/glvnd/egl_vendor.d"
           } >>"$GITHUB_ENV"
+
+      # `xwayland` without the other defaults: `--features xwayland` is the
+      # default set, which the linux job lints.
+      - name: cargo clippy (xwayland alone)
+        if: matrix.part == 'lint'
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
 
       # The xwayland feature (on by default; the explicit `--features
       # xwayland` below is a no-op union, kept to pin the selection):
@@ -1798,14 +1833,18 @@ jobs:
       # XServer" failure (run 41925844828): what Smithay's display scan sees.
       # Never fatal.
       - name: X display state before the xwayland suites
+        if: matrix.part != 'lint'
         run: |
           ls -ld /tmp/.X11-unix 2>&1 || true
           ls -la /tmp/.X*-lock 2>&1 || true
           id || true
           mount | grep ' /tmp ' || true
 
-      - name: --features xwayland -- clippy, nextest and cargo test, live suites required
+      - name: --features xwayland -- tests (${{ matrix.part }}), live suites required
+        if: matrix.part != 'lint'
         shell: nix develop --command bash -euo pipefail {0}
+        env:
+          PART: ${{ matrix.part }}
         run: |
           # procps too: the dead-server test kills the server with `pkill`,
           # and the host's pkill loads the host glibc against the Nix
@@ -1818,19 +1857,22 @@ jobs:
           export SCOOT_REQUIRE_XWAYLAND=1
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
-          # `xwayland` without the other defaults: `--features xwayland` is the
-          # default set, which the linux job lints.
-          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
           # scootbar and scootbg too: `look_apply_cli` and the look-golden suite
           # run the real bar and wallpaper daemon beside the test's scoot, and this
           # job restores only the cargo registry, so nothing else
           # has built it (a cache miss on `flake.lock` surfaced that).
           cargo build -p scootbar -p scootbg
-          cargo nextest run -p scoot --features xwayland --no-fail-fast
-          scripts/ci-cargo-test -p scoot --features xwayland
-          # The binary for the smoke run below. Only the `scoot` crate itself
-          # compiles here: the tests above built every dependency with the
-          # same features and profile.
+          if [ "$PART" = one-process ]; then
+            scripts/ci-cargo-test -p scoot --features xwayland
+          else
+            cargo nextest run -p scoot --features xwayland --no-fail-fast --partition "count:$PART"
+          fi
+
+      - name: Build the xwayland smoke run's binaries
+        if: matrix.part == 'lint'
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          # The binary for the smoke run below.
           cargo build -p scoot --features scoot/xwayland
           cp target/debug/scoot "$RUNNER_TEMP/scoot-xwayland"
           # scootbg separately, without features: the daemon has no xwayland
@@ -1842,7 +1884,7 @@ jobs:
           cp target/debug/scootbg "$RUNNER_TEMP/scootbg-features"
 
       - name: X display state after a failed xwayland suite
-        if: failure()
+        if: failure() && matrix.part != 'lint'
         run: |
           ls -ld /tmp/.X11-unix 2>&1 || true
           ls -la /tmp/.X*-lock 2>&1 || true
@@ -1862,6 +1904,7 @@ jobs:
       # already built), is the whole cost. No GPU-free assertion here: that is
       # the default build's run in `linux`, and `Xwayland` itself links Mesa.
       - name: scripts/smoke-test.sh (--headless, --features xwayland, Xwayland on PATH)
+        if: matrix.part == 'lint'
         timeout-minutes: 15
         env:
           SCOOT: ${{ runner.temp }}/scoot-xwayland
@@ -1887,12 +1930,18 @@ jobs:
       # saving it would only buy a second multi-gigabyte cache line.
 
   linux-minimal:
-    name: "Linux (minimal, no default features)"
+    name: "Linux (minimal, no default features, ${{ matrix.part }})"
     needs: changes
     # Fail open: only an explicit `false` skips, so a failed `changes` job
     # (empty output) still runs this one instead of skipping it green.
     if: ${{ !cancelled() && needs.changes.outputs.scoot != 'false' }}
     runs-on: ubuntu-latest
+    # Split as `linux` is: `1/2` also checks the build contract and runs
+    # the smoke test, `2/2` lints.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.one-process == 'false' && '["1/2","2/2"]' || '["1/2","2/2","one-process"]') }}
     # The CPU-only minimal product (`--no-default-features`): one Smithay
     # rebuild under a different unification, plus both suites and the
     # minimal smoke run. Previously the first half of the serial
@@ -1954,6 +2003,7 @@ jobs:
       # crate, and it is feature-gated out), `readelf -d` shows no libgbm,
       # `nm` shows no stub symbols, and the binary starts headless.
       - name: Build --no-default-features, and assert the minimal product's contract
+        if: matrix.part == '1/2'
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           # No C compiler via `CC`: proves the minimal build needs none
@@ -2008,21 +2058,33 @@ jobs:
       # cfg-gated code still passes the suite. The GLES tests need the same
       # software EGL as above (the offscreen pipeline is still compiled in
       # the minimal build -- only the GBM scanout tier is out).
-      - name: --no-default-features -- clippy, nextest and cargo test
+      # In the second half's leg: the first one has the build contract and
+      # the smoke run, and the halves come out about even this way.
+      - name: --no-default-features -- clippy, and gpu-scanout alone
+        if: matrix.part == '2/2'
         shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          cargo clippy -p scoot --all-targets --no-default-features -- -D warnings
+          cargo clippy -p scoot --all-targets --no-default-features --features gpu-scanout -- -D warnings
+
+      - name: --no-default-features -- tests (${{ matrix.part }})
+        shell: nix develop --command bash -euo pipefail {0}
+        env:
+          PART: ${{ matrix.part }}
         run: |
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
-          cargo clippy -p scoot --all-targets --no-default-features -- -D warnings
-          cargo clippy -p scoot --all-targets --no-default-features --features gpu-scanout -- -D warnings
           # No bar in this job: the look-golden scenes skip without one, as
           # documented (`look_golden_screenshots.rs`). A stale cache-restored
           # `target/debug/scootbar` would run them instead of skipping --
           # green before depth tokens added `bar.shadow`/`bar.fill` keys an
           # old binary refuses, red after. Remove it so the scenes skip.
           rm -f target/debug/scootbar target/debug/scootbar.d
-          cargo nextest run -p scoot --no-default-features --no-fail-fast
-          scripts/ci-cargo-test -p scoot --no-default-features
+          if [ "$PART" = one-process ]; then
+            scripts/ci-cargo-test -p scoot --no-default-features
+          else
+            cargo nextest run -p scoot --no-default-features --no-fail-fast --partition "count:$PART"
+          fi
 
       # The minimal product's end-to-end run: the whole script against the
       # kept-aside `--no-default-features` binary, proving the binary starts
@@ -2032,6 +2094,7 @@ jobs:
       # resolved to the CPU renderer with no GPU stack loadable -- the same
       # GPU-free premise the default build's run in `linux` asserts.
       - name: scripts/smoke-test.sh (--headless, --no-default-features)
+        if: matrix.part == '1/2'
         timeout-minutes: 15
         env:
           SCOOT: ${{ runner.temp }}/scoot-minimal
