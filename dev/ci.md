@@ -26,6 +26,10 @@ side so a run costs the longest job, not the sum:
   each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo
   keeps one `scootbar-lt-cargo-` line under the 10 GB cache budget.
+  `scootbar-test` is two matrix legs, `scootbar` (with `scoot-dbus`) and
+  `scootui` (with `scoot-rt` and `scoot-xdg`): each feature set is a
+  rebuild of its crate, and one runner doing both crates' sets took 11-15
+  min. Only the `scootbar` leg saves.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`
