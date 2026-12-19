@@ -52,6 +52,7 @@ use crate::cli::SessionArgs;
 use crate::greetd::client;
 use crate::login::{Env, Say};
 use crate::protect;
+use crate::say;
 
 mod config;
 pub mod journal;
@@ -156,6 +157,9 @@ pub fn run(args: &SessionArgs, env: &Env, err: &mut impl Write) -> i32 {
         .as_deref()
         .filter(|sock| !sock.is_empty())
         .map(Path::new);
+    // Whether the login screen's own lines went to the journal: the
+    // console's line then says where to read them.
+    let mut journaled = false;
     let failure = match sock {
         None => Failure::NoSocket,
         Some(sock) => {
@@ -164,7 +168,9 @@ pub fn run(args: &SessionArgs, env: &Env, err: &mut impl Write) -> i32 {
             if let Err(error) = client::cancel_pending(sock) {
                 say.line(format_args!("cancelling a stale login: {error}"));
             }
-            match login_screen(args, &Limits::new(startup)) {
+            let stream = journal::stream(&args.journal);
+            journaled = stream.is_some();
+            match login_screen(args, stream, &Limits::new(startup)) {
                 Ok(()) => return ACCEPTED,
                 Err(failure) => {
                     let _ = client::cancel_pending(sock);
@@ -173,7 +179,12 @@ pub fn run(args: &SessionArgs, env: &Env, err: &mut impl Write) -> i32 {
             }
         }
     };
-    say.line(format_args!("{failure}; text login follows"));
+    let more = if journaled {
+        " (the login screen's own messages: journalctl -b -t scootgreet)"
+    } else {
+        ""
+    };
+    say.line(format_args!("{failure}; text login follows{more}"));
     log::append(&args.log, &format!("scootgreet session: {failure}"));
     FAILED
 }
@@ -186,7 +197,11 @@ fn is_parent(pid: i32) -> bool {
 
 /// Runs cage and the greeter until a session is accepted or the login
 /// screen has failed. Nothing of it is left running either way.
-fn login_screen(args: &SessionArgs, limits: &Limits) -> Result<(), Failure> {
+fn login_screen(
+    args: &SessionArgs,
+    stream: Option<OwnedFd>,
+    limits: &Limits,
+) -> Result<(), Failure> {
     let greeter = match &args.greeter {
         Some(path) => path.clone(),
         None => std::env::current_exe().map_err(Failure::Start)?,
@@ -201,11 +216,22 @@ fn login_screen(args: &SessionArgs, limits: &Limits) -> Result<(), Failure> {
         .map_err(|e| Failure::Start(e.into()))?;
     let mut command = stage::command(&args.cage, &greeter, &args.config, OwnedFd::from(writer));
     // cage's stderr, and the greeter's through it: the journal when it
-    // answers, else the console greetd gave.
-    if let Some(stream) = journal::stream(&args.journal) {
-        command.stderr(stream);
+    // answers, named in JOURNAL_STREAM as systemd names a service's, so the
+    // greeter marks its lines' levels; else the console greetd gave.
+    match stream {
+        Some(stream) => {
+            if let Ok(stat) = rustix::fs::fstat(&stream) {
+                command.env(say::JOURNAL_STREAM, say::stream_value(&stat));
+            }
+            command.stderr(stream);
+        }
+        None => {
+            command.env_remove(say::JOURNAL_STREAM);
+        }
     }
     let child = command.spawn().map_err(Failure::Start)?;
+    // The stream is cage's now: this process keeps no copy.
+    drop(command);
     supervise(child, signs, limits)
 }
 

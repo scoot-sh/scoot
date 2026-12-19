@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::{IDENTIFIER, connect, header, send, stream};
 
-const HEADER: &str = "scootgreet\n\n4\n0\n0\n0\n0\n";
+const HEADER: &str = "scootgreet\n\n4\n1\n0\n0\n0\n";
 
 fn listener(dir: &std::path::Path) -> (std::path::PathBuf, UnixListener) {
     let path = scoot_rt::test_support::socket_path(dir, "journal");

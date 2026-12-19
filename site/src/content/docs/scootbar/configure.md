@@ -85,8 +85,8 @@ the first of these that exists and loads is used:
 ```
 
 With none of them, DejaVu Sans and then Noto Sans are looked for by file
-name in the [font directories](../scootnotify/configure.md#fonts),
-including the ones fontconfig's own configuration lists. That is where
+name in the [font directories](../scootnotify/configure.md#fonts), and
+then in the ones fontconfig's own configuration lists. That is where
 NixOS puts `fonts.packages`, so a NixOS machine with DejaVu or Noto
 installed needs no `--font`.
 

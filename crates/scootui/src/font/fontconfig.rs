@@ -17,9 +17,10 @@
 //! may still give directories, which costs at most a longer walk.
 //!
 //! Bounded: at most [`MAX_FILES`] files of at most [`MAX_BYTES`] each,
-//! [`MAX_DEPTH`] includes deep, [`MAX_DIRS`] directories. A file is
-//! opened `O_NONBLOCK` and must be a regular file, so a FIFO or a device
-//! named in a configuration cannot hang start-up. Read only when a font
+//! [`MAX_DEPTH`] includes deep, [`MAX_DIRS`] directories. A file must be a
+//! regular file before it is opened (`O_NONBLOCK`, and checked again once
+//! open), so a FIFO or a device named in a configuration is never read and
+//! cannot hang start-up. Read only when a font
 //! must be looked for by name, at start or on a reload.
 
 use std::io::Read as _;
@@ -41,6 +42,8 @@ pub const MAX_BYTES: u64 = 256 * 1024;
 pub const MAX_DEPTH: usize = 8;
 /// The most directories returned.
 pub const MAX_DIRS: usize = 256;
+/// The most entries of one included directory looked at.
+pub const MAX_LISTED: usize = 4096;
 
 /// What the configuration's paths are resolved against: the variables
 /// fontconfig reads, taken once.
@@ -129,12 +132,14 @@ impl Scan<'_> {
             };
             let mut files: Vec<PathBuf> = entries
                 .flatten()
-                .take(MAX_FILES)
+                .take(MAX_LISTED)
                 .map(|entry| entry.path())
                 .filter(|file| file.extension().is_some_and(|ext| ext == "conf"))
                 .collect();
-            // In name order, as fontconfig reads them.
+            // In name order, as fontconfig reads them, and the first
+            // [`MAX_FILES`] of that order, not of the listing's.
             files.sort_unstable();
+            files.truncate(MAX_FILES);
             for file in files {
                 self.file(&file, depth);
             }
@@ -226,6 +231,10 @@ enum Element {
 /// The file's text, if it is a regular file within [`MAX_BYTES`] of
 /// UTF-8 (fontconfig's own encoding).
 fn read(path: &Path) -> Option<String> {
+    // Before it is opened: opening a device can do something by itself.
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
     let fd = open(
         path,
         OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY,
@@ -233,6 +242,7 @@ fn read(path: &Path) -> Option<String> {
     )
     .ok()?;
     let stat = fstat(&fd).ok()?;
+    // Again, for a file swapped in between.
     if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
         return None;
     }

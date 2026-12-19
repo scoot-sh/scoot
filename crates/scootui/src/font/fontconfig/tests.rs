@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Element, Env, MAX_DEPTH, MAX_DIRS, MAX_FILES, Prefix, dirs_from, elements};
+use std::os::fd::OwnedFd;
 
 struct Scratch(PathBuf);
 
@@ -268,4 +269,94 @@ fn xdg_prefixes_follow_the_xdg_variables_before_home() {
 #[test]
 fn a_missing_main_file_names_nothing() {
     assert!(dirs_from(Path::new("/nonexistent/fonts.conf"), &no_env()).is_empty());
+}
+
+/// A FIFO that holds a configuration (a reader keeps its bytes, no writer
+/// is left, so a read would get them and then its end) is still not read:
+/// only a regular file is.
+#[test]
+fn a_fifo_holding_a_configuration_is_not_read() {
+    use rustix::fs::{CWD, FileType, Mode, OFlags, mknodat, open};
+    let s = Scratch::new("fifo-data");
+    let fifo = s.path("held.conf");
+    mknodat(CWD, &fifo, FileType::Fifo, Mode::from_raw_mode(0o644), 0).unwrap();
+    let _reader: OwnedFd = open(&fifo, OFlags::RDONLY | OFlags::NONBLOCK, Mode::empty()).unwrap();
+    {
+        let writer: OwnedFd =
+            open(&fifo, OFlags::WRONLY | OFlags::NONBLOCK, Mode::empty()).unwrap();
+        rustix::io::write(
+            &writer,
+            b"<fontconfig><dir>/from/the/fifo</dir></fontconfig>",
+        )
+        .unwrap();
+    }
+    let main = s.conf(
+        "fonts.conf",
+        "<include>@/held.conf</include><dir>/after</dir>",
+    );
+    assert_eq!(dirs_from(&main, &no_env()), vec![PathBuf::from("/after")]);
+}
+
+/// A relative `<include>` is fontconfig's configuration directory's (the
+/// main file's folder), wherever the element is: fontconfig looks a
+/// relative name up on its config path, not beside the including file.
+#[test]
+fn a_relative_include_in_an_included_file_is_the_main_folders() {
+    let s = Scratch::new("rel-nested");
+    let main = s.conf("fonts.conf", "<include>@/conf.d/50-a.conf</include>");
+    s.conf("conf.d/50-a.conf", "<include>b.conf</include>");
+    s.conf("b.conf", "<dir>/main/folder</dir>");
+    s.conf("conf.d/b.conf", "<dir>/including/folder</dir>");
+    assert_eq!(
+        dirs_from(&main, &no_env()),
+        vec![PathBuf::from("/main/folder")]
+    );
+}
+
+/// A file named many times is read once, so repeats do not use up the
+/// file budget the files after them need.
+#[test]
+fn a_file_included_many_times_is_read_once() {
+    let s = Scratch::new("repeat");
+    s.conf("x.conf", "<dir>/x</dir>");
+    s.conf("y.conf", "<dir>/y</dir>");
+    let repeats = "<include>@/x.conf</include>".repeat(MAX_FILES + 5);
+    let main = s.conf(
+        "fonts.conf",
+        &format!("{repeats}<include>@/y.conf</include>"),
+    );
+    assert_eq!(
+        dirs_from(&main, &no_env()),
+        vec![PathBuf::from("/x"), PathBuf::from("/y")]
+    );
+}
+
+/// Past [`MAX_FILES`] files in one directory, the first ones by name are
+/// read, whatever order the directory lists them in.
+#[test]
+fn a_crowded_directory_reads_its_first_files_by_name() {
+    let s = Scratch::new("crowded");
+    let main = s.conf("fonts.conf", "<include>@/conf.d</include>");
+    // Two of the last names created first and two last, the rest between:
+    // a listing in creation order or its reverse then starts with names
+    // past the budget, which a cut before sorting would keep.
+    let total = MAX_FILES + 40;
+    let order = [total - 1, total - 2]
+        .into_iter()
+        .chain(0..total - 4)
+        .chain([total - 4, total - 3]);
+    for n in order {
+        s.conf(
+            &format!("conf.d/{n:04}.conf"),
+            &format!("<dir>/d{n:04}</dir>"),
+        );
+    }
+    let got = dirs_from(&main, &no_env());
+    assert_eq!(got.first(), Some(&PathBuf::from("/d0000")));
+    assert!(got.len() < MAX_FILES);
+    assert!(
+        got.iter()
+            .all(|dir| dir < &PathBuf::from(format!("/d{MAX_FILES:04}"))),
+        "{got:?}"
+    );
 }

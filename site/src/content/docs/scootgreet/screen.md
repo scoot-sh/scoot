@@ -244,9 +244,12 @@ power command that failed) goes to the journal, tagged `scootgreet`:
 journalctl -b -t scootgreet
 ```
 
-So does why the text login came up. Without systemd, or with
-`--journal` naming no socket, everything stays on the console, behind the
-screen.
+Each line has its level: errors (the screen could not go on), warnings,
+and notes such as the power confirm opening and closing, which
+`journalctl -p warning` leaves out. So does why the text login came up,
+and the console's line then points at the journal. Without systemd, or
+with `--journal` naming no socket, everything stays on the console, behind
+the screen.
 
 ## When the text login comes up
 

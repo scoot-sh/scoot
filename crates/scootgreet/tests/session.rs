@@ -181,6 +181,9 @@ impl Rig {
             .arg("-c")
             .arg(format!("exec {}", self.word("scootgreet-greeter")))
             .env(MARK, self.dir.path())
+            // A stale one, as greetd's own environment may carry: the chain
+            // must not pass it on to a login screen whose stderr is not it.
+            .env("JOURNAL_STREAM", "0:0")
             .env("DBUS_SYSTEM_BUS_ADDRESS", no_bus(self.dir.path()))
             .env("GREETD_SOCK", self.greetd.path())
             .env("XDG_DATA_DIRS", self.path("share"))
@@ -827,7 +830,7 @@ impl Journal {
 }
 
 /// journald's stream header for scootgreet's lines (`supervisor::journal`).
-const JOURNAL_HEADER: &str = "scootgreet\n\n4\n0\n0\n0\n0\n";
+const JOURNAL_HEADER: &str = "scootgreet\n\n4\n1\n0\n0\n0\n";
 
 /// Says on stderr from cage and from the greeter, then fails after its
 /// first frame: what a login screen with no font does, and then some.
@@ -837,6 +840,7 @@ fn says_then_fails(rig: &Rig) {
         "greeter",
         "printf . >&$SCOOTGREET_ALIVE_FD
 echo 'scootgreet: no font; the login screen draws without text' >&2
+echo \"stream ${JOURNAL_STREAM:-unset} $(stat -L -c %d:%i /proc/$$/fd/2)\" >&2
 exit 3",
     );
 }
@@ -847,6 +851,8 @@ exit 3",
 #[test]
 fn the_login_screens_lines_reach_the_journal_when_it_answers() {
     let failure = "scootgreet: the login screen exited with status 3; text login follows";
+    let pointed =
+        format!("{failure} (the login screen's own messages: journalctl -b -t scootgreet)");
     for journal_answers in [true, false] {
         let rig = Rig::new();
         says_then_fails(&rig);
@@ -855,28 +861,37 @@ fn the_login_screens_lines_reach_the_journal_when_it_answers() {
         let err = stderr(&output);
         assert_eq!(rig.calls(), one_text_login(), "{journal_answers}: {err}");
         // The failure is on the console either way: the text login that
-        // follows shows it.
-        assert!(err.contains(failure), "{journal_answers}: {err}");
+        // follows shows it, pointing at the journal when the screen's own
+        // lines went there.
         match journal {
             Some(journal) => {
+                assert!(err.contains(&format!("{pointed}\n")), "{err}");
                 let screen = journal.wait_for("no font");
+                let (head, stream) = screen.rsplit_once("stream ").expect("the stream line");
                 assert_eq!(
-                    screen,
+                    head,
                     format!(
                         "{JOURNAL_HEADER}cage: a cage line\n\
                          scootgreet: no font; the login screen draws without text\n"
                     )
                 );
+                // JOURNAL_STREAM names the greeter's stderr, so it marks levels.
+                let (named, actual) = stream.trim_end().split_once(' ').expect("two words");
+                assert_eq!(named, actual, "{screen}");
                 assert_eq!(
                     journal.wait_for("text login follows"),
-                    format!("{JOURNAL_HEADER}{failure}\n")
+                    format!("{JOURNAL_HEADER}{pointed}\n")
                 );
                 assert!(!err.contains("no font"), "only in the journal: {err}");
                 assert!(!err.contains("a cage line"), "only in the journal: {err}");
             }
             None => {
+                assert!(err.contains(&format!("{failure}\n")), "{err}");
+                assert!(!err.contains("journalctl"), "no journal to point at: {err}");
                 assert!(err.contains("no font"), "{err}");
                 assert!(err.contains("cage: a cage line"), "{err}");
+                // No stream to name, whatever this test's own environment has.
+                assert!(err.contains("stream unset "), "{err}");
             }
         }
     }
@@ -901,4 +916,52 @@ fn a_graphical_login_with_the_journal_on_logs_what_the_screen_said() {
     let entry = journal.wait_for("confirm opened");
     assert!(entry.starts_with(JOURNAL_HEADER), "{entry}");
     assert!(!stderr(&output).contains("confirm opened"));
+}
+
+/// The real login screen, started where it cannot go far (no greetd): its
+/// lines carry their level only when `JOURNAL_STREAM` names its very
+/// stderr. Both conditions, each way.
+#[test]
+fn the_login_screen_marks_its_lines_levels_only_on_the_stream_it_is_told_of() {
+    use std::io::Read as _;
+    use std::os::unix::net::UnixStream;
+    for (named, matching) in [(true, true), (true, false), (false, false)] {
+        let (ours, theirs) = UnixStream::pair().expect("pair");
+        let stat = rustix::fs::fstat(&theirs).expect("fstat");
+        let mut command = Command::new(BIN);
+        command
+            .args(["greet", "--config", "/nonexistent/greet.toml"])
+            .env_remove("GREETD_SOCK")
+            .env_remove("SCOOTGREET_ALIVE_FD")
+            .env_remove("JOURNAL_STREAM")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(std::os::fd::OwnedFd::from(theirs)));
+        if named {
+            let ino = if matching {
+                stat.st_ino
+            } else {
+                stat.st_ino + 1
+            };
+            command.env("JOURNAL_STREAM", format!("{}:{ino}", stat.st_dev));
+        }
+        let status = command.status().expect("runs");
+        // The command holds a copy of the write end: no end of file before.
+        drop(command);
+        assert_eq!(status.code(), Some(2), "{named} {matching}");
+        let mut said = String::new();
+        let mut ours = ours;
+        ours.read_to_string(&mut said).expect("read");
+        let case = (named, matching);
+        assert!(said.contains("GREETD_SOCK is not set"), "{case:?}: {said}");
+        for line in said.lines() {
+            assert_eq!(line.starts_with('<'), matching, "{case:?}: {said}");
+        }
+        if matching {
+            assert!(
+                said.contains("<3>scootgreet: GREETD_SOCK is not set"),
+                "{said}"
+            );
+        }
+    }
 }

@@ -12,8 +12,11 @@
 #
 # - stock: NixOS's whole `/etc/fonts` with no `fonts.packages`. nixpkgs'
 #   own `fonts.conf` names DejaVu (minimal) as a `<dir>`.
-# - packages: only `conf.d/00-nixos-cache.conf`, where each
-#   `fonts.packages` entry is a `<dir>`, with DejaVu as the one package.
+# - packages: NixOS's whole `/etc/fonts` with DejaVu as the one
+#   `fonts.packages` entry, less fonts.conf's own store `<dir>`s: the font
+#   can only come through fonts.conf's absolute include of
+#   `/etc/fonts/conf.d`, a directory, and `00-nixos-cache.conf` in it,
+#   where each `fonts.packages` entry is a `<dir>`.
 # - control: a configuration that names no directory is refused with
 #   `no font`, so the two above pass for the right reason.
 {
@@ -27,8 +30,14 @@ let
     fontPackages:
     (pkgs.nixos {
       fonts.packages = fontPackages;
-      boot.loader.grub.enable = false;
-      fileSystems."/".device = "/dev/null";
+      # Only `/etc/fonts` is wanted: no boot loader, and a root file
+      # system the evaluation can read (`environment.etc` reads it through
+      # the zfs module).
+      boot.isContainer = true;
+      fileSystems."/" = {
+        device = "none";
+        fsType = "tmpfs";
+      };
       system.stateVersion = lib.trivial.release;
     }).config.environment.etc.fonts.source;
 in
@@ -64,8 +73,10 @@ runCommand "scootui-nixos-fonts"
     grep -q "<dir>$dejavu</dir>" $TMPDIR/packages/conf.d/00-nixos-cache.conf || {
       echo "fonts.packages is not a <dir> in 00-nixos-cache.conf:"; cat $TMPDIR/packages/conf.d/00-nixos-cache.conf; exit 1
     }
-    printf '<fontconfig><include>%s</include></fontconfig>\n' \
-      $TMPDIR/packages/conf.d/00-nixos-cache.conf >$TMPDIR/packages-only.conf
+    sed -i '\|<dir>/nix/store/|d' $TMPDIR/packages/fonts.conf
+    ! grep -q '<dir>/nix/store/' $TMPDIR/packages/fonts.conf || {
+      echo "a store <dir> is left in fonts.conf:"; cat $TMPDIR/packages/fonts.conf; exit 1
+    }
     printf '<fontconfig></fontconfig>\n' >$TMPDIR/none.conf
 
     run() {
@@ -75,7 +86,7 @@ runCommand "scootui-nixos-fonts"
     }
     run stock $TMPDIR/stock/fonts.conf
     [ "$status" = 0 ] && [ "$got" = ok ] || { echo "no font on stock NixOS:"; cat $TMPDIR/err; exit 1; }
-    run packages $TMPDIR/packages-only.conf
+    run packages $TMPDIR/packages/fonts.conf
     [ "$status" = 0 ] && [ "$got" = ok ] || { echo "fonts.packages not found:"; cat $TMPDIR/err; exit 1; }
     run control $TMPDIR/none.conf
     [ "$status" = 1 ] && grep -q "no font" $TMPDIR/err || {

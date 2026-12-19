@@ -85,7 +85,7 @@ pub const WELL_KNOWN: &[&str] = &[
 ];
 
 /// The families looked for by name in the font directories
-/// ([`family::font_dirs`], fontconfig's included) when no [`WELL_KNOWN`]
+/// ([`family::font_dirs`], then [`family::fontconfig_dirs`]) when no [`WELL_KNOWN`]
 /// file is there: where a distribution keeps fonts elsewhere, NixOS's
 /// `fonts.packages` above all.
 pub const DEFAULT_FAMILIES: &[&str] = &["DejaVu Sans", "Noto Sans"];
@@ -239,7 +239,7 @@ impl std::error::Error for Error {}
 /// cannot is a loud refusal, like the primary, not a silent gap in the
 /// glyphs. At most [`MAX_FALLBACKS`] are taken (the config refuses more).
 pub fn text(given: Option<&Path>, fallbacks: &[PathBuf]) -> Result<Text, Error> {
-    let mut dirs = Dirs::new(family::font_dirs);
+    let mut dirs = Dirs::new(family::font_dirs, family::fontconfig_dirs);
     let primary = find_in(given, WELL_KNOWN, &mut dirs)?;
     let weight = primary.regular_weight();
     text_of(primary.face, weight, fallbacks)
@@ -360,7 +360,7 @@ pub fn text_resolved_in(
     spec: &Spec<'_>,
     dirs: impl FnOnce() -> Vec<PathBuf>,
 ) -> Result<(Text, Option<String>, Resolved), Error> {
-    text_resolved_with(spec, WELL_KNOWN, dirs)
+    text_resolved_with(spec, WELL_KNOWN, dirs, family::fontconfig_dirs)
 }
 
 /// [`text_resolved_in`] with `well_known` for [`WELL_KNOWN`].
@@ -368,9 +368,10 @@ fn text_resolved_with(
     spec: &Spec<'_>,
     well_known: &[&str],
     dirs: impl FnOnce() -> Vec<PathBuf>,
+    more: impl FnOnce() -> Vec<PathBuf>,
 ) -> Result<(Text, Option<String>, Resolved), Error> {
     let looked_up = spec.given.is_none();
-    let mut dirs = Dirs::new(dirs);
+    let mut dirs = Dirs::new(dirs, more);
     // The weights to load faces for, most wanted first: the body's, then
     // the app's others. Bounded by what an app passes (a handful).
     let mut wanted: Vec<u16> = Vec::with_capacity(1 + spec.weights.len());
@@ -409,7 +410,7 @@ fn text_resolved_with(
         }
     }
     if primary.is_none() && looked_up && !spec.family.is_empty() {
-        match family::find_family(spec.family, dirs.get(), want_bold) {
+        match dirs.find(spec.family, want_bold) {
             Some(found) => match load(&found.regular) {
                 Ok(font) => {
                     primary = Some(font);
@@ -483,25 +484,49 @@ fn text_resolved_with(
     Ok((text, note, resolved))
 }
 
-/// The font directories, listed at most once and only when asked.
-struct Dirs<F> {
+/// The font directories, listed at most once and only when asked: the
+/// usual ones, then fontconfig's, which are read only when the usual ones
+/// have not got what is looked for.
+struct Dirs<F, G> {
     list: Option<F>,
     dirs: Vec<PathBuf>,
+    more_list: Option<G>,
+    more: Vec<PathBuf>,
 }
 
-impl<F: FnOnce() -> Vec<PathBuf>> Dirs<F> {
-    fn new(list: F) -> Self {
+impl<F: FnOnce() -> Vec<PathBuf>, G: FnOnce() -> Vec<PathBuf>> Dirs<F, G> {
+    fn new(list: F, more: G) -> Self {
         Self {
             list: Some(list),
             dirs: Vec::new(),
+            more_list: Some(more),
+            more: Vec::new(),
         }
     }
 
+    /// The usual directories.
     fn get(&mut self) -> &[PathBuf] {
         if let Some(list) = self.list.take() {
             self.dirs = list();
         }
         &self.dirs
+    }
+
+    /// fontconfig's directories, less the usual ones.
+    fn more(&mut self) -> &[PathBuf] {
+        self.get();
+        if let Some(list) = self.more_list.take() {
+            let usual = &self.dirs;
+            self.more = list();
+            self.more.retain(|dir| !usual.contains(dir));
+        }
+        &self.more
+    }
+
+    /// `family`'s files from the usual directories, else fontconfig's.
+    fn find(&mut self, family: &str, want_bold: bool) -> Option<family::Family> {
+        family::find_family(family, self.get(), want_bold)
+            .or_else(|| family::find_family(family, self.more(), want_bold))
     }
 }
 
@@ -513,14 +538,14 @@ impl<F: FnOnce() -> Vec<PathBuf>> Dirs<F> {
 fn display_family(
     spec: &Spec<'_>,
     looked_up: bool,
-    dirs: &mut Dirs<impl FnOnce() -> Vec<PathBuf>>,
+    dirs: &mut Dirs<impl FnOnce() -> Vec<PathBuf>, impl FnOnce() -> Vec<PathBuf>>,
     notes: &mut Vec<String>,
 ) -> Option<Vec<faces::Loaded>> {
     if !looked_up || spec.display.is_empty() || spec.display_family.is_empty() {
         return None;
     }
     let want_bold = spec.display.iter().any(|&weight| weight > 500);
-    let Some(found) = family::find_family(spec.display_family, dirs.get(), want_bold) else {
+    let Some(found) = dirs.find(spec.display_family, want_bold) else {
         notes.push(format!(
             "the look's display font `{}` has no .ttf or .otf file in the font directories; the clock draws `{}`",
             spec.display_family, spec.family
@@ -573,7 +598,7 @@ fn display_family(
 /// directory: [`text`] and [`text_with`] also look for
 /// [`DEFAULT_FAMILIES`] in the font directories.
 pub fn find(given: Option<&Path>) -> Result<Font, Error> {
-    find_in(given, WELL_KNOWN, &mut Dirs::new(Vec::new))
+    find_in(given, WELL_KNOWN, &mut Dirs::new(Vec::new, Vec::new))
 }
 
 /// The font `given` names; else the first usable file of `well_known`;
@@ -582,7 +607,7 @@ pub fn find(given: Option<&Path>) -> Result<Font, Error> {
 fn find_in(
     given: Option<&Path>,
     well_known: &[&str],
-    dirs: &mut Dirs<impl FnOnce() -> Vec<PathBuf>>,
+    dirs: &mut Dirs<impl FnOnce() -> Vec<PathBuf>, impl FnOnce() -> Vec<PathBuf>>,
 ) -> Result<Font, Error> {
     if let Some(path) = given {
         return load(path).map_err(|error| Error::Given {
@@ -600,13 +625,18 @@ fn find_in(
             Err(error) => tried.push((path.to_owned(), error)),
         }
     }
-    for name in DEFAULT_FAMILIES {
-        let Some(found) = family::find_family(name, dirs.get(), false) else {
-            continue;
-        };
-        match load(&found.regular) {
-            Ok(font) => return Ok(font),
-            Err(error) => tried.push((found.regular, error)),
+    // Every default family in the usual directories before fontconfig's
+    // are read: a machine that has one there pays nothing for them.
+    for fontconfig in [false, true] {
+        for name in DEFAULT_FAMILIES {
+            let list = if fontconfig { dirs.more() } else { dirs.get() };
+            let Some(found) = family::find_family(name, list, false) else {
+                continue;
+            };
+            match load(&found.regular) {
+                Ok(font) => return Ok(font),
+                Err(error) => tried.push((found.regular, error)),
+            }
         }
     }
     Err(Error::NoneFound {

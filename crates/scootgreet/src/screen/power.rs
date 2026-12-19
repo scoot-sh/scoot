@@ -27,7 +27,6 @@ use std::time::Instant;
 
 use rustix::event::PollFlags;
 use scoot_dbus::link::{Addr, Link};
-use scoot_rt::print::warn;
 use scootui::auth_screen::input::KeyAction;
 use scootui::entry::{ConfirmFocus, PowerAction, PowerActions, PowerCan};
 
@@ -313,7 +312,7 @@ impl Power {
                 match logind.take_done(action) {
                     None | Some(Done::Taken) => {}
                     Some(Done::Refused(name)) => {
-                        warn(format_args!(
+                        crate::say::warning(format_args!(
                             "scootgreet: power: logind refused {}: {name}",
                             logind::do_member(action)
                         ));
@@ -321,7 +320,7 @@ impl Power {
                         changed = true;
                     }
                     Some(Done::Unreadable) => {
-                        warn(format_args!(
+                        crate::say::warning(format_args!(
                             "scootgreet: power: logind gave no usable answer to {}",
                             logind::do_member(action)
                         ));
@@ -363,11 +362,13 @@ impl Power {
             match ended {
                 Ended::Done => {}
                 Ended::Failed(why) => {
-                    warn(format_args!("scootgreet: power: the {key} command: {why}"));
+                    crate::say::warning(format_args!(
+                        "scootgreet: power: the {key} command: {why}"
+                    ));
                     self.refused = Some(refusal(action, Why::Command));
                 }
                 Ended::Killed => {
-                    warn(format_args!(
+                    crate::say::warning(format_args!(
                         "scootgreet: power: the {key} command ran past {} s and was killed",
                         command::COMMAND_TTL.as_secs()
                     ));
@@ -412,7 +413,7 @@ impl Power {
             match Running::spawn(argv, now) {
                 Ok(running) => *slot = Some(running),
                 Err(why) => {
-                    warn(format_args!(
+                    crate::say::warning(format_args!(
                         "scootgreet: power: the {} command: {why}",
                         settings::KEYS[action.index()]
                     ));
@@ -426,7 +427,7 @@ impl Power {
                 .and_then(Link::live_mut)
                 .is_some_and(|logind| logind.perform(action, now));
             if !sent {
-                warn(format_args!(
+                crate::say::warning(format_args!(
                     "scootgreet: power: no logind to call {} on",
                     logind::do_member(action)
                 ));
@@ -446,7 +447,7 @@ fn tell(told: &mut Option<(PowerAction, ConfirmFocus)>, widget: &PowerActions) {
     }
     *told = now;
     match now {
-        Some((action, focus)) => warn(format_args!(
+        Some((action, focus)) => crate::say::info(format_args!(
             "scootgreet: power: confirm \"{}\" open, focus on {}",
             action.question(),
             match focus {
@@ -454,6 +455,6 @@ fn tell(told: &mut Option<(PowerAction, ConfirmFocus)>, widget: &PowerActions) {
                 ConfirmFocus::Action => action.label(),
             }
         )),
-        None => warn(format_args!("scootgreet: power: confirm closed")),
+        None => crate::say::info(format_args!("scootgreet: power: confirm closed")),
     }
 }

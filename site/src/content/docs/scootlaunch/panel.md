@@ -220,8 +220,9 @@ own `launch.toml`; the file `scoot look apply` resolved the look's family
 to (`font-file` in the layer); the look's family, found by file name in
 the usual font directories (listed under
 [Fonts](../scootnotify/configure.md#fonts)); then the first usable
-well-known file, else DejaVu Sans or Noto Sans in those directories. A file it cannot use is a warning on stderr and the next
-choice. The panel draws no bold.
+well-known file, else DejaVu Sans or Noto Sans in those directories. A
+file it cannot use is a warning on stderr and the next choice. The panel
+draws no bold.
 
 `font-weight` (100 to 900, default 400, from the look's `fonts.ui-weight`)
 is drawn in the family's nearest face: a variable font set to the exact

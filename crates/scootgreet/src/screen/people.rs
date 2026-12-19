@@ -10,7 +10,6 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use scoot_rt::print::warn;
 use scootui::bound_text::{NAME, bound_text};
 use scootui::entry::{Avatar, SecretBuf};
 
@@ -33,7 +32,7 @@ impl Chosen {
     fn new(account: &Account, paths: &Paths) -> Self {
         let (avatar, note) = users::avatar(&paths.icons, account);
         if let Some(note) = note {
-            warn(format_args!("scootgreet: {note}; showing the initials"));
+            crate::say::warning(format_args!("scootgreet: {note}; showing the initials"));
         }
         let name = bound_text(&account.name, &NAME);
         let title = if name.trim().is_empty() {
@@ -84,7 +83,7 @@ impl People {
         );
         log.extend(notes.log);
         for note in &log {
-            warn(format_args!("scootgreet: {note}"));
+            crate::say::warning(format_args!("scootgreet: {note}"));
         }
         let flow = Flow::new(Vec::new(), Vec::new(), hidden);
         let (flow, chosen) = match plan {
@@ -146,7 +145,7 @@ impl People {
             return;
         }
         if let Err(why) = state::save(&self.state_path, &self.state) {
-            warn(format_args!("scootgreet: remembering the login: {why}"));
+            crate::say::warning(format_args!("scootgreet: remembering the login: {why}"));
         }
     }
 }

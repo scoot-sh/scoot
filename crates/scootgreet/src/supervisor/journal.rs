@@ -33,8 +33,8 @@ mod tests;
 pub const SOCKET: &str = "/run/systemd/journal/stdout";
 /// The tag every line carries: `journalctl -t scootgreet`.
 pub const IDENTIFIER: &str = "scootgreet";
-/// The level every line is logged at: warning. What the login screen says
-/// on stderr is what went wrong or what a person may need to know.
+/// The level of a line with no `<N>` prefix (cage's, the supervisor's own):
+/// warning, since what they say on stderr is what went wrong.
 const PRIORITY: u8 = 4;
 
 /// A connected stream for the login screen's stderr, blocking; `None` when
@@ -76,11 +76,12 @@ fn connect(socket: &Path) -> Option<OwnedFd> {
     }
 }
 
-/// The stream's header: identifier, unit (none), priority, whether lines
-/// carry a `<N>` level prefix (no: a line is taken as written), and
-/// whether to forward to syslog, the kernel log and the console (no).
+/// The stream's header: identifier, unit (none), the level of a line with
+/// no prefix, that a line may start with its own `<N>` level (the login
+/// screen's do, `crate::say`; cage's do not), and whether to forward to
+/// syslog, the kernel log and the console (no).
 fn header() -> String {
-    format!("{IDENTIFIER}\n\n{PRIORITY}\n0\n0\n0\n0\n")
+    format!("{IDENTIFIER}\n\n{PRIORITY}\n1\n0\n0\n0\n")
 }
 
 /// Writes to `console` and sends the same bytes to the journal at

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Family, find_family, italic_siblings, squash, weight_siblings};
+use crate::font::family::font_dirs;
 use crate::font::fontconfig::{Env, dirs_from};
 use crate::font::{Error, Resolved, Spec, build, text_resolved_in, text_resolved_with};
 use crate::testfont;
@@ -493,7 +494,8 @@ fn with_no_well_known_file_the_default_family_comes_from_fontconfigs_dirs() {
         weights: &[700],
         ..Spec::default()
     };
-    let (text, note, resolved) = text_resolved_with(&spec, &[], || nixos_dirs(&main)).unwrap();
+    let (text, note, resolved) =
+        text_resolved_with(&spec, &[], Vec::new, || nixos_dirs(&main)).unwrap();
     assert_eq!(resolved.regular, regular);
     assert_eq!(note, None);
     assert!(text.has_bold());
@@ -505,7 +507,8 @@ fn noto_sans_serves_when_there_is_no_dejavu() {
     let s = Scratch::new("nixos-noto");
     let regular = s.font("store/noto-fonts/share/fonts/noto/NotoSans[wdth,wght].ttf");
     let main = nixos_fontconfig(&s, &["store/noto-fonts"]);
-    let (_, _, resolved) = text_resolved_with(&Spec::default(), &[], || nixos_dirs(&main)).unwrap();
+    let (_, _, resolved) =
+        text_resolved_with(&Spec::default(), &[], Vec::new, || nixos_dirs(&main)).unwrap();
     assert_eq!(resolved.regular, regular);
 }
 
@@ -542,7 +545,14 @@ fn the_default_font_comes_from_the_first_source_that_has_one() {
                 vec![s.0.join("given")]
             }
         };
-        let got = text_resolved_with(&spec, well_known, dirs).map(|(_, _, r)| r.regular);
+        let more = || {
+            assert!(
+                walks,
+                "read fontconfig with given {with_given}, known {with_known}"
+            );
+            Vec::new()
+        };
+        let got = text_resolved_with(&spec, well_known, dirs, more).map(|(_, _, r)| r.regular);
         let case = (with_given, with_known, with_family);
         match case {
             (true, _, _) => assert_eq!(got.unwrap(), given, "{case:?}"),
@@ -563,10 +573,11 @@ fn a_default_family_file_that_is_not_a_font_is_named_and_the_next_tried() {
     s.file("fonts/DejaVuSans.ttf", b"not a font");
     let noto = s.font("fonts/NotoSans-Regular.ttf");
     let dirs = vec![s.0.join("fonts")];
-    let (_, _, resolved) = text_resolved_with(&Spec::default(), &[], || dirs.clone()).unwrap();
+    let (_, _, resolved) =
+        text_resolved_with(&Spec::default(), &[], || dirs.clone(), Vec::new).unwrap();
     assert_eq!(resolved.regular, noto);
     std::fs::remove_file(&noto).unwrap();
-    let error = text_resolved_with(&Spec::default(), &[], || dirs.clone())
+    let error = text_resolved_with(&Spec::default(), &[], || dirs.clone(), Vec::new)
         .err()
         .expect("no font");
     assert!(
@@ -587,9 +598,99 @@ fn a_missing_look_family_falls_back_to_the_default_family_with_a_note() {
         family: "ZZ Not Installed",
         ..Spec::default()
     };
-    let (_, note, resolved) = text_resolved_with(&spec, &[], || nixos_dirs(&main)).unwrap();
+    let (_, note, resolved) =
+        text_resolved_with(&spec, &[], Vec::new, || nixos_dirs(&main)).unwrap();
     assert_eq!(resolved.regular, regular);
     let note = note.expect("a note");
     assert!(note.contains("ZZ Not Installed"), "{note}");
     assert!(note.ends_with("using the default font"), "{note}");
+}
+
+/// fontconfig's directories cost nothing when the usual ones have what is
+/// looked for: the look's family, or a default family (Noto in the usual
+/// directories beats DejaVu in fontconfig's). Read when they do not.
+#[test]
+fn fontconfigs_directories_are_read_only_when_the_usual_ones_miss() {
+    let s = Scratch::new("lazy");
+    let brand = s.font("usual/Brand-Regular.ttf");
+    let noto = s.font("usual/NotoSans-Regular.ttf");
+    let dejavu = s.font("fontconfig/DejaVuSans.ttf");
+    let usual = || vec![s.0.join("usual")];
+    let unread = || -> Vec<PathBuf> { panic!("read fontconfig's directories") };
+    let spec = Spec {
+        family: "Brand",
+        ..Spec::default()
+    };
+    let (_, _, got) = text_resolved_with(&spec, &[], usual, unread).unwrap();
+    assert_eq!(got.regular, brand);
+    let (_, _, got) = text_resolved_with(&Spec::default(), &[], usual, unread).unwrap();
+    assert_eq!(got.regular, noto);
+    // The usual directories miss: fontconfig's are read, once for both
+    // searches.
+    let reads = std::cell::Cell::new(0);
+    let more = || {
+        reads.set(reads.get() + 1);
+        vec![s.0.join("fontconfig"), s.0.join("usual")]
+    };
+    let spec = Spec {
+        family: "DejaVu Sans",
+        display: &[700],
+        display_family: "DejaVu Sans",
+        ..Spec::default()
+    };
+    let (_, _, got) = text_resolved_with(&spec, &[], Vec::new, more).unwrap();
+    assert_eq!(got.regular, dejavu);
+    assert_eq!(reads.get(), 1);
+}
+
+/// What the child run of
+/// [`fontconfig_file_names_a_directory_the_production_search_reads`] is told.
+const FC_CHILD: &str = "SCOOTUI_FONTCONFIG_TEST_EXPECT";
+
+/// The production search (`text_resolved_in` with [`font_dirs`]) reads the
+/// directories `$FONTCONFIG_FILE` names: a family installed only there is
+/// found. In a child process, so that no other test sees the environment.
+#[test]
+fn fontconfig_file_names_a_directory_the_production_search_reads() {
+    if let Some(expect) = std::env::var_os(FC_CHILD) {
+        let spec = Spec {
+            family: "ZZ Fontconfig Only Sans",
+            ..Spec::default()
+        };
+        let (_, note, got) = text_resolved_in(&spec, font_dirs).unwrap();
+        assert_eq!(got.regular, PathBuf::from(expect), "{note:?}");
+        assert_eq!(note, None);
+        return;
+    }
+    let s = Scratch::new("fc-file");
+    let font = s.font("only-here/ZZFontconfigOnlySans-Regular.ttf");
+    let conf = s.file(
+        "fonts.conf",
+        format!(
+            "<fontconfig><dir>{}</dir></fontconfig>",
+            s.0.join("only-here").display()
+        )
+        .as_bytes(),
+    );
+    let name = concat!(
+        module_path!(),
+        "::fontconfig_file_names_a_directory_the_production_search_reads"
+    );
+    let name = name.split_once("::").map_or(name, |(_, rest)| rest);
+    let out = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args([name, "--exact", "--nocapture", "--test-threads=1"])
+        .env(FC_CHILD, &font)
+        .env("FONTCONFIG_FILE", &conf)
+        .env("HOME", s.0.join("home"))
+        .env("XDG_DATA_DIRS", s.0.join("data"))
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("USER")
+        .output()
+        .expect("runs the child");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "the child failed:\n{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
