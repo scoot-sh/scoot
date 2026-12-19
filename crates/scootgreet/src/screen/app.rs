@@ -314,11 +314,15 @@ impl App {
             space: false,
         };
         let mut action = self.input.on_event(event, &mut keys, open || row);
+        let space = keys.space;
         if action == KeyAction::Cleared && !open {
             // Ctrl+U with the row focused while the field takes no typing.
             action = KeyAction::Ignored;
+        } else if action == KeyAction::Cleared && row {
+            // Ctrl+U typed on a button: it goes back to the field, cleared.
+            self.flow.target().0.clear();
         }
-        if keys.space {
+        if space {
             let now = Instant::now();
             self.power.space(now, self.ms(now));
             self.turned();
@@ -349,7 +353,7 @@ impl App {
             return;
         }
         let now = Instant::now();
-        let field_tab = self.flow.field_has_text();
+        let field_tab = self.flow.tab_submits();
         if self.power.key(action, now, self.ms(now), field_tab) == Route::Field {
             self.flow.key(&mut self.line, action, now);
         }
@@ -692,7 +696,10 @@ struct RowKeys<'a> {
 
 impl KeyTarget for RowKeys<'_> {
     fn clear(&mut self) {
-        if self.open {
+        // Escape on a power button goes back to the field and keeps what is
+        // in it; Ctrl+U there is cleared by `App::key_event` once it is
+        // known to be one.
+        if self.open && !self.row {
             self.field.clear();
         }
     }

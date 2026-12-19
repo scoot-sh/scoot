@@ -47,8 +47,8 @@
 //! and stray typing into the field.
 //!
 //! In the greeter's corner, [`PowerActions`] holds the power row's state
-//! (Suspend at once; Restart and Shut down through an inline confirm with
-//! a 400 ms guard and a 10 s revert, never acting on its own) and
+//! (Suspend, Restart and Shut down each through an inline confirm with a
+//! 400 ms guard and a 10 s revert, never acting on its own) and
 //! [`PowerPainter`] draws the row and the confirm's capsule; the app
 //! performs what [`PowerOutcome::Perform`] names.
 //!

@@ -438,27 +438,23 @@ impl Flow {
     pub fn key(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
         match action {
             KeyAction::Submit => self.submit(wire, now),
-            // Tab submits what is typed, on every step (the power row's
-            // `Control` lets it through only then, or with no row).
-            KeyAction::Next
-                if matches!(self.card.stage, Stage::Username { .. }) || self.field_has_text() =>
-            {
-                self.submit(wire, now);
-            }
+            // Tab enters a typed username, moving on to the password; it
+            // never submits an answer (the power row's `Control` takes Tab
+            // everywhere else, when there is a row).
+            KeyAction::Next if self.tab_submits() => self.submit(wire, now),
             KeyAction::Cancel | KeyAction::Previous => self.back(wire, action, now),
             KeyAction::Cleared | KeyAction::Edited => self.card.edited(now),
             KeyAction::Next | KeyAction::Indicators | KeyAction::Ignored => {}
         }
     }
 
-    /// Whether the field the keys edit has text in it: then Tab is the
-    /// field's and submits it (`key`), and does not reach the power row.
-    pub fn field_has_text(&self) -> bool {
-        match self.card.target() {
-            Target::Username => !self.card.username.is_empty(),
-            Target::Shown => !self.card.shown.is_empty(),
-            Target::Hidden => !self.card.hidden.is_empty(),
-        }
+    /// Whether Tab is the field's: a username typed into an open field,
+    /// which Tab enters (`key`) to move on to the password. Anywhere else
+    /// Tab moves focus, never submitting an answer.
+    pub fn tab_submits(&self) -> bool {
+        matches!(self.card.stage, Stage::Username { .. })
+            && self.card.open()
+            && !self.card.username.is_empty()
     }
 
     /// What the keys edit, and whether they may.

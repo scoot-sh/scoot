@@ -115,7 +115,7 @@ const failText = computed(() => {
 const rows = computed(() => (small.value ? 4 : 5))
 const armed = computed({
   get: () => (authKit.armed === "none" ? null : authKit.armed),
-  set: (v: "restart" | "shutdown" | null) => (authKit.armed = v ?? "none"),
+  set: (v: PowerAction | null) => (authKit.armed = v ?? "none"),
 })
 // One popup at a time: opening the user menu or the session list closes
 // the other and disarms the power confirm; arming the confirm closes both.

@@ -7,12 +7,15 @@
 //! decoded by the field's keyboard (`KeyAction`), so only the ones the row
 //! needs are given to the chain, as the keysyms they came from:
 //!
-//! - **On the field**, Shift+Tab moves to the row (to Shut down), and so
-//!   does Tab while the field is empty. Tab with text in the field is the
-//!   field's: it submits, as Enter does, so the habit of name or password,
-//!   Tab, Enter never lands on a power button. Every other key is the
-//!   field's. With no power action offered, Tab and Shift+Tab are the
-//!   field's too, as they were before the row.
+//! - **On the field**, Tab and Shift+Tab move in the visual order (WCAG
+//!   2.4.3): Tab to Suspend, Shift+Tab to Shut down, whether the field is
+//!   open or closed (PAM checking, a finger waited for, a lockout, greetd
+//!   gone). Tab never submits a password. One exception: on the username
+//!   step with a name typed, Tab enters it and moves on to the password,
+//!   the next field. With no power action offered nothing follows the
+//!   field, and Tab and Shift+Tab stay the field's, as before the row.
+//!   Every power action confirms, with Cancel focused, so a Tab then Enter
+//!   (or Enter, Enter) from the field never powers anything off.
 //! - **On the row**, Tab and Shift+Tab walk the buttons and back to the
 //!   field; Enter and Space activate ([`Control::space`]: the app keeps a
 //!   Space typed there out of the field); Escape goes back to the field.
@@ -86,8 +89,8 @@ pub struct Control {
     busy: [bool; 3],
     hover: Option<PowerHit>,
     pressed: Option<PowerHit>,
-    /// Tab is the field's: it has text, and Tab submits it, so "name or
-    /// password, Tab, Enter" keeps logging in.
+    /// Tab is the field's: a typed username, which Tab enters (moving on to
+    /// the password).
     field_tab: bool,
 }
 
@@ -181,8 +184,8 @@ impl Control {
         true
     }
 
-    /// Whether the field takes Tab itself (it has text, which Tab
-    /// submits). Shift+Tab still reaches the row from the field.
+    /// Whether the field takes Tab itself (a typed username, which Tab
+    /// enters). Shift+Tab still reaches the row from the field.
     pub fn set_field_tab(&mut self, field_tab: bool) {
         self.field_tab = field_tab;
     }
@@ -191,7 +194,7 @@ impl Control {
     pub fn key(&mut self, action: KeyAction, now: u32) -> Route {
         if !self.has_focus() {
             return match action {
-                // Text in the field: Tab is its submit, never the row.
+                // A typed username: Tab enters it, moving on to the password.
                 KeyAction::Next if self.field_tab => Route::Field,
                 KeyAction::Next | KeyAction::Previous if self.offers_any() => {
                     let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));

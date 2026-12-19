@@ -220,13 +220,19 @@ fn a_command_offers_its_action_whatever_logind_says() {
 }
 
 #[test]
-fn suspend_is_called_at_once_without_interaction() {
+fn suspend_is_called_only_from_its_confirm_without_interaction() {
     let Some(logind) = FakeLogind::start(Script::all("yes")) else {
         return;
     };
     let mut power = power_on(&logind.path(), Commands::default());
     pump(&mut power, "offered everything", |p| p.can() == ALL);
-    keys(&mut power, &[Next, Submit], 0);
+    // Tab, Enter opens the confirm on Cancel; Enter there closes it.
+    keys(&mut power, &[Next, Submit, Submit], 0);
+    settle(&mut power);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    // Enter, Tab to the action, Enter past the guard.
+    keys(&mut power, &[Submit, Next], 1000);
+    keys(&mut power, &[Submit], 1000 + CONFIRM_GUARD_MS);
     seen(&mut power, &logind, "Suspend", |calls| {
         calls.iter().any(|c| c.member == "Suspend")
     });
@@ -314,12 +320,14 @@ fn a_refusal_is_said_in_plain_words() {
         };
         let mut power = power_on(&logind.path(), Commands::default());
         pump(&mut power, "offered everything", |p| p.can() == ALL);
-        keys(&mut power, &[Next, Submit], 0);
+        keys(&mut power, &[Next, Submit, Next], 0);
+        keys(&mut power, &[Submit], CONFIRM_GUARD_MS);
         pump(&mut power, "said the refusal", |p| p.refused().is_some());
         assert_eq!(power.refused(), Some(said));
         assert_eq!(logind.actions(), [acted("Suspend")]);
-        // The next press takes it away.
-        keys(&mut power, &[Submit], 100);
+        // The next confirmed press takes it away.
+        keys(&mut power, &[Submit, Next], 1000);
+        keys(&mut power, &[Submit], 1000 + CONFIRM_GUARD_MS);
         assert_eq!(power.refused(), None);
     }
 }
@@ -335,11 +343,18 @@ fn a_call_never_answered_frees_its_button_after_a_while() {
     };
     let mut power = power_on(&logind.path(), Commands::default());
     pump(&mut power, "offered everything", |p| p.can() == ALL);
-    keys(&mut power, &[Next, Submit], 0);
+    keys(&mut power, &[Next, Submit, Next], 0);
+    keys(&mut power, &[Submit], CONFIRM_GUARD_MS);
     seen(&mut power, &logind, "Suspend", |calls| {
         calls.iter().any(|c| c.member == "Suspend")
     });
-    keys(&mut power, &[Submit, Submit], 10);
+    // Pressed again while the call is out: the button is busy.
+    keys(&mut power, &[Submit, Submit], 1000);
+    assert_eq!(
+        power.control().widget().armed(),
+        None,
+        "busy takes no press"
+    );
     settle(&mut power);
     assert_eq!(logind.actions().len(), 1, "busy while it is out");
     assert_eq!(
@@ -348,7 +363,8 @@ fn a_call_never_answered_frees_its_button_after_a_while() {
         "a press while it is out says nothing"
     );
     std::thread::sleep(FLIGHT_TTL);
-    keys(&mut power, &[Submit], 20);
+    keys(&mut power, &[Submit, Next], 3000);
+    keys(&mut power, &[Submit], 3000 + CONFIRM_GUARD_MS);
     seen(&mut power, &logind, "Suspend again", |calls| {
         calls.iter().filter(|c| c.member == "Suspend").count() == 2
     });
@@ -371,7 +387,8 @@ fn a_command_runs_instead_of_logind_and_its_failure_is_said() {
         .with(PowerAction::ShutDown, &["/nonexistent/poweroff"]);
     let mut power = power_on(&logind.path(), commands);
     pump(&mut power, "offered everything", |p| p.can() == ALL);
-    keys(&mut power, &[Next, Submit], 0);
+    keys(&mut power, &[Next, Submit, Next], 0);
+    keys(&mut power, &[Submit], CONFIRM_GUARD_MS);
     pump(&mut power, "ran the suspend command", |_| ran.exists());
     pump(&mut power, "reaped it", |p| {
         !p.control().busy(PowerAction::Suspend)
@@ -403,7 +420,8 @@ fn a_command_that_never_ends_is_killed_and_its_button_freed() {
         &["/bin/sh", "-c", "echo $$ > \"$0\"; exec sleep 600", pid_arg],
     );
     let mut power = power_on(&dir.path().join("no-bus"), commands);
-    keys(&mut power, &[Next, Submit], 0);
+    keys(&mut power, &[Next, Submit, Next], 0);
+    keys(&mut power, &[Submit], CONFIRM_GUARD_MS);
     assert!(power.control().busy(PowerAction::Suspend));
     let wake = power
         .next_wake(Instant::now(), 0)

@@ -1,5 +1,5 @@
-//! The power row's state, from the outcomes: Suspend acts at once,
-//! Restart and Shut down arm a confirm with Cancel focused, the action
+//! The power row's state, from the outcomes: Suspend, Restart and Shut
+//! down each arm a confirm with Cancel focused, the action
 //! goes through once and never inside the guard, Cancel, Escape, a Tab
 //! out and the revert close it with nothing done, an action not offered
 //! does nothing, and nothing is ever performed on the widget's own.
@@ -37,24 +37,21 @@ fn armed(action: PowerAction) -> PowerActions {
     p
 }
 
-// Outcome 1: Suspend acts at once.
+// Outcome 1: every action arms the confirm, Cancel focused; Suspend too.
 
 #[test]
-fn suspend_is_performed_at_once_with_no_confirm() {
+fn suspend_needs_a_confirm_like_the_others() {
     let mut p = row();
     assert_eq!(
         p.press(PowerAction::Suspend, T0),
-        PowerOutcome::Perform(PowerAction::Suspend)
+        PowerOutcome::Armed(PowerAction::Suspend)
     );
-    assert_eq!(p.armed(), None);
-    assert_eq!(p.next_wake(T0), None, "nothing left to wake for");
+    assert_eq!(p.confirm_focus(), Some(ConfirmFocus::Cancel));
 }
 
-// Outcome 2: Restart and Shut down arm the confirm, Cancel focused.
-
 #[test]
-fn restart_and_shut_down_arm_a_confirm_with_cancel_focused_and_perform_nothing() {
-    for action in [PowerAction::Restart, PowerAction::ShutDown] {
+fn each_action_arms_a_confirm_with_cancel_focused_and_performs_nothing() {
+    for action in PowerAction::ALL {
         let p = armed(action);
         assert_eq!(p.armed(), Some(action));
         assert_eq!(p.confirm_focus(), Some(ConfirmFocus::Cancel));
@@ -64,6 +61,7 @@ fn restart_and_shut_down_arm_a_confirm_with_cancel_focused_and_perform_nothing()
 
 #[test]
 fn the_confirm_asks_in_the_words_the_lab_uses() {
+    assert_eq!(PowerAction::Suspend.question(), "Suspend now?");
     assert_eq!(PowerAction::Restart.question(), "Restart now?");
     assert_eq!(PowerAction::ShutDown.question(), "Shut down now?");
     let labels = PowerAction::ALL.map(PowerAction::label);

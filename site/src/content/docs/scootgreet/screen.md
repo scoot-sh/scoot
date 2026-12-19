@@ -81,8 +81,10 @@ switch back.
 - **Escape** goes back to the username. Use it to log in as someone other
   than the person shown. Shift+Tab does the same when the screen has no
   power buttons; with them, it moves to the buttons.
-- **Tab** with something typed enters it, as Enter does. Otherwise it does
-  nothing: it never leaves the field.
+- **Tab** on a typed username enters it, as Enter does. Anywhere else it
+  moves to the power buttons, and stays in the field when there are none:
+  it never sends a password. It moves the same while a login is being
+  checked or waits for a finger.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
@@ -172,13 +174,14 @@ logind says no. It is on when logind says yes, or yes after a password:
 the login screen cannot ask for that password, so if logind then wants one,
 the screen says "Can't shut down from the login screen on this system."
 A button with a command of its own is always on. Restart and Shut down ask
-"Restart now?" first, with Cancel selected. Suspend acts at once.
+Each asks first, "Suspend now?", "Restart now?" or "Shut down now?", with
+Cancel selected, so a Tab then Enter typed from habit only opens the
+question, and a second Enter closes it.
 
-Shift+Tab moves from the field to the buttons, and so does Tab when the
-field is empty; Tab with something typed enters it, so typing your
-password, Tab, Enter still logs you in. On a button, Enter or Space
-presses it, Escape goes back, and any other key goes back to the field
-with what you typed. If logind refuses,
+Tab moves from the field to Suspend, Restart, Shut down and back to the
+field; Shift+Tab goes the other way. On a button, Enter or Space presses
+it, Escape goes back, and any other key goes back to the field with what
+you typed. If logind refuses,
 the screen says why under the buttons, for example "Can't shut down right
 now. Another session is blocking it."
 

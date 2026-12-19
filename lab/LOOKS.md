@@ -537,8 +537,8 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
 - **Session.** A quiet "scoot ▾" chip under the field, only when more than
   one session is installed; it opens a popup in the bar-popup language.
 - **Power.** The kit's power row: Suspend, Restart and Shut down as 40 px
-  frosted circles. Suspend acts at once; Restart and Shut down swap the row
-  for "Shut down now?" [Cancel] [Shut down] (40 px text buttons), Cancel
+  frosted circles. Each swaps the row for its confirm, "Shut down now?"
+  [Cancel] [Shut down] (40 px text buttons), Suspend's too, Cancel
   focused, no countdown, reverting after 10 s without input. The action
   ignores an activation in its first 400 ms. While open, the confirm takes
   every key but Tab; focus leaving it closes it, and when it closes with

@@ -216,11 +216,12 @@ describe("what each scenario shows", () => {
     expect(v.layout?.name).toBe("English (US)")
   })
 
-  it("says Restart, not Reboot, and confirms only Restart and Shut down", () => {
+  it("says Restart, not Reboot, and confirms Suspend, Restart and Shut down", () => {
     expect(POWER_LABEL).toEqual({ suspend: "Suspend", restart: "Restart", poweroff: "Shut down" })
-    expect(CONFIRM_TEXT).toEqual({ restart: "Restart now?", poweroff: "Shut down now?" })
+    expect(CONFIRM_TEXT).toEqual({ suspend: "Suspend now?", restart: "Restart now?", poweroff: "Shut down now?" })
     const s = defaultGreet()
-    expect(applyGreetOptions(s, { confirm: "suspend" }).ok).toBe(false)
+    expect(applyGreetOptions(s, { confirm: "suspend" })).toEqual({ ok: true })
+    expect(greetView(s).confirm).toBe("suspend")
     expect(applyGreetOptions(s, { confirm: "reboot" }).ok).toBe(false)
     expect(applyGreetOptions(s, { confirm: "restart" })).toEqual({ ok: true })
     expect(greetView(s).confirm).toBe("restart")
@@ -478,7 +479,7 @@ describe("setGreeter's checks", () => {
     expect(d.variants.filter((v) => v.default).map((v) => v.name)).toEqual(["editorial"])
     expect(d.scenarios).toEqual([...GREET_SCENARIOS])
     expect(d.fieldStates).toEqual([...FIELD_STATES])
-    expect(d.confirms).toEqual(["restart", "poweroff"])
+    expect(d.confirms).toEqual(["suspend", "restart", "poweroff"])
     expect(d.bounds).toEqual({ messages: GREET_MAX_MESSAGES, messageBytes: BOUNDS.greeterMessage.maxBytes, nameBytes: BOUNDS.name.maxBytes })
   })
 })

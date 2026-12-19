@@ -196,7 +196,7 @@ impl Power {
     }
 
     /// A key; `Route::Field` gives it to the login. `field_tab`: the
-    /// field takes Tab itself (it has text, which Tab submits).
+    /// field takes Tab itself (a typed username, which Tab enters).
     pub fn key(&mut self, action: KeyAction, now: Instant, now_ms: u32, field_tab: bool) -> Route {
         self.sync_busy(now);
         let before = self.has_focus();

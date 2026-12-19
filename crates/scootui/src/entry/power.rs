@@ -1,10 +1,11 @@
 //! The greeter's power row, as state: the lab auth kit's `PowerActions`
 //! (`lab/src/scene/auth/PowerActions.vue`).
 //!
-//! - **Suspend** acts at once: it is harmless and instantly reversible.
-//! - **Restart** and **Shut down** arm an inline confirm in place of the
-//!   row ("Restart now?", a bare Cancel holding keyboard focus, the tinted
-//!   action). The action goes through only on its own button, and only
+//! - **Suspend**, **Restart** and **Shut down** each arm an inline confirm
+//!   in place of the row ("Restart now?", a bare Cancel holding keyboard
+//!   focus, the tinted action). Suspend confirms too: on a login screen
+//!   focus reaches the row by Tab from the field, so a Tab then Enter from
+//!   habit must land on a Cancel, never on an action. The action goes through only on its own button, and only
 //!   [`CONFIRM_GUARD_MS`] after arming: the second half of a double click
 //!   or a double Enter is ignored.
 //! - Cancel, Escape, a Tab out of the confirm, and
@@ -73,7 +74,7 @@ impl PowerAction {
         }
     }
 
-    /// The confirm's question. Suspend never asks one.
+    /// The confirm's question.
     pub fn question(self) -> &'static str {
         match self {
             Self::Suspend => "Suspend now?",
@@ -89,11 +90,6 @@ impl PowerAction {
             Self::Restart => AuthIcon::Restart,
             Self::ShutDown => AuthIcon::ShutDown,
         }
-    }
-
-    /// Whether the action arms a confirm rather than acting at once.
-    pub fn confirms(self) -> bool {
-        self != Self::Suspend
     }
 
     /// Its place in [`Self::ALL`].
@@ -230,8 +226,7 @@ impl PowerActions {
     }
 
     /// `action`'s row button was activated (a click, or Enter or Space on
-    /// its stop) at `now`. Suspend is performed at once; Restart and Shut
-    /// down arm their confirm. Ignored for an action not offered, and while
+    /// its stop) at `now`: it arms its confirm. Ignored for an action not offered, and while
     /// a confirm is open (the row is not shown).
     pub fn press(&mut self, action: PowerAction, now: u32) -> PowerOutcome {
         if let Some(over) = self.expire(now) {
@@ -239,9 +234,6 @@ impl PowerActions {
         }
         if self.armed.is_some() || !self.allows(action) {
             return PowerOutcome::Ignored;
-        }
-        if !action.confirms() {
-            return PowerOutcome::Perform(action);
         }
         self.armed = Some(Armed {
             action,

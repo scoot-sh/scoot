@@ -59,8 +59,8 @@ export type GreetUserMode = (typeof GREET_USER_MODES)[number]
 
 export const GREET_POWER = ["suspend", "restart", "poweroff"] as const
 export type GreetPower = (typeof GREET_POWER)[number]
-/** The two actions that confirm; Suspend never does (harmless, instantly reversible). */
-export const GREET_CONFIRMS = ["restart", "poweroff"] as const
+/** The actions that confirm: all three. On a login screen focus reaches the row by Tab from the field, so a Tab then Enter from habit must land on a Cancel, never on an action. */
+export const GREET_CONFIRMS = ["suspend", "restart", "poweroff"] as const
 export type GreetConfirm = (typeof GREET_CONFIRMS)[number]
 /** Button labels, tooltips and focus labels (brief §4: "Restart", never "Reboot"). */
 export const POWER_LABEL: Record<GreetPower, string> = { suspend: "Suspend", restart: "Restart", poweroff: "Shut down" }
@@ -71,12 +71,12 @@ export const POWER_REFUSED: Record<GreetPower, string> = {
   poweroff: "Can't shut down right now. Another session is blocking it.",
 }
 /** The inline confirm's question. */
-export const CONFIRM_TEXT: Record<GreetConfirm, string> = { restart: "Restart now?", poweroff: "Shut down now?" }
+export const CONFIRM_TEXT: Record<GreetConfirm, string> = { suspend: "Suspend now?", restart: "Restart now?", poweroff: "Shut down now?" }
 
 /** The greeter's confirm as the kit's PowerActions arms it ("poweroff" is the kit's "shutdown"). */
-export const armedOf = (c: GreetConfirm | null): Exclude<PowerAction, "suspend"> | null => (c === "poweroff" ? "shutdown" : c)
+export const armedOf = (c: GreetConfirm | null): PowerAction | null => (c === "poweroff" ? "shutdown" : c)
 /** The kit's armed action as the greeter's confirm. */
-export const confirmOf = (a: Exclude<PowerAction, "suspend"> | null): GreetConfirm | null => (a === "shutdown" ? "poweroff" : a)
+export const confirmOf = (a: PowerAction | null): GreetConfirm | null => (a === "shutdown" ? "poweroff" : a)
 
 export interface GreetUser {
   /** The login name. */
@@ -491,7 +491,7 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
   if (o.sessionOpen !== undefined && typeof o.sessionOpen !== "boolean") return { ok: false, error: "sessionOpen must be true or false" }
   if (o.session !== undefined && !isIndex(o.session, GREET_SAMPLE.sessions.length)) return { ok: false, error: `session: a whole number 0 to ${GREET_SAMPLE.sessions.length - 1}` }
   if (o.confirm !== undefined && o.confirm !== null && !has(GREET_CONFIRMS, o.confirm))
-    return { ok: false, error: `confirm: ${GREET_CONFIRMS.join(", ")} or null (Suspend has no confirm)` }
+    return { ok: false, error: `confirm: ${GREET_CONFIRMS.join(", ")} or null` }
   if (o.refused !== undefined && o.refused !== null && !has(GREET_POWER, o.refused)) return { ok: false, error: `refused: ${GREET_POWER.join(", ")} or null` }
   if (o.lockoutSeconds !== undefined && !isIndex(o.lockoutSeconds, 86401)) return { ok: false, error: "lockoutSeconds: a whole number 0 to 86400" }
   if (

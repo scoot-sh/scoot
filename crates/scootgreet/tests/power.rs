@@ -12,6 +12,7 @@ mod support {
     pub mod desk;
     pub mod fake_greetd;
     pub mod fake_logind;
+    pub mod power;
 }
 
 use std::path::PathBuf;
@@ -19,54 +20,14 @@ use std::time::Duration;
 
 use support::desk::{Desk, Options};
 use support::fake_greetd::Pam;
-use support::fake_logind::{Call, FakeLogind, Reply, Script};
-
-/// The login screen up, with logind on its own bus answering `script`.
-fn start(
-    tag: &str,
-    scripts: &[(&str, Vec<Pam>)],
-    config: &str,
-    logind: &FakeLogind,
-) -> Option<Desk> {
-    let address = logind.address();
-    let env = [("DBUS_SYSTEM_BUS_ADDRESS", address.as_str())];
-    Desk::start(
-        tag,
-        scripts,
-        &Options {
-            config,
-            env: &env,
-            ..Options::default()
-        },
-    )
-}
-
-fn acted(member: &str) -> Call {
-    Call {
-        member: member.to_owned(),
-        signature: "b".to_owned(),
-        interactive: Some(false),
-    }
-}
-
-/// Waits until the screen has asked all three `Can*` and drawn what they
-/// said.
-fn asked(desk: &Desk, logind: &FakeLogind) {
-    logind.wait_for("the three asks", |calls| {
-        calls
-            .iter()
-            .filter(|call| call.member.starts_with("Can"))
-            .count()
-            >= 3
-    });
-    desk.settled(1);
-}
-
-/// Long enough for the confirm's guard (400 ms) to pass.
-const PAST_GUARD: Duration = Duration::from_millis(600);
+use support::fake_logind::{FakeLogind, Reply, Script};
+use support::power::{
+    CONFIRM_ACTION, PASSWORD, PAST_GUARD, acted, answers, asked, buttons, corner, now, password,
+    start,
+};
 
 /// A login held by PAM (a fingerprint reader waiting for a finger) does not
-/// hold the buttons: Suspend acts at once, and Restart from its confirm.
+/// hold the buttons: Suspend and Restart each from their confirm.
 #[test]
 fn the_buttons_work_while_greetd_holds_the_login() {
     let Some(logind) = FakeLogind::start(Script::all("yes")) else {
@@ -81,15 +42,20 @@ fn the_buttons_work_while_greetd_holds_the_login() {
     desk.greetd
         .wait_for("the held login", |greetd| greetd.creates() == 1);
 
-    // Tab to Suspend, Enter: called at once.
+    // Tab to Suspend, Enter opens its confirm on Cancel; Tab to the action,
+    // past the guard, Enter.
+    desk.key("Tab");
+    desk.key("Return");
+    desk.settled(1);
+    assert!(logind.actions().is_empty(), "the confirm acts on nothing");
+    std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
     desk.key("Return");
     logind.wait_for("Suspend", |calls| {
         calls.iter().any(|c| c.member == "Suspend")
     });
 
-    // Tab to Restart, Enter opens its confirm on Cancel; Tab to the action,
-    // past the guard, Enter.
+    // Focus is back on Suspend: Tab to Restart, and the same.
     desk.key("Tab");
     desk.key("Return");
     desk.settled(1);
@@ -150,11 +116,11 @@ fn a_cancelled_confirm_calls_nothing() {
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
-/// What a click does: Suspend at once; Restart's confirm opened by a click
-/// and closed by a click away calls nothing, and a click on its action
-/// past the guard restarts.
+/// What a click does: it opens the button's confirm (Suspend's too), a
+/// click on the confirm's action past the guard acts, and a click away
+/// closes it with nothing done.
 #[test]
-fn a_click_suspends_and_a_click_away_closes_the_confirm() {
+fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     let Some(logind) = FakeLogind::start(Script::all("challenge")) else {
         return;
     };
@@ -163,11 +129,16 @@ fn a_click_suspends_and_a_click_away_closes_the_confirm() {
     };
     asked(&desk, &logind);
     let (suspend, restart) = buttons();
+    let row = now(&desk);
     desk.click(suspend.0, suspend.1);
+    assert_ne!(now(&desk), row, "the click opened Suspend's confirm");
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    std::thread::sleep(PAST_GUARD);
+    desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
     logind.wait_for("Suspend", |calls| {
         calls.iter().any(|c| c.member == "Suspend")
     });
-    let row = corner(&desk.settled(1), (1280, 800));
+    let row = now(&desk);
     desk.click(restart.0, restart.1);
     let opened = desk.settled(1);
     assert_ne!(
@@ -196,11 +167,6 @@ fn a_click_suspends_and_a_click_away_closes_the_confirm() {
     assert_eq!(logind.actions(), [acted("Suspend"), acted("Reboot")]);
 }
 
-/// The middle of the confirm's action button ("Restart") on a 1280×800
-/// output at scale 1: the capsule's right end 24 px in, the button 4 px
-/// inside it and about 84 px wide.
-const CONFIRM_ACTION: (u32, u32) = (1280 - 24 - 46, 800 - 24 - 20);
-
 /// With the text column on the right, the row is in the bottom-left corner,
 /// as the lab has it.
 #[test]
@@ -222,22 +188,18 @@ fn the_row_moves_left_when_the_text_is_on_the_right() {
     desk.click(suspend.0, suspend.1);
     desk.settled(1);
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
-    // Suspend, the first button, 24 px in from the left.
+    // Suspend, the first button, 24 px in from the left: its confirm opens
+    // on Cancel; Tab to the action, past the guard, Enter.
     desk.click(24 + 20, suspend.1);
+    desk.settled(1);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Return");
     logind.wait_for("Suspend", |calls| {
         calls.iter().any(|c| c.member == "Suspend")
     });
     assert_eq!(logind.actions(), [acted("Suspend")]);
-}
-
-/// Where Suspend and Restart sit on a 1280×800 output at scale 1: the row's
-/// bottom-right corner 24 px in, three 40 px buttons 12 px apart.
-fn buttons() -> ((u32, u32), (u32, u32)) {
-    let y = 800 - 24 - 20;
-    let shut_down = 1280 - 24 - 20;
-    let restart = shut_down - 52;
-    let suspend = restart - 52;
-    ((suspend, y), (restart, y))
 }
 
 /// What logind does not offer is not offered: with nothing offered, Tab is
@@ -284,8 +246,12 @@ fn a_configured_command_runs_instead_of_logind() {
         return;
     };
     asked(&desk, &logind);
-    // Only Suspend is on: Shift+Tab lands there.
+    // Only Suspend is on: Shift+Tab lands there, Enter opens its confirm,
+    // Tab to the action, past the guard, Enter.
     desk.key("shift+Tab");
+    desk.key("Return");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
     desk.key("Return");
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while !std::fs::read_to_string(&ran).is_ok_and(|said| said.ends_with('\n')) {
@@ -360,56 +326,10 @@ fn typing_on_a_power_button_types_into_the_field() {
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
-/// Name, Tab, password, Tab, Enter: Tab with the password typed submits
-/// it, as on the name; the Enter after it lands nowhere. Nothing is asked
-/// of logind.
-#[test]
-fn name_tab_password_tab_enter_logs_in_and_calls_nothing() {
-    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
-        return;
-    };
-    let Some(mut desk) = start("power-tab-tab", &[("alice", password())], "", &logind) else {
-        return;
-    };
-    asked(&desk, &logind);
-    desk.type_text("alice");
-    desk.key("Tab");
-    desk.greetd
-        .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
-    desk.type_text(PASSWORD);
-    desk.key("Tab");
-    desk.key("Return");
-    desk.assert_logged_in("alice");
-    quiet(&desk);
-    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
-    assert_eq!(answers(&desk), [PASSWORD]);
-}
-
-/// Name, Enter, password, Tab, Enter: the same, with Enter on the name.
-#[test]
-fn name_enter_password_tab_enter_logs_in_and_calls_nothing() {
-    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
-        return;
-    };
-    let Some(mut desk) = start("power-enter-tab", &[("alice", password())], "", &logind) else {
-        return;
-    };
-    asked(&desk, &logind);
-    desk.sign_in_as("alice");
-    desk.settled(1);
-    desk.type_text(PASSWORD);
-    desk.key("Tab");
-    desk.key("Return");
-    desk.assert_logged_in("alice");
-    quiet(&desk);
-    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
-    assert_eq!(answers(&desk), [PASSWORD]);
-}
-
 /// Space on a focused power button presses it, as Enter does: it opens
-/// Shut down's confirm, it suspends from Suspend, and it never reaches
-/// the field, so the password sent afterwards is exactly what was typed.
+/// Shut down's and Suspend's confirms, presses the confirm's action, and
+/// never reaches the field, so the password sent afterwards is exactly
+/// what was typed.
 #[test]
 fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     let Some(logind) = FakeLogind::start(Script::all("yes")) else {
@@ -433,7 +353,13 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     );
     desk.key("Escape");
     desk.key("Escape");
-    // From the empty field Tab reaches Suspend; Space presses it.
+    // Tab reaches Suspend; Space opens its confirm, and on its action,
+    // past the guard, suspends.
+    desk.key("Tab");
+    desk.key("space");
+    desk.settled(1);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
     desk.key("space");
     logind.wait_for("Suspend", |calls| {
@@ -447,144 +373,9 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     assert_eq!(answers(&desk), [PASSWORD]);
 }
 
-/// Where the sweep starts: an empty field at each step greetd can ask.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Step {
-    Username,
-    Password,
-    /// A second, visible prompt (a one-time code).
-    Code,
-}
-
-const CODE: &str = "424242";
-
-fn two_prompts() -> Vec<Pam> {
-    vec![
-        Pam::Secret("Password: ", PASSWORD),
-        Pam::Visible("Code: ", CODE),
-    ]
-}
-
-/// Every key a login is typed with, from the field with text in it and
-/// empty, then Enter, at `step`: only Tab from an empty field reaches a
-/// button (Suspend, which Enter then presses). Shift+Tab lands on Shut
-/// down, whose Enter only opens its confirm. Nothing else calls logind.
-fn sweep(step: Step, text: bool) {
-    let typed = match step {
-        Step::Username => "alice",
-        Step::Password => PASSWORD,
-        Step::Code => CODE,
-    };
-    {
-        for key in ["Tab", "shift+Tab", "space", "Return", "Escape"] {
-            let case = format!(
-                "{step:?}, {}, {key}, Return",
-                if text { "typed" } else { "empty" }
-            );
-            let Some(logind) = FakeLogind::start(Script::all("yes")) else {
-                return;
-            };
-            let tag = format!("power-sweep-{step:?}-{text}-{key}").to_lowercase();
-            let Some(desk) = start(&tag, &[("alice", two_prompts())], "", &logind) else {
-                return;
-            };
-            asked(&desk, &logind);
-            if step != Step::Username {
-                desk.sign_in_as("alice");
-                desk.settled(1);
-            }
-            if step == Step::Code {
-                desk.type_text(PASSWORD);
-                desk.key("Return");
-                desk.greetd.wait_for("the code prompt", |greetd| {
-                    greetd.responses().len() == greetd.requests().len()
-                        && greetd
-                            .request_types()
-                            .iter()
-                            .any(|t| t == "post_auth_message_response")
-                });
-                desk.settled(1);
-            }
-            if text {
-                desk.type_text(typed);
-            }
-            desk.key(key);
-            desk.settled(1);
-            desk.key("Return");
-            if !text && key == "Tab" {
-                logind.wait_for("Suspend", |calls| {
-                    calls.iter().any(|c| c.member == "Suspend")
-                });
-                quiet(&desk);
-                assert_eq!(logind.actions(), [acted("Suspend")], "{case}");
-            } else {
-                quiet(&desk);
-                assert!(
-                    logind.actions().is_empty(),
-                    "{case}: {:?}",
-                    logind.actions()
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn each_key_from_a_typed_username_then_enter_calls_nothing() {
-    sweep(Step::Username, true);
-}
-
-#[test]
-fn each_key_from_an_empty_username_then_enter_suspends_only_by_tab() {
-    sweep(Step::Username, false);
-}
-
-#[test]
-fn each_key_from_a_typed_password_then_enter_calls_nothing() {
-    sweep(Step::Password, true);
-}
-
-#[test]
-fn each_key_from_an_empty_password_then_enter_suspends_only_by_tab() {
-    sweep(Step::Password, false);
-}
-
-#[test]
-fn each_key_from_a_typed_code_then_enter_calls_nothing() {
-    sweep(Step::Code, true);
-}
-
-#[test]
-fn each_key_from_an_empty_code_then_enter_suspends_only_by_tab() {
-    sweep(Step::Code, false);
-}
-
-/// Long enough after the last key for any call it made to reach the
-/// stand-in.
-fn quiet(desk: &Desk) {
-    desk.settled(1);
-    std::thread::sleep(Duration::from_millis(300));
-}
-
-/// The answers greetd was sent, in order.
-fn answers(desk: &Desk) -> Vec<String> {
-    desk.greetd
-        .requests()
-        .iter()
-        .filter(|r| r["type"] == "post_auth_message_response")
-        .map(|r| r["response"].as_str().unwrap_or("").to_owned())
-        .collect()
-}
-
-const PASSWORD: &str = "correct-horse";
-
-fn password() -> Vec<Pam> {
-    vec![Pam::Secret("Password: ", PASSWORD)]
-}
-
 /// Each state of the row looks different, in the corner and only there:
-/// offered, a ring on Suspend, Restart's confirm, a refusal said, and one
-/// action not offered. `SCOOTGREET_SHOTS=DIR` keeps each picture (at
+/// offered, a ring on Restart, Restart's confirm, Suspend's confirm, a
+/// refusal said, and one action not offered. `SCOOTGREET_SHOTS=DIR` keeps each picture (at
 /// 1920×1080, in the look `SCOOTGREET_SHOTS_LOOK` names), for review beside
 /// the lab's.
 #[test]
@@ -658,26 +449,12 @@ fn each_state_of_the_row_is_drawn() {
     desk.key("Escape");
     desk.key("shift+Tab");
     desk.key("Return");
+    take("confirm-suspend");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Return");
     logind.wait_for("Suspend", |calls| {
         calls.iter().any(|c| c.member == "Suspend")
     });
     take("refused");
-}
-
-/// The bottom-right quarter of a screenshot: where the row is.
-fn corner(png: &[u8], size: (u32, u32)) -> Vec<u8> {
-    let decoder = png::Decoder::new(std::io::Cursor::new(png));
-    let mut reader = decoder.read_info().expect("a screenshot");
-    let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
-    let info = reader.next_frame(&mut pixels).expect("its pixels");
-    let bpp = info.line_size / info.width as usize;
-    let (w, h) = (size.0 as usize, size.1 as usize);
-    let mut out = Vec::new();
-    for row in h * 3 / 4..h.min(info.height as usize) {
-        let start = row * info.line_size + w / 2 * bpp;
-        out.extend_from_slice(
-            &pixels[start..row * info.line_size + w.min(info.width as usize) * bpp],
-        );
-    }
-    out
 }
