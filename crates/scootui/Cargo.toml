@@ -97,6 +97,9 @@ scoot-rt.workspace = true
 # links scootui, so no new package enters the tree.
 scoot-look.workspace = true
 scootbg-mem.workspace = true
+# The desktop entry parser the icon themes' `index.theme` files are read
+# with: the workspace's own std-plus-rustix crate.
+scoot-xdg.workspace = true
 ab_glyph = "0.2"
 # The faces of a font collection (`.ttc`: NixOS's `Inter.ttc`), read at
 # load for their family, weight and slant. Already in the tree under

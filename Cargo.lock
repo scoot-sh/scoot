@@ -1056,6 +1056,14 @@ name = "scoot-version"
 version = "0.8.1"
 
 [[package]]
+name = "scoot-xdg"
+version = "0.8.1"
+dependencies = [
+ "rustix 1.1.6",
+ "tempfile",
+]
+
+[[package]]
 name = "scootbar"
 version = "0.8.1"
 dependencies = [
@@ -1136,6 +1144,7 @@ dependencies = [
  "png",
  "rustix 1.1.6",
  "scoot-rt",
+ "scoot-xdg",
  "scootui",
  "serde",
  "serde_json",
@@ -1159,6 +1168,7 @@ dependencies = [
  "scoot-ipc",
  "scoot-look",
  "scoot-rt",
+ "scoot-xdg",
  "scootbg-mem",
  "scootui",
  "serde",
@@ -1224,6 +1234,7 @@ dependencies = [
  "scoot-ipc",
  "scoot-look",
  "scoot-rt",
+ "scoot-xdg",
  "scootbg-mem",
  "serde",
  "serde_json",

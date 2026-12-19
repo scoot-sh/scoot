@@ -9,6 +9,9 @@ publish = false
 
 [dependencies]
 scoot-rt.workspace = true
+# The desktop entry parser, localized names and `TryExec` the session list
+# reads `wayland-sessions` with: the launcher's, shared.
+scoot-xdg.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The lock screen's design and parts (`auth-screen`), with `SecretBuf` in

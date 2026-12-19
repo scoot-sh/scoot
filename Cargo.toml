@@ -21,6 +21,7 @@ scoot-ipc = { path = "crates/scoot-ipc" }
 scoot-look = { path = "crates/scoot-look" }
 scoot-rt = { path = "crates/scoot-rt" }
 scoot-version = { path = "crates/scoot-version" }
+scoot-xdg = { path = "crates/scoot-xdg" }
 scootui = { path = "crates/scootui" }
 scootctl = { path = "crates/scootctl" }
 scootbg-mem = { path = "crates/scootbg-mem" }

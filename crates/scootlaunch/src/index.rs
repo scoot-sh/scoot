@@ -13,7 +13,7 @@ pub mod dirs;
 pub mod exec;
 pub mod filter;
 pub mod locale;
-pub use scootui::desktop_entry as parse;
+pub use scoot_xdg::desktop_entry as parse;
 
 #[cfg(test)]
 mod tests;

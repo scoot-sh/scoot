@@ -5,10 +5,10 @@
 //! directory holding `wayland-sessions/NAME.desktop` winning.
 //!
 //! Only the `[Desktop Entry]` group's `Exec`, `DesktopNames` and `Hidden`
-//! are read, with the file and its lines bounded. The full desktop-entry
-//! parser lives in scootlaunch and moves to a shared crate when the
-//! graphical greeter lists sessions (`greet-users-sessions`); this reader is
-//! the subset a headless login needs.
+//! are read, with the file and its lines bounded: the subset a headless
+//! login needs. The login screen lists every session through the shared
+//! desktop-entry parser (`sessions`) and turns each into a command with
+//! [`command`], the same rules as here.
 //!
 //! **`cmd` is the whole `Exec` string, not its words.** greetd joins `cmd`
 //! with spaces and runs `exec <joined>` under `/bin/sh -c`
@@ -38,7 +38,7 @@ const DEFAULT_DATA_DIRS: [&str; 2] = ["/usr/local/share", "/usr/share"];
 
 /// A session file larger than this is refused. Real ones are a few hundred
 /// bytes.
-const MAX_FILE: u64 = 64 * 1024;
+pub const MAX_FILE: u64 = 64 * 1024;
 
 /// What `start_session` gets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,46 +101,6 @@ pub fn find(name: &str, data_dirs: Option<&OsStr>) -> Result<Session, Error> {
     Err(Error::NotFound(searched))
 }
 
-/// The session the login screen starts: `wanted` when it can be used, else
-/// [`DEFAULT`], else the first by name that can. The note says why it is not
-/// the one that was wanted. An error is [`DEFAULT`]'s: no session is usable.
-pub fn choose(
-    wanted: Option<&str>,
-    data_dirs: Option<&OsStr>,
-) -> Result<(Session, Option<String>), Error> {
-    let note = match wanted.map(|name| (name, find(name, data_dirs))) {
-        None => None,
-        Some((_, Ok(session))) => return Ok((session, None)),
-        Some((name, Err(error))) => Some(format!("session \"{name}\": {error}")),
-    };
-    let missing = match find(DEFAULT, data_dirs) {
-        Ok(session) => return Ok((session, note)),
-        Err(error) => error,
-    };
-    installed(data_dirs)
-        .iter()
-        .find_map(|name| find(name, data_dirs).ok())
-        .map(|session| (session, note))
-        .ok_or(missing)
-}
-
-/// The names of the session files there are, sorted.
-fn installed(data_dirs: Option<&OsStr>) -> Vec<String> {
-    let mut names: Vec<String> = search_dirs(data_dirs)
-        .iter()
-        .filter_map(|dir| std::fs::read_dir(dir.join("wayland-sessions")).ok())
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            Some(name.strip_suffix(".desktop")?.to_owned())
-        })
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names
-}
-
 fn load(name: &str, path: PathBuf, file: File) -> Result<Session, Error> {
     let mut bytes = Vec::new();
     if let Err(error) = file.take(MAX_FILE + 1).read_to_end(&mut bytes) {
@@ -157,7 +117,7 @@ fn load(name: &str, path: PathBuf, file: File) -> Result<Session, Error> {
 
 /// The absolute directories of `$XDG_DATA_DIRS`, in order, or the default
 /// when it names none.
-fn search_dirs(data_dirs: Option<&OsStr>) -> Vec<PathBuf> {
+pub fn search_dirs(data_dirs: Option<&OsStr>) -> Vec<PathBuf> {
     let dirs: Vec<PathBuf> = data_dirs
         .map(|value| {
             std::env::split_paths(value)
@@ -231,6 +191,17 @@ pub fn parse(id: &str, bytes: &[u8]) -> Result<(Vec<String>, Vec<String>), &'sta
     if hidden == Some("true") {
         return Err("the entry is Hidden");
     }
+    command(id, exec, names)
+}
+
+/// `cmd` and `env` from an entry's raw `Exec` and `DesktopNames` values:
+/// what `--session` starts, and each session the login screen lists
+/// (`sessions`), read the same way.
+pub fn command(
+    id: &str,
+    exec: Option<&str>,
+    names: Option<&str>,
+) -> Result<(Vec<String>, Vec<String>), &'static str> {
     let exec = unescape(exec.ok_or("no Exec key")?)?;
     if exec.trim().is_empty() {
         return Err("an empty Exec");

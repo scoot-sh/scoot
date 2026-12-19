@@ -32,6 +32,7 @@ use wayland_protocols::xdg::shell::client::xdg_wm_base::XdgWmBase;
 use super::alive::Alive;
 use super::config::Config;
 use super::flow::{Broken, Field, Flow, Row, Wire};
+use super::people::People;
 use super::wallpaper::Wallpaper;
 use crate::greetd::answer_buf::AnswerBuf;
 use crate::greetd::frame::Request;
@@ -130,6 +131,8 @@ pub struct Ui {
     pub field: FieldDrive,
     /// The field's state, and since when.
     pub state: (PasswordFieldState, Instant),
+    /// Who is offered, and what is remembered.
+    pub people: People,
 }
 
 pub struct App {
@@ -504,8 +507,15 @@ impl App {
             row: RowShare::None,
         };
         let look = &ui.config.look;
+        // The picked person as the list shows them; anyone typed by what was
+        // typed.
+        let (name, avatar) = match ui.people.shown(&self.flow) {
+            Some((title, avatar)) => (title, avatar),
+            None => (self.flow.title(), &mut ui.avatar),
+        };
         let mut stage = Stage {
             flow: &self.flow,
+            name,
             view,
             card_global,
             size: Size::Fitted(ui.config.text_scale),
@@ -514,7 +524,7 @@ impl App {
             wallpaper: &ui.wallpaper,
             clock: &ui.clock,
             row: &ui.row,
-            avatar: &mut ui.avatar,
+            avatar,
             field: &mut ui.field,
             shm: &shm,
             presentation: self.presentation.as_ref(),
@@ -533,6 +543,8 @@ impl App {
 /// One turn's frame, before it is known what is typed into.
 struct Stage<'a> {
     flow: &'a Flow,
+    /// The card's title.
+    name: &'a str,
     view: FieldView<'a>,
     card_global: Option<u32>,
     size: Size,
@@ -563,8 +575,8 @@ impl Stage<'_> {
             text: self.text.as_deref_mut(),
             picture: size.and_then(|size| self.wallpaper.of(size)),
             clock: self.clock,
-            card: has_card.then(|| CardContent {
-                name: self.flow.title(),
+            card: has_card.then_some(CardContent {
+                name: self.name,
                 entry,
                 field: self.view,
                 message: self.row,

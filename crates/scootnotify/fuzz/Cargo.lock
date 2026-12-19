@@ -317,6 +317,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scoot-xdg"
+version = "0.8.1"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
 name = "scootbg-mem"
 version = "0.8.1"
 dependencies = [
@@ -359,6 +366,7 @@ dependencies = [
  "rustix",
  "scoot-look",
  "scoot-rt",
+ "scoot-xdg",
  "scootbg-mem",
  "serde",
  "serde_json",

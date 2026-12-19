@@ -463,6 +463,29 @@ impl Conversation {
     /// cancels first, so whatever greetd still has configured goes. The
     /// refusals so far and the wait after them stay: another name is no way
     /// around the wait. Does nothing once a session is scheduled.
+    /// The login as it stands, for tests.
+    #[cfg(test)]
+    pub fn login_for_tests(&self) -> &Login {
+        &self.login
+    }
+
+    /// Who the conversation is for.
+    pub fn username(&self) -> &str {
+        &self.login.username
+    }
+
+    /// The session to start once authenticated, for the next
+    /// [`Conversation::begin`]. Does nothing once a session is scheduled.
+    pub fn set_command(&mut self, cmd: &[String], env: &[String]) {
+        if self.state == State::Started || self.state == State::Starting {
+            return;
+        }
+        self.login.cmd.clear();
+        self.login.cmd.extend_from_slice(cmd);
+        self.login.env.clear();
+        self.login.env.extend_from_slice(env);
+    }
+
     pub fn restart(&mut self, username: &str) {
         if self.state == State::Started {
             return;

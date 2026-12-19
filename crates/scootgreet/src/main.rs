@@ -26,7 +26,10 @@ mod login;
 mod protect;
 mod screen;
 mod session;
+mod sessions;
+mod state;
 mod supervisor;
+mod users;
 
 use scoot_rt::print::{print, warn};
 

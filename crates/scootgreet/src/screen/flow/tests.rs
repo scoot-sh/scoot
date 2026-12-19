@@ -3,13 +3,13 @@ use crate::greetd::frame::{ErrorType, MessageKind as Pam};
 
 /// What went to greetd: each request's name, and each answer in brackets.
 #[derive(Default)]
-struct Sent {
+pub(super) struct Sent {
     log: Vec<String>,
     broken: bool,
 }
 
 impl Sent {
-    fn take(&mut self) -> String {
+    pub(super) fn take(&mut self) -> String {
         std::mem::take(&mut self.log).join(" ")
     }
 
@@ -37,20 +37,26 @@ impl Wire for Sent {
     }
 }
 
-struct Desk {
-    flow: Flow,
-    sent: Sent,
-    now: Instant,
+pub(super) struct Desk {
+    pub(super) flow: Flow,
+    pub(super) sent: Sent,
+    pub(super) now: Instant,
 }
 
-const ENTER: KeyAction = KeyAction::Submit;
-const ESCAPE: KeyAction = KeyAction::Cancel;
+pub(super) const ENTER: KeyAction = KeyAction::Submit;
+pub(super) const ESCAPE: KeyAction = KeyAction::Cancel;
 
 impl Desk {
     /// The username asked for, with a login service.
     fn new() -> Self {
+        Self::with(|flow| flow)
+    }
+
+    /// As [`Self::new`], with the flow made by `make` first.
+    pub(super) fn with(make: impl FnOnce(Flow) -> Flow) -> Self {
+        let flow = Flow::new(vec!["scoot".into()], Vec::new(), SecretBuf::new(MAX_ANSWER));
         let mut desk = Self {
-            flow: Flow::new(vec!["scoot".into()], Vec::new(), SecretBuf::new(MAX_ANSWER)),
+            flow: make(flow),
             sent: Sent::default(),
             now: Instant::now(),
         };
@@ -58,14 +64,14 @@ impl Desk {
         desk
     }
 
-    fn type_text(&mut self, text: &str) {
+    pub(super) fn type_text(&mut self, text: &str) {
         let (target, open) = self.flow.target();
         if open && target.apply_key(0, false, text) {
             self.flow.key(&mut self.sent, KeyAction::Edited, self.now);
         }
     }
 
-    fn key(&mut self, action: KeyAction) {
+    pub(super) fn key(&mut self, action: KeyAction) {
         if action == ESCAPE {
             let (target, open) = self.flow.target();
             if open {
@@ -75,18 +81,18 @@ impl Desk {
         self.flow.key(&mut self.sent, action, self.now);
     }
 
-    fn say(&mut self, response: Response) {
+    pub(super) fn say(&mut self, response: Response) {
         self.flow.on_response(&mut self.sent, &response, self.now);
     }
 
-    fn pam(&mut self, kind: Pam, text: &str) {
+    pub(super) fn pam(&mut self, kind: Pam, text: &str) {
         self.say(Response::AuthMessage {
             auth_message_type: kind,
             auth_message: text.into(),
         });
     }
 
-    fn refuse(&mut self) {
+    pub(super) fn refuse(&mut self) {
         self.say(Response::Error {
             error_type: ErrorType::AuthError,
             description: "pam_authenticate: USER_UNKNOWN".into(),
@@ -100,7 +106,7 @@ impl Desk {
     }
 
     /// As far as the cancel and the create: PAM has the turn.
-    fn enter_name(&mut self, name: &str) {
+    pub(super) fn enter_name(&mut self, name: &str) {
         self.type_text(name);
         self.key(ENTER);
         assert_eq!(self.sent.take(), "cancel");

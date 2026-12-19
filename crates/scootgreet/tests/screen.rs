@@ -462,16 +462,143 @@ fn what_it_cannot_log_in_without_ends_it() {
     for (envs, why) in [
         (vec![nowhere], "GREETD_SOCK"),
         (vec![sock, nowhere], "no compositor"),
-        (
-            vec![sock, nowhere, ("XDG_DATA_DIRS", OsStr::new("/nonexistent"))],
-            "no session to start",
-        ),
     ] {
         let mut greeter = Greeter::start(dir.path(), &envs);
         assert_eq!(greeter.status(), Some(2), "{why}");
         assert!(greeter.log().contains(why), "{why}: {}", greeter.log());
         assert!(greeter.signs().is_empty(), "{why}");
     }
+}
+
+#[test]
+fn with_no_session_installed_the_screen_says_where_it_looked_and_escape_leaves() {
+    let options = Options {
+        env: &[("XDG_DATA_DIRS", "/nonexistent")],
+        ..Options::default()
+    };
+    let Some(mut desk) = Desk::start("nosession", &[("alice", password())], &options) else {
+        return;
+    };
+    desk.greeter.wait("said", |greeter| {
+        greeter
+            .log()
+            .contains("no session installed; looked in /nonexistent/wayland-sessions")
+    });
+    // Nothing typed reaches greetd: the field is closed.
+    desk.type_text("alice");
+    desk.key("Return");
+    desk.settled(1);
+    assert!(desk.greetd.requests().is_empty());
+    desk.key("Escape");
+    assert_eq!(desk.greeter.status(), Some(1));
+    assert!(
+        desk.greeter
+            .log()
+            .contains("no session is installed; leaving for the text login")
+    );
+    assert!(!desk.greeter.signs().contains(&b'S'));
+}
+
+#[test]
+fn with_no_session_installed_the_fallback_command_starts() {
+    let options = Options {
+        config: "fallback-session = \"scoot-session\"",
+        env: &[("XDG_DATA_DIRS", "/nonexistent")],
+        ..Options::default()
+    };
+    let Some(mut desk) = Desk::start("fallback", &[("alice", password())], &options) else {
+        return;
+    };
+    desk.sign_in_as("alice");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    assert!(desk.greeter.log().contains("starting fallback-session"));
+}
+
+const PEOPLE: &str = "root:x:0:0:root:/root:/bin/bash\n\
+                      alice:x:1000:1000:Alice Liddell:/home/user:/bin/bash\n\
+                      bob:x:1001:1001:Bob:/home/user:/bin/zsh\n";
+
+#[test]
+fn the_only_listed_user_is_asked_for_their_password_at_once_and_remembered() {
+    let options = Options {
+        passwd: "alice:x:1000:1000:Alice Liddell:/home/user:/bin/bash\n",
+        ..Options::default()
+    };
+    let Some(mut desk) = Desk::start("picked", &[("alice", password())], &options) else {
+        return;
+    };
+    desk.greetd
+        .wait_for("alice's login", |greetd| greetd.creates() == 1);
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    let state = desk
+        .session
+        .runtime_dir()
+        .join("root/var/lib/scootgreet/state");
+    let state = std::fs::read_to_string(state).unwrap();
+    assert!(state.contains("last-user alice\n"), "{state}");
+    assert!(state.contains("session alice scoot\n"), "{state}");
+    let log = desk.greeter.log();
+    assert!(log.is_empty(), "{log}");
+}
+
+#[test]
+fn with_several_users_and_none_remembered_the_name_is_typed() {
+    let options = Options {
+        passwd: PEOPLE,
+        ..Options::default()
+    };
+    let Some(mut desk) = Desk::start("several", &[("bob", password())], &options) else {
+        return;
+    };
+    desk.settled(1);
+    assert!(desk.greetd.requests().is_empty(), "nobody is picked");
+    desk.sign_in_as("bob");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("bob");
+    let state = desk
+        .session
+        .runtime_dir()
+        .join("root/var/lib/scootgreet/state");
+    assert!(
+        std::fs::read_to_string(state)
+            .unwrap()
+            .contains("last-user bob\n")
+    );
+}
+
+#[test]
+fn the_remembered_user_is_picked_and_escape_lets_another_in() {
+    let options = Options {
+        passwd: PEOPLE,
+        state: Some("last-user bob\nsession bob scoot\n"),
+        ..Options::default()
+    };
+    let Some(mut desk) = Desk::start(
+        "remembered",
+        &[("bob", password()), ("alice", password())],
+        &options,
+    ) else {
+        return;
+    };
+    desk.greetd
+        .wait_for("bob's login", |greetd| greetd.creates() == 1);
+    desk.key("Escape");
+    desk.greetd.wait_for("the cancel", |greetd| {
+        greetd
+            .request_types()
+            .last()
+            .is_some_and(|t| t == "cancel_session")
+    });
+    desk.key("ctrl+u");
+    desk.sign_in_as("alice");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
 }
 
 #[test]
@@ -830,6 +957,76 @@ fn scripts() -> Vec<(&'static str, Vec<Pam>)> {
         ),
         ("drops", vec![Pam::HangUp]),
     ]
+}
+
+/// A picture for an account: a soft diagonal gradient, like a photo.
+fn portrait() -> Vec<u8> {
+    const SIDE: u32 = 96;
+    let mut pixels = Vec::with_capacity((SIDE * SIDE * 3) as usize);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            pixels.extend_from_slice(&[
+                (40 + x * 2) as u8,
+                (90 + y) as u8,
+                (200 - x - y / 2) as u8,
+            ]);
+        }
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, SIDE, SIDE);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&pixels)
+        .unwrap();
+    out
+}
+
+/// A shot's name, `/etc/passwd`, the pictures and the environment.
+type Case<'a> = (
+    &'a str,
+    &'a str,
+    &'a [(&'a str, &'a [u8])],
+    &'a [(&'a str, &'a str)],
+);
+
+#[test]
+fn a_picked_user_and_no_session_look_different() {
+    let mut shots = Shots::new();
+    let picture = portrait();
+    let one = "alice:x:1000:1000:Alice Liddell:/home/user:/bin/bash\n";
+    let cases: [Case<'_>; 3] = [
+        ("picked-picture", one, &[("alice", &picture)], &[]),
+        ("picked-initials", one, &[], &[]),
+        (
+            "no-session",
+            "",
+            &[],
+            // As long as the usual two, which do exist on the test machine.
+            &[(
+                "XDG_DATA_DIRS",
+                "/nonexistent/local/share:/nonexistent/share",
+            )],
+        ),
+    ];
+    for (name, passwd, pictures, env) in cases {
+        let options = Options {
+            passwd,
+            pictures,
+            env,
+            ..Options::default()
+        };
+        let Some(desk) = shots.start(name, &[("alice", password())], "", options) else {
+            return;
+        };
+        if name != "no-session" {
+            desk.greetd
+                .wait_for("alice's login", |greetd| greetd.creates() == 1);
+        }
+        shots.take(&desk, 1, name);
+    }
 }
 
 /// Back to an empty username.

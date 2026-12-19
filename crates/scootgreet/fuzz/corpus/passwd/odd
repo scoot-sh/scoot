@@ -1,0 +1,7 @@
+sh:x:1000:1::/:
++::::::
+false:x:1002:1::/:/bin/false
+crlf:x:1003:1:CR LF:/:/bin/sh
+badÿ:x:1004:1::/:/bin/sh
+name:x:1005:1:Björn:/:/bin/sh
+short:x:1006
