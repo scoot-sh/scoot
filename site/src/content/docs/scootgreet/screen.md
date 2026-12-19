@@ -119,18 +119,27 @@ image = "/usr/share/backgrounds/hills.jpg"
 ### Power buttons
 
 Suspend, Restart and Shut down sit in the bottom corner away from the text.
-Each asks systemd-logind, which turns off any button the system does not
-allow from the login screen; a button with a command of its own is always
-on. Restart and Shut down ask "Restart now?" first, with Cancel selected.
-Suspend acts at once. Tab moves from the field to the buttons, Escape goes
-back. If logind refuses, the screen says why under the buttons, for
-example "Can't shut down right now. Another session is blocking it."
+Each asks systemd-logind whether the action is allowed. A button is off when
+logind says no. It is on when logind says yes, or yes after a password:
+the login screen cannot ask for that password, so if logind then wants one,
+the screen says "Can't shut down from the login screen on this system."
+A button with a command of its own is always on. Restart and Shut down ask
+"Restart now?" first, with Cancel selected. Suspend acts at once.
+
+Shift+Tab moves from the field to the buttons, and so does Tab once the
+username is in (on the username, Tab still enters it). Escape goes back,
+and typing goes back to the field with what you typed. If logind refuses,
+the screen says why under the buttons, for example "Can't shut down right
+now. Another session is blocking it."
 
 The buttons keep working while a login waits, for example on a
 fingerprint reader.
 
 To use your own commands instead of logind, give each as a list of words,
-the program first. It runs as the `greeter` user, without a shell:
+the program first. It runs as the `greeter` user, without a shell, from
+`/`, with the login screen's environment less greetd's socket and the
+display. Anyone who can edit `greet.toml` chooses what runs, so keep the
+file writable by root only:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -143,7 +152,8 @@ the program first. It runs as the `greeter` user, without a shell:
 poweroff-command = ["/usr/local/bin/site-poweroff", "--now"]
 ```
 
-If a command fails, the screen says so under the buttons.
+If a command fails, or has not finished after a minute, the screen says so
+under the buttons. A command still running then is killed.
 
 The colors and fonts come from a look. Copy its login-screen file to
 `/etc/scoot/look/greet.toml`:

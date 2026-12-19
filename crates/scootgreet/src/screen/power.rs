@@ -12,8 +12,11 @@
 //! `logind::FLIGHT_TTL`, no longer.
 //!
 //! **When.** The bus is dialled once the first frame is on screen, so a
-//! slow bus never delays the login screen (the dial's set-up is bounded by
-//! scoot-dbus). Until logind has answered, its actions are off; an action
+//! slow bus never delays the login screen. The dial itself is synchronous
+//! (scoot-dbus's `Link`, as the bar's): a bus that accepts the connection
+//! and then stalls its handshake holds the screen's loop, keys included,
+//! for at most scoot-dbus's 2 s set-up bound, once, and again on a
+//! reconnect. Until logind has answered, its actions are off; an action
 //! with a command is on from the start.
 //!
 //! **What a refusal says.** The line under the row, in plain words, and the
@@ -28,7 +31,7 @@ use scoot_rt::print::warn;
 use scootui::auth_screen::input::KeyAction;
 use scootui::entry::{PowerAction, PowerCan};
 
-use command::Running;
+use command::{Ended, Running};
 use control::{Control, Effect, Route};
 use logind::{Done, Logind};
 pub use present::Place;
@@ -72,6 +75,8 @@ enum Why {
     Failed,
     /// The configured command could not start or failed.
     Command,
+    /// The configured command did not end in time, and was killed.
+    Hung,
 }
 
 /// What the row says when `action` did not happen.
@@ -86,6 +91,7 @@ fn refusal(action: PowerAction, why: Why) -> String {
         Why::NotAllowed => format!("Can't {verb} from the login screen on this system."),
         Why::Failed => format!("Can't {verb} right now. Try again."),
         Why::Command => format!("Can't {verb}: its command failed."),
+        Why::Hung => format!("Can't {verb}: its command did not finish."),
     }
 }
 
@@ -189,13 +195,18 @@ impl Power {
         self.control.has_focus()
     }
 
-    /// A key; `Route::Field` gives it to the login.
-    pub fn key(&mut self, action: KeyAction, now: Instant, now_ms: u32) -> Route {
+    /// A key; `Route::Field` gives it to the login. `field_tab`: the
+    /// field takes Tab itself (the username step, where it submits).
+    pub fn key(&mut self, action: KeyAction, now: Instant, now_ms: u32, field_tab: bool) -> Route {
         self.sync_busy(now);
         let before = self.has_focus();
+        self.control.set_field_tab(field_tab);
         let route = self.control.key(action, now_ms);
         if !before && self.has_focus() {
             self.ask_if_stale(now);
+        }
+        if before != self.has_focus() {
+            self.dirty = true;
         }
         if let Route::Taken(effect) = route {
             self.act(effect, now);
@@ -205,16 +216,30 @@ impl Power {
 
     /// The app's clock moved on.
     pub fn tick(&mut self, now: Instant, now_ms: u32) -> bool {
-        let reaped = self.reap();
+        let reaped = self.reap(now);
         self.dirty |= reaped;
         self.sync_busy(now);
         let effect = self.control.tick(now_ms);
         self.act(effect, now) || reaped
     }
 
-    /// When [`Self::tick`] has something to do, in ms from `now_ms`.
-    pub fn next_wake(&self, now_ms: u32) -> Option<u32> {
-        self.control.next_wake(now_ms)
+    /// When [`Self::tick`] has something to do, in ms from `now`
+    /// (`now_ms` on the app's clock): the confirm's timers, or a command
+    /// to kill.
+    pub fn next_wake(&self, now: Instant, now_ms: u32) -> Option<u32> {
+        let command = self
+            .running
+            .iter()
+            .flatten()
+            .map(|running| {
+                let left = running.deadline().saturating_duration_since(now);
+                u32::try_from(left.as_millis()).unwrap_or(u32::MAX)
+            })
+            .min();
+        [self.control.next_wake(now_ms), command]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Hands `add` each descriptor to poll, with its source.
@@ -247,7 +272,7 @@ impl Power {
             },
             Source::Command(_) => false,
         };
-        changed |= self.reap();
+        changed |= self.reap(Instant::now());
         changed |= self.heard();
         self.dirty |= changed;
         self.sync_busy(Instant::now());
@@ -295,24 +320,33 @@ impl Power {
         }
     }
 
-    /// Reaps the commands that have ended. Whether one had.
-    fn reap(&mut self) -> bool {
+    /// Reaps the commands that have ended, and kills those past their
+    /// time. Whether one had.
+    fn reap(&mut self, now: Instant) -> bool {
         let mut changed = false;
         for action in PowerAction::ALL {
             let Some(slot) = self.running.get_mut(action.index()) else {
                 continue;
             };
-            let Some(ended) = slot.as_mut().and_then(Running::reap) else {
+            let Some(ended) = slot.as_mut().and_then(|running| running.reap(now)) else {
                 continue;
             };
             *slot = None;
             changed = true;
-            if let Err(why) = ended {
-                warn(format_args!(
-                    "scootgreet: power: the {} command: {why}",
-                    settings::KEYS[action.index()]
-                ));
-                self.refused = Some(refusal(action, Why::Command));
+            let key = settings::KEYS[action.index()];
+            match ended {
+                Ended::Done => {}
+                Ended::Failed(why) => {
+                    warn(format_args!("scootgreet: power: the {key} command: {why}"));
+                    self.refused = Some(refusal(action, Why::Command));
+                }
+                Ended::Killed => {
+                    warn(format_args!(
+                        "scootgreet: power: the {key} command ran past {} s and was killed",
+                        command::COMMAND_TTL.as_secs()
+                    ));
+                    self.refused = Some(refusal(action, Why::Hung));
+                }
             }
         }
         changed
@@ -349,7 +383,7 @@ impl Power {
             if slot.is_some() {
                 return;
             }
-            match Running::spawn(argv) {
+            match Running::spawn(argv, now) {
                 Ok(running) => *slot = Some(running),
                 Err(why) => {
                     warn(format_args!(

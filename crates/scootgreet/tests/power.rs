@@ -151,7 +151,8 @@ fn a_cancelled_confirm_calls_nothing() {
 }
 
 /// What a click does: Suspend at once; Restart's confirm opened by a click
-/// and closed by a click away calls nothing.
+/// and closed by a click away calls nothing, and a click on its action
+/// past the guard restarts.
 #[test]
 fn a_click_suspends_and_a_click_away_closes_the_confirm() {
     let Some(logind) = FakeLogind::start(Script::all("challenge")) else {
@@ -166,12 +167,39 @@ fn a_click_suspends_and_a_click_away_closes_the_confirm() {
     logind.wait_for("Suspend", |calls| {
         calls.iter().any(|c| c.member == "Suspend")
     });
+    let row = corner(&desk.settled(1), (1280, 800));
     desk.click(restart.0, restart.1);
-    desk.settled(1);
+    let opened = desk.settled(1);
+    assert_ne!(
+        corner(&opened, (1280, 800)),
+        row,
+        "the click opened the confirm"
+    );
+    std::thread::sleep(PAST_GUARD);
     desk.click(640, 200);
     desk.settled(1);
-    assert_eq!(logind.actions(), [acted("Suspend")]);
+    // Where the confirm's action was: with the confirm closed, nothing is
+    // there (between Restart and Shut down).
+    desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
+    desk.settled(1);
+    assert_eq!(
+        logind.actions(),
+        [acted("Suspend")],
+        "the click away closed it"
+    );
+    // And the same click with the confirm open restarts: the spot is right.
+    desk.click(restart.0, restart.1);
+    desk.settled(1);
+    std::thread::sleep(PAST_GUARD);
+    desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
+    logind.wait_for("Reboot", |calls| calls.iter().any(|c| c.member == "Reboot"));
+    assert_eq!(logind.actions(), [acted("Suspend"), acted("Reboot")]);
 }
+
+/// The middle of the confirm's action button ("Restart") on a 1280×800
+/// output at scale 1: the capsule's right end 24 px in, the button 4 px
+/// inside it and about 84 px wide.
+const CONFIRM_ACTION: (u32, u32) = (1280 - 24 - 46, 800 - 24 - 20);
 
 /// With the text column on the right, the row is in the bottom-left corner,
 /// as the lab has it.
@@ -249,17 +277,18 @@ fn a_configured_command_runs_instead_of_logind() {
     let dir = tempfile::tempdir().unwrap();
     let ran = dir.path().join("ran");
     let config = format!(
-        "[power]\nsuspend-command = [\"/bin/sh\", \"-c\", \"echo ran > \\\"$0\\\"\", \"{}\"]\n",
+        "[power]\nsuspend-command = [\"/bin/sh\", \"-c\", \"{{ env; pwd; }} > \\\"$0\\\"\", \"{}\"]\n",
         ran.display()
     );
     let Some(desk) = start("power-command", &[("alice", password())], &config, &logind) else {
         return;
     };
     asked(&desk, &logind);
-    desk.key("Tab");
+    // Only Suspend is on: Shift+Tab lands there.
+    desk.key("shift+Tab");
     desk.key("Return");
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while !ran.exists() {
+    while !std::fs::read_to_string(&ran).is_ok_and(|said| said.ends_with('\n')) {
         assert!(
             std::time::Instant::now() < deadline,
             "the command never ran: {}",
@@ -268,6 +297,66 @@ fn a_configured_command_runs_instead_of_logind() {
         std::thread::sleep(Duration::from_millis(20));
     }
     desk.settled(1);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    // From /, without the greeter's own sockets.
+    let said = std::fs::read_to_string(&ran).unwrap();
+    assert_eq!(said.lines().last(), Some("/"), "{said}");
+    for gone in ["GREETD_SOCK=", "WAYLAND_DISPLAY=", "SCOOTGREET_ALIVE_FD="] {
+        assert!(
+            !said.lines().any(|line| line.starts_with(gone)),
+            "{gone} in {said}"
+        );
+    }
+}
+
+/// The common habit, name, Tab, password, Enter, with every action
+/// offered: Tab enters the name and the login goes on; nothing is asked of
+/// logind.
+#[test]
+fn name_tab_password_enter_logs_in_and_calls_nothing() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut desk) = start("power-habit", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.type_text("alice");
+    desk.key("Tab");
+    desk.greetd
+        .wait_for("the login", |greetd| greetd.creates() == 1);
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}
+
+/// A key typed while a power button has focus goes back to the field,
+/// typed there: the name, then the password, log in.
+#[test]
+fn typing_on_a_power_button_types_into_the_field() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut desk) = start("power-typing", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    // To Shut down, then the name.
+    desk.key("shift+Tab");
+    desk.settled(1);
+    desk.type_text("alice");
+    desk.key("Return");
+    desk.greetd
+        .wait_for("the login", |greetd| greetd.creates() == 1);
+    desk.settled(1);
+    // On the password step Tab reaches the row; typing comes back.
+    desk.key("Tab");
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -344,9 +433,10 @@ fn each_state_of_the_row_is_drawn() {
         seen.push(png);
     };
     take("offered");
-    desk.key("Tab");
+    // On the username step Tab enters the name; Shift+Tab reaches the row
+    // (Restart: Shut down is not offered here).
+    desk.key("shift+Tab");
     take("focused");
-    desk.key("Tab");
     desk.key("Return");
     take("confirm");
     desk.key("Escape");

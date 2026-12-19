@@ -3,7 +3,7 @@
 //! their confirm, and a cancel or a wait does nothing.
 
 use scootui::auth_screen::input::KeyAction::{
-    self, Cancel, Edited, Indicators, Next, Previous, Submit,
+    self, Cancel, Cleared, Edited, Indicators, Next, Previous, Submit,
 };
 use scootui::entry::{PowerAction, PowerCan, PowerHit};
 use scootui::surface::auth::{CONFIRM_GUARD_MS, CONFIRM_REVERT_MS};
@@ -206,11 +206,40 @@ fn escape_on_a_button_goes_back_to_the_field() {
 }
 
 #[test]
-fn typing_on_the_row_goes_nowhere_and_caps_lock_is_the_fields() {
+fn typing_on_the_row_goes_back_to_the_field_and_closes_a_confirm() {
     let mut control = offered(ALL);
     control.key(Next, 0);
-    assert_eq!(control.key(Edited, 0), Route::Taken(Effect::default()));
     assert_eq!(control.key(Indicators, 0), Route::Field);
+    assert!(control.has_focus(), "Caps Lock leaves focus where it is");
+    assert_eq!(control.key(Edited, 0), Route::Field);
+    assert!(
+        !control.has_focus(),
+        "a typed key takes focus back to the field"
+    );
+    // From an open confirm too, and the confirm closes.
+    control.key(Previous, 0);
+    keys(&mut control, &[Submit], 0);
+    assert_eq!(control.widget().armed(), Some(PowerAction::ShutDown));
+    assert_eq!(control.key(Cleared, 10), Route::Field);
+    assert_eq!(control.widget().armed(), None);
+    assert!(!control.has_focus());
+    assert!(keys(&mut control, &[Submit], CONFIRM_GUARD_MS + 10).is_empty());
+}
+
+#[test]
+fn on_the_username_step_tab_is_the_fields_and_shift_tab_reaches_the_row() {
+    let mut control = offered(ALL);
+    control.set_field_tab(true);
+    assert_eq!(control.key(Next, 0), Route::Field, "Tab submits the name");
+    assert!(!control.has_focus());
+    assert_ne!(control.key(Previous, 0), Route::Field);
+    assert!(control.has_focus(), "Shift+Tab wraps to Shut down");
+    // Once on the row, Tab walks it as ever.
+    assert_ne!(control.key(Next, 0), Route::Field);
+    // Past the username step, Tab from the field reaches the row.
+    let mut control = offered(ALL);
+    control.set_field_tab(false);
+    assert_ne!(control.key(Next, 0), Route::Field);
     assert!(control.has_focus());
 }
 
@@ -257,6 +286,28 @@ fn a_click_acts_when_pressed_and_released_on_the_same_button() {
     });
     control.pointer_down(suspend, 0);
     assert_eq!(control.pointer_up(suspend, 5).perform, None);
+}
+
+#[test]
+fn a_double_click_while_the_call_is_out_performs_once() {
+    let mut control = offered(ALL);
+    let suspend = Some(PowerHit::Row(PowerAction::Suspend));
+    control.pointer_down(suspend, 0);
+    assert_eq!(
+        control.pointer_up(suspend, 5).perform,
+        Some(PowerAction::Suspend)
+    );
+    // The call went out: the second click of the double click does nothing.
+    control.set_busy(PowerAction::Suspend, true);
+    control.pointer_down(suspend, 80);
+    assert_eq!(control.pointer_up(suspend, 90).perform, None);
+    // Answered: a click acts again.
+    control.set_busy(PowerAction::Suspend, false);
+    control.pointer_down(suspend, 2000);
+    assert_eq!(
+        control.pointer_up(suspend, 2005).perform,
+        Some(PowerAction::Suspend)
+    );
 }
 
 #[test]

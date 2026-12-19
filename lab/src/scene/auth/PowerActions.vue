@@ -166,6 +166,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
           :icon="ICON[k]"
           :label="allowed(k) ? LABEL[k] : `${LABEL[k]}: Not available on this system`"
           :disabled="!allowed(k)"
+          tip-above
           :force="forceFocus === k ? 'focus' : undefined"
           @activate="press(k)"
         />

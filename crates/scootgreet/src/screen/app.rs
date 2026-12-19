@@ -298,9 +298,9 @@ impl App {
     }
 
     pub fn key_event(&mut self, event: wl_keyboard::Event) {
+        // A key typed while a power button has focus is still the field's:
+        // it goes in, and focus goes back there (`Control::key`).
         let (target, open) = self.flow.target();
-        // Nothing is typed into the field while a power button has focus.
-        let open = open && !self.power.has_focus();
         let action = self.input.on_event(event, target, open);
         self.key_action(action);
     }
@@ -308,7 +308,6 @@ impl App {
     /// The repeat timer fired.
     pub fn key_repeat(&mut self) {
         let (target, open) = self.flow.target();
-        let open = open && !self.power.has_focus();
         let action = self.input.on_repeat(target, open);
         self.key_action(action);
     }
@@ -318,7 +317,8 @@ impl App {
             return;
         }
         let now = Instant::now();
-        if self.power.key(action, now, self.ms(now)) == Route::Field {
+        let field_tab = self.flow.tab_submits();
+        if self.power.key(action, now, self.ms(now), field_tab) == Route::Field {
             self.flow.key(&mut self.line, action, now);
         }
         self.turned();
@@ -392,7 +392,7 @@ impl App {
             self.row_wake,
             self.field_wake,
             self.power
-                .next_wake(self.ms(now))
+                .next_wake(now, self.ms(now))
                 .map(|ms| now + Duration::from_millis(u64::from(ms))),
         ]
         .into_iter()

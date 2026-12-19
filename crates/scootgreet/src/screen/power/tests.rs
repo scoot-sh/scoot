@@ -12,6 +12,7 @@ use scootui::auth_screen::input::KeyAction::{self, Cancel, Next, Previous, Submi
 use scootui::entry::{PowerAction, PowerCan};
 use scootui::surface::auth::CONFIRM_GUARD_MS;
 
+use super::command::COMMAND_TTL;
 use super::control::Route;
 use super::logind::FLIGHT_TTL;
 use super::settings::Commands;
@@ -86,7 +87,7 @@ fn settle(power: &mut Power) {
 fn keys(power: &mut Power, keys: &[KeyAction], now_ms: u32) {
     for &key in keys {
         assert_ne!(
-            power.key(key, Instant::now(), now_ms),
+            power.key(key, Instant::now(), now_ms, false),
             Route::Field,
             "{key:?}"
         );
@@ -167,7 +168,7 @@ fn with_no_logind_or_no_bus_nothing_is_offered() {
     settle(&mut power);
     assert_eq!(power.can(), NONE);
     assert_eq!(
-        power.key(Next, Instant::now(), 0),
+        power.key(Next, Instant::now(), 0, false),
         Route::Field,
         "Tab stays the field's"
     );
@@ -341,6 +342,11 @@ fn a_call_never_answered_frees_its_button_after_a_while() {
     keys(&mut power, &[Submit, Submit], 10);
     settle(&mut power);
     assert_eq!(logind.actions().len(), 1, "busy while it is out");
+    assert_eq!(
+        power.refused(),
+        None,
+        "a press while it is out says nothing"
+    );
     std::thread::sleep(FLIGHT_TTL);
     keys(&mut power, &[Submit], 20);
     seen(&mut power, &logind, "Suspend again", |calls| {
@@ -385,4 +391,35 @@ fn a_command_runs_instead_of_logind_and_its_failure_is_said() {
     );
     settle(&mut power);
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}
+
+#[test]
+fn a_command_that_never_ends_is_killed_and_its_button_freed() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let pid_arg = pid_file.to_str().unwrap();
+    let commands = Commands::default().with(
+        PowerAction::Suspend,
+        &["/bin/sh", "-c", "echo $$ > \"$0\"; exec sleep 600", pid_arg],
+    );
+    let mut power = power_on(&dir.path().join("no-bus"), commands);
+    keys(&mut power, &[Next, Submit], 0);
+    assert!(power.control().busy(PowerAction::Suspend));
+    let wake = power
+        .next_wake(Instant::now(), 0)
+        .expect("a wake for the command");
+    assert!(u128::from(wake) <= COMMAND_TTL.as_millis(), "{wake}");
+    pump(&mut power, "killed it", |p| {
+        !p.control().busy(PowerAction::Suspend)
+    });
+    assert_eq!(
+        power.refused(),
+        Some("Can't suspend: its command did not finish.")
+    );
+    // Gone, not left running.
+    let pid = std::fs::read_to_string(&pid_file).unwrap();
+    assert!(
+        !std::path::Path::new(&format!("/proc/{}", pid.trim())).exists(),
+        "the command is still running"
+    );
 }

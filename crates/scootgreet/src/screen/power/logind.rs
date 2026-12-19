@@ -270,7 +270,10 @@ impl Logind {
     fn reap(&mut self, now: Instant) {
         let _ = self.conn.expire(FLIGHT_TTL);
         for slot in &mut self.flights {
-            if slot.is_some_and(|flight| now.saturating_duration_since(flight.sent) >= FLIGHT_TTL) {
+            // `>`, as `Conn::expire` drops the call: a slot is never reused
+            // for a new call while the connection could still match a
+            // reply to its old token.
+            if slot.is_some_and(|flight| now.saturating_duration_since(flight.sent) > FLIGHT_TTL) {
                 *slot = None;
             }
         }

@@ -82,6 +82,9 @@ pub struct Control {
     busy: [bool; 3],
     hover: Option<PowerHit>,
     pressed: Option<PowerHit>,
+    /// Tab is the field's: on the username step it submits the name, so
+    /// "name, Tab, password" keeps logging in.
+    field_tab: bool,
 }
 
 impl Default for Control {
@@ -110,6 +113,7 @@ impl Control {
             chain,
             widget,
             busy: [false; 3],
+            field_tab: false,
             hover: None,
             pressed: None,
         }
@@ -173,10 +177,17 @@ impl Control {
         true
     }
 
+    /// Whether the field takes Tab itself (the username step, where Tab
+    /// submits the name). Shift+Tab still reaches the row from the field.
+    pub fn set_field_tab(&mut self, field_tab: bool) {
+        self.field_tab = field_tab;
+    }
+
     /// A key at `now` (milliseconds on the app's clock).
     pub fn key(&mut self, action: KeyAction, now: u32) -> Route {
         if !self.has_focus() {
             return match action {
+                KeyAction::Next if self.field_tab => Route::Field,
                 KeyAction::Next | KeyAction::Previous if self.offers_any() => {
                     let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
                     let out = self.chain.key(keysym, mods, "");
@@ -188,8 +199,15 @@ impl Control {
             };
         }
         let Some((keysym, mods)) = keysym(action) else {
-            // Caps Lock and the layout are the field's to show.
             return match action {
+                // Typing off the field goes back to the field, which takes
+                // the key (UX brief §1.7): an open confirm closes.
+                KeyAction::Edited | KeyAction::Cleared => {
+                    self.leave_row();
+                    self.sync();
+                    Route::Field
+                }
+                // Caps Lock and the layout are the field's to show.
                 KeyAction::Indicators => Route::Field,
                 _ => Route::Taken(Effect::NONE),
             };

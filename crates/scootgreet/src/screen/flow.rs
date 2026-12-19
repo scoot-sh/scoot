@@ -376,6 +376,12 @@ impl Flow {
     }
 
     /// What the keys edit, and whether they may.
+    /// Whether Tab is the field's: on the username step it submits the
+    /// name (`key`), so the power row is not reached by it there.
+    pub fn tab_submits(&self) -> bool {
+        matches!(self.card.stage, Stage::Username { .. })
+    }
+
     pub fn target(&mut self) -> (&mut dyn KeyTarget, bool) {
         let open = self.card.open();
         let target: &mut dyn KeyTarget = match self.card.target() {

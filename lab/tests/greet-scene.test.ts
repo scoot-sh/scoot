@@ -50,6 +50,11 @@ describe("the login screen that ships", () => {
     expect(rust("scootui/src/auth_screen/layout.rs")).toContain(`const LABEL_RISE: f32 = ${LOCK.labelRise}.0;`)
   })
 
+  it("puts the power row's focus label over its button, in both, so the screen's edge and the refusal line never cover it", () => {
+    expect(read("../src/scene/auth/PowerActions.vue")).toMatch(/<IconButton[\s\S]{0,600}?\btip-above\b/)
+    expect(rust("scootui/src/entry/power_paint.rs")).toContain("IconButtonPainter::new(style, scale).with_label_above()")
+  })
+
   it("says a refused power action in the crate's words", () => {
     const power = rust("scootgreet/src/screen/power.rs")
     expect(power).toContain('format!("Can\'t {verb} right now. Another session is blocking it.")')

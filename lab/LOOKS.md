@@ -542,7 +542,9 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   focused, no countdown, reverting after 10 s without input. The action
   ignores an activation in its first 400 ms. While open, the confirm takes
   every key but Tab; focus leaving it closes it, and when it closes with
-  focus inside, focus returns to the button that opened it. An action logind
+  focus inside, focus returns to the button that opened it. A focused
+  button's label shows over it, not under: the row is 24 px from the
+  bottom edge, nearer than a label under it would reach. An action logind
   does not offer (`CanSuspend`, `CanReboot`, `CanPowerOff` answering
   anything but `yes` or `challenge`) is drawn disabled. When logind refuses
   one, the row says so under itself (13 px, right-aligned, at most 360 px):
