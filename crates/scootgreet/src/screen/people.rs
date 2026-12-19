@@ -94,7 +94,9 @@ impl People {
         let (flow, chosen) = match plan {
             Plan::Closed(why) => (flow.closed(&why), None),
             Plan::Ready { launch, picked } => {
-                let flow = flow.with_launch(launch);
+                let flow = flow
+                    .with_launch(launch)
+                    .with_sessions(choice.commands().to_vec());
                 match picked.map(|at| &accounts[at]) {
                     Some(account) => (
                         flow.with_picked(&account.login),

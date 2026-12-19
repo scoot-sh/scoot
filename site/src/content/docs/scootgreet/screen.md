@@ -84,8 +84,9 @@ switch back.
   it to log in as someone other than the person shown: the field is
   empty for their username. A username you typed stays in the field to
   correct. Either way the login so far is dropped: Enter starts a new one.
-  With a list of people, Shift+Tab from the password of someone picked on
-  it moves to the list instead.
+  With a list of people, Escape and Shift+Tab from the password of someone
+  picked on it move to the list instead, with that person still picked:
+  open the list to pick someone else, or type to go on with the password.
   While a password is being checked, or the screen waits for a finger,
   it goes back as soon as that is over: the login service takes nothing
   else until then. While the login service is unreachable, Shift+Tab
@@ -93,8 +94,8 @@ switch back.
 - **Tab** on a typed username enters it, as Enter does. Anywhere else it
   moves on in the order the screen draws: the session, the power buttons,
   then the list of people and back to the field. It skips what is not
-  shown, stays in the field when nothing is, and never sends a password.
-  Shift+Tab goes the other way.
+  shown, stays in the field when nothing after it is (the list sits
+  above), and never sends a password. Shift+Tab goes the other way.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
@@ -133,15 +134,17 @@ the name above the field, with the last person to log in already picked.
 Click it, or Tab to it and press Enter, Space or Down, to open it. Up and
 Down move, a letter jumps to the next name starting with it, Enter picks and
 Escape closes. Once you pick someone, the field asks for their password.
-On the closed list a letter picks the next name starting with it at once.
-"Other…", last on the list, asks for a typed username, for an account the
-list does not show. Without the list, press Escape and type the username.
+On the closed list, typing goes into the field, so a password typed there
+is never taken for a name. "Other…", last on the list, asks for a typed
+username, for an account the list does not show. Without the list, press
+Escape and type the username.
 
 With two or more sessions installed, the session that starts shows beside
 the power buttons. Click it, or Tab to it and press Enter or Space, and pick
-another; Up and Down change it without opening the list. The pick holds
-through a wrong password, and the screen remembers it for the person who
-logs in. Each person gets the session they started last time, if it is
+another; Up and Down change it without opening the list. A long list
+shows what fits above it and scrolls. The pick holds through a wrong
+password, and the screen remembers it for the person who logs in. Picked
+before anyone is named, it is for whoever logs in, until you pick again. Each person gets the session they started last time, if it is
 still installed; the `session` setting is for everyone the screen has not
 remembered yet. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
@@ -196,7 +199,7 @@ Tab moves from the field to the session, Suspend, Restart, Shut down, the
 list of people and back to the field, skipping what is not shown.
 Shift+Tab goes the other way from the username, and from a later question
 goes back to the username first, unless you picked the person from the
-list: then it moves to the list. On a button, Enter or Space presses
+list: then it moves to the list, as Escape does. On a button, Enter or Space presses
 it, Escape goes back, and any other key goes back to the field with what
 you typed, closing any open question. While the field takes no typing
 (a password being checked, a finger waited for, the wait after wrong

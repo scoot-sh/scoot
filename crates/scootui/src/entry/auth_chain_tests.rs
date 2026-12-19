@@ -310,10 +310,23 @@ fn space_shortcuts_and_control_keys_never_retarget_to_the_field() {
     assert_eq!(chain.focused(), Some(SESSION));
 }
 
+/// A letter on the closed user row is typed, as on any other control:
+/// a password typed there is never taken for type-ahead. In the open
+/// menu it is the menu's.
 #[test]
-fn letters_on_the_user_picker_are_its_type_ahead() {
+fn a_letter_on_the_closed_user_row_types_and_in_the_open_menu_is_type_ahead() {
     let mut chain = greeter();
     assert_eq!(chain.pointer_focus(PICKER), Moved(PICKER));
+    assert_eq!(chain.key(u32::from('g'), NONE, "g"), TypeIntoField(FIELD));
+    assert_eq!(chain.focused(), Some(FIELD));
+    assert_eq!(chain.pointer_focus(PICKER), Moved(PICKER));
+    chain.set_stop(
+        PICKER,
+        Stop {
+            open: true,
+            ..Stop::new(StopKind::UserPicker)
+        },
+    );
     assert_eq!(chain.key(u32::from('g'), NONE, "g"), Control(PICKER));
     assert_eq!(chain.focused(), Some(PICKER));
 }

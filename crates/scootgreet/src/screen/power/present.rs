@@ -86,6 +86,11 @@ impl Power {
         }
     }
 
+    /// The rows the session popup shows: as many as fit above the chip.
+    pub fn popup_rows(&self) -> Option<usize> {
+        self.row.as_ref()?.popup_rows()
+    }
+
     /// Draws the row when it is owed, after the windows drew.
     pub fn draw(
         &mut self,
@@ -107,7 +112,9 @@ impl Power {
         if parent_done {
             row.parent_committed();
         }
-        if !self.dirty {
+        // A focus move to or from the chip changes only its ring.
+        let chip_ring = self.control.picker_ring(PickerKind::Sessions);
+        if !self.dirty && chip_ring == self.chip_ring {
             return;
         }
         super::tell(&mut self.told, self.control.widget());
@@ -120,10 +127,11 @@ impl Power {
         };
         let chip = sessions.map(|picker| Chip {
             picker,
-            ring: self.control.picker_ring(PickerKind::Sessions),
+            ring: chip_ring,
         });
         if row.draw(shm, qh, text, look, &view, self.refused.as_deref(), chip) {
             self.dirty = false;
+            self.chip_ring = chip_ring;
         }
     }
 

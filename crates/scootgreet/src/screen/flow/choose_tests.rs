@@ -31,22 +31,38 @@ fn listing() -> crate::sessions::Listing {
     }
 }
 
-/// The listed session `id`, as the chip hands it over.
-fn session(id: &str) -> Command {
-    Command {
-        id: Some(id.into()),
-        cmd: vec![format!("{id}-session")],
-        env: Vec::new(),
-    }
+/// The listed sessions' commands, in the chip's order.
+fn commands() -> Vec<Command> {
+    listing()
+        .sessions
+        .iter()
+        .map(|offered| Command {
+            id: Some(offered.id.clone()),
+            cmd: offered.cmd.clone(),
+            env: Vec::new(),
+        })
+        .collect()
+}
+
+/// The listed session `id`, as the chip hands it over: its place.
+fn session(id: &str) -> usize {
+    commands()
+        .iter()
+        .position(|c| c.id.as_deref() == Some(id))
+        .unwrap()
 }
 
 fn desk() -> Desk {
-    Desk::with(|flow| flow.with_launch(launch()))
+    Desk::with(|flow| flow.with_launch(launch()).with_sessions(commands()))
 }
 
 /// alice, picked, at her password prompt.
 fn alice_at_password() -> Desk {
-    let mut desk = Desk::with(|flow| flow.with_launch(launch()).with_picked("alice"));
+    let mut desk = Desk::with(|flow| {
+        flow.with_launch(launch())
+            .with_sessions(commands())
+            .with_picked("alice")
+    });
     assert_eq!(desk.sent.take(), "cancel");
     desk.say(Response::Success);
     assert_eq!(desk.sent.take(), "create:alice");
@@ -172,6 +188,27 @@ fn a_name_typed_after_a_pick_is_a_typed_one() {
     assert!(desk.flow.names_someone());
 }
 
+/// A name picked, then edited before its login begins (the cancel that
+/// left the last one not yet answered), is a typed one: its refusal says
+/// the name may be wrong too.
+#[test]
+fn a_name_edited_after_a_pick_is_a_typed_one() {
+    let mut desk = alice_at_password();
+    desk.key(ESCAPE);
+    assert_eq!(desk.sent.take(), "cancel");
+    choose(&mut desk, Some("bob"));
+    assert_eq!(desk.flow.chosen_person(), Some("bob"));
+    desk.type_text("x");
+    assert_eq!(desk.flow.chosen_person(), None, "bobx is typed");
+    desk.say(Response::Success);
+    assert_eq!(desk.sent.take(), "", "an edit holds the pick's Enter back");
+    desk.key(ENTER);
+    assert_eq!(desk.sent.take(), "cancel");
+    desk.say(Response::Success);
+    assert_eq!(desk.sent.take(), "create:bobx");
+    assert_eq!(desk.flow.picked(), None);
+}
+
 #[test]
 fn a_pick_while_pam_checks_waits_for_its_answer_then_switches() {
     // Refused, or asked again: either way bob's login follows.
@@ -288,6 +325,34 @@ fn a_session_picked_holds_through_a_wrong_password() {
     let (cmd, accepted) = log_in(&mut desk);
     assert_eq!(cmd, ["sway-session"]);
     assert_eq!(accepted, Some(("alice".into(), Some("sway".into()))));
+}
+
+/// Chosen before anyone is named, a session is whoever's is named, until
+/// another is chosen: after a refused name, the next name gets it too.
+#[test]
+fn a_session_picked_before_anyone_is_named_holds_for_each_name_tried() {
+    let mut desk = desk();
+    assert!(desk.flow.choose_session(session("gnome")));
+    desk.enter_name("alice");
+    desk.pam(Pam::Secret, "Password: ");
+    // Not alice after all: back, and another name.
+    desk.key(ESCAPE);
+    assert_eq!(desk.sent.take(), "cancel");
+    desk.say(Response::Success);
+    desk.flow.target().0.clear();
+    desk.enter_name("bob");
+    assert_eq!(desk.flow.session_id(), Some("gnome"), "not bob's sway");
+    desk.pam(Pam::Secret, "Password: ");
+    let (cmd, accepted) = log_in(&mut desk);
+    assert_eq!(cmd, ["gnome-session"]);
+    assert_eq!(accepted, Some(("bob".into(), Some("gnome".into()))));
+}
+
+#[test]
+fn a_session_past_the_last_is_not_chosen() {
+    let mut desk = alice_at_password();
+    assert!(!desk.flow.choose_session(commands().len()));
+    assert_eq!(desk.flow.session_id(), Some("scoot"));
 }
 
 #[test]

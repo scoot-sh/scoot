@@ -123,6 +123,8 @@ pub struct Power {
     row: Option<Row>,
     /// The row looks different from what was drawn last.
     dirty: bool,
+    /// The chip's focus ring as last drawn: a focus move redraws it.
+    chip_ring: bool,
     /// The confirm last drawn, and what in it had focus: said on stderr
     /// when it changes, so a journal (or a test) shows what was asked.
     told: Option<(PowerAction, ConfirmFocus)>,
@@ -142,6 +144,7 @@ impl Power {
             refused: None,
             row: None,
             dirty: true,
+            chip_ring: false,
             told: None,
             pointer: pointer::Pointer::default(),
         };
@@ -265,7 +268,8 @@ impl Power {
     /// A key; `Route::Field` gives it to the login. `field_tab`: the
     /// field takes Tab itself (a typed username, which Tab enters);
     /// `field_back`: and Shift+Tab (a step after the username, which it
-    /// leaves for the username).
+    /// leaves for the username); `to_row`: Shift+Tab and Escape go to the
+    /// user row instead (a person picked on it).
     pub fn key(
         &mut self,
         action: KeyAction,
@@ -273,10 +277,12 @@ impl Power {
         now_ms: u32,
         field_tab: bool,
         field_back: bool,
+        to_row: bool,
     ) -> Route {
         self.sync_busy(now);
         let before = self.has_focus();
         self.control.set_field_keys(field_tab, field_back);
+        self.control.set_back_to_row(to_row);
         let route = self.control.key(action, now_ms);
         if !before && self.has_focus() {
             self.ask_if_stale(now);

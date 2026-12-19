@@ -12,6 +12,9 @@
 //!   up with its left or right edge: the bar popup's panel (surface at
 //!   94 %, [`PAD_COMPACT`] in, a hairline, the lit edge, a `0 8px 24px`
 //!   shadow), as wide as its widest row and never narrower than the chip.
+//!   It shows the rows its picker shows ([`SessionPicker::rows_shown`],
+//!   as many as [`SessionPickerPainter::popup_rows_within`] fits), scrolled
+//!   to the cursor.
 //!   Rows 32 px tall, 2 px apart, at [`ROW_RADIUS`]: the name at 13 px,
 //!   the current one on the ladder's selected fill with an accent check,
 //!   the cursor's on the hover step.
@@ -206,6 +209,16 @@ impl SessionPickerPainter {
         2 * self.px(ROW_PAD) + name + check
     }
 
+    /// How many rows an open popup can show with `space` device px between
+    /// the chip and the screen's edge it opens toward: its gap, pads and
+    /// shadow taken out first. At least one.
+    pub fn popup_rows_within(&self, space: u32) -> usize {
+        let fixed = self.px(POPUP_GAP) + 2 * self.px(PAD_COMPACT) + self.popup_shadow.pad().top;
+        let gap = self.px(ROW_GAP);
+        let step = self.px(ROW) + gap;
+        ((space.saturating_sub(fixed) + gap) / step.max(1)).max(1) as usize
+    }
+
     /// The open popup's panel for a chip at `(x, y)`.
     pub fn popup_rect(
         &self,
@@ -217,7 +230,7 @@ impl SessionPickerPainter {
     ) -> Rect {
         let (chip_w, chip_h) = self.chip_size(text, picker);
         let pad = self.px(PAD_COMPACT);
-        let n = picker.names().len() as u32;
+        let n = picker.rows_shown() as u32;
         let rows = (0..picker.names().len())
             .map(|i| self.row_width(text, picker, i))
             .max()
@@ -286,8 +299,10 @@ impl SessionPickerPainter {
             return None;
         }
         let popup = self.popup_rect(text, picker, placement, x, y);
-        (0..picker.names().len()).find(|&i| {
-            let r = self.row_rect(popup, i);
+        let range = picker.rows_range();
+        let first = range.start;
+        range.into_iter().find(|&i| {
+            let r = self.row_rect(popup, i - first);
             (r.x..r.x.saturating_add(r.width)).contains(&at_x)
                 && (r.y..r.y.saturating_add(r.height)).contains(&at_y)
         })
@@ -420,8 +435,16 @@ impl SessionPickerPainter {
         }
         let run = self.row_run();
         let check = self.px(CHECK);
-        for (i, name) in picker.names().iter().enumerate() {
-            let row = self.row_rect(popup, i);
+        let range = picker.rows_range();
+        let first = range.start;
+        for (i, name) in picker
+            .names()
+            .iter()
+            .enumerate()
+            .take(range.end)
+            .skip(first)
+        {
+            let row = self.row_rect(popup, i - first);
             if row.y >= canvas.height() {
                 break;
             }

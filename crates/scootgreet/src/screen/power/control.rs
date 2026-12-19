@@ -8,14 +8,19 @@
 //! needs are given to the chain, as the keysyms they came from:
 //!
 //! - **On the field**, Tab and Shift+Tab move in the visual order (WCAG
-//!   2.4.3): Tab to Suspend, whether the field is open or closed (PAM
-//!   checking, a finger waited for, a lockout, greetd gone). Tab never
-//!   submits a password. On the username step with a name typed, Tab enters
-//!   it and moves on to the password, the next field. Shift+Tab is the
-//!   reverse: on any step after the username it goes back to the username
-//!   (the login's own, `Flow::back`), and on the username to Shut down.
-//!   With no power action offered nothing follows the field, and Tab and
-//!   Shift+Tab stay the field's, as before the row.
+//!   2.4.3): Tab to the session chip or Suspend, whether the field is open
+//!   or closed (PAM checking, a finger waited for, a lockout, greetd gone).
+//!   Tab never submits a password. On the username step with a name typed,
+//!   Tab enters it and moves on to the password, the next field. With
+//!   nothing after the field (no chip, no power action) Tab stays the
+//!   field's: the user row above it is no reason to leave. Shift+Tab is
+//!   the reverse: on any step after the username it goes back to the
+//!   username (the login's own, `Flow::back`), and on the username to the
+//!   user row or round to Shut down; with nothing else offered it stays
+//!   the field's.
+//! - **A person picked on the user row** ([`Control::set_back_to_row`]):
+//!   Shift+Tab and Escape from their password both go to the row, the
+//!   person still picked, as a login screen's Back goes to its list.
 //!   Every power action confirms, with Cancel focused, so a Tab then Enter
 //!   (or Enter, Enter) from the field never powers anything off.
 //! - **On the row**, Tab and Shift+Tab walk the buttons and back to the
@@ -119,6 +124,9 @@ pub struct Control {
     /// Shift+Tab is the field's: a step after the username, which it
     /// leaves for the username.
     field_back: bool,
+    /// Shift+Tab and Escape from the field go to the user row: the person
+    /// signing in was picked on it.
+    back_to_row: bool,
 }
 
 impl Default for Control {
@@ -156,6 +164,7 @@ impl Control {
             busy: [false; 3],
             field_tab: false,
             field_back: false,
+            back_to_row: false,
             hover: None,
             pressed: None,
         }
@@ -286,21 +295,29 @@ impl Control {
         self.field_back = field_back;
     }
 
+    /// Whether Shift+Tab and Escape from the field go to the user row
+    /// rather than back to the username: the person signing in was picked
+    /// on the row, which is shown. Only while the row is offered.
+    pub fn set_back_to_row(&mut self, back_to_row: bool) {
+        self.back_to_row = back_to_row;
+    }
+
     /// A key at `now` (milliseconds on the app's clock).
     pub fn key(&mut self, action: KeyAction, now: u32) -> Route {
         if !self.has_focus() {
             return match action {
                 // A typed username: Tab enters it, moving on to the password.
                 KeyAction::Next if self.field_tab => Route::Field,
+                // A person picked on the row: back to the row, as to a list.
+                KeyAction::Previous | KeyAction::Cancel
+                    if self.back_to_row && self.offered(USERS) =>
+                {
+                    self.field_tab_key(KeyAction::Previous, now)
+                }
                 // A step after the username: Shift+Tab goes back to it.
                 KeyAction::Previous if self.field_back => Route::Field,
-                KeyAction::Next | KeyAction::Previous if self.others() => {
-                    let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
-                    let out = self.chain.key(keysym, mods, "");
-                    let effect = self.after_chain(out, now);
-                    self.sync();
-                    Route::Taken(effect)
-                }
+                KeyAction::Next if self.after_field() => self.field_tab_key(action, now),
+                KeyAction::Previous if self.others() => self.field_tab_key(action, now),
                 _ => Route::Field,
             };
         }
@@ -319,6 +336,15 @@ impl Control {
             };
         };
         self.row_key(keysym, mods, "", now)
+    }
+
+    /// Tab or Shift+Tab from the field, into the chain.
+    fn field_tab_key(&mut self, action: KeyAction, now: u32) -> Route {
+        let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
+        let out = self.chain.key(keysym, mods, "");
+        let effect = self.after_chain(out, now);
+        self.sync();
+        Route::Taken(effect)
     }
 
     /// Space, typed while a power button (or the confirm, or a picker) has
@@ -470,7 +496,17 @@ impl Control {
     fn others(&self) -> bool {
         (0..self.chain.len())
             .filter(|&at| at != FIELD)
-            .any(|at| self.chain.stop(at).is_some_and(|stop| stop.enabled))
+            .any(|at| self.offered(at))
+    }
+
+    /// Whether a stop after the field is offered: the session chip or a
+    /// button. The user row sits before the field and is none.
+    fn after_field(&self) -> bool {
+        (FIELD + 1..self.chain.len()).any(|at| self.offered(at))
+    }
+
+    fn offered(&self, at: usize) -> bool {
+        self.chain.stop(at).is_some_and(|stop| stop.enabled)
     }
 
     fn leave_row(&mut self) {

@@ -186,6 +186,7 @@ fn start(
         armed: None,
         users_row: None,
         users_dirty: true,
+        users_ring: false,
     };
     app.sync_choice();
     app.ui

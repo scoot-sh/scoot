@@ -260,9 +260,25 @@ pub struct Flow {
     card: Card,
     /// Each person's session, when the screen knows more than one command.
     launch: Option<Launch>,
-    /// A session chosen on the screen, and for whom: `None` for whoever is
-    /// named next ([`Flow::choose_session`]).
-    chosen: Option<(Option<String>, Command)>,
+    /// The installed sessions, in the chip's order ([`Flow::choose_session`]).
+    sessions: Vec<Command>,
+    /// A session chosen on the screen ([`Flow::choose_session`]).
+    chosen: Option<Chosen>,
+    /// Whose the chosen session is, unless it is anyone's: its room made
+    /// once, so that choosing allocates nothing.
+    chosen_for: String,
+    /// A session was chosen since greetd was last given the command: it is
+    /// given with greetd's next answer, before it can start anything.
+    command_stale: bool,
+}
+
+/// A session chosen on the screen: an index into `Flow::sessions`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Chosen {
+    at: usize,
+    /// Chosen before anyone was named: whoever is named gets it, until
+    /// another is chosen. Otherwise it is `Flow::chosen_for`'s only.
+    anyone: bool,
 }
 
 impl Flow {
@@ -310,8 +326,18 @@ impl Flow {
                 last_key: None,
             },
             launch: None,
+            sessions: Vec::new(),
             chosen: None,
+            chosen_for: String::with_capacity(MAX_USERNAME),
+            command_stale: false,
         }
+    }
+
+    /// The installed sessions, in the chip's order: what
+    /// [`Self::choose_session`] picks from.
+    pub fn with_sessions(mut self, sessions: Vec<Command>) -> Self {
+        self.sessions = sessions;
+        self
     }
 
     /// Starts each login with its person's session.
@@ -441,39 +467,53 @@ impl Flow {
         self.takes_choice() && !self.conversation.start_pending()
     }
 
-    /// The session picked for whoever signs in next (the one the card
-    /// names or is about to, else whoever is named next): greetd starts it
+    /// Session `at` (of [`Self::with_sessions`]) for whoever signs in next:
+    /// the one the card names or is about to, or, with nobody named yet,
+    /// whoever is named, until another session is chosen. greetd starts it
     /// for them, and it is remembered with them once it does. It holds
     /// through a wrong password; picking another person shows theirs.
-    /// False, and nothing changes, once greetd has been asked to start the
-    /// session (or the screen takes no login).
-    pub fn choose_session(&mut self, command: Command) -> bool {
+    /// False, and nothing changes, past the last session or once greetd
+    /// has been asked to start one (or the screen takes no login).
+    /// Allocates nothing: greetd is given the command with its next answer.
+    pub fn choose_session(&mut self, at: usize) -> bool {
         if matches!(self.card.stage, Stage::Done(_) | Stage::Closed)
             || self.conversation.start_pending()
+            || at >= self.sessions.len()
         {
             return false;
         }
-        let who = self.who().map(str::to_owned);
-        if self.names_someone() && !self.card.enter_after_back {
-            self.conversation.set_command(&command.cmd, &command.env);
-        }
-        self.chosen = Some((who, command));
+        let mut whom = std::mem::take(&mut self.chosen_for);
+        whom.clear();
+        let who = self.who();
+        whom.push_str(who.unwrap_or(""));
+        let anyone = who.is_none();
+        self.chosen_for = whom;
+        self.chosen = Some(Chosen { at, anyone });
+        self.command_stale = true;
         true
     }
 
     /// The id of the session whoever signs in next starts (`None` for the
     /// fallback command, which is no listed session).
     pub fn session_id(&self) -> Option<&str> {
-        let who = self.who();
-        let command = match (&self.chosen, who) {
-            (Some((None, command)), _) => Some(command),
-            (Some((Some(whom), command)), Some(who)) if whom == who => Some(command),
-            _ => self.launch.as_ref().map(|launch| match who {
+        let command = match (self.chosen_session(), self.who()) {
+            (Some((command, anyone)), who)
+                if anyone || who.is_some_and(|w| w == self.chosen_for) =>
+            {
+                Some(command)
+            }
+            (_, who) => self.launch.as_ref().map(|launch| match who {
                 Some(who) => launch.for_user(who),
                 None => launch.default_command(),
             }),
         };
         command.and_then(|command| command.id.as_deref())
+    }
+
+    /// The session chosen on the screen, and whether it is anyone's.
+    fn chosen_session(&self) -> Option<(&Command, bool)> {
+        let chosen = self.chosen?;
+        Some((self.sessions.get(chosen.at)?, chosen.anyone))
     }
 
     /// Who signs in next: a person picked, else the one the card names.
@@ -489,7 +529,8 @@ impl Flow {
             return None;
         }
         let login = self.conversation.username();
-        let id = command_for(&self.chosen, self.launch.as_ref(), login)
+        let id = self
+            .command_for(login)
             .and_then(|command| command.id.as_deref());
         Some((login, id))
     }
@@ -587,6 +628,11 @@ impl Flow {
                 }
             }
             return;
+        }
+        // A session chosen since the login began: greetd has it before it
+        // could start one.
+        if std::mem::take(&mut self.command_stale) {
+            self.give_command();
         }
         let next = self.conversation.on_response(response, now);
         self.card.take(next, wire, now);
@@ -1010,18 +1056,34 @@ impl Flow {
         }
     }
 
-    fn begin(&mut self, wire: &mut impl Wire, now: Instant) {
-        // A session chosen before anyone was named is this person's now.
-        if let Some((who @ None, _)) = &mut self.chosen {
-            *who = Some(self.conversation.username().to_owned());
-        }
-        if let Some(command) = command_for(
-            &self.chosen,
+    /// What greetd starts for `login`.
+    fn command_for(&self, login: &str) -> Option<&Command> {
+        command_for(
+            &self.sessions,
+            self.chosen,
+            &self.chosen_for,
+            self.launch.as_ref(),
+            login,
+        )
+    }
+
+    /// Gives greetd the command for the person signing in.
+    fn give_command(&mut self) {
+        self.command_stale = false;
+        let command = command_for(
+            &self.sessions,
+            self.chosen,
+            &self.chosen_for,
             self.launch.as_ref(),
             self.conversation.username(),
-        ) {
+        );
+        if let Some(command) = command {
             self.conversation.set_command(&command.cmd, &command.env);
         }
+    }
+
+    fn begin(&mut self, wire: &mut impl Wire, now: Instant) {
+        self.give_command();
         self.card.notes.clear();
         self.card.stage = Stage::Waiting {
             since: now,
@@ -1326,15 +1388,16 @@ impl Card {
 }
 
 /// What greetd is asked to start for `login`: the session chosen on the
-/// screen for them (or for whoever is named next), else their own.
+/// screen for them (or for anyone), else their own.
 fn command_for<'a>(
-    chosen: &'a Option<(Option<String>, Command)>,
+    sessions: &'a [Command],
+    chosen: Option<Chosen>,
+    chosen_for: &str,
     launch: Option<&'a Launch>,
     login: &str,
 ) -> Option<&'a Command> {
-    match chosen {
-        Some((None, command)) => Some(command),
-        Some((Some(whom), command)) if whom == login => Some(command),
+    match chosen.and_then(|c| Some((sessions.get(c.at)?, c.anyone))) {
+        Some((command, anyone)) if anyone || chosen_for == login => Some(command),
         _ => launch.map(|launch| launch.for_user(login)),
     }
 }

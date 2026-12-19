@@ -51,6 +51,7 @@ export const GAP_IDS = [
   "auth-power-actions",
   "auth-backdrop",
   "auth-access-settings",
+  "auth-screen-reader",
 ] as const
 
 export type GapId = (typeof GAP_IDS)[number]

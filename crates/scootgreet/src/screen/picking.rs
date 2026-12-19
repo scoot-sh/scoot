@@ -57,8 +57,7 @@ impl App {
                 let choice = &self.ui.people.choice;
                 let at = choice.pickers.users.chosen();
                 if let Some(who) = choice.person(at) {
-                    let who = who.map(str::to_owned);
-                    self.flow.choose(&mut self.line, who.as_deref(), now);
+                    self.flow.choose(&mut self.line, who, now);
                 }
                 if outcome == PickerOutcome::Chosen {
                     // Their password is next (UX brief §1.9).
@@ -66,12 +65,9 @@ impl App {
                 }
             }
             (PickerKind::Sessions, PickerOutcome::Chosen | PickerOutcome::Selected) => {
-                let choice = &self.ui.people.choice;
-                let at = choice.pickers.sessions.current();
-                if let Some(command) = choice.session(at).cloned() {
-                    // Refused once greetd is starting one: the chip goes back.
-                    self.flow.choose_session(command);
-                }
+                let at = self.ui.people.choice.pickers.sessions.current();
+                // Refused once greetd is starting one: the chip goes back.
+                self.flow.choose_session(at);
             }
             _ => {}
         }
@@ -251,16 +247,19 @@ impl App {
         if parent_done {
             row.parent_committed();
         }
-        if !self.users_dirty {
+        // A focus move to or from the row changes only its ring.
+        let ring = self.power.picker_ring(PickerKind::Users);
+        if !self.users_dirty && ring == self.users_ring {
             return;
         }
         let view = UserPickerView {
-            focus_visible: self.power.picker_ring(PickerKind::Users),
+            focus_visible: ring,
             reduced_motion: self.ui.config.look.reduced_motion(),
         };
         let picker = &self.ui.people.choice.pickers.users;
         if row.draw(shm, &self.qh, text, picker, &view, &self.ui.config.look) {
             self.users_dirty = false;
+            self.users_ring = ring;
         }
     }
 }

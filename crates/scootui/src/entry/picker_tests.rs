@@ -90,7 +90,7 @@ fn a_list_makes_a_closed_menu_on_the_first_user() {
 fn down_enter_and_space_open_the_menu_on_the_chosen_row() {
     for open_key in [KEY_DOWN, KEY_RETURN, KEY_SPACE] {
         let mut p = team();
-        letter(&mut p, "g");
+        assert_eq!(p.pick(2), PickerOutcome::Chosen);
         assert_eq!(key(&mut p, open_key), PickerOutcome::Opened);
         assert!(p.is_open());
         assert_eq!(p.cursor(), 2, "on grace");
@@ -156,13 +156,11 @@ fn a_letter_in_the_menu_jumps_to_the_next_name_starting_with_it() {
 }
 
 #[test]
-fn a_letter_on_the_closed_row_chooses_the_next_match_without_opening() {
+fn a_letter_on_the_closed_row_is_not_type_ahead() {
     let mut p = team();
-    assert_eq!(letter(&mut p, "k"), PickerOutcome::Selected);
-    assert_eq!(p.identity(), Some("kenji"));
+    assert_eq!(letter(&mut p, "k"), PickerOutcome::Ignored);
+    assert_eq!(p.identity(), Some("alex"), "nobody else is chosen");
     assert!(!p.is_open());
-    assert_eq!(letter(&mut p, "z"), PickerOutcome::Ignored);
-    assert_eq!(p.identity(), Some("kenji"));
 }
 
 #[test]

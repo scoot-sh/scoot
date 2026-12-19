@@ -127,8 +127,14 @@ impl Choice {
     }
 
     /// What greetd starts for session `index`.
+    #[cfg(test)]
     pub fn session(&self, index: usize) -> Option<&Command> {
         self.sessions.get(index)
+    }
+
+    /// What greetd starts for each session, in the chip's order.
+    pub fn commands(&self) -> &[Command] {
+        &self.sessions
     }
 
     /// The pickers show what `flow` signs in next: its person (or

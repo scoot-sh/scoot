@@ -543,7 +543,10 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   one session is installed; it opens a popup in the bar-popup language.
   Natively the chip leads the power row in its corner and opens upward.
   The pick is the session greetd starts, kept per person and through a
-  wrong password.
+  wrong password; picked before anyone is named, it is whoever's is named,
+  until picked again. Opening up, the popup shows the sessions that fit
+  between the chip and the screen's top inset (24 px) and scrolls the rest,
+  the cursor kept in view.
 - **Power.** The kit's power row: Suspend, Restart and Shut down as 40 px
   frosted circles. Each swaps the row for its confirm, "Shut down now?"
   [Cancel] [Shut down] (40 px text buttons), Suspend's too, Cancel
@@ -553,11 +556,15 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   focus inside, focus returns to the button that opened it. Focus follows
   the visual order: the user row, the field, the session chip, Suspend,
   Restart, Shut down, then round again, each stop skipped when it is not
-  drawn, and Shift+Tab the other way. Shift+Tab from the password (or any
-  later question) goes back to the username, a typed name kept (the
-  person the screen named is not: the field is empty) and the attempt
-  dropped, except for a person picked on the user row: then it moves to
-  the row. A focused
+  drawn, and Shift+Tab the other way. With nothing after the field (no
+  chip, no power action) Tab stays in it: the user row above is no reason
+  to leave. Shift+Tab from the password (or any later question) goes back
+  to the username, a typed name kept (the person the screen named is not:
+  the field is empty) and the attempt dropped, except for a person picked
+  on the user row: then Shift+Tab and Escape both move to the row, the
+  person still picked. A key that would type, pressed on the closed user
+  row, the chip or a button, goes into the field with focus; letters are
+  type-ahead only in the open user menu. A focused
   button's label shows over it, not under: the row is 24 px from the
   bottom edge, nearer than a label under it would reach. At the row's ends
   the label lines up with the end button's outer edge instead of reaching

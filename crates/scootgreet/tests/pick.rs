@@ -11,6 +11,8 @@ mod support {
     pub mod fake_greetd;
 }
 
+use std::time::{Duration, Instant};
+
 use scootui::auth_screen::layout::{self, Side};
 use scootui::entry::{MENU_GAP, MENU_ROW};
 use scootui::surface::ROW_INSET;
@@ -61,6 +63,67 @@ fn row_avatar(side: Side) -> (u32, u32) {
         Side::Right | Side::Center => (card.field.x, card.avatar.y),
     }
 }
+
+/// The screenshot's size and pixels, RGB, row by row.
+fn rgb(png: &[u8]) -> (u32, u32, Vec<[u8; 3]>) {
+    let decoder = png::Decoder::new(std::io::Cursor::new(png));
+    let mut reader = decoder.read_info().expect("a screenshot");
+    let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
+    let info = reader.next_frame(&mut pixels).expect("its pixels");
+    let bpp = info.line_size / info.width as usize;
+    let mut out = Vec::with_capacity((info.width * info.height) as usize);
+    for row in 0..info.height as usize {
+        for x in 0..info.width as usize {
+            let i = row * info.line_size + x * bpp;
+            out.push([pixels[i], pixels[i + 1], pixels[i + 2]]);
+        }
+    }
+    (info.width, info.height, out)
+}
+
+/// A rect of the screen, px: left, top, right, bottom (exclusive).
+type Area = (u32, u32, u32, u32);
+
+/// Whether two screenshots differ inside `area`.
+fn differs(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area) -> bool {
+    let (w, h, a) = rgb(a);
+    let (_, _, b) = rgb(b);
+    (y0..y1.min(h))
+        .any(|y| (x0..x1.min(w)).any(|x| a[(y * w + x) as usize] != b[(y * w + x) as usize]))
+}
+
+/// The topmost row where two screenshots differ inside `area`, if any.
+fn first_change(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area) -> Option<u32> {
+    let (w, h, a) = rgb(a);
+    let (_, _, b) = rgb(b);
+    (y0..y1.min(h))
+        .find(|&y| (x0..x1.min(w)).any(|x| a[(y * w + x) as usize] != b[(y * w + x) as usize]))
+}
+
+/// The next settled screenshot that `ok` accepts, within 20 s.
+fn until(desk: &Desk, what: &str, ok: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let png = desk.settled(1);
+        if ok(&png) {
+            return png;
+        }
+        assert!(Instant::now() < deadline, "never: {what}");
+    }
+}
+
+/// The user row's band at `SIZE`, text on the left: where its ring draws,
+/// above the field.
+fn row_band() -> Area {
+    let (screen, _) = layout::fitted(SIZE.0, SIZE.1, 1, 1.0, Side::Left);
+    let card = screen.card.expect("a card");
+    let (_, y) = row_avatar(Side::Left);
+    let bottom = (y + AVATAR_SMALL + 6).min(card.field.y);
+    (0, y.saturating_sub(6), SIZE.0 / 2, bottom)
+}
+
+/// The corner at `SIZE`, where the session chip is.
+const CORNER: Area = (SIZE.0 / 2, SIZE.1 - 120, SIZE.0, SIZE.1);
 
 /// Clicks the user row open and picks the menu's first row.
 fn click_first(desk: &Desk, side: Side) {
@@ -212,5 +275,162 @@ fn the_row_and_the_chip_pick_with_the_text_on_the_right_and_in_the_hero() {
         desk.changed(1, &open);
         let cmd = finish(&mut desk, "alice");
         assert_eq!(cmd, ["sway-session"], "{name}");
+    }
+}
+
+/// The ring is where focus is, and only there: on the user row after
+/// Shift+Tab or Escape from a picked person's password (her login goes on,
+/// nothing cancelled), gone when Tab comes back to the field, on the chip
+/// alone after the next Tab. A password typed on the row goes into the
+/// field.
+#[test]
+fn shift_tab_or_escape_from_a_picked_persons_password_goes_to_the_row() {
+    let options = Options {
+        passwd: PEOPLE,
+        state: Some("last-user alice\nsession alice scoot\n"),
+        sessions: SWAY,
+        size: SIZE,
+        ..Options::default()
+    };
+    let scripts = [("alice", password())];
+    let Some(mut desk) = Desk::start("pick-ring", &scripts, &options) else {
+        return;
+    };
+    desk.greetd
+        .wait_for("alice's login", |greetd| greetd.creates() == 1);
+    desk.greetd.wait_for("her prompt", |greetd| {
+        greetd.responses().len() == greetd.requests().len()
+    });
+    let base = desk.settled(1);
+    let asked = desk.greetd.requests().len();
+    let row = row_band();
+    desk.key("shift+Tab");
+    let ringed = until(&desk, "the row's ring", |png| differs(&base, png, row));
+    assert!(!differs(&base, &ringed, CORNER), "the chip has no ring");
+    desk.key("Tab");
+    let field = until(&desk, "the row's ring gone", |png| {
+        !differs(&base, png, row)
+    });
+    assert!(!differs(&base, &field, CORNER), "no ring on the chip");
+    desk.key("Tab");
+    let chip = until(&desk, "the chip's ring", |png| differs(&base, png, CORNER));
+    assert!(!differs(&base, &chip, row), "one ring: the row has none");
+    desk.key("Escape");
+    until(&desk, "no ring", |png| {
+        !differs(&base, png, CORNER) && !differs(&base, png, row)
+    });
+    desk.key("Escape");
+    let escaped = until(&desk, "the row's ring after Escape", |png| {
+        differs(&base, png, row)
+    });
+    assert!(!differs(&base, &escaped, CORNER), "the chip has no ring");
+    assert_eq!(
+        desk.greetd.requests().len(),
+        asked,
+        "alice's login is not cancelled"
+    );
+    let cmd = finish(&mut desk, "alice");
+    assert_eq!(cmd, ["scoot-session"]);
+}
+
+/// A key that types, pressed on the closed user row, goes into the field
+/// with focus: the person stays who they are, and the password is whole.
+#[test]
+fn typing_on_the_closed_user_row_goes_into_the_password() {
+    let options = Options {
+        passwd: PEOPLE,
+        state: Some("last-user alice\nsession alice scoot\n"),
+        ..Options::default()
+    };
+    let scripts = [("alice", vec![Pam::Secret("Password: ", "hunter2")])];
+    let Some(desk) = Desk::start("pick-type", &scripts, &options) else {
+        return;
+    };
+    desk.greetd
+        .wait_for("alice's login", |greetd| greetd.creates() == 1);
+    desk.greetd.wait_for("her prompt", |greetd| {
+        greetd.responses().len() == greetd.requests().len()
+    });
+    desk.key("shift+Tab");
+    desk.type_text("hunter2");
+    desk.key("Return");
+    desk.greetd
+        .wait_for("the session", |greetd| greetd.scheduled().is_some());
+    assert_eq!(desk.greetd.scheduled().unwrap().user, "alice");
+    assert_eq!(desk.greetd.creates(), 1, "nobody else was picked");
+}
+
+/// Many sessions on a small screen, and at scale 2: the popup opens within
+/// the window (the card does not move), uses the room above the chip, and
+/// scrolls to the last session, which is the one started.
+#[test]
+fn a_long_session_list_opens_within_the_screen_and_scrolls() {
+    let names: Vec<(String, String)> = (0..32)
+        .map(|i| (format!("s{i:02}"), format!("s{i:02}-session")))
+        .collect();
+    let sessions: Vec<(&str, &str)> = names
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    for (scale, size) in [("1", (640, 480)), ("2", (1280, 800))] {
+        let scoot = format!("[output]\nscale = {scale}\n");
+        let options = Options {
+            passwd: PEOPLE,
+            state: Some("last-user alice\n"),
+            sessions: &sessions,
+            size,
+            scoot: &scoot,
+            ..Options::default()
+        };
+        let scripts = [("alice", password())];
+        let Some(mut desk) = Desk::start("pick-many", &scripts, &options) else {
+            return;
+        };
+        desk.greetd
+            .wait_for("alice's login", |greetd| greetd.creates() == 1);
+        desk.greetd.wait_for("her prompt", |greetd| {
+            greetd.responses().len() == greetd.requests().len()
+        });
+        let closed = desk.settled(1);
+        let (w, h, _) = rgb(&closed);
+        let corner = (w / 2, h - h / 4, w, h);
+        desk.key("Tab");
+        let focused = until(&desk, "the chip's ring", |png| {
+            differs(&closed, png, corner)
+        });
+        desk.key("Return");
+        let open = until(&desk, "the popup", |png| {
+            differs(&focused, png, (w / 2, 0, w, h))
+        });
+        let at = format!("{}x{} at {scale}", size.0, size.1);
+        if let Some(dir) = std::env::var_os("SCOOTGREET_SHOTS") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let name = format!("pick-many-{}x{}-at-{scale}.png", size.0, size.1);
+            std::fs::write(dir.join(name), &open).unwrap();
+        }
+        // The field, under the clock (which may turn a minute meanwhile),
+        // stays put: the window did not move.
+        assert!(
+            !differs(&focused, &open, (0, h / 2, w / 3, h)),
+            "{at}: the window moved"
+        );
+        // The popup's column, right of the clock.
+        let column = (w - w / 4, 0, w, h);
+        let top = first_change(&focused, &open, column).expect("the popup draws");
+        assert!(
+            top < h / 2,
+            "{at}: the popup uses the room above the chip ({top})"
+        );
+        assert!(top >= 8, "{at}: the popup stays off the top edge ({top})");
+        for _ in 0..31 {
+            desk.key("Down");
+        }
+        desk.key("Return");
+        until(&desk, "the popup closed", |png| {
+            !differs(&focused, png, (w - w / 4, 0, w, h / 2))
+        });
+        let cmd = finish(&mut desk, "alice");
+        assert_eq!(cmd, ["s31-session"], "{at}");
     }
 }

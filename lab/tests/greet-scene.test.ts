@@ -15,6 +15,7 @@ import Greeter from "../src/scene/greet/Greeter.vue"
 import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_FINGER, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
 import { LOCK } from "../src/scene/lock/layout"
 import { POWER_REFUSED_WIDTH } from "../src/tokens/auth"
+import { popupRowsWithin, SESSION_POPUP_GAP, SESSION_ROW, SESSION_ROW_GAP, SESSION_SHADOW_TOP } from "../src/scene/auth/session-rows"
 import { provideTheme, themeFor } from "../src/scene/theme"
 import { provideWallpaper } from "../src/scene/wallpaper"
 import { state } from "../src/state"
@@ -77,6 +78,27 @@ describe("the login screen that ships", () => {
     expect(rust("scootui/src/surface/auth.rs")).toContain(`pub const POWER_REFUSED_WIDTH: u32 = ${POWER_REFUSED_WIDTH};`)
     expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let width = px(POWER_REFUSED_WIDTH.min(logical.0.saturating_sub(2 * POWER_INSET)));")
     expect(read("../src/scene/auth/PowerActions.vue")).toContain("maxWidth: `${a.px(POWER_REFUSED_WIDTH)}px`")
+  })
+
+  it("caps the session popup at the rows that fit above the chip, with the crate's sizes", () => {
+    const paint = rust("scootui/src/entry/session_picker_paint.rs")
+    for (const line of [
+      `const ROW: u32 = ${SESSION_ROW};`,
+      `const ROW_GAP: u32 = ${SESSION_ROW_GAP};`,
+      `pub const POPUP_GAP: u32 = ${SESSION_POPUP_GAP};`,
+      "const POPUP_SHADOW_Y: u32 = 8;",
+      "const POPUP_SHADOW_BLUR: u32 = 24;",
+      "pub fn popup_rows_within(&self, space: u32) -> usize {",
+    ])
+      expect(paint).toContain(line)
+    expect(SESSION_SHADOW_TOP).toBe(24 - 8)
+    // The native test's figures (picker_paint_tests.rs): 200 px holds four rows, and there is always one.
+    expect(popupRowsWithin(200)).toBe(4)
+    expect(popupRowsWithin(0)).toBe(1)
+    expect(popupRowsWithin(400, (n) => n * 2)).toBe(4)
+    // The row's space: from the chip's top up to the window's top inset.
+    expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let rows = sessions.popup_rows_within(space.saturating_sub(g.inset));")
+    expect(read("../src/scene/auth/SessionPicker.vue")).toContain("popupRowsWithin(top - a.value.px(POWER_INSET), a.value.px)")
   })
 
   it("says a refused power action in the crate's words", () => {

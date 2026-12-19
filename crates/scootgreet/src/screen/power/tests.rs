@@ -87,7 +87,7 @@ fn settle(power: &mut Power) {
 fn keys(power: &mut Power, keys: &[KeyAction], now_ms: u32) {
     for &key in keys {
         assert_ne!(
-            power.key(key, Instant::now(), now_ms, false, false),
+            power.key(key, Instant::now(), now_ms, false, false, false),
             Route::Field,
             "{key:?}"
         );
@@ -168,7 +168,7 @@ fn with_no_logind_or_no_bus_nothing_is_offered() {
     settle(&mut power);
     assert_eq!(power.can(), NONE);
     assert_eq!(
-        power.key(Next, Instant::now(), 0, false, false),
+        power.key(Next, Instant::now(), 0, false, false, false),
         Route::Field,
         "Tab stays the field's"
     );

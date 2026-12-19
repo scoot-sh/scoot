@@ -19,7 +19,10 @@
 //! above it on a subsurface of its own (`Overlay`), which also draws the
 //! chip while the popup is open; it lines up with the chip's edge away from
 //! the screen's: its right edge in the bottom-right corner, its left in the
-//! bottom-left, as the lab's `KitGreeter.vue` has it.
+//! bottom-left, as the lab's `KitGreeter.vue` has it. It shows as many
+//! sessions as fit between the chip and the window's top inset, and
+//! scrolls the rest: a subsurface reaching past the window's edge would
+//! move the whole window.
 
 use scootui::auth_screen::bake;
 use scootui::auth_screen::layout::Side;
@@ -77,6 +80,8 @@ pub struct Chip<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PopupGeometry {
     key: (u32, usize),
+    /// The rows the popup shows: as many as fit above the chip.
+    rows: usize,
     /// In the bottom-left corner: the chip's left edge is `edge`.
     left_side: bool,
     /// The chip's edge it lines up with, its top, on the row's buffer
@@ -314,9 +319,14 @@ impl Row {
             };
         let top = shift + row.y;
         let place = placement_for(g.left_side);
+        // The rows that fit between the chip and the window's top inset.
+        let chip_top = i64::from(g.origin.1) * i64::from(scale) + i64::from(row.y);
+        let space = u32::try_from(chip_top.max(0)).unwrap_or(u32::MAX);
+        let rows = sessions.popup_rows_within(space.saturating_sub(g.inset));
         // Every chip and popup it can draw: one per current session.
         let mut all: Option<Rect> = None;
         let mut each = picker.clone();
+        each.set_rows_shown(rows);
         for current in 0..picker.names().len().max(1) {
             each.set_current(current);
             each.open();
@@ -350,6 +360,7 @@ impl Row {
         );
         self.popup_geometry = Some(PopupGeometry {
             key,
+            rows,
             left_side: g.left_side,
             edge,
             top,
@@ -362,6 +373,12 @@ impl Row {
             g.origin.1 + logical(corner.1) as i32,
         );
         self.popup.place(origin)
+    }
+
+    /// The rows the session popup shows: as many as fit above the chip.
+    /// `None` until the popup is placed.
+    pub fn popup_rows(&self) -> Option<usize> {
+        self.popup_geometry.map(|p| p.rows)
     }
 
     /// The window committed: what [`Self::place`] asked for has applied.

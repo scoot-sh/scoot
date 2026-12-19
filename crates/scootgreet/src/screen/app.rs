@@ -170,6 +170,8 @@ pub struct App {
     pub users_row: Option<UsersRow>,
     /// The user row looks different from what was drawn last.
     pub users_dirty: bool,
+    /// The user row's focus ring as last drawn: a focus move redraws it.
+    pub users_ring: bool,
 }
 
 impl App {
@@ -313,12 +315,14 @@ impl App {
         // the button's: it activates it and never reaches the field.
         let row = self.power.has_focus();
         let picker = self.power.picker_focus();
+        let type_ahead = self.ui.people.choice.pickers.users.is_open();
         let (field, open) = self.flow.target();
         let mut keys = RowKeys {
             field,
             open,
             row,
             picker,
+            type_ahead,
             held: None,
             space: false,
             typed: false,
@@ -374,12 +378,14 @@ impl App {
     pub fn key_repeat(&mut self) {
         let row = self.power.has_focus();
         let picker = self.power.picker_focus();
+        let type_ahead = self.ui.people.choice.pickers.users.is_open();
         let (field, open) = self.flow.target();
         let mut keys = RowKeys {
             field,
             open,
             row,
             picker,
+            type_ahead,
             held: None,
             space: false,
             typed: false,
@@ -400,7 +406,7 @@ impl App {
     fn row_typed(&mut self) {
         let now = Instant::now();
         self.power
-            .key(KeyAction::Edited, now, self.ms(now), false, false);
+            .key(KeyAction::Edited, now, self.ms(now), false, false, false);
         self.turned();
     }
 
@@ -410,13 +416,14 @@ impl App {
         }
         let now = Instant::now();
         let field_tab = self.flow.tab_submits();
-        // Shift+Tab from a picked person's password is the user row's
-        // (visual order); from a typed name's it goes back to the name.
-        let field_back = self.flow.previous_goes_back()
-            && !(self.users_shown() && self.flow.chosen_person().is_some());
+        // Shift+Tab from a typed name's password goes back to the name.
+        let field_back = self.flow.previous_goes_back();
+        // From a picked person's, Shift+Tab and Escape go to the user row
+        // above (visual order; back to the list), the person still picked.
+        let to_row = self.users_shown() && self.flow.chosen_person().is_some();
         match self
             .power
-            .key(action, now, self.ms(now), field_tab, field_back)
+            .key(action, now, self.ms(now), field_tab, field_back, to_row)
         {
             Route::Field => self.flow.key(&mut self.line, action, now),
             Route::Picker(kind, keysym) => {
@@ -578,6 +585,9 @@ impl App {
                 sessions: Some(sessions),
             },
         );
+        if let Some(rows) = self.power.popup_rows() {
+            self.ui.people.choice.pickers.sessions.set_rows_shown(rows);
+        }
         let users_shown = self.users_shown();
         self.prepare_users(card_global, super::picking::labelled(self.flow.prompt()));
         let now = Instant::now();
@@ -777,9 +787,12 @@ struct RowKeys<'a> {
     open: bool,
     row: bool,
     /// The picker with focus: it takes Up, Down, Home, End, Page Up and
-    /// Page Down as they are (`held`), and the user row a letter, its
-    /// type-ahead. None reach the field.
+    /// Page Down as they are (`held`), and the user row's open menu a
+    /// letter, its type-ahead. None reach the field.
     picker: Option<PickerKind>,
+    /// The user row's menu is open: a letter is its type-ahead. On the
+    /// closed row a letter is typed, as on any control.
+    type_ahead: bool,
     held: Option<(u32, char)>,
     space: bool,
     typed: bool,
@@ -805,7 +818,11 @@ impl KeyTarget for RowKeys<'_> {
             );
             let mut chars = text.chars();
             let letter = match (chars.next(), chars.next()) {
-                (Some(c), None) if kind == PickerKind::Users && c.is_alphabetic() => Some(c),
+                (Some(c), None)
+                    if kind == PickerKind::Users && self.type_ahead && c.is_alphabetic() =>
+                {
+                    Some(c)
+                }
                 _ => None,
             };
             if moves || letter.is_some() {

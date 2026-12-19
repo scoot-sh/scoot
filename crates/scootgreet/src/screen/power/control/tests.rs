@@ -547,7 +547,9 @@ fn tab_follows_the_visual_order_from_the_user_row_to_shut_down_and_wraps() {
 
 /// Each picker on or off, with the buttons offered or not: Tab and
 /// Shift+Tab from the field reach the next thing that is there, and stay
-/// on the field with nothing.
+/// on the field with nothing. The user row sits before the field: Tab
+/// never wraps round to it from the field, so with no chip and no button
+/// Tab stays in the field.
 #[test]
 fn tab_from_the_field_skips_what_is_not_offered() {
     for users in [false, true] {
@@ -560,8 +562,6 @@ fn tab_from_the_field_skips_what_is_not_offered() {
                     "sessions"
                 } else if power {
                     "suspend"
-                } else if users {
-                    "users"
                 } else {
                     "field"
                 };
@@ -590,6 +590,40 @@ fn tab_from_the_field_skips_what_is_not_offered() {
                 choices(&mut control, users, sessions, None);
                 control.key(Previous, 0);
                 assert_eq!(at(&control), previous, "Shift+Tab: {case}");
+            }
+        }
+    }
+}
+
+/// With the person picked on the user row, Shift+Tab and Escape from
+/// their password both go to the row, ringed; without a pick (a typed
+/// name, or no row) they are the field's, which goes back to the username.
+#[test]
+fn shift_tab_or_escape_from_a_picked_persons_password_goes_to_the_row() {
+    for key in [Previous, Cancel] {
+        for sessions in [false, true] {
+            for can in [ALL, NONE] {
+                let case = format!("{key:?}, sessions {sessions}, power {}", can == ALL);
+                let mut control = offered(can);
+                choices(&mut control, true, sessions, None);
+                control.set_field_keys(false, true);
+                control.set_back_to_row(true);
+                assert!(matches!(control.key(key, 0), Route::Taken(_)), "{case}");
+                assert_eq!(at(&control), "users", "{case}");
+                assert!(control.picker_ring(PickerKind::Users), "{case}");
+                // A typed name: the field's.
+                let mut control = offered(can);
+                choices(&mut control, true, sessions, None);
+                control.set_field_keys(false, true);
+                control.set_back_to_row(false);
+                assert_eq!(control.key(key, 0), Route::Field, "{case}");
+                assert_eq!(at(&control), "field", "{case}");
+                // No row offered: the field's too.
+                let mut control = offered(can);
+                choices(&mut control, false, sessions, None);
+                control.set_field_keys(false, true);
+                control.set_back_to_row(true);
+                assert_eq!(control.key(key, 0), Route::Field, "{case}");
             }
         }
     }
@@ -639,17 +673,29 @@ fn a_pickers_own_keys_go_to_it() {
     }
 }
 
+/// A letter is type-ahead in the user row's open menu only: on the closed
+/// row, as on the chip, it is the field's typing, so a password typed
+/// there is never taken for a person.
 #[test]
-fn a_letter_is_the_user_rows_type_ahead_and_the_chips_field_typing() {
-    let mut control = offered(ALL);
-    choices(&mut control, true, true, None);
-    control.pointer_picker(PickerKind::Users);
+fn a_letter_is_the_open_user_menus_type_ahead_and_elsewhere_the_fields_typing() {
     let g = u32::from('g');
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, Some(PickerKind::Users));
+    control.pointer_picker(PickerKind::Users);
     assert_eq!(
         control.picker_key(g, "g", 0),
         Route::Picker(PickerKind::Users, g)
     );
     assert_eq!(at(&control), "users");
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    control.pointer_picker(PickerKind::Users);
+    assert_eq!(control.picker_key(g, "g", 0), Route::Field);
+    assert_eq!(
+        at(&control),
+        "field",
+        "typing on the closed row goes to the field"
+    );
     control.pointer_picker(PickerKind::Sessions);
     assert_eq!(control.picker_key(g, "g", 0), Route::Field);
     assert_eq!(
