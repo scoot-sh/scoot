@@ -52,6 +52,8 @@ mod config;
 mod dispatch;
 mod flow;
 mod people;
+mod pick;
+mod picking;
 mod power;
 mod switch;
 mod wallpaper;
@@ -182,7 +184,11 @@ fn start(
         row_wake: None,
         field_wake: None,
         armed: None,
+        users_row: None,
+        users_dirty: true,
+        users_ring: false,
     };
+    app.sync_choice();
     app.ui
         .row
         .set_reduced_motion(app.ui.config.look.reduced_motion());

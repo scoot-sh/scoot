@@ -9,9 +9,9 @@ a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
 that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
-It is not packaged yet, so you set it up by hand. You cannot yet choose a
-person or a session on it: it picks them, as
-[Who it offers](#who-it-offers) says. On NixOS, the packaged login screen is still ReGreet: see
+It is not packaged yet, so you set it up by hand. You pick who logs in and
+which session starts on the screen, as [Who it offers](#who-it-offers) says.
+On NixOS, the packaged login screen is still ReGreet: see
 [The login screen](../desktop/login.md) of the desktop profile.
 
 ## Set it up
@@ -70,9 +70,10 @@ restart greetd.
 
 ## Logging in
 
-If the screen already shows your name, type your password. Otherwise type
-your username and press Enter, then answer what the machine asks: a
-password, and a one-time code if your account needs one.
+If the screen already shows your name, type your password. If it lists
+people, pick yourself first. Otherwise type your username and press Enter,
+then answer what the machine asks: a password, and a one-time code if your
+account needs one.
 
 You cannot change an expired password here, because greetd does not support
 it. Log in on another console (`Ctrl+Alt+F2`), which asks for the new one, then
@@ -80,16 +81,21 @@ switch back.
 
 - **Escape** or **Shift+Tab** goes back to the username, from the password
   or any later question, and during the wait after wrong passwords. Use
-  it to log in as someone other than the person shown. The name stays in
-  the field, and the login so far is dropped: Enter starts a new one.
+  it to log in as someone other than the person shown: the field is
+  empty for their username. A username you typed stays in the field to
+  correct. Either way the login so far is dropped: Enter starts a new one.
+  With a list of people, Escape and Shift+Tab from the password of someone
+  picked on it move to the list instead, with that person still picked:
+  open the list to pick someone else, or type to go on with the password.
   While a password is being checked, or the screen waits for a finger,
   it goes back as soon as that is over: the login service takes nothing
   else until then. While the login service is unreachable, Shift+Tab
   still goes back, and Enter starts the new login once the service is back.
 - **Tab** on a typed username enters it, as Enter does. Anywhere else it
-  moves to the power buttons, and stays in the field when there are none:
-  it never sends a password. On the username, Shift+Tab moves to the last
-  power button.
+  moves on in the order the screen draws: the session, the power buttons,
+  then the list of people and back to the field. It skips what is not
+  shown, stays in the field when nothing after it is (the list sits
+  above), and never sends a password. Shift+Tab goes the other way.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
@@ -123,17 +129,24 @@ full name and the picture in `/var/lib/AccountsService/icons/NAME`, which
 the `greeter` user must be able to read. A typed username shows only what
 you typed, so the screen never tells whether an account exists.
 
-Choosing on the screen is not there yet: there is no list of people to pick
-from and no menu of sessions. To log in as someone the screen does not show,
-press Escape and type the username.
+With two or more people on the machine, a list of them takes the place of
+the name above the field, with the last person to log in already picked.
+Click it, or Tab to it and press Enter, Space or Down, to open it. Up and
+Down move, a letter jumps to the next name starting with it, Enter picks and
+Escape closes. Once you pick someone, the field asks for their password.
+On the closed list, typing goes into the field, so a password typed there
+is never taken for a name. "Other…", last on the list, asks for a typed
+username, for an account the list does not show. Without the list, press
+Escape and type the username.
 
-Each person gets the session they started last time, if it is still
-installed. The `session` setting is for everyone the screen has not
-remembered yet: once someone has logged in, their last session wins over it,
-and the screen has no session menu. To move a remembered person to another
-session, delete their `session` line in `/var/lib/scootgreet/state` (or the
-whole file, which also forgets who logged in last); their next login then
-starts the `session` setting. Sessions are the
+With two or more sessions installed, the session that starts shows beside
+the power buttons. Click it, or Tab to it and press Enter or Space, and pick
+another; Up and Down change it without opening the list. A long list
+shows what fits above it and scrolls. The pick holds through a wrong
+password, and the screen remembers it for the person who logs in. Picked
+before anyone is named, it is for whoever logs in, until you pick again. Each person gets the session they started last time, if it is
+still installed; the `session` setting is for everyone the screen has not
+remembered yet. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
 file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program
@@ -182,9 +195,11 @@ A button with a command of its own is always on. Each asks first, "Suspend now?"
 Cancel selected, so a Tab then Enter typed from habit only opens the
 question, and a second Enter closes it.
 
-Tab moves from the field to Suspend, Restart, Shut down and back to the
-field. Shift+Tab goes the other way from the username, and from a later
-question goes back to the username first. On a button, Enter or Space presses
+Tab moves from the field to the session, Suspend, Restart, Shut down, the
+list of people and back to the field, skipping what is not shown.
+Shift+Tab goes the other way from the username, and from a later question
+goes back to the username first, unless you picked the person from the
+list: then it moves to the list, as Escape does. On a button, Enter or Space presses
 it, Escape goes back, and any other key goes back to the field with what
 you typed, closing any open question. While the field takes no typing
 (a password being checked, a finger waited for, the wait after wrong

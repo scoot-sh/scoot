@@ -4,7 +4,9 @@
 //! - Two or more sessions: a chip naming the current one with a chevron.
 //!   While it is closed, Up and Down cycle the session (wrapping) and Enter
 //!   or Space opens a popup of every session; in the popup Up and Down
-//!   move, Enter or Space picks, Escape closes. Tab is the focus chain's,
+//!   move, Enter or Space picks, Escape closes. The popup shows as many
+//!   rows as the screen has room for ([`SessionPicker::set_rows_shown`])
+//!   and scrolls the rest, the cursor always in view. Tab is the focus chain's,
 //!   as for the user picker.
 //! - One session: nothing to choose, so nothing drawn and no focus stop.
 //! - None: a disabled chip saying "No sessions installed".
@@ -24,7 +26,7 @@ use crate::bound_text::{NAME, bound_text};
 /// The chip's text with no session installed.
 pub const NO_SESSIONS: &str = "No sessions installed";
 /// The most sessions offered; more are dropped (a desktop installs a
-/// handful, and the popup shows every one at once).
+/// handful).
 pub const MAX_SESSIONS: usize = 32;
 /// A session whose name has nothing in it.
 pub const UNNAMED_SESSION: &str = "Unnamed session";
@@ -59,7 +61,7 @@ impl SessionPicker {
                 }
             })
             .collect();
-        // Every session shows at once: the popup never scrolls.
+        // Every session shows until the screen says how many fit.
         let mut popup = Selector::new(names.len().max(1));
         popup.list_mut().set_count(names.len());
         Self {
@@ -102,6 +104,29 @@ impl SessionPicker {
 
     pub fn is_open(&self) -> bool {
         self.popup.is_expanded()
+    }
+
+    /// The most rows the open popup shows at once (at least one): past
+    /// them it scrolls, the cursor kept in view.
+    pub fn set_rows_shown(&mut self, rows: usize) {
+        if rows.max(1) == self.popup.list().visible() {
+            return;
+        }
+        self.popup.list_mut().set_visible(rows);
+        if let Some(at) = self.popup.list().selected() {
+            self.popup.list_mut().select(at);
+        }
+    }
+
+    /// The rows the open popup shows.
+    pub fn rows_shown(&self) -> usize {
+        self.popup.list().visible().min(self.names.len())
+    }
+
+    /// The sessions the open popup shows, scrolled to keep its cursor in
+    /// view.
+    pub fn rows_range(&self) -> std::ops::Range<usize> {
+        self.popup.list().visible_range()
     }
 
     /// The popup's cursor.

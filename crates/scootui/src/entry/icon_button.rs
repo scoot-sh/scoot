@@ -46,6 +46,9 @@ pub struct IconButtonView<'a> {
     pub reduced_motion: bool,
 }
 
+/// No bound on where a focus label goes but the canvas's left edge.
+const ANYWHERE: (u32, u32) = (0, u32::MAX);
+
 /// Draws icon buttons. Build once per look and scale (the shadow's
 /// tables), paint every frame.
 #[derive(Debug, Clone)]
@@ -99,7 +102,14 @@ impl IconButtonPainter {
     /// The label capsule under (or, [`Self::with_label_above`], over) the
     /// button whose top-left is `(x, y)`, and the label's drawn width;
     /// `None` for an empty label.
-    fn label_box(&self, text: &Text, label: &str, x: u32, y: u32) -> Option<(Rect, u32)> {
+    fn label_box(
+        &self,
+        text: &Text,
+        label: &str,
+        x: u32,
+        y: u32,
+        span: (u32, u32),
+    ) -> Option<(Rect, u32)> {
         if label.is_empty() {
             return None;
         }
@@ -110,12 +120,16 @@ impl IconButtonPainter {
             .max(height);
         let side = self.side();
         // Centered under the button; at the canvas's left edge it starts
-        // there rather than past it.
+        // there rather than past it, and kept within `span` when it fits.
         let center = x.saturating_add(side / 2);
+        let mut left = center.saturating_sub(width / 2);
+        if width <= span.1.saturating_sub(span.0) {
+            left = left.clamp(span.0, span.1 - width);
+        }
         let gap = px(ICON_LABEL_GAP, self.scale);
         Some((
             Rect {
-                x: center.saturating_sub(width / 2),
+                x: left,
                 y: if self.label_above {
                     y.saturating_sub(gap.saturating_add(height))
                 } else {
@@ -143,7 +157,7 @@ impl IconButtonPainter {
             },
             reach,
         );
-        match self.label_box(text, label, x, y) {
+        match self.label_box(text, label, x, y, ANYWHERE) {
             Some((tip, _)) => union(button, grown(tip, reach)),
             None => button,
         }
@@ -161,6 +175,24 @@ impl IconButtonPainter {
         x: u32,
         y: u32,
     ) {
+        self.paint_within(canvas, text, view, x, y, ANYWHERE);
+    }
+
+    /// As [`Self::paint`], with the focus label kept between the device x
+    /// coordinates `span` (a row's ends) when it fits there: a label wider
+    /// than the button at a row's end lines up with that end rather than
+    /// reaching past it. Its damage stays [`Self::damage`]'s, which holds
+    /// the label wherever `span` puts it within the row.
+    #[allow(clippy::too_many_arguments)] // `paint` and the row's ends.
+    pub fn paint_within(
+        &self,
+        canvas: &mut Canvas<'_>,
+        text: &mut Text,
+        view: &IconButtonView<'_>,
+        x: u32,
+        y: u32,
+        span: (u32, u32),
+    ) {
         let side = self.side();
         let rect = Rect {
             x,
@@ -171,7 +203,7 @@ impl IconButtonPainter {
         // The label shows only with the ring, and it can reach past the
         // button's sides: a button just off the canvas may still show it.
         let tip = if view.focus_visible {
-            self.label_box(text, view.label, x, y)
+            self.label_box(text, view.label, x, y, span)
         } else {
             None
         };

@@ -163,7 +163,8 @@ fn the_row_draws_exactly_the_three_icon_buttons_in_their_states() {
                 focus_visible: action == PowerAction::ShutDown,
                 reduced_motion: false,
             };
-            icons.paint(&mut canvas, &mut t, &iv, r.x, r.y);
+            let span = (l.row[0].x, l.row[2].x + l.row[2].width);
+            icons.paint_within(&mut canvas, &mut t, &iv, r.x, r.y, span);
         }
         assert!(drawn == want, "the row is its three icon buttons");
     }
@@ -421,6 +422,74 @@ fn the_focus_label_is_over_the_buttons_inside_the_inset() {
     assert!(
         at.y < 100 - 24 && at.y + at.height < under.y + under.height,
         "{at:?} {under:?}"
+    );
+}
+
+/// The columns where the focus label's middle line differs from the row
+/// drawn without a ring: the label capsule over the button.
+fn label_columns(scale: f32, ring: PowerAction, lead: u32) -> (u32, u32) {
+    let power = PowerActions::new(PowerCan::default());
+    let r = layout(afterglow(), scale, &power, lead).row[ring.index()];
+    let quiet = paint(afterglow(), scale, &view(&power), lead);
+    let ringed = paint(
+        afterglow(),
+        scale,
+        &PowerView {
+            ring: Some(ring),
+            ..view(&power)
+        },
+        lead,
+    );
+    // Halfway up the capsule: the gap and half the label's height over the
+    // button's top.
+    let y = r.y - ((10.0 + 12.0) * scale).round() as u32;
+    let xs: Vec<u32> = (0..W)
+        .filter(|&x| at(&quiet, W, x, y) != at(&ringed, W, x, y))
+        .collect();
+    assert!(!xs.is_empty(), "{ring:?} at {scale}: no label drawn");
+    (xs[0], xs[xs.len() - 1])
+}
+
+#[test]
+fn the_focus_label_stays_within_the_rows_ends() {
+    // In the corner the row is the inset from the screen's edge: a label
+    // centered over the end button would reach nearly to the edge, so it
+    // is drawn flush with the button there, as the lab's.
+    // At 2 the label is past the test canvas's top.
+    for scale in SCALES.into_iter().filter(|&s| s < 2.0) {
+        let power = PowerActions::new(PowerCan::default());
+        let row = layout(afterglow(), scale, &power, 0).row;
+        // The capsule ends with the button; only its soft contact shadow
+        // reaches a few pixels on.
+        let shadow = (8.0 * scale).ceil() as u32;
+        let (_, last) = label_columns(scale, PowerAction::ShutDown, 0);
+        assert!(
+            last <= RIGHT + shadow,
+            "Shut down's label ends at {last} past {RIGHT} at {scale}"
+        );
+        let (first, _) = label_columns(scale, PowerAction::Suspend, 0);
+        assert!(
+            first + shadow >= row[0].x,
+            "Suspend's label starts at {first} before the row's {} at {scale}",
+            row[0].x
+        );
+        // Restart's, between the two, stays centered over its button.
+        let (l, r) = label_columns(scale, PowerAction::Restart, 0);
+        let mid = row[1].x + row[1].width / 2;
+        assert!(
+            (l + r) / 2 >= mid - 1 && (l + r) / 2 <= mid + 1,
+            "{l}..{r} at {scale}"
+        );
+    }
+    // With a lead slot the row starts at the slot: Suspend's label may
+    // reach over it, centered.
+    let power = PowerActions::new(PowerCan::default());
+    let row = layout(afterglow(), 1.0, &power, 60).row;
+    let (l, r) = label_columns(1.0, PowerAction::Suspend, 60);
+    let mid = row[0].x + row[0].width / 2;
+    assert!(
+        l < row[0].x && (l + r) / 2 >= mid - 1 && (l + r) / 2 <= mid + 1,
+        "{l}..{r}"
     );
 }
 

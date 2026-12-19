@@ -9,8 +9,8 @@
 //!   screen's row (avatar, name, a quiet chevron). Down, Enter or Space
 //!   opens a menu of every user with "Other…" last; Up and Down move
 //!   (wrapping), a letter jumps to the next user whose name starts with it,
-//!   Enter or Space picks, Escape closes. While it is closed a letter
-//!   chooses the next matching user without opening it. Tab is the focus
+//!   Enter or Space picks, Escape closes. While it is closed a letter is
+//!   no type-ahead: it is the password field's to type. Tab is the focus
 //!   chain's ([`AuthChain`](super::AuthChain) reports a Tab or a click out
 //!   of an open menu; the caller then calls [`UserPicker::close`]).
 //!
@@ -147,8 +147,9 @@ pub enum PickerOutcome {
     Opened,
     /// The menu closed without a pick.
     Closed,
-    /// The chosen user changed (type-ahead on the closed row); nothing
-    /// chosen to sign in as yet.
+    /// The chosen user changed without the menu (Up or Down on the
+    /// closed row, where the caller offers that); nothing chosen to sign
+    /// in as yet.
     Selected,
     /// The user chose [`UserPicker::identity`] (a pick in the menu, or
     /// Enter on a typed name): move on to the password.
@@ -567,21 +568,13 @@ impl UserPicker {
                 },
             },
             PickerMode::Menu => {
+                // A letter on the closed row is no type-ahead: it is typed
+                // into the field (`AuthChain`), never taken for a person.
                 if keysym == KEY_DOWN || enter || space {
                     self.open();
                     return PickerOutcome::Opened;
                 }
-                match letter(text).filter(|_| !shortcut) {
-                    Some(c) => match self.type_ahead(c, self.chosen) {
-                        Some(i) => {
-                            self.chosen = i;
-                            self.menu.list_mut().select(i);
-                            PickerOutcome::Selected
-                        }
-                        None => PickerOutcome::Ignored,
-                    },
-                    None => PickerOutcome::Ignored,
-                }
+                PickerOutcome::Ignored
             }
         }
     }

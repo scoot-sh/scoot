@@ -10,10 +10,12 @@
 //   surface language: frosted backdrop, rows at radius 8 inset 6, the
 //   current one on the ladder's neutral selected fill). Past five rows it
 //   scrolls with 24 px fade masks. Up/Down move, letters jump to the next
-//   matching name, Enter picks, Escape closes.
+//   matching name, Enter picks, Escape closes. On the closed row a letter
+//   is no type-ahead: it types into the field, as on any control (chain.ts).
 // - `avatars` (a configured list of five or fewer): a quiet row of 40 px
 //   avatars over the chosen one's name, the chosen avatar at 56 px and
-//   ringed; Left/Right (or Up/Down) move, letters jump, Enter goes on.
+//   ringed; Left/Right (or Up/Down) move, Enter goes on; a letter types
+//   into the field, as on the closed row.
 //
 // "Other…" is always last: a "+" tile.
 //
@@ -141,11 +143,9 @@ function onMenuKey(e: KeyboardEvent) {
     else if (letter(e)) cursor.value = typeAhead(e.key, cursor.value) ?? cursor.value
     else return
   } else {
+    // A letter is the field's here (chain.ts): it bubbles to the screen.
     if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") emit("update:open", true)
-    else if (letter(e)) {
-      const i = typeAhead(e.key, index.value)
-      if (i !== null) emit("select", entries.value[i]!.key)
-    } else return
+    else return
   }
   e.preventDefault()
   e.stopPropagation()
@@ -211,10 +211,7 @@ function onAvatarsKey(e: KeyboardEvent) {
   const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0
   if (d) emit("select", entries.value[(index.value + d + n) % n]!.key)
   else if (e.key === "Enter" || e.key === " ") emit("choose", chosen.value.key)
-  else if (letter(e)) {
-    const i = typeAhead(e.key, index.value)
-    if (i !== null) emit("select", entries.value[i]!.key)
-  } else return
+  else return
   e.preventDefault()
   e.stopPropagation()
 }

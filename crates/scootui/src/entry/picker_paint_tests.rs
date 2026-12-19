@@ -448,6 +448,62 @@ fn the_popup_opens_above_the_chip_lined_up_with_the_chosen_edge() {
     );
 }
 
+/// With no room for every session, the popup shows the rows that fit
+/// between the chip and the edge (its gap, pads and shadow counted) and
+/// scrolls to the cursor: the pointer and the paint both see the rows shown.
+#[test]
+fn a_session_popup_with_no_room_for_every_row_shows_those_that_fit_scrolled_to_the_cursor() {
+    let s = afterglow();
+    let names: Vec<String> = (0..32).map(|i| format!("session {i}")).collect();
+    let mut picker = SessionPicker::new(names.iter().map(String::as_str));
+    let painter = SessionPickerPainter::new(s, 1.0);
+    let t = text();
+    // 8 px gap, 2 × 8 px pads and the shadow's 16 px leave 160 of 200:
+    // four 32 px rows 2 px apart.
+    assert_eq!(painter.popup_rows_within(200), 4);
+    assert_eq!(painter.popup_rows_within(0), 1, "always one");
+    assert_eq!(
+        SessionPickerPainter::new(s, 2.0).popup_rows_within(400),
+        4,
+        "scaled"
+    );
+    picker.set_rows_shown(4);
+    picker.open();
+    let up = PopupPlacement {
+        up: true,
+        align_right: false,
+    };
+    let r = painter.popup_rect(&t, &picker, up, X, 400);
+    assert_eq!(r.height, 2 * 8 + 4 * 32 + 3 * 2);
+    assert!(r.y >= 400 - 200 + 16, "within the room: {}", r.y);
+    for _ in 0..31 {
+        picker.key(KEY_DOWN, NONE);
+    }
+    assert_eq!(picker.cursor(), 31);
+    assert_eq!(picker.rows_range(), 28..32);
+    let last = (r.x + 12, r.y + r.height - 8 - 16);
+    assert_eq!(painter.entry_at(&t, &picker, up, (X, 400), last), Some(31));
+    let first = (r.x + 12, r.y + 8 + 16);
+    assert_eq!(painter.entry_at(&t, &picker, up, (X, 400), first), Some(28));
+    let pixels = paint_sessions(
+        s,
+        1.0,
+        &picker,
+        SessionPickerView {
+            focus_visible: false,
+            placement: up,
+        },
+        X,
+        400,
+    );
+    let hover = s.surface.mix(s.foreground, StateColors::HOVER);
+    assert!(
+        near(at(&pixels, W, last.0, last.1), hover, 3),
+        "the cursor's row is drawn last: {:?}",
+        at(&pixels, W, last.0, last.1)
+    );
+}
+
 // Outcome 10: damage.
 
 /// The smallest rect holding both.

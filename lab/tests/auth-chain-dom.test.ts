@@ -3,7 +3,8 @@
 // parking on a control that goes off (the focusout, the microtask that parks,
 // the MutationObserver that gives focus back), unparking when focus leaves
 // the screen, the parked screen's accessible name, keys that must not reach
-// the lab's own shortcuts, a digit on the user picker staying there, the
+// the lab's own shortcuts, a key in the user picker's open menu staying
+// there and one on its closed row typing into the field, the
 // browser window losing focus, and unmount. The lab's tests run without a DOM, so
 // the component mounts through a custom renderer over a small fake DOM that
 // models what the chain reads: focus and its focusout/focusin order, a
@@ -471,9 +472,10 @@ describe("the auth focus chain, mounted", () => {
       }
   })
 
-  it("a digit or punctuation on the user picker stays with the picker: nothing is typed and focus stays", async () => {
+  it("a key in the user picker's open menu stays with the menu; on the closed row it types into the field", async () => {
     const s = await screen()
-    for (const key of ["7", "0", ".", "-"]) {
+    s.picker.setAttribute("aria-expanded", "true")
+    for (const key of ["7", "0", ".", "-", "h"]) {
       s.picker.focus()
       const e = s.press(key)
       expect(doc.activeElement, key).toBe(s.picker)
@@ -481,6 +483,13 @@ describe("the auth focus chain, mounted", () => {
     }
     expect(s.typed).toEqual([])
     expect(s.shortcuts).toEqual([])
+    // Closed: a password typed on the row is never taken for a person.
+    s.picker.setAttribute("aria-expanded", "false")
+    s.picker.focus()
+    s.press("h")
+    expect(s.typed).toEqual([1])
+    expect(doc.activeElement).toBe(s.field)
+    s.typed.length = 0
     // The same digit on a power button still moves to the field and types.
     s.suspend.focus()
     s.press("7")

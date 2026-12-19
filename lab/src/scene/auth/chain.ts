@@ -3,9 +3,10 @@
 // order, wrapping both ways, as scootui's FocusChain does), Escape from a
 // control backs out to the password field, and a printable key while focus
 // is off the field moves focus to the field and types it, so nothing the
-// user types is lost; on the user picker (`[data-user-picker]`) every
-// printable key is the picker's (letters its type-ahead, anything else
-// nothing), as natively. Up/Down, Enter and Space belong to the focused
+// user types is lost; in the user picker's open menu (`[data-user-picker]`,
+// expanded) every printable key is the menu's (letters its type-ahead,
+// anything else nothing), as natively, and on its closed row a key types
+// into the field as on any control. Up/Down, Enter and Space belong to the focused
 // control (the user list, the session chip, the buttons).
 //
 // Native twin: scootui's entry::AuthChain, which also names the stops'
@@ -97,7 +98,7 @@ export interface KeyState {
   onField: boolean
   /** Focus is in a text input (a typed username), which takes its own letters. */
   inInput: boolean
-  /** Focus is on the user picker (its menu row or avatar row), which takes every printable key. */
+  /** Focus is on the user picker with its menu open, which takes every printable key. */
   onPicker: boolean
   /** Focus is parked on a control that went off. */
   parked: boolean
@@ -119,9 +120,11 @@ export function routeKey(k: KeyState): KeyRoute {
   if (k.key === "Escape") return k.fieldLive ? { kind: "field" } : { kind: "ignore" }
   const printable = [...k.key].length === 1 && k.key !== " " && !k.ctrl && !k.meta && !k.alt && !k.inInput
   if (!printable) return { kind: "control" }
-  // Every printable key on the user list is the list's, as natively:
+  // Every printable key in the open user menu is the menu's, as natively:
   // letters are its type-ahead (it stops them itself), and a digit or
-  // punctuation does nothing there rather than jump to the field.
+  // punctuation does nothing there rather than jump to the field. On the
+  // closed row a key types, so a password typed there is never taken for
+  // a person.
   if (k.onPicker) return { kind: "control" }
   // Otherwise a key the field cannot take goes nowhere, as natively: it
   // never reaches the lab's own shortcuts.
@@ -231,7 +234,7 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
       meta: e.metaKey,
       onField: !!active && !!f?.contains(active),
       inInput: active?.tagName === "INPUT",
-      onPicker: !!active?.closest?.("[data-user-picker]"),
+      onPicker: active?.closest?.("[data-user-picker]")?.getAttribute("aria-expanded") === "true",
       parked: !!parked && active === el,
       fieldLive: fieldLive(f),
       canType: opts.canType ? opts.canType() : true,

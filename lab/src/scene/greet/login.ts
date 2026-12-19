@@ -22,6 +22,12 @@ export const LOGIN_FINGER = "Or wait to type your password."
 export interface LoginScreen extends LockModel {
   /** Whether the card names someone: no avatar while it asks who. */
   known: boolean
+  /**
+   * The card's user row lists the people (two or more listed): it names who
+   * signs in, or "Other…", in place of the avatar and the name, and its
+   * menu opens under it (crates/scootgreet/src/screen/pick/users_row.rs).
+   */
+  listed: boolean
   prompt: string
   /** A prompt that shows its answer: the username, a one-time code. */
   echo: boolean
@@ -30,11 +36,11 @@ export interface LoginScreen extends LockModel {
 }
 
 /**
- * What `s` shows on the native login screen. It draws no user list or
- * session menu; the power row is Greeter.vue's, in the card's corner slot.
- * A listed user chosen in the lab stands for the one the native screen
- * picks itself (the last to log in, else the only one): named by full name,
- * asked for the password at once. "Other…" and no list are a typed name.
+ * What `s` shows on the native login screen. With a list, the card's user
+ * row (Greeter.vue's, in the card's who slot) names the chosen person, whose
+ * password is asked at once, or "Other…", which asks for a typed name; the
+ * session chip leads the power row in the corner slot. No list is a typed
+ * name.
  */
 export function loginScreen(s: GreetState): LoginScreen {
   // As greetView: a login that is not listed is the first listed one.
@@ -53,6 +59,7 @@ export function loginScreen(s: GreetState): LoginScreen {
     login: picked ? picked.name : GREET_SAMPLE.typedUser,
     picture: false,
     known: true,
+    listed: s.users === "list",
     prompt: "Password",
     echo: false,
     text: "",

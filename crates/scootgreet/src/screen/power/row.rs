@@ -7,20 +7,34 @@
 //! from the text column, as the lab's `KitGreeter.vue` puts it: bottom-right,
 //! or bottom-left when the look's `text-side` is `right`; there its left
 //! edge stays put while the confirm opens wider. A refusal is said under the row, right-aligned and at most two lines
-//! [`REFUSED_WIDTH`] wide, and lifts the row by its height, as the lab
+//! [`POWER_REFUSED_WIDTH`] wide, and lifts the row by its height, as the lab
 //! draws it (`lab/src/scene/auth/PowerActions.vue`).
 //!
 //! A new position applies with the window's next commit, so the row waits
 //! for that commit before it draws: it is never shown where it was not
 //! placed.
+//!
+//! The session chip leads the row (`PowerLayout::lead`), 12 px before
+//! Suspend, and goes with the row while a confirm is open. Its popup opens
+//! above it on a subsurface of its own (`Overlay`), which also draws the
+//! chip while the popup is open; it lines up with the chip's edge away from
+//! the screen's: its right edge in the bottom-right corner, its left in the
+//! bottom-left, as the lab's `KitGreeter.vue` has it. It shows as many
+//! sessions as fit between the chip and the window's top inset, and
+//! scrolls the rest: a subsurface reaching past the window's edge would
+//! move the whole window.
 
 use scootui::auth_screen::bake;
 use scootui::auth_screen::layout::Side;
 use scootui::auth_screen::look::Look;
 use scootui::auth_screen::view::field_style;
-use scootui::entry::{PowerLayout, PowerPainter, PowerView};
+use scootui::entry::{
+    PopupPlacement, PowerAction, PowerActions, PowerCan, PowerHit, PowerLayout, PowerPainter,
+    PowerView, SessionPicker, SessionPickerPainter, SessionPickerView,
+};
 use scootui::paint::{Canvas, Span};
-use scootui::surface::auth::POWER_INSET;
+use scootui::region::Rect;
+use scootui::surface::auth::{POWER_INSET, POWER_REFUSED_WIDTH};
 use scootui::surfaces::Buffers;
 use scootui::text::Text;
 use wayland_client::QueueHandle;
@@ -32,19 +46,57 @@ use wayland_client::protocol::wl_subsurface::WlSubsurface;
 use wayland_client::protocol::wl_surface::WlSurface;
 
 use crate::screen::app::App;
+use crate::screen::pick::overlay::{Overlay, whole};
 
-/// The refusal's size, gap above it and widest line, logical px: the lab's.
+/// The refusal's size and gap above it, logical px: the lab's.
 const REFUSED_EM: f32 = 13.0;
 const REFUSED_GAP: u32 = 8;
-const REFUSED_WIDTH: u32 = 360;
 const REFUSED_LINES: usize = 2;
 /// Where the row's extent is measured from: far from every edge.
 const FAR: u32 = 1 << 20;
+/// The space between the chip and Suspend, logical px: the row's own gap.
+const LEAD_GAP: u32 = 12;
+
+/// What the pointer is over in the corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CornerHit {
+    /// A power button, or a part of the confirm.
+    Power(PowerHit),
+    /// The session chip.
+    Chip,
+    /// An entry of the open session popup.
+    Session(usize),
+}
+
+/// The session chip, as a frame draws it.
+#[derive(Clone, Copy)]
+pub struct Chip<'a> {
+    pub picker: &'a SessionPicker,
+    /// Keyboard focus is on it: the ring shows.
+    pub ring: bool,
+}
+
+/// Where the popup's subsurface is, for one row geometry and refusal.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PopupGeometry {
+    key: (u32, usize),
+    /// The rows the popup shows: as many as fit above the chip.
+    rows: usize,
+    /// In the bottom-left corner: the chip's left edge is `edge`.
+    left_side: bool,
+    /// The chip's edge it lines up with, its top, on the row's buffer
+    /// moved down and right by a margin (`place_popup`), as `corner` is.
+    edge: u32,
+    top: u32,
+    /// The subsurface's top-left on the row's buffer, device px.
+    corner: (u32, u32),
+    size: (u32, u32),
+}
 
 /// Where everything sits, for one scale, text scale and window size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Geometry {
-    key: (u32, u32, (u32, u32), bool),
+    key: (u32, u32, (u32, u32), bool, bool),
     /// In the bottom-left corner: the text column is on the right.
     left_side: bool,
     /// The left corner's inset, device px.
@@ -59,6 +111,8 @@ struct Geometry {
     line: u32,
     gap: u32,
     width: u32,
+    /// Device px per logical px, with the text scale.
+    drawn: f32,
 }
 
 pub struct Row {
@@ -67,8 +121,10 @@ pub struct Row {
     surface: WlSurface,
     subsurface: WlSubsurface,
     buffers: Buffers,
-    painter: Option<(PowerPainter, (u32, u32))>,
+    painter: Option<(PowerPainter, SessionPickerPainter, (u32, u32))>,
     geometry: Option<Geometry>,
+    popup: Overlay,
+    popup_geometry: Option<PopupGeometry>,
     /// Placed, and the window has not committed since.
     awaiting_parent: bool,
     /// What the last frame drew, for the pointer.
@@ -88,6 +144,8 @@ impl Row {
         let surface = compositor.create_surface(qh, parent);
         let subsurface = subcompositor.get_subsurface(&surface, window, qh, ());
         subsurface.set_desync();
+        // After the row's: above it.
+        let popup = Overlay::new(parent, window, compositor, subcompositor, qh);
         Self {
             parent,
             surface,
@@ -95,6 +153,8 @@ impl Row {
             buffers: Buffers::new(c"scootgreet"),
             painter: None,
             geometry: None,
+            popup,
+            popup_geometry: None,
             awaiting_parent: false,
             layout: None,
             drawn_scale: 1,
@@ -105,7 +165,12 @@ impl Row {
         &self.surface
     }
 
+    pub fn popup_surface(&self) -> &WlSurface {
+        self.popup.surface()
+    }
+
     pub fn destroy(mut self) {
+        self.popup.destroy();
         self.subsurface.destroy();
         self.surface.destroy();
         self.buffers.clear();
@@ -113,18 +178,59 @@ impl Row {
 
     pub fn released(&mut self, buffer: &WlBuffer) {
         self.buffers.released(buffer);
+        self.popup.released(buffer);
     }
 
-    /// What the pointer at `(x, y)` (logical, on this surface) is over.
-    pub fn hit(&self, x: f64, y: f64) -> Option<scootui::entry::PowerHit> {
+    /// What the pointer at `(x, y)` (logical, on the row's surface) is
+    /// over.
+    pub fn hit(&self, x: f64, y: f64) -> Option<CornerHit> {
         let scale = f64::from(self.drawn_scale);
         let device = |v: f64| (v * scale).max(0.0) as u32;
-        self.layout?.hit(device(x), device(y))
+        let (x, y) = (device(x), device(y));
+        let layout = self.layout?;
+        if layout.lead.is_some_and(|r| inside(r, x, y)) {
+            return Some(CornerHit::Chip);
+        }
+        layout.hit(x, y).map(CornerHit::Power)
+    }
+
+    /// What the pointer at `(x, y)` (logical, on the popup's surface) is
+    /// over: an entry, or the chip under it.
+    pub fn popup_hit(
+        &self,
+        text: &Text,
+        picker: &SessionPicker,
+        x: f64,
+        y: f64,
+    ) -> Option<CornerHit> {
+        let (Some(p), Some((_, sessions, _))) = (self.popup_geometry, self.painter.as_ref()) else {
+            return None;
+        };
+        let scale = f64::from(self.popup.scale());
+        let device = |v: f64| (v * scale).max(0.0) as u32;
+        let at = (device(x), device(y));
+        let chip = chip_on(sessions, text, picker, p);
+        if let Some(entry) = sessions.entry_at(text, picker, placement_for(p.left_side), chip, at) {
+            return Some(CornerHit::Session(entry));
+        }
+        let (w, h) = sessions.chip_size(text, picker);
+        inside(
+            Rect {
+                x: chip.0,
+                y: chip.1,
+                width: w,
+                height: h,
+            },
+            at.0,
+            at.1,
+        )
+        .then_some(CornerHit::Chip)
     }
 
     /// Places the row for a window of `logical` size drawn at `scale`.
     /// Whether it moved: the window must commit before the row draws, and
     /// the caller has the card repaint so that it does.
+    #[allow(clippy::too_many_arguments)] // What the row and its chip are drawn from, as one place call.
     pub fn place(
         &mut self,
         scale: u32,
@@ -132,41 +238,159 @@ impl Row {
         logical: (u32, u32),
         look: &Look,
         text: &Text,
+        sessions: Option<&SessionPicker>,
+        refused: Option<&str>,
     ) -> bool {
+        let chip = sessions.filter(|picker| picker.is_shown());
         let key = (
             scale,
             text_scale.to_bits(),
             logical,
             look.side == Side::Right,
+            chip.is_some(),
         );
-        if self.geometry.is_some_and(|g| g.key == key) {
+        let mut moved = false;
+        if self.geometry.is_none_or(|g| g.key != key) {
+            let drawn = scale as f32 * text_scale;
+            let (painter, picker_painter) = match self.painter.take() {
+                Some((painter, sessions, at)) if at == (scale, text_scale.to_bits()) => {
+                    (painter, sessions)
+                }
+                _ => {
+                    let style = field_style(look, bake::is_dark(look.background));
+                    (
+                        PowerPainter::new(style, drawn),
+                        SessionPickerPainter::new(style, drawn),
+                    )
+                }
+            };
+            let geometry = geometry(&painter, &picker_painter, text, key, drawn);
+            self.painter = Some((painter, picker_painter, (scale, text_scale.to_bits())));
+            moved = self.geometry.is_none_or(|g| g.origin != geometry.origin);
+            self.geometry = Some(geometry);
+            if moved {
+                self.subsurface
+                    .set_position(geometry.origin.0, geometry.origin.1);
+                self.awaiting_parent = true;
+            }
+            self.popup_geometry = None;
+        }
+        moved | self.place_popup(text, chip, refused)
+    }
+
+    /// Places the popup's subsurface above the chip of `picker`, on a row
+    /// lifted by `refused`. Whether it moved.
+    fn place_popup(
+        &mut self,
+        text: &Text,
+        picker: Option<&SessionPicker>,
+        refused: Option<&str>,
+    ) -> bool {
+        let (Some(g), Some((painter, sessions, (scale, _))), Some(picker)) =
+            (self.geometry, self.painter.as_ref(), picker)
+        else {
+            self.popup_geometry = None;
+            return false;
+        };
+        let lines = refused.map_or(0, |said| refusal_lines(text, said, g));
+        let key = (lines as u32, picker.names().len());
+        if self.popup_geometry.is_some_and(|p| p.key == key) {
             return false;
         }
-        let drawn = scale as f32 * text_scale;
-        let painter = match self.painter.take() {
-            Some((painter, at)) if at == (scale, text_scale.to_bits()) => painter,
-            _ => PowerPainter::new(field_style(look, bake::is_dark(look.background)), drawn),
-        };
-        let geometry = geometry(&painter, text, key, drawn);
-        self.painter = Some((painter, (scale, text_scale.to_bits())));
-        let moved = self.geometry.is_none_or(|g| g.origin != geometry.origin);
-        self.geometry = Some(geometry);
-        if moved {
-            self.subsurface
-                .set_position(geometry.origin.0, geometry.origin.1);
-            self.awaiting_parent = true;
+        let bottom = g.corner.1.saturating_sub(lift(g, lines));
+        // The row's place does not hang on the confirm or the chip's width:
+        // only the chip's own left edge does, in the bottom-left corner.
+        let calm = PowerActions::new(PowerCan {
+            suspend: true,
+            restart: true,
+            shut_down: true,
+        });
+        let at = painter.layout(text, &calm, g.corner.0, bottom, 1);
+        let row = at.row[PowerAction::Suspend.index()];
+        // The popup opens above the row's buffer: everything here is
+        // measured `shift` down and right of it, so nothing goes below 0.
+        let scale = (*scale).max(1);
+        let shift = scale << 16;
+        let edge = shift
+            + if g.left_side {
+                g.inset
+            } else {
+                row.x.saturating_sub(px(LEAD_GAP, g))
+            };
+        let top = shift + row.y;
+        let place = placement_for(g.left_side);
+        // The rows that fit between the chip and the window's top inset.
+        let chip_top = i64::from(g.origin.1) * i64::from(scale) + i64::from(row.y);
+        let space = u32::try_from(chip_top.max(0)).unwrap_or(u32::MAX);
+        let rows = sessions.popup_rows_within(space.saturating_sub(g.inset));
+        // Every chip and popup it can draw: one per current session.
+        let mut all: Option<Rect> = None;
+        let mut each = picker.clone();
+        each.set_rows_shown(rows);
+        for current in 0..picker.names().len().max(1) {
+            each.set_current(current);
+            each.open();
+            let (w, h) = sessions.chip_size(text, &each);
+            let x = if g.left_side {
+                edge
+            } else {
+                edge.saturating_sub(w)
+            };
+            let popup = sessions.popup_damage(text, &each, place, x, top);
+            let chip = grow(
+                Rect {
+                    x,
+                    y: top,
+                    width: w,
+                    height: h,
+                },
+                px(8, g),
+            );
+            for r in [popup, chip] {
+                all = Some(all.map_or(r, |a| union(a, r)));
+            }
         }
-        moved
+        let Some(all) = all else {
+            return false;
+        };
+        let corner = ((all.x / scale) * scale, (all.y / scale) * scale);
+        let size = (
+            whole(all.x + all.width - corner.0, scale),
+            whole(all.y + all.height - corner.1, scale),
+        );
+        self.popup_geometry = Some(PopupGeometry {
+            key,
+            rows,
+            left_side: g.left_side,
+            edge,
+            top,
+            corner,
+            size,
+        });
+        let logical = |v: u32| (i64::from(v) - i64::from(shift)) / i64::from(scale);
+        let origin = (
+            g.origin.0 + logical(corner.0) as i32,
+            g.origin.1 + logical(corner.1) as i32,
+        );
+        self.popup.place(origin)
+    }
+
+    /// The rows the session popup shows: as many as fit above the chip.
+    /// `None` until the popup is placed.
+    pub fn popup_rows(&self) -> Option<usize> {
+        self.popup_geometry.map(|p| p.rows)
     }
 
     /// The window committed: what [`Self::place`] asked for has applied.
     pub fn parent_committed(&mut self) {
         self.awaiting_parent = false;
+        self.popup.parent_committed();
     }
 
     /// Draws and commits the row. False when it could not (not placed, the
     /// window has not committed the place yet, no free buffer, no memory):
     /// it stays owed.
+    #[allow(clippy::too_many_arguments)] // The row, its refusal line and its chip, drawn in one commit.
     pub fn draw(
         &mut self,
         shm: &WlShm,
@@ -175,10 +399,15 @@ impl Row {
         look: &Look,
         view: &PowerView<'_>,
         refused: Option<&str>,
+        chip: Option<Chip<'_>>,
     ) -> bool {
-        let (Some(g), Some((painter, (scale, _)))) = (self.geometry, self.painter.as_ref()) else {
+        let (Some(g), Some((painter, sessions, (scale, _)))) =
+            (self.geometry, self.painter.as_ref())
+        else {
             return false;
         };
+        let chip = chip.filter(|chip| chip.picker.is_shown());
+        let lead = chip.map_or(0, |chip| sessions.chip_size(text, chip.picker).0);
         if self.awaiting_parent {
             return false;
         }
@@ -202,11 +431,12 @@ impl Row {
         // On the left, the widget's left edge is the anchor: its corner is
         // as far right of it as this state is wide.
         let corner_x = if g.left_side {
-            let at = painter.layout(text, view.power, FAR, FAR, 0);
+            let at = painter.layout(text, view.power, FAR, FAR, lead);
             let left = at
                 .confirm
                 .map_or(at.row[0].x, |c| c.capsule.x)
-                .min(at.row[0].x);
+                .min(at.row[0].x)
+                .min(at.lead.map_or(u32::MAX, |r| r.x));
             g.inset + FAR.saturating_sub(left)
         } else {
             g.corner.0
@@ -216,17 +446,28 @@ impl Row {
             ..g
         };
         let lines = refused.map_or(0, |said| refusal_lines(text, said, g));
-        let lift = if lines == 0 {
-            0
-        } else {
-            g.gap + g.line * lines as u32
+        let bottom = g.corner.1.saturating_sub(lift(g, lines));
+        painter.paint(&mut canvas, text, view, g.corner.0, bottom, lead);
+        let layout = painter.layout(text, view.power, g.corner.0, bottom, lead);
+        let chip_view = |ring| SessionPickerView {
+            focus_visible: ring,
+            placement: placement_for(g.left_side),
         };
-        let bottom = g.corner.1.saturating_sub(lift);
-        painter.paint(&mut canvas, text, view, g.corner.0, bottom, 0);
+        // While its popup is open the chip is the popup's to draw, over it.
+        if let (Some(chip), Some(r)) = (chip.filter(|chip| !chip.picker.is_open()), layout.lead) {
+            sessions.paint(
+                &mut canvas,
+                text,
+                chip.picker,
+                &chip_view(chip.ring),
+                r.x,
+                r.y,
+            );
+        }
         if let Some(said) = refused {
             draw_refusal(&mut canvas, text, said, g, bottom + g.gap, look);
         }
-        self.layout = Some(painter.layout(text, view.power, g.corner.0, bottom, 0));
+        self.layout = Some(layout);
         self.drawn_scale = *scale;
         self.surface.attach(Some(slot.buffer()), 0, 0);
         self.surface.set_buffer_scale(*scale as i32);
@@ -234,22 +475,107 @@ impl Row {
             .damage_buffer(0, 0, g.size.0 as i32, g.size.1 as i32);
         self.surface.commit();
         slot.mark_committed();
+        // The popup, over the chip, while it is open and the row shows it.
+        let open = chip.filter(|chip| chip.picker.is_open() && layout.lead.is_some());
+        match (open, self.popup_geometry) {
+            (Some(chip), Some(p)) => {
+                let at = chip_on(sessions, text, chip.picker, p);
+                let view = chip_view(chip.ring);
+                self.popup
+                    .draw(shm, qh, *scale, p.size, "the session list", |canvas| {
+                        sessions.paint(canvas, text, chip.picker, &view, at.0, at.1);
+                    });
+            }
+            _ => self.popup.hide(),
+        }
         true
+    }
+}
+
+fn placement_for(left_side: bool) -> PopupPlacement {
+    PopupPlacement {
+        up: true,
+        align_right: !left_side,
+    }
+}
+
+/// The chip's top-left on the popup's buffer.
+fn chip_on(
+    sessions: &SessionPickerPainter,
+    text: &Text,
+    picker: &SessionPicker,
+    p: PopupGeometry,
+) -> (u32, u32) {
+    let (w, _) = sessions.chip_size(text, picker);
+    let x = if p.left_side {
+        p.edge
+    } else {
+        p.edge.saturating_sub(w)
+    };
+    (
+        x.saturating_sub(p.corner.0),
+        p.top.saturating_sub(p.corner.1),
+    )
+}
+
+/// How far a refusal of `lines` lifts the row.
+fn lift(g: Geometry, lines: usize) -> u32 {
+    if lines == 0 {
+        0
+    } else {
+        g.gap + g.line * lines as u32
+    }
+}
+
+fn px(v: u32, g: Geometry) -> u32 {
+    (v as f32 * g.drawn).round() as u32
+}
+
+fn inside(r: Rect, x: u32, y: u32) -> bool {
+    x >= r.x && x - r.x < r.width && y >= r.y && y - r.y < r.height
+}
+
+fn union(a: Rect, b: Rect) -> Rect {
+    let x = a.x.min(b.x);
+    let y = a.y.min(b.y);
+    let right = (a.x + a.width).max(b.x + b.width);
+    let bottom = (a.y + a.height).max(b.y + b.height);
+    Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    }
+}
+
+fn grow(r: Rect, by: u32) -> Rect {
+    Rect {
+        x: r.x.saturating_sub(by),
+        y: r.y.saturating_sub(by),
+        width: r.width + 2 * by,
+        height: r.height + 2 * by,
     }
 }
 
 fn geometry(
     painter: &PowerPainter,
+    sessions: &SessionPickerPainter,
     text: &Text,
-    key: (u32, u32, (u32, u32), bool),
+    key: (u32, u32, (u32, u32), bool, bool),
     drawn: f32,
 ) -> Geometry {
-    let (scale, _, logical, left_side) = key;
+    let (scale, _, logical, left_side, chip) = key;
     let scale = scale.max(1);
     let round = |v: u32| v.div_ceil(scale) * scale;
     let px = |v: u32| (v as f32 * drawn).round() as u32;
     let reach = painter.damage(text, FAR, FAR);
-    let left = FAR.saturating_sub(reach.x);
+    // The chip at its widest, and its gap, lead the row.
+    let lead = if chip {
+        sessions.chip_damage(0, 0).width + px(LEAD_GAP)
+    } else {
+        0
+    };
+    let left = FAR.saturating_sub(reach.x) + lead;
     let up = FAR.saturating_sub(reach.y);
     let right = round((reach.x + reach.width).saturating_sub(FAR));
     let down = round((reach.y + reach.height).saturating_sub(FAR));
@@ -257,7 +583,9 @@ fn geometry(
     let metrics = text.metrics(em);
     let line = (metrics.ascent - metrics.descent).ceil().max(1.0) as u32;
     let gap = px(REFUSED_GAP);
-    let width = px(REFUSED_WIDTH);
+    // No wider than the output leaves inside its insets: a row surface
+    // reaching past the window's edge moves the whole window.
+    let width = px(POWER_REFUSED_WIDTH.min(logical.0.saturating_sub(2 * POWER_INSET)));
     let below = gap + line * REFUSED_LINES as u32;
     let inset = POWER_INSET as i32;
     let inset_px = POWER_INSET * scale;
@@ -293,6 +621,7 @@ fn geometry(
         line,
         gap,
         width,
+        drawn,
     }
 }
 

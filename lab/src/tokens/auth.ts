@@ -73,6 +73,8 @@ export const USER_ROWS_SHOWN = 5
 export const USER_NAME_MAX = FIELD_WIDTH - (AVATAR_SMALL + 16 + 3 * 12 + 2 * 4 + 4)
 export const LIST_FADE = 24
 export const POWER_INSET = 24
+/** The widest the power row's refusal line runs before it wraps, right-aligned under the row: room for the longest of the screen's own refusals on one line (the login screen's crates/scootgreet/src/screen/power/row.rs draws it). */
+export const POWER_REFUSED_WIDTH = 400
 
 /** The focus ring: width and offset, the background halo, the field's bloom. */
 export const RING = { width: 2, offset: 2, halo: 1, haloAlpha: 153, glow: 6, glowAlpha: 89 } as const
