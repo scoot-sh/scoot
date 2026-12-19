@@ -19,6 +19,8 @@ mod tests;
 
 const MAX_FILE: u64 = 64 * 1024;
 const MAX_OUTPUT: usize = 128;
+/// The longest `fallback-session`, in bytes: a long Exec line.
+const MAX_COMMAND: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -27,6 +29,9 @@ pub struct Config {
     pub output: Option<String>,
     /// The session to start, by its file's name.
     pub session: Option<String>,
+    /// The command to start when no session is installed: a session's
+    /// `Exec` line, which greetd hands `sh`.
+    pub fallback_session: Option<String>,
     /// Everything this much larger, 1 to 2.
     pub text_scale: f32,
     /// A picture behind the card.
@@ -41,6 +46,7 @@ impl Default for Config {
             look: Look::default(),
             output: None,
             session: None,
+            fallback_session: None,
             text_scale: 1.0,
             wallpaper: None,
             power: super::power::settings::Commands::default(),
@@ -105,6 +111,16 @@ fn parse(text: &str, look: Look, notes: &mut Vec<String>) -> Config {
         match value.as_str().filter(|name| session::valid_name(name)) {
             Some(name) => config.session = Some(name.to_owned()),
             None => notes.push("`session` must be a session's name, like \"scoot\"".to_owned()),
+        }
+    }
+    if let Some(value) = table.remove("fallback-session") {
+        match value
+            .as_str()
+            .filter(|command| fits(command, MAX_COMMAND) && !command.trim().is_empty())
+        {
+            Some(command) => config.fallback_session = Some(command.trim().to_owned()),
+            None => notes
+                .push("`fallback-session` must be a command, like \"scoot-session\"".to_owned()),
         }
     }
     if let Some(value) = table.remove("text-scale") {

@@ -1,0 +1,20 @@
+[package]
+name = "scoot-xdg"
+description = "The freedesktop.org formats the shell apps read: the desktop entry parser, localized keys and the TryExec lookup, shared by scootlaunch's index, scootui's icon themes and scootgreet's session list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Platform-independent: nothing here speaks Wayland or D-Bus.
+[dependencies]
+# `access(X_OK)` for `TryExec`, which answers for the real uid and gid
+# with ACLs and capabilities where a mode-bits read would not: the same
+# `rustix` every consumer already carries (no new package in the tree).
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+
+[dev-dependencies]
+# Scratch dirs for the `TryExec` tests: the version the apps' tests
+# carry (same lock entry).
+tempfile = "3"

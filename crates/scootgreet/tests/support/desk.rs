@@ -25,6 +25,12 @@ pub struct Options<'a> {
     /// The compositor's settings.
     pub scoot: &'a str,
     pub env: &'a [(&'a str, &'a str)],
+    /// The machine's `/etc/passwd`, under the test's root.
+    pub passwd: &'a str,
+    /// What the screen remembers from before, if anything.
+    pub state: Option<&'a str>,
+    /// AccountsService pictures: each login's file.
+    pub pictures: &'a [(&'a str, &'a [u8])],
 }
 
 impl Default for Options<'_> {
@@ -36,6 +42,9 @@ impl Default for Options<'_> {
             size: (1280, 800),
             scoot: "",
             env: &[],
+            passwd: "",
+            state: None,
+            pictures: &[],
         }
     }
 }
@@ -81,6 +90,9 @@ impl Greeter {
             .env("XDG_RUNTIME_DIR", dir)
             .env("XDG_DATA_DIRS", dir.join("share"))
             .env("SCOOTGREET_ALIVE_FD", "3")
+            // No user of the machine's own, and the state in the test's
+            // directory; a test that wants people writes them there.
+            .env("SCOOTGREET_TEST_ROOT", dir.join("root"))
             .env_remove("XKB_DEFAULT_OPTIONS")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
@@ -180,6 +192,8 @@ pub fn settings(dir: &Path, config: &str, look: Option<&str>) {
         str::to_owned,
     );
     std::fs::write(dir.join("etc/look/greet.toml"), look).unwrap();
+    std::fs::create_dir_all(dir.join("root/var/lib/scootgreet")).unwrap();
+    std::fs::create_dir_all(dir.join("root/etc")).unwrap();
     let sessions = dir.join("share/wayland-sessions");
     std::fs::create_dir_all(&sessions).unwrap();
     std::fs::write(
@@ -203,6 +217,15 @@ impl Desk {
         )?;
         let dir = session.runtime_dir().to_owned();
         settings(&dir, options.config, options.look);
+        std::fs::write(dir.join("root/etc/passwd"), options.passwd).unwrap();
+        let icons = dir.join("root/var/lib/AccountsService/icons");
+        std::fs::create_dir_all(&icons).unwrap();
+        for (login, picture) in options.pictures {
+            std::fs::write(icons.join(login), picture).unwrap();
+        }
+        if let Some(state) = options.state {
+            std::fs::write(dir.join("root/var/lib/scootgreet/state"), state).unwrap();
+        }
         let greetd = FakeGreetd::start(scripts);
         let mut envs: Vec<(&str, &std::ffi::OsStr)> = vec![
             ("WAYLAND_DISPLAY", session.wayland_display.as_ref()),

@@ -204,9 +204,16 @@ jobs:
   #                                           their budget, and the no-libc
   #                                           plus release-links gates).
   #                                           crates/scoot-rt/*, crates/scootui/*,
-  #                                           crates/scootbg-mem/* and
-  #                                           crates/scoot-look/* fan out to it
+  #                                           crates/scootbg-mem/*,
+  #                                           crates/scoot-look/* and
+  #                                           crates/scoot-xdg/* fan out to it
   #                                           too. No always-run job.
+  #   crates/scoot-xdg/                  -> the freedesktop file readers:
+  #                                           every scootui consumer (scootbg,
+  #                                           scoot, scootbar, scootlaunch,
+  #                                           scootgreet, scootnotify,
+  #                                           scootlock), as scootui's own
+  #                                           manifest does. No job of its own.
   #   crates/scootnotify/                -> scootnotify=true (scootnotify
   #                                           job: fmt, clippy, both test
   #                                           runners, the fuzz targets for
@@ -812,6 +819,19 @@ jobs:
                   scoot=true
                   scootbar=true
                   scootnotify=true ;;
+                # The freedesktop file readers (crates/scoot-xdg): the
+                # desktop-entry parser, localized keys and TryExec. scootui
+                # reads icon themes through it, so it fans out to every
+                # scootui consumer, as scootui's manifest does; scootlaunch
+                # indexes applications and scootgreet lists sessions with it.
+                crates/scoot-xdg/*)
+                  scootbg=true
+                  scoot=true
+                  scootbar=true
+                  scootlaunch=true
+                  scootgreet=true
+                  scootnotify=true
+                  scootlock=true ;;
                 # The launcher index (crates/scootlaunch): its own job
                 # below, gated on this output. It depends on scoot-rt
                 # (above) for panic-free printing; the workspace
@@ -2534,7 +2554,7 @@ jobs:
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo fmt --check -p scootbar -p scootui -p scoot-rt -p scoot-dbus
+        run: cargo fmt --check -p scootbar -p scootui -p scoot-rt -p scoot-dbus -p scoot-xdg
 
 
       # The benchmark harness's own logic (configs, the gates, the
@@ -2551,13 +2571,15 @@ jobs:
       # on another's code, and scootbar's `popup` beside each module (its
       # Cargo.toml says why). The same for the extracted crates: the drawing
       # half, its leaf, the Wayland scaffolding, the on-demand surfaces, the
-      # control socket and the seat keyboard; and the D-Bus client, which
-      # has no features, so one build covers it.
+      # control socket and the seat keyboard; and the D-Bus client and the
+      # freedesktop file readers, which have no features, so one build
+      # covers each.
       - name: cargo clippy, every feature set
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           scripts/clippy-features scootbar scootui scoot-rt
           cargo clippy -p scoot-dbus --all-targets -- -D warnings
+          cargo clippy -p scoot-xdg --all-targets -- -D warnings
 
       # No C beyond what std links, as for scootbg: no `libc` crate in the
       # normal dependency tree, and no shared library beyond glibc and
@@ -2674,9 +2696,10 @@ jobs:
           # mirroring the clippy matrix above); and the
           # D-Bus client's, which moved the same way (both runners, as
           # above). The seat keyboard's headless test needs its harness
-          # too, so that pair runs as one leg.
-          cargo nextest run -p scootui -p scoot-rt --no-fail-fast
-          scripts/ci-cargo-test -p scootui -p scoot-rt
+          # too, so that pair runs as one leg. The freedesktop file readers
+          # (scoot-xdg) run here as scootui's leaf.
+          cargo nextest run -p scootui -p scoot-rt -p scoot-xdg --no-fail-fast
+          scripts/ci-cargo-test -p scootui -p scoot-rt -p scoot-xdg
           cargo nextest run -p scootui --no-default-features --no-fail-fast
           for feature in $SCOOTUI_FEATURES; do
             echo "--- scootui $feature alone"
@@ -3184,8 +3207,8 @@ jobs:
       # The fuzz targets (crates/scootgreet/fuzz, its own workspace, which no
       # step above compiles) for a fixed budget from a fixed seed, from the
       # seed corpus and every past finding (`regressions/`). They build the
-      # codec and the answer frame by `#[path]`, so a refactor that breaks
-      # those includes fails here. Stable toolchain, no sanitizer
+      # codec, the answer frame and the passwd parser by `#[path]`, so a
+      # refactor that breaks those includes fails here. Stable toolchain, no sanitizer
       # (`-s none`), as the fuzz README runs it; cargo-fuzz from the pinned
       # nixpkgs. A finding prints its input in base64.
       - name: Fuzz targets, a fixed budget
@@ -3194,7 +3217,7 @@ jobs:
           fuzz=$(nix build --inputs-from . nixpkgs#cargo-fuzz --no-link --print-out-paths)
           export PATH="$fuzz/bin:$PATH"
           scratch="$RUNNER_TEMP/scootgreet-fuzz"
-          mkdir -p "$scratch/frame" "$scratch/answer" "$scratch/artifacts"
+          mkdir -p "$scratch/frame" "$scratch/answer" "$scratch/passwd" "$scratch/artifacts"
           cd crates/scootgreet
           cargo fetch --locked --manifest-path fuzz/Cargo.toml
           run() {
@@ -3213,6 +3236,7 @@ jobs:
           }
           run frame -runs=2000000 -max_len=70000
           run answer -runs=1000000 -max_len=2048
+          run passwd -runs=1000000 -max_len=16384
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.

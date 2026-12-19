@@ -19,6 +19,7 @@ fn every_setting_is_read() {
         startup-timeout = 30
         output = "DP-1"
         session = "gnome"
+        fallback-session = "  scoot-session --verbose "
         text-scale = 1.5
         text-side = "center"
         [colors]
@@ -30,6 +31,10 @@ fn every_setting_is_read() {
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(config.output.as_deref(), Some("DP-1"));
     assert_eq!(config.session.as_deref(), Some("gnome"));
+    assert_eq!(
+        config.fallback_session.as_deref(),
+        Some("scoot-session --verbose")
+    );
     assert_eq!(config.text_scale, 1.5);
     assert_eq!(config.look.accent.r, 0x10);
     assert_ne!(config.look.side, Look::default().side);
@@ -58,6 +63,10 @@ fn a_refused_setting_keeps_its_default_and_says_so() {
         ("output = \"\"", "output"),
         ("output = \"a\\tb\"", "output"),
         ("session = \"../evil\"", "session"),
+        ("fallback-session = \"\"", "fallback-session"),
+        ("fallback-session = \"  \"", "fallback-session"),
+        ("fallback-session = [\"scoot\"]", "fallback-session"),
+        ("fallback-session = \"a\\nb\"", "fallback-session"),
         ("text-scale = 0.5", "text-scale"),
         ("text-scale = 3", "text-scale"),
         ("text-scale = nan", "text-scale"),
@@ -77,6 +86,19 @@ fn a_refused_setting_keeps_its_default_and_says_so() {
         assert!(notes[0].contains(names), "{text}: {notes:?}");
         assert!(!notes[0].contains('\n'), "{text}: one line: {notes:?}");
     }
+}
+
+#[test]
+fn a_fallback_session_past_its_bound_is_refused() {
+    let long = format!("fallback-session = \"{}\"", "x".repeat(4097));
+    let (config, notes) = parsed(&long);
+    assert_eq!(config.fallback_session, None);
+    assert!(notes[0].contains("fallback-session"), "{notes:?}");
+    let fits = format!("fallback-session = \"{}\"", "x".repeat(4096));
+    assert_eq!(
+        parsed(&fits).0.fallback_session.map(|c| c.len()),
+        Some(4096)
+    );
 }
 
 #[test]

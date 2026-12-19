@@ -171,7 +171,7 @@ pub fn entry_icon(id: &str, data_dirs: &[PathBuf]) -> Option<String> {
                 continue;
             }
             let bytes = read_capped(&path, MAX_ENTRY_FILE)?;
-            let parsed = crate::desktop_entry::parse(&bytes).ok()?;
+            let parsed = scoot_xdg::desktop_entry::parse(&bytes).ok()?;
             let icon = parsed.groups.first()?.get("Icon")?;
             return (!icon.is_empty()).then(|| icon.to_owned());
         }
