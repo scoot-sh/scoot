@@ -22,8 +22,8 @@ use support::desk::{Desk, Options};
 use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Reply, Script};
 use support::power::{
-    CONFIRM_ACTION, PASSWORD, PAST_GUARD, acted, answers, asked, buttons, corner, now, password,
-    start,
+    CLOSED, CONFIRM_ACTION, PASSWORD, PAST_GUARD, acted, answers, asked, buttons, corner, now,
+    open_on, password, start, wait_told,
 };
 
 /// A login held by PAM (a fingerprint reader waiting for a finger) does not
@@ -131,7 +131,8 @@ fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     let (suspend, restart) = buttons();
     let row = now(&desk);
     desk.click(suspend.0, suspend.1);
-    assert_ne!(now(&desk), row, "the click opened Suspend's confirm");
+    wait_told(&desk, &open_on("Suspend now?", "Cancel"));
+    assert!(now(&desk) != row, "the click opened Suspend's confirm");
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     std::thread::sleep(PAST_GUARD);
     desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
@@ -339,20 +340,16 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
         return;
     };
     asked(&desk, &logind);
+    // From the username Shift+Tab reaches Shut down; Space opens its
+    // confirm (a second Space would press its Cancel).
+    desk.key("shift+Tab");
+    desk.key("space");
+    wait_told(&desk, &open_on("Shut down now?", "Cancel"));
+    desk.key("Escape");
+    desk.key("Escape");
+    wait_told(&desk, CLOSED);
     desk.sign_in_as("alice");
     desk.settled(1);
-    // Shut down's confirm opens (a second Space would press its Cancel).
-    desk.key("shift+Tab");
-    let focused = corner(&desk.settled(1), (1280, 800));
-    desk.key("space");
-    let confirm = desk.settled(1);
-    assert_ne!(
-        corner(&confirm, (1280, 800)),
-        focused,
-        "Space opened the confirm"
-    );
-    desk.key("Escape");
-    desk.key("Escape");
     // Tab reaches Suspend; Space opens its confirm, and on its action,
     // past the guard, suspends.
     desk.key("Tab");

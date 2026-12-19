@@ -256,10 +256,11 @@ async function mountScreen(opts: { canType?: boolean } = {}) {
   const canType = ref(opts.canType ?? true)
   const typed: number[] = []
   const shortcuts: string[] = []
+  let backs = 0
   let root!: Ref<El | null>
   const Screen = defineComponent(() => {
     root = shallowRef<El | null>(null)
-    const chain = useFocusChain(root as unknown as Ref<HTMLElement | null>, { typeIntoField: (n) => typed.push(n), canType: () => canType.value })
+    const chain = useFocusChain(root as unknown as Ref<HTMLElement | null>, { typeIntoField: (n) => typed.push(n), canType: () => canType.value, backFromField: () => backs++ })
     return () =>
       h("div", { ref: root, class: "screen", onKeydown: chain.onKeydown }, [
         h("button", { "data-chain": "", "data-user-picker": "", "aria-label": "User Ada" }),
@@ -296,7 +297,7 @@ async function mountScreen(opts: { canType?: boolean } = {}) {
     app.unmount()
     doc.body.removeEventListener("keydown", shortcut)
   }
-  return { el, picker, field, suspend, restart, shutdown, outside, restartOn, fieldLive, canType, typed, shortcuts, press, unmount }
+  return { el, picker, field, suspend, restart, shutdown, outside, restartOn, fieldLive, canType, typed, shortcuts, press, unmount, backs: () => backs }
 }
 
 /** Parks focus on Restart: it has focus and goes off. */
@@ -334,6 +335,19 @@ describe("the auth focus chain, mounted", () => {
     await parkOnRestart(s)
     expect(s.el.getAttribute("role")).toBe("group")
     expect(s.el.getAttribute("aria-label")).toBe("Restart, unavailable")
+  })
+
+  it("Shift+Tab from the field goes back to who signs in, dropping the attempt; Tab and Shift+Tab elsewhere do not", async () => {
+    const s = await screen()
+    s.field.focus()
+    s.press("Tab")
+    expect(doc.activeElement).toBe(s.suspend)
+    s.press("Tab", { shiftKey: true })
+    expect(doc.activeElement).toBe(s.field)
+    expect(s.backs()).toBe(0)
+    s.press("Tab", { shiftKey: true })
+    expect(doc.activeElement).toBe(s.picker)
+    expect(s.backs()).toBe(1)
   })
 
   it("a parked label names the control, and does not repeat that it is unavailable", () => {

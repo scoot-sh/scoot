@@ -29,7 +29,7 @@ use rustix::event::PollFlags;
 use scoot_dbus::link::{Addr, Link};
 use scoot_rt::print::warn;
 use scootui::auth_screen::input::KeyAction;
-use scootui::entry::{PowerAction, PowerCan};
+use scootui::entry::{ConfirmFocus, PowerAction, PowerActions, PowerCan};
 
 use command::{Ended, Running};
 use control::{Control, Effect, Route};
@@ -122,6 +122,9 @@ pub struct Power {
     row: Option<Row>,
     /// The row looks different from what was drawn last.
     dirty: bool,
+    /// The confirm last drawn, and what in it had focus: said on stderr
+    /// when it changes, so a journal (or a test) shows what was asked.
+    told: Option<(PowerAction, ConfirmFocus)>,
     pointer: pointer::Pointer,
 }
 
@@ -138,6 +141,7 @@ impl Power {
             refused: None,
             row: None,
             dirty: true,
+            told: None,
             pointer: pointer::Pointer::default(),
         };
         power.control.set_can(power.can());
@@ -196,11 +200,20 @@ impl Power {
     }
 
     /// A key; `Route::Field` gives it to the login. `field_tab`: the
-    /// field takes Tab itself (a typed username, which Tab enters).
-    pub fn key(&mut self, action: KeyAction, now: Instant, now_ms: u32, field_tab: bool) -> Route {
+    /// field takes Tab itself (a typed username, which Tab enters);
+    /// `field_back`: and Shift+Tab (a step after the username, which it
+    /// leaves for the username).
+    pub fn key(
+        &mut self,
+        action: KeyAction,
+        now: Instant,
+        now_ms: u32,
+        field_tab: bool,
+        field_back: bool,
+    ) -> Route {
         self.sync_busy(now);
         let before = self.has_focus();
-        self.control.set_field_tab(field_tab);
+        self.control.set_field_keys(field_tab, field_back);
         let route = self.control.key(action, now_ms);
         if !before && self.has_focus() {
             self.ask_if_stale(now);
@@ -421,5 +434,26 @@ impl Power {
             }
         }
         self.sync_busy(now);
+    }
+}
+
+/// Says on stderr when the confirm `widget` draws opens, moves its focus
+/// or closes; `told` is what was said last.
+fn tell(told: &mut Option<(PowerAction, ConfirmFocus)>, widget: &PowerActions) {
+    let now = widget.armed().zip(widget.confirm_focus());
+    if now == *told {
+        return;
+    }
+    *told = now;
+    match now {
+        Some((action, focus)) => warn(format_args!(
+            "scootgreet: power: confirm \"{}\" open, focus on {}",
+            action.question(),
+            match focus {
+                ConfirmFocus::Cancel => "Cancel",
+                ConfirmFocus::Action => action.label(),
+            }
+        )),
+        None => warn(format_args!("scootgreet: power: confirm closed")),
     }
 }

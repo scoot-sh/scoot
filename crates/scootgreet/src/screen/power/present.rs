@@ -98,6 +98,7 @@ impl Power {
         if !self.dirty {
             return;
         }
+        super::tell(&mut self.told, self.control.widget());
         let view = PowerView {
             power: self.control.widget(),
             ring: self.control.ring(),

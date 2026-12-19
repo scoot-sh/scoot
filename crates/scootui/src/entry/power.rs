@@ -5,9 +5,10 @@
 //!   in place of the row ("Restart now?", a bare Cancel holding keyboard
 //!   focus, the tinted action). Suspend confirms too: on a login screen
 //!   focus reaches the row by Tab from the field, so a Tab then Enter from
-//!   habit must land on a Cancel, never on an action. The action goes through only on its own button, and only
-//!   [`CONFIRM_GUARD_MS`] after arming: the second half of a double click
-//!   or a double Enter is ignored.
+//!   habit must land on a Cancel, never on an action. The action goes
+//!   through only on its own button, and only [`CONFIRM_GUARD_MS`] after
+//!   arming: the second half of a double click or a double Enter is
+//!   ignored.
 //! - Cancel, Escape, a Tab out of the confirm, and
 //!   [`CONFIRM_REVERT_MS`] with no input all close it with nothing done.
 //!   Any key or pointer press while it is open restarts that wait. It

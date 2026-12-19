@@ -235,7 +235,7 @@ fn typing_on_the_row_goes_back_to_the_field_and_closes_a_confirm() {
 #[test]
 fn tab_on_a_typed_username_is_the_fields_and_shift_tab_reaches_the_row() {
     let mut control = offered(ALL);
-    control.set_field_tab(true);
+    control.set_field_keys(true, false);
     assert_eq!(control.key(Next, 0), Route::Field, "Tab enters the name");
     assert!(!control.has_focus());
     assert_ne!(control.key(Previous, 0), Route::Field);
@@ -248,9 +248,28 @@ fn tab_on_a_typed_username_is_the_fields_and_shift_tab_reaches_the_row() {
     assert_ne!(control.key(Next, 0), Route::Field);
     // Everywhere else, Tab from the field reaches Suspend.
     let mut control = offered(ALL);
-    control.set_field_tab(false);
+    control.set_field_keys(false, false);
     assert_ne!(control.key(Next, 0), Route::Field);
     assert_eq!(control.ring(), Some(PowerAction::Suspend));
+}
+
+#[test]
+fn shift_tab_after_the_username_is_the_fields_and_on_it_reaches_shut_down() {
+    // A step after the username: Shift+Tab is the login's, back to it.
+    let mut control = offered(ALL);
+    control.set_field_keys(false, true);
+    assert_eq!(control.key(Previous, 0), Route::Field);
+    assert!(!control.has_focus());
+    // Tab from there still reaches the row.
+    assert_ne!(control.key(Next, 0), Route::Field);
+    assert_eq!(control.ring(), Some(PowerAction::Suspend));
+    // Back on the username: Shift+Tab goes to Shut down and walks back.
+    let mut control = offered(ALL);
+    control.set_field_keys(false, false);
+    assert_ne!(control.key(Previous, 0), Route::Field);
+    assert_eq!(control.ring(), Some(PowerAction::ShutDown));
+    assert_ne!(control.key(Previous, 0), Route::Field);
+    assert_eq!(control.ring(), Some(PowerAction::Restart));
 }
 
 #[test]

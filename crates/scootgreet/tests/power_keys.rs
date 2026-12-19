@@ -24,37 +24,17 @@ use std::time::Duration;
 use support::desk::Desk;
 use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Script};
-use support::power::{PASSWORD, PAST_GUARD, answers, asked, now, password, quiet, start};
+use support::power::{
+    CLOSED, PASSWORD, PAST_GUARD, answers, asked, now, open_on, password, quiet, start, wait_told,
+};
 
-/// The corner with each confirm open, Cancel focused: taken from an empty
-/// username (Tab, Enter; Escape; Tab, Enter; Escape, Escape), which leaves
-/// focus on the field again.
-struct Confirms {
-    suspend: Vec<u8>,
-    restart: Vec<u8>,
-}
-
-fn confirms(desk: &Desk) -> Confirms {
-    desk.key("Tab");
-    desk.key("Return");
-    let suspend = now(desk);
-    desk.key("Escape");
-    desk.key("Tab");
-    desk.key("Return");
-    let restart = now(desk);
-    desk.key("Escape");
-    desk.key("Escape");
-    desk.settled(1);
-    assert_ne!(suspend, restart);
-    Confirms { suspend, restart }
-}
-
-/// The screen shows `confirm` (a confirm open with Cancel focused), and
-/// nothing has been asked of logind; Enter past the guard presses Cancel:
-/// the confirm closes, and still nothing is asked.
+/// The screen has drawn `question`'s confirm with Cancel focused (what it
+/// says on stderr, not a picture), and nothing has been asked of logind;
+/// Enter past the guard presses Cancel: the confirm closes, and still
+/// nothing is asked.
 #[track_caller]
-fn on_cancel(desk: &Desk, logind: &FakeLogind, confirm: &[u8], case: &str) {
-    assert!(now(desk) == confirm, "{case}: not on the confirm's Cancel");
+fn on_cancel(desk: &Desk, logind: &FakeLogind, question: &str, case: &str) {
+    wait_told(desk, &open_on(question, "Cancel"));
     quiet(desk);
     assert!(
         logind.actions().is_empty(),
@@ -63,7 +43,7 @@ fn on_cancel(desk: &Desk, logind: &FakeLogind, confirm: &[u8], case: &str) {
     );
     std::thread::sleep(PAST_GUARD);
     desk.key("Return");
-    assert!(now(desk) != confirm, "{case}: Enter on Cancel closes it");
+    wait_told(desk, CLOSED);
     quiet(desk);
     assert!(
         logind.actions().is_empty(),
@@ -71,6 +51,10 @@ fn on_cancel(desk: &Desk, logind: &FakeLogind, confirm: &[u8], case: &str) {
         logind.actions()
     );
 }
+
+/// Suspend's confirm, the first a Tab from the field reaches.
+const SUSPEND: &str = "Suspend now?";
+const RESTART: &str = "Restart now?";
 
 fn yes() -> Option<FakeLogind> {
     FakeLogind::start(Script::all("yes"))
@@ -86,7 +70,6 @@ fn name_tab_password_tab_enter_lands_on_suspends_cancel() {
         return;
     };
     asked(&desk, &logind);
-    let confirms = confirms(&desk);
     desk.type_text("alice");
     desk.key("Tab");
     desk.greetd
@@ -95,12 +78,7 @@ fn name_tab_password_tab_enter_lands_on_suspends_cancel() {
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(
-        &desk,
-        &logind,
-        &confirms.suspend,
-        "name, Tab, password, Tab, Enter",
-    );
+    on_cancel(&desk, &logind, SUSPEND, "name, Tab, password, Tab, Enter");
     assert!(answers(&desk).is_empty(), "Tab sent the password");
     desk.key("Escape");
     desk.key("Return");
@@ -116,18 +94,12 @@ fn name_enter_password_tab_enter_lands_on_suspends_cancel() {
         return;
     };
     asked(&desk, &logind);
-    let confirms = confirms(&desk);
     desk.sign_in_as("alice");
     desk.settled(1);
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(
-        &desk,
-        &logind,
-        &confirms.suspend,
-        "name, Enter, password, Tab, Enter",
-    );
+    on_cancel(&desk, &logind, SUSPEND, "name, Enter, password, Tab, Enter");
     assert!(answers(&desk).is_empty(), "Tab sent the password");
 }
 
@@ -144,7 +116,6 @@ fn password_tab_enter_at_a_fingerprint_prompt_lands_on_suspends_cancel() {
         return;
     };
     asked(&desk, &logind);
-    let confirms = confirms(&desk);
     desk.type_text("alice");
     desk.key("Return");
     desk.greetd
@@ -153,7 +124,7 @@ fn password_tab_enter_at_a_fingerprint_prompt_lands_on_suspends_cancel() {
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(&desk, &logind, &confirms.suspend, "fingerprint prompt");
+    on_cancel(&desk, &logind, SUSPEND, "fingerprint prompt");
     // Only the message's acknowledgement went: no password.
     assert_eq!(answers(&desk), [""]);
 }
@@ -167,7 +138,6 @@ fn password_tab_enter_during_a_lockout_lands_on_suspends_cancel() {
         return;
     };
     asked(&desk, &logind);
-    let confirms = confirms(&desk);
     desk.sign_in_as("alice");
     for tries in 1..=3 {
         if tries > 1 {
@@ -192,7 +162,7 @@ fn password_tab_enter_during_a_lockout_lands_on_suspends_cancel() {
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(&desk, &logind, &confirms.suspend, "lockout countdown");
+    on_cancel(&desk, &logind, SUSPEND, "lockout countdown");
     assert_eq!(answers(&desk), ["wrong", "wrong", "wrong"]);
 }
 
@@ -206,7 +176,6 @@ fn tab_tab_enter_while_pam_checks_lands_on_restarts_cancel() {
         return;
     };
     asked(&desk, &logind);
-    let confirms = confirms(&desk);
     desk.sign_in_as("alice");
     desk.settled(1);
     desk.type_text(PASSWORD);
@@ -220,12 +189,7 @@ fn tab_tab_enter_while_pam_checks_lands_on_restarts_cancel() {
     desk.key("Tab");
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(
-        &desk,
-        &logind,
-        &confirms.restart,
-        "Tab, Tab, Enter while PAM checks",
-    );
+    on_cancel(&desk, &logind, RESTART, "Tab, Tab, Enter while PAM checks");
 }
 
 /// A password typed, then Tab, Tab, Enter (past a "show password" box, the
@@ -237,7 +201,6 @@ fn password_tab_tab_enter_lands_on_restarts_cancel_and_sends_nothing() {
         return;
     };
     asked(&desk, &logind);
-    let confirms = confirms(&desk);
     desk.sign_in_as("alice");
     desk.settled(1);
     desk.type_text("wrong");
@@ -245,12 +208,7 @@ fn password_tab_tab_enter_lands_on_restarts_cancel_and_sends_nothing() {
     std::thread::sleep(Duration::from_millis(150));
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(
-        &desk,
-        &logind,
-        &confirms.restart,
-        "password, Tab, Tab, Enter",
-    );
+    on_cancel(&desk, &logind, RESTART, "password, Tab, Tab, Enter");
     assert!(answers(&desk).is_empty(), "Tab sent the password");
 }
 
@@ -263,12 +221,11 @@ fn tab_enter_from_an_emptied_field_lands_on_suspends_cancel() {
         return;
     };
     asked(&desk, &logind);
-    let confirms = confirms(&desk);
     desk.sign_in_as("alice");
     desk.settled(1);
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(&desk, &logind, &confirms.suspend, "empty, Tab, Enter");
+    on_cancel(&desk, &logind, SUSPEND, "empty, Tab, Enter");
     desk.key("Escape");
     desk.settled(1);
     desk.type_text("abc");
@@ -277,12 +234,7 @@ fn tab_enter_from_an_emptied_field_lands_on_suspends_cancel() {
     }
     desk.key("Tab");
     desk.key("Return");
-    on_cancel(
-        &desk,
-        &logind,
-        &confirms.suspend,
-        "abc, 3 Backspace, Tab, Enter",
-    );
+    on_cancel(&desk, &logind, SUSPEND, "abc, 3 Backspace, Tab, Enter");
     assert!(answers(&desk).is_empty());
 }
 
@@ -309,7 +261,7 @@ fn tab_with_no_buttons_after_the_field_keeps_focus_there() {
 }
 
 /// Tab walks Suspend, Restart, Shut down and wraps to the field; Shift+Tab
-/// walks them the other way, from Shut down.
+/// from the username walks them the other way, from Shut down.
 #[test]
 fn tab_wraps_from_the_last_button_and_shift_tab_walks_back_from_shut_down() {
     let Some(logind) = yes() else { return };
@@ -317,7 +269,7 @@ fn tab_wraps_from_the_last_button_and_shift_tab_walks_back_from_shut_down() {
         return;
     };
     asked(&desk, &logind);
-    desk.sign_in_as("alice");
+    // On the username (on the password Shift+Tab goes back to it instead).
     let field = now(&desk);
     let mut forward = Vec::new();
     for _ in 0..3 {
@@ -440,4 +392,229 @@ fn each_key_from_a_typed_code_then_enter_calls_nothing() {
 #[test]
 fn each_key_from_an_empty_code_then_enter_calls_nothing() {
     sweep(Step::Code, false);
+}
+
+/// What greetd was last asked.
+fn last_request(desk: &Desk) -> String {
+    desk.greetd
+        .request_types()
+        .last()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Waits until greetd has answered everything it was asked and `what`
+/// holds.
+fn greetd_idle(desk: &Desk, what: &str, done: impl Fn(&support::fake_greetd::FakeGreetd) -> bool) {
+    desk.greetd.wait_for(what, |greetd| {
+        greetd.responses().len() == greetd.requests().len() && done(greetd)
+    });
+}
+
+/// Shift+Tab from the password goes back to the username: the login is
+/// cancelled, the name stays in the field, and Enter starts a fresh login
+/// (the wrong password before is not carried over). Nothing is powered off.
+#[test]
+fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
+    let Some(logind) = yes() else { return };
+    let Some(mut desk) = start("keys-back-password", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.sign_in_as("alice");
+    desk.settled(1);
+    desk.type_text("wrong");
+    desk.key("Return");
+    // The refusal, then (after its 1 s wait) the password asked again.
+    greetd_idle(&desk, "the next prompt", |greetd| greetd.creates() == 2);
+    desk.settled(1);
+    desk.type_text("half");
+    desk.key("shift+Tab");
+    greetd_idle(&desk, "the cancel", |greetd| {
+        greetd.request_types().last().map(String::as_str) == Some("cancel_session")
+            && !greetd.configuring()
+    });
+    desk.settled(1);
+    // Enter on the kept name: a fresh login for alice.
+    desk.key("Return");
+    greetd_idle(&desk, "a fresh login", |greetd| greetd.creates() == 3);
+    let create = desk
+        .greetd
+        .requests()
+        .into_iter()
+        .rfind(|r| r["type"] == "create_session")
+        .unwrap();
+    assert_eq!(create["username"], "alice", "the name was kept");
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    assert_eq!(
+        answers(&desk),
+        ["wrong", PASSWORD],
+        "\"half\" was never sent"
+    );
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}
+
+/// Shift+Tab on the username goes to Shut down and on through the row
+/// backwards; from the password it goes back to the username first, and
+/// from there on to Shut down.
+#[test]
+fn shift_tab_walks_back_from_each_step_to_the_username_then_the_row() {
+    let Some(logind) = yes() else { return };
+    let Some(desk) = start("keys-back-order", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    let field = now(&desk);
+    let mut row = Vec::new();
+    for _ in 0..3 {
+        desk.key("Tab");
+        row.push(now(&desk));
+    }
+    desk.key("Escape");
+    assert!(now(&desk) == field, "Escape returns to the field");
+    // On the username: Shut down, Restart, Suspend, the field.
+    for want in row.iter().rev() {
+        desk.key("shift+Tab");
+        assert!(now(&desk) == *want, "Shift+Tab walks the row backwards");
+    }
+    desk.key("shift+Tab");
+    assert!(now(&desk) == field);
+    // On the password: back to the username, the row untouched.
+    desk.sign_in_as("alice");
+    desk.settled(1);
+    desk.key("shift+Tab");
+    greetd_idle(&desk, "the cancel", |greetd| !greetd.configuring());
+    assert_eq!(last_request(&desk), "cancel_session");
+    assert!(now(&desk) == field, "no button is focused");
+    desk.key("shift+Tab");
+    assert!(now(&desk) == row[2], "and from the username, Shut down");
+    quiet(&desk);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}
+
+/// Shift+Tab while PAM checks an answer, or waits for a finger, waits for
+/// greetd: greetd reads nothing on a connection until PAM has answered, so
+/// a cancel could not go sooner. Once PAM asks again the login is
+/// cancelled and the username is back, and the next Enter starts afresh.
+#[test]
+fn shift_tab_while_greetd_has_the_turn_goes_back_once_it_answers() {
+    for (tag, script) in [
+        (
+            "keys-back-checking",
+            vec![
+                Pam::Secret("Password: ", PASSWORD),
+                Pam::Pause(Duration::from_secs(4)),
+                Pam::Visible("Code: ", "424242"),
+            ],
+        ),
+        (
+            "keys-back-finger",
+            vec![
+                Pam::Info("Place your finger on the fingerprint reader"),
+                Pam::Pause(Duration::from_secs(4)),
+                Pam::Secret("Password: ", PASSWORD),
+            ],
+        ),
+    ] {
+        let Some(logind) = yes() else { return };
+        let Some(desk) = start(tag, &[("alice", script)], "", &logind) else {
+            return;
+        };
+        asked(&desk, &logind);
+        if tag == "keys-back-checking" {
+            desk.sign_in_as("alice");
+            desk.settled(1);
+            desk.type_text(PASSWORD);
+            desk.key("Return");
+        } else {
+            // Not `sign_in_as`: it would wait out the finger.
+            desk.type_text("alice");
+            desk.key("Return");
+        }
+        // greetd has the turn: the answer, or the finger message's
+        // acknowledgement, is with PAM.
+        desk.greetd.wait_for("PAM's turn", |greetd| {
+            greetd.request_types().last().map(String::as_str) == Some("post_auth_message_response")
+        });
+        desk.key("shift+Tab");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            last_request(&desk),
+            "post_auth_message_response",
+            "{tag}: {:?} {:?}",
+            desk.greetd.request_types(),
+            desk.greetd.responses()
+        );
+        let (asked_n, heard) = (desk.greetd.requests().len(), desk.greetd.responses().len());
+        assert!(
+            heard < asked_n,
+            "{tag}: PAM still had the turn at Shift+Tab"
+        );
+        greetd_idle(&desk, "the cancel", |greetd| {
+            greetd.request_types().last().map(String::as_str) == Some("cancel_session")
+        });
+        assert_eq!(desk.greetd.creates(), 1, "{tag}");
+        desk.settled(1);
+        desk.key("Return");
+        greetd_idle(&desk, "a fresh login", |greetd| greetd.creates() == 2);
+        quiet(&desk);
+        assert!(logind.actions().is_empty(), "{tag}: {:?}", logind.actions());
+    }
+}
+
+/// During the countdown after refusals Shift+Tab goes back to the
+/// username at once, so someone else can sign in; the countdown still
+/// holds their first try.
+#[test]
+fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
+    let Some(logind) = yes() else { return };
+    let Some(mut desk) = start(
+        "keys-back-lockout",
+        &[
+            ("alice", password()),
+            ("bob", vec![Pam::Secret("Password: ", "bobs-secret")]),
+        ],
+        "",
+        &logind,
+    ) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.sign_in_as("alice");
+    for tries in 1..=3 {
+        if tries > 1 {
+            greetd_idle(&desk, "the next prompt", |greetd| greetd.creates() == tries);
+        }
+        desk.settled(1);
+        desk.type_text("wrong");
+        desk.key("Return");
+        greetd_idle(&desk, "the refusal", |greetd| {
+            greetd
+                .request_types()
+                .iter()
+                .filter(|t| *t == "post_auth_message_response")
+                .count()
+                == tries
+        });
+    }
+    desk.settled(1);
+    desk.key("shift+Tab");
+    desk.settled(1);
+    desk.key("ctrl+u");
+    desk.type_text("bob");
+    desk.key("Return");
+    greetd_idle(&desk, "bob's login", |greetd| {
+        greetd
+            .requests()
+            .iter()
+            .any(|r| r["type"] == "create_session" && r["username"] == "bob")
+    });
+    desk.settled(1);
+    desk.type_text("bobs-secret");
+    desk.key("Return");
+    desk.assert_logged_in("bob");
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }

@@ -542,7 +542,11 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   focused, no countdown, reverting after 10 s without input. The action
   ignores an activation in its first 400 ms. While open, the confirm takes
   every key but Tab; focus leaving it closes it, and when it closes with
-  focus inside, focus returns to the button that opened it. A focused
+  focus inside, focus returns to the button that opened it. Focus follows
+  the visual order: Tab from the field reaches Suspend, and Shift+Tab from
+  the password (or any later question) goes back to the username, the
+  name kept and the attempt dropped; from the username it reaches Shut
+  down. A focused
   button's label shows over it, not under: the row is 24 px from the
   bottom edge, nearer than a label under it would reach. An action logind
   does not offer (`CanSuspend`, `CanReboot`, `CanPowerOff` answering

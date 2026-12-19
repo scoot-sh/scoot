@@ -8,11 +8,12 @@
 //! needs are given to the chain, as the keysyms they came from:
 //!
 //! - **On the field**, Tab and Shift+Tab move in the visual order (WCAG
-//!   2.4.3): Tab to Suspend, Shift+Tab to Shut down, whether the field is
-//!   open or closed (PAM checking, a finger waited for, a lockout, greetd
-//!   gone). Tab never submits a password. One exception: on the username
-//!   step with a name typed, Tab enters it and moves on to the password,
-//!   the next field. With no power action offered nothing follows the
+//!   2.4.3): Tab to Suspend, whether the field is open or closed (PAM
+//!   checking, a finger waited for, a lockout, greetd gone). Tab never
+//!   submits a password. On the username step with a name typed, Tab enters
+//!   it and moves on to the password, the next field. Shift+Tab is the
+//!   reverse: on any step after the username it goes back to the username
+//!   (the login's own, `Flow::back`), and on the username to Shut down. With no power action offered nothing follows the
 //!   field, and Tab and Shift+Tab stay the field's, as before the row.
 //!   Every power action confirms, with Cancel focused, so a Tab then Enter
 //!   (or Enter, Enter) from the field never powers anything off.
@@ -21,7 +22,7 @@
 //!   Space typed there out of the field); Escape goes back to the field.
 //!   Any other key typed there goes back to the field, which takes it (UX
 //!   brief §1.7), and an open confirm closes.
-//! - **An open confirm** (Restart or Shut down) takes Tab and Shift+Tab
+//! - **An open confirm** (any of the three) takes Tab and Shift+Tab
 //!   between Cancel and the action, Enter on the focused one, Escape to
 //!   close it. A Tab past either end closes it and moves on.
 //! - **The pointer**: a button acts when it is pressed and released on
@@ -92,6 +93,9 @@ pub struct Control {
     /// Tab is the field's: a typed username, which Tab enters (moving on to
     /// the password).
     field_tab: bool,
+    /// Shift+Tab is the field's: a step after the username, which it
+    /// leaves for the username.
+    field_back: bool,
 }
 
 impl Default for Control {
@@ -121,6 +125,7 @@ impl Control {
             widget,
             busy: [false; 3],
             field_tab: false,
+            field_back: false,
             hover: None,
             pressed: None,
         }
@@ -185,9 +190,11 @@ impl Control {
     }
 
     /// Whether the field takes Tab itself (a typed username, which Tab
-    /// enters). Shift+Tab still reaches the row from the field.
-    pub fn set_field_tab(&mut self, field_tab: bool) {
+    /// enters), and Shift+Tab (any step after the username, which it leaves
+    /// for the username). Otherwise each reaches the row from the field.
+    pub fn set_field_keys(&mut self, field_tab: bool, field_back: bool) {
         self.field_tab = field_tab;
+        self.field_back = field_back;
     }
 
     /// A key at `now` (milliseconds on the app's clock).
@@ -196,6 +203,8 @@ impl Control {
             return match action {
                 // A typed username: Tab enters it, moving on to the password.
                 KeyAction::Next if self.field_tab => Route::Field,
+                // A step after the username: Shift+Tab goes back to it.
+                KeyAction::Previous if self.field_back => Route::Field,
                 KeyAction::Next | KeyAction::Previous if self.offers_any() => {
                     let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
                     let out = self.chain.key(keysym, mods, "");

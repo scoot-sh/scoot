@@ -37,6 +37,8 @@ export interface ChainOptions {
   typeIntoField?: (count: number) => void
   /** Whether typing off the field may move focus to it (the greeter: only once a user is chosen). */
   canType?: () => boolean
+  /** Shift+Tab left the field for the control before it: the greeter goes back to who signs in (its login cancelled, the name kept), as scootgreet's Shift+Tab after the username does. */
+  backFromField?: () => void
 }
 
 /** The chain's members in DOM order, skipping disabled and hidden ones. */
@@ -110,8 +112,10 @@ export function routeKey(k: KeyState): KeyRoute {
   if (k.key === "Tab" && !k.alt && !k.ctrl && !k.meta) return { kind: "step", delta: k.shift ? -1 : 1 }
   if (k.parked) return { kind: "ignore" }
   if (k.onField) return { kind: "control" }
-  // A field that is off (a lockout) takes nothing: the key goes nowhere,
-  // as natively.
+  // A field that is off (a lockout) takes nothing: the key goes nowhere.
+  // Natively a key that would type, pressed on the power row, still takes
+  // focus back to the closed field and closes an open confirm; the lab's
+  // off field cannot hold focus (gap:auth-power-actions).
   if (k.key === "Escape") return k.fieldLive ? { kind: "field" } : { kind: "ignore" }
   const printable = [...k.key].length === 1 && k.key !== " " && !k.ctrl && !k.meta && !k.alt && !k.inInput
   if (!printable) return { kind: "control" }
@@ -234,6 +238,7 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
     })
     switch (route.kind) {
       case "step": {
+        if (route.delta < 0 && !!active && !!f?.contains(active)) opts.backFromField?.()
         const from = parked && active === el ? parked : active
         stepFrom(chainOf(el), from, route.delta)?.focus({ focusVisible: true } as FocusOptions)
         e.preventDefault()

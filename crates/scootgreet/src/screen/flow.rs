@@ -203,6 +203,9 @@ struct Card {
     shown: Entry,
     /// Enter was pressed on text typed ahead.
     go: bool,
+    /// Escape or Shift+Tab was pressed while greetd had the turn: back to
+    /// the username once it answers (`Flow::back`).
+    back: bool,
     /// The prompt's label, bounded.
     prompt: String,
     /// PAM's messages in this attempt, oldest first, bounded.
@@ -268,6 +271,7 @@ impl Flow {
                 hidden: PasswordEntry::new(hidden),
                 shown: Entry::new(MAX_ANSWER),
                 go: false,
+                back: false,
                 prompt: String::new(),
                 notes: Vec::with_capacity(GREET_MAX_MESSAGES + 1),
                 said: String::new(),
@@ -362,6 +366,7 @@ impl Flow {
 
     /// greetd is gone, or could not be reached.
     pub fn offline(&mut self, now: Instant) {
+        self.card.back = false;
         if matches!(self.card.stage, Stage::Done(_) | Stage::Closed) {
             return;
         }
@@ -432,12 +437,28 @@ impl Flow {
         let next = self.conversation.on_response(response, now);
         self.card.take(next, wire, now);
         self.settle(wire, now);
+        // A back pressed while greetd had the turn: now that it has
+        // answered, as if pressed now. Still its turn (a message was
+        // acknowledged): it keeps waiting.
+        if std::mem::take(&mut self.card.back) {
+            match self.card.stage {
+                Stage::Waiting { .. } => self.card.back = true,
+                Stage::Prompt { .. } | Stage::Refused { .. } => {
+                    self.back(wire, KeyAction::Previous, now);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// One key, after [`Self::target`] took its text.
     pub fn key(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
         match action {
-            KeyAction::Submit => self.submit(wire, now),
+            KeyAction::Submit => {
+                // The latest key wins over a back still waiting.
+                self.card.back = false;
+                self.submit(wire, now);
+            }
             // Tab enters a typed username, moving on to the password; it
             // never submits an answer (the power row's `Control` takes Tab
             // everywhere else, when there is a row).
@@ -446,6 +467,19 @@ impl Flow {
             KeyAction::Cleared | KeyAction::Edited => self.card.edited(now),
             KeyAction::Next | KeyAction::Indicators | KeyAction::Ignored => {}
         }
+    }
+
+    /// Whether Shift+Tab is the field's: on any step after the username it
+    /// goes back to the username (`back`), and on the username it moves
+    /// to the power row.
+    pub fn previous_goes_back(&self) -> bool {
+        matches!(
+            self.card.stage,
+            Stage::Prompt { .. }
+                | Stage::Waiting { .. }
+                | Stage::Refused { .. }
+                | Stage::Offline { .. }
+        )
     }
 
     /// Whether Tab is the field's: a username typed into an open field,
@@ -709,10 +743,16 @@ impl Flow {
         self.settle(wire, now);
     }
 
-    /// Escape, or Shift+Tab: back to the username, which is kept. While
-    /// greetd has the turn there is no going back: it answers nobody until
-    /// PAM is done, and a cancel would wait behind it. Escape leaves for the
-    /// text login then, once the screen has said so.
+    /// Escape, or Shift+Tab: back to the username, which is kept, and the
+    /// login is cancelled, so the next Enter or Tab starts a fresh one.
+    /// While greetd has the turn (PAM checking an answer, or waiting for a
+    /// finger) the back waits for its answer: greetd reads one request at a
+    /// time on a connection and answers nobody until PAM is done
+    /// (`greetd/src/server.rs:69-93`, `context.rs:233-236` at 0.10.3), so
+    /// a cancel would wait behind it anyway. Then the next prompt is
+    /// cancelled, or a refusal left, as if the key came then. A login that
+    /// succeeds meanwhile goes on. Escape leaves for the text login once
+    /// the screen has said greetd is quiet.
     fn back(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
         if self.card.is_quiet(now) {
             if action == KeyAction::Cancel {
@@ -751,6 +791,12 @@ impl Flow {
                 self.card.wipe();
                 self.restart();
                 self.card.ask_who();
+            }
+            Stage::Waiting { .. } => {
+                // Enter typed ahead is superseded: nothing is sent for the
+                // prompt that comes.
+                self.card.go = false;
+                self.card.back = true;
             }
             Stage::Username { .. } if action == KeyAction::Cancel => self.card.edited(now),
             Stage::Closed if action == KeyAction::Cancel => {

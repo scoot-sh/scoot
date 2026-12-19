@@ -15,8 +15,8 @@ use scootui::auth_screen::placement::{CardCandidate, card_output};
 use scootui::auth_screen::surface::{FrameInputs, Owner, ScreenSurface, Size, Toplevel};
 use scootui::auth_screen::view::{self, CardContent, Typed};
 use scootui::entry::{
-    Account, Avatar, FieldMotion, FieldView, KEY_KP_SPACE, KEY_SPACE, MessageKind, MessageLine,
-    PasswordFieldState, RowShare,
+    Account, Avatar, FieldMotion, FieldView, KEY_BACKSPACE, KEY_DELETE, KEY_KP_SPACE, KEY_SPACE,
+    MessageKind, MessageLine, PasswordFieldState, RowShare,
 };
 use scootui::text::Text;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -312,11 +312,19 @@ impl App {
             open,
             row,
             space: false,
+            typed: false,
         };
         let mut action = self.input.on_event(event, &mut keys, open || row);
         let space = keys.space;
+        if row && !open && (keys.typed || action == KeyAction::Cleared) {
+            // Typing on the row while the field takes none: focus goes back
+            // to the field, and an open confirm closes (`Control::key`).
+            // The field takes nothing.
+            self.row_typed();
+            return;
+        }
         if action == KeyAction::Cleared && !open {
-            // Ctrl+U with the row focused while the field takes no typing.
+            // Ctrl+U while the field takes no typing.
             action = KeyAction::Ignored;
         } else if action == KeyAction::Cleared && row {
             // Ctrl+U typed on a button: it goes back to the field, cleared.
@@ -341,11 +349,24 @@ impl App {
             open,
             row,
             space: false,
+            typed: false,
         };
         let action = self.input.on_repeat(&mut keys, open || row);
-        if !keys.space && !(action == KeyAction::Cleared && !open) {
+        if row && !open && (keys.typed || action == KeyAction::Cleared) {
+            self.row_typed();
+        } else if !keys.space && !(action == KeyAction::Cleared && !open) {
             self.key_action(action);
         }
+    }
+
+    /// A key that would type, typed on the power row while the field takes
+    /// none: the row's, as an edit (focus back to the field, a confirm
+    /// closed), and nothing for the login.
+    fn row_typed(&mut self) {
+        let now = Instant::now();
+        self.power
+            .key(KeyAction::Edited, now, self.ms(now), false, false);
+        self.turned();
     }
 
     fn key_action(&mut self, action: KeyAction) {
@@ -354,7 +375,12 @@ impl App {
         }
         let now = Instant::now();
         let field_tab = self.flow.tab_submits();
-        if self.power.key(action, now, self.ms(now), field_tab) == Route::Field {
+        let field_back = self.flow.previous_goes_back();
+        if self
+            .power
+            .key(action, now, self.ms(now), field_tab, field_back)
+            == Route::Field
+        {
             self.flow.key(&mut self.line, action, now);
         }
         self.turned();
@@ -686,12 +712,16 @@ fn window_size(asked: (i32, i32), mode: (i32, i32), scale: i32) -> (u32, u32) {
 
 /// The field as the keyboard sees it while the power row may have focus:
 /// with the row focused, Space is kept out of the field (`space`) for the
-/// button, and other keys reach the field only while it takes typing.
+/// button, and other keys reach the field only while it takes typing. A key
+/// that would type, typed on the row while the field takes none, is
+/// `typed`: it still takes focus back to the field and closes a confirm,
+/// and the field drops its text.
 struct RowKeys<'a> {
     field: &'a mut dyn KeyTarget,
     open: bool,
     row: bool,
     space: bool,
+    typed: bool,
 }
 
 impl KeyTarget for RowKeys<'_> {
@@ -707,6 +737,15 @@ impl KeyTarget for RowKeys<'_> {
     fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool {
         if self.row && !ctrl && (keysym == KEY_SPACE || keysym == KEY_KP_SPACE) {
             self.space = true;
+            return false;
+        }
+        if self.row && !self.open {
+            // Text, or an edit of it (Backspace, Delete): what the field
+            // would take if it were open.
+            self.typed = !ctrl
+                && (text.chars().any(|c| !c.is_control())
+                    || keysym == KEY_BACKSPACE
+                    || keysym == KEY_DELETE);
             return false;
         }
         self.open && self.field.apply_key(keysym, ctrl, text)

@@ -5,7 +5,8 @@
 // row), the field with the session chip and the message row under it, and
 // the power row in the subject's corner, far from the field. The focus
 // chain is live: user list → field → session → Suspend → Restart → Shut
-// down, Tab and Shift+Tab, Escape backing out a level. A kit preview: the
+// down, Tab and Shift+Tab, Escape backing out a level; Shift+Tab from the
+// field drops the attempt as it goes back to who signs in. A kit preview: the
 // greeter scene is its own session's.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { OUTPUTS, state } from "../../state"
@@ -98,7 +99,9 @@ const { scrim, measure } = useBackdrop({
 
 const demo = useAuthDemo(authKit)
 onBeforeUnmount(demo.dispose)
-const chain = useFocusChain(root, { typeIntoField: (n) => demo.type(n), canType: () => selected.value !== null })
+// Shift+Tab from the password goes back to who signs in: the attempt is
+// dropped (scootgreet cancels the login and keeps the name).
+const chain = useFocusChain(root, { typeIntoField: (n) => demo.type(n), canType: () => selected.value !== null, backFromField: () => demo.clear() })
 const now = computed(() => (authKit.time ? new Date(authKit.time) : null))
 // A typed name (or Other…) is not a known account yet: its failure says
 // "username and password", and a lockout shows scoot's uniform line, never

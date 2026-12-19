@@ -437,7 +437,7 @@ fn another_username_does_not_shorten_the_wait() {
 }
 
 #[test]
-fn a_fingerprint_wait_closes_the_field_and_ignores_escape() {
+fn a_fingerprint_wait_closes_the_field_and_sends_nothing_for_a_key() {
     let mut desk = Desk::new();
     desk.enter_name("alice");
     desk.type_text("ear");
@@ -449,7 +449,9 @@ fn a_fingerprint_wait_closes_the_field_and_ignores_escape() {
         "Place your finger on the fingerprint reader. Or wait to type your password."
     );
     assert_eq!(desk.typed(), "*", "what was typed before is gone");
-    for action in [ESCAPE, ENTER, KeyAction::Previous] {
+    // Escape and Shift+Tab wait for greetd's turn to end (the tests
+    // below); the Enter after them takes them back.
+    for action in [ESCAPE, KeyAction::Previous, ENTER] {
         desk.type_text("x");
         desk.key(action);
         assert_eq!(
@@ -968,4 +970,152 @@ fn tab_enters_a_typed_name_and_never_submits_an_answer() {
     assert!(!desk.flow.tab_submits());
     desk.key(KeyAction::Next);
     assert_eq!(desk.sent.take(), "");
+}
+
+/// Shift+Tab (or Escape) while greetd has the turn, PAM checking a
+/// password: nothing can be sent until greetd answers (it reads one request
+/// at a time), so the back waits for that answer. A next prompt is then
+/// cancelled and the username asked again, with the name kept, and the
+/// next Enter starts a fresh login.
+#[test]
+fn a_back_while_pam_checks_waits_for_its_answer_then_cancels() {
+    for action in [KeyAction::Previous, ESCAPE] {
+        let mut desk = Desk::at_password();
+        desk.type_text("guess");
+        desk.key(ENTER);
+        assert_eq!(desk.sent.take(), "[guess]");
+        assert!(desk.flow.previous_goes_back());
+        desk.key(action);
+        assert_eq!(desk.sent.take(), "", "nothing goes while PAM checks");
+        // PAM asks again (a second factor, or the password once more).
+        desk.pam(Pam::Secret, "Password: ");
+        assert_eq!(desk.sent.take(), "cancel", "{action:?}");
+        assert_eq!(desk.flow.prompt(), "Username");
+        assert_eq!(desk.typed(), "alice", "the name is kept");
+        assert!(!desk.flow.previous_goes_back());
+        desk.say(Response::Success);
+        assert_eq!(desk.sent.take(), "");
+        desk.key(ENTER);
+        assert_eq!(desk.sent.take(), "cancel", "the next login cancels first");
+        desk.say(Response::Success);
+        assert_eq!(desk.sent.take(), "create:alice", "a fresh login");
+    }
+}
+
+/// The checked answer is refused: the back lands on the username (the
+/// refusal's own cancel already went), and the wait after a refusal stays.
+#[test]
+fn a_back_while_pam_checks_then_a_refusal_asks_who_again() {
+    let mut desk = Desk::at_password();
+    desk.type_text("wrong");
+    desk.key(ENTER);
+    assert_eq!(desk.sent.take(), "[wrong]");
+    desk.key(KeyAction::Previous);
+    desk.refuse();
+    assert_eq!(desk.sent.take(), "cancel");
+    assert_eq!(desk.flow.prompt(), "Username");
+    assert_eq!(desk.typed(), "alice");
+    // The refusal's wait is not undone by going back.
+    desk.key(ENTER);
+    assert_eq!(desk.sent.take(), "");
+    desk.pass(SEC);
+    assert_eq!(desk.sent.take(), "cancel");
+    desk.say(Response::Success);
+    assert_eq!(desk.sent.take(), "create:alice");
+}
+
+/// A login that succeeds while a back waits goes on: there is nothing to go
+/// back to. An Enter after the back takes it back.
+#[test]
+fn a_back_waiting_gives_way_to_a_success_or_a_later_enter() {
+    let mut desk = Desk::at_password();
+    desk.type_text("right");
+    desk.key(ENTER);
+    desk.sent.take();
+    desk.key(KeyAction::Previous);
+    desk.say(Response::Success);
+    assert_eq!(desk.sent.take(), "start");
+
+    let mut desk = Desk::at_password();
+    desk.type_text("right");
+    desk.key(ENTER);
+    desk.sent.take();
+    desk.key(KeyAction::Previous);
+    desk.key(ENTER);
+    desk.pam(Pam::Visible, "Verification code: ");
+    assert_eq!(desk.sent.take(), "", "the code is asked, not cancelled");
+    assert_eq!(desk.flow.prompt(), "Verification code");
+}
+
+/// Waiting for a finger is greetd's turn too: Shift+Tab waits until the
+/// sensor gives up or is touched, and then goes back.
+#[test]
+fn a_back_at_a_fingerprint_prompt_goes_back_once_pam_moves_on() {
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    desk.pam(Pam::Info, "Place your finger on the fingerprint reader");
+    assert_eq!(desk.sent.take(), "ack");
+    desk.key(KeyAction::Previous);
+    assert_eq!(desk.sent.take(), "");
+    // Another message: still greetd's turn, still waiting.
+    desk.pam(Pam::Info, "Failed to match fingerprint");
+    assert_eq!(desk.sent.take(), "ack");
+    desk.pam(Pam::Secret, "Password: ");
+    assert_eq!(desk.sent.take(), "cancel");
+    assert_eq!(desk.flow.prompt(), "Username");
+    assert_eq!(desk.typed(), "alice");
+}
+
+/// Shift+Tab from a later step goes back at once: the password, a second
+/// prompt, and the countdown after refusals, so someone else can sign in.
+/// On the username itself it is not the field's (the power row's, when
+/// there is one).
+#[test]
+fn shift_tab_from_each_later_step_goes_back_to_the_username() {
+    let mut desk = Desk::new();
+    assert!(!desk.flow.previous_goes_back());
+    desk.type_text("alice");
+    desk.key(KeyAction::Previous);
+    assert_eq!(
+        (desk.sent.take().as_str(), desk.typed().as_str()),
+        ("", "alice")
+    );
+    // The password.
+    let mut desk = Desk::at_password();
+    desk.type_text("half");
+    assert!(desk.flow.previous_goes_back());
+    desk.key(KeyAction::Previous);
+    assert_eq!(desk.sent.take(), "cancel");
+    assert_eq!(
+        (desk.flow.prompt(), desk.typed().as_str()),
+        ("Username", "alice")
+    );
+    // A second prompt.
+    let mut desk = Desk::at_password();
+    desk.type_text("right");
+    desk.key(ENTER);
+    desk.pam(Pam::Visible, "Verification code: ");
+    desk.sent.take();
+    desk.type_text("12");
+    desk.key(KeyAction::Previous);
+    assert_eq!(desk.sent.take(), "cancel");
+    assert_eq!(
+        (desk.flow.prompt(), desk.typed().as_str()),
+        ("Username", "alice")
+    );
+    // The countdown after three refusals.
+    let mut desk = Desk::at_password();
+    desk.wrong();
+    desk.next_prompt(SEC);
+    desk.wrong();
+    desk.next_prompt(2 * SEC);
+    desk.wrong();
+    assert!(desk.row().starts_with('<'), "{}", desk.row());
+    assert!(desk.flow.previous_goes_back());
+    desk.key(KeyAction::Previous);
+    assert_eq!(desk.sent.take(), "");
+    assert_eq!(
+        (desk.flow.prompt(), desk.typed().as_str()),
+        ("Username", "alice")
+    );
 }

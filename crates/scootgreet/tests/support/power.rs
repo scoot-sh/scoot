@@ -113,3 +113,43 @@ pub fn corner(png: &[u8], size: (u32, u32)) -> Vec<u8> {
 pub fn now(desk: &Desk) -> Vec<u8> {
     corner(&desk.settled(1), (1280, 800))
 }
+
+/// What the screen said on stderr about its confirm, oldest first: each
+/// `confirm "Suspend now?" open, focus on Cancel` (or on the action) and
+/// `confirm closed`, as drawn.
+pub fn told(desk: &Desk) -> Vec<String> {
+    desk.greeter
+        .log()
+        .lines()
+        .filter_map(|line| line.strip_prefix("scootgreet: power: "))
+        .filter(|line| line.starts_with("confirm "))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The line the screen says when `question`'s confirm is drawn with focus
+/// on `focus` ("Cancel", or the action's label).
+pub fn open_on(question: &str, focus: &str) -> String {
+    format!("confirm \"{question}\" open, focus on {focus}")
+}
+
+pub const CLOSED: &str = "confirm closed";
+
+/// Waits until the last thing the screen said about its confirm is
+/// `want`.
+#[track_caller]
+pub fn wait_told(desk: &Desk, want: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        desk.settled(1);
+        let said = told(desk);
+        if said.last().map(String::as_str) == Some(want) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "waited for {want:?}; said {said:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
