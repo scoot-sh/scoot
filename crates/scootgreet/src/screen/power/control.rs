@@ -7,13 +7,17 @@
 //! decoded by the field's keyboard (`KeyAction`), so only the ones the row
 //! needs are given to the chain, as the keysyms they came from:
 //!
-//! - **On the field**, Tab and Shift+Tab move to the row, wrapping. Every
-//!   other key is the field's. With no power action offered, Tab and
-//!   Shift+Tab are the field's too, as they were before the row.
+//! - **On the field**, Shift+Tab moves to the row (to Shut down), and so
+//!   does Tab while the field is empty. Tab with text in the field is the
+//!   field's: it submits, as Enter does, so the habit of name or password,
+//!   Tab, Enter never lands on a power button. Every other key is the
+//!   field's. With no power action offered, Tab and Shift+Tab are the
+//!   field's too, as they were before the row.
 //! - **On the row**, Tab and Shift+Tab walk the buttons and back to the
-//!   field, Enter activates, Escape goes back to the field. Typing is off
-//!   there (the app passes the field no keys), so a password typed with a
-//!   power button focused reaches neither the field nor a button.
+//!   field; Enter and Space activate ([`Control::space`]: the app keeps a
+//!   Space typed there out of the field); Escape goes back to the field.
+//!   Any other key typed there goes back to the field, which takes it (UX
+//!   brief §1.7), and an open confirm closes.
 //! - **An open confirm** (Restart or Shut down) takes Tab and Shift+Tab
 //!   between Cancel and the action, Enter on the focused one, Escape to
 //!   close it. A Tab past either end closes it and moves on.
@@ -27,7 +31,7 @@
 
 use scootui::auth_screen::input::KeyAction;
 use scootui::entry::{
-    AuthChain, ChainOutcome, KEY_ESCAPE, KEY_ISO_LEFT_TAB, KEY_RETURN, KEY_TAB, KeyMods,
+    AuthChain, ChainOutcome, KEY_ESCAPE, KEY_ISO_LEFT_TAB, KEY_RETURN, KEY_SPACE, KEY_TAB, KeyMods,
     PowerAction, PowerActions, PowerCan, PowerHit, PowerOutcome, Stop, StopKind,
 };
 
@@ -82,8 +86,8 @@ pub struct Control {
     busy: [bool; 3],
     hover: Option<PowerHit>,
     pressed: Option<PowerHit>,
-    /// Tab is the field's: on the username step it submits the name, so
-    /// "name, Tab, password" keeps logging in.
+    /// Tab is the field's: it has text, and Tab submits it, so "name or
+    /// password, Tab, Enter" keeps logging in.
     field_tab: bool,
 }
 
@@ -177,8 +181,8 @@ impl Control {
         true
     }
 
-    /// Whether the field takes Tab itself (the username step, where Tab
-    /// submits the name). Shift+Tab still reaches the row from the field.
+    /// Whether the field takes Tab itself (it has text, which Tab
+    /// submits). Shift+Tab still reaches the row from the field.
     pub fn set_field_tab(&mut self, field_tab: bool) {
         self.field_tab = field_tab;
     }
@@ -187,6 +191,7 @@ impl Control {
     pub fn key(&mut self, action: KeyAction, now: u32) -> Route {
         if !self.has_focus() {
             return match action {
+                // Text in the field: Tab is its submit, never the row.
                 KeyAction::Next if self.field_tab => Route::Field,
                 KeyAction::Next | KeyAction::Previous if self.offers_any() => {
                     let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
@@ -212,6 +217,20 @@ impl Control {
                 _ => Route::Taken(Effect::NONE),
             };
         };
+        Route::Taken(self.row_key(keysym, mods, now))
+    }
+
+    /// Space, typed while a power button (or the confirm) has focus: it
+    /// activates what has focus, as Enter does. Off the row it is the
+    /// field's.
+    pub fn space(&mut self, now: u32) -> Route {
+        if !self.has_focus() {
+            return Route::Field;
+        }
+        Route::Taken(self.row_key(KEY_SPACE, KeyMods::default(), now))
+    }
+
+    fn row_key(&mut self, keysym: u32, mods: KeyMods, now: u32) -> Effect {
         let effect = if self.widget.armed().is_some() {
             match self.widget.key(keysym, mods, now) {
                 PowerOutcome::Pass => {
@@ -225,7 +244,7 @@ impl Control {
             self.after_chain(out, now)
         };
         self.sync();
-        Route::Taken(effect)
+        effect
     }
 
     /// The pointer moved over the row (`Some`) or off its buttons.

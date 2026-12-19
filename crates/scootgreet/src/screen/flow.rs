@@ -366,7 +366,11 @@ impl Flow {
     pub fn key(&mut self, wire: &mut impl Wire, action: KeyAction, now: Instant) {
         match action {
             KeyAction::Submit => self.submit(wire, now),
-            KeyAction::Next if matches!(self.card.stage, Stage::Username { .. }) => {
+            // Tab submits what is typed, on every step (the power row's
+            // `Control` lets it through only then, or with no row).
+            KeyAction::Next
+                if matches!(self.card.stage, Stage::Username { .. }) || self.field_has_text() =>
+            {
                 self.submit(wire, now);
             }
             KeyAction::Cancel | KeyAction::Previous => self.back(wire, action, now),
@@ -375,13 +379,17 @@ impl Flow {
         }
     }
 
-    /// What the keys edit, and whether they may.
-    /// Whether Tab is the field's: on the username step it submits the
-    /// name (`key`), so the power row is not reached by it there.
-    pub fn tab_submits(&self) -> bool {
-        matches!(self.card.stage, Stage::Username { .. })
+    /// Whether the field the keys edit has text in it: then Tab is the
+    /// field's and submits it (`key`), and does not reach the power row.
+    pub fn field_has_text(&self) -> bool {
+        match self.card.target() {
+            Target::Username => !self.card.username.is_empty(),
+            Target::Shown => !self.card.shown.is_empty(),
+            Target::Hidden => !self.card.hidden.is_empty(),
+        }
     }
 
+    /// What the keys edit, and whether they may.
     pub fn target(&mut self) -> (&mut dyn KeyTarget, bool) {
         let open = self.card.open();
         let target: &mut dyn KeyTarget = match self.card.target() {

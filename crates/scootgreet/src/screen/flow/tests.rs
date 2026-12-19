@@ -933,3 +933,35 @@ fn this_screens_own_wait_never_calls_the_account_locked() {
     // With no prompt the field would say "Locked".
     assert_eq!(desk.flow.prompt(), "Password");
 }
+
+/// Tab with text in the field submits it, as Enter does, on each step:
+/// the name, a password, a shown answer. From an empty field Tab sends
+/// nothing (the power row takes it, when there is one), and
+/// `field_has_text` says which.
+#[test]
+fn tab_submits_what_is_typed_on_every_step_and_nothing_from_an_empty_field() {
+    let mut desk = Desk::new();
+    assert!(!desk.flow.field_has_text());
+    desk.type_text("alice");
+    assert!(desk.flow.field_has_text());
+    desk.key(KeyAction::Next);
+    assert_eq!(desk.sent.take(), "cancel");
+    desk.say(Response::Success);
+    assert_eq!(desk.sent.take(), "create:alice");
+    desk.pam(Pam::Secret, "Password: ");
+    assert!(!desk.flow.field_has_text());
+    desk.key(KeyAction::Next);
+    assert_eq!(desk.sent.take(), "", "an empty password is not sent by Tab");
+    desk.type_text("right");
+    assert!(desk.flow.field_has_text());
+    desk.key(KeyAction::Next);
+    assert_eq!(desk.sent.take(), "[right]");
+    desk.pam(Pam::Visible, "Verification code: ");
+    assert!(!desk.flow.field_has_text());
+    desk.key(KeyAction::Next);
+    assert_eq!(desk.sent.take(), "");
+    desk.type_text("123456");
+    assert!(desk.flow.field_has_text());
+    desk.key(KeyAction::Next);
+    assert_eq!(desk.sent.take(), "[123456]");
+}

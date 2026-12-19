@@ -227,16 +227,16 @@ fn typing_on_the_row_goes_back_to_the_field_and_closes_a_confirm() {
 }
 
 #[test]
-fn on_the_username_step_tab_is_the_fields_and_shift_tab_reaches_the_row() {
+fn tab_with_text_in_the_field_is_the_fields_and_shift_tab_reaches_the_row() {
     let mut control = offered(ALL);
     control.set_field_tab(true);
-    assert_eq!(control.key(Next, 0), Route::Field, "Tab submits the name");
+    assert_eq!(control.key(Next, 0), Route::Field, "Tab submits the text");
     assert!(!control.has_focus());
     assert_ne!(control.key(Previous, 0), Route::Field);
     assert!(control.has_focus(), "Shift+Tab wraps to Shut down");
     // Once on the row, Tab walks it as ever.
     assert_ne!(control.key(Next, 0), Route::Field);
-    // Past the username step, Tab from the field reaches the row.
+    // From an empty field, Tab reaches the row.
     let mut control = offered(ALL);
     control.set_field_tab(false);
     assert_ne!(control.key(Next, 0), Route::Field);
@@ -385,4 +385,37 @@ fn a_pointer_on_a_button_moves_focus_there_without_a_ring() {
     assert!(!control.pointer_motion(Some(PowerHit::Row(PowerAction::Suspend))));
     assert!(control.pointer_leave());
     assert_eq!(control.hover(), None);
+}
+
+fn performed(route: Route) -> Option<PowerAction> {
+    match route {
+        Route::Taken(effect) => effect.perform,
+        Route::Field => None,
+    }
+}
+
+#[test]
+fn space_activates_the_focused_button_and_is_the_fields_off_the_row() {
+    let mut control = offered(ALL);
+    assert_eq!(
+        control.space(0),
+        Route::Field,
+        "off the row, Space is typing"
+    );
+    // Suspend: Shift+Tab to Shut down, then back to Suspend.
+    control.key(Previous, 0);
+    control.key(Previous, 0);
+    control.key(Previous, 0);
+    assert_eq!(control.ring(), Some(PowerAction::Suspend));
+    assert_eq!(performed(control.space(10)), Some(PowerAction::Suspend));
+    // Restart: Space arms it with Cancel focused; Space there cancels.
+    control.key(Next, 20);
+    assert_eq!(performed(control.space(30)), None);
+    assert_eq!(control.widget().armed(), Some(PowerAction::Restart));
+    assert_eq!(performed(control.space(1000)), None);
+    assert_eq!(control.widget().armed(), None, "Space on Cancel closes it");
+    // Armed again, Tab to its action, Space past the guard restarts.
+    control.space(2000);
+    control.key(Next, 2100);
+    assert_eq!(performed(control.space(2500)), Some(PowerAction::Restart));
 }

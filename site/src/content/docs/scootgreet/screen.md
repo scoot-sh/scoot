@@ -76,7 +76,9 @@ You cannot change an expired password here, because greetd does not support
 it. Log in on another console (`Ctrl+Alt+F2`), which asks for the new one, then
 switch back.
 
-- **Escape**, or Shift+Tab, goes back to the username.
+- **Escape** goes back to the username. So does Shift+Tab when the screen
+  has no power buttons; with them, Shift+Tab moves to the buttons.
+- **Tab** with something typed enters it, as Enter does.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
@@ -126,9 +128,11 @@ the screen says "Can't shut down from the login screen on this system."
 A button with a command of its own is always on. Restart and Shut down ask
 "Restart now?" first, with Cancel selected. Suspend acts at once.
 
-Shift+Tab moves from the field to the buttons, and so does Tab once the
-username is in (on the username, Tab still enters it). Escape goes back,
-and typing goes back to the field with what you typed. If logind refuses,
+Shift+Tab moves from the field to the buttons, and so does Tab when the
+field is empty; Tab with something typed enters it, so typing your
+password, Tab, Enter still logs you in. On a button, Enter or Space
+presses it, Escape goes back, and any other key goes back to the field
+with what you typed. If logind refuses,
 the screen says why under the buttons, for example "Can't shut down right
 now. Another session is blocking it."
 

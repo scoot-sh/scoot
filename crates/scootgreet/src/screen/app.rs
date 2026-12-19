@@ -10,12 +10,13 @@ use scoot_rt::print::warn;
 use scoot_rt::tz::tzif::Tz;
 use scootui::auth_screen::clock::ClockText;
 use scootui::auth_screen::drive::FieldDrive;
-use scootui::auth_screen::input::{Input, KeyAction};
+use scootui::auth_screen::input::{Input, KeyAction, KeyTarget};
 use scootui::auth_screen::placement::{CardCandidate, card_output};
 use scootui::auth_screen::surface::{FrameInputs, Owner, ScreenSurface, Size, Toplevel};
 use scootui::auth_screen::view::{self, CardContent, Typed};
 use scootui::entry::{
-    Account, Avatar, FieldMotion, FieldView, MessageKind, MessageLine, PasswordFieldState, RowShare,
+    Account, Avatar, FieldMotion, FieldView, KEY_KP_SPACE, KEY_SPACE, MessageKind, MessageLine,
+    PasswordFieldState, RowShare,
 };
 use scootui::text::Text;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -299,17 +300,45 @@ impl App {
 
     pub fn key_event(&mut self, event: wl_keyboard::Event) {
         // A key typed while a power button has focus is still the field's:
-        // it goes in, and focus goes back there (`Control::key`).
-        let (target, open) = self.flow.target();
-        let action = self.input.on_event(event, target, open);
+        // it goes in, and focus goes back there (`Control::key`). Space is
+        // the button's: it activates it and never reaches the field.
+        let row = self.power.has_focus();
+        let (field, open) = self.flow.target();
+        let mut keys = RowKeys {
+            field,
+            open,
+            row,
+            space: false,
+        };
+        let mut action = self.input.on_event(event, &mut keys, open || row);
+        if action == KeyAction::Cleared && !open {
+            // Ctrl+U with the row focused while the field takes no typing.
+            action = KeyAction::Ignored;
+        }
+        if keys.space {
+            let now = Instant::now();
+            self.power.space(now, self.ms(now));
+            self.turned();
+            return;
+        }
         self.key_action(action);
     }
 
-    /// The repeat timer fired.
+    /// The repeat timer fired. A held Space on a power button does not
+    /// activate it again.
     pub fn key_repeat(&mut self) {
-        let (target, open) = self.flow.target();
-        let action = self.input.on_repeat(target, open);
-        self.key_action(action);
+        let row = self.power.has_focus();
+        let (field, open) = self.flow.target();
+        let mut keys = RowKeys {
+            field,
+            open,
+            row,
+            space: false,
+        };
+        let action = self.input.on_repeat(&mut keys, open || row);
+        if !keys.space && !(action == KeyAction::Cleared && !open) {
+            self.key_action(action);
+        }
     }
 
     fn key_action(&mut self, action: KeyAction) {
@@ -317,7 +346,7 @@ impl App {
             return;
         }
         let now = Instant::now();
-        let field_tab = self.flow.tab_submits();
+        let field_tab = self.flow.field_has_text();
         if self.power.key(action, now, self.ms(now), field_tab) == Route::Field {
             self.flow.key(&mut self.line, action, now);
         }
@@ -637,6 +666,32 @@ fn window_size(asked: (i32, i32), mode: (i32, i32), scale: i32) -> (u32, u32) {
         side(asked.0, mode.0, NO_SIZE.0),
         side(asked.1, mode.1, NO_SIZE.1),
     )
+}
+
+/// The field as the keyboard sees it while the power row may have focus:
+/// with the row focused, Space is kept out of the field (`space`) for the
+/// button, and other keys reach the field only while it takes typing.
+struct RowKeys<'a> {
+    field: &'a mut dyn KeyTarget,
+    open: bool,
+    row: bool,
+    space: bool,
+}
+
+impl KeyTarget for RowKeys<'_> {
+    fn clear(&mut self) {
+        if self.open {
+            self.field.clear();
+        }
+    }
+
+    fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool {
+        if self.row && !ctrl && (keysym == KEY_SPACE || keysym == KEY_KP_SPACE) {
+            self.space = true;
+            return false;
+        }
+        self.open && self.field.apply_key(keysym, ctrl, text)
+    }
 }
 
 #[cfg(test)]

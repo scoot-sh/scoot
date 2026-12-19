@@ -196,7 +196,7 @@ impl Power {
     }
 
     /// A key; `Route::Field` gives it to the login. `field_tab`: the
-    /// field takes Tab itself (the username step, where it submits).
+    /// field takes Tab itself (it has text, which Tab submits).
     pub fn key(&mut self, action: KeyAction, now: Instant, now_ms: u32, field_tab: bool) -> Route {
         self.sync_busy(now);
         let before = self.has_focus();
@@ -205,6 +205,21 @@ impl Power {
         if !before && self.has_focus() {
             self.ask_if_stale(now);
         }
+        if before != self.has_focus() {
+            self.dirty = true;
+        }
+        if let Route::Taken(effect) = route {
+            self.act(effect, now);
+        }
+        route
+    }
+
+    /// Space typed while a power button has focus: activates it.
+    /// `Route::Field` when the row does not have focus.
+    pub fn space(&mut self, now: Instant, now_ms: u32) -> Route {
+        self.sync_busy(now);
+        let before = self.has_focus();
+        let route = self.control.space(now_ms);
         if before != self.has_focus() {
             self.dirty = true;
         }
@@ -231,10 +246,8 @@ impl Power {
             .running
             .iter()
             .flatten()
-            .map(|running| {
-                let left = running.deadline().saturating_duration_since(now);
-                u32::try_from(left.as_millis()).unwrap_or(u32::MAX)
-            })
+            .filter_map(|running| running.wake(now))
+            .map(|left| u32::try_from(left.as_millis()).unwrap_or(u32::MAX))
             .min();
         [self.control.next_wake(now_ms), command]
             .into_iter()

@@ -360,6 +360,222 @@ fn typing_on_a_power_button_types_into_the_field() {
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
+/// Name, Tab, password, Tab, Enter: Tab with the password typed submits
+/// it, as on the name; the Enter after it lands nowhere. Nothing is asked
+/// of logind.
+#[test]
+fn name_tab_password_tab_enter_logs_in_and_calls_nothing() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut desk) = start("power-tab-tab", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.type_text("alice");
+    desk.key("Tab");
+    desk.greetd
+        .wait_for("the login", |greetd| greetd.creates() == 1);
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Tab");
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    quiet(&desk);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    assert_eq!(answers(&desk), [PASSWORD]);
+}
+
+/// Name, Enter, password, Tab, Enter: the same, with Enter on the name.
+#[test]
+fn name_enter_password_tab_enter_logs_in_and_calls_nothing() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut desk) = start("power-enter-tab", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.sign_in_as("alice");
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Tab");
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    quiet(&desk);
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+    assert_eq!(answers(&desk), [PASSWORD]);
+}
+
+/// Space on a focused power button presses it, as Enter does: it opens
+/// Shut down's confirm, it suspends from Suspend, and it never reaches
+/// the field, so the password sent afterwards is exactly what was typed.
+#[test]
+fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut desk) = start("power-space", &[("alice", password())], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.sign_in_as("alice");
+    desk.settled(1);
+    // Shut down's confirm opens (a second Space would press its Cancel).
+    desk.key("shift+Tab");
+    let focused = corner(&desk.settled(1), (1280, 800));
+    desk.key("space");
+    let confirm = desk.settled(1);
+    assert_ne!(
+        corner(&confirm, (1280, 800)),
+        focused,
+        "Space opened the confirm"
+    );
+    desk.key("Escape");
+    desk.key("Escape");
+    // From the empty field Tab reaches Suspend; Space presses it.
+    desk.key("Tab");
+    desk.key("space");
+    logind.wait_for("Suspend", |calls| {
+        calls.iter().any(|c| c.member == "Suspend")
+    });
+    // Typing goes back to the field, with no space before it.
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    assert_eq!(logind.actions(), [acted("Suspend")]);
+    assert_eq!(answers(&desk), [PASSWORD]);
+}
+
+/// Where the sweep starts: an empty field at each step greetd can ask.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Step {
+    Username,
+    Password,
+    /// A second, visible prompt (a one-time code).
+    Code,
+}
+
+const CODE: &str = "424242";
+
+fn two_prompts() -> Vec<Pam> {
+    vec![
+        Pam::Secret("Password: ", PASSWORD),
+        Pam::Visible("Code: ", CODE),
+    ]
+}
+
+/// Every key a login is typed with, from the field with text in it and
+/// empty, then Enter, at `step`: only Tab from an empty field reaches a
+/// button (Suspend, which Enter then presses). Shift+Tab lands on Shut
+/// down, whose Enter only opens its confirm. Nothing else calls logind.
+fn sweep(step: Step, text: bool) {
+    let typed = match step {
+        Step::Username => "alice",
+        Step::Password => PASSWORD,
+        Step::Code => CODE,
+    };
+    {
+        for key in ["Tab", "shift+Tab", "space", "Return", "Escape"] {
+            let case = format!(
+                "{step:?}, {}, {key}, Return",
+                if text { "typed" } else { "empty" }
+            );
+            let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+                return;
+            };
+            let tag = format!("power-sweep-{step:?}-{text}-{key}").to_lowercase();
+            let Some(desk) = start(&tag, &[("alice", two_prompts())], "", &logind) else {
+                return;
+            };
+            asked(&desk, &logind);
+            if step != Step::Username {
+                desk.sign_in_as("alice");
+                desk.settled(1);
+            }
+            if step == Step::Code {
+                desk.type_text(PASSWORD);
+                desk.key("Return");
+                desk.greetd.wait_for("the code prompt", |greetd| {
+                    greetd.responses().len() == greetd.requests().len()
+                        && greetd
+                            .request_types()
+                            .iter()
+                            .any(|t| t == "post_auth_message_response")
+                });
+                desk.settled(1);
+            }
+            if text {
+                desk.type_text(typed);
+            }
+            desk.key(key);
+            desk.settled(1);
+            desk.key("Return");
+            if !text && key == "Tab" {
+                logind.wait_for("Suspend", |calls| {
+                    calls.iter().any(|c| c.member == "Suspend")
+                });
+                quiet(&desk);
+                assert_eq!(logind.actions(), [acted("Suspend")], "{case}");
+            } else {
+                quiet(&desk);
+                assert!(
+                    logind.actions().is_empty(),
+                    "{case}: {:?}",
+                    logind.actions()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn each_key_from_a_typed_username_then_enter_calls_nothing() {
+    sweep(Step::Username, true);
+}
+
+#[test]
+fn each_key_from_an_empty_username_then_enter_suspends_only_by_tab() {
+    sweep(Step::Username, false);
+}
+
+#[test]
+fn each_key_from_a_typed_password_then_enter_calls_nothing() {
+    sweep(Step::Password, true);
+}
+
+#[test]
+fn each_key_from_an_empty_password_then_enter_suspends_only_by_tab() {
+    sweep(Step::Password, false);
+}
+
+#[test]
+fn each_key_from_a_typed_code_then_enter_calls_nothing() {
+    sweep(Step::Code, true);
+}
+
+#[test]
+fn each_key_from_an_empty_code_then_enter_suspends_only_by_tab() {
+    sweep(Step::Code, false);
+}
+
+/// Long enough after the last key for any call it made to reach the
+/// stand-in.
+fn quiet(desk: &Desk) {
+    desk.settled(1);
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+/// The answers greetd was sent, in order.
+fn answers(desk: &Desk) -> Vec<String> {
+    desk.greetd
+        .requests()
+        .iter()
+        .filter(|r| r["type"] == "post_auth_message_response")
+        .map(|r| r["response"].as_str().unwrap_or("").to_owned())
+        .collect()
+}
+
 const PASSWORD: &str = "correct-horse";
 
 fn password() -> Vec<Pam> {
