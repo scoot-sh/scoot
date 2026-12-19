@@ -693,28 +693,26 @@ fn a_half_typed_answer_is_forgotten_and_a_username_is_not() {
 
 #[test]
 fn escape_drops_the_login_a_lost_connection_interrupted() {
-    for action in [ESCAPE, KeyAction::Previous] {
-        for prompted in [false, true] {
-            let mut desk = Desk::new();
-            desk.enter_name("alcie");
-            if prompted {
-                desk.pam(Pam::Secret, "Password: ");
-                desk.type_text("half");
-            }
-            desk.flow.offline(desk.now);
-            assert_eq!(desk.flow.title(), "alcie");
-            desk.key(action);
-            assert_eq!(desk.flow.title(), TITLE);
-            assert_eq!(desk.typed(), "", "the name is gone from the field too");
-            assert_eq!(desk.row(), OFFLINE);
-            assert_eq!(desk.flow.reconnect_at(), Some(desk.now + RECONNECT));
-            desk.flow.connected(&mut desk.sent, desk.now);
-            assert_eq!(
-                (desk.sent.take(), desk.row()),
-                (String::new(), String::new())
-            );
-            desk.enter_name("alice");
+    for prompted in [false, true] {
+        let mut desk = Desk::new();
+        desk.enter_name("alcie");
+        if prompted {
+            desk.pam(Pam::Secret, "Password: ");
+            desk.type_text("half");
         }
+        desk.flow.offline(desk.now);
+        assert_eq!(desk.flow.title(), "alcie");
+        desk.key(ESCAPE);
+        assert_eq!(desk.flow.title(), TITLE);
+        assert_eq!(desk.typed(), "", "the name is gone from the field too");
+        assert_eq!(desk.row(), OFFLINE);
+        assert_eq!(desk.flow.reconnect_at(), Some(desk.now + RECONNECT));
+        desk.flow.connected(&mut desk.sent, desk.now);
+        assert_eq!(
+            (desk.sent.take(), desk.row()),
+            (String::new(), String::new())
+        );
+        desk.enter_name("alice");
     }
     // With nobody named there is nothing to drop, and it does no harm.
     let mut desk = Desk::new();
@@ -1117,5 +1115,58 @@ fn shift_tab_from_each_later_step_goes_back_to_the_username() {
     assert_eq!(
         (desk.flow.prompt(), desk.typed().as_str()),
         ("Username", "alice")
+    );
+}
+
+/// With greetd gone, Shift+Tab from a later step goes back to the
+/// username with the name kept, sending nothing (there is no connection);
+/// from the username it is not the field's, and the name stays. Once
+/// greetd is back the card asks who, and Enter starts a fresh login.
+#[test]
+fn shift_tab_with_greetd_gone_goes_back_keeping_the_name_and_then_leaves_the_field() {
+    for prompted in [false, true] {
+        let mut desk = Desk::new();
+        desk.enter_name("alice");
+        if prompted {
+            desk.pam(Pam::Secret, "Password: ");
+            desk.type_text("half");
+        }
+        desk.flow.offline(desk.now);
+        let retry = desk.flow.reconnect_at();
+        assert!(desk.flow.previous_goes_back(), "{prompted}");
+        desk.key(KeyAction::Previous);
+        assert_eq!(desk.sent.take(), "", "{prompted}");
+        assert_eq!(
+            (desk.flow.title(), desk.flow.prompt(), desk.typed().as_str()),
+            (TITLE, "Username", "alice"),
+            "{prompted}"
+        );
+        assert_eq!(desk.row(), OFFLINE, "{prompted}");
+        assert_eq!(desk.flow.reconnect_at(), retry, "{prompted}");
+        // Now on the username: Shift+Tab is the power row's, and one that
+        // reaches the flow anyway (no row) does no harm.
+        assert!(!desk.flow.previous_goes_back(), "{prompted}");
+        desk.key(KeyAction::Previous);
+        assert_eq!(desk.typed(), "alice", "{prompted}");
+        desk.flow.connected(&mut desk.sent, desk.now);
+        assert_eq!(desk.sent.take(), "", "{prompted}: nothing resumes");
+        assert_eq!(
+            (desk.flow.prompt(), desk.row()),
+            ("Username", String::new())
+        );
+        desk.key(ENTER);
+        assert_eq!(desk.sent.take(), "cancel", "{prompted}");
+        desk.say(Response::Success);
+        assert_eq!(desk.sent.take(), "create:alice", "{prompted}");
+    }
+    // Interrupted on the username: Shift+Tab is never the field's.
+    let mut desk = Desk::new();
+    desk.type_text("bob");
+    desk.flow.offline(desk.now);
+    assert!(!desk.flow.previous_goes_back());
+    desk.key(KeyAction::Previous);
+    assert_eq!(
+        (desk.sent.take().as_str(), desk.typed().as_str()),
+        ("", "bob")
     );
 }

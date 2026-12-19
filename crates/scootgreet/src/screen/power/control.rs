@@ -13,8 +13,9 @@
 //!   submits a password. On the username step with a name typed, Tab enters
 //!   it and moves on to the password, the next field. Shift+Tab is the
 //!   reverse: on any step after the username it goes back to the username
-//!   (the login's own, `Flow::back`), and on the username to Shut down. With no power action offered nothing follows the
-//!   field, and Tab and Shift+Tab stay the field's, as before the row.
+//!   (the login's own, `Flow::back`), and on the username to Shut down.
+//!   With no power action offered nothing follows the field, and Tab and
+//!   Shift+Tab stay the field's, as before the row.
 //!   Every power action confirms, with Cancel focused, so a Tab then Enter
 //!   (or Enter, Enter) from the field never powers anything off.
 //! - **On the row**, Tab and Shift+Tab walk the buttons and back to the

@@ -618,3 +618,64 @@ fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
     desk.assert_logged_in("bob");
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
+
+/// With greetd gone, Shift+Tab from the password goes back to the username
+/// with the name kept, and nothing is sent (there is no connection); from
+/// there Shift+Tab reaches Shut down. Once greetd is back nothing resumes,
+/// and Enter on the kept name starts a fresh login.
+#[test]
+fn shift_tab_with_greetd_gone_goes_back_to_the_name_then_to_shut_down() {
+    let Some(logind) = yes() else { return };
+    let script = vec![Pam::HangUp, Pam::Secret("Password: ", PASSWORD)];
+    let Some(mut desk) = start("keys-back-offline", &[("alice", script)], "", &logind) else {
+        return;
+    };
+    asked(&desk, &logind);
+    // The socket moves away, so the screen cannot reconnect until it is back.
+    let away = desk.greetd.path().with_extension("away");
+    std::fs::rename(desk.greetd.path(), &away).unwrap();
+    desk.type_text("alice");
+    desk.key("Return");
+    desk.greetd
+        .wait_for("the hang-up", |greetd| greetd.creates() == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    desk.settled(1);
+    let sent = desk.greetd.requests().len();
+    // On the step the hang-up interrupted: back to the username.
+    desk.key("shift+Tab");
+    desk.settled(1);
+    // From the username: Shut down.
+    desk.key("shift+Tab");
+    desk.key("Return");
+    on_cancel(&desk, &logind, "Shut down now?", "greetd gone");
+    desk.key("Escape");
+    assert_eq!(desk.greetd.requests().len(), sent, "nothing was sent");
+    // greetd is back: the screen reconnects and asks who, resuming nothing.
+    std::fs::rename(&away, desk.greetd.path()).unwrap();
+    desk.greetd
+        .wait_for("the reconnect", |greetd| greetd.connections() >= 2);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        desk.greetd.creates(),
+        1,
+        "{:?}",
+        desk.greetd.request_types()
+    );
+    desk.settled(1);
+    desk.key("Return");
+    // Not `greetd_idle`: the hung-up create never had an answer.
+    desk.greetd
+        .wait_for("a fresh login", |greetd| greetd.creates() == 2);
+    let create = desk
+        .greetd
+        .requests()
+        .into_iter()
+        .rfind(|r| r["type"] == "create_session")
+        .unwrap();
+    assert_eq!(create["username"], "alice", "the name was kept");
+    desk.settled(1);
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    assert!(logind.actions().is_empty(), "{:?}", logind.actions());
+}

@@ -84,7 +84,8 @@ switch back.
   the field, and the login so far is dropped: Enter starts a new one.
   While a password is being checked, or the screen waits for a finger,
   it goes back as soon as that is over: the login service takes nothing
-  else until then.
+  else until then. While the login service is unreachable, Shift+Tab
+  still goes back, and Enter starts the new login once the service is back.
 - **Tab** on a typed username enters it, as Enter does. Anywhere else it
   moves to the power buttons, and stays in the field when there are none:
   it never sends a password. On the username, Shift+Tab moves to the last

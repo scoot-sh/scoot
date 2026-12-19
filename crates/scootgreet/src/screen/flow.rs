@@ -11,7 +11,7 @@
 //!   from greetd to the username.
 //! - A login service that goes away is reached again, and the login it
 //!   interrupted goes on. Escape drops that login, also while the service is
-//!   away. A name whose login breaks the connection [`LOSSES_PER_NAME`] times
+//!   away, and Shift+Tab goes back to the username with the name kept. A name whose login breaks the connection [`LOSSES_PER_NAME`] times
 //!   in a row is dropped too, which leaves an empty username field, and
 //!   [`MAX_LOSSES`] losses in a row, whoever signs in, end the program.
 //!   Only a service that cannot be reached at all is tried for ever: the
@@ -471,15 +471,14 @@ impl Flow {
 
     /// Whether Shift+Tab is the field's: on any step after the username it
     /// goes back to the username (`back`), and on the username it moves
-    /// to the power row.
+    /// to the power row. With greetd gone the step is the one the lost
+    /// connection interrupted: a later one while someone is named.
     pub fn previous_goes_back(&self) -> bool {
-        matches!(
-            self.card.stage,
-            Stage::Prompt { .. }
-                | Stage::Waiting { .. }
-                | Stage::Refused { .. }
-                | Stage::Offline { .. }
-        )
+        match self.card.stage {
+            Stage::Prompt { .. } | Stage::Waiting { .. } | Stage::Refused { .. } => true,
+            Stage::Offline { .. } => !self.card.name.is_empty(),
+            _ => false,
+        }
     }
 
     /// Whether Tab is the field's: a username typed into an open field,
@@ -761,7 +760,19 @@ impl Flow {
             return;
         }
         match self.card.stage {
-            // The name may be what breaks the connection, so it goes too.
+            // With nothing to cancel, Shift+Tab only forgets who was being
+            // signed in: the name stays in the field, and once greetd is
+            // back (`connected`) the card asks who, and Enter starts afresh.
+            Stage::Offline { .. } if action == KeyAction::Previous => {
+                if !self.card.name.is_empty() {
+                    self.card.wipe();
+                    self.card.name.clear();
+                    self.card.picked = false;
+                    self.restart();
+                }
+            }
+            // Escape: the name may be what breaks the connection, so it
+            // goes too.
             Stage::Offline { .. } => {
                 self.card.drop_name();
                 self.card.dropped = false;
