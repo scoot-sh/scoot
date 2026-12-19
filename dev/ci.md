@@ -12,7 +12,10 @@ side so a run costs the longest job, not the sum:
 - `nix-check` evaluates the flake once (`nix fmt`, `nix flake check`,
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
   systems. No job runs on a Mac: scoot is a Linux compositor, so the
-  Darwin client build and the Darwin flake checks are local-only.
+  Darwin client build and the Darwin flake checks are local-only. It runs
+  on the `scoot` and `scootbar` gates: the flake check builds the scootbar
+  module check (`checks.x86_64-linux.scootbar-modules`), which a separate
+  job used to build a second time.
 - `linux-xwayland` and `linux-minimal` each restore the `linux` cargo cache
   read-only and rebuild Smithay under their own feature unification.
   Neither saves: a feature-rebuilt `target/` is useless to the default
@@ -22,7 +25,7 @@ side so a run costs the longest job, not the sum:
   `linux-xwayland`) instead of calling `scripts/clippy-features scoot`: a
   set is about a minute of Smithay, so one job running all four would become
   the longest. `scripts/test_clippy_features.py` fails if a set is missing.
-- `scootbar-modules`, `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
+- `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
   each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo
   keeps one `scootbar-lt-cargo-` line under the 10 GB cache budget.
