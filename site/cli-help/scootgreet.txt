@@ -5,7 +5,7 @@ Usage:
   scootgreet login --user USER [--session NAME] [--answers-fd N]
                    [--max-attempts N]
   scootgreet session [--cage PATH] [--greeter PATH] [--config FILE]
-                     [--log FILE] [--parent PID]
+                     [--log FILE] [--journal SOCKET] [--parent PID]
   scootgreet greet [--config FILE]
   scootgreet --help | --version
 
@@ -37,13 +37,16 @@ Options for login:
                      (a pipe, a socket or a file), not stdin
   --max-attempts N   at most N login attempts, 1 to 100 (default: 3)
 
-Options for session (every PATH and FILE is absolute):
+Options for session (every PATH, FILE and SOCKET is absolute):
   --cage PATH        the cage program (default: /usr/bin/cage)
   --greeter PATH     the login screen (default: this program)
   --config FILE      the settings, startup-timeout among them
                      (default: /etc/scoot/greet.toml)
   --log FILE         where each failure is noted
                      (default: /var/lib/scootgreet/fallback.log)
+  --journal SOCKET   journald's stream socket: the login screen's stderr
+                     and each failure go there as `scootgreet` when it
+                     answers (default: /run/systemd/journal/stdout)
   --parent PID       do nothing unless PID started this; the script's own
                      pid, so that no login screen outlives it
 

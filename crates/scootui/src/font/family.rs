@@ -50,7 +50,9 @@ fn squash(name: &str) -> String {
 
 /// The directories a family is looked for in, most specific first: the
 /// user's, then the system's, then what the distributions and Nix profiles
-/// link in. Only those that exist are returned, each once.
+/// link in. Only those that exist are returned, each once. What
+/// fontconfig's configuration names is [`fontconfig_dirs`], read only when
+/// these do not have what is looked for.
 pub fn font_dirs() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
@@ -83,6 +85,18 @@ pub fn font_dirs() -> Vec<PathBuf> {
         ]
         .map(PathBuf::from),
     );
+    existing(dirs)
+}
+
+/// The directories fontconfig's configuration names
+/// ([`super::fontconfig`]: NixOS's `fonts.packages`), those that exist,
+/// each once. Read only after [`font_dirs`] has not got what is looked for.
+pub fn fontconfig_dirs() -> Vec<PathBuf> {
+    existing(super::fontconfig::dirs())
+}
+
+/// `dirs` less what is relative, repeated or not a directory.
+fn existing(mut dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut seen: Vec<PathBuf> = Vec::new();
     dirs.retain(|dir| {
         let fresh = dir.is_absolute() && !seen.contains(dir) && dir.is_dir();

@@ -13,7 +13,6 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use rustix::process::{Signal, set_parent_process_death_signal};
-use scoot_rt::print::warn;
 
 use crate::cli::{CAGE_STAGE, GREET, StageArgs};
 
@@ -44,7 +43,7 @@ pub fn run(args: &StageArgs) -> i32 {
         Ok(never) => match never {},
         Err(error) => error,
     };
-    warn(format_args!(
+    crate::say::error(format_args!(
         "scootgreet: starting {}: {error}",
         args.cage.display()
     ));

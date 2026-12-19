@@ -24,7 +24,6 @@ use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags};
 use rustix::process::{Signal, getppid, set_parent_process_death_signal};
-use scoot_rt::print::warn;
 use scootui::auth_screen::clock::{self, ClockText, HourCycle};
 use scootui::auth_screen::input::{self, Input};
 use scootui::auth_screen::timer::{ClockTimer, Timer};
@@ -71,7 +70,7 @@ const TEST_HANG: &str = "SCOOTGREET_TEST_HANG";
 pub fn run(args: &GreetArgs, env: &Env) -> i32 {
     // Before this opens a descriptor of its own.
     let alive = Alive::from_process().unwrap_or_else(|why| {
-        warn(format_args!("scootgreet: {why}; going on without it"));
+        crate::say::warning(format_args!("scootgreet: {why}; going on without it"));
         Alive::alone()
     });
     go_with_cage();
@@ -82,12 +81,12 @@ pub fn run(args: &GreetArgs, env: &Env) -> i32 {
     }
     // A refusal here must not cost anyone the login.
     if let Err(why) = protect::refuse_dumps() {
-        warn(format_args!("scootgreet: {why}; going on"));
+        crate::say::warning(format_args!("scootgreet: {why}; going on"));
     }
     match start(args, env, alive) {
         Ok((conn, mut queue, mut app)) => drive(&conn, &mut queue, &mut app),
         Err(why) => {
-            warn(format_args!("scootgreet: {why}"));
+            crate::say::error(format_args!("scootgreet: {why}"));
             SETUP
         }
     }
@@ -100,7 +99,7 @@ fn go_with_cage() {
     let cage = getppid();
     let asked = set_parent_process_death_signal(Some(Signal::KILL));
     if let Err(why) = asked {
-        warn(format_args!(
+        crate::say::warning(format_args!(
             "scootgreet: staying when cage goes ({why}); going on"
         ));
     } else if getppid() != cage {
@@ -123,14 +122,14 @@ fn start(
     let (config, mut notes) = config::load(&args.config);
     let hidden = SecretBuf::locked(MAX_ANSWER);
     if !hidden.protection().is_complete() {
-        warn(format_args!(
+        crate::say::warning(format_args!(
             "scootgreet: a typed password is not fully protected in memory; going on"
         ));
     }
     let (flow, people, note) = People::load(&config, env.xdg_data_dirs.as_deref(), hidden);
     notes.extend(note);
     for note in &notes {
-        warn(format_args!("scootgreet: settings: {note}"));
+        crate::say::warning(format_args!("scootgreet: settings: {note}"));
     }
     let conn = Connection::connect_to_env().map_err(|error| format!("no compositor: {error}"))?;
     let (globals, queue) = registry_queue_init::<App>(&conn)
@@ -236,12 +235,12 @@ fn load_font(look: &scootui::auth_screen::look::Look) -> (Option<Text>, Option<S
         Ok((text, note)) => {
             let note = note.map(|note| format!("font: {note}"));
             if let Some(note) = &note {
-                warn(format_args!("scootgreet: {note}"));
+                crate::say::warning(format_args!("scootgreet: {note}"));
             }
             (Some(text), note)
         }
         Err(error) => {
-            warn(format_args!(
+            crate::say::warning(format_args!(
                 "scootgreet: no font ({error}); the login screen draws without text"
             ));
             (None, None)
@@ -263,7 +262,7 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
     let (mut timer, mut clock_timer) = match (Timer::new(), ClockTimer::new()) {
         (Ok(timer), Ok(clock_timer)) => (timer, clock_timer),
         (Err(error), _) | (_, Err(error)) => {
-            warn(format_args!("scootgreet: no timer: {error}"));
+            crate::say::error(format_args!("scootgreet: no timer: {error}"));
             return FAILED;
         }
     };
@@ -289,7 +288,7 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
         let ready = match wait(app, &guard, wants_write, &timer, &clock_timer) {
             Ok(ready) => ready,
             Err(error) => {
-                warn(format_args!("scootgreet: poll: {error}"));
+                crate::say::error(format_args!("scootgreet: poll: {error}"));
                 return FAILED;
             }
         };
@@ -408,14 +407,14 @@ fn end(app: &mut App, ending: Ending) -> i32 {
             ACCEPTED
         }
         Ending::Unknown => {
-            warn(format_args!(
+            crate::say::error(format_args!(
                 "scootgreet: the connection broke while greetd was starting the session; it \
                  may or may not start"
             ));
             FAILED
         }
         Ending::GaveUp(why) => {
-            warn(format_args!(
+            crate::say::error(format_args!(
                 "scootgreet: {why}; leaving for the text login"
             ));
             FAILED
@@ -424,6 +423,6 @@ fn end(app: &mut App, ending: Ending) -> i32 {
 }
 
 fn gone() -> i32 {
-    warn(format_args!("scootgreet: lost the compositor"));
+    crate::say::error(format_args!("scootgreet: lost the compositor"));
     FAILED
 }

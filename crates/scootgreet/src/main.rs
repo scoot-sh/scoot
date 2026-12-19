@@ -24,6 +24,7 @@ mod fd;
 mod greetd;
 mod login;
 mod protect;
+mod say;
 mod screen;
 mod session;
 mod sessions;

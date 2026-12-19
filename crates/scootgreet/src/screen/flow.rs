@@ -1140,7 +1140,7 @@ fn log_failure(reason: Reason<'_>) {
 }
 
 fn note(message: std::fmt::Arguments<'_>) {
-    scoot_rt::print::warn(format_args!("scootgreet: {message}"));
+    crate::say::warning(format_args!("scootgreet: {message}"));
 }
 
 /// Rounded up, so a countdown never says 0 while it runs.

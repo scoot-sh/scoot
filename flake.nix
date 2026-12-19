@@ -1205,6 +1205,12 @@
             homeModule = self.homeModules.scootbar;
             nixosModule = self.nixosModules.scootbar;
           };
+          # A stock NixOS's fonts, found with no `--font` and no look
+          # (nix/scootui-nixos-fonts-check.nix): the real bar's font check
+          # against the /etc/fonts a NixOS evaluation builds.
+          scootui-nixos-fonts = pkgs.callPackage ./nix/scootui-nixos-fonts-check.nix {
+            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) scootbar;
+          };
           # The scootlaunch modules (nix/scootlaunch-tests.nix): the
           # rendered file holds only the user's settings, and the real
           # launcher validates every rendered file with `--check`.

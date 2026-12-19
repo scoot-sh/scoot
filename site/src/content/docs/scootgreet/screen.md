@@ -228,9 +228,33 @@ The same keys in `greet.toml` itself win over the look's. They are listed
 in [the look format](../reference/look-format.md). With no look, the colors
 are afterglow's.
 
+With no look font, the screen draws in DejaVu Sans, else Noto Sans, found
+in the usual places or in the
+[font directories](../scootnotify/configure.md#fonts). On NixOS that
+includes every `fonts.packages` entry, so nothing needs copying. With no
+font at all, the screen still takes a login, but shows only the field: no
+clock, labels or power buttons.
+
+## What it says, and where
+
+Anything the screen has to say (a setting it did not use, a missing font, a
+power command that failed) goes to the journal, tagged `scootgreet`:
+
+```sh
+journalctl -b -t scootgreet
+```
+
+Each line has its level: errors (the screen could not go on), warnings,
+and notes such as the power confirm opening and closing, which
+`journalctl -p warning` leaves out. So does why the text login came up,
+and the console's line then points at the journal. Without systemd, or
+with `--journal` naming no socket, everything stays on the console, behind
+the screen.
+
 ## When the text login comes up
 
-The console says why, and so does `/var/lib/scootgreet/fallback.log`.
+The console says why, and so do `/var/lib/scootgreet/fallback.log` and
+the journal (`journalctl -b -t scootgreet`).
 
 | It says | Why |
 |---|---|

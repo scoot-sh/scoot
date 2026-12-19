@@ -189,7 +189,7 @@ impl Row {
             Ok(Some(slot)) => slot,
             Ok(None) => return false,
             Err(error) => {
-                scoot_rt::print::warn(format_args!(
+                crate::say::warning(format_args!(
                     "scootgreet: no buffer for the power buttons ({error})"
                 ));
                 return false;

@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use scoot_rt::print::warn;
 use scoot_rt::tz::tzif::Tz;
 use scootui::auth_screen::clock::ClockText;
 use scootui::auth_screen::drive::FieldDrive;
@@ -88,7 +87,7 @@ impl Line {
     /// Passes on how a write went: one that failed ends the connection.
     fn after(&mut self, sent: Result<(), String>) -> Result<(), Broken> {
         sent.map_err(|error| {
-            warn(format_args!("scootgreet: {error}"));
+            crate::say::warning(format_args!("scootgreet: {error}"));
             self.link = None;
             Broken
         })
@@ -401,7 +400,7 @@ impl App {
                 }
                 Ok(None) => break,
                 Err(error) => {
-                    warn(format_args!("scootgreet: {error}"));
+                    crate::say::warning(format_args!("scootgreet: {error}"));
                     self.line.link = None;
                     self.flow.offline(Instant::now());
                 }
@@ -419,7 +418,7 @@ impl App {
                 self.flow.connected(&mut self.line, now);
             }
             Err(error) => {
-                warn(format_args!(
+                crate::say::warning(format_args!(
                     "scootgreet: connecting to {}: {error}",
                     self.greetd.display()
                 ));
@@ -488,7 +487,7 @@ impl App {
         }
         let sizes: Vec<(u32, u32)> = self.screens().map(ScreenSurface::frame_size).collect();
         if let Err(why) = self.ui.wallpaper.make(&sizes) {
-            warn(format_args!("scootgreet: the wallpaper: {why}"));
+            crate::say::warning(format_args!("scootgreet: the wallpaper: {why}"));
             self.ui
                 .trouble
                 .get_or_insert_with(|| super::trouble(&format!("the wallpaper: {why}")));
