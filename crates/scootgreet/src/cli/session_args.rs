@@ -29,6 +29,9 @@ pub struct SessionArgs {
     pub greeter: Option<PathBuf>,
     pub config: PathBuf,
     pub log: PathBuf,
+    /// journald's stream socket, which the login screen's stderr goes to
+    /// when it answers (`supervisor::journal`).
+    pub journal: PathBuf,
     /// The script's pid, checked against the real parent.
     pub parent: Option<i32>,
 }
@@ -52,6 +55,7 @@ pub struct StageArgs {
 /// `session`'s flags: [`Command::Session`], or [`Command::Help`] for `-h`.
 pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Command, Error> {
     let (mut cage, mut greeter, mut config, mut log) = (None, None, None, None);
+    let mut journal = None;
     let mut parent = None;
     while let Some(arg) = args.next() {
         let (name, attached) = match arg.split_once('=') {
@@ -64,6 +68,7 @@ pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Comma
             "--greeter" => (&mut greeter, "--greeter"),
             "--config" => (&mut config, "--config"),
             "--log" => (&mut log, "--log"),
+            "--journal" => (&mut journal, "--journal"),
             "--parent" => {
                 let value = attached
                     .or_else(|| args.next())
@@ -87,6 +92,7 @@ pub(super) fn parse<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Comma
         greeter,
         config: config.unwrap_or_else(|| CONFIG.into()),
         log: log.unwrap_or_else(|| LOG.into()),
+        journal: journal.unwrap_or_else(|| crate::supervisor::journal::SOCKET.into()),
         parent,
     }))
 }

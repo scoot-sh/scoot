@@ -54,6 +54,7 @@ use crate::login::{Env, Say};
 use crate::protect;
 
 mod config;
+pub mod journal;
 mod log;
 pub mod stage;
 pub mod watch;
@@ -122,7 +123,11 @@ impl fmt::Display for Failure {
 
 /// Runs `scootgreet session`; the process exit status.
 pub fn run(args: &SessionArgs, env: &Env, err: &mut impl Write) -> i32 {
-    let mut say = Say::new(err);
+    let mut tee = journal::Tee {
+        console: err,
+        socket: &args.journal,
+    };
+    let mut say = Say::new(&mut tee);
     // This process holds no secret, so going on without is right; what
     // matters is the core limit cage and the greeter inherit.
     if let Err(why) = protect::refuse_dumps() {
@@ -194,9 +199,13 @@ fn login_screen(args: &SessionArgs, limits: &Limits) -> Result<(), Failure> {
     let flags = rustix::fs::fcntl_getfl(&signs).map_err(|e| Failure::Start(e.into()))?;
     rustix::fs::fcntl_setfl(&signs, flags | rustix::fs::OFlags::NONBLOCK)
         .map_err(|e| Failure::Start(e.into()))?;
-    let child = stage::command(&args.cage, &greeter, &args.config, OwnedFd::from(writer))
-        .spawn()
-        .map_err(Failure::Start)?;
+    let mut command = stage::command(&args.cage, &greeter, &args.config, OwnedFd::from(writer));
+    // cage's stderr, and the greeter's through it: the journal when it
+    // answers, else the console greetd gave.
+    if let Some(stream) = journal::stream(&args.journal) {
+        command.stderr(stream);
+    }
+    let child = command.spawn().map_err(Failure::Start)?;
     supervise(child, signs, limits)
 }
 

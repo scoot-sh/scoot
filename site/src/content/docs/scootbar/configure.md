@@ -84,15 +84,17 @@ the first of these that exists and loads is used:
 /usr/share/fonts/noto/NotoSans-Regular.ttf              Arch (Noto)
 ```
 
-With none of them and no `--font`, the daemon **refuses to start** (exit
+With none of them, DejaVu Sans and then Noto Sans are looked for by file
+name in the [font directories](../scootnotify/configure.md#fonts),
+including the ones fontconfig's own configuration lists. That is where
+NixOS puts `fonts.packages`, so a NixOS machine with DejaVu or Noto
+installed needs no `--font`.
+
+With no font found and no `--font`, the daemon **refuses to start** (exit
 status 1) and says how to give one. It does the same for a `--font` it
 cannot use (missing, not a regular file, empty, over 64 MiB, or not a
 TrueType or OpenType font), naming the file and why. A bar with no modules
-placed needs no font. On NixOS those directories are usually empty: give
-`--font` a store path (`nix build nixpkgs#dejavu_fonts` has
-`share/fonts/truetype/DejaVuSans.ttf`), or run the flake's
-`scootbar-demo`, which uses DejaVu Sans (see [Enable
-it](./index.md#enable-it)).
+placed needs no font.
 
 The font is read at start and on every reload: change `bar.font` and run
 `scootbar msg reload` to swap it live. Replacing the font file under a

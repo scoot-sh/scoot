@@ -113,12 +113,16 @@ impl Rig {
         .expect("write");
         // The wrapper runs `scootgreet session --cage … --log …`; the rest of
         // what a test needs is added here.
+        // A journal socket in the rig, never the machine's: a test that
+        // wants one listens there.
+        let journal = scoot_rt::test_support::socket_path(rig.dir.path(), "journal");
         rig.script(
             "scootgreet",
             &format!(
-                "exec {BIN} \"$@\" --greeter {} --config {}",
+                "exec {BIN} \"$@\" --greeter {} --config {} --journal {}",
                 rig.word("greeter"),
-                rig.word("greet.toml")
+                rig.word("greet.toml"),
+                quote(journal.to_str().expect("UTF-8")),
             ),
         );
         rig.script("cage", CAGE);
@@ -779,4 +783,122 @@ fn the_shipped_scripts_are_executable_and_fully_filled_in() {
 /// own logind.
 fn no_bus(dir: &std::path::Path) -> String {
     format!("unix:path={}", dir.join("no-system-bus").display())
+}
+
+/// journald's stream socket in a rig: every connection's text, in the
+/// order each closed.
+struct Journal(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl Journal {
+    fn listen(rig: &Rig) -> Self {
+        use std::io::Read as _;
+        let path = scoot_rt::test_support::socket_path(rig.dir.path(), "journal");
+        let listener = std::os::unix::net::UnixListener::bind(path).expect("bind");
+        let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&got);
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                let Ok(mut conn) = conn else { return };
+                let sink = std::sync::Arc::clone(&sink);
+                std::thread::spawn(move || {
+                    let mut text = String::new();
+                    let _ = conn.read_to_string(&mut text);
+                    sink.lock().expect("lock").push(text);
+                });
+            }
+        });
+        Self(got)
+    }
+
+    fn entries(&self) -> Vec<String> {
+        self.0.lock().expect("lock").clone()
+    }
+
+    /// Waits for a closed connection that holds `text`, and returns it.
+    fn wait_for(&self, text: &str) -> String {
+        wait_for(&format!("{text:?} in the journal"), || {
+            self.entries().iter().any(|entry| entry.contains(text))
+        });
+        self.entries()
+            .into_iter()
+            .find(|entry| entry.contains(text))
+            .expect("found")
+    }
+}
+
+/// journald's stream header for scootgreet's lines (`supervisor::journal`).
+const JOURNAL_HEADER: &str = "scootgreet\n\n4\n0\n0\n0\n0\n";
+
+/// Says on stderr from cage and from the greeter, then fails after its
+/// first frame: what a login screen with no font does, and then some.
+fn says_then_fails(rig: &Rig) {
+    rig.script("cage", &format!("echo 'cage: a cage line' >&2\n{CAGE}"));
+    rig.script(
+        "greeter",
+        "printf . >&$SCOOTGREET_ALIVE_FD
+echo 'scootgreet: no font; the login screen draws without text' >&2
+exit 3",
+    );
+}
+
+/// Where the login screen's lines and the supervisor's go, by whether the
+/// journal answers: with it, the screen's lines go only to the journal and
+/// the failure to both; without it, everything stays on the console.
+#[test]
+fn the_login_screens_lines_reach_the_journal_when_it_answers() {
+    let failure = "scootgreet: the login screen exited with status 3; text login follows";
+    for journal_answers in [true, false] {
+        let rig = Rig::new();
+        says_then_fails(&rig);
+        let journal = journal_answers.then(|| Journal::listen(&rig));
+        let output = rig.run();
+        let err = stderr(&output);
+        assert_eq!(rig.calls(), one_text_login(), "{journal_answers}: {err}");
+        // The failure is on the console either way: the text login that
+        // follows shows it.
+        assert!(err.contains(failure), "{journal_answers}: {err}");
+        match journal {
+            Some(journal) => {
+                let screen = journal.wait_for("no font");
+                assert_eq!(
+                    screen,
+                    format!(
+                        "{JOURNAL_HEADER}cage: a cage line\n\
+                         scootgreet: no font; the login screen draws without text\n"
+                    )
+                );
+                assert_eq!(
+                    journal.wait_for("text login follows"),
+                    format!("{JOURNAL_HEADER}{failure}\n")
+                );
+                assert!(!err.contains("no font"), "only in the journal: {err}");
+                assert!(!err.contains("a cage line"), "only in the journal: {err}");
+            }
+            None => {
+                assert!(err.contains("no font"), "{err}");
+                assert!(err.contains("cage: a cage line"), "{err}");
+            }
+        }
+    }
+}
+
+/// A good login with the journal on: what the screen said is there, and the
+/// login is not held up for it.
+#[test]
+fn a_graphical_login_with_the_journal_on_logs_what_the_screen_said() {
+    let rig = Rig::new();
+    rig.script(
+        "greeter",
+        &format!(
+            "echo 'scootgreet: power: confirm opened' >&2\n{}",
+            LOGS_IN.replace("@bin@", BIN)
+        ),
+    );
+    let journal = Journal::listen(&rig);
+    let output = rig.run();
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(rig.greetd.scheduled().is_some());
+    let entry = journal.wait_for("confirm opened");
+    assert!(entry.starts_with(JOURNAL_HEADER), "{entry}");
+    assert!(!stderr(&output).contains("confirm opened"));
 }

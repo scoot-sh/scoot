@@ -19,6 +19,7 @@ fn session_has_a_default_for_every_path() {
             greeter: None,
             config: "/etc/scoot/greet.toml".into(),
             log: "/var/lib/scootgreet/fallback.log".into(),
+            journal: "/run/systemd/journal/stdout".into(),
             parent: None,
         }))
     );
@@ -35,6 +36,8 @@ fn session_takes_each_path_attached_or_as_the_next_word() {
             "--config",
             "/c.toml",
             "--log=/d.log",
+            "--journal",
+            "/e.sock",
             "--parent",
             "42",
         ]),
@@ -43,6 +46,7 @@ fn session_takes_each_path_attached_or_as_the_next_word() {
             greeter: Some("/b/greeter".into()),
             config: "/c.toml".into(),
             log: "/d.log".into(),
+            journal: "/e.sock".into(),
             parent: Some(42),
         }))
     );
@@ -54,6 +58,10 @@ fn session_usage_errors() {
     for (args, error) in [
         (&["--cage", "cage"][..], Error::NotAbsolute("--cage")),
         (&["--log="], Error::NotAbsolute("--log")),
+        (
+            &["--journal", "journal"][..],
+            Error::NotAbsolute("--journal"),
+        ),
         (&["--greeter"], Error::MissingValue("--greeter")),
         (&["--log", "/a", "--log", "/b"], Error::Repeated("--log")),
         (

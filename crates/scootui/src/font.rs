@@ -56,6 +56,7 @@ use crate::text::{MAX_FALLBACKS, Text};
 
 pub mod faces;
 pub mod family;
+pub mod fontconfig;
 
 #[cfg(test)]
 mod tests;
@@ -82,6 +83,12 @@ pub const WELL_KNOWN: &[&str] = &[
     "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
     "/usr/share/fonts/noto/NotoSans-Regular.ttf",
 ];
+
+/// The families looked for by name in the font directories
+/// ([`family::font_dirs`], fontconfig's included) when no [`WELL_KNOWN`]
+/// file is there: where a distribution keeps fonts elsewhere, NixOS's
+/// `fonts.packages` above all.
+pub const DEFAULT_FAMILIES: &[&str] = &["DejaVu Sans", "Noto Sans"];
 
 /// How the font's bytes are held (see the module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,7 +239,8 @@ impl std::error::Error for Error {}
 /// cannot is a loud refusal, like the primary, not a silent gap in the
 /// glyphs. At most [`MAX_FALLBACKS`] are taken (the config refuses more).
 pub fn text(given: Option<&Path>, fallbacks: &[PathBuf]) -> Result<Text, Error> {
-    let primary = find(given)?;
+    let mut dirs = Dirs::new(family::font_dirs);
+    let primary = find_in(given, WELL_KNOWN, &mut dirs)?;
     let weight = primary.regular_weight();
     text_of(primary.face, weight, fallbacks)
 }
@@ -352,11 +360,17 @@ pub fn text_resolved_in(
     spec: &Spec<'_>,
     dirs: impl FnOnce() -> Vec<PathBuf>,
 ) -> Result<(Text, Option<String>, Resolved), Error> {
+    text_resolved_with(spec, WELL_KNOWN, dirs)
+}
+
+/// [`text_resolved_in`] with `well_known` for [`WELL_KNOWN`].
+fn text_resolved_with(
+    spec: &Spec<'_>,
+    well_known: &[&str],
+    dirs: impl FnOnce() -> Vec<PathBuf>,
+) -> Result<(Text, Option<String>, Resolved), Error> {
     let looked_up = spec.given.is_none();
-    let mut dirs = Dirs {
-        list: Some(dirs),
-        dirs: Vec::new(),
-    };
+    let mut dirs = Dirs::new(dirs);
     // The weights to load faces for, most wanted first: the body's, then
     // the app's others. Bounded by what an app passes (a handful).
     let mut wanted: Vec<u16> = Vec::with_capacity(1 + spec.weights.len());
@@ -418,7 +432,7 @@ pub fn text_resolved_in(
     let default_used = primary.is_none();
     let primary = match primary {
         Some(primary) => primary,
-        None => find(spec.given).map_err(|error| match error {
+        None => find_in(spec.given, well_known, &mut dirs).map_err(|error| match error {
             Error::NoneFound { tried, .. } => Error::NoneFound {
                 named: std::mem::take(&mut notes),
                 tried,
@@ -476,6 +490,13 @@ struct Dirs<F> {
 }
 
 impl<F: FnOnce() -> Vec<PathBuf>> Dirs<F> {
+    fn new(list: F) -> Self {
+        Self {
+            list: Some(list),
+            dirs: Vec::new(),
+        }
+    }
+
     fn get(&mut self) -> &[PathBuf] {
         if let Some(list) = self.list.take() {
             self.dirs = list();
@@ -548,8 +569,21 @@ fn display_family(
     (!faces.is_empty()).then_some(faces)
 }
 
-/// The font `--font` names, or the first usable well-known one.
+/// The font `--font` names, or the first usable well-known one. Reads no
+/// directory: [`text`] and [`text_with`] also look for
+/// [`DEFAULT_FAMILIES`] in the font directories.
 pub fn find(given: Option<&Path>) -> Result<Font, Error> {
+    find_in(given, WELL_KNOWN, &mut Dirs::new(Vec::new))
+}
+
+/// The font `given` names; else the first usable file of `well_known`;
+/// else the first of [`DEFAULT_FAMILIES`] the directories `dirs` lists
+/// have, which are listed only then.
+fn find_in(
+    given: Option<&Path>,
+    well_known: &[&str],
+    dirs: &mut Dirs<impl FnOnce() -> Vec<PathBuf>>,
+) -> Result<Font, Error> {
     if let Some(path) = given {
         return load(path).map_err(|error| Error::Given {
             path: path.to_owned(),
@@ -557,13 +591,22 @@ pub fn find(given: Option<&Path>) -> Result<Font, Error> {
         });
     }
     let mut tried = Vec::new();
-    for candidate in WELL_KNOWN {
+    for candidate in well_known {
         let path = Path::new(candidate);
         match load(path) {
             Ok(font) => return Ok(font),
             // Absent is the common case, and says nothing worth listing.
             Err(FileError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => tried.push((path.to_owned(), error)),
+        }
+    }
+    for name in DEFAULT_FAMILIES {
+        let Some(found) = family::find_family(name, dirs.get(), false) else {
+            continue;
+        };
+        match load(&found.regular) {
+            Ok(font) => return Ok(font),
+            Err(error) => tried.push((found.regular, error)),
         }
     }
     Err(Error::NoneFound {
