@@ -24,6 +24,12 @@
 /// Subpixel taps per pixel axis at display sizes (see [`supersample`]).
 pub const SS: i32 = 4;
 
+/// How far, in pixels, a band [`render`] infers from a centre sample (for a
+/// run of pixels or a tap) stays short of the band edge it was measured
+/// against: room for the rounding in a field's arithmetic (around 1e-12 px
+/// for the bitmap coordinates here), far below anything a tap could resolve.
+const RUN_SLACK: f64 = 1e-6;
+
 /// Subpixel taps per pixel axis for `size`: 4x4 (16 taps) at the sizes a
 /// cursor is actually drawn at, 2x2 above 64px, where every feature is tens
 /// of pixels wide and 4 taps still resolve the edge. The build runs once per
@@ -34,20 +40,41 @@ fn supersample(size: i32) -> i32 {
     if size > 64 { 2 } else { SS }
 }
 
-/// Unsigned distance from `(px, py)` to the segment `a -> b`, in pixels.
-pub fn sd_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+/// The squared distance from `(px, py)` to the segment `a -> b`, in
+/// pixels squared: what [`sd_path`] compares, so it takes one square root
+/// per call rather than one per segment. The square root is correctly rounded and monotonic, so
+/// the root of the least square is exactly the least root.
+#[inline(always)]
+fn sq_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let abx = bx - ax;
     let aby = by - ay;
     let len_sq = abx * abx + aby * aby;
     // A degenerate segment is a point; dividing by its zero length would
     // produce NaN and silently erase the stroke.
     if len_sq == 0.0 {
-        return ((px - ax) * (px - ax) + (py - ay) * (py - ay)).sqrt();
+        return (px - ax) * (px - ax) + (py - ay) * (py - ay);
     }
-    let t = (((px - ax) * abx + (py - ay) * aby) / len_sq).clamp(0.0, 1.0);
+    // `clamp(0.0, 1.0)`, spelled out: the same value (a NaN passes
+    // through either way), without the call an unoptimized build makes of
+    // it once per segment per tap.
+    let t = ((px - ax) * abx + (py - ay) * aby) / len_sq;
+    let t = if t < 0.0 {
+        0.0
+    } else if t > 1.0 {
+        1.0
+    } else {
+        t
+    };
     let cx = ax + abx * t;
     let cy = ay + aby * t;
-    ((px - cx) * (px - cx) + (py - cy) * (py - cy)).sqrt()
+    (px - cx) * (px - cx) + (py - cy) * (py - cy)
+}
+
+/// Whether the edge `a -> b` crosses the ray from `(px, py)` towards +x:
+/// one step of the even-odd rule [`sd_path`] and [`inside`] share.
+#[inline(always)]
+fn crosses(px: f64, py: f64, (ax, ay): (f64, f64), (bx, by): (f64, f64)) -> bool {
+    (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax
 }
 
 /// Signed distance from `(px, py)` to a compound polygon made of several
@@ -57,20 +84,37 @@ pub fn sd_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
 /// the same result SVG's nonzero rule gives for the vendored cursor art,
 /// whose holes always wind against their outlines. Subpaths with fewer than
 /// three vertices contribute nothing.
+///
+/// One pass over the edges answers both the distance and the side: this is
+/// the inner loop of every cursor build (see [`render`]), and every
+/// compositor start runs it. The loop walks the vertices by slice pattern
+/// and keeps the least square by comparison, the same values as an iterator
+/// and `f64::min` (no square is NaN), because an unoptimized build -- every
+/// test run -- makes a call of each of those per edge per tap.
 pub fn sd_path(px: f64, py: f64, subpaths: &[Vec<(f64, f64)>]) -> f64 {
-    let mut outside = f64::INFINITY;
-    for verts in subpaths.iter().filter(|v| v.len() >= 3) {
-        for i in 0..verts.len() {
-            let (ax, ay) = verts[i];
-            let (bx, by) = verts[(i + 1) % verts.len()];
-            outside = outside.min(sd_segment(px, py, ax, ay, bx, by));
+    let mut nearest = f64::INFINITY;
+    let mut inside = false;
+    for verts in subpaths {
+        // Each edge runs from one vertex to the next, the last closing back
+        // to the first.
+        let Some(&last) = verts.last() else { continue };
+        if verts.len() < 3 {
+            continue;
+        }
+        let mut a = last;
+        let mut rest = verts.as_slice();
+        while let [b, tail @ ..] = rest {
+            let square = sq_segment(px, py, a.0, a.1, b.0, b.1);
+            if square < nearest {
+                nearest = square;
+            }
+            inside ^= crosses(px, py, a, *b);
+            a = *b;
+            rest = tail;
         }
     }
-    if inside(px, py, subpaths) {
-        -outside
-    } else {
-        outside
-    }
+    let outside = nearest.sqrt();
+    if inside { -outside } else { outside }
 }
 
 /// Whether `(px, py)` is inside the compound polygon `subpaths`, by the same
@@ -78,13 +122,15 @@ pub fn sd_path(px: f64, py: f64, subpaths: &[Vec<(f64, f64)>]) -> f64 {
 /// only need the side (the spinner's mask).
 pub fn inside(px: f64, py: f64, subpaths: &[Vec<(f64, f64)>]) -> bool {
     let mut inside = false;
-    for verts in subpaths.iter().filter(|v| v.len() >= 3) {
-        for i in 0..verts.len() {
-            let (ax, ay) = verts[i];
-            let (bx, by) = verts[(i + 1) % verts.len()];
-            if (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax {
-                inside = !inside;
-            }
+    for verts in subpaths {
+        let Some(&last) = verts.last() else { continue };
+        if verts.len() < 3 {
+            continue;
+        }
+        let mut a = last;
+        for &b in verts {
+            inside ^= crosses(px, py, a, b);
+            a = b;
         }
     }
     inside
@@ -157,6 +203,16 @@ pub struct Coat {
 /// them. Only pixels an edge crosses pay for the full grid, which keeps the
 /// many-edged outlines cheap at large sizes. A masked render samples every
 /// tap: its opacity varies inside the fill.
+///
+/// The same bound carries along a row: a centre whose distance clears its
+/// band's edges by `margin` puts every centre within `margin - reach` of
+/// it in that band with all of its taps, so those pixels take the band
+/// without an evaluation of their own -- exactly the band their own centre
+/// sample would have found. Deep inside a fill or far outside it, a run of
+/// pixels costs one evaluation. And in a pixel an edge does cross, a tap
+/// close enough to the centre for the bound to settle its band takes it
+/// from the centre's sample -- masked renders included: the mask scales a
+/// tap's fill, it does not move the tap's band.
 pub fn render(
     size: i32,
     field: &dyn Fn(f64, f64) -> f64,
@@ -182,24 +238,63 @@ pub fn render(
             2
         }
     };
+    // How far `d` sits inside its band: the distance to the band's nearer
+    // edge (the fill's ends at 0, the rim's at 0 and `rim`).
+    let margin = |d: f64, band: u8| -> f64 {
+        match band {
+            0 => -d,
+            1 => d.min(rim - d),
+            _ => d - rim,
+        }
+    };
     let mut pixels = vec![0u8; (size * size * 4) as usize];
     for y in 0..size {
+        // The pixels before `run_end` on this row are known to be wholly in
+        // `run_band` (see the doc above).
+        let (mut run_end, mut run_band) = (0, 0);
         for x in 0..size {
             let (cx, cy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
             let in_bounds =
                 cx - reach >= bx0 && cx + reach <= bx1 && cy - reach >= by0 && cy + reach <= by1;
-            let uniform = (in_bounds && mask.is_none())
-                .then(|| {
-                    let d = field(cx, cy);
-                    let lo = band(d - reach);
-                    (lo == band(d + reach)).then_some(lo)
+            // The field at the centre, once it has been sampled.
+            let mut centre = None;
+            let uniform = if !in_bounds || mask.is_some() {
+                None
+            } else if x < run_end {
+                Some(run_band)
+            } else {
+                let d = field(cx, cy);
+                centre = Some(d);
+                let lo = band(d - reach);
+                (lo == band(d + reach)).then(|| {
+                    // Centres up to `ahead` pixels on are within `ahead`
+                    // of this one, so their taps within `ahead + reach`:
+                    // strictly inside the band while that stays under the
+                    // margin. `RUN_SLACK` keeps it strict and absorbs the
+                    // field's rounding; a NaN or a negative margin runs
+                    // nowhere, an infinite one to the row's end.
+                    let ahead = (margin(d, lo) - reach - RUN_SLACK)
+                        .floor()
+                        .clamp(0.0, f64::from(size));
+                    run_end = x + 1 + ahead as i32;
+                    run_band = lo;
+                    lo
                 })
-                .flatten();
+            };
             let (fill_cov, outline_cov) = match uniform {
                 Some(0) => (1.0, 0.0),
                 Some(1) => (0.0, 1.0),
                 Some(_) => (0.0, 0.0),
                 None => {
+                    // The centre bounds the taps nearest it as it bounds the
+                    // whole pixel: a tap `spread` from it that the bound
+                    // puts in one band takes that band without a sample.
+                    // A pixel with no tap in the bounds samples nothing.
+                    let near = cx + reach >= bx0
+                        && cx - reach <= bx1
+                        && cy + reach >= by0
+                        && cy - reach <= by1;
+                    let centre = centre.or_else(|| near.then(|| field(cx, cy)));
                     let (mut f, mut o) = (0.0, 0.0);
                     for sy in 0..ss {
                         for sx in 0..ss {
@@ -208,7 +303,12 @@ pub fn render(
                             if px < bx0 || px > bx1 || py < by0 || py > by1 {
                                 continue;
                             }
-                            match band(field(px, py)) {
+                            let known = centre.and_then(|d| {
+                                let spread = (px - cx).hypot(py - cy) + RUN_SLACK;
+                                let lo = band(d - spread);
+                                (lo == band(d + spread)).then_some(lo)
+                            });
+                            match known.unwrap_or_else(|| band(field(px, py))) {
                                 0 => f += mask.map_or(1.0, |m| m(px, py).clamp(0.0, 1.0)),
                                 1 => o += 1.0,
                                 _ => {}
@@ -248,7 +348,7 @@ mod tests {
 
     #[test]
     fn a_degenerate_segment_measures_distance_to_its_point() {
-        assert_eq!(sd_segment(3.0, 4.0, 0.0, 0.0, 0.0, 0.0), 5.0);
+        assert_eq!(sq_segment(3.0, 4.0, 0.0, 0.0, 0.0, 0.0), 25.0);
     }
 
     #[test]
@@ -339,27 +439,102 @@ mod tests {
         assert_eq!(&pixels[0..4], &[200, 210, 220, 255]);
     }
 
-    /// The centre-sample shortcut in [`render`] must be invisible: the same
-    /// bytes as sampling every tap, at a size on the 4x4 grid and one on the
-    /// 2x2 grid. The reference is the same render through a mask of one,
-    /// which samples every tap and scales nothing.
+    /// [`render`] with none of its shortcuts: every tap in the bounds
+    /// sampled, every pixel, then the same paint. The reference the
+    /// shortcuts must match byte for byte.
+    fn every_tap(
+        size: i32,
+        field: &dyn Fn(f64, f64) -> f64,
+        coat: Coat,
+        mask: Option<&dyn Fn(f64, f64) -> f64>,
+        bounds: Option<[f64; 4]>,
+    ) -> Vec<u8> {
+        let (fr, fg, fb, fa) = straight_from_premul(coat.fill);
+        let (orr, ogg, obb, oa) = straight_from_premul(coat.outline);
+        let ss = supersample(size);
+        let step = 1.0 / f64::from(ss);
+        let [bx0, by0, bx1, by1] = bounds.unwrap_or([0.0, 0.0, f64::from(size), f64::from(size)]);
+        let mut pixels = vec![0u8; (size * size * 4) as usize];
+        for y in 0..size {
+            for x in 0..size {
+                let (mut f, mut o) = (0.0, 0.0);
+                for sy in 0..ss {
+                    for sx in 0..ss {
+                        let px = f64::from(x) + (f64::from(sx) + 0.5) * step;
+                        let py = f64::from(y) + (f64::from(sy) + 0.5) * step;
+                        if px < bx0 || px > bx1 || py < by0 || py > by1 {
+                            continue;
+                        }
+                        let d = field(px, py);
+                        if d <= 0.0 {
+                            f += mask.map_or(1.0, |m| m(px, py).clamp(0.0, 1.0));
+                        } else if d <= coat.outline_width {
+                            o += 1.0;
+                        }
+                    }
+                }
+                let taps = f64::from(ss * ss);
+                let ola = (o / taps * oa).clamp(0.0, 1.0);
+                let fla = (f / taps * fa).clamp(0.0, 1.0);
+                let paint = [
+                    fb * fla + obb * ola,
+                    fg * fla + ogg * ola,
+                    fr * fla + orr * ola,
+                    (fla + ola).min(1.0),
+                ];
+                let idx = ((y * size + x) * 4) as usize;
+                for (byte, value) in pixels[idx..idx + 4].iter_mut().zip(paint) {
+                    *byte = (value * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        pixels
+    }
+
+    /// The shortcuts in [`render`] -- the centre sample, the runs along a
+    /// row, the taps a centre settles -- must be invisible: the same bytes
+    /// as sampling every tap, on the 4x4 grid and the 2x2 one, for a plain
+    /// outline and for the shadow's offset-and-cut field, with and without
+    /// a rim, a mask and bounds.
     #[test]
-    fn the_centre_sample_shortcut_changes_no_pixel() {
+    fn the_shortcuts_change_no_pixel() {
         let ring = [
             vec![(3.0, 3.0), (60.0, 5.0), (58.0, 61.0), (4.0, 57.0)],
             vec![(20.0, 20.0), (40.0, 22.0), (38.0, 40.0), (21.0, 39.0)],
         ];
-        for size in [24, 96] {
+        let bare = Coat {
+            outline_width: 0.0,
+            ..COAT
+        };
+        // An opacity that varies across the fill, as the spinner's does.
+        let wedge = |x: f64, y: f64| if x > y { 0.25 } else { 0.75 };
+        for size in [16, 24, 96] {
             let scale = f64::from(size) / 64.0;
             let scaled: Vec<Vec<(f64, f64)>> = ring
                 .iter()
                 .map(|s| s.iter().map(|(x, y)| (x * scale, y * scale)).collect())
                 .collect();
             let body = |x: f64, y: f64| sd_path(x, y, &scaled);
-            let one = |_: f64, _: f64| 1.0;
-            let fast = render(size, &body, COAT, None, None);
-            let slow = render(size, &body, COAT, Some(&one), None);
-            assert_eq!(fast, slow, "size {size}");
+            let off = f64::from(size) / 24.0;
+            let shadow = |x: f64, y: f64| body(x - off, y - off).max(-body(x, y));
+            let fields: [(&str, &dyn Fn(f64, f64) -> f64); 2] =
+                [("outline", &body), ("shadow", &shadow)];
+            let pad = [2.0 * scale, 2.0 * scale, 62.0 * scale, 62.0 * scale];
+            for (name, field) in fields {
+                for coat in [COAT, bare] {
+                    for mask in [None, Some(&wedge as &dyn Fn(f64, f64) -> f64)] {
+                        for bounds in [None, Some(pad)] {
+                            assert_eq!(
+                                render(size, field, coat, mask, bounds),
+                                every_tap(size, field, coat, mask, bounds),
+                                "{name} at {size}px, rim {}, mask {}, bounds {bounds:?}",
+                                coat.outline_width,
+                                mask.is_some()
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 }
