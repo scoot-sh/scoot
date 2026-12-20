@@ -1118,10 +1118,13 @@ class Forks(Case):
     def packaging_sources(self):
         return self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
 
-    def write_packaging(self, rows=None, sources=None, after=""):
+    CRATES_IO = '[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
+    VENDORED = '[source.vendored-sources]\ndirectory = "vendor"\n'
+
+    def write_packaging(self, rows=None, sources=None, after="", crates_io=CRATES_IO, vendored=VENDORED):
         rows = self.packaging_rows() if rows is None else rows
         sources = self.packaging_sources() if sources is None else sources
-        self.repo.write(PACKAGING_DOC, f"# Packaging\n\n```toml\n{sources}```\n\n{PACKAGING_FORKS_HEADING}\n\n| Fork | Pinned rev | Why |\n|---|---|---|\n{rows}{after}")
+        self.repo.write(PACKAGING_DOC, f"# Packaging\n\n```toml\n{crates_io}{sources}{vendored}```\n\n{PACKAGING_FORKS_HEADING}\n\n| Fork | Pinned rev | Why |\n|---|---|---|\n{rows}{after}")
 
     def test_forks_that_agree_pass(self):
         self.assert_passes()
@@ -1249,6 +1252,65 @@ class Forks(Case):
     def test_a_source_with_no_replace_with_fails(self):
         self.write_packaging(sources=self.packaging_sources().replace('replace-with = "vendored-sources"\n', "", 1))
         self.assert_fails("`smithay`", "has no replace-with")
+
+    def test_replace_with_must_name_a_source_with_a_directory_key(self):
+        # The source replace-with names: there or not, and with a directory
+        # key or not. Only a source with one passes.
+        for exists in (True, False):
+            for directory in (True, False):
+                with self.subTest(exists=exists, directory=directory):
+                    target = '[source.local]\ndirectory = "vendor"\n' if directory else '[source.local]\nregistry = "sparse+https://example.org/"\n'
+                    sources = self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = "local"')
+                    self.write_packaging(sources=sources + (target if exists else ""))
+                    if exists and directory:
+                        self.assert_passes()
+                    else:
+                        for name in ("`smithay`", "`wayland-backend`"):
+                            self.assert_fails(name, "says replace-with = 'local', which names no source with a directory key")
+
+    def test_a_directory_source_in_another_example_does_not_count(self):
+        sources = self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = "local"')
+        self.write_packaging(sources=sources, after='\n```toml\n[source.local]\ndirectory = "vendor"\n```\n')
+        self.assert_fails("`smithay`", "says replace-with = 'local', which names no source with a directory key")
+
+    def test_a_replace_with_that_is_not_a_string_fails(self):
+        self.write_packaging(sources=self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = ["vendored-sources"]', 1))
+        self.assert_fails("`smithay`", "which names no source with a directory key")
+
+    def test_an_empty_directory_key_does_not_count(self):
+        self.write_packaging(vendored='[source.vendored-sources]\ndirectory = ""\n')
+        self.assert_fails("`smithay`", "says replace-with = 'vendored-sources', which names no source with a directory key", "replaces crates-io with")
+
+    def test_a_deleted_vendored_sources_table_fails(self):
+        self.write_packaging(vendored="")
+        result = self.assert_fails("`smithay`", "`wayland-backend`", "says replace-with = 'vendored-sources', which names no source with a directory key")
+        self.assertIn("replaces crates-io with 'vendored-sources', which names no source with a directory key", result.stdout)
+
+    def test_crates_io_must_be_replaced_with_a_directory_source(self):
+        for where, crates_io in (
+            ("deleted", ""),
+            ("unknown", '[source.crates-io]\nreplace-with = "nope"\n\n'),
+            ("not replaced", '[source.crates-io]\n\n'),
+        ):
+            with self.subTest(where=where):
+                self.write_packaging(crates_io=crates_io)
+                result = self.assert_fails("replaces crates-io with")
+                self.assertNotIn("`smithay`", result.stdout)
+
+    def test_a_stale_label_alone_is_a_leftover_source(self):
+        # git and rev keys at the pin, only the label stale: cargo matches
+        # on the keys, but the label still names a rev nothing pins.
+        stale = self.packaging_source("wayland-rs", OTHER, rev_key=WAYLAND_REV)
+        self.write_packaging(sources=self.packaging_sources() + stale)
+        result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
+        self.assertNotIn("has no source for", result.stdout)
+
+    def test_a_git_source_under_a_plain_label_is_checked(self):
+        # Not a git+ label, but a git key: still a source, so a stale rev
+        # in it is a leftover.
+        plain = f'[source.my-fork]\ngit = "https://github.com/scoot-sh/wayland-rs"\nrev = "{OTHER}"\nreplace-with = "vendored-sources"\n\n'
+        self.write_packaging(sources=self.packaging_sources() + plain)
+        self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
 
     def test_an_unparsable_config_example_fails(self):
         self.write_packaging(sources=self.packaging_sources() + "[source\n")

@@ -44,10 +44,12 @@
 - Every git dependency is a scoot-sh fork with a rev, recorded in
   its dev/forks.md table row and keyed at that rev in flake.nix's outputHashes.
   The packaging page's forks table row for it gives that rev in its
-  Pinned rev cell and names or links only the branch dev/forks.md links;
+  Pinned rev cell, and its Fork cell names or links only the branch
+  dev/forks.md links;
   its .cargo/config.toml example has a source for it at that rev (the
-  label and the git and rev keys); and neither names a fork or rev that
-  no Cargo.toml pins.
+  label and the git and rev keys) whose replace-with names a source with a
+  directory key in the same example, as its crates-io source's does; and
+  neither names a fork or rev that no Cargo.toml pins.
 - Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
 - Every top-level dev/*.md and .claude/ file is linked from CLAUDE.md,
   dev/README.md, an agent or a skill. Agents and skills themselves are
@@ -866,7 +868,7 @@ def check_forks(root, paths):
             pinned.add((spec["git"], rev))
             yield from check_packaging_fork(where, spec["git"], repo, rev, sources, packaging_rows.get(repo, []), branches.get(repo, set()))
     named = set()
-    for label, table in sources:
+    for label, table, _ in sources:
         named.add((table.get("git"), table.get("rev")))
         if m := SOURCE_LABEL.fullmatch(label):
             named.add((m[1], m[2]))
@@ -876,9 +878,10 @@ def check_forks(root, paths):
         yield f"{PACKAGING_DOC}'s forks table has a row for scoot-sh/{repo}, which no Cargo.toml pins"
 
 
-def fork_branches(row):
-    """The branches a forks table row links or names."""
-    return {link or name for link, name in FORK_BRANCH.findall(row)}
+def fork_branches(text):
+    """The branches `text` links or names: a dev/forks.md table row, or a
+    packaging forks table row's Fork cell."""
+    return {link or name for link, name in FORK_BRANCH.findall(text)}
 
 
 def packaging_forks_table(packaging):
@@ -892,8 +895,11 @@ def packaging_forks_table(packaging):
 
 
 def packaging_sources(packaging):
-    """(label, table) for each git source in the packaging page's TOML
-    examples, and a problem for each example that does not parse."""
+    """(label, table, directories) for each git source in the packaging
+    page's TOML examples, directories being the labels of the sources with
+    a directory key in the same example; and a problem for each example
+    that does not parse, and for each example with a git source whose
+    crates-io source is missing or not replaced with one of those."""
     sources, problems = [], []
     for fence in TOML_FENCE.findall(packaging):
         try:
@@ -902,25 +908,37 @@ def packaging_sources(packaging):
             problems.append(f"{PACKAGING_DOC}: a toml example is not valid TOML ({err})")
             continue
         source = example.get("source")
-        for label, table in (source.items() if isinstance(source, dict) else ()):
-            if isinstance(table, dict) and (label.startswith("git+") or "git" in table):
-                sources.append((label, table))
+        tables = [(label, table) for label, table in (source.items() if isinstance(source, dict) else ()) if isinstance(table, dict)]
+        directories = frozenset(label for label, table in tables if isinstance(table.get("directory"), str) and table["directory"])
+        git = [(label, table, directories) for label, table in tables if label.startswith("git+") or "git" in table]
+        sources.extend(git)
+        if git:
+            crates_io = source.get("crates-io")
+            replace = crates_io.get("replace-with") if isinstance(crates_io, dict) else None
+            if not isinstance(replace, str) or replace not in directories:
+                problems.append(
+                    f"{PACKAGING_DOC}'s .cargo/config.toml example replaces crates-io with "
+                    f"{replace!r}, which names no source with a directory key in it"
+                )
     return sources, problems
 
 
 def check_packaging_fork(where, git, repo, rev, sources, rows, branches):
     """The packaging page agrees with one pinned fork."""
     example = f"{PACKAGING_DOC}'s .cargo/config.toml example"
-    tables = [table for label, table in sources if label == f"git+{git}?rev={rev}"]
+    tables = [(table, directories) for label, table, directories in sources if label == f"git+{git}?rev={rev}"]
     if not tables:
         yield f"{where} is at rev {rev[:8]}, which {example} has no source for"
-    for table in tables:
+    for table, directories in tables:
         if table.get("git") != git:
             yield f"{where}: {example}'s source for it says git = {table.get('git')!r}, not {git!r}"
         if table.get("rev") != rev:
             yield f"{where} is at rev {rev[:8]}, but {example}'s source for it says rev = {str(table.get('rev'))[:8]!r}"
-        if not table.get("replace-with"):
+        replace = table.get("replace-with")
+        if not replace:
             yield f"{where}: {example}'s source for it has no replace-with"
+        elif not isinstance(replace, str) or replace not in directories:
+            yield f"{where}: {example}'s source for it says replace-with = {replace!r}, which names no source with a directory key in it"
     if not rows:
         yield f"{where}: {PACKAGING_DOC}'s forks table has no row for scoot-sh/{repo}"
     for row in rows:
