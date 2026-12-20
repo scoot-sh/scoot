@@ -3113,7 +3113,11 @@ jobs:
       CARGO_TERM_COLOR: always
 
     steps:
+      # Depth 2: on a pull request the unsafe gate's mutation tests run only
+      # when `HEAD^1..HEAD` touches one of their inputs (see that step).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
@@ -3150,10 +3154,38 @@ jobs:
       # refuses a build script, whose run-time output neither count sees;
       # its mutation tests, which build each mutant, run first. A second `unsafe` is a
       # reviewed change to the script, never a quiet addition.
+      #
+      # The gate runs on every run. Its mutation tests (3-5 min: each mutant
+      # is a build) test the gate, not scootgreet, so a pull request runs
+      # them only when it changes what they read: the gate, the tests, the
+      # crates they copy (scootgreet and the test file's `BUILDS_ON`, read
+      # from it here so the list cannot drift), the root manifest and lock,
+      # and the toolchain and dev shell (flake, nix/, vm/compositor-deps.nix). The merge queue, main and the nightly always
+      # run them, and any doubt here (no parent commit, a failed diff or
+      # parse) runs them too.
       - name: One unsafe function, in src/fd.rs
         shell: nix develop --command bash -euo pipefail {0}
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          python3 scripts/test_check_scootgreet_unsafe.py
+          tests=scripts/test_check_scootgreet_unsafe.py
+          run_tests=true
+          if [ "$EVENT" = pull_request ] &&
+            builds_on=$(python3 -c 'import ast, sys
+          for node in ast.parse(open(sys.argv[1]).read()).body:
+              if isinstance(node, ast.Assign) and [t.id for t in node.targets if isinstance(t, ast.Name)] == ["BUILDS_ON"]:
+                  print(" ".join("crates/" + name for name in ast.literal_eval(node.value)))' "$tests") &&
+            [ -n "$builds_on" ] &&
+            changed=$(git diff --name-only HEAD^1 HEAD -- scripts/check-scootgreet-unsafe "$tests" \
+              crates/scootgreet $builds_on Cargo.toml Cargo.lock flake.nix flake.lock nix vm/compositor-deps.nix) &&
+            [ -z "$changed" ]; then
+            run_tests=false
+          fi
+          if [ "$run_tests" = true ]; then
+            python3 "$tests"
+          else
+            echo "the gate's mutation tests: skipped -- this pull request changes none of their inputs"
+          fi
           scripts/check-scootgreet-unsafe
 
       # Both runners, for the reason the Linux job gives. The login screen's

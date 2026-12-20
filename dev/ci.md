@@ -26,6 +26,11 @@ side so a run costs the longest job, not the sum:
   each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo
   keeps one `scootbar-lt-cargo-` line under the 10 GB cache budget.
+- `scootgreet` runs its unsafe gate (`scripts/check-scootgreet-unsafe`) on
+  every run. On a pull request the gate's own mutation tests (3-5 min) run
+  only when the PR changes one of their inputs: the gate, the tests, the
+  crates they copy, the root manifest and lock, or the toolchain pins. The
+  merge queue, main and the nightly always run them.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`
