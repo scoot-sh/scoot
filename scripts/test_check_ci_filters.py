@@ -1878,6 +1878,25 @@ class XwaylandSuiteTest(unittest.TestCase):
         self.assertNotIn("xwayland", code.lower())
 
 
+class IntegrationJobsRunEveryFileTest(unittest.TestCase):
+    # A hand-written `--test` list left 24 compositor-needing files skipping
+    # in the unit jobs and never run in these. Each crate's compositor run
+    # takes every integration test file, with its REQUIRE variable set so a
+    # missing compositor fails instead of skipping.
+    RUNS = (("scootbg-integration", "scootbg", "SCOOTBG_REQUIRE_SCOOT"),
+            ("scootbar-integration", "scootbar", "SCOOTBAR_REQUIRE_SCOOT"),
+            ("scootbar-integration", "scootui", "SCOOTBAR_REQUIRE_SCOOT"))
+
+    def test_each_compositor_run_takes_every_test_file(self):
+        for job, crate, require in self.RUNS:
+            with self.subTest(job=job, crate=crate):
+                steps = re.split(r"(?m)^      - ", jobs()[job])
+                runs = [s for s in steps if f'{require}: "1"' in s
+                        and re.search(rf"(?m)^\s+cargo nextest run -p {crate} [^\n]*--test '\*'", s)
+                        and re.search(rf"(?m)^\s+scripts/ci-cargo-test -p {crate} [^\n]*--test '\*'", s)]
+                self.assertTrue(runs, f"{job} has no {require} step running every {crate} test file")
+
+
 class CiCargoTestScriptTest(unittest.TestCase):
     """scripts/ci-cargo-test: skip only on an exact `false`, otherwise exec cargo."""
 
