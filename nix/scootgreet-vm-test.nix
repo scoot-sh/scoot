@@ -12,15 +12,22 @@
 #   the journal; a person types their name and password, the session
 #   starts, and the state gains only `last-session`;
 # - `linen`, the same desktop in the other shipped look, for its picture;
+#   then the screen is SIGKILLed while it holds a login half done, and
+#   the text login takes over and logs in;
 # - `broken`, `programs.scootgreet` alone with a scootgreet that fails at
 #   once: the wrapper notes the status in `/var/lib/scootgreet/fallback.log`
 #   and greetd's text login takes over and starts the session; with
-#   `/var/lib/scootgreet` read-only it still does;
+#   `/var/lib/scootgreet` read-only it still does; with agreety's tries
+#   used up, greetd starts a fresh text login that logs in;
 # - `nofont`, `programs.scootgreet` alone with no font anywhere: the screen
-#   says so in the journal, and stays up.
+#   says so in the journal, and stays up; then cage is SIGKILLed, and the
+#   console comes back as text (read by OCR, not from the tty buffer)
+#   with the text login on it, which logs in.
 #
-# The session is a stand-in that marks who logged in, so no session is
-# started for real. The screenshots are in the build's output.
+# The session is a stand-in that marks who logged in, and the desktop's
+# compositor and programs are stand-ins too: nothing here starts a
+# session for real, so no compositor or bar change builds anything for
+# these VMs. The screenshots are in the build's output.
 {
   pkgs,
   lib,
@@ -51,6 +58,19 @@ let
       mainProgram = "scootgreet";
     };
   });
+  # A package of scripts named `bins` that do nothing: the desktop
+  # profile's programs, which only a session would run.
+  standIn =
+    name: bins:
+    pkgs.runCommand "stand-in-${name}" { meta.mainProgram = name; } ''
+      mkdir -p $out/bin
+      for bin in ${lib.escapeShellArgs bins}; do
+        printf '#!/bin/sh\nexit 0\n' > "$out/bin/$bin"
+        chmod +x "$out/bin/$bin"
+      done
+    '';
+  scootlaunch = standIn "scootlaunch" [ "scootlaunch" ];
+  scootnotify = standIn "scootnotify" [ "scootnotify" ];
   common = {
     users.users.alice = {
       isNormalUser = true;
@@ -89,7 +109,23 @@ let
       look = lib.mkIf (look != null) look;
       greeter.enable = true;
       greeter.daemon = "scootgreet";
+      # Stand-ins for what only a session runs. The look's renderer
+      # (`lookPackage`) and scootgreet stay the flake's own builds.
+      package = standIn "scoot" [
+        "scoot"
+        "scoot-session"
+        "scootctl"
+      ];
+      wallpaper.package = standIn "scootbg" [ "scootbg" ];
+      desktop.launcher.package = scootlaunch;
+      desktop.clipboard.menuPackage = scootlaunch;
+      desktop.apps.network.menuPackage = scootlaunch;
+      desktop.apps.bluetooth.menuPackage = scootlaunch;
+      desktop.capture.menuPackage = scootlaunch;
+      desktop.notifications.package = scootnotify;
+      desktop.idle.lock.package = standIn "scootlock" [ "scootlock" ];
     };
+    programs.scootnotify.package = scootnotify;
     # Typed names only; the stand-in session for a login.
     programs.scootgreet.settings = {
       user-list = false;
@@ -144,6 +180,39 @@ pkgs.testers.runNixOSTest {
     def pids(machine, pattern):
         _, out = machine.execute(f"pgrep -u greeter -f '{pattern}'")
         return sorted(out.split())
+
+
+    def last_line(machine):
+        lines = [line.rstrip() for line in machine.get_tty_text("1").splitlines()]
+        lines = [line for line in lines if line]
+        return lines[-1] if lines else ""
+
+
+    def wait_prompt(machine, prompt):
+        """Until the last line on tty1 ends in `prompt`: what the text login
+        asks now, whatever the console held before."""
+
+        def asking(last_try):
+            line = last_line(machine)
+            if last_try:
+                machine.log(f"tty1 ends in {line!r}, not {prompt!r}")
+            return line.endswith(prompt)
+
+        retry(asking, timeout=timedelta(seconds=90))
+
+
+    def text_login(machine, password="foobar"):
+        wait_prompt(machine, "login:")
+        machine.send_chars("alice\n")
+        wait_prompt(machine, "Password:")
+        machine.send_chars(f"{password}\n")
+
+
+    def fell_back(machine):
+        machine.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+        machine.wait_until_succeeds(
+            "grep -q 'scootgreet-greeter: scootgreet session exited with status 1$' /var/lib/scootgreet/fallback.log"
+        )
 
 
     def journal(machine):
@@ -203,6 +272,31 @@ pkgs.testers.runNixOSTest {
         screen_up(nofont)
         assert "scootgreet: no font" in journal(nofont), "no 'no font' line in the journal"
 
+    with subtest("nofont: cage SIGKILLed: the console comes back as text, with a text login"):
+        # cage's process name, wrapped by nixpkgs or not.
+        nofont.succeed("pkill -9 -u greeter -x 'cage|\\.cage-wrapped'")
+        fell_back(nofont)
+        # Read off the screen: a console left in graphics mode would show
+        # nothing, whatever the tty buffer holds.
+        nofont.wait_for_text("login:", timeout=timedelta(seconds=90))
+        text_login(nofont)
+        nofont.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("linen: the screen SIGKILLed mid-login: the text login takes over"):
+        workers = int(linen.succeed("pgrep -c -x greetd").strip())
+        linen.send_chars("alice\n")
+        # greetd forks a worker for the login the name opened: the screen
+        # is now waiting for the password.
+        linen.wait_until_succeeds(
+            f"[ $(pgrep -c -x greetd) -gt {workers} ]", timeout=timedelta(seconds=30)
+        )
+        screen = pids(linen, GREET)
+        assert len(screen) == 1, f"screen {screen}"
+        linen.succeed(f"kill -9 {screen[0]}")
+        fell_back(linen)
+        text_login(linen)
+        linen.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
     with subtest("broken: the failure is noted, then a text login starts the session"):
         broken.wait_for_unit("greetd.service")
         broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
@@ -229,5 +323,27 @@ pkgs.testers.runNixOSTest {
         broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
         after = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
         assert after == before, f"a read-only log was written: {before} then {after} lines"
+
+    with subtest("broken: agreety's tries used up: greetd starts a fresh text login"):
+        broken.succeed("systemctl stop greetd")
+        broken.succeed("rm /tmp/session-alice")
+        broken.succeed("umount /var/lib/scootgreet")
+        broken.succeed("printf '\\033c' > /dev/tty1")
+        broken.succeed("systemctl start greetd")
+        restarts = int(broken.succeed("systemctl show greetd -p NRestarts --value").strip())
+        first = broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60)).split()
+        # agreety's own limit: five wrong passwords, then it exits 0 with
+        # no session, greetd with it, and systemd starts greetd again.
+        for _ in range(5):
+            text_login(broken, password="wrong")
+        broken.wait_until_succeeds(
+            f"[ $(systemctl show greetd -p NRestarts --value) -gt {restarts} ]",
+            timeout=timedelta(seconds=90),
+        )
+        broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+        fresh = broken.succeed("pgrep -x agreety").split()
+        assert fresh != first, f"the same text login: {first} then {fresh}"
+        text_login(broken)
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
   '';
 }

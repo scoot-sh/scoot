@@ -68,7 +68,8 @@ let
   # plus "Regular"), else, for a family shipped only as a variable font
   # (Inter, the default looks' sans), its "Variable" file, whose default
   # instance is the regular face: the rule of the bar's `mkFontFile`
-  # (nix/look-catalog.nix), so the two never disagree. Found here at build
+  # (nix/look-catalog.nix), so the two never disagree (pinned in
+  # nix/scootgreet-tests.nix: the same file for the same fonts). Found here at build
   # time so the screen opens it directly and walks no font directory;
   # without one the family is looked up the slow way, through
   # fontconfig's directories, with a build warning. Parsed as TOML before

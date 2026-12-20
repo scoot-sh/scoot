@@ -30,7 +30,8 @@
 # - `/etc/scoot/look/greet.toml` is a copied file (the screen does not
 #   follow links), with `font` and the font's regular file as
 #   `font-file` ahead of the look's keys (Inter's variable file for the
-#   default looks' sans), and parses as TOML;
+#   default looks' sans), the same file the bar's `mkFontFile` picks for
+#   the same font, and parses as TOML;
 # - polkit on, for the screen's power buttons;
 # - the profile: ReGreet stays the default and scootgreet takes nothing
 #   with it; `"scootgreet"` turns ReGreet off, starts the scoot session's
@@ -241,6 +242,44 @@ let
       log = "/stand-in/fallback.log";
       greeterTemplate = greeterTemplate + "\n${hole}\n";
     }).greeterText;
+
+  # The bar's font-file rule (nix/look-catalog.nix's `mkFontFile`) beside
+  # the login screen's (nix/modules/scootgreet-nixos.nix), over fonts that
+  # take each branch of it: a file named for the family, one with
+  # "Regular" beside a variable one, a variable one alone (Inter, the
+  # default looks' sans), and none. The two must pick the same file.
+  catalogLib = import ./look-catalog.nix {
+    inherit lib pkgs;
+    scootLook = null;
+    fallbackUiPackage = null;
+    fallbackFont = "${pkgs.dejavu_fonts.minimal}/share/fonts/truetype/DejaVuSans.ttf";
+  };
+  fixtureFonts = pkgs.runCommand "fixture-fonts" { } ''
+    mkdir -p $out/share/fonts/truetype
+    cd $out/share/fonts/truetype
+    for face in RegSans-Regular RegSans-Bold RegSansVariable VarSansVariable VarSans-Italic Plain_Sans "Plain Sans Bold"; do
+      printf 'not a font' > "$face.ttf"
+    done
+  '';
+  fontPin =
+    family: package:
+    "${
+      catalogLib.mkFontFile {
+        name = "pin-${family}";
+        inherit family package;
+      }
+    } ${
+      (standalone {
+        programs.scootgreet.font = { inherit family package; };
+      }).config.environment.etc."scoot/look/greet.toml".source
+    }\n";
+  fontPins =
+    fontPin "Inter" pkgs.inter
+    + fontPin "DejaVu Sans" pkgs.dejavu_fonts.minimal
+    + fontPin "Reg Sans" fixtureFonts
+    + fontPin "Var Sans" fixtureFonts
+    + fontPin "Plain Sans" fixtureFonts;
+  fontMiss = fontPin "No Such Sans" fixtureFonts;
 
   # The scoot profile with an explicit `greeter.background`.
   backdrop = pkgs.writeText "hills.png" "a picture";
@@ -485,6 +524,7 @@ runCommand "scootgreet-modules"
       (standalone {
         programs.scootgreet.font.package = null;
       }).config.environment.etc."scoot/look/greet.toml".source;
+    inherit fontPins fontMiss;
     # The default looks' sans: Inter ships only as a variable font.
     lookInter =
       (standalone {
@@ -533,6 +573,19 @@ runCommand "scootgreet-modules"
     file=$(sed -n 's/^font-file = "\(.*\)"$/\1/p' "$lookInter")
     case $file in ${pkgs.inter}/*/InterVariable.ttf) ;; *) fail "Inter's font-file: $file" ;; esac
     [ -f "$file" ] || fail "Inter's font-file is not a file: $file"
+
+    echo "--- the screen's font-file is the bar's (mkFontFile), font by font"
+    while read -r bar screen; do
+      [ -n "$bar" ] || continue
+      want=$(readlink -f "$bar/font")
+      got=$(sed -n 's/^font-file = "\(.*\)"$/\1/p' "$screen")
+      echo "$want"
+      [ -n "$got" ] && [ "$got" = "$want" ] || fail "font-file $got, the bar's $want"
+      [ ! -s "$bar/warning" ] || fail "the bar warned: $(cat "$bar/warning")"
+    done <<< "$fontPins"
+    read -r bar screen <<< "$fontMiss"
+    [ -s "$bar/warning" ] || fail "the bar found a face for a family with none"
+    ! grep -q '^font-file' "$screen" || fail "the screen found a face for a family with none: $(cat "$screen")"
 
     export STUB_DIR=$PWD/stub
     reset() { rm -rf "$STUB_DIR" fallback.log; mkdir -p "$STUB_DIR"; printf '%s\n' "$@" > "$STUB_DIR/agreety.plan"; }
