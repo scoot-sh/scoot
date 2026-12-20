@@ -157,6 +157,11 @@ pub struct PowerPainter {
     shadow: Shadow,
     scale: f32,
     lead_slot: LeadSlot,
+    /// The confirm without its question: Cancel and the action alone,
+    /// for a corner too narrow for the whole sentence.
+    compact: bool,
+    /// The row's buttons show their focus labels.
+    labels: bool,
 }
 
 impl PowerPainter {
@@ -177,7 +182,33 @@ impl PowerPainter {
             shadow,
             scale,
             lead_slot: LeadSlot::Before,
+            compact: false,
+            labels: true,
         }
+    }
+
+    /// How far a control's drawing reaches past its box, per side
+    /// `(left, top, right, bottom)`: its focus ring and contact shadow.
+    pub fn reach(&self) -> (u32, u32, u32, u32) {
+        reach(self.scale)
+    }
+
+    /// Whether the row's buttons show a label over the focused one: off
+    /// where the label would reach the card's text (the icon still says
+    /// what the button does, and its confirm names the action).
+    pub fn set_row_labels(&mut self, labels: bool) {
+        self.labels = labels;
+    }
+
+    /// The focus label for `action`'s button: none while labels are off.
+    fn row_label(&self, action: PowerAction) -> &'static str {
+        if self.labels { action.label() } else { "" }
+    }
+
+    /// Whether the confirm leaves its question out ([`Self::confirm`]):
+    /// Cancel and the action's own button say what it asks.
+    pub fn set_compact_confirm(&mut self, compact: bool) {
+        self.compact = compact;
     }
 
     /// Where [`Self::layout`] and [`Self::paint`] put the lead slot.
@@ -227,14 +258,20 @@ impl PowerPainter {
         let height = Self::capsule_height(self.scale);
         let (cancel_w, button_h) = self.buttons.size(text, "Cancel");
         let (action_w, _) = self.buttons.size(text, action.label());
-        let asked = text.measure_face(
-            None,
-            action.question(),
-            self.em(),
-            Face::weight(CONTROL_WEIGHT),
-        );
-        let lead = px(CONFIRM_LEAD, self.scale);
-        let after = px(CONFIRM_ASK_GAP, self.scale).saturating_add(pad);
+        let (asked, lead, after) = if self.compact {
+            (0, pad, 0)
+        } else {
+            (
+                text.measure_face(
+                    None,
+                    action.question(),
+                    self.em(),
+                    Face::weight(CONTROL_WEIGHT),
+                ),
+                px(CONFIRM_LEAD, self.scale),
+                px(CONFIRM_ASK_GAP, self.scale).saturating_add(pad),
+            )
+        };
         let width = lead
             .saturating_add(asked)
             .saturating_add(after)
@@ -302,7 +339,7 @@ impl PowerPainter {
                 let top = PowerAction::ALL
                     .iter()
                     .zip(row)
-                    .map(|(action, r)| self.icons.damage(text, action.label(), r.x, r.y).y)
+                    .map(|(action, r)| self.icons.damage(text, self.row_label(*action), r.x, r.y).y)
                     .min()
                     .unwrap_or(row[0].y);
                 let y = top.saturating_sub(px(POWER_GAP, self.scale) + row[0].height);
@@ -327,28 +364,53 @@ impl PowerPainter {
     /// either confirm's capsule and buttons. The lead slot is the
     /// caller's.
     pub fn damage(&self, text: &Text, right: u32, bottom: u32) -> Rect {
-        let mut all = None::<Rect>;
-        let mut add = |r: Rect| all = Some(all.map_or(r, |a| union(a, r)));
-        for action in PowerAction::ALL {
-            if let Some(r) = self.row(right, bottom).get(action.index()) {
-                add(self.icons.damage(text, action.label(), r.x, r.y));
-            }
-        }
+        union(
+            self.row_damage(text, right, bottom),
+            self.confirm_damage(text, right, bottom),
+        )
+    }
+
+    /// What the row's buttons draw, their rings, labels and shadows
+    /// included, anchored at `(right, bottom)`.
+    pub fn row_damage(&self, text: &Text, right: u32, bottom: u32) -> Rect {
+        let row = self.row(right, bottom);
+        PowerAction::ALL
+            .iter()
+            .zip(row)
+            .map(|(action, r)| self.icons.damage(text, self.row_label(*action), r.x, r.y))
+            .reduce(union)
+            .unwrap_or(Rect {
+                x: right,
+                y: bottom,
+                width: 1,
+                height: 1,
+            })
+    }
+
+    /// What any action's confirm draws (as compact as set), its shadow and
+    /// the buttons' rings included, anchored at `(right, bottom)`.
+    pub fn confirm_damage(&self, text: &Text, right: u32, bottom: u32) -> Rect {
         let reach = reach(self.scale);
-        for action in [PowerAction::Restart, PowerAction::ShutDown] {
-            let c = self.confirm(text, action, right, bottom);
-            add(grown(c.capsule, reach));
-            add(self.buttons.damage(text, "Cancel", c.cancel.x, c.cancel.y));
-            add(self
-                .buttons
-                .damage(text, action.label(), c.action.x, c.action.y));
-        }
-        all.unwrap_or(Rect {
-            x: right,
-            y: bottom,
-            width: 1,
-            height: 1,
-        })
+        PowerAction::ALL
+            .iter()
+            .map(|&action| {
+                let c = self.confirm(text, action, right, bottom);
+                union(
+                    grown(c.capsule, reach),
+                    union(
+                        self.buttons.damage(text, "Cancel", c.cancel.x, c.cancel.y),
+                        self.buttons
+                            .damage(text, action.label(), c.action.x, c.action.y),
+                    ),
+                )
+            })
+            .reduce(union)
+            .unwrap_or(Rect {
+                x: right,
+                y: bottom,
+                width: 1,
+                height: 1,
+            })
     }
 
     /// Draws `view` with the widget's bottom-right corner at
@@ -388,7 +450,7 @@ impl PowerPainter {
                 };
                 let v = IconButtonView {
                     icon: action.icon(),
-                    label: action.label(),
+                    label: self.row_label(action),
                     state,
                     focus_visible: allowed && view.ring == Some(action),
                     reduced_motion: view.reduced_motion,
@@ -446,6 +508,9 @@ impl PowerPainter {
         );
         if s.dark && !s.high_contrast {
             canvas.edge_light(rect, radius, WHITE, StateColors::HIGHLIGHT);
+        }
+        if self.compact {
+            return;
         }
         let em = self.em();
         let baseline = i64::from(rect.y) + text.metrics(em).baseline(rect.height);

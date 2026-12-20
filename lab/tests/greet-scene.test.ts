@@ -78,7 +78,7 @@ describe("the login screen that ships", () => {
 
   it("gives the refusal line the crate's width, room for the longest refusal on one line", () => {
     expect(rust("scootui/src/surface/auth.rs")).toContain(`pub const POWER_REFUSED_WIDTH: u32 = ${POWER_REFUSED_WIDTH};`)
-    expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let width = px(POWER_REFUSED_WIDTH.min(logical.0.saturating_sub(2 * POWER_INSET)));")
+    expect(rust("scootgreet/src/screen/power/row.rs")).toContain("let width = px(POWER_REFUSED_WIDTH).min(room).min(free(refusal_top));")
     expect(read("../src/scene/auth/PowerActions.vue")).toContain("maxWidth: `${a.px(POWER_REFUSED_WIDTH)}px`")
   })
 

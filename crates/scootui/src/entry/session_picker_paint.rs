@@ -111,6 +111,9 @@ pub struct SessionPickerPainter {
     /// ellipsis: [`NAME_MAX`] until [`Self::fit`] narrows them.
     chip_name: u32,
     popup_name: u32,
+    /// The widest installed name as the chip draws it ([`Self::measure_names`]),
+    /// at most [`NAME_MAX`]: the chip never reserves more.
+    widest: u32,
 }
 
 impl SessionPickerPainter {
@@ -140,6 +143,7 @@ impl SessionPickerPainter {
             popup_shadow,
             chip_name: name,
             popup_name: name,
+            widest: name,
         }
     }
 
@@ -149,6 +153,7 @@ impl SessionPickerPainter {
     /// least the chip keeps its chevron. Never wider than [`NAME_MAX`].
     pub fn fit(&mut self, chip: u32, popup: u32) {
         let most = self.px(NAME_MAX);
+        self.chip_name = most;
         // Away from the canvas's edge, so the shadow counts on both sides.
         let chip_fixed = self.chip_damage(1 << 20, 1 << 20).width - self.chip_name;
         self.chip_name = chip.saturating_sub(chip_fixed).min(most);
@@ -163,7 +168,27 @@ impl SessionPickerPainter {
         // The popup is at least as wide as the chip, with its own shadow.
         let chip_box = self.px(PAD_LEFT) + self.px(GAP) + self.px(CHEVRON) + self.px(PAD_RIGHT);
         let under_popup = popup.saturating_sub(shadow.left + shadow.right + chip_box);
-        self.chip_name = self.chip_name.min(under_popup);
+        self.chip_name = self.chip_name.min(under_popup).min(self.widest);
+    }
+
+    /// Measures `picker`'s names in the chip's own type, so the chip is
+    /// only as wide as its widest name needs ([`Self::fit`] keeps to it).
+    /// Allocates nothing.
+    pub fn measure_names(&mut self, text: &Text, picker: &SessionPicker) {
+        let run = self.label_run();
+        let widest = picker
+            .names()
+            .iter()
+            .map(|name| text.measure_run(None, name, run))
+            .max()
+            .unwrap_or_else(|| text.measure_run(None, NO_SESSIONS, run));
+        self.widest = widest.min(self.px(NAME_MAX));
+        self.chip_name = self.chip_name.min(self.widest);
+    }
+
+    /// The chip's box with no room for a name: its pads and chevron.
+    pub fn chip_width_least(&self) -> u32 {
+        self.px(PAD_LEFT) + self.px(GAP) + self.px(CHEVRON) + self.px(PAD_RIGHT)
     }
 
     /// The chip's box at its widest, its name as long as [`Self::fit`]

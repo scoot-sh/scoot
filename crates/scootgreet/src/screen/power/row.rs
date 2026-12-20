@@ -6,9 +6,18 @@
 //! The row sits `POWER_INSET` in from the output's bottom corner away
 //! from the text column, as the lab's `KitGreeter.vue` puts it: bottom-right,
 //! or bottom-left when the look's `text-side` is `right`; there its left
-//! edge stays put while the confirm opens wider. A refusal is said under the row, right-aligned and at most two lines
-//! [`POWER_REFUSED_WIDTH`] wide, and lifts the row by its height, as the lab
-//! draws it (`lab/src/scene/auth/PowerActions.vue`).
+//! edge stays put while the confirm opens wider. A refusal is said under
+//! the row, right-aligned and at most two lines [`POWER_REFUSED_WIDTH`]
+//! wide, and lifts the row by its height, as the lab draws it
+//! (`lab/src/scene/auth/PowerActions.vue`).
+//!
+//! Nothing the row draws covers the card's text column: the clock, the
+//! card and every line it can say under its field. Where that leaves too
+//! little room, the row gives way, in this order (`geometry`): its focus
+//! labels go, the confirm drops its question, the chip takes its own line
+//! or is left out, a refusal is said on the card's message row
+//! (`Power::refusal_on_card`), and with no room even for the buttons the
+//! row draws nothing and offers nothing (`Row::room`).
 //!
 //! A new position applies with the window's next commit, so the row waits
 //! for that commit before it draws: it is never shown where it was not
@@ -48,20 +57,25 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use crate::screen::app::App;
 use crate::screen::pick::overlay::{Overlay, whole};
 
+#[cfg(test)]
+mod tests;
+
 /// The refusal's size and gap above it, logical px: the lab's.
 const REFUSED_EM: f32 = 13.0;
 const REFUSED_GAP: u32 = 8;
 const REFUSED_LINES: usize = 2;
+/// The narrowest a refusal is said under the row, logical px.
+const REFUSED_LEAST: u32 = 160;
 /// Where the row's extent is measured from: far from every edge.
 const FAR: u32 = 1 << 20;
 /// The space between the chip and Suspend, logical px: the row's own gap.
 const LEAD_GAP: u32 = 12;
-/// The least space beside the card's text and the session chip, logical px:
-/// the row's own inset from the screen's edge.
+/// The least space beside the card's text and anything the row draws,
+/// logical px: the row's own inset from the screen's edge. Below the text
+/// the row's shapes may come up to the text column's edge (whose last line
+/// is the message row's, with its own space under the words), their rings
+/// and soft shadows past it.
 const CARD_GAP: u32 = POWER_INSET;
-/// The least space between the bottom of the card's text and a chip on a
-/// line below it, logical px.
-const CARD_GAP_BELOW: u32 = 8;
 
 /// What the pointer is over in the corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,8 +116,16 @@ struct PopupGeometry {
 /// What the row's place hangs on: the scale, the text scale's bits, the
 /// output's logical size, whether the text is on the right (the row in the
 /// bottom-left corner), whether the chip shows, and the card's text box
-/// (left, right and bottom edges, device px), which the chip keeps clear of.
-type Key = (u32, u32, (u32, u32), bool, bool, Option<(u32, u32, u32)>);
+/// with the clock (left, top, right and bottom edges, device px), which
+/// the row keeps clear of.
+type Key = (
+    u32,
+    u32,
+    (u32, u32),
+    bool,
+    bool,
+    Option<(u32, u32, u32, u32)>,
+);
 
 /// Where everything sits, for one scale, text scale and window size.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -130,6 +152,16 @@ struct Geometry {
     width: u32,
     /// Device px per logical px, with the text scale.
     drawn: f32,
+    /// Whether the row shows: there is room for its buttons and its short
+    /// confirm beside the card's text.
+    shown: bool,
+    /// Whether the session chip shows: there is room for it.
+    chip_shown: bool,
+    /// The confirm leaves its question out.
+    compact: bool,
+    /// A refusal is said on the card: under the row it would reach the
+    /// text.
+    refusal_on_card: bool,
 }
 
 pub struct Row {
@@ -200,6 +232,18 @@ impl Row {
 
     /// What the pointer at `(x, y)` (logical, on the row's surface) is
     /// over.
+    /// What has room on this window: the row, and the session chip.
+    /// `None` before the row is placed.
+    pub fn room(&self) -> Option<(bool, bool)> {
+        self.geometry.map(|g| (g.shown, g.shown && g.chip_shown))
+    }
+
+    /// Whether `said` is said under the row: there is room for it there,
+    /// in at most two lines. Otherwise the card says it.
+    pub fn says_under(&self, text: &Text, said: &str) -> bool {
+        self.geometry.is_some_and(|g| says_under(g, text, said))
+    }
+
     pub fn hit(&self, x: f64, y: f64) -> Option<CornerHit> {
         let scale = f64::from(self.drawn_scale);
         let device = |v: f64| (v * scale).max(0.0) as u32;
@@ -257,7 +301,7 @@ impl Row {
         text: &Text,
         sessions: Option<&SessionPicker>,
         refused: Option<&str>,
-        card: Option<(u32, u32, u32)>,
+        card: Option<(u32, u32, u32, u32)>,
     ) -> bool {
         let chip = sessions.filter(|picker| picker.is_shown());
         let key = (
@@ -284,6 +328,9 @@ impl Row {
                 }
             };
             let (mut painter, mut picker_painter) = (painter, picker_painter);
+            if let Some(picker) = chip {
+                picker_painter.measure_names(text, picker);
+            }
             let geometry = geometry(&mut painter, &mut picker_painter, text, key, drawn);
             self.painter = Some((painter, picker_painter, (scale, text_scale.to_bits())));
             moved = self.geometry.is_none_or(|g| g.origin != geometry.origin);
@@ -306,12 +353,15 @@ impl Row {
         picker: Option<&SessionPicker>,
         refused: Option<&str>,
     ) -> bool {
-        let (Some(g), Some((painter, sessions, (scale, _))), Some(picker)) =
-            (self.geometry, self.painter.as_ref(), picker)
-        else {
+        let (Some(g), Some((painter, sessions, (scale, _))), Some(picker)) = (
+            self.geometry.filter(|g| g.shown && g.chip_shown),
+            self.painter.as_ref(),
+            picker,
+        ) else {
             self.popup_geometry = None;
             return false;
         };
+        let refused = refused.filter(|said| says_under(g, text, said));
         let lines = refused.map_or(0, |said| refusal_lines(text, said, g));
         let key = (lines as u32, picker.names().len());
         if self.popup_geometry.is_some_and(|p| p.key == key) {
@@ -430,7 +480,7 @@ impl Row {
         else {
             return false;
         };
-        let chip = chip.filter(|chip| chip.picker.is_shown());
+        let chip = chip.filter(|chip| chip.picker.is_shown() && g.chip_shown);
         let lead = chip.map_or(0, |chip| sessions.chip_size(text, chip.picker).0);
         if self.awaiting_parent {
             return false;
@@ -452,25 +502,27 @@ impl Row {
             return false;
         };
         canvas.clear();
+        if !g.shown {
+            // No room for the row: nothing drawn, nothing to hit.
+            self.layout = None;
+            self.drawn_scale = *scale;
+            self.surface.attach(Some(slot.buffer()), 0, 0);
+            self.surface.set_buffer_scale(*scale as i32);
+            self.surface
+                .damage_buffer(0, 0, g.size.0 as i32, g.size.1 as i32);
+            self.surface.commit();
+            slot.mark_committed();
+            self.popup.hide();
+            return true;
+        }
         // On the left, the widget's left edge is the anchor: its corner is
         // as far right of it as this state is wide.
-        let corner_x = if g.left_side {
-            let at = painter.layout(text, view.power, FAR, FAR, lead);
-            let left = at
-                .confirm
-                .map_or(at.row[0].x, |c| c.capsule.x)
-                .min(at.row[0].x)
-                .min(at.lead.map_or(u32::MAX, |r| r.x));
-            g.inset + FAR.saturating_sub(left)
-        } else if view.power.armed().is_some() {
-            g.armed_corner
-        } else {
-            g.corner.0
-        };
+        let corner_x = state_corner(g, painter, text, view.power, lead);
         let g = Geometry {
             corner: (corner_x, g.corner.1),
             ..g
         };
+        let refused = refused.filter(|said| says_under(g, text, said));
         let lines = refused.map_or(0, |said| refusal_lines(text, said, g));
         let bottom = g.corner.1.saturating_sub(lift(g, lines));
         painter.paint(&mut canvas, text, view, g.corner.0, bottom, lead);
@@ -544,6 +596,46 @@ fn chip_on(
     )
 }
 
+/// The widget's corner across the buffer for `power`'s state with a lead
+/// slot `lead` wide. On the left, the widget's left edge is the anchor:
+/// its corner is as far right of it as this state is wide.
+fn state_corner(
+    g: Geometry,
+    painter: &PowerPainter,
+    text: &Text,
+    power: &PowerActions,
+    lead: u32,
+) -> u32 {
+    if g.left_side {
+        let at = painter.layout(text, power, FAR, FAR, lead);
+        let left = at
+            .confirm
+            .map_or(at.row[0].x, |c| c.capsule.x)
+            .min(at.row[0].x)
+            .min(at.lead.map_or(u32::MAX, |r| r.x));
+        g.inset + FAR.saturating_sub(left)
+    } else if power.armed().is_some() {
+        g.armed_corner
+    } else {
+        g.corner.0
+    }
+}
+
+/// Whether `said` is said under the row placed at `g`: the row shows,
+/// lifted over a refusal it keeps off the text, and `said` fits in at
+/// most [`REFUSED_LINES`] lines of the room there.
+fn says_under(g: Geometry, text: &Text, said: &str) -> bool {
+    if !g.shown || g.refusal_on_card {
+        return false;
+    }
+    let mut rest = said;
+    for _ in 0..REFUSED_LINES {
+        let (_, next) = next_line(text, rest, g.em, g.width);
+        rest = rest.get(next..).unwrap_or("");
+    }
+    rest.is_empty()
+}
+
 /// How far a refusal of `lines` lifts the row.
 fn lift(g: Geometry, lines: usize) -> u32 {
     if lines == 0 {
@@ -594,90 +686,189 @@ fn geometry(
     let scale = scale.max(1);
     let round = |v: u32| v.div_ceil(scale) * scale;
     let px = |v: u32| (v as f32 * drawn).round() as u32;
-    let reach = painter.damage(text, FAR, FAR);
-    // Everything the row draws stays inside the output's insets: a row
-    // surface reaching past the window's edge moves the whole window. The
-    // confirm replaces the row, chip and all, so the widest state is the
-    // confirm or the chip and the buttons, whichever is wider. The chip
-    // never covers the card's text: beside the buttons its name ellipsizes
-    // to the room the text and the buttons leave on that line (its chevron
-    // at least), and when the names do not fit there it takes a line of its
-    // own above them, if that line has more room beside the text. The
-    // popup's names ellipsize to the room it opens into.
+    // Everything the row draws stays inside the output's insets (a row
+    // surface reaching past the window's edge moves the whole window) and
+    // off the card's text and the clock (`card`, the text column): the
+    // buttons, the chip, the confirm and a refusal alike. Where something
+    // has no room, it gives way, in this order: the buttons' focus labels
+    // are left out; the confirm leaves its question out; the chip ellipsizes beside the buttons, or takes a
+    // line of its own above them where that has more room, or is left
+    // out; a refusal is said on the card instead of under the row; and on
+    // an output with no room for even the buttons and the short confirm
+    // beside the text, the row is left out altogether.
     let room = logical.0.saturating_sub(2 * POWER_INSET) * scale;
-    let buttons = FAR.saturating_sub(painter.row_start(FAR, FAR));
-    let mut all = reach;
+    let inset_px = POWER_INSET * scale;
+    let (out_w, out_h) = (i64::from(logical.0 * scale), i64::from(logical.1 * scale));
+    let beside_text = i64::from(px(CARD_GAP));
+    // The text and the gap kept from it, on the window.
+    let keep_off = card.map(|(x, y, right, bottom)| {
+        (
+            i64::from(x) - beside_text,
+            i64::from(y),
+            i64::from(right) + beside_text,
+            i64::from(bottom),
+        )
+    });
+    // What a control draws solid: its damage less its ring's and shadow's
+    // reach.
+    let (l, t, r, b) = painter.reach();
+    let solid = move |d: (i64, i64, i64, i64)| {
+        (
+            d.0 + i64::from(l),
+            d.1 + i64::from(t),
+            d.2 - i64::from(r),
+            d.3 - i64::from(b),
+        )
+    };
+    // A rect measured from the anchor at `(FAR, FAR)`, on the window: in
+    // the bottom-right corner the anchor is the inset corner; in the
+    // bottom-left, `start` (the state's left edge) is at the inset.
+    let on_window = |r: Rect, start: u32, lifted: u32| {
+        let x = if left_side {
+            i64::from(r.x) - i64::from(start) + i64::from(inset_px)
+        } else {
+            i64::from(r.x) - i64::from(FAR) + out_w - i64::from(inset_px)
+        };
+        let y = i64::from(r.y) - i64::from(FAR) + out_h - i64::from(inset_px) - i64::from(lifted);
+        (x, y, x + i64::from(r.width), y + i64::from(r.height))
+    };
+    let hits = |d: (i64, i64, i64, i64)| {
+        let r = solid(d);
+        keep_off.is_some_and(|k| r.0 < k.2 && k.0 < r.2 && r.1 < k.3 && k.1 < r.3)
+    };
+    let inside = |r: (i64, i64, i64, i64)| r.0 >= 0 && r.2 <= out_w && r.1 >= 0;
+    let calm = PowerActions::new(PowerCan {
+        suspend: true,
+        restart: true,
+        shut_down: true,
+    });
     painter.set_lead_slot(LeadSlot::Before);
-    if chip {
-        // The room a line of the row has, from its inset in, when its top
-        // is `top` device px down the output: all of it below the card's
-        // text, else only what the text leaves beside it, a gap from it.
-        let inset_px = POWER_INSET * scale;
-        let (beside_text, below_text) = (px(CARD_GAP), px(CARD_GAP_BELOW));
-        let bottom = logical.1.saturating_sub(POWER_INSET) * scale;
-        let free_of = |card: Option<(u32, u32, u32)>, top: u32| match card {
-            Some((x, right, end)) if end + below_text > top => if left_side {
-                x.saturating_sub(inset_px + beside_text)
-            } else {
-                (logical.0 * scale).saturating_sub(inset_px + right + beside_text)
-            }
-            .min(room),
-            _ => room,
-        };
-        let calm = PowerActions::new(PowerCan {
-            suspend: true,
-            restart: true,
-            shut_down: true,
-        });
-        // The top of the chip's line, down the output.
-        let line_top = |painter: &mut PowerPainter| {
-            let lead = painter.layout(text, &calm, FAR, FAR, 1).lead;
-            bottom.saturating_sub(FAR.saturating_sub(lead.map_or(FAR, |lead| lead.y)))
-        };
-        // On an output too small for the card's text to clear even the
-        // buttons (213×160 logical, say), nothing keeps the chip off it:
-        // the output's room, as without a card.
-        let on_row = line_top(painter);
-        let card = card.filter(|_| free_of(card, on_row) >= buttons);
-        let free = |top: u32| free_of(card, top);
+    painter.set_compact_confirm(false);
+    let row_start = painter.row_start(FAR, FAR);
+    let buttons = FAR.saturating_sub(row_start);
+    painter.set_row_labels(true);
+    let mut row_reach = painter.row_damage(text, FAR, FAR);
+    if hits(on_window(row_reach, row_start, 0)) {
+        // The label over a focused button would reach the text: the
+        // buttons go without.
+        painter.set_row_labels(false);
+        row_reach = painter.row_damage(text, FAR, FAR);
+    }
+    let mut shown = !hits(on_window(row_reach, row_start, 0));
+    // The confirm: the whole question where it fits, else Cancel and the
+    // action alone.
+    let confirm_at = |painter: &PowerPainter| {
+        let c = painter.confirm_damage(text, FAR, FAR);
+        on_window(c, c.x, 0)
+    };
+    let mut compact = false;
+    if shown {
+        let whole = confirm_at(painter);
+        if hits(whole) || !inside(whole) {
+            painter.set_compact_confirm(true);
+            compact = true;
+            shown = !hits(confirm_at(painter));
+        }
+    }
+    let mut all = union(row_reach, painter.confirm_damage(text, FAR, FAR));
+    // The room a line of the row has, from its inset in, when its top is
+    // `top` device px down the window: all of it below the card's text,
+    // else only what the text leaves beside it.
+    let free = |top: i64| match keep_off {
+        _ if top < 0 => 0,
+        Some((x, _, right, bottom)) if bottom > top => if left_side {
+            (x - i64::from(inset_px)).max(0) as u32
+        } else {
+            (out_w - i64::from(inset_px) - right).max(0) as u32
+        }
+        .min(room),
+        _ => room,
+    };
+    let line_top = |painter: &PowerPainter| {
+        let lead = painter.layout(text, &calm, FAR, FAR, 1).lead;
+        let y = lead.map_or(FAR, |lead| lead.y);
+        i64::from(y) - i64::from(FAR) + out_h - i64::from(inset_px)
+    };
+    let on_row = line_top(painter);
+    let mut chip_shown = chip && shown;
+    if chip_shown {
         let beside = free(on_row).saturating_sub(buttons + px(LEAD_GAP));
-        // The chip's width with every name whole.
+        sessions.fit(0, room);
+        let least = sessions.chip_damage(FAR, FAR).width;
+        // As wide as the widest installed name needs.
         sessions.fit(room, room);
         let whole = sessions.chip_damage(FAR, FAR).width;
-        // A line of its own above the row when the names do not fit beside
-        // the buttons and that line, beside the card's text, has more room.
         painter.set_lead_slot(LeadSlot::Above {
             at_start: left_side,
         });
         let above = free(line_top(painter));
         // The popup lines up with the chip's edge away from the corner and
         // opens over the row: from the inset across, or back from there.
-        if whole > beside && above > beside {
+        if whole > beside && above > beside && above >= least {
             sessions.fit(above, room);
-        } else {
+        } else if beside >= least {
             painter.set_lead_slot(LeadSlot::Before);
             sessions.fit(beside, if left_side { room } else { beside });
+        } else {
+            painter.set_lead_slot(LeadSlot::Before);
+            chip_shown = false;
         }
+    }
+    let mut chip_reach = None;
+    if chip_shown {
         let at = painter.layout(text, &calm, FAR, FAR, sessions.chip_width_widest());
-        if let Some(lead) = at.lead {
-            all = union(all, sessions.chip_damage(lead.x, lead.y));
+        chip_reach = at.lead.map(|lead| {
+            let start = lead.x.min(row_start);
+            (sessions.chip_damage(lead.x, lead.y), start)
+        });
+        // Never on the text, nor past the window's top.
+        if chip_reach.is_some_and(|(r, start)| {
+            let w = on_window(r, start, 0);
+            hits(w) || w.1 < 0
+        }) {
+            chip_shown = false;
+            chip_reach = None;
+            painter.set_lead_slot(LeadSlot::Before);
         }
+    }
+    if let Some((r, _)) = chip_reach {
+        all = union(all, r);
+    }
+    // A refusal: under the row, which it lifts, no wider than the room the
+    // text leaves there; said on the card when the lifted row or the
+    // refusal would reach the text.
+    let em = REFUSED_EM * drawn;
+    let metrics = text.metrics(em);
+    let line = (metrics.ascent - metrics.descent).ceil().max(1.0) as u32;
+    let gap = px(REFUSED_GAP);
+    let lifted = gap + line * REFUSED_LINES as u32;
+    let refusal_top = out_h - i64::from(inset_px) - i64::from(lifted - gap);
+    let width = px(POWER_REFUSED_WIDTH).min(room).min(free(refusal_top));
+    let refusal_on_card = width < px(REFUSED_LEAST)
+        || hits(on_window(row_reach, row_start, lifted))
+        || chip_reach.is_some_and(|(r, start)| hits(on_window(r, start, lifted)))
+        || on_window(row_reach, row_start, lifted).1 < 0;
+    if !shown {
+        // Nothing: a pixel in the corner, drawn clear and never hit.
+        chip_shown = false;
+        all = Rect {
+            x: FAR - scale,
+            y: FAR - scale,
+            width: scale,
+            height: scale,
+        };
     }
     let left = FAR.saturating_sub(all.x);
     let reach = all;
     let up = FAR.saturating_sub(reach.y);
     let right = round((reach.x + reach.width).saturating_sub(FAR));
     let down = round((reach.y + reach.height).saturating_sub(FAR));
-    let em = REFUSED_EM * drawn;
-    let metrics = text.metrics(em);
-    let line = (metrics.ascent - metrics.descent).ceil().max(1.0) as u32;
-    let gap = px(REFUSED_GAP);
-    // No wider than the output leaves inside its insets: a row surface
-    // reaching past the window's edge moves the whole window.
-    let width = px(POWER_REFUSED_WIDTH.min(logical.0.saturating_sub(2 * POWER_INSET)));
-    let below = gap + line * REFUSED_LINES as u32;
+    let (width, below) = if refusal_on_card || !shown {
+        (0, 0)
+    } else {
+        (width, lifted)
+    };
     let inset = POWER_INSET as i32;
-    let inset_px = POWER_INSET * scale;
     let height = round(up + below) + down;
     let (size, corner, armed_corner, origin_x) = if left_side {
         // From the output's left edge: the inset, the widest state and
@@ -691,19 +882,18 @@ fn geometry(
         if origin >= 0 {
             (size, corner, corner, origin)
         } else {
-            // Never left of the window: a confirm wider than the row's
-            // room starts at the window's left edge and reaches into the
-            // inset, cut on the right only past the output's edge, while
-            // the buttons keep their corner.
+            // Never left of the window: a confirm wider than the output
+            // starts at the window's left edge and reaches into the inset,
+            // cut on the right only past the output's edge, while the
+            // buttons keep their corner.
             let calm = logical.0.saturating_sub(POWER_INSET) * scale;
             (size, calm.min(corner), corner, 0)
         }
     };
     let size = (size, height);
     // Never above the window either: a row taller than the output leaves
-    // (a chip on its own line on a very short one) starts at the window's
-    // top, its buttons kept at their corner and only what reaches above
-    // the window cut.
+    // starts at the window's top, its buttons kept at their corner and
+    // only what reaches above the window cut.
     let origin_y = logical.1 as i32 - inset - ((height - down) / scale) as i32;
     let (corner_y, origin_y) = if origin_y >= 0 {
         (height - down, origin_y)
@@ -728,6 +918,10 @@ fn geometry(
         gap,
         width,
         drawn,
+        shown,
+        chip_shown,
+        compact,
+        refusal_on_card,
     }
 }
 

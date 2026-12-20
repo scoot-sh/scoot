@@ -79,13 +79,16 @@ impl Power {
                 self.refused.as_deref(),
                 screen
                     .text_column()
-                    .map(|text| (text.x, text.right(), text.bottom())),
+                    .map(|text| (text.x, text.y, text.right(), text.bottom())),
             )
         {
             // The place applies with the window's next commit: this
             // turn's, once the card has something to draw.
             screen.repaint.card = true;
             self.dirty = true;
+        }
+        if let Some(room) = self.row.as_ref().and_then(Row::room) {
+            self.roomed(room);
         }
     }
 

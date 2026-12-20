@@ -581,7 +581,11 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   "Can't shut down right now. Another session is blocking it."
   (`lab.setGreeter({ refused: "poweroff" })`). Native: scootui's
   `PowerActions` and `PowerPainter`, placed and called by scootgreet's
-  `screen/power/`.
+  `screen/power/`. Natively nothing in the corner covers the clock, the
+  card or the lines it can say under its field; on a narrow screen the
+  focus labels, then the confirm's question go, a refusal moves to the
+  card's message row, and with no room left the row and the chip are not
+  drawn (`gap:greeter`).
 - **Keyboard focus.** The user picker, the session chip and each power
   button draw the kit's focus ring only when a key moves focus there.
 

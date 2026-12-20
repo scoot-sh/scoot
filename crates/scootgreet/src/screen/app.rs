@@ -438,9 +438,9 @@ impl App {
             .power
             .key(action, now, self.ms(now), field_tab, field_back, to_row)
         {
-            // The Escape that closed a confirm is not also the one that
-            // leaves.
-            Route::Field if quiet => {}
+            // An open confirm or popup takes the Escape that closes it
+            // (`Route::Taken`, `Route::Picker`): it is not also the one
+            // that leaves.
             Route::Field => self.flow.key(&mut self.line, action, now),
             Route::Picker(kind, keysym) => {
                 self.picker_key(kind, keysym, "", now);
@@ -615,8 +615,15 @@ impl App {
             Field::Plain(entry) => entry.is_empty(),
             Field::Hidden(entry) => entry.is_empty(),
         };
+        // A power refusal the row has no room to say under itself.
+        let refused = ui
+            .text
+            .as_ref()
+            .and_then(|text| self.power.refusal_on_card(text));
         let quiet = if !self.flow.at_rest() {
             Row::Empty
+        } else if let Some(said) = refused {
+            Row::Line(MessageKind::Error, said)
         } else if let Some(trouble) = &ui.trouble {
             Row::Line(MessageKind::Warning, trouble)
         } else if self.input.num_lock() {

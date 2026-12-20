@@ -249,6 +249,15 @@ impl Layout {
         Rect { x, w: ink, ..time }
     }
 
+    /// The text and everything the card can say under its field (its
+    /// message row's region, as many lines as its painter repaints), cut
+    /// to the output: what a control laid over the screen keeps off.
+    pub fn text_extent(&self) -> Rect {
+        self.card
+            .map_or(self.column, |card| self.column.union(card.message.rect))
+            .clip(self.width, self.height)
+    }
+
     /// The glow behind the clock (the auth kit's tokens): centered on the
     /// time's ink, [`GLOW_CENTER_PCT`] of the way down its line, with a
     /// radius of [`GLOW_RADIUS_PCT`] of the ink's width. `None` with no

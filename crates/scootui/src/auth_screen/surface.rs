@@ -356,18 +356,19 @@ impl<R: Role> ScreenSurface<R> {
         self.scale
     }
 
+    /// The text's bounding box on the whole window, device px: the clock,
+    /// the card, and every line its message row and field can say under
+    /// the field (as many as their painters repaint), cut to the window.
+    /// `None` before the first configure.
+    pub fn text_column(&self) -> Option<super::layout::Rect> {
+        (self.dims != (0, 0)).then(|| self.layout.text_extent())
+    }
+
     /// Where the card's parts are in the frame drawn last, in device px on
     /// the whole window: what an app lays its own subsurface over (the
     /// greeter's user row on the avatar). `labelled`: the field has a
     /// label above it, which lifts the avatar and the name, as the frame
     /// draws them. `None` before the first frame.
-    /// The text's bounding box on the whole window, device px: what the
-    /// clock, the card and its messages may draw over. `None` before the
-    /// first configure.
-    pub fn text_column(&self) -> Option<super::layout::Rect> {
-        (self.dims != (0, 0)).then_some(self.layout.column)
-    }
-
     pub fn card_rects(&self, labelled: bool) -> Option<super::layout::Card> {
         if self.dims == (0, 0) {
             return None;

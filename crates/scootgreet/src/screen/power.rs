@@ -30,6 +30,7 @@ use scoot_dbus::link::{Addr, Link};
 use scoot_rt::print::warn;
 use scootui::auth_screen::input::KeyAction;
 use scootui::entry::{ConfirmFocus, PickerKind, PowerAction, PowerActions, PowerCan, Stop};
+use scootui::text::Text;
 
 use command::{Ended, Running};
 use control::{Control, Effect, Route};
@@ -129,6 +130,11 @@ pub struct Power {
     /// when it changes, so a journal (or a test) shows what was asked.
     told: Option<(PowerAction, ConfirmFocus)>,
     pointer: pointer::Pointer,
+    /// Whether the row, and the chip, have room on the card's window
+    /// (`Row::room`): without it they are left out of the focus chain.
+    room: (bool, bool),
+    /// The user row's and the chip's stops as the screen gave them.
+    choices: Option<(Stop, Stop)>,
 }
 
 impl Power {
@@ -147,6 +153,8 @@ impl Power {
             chip_ring: false,
             told: None,
             pointer: pointer::Pointer::default(),
+            room: (true, true),
+            choices: None,
         };
         power.control.set_can(power.can());
         power
@@ -217,7 +225,8 @@ impl Power {
     /// (`Control::set_choices`).
     pub fn set_choices(&mut self, users: Stop, sessions: Stop) {
         let before = self.has_focus();
-        self.control.set_choices(users, sessions);
+        self.choices = Some((users, sessions));
+        self.control.set_choices(users, self.chip_stop(sessions));
         if before != self.has_focus() {
             self.dirty = true;
         }
@@ -410,8 +419,50 @@ impl Power {
 
     /// The offers again; whether they changed what shows.
     fn refresh(&mut self) -> bool {
-        let can = self.can();
+        let can = self.offered();
         self.control.set_can(can).repaint
+    }
+
+    /// What the row offers: nothing while it has no room to show.
+    fn offered(&self) -> PowerCan {
+        if self.room.0 {
+            self.can()
+        } else {
+            PowerCan {
+                suspend: false,
+                restart: false,
+                shut_down: false,
+            }
+        }
+    }
+
+    /// The chip's stop, off while the chip has no room to show.
+    fn chip_stop(&self, sessions: Stop) -> Stop {
+        Stop {
+            enabled: sessions.enabled && self.room.1,
+            ..sessions
+        }
+    }
+
+    /// The row was placed: what has room to show changed, the stops and
+    /// the actions follow.
+    fn roomed(&mut self, room: (bool, bool)) {
+        if room == self.room {
+            return;
+        }
+        self.room = room;
+        self.control.set_can(self.offered());
+        if let Some((users, sessions)) = self.choices {
+            self.control.set_choices(users, self.chip_stop(sessions));
+        }
+        self.dirty = true;
+    }
+
+    /// A refusal the row has no room to say: the card says it instead.
+    pub fn refusal_on_card(&self, text: &Text) -> Option<&str> {
+        let said = self.refused.as_deref()?;
+        let row = self.row.as_ref()?;
+        (!row.says_under(text, said)).then_some(said)
     }
 
     fn ask_if_stale(&mut self, now: Instant) {

@@ -645,3 +645,92 @@ fn a_lead_slot_above_the_row_clears_the_focus_labels_and_lines_up_with_an_end() 
         assert!(confirm.lead.is_none());
     }
 }
+
+fn paint_with(painter: &PowerPainter, v: &PowerView<'_>) -> Vec<u8> {
+    let mut pixels = canvas_pixels(W, H);
+    let mut canvas = Canvas::new(&mut pixels, W, H).unwrap();
+    painter.paint(&mut canvas, &mut text(), v, RIGHT, BOTTOM, 0);
+    pixels
+}
+
+#[test]
+fn the_compact_confirm_is_cancel_and_the_action_without_the_question() {
+    let t = text();
+    for scale in [1.0, 2.0] {
+        let s = scale as u32;
+        for action in [PowerAction::Restart, PowerAction::ShutDown] {
+            let p = armed(action);
+            let mut painter = PowerPainter::new(afterglow(), scale);
+            let whole = painter.layout(&t, &p, RIGHT, BOTTOM, 0).confirm.unwrap();
+            painter.set_compact_confirm(true);
+            let c = painter.layout(&t, &p, RIGHT, BOTTOM, 0).confirm.unwrap();
+            assert_eq!(c.capsule.x + 4 * s, c.cancel.x, "nothing before Cancel");
+            assert_eq!(c.cancel.width, whole.cancel.width);
+            assert_eq!(c.action.width, whole.action.width);
+            assert_eq!(c.action.x + c.action.width + 4 * s, RIGHT);
+            assert!(c.capsule.width < whole.capsule.width);
+            let painted = paint_with(&painter, &view(&p));
+            changes_inside(
+                &canvas_pixels(W, H),
+                &painted,
+                painter.confirm_damage(&t, RIGHT, BOTTOM),
+                "the compact confirm",
+            );
+            // The whole confirm reaches further left: the compact one's
+            // damage is narrower.
+            let compact = painter.confirm_damage(&t, RIGHT, BOTTOM);
+            painter.set_compact_confirm(false);
+            assert!(painter.confirm_damage(&t, RIGHT, BOTTOM).x < compact.x);
+        }
+    }
+}
+
+#[test]
+fn without_labels_a_focused_button_draws_only_its_ring() {
+    let t = text();
+    let can = PowerCan {
+        suspend: true,
+        restart: true,
+        shut_down: true,
+    };
+    for scale in [1.0, 2.0] {
+        let p = PowerActions::new(can);
+        let mut painter = PowerPainter::new(afterglow(), scale);
+        let labelled = painter.row_damage(&t, RIGHT, BOTTOM);
+        painter.set_row_labels(false);
+        let bare = painter.row_damage(&t, RIGHT, BOTTOM);
+        assert!(bare.y > labelled.y, "no label over the buttons to repaint");
+        let row = painter.layout(&t, &p, RIGHT, BOTTOM, 0).row;
+        let (l, top, r, b) = painter.reach();
+        for (i, action) in PowerAction::ALL.into_iter().enumerate() {
+            let plain = paint_with(&painter, &view(&p));
+            let ringed = paint_with(
+                &painter,
+                &PowerView {
+                    ring: Some(action),
+                    ..view(&p)
+                },
+            );
+            assert_ne!(plain, ringed, "{action:?}: the ring shows");
+            let button = row[i];
+            let around = Rect {
+                x: button.x - l,
+                y: button.y - top,
+                width: button.width + l + r,
+                height: button.height + top + b,
+            };
+            changes_inside(&plain, &ringed, around, "a ring without its label");
+        }
+        let (d, c) = (
+            painter.damage(&t, RIGHT, BOTTOM),
+            painter.confirm_damage(&t, RIGHT, BOTTOM),
+        );
+        let (x, y) = (bare.x.min(c.x), bare.y.min(c.y));
+        let right = (bare.x + bare.width).max(c.x + c.width);
+        let bottom = (bare.y + bare.height).max(c.y + c.height);
+        assert_eq!(
+            (d.x, d.y, d.x + d.width, d.y + d.height),
+            (x, y, right, bottom)
+        );
+    }
+}

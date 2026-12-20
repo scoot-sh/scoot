@@ -441,3 +441,40 @@ fn a_command_that_never_ends_is_killed_and_its_button_freed() {
         "the command is still running"
     );
 }
+
+#[test]
+fn with_no_room_for_the_row_its_buttons_and_the_chip_leave_the_focus_chain() {
+    use scootui::entry::{PickerKind, Stop, StopKind};
+    let dir = tempfile::tempdir().unwrap();
+    let commands = Commands::default()
+        .with(PowerAction::Suspend, &["/bin/true"])
+        .with(PowerAction::Restart, &["/bin/true"])
+        .with(PowerAction::ShutDown, &["/bin/true"]);
+    let mut power = power_on(&dir.path().join("no-bus"), commands);
+    power.set_choices(
+        Stop {
+            enabled: false,
+            ..Stop::new(StopKind::UserPicker)
+        },
+        Stop::new(StopKind::SessionChip),
+    );
+    assert_eq!(power.control.widget().can(), ALL);
+    // No room for the row: nothing offered, and Tab stays in the field.
+    power.roomed((false, false));
+    assert_eq!(power.control.widget().can(), NONE);
+    assert_eq!(power.can(), ALL, "what the machine offers is kept");
+    let route = power.key(Next, Instant::now(), 0, false, false, false);
+    assert_eq!(route, Route::Field);
+    assert!(!power.has_focus());
+    // Room for the row but not the chip: Tab skips it to Suspend.
+    power.roomed((true, false));
+    assert_eq!(power.control.widget().can(), ALL);
+    keys(&mut power, &[Next], 0);
+    assert_eq!(power.control.picker_focus(), None);
+    assert_eq!(power.control.ring(), Some(PowerAction::Suspend));
+    power.focus_field();
+    // Room again: the chip is a stop again.
+    power.roomed((true, true));
+    keys(&mut power, &[Next], 0);
+    assert_eq!(power.control.picker_focus(), Some(PickerKind::Sessions));
+}

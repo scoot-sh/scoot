@@ -157,8 +157,8 @@ password, and the screen remembers it for the person who logs in. Picked
 before anyone is named, it is for whoever logs in, until you pick again.
 Each person gets the session they started last time, if it is still
 installed; the `session` setting is for everyone the screen has not
-remembered yet. The session never covers the clock or the card: when a long
-name does not fit beside the power buttons, it moves to its own line above
+remembered yet. The session never covers the clock or the card: when a name
+does not fit beside the power buttons, it moves to its own line above
 them, shortened with "…" if it still does not fit. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
@@ -225,6 +225,15 @@ now. Another session is blocking it."
 
 The buttons keep working while a login waits, for example on a
 fingerprint reader.
+
+The buttons, the session and the question never cover the clock, the card
+or anything the card says under the field. Where the screen is too narrow
+for all of them, they give way in this order: a focused button's label is
+left out; the question shows only Cancel and the action's button; a
+refusal is said under the field instead of under the buttons; and on a
+screen with no room for the buttons at all (360 × 640, say, or 640 × 480
+at scale 3), neither the buttons nor the session are shown, and the
+session that starts is the remembered or configured one.
 
 To use your own commands instead of logind, give each as a list of words,
 the program first. It runs as the `greeter` user, without a shell, from

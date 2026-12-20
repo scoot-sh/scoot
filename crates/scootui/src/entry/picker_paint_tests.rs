@@ -875,3 +875,48 @@ fn a_fitted_chip_and_popup_stay_within_their_room_and_keep_the_chevron() {
         assert_eq!(painter.chip_size(&text(), &long).0, whole);
     }
 }
+
+#[test]
+fn the_chip_is_only_as_wide_as_its_widest_session_name() {
+    let t = text();
+    for scale in [1.0, 2.0] {
+        let short = SessionPicker::new(["Scoot", "sway"]);
+        let long = SessionPicker::new(["Scoot", "GNOME on Xorg (Classic)"]);
+        let measured = |picker: &SessionPicker| {
+            let mut painter = SessionPickerPainter::new(afterglow(), scale);
+            painter.measure_names(&t, picker);
+            painter.fit(10_000, 10_000);
+            painter
+        };
+        let (a, b) = (measured(&short), measured(&long));
+        let mut unmeasured = SessionPickerPainter::new(afterglow(), scale);
+        unmeasured.fit(10_000, 10_000);
+        assert!(a.chip_width_widest() < b.chip_width_widest(), "at {scale}");
+        assert!(
+            b.chip_width_widest() < unmeasured.chip_width_widest(),
+            "at {scale}"
+        );
+        // The widest name draws whole, in exactly the room kept for it.
+        assert_eq!(
+            a.chip_size(&t, &short).0,
+            a.chip_width_widest(),
+            "at {scale}"
+        );
+        assert!(
+            b.chip_size(&t, &long).0 < b.chip_width_widest(),
+            "at {scale}"
+        );
+        assert_eq!(
+            a.chip_damage(X, Y).width,
+            measured(&short).chip_damage(X, Y).width
+        );
+        // Narrower room still narrows it.
+        let mut tight = measured(&long);
+        tight.fit(a.chip_damage(1 << 20, 1 << 20).width, 10_000);
+        assert_eq!(
+            tight.chip_width_widest(),
+            a.chip_width_widest(),
+            "at {scale}"
+        );
+    }
+}
