@@ -96,6 +96,17 @@ permissions:
 # treats an unset variable as "run".
 env:
   SCOOT_CI_ONE_PROCESS_TESTS: ${{ github.event_name != 'pull_request' }}
+  # CI's debug builds keep line tables only (file:line and inlined frames,
+  # all a panic's backtrace prints), not the full DWARF a debugger reads:
+  # most of a debug `target/` is debuginfo, and every byte of it is cache
+  # to compress, download and unpack. Local builds keep the Cargo.toml
+  # profile. No incremental output either: each run builds different code,
+  # so it is never reused, and the save steps pruned it anyway. A change
+  # to either changes what `target/` holds, so it renames every cargo
+  # cache line (`<job>-lt-cargo-`), so old entries are never restored
+  # into new builds.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_INCREMENTAL: "0"
 
 # Superseded PR runs are cancelled: pushing twice to a branch in a minute
 # should not leave two full Smithay builds competing for a runner. Keyed by
@@ -1452,10 +1463,10 @@ jobs:
           # `target/`. `run_id`/`run_attempt` make each run's key unique so
           # every run saves a fresh entry; `restore-keys` falls back to the
           # most recent entry sharing the prefix.
-          key: linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            linux-cargo-
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
 
       # The verification set's step (`dev/README.md`) is `cargo fmt --check -p scoot`; this is
       # a superset. `scoot-core` and `scoot-ipc` cost nothing extra to check
@@ -1672,7 +1683,11 @@ jobs:
       # they no longer inflate what is stored; what is left to trim here is
       # `target/debug/incremental`. The `du` lines keep the next measurement
       # in the log. Same run condition as the save: this must also run when
-      # the tests fail, or a red main would save unpruned.
+      # the tests fail, or a red main would save unpruned. By 2026-12-19 a
+      # `linux-cargo-` entry was 6.28 GB, a 32 GB `target/` unpacked in
+      # about 2.5 min of every restore. Built with line tables only and no
+      # incremental output (see `env` at the top), a `linux-lt-cargo-` entry
+      # was 438 MB, a 1.6 GB `target/`, restored in 5 s (run 50554696320).
       - name: Measure and prune the cargo cache before saving
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         run: |
@@ -1712,10 +1727,10 @@ jobs:
   # xwayland (clippy, both test runners with the live suites required, and
   # the xwayland smoke run), and `--no-default-features` (its build
   # contract, clippy, both test runners, and the minimal smoke run). Same
-  # `needs: changes` + scoot gate as `linux`, and the same `linux-cargo-`
+  # `needs: changes` + scoot gate as `linux`, and the same `linux-lt-cargo-`
   # key prefix -- these *are* the `linux` job's entries, restored
   # read-only. These jobs save nothing, so the repo keeps a single
-  # `linux-cargo-` cache line (see the `linux` job's save step for why
+  # `linux-lt-cargo-` cache line (see the `linux` job's save step for why
   # only one line can exist under the 10 GB budget).
   linux-xwayland:
     name: "Linux (xwayland)"
@@ -1756,10 +1771,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
           restore-keys: |
-            linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            linux-cargo-
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
 
       # Same software EGL as the `linux` test steps: the xwayland suite run
       # below includes the GLES tests, which fail rather than skip where EGL
@@ -1926,10 +1941,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
           restore-keys: |
-            linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            linux-cargo-
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
 
       # Same software EGL as the `linux` test steps: the offscreen pipeline
       # is still compiled in the minimal build (only the GBM scanout tier
@@ -2090,10 +2105,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootbg-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: scootbg-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            scootbg-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootbg-cargo-
+            scootbg-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootbg-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
@@ -2226,10 +2241,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            linux-cargo-
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
 
       - name: Build scoot and scootbg
         shell: nix develop --command bash -euo pipefail {0}
@@ -2283,10 +2298,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: look-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: look-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            look-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            look-cargo-
+            look-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            look-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
@@ -2357,10 +2372,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: look-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: look-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            look-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            look-cargo-
+            look-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            look-lt-cargo-
 
       - name: Build scoot-look (the parity check's reference)
         shell: nix develop --command bash -euo pipefail {0}
@@ -2494,12 +2509,12 @@ jobs:
 
   # scootbar, the status bar (crates/scootbar): split into four parallel jobs
   # on the same `scootbar` gate, the same pattern #745 used for the
-  # compositor: each cargo job restores the shared `scootbar-cargo-` line
+  # compositor: each cargo job restores the shared `scootbar-lt-cargo-` line
   # read-only and no job relies on a sibling's `target/` dir, so a full run
   # costs the max of the four, not the sum (~21.5m serial in run
   # 40230223919: module check ~5m, clippy ~3m, nextest ~7m, release ~1.3m,
   # fuzz ~2.2m, plus restore). Only `scootbar-test` saves on main, so the
-  # repo keeps a single `scootbar-cargo-` line under the 10 GB budget.
+  # repo keeps a single `scootbar-lt-cargo-` line under the 10 GB budget.
   # No test, matrix entry, fuzz run or check removed; REQUIRE-style envs kept.
   scootbar-modules:
     name: scootbar modules (nix check)
@@ -2536,7 +2551,7 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
-      # Restore-only, from the shared `scootbar-cargo-` line: every dependency
+      # Restore-only, from the shared `scootbar-lt-cargo-` line: every dependency
       # but the bar crates themselves comes from there. Never saved -- the
       # test job below is the single saver, so the repo keeps one line.
       - name: Restore the cargo cache (the scootbar line, read-only)
@@ -2547,10 +2562,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootbar-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+          key: scootbar-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
           restore-keys: |
-            scootbar-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootbar-cargo-
+            scootbar-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootbar-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
@@ -2636,10 +2651,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootbar-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: scootbar-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            scootbar-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootbar-cargo-
+            scootbar-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootbar-lt-cargo-
 
       # scootbar's and scootui's features, from `cargo metadata` through
       # scripts/clippy-features (the lint job's matrix), for the per-feature
@@ -2746,10 +2761,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootbar-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+          key: scootbar-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
           restore-keys: |
-            scootbar-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootbar-cargo-
+            scootbar-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootbar-lt-cargo-
 
       # The fuzz targets (crates/scootbar/fuzz and crates/scoot-dbus/fuzz,
       # each its own workspace, which no step above compiles) for a fixed
@@ -2849,10 +2864,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            linux-cargo-
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
 
       - name: Build scoot and scootbar
         shell: nix develop --command bash -euo pipefail {0}
@@ -2952,10 +2967,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootlaunch-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: scootlaunch-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            scootlaunch-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootlaunch-cargo-
+            scootlaunch-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootlaunch-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
@@ -3112,10 +3127,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootgreet-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: scootgreet-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            scootgreet-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootgreet-cargo-
+            scootgreet-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootgreet-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
@@ -3286,10 +3301,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootnotify-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: scootnotify-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            scootnotify-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootnotify-cargo-
+            scootnotify-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootnotify-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
@@ -3448,10 +3463,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: scootlock-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: scootlock-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            scootlock-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            scootlock-cargo-
+            scootlock-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootlock-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
@@ -3549,10 +3564,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: portal-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: portal-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            portal-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            portal-cargo-
+            portal-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            portal-lt-cargo-
 
       - name: cargo fmt
         shell: nix develop --command bash -euo pipefail {0}
