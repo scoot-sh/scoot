@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""The workspace crates whose locked dependency graph a Cargo.lock change touches.
+
+    scripts/ci-lock-packages BASE   # BASE: a commit; compared with HEAD
+
+Prints, one per line, the manifest (crates/<dir>/Cargo.toml) of every
+workspace crate whose dependency closure in Cargo.lock, at BASE or at HEAD,
+holds a package a changed entry can touch: the changed package itself, or
+anything it depends on, transitively. A changed version brings its own
+manifest, which can turn on other features of its dependencies, and cargo
+unifies features across every crate that builds them, so each crate that
+builds one of those dependencies is listed, not only the crates that reach
+the changed package. The closure counts every locked edge (normal, build
+and dev dependencies, every target and feature), and a crate that depends
+on another workspace crate reaches that crate's packages too, so its
+dependents are in the list. CI's classify step runs the jobs of those
+manifests, which already run every job that builds the crate.
+
+Exits non-zero, with the reason on stderr, when it cannot tell, and the
+caller runs everything: either lock does not parse, anything outside the
+[[package]] entries changed (the lock version, a [patch] table), a
+dependency names no locked package, a changed package is reached from no
+workspace crate, or no entry changed at all.
+
+Stdlib only; tests in scripts/test_check_ci_filters.py (LockPackagesTest).
+"""
+
+import glob
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class Unsure(Exception):
+    pass
+
+
+def lock_at(rev, root):
+    out = subprocess.run(["git", "show", f"{rev}:Cargo.lock"], cwd=root,
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        raise Unsure(f"no Cargo.lock at {rev}: {out.stderr.strip()}")
+    return out.stdout
+
+
+def parse(text):
+    try:
+        lock = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise Unsure(f"Cargo.lock does not parse: {e}") from None
+    packages = lock.get("package", [])
+    if not isinstance(packages, list):
+        raise Unsure("Cargo.lock has no [[package]] list")
+    entries = {}
+    for p in packages:
+        key = (p.get("name"), p.get("version"), p.get("source"))
+        if not isinstance(key[0], str) or not isinstance(key[1], str) or key in entries:
+            raise Unsure(f"bad or repeated [[package]] entry {key}")
+        entries[key] = p
+    rest = {k: v for k, v in lock.items() if k != "package"}
+    return rest, entries
+
+
+def edges(entries):
+    """{package key: set of dependency keys}, from each entry's strings
+    ("name", "name version" or "name version (source)")."""
+    by_name = {}
+    for key in entries:
+        by_name.setdefault(key[0], []).append(key)
+    graph = {}
+    for key, p in entries.items():
+        deps = set()
+        for spec in p.get("dependencies", []):
+            name, _, rest = spec.partition(" ")
+            version, _, source = rest.partition(" ")
+            source = source[1:-1] if source.startswith("(") and source.endswith(")") else None
+            found = [k for k in by_name.get(name, [])
+                     if (not version or k[1] == version) and (source is None or k[2] == source)]
+            if len(found) != 1:
+                raise Unsure(f"{key[0]}'s dependency {spec!r} matches {len(found)} locked packages")
+            deps.add(found[0])
+        graph[key] = deps
+    return graph
+
+
+def closure(start, graph):
+    seen, todo = {start}, [start]
+    while todo:
+        for dep in graph[todo.pop()]:
+            if dep not in seen:
+                seen.add(dep)
+                todo.append(dep)
+    return seen
+
+
+def members(root):
+    """{crate name: its manifest, relative to root}, from [workspace]."""
+    ws = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+    excluded = {(root / e).resolve() for e in ws.get("exclude", [])}
+    found = {}
+    for pattern in ws.get("members", []):
+        for d in sorted(glob.glob(str(root / pattern))):
+            manifest = Path(d) / "Cargo.toml"
+            if Path(d).resolve() in excluded or not manifest.is_file():
+                continue
+            name = tomllib.loads(manifest.read_text())["package"]["name"]
+            found[name] = manifest.relative_to(root).as_posix()
+    return found
+
+
+def affected(old_text, new_text, crates):
+    """Sorted manifests of the crates the change can touch; Unsure when it
+    cannot tell."""
+    old_rest, old = parse(old_text)
+    new_rest, new = parse(new_text)
+    if old_rest != new_rest:
+        raise Unsure("Cargo.lock changed outside its [[package]] entries")
+    changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+    if not changed:
+        raise Unsure("Cargo.lock changed, but no [[package]] entry did")
+    graphs = [(entries, edges(entries)) for entries in (old, new)]
+    # What the change can touch: each changed package, at the side it is
+    # locked on, and everything it depends on there (the features it asks
+    # of them can differ between its versions).
+    touched = set()
+    for entries, graph in graphs:
+        for key in changed & entries.keys():
+            touched |= closure(key, graph)
+    hit, reached = set(), set()
+    for entries, graph in graphs:
+        for key in entries:
+            if key[2] is None and key[0] in crates:
+                reach = closure(key, graph)
+                reached |= reach & changed
+                if reach & touched:
+                    hit.add(key[0])
+        for key in entries:
+            if key[2] is None and key[0] not in crates:
+                raise Unsure(f"{key[0]} is locked without a source but is no workspace crate")
+    if changed - reached:
+        names = sorted(f"{k[0]} {k[1]}" for k in changed - reached)
+        raise Unsure(f"no workspace crate reaches {', '.join(names)}")
+    return sorted(crates[name] for name in hit)
+
+
+def main(argv):
+    if len(argv) != 2:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    try:
+        manifests = affected(lock_at(argv[1], ROOT), lock_at("HEAD", ROOT), members(ROOT))
+    except (Unsure, OSError, KeyError, tomllib.TOMLDecodeError) as e:
+        print(f"ci-lock-packages: {e}; run everything", file=sys.stderr)
+        return 1
+    print("\n".join(manifests))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
