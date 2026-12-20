@@ -1376,11 +1376,20 @@ jobs:
   # jobs, on the same `scoot` gate. It checks the Linux systems only: a
   # Linux `nix flake check` omits the Darwin ones, and no CI job runs on
   # a Mac (scoot is a Linux compositor).
+  #
+  # On the `scootbar` gate too: the flake check builds
+  # `checks.x86_64-linux.scootbar-modules` (nix/scootbar-tests.nix, which
+  # runs the bar's own `daemon --check` over every rendered bar.toml, and
+  # with it the x86_64 `packages.scootbar`), so a bar change must start
+  # it. A separate `scootbar-modules` job used to build that one check;
+  # almost every path that sets `scootbar` sets `scoot` as well, so it
+  # was nearly always a second build of the same derivation (4.7 min in
+  # run 50534621328) beside this job.
   nix-check:
     name: Nix (flake check)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && needs.changes.outputs.scoot != 'false' }}
+    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -2507,36 +2516,17 @@ jobs:
           CHROME: ${{ steps.chromium.outputs.chrome }}
         run: node lab/scripts/gl-determinism.cjs
 
-  # scootbar, the status bar (crates/scootbar): split into four parallel jobs
+  # scootbar, the status bar (crates/scootbar): split into parallel jobs
   # on the same `scootbar` gate, the same pattern #745 used for the
   # compositor: each cargo job restores the shared `scootbar-lt-cargo-` line
   # read-only and no job relies on a sibling's `target/` dir, so a full run
-  # costs the max of the four, not the sum (~21.5m serial in run
+  # costs the max of them, not the sum (~21.5m serial in run
   # 40230223919: module check ~5m, clippy ~3m, nextest ~7m, release ~1.3m,
   # fuzz ~2.2m, plus restore). Only `scootbar-test` saves on main, so the
   # repo keeps a single `scootbar-lt-cargo-` line under the 10 GB budget.
   # No test, matrix entry, fuzz run or check removed; REQUIRE-style envs kept.
-  scootbar-modules:
-    name: scootbar modules (nix check)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.scootbar != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: DeterminateSystems/nix-installer-action@v23
-
-      # The Nix modules' check (nix/scootbar-tests.nix) runs this crate's own
-      # `daemon --check` over every rendered bar.toml, so a change to the bar
-      # alone must run it: `nix flake check` is in the `nix-check` job, which a
-      # bar-only change does not start. This is also the x86_64-linux build
-      # of `packages.scootbar` and of that check (the runner is x86_64).
-      # Overlaps the cargo work in the sibling jobs instead of serialising
-      # behind it; no cargo cache needed (pure nix build).
-      - name: nix build the scootbar module check (x86_64-linux)
-        run: nix build -L --no-link .#checks.x86_64-linux.scootbar-modules
-
+  # The Nix module check (nix/scootbar-tests.nix) is `nix-check`'s, which
+  # runs on this gate too.
   scootbar-lint:
     name: scootbar lint (fmt, clippy, release links)
     needs: changes
@@ -3660,7 +3650,6 @@ jobs:
       - look
       - lab
       - lab-gl
-      - scootbar-modules
       - scootbar-lint
       - scootbar-test
       - scootbar-fuzz
