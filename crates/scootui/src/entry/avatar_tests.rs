@@ -254,13 +254,21 @@ fn every_avatar_paints_inside_its_damage_rect() {
 }
 
 pub(super) fn changes_inside(a: &[u8], b: &[u8], w: u32, r: Rect, what: &str) {
-    for (i, (pa, pb)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
-        if pa != pb {
-            let (x, y) = (i as u32 % w, i as u32 / w);
-            assert!(
-                x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height,
-                "{what}: ({x}, {y}) changed outside {r:?}"
-            );
+    // Row by row, so a row with no change is one comparison rather than a
+    // walk of its pixels (the walk is slow in the unoptimized test build).
+    let stride = w as usize * 4;
+    for (y, (ra, rb)) in a.chunks(stride).zip(b.chunks(stride)).enumerate() {
+        if ra == rb {
+            continue;
+        }
+        for (x, (pa, pb)) in ra.chunks(4).zip(rb.chunks(4)).enumerate() {
+            if pa != pb {
+                let (x, y) = (x as u32, y as u32);
+                assert!(
+                    x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height,
+                    "{what}: ({x}, {y}) changed outside {r:?}"
+                );
+            }
         }
     }
 }

@@ -30,15 +30,20 @@ const SCALES: [f32; 3] = [1.0, 1.25, 2.0];
 const GOLDEN_FIELD_SPINNER_SWEEP: u64 = 18245316264500394149;
 const GOLDEN_FIELD_RING_FADE_SWEEP: u64 = 5310877536225727556;
 const GOLDEN_FIELD_RING_TONE_SWEEP: u64 = 12560425108533243941;
-const GOLDEN_BUTTON_SPINNER_SWEEP: u64 = 17761369863661267480;
+const GOLDEN_BUTTON_SPINNER_SWEEP: u64 = 11786417499733187319;
 const GOLDEN_BUTTON_RING_SWEEP: u64 = 8148192061790522631;
 const GOLDEN_BARE_RING_SWEEP: u64 = 9189374614432695337;
 
-/// FNV-1a over `pixels`, continuing from `hash`.
+/// FNV-1a over `pixels`, continuing from `hash`. Indexed, with a plain
+/// cast: in the unoptimized test build a slice iterator's `next` and
+/// `u64::from` are each a call per byte, and a sweep folds hundreds of
+/// megabytes.
 fn fold(mut hash: u64, pixels: &[u8]) -> u64 {
-    for byte in pixels {
-        hash ^= u64::from(*byte);
+    let mut i = 0;
+    while i < pixels.len() {
+        hash ^= pixels[i] as u64;
         hash = hash.wrapping_mul(0x100000001b3);
+        i += 1;
     }
     hash
 }
@@ -232,7 +237,13 @@ fn the_button_spinner_draws_the_same_frames() {
         let painters = SCALES.map(|scale| (scale, ButtonPainter::new(style, scale)));
         for kind in [ButtonKind::Primary, ButtonKind::Quiet] {
             for ms in spin_times() {
-                for reduced_motion in [false, ms % 5 == 0] {
+                // Every frame in full motion, and one in five reduced too.
+                let modes: &[bool] = if ms % 5 == 0 {
+                    &[false, true]
+                } else {
+                    &[false]
+                };
+                for &reduced_motion in modes {
                     let mut v = button_view(kind, ControlState::Busy);
                     v.elapsed_ms = ms;
                     v.reduced_motion = reduced_motion;

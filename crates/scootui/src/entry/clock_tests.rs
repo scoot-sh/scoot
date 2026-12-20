@@ -59,20 +59,31 @@ fn paint(p: &ClockPainter, v: &ClockView, (w, h): (u32, u32), (x, y): (u32, u32)
 /// `rect`; returns how many differ.
 fn diff_inside(a: &[u8], b: &[u8], w: u32, rect: Rect, what: &str) -> usize {
     let mut n = 0;
-    for (i, (pa, pb)) in a
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(b.as_chunks::<4>().0)
-        .enumerate()
-    {
-        if pa != pb {
-            n += 1;
-            let (x, y) = (i as u32 % w, i as u32 / w);
-            assert!(
-                x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
-                "{what}: ({x}, {y}) changed outside {rect:?}"
-            );
+    // Row by row, so a row with no change is one comparison rather than a
+    // walk of its pixels (the walk is slow in the unoptimized test build).
+    let stride = w as usize * 4;
+    for (y, (ra, rb)) in a.chunks(stride).zip(b.chunks(stride)).enumerate() {
+        if ra == rb {
+            continue;
+        }
+        for (x, (pa, pb)) in ra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(rb.as_chunks::<4>().0)
+            .enumerate()
+        {
+            if pa != pb {
+                n += 1;
+                let (x, y) = (x as u32, y as u32);
+                assert!(
+                    x >= rect.x
+                        && x < rect.x + rect.width
+                        && y >= rect.y
+                        && y < rect.y + rect.height,
+                    "{what}: ({x}, {y}) changed outside {rect:?}"
+                );
+            }
         }
     }
     n

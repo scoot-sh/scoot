@@ -586,13 +586,21 @@ fn session(style: FieldStyle, scale: f32, reduced: bool) {
             let d = frame.damage;
             let mut out = 0;
             let mut changed = 0;
-            for (i, (a, b)) in old.chunks(4).zip(pixels.chunks(4)).enumerate() {
-                if a != b {
-                    changed += 1;
-                    let (px, py) = (i as u32 % w, i as u32 / w);
-                    let inside =
-                        px >= d.x && px < d.x + d.width && py >= d.y && py < d.y + d.height;
-                    out += usize::from(!inside);
+            // Row by row, so a row with no change is one comparison rather
+            // than a walk of its pixels (slow in the unoptimized build).
+            let stride = w as usize * 4;
+            for (py, (ra, rb)) in old.chunks(stride).zip(pixels.chunks(stride)).enumerate() {
+                if ra == rb {
+                    continue;
+                }
+                for (px, (a, b)) in ra.chunks(4).zip(rb.chunks(4)).enumerate() {
+                    if a != b {
+                        changed += 1;
+                        let (px, py) = (px as u32, py as u32);
+                        let inside =
+                            px >= d.x && px < d.x + d.width && py >= d.y && py < d.y + d.height;
+                        out += usize::from(!inside);
+                    }
                 }
             }
             assert_eq!(
