@@ -146,6 +146,10 @@ fn open_windows(session: &Session, count: usize) -> Option<Vec<std::process::Chi
         .status()
         .is_err()
     {
+        assert!(
+            std::env::var_os("SCOOTBG_REQUIRE_SCOOT").is_none(),
+            "SCOOTBG_REQUIRE_SCOOT is set but there is no foot on PATH"
+        );
         eprintln!("skipped -- no foot to open windows with");
         return None;
     }
