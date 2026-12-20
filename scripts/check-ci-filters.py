@@ -390,19 +390,57 @@ WORKSPACE_LINT_RULE = (
 )
 
 
+# The job-level settings a step's commands run under, which must match too.
+LINT_JOB_KEYS = ("runs-on", "container", "env", "defaults")
+
+
+def _keyed(lines, indent):
+    """{key: value} for the YAML mapping whose keys sit at indent: a block
+    value (env:, run: |) as its stripped nested lines, comments dropped."""
+    out, key = {}, None
+    for line in lines:
+        body = line.strip()
+        if not body or body.startswith("#"):
+            continue
+        depth = len(line) - len(line.lstrip())
+        if depth == indent and re.match(r"[\w-]+:", body):
+            key, _, value = body.partition(":")
+            out[key] = [value.strip()] if value.strip() not in ("", "|", ">") else []
+        elif depth > indent and key is not None:
+            out[key].append(body)
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def job_settings(job_text):
+    """{key: value} of the job's LINT_JOB_KEYS."""
+    head = job_text.split("\n    steps:\n", 1)[0].splitlines()
+    keyed = _keyed(head, 4)
+    return {k: keyed.get(k) for k in LINT_JOB_KEYS}
+
+
+def job_steps(job_text):
+    """Each step of the job as {key: value}; run as its lines."""
+    steps, current = [], None
+    for line in job_text.split("\n    steps:\n", 1)[-1].splitlines():
+        if re.match(r"      - ", line):
+            current = ["        " + line[8:]]
+            steps.append(current)
+        elif current is not None:
+            current.append(line)
+    return [_keyed(step, 8) for step in steps]
+
+
 def lint_steps(job_text):
-    """{(shell, command)} for the job's workspace-wide fmt and clippy lines."""
-    out, shell = set(), None
-    for line in _lines(job_text):
-        stripped = line.strip()
-        if stripped.startswith("- "):
-            shell = None
-            stripped = stripped[2:].strip()
-        if stripped.startswith("shell:"):
-            shell = stripped[len("shell:"):].strip()
-        command = stripped[len("run:"):].strip() if stripped.startswith("run:") else stripped
-        if _WORKSPACE_CLIPPY.search(command) or _WORKSPACE_FMT.search(command):
-            out.add((shell, command))
+    """[(command, settings, run lines up to the command)] for each
+    workspace-wide fmt or clippy line of the job. settings is every key of
+    its step but name and run (shell, env, if, continue-on-error, ...)."""
+    out = []
+    for step in job_steps(job_text):
+        run = tuple(" ".join(line.split()) for line in _lines("\n".join(step.get("run", ()))))
+        settings = tuple(sorted((k, v) for k, v in step.items() if k not in ("name", "run")))
+        for i, command in enumerate(run):
+            if _WORKSPACE_CLIPPY.search(command) or _WORKSPACE_FMT.search(command):
+                out.append((command, settings, run[:i + 1]))
     return out
 
 # --- crate reads from outside the crate -------------------------------------
@@ -922,10 +960,12 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
 
 
 def _workspace_lint_errors(all_jobs, outputs, ci_yml):
-    linux = all_jobs.get(LINUX_JOB, "")
+    if LINUX_JOB not in all_jobs:
+        return []
+    linux = all_jobs[LINUX_JOB]
     theirs = lint_steps(linux)
     if not theirs:
-        return []
+        return [f"workspace lint: {LINUX_JOB} runs no workspace-wide fmt or clippy line"]
     errors = []
     gates = {outputs.get(o) for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", job_if(linux) or "")}
     if gates != {"scoot"}:
@@ -947,9 +987,18 @@ def _workspace_lint_errors(all_jobs, outputs, ci_yml):
     if job_if(lint) != want or outputs.get(WORKSPACE_LINT_JOB) != "workspace_lint":
         errors.append(f"workspace lint: {WORKSPACE_LINT_JOB}'s if must be {want!r}, on the "
                       "workspace_lint output")
-    for shell, command in sorted(theirs - lint_steps(lint), key=str):
-        errors.append(f"workspace lint: {WORKSPACE_LINT_JOB} lacks {LINUX_JOB}'s {command!r} "
-                      f"(shell {shell!r})")
+    ours = lint_steps(lint)
+    for command, settings, before in theirs:
+        if not any(c == command and s == settings and r[:len(before)] == before
+                   for c, s, r in ours):
+            errors.append(f"workspace lint: {WORKSPACE_LINT_JOB} lacks {LINUX_JOB}'s {command!r} "
+                          "in a step with the same settings (shell, env, if, continue-on-error, "
+                          "...) and the same run lines before it")
+    mine, linux_settings = job_settings(lint), job_settings(linux)
+    for key in LINT_JOB_KEYS:
+        if mine[key] != linux_settings[key]:
+            errors.append(f"workspace lint: {WORKSPACE_LINT_JOB}'s job-level {key} is "
+                          f"{mine[key]}, {LINUX_JOB}'s is {linux_settings[key]}")
     return errors
 
 

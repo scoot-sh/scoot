@@ -626,8 +626,8 @@ jobs:
                   docs_site=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The promo scripts and their tests, and the manual workflow
-                # that shoots in a NixOS VM: the promo job tests and
-                # shellchecks them; nothing CI builds comes from them.
+                # that shoots in a NixOS VM: the promo job tests and lints
+                # them (shellcheck); nothing CI builds comes from them.
                 scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/test_promo_nixos.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py | .github/workflows/promo.yml)
                   promo=true ;;
                 # The NixOS shoot's host script: the same, and nix/promo.nix
@@ -2260,7 +2260,7 @@ jobs:
 
   # linux's workspace lint, for a crate change that does not run linux
   # (the changes job's workspace_lint rule): its fmt and clippy lines are
-  # linux's, word for word and in the same shell
+  # linux's, word for word, with the same step and job settings
   # (scripts/check-ci-filters.py fails otherwise), over linux's cache.
   workspace-lint:
     name: Workspace lint (linux's fmt and clippy)

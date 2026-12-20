@@ -144,7 +144,10 @@ side so a run costs the longest job, not the sum:
     `workspace-lint`, which runs those two lines word for word, in the
     same `nix develop` shell, over `linux`'s cache. The check pins the
     classify rule that starts it, `linux`'s gate the rule reads, and the
-    job's lines. What else those lints read, outside `crates/` (the
+    job's lines: each in a step with the same settings as `linux`'s
+    (`shell`, `env`, `if`, `continue-on-error` and the rest), after the
+    same run lines, in a job with the same `runs-on`, `container`, `env`
+    and `defaults`. What else those lints read, outside `crates/` (the
     workspace `Cargo.toml`, cargo, rustfmt and clippy config, and the
     toolchain: `flake.nix`, `flake.lock`, `nix/dev-shell.nix`,
     `vm/compositor-deps.nix`), must run `linux` itself (`LINT_INPUTS`).

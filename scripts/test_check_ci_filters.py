@@ -16,6 +16,7 @@ import os
 import importlib.util
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -824,16 +825,48 @@ class WorkspaceLintTest(unittest.TestCase):
         self.assertEqual(self.errors(CI_YML), [])
 
     def test_workspace_lint_must_run_linux_s_lines_in_linux_s_shell(self):
+        shell = "        shell: nix develop --command bash -euo pipefail {0}\n"
         for what, (old, new) in {
             "clippy without tests": ("cargo clippy --workspace --all-targets -- -D warnings",
                                      "cargo clippy --workspace -- -D warnings"),
             "fmt gone": ("        run: cargo fmt --all --check\n", "        run: true\n"),
-            "another shell": ("        shell: nix develop --command bash -euo pipefail {0}\n        run: cargo fmt",
-                              "        run: cargo fmt"),
+            "another shell": (shell + "        run: cargo fmt", "        run: cargo fmt"),
+            "a step env": (shell + "        run: cargo fmt",
+                           shell + "        env:\n          RUSTFMT: /bin/true\n        run: cargo fmt"),
+            "a step if": (shell + "        run: cargo clippy",
+                          shell + "        if: ${{ false }}\n        run: cargo clippy"),
+            "continue-on-error": (shell + "        run: cargo clippy",
+                                  shell + "        continue-on-error: true\n        run: cargo clippy"),
+            "a line before it": ("        run: cargo clippy --workspace",
+                                 "        run: |\n          export RUSTFLAGS=--cap-lints=allow\n"
+                                 "          cargo clippy --workspace"),
         }.items():
             with self.subTest(what):
                 errors = self.errors(self.plant("workspace-lint", old, new))
                 self.assertTrue(errors and all("workspace-lint lacks linux's" in e for e in errors), errors)
+
+    def test_linux_s_own_settings_must_be_copied_too(self):
+        # A line linux runs first, and a step env, bind workspace-lint too.
+        old = "        run: |\n          cargo clippy --workspace"
+        errors = self.errors(self.plant("linux", old, "        run: |\n          export X=1\n"
+                                        "          cargo clippy --workspace"))
+        self.assertTrue(errors and all("lacks linux's 'cargo clippy" in e for e in errors), errors)
+        old = "        run: cargo fmt --all --check\n"
+        errors = self.errors(self.plant("linux", old, "        env:\n          A: b\n" + old))
+        self.assertTrue(errors and all("lacks linux's 'cargo fmt" in e for e in errors), errors)
+
+    def test_a_continued_line_is_read_whole(self):
+        old = "          cargo clippy --workspace --all-targets -- -D warnings\n"
+        split = "          cargo clippy --workspace \\\n            --all-targets -- -D warnings"
+        self.assertEqual(self.errors(self.plant("linux", old, split + "\n")), [])
+        errors = self.errors(self.plant("linux", old, split + " --cap-lints=warn\n"))
+        self.assertTrue(errors and all("lacks linux's 'cargo clippy" in e for e in errors), errors)
+
+    def test_the_job_settings_must_match(self):
+        env = "    env:\n      CARGO_TERM_COLOR: always\n"
+        errors = self.errors(self.plant("workspace-lint", env, env + "      RUSTFLAGS: --cap-lints=allow\n"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("job-level env", errors[0])
 
     def test_its_gate_and_linux_s_are_pinned(self):
         lint_if = "needs.changes.outputs.workspace-lint != 'false'"
@@ -1150,11 +1183,27 @@ class ClassifyStepTest(unittest.TestCase):
     second commit is the change: what the case block alone does not see."""
 
     @staticmethod
-    def run_step(edit):
+    def classify_script():
         body = jobs()["changes"]
         script = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n(.*?)(?=^      - )",
                            body).group(1)
-        script = "\n".join(line[10:] for line in script.splitlines())
+        return "\n".join(line[10:] for line in script.splitlines())
+
+    def test_shellcheck_parses_it(self):
+        # shellcheck reads any comment that starts with its name as a
+        # directive, and one inside a case item stops it parsing the rest.
+        script = self.classify_script()
+        directives = [line for line in script.splitlines() if re.match(r"\s*#\s*shellcheck", line)]
+        self.assertEqual(directives, [])
+        if shutil.which("shellcheck") is None:
+            self.skipTest("no shellcheck on PATH (the CI runner image has one)")
+        out = subprocess.run(["shellcheck", "-s", "bash", "-S", "error", "-"], input=script,
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    @classmethod
+    def run_step(cls, edit):
+        script = cls.classify_script()
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
