@@ -343,18 +343,27 @@ fn the_cache_is_bounded_and_keeps_what_is_in_use() {
     assert_eq!(cache.len(), MASK_CACHE_ENTRIES);
 }
 
-/// The distance from `(u, v)` (pixels from the curve's center) to the
-/// superellipse quarter of extent `e`, by brute force over a dense sampling
-/// of the curve: the oracle `offset_distance`'s bisection is checked
-/// against, sharing none of its algebra.
-fn brute_distance(u: f64, v: f64, e: f64, n: f64) -> f64 {
+/// A dense sampling of the superellipse quarter of extent `e`: the points
+/// [`brute_distance`] measures to, sampled once per curve rather than once
+/// per query.
+fn curve_samples(e: f64, n: f64) -> Vec<(f64, f64)> {
     const SAMPLES: u32 = 40_000;
     (0..=SAMPLES)
         .map(|i| {
             let t = f64::from(i) / f64::from(SAMPLES) * FRAC_PI_2;
-            let (x, y) = (e * t.cos().powf(2.0 / n), e * t.sin().powf(2.0 / n));
-            (u - x).hypot(v - y)
+            (e * t.cos().powf(2.0 / n), e * t.sin().powf(2.0 / n))
         })
+        .collect()
+}
+
+/// The distance from `(u, v)` (pixels from the curve's center) to the
+/// curve `samples` were taken from (see [`curve_samples`]), by brute force:
+/// the oracle `offset_distance`'s bisection is checked against, sharing
+/// none of its algebra.
+fn brute_distance(u: f64, v: f64, samples: &[(f64, f64)]) -> f64 {
+    samples
+        .iter()
+        .map(|(x, y)| (u - x).hypot(v - y))
         .fold(f64::INFINITY, f64::min)
 }
 
@@ -368,6 +377,7 @@ fn the_offset_distance_is_the_true_distance_to_the_curve() {
     for (radius, by) in [(3, 1), (10, 2), (24, 3), (37, 8), (49, 12), (400, 16)] {
         let mask = CornerMask::offset(radius, by, CornerProfile::Continuous);
         let (e, n) = (f64::from(radius), continuous_exponent());
+        let samples = curve_samples(e, n);
         let side = f64::from(mask.radius());
         // Along the band: points at distance `by +- 0.5` from the curve,
         // reached along the normal from a sweep of curve points.
@@ -380,7 +390,7 @@ fn the_offset_distance_is_the_true_distance_to_the_curve() {
             for d in [f64::from(by) - 0.5, f64::from(by), f64::from(by) + 0.5] {
                 let (u, v) = (x + d * gx / norm, y + d * gy / norm);
                 let got = mask.offset_distance(u, v);
-                let want = brute_distance(u, v, e, n);
+                let want = brute_distance(u, v, &samples);
                 assert!(
                     (got - want).abs() < 1e-3,
                     "r{radius}+{by} band at ({u:.2}, {v:.2}): bisection {got:.5}, brute force {want:.5}"
@@ -396,7 +406,7 @@ fn the_offset_distance_is_the_true_distance_to_the_curve() {
                     continue;
                 }
                 let got = mask.offset_distance(u, v);
-                let want = brute_distance(u, v, e, n);
+                let want = brute_distance(u, v, &samples);
                 // The solve is sized for the distances the tables compare,
                 // at least half a pixel (see `offset_distance`): there it is
                 // within 1e-3 px. Nearer the curve the error bound is first
