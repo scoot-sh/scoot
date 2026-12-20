@@ -287,6 +287,84 @@ fn locked_waits_for_every_output_blank() {
     );
 }
 
+/// A powered-off screen counts as blank for itself only. With output 2 dark
+/// and output 1 not yet drawn, the lock stays pending; confirming on the dark
+/// screen alone would send `locked` while output 1 still shows the desktop.
+#[test]
+fn a_dark_output_does_not_confirm_the_lock_for_a_lit_one() {
+    let mut fixture = two_output_fixture();
+    fixture.run(Step::MapWindow);
+    fixture.state.set_output_powered(OutputId(2), false);
+    // Output 1 cannot draw: its blank is outstanding for as long as the test
+    // keeps its render target.
+    let lit = fixture.state.take_backend(OutputId(1)).expect("a backend");
+    fixture.send_step(0, Step::LockNoWait);
+    fixture.settle();
+    assert!(matches!(fixture.wait_for_ack(0), Ack::Done));
+    fixture.state.request_render();
+    fixture.state.render();
+    assert!(
+        fixture.state.session_lock.awaiting_blank(),
+        "the dark screen alone must not confirm the lock"
+    );
+    assert_eq!(fixture.report().locked, 0);
+
+    fixture.state.put_backend(OutputId(1), lit);
+    fixture.state.request_render();
+    fixture.state.render();
+    assert!(
+        !fixture.state.session_lock.awaiting_blank(),
+        "the lit screen's blank completes the set"
+    );
+    assert_eq!(fixture.report().locked, 1);
+}
+
+/// The predicate the `--tty` render tail asks before recording a flip to
+/// wait on (`State::session_lock_output_blocks`): only the screen whose
+/// admitted surface has not drawn is a placeholder. The harness has no
+/// `--tty`, so the render tail's own call is not reached here; this pins
+/// what it calls, and `tty_multi_output` pins what the vblank and timeout
+/// paths do with a blocked screen.
+#[test]
+fn only_the_screen_with_an_undrawn_surface_blocks_the_tty_confirm() {
+    let mut fixture = two_output_fixture();
+    let taken = take_all_backends(&mut fixture);
+    fixture.send_step(0, Step::LockNoWait);
+    fixture.settle();
+    assert!(matches!(fixture.wait_for_ack(0), Ack::Done));
+    fixture.run(Step::LockSurfaceOn {
+        lock: 0,
+        output: 0,
+        color: Some(LOCK_BGRA),
+    });
+    fixture.run(Step::LockSurfaceOn {
+        lock: 0,
+        output: SECOND,
+        color: None,
+    });
+    let first = fixture
+        .state
+        .outputs
+        .get(OutputId(1))
+        .cloned()
+        .expect("output 1");
+    let second = fixture
+        .state
+        .outputs
+        .get(OutputId(2))
+        .cloned()
+        .expect("output 2");
+    assert!(
+        !fixture.state.session_lock_output_blocks(&first),
+        "a screen whose surface has drawn is its blank"
+    );
+    assert!(
+        fixture.state.session_lock_output_blocks(&second),
+        "a screen whose surface is acked but empty is a placeholder"
+    );
+    put_all_backends(&mut fixture, taken);
+}
+
 /// The duplicate-output refusal still fires per physical output with two of
 /// them: covering both, then naming the second output again -- through the
 /// client's second bind of its global -- kills the client with

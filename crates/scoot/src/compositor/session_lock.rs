@@ -588,9 +588,9 @@ impl SessionLock {
     ///
     /// The undrawn-surface half applies only with more than one output. With
     /// exactly one, the first blanked frame confirms whatever the surface
-    /// state -- the single-output pin `per_output.rs` records -- so the
-    /// whole existing single-output suite reads this function as "record and
-    /// complete".
+    /// state -- pinned on every confirm path by `tests/single_output.rs` --
+    /// so the whole existing single-output suite reads this function as
+    /// "record and complete".
     ///
     /// No allocation past the first record per output per lock; runs only on
     /// frames drawn while a lock awaits confirmation.
@@ -1412,10 +1412,14 @@ impl SessionLockHandler for State {
     /// surfaces only (see [`SessionLock::surface_for_output`]), so replacing
     /// a destroyed surface is still admitted.
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
-        // Smithay may call this for a lock this compositor refused, if that
-        // refusal and this request cross on the wire; its own docs say to
-        // match surfaces to lockers by their `ext_session_lock_v1`. Anything
-        // else must not end up on screen or holding the keyboard.
+        // Smithay's docs say to match surfaces to lockers by their
+        // `ext_session_lock_v1`, since this may be called for a racing
+        // locker's surface. At the pinned rev it is not: a refusal drops the
+        // `SessionLocker` inside `lock` above, which marks the lock done, and
+        // `get_lock_surface` on a done lock never reaches this handler. So no
+        // client can reach this check today; it stays so that a Smithay that
+        // routes those surfaces cannot put one on screen or give it the
+        // keyboard.
         //
         // `owner` is the right thing to compare against, including while a
         // lock is still pending confirmation: it is set the moment a lock is

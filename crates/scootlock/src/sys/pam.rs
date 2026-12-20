@@ -461,6 +461,27 @@ unsafe fn discard(replies: *mut PamResponse, count: usize) {
     unsafe { free(replies.cast::<c_void>()) };
 }
 
+/// Test seam: [`copy_secret`]'s copy of `secret` as PAM receives it --
+/// its bytes up to the NUL, and how many bytes the allocator says the block
+/// holds (`malloc_usable_size`) -- then freed. `None` where `copy_secret`
+/// refuses.
+#[cfg(test)]
+pub(crate) fn copy_secret_for_test(secret: &[u8]) -> Option<(Vec<u8>, usize)> {
+    unsafe extern "C" {
+        fn malloc_usable_size(ptr: *mut c_void) -> usize;
+    }
+    let copy = copy_secret(secret).ok()?;
+    // SAFETY: `copy` is a live block from `malloc` (glibc and musl both
+    // have `malloc_usable_size`), NUL-terminated by `copy_secret`, and
+    // freed once, here.
+    unsafe {
+        let usable = malloc_usable_size(copy.cast::<c_void>());
+        let bytes = bounded_c_bytes(copy, usize::MAX).to_vec();
+        free(copy.cast::<c_void>());
+        Some((bytes, usable))
+    }
+}
+
 /// Test seam: run the conversation function over `messages` with a
 /// conversation holding `secret` (or none), the way PAM would call it,
 /// and return its code plus each reply (copied, then wiped and freed as

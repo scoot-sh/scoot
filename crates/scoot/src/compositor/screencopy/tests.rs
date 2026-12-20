@@ -57,6 +57,7 @@ use super::xrgb_needs_forcing;
 
 mod cursor;
 mod cursor_session;
+mod pending_lock;
 mod session_cap;
 #[cfg(feature = "gpu-scanout")]
 mod streaming;
@@ -217,6 +218,9 @@ enum Step {
     /// test arrives later, through [`State::note_flip_completed`] or
     /// [`State::note_blank_timeout`], rather than with the render.
     LockNoWait,
+    /// `unlock_and_destroy` on the newest lock either lock step made, then
+    /// round-trip so the compositor has processed it.
+    Unlock,
 }
 
 /// What a client answers a [`Step`] with.
@@ -760,6 +764,11 @@ fn powering_on_under_lock_presents_the_lock_screen_first() {
 ///
 /// Returns the `Instant` the wait was armed at, for the fallback-confirmation
 /// test.
+///
+/// The parked frame was already delivered and the screen is quiet, so it is
+/// not due while the lock is pending: the tests built on this pin the re-arm
+/// after the confirm, not `service_captures`' `awaiting_blank` gate. That
+/// gate is `tests/pending_lock.rs`'s.
 fn park_across_deferred_lock(fixture: &mut Fixture) -> Instant {
     fixture.run(Step::MapWindow(WINDOW_BGRA));
     fixture.run(Step::StartSession {
@@ -2268,6 +2277,13 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 lock_surfaces.push(surface);
                 lock_roles.push(role);
                 lock_buffers.push(buffer);
+                Ack::Done
+            }
+            Step::Unlock => {
+                let lock = locks.pop().ok_or("no lock to unlock")?;
+                lock.unlock_and_destroy();
+                client.locked = false;
+                queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
                 Ack::Done
             }
         };
