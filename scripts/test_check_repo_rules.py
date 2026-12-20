@@ -969,6 +969,28 @@ class WindowManagerWording(Case):
         self.assert_passes()
 
 
+class RetiredBakeNames(Case):
+    """No doc, workflow or lab file names the retired wallpaper bake."""
+
+    def test_a_name_of_the_bake_fails_wherever_it_is_looked_for(self):
+        for path, name in (("docs/nix.md", "verify-bakes"), ("docs/look.toml", "wallpaper.bake.json"),
+                           ("site/src/content/docs/looks/index.md", "wallpapers.cjs"),
+                           (".github/workflows/ci.yml", "manifest.cjs"), ("lab/README.md", "verify-bakes"),
+                           ("lab/src/wallpaper/x.ts", "manifest.cjs"), ("lab/scripts/x.cjs", "wallpapers.cjs"),
+                           ("lab/tests/x.test.ts", "verify-bakes"), ("scripts/test_check_ci_filters.py", "verify-bakes")):
+            with self.subTest(path=path):
+                before = self.repo.read(path) if (self.repo.root / path).exists() else ""
+                self.repo.write(path, before + f"run {name}\n")
+                self.assert_fails(f"{path}:{before.count(chr(10)) + 1}", "retired wallpaper bake")
+                self.repo.write(path, before)
+
+    def test_the_lab_s_own_gone_check_and_other_trees_pass(self):
+        self.repo.write("lab/tests/no-wallpaper-bake.test.ts", 'for (const f of ["scripts/wallpapers.cjs"]) {}\n')
+        self.repo.write("dev/benchmarks/notes.md", "verify-bakes is gone\n")
+        self.repo.write("docs/assets/x.svg", "wallpapers.cjs\n")
+        self.assert_passes()
+
+
 class BareIssueKeys(Case):
     """Code cites an issue by its Linear URL, never by a bare key."""
 

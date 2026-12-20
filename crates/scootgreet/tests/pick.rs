@@ -92,6 +92,18 @@ fn differs(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area) -> bool {
         .any(|y| (x0..x1.min(w)).any(|x| a[(y * w + x) as usize] != b[(y * w + x) as usize]))
 }
 
+/// Whether two screenshots differ inside `area` outside the box `skip`
+/// (the clock's, whose minute may turn between them). Above, below, left
+/// and right of the box still count.
+fn differs_off(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area, skip: Area) -> bool {
+    let (sx0, sy0, sx1, sy1) = skip;
+    let (top, bottom) = (y0.max(sy0), y1.min(sy1));
+    differs(a, b, (x0, y0, x1, y1.min(sy0)))
+        || differs(a, b, (x0, y0.max(sy1), x1, y1))
+        || differs(a, b, (x0, top, x1.min(sx0), bottom))
+        || differs(a, b, (x0.max(sx1), top, x1, bottom))
+}
+
 /// The topmost row where two screenshots differ inside `area`, if any.
 fn first_change(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area) -> Option<u32> {
     let (w, h, a) = rgb(a);
@@ -399,6 +411,12 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         });
         let closed = desk.settled(1);
         let (w, h, _) = rgb(&closed);
+        let s: u32 = scale.parse().unwrap();
+        // The clock's box never counts: on the upright screen the popup
+        // opens over the time, whose minute may turn between two shots.
+        let (screen, _) = layout::fitted(w, h, s, 1.0, Side::Left);
+        let c = screen.clock;
+        let clock = (c.x, c.y, c.right(), c.bottom());
         // The chip's corner: on the row's line or above it, or in the top
         // corner.
         let corner = if down {
@@ -408,11 +426,11 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         };
         desk.key("Tab");
         let focused = until(&desk, "the chip's ring", |png| {
-            differs(&closed, png, corner)
+            differs_off(&closed, png, corner, clock)
         });
         desk.key("Return");
         let open = until(&desk, "the popup", |png| {
-            differs(&focused, png, (w / 2, 0, w, h))
+            differs_off(&focused, png, (w / 2, 0, w, h), clock)
         });
         let at = format!("{}x{} at {scale}", size.0, size.1);
         if let Some(dir) = std::env::var_os("SCOOTGREET_SHOTS") {
@@ -463,7 +481,6 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         // The popup scrolled with the cursor: the last session's row, lit,
         // is drawn just above the chip (on the row's line or its own, by
         // its focus ring), where s00's popup showed another.
-        let s: u32 = scale.parse().unwrap();
         if !down {
             let bottom_row = (
                 w / 2,
@@ -475,7 +492,9 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
                 differs(&open, png, bottom_row)
             });
         } else {
-            until(&desk, "the cursor moved", |png| differs(&open, png, column));
+            until(&desk, "the cursor moved", |png| {
+                differs_off(&open, png, column, clock)
+            });
         }
         desk.key("Return");
         // Where the popup drew, not the chip, which now names s31.
@@ -485,7 +504,7 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
             (w / 2, 0, w, h / 2)
         };
         until(&desk, "the popup closed", |png| {
-            !differs(&focused, png, popup)
+            !differs_off(&focused, png, popup, clock)
         });
         let cmd = finish(&mut desk, "alice");
         assert_eq!(cmd, ["s31-session"], "{at}");
