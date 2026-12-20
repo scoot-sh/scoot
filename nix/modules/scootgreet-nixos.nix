@@ -65,11 +65,14 @@ let
   # The look the screen reads beside greet.toml: the font first, then the
   # look's own fragment without its `font` line. `font-file` is the
   # regular file of `font.package` whose name is the family (or the family
-  # plus "Regular"), found here at build time so the screen opens it
-  # directly and walks no font directory; without one the family is
-  # looked up the slow way, through fontconfig's directories. Parsed as
-  # TOML before it is used: a broken fragment fails the build, not the
-  # login screen.
+  # plus "Regular"), else, for a family shipped only as a variable font
+  # (Inter, the default looks' sans), its "Variable" file, whose default
+  # instance is the regular face: the rule of the bar's `mkFontFile`
+  # (nix/look-catalog.nix), so the two never disagree. Found here at build
+  # time so the screen opens it directly and walks no font directory;
+  # without one the family is looked up the slow way, through
+  # fontconfig's directories, with a build warning. Parsed as TOML before
+  # it is used: a broken fragment fails the build, not the login screen.
   lookFragment =
     pkgs.runCommand "scootgreet-look.toml"
       {
@@ -84,15 +87,21 @@ let
         file=
         if [ -n "$fontPackage" ]; then
           want=$(printf '%s' "$family" | norm)
+          variable=
           while IFS= read -r candidate; do
             [ -n "$candidate" ] || continue
             base=$(basename "$candidate"); base=''${base%.*}
             have=$(printf '%s' "$base" | norm)
             if [ "$have" = "$want" ] || [ "$have" = "''${want}regular" ]; then
-              file=$(readlink -f "$candidate")
+              file=$candidate
               break
             fi
+            if [ -z "$variable" ] && [ "$have" = "''${want}variable" ]; then
+              variable=$candidate
+            fi
           done <<<"$(find -L "$fontPackage/share/fonts" -type f \( -iname '*.ttf' -o -iname '*.otf' \) 2>/dev/null | sort)"
+          if [ -z "$file" ]; then file=$variable; fi
+          if [ -n "$file" ]; then file=$(readlink -f "$file"); fi
           if [ -z "$file" ]; then
             echo "warning: scootgreet: no regular-face file named for \"$family\" in $fontPackage/share/fonts; the login screen looks the family up instead" >&2
           fi
@@ -302,5 +311,11 @@ in
     };
 
     fonts.packages = lib.optional (cfg.font.package != null) cfg.font.package;
+
+    # The screen's power buttons ask logind whether the greeter may
+    # suspend, restart or power off, and logind asks polkit: without
+    # polkitd every answer is no and the buttons stay hidden. On by
+    # default, as on any desktop; set it off and the screen still logs in.
+    security.polkit.enable = lib.mkDefault true;
   };
 }

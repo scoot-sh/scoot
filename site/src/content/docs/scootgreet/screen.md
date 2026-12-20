@@ -82,7 +82,7 @@ Without the scoot desktop, import the flake's `nixosModules.scootgreet`
 and name the session the text login starts:
 
 ```nix title="configuration.nix"
-imports = [ scoot.nixosModules.scootgreet ];
+imports = [ inputs.scoot.nixosModules.scootgreet ];
 programs.scootgreet = {
   enable = true;
   fallbackSession = "/run/current-system/sw/bin/sway";
@@ -111,11 +111,15 @@ stops the rebuild, so it never reaches the login screen. The module also:
   session's `TryExec` is found, and your `services.xserver.xkb` layout;
 - writes the look with the font's file in it, so the screen opens the
   font directly. Leave `fonts.fontconfig.enable` on: it is how the screen
-  finds a font if that file cannot be opened.
+  finds a font if that file cannot be opened;
+- turns on polkit (`security.polkit.enable`), which logind asks before
+  the screen may offer suspend, restart and power off. Turned off, the
+  screen hides those buttons and still logs in.
 
 With greetd's autologin (`services.greetd.settings.initial_session`),
-NixOS does not restart greetd, so after the text login fails twice, only
-another console (`Ctrl+Alt+F2`) is left until the next boot.
+NixOS does not restart greetd, so the text login never ends without a
+login: it asks again 10 seconds after an error, and takes as many wrong
+passwords as it is given.
 
 ## Logging in
 

@@ -1286,18 +1286,24 @@
             nixosModule = self.nixosModules.scoot-globalshortcuts-portal;
           };
         }
-        // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-          # scootgreet as greetd's greeter in a NixOS VM
-          # (nix/scootgreet-vm-test.nix): the real login screen up past
-          # its deadline and a keyboard login through it, and a failing
-          # one falling back to the text login. x86_64 only: it needs
-          # KVM, which CI's x86_64 runners have.
-          scootgreet-vm = pkgs.callPackage ./nix/scootgreet-vm-test.nix {
-            scootgreetModule = self.nixosModules.scootgreet;
-            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) scootgreet;
-          };
-        }
       );
+
+      # scootgreet as greetd's greeter in NixOS VMs
+      # (nix/scootgreet-vm-test.nix): the real login screen on the scoot
+      # desktop in both shipped looks, up past its deadline, with a typed
+      # login through it; a failing one falling back to the text login;
+      # and one with no font. Not a `checks` entry: it boots four VMs, so
+      # CI builds it in its own job (scootgreet-nixos, on the scootgreet
+      # gate), never in every `nix flake check`. x86_64 only: it needs
+      # KVM, which CI's x86_64 runners have. Run it with
+      # `nix build -L .#legacyPackages.x86_64-linux.scootgreet-vm`.
+      legacyPackages.x86_64-linux.scootgreet-vm =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/scootgreet-vm-test.nix
+          {
+            nixosModule = self.nixosModules.scoot;
+            scootgreetModule = self.nixosModules.scootgreet;
+            inherit (self.packages.x86_64-linux) scootgreet;
+          };
 
       formatter = forEach (pkgs: pkgs.nixfmt);
     };

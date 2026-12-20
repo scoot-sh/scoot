@@ -1384,20 +1384,13 @@ jobs:
   # almost every path that sets `scootbar` sets `scoot` as well, so it
   # was nearly always a second build of the same derivation (4.7 min in
   # run 50534621328) beside this job.
-  #
-  # On the `scootgreet` gate too: the flake check builds
-  # `checks.x86_64-linux.scootgreet-modules` (the greeter's scripts from
-  # crates/scootgreet/scripts, run against stand-ins) and boots
-  # `checks.x86_64-linux.scootgreet-vm` (the real greeter under greetd in
-  # a NixOS VM, on the runner's KVM), so a greeter change must start it.
-  # The VM is why the limit is 30 minutes.
   nix-check:
     name: Nix (flake check)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.scootgreet != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -1417,6 +1410,51 @@ jobs:
 
       - name: nix flake show --all-systems (FlakeHub eval gate)
         run: nix flake show --all-systems --json --no-write-lock-file > /dev/null
+
+  # scootgreet on NixOS: `programs.scootgreet` and the scoot desktop's
+  # `greeter.daemon = "scootgreet"`. Builds `checks.x86_64-linux.scootgreet-modules`
+  # (the module's evaluations, and the greeter's scripts from
+  # crates/scootgreet/scripts run against stand-ins; `nix-check` builds it
+  # too, inside `nix flake check`), then boots
+  # `legacyPackages.x86_64-linux.scootgreet-vm`: four NixOS VMs on the
+  # runner's KVM, the real greeter under greetd (nix/scootgreet-vm-test.nix).
+  # Its own job, on the `scootgreet` gate alone, so a compositor or bar
+  # change does not boot four VMs: a scootgreet crate or script change,
+  # a change to what it builds on, and the catch-all (nix/, flake.*) all
+  # set `scootgreet`. The scoot desktop's packages come from the
+  # scoot-sh cache (pull only, as the promo workflow), built on main.
+  scootgreet-nixos:
+    name: scootgreet on NixOS (module checks, VMs)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # Also makes /dev/kvm usable by this user.
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      - name: The module checks
+        run: nix build -L --no-link .#checks.x86_64-linux.scootgreet-modules
+
+      - name: The VMs
+        run: nix build -L --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
+
+      # The login screens the VMs shot (afterglow-login.png, linen-login.png).
+      - name: Keep the screenshots
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scootgreet-vm-screenshots
+          path: result-scootgreet-vm/*.png
+          include-hidden-files: true
+          if-no-files-found: error
 
   linux:
     name: Linux (compositor)
@@ -3674,6 +3712,7 @@ jobs:
       - session-harness
       - docs-site
       - nix-check
+      - scootgreet-nixos
       - linux
       - linux-xwayland
       - linux-minimal

@@ -94,10 +94,11 @@ programs.scootgreet.settings.user-list = false;  # optional: never list accounts
 
 With scootgreet:
 
-- The look comes from `greeter.look` as before: its colors and its sans,
-  with the font's file found at build time. `background` and
-  `softwareRendering` are ReGreet's and do nothing; for a picture, set
-  `programs.scootgreet.settings.wallpaper.image`.
+- The look comes from `greeter.look` as before: its colors, its sans,
+  with the font's file found at build time, and its wallpaper behind the
+  card. `background` replaces the wallpaper, as with ReGreet; it must be
+  a PNG or JPEG. `softwareRendering` is ReGreet's and does nothing
+  here.
 - The text login, and the screen when no session file is installed, start
   the scoot session. If you set `programs.scoot.session.command`, it must
   start with an absolute path.

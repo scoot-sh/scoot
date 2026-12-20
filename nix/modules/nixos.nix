@@ -1436,8 +1436,8 @@ in
 
       # Which login screen `enable` runs. ReGreet stays the default;
       # scootgreet is opt-in until it is the default on purpose. The
-      # look, the backdrop and `softwareRendering` below are ReGreet's;
-      # scootgreet takes the look through `programs.scootgreet` instead.
+      # look and the backdrop below reach either (scootgreet's through
+      # `programs.scootgreet`); `softwareRendering` is ReGreet's alone.
       daemon = lib.mkOption {
         type = lib.types.enum [
           "regreet"
@@ -1470,10 +1470,11 @@ in
         default = null;
         example = "/home/alice/Pictures/hills.jpg";
         description = ''
-          Background image for the ReGreet login screen
-          (`background.path` in its config). Null leaves it alone (and
-          is required under Stylix with its regreet target, which sets
-          the background from `stylix.image` itself).
+          Background image for the login screen: ReGreet's
+          `background.path`, or scootgreet's `wallpaper.image` (a PNG or
+          JPEG) with `greeter.daemon = "scootgreet"`. Null leaves the
+          look's (and is required under Stylix with its regreet target,
+          which sets the background from `stylix.image` itself).
         '';
       };
 
@@ -3069,6 +3070,12 @@ in
           lib.mkDefault sessionExec
         );
         settings.fallback-session = lib.mkIf (cfg.package != null) (lib.mkDefault sessionExec);
+        # An explicit `greeter.background` is the screen's backdrop too
+        # (a path is copied to the store, so the greeter can read it);
+        # without one, the look's below.
+        settings.wallpaper = lib.mkIf (cfg.greeter.background != null) {
+          image = lib.mkDefault "${cfg.greeter.background}";
+        };
       };
 
       # The greeter's processes end with its session: when the greeter
@@ -3192,8 +3199,10 @@ in
     # screen's font, its file found at build time (the fast path: no
     # font directory is walked at the login screen). Each at
     # `mkDefault`. Without a look, or with `theme.targets.greeter` off,
-    # the screen keeps afterglow's colors and DejaVu Sans. No backdrop:
-    # `wallpaper.image` is a setting, yours to set.
+    # the screen keeps afterglow's colors and DejaVu Sans. The backdrop
+    # pairs the session wallpaper behind the card, as ReGreet's does: the
+    # same `greeterBackdrop` (a WebP converted to PNG at build time, which
+    # the screen decodes), unless `greeter.background` is set.
     (lib.mkIf
       (
         cfg.greeter.enable
@@ -3206,6 +3215,11 @@ in
         programs.scootgreet.look = lib.mkIf (lookCatalog.rendered ? ${cfg.greeter.look}) (
           lib.mkDefault "${lookCatalog.rendered.${cfg.greeter.look}}/greet.toml"
         );
+        programs.scootgreet.settings.wallpaper =
+          lib.mkIf (cfg.greeter.background == null && greeterBackdrop != null)
+            {
+              image = lib.mkDefault "${greeterBackdrop}";
+            };
         programs.scootgreet.font = lib.mkIf (cfg.desktop.theme.fonts.sansPackage != null) {
           package = lib.mkDefault cfg.desktop.theme.fonts.sansPackage;
           family = lib.mkDefault greeterSans;

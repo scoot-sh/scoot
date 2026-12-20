@@ -17,7 +17,11 @@
 #   a failure 1, an abort 134), and a log it cannot write holds nothing
 #   up; a supervisor that succeeds starts no text login;
 # - agreety runs again only after a failure, and two failures end in the
-#   wait (whose message drops the retry when greetd does not restart);
+#   wait; when greetd does not restart (an autologin), the text login
+#   loops instead, with no limit on wrong passwords, and ends only on a
+#   login;
+# - a hole left in a template (any `@name@`, digits and underscores too)
+#   fails evaluation;
 # - the scripts' environment: coreutils and the system's programs on
 #   PATH, the console's XKB layout;
 # - `/var/lib/scootgreet` by tmpfiles, the greeter's alone;
@@ -25,11 +29,15 @@
 #   typed keys stay out; a wrong type fails evaluation);
 # - `/etc/scoot/look/greet.toml` is a copied file (the screen does not
 #   follow links), with `font` and the font's regular file as
-#   `font-file` ahead of the look's keys, and parses as TOML;
+#   `font-file` ahead of the look's keys (Inter's variable file for the
+#   default looks' sans), and parses as TOML;
+# - polkit on, for the screen's power buttons;
 # - the profile: ReGreet stays the default and scootgreet takes nothing
 #   with it; `"scootgreet"` turns ReGreet off, starts the scoot session's
 #   `Exec` from the text login and as `fallback-session`, and hands the
-#   greeter look and its sans to the screen.
+#   greeter look, its sans and its backdrop (or `greeter.background`) to
+#   the screen. ReGreet's greetd and ReGreet settings match main's,
+#   pinned below with store paths left out.
 {
   lib,
   pkgs,
@@ -201,6 +209,50 @@ let
       builtins.unsafeDiscardStringContext haystack
     );
 
+  # A value's JSON with each store path's hash and name cut to `<store>`:
+  # what the profile writes, not which build of each package it names, so
+  # a nixpkgs bump leaves it alone.
+  shape =
+    value:
+    lib.concatMapStrings (part: if builtins.isList part then "<store>" else part) (
+      builtins.split "/nix/store/[a-z0-9]{32}-[^/ \"']*" (
+        builtins.unsafeDiscardStringContext (builtins.toJSON value)
+      )
+    );
+  regreetShape =
+    e:
+    shape {
+      greetd = e.config.services.greetd.settings;
+      regreet = e.config.services.displayManager.regreet.settings;
+      cageArgs = e.config.services.displayManager.regreet.cageArgs;
+    };
+  # `regreetShape regreetDefault` on main before `greeter.daemon` existed
+  # (5fb465158): the ReGreet path is unchanged by it.
+  regreetOnMain = ''{"cageArgs":["-s","-d","-m","last"],"greetd":{"default_session":{"command":"<store>/bin/dbus-run-session <store>/bin/cage -s -d -m last -- <store>","user":"greeter"},"terminal":{"vt":1}},"regreet":{"GTK":{"cursor_theme_name":"Adwaita","font_name":"Cantarell 16","icon_theme_name":"Adwaita","theme_name":"Adwaita"}}}'';
+
+  greeterTemplate = builtins.readFile ../crates/scootgreet/scripts/scootgreet-greeter;
+  withHole =
+    hole:
+    (generate {
+      scootgreet = "/stand-in/scootgreet";
+      cage = "/stand-in/cage";
+      agreety = "/stand-in/agreety";
+      inherit session;
+      log = "/stand-in/fallback.log";
+      greeterTemplate = greeterTemplate + "\n${hole}\n";
+    }).greeterText;
+
+  # The scoot profile with an explicit `greeter.background`.
+  backdrop = pkgs.writeText "hills.png" "a picture";
+  viaDesktopBackground = profile {
+    enable = true;
+    desktop.enable = true;
+    look = "linen";
+    greeter.enable = true;
+    greeter.daemon = "scootgreet";
+    greeter.background = backdrop;
+  } { };
+
   checks = {
     "the command is the greeter script's store path and nothing more" =
       commandOf plain == "${(scriptsOf plain).greeter}"
@@ -230,12 +282,23 @@ let
       && !(has "XKB_DEFAULT_VARIANT" greeterText)
       && has "XKB_DEFAULT_LAYOUT=de; export XKB_DEFAULT_LAYOUT" (scriptsOf german).greeterText
       && has "XKB_DEFAULT_VARIANT=nodeadkeys; export XKB_DEFAULT_VARIANT" (scriptsOf german).greeterText;
-    "the fallback promises another try only while greetd restarts" =
+    "the fallback exits for greetd to restart it, or loops when greetd does not" =
       plain.config.services.greetd.restart
       && has "Trying again in 10 seconds;" fallbackText
+      && has "\nexit \"$status\"\n" fallbackText
+      && !(has "while :; do" fallbackText)
+      && !(has "--max-failures" fallbackText)
       && !autologin.config.services.greetd.restart
-      && !(has "Trying again" (scriptsOf autologin).fallbackText)
-      && has "(status $status). Ctrl+Alt+F2 opens another console." (scriptsOf autologin).fallbackText;
+      && has "\nwhile :; do\n" (scriptsOf autologin).fallbackText
+      && has "\"$agreety\" --max-failures 1000000000 \"$@\" && exit 0" (scriptsOf autologin).fallbackText
+      && !(has "exit \"$status\"" (scriptsOf autologin).fallbackText);
+    "a hole left in a template fails evaluation, whatever its name" =
+      !(refused (withHole "# a comment may say @name@"))
+      && refused (withHole "cage_args=@cage_args@")
+      && refused (withHole "x2=@x2@")
+      && refused (withHole "scale=@Scale@");
+    "polkit is on, for the screen's power buttons" =
+      plain.config.security.polkit.enable && !off.config.security.polkit.enable;
     "tmpfiles make /var/lib/scootgreet, the greeter's alone" =
       lib.filterAttrs (
         name: _:
@@ -277,6 +340,8 @@ let
       && !regreetDefault.config.programs.scootgreet.enable
       && !(regreetDefault.config.environment.etc ? "scoot/greet.toml")
       && !(has "scootgreet" (commandOf regreetDefault));
+    "profile: ReGreet's greetd and ReGreet settings are main's" =
+      regreetShape regreetDefault == regreetOnMain;
     "profile: naming regreet is the default, byte for byte" =
       commandOf regreetNamed == commandOf regreetDefault
       &&
@@ -308,6 +373,19 @@ let
         viaDesktop.config.programs.scootgreet.font.package
         == viaDesktop.config.programs.scoot.desktop.theme.fonts.sansPackage
       && viaDesktop.config.programs.scootgreet.font.family != "";
+    "profile: the default looks' sans is Inter, whose file the look takes" =
+      viaDesktop.config.programs.scootgreet.font.package == pkgs.inter
+      && viaDesktop.config.programs.scootgreet.font.family == "Inter";
+    "profile: the look's backdrop is the screen's, as a PNG" =
+      let
+        image = viaDesktop.config.programs.scootgreet.settings.wallpaper.image or "";
+      in
+      lib.hasPrefix builtins.storeDir image && lib.hasSuffix ".png" image && has "scoot-greeter-" image;
+    "profile: greeter.background is the screen's backdrop" =
+      viaDesktopBackground.config.programs.scootgreet.settings.wallpaper.image or "" == "${backdrop}";
+    "profile: no look, no backdrop" =
+      !(viaProfile.config.programs.scootgreet.settings ? wallpaper)
+      && !(viaDesktopNoTarget.config.programs.scootgreet.settings ? wallpaper);
     "profile: theme.targets.greeter off keeps the look off the screen" =
       viaDesktopNoTarget.config.programs.scootgreet.look == null
       && viaDesktopNoTarget.config.programs.scootgreet.font.package == pkgs.dejavu_fonts.minimal;
@@ -407,6 +485,14 @@ runCommand "scootgreet-modules"
       (standalone {
         programs.scootgreet.font.package = null;
       }).config.environment.etc."scoot/look/greet.toml".source;
+    # The default looks' sans: Inter ships only as a variable font.
+    lookInter =
+      (standalone {
+        programs.scootgreet.font = {
+          package = pkgs.inter;
+          family = "Inter";
+        };
+      }).config.environment.etc."scoot/look/greet.toml".source;
   }
   ''
     set -eu
@@ -443,6 +529,10 @@ runCommand "scootgreet-modules"
     EOF
     [ "$(toml "$lookNoFile")" = '{"font": "No Such Family"}' ] || fail "no file: $(toml "$lookNoFile")"
     [ "$(toml "$lookNoPackage")" = '{"font": "DejaVu Sans"}' ] || fail "no package: $(toml "$lookNoPackage")"
+    cat "$lookInter"
+    file=$(sed -n 's/^font-file = "\(.*\)"$/\1/p' "$lookInter")
+    case $file in ${pkgs.inter}/*/InterVariable.ttf) ;; *) fail "Inter's font-file: $file" ;; esac
+    [ -f "$file" ] || fail "Inter's font-file is not a file: $file"
 
     export STUB_DIR=$PWD/stub
     reset() { rm -rf "$STUB_DIR" fallback.log; mkdir -p "$STUB_DIR"; printf '%s\n' "$@" > "$STUB_DIR/agreety.plan"; }
@@ -500,11 +590,24 @@ runCommand "scootgreet-modules"
     [ "$(calls)" = 2 ] || fail "agreety ran $(calls) times"
     [ "$(cat "$STUB_DIR/sleep.calls")" = 10 ] || fail "no 10 s wait"
     grep -q 'Trying again in 10 seconds' err || fail "message: $(cat err)"
-    reset 1 3
+
+    echo "--- greetd does not restart: the text login loops until a login"
+    reset 0
+    ${noRestart.fallback}
+    [ "$(calls)" = 1 ] || fail "no restart: a good agreety ran again"
+    [ "$(cat "$STUB_DIR/agreety.calls")" = "--max-failures 1000000000 --cmd ${session}" ] \
+      || fail "no restart: agreety args $(cat "$STUB_DIR/agreety.calls")"
+    reset 1 0
+    ${noRestart.fallback}
+    [ "$(calls)" = 2 ] || fail "no restart: agreety ran $(calls) times after one failure"
+    [ ! -e "$STUB_DIR/sleep.calls" ] || fail "no restart: waited before the second try"
+    reset 1 3 1 1 0
     status=0; ${noRestart.fallback} 2> err || status=$?
-    [ "$status" = 3 ] || fail "no restart: exited $status"
-    ! grep -q 'Trying again' err || fail "promised a retry without a restart: $(cat err)"
-    grep -q 'Ctrl+Alt+F2 opens another console' err || fail "no console hint: $(cat err)"
+    [ "$status" = 0 ] || fail "no restart: exited $status"
+    [ "$(calls)" = 5 ] || fail "no restart: agreety ran $(calls) times"
+    [ "$(cat "$STUB_DIR/sleep.calls")" = "$(printf '10\n10')" ] || fail "no restart: waits $(cat "$STUB_DIR/sleep.calls")"
+    [ "$(grep -c 'The text login failed' err)" = 2 ] || fail "no restart: messages: $(cat err)"
+    grep -q '(status 3). Trying again in 10 seconds' err || fail "no restart: message: $(cat err)"
 
     echo "ok: scootgreet module"
     touch $out
