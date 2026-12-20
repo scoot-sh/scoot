@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use super::{Family, find_family, italic_siblings, squash, weight_siblings};
 use crate::font::family::font_dirs;
 use crate::font::fontconfig::{Env, dirs_from};
-use crate::font::{Error, Resolved, Spec, build, text_resolved_in, text_resolved_with};
+use crate::font::{Error, Resolved, Spec, build, text_in, text_resolved_in, text_resolved_with};
 use crate::testfont;
 
 struct Scratch(PathBuf);
@@ -693,4 +693,60 @@ fn fontconfig_file_names_a_directory_the_production_search_reads() {
         "the child failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// What the child runs of [`the_bars_text_reads_fontconfigs_directories`]
+/// are told: whether a font is to be found.
+const TEXT_CHILD: &str = "SCOOTUI_FONTCONFIG_TEXT_TEST_EXPECT";
+
+/// The bar's text (`text`, through `text_in`) falls back on fontconfig's
+/// directories: with no well-known file and nothing in the usual
+/// directories, a default family that only `$FONTCONFIG_FILE` names is
+/// found, and a configuration that names no directory finds nothing. In a
+/// child process, so that no other test sees the environment.
+#[test]
+fn the_bars_text_reads_fontconfigs_directories() {
+    if let Some(expect) = std::env::var_os(TEXT_CHILD) {
+        let got = text_in(None, &[], &[], Vec::new);
+        if expect == "found" {
+            let text = got.expect("the default family from fontconfig's directories");
+            assert_eq!(text.measure(None, "3", 50.0), 30);
+        } else {
+            let error = got.err().expect("no font");
+            assert!(matches!(error, Error::NoneFound { .. }), "{error}");
+        }
+        return;
+    }
+    let s = Scratch::new("fc-text");
+    s.font("only-here/DejaVuSans.ttf");
+    let names = s.file(
+        "names.conf",
+        format!(
+            "<fontconfig><dir>{}</dir></fontconfig>",
+            s.0.join("only-here").display()
+        )
+        .as_bytes(),
+    );
+    let none = s.file("none.conf", b"<fontconfig></fontconfig>");
+    let name = concat!(
+        module_path!(),
+        "::the_bars_text_reads_fontconfigs_directories"
+    );
+    let name = name.split_once("::").map_or(name, |(_, rest)| rest);
+    for (conf, expect) in [(&names, "found"), (&none, "none")] {
+        let out = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env(TEXT_CHILD, expect)
+            .env("FONTCONFIG_FILE", conf)
+            .env_remove("FONTCONFIG_PATH")
+            .env("HOME", s.0.join("home"))
+            .output()
+            .expect("runs the child");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "{expect}: the child failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }

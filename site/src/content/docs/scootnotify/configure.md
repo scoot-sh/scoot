@@ -827,8 +827,10 @@ scootnotify has no fontconfig. It picks the card font in this order:
    six directories deep. Only when none of these has the family, each
    `<dir>` in fontconfig's configuration is searched too
    (`/etc/fonts/fonts.conf`, or `$FONTCONFIG_FILE`, and the files it
-   includes: on NixOS, every `fonts.packages` entry). Only those lists
-   are read, never fontconfig's matching rules. Case, spaces, hyphens and
+   includes: on NixOS, every `fonts.packages` entry). A relative name is
+   looked up as fontconfig does, in `$FONTCONFIG_PATH`'s folders and then
+   `/etc/fonts`, and an included folder gives only its `[0-9]*.conf`
+   files. Only those lists are read, never fontconfig's matching rules. Case, spaces, hyphens and
    underscores do not matter: `DroidSansM Nerd Font Propo` finds
    `DroidSansMNerdFontPropo-Regular.otf`. Only `.ttf` and `.otf` files
    named the family, or the family plus `Regular`, `Variable` or `Bold`,
