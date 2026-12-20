@@ -991,7 +991,7 @@ jobs:
                 crates/scootgreet/Cargo.toml)
                   scootgreet=true
                   nix_flake=true ;;
-                crates/scootgreet/src/screen/flow.rs | crates/scootgreet/src/screen/power.rs)
+                crates/scootgreet/src/screen/flow.rs | crates/scootgreet/src/screen/power.rs | crates/scootgreet/src/screen/power/row.rs)
                   scootgreet=true
                   lab=true ;;
                 crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations | scripts/scootgreet-greetd-test)
@@ -1058,7 +1058,7 @@ jobs:
                 # surface.test.ts, auth.test.ts, auth-text.test.ts,
                 # auth-kit.test.ts, bar-shape.test.ts, greet-scene.test.ts):
                 # a change runs the lab too, besides every scootui consumer.
-                crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs | crates/scootui/src/theme.rs | crates/scootui/src/entry.rs | crates/scootui/src/entry/message.rs | crates/scootui/src/entry/field.rs | crates/scootui/src/entry/power.rs | crates/scootui/src/entry/power_paint.rs | crates/scootui/src/entry/user_picker_paint.rs | crates/scootui/src/auth_screen/layout.rs)
+                crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs | crates/scootui/src/theme.rs | crates/scootui/src/entry.rs | crates/scootui/src/entry/message.rs | crates/scootui/src/entry/field.rs | crates/scootui/src/entry/power.rs | crates/scootui/src/entry/power_paint.rs | crates/scootui/src/entry/user_picker_paint.rs | crates/scootui/src/entry/session_picker_paint.rs | crates/scootui/src/auth_screen/layout.rs)
                   scootbg=true
                   scoot_goldens=true
                   scootbar=true
