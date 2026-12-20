@@ -133,6 +133,7 @@ pkgs.testers.runNixOSTest {
   };
   testScript = ''
     import re
+    from datetime import timedelta
 
     # The login screen and its supervisor, never cage: cage's own command
     # line holds "scootgreet greet" too.
@@ -151,11 +152,11 @@ pkgs.testers.runNixOSTest {
 
     def screen_up(machine):
         machine.wait_for_unit("greetd.service")
-        machine.wait_until_succeeds(f"pgrep -u greeter -f '{GREET}'", timeout=120)
+        machine.wait_until_succeeds(f"pgrep -u greeter -f '{GREET}'", timeout=timedelta(seconds=120))
         screen, supervisor = pids(machine, GREET), pids(machine, SUPERVISOR)
         assert len(screen) == 1 and len(supervisor) == 1, f"screen {screen}, supervisor {supervisor}"
         # Past the supervisor's 15 s first-frame deadline.
-        machine.sleep(20)
+        machine.sleep(timedelta(seconds=20))
         later = (pids(machine, GREET), pids(machine, SUPERVISOR))
         assert later == (screen, supervisor), (
             f"the screen restarted: screen {screen} then {later[0]}, supervisor {supervisor} then {later[1]}"
@@ -177,7 +178,7 @@ pkgs.testers.runNixOSTest {
             machine.succeed(f"test -s '{image}'")
             font_lines = re.findall(r"scootgreet: (?:no font|font:).*", journal(machine))
             assert not font_lines, f"font lines: {font_lines}"
-            machine.wait_for_text(r"(?i)user ?name|sign ?in", timeout=120)
+            machine.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
             machine.screenshot(f"{machine.name}-login")
 
     with subtest("afterglow: no name on the screen or in the journal"):
@@ -191,8 +192,9 @@ pkgs.testers.runNixOSTest {
         # password prompt that follows (screen/flow.rs), so no wait between.
         afterglow.send_chars("alice\n")
         afterglow.send_chars("foobar\n")
-        afterglow.wait_for_file("/tmp/session-alice", timeout=60)
-        afterglow.succeed("pgrep -u alice -f scootgreet-test-session")
+        afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+        # The stand-in session execs `sleep infinity` once it has marked.
+        afterglow.succeed("pgrep -u alice -x sleep")
         state = afterglow.succeed("cat /var/lib/scootgreet/state")
         lines = [line for line in state.splitlines() if not line.startswith("#")]
         assert lines == ["last-user bob", "session bob test", "last-session test"], f"state: {state!r}"
@@ -203,13 +205,13 @@ pkgs.testers.runNixOSTest {
 
     with subtest("broken: the failure is noted, then a text login starts the session"):
         broken.wait_for_unit("greetd.service")
-        broken.wait_until_succeeds("pgrep -x agreety", timeout=60)
+        broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
         broken.wait_until_succeeds("grep -q 'scootgreet-greeter: scootgreet session exited with status 1$' /var/lib/scootgreet/fallback.log")
         broken.wait_until_tty_matches("1", "login: ")
         broken.send_chars("alice\n")
         broken.wait_until_tty_matches("1", "Password: ")
         broken.send_chars("foobar\n")
-        broken.wait_for_file("/tmp/session-alice", timeout=60)
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
 
     with subtest("broken: with /var/lib/scootgreet read-only the text login still runs"):
         broken.succeed("systemctl stop greetd")
@@ -224,7 +226,7 @@ pkgs.testers.runNixOSTest {
         broken.send_chars("alice\n")
         broken.wait_until_tty_matches("1", "Password: ")
         broken.send_chars("foobar\n")
-        broken.wait_for_file("/tmp/session-alice", timeout=60)
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
         after = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
         assert after == before, f"a read-only log was written: {before} then {after} lines"
   '';
