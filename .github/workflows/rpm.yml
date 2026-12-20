@@ -215,6 +215,12 @@ jobs:
           # directory, the greeter user's alone; agreety and cage; and the
           # example on greetd's own vt.
           sh packaging/scootgreet/check-system --greeter-user greetd --agreety /usr/bin/agreety
+          # rpm owns the directory as tmpfiles.d makes it: nothing to report.
+          rpm -V scootgreet > /tmp/rpm-verify || :
+          cat /tmp/rpm-verify
+          if grep -q /var/lib/scootgreet /tmp/rpm-verify; then
+            echo "::error title=rpm -V reports /var/lib/scootgreet::the %ghost entry's owner or mode differs from the tmpfiles.d entry."; exit 1
+          fi
           scootbar daemon --check --config /usr/share/doc/scootbar/bar.toml.example
           scootlaunch --check
           dbus-run-session -- scootnotify daemon --check --config /usr/share/doc/scootnotify/notify.toml.example
@@ -419,8 +425,20 @@ jobs:
           rpm -q --filetriggers systemd > /tmp/systemd-filetriggers
           grep -q 'systemd-tmpfiles", "--create"' /tmp/systemd-filetriggers \
             || { echo "::error title=openSUSE systemd no longer applies tmpfiles.d on install::scootgreet.spec relies on that trigger."; exit 1; }
-          test -d /var/lib/scootgreet || systemd-tmpfiles --create scootgreet.conf
+          echo "scootgreet %post, as installed (empty on openSUSE):"
+          rpm -q --scripts scootgreet
+          if test -d /var/lib/scootgreet; then
+            echo "/var/lib/scootgreet existed after install"
+          else
+            echo "/var/lib/scootgreet did not exist after install: applying the entry as the trigger would"
+            systemd-tmpfiles --create scootgreet.conf
+          fi
           getent passwd greeter || { echo "::error title=openSUSE greetd has no greeter user::fix greeter_user in scootgreet.spec."; rpm -q --scripts greetd; exit 1; }
+          rpm -V scootgreet > /tmp/rpm-verify || :
+          cat /tmp/rpm-verify
+          if grep -q /var/lib/scootgreet /tmp/rpm-verify; then
+            echo "::error title=rpm -V reports /var/lib/scootgreet::the %ghost entry's owner or mode differs from the tmpfiles.d entry."; exit 1
+          fi
           sh packaging/scootgreet/check-system --greeter-user greeter --agreety /usr/bin/agreety \
             --doc-dir /usr/share/doc/packages/scootgreet \
             || { rpm -ql greetd; exit 1; }

@@ -116,7 +116,8 @@ sh -n greetd-files/scootgreet-fallback
 %{_bindir}/scootgreet-greeter
 %{_bindir}/scootgreet-fallback
 %{_tmpfilesdir}/scootgreet.conf
-%ghost %dir %{_sharedstatedir}/scootgreet
+# Owned as the tmpfiles.d entry makes it, so rpm -V matches.
+%ghost %dir %attr(0700,%{greeter_user},%{greeter_user}) %{_sharedstatedir}/scootgreet
 %license source/LICENSE source/NOTICE source/THIRD-PARTY-LICENSES
 %doc source/greetd-config.toml.example
 

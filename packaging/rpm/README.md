@@ -23,8 +23,9 @@ starts `/usr/bin/scoot-session`, or what `SCOOTGREET_SESSION` names in
 `/etc/scootgreet/fallback.env`, or the user's login shell when that
 program is missing), `scootgreet.conf` in `%{_tmpfilesdir}`
 (`/var/lib/scootgreet` for greetd's greeter user, created in `%post` and
-owned as a `%ghost` directory) and a `greetd-config.toml.example` on vt 1
-under `%doc`, on the vt the distribution's greetd config names. It
+owned as a `%ghost` directory with the greeter user and mode `0700`, so
+`rpm -V` is clean) and a `greetd-config.toml.example` under `%doc`, on the
+vt the distribution's greetd config names (the table below). It
 requires `greetd` and `cage`, programs it runs (and `greetd-agreety` on
 openSUSE, which ships agreety on its own), and recommends `scoot`, the
 session the text login starts. The spec keeps Fedora's
