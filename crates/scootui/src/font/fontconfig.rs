@@ -31,7 +31,7 @@ use std::io::Read as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{FileType, Mode, OFlags, fstat, open};
+use rustix::fs::{Access, FileType, Mode, OFlags, access, fstat, open};
 
 #[cfg(test)]
 mod tests;
@@ -87,12 +87,14 @@ impl Env {
     }
 
     /// The file a relative configuration name is: in the first folder of
-    /// [`Env::config_path`] that has it. `None` when none has.
+    /// [`Env::config_path`] that has it readable. `None` when none has.
     fn find_config(&self, name: &Path) -> Option<PathBuf> {
         self.config_path
             .iter()
             .map(|dir| dir.join(name))
-            .find(|file| file.exists())
+            // Readable, as fontconfig's `access(R_OK)` asks: a file it
+            // cannot read is passed over for the next folder's.
+            .find(|file| access(file, Access::READ_OK).is_ok())
     }
 
     fn config_home(&self) -> Option<PathBuf> {
@@ -258,10 +260,12 @@ impl Scan<'_> {
         match (prefix, kind) {
             (Prefix::Xdg, Kind::Dir) => self.env.data_home().map(|data| data.join(path)),
             (Prefix::Xdg, Kind::Include) => self.env.config_home().map(|config| config.join(path)),
-            (Prefix::Relative, _) => Some(here.join(path)),
+            (Prefix::Relative, Kind::Dir) => Some(here.join(path)),
             // Looked up on the configuration path, as fontconfig does,
             // wherever the element is.
-            (Prefix::Default, Kind::Include) => self.env.find_config(path),
+            // `prefix="relative"` too: fontconfig honours only `xdg` on an
+            // include.
+            (Prefix::Default | Prefix::Relative, Kind::Include) => self.env.find_config(path),
             // Relative to the working directory: nothing to go on.
             (Prefix::Default, Kind::Dir) => None,
         }
@@ -290,7 +294,9 @@ enum Prefix {
     /// `xdg`: `$XDG_DATA_HOME` for a `<dir>`, `$XDG_CONFIG_HOME` for an
     /// `<include>`.
     Xdg,
-    /// `relative`: the folder of the file it is in.
+    /// `relative`: for a `<dir>`, the folder of the file it is in. An
+    /// `<include>` ignores it, as fontconfig does, and is looked up on the
+    /// configuration path.
     Relative,
 }
 

@@ -338,6 +338,45 @@ fn a_relative_include_is_the_first_on_the_configuration_path() {
     assert!(dirs_from(&main, &no_env()).is_empty());
 }
 
+/// `prefix="relative"` on an `<include>` changes nothing: fontconfig
+/// honours only `xdg` there, so the name is looked up on the
+/// configuration path, not beside the including file. On a `<dir>` it is
+/// the including file's folder.
+#[test]
+fn a_relative_prefix_on_an_include_is_ignored() {
+    let s = Scratch::new("rel-prefix");
+    let main = s.conf(
+        "main/fonts.conf",
+        r#"<include prefix="relative">rel.conf</include><dir prefix="relative">beside-dir</dir>"#,
+    );
+    s.conf("main/rel.conf", "<dir>/beside/include</dir>");
+    s.conf("path/rel.conf", "<dir>/on/path</dir>");
+    assert_eq!(
+        dirs_from(&main, &config_path_env(&[s.path("path")])),
+        vec![PathBuf::from("/on/path"), s.path("main/beside-dir")]
+    );
+}
+
+/// A name the first folder has but cannot be read is taken from the next
+/// folder, as fontconfig's `access(R_OK)` check does.
+#[test]
+fn an_unreadable_file_on_the_path_is_passed_over() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let s = Scratch::new("unreadable");
+    let main = s.conf("fonts.conf", "<include>other.conf</include>");
+    let locked = s.conf("a/other.conf", "<dir>/from/a</dir>");
+    s.conf("b/other.conf", "<dir>/from/b</dir>");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // As root, permission bits do not bind: nothing to test then.
+    if std::fs::File::open(&locked).is_ok() {
+        eprintln!("skipped: an unreadable file can be read here (root?)");
+        return;
+    }
+    let got = dirs_from(&main, &config_path_env(&[s.path("a"), s.path("b")]));
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(got, vec![PathBuf::from("/from/b")]);
+}
+
 /// An included folder gives only what fontconfig reads from one: names
 /// that start with a digit and end in `.conf`, in name order.
 #[test]
