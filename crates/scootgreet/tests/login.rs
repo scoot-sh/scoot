@@ -511,8 +511,6 @@ fn help_and_version() {
     );
 }
 
-/// `scootgreet login` run through `sh`, so a test can hand it a numbered
-/// descriptor with a redirection: `setup` runs first, then `exec`s it.
 /// `path` opened `O_PATH`: a descriptor that names the file and cannot
 /// read it.
 fn o_path(path: &Path) -> OwnedFd {
@@ -524,6 +522,8 @@ fn o_path(path: &Path) -> OwnedFd {
     .expect("an O_PATH open")
 }
 
+/// `scootgreet login` run through `sh`, so a test can hand it a numbered
+/// descriptor with a redirection: `setup` runs first, then `exec`s it.
 fn via_sh(greetd: &FakeGreetd, data: &Path, setup: &str, extra: &str) -> Command {
     let mut command = Command::new("/bin/sh");
     command

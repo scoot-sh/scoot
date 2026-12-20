@@ -417,6 +417,10 @@ fn a_long_password_reaches_a_module_whole() {
     for len in [24, 40, 56, 504, 511] {
         let password = String::from_utf8(secret_of(len)).unwrap();
         let Some((dir, confdir)) = exec_service(&modules, &password) else {
+            assert!(
+                std::env::var_os("SCOOTLOCK_REQUIRE_PAM").is_none(),
+                "SCOOTLOCK_REQUIRE_PAM is set but there is no bash for pam_exec's script"
+            );
             eprintln!("skipped -- no bash");
             return;
         };
