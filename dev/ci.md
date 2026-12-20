@@ -16,15 +16,34 @@ side so a run costs the longest job, not the sum:
   on the `scoot` and `scootbar` gates: the flake check builds the scootbar
   module check (`checks.x86_64-linux.scootbar-modules`), which a separate
   job used to build a second time.
-- `linux-xwayland` and `linux-minimal` each restore the `linux` cargo cache
-  read-only and rebuild Smithay under their own feature unification.
-  Neither saves: a feature-rebuilt `target/` is useless to the default
-  build and would only cost a second multi-GB cache line. The three jobs
-  also share out clippy on scoot's feature sets (defaults in `linux`, none
-  and `gpu-scanout` alone in `linux-minimal`, `xwayland` alone in
-  `linux-xwayland`) instead of calling `scripts/clippy-features scoot`: a
-  set is about a minute of Smithay, so one job running all four would become
-  the longest. `scripts/test_clippy_features.py` fails if a set is missing.
+- `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
+  Smithay under its own feature unification. It does not save: a
+  feature-rebuilt `target/` is useless to the default build and would only
+  cost a second multi-GB cache line. The two jobs share out clippy on
+  scoot's feature sets (defaults and `xwayland` alone in `linux`, none and
+  `gpu-scanout` alone in `linux-minimal`) instead of calling
+  `scripts/clippy-features scoot`: a set is about a minute of Smithay, so
+  one job running all four would become the longest.
+  `scripts/test_clippy_features.py` fails if a set is missing.
+- `scoot-goldens` runs scoot's integration tests against the built bar
+  when the bar, scootui or scoot-xdg changes and the compositor does not
+  (they set `scoot_goldens`, not `scoot`): the look-golden suite runs the
+  real bar beside the test's scoot, and `scoot look apply` checks its bar
+  fragment with the bar it finds there. It builds what `linux` builds and
+  runs every integration test file of the crates `linux` tests, in
+  `linux`'s test environment. Nothing else `linux` or `linux-minimal`
+  runs reaches the bar, so a bar-side change no longer starts them. When
+  `scoot` is set on a pull request or a queue group, `linux` runs those
+  tests itself and `scoot-goldens` is skipped; main, nightly and a
+  dispatch, which classify no diff, run it beside `linux`, so the job runs
+  before a bar-only pull request needs it.
+- xwayland is a default feature, so it has no job of its own: `linux`'s
+  test steps put `Xwayland`, xclock, xeyes and a Nix `pkill` on PATH and
+  set `SCOOT_REQUIRE_XWAYLAND=1`, which turns a live XWayland suite's skip
+  into a failure. The missing-binary fallback still runs there: the suite
+  re-runs it with an empty PATH, and the GPU-free smoke run, which never
+  sees the binary, takes its no-binary branch. A second smoke run, with
+  `Xwayland` on PATH, covers the real server end to end.
 - `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
   each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo
@@ -40,7 +59,61 @@ side so a run costs the longest job, not the sum:
   cache read-only and add the live-compositor runs.
 - The `changes` job runs its own filter tests
   (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`),
-  so the filters cannot rot. An unknown path runs everything. The check
+  so the filters cannot rot. An unknown path runs everything. CI's own
+  check scripts and their tests, and `.claude/`, run nothing beyond the
+  always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
+  that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`
+  reads them (`ScriptsReadByNoJobTest`). That no doc, workflow or lab
+  file names the retired wallpaper bake is a repo rule
+  (`scripts/check-repo-rules`, every change), not a lab test, so a doc
+  edit starts no lab run for it.
+  A `Cargo.lock` change runs what an edit to the manifests of the crates
+  it can touch would: `scripts/ci-lock-packages` compares the lock's
+  `[[package]]` entries at the base and at the head. A changed version
+  brings its own manifest, which can ask other features of its own
+  dependencies, and cargo unifies features across every crate that builds
+  them. So the script takes each changed entry and everything it depends
+  on, on the side where it is locked, and lists every workspace crate
+  whose locked closure (normal, build and dev edges, every target and
+  feature) holds any of those, at the base or the head. A crate that
+  builds a shared dependency of the bumped package is listed even when it
+  never builds the package. Dependent crates are in that closure, so they
+  are listed too. So a lock change nearly always runs `linux`: of the 80
+  lock changes on main from 2026-10-30 to 2026-12-19, none would skip it.
+  Of the lock's 195 registry packages, a change to one alone skips it for
+  9 (`arrayref`, `arrayvec`, `data-url`, `float-cmp`, `imagesize`,
+  `pico-args`, `polycool`, `siphasher`, `strict-num`). The change also
+  starts `nix-check` (the `nix-flake` output): the flake's crane builds
+  vendor every locked package. When the script can't tell, it fails and `Cargo.lock` falls to
+  the catch-all, which runs everything: the lock doesn't parse, something
+  outside the package entries changed (its version, a `[patch]` table), a
+  changed package is reached by no crate, or no entry changed. A lock
+  change that skips `linux` runs `workspace-lint`, as any crate change
+  that skips `linux` does. The filter check models `Cargo.lock` as CI
+  runs it: on its own it starts only `nix-check`, and the lock lines in
+  the classify step are pinned. A crate file that reads `Cargo.lock` is
+  probed as that, so it fails unless the script's `LOCK_READERS` says why
+  it reads only its own crate's closure, which the lock rule covers.
+  We chose this over
+  guppy's `determinator`: that crate is a library with no command in
+  nixpkgs (`cargo-guppy` has no determinator command), so it would mean
+  building our own binary and running `cargo metadata` with network
+  access at both commits in the `changes` job, while the lock already
+  holds every edge cargo resolved.
+  What only the flake check reads runs only `nix-check` (the `nix-flake`
+  output): `nix/tests.nix`, the other `nix/*-tests.nix` checks,
+  `nix/scootui-nixos-fonts-check.nix`, `nix/kache-config-check.nix`,
+  `nix/modules/` and the test look packs. `nix/test-looks/` runs
+  `docs-site` too, whose `check-regreet-css-scope.sh` reads their
+  `regreet.css`. `flake.nix` names these files only in its `checks`,
+  `homeModules` and `nixosModules` outputs, which only `nix flake check`
+  and `nix flake show` evaluate. Every other job's Nix is `nix develop`,
+  `nix build .#docs-site`, `--inputs-from .` or `nix fmt`, and
+  `NixFlakeOnlyTest` fails if that changes, if another Nix file imports
+  one of these files, or if code outside `nix/` reads one without being
+  listed with its job. `flake.nix`, `flake.lock` and the rest of `nix/`
+  still run everything: every job but `release-plz-crates`, `promo`,
+  `session-harness` and the always-run ones evaluates the flake. The check
   keeps no job list of its own; it reads it from `ci.yml`:
   - A job's crates are the `-p` arguments of its cargo commands, plus
     their workspace dependencies (`cargo metadata`). Dev-dependencies
@@ -52,7 +125,32 @@ side so a run costs the longest job, not the sum:
   - A binary a job only builds counts too: the client jobs run their live
     tests on the built `scoot`, so a compositor change runs them. A
     deliberate exception goes in the script's `FIXTURE_EXEMPTIONS` with
-    its reason (today: `scootbg` in the `linux` jobs' smoke runs).
+    its reason (today: `scootbg` in the `linux` jobs' smoke runs, and
+    `scootbar` in `linux`). `COVERED_BY` names the job that runs an
+    exempted crate's tests instead (`scoot-goldens` for `linux`'s
+    `scootbar`); the check fails unless that job builds the crate and
+    tests every crate the exempted job tests. `SUBSET_OF` names a job
+    whose work another job's contains (`scoot-goldens` in `linux`), so
+    a change that runs the larger job satisfies the smaller one; the
+    check fails if the smaller job builds or tests a crate the larger one
+    does not. `UNCOVERED_EXEMPTIONS` lists the exemptions no job covers;
+    every other exemption must be in `COVERED_BY`.
+  - `linux`'s `cargo fmt --all --check` and
+    `cargo clippy --workspace --all-targets -- -D warnings` lint every
+    crate, and cargo unifies features across the workspace, so no `-p`
+    lint stands in for them: a feature one crate turns on in another can
+    add an impl that makes a third crate's call ambiguous. A change under
+    `crates/` that does not run `linux` (no `scoot`) runs
+    `workspace-lint`, which runs those two lines word for word, in the
+    same `nix develop` shell, over `linux`'s cache. The check pins the
+    classify rule that starts it, `linux`'s gate the rule reads, and the
+    job's lines: each in a step with the same settings as `linux`'s
+    (`shell`, `env`, `if`, `continue-on-error` and the rest), after the
+    same run lines, in a job with the same `runs-on`, `container`, `env`
+    and `defaults`. What else those lints read, outside `crates/` (the
+    workspace `Cargo.toml`, cargo, rustfmt and clippy config, and the
+    toolchain: `flake.nix`, `flake.lock`, `nix/dev-shell.nix`,
+    `vm/compositor-deps.nix`), must run `linux` itself (`LINT_INPUTS`).
   - A file a crate reads from outside its directory (`include_str!`,
     `include_bytes!`, `#[path]`, or, in a file that uses
     `CARGO_MANIFEST_DIR`, any string literal with a `/` that names an
@@ -65,6 +163,27 @@ side so a run costs the longest job, not the sum:
     `READ_EXEMPTIONS`. The entry fails once one of those names the variable
     outside a comment, or once the test stops reading the path or the
     variable.
+  - `nix-check` runs no cargo, but `nix flake check` builds the packages
+    `flake.nix`'s `checks` name (today `scootbar`, `scoot-look`,
+    `scootlaunch`, `scootnotify` and the portal; `nix-store -qR` on each
+    check's derivation holds exactly those crates' packages). The check
+    reads that list from the `checks` output and holds `nix-check` to
+    those crates and their dependencies, as it holds a cargo job to its
+    `-p` crates. It also needs `nix-check` for every `Cargo.toml` in the
+    packages' source (crane's dependency build is workspace-wide on Linux,
+    and cargo loads every member's manifest), and for every file a path
+    literal in `flake.nix` or `nix/` names, except the docs site's
+    package files, which the `docs-site` job builds. So the locker's and
+    the greeter's manifests run `nix-check`; their code does not, since
+    no check builds them.
+  - Every path outside `lab/` that a string in `lab/src`, `lab/tests` or
+    `lab/scripts` names relative to its file (an import, a glob,
+    `new URL(..., import.meta.url)`, `resolve(__dirname, ...)`) must run
+    `lab`. A `${x}` part is filled with each string in the same file when
+    it is the only one, and matches one path segment otherwise; a computed
+    path that names no file fails the check, so a read it cannot see is
+    never dropped. A key into a map a glob filled is no read. A path built
+    some other way (`join(repo, "looks")`) is not seen.
   - A job that runs any cargo command has an `if` of exactly
     `${{ !cancelled() && <changes outputs != 'false', joined by ||> }}`.
 

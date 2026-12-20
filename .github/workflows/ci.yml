@@ -158,8 +158,18 @@ jobs:
   #     crates/scootbg/*                    -> look too: scoot-look pins
   #     scootbg's MAX_SIDE against its source; sample.rs, sample/ and cli.rs
   #     also run scoot, where scootctl samples through the built scootbg
-  #   anything else that is not docs (Cargo.toml, Cargo.lock, flake.*,
-  #   nix/, .github/, .config/, resources/ outside the session paths
+  #   Cargo.lock                           -> what crates/<crate>/Cargo.toml
+  #                                           runs, for each crate whose locked
+  #                                           dependency graph holds a changed
+  #                                           package or one it depends on
+  #                                           (scripts/ci-lock-packages), and
+  #                                           nix_flake; all when the script
+  #                                           cannot tell
+  #   nix/tests.nix, nix/*-tests.nix, nix/modules/, the test look packs
+  #                                        -> nix_flake (nix-check), and
+  #                                           docs_site for nix/test-looks/
+  #   anything else that is not docs (Cargo.toml, flake.*,
+  #   other nix/ files, .github/, .config/, resources/ outside the session paths
   #   above, devenv.*, other scripts/ and
   #   vm/ files, LICENSE)                  -> all
   #   either side                          -> the scootbg-on-scoot
@@ -396,6 +406,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       scoot: ${{ steps.classify.outputs.scoot }}
+      scoot-goldens: ${{ steps.classify.outputs.scoot_goldens }}
       scootbg: ${{ steps.classify.outputs.scootbg }}
       scootbar: ${{ steps.classify.outputs.scootbar }}
       scootlaunch: ${{ steps.classify.outputs.scootlaunch }}
@@ -410,6 +421,8 @@ jobs:
       lab: ${{ steps.classify.outputs.lab }}
       lab-gl: ${{ steps.classify.outputs.lab_gl }}
       promo: ${{ steps.classify.outputs.promo }}
+      nix-flake: ${{ steps.classify.outputs.nix_flake }}
+      workspace-lint: ${{ steps.classify.outputs.workspace_lint }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -434,6 +447,7 @@ jobs:
             base=$MQ_BASE
           fi
           scoot=true
+          scoot_goldens=true
           scootbg=true
           scootbar=true
           scootlaunch=true
@@ -448,9 +462,11 @@ jobs:
           lab=true
           lab_gl=true
           promo=true
+          nix_flake=true
           if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
+            scoot_goldens=false
             scootbg=false
             scootbar=false
             scootlaunch=false
@@ -465,6 +481,24 @@ jobs:
             lab=false
             lab_gl=false
             promo=false
+            nix_flake=false
+            # Cargo.lock: the crates whose locked dependency graph holds a
+            # changed package or anything it depends on (its new version
+            # can ask other features of those; scripts/ci-lock-packages,
+            # their dependents included) stand in for it, as an edit to
+            # their manifests would, so they run every job that builds
+            # them. check-ci-filters.py pins these lines. The flake
+            # check runs too: its crane builds vendor every locked
+            # package. When the script cannot tell (a lock it cannot
+            # parse, a change outside the package entries, a package no
+            # crate reaches), Cargo.lock stays in the list and runs
+            # everything.
+            if grep -qxF Cargo.lock <<<"$changed" && manifests=$(python3 scripts/ci-lock-packages "$base"); then
+              printf 'Cargo.lock reaches:\n%s\n' "$manifests"
+              changed=$(grep -vxF Cargo.lock <<<"$changed" || true)
+              changed=$(printf '%s\n%s\n' "$changed" "$manifests" | sed '/^$/d')
+              nix_flake=true
+            fi
             while IFS= read -r path; do
               case "$path" in
                 # The homepage tour and the README poster, made by
@@ -518,14 +552,21 @@ jobs:
                 # docs-site job reads them, so a look-only change runs it
                 # (a `docs/*` change otherwise runs nothing, and the
                 # `*.md | docs/* | dev/*` arm below must stay first-match
-                # for everything else there).
+                # for everything else there). nix-check too: the NixOS
+                # greeter module installs the look's sheet
+                # (nix/lib/look-shipped.nix), and nix/tests.nix reads it back.
                 docs/examples/*/regreet.css)
                   docs_site=true
-                  lab=true ;;
+                  lab=true
+                  nix_flake=true ;;
                 # lab/scripts/look-leaves.py --check (the lab job) pins these
                 # generated leaves, so an edit to one runs it.
+                # The home-manager theme installs them where the example
+                # ships them (nix/lib/look-shipped.nix), so nix-check's
+                # module checks see each one come and go.
                 docs/examples/*/helix/* | docs/examples/*/btop/* | docs/examples/*/starship.toml)
-                  lab=true ;;
+                  lab=true
+                  nix_flake=true ;;
                 # The shipped-looks agreement check reads these at flake
                 # evaluation (nix/looks-examples-check.nix, via
                 # `nix flake check` in the scoot-gated nix-check job), so
@@ -541,9 +582,13 @@ jobs:
                 # The lab's presets also read the launcher and notifier
                 # desktop files (and its bundle at /lab/ carries them);
                 # nothing else evaluates them.
+                # nix-check too: the flake's look catalog lists the example
+                # directories whole (nix/lib/look-shipped.nix,
+                # nix/looks-examples-check.nix).
                 docs/examples/*/launch.toml | docs/examples/*/notify.toml)
                   lab=true
-                  docs_site=true ;;
+                  docs_site=true
+                  nix_flake=true ;;
                 # The cursor shapes' licence notes, which a scoot test reads
                 # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs.
                 # Before `*.md`, which runs nothing.
@@ -558,12 +603,38 @@ jobs:
                 # job). Before `*.md | docs/*`.
                 docs/examples/look-targets/*)
                   scoot=true ;;
+                # What only the flake check reads: flake.nix's `checks`
+                # (nix/tests.nix, the other module and package checks and
+                # the look packs they read) and the home-manager and NixOS
+                # modules (`homeModules`, `nixosModules`), which nothing but
+                # those checks and `nix flake show` evaluates. Only
+                # nix-check runs them: every other job's Nix (`nix develop`,
+                # `nix build .#docs-site`, `--inputs-from .`, `nix fmt`)
+                # never evaluates those attributes, and the docs site's
+                # `nix fmt --check` over every .nix file is nix-check's first
+                # step too (NixFlakeOnlyTest in
+                # scripts/test_check_ci_filters.py). Before `*.md`: a look
+                # pack's README is what keeps its directory, which the checks
+                # list.
+                nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-look-packs/* | nix/test-look-retired/*)
+                  nix_flake=true ;;
+                # The test looks: the same, and the docs site job's
+                # scripts/check-regreet-css-scope.sh reads their regreet.css.
+                nix/test-looks/*)
+                  nix_flake=true
+                  docs_site=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The promo scripts and their tests, and the manual workflow
-                # that shoots in a NixOS VM: the promo job tests and
-                # shellchecks them; nothing CI builds comes from them.
-                scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/promo-nixos.sh | scripts/test_promo_nixos.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py | .github/workflows/promo.yml)
+                # that shoots in a NixOS VM: the promo job tests and lints
+                # them (shellcheck); nothing CI builds comes from them.
+                scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/test_promo_nixos.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py | .github/workflows/promo.yml)
                   promo=true ;;
+                # The NixOS shoot's host script: the same, and nix/promo.nix
+                # names it, so `nix flake check` (nix-check), evaluating the
+                # promo package, needs it to exist.
+                scripts/promo-nixos.sh)
+                  promo=true
+                  nix_flake=true ;;
                 # The promo packages: promo-shots.sh reads the list, and so
                 # does nix/promo.nix, which the `nix-check` job's
                 # `nix flake check` evaluates.
@@ -643,6 +714,22 @@ jobs:
                 # the feature-matrix script's tests.
                 scripts/pre-push | scripts/test_pre_push.py | scripts/test_clippy_features.py) ;;
                 scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
+                # CI's own checks and their tests: the changes job runs the
+                # filter check, the Cargo.lock reader and their tests on
+                # every event, repo-rules the
+                # repo rules (which import rust_source), rust_source's tests
+                # and the pre-push tests on every event, and pr-title the
+                # title check and its tests on every pull request and queue
+                # group. Nothing else runs them, and no file under lab/,
+                # site/, crates/, nix/ or vm/ reads them (ScriptsReadByNoJobTest
+                # in scripts/test_check_ci_filters.py), so a change to them
+                # alone runs nothing more.
+                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/ci-lock-packages | scripts/rust_source.py | scripts/test_rust_source.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
+                # Claude Code's settings, agents and skills: only the repo
+                # rules and the PR title check read them (repo-rules and
+                # pr-title, above), and no build, test or Nix evaluation
+                # does.
+                .claude/*) ;;
                 # The feature-matrix script: the jobs that call it
                 # (scripts/check-ci-filters.py finds them).
                 scripts/clippy-features)
@@ -672,19 +759,24 @@ jobs:
                 # too).
                 release-plz.toml | scripts/check-release-plz-crates | scripts/test_check_release_plz_crates.py)
                   release_config=true ;;
-                # The session launcher and its harness: only their own job.
+                # The session launcher and its harness: their own job.
                 # The harness fakes `systemctl`/`busctl`, so it needs just
-                # sh and python3 -- no seat, no user manager, no nix.
-                resources/scoot-session | resources/systemd/* | scripts/scoot-session-test.sh)
+                # sh and python3 -- no seat, no user manager, no nix. The
+                # launcher and the units are nix-check's too: the flake
+                # installs them and nix/tests.nix reads them back.
+                resources/scoot-session | resources/systemd/*)
+                  session=true
+                  nix_flake=true ;;
+                scripts/scoot-session-test.sh)
                   session=true ;;
                 # The RPM specs and their support files: the Fedora and
                 # openSUSE container workflow (rpm.yml) owns them, so a
                 # change there alone runs nothing here.
                 packaging/rpm/*) ;;
-                # The window switcher's numbers, which the design lab's
-                # switcher test reads (lab/tests/switcher.test.ts): a change
-                # runs its own job and the lab's.
-                crates/scoot/src/compositor/switcher.rs)
+                # The window switcher's numbers and the config defaults the
+                # design lab's tests read (lab/tests/switcher.test.ts,
+                # fidelity.test.ts): a change runs its own jobs and the lab's.
+                crates/scoot/src/compositor/switcher.rs | crates/scoot/src/compositor/config.rs)
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
@@ -700,8 +792,12 @@ jobs:
                   scootnotify=true
                   scootgreet=true
                   scootlock=true ;;
-                crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs)
+                # What the design lab's tests read of the launcher
+                # (lab/tests/switcher.test.ts, weights.test.ts,
+                # picker.test.ts): its job, nix-check's (below) and the lab's.
+                crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs | crates/scootlaunch/src/switcher.rs | crates/scootlaunch/src/panel.rs | crates/scootlaunch/src/looks/*)
                   scootlaunch=true
+                  nix_flake=true
                   lab=true ;;
                 # The compositor and its CLI. scootlaunch, scootnotify,
                 # scootgreet and scootlock build the scoot binary and run
@@ -786,6 +882,12 @@ jobs:
                   scootbg=true
                   look=true
                   scoot=true ;;
+                # The aspect and variant cases the design lab's twins read
+                # (lab/tests/aspects.test.ts, variants.test.ts).
+                crates/scootbg/src/aspect/cases.json | crates/scootbg/src/variant/cases.json)
+                  scootbg=true
+                  look=true
+                  lab=true ;;
                 # Any other scootbg file runs the look job too: its
                 # MAX_SIDE pin reads scootbg's source, so drift anywhere
                 # is caught.
@@ -802,21 +904,26 @@ jobs:
                   scootlock=true
                   portal=true ;;
                 # Its manifest is read at eval time by flake.nix (the
-                # package description), as scootbg's. Any bar file fans
-                # out to the scoot jobs too: the look-golden suite runs
-                # the real bar beside its headless scoot there (see
-                # look_golden_screenshots.rs's module doc), so a bar
-                # change moves golden pixels.
+                # package description), as scootbg's, and `nix flake
+                # check` builds the bar: scoot_goldens runs nix-check. Any
+                # bar file runs scoot-goldens too: scoot's integration
+                # tests run the real bar beside the test's scoot (the
+                # look-golden suite, see look_golden_screenshots.rs's
+                # module doc, and `scoot look apply`'s bar check), so a
+                # bar change moves golden pixels. Not the compositor jobs:
+                # no test they run otherwise reaches the bar
+                # (scripts/check-ci-filters.py, FIXTURE_EXEMPTIONS).
                 # The minimap plan both scootbar's layout test and the design
-                # lab's port read (lab/tests/signature.test.ts): a change
-                # runs both sides.
-                crates/scootbar/src/modules/minimap/layout/plan-fixture.json)
-                  scoot=true
+                # lab's port read, and the bar code the lab's twins pin
+                # (lab/tests/signature.test.ts, bar-shape.test.ts,
+                # bar-generator.test.ts): a change runs both sides.
+                crates/scootbar/src/modules/minimap/layout/plan-fixture.json | crates/scootbar/src/config.rs | crates/scootbar/src/modules/bell.rs | crates/scootbar/src/modules/power/mod.rs | crates/scootbar/src/modules/workspaces/pill.rs | crates/scootbar/src/render/shape.rs)
+                  scoot_goldens=true
                   scootbar=true
                   scootnotify=true
                   lab=true ;;
                 crates/scootbar/Cargo.toml)
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootnotify=true ;;
                 # The built-in bar the binary embeds: the design lab reads
@@ -824,24 +931,25 @@ jobs:
                 # (lab/src/tokens/default-bar.ts, pinned by its
                 # default-bar test), and its bundle at /lab/ carries it.
                 crates/scootbar/default-bar.toml)
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootnotify=true
                   lab=true
                   docs_site=true ;;
                 # scootnotify's barfeed tests drive the real scootbar too.
                 crates/scootbar/*)
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootnotify=true ;;
                 # The freedesktop file readers (crates/scoot-xdg): the
                 # desktop-entry parser, localized keys and TryExec. scootui
                 # reads icon themes through it, so it fans out to every
-                # scootui consumer, as scootui's manifest does; scootlaunch
+                # scootui consumer, scoot-goldens included, as scootui's
+                # manifest does; scootlaunch
                 # indexes applications and scootgreet lists sessions with it.
                 crates/scoot-xdg/*)
                   scootbg=true
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootlaunch=true
                   scootgreet=true
@@ -851,16 +959,28 @@ jobs:
                 # below, gated on this output. It depends on scoot-rt
                 # (above) for panic-free printing; the workspace
                 # manifests catch it through the catch-all, which also
-                # runs this job. Nothing else fans out to it.
+                # runs this job. Nothing else fans out to it but nix-check:
+                # `nix flake check` builds the scootlaunch package (its
+                # module check runs the real launcher).
                 crates/scootlaunch/*)
-                  scootlaunch=true ;;
+                  scootlaunch=true
+                  nix_flake=true ;;
                 # The notification server (crates/scootnotify): its own
                 # job below, gated on this output. It serves over
                 # scoot-dbus and prints through scoot-rt (above); the
                 # workspace manifests catch it through the catch-all,
-                # which also runs this job. Nothing else fans out to it.
+                # which also runs this job. Nothing else fans out to it but
+                # nix-check: `nix flake check` builds the scootnotify
+                # package (its module check runs the real daemon). What the
+                # design lab's twins read (lab/tests/signature.test.ts,
+                # notify-capsule.test.ts) runs the lab too.
+                crates/scootnotify/src/center/anchor.rs | crates/scootnotify/src/center/layout.rs | crates/scootnotify/src/center/motion.rs | crates/scootnotify/src/view/layout.rs | crates/scootnotify/src/view/layout/tether-fixture.json | crates/scootnotify/src/look.rs)
+                  scootnotify=true
+                  nix_flake=true
+                  lab=true ;;
                 crates/scootnotify/*)
-                  scootnotify=true ;;
+                  scootnotify=true
+                  nix_flake=true ;;
                 # The greetd greeter (crates/scootgreet): its own job below,
                 # gated on this output. It prints through scoot-rt and keeps
                 # answers in scootui's locked buffer, so scoot-rt, scootui
@@ -869,6 +989,16 @@ jobs:
                 # catch-all, which also runs this job.
                 # Its unsafe gate, the gate's mutation tests and the run on a
                 # real greetd are in that job; the lockout-table generator writes into the crate.
+                # The flake check builds no greeter, but its manifest is in
+                # every package's workspace (crane's dependency build reads
+                # them all), and the design lab's login screen reads the
+                # greeter's words (lab/tests/greet-scene.test.ts).
+                crates/scootgreet/Cargo.toml)
+                  scootgreet=true
+                  nix_flake=true ;;
+                crates/scootgreet/src/screen/flow.rs | crates/scootgreet/src/screen/power.rs | crates/scootgreet/src/screen/power/row.rs)
+                  scootgreet=true
+                  lab=true ;;
                 crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations | scripts/scootgreet-greetd-test)
                   scootgreet=true ;;
                 # The screen locker (crates/scootlock): its own job below,
@@ -876,7 +1006,12 @@ jobs:
                 # look through scoot-look and prints its version through
                 # scoot-version (those arms fan out here); the workspace
                 # manifests catch it through the catch-all. Nothing else
-                # fans out from it.
+                # fans out from it. The flake check builds no locker, but
+                # flake.nix reads its manifest's description and crane's
+                # workspace-wide dependency build reads the manifest too.
+                crates/scootlock/Cargo.toml)
+                  scootlock=true
+                  nix_flake=true ;;
                 crates/scootlock/*)
                   scootlock=true ;;
                 # The GlobalShortcuts portal backend
@@ -884,9 +1019,12 @@ jobs:
                 # below, gated on this output. It serves over scoot-dbus
                 # and talks to the compositor over scoot-ipc (above); the
                 # workspace manifests catch it through the catch-all,
-                # which also runs this job. Nothing else fans out to it.
+                # which also runs this job. Nothing else fans out to it but
+                # nix-check: `nix flake check` builds the portal package
+                # (its module check).
                 crates/scoot-globalshortcuts-portal/*)
-                  portal=true ;;
+                  portal=true
+                  nix_flake=true ;;
                 # The shared drawing crate (crates/scootui): scootbar's
                 # canvas, text, theme, popups and icons, fanning out to
                 # every consumer (scootbar and scootlaunch: the panel
@@ -894,14 +1032,13 @@ jobs:
                 # surfaces and decodes its seat keyboard; scootnotify's
                 # stack maps its on-demand surfaces and draws its text
                 # and icons through it; scootgreet and scootlock share its
-                # password screen and locked buffer). Its manifest also
-                # runs the Linux job, as scootbar's does.
-                # Every scootui file does too: the bar draws through it,
-                # so a drawing change moves the look-golden pixels the
-                # scoot jobs compare.
+                # password screen and locked buffer). Every scootui file
+                # also runs scoot-goldens and nix-check, as scootbar's do:
+                # the bar draws through it, so a drawing change moves the
+                # look-golden pixels scoot-goldens compares.
                 crates/scootui/Cargo.toml)
                   scootbg=true
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootlaunch=true
                   scootgreet=true
@@ -914,7 +1051,7 @@ jobs:
                 # next arm, which it would otherwise fall to.
                 crates/scootui/src/surface.rs)
                   scootbg=true
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootlaunch=true
                   scootgreet=true
@@ -923,11 +1060,12 @@ jobs:
                   lab=true
                   docs_site=true ;;
                 # The files the design lab's twins read (lab/tests/
-                # surface.test.ts, auth.test.ts, auth-text.test.ts): a
-                # change runs the lab too, besides every scootui consumer.
-                crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs)
+                # surface.test.ts, auth.test.ts, auth-text.test.ts,
+                # auth-kit.test.ts, bar-shape.test.ts, greet-scene.test.ts):
+                # a change runs the lab too, besides every scootui consumer.
+                crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs | crates/scootui/src/theme.rs | crates/scootui/src/entry.rs | crates/scootui/src/entry/message.rs | crates/scootui/src/entry/field.rs | crates/scootui/src/entry/power.rs | crates/scootui/src/entry/power_paint.rs | crates/scootui/src/entry/user_picker_paint.rs | crates/scootui/src/entry/session_picker_paint.rs | crates/scootui/src/auth_screen/layout.rs)
                   scootbg=true
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootlaunch=true
                   scootgreet=true
@@ -936,7 +1074,7 @@ jobs:
                   lab=true ;;
                 crates/scootui/*)
                   scootbg=true
-                  scoot=true
+                  scoot_goldens=true
                   scootbar=true
                   scootlaunch=true
                   scootgreet=true
@@ -1075,6 +1213,7 @@ jobs:
                   scootbar=true ;;
                 *)
                   scoot=true
+                  scoot_goldens=true
                   scootbg=true
                   scootbar=true
                   scootlaunch=true
@@ -1088,13 +1227,34 @@ jobs:
                   session=true
                   lab=true
                   lab_gl=true
-                  promo=true ;;
+                  promo=true
+                  nix_flake=true ;;
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"
+          # scoot-goldens runs a part of what linux runs, after the same
+          # build (SUBSET_OF in scripts/check-ci-filters.py), so on a pull
+          # request or a queue group that runs linux it would only repeat
+          # that part. Every other event (main, nightly, dispatch) runs it
+          # beside linux, so the job itself is exercised before a bar-only
+          # pull request depends on it.
+          if [ -n "$base" ] && [ "$scoot" = true ]; then
+            scoot_goldens=false
+          fi
+          # linux lints the whole workspace (`cargo fmt --all`, `cargo clippy
+          # --workspace`), and cargo unifies features across it, so no `-p`
+          # lint stands in for that: a feature another crate turns on can
+          # add an impl that makes a call ambiguous. A crate change that does
+          # not run linux runs workspace-lint, whose lint lines are linux's
+          # (scripts/check-ci-filters.py pins both them and this rule).
+          workspace_lint=false
+          if [ "$scoot" != true ] && grep -q '^crates/' <<<"${changed:-}"; then
+            workspace_lint=true
+          fi
+          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint"
           {
             echo "scoot=$scoot"
+            echo "scoot_goldens=$scoot_goldens"
             echo "scootbg=$scootbg"
             echo "scootbar=$scootbar"
             echo "scootlaunch=$scootlaunch"
@@ -1109,6 +1269,8 @@ jobs:
             echo "lab=$lab"
             echo "lab_gl=$lab_gl"
             echo "promo=$promo"
+            echo "nix_flake=$nix_flake"
+            echo "workspace_lint=$workspace_lint"
           } >>"$GITHUB_OUTPUT"
 
       - name: The classify filter's own tests (no silent rot)
@@ -1393,11 +1555,15 @@ jobs:
   # almost every path that sets `scootbar` sets `scoot` as well, so it
   # was nearly always a second build of the same derivation (4.7 min in
   # run 50534621328) beside this job.
+  #
+  # And on `nix-flake`, for what only the flake reads: a Cargo.lock
+  # change (crane vendors every locked package), and the module checks and
+  # modules only `nix flake check` and `nix flake show` evaluate.
   nix-check:
     name: Nix (flake check)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.nix-flake != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1429,9 +1595,9 @@ jobs:
     runs-on: ubuntu-latest
     # 60: this job builds Smithay once (the default features, which include
     # the GPU scanout tier) and runs the
-    # default suites and smoke. The xwayland and minimal rebuilds -- the
-    # reason this used to be 90 -- now run in parallel in `linux-xwayland`
-    # and `linux-minimal`.
+    # default suites (the live XWayland ones included) and both smoke runs.
+    # The minimal rebuild -- with the xwayland one, the reason this used to
+    # be 90 -- runs in parallel in `linux-minimal`.
     timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
@@ -1501,16 +1667,23 @@ jobs:
       # Also a superset of the documented `-p scoot --all-targets`, for the
       # same reason: their dependencies are built here anyway. Then each
       # feature set of scoot-ipc, which the workspace build lints only with
-      # `core` on. scoot's own sets are split over three jobs, since each one
+      # `core` on. scoot's own sets are split over two jobs, since each one
       # rebuilds Smithay (about a minute): the defaults here, none and
-      # `gpu-scanout` alone in linux-minimal, `xwayland` alone in
-      # linux-xwayland. scripts/test_clippy_features.py fails when a set of
+      # `gpu-scanout` alone in linux-minimal, `xwayland` alone in the next
+      # step. scripts/test_clippy_features.py fails when a set of
       # scoot's has no clippy run in this file.
       - name: cargo clippy
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           scripts/clippy-features scoot-ipc
+
+      # `xwayland` without the other defaults: Smithay under its own
+      # unification, about a minute and a half.
+      - name: cargo clippy (xwayland alone)
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
 
       # ------------------------------------------------------------------
       # The GPU-free build is a HARD REQUIREMENT, not a preference: scoot has
@@ -1539,9 +1712,9 @@ jobs:
           # real bar beside the test's scoot (see its module doc), and
           # REQUIRE in the test steps turns a missing bar into a failure.
           cargo build -p scoot -p scootbg -p scootbar
-          # Kept aside: the smoke test below must run this default build, and
-          # `linux-xwayland`/`linux-minimal` build their own feature binaries
-          # from the same restored cache rather than overwriting these. scootbg too: the
+          # Kept aside: the smoke tests below must run this default build, and
+          # `linux-minimal` builds its own feature binaries from the same
+          # restored cache rather than overwriting these. scootbg too: the
           # smoke test's [wallpaper] section runs it (it links no GPU stack
           # either way; its own job checks that).
           cp target/debug/scoot "$RUNNER_TEMP/scoot-default"
@@ -1593,11 +1766,54 @@ jobs:
             echo "CI_EGL_VENDOR_DIRS=$mesa/share/glvnd/egl_vendor.d"
           } >>"$GITHUB_ENV"
 
-      - name: cargo nextest
+      # The xwayland feature is on by default, so the suites above are its
+      # suites too, live ones included: window mapping, the focus gate
+      # (focus-steal refusals, token spending), the lock's blanking and input
+      # refusal -- security regression tests that must run somewhere
+      # automated. They drive a real `Xwayland` server, so the test steps
+      # put one on PATH (plus xclock/xeyes, which two suites use for a second
+      # X client process, and procps for `pkill`), pinned like the smoke
+      # tools through this repo's `flake.lock`. Exported under a CI-only
+      # name like the EGL above, so the GPU-free smoke step never sees it.
+      # Where the binary is present the suite still covers the missing-binary
+      # fallback: `a_missing_binary_falls_back_whatever_the_machine_has`
+      # re-runs its helper with an empty PATH, and the GPU-free smoke run
+      # takes its no-binary branch.
+      #
+      # procps: the dead-server test kills the server with `pkill`, and the
+      # host's pkill loads the host glibc against the Nix libraries
+      # `LD_LIBRARY_PATH` names in the test steps (run 36144028882 died on
+      # `GLIBC_ABI_GNU2_TLS not found`). A Nix pkill agrees with them.
+      - name: Resolve Xwayland and the X test clients for the test steps
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          x=$(nix build --inputs-from . nixpkgs#xwayland nixpkgs#xclock nixpkgs#xeyes nixpkgs#procps --no-link --print-out-paths)
+          path=""
+          for out in $x; do path="$out/bin${path:+:$path}"; done
+          echo "CI_XWAYLAND_PATH=$path" >>"$GITHUB_ENV"
+
+      # Diagnostics for the intermittent "Could not find a free socket for the
+      # XServer" failure (run 41925844828): what Smithay's display scan sees.
+      # Never fatal.
+      - name: X display state before the test steps
+        run: |
+          ls -ld /tmp/.X11-unix 2>&1 || true
+          ls -la /tmp/.X*-lock 2>&1 || true
+          id || true
+          mount | grep ' /tmp ' || true
+
+      - name: cargo nextest (live XWayland suites required)
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
+          # The live XWayland suites must run, not skip: REQUIRE turns their
+          # "skipped -- no Xwayland (or xclock/xeyes/pkill) on PATH" into a
+          # failure (see `compositor/xwayland/tests/mod.rs`'s `xwayland_on_path`).
+          export PATH="$CI_XWAYLAND_PATH:$PATH"
+          command -v Xwayland xclock xeyes pkill
+          pkill --version
+          export SCOOT_REQUIRE_XWAYLAND=1
           # The golden suite must run its scenes, not skip them: REQUIRE
           # turns its "no scootbar beside the test's scoot" skip into a
           # failure (scootbar is built in the step above).
@@ -1629,10 +1845,21 @@ jobs:
         run: |
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
-          # Same golden-suite requirement as the nextest step above.
+          # Same XWayland and golden-suite requirements as the nextest step.
+          export PATH="$CI_XWAYLAND_PATH:$PATH"
+          command -v Xwayland xclock xeyes pkill
+          export SCOOT_REQUIRE_XWAYLAND=1
           export SCOOT_GOLDEN_REQUIRE_BAR=1
           # Same scope as the nextest step above, for the same reason.
           cargo test -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl
+
+      - name: X display state after a failed test step
+        if: failure()
+        run: |
+          ls -ld /tmp/.X11-unix 2>&1 || true
+          ls -la /tmp/.X*-lock 2>&1 || true
+          id || true
+          mount | grep ' /tmp ' || true
 
       # The golden suite's failures, pixel by pixel: each failed look leaves
       # `look-<name>.actual.png` beside its golden, uploaded here so a
@@ -1689,6 +1916,32 @@ jobs:
           echo "ok: no loadable libEGL here -- this run is the GPU-free path"
           scripts/smoke-test.sh
 
+      # The same script and the same default build with `Xwayland` and
+      # `xeyes` on PATH, so the real binary's `--xwayland` path is
+      # exercised end to end: the server reaching READY from
+      # `compositor::run`, `DISPLAY` reaching a spawned child, an X window
+      # listed and closed over IPC -- and, with the binary hidden from PATH,
+      # the loud Wayland-only fallback a `--tty` login without Xwayland gets.
+      # After the GPU-free run above, which takes the no-binary branch. No
+      # GPU-free assertion here: `Xwayland` itself
+      # links Mesa.
+      - name: scripts/smoke-test.sh (--headless, Xwayland on PATH)
+        timeout-minutes: 15
+        env:
+          SCOOT: ${{ runner.temp }}/scoot-default
+          SCOOTBG: ${{ runner.temp }}/scootbg-default
+          SMOKE_REQUIRE_SCOOTBG: "1"
+          SMOKE_PREFIX: ${{ runner.temp }}/smoke-xwayland
+        shell: nix shell --inputs-from . nixpkgs#foot nixpkgs#jq nixpkgs#imagemagick nixpkgs#wayland-utils nixpkgs#xwayland nixpkgs#xeyes --command bash -euo pipefail {0}
+        run: |
+          command -v Xwayland xeyes
+          scripts/smoke-test.sh
+          # Both xwayland sections must have run their real branches, not
+          # skipped: a green run that only said "no xwayland feature" here
+          # would prove nothing about this build.
+          grep -q "XWayland is ready" "$RUNNER_TEMP/smoke-xwayland-xwayland.log"
+          grep -q "Xwayland. must be on PATH" "$RUNNER_TEMP/smoke-xwayland-nox.log"
+
       # Measure, then prune, before the save below. `gh cache list` put the
       # `linux-cargo-` entries at 7.15 GiB each (2026-09-28): a debug `target/`
       # holding one Smithay build per feature set -- the default one here,
@@ -1696,8 +1949,8 @@ jobs:
       # on top of incremental artifacts no future run reuses (every run builds
       # different code, so incremental output costs restore/save bytes without
       # ever saving build time). The feature rebuilds now run in
-      # `linux-xwayland`/`linux-minimal`, which restore this same cache and never save, so
-      # they no longer inflate what is stored; what is left to trim here is
+      # `linux-minimal` (xwayland is a default now), which restores this
+      # same cache and never saves, so they no longer inflate what is stored; what is left to trim here is
       # `target/debug/incremental`. The `du` lines keep the next measurement
       # in the log. Same run condition as the save: this must also run when
       # the tests fail, or a red main would save unpruned. By 2026-12-19 a
@@ -1737,187 +1990,16 @@ jobs:
           # the next run's restore cannot predict.
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
-  # The xwayland feature (default-on) and the CPU-only minimal product,
-  # split out of `linux` so the jobs run in parallel with it, and split
-  # from each other so the two Smithay rebuilds overlap: measured 24-36
-  # min serial (the workflow's critical path), now the max of the two.
-  # xwayland (clippy, both test runners with the live suites required, and
-  # the xwayland smoke run), and `--no-default-features` (its build
-  # contract, clippy, both test runners, and the minimal smoke run). Same
+  # The CPU-only minimal product, split out of `linux` so its Smithay
+  # rebuild (a different feature unification) runs in parallel: its build
+  # contract, clippy, both test runners, and the minimal smoke run. Same
   # `needs: changes` + scoot gate as `linux`, and the same `linux-lt-cargo-`
   # key prefix -- these *are* the `linux` job's entries, restored
-  # read-only. These jobs save nothing, so the repo keeps a single
-  # `linux-lt-cargo-` cache line (see the `linux` job's save step for why
-  # only one line can exist under the 10 GB budget).
-  linux-xwayland:
-    name: "Linux (xwayland)"
-    needs: changes
-    # Fail open: only an explicit `false` skips, so a failed `changes` job
-    # (empty output) still runs this one instead of skipping it green.
-    if: ${{ !cancelled() && needs.changes.outputs.scoot != 'false' }}
-    runs-on: ubuntu-latest
-    # One Smithay rebuild (xwayland unification) plus both suites and the
-    # xwayland smoke run. Previously the second half of the serial
-    # `linux-features` job alongside `--no-default-features`.
-    timeout-minutes: 45
-    env:
-      CARGO_TERM_COLOR: always
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: DeterminateSystems/nix-installer-action@v23
-
-      # As in `linux`: the suites bind real sockets, and a runner has no
-      # `/run/user/<uid>`.
-      - name: Create XDG_RUNTIME_DIR
-        run: |
-          mkdir -p "$RUNNER_TEMP/xdg"
-          chmod 700 "$RUNNER_TEMP/xdg"
-          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg" >>"$GITHUB_ENV"
-
-      # Restore-only, from the `linux` job's entries: every dependency but
-      # Smithay and scoot (which this feature set rebuilds anyway) comes
-      # from there. Never saved -- a second cache line would push the repo
-      # past GitHub's 10 GB budget (see the `linux` job's save step).
-      - name: Restore the cargo cache (the linux job's, read-only)
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-          restore-keys: |
-            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            linux-lt-cargo-
-
-      # Same software EGL as the `linux` test steps: the xwayland suite run
-      # below includes the GLES tests, which fail rather than skip where EGL
-      # is missing (see the `linux` job's note). The smoke step at the end
-      # deliberately keeps running with no loadable EGL, as there.
-      - name: Resolve a software EGL for the GLES tests
-        shell: nix develop --command bash -euo pipefail {0}
-        run: |
-          mesa=$(nix build --inputs-from . nixpkgs#mesa --no-link --print-out-paths | head -1)
-          test -e "$mesa/share/glvnd/egl_vendor.d/50_mesa.json"
-          {
-            echo "CI_EGL_LIBRARY_PATH=$LIBRARY_PATH:$mesa/lib"
-            echo "CI_EGL_VENDOR_DIRS=$mesa/share/glvnd/egl_vendor.d"
-          } >>"$GITHUB_ENV"
-
-      # The xwayland feature (on by default; the explicit `--features
-      # xwayland` below is a no-op union, kept to pin the selection):
-      # nothing else here builds it, and its live suites -- window mapping, the focus gate
-      # (focus-steal refusals, token spending), the lock's blanking and input
-      # refusal -- are security regression tests that must run somewhere
-      # automated. They drive a real `Xwayland` server, so one is put on
-      # PATH (plus xclock/xeyes, which two suites use for a second X client
-      # process, and procps for `pkill`), pinned like the smoke tools through this repo's
-      # `flake.lock`. `SCOOT_REQUIRE_XWAYLAND` turns every live test's quiet
-      # "skipped -- no Xwayland (or xclock/xeyes/pkill) on PATH" into a failure, so a PATH
-      # regression here cannot leave the security suites green by skipping
-      # (see `compositor/xwayland/tests/mod.rs`'s `xwayland_on_path`).
-      #
-      # The feature build: the feature changes Smithay's unification and
-      # rebuilds it (on top of the defaults, which now include the GPU
-      # scanout tier -- so this is also the old `gpu-scanout,xwayland` pair
-      # build, and no separate pair job is needed). The GLES tests in the
-      # suite need the same software EGL as the default test steps in
-      # `linux`.
-      # Diagnostics for the intermittent "Could not find a free socket for the
-      # XServer" failure (run 41925844828): what Smithay's display scan sees.
-      # Never fatal.
-      - name: X display state before the xwayland suites
-        run: |
-          ls -ld /tmp/.X11-unix 2>&1 || true
-          ls -la /tmp/.X*-lock 2>&1 || true
-          id || true
-          mount | grep ' /tmp ' || true
-
-      - name: --features xwayland -- clippy, nextest and cargo test, live suites required
-        shell: nix develop --command bash -euo pipefail {0}
-        run: |
-          # procps too: the dead-server test kills the server with `pkill`,
-          # and the host's pkill loads the host glibc against the Nix
-          # libraries `LD_LIBRARY_PATH` names below (run 36144028882 died on
-          # `GLIBC_ABI_GNU2_TLS not found`). A Nix pkill agrees with them.
-          x=$(nix build --inputs-from . nixpkgs#xwayland nixpkgs#xclock nixpkgs#xeyes nixpkgs#procps --no-link --print-out-paths)
-          for path in $x; do export PATH="$path/bin:$PATH"; done
-          command -v Xwayland pkill
-          pkill --version
-          export SCOOT_REQUIRE_XWAYLAND=1
-          export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
-          export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
-          # `xwayland` without the other defaults: `--features xwayland` is the
-          # default set, which the linux job lints.
-          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
-          # scootbar and scootbg too: `look_apply_cli` and the look-golden suite
-          # run the real bar and wallpaper daemon beside the test's scoot, and this
-          # job restores only the cargo registry, so nothing else
-          # has built it (a cache miss on `flake.lock` surfaced that).
-          cargo build -p scootbar -p scootbg
-          cargo nextest run -p scoot --features xwayland --no-fail-fast
-          scripts/ci-cargo-test -p scoot --features xwayland
-          # The binary for the smoke run below. Only the `scoot` crate itself
-          # compiles here: the tests above built every dependency with the
-          # same features and profile.
-          cargo build -p scoot --features scoot/xwayland
-          cp target/debug/scoot "$RUNNER_TEMP/scoot-xwayland"
-          # scootbg separately, without features: the daemon has no xwayland
-          # feature and talks to scoot only over Wayland, so the smoke run's
-          # [wallpaper] section uses this rather than skipping. Built here --
-          # not copied from `linux` -- because jobs share nothing but the
-          # cargo cache.
-          cargo build -p scootbg
-          cp target/debug/scootbg "$RUNNER_TEMP/scootbg-features"
-
-      - name: X display state after a failed xwayland suite
-        if: failure()
-        run: |
-          ls -ld /tmp/.X11-unix 2>&1 || true
-          ls -la /tmp/.X*-lock 2>&1 || true
-          id || true
-          mount | grep ' /tmp ' || true
-
-      # The default build's smoke run lives in `linux`, where the xwayland
-      # sections take the no-binary branch (the feature is compiled in, but
-      # no `Xwayland` binary is on `PATH` there). This
-      # runs the whole script against the xwayland build with `Xwayland` and
-      # `xeyes` on PATH, so the real binary's `--xwayland` path is exercised
-      # end to end: the server reaching READY from `compositor::run`,
-      # `DISPLAY` reaching a spawned child, an X window listed and closed over
-      # IPC -- and, with the binary hidden from PATH, the loud Wayland-only
-      # fallback a `--tty` login without Xwayland gets. The ~10 s the script
-      # takes, plus the `scoot` crate's rebuild above (the dependencies are
-      # already built), is the whole cost. No GPU-free assertion here: that is
-      # the default build's run in `linux`, and `Xwayland` itself links Mesa.
-      - name: scripts/smoke-test.sh (--headless, --features xwayland, Xwayland on PATH)
-        timeout-minutes: 15
-        env:
-          SCOOT: ${{ runner.temp }}/scoot-xwayland
-          # The scootbg built above, without features: the daemon has no
-          # xwayland feature and talks to scoot only over Wayland, so the
-          # [wallpaper] section runs here too rather than skipping.
-          SCOOTBG: ${{ runner.temp }}/scootbg-features
-          SMOKE_REQUIRE_SCOOTBG: "1"
-          SMOKE_PREFIX: ${{ runner.temp }}/smoke-xwayland
-        shell: nix shell --inputs-from . nixpkgs#foot nixpkgs#jq nixpkgs#imagemagick nixpkgs#wayland-utils nixpkgs#xwayland nixpkgs#xeyes --command bash -euo pipefail {0}
-        run: |
-          command -v Xwayland xeyes
-          scripts/smoke-test.sh
-          # Both xwayland sections must have run their real branches, not
-          # skipped: a green run that only said "no xwayland feature" here
-          # would prove nothing about this build.
-          log="$RUNNER_TEMP/smoke-xwayland-xwayland.log"
-          grep -q "XWayland is ready" "$log"
-          grep -q "Xwayland. must be on PATH" "$RUNNER_TEMP/smoke-xwayland-nox.log"
-
-      # No save step, deliberately: see the job header. This job's `target/`
-      # holds feature-rebuilt Smithay that the default build cannot reuse, so
-      # saving it would only buy a second multi-gigabyte cache line.
-
+  # read-only. It saves nothing, so the repo keeps a single `linux-lt-cargo-`
+  # cache line (see the `linux` job's save step for why only one line can
+  # exist under the 10 GB budget). The xwayland feature needs no job of its
+  # own: it is on by default, so `linux` builds it, runs its live suites
+  # and its smoke run, and lints it alone.
   linux-minimal:
     name: "Linux (minimal, no default features)"
     needs: changes
@@ -2086,11 +2168,143 @@ jobs:
       # saving it would only buy a second multi-gigabyte cache line.
 
   # (No separate `gpu-scanout,xwayland` pair job anymore: the defaults now
-  # include the scanout tier, so `--features xwayland` in `linux-xwayland`
-  # *is* the pair build -- both test runners and the smoke run cover the
+  # include the scanout tier and xwayland, so the default build in `linux`
+  # *is* the pair build -- both test runners and the smoke runs cover the
   # unification the old `gpu-xwayland` job existed for, and `linux` lints
-  # it (linux-xwayland's clippy is `xwayland` alone). The single `scoot`
+  # both the pair and `xwayland` alone. The single `scoot`
   # package's own full release build stays covered by `nix-build.yml`.)
+
+  # scoot's integration tests against the built bar, for a change to the
+  # bar or to what only the bar builds on (scootbar, scootui, scoot-xdg),
+  # which sets scoot_goldens in place of scoot. The look-golden suite runs
+  # the real bar beside the test's scoot, and `scoot look apply` runs the
+  # bar's check on its fragment when a bar sits beside the binary; both
+  # are integration tests (a unit test's binary sits in deps/, where no bar
+  # is). So this job runs every integration test file of the crates
+  # `linux` tests, after the same build, in the same environment as
+  # `linux`'s test steps: the software EGL, Xwayland on PATH and the
+  # REQUIRE variables. A compositor change runs them in `linux` instead,
+  # which builds the bar too (scripts/check-ci-filters.py's
+  # FIXTURE_EXEMPTIONS: ("linux", "scootbar") is covered by this job).
+  # Restores the `linux-lt-cargo-` line read-only, like linux-minimal.
+  scoot-goldens:
+    name: scoot's suites with the built bar
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.scoot-goldens != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Create XDG_RUNTIME_DIR
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg" >>"$GITHUB_ENV"
+
+      - name: Restore the cargo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
+
+      # The linux job's build: the bar for the golden suite, scootbg as
+      # `scoot look apply` finds it there.
+      - name: Build scoot, scootbg and scootbar
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo build -p scoot -p scootbg -p scootbar
+
+      # As in the linux job (see its steps for why).
+      - name: Resolve a software EGL and Xwayland for the test steps
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          mesa=$(nix build --inputs-from . nixpkgs#mesa --no-link --print-out-paths | head -1)
+          test -e "$mesa/share/glvnd/egl_vendor.d/50_mesa.json"
+          x=$(nix build --inputs-from . nixpkgs#xwayland nixpkgs#xclock nixpkgs#xeyes nixpkgs#procps --no-link --print-out-paths)
+          path=""
+          for out in $x; do path="$out/bin${path:+:$path}"; done
+          {
+            echo "CI_EGL_LIBRARY_PATH=$LIBRARY_PATH:$mesa/lib"
+            echo "CI_EGL_VENDOR_DIRS=$mesa/share/glvnd/egl_vendor.d"
+            echo "CI_XWAYLAND_PATH=$path"
+          } >>"$GITHUB_ENV"
+
+      # Both runners, as everywhere (the one-process pass not on pull
+      # requests: SCOOT_CI_ONE_PROCESS_TESTS). `--test '*'`: every
+      # integration test file, none of the unit tests, which `linux` runs
+      # and which never reach the bar.
+      - name: Integration tests, the bar required
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
+          export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
+          export PATH="$CI_XWAYLAND_PATH:$PATH"
+          command -v Xwayland xclock xeyes pkill
+          export SCOOT_REQUIRE_XWAYLAND=1
+          export SCOOT_GOLDEN_REQUIRE_BAR=1
+          cargo nextest run -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl --test '*' --no-fail-fast
+          scripts/ci-cargo-test -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl --test '*'
+
+      - name: Upload golden-suite actuals
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: look-golden-actual
+          path: crates/scoot/tests/goldens/*.actual.png
+          if-no-files-found: ignore
+
+  # linux's workspace lint, for a crate change that does not run linux
+  # (the changes job's workspace_lint rule): its fmt and clippy lines are
+  # linux's, word for word, with the same step and job settings
+  # (scripts/check-ci-filters.py fails otherwise), over linux's cache.
+  workspace-lint:
+    name: Workspace lint (linux's fmt and clippy)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.workspace-lint != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Restore the cargo cache (linux's, read-only)
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
+
+      - name: cargo fmt
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
   # scootbg, the wallpaper daemon (crates/scootbg, crates/scootbg-mem): its
   # own checks, without building the compositor. Its compositor-backed
@@ -3677,8 +3891,9 @@ jobs:
       - docs-site
       - nix-check
       - linux
-      - linux-xwayland
+      - workspace-lint
       - linux-minimal
+      - scoot-goldens
       - scootbg
       - scootbg-integration
       - look

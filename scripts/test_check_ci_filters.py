@@ -10,8 +10,13 @@ nothing.
 
 Run: python3 scripts/test_check_ci_filters.py [repo-root]
 """
+import fnmatch
+import importlib.machinery
+import os
 import importlib.util
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,30 +76,41 @@ CASES = {
     "crates/scoot-rt/src/lib.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
                                    "scootgreet", "portal"},
     "crates/scoot-dbus/src/conn.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "portal"},
-    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
+    "crates/scootui/src/canvas.rs": {"scoot_goldens", "scootbar", "scootlaunch", "scootnotify",
                                      "scootgreet", "scootlock"},
     "crates/scootbg-mem/src/lib.rs": {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify",
                                       "scootgreet", "portal"},
     # leaf apps (plus the integration jobs that run on either side).
-    # scootbar fans out to scoot too: the look-golden suite runs the real
-    # bar beside its headless scoot in the scoot jobs.
+    # scootbar fans out to scoot_goldens: scoot's integration tests (the
+    # look-golden suite) run the real bar beside their headless scoot.
     # scootbg runs the look job too (scoot-look pins its MAX_SIDE), and
     # the sample-image path runs scoot (scootctl samples through it).
     "crates/scootbg/src/main.rs": {"scootbg", "look"},
     "crates/scootbg/src/sample.rs": {"scootbg", "look", "scoot"},
     "crates/scootbg/src/sample/tests.rs": {"scootbg", "look", "scoot"},
     "crates/scootbg/src/cli.rs": {"scootbg", "look", "scoot"},
-    "crates/scootbar/src/main.rs": {"scoot", "scootbar"},
-    "crates/scootlaunch/src/main.rs": {"scootlaunch"},
-    "crates/scootnotify/src/main.rs": {"scootnotify"},
+    "crates/scootbar/src/main.rs": {"scoot_goldens", "scootbar"},
+    "crates/scoot-xdg/src/lib.rs": {"scoot_goldens", "scootbar", "scootlaunch", "scootgreet"},
+    "crates/scootlaunch/src/main.rs": {"scootlaunch", "nix_flake"},
+    "crates/scootnotify/src/main.rs": {"scootnotify", "nix_flake"},
     "crates/scootgreet/src/main.rs": {"scootgreet"},
     "crates/scootgreet/fuzz/fuzz_targets/frame.rs": {"scootgreet"},
     "scripts/check-scootgreet-unsafe": {"scootgreet"},
     "scripts/scootgreet-greetd-test": {"scootgreet"},
     "crates/scootlock/src/main.rs": {"scootlock"},
-    "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal"},
-    "crates/scootbar/Cargo.toml": {"scoot", "scootbar"},
-    "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify", "scootgreet"},
+    "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal", "nix_flake"},
+    # the flake check builds no locker or greeter, but reads their manifests
+    "crates/scootlock/Cargo.toml": {"scootlock", "nix_flake"},
+    "crates/scootgreet/Cargo.toml": {"scootgreet", "nix_flake"},
+    # what the design lab's twins read of the crates
+    "crates/scootbar/src/config.rs": {"scoot_goldens", "scootbar", "scootnotify", "lab"},
+    "crates/scootlaunch/src/looks/paint.rs": {"scootlaunch", "nix_flake", "lab"},
+    "crates/scootnotify/src/look.rs": {"scootnotify", "nix_flake", "lab"},
+    "crates/scootgreet/src/screen/flow.rs": {"scootgreet", "lab"},
+    "crates/scootbg/src/aspect/cases.json": {"scootbg", "look", "lab"},
+    "crates/scootbar/Cargo.toml": {"scoot_goldens", "scootbar"},
+    "crates/scootui/Cargo.toml": {"scoot_goldens", "scootbar", "scootlaunch", "scootnotify",
+                                  "scootgreet"},
     # shared roots and infra: fail open
     "Cargo.toml": {"scoot", "scootbg", "scootbar", "scootlaunch",
                    "scootnotify", "scootgreet", "portal", "look"},
@@ -117,8 +133,8 @@ CASES = {
     "docs/examples/afterglow/scoot.toml": {"scoot", "lab"},
     "docs/examples/afterglow/bar.toml": {"scoot", "lab"},
     "docs/examples/afterglow/foot.ini": {"scoot", "lab"},
-    "docs/examples/afterglow/launch.toml": {"lab", "docs_site"},
-    "docs/examples/afterglow/notify.toml": {"lab", "docs_site"},
+    "docs/examples/afterglow/launch.toml": {"lab", "docs_site", "nix_flake"},
+    "docs/examples/afterglow/notify.toml": {"lab", "docs_site", "nix_flake"},
     # the design lab, and what it reads (presets from looks/, their
     # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini,
     # launch.toml,notify.toml})
@@ -135,7 +151,7 @@ CASES = {
     # the /lab/ bundle imports them
     "lab/assets/manifest.json": {"lab", "lab_gl", "docs_site"},
     "lab/assets/kenney-rock-03.glb": {"lab", "lab_gl", "docs_site"},
-    "crates/scootbar/default-bar.toml": {"scoot", "scootbar", "lab", "docs_site"},
+    "crates/scootbar/default-bar.toml": {"scoot_goldens", "scootbar", "lab", "docs_site"},
     "looks/afterglow/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site"},
     # what decides a baked wallpaper's pixels: the lab job and the GL
     # determinism job (lab-gl); the sources also build the /lab/ bundle
@@ -152,17 +168,39 @@ CASES = {
     "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "flake.lock": {"lab", "lab_gl"},
-    "docs/examples/afterglow/regreet.css": {"docs_site", "lab"},
+    "docs/examples/afterglow/regreet.css": {"docs_site", "lab", "nix_flake"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
-    "docs/examples/afterglow/helix/config.toml": {"lab"},
-    "docs/examples/afterglow/btop/btop.conf": {"lab"},
-    "docs/examples/afterglow/starship.toml": {"lab"},
+    "docs/examples/afterglow/helix/config.toml": {"lab", "nix_flake"},
+    "docs/examples/afterglow/btop/btop.conf": {"lab", "nix_flake"},
+    "docs/examples/afterglow/starship.toml": {"lab", "nix_flake"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "scootgreet", "portal", "look", "lab"},
-    "resources/scoot-session": {"session"},
+    "resources/scoot-session": {"session", "nix_flake"},
+    "resources/systemd/user/scoot.service": {"session", "nix_flake"},
+    "scripts/scoot-session-test.sh": {"session"},
+    "scripts/promo-nixos.sh": {"promo", "nix_flake"},
+    "nix/test-look-packs/empty/README.md": {"nix_flake"},
     # the feature matrix: the jobs that call it
     "scripts/clippy-features": {"scoot", "scootbar", "scootbg", "scootlaunch"},
     "scripts/test_clippy_features.py": set(),
+    # CI's own checks: the always-run changes, repo-rules and pr-title jobs
+    "scripts/test_check_ci_filters.py": set(),
+    "scripts/check-ci-filters.py": set(),
+    "scripts/ci-lock-packages": set(),
+    # what only the flake check reads
+    "nix/tests.nix": {"nix_flake"},
+    "nix/scootbar-tests.nix": {"nix_flake"},
+    "nix/modules/home.nix": {"nix_flake"},
+    "nix/modules/lock-images.sh": {"nix_flake"},
+    "nix/test-looks/greeter-oak/apps/regreet.css": {"nix_flake", "docs_site"},
+    "scripts/rust_source.py": set(),
+    "scripts/test_rust_source.py": set(),
+    "scripts/check-repo-rules": set(),
+    "scripts/test_check_repo_rules.py": set(),
+    "scripts/check-pr-title": set(),
+    "scripts/test_check_pr_title.py": set(),
+    ".claude/settings.json": set(),
+    ".claude/agents/scoot-reviewer.md": set(),
 }
 
 
@@ -219,6 +257,16 @@ NOT_RUN = {
     "scripts/test_clippy_features.py": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                         "scootnotify", "scootgreet", "portal", "look", "lab",
                                         "release_config", "session"},
+    # the bar and what only the bar builds on run scoot-goldens, not the
+    # compositor jobs: nothing those test reaches the bar (FIXTURE_EXEMPTIONS
+    # and COVERED_BY in scripts/check-ci-filters.py)
+    "crates/scootbar/src/main.rs": {"scoot", "scootbg"},
+    "crates/scootbar/Cargo.toml": {"scoot", "scootbg"},
+    "crates/scootui/src/canvas.rs": {"scoot"},
+    "crates/scootui/Cargo.toml": {"scoot"},
+    "crates/scoot-xdg/src/lib.rs": {"scoot"},
+    # and the compositor runs its own jobs, which run the goldens too
+    "crates/scoot/src/compositor/mod.rs": {"scoot_goldens"},
 }
 
 
@@ -676,11 +724,17 @@ class HandProbeTest(unittest.TestCase):
         self.assertTrue(any("hand probe" in e and "credits.json" in e for e in errors), errors)
 
 
-# A `cargo test` a shell line runs: at the start of a line or a `run:`,
-# after variable assignments or after `;`, `&amp;` or `|`. Not a step name, a
-# comment or scripts/ci-cargo-test.
-BARE_CARGO_TEST = re.compile(
-    r"(?m)^(?:[ \t]*(?:run:)?|[^#\n]*[;&amp;|])[ \t]*(?:\w+=\S*[ \t]+)*cargo test\b")
+# A `cargo test` the workflow runs, wherever it sits on a shell line
+# (`- run:`, `if`, `time`, `env`, `nix develop -c`, `$(...)`, a toolchain
+# such as `+nightly`, any spacing). Comment lines and step names are dropped
+# first, so they may say `cargo test`; scripts/ci-cargo-test never matches.
+CARGO_TEST = re.compile(r"\bcargo\s+(?:\+\S+\s+)?test\b")
+NOT_CODE = re.compile(r"^\s*(?:#|(?:-\s+)?name:)")
+
+
+def calls_cargo_test(text):
+    return any(CARGO_TEST.search(line) for line in text.splitlines()
+               if not NOT_CODE.match(line))
 
 
 class StrictGateTest(unittest.TestCase):
@@ -704,21 +758,27 @@ class StrictGateTest(unittest.TestCase):
         # `cargo test` runs it there too. `linux`'s call sits in the step
         # OneProcessGateTest holds to the same gate.
         bare = sorted(name for name, text in cf.jobs(CI_YML).items()
-                      if BARE_CARGO_TEST.search(text))
+                      if calls_cargo_test(text))
         self.assertEqual(bare, ["linux"])
         for name in bare:
             with self.subTest(job=name):
                 self.assertIsNotNone(cf.GATED_IF.fullmatch(cf.job_if(cf.jobs(CI_YML)[name]) or ""))
 
-    def test_a_bare_cargo_test_is_found_after_a_variable_or_a_separator(self):
+    def test_a_bare_cargo_test_is_found_however_the_line_runs_it(self):
         for line in ("cargo test -p scootgreet", "FOO=1 cargo test -p scootgreet",
-                     "cargo build &amp;&amp; cargo test -p scootgreet"):
+                     "cargo build && cargo test -p scootgreet", "- run: cargo test -p scootgreet",
+                     "if cargo test -p scootgreet; then", "time cargo test -p scootgreet",
+                     "env FOO=1 cargo test -p scootgreet",
+                     "nix develop -c cargo test -p scootgreet",
+                     'out=$(cargo test -p scootgreet 2>&1)', "cargo +nightly test -p scootgreet",
+                     "cargo  test -p scootgreet", "cargo\ttest -p scootgreet"):
             with self.subTest(line=line):
-                self.assertTrue(BARE_CARGO_TEST.search(f"        run: |\n          {line}\n"))
-        for line in ("- name: cargo nextest and cargo test", "# cargo test shares one",
-                     "scripts/ci-cargo-test -p scootgreet"):
+                self.assertTrue(calls_cargo_test(f"        run: |\n          {line}\n"))
+        for line in ("- name: cargo nextest and cargo test", "  name: cargo test (one process)",
+                     "# cargo test shares one", "scripts/ci-cargo-test -p scootgreet",
+                     "cargo nextest run -p scootgreet", "cargo tests-are-elsewhere"):
             with self.subTest(line=line):
-                self.assertFalse(BARE_CARGO_TEST.search(f"      {line}\n"))
+                self.assertFalse(calls_cargo_test(f"      {line}\n"))
 
 
 class FixtureExemptionTest(unittest.TestCase):
@@ -735,6 +795,695 @@ class FixtureExemptionTest(unittest.TestCase):
                 errors = cf.check(ROOT, exemptions=rest)
                 self.assertTrue(any(f"job {pair[0]} " in e and f"crates/{pair[1]}/" in e
                                     for e in errors), errors)
+
+
+class UncoveredExemptionTest(unittest.TestCase):
+    def test_an_exemption_needs_its_cover(self):
+        errors = cf.check(ROOT, covered_by={})
+        self.assertTrue(any("uncovered exemption" in e and "('linux', 'scootbar')" in e
+                            for e in errors), errors)
+
+    def test_an_uncovered_pair_must_be_an_exemption(self):
+        errors = cf.check(ROOT, uncovered=cf.UNCOVERED_EXEMPTIONS | {("look", "scootbar")})
+        self.assertTrue(any("stale exemption" in e and "('look', 'scootbar')" in e for e in errors), errors)
+
+
+class WorkspaceLintTest(unittest.TestCase):
+    """A crate change that skips linux runs workspace-lint, whose fmt and
+    clippy lines are linux's: cargo unifies features across the workspace,
+    so no per-crate lint stands in for linux's."""
+
+    def errors(self, ci_yml):
+        return cf._workspace_lint_errors(cf.jobs(ci_yml), cf.classify_outputs(ci_yml), ci_yml)
+
+    def plant(self, job, old, new):
+        body = jobs()[job]
+        self.assertIn(old, body)
+        return CI_YML.replace(body, body.replace(old, new))
+
+    def test_the_repo_passes(self):
+        self.assertEqual(self.errors(CI_YML), [])
+
+    def test_workspace_lint_must_run_linux_s_lines_in_linux_s_shell(self):
+        shell = "        shell: nix develop --command bash -euo pipefail {0}\n"
+        for what, (old, new) in {
+            "clippy without tests": ("cargo clippy --workspace --all-targets -- -D warnings",
+                                     "cargo clippy --workspace -- -D warnings"),
+            "fmt gone": ("        run: cargo fmt --all --check\n", "        run: true\n"),
+            "another shell": (shell + "        run: cargo fmt", "        run: cargo fmt"),
+            "a step env": (shell + "        run: cargo fmt",
+                           shell + "        env:\n          RUSTFMT: /bin/true\n        run: cargo fmt"),
+            "a step if": (shell + "        run: cargo clippy",
+                          shell + "        if: ${{ false }}\n        run: cargo clippy"),
+            "continue-on-error": (shell + "        run: cargo clippy",
+                                  shell + "        continue-on-error: true\n        run: cargo clippy"),
+            "a line before it": ("        run: cargo clippy --workspace",
+                                 "        run: |\n          export RUSTFLAGS=--cap-lints=allow\n"
+                                 "          cargo clippy --workspace"),
+        }.items():
+            with self.subTest(what):
+                errors = self.errors(self.plant("workspace-lint", old, new))
+                self.assertTrue(errors and all("workspace-lint lacks linux's" in e for e in errors), errors)
+
+    def test_linux_s_own_settings_must_be_copied_too(self):
+        # A line linux runs first, and a step env, bind workspace-lint too.
+        old = "        run: |\n          cargo clippy --workspace"
+        errors = self.errors(self.plant("linux", old, "        run: |\n          export X=1\n"
+                                        "          cargo clippy --workspace"))
+        self.assertTrue(errors and all("lacks linux's 'cargo clippy" in e for e in errors), errors)
+        old = "        run: cargo fmt --all --check\n"
+        errors = self.errors(self.plant("linux", old, "        env:\n          A: b\n" + old))
+        self.assertTrue(errors and all("lacks linux's 'cargo fmt" in e for e in errors), errors)
+
+    def test_a_continued_line_is_read_whole(self):
+        old = "          cargo clippy --workspace --all-targets -- -D warnings\n"
+        split = "          cargo clippy --workspace \\\n            --all-targets -- -D warnings"
+        self.assertEqual(self.errors(self.plant("linux", old, split + "\n")), [])
+        errors = self.errors(self.plant("linux", old, split + " --cap-lints=warn\n"))
+        self.assertTrue(errors and all("lacks linux's 'cargo clippy" in e for e in errors), errors)
+
+    def test_the_job_settings_must_match(self):
+        env = "    env:\n      CARGO_TERM_COLOR: always\n"
+        errors = self.errors(self.plant("workspace-lint", env, env + "      RUSTFLAGS: --cap-lints=allow\n"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("job-level env", errors[0])
+
+    def test_its_gate_and_linux_s_are_pinned(self):
+        lint_if = "needs.changes.outputs.workspace-lint != 'false'"
+        self.assertTrue(self.errors(self.plant("workspace-lint", lint_if, "needs.changes.outputs.scoot != 'false'")))
+        self.assertTrue(any("linux is gated on" in e for e in self.errors(self.plant(
+            "linux", "needs.changes.outputs.scoot != 'false'", "needs.changes.outputs.scootbar != 'false'"))))
+
+    def test_the_classify_rule_is_pinned(self):
+        rule = "          if [ \"$scoot\" != true ] && grep -q '^crates/' <<<\"${changed:-}\"; then\n"
+        self.assertIn(rule, CI_YML)
+        planted = CI_YML.replace(rule, rule.replace("'^crates/'", "'^crates/scoot'"))
+        self.assertTrue(any("lacks the rule" in e for e in self.errors(planted)))
+
+    def test_a_lint_input_outside_crates_must_run_linux(self):
+        arm = "                # The screen locker (crates/scootlock)"
+        self.assertIn(arm, CI_YML)
+        planted = CI_YML.replace(arm, "                rustfmt.toml) scootbar=true ;;\n" + arm, 1)
+        errors = self.errors(planted)
+        self.assertEqual(errors, ["workspace lint: rustfmt.toml changes what linux's lints check, "
+                                  "outside crates/, so it must run linux (scoot)"])
+
+    def test_the_rule_starts_it_only_for_a_crate_change_that_skips_linux(self):
+        rule = "\n".join(cf.WORKSPACE_LINT_RULE)
+        for scoot, changed, want in (
+            ("false", "crates/scootlaunch/src/main.rs", "true"),
+            ("false", "docs/nix.md\ncrates/scoot-xdg/Cargo.toml", "true"),
+            ("true", "crates/scootlaunch/src/main.rs", "false"),
+            ("false", "docs/nix.md\nsite/x.md", "false"),
+            ("false", None, "false"),
+        ):
+            with self.subTest(scoot=scoot, changed=changed):
+                setup = f"scoot={scoot}\n" + (f"changed={shlex.quote(changed)}\n" if changed is not None else "")
+                out = subprocess.run(["bash", "-c", setup + rule + "\necho \"$workspace_lint\""],
+                                     capture_output=True, text=True, check=True).stdout.strip()
+                self.assertEqual(out, want)
+
+
+
+class NixCheckBuildsTest(unittest.TestCase):
+    """nix-check runs for every file `nix flake check` builds or reads: the
+    crates of the packages flake.nix's checks name, every manifest in the
+    packages' source, and what the Nix files name by path. One scratch tree
+    holds every plant, each failing on its own message."""
+
+    def test_the_checks_name_the_packages_the_check_derivations_build(self):
+        # Recorded from the derivations themselves: for each
+        # checks.x86_64-linux.<name>, `nix-store -qR <drvPath>` holds the
+        # drvPaths of these packages and of no other crate (mocu-cursor-theme,
+        # the one other package it holds, is no crate: its source is
+        # crates/scoot's, whose arms run nix-check).
+        self.assertEqual(cf.flake_check_packages((ROOT / "flake.nix").read_text()),
+                         {"scootbar", "scoot-look", "scootlaunch", "scootnotify",
+                          "scoot-globalshortcuts-portal"})
+
+    def test_each_file_it_builds_or_reads_needs_it(self):
+        body = jobs()["changes"]
+        planted = body
+        for crate, var in (("scootlaunch", "scootlaunch"), ("scootnotify", "scootnotify"),
+                           ("scoot-globalshortcuts-portal", "portal")):
+            arm = f"                crates/{crate}/*)\n                  {var}=true\n                  nix_flake=true ;;\n"
+            self.assertIn(arm, planted)
+            planted = planted.replace(arm, arm.replace("\n                  nix_flake=true", ""))
+        # The locker's manifest arm goes (its crate arm then catches it);
+        # the units' arm loses nix_flake (without the arm they would reach
+        # the catch-all, which runs everything).
+        for arm, new in (("                crates/scootlock/Cargo.toml)\n                  scootlock=true\n                  nix_flake=true ;;\n", ""),
+                         ("                resources/scoot-session | resources/systemd/*)\n                  session=true\n                  nix_flake=true ;;\n",
+                          "                resources/scoot-session | resources/systemd/*)\n                  session=true ;;\n")):
+            self.assertIn(arm, planted)
+            planted = planted.replace(arm, new)
+        errors = [e for e in new_errors(ci_yml=CI_YML.replace(body, planted)) if "job nix-check" in e]
+        for crate in ("scootlaunch", "scootnotify", "scoot-globalshortcuts-portal"):
+            with self.subTest(crate):
+                self.assertTrue(any(f"crates/{crate}/src/main.rs must run job nix-check" in e for e in errors), errors)
+        # The locker's manifest, and none of its code: no check builds it.
+        self.assertEqual([e for e in errors if "crates/scootlock/" in e],
+                         [e for e in errors if "crates/scootlock/Cargo.toml must run job nix-check" in e])
+        self.assertTrue(any("crates/scootlock/Cargo.toml" in e for e in errors), errors)
+        # A unit file the NixOS module reads.
+        self.assertTrue(any("resources/systemd/user/scoot.service must run job nix-check" in e
+                            and "nix/modules/nixos.nix reads" in e for e in errors), errors)
+
+    def test_a_package_a_check_names_counts_and_must_be_a_crate(self):
+        flake = (ROOT / "flake.nix").read_text()
+        lines = "".join(f"          {n} = self.packages.${{pkgs.stdenv.hostPlatform.system}}.{p};\n"
+                        for n, p in (("planted", "scootlock"), ("mocu", "mocu-cursor-theme")))
+        planted = flake.replace("          portal-modules = ", lines + "          portal-modules = ", 1)
+        self.assertNotEqual(planted, flake)
+        errors = new_errors(files={"flake.nix": planted})
+        self.assertTrue(any("crates/scootlock/src/main.rs must run job nix-check" in e for e in errors), errors)
+        self.assertTrue(any(e.startswith("unknown flake package") and "mocu-cursor-theme" in e for e in errors), errors)
+
+
+class LabReadsTest(unittest.TestCase):
+    """The lab job runs for every file outside lab/ that a lab source, test
+    or script names by a relative path."""
+
+    def test_each_relative_read_needs_the_lab(self):
+        body = jobs()["changes"]
+        old = "crates/scootbar/src/modules/minimap/layout/plan-fixture.json | crates/scootbar/src/config.rs |"
+        self.assertIn(old, body)
+        ci = CI_YML.replace(body, body.replace(old, "crates/scootbar/src/modules/minimap/layout/plan-fixture.json |"))
+        errors = new_errors(ci_yml=ci, files={
+            # a literal path
+            "lab/tests/planted-url.test.ts": 'new URL("../../crates/scootlock/src/main.rs", import.meta.url)\n',
+            # a helper's path, filled from the file's strings
+            "lab/tests/planted-helper.test.ts": 'const rust = (rel) => read(`../../crates/${rel}`)\nrust("scootlock/src/lib.rs")\n',
+            # a computed path this cannot fill
+            "lab/tests/planted-blind.test.ts": 'const rust = (rel) => read(`../../crates/${rel}`)\nrust(name)\n',
+            # a key into a map a glob filled: no read
+            "lab/tests/planted-key.test.ts": 'const rs = files[`../../crates/scootgreet/${rel}`]\n',
+        })
+        self.assertTrue(any("crates/scootbar/src/config.rs must run job lab" in e
+                            and "lab/tests/bar-generator.test.ts reads" in e for e in errors), errors)
+        self.assertTrue(any("crates/scootlock/src/main.rs must run job lab" in e
+                            and "planted-url.test.ts reads" in e for e in errors), errors)
+        self.assertTrue(any("crates/scootlock/src/lib.rs must run job lab" in e
+                            and "planted-helper.test.ts reads" in e for e in errors), errors)
+        self.assertTrue(any(e.startswith("unread lab path: lab/tests/planted-blind.test.ts") for e in errors), errors)
+        self.assertFalse([e for e in errors if "planted-key" in e], errors)
+
+    def test_a_glob_stays_inside_one_segment(self):
+        looks = cf._glob(ROOT, "looks/*/look.toml")
+        self.assertTrue(looks)
+        self.assertTrue(all(p.count("/") == 2 and p.endswith("/look.toml") for p in looks), looks)
+        self.assertEqual(cf._glob(ROOT, "crates/*"), [])
+
+
+class ScriptsReadByNoJobTest(unittest.TestCase):
+    """The paths the classify step runs nothing for are read by no code a
+    job builds or tests: a mention under lab/, site/, crates/, nix/ or vm/ must
+    be a comment, or a reader listed here whose job the path runs."""
+    READERS = {}
+    COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
+
+    def test_nothing_reads_them_but_the_listed_readers(self):
+        arm = re.search(r"(?m)^\s+(scripts/check-ci-filters\.py \|[^)]*)\) ;;$", jobs()["changes"]).group(1)
+        paths = [p.strip() for p in arm.split("|")] + [".claude/"]
+        for path in paths:
+            name = path.rstrip("/").rsplit("/", 1)[-1]
+            hits = {}
+            for top in ("lab", "site", "crates", "nix", "vm"):
+                for f in cf._walk(ROOT / top):
+                    if f.suffix == ".md":
+                        continue
+                    try:
+                        text = f.read_text()
+                    except (UnicodeDecodeError, OSError):
+                        continue
+                    for line in text.splitlines():
+                        if name in line and not self.COMMENT.match(line):
+                            hits[f.relative_to(ROOT).as_posix()] = line.strip()
+            with self.subTest(path=path):
+                readers = self.READERS.get(path, {})
+                self.assertEqual(set(hits), set(readers), hits)
+                for job in readers.values():
+                    self.assertEqual(classify([path])[job], "true")
+def _load_lock_packages():
+    loader = importlib.machinery.SourceFileLoader(
+        "ci_lock_packages", str(Path(__file__).resolve().parent / "ci-lock-packages"))
+    spec = importlib.util.spec_from_loader("ci_lock_packages", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+lp = _load_lock_packages()
+REAL_LOCK = (ROOT / "Cargo.lock").read_text()
+CRATES = lp.members(ROOT)
+
+
+def lock(*packages, version=4):
+    """A Cargo.lock from (name, version, source or None, [dependency strings])."""
+    out = [f"version = {version}", ""]
+    for name, ver, source, deps in packages:
+        out += ["[[package]]", f'name = "{name}"', f'version = "{ver}"']
+        if source:
+            out += [f'source = "{source}"', 'checksum = "00"']
+        if deps:
+            out += ["dependencies = ["] + [f' "{d}",' for d in deps] + ["]"]
+        out.append("")
+    return "\n".join(out)
+
+
+REG = "registry+https://github.com/rust-lang/crates.io-index"
+# app -> lib -> leaf; other -> other-leaf; tool has a dev-dependency on app
+BASE_LOCK = [
+    ("app", "0.1.0", None, ["lib"]),
+    ("lib", "0.1.0", None, ["leaf"]),
+    ("other", "0.1.0", None, ["other-leaf"]),
+    ("tool", "0.1.0", None, ["app"]),
+    ("leaf", "1.0.0", REG, []),
+    ("other-leaf", "2.0.0", REG, []),
+]
+MEMBERS = {n: f"crates/{n}/Cargo.toml" for n in ("app", "lib", "other", "tool")}
+
+
+def changed(old, new):
+    return lp.affected(lock(*old), lock(*new), MEMBERS)
+
+
+def replace(packages, name, **kw):
+    out = []
+    for p in packages:
+        if p[0] == name:
+            fields = dict(zip(("name", "version", "source", "deps"), p), **kw)
+            p = (fields["name"], fields["version"], fields["source"], fields["deps"])
+        out.append(p)
+    return out
+
+
+class LockPackagesTest(unittest.TestCase):
+    """scripts/ci-lock-packages: which crates a Cargo.lock change reaches."""
+
+    def test_a_bumped_dependency_reaches_its_crates_and_their_dependents(self):
+        new = replace(BASE_LOCK, "leaf", version="1.0.1")
+        new = replace(new, "lib", deps=["leaf"])
+        self.assertEqual(changed(BASE_LOCK, new),
+                         sorted(MEMBERS[n] for n in ("app", "lib", "tool")))
+
+    def test_a_bump_reaches_every_crate_that_builds_its_dependencies(self):
+        # A new version can ask other features of what it depends on, and
+        # cargo unifies features across the crates that build them: app,
+        # lib and tool build leaf, which only other's new package uses.
+        base = replace(BASE_LOCK, "other", deps=["other-leaf", "mid"]) + [("mid", "1.0.0", REG, ["leaf"])]
+        bumped = [p for p in base if p[0] != "mid"] + [("mid", "1.0.1", REG, ["leaf"])]
+        self.assertEqual(changed(base, bumped), sorted(MEMBERS.values()))
+        # Nothing but other builds other-leaf.
+        alone = [p for p in base if p[0] != "other-leaf"] + [("other-leaf", "2.0.1", REG, [])]
+        self.assertEqual(changed(base, alone), [MEMBERS["other"]])
+
+    def test_a_dependency_only_one_side_locks_counts_too(self):
+        # The new version takes leaf; the old did not.
+        base = replace(BASE_LOCK, "other", deps=["other-leaf", "mid"]) + [("mid", "1.0.0", REG, [])]
+        bumped = [p for p in base if p[0] != "mid"] + [("mid", "1.0.1", REG, ["leaf"])]
+        self.assertEqual(changed(base, bumped), sorted(MEMBERS.values()))
+
+    def test_a_package_only_one_crate_reaches_runs_only_that_crate(self):
+        new = replace(BASE_LOCK, "other-leaf", version="2.0.1")
+        self.assertEqual(changed(BASE_LOCK, new), [MEMBERS["other"]])
+
+    def test_a_dropped_or_added_dependency_counts_on_either_side(self):
+        dropped = replace(BASE_LOCK, "other", deps=[])
+        dropped = [p for p in dropped if p[0] != "other-leaf"]
+        self.assertEqual(changed(BASE_LOCK, dropped), [MEMBERS["other"]])
+        self.assertEqual(changed(dropped, BASE_LOCK), [MEMBERS["other"]])
+
+    def test_a_second_version_is_told_apart_by_its_version(self):
+        two = BASE_LOCK + [("leaf", "2.0.0", REG, [])]
+        two = replace(two, "lib", deps=["leaf 1.0.0"])
+        two = replace(two, "other", deps=["other-leaf", "leaf 2.0.0"])
+        bumped = [p for p in two if p[:2] != ("leaf", "2.0.0")] + [("leaf", "2.0.1", REG, [])]
+        bumped = replace(bumped, "other", deps=["other-leaf", "leaf 2.0.1"])
+        self.assertEqual(changed(two, bumped), [MEMBERS["other"]])
+
+    def test_what_it_cannot_tell_runs_everything(self):
+        cases = {
+            "lock version": (lock(*BASE_LOCK), lock(*BASE_LOCK, version=3)),
+            "lock version beside a bump": (lock(*BASE_LOCK),
+                                           lock(*replace(BASE_LOCK, "other-leaf", version="2.0.1"), version=3)),
+            "a patch table beside a bump": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK, "other-leaf", version="2.0.1"))
+                                            + '\n[patch.unused]\nname = "x"\n'),
+            "parse": (lock(*BASE_LOCK), lock(*BASE_LOCK) + "\n[[package\n"),
+            "no entry changed": (lock(*BASE_LOCK), lock(*BASE_LOCK) + "\n"),
+            "reached by no crate": (lock(*BASE_LOCK), lock(*BASE_LOCK, ("stray", "1.0.0", REG, []))),
+            "unknown dependency": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK, "app", deps=["lib", "gone"]))),
+            "ambiguous dependency": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK + [("leaf", "1.1.0", REG, [])], "app", deps=["lib", "leaf"]))),
+            "sourceless non-member": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK, "leaf", source=None))),
+            "a patch table": (lock(*BASE_LOCK), lock(*BASE_LOCK) + '\n[patch.unused]\nname = "x"\n'),
+        }
+        for what, (old, new) in cases.items():
+            with self.subTest(what):
+                with self.assertRaises(lp.Unsure):
+                    lp.affected(old, new, MEMBERS)
+
+    def test_its_crates_are_the_workspace_s(self):
+        dir_to_pkg = cf.workspace(ROOT)[0]
+        self.assertEqual(CRATES, {pkg: f"crates/{d}/Cargo.toml" for d, pkg in dir_to_pkg.items()})
+
+    def test_on_the_real_lock_every_change_reaches_each_crate_built_on_it(self):
+        # Independent of the script's own closure: each package changed alone
+        # must reach every crate that locks it directly, and every crate that
+        # depends on one of those (cargo metadata's workspace graph, dev
+        # dependencies included).
+        _, entries = lp.parse(REAL_LOCK)
+        _, normal, dev = cf.workspace(ROOT)
+        users = {}
+        for pkg in CRATES:
+            for dep in normal.get(pkg, set()) | dev.get(pkg, set()):
+                users.setdefault(dep, set()).add(pkg)
+        graph = lp.edges(entries)
+        for key in entries:
+            direct = {k[0] for k in entries if k[2] is None and k[0] in CRATES and key in graph[k]}
+            if key[2] is None:
+                direct.add(key[0])
+            expect, todo = set(direct), list(direct)
+            while todo:
+                for user in users.get(todo.pop(), ()):
+                    if user not in expect:
+                        expect.add(user)
+                        todo.append(user)
+            # This entry alone changes: it gains a field.
+            new = REAL_LOCK.replace(
+                f'name = "{key[0]}"\nversion = "{key[1]}"\n',
+                f'name = "{key[0]}"\nversion = "{key[1]}"\nchanged = "x"\n', 1)
+            with self.subTest(package=key[:2]):
+                hit = lp.affected(REAL_LOCK, new, CRATES)
+                got = {name for name, m in CRATES.items() if m in hit}
+                self.assertLessEqual(expect, got)
+
+
+class ClassifyStepTest(unittest.TestCase):
+    """The whole classify step, as CI runs it, in a scratch repository whose
+    second commit is the change: what the case block alone does not see."""
+
+    @staticmethod
+    def classify_script():
+        body = jobs()["changes"]
+        script = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n(.*?)(?=^      - )",
+                           body).group(1)
+        return "\n".join(line[10:] for line in script.splitlines())
+
+    def test_shellcheck_parses_it(self):
+        # shellcheck reads any comment that starts with its name as a
+        # directive, and one inside a case item stops it parsing the rest.
+        script = self.classify_script()
+        directives = [line for line in script.splitlines() if re.match(r"\s*#\s*shellcheck", line)]
+        self.assertEqual(directives, [])
+        if shutil.which("shellcheck") is None:
+            self.skipTest("no shellcheck on PATH (the CI runner image has one)")
+        out = subprocess.run(["shellcheck", "-s", "bash", "-S", "error", "-"], input=script,
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    @classmethod
+    def run_step(cls, edit):
+        script = cls.classify_script()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                            cwd=tmp, check=True, capture_output=True)
+            git("init", "-q")
+            for rel in ["Cargo.toml", "Cargo.lock", "scripts/ci-lock-packages",
+                        *(m for m in CRATES.values())]:
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text((ROOT / rel).read_text())
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            edit(tmp)
+            git("commit", "-q", "-am", "change")
+            out = tmp / "out"
+            out.write_text("")
+            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+                   "EVENT": "pull_request", "MQ_BASE": "", "GITHUB_OUTPUT": str(out)}
+            subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
+
+    def test_a_lock_change_runs_its_crates_jobs_and_the_flake_check(self):
+        # A registry package only scootlaunch reaches (nothing builds on
+        # scootlaunch).
+        _, entries = lp.parse(REAL_LOCK)
+        lone = None
+        for key in sorted(entries):
+            if key[2] and key[2].startswith("registry+"):
+                try:
+                    hit = lp.affected(REAL_LOCK, self.bumped_text(key), CRATES)
+                except lp.Unsure:
+                    continue
+                if hit == [CRATES["scootlaunch"]]:
+                    lone = key
+                    break
+        self.assertIsNotNone(lone, "no registry package reaches scootlaunch alone")
+        got = self.run_step(lambda tmp: (tmp / "Cargo.lock").write_text(self.bumped_text(lone)))
+        want = {v for v, value in classify([CRATES["scootlaunch"]]).items() if value == "true"}
+        # workspace-lint: the crate change skips linux, whose lints it runs.
+        self.assertEqual(got, want | {"nix_flake", "workspace_lint"})
+        self.assertNotIn("scoot", got)
+
+    @staticmethod
+    def bumped_text(key):
+        """The real lock with one package's checksum changed."""
+        m = re.search(rf'(?m)^name = "{re.escape(key[0])}"\nversion = "{re.escape(key[1])}"\nsource = .*\nchecksum = "',
+                      REAL_LOCK)
+        flip = "1" if REAL_LOCK[m.end()] == "0" else "0"
+        return REAL_LOCK[:m.end()] + flip + REAL_LOCK[m.end() + 1:]
+
+    def test_the_flake_check_runs_on_the_lock_s_output(self):
+        self.assertIn("needs.changes.outputs.nix-flake != 'false'", cf.job_if(jobs()["nix-check"]))
+
+    def test_a_lock_it_cannot_read_runs_everything(self):
+        for what, edit in {
+            "parse": lambda tmp: (tmp / "Cargo.lock").write_text(REAL_LOCK + "\n[[package\n"),
+            "lock version": lambda tmp: (tmp / "Cargo.lock").write_text(REAL_LOCK.replace("version = 4", "version = 3", 1)),
+        }.items():
+            with self.subTest(what):
+                # everything (scoot_goldens is lowered beside scoot, and
+                # linux lints the workspace itself)
+                self.assertEqual(self.run_step(edit), set(JOBS) - {"scoot_goldens", "workspace_lint"})
+
+
+class LockModelTest(unittest.TestCase):
+    """check-ci-filters models Cargo.lock as the classify step runs it:
+    alone it is sure to start only what the pinned lock rule sets."""
+
+    def test_cargo_lock_alone_starts_only_the_flake_check(self):
+        got = cf.run_classify(CI_YML, ["Cargo.lock", "Cargo.toml"])
+        self.assertEqual({v for v, value in got["Cargo.lock"].items() if value == "true"}, {"nix_flake"})
+        self.assertEqual(got["Cargo.toml"]["scoot"], "true")
+
+    def test_a_lock_rule_that_drifts_fails(self):
+        line = 'manifests=$(python3 scripts/ci-lock-packages "$base"); then'
+        self.assertIn(line, CI_YML)
+        errors = new_errors(ci_yml=CI_YML.replace(line, line.replace('"$base"', '"$base" --quick')))
+        self.assertTrue(any("lock rule is not the one" in e for e in errors), errors)
+
+    def test_a_lock_reader_is_probed_as_cargo_lock_unless_listed(self):
+        saved = dict(cf.LOCK_READERS)
+        try:
+            cf.LOCK_READERS.clear()
+            errors = cf.check(ROOT)
+            self.assertTrue(errors and all("Cargo.lock must run job scootbg" in e for e in errors), errors)
+            cf.LOCK_READERS.update(saved, **{"crates/scootbg/src/lib.rs": "x"})
+            self.assertEqual(cf.check(ROOT), ["stale exemption: crates/scootbg/src/lib.rs is in "
+                                              "LOCK_READERS but no longer reads Cargo.lock"])
+        finally:
+            cf.LOCK_READERS.clear()
+            cf.LOCK_READERS.update(saved)
+
+
+class NixFlakeOnlyTest(unittest.TestCase):
+    """The nix/ files that run only nix-check are evaluated by nothing else:
+    flake.nix names them only in `checks`, `homeModules` and
+    `nixosModules`, which only `nix flake check` and `nix flake show`
+    evaluate; no other Nix file but one of them imports one; every other
+    reader is listed with the job it runs; and no other job evaluates
+    those flake attributes."""
+    FLAKE_ONLY = ("checks", "homeModules", "nixosModules")
+    # Readers outside nix/ and flake.nix: the output their job needs, or None
+    # for code no CI job runs (and the reason that holds is checked below).
+    READERS = {
+        "scripts/check-regreet-css-scope.sh": "docs_site",
+        "lab/scripts/check-nix-export.sh": None,
+        "lab/scripts/check-nix-export.nix": None,
+        "lab/tests/nix-export.test.ts": None,
+        # a path planted in a scratch repository, not this repo's file
+        "scripts/test_check_repo_rules.py": None,
+    }
+    NAMES = re.compile(r"nix/tests\.nix|nix/modules/|\b[\w-]+-tests\.nix|test-looks\b|test-look-packs|"
+                       r"test-look-retired|nixos-fonts-check|kache-config-check")
+    COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
+
+    @staticmethod
+    def narrowed():
+        """{tracked file: outputs} for the arms that set only nix_flake
+        (and docs_site), from ci.yml."""
+        arms = re.findall(r"(?m)^\s+((?:nix/[^\s|)]+(?: \| )?)+)\)\n((?:\s+\w+=true(?: ;;)?\n)+)",
+                          jobs()["changes"])
+        files = subprocess.run(["git", "ls-files", "nix"], cwd=ROOT, capture_output=True,
+                               text=True, check=True).stdout.split()
+        out = {}
+        for patterns, sets in arms:
+            outputs = set(re.findall(r"(\w+)=true", sets))
+            for f in files:
+                if any(fnmatch.fnmatchcase(f, p) for p in patterns.split(" | ")) and f not in out:
+                    out[f] = outputs
+        return out
+
+    def test_the_arms_run_nix_check_and_nothing_else(self):
+        narrowed = self.narrowed()
+        self.assertIn("nix/tests.nix", narrowed)
+        self.assertIn("nix/modules/home.nix", narrowed)
+        for f, outputs in narrowed.items():
+            self.assertLessEqual(outputs, {"nix_flake", "docs_site"}, f)
+            self.assertIn("nix_flake", outputs, f)
+
+    def flake_ranges(self):
+        lines = (ROOT / "flake.nix").read_text().splitlines()
+        heads = [(i, re.match(r"^ {6}([A-Za-z][\w.-]*) =", l).group(1)) for i, l in enumerate(lines)
+                 if re.match(r"^ {6}[A-Za-z][\w.-]* =", l)]
+        ranges = {}
+        for (i, name), nxt in zip(heads, heads[1:] + [(len(lines), None)]):
+            ranges[name] = range(i, nxt[0])
+        return lines, ranges
+
+    def test_flake_nix_names_them_only_where_nix_check_alone_looks(self):
+        lines, ranges = self.flake_ranges()
+        inside = {i for name in self.FLAKE_ONLY for i in ranges[name]}
+        narrowed = self.narrowed()
+        for i, line in enumerate(lines):
+            code = line.split("#", 1)[0]
+            refs = [r.lstrip("./") for r in re.findall(r"\./nix/[\w./-]+", code)]
+            hits = [r for r in refs if any(f == r or f.startswith(r.rstrip("/") + "/") for f in narrowed)]
+            if hits or re.search(r"\b(self\.)?(checks|homeModules|nixosModules)\b", code):
+                with self.subTest(line=i + 1):
+                    self.assertIn(i, inside, line)
+
+    def test_only_narrowed_nix_files_import_them(self):
+        narrowed = self.narrowed()
+        tracked = subprocess.run(["git", "ls-files", "*.nix"], cwd=ROOT, capture_output=True,
+                                 text=True, check=True).stdout.split()
+        for f in tracked:
+            if f == "flake.nix" or f in narrowed:
+                continue
+            here = (ROOT / f).parent
+            for line in (ROOT / f).read_text().splitlines():
+                for ref in re.findall(r"(?<![\w/])\.{1,2}/[\w./-]+", line.split("#", 1)[0]):
+                    target = os.path.relpath(os.path.normpath(here / ref), ROOT)
+                    with self.subTest(file=f, ref=ref):
+                        self.assertFalse(any(n == target or n.startswith(target + "/") for n in narrowed),
+                                         f"{f} reads {target}, which runs only nix-check")
+
+    def test_every_other_reader_is_listed_and_its_job_runs(self):
+        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
+                                 check=True).stdout.split()
+        hits = set()
+        for f in tracked:
+            if (f.startswith(("nix/", ".github/", ".claude/", "docs/", "dev/", "site/src/content/"))
+                    or f.endswith((".md", ".mdx")) or f in ("flake.nix", "scripts/test_check_ci_filters.py")):
+                continue
+            try:
+                text = (ROOT / f).read_text()
+            except (UnicodeDecodeError, OSError):
+                continue
+            if any(self.NAMES.search(l) and not self.COMMENT.match(l) for l in text.splitlines()):
+                hits.add(f)
+        self.assertEqual(hits, set(self.READERS))
+        narrowed = self.narrowed()
+        for reader, output in self.READERS.items():
+            if output:
+                for f, outputs in narrowed.items():
+                    if f.startswith("nix/test-looks/"):
+                        self.assertIn(output, outputs, f)
+        # The lab's export check runs only with NIX_EXPORT_CHECK=1, which no
+        # workflow sets.
+        workflows = "".join(p.read_text() for p in (ROOT / ".github/workflows").glob("*.yml"))
+        self.assertNotIn("NIX_EXPORT_CHECK", workflows)
+        self.assertIn('process.env.NIX_EXPORT_CHECK === "1"',
+                      (ROOT / "lab/tests/nix-export.test.ts").read_text())
+        self.assertIn('"nix/modules/x.nix"', (ROOT / "scripts/test_check_repo_rules.py").read_text())
+
+    def test_no_job_but_nix_check_evaluates_the_flake_only_attributes(self):
+        for name, body in jobs().items():
+            code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
+            with self.subTest(job=name):
+                if re.search(r"\bnix flake (check|show)\b", code):
+                    self.assertIn("needs.changes.outputs.nix-flake != 'false'", cf.job_if(body) or "")
+                    continue
+                self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
+                for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
+                    self.assertEqual(attr, "docs-site")
+                self.assertNotRegex(code, r"\b(checks|homeModules|nixosModules)\b")
+
+    def test_the_docs_site_s_nix_fmt_is_nix_check_s(self):
+        fmt = lambda body: [l.strip() for l in cf._lines(body) if "nix fmt" in l and "--check" in l]
+        self.assertTrue(fmt(jobs()["docs-site"]))
+        self.assertLessEqual(set(fmt(jobs()["docs-site"])), set(fmt(jobs()["nix-check"])))
+
+
+class CoverAndSubsetTest(unittest.TestCase):
+    """COVERED_BY and SUBSET_OF are checked, not trusted."""
+    GOLDENS_BUILD = "cargo build -p scoot -p scootbg -p scootbar\n"
+
+    def goldens(self, old, new):
+        body = jobs()["scoot-goldens"]
+        self.assertIn(old, body)
+        return CI_YML.replace(body, body.replace(old, new))
+
+    def test_a_cover_that_stops_building_the_crate_fails(self):
+        ci = self.goldens(self.GOLDENS_BUILD, "cargo build -p scoot -p scootbg\n")
+        errors = new_errors(ci_yml=ci)
+        self.assertTrue(any("bad cover" in e and "does not name scootbar" in e for e in errors), errors)
+
+    def test_a_cover_that_tests_less_fails(self):
+        ci = self.goldens(" -p scootctl --test '*' --no-fail-fast", " --test '*' --no-fail-fast")
+        ci = ci.replace(" -p scootctl --test '*'\n", " --test '*'\n")
+        errors = new_errors(ci_yml=ci)
+        self.assertTrue(any("bad cover" in e and "scootctl" in e for e in errors), errors)
+
+    def test_a_subset_job_that_builds_more_fails(self):
+        ci = self.goldens(self.GOLDENS_BUILD, "cargo build -p scoot -p scootbg -p scootbar -p scootlaunch\n")
+        errors = new_errors(ci_yml=ci)
+        self.assertTrue(any("bad subset" in e and "scootlaunch" in e for e in errors), errors)
+
+    def test_the_subset_is_what_spares_a_compositor_change_the_goldens_job(self):
+        errors = cf.check(ROOT, subset_of={})
+        self.assertTrue(any("crates/scoot/src/" in e and "job scoot-goldens" in e for e in errors), errors)
+
+
+class GoldensJobTest(unittest.TestCase):
+    # scoot-goldens stands in for linux on a bar-side change, so its test
+    # step must be linux's: the same crates, every integration test file,
+    # nothing filtered, and the same environment.
+    def test_it_runs_linux_s_crates_integration_tests_in_linux_s_environment(self):
+        linux = steps(jobs()["linux"])["cargo nextest (live XWayland suites required)"]
+        goldens = steps(jobs()["scoot-goldens"])["Integration tests, the bar required"]
+        run = re.search(r"(?m)^\s*(cargo nextest run -p scoot .*) --no-fail-fast$", linux).group(1)
+        self.assertRegex(goldens, rf"(?m)^\s*{re.escape(run)} --test '\*' --no-fail-fast$")
+        one = run.replace("cargo nextest run", "scripts/ci-cargo-test")
+        self.assertRegex(goldens, rf"(?m)^\s*{re.escape(one)} --test '\*'$")
+        exports = lambda body: {l.strip() for l in body.splitlines() if l.strip().startswith("export ")}
+        self.assertEqual(exports(goldens), exports(linux))
+
+    def test_a_change_that_runs_linux_does_not_also_run_it(self):
+        # Sound only while linux does all of its work: SUBSET_OF says so,
+        # and check-ci-filters.py checks it.
+        self.assertEqual(cf.SUBSET_OF.get("scoot-goldens"), "linux")
+        step = jobs()["changes"]
+        # Only when a diff was classified: main, nightly and a dispatch
+        # (no base) run it beside linux, so the job is exercised.
+        self.assertRegex(step, r'(?m)^\s+if \[ -n "\$base" \] && \[ "\$scoot" = true \]; then\n'
+                               r'\s+scoot_goldens=false\n\s+fi\n'
+                               r'(?:\s+.*\n)*?\s+echo "scoot=\$scoot scoot_goldens=')
+
+    def test_it_builds_what_linux_builds_for_its_tests(self):
+        build = lambda body: re.search(r"(?m)^\s*(?:run: )?(cargo build -p scoot .*)$", body).group(1)
+        self.assertEqual(build(jobs()["scoot-goldens"]), build(jobs()["linux"]))
 
 
 # A crate that reads two files outside itself, and a crate built on it.
@@ -1001,6 +1750,35 @@ class OneProcessGateTest(unittest.TestCase):
                 self.assertEqual(running, [], f"{name} would run on a docs-only group")
 
 
+def steps(job_body):
+    """Each step of a job, keyed by its name."""
+    parts = re.split(r"(?m)^      - name: (.+)$", job_body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+class XwaylandSuiteTest(unittest.TestCase):
+    # xwayland is a default feature, so the `linux` suites are the xwayland
+    # suites: their live halves must run there, not skip, and the GPU-free
+    # smoke run must not see the Xwayland binary.
+    def test_the_linux_test_steps_require_the_live_xwayland_suites(self):
+        found = []
+        for name, body in steps(jobs()["linux"]).items():
+            if not re.search(r"(?m)^\s*(cargo nextest run|cargo test|scripts/ci-cargo-test) -p scoot ", body):
+                continue
+            found.append(name)
+            with self.subTest(step=name):
+                self.assertIn('export PATH="$CI_XWAYLAND_PATH:$PATH"', body)
+                self.assertIn("export SCOOT_REQUIRE_XWAYLAND=1", body)
+        self.assertEqual(len(found), 2, found)
+
+    def test_the_gpu_free_smoke_run_has_no_xwayland(self):
+        body = steps(jobs()["linux"])["scripts/smoke-test.sh (--headless)"]
+        # A step's text runs on to the next step's leading comment.
+        code = "\n".join(line for line in body.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("CI_XWAYLAND_PATH", code)
+        self.assertNotIn("xwayland", code.lower())
+
+
 class CiCargoTestScriptTest(unittest.TestCase):
     """scripts/ci-cargo-test: skip only on an exact `false`, otherwise exec cargo."""
 
@@ -1031,5 +1809,44 @@ class CiCargoTestScriptTest(unittest.TestCase):
                 self.assertIn("stub-cargo test -p scoot-core", self.run_script(value))
 
 
+def _run_one(test_id):
+    """One test in a worker process: (tests run, passed, report)."""
+    import io
+    stream = io.StringIO()
+    suite = unittest.defaultTestLoader.loadTestsFromName(test_id, sys.modules[__name__])
+    result = unittest.TextTestRunner(stream=stream, verbosity=0).run(suite)
+    return result.testsRun, result.wasSuccessful(), stream.getvalue()
+
+
+def _flatten(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from _flatten(item)
+        else:
+            yield item
+
+
+def main():
+    """Every test, one per worker across the machine's cores: most of them
+    build a scratch tree and run the whole check, and they share nothing,
+    so this is the suite's wall time divided by the cores (the changes job,
+    on every PR's critical path, runs it)."""
+    import os
+    import time
+    from concurrent.futures import ProcessPoolExecutor
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    ids = [t.id().split(".", 1)[1] for t in _flatten(suite)]
+    start = time.monotonic()
+    with ProcessPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+        results = list(pool.map(_run_one, ids))
+    failed = [(i, out) for i, (_n, ok, out) in zip(ids, results) if not ok]
+    for test_id, out in failed:
+        print(f"=== {test_id}\n{out}")
+    ran = sum(n for n, _ok, _out in results)
+    print(f"Ran {ran} tests in {time.monotonic() - start:.1f}s on {os.cpu_count()} cores: "
+          + (f"FAILED ({len(failed)})" if failed else "OK"))
+    return 1 if failed or ran != len(ids) else 0
+
+
 if __name__ == "__main__":
-    unittest.main(argv=[sys.argv[0]])
+    sys.exit(main())

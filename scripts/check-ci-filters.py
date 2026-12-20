@@ -50,8 +50,36 @@ FIXTURE_EXEMPTIONS = {
         "scootbg; a scootbg-only change runs scootbg-integration instead, whose "
         "tests/scoot_config.rs drives the same pair (see 'scripts/smoke-test.sh "
         "runs scootbg too' in ci.yml)"),
-    ("linux-xwayland", "scootbg"): "as linux: the smoke run's wallpaper daemon",
     ("linux-minimal", "scootbg"): "as linux: the smoke run's wallpaper daemon",
+    ("linux", "scootbar"): (
+        "the look-golden suite and `scoot look apply`'s bar check run the built "
+        "bar in scoot's integration tests; a change to the bar, or to what only "
+        "it builds on, runs scoot-goldens instead, which runs those tests after "
+        "the same build (COVERED_BY)"),
+    ("scoot-goldens", "scootbg"): "as linux: `scoot look apply` finds the built scootbg",
+}
+
+# Exempted (job, crate) pairs whose tests that use the crate run in another
+# job: that job must name the crate, so a change to it runs that job, and
+# test the crates the exempted job tests.
+COVERED_BY = {
+    ("linux", "scootbar"): "scoot-goldens",
+}
+
+# FIXTURE_EXEMPTIONS pairs no job covers; their reason there says what runs
+# instead. Every other exemption must be in COVERED_BY, so a cover cannot
+# be dropped without a reviewer seeing a pair move here.
+UNCOVERED_EXEMPTIONS = {
+    ("linux", "scootbg"),
+    ("linux-minimal", "scootbg"),
+    ("scoot-goldens", "scootbg"),
+}
+
+# A job whose work another job's contains: it builds no crate and tests no
+# crate the other does not, so a change that runs the other job need not
+# run it as well.
+SUBSET_OF = {
+    "scoot-goldens": "linux",
 }
 
 # (reading source, read path) pairs whose test CI never runs, with the
@@ -63,6 +91,18 @@ READ_EXEMPTIONS = {
         "SCOOTLOCK_SHOTS",
         "the add-on look shots return early unless SCOOTLOCK_SHOTS names an "
         "output dir, and CI never sets it"),
+}
+
+# Crate files that read the workspace's Cargo.lock, each with why it reads
+# only what its own crate reaches there. A lock change runs a crate's jobs
+# only when it touches that crate's locked closure (scripts/ci-lock-packages),
+# so such a read is probed as the crate's manifest, which the lock rule
+# swaps in for it; any other reader is probed as Cargo.lock, which alone
+# starts only nix-check.
+LOCK_READERS = {
+    "crates/scootbg/src/image/fuzz/tests.rs": (
+        "compares the fuzz crate's lock with what scootbg reaches in the "
+        "workspace's (reachable(.., \"scootbg\")), nothing outside that closure"),
 }
 
 # Inputs no Rust scan sees: files read at runtime or by non-crate tooling.
@@ -83,9 +123,11 @@ HAND_PROBES = (
 # Cargo commands that name no crate, each with why that is safe.
 UNATTRIBUTED = (
     (r"cargo fmt --all\b",
-     "formatting only; every crate's own job runs `cargo fmt -p` on it"),
+     "formatting every crate; a crate change that skips linux runs workspace-lint, "
+     "with linux's line (checked: workspace lints)"),
     (r"cargo clippy --workspace\b",
-     "the linux job's extra lint; every crate's own job lints it with -p"),
+     "linting every crate; a crate change that skips linux runs workspace-lint, "
+     "with linux's line (checked: workspace lints)"),
     (r"--manifest-path\s+\S*fuzz/Cargo\.toml|\bcargo fuzz\b",
      "a fuzz crate lives inside its crate's directory and runs with its job"),
 )
@@ -318,6 +360,89 @@ def unattributed(job_text, packages):
     return bad
 
 
+# --- workspace lints ---------------------------------------------------------
+# linux's `cargo clippy --workspace` and `cargo fmt --all` lint every crate, and
+# cargo unifies features across the workspace, so no per-crate lint stands
+# in for them (a feature another crate turns on can add an impl that makes a
+# call ambiguous). A crate change that skips linux runs workspace-lint, by
+# the classify rule below: every crate file is under crates/, so each crate
+# change runs one or the other. The check pins the rule, linux's gate it
+# reads, and workspace-lint's lint lines, which must be linux's word for
+# word and in the same shell.
+_WORKSPACE_CLIPPY = re.compile(r"\bcargo\s+clippy\b[^|;&]*\s--workspace\b")
+_WORKSPACE_FMT = re.compile(r"\bcargo\s+fmt\b[^|;&]*\s--all\b")
+LINUX_JOB = "linux"
+WORKSPACE_LINT_JOB = "workspace-lint"
+# What else linux's lints read, outside crates/: the workspace manifest,
+# cargo, rustfmt and clippy config, and the toolchain (the dev shell and
+# what pins it). A change to one must run linux itself. (Cargo.lock is not
+# here: the lock rule swaps it for the manifests it reaches, under crates/.)
+LINT_INPUTS = (
+    "Cargo.toml", ".cargo/config.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml",
+    ".clippy.toml", "rust-toolchain", "rust-toolchain.toml", "flake.nix", "flake.lock",
+    "nix/dev-shell.nix", "vm/compositor-deps.nix",
+)
+WORKSPACE_LINT_RULE = (
+    "workspace_lint=false",
+    "if [ \"$scoot\" != true ] && grep -q '^crates/' <<<\"${changed:-}\"; then",
+    "workspace_lint=true",
+    "fi",
+)
+
+
+# The job-level settings a step's commands run under, which must match too.
+LINT_JOB_KEYS = ("runs-on", "container", "env", "defaults")
+
+
+def _keyed(lines, indent):
+    """{key: value} for the YAML mapping whose keys sit at indent: a block
+    value (env:, run: |) as its stripped nested lines, comments dropped."""
+    out, key = {}, None
+    for line in lines:
+        body = line.strip()
+        if not body or body.startswith("#"):
+            continue
+        depth = len(line) - len(line.lstrip())
+        if depth == indent and re.match(r"[\w-]+:", body):
+            key, _, value = body.partition(":")
+            out[key] = [value.strip()] if value.strip() not in ("", "|", ">") else []
+        elif depth > indent and key is not None:
+            out[key].append(body)
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def job_settings(job_text):
+    """{key: value} of the job's LINT_JOB_KEYS."""
+    head = job_text.split("\n    steps:\n", 1)[0].splitlines()
+    keyed = _keyed(head, 4)
+    return {k: keyed.get(k) for k in LINT_JOB_KEYS}
+
+
+def job_steps(job_text):
+    """Each step of the job as {key: value}; run as its lines."""
+    steps, current = [], None
+    for line in job_text.split("\n    steps:\n", 1)[-1].splitlines():
+        if re.match(r"      - ", line):
+            current = ["        " + line[8:]]
+            steps.append(current)
+        elif current is not None:
+            current.append(line)
+    return [_keyed(step, 8) for step in steps]
+
+
+def lint_steps(job_text):
+    """[(command, settings, run lines up to the command)] for each
+    workspace-wide fmt or clippy line of the job. settings is every key of
+    its step but name and run (shell, env, if, continue-on-error, ...)."""
+    out = []
+    for step in job_steps(job_text):
+        run = tuple(" ".join(line.split()) for line in _lines("\n".join(step.get("run", ()))))
+        settings = tuple(sorted((k, v) for k, v in step.items() if k not in ("name", "run")))
+        for i, command in enumerate(run):
+            if _WORKSPACE_CLIPPY.search(command) or _WORKSPACE_FMT.search(command):
+                out.append((command, settings, run[:i + 1]))
+    return out
+
 # --- crate reads from outside the crate -------------------------------------
 _REL_TO_FILE = re.compile(
     r'include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)|#\[path\s*=\s*"([^"]+)"\]')
@@ -430,8 +555,14 @@ def crate_files(root, crate_dir):
     root = Path(os.path.normpath(root))
     crate_dir = Path(os.path.normpath(crate_dir))
     read = {path for _s, path, _t in _reads(root, crate_dir)}
-    return [p.relative_to(root).as_posix() for p in _walk(crate_dir)
+    return [_under(root, crate_dir, p) for p in _walk(crate_dir)
             if p.suffix != ".md" or Path(os.path.normpath(p)) in read]
+
+
+def _under(root, top, path):
+    """path, which _walk(top) yielded, relative to root: string slicing, as
+    Path.relative_to costs most of a check over thousands of files."""
+    return top.relative_to(root).as_posix() + str(path)[len(str(top)):]
 
 
 def expand(root, rel):
@@ -439,15 +570,205 @@ def expand(root, rel):
     full = root / rel
     if not full.is_dir():
         return [rel.as_posix()]
-    return [p.relative_to(root).as_posix() for p in _walk(full)]
+    return [_under(root, full, p) for p in _walk(full)]
+
+
+# --- nix-check: what the flake check builds and reads ------------------------
+NIX_JOB = "nix-check"
+# The packages a check names: `self.packages.${system}.name`, or
+# `inherit (self.packages.${system}) name ...;`.
+_FLAKE_PACKAGE = re.compile(r"self\.packages\.\$\{[^}]*\}\.([\w-]+)")
+_FLAKE_INHERIT = re.compile(r"inherit\s*\(\s*self\.packages\.\$\{[^}]*\}\s*\)\s*([\w\s-]+);")
+_FLAKE_OUTPUT = re.compile(r"(?m)^ {6}[A-Za-z][\w.-]* =")
+# The fuzz crates flake.nix's `src` leaves out of every package build.
+_FLAKE_SRC_OUT = re.compile(r"\./(crates/[\w-]+/fuzz)\b")
+# A path literal in Nix code (./x, ../x).
+_NIX_PATH = re.compile(r"(?<![\w/.-])(\.\.?/[\w./+-]+)")
+# Nix files nix-check only evaluates, never builds: the docs site's package,
+# which the docs-site job builds (`nix build .#docs-site`). Their path
+# literals include what the bundle leaves out (lab/tests/, lab/scripts/),
+# so they name no read; the lab and site arms own those paths.
+NIX_BUILT_ELSEWHERE = {
+    "nix/design-lab.nix": "docs-site",
+    "nix/docs-site.nix": "docs-site",
+}
+
+
+def flake_output(text, name):
+    """The text of flake.nix's top-level output `name`."""
+    m = re.search(rf"(?m)^ {{6}}{re.escape(name)} =", text)
+    if not m:
+        return ""
+    end = _FLAKE_OUTPUT.search(text, m.end())
+    return text[m.start():end.start() if end else len(text)]
+
+
+def flake_check_packages(text):
+    """The flake packages `nix flake check` builds: those its checks name.
+    (crane builds them with doCheck = false: no tests, so no dev-deps.)"""
+    block = flake_output(text, "checks")
+    names = set(_FLAKE_PACKAGE.findall(block))
+    for group in _FLAKE_INHERIT.findall(block):
+        names |= set(group.split())
+    return names
+
+
+def flake_manifests(root, text):
+    """Every Cargo.toml in the packages' `src`: crane's dependency build is
+    workspace-wide on Linux and reads them all, and cargo loads every
+    member's to build any one package."""
+    out = {d for d in _FLAKE_SRC_OUT.findall(flake_output(text, "packages"))}
+    return [p.relative_to(root).as_posix() for p in _walk(root / "crates")
+            if p.name == "Cargo.toml"
+            and not any(p.relative_to(root).as_posix().startswith(o + "/") for o in out)]
+
+
+def nix_reads(root):
+    """[(nix file, repo path)] for each path literal outside a comment in
+    flake.nix and nix/**.nix that names a file or dir in the repo. flake.nix's
+    `./crates` is the packages' source, which flake_check_packages and
+    flake_manifests model, and the readers in NIX_BUILT_ELSEWHERE are left
+    to their own job. So are the fuzz crates flake.nix leaves out of it."""
+    flake = root / "flake.nix"
+    left_out = set(_FLAKE_SRC_OUT.findall(flake.read_text())) if flake.is_file() else set()
+    reads = []
+    for f in [flake, *_walk(root / "nix", ".nix")]:
+        rel = f.relative_to(root).as_posix()
+        if not f.is_file() or rel in NIX_BUILT_ELSEWHERE:
+            continue
+        for line in f.read_text().splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            for lit in _NIX_PATH.findall(line.split(" #", 1)[0]):
+                target = os.path.normpath(os.path.join(os.path.dirname(rel), lit))
+                if (target in (".", "..", "crates") or target.startswith("../")
+                        or (rel == "flake.nix" and target in left_out)):
+                    continue
+                if (root / target).exists():
+                    reads.append((rel, target))
+    return reads
+
+
+# --- the lab: what its sources and tests read outside lab/ -------------------
+LAB_JOB = "lab"
+LAB_DIRS = ("lab/src", "lab/tests", "lab/scripts")
+_JS_SUFFIXES = (".ts", ".mts", ".vue", ".js", ".mjs", ".cjs")
+# A relative path in a JS/TS string: an import, a glob, `new URL(…,
+# import.meta.url)`, `resolve(__dirname, …)`; all resolve from the file's dir.
+_JS_RELATIVE = re.compile(r"""(["'\x60])((?:\.\./)+[^"'\x60\s]*)\1""")
+_JS_STRING = re.compile(r"""["'\x60]([^"'\x60\n]+)["'\x60]""")
+_PLACEHOLDER = re.compile(r"\$\{[^}]*\}")
+
+
+def _glob_regex(pattern):
+    """A vite/fast-glob pattern as a regex over repo paths: * stays inside
+    one segment, ** crosses them, {a,b} and [..] as in the shell. It names
+    files, as vite's globs do."""
+    out, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif c == "*":
+            out, i = out + "[^/]*", i + 1
+        elif c == "{":
+            j = pattern.index("}", i)
+            out, i = out + "(?:" + "|".join(map(re.escape, pattern[i + 1:j].split(","))) + ")", j + 1
+        elif c == "[":
+            j = pattern.index("]", i)
+            out, i = out + pattern[i:j + 1], j + 1
+        else:
+            out, i = out + re.escape(c), i + 1
+    return re.compile(out)
+
+
+def _glob(root, pattern):
+    """Repo files the pattern names (a dir names every file under it)."""
+    static = re.split(r"[*{\[]", pattern, maxsplit=1)[0].rsplit("/", 1)[0]
+    top = root / static
+    if not re.search(r"[*{\[]", pattern):
+        return expand(root, Path(pattern)) if (root / pattern).exists() else []
+    if not top.is_dir():
+        return []
+    regex = _glob_regex(pattern)
+    return [rel for p in _walk(top) if regex.fullmatch(rel := p.relative_to(root).as_posix())]
+
+
+def lab_reads(root):
+    """({(lab file, repo path)}, [error]): every repo path outside lab/ a
+    lab source, test or script names with a relative string. A `${x}` part
+    is each string literal in the same file filled in for it when it is the
+    only one, else a wildcard; a computed path that names no file is an
+    error, so a reader this cannot see is never silently dropped."""
+    reads, errors = set(), []
+    for top in LAB_DIRS:
+        for f in _walk(root / top):
+            if not f.name.endswith(_JS_SUFFIXES):
+                continue
+            rel_f = f.relative_to(root).as_posix()
+            here = os.path.dirname(rel_f)
+            text = f.read_text(errors="replace")
+            strings = None
+            for m in _JS_RELATIVE.finditer(text):
+                lit = m.group(2)
+                # A subscript, examples[`../x/${dir}`], looks up a key in a
+                # map a glob filled; the glob is the read.
+                if m.start() and text[m.start() - 1] == "[":
+                    continue
+                pattern = os.path.normpath(os.path.join(here, _PLACEHOLDER.sub("*", lit)))
+                # The repo root is a base a later join extends (as in crate_reads).
+                if pattern.startswith(("..", "lab/")) or pattern in ("lab", "."):
+                    continue
+                parts = _PLACEHOLDER.split(lit)
+                found = set() if len(parts) == 2 else set(_glob(root, pattern))
+                if len(parts) == 2:
+                    strings = strings if strings is not None else set(_JS_STRING.findall(text))
+                    for s in strings:
+                        cand = os.path.normpath(os.path.join(here, parts[0] + s + parts[1]))
+                        if not cand.startswith("..") and (root / cand).is_file():
+                            found.add(cand)
+                if not found and _PLACEHOLDER.search(lit):
+                    errors.append(f"unread lab path: {rel_f} reads {lit!r}, which names no file "
+                                  "check-ci-filters.py can find; name the files it reads literally")
+                reads |= {(rel_f, p) for p in found}
+    return reads, errors
 
 
 # --- simulate the classify block --------------------------------------------
+# --- Cargo.lock ----------------------------------------------------------------
+# The classify step does not pass Cargo.lock to the case block: it swaps it
+# for the manifests scripts/ci-lock-packages lists (each probed as itself
+# below) and sets nix_flake. So Cargo.lock alone is sure to start only
+# what this rule sets, and run_classify answers that for it. The rule is
+# pinned, word for word; when the script fails, Cargo.lock stays in the
+# list and the catch-all runs everything, which runs no less.
+LOCK = "Cargo.lock"
+LOCK_RULE = (
+    "if grep -qxF Cargo.lock <<<\"$changed\" && manifests=$(python3 scripts/ci-lock-packages \"$base\"); then",
+    r"printf 'Cargo.lock reaches:\n%s\n' \"$manifests\"".replace('\\"', '"'),
+    "changed=$(grep -vxF Cargo.lock <<<\"$changed\" || true)",
+    r"changed=$(printf '%s\n%s\n' \"$changed\" \"$manifests\" | sed '/^$/d')".replace('\\"', '"'),
+    "nix_flake=true",
+    "fi",
+)
+LOCK_SETS = {line[:-len("=true")] for line in LOCK_RULE if re.fullmatch(r"\w+=true", line)}
+
+
+def has_lines(ci_yml, rule):
+    """Whether ci.yml holds the rule's lines in a row, indentation aside."""
+    body = [line.strip() for line in ci_yml.splitlines()]
+    return any(tuple(body[i:i + len(rule)]) == rule for i in range(len(body)))
+
+
 def run_classify(ci_yml, paths):
     """{path: {variable: value}}: each path alone through the real case
-    block, inside the same `while read` loop ci.yml runs it in."""
+    block, inside the same `while read` loop ci.yml runs it in; Cargo.lock
+    as the classify step's lock rule handles it."""
     variables = list(dict.fromkeys(classify_outputs(ci_yml).values()))
     paths = list(dict.fromkeys(paths))
+    lock = LOCK in paths
+    if lock:
+        paths.remove(LOCK)
     reset = "\n".join(f"{v}=false" for v in variables)
     show = " ".join(f"{v}=${v}" for v in variables)
     script = (
@@ -466,14 +787,20 @@ def run_classify(ci_yml, paths):
     for line in out.stdout.splitlines():
         path, _, values = line.partition("\t")
         got[path] = dict(kv.split("=", 1) for kv in values.split())
+    if lock:
+        got[LOCK] = {v: "true" if v in LOCK_SETS else "false" for v in variables}
     return got
 
 
 # --- the check -------------------------------------------------------------
-def check(root, exemptions=None, read_exemptions=None):
+def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_of=None,
+          uncovered=None):
     """Every under-trigger and malformed gate, as messages; [] when clean."""
     root = Path(root)
     exemptions = FIXTURE_EXEMPTIONS if exemptions is None else exemptions
+    covered_by = COVERED_BY if covered_by is None else covered_by
+    subset_of = SUBSET_OF if subset_of is None else subset_of
+    uncovered = UNCOVERED_EXEMPTIONS if uncovered is None else uncovered
     read_exemptions = READ_EXEMPTIONS if read_exemptions is None else read_exemptions
     ci_yml = (root / ".github/workflows/ci.yml").read_text()
     outputs = classify_outputs(ci_yml)
@@ -511,10 +838,55 @@ def check(root, exemptions=None, read_exemptions=None):
         primary = {p for p in pkgs if (name, p) not in exemptions}
         tested = job_packages(text, packages, tested_only=True) & primary
         table[name] = (gates, tested, closure(primary, graph, tested, dev))
+    # nix-check runs no cargo of its own, but `nix flake check` builds the
+    # packages flake.nix's checks name: their crates and dependencies.
+    flake = root / "flake.nix"
+    flake_text = flake.read_text() if flake.is_file() else ""
+    if NIX_JOB in all_jobs and flake_text:
+        built = flake_check_packages(flake_text)
+        if not built:
+            errors.append("no flake packages: found none in flake.nix's checks, so "
+                          "check-ci-filters.py cannot see what nix flake check builds")
+        for pkg in sorted(built - packages):
+            errors.append(f"unknown flake package: nix flake check builds {pkg!r}, which is no "
+                          "workspace crate; teach check-ci-filters.py what it reads")
+        cond = job_if(all_jobs[NIX_JOB]) or ""
+        gates = {outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond)
+                 if o in outputs}
+        table[NIX_JOB] = (gates, set(), closure(built & packages, graph))
     for name, pkg in sorted(exemptions):
         if pkg not in job_packages(all_jobs.get(name, ""), packages):
             errors.append(f"stale exemption: ({name}, {pkg}) is in FIXTURE_EXEMPTIONS but "
                           f"job {name} no longer names {pkg}")
+    for pair in sorted(exemptions):
+        if pair not in covered_by and pair not in uncovered:
+            errors.append(f"uncovered exemption: {pair} is in FIXTURE_EXEMPTIONS but names no "
+                          "covering job: add it to COVERED_BY, or to UNCOVERED_EXEMPTIONS")
+    for pair in sorted(uncovered):
+        if pair not in exemptions or pair in covered_by:
+            errors.append(f"stale exemption: {pair} is in UNCOVERED_EXEMPTIONS but not an "
+                          "uncovered FIXTURE_EXEMPTIONS pair")
+    for (name, pkg), other in sorted(covered_by.items()):
+        if (name, pkg) not in exemptions:
+            errors.append(f"stale cover: ({name}, {pkg}) is in COVERED_BY but not exempted")
+        theirs = all_jobs.get(other, "")
+        if pkg not in job_packages(theirs, packages):
+            errors.append(f"bad cover: {other} covers ({name}, {pkg}) but does not name {pkg}")
+        missing = (job_packages(all_jobs.get(name, ""), packages, tested_only=True)
+                   - job_packages(theirs, packages, tested_only=True))
+        if missing:
+            errors.append(f"bad cover: {other} covers ({name}, {pkg}) but does not test "
+                          f"{sorted(missing)}, which {name} tests")
+    for small, big in sorted(subset_of.items()):
+        if small not in table or big not in table:
+            errors.append(f"stale subset: {small} or {big} in SUBSET_OF runs no cargo")
+            continue
+        for what, only in (("builds", False), ("tests", True)):
+            extra = (job_packages(all_jobs[small], packages, tested_only=only)
+                     - job_packages(all_jobs[big], packages, tested_only=only))
+            if extra:
+                errors.append(f"bad subset: {small} is in SUBSET_OF {big} but {what} "
+                              f"{sorted(extra)}, which {big} does not")
 
     # (probe path, job that must run, why)
     probes = []
@@ -532,6 +904,9 @@ def check(root, exemptions=None, read_exemptions=None):
         for where in _names_variable(root, variable):
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because CI "
                           f"never sets {variable}, but {where} names it")
+    for src in sorted(LOCK_READERS):
+        if (src, LOCK) not in seen_reads:
+            errors.append(f"stale exemption: {src} is in LOCK_READERS but no longer reads {LOCK}")
     for name, (_g, _t, _c) in table.items():
         if any(CLIPPY_FEATURES in line for line in _lines(all_jobs[name])):
             probes.append((CLIPPY_FEATURES, name, f"job {name} runs {CLIPPY_FEATURES}"))
@@ -549,12 +924,29 @@ def check(root, exemptions=None, read_exemptions=None):
             for name, (_g, tested, crates) in table.items():
                 if pkg in (tested if is_test else crates):
                     why = f"{src.as_posix()} ({pkg}{' test' if is_test else ''}) reads {rel.as_posix()}"
-                    probes += [(probe, name, why) for probe in expand(root, rel)]
+                    if rel.as_posix() == LOCK and src.as_posix() in LOCK_READERS:
+                        probes.append((f"crates/{dirname}/Cargo.toml", name, why))
+                    else:
+                        probes += [(probe, name, why) for probe in expand(root, rel)]
+    if NIX_JOB in table:
+        probes += [(p, NIX_JOB, "crane's workspace-wide dependency build and cargo's workspace "
+                    "load read every manifest in the packages' source")
+                   for p in flake_manifests(root, flake_text)]
+        for src, target in nix_reads(root):
+            probes += [(p, NIX_JOB, f"{src} reads {target}") for p in expand(root, Path(target))]
+    if LAB_JOB in table:
+        reads, lab_errors = lab_reads(root)
+        errors += lab_errors
+        probes += [(p, LAB_JOB, f"{src} reads {p}") for src, p in sorted(reads)]
     got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
+    errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
+    if not has_lines(ci_yml, LOCK_RULE):
+        errors.append("Cargo.lock: the classify step's lock rule is not the one this check "
+                      "models: " + " / ".join(LOCK_RULE))
 
     reported = set()
     for probe, name, why in probes:
-        gates = table[name][0]
+        gates = table[name][0] | (table[subset_of[name]][0] if subset_of.get(name) in table else set())
         if (probe, name) in reported or any(got[probe].get(g) == "true" for g in gates):
             continue
         reported.add((probe, name))
@@ -564,6 +956,49 @@ def check(root, exemptions=None, read_exemptions=None):
         if got[probe].get(var) != "true":
             errors.append(f"under-trigger: {probe} needs {var}=true (hand probe), "
                           f"the classifier says {var}={got[probe].get(var)}")
+    return errors
+
+
+def _workspace_lint_errors(all_jobs, outputs, ci_yml):
+    if LINUX_JOB not in all_jobs:
+        return []
+    linux = all_jobs[LINUX_JOB]
+    theirs = lint_steps(linux)
+    if not theirs:
+        return [f"workspace lint: {LINUX_JOB} runs no workspace-wide fmt or clippy line"]
+    errors = []
+    gates = {outputs.get(o) for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", job_if(linux) or "")}
+    if gates != {"scoot"}:
+        errors.append(f"workspace lint: the classify rule starts {WORKSPACE_LINT_JOB} when scoot is "
+                      f"not true, but {LINUX_JOB} is gated on {sorted(map(str, gates))}")
+    if not has_lines(ci_yml, WORKSPACE_LINT_RULE):
+        errors.append("workspace lint: the classify step lacks the rule that starts "
+                      f"{WORKSPACE_LINT_JOB} for a crate change that skips {LINUX_JOB}: "
+                      + " / ".join(WORKSPACE_LINT_RULE))
+    got = run_classify(ci_yml, LINT_INPUTS)
+    for path in LINT_INPUTS:
+        if got[path].get("scoot") != "true":
+            errors.append(f"workspace lint: {path} changes what {LINUX_JOB}'s lints check, "
+                          f"outside crates/, so it must run {LINUX_JOB} (scoot)")
+    lint = all_jobs.get(WORKSPACE_LINT_JOB)
+    if lint is None:
+        return errors + [f"workspace lint: no {WORKSPACE_LINT_JOB} job runs {LINUX_JOB}'s lint lines"]
+    want = "${{ !cancelled() && needs.changes.outputs." + WORKSPACE_LINT_JOB + " != 'false' }}"
+    if job_if(lint) != want or outputs.get(WORKSPACE_LINT_JOB) != "workspace_lint":
+        errors.append(f"workspace lint: {WORKSPACE_LINT_JOB}'s if must be {want!r}, on the "
+                      "workspace_lint output")
+    ours = lint_steps(lint)
+    for command, settings, before in theirs:
+        if not any(c == command and s == settings and r[:len(before)] == before
+                   for c, s, r in ours):
+            errors.append(f"workspace lint: {WORKSPACE_LINT_JOB} lacks {LINUX_JOB}'s {command!r} "
+                          "in a step with the same settings (shell, env, if, continue-on-error, "
+                          "...) and the same run lines before it")
+    mine, linux_settings = job_settings(lint), job_settings(linux)
+    for key in LINT_JOB_KEYS:
+        if mine[key] != linux_settings[key]:
+            errors.append(f"workspace lint: {WORKSPACE_LINT_JOB}'s job-level {key} is "
+                          f"{mine[key]}, {LINUX_JOB}'s is {linux_settings[key]}")
     return errors
 
 
