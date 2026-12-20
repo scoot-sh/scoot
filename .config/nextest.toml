@@ -20,21 +20,19 @@
 slow-timeout = { period = "60s", terminate-after = 2 }
 
 # Start the longest tests first. A suite saturates the runner's cores until
-# its last test, so a 20-40 s test that starts late runs alone at the end
-# while the other cores idle: CI's compositor suite spent its last ~25 s on
-# the scoot-core invariant test, the xwayland one its last 12 s on
-# server_budget. Priority only orders the run; every test still runs, with
-# the same timeouts. Picked from CI timings (run 50566913615, tests of 15 s
-# or more); a test missing here only costs that tail again.
+# its last test, so a 15-70 s test that starts late runs alone at the end
+# while the other cores idle. Priority only orders the run; every test
+# still runs, with the same timeouts. Picked from CI timings: the tests of
+# 15 s or more in main's run 50601607794 (5fb465158, 2026-12-20); a test
+# missing here only costs that tail again.
 [[profile.default.overrides]]
 filter = '''
-test(/invariants::random_sequences_keep_the_tree_consistent$/)
-| test(/cursor_new_clamps_a_degenerate_or_absurd_size$|cursor::shapes::tests::/)
-| test(/shadow_damage::|rounded::mask::tests::|annulus::ring_corner_annulus$/)
-| test(/xwayland::tests::(server_budget|refused_cost)::/)
-| test(/entry::(ring_spinner_goldens|field_motion_tests|picker_paint_tests)::/)
-| (package(scootgreet) & (binary(screen) | binary(power_keys) | binary(power_typing)))
+test(/xwayland::tests::(server_budget|refused_cost)::/)
+| test(/entry::(ring_spinner_goldens|picker_paint_tests)::/)
+| (package(scootgreet) & (binary(screen) | binary(pick) | binary(power_keys) | binary(power_typing)))
 | (package(scootlock) & binary(lock))
-| (package(scootbg) & test(/^a_screenshot_straight_after_set_is_never_stale$/))
+| (package(scootnotify) & test(/^center::body::tests::a_frame_from_the_layer_is_the_full_paint_at_every_scroll$/))
+| (package(scootbar) & binary(tooltip) & test(/^(a_rapid_hover_in_and_out_leaves_no_tooltip_and_no_leak|no_timer_runs_off_a_module_with_a_tooltip_and_the_bar_is_idle_with_one_shown)$/))
+| (package(scootbg) & test(/^(a_screenshot_straight_after_set_is_never_stale|the_newest_set_wins|without_fractional_scale_the_integer_scale_is_used|a_round_of_scales_stays_exact_on_scoot|a_scale_change_while_an_image_decodes_draws_at_the_new_scale|full_size_colors_never_write_into_pixels_another_output_shows)$/))
 '''
 priority = 50
