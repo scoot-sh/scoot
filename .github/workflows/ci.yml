@@ -3157,12 +3157,15 @@ jobs:
       #
       # The gate runs on every run. Its mutation tests (3-5 min: each mutant
       # is a build) test the gate, not scootgreet, so a pull request runs
-      # them only when it changes what they read: the gate, the tests, the
-      # crates they copy (scootgreet and the test file's `BUILDS_ON`, read
-      # from it here so the list cannot drift), the root manifest and lock,
-      # and the toolchain and dev shell (flake, nix/, vm/compositor-deps.nix). The merge queue, main and the nightly always
-      # run them, and any doubt here (no parent commit, a failed diff or
-      # parse) runs them too.
+      # them only when it changes one of their inputs: the gate, the tests,
+      # the crates they copy (scootgreet and the test file's `BUILDS_ON`,
+      # read from it here so the list cannot drift), the root manifest and
+      # lock, the toolchain and dev shell (flake, nix/,
+      # vm/compositor-deps.nix), and the environment they build in (this
+      # file, with the workflow env, the cache and this step, and .cargo/).
+      # The merge queue, main and the nightly always run them, and any doubt
+      # here runs them too: a checkout that is not the pull request's merge
+      # commit (no second parent), or a failed diff or parse.
       - name: One unsafe function, in src/fd.rs
         shell: nix develop --command bash -euo pipefail {0}
         env:
@@ -3176,8 +3179,10 @@ jobs:
               if isinstance(node, ast.Assign) and [t.id for t in node.targets if isinstance(t, ast.Name)] == ["BUILDS_ON"]:
                   print(" ".join("crates/" + name for name in ast.literal_eval(node.value)))' "$tests") &&
             [ -n "$builds_on" ] &&
+            git rev-parse -q --verify HEAD^2 >/dev/null &&
             changed=$(git diff --name-only HEAD^1 HEAD -- scripts/check-scootgreet-unsafe "$tests" \
-              crates/scootgreet $builds_on Cargo.toml Cargo.lock flake.nix flake.lock nix vm/compositor-deps.nix) &&
+              crates/scootgreet $builds_on Cargo.toml Cargo.lock flake.nix flake.lock nix vm/compositor-deps.nix \
+              .github/workflows/ci.yml .cargo) &&
             [ -z "$changed" ]; then
             run_tests=false
           fi

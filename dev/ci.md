@@ -29,8 +29,10 @@ side so a run costs the longest job, not the sum:
 - `scootgreet` runs its unsafe gate (`scripts/check-scootgreet-unsafe`) on
   every run. On a pull request the gate's own mutation tests (3-5 min) run
   only when the PR changes one of their inputs: the gate, the tests, the
-  crates they copy, the root manifest and lock, or the toolchain pins. The
-  merge queue, main and the nightly always run them.
+  crates they copy, the root manifest and lock, the toolchain pins, or the
+  environment they build in (`ci.yml` and `.cargo/`). A checkout that is
+  not the PR's merge commit runs them too. The merge queue, main and the
+  nightly always run them.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`
