@@ -42,8 +42,9 @@ fn supersample(size: i32) -> i32 {
 
 /// The squared distance from `(px, py)` to the segment `a -> b`, in
 /// pixels squared: what [`sd_path`] compares, so it takes one square root
-/// per call rather than one per segment. The square root is correctly rounded and monotonic, so
-/// the root of the least square is exactly the least root.
+/// per call rather than one per segment. The square root is correctly
+/// rounded and monotonic, so the root of the least square is exactly the
+/// least root.
 #[inline(always)]
 fn sq_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let abx = bx - ax;
@@ -58,6 +59,7 @@ fn sq_segment(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     // through either way), without the call an unoptimized build makes of
     // it once per segment per tap.
     let t = ((px - ax) * abx + (py - ay) * aby) / len_sq;
+    #[allow(clippy::manual_clamp)]
     let t = if t < 0.0 {
         0.0
     } else if t > 1.0 {
@@ -439,6 +441,9 @@ mod tests {
         assert_eq!(&pixels[0..4], &[200, 210, 220, 255]);
     }
 
+    /// A field or a mask, as [`render`] takes them.
+    type Field<'a> = &'a dyn Fn(f64, f64) -> f64;
+
     /// [`render`] with none of its shortcuts: every tap in the bounds
     /// sampled, every pixel, then the same paint. The reference the
     /// shortcuts must match byte for byte.
@@ -517,12 +522,11 @@ mod tests {
             let body = |x: f64, y: f64| sd_path(x, y, &scaled);
             let off = f64::from(size) / 24.0;
             let shadow = |x: f64, y: f64| body(x - off, y - off).max(-body(x, y));
-            let fields: [(&str, &dyn Fn(f64, f64) -> f64); 2] =
-                [("outline", &body), ("shadow", &shadow)];
+            let fields: [(&str, Field<'_>); 2] = [("outline", &body), ("shadow", &shadow)];
             let pad = [2.0 * scale, 2.0 * scale, 62.0 * scale, 62.0 * scale];
             for (name, field) in fields {
                 for coat in [COAT, bare] {
-                    for mask in [None, Some(&wedge as &dyn Fn(f64, f64) -> f64)] {
+                    for mask in [None, Some(&wedge as Field<'_>)] {
                         for bounds in [None, Some(pad)] {
                             assert_eq!(
                                 render(size, field, coat, mask, bounds),
