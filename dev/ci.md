@@ -13,15 +13,22 @@ side so a run costs the longest job, not the sum:
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
   systems. No job runs on a Mac: scoot is a Linux compositor, so the
   Darwin client build and the Darwin flake checks are local-only.
-- `linux-xwayland` and `linux-minimal` each restore the `linux` cargo cache
-  read-only and rebuild Smithay under their own feature unification.
-  Neither saves: a feature-rebuilt `target/` is useless to the default
-  build and would only cost a second multi-GB cache line. The three jobs
-  also share out clippy on scoot's feature sets (defaults in `linux`, none
-  and `gpu-scanout` alone in `linux-minimal`, `xwayland` alone in
-  `linux-xwayland`) instead of calling `scripts/clippy-features scoot`: a
-  set is about a minute of Smithay, so one job running all four would become
-  the longest. `scripts/test_clippy_features.py` fails if a set is missing.
+- `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
+  Smithay under its own feature unification. It does not save: a
+  feature-rebuilt `target/` is useless to the default build and would only
+  cost a second multi-GB cache line. The two jobs share out clippy on
+  scoot's feature sets (defaults and `xwayland` alone in `linux`, none and
+  `gpu-scanout` alone in `linux-minimal`) instead of calling
+  `scripts/clippy-features scoot`: a set is about a minute of Smithay, so
+  one job running all four would become the longest.
+  `scripts/test_clippy_features.py` fails if a set is missing.
+- xwayland is a default feature, so it has no job of its own: `linux`'s
+  test steps put `Xwayland`, xclock, xeyes and a Nix `pkill` on PATH and
+  set `SCOOT_REQUIRE_XWAYLAND=1`, which turns a live XWayland suite's skip
+  into a failure. The missing-binary fallback still runs there: the suite
+  re-runs it with an empty PATH, and the GPU-free smoke run, which never
+  sees the binary, takes its no-binary branch. A second smoke run, with
+  `Xwayland` on PATH, covers the real server end to end.
 - `scootbar-modules`, `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
   each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo

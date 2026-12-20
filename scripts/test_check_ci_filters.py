@@ -1001,6 +1001,35 @@ class OneProcessGateTest(unittest.TestCase):
                 self.assertEqual(running, [], f"{name} would run on a docs-only group")
 
 
+def steps(job_body):
+    """Each step of a job, keyed by its name."""
+    parts = re.split(r"(?m)^      - name: (.+)$", job_body)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+class XwaylandSuiteTest(unittest.TestCase):
+    # xwayland is a default feature, so the `linux` suites are the xwayland
+    # suites: their live halves must run there, not skip, and the GPU-free
+    # smoke run must not see the Xwayland binary.
+    def test_the_linux_test_steps_require_the_live_xwayland_suites(self):
+        found = []
+        for name, body in steps(jobs()["linux"]).items():
+            if not re.search(r"(?m)^\s*(cargo nextest run|cargo test|scripts/ci-cargo-test) -p scoot ", body):
+                continue
+            found.append(name)
+            with self.subTest(step=name):
+                self.assertIn('export PATH="$CI_XWAYLAND_PATH:$PATH"', body)
+                self.assertIn("export SCOOT_REQUIRE_XWAYLAND=1", body)
+        self.assertEqual(len(found), 2, found)
+
+    def test_the_gpu_free_smoke_run_has_no_xwayland(self):
+        body = steps(jobs()["linux"])["scripts/smoke-test.sh (--headless)"]
+        # A step's text runs on to the next step's leading comment.
+        code = "\n".join(line for line in body.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("CI_XWAYLAND_PATH", code)
+        self.assertNotIn("xwayland", code.lower())
+
+
 class CiCargoTestScriptTest(unittest.TestCase):
     """scripts/ci-cargo-test: skip only on an exact `false`, otherwise exec cargo."""
 
