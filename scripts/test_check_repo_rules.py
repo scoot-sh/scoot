@@ -1305,6 +1305,13 @@ class Forks(Case):
         result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
         self.assertNotIn("has no source for", result.stdout)
 
+    def test_a_git_label_with_no_git_key_is_checked(self):
+        # A git+ label alone, no git or rev key: still a source, so the
+        # stale rev its label names is a leftover.
+        bare = f'[source."git+https://github.com/scoot-sh/wayland-rs?rev={OTHER}"]\nreplace-with = "vendored-sources"\n\n'
+        self.write_packaging(sources=self.packaging_sources() + bare)
+        self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
+
     def test_a_git_source_under_a_plain_label_is_checked(self):
         # Not a git+ label, but a git key: still a source, so a stale rev
         # in it is a leftover.
