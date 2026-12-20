@@ -259,17 +259,19 @@ fn box_distance(px: f64, py: f64, (x0, y0, w, h): (f64, f64, f64, f64), r: f64) 
 }
 
 /// The model's alpha (0 to 255, before rounding) of the shadow at physical
-/// pixel `(x, y)` for a window whose clip is `clip`.
+/// pixel `(x, y)` for a window whose clip is `clip`, rounded by `mask`
+/// (the window's corner, built once per frame by the caller rather than per
+/// pixel).
 fn model_alpha(
     style: WindowShadow,
     scale: f64,
     clip: Rectangle<i32, Physical>,
+    mask: &CornerMask,
     x: i32,
     y: i32,
 ) -> f64 {
     let preset = style.preset().expect("a preset");
     let radius = physical_radius(RADIUS, CornerProfile::Circular, clip, scale);
-    let mask = CornerMask::new(radius, CornerProfile::Circular);
     let (ox, oy) = (
         (f64::from(preset.offset_x) * scale).round(),
         (f64::from(preset.offset_y) * scale).round(),
@@ -287,7 +289,7 @@ fn model_alpha(
         f64::from(radius),
     );
     let share = falloff(d, f64::from(preset.blur) * scale);
-    let uncovered = 1.0 - f64::from(window_coverage(clip, &mask, x, y)) / 255.0;
+    let uncovered = 1.0 - f64::from(window_coverage(clip, mask, x, y)) / 255.0;
     f64::from(preset.alpha) * share * uncovered
 }
 
@@ -322,7 +324,7 @@ fn the_soft_and_deep_shadows_follow_the_falloff_model_at_every_pixel() {
                     if window_draws(clip, &mask, x, y) {
                         continue;
                     }
-                    let alpha = model_alpha(style, scale, clip, x, y);
+                    let alpha = model_alpha(style, scale, clip, &mask, x, y);
                     let want = 255.0 * (1.0 - alpha.round() / 255.0);
                     let got = at(&pixels, x, y);
                     assert!(
