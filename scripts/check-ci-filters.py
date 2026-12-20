@@ -50,7 +50,6 @@ FIXTURE_EXEMPTIONS = {
         "scootbg; a scootbg-only change runs scootbg-integration instead, whose "
         "tests/scoot_config.rs drives the same pair (see 'scripts/smoke-test.sh "
         "runs scootbg too' in ci.yml)"),
-    ("linux-xwayland", "scootbg"): "as linux: the smoke run's wallpaper daemon",
     ("linux-minimal", "scootbg"): "as linux: the smoke run's wallpaper daemon",
 }
 
