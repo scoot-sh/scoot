@@ -1,5 +1,5 @@
 # scootgreet as greetd's greeter in NixOS VMs: `legacyPackages.x86_64-linux.scootgreet-vm`,
-# built by CI's own scootgreet-nixos job (it needs KVM, and boots four
+# built by CI's own scootgreet-nixos job (it needs KVM, and boots five
 # VMs, so it stays out of `nix flake check`). Nothing faked between greetd
 # and the scripts:
 #
@@ -18,7 +18,10 @@
 #   once: the wrapper notes the status in `/var/lib/scootgreet/fallback.log`
 #   and greetd's text login takes over and starts the session; with
 #   `/var/lib/scootgreet` read-only it still does; with agreety's tries
-#   used up, greetd starts a fresh text login that logs in;
+#   used up, greetd starts a fresh text login that logs in; and a
+#   scootgreet that aborts is noted as 134, then the text login;
+# - `missing`, a scootgreet package without its binary: noted as 127,
+#   then the text login;
 # - `nofont`, `programs.scootgreet` alone with no font anywhere: the screen
 #   says so in the journal, and stays up; then cage is SIGKILLed, and the
 #   console comes back as text (read by OCR, not from the tty buffer)
@@ -53,11 +56,18 @@ let
           providedSessions = [ "test" ];
         };
       });
-  failing = (pkgs.writeShellScriptBin "scootgreet" "exit 1").overrideAttrs (old: {
-    meta = (old.meta or { }) // {
-      mainProgram = "scootgreet";
-    };
-  });
+  # Exits 1 at once, or aborts (status 134) once /run/scootgreet-abort
+  # exists.
+  failing =
+    (pkgs.writeShellScriptBin "scootgreet" ''
+      if [ -e /run/scootgreet-abort ]; then kill -ABRT $$; fi
+      exit 1
+    '').overrideAttrs
+      (old: {
+        meta = (old.meta or { }) // {
+          mainProgram = "scootgreet";
+        };
+      });
   # A package of scripts named `bins` that do nothing: the desktop
   # profile's programs, which only a session would run.
   standIn =
@@ -71,6 +81,10 @@ let
     '';
   scootlaunch = standIn "scootlaunch" [ "scootlaunch" ];
   scootnotify = standIn "scootnotify" [ "scootnotify" ];
+  # A scootgreet package without its binary.
+  missingBinary = pkgs.runCommand "scootgreet-without-binary" {
+    meta.mainProgram = "scootgreet";
+  } "mkdir -p $out/bin";
   common = {
     users.users.alice = {
       isNormalUser = true;
@@ -166,6 +180,7 @@ pkgs.testers.runNixOSTest {
     afterglow = desktop null;
     linen = desktop "linen";
     broken = standalone failing { };
+    missing = standalone missingBinary { };
     nofont = standalone scootgreet {
       programs.scootgreet.font = {
         package = null;
@@ -215,11 +230,19 @@ pkgs.testers.runNixOSTest {
         machine.send_chars(f"{password}\n")
 
 
-    def fell_back(machine):
+    def fell_back(machine, status=1):
         machine.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
         machine.wait_until_succeeds(
-            "grep -q 'scootgreet-greeter: scootgreet session exited with status 1$' /var/lib/scootgreet/fallback.log"
+            f"grep -q 'scootgreet-greeter: scootgreet session exited with status {status}$' /var/lib/scootgreet/fallback.log"
         )
+
+
+    def restart_greetd(machine):
+        """greetd again on a clean console, no session marked."""
+        machine.succeed("systemctl stop greetd")
+        machine.succeed("rm -f /tmp/session-alice")
+        machine.succeed("printf '\\033c' > /dev/tty1")
+        machine.succeed("systemctl start greetd")
 
 
     def journal(machine):
@@ -274,6 +297,20 @@ pkgs.testers.runNixOSTest {
         state = afterglow.succeed("cat /var/lib/scootgreet/state")
         lines = [line for line in state.splitlines() if not line.startswith("#")]
         assert sorted(lines) == ["last-session test", "last-user bob", "session bob test"], f"state: {state!r}"
+
+    with subtest("afterglow: a broken look draws the defaults, and a typed login still works"):
+        notes = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
+        afterglow.succeed("printf 'font = [not toml\\n' > /run/broken-look.toml")
+        afterglow.succeed("chmod 0444 /run/broken-look.toml")
+        afterglow.succeed("mount --bind /run/broken-look.toml /etc/scoot/look/greet.toml")
+        restart_greetd(afterglow)
+        screen_up(afterglow)
+        later = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
+        assert later > notes, "no note for the broken look in the journal"
+        afterglow.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
+        afterglow.send_chars("alice\n")
+        afterglow.send_chars("foobar\n")
+        afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
 
     with subtest("nofont: the screen says it has no font, and stays up"):
         screen_up(nofont)
@@ -352,5 +389,18 @@ pkgs.testers.runNixOSTest {
         assert fresh != first, f"the same text login: {first} then {fresh}"
         text_login(broken)
         broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("broken: the supervisor aborting is noted as 134, then a text login"):
+        broken.succeed("touch /run/scootgreet-abort")
+        restart_greetd(broken)
+        fell_back(broken, status=134)
+        text_login(broken)
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("missing: no scootgreet binary is noted as 127, then a text login"):
+        missing.wait_for_unit("greetd.service")
+        fell_back(missing, status=127)
+        text_login(missing)
+        missing.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
   '';
 }

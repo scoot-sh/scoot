@@ -1291,10 +1291,11 @@
       # scootgreet as greetd's greeter in NixOS VMs
       # (nix/scootgreet-vm-test.nix): the real login screen on the scoot
       # desktop in both shipped looks, up past its deadline, with a typed
-      # login through it; a failing one falling back to the text login;
-      # and one with no font. Not a `checks` entry: it boots four VMs, so
-      # CI builds it in its own job (scootgreet-nixos, on the scootgreet
-      # gate), never in every `nix flake check`. x86_64 only: it needs
+      # login through it; a failing, an aborting and a missing one falling
+      # back to the text login; and one with no font. Not a `checks`
+      # entry: it boots five VMs, so CI builds it in its own job
+      # (scootgreet-nixos, on the greeter-vm gate), never in every
+      # `nix flake check`. x86_64 only: it needs
       # KVM, which CI's x86_64 runners have. Run it with
       # `nix build -L .#legacyPackages.x86_64-linux.scootgreet-vm`.
       legacyPackages.x86_64-linux.scootgreet-vm =
