@@ -92,10 +92,16 @@ fn differs(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area) -> bool {
         .any(|y| (x0..x1.min(w)).any(|x| a[(y * w + x) as usize] != b[(y * w + x) as usize]))
 }
 
-/// Whether two screenshots differ inside `area` off the rows from `top` to
-/// `bottom` (exclusive): the clock's, whose minute may turn between them.
-fn differs_off(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area, (top, bottom): (u32, u32)) -> bool {
-    differs(a, b, (x0, y0, x1, y1.min(top))) || differs(a, b, (x0, y0.max(bottom), x1, y1))
+/// Whether two screenshots differ inside `area` outside the box `skip`
+/// (the clock's, whose minute may turn between them). Above, below, left
+/// and right of the box still count.
+fn differs_off(a: &[u8], b: &[u8], (x0, y0, x1, y1): Area, skip: Area) -> bool {
+    let (sx0, sy0, sx1, sy1) = skip;
+    let (top, bottom) = (y0.max(sy0), y1.min(sy1));
+    differs(a, b, (x0, y0, x1, y1.min(sy0)))
+        || differs(a, b, (x0, y0.max(sy1), x1, y1))
+        || differs(a, b, (x0, top, x1.min(sx0), bottom))
+        || differs(a, b, (x0.max(sx1), top, x1, bottom))
 }
 
 /// The topmost row where two screenshots differ inside `area`, if any.
@@ -406,10 +412,11 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         let closed = desk.settled(1);
         let (w, h, _) = rgb(&closed);
         let s: u32 = scale.parse().unwrap();
-        // The clock's rows never count: on the upright screen the popup
+        // The clock's box never counts: on the upright screen the popup
         // opens over the time, whose minute may turn between two shots.
         let (screen, _) = layout::fitted(w, h, s, 1.0, Side::Left);
-        let clock = (screen.clock.y, screen.clock.bottom());
+        let c = screen.clock;
+        let clock = (c.x, c.y, c.right(), c.bottom());
         // The chip's corner: on the row's line or above it, or in the top
         // corner.
         let corner = if down {
