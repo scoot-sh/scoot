@@ -111,11 +111,18 @@ let
       greeter.daemon = "scootgreet";
       # Stand-ins for what only a session runs. The look's renderer
       # (`lookPackage`) and scootgreet stay the flake's own builds.
-      package = standIn "scoot" [
-        "scoot"
-        "scoot-session"
-        "scootctl"
-      ];
+      # Its `scoot-session` is what the text login starts: the stand-in
+      # session, so a fallback login is seen to start one.
+      package =
+        (standIn "scoot" [
+          "scoot"
+          "scootctl"
+        ]).overrideAttrs
+          (old: {
+            buildCommand = old.buildCommand + ''
+              cp ${testSession} $out/bin/scoot-session
+            '';
+          });
       wallpaper.package = standIn "scootbg" [ "scootbg" ];
       desktop.launcher.package = scootlaunch;
       desktop.clipboard.menuPackage = scootlaunch;
