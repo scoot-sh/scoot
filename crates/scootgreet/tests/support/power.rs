@@ -47,18 +47,11 @@ pub fn asked(desk: &Desk, logind: &FakeLogind) {
             .count()
             >= 3
     });
-    desk.settled(1);
+    desk.idle();
 }
 
 /// Long enough for the confirm's guard (400 ms) to pass.
 pub const PAST_GUARD: Duration = Duration::from_millis(600);
-
-/// Long enough after the last key for any call it made to reach the
-/// stand-in.
-pub fn quiet(desk: &Desk) {
-    desk.settled(1);
-    std::thread::sleep(Duration::from_millis(300));
-}
 
 /// The answers greetd was sent, in order.
 pub fn answers(desk: &Desk) -> Vec<String> {
@@ -141,7 +134,7 @@ pub const CLOSED: &str = "confirm closed";
 pub fn wait_told(desk: &Desk, want: &str) {
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     loop {
-        desk.settled(1);
+        desk.idle();
         let said = told(desk);
         if said.last().map(String::as_str) == Some(want) {
             return;
