@@ -25,6 +25,16 @@ side so a run costs the longest job, not the sum:
   `scripts/clippy-features scoot`: a set is about a minute of Smithay, so
   one job running all four would become the longest.
   `scripts/test_clippy_features.py` fails if a set is missing.
+- `scoot-goldens` runs scoot's integration tests against the built bar
+  when the bar, scootui or scoot-xdg changes and the compositor does not
+  (they set `scoot_goldens`, not `scoot`): the look-golden suite runs the
+  real bar beside the test's scoot, and `scoot look apply` checks its bar
+  fragment with the bar it finds there. It builds what `linux` builds and
+  runs every integration test file of the crates `linux` tests, in
+  `linux`'s test environment. Nothing else `linux` or `linux-minimal`
+  runs reaches the bar, so a bar-side change no longer starts them. When
+  `scoot` is set, `linux` runs those tests itself and `scoot-goldens`
+  is skipped.
 - xwayland is a default feature, so it has no job of its own: `linux`'s
   test steps put `Xwayland`, xclock, xeyes and a Nix `pkill` on PATH and
   set `SCOOT_REQUIRE_XWAYLAND=1`, which turns a live XWayland suite's skip
@@ -47,7 +57,10 @@ side so a run costs the longest job, not the sum:
   cache read-only and add the live-compositor runs.
 - The `changes` job runs its own filter tests
   (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`),
-  so the filters cannot rot. An unknown path runs everything. The check
+  so the filters cannot rot. An unknown path runs everything. CI's own
+  check scripts and their tests, and `.claude/`, run nothing beyond the
+  always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
+  that run or read them. The check
   keeps no job list of its own; it reads it from `ci.yml`:
   - A job's crates are the `-p` arguments of its cargo commands, plus
     their workspace dependencies (`cargo metadata`). Dev-dependencies
@@ -59,7 +72,15 @@ side so a run costs the longest job, not the sum:
   - A binary a job only builds counts too: the client jobs run their live
     tests on the built `scoot`, so a compositor change runs them. A
     deliberate exception goes in the script's `FIXTURE_EXEMPTIONS` with
-    its reason (today: `scootbg` in the `linux` jobs' smoke runs).
+    its reason (today: `scootbg` in the `linux` jobs' smoke runs, and
+    `scootbar` in `linux`). `COVERED_BY` names the job that runs an
+    exempted crate's tests instead (`scoot-goldens` for `linux`'s
+    `scootbar`); the check fails unless that job builds the crate and
+    tests every crate the exempted job tests. `SUBSET_OF` names a job
+    whose work another job's contains (`scoot-goldens` in `linux`), so
+    a change that runs the larger job satisfies the smaller one; the
+    check fails if the smaller job builds or tests a crate the larger one
+    does not.
   - A file a crate reads from outside its directory (`include_str!`,
     `include_bytes!`, `#[path]`, or, in a file that uses
     `CARGO_MANIFEST_DIR`, any string literal with a `/` that names an

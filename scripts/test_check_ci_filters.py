@@ -71,20 +71,21 @@ CASES = {
     "crates/scoot-rt/src/lib.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
                                    "scootgreet", "portal"},
     "crates/scoot-dbus/src/conn.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "portal"},
-    "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
+    "crates/scootui/src/canvas.rs": {"scoot_goldens", "scootbar", "scootlaunch", "scootnotify",
                                      "scootgreet", "scootlock"},
     "crates/scootbg-mem/src/lib.rs": {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify",
                                       "scootgreet", "portal"},
     # leaf apps (plus the integration jobs that run on either side).
-    # scootbar fans out to scoot too: the look-golden suite runs the real
-    # bar beside its headless scoot in the scoot jobs.
+    # scootbar fans out to scoot_goldens: scoot's integration tests (the
+    # look-golden suite) run the real bar beside their headless scoot.
     # scootbg runs the look job too (scoot-look pins its MAX_SIDE), and
     # the sample-image path runs scoot (scootctl samples through it).
     "crates/scootbg/src/main.rs": {"scootbg", "look"},
     "crates/scootbg/src/sample.rs": {"scootbg", "look", "scoot"},
     "crates/scootbg/src/sample/tests.rs": {"scootbg", "look", "scoot"},
     "crates/scootbg/src/cli.rs": {"scootbg", "look", "scoot"},
-    "crates/scootbar/src/main.rs": {"scoot", "scootbar"},
+    "crates/scootbar/src/main.rs": {"scoot_goldens", "scootbar"},
+    "crates/scoot-xdg/src/lib.rs": {"scoot_goldens", "scootbar", "scootlaunch", "scootgreet"},
     "crates/scootlaunch/src/main.rs": {"scootlaunch"},
     "crates/scootnotify/src/main.rs": {"scootnotify"},
     "crates/scootgreet/src/main.rs": {"scootgreet"},
@@ -93,8 +94,9 @@ CASES = {
     "scripts/scootgreet-greetd-test": {"scootgreet"},
     "crates/scootlock/src/main.rs": {"scootlock"},
     "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal"},
-    "crates/scootbar/Cargo.toml": {"scoot", "scootbar"},
-    "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify", "scootgreet"},
+    "crates/scootbar/Cargo.toml": {"scoot_goldens", "scootbar"},
+    "crates/scootui/Cargo.toml": {"scoot_goldens", "scootbar", "scootlaunch", "scootnotify",
+                                  "scootgreet"},
     # shared roots and infra: fail open
     "Cargo.toml": {"scoot", "scootbg", "scootbar", "scootlaunch",
                    "scootnotify", "scootgreet", "portal", "look"},
@@ -135,7 +137,7 @@ CASES = {
     # the /lab/ bundle imports them
     "lab/assets/manifest.json": {"lab", "lab_gl", "docs_site"},
     "lab/assets/kenney-rock-03.glb": {"lab", "lab_gl", "docs_site"},
-    "crates/scootbar/default-bar.toml": {"scoot", "scootbar", "lab", "docs_site"},
+    "crates/scootbar/default-bar.toml": {"scoot_goldens", "scootbar", "lab", "docs_site"},
     "looks/afterglow/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site"},
     # what decides a baked wallpaper's pixels: the lab job and the GL
     # determinism job (lab-gl); the sources also build the /lab/ bundle
@@ -163,6 +165,17 @@ CASES = {
     # the feature matrix: the jobs that call it
     "scripts/clippy-features": {"scoot", "scootbar", "scootbg", "scootlaunch"},
     "scripts/test_clippy_features.py": set(),
+    # CI's own checks: the always-run changes, repo-rules and pr-title jobs
+    "scripts/check-ci-filters.py": set(),
+    "scripts/test_check_ci_filters.py": set(),
+    "scripts/rust_source.py": set(),
+    "scripts/test_rust_source.py": set(),
+    "scripts/check-repo-rules": set(),
+    "scripts/test_check_repo_rules.py": set(),
+    "scripts/check-pr-title": set(),
+    "scripts/test_check_pr_title.py": set(),
+    ".claude/settings.json": set(),
+    ".claude/agents/scoot-reviewer.md": set(),
 }
 
 
@@ -219,6 +232,16 @@ NOT_RUN = {
     "scripts/test_clippy_features.py": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                         "scootnotify", "scootgreet", "portal", "look", "lab",
                                         "release_config", "session"},
+    # the bar and what only the bar builds on run scoot-goldens, not the
+    # compositor jobs: nothing those test reaches the bar (FIXTURE_EXEMPTIONS
+    # and COVERED_BY in scripts/check-ci-filters.py)
+    "crates/scootbar/src/main.rs": {"scoot", "scootbg"},
+    "crates/scootbar/Cargo.toml": {"scoot", "scootbg"},
+    "crates/scootui/src/canvas.rs": {"scoot"},
+    "crates/scootui/Cargo.toml": {"scoot"},
+    "crates/scoot-xdg/src/lib.rs": {"scoot"},
+    # and the compositor runs its own jobs, which run the goldens too
+    "crates/scoot/src/compositor/mod.rs": {"scoot_goldens"},
 }
 
 
@@ -747,6 +770,63 @@ class FixtureExemptionTest(unittest.TestCase):
                 errors = cf.check(ROOT, exemptions=rest)
                 self.assertTrue(any(f"job {pair[0]} " in e and f"crates/{pair[1]}/" in e
                                     for e in errors), errors)
+
+
+class CoverAndSubsetTest(unittest.TestCase):
+    """COVERED_BY and SUBSET_OF are checked, not trusted."""
+    GOLDENS_BUILD = "cargo build -p scoot -p scootbg -p scootbar\n"
+
+    def goldens(self, old, new):
+        body = jobs()["scoot-goldens"]
+        self.assertIn(old, body)
+        return CI_YML.replace(body, body.replace(old, new))
+
+    def test_a_cover_that_stops_building_the_crate_fails(self):
+        ci = self.goldens(self.GOLDENS_BUILD, "cargo build -p scoot -p scootbg\n")
+        errors = new_errors(ci_yml=ci)
+        self.assertTrue(any("bad cover" in e and "does not name scootbar" in e for e in errors), errors)
+
+    def test_a_cover_that_tests_less_fails(self):
+        ci = self.goldens(" -p scootctl --test '*' --no-fail-fast", " --test '*' --no-fail-fast")
+        ci = ci.replace(" -p scootctl --test '*'\n", " --test '*'\n")
+        errors = new_errors(ci_yml=ci)
+        self.assertTrue(any("bad cover" in e and "scootctl" in e for e in errors), errors)
+
+    def test_a_subset_job_that_builds_more_fails(self):
+        ci = self.goldens(self.GOLDENS_BUILD, "cargo build -p scoot -p scootbg -p scootbar -p scootlaunch\n")
+        errors = new_errors(ci_yml=ci)
+        self.assertTrue(any("bad subset" in e and "scootlaunch" in e for e in errors), errors)
+
+    def test_the_subset_is_what_spares_a_compositor_change_the_goldens_job(self):
+        errors = cf.check(ROOT, subset_of={})
+        self.assertTrue(any("crates/scoot/src/" in e and "job scoot-goldens" in e for e in errors), errors)
+
+
+class GoldensJobTest(unittest.TestCase):
+    # scoot-goldens stands in for linux on a bar-side change, so its test
+    # step must be linux's: the same crates, every integration test file,
+    # nothing filtered, and the same environment.
+    def test_it_runs_linux_s_crates_integration_tests_in_linux_s_environment(self):
+        linux = steps(jobs()["linux"])["cargo nextest (live XWayland suites required)"]
+        goldens = steps(jobs()["scoot-goldens"])["Integration tests, the bar required"]
+        run = re.search(r"(?m)^\s*(cargo nextest run -p scoot .*) --no-fail-fast$", linux).group(1)
+        self.assertRegex(goldens, rf"(?m)^\s*{re.escape(run)} --test '\*' --no-fail-fast$")
+        one = run.replace("cargo nextest run", "scripts/ci-cargo-test")
+        self.assertRegex(goldens, rf"(?m)^\s*{re.escape(one)} --test '\*'$")
+        exports = lambda body: {l.strip() for l in body.splitlines() if l.strip().startswith("export ")}
+        self.assertEqual(exports(goldens), exports(linux))
+
+    def test_a_change_that_runs_linux_does_not_also_run_it(self):
+        # Sound only while linux does all of its work: SUBSET_OF says so,
+        # and check-ci-filters.py checks it.
+        self.assertEqual(cf.SUBSET_OF.get("scoot-goldens"), "linux")
+        step = jobs()["changes"]
+        self.assertRegex(step, r'(?m)^\s+if \[ "\$scoot" = true \]; then\n\s+scoot_goldens=false\n\s+fi\n'
+                               r'(?:\s+.*\n)*?\s+echo "scoot=\$scoot scoot_goldens=')
+
+    def test_it_builds_what_linux_builds_for_its_tests(self):
+        build = lambda body: re.search(r"(?m)^\s*(?:run: )?(cargo build -p scoot .*)$", body).group(1)
+        self.assertEqual(build(jobs()["scoot-goldens"]), build(jobs()["linux"]))
 
 
 # A crate that reads two files outside itself, and a crate built on it.

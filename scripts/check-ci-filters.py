@@ -51,6 +51,26 @@ FIXTURE_EXEMPTIONS = {
         "tests/scoot_config.rs drives the same pair (see 'scripts/smoke-test.sh "
         "runs scootbg too' in ci.yml)"),
     ("linux-minimal", "scootbg"): "as linux: the smoke run's wallpaper daemon",
+    ("linux", "scootbar"): (
+        "the look-golden suite and `scoot look apply`'s bar check run the built "
+        "bar in scoot's integration tests; a change to the bar, or to what only "
+        "it builds on, runs scoot-goldens instead, which runs those tests after "
+        "the same build (COVERED_BY)"),
+    ("scoot-goldens", "scootbg"): "as linux: `scoot look apply` finds the built scootbg",
+}
+
+# Exempted (job, crate) pairs whose tests that use the crate run in another
+# job: that job must name the crate, so a change to it runs that job, and
+# test the crates the exempted job tests.
+COVERED_BY = {
+    ("linux", "scootbar"): "scoot-goldens",
+}
+
+# A job whose work another job's contains: it builds no crate and tests no
+# crate the other does not, so a change that runs the other job need not
+# run it as well.
+SUBSET_OF = {
+    "scoot-goldens": "linux",
 }
 
 # (reading source, read path) pairs whose test CI never runs, with the
@@ -469,10 +489,12 @@ def run_classify(ci_yml, paths):
 
 
 # --- the check -------------------------------------------------------------
-def check(root, exemptions=None, read_exemptions=None):
+def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_of=None):
     """Every under-trigger and malformed gate, as messages; [] when clean."""
     root = Path(root)
     exemptions = FIXTURE_EXEMPTIONS if exemptions is None else exemptions
+    covered_by = COVERED_BY if covered_by is None else covered_by
+    subset_of = SUBSET_OF if subset_of is None else subset_of
     read_exemptions = READ_EXEMPTIONS if read_exemptions is None else read_exemptions
     ci_yml = (root / ".github/workflows/ci.yml").read_text()
     outputs = classify_outputs(ci_yml)
@@ -514,6 +536,27 @@ def check(root, exemptions=None, read_exemptions=None):
         if pkg not in job_packages(all_jobs.get(name, ""), packages):
             errors.append(f"stale exemption: ({name}, {pkg}) is in FIXTURE_EXEMPTIONS but "
                           f"job {name} no longer names {pkg}")
+    for (name, pkg), other in sorted(covered_by.items()):
+        if (name, pkg) not in exemptions:
+            errors.append(f"stale cover: ({name}, {pkg}) is in COVERED_BY but not exempted")
+        theirs = all_jobs.get(other, "")
+        if pkg not in job_packages(theirs, packages):
+            errors.append(f"bad cover: {other} covers ({name}, {pkg}) but does not name {pkg}")
+        missing = (job_packages(all_jobs.get(name, ""), packages, tested_only=True)
+                   - job_packages(theirs, packages, tested_only=True))
+        if missing:
+            errors.append(f"bad cover: {other} covers ({name}, {pkg}) but does not test "
+                          f"{sorted(missing)}, which {name} tests")
+    for small, big in sorted(subset_of.items()):
+        if small not in table or big not in table:
+            errors.append(f"stale subset: {small} or {big} in SUBSET_OF runs no cargo")
+            continue
+        for what, only in (("builds", False), ("tests", True)):
+            extra = (job_packages(all_jobs[small], packages, tested_only=only)
+                     - job_packages(all_jobs[big], packages, tested_only=only))
+            if extra:
+                errors.append(f"bad subset: {small} is in SUBSET_OF {big} but {what} "
+                              f"{sorted(extra)}, which {big} does not")
 
     # (probe path, job that must run, why)
     probes = []
@@ -553,7 +596,7 @@ def check(root, exemptions=None, read_exemptions=None):
 
     reported = set()
     for probe, name, why in probes:
-        gates = table[name][0]
+        gates = table[name][0] | (table[subset_of[name]][0] if subset_of.get(name) in table else set())
         if (probe, name) in reported or any(got[probe].get(g) == "true" for g in gates):
             continue
         reported.add((probe, name))
