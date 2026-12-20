@@ -72,6 +72,8 @@
         (builtins.fromTOML (builtins.readFile ./crates/scootnotify/Cargo.toml)).package.description;
       scootlockDescription =
         (builtins.fromTOML (builtins.readFile ./crates/scootlock/Cargo.toml)).package.description;
+      scootgreetDescription =
+        (builtins.fromTOML (builtins.readFile ./crates/scootgreet/Cargo.toml)).package.description;
       portalDescription =
         (builtins.fromTOML (builtins.readFile ./crates/scoot-globalshortcuts-portal/Cargo.toml))
         .package.description;
@@ -681,6 +683,24 @@
             description = scootlockDescription;
           };
 
+          # The greeter for greetd (Linux only, one binary, libxkbcommon
+          # past std's), in its own file as the other shell apps (see
+          # nix/scootgreet.nix). Shares the base dependency artifact (see
+          # `mkDeps`). `programs.scootgreet` writes its two scripts.
+          scootgreet = pkgs.callPackage ./nix/scootgreet.nix {
+            inherit version;
+            inherit craneLib;
+            inherit (craneCommon)
+              src
+              cargoLock
+              outputHashes
+              strictDeps
+              doCheck
+              ;
+            cargoArtifacts = depsBase;
+            description = scootgreetDescription;
+          };
+
           # The GlobalShortcuts portal backend, the same shape as the
           # notification daemon (Linux only, one binary, nothing linked
           # beyond what std links), in its own file so that its Cargo
@@ -751,6 +771,7 @@
             scootlaunch
             scootnotify
             scootlock
+            scootgreet
             scoot-globalshortcuts-portal
             ;
           # The desktop profile's default cursor theme (Mocu white plus
@@ -925,6 +946,7 @@
           "scootlaunch"
           "scootnotify"
           "scootlock"
+          "scootgreet"
           "scoot-globalshortcuts-portal"
         ]) built
         # The add-on looks (addons/looks/, nix/look-addon.nix): looks whose
@@ -1104,6 +1126,10 @@
             {
               imports = [ ./nix/modules/nixos.nix ];
               programs.scoot.package = nixpkgs.lib.mkDefault (built.default or null);
+              # The login screen behind `greeter.daemon = "scootgreet"`
+              # (the profile imports `programs.scootgreet`): the flake's
+              # own build.
+              programs.scootgreet.package = nixpkgs.lib.mkDefault (built.scootgreet or null);
               # The look catalog's render binary: the flake's own
               # `scoot-look` build, beside `package` above.
               programs.scoot.lookPackage = nixpkgs.lib.mkDefault (built.scoot-look or null);
@@ -1149,6 +1175,17 @@
               imports = [ ./nix/modules/scootnotify-nixos.nix ];
               programs.scootnotify.package = nixpkgs.lib.mkDefault (
                 (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootnotify or null
+              );
+            };
+          # `programs.scootgreet` (nix/modules/scootgreet-nixos.nix): the
+          # greeter on its own, without the scoot profile (which imports
+          # it too). NixOS only: a login screen is system-wide.
+          scootgreet =
+            { pkgs, ... }:
+            {
+              imports = [ ./nix/modules/scootgreet-nixos.nix ];
+              programs.scootgreet.package = nixpkgs.lib.mkDefault (
+                (self.packages.${pkgs.stdenv.hostPlatform.system} or { }).scootgreet or null
               );
             };
           # `programs.scoot-globalshortcuts-portal`
@@ -1230,6 +1267,14 @@
             homeModule = self.homeModules.scootnotify;
             nixosModule = self.nixosModules.scootnotify;
           };
+          # The scootgreet modules (nix/scootgreet-tests.nix): real NixOS
+          # evaluations of `programs.scootgreet` and the profile's
+          # `greeter.daemon = "scootgreet"`, and the filled-in scripts run
+          # against stand-ins.
+          scootgreet-modules = pkgs.callPackage ./nix/scootgreet-tests.nix {
+            nixosModule = self.nixosModules.scoot;
+            scootgreetModule = self.nixosModules.scootgreet;
+          };
           # The portal backend modules
           # (nix/scoot-globalshortcuts-portal-tests.nix): the unit is a
           # `Type=dbus` service owning the backend bus name with the
@@ -1239,6 +1284,17 @@
             portal = self.packages.${pkgs.stdenv.hostPlatform.system}.scoot-globalshortcuts-portal;
             homeModule = self.homeModules.scoot-globalshortcuts-portal;
             nixosModule = self.nixosModules.scoot-globalshortcuts-portal;
+          };
+        }
+        // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          # scootgreet as greetd's greeter in a NixOS VM
+          # (nix/scootgreet-vm-test.nix): the real login screen up past
+          # its deadline and a keyboard login through it, and a failing
+          # one falling back to the text login. x86_64 only: it needs
+          # KVM, which CI's x86_64 runners have.
+          scootgreet-vm = pkgs.callPackage ./nix/scootgreet-vm-test.nix {
+            scootgreetModule = self.nixosModules.scootgreet;
+            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) scootgreet;
           };
         }
       );

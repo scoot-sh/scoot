@@ -1384,13 +1384,20 @@ jobs:
   # almost every path that sets `scootbar` sets `scoot` as well, so it
   # was nearly always a second build of the same derivation (4.7 min in
   # run 50534621328) beside this job.
+  #
+  # On the `scootgreet` gate too: the flake check builds
+  # `checks.x86_64-linux.scootgreet-modules` (the greeter's scripts from
+  # crates/scootgreet/scripts, run against stand-ins) and boots
+  # `checks.x86_64-linux.scootgreet-vm` (the real greeter under greetd in
+  # a NixOS VM, on the runner's KVM), so a greeter change must start it.
+  # The VM is why the limit is 30 minutes.
   nix-check:
     name: Nix (flake check)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.scootgreet != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 

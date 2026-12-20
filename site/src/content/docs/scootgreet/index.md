@@ -13,8 +13,10 @@ the login manager. It has two ways to log in:
   real login with no screen and no keyboard: it answers every prompt from
   stdin or a file descriptor.
 
-Neither is packaged yet. The scoot desktop on NixOS still uses ReGreet; see
-[its login screen](../desktop/login.md).
+On NixOS, a module runs the login screen: see
+[On NixOS](./screen.md#on-nixos). The scoot desktop still uses ReGreet
+unless you pick scootgreet; see [its login screen](../desktop/login.md).
+Elsewhere neither is packaged yet.
 
 ## What `scootgreet login` does
 
@@ -32,6 +34,7 @@ Setup, flags, exit statuses and fixes are in
 
 ## Install
 
-scootgreet is in this repository's workspace and is not packaged yet.
-Build it with `cargo build --release -p scootgreet`; the binary is
+On NixOS, the flake's `packages.<system>.scootgreet` is the binary, and
+`programs.scootgreet` installs it as greetd's greeter. Elsewhere it is not
+packaged yet. Build it with `cargo build --release -p scootgreet`; the binary is
 `target/release/scootgreet`.

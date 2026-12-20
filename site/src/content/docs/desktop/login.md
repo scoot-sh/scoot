@@ -1,6 +1,6 @@
 ---
 title: The login screen
-description: "The ReGreet greeter, and starting the session from a TTY autologin."
+description: "The greeter (ReGreet, or scootgreet), and starting the session from a TTY autologin."
 ---
 
 ## The greeter
@@ -74,6 +74,38 @@ option.
 > render node has only a software driver.
 >
 > Set `softwareRendering = "on"`.
+
+### scootgreet instead of ReGreet
+
+[scootgreet](../scootgreet/screen.md) is scoot's own login screen. It
+draws without a GPU, and greetd's text login takes over whenever it fails.
+ReGreet stays the default; to switch:
+
+| Option | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `programs.scoot.greeter.daemon` | `"regreet"` or `"scootgreet"` | `"regreet"` | system rebuild, then the next greeter start | the login screen `greeter.enable` runs |
+
+```nix title="configuration.nix"
+programs.scoot.desktop.enable = true;
+programs.scoot.greeter.enable = true;
+programs.scoot.greeter.daemon = "scootgreet";
+programs.scootgreet.settings.user-list = false;  # optional: never list accounts
+```
+
+With scootgreet:
+
+- The look comes from `greeter.look` as before: its colors and its sans,
+  with the font's file found at build time. `background` and
+  `softwareRendering` are ReGreet's and do nothing; for a picture, set
+  `programs.scootgreet.settings.wallpaper.image`.
+- The text login, and the screen when no session file is installed, start
+  the scoot session. If you set `programs.scoot.session.command`, it must
+  start with an absolute path.
+- Every other setting is `programs.scootgreet`'s; see
+  [On NixOS](../scootgreet/screen.md#on-nixos).
+
+To go back, remove the `daemon` line and rebuild. If neither the screen
+nor the text login comes up, press `Ctrl+Alt+F2` for another console.
 
 ## A scripted login (agents and VM tests)
 
