@@ -112,6 +112,55 @@ fn until(desk: &Desk, what: &str, ok: impl Fn(&[u8]) -> bool) -> Vec<u8> {
     }
 }
 
+/// The rows the clock and its date take at `size` and `scale`, text on
+/// the left: what a minute's turn (or midnight's) changes.
+fn clock_rows(size: (u32, u32), scale: u32) -> (u32, u32) {
+    let (screen, _) = layout::fitted(size.0, size.1, scale, 1.0, Side::Left);
+    let rects = [screen.clock, screen.time.rect, screen.date.rect];
+    let top = rects.iter().map(|r| r.y).min().unwrap_or(0);
+    let bottom = rects.iter().map(|r| r.bottom()).max().unwrap_or(0);
+    (top, bottom)
+}
+
+/// `png` with the rows `(top, bottom)` blanked: a screenshot to compare
+/// with another taken a minute later.
+fn without_rows(png: &[u8], (top, bottom): (u32, u32)) -> Vec<u8> {
+    let (w, h, mut pixels) = rgb(png);
+    for y in top..bottom.min(h) {
+        for x in 0..w {
+            pixels[(y * w + x) as usize] = [0, 0, 0];
+        }
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, w, h);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::NoCompression);
+    let mut writer = encoder.write_header().expect("a header");
+    writer
+        .write_image_data(pixels.as_flattened())
+        .expect("the pixels");
+    writer.finish().expect("the picture");
+    out
+}
+
+/// As [`until`], on screenshots with the clock's rows blanked.
+fn until_unclocked(
+    desk: &Desk,
+    rows: (u32, u32),
+    what: &str,
+    ok: impl Fn(&[u8]) -> bool,
+) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let png = without_rows(&desk.settled(1), rows);
+        if ok(&png) {
+            return png;
+        }
+        assert!(Instant::now() < deadline, "never: {what}");
+    }
+}
+
 /// The user row's band at `SIZE`, text on the left: where its ring draws,
 /// above the field.
 fn row_band() -> Area {
@@ -397,7 +446,11 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         desk.greetd.wait_for("her prompt", |greetd| {
             greetd.responses().len() == greetd.requests().len()
         });
-        let closed = desk.settled(1);
+        // Every shot leaves out the clock's rows: a minute can turn between
+        // two of them, and nothing here is about the clock.
+        let s: u32 = scale.parse().unwrap();
+        let rows = clock_rows(size, s);
+        let closed = without_rows(&desk.settled(1), rows);
         let (w, h, _) = rgb(&closed);
         // The chip's corner: on the row's line or above it, or in the top
         // corner.
@@ -407,11 +460,11 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
             (w / 2, h / 2, w, h)
         };
         desk.key("Tab");
-        let focused = until(&desk, "the chip's ring", |png| {
+        let focused = until_unclocked(&desk, rows, "the chip's ring", |png| {
             differs(&closed, png, corner)
         });
         desk.key("Return");
-        let open = until(&desk, "the popup", |png| {
+        let open = until_unclocked(&desk, rows, "the popup", |png| {
             differs(&focused, png, (w / 2, 0, w, h))
         });
         let at = format!("{}x{} at {scale}", size.0, size.1);
@@ -419,7 +472,8 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
             let name = format!("pick-many-{}x{}-at-{scale}.png", size.0, size.1);
-            std::fs::write(dir.join(name), &open).unwrap();
+            // As drawn, the clock too.
+            std::fs::write(dir.join(name), desk.settled(1)).unwrap();
         }
         // The screen's left edge stays the wallpaper's: the window did
         // not move.
@@ -463,7 +517,6 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         // The popup scrolled with the cursor: the last session's row, lit,
         // is drawn just above the chip (on the row's line or its own, by
         // its focus ring), where s00's popup showed another.
-        let s: u32 = scale.parse().unwrap();
         if !down {
             let bottom_row = (
                 w / 2,
@@ -471,11 +524,13 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
                 w,
                 chip_top - s * POPUP_GAP,
             );
-            until(&desk, "the last session's row", |png| {
+            until_unclocked(&desk, rows, "the last session's row", |png| {
                 differs(&open, png, bottom_row)
             });
         } else {
-            until(&desk, "the cursor moved", |png| differs(&open, png, column));
+            until_unclocked(&desk, rows, "the cursor moved", |png| {
+                differs(&open, png, column)
+            });
         }
         desk.key("Return");
         // Where the popup drew, not the chip, which now names s31.
@@ -484,7 +539,7 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         } else {
             (w / 2, 0, w, h / 2)
         };
-        until(&desk, "the popup closed", |png| {
+        until_unclocked(&desk, rows, "the popup closed", |png| {
             !differs(&focused, png, popup)
         });
         let cmd = finish(&mut desk, "alice");
