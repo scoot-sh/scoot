@@ -220,7 +220,15 @@ fn a_window_no_wider_than_two_radii_has_no_side_strip() {
 fn tiles_at_the_far_end_of_i32_saturate_instead_of_wrapping() {
     let clip =
         Rectangle::<i32, Physical>::new((i32::MAX - 10, i32::MIN + 5).into(), (100, 100).into());
-    let _ = tile_rects(clip, 16, 26);
+    let rects = tile_rects(clip, 16, 26);
+    // The right edge (`x + w`) and the top (`y - reach`) pin at the ends of
+    // `i32`; the corners are 16 + 26 square.
+    let at = |x: i32, y: i32, w: i32, h: i32| Some(Rectangle::new((x, y).into(), (w, h).into()));
+    assert_eq!(rects[0], at(i32::MAX - 36, i32::MIN, 42, 42));
+    assert_eq!(rects[1], at(i32::MAX - 16, i32::MIN, 42, 42));
+    assert_eq!(rects[3], at(i32::MAX - 16, i32::MIN + 89, 42, 42));
+    assert_eq!(rects[4], at(i32::MAX, i32::MIN, 68, 26));
+    assert_eq!(rects[7], at(i32::MAX, i32::MIN + 21, 26, 68));
 }
 
 #[test]
