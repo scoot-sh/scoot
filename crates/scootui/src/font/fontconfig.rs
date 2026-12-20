@@ -1,6 +1,10 @@
 //! The font directories fontconfig's own configuration names, read without
-//! fontconfig: the `<dir>` elements of `/etc/fonts/fonts.conf` (or
-//! `$FONTCONFIG_FILE`) and of every file its `<include>` elements reach.
+//! fontconfig: the `<dir>` elements of `fonts.conf` (or `$FONTCONFIG_FILE`)
+//! and of every file its `<include>` elements reach. A relative name, the
+//! main file's or an `<include>`'s, is looked up as fontconfig does: in
+//! each folder of `$FONTCONFIG_PATH`, then in [`CONFIG_DIR`], the first that
+//! has it. An included folder gives the files fontconfig reads from one:
+//! those named `[0-9]*.conf`, in name order.
 //!
 //! This is how a font installed the NixOS way is found. NixOS links
 //! `fonts.packages` nowhere a fixed path or `$XDG_DATA_DIRS` reaches (only
@@ -24,6 +28,7 @@
 //! must be looked for by name, at start or on a reload.
 
 use std::io::Read as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{FileType, Mode, OFlags, fstat, open};
@@ -31,8 +36,13 @@ use rustix::fs::{FileType, Mode, OFlags, fstat, open};
 #[cfg(test)]
 mod tests;
 
-/// The configuration fontconfig reads when `$FONTCONFIG_FILE` is not set.
-pub const MAIN: &str = "/etc/fonts/fonts.conf";
+/// The configuration fontconfig reads when `$FONTCONFIG_FILE` is not set,
+/// looked up like any relative name ([`Env::config_path`]).
+pub const MAIN: &str = "fonts.conf";
+/// Where fontconfig looks a relative configuration name up after
+/// `$FONTCONFIG_PATH`'s folders: its build's configuration directory,
+/// `/etc/fonts` on every distribution and on NixOS.
+pub const CONFIG_DIR: &str = "/etc/fonts";
 /// The most configuration files read in one search (NixOS has about 60).
 pub const MAX_FILES: usize = 256;
 /// The largest configuration file read, in bytes; past it, the file is
@@ -52,6 +62,11 @@ pub struct Env {
     pub home: Option<PathBuf>,
     pub xdg_config_home: Option<PathBuf>,
     pub xdg_data_home: Option<PathBuf>,
+    /// The folders a relative configuration name (`fonts.conf`, an
+    /// `<include>` with no `prefix`) is looked up in, in order: the first
+    /// that has it wins. [`Env::current`]'s are `$FONTCONFIG_PATH`'s, then
+    /// [`CONFIG_DIR`].
+    pub config_path: Vec<PathBuf>,
 }
 
 impl Env {
@@ -67,7 +82,17 @@ impl Env {
             home: var("HOME"),
             xdg_config_home: var("XDG_CONFIG_HOME"),
             xdg_data_home: var("XDG_DATA_HOME"),
+            config_path: config_path(std::env::var_os("FONTCONFIG_PATH").as_deref()),
         }
+    }
+
+    /// The file a relative configuration name is: in the first folder of
+    /// [`Env::config_path`] that has it. `None` when none has.
+    fn find_config(&self, name: &Path) -> Option<PathBuf> {
+        self.config_path
+            .iter()
+            .map(|dir| dir.join(name))
+            .find(|file| file.exists())
     }
 
     fn config_home(&self) -> Option<PathBuf> {
@@ -83,15 +108,56 @@ impl Env {
     }
 }
 
+/// The folders fontconfig looks a relative configuration name up in, given
+/// `$FONTCONFIG_PATH`'s value: each of its `:`-separated folders, then
+/// [`CONFIG_DIR`]. As fontconfig splits it: an empty folder is `/`, but an
+/// empty value or a trailing `:` adds none. A relative folder (the working
+/// directory's) is left out.
+pub fn config_path(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    let mut path: Vec<PathBuf> = Vec::new();
+    if let Some(value) = value.filter(|value| !value.is_empty()) {
+        let bytes = value.as_bytes();
+        let bytes = bytes.strip_suffix(b":").unwrap_or(bytes);
+        for folder in bytes.split(|&byte| byte == b':') {
+            let folder = if folder.is_empty() {
+                PathBuf::from("/")
+            } else {
+                PathBuf::from(std::ffi::OsStr::from_bytes(folder))
+            };
+            if folder.is_absolute() {
+                path.push(folder);
+            }
+        }
+    }
+    path.push(PathBuf::from(CONFIG_DIR));
+    path
+}
+
 /// The directories the system's fontconfig configuration names, in the
 /// order it names them, each once.
 pub fn dirs() -> Vec<PathBuf> {
-    let main = std::env::var_os("FONTCONFIG_FILE")
+    let env = Env::current();
+    let name = std::env::var_os("FONTCONFIG_FILE")
         .filter(|file| !file.is_empty())
-        .map(PathBuf::from)
-        .filter(|file| file.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(MAIN));
-    dirs_from(&main, &Env::current())
+        .map_or_else(|| PathBuf::from(MAIN), PathBuf::from);
+    main_file(&name, &env).map_or_else(Vec::new, |main| dirs_from(&main, &env))
+}
+
+/// The main configuration file `name` (`$FONTCONFIG_FILE`, else [`MAIN`])
+/// is: itself when absolute, under the home for `~/`, else the first
+/// match on the configuration path.
+pub fn main_file(name: &Path, env: &Env) -> Option<PathBuf> {
+    if let Some(mut rest) = name.as_os_str().as_bytes().strip_prefix(b"~") {
+        while let Some(after) = rest.strip_prefix(b"/") {
+            rest = after;
+        }
+        let rest = std::ffi::OsStr::from_bytes(rest);
+        return env.home.as_ref().map(|home| home.join(rest));
+    }
+    if name.is_absolute() {
+        return Some(name.to_owned());
+    }
+    env.find_config(name)
 }
 
 /// The directories the configuration `main` names, with `env` for the
@@ -99,7 +165,6 @@ pub fn dirs() -> Vec<PathBuf> {
 pub fn dirs_from(main: &Path, env: &Env) -> Vec<PathBuf> {
     let mut scan = Scan {
         env,
-        base: main.parent().map(Path::to_path_buf).unwrap_or_default(),
         files: 0,
         read: Vec::new(),
         dirs: Vec::new(),
@@ -111,9 +176,6 @@ pub fn dirs_from(main: &Path, env: &Env) -> Vec<PathBuf> {
 /// One search: its budget and what it found.
 struct Scan<'a> {
     env: &'a Env,
-    /// Where a relative `<include>` is looked for: the main file's folder,
-    /// as fontconfig's own configuration directory is.
-    base: PathBuf,
     files: usize,
     /// The files read, so an include loop reads each once.
     read: Vec<PathBuf>,
@@ -121,7 +183,8 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
-    /// Reads `path`, a file, or each `*.conf` in it, a directory.
+    /// Reads `path`, a file, or each file fontconfig reads in it, a
+    /// directory ([`is_read_in_a_folder`]).
     fn include(&mut self, path: &Path, depth: usize) {
         if depth > MAX_DEPTH {
             return;
@@ -134,7 +197,7 @@ impl Scan<'_> {
                 .flatten()
                 .take(MAX_LISTED)
                 .map(|entry| entry.path())
-                .filter(|file| file.extension().is_some_and(|ext| ext == "conf"))
+                .filter(|file| file.file_name().is_some_and(is_read_in_a_folder))
                 .collect();
             // In name order, as fontconfig reads them, and the first
             // [`MAX_FILES`] of that order, not of the listing's.
@@ -196,11 +259,21 @@ impl Scan<'_> {
             (Prefix::Xdg, Kind::Dir) => self.env.data_home().map(|data| data.join(path)),
             (Prefix::Xdg, Kind::Include) => self.env.config_home().map(|config| config.join(path)),
             (Prefix::Relative, _) => Some(here.join(path)),
-            (Prefix::Default, Kind::Include) => Some(self.base.join(path)),
+            // Looked up on the configuration path, as fontconfig does,
+            // wherever the element is.
+            (Prefix::Default, Kind::Include) => self.env.find_config(path),
             // Relative to the working directory: nothing to go on.
             (Prefix::Default, Kind::Dir) => None,
         }
     }
+}
+
+/// Whether fontconfig reads the file `name` when it includes the folder
+/// it is in: `[0-9]*.conf`, a name that starts with a digit and ends with
+/// `.conf` (case and all, as fontconfig compares it).
+fn is_read_in_a_folder(name: &std::ffi::OsStr) -> bool {
+    let name = name.as_bytes();
+    name.first().is_some_and(u8::is_ascii_digit) && name.ends_with(b".conf")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
