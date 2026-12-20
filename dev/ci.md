@@ -29,7 +29,8 @@ side so a run costs the longest job, not the sum:
   `scootbar-test` is two matrix legs, `scootbar` (with `scoot-dbus`) and
   `scootui` (with `scoot-rt` and `scoot-xdg`): each feature set is a
   rebuild of its crate, and one runner doing both crates' sets took 11-15
-  min. Only the `scootbar` leg saves.
+  min. Only the `scootbar` leg saves. On main it first compiles the
+  `scootui` leg's sets with `--no-run`, so the saved line holds them too.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`

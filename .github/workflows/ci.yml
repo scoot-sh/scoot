@@ -2717,37 +2717,42 @@ jobs:
           cargo nextest run -p scoot-dbus --no-fail-fast
           scripts/ci-cargo-test -p scoot-dbus
 
+      # scootui's sets. In the scootbar leg on main this step only compiles
+      # them (`--no-run`) before that leg saves the shared line, so the
+      # saved `target/` holds scootui's feature builds too and a scootui
+      # leg does not rebuild them after every toolchain or Cargo.lock bump.
       - name: scootui -- cargo nextest and cargo test
-        if: matrix.crate == 'scootui'
+        if: ${{ (success() && matrix.crate == 'scootui') || (!cancelled() && matrix.crate == 'scootbar' && github.ref == 'refs/heads/main' && github.event_name != 'schedule') }}
         shell: nix develop --command bash -euo pipefail {0}
         env:
-          # As in the scootbar leg, which this step shared until the split.
-          SCOOTBAR_REQUIRE_DBUS_DAEMON: "1"
+          COMPILE_ONLY: ${{ matrix.crate == 'scootbar' }}
         run: |
-          dbus=$(nix build --inputs-from . 'nixpkgs#dbus^out' --no-link --print-out-paths)
-          test -x "$dbus/bin/dbus-daemon"
-          export PATH="$dbus/bin:$PATH"
+          if [ "$COMPILE_ONLY" = true ]; then run=(--no-run); else run=(--no-fail-fast); fi
           # The extracted crates' own unit tests: the drawing half moved
           # here (plus the on-demand surfaces' own integration tests, in
           # the scootbar-integration job, against real compositors), so its
           # tests move with it (default, smallest and each feature alone,
           # mirroring the clippy matrix above). The seat keyboard's headless
-          # test needs its harness too, so that pair runs as one leg. The freedesktop file readers
-          # (scoot-xdg) run here as scootui's leaf.
-          cargo nextest run -p scootui -p scoot-rt -p scoot-xdg --no-fail-fast
-          scripts/ci-cargo-test -p scootui -p scoot-rt -p scoot-xdg
-          cargo nextest run -p scootui --no-default-features --no-fail-fast
+          # test needs its harness too, so that pair runs as one feature set.
+          # The freedesktop file readers (scoot-xdg) run here as scootui's
+          # leaf.
+          cargo nextest run -p scootui -p scoot-rt -p scoot-xdg "${run[@]}"
+          if [ "$COMPILE_ONLY" != true ]; then
+            scripts/ci-cargo-test -p scootui -p scoot-rt -p scoot-xdg
+          fi
+          cargo nextest run -p scootui --no-default-features "${run[@]}"
           for feature in $SCOOTUI_FEATURES; do
             echo "--- scootui $feature alone"
-            cargo nextest run -p scootui --no-default-features --features "$feature" --no-fail-fast
+            cargo nextest run -p scootui --no-default-features --features "$feature" "${run[@]}"
           done
           echo "--- scootui keyboard and its headless harness"
-          cargo nextest run -p scootui --no-default-features --features keyboard,test-support --no-fail-fast
+          cargo nextest run -p scootui --no-default-features --features keyboard,test-support "${run[@]}"
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there. One
         # leg saves, so the repo keeps one scootbar line: scootbar's, whose
-        # build is what the other scootbar jobs restore.
+        # build is what the other scootbar jobs restore, plus the scootui
+        # sets the step above compiled for the scootui leg.
         if: ${{ !cancelled() && matrix.crate == 'scootbar' && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
