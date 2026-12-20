@@ -100,7 +100,7 @@ fn a_second_prompt_is_answered_too() {
             .is_some_and(|r| r["auth_message_type"] == "visible")
     });
     // Answered once the screen shows it: what is typed at a check is dropped.
-    desk.settled(1);
+    desk.idle();
     desk.type_text("123456");
     desk.key("Return");
     desk.assert_logged_in("alice");
@@ -177,7 +177,7 @@ fn a_login_service_that_drops_the_connection_is_reached_again() {
     desk.greetd.wait_for("the second connection", |greetd| {
         greetd.connections() == 2 && greetd.creates() == 2
     });
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
@@ -202,7 +202,7 @@ fn a_name_that_breaks_the_login_service_traps_nobody() {
             asked.is_some_and(|r| r["auth_message_type"] == "secret")
         });
         assert_eq!(desk.greetd.requests().last().unwrap()["username"], "alice");
-        desk.settled(1);
+        desk.idle();
         desk.type_text(PASSWORD);
         desk.key("Return");
         desk.assert_logged_in("alice");
@@ -281,10 +281,10 @@ fn messages_without_end_end_the_attempt_and_not_the_screen() {
     });
     let answers = desk.greetd.requests().len();
     assert!(answers < 200, "{answers} requests");
-    desk.settled(1);
+    desk.idle();
     desk.key("ctrl+u");
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
@@ -487,7 +487,7 @@ fn with_no_session_installed_the_screen_says_where_it_looked_and_escape_leaves()
     // Nothing typed reaches greetd: the field is closed.
     desk.type_text("alice");
     desk.key("Return");
-    desk.settled(1);
+    desk.quiet();
     assert!(desk.greetd.requests().is_empty());
     desk.key("Escape");
     assert_eq!(desk.greeter.status(), Some(1));
@@ -554,7 +554,7 @@ fn with_several_users_and_none_remembered_the_name_is_typed() {
     let Some(mut desk) = Desk::start("several", &[("bob", password())], &options) else {
         return;
     };
-    desk.settled(1);
+    desk.quiet();
     assert!(desk.greetd.requests().is_empty(), "nobody is picked");
     desk.sign_in_as("bob");
     desk.type_text(PASSWORD);
@@ -571,10 +571,14 @@ fn with_several_users_and_none_remembered_the_name_is_typed() {
     );
 }
 
+/// With nobody else listed (one person on the machine), Escape from the
+/// remembered person's password asks for a typed name. (With a list it
+/// moves to the list: `tests/pick.rs`.)
 #[test]
 fn the_remembered_user_is_picked_and_escape_lets_another_in() {
     let options = Options {
-        passwd: PEOPLE,
+        passwd: "root:x:0:0:root:/root:/bin/bash\n\
+                 bob:x:1001:1001:Bob:/home/user:/bin/zsh\n",
         state: Some("last-user bob\nsession bob scoot\n"),
         ..Options::default()
     };
@@ -631,7 +635,7 @@ fn nothing_wakes_it_while_it_waits() {
     let Some(desk) = Desk::start("idle", &[], &Options::default()) else {
         return;
     };
-    desk.settled(1);
+    desk.idle();
     let wakeups = || scootui::test_support::wakeups(desk.greeter.pid());
     let before = wakeups();
     std::thread::sleep(Duration::from_secs(5));
@@ -669,7 +673,7 @@ fn long_and_odd_names_and_messages_do_not_stop_a_login() {
                 .last()
                 .is_some_and(|r| r["auth_message_type"] == "secret")
         });
-        desk.settled(1);
+        desk.idle();
         desk.type_text(PASSWORD);
         desk.key("Return");
         desk.assert_logged_in(&name);
@@ -873,6 +877,22 @@ impl Shots {
         self.keep(png, name);
     }
 
+    /// As `take`, once the screen has stopped changing for a second: the
+    /// first state, with the wallpaper, the rows and their surfaces in.
+    fn take_steady(&mut self, desk: &Desk, output: u64, name: &str) {
+        let deadline = Instant::now() + 2 * PATIENCE;
+        let mut png = desk.settled(output);
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let next = desk.settled(output);
+            if next == png || Instant::now() >= deadline {
+                break;
+            }
+            png = next;
+        }
+        self.keep(png, name);
+    }
+
     fn same_as(&self, png: &[u8]) -> Option<&str> {
         let same = self.seen.iter().find(|(_, other)| other == png)?;
         Some(&same.0)
@@ -1029,6 +1049,39 @@ fn a_picked_user_and_no_session_look_different() {
     }
 }
 
+#[test]
+fn the_user_row_its_menu_and_the_session_popup_look_different() {
+    let mut shots = Shots::new();
+    let picture = portrait();
+    let options = Options {
+        passwd: PEOPLE,
+        pictures: &[("alice", &picture)],
+        state: Some("last-user alice\nsession alice scoot\n"),
+        sessions: &[("sway", "sway-session"), ("gnome", "gnome-session")],
+        ..Options::default()
+    };
+    let Some(desk) = shots.start("pick", &[("alice", password())], "", options) else {
+        return;
+    };
+    desk.greetd
+        .wait_for("alice's login", |greetd| greetd.creates() == 1);
+    desk.greetd.wait_for("her prompt", |greetd| {
+        greetd.responses().len() == greetd.requests().len()
+    });
+    shots.take_steady(&desk, 1, "pick-row");
+    desk.key("shift+Tab");
+    shots.take(&desk, 1, "pick-row-focused");
+    desk.key("Return");
+    shots.take(&desk, 1, "pick-menu");
+    // Escape shuts the menu; Tab past the field reaches the chip.
+    desk.key("Escape");
+    desk.key("Tab");
+    desk.key("Tab");
+    shots.take(&desk, 1, "pick-chip-focused");
+    desk.key("Return");
+    shots.take(&desk, 1, "pick-sessions");
+}
+
 /// Back to an empty username.
 fn back(desk: &Desk) {
     desk.key("Escape");
@@ -1064,7 +1117,7 @@ fn every_prompt_and_message_looks_different() {
     ] {
         desk.sign_in_as(name);
         if shot == "visible-prompt" {
-            desk.settled(1);
+            desk.idle();
             shots.take_typed(&desk, "4821", shot);
         } else {
             shots.take(&desk, 1, shot);
@@ -1099,7 +1152,7 @@ fn every_wait_looks_different() {
     back(&desk);
     desk.sign_in_as("slow");
     desk.greetd.wait_for("the password", asked);
-    desk.settled(1);
+    desk.idle();
     let answers = desk.greetd.responses().len();
     desk.type_text("1");
     desk.key("Return");
@@ -1146,7 +1199,7 @@ fn refusals_and_layouts_look_different() {
     shots.take(&desk, 1, "two-layouts");
     let wrong = |desk: &Desk| {
         let before = desk.greetd.creates();
-        desk.settled(1);
+        desk.idle();
         desk.type_text("wrong");
         desk.key("Return");
         desk.greetd.wait_for("the refusal", |greetd| {

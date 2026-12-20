@@ -890,6 +890,8 @@ SKIP_INSTRUCTIONS = tuple(
 
 SMITHAY_REV = "b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb"
 WAYLAND_REV = "70f81e005179463fb4d46ac68045a7f21eb5aff2"
+PACKAGING_DOC = "site/src/content/docs/reference/packaging.md"
+PACKAGING_FORKS_HEADING = "## Forks: what is pinned and why"
 
 
 def fork_hash_key(repo, rev):
@@ -1101,7 +1103,9 @@ class CorePlatformIndependence(Case):
 
 class Forks(Case):
     """A git dependency is one of scoot-sh's forks, recorded in dev/forks.md
-    and keyed in flake.nix's outputHashes at the same rev."""
+    and keyed in flake.nix's outputHashes at the same rev. The packaging
+    page's forks table and .cargo/config.toml example name it at that rev,
+    on the branch dev/forks.md links."""
 
     def setUp(self):
         super().setUp()
@@ -1111,10 +1115,38 @@ class Forks(Case):
         self.flake = f'{{ inputs.nixpkgs.url = "github:NixOS/nixpkgs/{REV}"; outputHashes = {{\n' + fork_hash_key("smithay", SMITHAY_REV) + fork_hash_key("wayland-rs", WAYLAND_REV) + "}; }\n"
         self.repo.write("flake.nix", self.flake)
         self.repo.write("CLAUDE.md", "Forks: `dev/forks.md`.\n")
+        self.write_packaging()
 
     @staticmethod
-    def fork_row(repo, rev):
-        return f"| [`scoot-sh/{repo}`](https://github.com/scoot-sh/{repo}/tree/scoot/x) | upstream | `0ff00983` | `Cargo.toml` rev `{rev}` | a leak |\n"
+    def fork_row(repo, rev, branch=None):
+        branch = branch or f"scoot/{repo}-fix"
+        return f"| [`scoot-sh/{repo}`](https://github.com/scoot-sh/{repo}/tree/{branch}) | upstream | `0ff00983` | `Cargo.toml` rev `{rev}` | a leak |\n"
+
+    @staticmethod
+    def packaging_row(repo, rev, branch=None, why="fixes"):
+        branch = branch or f"scoot/{repo}-fix"
+        return f"| [scoot-sh/{repo}](https://github.com/scoot-sh/{repo}/tree/{branch}) (`{branch}`, on upstream `0ff00983`) | `{rev}` | {why} |\n"
+
+    def packaging_rows(self, **changed):
+        rows = {"smithay": self.packaging_row("smithay", SMITHAY_REV[:8]), "wayland-rs": self.packaging_row("wayland-rs", WAYLAND_REV[:8])}
+        rows.update(changed)
+        return "".join(rows.values())
+
+    @staticmethod
+    def packaging_source(repo, rev, git=None, rev_key=None):
+        git = git or f"https://github.com/scoot-sh/{repo}"
+        return f'[source."git+https://github.com/scoot-sh/{repo}?rev={rev}"]\ngit = "{git}"\nrev = "{rev_key or rev}"\nreplace-with = "vendored-sources"\n\n'
+
+    def packaging_sources(self):
+        return self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
+
+    CRATES_IO = '[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
+    VENDORED = '[source.vendored-sources]\ndirectory = "vendor"\n'
+
+    def write_packaging(self, rows=None, sources=None, after="", crates_io=CRATES_IO, vendored=VENDORED):
+        rows = self.packaging_rows() if rows is None else rows
+        sources = self.packaging_sources() if sources is None else sources
+        self.repo.write(PACKAGING_DOC, f"# Packaging\n\n```toml\n{crates_io}{sources}{vendored}```\n\n{PACKAGING_FORKS_HEADING}\n\n| Fork | Pinned rev | Why |\n|---|---|---|\n{rows}{after}")
 
     def test_forks_that_agree_pass(self):
         self.assert_passes()
@@ -1151,6 +1183,172 @@ class Forks(Case):
     def test_a_rev_missing_from_the_flake_output_hashes_fails(self):
         self.repo.write("flake.nix", self.flake.replace(f"?rev={SMITHAY_REV}#{SMITHAY_REV}", f"?rev={OTHER}#{OTHER}"))
         self.assert_fails("crates/scoot/Cargo.toml", "`smithay`", "outputHashes")
+
+    def test_a_full_rev_in_the_packaging_row_passes(self):
+        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV) + self.packaging_row("wayland-rs", WAYLAND_REV))
+        self.assert_passes()
+
+    def test_a_stale_rev_in_a_packaging_row_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                self.write_packaging(rows=self.packaging_rows(**{repo: self.packaging_row(repo, "11111111")}))
+                self.assert_fails(name, PACKAGING_DOC, "does not give in its Pinned rev cell")
+
+    def test_a_packaging_row_rev_that_differs_after_eight_characters_fails(self):
+        self.write_packaging(rows=self.packaging_rows(smithay=self.packaging_row("smithay", SMITHAY_REV[:8] + "0" * 32)))
+        self.assert_fails("`smithay`", "does not give in its Pinned rev cell")
+
+    def test_the_pinned_rev_outside_the_pinned_rev_cell_does_not_count(self):
+        row = self.packaging_row("wayland-rs", "11111111", why=f"moving to `{WAYLAND_REV[:8]}`")
+        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
+        self.assert_fails("`wayland-backend`", "does not give in its Pinned rev cell")
+
+    def test_a_missing_packaging_row_fails(self):
+        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]))
+        self.assert_fails("`wayland-backend`", "has no row for scoot-sh/wayland-rs")
+
+    def test_a_packaging_row_for_an_unpinned_fork_fails(self):
+        self.write_packaging(rows=self.packaging_rows() + self.packaging_row("smithay-drm-extras", SMITHAY_REV[:8]))
+        self.assert_fails("row for scoot-sh/smithay-drm-extras, which no Cargo.toml pins")
+
+    def test_a_scoot_sh_row_in_another_table_passes(self):
+        other = "\n## Building\n\n| Repo | What |\n|---|---|\n| [scoot-sh/scoot](https://github.com/scoot-sh/scoot) | the compositor |\n"
+        self.write_packaging(after=other)
+        self.assert_passes()
+
+    def test_a_page_with_no_forks_heading_fails(self):
+        self.write_packaging()
+        self.repo.write(PACKAGING_DOC, self.repo.read(PACKAGING_DOC).replace(PACKAGING_FORKS_HEADING, "## Forks"))
+        self.assert_fails("has no row for scoot-sh/smithay", "has no row for scoot-sh/wayland-rs")
+
+    def test_branch_agreement_matrix(self):
+        # The link's branch and the named branch, each this fork's
+        # dev/forks.md branch or not. Only both matching passes.
+        good = "scoot/wayland-rs-fix"
+        for link_ok in (True, False):
+            for name_ok in (True, False):
+                with self.subTest(link_ok=link_ok, name_ok=name_ok):
+                    link = good if link_ok else "scoot/old"
+                    name = good if name_ok else "scoot/older"
+                    row = f"| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/{link}) (`{name}`, on 0.3.17) | `{WAYLAND_REV[:8]}` | caps |\n"
+                    self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
+                    if link_ok and name_ok:
+                        self.assert_passes()
+                    else:
+                        result = self.assert_fails("`wayland-backend`", "names or links branch")
+                        if not link_ok:
+                            self.assertIn("scoot/old,", result.stdout)
+                        if not name_ok:
+                            self.assertIn("scoot/older,", result.stdout)
+
+    def test_another_forks_branch_in_a_row_fails(self):
+        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": self.packaging_row("wayland-rs", WAYLAND_REV[:8], branch="scoot/smithay-fix")}))
+        self.assert_fails("`wayland-backend`", "names or links branch scoot/smithay-fix")
+
+    def test_a_row_naming_no_branch_fails(self):
+        row = f"| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs) (on 0.3.17) | `{WAYLAND_REV[:8]}` | caps |\n"
+        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
+        self.assert_fails("`wayland-backend`", "names no branch")
+
+    def test_a_stale_config_source_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                self.write_packaging(sources=self.packaging_sources().replace(rev, OTHER))
+                self.assert_fails(name, "has no source for", f"scoot-sh/{repo} at rev {OTHER[:8]}, which no Cargo.toml pins")
+
+    def test_a_stale_rev_key_under_the_right_label_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                other = self.packaging_source("wayland-rs" if repo == "smithay" else "smithay", WAYLAND_REV if repo == "smithay" else SMITHAY_REV)
+                self.write_packaging(sources=self.packaging_source(repo, rev, rev_key=OTHER) + other)
+                result = self.assert_fails(name, f"says rev = '{OTHER[:8]}'", f"at rev {OTHER[:8]}, which no Cargo.toml pins")
+                self.assertNotIn("has no source for", result.stdout)
+
+    def test_a_wrong_git_key_under_the_right_label_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                other = self.packaging_source("wayland-rs" if repo == "smithay" else "smithay", WAYLAND_REV if repo == "smithay" else SMITHAY_REV)
+                self.write_packaging(sources=self.packaging_source(repo, rev, git=f"https://github.com/Smithay/{repo}") + other)
+                self.assert_fails(name, f"says git = 'https://github.com/Smithay/{repo}'")
+
+    def test_a_source_with_no_replace_with_fails(self):
+        self.write_packaging(sources=self.packaging_sources().replace('replace-with = "vendored-sources"\n', "", 1))
+        self.assert_fails("`smithay`", "has no replace-with")
+
+    def test_replace_with_must_name_a_source_with_a_directory_key(self):
+        # The source replace-with names: there or not, and with a directory
+        # key or not. Only a source with one passes.
+        for exists in (True, False):
+            for directory in (True, False):
+                with self.subTest(exists=exists, directory=directory):
+                    target = '[source.local]\ndirectory = "vendor"\n' if directory else '[source.local]\nregistry = "sparse+https://example.org/"\n'
+                    sources = self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = "local"')
+                    self.write_packaging(sources=sources + (target if exists else ""))
+                    if exists and directory:
+                        self.assert_passes()
+                    else:
+                        for name in ("`smithay`", "`wayland-backend`"):
+                            self.assert_fails(name, "says replace-with = 'local', which names no source with a directory key")
+
+    def test_a_directory_source_in_another_example_does_not_count(self):
+        sources = self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = "local"')
+        self.write_packaging(sources=sources, after='\n```toml\n[source.local]\ndirectory = "vendor"\n```\n')
+        self.assert_fails("`smithay`", "says replace-with = 'local', which names no source with a directory key")
+
+    def test_a_replace_with_that_is_not_a_string_fails(self):
+        self.write_packaging(sources=self.packaging_sources().replace('replace-with = "vendored-sources"', 'replace-with = ["vendored-sources"]', 1))
+        self.assert_fails("`smithay`", "which names no source with a directory key")
+
+    def test_an_empty_directory_key_does_not_count(self):
+        self.write_packaging(vendored='[source.vendored-sources]\ndirectory = ""\n')
+        self.assert_fails("`smithay`", "says replace-with = 'vendored-sources', which names no source with a directory key", "replaces crates-io with")
+
+    def test_a_deleted_vendored_sources_table_fails(self):
+        self.write_packaging(vendored="")
+        result = self.assert_fails("`smithay`", "`wayland-backend`", "says replace-with = 'vendored-sources', which names no source with a directory key")
+        self.assertIn("replaces crates-io with 'vendored-sources', which names no source with a directory key", result.stdout)
+
+    def test_crates_io_must_be_replaced_with_a_directory_source(self):
+        for where, crates_io in (
+            ("deleted", ""),
+            ("unknown", '[source.crates-io]\nreplace-with = "nope"\n\n'),
+            ("not replaced", '[source.crates-io]\n\n'),
+        ):
+            with self.subTest(where=where):
+                self.write_packaging(crates_io=crates_io)
+                result = self.assert_fails("replaces crates-io with")
+                self.assertNotIn("`smithay`", result.stdout)
+
+    def test_a_stale_label_alone_is_a_leftover_source(self):
+        # git and rev keys at the pin, only the label stale: cargo matches
+        # on the keys, but the label still names a rev nothing pins.
+        stale = self.packaging_source("wayland-rs", OTHER, rev_key=WAYLAND_REV)
+        self.write_packaging(sources=self.packaging_sources() + stale)
+        result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
+        self.assertNotIn("has no source for", result.stdout)
+
+    def test_a_git_label_with_no_git_key_is_checked(self):
+        # A git+ label alone, no git or rev key: still a source, so the
+        # stale rev its label names is a leftover.
+        bare = f'[source."git+https://github.com/scoot-sh/wayland-rs?rev={OTHER}"]\nreplace-with = "vendored-sources"\n\n'
+        self.write_packaging(sources=self.packaging_sources() + bare)
+        self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
+
+    def test_a_git_source_under_a_plain_label_is_checked(self):
+        # Not a git+ label, but a git key: still a source, so a stale rev
+        # in it is a leftover.
+        plain = f'[source.my-fork]\ngit = "https://github.com/scoot-sh/wayland-rs"\nrev = "{OTHER}"\nreplace-with = "vendored-sources"\n\n'
+        self.write_packaging(sources=self.packaging_sources() + plain)
+        self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
+
+    def test_an_unparsable_config_example_fails(self):
+        self.write_packaging(sources=self.packaging_sources() + "[source\n")
+        self.assert_fails("not valid TOML")
+
+    def test_a_leftover_config_source_beside_the_pinned_one_fails(self):
+        self.write_packaging(sources=self.packaging_sources() + self.packaging_source("wayland-rs", OTHER))
+        result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
+        self.assertNotIn("has no source for", result.stdout)
 
 
 class ConditionalCiJobs(Case):

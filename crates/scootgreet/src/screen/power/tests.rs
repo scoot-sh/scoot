@@ -87,7 +87,7 @@ fn settle(power: &mut Power) {
 fn keys(power: &mut Power, keys: &[KeyAction], now_ms: u32) {
     for &key in keys {
         assert_ne!(
-            power.key(key, Instant::now(), now_ms, false, false),
+            power.key(key, Instant::now(), now_ms, false, false, false),
             Route::Field,
             "{key:?}"
         );
@@ -168,7 +168,7 @@ fn with_no_logind_or_no_bus_nothing_is_offered() {
     settle(&mut power);
     assert_eq!(power.can(), NONE);
     assert_eq!(
-        power.key(Next, Instant::now(), 0, false, false),
+        power.key(Next, Instant::now(), 0, false, false, false),
         Route::Field,
         "Tab stays the field's"
     );
@@ -440,4 +440,77 @@ fn a_command_that_never_ends_is_killed_and_its_button_freed() {
         !std::path::Path::new(&format!("/proc/{}", pid.trim())).exists(),
         "the command is still running"
     );
+}
+
+#[test]
+fn with_no_room_for_the_row_its_buttons_and_the_chip_leave_the_focus_chain() {
+    use scootui::entry::{PickerKind, Stop, StopKind};
+    let dir = tempfile::tempdir().unwrap();
+    let commands = Commands::default()
+        .with(PowerAction::Suspend, &["/bin/true"])
+        .with(PowerAction::Restart, &["/bin/true"])
+        .with(PowerAction::ShutDown, &["/bin/true"]);
+    let mut power = power_on(&dir.path().join("no-bus"), commands);
+    power.set_choices(
+        Stop {
+            enabled: false,
+            ..Stop::new(StopKind::UserPicker)
+        },
+        Stop::new(StopKind::SessionChip),
+    );
+    assert_eq!(power.control.widget().can(), ALL);
+    // No room for the row: nothing offered, and Tab stays in the field.
+    power.roomed((false, false));
+    assert_eq!(power.control.widget().can(), NONE);
+    assert_eq!(power.can(), ALL, "what the machine offers is kept");
+    let route = power.key(Next, Instant::now(), 0, false, false, false);
+    assert_eq!(route, Route::Field);
+    assert!(!power.has_focus());
+    // Room for the row but not the chip: Tab skips it to Suspend.
+    power.roomed((true, false));
+    assert_eq!(power.control.widget().can(), ALL);
+    keys(&mut power, &[Next], 0);
+    assert_eq!(power.control.picker_focus(), None);
+    assert_eq!(power.control.ring(), Some(PowerAction::Suspend));
+    power.focus_field();
+    // Room again: the chip is a stop again.
+    power.roomed((true, true));
+    keys(&mut power, &[Next], 0);
+    assert_eq!(power.control.picker_focus(), Some(PickerKind::Sessions));
+}
+
+#[test]
+fn losing_the_rows_room_with_a_confirm_open_closes_it_runs_nothing_and_focuses_the_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let ran_arg = ran.to_str().unwrap();
+    let run = ["/bin/sh", "-c", "echo ran > \"$0\"", ran_arg];
+    let commands = Commands::default()
+        .with(PowerAction::Suspend, &run)
+        .with(PowerAction::Restart, &run)
+        .with(PowerAction::ShutDown, &run);
+    let mut power = power_on(&dir.path().join("no-bus"), commands);
+    for (lost, at) in [((false, false), 0), ((false, true), 10_000)] {
+        // Suspend's confirm open, focus on its action, past the guard.
+        power.roomed((true, true));
+        keys(&mut power, &[Next, Submit, Next], at);
+        assert!(power.armed(), "{lost:?}: the confirm is open");
+        assert!(power.has_focus());
+        // The output shrinks (a scale change, a hotplug) under it.
+        power.roomed(lost);
+        assert!(!power.armed(), "{lost:?}: the confirm closed");
+        assert!(!power.has_focus(), "{lost:?}: focus back on the field");
+        // Return now goes to the field; nothing runs.
+        let route = power.key(
+            Submit,
+            Instant::now(),
+            at + CONFIRM_GUARD_MS,
+            false,
+            false,
+            false,
+        );
+        assert_eq!(route, Route::Field, "{lost:?}");
+        settle(&mut power);
+        assert!(!ran.exists(), "{lost:?}: nothing ran");
+    }
 }

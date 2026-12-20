@@ -154,11 +154,19 @@ fn a_window_smaller_than_its_corner_tiles_casts_none() {
 #[test]
 fn a_tile_rect_at_the_end_of_i32_saturates_rather_than_wrapping() {
     let geometry = key(WindowShadow::Deep, 12, 1.0).geometry().expect("deep");
+    // Every tile stays at the clip's own end of `i32`: a wrapped edge would
+    // land at the other end, with the opposite sign.
     let far =
-        Rectangle::<i32, Physical>::new((i32::MAX - 50, i32::MAX - 50).into(), (40, 60).into());
-    let _ = tile_rects(far, &geometry);
-    let near = Rectangle::<i32, Physical>::new((i32::MIN, i32::MIN).into(), (40, 60).into());
-    let _ = tile_rects(near, &geometry);
+        Rectangle::<i32, Physical>::new((i32::MAX - 50, i32::MAX - 50).into(), (200, 300).into());
+    let tiles = tile_rects(far, &geometry).expect("the window is larger than its corners");
+    for tile in tiles.into_iter().flatten() {
+        assert!(tile.loc.x > 0 && tile.loc.y > 0, "{tile:?} wrapped");
+    }
+    let near = Rectangle::<i32, Physical>::new((i32::MIN, i32::MIN).into(), (200, 300).into());
+    let tiles = tile_rects(near, &geometry).expect("the window is larger than its corners");
+    for tile in tiles.into_iter().flatten() {
+        assert!(tile.loc.x < 0 && tile.loc.y < 0, "{tile:?} wrapped");
+    }
 }
 
 #[test]

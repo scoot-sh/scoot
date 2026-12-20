@@ -40,14 +40,14 @@ resolve from `vendor/` through this part of the tarball's
 [source.crates-io]
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/scoot-sh/smithay?rev=fdf424d633fc15736a4a9c967b4e04a9e1e90077"]
+[source."git+https://github.com/scoot-sh/smithay?rev=b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb"]
 git = "https://github.com/scoot-sh/smithay"
-rev = "fdf424d633fc15736a4a9c967b4e04a9e1e90077"
+rev = "b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb"
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/scoot-sh/wayland-rs?rev=70f81e005179463fb4d46ac68045a7f21eb5aff2"]
+[source."git+https://github.com/scoot-sh/wayland-rs?rev=2e85192e25423423fe515f9c9066819883d8fe74"]
 git = "https://github.com/scoot-sh/wayland-rs"
-rev = "70f81e005179463fb4d46ac68045a7f21eb5aff2"
+rev = "2e85192e25423423fe515f9c9066819883d8fe74"
 replace-with = "vendored-sources"
 
 [source.vendored-sources]
@@ -110,8 +110,8 @@ Two dependencies are scoot-sh forks, pinned by exact rev (details in
 
 | Fork | Pinned rev | Why it exists |
 |---|---|---|
-| [scoot-sh/smithay](https://github.com/scoot-sh/smithay/tree/scoot/cursor-dmabuf-storage) (`scoot/cursor-dmabuf-storage`, on upstream `0ff00983`) | `fdf424d6` | fixes for explicit sync, XWayland selection and drag, pixman scaling, buffer scale, XSETTINGS, dma-buf scanout, and shutdown on a lost seat |
-| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/scoot/server-fd-queue-cap-adaptive) (`scoot/server-fd-queue-cap-adaptive`, on the 0.3.17 release) | `70f81e00` | caps the file descriptors one client can queue, so an idle client cannot exhaust the compositor's; applied through `[patch.crates-io]` |
+| [scoot-sh/smithay](https://github.com/scoot-sh/smithay/tree/scoot/cursor-dmabuf-storage) (`scoot/cursor-dmabuf-storage`, on upstream `0ff00983`) | `b65cbc5f` | fixes for explicit sync, XWayland selection and drag, pixman scaling, buffer scale, XSETTINGS, dma-buf scanout, shutdown on a lost seat, and a keymap that only the first client could read |
+| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/scoot/bounded-dispatch) (`scoot/bounded-dispatch`, on the 0.3.17 release) | `2e85192e` | caps the file descriptors one client can queue, so an idle client cannot exhaust the compositor's, and bounds each dispatch, so one client writing without pause cannot stop the compositor serving the others; applied through `[patch.crates-io]` |
 
 ## Licenses and advisories
 

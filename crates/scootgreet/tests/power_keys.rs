@@ -25,7 +25,7 @@ use support::desk::Desk;
 use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Script};
 use support::power::{
-    CLOSED, PASSWORD, PAST_GUARD, answers, asked, now, open_on, password, quiet, start, wait_told,
+    CLOSED, PASSWORD, PAST_GUARD, answers, asked, now, open_on, password, start, wait_told,
 };
 
 /// The screen has drawn `question`'s confirm with Cancel focused (what it
@@ -35,7 +35,7 @@ use support::power::{
 #[track_caller]
 fn on_cancel(desk: &Desk, logind: &FakeLogind, question: &str, case: &str) {
     wait_told(desk, &open_on(question, "Cancel"));
-    quiet(desk);
+    desk.quiet();
     assert!(
         logind.actions().is_empty(),
         "{case}: {:?}",
@@ -44,7 +44,7 @@ fn on_cancel(desk: &Desk, logind: &FakeLogind, question: &str, case: &str) {
     std::thread::sleep(PAST_GUARD);
     desk.key("Return");
     wait_told(desk, CLOSED);
-    quiet(desk);
+    desk.quiet();
     assert!(
         logind.actions().is_empty(),
         "{case}: {:?}",
@@ -74,7 +74,7 @@ fn name_tab_password_tab_enter_lands_on_suspends_cancel() {
     desk.key("Tab");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
@@ -95,7 +95,7 @@ fn name_enter_password_tab_enter_lands_on_suspends_cancel() {
     };
     asked(&desk, &logind);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
@@ -120,7 +120,7 @@ fn password_tab_enter_at_a_fingerprint_prompt_lands_on_suspends_cancel() {
     desk.key("Return");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
@@ -145,7 +145,7 @@ fn password_tab_enter_during_a_lockout_lands_on_suspends_cancel() {
                 greetd.creates() == tries && greetd.responses().len() == greetd.requests().len()
             });
         }
-        desk.settled(1);
+        desk.idle();
         desk.type_text("wrong");
         desk.key("Return");
         desk.greetd.wait_for("the refusal", |greetd| {
@@ -158,7 +158,7 @@ fn password_tab_enter_during_a_lockout_lands_on_suspends_cancel() {
                     == tries
         });
     }
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Tab");
     desk.key("Return");
@@ -177,7 +177,7 @@ fn tab_tab_enter_while_pam_checks_lands_on_restarts_cancel() {
     };
     asked(&desk, &logind);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.greetd.wait_for("the answer", |greetd| {
@@ -202,7 +202,7 @@ fn password_tab_tab_enter_lands_on_restarts_cancel_and_sends_nothing() {
     };
     asked(&desk, &logind);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.type_text("wrong");
     desk.key("Tab");
     std::thread::sleep(Duration::from_millis(150));
@@ -222,12 +222,12 @@ fn tab_enter_from_an_emptied_field_lands_on_suspends_cancel() {
     };
     asked(&desk, &logind);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.key("Tab");
     desk.key("Return");
     on_cancel(&desk, &logind, SUSPEND, "empty, Tab, Enter");
     desk.key("Escape");
-    desk.settled(1);
+    desk.idle();
     desk.type_text("abc");
     for _ in 0..3 {
         desk.key("BackSpace");
@@ -250,13 +250,14 @@ fn tab_with_no_buttons_after_the_field_keeps_focus_there() {
     };
     asked(&desk, &logind);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.type_text("correct-");
     desk.key("Tab");
     desk.type_text("horse");
     desk.key("Return");
     desk.assert_logged_in("alice");
     assert_eq!(answers(&desk), [PASSWORD]);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -290,7 +291,7 @@ fn tab_wraps_from_the_last_button_and_shift_tab_walks_back_from_shut_down() {
     }
     desk.key("shift+Tab");
     assert!(now(&desk) == field, "Shift+Tab from Suspend is the field");
-    quiet(&desk);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     assert!(answers(&desk).is_empty());
 }
@@ -335,7 +336,7 @@ fn sweep(step: Step, text: bool) {
         asked(&desk, &logind);
         if step != Step::Username {
             desk.sign_in_as("alice");
-            desk.settled(1);
+            desk.idle();
         }
         if step == Step::Code {
             desk.type_text(PASSWORD);
@@ -347,15 +348,15 @@ fn sweep(step: Step, text: bool) {
                         .iter()
                         .any(|t| t == "post_auth_message_response")
             });
-            desk.settled(1);
+            desk.idle();
         }
         if text {
             desk.type_text(typed);
         }
         desk.key(key);
-        desk.settled(1);
+        desk.idle();
         desk.key("Return");
-        quiet(&desk);
+        desk.quiet();
         assert!(
             logind.actions().is_empty(),
             "{case}: {:?}",
@@ -422,19 +423,19 @@ fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
     };
     asked(&desk, &logind);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.type_text("wrong");
     desk.key("Return");
     // The refusal, then (after its 1 s wait) the password asked again.
     greetd_idle(&desk, "the next prompt", |greetd| greetd.creates() == 2);
-    desk.settled(1);
+    desk.idle();
     desk.type_text("half");
     desk.key("shift+Tab");
     greetd_idle(&desk, "the cancel", |greetd| {
         greetd.request_types().last().map(String::as_str) == Some("cancel_session")
             && !greetd.configuring()
     });
-    desk.settled(1);
+    desk.idle();
     // Enter on the kept name: a fresh login for alice.
     desk.key("Return");
     greetd_idle(&desk, "a fresh login", |greetd| greetd.creates() == 3);
@@ -445,7 +446,7 @@ fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
         .rfind(|r| r["type"] == "create_session")
         .unwrap();
     assert_eq!(create["username"], "alice", "the name was kept");
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
@@ -454,6 +455,7 @@ fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
         ["wrong", PASSWORD],
         "\"half\" was never sent"
     );
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -484,14 +486,14 @@ fn shift_tab_walks_back_from_each_step_to_the_username_then_the_row() {
     assert!(now(&desk) == field);
     // On the password: back to the username, the row untouched.
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     desk.key("shift+Tab");
     greetd_idle(&desk, "the cancel", |greetd| !greetd.configuring());
     assert_eq!(last_request(&desk), "cancel_session");
     assert!(now(&desk) == field, "no button is focused");
     desk.key("shift+Tab");
     assert!(now(&desk) == row[2], "and from the username, Shut down");
-    quiet(&desk);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -526,7 +528,7 @@ fn shift_tab_while_greetd_has_the_turn_goes_back_once_it_answers() {
         asked(&desk, &logind);
         if tag == "keys-back-checking" {
             desk.sign_in_as("alice");
-            desk.settled(1);
+            desk.idle();
             desk.type_text(PASSWORD);
             desk.key("Return");
         } else {
@@ -557,10 +559,10 @@ fn shift_tab_while_greetd_has_the_turn_goes_back_once_it_answers() {
             greetd.request_types().last().map(String::as_str) == Some("cancel_session")
         });
         assert_eq!(desk.greetd.creates(), 1, "{tag}");
-        desk.settled(1);
+        desk.idle();
         desk.key("Return");
         greetd_idle(&desk, "a fresh login", |greetd| greetd.creates() == 2);
-        quiet(&desk);
+        desk.quiet();
         assert!(logind.actions().is_empty(), "{tag}: {:?}", logind.actions());
     }
 }
@@ -588,7 +590,7 @@ fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
         if tries > 1 {
             greetd_idle(&desk, "the next prompt", |greetd| greetd.creates() == tries);
         }
-        desk.settled(1);
+        desk.idle();
         desk.type_text("wrong");
         desk.key("Return");
         greetd_idle(&desk, "the refusal", |greetd| {
@@ -600,9 +602,9 @@ fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
                 == tries
         });
     }
-    desk.settled(1);
+    desk.idle();
     desk.key("shift+Tab");
-    desk.settled(1);
+    desk.idle();
     desk.key("ctrl+u");
     desk.type_text("bob");
     desk.key("Return");
@@ -612,10 +614,11 @@ fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
             .iter()
             .any(|r| r["type"] == "create_session" && r["username"] == "bob")
     });
-    desk.settled(1);
+    desk.idle();
     desk.type_text("bobs-secret");
     desk.key("Return");
     desk.assert_logged_in("bob");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -639,16 +642,17 @@ fn shift_tab_with_greetd_gone_goes_back_to_the_name_then_to_shut_down() {
     desk.greetd
         .wait_for("the hang-up", |greetd| greetd.creates() == 1);
     std::thread::sleep(Duration::from_millis(300));
-    desk.settled(1);
+    desk.idle();
     let sent = desk.greetd.requests().len();
     // On the step the hang-up interrupted: back to the username.
     desk.key("shift+Tab");
-    desk.settled(1);
+    desk.idle();
     // From the username: Shut down.
     desk.key("shift+Tab");
     desk.key("Return");
     on_cancel(&desk, &logind, "Shut down now?", "greetd gone");
     desk.key("Escape");
+    desk.quiet();
     assert_eq!(desk.greetd.requests().len(), sent, "nothing was sent");
     // greetd is back: the screen reconnects and asks who, resuming nothing.
     std::fs::rename(&away, desk.greetd.path()).unwrap();
@@ -661,7 +665,7 @@ fn shift_tab_with_greetd_gone_goes_back_to_the_name_then_to_shut_down() {
         "{:?}",
         desk.greetd.request_types()
     );
-    desk.settled(1);
+    desk.idle();
     desk.key("Return");
     // Not `greetd_idle`: the hung-up create never had an answer.
     desk.greetd
@@ -673,9 +677,10 @@ fn shift_tab_with_greetd_gone_goes_back_to_the_name_then_to_shut_down() {
         .rfind(|r| r["type"] == "create_session")
         .unwrap();
     assert_eq!(create["username"], "alice", "the name was kept");
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }

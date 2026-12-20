@@ -239,8 +239,19 @@ impl std::error::Error for Error {}
 /// cannot is a loud refusal, like the primary, not a silent gap in the
 /// glyphs. At most [`MAX_FALLBACKS`] are taken (the config refuses more).
 pub fn text(given: Option<&Path>, fallbacks: &[PathBuf]) -> Result<Text, Error> {
-    let mut dirs = Dirs::new(family::font_dirs, family::fontconfig_dirs);
-    let primary = find_in(given, WELL_KNOWN, &mut dirs)?;
+    text_in(given, fallbacks, WELL_KNOWN, family::font_dirs)
+}
+
+/// [`text`] with `well_known` for [`WELL_KNOWN`] and `usual` for
+/// [`family::font_dirs`]; fontconfig's directories are the system's.
+fn text_in(
+    given: Option<&Path>,
+    fallbacks: &[PathBuf],
+    well_known: &[&str],
+    usual: impl FnOnce() -> Vec<PathBuf>,
+) -> Result<Text, Error> {
+    let mut dirs = Dirs::new(usual, family::fontconfig_dirs);
+    let primary = find_in(given, well_known, &mut dirs)?;
     let weight = primary.regular_weight();
     text_of(primary.face, weight, fallbacks)
 }

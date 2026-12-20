@@ -41,6 +41,11 @@ pub struct Launch {
 }
 
 impl Launch {
+    /// The command for anyone the state does not remember.
+    pub fn default_command(&self) -> &Command {
+        &self.default
+    }
+
     pub fn for_user(&self, login: &str) -> &Command {
         self.by_user
             .iter()

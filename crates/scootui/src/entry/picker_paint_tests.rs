@@ -448,6 +448,62 @@ fn the_popup_opens_above_the_chip_lined_up_with_the_chosen_edge() {
     );
 }
 
+/// With no room for every session, the popup shows the rows that fit
+/// between the chip and the edge (its gap, pads and shadow counted) and
+/// scrolls to the cursor: the pointer and the paint both see the rows shown.
+#[test]
+fn a_session_popup_with_no_room_for_every_row_shows_those_that_fit_scrolled_to_the_cursor() {
+    let s = afterglow();
+    let names: Vec<String> = (0..32).map(|i| format!("session {i}")).collect();
+    let mut picker = SessionPicker::new(names.iter().map(String::as_str));
+    let painter = SessionPickerPainter::new(s, 1.0);
+    let t = text();
+    // 8 px gap, 2 × 8 px pads and the shadow's 16 px leave 160 of 200:
+    // four 32 px rows 2 px apart.
+    assert_eq!(painter.popup_rows_within(200), 4);
+    assert_eq!(painter.popup_rows_within(0), 1, "always one");
+    assert_eq!(
+        SessionPickerPainter::new(s, 2.0).popup_rows_within(400),
+        4,
+        "scaled"
+    );
+    picker.set_rows_shown(4);
+    picker.open();
+    let up = PopupPlacement {
+        up: true,
+        align_right: false,
+    };
+    let r = painter.popup_rect(&t, &picker, up, X, 400);
+    assert_eq!(r.height, 2 * 8 + 4 * 32 + 3 * 2);
+    assert!(r.y >= 400 - 200 + 16, "within the room: {}", r.y);
+    for _ in 0..31 {
+        picker.key(KEY_DOWN, NONE);
+    }
+    assert_eq!(picker.cursor(), 31);
+    assert_eq!(picker.rows_range(), 28..32);
+    let last = (r.x + 12, r.y + r.height - 8 - 16);
+    assert_eq!(painter.entry_at(&t, &picker, up, (X, 400), last), Some(31));
+    let first = (r.x + 12, r.y + 8 + 16);
+    assert_eq!(painter.entry_at(&t, &picker, up, (X, 400), first), Some(28));
+    let pixels = paint_sessions(
+        s,
+        1.0,
+        &picker,
+        SessionPickerView {
+            focus_visible: false,
+            placement: up,
+        },
+        X,
+        400,
+    );
+    let hover = s.surface.mix(s.foreground, StateColors::HOVER);
+    assert!(
+        near(at(&pixels, W, last.0, last.1), hover, 3),
+        "the cursor's row is drawn last: {:?}",
+        at(&pixels, W, last.0, last.1)
+    );
+}
+
 // Outcome 10: damage.
 
 /// The smallest rect holding both.
@@ -784,4 +840,83 @@ fn goldens() {
             GOLDEN_SESSIONS_OPEN_LINEN
         ]
     );
+}
+
+#[test]
+fn a_fitted_chip_and_popup_stay_within_their_room_and_keep_the_chevron() {
+    let s = afterglow();
+    let long = SessionPicker::new(["GNOME on Xorg (Classic)", "Plasma (Wayland)"]);
+    let far = 1 << 20;
+    for scale in [1.0, 2.0] {
+        let mut painter = SessionPickerPainter::new(s, scale);
+        let whole = painter.chip_size(&text(), &long).0;
+        for room in [400, 200, 120] {
+            let room = (room as f32 * scale) as u32;
+            painter.fit(room, room);
+            let damage = painter.chip_damage(far, far).width;
+            assert!(damage <= room, "chip at {scale}: {damage} > {room}");
+            let (w, _) = painter.chip_size(&text(), &long);
+            assert!(w <= whole, "never wider than unfitted");
+            let mut open = long.clone();
+            open.open();
+            let popup = painter
+                .popup_damage(&text(), &open, PopupPlacement::default(), far, far)
+                .width;
+            if room >= (200.0 * scale) as u32 {
+                assert!(popup <= room, "popup at {scale}: {popup} > {room}");
+            }
+        }
+        // No room at all: the chip keeps its pads and chevron.
+        painter.fit(0, 0);
+        let (w, h) = painter.chip_size(&text(), &long);
+        assert!(w >= h, "a chevron chip, at least as wide as tall");
+        // Room again: the whole name.
+        painter.fit(u32::MAX / 4, u32::MAX / 4);
+        assert_eq!(painter.chip_size(&text(), &long).0, whole);
+    }
+}
+
+#[test]
+fn the_chip_is_only_as_wide_as_its_widest_session_name() {
+    let t = text();
+    for scale in [1.0, 2.0] {
+        let short = SessionPicker::new(["Scoot", "sway"]);
+        let long = SessionPicker::new(["Scoot", "GNOME on Xorg (Classic)"]);
+        let measured = |picker: &SessionPicker| {
+            let mut painter = SessionPickerPainter::new(afterglow(), scale);
+            painter.measure_names(&t, picker);
+            painter.fit(10_000, 10_000);
+            painter
+        };
+        let (a, b) = (measured(&short), measured(&long));
+        let mut unmeasured = SessionPickerPainter::new(afterglow(), scale);
+        unmeasured.fit(10_000, 10_000);
+        assert!(a.chip_width_widest() < b.chip_width_widest(), "at {scale}");
+        assert!(
+            b.chip_width_widest() < unmeasured.chip_width_widest(),
+            "at {scale}"
+        );
+        // The widest name draws whole, in exactly the room kept for it.
+        assert_eq!(
+            a.chip_size(&t, &short).0,
+            a.chip_width_widest(),
+            "at {scale}"
+        );
+        assert!(
+            b.chip_size(&t, &long).0 < b.chip_width_widest(),
+            "at {scale}"
+        );
+        assert_eq!(
+            a.chip_damage(X, Y).width,
+            measured(&short).chip_damage(X, Y).width
+        );
+        // Narrower room still narrows it.
+        let mut tight = measured(&long);
+        tight.fit(a.chip_damage(1 << 20, 1 << 20).width, 10_000);
+        assert_eq!(
+            tight.chip_width_widest(),
+            a.chip_width_widest(),
+            "at {scale}"
+        );
+    }
 }

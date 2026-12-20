@@ -17,8 +17,9 @@
 //!   ([`ChainOutcome::LeftOpen`]) so the caller closes it.
 //! - Escape anywhere else backs out to the password field.
 //! - Enter and Space (or the keypad's) activate a button, unless it is
-//!   busy; Up, Down, Enter and Space go to a user picker or session chip,
-//!   and letters to the user picker (its type-ahead).
+//!   busy; Up, Down, Enter and Space go to a user picker or session chip.
+//!   Letters reach the user picker only while its menu is open (its
+//!   type-ahead); on the closed row they type, as below.
 //! - When the focused stop goes off (the field in a lockout), focus stays
 //!   parked on it and every key but Tab is ignored: a lockout never sends
 //!   the rest of a typed password to another control. A chain built while
@@ -59,8 +60,8 @@ pub enum StopKind {
     /// A visible text entry (a typed username): takes its keys like the
     /// field, but typing elsewhere never moves to it.
     Entry,
-    /// The user list or the chosen user's row: Up, Down, Enter, Space and
-    /// type-ahead letters.
+    /// The user list or the chosen user's row: Up, Down, Enter and Space;
+    /// type-ahead letters only while its menu is open.
     UserPicker,
     /// The session chip: Up and Down cycle, Enter and Space open it.
     SessionChip,
@@ -297,8 +298,6 @@ impl AuthChain {
                 ChainOutcome::Control(at)
             }
             _ if shortcut || space || !printable(text) => ChainOutcome::Ignored,
-            // Letters on the user list are its type-ahead.
-            (StopKind::UserPicker, _) => ChainOutcome::Control(at),
             _ => match self.field() {
                 Some(field) if self.can_type => {
                     self.chain.set(field);

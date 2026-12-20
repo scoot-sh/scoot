@@ -367,11 +367,13 @@ fn a_fractional_scale_rounds_the_hotspot_to_a_constant_physical_pixel() {
 /// overflowing.
 #[test]
 fn an_extreme_hotspot_saturates_the_location() {
+    // The pointer lands at 15 physical pixels; the hotspot, scaled, is past
+    // `i32` either way and saturates, and so does the difference.
     let pointer = Point::<f64, Logical>::from((10.0, 10.0));
-    for hotspot in [i32::MIN, i32::MAX] {
-        let location = element_location(pointer, (hotspot, hotspot).into(), 1.5);
-        let _ = (location.x, location.y);
-    }
+    let location = element_location(pointer, (i32::MIN, i32::MIN).into(), 1.5);
+    assert_eq!((location.x, location.y), (i32::MAX, i32::MAX));
+    let location = element_location(pointer, (i32::MAX, i32::MAX).into(), 1.5);
+    assert_eq!((location.x, location.y), (15 - i32::MAX, 15 - i32::MAX));
 }
 
 /// The bitmap edge for a logical cursor size on an output scale:
@@ -389,7 +391,7 @@ fn hidpi_bitmap_sizes_round_logical_times_scale() {
     assert_eq!(physical_size(16, 0.0), 16);
     assert_eq!(physical_size(16, -2.0), 16);
     // Distinct scales are distinct entries; noise around one value is not.
-    assert_eq!(scale_key(1.0), scale_key(1.0));
+    assert_eq!(scale_key(1.0), scale_key(1.0 + 1e-9));
     assert_ne!(scale_key(1.0), scale_key(2.0));
     assert_eq!(scale_key(f64::NAN), scale_key(1.0));
 }

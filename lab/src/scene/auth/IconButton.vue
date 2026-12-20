@@ -18,7 +18,7 @@ import type { AuthIcon } from "./icons"
 import { useAuthTheme } from "./theme"
 import type { ButtonState } from "./types"
 
-const props = withDefaults(defineProps<{ icon: AuthIcon; label: string; force?: ButtonState; disabled?: boolean; tipAbove?: boolean }>(), { force: undefined, disabled: false, tipAbove: false })
+const props = withDefaults(defineProps<{ icon: AuthIcon; label: string; force?: ButtonState; disabled?: boolean; tipAbove?: boolean; tipAlign?: "center" | "start" | "end" }>(), { force: undefined, disabled: false, tipAbove: false, tipAlign: "center" })
 const emit = defineEmits<{ activate: [] }>()
 const a = useAuthTheme()
 const el = ref<HTMLButtonElement | null>(null)
@@ -54,6 +54,8 @@ const tipStyle = computed(() => {
   const A = a.value
   return {
     ...(props.tipAbove ? { bottom: `calc(100% + ${A.px(ICON_LABEL_GAP)}px)` } : { top: `calc(100% + ${A.px(ICON_LABEL_GAP)}px)` }),
+    // At a row's end the label lines up with the button's outer edge rather than reaching past it (natively IconButtonPainter::paint_within).
+    ...(props.tipAlign === "start" ? { left: "0", translate: "none" } : props.tipAlign === "end" ? { left: "auto", right: "0", translate: "none" } : {}),
     height: `${A.px(ICON_LABEL)}px`,
     minWidth: `${A.px(ICON_LABEL)}px`,
     padding: `0 ${A.px(ICON_LABEL_PAD)}px`,

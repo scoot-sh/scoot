@@ -45,6 +45,14 @@ fn every_setting_is_read() {
     assert_eq!(parsed("text-scale = 2").0.text_scale, 2.0);
     assert!(parsed("high-contrast = true").0.look.high_contrast);
     assert!(!parsed("high-contrast = false").0.look.high_contrast);
+    assert!(!parsed("user-list = false").0.user_list);
+    assert!(parsed("user-list = true").0.user_list);
+}
+
+#[test]
+fn the_user_list_shows_unless_turned_off() {
+    assert!(Config::default().user_list);
+    assert!(parsed("").0.user_list);
 }
 
 #[test]
@@ -72,6 +80,8 @@ fn a_refused_setting_keeps_its_default_and_says_so() {
         ("text-scale = nan", "text-scale"),
         ("text-scale = \"big\"", "text-scale"),
         ("high-contrast = \"yes\"", "high-contrast"),
+        ("user-list = \"no\"", "user-list"),
+        ("user-list = 0", "user-list"),
         ("wallpaper = \"/a.png\"", "wallpaper"),
         ("[wallpaper]\nimage = \"a.png\"", "wallpaper.image"),
         ("[wallpaper]\nimage = 1", "wallpaper.image"),

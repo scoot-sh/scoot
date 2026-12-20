@@ -20,7 +20,7 @@ use std::time::Duration;
 use support::desk::Desk;
 use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Script};
-use support::power::{CLOSED, PASSWORD, asked, open_on, password, quiet, start, told, wait_told};
+use support::power::{CLOSED, PASSWORD, asked, open_on, password, start, told, wait_told};
 
 const SUSPEND: &str = "Suspend now?";
 
@@ -64,11 +64,11 @@ fn bring(state: State, logind: &FakeLogind) -> Option<Desk> {
     match state {
         State::Open => {
             desk.sign_in_as("alice");
-            desk.settled(1);
+            desk.idle();
         }
         State::Checking => {
             desk.sign_in_as("alice");
-            desk.settled(1);
+            desk.idle();
             desk.type_text(PASSWORD);
             desk.key("Return");
             desk.greetd
@@ -90,7 +90,7 @@ fn bring(state: State, logind: &FakeLogind) -> Option<Desk> {
                             && greetd.responses().len() == greetd.requests().len()
                     });
                 }
-                desk.settled(1);
+                desk.idle();
                 desk.type_text("wrong");
                 desk.key("Return");
                 desk.greetd.wait_for("the refusal", |greetd| {
@@ -115,7 +115,7 @@ fn bring(state: State, logind: &FakeLogind) -> Option<Desk> {
             std::thread::sleep(Duration::from_millis(300));
         }
     }
-    desk.settled(1);
+    desk.idle();
     Some(desk)
 }
 
@@ -139,7 +139,7 @@ fn twice(state: State) {
         wait_told(&desk, &open_on(SUSPEND, "Cancel"));
         std::thread::sleep(Duration::from_millis(700));
     }
-    quiet(&desk);
+    desk.quiet();
     assert!(
         logind.actions().is_empty(),
         "{state:?}: {:?}",
@@ -197,11 +197,11 @@ fn cells(state: State) {
         if cell != "button" {
             wait_told(&desk, CLOSED);
         }
-        desk.settled(1);
+        desk.idle();
         // Focus is on the field: Enter is the login's, never a button's.
         // (On an open field it sends "x" and is refused; that is all.)
         desk.key("Return");
-        quiet(&desk);
+        desk.quiet();
         let said = told(&desk);
         assert!(
             !said[before..].iter().any(|line| line.contains("open")),
@@ -218,7 +218,7 @@ fn cells(state: State) {
                 greetd.responses().len() == greetd.requests().len()
                     && greetd.request_types().last().map(String::as_str) == Some("create_session")
             });
-            desk.settled(1);
+            desk.idle();
         }
     }
 }

@@ -28,13 +28,15 @@ use std::time::Instant;
 use rustix::event::PollFlags;
 use scoot_dbus::link::{Addr, Link};
 use scootui::auth_screen::input::KeyAction;
-use scootui::entry::{ConfirmFocus, PowerAction, PowerActions, PowerCan};
+use scootui::entry::{ConfirmFocus, PickerKind, PowerAction, PowerActions, PowerCan, Stop};
+use scootui::text::Text;
 
 use command::{Ended, Running};
 use control::{Control, Effect, Route};
 use logind::{Done, Logind};
+pub use pointer::PickPointer;
 pub use present::Place;
-pub use row::Row;
+pub use row::{CornerHit, Row};
 use settings::Commands;
 
 mod command;
@@ -121,10 +123,17 @@ pub struct Power {
     row: Option<Row>,
     /// The row looks different from what was drawn last.
     dirty: bool,
+    /// The chip's focus ring as last drawn: a focus move redraws it.
+    chip_ring: bool,
     /// The confirm last drawn, and what in it had focus: said on stderr
     /// when it changes, so a journal (or a test) shows what was asked.
     told: Option<(PowerAction, ConfirmFocus)>,
     pointer: pointer::Pointer,
+    /// Whether the row, and the chip, have room on the card's window
+    /// (`Row::room`): without it they are left out of the focus chain.
+    room: (bool, bool),
+    /// The user row's and the chip's stops as the screen gave them.
+    choices: Option<(Stop, Stop)>,
 }
 
 impl Power {
@@ -140,8 +149,11 @@ impl Power {
             refused: None,
             row: None,
             dirty: true,
+            chip_ring: false,
             told: None,
             pointer: pointer::Pointer::default(),
+            room: (true, true),
+            choices: None,
         };
         power.control.set_can(power.can());
         power
@@ -181,6 +193,11 @@ impl Power {
         }
     }
 
+    /// Whether a confirm is open.
+    pub fn armed(&self) -> bool {
+        self.control.widget().armed().is_some()
+    }
+
     /// The row's state, for the tests.
     #[cfg(test)]
     pub fn control(&self) -> &Control {
@@ -198,10 +215,74 @@ impl Power {
         self.control.has_focus()
     }
 
+    /// The row (and the chip) look different: draw them again.
+    pub fn repaint(&mut self) {
+        self.dirty = true;
+    }
+
+    /// The user row's and the chip's stops in the focus chain
+    /// (`Control::set_choices`).
+    pub fn set_choices(&mut self, users: Stop, sessions: Stop) {
+        let before = self.has_focus();
+        self.choices = Some((users, sessions));
+        self.control.set_choices(users, self.chip_stop(sessions));
+        if before != self.has_focus() {
+            self.dirty = true;
+        }
+    }
+
+    /// The picker that has focus, if one does.
+    pub fn picker_focus(&self) -> Option<PickerKind> {
+        self.control.picker_focus()
+    }
+
+    /// Whether `kind`'s picker draws the keyboard's focus ring.
+    pub fn picker_ring(&self, kind: PickerKind) -> bool {
+        self.control.picker_ring(kind)
+    }
+
+    /// A click on `kind`'s row or chip: focus moves there.
+    pub fn pointer_picker(&mut self, kind: PickerKind, now: Instant) {
+        let effect = self.control.pointer_picker(kind);
+        self.act(effect, now);
+    }
+
+    /// Focus goes to the field.
+    pub fn focus_field(&mut self) {
+        self.dirty |= self.control.focus_field();
+    }
+
+    /// A key the field's keyboard does not decode, typed while a picker
+    /// has focus (`Control::picker_key`).
+    pub fn picker_key(&mut self, keysym: u32, text: &str, now: Instant, now_ms: u32) -> Route {
+        let before = self.has_focus();
+        let route = self.control.picker_key(keysym, text, now_ms);
+        if before != self.has_focus() {
+            self.dirty = true;
+        }
+        if let Route::Taken(effect) = route {
+            self.act(effect, now);
+        }
+        route
+    }
+
+    /// Where the session popup's entry, or the chip, is under the pointer
+    /// at `(x, y)` on the popup's surface.
+    pub fn popup_hit(
+        &self,
+        text: &scootui::text::Text,
+        picker: &scootui::entry::SessionPicker,
+        x: f64,
+        y: f64,
+    ) -> Option<CornerHit> {
+        self.row.as_ref()?.popup_hit(text, picker, x, y)
+    }
+
     /// A key; `Route::Field` gives it to the login. `field_tab`: the
     /// field takes Tab itself (a typed username, which Tab enters);
     /// `field_back`: and Shift+Tab (a step after the username, which it
-    /// leaves for the username).
+    /// leaves for the username); `to_row`: Shift+Tab and Escape go to the
+    /// user row instead (a person picked on it).
     pub fn key(
         &mut self,
         action: KeyAction,
@@ -209,10 +290,12 @@ impl Power {
         now_ms: u32,
         field_tab: bool,
         field_back: bool,
+        to_row: bool,
     ) -> Route {
         self.sync_busy(now);
         let before = self.has_focus();
         self.control.set_field_keys(field_tab, field_back);
+        self.control.set_back_to_row(to_row);
         let route = self.control.key(action, now_ms);
         if !before && self.has_focus() {
             self.ask_if_stale(now);
@@ -335,8 +418,56 @@ impl Power {
 
     /// The offers again; whether they changed what shows.
     fn refresh(&mut self) -> bool {
-        let can = self.can();
+        let can = self.offered();
         self.control.set_can(can).repaint
+    }
+
+    /// What the row offers: nothing while it has no room to show.
+    fn offered(&self) -> PowerCan {
+        if self.room.0 {
+            self.can()
+        } else {
+            PowerCan {
+                suspend: false,
+                restart: false,
+                shut_down: false,
+            }
+        }
+    }
+
+    /// The chip's stop, off while the chip has no room to show.
+    fn chip_stop(&self, sessions: Stop) -> Stop {
+        Stop {
+            enabled: sessions.enabled && self.room.1,
+            ..sessions
+        }
+    }
+
+    /// Whether the session chip has room on the card's window: without
+    /// it the chip and its popup are not shown.
+    pub fn chip_has_room(&self) -> bool {
+        self.room.1
+    }
+
+    /// The row was placed: what has room to show changed, the stops and
+    /// the actions follow.
+    fn roomed(&mut self, room: (bool, bool)) {
+        if room == self.room {
+            return;
+        }
+        self.room = room;
+        self.control.set_can(self.offered());
+        if let Some((users, sessions)) = self.choices {
+            self.control.set_choices(users, self.chip_stop(sessions));
+        }
+        self.dirty = true;
+    }
+
+    /// A refusal the row has no room to say: the card says it instead.
+    pub fn refusal_on_card(&self, text: &Text) -> Option<&str> {
+        let said = self.refused.as_deref()?;
+        let row = self.row.as_ref()?;
+        (!row.says_under(text, said)).then_some(said)
     }
 
     fn ask_if_stale(&mut self, now: Instant) {

@@ -40,7 +40,7 @@ const pam = computed(() => state.greet.pam?.join("\n") ?? null)
   <OptGroup title="Greeter" surface="greeter" :note="note">
     <OptSelect label="direction" name="Greeter direction" :value="state.greet.variant" :options="VARIANTS" @set="(v) => set({ variant: v as GreetOptions['variant'] })" />
     <OptSelect label="scenario" name="Greeter scenario" :value="state.greet.scenario" :options="SCENARIOS" @set="(v) => set({ scenario: v as GreetOptions['scenario'] })" />
-    <Toggle :pressed="state.greet.users === 'list'" aria-label="Greeter users" class="l-chip opt" @update:pressed="(on: boolean) => set({ users: on ? 'list' : 'typed' })">Users</Toggle>
+    <Toggle :pressed="state.greet.users === 'list'" aria-label="Greeter user list" title="greet.toml user-list: off asks for a typed username and lists nobody" class="l-chip opt" @update:pressed="(on: boolean) => set({ users: on ? 'list' : 'typed' })">User list</Toggle>
     <OptSelect label="user" name="Greeter user" :value="state.greet.user === OTHER_USER ? OTHER : state.greet.user" :options="USERS" @set="(v) => set({ user: v === OTHER ? OTHER_USER : v })" />
     <Toggle :pressed="state.greet.caps" aria-label="Greeter Caps Lock" class="l-chip opt" @update:pressed="(on: boolean) => set({ caps: on })">Caps</Toggle>
     <Toggle :pressed="state.greet.sessionOpen" aria-label="Greeter sessions" class="l-chip opt" @update:pressed="(on: boolean) => set({ sessionOpen: on })">Sessions</Toggle>

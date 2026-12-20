@@ -5,7 +5,10 @@
 use scootui::auth_screen::input::KeyAction::{
     self, Cancel, Cleared, Edited, Indicators, Next, Previous, Submit,
 };
-use scootui::entry::{PowerAction, PowerCan, PowerHit};
+use scootui::entry::{
+    KEY_DOWN, KEY_ESCAPE, KEY_RETURN, KEY_SPACE, KEY_UP, PickerKind, PowerAction, PowerCan,
+    PowerHit, Stop, StopKind,
+};
 use scootui::surface::auth::{CONFIRM_GUARD_MS, CONFIRM_REVERT_MS};
 
 use super::{Control, Effect, Route};
@@ -32,7 +35,7 @@ fn keys(control: &mut Control, keys: &[KeyAction], now: u32) -> Vec<PowerAction>
     keys.iter()
         .filter_map(|&key| match control.key(key, now) {
             Route::Taken(Effect { perform, .. }) => perform,
-            Route::Field => None,
+            Route::Field | Route::Picker(..) => None,
         })
         .collect()
 }
@@ -445,7 +448,7 @@ fn a_pointer_on_a_button_moves_focus_there_without_a_ring() {
 fn performed(route: Route) -> Option<PowerAction> {
     match route {
         Route::Taken(effect) => effect.perform,
-        Route::Field => None,
+        Route::Field | Route::Picker(..) => None,
     }
 }
 
@@ -469,4 +472,300 @@ fn space_activates_the_focused_button_and_is_the_fields_off_the_row() {
     control.space(2000);
     control.key(Next, 2100);
     assert_eq!(performed(control.space(2500)), Some(PowerAction::Restart));
+}
+
+/// The user row's and the chip's stops: offered or not, open or not.
+fn choices(control: &mut Control, users: bool, sessions: bool, open: Option<PickerKind>) {
+    let stop = |kind, enabled, open| Stop {
+        enabled,
+        open,
+        ..Stop::new(kind)
+    };
+    control.set_choices(
+        stop(StopKind::UserPicker, users, open == Some(PickerKind::Users)),
+        stop(
+            StopKind::SessionChip,
+            sessions,
+            open == Some(PickerKind::Sessions),
+        ),
+    );
+}
+
+/// Where focus is, by name.
+fn at(control: &Control) -> &'static str {
+    match (control.picker_focus(), control.ring(), control.has_focus()) {
+        (Some(PickerKind::Users), ..) => "users",
+        (Some(PickerKind::Sessions), ..) => "sessions",
+        (None, Some(PowerAction::Suspend), _) => "suspend",
+        (None, Some(PowerAction::Restart), _) => "restart",
+        (None, Some(PowerAction::ShutDown), _) => "shut down",
+        (None, None, false) => "field",
+        (None, None, true) => "a button without a ring",
+    }
+}
+
+#[test]
+fn tab_follows_the_visual_order_from_the_user_row_to_shut_down_and_wraps() {
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    let mut walked = vec![at(&control)];
+    for _ in 0..6 {
+        control.key(Next, 0);
+        walked.push(at(&control));
+    }
+    assert_eq!(
+        walked,
+        [
+            "field",
+            "sessions",
+            "suspend",
+            "restart",
+            "shut down",
+            "users",
+            "field"
+        ]
+    );
+    let mut back = vec![at(&control)];
+    for _ in 0..6 {
+        control.key(Previous, 0);
+        back.push(at(&control));
+    }
+    assert_eq!(
+        back,
+        [
+            "field",
+            "users",
+            "shut down",
+            "restart",
+            "suspend",
+            "sessions",
+            "field"
+        ]
+    );
+    assert!(!control.picker_ring(PickerKind::Sessions));
+}
+
+/// Each picker on or off, with the buttons offered or not: Tab and
+/// Shift+Tab from the field reach the next thing that is there, and stay
+/// on the field with nothing. The user row sits before the field: Tab
+/// never wraps round to it from the field, so with no chip and no button
+/// Tab stays in the field.
+#[test]
+fn tab_from_the_field_skips_what_is_not_offered() {
+    for users in [false, true] {
+        for sessions in [false, true] {
+            for can in [ALL, NONE] {
+                let mut control = offered(can);
+                choices(&mut control, users, sessions, None);
+                let power = can == ALL;
+                let next = if sessions {
+                    "sessions"
+                } else if power {
+                    "suspend"
+                } else {
+                    "field"
+                };
+                let previous = if users {
+                    "users"
+                } else if power {
+                    "shut down"
+                } else if sessions {
+                    "sessions"
+                } else {
+                    "field"
+                };
+                let case = format!("users {users}, sessions {sessions}, power {power}");
+                let route = control.key(Next, 0);
+                assert_eq!(at(&control), next, "Tab: {case}");
+                if next == "field" {
+                    assert_eq!(route, Route::Field, "{case}");
+                }
+                if next == "users" || next == "sessions" {
+                    assert!(
+                        control.picker_ring(control.picker_focus().unwrap()),
+                        "{case}"
+                    );
+                }
+                let mut control = offered(can);
+                choices(&mut control, users, sessions, None);
+                control.key(Previous, 0);
+                assert_eq!(at(&control), previous, "Shift+Tab: {case}");
+            }
+        }
+    }
+}
+
+/// With the person picked on the user row, Shift+Tab and Escape from
+/// their password both go to the row, ringed; without a pick (a typed
+/// name, or no row) they are the field's, which goes back to the username.
+#[test]
+fn shift_tab_or_escape_from_a_picked_persons_password_goes_to_the_row() {
+    for key in [Previous, Cancel] {
+        for sessions in [false, true] {
+            for can in [ALL, NONE] {
+                let case = format!("{key:?}, sessions {sessions}, power {}", can == ALL);
+                let mut control = offered(can);
+                choices(&mut control, true, sessions, None);
+                control.set_field_keys(false, true);
+                control.set_back_to_row(true);
+                assert!(matches!(control.key(key, 0), Route::Taken(_)), "{case}");
+                assert_eq!(at(&control), "users", "{case}");
+                assert!(control.picker_ring(PickerKind::Users), "{case}");
+                // A typed name: the field's.
+                let mut control = offered(can);
+                choices(&mut control, true, sessions, None);
+                control.set_field_keys(false, true);
+                control.set_back_to_row(false);
+                assert_eq!(control.key(key, 0), Route::Field, "{case}");
+                assert_eq!(at(&control), "field", "{case}");
+                // No row offered: the field's too.
+                let mut control = offered(can);
+                choices(&mut control, false, sessions, None);
+                control.set_field_keys(false, true);
+                control.set_back_to_row(true);
+                assert_eq!(control.key(key, 0), Route::Field, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn shift_tab_on_a_later_step_of_a_typed_name_stays_the_fields_with_a_user_row() {
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    control.set_field_keys(false, true);
+    assert_eq!(control.key(Previous, 0), Route::Field);
+    assert_eq!(at(&control), "field");
+    control.set_field_keys(true, false);
+    assert_eq!(
+        control.key(Next, 0),
+        Route::Field,
+        "a typed username enters"
+    );
+    control.set_field_keys(false, false);
+    control.key(Previous, 0);
+    assert_eq!(at(&control), "users");
+}
+
+#[test]
+fn a_pickers_own_keys_go_to_it() {
+    for kind in [PickerKind::Users, PickerKind::Sessions] {
+        let mut control = offered(ALL);
+        choices(&mut control, true, true, None);
+        control.pointer_picker(kind);
+        assert_eq!(control.picker_focus(), Some(kind));
+        assert!(!control.picker_ring(kind), "a click shows no ring");
+        assert_eq!(control.key(Submit, 0), Route::Picker(kind, KEY_RETURN));
+        assert_eq!(control.space(0), Route::Picker(kind, KEY_SPACE));
+        assert_eq!(
+            control.picker_key(KEY_DOWN, "", 0),
+            Route::Picker(kind, KEY_DOWN)
+        );
+        assert_eq!(
+            control.picker_key(KEY_UP, "", 0),
+            Route::Picker(kind, KEY_UP)
+        );
+        assert_eq!(
+            control.picker_focus(),
+            Some(kind),
+            "none of them moves focus"
+        );
+    }
+}
+
+/// A letter is type-ahead in the user row's open menu only: on the closed
+/// row, as on the chip, it is the field's typing, so a password typed
+/// there is never taken for a person.
+#[test]
+fn a_letter_is_the_open_user_menus_type_ahead_and_elsewhere_the_fields_typing() {
+    let g = u32::from('g');
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, Some(PickerKind::Users));
+    control.pointer_picker(PickerKind::Users);
+    assert_eq!(
+        control.picker_key(g, "g", 0),
+        Route::Picker(PickerKind::Users, g)
+    );
+    assert_eq!(at(&control), "users");
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    control.pointer_picker(PickerKind::Users);
+    assert_eq!(control.picker_key(g, "g", 0), Route::Field);
+    assert_eq!(
+        at(&control),
+        "field",
+        "typing on the closed row goes to the field"
+    );
+    control.pointer_picker(PickerKind::Sessions);
+    assert_eq!(control.picker_key(g, "g", 0), Route::Field);
+    assert_eq!(
+        at(&control),
+        "field",
+        "typing on the chip goes to the field"
+    );
+    // Typed text arrives decoded as an edit too: back to the field.
+    for kind in [PickerKind::Users, PickerKind::Sessions] {
+        control.pointer_picker(kind);
+        assert_eq!(control.key(Edited, 0), Route::Field);
+        assert_eq!(at(&control), "field");
+    }
+}
+
+#[test]
+fn escape_closes_an_open_popup_and_on_a_closed_one_goes_back_to_the_field() {
+    for kind in [PickerKind::Users, PickerKind::Sessions] {
+        let mut control = offered(ALL);
+        choices(&mut control, true, true, None);
+        control.pointer_picker(kind);
+        choices(&mut control, true, true, Some(kind));
+        assert_eq!(control.key(Cancel, 0), Route::Picker(kind, KEY_ESCAPE));
+        choices(&mut control, true, true, None);
+        assert!(matches!(control.key(Cancel, 0), Route::Taken(_)));
+        assert_eq!(at(&control), "field");
+    }
+}
+
+#[test]
+fn tab_out_of_an_open_popup_moves_on() {
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    control.pointer_picker(PickerKind::Sessions);
+    choices(&mut control, true, true, Some(PickerKind::Sessions));
+    assert!(matches!(control.key(Next, 0), Route::Taken(_)));
+    assert_eq!(at(&control), "suspend");
+}
+
+#[test]
+fn a_picker_withdrawn_with_focus_on_it_gives_focus_to_the_field() {
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    control.pointer_picker(PickerKind::Users);
+    let stop = |kind, enabled| Stop {
+        enabled,
+        ..Stop::new(kind)
+    };
+    assert!(control.set_choices(
+        stop(StopKind::UserPicker, false),
+        stop(StopKind::SessionChip, true)
+    ));
+    assert_eq!(at(&control), "field");
+    assert!(!control.set_choices(
+        stop(StopKind::UserPicker, false),
+        stop(StopKind::SessionChip, true)
+    ));
+}
+
+#[test]
+fn a_click_on_a_picker_closes_an_open_confirm_and_never_performs() {
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    control.key(Next, 0);
+    control.key(Next, 0);
+    assert_eq!(at(&control), "suspend");
+    assert_eq!(performed(control.key(Submit, 0)), None);
+    assert!(control.widget().armed().is_some());
+    let effect = control.pointer_picker(PickerKind::Sessions);
+    assert_eq!(effect.perform, None);
+    assert!(control.widget().armed().is_none());
+    assert_eq!(at(&control), "sessions");
 }

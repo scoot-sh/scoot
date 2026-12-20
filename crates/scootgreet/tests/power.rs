@@ -46,7 +46,7 @@ fn the_buttons_work_while_greetd_holds_the_login() {
     // past the guard, Enter.
     desk.key("Tab");
     desk.key("Return");
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "the confirm acts on nothing");
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
@@ -58,7 +58,7 @@ fn the_buttons_work_while_greetd_holds_the_login() {
     // Focus is back on Suspend: Tab to Restart, and the same.
     desk.key("Tab");
     desk.key("Return");
-    desk.settled(1);
+    desk.quiet();
     assert_eq!(
         logind.actions(),
         [acted("Suspend")],
@@ -103,16 +103,17 @@ fn a_cancelled_confirm_calls_nothing() {
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
     desk.key("Tab");
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     // Escape from the row is back on the field: a login goes on as ever.
     desk.key("Escape");
     desk.key("Escape");
-    desk.settled(1);
+    desk.idle();
     desk.sign_in_as("alice");
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -133,6 +134,7 @@ fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     desk.click(suspend.0, suspend.1);
     wait_told(&desk, &open_on("Suspend now?", "Cancel"));
     assert!(now(&desk) != row, "the click opened Suspend's confirm");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     std::thread::sleep(PAST_GUARD);
     desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
@@ -149,11 +151,11 @@ fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     );
     std::thread::sleep(PAST_GUARD);
     desk.click(640, 200);
-    desk.settled(1);
+    desk.idle();
     // Where the confirm's action was: with the confirm closed, nothing is
     // there (between Restart and Shut down).
     desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
-    desk.settled(1);
+    desk.quiet();
     assert_eq!(
         logind.actions(),
         [acted("Suspend")],
@@ -161,7 +163,7 @@ fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     );
     // And the same click with the confirm open restarts: the spot is right.
     desk.click(restart.0, restart.1);
-    desk.settled(1);
+    desk.idle();
     std::thread::sleep(PAST_GUARD);
     desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
     logind.wait_for("Reboot", |calls| calls.iter().any(|c| c.member == "Reboot"));
@@ -187,12 +189,12 @@ fn the_row_moves_left_when_the_text_is_on_the_right() {
     let (suspend, _) = buttons();
     // Where Suspend is on the right, nothing.
     desk.click(suspend.0, suspend.1);
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     // Suspend, the first button, 24 px in from the left: its confirm opens
     // on Cancel; Tab to the action, past the guard, Enter.
     desk.click(24 + 20, suspend.1);
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
@@ -224,10 +226,11 @@ fn nothing_offered_leaves_tab_to_the_login() {
     desk.key("Tab");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -263,7 +266,7 @@ fn a_configured_command_runs_instead_of_logind() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     // From /, without the greeter's own sockets.
     let said = std::fs::read_to_string(&ran).unwrap();
@@ -292,10 +295,11 @@ fn name_tab_password_enter_logs_in_and_calls_nothing() {
     desk.key("Tab");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -312,18 +316,19 @@ fn typing_on_a_power_button_types_into_the_field() {
     asked(&desk, &logind);
     // To Shut down, then the name.
     desk.key("shift+Tab");
-    desk.settled(1);
+    desk.idle();
     desk.type_text("alice");
     desk.key("Return");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     // On the password step Tab reaches the row; typing comes back.
     desk.key("Tab");
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -349,12 +354,12 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     desk.key("Escape");
     wait_told(&desk, CLOSED);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     // Tab reaches Suspend; Space opens its confirm, and on its action,
     // past the guard, suspends.
     desk.key("Tab");
     desk.key("space");
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
@@ -366,6 +371,7 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert_eq!(logind.actions(), [acted("Suspend")]);
     assert_eq!(answers(&desk), [PASSWORD]);
 }
@@ -454,4 +460,118 @@ fn each_state_of_the_row_is_drawn() {
         calls.iter().any(|c| c.member == "Suspend")
     });
     take("refused");
+}
+
+/// The output's pixels, RGB, row by row.
+fn rgb(png: &[u8]) -> (u32, u32, Vec<[u8; 3]>) {
+    let decoder = png::Decoder::new(std::io::Cursor::new(png));
+    let mut reader = decoder.read_info().expect("a screenshot");
+    let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
+    let info = reader.next_frame(&mut pixels).expect("its pixels");
+    let bpp = info.line_size / info.width as usize;
+    let mut out = Vec::new();
+    for row in 0..info.height as usize {
+        for x in 0..info.width as usize {
+            let i = row * info.line_size + x * bpp;
+            out.push([pixels[i], pixels[i + 1], pixels[i + 2]]);
+        }
+    }
+    (info.width, info.height, out)
+}
+
+/// At 1280×800, the default output: the focus label of Shut down, the
+/// button in the corner, keeps clear of the screen's edge (it lines up
+/// with the button, 24 px in, rather than reaching to within a few pixels
+/// of the edge). `SCOOTGREET_SHOTS=DIR` keeps the offered, focused and
+/// refused pictures (in the look `SCOOTGREET_SHOTS_LOOK` names).
+#[test]
+fn at_1280_by_800_the_corner_label_keeps_clear_of_the_edge() {
+    let Some(logind) = FakeLogind::start(Script {
+        can_suspend: Reply::Word("yes"),
+        can_reboot: Reply::Word("yes"),
+        can_power_off: Reply::Word("yes"),
+        act: Reply::Error("org.freedesktop.login1.BlockedByInhibitorLock"),
+    }) else {
+        return;
+    };
+    let shots = std::env::var_os("SCOOTGREET_SHOTS").map(PathBuf::from);
+    let look_dir = std::env::var_os("SCOOTGREET_SHOTS_LOOK").map(PathBuf::from);
+    let look = look_dir
+        .as_ref()
+        .map(|dir| std::fs::read_to_string(dir.join("greet.toml")).unwrap());
+    let wallpaper = look_dir
+        .map(|dir| dir.join("wallpaper.png"))
+        .filter(|picture| picture.is_file())
+        .map(|picture| format!("[wallpaper]\nimage = \"{}\"\n", picture.display()))
+        .unwrap_or_default();
+    let address = logind.address();
+    let env = [("DBUS_SYSTEM_BUS_ADDRESS", address.as_str())];
+    let Some(desk) = Desk::start(
+        "power-1280",
+        &[("alice", password())],
+        &Options {
+            config: &wallpaper,
+            look: look.as_deref(),
+            size: (1280, 800),
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    logind.wait_for("the three asks", |calls| calls.len() >= 3);
+    let keep = |name: &str, png: &[u8]| {
+        if let Some(dir) = &shots {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(format!("power-1280-{name}.png")), png).unwrap();
+        }
+    };
+    let offered = desk.settled(1);
+    keep("offered", &offered);
+    // From the username, Shift+Tab reaches the last button: Shut down.
+    desk.key("shift+Tab");
+    let mut focused = desk.settled(1);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while corner(&focused, (1280, 800)) == corner(&offered, (1280, 800)) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the ring never showed"
+        );
+        focused = desk.settled(1);
+    }
+    keep("focused", &focused);
+    let (w, h, before) = rgb(&offered);
+    let (_, _, after) = rgb(&focused);
+    // The label's soft shadow may reach a few pixels into the inset; the
+    // capsule itself stays out of it.
+    let clear = 16;
+    let touched: Vec<(u32, u32)> = (0..h)
+        .flat_map(|y| (w - clear..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let i = (y * w + x) as usize;
+            before[i] != after[i]
+        })
+        .collect();
+    assert!(
+        touched.is_empty(),
+        "the focus label reaches within {clear} px of the edge: {:?}",
+        &touched[..touched.len().min(8)]
+    );
+    // Its confirm, its action past the guard, and logind's refusal said.
+    desk.key("Return");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Return");
+    logind.wait_for("PowerOff", |calls| {
+        calls.iter().any(|c| c.member == "PowerOff")
+    });
+    let mut refused = desk.settled(1);
+    while corner(&refused, (1280, 800)) == corner(&focused, (1280, 800)) {
+        assert!(
+            std::time::Instant::now() < deadline + Duration::from_secs(20),
+            "no refusal shown"
+        );
+        refused = desk.settled(1);
+    }
+    keep("refused", &refused);
 }

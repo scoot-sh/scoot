@@ -39,6 +39,13 @@ panic = "abort"
 strip = true
 opt-level = 3
 
+# scoot-core's world model runs under every compositor test, and its own
+# invariants fuzz test is a debug-build loop of tens of thousands of steps.
+# opt-level leaves debug assertions and overflow checks on, so the tests
+# check the same arithmetic, faster.
+[profile.dev.package.scoot-core]
+opt-level = 1
+
 # A scoot-sh fork of wayland-backend, not upstream: the 0.3.17 release
 # (`72f7fe0d`, branch `v0.31.x`) plus three commits (`a39311b8`, `70f81e00`,
 # `2e85192e`, branch `scoot/bounded-dispatch`), server side only. The last

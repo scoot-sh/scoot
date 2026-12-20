@@ -38,6 +38,10 @@ pub struct Config {
     pub wallpaper: Option<PathBuf>,
     /// `[power]`: commands run instead of logind's calls.
     pub power: super::power::settings::Commands,
+    /// `user-list`: whether the screen lists the machine's people. Off,
+    /// the name is always typed and nobody is named or remembered on
+    /// screen, so nothing shows which accounts exist.
+    pub user_list: bool,
 }
 
 impl Default for Config {
@@ -50,6 +54,7 @@ impl Default for Config {
             text_scale: 1.0,
             wallpaper: None,
             power: super::power::settings::Commands::default(),
+            user_list: true,
         }
     }
 }
@@ -130,6 +135,12 @@ fn parse(text: &str, look: Look, notes: &mut Vec<String>) -> Config {
         match scale {
             Some(scale) if (1.0..=2.0).contains(&scale) => config.text_scale = scale as f32,
             _ => notes.push("`text-scale` must be a number from 1 to 2".to_owned()),
+        }
+    }
+    if let Some(value) = table.remove("user-list") {
+        match value.as_bool() {
+            Some(on) => config.user_list = on,
+            None => notes.push("`user-list` must be true or false".to_owned()),
         }
     }
     let mut high_contrast = false;

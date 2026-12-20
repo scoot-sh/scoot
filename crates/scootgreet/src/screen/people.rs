@@ -6,6 +6,16 @@
 //! full name and their AccountsService picture, read once here. A typed name
 //! never does: the card shows what was typed and its initials, so nothing on
 //! the screen says whether such an account exists.
+//!
+//! With greet.toml's `user-list = false` the machine's people are not read
+//! at all: no row, nobody named or prefilled, no picture loaded and no log
+//! line about an account, so neither the screen nor the system log says
+//! which accounts exist. The remembered person stays in the state, unused
+//! and not replaced. Nor does the session say: everyone gets the machine's
+//! last session (`last-session`), else the `session` setting's, and a
+//! login there is remembered as the machine's, never as the person's. A
+//! chip that turned to a typed name's own session would tell, before any
+//! password, that the name is an account that has signed in here.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -16,6 +26,7 @@ use scootui::entry::{Avatar, SecretBuf};
 use super::choice::{self, Plan};
 use super::config::Config;
 use super::flow::Flow;
+use super::pick::Choice;
 use crate::sessions;
 use crate::state::{self, State};
 use crate::users::{self, Account, Paths};
@@ -49,9 +60,14 @@ impl Chosen {
 }
 
 pub struct People {
+    /// Who to pick from, and which session.
+    pub choice: Choice,
     /// The logins the screen lists: only these are remembered as the last
     /// user.
     listed: Vec<String>,
+    /// greet.toml's `user-list`: off, a login is remembered as the
+    /// machine's last session, never as the person's.
+    user_list: bool,
     chosen: Option<Chosen>,
     state: State,
     state_path: PathBuf,
@@ -66,7 +82,11 @@ impl People {
         hidden: SecretBuf,
     ) -> (Flow, Self, Option<String>) {
         let paths = Paths::from_process();
-        let (accounts, mut log) = users::read(&paths);
+        let (accounts, mut log) = if config.user_list {
+            users::read(&paths)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let listing = sessions::list(&sessions::Env {
             data_dirs: data_dirs.map(OsStr::to_owned),
             ..sessions::Env::from_process()
@@ -74,14 +94,24 @@ impl People {
         log.extend(listing.notes.iter().cloned());
         let (state, note) = state::load(&paths.state);
         log.extend(note);
+        // Hidden, nobody's own session is offered: only the machine's
+        // last, while it is still installed.
+        let anyone = State::default();
+        let (shown, wanted) = if config.user_list {
+            (&state, config.session.as_deref())
+        } else {
+            let last = state.last_session().filter(|id| listing.get(id).is_some());
+            (&anyone, last.or(config.session.as_deref()))
+        };
         let (plan, notes) = choice::plan(
             &accounts,
             &listing,
-            &state,
-            config.session.as_deref(),
+            shown,
+            wanted,
             config.fallback_session.as_deref(),
         );
         log.extend(notes.log);
+        let choice = Choice::new(&accounts, &listing, Some(&paths.icons), &mut log);
         for note in &log {
             crate::say::warning(format_args!("scootgreet: {note}"));
         }
@@ -89,7 +119,9 @@ impl People {
         let (flow, chosen) = match plan {
             Plan::Closed(why) => (flow.closed(&why), None),
             Plan::Ready { launch, picked } => {
-                let flow = flow.with_launch(launch);
+                let flow = flow
+                    .with_launch(launch)
+                    .with_sessions(choice.commands().to_vec());
                 match picked.map(|at| &accounts[at]) {
                     Some(account) => (
                         flow.with_picked(&account.login),
@@ -100,7 +132,9 @@ impl People {
             }
         };
         let people = Self {
+            choice,
             listed: accounts.into_iter().map(|account| account.login).collect(),
+            user_list: config.user_list,
             chosen,
             state,
             state_path: paths.state,
@@ -129,7 +163,9 @@ impl People {
     #[cfg(test)]
     pub fn for_tests(state_path: PathBuf) -> Self {
         Self {
+            choice: Choice::none(),
             listed: Vec::new(),
+            user_list: true,
             chosen: None,
             state: State::default(),
             state_path,
@@ -140,8 +176,13 @@ impl People {
         let Some((login, id)) = flow.accepted() else {
             return;
         };
-        let listed = self.listed.iter().any(|known| known == login);
-        if !self.state.remember(login, id, listed) {
+        let changed = if self.user_list {
+            let listed = self.listed.iter().any(|known| known == login);
+            self.state.remember(login, id, listed)
+        } else {
+            self.state.remember_session(id)
+        };
+        if !changed {
             return;
         }
         if let Err(why) = state::save(&self.state_path, &self.state) {

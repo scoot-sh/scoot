@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use ab_glyph::Font as _;
 
-use super::{Error, FileError, Held, MAX_FONT, WELL_KNOWN, find, load};
+use super::{Dirs, Error, FileError, Held, MAX_FONT, WELL_KNOWN, find, load};
 use crate::testfont;
 
 struct Scratch(PathBuf);
@@ -167,4 +167,18 @@ fn a_fallback_that_fails_is_an_error_naming_it() {
     );
     let missing = scratch.0.join("absent.ttf");
     assert!(super::text(Some(&seven), &[missing]).is_err());
+}
+
+/// fontconfig's directories leave out what the usual list has, so a
+/// directory both name is walked once, from the usual list; the order of
+/// the rest is kept.
+#[test]
+fn fontconfigs_directories_leave_out_the_usual_ones() {
+    let p = PathBuf::from;
+    let mut dirs = Dirs::new(
+        || vec![p("/usual/a"), p("/usual/b")],
+        || vec![p("/usual/b"), p("/fc/c"), p("/usual/a"), p("/fc/d")],
+    );
+    assert_eq!(dirs.more(), [p("/fc/c"), p("/fc/d")]);
+    assert_eq!(dirs.get(), [p("/usual/a"), p("/usual/b")]);
 }

@@ -124,7 +124,7 @@ export const TOOL_UI: Record<string, ToolUi> = {
     open: [{ surface: "greeter" }],
     more: [
       { ui: combobox("Greeter scenario") },
-      { ui: button("Greeter users") },
+      { ui: button("Greeter user list") },
       { ui: combobox("Greeter user") },
       { ui: button("Greeter Caps Lock") },
       { ui: button("Greeter sessions") },

@@ -62,7 +62,7 @@ describe("agent bridge", () => {
     const fidelity = state.fidelity
     state.fidelity = "aspirational"
     const authDrawn = () => drawnGaps(state.look).filter((id) => AUTH_GAPS.includes(id))
-    expect(lab.setGreeter({ open: true }).ok).toBe(true)
+    expect(lab.setGreeter({ open: true, users: "typed" }).ok).toBe(true)
     // A refused call changes nothing, the greeter included.
     expect(lab.setAuthKit({ view: "nope" }).ok).toBe(false)
     expect(state.surfaces.greeter).toBe(true)
@@ -72,7 +72,7 @@ describe("agent bridge", () => {
     expect(authDrawn()).toContain("auth-password-field")
     // Reopened over the kit, the greeter hides it: only the auth-* gaps the greeter draws itself claim to be drawn.
     lab.setGreeter({ open: true })
-    // The avatar only with a user list, which the default typed name is not.
+    // The avatar only with a user list, which this typed name is not.
     const greeters = AUTH_GAPS.filter((id) => id !== "auth-avatar" && GAP_BY_ID.get(id)?.surfaces.includes("greeter"))
     expect(greeters.length).toBeGreaterThan(0)
     expect(authDrawn()).toEqual(greeters)

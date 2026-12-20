@@ -14,8 +14,9 @@ use scootui::auth_screen::placement::{CardCandidate, card_output};
 use scootui::auth_screen::surface::{FrameInputs, Owner, ScreenSurface, Size, Toplevel};
 use scootui::auth_screen::view::{self, CardContent, Typed};
 use scootui::entry::{
-    Account, Avatar, FieldMotion, FieldView, KEY_BACKSPACE, KEY_DELETE, KEY_KP_SPACE, KEY_SPACE,
-    MessageKind, MessageLine, PasswordFieldState, RowShare,
+    Account, Avatar, FieldMotion, FieldView, KEY_BACKSPACE, KEY_DELETE, KEY_DOWN, KEY_END,
+    KEY_HOME, KEY_KP_SPACE, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_SPACE, KEY_UP, MessageKind,
+    MessageLine, PasswordFieldState, PickerKind, RowShare,
 };
 use scootui::text::Text;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -33,6 +34,7 @@ use super::alive::Alive;
 use super::config::Config;
 use super::flow::{Broken, Field, Flow, Row, Wire};
 use super::people::People;
+use super::pick::users_row::UsersRow;
 use super::power::control::Route;
 use super::power::{Place, Power};
 use super::wallpaper::Wallpaper;
@@ -163,6 +165,12 @@ pub struct App {
     pub field_wake: Option<Instant>,
     /// What [`Self::arm`] said last.
     pub armed: Option<Instant>,
+    /// The card's user row, while it lists people (`picking`).
+    pub users_row: Option<UsersRow>,
+    /// The user row looks different from what was drawn last.
+    pub users_dirty: bool,
+    /// The user row's focus ring as last drawn: a focus move redraws it.
+    pub users_ring: bool,
 }
 
 impl App {
@@ -305,16 +313,25 @@ impl App {
         // it goes in, and focus goes back there (`Control::key`). Space is
         // the button's: it activates it and never reaches the field.
         let row = self.power.has_focus();
+        let picker = self.power.picker_focus();
+        let type_ahead = self.ui.people.choice.pickers.users.is_open();
         let (field, open) = self.flow.target();
         let mut keys = RowKeys {
             field,
             open,
             row,
+            picker,
+            type_ahead,
+            held: None,
             space: false,
             typed: false,
         };
         let mut action = self.input.on_event(event, &mut keys, open || row);
         let space = keys.space;
+        if let Some(held) = keys.held {
+            self.held_key(held);
+            return;
+        }
         if row && !open && (keys.typed || action == KeyAction::Cleared) {
             // Typing on the row while the field takes none: focus goes back
             // to the field, and an open confirm closes (`Control::key`).
@@ -331,27 +348,51 @@ impl App {
         }
         if space {
             let now = Instant::now();
-            self.power.space(now, self.ms(now));
-            self.turned();
+            match self.power.space(now, self.ms(now)) {
+                Route::Picker(kind, keysym) => self.picker_key(kind, keysym, " ", now),
+                Route::Field | Route::Taken(_) => self.turned(),
+            }
             return;
         }
         self.key_action(action);
+    }
+
+    /// A key a picker with focus takes as it is (`RowKeys::held`).
+    fn held_key(&mut self, (keysym, c): (u32, char)) {
+        let now = Instant::now();
+        let mut buf = [0; 4];
+        let text: &str = if c == '\0' {
+            ""
+        } else {
+            c.encode_utf8(&mut buf)
+        };
+        match self.power.picker_key(keysym, text, now, self.ms(now)) {
+            Route::Picker(kind, keysym) => self.picker_key(kind, keysym, text, now),
+            Route::Field | Route::Taken(_) => self.turned(),
+        }
     }
 
     /// The repeat timer fired. A held Space on a power button does not
     /// activate it again.
     pub fn key_repeat(&mut self) {
         let row = self.power.has_focus();
+        let picker = self.power.picker_focus();
+        let type_ahead = self.ui.people.choice.pickers.users.is_open();
         let (field, open) = self.flow.target();
         let mut keys = RowKeys {
             field,
             open,
             row,
+            picker,
+            type_ahead,
+            held: None,
             space: false,
             typed: false,
         };
         let action = self.input.on_repeat(&mut keys, open || row);
-        if row && !open && (keys.typed || action == KeyAction::Cleared) {
+        if let Some(held) = keys.held {
+            self.held_key(held);
+        } else if row && !open && (keys.typed || action == KeyAction::Cleared) {
             self.row_typed();
         } else if !keys.space && !(action == KeyAction::Cleared && !open) {
             self.key_action(action);
@@ -364,7 +405,7 @@ impl App {
     fn row_typed(&mut self) {
         let now = Instant::now();
         self.power
-            .key(KeyAction::Edited, now, self.ms(now), false, false);
+            .key(KeyAction::Edited, now, self.ms(now), false, false, false);
         self.turned();
     }
 
@@ -373,14 +414,38 @@ impl App {
             return;
         }
         let now = Instant::now();
-        let field_tab = self.flow.tab_submits();
-        let field_back = self.flow.previous_goes_back();
-        if self
-            .power
-            .key(action, now, self.ms(now), field_tab, field_back)
-            == Route::Field
-        {
+        // greetd has stopped answering: Escape leaves for the text login
+        // from the field, the user row, the chip or a power button alike
+        // (the screen says so), never only moving focus. An open confirm
+        // or popup is closed first, as Escape always does: the next leaves.
+        let pickers = &self.ui.people.choice.pickers;
+        let open = self.power.armed() || pickers.users.is_open() || pickers.sessions.is_open();
+        let quiet = action == KeyAction::Cancel && self.flow.is_quiet(now);
+        if quiet && !open {
+            self.power.focus_field();
             self.flow.key(&mut self.line, action, now);
+            self.turned();
+            return;
+        }
+        let field_tab = self.flow.tab_submits();
+        // Shift+Tab from a typed name's password goes back to the name.
+        let field_back = self.flow.previous_goes_back();
+        // From a picked person's, Shift+Tab and Escape go to the user row
+        // above (visual order; back to the list), the person still picked.
+        let to_row = self.users_shown() && self.flow.chosen_person().is_some();
+        match self
+            .power
+            .key(action, now, self.ms(now), field_tab, field_back, to_row)
+        {
+            // An open confirm or popup takes the Escape that closes it
+            // (`Route::Taken`, `Route::Picker`): it is not also the one
+            // that leaves.
+            Route::Field => self.flow.key(&mut self.line, action, now),
+            Route::Picker(kind, keysym) => {
+                self.picker_key(kind, keysym, "", now);
+                return;
+            }
+            Route::Taken(_) => {}
         }
         self.turned();
     }
@@ -463,7 +528,7 @@ impl App {
     }
 
     /// The flow may have moved on.
-    fn turned(&mut self) {
+    pub(super) fn turned(&mut self) {
         if self.flow.reconnect_at().is_some() {
             self.line.link = None;
         }
@@ -474,6 +539,7 @@ impl App {
             // such an account.
             self.ui.avatar = Avatar::new(&self.ui.avatar_of, "");
         }
+        self.sync_choice();
         self.dirty_card();
     }
 
@@ -520,6 +586,7 @@ impl App {
                 lit: true,
             }),
         );
+        let sessions = &self.ui.people.choice.pickers.sessions;
         self.power.prepare(
             &mut self.outputs,
             card_global,
@@ -530,8 +597,20 @@ impl App {
                 look: &self.ui.config.look,
                 text: self.ui.text.as_ref(),
                 text_scale: self.ui.config.text_scale,
+                sessions: Some(sessions),
             },
         );
+        if let Some(rows) = self.power.popup_rows() {
+            self.ui.people.choice.pickers.sessions.set_rows_shown(rows);
+        }
+        // The chip lost its room (the output's scale changed, or it was
+        // unplugged for a smaller one) with its popup open: the popup
+        // closes and the field has focus, as Escape would leave it.
+        if !self.power.chip_has_room() && self.ui.people.choice.pickers.sessions.close() {
+            self.power.focus_field();
+        }
+        let users_shown = self.users_shown();
+        self.prepare_users(card_global, super::picking::labelled(self.flow.prompt()));
         let now = Instant::now();
         let ui = &mut self.ui;
         let now_ms = now.saturating_duration_since(ui.epoch).as_millis() as u32;
@@ -541,14 +620,24 @@ impl App {
             Field::Plain(entry) => entry.is_empty(),
             Field::Hidden(entry) => entry.is_empty(),
         };
+        // A power refusal the row has no room to say under itself.
+        let refused = ui
+            .text
+            .as_ref()
+            .and_then(|text| self.power.refusal_on_card(text));
         let quiet = if !self.flow.at_rest() {
             Row::Empty
+        } else if let Some(said) = refused {
+            Row::Line(MessageKind::Error, said)
         } else if let Some(trouble) = &ui.trouble {
             Row::Line(MessageKind::Warning, trouble)
         } else if self.input.num_lock() {
             Row::Line(MessageKind::Hint, NUM_LOCK)
         } else if !empty || layout.is_some() {
             // The field names its keyboard layout there.
+            Row::Empty
+        } else if users_shown && self.flow.chosen_person().is_some() {
+            // The user row above the field is how to pick someone else.
             Row::Empty
         } else if self.flow.can_go_back() {
             Row::Line(MessageKind::Hint, HINT_BACK)
@@ -601,11 +690,13 @@ impl App {
         // The picked person as the list shows them; anyone typed by what was
         // typed.
         let (name, avatar) = match ui.people.shown(&self.flow) {
+            // The row names them: the card leaves its own name out.
+            _ if users_shown => ("", &mut ui.avatar),
             Some((title, avatar)) => (title, avatar),
             None => (self.flow.title(), &mut ui.avatar),
         };
         let mut stage = Stage {
-            flow: &self.flow,
+            known: self.flow.names_someone() && !users_shown,
             name,
             view,
             card_global,
@@ -634,13 +725,17 @@ impl App {
             &self.qh,
             self.ui.text.as_mut(),
             &self.ui.config.look,
+            Some(&self.ui.people.choice.pickers.sessions),
         );
+        self.draw_users();
     }
 }
 
 /// One turn's frame, before it is known what is typed into.
 struct Stage<'a> {
-    flow: &'a Flow,
+    /// The card shows an avatar: someone is named, and no user row names
+    /// them instead.
+    known: bool,
     /// The card's title.
     name: &'a str,
     view: FieldView<'a>,
@@ -669,7 +764,7 @@ impl Stage<'_> {
             look: self.look,
             side: self.look.side,
             size: self.size,
-            known: self.flow.names_someone(),
+            known: self.known,
             text: self.text.as_deref_mut(),
             picture: size.and_then(|size| self.wallpaper.of(size)),
             clock: self.clock,
@@ -719,6 +814,14 @@ struct RowKeys<'a> {
     field: &'a mut dyn KeyTarget,
     open: bool,
     row: bool,
+    /// The picker with focus: it takes Up, Down, Home, End, Page Up and
+    /// Page Down as they are (`held`), and the user row's open menu a
+    /// letter, its type-ahead. None reach the field.
+    picker: Option<PickerKind>,
+    /// The user row's menu is open: a letter is its type-ahead. On the
+    /// closed row a letter is typed, as on any control.
+    type_ahead: bool,
+    held: Option<(u32, char)>,
     space: bool,
     typed: bool,
 }
@@ -734,6 +837,27 @@ impl KeyTarget for RowKeys<'_> {
     }
 
     fn apply_key(&mut self, keysym: u32, ctrl: bool, text: &str) -> bool {
+        if let Some(kind) = self.picker
+            && !ctrl
+        {
+            let moves = matches!(
+                keysym,
+                KEY_UP | KEY_DOWN | KEY_HOME | KEY_END | KEY_PAGE_UP | KEY_PAGE_DOWN
+            );
+            let mut chars = text.chars();
+            let letter = match (chars.next(), chars.next()) {
+                (Some(c), None)
+                    if kind == PickerKind::Users && self.type_ahead && c.is_alphabetic() =>
+                {
+                    Some(c)
+                }
+                _ => None,
+            };
+            if moves || letter.is_some() {
+                self.held = Some((keysym, letter.unwrap_or('\0')));
+                return false;
+            }
+        }
         if self.row && !ctrl && (keysym == KEY_SPACE || keysym == KEY_KP_SPACE) {
             self.space = true;
             return false;
