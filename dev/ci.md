@@ -63,8 +63,10 @@ side so a run costs the longest job, not the sum:
   check scripts and their tests, and `.claude/`, run nothing beyond the
   always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
   that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`
-  reads them (`ScriptsReadByNoJobTest`) but the lab's vitest, which scans
-  `scripts/test_check_ci_filters.py`, so that file runs `lab` too.
+  reads them (`ScriptsReadByNoJobTest`). That no doc, workflow or lab
+  file names the retired wallpaper bake is a repo rule
+  (`scripts/check-repo-rules`, every change), not a lab test, so a doc
+  edit starts no lab run for it.
   A `Cargo.lock` change runs what an edit to the manifests of the crates
   it can touch would: `scripts/ci-lock-packages` compares the lock's
   `[[package]]` entries at the base and at the head. A changed version
@@ -158,6 +160,27 @@ side so a run costs the longest job, not the sum:
     `READ_EXEMPTIONS`. The entry fails once one of those names the variable
     outside a comment, or once the test stops reading the path or the
     variable.
+  - `nix-check` runs no cargo, but `nix flake check` builds the packages
+    `flake.nix`'s `checks` name (today `scootbar`, `scoot-look`,
+    `scootlaunch`, `scootnotify` and the portal; `nix-store -qR` on each
+    check's derivation holds exactly those crates' packages). The check
+    reads that list from the `checks` output and holds `nix-check` to
+    those crates and their dependencies, as it holds a cargo job to its
+    `-p` crates. It also needs `nix-check` for every `Cargo.toml` in the
+    packages' source (crane's dependency build is workspace-wide on Linux,
+    and cargo loads every member's manifest), and for every file a path
+    literal in `flake.nix` or `nix/` names, except the docs site's
+    package files, which the `docs-site` job builds. So the locker's and
+    the greeter's manifests run `nix-check`; their code does not, since
+    no check builds them.
+  - Every path outside `lab/` that a string in `lab/src`, `lab/tests` or
+    `lab/scripts` names relative to its file (an import, a glob,
+    `new URL(..., import.meta.url)`, `resolve(__dirname, ...)`) must run
+    `lab`. A `${x}` part is filled with each string in the same file when
+    it is the only one, and matches one path segment otherwise; a computed
+    path that names no file fails the check, so a read it cannot see is
+    never dropped. A key into a map a glob filled is no read. A path built
+    some other way (`join(repo, "looks")`) is not seen.
   - A job that runs any cargo command has an `if` of exactly
     `${{ !cancelled() && <changes outputs != 'false', joined by ||> }}`.
 

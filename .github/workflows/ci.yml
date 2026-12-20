@@ -553,14 +553,21 @@ jobs:
                 # docs-site job reads them, so a look-only change runs it
                 # (a `docs/*` change otherwise runs nothing, and the
                 # `*.md | docs/* | dev/*` arm below must stay first-match
-                # for everything else there).
+                # for everything else there). nix-check too: the NixOS
+                # greeter module installs the look's sheet
+                # (nix/lib/look-shipped.nix), and nix/tests.nix reads it back.
                 docs/examples/*/regreet.css)
                   docs_site=true
-                  lab=true ;;
+                  lab=true
+                  nix_flake=true ;;
                 # lab/scripts/look-leaves.py --check (the lab job) pins these
                 # generated leaves, so an edit to one runs it.
+                # The home-manager theme installs them where the example
+                # ships them (nix/lib/look-shipped.nix), so nix-check's
+                # module checks see each one come and go.
                 docs/examples/*/helix/* | docs/examples/*/btop/* | docs/examples/*/starship.toml)
-                  lab=true ;;
+                  lab=true
+                  nix_flake=true ;;
                 # The shipped-looks agreement check reads these at flake
                 # evaluation (nix/looks-examples-check.nix, via
                 # `nix flake check` in the scoot-gated nix-check job), so
@@ -576,9 +583,13 @@ jobs:
                 # The lab's presets also read the launcher and notifier
                 # desktop files (and its bundle at /lab/ carries them);
                 # nothing else evaluates them.
+                # nix-check too: the flake's look catalog lists the example
+                # directories whole (nix/lib/look-shipped.nix,
+                # nix/looks-examples-check.nix).
                 docs/examples/*/launch.toml | docs/examples/*/notify.toml)
                   lab=true
-                  docs_site=true ;;
+                  docs_site=true
+                  nix_flake=true ;;
                 # The cursor shapes' licence notes, which a scoot test reads
                 # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs.
                 # Before `*.md`, which runs nothing.
@@ -593,12 +604,38 @@ jobs:
                 # job). Before `*.md | docs/*`.
                 docs/examples/look-targets/*)
                   scoot=true ;;
+                # What only the flake check reads: flake.nix's `checks`
+                # (nix/tests.nix, the other module and package checks and
+                # the look packs they read) and the home-manager and NixOS
+                # modules (`homeModules`, `nixosModules`), which nothing but
+                # those checks and `nix flake show` evaluates. Only
+                # nix-check runs them: every other job's Nix (`nix develop`,
+                # `nix build .#docs-site`, `--inputs-from .`, `nix fmt`)
+                # never evaluates those attributes, and the docs site's
+                # `nix fmt --check` over every .nix file is nix-check's first
+                # step too (NixFlakeOnlyTest in
+                # scripts/test_check_ci_filters.py). Before `*.md`: a look
+                # pack's README is what keeps its directory, which the checks
+                # list.
+                nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-look-packs/* | nix/test-look-retired/*)
+                  nix_flake=true ;;
+                # The test looks: the same, and the docs site job's
+                # scripts/check-regreet-css-scope.sh reads their regreet.css.
+                nix/test-looks/*)
+                  nix_flake=true
+                  docs_site=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The promo scripts and their tests, and the manual workflow
                 # that shoots in a NixOS VM: the promo job tests and
                 # shellchecks them; nothing CI builds comes from them.
-                scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/promo-nixos.sh | scripts/test_promo_nixos.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py | .github/workflows/promo.yml)
+                scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/test_promo_nixos.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py | .github/workflows/promo.yml)
                   promo=true ;;
+                # The NixOS shoot's host script: the same, and nix/promo.nix
+                # names it, so `nix flake check` (nix-check), evaluating the
+                # promo package, needs it to exist.
+                scripts/promo-nixos.sh)
+                  promo=true
+                  nix_flake=true ;;
                 # The promo packages: promo-shots.sh reads the list, and so
                 # does nix/promo.nix, which the `nix-check` job's
                 # `nix flake check` evaluates.
@@ -682,14 +719,8 @@ jobs:
                 # group. Nothing else runs them, and no file under lab/,
                 # site/, crates/, nix/ or vm/ reads them (ScriptsReadByNoJobTest
                 # in scripts/test_check_ci_filters.py), so a change to them
-                # alone runs nothing more. The filter's tests are the
-                # exception, below.
-                scripts/check-ci-filters.py | scripts/ci-lock-packages | scripts/rust_source.py | scripts/test_rust_source.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
-                # The filter's tests are also a file the lab's vitest reads
-                # (lab/tests/no-wallpaper-bake.test.ts scans it for the
-                # retired bake's names).
-                scripts/test_check_ci_filters.py)
-                  lab=true ;;
+                # alone runs nothing more.
+                scripts/check-ci-filters.py | scripts/test_check_ci_filters.py | scripts/ci-lock-packages | scripts/rust_source.py | scripts/test_rust_source.py | scripts/check-repo-rules | scripts/test_check_repo_rules.py | scripts/check-pr-title | scripts/test_check_pr_title.py) ;;
                 # Claude Code's settings, agents and skills: only the repo
                 # rules and the PR title check read them (repo-rules and
                 # pr-title, above), and no build, test or Nix evaluation
@@ -724,19 +755,24 @@ jobs:
                 # too).
                 release-plz.toml | scripts/check-release-plz-crates | scripts/test_check_release_plz_crates.py)
                   release_config=true ;;
-                # The session launcher and its harness: only their own job.
+                # The session launcher and its harness: their own job.
                 # The harness fakes `systemctl`/`busctl`, so it needs just
-                # sh and python3 -- no seat, no user manager, no nix.
-                resources/scoot-session | resources/systemd/* | scripts/scoot-session-test.sh)
+                # sh and python3 -- no seat, no user manager, no nix. The
+                # launcher and the units are nix-check's too: the flake
+                # installs them and nix/tests.nix reads them back.
+                resources/scoot-session | resources/systemd/*)
+                  session=true
+                  nix_flake=true ;;
+                scripts/scoot-session-test.sh)
                   session=true ;;
                 # The RPM specs and their support files: the Fedora and
                 # openSUSE container workflow (rpm.yml) owns them, so a
                 # change there alone runs nothing here.
                 packaging/rpm/*) ;;
-                # The window switcher's numbers, which the design lab's
-                # switcher test reads (lab/tests/switcher.test.ts): a change
-                # runs its own job and the lab's.
-                crates/scoot/src/compositor/switcher.rs)
+                # The window switcher's numbers and the config defaults the
+                # design lab's tests read (lab/tests/switcher.test.ts,
+                # fidelity.test.ts): a change runs its own jobs and the lab's.
+                crates/scoot/src/compositor/switcher.rs | crates/scoot/src/compositor/config.rs)
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
@@ -752,8 +788,12 @@ jobs:
                   scootnotify=true
                   scootgreet=true
                   scootlock=true ;;
-                crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs)
+                # What the design lab's tests read of the launcher
+                # (lab/tests/switcher.test.ts, weights.test.ts,
+                # picker.test.ts): its job, nix-check's (below) and the lab's.
+                crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs | crates/scootlaunch/src/switcher.rs | crates/scootlaunch/src/panel.rs | crates/scootlaunch/src/looks/*)
                   scootlaunch=true
+                  nix_flake=true
                   lab=true ;;
                 # The compositor and its CLI. scootlaunch, scootnotify,
                 # scootgreet and scootlock build the scoot binary and run
@@ -767,24 +807,6 @@ jobs:
                   scootlock=true ;;
                 scripts/smoke-test.sh)
                   scoot=true ;;
-                # What only the flake check reads: flake.nix's `checks`
-                # (nix/tests.nix, the other module and package checks and
-                # the look packs they read) and the home-manager and NixOS
-                # modules (`homeModules`, `nixosModules`), which nothing but
-                # those checks and `nix flake show` evaluates. Only
-                # nix-check runs them: every other job's Nix (`nix develop`,
-                # `nix build .#docs-site`, `--inputs-from .`, `nix fmt`)
-                # never evaluates those attributes, and the docs site's
-                # `nix fmt --check` over every .nix file is nix-check's first
-                # step too (NixFlakeOnlyTest in
-                # scripts/test_check_ci_filters.py).
-                nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-look-packs/* | nix/test-look-retired/*)
-                  nix_flake=true ;;
-                # The test looks: the same, and the docs site job's
-                # scripts/check-regreet-css-scope.sh reads their regreet.css.
-                nix/test-looks/*)
-                  nix_flake=true
-                  docs_site=true ;;
                 # vm/compositor-deps.nix feeds every Linux dev shell
                 # (nix/dev-shell.nix imports it on Linux), so a change there
                 # can affect every cargo job, not just the compositor.
@@ -856,6 +878,12 @@ jobs:
                   scootbg=true
                   look=true
                   scoot=true ;;
+                # The aspect and variant cases the design lab's twins read
+                # (lab/tests/aspects.test.ts, variants.test.ts).
+                crates/scootbg/src/aspect/cases.json | crates/scootbg/src/variant/cases.json)
+                  scootbg=true
+                  look=true
+                  lab=true ;;
                 # Any other scootbg file runs the look job too: its
                 # MAX_SIDE pin reads scootbg's source, so drift anywhere
                 # is caught.
@@ -882,9 +910,10 @@ jobs:
                 # no test they run otherwise reaches the bar
                 # (scripts/check-ci-filters.py, FIXTURE_EXEMPTIONS).
                 # The minimap plan both scootbar's layout test and the design
-                # lab's port read (lab/tests/signature.test.ts): a change
-                # runs both sides.
-                crates/scootbar/src/modules/minimap/layout/plan-fixture.json)
+                # lab's port read, and the bar code the lab's twins pin
+                # (lab/tests/signature.test.ts, bar-shape.test.ts,
+                # bar-generator.test.ts): a change runs both sides.
+                crates/scootbar/src/modules/minimap/layout/plan-fixture.json | crates/scootbar/src/config.rs | crates/scootbar/src/modules/bell.rs | crates/scootbar/src/modules/power/mod.rs | crates/scootbar/src/modules/workspaces/pill.rs | crates/scootbar/src/render/shape.rs)
                   scoot_goldens=true
                   scootbar=true
                   scootnotify=true
@@ -926,16 +955,28 @@ jobs:
                 # below, gated on this output. It depends on scoot-rt
                 # (above) for panic-free printing; the workspace
                 # manifests catch it through the catch-all, which also
-                # runs this job. Nothing else fans out to it.
+                # runs this job. Nothing else fans out to it but nix-check:
+                # `nix flake check` builds the scootlaunch package (its
+                # module check runs the real launcher).
                 crates/scootlaunch/*)
-                  scootlaunch=true ;;
+                  scootlaunch=true
+                  nix_flake=true ;;
                 # The notification server (crates/scootnotify): its own
                 # job below, gated on this output. It serves over
                 # scoot-dbus and prints through scoot-rt (above); the
                 # workspace manifests catch it through the catch-all,
-                # which also runs this job. Nothing else fans out to it.
+                # which also runs this job. Nothing else fans out to it but
+                # nix-check: `nix flake check` builds the scootnotify
+                # package (its module check runs the real daemon). What the
+                # design lab's twins read (lab/tests/signature.test.ts,
+                # notify-capsule.test.ts) runs the lab too.
+                crates/scootnotify/src/center/anchor.rs | crates/scootnotify/src/center/layout.rs | crates/scootnotify/src/center/motion.rs | crates/scootnotify/src/view/layout.rs | crates/scootnotify/src/view/layout/tether-fixture.json | crates/scootnotify/src/look.rs)
+                  scootnotify=true
+                  nix_flake=true
+                  lab=true ;;
                 crates/scootnotify/*)
-                  scootnotify=true ;;
+                  scootnotify=true
+                  nix_flake=true ;;
                 # The greetd greeter (crates/scootgreet): its own job below,
                 # gated on this output. It prints through scoot-rt and keeps
                 # answers in scootui's locked buffer, so scoot-rt, scootui
@@ -944,6 +985,16 @@ jobs:
                 # catch-all, which also runs this job.
                 # Its unsafe gate, the gate's mutation tests and the run on a
                 # real greetd are in that job; the lockout-table generator writes into the crate.
+                # The flake check builds no greeter, but its manifest is in
+                # every package's workspace (crane's dependency build reads
+                # them all), and the design lab's login screen reads the
+                # greeter's words (lab/tests/greet-scene.test.ts).
+                crates/scootgreet/Cargo.toml)
+                  scootgreet=true
+                  nix_flake=true ;;
+                crates/scootgreet/src/screen/flow.rs | crates/scootgreet/src/screen/power.rs)
+                  scootgreet=true
+                  lab=true ;;
                 crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations | scripts/scootgreet-greetd-test)
                   scootgreet=true ;;
                 # The screen locker (crates/scootlock): its own job below,
@@ -951,7 +1002,12 @@ jobs:
                 # look through scoot-look and prints its version through
                 # scoot-version (those arms fan out here); the workspace
                 # manifests catch it through the catch-all. Nothing else
-                # fans out from it.
+                # fans out from it. The flake check builds no locker, but
+                # flake.nix reads its manifest's description and crane's
+                # workspace-wide dependency build reads the manifest too.
+                crates/scootlock/Cargo.toml)
+                  scootlock=true
+                  nix_flake=true ;;
                 crates/scootlock/*)
                   scootlock=true ;;
                 # The GlobalShortcuts portal backend
@@ -959,9 +1015,12 @@ jobs:
                 # below, gated on this output. It serves over scoot-dbus
                 # and talks to the compositor over scoot-ipc (above); the
                 # workspace manifests catch it through the catch-all,
-                # which also runs this job. Nothing else fans out to it.
+                # which also runs this job. Nothing else fans out to it but
+                # nix-check: `nix flake check` builds the portal package
+                # (its module check).
                 crates/scoot-globalshortcuts-portal/*)
-                  portal=true ;;
+                  portal=true
+                  nix_flake=true ;;
                 # The shared drawing crate (crates/scootui): scootbar's
                 # canvas, text, theme, popups and icons, fanning out to
                 # every consumer (scootbar and scootlaunch: the panel
@@ -997,9 +1056,10 @@ jobs:
                   lab=true
                   docs_site=true ;;
                 # The files the design lab's twins read (lab/tests/
-                # surface.test.ts, auth.test.ts, auth-text.test.ts): a
-                # change runs the lab too, besides every scootui consumer.
-                crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs)
+                # surface.test.ts, auth.test.ts, auth-text.test.ts,
+                # auth-kit.test.ts, bar-shape.test.ts, greet-scene.test.ts):
+                # a change runs the lab too, besides every scootui consumer.
+                crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs | crates/scootui/src/theme.rs | crates/scootui/src/entry.rs | crates/scootui/src/entry/message.rs | crates/scootui/src/entry/field.rs | crates/scootui/src/entry/power.rs | crates/scootui/src/entry/power_paint.rs | crates/scootui/src/entry/user_picker_paint.rs | crates/scootui/src/auth_screen/layout.rs)
                   scootbg=true
                   scoot_goldens=true
                   scootbar=true

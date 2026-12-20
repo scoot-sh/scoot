@@ -176,6 +176,17 @@ RECORDED_RUNS = ("dev/benches/", "dev/benchmarks/")
 
 # "Compositor", never "window manager", where scoot says what it is.
 WINDOW_MANAGER = re.compile(r"window[ -]manager", re.IGNORECASE)
+# The lab bakes no shipped wallpaper: the bake script, its manifest module
+# and its re-bake check are gone, and nothing may tell anyone to run them.
+RETIRED_BAKE = ("wallpapers.cjs", "verify-bakes", "manifest.cjs", "wallpaper.bake.json")
+RETIRED_BAKE_SCOPE = (
+    "lab/README.md", "lab/LOOKS.md", "lab/src/", "lab/scripts/", "lab/tests/",
+    "site/src/content/", ".github/workflows/", "scripts/test_check_ci_filters.py",
+)
+# The lab's own check that the bake's files are gone names them.
+RETIRED_BAKE_EXEMPT = "lab/tests/no-wallpaper-bake.test.ts"
+RETIRED_BAKE_SUFFIXES = (".md", ".mdx", ".ts", ".vue", ".cjs", ".mjs", ".js", ".json", ".yml",
+                         ".yaml", ".py", ".toml", ".sh")
 WORDING_DOCS = ("README.md", "docs/cli-help.md")
 CRATE_MANIFEST = re.compile(r"^crates/(?:[^/]+/)+Cargo\.toml$")
 DESCRIPTION_LINE = re.compile(r"^\s*description\s*=")
@@ -715,6 +726,18 @@ def check_window_manager(root, paths):
                 yield f"{path}:{n}: say \"compositor\", not \"window manager\""
 
 
+def check_retired_bake(root, paths):
+    for path in paths:
+        in_docs = path.startswith("docs/") and path.endswith((".md", ".toml"))
+        if path == RETIRED_BAKE_EXEMPT or not (
+                in_docs or (path.startswith(RETIRED_BAKE_SCOPE) and path.endswith(RETIRED_BAKE_SUFFIXES))):
+            continue
+        for n, line in enumerate((read_text(root, path) or "").splitlines(), 1):
+            for name in RETIRED_BAKE:
+                if name in line:
+                    yield f"{path}:{n}: names {name}, part of the retired wallpaper bake; the lab bakes no shipped wallpaper"
+
+
 def check_bare_issue_keys(root, paths):
     for path in paths:
         if not path.startswith(ISSUE_KEY_SCOPE):
@@ -1001,6 +1024,7 @@ def problems(root):
     yield from check_pnpm_pins(root)
     yield from check_early_grep_pipes(root, paths)
     yield from check_window_manager(root, paths)
+    yield from check_retired_bake(root, paths)
     yield from check_bare_issue_keys(root, paths)
     yield from check_core_platform(root, paths)
     yield from check_forks(root, paths)

@@ -535,6 +535,167 @@ def expand(root, rel):
     return [_under(root, full, p) for p in _walk(full)]
 
 
+# --- nix-check: what the flake check builds and reads ------------------------
+NIX_JOB = "nix-check"
+# The packages a check names: `self.packages.${system}.name`, or
+# `inherit (self.packages.${system}) name ...;`.
+_FLAKE_PACKAGE = re.compile(r"self\.packages\.\$\{[^}]*\}\.([\w-]+)")
+_FLAKE_INHERIT = re.compile(r"inherit\s*\(\s*self\.packages\.\$\{[^}]*\}\s*\)\s*([\w\s-]+);")
+_FLAKE_OUTPUT = re.compile(r"(?m)^ {6}[A-Za-z][\w.-]* =")
+# The fuzz crates flake.nix's `src` leaves out of every package build.
+_FLAKE_SRC_OUT = re.compile(r"\./(crates/[\w-]+/fuzz)\b")
+# A path literal in Nix code (./x, ../x).
+_NIX_PATH = re.compile(r"(?<![\w/.-])(\.\.?/[\w./+-]+)")
+# Nix files nix-check only evaluates, never builds: the docs site's package,
+# which the docs-site job builds (`nix build .#docs-site`). Their path
+# literals include what the bundle leaves out (lab/tests/, lab/scripts/),
+# so they name no read; the lab and site arms own those paths.
+NIX_BUILT_ELSEWHERE = {
+    "nix/design-lab.nix": "docs-site",
+    "nix/docs-site.nix": "docs-site",
+}
+
+
+def flake_output(text, name):
+    """The text of flake.nix's top-level output `name`."""
+    m = re.search(rf"(?m)^ {{6}}{re.escape(name)} =", text)
+    if not m:
+        return ""
+    end = _FLAKE_OUTPUT.search(text, m.end())
+    return text[m.start():end.start() if end else len(text)]
+
+
+def flake_check_packages(text):
+    """The flake packages `nix flake check` builds: those its checks name.
+    (crane builds them with doCheck = false: no tests, so no dev-deps.)"""
+    block = flake_output(text, "checks")
+    names = set(_FLAKE_PACKAGE.findall(block))
+    for group in _FLAKE_INHERIT.findall(block):
+        names |= set(group.split())
+    return names
+
+
+def flake_manifests(root, text):
+    """Every Cargo.toml in the packages' `src`: crane's dependency build is
+    workspace-wide on Linux and reads them all, and cargo loads every
+    member's to build any one package."""
+    out = {d for d in _FLAKE_SRC_OUT.findall(flake_output(text, "packages"))}
+    return [p.relative_to(root).as_posix() for p in _walk(root / "crates")
+            if p.name == "Cargo.toml"
+            and not any(p.relative_to(root).as_posix().startswith(o + "/") for o in out)]
+
+
+def nix_reads(root):
+    """[(nix file, repo path)] for each path literal outside a comment in
+    flake.nix and nix/**.nix that names a file or dir in the repo. flake.nix's
+    `./crates` is the packages' source, which flake_check_packages and
+    flake_manifests model, and the readers in NIX_BUILT_ELSEWHERE are left
+    to their own job. So are the fuzz crates flake.nix leaves out of it."""
+    flake = root / "flake.nix"
+    left_out = set(_FLAKE_SRC_OUT.findall(flake.read_text())) if flake.is_file() else set()
+    reads = []
+    for f in [flake, *_walk(root / "nix", ".nix")]:
+        rel = f.relative_to(root).as_posix()
+        if not f.is_file() or rel in NIX_BUILT_ELSEWHERE:
+            continue
+        for line in f.read_text().splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            for lit in _NIX_PATH.findall(line.split(" #", 1)[0]):
+                target = os.path.normpath(os.path.join(os.path.dirname(rel), lit))
+                if (target in (".", "..", "crates") or target.startswith("../")
+                        or (rel == "flake.nix" and target in left_out)):
+                    continue
+                if (root / target).exists():
+                    reads.append((rel, target))
+    return reads
+
+
+# --- the lab: what its sources and tests read outside lab/ -------------------
+LAB_JOB = "lab"
+LAB_DIRS = ("lab/src", "lab/tests", "lab/scripts")
+_JS_SUFFIXES = (".ts", ".mts", ".vue", ".js", ".mjs", ".cjs")
+# A relative path in a JS/TS string: an import, a glob, `new URL(…,
+# import.meta.url)`, `resolve(__dirname, …)`; all resolve from the file's dir.
+_JS_RELATIVE = re.compile(r"""(["'\x60])((?:\.\./)+[^"'\x60\s]*)\1""")
+_JS_STRING = re.compile(r"""["'\x60]([^"'\x60\n]+)["'\x60]""")
+_PLACEHOLDER = re.compile(r"\$\{[^}]*\}")
+
+
+def _glob_regex(pattern):
+    """A vite/fast-glob pattern as a regex over repo paths: * stays inside
+    one segment, ** crosses them, {a,b} and [..] as in the shell. It names
+    files, as vite's globs do."""
+    out, i = "", 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif c == "*":
+            out, i = out + "[^/]*", i + 1
+        elif c == "{":
+            j = pattern.index("}", i)
+            out, i = out + "(?:" + "|".join(map(re.escape, pattern[i + 1:j].split(","))) + ")", j + 1
+        elif c == "[":
+            j = pattern.index("]", i)
+            out, i = out + pattern[i:j + 1], j + 1
+        else:
+            out, i = out + re.escape(c), i + 1
+    return re.compile(out)
+
+
+def _glob(root, pattern):
+    """Repo files the pattern names (a dir names every file under it)."""
+    static = re.split(r"[*{\[]", pattern, maxsplit=1)[0].rsplit("/", 1)[0]
+    top = root / static
+    if not re.search(r"[*{\[]", pattern):
+        return expand(root, Path(pattern)) if (root / pattern).exists() else []
+    if not top.is_dir():
+        return []
+    regex = _glob_regex(pattern)
+    return [rel for p in _walk(top) if regex.fullmatch(rel := p.relative_to(root).as_posix())]
+
+
+def lab_reads(root):
+    """({(lab file, repo path)}, [error]): every repo path outside lab/ a
+    lab source, test or script names with a relative string. A `${x}` part
+    is each string literal in the same file filled in for it when it is the
+    only one, else a wildcard; a computed path that names no file is an
+    error, so a reader this cannot see is never silently dropped."""
+    reads, errors = set(), []
+    for top in LAB_DIRS:
+        for f in _walk(root / top):
+            if not f.name.endswith(_JS_SUFFIXES):
+                continue
+            rel_f = f.relative_to(root).as_posix()
+            here = os.path.dirname(rel_f)
+            text = f.read_text(errors="replace")
+            strings = None
+            for m in _JS_RELATIVE.finditer(text):
+                lit = m.group(2)
+                # A subscript, examples[`../x/${dir}`], looks up a key in a
+                # map a glob filled; the glob is the read.
+                if m.start() and text[m.start() - 1] == "[":
+                    continue
+                pattern = os.path.normpath(os.path.join(here, _PLACEHOLDER.sub("*", lit)))
+                # The repo root is a base a later join extends (as in crate_reads).
+                if pattern.startswith(("..", "lab/")) or pattern in ("lab", "."):
+                    continue
+                parts = _PLACEHOLDER.split(lit)
+                found = set() if len(parts) == 2 else set(_glob(root, pattern))
+                if len(parts) == 2:
+                    strings = strings if strings is not None else set(_JS_STRING.findall(text))
+                    for s in strings:
+                        cand = os.path.normpath(os.path.join(here, parts[0] + s + parts[1]))
+                        if not cand.startswith("..") and (root / cand).is_file():
+                            found.add(cand)
+                if not found and _PLACEHOLDER.search(lit):
+                    errors.append(f"unread lab path: {rel_f} reads {lit!r}, which names no file "
+                                  "check-ci-filters.py can find; name the files it reads literally")
+                reads |= {(rel_f, p) for p in found}
+    return reads, errors
+
+
 # --- simulate the classify block --------------------------------------------
 # --- Cargo.lock ----------------------------------------------------------------
 # The classify step does not pass Cargo.lock to the case block: it swaps it
@@ -639,6 +800,22 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         primary = {p for p in pkgs if (name, p) not in exemptions}
         tested = job_packages(text, packages, tested_only=True) & primary
         table[name] = (gates, tested, closure(primary, graph, tested, dev))
+    # nix-check runs no cargo of its own, but `nix flake check` builds the
+    # packages flake.nix's checks name: their crates and dependencies.
+    flake = root / "flake.nix"
+    flake_text = flake.read_text() if flake.is_file() else ""
+    if NIX_JOB in all_jobs and flake_text:
+        built = flake_check_packages(flake_text)
+        if not built:
+            errors.append("no flake packages: found none in flake.nix's checks, so "
+                          "check-ci-filters.py cannot see what nix flake check builds")
+        for pkg in sorted(built - packages):
+            errors.append(f"unknown flake package: nix flake check builds {pkg!r}, which is no "
+                          "workspace crate; teach check-ci-filters.py what it reads")
+        cond = job_if(all_jobs[NIX_JOB]) or ""
+        gates = {outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond)
+                 if o in outputs}
+        table[NIX_JOB] = (gates, set(), closure(built & packages, graph))
     for name, pkg in sorted(exemptions):
         if pkg not in job_packages(all_jobs.get(name, ""), packages):
             errors.append(f"stale exemption: ({name}, {pkg}) is in FIXTURE_EXEMPTIONS but "
@@ -713,6 +890,16 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
                         probes.append((f"crates/{dirname}/Cargo.toml", name, why))
                     else:
                         probes += [(probe, name, why) for probe in expand(root, rel)]
+    if NIX_JOB in table:
+        probes += [(p, NIX_JOB, "crane's workspace-wide dependency build and cargo's workspace "
+                    "load read every manifest in the packages' source")
+                   for p in flake_manifests(root, flake_text)]
+        for src, target in nix_reads(root):
+            probes += [(p, NIX_JOB, f"{src} reads {target}") for p in expand(root, Path(target))]
+    if LAB_JOB in table:
+        reads, lab_errors = lab_reads(root)
+        errors += lab_errors
+        probes += [(p, LAB_JOB, f"{src} reads {p}") for src, p in sorted(reads)]
     got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
     errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
     if not has_lines(ci_yml, LOCK_RULE):

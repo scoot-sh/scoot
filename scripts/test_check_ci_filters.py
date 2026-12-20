@@ -90,14 +90,23 @@ CASES = {
     "crates/scootbg/src/cli.rs": {"scootbg", "look", "scoot"},
     "crates/scootbar/src/main.rs": {"scoot_goldens", "scootbar"},
     "crates/scoot-xdg/src/lib.rs": {"scoot_goldens", "scootbar", "scootlaunch", "scootgreet"},
-    "crates/scootlaunch/src/main.rs": {"scootlaunch"},
-    "crates/scootnotify/src/main.rs": {"scootnotify"},
+    "crates/scootlaunch/src/main.rs": {"scootlaunch", "nix_flake"},
+    "crates/scootnotify/src/main.rs": {"scootnotify", "nix_flake"},
     "crates/scootgreet/src/main.rs": {"scootgreet"},
     "crates/scootgreet/fuzz/fuzz_targets/frame.rs": {"scootgreet"},
     "scripts/check-scootgreet-unsafe": {"scootgreet"},
     "scripts/scootgreet-greetd-test": {"scootgreet"},
     "crates/scootlock/src/main.rs": {"scootlock"},
-    "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal"},
+    "crates/scoot-globalshortcuts-portal/src/main.rs": {"portal", "nix_flake"},
+    # the flake check builds no locker or greeter, but reads their manifests
+    "crates/scootlock/Cargo.toml": {"scootlock", "nix_flake"},
+    "crates/scootgreet/Cargo.toml": {"scootgreet", "nix_flake"},
+    # what the design lab's twins read of the crates
+    "crates/scootbar/src/config.rs": {"scoot_goldens", "scootbar", "scootnotify", "lab"},
+    "crates/scootlaunch/src/looks/paint.rs": {"scootlaunch", "nix_flake", "lab"},
+    "crates/scootnotify/src/look.rs": {"scootnotify", "nix_flake", "lab"},
+    "crates/scootgreet/src/screen/flow.rs": {"scootgreet", "lab"},
+    "crates/scootbg/src/aspect/cases.json": {"scootbg", "look", "lab"},
     "crates/scootbar/Cargo.toml": {"scoot_goldens", "scootbar"},
     "crates/scootui/Cargo.toml": {"scoot_goldens", "scootbar", "scootlaunch", "scootnotify",
                                   "scootgreet"},
@@ -123,8 +132,8 @@ CASES = {
     "docs/examples/afterglow/scoot.toml": {"scoot", "lab"},
     "docs/examples/afterglow/bar.toml": {"scoot", "lab"},
     "docs/examples/afterglow/foot.ini": {"scoot", "lab"},
-    "docs/examples/afterglow/launch.toml": {"lab", "docs_site"},
-    "docs/examples/afterglow/notify.toml": {"lab", "docs_site"},
+    "docs/examples/afterglow/launch.toml": {"lab", "docs_site", "nix_flake"},
+    "docs/examples/afterglow/notify.toml": {"lab", "docs_site", "nix_flake"},
     # the design lab, and what it reads (presets from looks/, their
     # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini,
     # launch.toml,notify.toml})
@@ -158,20 +167,23 @@ CASES = {
     "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "flake.lock": {"lab", "lab_gl"},
-    "docs/examples/afterglow/regreet.css": {"docs_site", "lab"},
+    "docs/examples/afterglow/regreet.css": {"docs_site", "lab", "nix_flake"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
-    "docs/examples/afterglow/helix/config.toml": {"lab"},
-    "docs/examples/afterglow/btop/btop.conf": {"lab"},
-    "docs/examples/afterglow/starship.toml": {"lab"},
+    "docs/examples/afterglow/helix/config.toml": {"lab", "nix_flake"},
+    "docs/examples/afterglow/btop/btop.conf": {"lab", "nix_flake"},
+    "docs/examples/afterglow/starship.toml": {"lab", "nix_flake"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "scootgreet", "portal", "look", "lab"},
-    "resources/scoot-session": {"session"},
+    "resources/scoot-session": {"session", "nix_flake"},
+    "resources/systemd/user/scoot.service": {"session", "nix_flake"},
+    "scripts/scoot-session-test.sh": {"session"},
+    "scripts/promo-nixos.sh": {"promo", "nix_flake"},
+    "nix/test-look-packs/empty/README.md": {"nix_flake"},
     # the feature matrix: the jobs that call it
     "scripts/clippy-features": {"scoot", "scootbar", "scootbg", "scootlaunch"},
     "scripts/test_clippy_features.py": set(),
     # CI's own checks: the always-run changes, repo-rules and pr-title jobs
-    # (and the lab, whose vitest reads the filter's tests)
-    "scripts/test_check_ci_filters.py": {"lab"},
+    "scripts/test_check_ci_filters.py": set(),
     "scripts/check-ci-filters.py": set(),
     "scripts/ci-lock-packages": set(),
     # what only the flake check reads
@@ -858,16 +870,108 @@ class WorkspaceLintTest(unittest.TestCase):
                                      capture_output=True, text=True, check=True).stdout.strip()
                 self.assertEqual(out, want)
 
+
+
+class NixCheckBuildsTest(unittest.TestCase):
+    """nix-check runs for every file `nix flake check` builds or reads: the
+    crates of the packages flake.nix's checks name, every manifest in the
+    packages' source, and what the Nix files name by path. One scratch tree
+    holds every plant, each failing on its own message."""
+
+    def test_the_checks_name_the_packages_the_check_derivations_build(self):
+        # Recorded from the derivations themselves: for each
+        # checks.x86_64-linux.<name>, `nix-store -qR <drvPath>` holds the
+        # drvPaths of these packages and of no other crate (mocu-cursor-theme,
+        # the one other package it holds, is no crate: its source is
+        # crates/scoot's, whose arms run nix-check).
+        self.assertEqual(cf.flake_check_packages((ROOT / "flake.nix").read_text()),
+                         {"scootbar", "scoot-look", "scootlaunch", "scootnotify",
+                          "scoot-globalshortcuts-portal"})
+
+    def test_each_file_it_builds_or_reads_needs_it(self):
+        body = jobs()["changes"]
+        planted = body
+        for crate, var in (("scootlaunch", "scootlaunch"), ("scootnotify", "scootnotify"),
+                           ("scoot-globalshortcuts-portal", "portal")):
+            arm = f"                crates/{crate}/*)\n                  {var}=true\n                  nix_flake=true ;;\n"
+            self.assertIn(arm, planted)
+            planted = planted.replace(arm, arm.replace("\n                  nix_flake=true", ""))
+        # The locker's manifest arm goes (its crate arm then catches it);
+        # the units' arm loses nix_flake (without the arm they would reach
+        # the catch-all, which runs everything).
+        for arm, new in (("                crates/scootlock/Cargo.toml)\n                  scootlock=true\n                  nix_flake=true ;;\n", ""),
+                         ("                resources/scoot-session | resources/systemd/*)\n                  session=true\n                  nix_flake=true ;;\n",
+                          "                resources/scoot-session | resources/systemd/*)\n                  session=true ;;\n")):
+            self.assertIn(arm, planted)
+            planted = planted.replace(arm, new)
+        errors = [e for e in new_errors(ci_yml=CI_YML.replace(body, planted)) if "job nix-check" in e]
+        for crate in ("scootlaunch", "scootnotify", "scoot-globalshortcuts-portal"):
+            with self.subTest(crate):
+                self.assertTrue(any(f"crates/{crate}/src/main.rs must run job nix-check" in e for e in errors), errors)
+        # The locker's manifest, and none of its code: no check builds it.
+        self.assertEqual([e for e in errors if "crates/scootlock/" in e],
+                         [e for e in errors if "crates/scootlock/Cargo.toml must run job nix-check" in e])
+        self.assertTrue(any("crates/scootlock/Cargo.toml" in e for e in errors), errors)
+        # A unit file the NixOS module reads.
+        self.assertTrue(any("resources/systemd/user/scoot.service must run job nix-check" in e
+                            and "nix/modules/nixos.nix reads" in e for e in errors), errors)
+
+    def test_a_package_a_check_names_counts_and_must_be_a_crate(self):
+        flake = (ROOT / "flake.nix").read_text()
+        lines = "".join(f"          {n} = self.packages.${{pkgs.stdenv.hostPlatform.system}}.{p};\n"
+                        for n, p in (("planted", "scootlock"), ("mocu", "mocu-cursor-theme")))
+        planted = flake.replace("          portal-modules = ", lines + "          portal-modules = ", 1)
+        self.assertNotEqual(planted, flake)
+        errors = new_errors(files={"flake.nix": planted})
+        self.assertTrue(any("crates/scootlock/src/main.rs must run job nix-check" in e for e in errors), errors)
+        self.assertTrue(any(e.startswith("unknown flake package") and "mocu-cursor-theme" in e for e in errors), errors)
+
+
+class LabReadsTest(unittest.TestCase):
+    """The lab job runs for every file outside lab/ that a lab source, test
+    or script names by a relative path."""
+
+    def test_each_relative_read_needs_the_lab(self):
+        body = jobs()["changes"]
+        old = "crates/scootbar/src/modules/minimap/layout/plan-fixture.json | crates/scootbar/src/config.rs |"
+        self.assertIn(old, body)
+        ci = CI_YML.replace(body, body.replace(old, "crates/scootbar/src/modules/minimap/layout/plan-fixture.json |"))
+        errors = new_errors(ci_yml=ci, files={
+            # a literal path
+            "lab/tests/planted-url.test.ts": 'new URL("../../crates/scootlock/src/main.rs", import.meta.url)\n',
+            # a helper's path, filled from the file's strings
+            "lab/tests/planted-helper.test.ts": 'const rust = (rel) => read(`../../crates/${rel}`)\nrust("scootlock/src/lib.rs")\n',
+            # a computed path this cannot fill
+            "lab/tests/planted-blind.test.ts": 'const rust = (rel) => read(`../../crates/${rel}`)\nrust(name)\n',
+            # a key into a map a glob filled: no read
+            "lab/tests/planted-key.test.ts": 'const rs = files[`../../crates/scootgreet/${rel}`]\n',
+        })
+        self.assertTrue(any("crates/scootbar/src/config.rs must run job lab" in e
+                            and "lab/tests/bar-generator.test.ts reads" in e for e in errors), errors)
+        self.assertTrue(any("crates/scootlock/src/main.rs must run job lab" in e
+                            and "planted-url.test.ts reads" in e for e in errors), errors)
+        self.assertTrue(any("crates/scootlock/src/lib.rs must run job lab" in e
+                            and "planted-helper.test.ts reads" in e for e in errors), errors)
+        self.assertTrue(any(e.startswith("unread lab path: lab/tests/planted-blind.test.ts") for e in errors), errors)
+        self.assertFalse([e for e in errors if "planted-key" in e], errors)
+
+    def test_a_glob_stays_inside_one_segment(self):
+        looks = cf._glob(ROOT, "looks/*/look.toml")
+        self.assertTrue(looks)
+        self.assertTrue(all(p.count("/") == 2 and p.endswith("/look.toml") for p in looks), looks)
+        self.assertEqual(cf._glob(ROOT, "crates/*"), [])
+
+
 class ScriptsReadByNoJobTest(unittest.TestCase):
     """The paths the classify step runs nothing for are read by no code a
     job builds or tests: a mention under lab/, site/, crates/, nix/ or vm/ must
     be a comment, or a reader listed here whose job the path runs."""
-    READERS = {"scripts/test_check_ci_filters.py": {"lab/tests/no-wallpaper-bake.test.ts": "lab"}}
+    READERS = {}
     COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
 
     def test_nothing_reads_them_but_the_listed_readers(self):
         arm = re.search(r"(?m)^\s+(scripts/check-ci-filters\.py \|[^)]*)\) ;;$", jobs()["changes"]).group(1)
-        paths = [p.strip() for p in arm.split("|")] + ["scripts/test_check_ci_filters.py", ".claude/"]
+        paths = [p.strip() for p in arm.split("|")] + [".claude/"]
         for path in paths:
             name = path.rstrip("/").rsplit("/", 1)[-1]
             hits = {}
