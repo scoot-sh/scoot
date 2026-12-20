@@ -32,8 +32,15 @@ side so a run costs the longest job, not the sum:
   min. Only the `scootbar` leg saves. The `scootui` leg skips the
   `locked-secret`, `wayland`, `test-support` and `control` alone runs:
   each runs only tests another run there covers on the same compiled code,
-  and `ScootuiCoveredLegsTest` checks the premises. On main it first compiles the
-  `scootui` leg's sets with `--no-run`, so the saved line holds them too.
+  and `ScootuiCoveredLegsTest` checks the premises: the extra features
+  gate only whole modules (and blur's one const), and nothing in the crate,
+  its tests or its examples is under a negated feature. The covering runs
+  do turn on more of some dependencies' features (rustix's `event` and
+  `net`, and the keyboard's `xkbcommon` brings `libc` with `default` and
+  `std`, which the skipped runs do not build at all). Cargo features only
+  add, so that adds items and changes none the skipped runs' tests use. On
+  main it first compiles the `scootui` leg's sets with `--no-run`, so the
+  saved line holds them too.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`

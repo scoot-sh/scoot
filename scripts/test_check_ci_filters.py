@@ -1010,11 +1010,20 @@ class ScootuiCoveredLegsTest(unittest.TestCase):
                "wayland": ("--no-default-features", {"wayland"}),
                "test-support": ("keyboard,test-support", {"keyboard"}),
                "control": ("frost", {"frost"})}
-    SRC = ROOT / "crates" / "scootui" / "src"
+    CRATE = ROOT / "crates" / "scootui"
+    # Where an extra feature may appear, each gating a whole item that no
+    # test of the skipped run reaches: lib.rs's out-of-line module
+    # declarations, blur.rs's one const (blur itself is built only with
+    # frost or auth-screen), and the keyboard test file's crate-level cfg
+    # (it is empty without both keyboard and test-support).
+    LIB_MOD = re.compile(r"(pub )?mod [a-z_]+;")
+    ALLOWED = (("src/blur.rs", '#[cfg(feature = "frost")]', "pub const MAX_RADIUS: u32 = 128;"),
+               ("tests/keyboard.rs", '#![cfg(all(feature = "keyboard", feature = "test-support"))]', None))
+    LOOP = 'cargo nextest run -p scootui --no-default-features --features "$feature" "${run[@]}"'
 
     def features(self):
         import tomllib
-        return tomllib.loads((ROOT / "crates/scootui/Cargo.toml").read_text())["features"]
+        return tomllib.loads((self.CRATE / "Cargo.toml").read_text())["features"]
 
     def closure(self, names):
         features, seen, todo = self.features(), set(), list(names)
@@ -1025,24 +1034,41 @@ class ScootuiCoveredLegsTest(unittest.TestCase):
                 todo.extend(features[name])
         return seen
 
+    def loop_body(self):
+        m = re.search(r"(?ms)^(\s+)for feature in \$SCOOTUI_FEATURES; do\n(.*?)^\1done$", jobs()["scootbar-test"])
+        self.assertIsNotNone(m, "no scootui feature loop")
+        return m.group(2)
+
     def test_the_skipped_runs_are_the_covered_ones(self):
-        step = jobs()["scootbar-test"]
-        m = re.search(r"(?m)^\s+([\w|-]+)\)\n\s+echo \"--- scootui \$feature alone: covered", step)
+        body = self.loop_body()
+        m = re.search(r"(?m)^\s+([\w|-]+)\)\n\s+echo \"--- scootui \$feature alone: covered[^\n]*\n\s+continue ;;\n", body)
         self.assertIsNotNone(m, "the scootui loop has no covered-run case")
         self.assertEqual(set(m.group(1).split("|")), set(self.COVERED))
+        # That case is the loop's only way past a feature.
+        code = "\n".join(l for l in body.splitlines() if not l.strip().startswith("#"))
+        self.assertEqual(len(re.findall(r"\b(continue|break|exit|return)\b", code)), 1, body)
 
     def test_each_covering_run_still_runs(self):
         step = jobs()["scootbar-test"]
-        names = set(self.features())
+        body = self.loop_body()
+        # The loop's run is the whole crate under one feature: no filter.
+        runs = [l.strip() for l in body.splitlines() if "cargo nextest" in l]
+        self.assertEqual(runs, [self.LOOP])
+        # The loop takes every feature but default (clippy-features --names).
+        self.assertRegex(step, r"(?m)^\s+features=\$\(scripts/clippy-features --names scootui\)$")
+        self.assertRegex(step, r'(?m)^\s+echo "SCOOTUI_FEATURES=\$features" >>"\$GITHUB_ENV"$')
+        loop_features = set(self.features()) - {"default"}
         for alone, (cover, _) in self.COVERED.items():
             with self.subTest(alone=alone):
                 if cover.startswith("--"):
-                    self.assertIn("cargo nextest run -p scootui --no-default-features \"", step)
+                    line = 'cargo nextest run -p scootui --no-default-features "${run[@]}"'
                 elif "," in cover:
-                    self.assertIn(f"--features {cover} ", step)
+                    line = f'cargo nextest run -p scootui --no-default-features --features {cover} "${{run[@]}}"'
                 else:
-                    self.assertIn(cover, names)
+                    self.assertIn(cover, loop_features)
                     self.assertNotIn(cover, self.COVERED)
+                    continue
+                self.assertTrue(re.search(rf"(?m)^\s+{re.escape(line)}$", step), f"no run: {line}")
 
     def test_each_covering_run_is_the_skipped_one_plus_the_extras(self):
         for alone, (cover, extras) in self.COVERED.items():
@@ -1055,26 +1081,45 @@ class ScootuiCoveredLegsTest(unittest.TestCase):
                     self.assertLessEqual(mine, theirs)
                     self.assertEqual(theirs - mine, extras)
 
+    @staticmethod
+    def cfgs(text):
+        """Each #[cfg], #![cfg], #[cfg_attr] and cfg!() in text, however it
+        is spread over lines: (offset, the attribute or call, its predicate)."""
+        for m in re.finditer(r"#!?\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\(", text):
+            depth, i = 1, m.end()
+            while depth and i < len(text):
+                depth += {"(": 1, ")": -1}.get(text[i], 0)
+                i += 1
+            end = text.find("]", i) + 1 if m.group(0).startswith("#") else i
+            yield m.start(), text[m.start():end], text[m.end():i - 1]
+
     def test_the_extra_features_gate_only_whole_items(self):
-        # No cfg on them inside shared code, no cfg!() on them, and no
-        # cfg(not(feature)) anywhere: then a test the skipped run would run
+        # An extra feature only on whole items no test of the skipped run
+        # reaches, and no negated feature anywhere in the crate (not(feature),
+        # not(any(..)), not(all(..))): then a test the skipped run would run
         # compiles to the same code in the covering run.
         extras = set().union(*(e for _, e in self.COVERED.values()))
         names = "|".join(re.escape(n) for n in sorted(extras))
         bad = []
-        for path in sorted(self.SRC.rglob("*.rs")):
-            lines = path.read_text().splitlines()
-            for i, line in enumerate(lines):
+        for path in sorted(self.CRATE.rglob("*.rs")):
+            rel = path.relative_to(self.CRATE).as_posix()
+            text = path.read_text()
+            for start, whole, pred in self.cfgs(text):
+                where = f"{rel}:{text.count(chr(10), 0, start) + 1}: {' '.join(whole.split())}"
                 # A lint-only cfg_attr (allow/expect) changes no code.
-                lint_only = re.match(r"\s*#!?\[cfg_attr\(.*,\s*(allow|expect)\(", line)
-                if "not(feature" in line.replace(" ", "") and not lint_only:
-                    bad.append(f"{path}:{i + 1}: {line.strip()}")
-                if not re.search(rf'feature\s*=\s*"({names})"', line):
+                lint_only = re.fullmatch(r"#!?\[\s*cfg_attr\s*\(.*,\s*(allow|expect)\s*\([^()]*\)\s*\)\s*\]", whole, re.S)
+                flat = re.sub(r"\s+", "", pred)
+                if "not(" in flat and "feature" in flat and not lint_only:
+                    bad.append(where)
+                if not re.search(rf'feature\s*=\s*"({names})"', pred):
                     continue
-                item = lines[i + 1].strip() if i + 1 < len(lines) else ""
-                if not (re.match(r"#\[cfg\(", line.strip()) and line == line.lstrip()
-                        and re.match(r"(pub(\(crate\))? )?(mod|const) ", item)):
-                    bad.append(f"{path}:{i + 1}: {line.strip()}")
+                at_col0 = start == 0 or text[start - 1] == "\n"
+                item = text[start + len(whole):].lstrip("\n").split("\n", 1)[0]
+                if at_col0 and rel == "src/lib.rs" and whole.startswith("#[cfg(") and self.LIB_MOD.fullmatch(item):
+                    continue
+                if at_col0 and any(rel == f and whole == a and i in (None, item) for f, a, i in self.ALLOWED):
+                    continue
+                bad.append(where)
         self.assertEqual(bad, [])
 
 
