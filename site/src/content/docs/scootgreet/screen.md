@@ -9,9 +9,50 @@ a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
 that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
-On NixOS, a module sets it up: see [On NixOS](#on-nixos). Elsewhere it is
-not packaged yet, so you set it up by hand. You pick who logs in and which
-session starts on the screen, as [Who it offers](#who-it-offers) says.
+On NixOS, a module sets it up: see [On NixOS](#on-nixos). Elsewhere, install
+the `scootgreet` package ([From a package](#from-a-package)) or set it up by
+hand. You pick who logs in and which session starts on the screen, as
+[Who it offers](#who-it-offers) says.
+
+It has no screen reader support. If you need one to log in, keep ReGreet
+or your current login screen; see
+[Which login screen](../desktop/login.md#which-login-screen).
+
+## From a package
+
+The deb, rpm and Arch recipes in `packaging/` build a `scootgreet` package
+(no repository publishes it yet). It pulls in greetd and cage and installs:
+
+| File | What it is |
+|---|---|
+| `/usr/bin/scootgreet` | the login screen and `scootgreet login` |
+| `/usr/bin/scootgreet-greeter` | greetd's command: the screen under cage, then the text login if it fails |
+| `/usr/bin/scootgreet-fallback` | the text login, greetd's `agreety`; it starts `/usr/bin/scoot-session` |
+| `/usr/lib/tmpfiles.d/scootgreet.conf` | creates `/var/lib/scootgreet` for greetd's greeter user |
+| `greetd-config.toml.example` in the package's docs | greetd's config with the greeter script as its command |
+
+The package never edits greetd's config, so installing it changes nothing
+until you pick it. Make sure of a way back in first, as in
+[Set it up](#set-it-up), then copy the example over
+`/etc/greetd/config.toml`, keeping the old one, and restart greetd:
+
+```sh
+sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.old
+sudo cp /usr/share/doc/scootgreet/greetd-config.toml.example /etc/greetd/config.toml
+sudo systemctl restart greetd
+```
+
+On openSUSE the example is under `/usr/share/doc/packages/scootgreet/`.
+The example names your distribution's greeter user (`_greetd` on Debian
+and Ubuntu, `greetd` on Fedora, `greeter` on Arch) and `vt = 1`; keep the
+`vt` your old config had. To undo it, put the old file back and restart
+greetd.
+
+The text login starts `/usr/bin/scoot-session`, written into
+`scootgreet-fallback` when the package was built: the text login runs when
+everything else has failed, so it reads no config. To start something
+else, rebuild the package with another `--session` for
+`packaging/scootgreet/fill-scripts`, or set it up by hand as below.
 
 ## Set it up
 

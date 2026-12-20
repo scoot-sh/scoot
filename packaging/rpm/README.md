@@ -14,9 +14,23 @@ tag, no release in CI or out of it.
 | `scootlaunch.spec` | `scootlaunch` | `v$Version` | the same |
 | `scootnotify.spec` | `scootnotify` | `v$Version` | the same |
 | `scoot-globalshortcuts-portal.spec` | `scoot-globalshortcuts-portal` | `v$Version` | the same |
+| `scootgreet.spec` | `scootgreet` | `v$Version` | the same |
+
+`scootgreet` installs the binary, the two scripts greetd runs
+(`scootgreet-greeter` and `scootgreet-fallback` in `%{_bindir}`, mode
+`0755`, filled in by `packaging/scootgreet/fill-scripts`; the text login
+starts `/usr/bin/scoot-session`), `scootgreet.conf` in `%{_tmpfilesdir}`
+(`/var/lib/scootgreet` for greetd's greeter user, created in `%post`) and a
+`greetd-config.toml.example` under `%doc`. It requires `greetd` and
+`cage`, programs it runs. Fedora 44's greetd 0.10.3 names its greeter
+user `greetd` and ships `/usr/bin/agreety` (its sysusers.d entry and file
+list, 2026-12-20). openSUSE's were not probed (`greetd` did not resolve
+in a Tumbleweed container then): the spec assumes `greeter` and
+`/usr/bin/agreety`, and rpm.yml's openSUSE job fails by name if either is
+wrong.
 
 One tag releases every binary at the repository's one version
-(docs/versioning.md), so all six specs carry the same `Version` and
+(docs/versioning.md), so all seven specs carry the same `Version` and
 the same release tarball. There is no `scootctl` package: it is the
 client library inside the `scoot` binary (`scoot msg`). `scoot` requires exactly `scootbg=$Version-$Release`:
 the coupled pair installs at one version, and the bar, the launcher

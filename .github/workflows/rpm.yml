@@ -2,7 +2,7 @@
 # scootlaunch and scootnotify (https://linear.app/yackey-labs/issue/YAC-825).
 #
 # WHAT IT DOES: stages the vendored-sources tarball with
-# scripts/vendor-release.sh, builds all five specs under `packaging/rpm/`
+# scripts/vendor-release.sh, builds every spec under `packaging/rpm/`
 # with `rpmbuild -ba` in a Fedora 43 and an openSUSE Tumbleweed container,
 # lints each spec and each built RPM with `rpmlint`, installs the set,
 # and runs `scoot --version`, the bar's `--check` on its shipped example,
@@ -107,7 +107,7 @@ jobs:
           import re, subprocess
           crate_ver = subprocess.run(["scripts/workspace-version"], check=True,
                                      capture_output=True, text=True).stdout.strip()
-          for spec in ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal"):
+          for spec in ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal", "scootgreet"):
               text = open(f"packaging/rpm/{spec}.spec").read()
               spec_ver = re.search(r'^Version:\s+(.*)$', text, re.M).group(1).strip()
               status = "ok" if spec_ver == crate_ver else "MISMATCH"
@@ -120,9 +120,9 @@ jobs:
             "$GITHUB_WORKSPACE/rpmbuild/SOURCES/scoot-$ver-vendored.tar.gz"
           ls -l "$GITHUB_WORKSPACE/rpmbuild/SOURCES"
 
-      - name: rpmbuild all five specs
+      - name: rpmbuild every spec
         run: |
-          for s in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal; do
+          for s in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet; do
             rpmbuild -ba --define "_topdir $GITHUB_WORKSPACE/rpmbuild" "packaging/rpm/$s.spec"
           done
           find "$GITHUB_WORKSPACE/rpmbuild/RPMS" "$GITHUB_WORKSPACE/rpmbuild/SRPMS" -name '*.rpm' | sort
@@ -150,6 +150,23 @@ jobs:
           grep -q '^ExecStart=/usr/bin/scoot --tty$' "$tmp/usr/lib/systemd/user/scoot.service" \
             || { echo "::error title=scoot.service ExecStart is wrong::expected 'ExecStart=/usr/bin/scoot --tty'."; cat "$tmp/usr/lib/systemd/user/scoot.service"; exit 1; }
           echo "ok: the scoot RPM ships the session units with ExecStart=/usr/bin/scoot --tty"
+
+      # The greeter's own test: both scripts at mode 0755 and filled in
+      # for Fedora (greetd, /usr/bin/agreety, the scoot session), the
+      # tmpfiles.d entry and the greetd example, exactly what
+      # packaging/scootgreet/fill-scripts writes.
+      - name: scootgreet's files in the scootgreet RPM
+        run: |
+          rpm=$(echo "$GITHUB_WORKSPACE"/rpmbuild/RPMS/*/scootgreet-0*.rpm)
+          echo "--- $rpm"
+          rpm -qlvp "$rpm"
+          root=$(mktemp -d)
+          (cd "$root" && rpm2cpio "$rpm" | cpio -idm 2>/dev/null)
+          sh packaging/scootgreet/check-installed --root "$root" \
+            --agreety /usr/bin/agreety --greeter-user greetd \
+            --session /usr/bin/scoot-session
+          rpm -qp --scripts "$rpm" | grep -q 'systemd-tmpfiles --create' \
+            || { echo "::error title=scootgreet RPM makes no /var/lib/scootgreet::its %post runs no systemd-tmpfiles --create."; exit 1; }
 
       - name: rpmlint the built RPMs
         run: |
@@ -182,6 +199,8 @@ jobs:
           # The fedora container image sets `tsflags=nodocs`, which would
           # skip the example configs this step checks: clear it, so the
           # installed files are the whole package.
+          # systemd first, so scootgreet's %post finds systemd-tmpfiles.
+          dnf install -y systemd
           dnf install -y --setopt=tsflags= "$GITHUB_WORKSPACE"/rpmbuild/RPMS/*/*.rpm
           scoot --version
           scootbg --version
@@ -189,6 +208,12 @@ jobs:
           scootlaunch --version
           scootnotify --version
           scoot-globalshortcuts-portal --version
+          scootgreet --version
+          # The greeter's state directory, the greeter user's alone, and
+          # what the scripts run.
+          test "$(stat -c %U:%G:%a /var/lib/scootgreet)" = greetd:greetd:700
+          test -x /usr/bin/agreety
+          test -x /usr/bin/cage
           scootbar daemon --check --config /usr/share/doc/scootbar/bar.toml.example
           scootlaunch --check
           dbus-run-session -- scootnotify daemon --check --config /usr/share/doc/scootnotify/notify.toml.example
@@ -299,7 +324,7 @@ jobs:
           import re, subprocess
           crate_ver = subprocess.run(["scripts/workspace-version"], check=True,
                                      capture_output=True, text=True).stdout.strip()
-          for spec in ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal"):
+          for spec in ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal", "scootgreet"):
               text = open(f"packaging/rpm/{spec}.spec").read()
               spec_ver = re.search(r'^Version:\s+(.*)$', text, re.M).group(1).strip()
               status = "ok" if spec_ver == crate_ver else "MISMATCH"
@@ -312,8 +337,8 @@ jobs:
           ls -l "$GITHUB_WORKSPACE/rpmbuild/SOURCES"
           echo '::endgroup::'
 
-          echo '::group::rpmbuild all five specs'
-          for s in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal; do
+          echo '::group::rpmbuild every spec'
+          for s in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet; do
             rpmbuild -ba --define "_topdir $GITHUB_WORKSPACE/rpmbuild" "packaging/rpm/$s.spec"
           done
           find "$GITHUB_WORKSPACE/rpmbuild/RPMS" "$GITHUB_WORKSPACE/rpmbuild/SRPMS" -name '*.rpm' | sort
@@ -362,6 +387,11 @@ jobs:
           zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm \
             "$GITHUB_WORKSPACE"/rpmbuild/RPMS/*/*.rpm
           scoot --version
+          scootgreet --version
+          # Not probed when the spec was written: the greeter user and
+          # agreety path scootgreet.spec assumes for openSUSE.
+          getent passwd greeter || { echo "::error title=openSUSE greetd has no greeter user::fix greeter_user in scootgreet.spec."; exit 1; }
+          test -x /usr/bin/agreety || { echo "::error title=openSUSE agreety is not /usr/bin/agreety::fix agreety in scootgreet.spec."; exit 1; }
           scootbg --version
           scootbar --version
           scootlaunch --version

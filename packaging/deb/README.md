@@ -1,6 +1,6 @@
 # Debian and Ubuntu packages
 
-Five `.deb`s, one per shipped binary, built with cargo from the
+One `.deb` per shipped binary, built with cargo from the
 vendored sources and staged with `dpkg-deb`. Nothing
 here is published anywhere: no repository upload, no tag, no release
 in CI or out of it. The signed apt repository is designed below and
@@ -15,6 +15,7 @@ step.
 | `scootlaunch` | tag `v$ver` | the same |
 | `scootnotify` | tag `v$ver` | the same |
 | `scoot-globalshortcuts-portal` | tag `v$ver` | the same |
+| `scootgreet` | tag `v$ver` | the same |
 
 One tag releases every binary at the repository's one version
 (docs/versioning.md), and `deb-meta.py` reads it from the root
@@ -130,6 +131,19 @@ asserted in CI, so one build runs on trixie, noble and newer.
   licenses, inventory,
   notice, a changelog, and a starting `notify.toml.example`
   (proven valid: `scootnotify daemon --check` prints `valid`).
+- `scootgreet`: `/usr/bin/scootgreet`, the two scripts greetd runs
+  (`/usr/bin/scootgreet-greeter` and `/usr/bin/scootgreet-fallback`, mode
+  `0755`, filled in by `packaging/scootgreet/fill-scripts` with Debian's
+  greeter user `_greetd` and `/usr/sbin/agreety`; the text login starts
+  `/usr/bin/scoot-session`), `/usr/lib/tmpfiles.d/scootgreet.conf`
+  (`/var/lib/scootgreet`, mode `0700`, owned by `_greetd`, created at
+  once by the package's `postinst` when `systemd-tmpfiles` is there), a
+  `greetd-config.toml.example`, licenses, inventory, notice and a
+  changelog. `Depends` adds `greetd` and `cage` to what shlibdeps derives
+  (`libxkbcommon0` past the C library, as the launcher): programs it
+  runs, not libraries it links. It never edits `/etc/greetd/config.toml`.
+  Debian 12 ships greetd 0.9.0 and cage 0.1.4, Debian 13 greetd 0.10.3
+  and cage 0.2.0 (`apt-cache policy`, 2026-12-20).
 - `scoot-globalshortcuts-portal`: `/usr/bin/scoot-globalshortcuts-portal`,
   the `scoot-globalshortcuts-portal.service` user unit (`Type=dbus`
   with the bus name plus `RestartPreventExitStatus=3`, the same policy

@@ -1,8 +1,9 @@
-# scoot deb packages: the five .debs for scoot, scootbg, scootbar,
-# scootlaunch and scootnotify (https://linear.app/yackey-labs/issue/YAC-589).
+# scoot deb packages: the .debs for scoot, scootbg, scootbar,
+# scootlaunch, scootnotify, scoot-globalshortcuts-portal and scootgreet
+# (https://linear.app/yackey-labs/issue/YAC-589).
 #
 # WHAT IT DOES: stages the vendored tree (`scripts/vendor-release.sh`,
-# the same entry point the release job uses), builds all five .debs
+# the same entry point the release job uses), builds every .deb
 # with `packaging/deb/build-deb.sh` --release --locked --offline inside
 # a `debian:bookworm-slim` container with the pinned rustup toolchain
 # (the distro toolchain predates the workspace floor; the README says
@@ -154,7 +155,7 @@ jobs:
               capture_output=True, text=True, check=True,
           ).stdout
           got = dict(line.split() for line in out.splitlines())
-          assert set(got) == {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal"}, got
+          assert set(got) == {"scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal", "scootgreet"}, got
           assert len(set(got.values())) == 1, f"version skew in staged tree: {got}"
           print(f"staged tree: every package at {got['scoot']}")
           EOF
@@ -248,6 +249,26 @@ jobs:
             || { echo "::error title=scoot.service ExecStart is wrong::expected 'ExecStart=/usr/bin/scoot --tty'."; cat "$tmp/usr/lib/systemd/user/scoot.service"; exit 1; }
           echo "ok: the scoot .deb ships the session units with ExecStart=/usr/bin/scoot --tty"
 
+      # The greeter's own test: both scripts at mode 0755 and filled in
+      # for Debian (_greetd, /usr/sbin/agreety, the scoot session), the
+      # tmpfiles.d entry and the greetd example, exactly what
+      # packaging/scootgreet/fill-scripts writes. A script left out or
+      # not executable would leave greetd with no login at all.
+      - name: scootgreet's files in the scootgreet .deb
+        env:
+          DEBS: ${{ runner.temp }}/debs
+        run: |
+          deb=$(echo "$DEBS"/scootgreet_*.deb)
+          echo "--- $deb"
+          dpkg-deb --contents "$deb" | grep -E 'scootgreet|tmpfiles|greetd'
+          root=$(mktemp -d)
+          dpkg-deb --extract "$deb" "$root"
+          sh packaging/scootgreet/check-installed --root "$root" \
+            --agreety /usr/sbin/agreety --greeter-user _greetd \
+            --session /usr/bin/scoot-session
+          dpkg-deb --ctrl-tarfile "$deb" | tar -t | grep -qx './postinst' \
+            || { echo "::error title=scootgreet .deb has no postinst::/var/lib/scootgreet would wait for the next boot."; exit 1; }
+
       # DesktopNames is the session's XDG_CURRENT_DESKTOP name: sway
       # ships it in its own session entry and the Nix-built entry
       # carries it too, so the deb login behaves the same. The
@@ -310,13 +331,22 @@ jobs:
             # proof restores stock dpkg behavior first.
             rm -f /etc/dpkg/dpkg.cfg.d/docker /etc/dpkg/dpkg.cfg.d/excludes
             apt-get update -qq
-            apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal
+            # systemd first, so scootgreet's postinst finds
+            # systemd-tmpfiles and makes /var/lib/scootgreet at once.
+            apt-get install -y -qq systemd
+            apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet
             scoot --version
             scootbg --version
             scootbar --version
             scootlaunch --version
             scootnotify --version
             scoot-globalshortcuts-portal --version
+            scootgreet --version
+            # The greeter's state directory, the greeter user's alone, and
+            # greetd's own agreety where the text login runs it.
+            test "$(stat -c %U:%G:%a /var/lib/scootgreet)" = _greetd:_greetd:700
+            test -x /usr/sbin/agreety
+            test -x /usr/bin/cage
             # Fonts before --check: the example names no --font, so the
             # bar probes the usual paths (DejaVu first) and --check
             # refuses without one. procps too: the smoke test finds its
@@ -368,7 +398,7 @@ jobs:
             # record.
             n=0
             until [ $n -ge 3 ]; do
-              if apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal fonts-dejavu-core dbus libglib2.0-bin; then break; fi
+              if apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet fonts-dejavu-core dbus libglib2.0-bin; then break; fi
               n=$((n + 1))
               sleep 10
             done
@@ -379,6 +409,7 @@ jobs:
             scootlaunch --version
             scootnotify --version
             scoot-globalshortcuts-portal --version
+            scootgreet --version
             # The font the bar check needs (same requirement as the
             # bookworm check above), plus the session bus the
             # notification daemon check runs under there too.

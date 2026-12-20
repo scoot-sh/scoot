@@ -1,0 +1,55 @@
+# scootgreet: the login screen for greetd, with its text login behind it
+# (release build).
+#
+# Built from the same release tag as every package here (`v$pkgver`):
+# one tag, one version for every binary (docs/versioning.md). The screen
+# links libxkbcommon for its keyboard, like scootlaunch. greetd,
+# greetd-agreety and cage are programs it runs, not libraries it links:
+# greetd runs the two scripts, agreety is the text login, and the greeter
+# script runs the screen under cage. Nothing here edits greetd's config:
+# picking scootgreet stays the admin's step (the example under
+# /usr/share/doc/scootgreet).
+#
+# No tag is cut yet, so `sha256sums` is SKIP until the first release;
+# `updpkgsums` fills it then (see packaging/arch/README.md). CI builds
+# this exact file against a same-layout tarball of HEAD.
+
+pkgname=scootgreet
+pkgver=0.8.1
+pkgrel=1
+pkgdesc='Login screen for greetd, with a text login behind it'
+arch=('x86_64' 'aarch64')
+url='https://github.com/scoot-sh/scoot'
+license=('MIT')
+depends=('cage' 'glibc' 'greetd' 'greetd-agreety' 'libgcc' 'libxkbcommon' 'sh')
+makedepends=('cargo' 'cargo-deny' 'git' 'wayland' 'wayland-protocols')
+optdepends=('ttf-dejavu: sans font the screen finds on its own')
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/scoot-sh/scoot/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "scoot-$pkgver"
+  cargo build --release --locked -p scootgreet
+  cargo deny list > THIRD-PARTY-LICENSES
+  # The two scripts greetd runs, the tmpfiles.d entry and the greetd
+  # config example, filled in for Arch: greetd's greeter user is
+  # `greeter` (greetd's sysusers.d entry) and agreety is /usr/bin/agreety
+  # (greetd-agreety). The text login starts the scoot session.
+  sh packaging/scootgreet/fill-scripts --out "$srcdir/greetd-files" \
+    --agreety /usr/bin/agreety --greeter-user greeter \
+    --session /usr/bin/scoot-session
+}
+
+package() {
+  cd "scoot-$pkgver"
+  install -Dm755 "${CARGO_TARGET_DIR:-target}/release/scootgreet" "$pkgdir/usr/bin/scootgreet"
+  install -Dm755 "$srcdir/greetd-files/scootgreet-greeter" "$pkgdir/usr/bin/scootgreet-greeter"
+  install -Dm755 "$srcdir/greetd-files/scootgreet-fallback" "$pkgdir/usr/bin/scootgreet-fallback"
+  # pacman's systemd-tmpfiles hook makes /var/lib/scootgreet on install.
+  install -Dm644 "$srcdir/greetd-files/scootgreet.conf" "$pkgdir/usr/lib/tmpfiles.d/scootgreet.conf"
+  install -Dm644 "$srcdir/greetd-files/greetd-config.toml.example" "$pkgdir/usr/share/doc/scootgreet/greetd-config.toml.example"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  install -Dm644 THIRD-PARTY-LICENSES "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES"
+}

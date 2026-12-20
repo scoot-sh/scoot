@@ -77,6 +77,17 @@ Debian, Ubuntu and openSUSE; `libxkbcommon` on Fedora and Arch), plus
 `libm.so.6` from the C library. The loader needs it even for the
 headless commands (`--list`, `--query`, `--run-id`).
 
+`scootgreet` links the same keyboard library and `libm.so.6`. It also
+runs programs it does not link: greetd (whose `agreety` is its text
+login) and cage, so a package depends on both by name. Its two scripts,
+`scootgreet-greeter` and `scootgreet-fallback`, are templates in
+`crates/scootgreet/scripts`: fill them in with
+`packaging/scootgreet/fill-scripts`, which takes your distribution's
+`agreety` path and greetd's greeter user and also writes the
+`tmpfiles.d` entry for `/var/lib/scootgreet` and a greetd config
+example. `packaging/scootgreet/check-installed` checks a built package
+holds all four, the scripts at mode `0755`.
+
 `scootbar`, `scootbg`, `scootnotify` and
 `scoot-globalshortcuts-portal` link nothing past the C library. A font
 is a suggestion, never a dependency: without one, scootnotify still

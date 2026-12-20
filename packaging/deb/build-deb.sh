@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-deb.sh: build the five scoot .debs from a source tree.
+# build-deb.sh: build the scoot .debs from a source tree.
 #
 # Usage: packaging/deb/build-deb.sh --source DIR --out DIR [--revision N]
 #                                   [--upstream-suffix +git<YYYYMMDD>.<commit>]
@@ -94,7 +94,7 @@ mkdir -p "$OUT" "$STAGE_ROOT"
 # source tree's own target/ otherwise.
 BINDIR="${CARGO_TARGET_DIR:-$SOURCE/target}/release"
 
-for pkg in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal; do
+for pkg in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet; do
     echo "--- $pkg: cargo build --release --locked --offline -p $pkg"
     (cd "$SOURCE" && cargo build --release --locked --offline -p "$pkg")
 
@@ -136,6 +136,34 @@ for pkg in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-
             install -Dm644 "$HERE/scoot-globalshortcuts-portal.service" "$STAGE/usr/lib/systemd/user/scoot-globalshortcuts-portal.service"
             install -Dm644 "$HERE/org.freedesktop.impl.portal.desktop.scoot.service" "$STAGE/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.scoot.service"
             install -Dm644 "$HERE/scoot-globalshortcuts-portal.portal" "$STAGE/usr/share/xdg-desktop-portal/portals/scoot.portal"
+            ;;
+        scootgreet)
+            # The two scripts greetd runs, the tmpfiles.d entry and the
+            # greetd config example, filled in for Debian: greetd's
+            # greeter user is _greetd and agreety is /usr/sbin/agreety
+            # (greetd's own package, bookworm and trixie alike). The text
+            # login starts the scoot session. Nothing touches greetd's
+            # config: picking scootgreet is the admin's step.
+            sh "$HERE/../scootgreet/fill-scripts" --out "$OUT/scootgreet-files" \
+                --templates "$SOURCE/crates/scootgreet/scripts" \
+                --agreety /usr/sbin/agreety --greeter-user _greetd \
+                --session /usr/bin/scoot-session
+            install -m755 "$OUT/scootgreet-files/scootgreet-greeter" "$STAGE/usr/bin/scootgreet-greeter"
+            install -m755 "$OUT/scootgreet-files/scootgreet-fallback" "$STAGE/usr/bin/scootgreet-fallback"
+            install -Dm644 "$OUT/scootgreet-files/scootgreet.conf" "$STAGE/usr/lib/tmpfiles.d/scootgreet.conf"
+            install -m644 "$OUT/scootgreet-files/greetd-config.toml.example" "$STAGE/usr/share/doc/scootgreet/greetd-config.toml.example"
+            rm -rf "$OUT/scootgreet-files"
+            # /var/lib/scootgreet now, not at the next boot: what
+            # dh_installtmpfiles would write (greetd, a dependency, has
+            # made _greetd by the time this runs).
+            cat >"$STAGE/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && command -v systemd-tmpfiles >/dev/null 2>&1; then
+    systemd-tmpfiles --create scootgreet.conf || true
+fi
+POSTINST
+            chmod 755 "$STAGE/DEBIAN/postinst"
             ;;
     esac
 
