@@ -478,3 +478,39 @@ fn with_no_room_for_the_row_its_buttons_and_the_chip_leave_the_focus_chain() {
     keys(&mut power, &[Next], 0);
     assert_eq!(power.control.picker_focus(), Some(PickerKind::Sessions));
 }
+
+#[test]
+fn losing_the_rows_room_with_a_confirm_open_closes_it_runs_nothing_and_focuses_the_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let ran_arg = ran.to_str().unwrap();
+    let run = ["/bin/sh", "-c", "echo ran > \"$0\"", ran_arg];
+    let commands = Commands::default()
+        .with(PowerAction::Suspend, &run)
+        .with(PowerAction::Restart, &run)
+        .with(PowerAction::ShutDown, &run);
+    let mut power = power_on(&dir.path().join("no-bus"), commands);
+    for (lost, at) in [((false, false), 0), ((false, true), 10_000)] {
+        // Suspend's confirm open, focus on its action, past the guard.
+        power.roomed((true, true));
+        keys(&mut power, &[Next, Submit, Next], at);
+        assert!(power.armed(), "{lost:?}: the confirm is open");
+        assert!(power.has_focus());
+        // The output shrinks (a scale change, a hotplug) under it.
+        power.roomed(lost);
+        assert!(!power.armed(), "{lost:?}: the confirm closed");
+        assert!(!power.has_focus(), "{lost:?}: focus back on the field");
+        // Return now goes to the field; nothing runs.
+        let route = power.key(
+            Submit,
+            Instant::now(),
+            at + CONFIRM_GUARD_MS,
+            false,
+            false,
+            false,
+        );
+        assert_eq!(route, Route::Field, "{lost:?}");
+        settle(&mut power);
+        assert!(!ran.exists(), "{lost:?}: nothing ran");
+    }
+}

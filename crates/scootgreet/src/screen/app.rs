@@ -604,6 +604,12 @@ impl App {
         if let Some(rows) = self.power.popup_rows() {
             self.ui.people.choice.pickers.sessions.set_rows_shown(rows);
         }
+        // The chip lost its room (the output's scale changed, or it was
+        // unplugged for a smaller one) with its popup open: the popup
+        // closes and the field has focus, as Escape would leave it.
+        if !self.power.chip_has_room() && self.ui.people.choice.pickers.sessions.close() {
+            self.power.focus_field();
+        }
         let users_shown = self.users_shown();
         self.prepare_users(card_global, super::picking::labelled(self.flow.prompt()));
         let now = Instant::now();
@@ -696,6 +702,7 @@ impl App {
             view,
             card_global,
             size: Size::Fitted(ui.config.text_scale),
+            card_size: Size::Fitted(self.power.text_scale().unwrap_or(ui.config.text_scale)),
             look,
             text: ui.text.as_mut(),
             wallpaper: &ui.wallpaper,
@@ -736,6 +743,9 @@ struct Stage<'a> {
     view: FieldView<'a>,
     card_global: Option<u32>,
     size: Size,
+    /// The card's window's: its text scale gives way to the power row
+    /// (`Power::text_scale`).
+    card_size: Size,
     look: &'a scootui::auth_screen::look::Look,
     text: Option<&'a mut Text>,
     wallpaper: &'a Wallpaper,
@@ -758,7 +768,7 @@ impl Stage<'_> {
         let mut inputs = FrameInputs {
             look: self.look,
             side: self.look.side,
-            size: self.size,
+            size: if has_card { self.card_size } else { self.size },
             known: self.known,
             text: self.text.as_deref_mut(),
             picture: size.and_then(|size| self.wallpaper.of(size)),

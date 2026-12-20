@@ -11,7 +11,9 @@ use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
 
-use super::row::Chip;
+use scootui::auth_screen::surface::{ScreenSurface, Size, Toplevel};
+
+use super::row::{self, Chip};
 use super::{Power, Row};
 use crate::screen::app::{App, Output};
 
@@ -68,18 +70,22 @@ impl Power {
             ));
             self.dirty = true;
         }
+        let zoom = self.card_zoom(screen, logical, place, text);
+        let card = |zoom: f32| {
+            screen
+                .text_column_at(Size::Fitted(zoom), place.look.side, place.look, text)
+                .map(|text| (text.x, text.y, text.right(), text.bottom()))
+        };
         if let Some(row) = self.row.as_mut()
             && row.place(
                 screen.scale(),
-                place.text_scale,
+                zoom,
                 logical,
                 place.look,
                 text,
                 place.sessions,
                 self.refused.as_deref(),
-                screen
-                    .text_column()
-                    .map(|text| (text.x, text.y, text.right(), text.bottom())),
+                card(zoom),
             )
         {
             // The place applies with the window's next commit: this
@@ -90,6 +96,57 @@ impl Power {
         if let Some(room) = self.row.as_ref().and_then(Row::room) {
             self.roomed(room);
         }
+    }
+
+    /// The text scale the card's window draws at: greet.toml's, or less
+    /// where the row has no room beside text that large. `None` before
+    /// the row is placed.
+    pub fn text_scale(&self) -> Option<f32> {
+        self.zoom.map(|(_, zoom)| zoom)
+    }
+
+    /// The largest text scale, from greet.toml's down in steps of a
+    /// quarter to 1, at which the row and its chip have room beside the
+    /// card's text; else the largest with room for the buttons; else
+    /// greet.toml's (no smaller text would make room). Worked out again
+    /// only when the window, its scale, the setting or the chip change.
+    fn card_zoom(
+        &mut self,
+        screen: &ScreenSurface<Toplevel>,
+        logical: (u32, u32),
+        place: &Place<'_>,
+        text: &Text,
+    ) -> f32 {
+        let chip = place.sessions.filter(|picker| picker.is_shown());
+        let key = (
+            screen.frame_size(),
+            screen.scale(),
+            logical,
+            place.text_scale.to_bits(),
+            place.look.side as u8,
+            chip.map(|picker| picker.names().len()),
+        );
+        if let Some((had, zoom)) = self.zoom
+            && had == key
+        {
+            return zoom;
+        }
+        let zoom = row::zoom_for(place.text_scale, |zoom| {
+            let card = screen
+                .text_column_at(Size::Fitted(zoom), place.look.side, place.look, text)
+                .map(|text| (text.x, text.y, text.right(), text.bottom()));
+            row::room_rank(
+                screen.scale(),
+                zoom,
+                logical,
+                place.look,
+                text,
+                place.sessions,
+                card,
+            )
+        });
+        self.zoom = Some((key, zoom));
+        zoom
     }
 
     /// The rows the session popup shows: as many as fit above the chip.

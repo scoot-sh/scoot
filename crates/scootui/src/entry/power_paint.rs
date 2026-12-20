@@ -148,6 +148,10 @@ pub enum LeadSlot {
     /// screen too narrow for both on one line: lined up with the row's
     /// start (`at_start`, the bottom-left corner) or its end.
     Above { at_start: bool },
+    /// On a line of its own under the row and its focus labels: a row in
+    /// a top corner ([`PowerPainter::set_labels_below`]), lined up as
+    /// `Above` is.
+    Below { at_start: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -191,6 +195,12 @@ impl PowerPainter {
     /// `(left, top, right, bottom)`: its focus ring and contact shadow.
     pub fn reach(&self) -> (u32, u32, u32, u32) {
         reach(self.scale)
+    }
+
+    /// Whether the focus labels go under the buttons: a row in a top
+    /// corner, whose labels over them would leave the screen.
+    pub fn set_labels_below(&mut self, below: bool) {
+        self.icons.set_label_above(!below);
     }
 
     /// Whether the row's buttons show a label over the focused one: off
@@ -334,12 +344,36 @@ impl PowerPainter {
                     height: row[0].height,
                 }
             }
+            LeadSlot::Below { at_start } => {
+                // Under the lowest a focus label under a button reaches.
+                let bottom = PowerAction::ALL
+                    .iter()
+                    .zip(row)
+                    .map(|(action, r)| {
+                        let d = self.label_damage(text, *action, r, &row);
+                        d.y + d.height
+                    })
+                    .max()
+                    .unwrap_or(row[0].y + row[0].height);
+                let y = bottom + px(POWER_GAP, self.scale);
+                let x = if at_start {
+                    row[0].x
+                } else {
+                    right.saturating_sub(lead)
+                };
+                Rect {
+                    x,
+                    y,
+                    width: lead,
+                    height: row[0].height,
+                }
+            }
             LeadSlot::Above { at_start } => {
                 // Above the highest a focus label over a button reaches.
                 let top = PowerAction::ALL
                     .iter()
                     .zip(row)
-                    .map(|(action, r)| self.icons.damage(text, self.row_label(*action), r.x, r.y).y)
+                    .map(|(action, r)| self.label_damage(text, *action, r, &row).y)
                     .min()
                     .unwrap_or(row[0].y);
                 let y = top.saturating_sub(px(POWER_GAP, self.scale) + row[0].height);
@@ -370,6 +404,19 @@ impl PowerPainter {
         )
     }
 
+    /// What the row's button `r` for `action` draws, its label kept
+    /// within the row's end as painted (and its start, or a lead slot's
+    /// before it: both are covered).
+    fn label_damage(&self, text: &Text, action: PowerAction, r: Rect, row: &[Rect; 3]) -> Rect {
+        let end = row[2].x.saturating_add(self.icons.side());
+        let label = self.row_label(action);
+        union(
+            self.icons.damage_within(text, label, r.x, r.y, (0, end)),
+            self.icons
+                .damage_within(text, label, r.x, r.y, (row[0].x, end)),
+        )
+    }
+
     /// What the row's buttons draw, their rings, labels and shadows
     /// included, anchored at `(right, bottom)`.
     pub fn row_damage(&self, text: &Text, right: u32, bottom: u32) -> Rect {
@@ -377,7 +424,7 @@ impl PowerPainter {
         PowerAction::ALL
             .iter()
             .zip(row)
-            .map(|(action, r)| self.icons.damage(text, self.row_label(*action), r.x, r.y))
+            .map(|(action, r)| self.label_damage(text, *action, r, &row))
             .reduce(union)
             .unwrap_or(Rect {
                 x: right,

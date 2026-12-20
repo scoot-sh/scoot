@@ -16,8 +16,13 @@
 //! little room, the row gives way, in this order (`geometry`): its focus
 //! labels go, the confirm drops its question, the chip takes its own line
 //! or is left out, a refusal is said on the card's message row
-//! (`Power::refusal_on_card`), and with no room even for the buttons the
-//! row draws nothing and offers nothing (`Row::room`).
+//! (`Power::refusal_on_card`). With no room in the bottom corner (an
+//! upright screen) it takes the top one, its labels, chip and popup under
+//! it (`fitted`). A text scale gives way next: the row is drawn at the
+//! output's own scale, then the card's text steps down toward 1
+//! (`zoom_for`, `Power::text_scale`). Only with no room even then does the
+//! row draw nothing and offer nothing (`Row::room`), and the journal says
+//! so.
 //!
 //! A new position applies with the window's next commit, so the row waits
 //! for that commit before it draws: it is never shown where it was not
@@ -25,11 +30,13 @@
 //!
 //! The session chip leads the row (`PowerLayout::lead`), 12 px before
 //! Suspend, and goes with the row while a confirm is open. Its popup opens
-//! above it on a subsurface of its own (`Overlay`), which also draws the
+//! above it (under it, in a top corner) on a subsurface of its own
+//! (`Overlay`), which also draws the
 //! chip while the popup is open; it lines up with the chip's edge away from
 //! the screen's: its right edge in the bottom-right corner, its left in the
 //! bottom-left, as the lab's `KitGreeter.vue` has it. It shows as many
-//! sessions as fit between the chip and the window's top inset, and
+//! sessions as fit between the chip and the window's top inset (bottom
+//! inset, opening down), and
 //! scrolls the rest: a subsurface reaching past the window's edge would
 //! move the whole window.
 
@@ -37,6 +44,7 @@ use scootui::auth_screen::bake;
 use scootui::auth_screen::layout::Side;
 use scootui::auth_screen::look::Look;
 use scootui::auth_screen::view::field_style;
+use scootui::entry::FieldStyle;
 use scootui::entry::{
     LeadSlot, PopupPlacement, PowerActions, PowerCan, PowerHit, PowerLayout, PowerPainter,
     PowerView, SessionPicker, SessionPickerPainter, SessionPickerView,
@@ -104,6 +112,8 @@ struct PopupGeometry {
     rows: usize,
     /// In the bottom-left corner: the chip's left edge is `edge`.
     left_side: bool,
+    /// It opens above the chip; in a top corner, under it.
+    up: bool,
     /// The chip's edge it lines up with, its top, on the row's buffer
     /// moved down and right by a margin (`place_popup`), as `corner` is.
     edge: u32,
@@ -162,6 +172,8 @@ struct Geometry {
     /// A refusal is said on the card: under the row it would reach the
     /// text.
     refusal_on_card: bool,
+    /// In a top corner: the bottom one has no room.
+    top: bool,
 }
 
 pub struct Row {
@@ -176,6 +188,9 @@ pub struct Row {
     popup_geometry: Option<PopupGeometry>,
     /// Placed, and the window has not committed since.
     awaiting_parent: bool,
+    /// The row was last drawn left out, for want of room: said once in
+    /// the journal each time it goes, so a missing row is explained.
+    left_out: bool,
     /// What the last frame drew, for the pointer.
     layout: Option<PowerLayout>,
     drawn_scale: u32,
@@ -205,6 +220,7 @@ impl Row {
             popup,
             popup_geometry: None,
             awaiting_parent: false,
+            left_out: false,
             layout: None,
             drawn_scale: 1,
         }
@@ -230,8 +246,6 @@ impl Row {
         self.popup.released(buffer);
     }
 
-    /// What the pointer at `(x, y)` (logical, on the row's surface) is
-    /// over.
     /// What has room on this window: the row, and the session chip.
     /// `None` before the row is placed.
     pub fn room(&self) -> Option<(bool, bool)> {
@@ -244,6 +258,8 @@ impl Row {
         self.geometry.is_some_and(|g| says_under(g, text, said))
     }
 
+    /// What the pointer at `(x, y)` (logical, on the row's surface) is
+    /// over.
     pub fn hit(&self, x: f64, y: f64) -> Option<CornerHit> {
         let scale = f64::from(self.drawn_scale);
         let device = |v: f64| (v * scale).max(0.0) as u32;
@@ -271,7 +287,9 @@ impl Row {
         let device = |v: f64| (v * scale).max(0.0) as u32;
         let at = (device(x), device(y));
         let chip = chip_on(sessions, text, picker, p);
-        if let Some(entry) = sessions.entry_at(text, picker, placement_for(p.left_side), chip, at) {
+        if let Some(entry) =
+            sessions.entry_at(text, picker, placement_for(p.left_side, p.up), chip, at)
+        {
             return Some(CornerHit::Session(entry));
         }
         let (w, h) = sessions.chip_size(text, picker);
@@ -304,34 +322,11 @@ impl Row {
         card: Option<(u32, u32, u32, u32)>,
     ) -> bool {
         let chip = sessions.filter(|picker| picker.is_shown());
-        let key = (
-            scale,
-            text_scale.to_bits(),
-            logical,
-            look.side == Side::Right,
-            chip.is_some(),
-            card,
-        );
+        let key = key_for(scale, text_scale, logical, look, chip.is_some(), card);
         let mut moved = false;
         if self.geometry.is_none_or(|g| g.key != key) {
-            let drawn = scale as f32 * text_scale;
-            let (painter, picker_painter) = match self.painter.take() {
-                Some((painter, sessions, at)) if at == (scale, text_scale.to_bits()) => {
-                    (painter, sessions)
-                }
-                _ => {
-                    let style = field_style(look, bake::is_dark(look.background));
-                    (
-                        PowerPainter::new(style, drawn),
-                        SessionPickerPainter::new(style, drawn),
-                    )
-                }
-            };
-            let (mut painter, mut picker_painter) = (painter, picker_painter);
-            if let Some(picker) = chip {
-                picker_painter.measure_names(text, picker);
-            }
-            let geometry = geometry(&mut painter, &mut picker_painter, text, key, drawn);
+            let style = field_style(look, bake::is_dark(look.background));
+            let (_, (painter, picker_painter, geometry)) = fitted(style, text, key, chip);
             self.painter = Some((painter, picker_painter, (scale, text_scale.to_bits())));
             moved = self.geometry.is_none_or(|g| g.origin != geometry.origin);
             self.geometry = Some(geometry);
@@ -392,10 +387,17 @@ impl Row {
                 lead.x + lead.width
             };
         let top = shift + lead.y;
-        let place = placement_for(g.left_side);
-        // The rows that fit between the chip and the window's top inset.
+        let place = placement_for(g.left_side, !g.top);
+        // The rows that fit between the chip and the window's top inset;
+        // in a top corner, between the chip and the bottom one.
         let chip_top = i64::from(g.origin.1) * i64::from(scale) + i64::from(lead.y);
-        let space = u32::try_from(chip_top.max(0)).unwrap_or(u32::MAX);
+        let space = if g.top {
+            let out_h = i64::from(g.key.2.1) * i64::from(scale);
+            out_h - chip_top - i64::from(lead.height)
+        } else {
+            chip_top
+        };
+        let space = u32::try_from(space.max(0)).unwrap_or(u32::MAX);
         let rows = sessions.popup_rows_within(space.saturating_sub(g.inset));
         // Every chip and popup it can draw: one per current session.
         let mut all: Option<Rect> = None;
@@ -436,6 +438,7 @@ impl Row {
             key,
             rows,
             left_side: g.left_side,
+            up: !g.top,
             edge,
             top,
             corner,
@@ -504,6 +507,14 @@ impl Row {
         canvas.clear();
         if !g.shown {
             // No room for the row: nothing drawn, nothing to hit.
+            if !self.left_out {
+                scoot_rt::print::warn(format_args!(
+                    "scootgreet: power: no room on this {}x{} output for the power buttons \
+                     or the session chip: left out",
+                    g.key.2.0, g.key.2.1
+                ));
+                self.left_out = true;
+            }
             self.layout = None;
             self.drawn_scale = *scale;
             self.surface.attach(Some(slot.buffer()), 0, 0);
@@ -514,6 +525,11 @@ impl Row {
             slot.mark_committed();
             self.popup.hide();
             return true;
+        }
+        if std::mem::take(&mut self.left_out) {
+            scoot_rt::print::warn(format_args!(
+                "scootgreet: power: room for the buttons again"
+            ));
         }
         // On the left, the widget's left edge is the anchor: its corner is
         // as far right of it as this state is wide.
@@ -529,7 +545,7 @@ impl Row {
         let layout = painter.layout(text, view.power, g.corner.0, bottom, lead);
         let chip_view = |ring| SessionPickerView {
             focus_visible: ring,
-            placement: placement_for(g.left_side),
+            placement: placement_for(g.left_side, !g.top),
         };
         // While its popup is open the chip is the popup's to draw, over it.
         if let (Some(chip), Some(r)) = (chip.filter(|chip| !chip.picker.is_open()), layout.lead) {
@@ -570,9 +586,9 @@ impl Row {
     }
 }
 
-fn placement_for(left_side: bool) -> PopupPlacement {
+fn placement_for(left_side: bool, up: bool) -> PopupPlacement {
     PopupPlacement {
-        up: true,
+        up,
         align_right: !left_side,
     }
 }
@@ -594,6 +610,106 @@ fn chip_on(
         x.saturating_sub(p.corner.0),
         p.top.saturating_sub(p.corner.1),
     )
+}
+
+/// The painters and the place for `key`, with the session list
+/// `picker` when the chip shows. Everything at the text scale in the
+/// bottom corner where it all has room; else at the output's own scale
+/// there (`text-scale` gives way before the corner moves); else the same
+/// two in the top corner; else the first of those that shows the row at
+/// all, without the chip; else nothing (`Geometry::shown`).
+fn fitted(
+    style: FieldStyle,
+    text: &Text,
+    key: Key,
+    picker: Option<&SessionPicker>,
+) -> (u8, (PowerPainter, SessionPickerPainter, Geometry)) {
+    let (scale, text_scale, _, _, chip, _) = key;
+    let zoomed = scale.max(1) as f32 * f32::from_bits(text_scale);
+    let plain = scale.max(1) as f32;
+    let mut tries = vec![
+        (false, zoomed),
+        (false, plain),
+        (true, zoomed),
+        (true, plain),
+    ];
+    tries.dedup_by(|a, b| a.0 == b.0 && a.1.to_bits() == b.1.to_bits());
+    let mut best: Option<(u8, (PowerPainter, SessionPickerPainter, Geometry))> = None;
+    for (top, drawn) in tries {
+        let mut painter = PowerPainter::new(style, drawn);
+        let mut sessions = SessionPickerPainter::new(style, drawn);
+        if let Some(picker) = picker {
+            sessions.measure_names(text, picker);
+        }
+        let g = geometry(&mut painter, &mut sessions, text, key, drawn, top);
+        let rank = match (g.shown, g.chip_shown || !chip) {
+            (true, true) => 2,
+            (true, false) => 1,
+            _ => 0,
+        };
+        if best.as_ref().is_none_or(|(had, _)| rank > *had) {
+            best = Some((rank, (painter, sessions, g)));
+        }
+        if rank == 2 {
+            break;
+        }
+    }
+    best.expect("at least one try")
+}
+
+fn key_for(
+    scale: u32,
+    text_scale: f32,
+    logical: (u32, u32),
+    look: &Look,
+    chip: bool,
+    card: Option<(u32, u32, u32, u32)>,
+) -> Key {
+    (
+        scale,
+        text_scale.to_bits(),
+        logical,
+        look.side == Side::Right,
+        chip,
+        card,
+    )
+}
+
+/// The largest text scale from `wanted` down in steps of a quarter to 1
+/// at which `rank` (a [`room_rank`]) is 2; else the largest at which it
+/// is 1; else `wanted`.
+pub fn zoom_for(wanted: f32, mut rank: impl FnMut(f32) -> u8) -> f32 {
+    let wanted = wanted.max(1.0);
+    let mut best = (0, wanted);
+    let mut zoom = wanted;
+    loop {
+        let r = rank(zoom);
+        if r > best.0 {
+            best = (r, zoom);
+        }
+        if r == 2 || zoom <= 1.0 {
+            return best.1;
+        }
+        zoom = (zoom - 0.25).max(1.0);
+    }
+}
+
+/// How much of the row has room beside the text at `card` (as
+/// [`Row::place`] takes them): 2, all of it (the chip too, when
+/// `sessions` shows one); 1, the buttons without the chip; 0, none.
+pub fn room_rank(
+    scale: u32,
+    text_scale: f32,
+    logical: (u32, u32),
+    look: &Look,
+    text: &Text,
+    sessions: Option<&SessionPicker>,
+    card: Option<(u32, u32, u32, u32)>,
+) -> u8 {
+    let chip = sessions.filter(|picker| picker.is_shown());
+    let key = key_for(scale, text_scale, logical, look, chip.is_some(), card);
+    let style = field_style(look, bake::is_dark(look.background));
+    fitted(style, text, key, chip).0
 }
 
 /// The widget's corner across the buffer for `power`'s state with a lead
@@ -681,6 +797,7 @@ fn geometry(
     text: &Text,
     key: Key,
     drawn: f32,
+    top: bool,
 ) -> Geometry {
     let (scale, _, logical, left_side, chip, card) = key;
     let scale = scale.max(1);
@@ -695,7 +812,10 @@ fn geometry(
     // line of its own above them where that has more room, or is left
     // out; a refusal is said on the card instead of under the row; and on
     // an output with no room for even the buttons and the short confirm
-    // beside the text, the row is left out altogether.
+    // beside the text, the row is left out altogether. In a top corner
+    // (`top`) the row is as far from the output's top as it is from its
+    // bottom in a bottom one, its focus labels and the chip's own line go
+    // under it, and a refusal is always said on the card.
     let room = logical.0.saturating_sub(2 * POWER_INSET) * scale;
     let inset_px = POWER_INSET * scale;
     let (out_w, out_h) = (i64::from(logical.0 * scale), i64::from(logical.1 * scale));
@@ -720,29 +840,37 @@ fn geometry(
             d.3 - i64::from(b),
         )
     };
+    let calm = PowerActions::new(PowerCan {
+        suspend: true,
+        restart: true,
+        shut_down: true,
+    });
+    painter.set_labels_below(top);
+    painter.set_lead_slot(LeadSlot::Before);
+    // Where the anchor (the row's bottom-right corner) is down the window.
+    let side = FAR - painter.layout(text, &calm, FAR, FAR, 0).row[0].y;
+    let anchor_y = if top {
+        i64::from(inset_px + side)
+    } else {
+        out_h - i64::from(inset_px)
+    };
     // A rect measured from the anchor at `(FAR, FAR)`, on the window: in
-    // the bottom-right corner the anchor is the inset corner; in the
-    // bottom-left, `start` (the state's left edge) is at the inset.
+    // the right-hand corners the anchor is the inset corner; in the
+    // left-hand ones, `start` (the state's left edge) is at the inset.
     let on_window = |r: Rect, start: u32, lifted: u32| {
         let x = if left_side {
             i64::from(r.x) - i64::from(start) + i64::from(inset_px)
         } else {
             i64::from(r.x) - i64::from(FAR) + out_w - i64::from(inset_px)
         };
-        let y = i64::from(r.y) - i64::from(FAR) + out_h - i64::from(inset_px) - i64::from(lifted);
+        let y = i64::from(r.y) - i64::from(FAR) + anchor_y - i64::from(lifted);
         (x, y, x + i64::from(r.width), y + i64::from(r.height))
     };
     let hits = |d: (i64, i64, i64, i64)| {
         let r = solid(d);
         keep_off.is_some_and(|k| r.0 < k.2 && k.0 < r.2 && r.1 < k.3 && k.1 < r.3)
     };
-    let inside = |r: (i64, i64, i64, i64)| r.0 >= 0 && r.2 <= out_w && r.1 >= 0;
-    let calm = PowerActions::new(PowerCan {
-        suspend: true,
-        restart: true,
-        shut_down: true,
-    });
-    painter.set_lead_slot(LeadSlot::Before);
+    let inside = |r: (i64, i64, i64, i64)| r.0 >= 0 && r.2 <= out_w && r.1 >= 0 && r.3 <= out_h;
     painter.set_compact_confirm(false);
     let row_start = painter.row_start(FAR, FAR);
     let buttons = FAR.saturating_sub(row_start);
@@ -767,27 +895,30 @@ fn geometry(
         if hits(whole) || !inside(whole) {
             painter.set_compact_confirm(true);
             compact = true;
-            shown = !hits(confirm_at(painter));
+            let short = confirm_at(painter);
+            shown = !hits(short) && inside(short);
         }
     }
     let mut all = union(row_reach, painter.confirm_damage(text, FAR, FAR));
     // The room a line of the row has, from its inset in, when its top is
-    // `top` device px down the window: all of it below the card's text,
-    // else only what the text leaves beside it.
-    let free = |top: i64| match keep_off {
-        _ if top < 0 => 0,
-        Some((x, _, right, bottom)) if bottom > top => if left_side {
-            (x - i64::from(inset_px)).max(0) as u32
-        } else {
-            (out_w - i64::from(inset_px) - right).max(0) as u32
+    // `line` device px down the window: all of it above or below the
+    // card's text, else only what the text leaves beside it.
+    let free = |line: i64| match keep_off {
+        _ if line < 0 || line + i64::from(side) > out_h => 0,
+        Some((x, y, right, bottom)) if bottom > line && y < line + i64::from(side) => {
+            if left_side {
+                (x - i64::from(inset_px)).max(0) as u32
+            } else {
+                (out_w - i64::from(inset_px) - right).max(0) as u32
+            }
+            .min(room)
         }
-        .min(room),
         _ => room,
     };
     let line_top = |painter: &PowerPainter| {
         let lead = painter.layout(text, &calm, FAR, FAR, 1).lead;
         let y = lead.map_or(FAR, |lead| lead.y);
-        i64::from(y) - i64::from(FAR) + out_h - i64::from(inset_px)
+        i64::from(y) - i64::from(FAR) + anchor_y
     };
     let on_row = line_top(painter);
     let mut chip_shown = chip && shown;
@@ -798,8 +929,14 @@ fn geometry(
         // As wide as the widest installed name needs.
         sessions.fit(room, room);
         let whole = sessions.chip_damage(FAR, FAR).width;
-        painter.set_lead_slot(LeadSlot::Above {
-            at_start: left_side,
+        painter.set_lead_slot(if top {
+            LeadSlot::Below {
+                at_start: left_side,
+            }
+        } else {
+            LeadSlot::Above {
+                at_start: left_side,
+            }
         });
         let above = free(line_top(painter));
         // The popup lines up with the chip's edge away from the corner and
@@ -821,10 +958,10 @@ fn geometry(
             let start = lead.x.min(row_start);
             (sessions.chip_damage(lead.x, lead.y), start)
         });
-        // Never on the text, nor past the window's top.
+        // Never on the text, nor past the window's top or bottom.
         if chip_reach.is_some_and(|(r, start)| {
             let w = on_window(r, start, 0);
-            hits(w) || w.1 < 0
+            hits(w) || w.1 < 0 || w.3 > out_h
         }) {
             chip_shown = false;
             chip_reach = None;
@@ -844,7 +981,8 @@ fn geometry(
     let lifted = gap + line * REFUSED_LINES as u32;
     let refusal_top = out_h - i64::from(inset_px) - i64::from(lifted - gap);
     let width = px(POWER_REFUSED_WIDTH).min(room).min(free(refusal_top));
-    let refusal_on_card = width < px(REFUSED_LEAST)
+    let refusal_on_card = top
+        || width < px(REFUSED_LEAST)
         || hits(on_window(row_reach, row_start, lifted))
         || chip_reach.is_some_and(|(r, start)| hits(on_window(r, start, lifted)))
         || on_window(row_reach, row_start, lifted).1 < 0;
@@ -869,7 +1007,7 @@ fn geometry(
         (width, lifted)
     };
     let inset = POWER_INSET as i32;
-    let height = round(up + below) + down;
+    let mut height = round(up + below) + down;
     let (size, corner, armed_corner, origin_x) = if left_side {
         // From the output's left edge: the inset, the widest state and
         // what it draws past its corner.
@@ -890,12 +1028,19 @@ fn geometry(
             (size, calm.min(corner), corner, 0)
         }
     };
-    let size = (size, height);
     // Never above the window either: a row taller than the output leaves
     // starts at the window's top, its buttons kept at their corner and
-    // only what reaches above the window cut.
+    // only what reaches above the window cut. In a top corner the anchor
+    // is `anchor_y` down: the buffer starts a whole logical px above
+    // what the row draws there.
     let origin_y = logical.1 as i32 - inset - ((height - down) / scale) as i32;
-    let (corner_y, origin_y) = if origin_y >= 0 {
+    let (corner_y, origin_y) = if top {
+        let anchor = anchor_y.max(0) as u32;
+        let origin = anchor.saturating_sub(up) / scale;
+        let corner_y = anchor - origin * scale;
+        height = corner_y + down;
+        (corner_y, origin as i32)
+    } else if origin_y >= 0 {
         (height - down, origin_y)
     } else {
         (
@@ -903,6 +1048,7 @@ fn geometry(
             0,
         )
     };
+    let size = (size, height);
     let corner = (corner, corner_y);
     let origin = (origin_x, origin_y);
     Geometry {
@@ -922,6 +1068,7 @@ fn geometry(
         chip_shown,
         compact,
         refusal_on_card,
+        top,
     }
 }
 

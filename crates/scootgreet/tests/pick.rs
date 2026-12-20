@@ -622,52 +622,150 @@ fn escape_leaves_a_login_service_that_stopped_answering_from_any_control() {
     }
 }
 
+const LONG_NAMES: &[(&str, &str, &str)] = &[
+    (
+        "gnome-classic-xorg",
+        "GNOME on Xorg (Classic)",
+        "gnome-session",
+    ),
+    ("plasma", "Plasma (Wayland)", "startplasma-wayland"),
+];
+const SHORT_NAMES: &[(&str, &str, &str)] = &[
+    ("scoot", "Scoot", "scoot-session"),
+    ("sway", "sway", "sway-session"),
+];
+
+/// Where the power row goes: in a bottom corner, a top one, or nowhere.
+#[derive(Clone, Copy, PartialEq)]
+enum Corner {
+    Bottom,
+    Top,
+    None,
+}
+
+/// Scale, size, greet.toml's text scale and the card's after it gave way,
+/// the sessions, the one set, and where the row goes.
+type Case<'a> = (
+    u32,
+    (u32, u32),
+    (f32, f32),
+    &'a [(&'a str, &'a str, &'a str)],
+    &'a str,
+    Corner,
+);
+
 /// The session chip, the power row and its confirms never cover the card,
 /// what it says under its field or the clock, and never move the window:
 /// at 800 and 640 logical px wide and at 1280×800 at scale 2, with long
-/// session names and short ones, closed and with Shut down's confirm open,
-/// over a PAM message long enough to wrap to two lines. A short name sits
-/// beside the buttons where the text leaves it room (800 px), a long one
-/// on its own line above them. At 360×640 and at 640×480 at scale 3 there
-/// is no room for the row: neither it nor the chip is drawn, and a click
-/// where Shut down would be asks nothing.
+/// session names and short ones, at text scales 1 to 2, on upright
+/// screens, closed and with Shut down's confirm open, over a PAM message
+/// long enough to wrap to two lines. A short name sits beside the buttons
+/// where the text leaves it room (800 px), a long one on its own line
+/// above them. Text too large for the row beside it steps down as far as
+/// it must. On an upright screen the row takes the top corner. At 640×480
+/// at scale 3 there is no room for the row: neither it nor the chip is
+/// drawn, and a click where Shut down would be asks nothing.
 #[test]
 fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
-    const LONG: &[(&str, &str, &str)] = &[
+    use Corner::Bottom;
+    let (long, short) = (LONG_NAMES, SHORT_NAMES);
+    narrow(&[
         (
+            1,
+            (800, 600),
+            (1.0, 1.0),
+            long,
             "gnome-classic-xorg",
-            "GNOME on Xorg (Classic)",
-            "gnome-session",
+            Bottom,
         ),
-        ("plasma", "Plasma (Wayland)", "startplasma-wayland"),
-    ];
-    const SHORT: &[(&str, &str, &str)] = &[
-        ("scoot", "Scoot", "scoot-session"),
-        ("sway", "sway", "sway-session"),
-    ];
+        (1, (800, 600), (1.0, 1.0), short, "scoot", Bottom),
+        (
+            1,
+            (640, 480),
+            (1.0, 1.0),
+            long,
+            "gnome-classic-xorg",
+            Bottom,
+        ),
+        (1, (640, 480), (1.0, 1.0), short, "scoot", Bottom),
+        (
+            2,
+            (1280, 800),
+            (1.0, 1.0),
+            long,
+            "gnome-classic-xorg",
+            Bottom,
+        ),
+        (2, (1280, 800), (1.0, 1.0), short, "scoot", Bottom),
+        (
+            3,
+            (640, 480),
+            (1.0, 1.0),
+            long,
+            "gnome-classic-xorg",
+            Corner::None,
+        ),
+    ]);
+}
+
+/// As narrow screens', at greet.toml's text scales 1.25, 1.5 and 2: the
+/// row drawn at the text's scale where it fits, else at the output's, and
+/// the card's text a quarter smaller at a time where even that leaves it
+/// no room.
+#[test]
+fn a_larger_text_scale_keeps_the_row_and_the_window_inside_the_screen() {
+    use Corner::{Bottom, Top};
+    let long = LONG_NAMES;
+    narrow(&[
+        (
+            1,
+            (800, 600),
+            (1.25, 1.25),
+            long,
+            "gnome-classic-xorg",
+            Bottom,
+        ),
+        (
+            1,
+            (800, 600),
+            (1.5, 1.5),
+            long,
+            "gnome-classic-xorg",
+            Bottom,
+        ),
+        (1, (800, 600), (2.0, 1.75), long, "gnome-classic-xorg", Top),
+        (
+            2,
+            (1280, 800),
+            (1.25, 1.0),
+            long,
+            "gnome-classic-xorg",
+            Bottom,
+        ),
+    ]);
+}
+
+/// As narrow screens', on phones and tablets held upright: the row in the
+/// top corner, the chip beside or under it.
+#[test]
+fn on_an_upright_screen_the_row_keeps_to_the_top_corner() {
+    use Corner::Top;
+    let (long, short) = (LONG_NAMES, SHORT_NAMES);
+    narrow(&[
+        (1, (360, 640), (1.0, 1.0), long, "gnome-classic-xorg", Top),
+        (1, (480, 800), (1.0, 1.0), short, "scoot", Top),
+        (2, (720, 1280), (1.0, 1.0), long, "gnome-classic-xorg", Top),
+    ]);
+}
+
+fn narrow(cases: &[Case<'_>]) {
     const WRAPS: &str = "Your password expires in 3 days. Change it soon, or ask \
                          whoever looks after this machine to change it for you.";
     // A poweroff command, so Shut down is live without logind.
     const POWER: &str = "user-list = false\n[power]\npoweroff-command = [\"/bin/false\"]\n";
-    // Scale, size, the sessions, the one set, and whether the row has room.
-    type Case<'a> = (
-        u32,
-        (u32, u32),
-        &'a [(&'a str, &'a str, &'a str)],
-        &'a str,
-        bool,
-    );
-    let cases: &[Case<'_>] = &[
-        (1, (800, 600), LONG, "gnome-classic-xorg", true),
-        (1, (800, 600), SHORT, "scoot", true),
-        (1, (640, 480), LONG, "gnome-classic-xorg", true),
-        (1, (640, 480), SHORT, "scoot", true),
-        (2, (1280, 800), LONG, "gnome-classic-xorg", true),
-        (2, (1280, 800), SHORT, "scoot", true),
-        (1, (360, 640), LONG, "gnome-classic-xorg", false),
-        (3, (640, 480), LONG, "gnome-classic-xorg", false),
-    ];
-    for &(scale, size, named, session, room) in cases {
+    for &(scale, size, (text_scale, card_scale), named, session, corner) in cases {
+        let room = corner != Corner::None;
+        let top = corner == Corner::Top;
         let scoot = format!("[output]\nscale = {scale}\n");
         let script = [(
             "alice",
@@ -686,30 +784,39 @@ fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
             let png = desk.settled(1);
             Some((desk, png))
         };
-        let config = format!("session = \"{session}\"\n{POWER}");
-        let (Some((desk, chip)), Some((bare, plain))) = (shot(named, &config), shot(&[], POWER))
+        let config = format!("session = \"{session}\"\ntext-scale = {text_scale}\n{POWER}");
+        let bare_config = format!("text-scale = {text_scale}\n{POWER}");
+        let (Some((desk, chip)), Some((bare, plain))) =
+            (shot(named, &config), shot(&[], &bare_config))
         else {
             return;
         };
         let (w, h, _) = rgb(&chip);
         let s = scale;
-        let at = format!("{}x{} at {scale}, {}", size.0, size.1, named[0].1);
+        let at = format!(
+            "{}x{} at {scale}, text scale {text_scale}, {}",
+            size.0, size.1, named[0].1
+        );
         let save = |png: &[u8], what: &str| {
             if let Some(dir) = std::env::var_os("SCOOTGREET_SHOTS") {
                 let dir = std::path::PathBuf::from(dir);
                 std::fs::create_dir_all(&dir).unwrap();
                 let name = format!(
-                    "narrow-{}x{}-at-{scale}-{}-{what}.png",
+                    "narrow-{}x{}-at-{scale}-text-{text_scale}-{}-{what}.png",
                     size.0,
                     size.1,
-                    if named == SHORT { "short" } else { "long" }
+                    if named == SHORT_NAMES {
+                        "short"
+                    } else {
+                        "long"
+                    }
                 );
                 std::fs::write(dir.join(name), png).unwrap();
             }
         };
         save(&chip, "chip");
         save(&plain, "no-chip");
-        let (screen, drawn) = layout::fitted(w, h, s, 1.0, Side::Left);
+        let (screen, drawn) = layout::fitted(w, h, s, card_scale, Side::Left);
         // The card, what it can say under its field and the clock (below
         // its time and date, whose minute may turn between the shots),
         // and beside them the 24 px the row keeps less its controls' rings
@@ -774,35 +881,66 @@ fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
             );
             continue;
         }
-        let shut_down = (w - s * 64, h - s * 64, w - s * 24, h - s * 24);
+        // Shut down's place, in the bottom corner or the top one: the
+        // row's own scale may be the output's or the text's.
+        let row_scale = |zoom: f32| {
+            let side = (40.0 * zoom).round() as u32;
+            let inset = s * 24;
+            if top {
+                (w - inset - side, inset, w - inset, inset + side)
+            } else {
+                (w - inset - side, h - inset - side, w - inset, h - inset)
+            }
+        };
+        let (_, _, chip_px) = rgb(&chip);
+        let filled = |r: (u32, u32, u32, u32)| {
+            // Shut down drawn there: unlike the backdrop in the inset
+            // beside it.
+            let (x, y) = ((r.0 + r.2) / 2, (r.1 + r.3) / 2);
+            chip_px[(y * w + x) as usize] != chip_px[(y * w + r.2 + s * 4) as usize]
+        };
+        let shut_down = [row_scale(s as f32 * text_scale), row_scale(s as f32)]
+            .into_iter()
+            .find(|&r| filled(r))
+            .unwrap_or_else(|| panic!("{at}: no Shut down in its corner"));
         assert!(
             !differs(&chip, &plain, shut_down),
             "{at}: Shut down left its corner"
         );
         // Nothing in the inset right of Shut down: the strip looks like the
-        // wallpaper just above the row.
+        // wallpaper just above the row, or, by a top one (the backdrop
+        // brightens toward the clock), at the output's edge.
         let (_, _, px) = rgb(&chip);
         let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8);
-        for y in (h - s * 64)..(h - s * 24) {
+        for y in shut_down.1..shut_down.3 {
             for x in (w - s * 22)..w {
-                let above = px[((y - s * 50) * w + x) as usize];
+                let other = if top {
+                    y * w + w - 1
+                } else {
+                    (y - s * 50) * w + x
+                };
                 assert!(
-                    near(px[(y * w + x) as usize], above),
+                    near(px[(y * w + x) as usize], px[other as usize]),
                     "{at}: the row reaches into its inset at ({x}, {y})"
                 );
             }
         }
         // Where the chip goes: the band over the buttons, right of the
         // text, is the wallpaper's unless the chip took its own line.
-        let over = ((text.right() + s * 24).min(w), h - s * 120, w, h - s * 72);
-        let above = differs(&chip, &plain, over);
-        let beside = size.0 / scale >= 800 && named == SHORT;
-        assert_eq!(above, !beside, "{at}: the chip on its own line");
+        if !top && card_scale == 1.0 && s * 40 == shut_down.3 - shut_down.1 {
+            let over = ((text.right() + s * 24).min(w), h - s * 120, w, h - s * 72);
+            let above = differs(&chip, &plain, over);
+            let beside = size.0 / scale >= 800 && named == SHORT_NAMES;
+            assert_eq!(above, !beside, "{at}: the chip on its own line");
+        }
         // Shut down's confirm, whole or without its question, keeps off
         // the card and the message too, and the window stays put. The
         // field loses its caret to the confirm: all but the field and its
         // ring is as it was.
-        desk.click(size.0 / scale - 44, size.1 / scale - 44);
+        desk.click(
+            (shut_down.0 + shut_down.2) / 2 / s,
+            (shut_down.1 + shut_down.3) / 2 / s,
+        );
         let armed = desk.changed(1, &told);
         save(&armed, "confirm");
         assert!(desk.greeter.log().contains("confirm"), "{at}: no confirm");
@@ -839,6 +977,221 @@ fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
             "{at}: the confirm is cut at the window's left edge"
         );
     }
+}
+
+/// greet.toml's power commands, each leaving a mark in `dir` when run.
+fn marking(dir: &std::path::Path) -> String {
+    let mut config = String::from("user-list = false\n[power]\n");
+    for key in ["suspend-command", "reboot-command", "poweroff-command"] {
+        let mark = dir.join(key);
+        config.push_str(&format!(
+            "{key} = [\"/bin/sh\", \"-c\", \"echo ran > \\\"$0\\\"\", {:?}]\n",
+            mark.to_str().unwrap()
+        ));
+    }
+    config
+}
+
+/// The commands that ran.
+fn ran(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Sets the first output's scale (`None`: the config's again), as a
+/// `scoot msg` would; the screen follows as it would a hotplug.
+fn rescale(desk: &Desk, scale: Option<f64>) {
+    let scale = scale.map_or("null".to_owned(), |s| format!("{s:?}"));
+    let outputs = desk.session.scoot_ipc(r#"{"type":"outputs"}"#);
+    let id = &outputs["outputs"][0]["id"];
+    assert!(id.is_u64(), "{outputs}");
+    let request = format!(r#"{{"type":"output_scale","output":{id},"scale":{scale}}}"#);
+    let reply = desk.session.scoot_ipc(&request);
+    assert_ne!(reply["type"], "error", "{request}: {reply}");
+}
+
+/// Waits until the screen's log says `what` past its first `seen` bytes.
+fn log_says(desk: &Desk, seen: usize, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !desk.greeter.log()[seen..].contains(what) {
+        assert!(
+            Instant::now() < deadline,
+            "never said {what:?}: {}",
+            desk.greeter.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// On an output too small for the row (320×240), the row and the chip are
+/// not drawn and do nothing: the screen is the one with no power actions
+/// and no sessions to pick, pixel for pixel outside the clock's time; Tab,
+/// Shift+Tab and Return ask nothing and run nothing, and a typed letter
+/// lands in the field.
+#[test]
+fn a_row_with_no_room_draws_nothing_and_does_nothing() {
+    const SESSIONS: &[(&str, &str, &str)] = &[
+        ("plasma", "Plasma (Wayland)", "startplasma-wayland"),
+        ("sway", "sway", "sway-session"),
+    ];
+    let marks = tempfile::tempdir().unwrap();
+    let config = marking(marks.path());
+    let options = Options {
+        config: &config,
+        passwd: PEOPLE,
+        named_sessions: SESSIONS,
+        size: (320, 240),
+        ..Options::default()
+    };
+    let Some(desk) = Desk::start("no-room-inert", &[], &options) else {
+        return;
+    };
+    let bare_options = Options {
+        config: "user-list = false\n",
+        named_sessions: &[],
+        ..options
+    };
+    let Some(bare) = Desk::start("no-room-bare", &[], &bare_options) else {
+        return;
+    };
+    let (calm, plain) = (desk.settled(1), bare.settled(1));
+    let (w, h, _) = rgb(&calm);
+    let (screen, _) = layout::fitted(w, h, 1, 1.0, Side::Left);
+    let time = screen.time.rect;
+    for area in [(0, 0, w, time.y), (0, time.bottom(), w, h)] {
+        assert!(
+            !differs(&calm, &plain, area),
+            "the screen differs from one with nothing to offer in {area:?}"
+        );
+    }
+    // The journal says why there are no power buttons.
+    log_says(
+        &desk,
+        0,
+        "no room on this 320x240 output for the power buttons",
+    );
+    let seen = desk.greeter.log().len();
+    for key in ["Tab", "Tab", "shift+Tab", "Return", "Tab", "Return"] {
+        for desk in [&desk, &bare] {
+            desk.key(key);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+    for desk in [&desk, &bare] {
+        desk.key("Return");
+    }
+    let after = desk.settled(1);
+    let bare_after = bare.settled(1);
+    let log = &desk.greeter.log()[seen..];
+    assert!(!log.contains("confirm"), "{log}");
+    assert!(ran(marks.path()).is_empty(), "{:?}", ran(marks.path()));
+    // The keys moved nothing: a letter lands in the field.
+    desk.type_text("a");
+    bare.type_text("a");
+    let typed = desk.changed(1, &after);
+    let bare_typed = bare.changed(1, &bare_after);
+    assert!(
+        !differs(&typed, &bare_typed, (0, time.bottom(), w, h)),
+        "the letter is not in the field"
+    );
+}
+
+/// An output that loses the room for the row (its scale raised, as a
+/// hotplug onto a smaller one would) while Shut down's confirm or the
+/// session popup is open closes it and gives the field focus: the keys
+/// that would have pressed the action or picked a session run and pick
+/// nothing, and with the room back the row is as it was before.
+#[test]
+fn losing_the_rows_room_closes_its_confirm_or_popup_and_runs_nothing() {
+    const SESSIONS: &[(&str, &str, &str)] = &[
+        ("plasma", "Plasma (Wayland)", "startplasma-wayland"),
+        ("sway", "sway", "sway-session"),
+    ];
+    let marks = tempfile::tempdir().unwrap();
+    let config = marking(marks.path());
+    let options = Options {
+        config: &config,
+        passwd: PEOPLE,
+        named_sessions: SESSIONS,
+        size: (1280, 800),
+        ..Options::default()
+    };
+    let Some(desk) = Desk::start("lost-room", &[], &options) else {
+        return;
+    };
+    let calm = desk.settled(1);
+    let (w, h, _) = rgb(&calm);
+    let corner = (w - 420, h - 200, w, h);
+    let save = |png: &[u8], what: &str| {
+        if let Some(dir) = std::env::var_os("SCOOTGREET_SHOTS") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("lost-room-{what}.png")), png).unwrap();
+        }
+    };
+    save(&calm, "calm");
+
+    // Shut down's confirm, its action focused and past its guard.
+    let seen = desk.greeter.log().len();
+    desk.click(w - 44, h - 44);
+    log_says(&desk, seen, "confirm \"Shut down now?\" open");
+    desk.key("Tab");
+    std::thread::sleep(Duration::from_millis(600));
+    let seen = desk.greeter.log().len();
+    rescale(&desk, Some(4.0));
+    log_says(&desk, seen, "confirm closed");
+    log_says(&desk, seen, "no room on this 320x200 output");
+    desk.key("Return");
+    desk.key("Tab");
+    desk.key("Return");
+    std::thread::sleep(Duration::from_millis(600));
+    desk.settled(1);
+    assert!(ran(marks.path()).is_empty(), "{:?}", ran(marks.path()));
+    assert!(
+        !desk.greeter.log()[seen..].contains("open"),
+        "{}",
+        desk.greeter.log()
+    );
+    save(&desk.settled(1), "confirm-closed");
+    rescale(&desk, None);
+    log_says(&desk, seen, "room for the buttons again");
+    // The pointer off Shut down, which it would light.
+    desk.click(w - 300, 40);
+    let back = until(&desk, "the row back", |png| {
+        rgb(png).0 == w && !differs(png, &calm, corner)
+    });
+    assert!(!differs(&back, &calm, corner));
+
+    // The session popup, open on the chip.
+    desk.key("Escape");
+    desk.key("Tab");
+    let focused = desk.changed(1, &back);
+    desk.key("Return");
+    let open = desk.changed(1, &focused);
+    save(&open, "popup-open");
+    assert!(
+        differs(&open, &focused, (w - 420, 0, w, h - 120)),
+        "the popup opened"
+    );
+    rescale(&desk, Some(4.0));
+    std::thread::sleep(Duration::from_millis(600));
+    desk.settled(1);
+    // Down would move the popup's cursor; in the field it moves nothing.
+    desk.key("Down");
+    std::thread::sleep(Duration::from_millis(300));
+    save(&desk.settled(1), "popup-hidden");
+    rescale(&desk, None);
+    let back = until(&desk, "the row back", |png| {
+        rgb(png).0 == w && !differs(png, &calm, corner)
+    });
+    assert!(
+        !differs(&back, &calm, corner),
+        "the popup closed, its session kept"
+    );
+    assert!(ran(marks.path()).is_empty(), "{:?}", ran(marks.path()));
 }
 
 /// On a phone held upright the row fits under what the card can say, but

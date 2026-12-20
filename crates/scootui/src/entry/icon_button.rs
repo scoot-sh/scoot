@@ -86,6 +86,11 @@ impl IconButtonPainter {
         self
     }
 
+    /// Whether the focus label goes over the button (else under it).
+    pub fn set_label_above(&mut self, above: bool) {
+        self.label_above = above;
+    }
+
     pub fn style(&self) -> &FieldStyle {
         &self.style
     }
@@ -146,6 +151,19 @@ impl IconButtonPainter {
     /// `label` with its top-left at `(x, y)`: the circle, its ring, halo
     /// and shadow, and the label capsule with its shadow.
     pub fn damage(&self, text: &Text, label: &str, x: u32, y: u32) -> Rect {
+        self.damage_within(text, label, x, y, ANYWHERE)
+    }
+
+    /// [`Self::damage`] for a button painted with
+    /// [`Self::paint_within`] `span`: its label kept within it.
+    pub fn damage_within(
+        &self,
+        text: &Text,
+        label: &str,
+        x: u32,
+        y: u32,
+        span: (u32, u32),
+    ) -> Rect {
         let side = self.side();
         let reach = reach(self.scale);
         let button = grown(
@@ -157,7 +175,7 @@ impl IconButtonPainter {
             },
             reach,
         );
-        match self.label_box(text, label, x, y, ANYWHERE) {
+        match self.label_box(text, label, x, y, span) {
             Some((tip, _)) => union(button, grown(tip, reach)),
             None => button,
         }

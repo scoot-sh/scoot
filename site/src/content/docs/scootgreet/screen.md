@@ -186,7 +186,7 @@ default, and the screen names it and still logs you in.
 | `session` | desktop-file id | `scoot`, else the first installed | The session to start: `wayland-sessions/NAME.desktop`. A person's last session wins over it. |
 | `fallback-session` | command | none | What to start when no session is installed, e.g. `"scoot-session"`. It runs through `sh`, like a session's `Exec` line. |
 | `output` | output name | the first | The screen that shows the field, e.g. `"eDP-1"`. |
-| `text-scale` | number, 1 to 2 | `1` | Draws everything this much larger, as far as the screen has room. |
+| `text-scale` | number, 1 to 2 | `1` | Draws everything this much larger, as far as the screen has room. Where the power buttons and the session would then not fit beside the text, they are drawn at their usual size; if they still do not fit, the text is drawn a little smaller, no smaller than `1` ([Power buttons](#power-buttons)). |
 | `high-contrast` | bool | `false` | Plain black and white, with strong borders. |
 | `user-list` | bool | `true` | List the machine's people to pick from. `false` always asks for a typed username and shows nobody ([Who it offers](#who-it-offers)). |
 | `wallpaper.image` | absolute path | none | A PNG or JPEG behind the field, blurred. The `greeter` user must be able to read it. |
@@ -230,10 +230,14 @@ The buttons, the session and the question never cover the clock, the card
 or anything the card says under the field. Where the screen is too narrow
 for all of them, they give way in this order: a focused button's label is
 left out; the question shows only Cancel and the action's button; a
-refusal is said under the field instead of under the buttons; and on a
-screen with no room for the buttons at all (360 × 640, say, or 640 × 480
-at scale 3), neither the buttons nor the session are shown, and the
-session that starts is the remembered or configured one.
+refusal is said under the field instead of under the buttons. On a screen
+held upright, such as a phone or a tablet, the buttons move to the top
+corner, the session under them, its list opening downward. With
+`text-scale` above 1, the buttons and the session are drawn at their usual
+size first, and only then is the text drawn a little smaller. Only on the
+smallest screens (320 × 240, or 640 × 480 at scale 3) are neither the
+buttons nor the session shown; the session that starts is the remembered
+or configured one, and the journal says why the buttons are missing.
 
 To use your own commands instead of logind, give each as a list of words,
 the program first. It runs as the `greeter` user, without a shell, from
