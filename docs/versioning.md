@@ -124,7 +124,8 @@ bare Ubuntu and Debian containers).
 causes, except `workflow_dispatch` and `repository_dispatch`
 ([Triggering a workflow from a
 workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)).
-So `release-plz.yml` dispatches each next step itself:
+So `release-plz.yml` dispatches the release itself, and leaves the release
+PR's checks to the maintainer:
 
 - After creating the tag, `release.yml` on it (`--ref vX.Y.Z`,
   `dry_run=false`).
@@ -137,7 +138,8 @@ So `release-plz.yml` dispatches each next step itself:
   when you're ready to release.
 - The PR's own `pull_request` runs (`ci.yml`, `packaging.yml` and
   `release.yml`'s lint job) are held until a maintainer approves them, and
-  the merge queue won't take the PR until they pass. Then the queue runs
+  the merge queue won't take the PR until `ci-ok` passes (the one required
+  check; read the other two before merging). Then the queue runs
   CI once more before merging. Approve them on the PR or with
   `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`.
 - The distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`) run

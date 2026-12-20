@@ -49,7 +49,9 @@ under Unreleased.
 4. Approve the PR's held `pull_request` runs ("Approve workflows to run"
    on the PR). This is when CI first runs on the release PR: release-plz
    dispatches nothing, because the branch moves on every push to main.
-   Until the runs finish green the PR cannot enter the merge queue. The
+   Until `ci-ok` finishes green the PR cannot enter the merge queue; it
+   is the one required check, so read the packaging and release lint
+   results too before merging. The
    distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`) don't run
    on their own, because nothing publishes those packages yet; to check
    the packaging, run them on the PR's `release-plz-…` branch
