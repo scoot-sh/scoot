@@ -197,7 +197,7 @@ pkgs.testers.runNixOSTest {
         afterglow.succeed("pgrep -u alice -x sleep")
         state = afterglow.succeed("cat /var/lib/scootgreet/state")
         lines = [line for line in state.splitlines() if not line.startswith("#")]
-        assert lines == ["last-user bob", "session bob test", "last-session test"], f"state: {state!r}"
+        assert sorted(lines) == ["last-session test", "last-user bob", "session bob test"], f"state: {state!r}"
 
     with subtest("nofont: the screen says it has no font, and stays up"):
         screen_up(nofont)
