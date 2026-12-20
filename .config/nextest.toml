@@ -18,3 +18,23 @@
 # `retries` here: a terminated hang must stay red, never retried green.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 2 }
+
+# Start the longest tests first. A suite saturates the runner's cores until
+# its last test, so a 20-40 s test that starts late runs alone at the end
+# while the other cores idle: CI's compositor suite spent its last ~25 s on
+# the scoot-core invariant test, the xwayland one its last 12 s on
+# server_budget. Priority only orders the run; every test still runs, with
+# the same timeouts. Picked from CI timings (run 50566913615, tests of 15 s
+# or more); a test missing here only costs that tail again.
+[[profile.default.overrides]]
+filter = '''
+test(/invariants::random_sequences_keep_the_tree_consistent$/)
+| test(/cursor_new_clamps_a_degenerate_or_absurd_size$|cursor::shapes::tests::/)
+| test(/shadow_damage::|rounded::mask::tests::|annulus::ring_corner_annulus$/)
+| test(/xwayland::tests::(server_budget|refused_cost)::/)
+| test(/entry::(ring_spinner_goldens|field_motion_tests|picker_paint_tests)::/)
+| (package(scootgreet) & (binary(screen) | binary(power_keys) | binary(power_typing)))
+| (package(scootlock) & binary(lock))
+| (package(scootbg) & test(/^a_screenshot_straight_after_set_is_never_stale$/))
+'''
+priority = 50
