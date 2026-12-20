@@ -21,7 +21,7 @@
 //!
 //! With exactly one output the rule collapses to "one live lock surface":
 //! the first blanked frame confirms whatever the surface state (see
-//! `blanking`), a resize reaches the one surface, and the multi-output
+//! `single_output`), a resize reaches the one surface, and the multi-output
 //! revisit lives in `outputs.rs`'s `Outputs::primary` doc.
 
 use super::*;

@@ -3,7 +3,7 @@
 //! and was refused for it, moments before the exit, with focus unmoved
 //! since. A window that only carries the startup id, an unrelated child's
 //! exit, a stale refusal and a user's focus change in between all grant
-//! nothing; of two askers the first to ask wins.
+//! nothing; of several askers the first to ask wins.
 //!
 //! The spawns are real (`State::spawn`, reaped the way the `SIGCHLD` drain
 //! reaps them); the windows are this test process's, a process none of the
@@ -202,32 +202,62 @@ fn a_focus_change_since_the_refusal_is_kept() {
     assert!(!live_token(&live, &token));
 }
 
-/// Two windows asked with the token and were refused: the first to ask
-/// wins, not the first mapped. The lower-id window maps first without the
-/// id, then names it and asks second by `_NET_ACTIVE_WINDOW`.
+/// Of several windows that asked with the token and were refused, the first
+/// to ask wins: not the first mapped (the lowest id), and not whichever the
+/// window table happens to yield first.
+///
+/// The table is a `HashMap`, so its order changes from run to run. The test
+/// reads that order and has a window that is neither first in it nor the
+/// lowest id ask first, so a pick by either order fails every run rather
+/// than half of them.
 #[test]
-fn of_two_refused_askers_the_first_to_ask_wins() {
-    let Some(mut live) = live("of_two_refused_askers_the_first_to_ask_wins") else {
+fn of_several_refused_askers_the_first_to_ask_wins() {
+    let Some(mut live) = live("of_several_refused_askers_the_first_to_ask_wins") else {
         return;
     };
     let wayland = live.map_peer("wayland");
     let (pid, token) = spawn(&mut live, &["sleep", "30"]);
-    let late_xid = live.x.map(&Props::new(RED));
-    let late = live.managed(late_xid);
-    let early_xid = live.x.map(&named(&token));
-    let early = live.managed(early_xid);
-    assert!(late < early);
-    name_later(&mut live, late_xid, late, &token);
-    live.x.request_activation(late_xid);
-    live.drain();
-    assert_eq!(live.fixture.state.focus, Some(wayland));
+    let mut askers = Vec::new();
+    for _ in 0..3 {
+        let xid = live.x.map(&Props::new(RED));
+        let id = live.managed(xid);
+        name_later(&mut live, xid, id, &token);
+        askers.push((xid, id));
+    }
+    let lowest = askers
+        .iter()
+        .map(|&(_, id)| id)
+        .min()
+        .expect("three askers");
+    let table_first = live
+        .fixture
+        .state
+        .windows
+        .keys()
+        .copied()
+        .find(|id| askers.iter().any(|&(_, asker)| asker == *id))
+        .expect("the askers are in the window table");
+    let first = askers
+        .iter()
+        .position(|&(_, id)| id != lowest && id != table_first)
+        .expect("of three windows, one is neither the lowest id nor first in the table");
+    let order = std::iter::once(first).chain((0..askers.len()).filter(|&i| i != first));
+    for index in order {
+        live.x.request_activation(askers[index].0);
+        live.drain();
+        assert_eq!(
+            live.fixture.state.focus,
+            Some(wayland),
+            "an ask while the spawn runs is refused"
+        );
+    }
 
     end(pid);
     live.fixture.state.reap_children();
     assert_eq!(
         live.fixture.state.focus,
-        Some(early),
-        "the later asker (the lower id) took the spawn's token"
+        Some(askers[first].1),
+        "the first window to ask must take the spawn's token"
     );
     assert!(!live_token(&live, &token));
 }

@@ -511,6 +511,17 @@ fn help_and_version() {
     );
 }
 
+/// `path` opened `O_PATH`: a descriptor that names the file and cannot
+/// read it.
+fn o_path(path: &Path) -> OwnedFd {
+    rustix::fs::open(
+        path,
+        rustix::fs::OFlags::PATH | rustix::fs::OFlags::CLOEXEC,
+        rustix::fs::Mode::empty(),
+    )
+    .expect("an O_PATH open")
+}
+
 /// `scootgreet login` run through `sh`, so a test can hand it a numbered
 /// descriptor with a redirection: `setup` runs first, then `exec`s it.
 fn via_sh(greetd: &FakeGreetd, data: &Path, setup: &str, extra: &str) -> Command {
@@ -727,7 +738,7 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
     let d = data.path().display().to_string();
     std::fs::write(data.path().join("empty"), b"").expect("write");
     std::fs::write(data.path().join("one"), b"only-line\n").expect("write");
-    let cases: [(&str, String, String); 5] = [
+    let cases: [(&str, String, String); 4] = [
         (
             "an empty file",
             ":".into(),
@@ -739,11 +750,6 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
             "--answers-fd 3".into(),
         ),
         ("a directory", ":".into(), format!("--answers-fd 3 3<'{d}'")),
-        (
-            "a write-only descriptor",
-            ":".into(),
-            format!("--answers-fd 3 3>'{d}/wo'"),
-        ),
         ("an empty stdin file", ":".into(), format!("< '{d}/empty'")),
     ];
     for (name, setup, extra) in cases {
@@ -779,16 +785,36 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
     );
     assert_eq!(greetd.creates(), 0, "fd /dev/null: no create_session");
 
-    // The same refusals on stdin: a directory and a write-only descriptor.
+    // The same refusal on stdin: a directory.
+    let output = via_sh(&greetd, data.path(), ":", &format!("< '{d}'"))
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stdin a directory: {}",
+        stderr(&output)
+    );
+    assert_eq!(greetd.creates(), 0, "stdin a directory: no create_session");
+
+    // A write-only descriptor, on --answers-fd and on stdin. Appending, so
+    // the file keeps its line: on an empty file the refusal could be the
+    // empty source's, not the write-only one's.
     for (name, redirect) in [
-        ("stdin a directory", format!("< '{d}'")),
-        ("stdin write-only", format!("0> '{d}/wo-stdin'")),
+        ("write-only fd", format!("--answers-fd 3 3>>'{d}/one'")),
+        ("stdin write-only", format!("0>> '{d}/one'")),
     ] {
         let output = via_sh(&greetd, data.path(), ":", &redirect)
             .stdin(Stdio::null())
             .output()
             .expect("runs");
         assert_eq!(output.status.code(), Some(2), "{name}: {}", stderr(&output));
+        assert!(
+            stderr(&output).contains("open for writing only"),
+            "{name}: {}",
+            stderr(&output)
+        );
         assert_eq!(greetd.creates(), 0, "{name}: no create_session");
     }
 
@@ -806,20 +832,11 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
     );
     assert_eq!(greetd.creates(), 0, "closed pipe: no create_session");
 
-    // An O_PATH descriptor (python opens it; sh cannot).
-    let output = Command::new("python3")
-        .arg("-I")
-        .arg("-c")
-        .arg(
-            "import os, sys; fd = os.open(sys.argv[2], os.O_PATH); os.dup2(fd, 3); os.set_inheritable(3, True); \
-             os.execv(sys.argv[1], ['scootgreet', 'login', '--user', 'alice', '--session', \
-             'test', '--answers-fd', '3'])",
-        )
-        .arg(BIN)
-        .arg(data.path().join("one"))
-        .env("GREETD_SOCK", greetd.path())
-        .env("XDG_DATA_DIRS", data.path())
-        .stdin(Stdio::null())
+    // An O_PATH descriptor, on a file that holds an answer: opened here (sh
+    // cannot open one, but can duplicate one) and handed to sh as its stdin,
+    // which moves it to fd 3.
+    let output = via_sh(&greetd, data.path(), ":", "--answers-fd 3 3<&0 </dev/null")
+        .stdin(Stdio::from(o_path(&data.path().join("one"))))
         .output()
         .expect("runs");
     assert_eq!(output.status.code(), Some(2), "O_PATH: {}", stderr(&output));
@@ -827,19 +844,8 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
     assert_eq!(greetd.creates(), 0, "O_PATH: no create_session");
 
     // An O_PATH descriptor on stdin.
-    let output = Command::new("python3")
-        .arg("-I")
-        .arg("-c")
-        .arg(
-            "import os, sys; fd = os.open(sys.argv[2], os.O_PATH); os.dup2(fd, 0); \
-             os.set_inheritable(0, True); os.execv(sys.argv[1], ['scootgreet', 'login', \
-             '--user', 'alice', '--session', 'test'])",
-        )
-        .arg(BIN)
-        .arg(data.path().join("one"))
-        .env("GREETD_SOCK", greetd.path())
-        .env("XDG_DATA_DIRS", data.path())
-        .stdin(Stdio::null())
+    let output = command(&greetd, data.path(), "alice")
+        .stdin(Stdio::from(o_path(&data.path().join("one"))))
         .output()
         .expect("runs");
     assert_eq!(

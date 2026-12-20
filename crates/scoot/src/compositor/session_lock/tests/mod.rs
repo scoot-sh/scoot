@@ -68,6 +68,7 @@ mod lit_focus;
 mod multi_output;
 mod nested_confirm;
 mod per_output;
+mod single_output;
 mod teardown;
 mod tty_multi_output;
 mod vblank_confirm;
@@ -193,6 +194,10 @@ enum Step {
     DestroyLockRoleOnly { index: usize },
     /// `unlock_and_destroy` on the `index`-th lock object.
     Unlock { lock: usize },
+    /// Ack the `index`-th lock surface's newest configure and commit a
+    /// buffer of exactly the size it carries: what a locker does when told
+    /// its output changed size.
+    AckAndRedrawLockSurface { index: usize },
     /// `ext_session_lock_manager_v1.lock` without waiting for the compositor's
     /// answer -- the only way to hold the state a real locker is in *before*
     /// `locked` arrives, which is where both this module's ugliest cases live.
@@ -1041,6 +1046,20 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
             Step::Unlock { lock } => {
                 let lock = locks.get(lock).ok_or("no such lock")?;
                 lock.unlock_and_destroy();
+            }
+            Step::AckAndRedrawLockSurface { index } => {
+                let (surface, role) = lock_surfaces.get(index).ok_or("no such lock surface")?;
+                let (serial, width, height) = client
+                    .lock_configures
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .ok_or("the lock surface was never configured")?;
+                role.ack_configure(serial);
+                let buffer = solid_buffer(&shm, &qh, width as i32, height as i32, LOCK_BGRA);
+                surface.attach(Some(&buffer), 0, 0);
+                surface.damage(0, 0, width as i32, height as i32);
+                surface.commit();
             }
             Step::Report => {
                 let which = |surface: &wl_surface::WlSurface| {

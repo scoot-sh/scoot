@@ -21,6 +21,52 @@ fn an_echo_off_prompt_is_answered_with_the_secret() {
     assert_eq!(replies, Some(vec![Some(b"hunter2".to_vec())]));
 }
 
+/// A secret of `len` bytes, none of them NUL.
+fn secret_of(len: usize) -> Vec<u8> {
+    (0..len).map(|i| b'a' + (i % 26) as u8).collect()
+}
+
+/// The copy PAM is handed holds every byte of the secret plus its NUL, at
+/// every length the field can hold. The lengths that matter most are the
+/// ones where glibc's block is exactly the size asked for (24, 40, 56, ...:
+/// `(n + 8) % 16 == 0`): a copy one byte short would write the NUL into the
+/// next block's header there, and nothing about the reply would look wrong
+/// until `free` -- maybe -- aborts the auth thread. `malloc_usable_size`
+/// says so without a sanitizer; `converse_for_test` (below) checks the bytes
+/// PAM reads.
+#[test]
+fn the_secret_copy_holds_its_nul_at_every_length_up_to_the_cap() {
+    for len in 0..=crate::secret::MAX_SECRET_BYTES {
+        let secret = secret_of(len);
+        let (bytes, usable) = pam::copy_secret_for_test(&secret).expect("a copy");
+        assert_eq!(bytes, secret, "length {len}: the copy is the secret");
+        assert!(
+            usable > len,
+            "length {len}: the copy's block holds {usable} bytes, no room for its NUL"
+        );
+    }
+}
+
+/// The same lengths through the conversation function, as PAM calls it: the
+/// reply to the password prompt is the whole secret at each glibc boundary
+/// and at the field's cap.
+#[test]
+fn a_long_password_is_answered_whole_at_the_allocation_boundaries() {
+    let cap = crate::secret::MAX_SECRET_BYTES;
+    for len in [23, 24, 25, 40, 56, 504, 511, 512, cap - 1, cap] {
+        let secret = secret_of(len);
+        let mut sink = no_notes();
+        let (code, replies) = converse_for_test(
+            &[(pam::PAM_PROMPT_ECHO_OFF, Some(c"Password: "))],
+            1,
+            Some(&secret),
+            &mut sink,
+        );
+        assert_eq!(code, pam::PAM_SUCCESS, "length {len}");
+        assert_eq!(replies, Some(vec![Some(secret)]), "length {len}");
+    }
+}
+
 #[test]
 fn every_echo_off_prompt_gets_the_secret_and_messages_get_none() {
     let mut notes = Vec::new();
@@ -359,6 +405,46 @@ fn the_password_reaches_a_module_through_the_conversation() {
     let empty = pam::check(c"test", &login(), Some(&confdir), b"", &mut sink);
     assert!(matches!(empty, pam::Verdict::Refused { .. }), "{empty:?}");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Long passwords at glibc's exact-fit lengths, and the longest Linux-PAM
+/// takes as one response (`PAM_MAX_RESP_SIZE` is 512, its NUL included),
+/// reach a module whole through a real libpam -- which frees each reply
+/// itself.
+#[test]
+fn a_long_password_reaches_a_module_whole() {
+    let modules = need_modules!();
+    for len in [24, 40, 56, 504, 511] {
+        let password = String::from_utf8(secret_of(len)).unwrap();
+        let Some((dir, confdir)) = exec_service(&modules, &password) else {
+            assert!(
+                std::env::var_os("SCOOTLOCK_REQUIRE_PAM").is_none(),
+                "SCOOTLOCK_REQUIRE_PAM is set but there is no bash for pam_exec's script"
+            );
+            eprintln!("skipped -- no bash");
+            return;
+        };
+        let mut sink = no_notes();
+        let good = pam::check(
+            c"test",
+            &login(),
+            Some(&confdir),
+            password.as_bytes(),
+            &mut sink,
+        );
+        assert!(
+            matches!(good, pam::Verdict::Accepted { .. }),
+            "length {len}: {good:?}"
+        );
+        let mut wrong = password.clone().into_bytes();
+        wrong[len - 1] ^= 1;
+        let bad = pam::check(c"test", &login(), Some(&confdir), &wrong, &mut sink);
+        assert!(
+            matches!(bad, pam::Verdict::Refused { .. }),
+            "length {len}, last byte changed: {bad:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[test]

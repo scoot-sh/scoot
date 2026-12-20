@@ -261,21 +261,60 @@ fn locking_an_empty_session_blanks_and_keeps_blanking() {
     }
 }
 
-/// Resizing the output while locked reconfigures the lock surfaces. Without
-/// that, the client's next commit is a `dimensions_mismatch` protocol error --
-/// i.e. a killed lock client on a locked session.
+/// Resizing the output while locked reconfigures the lock surface to the new
+/// size, so the locker redraws at the size of the screen it covers. Without
+/// the configure nothing errors -- a lock surface's buffer must match its last
+/// *acked* configure, which stays the old size -- the lock UI just keeps the
+/// old size: clipped on a smaller screen (the password field can end up off
+/// it), parked in a corner of a larger one.
 #[test]
 fn resizing_the_output_reconfigures_the_lock_surface() {
+    const RESIZED: i32 = CANVAS * 2;
     let mut fixture = Fixture::new();
     fixture.run(Step::Lock);
     fixture.run(Step::map_lock_surface(0));
-    fixture.state.resize_output(CANVAS * 2, CANVAS * 2);
+    let (first_serial, width, height) =
+        fixture.report().lock_configures[0].expect("the first configure");
+    assert_eq!((width, height), (CANVAS as u32, CANVAS as u32));
+
+    assert!(fixture.state.resize_output(RESIZED, RESIZED));
     fixture.settle();
-    // The client acks and redraws at whatever size it was told; a mismatch
-    // would have disconnected it, which `report` reports as a dead client.
-    let report = fixture.report();
-    assert_eq!(report.locked, 1);
-    assert!(fixture.state.session_lock.is_locked());
+    let (serial, width, height) = fixture.report().lock_configures[0].expect("a configure");
+    assert_ne!(
+        serial, first_serial,
+        "the resize must send the lock surface a new configure"
+    );
+    assert_eq!(
+        (width, height),
+        (RESIZED as u32, RESIZED as u32),
+        "carrying the output's new size"
+    );
+
+    // The locker acks it and draws at the new size: accepted (a refused
+    // buffer would kill the client, and `report` would say so), and the
+    // lock screen covers the whole resized output.
+    fixture.run(Step::AckAndRedrawLockSurface { index: 0 });
+    assert_eq!(fixture.report().locked, 1);
+    fixture.state.request_render();
+    fixture.state.render();
+    let id = fixture.state.outputs.primary_id().expect("an output");
+    let backend = fixture.state.backends.get_mut(&id).expect("a backend");
+    assert_eq!(backend.size(), (RESIZED, RESIZED));
+    let pixels = backend
+        .capture(<[u8]>::to_vec)
+        .expect("a framebuffer readback");
+    for (x, y) in [
+        (0, 0),
+        (RESIZED - 1, 0),
+        (0, RESIZED - 1),
+        (RESIZED - 1, RESIZED - 1),
+    ] {
+        assert_eq!(
+            test_support::pixel(&pixels, RESIZED, x, y),
+            LOCK_BGRA,
+            "the redrawn lock surface must reach ({x}, {y}) of the resized output"
+        );
+    }
 }
 
 /// `wl_output` is what a lock client names its surface's screen with, and a

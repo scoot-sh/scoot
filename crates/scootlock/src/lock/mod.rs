@@ -41,6 +41,8 @@
 
 mod app;
 mod dispatch;
+#[cfg(test)]
+mod finish_tests;
 mod output;
 mod ready;
 
@@ -479,13 +481,14 @@ fn gone(app: &mut App) -> i32 {
 }
 
 /// Leave: make sure an unlock reached the compositor before the process
-/// (and its connection) goes.
-fn finish(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, code: i32) -> i32 {
+/// (and its connection) goes. Generic over the queue's state only so its
+/// tests can drive it without an `App`.
+fn finish<D>(conn: &Connection, queue: &mut EventQueue<D>, state: &mut D, code: i32) -> i32 {
     if code == exit::UNLOCKED {
         // A roundtrip: the compositor has processed `unlock_and_destroy`
         // when it answers. If it cannot answer, the session may still be
         // locked, which is the safe side; say so.
-        if conn.flush().is_err() || queue.roundtrip(app).is_err() {
+        if conn.flush().is_err() || queue.roundtrip(state).is_err() {
             warn(format_args!(
                 "scootlock: could not confirm the unlock with the compositor"
             ));
