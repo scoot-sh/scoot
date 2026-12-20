@@ -47,10 +47,14 @@ export type FieldState = (typeof FIELD_STATES)[number]
  * the six field states, plus info (a PAM info MessageLine while the field is
  * idle), otp (the same field with echo on and the prompt "Verification
  * code") and expired (the same field with the prompt "Retype new password"
- * and an info MessageLine with PAM's text), and fingerprint (the field
- * closed while PAM waits for a finger, with PAM's text).
+ * and an info MessageLine with PAM's text), fingerprint (the field
+ * closed while PAM waits for a finger, with PAM's text), and going-back
+ * (checking, with Shift+Tab or Escape pressed meanwhile: an info line says
+ * the screen goes back once the check is done, in place of the busy line),
+ * and going-back-finger (the same while PAM waits for a finger: PAM's text,
+ * then that line, in place of the hint to wait to type the password).
  */
-export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired", "fingerprint"] as const
+export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired", "fingerprint", "going-back", "going-back-finger"] as const
 export type GreetScenario = (typeof GREET_SCENARIOS)[number]
 
 /** greet.toml's `user-list`: "list" (the default, as natively) lists the machine's people; "typed" is `user-list = false` (and a machine with nobody to list): a Username field, nobody listed or named. */
@@ -228,6 +232,8 @@ export interface MessageLine {
 /** The greeter's own lines, derived from the field (not MessageLines): Caps Lock and the busy text (brief §4). */
 export const CAPS_TEXT = "Caps Lock is on"
 export const CHECKING_TEXT = "Signing in…"
+/** Shift+Tab or Escape pressed while PAM checks: the screen goes back once it is done (flow.rs `GOING_BACK`). */
+export const GOING_BACK_TEXT = "Going back once this check is done."
 
 export interface GreetRow {
   /** The raw login: the row's identity. */
@@ -405,12 +411,23 @@ export function greetView(s: GreetState): GreetView {
       fields.push(field("secret", "Password", "disabled", false))
       messages.push({ kind: "info", text: GREET_SAMPLE.finger })
       break
+    case "going-back":
+      // A back pressed while PAM checks waits for its answer, and says so.
+      fields.push(field("secret", "Password", "checking", true, { dots: dotsOf(GREET_SAMPLE.typed) }))
+      messages.push({ kind: "info", text: GOING_BACK_TEXT })
+      break
+    case "going-back-finger":
+      // The same while PAM waits for a finger: its text stays, the line after it.
+      fields.push(field("secret", "Password", "disabled", false))
+      messages.push({ kind: "info", text: `${GREET_SAMPLE.finger}. ${GOING_BACK_TEXT}` })
+      break
   }
   const prompt = fields.find((f) => f.id === "secret")!
   // Caps Lock reports to a focused, non-echoed field that takes input (brief §1.4).
   prompt.caps = s.caps && prompt.focused && !prompt.echo && (prompt.state === "idle" || prompt.state === "typing" || prompt.state === "failed")
   const checking = prompt.state === "checking"
-  const hints = [...(prompt.caps ? [CAPS_TEXT] : []), ...(checking ? [CHECKING_TEXT] : [])]
+  // A back waiting says so in place of the busy line.
+  const hints = [...(prompt.caps ? [CAPS_TEXT] : []), ...(checking && sc !== "going-back" ? [CHECKING_TEXT] : [])]
   return {
     typed,
     chosen,

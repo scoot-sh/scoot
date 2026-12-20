@@ -43,6 +43,10 @@ const SIZES: &[((u32, u32), u32)] = &[
     ((720, 2200), 2),
     ((640, 480), 3),
     ((320, 240), 1),
+    // Square: the bottom-left corner's confirm, lifted over a refusal,
+    // reaches the card's message lines unless the refusal goes on the card.
+    ((900, 900), 1),
+    ((1024, 1024), 1),
 ];
 /// greet.toml's `text-scale` values tried at every size.
 const TEXT_SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
@@ -59,10 +63,8 @@ const NO_ROOM: &[NoRoom] = &[
     ((320, 240), 1, 1.25, None),
     ((1280, 800), 2, 1.5, None),
     ((640, 480), 1, 1.5, None),
-    ((800, 480), 1, 1.5, Some(Side::Right)),
     ((640, 480), 3, 1.5, None),
     ((320, 240), 1, 1.5, None),
-    ((1920, 1200), 2, 2.0, Some(Side::Right)),
     ((1280, 800), 2, 2.0, None),
     ((800, 600), 1, 2.0, None),
     ((800, 480), 1, 2.0, None),
@@ -241,6 +243,28 @@ fn drawn(p: &Placed, text: &Text) -> Vec<(String, Edges, Edges)> {
     out
 }
 
+/// What `p` draws on the card's text or past the window: none, or the
+/// first.
+fn misplaced(p: &Placed, text: &Text) -> Option<String> {
+    if !p.g.shown {
+        return None;
+    }
+    for (what, shape, all) in drawn(p, text) {
+        if overlaps(shape, p.column) {
+            return Some(format!("{what} {shape:?} on the text {:?}", p.column));
+        }
+        // A buffer left of or above the window moves it; past its right
+        // or bottom edge only a shadow may reach.
+        if all.0 < 0 || all.1 < 0 {
+            return Some(format!("{what} {all:?} before the window"));
+        }
+        if shape.2 > i64::from(p.size.0) || shape.3 > i64::from(p.size.1) {
+            return Some(format!("{what} {shape:?} past the window"));
+        }
+    }
+    None
+}
+
 #[test]
 fn the_row_chip_confirm_and_refusal_never_reach_the_text_or_past_the_window() {
     let text = text();
@@ -248,28 +272,10 @@ fn the_row_chip_confirm_and_refusal_never_reach_the_text_or_past_the_window() {
         for side in [Side::Left, Side::Right] {
             for names in [SHORT, LONG, &[][..]] {
                 let p = place_at(&text, size, scale, text_scale, side, names);
-                let at = format!(
-                    "{}x{} at {scale}, text scale {text_scale}, text {side:?}, {names:?}",
-                    size.0, size.1
-                );
-                if !p.g.shown {
-                    continue;
-                }
-                for (what, shape, all) in drawn(&p, &text) {
-                    assert!(
-                        !overlaps(shape, p.column),
-                        "{at}: {what} {shape:?} on the text {:?}",
-                        p.column
-                    );
-                    // A buffer left of or above the window moves it; past
-                    // its right or bottom edge only a shadow may reach.
-                    assert!(
-                        all.0 >= 0 && all.1 >= 0,
-                        "{at}: {what} {all:?} before the window"
-                    );
-                    assert!(
-                        shape.2 <= i64::from(p.size.0) && shape.3 <= i64::from(p.size.1),
-                        "{at}: {what} {shape:?} past the window"
+                if let Some(wrong) = misplaced(&p, &text) {
+                    panic!(
+                        "{}x{} at {scale}, text scale {text_scale}, text {side:?}, {names:?}: {wrong}",
+                        size.0, size.1
                     );
                 }
             }
@@ -522,4 +528,186 @@ fn on_an_upright_screen_the_row_takes_a_top_corner_its_chip_and_labels_under_it(
             "{size:?} at {scale}"
         );
     }
+}
+
+/// The text on the left or on the right, the row in the corner away from
+/// it gives way alike: the same corner, scale, chip, labels and confirm,
+/// and shown or left out at the same sizes.
+#[test]
+fn both_text_sides_give_the_row_the_same_room() {
+    let text = text();
+    for (&(size, scale), text_scale) in SIZES.iter().flat_map(|s| TEXT_SCALES.map(|t| (s, t))) {
+        for names in [SHORT, LONG] {
+            let [left, right] = [Side::Left, Side::Right].map(|side| {
+                let g = place_at(&text, size, scale, text_scale, side, names).g;
+                (g.shown, g.chip_shown, g.top, g.drawn, g.labels, g.compact)
+            });
+            assert_eq!(
+                left, right,
+                "{}x{} at {scale}, text scale {text_scale}, {names:?}: \
+                 (shown, chip, top, drawn, labels, compact)",
+                size.0, size.1
+            );
+        }
+    }
+}
+
+/// The chip comes after the buttons in the focus chain exactly where it is
+/// drawn under them: on its own line in a top corner. Beside them, or on
+/// its own line over them in a bottom corner, it comes first.
+#[test]
+fn the_chip_is_last_in_the_focus_chain_only_where_it_is_drawn_under_the_buttons() {
+    let text = text();
+    let calm = PowerActions::new(PowerCan {
+        suspend: true,
+        restart: true,
+        shut_down: true,
+    });
+    let mut seen = [false; 2];
+    for (&(size, scale), text_scale) in SIZES.iter().flat_map(|s| TEXT_SCALES.map(|t| (s, t))) {
+        for side in [Side::Left, Side::Right] {
+            for names in [SHORT, LONG] {
+                let p = place_at(&text, size, scale, text_scale, side, names);
+                let at = format!(
+                    "{}x{} at {scale}, text scale {text_scale}, {side:?}, {names:?}",
+                    size.0, size.1
+                );
+                if !p.g.chip_shown {
+                    assert!(!p.g.chip_last, "{at}: no chip");
+                    continue;
+                }
+                let layout = p
+                    .power
+                    .layout(&text, &calm, FAR, FAR, p.sessions.chip_width_widest());
+                let lead = layout.lead.expect("the chip");
+                let under = lead.y >= layout.row[0].y + layout.row[0].height;
+                assert_eq!(p.g.chip_last, under, "{at}");
+                seen[usize::from(under)] = true;
+            }
+        }
+    }
+    assert_eq!(seen, [true, true], "both orders met");
+}
+
+/// Every size the sweep tries: widths 320 to 3840 and heights 240 to 2400
+/// device px on a coarse grid, at scales 1 to 3 and every text scale, and
+/// the asymmetric sizes below.
+fn sweep() -> Vec<((u32, u32), u32, f32)> {
+    let mut out = Vec::new();
+    for w in (320..=3840).step_by(352) {
+        for h in (240..=2400).step_by(240) {
+            for scale in 1..=3 {
+                for text_scale in TEXT_SCALES {
+                    out.push(((w, h), scale, text_scale));
+                }
+            }
+        }
+    }
+    out.extend(
+        ASYMMETRIC
+            .iter()
+            .map(|&(size, scale, text_scale, _)| (size, scale, text_scale)),
+    );
+    out
+}
+
+/// What a placement is: shown, the chip shown, in a top corner, the scale
+/// it is drawn at, the focus labels, and the confirm compact.
+type Placement = (bool, bool, bool, f32, bool, bool);
+
+fn placement(g: &Geometry) -> Placement {
+    (g.shown, g.chip_shown, g.top, g.drawn, g.labels, g.compact)
+}
+
+/// Sizes where the two sides choose different placements, each valid, and
+/// what differs. The row is not a mirror image: both corners read Suspend,
+/// Restart, Shut down from the left with the chip before them, so in the
+/// bottom-left corner the chip sits at the edge and the buttons nearer the
+/// text, and the widest focus label (Shut down) is the inner one. Within a
+/// few px of the room a step needs, one corner has it and the other does
+/// not, and each side takes the best placement it has. Whether the row,
+/// its chip and the whole confirm show is the same on both sides at every
+/// size (`the_row_never_reaches_the_text_and_both_sides_show_the_same_anywhere`).
+const ASYMMETRIC: &[((u32, u32), u32, f32, &str)] = &[
+    ((768, 864), 1, 1.0, "corner"),
+    ((704, 480), 1, 1.25, "scale"),
+    ((896, 672), 1, 2.0, "labels"),
+];
+
+/// Over the whole sweep, both text sides and short and long session names:
+/// nothing the row draws reaches the card's text or past the window, the
+/// row, its chip and the whole confirm show on both sides alike, and the
+/// whole placement is the same on both sides except at `ASYMMETRIC`.
+#[test]
+fn the_row_never_reaches_the_text_and_both_sides_show_the_same_anywhere() {
+    let sizes = sweep();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let found: Vec<String> = std::thread::scope(|s| {
+        let parts: Vec<_> = sizes
+            .chunks(sizes.len().div_ceil(threads))
+            .map(|part| {
+                s.spawn(move || {
+                    let text = text();
+                    let mut found = Vec::new();
+                    for &(size, scale, text_scale) in part {
+                        let asymmetric = ASYMMETRIC
+                            .iter()
+                            .find(|a| a.0 == size && a.1 == scale && a.2 == text_scale);
+                        for names in [SHORT, LONG] {
+                            let at = format!(
+                                "{}x{} at {scale}, text scale {text_scale}, {names:?}",
+                                size.0, size.1
+                            );
+                            let [left, right] = [Side::Left, Side::Right].map(|side| {
+                                let p = place_at(&text, size, scale, text_scale, side, names);
+                                if let Some(wrong) = misplaced(&p, &text) {
+                                    found.push(format!("{at}, text {side:?}: {wrong}"));
+                                }
+                                placement(&p.g)
+                            });
+                            let shows = |p: Placement| (p.0, p.0 && p.1, p.0 && p.5);
+                            if shows(left) != shows(right) {
+                                found.push(format!(
+                                    "{at}: (shown, chip, compact) {:?} on the left, {:?} on the right",
+                                    shows(left),
+                                    shows(right)
+                                ));
+                            }
+                            let same = !left.0 && !right.0 || left == right;
+                            match asymmetric {
+                                None if !same => found.push(format!(
+                                    "{at}: {left:?} with the text on the left, {right:?} on the right"
+                                )),
+                                Some(a) if same => {
+                                    found.push(format!("{at}: the same on both sides, not {}", a.3));
+                                }
+                                Some(a) => {
+                                    let differs = match a.3 {
+                                        "corner" => left.2 != right.2,
+                                        "scale" => left.3 != right.3,
+                                        _ => left.4 != right.4,
+                                    };
+                                    if !differs {
+                                        found.push(format!("{at}: {left:?} and {right:?}: not {}", a.3));
+                                    }
+                                }
+                                None => {}
+                            }
+                        }
+                    }
+                    found
+                })
+            })
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().unwrap())
+            .collect()
+    });
+    assert!(
+        found.is_empty(),
+        "{} found:\n{}",
+        found.len(),
+        found.join("\n")
+    );
 }

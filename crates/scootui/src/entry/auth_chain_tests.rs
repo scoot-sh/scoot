@@ -629,3 +629,80 @@ fn a_click_with_nothing_open_is_a_plain_move() {
         assert_eq!(chain.pointer_focus(to), Moved(to));
     }
 }
+
+/// A stop moved to another place walks in its new order both ways, and
+/// focus (with its ring, or parked on a field that went off) stays on the
+/// stop it was on, whichever way the move goes and wherever focus is.
+#[test]
+fn a_moved_stop_takes_its_new_place_and_focus_stays_on_its_stop() {
+    // The chip after the buttons, as under them in a top corner.
+    let mut chain = greeter();
+    assert!(chain.move_stop(SESSION, SHUT_DOWN));
+    let order: Vec<usize> = (0..6)
+        .map(|_| match tab(&mut chain) {
+            Moved(at) => at,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    // Field, then Suspend, Restart, Shut down (now 2, 3, 4), the chip (5), the user row.
+    assert_eq!(order, [2, 3, 4, 5, PICKER, FIELD]);
+    assert_eq!(chain.stop(5).map(|s| s.kind), Some(StopKind::SessionChip));
+    assert_eq!(chain.stop(2).map(|s| s.kind), Some(StopKind::Button));
+    assert_eq!(shift_tab(&mut chain), Moved(PICKER));
+    assert_eq!(shift_tab(&mut chain), Moved(5));
+    // Focus on each stop, the move made each way: it follows its stop.
+    for focus in 0..6 {
+        for (from, to) in [(SESSION, SHUT_DOWN), (SHUT_DOWN, SESSION)] {
+            let mut chain = greeter();
+            if from == SHUT_DOWN {
+                assert!(chain.move_stop(SESSION, SHUT_DOWN));
+            }
+            for _ in 0..focus + 5 {
+                tab(&mut chain);
+            }
+            let at = chain.focused().unwrap();
+            // Each stop told apart: the buttons by being busy or not.
+            let mark = |chain: &AuthChain, at: usize| {
+                let stop = chain.stop(at).unwrap();
+                (stop.kind, stop.busy)
+            };
+            chain.set_stop(
+                at,
+                Stop {
+                    busy: true,
+                    ..chain.stop(at).unwrap()
+                },
+            );
+            let was = mark(&chain, at);
+            assert!(chain.move_stop(from, to));
+            let now = chain.focused().unwrap();
+            assert_eq!(mark(&chain, now), was, "focus {focus}, {from} to {to}");
+            assert!(
+                chain.ring_on(now),
+                "focus {focus}, {from} to {to}: the ring stays"
+            );
+        }
+    }
+    // Focus parked on a field that went off stays parked on it.
+    let mut chain = greeter();
+    chain.set_stop(
+        FIELD,
+        Stop {
+            enabled: false,
+            ..Stop::new(StopKind::Field)
+        },
+    );
+    assert!(chain.move_stop(PICKER, SHUT_DOWN));
+    assert_eq!(chain.focused(), None);
+    chain.set_stop(0, Stop::new(StopKind::Field));
+    assert_eq!(
+        chain.focused(),
+        Some(0),
+        "the field moved to 0, focus with it"
+    );
+    // Past the end: nothing moves.
+    let mut chain = greeter();
+    assert!(!chain.move_stop(SESSION, 6));
+    assert!(!chain.move_stop(6, SESSION));
+    assert_eq!(chain, greeter());
+}

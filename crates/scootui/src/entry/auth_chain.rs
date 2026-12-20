@@ -209,6 +209,39 @@ impl AuthChain {
         true
     }
 
+    /// Moves stop `from` to place `to`, the stops between shifting one
+    /// place toward where it was: a screen that draws a control elsewhere
+    /// (the greeter's session chip under its power buttons, in a top
+    /// corner) keeps Tab in the order it draws. Focus, parked or not, and
+    /// its ring stay on the stop they were on. False (and no change) past
+    /// the last stop.
+    pub fn move_stop(&mut self, from: usize, to: usize) -> bool {
+        let Some(stops) = self.stops.get_mut(..self.len) else {
+            return false;
+        };
+        if from >= stops.len() || to >= stops.len() {
+            return false;
+        }
+        if from < to {
+            stops[from..=to].rotate_left(1);
+        } else {
+            stops[to..=from].rotate_right(1);
+        }
+        if let Some(at) = self.chain.focused() {
+            let now = if at == from {
+                to
+            } else if from < at && at <= to {
+                at - 1
+            } else if to <= at && at < from {
+                at + 1
+            } else {
+                at
+            };
+            self.chain.set(now);
+        }
+        true
+    }
+
     /// Whether typing off the field may move to it (the greeter: only
     /// once a user is chosen).
     pub fn set_can_type(&mut self, can_type: bool) {

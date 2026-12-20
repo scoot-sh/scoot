@@ -248,3 +248,95 @@ fn going_back_from_a_typed_name_keeps_it() {
         assert_eq!(username(&mut desk), "bob", "{back:?}");
     }
 }
+
+/// The state file is read again before the login is remembered: a line
+/// deleted while the screen showed (from another console, or over SSH)
+/// stays deleted, and only the lines of who signed in change.
+#[test]
+fn an_edit_to_the_state_file_while_the_screen_shows_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    let at_start = "last-user carol\nsession carol sway\nsession dave scoot\n";
+    std::fs::write(&path, at_start).unwrap();
+    let mut people = super::super::people::People::for_tests(path.clone());
+    // Meanwhile carol's session is forgotten, to move her to another.
+    std::fs::write(&path, "last-user carol\nsession dave scoot\n").unwrap();
+    let mut desk = picked("bob");
+    desk.say(Response::Success);
+    desk.pam(Pam::Secret, "Password: ");
+    desk.type_text("pw");
+    desk.key(ENTER);
+    desk.say(Response::Success);
+    desk.say(Response::Success);
+    people.accept(&desk.flow, || {});
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("session carol"), "{saved:?}");
+    assert!(saved.contains("session dave scoot\n"), "{saved:?}");
+    assert!(saved.contains("session bob sway\n"), "{saved:?}");
+    assert!(
+        saved.contains("last-user carol\n"),
+        "bob is not listed: {saved:?}"
+    );
+}
+
+/// Logs bob in, the person picked, with `people` remembering.
+fn bob_logs_in(people: &mut super::super::people::People) {
+    let mut desk = picked("bob");
+    desk.say(Response::Success);
+    desk.pam(Pam::Secret, "Password: ");
+    desk.type_text("pw");
+    desk.key(ENTER);
+    desk.say(Response::Success);
+    desk.say(Response::Success);
+    people.accept(&desk.flow, || {});
+}
+
+#[test]
+fn a_state_file_that_cannot_be_read_at_the_save_is_left_as_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    let held = "last-user carol\nsession carol sway\nsession dave scoot\n";
+    std::fs::write(&path, held).unwrap();
+    let mut people = super::super::people::People::for_tests(path.clone());
+    // Meanwhile it can no longer be read.
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        // Running as root: no permission stops a read.
+        eprintln!("skipped: the file is still readable (root?)");
+        return;
+    }
+    bob_logs_in(&mut people);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), held);
+}
+
+#[test]
+fn a_state_path_that_is_no_longer_a_file_at_the_save_is_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    std::fs::write(&path, "last-user carol\nsession carol sway\n").unwrap();
+    let mut people = super::super::people::People::for_tests(path.clone());
+    // Meanwhile something else takes its place: a fifo, never opened for
+    // writing, so a read would wait for ever were it not refused.
+    std::fs::remove_file(&path).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+    bob_logs_in(&mut people);
+    let kind = std::fs::symlink_metadata(&path).unwrap().file_type();
+    assert!(
+        std::os::unix::fs::FileTypeExt::is_fifo(&kind),
+        "the fifo is still there: {kind:?}"
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        1,
+        "and nothing beside it"
+    );
+}

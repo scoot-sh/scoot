@@ -695,6 +695,11 @@ jobs:
                 # executes it; repo-rules (always run) tests it and checks the
                 # lockfile record it writes, and the docs-site job the pin.
                 scripts/update-pnpm-deps-hash) ;;
+                # The libc gate: the scootgreet and scootlaunch jobs run it;
+                # repo-rules (always run) runs its tests.
+                scripts/check-libc-via-xkbcommon | scripts/test_check_libc_via_xkbcommon.py)
+                  scootgreet=true
+                  scootlaunch=true ;;
                 # The fuzz lockfile check: the repo-rules job runs it and its
                 # tests on every change, so a change to it alone runs nothing
                 # more.
@@ -1304,7 +1309,9 @@ jobs:
   # a push, and of its Claude Code hook, of packaging.yml's advisory
   # tracking-issue script, which calls no network, and of
   # scripts/clippy-features, the feature matrix (its planted-feature test
-  # runs `cargo metadata` on a scratch crate, which needs no build either).
+  # runs `cargo metadata` on a scratch crate, which needs no build either),
+  # and of scripts/check-libc-via-xkbcommon (`cargo tree` over stand-in
+  # path crates, no build).
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
@@ -1329,6 +1336,8 @@ jobs:
         run: python3 scripts/test_advisory_issue.py
       - name: The feature-matrix script's own tests
         run: python3 scripts/test_clippy_features.py
+      - name: The libc gate's own tests (stand-in crates, nothing built)
+        run: python3 scripts/test_check_libc_via_xkbcommon.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
   # must use a commit type from scripts/check-pr-title and name every crate

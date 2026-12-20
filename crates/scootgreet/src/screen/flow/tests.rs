@@ -1170,3 +1170,169 @@ fn shift_tab_with_greetd_gone_goes_back_keeping_the_name_and_then_leaves_the_fie
         ("", "bob")
     );
 }
+
+/// The end of the whole wait stays a deadline once it is past: a wake at
+/// that very moment, before `tick` gave up, still has one more, and the
+/// screen ends there.
+#[test]
+fn the_end_of_the_wait_is_still_a_deadline_once_it_is_past() {
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    let end = desk.now + GIVE_UP;
+    for late in [Duration::ZERO, SEC] {
+        let now = end + late;
+        assert_eq!(desk.flow.deadline(now), Some(end), "{late:?} past the end");
+    }
+    desk.pass(GIVE_UP);
+    assert!(matches!(desk.flow.ending(), Some(Ending::GaveUp(_))));
+}
+
+/// The whole wait counts from what greetd was last asked: an answer, or the
+/// cancel Escape sends, starts it again, so a person who sat at the prompt
+/// for longer than it is not sent to the text login a moment later.
+#[test]
+fn an_answer_or_an_escape_after_a_long_prompt_starts_the_wait_again() {
+    for leave in [false, true] {
+        let mut desk = Desk::at_password();
+        desk.pass(GIVE_UP + SEC);
+        assert_eq!(desk.flow.ending(), None, "the person's own time");
+        if leave {
+            desk.key(ESCAPE);
+            assert_eq!(desk.sent.take(), "cancel");
+        } else {
+            desk.type_text("right");
+            desk.key(ENTER);
+            assert_eq!(desk.sent.take(), "[right]");
+        }
+        desk.pass(SEC);
+        assert_eq!(desk.flow.ending(), None, "escape: {leave}");
+        desk.pass(GIVE_UP - 2 * SEC);
+        assert_eq!(desk.flow.ending(), None, "escape: {leave}");
+        desk.pass(SEC);
+        assert!(
+            matches!(desk.flow.ending(), Some(Ending::GaveUp(_))),
+            "escape: {leave}"
+        );
+    }
+}
+
+/// Giving up wipes what was typed ahead for the prompt that never came,
+/// whether the wait ran out or Escape left it.
+#[test]
+fn giving_up_wipes_an_answer_typed_ahead() {
+    for escape in [false, true] {
+        let mut desk = Desk::new();
+        desk.enter_name("alice");
+        desk.type_text("secret");
+        assert_eq!(desk.typed(), "*secret");
+        if escape {
+            desk.pass(QUIET);
+            desk.key(ESCAPE);
+        } else {
+            desk.pass(GIVE_UP);
+        }
+        assert!(
+            matches!(desk.flow.ending(), Some(Ending::GaveUp(_))),
+            "escape: {escape}"
+        );
+        assert_eq!(desk.typed(), "*", "escape: {escape}");
+    }
+}
+
+/// The bound on PAM's messages is per question: an answer starts the count
+/// again, so a module that talks a lot before and after the password is not
+/// taken for one that never stops.
+#[test]
+fn an_answer_starts_the_count_of_messages_again() {
+    use crate::greetd::conversation::MAX_NOTICES;
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    for _ in 0..MAX_NOTICES - 1 {
+        desk.pam(Pam::Info, "Still here.");
+        assert_eq!(desk.sent.take(), "ack");
+    }
+    desk.pam(Pam::Secret, "Password: ");
+    desk.type_text("right");
+    desk.key(ENTER);
+    assert_eq!(desk.sent.take(), "[right]");
+    for _ in 0..MAX_NOTICES {
+        desk.pam(Pam::Info, "Still here.");
+        assert_eq!(desk.sent.take(), "ack");
+    }
+    assert_eq!(desk.flow.title(), "alice");
+}
+
+/// A back pressed while PAM checks says that the screen goes back once the
+/// check is done, in place of the busy line; an Enter that takes the back
+/// back takes the line too, and the back, once it happens, leaves no trace.
+#[test]
+fn a_back_waiting_for_pam_says_so_until_it_happens_or_an_enter_takes_it_back() {
+    for action in [KeyAction::Previous, ESCAPE] {
+        let mut desk = Desk::at_password();
+        desk.type_text("guess");
+        desk.key(ENTER);
+        desk.sent.take();
+        assert_eq!(desk.row(), "");
+        desk.key(action);
+        assert_eq!(desk.row(), GOING_BACK, "{action:?}");
+        desk.pass(SLOW);
+        assert_eq!(desk.row(), GOING_BACK, "{action:?}: over the busy line");
+        // An Enter takes the back back: the busy line again.
+        desk.key(ENTER);
+        assert_eq!(desk.row(), STILL_CHECKING, "{action:?}");
+        // Pressed again, it goes back once PAM asks, and says nothing then.
+        desk.key(action);
+        assert_eq!(desk.row(), GOING_BACK, "{action:?}");
+        desk.pam(Pam::Secret, "Password: ");
+        assert_eq!(desk.sent.take(), "cancel");
+        assert_eq!(desk.flow.prompt(), "Username");
+        assert_eq!(desk.row(), "", "{action:?}");
+    }
+}
+
+/// At a fingerprint reader, or with another message from PAM on the row,
+/// the row keeps PAM's words and says the screen goes back after them, in
+/// place of the hint to wait for the password; a quiet greetd still says
+/// so first.
+#[test]
+fn a_back_waiting_for_a_finger_keeps_pams_words_and_says_it_goes_back() {
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    desk.pam(Pam::Info, "Place your finger on the fingerprint reader");
+    desk.key(KeyAction::Previous);
+    let row = desk.row();
+    assert!(row.starts_with("Place your finger"), "{row}");
+    assert!(row.ends_with(GOING_BACK) && !row.contains(FINGER), "{row}");
+    desk.pam(Pam::Info, "Failed to match fingerprint");
+    assert!(desk.row().ends_with(GOING_BACK), "{}", desk.row());
+    desk.pass(QUIET_FINGER);
+    assert_eq!(desk.row(), UNANSWERED);
+
+    let mut desk = Desk::new();
+    desk.enter_name("alice");
+    desk.pam(Pam::Info, "Touch your security key.");
+    desk.key(ESCAPE);
+    assert_eq!(desk.row(), format!("Touch your security key. {GOING_BACK}"));
+    desk.key(ENTER);
+    assert_eq!(desk.row(), "Touch your security key.");
+}
+
+/// A refusal still on the row once the next attempt has begun (said until
+/// the next key) gives way to the line about a back waiting for greetd;
+/// without a back it stays.
+#[test]
+fn a_back_waiting_says_so_over_a_refusal_still_on_the_row() {
+    let mut desk = Desk::at_password();
+    desk.wrong();
+    desk.pass(SEC);
+    assert_eq!(desk.sent.take(), "cancel", "the next attempt begins");
+    assert_eq!(desk.row(), FAILED_TYPED_NAME, "no back: the refusal stays");
+    desk.key(KeyAction::Previous);
+    assert_eq!(desk.row(), GOING_BACK);
+    desk.say(Response::Success);
+    assert_eq!(desk.sent.take(), "create:alice");
+    assert_eq!(desk.row(), GOING_BACK, "still greetd's turn");
+    desk.pam(Pam::Secret, "Password: ");
+    assert_eq!(desk.sent.take(), "cancel");
+    assert_eq!((desk.flow.prompt(), desk.row().as_str()), ("Username", ""));
+}

@@ -23,10 +23,17 @@ if [ -n "$bad" ]; then
     exit 1
 fi
 # The tree names these two as fine, since the chain runs through them, so a
-# `libc` of their own would pass it.
-if grep -nE '^libc[[:space:]]*(=|\.)|^\[.*dependencies\.libc\]|package[[:space:]]*=[[:space:]]*"libc"' \
-    "crates/$package/Cargo.toml" crates/scootui/Cargo.toml; then
-    echo "::error title=a first-party crate depends on the libc crate directly::$package and scootui reach libc only through xkbcommon"
+# `libc` of their own would pass it. Cargo reads their manifests, so no
+# spelling gets by (an indented or quoted key, a renamed or single-quoted
+# package, a target table): the crates that depend on libc directly, as
+# Cargo resolves it, for any target, normal, build and dev dependencies.
+# A loop's status is its last command's: each cargo that fails fails this.
+direct=$(for root in "$package" scootui; do
+    cargo tree -p "$root" -i libc -e normal,build,dev --target all --prefix depth --depth 1 || exit 1
+done)
+own=$(sed -n 's/^1\([^ ]*\) .*/\1/p' <<<"$direct" | grep -xE "scootui|$package" | sort -u || true)
+if [ -n "$own" ]; then
+    echo "::error title=a first-party crate depends on the libc crate directly::$(tr '\n' ' ' <<<"$own")reach libc only through xkbcommon"
     exit 1
 fi
 echo "ok: the libc crate enters $package only through xkbcommon"

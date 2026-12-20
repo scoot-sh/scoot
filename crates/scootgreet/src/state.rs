@@ -205,20 +205,29 @@ impl State {
 }
 
 /// The state at `path`, and what was wrong with it. A missing file says
-/// nothing. Temporary files that a save cut short left beside it (any
-/// process's: the pid in the name is gone by now) are removed first.
+/// nothing. Temporary files that a save cut short left beside it are
+/// removed first: those whose process no longer runs and that nobody has
+/// written for a while, since another seat's screen may be saving
+/// ([`sweep`]).
 pub fn load(path: &Path) -> (State, Option<String>) {
+    reread(path).unwrap_or_else(|why| (State::default(), Some(why)))
+}
+
+/// As [`load`], but a file that is there and cannot be read (no
+/// permission, not a regular file, an I/O error) is an `Err`, not an empty
+/// state: a save after it would replace what could not be read.
+pub fn reread(path: &Path) -> Result<(State, Option<String>), String> {
     sweep(path);
     match read(path) {
         Ok(Some(bytes)) => {
             let (state, note) = State::parse(&bytes);
-            (
+            Ok((
                 state,
                 note.map(|note| format!("{}: {note}", path.display())),
-            )
+            ))
         }
-        Ok(None) => (State::default(), None),
-        Err(why) => (State::default(), Some(format!("{}: {why}", path.display()))),
+        Ok(None) => Ok((State::default(), None)),
+        Err(why) => Err(format!("{}: {why}", path.display())),
     }
 }
 

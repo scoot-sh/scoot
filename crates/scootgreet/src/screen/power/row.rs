@@ -46,8 +46,8 @@ use scootui::auth_screen::look::Look;
 use scootui::auth_screen::view::field_style;
 use scootui::entry::FieldStyle;
 use scootui::entry::{
-    LeadSlot, PopupPlacement, PowerActions, PowerCan, PowerHit, PowerLayout, PowerPainter,
-    PowerView, SessionPicker, SessionPickerPainter, SessionPickerView,
+    LeadSlot, PopupPlacement, PowerAction, PowerActions, PowerCan, PowerHit, PowerLayout,
+    PowerPainter, PowerView, SessionPicker, SessionPickerPainter, SessionPickerView,
 };
 use scootui::paint::{Canvas, Span};
 use scootui::region::Rect;
@@ -167,6 +167,9 @@ struct Geometry {
     shown: bool,
     /// Whether the session chip shows: there is room for it.
     chip_shown: bool,
+    /// The chip is drawn under the buttons, on a line of its own: it comes
+    /// after them in the focus chain.
+    chip_last: bool,
     /// The confirm leaves its question out.
     compact: bool,
     /// A refusal is said on the card: under the row it would reach the
@@ -252,6 +255,12 @@ impl Row {
     /// `None` before the row is placed.
     pub fn room(&self) -> Option<(bool, bool)> {
         self.geometry.map(|g| (g.shown, g.shown && g.chip_shown))
+    }
+
+    /// Whether the chip is drawn under the buttons, on a line of its own
+    /// (in a top corner): Tab reaches it after them.
+    pub fn chip_last(&self) -> bool {
+        self.geometry.is_some_and(|g| g.shown && g.chip_last)
     }
 
     /// Whether `said` is said under the row: there is room for it there,
@@ -856,17 +865,30 @@ fn geometry(
     let mut shown = !hits(on_window(row_reach, row_start, 0));
     // The confirm: the whole question where it fits, else Cancel and the
     // action alone.
-    let confirm_at = |painter: &PowerPainter| {
+    let confirm_at = |painter: &PowerPainter, lifted: u32| {
         let c = painter.confirm_damage(text, FAR, FAR);
-        on_window(c, c.x, 0)
+        // In a left-hand corner the capsule's own edge is at the inset, as
+        // `state_corner` draws it, its shadow reaching past: the widest
+        // capsule's edge, not its shadow's, is where it starts.
+        let start = PowerAction::ALL
+            .into_iter()
+            .filter_map(|action| {
+                let mut armed = calm;
+                armed.press(action, 0);
+                painter.layout(text, &armed, FAR, FAR, 0).confirm
+            })
+            .map(|confirm| confirm.capsule.x)
+            .min()
+            .unwrap_or(c.x);
+        on_window(c, start, lifted)
     };
     let mut compact = false;
     if shown {
-        let whole = confirm_at(painter);
+        let whole = confirm_at(painter, 0);
         if hits(whole) || !inside(whole) {
             painter.set_compact_confirm(true);
             compact = true;
-            let short = confirm_at(painter);
+            let short = confirm_at(painter, 0);
             shown = !hits(short) && inside(short);
         }
     }
@@ -893,6 +915,30 @@ fn geometry(
     };
     let on_row = line_top(painter);
     let mut chip_shown = chip && shown;
+    let own_line = if top {
+        LeadSlot::Below {
+            at_start: left_side,
+        }
+    } else {
+        LeadSlot::Above {
+            at_start: left_side,
+        }
+    };
+    // Where the chip reaches on the window, with the row's start beside it,
+    // in the slot the painter has: none where it would reach the text, or
+    // past the window's top or bottom.
+    let chip_at = |painter: &PowerPainter, sessions: &SessionPickerPainter| {
+        let at = painter.layout(text, &calm, FAR, FAR, sessions.chip_width_widest());
+        at.lead
+            .map(|lead| (sessions.chip_damage(lead.x, lead.y), lead.x.min(row_start)))
+            .filter(|&(r, start)| {
+                let w = on_window(r, start, 0);
+                !hits(w) && w.1 >= 0 && w.3 <= out_h
+            })
+    };
+    let mut chip_reach = None;
+    // The chip on a line of its own, not beside the buttons.
+    let mut chip_alone = false;
     if chip_shown {
         let beside = free(on_row).saturating_sub(buttons + px(LEAD_GAP));
         sessions.fit(0, room);
@@ -900,19 +946,13 @@ fn geometry(
         // As wide as the widest installed name needs.
         sessions.fit(room, room);
         let whole = sessions.chip_damage(FAR, FAR).width;
-        painter.set_lead_slot(if top {
-            LeadSlot::Below {
-                at_start: left_side,
-            }
-        } else {
-            LeadSlot::Above {
-                at_start: left_side,
-            }
-        });
+        painter.set_lead_slot(own_line);
         let above = free(line_top(painter));
         // The popup lines up with the chip's edge away from the corner and
         // opens over the row: from the inset across, or back from there.
-        if whole > beside && above > beside && above >= least {
+        let alone = whole > beside && above > beside && above >= least;
+        chip_alone = alone;
+        if alone {
             sessions.fit(above, room);
         } else if beside >= least {
             painter.set_lead_slot(LeadSlot::Before);
@@ -921,28 +961,37 @@ fn geometry(
             painter.set_lead_slot(LeadSlot::Before);
             chip_shown = false;
         }
-    }
-    let mut chip_reach = None;
-    if chip_shown {
-        let at = painter.layout(text, &calm, FAR, FAR, sessions.chip_width_widest());
-        chip_reach = at.lead.map(|lead| {
-            let start = lead.x.min(row_start);
-            (sessions.chip_damage(lead.x, lead.y), start)
-        });
-        // Never on the text, nor past the window's top or bottom.
-        if chip_reach.is_some_and(|(r, start)| {
-            let w = on_window(r, start, 0);
-            hits(w) || w.1 < 0 || w.3 > out_h
-        }) {
-            chip_shown = false;
-            chip_reach = None;
-            painter.set_lead_slot(LeadSlot::Before);
+        if chip_shown {
+            chip_reach = chip_at(painter, sessions);
+            // In a left-hand corner the chip before the buttons moves them
+            // right, and a focused button's label with them: on its own
+            // line, where that has room, the labels stay, as they do in a
+            // right-hand corner.
+            let pushes = |reach: Option<(Rect, u32)>| {
+                reach.is_some_and(|(_, start)| labels && hits(on_window(row_reach, start, 0)))
+            };
+            if !alone && above >= least && pushes(chip_reach) {
+                painter.set_lead_slot(own_line);
+                sessions.fit(above, room);
+                let own = chip_at(painter, sessions);
+                if own.is_some() && !pushes(own) {
+                    chip_reach = own;
+                    chip_alone = true;
+                } else {
+                    painter.set_lead_slot(LeadSlot::Before);
+                    sessions.fit(beside, if left_side { room } else { beside });
+                }
+            }
+            if chip_reach.is_none() {
+                chip_shown = false;
+                chip_alone = false;
+                painter.set_lead_slot(LeadSlot::Before);
+            }
         }
     }
     if let Some((r, start)) = chip_reach {
         all = union(all, r);
-        // In a left-hand corner the chip before the buttons moves them
-        // right, and a focused button's label with them.
+        // Beside the buttons all the same: the labels go.
         if labels && hits(on_window(row_reach, start, 0)) {
             painter.set_row_labels(false);
             labels = false;
@@ -959,14 +1008,21 @@ fn geometry(
     let lifted = gap + line * REFUSED_LINES as u32;
     let refusal_top = out_h - i64::from(inset_px) - i64::from(lifted - gap);
     let width = px(POWER_REFUSED_WIDTH).min(room).min(free(refusal_top));
+    // A refusal stays until the next confirmed press, so a confirm opens
+    // over it, lifted as the row is: whole or compact, as decided above.
+    // The state's left edge: the chip's, where it is before the buttons.
+    let state_start = chip_reach.map_or(row_start, |(_, start)| start);
     let refusal_on_card = top
         || width < px(REFUSED_LEAST)
-        || hits(on_window(row_reach, row_start, lifted))
+        || hits(on_window(row_reach, state_start, lifted))
+        || hits(confirm_at(painter, lifted))
+        || confirm_at(painter, lifted).1 < 0
         || chip_reach.is_some_and(|(r, start)| hits(on_window(r, start, lifted)))
-        || on_window(row_reach, row_start, lifted).1 < 0;
+        || on_window(row_reach, state_start, lifted).1 < 0;
     if !shown {
         // Nothing: a pixel in the corner, drawn clear and never hit.
         chip_shown = false;
+        chip_alone = false;
         all = Rect {
             x: FAR - scale,
             y: FAR - scale,
@@ -1044,6 +1100,7 @@ fn geometry(
         drawn,
         shown,
         chip_shown,
+        chip_last: chip_shown && chip_alone && top,
         compact,
         refusal_on_card,
         top,

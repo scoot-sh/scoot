@@ -89,11 +89,14 @@ switch back.
   open the list to pick someone else, or type to go on with the password.
   While a password is being checked, or the screen waits for a finger,
   it goes back as soon as that is over: the login service takes nothing
-  else until then. While the login service is unreachable, Shift+Tab
+  else until then. The line under the field says so meanwhile, and Enter
+  cancels the going back. While the login service is unreachable, Shift+Tab
   still goes back, and Enter starts the new login once the service is back.
 - **Tab** on a typed username enters it, as Enter does. Anywhere else it
   moves on in the order the screen draws: the session, the power buttons,
-  then the list of people and back to the field. It skips what is not
+  then the list of people and back to the field. Where the session has
+  its own line under the buttons (in a top corner), the buttons come
+  first, then the session. It skips what is not
   shown, stays in the field when nothing after it is (the list sits
   above), and never sends a password. Shift+Tab goes the other way.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
@@ -158,8 +161,9 @@ before anyone is named, it is for whoever logs in, until you pick again.
 Each person gets the session they started last time, if it is still
 installed; the `session` setting is for everyone the screen has not
 remembered yet. The session never covers the clock or the card: when a name
-does not fit beside the power buttons, it moves to its own line above
-them, shortened with "…" if it still does not fit. Sessions are the
+does not fit beside the power buttons, or beside them would push a
+button's label onto the text, it moves to its own line above them (under
+them in a top corner), shortened with "…" if it still does not fit. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
 file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program
@@ -170,7 +174,12 @@ The screen remembers the last person and each person's session (with
 `/var/lib/scootgreet/state`: usernames and session names only, readable by
 the `greeter` user alone. It writes the file after greetd accepts a login, so the `greeter` user must own
 `/var/lib/scootgreet` (step 2 above). If it cannot, it still logs you in
-and says why in the log. Delete the file to forget everything.
+and says why in the log. Delete the file to forget everything, or a
+person's `session` line to forget only their session. It reads the file
+again just before it writes, so an edit made while the login screen shows,
+from another console or over SSH, is kept. If it cannot read the file
+then (its permissions changed, or something else took its place), it
+leaves the file alone, does not remember that login, and says why in the log.
 
 If no session is installed, the screen starts `fallback-session` if you set
 it. Otherwise it says where it looked, and Escape leaves for the text login.
@@ -211,7 +220,9 @@ Cancel selected, so a Tab then Enter typed from habit only opens the
 question, and a second Enter closes it.
 
 Tab moves from the field to the session, Suspend, Restart, Shut down, the
-list of people and back to the field, skipping what is not shown.
+list of people and back to the field, skipping what is not shown. In a top
+corner with the session on its own line under the buttons, it goes to
+Suspend, Restart and Shut down first, then the session.
 Shift+Tab goes the other way from the username, and from a later question
 goes back to the username first, unless you picked the person from the
 list: then it moves to the list, as Escape does. On a button, Enter or Space presses

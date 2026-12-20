@@ -575,3 +575,126 @@ fn at_1280_by_800_the_corner_label_keeps_clear_of_the_edge() {
     }
     keep("refused", &refused);
 }
+
+/// The look `SCOOTGREET_SHOTS_LOOK` names (its `greet.toml`, with the text
+/// on `side`), its wallpaper as greet.toml's, and where to keep pictures:
+/// `SCOOTGREET_SHOTS`.
+fn shots_look(side: &str) -> (Option<String>, String, Option<PathBuf>) {
+    let shots = std::env::var_os("SCOOTGREET_SHOTS").map(PathBuf::from);
+    let look_dir = std::env::var_os("SCOOTGREET_SHOTS_LOOK").map(PathBuf::from);
+    let look = look_dir.as_ref().map(|dir| {
+        let look = std::fs::read_to_string(dir.join("greet.toml")).unwrap();
+        look.lines()
+            .map(|line| {
+                if line.starts_with("text-side") {
+                    format!("text-side = \"{side}\"\n")
+                } else {
+                    format!("{line}\n")
+                }
+            })
+            .collect()
+    });
+    let wallpaper = look_dir
+        .map(|dir| dir.join("wallpaper.png"))
+        .filter(|picture| picture.is_file())
+        .map(|picture| format!("[wallpaper]\nimage = \"{}\"\n", picture.display()))
+        .unwrap_or_default();
+    (look, wallpaper, shots)
+}
+
+fn keep_shot(shots: &Option<PathBuf>, name: &str, png: &[u8]) {
+    if let Some(dir) = shots {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
+    }
+}
+
+/// A small screen with large text on the right still has the row, in the
+/// bottom-left corner, as it does with the text on the left: Shift+Tab
+/// from the username reaches Shut down, whose confirm shuts down.
+/// `SCOOTGREET_SHOTS` keeps the row and its confirm.
+#[test]
+fn a_small_screen_with_large_text_on_the_right_keeps_the_row() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let (look, wallpaper, shots) = shots_look("right");
+    let address = logind.address();
+    let env = [("DBUS_SYSTEM_BUS_ADDRESS", address.as_str())];
+    let Some(desk) = Desk::start(
+        "power-small-right",
+        &[("alice", password())],
+        &Options {
+            config: &format!("text-scale = 1.5\ntext-side = \"right\"\n{wallpaper}"),
+            look: look.as_deref(),
+            size: (800, 480),
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    asked(&desk, &logind);
+    keep_shot(&shots, "small-right", &desk.settled(1));
+    assert!(
+        !desk.greeter.log().contains("no room"),
+        "{}",
+        desk.greeter.log()
+    );
+    desk.key("shift+Tab");
+    desk.key("Return");
+    desk.idle();
+    keep_shot(&shots, "small-right-confirm", &desk.settled(1));
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Return");
+    logind.wait_for("PowerOff", |calls| {
+        calls.iter().any(|c| c.member == "PowerOff")
+    });
+    assert_eq!(logind.actions(), [acted("PowerOff")]);
+}
+
+/// On an upright phone, the row in the top corner with the session on its
+/// own line under it: Tab from the empty username goes to Suspend first,
+/// as drawn, not to the session. `SCOOTGREET_SHOTS` keeps the corner with
+/// Suspend focused.
+#[test]
+fn in_a_top_corner_tab_reaches_the_buttons_before_the_session_under_them() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let (look, wallpaper, shots) = shots_look("left");
+    let address = logind.address();
+    let env = [("DBUS_SYSTEM_BUS_ADDRESS", address.as_str())];
+    let Some(desk) = Desk::start(
+        "power-top",
+        &[("alice", password())],
+        &Options {
+            config: &wallpaper,
+            look: look.as_deref(),
+            size: (360, 640),
+            env: &env,
+            named_sessions: &[
+                ("gnome-classic", "GNOME on Xorg (Classic)", "gnome-session"),
+                ("plasma", "Plasma (Wayland)", "plasma-session"),
+            ],
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    asked(&desk, &logind);
+    desk.key("Tab");
+    desk.idle();
+    keep_shot(&shots, "top-corner-suspend-focused", &desk.settled(1));
+    desk.key("Return");
+    desk.quiet();
+    assert!(logind.actions().is_empty(), "the confirm acts on nothing");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Return");
+    logind.wait_for("Suspend", |calls| {
+        calls.iter().any(|c| c.member == "Suspend")
+    });
+    assert_eq!(logind.actions(), [acted("Suspend")]);
+}

@@ -2,8 +2,10 @@
 //! buttons, and what the row does with them. Pure: no Wayland, no clock, no
 //! bus. The app feeds it and acts on [`Effect::perform`].
 //!
-//! The focus chain is the auth kit's (`scootui::entry::AuthChain`): the
-//! field, then Suspend, Restart and Shut down. The keys arrive already
+//! The focus chain is the auth kit's (`scootui::entry::AuthChain`), in
+//! the order the screen draws: the user row, the field, the session chip,
+//! then Suspend, Restart and Shut down; in a top corner with the chip on
+//! its own line under the buttons, the buttons, then the chip. The keys arrive already
 //! decoded by the field's keyboard (`KeyAction`), so only the ones the row
 //! needs are given to the chain, as the keysyms they came from:
 //!
@@ -49,35 +51,16 @@ use scootui::entry::{
 mod tests;
 
 /// The chain in the screen's visual order: the user row above the field,
-/// the field, then the corner (the session chip, then the buttons).
+/// the field, then the corner: the session chip, then the buttons; or the
+/// buttons, then the chip, where the chip has its own line under them (in
+/// a top corner, [`Control::set_chip_last`]).
 pub const USERS: usize = 0;
 pub const FIELD: usize = 1;
-pub const SESSIONS: usize = 2;
-/// The first button's place.
-const BUTTONS: usize = 3;
-
-fn stop_of(action: PowerAction) -> usize {
-    BUTTONS + action.index()
-}
-
-fn action_at(stop: usize) -> Option<PowerAction> {
-    PowerAction::ALL.get(stop.checked_sub(BUTTONS)?).copied()
-}
-
-fn picker_at(stop: usize) -> Option<PickerKind> {
-    match stop {
-        USERS => Some(PickerKind::Users),
-        SESSIONS => Some(PickerKind::Sessions),
-        _ => None,
-    }
-}
-
-fn stop_of_picker(kind: PickerKind) -> usize {
-    match kind {
-        PickerKind::Users => USERS,
-        PickerKind::Sessions => SESSIONS,
-    }
-}
+/// The corner's first place: the chip's, or Suspend's when the chip is
+/// last.
+const CORNER: usize = 2;
+/// The chip's place when it is last, after the three buttons.
+const LAST: usize = CORNER + PowerAction::ALL.len();
 
 /// What an input did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -127,6 +110,9 @@ pub struct Control {
     /// Shift+Tab and Escape from the field go to the user row: the person
     /// signing in was picked on it.
     back_to_row: bool,
+    /// The chip comes after the buttons in the chain, as it is drawn
+    /// under them.
+    chip_last: bool,
 }
 
 impl Default for Control {
@@ -165,6 +151,7 @@ impl Control {
             field_tab: false,
             field_back: false,
             back_to_row: false,
+            chip_last: false,
             hover: None,
             pressed: None,
         }
@@ -180,7 +167,7 @@ impl Control {
     /// field. Whether that moved focus.
     pub fn set_choices(&mut self, users: Stop, sessions: Stop) -> bool {
         self.chain.set_stop(USERS, users);
-        self.chain.set_stop(SESSIONS, sessions);
+        self.chain.set_stop(self.sessions_at(), sessions);
         let parked = self.chain.focused().is_none();
         if parked {
             self.leave_row();
@@ -190,12 +177,12 @@ impl Control {
 
     /// The picker that has focus, if one does.
     pub fn picker_focus(&self) -> Option<PickerKind> {
-        picker_at(self.chain.focused()?)
+        self.picker_at(self.chain.focused()?)
     }
 
     /// Whether `kind`'s picker draws the keyboard's focus ring.
     pub fn picker_ring(&self, kind: PickerKind) -> bool {
-        self.chain.ring_on(stop_of_picker(kind))
+        self.chain.ring_on(self.stop_of_picker(kind))
     }
 
     /// A click on `kind`'s row or chip: focus moves there, with no ring,
@@ -205,7 +192,7 @@ impl Control {
         if armed {
             self.widget.cancel();
         }
-        let out = self.chain.pointer_focus(stop_of_picker(kind));
+        let out = self.chain.pointer_focus(self.stop_of_picker(kind));
         let moved = !matches!(out, ChainOutcome::Ignored);
         self.sync();
         if armed || moved {
@@ -242,7 +229,7 @@ impl Control {
     /// The row button that draws the keyboard's focus ring.
     pub fn ring(&self) -> Option<PowerAction> {
         let at = self.chain.focused()?;
-        action_at(at).filter(|_| self.chain.ring_on(at))
+        self.action_at(at).filter(|_| self.chain.ring_on(at))
     }
 
     pub fn hover(&self) -> Option<PowerHit> {
@@ -300,6 +287,60 @@ impl Control {
     /// on the row, which is shown. Only while the row is offered.
     pub fn set_back_to_row(&mut self, back_to_row: bool) {
         self.back_to_row = back_to_row;
+    }
+
+    /// Whether the chip comes after the buttons: it is drawn on its own
+    /// line under them (a top corner), so Tab goes from the field to
+    /// Suspend, Restart and Shut down and then the chip. Focus, and an open
+    /// popup or confirm, stay where they are. Whether that changed.
+    pub fn set_chip_last(&mut self, last: bool) -> bool {
+        if self.chip_last == last {
+            return false;
+        }
+        let moved = if last {
+            self.chain.move_stop(CORNER, LAST)
+        } else {
+            self.chain.move_stop(LAST, CORNER)
+        };
+        debug_assert!(moved, "the chain holds the chip and the buttons");
+        self.chip_last = last;
+        true
+    }
+
+    fn sessions_at(&self) -> usize {
+        if self.chip_last { LAST } else { CORNER }
+    }
+
+    /// Suspend's place: the others follow it.
+    fn buttons_at(&self) -> usize {
+        if self.chip_last { CORNER } else { CORNER + 1 }
+    }
+
+    fn stop_of(&self, action: PowerAction) -> usize {
+        self.buttons_at() + action.index()
+    }
+
+    fn action_at(&self, stop: usize) -> Option<PowerAction> {
+        PowerAction::ALL
+            .get(stop.checked_sub(self.buttons_at())?)
+            .copied()
+    }
+
+    fn picker_at(&self, stop: usize) -> Option<PickerKind> {
+        if stop == USERS {
+            Some(PickerKind::Users)
+        } else if stop == self.sessions_at() {
+            Some(PickerKind::Sessions)
+        } else {
+            None
+        }
+    }
+
+    fn stop_of_picker(&self, kind: PickerKind) -> usize {
+        match kind {
+            PickerKind::Users => USERS,
+            PickerKind::Sessions => self.sessions_at(),
+        }
     }
 
     /// A key at `now` (milliseconds on the app's clock).
@@ -370,7 +411,8 @@ impl Control {
             match self.chain.key(keysym, mods, text) {
                 // A picker's own key: Up, Down, Enter, Space, a letter on
                 // the user row, anything while its popup is open.
-                ChainOutcome::Control(at) if picker_at(at).is_some() => picker_at(at)
+                ChainOutcome::Control(at) if self.picker_at(at).is_some() => self
+                    .picker_at(at)
                     .map_or(Route::Taken(Effect::NONE), |kind| {
                         Route::Picker(kind, keysym)
                     }),
@@ -412,7 +454,7 @@ impl Control {
             Some(PowerHit::Capsule) => Effect::NONE,
             Some(PowerHit::Row(action)) => {
                 if self.widget.allows(action) {
-                    let out = self.chain.pointer_focus(stop_of(action));
+                    let out = self.chain.pointer_focus(self.stop_of(action));
                     let _ = self.after_chain(out, now);
                     self.pressed = hit;
                 }
@@ -523,7 +565,7 @@ impl Control {
                 self.widget.cancel();
                 Effect::REPAINT
             }
-            ChainOutcome::Activate(at) => match action_at(at) {
+            ChainOutcome::Activate(at) => match self.action_at(at) {
                 Some(action) => {
                     let outcome = self.widget.press(action, now);
                     self.after_widget(outcome)
@@ -556,7 +598,7 @@ impl Control {
         for action in PowerAction::ALL {
             let mut stop = self.widget.stop(action);
             stop.busy = self.busy(action);
-            self.chain.set_stop(stop_of(action), stop);
+            self.chain.set_stop(self.stop_of(action), stop);
         }
     }
 }
