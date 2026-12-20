@@ -47,7 +47,10 @@ has no running systemd, applies the entry itself. rpmlint warns
 `ulimit -c 0` (POSIX specifies only `ulimit -f`). Every `/bin/sh` these
 distributions ship (dash, bash, busybox ash) takes `-c`, and the line
 ends in `|| :`, so a shell without it goes on to the login. It stays a
-warning, not filtered.
+warning, not filtered. Fedora's rpmlint also warns `non-standard-uid` and
+`non-standard-gid` on `/var/lib/scootgreet` (owned by `greetd`): that
+user comes from greetd's sysusers.d entry, the package requires greetd,
+and the job fails only on errors, so these warnings are expected.
 
 One tag releases every binary at the repository's one version
 (docs/versioning.md), so all seven specs carry the same `Version` and

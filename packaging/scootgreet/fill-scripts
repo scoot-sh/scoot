@@ -126,6 +126,11 @@ fallback_block="# Set by the package: an admin can name another session without 
 settings=$(quote "$settings")
 if [ -r \"\$settings\" ]; then
     while IFS= read -r setting || [ -n \"\$setting\" ]; do
+        # A comment, indented or not, is no setting: skipped without a note.
+        trimmed=\${setting#\"\${setting%%[![:space:]]*}\"}
+        case \"\$trimmed\" in
+            '#'*) continue ;;
+        esac
         case \"\$setting\" in
             *[[:cntrl:]]*)
                 echo \"scootgreet-fallback: \$settings: a line with a control character is ignored.\" >&2 ;;

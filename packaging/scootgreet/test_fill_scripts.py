@@ -264,10 +264,20 @@ class FallbackSessionTest(Scratch):
         self.assertEqual(cmd, self.SHELL_LOGIN)
         self.assertIn("missing is not installed", said)
 
+    def test_a_comment_is_ignored_without_a_note(self):
+        # Comments, indented or not, even ones naming the setting, are
+        # not settings: no note and no change.
+        cmd, said = self.login(str(self.installed),
+                               "# SCOOTGREET_SESSION=/bin/false\n  # SCOOTGREET_SESSION=/bin/false\n"
+                               " #note\n")
+        self.assertEqual(cmd, str(self.installed))
+        self.assertEqual(said, "")
+
     def test_a_relative_or_broken_setting_is_ignored(self):
         for text, words in (("SCOOTGREET_SESSION=sway\n", "must start with an absolute path"),
                             (f"SCOOTGREET_SESSION={self.dir}/x\r\n", "control character"),
                             (f"  SCOOTGREET_SESSION={self.dir}/x\n", "at the start of its line"),
+                            (f"  SCOOTGREET_SESSION={self.dir}/x # a note\n", "at the start of its line"),
                             (f"export SCOOTGREET_SESSION={self.dir}/x\n", "with no export"),
                             ("OTHER=/bin/true\n", "")):
             cmd, said = self.login(str(self.installed), text)
