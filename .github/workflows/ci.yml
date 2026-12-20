@@ -218,6 +218,14 @@ jobs:
   #                                           crates/scoot-look/* and
   #                                           crates/scoot-xdg/* fan out to it
   #                                           too. No always-run job.
+  #   crates/scootgreet/ and every crate it is built from (scootui,
+  #   scoot-xdg, scoot-look, scoot-rt, scoot-dbus, scootbg-mem), looks/
+  #   and the catch-all                  -> greeter_vm=true as well (the
+  #                                           scootgreet-nixos job: the NixOS
+  #                                           module checks and the VMs that
+  #                                           boot the greeter). Nothing else:
+  #                                           the VMs run stand-ins for the
+  #                                           compositor and its programs.
   #   crates/scoot-xdg/                  -> the freedesktop file readers:
   #                                           every scootui consumer (scootbg,
   #                                           scoot, scootbar, scootlaunch,
@@ -401,6 +409,7 @@ jobs:
       scootlaunch: ${{ steps.classify.outputs.scootlaunch }}
       scootnotify: ${{ steps.classify.outputs.scootnotify }}
       scootgreet: ${{ steps.classify.outputs.scootgreet }}
+      greeter-vm: ${{ steps.classify.outputs.greeter_vm }}
       scootlock: ${{ steps.classify.outputs.scootlock }}
       portal: ${{ steps.classify.outputs.portal }}
       look: ${{ steps.classify.outputs.look }}
@@ -439,6 +448,7 @@ jobs:
           scootlaunch=true
           scootnotify=true
           scootgreet=true
+          greeter_vm=true
           scootlock=true
           portal=true
           look=true
@@ -456,6 +466,7 @@ jobs:
             scootlaunch=false
             scootnotify=false
             scootgreet=false
+            greeter_vm=false
             scootlock=false
             portal=false
             look=false
@@ -788,6 +799,7 @@ jobs:
                   scootbg=true
                   look=true ;;
                 crates/scootbg-mem/*)
+                  greeter_vm=true
                   scoot=true
                   scootbg=true
                   scootbar=true
@@ -835,6 +847,7 @@ jobs:
                 # scootui consumer, as scootui's manifest does; scootlaunch
                 # indexes applications and scootgreet lists sessions with it.
                 crates/scoot-xdg/*)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -865,6 +878,7 @@ jobs:
                 # Its unsafe gate, the gate's mutation tests and the run on a
                 # real greetd are in that job; the lockout-table generator writes into the crate.
                 crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations | scripts/scootgreet-greetd-test)
+                  greeter_vm=true
                   scootgreet=true ;;
                 # The screen locker (crates/scootlock): its own job below,
                 # gated on this output. It draws through scootui, reads the
@@ -895,6 +909,7 @@ jobs:
                 # so a drawing change moves the look-golden pixels the
                 # scoot jobs compare.
                 crates/scootui/Cargo.toml)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -908,6 +923,7 @@ jobs:
                 # lab's twins and every scootui consumer below. Before the
                 # next arm, which it would otherwise fall to.
                 crates/scootui/src/surface.rs)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -921,6 +937,7 @@ jobs:
                 # surface.test.ts, auth.test.ts, auth-text.test.ts): a
                 # change runs the lab too, besides every scootui consumer.
                 crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -930,6 +947,7 @@ jobs:
                   scootlock=true
                   lab=true ;;
                 crates/scootui/*)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -943,6 +961,7 @@ jobs:
                 # and portal, plus scootbg, whose transition curves are
                 # `scoot_rt::fade`'s.
                 crates/scoot-rt/Cargo.toml)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -953,6 +972,7 @@ jobs:
                   scootlock=true
                   portal=true ;;
                 crates/scoot-rt/*)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -969,6 +989,7 @@ jobs:
                 # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its manifest also runs the
                 # Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
+                  greeter_vm=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
@@ -976,6 +997,7 @@ jobs:
                   scootgreet=true
                   portal=true ;;
                 crates/scoot-dbus/*)
+                  greeter_vm=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
@@ -994,6 +1016,7 @@ jobs:
                 # workspace manifests catch it through the catch-all,
                 # which also sets look=true.
                 crates/scoot-look/*)
+                  greeter_vm=true
                   scootbg=true
                   look=true
                   lab=true
@@ -1036,6 +1059,7 @@ jobs:
                 # bundle carries the wallpapers. Not the GL determinism job:
                 # it renders its own small scenes, never a look's file.
                 looks/*/wallpaper.*)
+                  greeter_vm=true
                   scoot=true
                   look=true
                   scootbg=true
@@ -1049,6 +1073,7 @@ jobs:
                 # looks, and its bundle at /lab/ on the docs site carries
                 # their look.toml.
                 looks/*)
+                  greeter_vm=true
                   scoot=true
                   look=true
                   scootbg=true
@@ -1069,6 +1094,7 @@ jobs:
                 scripts/scootbar-appearance-hw-test.sh)
                   scootbar=true ;;
                 *)
+                  greeter_vm=true
                   scoot=true
                   scootbg=true
                   scootbar=true
@@ -1087,7 +1113,7 @@ jobs:
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"
+          echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"
           {
             echo "scoot=$scoot"
             echo "scootbg=$scootbg"
@@ -1095,6 +1121,7 @@ jobs:
             echo "scootlaunch=$scootlaunch"
             echo "scootnotify=$scootnotify"
             echo "scootgreet=$scootgreet"
+            echo "greeter_vm=$greeter_vm"
             echo "scootlock=$scootlock"
             echo "portal=$portal"
             echo "look=$look"
@@ -1418,16 +1445,21 @@ jobs:
   # too, inside `nix flake check`), then boots
   # `legacyPackages.x86_64-linux.scootgreet-vm`: four NixOS VMs on the
   # runner's KVM, the real greeter under greetd (nix/scootgreet-vm-test.nix).
-  # Its own job, on the `scootgreet` gate alone, so a compositor or bar
-  # change does not boot four VMs: a scootgreet crate or script change,
-  # a change to what it builds on, and the catch-all (nix/, flake.*) all
-  # set `scootgreet`. The scoot desktop's packages come from the
-  # scoot-sh cache (pull only, as the promo workflow), built on main.
+  # On its own gate, `greeter-vm`, set only by what the VMs boot from
+  # this tree: every crate the scootgreet binary is built from
+  # (crates/scootgreet/, its scripts included, scootui, scoot-xdg,
+  # scoot-look, scoot-rt, scoot-dbus and scootbg-mem), looks/ (the rendered
+  # look the screen reads) and the catch-all (nix/, flake.*, Cargo.lock,
+  # ...). Not by compositor paths (crates/scoot/, scootctl, scoot-core,
+  # scoot-ipc, ...): the desktop VMs run stand-ins for scoot and the
+  # desktop's other programs, so nothing the compositor builds is in them.
+  # The desktop's nixpkgs packages come from the scoot-sh cache (pull
+  # only, as the promo workflow).
   scootgreet-nixos:
     name: scootgreet on NixOS (module checks, VMs)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.greeter-vm != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

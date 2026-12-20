@@ -163,11 +163,34 @@ CASES = {
     # the feature matrix: the jobs that call it
     "scripts/clippy-features": {"scoot", "scootbar", "scootbg", "scootlaunch"},
     "scripts/test_clippy_features.py": set(),
+    # the greeter's VMs: every crate the greeter binary is built from, its
+    # scripts, the looks it renders, and its Nix (the catch-all)
+    "crates/scootgreet/scripts/scootgreet-fallback": {"scootgreet", "greeter_vm"},
+    "crates/scootgreet/src/screen.rs": {"scootgreet", "greeter_vm"},
+    "crates/scootui/src/auth_screen.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-xdg/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-rt/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-dbus/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scootbg-mem/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-look/src/render.rs": {"scootgreet", "greeter_vm"},
+    "looks/linen/look.toml": {"greeter_vm"},
+    "nix/scootgreet-vm-test.nix": {"greeter_vm"},
+    "nix/modules/scootgreet-nixos.nix": {"greeter_vm"},
+    "flake.nix": {"greeter_vm"},
 }
 
 
 # Jobs a path must NOT run (a narrowing, proven safe in the PR that added it).
 NOT_RUN = {
+    # the greeter's VMs run stand-ins for the compositor and its programs,
+    # so no compositor or bar path boots them
+    "crates/scoot/src/compositor/mod.rs": {"greeter_vm"},
+    "crates/scootctl/src/main.rs": {"greeter_vm"},
+    "crates/scoot-core/src/lib.rs": {"greeter_vm"},
+    "crates/scoot-ipc/src/socket.rs": {"greeter_vm"},
+    "vm/compositor-deps.nix": {"greeter_vm"},
+    "crates/scootbar/src/main.rs": {"greeter_vm"},
+    "crates/scootlaunch/src/main.rs": {"greeter_vm"},
     # the greeter is a leaf: nothing else builds on it
     "crates/scootgreet/src/main.rs": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                       "scootnotify", "portal", "look", "lab"},
