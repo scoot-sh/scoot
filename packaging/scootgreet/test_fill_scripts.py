@@ -267,10 +267,23 @@ class FallbackSessionTest(Scratch):
     def test_a_relative_or_broken_setting_is_ignored(self):
         for text, words in (("SCOOTGREET_SESSION=sway\n", "must start with an absolute path"),
                             (f"SCOOTGREET_SESSION={self.dir}/x\r\n", "control character"),
+                            (f"  SCOOTGREET_SESSION={self.dir}/x\n", "at the start of its line"),
+                            (f"export SCOOTGREET_SESSION={self.dir}/x\n", "with no export"),
                             ("OTHER=/bin/true\n", "")):
             cmd, said = self.login(str(self.installed), text)
             self.assertEqual(cmd, str(self.installed), text)
             self.assertIn(words, said)
+
+    def test_a_program_path_with_a_space_gives_the_login_shell(self):
+        # The program is the command's first word: a path with a space,
+        # escaped or not, never names an installed program.
+        spaced = self.dir / "my app"
+        spaced.mkdir()
+        executable(spaced / "run", "#!/bin/sh\n")
+        for text in (f"SCOOTGREET_SESSION={spaced}/run\n", f"SCOOTGREET_SESSION={self.dir}/my\\ app/run\n"):
+            cmd, said = self.login(str(self.installed), text)
+            self.assertEqual(cmd, self.SHELL_LOGIN, text)
+            self.assertIn("is not installed", said)
 
     def test_the_settings_file_is_read_never_run(self):
         cmd, _ = self.login(str(self.installed),

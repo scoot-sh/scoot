@@ -133,6 +133,8 @@ if [ -r \"\$settings\" ]; then
                 session=\${setting#SCOOTGREET_SESSION=} ;;
             SCOOTGREET_SESSION=*)
                 echo \"scootgreet-fallback: \$settings: SCOOTGREET_SESSION must start with an absolute path; it is ignored.\" >&2 ;;
+            [[:space:]]*SCOOTGREET_SESSION=* | export[[:space:]]*SCOOTGREET_SESSION=*)
+                echo \"scootgreet-fallback: \$settings: write SCOOTGREET_SESSION= at the start of its line, with no export; this line is ignored.\" >&2 ;;
         esac
     done <\"\$settings\"
 fi

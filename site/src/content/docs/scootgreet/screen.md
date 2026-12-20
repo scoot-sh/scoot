@@ -66,8 +66,11 @@ around the command:
 SCOOTGREET_SESSION=/usr/bin/sway --unsupported-gpu
 ```
 
-The command must start with an absolute path; a line that does not is
-ignored, and the text login says so on the console. The file is read, never
+The command must start with an absolute path, and the line with
+`SCOOTGREET_SESSION=`: a line that does not, or that is indented or starts
+with `export`, is ignored, and the text login says so on the console. The
+program is the command's first word, so its path cannot hold a space,
+escaped or not: such a session gives the login shell. The file is read, never
 run as a script. When the session's program is not installed (scoot
 removed, say), a login starts the user's login shell instead, so the
 console always has a login that works.
