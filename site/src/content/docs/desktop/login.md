@@ -98,7 +98,10 @@ With scootgreet:
   with the font's file found at build time, and its wallpaper behind the
   card. `background` replaces the wallpaper, as with ReGreet. Any
   picture the session shows works: a WebP or GIF is turned into a PNG
-  when the system is built (an animated one shows its first frame).
+  when the system is built (an animated one shows its first frame). Give
+  a WebP or GIF as a path (`./wallpaper.webp`), not a string naming a file
+  outside the Nix store: the build cannot read that, and refuses it by
+  name. A PNG or JPEG string is used as it is.
   `softwareRendering` is ReGreet's and does nothing here.
 - The text login, and the screen when no session file is installed, start
   the scoot session. If you set `programs.scoot.session.command`, it must

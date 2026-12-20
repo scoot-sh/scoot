@@ -313,11 +313,58 @@ let
       greeter.daemon = "scootgreet";
       greeter.background = "${pictures}/${file}";
     } { }).config.programs.scootgreet.settings.wallpaper.image or "";
-  backdrops = map screenBackdrop [
-    "hills.webp"
-    "moving.webp"
-    "dots.gif"
-  ];
+  backdrops =
+    map screenBackdrop [
+      "hills.webp"
+      "moving.webp"
+      "dots.gif"
+    ]
+    ++ [ (screenGif.config.programs.scootgreet.settings.wallpaper.image or "") ];
+
+  # ReGreet's backdrop for a look is main's (5fb465158) conversion,
+  # rebuilt here word for word: ReGreet's input must be that very store
+  # path, whatever scootgreet's own conversion does.
+  mainDecodable =
+    image:
+    pkgs.runCommand
+      "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
+      { nativeBuildInputs = [ pkgs.libwebp ]; }
+      ''
+        dwebp ${lib.escapeShellArg "${image}"} -o "$out"
+      '';
+  regreetLooked =
+    look:
+    profile {
+      enable = true;
+      desktop.enable = true;
+      inherit look;
+      greeter.enable = true;
+    } { };
+  regreetBackground = e: e.config.services.displayManager.regreet.settings.background.path or "";
+  # A declared look whose wallpaper is a GIF, for ReGreet and the screen.
+  gifLook = ./scootgreet-test-looks/greeter-gif;
+  gifProfile =
+    daemon:
+    profile {
+      enable = true;
+      desktop.enable = true;
+      looks = [ gifLook ];
+      look = "greeter-gif";
+      greeter.enable = true;
+      greeter.daemon = daemon;
+    } { };
+  regreetGif = gifProfile "regreet";
+  screenGif = gifProfile "scootgreet";
+  # `greeter.background` as a string naming a file outside the store.
+  outside =
+    file:
+    profile {
+      enable = true;
+      desktop.enable = true;
+      greeter.enable = true;
+      greeter.daemon = "scootgreet";
+      greeter.background = file;
+    } { };
 
   checks = {
     "the command is the greeter script's store path and nothing more" =
@@ -446,12 +493,38 @@ let
       let
         image = viaDesktop.config.programs.scootgreet.settings.wallpaper.image or "";
       in
-      lib.hasPrefix builtins.storeDir image && lib.hasSuffix ".png" image && has "scoot-greeter-" image;
+      lib.hasPrefix builtins.storeDir image
+      && lib.hasSuffix ".png" image
+      && has "scootgreet-backdrop-" image;
     "profile: greeter.background is the screen's backdrop" =
       viaDesktopBackground.config.programs.scootgreet.settings.wallpaper.image or "" == "${backdrop}";
+    "profile: ReGreet's backdrop for a shipped look is main's, store path and all" =
+      lib.all
+        (
+          look:
+          regreetBackground (regreetLooked look) == "${mainDecodable (../looks + "/${look}/wallpaper.webp")}"
+        )
+        [
+          "afterglow"
+          "linen"
+        ];
+    "profile: a GIF look wallpaper reaches ReGreet as it is" =
+      regreetBackground regreetGif == toString (gifLook + "/wallpaper.gif");
+    "profile: a GIF look wallpaper reaches the screen as a PNG" =
+      let
+        image = screenGif.config.programs.scootgreet.settings.wallpaper.image or "";
+      in
+      lib.hasSuffix ".png" image && has "scootgreet-backdrop-" image;
+    "profile: a WebP background outside the store is refused by name" =
+      lib.any (has "a WebP or GIF outside the Nix store") (failing (outside "/srv/wall.webp"));
+    "profile: a PNG background outside the store passes as it is" =
+      failing (outside "/srv/wall.png") == [ ]
+      && (outside "/srv/wall.png").config.programs.scootgreet.settings.wallpaper.image == "/srv/wall.png";
     "profile: a WebP or GIF greeter.background reaches the screen as a PNG" = lib.all (
       image:
-      lib.hasSuffix ".png" image && has "scoot-greeter-" image && !(lib.hasPrefix "${pictures}/" image)
+      lib.hasSuffix ".png" image
+      && has "scootgreet-backdrop-" image
+      && !(lib.hasPrefix "${pictures}/" image)
     ) backdrops;
     "profile: no look, no backdrop" =
       !(viaProfile.config.programs.scootgreet.settings ? wallpaper)
@@ -606,7 +679,7 @@ runCommand "scootgreet-modules"
     case $file in ${pkgs.inter}/*/InterVariable.ttf) ;; *) fail "Inter's font-file: $file" ;; esac
     [ -f "$file" ] || fail "Inter's font-file is not a file: $file"
 
-    echo "--- a WebP, an animated WebP and a GIF background: each a PNG the screen decodes"
+    echo "--- a WebP, an animated WebP and a GIF background, and a GIF look: each a PNG the screen decodes"
     for image in $backdrops; do
       [ -s "$image" ] || fail "no backdrop file: $image"
       [ "$(head -c 8 "$image" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || fail "not a PNG: $image"

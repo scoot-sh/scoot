@@ -124,26 +124,45 @@ let
   # fetches: a URL wallpaper resolves at the first session swap, which
   # the login screen cannot run. A WebP (every shipped look's wallpaper)
   # is converted to PNG at build time: ReGreet decodes through glycin or
-  # GStreamer, and neither has a WebP decoder in the greeter's closure;
-  # scootgreet decodes only PNG and JPEG. A GIF, which the session's
-  # scootbg also shows, is converted the same way. An animated WebP or
-  # GIF gives its first frame. PNG and JPEG pass through as they are.
+  # GStreamer, and neither has a WebP decoder in the greeter's closure.
   greeterBackdrop = greeterDecodable greeterImage;
   greeterDecodable =
     image:
-    let
-      name = lib.toLower (toString image);
-      gif = lib.hasSuffix ".gif" name;
-    in
-    if image == null || !(lib.hasSuffix ".webp" name || gif) then
+    if image == null || !(lib.hasSuffix ".webp" (lib.toLower (toString image))) then
       image
     else
       pkgs.runCommand
         "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
         { nativeBuildInputs = [ pkgs.libwebp ]; }
         ''
+          dwebp ${lib.escapeShellArg "${image}"} -o "$out"
+        '';
+  # The login screen's picture under scootgreet (ReGreet's is
+  # `greeterBackdrop` above, unchanged): scootgreet decodes only PNG and
+  # JPEG, so a WebP or GIF, both of which the session's scootbg shows, is
+  # converted to PNG at build time, an animated one to its first frame.
+  # Anything else passes through. So does a string outside the store,
+  # which a build cannot read: the assertion on `greeter.background`
+  # refuses one that would need converting.
+  screenConverts =
+    image:
+    let
+      name = lib.toLower (toString image);
+    in
+    image != null && (lib.hasSuffix ".webp" name || lib.hasSuffix ".gif" name);
+  screenReadable =
+    image: builtins.isPath image || lib.hasPrefix "${builtins.storeDir}/" (toString image);
+  screenDecodable =
+    image:
+    if !(screenConverts image) || !(screenReadable image) then
+      image
+    else
+      pkgs.runCommand
+        "scootgreet-backdrop-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
+        { nativeBuildInputs = [ pkgs.libwebp ]; }
+        ''
           src=${lib.escapeShellArg "${image}"}
-          ${lib.optionalString gif ''
+          ${lib.optionalString (lib.hasSuffix ".gif" (lib.toLower (toString image))) ''
             gif2webp -quiet "$src" -o from-gif.webp
             src=from-gif.webp
           ''}
@@ -1490,7 +1509,11 @@ in
           `background.path`, or scootgreet's `wallpaper.image` with
           `greeter.daemon = "scootgreet"` (a WebP or GIF is converted to
           a PNG at build time for scootgreet, which decodes PNG and JPEG;
-          an animated one gives its first frame). Null leaves the
+          an animated one gives its first frame). Under scootgreet, a
+          WebP or GIF must be a path (copied to the store) or a store
+          path: a string naming a file elsewhere cannot be read when the
+          system is built, and is refused; a PNG or JPEG string is passed
+          as it is. Null leaves the
           look's (and is required under Stylix with its regreet target,
           which sets the background from `stylix.image` itself).
         '';
@@ -3018,6 +3041,23 @@ in
             `stylix.targets.regreet` image theming).
           '';
         }
+        {
+          # scootgreet decodes only PNG and JPEG; a WebP or GIF is
+          # converted when the system is built (`screenDecodable`), which
+          # cannot read a file outside the store.
+          assertion =
+            cfg.greeter.daemon != "scootgreet"
+            || !(screenConverts cfg.greeter.background)
+            || screenReadable cfg.greeter.background;
+          message = ''
+            programs.scoot.greeter.background is "${toString cfg.greeter.background}",
+            a WebP or GIF outside the Nix store. scootgreet shows only PNG
+            and JPEG, and turns a WebP or GIF into a PNG when the system is
+            built, which cannot read a file outside the store. Give it as
+            a path (`./wallpaper.webp`, copied to the store), or point it
+            at a PNG or JPEG.
+          '';
+        }
       ];
 
       # `session.enable` on by default, so the greeter lists a scoot
@@ -3090,10 +3130,10 @@ in
         settings.fallback-session = lib.mkIf (cfg.package != null) (lib.mkDefault sessionExec);
         # An explicit `greeter.background` is the screen's backdrop too
         # (a path is copied to the store, so the greeter can read it),
-        # through the same conversion as the look's (a WebP or GIF becomes
-        # a PNG the screen decodes); without one, the look's below.
+        # through the screen's conversion (a WebP or GIF becomes a PNG the
+        # screen decodes); without one, the look's below.
         settings.wallpaper = lib.mkIf (cfg.greeter.background != null) {
-          image = lib.mkDefault "${greeterDecodable cfg.greeter.background}";
+          image = lib.mkDefault "${screenDecodable cfg.greeter.background}";
         };
       };
 
@@ -3220,8 +3260,9 @@ in
     # `mkDefault`. Without a look, or with `theme.targets.greeter` off,
     # the screen keeps afterglow's colors and DejaVu Sans. The backdrop
     # pairs the session wallpaper behind the card, as ReGreet's does: the
-    # same `greeterBackdrop` (a WebP converted to PNG at build time, which
-    # the screen decodes), unless `greeter.background` is set.
+    # same image, through `screenDecodable` (a WebP or GIF converted to
+    # PNG at build time, which the screen decodes), unless
+    # `greeter.background` is set.
     (lib.mkIf
       (
         cfg.greeter.enable
@@ -3237,7 +3278,7 @@ in
         programs.scootgreet.settings.wallpaper =
           lib.mkIf (cfg.greeter.background == null && greeterBackdrop != null)
             {
-              image = lib.mkDefault "${greeterBackdrop}";
+              image = lib.mkDefault "${screenDecodable greeterImage}";
             };
         programs.scootgreet.font = lib.mkIf (cfg.desktop.theme.fonts.sansPackage != null) {
           package = lib.mkDefault cfg.desktop.theme.fonts.sansPackage;
