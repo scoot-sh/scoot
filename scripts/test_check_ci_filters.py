@@ -166,8 +166,9 @@ CASES = {
     "scripts/clippy-features": {"scoot", "scootbar", "scootbg", "scootlaunch"},
     "scripts/test_clippy_features.py": set(),
     # CI's own checks: the always-run changes, repo-rules and pr-title jobs
+    # (and the lab, whose vitest reads the filter's tests)
+    "scripts/test_check_ci_filters.py": {"lab"},
     "scripts/check-ci-filters.py": set(),
-    "scripts/test_check_ci_filters.py": set(),
     "scripts/rust_source.py": set(),
     "scripts/test_rust_source.py": set(),
     "scripts/check-repo-rules": set(),
@@ -772,6 +773,108 @@ class FixtureExemptionTest(unittest.TestCase):
                                     for e in errors), errors)
 
 
+class UncoveredExemptionTest(unittest.TestCase):
+    def test_an_exemption_needs_its_cover(self):
+        errors = cf.check(ROOT, covered_by={})
+        self.assertTrue(any("uncovered exemption" in e and "('linux', 'scootbar')" in e
+                            for e in errors), errors)
+
+    def test_an_uncovered_pair_must_be_an_exemption(self):
+        errors = cf.check(ROOT, uncovered=cf.UNCOVERED_EXEMPTIONS | {("look", "scootbar")})
+        self.assertTrue(any("stale exemption" in e and "('look', 'scootbar')" in e for e in errors), errors)
+
+
+class WorkspaceLintTest(unittest.TestCase):
+    """linux's `cargo clippy --workspace` and `cargo fmt --all` cover every
+    crate; a crate change that skips linux must lint the crate the same way."""
+
+    def lint_errors(self, old, new):
+        body = jobs()["scootbar-lint"]
+        self.assertIn(old, body)
+        return [e for e in new_errors(ci_yml=CI_YML.replace(body, body.replace(old, new)))
+                if e.startswith(("unlinted", "unformatted"))]
+
+    ALL = "          cargo clippy -p scootui --all-targets --all-features -- -D warnings\n"
+
+    def test_scootui_needs_its_workspace_feature_set_linted(self):
+        for what, new in {
+            "no lint": "",
+            "no tests": self.ALL.replace(" --all-targets", ""),
+            "keyboard off": self.ALL.replace("--all-features", "--features surfaces,test-support"),
+        }.items():
+            with self.subTest(what):
+                errors = self.lint_errors(self.ALL, new)
+                self.assertTrue(errors and all("unlinted: crates/scootui/" in e for e in errors), errors)
+
+    def test_each_crate_s_changes_need_its_fmt_check(self):
+        errors = self.lint_errors("-p scoot-dbus -p scoot-xdg", "-p scoot-dbus")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("unformatted: crates/scoot-xdg/", errors[0])
+
+    def test_the_manifests_give_what_cargo_metadata_gives(self):
+        # The fallback a tree without cargo uses must resolve the same sets.
+        packages = set(cf.workspace(ROOT)[0].values())
+        everyone = {p: ((), True) for p in packages}
+        self.assertEqual(cf.resolved_features(cf.metadata(ROOT, packages), everyone),
+                         cf.resolved_features(cf.manifest_metadata(ROOT, packages), everyone))
+
+    def test_the_resolver_unifies_as_cargo_does(self):
+        def pkg(name, features=None, deps=()):
+            return {"name": name, "features": features or {}, "dependencies": [
+                dict({"name": d, "rename": None, "optional": False, "features": [],
+                      "uses_default_features": True, "kind": None, "target": None}, **kw)
+                for d, kw in deps]}
+        meta = {
+            "ui": pkg("ui", {"default": ["a"], "a": [], "b": [], "t": [], "x": ["dep:extra"]}),
+            "extra": pkg("extra", {"e": []}),
+            "app": pkg("app", {"default": [], "x": ["ui/x"], "w": ["extra?/e"]},
+                       [("ui", {"features": ["b"]}), ("ui", {"features": ["t"], "kind": "dev"}),
+                        ("extra", {"optional": True, "features": ["e"]})]),
+            "bar": pkg("bar", {}, [("ui", {"uses_default_features": False}),
+                                   ("ui", {"target": 'cfg(target_os = "macos")', "features": ["x"]})]),
+        }
+        both = cf.resolved_features(meta, {"app": ((), True), "bar": ((), True)})
+        self.assertEqual(both["ui"], {"a", "b", "t"})  # app's dev-dependency counts: app is built
+        self.assertNotIn("extra", both)  # optional, and nothing turns it on
+        self.assertEqual(cf.resolved_features(meta, {"bar": ((), True)})["ui"], set())
+        self.assertEqual(cf.resolved_features(meta, {"app": ({"x"}, True)})["ui"], {"a", "b", "t", "x"})
+        self.assertNotIn("extra", cf.resolved_features(meta, {"app": ({"w"}, True)}))  # weak
+        meta["bar"]["dependencies"][1]["target"] = "cfg(target_os = \"plan9\")"
+        with self.assertRaises(ValueError):
+            cf.resolved_features(meta, {"bar": ((), True)})
+
+
+class ScriptsReadByNoJobTest(unittest.TestCase):
+    """The paths the classify step runs nothing for are read by no code a
+    job builds or tests: a mention under lab/, site/, crates/ or nix/ must
+    be a comment, or a reader listed here whose job the path runs."""
+    READERS = {"scripts/test_check_ci_filters.py": {"lab/tests/no-wallpaper-bake.test.ts": "lab"}}
+    COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
+
+    def test_nothing_reads_them_but_the_listed_readers(self):
+        arm = re.search(r"(?m)^\s+(scripts/check-ci-filters\.py \|[^)]*)\) ;;$", jobs()["changes"]).group(1)
+        paths = [p.strip() for p in arm.split("|")] + ["scripts/test_check_ci_filters.py", ".claude/"]
+        for path in paths:
+            name = path.rstrip("/").rsplit("/", 1)[-1]
+            hits = {}
+            for top in ("lab", "site", "crates", "nix"):
+                for f in cf._walk(ROOT / top):
+                    if f.suffix == ".md":
+                        continue
+                    try:
+                        text = f.read_text()
+                    except (UnicodeDecodeError, OSError):
+                        continue
+                    for line in text.splitlines():
+                        if name in line and not self.COMMENT.match(line):
+                            hits[f.relative_to(ROOT).as_posix()] = line.strip()
+            with self.subTest(path=path):
+                readers = self.READERS.get(path, {})
+                self.assertEqual(set(hits), set(readers), hits)
+                for job in readers.values():
+                    self.assertEqual(classify([path])[job], "true")
+
+
 class CoverAndSubsetTest(unittest.TestCase):
     """COVERED_BY and SUBSET_OF are checked, not trusted."""
     GOLDENS_BUILD = "cargo build -p scoot -p scootbg -p scootbar\n"
@@ -821,7 +924,10 @@ class GoldensJobTest(unittest.TestCase):
         # and check-ci-filters.py checks it.
         self.assertEqual(cf.SUBSET_OF.get("scoot-goldens"), "linux")
         step = jobs()["changes"]
-        self.assertRegex(step, r'(?m)^\s+if \[ "\$scoot" = true \]; then\n\s+scoot_goldens=false\n\s+fi\n'
+        # Only when a diff was classified: main, nightly and a dispatch
+        # (no base) run it beside linux, so the job is exercised.
+        self.assertRegex(step, r'(?m)^\s+if \[ -n "\$base" \] && \[ "\$scoot" = true \]; then\n'
+                               r'\s+scoot_goldens=false\n\s+fi\n'
                                r'(?:\s+.*\n)*?\s+echo "scoot=\$scoot scoot_goldens=')
 
     def test_it_builds_what_linux_builds_for_its_tests(self):

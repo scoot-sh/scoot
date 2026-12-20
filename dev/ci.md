@@ -33,8 +33,15 @@ side so a run costs the longest job, not the sum:
   runs every integration test file of the crates `linux` tests, in
   `linux`'s test environment. Nothing else `linux` or `linux-minimal`
   runs reaches the bar, so a bar-side change no longer starts them. When
-  `scoot` is set, `linux` runs those tests itself and `scoot-goldens`
-  is skipped.
+  `scoot` is set on a pull request or a queue group, `linux` runs those
+  tests itself and `scoot-goldens` is skipped; main, nightly and a
+  dispatch, which classify no diff, run it beside `linux`, so the job runs
+  before a bar-only pull request needs it. `linux`'s
+  `cargo clippy --workspace` lints scootui with every feature, the only
+  run that compiles its tests behind two features (`tests/keyboard.rs`,
+  `tests/surfaces.rs`); `scootbar-lint` runs the same lint
+  (`cargo clippy -p scootui --all-targets --all-features`), so a
+  scootui-only change still has it.
 - xwayland is a default feature, so it has no job of its own: `linux`'s
   test steps put `Xwayland`, xclock, xeyes and a Nix `pkill` on PATH and
   set `SCOOT_REQUIRE_XWAYLAND=1`, which turns a live XWayland suite's skip
@@ -60,7 +67,9 @@ side so a run costs the longest job, not the sum:
   so the filters cannot rot. An unknown path runs everything. CI's own
   check scripts and their tests, and `.claude/`, run nothing beyond the
   always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
-  that run or read them. The check
+  that run them. No code under `lab/`, `site/`, `crates/` or `nix/`
+  reads them (`ScriptsReadByNoJobTest`) but the lab's vitest, which scans
+  `scripts/test_check_ci_filters.py`, so that file runs `lab` too. The check
   keeps no job list of its own; it reads it from `ci.yml`:
   - A job's crates are the `-p` arguments of its cargo commands, plus
     their workspace dependencies (`cargo metadata`). Dev-dependencies
@@ -80,7 +89,15 @@ side so a run costs the longest job, not the sum:
     whose work another job's contains (`scoot-goldens` in `linux`), so
     a change that runs the larger job satisfies the smaller one; the
     check fails if the smaller job builds or tests a crate the larger one
-    does not.
+    does not. `UNCOVERED_EXEMPTIONS` lists the exemptions no job covers;
+    every other exemption must be in `COVERED_BY`.
+  - `linux`'s `cargo clippy --workspace` and `cargo fmt --all` lint every
+    crate. A change to a crate that does not run `linux` must run a job
+    with `cargo fmt -p` on the crate, and a `cargo clippy -p` (or
+    `scripts/clippy-features`) run with `--all-targets` and the feature
+    set the workspace build gives the crate. The check works the sets out
+    from `cargo metadata` as cargo's resolver does (it agrees with
+    `cargo tree` on every crate).
   - A file a crate reads from outside its directory (`include_str!`,
     `include_bytes!`, `#[path]`, or, in a file that uses
     `CARGO_MANIFEST_DIR`, any string literal with a `/` that names an
