@@ -445,6 +445,9 @@ fn the_binary_calls_the_pam_entry_only() {
 /// key: Enter then checks nothing, and the session stays locked.
 #[test]
 fn a_half_typed_password_is_wiped_after_ten_idle_seconds() {
+    /// The shipped wipe (`IDLE_CLEAR`, pinned in `idle_tests.rs`), which
+    /// `main` keeps (`the_binary_calls_the_pam_entry_only`).
+    const IDLE_CLEAR: Duration = Duration::from_secs(10);
     let Some(session) = session("idleclear", 1) else {
         return;
     };
@@ -453,8 +456,23 @@ fn a_half_typed_password_is_wiped_after_ten_idle_seconds() {
     let mut child = Reaper(command.spawn().unwrap());
     wait("locked", || locked(&session));
     wait_drawn(&session, 1);
+    let empty = field_pixels(&session);
+    // Before the first key, so the last one is no earlier.
+    let typing = Instant::now();
     type_text(&session, "right");
-    std::thread::sleep(Duration::from_millis(10_800));
+    wait("the typed password shown", || {
+        field_pixels(&session) != empty
+    });
+    // The wipe itself: the field as it was before a key, and never before
+    // the idle time has run from the last one.
+    wait("the typed password wiped", || {
+        field_pixels(&session) == empty
+    });
+    assert!(
+        typing.elapsed() >= IDLE_CLEAR,
+        "wiped {:?} after the first key",
+        typing.elapsed()
+    );
     key(&session, "Return");
     std::thread::sleep(Duration::from_millis(400));
     assert!(locked(&session), "a wiped field unlocked");
