@@ -124,18 +124,34 @@ let
   # fetches: a URL wallpaper resolves at the first session swap, which
   # the login screen cannot run. A WebP (every shipped look's wallpaper)
   # is converted to PNG at build time: ReGreet decodes through glycin or
-  # GStreamer, and neither has a WebP decoder in the greeter's closure.
+  # GStreamer, and neither has a WebP decoder in the greeter's closure;
+  # scootgreet decodes only PNG and JPEG. A GIF, which the session's
+  # scootbg also shows, is converted the same way. An animated WebP or
+  # GIF gives its first frame. PNG and JPEG pass through as they are.
   greeterBackdrop = greeterDecodable greeterImage;
   greeterDecodable =
     image:
-    if image == null || !(lib.hasSuffix ".webp" (lib.toLower (toString image))) then
+    let
+      name = lib.toLower (toString image);
+      gif = lib.hasSuffix ".gif" name;
+    in
+    if image == null || !(lib.hasSuffix ".webp" name || gif) then
       image
     else
       pkgs.runCommand
         "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
         { nativeBuildInputs = [ pkgs.libwebp ]; }
         ''
-          dwebp ${lib.escapeShellArg "${image}"} -o "$out"
+          src=${lib.escapeShellArg "${image}"}
+          ${lib.optionalString gif ''
+            gif2webp -quiet "$src" -o from-gif.webp
+            src=from-gif.webp
+          ''}
+          # dwebp refuses an animated WebP: then its first frame.
+          if ! dwebp -quiet "$src" -o "$out"; then
+            webpmux -get frame 1 "$src" -o first-frame.webp
+            dwebp -quiet first-frame.webp -o "$out"
+          fi
         '';
   greeterImage =
     if greeterRegistry != null then
@@ -1471,8 +1487,10 @@ in
         example = "/home/alice/Pictures/hills.jpg";
         description = ''
           Background image for the login screen: ReGreet's
-          `background.path`, or scootgreet's `wallpaper.image` (a PNG or
-          JPEG) with `greeter.daemon = "scootgreet"`. Null leaves the
+          `background.path`, or scootgreet's `wallpaper.image` with
+          `greeter.daemon = "scootgreet"` (a WebP or GIF is converted to
+          a PNG at build time for scootgreet, which decodes PNG and JPEG;
+          an animated one gives its first frame). Null leaves the
           look's (and is required under Stylix with its regreet target,
           which sets the background from `stylix.image` itself).
         '';
@@ -3071,10 +3089,11 @@ in
         );
         settings.fallback-session = lib.mkIf (cfg.package != null) (lib.mkDefault sessionExec);
         # An explicit `greeter.background` is the screen's backdrop too
-        # (a path is copied to the store, so the greeter can read it);
-        # without one, the look's below.
+        # (a path is copied to the store, so the greeter can read it),
+        # through the same conversion as the look's (a WebP or GIF becomes
+        # a PNG the screen decodes); without one, the look's below.
         settings.wallpaper = lib.mkIf (cfg.greeter.background != null) {
-          image = lib.mkDefault "${cfg.greeter.background}";
+          image = lib.mkDefault "${greeterDecodable cfg.greeter.background}";
         };
       };
 

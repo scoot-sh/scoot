@@ -292,6 +292,33 @@ let
     greeter.background = backdrop;
   } { };
 
+  # Pictures the session's scootbg shows but the screen cannot decode
+  # (it reads PNG and JPEG): a WebP, an animated WebP and a GIF, each the
+  # profile's `greeter.background`.
+  pictures = pkgs.runCommand "greeter-pictures" { nativeBuildInputs = [ pkgs.libwebp ]; } ''
+    mkdir $out
+    printf 'P6\n2 2\n255\n\377\000\000\000\377\000\000\000\377\377\377\377' > a.ppm
+    printf 'P6\n2 2\n255\n\000\000\000\000\000\000\000\000\000\000\000\000' > b.ppm
+    cwebp -quiet a.ppm -o $out/hills.webp
+    img2webp -loop 0 a.ppm b.ppm -o $out/moving.webp
+    printf 'GIF89a\001\000\001\000\200\000\000\000\000\000\377\377\377!\371\004\001\000\000\000\000,\000\000\000\000\001\000\001\000\000\002\002D\001\000;' > $out/dots.gif
+  '';
+  screenBackdrop =
+    file:
+    (profile {
+      enable = true;
+      desktop.enable = true;
+      look = "linen";
+      greeter.enable = true;
+      greeter.daemon = "scootgreet";
+      greeter.background = "${pictures}/${file}";
+    } { }).config.programs.scootgreet.settings.wallpaper.image or "";
+  backdrops = map screenBackdrop [
+    "hills.webp"
+    "moving.webp"
+    "dots.gif"
+  ];
+
   checks = {
     "the command is the greeter script's store path and nothing more" =
       commandOf plain == "${(scriptsOf plain).greeter}"
@@ -422,6 +449,10 @@ let
       lib.hasPrefix builtins.storeDir image && lib.hasSuffix ".png" image && has "scoot-greeter-" image;
     "profile: greeter.background is the screen's backdrop" =
       viaDesktopBackground.config.programs.scootgreet.settings.wallpaper.image or "" == "${backdrop}";
+    "profile: a WebP or GIF greeter.background reaches the screen as a PNG" = lib.all (
+      image:
+      lib.hasSuffix ".png" image && has "scoot-greeter-" image && !(lib.hasPrefix "${pictures}/" image)
+    ) backdrops;
     "profile: no look, no backdrop" =
       !(viaProfile.config.programs.scootgreet.settings ? wallpaper)
       && !(viaDesktopNoTarget.config.programs.scootgreet.settings ? wallpaper);
@@ -525,6 +556,7 @@ runCommand "scootgreet-modules"
         programs.scootgreet.font.package = null;
       }).config.environment.etc."scoot/look/greet.toml".source;
     inherit fontPins fontMiss;
+    backdrops = lib.concatStringsSep " " backdrops;
     # The default looks' sans: Inter ships only as a variable font.
     lookInter =
       (standalone {
@@ -573,6 +605,12 @@ runCommand "scootgreet-modules"
     file=$(sed -n 's/^font-file = "\(.*\)"$/\1/p' "$lookInter")
     case $file in ${pkgs.inter}/*/InterVariable.ttf) ;; *) fail "Inter's font-file: $file" ;; esac
     [ -f "$file" ] || fail "Inter's font-file is not a file: $file"
+
+    echo "--- a WebP, an animated WebP and a GIF background: each a PNG the screen decodes"
+    for image in $backdrops; do
+      [ -s "$image" ] || fail "no backdrop file: $image"
+      [ "$(head -c 8 "$image" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || fail "not a PNG: $image"
+    done
 
     echo "--- the screen's font-file is the bar's (mkFontFile), font by font"
     while read -r bar screen; do

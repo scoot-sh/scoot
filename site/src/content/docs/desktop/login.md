@@ -96,9 +96,10 @@ With scootgreet:
 
 - The look comes from `greeter.look` as before: its colors, its sans,
   with the font's file found at build time, and its wallpaper behind the
-  card. `background` replaces the wallpaper, as with ReGreet; it must be
-  a PNG or JPEG. `softwareRendering` is ReGreet's and does nothing
-  here.
+  card. `background` replaces the wallpaper, as with ReGreet. Any
+  picture the session shows works: a WebP or GIF is turned into a PNG
+  when the system is built (an animated one shows its first frame).
+  `softwareRendering` is ReGreet's and does nothing here.
 - The text login, and the screen when no session file is installed, start
   the scoot session. If you set `programs.scoot.session.command`, it must
   start with an absolute path.
