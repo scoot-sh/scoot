@@ -500,17 +500,19 @@ mod tests {
     /// row, the taps a centre settles -- must be invisible: the same bytes
     /// as sampling every tap, on the 4x4 grid and the 2x2 one, for a plain
     /// outline and for the shadow's offset-and-cut field, with and without
-    /// a rim, a mask and bounds.
+    /// a mask and bounds. The rims: none, a thin one, and ones as wide as
+    /// the large cursors draw (2 to 4 px), the only ones wide enough for a
+    /// run of pixels to sit inside the rim band.
     #[test]
     fn the_shortcuts_change_no_pixel() {
         let ring = [
             vec![(3.0, 3.0), (60.0, 5.0), (58.0, 61.0), (4.0, 57.0)],
             vec![(20.0, 20.0), (40.0, 22.0), (38.0, 40.0), (21.0, 39.0)],
         ];
-        let bare = Coat {
-            outline_width: 0.0,
+        let coats = [0.0, COAT.outline_width, 2.0, 3.0, 4.0].map(|outline_width| Coat {
+            outline_width,
             ..COAT
-        };
+        });
         // An opacity that varies across the fill, as the spinner's does.
         let wedge = |x: f64, y: f64| if x > y { 0.25 } else { 0.75 };
         for size in [16, 24, 96] {
@@ -525,7 +527,7 @@ mod tests {
             let fields: [(&str, Field<'_>); 2] = [("outline", &body), ("shadow", &shadow)];
             let pad = [2.0 * scale, 2.0 * scale, 62.0 * scale, 62.0 * scale];
             for (name, field) in fields {
-                for coat in [COAT, bare] {
+                for coat in coats {
                     for mask in [None, Some(&wedge as Field<'_>)] {
                         for bounds in [None, Some(pad)] {
                             assert_eq!(
