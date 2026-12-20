@@ -676,6 +676,13 @@ class HandProbeTest(unittest.TestCase):
         self.assertTrue(any("hand probe" in e and "credits.json" in e for e in errors), errors)
 
 
+# A `cargo test` a shell line runs: at the start of a line or a `run:`,
+# after variable assignments or after `;`, `&amp;` or `|`. Not a step name, a
+# comment or scripts/ci-cargo-test.
+BARE_CARGO_TEST = re.compile(
+    r"(?m)^(?:[ \t]*(?:run:)?|[^#\n]*[;&amp;|])[ \t]*(?:\w+=\S*[ \t]+)*cargo test\b")
+
+
 class StrictGateTest(unittest.TestCase):
     """A job that runs cargo is switched on by the classify outputs alone."""
 
@@ -691,14 +698,27 @@ class StrictGateTest(unittest.TestCase):
         errors = new_errors(ci)
         self.assertTrue(any("bad gate" in e and "planted" in e for e in errors), errors)
 
-    def test_the_jobs_that_call_cargo_test_directly_are_checked(self):
-        bare = [name for name, text in cf.jobs(CI_YML).items()
-                if re.search(r"(?m)^[^#]*\bcargo test\b", text)]
-        self.assertIn("scootgreet", bare)
-        self.assertIn("scootlock", bare)
+    def test_only_the_linux_job_calls_cargo_test_directly(self):
+        # Every other job takes the one-process pass through
+        # scripts/ci-cargo-test, which skips it on a pull request; a bare
+        # `cargo test` runs it there too. `linux`'s call sits in the step
+        # OneProcessGateTest holds to the same gate.
+        bare = sorted(name for name, text in cf.jobs(CI_YML).items()
+                      if BARE_CARGO_TEST.search(text))
+        self.assertEqual(bare, ["linux"])
         for name in bare:
             with self.subTest(job=name):
                 self.assertIsNotNone(cf.GATED_IF.fullmatch(cf.job_if(cf.jobs(CI_YML)[name]) or ""))
+
+    def test_a_bare_cargo_test_is_found_after_a_variable_or_a_separator(self):
+        for line in ("cargo test -p scootgreet", "FOO=1 cargo test -p scootgreet",
+                     "cargo build &amp;&amp; cargo test -p scootgreet"):
+            with self.subTest(line=line):
+                self.assertTrue(BARE_CARGO_TEST.search(f"        run: |\n          {line}\n"))
+        for line in ("- name: cargo nextest and cargo test", "# cargo test shares one",
+                     "scripts/ci-cargo-test -p scootgreet"):
+            with self.subTest(line=line):
+                self.assertFalse(BARE_CARGO_TEST.search(f"      {line}\n"))
 
 
 class FixtureExemptionTest(unittest.TestCase):

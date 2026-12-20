@@ -3146,7 +3146,9 @@ jobs:
       # unplugs outputs, and the cage it ships under, both from the pinned
       # nixpkgs; the power buttons' on a private `dbus-daemon` with a
       # stand-in logind (`^out`: see the scootbar-test job). REQUIRE turns
-      # their skips into failures.
+      # their skips into failures. nextest runs each test in its own process,
+      # `cargo test` shares one (not on pull requests, see
+      # SCOOT_CI_ONE_PROCESS_TESTS).
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
         env:
@@ -3164,7 +3166,7 @@ jobs:
           export PATH="$cage/bin:$PATH"
           cargo build -p scoot -p scootgreet
           cargo nextest run -p scootgreet --no-fail-fast
-          cargo test -p scootgreet
+          scripts/ci-cargo-test -p scootgreet
 
       # No `libc` crate (rustix stays on its `linux_raw` backend), and the
       # release binary links nothing past what std links but libxkbcommon,
@@ -3462,7 +3464,9 @@ jobs:
       # Both runners, for the reason the Linux job gives. The integration
       # tests drive the locker under a headless scoot they start, so scoot
       # is built first; the REQUIRE variables turn every skip (no scoot,
-      # no PAM modules beside libpam) into a failure.
+      # no PAM modules beside libpam) into a failure. nextest runs each test
+      # in its own process, `cargo test` shares one (not on pull requests,
+      # see SCOOT_CI_ONE_PROCESS_TESTS).
       - name: cargo nextest and cargo test
         shell: nix develop --command bash -euo pipefail {0}
         env:
@@ -3471,7 +3475,7 @@ jobs:
         run: |
           cargo build -p scoot -p scootlock
           cargo nextest run -p scootlock --no-fail-fast
-          cargo test -p scootlock
+          scripts/ci-cargo-test -p scootlock
 
       # Only PAM can unlock the shipped binary: `main` calls `run` (PAM)
       # and never `run_with`, the tests' entry. A grep, because the

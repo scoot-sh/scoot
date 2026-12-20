@@ -64,8 +64,8 @@ The one-process `cargo test` pass
 (`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs in
 the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch.
 PRs skip it, because it was several minutes of each Linux job on the PR
-critical path. (`scootgreet` and `scootlock` call `cargo test` directly,
-outside the gate, so they run it on every event, PRs included.) In the queue it runs only in the jobs the `changes` job
+critical path. Every job takes it through the script but `linux`, whose
+step carries the same gate. In the queue it runs only in the jobs the `changes` job
 marked changed, so a docs-only group runs no cargo test, and a test that
 only breaks when it shares a process blocks the merge instead of turning
 main red.
