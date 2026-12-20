@@ -3,7 +3,7 @@
 // scenario of the mock puts on that card. Pure, so the tests pin it against
 // the strings in the crate.
 
-import { GREET_SAMPLE, type GreetState } from "../../greet"
+import { GOING_BACK_TEXT, GREET_SAMPLE, type GreetState } from "../../greet"
 import { OTHER_USER } from "../auth/types"
 import { lockoutText } from "../../tokens/auth"
 import { boundText, BOUNDS, GREET_MAX_MESSAGES } from "../auth/text"
@@ -17,6 +17,8 @@ export const LOGIN_FAILED_KNOWN = "That password didn't work. Try again."
 export const LOGIN_BUSY = "Signing in…"
 /** After a message that asks for a finger. */
 export const LOGIN_FINGER = "Or wait to type your password."
+/** Shift+Tab or Escape pressed while PAM checks: in place of the busy line until PAM answers. */
+export const LOGIN_GOING_BACK = GOING_BACK_TEXT
 
 /** What the lock screen's card needs to be the login screen's. */
 export interface LoginScreen extends LockModel {
@@ -87,5 +89,7 @@ export function loginScreen(s: GreetState): LoginScreen {
       return { ...base, state: "typing", prompt: "Retype new password", chars: 4, message: notes([GREET_SAMPLE.expired]) }
     case "fingerprint":
       return { ...base, state: "disabled", message: `${notes([GREET_SAMPLE.finger])}. ${LOGIN_FINGER}` }
+    case "going-back":
+      return { ...base, state: "checking", message: LOGIN_GOING_BACK }
   }
 }

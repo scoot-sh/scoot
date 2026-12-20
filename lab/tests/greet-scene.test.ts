@@ -8,11 +8,11 @@ import { describe, expect, it } from "vitest"
 import { createSSRApp, computed, defineComponent, h } from "vue"
 import { renderToString } from "vue/server-renderer"
 import { GAPS } from "../src/fidelity"
-import { defaultGreet, GREET_POWER, GREET_SAMPLE, GREET_SCENARIOS, POWER_REFUSED, type GreetState } from "../src/greet"
+import { defaultGreet, GREET_POWER, GREET_SAMPLE, GREET_SCENARIOS, greetView, POWER_REFUSED, type GreetState } from "../src/greet"
 import { OTHER_USER } from "../src/scene/auth/types"
 import { labelAbove } from "../src/scene/auth/text"
 import Greeter from "../src/scene/greet/Greeter.vue"
-import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_FINGER, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
+import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_FINGER, LOGIN_GOING_BACK, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
 import { LOCK } from "../src/scene/lock/layout"
 import { POWER_REFUSED_WIDTH } from "../src/tokens/auth"
 import { popupCap, popupRowsWithin, SESSION_POPUP_GAP, SESSION_ROW, SESSION_ROW_GAP, SESSION_SHADOW_TOP } from "../src/scene/auth/session-rows"
@@ -47,7 +47,7 @@ const login = (patch: Partial<GreetState>) => loginScreen({ ...defaultGreet(), .
 describe("the login screen that ships", () => {
   it("says what the crates say", () => {
     const flow = rust("scootgreet/src/screen/flow.rs")
-    for (const text of [LOGIN_TITLE, LOGIN_FINGER]) expect(flow).toContain(`"${text}"`)
+    for (const text of [LOGIN_TITLE, LOGIN_FINGER, LOGIN_GOING_BACK]) expect(flow).toContain(`"${text}"`)
     const kit = ["entry.rs", "entry/message.rs", "entry/field.rs"].map((f) => `../../crates/scootui/src/${f}`).filter((f) => existsSync(path(f))).map(read).join("\n")
     for (const text of [LOGIN_FAILED, LOGIN_FAILED_KNOWN, LOGIN_BUSY]) expect(kit).toContain(`"${text}"`)
     expect(rust("scootui/src/auth_screen/layout.rs")).toContain(`const LABEL_RISE: f32 = ${LOCK.labelRise}.0;`)
@@ -146,6 +146,13 @@ describe("the login screen that ships", () => {
       expect(login({ scenario: "lockout", users, user, lockoutSeconds: 30 })).toMatchObject({ state: "lockout", message: null, lockoutSeconds: 30 })
     }
     expect(login({ scenario: "lockout", lockoutSeconds: 0 })).toMatchObject({ state: "idle", message: "You can try again now." })
+  })
+
+  it("says a back waits for the check, in place of the busy line, in both", () => {
+    expect(login({ scenario: "going-back" })).toMatchObject({ state: "checking", chars: 0, message: LOGIN_GOING_BACK })
+    const v = greetView({ ...defaultGreet(), scenario: "going-back" })
+    expect(v.messages).toEqual([{ kind: "info", text: LOGIN_GOING_BACK }])
+    expect(v.hints).not.toContain(LOGIN_BUSY)
   })
 
   it("closes the field while PAM waits for a finger", () => {

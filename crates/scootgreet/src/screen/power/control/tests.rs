@@ -769,3 +769,148 @@ fn a_click_on_a_picker_closes_an_open_confirm_and_never_performs() {
     assert!(control.widget().armed().is_none());
     assert_eq!(at(&control), "sessions");
 }
+
+/// With the chip on its own line under the buttons (a top corner), Tab
+/// follows that order: the field, Suspend, Restart, Shut down, the chip,
+/// the user row; Shift+Tab the reverse. Moved back beside them, the order
+/// is the usual one again.
+#[test]
+fn with_the_chip_under_the_buttons_tab_reaches_them_before_it() {
+    let mut control = offered(ALL);
+    choices(&mut control, true, true, None);
+    assert!(control.set_chip_last(true));
+    assert!(!control.set_chip_last(true), "no change the second time");
+    let walk = |control: &mut Control, key| {
+        let mut walked = vec![at(control)];
+        for _ in 0..6 {
+            control.key(key, 0);
+            walked.push(at(control));
+        }
+        walked
+    };
+    assert_eq!(
+        walk(&mut control, Next),
+        [
+            "field",
+            "suspend",
+            "restart",
+            "shut down",
+            "sessions",
+            "users",
+            "field"
+        ]
+    );
+    assert_eq!(
+        walk(&mut control, Previous),
+        [
+            "field",
+            "users",
+            "sessions",
+            "shut down",
+            "restart",
+            "suspend",
+            "field"
+        ]
+    );
+    assert!(control.set_chip_last(false));
+    assert_eq!(
+        walk(&mut control, Next),
+        [
+            "field",
+            "sessions",
+            "suspend",
+            "restart",
+            "shut down",
+            "users",
+            "field"
+        ]
+    );
+}
+
+/// Tab from the field reaches the next thing drawn after it, for each
+/// order, with the chip and the buttons each offered or not; with neither
+/// it stays in the field.
+#[test]
+fn tab_from_the_field_reaches_the_first_thing_drawn_after_it_in_either_order() {
+    for last in [false, true] {
+        for sessions in [false, true] {
+            for can in [ALL, NONE] {
+                let mut control = offered(can);
+                choices(&mut control, true, sessions, None);
+                control.set_chip_last(last);
+                control.key(Next, 0);
+                let want = match (can == ALL, sessions) {
+                    (true, true) if last => "suspend",
+                    (_, true) => "sessions",
+                    (true, false) => "suspend",
+                    (false, false) => "field",
+                };
+                let case = format!("chip last {last}, chip {sessions}, buttons {}", can == ALL);
+                assert_eq!(at(&control), want, "{case}");
+                // The chip, wherever it is, is reached and keeps its keys.
+                if sessions {
+                    while at(&control) != "sessions" {
+                        control.key(Next, 0);
+                    }
+                    assert_eq!(
+                        control.picker_key(KEY_DOWN, "", 0),
+                        Route::Picker(PickerKind::Sessions, KEY_DOWN),
+                        "{case}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The order changing (the screen turned, the row moved to a top corner)
+/// keeps focus where it is: on a button with its confirm open, or on the
+/// chip with its popup open, and that one still takes its keys.
+#[test]
+fn a_new_order_keeps_focus_and_what_is_open() {
+    for last in [true, false] {
+        // On Restart, its confirm open.
+        let mut control = offered(ALL);
+        choices(&mut control, true, true, None);
+        control.set_chip_last(!last);
+        while at(&control) != "restart" {
+            control.key(Next, 0);
+        }
+        control.key(Submit, 0);
+        assert!(control.widget().armed().is_some());
+        assert!(control.set_chip_last(last));
+        assert_eq!(
+            control.widget().armed(),
+            Some(PowerAction::Restart),
+            "last {last}"
+        );
+        assert!(control.has_focus(), "last {last}");
+        // Escape closes the confirm, and focus is still on Restart.
+        control.key(Cancel, 0);
+        assert_eq!(control.widget().armed(), None, "last {last}");
+        assert_eq!(at(&control), "restart", "last {last}");
+
+        // On the chip, its popup open.
+        let mut control = offered(ALL);
+        choices(&mut control, true, true, None);
+        control.set_chip_last(!last);
+        while at(&control) != "sessions" {
+            control.key(Next, 0);
+        }
+        choices(&mut control, true, true, Some(PickerKind::Sessions));
+        assert!(control.set_chip_last(last));
+        assert_eq!(at(&control), "sessions", "last {last}");
+        assert_eq!(
+            control.picker_key(KEY_UP, "", 0),
+            Route::Picker(PickerKind::Sessions, KEY_UP),
+            "last {last}"
+        );
+        // A Tab out of the open popup moves on in the new order, closing it.
+        control.key(Next, 0);
+        assert_eq!(
+            at(&control),
+            if last { "users" } else { "suspend" },
+            "last {last}"
+        );
+    }
+}

@@ -61,13 +61,17 @@ mod people_tests;
 mod tests;
 
 /// The login service went away, or was never there.
-pub const OFFLINE: &str = "Login service unavailable. Trying again…";
+pub const OFFLINE: &str = "Login service unavailable. Trying again… Ctrl+Alt+F2 for a text login.";
 /// greetd answered with an error that is not a refusal.
-pub const SERVICE_ERROR: &str = "The login service reported an error. Try again.";
+pub const SERVICE_ERROR: &str =
+    "The login service reported an error. Try again, or Ctrl+Alt+F2 for a text login.";
 /// The password was right and the session did not start.
 pub const NOT_STARTED: &str = "Signed in, but your session did not start. Try again.";
 /// After a message that asks for a finger.
 const FINGER: &str = "Or wait to type your password.";
+/// Escape or Shift+Tab was pressed while greetd had the turn: the screen
+/// goes back once PAM is done.
+pub const GOING_BACK: &str = "Going back once this check is done.";
 /// The card's title until it names someone.
 pub const TITLE: &str = "Sign in";
 /// What the closed field says when no session is installed.
@@ -417,7 +421,7 @@ impl Flow {
             Stage::Waiting { .. } => {
                 // Enter typed ahead is superseded, as by Shift+Tab.
                 self.card.go = false;
-                self.card.back = true;
+                self.card.set_back(true);
                 self.card.pick = who.is_some();
                 self.card.enter_after_back = who.is_some();
                 return;
@@ -642,7 +646,7 @@ impl Flow {
         // acknowledged): it keeps waiting.
         if std::mem::take(&mut self.card.back) {
             match self.card.stage {
-                Stage::Waiting { .. } => self.card.back = true,
+                Stage::Waiting { .. } => self.card.set_back(true),
                 Stage::Prompt { .. } | Stage::Refused { .. } => {
                     self.back(wire, KeyAction::Previous, now);
                 }
@@ -675,7 +679,7 @@ impl Flow {
             KeyAction::Submit if self.card.enter_after_back => {}
             KeyAction::Submit => {
                 // The latest key wins over a back still waiting.
-                self.card.back = false;
+                self.card.set_back(false);
                 self.submit(wire, now);
             }
             // Tab enters a typed username, moving on to the password; it
@@ -778,9 +782,13 @@ impl Flow {
             _ => [now, now],
         };
         match card.stage {
-            _ if card.owed() => [busy[0], busy[1], card.quiet_at(), card.asked + GIVE_UP]
+            // The end of the whole wait is kept once it is past, so that a
+            // wake at that very moment (before `tick` gave up) still has
+            // one more: the next `tick` ends the screen.
+            _ if card.owed() => [busy[0], busy[1], card.quiet_at()]
                 .into_iter()
                 .filter(|at| now < *at)
+                .chain(std::iter::once(card.asked + GIVE_UP))
                 .min(),
             Stage::Refused { until, long, .. } => Some(if long {
                 // The next whole second of the countdown.
@@ -870,6 +878,11 @@ impl Flow {
                 return Row::Countdown {
                     left_ms: u32::try_from(left.saturating_mul(1000)).unwrap_or(u32::MAX),
                 };
+            }
+            // A back waits for greetd: say so, unless PAM's own words say
+            // it (`Card::compose`).
+            Stage::Waiting { .. } if card.back && (card.said.is_empty() || card.stale) => {
+                return Row::Line(MessageKind::Info, GOING_BACK);
             }
             Stage::Waiting { since, .. } if card.said.is_empty() => {
                 let passed = now.saturating_duration_since(since);
@@ -1052,7 +1065,7 @@ impl Flow {
                 // Enter typed ahead is superseded: nothing is sent for the
                 // prompt that comes.
                 self.card.go = false;
-                self.card.back = true;
+                self.card.set_back(true);
             }
             Stage::Username { .. } if action == KeyAction::Cancel => self.card.edited(now),
             Stage::Closed if action == KeyAction::Cancel => {
@@ -1313,12 +1326,26 @@ impl Card {
             }
             self.said.push_str(note);
         }
-        if self.wants_finger() {
-            if !self.said.ends_with(['.', '!', '?', '…']) {
-                self.said.push('.');
-            }
-            self.said.push(' ');
-            self.said.push_str(FINGER);
+        let after = if self.back && matches!(self.stage, Stage::Waiting { .. }) {
+            GOING_BACK
+        } else if self.wants_finger() {
+            FINGER
+        } else {
+            return;
+        };
+        if !self.said.ends_with(['.', '!', '?', '…']) {
+            self.said.push('.');
+        }
+        self.said.push(' ');
+        self.said.push_str(after);
+    }
+
+    /// A back waits for greetd's answer (`true`), or no longer does: PAM's
+    /// words on the row say so.
+    fn set_back(&mut self, back: bool) {
+        self.back = back;
+        if !self.stale && !self.notes.is_empty() {
+            self.compose();
         }
     }
 

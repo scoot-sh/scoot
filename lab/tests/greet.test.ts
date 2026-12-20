@@ -83,6 +83,8 @@ describe("the field's canonical states (shared with the lock screen)", () => {
       expired: ["typing", false, "Retype new password"],
       // fingerprint: closed, nothing typed is read.
       fingerprint: ["disabled", false, "Password"],
+      // going-back: still checking, a back waiting for PAM's answer.
+      "going-back": ["checking", false, "Password"],
     }
     for (const scenario of GREET_SCENARIOS) {
       const f = prompt(greetView(at({ scenario, users: "list" })))

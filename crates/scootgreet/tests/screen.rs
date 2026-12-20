@@ -1160,6 +1160,10 @@ fn every_wait_looks_different() {
     // The spinner comes after a moment and turns, so it never settles.
     std::thread::sleep(Duration::from_millis(900));
     shots.keep(desk.png(1), "checking");
+    // Shift+Tab meanwhile waits for PAM, and says so.
+    desk.key("shift+Tab");
+    std::thread::sleep(Duration::from_millis(300));
+    shots.keep(desk.png(1), "going-back");
     desk.greetd.release();
     desk.greetd.wait_for("the next prompt", |greetd| {
         greetd.responses().len() > answers

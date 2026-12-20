@@ -59,10 +59,8 @@ const NO_ROOM: &[NoRoom] = &[
     ((320, 240), 1, 1.25, None),
     ((1280, 800), 2, 1.5, None),
     ((640, 480), 1, 1.5, None),
-    ((800, 480), 1, 1.5, Some(Side::Right)),
     ((640, 480), 3, 1.5, None),
     ((320, 240), 1, 1.5, None),
-    ((1920, 1200), 2, 2.0, Some(Side::Right)),
     ((1280, 800), 2, 2.0, None),
     ((800, 600), 1, 2.0, None),
     ((800, 480), 1, 2.0, None),
@@ -522,4 +520,63 @@ fn on_an_upright_screen_the_row_takes_a_top_corner_its_chip_and_labels_under_it(
             "{size:?} at {scale}"
         );
     }
+}
+
+/// The text on the left or on the right, the row in the corner away from
+/// it gives way alike: the same corner, scale, chip, labels and confirm,
+/// and shown or left out at the same sizes.
+#[test]
+fn both_text_sides_give_the_row_the_same_room() {
+    let text = text();
+    for (&(size, scale), text_scale) in SIZES.iter().flat_map(|s| TEXT_SCALES.map(|t| (s, t))) {
+        for names in [SHORT, LONG] {
+            let [left, right] = [Side::Left, Side::Right].map(|side| {
+                let g = place_at(&text, size, scale, text_scale, side, names).g;
+                (g.shown, g.chip_shown, g.top, g.drawn, g.labels, g.compact)
+            });
+            assert_eq!(
+                left, right,
+                "{}x{} at {scale}, text scale {text_scale}, {names:?}: \
+                 (shown, chip, top, drawn, labels, compact)",
+                size.0, size.1
+            );
+        }
+    }
+}
+
+/// The chip comes after the buttons in the focus chain exactly where it is
+/// drawn under them: on its own line in a top corner. Beside them, or on
+/// its own line over them in a bottom corner, it comes first.
+#[test]
+fn the_chip_is_last_in_the_focus_chain_only_where_it_is_drawn_under_the_buttons() {
+    let text = text();
+    let calm = PowerActions::new(PowerCan {
+        suspend: true,
+        restart: true,
+        shut_down: true,
+    });
+    let mut seen = [false; 2];
+    for (&(size, scale), text_scale) in SIZES.iter().flat_map(|s| TEXT_SCALES.map(|t| (s, t))) {
+        for side in [Side::Left, Side::Right] {
+            for names in [SHORT, LONG] {
+                let p = place_at(&text, size, scale, text_scale, side, names);
+                let at = format!(
+                    "{}x{} at {scale}, text scale {text_scale}, {side:?}, {names:?}",
+                    size.0, size.1
+                );
+                if !p.g.chip_shown {
+                    assert!(!p.g.chip_last, "{at}: no chip");
+                    continue;
+                }
+                let layout = p
+                    .power
+                    .layout(&text, &calm, FAR, FAR, p.sessions.chip_width_widest());
+                let lead = layout.lead.expect("the chip");
+                let under = lead.y >= layout.row[0].y + layout.row[0].height;
+                assert_eq!(p.g.chip_last, under, "{at}");
+                seen[usize::from(under)] = true;
+            }
+        }
+    }
+    assert_eq!(seen, [true, true], "both orders met");
 }

@@ -112,6 +112,7 @@ SELF_TESTS = {
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
     "scripts/pre-push-claude-hook.py": "scripts/test_pre_push_claude_hook.py",
     "scripts/clippy-features": "scripts/test_clippy_features.py",
+    "scripts/check-libc-via-xkbcommon": "scripts/test_check_libc_via_xkbcommon.py",
     "scripts/rust_source.py": "scripts/test_rust_source.py",
     "scripts/advisory-issue": "scripts/test_advisory_issue.py",
     "scripts/testdata/advisory-issue/": "scripts/test_advisory_issue.py",

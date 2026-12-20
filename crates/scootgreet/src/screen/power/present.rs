@@ -90,6 +90,10 @@ impl Power {
         if let Some(room) = self.row.as_ref().and_then(Row::room) {
             self.roomed(room);
         }
+        // Tab in the order the corner is drawn: the chip under the buttons
+        // comes after them.
+        let chip_last = self.row.as_ref().is_some_and(Row::chip_last);
+        self.dirty |= self.control.set_chip_last(chip_last);
     }
 
     /// The rows the session popup shows: as many as fit above the chip.

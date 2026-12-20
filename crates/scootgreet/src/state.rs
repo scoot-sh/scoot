@@ -205,8 +205,10 @@ impl State {
 }
 
 /// The state at `path`, and what was wrong with it. A missing file says
-/// nothing. Temporary files that a save cut short left beside it (any
-/// process's: the pid in the name is gone by now) are removed first.
+/// nothing. Temporary files that a save cut short left beside it are
+/// removed first: those whose process no longer runs and that nobody has
+/// written for a while, since another seat's screen may be saving
+/// ([`sweep`]).
 pub fn load(path: &Path) -> (State, Option<String>) {
     sweep(path);
     match read(path) {

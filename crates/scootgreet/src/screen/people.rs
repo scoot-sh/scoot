@@ -1,6 +1,9 @@
 //! Who the login screen offers to sign in and what each gets, read once at
 //! start (`users`, `sessions`, `state`, decided by `choice`), and what it
-//! remembers once greetd has a session.
+//! remembers once greetd has a session. The state file is read again just
+//! before that write, and only the lines of the person who signed in
+//! change: an edit made from another console or over SSH while the screen
+//! showed is kept.
 //!
 //! The person picked from the list shows as the list shows them: their
 //! full name and their AccountsService picture, read once here. A typed name
@@ -159,7 +162,8 @@ impl People {
         announce();
     }
 
-    /// Nobody read from the machine, and the state at `state_path`.
+    /// Nobody read from the machine, and the state at `state_path` as it
+    /// is now, as the screen reads it at start.
     #[cfg(test)]
     pub fn for_tests(state_path: PathBuf) -> Self {
         Self {
@@ -167,7 +171,7 @@ impl People {
             listed: Vec::new(),
             user_list: true,
             chosen: None,
-            state: State::default(),
+            state: state::load(&state_path).0,
             state_path,
         }
     }
@@ -176,6 +180,14 @@ impl People {
         let Some((login, id)) = flow.accepted() else {
             return;
         };
+        // The file as it is now, not as the screen read it at start: a
+        // line deleted meanwhile (the way to move someone to another
+        // session) stays deleted, and only this login's lines change.
+        let (now, note) = state::load(&self.state_path);
+        if let Some(note) = note {
+            crate::say::warning(format_args!("scootgreet: {note}"));
+        }
+        self.state = now;
         let changed = if self.user_list {
             let listed = self.listed.iter().any(|known| known == login);
             self.state.remember(login, id, listed)
