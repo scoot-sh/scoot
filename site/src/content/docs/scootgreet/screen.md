@@ -9,9 +9,9 @@ a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
 that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
-It is not packaged yet, so you set it up by hand. You cannot yet choose a
-person or a session on it: it picks them, as
-[Who it offers](#who-it-offers) says. On NixOS, the packaged login screen is still ReGreet: see
+It is not packaged yet, so you set it up by hand. You pick who logs in and
+which session starts on the screen, as [Who it offers](#who-it-offers) says.
+On NixOS, the packaged login screen is still ReGreet: see
 [The login screen](../desktop/login.md) of the desktop profile.
 
 ## Set it up
@@ -70,9 +70,10 @@ restart greetd.
 
 ## Logging in
 
-If the screen already shows your name, type your password. Otherwise type
-your username and press Enter, then answer what the machine asks: a
-password, and a one-time code if your account needs one.
+If the screen already shows your name, type your password. If it lists
+people, pick yourself first. Otherwise type your username and press Enter,
+then answer what the machine asks: a password, and a one-time code if your
+account needs one.
 
 You cannot change an expired password here, because greetd does not support
 it. Log in on another console (`Ctrl+Alt+F2`), which asks for the new one, then
@@ -80,16 +81,21 @@ switch back.
 
 - **Escape** or **Shift+Tab** goes back to the username, from the password
   or any later question, and during the wait after wrong passwords. Use
-  it to log in as someone other than the person shown. The name stays in
-  the field, and the login so far is dropped: Enter starts a new one.
+  it to log in as someone other than the person shown: the field is
+  empty for their username. A username you typed stays in the field to
+  correct. Either way the login so far is dropped: Enter starts a new one.
+  With a list of people, Escape and Shift+Tab from the password of someone
+  picked on it move to the list instead, with that person still picked:
+  open the list to pick someone else, or type to go on with the password.
   While a password is being checked, or the screen waits for a finger,
   it goes back as soon as that is over: the login service takes nothing
   else until then. While the login service is unreachable, Shift+Tab
   still goes back, and Enter starts the new login once the service is back.
 - **Tab** on a typed username enters it, as Enter does. Anywhere else it
-  moves to the power buttons, and stays in the field when there are none:
-  it never sends a password. On the username, Shift+Tab moves to the last
-  power button.
+  moves on in the order the screen draws: the session, the power buttons,
+  then the list of people and back to the field. It skips what is not
+  shown, stays in the field when nothing after it is (the list sits
+  above), and never sends a password. Shift+Tab goes the other way.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
   layout shows in the field when you have more than one.
 - After a wrong password the screen waits before the next try: 1 s at first,
@@ -98,7 +104,8 @@ switch back.
   field is closed and Escape does nothing, because greetd cannot stop that
   wait. It ends by itself, and then you can type your password.
 - If the machine does not answer for 45 seconds, the screen says so. Escape
-  then leaves for the text login, and after 6 minutes the screen does that by
+  then leaves for the text login from wherever the focus is (an open list or
+  power confirm closes first), and after 6 minutes the screen does that by
   itself. The text login may have to wait for the same answer. Another console
   (`Ctrl+Alt+F2`) does not.
 
@@ -123,23 +130,43 @@ full name and the picture in `/var/lib/AccountsService/icons/NAME`, which
 the `greeter` user must be able to read. A typed username shows only what
 you typed, so the screen never tells whether an account exists.
 
-Choosing on the screen is not there yet: there is no list of people to pick
-from and no menu of sessions. To log in as someone the screen does not show,
-press Escape and type the username.
+With two or more people on the machine, a list of them takes the place of
+the name above the field, with the last person to log in already picked.
+Click it, or Tab to it and press Enter, Space or Down, to open it. Up and
+Down move, a letter jumps to the next name starting with it, Enter picks and
+Escape closes. Once you pick someone, the field asks for their password.
+On the closed list, typing goes into the field, so a password typed there
+is never taken for a name. "Other…", last on the list, asks for a typed
+username, for an account the list does not show. Without the list, press
+Escape and type the username.
 
+To keep the machine's accounts private, set `user-list = false`. The
+screen then asks for a username every time: there is no list, and the last
+person is neither shown nor filled in. It doesn't read `/etc/passwd` or the
+pictures, so neither the screen nor its log names an account you didn't
+type. The session list still works, but it shows the same session whoever
+is typed: the session last started on this machine, or the `session`
+setting before then. A session remembered for each person would tell, before
+any password, which usernames have logged in here, so none is kept.
+
+With two or more sessions installed, the session that starts shows beside
+the power buttons. Click it, or Tab to it and press Enter or Space, and pick
+another; Up and Down change it without opening the list. A long list
+shows what fits above it and scrolls. The pick holds through a wrong
+password, and the screen remembers it for the person who logs in. Picked
+before anyone is named, it is for whoever logs in, until you pick again.
 Each person gets the session they started last time, if it is still
-installed. The `session` setting is for everyone the screen has not
-remembered yet: once someone has logged in, their last session wins over it,
-and the screen has no session menu. To move a remembered person to another
-session, delete their `session` line in `/var/lib/scootgreet/state` (or the
-whole file, which also forgets who logged in last); their next login then
-starts the `session` setting. Sessions are the
+installed; the `session` setting is for everyone the screen has not
+remembered yet. The session never covers the clock or the card: when a name
+does not fit beside the power buttons, it moves to its own line above
+them, shortened with "…" if it still does not fit. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
 file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program
 hide it.
 
-The screen remembers the last person and each person's session in
+The screen remembers the last person and each person's session (with
+`user-list = false`, only the last session started) in
 `/var/lib/scootgreet/state`: usernames and session names only, readable by
 the `greeter` user alone. It writes the file after greetd accepts a login, so the `greeter` user must own
 `/var/lib/scootgreet` (step 2 above). If it cannot, it still logs you in
@@ -159,8 +186,9 @@ default, and the screen names it and still logs you in.
 | `session` | desktop-file id | `scoot`, else the first installed | The session to start: `wayland-sessions/NAME.desktop`. A person's last session wins over it. |
 | `fallback-session` | command | none | What to start when no session is installed, e.g. `"scoot-session"`. It runs through `sh`, like a session's `Exec` line. |
 | `output` | output name | the first | The screen that shows the field, e.g. `"eDP-1"`. |
-| `text-scale` | number, 1 to 2 | `1` | Draws everything this much larger, as far as the screen has room. |
+| `text-scale` | number, 1 to 2 | `1` | Draws everything this much larger, as far as the screen has room. The text always keeps this size. Where the power buttons and the session do not fit beside text this large, they are drawn at their usual size, or moved to the top corner, or on a small screen left out ([Power buttons](#power-buttons)). |
 | `high-contrast` | bool | `false` | Plain black and white, with strong borders. |
+| `user-list` | bool | `true` | List the machine's people to pick from. `false` always asks for a typed username and shows nobody ([Who it offers](#who-it-offers)). |
 | `wallpaper.image` | absolute path | none | A PNG or JPEG behind the field, blurred. The `greeter` user must be able to read it. |
 | `startup-timeout` | seconds | `15` | How long the screen may take to appear before the text login takes over. |
 
@@ -182,9 +210,11 @@ A button with a command of its own is always on. Each asks first, "Suspend now?"
 Cancel selected, so a Tab then Enter typed from habit only opens the
 question, and a second Enter closes it.
 
-Tab moves from the field to Suspend, Restart, Shut down and back to the
-field. Shift+Tab goes the other way from the username, and from a later
-question goes back to the username first. On a button, Enter or Space presses
+Tab moves from the field to the session, Suspend, Restart, Shut down, the
+list of people and back to the field, skipping what is not shown.
+Shift+Tab goes the other way from the username, and from a later question
+goes back to the username first, unless you picked the person from the
+list: then it moves to the list, as Escape does. On a button, Enter or Space presses
 it, Escape goes back, and any other key goes back to the field with what
 you typed, closing any open question. While the field takes no typing
 (a password being checked, a finger waited for, the wait after wrong
@@ -195,6 +225,24 @@ now. Another session is blocking it."
 
 The buttons keep working while a login waits, for example on a
 fingerprint reader.
+
+The buttons, the session and the question never cover the clock, the card
+or anything the card says under the field. The text always keeps its
+size; where the corner is short of room, the buttons give way instead, in
+this order:
+
+1. With `text-scale` above 1, they are drawn at their usual size.
+2. They move to the top corner on the same side, the session beside or
+   under them and its list opening downward, as on a phone or a tablet
+   held upright. A refusal is then said under the field.
+3. A focused button's label is left out, the question shows only Cancel
+   and the action's button, and a refusal is said under the field instead
+   of under the buttons.
+4. Where nothing fits, neither the buttons nor the session are shown: on
+   the smallest screens (320 × 240, or 640 × 480 at scale 3), and with a
+   large `text-scale` on small ones (800 × 600 at 2, for example). The
+   session that starts is the remembered or configured one, and the
+   journal says why the buttons are missing.
 
 To use your own commands instead of logind, give each as a list of words,
 the program first. It runs as the `greeter` user, without a shell, from

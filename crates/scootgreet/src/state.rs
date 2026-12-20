@@ -8,7 +8,13 @@
 //! last-user alice
 //! session alice scoot
 //! session bob sway
+//! last-session scoot
 //! ```
+//!
+//! `last-session` is the machine's last session, tied to nobody: what a
+//! screen with its user list hidden (`user-list = false`) offers, since a
+//! session remembered per person would tell which typed names are
+//! accounts that have signed in.
 //!
 //! Usernames and session ids only, nothing secret, and readable by the
 //! greeter's user alone (0600): it says who signed in last. **Reading never fails**:
@@ -48,12 +54,33 @@ pub struct State {
     last_user: Option<String>,
     /// `(login, session id)`, the newest last.
     sessions: Vec<(String, String)>,
+    /// The last session started here, whoever started it.
+    last_session: Option<String>,
 }
 
 impl State {
     /// The last listed user who signed in.
     pub fn last_user(&self) -> Option<&str> {
         self.last_user.as_deref()
+    }
+
+    /// The last session started here, whoever started it.
+    pub fn last_session(&self) -> Option<&str> {
+        self.last_session.as_deref()
+    }
+
+    /// Session `id` was started here (`None`: a command that is no listed
+    /// session, which nothing remembers), by nobody in particular. Whether
+    /// anything changed.
+    pub fn remember_session(&mut self, id: Option<&str>) -> bool {
+        let Some(id) = id.filter(|id| session::valid_name(id)) else {
+            return false;
+        };
+        if self.last_session.as_deref() == Some(id) {
+            return false;
+        }
+        self.last_session = Some(id.to_owned());
+        true
     }
 
     /// `login`'s last session.
@@ -132,6 +159,9 @@ impl State {
                 ["last-user", login] if valid_login(login) => {
                     state.last_user = Some((*login).to_owned());
                 }
+                ["last-session", id] if session::valid_name(id) => {
+                    state.last_session = Some((*id).to_owned());
+                }
                 ["session", login, id] if valid_login(login) && session::valid_name(id) => {
                     state.sessions.retain(|(who, _)| who != login);
                     state.sessions.push(((*login).to_owned(), (*id).to_owned()));
@@ -152,6 +182,11 @@ impl State {
             if let Some(login) = &self.last_user {
                 out.push_str("last-user ");
                 out.push_str(login);
+                out.push('\n');
+            }
+            if let Some(id) = &self.last_session {
+                out.push_str("last-session ");
+                out.push_str(id);
                 out.push('\n');
             }
             for (login, id) in &self.sessions[first..] {

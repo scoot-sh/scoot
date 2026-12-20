@@ -461,3 +461,117 @@ fn each_state_of_the_row_is_drawn() {
     });
     take("refused");
 }
+
+/// The output's pixels, RGB, row by row.
+fn rgb(png: &[u8]) -> (u32, u32, Vec<[u8; 3]>) {
+    let decoder = png::Decoder::new(std::io::Cursor::new(png));
+    let mut reader = decoder.read_info().expect("a screenshot");
+    let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
+    let info = reader.next_frame(&mut pixels).expect("its pixels");
+    let bpp = info.line_size / info.width as usize;
+    let mut out = Vec::new();
+    for row in 0..info.height as usize {
+        for x in 0..info.width as usize {
+            let i = row * info.line_size + x * bpp;
+            out.push([pixels[i], pixels[i + 1], pixels[i + 2]]);
+        }
+    }
+    (info.width, info.height, out)
+}
+
+/// At 1280×800, the default output: the focus label of Shut down, the
+/// button in the corner, keeps clear of the screen's edge (it lines up
+/// with the button, 24 px in, rather than reaching to within a few pixels
+/// of the edge). `SCOOTGREET_SHOTS=DIR` keeps the offered, focused and
+/// refused pictures (in the look `SCOOTGREET_SHOTS_LOOK` names).
+#[test]
+fn at_1280_by_800_the_corner_label_keeps_clear_of_the_edge() {
+    let Some(logind) = FakeLogind::start(Script {
+        can_suspend: Reply::Word("yes"),
+        can_reboot: Reply::Word("yes"),
+        can_power_off: Reply::Word("yes"),
+        act: Reply::Error("org.freedesktop.login1.BlockedByInhibitorLock"),
+    }) else {
+        return;
+    };
+    let shots = std::env::var_os("SCOOTGREET_SHOTS").map(PathBuf::from);
+    let look_dir = std::env::var_os("SCOOTGREET_SHOTS_LOOK").map(PathBuf::from);
+    let look = look_dir
+        .as_ref()
+        .map(|dir| std::fs::read_to_string(dir.join("greet.toml")).unwrap());
+    let wallpaper = look_dir
+        .map(|dir| dir.join("wallpaper.png"))
+        .filter(|picture| picture.is_file())
+        .map(|picture| format!("[wallpaper]\nimage = \"{}\"\n", picture.display()))
+        .unwrap_or_default();
+    let address = logind.address();
+    let env = [("DBUS_SYSTEM_BUS_ADDRESS", address.as_str())];
+    let Some(desk) = Desk::start(
+        "power-1280",
+        &[("alice", password())],
+        &Options {
+            config: &wallpaper,
+            look: look.as_deref(),
+            size: (1280, 800),
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    logind.wait_for("the three asks", |calls| calls.len() >= 3);
+    let keep = |name: &str, png: &[u8]| {
+        if let Some(dir) = &shots {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(format!("power-1280-{name}.png")), png).unwrap();
+        }
+    };
+    let offered = desk.settled(1);
+    keep("offered", &offered);
+    // From the username, Shift+Tab reaches the last button: Shut down.
+    desk.key("shift+Tab");
+    let mut focused = desk.settled(1);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while corner(&focused, (1280, 800)) == corner(&offered, (1280, 800)) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the ring never showed"
+        );
+        focused = desk.settled(1);
+    }
+    keep("focused", &focused);
+    let (w, h, before) = rgb(&offered);
+    let (_, _, after) = rgb(&focused);
+    // The label's soft shadow may reach a few pixels into the inset; the
+    // capsule itself stays out of it.
+    let clear = 16;
+    let touched: Vec<(u32, u32)> = (0..h)
+        .flat_map(|y| (w - clear..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let i = (y * w + x) as usize;
+            before[i] != after[i]
+        })
+        .collect();
+    assert!(
+        touched.is_empty(),
+        "the focus label reaches within {clear} px of the edge: {:?}",
+        &touched[..touched.len().min(8)]
+    );
+    // Its confirm, its action past the guard, and logind's refusal said.
+    desk.key("Return");
+    std::thread::sleep(PAST_GUARD);
+    desk.key("Tab");
+    desk.key("Return");
+    logind.wait_for("PowerOff", |calls| {
+        calls.iter().any(|c| c.member == "PowerOff")
+    });
+    let mut refused = desk.settled(1);
+    while corner(&refused, (1280, 800)) == corner(&focused, (1280, 800)) {
+        assert!(
+            std::time::Instant::now() < deadline + Duration::from_secs(20),
+            "no refusal shown"
+        );
+        refused = desk.settled(1);
+    }
+    keep("refused", &refused);
+}

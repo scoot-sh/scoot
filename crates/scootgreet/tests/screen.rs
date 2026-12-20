@@ -571,10 +571,14 @@ fn with_several_users_and_none_remembered_the_name_is_typed() {
     );
 }
 
+/// With nobody else listed (one person on the machine), Escape from the
+/// remembered person's password asks for a typed name. (With a list it
+/// moves to the list: `tests/pick.rs`.)
 #[test]
 fn the_remembered_user_is_picked_and_escape_lets_another_in() {
     let options = Options {
-        passwd: PEOPLE,
+        passwd: "root:x:0:0:root:/root:/bin/bash\n\
+                 bob:x:1001:1001:Bob:/home/user:/bin/zsh\n",
         state: Some("last-user bob\nsession bob scoot\n"),
         ..Options::default()
     };
@@ -873,6 +877,22 @@ impl Shots {
         self.keep(png, name);
     }
 
+    /// As `take`, once the screen has stopped changing for a second: the
+    /// first state, with the wallpaper, the rows and their surfaces in.
+    fn take_steady(&mut self, desk: &Desk, output: u64, name: &str) {
+        let deadline = Instant::now() + 2 * PATIENCE;
+        let mut png = desk.settled(output);
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let next = desk.settled(output);
+            if next == png || Instant::now() >= deadline {
+                break;
+            }
+            png = next;
+        }
+        self.keep(png, name);
+    }
+
     fn same_as(&self, png: &[u8]) -> Option<&str> {
         let same = self.seen.iter().find(|(_, other)| other == png)?;
         Some(&same.0)
@@ -1027,6 +1047,39 @@ fn a_picked_user_and_no_session_look_different() {
         }
         shots.take(&desk, 1, name);
     }
+}
+
+#[test]
+fn the_user_row_its_menu_and_the_session_popup_look_different() {
+    let mut shots = Shots::new();
+    let picture = portrait();
+    let options = Options {
+        passwd: PEOPLE,
+        pictures: &[("alice", &picture)],
+        state: Some("last-user alice\nsession alice scoot\n"),
+        sessions: &[("sway", "sway-session"), ("gnome", "gnome-session")],
+        ..Options::default()
+    };
+    let Some(desk) = shots.start("pick", &[("alice", password())], "", options) else {
+        return;
+    };
+    desk.greetd
+        .wait_for("alice's login", |greetd| greetd.creates() == 1);
+    desk.greetd.wait_for("her prompt", |greetd| {
+        greetd.responses().len() == greetd.requests().len()
+    });
+    shots.take_steady(&desk, 1, "pick-row");
+    desk.key("shift+Tab");
+    shots.take(&desk, 1, "pick-row-focused");
+    desk.key("Return");
+    shots.take(&desk, 1, "pick-menu");
+    // Escape shuts the menu; Tab past the field reaches the chip.
+    desk.key("Escape");
+    desk.key("Tab");
+    desk.key("Tab");
+    shots.take(&desk, 1, "pick-chip-focused");
+    desk.key("Return");
+    shots.take(&desk, 1, "pick-sessions");
 }
 
 /// Back to an empty username.

@@ -5,9 +5,10 @@
 // no windows.
 //
 // In scoot-native mode it is what ships: the lock screen's card, drawn by
-// LockScreen.vue from greet/login.ts, and the kit's power row in the corner
-// away from the text. The rest of this file is what does not ship yet
-// (gap:greeter): the user list, the sessions and the other directions.
+// LockScreen.vue from greet/login.ts, with the kit's user row over the
+// avatar's place when people are listed, and the kit's power row in the
+// corner away from the text, led by the session chip. The rest of this file
+// is what does not ship yet (gap:greeter): the other directions.
 //
 // Four directions own the composition; the widgets inside are the auth
 // kit's (src/scene/auth/: the clock, the password field and its message
@@ -32,7 +33,7 @@
 // keystrokes, and the clock is the only idle wake (once a minute).
 import { computed, ref } from "vue"
 import { OUTPUTS, state } from "../../state"
-import { armedOf, confirmOf, greetNow, greetView, POWER_REFUSED } from "../../greet"
+import { armedOf, confirmOf, GREET_SAMPLE, greetNow, greetView, POWER_REFUSED } from "../../greet"
 import { clockPx, editorialX, GREET, greetColors, greetGlow, SCRIM, sizeClass } from "../../tokens/greet"
 import { columnWidth } from "../layout"
 import { rgba } from "../../tokens/color"
@@ -40,6 +41,9 @@ import { cornerShape, shadowCss, useTheme } from "../theme"
 import { greetDirection } from "./direction"
 import Clock from "../auth/Clock.vue"
 import PowerActions from "../auth/PowerActions.vue"
+import SessionPicker from "../auth/SessionPicker.vue"
+import UserPicker from "../auth/UserPicker.vue"
+import type { AuthUser } from "../auth/types"
 import { provideAuthTheme } from "../auth/theme"
 import GreetForm from "./GreetForm.vue"
 import LockScreen from "../lock/LockScreen.vue"
@@ -75,6 +79,11 @@ const clockW = computed(() => clockBox.value.w || cpx.value * 2.4)
 const clockAlign = computed(() => (drawn.value === "editorial" && side.value === "right" ? "right" : drawn.value === "hero" || drawn.value === "card" ? "center" : "left"))
 // The refusal under the row, as scootgreet says it (screen/power.rs `refusal`).
 const refusedLine = computed(() => (g.value.refused ? POWER_REFUSED[g.value.refused] : null))
+// The native user row and session chip (crates/scootgreet/src/screen/pick/):
+// the kit's, live, writing back to the greeter's state.
+const users: AuthUser[] = GREET_SAMPLE.users.map((u) => ({ user: u.name, name: u.full }))
+const sessions: string[] = [...GREET_SAMPLE.sessions]
+const menuOpen = ref(false)
 const armed = computed({
   get: () => armedOf(g.value.confirm),
   set: (v) => (state.greet.confirm = confirmOf(v)),
@@ -129,10 +138,39 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
 
 <template>
   <LockScreen v-if="shipped" :login="shipped" role="region" aria-label="Login" :data-greet-scenario="g.scenario">
-    <!-- Natively too: the row bottom-right, bottom-left when the text takes the right (crates/scootgreet/src/screen/power/row.rs). -->
+    <!-- Natively too: the row starts at the avatar's place with the text on the left, at the field's left edge otherwise, so the menu lines up with the field (crates/scootgreet/src/screen/pick/users_row.rs). -->
+    <template #who="{ avatar, field, side: textSide, rise }">
+      <div v-if="shipped.listed && avatar && field" class="who-slot" :style="{ left: (textSide === 'left' ? avatar.x : field.x) + 'px', top: avatar.y - rise + 'px' }" data-greet-users>
+        <UserPicker
+          :users="users"
+          :selected="g.user"
+          mode="menu"
+          :open="menuOpen"
+          :rows="sz === 1 ? 4 : 5"
+          @update:open="(o: boolean) => (menuOpen = o)"
+          @select="(u: string) => (state.greet.user = u)"
+          @choose="(u: string) => (state.greet.user = u)"
+        />
+      </div>
+    </template>
+    <!-- Natively too: the row bottom-right, bottom-left when the text takes the right, the session chip leading it with its popup above, lined up with the chip's edge away from the screen's (crates/scootgreet/src/screen/power/row.rs). -->
     <template #power="{ side: textSide }">
       <div class="power-slot" :class="textSide === 'right' ? 'at-left' : 'at-right'" data-greet-power>
-        <PowerActions v-model:armed="armed" :refused="refusedLine" />
+        <PowerActions v-model:armed="armed" :refused="refusedLine">
+          <template v-if="view.sessionChip" #lead>
+            <SessionPicker
+              :sessions="sessions"
+              :current="g.session"
+              :open="g.sessionOpen"
+              up
+              size="control"
+              :align="textSide === 'right' ? 'left' : 'right'"
+              data-greet-session
+              @update:current="(i: number) => (state.greet.session = i)"
+              @update:open="(o: boolean) => (state.greet.sessionOpen = o)"
+            />
+          </template>
+        </PowerActions>
       </div>
     </template>
   </LockScreen>
@@ -281,6 +319,11 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   margin-top: 40px;
 }
 
+/* Not "users": the kit's picker styles that name on its own root. */
+.who-slot {
+  position: absolute;
+  z-index: 1;
+}
 /* Not "power": the kit's row styles that name on its own root. */
 .power-slot {
   position: absolute;

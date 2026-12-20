@@ -8,14 +8,19 @@
 //! needs are given to the chain, as the keysyms they came from:
 //!
 //! - **On the field**, Tab and Shift+Tab move in the visual order (WCAG
-//!   2.4.3): Tab to Suspend, whether the field is open or closed (PAM
-//!   checking, a finger waited for, a lockout, greetd gone). Tab never
-//!   submits a password. On the username step with a name typed, Tab enters
-//!   it and moves on to the password, the next field. Shift+Tab is the
-//!   reverse: on any step after the username it goes back to the username
-//!   (the login's own, `Flow::back`), and on the username to Shut down.
-//!   With no power action offered nothing follows the field, and Tab and
-//!   Shift+Tab stay the field's, as before the row.
+//!   2.4.3): Tab to the session chip or Suspend, whether the field is open
+//!   or closed (PAM checking, a finger waited for, a lockout, greetd gone).
+//!   Tab never submits a password. On the username step with a name typed,
+//!   Tab enters it and moves on to the password, the next field. With
+//!   nothing after the field (no chip, no power action) Tab stays the
+//!   field's: the user row above it is no reason to leave. Shift+Tab is
+//!   the reverse: on any step after the username it goes back to the
+//!   username (the login's own, `Flow::back`), and on the username to the
+//!   user row or round to Shut down; with nothing else offered it stays
+//!   the field's.
+//! - **A person picked on the user row** ([`Control::set_back_to_row`]):
+//!   Shift+Tab and Escape from their password both go to the row, the
+//!   person still picked, as a login screen's Back goes to its list.
 //!   Every power action confirms, with Cancel focused, so a Tab then Enter
 //!   (or Enter, Enter) from the field never powers anything off.
 //! - **On the row**, Tab and Shift+Tab walk the buttons and back to the
@@ -37,21 +42,41 @@
 use scootui::auth_screen::input::KeyAction;
 use scootui::entry::{
     AuthChain, ChainOutcome, KEY_ESCAPE, KEY_ISO_LEFT_TAB, KEY_RETURN, KEY_SPACE, KEY_TAB, KeyMods,
-    PowerAction, PowerActions, PowerCan, PowerHit, PowerOutcome, Stop, StopKind,
+    PickerKind, PowerAction, PowerActions, PowerCan, PowerHit, PowerOutcome, Stop, StopKind,
 };
 
 #[cfg(test)]
 mod tests;
 
-/// The field's place in the chain; the row's buttons follow it.
-pub const FIELD: usize = 0;
+/// The chain in the screen's visual order: the user row above the field,
+/// the field, then the corner (the session chip, then the buttons).
+pub const USERS: usize = 0;
+pub const FIELD: usize = 1;
+pub const SESSIONS: usize = 2;
+/// The first button's place.
+const BUTTONS: usize = 3;
 
 fn stop_of(action: PowerAction) -> usize {
-    1 + action.index()
+    BUTTONS + action.index()
 }
 
 fn action_at(stop: usize) -> Option<PowerAction> {
-    PowerAction::ALL.get(stop.checked_sub(1)?).copied()
+    PowerAction::ALL.get(stop.checked_sub(BUTTONS)?).copied()
+}
+
+fn picker_at(stop: usize) -> Option<PickerKind> {
+    match stop {
+        USERS => Some(PickerKind::Users),
+        SESSIONS => Some(PickerKind::Sessions),
+        _ => None,
+    }
+}
+
+fn stop_of_picker(kind: PickerKind) -> usize {
+    match kind {
+        PickerKind::Users => USERS,
+        PickerKind::Sessions => SESSIONS,
+    }
 }
 
 /// What an input did.
@@ -81,6 +106,8 @@ pub enum Route {
     Field,
     /// The row took it.
     Taken(Effect),
+    /// The focused picker's (`pick`): this key, as its keysym.
+    Picker(PickerKind, u32),
 }
 
 /// The row's state and the focus chain it shares with the field.
@@ -97,6 +124,9 @@ pub struct Control {
     /// Shift+Tab is the field's: a step after the username, which it
     /// leaves for the username.
     field_back: bool,
+    /// Shift+Tab and Escape from the field go to the user row: the person
+    /// signing in was picked on it.
+    back_to_row: bool,
 }
 
 impl Default for Control {
@@ -115,8 +145,15 @@ impl Control {
         };
         let widget = PowerActions::new(none);
         let button = |action| widget.stop(action);
+        // Nothing to pick until the screen says (`set_choices`).
+        let off = |kind| Stop {
+            enabled: false,
+            ..Stop::new(kind)
+        };
         let chain = AuthChain::new(&[
+            off(StopKind::UserPicker),
             Stop::new(StopKind::Field),
+            off(StopKind::SessionChip),
             button(PowerAction::Suspend),
             button(PowerAction::Restart),
             button(PowerAction::ShutDown),
@@ -127,6 +164,7 @@ impl Control {
             busy: [false; 3],
             field_tab: false,
             field_back: false,
+            back_to_row: false,
             hover: None,
             pressed: None,
         }
@@ -137,7 +175,66 @@ impl Control {
         &self.widget
     }
 
-    /// Whether focus is on the row, not the field.
+    /// The user row's and the session chip's stops: whether each is
+    /// offered, and open. A stop withdrawn while focused gives focus to the
+    /// field. Whether that moved focus.
+    pub fn set_choices(&mut self, users: Stop, sessions: Stop) -> bool {
+        self.chain.set_stop(USERS, users);
+        self.chain.set_stop(SESSIONS, sessions);
+        let parked = self.chain.focused().is_none();
+        if parked {
+            self.leave_row();
+        }
+        parked
+    }
+
+    /// The picker that has focus, if one does.
+    pub fn picker_focus(&self) -> Option<PickerKind> {
+        picker_at(self.chain.focused()?)
+    }
+
+    /// Whether `kind`'s picker draws the keyboard's focus ring.
+    pub fn picker_ring(&self, kind: PickerKind) -> bool {
+        self.chain.ring_on(stop_of_picker(kind))
+    }
+
+    /// A click on `kind`'s row or chip: focus moves there, with no ring,
+    /// and an open confirm closes.
+    pub fn pointer_picker(&mut self, kind: PickerKind) -> Effect {
+        let armed = self.widget.armed().is_some();
+        if armed {
+            self.widget.cancel();
+        }
+        let out = self.chain.pointer_focus(stop_of_picker(kind));
+        let moved = !matches!(out, ChainOutcome::Ignored);
+        self.sync();
+        if armed || moved {
+            Effect::REPAINT
+        } else {
+            Effect::NONE
+        }
+    }
+
+    /// A key the field's keyboard does not decode (Up, Down, a letter, as
+    /// its keysym and text), typed while a picker has focus: the picker's
+    /// when the chain says so. `Route::Field` off the pickers.
+    pub fn picker_key(&mut self, keysym: u32, text: &str, now: u32) -> Route {
+        if self.picker_focus().is_none() {
+            return Route::Field;
+        }
+        self.row_key(keysym, KeyMods::default(), text, now)
+    }
+
+    /// Focus goes to the field: a person picked from the list, whose
+    /// password is next. An open confirm closes.
+    pub fn focus_field(&mut self) -> bool {
+        let moved = self.has_focus();
+        self.leave_row();
+        self.sync();
+        moved
+    }
+
+    /// Whether focus is off the field: on a picker, a button or a confirm.
     pub fn has_focus(&self) -> bool {
         self.chain.focused().is_some_and(|at| at != FIELD)
     }
@@ -198,21 +295,29 @@ impl Control {
         self.field_back = field_back;
     }
 
+    /// Whether Shift+Tab and Escape from the field go to the user row
+    /// rather than back to the username: the person signing in was picked
+    /// on the row, which is shown. Only while the row is offered.
+    pub fn set_back_to_row(&mut self, back_to_row: bool) {
+        self.back_to_row = back_to_row;
+    }
+
     /// A key at `now` (milliseconds on the app's clock).
     pub fn key(&mut self, action: KeyAction, now: u32) -> Route {
         if !self.has_focus() {
             return match action {
                 // A typed username: Tab enters it, moving on to the password.
                 KeyAction::Next if self.field_tab => Route::Field,
+                // A person picked on the row: back to the row, as to a list.
+                KeyAction::Previous | KeyAction::Cancel
+                    if self.back_to_row && self.offered(USERS) =>
+                {
+                    self.field_tab_key(KeyAction::Previous, now)
+                }
                 // A step after the username: Shift+Tab goes back to it.
                 KeyAction::Previous if self.field_back => Route::Field,
-                KeyAction::Next | KeyAction::Previous if self.offers_any() => {
-                    let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
-                    let out = self.chain.key(keysym, mods, "");
-                    let effect = self.after_chain(out, now);
-                    self.sync();
-                    Route::Taken(effect)
-                }
+                KeyAction::Next if self.after_field() => self.field_tab_key(action, now),
+                KeyAction::Previous if self.others() => self.field_tab_key(action, now),
                 _ => Route::Field,
             };
         }
@@ -230,34 +335,53 @@ impl Control {
                 _ => Route::Taken(Effect::NONE),
             };
         };
-        Route::Taken(self.row_key(keysym, mods, now))
+        self.row_key(keysym, mods, "", now)
     }
 
-    /// Space, typed while a power button (or the confirm) has focus: it
-    /// activates what has focus, as Enter does. Off the row it is the
-    /// field's.
+    /// Tab or Shift+Tab from the field, into the chain.
+    fn field_tab_key(&mut self, action: KeyAction, now: u32) -> Route {
+        let (keysym, mods) = keysym(action).unwrap_or((KEY_TAB, KeyMods::default()));
+        let out = self.chain.key(keysym, mods, "");
+        let effect = self.after_chain(out, now);
+        self.sync();
+        Route::Taken(effect)
+    }
+
+    /// Space, typed while a power button (or the confirm, or a picker) has
+    /// focus: it activates what has focus, as Enter does. Off the field's
+    /// way it is the field's.
     pub fn space(&mut self, now: u32) -> Route {
         if !self.has_focus() {
             return Route::Field;
         }
-        Route::Taken(self.row_key(KEY_SPACE, KeyMods::default(), now))
+        self.row_key(KEY_SPACE, KeyMods::default(), " ", now)
     }
 
-    fn row_key(&mut self, keysym: u32, mods: KeyMods, now: u32) -> Effect {
-        let effect = if self.widget.armed().is_some() {
+    fn row_key(&mut self, keysym: u32, mods: KeyMods, text: &str, now: u32) -> Route {
+        let route = if self.widget.armed().is_some() {
             match self.widget.key(keysym, mods, now) {
                 PowerOutcome::Pass => {
                     let out = self.chain.key(keysym, mods, "");
-                    self.after_chain(out, now)
+                    Route::Taken(self.after_chain(out, now))
                 }
-                outcome => self.after_widget(outcome),
+                outcome => Route::Taken(self.after_widget(outcome)),
             }
         } else {
-            let out = self.chain.key(keysym, mods, "");
-            self.after_chain(out, now)
+            match self.chain.key(keysym, mods, text) {
+                // A picker's own key: Up, Down, Enter, Space, a letter on
+                // the user row, anything while its popup is open.
+                ChainOutcome::Control(at) if picker_at(at).is_some() => picker_at(at)
+                    .map_or(Route::Taken(Effect::NONE), |kind| {
+                        Route::Picker(kind, keysym)
+                    }),
+                // A key that types, on the chip: focus is back on the field,
+                // which takes it.
+                ChainOutcome::TypeIntoField(_) => Route::Field,
+                out => Route::Taken(self.after_chain(out, now)),
+            }
         };
         self.sync();
-        effect
+        route
     }
 
     /// The pointer moved over the row (`Some`) or off its buttons.
@@ -367,8 +491,22 @@ impl Control {
         self.widget.next_wake(now)
     }
 
-    fn offers_any(&self) -> bool {
-        PowerAction::ALL.into_iter().any(|a| self.widget.allows(a))
+    /// Whether anything besides the field takes focus: a button offered,
+    /// or a picker.
+    fn others(&self) -> bool {
+        (0..self.chain.len())
+            .filter(|&at| at != FIELD)
+            .any(|at| self.offered(at))
+    }
+
+    /// Whether a stop after the field is offered: the session chip or a
+    /// button. The user row sits before the field and is none.
+    fn after_field(&self) -> bool {
+        (FIELD + 1..self.chain.len()).any(|at| self.offered(at))
+    }
+
+    fn offered(&self, at: usize) -> bool {
+        self.chain.stop(at).is_some_and(|stop| stop.enabled)
     }
 
     fn leave_row(&mut self) {

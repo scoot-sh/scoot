@@ -7,9 +7,15 @@
 // bar-popup language (8 px pad, rows at radius 8 inset 6, the current one
 // on the ladder's selected fill), 160 ms on the look's curve rising 4 px;
 // upward when `up`. Up/Down cycles without opening while the chip has
-// focus; in the popup they move, Enter picks, Escape closes.
+// focus; in the popup they move, Enter picks, Escape closes. Opening up, it
+// shows as many rows as fit between the chip and the screen's top inset
+// (session-rows.ts, the twin of scootui's
+// SessionPickerPainter::popup_rows_within) and scrolls the rest, the cursor
+// kept in view: natively a popup past the window's edge would move the
+// whole window.
 import { computed, nextTick, ref, watch } from "vue"
-import { CHIP_HEIGHT, ICON_BUTTON, POPUP_MS, POPUP_RISE } from "../../tokens/auth"
+import { CHIP_HEIGHT, ICON_BUTTON, POPUP_MS, POPUP_RISE, POWER_INSET } from "../../tokens/auth"
+import { popupCap, popupRowsWithin } from "./session-rows"
 import { mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import { PAD_COMPACT, ROW_INSET, ROW_RADIUS, RADIUS } from "../../tokens/surface"
@@ -48,6 +54,36 @@ watch(
   (o) => o && (cursor.value = cur.value),
 )
 const focusVisible = ref(false)
+
+// The rows that fit above the chip, measured when the popup opens.
+const popupEl = ref<HTMLElement | null>(null)
+const fit = ref(Infinity)
+function measure() {
+  const el = chip.value
+  if (!props.up || !el) return void (fit.value = Infinity)
+  // Layout px from the screen's top (the output, unscaled by the editor's zoom).
+  let top = 0
+  let at: HTMLElement | null = el
+  const screen = el.closest<HTMLElement>(".output")
+  while (at && at !== screen) {
+    top += at.offsetTop
+    at = at.offsetParent as HTMLElement | null
+  }
+  fit.value = popupRowsWithin(top - a.value.px(POWER_INSET), a.value.px)
+}
+function keepInView(i: number) {
+  popupEl.value?.querySelectorAll<HTMLElement>(".row")[i]?.scrollIntoView?.({ block: "nearest" })
+}
+watch(
+  () => props.open,
+  (o) => {
+    if (!o) return
+    measure()
+    nextTick(() => keepInView(cursor.value))
+  },
+  { immediate: true },
+)
+watch(cursor, (i) => nextTick(() => keepInView(i)))
 
 function cycle(d: number) {
   const n = names.value.length
@@ -101,6 +137,7 @@ const popupStyle = computed(() => {
   const A = a.value
   const pad = A.px(PAD_COMPACT)
   return {
+    ...popupCap(names.value.length, fit.value, pad, A.px),
     [props.up ? "bottom" : "top"]: `calc(100% + ${A.px(8)}px)`,
     [props.align === "right" ? "right" : "left"]: "0",
     padding: `${pad}px`,
@@ -151,7 +188,7 @@ const rowStyle = (i: number) => {
       <FocusRing :visible="forceFocus || focusVisible" :gap="a.controlSolid" :radius="`${a.px(size === 'control' ? ICON_BUTTON : CHIP_HEIGHT) / 2}px`" />
     </button>
     <Transition name="pop" :duration="a.ms(POPUP_MS)">
-      <div v-if="open && names.length > 1" class="popup" :style="popupStyle" role="listbox" :aria-label="'Sessions'">
+      <div v-if="open && names.length > 1" ref="popupEl" class="popup" :style="popupStyle" role="listbox" :aria-label="'Sessions'">
         <div
           v-for="(s, i) in names"
           :key="i"
@@ -193,6 +230,8 @@ const rowStyle = (i: number) => {
 }
 .popup {
   position: absolute;
+  box-sizing: border-box;
+  scrollbar-width: none;
   min-width: 100%;
   width: max-content;
   display: flex;
@@ -200,7 +239,11 @@ const rowStyle = (i: number) => {
   gap: 2px;
   z-index: 5;
 }
+.popup::-webkit-scrollbar {
+  display: none;
+}
 .row {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;

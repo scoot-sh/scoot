@@ -219,7 +219,7 @@ pub use paint::{
 };
 pub use password::{KeyOutcome, PasswordEntry, PasteError, PastePolicy};
 pub use power::{ConfirmFocus, PowerAction, PowerActions, PowerCan, PowerOutcome};
-pub use power_paint::{ConfirmLayout, PowerHit, PowerLayout, PowerPainter, PowerView};
+pub use power_paint::{ConfirmLayout, LeadSlot, PowerHit, PowerLayout, PowerPainter, PowerView};
 pub use ring::FocusRing;
 pub use secret::{MAX_SECRET_BYTES, SecretBuf, SecretProtection, SecretStorage, SecretStore};
 pub use session_picker::{

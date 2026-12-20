@@ -132,6 +132,9 @@ pub const USER_NAME_MAX: u32 = 256;
 pub const LIST_FADE: u32 = 24;
 /// The power row's inset from the output's bottom and right edges.
 pub const POWER_INSET: u32 = 24;
+/// The widest the power row's refusal line runs before it wraps: room for
+/// the longest of the login screen's own refusals on one line.
+pub const POWER_REFUSED_WIDTH: u32 = 400;
 
 /// The focus ring every auth control shares: a solid ring outside the
 /// control with a gap of the control's own fill between, a thin halo of

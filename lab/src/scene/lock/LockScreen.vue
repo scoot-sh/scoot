@@ -243,10 +243,10 @@ const at = (x: number, align: "center" | "left" | "right") =>
     >
       {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
     </div>
-    <div v-if="L.avatar && (login?.known ?? true)" class="avatar-at" :style="{ left: L.avatar.x + 'px', top: L.avatar.y - rise + 'px' }" data-lock="avatar">
+    <div v-if="L.avatar && (login?.known ?? true) && !login?.listed" class="avatar-at" :style="{ left: L.avatar.x + 'px', top: L.avatar.y - rise + 'px' }" data-lock="avatar">
       <Avatar :user="lockUser" :size="L.avatar.w" />
     </div>
-    <div v-if="L.name" class="name" :style="{ ...at(nameX, L.name.align), top: L.name.y - rise + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
+    <div v-if="L.name && !login?.listed" class="name" :style="{ ...at(nameX, L.name.align), top: L.name.y - rise + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
       {{ nameText }}
     </div>
     <!-- A picture of the field, driven by lab.setLock (as the old mock was): inert, so it takes no focus or keys. The kit's live field is the auth kit's lock preview. -->
@@ -270,6 +270,8 @@ const at = (x: number, align: "center" | "left" | "right") =>
         @expired="over = true"
       />
     </div>
+    <!-- The login screen's user row (Greeter.vue fills it), over the avatar's place: scootgreet's screen/pick/users_row.rs. -->
+    <slot name="who" :avatar="L.avatar" :field="L.field" :side="L.side" :rise="rise" :label-room="labelRoom" />
     <!-- The login screen's power row (Greeter.vue fills it), in the corner away from the text: scootgreet's screen/power/row.rs. -->
     <slot name="power" :side="L.side" />
   </div>

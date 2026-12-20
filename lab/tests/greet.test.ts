@@ -39,12 +39,16 @@ import { resolveLook } from "../src/tokens/resolve"
 const at = (patch: Partial<GreetState>): GreetState => ({ ...defaultGreet(), ...patch })
 
 describe("greeter defaults", () => {
-  it("opens on the editorial direction with a typed name: nothing is enumerated", () => {
+  it("opens on the editorial direction with the machine's people listed, as the native default", () => {
     const s = defaultGreet()
     expect(s.variant).toBe("editorial")
     expect(DEFAULT_GREET_VARIANT).toBe(GREET_VARIANTS[0])
-    expect(s.users).toBe("typed")
-    const v = greetView(s)
+    expect(s.users).toBe("list")
+    expect(greetView(s).list).not.toBeNull()
+  })
+
+  it("with the list off (user-list = false) asks for a typed name: nothing is enumerated", () => {
+    const v = greetView(at({ users: "typed" }))
     expect(v.list).toBeNull()
     expect(v.user).toBeNull()
     expect(v.fields.map((f) => [f.id, f.prompt, f.state, f.echo, f.focused])).toEqual([
@@ -90,7 +94,7 @@ describe("the field's canonical states (shared with the lock screen)", () => {
 
   it("holds the typed name disabled once the conversation starts", () => {
     for (const scenario of GREET_SCENARIOS.filter((x) => x !== "idle")) {
-      const name = greetView(at({ scenario })).fields.find((f) => f.id === "user")!
+      const name = greetView(at({ scenario, users: "typed" })).fields.find((f) => f.id === "user")!
       expect([name.state, name.echo, name.text, name.focused], scenario).toEqual(["disabled", true, "alex", false])
     }
   })
@@ -106,8 +110,8 @@ describe("what each scenario shows", () => {
         for (const t of [...v.hints, ...v.messages.map((m) => m.text)]) expect(t, `${users}/${scenario}`).not.toMatch(/\berror\b|invalid|!/i)
       }
     expect(greetView(at({ scenario: "failed", users: "list" })).messages).toEqual([{ kind: "error", text: "That password didn't work. Try again." }])
-    expect(greetView(at({ scenario: "failed" })).messages[0]!.text).toBe("Wrong username or password. Try again.")
-    expect(greetView(at({ scenario: "info" })).messages).toEqual([{ kind: "info", text: GREET_SAMPLE.info }])
+    expect(greetView(at({ scenario: "failed", users: "typed" })).messages[0]!.text).toBe("Wrong username or password. Try again.")
+    expect(greetView(at({ scenario: "info", users: "typed" })).messages).toEqual([{ kind: "info", text: GREET_SAMPLE.info }])
     const exp = greetView(at({ scenario: "expired", users: "list" }))
     expect(exp.messages).toEqual([{ kind: "info", text: GREET_SAMPLE.expired }])
     expect(exp.done.map((d) => d.label)).toEqual(["Current password", "New password"])
@@ -185,11 +189,11 @@ describe("what each scenario shows", () => {
   })
 
   it("shows Caps Lock only on a focused, non-echoed field that takes input, as the glyph and a line", () => {
-    const typing = greetView(at({ scenario: "typing", caps: true }))
+    const typing = greetView(at({ scenario: "typing", users: "typed", caps: true }))
     expect(typing.hints).toEqual([CAPS_TEXT])
     expect(prompt(typing).caps).toBe(true)
     // Typed idle: the focus is on the username, so no Caps hint yet.
-    expect(greetView(at({ scenario: "idle", caps: true })).hints).toEqual([])
+    expect(greetView(at({ scenario: "idle", users: "typed", caps: true })).hints).toEqual([])
     // Listed idle: the preselected user's field is the focus.
     expect(greetView(at({ scenario: "idle", users: "list", caps: true })).hints).toEqual([CAPS_TEXT])
     // Checking, locked out, or an echoed prompt (OTP): none.
