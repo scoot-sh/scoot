@@ -676,11 +676,17 @@ class HandProbeTest(unittest.TestCase):
         self.assertTrue(any("hand probe" in e and "credits.json" in e for e in errors), errors)
 
 
-# A `cargo test` a shell line runs: at the start of a line or a `run:`,
-# after variable assignments or after `;`, `&amp;` or `|`. Not a step name, a
-# comment or scripts/ci-cargo-test.
-BARE_CARGO_TEST = re.compile(
-    r"(?m)^(?:[ \t]*(?:run:)?|[^#\n]*[;&amp;|])[ \t]*(?:\w+=\S*[ \t]+)*cargo test\b")
+# A `cargo test` the workflow runs, wherever it sits on a shell line
+# (`- run:`, `if`, `time`, `env`, `nix develop -c`, `$(...)`, a toolchain
+# such as `+nightly`, any spacing). Comment lines and step names are dropped
+# first, so they may say `cargo test`; scripts/ci-cargo-test never matches.
+CARGO_TEST = re.compile(r"\bcargo\s+(?:\+\S+\s+)?test\b")
+NOT_CODE = re.compile(r"^\s*(?:#|(?:-\s+)?name:)")
+
+
+def calls_cargo_test(text):
+    return any(CARGO_TEST.search(line) for line in text.splitlines()
+               if not NOT_CODE.match(line))
 
 
 class StrictGateTest(unittest.TestCase):
@@ -704,21 +710,27 @@ class StrictGateTest(unittest.TestCase):
         # `cargo test` runs it there too. `linux`'s call sits in the step
         # OneProcessGateTest holds to the same gate.
         bare = sorted(name for name, text in cf.jobs(CI_YML).items()
-                      if BARE_CARGO_TEST.search(text))
+                      if calls_cargo_test(text))
         self.assertEqual(bare, ["linux"])
         for name in bare:
             with self.subTest(job=name):
                 self.assertIsNotNone(cf.GATED_IF.fullmatch(cf.job_if(cf.jobs(CI_YML)[name]) or ""))
 
-    def test_a_bare_cargo_test_is_found_after_a_variable_or_a_separator(self):
+    def test_a_bare_cargo_test_is_found_however_the_line_runs_it(self):
         for line in ("cargo test -p scootgreet", "FOO=1 cargo test -p scootgreet",
-                     "cargo build &amp;&amp; cargo test -p scootgreet"):
+                     "cargo build && cargo test -p scootgreet", "- run: cargo test -p scootgreet",
+                     "if cargo test -p scootgreet; then", "time cargo test -p scootgreet",
+                     "env FOO=1 cargo test -p scootgreet",
+                     "nix develop -c cargo test -p scootgreet",
+                     'out=$(cargo test -p scootgreet 2>&1)', "cargo +nightly test -p scootgreet",
+                     "cargo  test -p scootgreet", "cargo\ttest -p scootgreet"):
             with self.subTest(line=line):
-                self.assertTrue(BARE_CARGO_TEST.search(f"        run: |\n          {line}\n"))
-        for line in ("- name: cargo nextest and cargo test", "# cargo test shares one",
-                     "scripts/ci-cargo-test -p scootgreet"):
+                self.assertTrue(calls_cargo_test(f"        run: |\n          {line}\n"))
+        for line in ("- name: cargo nextest and cargo test", "  name: cargo test (one process)",
+                     "# cargo test shares one", "scripts/ci-cargo-test -p scootgreet",
+                     "cargo nextest run -p scootgreet", "cargo tests-are-elsewhere"):
             with self.subTest(line=line):
-                self.assertFalse(BARE_CARGO_TEST.search(f"      {line}\n"))
+                self.assertFalse(calls_cargo_test(f"      {line}\n"))
 
 
 class FixtureExemptionTest(unittest.TestCase):
