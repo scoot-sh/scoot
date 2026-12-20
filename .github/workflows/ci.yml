@@ -3258,6 +3258,20 @@ jobs:
           test -x "$dbus/bin/dbus-daemon"
           echo "$dbus/bin" >>"$GITHUB_PATH"
 
+      # The network-retry test in `style_reload` runs the bar in its own
+      # user and network namespace (`unshare -Urn`, then `ip` inside it).
+      # Ubuntu 24.04's AppArmor refuses unprivileged user namespaces by
+      # default; this runner is a throwaway VM, so allow them here and
+      # check both tools work. With `SCOOTBAR_REQUIRE_SCOOT` the test fails
+      # rather than skips if they do not.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare -Urn true
+          ip -V
+
       # Every integration test file (`--test '*'`), not a list: a list left
       # twelve files that need a compositor (agent, exec, pointer, hermetic
       # and more) skipping in `scootbar-test`, where no `scoot` is built,
