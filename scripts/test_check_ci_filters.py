@@ -1001,6 +1001,83 @@ class OneProcessGateTest(unittest.TestCase):
                 self.assertEqual(running, [], f"{name} would run on a docs-only group")
 
 
+class ScootuiCoveredLegsTest(unittest.TestCase):
+    # scootbar-test skips four scootui "alone" runs because another run
+    # there covers every test in them on the same compiled code. These are
+    # that proof's premises: if one breaks, the skipped run is needed again.
+    # alone feature -> (the run that covers it, the features it adds)
+    COVERED = {"locked-secret": ("auth-screen", {"surfaces", "keyboard", "wayland", "auth-screen"}),
+               "wayland": ("--no-default-features", {"wayland"}),
+               "test-support": ("keyboard,test-support", {"keyboard"}),
+               "control": ("frost", {"frost"})}
+    SRC = ROOT / "crates" / "scootui" / "src"
+
+    def features(self):
+        import tomllib
+        return tomllib.loads((ROOT / "crates/scootui/Cargo.toml").read_text())["features"]
+
+    def closure(self, names):
+        features, seen, todo = self.features(), set(), list(names)
+        while todo:
+            name = todo.pop()
+            if name in features and name not in seen:
+                seen.add(name)
+                todo.extend(features[name])
+        return seen
+
+    def test_the_skipped_runs_are_the_covered_ones(self):
+        step = jobs()["scootbar-test"]
+        m = re.search(r"(?m)^\s+([\w|-]+)\)\n\s+echo \"--- scootui \$feature alone: covered", step)
+        self.assertIsNotNone(m, "the scootui loop has no covered-run case")
+        self.assertEqual(set(m.group(1).split("|")), set(self.COVERED))
+
+    def test_each_covering_run_still_runs(self):
+        step = jobs()["scootbar-test"]
+        names = set(self.features())
+        for alone, (cover, _) in self.COVERED.items():
+            with self.subTest(alone=alone):
+                if cover.startswith("--"):
+                    self.assertIn("cargo nextest run -p scootui --no-default-features \"", step)
+                elif "," in cover:
+                    self.assertIn(f"--features {cover} ", step)
+                else:
+                    self.assertIn(cover, names)
+                    self.assertNotIn(cover, self.COVERED)
+
+    def test_each_covering_run_is_the_skipped_one_plus_the_extras(self):
+        for alone, (cover, extras) in self.COVERED.items():
+            with self.subTest(alone=alone):
+                mine = self.closure([alone])
+                theirs = set() if cover.startswith("--") else self.closure(cover.split(","))
+                if cover.startswith("--"):
+                    self.assertEqual(mine - theirs, extras)
+                else:
+                    self.assertLessEqual(mine, theirs)
+                    self.assertEqual(theirs - mine, extras)
+
+    def test_the_extra_features_gate_only_whole_items(self):
+        # No cfg on them inside shared code, no cfg!() on them, and no
+        # cfg(not(feature)) anywhere: then a test the skipped run would run
+        # compiles to the same code in the covering run.
+        extras = set().union(*(e for _, e in self.COVERED.values()))
+        names = "|".join(re.escape(n) for n in sorted(extras))
+        bad = []
+        for path in sorted(self.SRC.rglob("*.rs")):
+            lines = path.read_text().splitlines()
+            for i, line in enumerate(lines):
+                # A lint-only cfg_attr (allow/expect) changes no code.
+                lint_only = re.match(r"\s*#!?\[cfg_attr\(.*,\s*(allow|expect)\(", line)
+                if "not(feature" in line.replace(" ", "") and not lint_only:
+                    bad.append(f"{path}:{i + 1}: {line.strip()}")
+                if not re.search(rf'feature\s*=\s*"({names})"', line):
+                    continue
+                item = lines[i + 1].strip() if i + 1 < len(lines) else ""
+                if not (re.match(r"#\[cfg\(", line.strip()) and line == line.lstrip()
+                        and re.match(r"(pub(\(crate\))? )?(mod|const) ", item)):
+                    bad.append(f"{path}:{i + 1}: {line.strip()}")
+        self.assertEqual(bad, [])
+
+
 class CiCargoTestScriptTest(unittest.TestCase):
     """scripts/ci-cargo-test: skip only on an exact `false`, otherwise exec cargo."""
 

@@ -2742,6 +2742,19 @@ jobs:
           fi
           cargo nextest run -p scootui --no-default-features "${run[@]}"
           for feature in $SCOOTUI_FEATURES; do
+            case "$feature" in
+              # Each of these runs only tests another run here also runs,
+              # on the same compiled code: locked-secret's in auth-screen's,
+              # wayland's in --no-default-features', test-support's in the
+              # keyboard-and-harness run, control's in frost's. The extra
+              # features only add whole modules (and one const) there, with
+              # no cfg inside shared code; scripts/test_check_ci_filters.py
+              # (ScootuiCoveredLegsTest) fails if that stops being true.
+              # Each still compiles alone in the lint job's clippy matrix.
+              locked-secret|wayland|test-support|control)
+                echo "--- scootui $feature alone: covered, see above"
+                continue ;;
+            esac
             echo "--- scootui $feature alone"
             cargo nextest run -p scootui --no-default-features --features "$feature" "${run[@]}"
           done
