@@ -9,9 +9,71 @@ a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
 that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
-On NixOS, a module sets it up: see [On NixOS](#on-nixos). Elsewhere it is
-not packaged yet, so you set it up by hand. You pick who logs in and which
-session starts on the screen, as [Who it offers](#who-it-offers) says.
+On NixOS, a module sets it up: see [On NixOS](#on-nixos). Elsewhere, install
+the `scootgreet` package ([From a package](#from-a-package)) or set it up by
+hand. You pick who logs in and which session starts on the screen, as
+[Who it offers](#who-it-offers) says.
+
+It has no screen reader support. If you need one to log in, keep ReGreet
+or your current login screen; see
+[Which login screen](../desktop/login.md#which-login-screen).
+
+## From a package
+
+The deb, rpm and Arch recipes in `packaging/` build a `scootgreet` package
+(no repository publishes it yet). It pulls in greetd and cage, recommends
+scoot (the session its text login starts), and installs:
+
+| File | What it is |
+|---|---|
+| `/usr/bin/scootgreet` | the login screen and `scootgreet login` |
+| `/usr/bin/scootgreet-greeter` | greetd's command: the screen under cage, then the text login if it fails |
+| `/usr/bin/scootgreet-fallback` | the text login, greetd's `agreety`; it starts `/usr/bin/scoot-session` |
+| `/usr/lib/tmpfiles.d/scootgreet.conf` | creates `/var/lib/scootgreet` for greetd's greeter user |
+| `greetd-config.toml.example` in the package's docs | greetd's config with the greeter script as its command |
+
+The package never edits greetd's config, so installing it changes nothing
+until you pick it. To pick it:
+
+1. Make sure of a way back in, as in [Set it up](#set-it-up).
+2. Copy the example to `/tmp` and check its `vt`. It is the console your
+   distribution's greetd uses (7 on Debian and Ubuntu, 1 on Fedora and
+   Arch, `next` on openSUSE). If your `/etc/greetd/config.toml` names
+   another, use that one: two programs on one console leave it without a
+   login.
+3. Keep the old config, put the example in its place and restart greetd:
+
+```sh
+cp /usr/share/doc/scootgreet/greetd-config.toml.example /tmp/greetd.toml
+grep '^vt' /etc/greetd/config.toml /tmp/greetd.toml   # the same number?
+sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.old
+sudo cp /tmp/greetd.toml /etc/greetd/config.toml
+sudo systemctl restart greetd
+```
+
+On openSUSE the example is under `/usr/share/doc/packages/scootgreet/`.
+The example names your distribution's greeter user (`_greetd` on Debian
+and Ubuntu, `greetd` on Fedora, `greeter` on openSUSE and Arch). To undo
+it, put the old file back and restart greetd.
+
+### The text login's session
+
+The text login starts `/usr/bin/scoot-session`. To start something else,
+write it in `/etc/scootgreet/fallback.env`, one line, with no quotes
+around the command:
+
+```sh
+SCOOTGREET_SESSION=/usr/bin/sway --unsupported-gpu
+```
+
+The command must start with an absolute path; a line that does not is
+ignored, and the text login says so on the console. The file is read, never
+run as a script. When the session's program is not installed (scoot
+removed, say), a login starts the user's login shell instead, so the
+console always has a login that works.
+
+Removing the package keeps `/var/lib/scootgreet`; purging the deb
+removes it.
 
 ## Set it up
 

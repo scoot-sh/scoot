@@ -14,9 +14,42 @@ tag, no release in CI or out of it.
 | `scootlaunch.spec` | `scootlaunch` | `v$Version` | the same |
 | `scootnotify.spec` | `scootnotify` | `v$Version` | the same |
 | `scoot-globalshortcuts-portal.spec` | `scoot-globalshortcuts-portal` | `v$Version` | the same |
+| `scootgreet.spec` | `scootgreet` | `v$Version` | the same |
+
+`scootgreet` installs the binary, the two scripts greetd runs
+(`scootgreet-greeter` and `scootgreet-fallback` in `%{_bindir}`, mode
+`0755`, filled in by `packaging/scootgreet/fill-scripts`; the text login
+starts `/usr/bin/scoot-session`, or what `SCOOTGREET_SESSION` names in
+`/etc/scootgreet/fallback.env`, or the user's login shell when that
+program is missing), `scootgreet.conf` in `%{_tmpfilesdir}`
+(`/var/lib/scootgreet` for greetd's greeter user, created in `%post` and
+owned as a `%ghost` directory) and a `greetd-config.toml.example` on vt 1
+under `%doc`, on the vt the distribution's greetd config names. It
+requires `greetd` and `cage`, programs it runs (and `greetd-agreety` on
+openSUSE, which ships agreety on its own), and recommends `scoot`, the
+session the text login starts. The spec keeps Fedora's
+`brp-mangle-shebangs` off the two scripts so they stay byte for byte what
+`fill-scripts` wrote. The summary and description say "greeter daemon",
+not "greetd", which both distributions' rpmlint flag as a misspelling.
+
+| | greeter user | agreety | vt |
+|---|---|---|---|
+| Fedora 43 (greetd 0.10.3) | `greetd` | `/usr/bin/agreety` in `greetd` | `1` |
+| openSUSE Tumbleweed (greetd 0.10.3) | `greeter` | `/usr/bin/agreety` in `greetd-agreety` | `next` |
+
+rpm.yml checks all three on both after install
+(`packaging/scootgreet/check-system`). On openSUSE `%tmpfiles_create` is
+empty: systemd's file trigger on `/usr/lib/tmpfiles.d` makes
+`/var/lib/scootgreet` on a booted system, and the container job, which
+has no running systemd, applies the entry itself. rpmlint warns
+`potential-bashisms` on `scootgreet-fallback`: checkbashisms points at
+`ulimit -c 0` (POSIX specifies only `ulimit -f`). Every `/bin/sh` these
+distributions ship (dash, bash, busybox ash) takes `-c`, and the line
+ends in `|| :`, so a shell without it goes on to the login. It stays a
+warning, not filtered.
 
 One tag releases every binary at the repository's one version
-(docs/versioning.md), so all six specs carry the same `Version` and
+(docs/versioning.md), so all seven specs carry the same `Version` and
 the same release tarball. There is no `scootctl` package: it is the
 client library inside the `scoot` binary (`scoot msg`). `scoot` requires exactly `scootbg=$Version-$Release`:
 the coupled pair installs at one version, and the bar, the launcher

@@ -1,0 +1,27 @@
+pkgbase = scootgreet
+	pkgdesc = Login screen for greetd, with a text login behind it
+	pkgver = 0.8.1
+	pkgrel = 1
+	url = https://github.com/scoot-sh/scoot
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	makedepends = cargo-deny
+	makedepends = git
+	makedepends = wayland
+	makedepends = wayland-protocols
+	depends = cage
+	depends = glibc
+	depends = greetd
+	depends = greetd-agreety
+	depends = libgcc
+	depends = libxkbcommon
+	depends = sh
+	optdepends = scoot: the session the text login starts (without it, the login shell)
+	optdepends = ttf-dejavu: sans font the screen finds on its own
+	options = !debug
+	source = scootgreet-0.8.1.tar.gz::https://github.com/scoot-sh/scoot/archive/refs/tags/v0.8.1.tar.gz
+	sha256sums = SKIP
+
+pkgname = scootgreet

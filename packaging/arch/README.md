@@ -1,6 +1,6 @@
 # Arch Linux packages
 
-Twelve PKGBUILDs, one per shipped binary in each of two lines: a release
+Fourteen PKGBUILDs, one per shipped binary in each of two lines: a release
 build from the tagged tarball, and a `-git` build tracking `main`. Nothing here is published anywhere: there is no AUR
 push, no tag, no release in CI or out of it. AUR submission stays a
 manual maintainer step (below).
@@ -13,15 +13,17 @@ manual maintainer step (below).
 | `scootlaunch/` | `scootlaunch` | tag `v$pkgver` | the same |
 | `scootnotify/` | `scootnotify` | tag `v$pkgver` | the same |
 | `scoot-globalshortcuts-portal/` | `scoot-globalshortcuts-portal` | tag `v$pkgver` | the same |
+| `scootgreet/` | `scootgreet` | tag `v$pkgver` | the same |
 | `scoot-git/` | `scoot-git` | `main` | `pkgver()`: last `v*` tag, commits since it, short hash (`0.2.1.r14.g615608c`) |
 | `scootbg-git/` | `scootbg-git` | `main` | the same scheme |
 | `scootbar-git/` | `scootbar-git` | `main` | the same scheme |
 | `scootlaunch-git/` | `scootlaunch-git` | `main` | the same scheme |
 | `scootnotify-git/` | `scootnotify-git` | `main` | the same scheme |
 | `scoot-globalshortcuts-portal-git/` | `scoot-globalshortcuts-portal-git` | `main` | the same scheme |
+| `scootgreet-git/` | `scootgreet-git` | `main` | the same scheme |
 
 One tag releases every binary at the repository's one version
-(docs/versioning.md), so all six release packages carry the same
+(docs/versioning.md), so all seven release packages carry the same
 `pkgver`, and the `-git` `pkgver` is the binaries' own build label
 (`scoot --version` says `0.2.1+14.g615608c`). Before the first tag the
 `-git` scheme counts every commit over the workspace version. There is
@@ -62,9 +64,10 @@ bar and the notification daemon link nothing past the C library. The Arch packag
   `extra` on both architectures.
 
 `namcap` is clean on errors; the remaining warnings are each
-explained, not waived: `scootbg` on the `scoot` packages reads as
-unneeded because it is a spawned program dependency,
-not a linked library, which a linkage linter cannot see.
+explained, not waived: `scootbg` on the `scoot` packages, and `sh`,
+`cage`, `greetd` and `greetd-agreety` on the `scootgreet` packages, read
+as unneeded because they are programs the package runs, not linked
+libraries, which a linkage linter cannot see.
 
 ## Installed files
 
@@ -109,6 +112,20 @@ not a linked library, which a linkage linter cannot see.
   (`/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.scoot.service`)
   and the portal file
   (`/usr/share/xdg-desktop-portal/portals/scoot.portal`).
+- `scootgreet`: `/usr/bin/scootgreet`, the two scripts greetd runs
+  (`/usr/bin/scootgreet-greeter` and `/usr/bin/scootgreet-fallback`, mode
+  `0755`, filled in by `packaging/scootgreet/fill-scripts` with greetd's
+  greeter user `greeter` and `/usr/bin/agreety` from `greetd-agreety`;
+  the text login starts `/usr/bin/scoot-session`, or what
+  `SCOOTGREET_SESSION` names in `/etc/scootgreet/fallback.env`, or the
+  user's login shell when that program is missing),
+  `/usr/lib/tmpfiles.d/scootgreet.conf` (`/var/lib/scootgreet`, mode
+  `0700`, owned by `greeter`; pacman's systemd-tmpfiles hook creates it on
+  install), `/usr/share/doc/scootgreet/greetd-config.toml.example` (vt 1,
+  as greetd's own config) and licenses. It depends on `greetd`,
+  `greetd-agreety` and `cage`, which it runs rather than links, and
+  lists `scoot`, the session the text login starts, in `optdepends`. It
+  never edits `/etc/greetd/config.toml`.
 
 `options=('!debug')`
 everywhere (the auto-split `-debug` subpackages ship a build-id symlink
@@ -158,7 +175,7 @@ is on by default and detects `mesa`/`libdrm` at run time.
 
 ## What CI proves
 
-`.github/workflows/arch.yml` builds all twelve PKGBUILDs in an
+`.github/workflows/arch.yml` builds all fourteen PKGBUILDs in an
 `archlinux:base` container with `makepkg`, lints each PKGBUILD and
 each built package with `namcap`, installs the release set and the
 `-git` set in turn, and runs `scoot --version` (plus `scoot-globalshortcuts-portal --version`), `scootbar daemon

@@ -11,7 +11,7 @@ zero manual commits:
 
 - every release PKGBUILD under `packaging/arch/` (`scoot`, `scootbg`,
   `scootbar`, `scootlaunch`, `scootnotify`,
-  `scoot-globalshortcuts-portal`): `pkgver=<version>`;
+  `scoot-globalshortcuts-portal`, `scootgreet`): `pkgver=<version>`;
 - every `-git` PKGBUILD: `pkgver=<version>.r0.g0000000` (the static base;
   the real count comes from `pkgver()` at build time, and the arch.yml
   version gate checks the static value starts with the workspace version);
@@ -48,8 +48,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-ARCH_PKGS = ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal")
-RPM_SPECS = ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal")
+ARCH_PKGS = ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal", "scootgreet")
+RPM_SPECS = ("scoot", "scootbg", "scootbar", "scootlaunch", "scootnotify", "scoot-globalshortcuts-portal", "scootgreet")
 GIT_SUFFIX = ".r0.g0000000"
 SOURCE_URL = ("https://github.com/scoot-sh/scoot"
               "/archive/refs/tags/v{version}.tar.gz")

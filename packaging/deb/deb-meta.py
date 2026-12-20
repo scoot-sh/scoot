@@ -56,9 +56,13 @@ ALLOW = {
     "scootlaunch": {"libc6", "libgcc-s1", "libxkbcommon0"},
     "scootnotify": {"libc6", "libgcc-s1"},
     "scoot-globalshortcuts-portal": {"libc6", "libgcc-s1"},
+    # The login screen links the keyboard library past libc, as the
+    # launcher does (measured: readelf -d of the release build names
+    # libxkbcommon.so.0, libgcc_s.so.1, libm.so.6 and libc.so.6).
+    "scootgreet": {"libc6", "libgcc-s1", "libxkbcommon0"},
 }
 
-CRATE = {"scoot": "scoot", "scootbg": "scootbg", "scootbar": "scootbar", "scootlaunch": "scootlaunch", "scootnotify": "scootnotify", "scoot-globalshortcuts-portal": "scoot-globalshortcuts-portal"}
+CRATE = {"scoot": "scoot", "scootbg": "scootbg", "scootbar": "scootbar", "scootlaunch": "scootlaunch", "scootnotify": "scootnotify", "scoot-globalshortcuts-portal": "scoot-globalshortcuts-portal", "scootgreet": "scootgreet"}
 
 SHORT = {
     "scoot": "Scrolling-tiling Wayland compositor (auto CPU/GPU rendering, runs without a GPU)",
@@ -67,6 +71,7 @@ SHORT = {
     "scootlaunch": "Keyboard-first application launcher for the scoot compositor",
     "scootnotify": "Notification daemon for the scoot compositor",
     "scoot-globalshortcuts-portal": "GlobalShortcuts portal backend for the scoot compositor",
+    "scootgreet": "Login screen for greetd, with a text login behind it",
 }
 
 LONG = {
@@ -127,6 +132,19 @@ LONG = {
         " D-Bus activation file and the xdg-desktop-portal backend file.\n"
         " It writes nothing to a user's home."
     ),
+    "scootgreet": (
+        " scootgreet is a greeter for greetd: a login screen in scoot's look\n"
+        " that draws without a GPU, run under cage, with greetd's text login\n"
+        " (agreety) taking over whenever it cannot start, crashes or stops\n"
+        " answering. Its headless `scootgreet login` logs a user in from a\n"
+        " script, for VMs and agents.\n"
+        " .\n"
+        " This package ships the binary, the two scripts greetd runs\n"
+        " (scootgreet-greeter and scootgreet-fallback, whose text login\n"
+        " starts /usr/bin/scoot-session), the tmpfiles.d entry for\n"
+        " /var/lib/scootgreet and a greetd config example. It never edits\n"
+        " greetd's config: pick it as greetd's greeter yourself."
+    ),
 }
 
 # Extra control stanzas per package. `scoot`'s versioned `scootbg`
@@ -153,6 +171,24 @@ SUGGESTS = {
     "scootnotify": "fonts-dejavu-core",
     # The backend draws nothing: no font needed.
     "scoot-globalshortcuts-portal": None,
+    # The screen draws its text with a font (DejaVu first); with none it
+    # still takes a login, showing only the field.
+    "scootgreet": "fonts-dejavu-core",
+}
+
+# Programs a package runs rather than links, so dpkg-shlibdeps cannot
+# derive them: scootgreet-greeter runs the screen under cage, and greetd
+# runs the scripts and ships the text login (/usr/sbin/agreety).
+RUNS = {
+    "scootgreet": "greetd, cage",
+}
+
+# Weak dependencies: what the text login starts by default is the scoot
+# session (/usr/bin/scoot-session, in the scoot package). Without it the
+# text login starts the user's login shell, so scoot is recommended, not
+# required: a greeter for another session is a real use.
+RECOMMENDS = {
+    "scootgreet": "scoot",
 }
 
 
@@ -239,12 +275,16 @@ def render_control(package, source, arch, depends, scootbg_version=None,
         f"Homepage: {HOMEPAGE}",
     ]
     dep_list = [depends] if depends else []
+    if package in RUNS:
+        dep_list.append(RUNS[package])
     if package == "scoot":
         if scootbg_version is None:
             raise ValueError("scoot needs its scootbg version")
         dep_list.append(f"scootbg (= {scootbg_version})")
     if dep_list:
         lines.append(f"Depends: {', '.join(dep_list)}")
+    if package in RECOMMENDS:
+        lines.append(f"Recommends: {RECOMMENDS[package]}")
     if SUGGESTS[package]:
         lines.append(f"Suggests: {SUGGESTS[package]}")
     lines.append(f"Description: {SHORT[package]}")

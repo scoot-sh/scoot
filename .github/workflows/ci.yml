@@ -371,6 +371,11 @@ jobs:
   #                                           and shellcheck).
   #   scripts/promo-packages               -> promo, and scoot: nix/promo.nix
   #                                           reads it in `nix flake check`.
+  #   packaging/scootgreet/*                 -> nothing here but repo-rules,
+  #                                           which runs on every change
+  #                                           and tests the script filler
+  #                                           the deb, rpm and Arch
+  #                                           builds share.
   #   packaging/deb/*                        -> nothing here: the Debian
   #                                           container workflow
   #                                           (deb.yml) owns those files,
@@ -781,6 +786,11 @@ jobs:
                 # workflow (deb.yml) owns them, so a change there alone
                 # runs nothing here.
                 packaging/deb/*) ;;
+                # What the scootgreet packages install for greetd, shared
+                # by deb, rpm and Arch: its tests run in repo-rules, which
+                # runs on every change, and the container workflows run
+                # it, so a change there alone runs nothing else here.
+                packaging/scootgreet/*) ;;
                 # The release tooling: release.yml's lint job owns it
                 # (actionlint over the release workflows, the tools'
                 # tests), so a change there alone runs nothing here.
@@ -1407,6 +1417,8 @@ jobs:
         run: python3 scripts/test_clippy_features.py
       - name: The libc gate's own tests (stand-in crates, nothing built)
         run: python3 scripts/test_check_libc_via_xkbcommon.py
+      - name: The scootgreet packages' script filler and its check (sh on stand-ins)
+        run: python3 packaging/scootgreet/test_fill_scripts.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
   # must use a commit type from scripts/check-pr-title and name every crate

@@ -75,6 +75,35 @@ option.
 >
 > Set `softwareRendering = "on"`.
 
+### Which login screen
+
+ReGreet stays the default, and stays supported. Pick between them by who
+logs in:
+
+| | ReGreet (default) | scootgreet |
+|---|---|---|
+| Screen readers | Yes: a GTK app, it exposes the screen to screen readers over AT-SPI | None |
+| Without a GPU | Renders in software (`softwareRendering`) | Draws without a GPU |
+| If it fails | greetd starts it again; while it keeps failing, that console has no login | greetd's text login takes its place |
+| Scripted login | No | [`scootgreet login`](../scootgreet/login.md) |
+
+**If anyone needs a screen reader to log in, keep ReGreet.** scootgreet
+draws its own pixels and tells a screen reader nothing.
+
+### When the login screen does not come up
+
+1. With scootgreet, wait: when the screen fails, greetd's text login
+   takes its place on the same console, and the console says why. Log in
+   there; the screen is tried again at your next logout.
+2. Press `Ctrl+Alt+F2` for another console and log in there. It does not
+   go through greetd.
+3. Go back to the last login screen that worked: remove the `daemon` line
+   (or the change you made) and rebuild, or pick the previous generation
+   in the boot menu.
+
+The reasons scootgreet gives are listed in
+[When the text login comes up](../scootgreet/screen.md#when-the-text-login-comes-up).
+
 ### scootgreet instead of ReGreet
 
 [scootgreet](../scootgreet/screen.md) is scoot's own login screen. It
@@ -110,7 +139,8 @@ With scootgreet:
   [On NixOS](../scootgreet/screen.md#on-nixos).
 
 To go back, remove the `daemon` line and rebuild. If neither the screen
-nor the text login comes up, press `Ctrl+Alt+F2` for another console.
+nor the text login comes up, see
+[When the login screen does not come up](#when-the-login-screen-does-not-come-up).
 
 ## A scripted login (agents and VM tests)
 
