@@ -46,6 +46,40 @@ opt-level = 3
 [profile.dev.package.scoot-core]
 opt-level = 1
 
+# scootui's paint loops are written to vectorize in release. Unoptimized,
+# every byte they touch is several iterator calls, and the paint tests that
+# go through them (scootui's goldens, scootnotify's center) spend most of
+# their time there. This sets the opt-level only: debug-assertions and
+# overflow-checks stay on, and release builds are untouched.
+[profile.dev.package.scootui]
+opt-level = 2
+
+# The PNG stack, for the same reason: every screenshot, golden and
+# wallpaper test encodes or decodes PNGs, and unoptimized deflate and
+# checksums are most of the time those tests spend outside scootui. These
+# are small crates, so a cold build pays seconds for them. Same opt-level
+# only, so debug-assertions and overflow-checks stay on.
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
+[profile.dev.package.adler2]
+opt-level = 2
+
+[profile.dev.package.simd-adler32]
+opt-level = 2
+
 # A scoot-sh fork of wayland-backend, not upstream: the 0.3.17 release
 # (`72f7fe0d`, branch `v0.31.x`) plus three commits (`a39311b8`, `70f81e00`,
 # `2e85192e`, branch `scoot/bounded-dispatch`), server side only. The last
