@@ -942,6 +942,23 @@ class LockPackagesTest(unittest.TestCase):
         self.assertEqual(changed(BASE_LOCK, new),
                          sorted(MEMBERS[n] for n in ("app", "lib", "tool")))
 
+    def test_a_bump_reaches_every_crate_that_builds_its_dependencies(self):
+        # A new version can ask other features of what it depends on, and
+        # cargo unifies features across the crates that build them: app,
+        # lib and tool build leaf, which only other's new package uses.
+        base = replace(BASE_LOCK, "other", deps=["other-leaf", "mid"]) + [("mid", "1.0.0", REG, ["leaf"])]
+        bumped = [p for p in base if p[0] != "mid"] + [("mid", "1.0.1", REG, ["leaf"])]
+        self.assertEqual(changed(base, bumped), sorted(MEMBERS.values()))
+        # Nothing but other builds other-leaf.
+        alone = [p for p in base if p[0] != "other-leaf"] + [("other-leaf", "2.0.1", REG, [])]
+        self.assertEqual(changed(base, alone), [MEMBERS["other"]])
+
+    def test_a_dependency_only_one_side_locks_counts_too(self):
+        # The new version takes leaf; the old did not.
+        base = replace(BASE_LOCK, "other", deps=["other-leaf", "mid"]) + [("mid", "1.0.0", REG, [])]
+        bumped = [p for p in base if p[0] != "mid"] + [("mid", "1.0.1", REG, ["leaf"])]
+        self.assertEqual(changed(base, bumped), sorted(MEMBERS.values()))
+
     def test_a_package_only_one_crate_reaches_runs_only_that_crate(self):
         new = replace(BASE_LOCK, "other-leaf", version="2.0.1")
         self.assertEqual(changed(BASE_LOCK, new), [MEMBERS["other"]])
@@ -1064,7 +1081,8 @@ class ClassifyStepTest(unittest.TestCase):
         self.assertIsNotNone(lone, "no registry package reaches scootlaunch alone")
         got = self.run_step(lambda tmp: (tmp / "Cargo.lock").write_text(self.bumped_text(lone)))
         want = {v for v, value in classify([CRATES["scootlaunch"]]).items() if value == "true"}
-        self.assertEqual(got, want | {"nix_flake"})
+        # workspace-lint: the crate change skips linux, whose lints it runs.
+        self.assertEqual(got, want | {"nix_flake", "workspace_lint"})
         self.assertNotIn("scoot", got)
 
     @staticmethod
@@ -1084,8 +1102,38 @@ class ClassifyStepTest(unittest.TestCase):
             "lock version": lambda tmp: (tmp / "Cargo.lock").write_text(REAL_LOCK.replace("version = 4", "version = 3", 1)),
         }.items():
             with self.subTest(what):
-                # everything (scoot_goldens is lowered beside scoot)
-                self.assertEqual(self.run_step(edit), set(JOBS) - {"scoot_goldens"})
+                # everything (scoot_goldens is lowered beside scoot, and
+                # linux lints the workspace itself)
+                self.assertEqual(self.run_step(edit), set(JOBS) - {"scoot_goldens", "workspace_lint"})
+
+
+class LockModelTest(unittest.TestCase):
+    """check-ci-filters models Cargo.lock as the classify step runs it:
+    alone it is sure to start only what the pinned lock rule sets."""
+
+    def test_cargo_lock_alone_starts_only_the_flake_check(self):
+        got = cf.run_classify(CI_YML, ["Cargo.lock", "Cargo.toml"])
+        self.assertEqual({v for v, value in got["Cargo.lock"].items() if value == "true"}, {"nix_flake"})
+        self.assertEqual(got["Cargo.toml"]["scoot"], "true")
+
+    def test_a_lock_rule_that_drifts_fails(self):
+        line = 'manifests=$(python3 scripts/ci-lock-packages "$base"); then'
+        self.assertIn(line, CI_YML)
+        errors = new_errors(ci_yml=CI_YML.replace(line, line.replace('"$base"', '"$base" --quick')))
+        self.assertTrue(any("lock rule is not the one" in e for e in errors), errors)
+
+    def test_a_lock_reader_is_probed_as_cargo_lock_unless_listed(self):
+        saved = dict(cf.LOCK_READERS)
+        try:
+            cf.LOCK_READERS.clear()
+            errors = cf.check(ROOT)
+            self.assertTrue(errors and all("Cargo.lock must run job scootbg" in e for e in errors), errors)
+            cf.LOCK_READERS.update(saved, **{"crates/scootbg/src/lib.rs": "x"})
+            self.assertEqual(cf.check(ROOT), ["stale exemption: crates/scootbg/src/lib.rs is in "
+                                              "LOCK_READERS but no longer reads Cargo.lock"])
+        finally:
+            cf.LOCK_READERS.clear()
+            cf.LOCK_READERS.update(saved)
 
 
 class CoverAndSubsetTest(unittest.TestCase):

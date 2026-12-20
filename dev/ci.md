@@ -66,18 +66,33 @@ side so a run costs the longest job, not the sum:
   reads them (`ScriptsReadByNoJobTest`) but the lab's vitest, which scans
   `scripts/test_check_ci_filters.py`, so that file runs `lab` too.
   A `Cargo.lock` change runs what an edit to the manifests of the crates
-  it reaches would: `scripts/ci-lock-packages` compares the lock's
-  `[[package]]` entries at the base and at the head, and lists every
-  workspace crate whose locked dependency closure (normal, build and dev
-  edges, every target and feature) holds a changed entry on either side.
-  Dependent crates are in that closure, so they are listed too. The change
-  also starts `nix-check` (the `nix-flake` output): the flake's crane
-  builds vendor every locked package. When the script can't tell, it fails
-  and `Cargo.lock` falls to the catch-all, which runs everything: the lock
-  doesn't parse, something outside the package entries changed (its
-  version, a `[patch]` table), a changed package is reached by no crate,
-  or no entry changed. Feature changes need no lockfile reading: features
-  live in the manifests, whose own arms run them. We chose this over
+  it can touch would: `scripts/ci-lock-packages` compares the lock's
+  `[[package]]` entries at the base and at the head. A changed version
+  brings its own manifest, which can ask other features of its own
+  dependencies, and cargo unifies features across every crate that builds
+  them. So the script takes each changed entry and everything it depends
+  on, on the side where it is locked, and lists every workspace crate
+  whose locked closure (normal, build and dev edges, every target and
+  feature) holds any of those, at the base or the head. A crate that
+  builds a shared dependency of the bumped package is listed even when it
+  never builds the package. Dependent crates are in that closure, so they
+  are listed too. So a lock change nearly always runs `linux`: of the 80
+  lock changes on main from 2026-10-30 to 2026-12-19, none would skip it.
+  Of the lock's 195 registry packages, a change to one alone skips it for
+  9 (`arrayref`, `arrayvec`, `data-url`, `float-cmp`, `imagesize`,
+  `pico-args`, `polycool`, `siphasher`, `strict-num`). The change also
+  starts `nix-check` (the `nix-flake` output): the flake's crane builds
+  vendor every locked package. When the script can't tell, it fails and `Cargo.lock` falls to
+  the catch-all, which runs everything: the lock doesn't parse, something
+  outside the package entries changed (its version, a `[patch]` table), a
+  changed package is reached by no crate, or no entry changed. A lock
+  change that skips `linux` runs `workspace-lint`, as any crate change
+  that skips `linux` does. The filter check models `Cargo.lock` as CI
+  runs it: on its own it starts only `nix-check`, and the lock lines in
+  the classify step are pinned. A crate file that reads `Cargo.lock` is
+  probed as that, so it fails unless the script's `LOCK_READERS` says why
+  it reads only its own crate's closure, which the lock rule covers.
+  We chose this over
   guppy's `determinator`: that crate is a library with no command in
   nixpkgs (`cargo-guppy` has no determinator command), so it would mean
   building our own binary and running `cargo metadata` with network

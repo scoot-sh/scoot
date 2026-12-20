@@ -161,7 +161,8 @@ jobs:
   #     also run scoot, where scootctl samples through the built scootbg
   #   Cargo.lock                           -> what crates/<crate>/Cargo.toml
   #                                           runs, for each crate whose locked
-  #                                           dependency graph changed
+  #                                           dependency graph holds a changed
+  #                                           package or one it depends on
   #                                           (scripts/ci-lock-packages), and
   #                                           nix_flake; all when the script
   #                                           cannot tell
@@ -479,10 +480,12 @@ jobs:
             lab_gl=false
             promo=false
             nix_flake=false
-            # Cargo.lock: the crates whose locked dependency graph the
-            # change touches (scripts/ci-lock-packages, their dependents
-            # included) stand in for it, as an edit to their manifests
-            # would, so they run every job that builds them. The flake
+            # Cargo.lock: the crates whose locked dependency graph holds a
+            # changed package or anything it depends on (its new version
+            # can ask other features of those; scripts/ci-lock-packages,
+            # their dependents included) stand in for it, as an edit to
+            # their manifests would, so they run every job that builds
+            # them. check-ci-filters.py pins these lines. The flake
             # check runs too: its crane builds vendor every locked
             # package. When the script cannot tell (a lock it cannot
             # parse, a change outside the package entries, a package no

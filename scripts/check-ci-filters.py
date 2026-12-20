@@ -93,6 +93,18 @@ READ_EXEMPTIONS = {
         "output dir, and CI never sets it"),
 }
 
+# Crate files that read the workspace's Cargo.lock, each with why it reads
+# only what its own crate reaches there. A lock change runs a crate's jobs
+# only when it touches that crate's locked closure (scripts/ci-lock-packages),
+# so such a read is probed as the crate's manifest, which the lock rule
+# swaps in for it; any other reader is probed as Cargo.lock, which alone
+# starts only nix-check.
+LOCK_READERS = {
+    "crates/scootbg/src/image/fuzz/tests.rs": (
+        "compares the fuzz crate's lock with what scootbg reaches in the "
+        "workspace's (reachable(.., \"scootbg\")), nothing outside that closure"),
+}
+
 # Inputs no Rust scan sees: files read at runtime or by non-crate tooling.
 # (path, the classify variable that must be true for it)
 HAND_PROBES = (
@@ -524,11 +536,40 @@ def expand(root, rel):
 
 
 # --- simulate the classify block --------------------------------------------
+# --- Cargo.lock ----------------------------------------------------------------
+# The classify step does not pass Cargo.lock to the case block: it swaps it
+# for the manifests scripts/ci-lock-packages lists (each probed as itself
+# below) and sets nix_flake. So Cargo.lock alone is sure to start only
+# what this rule sets, and run_classify answers that for it. The rule is
+# pinned, word for word; when the script fails, Cargo.lock stays in the
+# list and the catch-all runs everything, which runs no less.
+LOCK = "Cargo.lock"
+LOCK_RULE = (
+    "if grep -qxF Cargo.lock <<<\"$changed\" && manifests=$(python3 scripts/ci-lock-packages \"$base\"); then",
+    r"printf 'Cargo.lock reaches:\n%s\n' \"$manifests\"".replace('\\"', '"'),
+    "changed=$(grep -vxF Cargo.lock <<<\"$changed\" || true)",
+    r"changed=$(printf '%s\n%s\n' \"$changed\" \"$manifests\" | sed '/^$/d')".replace('\\"', '"'),
+    "nix_flake=true",
+    "fi",
+)
+LOCK_SETS = {line[:-len("=true")] for line in LOCK_RULE if re.fullmatch(r"\w+=true", line)}
+
+
+def has_lines(ci_yml, rule):
+    """Whether ci.yml holds the rule's lines in a row, indentation aside."""
+    body = [line.strip() for line in ci_yml.splitlines()]
+    return any(tuple(body[i:i + len(rule)]) == rule for i in range(len(body)))
+
+
 def run_classify(ci_yml, paths):
     """{path: {variable: value}}: each path alone through the real case
-    block, inside the same `while read` loop ci.yml runs it in."""
+    block, inside the same `while read` loop ci.yml runs it in; Cargo.lock
+    as the classify step's lock rule handles it."""
     variables = list(dict.fromkeys(classify_outputs(ci_yml).values()))
     paths = list(dict.fromkeys(paths))
+    lock = LOCK in paths
+    if lock:
+        paths.remove(LOCK)
     reset = "\n".join(f"{v}=false" for v in variables)
     show = " ".join(f"{v}=${v}" for v in variables)
     script = (
@@ -547,6 +588,8 @@ def run_classify(ci_yml, paths):
     for line in out.stdout.splitlines():
         path, _, values = line.partition("\t")
         got[path] = dict(kv.split("=", 1) for kv in values.split())
+    if lock:
+        got[LOCK] = {v: "true" if v in LOCK_SETS else "false" for v in variables}
     return got
 
 
@@ -646,6 +689,9 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         for where in _names_variable(root, variable):
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because CI "
                           f"never sets {variable}, but {where} names it")
+    for src in sorted(LOCK_READERS):
+        if (src, LOCK) not in seen_reads:
+            errors.append(f"stale exemption: {src} is in LOCK_READERS but no longer reads {LOCK}")
     for name, (_g, _t, _c) in table.items():
         if any(CLIPPY_FEATURES in line for line in _lines(all_jobs[name])):
             probes.append((CLIPPY_FEATURES, name, f"job {name} runs {CLIPPY_FEATURES}"))
@@ -663,9 +709,15 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
             for name, (_g, tested, crates) in table.items():
                 if pkg in (tested if is_test else crates):
                     why = f"{src.as_posix()} ({pkg}{' test' if is_test else ''}) reads {rel.as_posix()}"
-                    probes += [(probe, name, why) for probe in expand(root, rel)]
+                    if rel.as_posix() == LOCK and src.as_posix() in LOCK_READERS:
+                        probes.append((f"crates/{dirname}/Cargo.toml", name, why))
+                    else:
+                        probes += [(probe, name, why) for probe in expand(root, rel)]
     got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
     errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
+    if not has_lines(ci_yml, LOCK_RULE):
+        errors.append("Cargo.lock: the classify step's lock rule is not the one this check "
+                      "models: " + " / ".join(LOCK_RULE))
 
     reported = set()
     for probe, name, why in probes:
@@ -692,9 +744,7 @@ def _workspace_lint_errors(all_jobs, outputs, ci_yml):
     if gates != {"scoot"}:
         errors.append(f"workspace lint: the classify rule starts {WORKSPACE_LINT_JOB} when scoot is "
                       f"not true, but {LINUX_JOB} is gated on {sorted(map(str, gates))}")
-    body = [l.strip() for l in ci_yml.splitlines()]
-    n = len(WORKSPACE_LINT_RULE)
-    if not any(tuple(body[i:i + n]) == WORKSPACE_LINT_RULE for i in range(len(body))):
+    if not has_lines(ci_yml, WORKSPACE_LINT_RULE):
         errors.append("workspace lint: the classify step lacks the rule that starts "
                       f"{WORKSPACE_LINT_JOB} for a crate change that skips {LINUX_JOB}: "
                       + " / ".join(WORKSPACE_LINT_RULE))

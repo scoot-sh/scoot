@@ -5,12 +5,16 @@
 
 Prints, one per line, the manifest (crates/<dir>/Cargo.toml) of every
 workspace crate whose dependency closure in Cargo.lock, at BASE or at HEAD,
-holds a package whose entry was added, removed or changed. The closure
-counts every locked edge (normal, build and dev dependencies, every target
-and feature), and a crate that depends on another workspace crate reaches
-that crate's packages too, so its dependents are in the list. CI's classify
-step runs the jobs of those manifests, which already run every job that
-builds the crate.
+holds a package a changed entry can touch: the changed package itself, or
+anything it depends on, transitively. A changed version brings its own
+manifest, which can turn on other features of its dependencies, and cargo
+unifies features across every crate that builds them, so each crate that
+builds one of those dependencies is listed, not only the crates that reach
+the changed package. The closure counts every locked edge (normal, build
+and dev dependencies, every target and feature), and a crate that depends
+on another workspace crate reaches that crate's packages too, so its
+dependents are in the list. CI's classify step runs the jobs of those
+manifests, which already run every job that builds the crate.
 
 Exits non-zero, with the reason on stderr, when it cannot tell, and the
 caller runs everything: either lock does not parse, anything outside the
@@ -108,7 +112,7 @@ def members(root):
 
 
 def affected(old_text, new_text, crates):
-    """Sorted manifests of the crates the change reaches; Unsure when it
+    """Sorted manifests of the crates the change can touch; Unsure when it
     cannot tell."""
     old_rest, old = parse(old_text)
     new_rest, new = parse(new_text)
@@ -117,14 +121,21 @@ def affected(old_text, new_text, crates):
     changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
     if not changed:
         raise Unsure("Cargo.lock changed, but no [[package]] entry did")
+    graphs = [(entries, edges(entries)) for entries in (old, new)]
+    # What the change can touch: each changed package, at the side it is
+    # locked on, and everything it depends on there (the features it asks
+    # of them can differ between its versions).
+    touched = set()
+    for entries, graph in graphs:
+        for key in changed & entries.keys():
+            touched |= closure(key, graph)
     hit, reached = set(), set()
-    for entries in (old, new):
-        graph = edges(entries)
+    for entries, graph in graphs:
         for key in entries:
             if key[2] is None and key[0] in crates:
-                reach = closure(key, graph) & changed
-                reached |= reach
-                if reach:
+                reach = closure(key, graph)
+                reached |= reach & changed
+                if reach & touched:
                     hit.add(key[0])
         for key in entries:
             if key[2] is None and key[0] not in crates:
