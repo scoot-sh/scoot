@@ -43,9 +43,8 @@ on:
   schedule:
     # Mondays 06:00 UTC: advisories move without repo changes.
     - cron: '0 6 * * 1'
-  # The release PR's dependency gates: release-plz opens that PR with
-  # GITHUB_TOKEN, whose `pull_request` runs wait for a maintainer's
-  # approval, so release-plz.yml dispatches this on the PR branch.
+  # By hand. The release PR gets its `pull_request` run once a
+  # maintainer approves its held runs.
   workflow_dispatch:
 
 permissions:
@@ -223,8 +222,8 @@ jobs:
   # failure opens a labelled scoot-sh/scoot issue listing each advisory
   # and linking the run, or updates the one already open; a pass closes
   # it. Only the weekly schedule and dispatches on main in scoot-sh/scoot
-  # reach it: never a PR, the merge queue, a push, release-plz's dispatch
-  # on its release branch, or a fork. Its own job so that `issues: write`
+  # reach it: never a PR, the merge queue, a push, a dispatch on another
+  # branch, or a fork. Its own job so that `issues: write`
   # never reaches the job that runs Nix and cargo-deny, and so a failure
   # here cannot change the advisories job's result. Not in packaging-ok.
   advisory-issue:

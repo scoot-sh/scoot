@@ -18,12 +18,18 @@ red and report it: a red is a bug until a log proves otherwise.
   `scripts/sync-fuzz-locks`, `scripts/sync-packaging-versions`; add
   `## [X.Y.Z](compare-link) - date` directly under `## Unreleased` in
   `CHANGELOG.md`; open a normal PR (not a `release-plz-` branch); dispatch
-  `deb.yml`, `rpm.yml`, `arch.yml` and `release.yml` (lint) on the branch.
+  `release.yml` (lint) on the branch. The distro builds (`deb.yml`,
+  `rpm.yml`, `arch.yml`) run only when the user asks: nothing publishes
+  those packages yet.
 
 ## 2. Merge on a green exact head
 
+- A release-plz PR runs no CI until its held `pull_request` runs are
+  approved (release-plz dispatches none): approve them on the PR, or with
+  `gh api -X POST repos/scoot-sh/scoot/actions/runs/<id>/approve` for each
+  run whose conclusion is `action_required`.
 - `gh pr checks <n>` and `gh pr view <n> --json headRefOid`: every check
-  green, including the three packaging runs, on the head you will merge.
+  green on the head you will merge.
 - Merge only with `gh pr merge <n> --squash --match-head-commit <sha>`.
 - release-plz PRs tag and dispatch the release by themselves. For a
   hand-cut: `git tag -a vX.Y.Z -m "scoot vX.Y.Z" <merge sha>`, run

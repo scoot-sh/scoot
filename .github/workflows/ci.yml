@@ -64,11 +64,10 @@ on:
       - '**.md'
       - 'docs/**'
       - 'dev/**'
-  # The release PR's CI. release-plz opens and updates that PR with
-  # GITHUB_TOKEN, and GitHub holds a GITHUB_TOKEN-made PR's `pull_request`
-  # runs for a maintainer's approval, so release-plz.yml dispatches this
-  # workflow on the PR branch instead (workflow_dispatch always starts a
-  # run). A dispatch is classified like a push: everything runs.
+  # By hand, on any branch. (release-plz.yml no longer dispatches it on
+  # the release PR: that PR's held `pull_request` runs start when a
+  # maintainer approves them.) A dispatch is classified like a push:
+  # everything runs.
   workflow_dispatch:
   # Nightly, on main (GitHub runs a schedule only from the default
   # branch), classified like a push: everything runs, including the

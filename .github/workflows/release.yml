@@ -87,9 +87,8 @@
 # release-plz.yml and its config, the release scripts
 # and the downstream-bump script) or what a release
 # PR changes (Cargo.toml, Cargo.lock, CHANGELOG.md, packaging/); a
-# dispatch with an empty `tag` runs only the lint job (release-plz.yml
-# does that on its PR's branch, whose pull_request run waits for
-# approval); a dispatch with `verify_only: true` and a tag runs only
+# dispatch with an empty `tag` runs only the lint job (by hand, on a
+# hand-cut release branch); a dispatch with `verify_only: true` and a tag runs only
 # resolve plus the verify job (read-only: no build, no publish); a
 # push to main never reaches this workflow (no `branches: [main]`
 # trigger), and tag pushes always contain the release commit, so no
@@ -138,7 +137,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.2.0). Must exist and point at main. To publish (dry_run false), run on that tag: --ref v0.2.0. Empty: run only the lint job on the dispatched ref (what release-plz does for its PR).'
+        description: 'Release tag (e.g. v0.2.0). Must exist and point at main. To publish (dry_run false), run on that tag: --ref v0.2.0. Empty: run only the lint job on the dispatched ref.'
         required: false
         default: ''
       dry_run:
@@ -171,8 +170,7 @@ jobs:
   # tooling, and nowhere else.
   lint:
     name: Release tooling (actionlint + resolve tests)
-    # Also on a dispatch without a tag: release-plz.yml runs this on the
-    # release PR's branch, whose own pull_request run waits for approval.
+    # Also on a dispatch without a tag, run by hand on a release branch.
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
     runs-on: ubuntu-latest
     timeout-minutes: 15
