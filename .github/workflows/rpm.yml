@@ -371,7 +371,7 @@ jobs:
           root=$(mktemp -d)
           (cd "$root" && rpm2cpio "$rpm" | cpio -idm 2>/dev/null)
           sh packaging/scootgreet/check-installed --root "$root" \
-            --agreety /usr/bin/agreety --greeter-user greeter --vt 1 \
+            --agreety /usr/bin/agreety --greeter-user greeter --vt next \
             --session /usr/bin/scoot-session --doc-dir usr/share/doc/packages/scootgreet
           # What rpmlint's potential-bashisms warning on the text login
           # points at, for the record.
@@ -410,7 +410,16 @@ jobs:
           scootgreet --version
           # The greeter user, agreety path and vt scootgreet.spec names
           # for openSUSE, against its greetd.
-          rpm -q greetd cage
+          rpm -q greetd greetd-agreety cage
+          # openSUSE makes /var/lib/scootgreet through systemd's file
+          # trigger on /usr/lib/tmpfiles.d (%tmpfiles_create is empty
+          # there), which runs only on a booted system: this container
+          # has no /run/systemd/system. Apply the entry as that trigger,
+          # or the next boot, would.
+          rpm -q --filetriggers systemd > /tmp/systemd-filetriggers
+          grep -q 'systemd-tmpfiles", "--create"' /tmp/systemd-filetriggers \
+            || { echo "::error title=openSUSE systemd no longer applies tmpfiles.d on install::scootgreet.spec relies on that trigger."; exit 1; }
+          test -d /var/lib/scootgreet || systemd-tmpfiles --create scootgreet.conf
           getent passwd greeter || { echo "::error title=openSUSE greetd has no greeter user::fix greeter_user in scootgreet.spec."; rpm -q --scripts greetd; exit 1; }
           sh packaging/scootgreet/check-system --greeter-user greeter --agreety /usr/bin/agreety \
             --doc-dir /usr/share/doc/packages/scootgreet \

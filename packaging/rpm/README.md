@@ -24,15 +24,29 @@ starts `/usr/bin/scoot-session`, or what `SCOOTGREET_SESSION` names in
 program is missing), `scootgreet.conf` in `%{_tmpfilesdir}`
 (`/var/lib/scootgreet` for greetd's greeter user, created in `%post` and
 owned as a `%ghost` directory) and a `greetd-config.toml.example` on vt 1
-under `%doc`. It requires `greetd` and `cage`, programs it runs, and
-recommends `scoot`, the session the text login starts. The spec keeps
-Fedora's `brp-mangle-shebangs` off the two scripts so they stay byte for
-byte what `fill-scripts` wrote. Fedora 43's greetd names its greeter user
-`greetd`, ships `/usr/bin/agreety` and runs on vt 1; the spec assumes
-`greeter`, `/usr/bin/agreety` and vt 1 on openSUSE. rpm.yml checks all
-of it on both after install (`packaging/scootgreet/check-system`).
-`rpmlintrc` filters openSUSE's spelling error on the word "greetd", for
-the scootgreet package alone.
+under `%doc`, on the vt the distribution's greetd config names. It
+requires `greetd` and `cage`, programs it runs (and `greetd-agreety` on
+openSUSE, which ships agreety on its own), and recommends `scoot`, the
+session the text login starts. The spec keeps Fedora's
+`brp-mangle-shebangs` off the two scripts so they stay byte for byte what
+`fill-scripts` wrote. The summary and description say "greeter daemon",
+not "greetd", which both distributions' rpmlint flag as a misspelling.
+
+| | greeter user | agreety | vt |
+|---|---|---|---|
+| Fedora 43 (greetd 0.10.3) | `greetd` | `/usr/bin/agreety` in `greetd` | `1` |
+| openSUSE Tumbleweed (greetd 0.10.3) | `greeter` | `/usr/bin/agreety` in `greetd-agreety` | `next` |
+
+rpm.yml checks all three on both after install
+(`packaging/scootgreet/check-system`). On openSUSE `%tmpfiles_create` is
+empty: systemd's file trigger on `/usr/lib/tmpfiles.d` makes
+`/var/lib/scootgreet` on a booted system, and the container job, which
+has no running systemd, applies the entry itself. rpmlint warns
+`potential-bashisms` on `scootgreet-fallback`: checkbashisms points at
+`ulimit -c 0` (POSIX specifies only `ulimit -f`). Every `/bin/sh` these
+distributions ship (dash, bash, busybox ash) takes `-c`, and the line
+ends in `|| :`, so a shell without it goes on to the login. It stays a
+warning, not filtered.
 
 One tag releases every binary at the repository's one version
 (docs/versioning.md), so all seven specs carry the same `Version` and

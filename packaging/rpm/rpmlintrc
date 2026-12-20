@@ -8,7 +8,3 @@
 # does not). Scoped to the exact token so a real typo still fails.
 
 addFilter(r"spelling-error \('config',")
-
-# 'greetd' is the login daemon scootgreet is a greeter for: its name, in
-# the summary and description of the scootgreet package alone.
-addFilter(r"scootgreet\.\S+: E: spelling-error \('greetd',")

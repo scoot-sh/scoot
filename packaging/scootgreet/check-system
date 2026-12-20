@@ -59,10 +59,16 @@ fi
 [ -x "$root$agreety" ] || problem "no agreety at $agreety: the text login cannot run"
 [ -x "$root/usr/bin/cage" ] || problem "no cage at /usr/bin/cage: the login screen cannot run"
 
-# The first vt = N line, quoted or not; empty when there is none or it is
-# not a number (vt = "next").
+# The value of the first vt line, quoted or not (greetd takes both): a
+# number, next or current; empty when there is none or it is something
+# else.
 vt_of() {
-    sed -n 's/^[[:space:]]*vt[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$1" | sed -n 1p
+    v=$(sed -n 's/^[[:space:]]*vt[[:space:]]*=[[:space:]]*//p' "$1" | sed -n '1{s/[[:space:]]*#.*$//;s/[[:space:]]*$//;s/^"\(.*\)"$/\1/;p;}')
+    case "$v" in
+        next | current) echo "$v" ;;
+        "" | *[!0-9]*) ;;
+        *) echo "$v" ;;
+    esac
 }
 
 example="$root$docdir/greetd-config.toml.example"

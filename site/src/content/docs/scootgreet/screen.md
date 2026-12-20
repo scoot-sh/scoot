@@ -37,9 +37,10 @@ until you pick it. To pick it:
 
 1. Make sure of a way back in, as in [Set it up](#set-it-up).
 2. Copy the example to `/tmp` and check its `vt`. It is the console your
-   distribution's greetd uses (7 on Debian and Ubuntu, 1 on Fedora,
-   openSUSE and Arch). If your `/etc/greetd/config.toml` names another,
-   use that one: two programs on one console leave it without a login.
+   distribution's greetd uses (7 on Debian and Ubuntu, 1 on Fedora and
+   Arch, `next` on openSUSE). If your `/etc/greetd/config.toml` names
+   another, use that one: two programs on one console leave it without a
+   login.
 3. Keep the old config, put the example in its place and restart greetd:
 
 ```sh

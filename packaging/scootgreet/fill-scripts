@@ -14,8 +14,9 @@
 #                               the greeter user's alone (0700)
 #   greetd-config.toml.example  /usr/share/doc/scootgreet: greetd's
 #                               config with the greeter script as its
-#                               command, on console N (the one the
-#                               distribution's own greetd config uses)
+#                               command, on the vt the distribution's own
+#                               greetd config uses (a number, next or
+#                               current)
 #
 # The scripts are the crate's own templates (crates/scootgreet/scripts):
 # each NAME=@NAME@ line gets its value shell-quoted, as
@@ -42,7 +43,7 @@
 # relative path, a control character in a value, a template without one
 # of its NAME=@NAME@ lines, an @name@ left outside a comment, a greeter
 # user that is not a plain user name, a vt that is not a number from 1
-# to 63, and a script that sh -n rejects. Needs only POSIX sh and sed.
+# to 63, next or current, and a script that sh -n rejects. Needs only POSIX sh and sed.
 set -eu
 
 die() {
@@ -101,11 +102,14 @@ case "$settings" in /*) ;; *) die "--settings must be an absolute path, not '$se
 case "$user" in
     *[!A-Za-z0-9._-]* | -* | . | .. ) die "--greeter-user is not a plain user name: '$user'" ;;
 esac
-# greetd takes the console's number; Linux has 63.
+# greetd takes a console number (Linux has 63), or next or current.
 case "$vt" in
-    "" | *[!0-9]* | 0*) die "--vt is not a console number: '$vt'" ;;
+    next | current) vt_value="\"$vt\"" ;;
+    "" | *[!0-9]* | 0*) die "--vt is not a console number, next or current: '$vt'" ;;
+    *)
+        [ "$vt" -le 63 ] || die "--vt is not a console number, next or current: '$vt'"
+        vt_value=$vt ;;
 esac
-[ "$vt" -le 63 ] || die "--vt is not a console number: '$vt'"
 
 # One argument, quoted for sh: 'it'\''s'.
 quote() {
@@ -226,7 +230,7 @@ cat >"$tmp/greetd-config.toml.example" <<EOF
 
 [terminal]
 # The console greetd's own config on this distribution uses.
-vt = $vt
+vt = $vt_value
 
 [default_session]
 command = "$greeter"

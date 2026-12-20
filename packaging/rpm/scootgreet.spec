@@ -19,17 +19,18 @@
 # No release is cut yet: see the Source0 note in scoot.spec, which applies
 # here unchanged (the same release tarball, under the same name).
 
-# greetd's greeter user, agreety and console: `greetd`, /usr/bin/agreety
-# and vt 1 on Fedora (its greetd 0.10.3 package: the sysusers.d entry, the
-# file list and /etc/greetd/config.toml; rpm.yml checks all three after
-# install). openSUSE's are checked by rpm.yml's openSUSE job the same way.
+# greetd's greeter user, agreety and console, as each distribution's greetd
+# packages them (rpm.yml checks all three after install):
+#   Fedora:   greetd, /usr/bin/agreety in greetd itself, vt = 1
+#   openSUSE: greeter, /usr/bin/agreety in greetd-agreety, vt = next
 %if 0%{?suse_version}
 %global         greeter_user greeter
+%global         greetd_vt next
 %else
 %global         greeter_user greetd
+%global         greetd_vt 1
 %endif
 %global         agreety %{_bindir}/agreety
-%global         greetd_vt 1
 # Fedora's brp-mangle-shebangs rewrites #!/bin/sh to #!/usr/bin/sh. Both
 # work, but the scripts must stay byte for byte what fill-scripts wrote,
 # which rpm.yml's check-installed compares.
@@ -40,7 +41,7 @@ Version:        0.8.1
 Release:        1%{?dist}
 # No -debuginfo/-debugsource subpackages: see scoot.spec.
 %global         debug_package %{nil}
-Summary:        Login screen for greetd, with a text login behind it
+Summary:        Graphical login screen, with a text login behind it
 License:        MIT
 URL:            https://github.com/scoot-sh/scoot
 Source0:        https://github.com/scoot-sh/scoot/releases/download/v%{version}/scoot-%{version}-vendored.tar.gz
@@ -54,17 +55,22 @@ BuildRequires:  systemd-rpm-macros
 Requires:       greetd
 Requires(post): greetd
 Requires:       cage
+%if 0%{?suse_version}
+# openSUSE ships agreety on its own.
+Requires:       greetd-agreety
+%endif
 # The session the text login starts by default. Without it the text login
 # starts the user's login shell, so it is not required.
 Recommends:     scoot
 
 %description
-scootgreet is a greeter for greetd: a login screen in the look of the
-scoot desktop that draws without a GPU, run under cage, with the text
-login greetd ships taking over whenever the screen cannot start, crashes
-or stops answering. Its headless `scootgreet login` logs a user in from a
-script, for VMs and agents. Pick it as the greeter with the example
-config under the package docs; the package never edits greetd config.
+scootgreet is a login screen for the greeter daemon this package
+requires, in the look of the scoot desktop. It draws without a GPU, runs
+under cage, and gives way to the text login the daemon ships whenever the
+screen cannot start, crashes or stops answering. Its headless
+`scootgreet login` logs a user in from a script, for VMs and agents. Pick
+it with the example config under the package docs; the package never
+edits the daemon's config.
 
 %prep
 # Same vendored-tarball layout as scoot.spec: ./source/, not ./Name-Version.
@@ -101,7 +107,8 @@ sh -n greetd-files/scootgreet-greeter
 sh -n greetd-files/scootgreet-fallback
 
 %post
-# /var/lib/scootgreet now, not at the next boot.
+# /var/lib/scootgreet now, not at the next boot. On openSUSE this is
+# empty: systemd's file trigger applies new tmpfiles.d entries instead.
 %tmpfiles_create scootgreet.conf
 
 %files
@@ -115,5 +122,5 @@ sh -n greetd-files/scootgreet-fallback
 
 %changelog
 * Sun Dec 20 2026 scoot-sh <packages@scoot.sh> - 0.8.1-1
-- First RPM: the login screen, the two scripts greetd runs and the
+- First RPM: the login screen, the two scripts the greeter daemon runs and the
   /var/lib/scootgreet tmpfiles.d entry.

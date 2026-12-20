@@ -119,12 +119,12 @@ class FillTest(Scratch):
         self.assertIn("The text login starts /usr/bin/scoot-session, or the session", example)
 
     def test_the_example_runs_on_the_console_it_is_given(self):
-        for vt in ("1", "7", "63"):
+        for vt, written in (("1", "1"), ("7", "7"), ("63", "63"), ("next", '"next"'), ("current", '"current"')):
             out = self.dir / vt
             p = fill(out, vt=vt)
             self.assertEqual(p.returncode, 0, p.stderr)
             example = (out / "greetd-config.toml.example").read_text()
-            self.assertIn(f"\n[terminal]\n# The console greetd's own config on this distribution uses.\nvt = {vt}\n", example)
+            self.assertIn(f"\n[terminal]\n# The console greetd's own config on this distribution uses.\nvt = {written}\n", example)
             self.assertEqual(example.count("vt = "), 1)
 
     def test_a_session_with_quotes_and_spaces_survives(self):
@@ -323,7 +323,7 @@ class RefusalTest(Scratch):
 
     def test_a_vt_that_is_not_a_console_is_refused(self):
         self.refused(fill(self.out, vt=None), "--vt is required")
-        for vt in ("", "0", "07", "64", "x", "1 2", "-1"):
+        for vt in ("", "0", "07", "64", "x", "1 2", "-1", "Next", '"next"'):
             self.refused(fill(self.out, vt=vt), "--vt")
 
     def templates(self, edit_greeter=None, edit_fallback=None):
@@ -478,9 +478,13 @@ class CheckSystemTest(Scratch):
             p = self.check(self.system(config=config, config_at=at))
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertIn("keeps greetd on vt 7", p.stdout)
+        # openSUSE's greetd config: vt = next, unquoted.
+        p = self.check(self.system(vt="next", config="[terminal]\n# a note\nvt = next\n"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("keeps greetd on vt next", p.stdout)
 
     def test_another_vt_fails(self):
-        for config in ('[terminal]\nvt = 1\n', '[terminal]\nvt = "next"\n', "[terminal]\n"):
+        for config in ('[terminal]\nvt = 1\n', '[terminal]\nvt = "next"\n', "[terminal]\nvt = 7x\n", "[terminal]\n"):
             p = self.check(self.system(config=config))
             self.assertEqual(p.returncode, 1, config)
             self.assertIn("fix the package's --vt", p.stderr)
