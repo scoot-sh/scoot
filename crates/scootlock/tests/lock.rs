@@ -441,8 +441,14 @@ fn the_binary_calls_the_pam_entry_only() {
     );
 }
 
-/// A password typed and walked away from is wiped after 10 s without a
-/// key: Enter then checks nothing, and the session stays locked.
+/// A password typed and walked away from is wiped 10 s after the last
+/// key, not before and not much after: Enter then checks nothing, and the
+/// session stays locked.
+///
+/// Both bounds are read so that a busy machine cannot fail a locker that
+/// wipes on time. Before: the compositor's own record of commits, which
+/// screenshot latency does not blur. After: Enter, as the user would press
+/// it, a little earlier than a late wipe could land.
 #[test]
 fn a_half_typed_password_is_wiped_after_ten_idle_seconds() {
     let Some(session) = session("idleclear", 1) else {
@@ -453,15 +459,73 @@ fn a_half_typed_password_is_wiped_after_ten_idle_seconds() {
     let mut child = Reaper(command.spawn().unwrap());
     wait("locked", || locked(&session));
     wait_drawn(&session, 1);
+    let empty = field_pixels(&session);
+    // The clock redraws on the minute, and a commit in the window below
+    // would read as an early wipe: start well clear of a boundary.
+    clear_of_a_minute_boundary(Duration::from_secs(25));
+    quiet_for(&session, Duration::from_millis(300));
+    // Before the first key: the locker cannot take one earlier, so its
+    // wipe is due no sooner than 10 s from here.
+    let typing = Instant::now();
     type_text(&session, "right");
-    std::thread::sleep(Duration::from_millis(10_800));
+    // After the last key went out.
+    let typed = Instant::now();
+    quiet_for(&session, Duration::from_millis(300));
+    assert!(field_pixels(&session) != empty, "the typed password shown");
+    // Not early: nothing commits from here until 9.6 s after the first key.
+    // A wipe is a commit (the field is drawn empty), and a commit inside
+    // the window delays its answer by however far into the window it
+    // landed. `LATE_ANSWER` is the compositor's slack in answering.
+    const LATE_ANSWER: Duration = Duration::from_millis(500);
+    let window = (typing + Duration::from_millis(9_600)).saturating_duration_since(Instant::now());
+    let waited = quiet_for(&session, window);
+    assert!(
+        waited < window + LATE_ANSWER,
+        "the screen changed within 9.6 s of the first key: a {window:?} quiet window took {waited:?}"
+    );
+    // Not late: Enter 10.5 s after the last key finds the field wiped. A
+    // wipe 0.8 s late would still hold the password, and Enter would
+    // unlock with it.
+    std::thread::sleep(
+        (typed + Duration::from_millis(10_500)).saturating_duration_since(Instant::now()),
+    );
     key(&session, "Return");
     std::thread::sleep(Duration::from_millis(400));
     assert!(locked(&session), "a wiped field unlocked");
+    assert!(
+        field_pixels(&session) == empty,
+        "the wiped field drawn empty"
+    );
     assert!(child.0.try_wait().unwrap().is_none());
     type_text(&session, "right");
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+}
+
+/// Waits until the compositor has seen no commit for `quiet` since this
+/// call: how long that took, by the compositor's own clock.
+fn quiet_for(session: &Session, quiet: Duration) -> Duration {
+    let reply = session.scoot_ipc(&format!(
+        r#"{{"type":"wait_idle","quiet_ms":{},"timeout_ms":{}}}"#,
+        quiet.as_millis(),
+        (quiet + PATIENCE).as_millis()
+    ));
+    assert_eq!(reply["type"], "idle", "{reply}");
+    Duration::from_millis(reply["waited_ms"].as_u64().unwrap())
+}
+
+/// Returns once the next minute boundary is at least `room` away,
+/// waiting past the one ahead (and a second for its redraw) if it is
+/// nearer.
+fn clear_of_a_minute_boundary(room: Duration) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let into = Duration::from_millis((now.as_millis() % 60_000) as u64);
+    let left = Duration::from_secs(60) - into;
+    if left < room {
+        std::thread::sleep(left + Duration::from_secs(1));
+    }
 }
 
 /// The calling user's login: whose picture the locker reads.

@@ -46,7 +46,7 @@ fn the_buttons_work_while_greetd_holds_the_login() {
     // past the guard, Enter.
     desk.key("Tab");
     desk.key("Return");
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "the confirm acts on nothing");
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
@@ -58,7 +58,7 @@ fn the_buttons_work_while_greetd_holds_the_login() {
     // Focus is back on Suspend: Tab to Restart, and the same.
     desk.key("Tab");
     desk.key("Return");
-    desk.settled(1);
+    desk.quiet();
     assert_eq!(
         logind.actions(),
         [acted("Suspend")],
@@ -103,16 +103,17 @@ fn a_cancelled_confirm_calls_nothing() {
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
     desk.key("Tab");
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     // Escape from the row is back on the field: a login goes on as ever.
     desk.key("Escape");
     desk.key("Escape");
-    desk.settled(1);
+    desk.idle();
     desk.sign_in_as("alice");
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -133,6 +134,7 @@ fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     desk.click(suspend.0, suspend.1);
     wait_told(&desk, &open_on("Suspend now?", "Cancel"));
     assert!(now(&desk) != row, "the click opened Suspend's confirm");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     std::thread::sleep(PAST_GUARD);
     desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
@@ -149,11 +151,11 @@ fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     );
     std::thread::sleep(PAST_GUARD);
     desk.click(640, 200);
-    desk.settled(1);
+    desk.idle();
     // Where the confirm's action was: with the confirm closed, nothing is
     // there (between Restart and Shut down).
     desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
-    desk.settled(1);
+    desk.quiet();
     assert_eq!(
         logind.actions(),
         [acted("Suspend")],
@@ -161,7 +163,7 @@ fn a_click_opens_the_confirm_and_a_click_away_closes_it() {
     );
     // And the same click with the confirm open restarts: the spot is right.
     desk.click(restart.0, restart.1);
-    desk.settled(1);
+    desk.idle();
     std::thread::sleep(PAST_GUARD);
     desk.click(CONFIRM_ACTION.0, CONFIRM_ACTION.1);
     logind.wait_for("Reboot", |calls| calls.iter().any(|c| c.member == "Reboot"));
@@ -187,12 +189,12 @@ fn the_row_moves_left_when_the_text_is_on_the_right() {
     let (suspend, _) = buttons();
     // Where Suspend is on the right, nothing.
     desk.click(suspend.0, suspend.1);
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     // Suspend, the first button, 24 px in from the left: its confirm opens
     // on Cancel; Tab to the action, past the guard, Enter.
     desk.click(24 + 20, suspend.1);
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
@@ -224,10 +226,11 @@ fn nothing_offered_leaves_tab_to_the_login() {
     desk.key("Tab");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -263,7 +266,7 @@ fn a_configured_command_runs_instead_of_logind() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     // From /, without the greeter's own sockets.
     let said = std::fs::read_to_string(&ran).unwrap();
@@ -292,10 +295,11 @@ fn name_tab_password_enter_logs_in_and_calls_nothing() {
     desk.key("Tab");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -312,18 +316,19 @@ fn typing_on_a_power_button_types_into_the_field() {
     asked(&desk, &logind);
     // To Shut down, then the name.
     desk.key("shift+Tab");
-    desk.settled(1);
+    desk.idle();
     desk.type_text("alice");
     desk.key("Return");
     desk.greetd
         .wait_for("the login", |greetd| greetd.creates() == 1);
-    desk.settled(1);
+    desk.idle();
     // On the password step Tab reaches the row; typing comes back.
     desk.key("Tab");
-    desk.settled(1);
+    desk.idle();
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -349,12 +354,12 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     desk.key("Escape");
     wait_told(&desk, CLOSED);
     desk.sign_in_as("alice");
-    desk.settled(1);
+    desk.idle();
     // Tab reaches Suspend; Space opens its confirm, and on its action,
     // past the guard, suspends.
     desk.key("Tab");
     desk.key("space");
-    desk.settled(1);
+    desk.quiet();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     std::thread::sleep(PAST_GUARD);
     desk.key("Tab");
@@ -366,6 +371,7 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
+    desk.quiet();
     assert_eq!(logind.actions(), [acted("Suspend")]);
     assert_eq!(answers(&desk), [PASSWORD]);
 }

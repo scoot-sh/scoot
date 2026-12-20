@@ -744,23 +744,31 @@ fn the_text_login_runs_again_only_after_an_error() {
 }
 
 /// Five starts in 30 s, with greetd's own unit, and systemd leaves greetd
-/// stopped.
-#[test]
-fn a_text_login_that_cannot_run_waits_before_it_fails() {
-    for missing in [true, false] {
-        let rig = Rig::new();
-        rig.agreety(&[1, 1]);
-        if missing {
-            std::fs::remove_file(rig.path("agreety")).expect("removed");
-        }
-        let started = Instant::now();
-        let output = Command::new(rig.path("scootgreet-fallback"))
-            .output()
-            .expect("runs");
-        assert_eq!(output.status.code(), Some(if missing { 127 } else { 1 }));
-        assert!(started.elapsed() >= Duration::from_secs(10));
-        assert!(stderr(&output).contains("Ctrl+Alt+F2"));
+/// stopped: a text login that cannot run (agreety `missing`, or failing)
+/// waits before it fails. One test per case, so their waits overlap.
+fn a_text_login_that_cannot_run_waits_before_it_fails(missing: bool) {
+    let rig = Rig::new();
+    rig.agreety(&[1, 1]);
+    if missing {
+        std::fs::remove_file(rig.path("agreety")).expect("removed");
     }
+    let started = Instant::now();
+    let output = Command::new(rig.path("scootgreet-fallback"))
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(if missing { 127 } else { 1 }));
+    assert!(started.elapsed() >= Duration::from_secs(10));
+    assert!(stderr(&output).contains("Ctrl+Alt+F2"));
+}
+
+#[test]
+fn a_missing_text_login_waits_before_it_fails() {
+    a_text_login_that_cannot_run_waits_before_it_fails(true);
+}
+
+#[test]
+fn a_failing_text_login_waits_before_it_fails() {
+    a_text_login_that_cannot_run_waits_before_it_fails(false);
 }
 
 /// greetd runs the wrapper itself: without the mode it exits 126 on every

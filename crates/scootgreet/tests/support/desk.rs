@@ -15,6 +15,15 @@ use super::fake_greetd::{FakeGreetd, Pam};
 
 const BIN: &str = env!("CARGO_BIN_EXE_scootgreet");
 
+/// How long [`Desk::quiet`] gives a call made late by mistake to show up
+/// before a check that it was never made. These checks used to follow a
+/// screenshot of the settled screen, taken only to wait, and its
+/// whole-output encode (about 1.1 s in the debug compositor) plus a 300 ms
+/// sleep gave a late call about 1.4 s. They no longer pay for a picture
+/// nobody looks at, so the window is spelled out here instead, and kept at
+/// least that long.
+pub const NEGATIVE_WINDOW: Duration = Duration::from_millis(1500);
+
 pub struct Options<'a> {
     /// `greet.toml`.
     pub config: &'a str,
@@ -273,14 +282,30 @@ impl Desk {
         // The answer is on its way; what is typed now is kept for it.
     }
 
-    /// The screen's pixels once it has stopped drawing.
-    pub fn settled(&self, output: u64) -> Vec<u8> {
+    /// Waits until the screen has stopped drawing.
+    pub fn idle(&self) {
         const QUIET: &str = r#"{"type":"wait_idle","quiet_ms":250,"timeout_ms":10000}"#;
         let deadline = Instant::now() + 3 * PATIENCE;
         while self.session.scoot_ipc(QUIET)["type"] != "idle" {
             assert!(Instant::now() < deadline, "the screen never settles");
         }
+    }
+
+    /// The screen's pixels once it has stopped drawing. A test that only
+    /// waits calls [`Self::idle`]: a screenshot costs the compositor a
+    /// whole-output encode.
+    pub fn settled(&self, output: u64) -> Vec<u8> {
+        self.idle();
         self.png(output)
+    }
+
+    /// Waits until the screen has stopped drawing, then [`NEGATIVE_WINDOW`]
+    /// more: what every check that something did *not* happen (logind never
+    /// called, greetd never sent anything) waits first, so a call made late
+    /// by mistake still lands before the check reads.
+    pub fn quiet(&self) {
+        self.idle();
+        std::thread::sleep(NEGATIVE_WINDOW);
     }
 
     /// The screen's pixels once they are no longer `before`. Quiet is not
