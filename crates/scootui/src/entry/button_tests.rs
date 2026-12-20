@@ -37,9 +37,14 @@ const BACKDROP: Color = Color {
 };
 
 fn text() -> Text {
-    Text::new(FontArc::new(
-        FontVec::try_from_vec(testfont::build()).unwrap(),
-    ))
+    // The font's bytes are the same every time; building and parsing them
+    // once leaves each caller a fresh `Text` (its own glyph cache) for
+    // the cost of an `Arc` clone. Render helpers call this per frame.
+    static FONT: std::sync::OnceLock<FontArc> = std::sync::OnceLock::new();
+    Text::new(
+        FONT.get_or_init(|| FontArc::new(FontVec::try_from_vec(testfont::build()).unwrap()))
+            .clone(),
+    )
 }
 
 fn rgb(c: Color) -> [u8; 3] {
