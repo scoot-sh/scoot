@@ -45,16 +45,15 @@ under Unreleased.
    `.SRCINFO`, `Version` plus a `%changelog` entry in the five RPM specs;
    the debs read the workspace version at build time). If one is missing
    or wrong, run the script by hand on the PR branch.
-3. Tidy the changelog section if needed and let CI go green. `ci.yml`,
-   `packaging.yml` and `release.yml`'s lint job are dispatched on the PR
-   branch. If a dispatch failed, run it yourself on the PR's
-   `release-plz-…` branch (`gh workflow run ci.yml --ref <branch>`,
-   likewise `packaging.yml`, and `release.yml` with no `tag` for its lint
-   job). The distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`)
-   don't run on their own, because nothing publishes those packages yet;
-   run them the same way if you want to check the packaging.
+3. Tidy the changelog section if needed.
 4. Approve the PR's held `pull_request` runs ("Approve workflows to run"
-   on the PR). Until they finish green the PR cannot enter the merge queue.
+   on the PR). This is when CI first runs on the release PR: release-plz
+   dispatches nothing, because the branch moves on every push to main.
+   Until the runs finish green the PR cannot enter the merge queue. The
+   distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`) don't run
+   on their own, because nothing publishes those packages yet; to check
+   the packaging, run them on the PR's `release-plz-…` branch
+   (`gh workflow run deb.yml --ref <branch>`, likewise the others).
 5. Merge. release-plz pushes `vX.Y.Z` and dispatches the release workflow.
 
 ## Tag a release by hand
@@ -155,9 +154,8 @@ Either way the release runs once.
 > **Symptom:** the release PR exists but CI never ran on it.
 
 Its `pull_request` runs wait for "Approve workflows to run", because
-`GITHUB_TOKEN` opened it. The dispatched runs are the real checks. If the
-"Dispatch the release PR's checks" step failed, run them yourself as in
-step 3.
+`GITHUB_TOKEN` opened it, and release-plz dispatches none. Approve them as
+in step 4.
 
 > **Symptom:** every check is green and auto-merge is on, but the release
 > PR never enters the merge queue.

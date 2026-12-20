@@ -132,17 +132,16 @@ So `release-plz.yml` dispatches each next step itself:
   `scripts/sync-fuzz-locks` and `scripts/sync-packaging-versions` onto the
   PR's branch (both idempotent; the debs need no sync because
   `packaging/deb/deb-meta.py` reads the workspace version at build time),
-  then dispatches `ci.yml`, `packaging.yml` and `release.yml`'s lint job on
-  that branch. The distro packaging builds (`deb.yml`, `rpm.yml`,
-  `arch.yml`) are not dispatched: nothing publishes those packages yet, so
-  they run only by hand. A dispatched run's checks attach to the PR's head commit.
-- When a `pull_request` run of `ci.yml` exists for the same commit, the
-  PR's check list shows that one, not the dispatched one; the dispatched
-  results are then only on the commit's checks.
-- The PR's own `pull_request` runs are held until a maintainer approves
-  them, and the merge queue won't take the PR until they pass, even with
-  `ci-ok` green from the dispatched run. Approve them on the PR or with
+  and dispatches nothing. The branch moves on every push to main, and a
+  dispatched run never satisfied the merge queue anyway, so CI runs only
+  when you're ready to release.
+- The PR's own `pull_request` runs (`ci.yml`, `packaging.yml` and
+  `release.yml`'s lint job) are held until a maintainer approves them, and
+  the merge queue won't take the PR until they pass. Then the queue runs
+  CI once more before merging. Approve them on the PR or with
   `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`.
+- The distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`) run
+  only by hand: nothing publishes those packages yet.
 
 One repository setting lets `GITHUB_TOKEN` open the PR: Settings > Actions
 > General > Workflow permissions > "Allow GitHub Actions to create and
