@@ -276,3 +276,7 @@ recorded here.
   source**, not upstream knowledge.
 - A Nix build pins git dependencies by hash (`flake.nix`
   `cargoLock.outputHashes`). Update the hash with the rev.
+- The packaging page (`site/src/content/docs/reference/packaging.md`)
+  names each fork's rev and branch in its forks table and its
+  `.cargo/config.toml` example. Update both with the pin;
+  `scripts/check-repo-rules` fails until they agree.

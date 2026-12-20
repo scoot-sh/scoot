@@ -43,6 +43,11 @@
   would hide them.
 - Every git dependency is a scoot-sh fork with a rev, recorded in
   its dev/forks.md table row and keyed at that rev in flake.nix's outputHashes.
+  The packaging page's forks table row for it gives that rev in its
+  Pinned rev cell and names or links only the branch dev/forks.md links;
+  its .cargo/config.toml example has a source for it at that rev (the
+  label and the git and rev keys); and neither names a fork or rev that
+  no Cargo.toml pins.
 - Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
 - Every top-level dev/*.md and .claude/ file is linked from CLAUDE.md,
   dev/README.md, an agent or a skill. Agents and skills themselves are
@@ -220,6 +225,16 @@ FORK_ORG = "https://github.com/scoot-sh/"
 # the rest, which says `rev <hash>` for the pin.
 FORK_ROW = re.compile(r"^\|[^|]*\bscoot-sh/([\w.-]+)[^|]*\|(.*)$", re.MULTILINE)
 PINNED_REV = re.compile(r"\brev `([0-9a-f]{8,40})`")
+# The packaging page, which packagers read: the table under its forks
+# heading gives each pin as a bare `hash` in the second cell, and its
+# .cargo/config.toml example has a [source."git+<url>?rev=<rev>"] table
+# per fork, whose git and rev keys are what cargo matches on.
+PACKAGING_DOC = "site/src/content/docs/reference/packaging.md"
+PACKAGING_FORKS_HEADING = "## Forks: what is pinned and why"
+CODE_HASH = re.compile(r"`([0-9a-f]{8,40})`")
+FORK_BRANCH = re.compile(r"/tree/([\w./-]+?)\)|`(scoot/[\w./-]+)`")
+TOML_FENCE = re.compile(r"^```toml[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
+SOURCE_LABEL = re.compile(r"git\+(.+)\?rev=([0-9a-f]+)")
 
 # A job's line in ci.yml, two spaces deep.
 JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
@@ -814,9 +829,17 @@ def git_dependencies(table, name=None):
 
 
 def check_forks(root, paths):
-    recorded = {}
-    for repo, row in FORK_ROW.findall(read_text(root, "dev/forks.md") or ""):
-        recorded.setdefault(repo, []).extend(PINNED_REV.findall(row))
+    recorded, branches = {}, {}
+    for m in FORK_ROW.finditer(read_text(root, "dev/forks.md") or ""):
+        recorded.setdefault(m[1], []).extend(PINNED_REV.findall(m[2]))
+        branches.setdefault(m[1], set()).update(fork_branches(m[0]))
+    packaging = read_text(root, PACKAGING_DOC) or ""
+    packaging_rows = {}
+    for m in FORK_ROW.finditer(packaging_forks_table(packaging)):
+        packaging_rows.setdefault(m[1], []).append(m[0])
+    sources, unparsed = packaging_sources(packaging)
+    yield from unparsed
+    pinned = set()
     flake = read_text(root, "flake.nix") or ""
     for path in paths:
         if path.rsplit("/", 1)[-1] != "Cargo.toml":
@@ -839,6 +862,77 @@ def check_forks(root, paths):
                 yield f"{where} is at rev {rev[:8]}, which the fork's table row in dev/forks.md does not record"
             if f'"git+{spec["git"]}?rev={rev}#{rev}"' not in flake:
                 yield f"{where} is at rev {rev[:8]}, which flake.nix's outputHashes has no key for"
+            repo = url.removeprefix(FORK_ORG)
+            pinned.add((spec["git"], rev))
+            yield from check_packaging_fork(where, spec["git"], repo, rev, sources, packaging_rows.get(repo, []), branches.get(repo, set()))
+    named = set()
+    for label, table in sources:
+        named.add((table.get("git"), table.get("rev")))
+        if m := SOURCE_LABEL.fullmatch(label):
+            named.add((m[1], m[2]))
+    for git, rev in sorted(named - pinned, key=str):
+        yield f"{PACKAGING_DOC}'s .cargo/config.toml example names {git} at rev {str(rev)[:8]}, which no Cargo.toml pins"
+    for repo in sorted(set(packaging_rows) - {git.removesuffix(".git").removeprefix(FORK_ORG) for git, _ in pinned}):
+        yield f"{PACKAGING_DOC}'s forks table has a row for scoot-sh/{repo}, which no Cargo.toml pins"
+
+
+def fork_branches(row):
+    """The branches a forks table row links or names."""
+    return {link or name for link, name in FORK_BRANCH.findall(row)}
+
+
+def packaging_forks_table(packaging):
+    """The packaging page's section under its forks heading."""
+    start = packaging.find(f"\n{PACKAGING_FORKS_HEADING}\n")
+    if start < 0:
+        return ""
+    section = packaging[start + len(PACKAGING_FORKS_HEADING) + 2:]
+    end = re.search(r"^## ", section, re.MULTILINE)
+    return section[:end.start()] if end else section
+
+
+def packaging_sources(packaging):
+    """(label, table) for each git source in the packaging page's TOML
+    examples, and a problem for each example that does not parse."""
+    sources, problems = [], []
+    for fence in TOML_FENCE.findall(packaging):
+        try:
+            example = tomllib.loads(fence)
+        except tomllib.TOMLDecodeError as err:
+            problems.append(f"{PACKAGING_DOC}: a toml example is not valid TOML ({err})")
+            continue
+        source = example.get("source")
+        for label, table in (source.items() if isinstance(source, dict) else ()):
+            if isinstance(table, dict) and (label.startswith("git+") or "git" in table):
+                sources.append((label, table))
+    return sources, problems
+
+
+def check_packaging_fork(where, git, repo, rev, sources, rows, branches):
+    """The packaging page agrees with one pinned fork."""
+    example = f"{PACKAGING_DOC}'s .cargo/config.toml example"
+    tables = [table for label, table in sources if label == f"git+{git}?rev={rev}"]
+    if not tables:
+        yield f"{where} is at rev {rev[:8]}, which {example} has no source for"
+    for table in tables:
+        if table.get("git") != git:
+            yield f"{where}: {example}'s source for it says git = {table.get('git')!r}, not {git!r}"
+        if table.get("rev") != rev:
+            yield f"{where} is at rev {rev[:8]}, but {example}'s source for it says rev = {str(table.get('rev'))[:8]!r}"
+        if not table.get("replace-with"):
+            yield f"{where}: {example}'s source for it has no replace-with"
+    if not rows:
+        yield f"{where}: {PACKAGING_DOC}'s forks table has no row for scoot-sh/{repo}"
+    for row in rows:
+        cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+        given = CODE_HASH.fullmatch(cells[1]) if len(cells) > 1 else None
+        if not (given and rev.startswith(given[1])):
+            yield f"{where} is at rev {rev[:8]}, which {PACKAGING_DOC}'s forks table row does not give in its Pinned rev cell"
+        named = fork_branches(cells[0])
+        if not named:
+            yield f"{where}: {PACKAGING_DOC}'s forks table row names no branch; link the one dev/forks.md links"
+        for branch in sorted(named - branches):
+            yield f"{where}: {PACKAGING_DOC}'s forks table row names or links branch {branch}, not the one dev/forks.md links"
 
 
 def check_ci_conditions(root):
