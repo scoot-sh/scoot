@@ -43,6 +43,9 @@
   would hide them.
 - Every git dependency is a scoot-sh fork with a rev, recorded in
   its dev/forks.md table row and keyed at that rev in flake.nix's outputHashes.
+  The packaging page names the same rev in its forks table row (on the
+  branch dev/forks.md links) and in its .cargo/config.toml example, and no
+  other rev of the fork.
 - Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
 - Every top-level dev/*.md and .claude/ file is linked from CLAUDE.md,
   dev/README.md, an agent or a skill. Agents and skills themselves are
@@ -220,6 +223,13 @@ FORK_ORG = "https://github.com/scoot-sh/"
 # the rest, which says `rev <hash>` for the pin.
 FORK_ROW = re.compile(r"^\|[^|]*\bscoot-sh/([\w.-]+)[^|]*\|(.*)$", re.MULTILINE)
 PINNED_REV = re.compile(r"\brev `([0-9a-f]{8,40})`")
+# The packaging page, which packagers read: its forks table row gives the
+# pin as a bare `hash`, and its .cargo/config.toml example names each
+# fork's source by full rev.
+PACKAGING_DOC = "site/src/content/docs/reference/packaging.md"
+CODE_HASH = re.compile(r"`([0-9a-f]{8,40})`")
+FORK_BRANCH = re.compile(r"/tree/([\w./-]+?)\)|`(scoot/[\w./-]+)`")
+SOURCE_REV = re.compile(r"github\.com/scoot-sh/([\w.-]+)\?rev=([0-9a-f]+)")
 
 # A job's line in ci.yml, two spaces deep.
 JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
@@ -814,9 +824,15 @@ def git_dependencies(table, name=None):
 
 
 def check_forks(root, paths):
-    recorded = {}
-    for repo, row in FORK_ROW.findall(read_text(root, "dev/forks.md") or ""):
-        recorded.setdefault(repo, []).extend(PINNED_REV.findall(row))
+    recorded, branches = {}, {}
+    for m in FORK_ROW.finditer(read_text(root, "dev/forks.md") or ""):
+        recorded.setdefault(m[1], []).extend(PINNED_REV.findall(m[2]))
+        branches.setdefault(m[1], set()).update(fork_branches(m[0]))
+    packaging = read_text(root, PACKAGING_DOC) or ""
+    packaging_rows = {}
+    for m in FORK_ROW.finditer(packaging):
+        packaging_rows.setdefault(m[1], []).append(m[0])
+    pinned = set()
     flake = read_text(root, "flake.nix") or ""
     for path in paths:
         if path.rsplit("/", 1)[-1] != "Cargo.toml":
@@ -839,6 +855,31 @@ def check_forks(root, paths):
                 yield f"{where} is at rev {rev[:8]}, which the fork's table row in dev/forks.md does not record"
             if f'"git+{spec["git"]}?rev={rev}#{rev}"' not in flake:
                 yield f"{where} is at rev {rev[:8]}, which flake.nix's outputHashes has no key for"
+            repo = url.removeprefix(FORK_ORG)
+            pinned.add((repo, rev))
+            yield from check_packaging_fork(where, spec["git"], repo, rev, packaging, packaging_rows.get(repo, []), branches.get(repo, set()))
+    for repo, rev in sorted(set(SOURCE_REV.findall(packaging)) - pinned):
+        yield f"{PACKAGING_DOC} names scoot-sh/{repo} at rev {rev[:8]}, which no Cargo.toml pins"
+    for repo in sorted(set(packaging_rows) - {repo for repo, _ in pinned}):
+        yield f"{PACKAGING_DOC}'s forks table has a row for scoot-sh/{repo}, which no Cargo.toml pins"
+
+
+def fork_branches(row):
+    """The branches a forks table row links or names."""
+    return {link or name for link, name in FORK_BRANCH.findall(row)}
+
+
+def check_packaging_fork(where, git, repo, rev, packaging, rows, branches):
+    """The packaging page agrees with one pinned fork."""
+    if f'[source."git+{git}?rev={rev}"]' not in packaging:
+        yield f"{where} is at rev {rev[:8]}, which {PACKAGING_DOC}'s .cargo/config.toml example has no source for"
+    if not rows:
+        yield f"{where}: {PACKAGING_DOC}'s forks table has no row for scoot-sh/{repo}"
+    for row in rows:
+        if not any(rev.startswith(h) for h in CODE_HASH.findall(row)):
+            yield f"{where} is at rev {rev[:8]}, which {PACKAGING_DOC}'s forks table row does not give"
+        for branch in sorted(fork_branches(row) - branches):
+            yield f"{where}: {PACKAGING_DOC}'s forks table row links branch {branch}, not the one dev/forks.md links"
 
 
 def check_ci_conditions(root):

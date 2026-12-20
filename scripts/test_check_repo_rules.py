@@ -890,6 +890,7 @@ SKIP_INSTRUCTIONS = tuple(
 
 SMITHAY_REV = "b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb"
 WAYLAND_REV = "70f81e005179463fb4d46ac68045a7f21eb5aff2"
+PACKAGING_DOC = "site/src/content/docs/reference/packaging.md"
 
 
 def fork_hash_key(repo, rev):
@@ -1079,7 +1080,9 @@ class CorePlatformIndependence(Case):
 
 class Forks(Case):
     """A git dependency is one of scoot-sh's forks, recorded in dev/forks.md
-    and keyed in flake.nix's outputHashes at the same rev."""
+    and keyed in flake.nix's outputHashes at the same rev. The packaging
+    page's forks table and .cargo/config.toml example name it at that rev,
+    on the branch dev/forks.md links."""
 
     def setUp(self):
         super().setUp()
@@ -1089,10 +1092,26 @@ class Forks(Case):
         self.flake = f'{{ inputs.nixpkgs.url = "github:NixOS/nixpkgs/{REV}"; outputHashes = {{\n' + fork_hash_key("smithay", SMITHAY_REV) + fork_hash_key("wayland-rs", WAYLAND_REV) + "}; }\n"
         self.repo.write("flake.nix", self.flake)
         self.repo.write("CLAUDE.md", "Forks: `dev/forks.md`.\n")
+        self.write_packaging()
 
     @staticmethod
     def fork_row(repo, rev):
         return f"| [`scoot-sh/{repo}`](https://github.com/scoot-sh/{repo}/tree/scoot/x) | upstream | `0ff00983` | `Cargo.toml` rev `{rev}` | a leak |\n"
+
+    @staticmethod
+    def packaging_row(repo, rev, branch="scoot/x"):
+        return f"| [scoot-sh/{repo}](https://github.com/scoot-sh/{repo}/tree/{branch}) (`{branch}`, on upstream `0ff00983`) | `{rev}` | fixes |\n"
+
+    @staticmethod
+    def packaging_source(repo, rev):
+        return f'[source."git+https://github.com/scoot-sh/{repo}?rev={rev}"]\ngit = "https://github.com/scoot-sh/{repo}"\nrev = "{rev}"\nreplace-with = "vendored-sources"\n\n'
+
+    def write_packaging(self, rows=None, sources=None):
+        if rows is None:
+            rows = self.packaging_row("smithay", SMITHAY_REV[:8]) + self.packaging_row("wayland-rs", WAYLAND_REV[:8])
+        if sources is None:
+            sources = self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
+        self.repo.write(PACKAGING_DOC, f"# Packaging\n\n```toml\n{sources}```\n\n| Fork | Pinned rev | Why |\n|---|---|---|\n{rows}")
 
     def test_forks_that_agree_pass(self):
         self.assert_passes()
@@ -1129,6 +1148,57 @@ class Forks(Case):
     def test_a_rev_missing_from_the_flake_output_hashes_fails(self):
         self.repo.write("flake.nix", self.flake.replace(f"?rev={SMITHAY_REV}#{SMITHAY_REV}", f"?rev={OTHER}#{OTHER}"))
         self.assert_fails("crates/scoot/Cargo.toml", "`smithay`", "outputHashes")
+
+    def test_a_full_rev_in_the_packaging_row_passes(self):
+        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV) + self.packaging_row("wayland-rs", WAYLAND_REV))
+        self.assert_passes()
+
+    def test_a_stale_rev_in_a_packaging_row_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                good = self.packaging_row("smithay", SMITHAY_REV[:8]) + self.packaging_row("wayland-rs", WAYLAND_REV[:8])
+                self.write_packaging(rows=good.replace(f"`{rev[:8]}`", "`11111111`"))
+                self.assert_fails(name, PACKAGING_DOC, "forks table row does not give")
+
+    def test_a_missing_packaging_row_fails(self):
+        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]))
+        self.assert_fails("`wayland-backend`", "has no row for scoot-sh/wayland-rs")
+
+    def test_a_packaging_row_for_an_unpinned_fork_fails(self):
+        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]) + self.packaging_row("wayland-rs", WAYLAND_REV[:8]) + self.packaging_row("smithay-drm-extras", SMITHAY_REV[:8]))
+        self.assert_fails("row for scoot-sh/smithay-drm-extras, which no Cargo.toml pins")
+
+    def test_branch_agreement_matrix(self):
+        # Rows: the link's branch and the named branch, each matching
+        # dev/forks.md's link or not. Only both matching passes.
+        for link_ok in (True, False):
+            for name_ok in (True, False):
+                with self.subTest(link_ok=link_ok, name_ok=name_ok):
+                    link = "scoot/x" if link_ok else "scoot/old"
+                    name = "scoot/x" if name_ok else "scoot/older"
+                    row = f"| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/{link}) (`{name}`, on 0.3.17) | `{WAYLAND_REV[:8]}` | caps |\n"
+                    self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]) + row)
+                    if link_ok and name_ok:
+                        self.assert_passes()
+                    else:
+                        result = self.assert_fails("`wayland-backend`", "not the one dev/forks.md links")
+                        if not link_ok:
+                            self.assertIn("scoot/old,", result.stdout)
+                        if not name_ok:
+                            self.assertIn("scoot/older,", result.stdout)
+
+    def test_a_stale_config_source_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                good = self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
+                self.write_packaging(sources=good.replace(rev, OTHER))
+                self.assert_fails(name, "has no source for", f"scoot-sh/{repo} at rev {OTHER[:8]}, which no Cargo.toml pins")
+
+    def test_a_leftover_config_source_beside_the_pinned_one_fails(self):
+        sources = self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV) + self.packaging_source("wayland-rs", OTHER)
+        self.write_packaging(sources=sources)
+        result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
+        self.assertNotIn("has no source for", result.stdout)
 
 
 class ConditionalCiJobs(Case):
