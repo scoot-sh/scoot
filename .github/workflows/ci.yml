@@ -2616,12 +2616,19 @@ jobs:
       # would only buy a second multi-gigabyte cache line.
 
   scootbar-test:
-    name: scootbar tests (nextest)
+    name: scootbar tests (nextest, ${{ matrix.crate }})
     needs: changes
     # Fail open, as above.
     if: ${{ !cancelled() && needs.changes.outputs.scootbar != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Two legs on two runners, about even: scootbar's feature sets (and
+    # scoot-dbus), and scootui's (with scoot-rt and scoot-xdg). Each set is
+    # a rebuild of its crate, so one runner doing both was 11-15 min.
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [scootbar, scootui]
     env:
       CARGO_TERM_COLOR: always
 
@@ -2669,7 +2676,8 @@ jobs:
       # tests only (`--bin scootbar`): the integration tests need a
       # compositor, which this job does not build. `--all-features` is the
       # default build while every module is in `default`, and reuses it.
-      - name: cargo nextest and cargo test
+      - name: scootbar -- cargo nextest and cargo test
+        if: matrix.crate == 'scootbar'
         shell: nix develop --command bash -euo pipefail {0}
         env:
           # The bus tests start a private `dbus-daemon`; without this a
@@ -2694,30 +2702,48 @@ jobs:
             echo "--- $module alone"
             cargo nextest run -p scootbar --bin scootbar --no-default-features --features "$module" --no-fail-fast
           done
+          # The D-Bus client's, which moved out of scootbar (both runners,
+          # as above).
+          cargo nextest run -p scoot-dbus --no-fail-fast
+          scripts/ci-cargo-test -p scoot-dbus
+
+      # scootui's sets. In the scootbar leg on main this step only compiles
+      # them (`--no-run`) before that leg saves the shared line, so the
+      # saved `target/` holds scootui's feature builds too and a scootui
+      # leg does not rebuild them after every toolchain or Cargo.lock bump.
+      - name: scootui -- cargo nextest and cargo test
+        if: ${{ (success() && matrix.crate == 'scootui') || (!cancelled() && matrix.crate == 'scootbar' && github.ref == 'refs/heads/main' && github.event_name != 'schedule') }}
+        shell: nix develop --command bash -euo pipefail {0}
+        env:
+          COMPILE_ONLY: ${{ matrix.crate == 'scootbar' }}
+        run: |
+          if [ "$COMPILE_ONLY" = true ]; then run=(--no-run); else run=(--no-fail-fast); fi
           # The extracted crates' own unit tests: the drawing half moved
           # here (plus the on-demand surfaces' own integration tests, in
           # the scootbar-integration job, against real compositors), so its
           # tests move with it (default, smallest and each feature alone,
-          # mirroring the clippy matrix above); and the
-          # D-Bus client's, which moved the same way (both runners, as
-          # above). The seat keyboard's headless test needs its harness
-          # too, so that pair runs as one leg. The freedesktop file readers
-          # (scoot-xdg) run here as scootui's leaf.
-          cargo nextest run -p scootui -p scoot-rt -p scoot-xdg --no-fail-fast
-          scripts/ci-cargo-test -p scootui -p scoot-rt -p scoot-xdg
-          cargo nextest run -p scootui --no-default-features --no-fail-fast
+          # mirroring the clippy matrix above). The seat keyboard's headless
+          # test needs its harness too, so that pair runs as one feature set.
+          # The freedesktop file readers (scoot-xdg) run here as scootui's
+          # leaf.
+          cargo nextest run -p scootui -p scoot-rt -p scoot-xdg "${run[@]}"
+          if [ "$COMPILE_ONLY" != true ]; then
+            scripts/ci-cargo-test -p scootui -p scoot-rt -p scoot-xdg
+          fi
+          cargo nextest run -p scootui --no-default-features "${run[@]}"
           for feature in $SCOOTUI_FEATURES; do
             echo "--- scootui $feature alone"
-            cargo nextest run -p scootui --no-default-features --features "$feature" --no-fail-fast
+            cargo nextest run -p scootui --no-default-features --features "$feature" "${run[@]}"
           done
           echo "--- scootui keyboard and its headless harness"
-          cargo nextest run -p scootui --no-default-features --features keyboard,test-support --no-fail-fast
-          cargo nextest run -p scoot-dbus --no-fail-fast
-          scripts/ci-cargo-test -p scoot-dbus
+          cargo nextest run -p scootui --no-default-features --features keyboard,test-support "${run[@]}"
 
       - name: Save the cargo cache
-        # Same condition as the Linux job's save; see the comment there.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
+        # Same condition as the Linux job's save; see the comment there. One
+        # leg saves, so the repo keeps one scootbar line: scootbar's, whose
+        # build is what the other scootbar jobs restore, plus the scootui
+        # sets the step above compiled for the scootui leg.
+        if: ${{ !cancelled() && matrix.crate == 'scootbar' && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
         uses: actions/cache/save@v6
         with:
           path: |
