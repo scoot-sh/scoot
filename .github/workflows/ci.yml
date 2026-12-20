@@ -2261,14 +2261,18 @@ jobs:
 
       # The tests find `scoot` beside `scootbg` in target/debug, built by the
       # step above from this same tree, and sway where the step above said.
+      # Every integration test file (`--test '*'`), not a list: a list left
+      # eleven files that need a compositor (rotation, transition, stop and
+      # more) skipping in the `scootbg` job, where no `scoot` is built, and
+      # never run here. The few that need no compositor run here too.
       - name: Integration tests, compositors required
         shell: nix develop --command bash -euo pipefail {0}
         env:
           SCOOTBG_REQUIRE_SCOOT: "1"
           SCOOTBG_REQUIRE_SWAY: "1"
         run: |
-          cargo nextest run -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed --no-fail-fast
-          scripts/ci-cargo-test -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed
+          cargo nextest run -p scootbg --test '*' --no-fail-fast
+          scripts/ci-cargo-test -p scootbg --test '*'
 
   # scoot-look, the look format (crates/scoot-look): parse, validate and
   # render `look.toml` with no Wayland, no fontconfig, no image decoder and
@@ -2884,6 +2888,10 @@ jobs:
           test -x "$dbus/bin/dbus-daemon"
           echo "$dbus/bin" >>"$GITHUB_PATH"
 
+      # Every integration test file (`--test '*'`), not a list: a list left
+      # twelve files that need a compositor (agent, exec, pointer, hermetic
+      # and more) skipping in `scootbar-test`, where no `scoot` is built,
+      # and never run here. The few that need no compositor run here too.
       - name: Integration tests, compositors required
         shell: nix develop --command bash -euo pipefail {0}
         env:
@@ -2891,8 +2899,8 @@ jobs:
           SCOOTBAR_REQUIRE_SWAY: "1"
           SCOOTBAR_REQUIRE_DBUS_DAEMON: "1"
         run: |
-          cargo nextest run -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test popup_teardown --test tooltip --test visibility --test workspaces --test look_picker --no-fail-fast
-          scripts/ci-cargo-test -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test popup_teardown --test tooltip --test visibility --test workspaces --test look_picker
+          cargo nextest run -p scootbar --test '*' --no-fail-fast
+          scripts/ci-cargo-test -p scootbar --test '*'
           # The PNG icon's end-to-end test is compiled only with its
           # feature, which the default build leaves out.
           cargo nextest run -p scootbar --features icon-image --test icons --no-fail-fast
@@ -2916,19 +2924,22 @@ jobs:
           cargo nextest run -p scootbar --no-default-features --features workspaces $TESTS --no-fail-fast
           scripts/ci-cargo-test -p scootbar --no-default-features --features workspaces $TESTS
 
-      # The on-demand surfaces' own tests: the layer lifecycle over a
-      # thousand create/destroy cycles and the full-screen toplevel, each
-      # against headless scoot and sway, with fds, RSS and the memfd names
-      # flat. `scoot` itself is not rebuilt here either: it sits beside
-      # the test binary from the build above.
-      - name: Integration tests, on-demand surfaces
+      # scootui's own integration tests, every file: the on-demand
+      # surfaces' (the layer lifecycle over a thousand create/destroy cycles
+      # and the full-screen toplevel, each against headless scoot and sway,
+      # with fds, RSS and the memfd names flat) and the seat keyboard's
+      # (layouts typed through a real scoot, and key repeat), which before
+      # ran only in `scootbar-test`, where no `scoot` is built. `scoot`
+      # itself is not rebuilt here either: it sits beside the test binary
+      # from the build above.
+      - name: Integration tests, scootui
         shell: nix develop --command bash -euo pipefail {0}
         env:
           SCOOTBAR_REQUIRE_SCOOT: "1"
           SCOOTBAR_REQUIRE_SWAY: "1"
         run: |
-          cargo nextest run -p scootui --features surfaces,test-support --test surfaces --no-fail-fast
-          scripts/ci-cargo-test -p scootui --features surfaces,test-support --test surfaces
+          cargo nextest run -p scootui --features surfaces,keyboard,test-support --test '*' --no-fail-fast
+          scripts/ci-cargo-test -p scootui --features surfaces,keyboard,test-support --test '*'
 
   # scootlaunch's desktop entry index (crates/scootlaunch/): the parser,
   # the Exec expander, ids and precedence, locale order, show/hide, the
