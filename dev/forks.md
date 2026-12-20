@@ -19,7 +19,7 @@ reason.
 | Fork | Upstream | Based on | Pinned in scoot | Why |
 | --- | --- | --- | --- | --- |
 | [`scoot-sh/smithay`](https://github.com/scoot-sh/smithay/tree/scoot/cursor-dmabuf-storage) | [Smithay/smithay](https://github.com/Smithay/smithay) | `0ff00983` (master, 2026-09-09) | `crates/scoot/Cargo.toml` rev `b65cbc5f` | a syncobj leak, XWayland selection and drag-and-drop bounds and correctness, a pixman edge bug, buffer scale without a new buffer, an XSETTINGS flush, cursor scanout from a compositor-owned dma-buf, a panic on seat loss, and a shared keymap file offset |
-| [`scoot-sh/wayland-rs`](https://github.com/scoot-sh/wayland-rs/tree/scoot/server-fd-queue-cap-adaptive) | [Smithay/wayland-rs](https://github.com/Smithay/wayland-rs) | `72f7fe0d` (wayland-backend 0.3.17, `v0.31.x`) | root `Cargo.toml` `[patch.crates-io]` rev `2e85192e` | one idle client could fill scoot's fd table with unclaimed received fds and shed every newcomer, `scoot msg` included; one client writing without pause could stop scoot serving every other client, input and timer |
+| [`scoot-sh/wayland-rs`](https://github.com/scoot-sh/wayland-rs/tree/scoot/bounded-dispatch) | [Smithay/wayland-rs](https://github.com/Smithay/wayland-rs) | `72f7fe0d` (wayland-backend 0.3.17, `v0.31.x`) | root `Cargo.toml` `[patch.crates-io]` rev `2e85192e` | one idle client could fill scoot's fd table with unclaimed received fds and shed every newcomer, `scoot msg` included; one client writing without pause could stop scoot serving every other client, input and timer |
 
 ## `scoot-sh/smithay`
 

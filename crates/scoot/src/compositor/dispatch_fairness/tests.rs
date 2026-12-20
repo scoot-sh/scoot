@@ -388,43 +388,92 @@ fn a_client_that_never_stops_writing_cannot_hold_back_other_clients_or_timers() 
     serve_beside(&mut fixture, &[Flood::Reads]);
 }
 
-/// A flooder is slowed, not dropped: once it stops, every sync it sent is
-/// answered, in order, and it is still connected.
+/// The most request bytes one dispatch may read from one client: the
+/// backend's input buffer (`DEFAULT_MAX_BUFFER_SIZE` in wayland-backend's
+/// `rs/mod.rs`), which a bounded pass fills at most once per client.
+const READ_PER_DISPATCH: usize = 4096;
+
+/// How many times the flooder fills its socket and lets scoot dispatch once.
+const FLOOD_ROUNDS: u32 = 64;
+
+/// How many dispatches in a row may answer nothing before the drain gives up
+/// (each one waits at most 1 ms for something to do).
+const STALL_LIMIT: u32 = 1000;
+
+/// A flooder is slowed, not dropped. It keeps its socket full; each
+/// dispatch reads at most one input buffer of its requests, so after `n`
+/// dispatches at most `n` buffers' worth of syncs is answered; and once it
+/// stops, every sync it sent is answered, in order, and it is still
+/// connected.
+///
+/// Counted, not timed, so load on the machine can't change the outcome: on
+/// the unbounded dispatch the first dispatch answers the whole socket, and
+/// the replies it can't flush pile up in the backend's buffer, round after
+/// round, until the 1 MiB cap disconnects the flooder.
 #[test]
-fn a_flooding_client_gets_every_reply_in_order_and_stays_connected() {
+fn a_flooding_client_is_read_once_per_dispatch_gets_every_reply_in_order_and_stays_connected() {
     let _done = watchdog(FLOOD_FOR * 4);
     let mut fixture = fixture();
     let (mut client, id) = connect(&mut fixture);
     client.set_nonblocking(true).expect("non-blocking");
     let mut replies = Replies::new();
     let mut buf = vec![0u8; 1 << 16];
-    let mut next = 2u32;
-    let until = Instant::now() + Duration::from_millis(300);
-    // One thread: write a burst, dispatch, read, as fast as the socket takes it.
-    while Instant::now() < until {
-        let bytes = syncs(next, 512);
-        let mut at = 0;
-        while at < bytes.len() {
-            match client.write(&bytes[at..]) {
+    let mut dispatches = 0usize;
+    let mut serve = |fixture: &mut Fixture, client: &mut UnixStream, replies: &mut Replies| {
+        dispatch(fixture);
+        dispatches += 1;
+        while let Ok(n) = client.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            replies.take(&buf[..n]);
+        }
+        let answered = replies.done() as usize;
+        assert!(
+            answered * 12 <= dispatches * READ_PER_DISPATCH,
+            "{dispatches} dispatches answered {answered} syncs: more than one \
+             {READ_PER_DISPATCH}-byte read of the flooder's socket per dispatch"
+        );
+    };
+    // One thread: fill the socket until the kernel refuses more, dispatch
+    // once, read every reply that came; again. Bursts are written whole,
+    // across rounds if need be, so the count of syncs sent is exact.
+    let mut burst = Vec::new();
+    let mut at = 0;
+    let mut sent = 0u32;
+    for _ in 0..FLOOD_ROUNDS {
+        loop {
+            if at == burst.len() {
+                burst = syncs(2 + sent, 512);
+                sent += 512;
+                at = 0;
+            }
+            match client.write(&burst[at..]) {
                 Ok(n) => at += n,
-                Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                    dispatch(&mut fixture);
-                    while let Ok(n) = client.read(&mut buf) {
-                        replies.take(&buf[..n]);
-                    }
-                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) => panic!("the flood's write failed: {e}"),
             }
         }
-        next += 512;
+        serve(&mut fixture, &mut client, &mut replies);
     }
-    let sent = next - 2;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while replies.done() < sent && Instant::now() < deadline {
-        dispatch(&mut fixture);
-        while let Ok(n) = client.read(&mut buf) {
-            replies.take(&buf[..n]);
+    while at < burst.len() {
+        match client.write(&burst[at..]) {
+            Ok(n) => at += n,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                serve(&mut fixture, &mut client, &mut replies);
+            }
+            Err(e) => panic!("the flood's write failed: {e}"),
         }
+    }
+    let mut stalled = 0;
+    while replies.done() < sent && stalled < STALL_LIMIT {
+        let before = replies.done();
+        serve(&mut fixture, &mut client, &mut replies);
+        stalled = if replies.done() == before {
+            stalled + 1
+        } else {
+            0
+        };
     }
     assert_eq!(replies.done(), sent, "every sync sent is answered");
     assert!(replies.in_order, "the flooder's replies came out of order");
