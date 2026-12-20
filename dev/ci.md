@@ -64,7 +64,25 @@ side so a run costs the longest job, not the sum:
   always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
   that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`
   reads them (`ScriptsReadByNoJobTest`) but the lab's vitest, which scans
-  `scripts/test_check_ci_filters.py`, so that file runs `lab` too. The check
+  `scripts/test_check_ci_filters.py`, so that file runs `lab` too.
+  A `Cargo.lock` change runs what an edit to the manifests of the crates
+  it reaches would: `scripts/ci-lock-packages` compares the lock's
+  `[[package]]` entries at the base and at the head, and lists every
+  workspace crate whose locked dependency closure (normal, build and dev
+  edges, every target and feature) holds a changed entry on either side.
+  Dependent crates are in that closure, so they are listed too. The change
+  also starts `nix-check` (the `nix-flake` output): the flake's crane
+  builds vendor every locked package. When the script can't tell, it fails
+  and `Cargo.lock` falls to the catch-all, which runs everything: the lock
+  doesn't parse, something outside the package entries changed (its
+  version, a `[patch]` table), a changed package is reached by no crate,
+  or no entry changed. Feature changes need no lockfile reading: features
+  live in the manifests, whose own arms run them. We chose this over
+  guppy's `determinator`: that crate is a library with no command in
+  nixpkgs (`cargo-guppy` has no determinator command), so it would mean
+  building our own binary and running `cargo metadata` with network
+  access at both commits in the `changes` job, while the lock already
+  holds every edge cargo resolved. The check
   keeps no job list of its own; it reads it from `ci.yml`:
   - A job's crates are the `-p` arguments of its cargo commands, plus
     their workspace dependencies (`cargo metadata`). Dev-dependencies

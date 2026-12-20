@@ -10,6 +10,7 @@ nothing.
 
 Run: python3 scripts/test_check_ci_filters.py [repo-root]
 """
+import importlib.machinery
 import importlib.util
 import re
 import shlex
@@ -170,6 +171,7 @@ CASES = {
     # (and the lab, whose vitest reads the filter's tests)
     "scripts/test_check_ci_filters.py": {"lab"},
     "scripts/check-ci-filters.py": set(),
+    "scripts/ci-lock-packages": set(),
     "scripts/rust_source.py": set(),
     "scripts/test_rust_source.py": set(),
     "scripts/check-repo-rules": set(),
@@ -877,6 +879,213 @@ class ScriptsReadByNoJobTest(unittest.TestCase):
                 self.assertEqual(set(hits), set(readers), hits)
                 for job in readers.values():
                     self.assertEqual(classify([path])[job], "true")
+def _load_lock_packages():
+    loader = importlib.machinery.SourceFileLoader(
+        "ci_lock_packages", str(Path(__file__).resolve().parent / "ci-lock-packages"))
+    spec = importlib.util.spec_from_loader("ci_lock_packages", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+lp = _load_lock_packages()
+REAL_LOCK = (ROOT / "Cargo.lock").read_text()
+CRATES = lp.members(ROOT)
+
+
+def lock(*packages, version=4):
+    """A Cargo.lock from (name, version, source or None, [dependency strings])."""
+    out = [f"version = {version}", ""]
+    for name, ver, source, deps in packages:
+        out += ["[[package]]", f'name = "{name}"', f'version = "{ver}"']
+        if source:
+            out += [f'source = "{source}"', 'checksum = "00"']
+        if deps:
+            out += ["dependencies = ["] + [f' "{d}",' for d in deps] + ["]"]
+        out.append("")
+    return "\n".join(out)
+
+
+REG = "registry+https://github.com/rust-lang/crates.io-index"
+# app -> lib -> leaf; other -> other-leaf; tool has a dev-dependency on app
+BASE_LOCK = [
+    ("app", "0.1.0", None, ["lib"]),
+    ("lib", "0.1.0", None, ["leaf"]),
+    ("other", "0.1.0", None, ["other-leaf"]),
+    ("tool", "0.1.0", None, ["app"]),
+    ("leaf", "1.0.0", REG, []),
+    ("other-leaf", "2.0.0", REG, []),
+]
+MEMBERS = {n: f"crates/{n}/Cargo.toml" for n in ("app", "lib", "other", "tool")}
+
+
+def changed(old, new):
+    return lp.affected(lock(*old), lock(*new), MEMBERS)
+
+
+def replace(packages, name, **kw):
+    out = []
+    for p in packages:
+        if p[0] == name:
+            fields = dict(zip(("name", "version", "source", "deps"), p), **kw)
+            p = (fields["name"], fields["version"], fields["source"], fields["deps"])
+        out.append(p)
+    return out
+
+
+class LockPackagesTest(unittest.TestCase):
+    """scripts/ci-lock-packages: which crates a Cargo.lock change reaches."""
+
+    def test_a_bumped_dependency_reaches_its_crates_and_their_dependents(self):
+        new = replace(BASE_LOCK, "leaf", version="1.0.1")
+        new = replace(new, "lib", deps=["leaf"])
+        self.assertEqual(changed(BASE_LOCK, new),
+                         sorted(MEMBERS[n] for n in ("app", "lib", "tool")))
+
+    def test_a_package_only_one_crate_reaches_runs_only_that_crate(self):
+        new = replace(BASE_LOCK, "other-leaf", version="2.0.1")
+        self.assertEqual(changed(BASE_LOCK, new), [MEMBERS["other"]])
+
+    def test_a_dropped_or_added_dependency_counts_on_either_side(self):
+        dropped = replace(BASE_LOCK, "other", deps=[])
+        dropped = [p for p in dropped if p[0] != "other-leaf"]
+        self.assertEqual(changed(BASE_LOCK, dropped), [MEMBERS["other"]])
+        self.assertEqual(changed(dropped, BASE_LOCK), [MEMBERS["other"]])
+
+    def test_a_second_version_is_told_apart_by_its_version(self):
+        two = BASE_LOCK + [("leaf", "2.0.0", REG, [])]
+        two = replace(two, "lib", deps=["leaf 1.0.0"])
+        two = replace(two, "other", deps=["other-leaf", "leaf 2.0.0"])
+        bumped = [p for p in two if p[:2] != ("leaf", "2.0.0")] + [("leaf", "2.0.1", REG, [])]
+        bumped = replace(bumped, "other", deps=["other-leaf", "leaf 2.0.1"])
+        self.assertEqual(changed(two, bumped), [MEMBERS["other"]])
+
+    def test_what_it_cannot_tell_runs_everything(self):
+        cases = {
+            "lock version": (lock(*BASE_LOCK), lock(*BASE_LOCK, version=3)),
+            "lock version beside a bump": (lock(*BASE_LOCK),
+                                           lock(*replace(BASE_LOCK, "other-leaf", version="2.0.1"), version=3)),
+            "a patch table beside a bump": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK, "other-leaf", version="2.0.1"))
+                                            + '\n[patch.unused]\nname = "x"\n'),
+            "parse": (lock(*BASE_LOCK), lock(*BASE_LOCK) + "\n[[package\n"),
+            "no entry changed": (lock(*BASE_LOCK), lock(*BASE_LOCK) + "\n"),
+            "reached by no crate": (lock(*BASE_LOCK), lock(*BASE_LOCK, ("stray", "1.0.0", REG, []))),
+            "unknown dependency": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK, "app", deps=["lib", "gone"]))),
+            "ambiguous dependency": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK + [("leaf", "1.1.0", REG, [])], "app", deps=["lib", "leaf"]))),
+            "sourceless non-member": (lock(*BASE_LOCK), lock(*replace(BASE_LOCK, "leaf", source=None))),
+            "a patch table": (lock(*BASE_LOCK), lock(*BASE_LOCK) + '\n[patch.unused]\nname = "x"\n'),
+        }
+        for what, (old, new) in cases.items():
+            with self.subTest(what):
+                with self.assertRaises(lp.Unsure):
+                    lp.affected(old, new, MEMBERS)
+
+    def test_its_crates_are_the_workspace_s(self):
+        dir_to_pkg = cf.workspace(ROOT)[0]
+        self.assertEqual(CRATES, {pkg: f"crates/{d}/Cargo.toml" for d, pkg in dir_to_pkg.items()})
+
+    def test_on_the_real_lock_every_change_reaches_each_crate_built_on_it(self):
+        # Independent of the script's own closure: each package changed alone
+        # must reach every crate that locks it directly, and every crate that
+        # depends on one of those (cargo metadata's workspace graph, dev
+        # dependencies included).
+        _, entries = lp.parse(REAL_LOCK)
+        _, normal, dev = cf.workspace(ROOT)
+        users = {}
+        for pkg in CRATES:
+            for dep in normal.get(pkg, set()) | dev.get(pkg, set()):
+                users.setdefault(dep, set()).add(pkg)
+        graph = lp.edges(entries)
+        for key in entries:
+            direct = {k[0] for k in entries if k[2] is None and k[0] in CRATES and key in graph[k]}
+            if key[2] is None:
+                direct.add(key[0])
+            expect, todo = set(direct), list(direct)
+            while todo:
+                for user in users.get(todo.pop(), ()):
+                    if user not in expect:
+                        expect.add(user)
+                        todo.append(user)
+            # This entry alone changes: it gains a field.
+            new = REAL_LOCK.replace(
+                f'name = "{key[0]}"\nversion = "{key[1]}"\n',
+                f'name = "{key[0]}"\nversion = "{key[1]}"\nchanged = "x"\n', 1)
+            with self.subTest(package=key[:2]):
+                hit = lp.affected(REAL_LOCK, new, CRATES)
+                got = {name for name, m in CRATES.items() if m in hit}
+                self.assertLessEqual(expect, got)
+
+
+class ClassifyStepTest(unittest.TestCase):
+    """The whole classify step, as CI runs it, in a scratch repository whose
+    second commit is the change: what the case block alone does not see."""
+
+    @staticmethod
+    def run_step(edit):
+        body = jobs()["changes"]
+        script = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n(.*?)(?=^      - )",
+                           body).group(1)
+        script = "\n".join(line[10:] for line in script.splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                            cwd=tmp, check=True, capture_output=True)
+            git("init", "-q")
+            for rel in ["Cargo.toml", "Cargo.lock", "scripts/ci-lock-packages",
+                        *(m for m in CRATES.values())]:
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text((ROOT / rel).read_text())
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            edit(tmp)
+            git("commit", "-q", "-am", "change")
+            out = tmp / "out"
+            out.write_text("")
+            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+                   "EVENT": "pull_request", "MQ_BASE": "", "GITHUB_OUTPUT": str(out)}
+            subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
+
+    def test_a_lock_change_runs_its_crates_jobs_and_the_flake_check(self):
+        # A registry package only scootlaunch reaches (nothing builds on
+        # scootlaunch).
+        _, entries = lp.parse(REAL_LOCK)
+        lone = None
+        for key in sorted(entries):
+            if key[2] and key[2].startswith("registry+"):
+                try:
+                    hit = lp.affected(REAL_LOCK, self.bumped_text(key), CRATES)
+                except lp.Unsure:
+                    continue
+                if hit == [CRATES["scootlaunch"]]:
+                    lone = key
+                    break
+        self.assertIsNotNone(lone, "no registry package reaches scootlaunch alone")
+        got = self.run_step(lambda tmp: (tmp / "Cargo.lock").write_text(self.bumped_text(lone)))
+        want = {v for v, value in classify([CRATES["scootlaunch"]]).items() if value == "true"}
+        self.assertEqual(got, want | {"nix_flake"})
+        self.assertNotIn("scoot", got)
+
+    @staticmethod
+    def bumped_text(key):
+        """The real lock with one package's checksum changed."""
+        m = re.search(rf'(?m)^name = "{re.escape(key[0])}"\nversion = "{re.escape(key[1])}"\nsource = .*\nchecksum = "',
+                      REAL_LOCK)
+        flip = "1" if REAL_LOCK[m.end()] == "0" else "0"
+        return REAL_LOCK[:m.end()] + flip + REAL_LOCK[m.end() + 1:]
+
+    def test_the_flake_check_runs_on_the_lock_s_output(self):
+        self.assertIn("needs.changes.outputs.nix-flake != 'false'", cf.job_if(jobs()["nix-check"]))
+
+    def test_a_lock_it_cannot_read_runs_everything(self):
+        for what, edit in {
+            "parse": lambda tmp: (tmp / "Cargo.lock").write_text(REAL_LOCK + "\n[[package\n"),
+            "lock version": lambda tmp: (tmp / "Cargo.lock").write_text(REAL_LOCK.replace("version = 4", "version = 3", 1)),
+        }.items():
+            with self.subTest(what):
+                # everything (scoot_goldens is lowered beside scoot)
+                self.assertEqual(self.run_step(edit), set(JOBS) - {"scoot_goldens"})
 
 
 class CoverAndSubsetTest(unittest.TestCase):
