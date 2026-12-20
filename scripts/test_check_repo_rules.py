@@ -891,6 +891,7 @@ SKIP_INSTRUCTIONS = tuple(
 SMITHAY_REV = "b65cbc5f6b1279e4f03aab950d7ee2a817f4ddfb"
 WAYLAND_REV = "70f81e005179463fb4d46ac68045a7f21eb5aff2"
 PACKAGING_DOC = "site/src/content/docs/reference/packaging.md"
+PACKAGING_FORKS_HEADING = "## Forks: what is pinned and why"
 
 
 def fork_hash_key(repo, rev):
@@ -1095,23 +1096,32 @@ class Forks(Case):
         self.write_packaging()
 
     @staticmethod
-    def fork_row(repo, rev):
-        return f"| [`scoot-sh/{repo}`](https://github.com/scoot-sh/{repo}/tree/scoot/x) | upstream | `0ff00983` | `Cargo.toml` rev `{rev}` | a leak |\n"
+    def fork_row(repo, rev, branch=None):
+        branch = branch or f"scoot/{repo}-fix"
+        return f"| [`scoot-sh/{repo}`](https://github.com/scoot-sh/{repo}/tree/{branch}) | upstream | `0ff00983` | `Cargo.toml` rev `{rev}` | a leak |\n"
 
     @staticmethod
-    def packaging_row(repo, rev, branch="scoot/x"):
-        return f"| [scoot-sh/{repo}](https://github.com/scoot-sh/{repo}/tree/{branch}) (`{branch}`, on upstream `0ff00983`) | `{rev}` | fixes |\n"
+    def packaging_row(repo, rev, branch=None, why="fixes"):
+        branch = branch or f"scoot/{repo}-fix"
+        return f"| [scoot-sh/{repo}](https://github.com/scoot-sh/{repo}/tree/{branch}) (`{branch}`, on upstream `0ff00983`) | `{rev}` | {why} |\n"
+
+    def packaging_rows(self, **changed):
+        rows = {"smithay": self.packaging_row("smithay", SMITHAY_REV[:8]), "wayland-rs": self.packaging_row("wayland-rs", WAYLAND_REV[:8])}
+        rows.update(changed)
+        return "".join(rows.values())
 
     @staticmethod
-    def packaging_source(repo, rev):
-        return f'[source."git+https://github.com/scoot-sh/{repo}?rev={rev}"]\ngit = "https://github.com/scoot-sh/{repo}"\nrev = "{rev}"\nreplace-with = "vendored-sources"\n\n'
+    def packaging_source(repo, rev, git=None, rev_key=None):
+        git = git or f"https://github.com/scoot-sh/{repo}"
+        return f'[source."git+https://github.com/scoot-sh/{repo}?rev={rev}"]\ngit = "{git}"\nrev = "{rev_key or rev}"\nreplace-with = "vendored-sources"\n\n'
 
-    def write_packaging(self, rows=None, sources=None):
-        if rows is None:
-            rows = self.packaging_row("smithay", SMITHAY_REV[:8]) + self.packaging_row("wayland-rs", WAYLAND_REV[:8])
-        if sources is None:
-            sources = self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
-        self.repo.write(PACKAGING_DOC, f"# Packaging\n\n```toml\n{sources}```\n\n| Fork | Pinned rev | Why |\n|---|---|---|\n{rows}")
+    def packaging_sources(self):
+        return self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
+
+    def write_packaging(self, rows=None, sources=None, after=""):
+        rows = self.packaging_rows() if rows is None else rows
+        sources = self.packaging_sources() if sources is None else sources
+        self.repo.write(PACKAGING_DOC, f"# Packaging\n\n```toml\n{sources}```\n\n{PACKAGING_FORKS_HEADING}\n\n| Fork | Pinned rev | Why |\n|---|---|---|\n{rows}{after}")
 
     def test_forks_that_agree_pass(self):
         self.assert_passes()
@@ -1156,47 +1166,96 @@ class Forks(Case):
     def test_a_stale_rev_in_a_packaging_row_fails(self):
         for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
             with self.subTest(repo=repo):
-                good = self.packaging_row("smithay", SMITHAY_REV[:8]) + self.packaging_row("wayland-rs", WAYLAND_REV[:8])
-                self.write_packaging(rows=good.replace(f"`{rev[:8]}`", "`11111111`"))
-                self.assert_fails(name, PACKAGING_DOC, "forks table row does not give")
+                self.write_packaging(rows=self.packaging_rows(**{repo: self.packaging_row(repo, "11111111")}))
+                self.assert_fails(name, PACKAGING_DOC, "does not give in its Pinned rev cell")
+
+    def test_a_packaging_row_rev_that_differs_after_eight_characters_fails(self):
+        self.write_packaging(rows=self.packaging_rows(smithay=self.packaging_row("smithay", SMITHAY_REV[:8] + "0" * 32)))
+        self.assert_fails("`smithay`", "does not give in its Pinned rev cell")
+
+    def test_the_pinned_rev_outside_the_pinned_rev_cell_does_not_count(self):
+        row = self.packaging_row("wayland-rs", "11111111", why=f"moving to `{WAYLAND_REV[:8]}`")
+        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
+        self.assert_fails("`wayland-backend`", "does not give in its Pinned rev cell")
 
     def test_a_missing_packaging_row_fails(self):
         self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]))
         self.assert_fails("`wayland-backend`", "has no row for scoot-sh/wayland-rs")
 
     def test_a_packaging_row_for_an_unpinned_fork_fails(self):
-        self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]) + self.packaging_row("wayland-rs", WAYLAND_REV[:8]) + self.packaging_row("smithay-drm-extras", SMITHAY_REV[:8]))
+        self.write_packaging(rows=self.packaging_rows() + self.packaging_row("smithay-drm-extras", SMITHAY_REV[:8]))
         self.assert_fails("row for scoot-sh/smithay-drm-extras, which no Cargo.toml pins")
 
+    def test_a_scoot_sh_row_in_another_table_passes(self):
+        other = "\n## Building\n\n| Repo | What |\n|---|---|\n| [scoot-sh/scoot](https://github.com/scoot-sh/scoot) | the compositor |\n"
+        self.write_packaging(after=other)
+        self.assert_passes()
+
+    def test_a_page_with_no_forks_heading_fails(self):
+        self.write_packaging()
+        self.repo.write(PACKAGING_DOC, self.repo.read(PACKAGING_DOC).replace(PACKAGING_FORKS_HEADING, "## Forks"))
+        self.assert_fails("has no row for scoot-sh/smithay", "has no row for scoot-sh/wayland-rs")
+
     def test_branch_agreement_matrix(self):
-        # Rows: the link's branch and the named branch, each matching
-        # dev/forks.md's link or not. Only both matching passes.
+        # The link's branch and the named branch, each this fork's
+        # dev/forks.md branch or not. Only both matching passes.
+        good = "scoot/wayland-rs-fix"
         for link_ok in (True, False):
             for name_ok in (True, False):
                 with self.subTest(link_ok=link_ok, name_ok=name_ok):
-                    link = "scoot/x" if link_ok else "scoot/old"
-                    name = "scoot/x" if name_ok else "scoot/older"
+                    link = good if link_ok else "scoot/old"
+                    name = good if name_ok else "scoot/older"
                     row = f"| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/{link}) (`{name}`, on 0.3.17) | `{WAYLAND_REV[:8]}` | caps |\n"
-                    self.write_packaging(rows=self.packaging_row("smithay", SMITHAY_REV[:8]) + row)
+                    self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
                     if link_ok and name_ok:
                         self.assert_passes()
                     else:
-                        result = self.assert_fails("`wayland-backend`", "not the one dev/forks.md links")
+                        result = self.assert_fails("`wayland-backend`", "names or links branch")
                         if not link_ok:
                             self.assertIn("scoot/old,", result.stdout)
                         if not name_ok:
                             self.assertIn("scoot/older,", result.stdout)
 
+    def test_another_forks_branch_in_a_row_fails(self):
+        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": self.packaging_row("wayland-rs", WAYLAND_REV[:8], branch="scoot/smithay-fix")}))
+        self.assert_fails("`wayland-backend`", "names or links branch scoot/smithay-fix")
+
+    def test_a_row_naming_no_branch_fails(self):
+        row = f"| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs) (on 0.3.17) | `{WAYLAND_REV[:8]}` | caps |\n"
+        self.write_packaging(rows=self.packaging_rows(**{"wayland-rs": row}))
+        self.assert_fails("`wayland-backend`", "names no branch")
+
     def test_a_stale_config_source_fails(self):
         for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
             with self.subTest(repo=repo):
-                good = self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV)
-                self.write_packaging(sources=good.replace(rev, OTHER))
+                self.write_packaging(sources=self.packaging_sources().replace(rev, OTHER))
                 self.assert_fails(name, "has no source for", f"scoot-sh/{repo} at rev {OTHER[:8]}, which no Cargo.toml pins")
 
+    def test_a_stale_rev_key_under_the_right_label_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                other = self.packaging_source("wayland-rs" if repo == "smithay" else "smithay", WAYLAND_REV if repo == "smithay" else SMITHAY_REV)
+                self.write_packaging(sources=self.packaging_source(repo, rev, rev_key=OTHER) + other)
+                result = self.assert_fails(name, f"says rev = '{OTHER[:8]}'", f"at rev {OTHER[:8]}, which no Cargo.toml pins")
+                self.assertNotIn("has no source for", result.stdout)
+
+    def test_a_wrong_git_key_under_the_right_label_fails(self):
+        for repo, name, rev in (("smithay", "`smithay`", SMITHAY_REV), ("wayland-rs", "`wayland-backend`", WAYLAND_REV)):
+            with self.subTest(repo=repo):
+                other = self.packaging_source("wayland-rs" if repo == "smithay" else "smithay", WAYLAND_REV if repo == "smithay" else SMITHAY_REV)
+                self.write_packaging(sources=self.packaging_source(repo, rev, git=f"https://github.com/Smithay/{repo}") + other)
+                self.assert_fails(name, f"says git = 'https://github.com/Smithay/{repo}'")
+
+    def test_a_source_with_no_replace_with_fails(self):
+        self.write_packaging(sources=self.packaging_sources().replace('replace-with = "vendored-sources"\n', "", 1))
+        self.assert_fails("`smithay`", "has no replace-with")
+
+    def test_an_unparsable_config_example_fails(self):
+        self.write_packaging(sources=self.packaging_sources() + "[source\n")
+        self.assert_fails("not valid TOML")
+
     def test_a_leftover_config_source_beside_the_pinned_one_fails(self):
-        sources = self.packaging_source("smithay", SMITHAY_REV) + self.packaging_source("wayland-rs", WAYLAND_REV) + self.packaging_source("wayland-rs", OTHER)
-        self.write_packaging(sources=sources)
+        self.write_packaging(sources=self.packaging_sources() + self.packaging_source("wayland-rs", OTHER))
         result = self.assert_fails(f"scoot-sh/wayland-rs at rev {OTHER[:8]}, which no Cargo.toml pins")
         self.assertNotIn("has no source for", result.stdout)
 
