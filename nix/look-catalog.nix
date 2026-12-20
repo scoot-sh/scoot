@@ -617,5 +617,8 @@ in
     mkEntries
     mkCatalog
     catalogDir
+    # For nix/scootgreet-tests.nix, which pins the login screen's
+    # font-file rule (nix/modules/scootgreet-nixos.nix) to this one.
+    mkFontFile
     ;
 }

@@ -1,5 +1,6 @@
 {
   config,
+  options,
   lib,
   pkgs,
   modulesPath,
@@ -136,6 +137,41 @@ let
         ''
           dwebp ${lib.escapeShellArg "${image}"} -o "$out"
         '';
+  # The login screen's picture under scootgreet (ReGreet's is
+  # `greeterBackdrop` above, unchanged): scootgreet decodes only PNG and
+  # JPEG, so a WebP or GIF, both of which the session's scootbg shows, is
+  # converted to PNG at build time, an animated one to its first frame.
+  # Anything else passes through. So does a string outside the store,
+  # which a build cannot read: the assertion on `greeter.background`
+  # refuses one that would need converting.
+  screenConverts =
+    image:
+    let
+      name = lib.toLower (toString image);
+    in
+    image != null && (lib.hasSuffix ".webp" name || lib.hasSuffix ".gif" name);
+  screenReadable =
+    image: builtins.isPath image || lib.hasPrefix "${builtins.storeDir}/" (toString image);
+  screenDecodable =
+    image:
+    if !(screenConverts image) || !(screenReadable image) then
+      image
+    else
+      pkgs.runCommand
+        "scootgreet-backdrop-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
+        { nativeBuildInputs = [ pkgs.libwebp ]; }
+        ''
+          src=${lib.escapeShellArg "${image}"}
+          ${lib.optionalString (lib.hasSuffix ".gif" (lib.toLower (toString image))) ''
+            gif2webp -quiet "$src" -o from-gif.webp
+            src=from-gif.webp
+          ''}
+          # dwebp refuses an animated WebP: then its first frame.
+          if ! dwebp -quiet "$src" -o "$out"; then
+            webpmux -get frame 1 "$src" -o first-frame.webp
+            dwebp -quiet first-frame.webp -o "$out"
+          fi
+        '';
   greeterImage =
     if greeterRegistry != null then
       (if greeterRegistry.wallpaper == null then null else greeterRegistry.wallpaper.image)
@@ -191,6 +227,18 @@ let
       in
       if hit == null then null else leafOf hit;
 
+  # The session entry's `Exec=` line (`sessionPackage` below), also
+  # what scootgreet's text login and its `fallback-session` start
+  # (`greeter.daemon = "scootgreet"`).
+  sessionExec =
+    if cfg.session.command == null then
+      (lib.optionalString (
+        cfg.desktop.auth.enable && cfg.desktop.auth.package != null
+      ) "${lib.getExe' pkgs.coreutils "env"} SCOOT_POLKIT_AGENT=${agentCommand} ")
+      + "${cfg.package}/bin/scoot-session"
+    else
+      cfg.session.command;
+
   # The login-screen entry. Built as a package exposing
   # `share/wayland-sessions/scoot.desktop` with `providedSessions`,
   # which is the shape `services.displayManager.sessionPackages`
@@ -231,15 +279,7 @@ let
       [Desktop Entry]
       Name=scoot
       Comment=scoot scrolling-tiling Wayland compositor
-      Exec=${
-        if cfg.session.command == null then
-          (lib.optionalString (
-            cfg.desktop.auth.enable && cfg.desktop.auth.package != null
-          ) "${lib.getExe' pkgs.coreutils "env"} SCOOT_POLKIT_AGENT=${agentCommand} ")
-          + "${cfg.package}/bin/scoot-session"
-        else
-          cfg.session.command
-      }
+      Exec=${sessionExec}
       Type=Application
       DesktopNames=scoot
     '').overrideAttrs
@@ -340,6 +380,7 @@ in
   imports = [
     "${modulesPath}/services/display-managers/regreet.nix"
     ./scootnotify-nixos.nix
+    ./scootgreet-nixos.nix
     (lib.mkAliasOptionModule
       [ "programs" "scoot" "desktop" "greeter" ]
       [ "programs" "scoot" "greeter" ]
@@ -1428,6 +1469,27 @@ in
         '';
       };
 
+      # Which login screen `enable` runs. ReGreet stays the default;
+      # scootgreet is opt-in until it is the default on purpose. The
+      # look and the backdrop below reach either (scootgreet's through
+      # `programs.scootgreet`); `softwareRendering` is ReGreet's alone.
+      daemon = lib.mkOption {
+        type = lib.types.enum [
+          "regreet"
+          "scootgreet"
+        ];
+        default = "regreet";
+        example = "scootgreet";
+        description = ''
+          The login screen `greeter.enable` runs. `"regreet"` (the
+          default): ReGreet under cage. `"scootgreet"`: scootgreet's
+          login screen under cage, which needs no GPU, with greetd's text
+          login whenever it fails (`programs.scootgreet`, whose
+          `settings` stay yours). See
+          <https://www.scoot.sh/desktop/login/#the-greeter>.
+        '';
+      };
+
       # ReGreet's backdrop, when the admin wants it to match the session.
       # Null (the default) leaves ReGreet's background alone -- which is
       # also what to do under Stylix with its regreet target enabled:
@@ -1443,10 +1505,17 @@ in
         default = null;
         example = "/home/alice/Pictures/hills.jpg";
         description = ''
-          Background image for the ReGreet login screen
-          (`background.path` in its config). Null leaves it alone (and
-          is required under Stylix with its regreet target, which sets
-          the background from `stylix.image` itself).
+          Background image for the login screen: ReGreet's
+          `background.path`, or scootgreet's `wallpaper.image` with
+          `greeter.daemon = "scootgreet"` (a WebP or GIF is converted to
+          a PNG at build time for scootgreet, which decodes PNG and JPEG;
+          an animated one gives its first frame). Under scootgreet, a
+          WebP or GIF must be a path (copied to the store) or a store
+          path: a string naming a file elsewhere cannot be read when the
+          system is built, and is refused; a PNG or JPEG string is passed
+          as it is. Null leaves the
+          look's (and is required under Stylix with its regreet target,
+          which sets the background from `stylix.image` itself).
         '';
       };
 
@@ -2917,6 +2986,22 @@ in
           '';
         }
         {
+          # scootgreet's text login runs the session command itself,
+          # with no shell to find a bare name on a PATH: it must start
+          # with an absolute path (the default launcher entry does).
+          assertion =
+            cfg.greeter.daemon != "scootgreet"
+            || cfg.package == null
+            || lib.hasPrefix "/" sessionExec
+            || options.programs.scootgreet.fallbackSession.isDefined;
+          message = ''
+            programs.scoot.greeter.daemon = "scootgreet" needs
+            programs.scoot.session.command to start with an absolute
+            path (it is also the text login's command), or
+            programs.scootgreet.fallbackSession set to one.
+          '';
+        }
+        {
           # The login screen is single-owner: greetd/ReGreet and GDM
           # cannot both run it. Loud at eval, not two greeters fighting
           # over the first VT at boot.
@@ -2956,6 +3041,23 @@ in
             `stylix.targets.regreet` image theming).
           '';
         }
+        {
+          # scootgreet decodes only PNG and JPEG; a WebP or GIF is
+          # converted when the system is built (`screenDecodable`), which
+          # cannot read a file outside the store.
+          assertion =
+            cfg.greeter.daemon != "scootgreet"
+            || !(screenConverts cfg.greeter.background)
+            || screenReadable cfg.greeter.background;
+          message = ''
+            programs.scoot.greeter.background is "${toString cfg.greeter.background}",
+            a WebP or GIF outside the Nix store. scootgreet shows only PNG
+            and JPEG, and turns a WebP or GIF into a PNG when the system is
+            built, which cannot read a file outside the store. Give it as
+            a path (`./wallpaper.webp`, copied to the store), or point it
+            at a PNG or JPEG.
+          '';
+        }
       ];
 
       # `session.enable` on by default, so the greeter lists a scoot
@@ -2972,7 +3074,7 @@ in
       # never inside scoot: hosting a pre-login greeter in the
       # compositor would need a locked-down scoot profile (no binds, no
       # IPC socket), which is out of scope -- see site/src/content/docs/desktop/login.md#the-greeter.
-      services.displayManager.regreet = {
+      services.displayManager.regreet = lib.mkIf (cfg.greeter.daemon == "regreet") {
         enable = true;
         # One screen, not the whole layout: cage spans every output by
         # default (nixpkgs' `cageArgs` default `[ "-s" "-d" ]`), so on a
@@ -3005,7 +3107,7 @@ in
       # sets it at `mkDefault`; 900 beats that and still loses to a
       # plain user assignment. "off" leaves nixpkgs' command alone.
       services.greetd.settings.default_session.command =
-        lib.mkIf (cfg.greeter.softwareRendering != "off")
+        lib.mkIf (cfg.greeter.daemon == "regreet" && cfg.greeter.softwareRendering != "off")
           (
             lib.mkOverride 900 "${pkgs.dbus}/bin/dbus-run-session ${lib.getExe pkgs.cage} ${lib.escapeShellArgs config.services.displayManager.regreet.cageArgs} -- ${
               pkgs.callPackage ../regreet-launcher.nix {
@@ -3014,6 +3116,26 @@ in
               }
             }"
           );
+
+      # scootgreet instead (`greeter.daemon`): its module owns greetd's
+      # command, and the text login behind the screen starts the scoot
+      # session, as the screen does when no session file is found. Both
+      # at `mkDefault`: an explicit value wins. Only with an absolute
+      # session command (the assertion below names the fix otherwise).
+      programs.scootgreet = lib.mkIf (cfg.greeter.daemon == "scootgreet") {
+        enable = true;
+        fallbackSession = lib.mkIf (cfg.package != null && lib.hasPrefix "/" sessionExec) (
+          lib.mkDefault sessionExec
+        );
+        settings.fallback-session = lib.mkIf (cfg.package != null) (lib.mkDefault sessionExec);
+        # An explicit `greeter.background` is the screen's backdrop too
+        # (a path is copied to the store, so the greeter can read it),
+        # through the screen's conversion (a WebP or GIF becomes a PNG the
+        # screen decodes); without one, the look's below.
+        settings.wallpaper = lib.mkIf (cfg.greeter.background != null) {
+          image = lib.mkDefault "${screenDecodable cfg.greeter.background}";
+        };
+      };
 
       # The greeter's processes end with its session: when the greeter
       # session stops, logind kills whatever is left in its scope. Today
@@ -3076,6 +3198,7 @@ in
     (lib.mkIf
       (
         cfg.greeter.enable
+        && cfg.greeter.daemon == "regreet"
         && cfg.desktop.enable
         && greeterThemed
         && (cfg.desktop.theme.targets.greeter.enable or true)
@@ -3127,6 +3250,40 @@ in
         environment.systemPackages =
           lib.optional (cfg.desktop.theme.icon.package != null) cfg.desktop.theme.icon.package
           ++ lib.optional (cfg.desktop.theme.cursor.package != null) cfg.desktop.theme.cursor.package;
+      }
+    )
+    # The look on scootgreet's login screen: the greeter look's rendered
+    # `greet.toml` (its colors, radius and sans; read when the system is
+    # built, so a live swap never reaches it) and the look's sans as the
+    # screen's font, its file found at build time (the fast path: no
+    # font directory is walked at the login screen). Each at
+    # `mkDefault`. Without a look, or with `theme.targets.greeter` off,
+    # the screen keeps afterglow's colors and DejaVu Sans. The backdrop
+    # pairs the session wallpaper behind the card, as ReGreet's does: the
+    # same image, through `screenDecodable` (a WebP or GIF converted to
+    # PNG at build time, which the screen decodes), unless
+    # `greeter.background` is set.
+    (lib.mkIf
+      (
+        cfg.greeter.enable
+        && cfg.greeter.daemon == "scootgreet"
+        && cfg.desktop.enable
+        && greeterThemed
+        && (cfg.desktop.theme.targets.greeter.enable or true)
+      )
+      {
+        programs.scootgreet.look = lib.mkIf (lookCatalog.rendered ? ${cfg.greeter.look}) (
+          lib.mkDefault "${lookCatalog.rendered.${cfg.greeter.look}}/greet.toml"
+        );
+        programs.scootgreet.settings.wallpaper =
+          lib.mkIf (cfg.greeter.background == null && greeterBackdrop != null)
+            {
+              image = lib.mkDefault "${screenDecodable greeterImage}";
+            };
+        programs.scootgreet.font = lib.mkIf (cfg.desktop.theme.fonts.sansPackage != null) {
+          package = lib.mkDefault cfg.desktop.theme.fonts.sansPackage;
+          family = lib.mkDefault greeterSans;
+        };
       }
     )
   ];

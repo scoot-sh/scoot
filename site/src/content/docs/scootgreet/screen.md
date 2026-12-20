@@ -9,10 +9,9 @@ a GPU. It runs under [cage](https://github.com/cage-kiosk/cage), a compositor
 that shows one program. If the login screen cannot start, crashes or stops
 responding, greetd's text login takes its place.
 
-It is not packaged yet, so you set it up by hand. You pick who logs in and
-which session starts on the screen, as [Who it offers](#who-it-offers) says.
-On NixOS, the packaged login screen is still ReGreet: see
-[The login screen](../desktop/login.md) of the desktop profile.
+On NixOS, a module sets it up: see [On NixOS](#on-nixos). Elsewhere it is
+not packaged yet, so you set it up by hand. You pick who logs in and which
+session starts on the screen, as [Who it offers](#who-it-offers) says.
 
 ## Set it up
 
@@ -67,6 +66,60 @@ You need greetd with its `agreety`, and cage.
 
 To undo it, log in on the other console, put the old `config.toml` back and
 restart greetd.
+
+## On NixOS
+
+With the scoot desktop, pick it as the greeter:
+
+```nix title="configuration.nix"
+programs.scoot.greeter.enable = true;
+programs.scoot.greeter.daemon = "scootgreet";
+```
+
+That wears the greeter look and starts the scoot session; see
+[scootgreet instead of ReGreet](../desktop/login.md#scootgreet-instead-of-regreet).
+Without the scoot desktop, import the flake's `nixosModules.scootgreet`
+and name the session the text login starts:
+
+```nix title="configuration.nix"
+imports = [ inputs.scoot.nixosModules.scootgreet ];
+programs.scootgreet = {
+  enable = true;
+  fallbackSession = "/run/current-system/sw/bin/sway";
+};
+```
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `programs.scootgreet.enable` | bool | `false` | greetd runs scootgreet; this replaces the login screen |
+| `programs.scootgreet.fallbackSession` | absolute command | none (required) | what the text login starts; the scoot desktop sets it to the scoot session |
+| `programs.scootgreet.settings` | attribute set | `{ }` | `/etc/scoot/greet.toml`, as in [Settings](#settings); only the keys you set are written |
+| `programs.scootgreet.look` | null or path | `null` | a look's `greet.toml`; the scoot desktop sets it from `greeter.look` |
+| `programs.scootgreet.font.package` | null or package | `pkgs.dejavu_fonts.minimal` | the screen's font, installed and opened by file |
+| `programs.scootgreet.font.family` | string | `"DejaVu Sans"` | its family |
+| `programs.scootgreet.package` | null or package | the flake's build | scootgreet itself |
+| `programs.scootgreet.cagePackage` | package | `pkgs.cage` | cage |
+
+`settings.user-list` must be a bool, `settings.session` a session's
+name and `settings.startup-timeout` a number from 1 to 600: anything else
+stops the rebuild, so it never reaches the login screen. The module also:
+
+- sets greetd's command to the `scootgreet-greeter` script, which holds
+  the text login, and creates `/var/lib/scootgreet` for the `greeter`
+  user alone;
+- gives both scripts `date`, `sleep` and the system's programs, so a
+  session's `TryExec` is found, and your `services.xserver.xkb` layout;
+- writes the look with the font's file in it, so the screen opens the
+  font directly. Leave `fonts.fontconfig.enable` on: it is how the screen
+  finds a font if that file cannot be opened;
+- turns on polkit (`security.polkit.enable`), which logind asks before
+  the screen may offer suspend, restart and power off. Turned off, the
+  screen hides those buttons and still logs in.
+
+With greetd's autologin (`services.greetd.settings.initial_session`),
+NixOS does not restart greetd, so the text login never ends without a
+login: it asks again 10 seconds after an error, and takes as many wrong
+passwords as it is given.
 
 ## Logging in
 

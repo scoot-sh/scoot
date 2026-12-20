@@ -167,7 +167,9 @@ jobs:
   #                                           cannot tell
   #   nix/tests.nix, nix/*-tests.nix, nix/modules/, the test look packs
   #                                        -> nix_flake (nix-check), and
-  #                                           docs_site for nix/test-looks/
+  #                                           docs_site for nix/test-looks/,
+  #                                           greeter_vm for the NixOS module
+  #                                           files the greeter's VMs import
   #   anything else that is not docs (Cargo.toml, flake.*,
   #   other nix/ files, .github/, .config/, resources/ outside the session paths
   #   above, devenv.*, other scripts/ and
@@ -228,6 +230,14 @@ jobs:
   #                                           crates/scoot-look/* and
   #                                           crates/scoot-xdg/* fan out to it
   #                                           too. No always-run job.
+  #   crates/scootgreet/ and every crate it is built from (scootui,
+  #   scoot-xdg, scoot-look, scoot-rt, scoot-dbus, scootbg-mem), looks/
+  #   and the catch-all                  -> greeter_vm=true as well (the
+  #                                           scootgreet-nixos job: the NixOS
+  #                                           module checks and the VMs that
+  #                                           boot the greeter). Nothing else:
+  #                                           the VMs run stand-ins for the
+  #                                           compositor and its programs.
   #   crates/scoot-xdg/                  -> the freedesktop file readers:
   #                                           every scootui consumer (scootbg,
   #                                           scoot, scootbar, scootlaunch,
@@ -412,6 +422,7 @@ jobs:
       scootlaunch: ${{ steps.classify.outputs.scootlaunch }}
       scootnotify: ${{ steps.classify.outputs.scootnotify }}
       scootgreet: ${{ steps.classify.outputs.scootgreet }}
+      greeter-vm: ${{ steps.classify.outputs.greeter_vm }}
       scootlock: ${{ steps.classify.outputs.scootlock }}
       portal: ${{ steps.classify.outputs.portal }}
       look: ${{ steps.classify.outputs.look }}
@@ -453,6 +464,7 @@ jobs:
           scootlaunch=true
           scootnotify=true
           scootgreet=true
+          greeter_vm=true
           scootlock=true
           portal=true
           look=true
@@ -472,6 +484,7 @@ jobs:
             scootlaunch=false
             scootnotify=false
             scootgreet=false
+            greeter_vm=false
             scootlock=false
             portal=false
             look=false
@@ -556,6 +569,7 @@ jobs:
                 # greeter module installs the look's sheet
                 # (nix/lib/look-shipped.nix), and nix/tests.nix reads it back.
                 docs/examples/*/regreet.css)
+                  greeter_vm=true
                   docs_site=true
                   lab=true
                   nix_flake=true ;;
@@ -565,6 +579,7 @@ jobs:
                 # ships them (nix/lib/look-shipped.nix), so nix-check's
                 # module checks see each one come and go.
                 docs/examples/*/helix/* | docs/examples/*/btop/* | docs/examples/*/starship.toml)
+                  greeter_vm=true
                   lab=true
                   nix_flake=true ;;
                 # The shipped-looks agreement check reads these at flake
@@ -576,6 +591,7 @@ jobs:
                 # The lab's bundle carries them, so the docs site, which
                 # serves it at /lab/, rebuilds too.
                 docs/examples/*/scoot.toml | docs/examples/*/bar.toml | docs/examples/*/foot.ini)
+                  greeter_vm=true
                   scoot=true
                   lab=true
                   docs_site=true ;;
@@ -586,13 +602,17 @@ jobs:
                 # directories whole (nix/lib/look-shipped.nix,
                 # nix/looks-examples-check.nix).
                 docs/examples/*/launch.toml | docs/examples/*/notify.toml)
+                  greeter_vm=true
                   lab=true
                   docs_site=true
                   nix_flake=true ;;
                 # The cursor shapes' licence notes, which a scoot test reads
-                # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs.
-                # Before `*.md`, which runs nothing.
+                # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs, and
+                # the greeter's VMs, which install the theme built from this
+                # directory (nix/mocu-cursor-theme.nix). Before `*.md`,
+                # which runs nothing.
                 crates/scoot/src/compositor/cursor/shapes/mocu/README.md)
+                  greeter_vm=true
                   scoot=true
                   scootlaunch=true
                   scootnotify=true
@@ -602,6 +622,7 @@ jobs:
                 # (look/apply/tests.rs, look/target_add/tests.rs: the linux
                 # job). Before `*.md | docs/*`.
                 docs/examples/look-targets/*)
+                  greeter_vm=true
                   scoot=true ;;
                 # What only the flake check reads: flake.nix's `checks`
                 # (nix/tests.nix, the other module and package checks and
@@ -616,6 +637,12 @@ jobs:
                 # scripts/test_check_ci_filters.py). Before `*.md`: a look
                 # pack's README is what keeps its directory, which the checks
                 # list.
+                # The NixOS module files the greeter's VMs import: the same,
+                # and the scootgreet-nixos job (GreeterVmTest in
+                # scripts/test_check_ci_filters.py lists them).
+                nix/modules/nixos.nix | nix/modules/scootgreet-nixos.nix | nix/modules/scootnotify-nixos.nix | nix/modules/scootnotify.nix | nix/modules/desktop.nix | nix/modules/power-charge.nix | nix/modules/notifications-mako.nix | nix/modules/clipboard-cliphist.nix)
+                  nix_flake=true
+                  greeter_vm=true ;;
                 nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-look-packs/* | nix/test-look-retired/*)
                   nix_flake=true ;;
                 # The test looks: the same, and the docs site job's
@@ -623,6 +650,11 @@ jobs:
                 nix/test-looks/*)
                   nix_flake=true
                   docs_site=true ;;
+                # Any other example file: the shipped looks' records read the
+                # whole docs/examples tree (nix/lib/look-shipped.nix), which
+                # the greeter's VMs evaluate.
+                docs/examples/*)
+                  greeter_vm=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The promo scripts and their tests, and the manual workflow
                 # that shoots in a NixOS VM: the promo job tests and lints
@@ -763,8 +795,10 @@ jobs:
                 # The harness fakes `systemctl`/`busctl`, so it needs just
                 # sh and python3 -- no seat, no user manager, no nix. The
                 # launcher and the units are nix-check's too: the flake
-                # installs them and nix/tests.nix reads them back.
+                # installs them and nix/tests.nix reads them back. And the
+                # greeter's VMs': the desktop module they import reads them.
                 resources/scoot-session | resources/systemd/*)
+                  greeter_vm=true
                   session=true
                   nix_flake=true ;;
                 scripts/scoot-session-test.sh)
@@ -803,6 +837,16 @@ jobs:
                 # scootgreet and scootlock build the scoot binary and run
                 # their live tests on it (REQUIRE_SCOOT), so a compositor
                 # change runs them.
+                # The cursor theme's shapes: the same, and the greeter's VMs,
+                # which install the theme built from them
+                # (nix/mocu-cursor-theme.nix).
+                crates/scoot/src/compositor/cursor/shapes/mocu/*)
+                  greeter_vm=true
+                  scoot=true
+                  scootlaunch=true
+                  scootnotify=true
+                  scootgreet=true
+                  scootlock=true ;;
                 crates/scoot/* | crates/scootctl/*)
                   scoot=true
                   scootlaunch=true
@@ -895,6 +939,7 @@ jobs:
                   scootbg=true
                   look=true ;;
                 crates/scootbg-mem/*)
+                  greeter_vm=true
                   scoot=true
                   scootbg=true
                   scootbar=true
@@ -948,6 +993,7 @@ jobs:
                 # manifest does; scootlaunch
                 # indexes applications and scootgreet lists sessions with it.
                 crates/scoot-xdg/*)
+                  greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
                   scootbar=true
@@ -994,12 +1040,22 @@ jobs:
                 # them all), and the design lab's login screen reads the
                 # greeter's words (lab/tests/greet-scene.test.ts).
                 crates/scootgreet/Cargo.toml)
+                  greeter_vm=true
                   scootgreet=true
                   nix_flake=true ;;
                 crates/scootgreet/src/screen/flow.rs | crates/scootgreet/src/screen/power.rs | crates/scootgreet/src/screen/power/row.rs)
+                  greeter_vm=true
                   scootgreet=true
                   lab=true ;;
+                # The scripts greetd starts (the greeter and the text
+                # login): nix-check too, whose scootgreet-modules check runs
+                # them against stand-ins.
+                crates/scootgreet/scripts/*)
+                  greeter_vm=true
+                  scootgreet=true
+                  nix_flake=true ;;
                 crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations | scripts/scootgreet-greetd-test)
+                  greeter_vm=true
                   scootgreet=true ;;
                 # The screen locker (crates/scootlock): its own job below,
                 # gated on this output. It draws through scootui, reads the
@@ -1037,6 +1093,7 @@ jobs:
                 # the bar draws through it, so a drawing change moves the
                 # look-golden pixels scoot-goldens compares.
                 crates/scootui/Cargo.toml)
+                  greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
                   scootbar=true
@@ -1050,6 +1107,7 @@ jobs:
                 # lab's twins and every scootui consumer below. Before the
                 # next arm, which it would otherwise fall to.
                 crates/scootui/src/surface.rs)
+                  greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
                   scootbar=true
@@ -1064,6 +1122,7 @@ jobs:
                 # auth-kit.test.ts, bar-shape.test.ts, greet-scene.test.ts):
                 # a change runs the lab too, besides every scootui consumer.
                 crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs | crates/scootui/src/theme.rs | crates/scootui/src/entry.rs | crates/scootui/src/entry/message.rs | crates/scootui/src/entry/field.rs | crates/scootui/src/entry/power.rs | crates/scootui/src/entry/power_paint.rs | crates/scootui/src/entry/user_picker_paint.rs | crates/scootui/src/entry/session_picker_paint.rs | crates/scootui/src/auth_screen/layout.rs)
+                  greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
                   scootbar=true
@@ -1073,6 +1132,7 @@ jobs:
                   scootlock=true
                   lab=true ;;
                 crates/scootui/*)
+                  greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
                   scootbar=true
@@ -1086,6 +1146,7 @@ jobs:
                 # and portal, plus scootbg, whose transition curves are
                 # `scoot_rt::fade`'s.
                 crates/scoot-rt/Cargo.toml)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -1096,6 +1157,7 @@ jobs:
                   scootlock=true
                   portal=true ;;
                 crates/scoot-rt/*)
+                  greeter_vm=true
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -1112,6 +1174,7 @@ jobs:
                 # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its manifest also runs the
                 # Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
+                  greeter_vm=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
@@ -1119,6 +1182,7 @@ jobs:
                   scootgreet=true
                   portal=true ;;
                 crates/scoot-dbus/*)
+                  greeter_vm=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
@@ -1137,6 +1201,7 @@ jobs:
                 # workspace manifests catch it through the catch-all,
                 # which also sets look=true.
                 crates/scoot-look/*)
+                  greeter_vm=true
                   scootbg=true
                   look=true
                   lab=true
@@ -1179,6 +1244,7 @@ jobs:
                 # bundle carries the wallpapers. Not the GL determinism job:
                 # it renders its own small scenes, never a look's file.
                 looks/*/wallpaper.*)
+                  greeter_vm=true
                   scoot=true
                   look=true
                   scootbg=true
@@ -1192,6 +1258,7 @@ jobs:
                 # looks, and its bundle at /lab/ on the docs site carries
                 # their look.toml.
                 looks/*)
+                  greeter_vm=true
                   scoot=true
                   look=true
                   scootbg=true
@@ -1212,6 +1279,7 @@ jobs:
                 scripts/scootbar-appearance-hw-test.sh)
                   scootbar=true ;;
                 *)
+                  greeter_vm=true
                   scoot=true
                   scoot_goldens=true
                   scootbg=true
@@ -1251,7 +1319,7 @@ jobs:
           if [ "$scoot" != true ] && grep -q '^crates/' <<<"${changed:-}"; then
             workspace_lint=true
           fi
-          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint"
+          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint"
           {
             echo "scoot=$scoot"
             echo "scoot_goldens=$scoot_goldens"
@@ -1260,6 +1328,7 @@ jobs:
             echo "scootlaunch=$scootlaunch"
             echo "scootnotify=$scootnotify"
             echo "scootgreet=$scootgreet"
+            echo "greeter_vm=$greeter_vm"
             echo "scootlock=$scootlock"
             echo "portal=$portal"
             echo "look=$look"
@@ -1585,6 +1654,57 @@ jobs:
 
       - name: nix flake show --all-systems (FlakeHub eval gate)
         run: nix flake show --all-systems --json --no-write-lock-file > /dev/null
+
+  # scootgreet on NixOS: `programs.scootgreet` and the scoot desktop's
+  # `greeter.daemon = "scootgreet"`. Boots
+  # `legacyPackages.x86_64-linux.scootgreet-vm`: five NixOS VMs on the
+  # runner's KVM, the real greeter under greetd (nix/scootgreet-vm-test.nix).
+  # The module's evaluations and the greeter's scripts against stand-ins
+  # (`checks.x86_64-linux.scootgreet-modules`) are nix-check's, inside
+  # `nix flake check`.
+  # On its own gate, `greeter-vm`, set only by what the VMs boot from
+  # this tree: every crate the scootgreet binary is built from
+  # (crates/scootgreet/, its scripts included, scootui, scoot-xdg,
+  # scoot-look, scoot-rt, scoot-dbus and scootbg-mem), looks/ (the rendered
+  # look the screen reads), every file the VMs' Nix reads (the NixOS
+  # module files they import, docs/examples/ through the shipped looks'
+  # records, the session's launcher and units under resources/, the
+  # cursor theme's shapes under crates/scoot/.../mocu/; all
+  # pinned by GreeterVmTest in scripts/test_check_ci_filters.py) and the
+  # catch-all (other nix/ files, flake.*, ...). Not by compositor paths (crates/scoot/, scootctl, scoot-core,
+  # scoot-ipc, ...): the desktop VMs run stand-ins for scoot and the
+  # desktop's other programs, so nothing the compositor builds is in them.
+  # The desktop's nixpkgs packages come from the scoot-sh cache (pull
+  # only, as the promo workflow).
+  scootgreet-nixos:
+    name: scootgreet on NixOS (VMs)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.greeter-vm != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # Also makes /dev/kvm usable by this user.
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      - name: The VMs
+        run: nix build -L --out-link result-scootgreet-vm .#legacyPackages.x86_64-linux.scootgreet-vm
+
+      # The login screens the VMs shot (afterglow-login.png, linen-login.png).
+      - name: Keep the screenshots
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scootgreet-vm-screenshots
+          path: result-scootgreet-vm/*.png
+          include-hidden-files: true
+          if-no-files-found: error
 
   linux:
     name: Linux (compositor)
@@ -3890,6 +4010,7 @@ jobs:
       - session-harness
       - docs-site
       - nix-check
+      - scootgreet-nixos
       - linux
       - workspace-lint
       - linux-minimal

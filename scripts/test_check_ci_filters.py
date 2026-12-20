@@ -201,11 +201,34 @@ CASES = {
     "scripts/test_check_pr_title.py": set(),
     ".claude/settings.json": set(),
     ".claude/agents/scoot-reviewer.md": set(),
+    # the greeter's VMs: every crate the greeter binary is built from, its
+    # scripts, the looks it renders, and its Nix (the catch-all)
+    "crates/scootgreet/scripts/scootgreet-fallback": {"scootgreet", "greeter_vm"},
+    "crates/scootgreet/src/screen.rs": {"scootgreet", "greeter_vm"},
+    "crates/scootui/src/auth_screen.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-xdg/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-rt/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-dbus/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scootbg-mem/src/lib.rs": {"scootgreet", "greeter_vm"},
+    "crates/scoot-look/src/render.rs": {"scootgreet", "greeter_vm"},
+    "looks/linen/look.toml": {"greeter_vm"},
+    "nix/scootgreet-vm-test.nix": {"greeter_vm"},
+    "nix/modules/scootgreet-nixos.nix": {"greeter_vm"},
+    "flake.nix": {"greeter_vm"},
 }
 
 
 # Jobs a path must NOT run (a narrowing, proven safe in the PR that added it).
 NOT_RUN = {
+    # the greeter's VMs run stand-ins for the compositor and its programs,
+    # so no compositor or bar path boots them
+    "crates/scoot/src/compositor/mod.rs": {"greeter_vm"},
+    "crates/scootctl/src/main.rs": {"greeter_vm"},
+    "crates/scoot-core/src/lib.rs": {"greeter_vm"},
+    "crates/scoot-ipc/src/socket.rs": {"greeter_vm"},
+    "vm/compositor-deps.nix": {"greeter_vm"},
+    "crates/scootbar/src/main.rs": {"greeter_vm"},
+    "crates/scootlaunch/src/main.rs": {"greeter_vm"},
     # the greeter is a leaf: nothing else builds on it
     "crates/scootgreet/src/main.rs": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                       "scootnotify", "portal", "look", "lab"},
@@ -933,8 +956,8 @@ class NixCheckBuildsTest(unittest.TestCase):
         # the units' arm loses nix_flake (without the arm they would reach
         # the catch-all, which runs everything).
         for arm, new in (("                crates/scootlock/Cargo.toml)\n                  scootlock=true\n                  nix_flake=true ;;\n", ""),
-                         ("                resources/scoot-session | resources/systemd/*)\n                  session=true\n                  nix_flake=true ;;\n",
-                          "                resources/scoot-session | resources/systemd/*)\n                  session=true ;;\n")):
+                         ("                resources/scoot-session | resources/systemd/*)\n                  greeter_vm=true\n                  session=true\n                  nix_flake=true ;;\n",
+                          "                resources/scoot-session | resources/systemd/*)\n                  greeter_vm=true\n                  session=true ;;\n")):
             self.assertIn(arm, planted)
             planted = planted.replace(arm, new)
         errors = [e for e in new_errors(ci_yml=CI_YML.replace(body, planted)) if "job nix-check" in e]
@@ -1340,7 +1363,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
         self.assertIn("nix/tests.nix", narrowed)
         self.assertIn("nix/modules/home.nix", narrowed)
         for f, outputs in narrowed.items():
-            self.assertLessEqual(outputs, {"nix_flake", "docs_site"}, f)
+            # greeter_vm only for what the greeter's VMs read (GreeterVmTest)
+            self.assertLessEqual(outputs, {"nix_flake", "docs_site", "greeter_vm"}, f)
             self.assertIn("nix_flake", outputs, f)
 
     def flake_ranges(self):
@@ -1354,7 +1378,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
 
     def test_flake_nix_names_them_only_where_nix_check_alone_looks(self):
         lines, ranges = self.flake_ranges()
-        inside = {i for name in self.FLAKE_ONLY for i in ranges[name]}
+        inside = {i for name in self.FLAKE_ONLY + (GreeterVmTest.ATTR,) for i in ranges[name]}
         narrowed = self.narrowed()
         for i, line in enumerate(lines):
             code = line.split("#", 1)[0]
@@ -1415,6 +1439,9 @@ class NixFlakeOnlyTest(unittest.TestCase):
                 if re.search(r"\bnix flake (check|show)\b", code):
                     self.assertIn("needs.changes.outputs.nix-flake != 'false'", cf.job_if(body) or "")
                     continue
+                if name == GreeterVmTest.JOB:
+                    # its one flake attribute, held to its own gate there
+                    code = code.replace(".#" + GreeterVmTest.ATTR, "")
                 self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
                 for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
                     self.assertEqual(attr, "docs-site")
@@ -1424,6 +1451,78 @@ class NixFlakeOnlyTest(unittest.TestCase):
         fmt = lambda body: [l.strip() for l in cf._lines(body) if "nix fmt" in l and "--check" in l]
         self.assertTrue(fmt(jobs()["docs-site"]))
         self.assertLessEqual(set(fmt(jobs()["docs-site"])), set(fmt(jobs()["nix-check"])))
+
+
+class GreeterVmTest(unittest.TestCase):
+    """The scootgreet-nixos job boots the greeter's VMs from
+    `legacyPackages.x86_64-linux.scootgreet-vm`, which evaluates the NixOS
+    modules. So every nix/ file those VMs read that an arm narrows to
+    nix-check sets greeter_vm too, and no other narrowed file does."""
+    JOB = "scootgreet-nixos"
+    ATTR = "legacyPackages.x86_64-linux.scootgreet-vm"
+    # What the attribute hands the VM test, as flake.nix says it.
+    ENTRY = {
+        "./nix/scootgreet-vm-test.nix": "nix/scootgreet-vm-test.nix",
+        "self.nixosModules.scoot;": "nix/modules/nixos.nix",
+        "self.nixosModules.scootgreet;": "nix/modules/scootgreet-nixos.nix",
+    }
+    REF = re.compile(r"(?<![\w/])\.{1,2}/[\w./-]+")
+
+    def attr_text(self):
+        lines, ranges = NixFlakeOnlyTest().flake_ranges()
+        return "\n".join(lines[i] for i in ranges[self.ATTR])
+
+    def reached(self):
+        text = self.attr_text()
+        for needle in self.ENTRY:
+            self.assertIn(needle, text)
+        flake = (ROOT / "flake.nix").read_text()
+        self.assertIn("imports = [ ./nix/modules/nixos.nix ];", flake)
+        self.assertIn("imports = [ ./nix/modules/scootgreet-nixos.nix ];", flake)
+        seen, todo = set(), list(self.ENTRY.values())
+        while todo:
+            f = todo.pop()
+            if f in seen:
+                continue
+            seen.add(f)
+            path = ROOT / f
+            if path.is_dir():
+                todo += [str(p.relative_to(ROOT)) for p in path.rglob("*") if p.is_file()]
+                continue
+            if not path.is_file() or not f.endswith(".nix"):
+                continue
+            for line in path.read_text().splitlines():
+                for ref in self.REF.findall(line.split("#", 1)[0]):
+                    todo.append(os.path.relpath(os.path.normpath(path.parent / ref), ROOT))
+        return {f for f in seen if (ROOT / f).exists()}
+
+    def test_the_vms_read_files_set_greeter_vm_and_only_those(self):
+        reached = self.reached()
+        self.assertIn("nix/modules/scootnotify-nixos.nix", reached)
+        narrowed = NixFlakeOnlyTest.narrowed()
+        for f, outputs in narrowed.items():
+            with self.subTest(file=f):
+                self.assertEqual("greeter_vm" in outputs, f in reached)
+
+    def test_every_other_file_the_vms_read_sets_greeter_vm(self):
+        """Outside nix/: the example tree the shipped looks' records read,
+        the session's launcher and units the desktop module installs."""
+        tracked = set(subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True,
+                                     text=True, check=True).stdout.split())
+        others = sorted(f for f in self.reached() if f in tracked
+                        and not f.startswith("nix/") and f != "flake.nix")
+        self.assertIn("resources/systemd/user/scoot.service", others)
+        self.assertIn("docs/examples/afterglow/scoot.toml", others)
+        for f, flags in cf.run_classify(CI_YML, others).items():
+            with self.subTest(file=f):
+                self.assertEqual(flags.get("greeter_vm"), "true")
+
+    def test_the_job_is_gated_on_greeter_vm_and_builds_only_the_vms(self):
+        body = jobs()[self.JOB]
+        self.assertIn("needs.changes.outputs.greeter-vm != 'false'", cf.job_if(body) or "")
+        code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
+        self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), [self.ATTR])
+        self.assertIn(".#" + self.ATTR, code)
 
 
 class CoverAndSubsetTest(unittest.TestCase):

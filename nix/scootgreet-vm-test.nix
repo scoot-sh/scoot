@@ -1,0 +1,406 @@
+# scootgreet as greetd's greeter in NixOS VMs: `legacyPackages.x86_64-linux.scootgreet-vm`,
+# built by CI's own scootgreet-nixos job (it needs KVM, and boots five
+# VMs, so it stays out of `nix flake check`). Nothing faked between greetd
+# and the scripts:
+#
+# - `afterglow`, the scoot desktop with `greeter.daemon = "scootgreet"` and
+#   nothing else of the greeter's set (the default look, afterglow): the real login
+#   screen comes up under cage and is still up past its 15 s deadline (so
+#   its first frame came in time), wearing the look's backdrop and font
+#   file, with no font line in the journal. With `user-list = false` and
+#   a remembered state naming someone else, no name reaches the frame or
+#   the journal; a person types their name and password, the session
+#   starts, and the state gains only `last-session`;
+# - `linen`, the same desktop in the other shipped look, for its picture;
+#   then the screen is SIGKILLed while it holds a login half done, and
+#   the text login takes over and logs in;
+# - `broken`, `programs.scootgreet` alone with a scootgreet that fails at
+#   once: the wrapper notes the status in `/var/lib/scootgreet/fallback.log`
+#   and greetd's text login takes over and starts the session; with
+#   `/var/lib/scootgreet` read-only it still does; with agreety's tries
+#   used up, greetd starts a fresh text login that logs in; and a
+#   scootgreet that aborts is noted as 134, then the text login;
+# - `missing`, a scootgreet package without its binary: noted as 127,
+#   then the text login;
+# - `nofont`, `programs.scootgreet` alone with no font anywhere: the screen
+#   says so in the journal, and stays up; then cage is SIGKILLed, and the
+#   console comes back as text (read by OCR, not from the tty buffer)
+#   with the text login on it, which logs in.
+#
+# The session is a stand-in that marks who logged in, and the desktop's
+# compositor and programs are stand-ins too: nothing here starts a
+# session for real, so no compositor or bar change builds anything for
+# these VMs. The screenshots are in the build's output.
+{
+  pkgs,
+  lib,
+  nixosModule,
+  scootgreetModule,
+  scootgreet,
+}:
+
+let
+  testSession = pkgs.writeShellScript "scootgreet-test-session" ''
+    touch "/tmp/session-$(id -un)"
+    exec sleep infinity
+  '';
+  sessionEntry =
+    (pkgs.writeTextDir "share/wayland-sessions/test.desktop" ''
+      [Desktop Entry]
+      Name=Test
+      Exec=${testSession}
+      Type=Application
+    '').overrideAttrs
+      (old: {
+        passthru = (old.passthru or { }) // {
+          providedSessions = [ "test" ];
+        };
+      });
+  # Exits 1 at once, or aborts (status 134) once /run/scootgreet-abort
+  # exists.
+  failing =
+    (pkgs.writeShellScriptBin "scootgreet" ''
+      if [ -e /run/scootgreet-abort ]; then kill -ABRT $$; fi
+      exit 1
+    '').overrideAttrs
+      (old: {
+        meta = (old.meta or { }) // {
+          mainProgram = "scootgreet";
+        };
+      });
+  # A package of scripts named `bins` that do nothing: the desktop
+  # profile's programs, which only a session would run.
+  standIn =
+    name: bins:
+    pkgs.runCommand "stand-in-${name}" { meta.mainProgram = name; } ''
+      mkdir -p $out/bin
+      for bin in ${lib.escapeShellArgs bins}; do
+        printf '#!/bin/sh\nexit 0\n' > "$out/bin/$bin"
+        chmod +x "$out/bin/$bin"
+      done
+    '';
+  scootlaunch = standIn "scootlaunch" [ "scootlaunch" ];
+  scootnotify = standIn "scootnotify" [ "scootnotify" ];
+  # A scootgreet package without its binary.
+  missingBinary = pkgs.runCommand "scootgreet-without-binary" {
+    meta.mainProgram = "scootgreet";
+  } "mkdir -p $out/bin";
+  common = {
+    users.users.alice = {
+      isNormalUser = true;
+      password = "foobar";
+    };
+    services.displayManager.sessionPackages = [ sessionEntry ];
+    # cage needs a KMS device the default VGA does not give it (as
+    # nixpkgs' own cage test).
+    virtualisation.qemu.options = [ "-vga none -device virtio-gpu-pci" ];
+  };
+  standalone = package: extra: {
+    imports = [
+      scootgreetModule
+      common
+      extra
+    ];
+    programs.scootgreet = {
+      enable = true;
+      inherit package;
+      fallbackSession = "${testSession}";
+      settings = {
+        session = "test";
+        fallback-session = "${testSession}";
+      };
+    };
+  };
+  desktop = look: {
+    imports = [
+      nixosModule
+      common
+    ];
+    programs.scoot = {
+      enable = true;
+      desktop.enable = true;
+      # Null: the profile's own default look.
+      look = lib.mkIf (look != null) look;
+      greeter.enable = true;
+      greeter.daemon = "scootgreet";
+      # Stand-ins for what only a session runs. The look's renderer
+      # (`lookPackage`) and scootgreet stay the flake's own builds.
+      # Its `scoot-session` is what the text login starts: the stand-in
+      # session, so a fallback login is seen to start one.
+      package =
+        (standIn "scoot" [
+          "scoot"
+          "scootctl"
+        ]).overrideAttrs
+          (old: {
+            buildCommand = old.buildCommand + ''
+              cp ${testSession} $out/bin/scoot-session
+            '';
+          });
+      wallpaper.package = standIn "scootbg" [ "scootbg" ];
+      desktop.launcher.package = scootlaunch;
+      desktop.clipboard.menuPackage = scootlaunch;
+      desktop.apps.network.menuPackage = scootlaunch;
+      desktop.apps.bluetooth.menuPackage = scootlaunch;
+      desktop.capture.menuPackage = scootlaunch;
+      desktop.notifications.package = scootnotify;
+      desktop.idle.lock.package = standIn "scootlock" [ "scootlock" ];
+    };
+    programs.scootnotify.package = scootnotify;
+    # Typed names only; the stand-in session for a login.
+    programs.scootgreet.settings = {
+      user-list = false;
+      session = "test";
+    };
+    users.users.bob = {
+      isNormalUser = true;
+      password = "barfoo";
+    };
+    # What the screen remembers from before: bob signed in to "test". A
+    # hidden list must neither show nor say his name, and a typed login
+    # must add nothing but the machine's last session.
+    systemd.services.scootgreet-remembered = {
+      wantedBy = [ "greetd.service" ];
+      before = [ "greetd.service" ];
+      after = [ "systemd-tmpfiles-setup.service" ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        printf 'last-user bob\nsession bob test\n' > /var/lib/scootgreet/state
+        chown greeter:greeter /var/lib/scootgreet/state
+        chmod 0600 /var/lib/scootgreet/state
+      '';
+    };
+    virtualisation.memorySize = 2048;
+  };
+in
+pkgs.testers.runNixOSTest {
+  name = "scootgreet";
+  enableOCR = true;
+  nodes = {
+    afterglow = desktop null;
+    linen = desktop "linen";
+    broken = standalone failing { };
+    missing = standalone missingBinary { };
+    nofont = standalone scootgreet {
+      programs.scootgreet.font = {
+        package = null;
+        family = "No Such Sans";
+      };
+      fonts.fontconfig.enable = false;
+    };
+  };
+  testScript = ''
+    import re
+    from datetime import timedelta
+
+    # The login screen and its supervisor, never cage: cage's own command
+    # line holds "scootgreet greet" too.
+    GREET = "^/nix/store/[^ ]*/bin/scootgreet greet "
+    SUPERVISOR = "^/nix/store/[^ ]*/bin/scootgreet session "
+
+
+    def pids(machine, pattern):
+        _, out = machine.execute(f"pgrep -u greeter -f '{pattern}'")
+        return sorted(out.split())
+
+
+    def last_line(machine):
+        lines = [line.rstrip() for line in machine.get_tty_text("1").splitlines()]
+        lines = [line for line in lines if line]
+        return lines[-1] if lines else ""
+
+
+    def wait_prompt(machine, prompt):
+        """Until the last line on tty1 ends in `prompt`: what the text login
+        asks now, whatever the console held before."""
+
+        def asking(last_try):
+            line = last_line(machine)
+            if last_try:
+                machine.log(f"tty1 ends in {line!r}, not {prompt!r}")
+            return line.endswith(prompt)
+
+        retry(asking, timeout=timedelta(seconds=90))
+
+
+    def text_login(machine, password="foobar"):
+        wait_prompt(machine, "login:")
+        machine.send_chars("alice\n")
+        wait_prompt(machine, "Password:")
+        machine.send_chars(f"{password}\n")
+
+
+    def fell_back(machine, status=1):
+        machine.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+        machine.wait_until_succeeds(
+            f"grep -q 'scootgreet-greeter: scootgreet session exited with status {status}$' /var/lib/scootgreet/fallback.log"
+        )
+
+
+    def restart_greetd(machine):
+        """greetd again on a clean console, no session marked."""
+        machine.succeed("systemctl stop greetd")
+        machine.succeed("rm -f /tmp/session-alice")
+        machine.succeed("printf '\\033c' > /dev/tty1")
+        machine.succeed("systemctl start greetd")
+
+
+    def journal(machine):
+        return machine.succeed("journalctl -b -t scootgreet -o cat")
+
+
+    def screen_up(machine):
+        machine.wait_for_unit("greetd.service")
+        machine.wait_until_succeeds(f"pgrep -u greeter -f '{GREET}'", timeout=timedelta(seconds=120))
+        screen, supervisor = pids(machine, GREET), pids(machine, SUPERVISOR)
+        assert len(screen) == 1 and len(supervisor) == 1, f"screen {screen}, supervisor {supervisor}"
+        # Past the supervisor's 15 s first-frame deadline.
+        machine.sleep(timedelta(seconds=20))
+        later = (pids(machine, GREET), pids(machine, SUPERVISOR))
+        assert later == (screen, supervisor), (
+            f"the screen restarted: screen {screen} then {later[0]}, supervisor {supervisor} then {later[1]}"
+        )
+        machine.fail("pgrep -x agreety")
+        machine.fail("test -s /var/lib/scootgreet/fallback.log")
+
+
+    start_all()
+
+    for machine in (afterglow, linen):
+        with subtest(f"{machine.name}: the login screen comes up, stays and wears the look"):
+            screen_up(machine)
+            machine.succeed("test -f /etc/scoot/look/greet.toml && test ! -L /etc/scoot/look/greet.toml")
+            machine.succeed("grep -q '^font = \"Inter\"$' /etc/scoot/look/greet.toml")
+            machine.succeed("grep -q '^font-file = \"/nix/store/[^\"]*/InterVariable.ttf\"$' /etc/scoot/look/greet.toml")
+            image = machine.succeed("sed -n 's/^image = \"\\(.*\\)\"$/\\1/p' /etc/scoot/greet.toml").strip()
+            assert image.endswith(".png"), f"backdrop: {image!r}"
+            machine.succeed(f"test -s '{image}'")
+            font_lines = re.findall(r"scootgreet: (?:no font|font:).*", journal(machine))
+            assert not font_lines, f"font lines: {font_lines}"
+            machine.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
+            machine.screenshot(f"{machine.name}-login")
+
+    with subtest("afterglow: no name on the screen or in the journal"):
+        for text in afterglow.get_screen_text_variants():
+            assert "bob" not in text.lower() and "alice" not in text.lower(), f"a name on the screen: {text!r}"
+        named = re.findall(r".*(?:bob|alice).*", journal(afterglow))
+        assert not named, f"a name in the journal: {named}"
+
+    with subtest("afterglow: a typed login starts the session and remembers only the session"):
+        # The screen keeps what is typed after a username for the plain
+        # password prompt that follows (screen/flow.rs), so no wait between.
+        afterglow.send_chars("alice\n")
+        afterglow.send_chars("foobar\n")
+        afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+        # The stand-in session execs `sleep infinity` once it has marked.
+        afterglow.succeed("pgrep -u alice -x sleep")
+        state = afterglow.succeed("cat /var/lib/scootgreet/state")
+        lines = [line for line in state.splitlines() if not line.startswith("#")]
+        assert sorted(lines) == ["last-session test", "last-user bob", "session bob test"], f"state: {state!r}"
+
+    with subtest("afterglow: a broken look draws the defaults, and a typed login still works"):
+        notes = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
+        afterglow.succeed("printf 'font = [not toml\\n' > /run/broken-look.toml")
+        afterglow.succeed("chmod 0444 /run/broken-look.toml")
+        afterglow.succeed("mount --bind /run/broken-look.toml /etc/scoot/look/greet.toml")
+        restart_greetd(afterglow)
+        screen_up(afterglow)
+        later = len(re.findall(r"scootgreet: settings: ", journal(afterglow)))
+        assert later > notes, "no note for the broken look in the journal"
+        afterglow.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
+        afterglow.send_chars("alice\n")
+        afterglow.send_chars("foobar\n")
+        afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("nofont: the screen says it has no font, and stays up"):
+        screen_up(nofont)
+        assert "scootgreet: no font" in journal(nofont), "no 'no font' line in the journal"
+
+    with subtest("nofont: cage SIGKILLed: the console comes back as text, with a text login"):
+        # cage's process name, wrapped by nixpkgs or not.
+        nofont.succeed("pkill -9 -u greeter -x 'cage|\\.cage-wrapped'")
+        fell_back(nofont)
+        # Read off the screen: a console left in graphics mode would show
+        # nothing, whatever the tty buffer holds.
+        nofont.wait_for_text("login:", timeout=timedelta(seconds=90))
+        text_login(nofont)
+        nofont.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("linen: the screen SIGKILLed mid-login: the text login takes over"):
+        workers = int(linen.succeed("pgrep -c -x greetd").strip())
+        linen.send_chars("alice\n")
+        # greetd forks a worker for the login the name opened: the screen
+        # is now waiting for the password.
+        linen.wait_until_succeeds(
+            f"[ $(pgrep -c -x greetd) -gt {workers} ]", timeout=timedelta(seconds=30)
+        )
+        screen = pids(linen, GREET)
+        assert len(screen) == 1, f"screen {screen}"
+        linen.succeed(f"kill -9 {screen[0]}")
+        fell_back(linen)
+        text_login(linen)
+        linen.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("broken: the failure is noted, then a text login starts the session"):
+        broken.wait_for_unit("greetd.service")
+        broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+        broken.wait_until_succeeds("grep -q 'scootgreet-greeter: scootgreet session exited with status 1$' /var/lib/scootgreet/fallback.log")
+        broken.wait_until_tty_matches("1", "login: ")
+        broken.send_chars("alice\n")
+        broken.wait_until_tty_matches("1", "Password: ")
+        broken.send_chars("foobar\n")
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("broken: with /var/lib/scootgreet read-only the text login still runs"):
+        broken.succeed("systemctl stop greetd")
+        broken.succeed("rm /tmp/session-alice")
+        broken.succeed("mount --bind /var/lib/scootgreet /var/lib/scootgreet")
+        broken.succeed("mount -o remount,bind,ro /var/lib/scootgreet")
+        before = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
+        # A clean console, so the prompts below are the new text login's.
+        broken.succeed("printf '\\033c' > /dev/tty1")
+        broken.succeed("systemctl start greetd")
+        broken.wait_until_tty_matches("1", "login: ")
+        broken.send_chars("alice\n")
+        broken.wait_until_tty_matches("1", "Password: ")
+        broken.send_chars("foobar\n")
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+        after = broken.succeed("wc -l < /var/lib/scootgreet/fallback.log").strip()
+        assert after == before, f"a read-only log was written: {before} then {after} lines"
+
+    with subtest("broken: agreety's tries used up: greetd starts a fresh text login"):
+        broken.succeed("systemctl stop greetd")
+        broken.succeed("rm /tmp/session-alice")
+        broken.succeed("umount /var/lib/scootgreet")
+        broken.succeed("printf '\\033c' > /dev/tty1")
+        broken.succeed("systemctl start greetd")
+        restarts = int(broken.succeed("systemctl show greetd -p NRestarts --value").strip())
+        first = broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60)).split()
+        # agreety's own limit: five wrong passwords, then it exits 0 with
+        # no session, greetd with it, and systemd starts greetd again.
+        for _ in range(5):
+            text_login(broken, password="wrong")
+        broken.wait_until_succeeds(
+            f"[ $(systemctl show greetd -p NRestarts --value) -gt {restarts} ]",
+            timeout=timedelta(seconds=90),
+        )
+        broken.wait_until_succeeds("pgrep -x agreety", timeout=timedelta(seconds=60))
+        fresh = broken.succeed("pgrep -x agreety").split()
+        assert fresh != first, f"the same text login: {first} then {fresh}"
+        text_login(broken)
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("broken: the supervisor aborting is noted as 134, then a text login"):
+        broken.succeed("touch /run/scootgreet-abort")
+        restart_greetd(broken)
+        fell_back(broken, status=134)
+        text_login(broken)
+        broken.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    with subtest("missing: no scootgreet binary is noted as 127, then a text login"):
+        missing.wait_for_unit("greetd.service")
+        fell_back(missing, status=127)
+        text_login(missing)
+        missing.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+  '';
+}
