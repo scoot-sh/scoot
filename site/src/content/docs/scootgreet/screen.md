@@ -177,7 +177,9 @@ the `greeter` user alone. It writes the file after greetd accepts a login, so th
 and says why in the log. Delete the file to forget everything, or a
 person's `session` line to forget only their session. It reads the file
 again just before it writes, so an edit made while the login screen shows,
-from another console or over SSH, is kept.
+from another console or over SSH, is kept. If it cannot read the file
+then (its permissions changed, or something else took its place), it
+leaves the file alone, does not remember that login, and says why in the log.
 
 If no session is installed, the screen starts `fallback-session` if you set
 it. Otherwise it says where it looked, and Escape leaves for the text login.

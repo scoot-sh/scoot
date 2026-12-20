@@ -865,7 +865,7 @@ fn geometry(
     let mut shown = !hits(on_window(row_reach, row_start, 0));
     // The confirm: the whole question where it fits, else Cancel and the
     // action alone.
-    let confirm_at = |painter: &PowerPainter| {
+    let confirm_at = |painter: &PowerPainter, lifted: u32| {
         let c = painter.confirm_damage(text, FAR, FAR);
         // In a left-hand corner the capsule's own edge is at the inset, as
         // `state_corner` draws it, its shadow reaching past: the widest
@@ -880,15 +880,15 @@ fn geometry(
             .map(|confirm| confirm.capsule.x)
             .min()
             .unwrap_or(c.x);
-        on_window(c, start, 0)
+        on_window(c, start, lifted)
     };
     let mut compact = false;
     if shown {
-        let whole = confirm_at(painter);
+        let whole = confirm_at(painter, 0);
         if hits(whole) || !inside(whole) {
             painter.set_compact_confirm(true);
             compact = true;
-            let short = confirm_at(painter);
+            let short = confirm_at(painter, 0);
             shown = !hits(short) && inside(short);
         }
     }
@@ -1008,11 +1008,17 @@ fn geometry(
     let lifted = gap + line * REFUSED_LINES as u32;
     let refusal_top = out_h - i64::from(inset_px) - i64::from(lifted - gap);
     let width = px(POWER_REFUSED_WIDTH).min(room).min(free(refusal_top));
+    // A refusal stays until the next confirmed press, so a confirm opens
+    // over it, lifted as the row is: whole or compact, as decided above.
+    // The state's left edge: the chip's, where it is before the buttons.
+    let state_start = chip_reach.map_or(row_start, |(_, start)| start);
     let refusal_on_card = top
         || width < px(REFUSED_LEAST)
-        || hits(on_window(row_reach, row_start, lifted))
+        || hits(on_window(row_reach, state_start, lifted))
+        || hits(confirm_at(painter, lifted))
+        || confirm_at(painter, lifted).1 < 0
         || chip_reach.is_some_and(|(r, start)| hits(on_window(r, start, lifted)))
-        || on_window(row_reach, row_start, lifted).1 < 0;
+        || on_window(row_reach, state_start, lifted).1 < 0;
     if !shown {
         // Nothing: a pixel in the corner, drawn clear and never hit.
         chip_shown = false;

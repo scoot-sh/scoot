@@ -85,6 +85,8 @@ describe("the field's canonical states (shared with the lock screen)", () => {
       fingerprint: ["disabled", false, "Password"],
       // going-back: still checking, a back waiting for PAM's answer.
       "going-back": ["checking", false, "Password"],
+      // going-back-finger: closed, as for the finger, the back waiting.
+      "going-back-finger": ["disabled", false, "Password"],
     }
     for (const scenario of GREET_SCENARIOS) {
       const f = prompt(greetView(at({ scenario, users: "list" })))

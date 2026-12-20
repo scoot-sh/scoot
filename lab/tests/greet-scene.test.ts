@@ -155,6 +155,14 @@ describe("the login screen that ships", () => {
     expect(v.hints).not.toContain(LOGIN_BUSY)
   })
 
+  it("keeps PAM's finger text and says a back waits, without the hint to wait, in both", () => {
+    const message = "Place your finger on the fingerprint reader. " + LOGIN_GOING_BACK
+    expect(login({ scenario: "going-back-finger" })).toMatchObject({ state: "disabled", message })
+    expect(login({ scenario: "going-back-finger" }).message).not.toContain(LOGIN_FINGER)
+    const v = greetView({ ...defaultGreet(), scenario: "going-back-finger" })
+    expect(v.messages).toEqual([{ kind: "info", text: message }])
+  })
+
   it("closes the field while PAM waits for a finger", () => {
     expect(login({ scenario: "fingerprint" })).toMatchObject({ state: "disabled", message: expect.stringMatching(/fingerprint reader\. Or wait to type your password/) })
   })

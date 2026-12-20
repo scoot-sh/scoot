@@ -27,8 +27,9 @@ fi
 # spelling gets by (an indented or quoted key, a renamed or single-quoted
 # package, a target table): the crates that depend on libc directly, as
 # Cargo resolves it, for any target, normal, build and dev dependencies.
+# A loop's status is its last command's: each cargo that fails fails this.
 direct=$(for root in "$package" scootui; do
-    cargo tree -p "$root" -i libc -e normal,build,dev --target all --prefix depth --depth 1
+    cargo tree -p "$root" -i libc -e normal,build,dev --target all --prefix depth --depth 1 || exit 1
 done)
 own=$(sed -n 's/^1\([^ ]*\) .*/\1/p' <<<"$direct" | grep -xE "scootui|$package" | sort -u || true)
 if [ -n "$own" ]; then

@@ -1140,16 +1140,24 @@ fn every_wait_looks_different() {
         last.is_some_and(|last| last == "post_auth_message_response")
     };
     desk.greetd.wait_for("the message", acknowledged);
-    shots.keep(desk.changed(1, &typed), "fingerprint");
+    let finger = desk.changed(1, &typed);
+    shots.keep(finger.clone(), "fingerprint");
+    // Shift+Tab while PAM waits for a finger: PAM's words stay, and the
+    // line says the screen goes back once the check is done.
+    desk.key("shift+Tab");
+    shots.keep(desk.changed(1, &finger), "going-back-finger");
     let asked = |greetd: &FakeGreetd| {
         greetd
             .responses()
             .last()
             .is_some_and(|r| r["auth_message_type"] == "secret")
     };
+    // PAM's next prompt comes, and the screen goes back: it cancels.
     desk.greetd.release();
-    desk.greetd.wait_for("the prompt", asked);
-    back(&desk);
+    desk.greetd
+        .wait_for("the going back", |greetd| !greetd.configuring());
+    desk.idle();
+    desk.key("ctrl+u");
     desk.sign_in_as("slow");
     desk.greetd.wait_for("the password", asked);
     desk.idle();

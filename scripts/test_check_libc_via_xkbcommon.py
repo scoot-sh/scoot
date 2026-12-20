@@ -76,8 +76,10 @@ def workspace(tmp, own=None):
     return root
 
 
-def gate(root):
+def gate(root, path=None):
     env = dict(os.environ, CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR=str(root / "target"))
+    if path:
+        env["PATH"] = path
     return subprocess.run([str(root / "scripts" / "check-libc-via-xkbcommon"), PACKAGE],
                           cwd=root, capture_output=True, text=True, env=env)
 
@@ -107,6 +109,27 @@ class Gate(unittest.TestCase):
             out = gate(root)
             self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
             self.assertIn("stray", out.stdout)
+
+    def test_a_cargo_tree_that_fails_for_either_crate_fails_the_gate(self):
+        cargo = shutil.which("cargo")
+        self.assertIsNotNone(cargo)
+        for who in (PACKAGE, "scootui"):
+            with self.subTest(crate=who), tempfile.TemporaryDirectory() as tmp:
+                root = workspace(tmp)
+                # A cargo that fails the direct-dependency query for `who`
+                # alone, saying nothing on stdout.
+                shim = root / "bin"
+                shim.mkdir()
+                (shim / "cargo").write_text(
+                    "#!/usr/bin/env bash\n"
+                    f'if [[ " $* " == *" --depth 1"* && " $* " == *" -p {who} "* ]]; then\n'
+                    '    echo "error: failed to read the manifest" >&2; exit 101\n'
+                    "fi\n"
+                    f'exec {cargo} "$@"\n')
+                (shim / "cargo").chmod(0o755)
+                out = gate(root, f"{shim}:{os.environ['PATH']}")
+                self.assertNotEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertNotIn("ok:", out.stdout)
 
 
 if __name__ == "__main__":

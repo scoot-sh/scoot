@@ -91,5 +91,7 @@ export function loginScreen(s: GreetState): LoginScreen {
       return { ...base, state: "disabled", message: `${notes([GREET_SAMPLE.finger])}. ${LOGIN_FINGER}` }
     case "going-back":
       return { ...base, state: "checking", message: LOGIN_GOING_BACK }
+    case "going-back-finger":
+      return { ...base, state: "disabled", message: `${notes([GREET_SAMPLE.finger])}. ${LOGIN_GOING_BACK}` }
   }
 }

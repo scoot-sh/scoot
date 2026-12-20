@@ -278,3 +278,65 @@ fn an_edit_to_the_state_file_while_the_screen_shows_is_kept() {
         "bob is not listed: {saved:?}"
     );
 }
+
+/// Logs bob in, the person picked, with `people` remembering.
+fn bob_logs_in(people: &mut super::super::people::People) {
+    let mut desk = picked("bob");
+    desk.say(Response::Success);
+    desk.pam(Pam::Secret, "Password: ");
+    desk.type_text("pw");
+    desk.key(ENTER);
+    desk.say(Response::Success);
+    desk.say(Response::Success);
+    people.accept(&desk.flow, || {});
+}
+
+#[test]
+fn a_state_file_that_cannot_be_read_at_the_save_is_left_as_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    let held = "last-user carol\nsession carol sway\nsession dave scoot\n";
+    std::fs::write(&path, held).unwrap();
+    let mut people = super::super::people::People::for_tests(path.clone());
+    // Meanwhile it can no longer be read.
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        // Running as root: no permission stops a read.
+        eprintln!("skipped: the file is still readable (root?)");
+        return;
+    }
+    bob_logs_in(&mut people);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), held);
+}
+
+#[test]
+fn a_state_path_that_is_no_longer_a_file_at_the_save_is_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state");
+    std::fs::write(&path, "last-user carol\nsession carol sway\n").unwrap();
+    let mut people = super::super::people::People::for_tests(path.clone());
+    // Meanwhile something else takes its place: a fifo, never opened for
+    // writing, so a read would wait for ever were it not refused.
+    std::fs::remove_file(&path).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+    bob_logs_in(&mut people);
+    let kind = std::fs::symlink_metadata(&path).unwrap().file_type();
+    assert!(
+        std::os::unix::fs::FileTypeExt::is_fifo(&kind),
+        "the fifo is still there: {kind:?}"
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        1,
+        "and nothing beside it"
+    );
+}

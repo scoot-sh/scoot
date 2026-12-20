@@ -50,9 +50,11 @@ export type FieldState = (typeof FIELD_STATES)[number]
  * and an info MessageLine with PAM's text), fingerprint (the field
  * closed while PAM waits for a finger, with PAM's text), and going-back
  * (checking, with Shift+Tab or Escape pressed meanwhile: an info line says
- * the screen goes back once the check is done, in place of the busy line).
+ * the screen goes back once the check is done, in place of the busy line),
+ * and going-back-finger (the same while PAM waits for a finger: PAM's text,
+ * then that line, in place of the hint to wait to type the password).
  */
-export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired", "fingerprint", "going-back"] as const
+export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired", "fingerprint", "going-back", "going-back-finger"] as const
 export type GreetScenario = (typeof GREET_SCENARIOS)[number]
 
 /** greet.toml's `user-list`: "list" (the default, as natively) lists the machine's people; "typed" is `user-list = false` (and a machine with nobody to list): a Username field, nobody listed or named. */
@@ -413,6 +415,11 @@ export function greetView(s: GreetState): GreetView {
       // A back pressed while PAM checks waits for its answer, and says so.
       fields.push(field("secret", "Password", "checking", true, { dots: dotsOf(GREET_SAMPLE.typed) }))
       messages.push({ kind: "info", text: GOING_BACK_TEXT })
+      break
+    case "going-back-finger":
+      // The same while PAM waits for a finger: its text stays, the line after it.
+      fields.push(field("secret", "Password", "disabled", false))
+      messages.push({ kind: "info", text: `${GREET_SAMPLE.finger}. ${GOING_BACK_TEXT}` })
       break
   }
   const prompt = fields.find((f) => f.id === "secret")!

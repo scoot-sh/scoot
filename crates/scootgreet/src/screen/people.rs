@@ -183,7 +183,17 @@ impl People {
         // The file as it is now, not as the screen read it at start: a
         // line deleted meanwhile (the way to move someone to another
         // session) stays deleted, and only this login's lines change.
-        let (now, note) = state::load(&self.state_path);
+        // A file that is there and cannot be read is left as it is: saving
+        // over it would lose what it holds.
+        let (now, note) = match state::reread(&self.state_path) {
+            Ok(now) => now,
+            Err(why) => {
+                crate::say::warning(format_args!(
+                    "scootgreet: {why}; the login is not remembered"
+                ));
+                return;
+            }
+        };
         if let Some(note) = note {
             crate::say::warning(format_args!("scootgreet: {note}"));
         }
