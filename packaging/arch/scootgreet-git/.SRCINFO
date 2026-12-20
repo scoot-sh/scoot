@@ -18,6 +18,7 @@ pkgbase = scootgreet-git
 	depends = libgcc
 	depends = libxkbcommon
 	depends = sh
+	optdepends = scoot: the session the text login starts (without it, the login shell)
 	optdepends = ttf-dejavu: sans font the screen finds on its own
 	provides = scootgreet
 	conflicts = scootgreet

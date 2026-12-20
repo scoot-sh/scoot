@@ -19,15 +19,20 @@ tag, no release in CI or out of it.
 `scootgreet` installs the binary, the two scripts greetd runs
 (`scootgreet-greeter` and `scootgreet-fallback` in `%{_bindir}`, mode
 `0755`, filled in by `packaging/scootgreet/fill-scripts`; the text login
-starts `/usr/bin/scoot-session`), `scootgreet.conf` in `%{_tmpfilesdir}`
-(`/var/lib/scootgreet` for greetd's greeter user, created in `%post`) and a
-`greetd-config.toml.example` under `%doc`. It requires `greetd` and
-`cage`, programs it runs. Fedora 44's greetd 0.10.3 names its greeter
-user `greetd` and ships `/usr/bin/agreety` (its sysusers.d entry and file
-list, 2026-12-20). openSUSE's were not probed (`greetd` did not resolve
-in a Tumbleweed container then): the spec assumes `greeter` and
-`/usr/bin/agreety`, and rpm.yml's openSUSE job fails by name if either is
-wrong.
+starts `/usr/bin/scoot-session`, or what `SCOOTGREET_SESSION` names in
+`/etc/scootgreet/fallback.env`, or the user's login shell when that
+program is missing), `scootgreet.conf` in `%{_tmpfilesdir}`
+(`/var/lib/scootgreet` for greetd's greeter user, created in `%post` and
+owned as a `%ghost` directory) and a `greetd-config.toml.example` on vt 1
+under `%doc`. It requires `greetd` and `cage`, programs it runs, and
+recommends `scoot`, the session the text login starts. The spec keeps
+Fedora's `brp-mangle-shebangs` off the two scripts so they stay byte for
+byte what `fill-scripts` wrote. Fedora 43's greetd names its greeter user
+`greetd`, ships `/usr/bin/agreety` and runs on vt 1; the spec assumes
+`greeter`, `/usr/bin/agreety` and vt 1 on openSUSE. rpm.yml checks all
+of it on both after install (`packaging/scootgreet/check-system`).
+`rpmlintrc` filters openSUSE's spelling error on the word "greetd", for
+the scootgreet package alone.
 
 One tag releases every binary at the repository's one version
 (docs/versioning.md), so all seven specs carry the same `Version` and

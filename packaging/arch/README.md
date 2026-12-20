@@ -64,9 +64,10 @@ bar and the notification daemon link nothing past the C library. The Arch packag
   `extra` on both architectures.
 
 `namcap` is clean on errors; the remaining warnings are each
-explained, not waived: `scootbg` on the `scoot` packages reads as
-unneeded because it is a spawned program dependency,
-not a linked library, which a linkage linter cannot see.
+explained, not waived: `scootbg` on the `scoot` packages, and `sh`,
+`cage`, `greetd` and `greetd-agreety` on the `scootgreet` packages, read
+as unneeded because they are programs the package runs, not linked
+libraries, which a linkage linter cannot see.
 
 ## Installed files
 
@@ -115,12 +116,16 @@ not a linked library, which a linkage linter cannot see.
   (`/usr/bin/scootgreet-greeter` and `/usr/bin/scootgreet-fallback`, mode
   `0755`, filled in by `packaging/scootgreet/fill-scripts` with greetd's
   greeter user `greeter` and `/usr/bin/agreety` from `greetd-agreety`;
-  the text login starts `/usr/bin/scoot-session`),
+  the text login starts `/usr/bin/scoot-session`, or what
+  `SCOOTGREET_SESSION` names in `/etc/scootgreet/fallback.env`, or the
+  user's login shell when that program is missing),
   `/usr/lib/tmpfiles.d/scootgreet.conf` (`/var/lib/scootgreet`, mode
   `0700`, owned by `greeter`; pacman's systemd-tmpfiles hook creates it on
-  install), `/usr/share/doc/scootgreet/greetd-config.toml.example` and
-  licenses. It depends on `greetd`, `greetd-agreety` and `cage`, which
-  it runs rather than links. It never edits `/etc/greetd/config.toml`.
+  install), `/usr/share/doc/scootgreet/greetd-config.toml.example` (vt 1,
+  as greetd's own config) and licenses. It depends on `greetd`,
+  `greetd-agreety` and `cage`, which it runs rather than links, and
+  lists `scoot`, the session the text login starts, in `optdepends`. It
+  never edits `/etc/greetd/config.toml`.
 
 `options=('!debug')`
 everywhere (the auto-split `-debug` subpackages ship a build-id symlink

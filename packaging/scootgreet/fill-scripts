@@ -3,7 +3,8 @@
 # in for one distribution.
 #
 #   packaging/scootgreet/fill-scripts --out DIR --agreety PATH \
-#       --greeter-user NAME [--session COMMAND] [--templates DIR]
+#       --greeter-user NAME --vt N [--session COMMAND] [--settings PATH] \
+#       [--templates DIR]
 #
 # Writes four files into DIR, each named for where it is installed:
 #
@@ -13,25 +14,35 @@
 #                               the greeter user's alone (0700)
 #   greetd-config.toml.example  /usr/share/doc/scootgreet: greetd's
 #                               config with the greeter script as its
-#                               command
+#                               command, on console N (the one the
+#                               distribution's own greetd config uses)
 #
 # The scripts are the crate's own templates (crates/scootgreet/scripts):
-# each NAME=@NAME@ line gets its value shell-quoted and nothing else is
-# rewritten, as nix/lib/scootgreet-scripts.nix does for NixOS. One line is
-# added before the first assignment of each: greetd hands its greeter only
-# what its PAM service sets, which need not hold a PATH with date and
-# sleep, and without sleep the text login's 10 s wait is lost, the wait
-# that keeps systemd from giving up on greetd after repeated failures.
+# each NAME=@NAME@ line gets its value shell-quoted, as
+# nix/lib/scootgreet-scripts.nix does for NixOS. The package adds two
+# blocks, each marked "Set by the package":
 #
-# --session is what the text login starts, written in here at build time
-# (default /usr/bin/scoot-session, the scoot session's Exec): the text
-# login is what runs when everything else has failed, so it reads no
-# config. It must start with an absolute path.
+#  - before the first assignment of each script, a PATH with date and
+#    sleep. greetd hands its greeter only what its PAM service sets, and
+#    without sleep the text login's 10 s wait is lost, the wait that keeps
+#    systemd from giving up on greetd after repeated failures.
+#  - after the text login's session line, the admin's override and the
+#    safety net. An admin can name another session without a rebuild in
+#    the --settings file (default /etc/scootgreet/fallback.env): one line
+#    SCOOTGREET_SESSION=COMMAND, COMMAND starting with an absolute path.
+#    The script reads that line and never runs the file. When the
+#    session's program is not installed, a login starts the user's login
+#    shell, so the console never offers a login that cannot start.
+#
+# --session is what the text login starts by default, written in here at
+# build time (default /usr/bin/scoot-session, the scoot session's Exec).
+# It must start with an absolute path.
 #
 # Refuses, naming what is wrong and writing nothing it has not checked: a
-# relative path, a template without one of its NAME=@NAME@ lines, an
-# @name@ left outside a comment, a greeter user that is not a plain user
-# name, and a script that sh -n rejects. Needs only POSIX sh and sed.
+# relative path, a control character in a value, a template without one
+# of its NAME=@NAME@ lines, an @name@ left outside a comment, a greeter
+# user that is not a plain user name, a vt that is not a number from 1
+# to 63, and a script that sh -n rejects. Needs only POSIX sh and sed.
 set -eu
 
 die() {
@@ -44,7 +55,9 @@ templates="$here/../../crates/scootgreet/scripts"
 out=""
 agreety=""
 user=""
+vt=""
 session="/usr/bin/scoot-session"
+settings="/etc/scootgreet/fallback.env"
 # Where the package puts the programs: the same on every distribution
 # packaged here.
 scootgreet="/usr/bin/scootgreet"
@@ -58,7 +71,9 @@ while [ $# -gt 0 ]; do
         --out) [ $# -ge 2 ] || die "--out needs a value"; out=$2; shift 2 ;;
         --agreety) [ $# -ge 2 ] || die "--agreety needs a value"; agreety=$2; shift 2 ;;
         --greeter-user) [ $# -ge 2 ] || die "--greeter-user needs a value"; user=$2; shift 2 ;;
+        --vt) [ $# -ge 2 ] || die "--vt needs a value"; vt=$2; shift 2 ;;
         --session) [ $# -ge 2 ] || die "--session needs a value"; session=$2; shift 2 ;;
+        --settings) [ $# -ge 2 ] || die "--settings needs a value"; settings=$2; shift 2 ;;
         --templates) [ $# -ge 2 ] || die "--templates needs a value"; templates=$2; shift 2 ;;
         -h|--help)
             sed -n '2,/^set -eu$/{/^set -eu$/d;s/^# \{0,1\}//;p;}' "$0"
@@ -70,21 +85,66 @@ done
 [ -n "$out" ] || die "--out is required"
 [ -n "$agreety" ] || die "--agreety is required"
 [ -n "$user" ] || die "--greeter-user is required"
+[ -n "$vt" ] || die "--vt is required: the console the distribution's greetd config uses"
+# A newline would end the line it is written on (the script's, or the
+# example's TOML string), and no path or command holds a control character.
+for value in "$agreety" "$session" "$settings"; do
+    case "$value" in
+        *[[:cntrl:]]*) die "a value holds a control character: $(printf '%s' "$value" | od -c | sed -n 1p)" ;;
+    esac
+done
 case "$agreety" in /*) ;; *) die "--agreety must be an absolute path, not '$agreety'" ;; esac
 case "$session" in /*) ;; *) die "--session must start with an absolute path, not '$session'" ;; esac
-# A user name tmpfiles.d and greetd both take as one word.
+case "$settings" in /*) ;; *) die "--settings must be an absolute path, not '$settings'" ;; esac
+# A user name tmpfiles.d and greetd both take as one word, and not a path
+# step.
 case "$user" in
-    *[!A-Za-z0-9._-]* | -* ) die "--greeter-user is not a plain user name: '$user'" ;;
+    *[!A-Za-z0-9._-]* | -* | . | .. ) die "--greeter-user is not a plain user name: '$user'" ;;
 esac
+# greetd takes the console's number; Linux has 63.
+case "$vt" in
+    "" | *[!0-9]* | 0*) die "--vt is not a console number: '$vt'" ;;
+esac
+[ "$vt" -le 63 ] || die "--vt is not a console number: '$vt'"
 
 # One argument, quoted for sh: 'it'\''s'.
 quote() {
     printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
-# fill TEMPLATE NAME... : the template with each NAME=@NAME@ line set to
-# the quoted value of the shell variable NAME, and the PATH line before
-# the line FIRST (the template's first assignment).
+# What the package puts after the text login's session line.
+fallback_block="# Set by the package: an admin can name another session without a
+# rebuild, in one line SCOOTGREET_SESSION=COMMAND (COMMAND starting with
+# an absolute path) in the settings file below. The file is read, never
+# run. When the session's program is not installed, a login starts the
+# user's login shell instead, so this console always has a login that
+# can start.
+settings=$(quote "$settings")
+if [ -r \"\$settings\" ]; then
+    while IFS= read -r setting || [ -n \"\$setting\" ]; do
+        case \"\$setting\" in
+            *[[:cntrl:]]*)
+                echo \"scootgreet-fallback: \$settings: a line with a control character is ignored.\" >&2 ;;
+            SCOOTGREET_SESSION=/*)
+                session=\${setting#SCOOTGREET_SESSION=} ;;
+            SCOOTGREET_SESSION=*)
+                echo \"scootgreet-fallback: \$settings: SCOOTGREET_SESSION must start with an absolute path; it is ignored.\" >&2 ;;
+        esac
+    done <\"\$settings\"
+fi
+program=\${session%%[[:space:]]*}
+if [ -n \"\$session\" ] && ! { [ -f \"\$program\" ] && [ -x \"\$program\" ]; }; then
+    echo \"scootgreet-fallback: \$program is not installed, so a login starts your login shell.\" >&2
+    session='\"\${SHELL:-/bin/sh}\" -l'
+fi
+"
+
+# fill TEMPLATE FIRST NAME... : the template with each NAME=@NAME@ line
+# set to the quoted value of the shell variable NAME, the PATH line before
+# the line FIRST (the template's first assignment), and $after_text after
+# the line for the name $after_name, when one is set.
+after_name=""
+after_text=""
 fill() {
     template=$1
     first=$2
@@ -111,14 +171,16 @@ $name=@$name@"*) ;;
 PATH=\"\${PATH:+\$PATH:}/usr/local/bin:/usr/bin:/bin\"; export PATH
 "
         fi
+        after=""
         for name in "$@"; do
             if [ "$line" = "$name=@$name@" ]; then
                 eval "value=\$$name"
                 line="$name=$(quote "$value")"
+                [ "$name" != "$after_name" ] || after=$after_text
             fi
         done
         script="$script$line
-"
+$after"
     done <"$template"
     # Every @name@ outside a comment must be gone.
     holes=$(printf '%s' "$script" | sed -n '/^[[:space:]]*#/d;/@[A-Za-z0-9_]*@/p')
@@ -127,6 +189,8 @@ PATH=\"\${PATH:+\$PATH:}/usr/local/bin:/usr/bin:/bin\"; export PATH
 }
 
 greeter_text=$(fill "$templates/scootgreet-greeter" scootgreet scootgreet cage fallback log)
+after_name=session
+after_text=$fallback_block
 fallback_text=$(fill "$templates/scootgreet-fallback" agreety agreety session)
 
 mkdir -p "$out"
@@ -148,19 +212,21 @@ d /var/lib/scootgreet 0700 $user $user -
 EOF
 
 cat >"$tmp/greetd-config.toml.example" <<EOF
-# greetd's config for scootgreet: copy over /etc/greetd/config.toml (keep
-# the old one) and restart greetd. Restarting greetd ends the sessions it
-# started, yours included.
+# greetd's config for scootgreet. Keep the old /etc/greetd/config.toml,
+# set vt below to the one it names, then copy this over it and restart
+# greetd. Restarting greetd ends the sessions it started, yours included.
 #
 # scootgreet-greeter runs the login screen under cage, and greetd's text
 # login (agreety) whenever the screen cannot start, crashes or stops
-# answering. The text login starts $session.
+# answering. The text login starts $session, or the session
+# SCOOTGREET_SESSION names in $settings.
 #
 # Keep a way back in that does not go through greetd: another console
 # (Ctrl+Alt+F2) or SSH. https://www.scoot.sh/scootgreet/screen/
 
 [terminal]
-vt = 1
+# The console greetd's own config on this distribution uses.
+vt = $vt
 
 [default_session]
 command = "$greeter"

@@ -13,7 +13,8 @@ url='https://github.com/scoot-sh/scoot'
 license=('MIT')
 depends=('cage' 'glibc' 'greetd' 'greetd-agreety' 'libgcc' 'libxkbcommon' 'sh')
 makedepends=('cargo' 'cargo-deny' 'git' 'wayland' 'wayland-protocols')
-optdepends=('ttf-dejavu: sans font the screen finds on its own')
+optdepends=('scoot: the session the text login starts (without it, the login shell)'
+            'ttf-dejavu: sans font the screen finds on its own')
 provides=('scootgreet')
 conflicts=('scootgreet')
 options=('!debug')
@@ -44,9 +45,10 @@ build() {
   # The two scripts greetd runs, the tmpfiles.d entry and the greetd
   # config example, filled in for Arch: greetd's greeter user is
   # `greeter` (greetd's sysusers.d entry) and agreety is /usr/bin/agreety
-  # (greetd-agreety). The text login starts the scoot session.
+  # (greetd-agreety), and greetd's config.toml runs it on vt 1. The text
+  # login starts the scoot session.
   sh packaging/scootgreet/fill-scripts --out "$srcdir/greetd-files" \
-    --agreety /usr/bin/agreety --greeter-user greeter \
+    --agreety /usr/bin/agreety --greeter-user greeter --vt 1 \
     --session /usr/bin/scoot-session
 }
 

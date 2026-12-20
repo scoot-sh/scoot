@@ -163,8 +163,10 @@ jobs:
           root=$(mktemp -d)
           (cd "$root" && rpm2cpio "$rpm" | cpio -idm 2>/dev/null)
           sh packaging/scootgreet/check-installed --root "$root" \
-            --agreety /usr/bin/agreety --greeter-user greetd \
+            --agreety /usr/bin/agreety --greeter-user greetd --vt 1 \
             --session /usr/bin/scoot-session
+          rpm -qp --recommends "$rpm" | grep -qx 'scoot' \
+            || { echo "::error title=scootgreet RPM does not recommend scoot::the text login's session is in scoot."; exit 1; }
           rpm -qp --scripts "$rpm" | grep -q 'systemd-tmpfiles --create' \
             || { echo "::error title=scootgreet RPM makes no /var/lib/scootgreet::its %post runs no systemd-tmpfiles --create."; exit 1; }
 
@@ -209,11 +211,10 @@ jobs:
           scootnotify --version
           scoot-globalshortcuts-portal --version
           scootgreet --version
-          # The greeter's state directory, the greeter user's alone, and
-          # what the scripts run.
-          test "$(stat -c %U:%G:%a /var/lib/scootgreet)" = greetd:greetd:700
-          test -x /usr/bin/agreety
-          test -x /usr/bin/cage
+          # The greeter against greetd as Fedora ships it: the state
+          # directory, the greeter user's alone; agreety and cage; and the
+          # example on greetd's own vt.
+          sh packaging/scootgreet/check-system --greeter-user greetd --agreety /usr/bin/agreety
           scootbar daemon --check --config /usr/share/doc/scootbar/bar.toml.example
           scootlaunch --check
           dbus-run-session -- scootnotify daemon --check --config /usr/share/doc/scootnotify/notify.toml.example
@@ -362,6 +363,23 @@ jobs:
           echo "ok: the scoot RPM ships the session units with ExecStart=/usr/bin/scoot --tty"
           echo '::endgroup::'
 
+          echo '::group::scootgreet files in the scootgreet RPM'
+          # The same test as the Fedora job's, with the docs where SUSE
+          # puts them.
+          rpm=$(echo "$GITHUB_WORKSPACE"/rpmbuild/RPMS/*/scootgreet-0*.rpm)
+          rpm -qlvp "$rpm"
+          root=$(mktemp -d)
+          (cd "$root" && rpm2cpio "$rpm" | cpio -idm 2>/dev/null)
+          sh packaging/scootgreet/check-installed --root "$root" \
+            --agreety /usr/bin/agreety --greeter-user greeter --vt 1 \
+            --session /usr/bin/scoot-session --doc-dir usr/share/doc/packages/scootgreet
+          # What rpmlint's potential-bashisms warning on the text login
+          # points at, for the record.
+          if command -v checkbashisms >/dev/null 2>&1; then
+            checkbashisms "$root/usr/bin/scootgreet-fallback" "$root/usr/bin/scootgreet-greeter" || :
+          fi
+          echo '::endgroup::'
+
           echo '::group::rpmlint the built RPMs'
           # -r packaging/rpm/rpmlintrc holds the documented 'config'
           # override (see that file); it is used, so a stale filter
@@ -384,14 +402,19 @@ jobs:
           # sort after the vendor file.
           mkdir -p /etc/zypp/zypp.conf.d
           printf '[main]\nrpm.install.excludedocs = no\n' > /etc/zypp/zypp.conf.d/zz-scoot-docs.conf
+          # systemd first, so the scootgreet %post finds systemd-tmpfiles.
+          zypper --non-interactive install --no-recommends systemd
           zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm \
             "$GITHUB_WORKSPACE"/rpmbuild/RPMS/*/*.rpm
           scoot --version
           scootgreet --version
-          # Not probed when the spec was written: the greeter user and
-          # agreety path scootgreet.spec assumes for openSUSE.
-          getent passwd greeter || { echo "::error title=openSUSE greetd has no greeter user::fix greeter_user in scootgreet.spec."; exit 1; }
-          test -x /usr/bin/agreety || { echo "::error title=openSUSE agreety is not /usr/bin/agreety::fix agreety in scootgreet.spec."; exit 1; }
+          # The greeter user, agreety path and vt scootgreet.spec names
+          # for openSUSE, against its greetd.
+          rpm -q greetd cage
+          getent passwd greeter || { echo "::error title=openSUSE greetd has no greeter user::fix greeter_user in scootgreet.spec."; rpm -q --scripts greetd; exit 1; }
+          sh packaging/scootgreet/check-system --greeter-user greeter --agreety /usr/bin/agreety \
+            --doc-dir /usr/share/doc/packages/scootgreet \
+            || { rpm -ql greetd; exit 1; }
           scootbg --version
           scootbar --version
           scootlaunch --version

@@ -163,6 +163,9 @@ class ControlTest(unittest.TestCase):
         depends = [line for line in p.stdout.splitlines() if line.startswith("Depends:")]
         self.assertEqual(depends, ["Depends: libc6 (>= 2.36), libxkbcommon0 (>= 0.8.0), greetd, cage"])
         self.assertIn("Suggests: fonts-dejavu-core", p.stdout)
+        # The session the text login starts by default, weakly: without
+        # it the text login starts the user's login shell.
+        self.assertIn("\nRecommends: scoot\n", p.stdout)
         self.assertNotIn("scootbg", p.stdout)
 
     def test_only_the_greeter_depends_on_greetd(self):
@@ -173,6 +176,7 @@ class ControlTest(unittest.TestCase):
             )
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertNotIn("greetd", p.stdout, package)
+            self.assertNotIn("Recommends:", p.stdout, package)
 
     def test_no_source_only_fields_in_a_binary_control(self):
         # Standards-Version lives in debian/control, not in an

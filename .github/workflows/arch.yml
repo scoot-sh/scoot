@@ -217,7 +217,7 @@ jobs:
             root=$(mktemp -d)
             tar -xpf "$p" -C "$root"
             sh packaging/scootgreet/check-installed --root "$root" \
-              --agreety /usr/bin/agreety --greeter-user greeter \
+              --agreety /usr/bin/agreety --greeter-user greeter --vt 1 \
               --session /usr/bin/scoot-session
           done
 
@@ -264,9 +264,11 @@ jobs:
           scootnotify --version
           scoot-globalshortcuts-portal --version
           scootgreet --version
-          # The greeter's state directory, made on install by pacman's
-          # systemd-tmpfiles hook for the user greetd's sysusers entry made.
-          test "$(stat -c %U:%G:%a /var/lib/scootgreet)" = greeter:greeter:700
+          # The greeter against greetd as Arch ships it: the state
+          # directory (made on install by pacman's systemd-tmpfiles hook,
+          # for the user greetd's sysusers entry made), agreety and cage,
+          # and the example on greetd's own vt.
+          sh packaging/scootgreet/check-system --greeter-user greeter --agreety /usr/bin/agreety
           scootbar daemon --check --config /usr/share/doc/scootbar/bar.toml.example
           scootlaunch --check
           dbus-run-session -- scootnotify daemon --check --config /usr/share/doc/scootnotify/notify.toml.example

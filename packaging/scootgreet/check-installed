@@ -4,7 +4,8 @@
 # unpacked tree.
 #
 #   packaging/scootgreet/check-installed --root DIR --agreety PATH \
-#       --greeter-user NAME [--session COMMAND] [--doc-dir DIR]
+#       --greeter-user NAME --vt N [--session COMMAND] [--settings PATH] \
+#       [--doc-dir DIR]
 #
 # DIR is the unpacked package (DIR/usr/bin/scootgreet and so on). The
 # same flags as fill-scripts, which this runs to know what the files must
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --root) [ $# -ge 2 ] || die "--root needs a value"; root=$2; shift 2 ;;
         --doc-dir) [ $# -ge 2 ] || die "--doc-dir needs a value"; docdir=$2; shift 2 ;;
-        --agreety | --greeter-user | --session | --templates)
+        --agreety | --greeter-user | --vt | --session | --settings | --templates)
             [ $# -ge 2 ] || die "$1 needs a value"
             fill_args="$fill_args $1 $(printf '%s' "$2" | sed "s/'/'\\\\''/g;s/^/'/;s/\$/'/")"
             shift 2 ;;

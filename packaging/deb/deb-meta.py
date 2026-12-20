@@ -183,6 +183,14 @@ RUNS = {
     "scootgreet": "greetd, cage",
 }
 
+# Weak dependencies: what the text login starts by default is the scoot
+# session (/usr/bin/scoot-session, in the scoot package). Without it the
+# text login starts the user's login shell, so scoot is recommended, not
+# required: a greeter for another session is a real use.
+RECOMMENDS = {
+    "scootgreet": "scoot",
+}
+
 
 def workspace_version(source):
     """Read `[workspace.package] version = "X.Y.Z"` from the root
@@ -275,6 +283,8 @@ def render_control(package, source, arch, depends, scootbg_version=None,
         dep_list.append(f"scootbg (= {scootbg_version})")
     if dep_list:
         lines.append(f"Depends: {', '.join(dep_list)}")
+    if package in RECOMMENDS:
+        lines.append(f"Recommends: {RECOMMENDS[package]}")
     if SUGGESTS[package]:
         lines.append(f"Suggests: {SUGGESTS[package]}")
     lines.append(f"Description: {SHORT[package]}")

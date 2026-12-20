@@ -1,0 +1,94 @@
+#!/bin/sh
+# check-system: an installed scootgreet package fits the greetd on this
+# system. Each package workflow runs it after installing the package.
+#
+#   packaging/scootgreet/check-system --greeter-user NAME --agreety PATH \
+#       [--doc-dir DIR] [--root DIR]
+#
+# Fails, naming each problem, unless:
+#   - /var/lib/scootgreet is a directory owned by NAME:NAME, mode 700
+#     (the tmpfiles.d entry, made at install time);
+#   - agreety and /usr/bin/cage are executable (the programs the two
+#     scripts run);
+#   - the greetd config example's vt is the vt that greetd's own config
+#     (/etc/greetd/config.toml, or /usr/etc/greetd/config.toml) names, so
+#     copying the example over it keeps greetd on its console.
+# --doc-dir is where the example is (default /usr/share/doc/scootgreet);
+# --root is a tree to check instead of / (for its tests).
+set -eu
+
+die() {
+    echo "check-system: $*" >&2
+    exit 2
+}
+
+user=""
+agreety=""
+docdir="/usr/share/doc/scootgreet"
+root=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --greeter-user) [ $# -ge 2 ] || die "$1 needs a value"; user=$2; shift 2 ;;
+        --agreety) [ $# -ge 2 ] || die "$1 needs a value"; agreety=$2; shift 2 ;;
+        --doc-dir) [ $# -ge 2 ] || die "$1 needs a value"; docdir=$2; shift 2 ;;
+        --root) [ $# -ge 2 ] || die "$1 needs a value"; root=$2; shift 2 ;;
+        -h|--help)
+            sed -n '2,/^set -eu$/{/^set -eu$/d;s/^# \{0,1\}//;p;}' "$0"
+            exit 0 ;;
+        *) die "unknown argument: $1" ;;
+    esac
+done
+[ -n "$user" ] || die "--greeter-user is required"
+[ -n "$agreety" ] || die "--agreety is required"
+
+problems=0
+problem() {
+    echo "check-system: $*" >&2
+    problems=$((problems + 1))
+}
+
+state="$root/var/lib/scootgreet"
+if [ ! -d "$state" ]; then
+    problem "no /var/lib/scootgreet: the tmpfiles.d entry was not applied"
+else
+    got=$(stat -c %U:%G:%a "$state")
+    [ "$got" = "$user:$user:700" ] \
+        || problem "/var/lib/scootgreet is $got, not $user:$user:700"
+fi
+
+[ -x "$root$agreety" ] || problem "no agreety at $agreety: the text login cannot run"
+[ -x "$root/usr/bin/cage" ] || problem "no cage at /usr/bin/cage: the login screen cannot run"
+
+# The first vt = N line, quoted or not; empty when there is none or it is
+# not a number (vt = "next").
+vt_of() {
+    sed -n 's/^[[:space:]]*vt[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$1" | sed -n 1p
+}
+
+example="$root$docdir/greetd-config.toml.example"
+config=""
+name=""
+for candidate in /etc/greetd/config.toml /usr/etc/greetd/config.toml; do
+    if [ -f "$root$candidate" ]; then
+        config=$root$candidate
+        name=$candidate
+        break
+    fi
+done
+want=""
+if [ ! -f "$example" ]; then
+    problem "no $docdir/greetd-config.toml.example"
+elif [ -z "$config" ]; then
+    problem "greetd has no config at /etc/greetd/config.toml or /usr/etc/greetd/config.toml"
+else
+    want=$(vt_of "$config")
+    have=$(vt_of "$example")
+    [ -n "$want" ] && [ "$want" = "$have" ] \
+        || problem "the example runs greetd on vt '$have', but $name names vt '$want': fix the package's --vt"
+fi
+
+if [ "$problems" -gt 0 ]; then
+    echo "check-system: $problems problem(s)" >&2
+    exit 1
+fi
+echo "ok: /var/lib/scootgreet is $user:$user:700, agreety and cage run, and the example keeps greetd on vt $want"

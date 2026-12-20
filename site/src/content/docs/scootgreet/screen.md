@@ -21,7 +21,8 @@ or your current login screen; see
 ## From a package
 
 The deb, rpm and Arch recipes in `packaging/` build a `scootgreet` package
-(no repository publishes it yet). It pulls in greetd and cage and installs:
+(no repository publishes it yet). It pulls in greetd and cage, recommends
+scoot (the session its text login starts), and installs:
 
 | File | What it is |
 |---|---|
@@ -32,27 +33,46 @@ The deb, rpm and Arch recipes in `packaging/` build a `scootgreet` package
 | `greetd-config.toml.example` in the package's docs | greetd's config with the greeter script as its command |
 
 The package never edits greetd's config, so installing it changes nothing
-until you pick it. Make sure of a way back in first, as in
-[Set it up](#set-it-up), then copy the example over
-`/etc/greetd/config.toml`, keeping the old one, and restart greetd:
+until you pick it. To pick it:
+
+1. Make sure of a way back in, as in [Set it up](#set-it-up).
+2. Copy the example to `/tmp` and check its `vt`. It is the console your
+   distribution's greetd uses (7 on Debian and Ubuntu, 1 on Fedora,
+   openSUSE and Arch). If your `/etc/greetd/config.toml` names another,
+   use that one: two programs on one console leave it without a login.
+3. Keep the old config, put the example in its place and restart greetd:
 
 ```sh
+cp /usr/share/doc/scootgreet/greetd-config.toml.example /tmp/greetd.toml
+grep '^vt' /etc/greetd/config.toml /tmp/greetd.toml   # the same number?
 sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.old
-sudo cp /usr/share/doc/scootgreet/greetd-config.toml.example /etc/greetd/config.toml
+sudo cp /tmp/greetd.toml /etc/greetd/config.toml
 sudo systemctl restart greetd
 ```
 
 On openSUSE the example is under `/usr/share/doc/packages/scootgreet/`.
 The example names your distribution's greeter user (`_greetd` on Debian
-and Ubuntu, `greetd` on Fedora, `greeter` on Arch) and `vt = 1`; keep the
-`vt` your old config had. To undo it, put the old file back and restart
-greetd.
+and Ubuntu, `greetd` on Fedora, `greeter` on openSUSE and Arch). To undo
+it, put the old file back and restart greetd.
 
-The text login starts `/usr/bin/scoot-session`, written into
-`scootgreet-fallback` when the package was built: the text login runs when
-everything else has failed, so it reads no config. To start something
-else, rebuild the package with another `--session` for
-`packaging/scootgreet/fill-scripts`, or set it up by hand as below.
+### The text login's session
+
+The text login starts `/usr/bin/scoot-session`. To start something else,
+write it in `/etc/scootgreet/fallback.env`, one line, with no quotes
+around the command:
+
+```sh
+SCOOTGREET_SESSION=/usr/bin/sway --unsupported-gpu
+```
+
+The command must start with an absolute path; a line that does not is
+ignored, and the text login says so on the console. The file is read, never
+run as a script. When the session's program is not installed (scoot
+removed, say), a login starts the user's login shell instead, so the
+console always has a login that works.
+
+Removing the package keeps `/var/lib/scootgreet`; purging the deb
+removes it.
 
 ## Set it up
 

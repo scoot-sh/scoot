@@ -135,13 +135,21 @@ asserted in CI, so one build runs on trixie, noble and newer.
   (`/usr/bin/scootgreet-greeter` and `/usr/bin/scootgreet-fallback`, mode
   `0755`, filled in by `packaging/scootgreet/fill-scripts` with Debian's
   greeter user `_greetd` and `/usr/sbin/agreety`; the text login starts
-  `/usr/bin/scoot-session`), `/usr/lib/tmpfiles.d/scootgreet.conf`
+  `/usr/bin/scoot-session`, or what `SCOOTGREET_SESSION` names in
+  `/etc/scootgreet/fallback.env`, or the user's login shell when that
+  program is missing), `/usr/lib/tmpfiles.d/scootgreet.conf`
   (`/var/lib/scootgreet`, mode `0700`, owned by `_greetd`, created at
-  once by the package's `postinst` when `systemd-tmpfiles` is there), a
-  `greetd-config.toml.example`, licenses, inventory, notice and a
-  changelog. `Depends` adds `greetd` and `cage` to what shlibdeps derives
-  (`libxkbcommon0` past the C library, as the launcher): programs it
-  runs, not libraries it links. It never edits `/etc/greetd/config.toml`.
+  once by the package's `postinst` when `systemd-tmpfiles` is there, and
+  removed by its `postrm` on purge only), a `greetd-config.toml.example`
+  on vt 7 (Debian's greetd config uses vt 7), licenses, inventory,
+  notice and a changelog. `Depends` adds `greetd` and `cage` to what
+  shlibdeps derives (`libxkbcommon0` past the C library, as the
+  launcher): programs it runs, not libraries it links. `Recommends:
+  scoot`, the session the text login starts. It never edits
+  `/etc/greetd/config.toml`. deb.yml installs it on bookworm (amd64 and
+  arm64) and Ubuntu 24.04 and runs `packaging/scootgreet/check-system`
+  there; where the archive lacks greetd or cage, the run warns and skips
+  the greeter.
   Debian 12 ships greetd 0.9.0 and cage 0.1.4, Debian 13 greetd 0.10.3
   and cage 0.2.0 (`apt-cache policy`, 2026-12-20).
 - `scoot-globalshortcuts-portal`: `/usr/bin/scoot-globalshortcuts-portal`,

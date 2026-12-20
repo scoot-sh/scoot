@@ -140,13 +140,14 @@ for pkg in scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-
         scootgreet)
             # The two scripts greetd runs, the tmpfiles.d entry and the
             # greetd config example, filled in for Debian: greetd's
-            # greeter user is _greetd and agreety is /usr/sbin/agreety
-            # (greetd's own package, bookworm and trixie alike). The text
-            # login starts the scoot session. Nothing touches greetd's
-            # config: picking scootgreet is the admin's step.
+            # greeter user is _greetd, agreety is /usr/sbin/agreety and
+            # greetd runs on vt 7 (greetd's own package and config,
+            # bookworm and trixie alike). The text login starts the scoot
+            # session. Nothing touches greetd's config: picking scootgreet
+            # is the admin's step.
             sh "$HERE/../scootgreet/fill-scripts" --out "$OUT/scootgreet-files" \
                 --templates "$SOURCE/crates/scootgreet/scripts" \
-                --agreety /usr/sbin/agreety --greeter-user _greetd \
+                --agreety /usr/sbin/agreety --greeter-user _greetd --vt 7 \
                 --session /usr/bin/scoot-session
             install -m755 "$OUT/scootgreet-files/scootgreet-greeter" "$STAGE/usr/bin/scootgreet-greeter"
             install -m755 "$OUT/scootgreet-files/scootgreet-fallback" "$STAGE/usr/bin/scootgreet-fallback"
@@ -164,6 +165,16 @@ if [ "$1" = configure ] && command -v systemd-tmpfiles >/dev/null 2>&1; then
 fi
 POSTINST
             chmod 755 "$STAGE/DEBIAN/postinst"
+            # What it remembers goes on purge only: a remove keeps it for
+            # a reinstall, as dpkg keeps conffiles.
+            cat >"$STAGE/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/scootgreet
+fi
+POSTRM
+            chmod 755 "$STAGE/DEBIAN/postrm"
             ;;
     esac
 

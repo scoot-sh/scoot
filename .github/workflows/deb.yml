@@ -264,10 +264,14 @@ jobs:
           root=$(mktemp -d)
           dpkg-deb --extract "$deb" "$root"
           sh packaging/scootgreet/check-installed --root "$root" \
-            --agreety /usr/sbin/agreety --greeter-user _greetd \
+            --agreety /usr/sbin/agreety --greeter-user _greetd --vt 7 \
             --session /usr/bin/scoot-session
           dpkg-deb --ctrl-tarfile "$deb" | tar -t | grep -qx './postinst' \
             || { echo "::error title=scootgreet .deb has no postinst::/var/lib/scootgreet would wait for the next boot."; exit 1; }
+          dpkg-deb --ctrl-tarfile "$deb" | tar -t | grep -qx './postrm' \
+            || { echo "::error title=scootgreet .deb has no postrm::a purge would leave /var/lib/scootgreet behind."; exit 1; }
+          dpkg-deb --field "$deb" Recommends | grep -qx 'scoot' \
+            || { echo "::error title=scootgreet .deb does not recommend scoot::the text login's session is in scoot."; exit 1; }
 
       # DesktopNames is the session's XDG_CURRENT_DESKTOP name: sway
       # ships it in its own session entry and the Nix-built entry
@@ -331,10 +335,20 @@ jobs:
             # proof restores stock dpkg behavior first.
             rm -f /etc/dpkg/dpkg.cfg.d/docker /etc/dpkg/dpkg.cfg.d/excludes
             apt-get update -qq
-            # systemd first, so scootgreet's postinst finds
+            # Each install retried, as on noble below: the runner pool
+            # sporadically fails apt with a dpkg lock-frontend EACCES.
+            retry() {
+              n=0
+              until "$@"; do
+                n=$((n + 1))
+                if [ $n -ge 3 ]; then id; ls -la /var/lib/dpkg/; return 1; fi
+                sleep 10
+              done
+            }
+            # systemd first, so the scootgreet postinst finds
             # systemd-tmpfiles and makes /var/lib/scootgreet at once.
-            apt-get install -y -qq systemd
-            apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet
+            retry apt-get install -y -qq systemd
+            retry apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet
             scoot --version
             scootbg --version
             scootbar --version
@@ -342,11 +356,16 @@ jobs:
             scootnotify --version
             scoot-globalshortcuts-portal --version
             scootgreet --version
-            # The greeter's state directory, the greeter user's alone, and
-            # greetd's own agreety where the text login runs it.
-            test "$(stat -c %U:%G:%a /var/lib/scootgreet)" = _greetd:_greetd:700
-            test -x /usr/sbin/agreety
-            test -x /usr/bin/cage
+            # The greeter against greetd as Debian ships it: the state
+            # directory, for the greeter user alone; agreety and cage; and
+            # the example on the vt the greetd config names.
+            sh /ws/packaging/scootgreet/check-system --greeter-user _greetd --agreety /usr/sbin/agreety
+            # Its state goes on purge only.
+            retry apt-get remove -y -qq scootgreet
+            test -d /var/lib/scootgreet
+            retry apt-get purge -y -qq scootgreet
+            test ! -e /var/lib/scootgreet
+            echo "ok: /var/lib/scootgreet kept on remove, gone on purge"
             # Fonts before --check: the example names no --font, so the
             # bar probes the usual paths (DejaVu first) and --check
             # refuses without one. procps too: the smoke test finds its
@@ -383,7 +402,7 @@ jobs:
 
       - name: Install from the index on Ubuntu 24.04 (glibc-forward check)
         run: |
-          docker run --rm -v "$RUNNER_TEMP/repo:/repo:ro" ubuntu:24.04 bash -euo pipefail -c '
+          docker run --rm -v "$RUNNER_TEMP/repo:/repo:ro" -v "$GITHUB_WORKSPACE:/ws:ro" ubuntu:24.04 bash -euo pipefail -c '
             printf "Types: deb\nURIs: file:/repo\nSuites: bookworm\nComponents: main\nTrusted: yes\n" \
               >/etc/apt/sources.list.d/scoot.sources
             # Same doc exclusion as the bookworm image above (Ubuntu
@@ -396,20 +415,37 @@ jobs:
             # the same commands pass locally, so it is the host, not
             # the packages). Three attempts, then diagnostics for the
             # record.
-            n=0
-            until [ $n -ge 3 ]; do
-              if apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal scootgreet fonts-dejavu-core dbus libglib2.0-bin; then break; fi
-              n=$((n + 1))
-              sleep 10
+            retry() {
+              n=0
+              until "$@"; do
+                n=$((n + 1))
+                if [ $n -ge 3 ]; then id; ls -la /var/lib/dpkg/; return 1; fi
+                sleep 10
+              done
+            }
+            # scootgreet needs greetd and cage from the archive. When
+            # either is missing, the rest is still proven and the run says
+            # so (packaging/deb/README.md lists where they are packaged).
+            greeter=scootgreet
+            for p in greetd cage; do
+              if ! apt-cache show "$p" >/dev/null 2>&1; then
+                echo "::warning title=No $p on Ubuntu 24.04::scootgreet is not installed or checked there."
+                greeter=""
+              fi
             done
-            if [ $n -ge 3 ]; then id; ls -la /var/lib/dpkg/; exit 1; fi
+            # systemd first, as on bookworm, for the scootgreet postinst.
+            retry apt-get install -y -qq systemd
+            retry apt-get install -y -qq scoot scootbg scootbar scootlaunch scootnotify scoot-globalshortcuts-portal $greeter fonts-dejavu-core dbus libglib2.0-bin
             scoot --version
             scootbg --version
             scootbar --version
             scootlaunch --version
             scootnotify --version
             scoot-globalshortcuts-portal --version
-            scootgreet --version
+            if [ -n "$greeter" ]; then
+              scootgreet --version
+              sh /ws/packaging/scootgreet/check-system --greeter-user _greetd --agreety /usr/sbin/agreety
+            fi
             # The font the bar check needs (same requirement as the
             # bookworm check above), plus the session bus the
             # notification daemon check runs under there too.
