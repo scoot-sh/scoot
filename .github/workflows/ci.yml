@@ -166,8 +166,11 @@ jobs:
   #                                           (scripts/ci-lock-packages), and
   #                                           nix_flake; all when the script
   #                                           cannot tell
+  #   nix/tests.nix, nix/*-tests.nix, nix/modules/, the test look packs
+  #                                        -> nix_flake (nix-check), and
+  #                                           docs_site for nix/test-looks/
   #   anything else that is not docs (Cargo.toml, flake.*,
-  #   nix/, .github/, .config/, resources/ outside the session paths
+  #   other nix/ files, .github/, .config/, resources/ outside the session paths
   #   above, devenv.*, other scripts/ and
   #   vm/ files, LICENSE)                  -> all
   #   either side                          -> the scootbg-on-scoot
@@ -764,6 +767,24 @@ jobs:
                   scootlock=true ;;
                 scripts/smoke-test.sh)
                   scoot=true ;;
+                # What only the flake check reads: flake.nix's `checks`
+                # (nix/tests.nix, the other module and package checks and
+                # the look packs they read) and the home-manager and NixOS
+                # modules (`homeModules`, `nixosModules`), which nothing but
+                # those checks and `nix flake show` evaluates. Only
+                # nix-check runs them: every other job's Nix (`nix develop`,
+                # `nix build .#docs-site`, `--inputs-from .`, `nix fmt`)
+                # never evaluates those attributes, and the docs site's
+                # `nix fmt --check` over every .nix file is nix-check's first
+                # step too (NixFlakeOnlyTest in
+                # scripts/test_check_ci_filters.py).
+                nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-look-packs/* | nix/test-look-retired/*)
+                  nix_flake=true ;;
+                # The test looks: the same, and the docs site job's
+                # scripts/check-regreet-css-scope.sh reads their regreet.css.
+                nix/test-looks/*)
+                  nix_flake=true
+                  docs_site=true ;;
                 # vm/compositor-deps.nix feeds every Linux dev shell
                 # (nix/dev-shell.nix imports it on Linux), so a change there
                 # can affect every cargo job, not just the compositor.
@@ -1468,7 +1489,8 @@ jobs:
   # run 50534621328) beside this job.
   #
   # And on `nix-flake`, for what only the flake reads: a Cargo.lock
-  # change (crane vendors every locked package).
+  # change (crane vendors every locked package), and the module checks and
+  # modules only `nix flake check` and `nix flake show` evaluate.
   nix-check:
     name: Nix (flake check)
     needs: changes

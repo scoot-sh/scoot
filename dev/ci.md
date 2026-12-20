@@ -97,7 +97,21 @@ side so a run costs the longest job, not the sum:
   nixpkgs (`cargo-guppy` has no determinator command), so it would mean
   building our own binary and running `cargo metadata` with network
   access at both commits in the `changes` job, while the lock already
-  holds every edge cargo resolved. The check
+  holds every edge cargo resolved.
+  What only the flake check reads runs only `nix-check` (the `nix-flake`
+  output): `nix/tests.nix`, the other `nix/*-tests.nix` checks,
+  `nix/scootui-nixos-fonts-check.nix`, `nix/kache-config-check.nix`,
+  `nix/modules/` and the test look packs. `nix/test-looks/` runs
+  `docs-site` too, whose `check-regreet-css-scope.sh` reads their
+  `regreet.css`. `flake.nix` names these files only in its `checks`,
+  `homeModules` and `nixosModules` outputs, which only `nix flake check`
+  and `nix flake show` evaluate. Every other job's Nix is `nix develop`,
+  `nix build .#docs-site`, `--inputs-from .` or `nix fmt`, and
+  `NixFlakeOnlyTest` fails if that changes, if another Nix file imports
+  one of these files, or if code outside `nix/` reads one without being
+  listed with its job. `flake.nix`, `flake.lock` and the rest of `nix/`
+  still run everything: every job but `release-plz-crates`, `promo`,
+  `session-harness` and the always-run ones evaluates the flake. The check
   keeps no job list of its own; it reads it from `ci.yml`:
   - A job's crates are the `-p` arguments of its cargo commands, plus
     their workspace dependencies (`cargo metadata`). Dev-dependencies

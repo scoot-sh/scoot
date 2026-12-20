@@ -10,7 +10,9 @@ nothing.
 
 Run: python3 scripts/test_check_ci_filters.py [repo-root]
 """
+import fnmatch
 import importlib.machinery
+import os
 import importlib.util
 import re
 import shlex
@@ -172,6 +174,12 @@ CASES = {
     "scripts/test_check_ci_filters.py": {"lab"},
     "scripts/check-ci-filters.py": set(),
     "scripts/ci-lock-packages": set(),
+    # what only the flake check reads
+    "nix/tests.nix": {"nix_flake"},
+    "nix/scootbar-tests.nix": {"nix_flake"},
+    "nix/modules/home.nix": {"nix_flake"},
+    "nix/modules/lock-images.sh": {"nix_flake"},
+    "nix/test-looks/greeter-oak/apps/regreet.css": {"nix_flake", "docs_site"},
     "scripts/rust_source.py": set(),
     "scripts/test_rust_source.py": set(),
     "scripts/check-repo-rules": set(),
@@ -1134,6 +1142,135 @@ class LockModelTest(unittest.TestCase):
         finally:
             cf.LOCK_READERS.clear()
             cf.LOCK_READERS.update(saved)
+
+
+class NixFlakeOnlyTest(unittest.TestCase):
+    """The nix/ files that run only nix-check are evaluated by nothing else:
+    flake.nix names them only in `checks`, `homeModules` and
+    `nixosModules`, which only `nix flake check` and `nix flake show`
+    evaluate; no other Nix file but one of them imports one; every other
+    reader is listed with the job it runs; and no other job evaluates
+    those flake attributes."""
+    FLAKE_ONLY = ("checks", "homeModules", "nixosModules")
+    # Readers outside nix/ and flake.nix: the output their job needs, or None
+    # for code no CI job runs (and the reason that holds is checked below).
+    READERS = {
+        "scripts/check-regreet-css-scope.sh": "docs_site",
+        "lab/scripts/check-nix-export.sh": None,
+        "lab/scripts/check-nix-export.nix": None,
+        "lab/tests/nix-export.test.ts": None,
+        # a path planted in a scratch repository, not this repo's file
+        "scripts/test_check_repo_rules.py": None,
+    }
+    NAMES = re.compile(r"nix/tests\.nix|nix/modules/|\b[\w-]+-tests\.nix|test-looks\b|test-look-packs|"
+                       r"test-look-retired|nixos-fonts-check|kache-config-check")
+    COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
+
+    @staticmethod
+    def narrowed():
+        """{tracked file: outputs} for the arms that set only nix_flake
+        (and docs_site), from ci.yml."""
+        arms = re.findall(r"(?m)^\s+((?:nix/[^\s|)]+(?: \| )?)+)\)\n((?:\s+\w+=true(?: ;;)?\n)+)",
+                          jobs()["changes"])
+        files = subprocess.run(["git", "ls-files", "nix"], cwd=ROOT, capture_output=True,
+                               text=True, check=True).stdout.split()
+        out = {}
+        for patterns, sets in arms:
+            outputs = set(re.findall(r"(\w+)=true", sets))
+            for f in files:
+                if any(fnmatch.fnmatchcase(f, p) for p in patterns.split(" | ")) and f not in out:
+                    out[f] = outputs
+        return out
+
+    def test_the_arms_run_nix_check_and_nothing_else(self):
+        narrowed = self.narrowed()
+        self.assertIn("nix/tests.nix", narrowed)
+        self.assertIn("nix/modules/home.nix", narrowed)
+        for f, outputs in narrowed.items():
+            self.assertLessEqual(outputs, {"nix_flake", "docs_site"}, f)
+            self.assertIn("nix_flake", outputs, f)
+
+    def flake_ranges(self):
+        lines = (ROOT / "flake.nix").read_text().splitlines()
+        heads = [(i, re.match(r"^ {6}([A-Za-z][\w.-]*) =", l).group(1)) for i, l in enumerate(lines)
+                 if re.match(r"^ {6}[A-Za-z][\w.-]* =", l)]
+        ranges = {}
+        for (i, name), nxt in zip(heads, heads[1:] + [(len(lines), None)]):
+            ranges[name] = range(i, nxt[0])
+        return lines, ranges
+
+    def test_flake_nix_names_them_only_where_nix_check_alone_looks(self):
+        lines, ranges = self.flake_ranges()
+        inside = {i for name in self.FLAKE_ONLY for i in ranges[name]}
+        narrowed = self.narrowed()
+        for i, line in enumerate(lines):
+            code = line.split("#", 1)[0]
+            refs = [r.lstrip("./") for r in re.findall(r"\./nix/[\w./-]+", code)]
+            hits = [r for r in refs if any(f == r or f.startswith(r.rstrip("/") + "/") for f in narrowed)]
+            if hits or re.search(r"\b(self\.)?(checks|homeModules|nixosModules)\b", code):
+                with self.subTest(line=i + 1):
+                    self.assertIn(i, inside, line)
+
+    def test_only_narrowed_nix_files_import_them(self):
+        narrowed = self.narrowed()
+        tracked = subprocess.run(["git", "ls-files", "*.nix"], cwd=ROOT, capture_output=True,
+                                 text=True, check=True).stdout.split()
+        for f in tracked:
+            if f == "flake.nix" or f in narrowed:
+                continue
+            here = (ROOT / f).parent
+            for line in (ROOT / f).read_text().splitlines():
+                for ref in re.findall(r"(?<![\w/])\.{1,2}/[\w./-]+", line.split("#", 1)[0]):
+                    target = os.path.relpath(os.path.normpath(here / ref), ROOT)
+                    with self.subTest(file=f, ref=ref):
+                        self.assertFalse(any(n == target or n.startswith(target + "/") for n in narrowed),
+                                         f"{f} reads {target}, which runs only nix-check")
+
+    def test_every_other_reader_is_listed_and_its_job_runs(self):
+        tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
+                                 check=True).stdout.split()
+        hits = set()
+        for f in tracked:
+            if (f.startswith(("nix/", ".github/", ".claude/", "docs/", "dev/", "site/src/content/"))
+                    or f.endswith((".md", ".mdx")) or f in ("flake.nix", "scripts/test_check_ci_filters.py")):
+                continue
+            try:
+                text = (ROOT / f).read_text()
+            except (UnicodeDecodeError, OSError):
+                continue
+            if any(self.NAMES.search(l) and not self.COMMENT.match(l) for l in text.splitlines()):
+                hits.add(f)
+        self.assertEqual(hits, set(self.READERS))
+        narrowed = self.narrowed()
+        for reader, output in self.READERS.items():
+            if output:
+                for f, outputs in narrowed.items():
+                    if f.startswith("nix/test-looks/"):
+                        self.assertIn(output, outputs, f)
+        # The lab's export check runs only with NIX_EXPORT_CHECK=1, which no
+        # workflow sets.
+        workflows = "".join(p.read_text() for p in (ROOT / ".github/workflows").glob("*.yml"))
+        self.assertNotIn("NIX_EXPORT_CHECK", workflows)
+        self.assertIn('process.env.NIX_EXPORT_CHECK === "1"',
+                      (ROOT / "lab/tests/nix-export.test.ts").read_text())
+        self.assertIn('"nix/modules/x.nix"', (ROOT / "scripts/test_check_repo_rules.py").read_text())
+
+    def test_no_job_but_nix_check_evaluates_the_flake_only_attributes(self):
+        for name, body in jobs().items():
+            code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
+            with self.subTest(job=name):
+                if re.search(r"\bnix flake (check|show)\b", code):
+                    self.assertIn("needs.changes.outputs.nix-flake != 'false'", cf.job_if(body) or "")
+                    continue
+                self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
+                for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
+                    self.assertEqual(attr, "docs-site")
+                self.assertNotRegex(code, r"\b(checks|homeModules|nixosModules)\b")
+
+    def test_the_docs_site_s_nix_fmt_is_nix_check_s(self):
+        fmt = lambda body: [l.strip() for l in cf._lines(body) if "nix fmt" in l and "--check" in l]
+        self.assertTrue(fmt(jobs()["docs-site"]))
+        self.assertLessEqual(set(fmt(jobs()["docs-site"])), set(fmt(jobs()["nix-check"])))
 
 
 class CoverAndSubsetTest(unittest.TestCase):
