@@ -12,6 +12,7 @@ Run: python3 scripts/test_check_ci_filters.py [repo-root]
 """
 import importlib.util
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -785,68 +786,71 @@ class UncoveredExemptionTest(unittest.TestCase):
 
 
 class WorkspaceLintTest(unittest.TestCase):
-    """linux's `cargo clippy --workspace` and `cargo fmt --all` cover every
-    crate; a crate change that skips linux must lint the crate the same way."""
+    """A crate change that skips linux runs workspace-lint, whose fmt and
+    clippy lines are linux's: cargo unifies features across the workspace,
+    so no per-crate lint stands in for linux's."""
 
-    def lint_errors(self, old, new):
-        body = jobs()["scootbar-lint"]
+    def errors(self, ci_yml):
+        return cf._workspace_lint_errors(cf.jobs(ci_yml), cf.classify_outputs(ci_yml), ci_yml)
+
+    def plant(self, job, old, new):
+        body = jobs()[job]
         self.assertIn(old, body)
-        return [e for e in new_errors(ci_yml=CI_YML.replace(body, body.replace(old, new)))
-                if e.startswith(("unlinted", "unformatted"))]
+        return CI_YML.replace(body, body.replace(old, new))
 
-    ALL = "          cargo clippy -p scootui --all-targets --all-features -- -D warnings\n"
+    def test_the_repo_passes(self):
+        self.assertEqual(self.errors(CI_YML), [])
 
-    def test_scootui_needs_its_workspace_feature_set_linted(self):
-        for what, new in {
-            "no lint": "",
-            "no tests": self.ALL.replace(" --all-targets", ""),
-            "keyboard off": self.ALL.replace("--all-features", "--features surfaces,test-support"),
+    def test_workspace_lint_must_run_linux_s_lines_in_linux_s_shell(self):
+        for what, (old, new) in {
+            "clippy without tests": ("cargo clippy --workspace --all-targets -- -D warnings",
+                                     "cargo clippy --workspace -- -D warnings"),
+            "fmt gone": ("        run: cargo fmt --all --check\n", "        run: true\n"),
+            "another shell": ("        shell: nix develop --command bash -euo pipefail {0}\n        run: cargo fmt",
+                              "        run: cargo fmt"),
         }.items():
             with self.subTest(what):
-                errors = self.lint_errors(self.ALL, new)
-                self.assertTrue(errors and all("unlinted: crates/scootui/" in e for e in errors), errors)
+                errors = self.errors(self.plant("workspace-lint", old, new))
+                self.assertTrue(errors and all("workspace-lint lacks linux's" in e for e in errors), errors)
 
-    def test_each_crate_s_changes_need_its_fmt_check(self):
-        errors = self.lint_errors("-p scoot-dbus -p scoot-xdg", "-p scoot-dbus")
-        self.assertEqual(len(errors), 1, errors)
-        self.assertIn("unformatted: crates/scoot-xdg/", errors[0])
+    def test_its_gate_and_linux_s_are_pinned(self):
+        lint_if = "needs.changes.outputs.workspace-lint != 'false'"
+        self.assertTrue(self.errors(self.plant("workspace-lint", lint_if, "needs.changes.outputs.scoot != 'false'")))
+        self.assertTrue(any("linux is gated on" in e for e in self.errors(self.plant(
+            "linux", "needs.changes.outputs.scoot != 'false'", "needs.changes.outputs.scootbar != 'false'"))))
 
-    def test_the_manifests_give_what_cargo_metadata_gives(self):
-        # The fallback a tree without cargo uses must resolve the same sets.
-        packages = set(cf.workspace(ROOT)[0].values())
-        everyone = {p: ((), True) for p in packages}
-        self.assertEqual(cf.resolved_features(cf.metadata(ROOT, packages), everyone),
-                         cf.resolved_features(cf.manifest_metadata(ROOT, packages), everyone))
+    def test_the_classify_rule_is_pinned(self):
+        rule = "          if [ \"$scoot\" != true ] && grep -q '^crates/' <<<\"${changed:-}\"; then\n"
+        self.assertIn(rule, CI_YML)
+        planted = CI_YML.replace(rule, rule.replace("'^crates/'", "'^crates/scoot'"))
+        self.assertTrue(any("lacks the rule" in e for e in self.errors(planted)))
 
-    def test_the_resolver_unifies_as_cargo_does(self):
-        def pkg(name, features=None, deps=()):
-            return {"name": name, "features": features or {}, "dependencies": [
-                dict({"name": d, "rename": None, "optional": False, "features": [],
-                      "uses_default_features": True, "kind": None, "target": None}, **kw)
-                for d, kw in deps]}
-        meta = {
-            "ui": pkg("ui", {"default": ["a"], "a": [], "b": [], "t": [], "x": ["dep:extra"]}),
-            "extra": pkg("extra", {"e": []}),
-            "app": pkg("app", {"default": [], "x": ["ui/x"], "w": ["extra?/e"]},
-                       [("ui", {"features": ["b"]}), ("ui", {"features": ["t"], "kind": "dev"}),
-                        ("extra", {"optional": True, "features": ["e"]})]),
-            "bar": pkg("bar", {}, [("ui", {"uses_default_features": False}),
-                                   ("ui", {"target": 'cfg(target_os = "macos")', "features": ["x"]})]),
-        }
-        both = cf.resolved_features(meta, {"app": ((), True), "bar": ((), True)})
-        self.assertEqual(both["ui"], {"a", "b", "t"})  # app's dev-dependency counts: app is built
-        self.assertNotIn("extra", both)  # optional, and nothing turns it on
-        self.assertEqual(cf.resolved_features(meta, {"bar": ((), True)})["ui"], set())
-        self.assertEqual(cf.resolved_features(meta, {"app": ({"x"}, True)})["ui"], {"a", "b", "t", "x"})
-        self.assertNotIn("extra", cf.resolved_features(meta, {"app": ({"w"}, True)}))  # weak
-        meta["bar"]["dependencies"][1]["target"] = "cfg(target_os = \"plan9\")"
-        with self.assertRaises(ValueError):
-            cf.resolved_features(meta, {"bar": ((), True)})
+    def test_a_lint_input_outside_crates_must_run_linux(self):
+        arm = "                # The screen locker (crates/scootlock)"
+        self.assertIn(arm, CI_YML)
+        planted = CI_YML.replace(arm, "                rustfmt.toml) scootbar=true ;;\n" + arm, 1)
+        errors = self.errors(planted)
+        self.assertEqual(errors, ["workspace lint: rustfmt.toml changes what linux's lints check, "
+                                  "outside crates/, so it must run linux (scoot)"])
 
+    def test_the_rule_starts_it_only_for_a_crate_change_that_skips_linux(self):
+        rule = "\n".join(cf.WORKSPACE_LINT_RULE)
+        for scoot, changed, want in (
+            ("false", "crates/scootlaunch/src/main.rs", "true"),
+            ("false", "docs/nix.md\ncrates/scoot-xdg/Cargo.toml", "true"),
+            ("true", "crates/scootlaunch/src/main.rs", "false"),
+            ("false", "docs/nix.md\nsite/x.md", "false"),
+            ("false", None, "false"),
+        ):
+            with self.subTest(scoot=scoot, changed=changed):
+                setup = f"scoot={scoot}\n" + (f"changed={shlex.quote(changed)}\n" if changed is not None else "")
+                out = subprocess.run(["bash", "-c", setup + rule + "\necho \"$workspace_lint\""],
+                                     capture_output=True, text=True, check=True).stdout.strip()
+                self.assertEqual(out, want)
 
 class ScriptsReadByNoJobTest(unittest.TestCase):
     """The paths the classify step runs nothing for are read by no code a
-    job builds or tests: a mention under lab/, site/, crates/ or nix/ must
+    job builds or tests: a mention under lab/, site/, crates/, nix/ or vm/ must
     be a comment, or a reader listed here whose job the path runs."""
     READERS = {"scripts/test_check_ci_filters.py": {"lab/tests/no-wallpaper-bake.test.ts": "lab"}}
     COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
@@ -857,7 +861,7 @@ class ScriptsReadByNoJobTest(unittest.TestCase):
         for path in paths:
             name = path.rstrip("/").rsplit("/", 1)[-1]
             hits = {}
-            for top in ("lab", "site", "crates", "nix"):
+            for top in ("lab", "site", "crates", "nix", "vm"):
                 for f in cf._walk(ROOT / top):
                     if f.suffix == ".md":
                         continue
@@ -1258,5 +1262,44 @@ class CiCargoTestScriptTest(unittest.TestCase):
                 self.assertIn("stub-cargo test -p scoot-core", self.run_script(value))
 
 
+def _run_one(test_id):
+    """One test in a worker process: (tests run, passed, report)."""
+    import io
+    stream = io.StringIO()
+    suite = unittest.defaultTestLoader.loadTestsFromName(test_id, sys.modules[__name__])
+    result = unittest.TextTestRunner(stream=stream, verbosity=0).run(suite)
+    return result.testsRun, result.wasSuccessful(), stream.getvalue()
+
+
+def _flatten(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from _flatten(item)
+        else:
+            yield item
+
+
+def main():
+    """Every test, one per worker across the machine's cores: most of them
+    build a scratch tree and run the whole check, and they share nothing,
+    so this is the suite's wall time divided by the cores (the changes job,
+    on every PR's critical path, runs it)."""
+    import os
+    import time
+    from concurrent.futures import ProcessPoolExecutor
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    ids = [t.id().split(".", 1)[1] for t in _flatten(suite)]
+    start = time.monotonic()
+    with ProcessPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+        results = list(pool.map(_run_one, ids))
+    failed = [(i, out) for i, (_n, ok, out) in zip(ids, results) if not ok]
+    for test_id, out in failed:
+        print(f"=== {test_id}\n{out}")
+    ran = sum(n for n, _ok, _out in results)
+    print(f"Ran {ran} tests in {time.monotonic() - start:.1f}s on {os.cpu_count()} cores: "
+          + (f"FAILED ({len(failed)})" if failed else "OK"))
+    return 1 if failed or ran != len(ids) else 0
+
+
 if __name__ == "__main__":
-    unittest.main(argv=[sys.argv[0]])
+    sys.exit(main())

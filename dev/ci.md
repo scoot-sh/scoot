@@ -36,12 +36,7 @@ side so a run costs the longest job, not the sum:
   `scoot` is set on a pull request or a queue group, `linux` runs those
   tests itself and `scoot-goldens` is skipped; main, nightly and a
   dispatch, which classify no diff, run it beside `linux`, so the job runs
-  before a bar-only pull request needs it. `linux`'s
-  `cargo clippy --workspace` lints scootui with every feature, the only
-  run that compiles its tests behind two features (`tests/keyboard.rs`,
-  `tests/surfaces.rs`); `scootbar-lint` runs the same lint
-  (`cargo clippy -p scootui --all-targets --all-features`), so a
-  scootui-only change still has it.
+  before a bar-only pull request needs it.
 - xwayland is a default feature, so it has no job of its own: `linux`'s
   test steps put `Xwayland`, xclock, xeyes and a Nix `pkill` on PATH and
   set `SCOOT_REQUIRE_XWAYLAND=1`, which turns a live XWayland suite's skip
@@ -67,7 +62,7 @@ side so a run costs the longest job, not the sum:
   so the filters cannot rot. An unknown path runs everything. CI's own
   check scripts and their tests, and `.claude/`, run nothing beyond the
   always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
-  that run them. No code under `lab/`, `site/`, `crates/` or `nix/`
+  that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`
   reads them (`ScriptsReadByNoJobTest`) but the lab's vitest, which scans
   `scripts/test_check_ci_filters.py`, so that file runs `lab` too. The check
   keeps no job list of its own; it reads it from `ci.yml`:
@@ -91,13 +86,19 @@ side so a run costs the longest job, not the sum:
     check fails if the smaller job builds or tests a crate the larger one
     does not. `UNCOVERED_EXEMPTIONS` lists the exemptions no job covers;
     every other exemption must be in `COVERED_BY`.
-  - `linux`'s `cargo clippy --workspace` and `cargo fmt --all` lint every
-    crate. A change to a crate that does not run `linux` must run a job
-    with `cargo fmt -p` on the crate, and a `cargo clippy -p` (or
-    `scripts/clippy-features`) run with `--all-targets` and the feature
-    set the workspace build gives the crate. The check works the sets out
-    from `cargo metadata` as cargo's resolver does (it agrees with
-    `cargo tree` on every crate).
+  - `linux`'s `cargo fmt --all --check` and
+    `cargo clippy --workspace --all-targets -- -D warnings` lint every
+    crate, and cargo unifies features across the workspace, so no `-p`
+    lint stands in for them: a feature one crate turns on in another can
+    add an impl that makes a third crate's call ambiguous. A change under
+    `crates/` that does not run `linux` (no `scoot`) runs
+    `workspace-lint`, which runs those two lines word for word, in the
+    same `nix develop` shell, over `linux`'s cache. The check pins the
+    classify rule that starts it, `linux`'s gate the rule reads, and the
+    job's lines. What else those lints read, outside `crates/` (the
+    workspace `Cargo.toml`, cargo, rustfmt and clippy config, and the
+    toolchain: `flake.nix`, `flake.lock`, `nix/dev-shell.nix`,
+    `vm/compositor-deps.nix`), must run `linux` itself (`LINT_INPUTS`).
   - A file a crate reads from outside its directory (`include_str!`,
     `include_bytes!`, `#[path]`, or, in a file that uses
     `CARGO_MANIFEST_DIR`, any string literal with a `/` that names an

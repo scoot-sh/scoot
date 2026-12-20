@@ -412,6 +412,7 @@ jobs:
       lab: ${{ steps.classify.outputs.lab }}
       lab-gl: ${{ steps.classify.outputs.lab_gl }}
       promo: ${{ steps.classify.outputs.promo }}
+      workspace-lint: ${{ steps.classify.outputs.workspace_lint }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -648,7 +649,7 @@ jobs:
                 # and the pre-push tests on every event, and pr-title the
                 # title check and its tests on every pull request and queue
                 # group. Nothing else runs them, and no file under lab/,
-                # site/, crates/ or nix/ reads them (ScriptsReadByNoJobTest
+                # site/, crates/, nix/ or vm/ reads them (ScriptsReadByNoJobTest
                 # in scripts/test_check_ci_filters.py), so a change to them
                 # alone runs nothing more. The filter's tests are the
                 # exception, below.
@@ -1126,7 +1127,17 @@ jobs:
           if [ -n "$base" ] && [ "$scoot" = true ]; then
             scoot_goldens=false
           fi
-          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"
+          # linux lints the whole workspace (`cargo fmt --all`, `cargo clippy
+          # --workspace`), and cargo unifies features across it, so no `-p`
+          # lint stands in for that: a feature another crate turns on can
+          # add an impl that makes a call ambiguous. A crate change that does
+          # not run linux runs workspace-lint, whose lint lines are linux's
+          # (scripts/check-ci-filters.py pins both them and this rule).
+          workspace_lint=false
+          if [ "$scoot" != true ] && grep -q '^crates/' <<<"${changed:-}"; then
+            workspace_lint=true
+          fi
+          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo workspace_lint=$workspace_lint"
           {
             echo "scoot=$scoot"
             echo "scoot_goldens=$scoot_goldens"
@@ -1144,6 +1155,7 @@ jobs:
             echo "lab=$lab"
             echo "lab_gl=$lab_gl"
             echo "promo=$promo"
+            echo "workspace_lint=$workspace_lint"
           } >>"$GITHUB_OUTPUT"
 
       - name: The classify filter's own tests (no silent rot)
@@ -2131,6 +2143,46 @@ jobs:
           path: crates/scoot/tests/goldens/*.actual.png
           if-no-files-found: ignore
 
+  # linux's workspace lint, for a crate change that does not run linux
+  # (the changes job's workspace_lint rule): its fmt and clippy lines are
+  # linux's, word for word and in the same shell
+  # (scripts/check-ci-filters.py fails otherwise), over linux's cache.
+  workspace-lint:
+    name: Workspace lint (linux's fmt and clippy)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.workspace-lint != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Restore the cargo cache (linux's, read-only)
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            linux-lt-cargo-
+
+      - name: cargo fmt
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        shell: nix develop --command bash -euo pipefail {0}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
   # scootbg, the wallpaper daemon (crates/scootbg, crates/scootbg-mem): its
   # own checks, without building the compositor. Its compositor-backed
   # integration tests skip here (no `scoot` binary is built in this job);
@@ -2625,18 +2677,11 @@ jobs:
       # half, its leaf, the Wayland scaffolding, the on-demand surfaces, the
       # control socket and the seat keyboard; and the D-Bus client and the
       # freedesktop file readers, which have no features, so one build
-      # covers each. And scootui with every feature, the set linux's
-      # `cargo clippy --workspace` gives it: the only run that compiles
-      # tests/keyboard.rs (keyboard and test-support) and tests/surfaces.rs
-      # (surfaces and test-support). A scootui-only change does not run
-      # linux, so its workspace lint must have its twin here
-      # (scripts/check-ci-filters.py checks each crate's workspace feature
-      # set against the lints the crate's own changes run).
+      # covers each.
       - name: cargo clippy, every feature set
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           scripts/clippy-features scootbar scootui scoot-rt
-          cargo clippy -p scootui --all-targets --all-features -- -D warnings
           cargo clippy -p scoot-dbus --all-targets -- -D warnings
           cargo clippy -p scoot-xdg --all-targets -- -D warnings
 
@@ -3723,6 +3768,7 @@ jobs:
       - docs-site
       - nix-check
       - linux
+      - workspace-lint
       - linux-minimal
       - scoot-goldens
       - scootbg

@@ -111,11 +111,11 @@ HAND_PROBES = (
 # Cargo commands that name no crate, each with why that is safe.
 UNATTRIBUTED = (
     (r"cargo fmt --all\b",
-     "formatting every crate; a change to one that skips this job must run "
-     "`cargo fmt -p` on it elsewhere (checked: workspace lints)"),
+     "formatting every crate; a crate change that skips linux runs workspace-lint, "
+     "with linux's line (checked: workspace lints)"),
     (r"cargo clippy --workspace\b",
-     "linting every crate; a change to one that skips this job must run a lint "
-     "of it with the same targets and features elsewhere (checked: workspace lints)"),
+     "linting every crate; a crate change that skips linux runs workspace-lint, "
+     "with linux's line (checked: workspace lints)"),
     (r"--manifest-path\s+\S*fuzz/Cargo\.toml|\bcargo fuzz\b",
      "a fuzz crate lives inside its crate's directory and runs with its job"),
 )
@@ -349,219 +349,49 @@ def unattributed(job_text, packages):
 
 
 # --- workspace lints ---------------------------------------------------------
-# `cargo clippy --workspace` and `cargo fmt --all` lint every crate, the
-# first with the features the whole workspace's build gives each. A change
-# to a crate that skips such a job must run another that lints the crate the
-# same way: `cargo fmt -p` on it, and `cargo clippy -p` (or
-# scripts/clippy-features) with --all-targets and that crate's workspace
-# feature set. Without it, code only that feature set compiles (a test file
-# behind two features, say) is linted by no run its own changes start.
+# linux's `cargo clippy --workspace` and `cargo fmt --all` lint every crate, and
+# cargo unifies features across the workspace, so no per-crate lint stands
+# in for them (a feature another crate turns on can add an impl that makes a
+# call ambiguous). A crate change that skips linux runs workspace-lint, by
+# the classify rule below: every crate file is under crates/, so each crate
+# change runs one or the other. The check pins the rule, linux's gate it
+# reads, and workspace-lint's lint lines, which must be linux's word for
+# word and in the same shell.
 _WORKSPACE_CLIPPY = re.compile(r"\bcargo\s+clippy\b[^|;&]*\s--workspace\b")
 _WORKSPACE_FMT = re.compile(r"\bcargo\s+fmt\b[^|;&]*\s--all\b")
+LINUX_JOB = "linux"
+WORKSPACE_LINT_JOB = "workspace-lint"
+# What else linux's lints read, outside crates/: the workspace manifest,
+# cargo, rustfmt and clippy config, and the toolchain (the dev shell and
+# what pins it). A change to one must run linux itself. (Cargo.lock is not
+# here: the lock rule swaps it for the manifests it reaches, under crates/.)
+LINT_INPUTS = (
+    "Cargo.toml", ".cargo/config.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml",
+    ".clippy.toml", "rust-toolchain", "rust-toolchain.toml", "flake.nix", "flake.lock",
+    "nix/dev-shell.nix", "vm/compositor-deps.nix",
+)
+WORKSPACE_LINT_RULE = (
+    "workspace_lint=false",
+    "if [ \"$scoot\" != true ] && grep -q '^crates/' <<<\"${changed:-}\"; then",
+    "workspace_lint=true",
+    "fi",
+)
 
 
-def metadata(root, packages):
-    """{package: its cargo metadata --no-deps entry} for the workspace
-    crates; from the manifests when cargo is absent or does not list every
-    crate (a test's scratch tree of linked crate directories)."""
-    try:
-        meta = json.loads(subprocess.run(
-            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
-            cwd=str(root), check=True, capture_output=True, text=True).stdout)
-        found = {p["name"]: p for p in meta["packages"] if p["name"] in packages}
-        if set(found) == set(packages):
-            return found
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        pass
-    return manifest_metadata(root, packages)
-
-
-def manifest_metadata(root, packages):
-    """What `metadata` needs (features, and dependencies with their kind,
-    target, features, default features and optional flag), read from the
-    manifests, `workspace = true` resolved against the root's table."""
-    import tomllib
-    shared = tomllib.loads((root / "Cargo.toml").read_text()).get("workspace", {}).get("dependencies", {})
-    out = {}
-    for manifest in sorted(root.glob("crates/*/Cargo.toml")):
-        data = tomllib.loads(manifest.read_text())
-        name = data.get("package", {}).get("name")
-        if name not in packages:
-            continue
-        deps = []
-        scopes = [(None, data)] + [(t, v) for t, v in (data.get("target") or {}).items()]
-        for target, table in scopes:
-            for section, kind in (("dependencies", None), ("dev-dependencies", "dev"),
-                                  ("build-dependencies", "build")):
-                for key, spec in (table.get(section) or {}).items():
-                    spec = {"version": spec} if isinstance(spec, str) else dict(spec)
-                    if spec.get("workspace"):
-                        base = shared.get(key, {})
-                        base = {"version": base} if isinstance(base, str) else dict(base)
-                        features = list(base.get("features", [])) + list(spec.get("features", []))
-                        spec = {**base, **spec, "features": features}
-                    deps.append({
-                        "name": spec.get("package", key),
-                        "rename": key if "package" in spec else None,
-                        "optional": bool(spec.get("optional", False)),
-                        "features": list(spec.get("features", [])),
-                        "uses_default_features": spec.get("default-features", True),
-                        "kind": kind, "target": target})
-        out[name] = {"name": name, "features": data.get("features", {}), "dependencies": deps}
-    return out
-
-
-def _on_linux(target):
-    """Whether a dependency's `target` applies to the x86_64 Linux runners."""
-    if target is None:
-        return True
-    facts = {'target_os="linux"': True, "unix": True, 'target_family="unix"': True,
-             'target_arch="x86_64"': True, 'target_env="gnu"': True, "windows": False,
-             'target_os="macos"': False, 'target_family="windows"': False,
-             'target_vendor="apple"': False}
-
-    def ev(e):
-        for op in ("not(", "all(", "any("):
-            if e.startswith(op) and e.endswith(")"):
-                parts, depth, cur = [], 0, ""
-                for ch in e[len(op):-1]:
-                    if ch == "," and depth == 0:
-                        parts.append(cur)
-                        cur = ""
-                        continue
-                    depth += (ch == "(") - (ch == ")")
-                    cur += ch
-                vals = [ev(p) for p in parts + [cur] if p]
-                return not vals[0] if op == "not(" else (all(vals) if op == "all(" else any(vals))
-        if e not in facts:
-            raise ValueError(f"unknown target cfg {e!r}: add it to _on_linux")
-        return facts[e]
-
-    t = target.replace(" ", "")
-    if t.startswith("cfg(") and t.endswith(")"):
-        return ev(t[4:-1])
-    return t == "x86_64-unknown-linux-gnu"
-
-
-def resolved_features(meta, roots):
-    """{workspace package: frozenset of its enabled features, `default`
-    aside} for a build of roots ({package: (features, default features?)})
-    with --all-targets: cargo's resolver 2 unification over the selected
-    packages, their dev-dependencies included, everyone else's not."""
-    want = {p: set(fs) | ({"default"} if dflt and "default" in meta[p]["features"] else set())
-            for p, (fs, dflt) in roots.items()}
-
-    def on(p):
-        table, seen, todo = meta[p]["features"], set(), list(want[p])
-        while todo:
-            f = todo.pop()
-            if f in seen:
-                continue
-            seen.add(f)
-            todo += [e for e in table.get(f, []) if not e.startswith("dep:") and "/" not in e]
-        return seen
-
-    changed = True
-    while changed:
-        changed = False
-        for p in list(want):
-            table, active = meta[p]["features"], on(p)
-            optional, asks = set(), {}
-            for f in active:
-                if f not in table:
-                    optional.add(f)
-                for e in table.get(f, []):
-                    if e.startswith("dep:"):
-                        optional.add(e[4:])
-                    elif "/" in e:
-                        dep, feature = e.split("/", 1)
-                        if not dep.endswith("?"):
-                            optional.add(dep)
-                        asks.setdefault(dep.rstrip("?"), []).append(feature)
-            for d in meta[p]["dependencies"]:
-                name = d.get("rename") or d["name"]
-                if (d["name"] not in meta or not _on_linux(d.get("target"))
-                        or (d.get("kind") == "dev" and p not in roots)
-                        or (d["optional"] and name not in optional)):
-                    continue
-                need = set(d["features"]) | set(asks.get(name, []))
-                if d["uses_default_features"] and "default" in meta[d["name"]]["features"]:
-                    need.add("default")
-                have = want.setdefault(d["name"], set())
-                if d["name"] not in want or not need <= have:
-                    changed = True
-                have |= need
-    return {p: frozenset(on(p) - {"default"}) for p in want}
-
-
-def _clippy_features_module():
-    from importlib.machinery import SourceFileLoader
-    from importlib.util import module_from_spec, spec_from_loader
-    loader = SourceFileLoader("clippy_features", str(Path(__file__).resolve().parent / "clippy-features"))
-    module = module_from_spec(spec_from_loader("clippy_features", loader))
-    loader.exec_module(module)
-    return module
-
-
-def _feature_roots(args, selected, meta):
-    """roots for resolved_features from cargo feature arguments."""
-    feats, all_features, dflt = [], "--all-features" in args, "--no-default-features" not in args
-    for i, a in enumerate(args):
-        if a in ("--features", "-F") and i + 1 < len(args):
-            feats += re.split(r"[ ,]+", args[i + 1])
-        elif a.startswith("--features="):
-            feats += re.split(r"[ ,]+", a.split("=", 1)[1])
-    roots = {}
-    for p in selected:
-        own = set(meta[p]["features"]) if all_features else set()
-        for f in filter(None, feats):
-            pkg, _, name = f.rpartition("/")
-            if (pkg == p) or (not pkg and f in meta[p]["features"]):
-                own.add(name)
-        roots[p] = (own, dflt)
-    return roots
-
-
-def clippy_lints(job_text, meta):
-    """{package: {feature sets}}: what the job's clippy runs with
-    --all-targets (scripts/clippy-features included) lint each crate with."""
-    import shlex
-    out = {}
-    sets_of = None
+def lint_steps(job_text):
+    """{(shell, command)} for the job's workspace-wide fmt and clippy lines."""
+    out, shell = set(), None
     for line in _lines(job_text):
-        for code in re.split(r"&&|\|\||;|\|", line):
-            code = code.strip()
-            if _WORKSPACE_CLIPPY.search(code):
-                continue
-            runs = []
-            if re.search(r"\bcargo\s+clippy\b", code):
-                try:
-                    args = shlex.split(code)
-                except ValueError:
-                    continue
-                if "--all-targets" not in args:
-                    continue
-                selected = [p for p in _PKG_ARG.findall(code) if p in meta]
-                if selected:
-                    runs.append((selected, args))
-            for words in _clippy_features_runs(code):
-                if any(w in ("--list", "--names") for w in words):
-                    continue
-                sets_of = sets_of or _clippy_features_module().feature_sets
-                for p in (w for w in words if w in meta):
-                    runs += [([p], list(args)) for _label, args in sets_of(meta[p])]
-            for selected, args in runs:
-                got = resolved_features(meta, _feature_roots(args, selected, meta))
-                for p in selected:
-                    out.setdefault(p, set()).add(got[p])
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            shell = None
+            stripped = stripped[2:].strip()
+        if stripped.startswith("shell:"):
+            shell = stripped[len("shell:"):].strip()
+        command = stripped[len("run:"):].strip() if stripped.startswith("run:") else stripped
+        if _WORKSPACE_CLIPPY.search(command) or _WORKSPACE_FMT.search(command):
+            out.add((shell, command))
     return out
-
-
-def fmt_crates(job_text, packages):
-    """Crates the job's `cargo fmt -p` runs check."""
-    return {p for line in _lines(job_text) if re.search(r"\bcargo\s+fmt\b", line)
-            for p in _PKG_ARG.findall(line) if p in packages}
-
 
 # --- crate reads from outside the crate -------------------------------------
 _REL_TO_FILE = re.compile(
@@ -675,8 +505,14 @@ def crate_files(root, crate_dir):
     root = Path(os.path.normpath(root))
     crate_dir = Path(os.path.normpath(crate_dir))
     read = {path for _s, path, _t in _reads(root, crate_dir)}
-    return [p.relative_to(root).as_posix() for p in _walk(crate_dir)
+    return [_under(root, crate_dir, p) for p in _walk(crate_dir)
             if p.suffix != ".md" or Path(os.path.normpath(p)) in read]
+
+
+def _under(root, top, path):
+    """path, which _walk(top) yielded, relative to root: string slicing, as
+    Path.relative_to costs most of a check over thousands of files."""
+    return top.relative_to(root).as_posix() + str(path)[len(str(top)):]
 
 
 def expand(root, rel):
@@ -684,7 +520,7 @@ def expand(root, rel):
     full = root / rel
     if not full.is_dir():
         return [rel.as_posix()]
-    return [p.relative_to(root).as_posix() for p in _walk(full)]
+    return [_under(root, full, p) for p in _walk(full)]
 
 
 # --- simulate the classify block --------------------------------------------
@@ -828,10 +664,8 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
                 if pkg in (tested if is_test else crates):
                     why = f"{src.as_posix()} ({pkg}{' test' if is_test else ''}) reads {rel.as_posix()}"
                     probes += [(probe, name, why) for probe in expand(root, rel)]
-    crate_probes = {pkg: crate_files(root, root / "crates" / d) for d, pkg in dir_to_pkg.items()}
-    got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES]
-                       + [p for files in crate_probes.values() for p in files])
-    errors += _workspace_lint_errors(all_jobs, outputs, packages, crate_probes, got, root)
+    got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
+    errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
 
     reported = set()
     for probe, name, why in probes:
@@ -848,41 +682,37 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
     return errors
 
 
-def _workspace_lint_errors(all_jobs, outputs, packages, crate_probes, got, root):
-    clippy_jobs = [n for n, t in all_jobs.items() if any(_WORKSPACE_CLIPPY.search(l) for l in _lines(t))]
-    fmt_jobs = [n for n, t in all_jobs.items() if any(_WORKSPACE_FMT.search(l) for l in _lines(t))]
-    if not clippy_jobs and not fmt_jobs:
+def _workspace_lint_errors(all_jobs, outputs, ci_yml):
+    linux = all_jobs.get(LINUX_JOB, "")
+    theirs = lint_steps(linux)
+    if not theirs:
         return []
-    meta = metadata(root, packages)
-    gates = {}
-    for name, text in all_jobs.items():
-        cond = job_if(text) or ""
-        gates[name] = {outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond)
-                       if o in outputs}
-    lints = {n: clippy_lints(t, meta) for n, t in all_jobs.items()}
-    fmts = {n: fmt_crates(t, packages) for n, t in all_jobs.items()}
-    workspace_set = resolved_features(meta, {p: ((), True) for p in meta})
-    errors, reported = [], set()
-    for pkg, files in sorted(crate_probes.items()):
-        for probe in files:
-            started = {n for n, g in gates.items() if not g or any(got[probe].get(v) == "true" for v in g)}
-            for job in clippy_jobs:
-                want = workspace_set[pkg]
-                if (job in started or (pkg, job, "clippy") in reported
-                        or any(want in lints[n].get(pkg, ()) for n in started)):
-                    continue
-                reported.add((pkg, job, "clippy"))
-                errors.append(
-                    f"unlinted: {probe} skips job {job}, whose `cargo clippy --workspace` lints "
-                    f"{pkg} with --all-targets and features {sorted(want) or 'none'}; no job it "
-                    f"runs lints {pkg} that way")
-            for job in fmt_jobs:
-                if (job in started or (pkg, job, "fmt") in reported
-                        or any(pkg in fmts[n] for n in started)):
-                    continue
-                reported.add((pkg, job, "fmt"))
-                errors.append(f"unformatted: {probe} skips job {job}, whose `cargo fmt --all` "
-                              f"checks {pkg}; no job it runs has `cargo fmt -p {pkg}`")
+    errors = []
+    gates = {outputs.get(o) for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", job_if(linux) or "")}
+    if gates != {"scoot"}:
+        errors.append(f"workspace lint: the classify rule starts {WORKSPACE_LINT_JOB} when scoot is "
+                      f"not true, but {LINUX_JOB} is gated on {sorted(map(str, gates))}")
+    body = [l.strip() for l in ci_yml.splitlines()]
+    n = len(WORKSPACE_LINT_RULE)
+    if not any(tuple(body[i:i + n]) == WORKSPACE_LINT_RULE for i in range(len(body))):
+        errors.append("workspace lint: the classify step lacks the rule that starts "
+                      f"{WORKSPACE_LINT_JOB} for a crate change that skips {LINUX_JOB}: "
+                      + " / ".join(WORKSPACE_LINT_RULE))
+    got = run_classify(ci_yml, LINT_INPUTS)
+    for path in LINT_INPUTS:
+        if got[path].get("scoot") != "true":
+            errors.append(f"workspace lint: {path} changes what {LINUX_JOB}'s lints check, "
+                          f"outside crates/, so it must run {LINUX_JOB} (scoot)")
+    lint = all_jobs.get(WORKSPACE_LINT_JOB)
+    if lint is None:
+        return errors + [f"workspace lint: no {WORKSPACE_LINT_JOB} job runs {LINUX_JOB}'s lint lines"]
+    want = "${{ !cancelled() && needs.changes.outputs." + WORKSPACE_LINT_JOB + " != 'false' }}"
+    if job_if(lint) != want or outputs.get(WORKSPACE_LINT_JOB) != "workspace_lint":
+        errors.append(f"workspace lint: {WORKSPACE_LINT_JOB}'s if must be {want!r}, on the "
+                      "workspace_lint output")
+    for shell, command in sorted(theirs - lint_steps(lint), key=str):
+        errors.append(f"workspace lint: {WORKSPACE_LINT_JOB} lacks {LINUX_JOB}'s {command!r} "
+                      f"(shell {shell!r})")
     return errors
 
 

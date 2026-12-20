@@ -1026,11 +1026,10 @@ class PlantedViolations(unittest.TestCase):
 
     def test_a_dependency_the_classifier_does_not_fan_out_fails_ci_filters(self):
         # One job tests planted-app, and a change to planted-lib does not run it.
-        # Both run linux, whose workspace lints cover every crate.
         ci = self.repo / ".github" / "workflows" / "ci.yml"
         text, arms = re.subn(r'(while IFS= read -r path; do\n\s*case "\$path" in\n)',
-                             r"\1crates/planted-lib/*) scootbar=true; scoot=true ;;\n"
-                             r"crates/planted-app/*) scootbg=true; scoot=true ;;\n", ci.read_text(), count=1)
+                             r"\1crates/planted-lib/*) scootbar=true ;;\n"
+                             r"crates/planted-app/*) scootbg=true ;;\n", ci.read_text(), count=1)
         self.assertEqual(arms, 1, "ci.yml's classify block has changed shape")
         ci.write_text(text + "\n  planted:\n    needs: changes\n"
                       "    if: ${{ !cancelled() && needs.changes.outputs.scootbg != 'false' }}\n"
