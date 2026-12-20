@@ -10,10 +10,10 @@
 #   the version in the PR first. Then it syncs what release-plz does not
 #   bump (the fuzz lockfiles, the distro packaging versions) onto the PR
 #   branch and dispatches the PR's checks on it (see THE TOKEN): ci.yml,
-#   packaging.yml (vendoring and the dependency gates), release.yml's
-#   lint job (an empty `tag`), and the distro packaging gate (deb.yml,
-#   rpm.yml, arch.yml, whose version gates pass there because the sync
-#   already matched the versions).
+#   packaging.yml (vendoring and the dependency gates) and release.yml's
+#   lint job (an empty `tag`). The distro packaging builds (deb.yml,
+#   rpm.yml, arch.yml) are not dispatched: nothing publishes those
+#   packages yet (user, 2026-12-19), so they run only by hand.
 # - `release` notices when the push IS that PR's merge and creates the
 #   `vX.Y.Z` tag (only that: `git_release_enable = false`, no crates.io),
 #   then dispatches release.yml on that tag, which builds and publishes
@@ -338,13 +338,8 @@ jobs:
           # No tag (the input defaults to empty): release.yml's lint job only (actionlint, guards,
           # the release tool tests against the bumped manifests).
           gh workflow run release.yml --repo "$REPO" --ref "$branch"
-          # The distro packaging gate: deb.yml, rpm.yml and arch.yml are
-          # manual-only (they never run on pull requests or pushes), so a
-          # release PR would otherwise merge with red packaging. They
-          # build from the branch head, where the sync step above already
-          # matched the versions, so their version gates pass there and a
-          # lag can no longer reach a tag.
-          gh workflow run deb.yml --repo "$REPO" --ref "$branch"
-          gh workflow run rpm.yml --repo "$REPO" --ref "$branch"
-          gh workflow run arch.yml --repo "$REPO" --ref "$branch"
-          echo "::notice title=Checks dispatched::ci, packaging, release lint, deb, rpm and arch on $branch ($(printf '%s' "$PR" | jq -r .html_url))"
+          # deb.yml, rpm.yml and arch.yml are not dispatched here: nothing
+          # publishes those packages yet (user, 2026-12-19), and each
+          # release PR update would start six more jobs. Run them by hand
+          # on the branch before publishing packages.
+          echo "::notice title=Checks dispatched::ci, packaging and release lint on $branch ($(printf '%s' "$PR" | jq -r .html_url))"

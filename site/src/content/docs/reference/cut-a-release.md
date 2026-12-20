@@ -46,12 +46,13 @@ under Unreleased.
    the debs read the workspace version at build time). If one is missing
    or wrong, run the script by hand on the PR branch.
 3. Tidy the changelog section if needed and let CI go green. `ci.yml`,
-   `packaging.yml`, `release.yml`'s lint job and the packaging gate
-   (`deb.yml`, `rpm.yml`, `arch.yml`) are dispatched on the PR branch; the
-   three packaging runs must be green before merging. If a dispatch
-   failed, run it yourself on the PR's `release-plz-…` branch
-   (`gh workflow run ci.yml --ref <branch>`, likewise the others, and
-   `release.yml` with no `tag` for its lint job).
+   `packaging.yml` and `release.yml`'s lint job are dispatched on the PR
+   branch. If a dispatch failed, run it yourself on the PR's
+   `release-plz-…` branch (`gh workflow run ci.yml --ref <branch>`,
+   likewise `packaging.yml`, and `release.yml` with no `tag` for its lint
+   job). The distro packaging builds (`deb.yml`, `rpm.yml`, `arch.yml`)
+   don't run on their own, because nothing publishes those packages yet;
+   run them the same way if you want to check the packaging.
 4. Approve the PR's held `pull_request` runs ("Approve workflows to run"
    on the PR). Until they finish green the PR cannot enter the merge queue.
 5. Merge. release-plz pushes `vX.Y.Z` and dispatches the release workflow.

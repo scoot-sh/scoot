@@ -73,9 +73,10 @@ base) and `Version` (plus a `%changelog` entry) in the five RPM specs to
 v{{ release.next_version }} in a follow-up commit, the way the fuzz
 lockfiles are synced; the debs read the workspace version at build time
 and need no bump. If that commit is missing or wrong, run the script by
-hand. The deb, RPM and Arch workflows run on this branch as the
-packaging gate and fail when the packaging lags: all three must be green
-before merging. After the tag publishes, release.yml's verify job
+hand. The deb, RPM and Arch workflows don't run on this branch by
+themselves, because nothing publishes those packages yet; to check the
+packaging before a release, run them by hand on this branch (`gh workflow
+run deb.yml --ref <branch>`, likewise rpm.yml and arch.yml). After the tag publishes, release.yml's verify job
 downloads the assets and runs every binary; test it any time with a
 `verify_only` dispatch against an existing tag (the cut-a-release page
 has the commands).

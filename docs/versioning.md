@@ -132,9 +132,10 @@ So `release-plz.yml` dispatches each next step itself:
   `scripts/sync-fuzz-locks` and `scripts/sync-packaging-versions` onto the
   PR's branch (both idempotent; the debs need no sync because
   `packaging/deb/deb-meta.py` reads the workspace version at build time),
-  then dispatches `ci.yml`, `packaging.yml`, `release.yml`'s lint job and the
-  manual-only packaging gate (`deb.yml`, `rpm.yml`, `arch.yml`) on that
-  branch. A dispatched run's checks attach to the PR's head commit.
+  then dispatches `ci.yml`, `packaging.yml` and `release.yml`'s lint job on
+  that branch. The distro packaging builds (`deb.yml`, `rpm.yml`,
+  `arch.yml`) are not dispatched: nothing publishes those packages yet, so
+  they run only by hand. A dispatched run's checks attach to the PR's head commit.
 - When a `pull_request` run of `ci.yml` exists for the same commit, the
   PR's check list shows that one, not the dispatched one; the dispatched
   results are then only on the commit's checks.
