@@ -956,8 +956,8 @@ class NixCheckBuildsTest(unittest.TestCase):
         # the units' arm loses nix_flake (without the arm they would reach
         # the catch-all, which runs everything).
         for arm, new in (("                crates/scootlock/Cargo.toml)\n                  scootlock=true\n                  nix_flake=true ;;\n", ""),
-                         ("                resources/scoot-session | resources/systemd/*)\n                  session=true\n                  nix_flake=true ;;\n",
-                          "                resources/scoot-session | resources/systemd/*)\n                  session=true ;;\n")):
+                         ("                resources/scoot-session | resources/systemd/*)\n                  greeter_vm=true\n                  session=true\n                  nix_flake=true ;;\n",
+                          "                resources/scoot-session | resources/systemd/*)\n                  greeter_vm=true\n                  session=true ;;\n")):
             self.assertIn(arm, planted)
             planted = planted.replace(arm, new)
         errors = [e for e in new_errors(ci_yml=CI_YML.replace(body, planted)) if "job nix-check" in e]
@@ -1503,6 +1503,19 @@ class GreeterVmTest(unittest.TestCase):
         for f, outputs in narrowed.items():
             with self.subTest(file=f):
                 self.assertEqual("greeter_vm" in outputs, f in reached)
+
+    def test_every_other_file_the_vms_read_sets_greeter_vm(self):
+        """Outside nix/: the example tree the shipped looks' records read,
+        the session's launcher and units the desktop module installs."""
+        tracked = set(subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True,
+                                     text=True, check=True).stdout.split())
+        others = sorted(f for f in self.reached() if f in tracked
+                        and not f.startswith("nix/") and f != "flake.nix")
+        self.assertIn("resources/systemd/user/scoot.service", others)
+        self.assertIn("docs/examples/afterglow/scoot.toml", others)
+        for f, flags in cf.run_classify(CI_YML, others).items():
+            with self.subTest(file=f):
+                self.assertEqual(flags.get("greeter_vm"), "true")
 
     def test_the_job_is_gated_on_greeter_vm_and_builds_only_the_vms(self):
         body = jobs()[self.JOB]
