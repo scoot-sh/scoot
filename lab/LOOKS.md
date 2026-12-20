@@ -582,14 +582,12 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   (`lab.setGreeter({ refused: "poweroff" })`). Native: scootui's
   `PowerActions` and `PowerPainter`, placed and called by scootgreet's
   `screen/power/`. Natively nothing in the corner covers the clock, the
-  card or the lines it can say under its field; on a narrow screen the
-  focus labels, then the confirm's question go, a refusal moves to the
-  card's message row; with no room in the bottom corner (an upright phone
-  or tablet) the row takes the top one, labels, chip and popup under it;
-  text-scale gives way to the row, drawn first at the output's own scale,
-  then the card's text stepping down toward 1; only on the tiniest outputs
-  (320×240, 640×480 at scale 3) are the row and the chip not drawn
-  (`gap:greeter`).
+  card or the lines it can say under its field, and the card's text keeps
+  its text-scale. Short of room, the row gives way: drawn at the output's
+  own scale, then in the top corner (an upright phone or tablet; labels,
+  chip and popup under it), then the focus labels and the confirm's
+  question go and a refusal moves to the card's message row; with no room
+  left the row and the chip are not drawn (`gap:greeter`).
 - **Keyboard focus.** The user picker, the session chip and each power
   button draw the kit's focus ring only when a key moves focus there.
 

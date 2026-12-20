@@ -362,7 +362,9 @@ fn typing_on_the_closed_user_row_goes_into_the_password() {
 
 /// Many sessions on a small screen, and at scale 2: the popup opens within
 /// the window (the card does not move), uses the room above the chip, and
-/// scrolls to the last session, which is the one started.
+/// scrolls to the last session, which is the one started. On an upright
+/// screen, the row in the top corner, it opens downward, the room under the
+/// chip, and stays off the bottom edge.
 #[test]
 fn a_long_session_list_opens_within_the_screen_and_scrolls() {
     let names: Vec<(String, String)> = (0..32)
@@ -372,7 +374,11 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         .iter()
         .map(|(a, b)| (a.as_str(), b.as_str()))
         .collect();
-    for (scale, size) in [("1", (640, 480)), ("2", (1280, 800))] {
+    for (scale, size, down) in [
+        ("1", (800, 600), false),
+        ("2", (1600, 1200), false),
+        ("1", (480, 800), true),
+    ] {
         let scoot = format!("[output]\nscale = {scale}\n");
         let options = Options {
             passwd: PEOPLE,
@@ -393,8 +399,13 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         });
         let closed = desk.settled(1);
         let (w, h, _) = rgb(&closed);
-        // The chip's corner: on the row's line or above it.
-        let corner = (w / 2, h / 2, w, h);
+        // The chip's corner: on the row's line or above it, or in the top
+        // corner.
+        let corner = if down {
+            (w / 2, 0, w, h / 2)
+        } else {
+            (w / 2, h / 2, w, h)
+        };
         desk.key("Tab");
         let focused = until(&desk, "the chip's ring", |png| {
             differs(&closed, png, corner)
@@ -419,11 +430,33 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         // The popup's column, right of the clock.
         let column = (w / 2, 0, w, h);
         let top = first_change(&focused, &open, column).expect("the popup draws");
-        assert!(
-            top < h / 2,
-            "{at}: the popup uses the room above the chip ({top})"
-        );
-        assert!(top >= 8, "{at}: the popup stays off the top edge ({top})");
+        let chip_top = first_change(&closed, &focused, column).expect("the ring");
+        if down {
+            let (_, _, a) = rgb(&focused);
+            let (_, _, b) = rgb(&open);
+            let bottom = (0..h)
+                .rev()
+                .find(|&y| (w / 2..w).any(|x| a[(y * w + x) as usize] != b[(y * w + x) as usize]))
+                .expect("the popup draws");
+            assert!(
+                top >= chip_top,
+                "{at}: the popup opens under the chip ({top})"
+            );
+            assert!(
+                bottom > h / 2,
+                "{at}: the popup uses the room under the chip ({bottom})"
+            );
+            assert!(
+                bottom < h - 8,
+                "{at}: the popup stays off the bottom edge ({bottom})"
+            );
+        } else {
+            assert!(
+                top < h / 2,
+                "{at}: the popup uses the room above the chip ({top})"
+            );
+            assert!(top >= 8, "{at}: the popup stays off the top edge ({top})");
+        }
         for _ in 0..31 {
             desk.key("Down");
         }
@@ -431,19 +464,28 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         // is drawn just above the chip (on the row's line or its own, by
         // its focus ring), where s00's popup showed another.
         let s: u32 = scale.parse().unwrap();
-        let chip_top = first_change(&closed, &focused, (w / 2, 0, w, h)).expect("the ring");
-        let bottom_row = (
-            w / 2,
-            chip_top - s * (POPUP_GAP + 40),
-            w,
-            chip_top - s * POPUP_GAP,
-        );
-        until(&desk, "the last session's row", |png| {
-            differs(&open, png, bottom_row)
-        });
+        if !down {
+            let bottom_row = (
+                w / 2,
+                chip_top - s * (POPUP_GAP + 40),
+                w,
+                chip_top - s * POPUP_GAP,
+            );
+            until(&desk, "the last session's row", |png| {
+                differs(&open, png, bottom_row)
+            });
+        } else {
+            until(&desk, "the cursor moved", |png| differs(&open, png, column));
+        }
         desk.key("Return");
+        // Where the popup drew, not the chip, which now names s31.
+        let popup = if down {
+            (w / 2, chip_top + s * 56, w, h / 2)
+        } else {
+            (w / 2, 0, w, h / 2)
+        };
         until(&desk, "the popup closed", |png| {
-            !differs(&focused, png, (w / 2, 0, w, h / 2))
+            !differs(&focused, png, popup)
         });
         let cmd = finish(&mut desk, "alice");
         assert_eq!(cmd, ["s31-session"], "{at}");
@@ -643,12 +685,12 @@ enum Corner {
     None,
 }
 
-/// Scale, size, greet.toml's text scale and the card's after it gave way,
-/// the sessions, the one set, and where the row goes.
+/// Scale, size, greet.toml's text scale (which the card keeps), the
+/// sessions, the one set, and where the row goes.
 type Case<'a> = (
     u32,
     (u32, u32),
-    (f32, f32),
+    f32,
     &'a [(&'a str, &'a str, &'a str)],
     &'a str,
     Corner,
@@ -657,91 +699,43 @@ type Case<'a> = (
 /// The session chip, the power row and its confirms never cover the card,
 /// what it says under its field or the clock, and never move the window:
 /// at 800 and 640 logical px wide and at 1280×800 at scale 2, with long
-/// session names and short ones, at text scales 1 to 2, on upright
-/// screens, closed and with Shut down's confirm open, over a PAM message
-/// long enough to wrap to two lines. A short name sits beside the buttons
-/// where the text leaves it room (800 px), a long one on its own line
-/// above them. Text too large for the row beside it steps down as far as
-/// it must. On an upright screen the row takes the top corner. At 640×480
-/// at scale 3 there is no room for the row: neither it nor the chip is
-/// drawn, and a click where Shut down would be asks nothing.
+/// session names and short ones, closed and with Shut down's confirm open,
+/// over a PAM message long enough to wrap to two lines. A short name sits
+/// beside the buttons where the text leaves it room (800 px), a long one
+/// on its own line above them. At 640 logical px the bottom corner leaves
+/// too little room, and the row takes the top one. At 640×480 at scale 3
+/// there is no room for the row: neither it nor the chip is drawn, and a
+/// click where Shut down would be asks nothing.
 #[test]
 fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
-    use Corner::Bottom;
+    use Corner::{Bottom, Top};
     let (long, short) = (LONG_NAMES, SHORT_NAMES);
+    let gnome = "gnome-classic-xorg";
     narrow(&[
-        (
-            1,
-            (800, 600),
-            (1.0, 1.0),
-            long,
-            "gnome-classic-xorg",
-            Bottom,
-        ),
-        (1, (800, 600), (1.0, 1.0), short, "scoot", Bottom),
-        (
-            1,
-            (640, 480),
-            (1.0, 1.0),
-            long,
-            "gnome-classic-xorg",
-            Bottom,
-        ),
-        (1, (640, 480), (1.0, 1.0), short, "scoot", Bottom),
-        (
-            2,
-            (1280, 800),
-            (1.0, 1.0),
-            long,
-            "gnome-classic-xorg",
-            Bottom,
-        ),
-        (2, (1280, 800), (1.0, 1.0), short, "scoot", Bottom),
-        (
-            3,
-            (640, 480),
-            (1.0, 1.0),
-            long,
-            "gnome-classic-xorg",
-            Corner::None,
-        ),
+        (1, (800, 600), 1.0, long, gnome, Bottom),
+        (1, (800, 600), 1.0, short, "scoot", Bottom),
+        (1, (640, 480), 1.0, long, gnome, Top),
+        (1, (640, 480), 1.0, short, "scoot", Top),
+        (2, (1280, 800), 1.0, long, gnome, Top),
+        (2, (1280, 800), 1.0, short, "scoot", Top),
+        (3, (640, 480), 1.0, long, gnome, Corner::None),
     ]);
 }
 
-/// As narrow screens', at greet.toml's text scales 1.25, 1.5 and 2: the
-/// row drawn at the text's scale where it fits, else at the output's, and
-/// the card's text a quarter smaller at a time where even that leaves it
-/// no room.
+/// As narrow screens', at greet.toml's text scales 1.25, 1.5 and 2. The
+/// card's text always keeps the scale; the row is drawn at it where it
+/// fits, else at the output's own, else in the top corner, and where none
+/// has room it is left out.
 #[test]
 fn a_larger_text_scale_keeps_the_row_and_the_window_inside_the_screen() {
     use Corner::{Bottom, Top};
     let long = LONG_NAMES;
+    let gnome = "gnome-classic-xorg";
     narrow(&[
-        (
-            1,
-            (800, 600),
-            (1.25, 1.25),
-            long,
-            "gnome-classic-xorg",
-            Bottom,
-        ),
-        (
-            1,
-            (800, 600),
-            (1.5, 1.5),
-            long,
-            "gnome-classic-xorg",
-            Bottom,
-        ),
-        (1, (800, 600), (2.0, 1.75), long, "gnome-classic-xorg", Top),
-        (
-            2,
-            (1280, 800),
-            (1.25, 1.0),
-            long,
-            "gnome-classic-xorg",
-            Bottom,
-        ),
+        (1, (800, 600), 1.25, long, gnome, Top),
+        (1, (800, 600), 1.5, long, gnome, Top),
+        (1, (1280, 800), 2.0, long, gnome, Bottom),
+        (1, (800, 600), 2.0, long, gnome, Corner::None),
     ]);
 }
 
@@ -752,9 +746,9 @@ fn on_an_upright_screen_the_row_keeps_to_the_top_corner() {
     use Corner::Top;
     let (long, short) = (LONG_NAMES, SHORT_NAMES);
     narrow(&[
-        (1, (360, 640), (1.0, 1.0), long, "gnome-classic-xorg", Top),
-        (1, (480, 800), (1.0, 1.0), short, "scoot", Top),
-        (2, (720, 1280), (1.0, 1.0), long, "gnome-classic-xorg", Top),
+        (1, (360, 640), 1.0, long, "gnome-classic-xorg", Top),
+        (1, (480, 800), 1.0, short, "scoot", Top),
+        (2, (720, 1280), 1.0, long, "gnome-classic-xorg", Top),
     ]);
 }
 
@@ -763,7 +757,7 @@ fn narrow(cases: &[Case<'_>]) {
                          whoever looks after this machine to change it for you.";
     // A poweroff command, so Shut down is live without logind.
     const POWER: &str = "user-list = false\n[power]\npoweroff-command = [\"/bin/false\"]\n";
-    for &(scale, size, (text_scale, card_scale), named, session, corner) in cases {
+    for &(scale, size, text_scale, named, session, corner) in cases {
         let room = corner != Corner::None;
         let top = corner == Corner::Top;
         let scoot = format!("[output]\nscale = {scale}\n");
@@ -816,7 +810,7 @@ fn narrow(cases: &[Case<'_>]) {
         };
         save(&chip, "chip");
         save(&plain, "no-chip");
-        let (screen, drawn) = layout::fitted(w, h, s, card_scale, Side::Left);
+        let (screen, drawn) = layout::fitted(w, h, s, text_scale, Side::Left);
         // The card, what it can say under its field and the clock (below
         // its time and date, whose minute may turn between the shots),
         // and beside them the 24 px the row keeps less its controls' rings
@@ -927,7 +921,7 @@ fn narrow(cases: &[Case<'_>]) {
         }
         // Where the chip goes: the band over the buttons, right of the
         // text, is the wallpaper's unless the chip took its own line.
-        if !top && card_scale == 1.0 && s * 40 == shut_down.3 - shut_down.1 {
+        if !top && text_scale == 1.0 && s * 40 == shut_down.3 - shut_down.1 {
             let over = ((text.right() + s * 24).min(w), h - s * 120, w, h - s * 72);
             let above = differs(&chip, &plain, over);
             let beside = size.0 / scale >= 800 && named == SHORT_NAMES;
@@ -1194,15 +1188,15 @@ fn losing_the_rows_room_closes_its_confirm_or_popup_and_runs_nothing() {
     assert!(ran(marks.path()).is_empty(), "{:?}", ran(marks.path()));
 }
 
-/// On a phone held upright the row fits under what the card can say, but
-/// not lifted over a refusal: the card says it, in its message row, and
-/// the row stays where it was.
+/// On a tall narrow screen (360×840) the row fits under what the card can
+/// say, but not lifted over a refusal: the card says it, in its message
+/// row, and the row stays where it was.
 #[test]
 fn a_refusal_the_row_has_no_room_for_is_said_on_the_card() {
     let options = Options {
         config: "[power]\npoweroff-command = [\"/bin/false\"]\n",
         passwd: PEOPLE,
-        size: (412, 915),
+        size: (360, 840),
         ..Options::default()
     };
     let Some(desk) = Desk::start("refused-on-card", &[], &options) else {
@@ -1227,7 +1221,7 @@ fn a_refusal_the_row_has_no_room_for_is_said_on_the_card() {
     });
     if let Some(dir) = std::env::var_os("SCOOTGREET_SHOTS") {
         std::fs::write(
-            std::path::PathBuf::from(dir).join("refused-412x915.png"),
+            std::path::PathBuf::from(dir).join("refused-360x840.png"),
             &refused,
         )
         .unwrap();

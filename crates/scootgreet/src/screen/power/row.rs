@@ -16,13 +16,13 @@
 //! little room, the row gives way, in this order (`geometry`): its focus
 //! labels go, the confirm drops its question, the chip takes its own line
 //! or is left out, a refusal is said on the card's message row
-//! (`Power::refusal_on_card`). With no room in the bottom corner (an
-//! upright screen) it takes the top one, its labels, chip and popup under
-//! it (`fitted`). A text scale gives way next: the row is drawn at the
-//! output's own scale, then the card's text steps down toward 1
-//! (`zoom_for`, `Power::text_scale`). Only with no room even then does the
-//! row draw nothing and offer nothing (`Row::room`), and the journal says
-//! so.
+//! (`Power::refusal_on_card`). Before any of those, the row tries the
+//! other places it could go (`fitted`): at a text scale above 1, the row
+//! and the chip at the output's own scale; then the top corner on the same
+//! side (an upright screen), its labels, chip and popup under it. The
+//! card's text always keeps greet.toml's text scale. Only with no room
+//! anywhere does the row draw nothing and offer nothing (`Row::room`), and
+//! the journal says so.
 //!
 //! A new position applies with the window's next commit, so the row waits
 //! for that commit before it draws: it is never shown where it was not
@@ -174,6 +174,8 @@ struct Geometry {
     refusal_on_card: bool,
     /// In a top corner: the bottom one has no room.
     top: bool,
+    /// The buttons show their focus labels.
+    labels: bool,
 }
 
 pub struct Row {
@@ -326,7 +328,7 @@ impl Row {
         let mut moved = false;
         if self.geometry.is_none_or(|g| g.key != key) {
             let style = field_style(look, bake::is_dark(look.background));
-            let (_, (painter, picker_painter, geometry)) = fitted(style, text, key, chip);
+            let (painter, picker_painter, geometry) = fitted(style, text, key, chip);
             self.painter = Some((painter, picker_painter, (scale, text_scale.to_bits())));
             moved = self.geometry.is_none_or(|g| g.origin != geometry.origin);
             self.geometry = Some(geometry);
@@ -613,17 +615,20 @@ fn chip_on(
 }
 
 /// The painters and the place for `key`, with the session list
-/// `picker` when the chip shows. Everything at the text scale in the
-/// bottom corner where it all has room; else at the output's own scale
-/// there (`text-scale` gives way before the corner moves); else the same
-/// two in the top corner; else the first of those that shows the row at
-/// all, without the chip; else nothing (`Geometry::shown`).
+/// `picker` when the chip shows. Tried in order: the bottom corner at the
+/// text scale, then at the output's own; the top corner the same two
+/// ways. The first that shows the row, its chip, its focus labels and the
+/// whole confirm wins; else the first that shows the row and its chip;
+/// else the first that shows the row; else nothing (`Geometry::shown`).
+/// So the row's own scale gives way first, then the corner, and only then
+/// the labels and the confirm's question. The card's text is not
+/// touched.
 fn fitted(
     style: FieldStyle,
     text: &Text,
     key: Key,
     picker: Option<&SessionPicker>,
-) -> (u8, (PowerPainter, SessionPickerPainter, Geometry)) {
+) -> (PowerPainter, SessionPickerPainter, Geometry) {
     let (scale, text_scale, _, _, chip, _) = key;
     let zoomed = scale.max(1) as f32 * f32::from_bits(text_scale);
     let plain = scale.max(1) as f32;
@@ -642,19 +647,20 @@ fn fitted(
             sessions.measure_names(text, picker);
         }
         let g = geometry(&mut painter, &mut sessions, text, key, drawn, top);
-        let rank = match (g.shown, g.chip_shown || !chip) {
-            (true, true) => 2,
-            (true, false) => 1,
+        let rank = match (g.shown, g.chip_shown || !chip, g.labels && !g.compact) {
+            (true, true, true) => 3,
+            (true, true, false) => 2,
+            (true, false, _) => 1,
             _ => 0,
         };
         if best.as_ref().is_none_or(|(had, _)| rank > *had) {
             best = Some((rank, (painter, sessions, g)));
         }
-        if rank == 2 {
+        if rank == 3 {
             break;
         }
     }
-    best.expect("at least one try")
+    best.map(|(_, placed)| placed).expect("at least one try")
 }
 
 fn key_for(
@@ -673,43 +679,6 @@ fn key_for(
         chip,
         card,
     )
-}
-
-/// The largest text scale from `wanted` down in steps of a quarter to 1
-/// at which `rank` (a [`room_rank`]) is 2; else the largest at which it
-/// is 1; else `wanted`.
-pub fn zoom_for(wanted: f32, mut rank: impl FnMut(f32) -> u8) -> f32 {
-    let wanted = wanted.max(1.0);
-    let mut best = (0, wanted);
-    let mut zoom = wanted;
-    loop {
-        let r = rank(zoom);
-        if r > best.0 {
-            best = (r, zoom);
-        }
-        if r == 2 || zoom <= 1.0 {
-            return best.1;
-        }
-        zoom = (zoom - 0.25).max(1.0);
-    }
-}
-
-/// How much of the row has room beside the text at `card` (as
-/// [`Row::place`] takes them): 2, all of it (the chip too, when
-/// `sessions` shows one); 1, the buttons without the chip; 0, none.
-pub fn room_rank(
-    scale: u32,
-    text_scale: f32,
-    logical: (u32, u32),
-    look: &Look,
-    text: &Text,
-    sessions: Option<&SessionPicker>,
-    card: Option<(u32, u32, u32, u32)>,
-) -> u8 {
-    let chip = sessions.filter(|picker| picker.is_shown());
-    let key = key_for(scale, text_scale, logical, look, chip.is_some(), card);
-    let style = field_style(look, bake::is_dark(look.background));
-    fitted(style, text, key, chip).0
 }
 
 /// The widget's corner across the buffer for `power`'s state with a lead
@@ -875,11 +844,13 @@ fn geometry(
     let row_start = painter.row_start(FAR, FAR);
     let buttons = FAR.saturating_sub(row_start);
     painter.set_row_labels(true);
+    let mut labels = true;
     let mut row_reach = painter.row_damage(text, FAR, FAR);
     if hits(on_window(row_reach, row_start, 0)) {
         // The label over a focused button would reach the text: the
         // buttons go without.
         painter.set_row_labels(false);
+        labels = false;
         row_reach = painter.row_damage(text, FAR, FAR);
     }
     let mut shown = !hits(on_window(row_reach, row_start, 0));
@@ -968,8 +939,15 @@ fn geometry(
             painter.set_lead_slot(LeadSlot::Before);
         }
     }
-    if let Some((r, _)) = chip_reach {
+    if let Some((r, start)) = chip_reach {
         all = union(all, r);
+        // In a left-hand corner the chip before the buttons moves them
+        // right, and a focused button's label with them.
+        if labels && hits(on_window(row_reach, start, 0)) {
+            painter.set_row_labels(false);
+            labels = false;
+            row_reach = painter.row_damage(text, FAR, FAR);
+        }
     }
     // A refusal: under the row, which it lifts, no wider than the room the
     // text leaves there; said on the card when the lifted row or the
@@ -1069,6 +1047,7 @@ fn geometry(
         compact,
         refusal_on_card,
         top,
+        labels,
     }
 }
 

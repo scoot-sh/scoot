@@ -220,7 +220,7 @@ impl App {
             screen,
             labelled,
             &self.ui.config.look,
-            self.power.text_scale().unwrap_or(self.ui.config.text_scale),
+            self.ui.config.text_scale,
             text,
             &mut self.ui.people.choice.pickers.users,
         ) {

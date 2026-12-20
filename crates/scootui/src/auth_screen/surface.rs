@@ -215,9 +215,6 @@ pub struct ScreenSurface<R: Role> {
     /// `scale` with the text scale: what the layout and the kit draw at.
     drawn: f32,
     layout: Layout,
-    /// What the frame drawn last took its size from: a frame asked for
-    /// with another rebuilds.
-    built: Option<Size>,
     /// Whether the card is in its band now.
     card_shown: bool,
     /// The translucent inks, mixed over this output's backdrop at bake.
@@ -249,30 +246,6 @@ impl<R: Role> std::fmt::Debug for ScreenSurface<R> {
             .field("frame_pending", &self.frame_pending)
             .finish_non_exhaustive()
     }
-}
-
-/// The layout of a `(width, height, scale)` frame of `size`, its clock
-/// fitted to the loaded face's own width (tabular digits: every time is
-/// as wide as this one), and the scale it draws at.
-fn laid_out(
-    (width, height, scale): (u32, u32, u32),
-    size: Size,
-    side: Side,
-    dark: bool,
-    text: Option<&Text>,
-) -> (Layout, f32) {
-    let (mut layout, drawn) = match size {
-        Size::Fixed => (
-            layout::layout(width, height, scale, side, true),
-            scale as f32,
-        ),
-        Size::Fitted(text_scale) => layout::fitted(width, height, scale, text_scale, side),
-    };
-    if let Some(text) = text {
-        let run = view::time_run(layout.time.em, dark);
-        layout.fit_clock(text.measure_run(None, "00:00", run));
-    }
-    (layout, drawn)
 }
 
 /// How a layout takes its size.
@@ -332,7 +305,6 @@ impl<R: Role> ScreenSurface<R> {
             scale: 1,
             drawn: 1.0,
             layout: Layout::default(),
-            built: None,
             card_shown: false,
             inks: view::Inks {
                 colon: crate::color::Color { r: 0, g: 0, b: 0 },
@@ -390,27 +362,6 @@ impl<R: Role> ScreenSurface<R> {
     /// `None` before the first configure.
     pub fn text_column(&self) -> Option<super::layout::Rect> {
         (self.dims != (0, 0)).then(|| self.layout.text_extent())
-    }
-
-    /// [`Self::text_column`] as a frame of `size` would lay it out, at
-    /// this frame's size and scale: what an app asks before it picks the
-    /// size the next frame draws at. `None` before the first frame.
-    pub fn text_column_at(
-        &self,
-        size: Size,
-        side: Side,
-        look: &Look,
-        text: &Text,
-    ) -> Option<super::layout::Rect> {
-        if self.dims == (0, 0) {
-            return None;
-        }
-        if self.built == Some(size) {
-            return Some(self.layout.text_extent());
-        }
-        let dark = bake::is_dark(look.background);
-        let at = (self.dims.0, self.dims.1, self.scale);
-        Some(laid_out(at, size, side, dark, Some(text)).0.text_extent())
     }
 
     /// Where the card's parts are in the frame drawn last, in device px on
@@ -508,16 +459,23 @@ impl<R: Role> ScreenSurface<R> {
         // adds the user stack), so it is laid out once with it, and a
         // band covers where a card *could* go: the card can move to this
         // output later without a rebuild.
+        (self.layout, self.drawn) = match inputs.size {
+            Size::Fixed => (
+                layout::layout(width, height, scale, inputs.side, true),
+                scale as f32,
+            ),
+            Size::Fitted(text_scale) => {
+                layout::fitted(width, height, scale, text_scale, inputs.side)
+            }
+        };
+        // The clock's box from the loaded face's own width (tabular
+        // digits: every time is as wide as this one).
         let look = inputs.look;
         let dark = bake::is_dark(look.background);
-        (self.layout, self.drawn) = laid_out(
-            (width, height, scale),
-            inputs.size,
-            inputs.side,
-            dark,
-            inputs.text.as_deref(),
-        );
-        self.built = Some(inputs.size);
+        if let Some(text) = inputs.text.as_deref() {
+            let run = view::time_run(self.layout.time.em, dark);
+            self.layout.fit_clock(text.measure_run(None, "00:00", run));
+        }
         bake::bake(
             pixels,
             (width, height),
@@ -597,9 +555,7 @@ impl<R: Role> ScreenSurface<R> {
             + Dispatch<WpPresentationFeedback, u32>
             + 'static,
     {
-        // A frame of another size (a text scale an app changed) rebuilds.
-        let resized = self.built.is_some_and(|built| built != inputs.size);
-        if self.frame_pending || !(self.wants_frame() || resized) {
+        if self.frame_pending || !self.wants_frame() {
             return;
         }
         let scale = self.scale_for(output_scale);
@@ -607,7 +563,7 @@ impl<R: Role> ScreenSurface<R> {
             return;
         };
         let wanted = (lw.saturating_mul(scale), lh.saturating_mul(scale), scale);
-        if (self.needs_rebuild(output_scale) || resized) && !self.rebuild(scale, inputs) {
+        if self.needs_rebuild(output_scale) && !self.rebuild(scale, inputs) {
             self.refused = Some(wanted);
             scoot_rt::print::warn(format_args!(
                 "{}: no memory for a {}x{} screen; {} covers that output",

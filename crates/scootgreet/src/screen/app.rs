@@ -702,7 +702,6 @@ impl App {
             view,
             card_global,
             size: Size::Fitted(ui.config.text_scale),
-            card_size: Size::Fitted(self.power.text_scale().unwrap_or(ui.config.text_scale)),
             look,
             text: ui.text.as_mut(),
             wallpaper: &ui.wallpaper,
@@ -743,9 +742,6 @@ struct Stage<'a> {
     view: FieldView<'a>,
     card_global: Option<u32>,
     size: Size,
-    /// The card's window's: its text scale gives way to the power row
-    /// (`Power::text_scale`).
-    card_size: Size,
     look: &'a scootui::auth_screen::look::Look,
     text: Option<&'a mut Text>,
     wallpaper: &'a Wallpaper,
@@ -768,7 +764,7 @@ impl Stage<'_> {
         let mut inputs = FrameInputs {
             look: self.look,
             side: self.look.side,
-            size: if has_card { self.card_size } else { self.size },
+            size: self.size,
             known: self.known,
             text: self.text.as_deref_mut(),
             picture: size.and_then(|size| self.wallpaper.of(size)),

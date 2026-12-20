@@ -135,15 +135,7 @@ pub struct Power {
     room: (bool, bool),
     /// The user row's and the chip's stops as the screen gave them.
     choices: Option<(Stop, Stop)>,
-    /// The card's text scale (`Self::text_scale`) and what it was worked
-    /// out for.
-    zoom: Option<(ZoomKey, f32)>,
 }
-
-/// What the card's text scale is worked out from: the window's buffer
-/// size, scale and logical size, greet.toml's text scale, the text's side
-/// and the session names the chip shows.
-type ZoomKey = ((u32, u32), u32, (u32, u32), u32, u8, Option<usize>);
 
 impl Power {
     /// The row with `commands` and the system bus at `addr`; nothing is
@@ -163,7 +155,6 @@ impl Power {
             pointer: pointer::Pointer::default(),
             room: (true, true),
             choices: None,
-            zoom: None,
         };
         power.control.set_can(power.can());
         power
