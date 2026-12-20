@@ -120,8 +120,8 @@ describe("the login screen that ships", () => {
   })
 
   it("asks for one thing at a time, and shows a name only once it has one", () => {
-    expect(login({ scenario: "idle" })).toMatchObject({ known: false, user: "Sign in", prompt: "Username", echo: true, state: "idle" })
-    for (const scenario of GREET_SCENARIOS.filter((s) => s !== "idle")) expect(login({ scenario }), scenario).toMatchObject({ known: true, user: GREET_SAMPLE.typedUser })
+    expect(login({ scenario: "idle", users: "typed" })).toMatchObject({ known: false, user: "Sign in", prompt: "Username", echo: true, state: "idle" })
+    for (const scenario of GREET_SCENARIOS.filter((s) => s !== "idle")) expect(login({ scenario, users: "typed" }), scenario).toMatchObject({ known: true, user: GREET_SAMPLE.typedUser })
   })
 
   it("draws no dots while checking, when the answer is already wiped", () => {
@@ -134,7 +134,7 @@ describe("the login screen that ships", () => {
     expect(login({ scenario: "idle", users: "list", user: OTHER_USER })).toMatchObject({ known: false, user: "Sign in", prompt: "Username" })
     // A list puts the user row on the card, naming the chosen person or Other…, in place of the avatar and the name.
     for (const user of ["sam", OTHER_USER]) expect(login({ scenario: "idle", users: "list", user }).listed, user).toBe(true)
-    expect(login({ scenario: "idle" }).listed).toBe(false)
+    expect(login({ scenario: "idle", users: "typed" }).listed).toBe(false)
     expect(login({ scenario: "typing", users: "list", user: "sam" }).listed).toBe(true)
     expect(login({ scenario: "typing", users: "list", user: "sam" })).toMatchObject({ user: "Sam Okafor" })
   })
@@ -158,7 +158,7 @@ describe("the login screen that ships", () => {
   })
 
   it("is what scoot-native mode draws, with none of the parts that do not ship", async () => {
-    const saved = { fidelity: state.fidelity, scenario: state.greet.scenario, greeter: state.surfaces.greeter }
+    const saved = { fidelity: state.fidelity, scenario: state.greet.scenario, users: state.greet.users, greeter: state.surfaces.greeter }
     const draw = () =>
       renderToString(
         createSSRApp(
@@ -173,6 +173,7 @@ describe("the login screen that ships", () => {
     try {
       state.surfaces.greeter = true
       state.fidelity = "native"
+      state.greet.users = "typed"
       for (const scenario of GREET_SCENARIOS) {
         state.greet.scenario = scenario
         const html = await draw()
@@ -194,6 +195,7 @@ describe("the login screen that ships", () => {
     } finally {
       state.fidelity = saved.fidelity
       state.greet.scenario = saved.scenario
+      state.greet.users = saved.users
       state.surfaces.greeter = saved.greeter
     }
   })

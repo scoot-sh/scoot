@@ -261,3 +261,25 @@ fn a_temporary_file_left_by_a_killed_save_does_not_stop_the_next() {
     assert!(!left.exists());
     assert_eq!(load(&path).0, remembered());
 }
+
+#[test]
+fn the_machines_last_session_is_kept_apart_from_anyone_and_round_trips() {
+    let (_dir, path) = scratch();
+    let mut state = remembered();
+    assert!(state.remember_session(Some("sway")));
+    assert!(!state.remember_session(Some("sway")), "the same again");
+    assert!(!state.remember_session(None), "no listed session");
+    assert!(!state.remember_session(Some("../evil")));
+    assert_eq!(state.last_session(), Some("sway"));
+    // Nobody's own session moved.
+    assert_eq!(state.session_of("alice"), Some("scoot"));
+    assert_eq!(state.last_user(), Some("bob"));
+    save(&path, &state).unwrap();
+    let (loaded, note) = load(&path);
+    assert_eq!(note, None);
+    assert_eq!(loaded.last_session(), Some("sway"));
+    assert_eq!(loaded, state);
+    let (parsed, note) = State::parse(b"last-session gnome\nlast-session ../x\n");
+    assert_eq!(parsed.last_session(), Some("gnome"));
+    assert!(note.is_some(), "the bad line is said");
+}

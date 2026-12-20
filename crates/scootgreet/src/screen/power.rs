@@ -186,6 +186,11 @@ impl Power {
         }
     }
 
+    /// Whether a confirm is open.
+    pub fn armed(&self) -> bool {
+        self.control.widget().armed().is_some()
+    }
+
     /// The row's state, for the tests.
     #[cfg(test)]
     pub fn control(&self) -> &Control {

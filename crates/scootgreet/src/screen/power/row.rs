@@ -56,6 +56,12 @@ const REFUSED_LINES: usize = 2;
 const FAR: u32 = 1 << 20;
 /// The space between the chip and Suspend, logical px: the row's own gap.
 const LEAD_GAP: u32 = 12;
+/// The least space beside the card's text and the session chip, logical px:
+/// the row's own inset from the screen's edge.
+const CARD_GAP: u32 = POWER_INSET;
+/// The least space between the bottom of the card's text and a chip on a
+/// line below it, logical px.
+const CARD_GAP_BELOW: u32 = 8;
 
 /// What the pointer is over in the corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,10 +99,16 @@ struct PopupGeometry {
     size: (u32, u32),
 }
 
+/// What the row's place hangs on: the scale, the text scale's bits, the
+/// output's logical size, whether the text is on the right (the row in the
+/// bottom-left corner), whether the chip shows, and the card's text box
+/// (left, right and bottom edges, device px), which the chip keeps clear of.
+type Key = (u32, u32, (u32, u32), bool, bool, Option<(u32, u32, u32)>);
+
 /// Where everything sits, for one scale, text scale and window size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Geometry {
-    key: (u32, u32, (u32, u32), bool, bool),
+    key: Key,
     /// In the bottom-left corner: the text column is on the right.
     left_side: bool,
     /// The left corner's inset, device px.
@@ -105,6 +117,11 @@ struct Geometry {
     size: (u32, u32),
     /// The widget's bottom-right corner in the buffer.
     corner: (u32, u32),
+    /// The corner while a confirm shows, device px across the buffer: the
+    /// same unless the confirm is wider than the row's room, when it moves
+    /// right into the inset (and past it only on an output narrower than
+    /// it), so the row's buttons never do.
+    armed_corner: u32,
     /// The buffer's place on the window, logical px.
     origin: (i32, i32),
     em: f32,
@@ -240,6 +257,7 @@ impl Row {
         text: &Text,
         sessions: Option<&SessionPicker>,
         refused: Option<&str>,
+        card: Option<(u32, u32, u32)>,
     ) -> bool {
         let chip = sessions.filter(|picker| picker.is_shown());
         let key = (
@@ -248,6 +266,7 @@ impl Row {
             logical,
             look.side == Side::Right,
             chip.is_some(),
+            card,
         );
         let mut moved = false;
         if self.geometry.is_none_or(|g| g.key != key) {
@@ -443,6 +462,8 @@ impl Row {
                 .min(at.row[0].x)
                 .min(at.lead.map_or(u32::MAX, |r| r.x));
             g.inset + FAR.saturating_sub(left)
+        } else if view.power.armed().is_some() {
+            g.armed_corner
         } else {
             g.corner.0
         };
@@ -566,10 +587,10 @@ fn geometry(
     painter: &mut PowerPainter,
     sessions: &mut SessionPickerPainter,
     text: &Text,
-    key: (u32, u32, (u32, u32), bool, bool),
+    key: Key,
     drawn: f32,
 ) -> Geometry {
-    let (scale, _, logical, left_side, chip) = key;
+    let (scale, _, logical, left_side, chip, card) = key;
     let scale = scale.max(1);
     let round = |v: u32| v.div_ceil(scale) * scale;
     let px = |v: u32| (v as f32 * drawn).round() as u32;
@@ -577,31 +598,66 @@ fn geometry(
     // Everything the row draws stays inside the output's insets: a row
     // surface reaching past the window's edge moves the whole window. The
     // confirm replaces the row, chip and all, so the widest state is the
-    // confirm or the chip and the buttons, whichever is wider; the chip's
-    // name ellipsizes to the room the buttons leave (its chevron at least),
-    // and so do the popup's.
-    // Too narrow for even the bare chevron beside the buttons, the chip
-    // takes a line of its own above them.
+    // confirm or the chip and the buttons, whichever is wider. The chip
+    // never covers the card's text: beside the buttons its name ellipsizes
+    // to the room the text and the buttons leave on that line (its chevron
+    // at least), and when the names do not fit there it takes a line of its
+    // own above them, if that line has more room beside the text. The
+    // popup's names ellipsize to the room it opens into.
     let room = logical.0.saturating_sub(2 * POWER_INSET) * scale;
     let buttons = FAR.saturating_sub(painter.row_start(FAR, FAR));
     let mut all = reach;
     painter.set_lead_slot(LeadSlot::Before);
     if chip {
-        let beside = room.saturating_sub(buttons + px(LEAD_GAP));
-        // The popup lines up with the chip's edge away from the corner and
-        // opens over the row: from the inset across, or back from there.
-        sessions.fit(beside, if left_side { room } else { beside });
-        if sessions.chip_damage(FAR, FAR).width > beside {
-            painter.set_lead_slot(LeadSlot::Above {
-                at_start: left_side,
-            });
-            sessions.fit(room, room);
-        }
+        // The room a line of the row has, from its inset in, when its top
+        // is `top` device px down the output: all of it below the card's
+        // text, else only what the text leaves beside it, a gap from it.
+        let inset_px = POWER_INSET * scale;
+        let (beside_text, below_text) = (px(CARD_GAP), px(CARD_GAP_BELOW));
+        let bottom = logical.1.saturating_sub(POWER_INSET) * scale;
+        let free_of = |card: Option<(u32, u32, u32)>, top: u32| match card {
+            Some((x, right, end)) if end + below_text > top => if left_side {
+                x.saturating_sub(inset_px + beside_text)
+            } else {
+                (logical.0 * scale).saturating_sub(inset_px + right + beside_text)
+            }
+            .min(room),
+            _ => room,
+        };
         let calm = PowerActions::new(PowerCan {
             suspend: true,
             restart: true,
             shut_down: true,
         });
+        // The top of the chip's line, down the output.
+        let line_top = |painter: &mut PowerPainter| {
+            let lead = painter.layout(text, &calm, FAR, FAR, 1).lead;
+            bottom.saturating_sub(FAR.saturating_sub(lead.map_or(FAR, |lead| lead.y)))
+        };
+        // On an output too small for the card's text to clear even the
+        // buttons (213×160 logical, say), nothing keeps the chip off it:
+        // the output's room, as without a card.
+        let on_row = line_top(painter);
+        let card = card.filter(|_| free_of(card, on_row) >= buttons);
+        let free = |top: u32| free_of(card, top);
+        let beside = free(on_row).saturating_sub(buttons + px(LEAD_GAP));
+        // The chip's width with every name whole.
+        sessions.fit(room, room);
+        let whole = sessions.chip_damage(FAR, FAR).width;
+        // A line of its own above the row when the names do not fit beside
+        // the buttons and that line, beside the card's text, has more room.
+        painter.set_lead_slot(LeadSlot::Above {
+            at_start: left_side,
+        });
+        let above = free(line_top(painter));
+        // The popup lines up with the chip's edge away from the corner and
+        // opens over the row: from the inset across, or back from there.
+        if whole > beside && above > beside {
+            sessions.fit(above, room);
+        } else {
+            painter.set_lead_slot(LeadSlot::Before);
+            sessions.fit(beside, if left_side { room } else { beside });
+        }
         let at = painter.layout(text, &calm, FAR, FAR, sessions.chip_width_widest());
         if let Some(lead) = at.lead {
             all = union(all, sessions.chip_damage(lead.x, lead.y));
@@ -623,37 +679,49 @@ fn geometry(
     let inset = POWER_INSET as i32;
     let inset_px = POWER_INSET * scale;
     let height = round(up + below) + down;
-    let (size, corner, origin_x) = if left_side {
+    let (size, corner, armed_corner, origin_x) = if left_side {
         // From the output's left edge: the inset, the widest state and
         // what it draws past its corner.
         let size = round(inset_px + left.max(width)) + right;
-        (size, size - right, 0)
+        (size, size - right, size - right, 0)
     } else {
         let size = round(left.max(width)) + right;
         let corner = size - right;
-        (
-            size,
-            corner,
-            // Never left of the window: if even the confirm is wider than
-            // the output (a tiny one at a large scale), the row is cut on
-            // the right rather than the window moved.
-            (logical.0 as i32 - inset - (corner / scale) as i32).max(0),
-        )
+        let origin = logical.0 as i32 - inset - (corner / scale) as i32;
+        if origin >= 0 {
+            (size, corner, corner, origin)
+        } else {
+            // Never left of the window: a confirm wider than the row's
+            // room starts at the window's left edge and reaches into the
+            // inset, cut on the right only past the output's edge, while
+            // the buttons keep their corner.
+            let calm = logical.0.saturating_sub(POWER_INSET) * scale;
+            (size, calm.min(corner), corner, 0)
+        }
     };
-    let corner = (corner, height - down);
     let size = (size, height);
     // Never above the window either: a row taller than the output leaves
-    // (a chip on its own line on a very short one) is cut at the bottom.
-    let origin = (
-        origin_x,
-        (logical.1 as i32 - inset - (corner.1 / scale) as i32).max(0),
-    );
+    // (a chip on its own line on a very short one) starts at the window's
+    // top, its buttons kept at their corner and only what reaches above
+    // the window cut.
+    let origin_y = logical.1 as i32 - inset - ((height - down) / scale) as i32;
+    let (corner_y, origin_y) = if origin_y >= 0 {
+        (height - down, origin_y)
+    } else {
+        (
+            (logical.1.saturating_sub(POWER_INSET) * scale).min(height - down),
+            0,
+        )
+    };
+    let corner = (corner, corner_y);
+    let origin = (origin_x, origin_y);
     Geometry {
         key,
         left_side,
         inset: inset_px,
         size,
         corner,
+        armed_corner,
         origin,
         em,
         line,

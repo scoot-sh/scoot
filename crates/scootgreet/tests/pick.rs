@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use scootui::auth_screen::layout::{self, Side};
 use scootui::entry::{MENU_GAP, MENU_ROW, POPUP_GAP};
 use scootui::surface::ROW_INSET;
-use scootui::surface::auth::{AVATAR_SMALL, ICON_BUTTON, POWER_INSET};
+use scootui::surface::auth::AVATAR_SMALL;
 use support::desk::{Desk, Options, card};
 use support::fake_greetd::Pam;
 
@@ -393,7 +393,8 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
         });
         let closed = desk.settled(1);
         let (w, h, _) = rgb(&closed);
-        let corner = (w / 2, h - h / 4, w, h);
+        // The chip's corner: on the row's line or above it.
+        let corner = (w / 2, h / 2, w, h);
         desk.key("Tab");
         let focused = until(&desk, "the chip's ring", |png| {
             differs(&closed, png, corner)
@@ -427,9 +428,10 @@ fn a_long_session_list_opens_within_the_screen_and_scrolls() {
             desk.key("Down");
         }
         // The popup scrolled with the cursor: the last session's row, lit,
-        // is drawn just above the chip, where s00's popup showed another.
+        // is drawn just above the chip (on the row's line or its own, by
+        // its focus ring), where s00's popup showed another.
         let s: u32 = scale.parse().unwrap();
-        let chip_top = h - s * (POWER_INSET + ICON_BUTTON);
+        let chip_top = first_change(&closed, &focused, (w / 2, 0, w, h)).expect("the ring");
         let bottom_row = (
             w / 2,
             chip_top - s * (POPUP_GAP + 40),
@@ -454,8 +456,7 @@ type Step = &'static dyn Fn(&Desk);
 /// The screen with greet.toml's `user-list = false`, on a machine with
 /// people, a remembered person and a picture: each state is the card of a
 /// machine with nobody to list and nothing remembered, pixel for pixel,
-/// and the system log names nobody. A typed person still gets their
-/// remembered session.
+/// and the system log names nobody.
 #[test]
 fn a_hidden_user_list_shows_and_logs_nobody_the_person_did_not_type() {
     const BROKEN: &[u8] = b"not a picture";
@@ -530,14 +531,17 @@ fn a_hidden_user_list_shows_and_logs_nobody_the_person_did_not_type() {
         assert!(!log.contains(name), "the log names {name}: {log}");
     }
     drop(plain);
-    // A typed person: their remembered session, and nobody remembered as
-    // the one to show next time.
+    // A typed person gets what the chip shows, not their own remembered
+    // session, and the login is the machine's to remember, not theirs.
     desk.key("ctrl+u");
     desk.sign_in_as("alice");
     let cmd = finish(&mut desk, "alice");
-    assert_eq!(cmd, ["sway-session"], "alice's remembered session");
+    assert_eq!(cmd, ["scoot-session"], "what the chip showed");
     let state = state(&desk);
     assert!(state.contains("last-user bob\n"), "{state}");
+    assert!(state.contains("session alice sway\n"), "{state}");
+    assert!(state.contains("last-session scoot\n"), "{state}");
+    assert!(!state.contains("session alice scoot"), "{state}");
     let log = desk.greeter.log();
     for name in ["bob", "Bob", "Liddell"] {
         assert!(!log.contains(name), "the log names {name}: {log}");
@@ -546,10 +550,13 @@ fn a_hidden_user_list_shows_and_logs_nobody_the_person_did_not_type() {
 
 /// greetd stops answering while a remembered person is picked: once the
 /// screen says so, one Escape leaves for the text login whether focus is
-/// on the password, the user row or the session chip.
+/// on the password, the user row or the session chip. With a confirm or a
+/// popup open, the first Escape closes it, as ever, and the next leaves.
 #[test]
 fn escape_leaves_a_login_service_that_stopped_answering_from_any_control() {
     let options = Options {
+        // Suspend is live without logind, so its confirm opens.
+        config: "[power]\nsuspend-command = [\"/bin/false\"]\n",
         passwd: PEOPLE,
         state: Some("last-user alice\n"),
         sessions: SWAY,
@@ -557,28 +564,53 @@ fn escape_leaves_a_login_service_that_stopped_answering_from_any_control() {
     };
     let scripts = [("alice", vec![Pam::Hold])];
     let mut desks = Vec::new();
-    for (tag, keys) in [
-        ("quiet-field", ""),
-        ("quiet-row", "shift+Tab"),
-        ("quiet-chip", "Tab"),
-    ] {
+    // Where focus goes first, and what opens once greetd is quiet (a
+    // confirm left open closes by itself before then).
+    let quiet: [(&str, &[&str], Option<&str>); 6] = [
+        ("quiet-field", &[], None),
+        ("quiet-row", &["shift+Tab"], None),
+        ("quiet-chip", &["Tab"], None),
+        ("quiet-users", &["shift+Tab"], Some("Return")),
+        ("quiet-sessions", &["Tab"], Some("Return")),
+        ("quiet-confirm", &["Tab", "Tab"], Some("Return")),
+    ];
+    for (tag, keys, open) in quiet {
         let Some(desk) = Desk::start(tag, &scripts, &options) else {
             return;
         };
         desk.greetd
             .wait_for("alice's login", |greetd| greetd.creates() == 1);
-        let before = desk.settled(1);
-        if !keys.is_empty() {
-            desk.key(keys);
-            desk.changed(1, &before);
+        let mut before = desk.settled(1);
+        for key in keys {
+            desk.key(key);
+            before = desk.changed(1, &before);
         }
-        desks.push((tag, Instant::now(), desk));
+        desks.push((tag, open, Instant::now(), desk));
     }
     // greetd's silence is said at 45 s.
-    let (_, first, _) = &desks[0];
+    let (_, _, first, _) = &desks[0];
     std::thread::sleep(Duration::from_secs(47).saturating_sub(first.elapsed()));
-    for (tag, began, mut desk) in desks {
+    for (tag, open, began, mut desk) in desks {
         std::thread::sleep(Duration::from_secs(47).saturating_sub(began.elapsed()));
+        if let Some(key) = open {
+            let calm = desk.settled(1);
+            desk.key(key);
+            let before = desk.changed(1, &calm);
+            desk.key("Escape");
+            desk.changed(1, &before);
+            // Still running (not a zombie) after the first.
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", desk.greeter.pid()))
+                .unwrap_or_default();
+            let state = stat
+                .rsplit(") ")
+                .next()
+                .and_then(|rest| rest.chars().next());
+            assert!(
+                state.is_some_and(|state| state != 'Z'),
+                "{tag}: the first Escape only closes: {}",
+                desk.greeter.log()
+            );
+        }
         desk.key("Escape");
         assert_eq!(
             desk.greeter.status(),
@@ -590,10 +622,11 @@ fn escape_leaves_a_login_service_that_stopped_answering_from_any_control() {
     }
 }
 
-/// The session chip, with real sessions' names, never pushes the power row
-/// or the window: at 800 and 640 logical px wide, and at 640×480 at scale
-/// 3 (where even the confirm is wider than the screen), the left edge and
-/// Shut down's 24 px corner draw exactly as with no chip at all.
+/// The session chip, showing a real session's long name, never pushes the
+/// power row or the window and never covers the card's text: at 800 and
+/// 640 logical px wide, at 360×640 and at 640×480 at scale 3, the left
+/// edge, the card and Shut down's 24 px corner draw exactly as with no chip
+/// at all.
 #[test]
 fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
     const NAMED: &[(&str, &str, &str)] = &[
@@ -604,15 +637,20 @@ fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
         ),
         ("plasma", "Plasma (Wayland)", "startplasma-wayland"),
     ];
-    for (scale, size) in [
-        (1, (800, 600)),
-        (1, (640, 480)),
-        (2, (1280, 800)),
-        (3, (640, 480)),
+    // At 640×480 at scale 3 (213×160 logical) the card's text already
+    // runs under the buttons, chip or not: there the chip takes a line of
+    // its own, and only the row and the window are checked.
+    for (scale, size, card_clear) in [
+        (1, (800, 600), true),
+        (1, (640, 480), true),
+        (2, (1280, 800), true),
+        (1, (360, 640), true),
+        (3, (640, 480), false),
     ] {
         let scoot = format!("[output]\nscale = {scale}\n");
-        let shot = |named: &[(&str, &str, &str)]| {
+        let shot = |named: &[(&str, &str, &str)], config: &str| {
             let options = Options {
+                config,
                 passwd: PEOPLE,
                 named_sessions: named,
                 size,
@@ -620,9 +658,14 @@ fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
                 ..Options::default()
             };
             let desk = Desk::start("pick-narrow", &[], &options)?;
-            Some(desk.settled(1))
+            let png = desk.settled(1);
+            Some((desk, png))
         };
-        let (Some(chip), Some(plain)) = (shot(NAMED), shot(&[])) else {
+        // The long name is the one the chip shows.
+        // A poweroff command, so Shut down is live without logind.
+        let power = "[power]\npoweroff-command = [\"/bin/false\"]\n";
+        let long = format!("session = \"gnome-classic-xorg\"\n{power}");
+        let (Some((desk, chip)), Some((_, plain))) = (shot(NAMED, &long), shot(&[], power)) else {
             return;
         };
         let (w, h, _) = rgb(&chip);
@@ -637,7 +680,7 @@ fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
         }
         assert!(
             !differs(&chip, &plain, (0, 0, 2, h)),
-            "{at}: the window moved right"
+            "{at}: the window moved"
         );
         let s = scale;
         let shut_down = (w - s * 64, h - s * 64, w - s * 24, h - s * 24);
@@ -645,5 +688,125 @@ fn the_session_chip_keeps_the_row_and_the_window_inside_narrow_screens() {
             !differs(&chip, &plain, shut_down),
             "{at}: Shut down left its corner"
         );
+        // Nothing in the inset right of Shut down: the strip looks like the
+        // wallpaper just above the row.
+        let (_, _, px) = rgb(&chip);
+        let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8);
+        for y in (h - s * 64)..(h - s * 24) {
+            for x in (w - s * 22)..w {
+                let above = px[((y - s * 50) * w + x) as usize];
+                assert!(
+                    near(px[(y * w + x) as usize], above),
+                    "{at}: the row reaches into its inset at ({x}, {y})"
+                );
+            }
+        }
+        let (screen, _) = layout::fitted(w, h, s, 1.0, Side::Left);
+        // The card's text below the clock (whose minute may turn between
+        // the shots), and the gap kept beside it; below it the chip's body
+        // keeps 8 px, its soft shadow at least 4.
+        let text = screen.column;
+        let gap = s * 8;
+        let below_clock = screen.clock.bottom();
+        let card = (
+            text.x.saturating_sub(gap),
+            below_clock,
+            (text.right() + gap).min(w),
+            (text.bottom() + s * 4).min(h),
+        );
+        assert!(
+            !card_clear || !differs(&chip, &plain, card),
+            "{at}: the chip covers the card's text"
+        );
+        // Shut down's confirm is wider than the row's room at 360 px and
+        // less: it reaches into the inset, and the window stays put.
+        desk.click(size.0 / scale - 44, size.1 / scale - 44);
+        let armed = desk.changed(1, &chip);
+        if let Some(dir) = std::env::var_os("SCOOTGREET_SHOTS") {
+            let name = format!("narrow-{}x{}-at-{scale}-confirm.png", size.0, size.1);
+            std::fs::write(std::path::PathBuf::from(dir).join(name), &armed).unwrap();
+        }
+        // The date line moves with the window, and with the chip hidden
+        // under the confirm nothing covers it.
+        let date = screen.date.rect;
+        assert!(
+            !differs(
+                &armed,
+                &plain,
+                (date.x, date.y, date.right(), date.bottom())
+            ),
+            "{at}: the confirm moved the window"
+        );
+        assert!(
+            !differs(&armed, &plain, (0, 0, s * 2, h)),
+            "{at}: the confirm is cut at the window's left edge"
+        );
     }
+}
+
+/// With the list hidden, a typed name that has signed in here with a
+/// session of its own and a name that never has look alike until the login
+/// succeeds: the chip, the row's corner and the log, step by step. Both get
+/// the machine's last session, which is what greetd starts.
+#[test]
+fn a_hidden_user_list_shows_a_remembered_name_and_an_unknown_one_alike() {
+    let options = Options {
+        config: "user-list = false\n",
+        passwd: PEOPLE,
+        state: Some("last-user alice\nsession alice sway\n"),
+        sessions: SWAY,
+        ..Options::default()
+    };
+    let scripts = [("alice", password()), ("zed", password())];
+    let Some(mut known) = Desk::start("hidden-known", &scripts, &options) else {
+        return;
+    };
+    let Some(unknown) = Desk::start("hidden-unknown", &scripts, &options) else {
+        return;
+    };
+    let (mut a, mut b) = (known.settled(1), unknown.settled(1));
+    let (w, h, _) = rgb(&a);
+    // Right of the card: the chip and the power row, whatever is typed.
+    let corner = (w / 2, h / 2, w, h);
+    assert!(!differs(&a, &b, corner), "at start");
+    let steps: &[(&str, Step)] = &[
+        ("the password asked", &|d| d.key("Return")),
+        ("a wrong password", &|d| {
+            d.type_text("wrong");
+            d.key("Return");
+        }),
+        ("the session chip", &|d| d.key("Tab")),
+    ];
+    known.type_text("alice");
+    unknown.type_text("zed");
+    a = known.changed(1, &a);
+    b = unknown.changed(1, &b);
+    assert!(!differs(&a, &b, corner), "a typed name");
+    for (step, act) in steps {
+        act(&known);
+        act(&unknown);
+        a = known.changed(1, &a);
+        b = unknown.changed(1, &b);
+        assert!(!differs(&a, &b, corner), "{step}");
+        assert_eq!(known.greeter.log(), unknown.greeter.log(), "{step}");
+    }
+    drop(unknown);
+    known.key("Escape");
+    known.changed(1, &a);
+    let cmd = finish(&mut known, "alice");
+    assert_eq!(cmd, ["scoot-session"], "the chip's, not alice's own");
+    let after = state(&known);
+    assert!(after.contains("session alice sway\n"), "{after}");
+    assert!(after.contains("last-session scoot\n"), "{after}");
+
+    // The machine's last session is the next screen's, for anyone.
+    let options = Options {
+        state: Some("last-session sway\nsession zed scoot\n"),
+        ..options
+    };
+    let Some(mut next) = Desk::start("hidden-last", &[("zed", password())], &options) else {
+        return;
+    };
+    next.sign_in_as("zed");
+    assert_eq!(finish(&mut next, "zed"), ["sway-session"]);
 }

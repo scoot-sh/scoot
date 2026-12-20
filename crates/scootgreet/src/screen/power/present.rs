@@ -77,6 +77,9 @@ impl Power {
                 text,
                 place.sessions,
                 self.refused.as_deref(),
+                screen
+                    .text_column()
+                    .map(|text| (text.x, text.right(), text.bottom())),
             )
         {
             // The place applies with the window's next commit: this

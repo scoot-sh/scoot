@@ -104,7 +104,8 @@ switch back.
   field is closed and Escape does nothing, because greetd cannot stop that
   wait. It ends by itself, and then you can type your password.
 - If the machine does not answer for 45 seconds, the screen says so. Escape
-  then leaves for the text login, and after 6 minutes the screen does that by
+  then leaves for the text login from wherever the focus is (an open list or
+  power confirm closes first), and after 6 minutes the screen does that by
   itself. The text login may have to wait for the same answer. Another console
   (`Ctrl+Alt+F2`) does not.
 
@@ -143,8 +144,10 @@ To keep the machine's accounts private, set `user-list = false`. The
 screen then asks for a username every time: there is no list, and the last
 person is neither shown nor filled in. It doesn't read `/etc/passwd` or the
 pictures, so neither the screen nor its log names an account you didn't
-type. The session list still works, and each person still gets the session
-they started last time once they type their username.
+type. The session list still works, but it shows the same session whoever
+is typed: the session last started on this machine, or the `session`
+setting before then. A session remembered for each person would tell, before
+any password, which usernames have logged in here, so none is kept.
 
 With two or more sessions installed, the session that starts shows beside
 the power buttons. Click it, or Tab to it and press Enter or Space, and pick
@@ -154,15 +157,16 @@ password, and the screen remembers it for the person who logs in. Picked
 before anyone is named, it is for whoever logs in, until you pick again.
 Each person gets the session they started last time, if it is still
 installed; the `session` setting is for everyone the screen has not
-remembered yet. On a narrow screen a long session name is shortened with
-"…", and on the narrowest the session sits on its own line above the power
-buttons. Sessions are the
+remembered yet. The session never covers the clock or the card: when a long
+name does not fit beside the power buttons, it moves to its own line above
+them, shortened with "…" if it still does not fit. Sessions are the
 `wayland-sessions/*.desktop` files in `$XDG_DATA_DIRS` (by default
 `/usr/local/share`, then `/usr/share`); the first directory with a given
 file name wins, and `Hidden`, `NoDisplay` and a missing `TryExec` program
 hide it.
 
-The screen remembers the last person and each person's session in
+The screen remembers the last person and each person's session (with
+`user-list = false`, only the last session started) in
 `/var/lib/scootgreet/state`: usernames and session names only, readable by
 the `greeter` user alone. It writes the file after greetd accepts a login, so the `greeter` user must own
 `/var/lib/scootgreet` (step 2 above). If it cannot, it still logs you in

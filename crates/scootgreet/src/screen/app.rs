@@ -417,8 +417,12 @@ impl App {
         let now = Instant::now();
         // greetd has stopped answering: Escape leaves for the text login
         // from the field, the user row, the chip or a power button alike
-        // (the screen says so), never only moving focus.
-        if action == KeyAction::Cancel && self.flow.is_quiet(now) {
+        // (the screen says so), never only moving focus. An open confirm
+        // or popup is closed first, as Escape always does: the next leaves.
+        let pickers = &self.ui.people.choice.pickers;
+        let open = self.power.armed() || pickers.users.is_open() || pickers.sessions.is_open();
+        let quiet = action == KeyAction::Cancel && self.flow.is_quiet(now);
+        if quiet && !open {
             self.power.focus_field();
             self.flow.key(&mut self.line, action, now);
             self.turned();
@@ -434,6 +438,9 @@ impl App {
             .power
             .key(action, now, self.ms(now), field_tab, field_back, to_row)
         {
+            // The Escape that closed a confirm is not also the one that
+            // leaves.
+            Route::Field if quiet => {}
             Route::Field => self.flow.key(&mut self.line, action, now),
             Route::Picker(kind, keysym) => {
                 self.picker_key(kind, keysym, "", now);
