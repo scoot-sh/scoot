@@ -237,8 +237,16 @@ pkgs.testers.runNixOSTest {
         return sorted(out.split())
 
 
+    # A kernel message the console printed on tty1 (the driver boots with
+    # loglevel=7), on a line of its own or after a prompt it landed on:
+    # "missing login: [   54.651114] hrtimer: interrupt took 11196954 ns".
+    # It is not what the login asks, and no new prompt follows it.
+    KERNEL = re.compile(r"\s*\[\s*\d+\.\d+\] .*$")
+
+
     def last_line(machine):
-        lines = [line.rstrip() for line in machine.get_tty_text("1").splitlines()]
+        text = machine.get_tty_text("1").splitlines()
+        lines = [KERNEL.sub("", line).rstrip() for line in text]
         lines = [line for line in lines if line]
         return lines[-1] if lines else ""
 
