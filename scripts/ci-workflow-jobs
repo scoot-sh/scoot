@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""The classify variables that run the jobs a ci.yml change touches.
+
+    scripts/ci-workflow-jobs BASE   # BASE: a commit; compared with HEAD
+
+Compares .github/workflows/ci.yml at BASE and at HEAD job by job, and
+prints, one per line, the classify variable of every `changes` output
+gating a job that changed (added, or any line of its text), and gating
+every job that `needs:` one of them, transitively. CI's classify step
+sets those to true, so each such job runs, and any other job sharing its
+gate runs too. ci-ok runs on every event (`if: always()`). A job whose
+`if:` names no `changes` output runs on its own condition, so it adds
+nothing. A removed job adds nothing either.
+
+Exits non-zero, with the reason on stderr, when it cannot tell, and the
+caller runs everything:
+- anything outside the jobs changed (`on:`, `env:`, `permissions:`,
+  `concurrency:`, `defaults:`, a comment above the first job);
+- the `changes` job itself changed (its outputs and the classify step
+  decide what every other job does);
+- either version holds a YAML anchor, alias or merge key, through which
+  one job's text can change another's;
+- a job that needs a changed job reads its `needs.<job>.` context (its
+  result or outputs), other than ci-ok, which only collects results;
+- a `needs:` or `if:` it cannot read, or an `if:` naming an output the
+  `changes` job does not have;
+- ci.yml at either commit is missing or has no `jobs:` block.
+
+Stdlib only; tests in scripts/test_check_ci_filters.py (WorkflowJobsTest).
+"""
+
+import re
+import subprocess
+import sys
+
+CI_YML = ".github/workflows/ci.yml"
+COLLECTOR = "ci-ok"
+_HEADER = re.compile(r"(?m)^  ([\w-]+):[ \t]*(?:#.*)?\n")
+# An anchor or alias in a YAML value position, or a merge key. Shell text in
+# a `run:` block can only set off a false alarm, which runs everything.
+_ANCHOR = re.compile(r"(?m)(?:^[ \t]*-|:)[ \t]+[&*][A-Za-z0-9_][\w.-]*(?:[ \t]|$)|^[ \t]*<<[ \t]*:")
+_OUTPUT = re.compile(r"needs\.changes\.outputs\.([\w-]+)")
+
+
+class Unsure(Exception):
+    pass
+
+
+def ci_at(rev):
+    out = subprocess.run(["git", "show", f"{rev}:{CI_YML}"], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise Unsure(f"no {CI_YML} at {rev}: {out.stderr.strip()}")
+    return out.stdout
+
+
+def split(text):
+    """(text outside the jobs, {job id: its text})."""
+    if "\njobs:\n" not in text:
+        raise Unsure("no top-level jobs: block")
+    head, body = text.split("\njobs:\n", 1)
+    parts = _HEADER.split(body)
+    jobs = {}
+    for name, job in zip(parts[1::2], parts[2::2]):
+        if name in jobs:
+            raise Unsure(f"job {name} appears twice")
+        jobs[name] = job
+    return head + "\njobs:\n" + parts[0], jobs
+
+
+def needs(job):
+    """The job ids a job's `needs:` names."""
+    m = re.search(r"(?m)^    needs:(.*)$", job)
+    if not m:
+        return []
+    value = m.group(1).split("#", 1)[0].strip()
+    if not value:
+        items = re.match(r"((?:      - [\w-]+[ \t]*(?:#.*)?\n)+)", job[m.end() + 1:])
+        if not items:
+            raise Unsure(f"a needs: list it cannot read: {job[m.end():m.end() + 80]!r}")
+        return re.findall(r"- ([\w-]+)", items.group(1))
+    if re.fullmatch(r"[\w-]+", value):
+        return [value]
+    if re.fullmatch(r"\[\s*[\w-]+(?:\s*,\s*[\w-]+)*\s*,?\s*\]", value):
+        return re.findall(r"[\w-]+", value)
+    raise Unsure(f"a needs: it cannot read: {value!r}")
+
+
+def gate(job):
+    """The `changes` outputs a job's `if:` names."""
+    m = re.search(r"(?m)^    if:(.*)$", job)
+    if not m:
+        return []
+    value = m.group(1).strip()
+    if not value or value[0] in "|>":
+        raise Unsure(f"a multi-line if: it cannot read: {value!r}")
+    return _OUTPUT.findall(value)
+
+
+def variables(head_jobs):
+    """{changes output: classify variable}, from the changes job."""
+    m = re.search(r"(?m)^    outputs:\n((?:      [\w-]+: .*\n)+)", head_jobs.get("changes", ""))
+    if not m:
+        raise Unsure("cannot read the changes job's outputs")
+    return dict(re.findall(r"(?m)^      ([\w-]+): \$\{\{ steps\.classify\.outputs\.(\w+) \}\}$",
+                           m.group(1)))
+
+
+def touched(base_text, head_text):
+    """The sorted classify variables to set, or Unsure."""
+    for name, text in (("BASE", base_text), ("HEAD", head_text)):
+        hit = _ANCHOR.search(text)
+        if hit:
+            raise Unsure(f"a YAML anchor, alias or merge key at {name}: {hit.group(0).strip()!r}")
+    base_top, base_jobs = split(base_text)
+    head_top, head_jobs = split(head_text)
+    if base_top != head_top:
+        raise Unsure("text outside the jobs changed")
+    changed = {k for k in set(base_jobs) | set(head_jobs) if base_jobs.get(k) != head_jobs.get(k)}
+    if "changes" in changed:
+        raise Unsure("the changes job changed")
+    dependents = {}
+    for name, job in head_jobs.items():
+        for need in needs(job):
+            dependents.setdefault(need, []).append(name)
+    run, todo = set(), sorted(k for k in changed if k in head_jobs)
+    while todo:
+        name = todo.pop()
+        if name in run:
+            continue
+        run.add(name)
+        for dependent in dependents.get(name, []):
+            if dependent == COLLECTOR:
+                continue
+            if re.search(rf"needs\.{re.escape(name)}\.", head_jobs[dependent]):
+                raise Unsure(f"{dependent} reads needs.{name}")
+            todo.append(dependent)
+    outputs = variables(head_jobs)
+    out = set()
+    for name in run:
+        for output in gate(head_jobs[name]):
+            if output not in outputs:
+                raise Unsure(f"{name}'s if: names {output}, which the changes job does not output")
+            out.add(outputs[output])
+    return sorted(out)
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: ci-workflow-jobs BASE", file=sys.stderr)
+        return 2
+    try:
+        found = touched(ci_at(argv[1]), ci_at("HEAD"))
+    except Unsure as e:
+        print(f"ci-workflow-jobs: {e}; run everything", file=sys.stderr)
+        return 1
+    for v in found:
+        print(v)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

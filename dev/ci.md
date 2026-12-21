@@ -179,6 +179,25 @@ side so a run costs the longest job, not the sum:
   building our own binary and running `cargo metadata` with network
   access at both commits in the `changes` job, while the lock already
   holds every edge cargo resolved.
+  A `ci.yml` edit runs the jobs it changes, not every job:
+  `scripts/ci-workflow-jobs` compares the file at the base and the head
+  job by job. Each changed or added job runs, and so does every job that
+  `needs:` one of them, transitively. Each runs through its own gate
+  output, set after the rules that lower outputs, so other jobs on the
+  same gate run too. `ci-ok` runs on every event anyway. Four things run
+  everything:
+  - an edit outside `jobs:` (`on`, `env`, `permissions`, a comment
+    above the first job);
+  - an edit to the `changes` job;
+  - a YAML anchor, alias or merge key anywhere in either version;
+  - a job that reads a changed job's `needs.<job>.` context.
+
+  A `ci.yml` change plus other files runs the union. Over the 9 queue runs
+  from 2026-12-20 to 12-21 that changed `ci.yml`, this would have cut
+  1237 runner-min to about 770. #1386's promo-only edit drops from 128 to
+  4, and #1384's linux-only edit from 137 to 40.
+  `WorkflowJobsTest` in `scripts/test_check_ci_filters.py` runs the
+  classify step on planted edits for each rule.
   What only the flake check reads runs only `nix-check` (the `nix-flake`
   output): `nix/tests.nix`, the other `nix/*-tests.nix` checks,
   `nix/scootui-nixos-fonts-check.nix`, `nix/kache-config-check.nix`,

@@ -1297,6 +1297,152 @@ class ClassifyStepTest(unittest.TestCase):
                 self.assertEqual(self.run_step(edit), set(JOBS) - {"scoot_goldens", "workspace_lint"})
 
 
+
+class WorkflowJobsTest(unittest.TestCase):
+    """A ci.yml edit runs the jobs it changes, not every job: the classify
+    step's ci.yml rule and scripts/ci-workflow-jobs, run as CI runs them in a
+    scratch repository whose second commit is the edit. Whatever it cannot
+    place runs everything."""
+
+    EVERYTHING = set(JOBS) - {"scoot_goldens", "workspace_lint"}
+    PROMO_STEP = "          python3 scripts/test_promo_shots.py\n"
+
+    @staticmethod
+    def run_edit(head, base=lambda text: text, files=()):
+        """The outputs set true when ci.yml goes from base(real) to head(that)."""
+        base_text = base(CI_YML)
+        head_text = head(base_text)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                            cwd=tmp, check=True, capture_output=True)
+            git("init", "-q")
+            for rel in ["scripts/ci-workflow-jobs", "scripts/ci-lock-packages"]:
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text((ROOT / rel).read_text())
+            ci = tmp / ".github/workflows/ci.yml"
+            ci.parent.mkdir(parents=True)
+            ci.write_text(base_text)
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            ci.write_text(head_text)
+            for rel in files:
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text("// planted\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "change")
+            body = cf.jobs(head_text)["changes"]
+            step = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n(.*?)(?=^      - )",
+                             body).group(1)
+            script = "\n".join(line[10:] for line in step.splitlines())
+            out = tmp / "out"
+            out.write_text("")
+            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+                   "EVENT": "pull_request", "MQ_BASE": "", "GITHUB_OUTPUT": str(out)}
+            subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
+
+    @classmethod
+    def edit_promo_step(cls, text):
+        assert text.count(cls.PROMO_STEP) == 1
+        return text.replace(cls.PROMO_STEP, cls.PROMO_STEP + "          echo planted\n")
+
+    @staticmethod
+    def plant(text, job):
+        """text with job inserted just before ci-ok."""
+        return text.replace("\n  ci-ok:\n", "\n" + job + "\n  ci-ok:\n", 1)
+
+    AFTER_PROMO = ("  planted-after-promo:\n"
+                   "    needs: [changes, promo]\n"
+                   "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n"
+                   "    runs-on: ubuntu-latest\n"
+                   "    steps:\n"
+                   "      - run: echo after\n")
+
+    def test_a_step_only_edit_runs_the_job_ci_ok_and_what_needs_it(self):
+        self.assertEqual(self.run_edit(self.edit_promo_step), {"promo"})
+        # ci-ok runs on every event and collects promo's result.
+        self.assertEqual(cf.job_if(jobs()["ci-ok"]), "always()")
+        self.assertIn("      - promo\n", jobs()["ci-ok"])
+        # A job that needs promo runs too, and so does one that needs it.
+        after_after = ("  planted-after-after:\n"
+                       "    needs:\n"
+                       "      - planted-after-promo\n"
+                       "    if: ${{ !cancelled() && needs.changes.outputs.portal != 'false' }}\n"
+                       "    runs-on: ubuntu-latest\n"
+                       "    steps:\n"
+                       "      - run: echo after after\n")
+        base = lambda t: self.plant(self.plant(t, self.AFTER_PROMO), after_after)
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "lab", "portal"})
+
+    def test_a_dependent_that_reads_the_jobs_context_runs_everything(self):
+        for read in ("needs.promo.result", "needs.promo.outputs.x"):
+            with self.subTest(read):
+                job = self.AFTER_PROMO.replace("echo after", f"echo ${{{{ {read} }}}}")
+                base = lambda t, job=job: self.plant(t, job)
+                self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
+    def test_an_edit_outside_the_jobs_runs_everything(self):
+        for what, head in {
+            "env": lambda t: t.replace("\njobs:\n", "\nenv:\n  PLANTED: 1\n\njobs:\n", 1),
+            "a comment above the first job": lambda t: t.replace("\njobs:\n", "\njobs:\n  # planted\n", 1),
+            "on": lambda t: t.replace("\non:\n", "\non:\n  # planted\n", 1),
+        }.items():
+            with self.subTest(what):
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+
+    def test_an_edit_to_the_changes_job_runs_everything(self):
+        head = lambda t: t.replace("    name: Changed paths\n", "    name: Changed paths\n    # planted\n", 1)
+        self.assertEqual(self.run_edit(head), self.EVERYTHING)
+
+    def test_a_yaml_anchor_alias_or_merge_key_runs_everything(self):
+        for what, line in {
+            "anchor": "    env: &planted\n      A: b\n",
+            "alias": "    env: *planted\n",
+            "merge key": "    env:\n      <<: *planted\n",
+            "list anchor": "    env:\n      - &planted a\n",
+        }.items():
+            with self.subTest(what):
+                head = lambda t, line=line: self.edit_promo_step(
+                    t.replace("  promo:\n    name: promo script\n", "  promo:\n    name: promo script\n" + line, 1))
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+
+    def test_a_new_job_runs_on_its_own_gate(self):
+        job = self.AFTER_PROMO.replace("planted-after-promo", "planted-new").replace("[changes, promo]", "changes")
+        self.assertEqual(self.run_edit(lambda t: self.plant(t, job)), {"lab"})
+
+    def test_another_change_in_the_same_diff_still_runs_its_jobs(self):
+        crate = "crates/scootlaunch/src/planted.rs"
+        alone = {v for v, x in classify([crate]).items() if x == "true"}
+        self.assertNotIn("promo", alone)
+        # workspace-lint: the crate change skips linux, whose lints it runs.
+        self.assertEqual(self.run_edit(self.edit_promo_step, files=[crate]),
+                         alone | {"promo", "workspace_lint"})
+
+    def test_an_edited_job_runs_even_where_a_rule_lowers_its_gate(self):
+        # scoot_goldens is lowered beside scoot on a pull request; an edit to
+        # the goldens job itself must still run it.
+        step = jobs()["scoot-goldens"]
+        line = next(l for l in step.splitlines() if l.startswith("        run: "))
+        head = lambda t: t.replace(step, step.replace(line, line + " # planted", 1), 1)
+        got = self.run_edit(head, files=["crates/scoot/src/planted.rs"])
+        self.assertIn("scoot", got)
+        self.assertIn("scoot_goldens", got)
+
+    def test_when_the_script_cannot_run_everything_runs(self):
+        # The base has no jobs: block the script can read.
+        broken = lambda t: t.replace("\njobs:\n", "\njobz:\n", 1)
+        self.assertEqual(self.run_edit(lambda t: self.edit_promo_step(CI_YML), base=broken),
+                         self.EVERYTHING)
+
+    def test_the_step_sets_only_classify_variables(self):
+        body = jobs()["changes"]
+        arm = re.search(r'for v in \$\{forced:-\}; do\n\s*case "\$v" in\n\s*([^)]+)\)', body)
+        self.assertIsNotNone(arm)
+        self.assertEqual(set(arm.group(1).replace(" ", "").split("|")), set(JOBS))
+
+
 class LockModelTest(unittest.TestCase):
     """check-ci-filters models Cargo.lock as the classify step runs it:
     alone it is sure to start only what the pinned lock rule sets."""

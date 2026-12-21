@@ -468,6 +468,7 @@ jobs:
           # the queue must never fall back to HEAD^1, which there is only the
           # group's last PR and would skip the jobs an earlier PR needs.
           base=
+          forced=
           if [ "$EVENT" = pull_request ]; then
             base=HEAD^1
           elif [ "$EVENT" = merge_group ] && [ -n "$MQ_BASE" ] && git fetch --no-tags --depth=1 origin "$MQ_BASE"; then
@@ -530,6 +531,22 @@ jobs:
               changed=$(printf '%s\n%s\n' "$changed" "$manifests" | sed '/^$/d')
               nix_flake=true
             fi
+            # ci.yml: the jobs its edit touches, not every job.
+            # scripts/ci-workflow-jobs prints the gates of each changed job
+            # and of every job that needs one, and they are set below, after
+            # the rules that lower outputs. When it cannot tell (text
+            # outside the jobs changed, the changes job itself, a YAML anchor
+            # or alias, a job that reads a changed job's needs context),
+            # ci.yml stays in the list and the catch-all runs everything.
+            if grep -qxF .github/workflows/ci.yml <<<"$changed" && forced=$(python3 scripts/ci-workflow-jobs "$base"); then
+              printf 'ci.yml changes the jobs behind:\n%s\n' "$forced"
+              changed=$(grep -vxF .github/workflows/ci.yml <<<"$changed" || true)
+            else
+              forced=
+            fi
+            # Nothing left (ci.yml was the only change) reads no path: an
+            # empty line would fall to the catch-all.
+            if [ -n "$changed" ]; then
             while IFS= read -r path; do
               case "$path" in
                 # The homepage tour and the README poster, made by
@@ -1363,6 +1380,7 @@ jobs:
                   nix_flake=true ;;
               esac
             done <<<"$changed"
+            fi
           fi
           # scoot-goldens runs a part of what linux runs, after the same
           # build (SUBSET_OF in scripts/check-ci-filters.py), so on a pull
@@ -1383,6 +1401,17 @@ jobs:
           if [ "$scoot" != true ] && grep -q '^crates/' <<<"${changed:-}"; then
             workspace_lint=true
           fi
+          # The gates of the ci.yml jobs an edit changed, last, so no rule
+          # above lowers them: each is a name from the changes job's outputs.
+          for v in ${forced:-}; do
+            case "$v" in
+              scoot | scoot_goldens | scootbg | scootbar | scootlaunch | scootnotify | scootgreet | greeter_vm | scootlock | portal | look | release_config | docs_site | session | lab | lab_gl | promo | nix_flake | workspace_lint | unsafe_gate_tests)
+                printf -v "$v" true ;;
+              *)
+                echo "::error title=ci-workflow-jobs::unknown classify variable $v"
+                exit 1 ;;
+            esac
+          done
           echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint unsafe_gate_tests=$unsafe_gate_tests"
           {
             echo "scoot=$scoot"
