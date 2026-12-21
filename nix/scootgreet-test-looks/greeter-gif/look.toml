@@ -1,7 +1,6 @@
 # A declared look for the login-screen checks (nix/scootgreet-tests.nix):
-# a child of afterglow whose wallpaper is a GIF. ReGreet must get the GIF
-# as it is (its backdrop is unchanged by scootgreet's module), and
-# scootgreet, which decodes only PNG and JPEG, a PNG made from it.
+# a child of afterglow whose wallpaper is a GIF. scootgreet, which
+# decodes only PNG and JPEG, must get a PNG made from it.
 schema = 1
 name = "greeter-gif"
 title = "Greeter GIF"

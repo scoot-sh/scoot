@@ -17,6 +17,22 @@ release, entries were dated.
 
 ## Unreleased
 
+### NixOS: scootgreet is the only login screen (breaking)
+
+ReGreet is gone from scoot's NixOS module: `programs.scoot.greeter.enable`
+now runs scootgreet, and the module no longer imports nixpkgs' ReGreet
+module. What to change:
+
+- `programs.scoot.greeter.daemon = "regreet"` fails evaluation: delete
+  the line. `daemon = "scootgreet"` still works and changes nothing.
+- `programs.scoot.greeter.softwareRendering` fails evaluation: delete it.
+  scootgreet draws without a GPU.
+- `services.displayManager.regreet.*` settings no longer do anything
+  through scoot: remove them. A look's `apps/regreet.css` is no longer
+  used, and the published looks ship no `regreet.css`.
+- For a screen reader at the login screen, set `services.orca.enable =
+  true`; nothing else is needed. Without it, no screen reader is added.
+
 ## [0.8.0](https://github.com/scoot-sh/scoot/compare/v0.7.24...v0.8.0) - 2026-12-03
 
 ### deps

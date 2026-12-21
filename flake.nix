@@ -1126,8 +1126,8 @@
             {
               imports = [ ./nix/modules/nixos.nix ];
               programs.scoot.package = nixpkgs.lib.mkDefault (built.default or null);
-              # The login screen behind `greeter.daemon = "scootgreet"`
-              # (the profile imports `programs.scootgreet`): the flake's
+              # The login screen behind `greeter.enable` (the profile
+              # imports `programs.scootgreet`): the flake's
               # own build.
               programs.scootgreet.package = nixpkgs.lib.mkDefault (built.scootgreet or null);
               # The look catalog's render binary: the flake's own
@@ -1269,7 +1269,7 @@
           };
           # The scootgreet modules (nix/scootgreet-tests.nix): real NixOS
           # evaluations of `programs.scootgreet` and the profile's
-          # `greeter.daemon = "scootgreet"`, and the filled-in scripts run
+          # `greeter.enable`, and the filled-in scripts run
           # against stand-ins.
           scootgreet-modules = pkgs.callPackage ./nix/scootgreet-tests.nix {
             nixosModule = self.nixosModules.scoot;

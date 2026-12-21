@@ -4,8 +4,8 @@
 For every look in ../../looks/ (or the names given), writes its terminal
 static leaves (looks/<name>/apps/: helix.toml, nvim.lua, btop.theme,
 starship.toml) and the app files the Nix theme installs from its example
-desktop (docs/examples/<name>/: foot.ini, starship.toml, helix/, btop/,
-regreet.css), all from the palette roles and the sixteen terminal hues.
+desktop (docs/examples/<name>/: foot.ini, starship.toml, helix/, btop/),
+all from the palette roles and the sixteen terminal hues.
 foot.ini keeps the example's own font, padding and alpha.
 
     python3 lab/scripts/look-leaves.py [--check] [--addons] [name ...]
@@ -248,77 +248,6 @@ update_ms = 1500
 proc_tree = False
 '''
 
-def regreet(name, title, r):
-    dark = r['dark']
-    shadow = '0.35' if dark else '0.12'
-    radius = min(r['radius'], 20) if r['radius'] else 0
-    btn = min(radius, 10)
-    return f'''/* The "{name}" look for ReGreet: {title}'s palette.
- * Pair it with `application_prefer_dark_theme = {"true" if dark else "false"}`.
- *
- * Copy this beside your NixOS configuration and point
- * `services.displayManager.regreet.extraCss` at it.
- *
- * The card rules scope to `frame.background`, not bare `frame`: ReGreet's
- * login card and its clock card both carry the `background` CSS class, while
- * the empty notification bar above Reboot/Power Off carries none. A bare
- * `label` rule inks button labels too, so the colored buttons below name
- * their labels explicitly.
- */
-window {{
-  font-family: "{r['sans']}";
-}}
-frame.background {{
-  background-color: alpha({r['paper']}, 0.88);
-  border-radius: {radius}px;
-  padding: 20px 26px;
-  box-shadow: 0 10px 32px alpha(#000000, {shadow});
-  color: {r['ink']};
-}}
-frame.background > border {{
-  border: none;
-}}
-label {{
-  color: {r['ink']};
-}}
-button, entry, dropdown > button, combobox > box > button {{
-  border-radius: {btn}px;
-}}
-entry, dropdown > button, combobox > box > button, button.image-button {{
-  background: {r['statusline']};
-  color: {r['ink']};
-  border: 1px solid {r['border']};
-}}
-button.suggested-action {{
-  background: {r['blue']};
-  border: none;
-  padding: 6px 18px;
-}}
-button.suggested-action label {{
-  color: {r['accent_fg']};
-}}
-button.suggested-action:hover {{
-  background: {r['hover']};
-}}
-button.destructive-action {{
-  background: alpha({r['paper']}, 0.88);
-  border: 2px solid alpha({r['urgent']}, 0.7);
-  padding: 4px 16px;
-}}
-button.destructive-action label {{
-  color: {r['urgent']};
-}}
-button.destructive-action:hover {{
-  background: {r['urgent']};
-}}
-button.destructive-action:hover label {{
-  color: {r['paper']};
-}}
-entry:focus-within {{
-  outline-color: {r['focus']};
-}}
-'''
-
 # The colorscheme's body is the same for every look: only its color table
 # and header differ, so any shipped leaf is the template.
 template = open(os.path.join(repo, "looks", "afterglow", "apps", "nvim.lua")).read()
@@ -355,7 +284,6 @@ for name in names:
     w(os.path.join(ex, 'btop/btop.conf'), btop_conf(name))
     w(os.path.join(ex, f'btop/themes/{name}.theme'), btop(name, title, r))
     w(os.path.join(ex, 'starship.toml'), starship(name, title, r))
-    w(os.path.join(ex, 'regreet.css'), regreet(name, title, r))
 
 if differs:
     print("look-leaves: these files differ from what lab/scripts/look-leaves.py writes:", file=sys.stderr)

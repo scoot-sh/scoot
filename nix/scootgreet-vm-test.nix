@@ -3,14 +3,16 @@
 # VMs, so it stays out of `nix flake check`). Nothing faked between greetd
 # and the scripts:
 #
-# - `afterglow`, the scoot desktop with `greeter.daemon = "scootgreet"` and
-#   nothing else of the greeter's set (the default look, afterglow): the real login
+# - `afterglow`, the scoot desktop with `greeter.enable` and nothing else
+#   of the greeter's set (the default look, afterglow): the real login
 #   screen comes up under cage and is still up past its 15 s deadline (so
 #   its first frame came in time), wearing the look's backdrop and font
 #   file, with no font line in the journal. With `user-list = false` and
 #   a remembered state naming someone else, no name reaches the frame or
-#   the journal; a person types their name and password, the session
-#   starts, and the state gains only `last-session`;
+#   the journal; no screen reader is installed or configured (no Orca on
+#   the system, no `[screen-reader]` in greet.toml); a person types their
+#   name and password, the session starts, and the state gains only
+#   `last-session`;
 # - `linen`, the same desktop in the other shipped look, for its picture;
 #   then the screen is SIGKILLed while it holds a login half done, and
 #   the text login takes over and logs in;
@@ -28,8 +30,10 @@
 #   read from tty1's buffer, the console's text read off the screen by
 #   OCR), which a burst of kernel messages leaves in place, and which
 #   logs in;
-# - `reader`, `programs.scootgreet` alone with `screenReader.enable`: the
-#   real AT-SPI bus and registry on the greeter's session bus, and a
+# - `reader`, the same scoot desktop plus `services.orca.enable` and no
+#   greeter setting for it (only Orca's debug log kept): Orca on the
+#   system, the real AT-SPI bus and registry on the greeter's session
+#   bus, and a
 #   client (Python, libatspi through GObject introspection, as Orca reads
 #   it) that walks the screen's tree, roles and names, hears focus move
 #   as keys are pressed, hears a wrong password spoken without focus
@@ -168,10 +172,11 @@ let
       };
     };
   };
-  desktop = look: {
+  desktop = look: extra: {
     imports = [
       nixosModule
       common
+      extra
     ];
     programs.scoot = {
       enable = true;
@@ -179,7 +184,6 @@ let
       # Null: the profile's own default look.
       look = lib.mkIf (look != null) look;
       greeter.enable = true;
-      greeter.daemon = "scootgreet";
       # Stand-ins for what only a session runs. The look's renderer
       # (`lookPackage`) and scootgreet stay the flake's own builds.
       # Its `scoot-session` is what the text login starts: the stand-in
@@ -234,8 +238,8 @@ pkgs.testers.runNixOSTest {
   name = "scootgreet";
   enableOCR = true;
   nodes = {
-    afterglow = desktop null;
-    linen = desktop "linen";
+    afterglow = desktop null { };
+    linen = desktop "linen" { };
     broken = standalone failing { };
     missing = standalone missingBinary { };
     nofont = standalone scootgreet {
@@ -245,11 +249,12 @@ pkgs.testers.runNixOSTest {
       };
       fonts.fontconfig.enable = false;
     };
-    reader = standalone scootgreet {
-      programs.scootgreet.screenReader.enable = true;
-      # A typed name, as the subtests below walk it: with the list, the
-      # only user would open on his password.
-      programs.scootgreet.settings.user-list = false;
+    # A screen reader for the desktop, and nothing else for the login
+    # screen: the scoot profile's greeter turns its screen reader on.
+    # The desktop's `user-list = false` is the typed name the subtests
+    # below walk.
+    reader = desktop null {
+      services.orca.enable = true;
       # Orca as the module starts it, with its debug log kept.
       programs.scootgreet.settings.screen-reader = {
         start = false;
@@ -262,7 +267,6 @@ pkgs.testers.runNixOSTest {
           "--debug-file=${orcaDebug}"
         ];
       };
-      virtualisation.memorySize = 2048;
     };
   };
   testScript = ''
@@ -373,6 +377,11 @@ pkgs.testers.runNixOSTest {
             machine.wait_for_text(r"(?i)user ?name|sign ?in", timeout=timedelta(seconds=120))
             machine.screenshot(f"{machine.name}-login")
 
+    with subtest("afterglow: no screen reader unless one is installed"):
+        afterglow.fail("test -e /run/current-system/sw/bin/orca")
+        afterglow.fail("grep -q 'screen-reader' /etc/scoot/greet.toml")
+        afterglow.fail("pgrep -f 'bin/(\\.)?orca'")
+
     with subtest("afterglow: no name on the screen or in the journal"):
         for text in afterglow.get_screen_text_variants():
             assert "bob" not in text.lower() and "alice" not in text.lower(), f"a name on the screen: {text!r}"
@@ -448,6 +457,10 @@ pkgs.testers.runNixOSTest {
     with subtest("reader: a screen reader walks the login screen's tree"):
         import json
 
+        # `services.orca.enable` alone: Orca on the system, and the
+        # login screen told about it.
+        reader.succeed("test -x /run/current-system/sw/bin/orca")
+        reader.succeed("grep -q '^\\[screen-reader\\]' /etc/scoot/greet.toml")
         screen_up(reader)
         reader.log(reader.succeed("ls -la /run/user/ /run/user/* || true"))
         reader.log(reader.succeed("journalctl -b -t scootgreet -o cat | grep -i 'screen reader' || true"))

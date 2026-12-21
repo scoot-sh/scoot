@@ -35,7 +35,7 @@ secret-tool store --label='wifi' ssid MyNetwork   # any login...
 secret-tool lookup ssid MyNetwork                  # ...reads back, no prompt
 ```
 
-Logging in with a password through greetd (ReGreet) unlocks the
+Logging in with a password through greetd (scootgreet) unlocks the
 keyring, and it stays unlocked until logout. Any other login (a TTY,
 SSH, autologin, another login screen), or a login password that
 differs from the keyring's, unlocks on the first secrets use: a

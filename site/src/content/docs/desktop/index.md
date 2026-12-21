@@ -29,7 +29,7 @@ system side themes the login screen and picks the system fonts.
 launcher (`Super+d`), clipboard history, screenshots and screen
 sharing, volume and brightness keys with an on-screen display, night
 light, a polkit agent and keyring, and GTK and Qt themed to the look.
-Power policy, the input method and the ReGreet login screen stay
+Power policy, the input method and the scootgreet login screen stay
 opt-in.
 
 ![The full scoot desktop in afterglow, the default look: the bar with an unread count, two terminals, the launcher open and three notification cards over the afterglow wallpaper](../../../assets/full-look.png)

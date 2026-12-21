@@ -1,5 +1,5 @@
 # Checks for `programs.scootgreet` (nix/modules/scootgreet-nixos.nix) and
-# the scoot profile's `greeter.daemon = "scootgreet"`, wired into
+# the scoot profile's login screen (`programs.scoot.greeter`), wired into
 # `nix flake check` as `checks.<system>.scootgreet-modules` (Linux only).
 # Real NixOS evaluations (nixpkgs' own `eval-config.nix`, so greetd, the
 # tmpfiles, `environment.etc` and the X keyboard options are the real
@@ -33,12 +33,16 @@
 #   default looks' sans), the same file the bar's `mkFontFile` picks for
 #   the same font, and parses as TOML;
 # - polkit on, for the screen's power buttons;
-# - the profile: ReGreet stays the default and scootgreet takes nothing
-#   with it; `"scootgreet"` turns ReGreet off, starts the scoot session's
-#   `Exec` from the text login and as `fallback-session`, and hands the
-#   greeter look, its sans and its backdrop (or `greeter.background`) to
-#   the screen. ReGreet's greetd and ReGreet settings match main's,
-#   pinned below with store paths left out.
+# - the profile: `greeter.enable` alone runs scootgreet, the only login
+#   screen (naming it in `greeter.daemon` changes nothing); the removed
+#   `greeter.daemon = "regreet"` and `greeter.softwareRendering` fail
+#   evaluation naming what to do; the text login and `fallback-session`
+#   start the scoot session's `Exec`, and the greeter look, its sans and
+#   its backdrop (or `greeter.background`) reach the screen;
+# - screen readers: `services.orca.enable` beside the profile is all it
+#   takes for the login screen's screen reader (bus, speech, Orca as its
+#   command), and without it the system gets no Orca and no screen
+#   reader.
 {
   lib,
   pkgs,
@@ -135,6 +139,15 @@ let
   withRegreet = standalone { services.displayManager.regreet.enable = true; };
   noFontconfig = standalone { fonts.fontconfig.enable = false; };
   reading = standalone { programs.scootgreet.screenReader.enable = true; };
+  # The same with nothing else turning speech on: NixOS's graphical
+  # desktop bits (on beside greetd) and Orca's module each enable
+  # speech-dispatcher, so only here is the screen reader's own line
+  # what turns it on. The quiet twin shows speech is off otherwise.
+  noDesktopBits = {
+    services.graphical-desktop.enable = lib.mkForce false;
+  };
+  readingAlone = standalone (noDesktopBits // { programs.scootgreet.screenReader.enable = true; });
+  quietAlone = standalone noDesktopBits;
   readingAtStart = standalone {
     programs.scootgreet.screenReader = {
       enable = true;
@@ -160,26 +173,59 @@ let
       { programs.scoot = cfg; }
       extra
     ];
-  regreetDefault = profile {
+  # `greeter.enable` alone: no greeter setting at all.
+  viaProfile = profile {
     enable = true;
     greeter.enable = true;
   } { };
+  # Naming scootgreet, as configs from before it was the only one do.
+  scootgreetNamed = profile {
+    enable = true;
+    greeter.enable = true;
+    greeter.daemon = "scootgreet";
+  } { };
+  # The removed ReGreet settings, with the greeter on and off: each fails
+  # evaluation either way.
   regreetNamed = profile {
     enable = true;
     greeter.enable = true;
     greeter.daemon = "regreet";
   } { };
-  viaProfile = profile {
+  regreetNamedGreeterOff = profile {
+    enable = true;
+    greeter.daemon = "regreet";
+  } { };
+  softwareRendering = profile {
     enable = true;
     greeter.enable = true;
-    greeter.daemon = "scootgreet";
+    greeter.softwareRendering = "auto";
+  } { };
+  softwareRenderingGreeterOff = profile {
+    enable = true;
+    greeter.softwareRendering = "on";
+  } { };
+  # A screen reader for the desktop (`services.orca.enable`) beside the
+  # profile, with nothing else: the full desktop, and the greeter alone.
+  orcaDesktop = profile {
+    enable = true;
+    desktop.enable = true;
+    greeter.enable = true;
+  } { services.orca.enable = true; };
+  orcaGreeter = profile {
+    enable = true;
+    greeter.enable = true;
+  } { services.orca.enable = true; };
+  # The same full desktop without one.
+  plainDesktop = profile {
+    enable = true;
+    desktop.enable = true;
+    greeter.enable = true;
   } { };
   viaDesktop = profile {
     enable = true;
     desktop.enable = true;
     look = "linen";
     greeter.enable = true;
-    greeter.daemon = "scootgreet";
   } { };
   viaDesktopNoTarget = profile {
     enable = true;
@@ -187,13 +233,11 @@ let
     look = "linen";
     desktop.theme.targets.greeter.enable = false;
     greeter.enable = true;
-    greeter.daemon = "scootgreet";
   } { };
   bareCommand = profile {
     enable = true;
     session.command = "scoot-session --verbose";
     greeter.enable = true;
-    greeter.daemon = "scootgreet";
   } { };
   bareCommandOwnFallback =
     profile
@@ -201,7 +245,6 @@ let
         enable = true;
         session.command = "scoot-session --verbose";
         greeter.enable = true;
-        greeter.daemon = "scootgreet";
       }
       {
         programs.scootgreet.fallbackSession = session;
@@ -217,27 +260,6 @@ let
     lib.hasInfix (builtins.unsafeDiscardStringContext needle) (
       builtins.unsafeDiscardStringContext haystack
     );
-
-  # A value's JSON with each store path's hash and name cut to `<store>`:
-  # what the profile writes, not which build of each package it names, so
-  # a nixpkgs bump leaves it alone.
-  shape =
-    value:
-    lib.concatMapStrings (part: if builtins.isList part then "<store>" else part) (
-      builtins.split "/nix/store/[a-z0-9]{32}-[^/ \"']*" (
-        builtins.unsafeDiscardStringContext (builtins.toJSON value)
-      )
-    );
-  regreetShape =
-    e:
-    shape {
-      greetd = e.config.services.greetd.settings;
-      regreet = e.config.services.displayManager.regreet.settings;
-      cageArgs = e.config.services.displayManager.regreet.cageArgs;
-    };
-  # `regreetShape regreetDefault` on main before `greeter.daemon` existed
-  # (5fb465158): the ReGreet path is unchanged by it.
-  regreetOnMain = ''{"cageArgs":["-s","-d","-m","last"],"greetd":{"default_session":{"command":"<store>/bin/dbus-run-session <store>/bin/cage -s -d -m last -- <store>","user":"greeter"},"terminal":{"vt":1}},"regreet":{"GTK":{"cursor_theme_name":"Adwaita","font_name":"Cantarell 16","icon_theme_name":"Adwaita","theme_name":"Adwaita"}}}'';
 
   greeterTemplate = builtins.readFile ../crates/scootgreet/scripts/scootgreet-greeter;
   withHole =
@@ -296,7 +318,6 @@ let
     desktop.enable = true;
     look = "linen";
     greeter.enable = true;
-    greeter.daemon = "scootgreet";
     greeter.background = backdrop;
   } { };
 
@@ -318,7 +339,6 @@ let
       desktop.enable = true;
       look = "linen";
       greeter.enable = true;
-      greeter.daemon = "scootgreet";
       greeter.background = "${pictures}/${file}";
     } { }).config.programs.scootgreet.settings.wallpaper.image or "";
   backdrops =
@@ -329,18 +349,8 @@ let
     ]
     ++ [ (screenGif.config.programs.scootgreet.settings.wallpaper.image or "") ];
 
-  # ReGreet's backdrop for a look is main's (5fb465158) conversion,
-  # rebuilt here word for word: ReGreet's input must be that very store
-  # path, whatever scootgreet's own conversion does.
-  mainDecodable =
-    image:
-    pkgs.runCommand
-      "scoot-greeter-${lib.strings.sanitizeDerivationName (baseNameOf (dirOf (toString image)))}.png"
-      { nativeBuildInputs = [ pkgs.libwebp ]; }
-      ''
-        dwebp ${lib.escapeShellArg "${image}"} -o "$out"
-      '';
-  regreetLooked =
+  # The profile in each shipped look, for its backdrop.
+  looked =
     look:
     profile {
       enable = true;
@@ -348,21 +358,15 @@ let
       inherit look;
       greeter.enable = true;
     } { };
-  regreetBackground = e: e.config.services.displayManager.regreet.settings.background.path or "";
-  # A declared look whose wallpaper is a GIF, for ReGreet and the screen.
+  # A declared look whose wallpaper is a GIF.
   gifLook = ./scootgreet-test-looks/greeter-gif;
-  gifProfile =
-    daemon:
-    profile {
-      enable = true;
-      desktop.enable = true;
-      looks = [ gifLook ];
-      look = "greeter-gif";
-      greeter.enable = true;
-      greeter.daemon = daemon;
-    } { };
-  regreetGif = gifProfile "regreet";
-  screenGif = gifProfile "scootgreet";
+  screenGif = profile {
+    enable = true;
+    desktop.enable = true;
+    looks = [ gifLook ];
+    look = "greeter-gif";
+    greeter.enable = true;
+  } { };
   # `greeter.background` as a string naming a file outside the store.
   outside =
     file:
@@ -370,7 +374,6 @@ let
       enable = true;
       desktop.enable = true;
       greeter.enable = true;
-      greeter.daemon = "scootgreet";
       greeter.background = file;
     } { };
 
@@ -446,7 +449,9 @@ let
     "a null package is refused by name" = lib.any (has "programs.scootgreet.package\nis null") (
       failing nullPackage
     );
-    "ReGreet beside it is refused" = lib.any (has "conflicts with ReGreet") (failing withRegreet);
+    "ReGreet beside it is refused" =
+      lib.any (has "conflicts with ReGreet") (failing withRegreet)
+      && !(lib.any (has "greeter.daemon") (failing withRegreet));
     "fontconfig off warns" =
       lib.any (has "fonts.fontconfig.enable is off") noFontconfig.config.warnings
       && !(lib.any (has "fontconfig") plain.config.warnings);
@@ -466,32 +471,91 @@ let
       && lib.elem "XDG_DATA_HOME=/var/lib/scootgreet/screen-reader/data" reader.command
       && reading.config.systemd.tmpfiles.settings."10-scootgreet" ? "/var/lib/scootgreet/screen-reader"
       && readingAtStart.config.programs.scootgreet.settings.screen-reader.start;
+    "the screen reader turns speech on itself, when nothing else does" =
+      readingAlone.config.services.speechd.enable
+      && readingAlone.config.services.gnome.at-spi2-core.enable
+      && !quietAlone.config.services.speechd.enable
+      && !quietAlone.config.services.gnome.at-spi2-core.enable;
     "enable = false manages nothing" =
       !off.config.services.greetd.enable
       && !(off.config.environment.etc ? "scoot/greet.toml")
       && !(off.config.systemd.tmpfiles.settings ? "10-scootgreet");
 
-    "profile: ReGreet stays the default and scootgreet takes nothing" =
-      regreetDefault.config.programs.scoot.greeter.daemon == "regreet"
-      && regreetDefault.config.services.displayManager.regreet.enable
-      && !regreetDefault.config.programs.scootgreet.enable
-      && !(regreetDefault.config.environment.etc ? "scoot/greet.toml")
-      && !(has "scootgreet" (commandOf regreetDefault));
-    "profile: ReGreet's greetd and ReGreet settings are main's" =
-      regreetShape regreetDefault == regreetOnMain;
-    "profile: naming regreet is the default, byte for byte" =
-      commandOf regreetNamed == commandOf regreetDefault
-      &&
-        regreetNamed.config.systemd.services.greetd.serviceConfig.ExecStart
-        == regreetDefault.config.systemd.services.greetd.serviceConfig.ExecStart
-      &&
-        builtins.toJSON regreetNamed.config.services.displayManager.regreet.settings
-        == builtins.toJSON regreetDefault.config.services.displayManager.regreet.settings;
-    "profile: scootgreet turns ReGreet off and owns greetd's command" =
-      !viaProfile.config.services.displayManager.regreet.enable
+    "profile: greeter.enable alone runs scootgreet, and ReGreet is off" =
+      viaProfile.config.programs.scoot.greeter.daemon == "scootgreet"
       && viaProfile.config.programs.scootgreet.enable
+      && !viaProfile.config.services.displayManager.regreet.enable
       && commandOf viaProfile == "${(scriptsOf viaProfile).greeter}"
       && failing viaProfile == [ ];
+    "profile: naming scootgreet is the default, byte for byte" =
+      failing scootgreetNamed == [ ]
+      && commandOf scootgreetNamed == commandOf viaProfile
+      &&
+        builtins.toJSON scootgreetNamed.config.programs.scootgreet.settings
+        == builtins.toJSON viaProfile.config.programs.scootgreet.settings;
+    "profile: greeter.daemon = \"regreet\" fails, naming scootgreet, with the greeter on or off" =
+      lib.all
+        (
+          e:
+          lib.any (
+            message:
+            has "programs.scoot.greeter.daemon = \"regreet\"" message
+            && has "ReGreet was removed" message
+            && has "scootgreet" message
+            && has "services.orca.enable" message
+          ) (failing e)
+        )
+        [
+          regreetNamed
+          regreetNamedGreeterOff
+        ];
+    "profile: greeter.softwareRendering fails, saying to delete it, with the greeter on or off" =
+      lib.all
+        (
+          e:
+          lib.any (
+            message:
+            has "programs.scoot.greeter.softwareRendering" message
+            && has "no longer has any effect; please remove it" message
+            && has "without a GPU" message
+          ) (failing e)
+        )
+        [
+          softwareRendering
+          softwareRenderingGreeterOff
+        ];
+    "profile: services.orca.enable alone gives the login screen its screen reader" =
+      lib.all
+        (
+          e:
+          let
+            reader = e.config.programs.scootgreet.settings.screen-reader or { command = [ ]; };
+          in
+          e.config.programs.scootgreet.screenReader.enable
+          && e.config.services.gnome.at-spi2-core.enable
+          && e.config.services.speechd.enable
+          && reader.command != [ ]
+          && lib.last reader.command == lib.getExe pkgs.orca
+          && !reader.start
+        )
+        [
+          orcaDesktop
+          orcaGreeter
+        ]
+      && failing orcaGreeter == [ ];
+    "profile: without Orca, no screen reader and no Orca anywhere in the system" =
+      lib.all
+        (
+          e:
+          !e.config.programs.scootgreet.screenReader.enable
+          && !(e.config.programs.scootgreet.settings ? screen-reader)
+          && !e.config.services.orca.enable
+          && !(lib.any (p: (p.pname or "") == "orca") e.config.environment.systemPackages)
+        )
+        [
+          viaProfile
+          plainDesktop
+        ];
     "profile: the text login and fallback-session start the scoot session" =
       viaProfile.config.programs.scootgreet.fallbackSession == scootExec
       && viaProfile.config.programs.scootgreet.settings.fallback-session == scootExec
@@ -522,18 +586,19 @@ let
       && has "scootgreet-backdrop-" image;
     "profile: greeter.background is the screen's backdrop" =
       viaDesktopBackground.config.programs.scootgreet.settings.wallpaper.image or "" == "${backdrop}";
-    "profile: ReGreet's backdrop for a shipped look is main's, store path and all" =
+    "profile: each shipped look's backdrop is the screen's, as a PNG" =
       lib.all
         (
           look:
-          regreetBackground (regreetLooked look) == "${mainDecodable (../looks + "/${look}/wallpaper.webp")}"
+          let
+            image = (looked look).config.programs.scootgreet.settings.wallpaper.image or "";
+          in
+          lib.hasSuffix ".png" image && has "scootgreet-backdrop-${look}" image
         )
         [
           "afterglow"
           "linen"
         ];
-    "profile: a GIF look wallpaper reaches ReGreet as it is" =
-      regreetBackground regreetGif == toString (gifLook + "/wallpaper.gif");
     "profile: a GIF look wallpaper reaches the screen as a PNG" =
       let
         image = screenGif.config.programs.scootgreet.settings.wallpaper.image or "";

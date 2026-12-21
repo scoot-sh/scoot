@@ -133,15 +133,14 @@ restart greetd.
 
 ## On NixOS
 
-With the scoot desktop, pick it as the greeter:
+With the scoot desktop, turn on its greeter:
 
 ```nix title="configuration.nix"
 programs.scoot.greeter.enable = true;
-programs.scoot.greeter.daemon = "scootgreet";
 ```
 
 That wears the greeter look and starts the scoot session; see
-[scootgreet instead of ReGreet](../desktop/login.md#scootgreet-instead-of-regreet).
+[The greeter](../desktop/login.md#the-greeter).
 Without the scoot desktop, import the flake's `nixosModules.scootgreet`
 and name the session the text login starts:
 

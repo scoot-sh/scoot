@@ -1,8 +1,8 @@
 # A custom declared look for the greeter checks (`nix/tests.nix`): a
-# child of greeter-oak with no `apps/regreet.css` leaf of its own, so
-# the greeter's CSS walk inherits its base's sheet. No polarity, fonts
-# or wallpaper of its own either: light through greeter-oak, Inter
-# through afterglow, no backdrop from a color wallpaper.
+# child of greeter-oak with no polarity, fonts or wallpaper of its own,
+# so the greeter's manifest walk goes through its base: light through
+# greeter-oak, Inter through afterglow, no backdrop from a color
+# wallpaper.
 schema = 1
 name = "greeter-pine"
 title = "Greeter Pine"

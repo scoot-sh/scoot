@@ -1,9 +1,7 @@
 # A custom declared look for the greeter checks (`nix/tests.nix`): a
 # child of afterglow, so the greeter's manifest walk resolves
 # `extends` through the declared set at evaluation time. Light
-# polarity with a color-only wallpaper (no greeter backdrop), and its
-# own ReGreet CSS leaf (card rules scoped to `frame.background`, never
-# bare `frame` — see `scripts/check-regreet-css-scope.sh`).
+# polarity with a color-only wallpaper (no greeter backdrop).
 schema = 1
 name = "greeter-oak"
 title = "Greeter Oak"

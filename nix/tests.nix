@@ -31,24 +31,20 @@
 #   `-- COMMAND` append, wrapper-script path, quoting
 #   with spaces/quotes/pipes intact), stays inert with the entry off,
 #   and refuses empty/blank and package-less combinations at eval;
-# - the greeter (Linux only: it imports nixpkgs' own regreet module):
-#   `greeter.enable` turns on `services.displayManager.regreet`, forces
-#   the session entry (and its units) on beside it, confines cage to one
-#   output (`-m last`, which a user's own `cageArgs` overrides), ends the
-#   greeter's processes with its session (`KillUserProcesses` scoped to
-#   the greeter user through `KillOnlyUsers`, which a user's own
-#   `KillUserProcesses` overrides and a user's own `KillOnlyUsers`
-#   replaces outright), ties the settings' identity into logind's unit
-#   (so a switch reloads, never restarts, the running logind), leaves
-#   the backdrop alone by default and renders a set one as ReGreet's
-#   `background.path`; off changes nothing (no logind change either);
-#   cage execs ReGreet through the launcher (`softwareRendering`
-#   "auto"/"on"; "off" and a user's own greetd command leave it out),
-#   and the launcher sets `GDK_DISABLE=gl,vulkan` only with no render
-#   node (or "on"), never over a set value (run against fake trees);
-#   GDM/SDDM, an explicitly
-#   disabled session entry, a missing `enable`, and a Stylix-owned
-#   backdrop are each refused at eval, naming the conflict;
+# - the greeter (Linux only: a system-level login screen):
+#   `greeter.enable` turns on scootgreet (greetd running its greeter
+#   script), with no ReGreet option declared at all, forces the session
+#   entry (and its units) on beside it, ends the greeter's processes
+#   with its session (`KillUserProcesses` scoped to the greeter user
+#   through `KillOnlyUsers`, which a user's own `KillUserProcesses`
+#   overrides and a user's own `KillOnlyUsers` replaces outright), ties
+#   the settings' identity into logind's unit (so a switch reloads,
+#   never restarts, the running logind), leaves the backdrop alone by
+#   default and hands a set one to the screen; off changes nothing (no
+#   logind change either); GDM/SDDM, an explicitly disabled session
+#   entry and a missing `enable` are each refused at eval, naming the
+#   conflict, and so are the removed `greeter.daemon = "regreet"` and
+#   `greeter.softwareRendering`, with the greeter on or off;
 # - the two settings failure modes behave as documented (see below);
 # - scootbg for `[wallpaper]` (ticket 10): the NixOS
 #   `wallpaper.enable` follows `enable` and installs `wallpaper.package`,
@@ -623,7 +619,7 @@ let
       default = null;
     };
     # The login screens the greeter option is checked against: GDM and
-    # SDDM must be off for greetd/ReGreet (refused at eval). Plain bools
+    # SDDM must be off for greetd (refused at eval). Plain bools
     # defaulting to off, like the real modules.
     options.services.displayManager.gdm.enable = lib.mkOption {
       type = lib.types.bool;
@@ -771,7 +767,7 @@ let
     };
     # The greetd login switch is nixpkgs' own option on real NixOS
     # (its greetd module); in the stub evaluations below it comes
-    # from `regreetStubs`, which rides along in every NixOS
+    # from `greeterStubs`, which rides along in every NixOS
     # evaluation -- it only gates the PAM pair, which the real-NixOS
     # pins check against the real modules.
     # The automounter's daemon (udisks2, which the trayless udiskie
@@ -793,22 +789,21 @@ let
     };
   };
 
-  # Stand-ins for what nixpkgs' own regreet module
-  # (`services/display-managers/regreet.nix` at the pinned rev, imported
-  # by `nix/modules/nixos.nix` itself) sets and reads. These ride along
-  # in every NixOS evaluation through `evalNixosWith`, greeter or not.
-  # The pins below read `enable` and `settings.background.path` out of
-  # the real module -- so the wiring is checked against nixpkgs' option,
-  # not a copy of it (which is also what catches a future rename like
-  # the `programs.regreet` one this rev already carries as an alias) --
-  # and the module's own assertion (the login user exists) must
-  # evaluate, which is what the `user` default is for (matching nixpkgs
-  # greetd's own `mkDefault "greeter"`). Nothing here is built:
-  # evaluation only.
-  regreetStubs = {
+  # Stand-ins for what scootgreet's module (`nix/modules/scootgreet-nixos.nix`,
+  # imported by `nix/modules/nixos.nix` itself) sets and reads of NixOS:
+  # greetd, `/etc`, tmpfiles, fonts and users. These ride along in every
+  # NixOS evaluation through `evalNixosWith`, greeter or not; the `user`
+  # default matches nixpkgs greetd's own `mkDefault "greeter"`. The
+  # real-NixOS checks in nix/scootgreet-tests.nix read the same wiring
+  # against the real modules. Nothing here is built: evaluation only.
+  greeterStubs = {
     options.services.greetd.enable = lib.mkOption {
       type = lib.types.bool;
       default = false;
+    };
+    options.services.greetd.package = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.greetd;
     };
     options.services.greetd.settings = lib.mkOption {
       type = lib.types.submodule {
@@ -828,10 +823,6 @@ let
       };
       default = { };
     };
-    options.services.accounts-daemon.enable = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-    };
     options.environment.etc = lib.mkOption {
       type = lib.types.attrsOf (
         lib.types.submodule {
@@ -842,6 +833,10 @@ let
           options.text = lib.mkOption {
             type = lib.types.nullOr lib.types.lines;
             default = null;
+          };
+          options.mode = lib.mkOption {
+            type = lib.types.str;
+            default = "symlink";
           };
         }
       );
@@ -875,20 +870,6 @@ let
     };
   };
 
-  # The one Stylix leaf the greeter's `background` assertion reads
-  # (image set, regreet target on). Only the conflict-case evaluation
-  # declares it; every other greeter evaluation runs with no Stylix at
-  # all, which is what proves the `config.stylix or {}` fallback.
-  stylixRegreetStub = {
-    options.stylix.image = lib.mkOption {
-      type = lib.types.nullOr lib.types.raw;
-      default = null;
-    };
-    options.stylix.targets.regreet.enable = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-    };
-  };
   # The package set the pure-module evaluations below resolve against:
   # the pinned nixpkgs carries neither scootlaunch nor scootnotify (the
   # flake's own builds reach users through the overlay or the flake
@@ -906,6 +887,7 @@ let
       scootlaunch = fakeLaunchScoot;
       scootnotify = fakeNotifyScoot;
       scootlock = fakeLockScoot;
+      scootgreet = fakeGreetScoot;
     })
   ];
   evalHomeModules =
@@ -1099,13 +1081,15 @@ let
   # the stub declares) and the base variant (no image, no cursor, an
   # explicit light resolution over the afterglow shipped look),
   # plus the two refusals.
-  # Whether a NixOS eval's greeter backdrop is `look`'s wallpaper as a
-  # PNG ReGreet decodes: the build-time conversion of that look's WebP
-  # (named after the look's directory), never the WebP itself. The bytes
-  # are checked at build time below (24c).
+  # Whether a NixOS eval's login screen backdrop is `look`'s wallpaper
+  # as a PNG the screen decodes: the build-time conversion of that look's
+  # WebP (named after the look's directory), never the WebP itself. The
+  # bytes are checked at build time below (24c).
   greeterBackdropOf =
     look: eval:
-    lib.hasSuffix "-scoot-greeter-${look}.png" (toString eval.config.programs.scoot.greeter.background);
+    lib.hasSuffix "-scootgreet-backdrop-${look}.png" (
+      eval.config.programs.scootgreet.settings.wallpaper.image or ""
+    );
   stylixSynthLib = import ./lib/look-from-stylix.nix { inherit lib; };
   defaultShippedLook = (import ./lib/look-shipped.nix { inherit lib; }).looks."afterglow";
   # The looks built on agent-generated wallpapers, deleted from the
@@ -1294,7 +1278,7 @@ let
       modules = modules ++ [
         baseStubs
         nixosStubs
-        regreetStubs
+        greeterStubs
         ({ config, ... }: { programs.scoot = cfg; })
       ];
       specialArgs = {
@@ -1308,11 +1292,11 @@ let
       modules = modules ++ [
         baseStubs
         nixosStubs
-        # Beside our own module, which imports nixpkgs' regreet module
-        # (see `imports` in `nix/modules/nixos.nix`): its surroundings
-        # ride along in every NixOS evaluation, greeter or not, the
-        # same way `nixosStubs` rides along for NixOS-owned options.
-        regreetStubs
+        # Beside our own module, which imports scootgreet's module (see
+        # `imports` in `nix/modules/nixos.nix`): its surroundings ride
+        # along in every NixOS evaluation, greeter or not, the same way
+        # `nixosStubs` rides along for NixOS-owned options.
+        greeterStubs
         ({ config, ... }: {
           # As in `evalHomeModules` above: the catalog's render binary
           # in every evaluation, still overridable per eval.
@@ -1334,8 +1318,8 @@ let
   ] testPkgs;
 
   # Like `evalHomeStylix` for the NixOS side: the full Stylix stub
-  # beside the NixOS module (the greeter's regreet surroundings ride
-  # along, as in every NixOS evaluation).
+  # beside the NixOS module (the greeter's surroundings ride along, as
+  # in every NixOS evaluation).
   evalNixosStylix =
     stub: cfg:
     lib.evalModules {
@@ -1343,7 +1327,7 @@ let
         ./modules/nixos.nix
         baseStubs
         nixosStubs
-        regreetStubs
+        greeterStubs
         (stylixStub stub)
         { programs.scoot.wallpaper.package = lib.mkDefault fakeBg; }
         ({ config, ... }: {
@@ -1423,6 +1407,19 @@ let
       (old: {
         meta = (old.meta or { }) // {
           mainProgram = "scootlock";
+        };
+      });
+  # The login screen's stand-in: the pinned nixpkgs has no scootgreet, and
+  # the greeter evaluations below only read its path.
+  fakeGreetScoot =
+    (pkgs.runCommand "scootgreet" { } ''
+      mkdir -p $out/bin
+      echo '#!/bin/sh' > $out/bin/scootgreet
+      chmod +x $out/bin/scootgreet
+    '').overrideAttrs
+      (old: {
+        meta = (old.meta or { }) // {
+          mainProgram = "scootgreet";
         };
       });
   fakeNotifyScoot =
@@ -2044,186 +2041,109 @@ let
 
   # --- greeter evaluations under test (Linux only: a system-level
   # display-manager wiring with no meaning on Darwin) ---
-  #
-  # No explicit regreet import here: `nix/modules/nixos.nix` imports
-  # nixpkgs' own `services/display-managers/regreet.nix` itself (see its
-  # `imports`), so the pins below check agreement with nixpkgs' real
-  # option -- not a copy of it, which is also what catches a future
-  # rename the way this rev's `programs.regreet` alias would need.
-  evalNixosRegreet =
+  evalNixosGreeter =
     cfg: extra:
     lib.evalModules {
       modules = [
         ./modules/nixos.nix
         baseStubs
         nixosStubs
-        regreetStubs
+        greeterStubs
         { programs.scoot.wallpaper.package = lib.mkDefault fakeBg; }
         ({ config, ... }: { programs.scoot = cfg; } // extra)
       ];
       specialArgs = {
         pkgs = testPkgs;
-        modulesPath = "${testPkgs.path}/nixos/modules";
       };
     };
-  # What a real configuration provides too: nixpkgs' regreet module
-  # refuses a missing login user at eval, so the test user exists.
+  # The login user greetd runs the greeter as, as a real configuration
+  # has it.
   greeterUser = {
     users.users.greeter = {
       isNormalUser = true;
     };
   };
-  # The greeter on: ReGreet enabled, the session entry forced on, the
+  # The greeter on: scootgreet, the session entry forced on, the
   # launcher's units beside it, no backdrop.
-  osGreeter = evalNixosRegreet {
+  osGreeter = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
   } greeterUser;
-  # ...with a backdrop: ReGreet's `background.path` is the image.
+  # ...naming scootgreet, as configs from before it was the only one do:
+  # the same login screen.
+  osGreeterNamed = evalNixosGreeter {
+    enable = true;
+    package = fakePkg;
+    greeter.enable = true;
+    greeter.daemon = "scootgreet";
+  } greeterUser;
+  # ...with a backdrop: the screen's `wallpaper.image` is the image.
   wallpaperImage = builtins.toFile "greeter-bg.png" "fake background";
-  osGreeterBg = evalNixosRegreet {
+  osGreeterBg = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
     greeter.background = wallpaperImage;
   } greeterUser;
-  # ...off: no ReGreet, and (no session entry either) nothing installed.
-  osGreeterOff = evalNixosRegreet {
+  # ...off: no login screen, and (no session entry either) nothing installed.
+  osGreeterOff = evalNixosGreeter {
     enable = true;
     package = fakePkg;
   } greeterUser;
   # ...against GDM: refused, naming the conflict.
-  osGreeterGdm = evalNixosRegreet {
+  osGreeterGdm = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
   } (greeterUser // { services.displayManager.gdm.enable = true; });
   # ...against SDDM: refused the same way.
-  osGreeterSddm = evalNixosRegreet {
+  osGreeterSddm = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
   } (greeterUser // { services.displayManager.sddm.enable = true; });
   # ...with the session entry explicitly off: refused (a greeter with no
   # scoot to offer).
-  osGreeterNoSession = evalNixosRegreet {
+  osGreeterNoSession = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
     session.enable = false;
   } greeterUser;
   # ...without scoot itself: refused.
-  osGreeterNoEnable = evalNixosRegreet {
+  osGreeterNoEnable = evalNixosGreeter {
     package = fakePkg;
     greeter.enable = true;
   } greeterUser;
-  # ...with a backdrop beside Stylix's regreet image theming: refused
-  # (two owners for one backdrop). The stub declares only the one Stylix
-  # leaf the assertion reads; its absence everywhere else is the
-  # no-Stylix case the other evaluations prove.
-  osGreeterStylix = lib.evalModules {
-    modules = [
-      ./modules/nixos.nix
-      baseStubs
-      nixosStubs
-      regreetStubs
-      stylixRegreetStub
-      { programs.scoot.wallpaper.package = lib.mkDefault fakeBg; }
-      (
-        { config, ... }:
-        {
-          programs.scoot = {
-            enable = true;
-            package = fakePkg;
-            greeter.enable = true;
-            greeter.background = wallpaperImage;
-          };
-          stylix.image = styImage;
-          stylix.targets.regreet.enable = true;
-        }
-        // greeterUser
-      )
-    ];
-    specialArgs = {
-      pkgs = pkgs;
-      modulesPath = "${pkgs.path}/nixos/modules";
-    };
-  };
-  # The ReGreet launcher (`greeter.softwareRendering`, ticket
-  # `regreet-gdk-disable`). A stub `regreet` that prints what it got, so
-  # the launcher is cheap to build and its runs below show the
-  # environment ReGreet itself would see. `version` because nixpkgs'
-  # regreet module reads the package's version.
-  stubRegreet =
-    pkgs.writeShellScriptBin "regreet" ''
-      echo "GDK_DISABLE=''${GDK_DISABLE-<unset>} args=$*"
-    ''
-    // {
-      version = "0.5.0";
-    };
-  launcherOf =
-    args:
-    testPkgs.callPackage ./regreet-launcher.nix (
-      {
-        regreet = stubRegreet;
-      }
-      // args
-    );
-  # The greeter command's last word: what cage execs.
-  greeterExecOf =
-    eval:
-    lib.last (
-      lib.splitString " " (
-        builtins.unsafeDiscardStringContext eval.config.services.greetd.settings.default_session.command
-      )
-    );
-  # ...and everything before it.
-  greeterPrefixOf =
-    eval:
-    lib.init (
-      lib.splitString " " (
-        builtins.unsafeDiscardStringContext eval.config.services.greetd.settings.default_session.command
-      )
-    );
-  greeterStub = greeterUser // {
-    services.displayManager.regreet.package = stubRegreet;
-  };
-  osGreeterSwAuto = evalNixosRegreet {
+  # The removed ReGreet settings: `greeter.daemon = "regreet"` and
+  # `greeter.softwareRendering`, each with the greeter on and off.
+  osGreeterRegreet = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
-  } greeterStub;
-  osGreeterSwOn = evalNixosRegreet {
+    greeter.daemon = "regreet";
+  } greeterUser;
+  osGreeterRegreetOff = evalNixosGreeter {
+    enable = true;
+    package = fakePkg;
+    greeter.daemon = "regreet";
+  } greeterUser;
+  osGreeterSoftware = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
+    greeter.softwareRendering = "auto";
+  } greeterUser;
+  osGreeterSoftwareOff = evalNixosGreeter {
+    enable = true;
+    package = fakePkg;
     greeter.softwareRendering = "on";
-  } greeterStub;
-  osGreeterSwOff = evalNixosRegreet {
-    enable = true;
-    package = fakePkg;
-    greeter.enable = true;
-    greeter.softwareRendering = "off";
-  } greeterStub;
-  # ...the user's own greetd command wins over the launcher's.
-  osGreeterSwCommand = evalNixosRegreet {
-    enable = true;
-    package = fakePkg;
-    greeter.enable = true;
-  } (greeterStub // { services.greetd.settings.default_session.command = "my-greeter"; });
-  # ...with the user's own `cageArgs`: kept verbatim (a plain assignment
-  # beats the one-screen `mkDefault` below, which in turn beats nixpkgs'
-  # option default).
-  osGreeterCageOverride = evalNixosRegreet {
-    enable = true;
-    package = fakePkg;
-    greeter.enable = true;
-  } (greeterUser // { services.displayManager.regreet.cageArgs = [ "-s" ]; });
+  } greeterUser;
   # ...with the user's own `KillUserProcesses`: kept verbatim (a plain
   # assignment beats the greeter's `mkDefault`, so a user who manages
   # logind themselves still evaluates with their value standing).
-  osGreeterLogindOverride = evalNixosRegreet {
+  osGreeterLogindOverride = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
@@ -2232,7 +2152,7 @@ let
   # list, it does not merge with it (plain beats `mkDefault` before any
   # concatenation runs), so a list without `"greeter"` opts the greeter
   # back out of the cleanup.
-  osGreeterKillOnlyUsersOverride = evalNixosRegreet {
+  osGreeterKillOnlyUsersOverride = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
@@ -5879,56 +5799,62 @@ let
   # --- theme greeter evaluations (NixOS) ---
   #
   # The greeter behind the profile with a look: backdrop pairing, the
-  # dark setting, the look's CSS and font.
-  osThemeGreeterDark = evalNixosRegreet {
+  # look's rendered `greet.toml` (the catalog's fake render binary, so
+  # each look has a render to point at) and its sans.
+  osThemeGreeterDark = evalNixosGreeter {
     enable = true;
     package = fakePkg;
+    lookPackage = fakeLook;
     desktop.enable = true;
     look = "afterglow";
     greeter.enable = true;
   } greeterUser;
   # ...the light look: its own backdrop behind a light login card.
-  osThemeGreeterLight = evalNixosRegreet {
+  osThemeGreeterLight = evalNixosGreeter {
     enable = true;
     package = fakePkg;
+    lookPackage = fakeLook;
     desktop.enable = true;
     look = "linen";
     greeter.enable = true;
   } greeterUser;
-  # ...opted out of greeter theming: ReGreet stands unthemed.
-  osThemeGreeterOff = evalNixosRegreet {
+  # ...opted out of greeter theming: the screen stands unthemed.
+  osThemeGreeterOff = evalNixosGreeter {
     enable = true;
     package = fakePkg;
+    lookPackage = fakeLook;
     desktop.enable = true;
     look = "afterglow";
     desktop.theme.targets.greeter.enable = false;
     greeter.enable = true;
   } greeterUser;
   # ...no look: the greeter stands unthemed.
-  osThemeGreeterNoLook = evalNixosRegreet {
+  osThemeGreeterNoLook = evalNixosGreeter {
     enable = true;
     package = fakePkg;
+    lookPackage = fakeLook;
     desktop.enable = true;
     look = null;
     greeter.enable = true;
   } greeterUser;
   # ...pinned to another look than the session default: the login
   # screen follows `greeter.look`, never `look`.
-  osThemeGreeterExplicit = evalNixosRegreet {
+  osThemeGreeterExplicit = evalNixosGreeter {
     enable = true;
     package = fakePkg;
+    lookPackage = fakeLook;
     desktop.enable = true;
     look = "afterglow";
     greeter.enable = true;
     greeter.look = "linen";
   } greeterUser;
-  # ...a custom catalog look outside the shipped set: polarity, sans,
-  # backdrop and CSS all read from its manifest down the `extends`
-  # chain (light through no local table, Inter through afterglow, no
-  # backdrop from a color wallpaper, its own CSS leaf).
-  osThemeGreeterCustom = evalNixosRegreet {
+  # ...a custom catalog look outside the shipped set: sans and backdrop
+  # read from its manifest down the `extends` chain (Inter through
+  # afterglow, no backdrop from a color wallpaper).
+  osThemeGreeterCustom = evalNixosGreeter {
     enable = true;
     package = fakePkg;
+    lookPackage = fakeLook;
     desktop.enable = true;
     looks = [
       "afterglow"
@@ -5939,12 +5865,12 @@ let
     greeter.enable = true;
     greeter.look = "greeter-oak";
   } greeterUser;
-  # ...a custom look with no CSS leaf of its own: the sheet walks the
-  # `extends` chain to its base's leaf (with polarity, sans and
-  # backdrop walking the same chain).
-  osThemeGreeterChainCss = evalNixosRegreet {
+  # ...a custom look extending another custom look: the sans and the
+  # backdrop walk the `extends` chain through its base.
+  osThemeGreeterChain = evalNixosGreeter {
     enable = true;
     package = fakePkg;
+    lookPackage = fakeLook;
     desktop.enable = true;
     looks = [
       "afterglow"
@@ -5957,7 +5883,7 @@ let
     greeter.look = "greeter-pine";
   } greeterUser;
   # ...an unknown greeter look: refused, naming the catalog.
-  osThemeGreeterBadLook = evalNixosRegreet {
+  osThemeGreeterBadLook = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
@@ -5966,7 +5892,7 @@ let
     greeter.look = "nosuchlook";
   } greeterUser;
   # ...a greeter look without the profile: refused.
-  osThemeGreeterNoEnable = evalNixosRegreet {
+  osThemeGreeterNoEnable = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     greeter.enable = true;
@@ -6441,8 +6367,8 @@ let
     }
   ) lockNewlineCommands;
   # `desktop.greeter` is an alias for `programs.scoot.greeter`: through it
-  # the profile lists a session in a ReGreet login.
-  osDeskGreeter = evalNixosRegreet {
+  # the profile lists a session at scootgreet's login screen.
+  osDeskGreeter = evalNixosGreeter {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
@@ -6487,7 +6413,7 @@ let
         ./modules/scootbar-nixos.nix
         baseStubs
         nixosStubs
-        regreetStubs
+        greeterStubs
         { programs.scoot.wallpaper.package = lib.mkDefault fakeBg; }
         ({ config, ... }: {
           programs.scoot = {
@@ -7838,26 +7764,18 @@ let
       # the flake's own builds, and every assertion holds.
       # Merely importing the module into a real NixOS evaluates (the
       # M2's shape: imported, nothing enabled), and the greeter wires
-      # nixpkgs' own greetd and ReGreet there, not only in the stubs.
+      # nixpkgs' own greetd and scootgreet there, not only in the stubs.
       (
         assert !osRealImported.config.programs.scoot.enable;
         assert !osRealImported.config.services.greetd.enable;
         true
       )
       (
-        assert osRealGreeter.config.services.displayManager.regreet.enable;
+        assert osRealGreeter.config.programs.scootgreet.enable;
+        assert !osRealGreeter.config.services.displayManager.regreet.enable;
         assert osRealGreeter.config.services.greetd.enable;
         assert osRealGreeter.config.systemd.user.units ? "scoot.service";
         assert osRealGreeter.config.systemd.user.units ? "scoot-session.target";
-        # The one-screen cage default holds in a real NixOS evaluation
-        # too, not only against the stubs.
-        assert
-          osRealGreeter.config.services.displayManager.regreet.cageArgs == [
-            "-s"
-            "-d"
-            "-m"
-            "last"
-          ];
         # The greeter's session cleanup holds there too, and renders
         # into logind.conf (the freeform `KillOnlyUsers` list as one
         # `greeter` line).
@@ -8031,7 +7949,8 @@ let
       (
         assert allAssertionsHold osDocsDesktopFull.config;
         assert osDocsDesktopFull.config.programs.scoot.package.drvPath == built.scoot.drvPath;
-        assert osDocsDesktopFull.config.services.displayManager.regreet.enable;
+        assert osDocsDesktopFull.config.programs.scootgreet.enable;
+        assert !(osDocsDesktopFull.options.services.displayManager ? regreet);
         true
       )
       (
@@ -8660,21 +8579,35 @@ let
 
   # --- greeter structural pins (fail `nix flake check` at eval) ---
   #
-  # Linux only: these import nixpkgs' own regreet module, a system-level
-  # display-manager wiring with no meaning on Darwin (same gating as the
-  # flake/overlay pins below). Each refusal pin also proves the message
-  # names the conflict (the `hasInfix` half), not just that something
-  # fails.
+  # Linux only: a system-level display-manager wiring with no meaning on
+  # Darwin (same gating as the flake/overlay pins below). Each refusal
+  # pin also proves the message names the conflict (the `hasInfix`
+  # half), not just that something fails.
   _greeterPins = lib.optionals isLinux [
-    # On: every assertion holds (including nixpkgs regreet's own login
-    # user one)...
+    # On: every assertion holds...
     (
       assert allAssertionsHold osGreeter.config;
       true
     )
-    # ...ReGreet enabled through nixpkgs' option (not an alias)...
+    # ...scootgreet is the login screen: greetd runs its greeter script,
+    # and scoot's module declares no ReGreet option at all (it no
+    # longer imports nixpkgs' ReGreet module)...
     (
-      assert osGreeter.config.services.displayManager.regreet.enable;
+      assert osGreeter.config.programs.scoot.greeter.daemon == "scootgreet";
+      assert osGreeter.config.programs.scootgreet.enable;
+      assert osGreeter.config.services.greetd.enable;
+      assert
+        osGreeter.config.services.greetd.settings.default_session.command
+        == "${osGreeter.config.programs.scootgreet.scripts.greeter}";
+      assert !(osGreeter.options.services.displayManager ? regreet);
+      true
+    )
+    # ...naming scootgreet is the same login screen, byte for byte...
+    (
+      assert allAssertionsHold osGreeterNamed.config;
+      assert
+        osGreeterNamed.config.services.greetd.settings.default_session.command
+        == osGreeter.config.services.greetd.settings.default_session.command;
       true
     )
     # ...the session entry forced on beside it (what the greeter lists)...
@@ -8695,82 +8628,58 @@ let
       assert osGreeter.config.systemd.user.units ? "scoot-shutdown.target";
       true
     )
-    # ...and no backdrop by default (ReGreet's own stands, and Stylix
-    # with its regreet target sets it from `stylix.image`).
+    # ...and no backdrop by default (the screen's own background stands).
     (
-      assert !(osGreeter.config.services.displayManager.regreet.settings ? background);
+      assert !(osGreeter.config.programs.scootgreet.settings ? wallpaper);
       true
     )
-    # With a backdrop: ReGreet's `background.path` is the image, and
-    # every assertion still holds.
+    # With a backdrop: the screen's `wallpaper.image` is the image (a
+    # PNG passes as it is), and every assertion still holds.
     (
       assert allAssertionsHold osGreeterBg.config;
       true
     )
     (
-      assert contains "${
-        wallpaperImage
-      }" osGreeterBg.config.services.displayManager.regreet.settings.background.path;
+      assert osGreeterBg.config.programs.scootgreet.settings.wallpaper.image == "${wallpaperImage}";
       true
     )
-    # One screen by default: cage confined to a single output, on top of
-    # nixpkgs' spanning `[ "-s" "-d" ]` default (our `mkDefault` beats
-    # the option default)...
+    # The removed ReGreet settings fail evaluation with the greeter on
+    # or off, each with one message saying what to do.
     (
-      assert
-        osGreeter.config.services.displayManager.regreet.cageArgs == [
-          "-s"
-          "-d"
-          "-m"
-          "last"
+      assert lib.all
+        (
+          eval:
+          let
+            messages = failing eval.config;
+          in
+          builtins.length messages == 1
+          && lib.hasInfix "programs.scoot.greeter.daemon = \"regreet\"" (builtins.head messages)
+          && lib.hasInfix "ReGreet was removed" (builtins.head messages)
+          && lib.hasInfix "delete the line" (builtins.head messages)
+          && lib.hasInfix "services.orca.enable = true" (builtins.head messages)
+        )
+        [
+          osGreeterRegreet
+          osGreeterRegreetOff
         ];
       true
     )
-    # The greeter command runs ReGreet through the launcher
-    # (`greeter.softwareRendering`, default "auto"): nixpkgs' shape
-    # (dbus-run-session, cage, the one-screen `cageArgs`) with the
-    # launcher as the program cage execs. Its content is checked, and
-    # run against fake `/dev/dri` trees, in 24d below.
     (
-      assert osGreeterSwAuto.config.programs.scoot.greeter.softwareRendering == "auto";
-      assert greeterExecOf osGreeterSwAuto == "${launcherOf { }}";
-      assert lib.hasInfix "/bin/dbus-run-session "
-        osGreeterSwAuto.config.services.greetd.settings.default_session.command;
-      assert lib.hasInfix "/bin/cage -s -d -m last -- "
-        osGreeterSwAuto.config.services.greetd.settings.default_session.command;
-      true
-    )
-    # ..."on" runs the always-software launcher...
-    (
-      assert greeterExecOf osGreeterSwOn == "${launcherOf { softwareRendering = "on"; }}";
-      true
-    )
-    # ..."off" leaves nixpkgs' own command: cage execs `regreet` itself.
-    (
-      assert greeterExecOf osGreeterSwOff == lib.getExe stubRegreet;
-      true
-    )
-    # ...and everything before the last word is nixpkgs' own command,
-    # byte for byte: the launcher's `mkOverride 900` copy of nixpkgs'
-    # shape cannot silently drop a later nixpkgs change to it.
-    (
-      assert greeterPrefixOf osGreeterSwAuto == greeterPrefixOf osGreeterSwOff;
-      assert greeterPrefixOf osGreeterSwOn == greeterPrefixOf osGreeterSwOff;
-      true
-    )
-    # ...and a user's own greetd command wins outright.
-    (
-      assert osGreeterSwCommand.config.services.greetd.settings.default_session.command == "my-greeter";
-      true
-    )
-    # ...while a user's own `cageArgs` wins over it (a plain assignment
-    # beats our `mkDefault`).
-    (
-      assert allAssertionsHold osGreeterCageOverride.config;
-      true
-    )
-    (
-      assert osGreeterCageOverride.config.services.displayManager.regreet.cageArgs == [ "-s" ];
+      assert lib.all
+        (
+          eval:
+          let
+            messages = failing eval.config;
+          in
+          builtins.length messages == 1
+          && lib.hasInfix "programs.scoot.greeter.softwareRendering" (builtins.head messages)
+          && lib.hasInfix "please remove it" (builtins.head messages)
+          && lib.hasInfix "draws without a GPU" (builtins.head messages)
+        )
+        [
+          osGreeterSoftware
+          osGreeterSoftwareOff
+        ];
       true
     )
     # ...the greeter's session cleanup: logind kills what the greeter
@@ -8840,11 +8749,12 @@ let
       assert !(osGreeterOff.config.systemd.services ? systemd-logind);
       true
     )
-    # Off changes nothing: no ReGreet, and (no session entry either) no
-    # entry and no units -- and no logind change either (the cleanup
+    # Off changes nothing: no login screen, and (no session entry either)
+    # no entry and no units -- and no logind change either (the cleanup
     # pair rides with the greeter, not with the module).
     (
-      assert !osGreeterOff.config.services.displayManager.regreet.enable;
+      assert !osGreeterOff.config.programs.scootgreet.enable;
+      assert !osGreeterOff.config.services.greetd.enable;
       true
     )
     (
@@ -8905,18 +8815,6 @@ let
     (
       assert lib.hasInfix "needs programs.scoot.enable" (
         builtins.head (failing osGreeterNoEnable.config)
-      );
-      true
-    )
-    # With a backdrop beside Stylix's regreet image theming: refused
-    # (two owners for one backdrop), naming both switches.
-    (
-      assert builtins.length (failing osGreeterStylix.config) == 1;
-      true
-    )
-    (
-      assert lib.hasInfix "programs.scoot.greeter.background is set" (
-        builtins.head (failing osGreeterStylix.config)
       );
       true
     )
@@ -9797,13 +9695,13 @@ let
       true
     )
     # `desktop.greeter` is the greeter: through it the profile lists a
-    # session in a ReGreet login (entry forced on beside it).
+    # session at scootgreet's login screen (entry forced on beside it).
     (
       assert allAssertionsHold osDeskGreeter.config;
       true
     )
     (
-      assert osDeskGreeter.config.services.displayManager.regreet.enable;
+      assert osDeskGreeter.config.programs.scootgreet.enable;
       true
     )
     (
@@ -15477,32 +15375,25 @@ let
       true
     )
     # NixOS: the greeter behind the profile with a look (backdrop
-    # pairing, the dark setting, the look's CSS and font)...
+    # pairing, the look's rendered `greet.toml`, its sans)...
     (
       assert allAssertionsHold osThemeGreeterDark.config;
       true
     )
     (
-      assert osThemeGreeterDark.config.services.displayManager.regreet.enable;
+      assert osThemeGreeterDark.config.programs.scootgreet.enable;
       true
     )
     (
+      assert lib.hasInfix "afterglow" (toString osThemeGreeterDark.config.programs.scootgreet.look);
+      assert lib.hasSuffix "/greet.toml" (toString osThemeGreeterDark.config.programs.scootgreet.look);
+      true
+    )
+    (
+      assert osThemeGreeterDark.config.programs.scootgreet.font.family == "Inter";
       assert
-        osThemeGreeterDark.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme;
-      true
-    )
-    (
-      assert lib.hasSuffix "regreet.css" (
-        toString osThemeGreeterDark.config.services.displayManager.regreet.extraCss
-      );
-      true
-    )
-    (
-      assert osThemeGreeterDark.config.services.displayManager.regreet.font.name == "Inter";
-      true
-    )
-    (
-      assert osThemeGreeterDark.config.services.displayManager.regreet.font.size == 12;
+        osThemeGreeterDark.config.programs.scootgreet.font.package
+        == osThemeGreeterDark.config.programs.scoot.desktop.theme.fonts.sansPackage;
       true
     )
     (
@@ -15514,29 +15405,31 @@ let
         osThemeGreeterDark.config.fonts.packages;
       true
     )
+    # ...and the look's icon theme and cursor installed system-wide, as
+    # they were beside ReGreet (nothing else installs them on the
+    # system side); with the greeter target off, neither.
+    (
+      assert builtins.elem osThemeGreeterDark.config.programs.scoot.desktop.theme.icon.package
+        osThemeGreeterDark.config.environment.systemPackages;
+      assert builtins.elem osThemeGreeterDark.config.programs.scoot.desktop.theme.cursor.package
+        osThemeGreeterDark.config.environment.systemPackages;
+      assert
+        !(builtins.elem osThemeGreeterOff.config.programs.scoot.desktop.theme.icon.package osThemeGreeterOff.config.environment.systemPackages);
+      assert
+        !(builtins.elem osThemeGreeterOff.config.programs.scoot.desktop.theme.cursor.package osThemeGreeterOff.config.environment.systemPackages);
+      true
+    )
     # ...linen: its own photo behind a light login card...
     (
       assert allAssertionsHold osThemeGreeterLight.config;
       true
     )
     (
-      assert osThemeGreeterLight.config.services.displayManager.regreet.enable;
+      assert lib.hasInfix "linen" (toString osThemeGreeterLight.config.programs.scootgreet.look);
       true
     )
     (
-      assert
-        osThemeGreeterLight.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme
-        == false;
-      true
-    )
-    (
-      assert lib.hasSuffix "regreet.css" (
-        toString osThemeGreeterLight.config.services.displayManager.regreet.extraCss
-      );
-      true
-    )
-    (
-      assert osThemeGreeterLight.config.services.displayManager.regreet.font.name == "Inter";
+      assert osThemeGreeterLight.config.programs.scootgreet.font.family == "Inter";
       true
     )
     (
@@ -15544,24 +15437,15 @@ let
       true
     )
     # ...opted out, and without a look, the greeter stands unthemed
-    # (no look CSS, no look backdrop, no forced dark setting)...
+    # (no look, no look backdrop, the screen's own font)...
     (
       assert allAssertionsHold osThemeGreeterOff.config;
       true
     )
     (
-      assert osThemeGreeterOff.config.services.displayManager.regreet.extraCss == "";
-      true
-    )
-    (
-      assert osThemeGreeterOff.config.programs.scoot.greeter.background == null;
-      true
-    )
-    (
-      assert
-        ((osThemeGreeterOff.config.services.displayManager.regreet.settings.GTK or { })
-          .application_prefer_dark_theme or null
-        ) == null;
+      assert osThemeGreeterOff.config.programs.scootgreet.look == null;
+      assert !(osThemeGreeterOff.config.programs.scootgreet.settings ? wallpaper);
+      assert osThemeGreeterOff.config.programs.scootgreet.font.family == "DejaVu Sans";
       true
     )
     (
@@ -15569,11 +15453,8 @@ let
       true
     )
     (
-      assert osThemeGreeterNoLook.config.services.displayManager.regreet.extraCss == "";
-      true
-    )
-    (
-      assert osThemeGreeterNoLook.config.programs.scoot.greeter.background == null;
+      assert osThemeGreeterNoLook.config.programs.scootgreet.look == null;
+      assert !(osThemeGreeterNoLook.config.programs.scootgreet.settings ? wallpaper);
       true
     )
     # ...the greeter's look defaults to the declared look...
@@ -15582,28 +15463,14 @@ let
       true
     )
     # ...an explicit greeter look pins the login screen while the
-    # session default stays elsewhere: linen's sheet and backdrop, not
-    # afterglow's (read the sheet: linen's cloud white, never
-    # afterglow's violet night)...
+    # session default stays elsewhere: linen's look and backdrop, not
+    # afterglow's...
     (
       assert allAssertionsHold osThemeGreeterExplicit.config;
       true
     )
     (
       assert osThemeGreeterExplicit.config.programs.scoot.greeter.look == "linen";
-      true
-    )
-    (
-      assert lib.hasInfix "#f5f1f4" (
-        builtins.readFile osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
-      );
-      true
-    )
-    (
-      assert
-        !(lib.hasInfix "#15131a" (
-          builtins.readFile osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
-        ));
       true
     )
     (
@@ -15620,18 +15487,18 @@ let
     # what keeps it from ever reaching the greeter.
     (
       assert
-        osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
-        == osThemeGreeterLight.config.services.displayManager.regreet.extraCss;
+        toString osThemeGreeterExplicit.config.programs.scootgreet.look
+        == toString osThemeGreeterLight.config.programs.scootgreet.look;
       true
     )
     (
       assert
-        osThemeGreeterExplicit.config.programs.scoot.greeter.background
-        == osThemeGreeterLight.config.programs.scoot.greeter.background;
+        osThemeGreeterExplicit.config.programs.scootgreet.settings.wallpaper
+        == osThemeGreeterLight.config.programs.scootgreet.settings.wallpaper;
       true
     )
-    # ...a custom catalog look themes from its manifest: light, its own
-    # CSS leaf, no backdrop (a color wallpaper pairs nothing)...
+    # ...a custom catalog look themes from its manifest: Inter through
+    # afterglow, no backdrop (a color wallpaper pairs nothing)...
     (
       assert allAssertionsHold osThemeGreeterCustom.config;
       true
@@ -15641,74 +15508,38 @@ let
       true
     )
     (
-      assert
-        osThemeGreeterCustom.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme
-        == false;
+      assert lib.hasInfix "greeter-oak" (toString osThemeGreeterCustom.config.programs.scootgreet.look);
       true
     )
     (
-      assert osThemeGreeterCustom.config.services.displayManager.regreet.font.name == "Inter";
+      assert osThemeGreeterCustom.config.programs.scootgreet.font.family == "Inter";
       true
     )
     (
-      assert osThemeGreeterCustom.config.programs.scoot.greeter.background == null;
+      assert !(osThemeGreeterCustom.config.programs.scootgreet.settings ? wallpaper);
+      true
+    )
+    # ...a custom look extending another walks the `extends` chain the
+    # same way: Inter through oak and afterglow, and no backdrop from a
+    # color wallpaper...
+    (
+      assert allAssertionsHold osThemeGreeterChain.config;
       true
     )
     (
-      assert lib.hasSuffix "apps/regreet.css" (
-        toString osThemeGreeterCustom.config.services.displayManager.regreet.extraCss
-      );
+      assert osThemeGreeterChain.config.programs.scoot.greeter.look == "greeter-pine";
       true
     )
     (
-      assert lib.hasInfix "#B0722A" (
-        builtins.readFile osThemeGreeterCustom.config.services.displayManager.regreet.extraCss
-      );
-      true
-    )
-    # ...a custom look with no CSS leaf of its own inherits its base's
-    # sheet down the `extends` chain: oak's leaf (not pine's), oak's
-    # bark accent in it, the very file the oak evaluation resolves —
-    # with light through oak, Inter through afterglow, and no
-    # backdrop from a color wallpaper...
-    (
-      assert allAssertionsHold osThemeGreeterChainCss.config;
+      assert lib.hasInfix "greeter-pine" (toString osThemeGreeterChain.config.programs.scootgreet.look);
       true
     )
     (
-      assert osThemeGreeterChainCss.config.programs.scoot.greeter.look == "greeter-pine";
+      assert osThemeGreeterChain.config.programs.scootgreet.font.family == "Inter";
       true
     )
     (
-      assert
-        osThemeGreeterChainCss.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme
-        == false;
-      true
-    )
-    (
-      assert osThemeGreeterChainCss.config.services.displayManager.regreet.font.name == "Inter";
-      true
-    )
-    (
-      assert osThemeGreeterChainCss.config.programs.scoot.greeter.background == null;
-      true
-    )
-    (
-      assert lib.hasSuffix "greeter-oak/apps/regreet.css" (
-        toString osThemeGreeterChainCss.config.services.displayManager.regreet.extraCss
-      );
-      true
-    )
-    (
-      assert lib.hasInfix "#B0722A" (
-        builtins.readFile osThemeGreeterChainCss.config.services.displayManager.regreet.extraCss
-      );
-      true
-    )
-    (
-      assert
-        osThemeGreeterChainCss.config.services.displayManager.regreet.extraCss
-        == osThemeGreeterCustom.config.services.displayManager.regreet.extraCss;
+      assert !(osThemeGreeterChain.config.programs.scootgreet.settings ? wallpaper);
       true
     )
     # ...an unknown greeter look fails, naming the catalog...
@@ -16657,7 +16488,7 @@ let
     # ...the greeter's look migrates the same way...
     (
       assert
-        (evalNixosRegreet {
+        (evalNixosGreeter {
           enable = true;
           package = fakePkg;
           desktop.enable = true;
@@ -22147,57 +21978,14 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q "temp=3500" ${nightTargetOffExec}
     echo "ok: night-light wrappers read the live temperature only when the look's warmth is in effect, flags baked around it"
 
-    # 24c. The greeter backdrop is a PNG ReGreet decodes (the shipped
-    #      looks' wallpapers are WebP, which neither glycin nor the
-    #      greeter's GStreamer reads): its first eight bytes are the PNG
-    #      signature, and ReGreet's settings name exactly that file.
-    for bg in ${osThemeGreeterDark.config.programs.scoot.greeter.background} ${osThemeGreeterLight.config.programs.scoot.greeter.background}; do
+    # 24c. The login screen's backdrop is a PNG the screen decodes (the
+    #      shipped looks' wallpapers are WebP, and scootgreet reads only
+    #      PNG and JPEG): its first eight bytes are the PNG signature.
+    for bg in ${osThemeGreeterDark.config.programs.scootgreet.settings.wallpaper.image} ${osThemeGreeterLight.config.programs.scootgreet.settings.wallpaper.image}; do
       sig=$(head -c 8 "$bg" | od -An -tx1 | tr -d ' \n')
       if [ "$sig" != 89504e470d0a1a0a ]; then echo "greeter backdrop $bg is not a PNG (24c): $sig" >&2; exit 1; fi
     done
-    grep -F -q 'path = "${osThemeGreeterDark.config.programs.scoot.greeter.background}"' ${
-      (pkgs.formats.toml { }).generate "regreet-dark.toml"
-        osThemeGreeterDark.config.services.displayManager.regreet.settings
-    }
-    echo "ok: the greeter backdrop is a PNG, and ReGreet's settings name it"
-
-    # 24d. The ReGreet launcher (`greeter.softwareRendering`): the
-    #      module's own "auto" launcher checks `/dev/dri/renderD*` and
-    #      never overrides a set `GDK_DISABLE`; run against fake trees
-    #      (a relative `dri`), "auto" exports `GDK_DISABLE=gl,vulkan`
-    #      only with no render node, "on" always, a user's own value
-    #      (even empty) stands, and arguments pass through.
-    grep -F -q 'for node in /dev/dri/renderD*; do' ${launcherOf { }}
-    grep -F -q 'export GDK_DISABLE=gl,vulkan' ${launcherOf { }}
-    grep -F -q 'if [ -z "''${GDK_DISABLE+set}" ]; then' ${launcherOf { }}
-    grep -F -q 'exec ${lib.getExe stubRegreet} "$@"' ${launcherOf { }}
-    expect() {
-      if [ "$1" != "$2" ]; then echo "regreet launcher (24d): got '$1', want '$2'" >&2; exit 1; fi
-    }
-    auto=${launcherOf { driDir = "dri"; }}
-    on=${
-      launcherOf {
-        driDir = "dri";
-        softwareRendering = "on";
-      }
-    }
-    work=$(mktemp -d); cd "$work"
-    # No dri directory at all (a container, a VM with no display device).
-    expect "$(env -u GDK_DISABLE $auto)" "GDK_DISABLE=gl,vulkan args="
-    # A dri directory with only a card node (simpledrm, vkms): no GPU.
-    mkdir dri; touch dri/card0
-    expect "$(env -u GDK_DISABLE $auto --x 'a b')" "GDK_DISABLE=gl,vulkan args=--x a b"
-    # A render node: GTK keeps its GPU renderer.
-    touch dri/renderD128
-    expect "$(env -u GDK_DISABLE $auto)" "GDK_DISABLE=<unset> args="
-    expect "$(env -u GDK_DISABLE $on)" "GDK_DISABLE=gl,vulkan args="
-    # A user's own GDK_DISABLE stands, even empty, in both modes.
-    rm dri/renderD128
-    expect "$(GDK_DISABLE=vulkan $auto)" "GDK_DISABLE=vulkan args="
-    expect "$(GDK_DISABLE= $auto)" "GDK_DISABLE= args="
-    expect "$(GDK_DISABLE=vulkan $on)" "GDK_DISABLE=vulkan args="
-    cd /; rm -rf "$work"
-    echo "ok: the ReGreet launcher sets GDK_DISABLE=gl,vulkan only with no render node (or \"on\"), never over a set value"
+    echo "ok: the login screen's backdrop is a PNG"
   ''}
 
   touch $out

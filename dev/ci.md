@@ -182,9 +182,7 @@ side so a run costs the longest job, not the sum:
   What only the flake check reads runs only `nix-check` (the `nix-flake`
   output): `nix/tests.nix`, the other `nix/*-tests.nix` checks,
   `nix/scootui-nixos-fonts-check.nix`, `nix/kache-config-check.nix`,
-  `nix/modules/` and the test look packs. `nix/test-looks/` runs
-  `docs-site` too, whose `check-regreet-css-scope.sh` reads their
-  `regreet.css`. `flake.nix` names these files only in its `checks`,
+  `nix/modules/`, the test looks and the test look packs. `flake.nix` names these files only in its `checks`,
   `homeModules` and `nixosModules` outputs, which only `nix flake check`
   and `nix flake show` evaluate. Every other job's Nix is `nix develop`,
   `nix build .#docs-site`, `--inputs-from .` or `nix fmt`, and

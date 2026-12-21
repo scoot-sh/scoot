@@ -39,8 +39,8 @@ NODE_PATH=<dir with playwright> node scripts/grooves-alias.cjs [N] [--seed S]
                   # every size matches 4K on a 320x180 grid (no moire)
 python3 scripts/look-leaves.py [--check] [name ...]
                   # derive each look's apps/ leaves (helix, nvim, btop, starship)
-                  # and its docs/examples/ app files (foot, helix, btop, starship,
-                  # ReGreet) from its look.toml; --check fails on a stale file
+                  # and its docs/examples/ app files (foot, helix, btop, starship)
+                  # from its look.toml; --check fails on a stale file
                   # (pnpm test runs it). Needs Python 3.11+.
 node scripts/asset-intake.mjs --id ID --source SRC --file PATH --url URL
                   # bring one CC0/MIT mesh into assets/ (see "Assets")
