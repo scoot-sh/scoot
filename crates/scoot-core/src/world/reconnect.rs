@@ -138,6 +138,15 @@ impl World {
     /// keyed by connector identity until the monitor comes back. `None` for
     /// an unknown output, which changes nothing.
     pub fn evict_output(&mut self, id: OutputId) -> Option<EvictedOutput> {
+        let evicted = self.evict(id);
+        // The adopter may now show a workspace that was not shown before (the
+        // removed output's active one, when focus was elsewhere), where a
+        // dialog may have gone fullscreen over the window that has its focus.
+        self.settle_dialog_focus();
+        evicted
+    }
+
+    fn evict(&mut self, id: OutputId) -> Option<EvictedOutput> {
         let o = self.output_index(id)?;
         let snapshot = self.snapshot_output_index(o);
         let removal = self.remove_output(id);
@@ -188,6 +197,15 @@ impl World {
     /// the adopter itself: there is nothing to pull back to itself.
     /// Hands the record back: how many still-open windows actually moved.
     pub fn restore_output(&mut self, id: OutputId, evicted: EvictedOutput) -> usize {
+        let moved = self.restore(id, evicted);
+        // The returned output shows the snapshot's active workspace, which
+        // was not shown while it was away: a dialog there may have gone
+        // fullscreen over the window that has its focus meanwhile.
+        self.settle_dialog_focus();
+        moved
+    }
+
+    fn restore(&mut self, id: OutputId, evicted: EvictedOutput) -> usize {
         let EvictedOutput {
             snapshot,
             adopted_by,

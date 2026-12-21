@@ -2,6 +2,7 @@
 //! every step.
 
 use super::*;
+use crate::world::floating_move::floating_rect;
 use crate::{Action, Edges, EvictedOutput, Horizontal, Size, SizeHints, Vertical};
 
 /// xorshift64*: deterministic and dependency-free.
@@ -337,7 +338,8 @@ impl Step {
     }
 
     /// Whether this step, applied to `world`, must leave
-    /// `World::focused_window` alone: `set-floating`/`set-maximized` on a
+    /// `World::focused_window` alone -- or hand it only to a dialog that now
+    /// covers it (checked where this is used): `set-floating`/`set-maximized` on a
     /// window that is not the focused one (neither moves focus), and a window
     /// opening without focus -- while some window has focus to keep (a window
     /// opening into a workspace with nothing on it is that workspace's focus,
@@ -869,8 +871,7 @@ fn assert_invariants(world: &World) -> usize {
             {
                 // Its own dialogs stay up, above it -- maximized ones too:
                 // they fill only the usable area, above their parent. (A
-                // fullscreen dialog waits for focus instead, like any
-                // unfocused fullscreen window.)
+                // fullscreen one would have taken the focus: checked below.)
                 if placement.visible {
                     let at = |id| arrangement.placements.iter().position(|p| p.id == id);
                     assert!(
@@ -885,6 +886,47 @@ fn assert_invariants(world: &World) -> usize {
                 );
             }
         }
+    }
+    // No output's focused window is one its own dialog covers: focus moves on
+    // to a fullscreen dialog -- or a maximized one, over a parent that is not
+    // fullscreen -- wherever it lands (see `dialog_focus.rs`). Parent links
+    // that loop are left out: there each window is the other's dialog.
+    for output in &world.outputs {
+        let ws = output.active_workspace();
+        let Some(focused) = ws.focused_window() else {
+            continue;
+        };
+        let parent_fullscreen = world.is_fullscreen(focused);
+        for &id in &ws.floating {
+            let covers = id != focused
+                && (world.is_fullscreen(id) || (!parent_fullscreen && world.is_maximized(id)))
+                && world.descends_from(id, focused)
+                && !world.descends_from(focused, id);
+            assert!(!covers, "focused {focused:?} is under its dialog {id:?}");
+        }
+    }
+    // So the focused window shows, with no exception for a covering dialog: a
+    // tiled one always, a floating one once it has a size and room to show.
+    if let Some(focused) = world.focused_window() {
+        let placement = arrangement
+            .get(focused)
+            .expect("the focused window is placed");
+        let output = &world.outputs[world.focused_output];
+        let usable = output.usable.inset(gap);
+        let can_show = placement.fullscreen
+            || placement.maximized
+            || if placement.floating {
+                world.windows.get(&focused).is_some_and(|window| {
+                    let placed = floating_rect(window, output);
+                    placed.sized && placed.fits
+                })
+            } else {
+                usable.w > 0 && usable.h > 0
+            };
+        assert!(
+            placement.visible || !can_show,
+            "focused {placement:?} is hidden"
+        );
     }
     strip_entries_checked
 }
@@ -956,10 +998,23 @@ fn random_sequences_keep_the_tree_consistent() {
                 Err(_) => panic!("invariant broken with seed {seed} at step {step}"),
             }
             if let Some((before, what)) = focus_before {
-                assert_eq!(
-                    world.focused_window(),
-                    before,
-                    "{what} moved focus (seed {seed}, step {step})"
+                // Focus may still move on to a dialog that now covers the
+                // window it was on: a dialog made fullscreen or maximized by
+                // id, say (see `dialog_focus.rs`).
+                let now = world.focused_window();
+                let to_covering_dialog = match (before, now) {
+                    (Some(before), Some(now)) => {
+                        now != before
+                            && world.is_floating(now)
+                            && world.descends_from(now, before)
+                            && (world.is_fullscreen(now)
+                                || (!world.is_fullscreen(before) && world.is_maximized(now)))
+                    }
+                    _ => false,
+                };
+                assert!(
+                    now == before || to_covering_dialog,
+                    "{what} moved focus from {before:?} to {now:?} (seed {seed}, step {step})"
                 );
                 focus_checks += 1;
             }

@@ -37,6 +37,7 @@ use crate::compositor::decorations::{Appearance, Color};
 use crate::compositor::test_support::{self, Harness, wait_for};
 
 mod auto;
+mod dialog_focus;
 mod drag;
 mod scene;
 mod toggle;

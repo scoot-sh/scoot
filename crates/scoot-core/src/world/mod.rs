@@ -6,10 +6,12 @@
 //! operate on is in `tree.rs`, fullscreen's rules in `fullscreen.rs`,
 //! maximized's in `maximize.rs` and
 //! floating's in `floating.rs` (moving and resizing in `floating_move.rs`,
-//! the drawing order in `floating_order.rs`).
+//! the drawing order in `floating_order.rs`), and how a covering dialog
+//! takes its parent's focus in `dialog_focus.rs`.
 
 mod actions;
 mod arrange;
+mod dialog_focus;
 mod events;
 mod floating;
 mod floating_move;
