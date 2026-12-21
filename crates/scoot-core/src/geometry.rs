@@ -171,6 +171,9 @@ mod tests {
         // column is inside, and nothing past the saturation point is.
         assert!(r.contains(Point::new(i32::MAX - 1, i32::MIN + 299)));
         assert!(!r.contains(Point::new(i32::MAX, i32::MIN + 299)));
+        // The same for the bottom edge: the last real row is inside, the
+        // edge itself is not.
+        assert!(!r.contains(Point::new(i32::MAX - 1, i32::MIN + 300)));
     }
 
     #[test]

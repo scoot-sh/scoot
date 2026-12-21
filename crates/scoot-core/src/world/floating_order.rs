@@ -105,7 +105,7 @@ impl World {
     /// size, the bar visible), while a tiled one stays under the whole
     /// layer and hides nothing. `shown_maximized` is the stack index of a
     /// floating maximized window shown uncovering, `shown_fullscreen`'s
-    /// twin at the usable size.
+    /// twin at the usable size. At most one of the two is `Some`.
     pub(super) fn place_floating(
         &self,
         output: &Output,
@@ -117,18 +117,15 @@ impl World {
         let covering = cover.covering;
         let shown_fullscreen = cover.shown_fullscreen;
         let shown_maximized = cover.shown_maximized;
-        // The maximized window the floating layer hides under, if one is a
-        // floating window: one in focus (like `covering` for fullscreen), or
-        // the shown one below the floating focus. A tiled maximized cover
-        // stays under the layer and is not one.
-        let max_cover = cover
-            .max_covering
-            .filter(|id| self.is_floating(*id))
-            .or_else(|| shown_maximized.and_then(|index| ws.floating.get(index).copied()));
-        // The window the layer hides under, fullscreen winning over
-        // maximized: at most one of the two answers is ever `Some` (a
-        // maximized cover is only computed when no fullscreen window covers,
-        // and a shown maximized window holds no fullscreen).
+        // The maximized window the floating layer hides under: a floating one
+        // in focus, like `covering` for fullscreen. A tiled maximized cover
+        // stays under the layer and is not one, and the shown one below the
+        // floating focus is not either: like `shown_fullscreen`, it hides only
+        // what is drawn below it, never the focused window above it.
+        let max_cover = cover.max_covering.filter(|id| self.is_floating(*id));
+        // The window the layer hides under: the focused window, when it is
+        // fullscreen or a floating maximized one. Both answers come from the
+        // focused window, so at most one is `Some`.
         let cover = covering.or(max_cover);
         // Whether the window at stack `index` shows; `dialog` is whether it
         // is the covering window's dialog, `above_shown` whether it is drawn
@@ -138,8 +135,13 @@ impl World {
             // like any unfocused fullscreen window. A maximized dialog
             // shows: it fills only the usable area, above its parent.
             Some(covering) => id == covering || (dialog && !self.is_fullscreen(id)),
-            None if self.is_fullscreen(id) => shown_fullscreen == Some(index),
-            None if self.is_maximized(id) => shown_maximized == Some(index),
+            // Under the floating focus, the shown fullscreen or maximized
+            // window and everything drawn above it show, fullscreen and
+            // maximized windows included: a dialog lifted above it (its own,
+            // or one of a window above it) is often modal, and hiding it
+            // would look like a hang. Any other waits for focus.
+            None if self.is_fullscreen(id) => shown_fullscreen == Some(index) || above_shown,
+            None if self.is_maximized(id) => shown_maximized == Some(index) || above_shown,
             None => shown_fullscreen.is_none() && shown_maximized.is_none() || above_shown,
         };
         if !self.lifts_any(ws, cover) {

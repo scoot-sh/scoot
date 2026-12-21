@@ -106,22 +106,29 @@ fn arrange_cost() {
     // The same scene with three floating windows on the focused workspace
     // (drawn, so placed visible), focus back on the strip: the focus step
     // then pays for placing the floating layer on every arrangement.
-    let mut floating = scene();
-    for id in WINDOWS + 1..=WINDOWS + 3 {
-        open(&mut floating, id);
-        floating.handle_event(Event::FloatingRequested {
-            id: WindowId(id),
-            floating: true,
-            size: None,
-        });
-        floating.handle_event(Event::FrameObserved {
-            id: WindowId(id),
-            requested: crate::Size::default(),
-            actual: crate::Size::new(300, 200),
-        });
-    }
+    let mut floating = floating_scene();
     floating.handle_action(Action::ToggleFloatingFocus);
     measure("floating", floating);
+    // The same three floating windows, the bottom one maximized and the top
+    // one focused, before focus goes back to the strip: the arrangement then
+    // shows the maximized window under the focused one, hiding the strip.
+    let mut maximized = floating_scene();
+    maximized.handle_event(Event::MaximizeRequested {
+        id: WindowId(WINDOWS + 1),
+        maximized: true,
+    });
+    maximized.handle_action(Action::FocusWindowId(WindowId(WINDOWS + 3)));
+    assert!(
+        maximized
+            .arrange()
+            .placements
+            .iter()
+            .any(|p| p.id == WindowId(WINDOWS + 1) && p.visible && p.maximized),
+        "the maximized scene must show the maximized window under the focus"
+    );
+    time("floating maximized under focus arrange", || {
+        black_box(maximized.arrange());
+    });
     // Floating dialogs of a floating window (a floated app with two dialogs
     // open), the parent focused and so raised above them: the arrangement
     // then draws the dialogs above it (`floating_order.rs`), the path that
@@ -166,6 +173,26 @@ fn arrange_cost() {
             },
         );
     }
+}
+
+/// The scene with three floating windows opened on the focused workspace,
+/// drawn 300x200, the last one focused.
+fn floating_scene() -> World {
+    let mut floating = scene();
+    for id in WINDOWS + 1..=WINDOWS + 3 {
+        open(&mut floating, id);
+        floating.handle_event(Event::FloatingRequested {
+            id: WindowId(id),
+            floating: true,
+            size: None,
+        });
+        floating.handle_event(Event::FrameObserved {
+            id: WindowId(id),
+            requested: crate::Size::default(),
+            actual: crate::Size::new(300, 200),
+        });
+    }
+    floating
 }
 
 /// The re-review scene above, with `n` tiled windows and `n` dialogs.

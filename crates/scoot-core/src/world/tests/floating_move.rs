@@ -157,6 +157,20 @@ fn moving_onto_another_output_carries_the_window_and_its_focus_there() {
     assert_eq!(placed.output, OutputId(1));
     assert_eq!(placed.rect, Rect::new(800, 100, 200, 100));
     assert_eq!(world.focused_output(), Some(OutputId(1)));
+    // Its left edge on the first output but its middle on the second: the
+    // middle decides, on both axes.
+    move_to(&mut world, 9, 950, 100);
+    assert_eq!(placement(&world, 9).output, OutputId(2));
+    // Its middle over nothing (just past the first output's bottom edge),
+    // though its top edge is over the first: it stays where it is.
+    move_to(&mut world, 9, 400, 550);
+    assert_eq!(placement(&world, 9).output, OutputId(2));
+    // From the first, to low on the second (taller than the first): its
+    // middle is still on the second, though its height doubled would not be.
+    move_to(&mut world, 9, 100, 100);
+    assert_eq!(placement(&world, 9).output, OutputId(1));
+    move_to(&mut world, 9, 1500, 950);
+    assert_eq!(placement(&world, 9).output, OutputId(2));
 }
 
 #[test]
