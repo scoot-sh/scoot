@@ -452,6 +452,35 @@ fn a_replug_does_not_send_focus_back_to_the_adopter_s_own_window() {
     assert!(!placement(&world, 1).visible);
 }
 
+/// The adopter only goes back while it still shows the adopted block: a
+/// user who left the block for the trailing empty workspace stays there,
+/// though that view is empty and focus is on nothing.
+#[test]
+fn a_replug_leaves_an_adopter_the_user_moved_to_its_trailing_empty_there() {
+    let mut world = world();
+    open(&mut world, 1);
+    add_output(&mut world, 2, SECOND);
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    open_on(&mut world, 10, 2, true);
+    let evicted = evict_second(&mut world);
+    assert_eq!(evicted.adopter_active, Some(AdopterView::BeforeBlock(1)));
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    assert_eq!(focused(&world), None);
+
+    add_output(&mut world, 3, SECOND);
+    world.restore_output(OutputId(3), evicted);
+    assert_eq!(placement(&world, 10).output, OutputId(3));
+    assert_eq!(
+        world.workspaces(OutputId(1)),
+        Some(Workspaces {
+            count: 2,
+            active: 1
+        }),
+        "the adopter left the trailing empty"
+    );
+    assert_eq!(focused(&world), None);
+}
+
 /// When the focused window is the one carried home, focus follows it and
 /// the adopter goes back to the view it had before the adoption, even
 /// though the adopted workspace keeps a window the user opened there.

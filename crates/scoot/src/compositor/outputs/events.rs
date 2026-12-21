@@ -221,6 +221,8 @@ fn a_subscriber_learns_removal_and_restore_without_polling() {
 
 /// Pin 3: a hand move between remove and add keeps the restore payload
 /// honest -- the range as recorded, `moved` counting only what went back.
+/// The adopter shows the hand-moved window, which keeps focus, so it stays
+/// on that workspace: `adopter_active` is `adopter_prev_active`.
 #[test]
 fn the_restore_payload_survives_a_hand_move_between_remove_and_add() {
     let mut harness = session(2);
@@ -247,7 +249,7 @@ fn the_restore_payload_survives_a_hand_move_between_remove_and_add() {
             adopted_start: 0,
             adopted_count: 2,
             adopter_prev_active: Some(0),
-            adopter_active: Some(1),
+            adopter_active: Some(0),
             origin: Some("headless-2".into()),
             moved: 2,
         })
@@ -256,6 +258,11 @@ fn the_restore_payload_survives_a_hand_move_between_remove_and_add() {
         output_of(&harness, c),
         OutputId(1),
         "the hand-moved window stays where it was put"
+    );
+    assert_eq!(
+        harness.state.world.focused_window(),
+        Some(c),
+        "focus stays on the hand-moved window"
     );
     for window in [a, b] {
         assert_eq!(
