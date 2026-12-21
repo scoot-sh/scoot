@@ -75,14 +75,22 @@ pub fn write_executable(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> i
 /// process started with (Linux; a test may have narrowed or emptied its
 /// own `PATH` to hide a tool), then the usual system directories.
 fn child_path() -> OsString {
-    let mut path = std::env::var_os("PATH").unwrap_or_default();
     let initial = std::fs::read("/proc/self/environ").unwrap_or_default();
+    child_path_from(std::env::var_os("PATH").unwrap_or_default(), &initial)
+}
+
+/// [`child_path`]'s search order, from the caller's `PATH` and the
+/// environment block the process started with. Joined with no empty
+/// entry: an empty `PATH` entry means the current directory.
+fn child_path_from(mut path: OsString, initial: &[u8]) -> OsString {
     let started = initial
         .split(|byte| *byte == 0)
         .find_map(|entry| entry.strip_prefix(b"PATH="));
     for dirs in [started.unwrap_or_default(), b"/usr/bin:/bin".as_slice()] {
         if !dirs.is_empty() {
-            path.push(":");
+            if !path.is_empty() {
+                path.push(":");
+            }
             path.push(std::ffi::OsStr::from_bytes(dirs));
         }
     }

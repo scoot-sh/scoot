@@ -1,4 +1,5 @@
-use super::write_executable;
+use super::{child_path_from, write_executable};
+use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
@@ -130,22 +131,56 @@ fn a_missing_directory_is_an_error_not_a_panic() {
 }
 
 /// A test may empty its own `PATH` to hide a tool before it writes a
-/// stand-in. The writer still finds `cat`. Run in a child test process,
-/// since changing `PATH` here would race the other tests.
+/// stand-in: the writer then looks in the `PATH` the process started with,
+/// before the system directories, and never in the current directory.
 #[test]
-fn a_caller_with_an_empty_path_still_gets_its_script() {
+fn an_emptied_path_falls_back_to_the_one_the_process_started_with() {
+    let started = b"HOME=/home/dev\0PATH=/started/bin:/more/bin\0LANG=C\0";
+    assert_eq!(
+        child_path_from(OsString::new(), started),
+        OsString::from("/started/bin:/more/bin:/usr/bin:/bin")
+    );
+    assert_eq!(
+        child_path_from(OsString::from("/caller/bin"), started),
+        OsString::from("/caller/bin:/started/bin:/more/bin:/usr/bin:/bin")
+    );
+    assert_eq!(
+        child_path_from(OsString::new(), b"HOME=/home/dev\0"),
+        OsString::from("/usr/bin:/bin")
+    );
+}
+
+/// A process started with no `PATH` at all still gets its script, through
+/// the system directories. Run in a child test process, since changing
+/// `PATH` here would race the other tests. Where those directories hold no
+/// `cat` (NixOS), the write must fail instead, saying why and leaving
+/// nothing behind; the `PATH` handling is pinned above on every system.
+#[test]
+fn a_process_started_without_a_path_still_gets_its_script() {
+    let fallback_has_cat = ["/usr/bin/cat", "/bin/cat"]
+        .iter()
+        .any(|cat| Path::new(cat).is_file());
     let dir = std::env::var_os("SCOOT_RT_EMPTY_PATH_DIR");
     if let Some(dir) = dir {
         let path = Path::new(&dir).join("stub");
-        write_executable(&path, "#!/bin/sh\necho alone\n").expect("the stub");
-        assert_eq!(run(&path).expect("runs"), "alone\n");
+        let written = write_executable(&path, "#!/bin/sh\necho alone\n");
+        if fallback_has_cat {
+            written.expect("the stub");
+            assert_eq!(run(&path).expect("runs"), "alone\n");
+        } else {
+            let error = written.expect_err("no cat anywhere the writer looks");
+            assert!(
+                error.to_string().contains("writing"),
+                "the error names the write: {error}"
+            );
+        }
         return;
     }
     let dir = tempfile::tempdir().expect("a scratch dir");
     let out = Command::new(std::env::current_exe().expect("the test binary"))
         .args([
             "--exact",
-            "test_support::tests::a_caller_with_an_empty_path_still_gets_its_script",
+            "test_support::tests::a_process_started_without_a_path_still_gets_its_script",
         ])
         .env("PATH", "")
         .env("SCOOT_RT_EMPTY_PATH_DIR", dir.path())
@@ -156,8 +191,13 @@ fn a_caller_with_an_empty_path_still_gets_its_script() {
         String::from_utf8_lossy(&out.stdout).contains("1 passed"),
         "{out:?}"
     );
-    assert!(
-        dir.path().join("stub").is_file(),
-        "the child wrote the stub"
-    );
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("the scratch dir")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    if fallback_has_cat {
+        assert_eq!(left, ["stub"], "the child wrote the stub and nothing else");
+    } else {
+        assert!(left.is_empty(), "a failed write left {left:?} behind");
+    }
 }
