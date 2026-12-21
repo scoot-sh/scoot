@@ -7,4 +7,5 @@
 6. Idle wakeups: measure live (`voluntary_ctxt_switches` over 60 s) for anything with timers or sockets.
 7. A red CI is a bug until `gh run view --log-failed` proves otherwise; never rerun-and-hope.
 8. As root, permission bits don't bind: a permission-based test must probe that premise and skip, as `config::tests::an_unwritable_parent_is_a_loud_refusal` does.
+9. cargo-mutants with `CARGO_TARGET_DIR` exported and `--jobs` above 1: its parallel copies share that one target dir and run each other's binaries, which reports false "missed" mutants. Unset it for cargo-mutants (`env -u CARGO_TARGET_DIR cargo mutants ...`).
 Reviewers: start the CI watch the moment the PR head is known and review while CI runs; do not wait for green before reading the diff.

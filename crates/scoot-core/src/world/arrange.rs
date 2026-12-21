@@ -135,6 +135,15 @@ impl World {
                     .rposition(|id| self.is_maximized(*id) && !self.is_fullscreen(*id))
             })
             .flatten();
+        // Only the topmost of the two shows: the other is drawn below it and
+        // hides with everything else there.
+        let (shown_fullscreen, shown_maximized) = match (shown_fullscreen, shown_maximized) {
+            (Some(fullscreen), Some(maximized)) if fullscreen > maximized => {
+                (Some(fullscreen), None)
+            }
+            (Some(_), maximized @ Some(_)) => (None, maximized),
+            shown => shown,
+        };
         let floating_covers =
             (covering.is_some() && ws.floating_has_focus()) || shown_fullscreen.is_some();
         // A focused floating maximized window covers the usable area like a
