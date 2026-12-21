@@ -28,6 +28,7 @@ fn every_kind_says_its_first_failure_whatever_the_others_said() {
     for kind in [
         Failure::Action,
         Failure::Popup,
+        Failure::Draw,
         Failure::Hook,
         Failure::Activation,
         Failure::Tooltip,

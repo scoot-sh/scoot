@@ -27,6 +27,11 @@ pub enum Failure {
     /// A popup that a click asked for and that could not open.
     #[cfg(feature = "popup")]
     Popup,
+    /// A popup or toast that could not be drawn (no buffer to be had): its
+    /// own budget, so a toast failing on every volume key never hides a
+    /// click's popup that could not open.
+    #[cfg(feature = "popup")]
+    Draw,
     /// A module's own hook (the battery's low-battery command, the power
     /// module's confirmed row), taken by the loop.
     Hook,
@@ -38,17 +43,43 @@ pub enum Failure {
     Tooltip,
 }
 
-/// One budget per [`Failure`].
+/// One budget per [`Failure`], a field each: a new kind does not compile
+/// until [`Warned::budget`] names its field, and there is no index to
+/// get wrong.
 #[derive(Debug, Default)]
 pub struct Warned {
-    kinds: [Throttle; 5],
+    action: Throttle,
+    hook: Throttle,
+    #[cfg(feature = "popup")]
+    popup: Throttle,
+    #[cfg(feature = "popup")]
+    draw: Throttle,
+    #[cfg(feature = "popup")]
+    activation: Throttle,
+    #[cfg(feature = "popup")]
+    tooltip: Throttle,
 }
 
 impl Warned {
     /// Whether a failure of `kind` at `now` may be said, and how many of
     /// that kind were held back since its last line.
     pub(crate) fn allow(&mut self, kind: Failure, now: Instant) -> Option<Held> {
-        self.kinds[kind as usize].allow(now).map(Held)
+        self.budget(kind).allow(now).map(Held)
+    }
+
+    fn budget(&mut self, kind: Failure) -> &mut Throttle {
+        match kind {
+            Failure::Action => &mut self.action,
+            Failure::Hook => &mut self.hook,
+            #[cfg(feature = "popup")]
+            Failure::Popup => &mut self.popup,
+            #[cfg(feature = "popup")]
+            Failure::Draw => &mut self.draw,
+            #[cfg(feature = "popup")]
+            Failure::Activation => &mut self.activation,
+            #[cfg(feature = "popup")]
+            Failure::Tooltip => &mut self.tooltip,
+        }
     }
 }
 

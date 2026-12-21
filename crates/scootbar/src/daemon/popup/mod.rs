@@ -1478,10 +1478,12 @@ impl State {
             }
         }
         if let Err(why) = draw_open(open, &self.globals, qh, text, &self.content.style.theme) {
-            warn(format_args!(
-                "scootbar: cannot draw the {} popup: {why}",
-                open.name
-            ));
+            if let Some(held) = self.warned.allow(Failure::Draw, std::time::Instant::now()) {
+                warn(format_args!(
+                    "scootbar: cannot draw the {} popup: {why}{held}",
+                    open.name
+                ));
+            }
             self.popup.close();
         }
     }
