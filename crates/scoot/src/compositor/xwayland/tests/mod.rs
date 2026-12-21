@@ -924,6 +924,8 @@ mod scale_fit;
 #[cfg(all(feature = "xwayland", feature = "gpu-scanout"))]
 mod scanout;
 #[cfg(feature = "xwayland")]
+mod selection_server_death;
+#[cfg(feature = "xwayland")]
 mod server_budget;
 #[cfg(feature = "xwayland")]
 mod startup_exited;

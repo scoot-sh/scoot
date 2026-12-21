@@ -19,7 +19,7 @@ use super::xsel::{
 use crate::compositor::keyboard_focus::KeyboardFocus;
 
 /// The X target and the Wayland mime type Smithay maps it to.
-const X_UTF8: &str = "UTF8_STRING";
+pub(super) const X_UTF8: &str = "UTF8_STRING";
 const UTF8: &str = "text/plain;charset=utf-8";
 
 /// More than a megabyte, so it crosses in `INCR` chunks both ways.
@@ -36,7 +36,7 @@ fn offered(live: &mut Live, which: Which) -> Option<Vec<String>> {
     }
 }
 
-fn control_offered(live: &mut Live, which: Which) -> Option<Vec<String>> {
+pub(super) fn control_offered(live: &mut Live, which: Which) -> Option<Vec<String>> {
     match clip(live, ClipStep::ControlOffered(which)) {
         Ack::Mimes(mimes) => mimes,
         other => panic!("expected mime types, got {other:?}"),
@@ -64,7 +64,7 @@ fn set(live: &mut Live, which: Which, payload: Arc<Vec<u8>>) {
     ));
 }
 
-fn selection_name(which: Which) -> &'static str {
+pub(super) fn selection_name(which: Which) -> &'static str {
     match which {
         Which::Clipboard => "CLIPBOARD",
         Which::Primary => "PRIMARY",
@@ -80,7 +80,7 @@ fn focus(live: &mut Live, id: WindowId) {
 /// A live fixture with the peer's selection devices bound, an X window
 /// mapped and focused, and the peer's Wayland window mapped (unfocused).
 /// Returns the fixture and the two windows' ids, `(x, wayland)`.
-fn clipboard(test: &str) -> Option<(Live, WindowId, WindowId)> {
+pub(super) fn clipboard(test: &str) -> Option<(Live, WindowId, WindowId)> {
     let mut live = live(test)?;
     let xid = live.x.map(&Props::new(RED));
     let x = live.managed(xid);
@@ -421,30 +421,47 @@ fn hostile_x_selection_types_never_reach_wayland() {
     );
 }
 
-/// An X owner that quits takes its selection off the Wayland clipboard
-/// too: nothing is left advertising a paste nobody can serve.
-#[test]
-fn an_x_owner_quitting_clears_the_wayland_selection_it_set() {
-    let Some((mut live, _, _)) =
-        clipboard("an_x_owner_quitting_clears_the_wayland_selection_it_set")
-    else {
+/// An X owner that quits takes its selection off the Wayland side too:
+/// nothing is left advertising a paste nobody can serve. Each selection is
+/// its own arm of the bridge, so each has its own test.
+fn an_x_owner_quitting_clears(test: &str, which: Which) {
+    let Some((mut live, _, _)) = clipboard(test) else {
         return;
     };
     let owner = Owner::start(
         live.display,
-        "CLIPBOARD",
+        selection_name(which),
         X_UTF8,
         patterned(64),
         OwnerManner::default(),
     );
     live.drain();
-    assert!(control_offered(&mut live, Which::Clipboard).is_some());
+    assert!(
+        control_offered(&mut live, which).is_some(),
+        "the X {which:?} never crossed to Wayland"
+    );
     drop(owner);
     live.drain();
     assert_eq!(
-        control_offered(&mut live, Which::Clipboard),
+        control_offered(&mut live, which),
         None,
-        "the X owner is gone but its selection is still on the Wayland clipboard"
+        "the X owner is gone but its {which:?} is still on the Wayland side"
+    );
+}
+
+#[test]
+fn an_x_owner_quitting_clears_the_wayland_selection_it_set() {
+    an_x_owner_quitting_clears(
+        "an_x_owner_quitting_clears_the_wayland_selection_it_set",
+        Which::Clipboard,
+    );
+}
+
+#[test]
+fn an_x_owner_quitting_clears_the_wayland_primary_selection_it_set() {
+    an_x_owner_quitting_clears(
+        "an_x_owner_quitting_clears_the_wayland_primary_selection_it_set",
+        Which::Primary,
     );
 }
 
