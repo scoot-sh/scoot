@@ -193,8 +193,8 @@ Limits:
   reaches Orca only as a dot, and Shift and Caps Lock not at all, so
   Orca's commands on letters do not run, nor any that use Caps Lock as
   the Orca key (its laptop layout). Insert, the arrows, the function
-  keys, Tab, Enter, Escape, the keypad's Enter and the rest of the
-  keypad while Num Lock is off go as themselves, so an
+  keys, Tab, Enter, Escape, the keypad's Enter, and its navigation keys
+  while Num Lock is off go as themselves, so an
   Orca command on one of those may run while the key also does what it
   does on the lock screen: the keypad's Enter, Orca's "where am I", also
   unlocks with what you have typed. Orca still says where focus is and

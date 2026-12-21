@@ -282,6 +282,25 @@ pkgs.testers.runNixOSTest {
                 retry(echoed, timeout=timedelta(seconds=30))
             field = next(n for n in json.loads(as_alice(f"{client} walk scootlock")) if n["role"] == "password text")
             assert field["text"] == "\u25cf" * len("orca-heard-7"), field
+            # Backspace takes the last dot off, and Orca says the dot it
+            # took, as it does for any password field.
+            typed = echoes()
+            as_alice(f"{scoot} msg key BackSpace")
+
+            def backspaced(last_try):
+                deleted = [
+                    e
+                    for e in heard()[marked:]
+                    if e["type"] == "object:text-changed:delete" and e.get("role") == "password text"
+                ]
+                if last_try:
+                    machine.log("\n".join(speaking()[mark:]))
+                    machine.log(f"deletions heard: {deleted}")
+                return echoes() > typed and [e.get("data") for e in deleted] == ["\u25cf"]
+
+            retry(backspaced, timeout=timedelta(seconds=30))
+            field = next(n for n in json.loads(as_alice(f"{client} walk scootlock")) if n["role"] == "password text")
+            assert field["text"] == "\u25cf" * (len("orca-heard-7") - 1), field
             as_alice(f"{scoot} msg key Return")
             wait_heard(
                 "the refusal spoken",
@@ -318,7 +337,7 @@ pkgs.testers.runNixOSTest {
             machine.log(f"keysyms handed to the registry: {sorted(keysyms)}")
             assert keysyms, "no key reached the registry"
             assert not keysyms & {ord(c) for c in "orca-heard-7foobar"}, f"a password key went as itself: {keysyms}"
-            assert keysyms <= {0x10025CF, 0xFF0D}, f"a key went that is neither the mask nor Enter: {keysyms}"
+            assert keysyms <= {0x10025CF, 0xFF0D, 0xFF08}, f"a key went that is neither the mask, Enter nor BackSpace: {keysyms}"
             # A refusal is said once, as an announcement: no invalid state
             # on the field, so no "invalid entry" after it and no "Entry
             # valid." at the next key, which would sound like a yes.

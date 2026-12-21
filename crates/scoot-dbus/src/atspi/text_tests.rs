@@ -977,6 +977,42 @@ fn one_lost_answer_does_not_stop_what_keys_did_waiting_for_good() {
 }
 
 #[test]
+fn keys_given_up_on_and_answered_late_free_their_slots_and_waits_come_back() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    // Each key answered only after it has been given up on, one after
+    // another: the first at KEY_GONE and a half second.
+    stack.answer_keys_after(KEY_GONE + Duration::from_millis(500));
+    let typed = Instant::now();
+    for _ in 0..=MAX_KEYS_OUT {
+        running.with(|bridge| bridge.key(press(0xff51), false));
+    }
+    // Every slot taken, then every key in them given up on.
+    std::thread::sleep(KEY_GONE + Duration::from_millis(200));
+    running.with(|bridge| bridge.key(press(0xff51), false));
+    // Once the first late answer is in, its slot is free and the
+    // registry answers again: what a key does waits for its answer.
+    std::thread::sleep((KEY_GONE + Duration::from_millis(1000)).saturating_sub(typed.elapsed()));
+    let sent = Instant::now();
+    running.with_shown(|bridge, shown| {
+        bridge.key(press(u32::from(b'q')), true);
+        shown.set_masked(2, 1, 1, false);
+    });
+    client.wait_for("the insertion", |heard| !inserts(heard).is_empty());
+    let waited = sent.elapsed();
+    // The rest answered at once, so the stand-in stops in time.
+    stack.answer_keys(true);
+    assert!(waited >= KEY_WAIT * 8 / 10, "said {waited:?} after its key");
+}
+
+#[test]
 fn what_a_key_did_is_said_as_soon_as_the_registry_has_the_key() {
     let Some(daemon) = Daemon::spawn() else {
         return;

@@ -235,8 +235,11 @@ fn serve(
                 Answer::Silent => {}
             }
             // What the answer queued goes out after the reply, as a
-            // registry's does.
+            // registry's does, and both now: an answer that takes its
+            // time (the registry's slow keys) does not hold up the ones
+            // before it.
             send(&mut conn, outbox);
+            conn.flush();
         }
         wait(&conn, Duration::from_millis(20));
     }
