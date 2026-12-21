@@ -357,6 +357,7 @@ fn sweep(step: Step, text: bool) {
         desk.key(key);
         desk.idle();
         desk.key("Return");
+        desk.idle();
         end_and_hear_all(&mut desk, &logind);
         assert!(
             logind.actions().is_empty(),
