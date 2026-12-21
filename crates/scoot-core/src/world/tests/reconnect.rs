@@ -1175,3 +1175,36 @@ fn a_chained_unplug_s_middle_monitor_carries_the_first_one_s_work_home() {
     assert_eq!(placement(&world, 20).output, OutputId(5));
     assert_eq!(placement(&world, 1).output, OutputId(1));
 }
+
+/// The removed output sat on an empty workspace in front of its only
+/// non-empty one: the adoption drops the empty one, so the window's
+/// workspace is the snapshot's first, and the restore must find it under
+/// that index -- not under its place in the unfiltered list.
+#[test]
+fn a_block_behind_an_empty_active_workspace_still_restores() {
+    let mut world = world();
+    open(&mut world, 1);
+    add_output(&mut world, 2, SECOND);
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    open_on(&mut world, 9, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    open_on(&mut world, 10, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Up));
+    // Closing the active workspace's only window leaves it there, empty.
+    close(&mut world, 9);
+    assert_eq!(
+        world.workspaces(OutputId(2)),
+        Some(Workspaces {
+            count: 3,
+            active: 0
+        }),
+        "output 2 sits on an empty workspace in front of window 10's"
+    );
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    let evicted = evict_second(&mut world);
+    assert_eq!(evicted.snapshot.workspaces.len(), 1);
+
+    add_output(&mut world, 3, SECOND);
+    assert_eq!(world.restore_output(OutputId(3), evicted), 1);
+    assert_eq!(placement(&world, 10).output, OutputId(3));
+}

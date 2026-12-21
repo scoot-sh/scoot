@@ -169,10 +169,11 @@ impl World {
     /// panel exactly as it was.
     ///
     /// Answers what it did with them: the adopter, if any, the workspace
-    /// index in it the adopted block starts at -- what
-    /// [`World::restore_output`](super::World::restore_output) verifies each
-    /// window against before moving it back -- the opaque origin the adopted
-    /// workspaces were tagged with, and where the adopter was looking before.
+    /// index in it the adopted block starts at (a report for the shell's
+    /// events: [`World::restore_output`](super::World::restore_output) finds
+    /// the block by the tags `adopt` put on it, not by this index), the
+    /// opaque origin the adoption minted, and where the adopter was looking
+    /// before.
     pub(super) fn remove_output(&mut self, id: OutputId) -> Removal {
         let Some(o) = self.output_index(id) else {
             return Removal {

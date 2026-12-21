@@ -8,12 +8,14 @@
 //! just before each replug (where it is, or on A's own window), with and
 //! without a window moved by hand while its monitor is away.
 //!
-//! One shape is left out: a chained adoption, where a monitor holding
+//! One shape is held to less: a chained adoption, where a monitor holding
 //! another's adopted block is itself unplugged. The first monitor's record
 //! then names an adopter that is gone for good, and its windows go home with
 //! the middle monitor instead (`OutputRestored`'s docs say so, and
 //! `a_chained_unplug_s_middle_monitor_carries_the_first_one_s_work_home`
-//! pins it); the driver skips those sequences and counts them.
+//! pins it). Those sequences still run to the end under the invariants and
+//! the focus checks at every step; only the came-home checks skip them, and
+//! the driver counts them.
 
 use super::invariants::assert_invariants;
 use super::*;
@@ -78,7 +80,9 @@ enum Outcome {
     /// An `Other` focus choice with the other monitor away: the same
     /// sequence as another choice, so not run twice.
     Duplicate,
-    /// A monitor holding another's block was unplugged (see the module doc).
+    /// A monitor holding another's block was unplugged (see the module
+    /// doc): run to the end under every per-step check, but not held to
+    /// each monitor's windows coming home.
     Chained,
 }
 
@@ -226,6 +230,7 @@ fn run(
 
     let mut records: [Option<EvictedOutput>; 2] = [None, None];
     let (mut outs, mut ins) = (0, 0);
+    let mut chained = false;
     for plug in order {
         match plug {
             Plug::Out(m) => {
@@ -238,12 +243,11 @@ fn run(
                 };
                 world.handle_action(Action::FocusOutput(focus));
                 outs += 1;
-                if records[other]
+                // A chained adoption: the other monitor's record names this
+                // one as its adopter, which is about to go for good.
+                chained |= records[other]
                     .as_ref()
-                    .is_some_and(|r| r.adopted_by == Some(ids[m]))
-                {
-                    return Outcome::Chained;
-                }
+                    .is_some_and(|r| r.adopted_by == Some(ids[m]));
                 let record = world.evict_output(ids[m]).expect("the monitor is live");
                 check(&world, &what);
                 if let Some((_, wid)) = hand_move.filter(|(owner, _)| *owner == m) {
@@ -266,13 +270,20 @@ fn run(
                 // holder's windows went, which may be this monitor's when it
                 // was moved onto it while it held the other's block.
                 let skip = hand_move.map(|(_, wid)| wid);
-                assert_eq!(
-                    layout_of(&world, ids[m], skip),
-                    expected(m + 1, skip),
-                    "{what}: the replugged monitor did not get its windows back"
-                );
+                if !chained {
+                    assert_eq!(
+                        layout_of(&world, ids[m], skip),
+                        expected(m + 1, skip),
+                        "{what}: the replugged monitor did not get its windows back"
+                    );
+                }
             }
         }
+    }
+    if chained {
+        // Every step above held the invariants and the focus rule; only the
+        // came-home checks below do not apply (see the module doc).
+        return Outcome::Chained;
     }
     // Everyone is back: each monitor holds what it had, the hand-moved
     // window aside -- which stays off its own monitor, wherever it was put.
