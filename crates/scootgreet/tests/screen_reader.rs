@@ -424,9 +424,8 @@ fn a_pam_question_is_named_by_its_prompt_and_pam_s_info_is_spoken() {
 /// A stand-in screen reader: says its pid and what it was handed in
 /// `dir/said`, then waits to be stopped. The greet.toml lines for it.
 fn stand_in(dir: &std::path::Path, start: bool) -> String {
-    use std::os::unix::fs::PermissionsExt as _;
     let script = dir.join("reader");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &script,
         format!(
             "#!/bin/sh\necho \"$$ ${{GREETD_SOCK:-none}} ${{WAYLAND_DISPLAY:-none}} $*\" > {0}/said.part\n\
@@ -435,7 +434,6 @@ fn stand_in(dir: &std::path::Path, start: bool) -> String {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     format!(
         "[screen-reader]\nstart = {start}\ncommand = [\"{}\", \"--from-test\"]\n",
         script.display()
