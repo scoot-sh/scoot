@@ -6,17 +6,21 @@
 //! The poll loop watches three descriptors: the running child's pidfd
 //! (it ended), its report pipe (a byte: the reader could not start;
 //! end of file: it was `exec`ed, or there was nothing to start), and
-//! the pidfd of one asked to stop. Stopping is one SIGTERM through the
-//! pidfd, then SIGKILL after [`KILL_AFTER`] if it is still going; every
+//! the pidfd of one asked to stop. Stopping is one SIGTERM to the
+//! reader's process group, then SIGKILL after [`KILL_AFTER`] if it is
+//! still going (see [`signal`]); every
 //! child is reaped once it ends. A press while one is stopping queues a
 //! start for when it has ended, so its listener, still on the
 //! accessibility bus as it exits, is never taken for another reader.
 //! A reader that hangs or crashes has no way into the lock: it shares no
 //! descriptor with it but the log and the report pipe's far end.
 //!
-//! Stopping reaches the process the stage `exec`ed: a reader wrapper that
-//! forks the real reader and exits (rather than `exec`ing it) leaves that
-//! reader running, out of the lock screen's reach.
+//! Stopping reaches the process the stage `exec`ed and what it started,
+//! while it runs: a reader wrapper that forks the real reader and exits
+//! (rather than `exec`ing it) has ended before any press, and leaves that
+//! reader running, out of the lock screen's reach; so does a child that
+//! starts a session of its own. The scope holds them all, but stopping a
+//! unit is a D-Bus call and a wait, and the signal is neither.
 
 use std::io::Read as _;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
@@ -24,7 +28,10 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+use rustix::process::{
+    Pid, PidfdFlags, Signal, getpgid, kill_process, kill_process_group, pidfd_open,
+    pidfd_send_signal,
+};
 use scoot_rt::print::warn;
 
 use crate::reader;
@@ -155,7 +162,7 @@ impl ScreenReader {
                 "scootlock: screen reader: still running {} s after it was asked to stop; killing it",
                 KILL_AFTER.as_secs()
             ));
-            let _ = pidfd_send_signal(&stopping.pidfd, Signal::KILL);
+            let _ = signal(&stopping.child, Some(&stopping.pidfd), Signal::KILL);
         }
     }
 
@@ -262,11 +269,7 @@ impl ScreenReader {
         let Running {
             mut child, pidfd, ..
         } = running;
-        let sent = match &pidfd {
-            Some(fd) => pidfd_send_signal(fd, Signal::TERM),
-            None => rustix::process::kill_process(Pid::from_child(&child), Signal::TERM),
-        };
-        if let Err(why) = sent {
+        if let Err(why) = signal(&child, pidfd.as_ref(), Signal::TERM) {
             warn(format_args!("scootlock: screen reader: stopping it: {why}"));
         }
         match pidfd {
@@ -277,7 +280,7 @@ impl ScreenReader {
                     kill_at: Some(now + KILL_AFTER),
                 }) {
                     // Never two at once (a start waits for the last to end).
-                    let _ = pidfd_send_signal(&old.pidfd, Signal::KILL);
+                    let _ = signal(&old.child, Some(&old.pidfd), Signal::KILL);
                 }
             }
             // No pidfd to watch it with: reaped if it has ended, else by
@@ -287,6 +290,23 @@ impl ScreenReader {
                 self.ended_at = Some(now);
             }
         }
+    }
+}
+
+/// Sends `signal` to the reader and the processes it started. The stage
+/// calls setsid before it execs the reader, so a process group led by the
+/// reader's pid is the reader's own: the whole group is signalled, its
+/// children too. Before that (a stop just after the press) the stage is
+/// still in the locker's group, and only its pid is. `child` is unreaped,
+/// so its pid, and the group it leads, can be no one else's.
+fn signal(child: &Child, pidfd: Option<&OwnedFd>, signal: Signal) -> rustix::io::Result<()> {
+    let pid = Pid::from_child(child);
+    if getpgid(Some(pid)).is_ok_and(|group| group == pid) {
+        return kill_process_group(pid, signal);
+    }
+    match pidfd {
+        Some(fd) => pidfd_send_signal(fd, signal),
+        None => kill_process(pid, signal),
     }
 }
 

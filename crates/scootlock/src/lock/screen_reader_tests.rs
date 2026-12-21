@@ -23,7 +23,9 @@ impl Scratch {
     }
 
     /// A stand-in for the stage: records its pid and arguments in `ran`,
-    /// then runs `then` (its stdout is the report pipe).
+    /// then runs `then` (its stdout is the report pipe). Nothing `then`
+    /// starts may outlive it for long: the stand-in is no group leader, and
+    /// is killed alone.
     fn stage(&self, then: &str) -> PathBuf {
         let exe = self.0.join("stage");
         scoot_rt::test_support::write_executable(
@@ -31,7 +33,7 @@ impl Scratch {
             format!(
                 "#!/bin/sh\necho \"$$ $*\" >> {}/ran\n{}\n",
                 self.0.display(),
-                then.replace("KIDS", &self.0.join("kids").display().to_string())
+                then.replace("SLOW", SLOW)
             ),
         )
         .unwrap();
@@ -70,9 +72,9 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let kids = std::fs::read_to_string(self.0.join("kids")).unwrap_or_default();
-        let kids = kids.lines().filter_map(|pid| pid.trim().parse().ok());
-        for pid in self.runs().into_iter().map(|(pid, _)| pid).chain(kids) {
+        // The stand-ins start nothing that outlives them by more than one
+        // short `sleep` (see [`SLOW`]), so killing each one ends all.
+        for (pid, _) in self.runs() {
             let _ = rustix::process::kill_process(
                 rustix::process::Pid::from_raw(pid).unwrap(),
                 rustix::process::Signal::KILL,
@@ -137,7 +139,12 @@ fn idle(reader: &ScreenReader) -> bool {
     reader.fds().iter().all(Option::is_none)
 }
 
-const RUNS: &str = "exec sleep 600 >/dev/null";
+const RUNS: &str = "exec sleep 600 >/dev/null 2>&1";
+
+/// Running until stopped, its own SIGTERM handling first, in short sleeps:
+/// a shell runs a trap only between commands, and a long `sleep` would
+/// outlive the stand-in once it is killed.
+const SLOW: &str = "while :; do sleep 0.05; done";
 
 #[test]
 fn a_press_starts_the_stage_once_and_the_next_stops_and_reaps_it() {
@@ -168,9 +175,9 @@ fn a_press_for_every_running_stopping_and_listening_case() {
     ] {
         let scratch = Scratch::new();
         // Slow to stop, so it is still stopping when pressed.
-        let mut reader = ScreenReader::new(scratch.stage(
-            "exec >/dev/null; trap 'sleep 0.5; exit 0' TERM; sleep 600 & echo $! >> KIDS; wait",
-        ));
+        let mut reader = ScreenReader::new(
+            scratch.stage("exec >/dev/null 2>&1; trap 'sleep 0.5; exit 0' TERM; SLOW"),
+        );
         let now = Instant::now();
         if setup != "none" {
             assert_eq!(reader.press(now, false), Pressed::Starting);
@@ -191,9 +198,9 @@ fn a_press_for_every_running_stopping_and_listening_case() {
 #[test]
 fn stop_then_start_at_once_starts_the_new_one_once_the_old_has_ended() {
     let scratch = Scratch::new();
-    let mut reader = ScreenReader::new(scratch.stage(
-        "exec >/dev/null; trap 'sleep 0.3; exit 0' TERM; sleep 600 & echo $! >> KIDS; wait",
-    ));
+    let mut reader = ScreenReader::new(
+        scratch.stage("exec >/dev/null 2>&1; trap 'sleep 0.3; exit 0' TERM; SLOW"),
+    );
     let now = Instant::now();
     assert_eq!(reader.press(now, false), Pressed::Starting);
     let first = scratch.wait_runs(1)[0].0;
@@ -211,9 +218,7 @@ fn stop_then_start_at_once_starts_the_new_one_once_the_old_has_ended() {
 #[test]
 fn a_reader_that_ignores_sigterm_is_killed_and_the_queued_start_follows() {
     let scratch = Scratch::new();
-    let mut reader = ScreenReader::new(
-        scratch.stage("exec >/dev/null; trap '' TERM; sleep 600 & echo $! >> KIDS; wait"),
-    );
+    let mut reader = ScreenReader::new(scratch.stage("exec >/dev/null 2>&1; trap '' TERM; SLOW"));
     assert_eq!(reader.press(Instant::now(), false), Pressed::Starting);
     let first = scratch.wait_runs(1)[0].0;
     std::thread::sleep(Duration::from_millis(50));
@@ -229,9 +234,9 @@ fn a_reader_that_ignores_sigterm_is_killed_and_the_queued_start_follows() {
 #[test]
 fn a_second_press_while_stopping_calls_the_start_off() {
     let scratch = Scratch::new();
-    let mut reader = ScreenReader::new(scratch.stage(
-        "exec >/dev/null; trap 'sleep 0.3; exit 0' TERM; sleep 600 & echo $! >> KIDS; wait",
-    ));
+    let mut reader = ScreenReader::new(
+        scratch.stage("exec >/dev/null 2>&1; trap 'sleep 0.3; exit 0' TERM; SLOW"),
+    );
     assert_eq!(reader.press(Instant::now(), false), Pressed::Starting);
     scratch.wait_runs(1);
     std::thread::sleep(Duration::from_millis(50));
