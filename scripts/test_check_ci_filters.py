@@ -1303,6 +1303,366 @@ class ClassifyStepTest(unittest.TestCase):
                 self.assertEqual(self.run_step(edit), set(JOBS) - {"scoot_goldens", "workspace_lint"})
 
 
+
+class WorkflowJobsTest(unittest.TestCase):
+    """A ci.yml edit runs the jobs it changes, not every job: the classify
+    step's ci.yml rule and scripts/ci-workflow-jobs, run as CI runs them in a
+    scratch repository whose second commit is the edit. Whatever it cannot
+    place runs everything."""
+
+    EVERYTHING = set(JOBS) - {"scoot_goldens", "workspace_lint"}
+    PROMO_STEP = "          python3 scripts/test_promo_shots.py\n"
+
+    @staticmethod
+    def run_edit(head, base=lambda text: text, files=()):
+        """The outputs set true when ci.yml goes from base(real) to head(that)."""
+        base_text = base(CI_YML)
+        head_text = head(base_text)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                            cwd=tmp, check=True, capture_output=True)
+            git("init", "-q")
+            for rel in ["scripts/ci-workflow-jobs", "scripts/ci-lock-packages"]:
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text((ROOT / rel).read_text())
+            ci = tmp / ".github/workflows/ci.yml"
+            ci.parent.mkdir(parents=True)
+            ci.write_text(base_text)
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            ci.write_text(head_text)
+            for rel in files:
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text("// planted\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "change")
+            body = cf.jobs(head_text)["changes"]
+            step = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n(.*?)(?=^      - )",
+                             body).group(1)
+            script = "\n".join(line[10:] for line in step.splitlines())
+            out = tmp / "out"
+            out.write_text("")
+            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+                   "EVENT": "pull_request", "MQ_BASE": "", "GITHUB_OUTPUT": str(out)}
+            subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
+
+    @classmethod
+    def edit_promo_step(cls, text):
+        assert text.count(cls.PROMO_STEP) == 1
+        return text.replace(cls.PROMO_STEP, cls.PROMO_STEP + "          echo planted\n")
+
+    @staticmethod
+    def plant(text, job):
+        """text with job inserted just before ci-ok."""
+        return text.replace("\n  ci-ok:\n", "\n" + job + "\n  ci-ok:\n", 1)
+
+    AFTER_PROMO = ("  planted-after-promo:\n"
+                   "    needs: [changes, promo]\n"
+                   "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n"
+                   "    runs-on: ubuntu-latest\n"
+                   "    steps:\n"
+                   "      - run: echo after\n")
+
+    def test_a_step_only_edit_runs_the_job_ci_ok_and_what_needs_it(self):
+        self.assertEqual(self.run_edit(self.edit_promo_step), {"promo"})
+        # An edit to ci-ok alone runs nothing more: it runs on every event.
+        ci_ok = jobs()["ci-ok"]
+        self.assertEqual(self.run_edit(lambda t: t.replace(ci_ok, ci_ok.replace(
+            "      - name: Every job passed or was skipped\n",
+            "      - name: Every job passed or was skipped\n        # planted\n", 1), 1)), set())
+        # ci-ok runs on every event and collects promo's result.
+        self.assertEqual(cf.job_if(jobs()["ci-ok"]), "always()")
+        self.assertIn("      - promo\n", jobs()["ci-ok"])
+        # A job that needs promo runs too, and so does one that needs it.
+        after_after = ("  planted-after-after:\n"
+                       "    needs:\n"
+                       "      - planted-after-promo\n"
+                       "    if: ${{ !cancelled() && needs.changes.outputs.portal != 'false' }}\n"
+                       "    runs-on: ubuntu-latest\n"
+                       "    steps:\n"
+                       "      - run: echo after after\n")
+        base = lambda t: self.plant(self.plant(t, self.AFTER_PROMO), after_after)
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "lab", "portal"})
+
+    def test_a_dependent_that_reads_the_jobs_context_runs_everything(self):
+        for read in ("needs.promo.result", "needs.promo.outputs.x",
+                     # GitHub reads context names in any case.
+                     "NEEDS.promo.result", "Needs['promo'].result", "toJSON(needs)"):
+            with self.subTest(read):
+                job = self.AFTER_PROMO.replace("echo after", f"echo ${{{{ {read} }}}}")
+                base = lambda t, job=job: self.plant(t, job)
+                self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+        # In a double-quoted scalar GitHub decodes x6e and u006e escapes to n,
+        # so each of these reads needs.promo without the text saying needs.
+        for escape in ("x6e", "u006e"):
+            with self.subTest(escape):
+                job = self.AFTER_PROMO.replace(
+                    "      - run: echo after\n",
+                    f'      - run: "echo ${{{{ {chr(92) + escape}eeds.promo.result }}}}"\n')
+                base = lambda t, job=job: self.plant(t, job)
+                self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
+    def test_an_edit_outside_the_jobs_runs_everything(self):
+        for what, head in {
+            "env": lambda t: t.replace("\njobs:\n", "\nenv:\n  PLANTED: 1\n\njobs:\n", 1),
+            "a comment above the first job": lambda t: t.replace("\njobs:\n", "\njobs:\n  # planted\n", 1),
+            "on": lambda t: t.replace("\non:\n", "\non:\n  # planted\n", 1),
+        }.items():
+            with self.subTest(what):
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+
+    def test_an_edit_to_the_changes_job_runs_everything(self):
+        head = lambda t: t.replace("    name: Changed paths\n", "    name: Changed paths\n    # planted\n", 1)
+        self.assertEqual(self.run_edit(head), self.EVERYTHING)
+        # Also where no job that needs it says needs anywhere else, so only
+        # the rule on the changes job itself can catch it.
+        wj = self.script_module()
+        base = ("on: push\njobs:\n  changes:\n    runs-on: a\n"
+                "  only:\n    needs: changes\n    runs-on: a\n")
+        with self.assertRaisesRegex(wj.Unsure, "the changes job changed"):
+            wj.touched(base, base.replace("    runs-on: a\n", "    runs-on: b\n", 1))
+
+    def test_a_yaml_anchor_alias_merge_key_or_tag_runs_everything(self):
+        for what, line in {
+            "anchor": "    env: &planted\n      A: b\n",
+            "alias": "    env: *planted\n",
+            "merge key": "    env:\n      <<: *planted\n",
+            "list anchor": "    env:\n      - &planted a\n",
+            # bmVlZHM= is base64 for needs.
+            "binary tag": "    env:\n      A: !!binary bmVlZHM=\n",
+            "verbatim tag": "    env:\n      A: !<tag:yaml.org,2002:str> a\n",
+        }.items():
+            with self.subTest(what):
+                head = lambda t, line=line: self.edit_promo_step(
+                    t.replace("  promo:\n    name: promo script\n", "  promo:\n    name: promo script\n" + line, 1))
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+
+    def test_a_new_job_runs_on_its_own_gate(self):
+        job = self.AFTER_PROMO.replace("planted-after-promo", "planted-new").replace("[changes, promo]", "changes")
+        self.assertEqual(self.run_edit(lambda t: self.plant(t, job)), {"lab"})
+
+    def test_another_change_in_the_same_diff_still_runs_its_jobs(self):
+        crate = "crates/scootlaunch/src/planted.rs"
+        alone = {v for v, x in classify([crate]).items() if x == "true"}
+        self.assertNotIn("promo", alone)
+        # workspace-lint: the crate change skips linux, whose lints it runs.
+        self.assertEqual(self.run_edit(self.edit_promo_step, files=[crate]),
+                         alone | {"promo", "workspace_lint"})
+
+    def test_an_edited_job_runs_even_where_a_rule_lowers_its_gate(self):
+        # scoot_goldens is lowered beside scoot on a pull request; an edit to
+        # the goldens job itself must still run it.
+        step = jobs()["scoot-goldens"]
+        line = next(l for l in step.splitlines() if l.startswith("        run: "))
+        head = lambda t: t.replace(step, step.replace(line, line + " # planted", 1), 1)
+        got = self.run_edit(head, files=["crates/scoot/src/planted.rs"])
+        self.assertIn("scoot", got)
+        self.assertIn("scoot_goldens", got)
+
+    def test_when_the_script_cannot_run_everything_runs(self):
+        # The base has no jobs: block the script can read.
+        broken = lambda t: t.replace("\njobs:\n", "\njobz:\n", 1)
+        self.assertEqual(self.run_edit(lambda t: self.edit_promo_step(CI_YML), base=broken),
+                         self.EVERYTHING)
+
+    def test_a_top_level_key_after_the_jobs_runs_everything(self):
+        for what, tail in {
+            "defaults": "\ndefaults:\n  run:\n    shell: bash\n",
+            "env": "\nenv:\n  PLANTED: 1\n",
+        }.items():
+            with self.subTest(what):
+                head = lambda t, tail=tail: self.edit_promo_step(t) + tail
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+                self.assertEqual(self.run_edit(lambda t, tail=tail: t + tail), self.EVERYTHING)
+
+    PROMO_IF = "    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' }}\n"
+
+    @classmethod
+    def promo_if(cls, text, new):
+        start = text.index("\n  promo:\n")
+        at = text.index(cls.PROMO_IF, start)
+        return text[:at] + new + text[at + len(cls.PROMO_IF):]
+
+    def test_an_if_only_edit_runs_the_job_on_its_new_gate(self):
+        # Only the if: changes, and the gate forced is HEAD's, not BASE's.
+        head = lambda t: self.promo_if(t, "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n")
+        self.assertEqual(self.run_edit(head), {"lab"})
+        either = ("    if: ${{ !cancelled() && (needs.changes.outputs.lab != 'false' || "
+                  "needs.changes.outputs.portal != 'false') }}\n")
+        self.assertEqual(self.run_edit(lambda t: self.promo_if(t, either)), {"lab", "portal"})
+
+    def test_an_and_gate_sets_each_of_its_outputs(self):
+        body = jobs()["scootgreet-unsafe-gate"]
+        line = next(l for l in body.splitlines() if l.startswith("        run: "))
+        head = lambda t: t.replace(body, body.replace(line, line + " # planted", 1), 1)
+        self.assertEqual(self.run_edit(head), {"scootgreet", "unsafe_gate_tests"})
+
+    def test_an_if_it_cannot_force_runs_everything(self):
+        for what, new in {
+            "multi-line": "    if: ${{ !cancelled() &&\n      needs.changes.outputs.promo != 'false' }}\n",
+            "multi-line, the gate on its second line": ("    if: github.event_name == 'push' ||\n"
+                                                        "      needs.changes.outputs.promo != 'false'\n"),
+            "quoted multi-line": "    if: \"${{ !cancelled() &&\n      needs.changes.outputs.promo != 'false' }}\"\n",
+            "block scalar": "    if: >-\n      ${{ needs.changes.outputs.promo != 'false' }}\n",
+            "bracket form": "    if: ${{ !cancelled() && needs.changes.outputs['promo'] != 'false' }}\n",
+            "negated": "    if: ${{ !cancelled() && needs.changes.outputs.promo == 'false' }}\n",
+            "beside an event test": ("    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' && "
+                                     "github.event_name == 'push' }}\n"),
+            "an unknown output": "    if: ${{ !cancelled() && needs.changes.outputs.planted != 'false' }}\n",
+            "multi-line, a blank line before the rest": ("    if: github.event_name == 'push' ||\n\n"
+                                                         "      needs.changes.outputs.promo != 'false'\n"),
+            "folded block, a blank line first": "    if: >\n\n      ${{ needs.changes.outputs.promo == 'false' }}\n",
+            "a whole gate that goes on, past its line, with no needs": (
+                "    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' }}\n"
+                "      && github.event_name == 'push'\n"),
+            "quoted, a blank line inside": ("    if: \"${{ !cancelled() &&\n\n"
+                                            "      needs.changes.outputs.promo == 'false' }}\"\n"),
+        }.items():
+            with self.subTest(what):
+                self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
+
+    def test_an_escaped_quoted_or_capitalised_if_runs_everything(self):
+        # GitHub decodes a double-quoted x6e or u006e escape to n and reads
+        # NEEDS as needs, so each of these is promo's real gate in a form the
+        # script would not read.
+        gate = "!cancelled() && {}eeds.changes.outputs.promo != 'false'"
+        for what, new in {
+            "x6e escape in double quotes": f'    if: "${{{{ {gate.format(chr(92) + "x6e")} }}}}"\n',
+            "u006e escape in double quotes": f'    if: "${{{{ {gate.format(chr(92) + "u006e")} }}}}"\n',
+            "double-quoted": f'    if: "${{{{ {gate.format("n")} }}}}"\n',
+            "single-quoted": "    if: '${{ !cancelled() && needs.changes.outputs.promo != ''false'' }}'\n",
+            "capitalised": f"    if: ${{{{ {gate.format('N').replace('Needs', 'NEEDS')} }}}}\n",
+        }.items():
+            with self.subTest(what):
+                self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
+
+    BEFORE_PROMO = ("  planted-before-promo:\n"
+                    "    needs: changes\n"
+                    "    if: ${{ !cancelled() && needs.changes.outputs.portal != 'false' }}\n"
+                    "    runs-on: ubuntu-latest\n"
+                    "    steps:\n"
+                    "      - run: echo before\n")
+
+    @staticmethod
+    def in_promo(text, anchor, new):
+        """text with new just before the first anchor in the promo job."""
+        at = text.index(anchor, text.index("\n  promo:\n"))
+        return text[:at] + new + text[at:]
+
+    def test_a_running_job_that_reads_needs_past_its_gate_runs_everything(self):
+        # Only the outputs a job-level if: names are forced, so a step that
+        # reads another output sees it unset. Here it would skip the step,
+        # ci-ok would pass, and main would go red.
+        tests_step = "      - name: The promo scripts' tests and shellcheck\n"
+        esc = chr(92) + "x6e"
+        steps = {
+            "a step's if:": "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
+            "a step's bare if:": "      - if: needs.changes.outputs.lab != 'false'\n        run: exit 1\n",
+            "a step's env:": ("      - env:\n          LAB: ${{ needs.changes.outputs.lab }}\n"
+                              "        run: test \"$LAB\" = false\n"),
+            "an escaped step if:": (f"      - if: \"${{{{ {esc}eeds.changes.outputs.lab != 'false' }}}}\"\n"
+                                    "        run: exit 1\n"),
+            "a capitalised step if:": "      - if: ${{ NEEDS.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
+            "an escape on a quoted value's second line": (
+                f"      - env:\n          LAB: \"${{{{\n            {esc}eeds.changes.outputs.lab }}}}\"\n"
+                "        run: test \"$LAB\" = false\n"),
+            "an escaped line break": ("      - if: \"${{ nee" + chr(92) + "\n            ds.changes.outputs.lab != 'false' }}\"\n"
+                                      "        run: exit 1\n"),
+            "a comment": "      # The next step needs ffmpeg.\n",
+        }
+        for what, step in steps.items():
+            with self.subTest(what):
+                head = lambda t, step=step: self.in_promo(t, tests_step, step)
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+        with self.subTest("a matrix"):
+            matrix = ("    strategy:\n      matrix:\n"
+                      "        lab: ${{ fromJSON(needs.changes.outputs.lab != 'false' && '[1]' || '[]') }}\n")
+            self.assertEqual(self.run_edit(lambda t: self.in_promo(t, "    steps:\n", matrix)), self.EVERYTHING)
+        with self.subTest("in a job a running job needs"):
+            reads = self.BEFORE_PROMO.replace(
+                "      - run: echo before\n",
+                "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n")
+            needs_it = lambda t: t.replace("  promo:\n    name: promo script\n    needs: changes\n",
+                                           "  promo:\n    name: promo script\n    needs: [changes, planted-before-promo]\n", 1)
+            base = lambda t: needs_it(self.plant(t, reads))
+            self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
+    def test_what_an_edited_job_needs_runs_too(self):
+        # promo needs a job gated on portal; GitHub skips promo if it skips
+        # that, and ci-ok counts a skipped job as passing.
+        needs_it = lambda t: t.replace("  promo:\n    name: promo script\n    needs: changes\n",
+                                       "  promo:\n    name: promo script\n    needs: [changes, planted-before-promo]\n", 1)
+        base = lambda t: needs_it(self.plant(t, self.BEFORE_PROMO))
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "portal"})
+        # One it cannot force (an event test) runs everything.
+        event = self.BEFORE_PROMO.replace(
+            "${{ !cancelled() && needs.changes.outputs.portal != 'false' }}", "github.event_name == 'push'")
+        base = lambda t: needs_it(self.plant(t, event))
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+        # So does one written on one flow-style line, whose if: it cannot read.
+        flow = "  planted-before-promo: {runs-on: ubuntu-latest, if: \"github.event_name == 'push'\", steps: [{run: exit 0}]}"
+        base = lambda t: needs_it(self.plant(t, flow))
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
+    def test_a_needs_list_reads_past_comments_and_fails_on_anything_else(self):
+        listed = self.AFTER_PROMO.replace("    needs: [changes, promo]\n",
+                                          "    needs:\n      - changes\n      # why\n\n      - promo\n")
+        base = lambda t: self.plant(t, listed)
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "lab"})
+        odd = self.AFTER_PROMO.replace("    needs: [changes, promo]\n",
+                                       "    needs:\n      - changes\n      - ${{ 'promo' }}\n")
+        base = lambda t: self.plant(t, odd)
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
+    @staticmethod
+    def script_module():
+        loader = importlib.machinery.SourceFileLoader("ci_workflow_jobs", str(ROOT / "scripts/ci-workflow-jobs"))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module
+
+    def test_the_real_ci_yml_is_inside_the_grammar(self):
+        # So the grammar cannot drift from the file: every job of ci.yml
+        # parses, with its needs: and if:, and no Unsure.
+        wj = self.script_module()
+        _, parsed = wj.split(CI_YML)
+        self.assertEqual(list(parsed), list(jobs()))
+        for name, job in parsed.items():
+            with self.subTest(job=name):
+                wj.needs(job)
+                wj.gate(job)
+        self.assertEqual(wj.touched(CI_YML, CI_YML), [])
+
+    def test_a_line_outside_the_grammar_runs_everything(self):
+        for what, line in {
+            "a flow-style job": ("  planted: {needs: changes, if: \"${{ always() }}\", "
+                                 "steps: [{run: exit 1}]}\n"),
+            "a key at an odd indent": "   planted: 1\n",
+            "a list at job-key depth": "    - planted\n",
+            "a tab-indented line": "\tplanted: 1\n",
+            # New key names, so no job already has the key.
+            "a flow mapping value": "    planted-env: {A: b}\n",
+            "a flow list that is not needs": "    planted-runs-on: [self-hosted, linux]\n",
+            "a block scalar value": "    planted-text: |\n      a\n",
+            "a quoted value past its line": "    planted-name: \"a\n      b\"\n",
+            "a plain value that is a mapping": "    planted-key: a: b\n",
+        }.items():
+            with self.subTest(what):
+                head = lambda t, line=line: self.edit_promo_step(t).replace(
+                    "\n  ci-ok:\n", "\n" + line + "\n  ci-ok:\n", 1)
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+
+    def test_the_step_sets_only_classify_variables(self):
+        body = jobs()["changes"]
+        arm = re.search(r'for v in \$\{forced:-\}; do\n\s*case "\$v" in\n\s*([^)]+)\)', body)
+        self.assertIsNotNone(arm)
+        self.assertEqual(set(arm.group(1).replace(" ", "").split("|")), set(JOBS))
+
+
 class LockModelTest(unittest.TestCase):
     """check-ci-filters models Cargo.lock as the classify step runs it:
     alone it is sure to start only what the pinned lock rule sets."""

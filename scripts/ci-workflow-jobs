@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""The classify variables that run the jobs a ci.yml change touches.
+
+    scripts/ci-workflow-jobs BASE   # BASE: a commit; compared with HEAD
+
+Compares .github/workflows/ci.yml at BASE and at HEAD job by job, and
+prints, one per line, the classify variable of every `changes` output
+gating a job that changed (added, or any line of its text), and gating
+every job that `needs:` one of them, transitively. CI's classify step
+sets those to true, so each such job runs, and any other job sharing its
+gate runs too. ci-ok runs on every event (`if: always()`). A job whose
+`if:` names no `changes` output runs on its own condition, so it adds
+nothing. A removed job adds nothing either.
+
+A running job also needs what it `needs:` to run, or GitHub skips it
+(and ci-ok counts a skipped job as a pass), so the gates of every job a
+running job needs are set too, transitively; such a job must have a gate
+it can force or no `if:` at all.
+
+It reads the jobs by accepting only the shapes it knows, never by
+rejecting the ones it has thought of. Every line after `jobs:` must be
+blank, a comment, `  name:` with nothing after the colon, `    key:` or
+`    key: value` with the value a one-line scalar, or a deeper line under a
+key other than `if:`. Under `needs:` only `      - name` lines go. Any
+other line is Unsure.
+
+Threat model: it trusts the grammar above to find each job, its
+`needs:` and its job-level `if:` as GitHub reads them, and it trusts that
+those two are a running job's only reads of any other job. Whatever it
+cannot show holds runs everything.
+
+It exits non-zero, with the reason on stderr, and the caller runs
+everything, when:
+- a line after `jobs:` is outside that grammar (a flow-style job, a
+  top-level key after the jobs, an `if:` or quoted value past its line, a
+  block-scalar `if:`);
+- a job-level `if:` is quoted, or a job-level value holds a backslash:
+  GitHub decodes a double-quoted `\\x6e` to n, which this script would not;
+- anything outside the jobs changed (`on:`, `env:`, `permissions:`,
+  `concurrency:`, `defaults:`, a comment above the first job);
+- the `changes` job itself changed (its outputs and the classify step
+  decide what every other job does);
+- either version holds a YAML anchor, alias or merge key, through which
+  one job's text can change another's, or a `!!` or `!<` tag;
+- a job that will run (changed, needing a changed job, or needed by a
+  running one), ci-ok aside, says `needs` in any case anywhere but its
+  `needs:` key and its job-level `if:`, as written or with every
+  double-quoted escape decoded: a step's `if:`, an `env:` or a matrix
+  could read an output the edit did not set, or another job's result;
+- a `needs:` that is not one name, a one-line `[a, b]` or a block list
+  of `      - name` lines;
+- a job-level `if:` that says `needs`, in any case, but is not the
+  forceable shape, `${{ !cancelled() && T }}` with T one
+  `needs.changes.outputs.X != 'false'` test, a parenthesised `||` of them or an `&&` chain of them, or one
+  naming an output the `changes` job does not have;
+- a job that a running job needs has an `if:` it cannot force (one with
+  no `needs.`, such as an event test);
+- ci.yml at either commit is missing or has no `jobs:` block.
+
+Stdlib only; tests in scripts/test_check_ci_filters.py (WorkflowJobsTest).
+"""
+
+import re
+import subprocess
+import sys
+
+CI_YML = ".github/workflows/ci.yml"
+COLLECTOR = "ci-ok"
+# An anchor or alias in a YAML value position, or a merge key. Shell text in
+# a `run:` block can only set off a false alarm, which runs everything.
+_ANCHOR = re.compile(r"(?m)(?:^[ \t]*-|:)[ \t]+[&*][A-Za-z0-9_][\w.-]*(?:[ \t]|$)|^[ \t]*<<[ \t]*:")
+
+
+class Unsure(Exception):
+    pass
+
+
+def ci_at(rev):
+    out = subprocess.run(["git", "show", f"{rev}:{CI_YML}"], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise Unsure(f"no {CI_YML} at {rev}: {out.stderr.strip()}")
+    return out.stdout
+
+
+_JOB = re.compile(r"  ([\w-]+):[ \t]*(?:#.*)?")
+_KEY = re.compile(r"    ([\w-]+):(?:[ \t]+(.*?))?[ \t]*")
+_ITEM = re.compile(r"      - ([\w-]+)[ \t]*(?:#.*)?")
+_QUOTED = re.compile(r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:[ \t]+#.*)?""")
+_FLOW_NAMES = re.compile(r"\[[ \t]*[\w-]+(?:[ \t]*,[ \t]*[\w-]+)*[ \t]*,?[ \t]*\](?:[ \t]+#.*)?")
+
+
+def single_line(key, value):
+    """Unsure unless value is a whole scalar on one line (needs: may also be
+    a one-line [a, b])."""
+    if "\\" in value:
+        # A double-quoted \x6e is n: GitHub decodes it, and this script
+        # would read past it.
+        raise Unsure(f"a backslash in a {key}: value: {value!r}")
+    if value[0] in "\"'":
+        if key == "if":
+            raise Unsure(f"a quoted if: (no real one is quoted): {value!r}")
+        if not _QUOTED.fullmatch(value):
+            raise Unsure(f"a {key}: string that does not close on its line: {value!r}")
+    elif value[0] == "[":
+        if key != "needs" or not _FLOW_NAMES.fullmatch(value):
+            raise Unsure(f"a {key}: flow value it does not read: {value!r}")
+    elif value[0] in "{|>&*!%@`" or value[:2] in ("- ", "? ") or ": " in value:
+        raise Unsure(f"a {key}: value that is not a one-line scalar: {value!r}")
+
+
+def split(text):
+    """(text outside the jobs, {job id: (its text, {key: (value, [lines under it])})}).
+
+    Every line after `jobs:` must be one of: blank; a comment; `  name:`
+    with nothing after the colon; `    key:` or `    key: value` with value
+    a one-line scalar; or a deeper line under a key other than `if:`
+    (needs() takes only `      - name` lines under `needs:`). Anything
+    else is Unsure."""
+    if "\njobs:\n" not in text:
+        raise Unsure("no top-level jobs: block")
+    head, body = text.split("\njobs:\n", 1)
+    top = [head, "\njobs:\n"]
+    jobs = {}
+    name = key = None
+    for line in body.splitlines(keepends=True):
+        bare = line.rstrip("\n")
+        if not bare.strip() or bare.lstrip(" ").startswith("#"):
+            pass
+        elif m := _JOB.fullmatch(bare):
+            name, key = m.group(1), None
+            if name in jobs:
+                raise Unsure(f"job {name} appears twice")
+            jobs[name] = [[], {}]
+        elif name is None:
+            raise Unsure(f"a line before the first job: {bare[:60]!r}")
+        elif m := _KEY.fullmatch(bare):
+            key, value = m.group(1), m.group(2) or ""
+            keys = jobs[name][1]
+            if key in keys:
+                raise Unsure(f"{name} has two {key}: keys")
+            if value:
+                single_line(key, value)
+            keys[key] = (value, [])
+        elif bare.startswith("     ") and key is not None:
+            if key == "if":
+                raise Unsure(f"{name}'s if: goes on past its line: {bare.strip()[:60]!r}")
+            jobs[name][1][key][1].append(bare)
+        else:
+            raise Unsure(f"a line it does not read after jobs: {bare[:60]!r}")
+        if name is None:
+            top.append(line)
+        else:
+            jobs[name][0].append(line)
+    return "".join(top), {n: ("".join(t), k) for n, (t, k) in jobs.items()}
+
+
+def needs(job):
+    """The job ids a job's `needs:` names."""
+    _, keys = job
+    if "needs" not in keys:
+        return []
+    value, under = keys["needs"]
+    if not value:
+        names = []
+        for line in under:
+            item = _ITEM.fullmatch(line)
+            if not item:
+                raise Unsure(f"a needs: line it does not read: {line.strip()[:60]!r}")
+            names.append(item.group(1))
+        if not names:
+            raise Unsure("an empty needs: list")
+        return names
+    value = value.split(" #", 1)[0].strip()
+    if re.fullmatch(r"[\w-]+", value):
+        return [value]
+    if _FLOW_NAMES.fullmatch(value):
+        return re.findall(r"[\w-]+", value)
+    raise Unsure(f"a needs: it cannot read: {value!r}")
+
+
+_TERM = r"needs\.changes\.outputs\.([\w-]+) != 'false'"
+_TERM_ANY = r"needs\.changes\.outputs\.[\w-]+ != 'false'"
+# ci.yml's gated shapes: one term, a parenthesised `||` of terms (GATED_IF
+# in check-ci-filters.py), or an `&&` chain of terms (the unsafe gate's).
+# Every term is positive, so setting each named output runs the job.
+_GATED = re.compile(r"\$\{\{ !cancelled\(\) && "
+                    rf"(?:{_TERM_ANY}(?: && {_TERM_ANY})*|\({_TERM_ANY}(?: \|\| {_TERM_ANY})+\))"
+                    r" \}\}")
+
+
+# GitHub reads context names in any case: NEEDS.promo is needs.promo.
+_NEEDS_WORD = re.compile(r"(?i)needs")
+# A double-quoted YAML escape. Only the hex ones can make a letter, and an
+# escaped line break joins its lines.
+_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|\n[ \t]*|.)", re.S)
+
+
+def _unescaped(match):
+    e = match.group(1)
+    if e[0] == "\n":
+        return ""
+    if len(e) > 1:
+        try:
+            return chr(int(e[1:], 16))
+        except ValueError:
+            pass
+    return " "
+
+
+def reads_past_its_gate(job):
+    """Whether a job's text says `needs`, in any case, anywhere but its
+    `needs:` key and its job-level `if:`, as written or with every
+    double-quoted escape decoded.
+
+    The script forces only the outputs a job-level `if:` names, so any
+    other read of the needs context (a step's `if:`, an `env:`, a matrix,
+    another job's result) could see a value the edit did not set. It errs
+    towards yes: a comment saying needs counts. Escapes are decoded
+    everywhere, `run:` scripts and single quotes too, because which text is
+    double-quoted depends on where each scalar starts and ends; decoding
+    more only adds false alarms, and those run everything."""
+    text, _ = job
+    rest, under_needs = [], False
+    for line in text.splitlines():
+        key = _KEY.fullmatch(line)
+        if key:
+            under_needs = key.group(1) == "needs"
+            if key.group(1) == "if":
+                continue
+        if not under_needs:
+            rest.append(line)
+    rest = "\n".join(rest)
+    return bool(_NEEDS_WORD.search(rest) or _NEEDS_WORD.search(_ESCAPE.sub(_unescaped, rest)))
+
+
+def gate(job):
+    """(has an if:, the outputs it names): its `changes` outputs when the
+    `if:` is the forceable shape, [] when it names no `needs` in any case;
+    anything else is Unsure. split() already refused an if: past its line."""
+    _, keys = job
+    if "if" not in keys:
+        return False, []
+    value = keys["if"][0]
+    if _GATED.fullmatch(value):
+        return True, re.findall(_TERM, value)
+    if not value or _NEEDS_WORD.search(value):
+        raise Unsure(f"an if: it cannot force: {value!r}")
+    return True, []
+
+
+def variables(head_jobs):
+    """{changes output: classify variable}, from the changes job."""
+    m = re.search(r"(?m)^    outputs:\n((?:      [\w-]+: .*\n)+)", head_jobs.get("changes", ("",))[0])
+    if not m:
+        raise Unsure("cannot read the changes job's outputs")
+    return dict(re.findall(r"(?m)^      ([\w-]+): \$\{\{ steps\.classify\.outputs\.(\w+) \}\}$",
+                           m.group(1)))
+
+
+def touched(base_text, head_text):
+    """The sorted classify variables to set, or Unsure."""
+    for name, text in (("BASE", base_text), ("HEAD", head_text)):
+        hit = _ANCHOR.search(text)
+        if hit:
+            raise Unsure(f"a YAML anchor, alias or merge key at {name}: {hit.group(0).strip()!r}")
+        if "!!" in text or "!<" in text:
+            # A tag such as !!binary can make a value's text something else.
+            raise Unsure(f"a YAML tag at {name}")
+    base_top, base_jobs = split(base_text)
+    head_top, head_jobs = split(head_text)
+    if base_top != head_top:
+        raise Unsure("text outside the jobs changed")
+    text_of = lambda jobs, k: jobs[k][0] if k in jobs else None
+    changed = {k for k in set(base_jobs) | set(head_jobs) if text_of(base_jobs, k) != text_of(head_jobs, k)}
+    if "changes" in changed:
+        raise Unsure("the changes job changed")
+    dependents = {}
+    for name, job in head_jobs.items():
+        for need in needs(job):
+            dependents.setdefault(need, []).append(name)
+    run, todo = set(), sorted(k for k in changed if k in head_jobs)
+    while todo:
+        name = todo.pop()
+        if name in run:
+            continue
+        run.add(name)
+        for dependent in dependents.get(name, []):
+            if dependent == COLLECTOR:
+                continue
+            todo.append(dependent)
+    # What a running job needs must run too, or GitHub skips it.
+    # ci-ok runs on every event and passes on skipped jobs, so what it
+    # needs need not run.
+    up = [need for name in run if name != COLLECTOR for need in needs(head_jobs[name])]
+    while up:
+        name = up.pop()
+        if name in run or name == "changes":
+            continue
+        if name not in head_jobs:
+            raise Unsure(f"a job needs {name}, which is not a job")
+        has_if, named = gate(head_jobs[name])
+        if has_if and not named:
+            raise Unsure(f"a running job needs {name}, whose if: it cannot force")
+        run.add(name)
+        up += needs(head_jobs[name])
+    # Each running job's only read of another job must be its gate and
+    # its needs:, or a step could see a value nothing set. ci-ok, which
+    # collects every result, runs on every event anyway.
+    for name in sorted(run - {COLLECTOR}):
+        if reads_past_its_gate(head_jobs[name]):
+            raise Unsure(f"{name} says needs past its needs: and if:")
+    outputs = variables(head_jobs)
+    out = set()
+    for name in run:
+        _, named = gate(head_jobs[name])
+        for output in named:
+            if output not in outputs:
+                raise Unsure(f"{name}'s if: names {output}, which the changes job does not output")
+            out.add(outputs[output])
+    return sorted(out)
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: ci-workflow-jobs BASE", file=sys.stderr)
+        return 2
+    try:
+        found = touched(ci_at(argv[1]), ci_at("HEAD"))
+    except Unsure as e:
+        print(f"ci-workflow-jobs: {e}; run everything", file=sys.stderr)
+        return 1
+    for v in found:
+        print(v)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -179,6 +179,74 @@ side so a run costs the longest job, not the sum:
   building our own binary and running `cargo metadata` with network
   access at both commits in the `changes` job, while the lock already
   holds every edge cargo resolved.
+  A `ci.yml` edit runs the jobs it changes, not every job:
+  `scripts/ci-workflow-jobs` compares the file at the base and the head
+  job by job. Each changed or added job runs, and so does every job that
+  `needs:` one of them, transitively. So does every job a running job
+  needs: GitHub skips a job whose dependency didn't run, and `ci-ok`
+  counts a skip as a pass. Each runs through its own gate output, read
+  from the head and set after the rules that lower outputs, so other jobs
+  on the same gate run too. `ci-ok` runs on every event anyway, so an
+  edit to it alone runs nothing more, and what it needs isn't forced.
+  Every parse the script can't be sure of runs everything. It reads the
+  jobs by accepting only the shapes it knows. After `jobs:`, every line
+  must be one of these:
+  - blank;
+  - a comment;
+  - `  name:` with nothing after the colon;
+  - `    key:` or `    key: value`, where the value is a scalar that ends
+    on its line;
+  - a deeper line under a key other than `if:`.
+
+  Under `needs:`, only `      - name` lines are allowed. Any other line
+  leaves `ci.yml` to the catch-all. So do these:
+  - a line outside that grammar: a flow-style job, a top-level key after
+    the jobs, an odd indent, a tab, a flow mapping, a block scalar or a
+    multi-line string as a job key's value, a `[ ]` list for any key but
+    `needs:`, or an `if:` that goes on past its line;
+  - a quoted job-level `if:`, or a backslash in any job key's value:
+    GitHub decodes a double-quoted `\x6e` to `n`, and the script doesn't;
+  - text outside `jobs:` changed (`on`, `env`, `permissions`,
+    `concurrency`, a comment above the first job);
+  - the `changes` job changed;
+  - a YAML anchor, alias, merge key, or `!!` or `!<` tag anywhere in either
+    version;
+  - a job that will run (changed, needing a changed job, or needed by a
+    running one), `ci-ok` aside, says `needs` in any case outside its
+    `needs:` key and its job-level `if:`. Only those two are forced, so a
+    step's `if:`, an `env:` or a matrix that reads `needs` could see an
+    output the edit didn't set. The check reads the text as written and
+    with every double-quoted escape decoded, `run:` scripts included, so
+    `\x6e` can't spell `needs`. A comment that says "needs" counts too,
+    so ci.yml's job comments avoid the word;
+  - a `needs:` that isn't one name, a one-line `[a, b]` or a block list of
+    names, or that names something that isn't a job;
+  - a job-level `if:` that says `needs`, in any case, but isn't the
+    forceable shape: `${{ !cancelled() && T }}`, where T is one positive
+    `needs.changes.outputs.X != 'false'` test, a bracketed `||` of them, or
+    an `&&` chain of them. An `if:` that names an output the `changes` job
+    lacks counts too. An `if:` with no `needs` in it is fine;
+  - a job that a running job needs has an `if:` it can't force, such as an
+    event test;
+  - `ci.yml` at either commit is missing or has no `jobs:`.
+
+  A test feeds the real `ci.yml` through the grammar, so the grammar
+  can't drift from the file.
+
+  The threat model, which is what a review checks: the script trusts two
+  things. First, the grammar finds each job, its `needs:` and its
+  job-level `if:` exactly as GitHub reads them. Second, those two are a
+  running job's only reads of any other job: no other `needs`, in any
+  case or behind any escape, and nothing outside the jobs or in the
+  `changes` job changed. Anything it can't show both hold for runs
+  everything.
+
+  A `ci.yml` change plus other files runs the union. Over the 9 queue runs
+  from 2026-12-20 to 12-21 that changed `ci.yml`, this would have cut
+  1237 runner-min to about 770. #1386's promo-only edit drops from 128 to
+  4, and #1384's linux-only edit from 137 to 40.
+  `WorkflowJobsTest` in `scripts/test_check_ci_filters.py` runs the
+  classify step on planted edits for each rule.
   What only the flake check reads runs only `nix-check` (the `nix-flake`
   output): `nix/tests.nix`, the other `nix/*-tests.nix` checks,
   `nix/scootui-nixos-fonts-check.nix`, `nix/kache-config-check.nix`,
