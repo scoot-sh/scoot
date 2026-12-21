@@ -66,7 +66,10 @@ paths resolve as under `atspi`. The bridge (`bridge.rs`) needs the
 connection's crates and is not compiled here: its own reads of a body
 are `proto`'s `Reader`, which `dbus` fuzzes. The seed corpus is the lock
 screen's table before and after a refusal, a login screen's user list,
-and a table of loops, each with a screen reader's calls. Any panic is a
+a table of loops, each with a screen reader's calls, and three seeds
+that send every member the server answers to the application, the
+window and the password field, so the replay checks every answer's
+shape. Any panic is a
 finding: the login and lock screens' release profiles are
 `panic = "abort"`, and a lock screen that aborts leaves the session
 locked behind scoot's red screen.

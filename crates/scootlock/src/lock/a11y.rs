@@ -180,10 +180,12 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
     if drawn.typing {
         field |= state::EDITABLE;
     }
-    match drawn.state {
-        UiState::Checking { .. } => field |= state::BUSY,
-        UiState::Failed { .. } => field |= state::INVALID_ENTRY,
-        _ => {}
+    // No INVALID_ENTRY after a refusal: Orca would say "invalid entry"
+    // on top of the spoken refusal, then "Entry valid." at the next key,
+    // which sounds like the password was taken. The refusal is said once,
+    // as an announcement (gnome-shell's prompt does the same).
+    if let UiState::Checking { .. } = drawn.state {
+        field |= state::BUSY;
     }
     tree.put(FIELD, role::PASSWORD_TEXT, FRAME, true, field);
     tree.set_name(FIELD, PASSWORD);

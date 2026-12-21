@@ -81,7 +81,7 @@ fn the_lock_screen_is_a_window_with_its_clock_its_owner_and_a_focused_password_f
 }
 
 #[test]
-fn the_field_is_busy_while_checking_invalid_after_a_failure_and_read_only_when_keys_cannot_reach_it()
+fn the_field_is_busy_while_checking_never_invalid_after_a_failure_and_read_only_when_keys_cannot_reach_it()
  {
     let empty = MessageLine::new(LOCK_MESSAGE);
     let checking = built(&drawn(
@@ -94,7 +94,7 @@ fn the_field_is_busy_while_checking_invalid_after_a_failure_and_read_only_when_k
     assert_eq!(checking.states(FIELD) & state::INVALID_ENTRY, 0);
     let failed_row = row(MessageKind::Error, FAILED);
     let failed = built(&drawn(UiState::Failed { failures: 1 }, &failed_row));
-    assert_ne!(failed.states(FIELD) & state::INVALID_ENTRY, 0);
+    assert_eq!(failed.states(FIELD) & state::INVALID_ENTRY, 0);
     assert_eq!(failed.states(FIELD) & state::BUSY, 0);
     assert!(failed.is_shown(STATUS));
     assert_eq!(failed.get(STATUS).unwrap().role, role::STATUS_BAR);
