@@ -88,6 +88,7 @@ use wayland_protocols::xdg::shell::client::xdg_surface::XdgSurface;
 use buffers::Pool;
 
 use super::input::Launch;
+use super::warned::Failure;
 use super::wayland::State;
 use crate::action::{self, Action, ModuleAction};
 use crate::bar::Edge;
@@ -1358,15 +1359,12 @@ impl State {
             &action,
             None,
             &mut effects,
-        ) && let Some(held) = self.warned.allow(std::time::Instant::now())
+        ) && let Some(held) = self
+            .warned
+            .allow(Failure::Activation, std::time::Instant::now())
         {
-            let more = if held > 0 {
-                format!(" ({held} more since)")
-            } else {
-                String::new()
-            };
             warn(format_args!(
-                "scootbar: {} on the {id} module's popup: {failure}{more}",
+                "scootbar: {} on the {id} module's popup: {failure}{held}",
                 activate.action
             ));
         }
@@ -1479,7 +1477,11 @@ impl State {
                 open.dirty = true;
             }
         }
-        if !draw_open(open, &self.globals, qh, text, &self.content.style.theme) {
+        if let Err(why) = draw_open(open, &self.globals, qh, text, &self.content.style.theme) {
+            warn(format_args!(
+                "scootbar: cannot draw the {} popup: {why}",
+                open.name
+            ));
             self.popup.close();
         }
     }
@@ -1498,8 +1500,9 @@ pub(crate) fn popup_theme(theme: &crate::theme::Theme) -> crate::theme::Theme {
 }
 
 /// Draws `open` into a free buffer and commits it, if a redraw is owed and
-/// it is mapped. `false` when it cannot be drawn at all (no buffer to be had,
-/// a canvas that cannot be made): the caller closes it.
+/// it is mapped. Why not, when it cannot be drawn at all (no buffer to be
+/// had, a buffer too small for its canvas): the caller says so and closes
+/// it.
 ///
 /// A popup with motion moves only on frame callbacks: the first mapped draw
 /// starts its entrance, each frame draws where the timeline says it is and
@@ -1513,9 +1516,9 @@ fn draw_open(
     qh: &QueueHandle<State>,
     text: &mut crate::text::Text,
     theme: &crate::theme::Theme,
-) -> bool {
+) -> Result<(), String> {
     if !open.dirty || !open.mapped {
-        return true;
+        return Ok(());
     }
     let now = std::time::Instant::now();
     // The entrance starts on the first mapped draw, once. An exit keeps the
@@ -1563,19 +1566,13 @@ fn draw_open(
         || open.timing.active();
     let slot = match open.pool.take(globals, qh, open.id, open.dims, needs_alpha) {
         // Every buffer is held: the release wakes the loop.
-        Ok(None) => return true,
+        Ok(None) => return Ok(()),
         Ok(Some(slot)) => slot,
-        Err(error) => {
-            warn(format_args!(
-                "scootbar: cannot draw the {} popup: {error}",
-                open.name
-            ));
-            return false;
-        }
+        Err(error) => return Err(error.to_string()),
     };
-    let Some(mut canvas) = crate::paint::Canvas::new(slot.pixels_mut(), open.dims.0, open.dims.1)
-    else {
-        return false;
+    let (width, height) = open.dims;
+    let Some(mut canvas) = crate::paint::Canvas::new(slot.pixels_mut(), width, height) else {
+        return Err(format!("its buffer does not hold {width}x{height} pixels"));
     };
     let theme = &popup_theme(theme);
     // Tooltips (no shadow, solid, opaque, at the origin) take the default
@@ -1678,7 +1675,7 @@ fn draw_open(
     surface.commit();
     slot.held = true;
     open.dirty = false;
-    true
+    Ok(())
 }
 
 /// Rebuilds the popup's input region at `origin` (where it draws this

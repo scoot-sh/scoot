@@ -31,6 +31,9 @@ description: "Bar symptoms and their fixes — placement, fonts, modules, the da
 - *Popup won't open / tooltip never shows.* Popups come from the
   module's own state ([Popups](./modules.md#popups)); tooltips wait
   `tooltip-delay` (default 500 ms, `0` is off — [Tooltips](./modules.md#tooltips)).
+  A tooltip that can't open says why on stderr, as
+  `scootbar: tooltip: not shown: <why>`, and stays hidden until the
+  pointer leaves the module.
 - *Out of memory: the bar says `out of memory: cannot allocate N bytes`
   naming an icon image or a font, or an icon is blank.* The bar runs under
   an address-space limit (`ulimit -v`, systemd's `LimitAS=`) or strict

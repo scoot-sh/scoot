@@ -37,6 +37,7 @@ use crate::daemon::wayland::State;
 use crate::density::Scale;
 use crate::outputs::{Entry, OutputId};
 use crate::popup::Content;
+use crate::print::warn;
 use crate::render;
 
 /// How long a toast holds after the last request, before it slides back.
@@ -265,7 +266,11 @@ impl State {
             return;
         };
         let theme = self.content.style.theme;
-        if !draw_open(&mut open, &self.globals, qh, text, &theme) {
+        if let Err(why) = draw_open(&mut open, &self.globals, qh, text, &theme) {
+            warn(format_args!(
+                "scootbar: cannot draw the {} popup: {why}",
+                open.name
+            ));
             close(open);
             return;
         }
