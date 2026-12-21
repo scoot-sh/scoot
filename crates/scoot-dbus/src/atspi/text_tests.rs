@@ -633,6 +633,124 @@ fn what_a_key_did_waits_for_the_registry_to_have_the_key_at_most_a_while() {
     assert!(sent.elapsed() >= KEY_WAIT, "{:?}", sent.elapsed());
 }
 
+/// Focus moved from the password field to the Suspend button, and told:
+/// keys go as the app says they do, none masked for where focus is.
+fn focus_off_the_password(running: &Running) {
+    running.with_shown(|_, shown| {
+        shown.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
+        shown.put(
+            3,
+            role::PUSH_BUTTON,
+            1,
+            true,
+            state::FOCUSABLE | state::FOCUSED,
+        );
+    });
+    running.wait("focus on the button", |b| b.said().focused() == Some(3));
+}
+
+#[test]
+fn a_key_is_let_go_as_its_press_went_wherever_focus_has_gone() {
+    let up = |k: Key| Key {
+        pressed: false,
+        ..k
+    };
+    let mut down = key::Down::default();
+    let x = press(u32::from(b'x'));
+    assert!(down.secret(x, true));
+    assert!(down.secret(up(x), false), "pressed in a password field");
+    assert!(!down.secret(x, false));
+    assert!(!down.secret(up(x), true), "pressed in the name field");
+    // Let go, it is forgotten: a release whose press was not seen goes as
+    // `secret` says.
+    assert!(down.secret(up(x), true));
+    assert!(!down.secret(up(x), false));
+    // Each key on its own.
+    let y = Key {
+        keycode: 39,
+        ..press(u32::from(b'y'))
+    };
+    down.secret(x, true);
+    down.secret(y, false);
+    assert!(!down.secret(up(y), true));
+    assert!(down.secret(up(x), false));
+    // The last keycode a keyboard has is kept; past it, `secret` says.
+    let last = Key {
+        keycode: 0x2ff + 8,
+        ..x
+    };
+    down.secret(last, true);
+    assert!(down.secret(up(last), false));
+    let past = Key {
+        keycode: 0x2ff + 9,
+        ..x
+    };
+    down.secret(past, true);
+    assert!(!down.secret(up(past), false));
+}
+
+#[test]
+fn a_password_key_let_go_after_focus_left_goes_as_the_mask_and_a_name_key_as_itself() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    focus_off_the_password(&running);
+    let x = press(u32::from(b'x'));
+    let q = Key {
+        keycode: 24,
+        ..press(u32::from(b'q'))
+    };
+    // Pressed in the password field, let go after Shift+Tab to the name.
+    running.with(|bridge| bridge.key(x, true));
+    running.with(|bridge| {
+        bridge.key(
+            Key {
+                pressed: false,
+                ..x
+            },
+            false,
+        )
+    });
+    // Pressed in the name, let go in the password field.
+    running.with(|bridge| bridge.key(q, false));
+    running.with(|bridge| {
+        bridge.key(
+            Key {
+                pressed: false,
+                ..q
+            },
+            true,
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stack.keys().len() < 4 {
+        assert!(Instant::now() < deadline, "the keys never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let keys: Vec<_> = stack
+        .keys()
+        .into_iter()
+        .map(|(key, _)| (key.released, key.keysym, key.keycode))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            (false, MASK_KEYSYM, 0),
+            (true, MASK_KEYSYM, 0),
+            (false, u32::from(b'q'), 24),
+            (true, u32::from(b'q'), 24),
+        ],
+        "{keys:x?}"
+    );
+}
+
 #[test]
 fn a_password_key_is_released_as_it_is_pressed_so_no_hold_time_goes_out() {
     let Some(daemon) = Daemon::spawn() else {
@@ -699,6 +817,75 @@ fn what_a_key_did_waits_for_the_newest_key_not_the_oldest() {
         sent.elapsed() >= KEY_WAIT * 9 / 10,
         "said {:?} after its key",
         sent.elapsed()
+    );
+}
+
+#[test]
+fn a_registry_that_stopped_answering_holds_what_keys_did_at_most_twice_the_wait() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    stack.answer_keys(false);
+    // Typing on, a key every tenth of a second, for well past twice the
+    // wait and with keys to spare under the cap.
+    let typing = Instant::now();
+    while typing.elapsed() < KEY_WAIT * 5 / 2 {
+        running.with(|bridge| bridge.key(press(0xff51), false));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // What a key does now is not held for an answer that is not coming.
+    let sent = Instant::now();
+    running.with_shown(|bridge, shown| {
+        bridge.key(press(u32::from(b'q')), true);
+        shown.set_masked(2, 1, 1, false);
+    });
+    client.wait_for("the insertion", |heard| !inserts(heard).is_empty());
+    assert!(
+        sent.elapsed() < KEY_WAIT / 2,
+        "held {:?} by a registry that stopped answering",
+        sent.elapsed()
+    );
+}
+
+#[test]
+fn a_registry_slow_to_answer_has_what_the_newest_key_did_wait_for_its_answer() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    focus_off_the_password(&running);
+    // Each key answered 0.6 of the wait after the one before: a key at 0
+    // is answered at 0.6, and a key at 0.5 at 1.2.
+    stack.answer_keys_after(KEY_WAIT * 6 / 10);
+    running.with(|bridge| bridge.key(press(0xff51), false));
+    std::thread::sleep(KEY_WAIT / 2);
+    let sent = Instant::now();
+    running.with_shown(|bridge, shown| {
+        bridge.key(press(u32::from(b'q')), false);
+        shown.set_masked(2, 1, 1, false);
+    });
+    client.wait_for("the insertion", |heard| !inserts(heard).is_empty());
+    let waited = sent.elapsed();
+    // Not let go by the first key's answer, nor by the first key's wait
+    // running out (at 0.5 after this one), but by its own answer (0.7).
+    assert!(
+        waited >= KEY_WAIT * 65 / 100,
+        "said {waited:?} after its key"
+    );
+    assert!(
+        waited < KEY_WAIT * 95 / 100,
+        "said {waited:?} after its key"
     );
 }
 

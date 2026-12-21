@@ -263,8 +263,10 @@ hears:
   are said too, and a wrong password clearing the field.
 
 The password's characters never reach the screen reader. Its field's
-text is only the dots. Each key that types goes out as a dot, pressed
-and released at once, with Shift and Caps Lock left out. What does go
+text is only the dots. Each key that types into it goes out as a dot,
+pressed and released at once, with Shift and Caps Lock left out, even
+when focus leaves the field (Escape, Shift+Tab, a new prompt) before you
+let go of the key. What does go
 out is how many characters the password has, when each was typed, and
 the editing keys as themselves (Backspace, Delete, the arrows, Enter,
 Escape). That is what GTK 3 tells a screen reader of a password field.

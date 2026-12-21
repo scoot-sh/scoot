@@ -14,6 +14,7 @@ mod support {
     pub mod fake_logind;
     pub mod hung;
     pub mod power;
+    pub mod virtual_keyboard;
 }
 
 use scoot_dbus::atspi::{role, state};
@@ -24,6 +25,7 @@ use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Script};
 use support::hung::{Hung, PROMPT, name_reaches_greetd};
 use support::power::{PASSWORD, asked, buttons, password};
+use support::virtual_keyboard::VirtualKeyboard;
 
 const NODE: &str = "/org/a11y/atspi/accessible/";
 
@@ -97,6 +99,7 @@ fn start_with(
             config: options.config,
             passwd: options.passwd,
             sessions: options.sessions,
+            scoot: options.scoot,
             ..Options::default()
         },
     )?;
@@ -271,6 +274,72 @@ fn a_typed_username_is_heard_as_typed_and_its_keys_are_handed_on() {
         [0x61, 0x6c, 0x69, 0x63, 0x65, 0xff08],
         "{pressed:x?}"
     );
+}
+
+#[test]
+fn a_key_let_go_after_focus_moved_goes_as_its_press_did() {
+    let options = Options {
+        scoot: "[virtual_input]\nenabled = true\n",
+        ..Options::default()
+    };
+    let Some(mut r) = start_with(
+        "reader-let-go",
+        &[("alice", password())],
+        None,
+        &options,
+        USERNAME,
+    ) else {
+        return;
+    };
+    let socket = r
+        .desk
+        .session
+        .runtime_dir()
+        .join(&r.desk.session.wayland_display);
+    let mut keyboard = VirtualKeyboard::plug_in(&socket, "us", "", "");
+    // A name's last letter still down as Enter takes the screen on to the
+    // password: let go there, it goes as itself.
+    keyboard.type_text("alic");
+    keyboard.hold("e");
+    keyboard.key("Return");
+    r.focus_on(SECRET, "the password field focused");
+    keyboard.let_go("e");
+    // A password's key still down as Escape takes the screen back to the
+    // name: let go there, it still is not itself.
+    keyboard.hold("x");
+    r.client.wait_for("a mask in the field", |heard| {
+        inserted(heard, SECRET).starts_with('\u{25cf}')
+    });
+    keyboard.key("Escape");
+    r.focus_on(USERNAME, "Escape back to the name");
+    keyboard.let_go("x");
+    // A key typed after, as a mark: once its release is in (KEY_Z is
+    // evdev 44), so is x's.
+    keyboard.type_text("z");
+    let keys = |r: &Reader| -> Vec<(bool, u32, u32)> {
+        r.stack
+            .keys()
+            .into_iter()
+            .map(|(key, _)| (key.released, key.keysym, key.keycode))
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !keys(&r).contains(&(true, u32::from(b'z'), 52)) {
+        assert!(std::time::Instant::now() < deadline, "{:x?}", keys(&r));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let keys = keys(&r);
+    assert!(
+        keys.iter().all(|&(_, keysym, _)| keysym != u32::from(b'x')),
+        "a password key went as itself: {keys:x?}"
+    );
+    // KEY_E is evdev 18.
+    let e: Vec<_> = keys
+        .iter()
+        .filter(|&&(_, keysym, _)| keysym == u32::from(b'e'))
+        .collect();
+    assert_eq!(e.first(), Some(&&(false, u32::from(b'e'), 26)), "{keys:x?}");
+    assert_eq!(e.last(), Some(&&(true, u32::from(b'e'), 26)), "{keys:x?}");
 }
 
 #[test]

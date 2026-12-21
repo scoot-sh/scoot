@@ -138,9 +138,10 @@ struct Served {
     lost: bool,
     /// Keys handed to the registry under this join and not yet answered.
     keys_out: u32,
-    /// When the newest of them went: the changes wait for its answer,
-    /// at most [`KEY_WAIT`] from then.
-    key_sent: Option<Instant>,
+    /// When each of them went, oldest first from [`Self::key_first`] (a
+    /// ring): the registry answers them in the order they went.
+    key_sent: [Option<Instant>; MAX_KEYS_OUT as usize],
+    key_first: usize,
 }
 
 impl Session for Served {
@@ -188,7 +189,8 @@ impl Served {
             joins: 0,
             lost: false,
             keys_out: 0,
-            key_sent: None,
+            key_sent: [None; MAX_KEYS_OUT as usize],
+            key_first: 0,
         };
         served.ask_listeners();
         served.embed();
@@ -217,17 +219,59 @@ impl Served {
 
     /// A key's answer came (or will never): one fewer waited for.
     fn key_answered(&mut self) {
-        self.keys_out = self.keys_out.saturating_sub(1);
         if self.keys_out == 0 {
-            self.key_sent = None;
+            return;
         }
+        self.key_sent[self.key_first] = None;
+        self.key_first = (self.key_first + 1) % self.key_sent.len();
+        self.keys_out -= 1;
+    }
+
+    /// A key went asking for an answer, at `now`.
+    fn key_asked(&mut self, now: Instant) {
+        let len = self.key_sent.len();
+        self.key_sent[(self.key_first + self.keys_out as usize) % len] = Some(now);
+        self.keys_out += 1;
+    }
+
+    /// No key is waited for: the registry they went to is gone.
+    fn forget_keys(&mut self) {
+        self.keys_out = 0;
+        self.key_sent = [None; MAX_KEYS_OUT as usize];
+        self.key_first = 0;
+    }
+
+    /// When the oldest unanswered key went.
+    fn oldest_key(&self) -> Option<Instant> {
+        if self.keys_out == 0 {
+            return None;
+        }
+        self.key_sent[self.key_first]
+    }
+
+    /// When the newest unanswered key went.
+    fn newest_key(&self) -> Option<Instant> {
+        let last = self.keys_out.checked_sub(1)? as usize;
+        self.key_sent[(self.key_first + last) % self.key_sent.len()]
+    }
+
+    /// Whether a key going `now` asks for an answer: while fewer than
+    /// [`MAX_KEYS_OUT`] are unanswered and the oldest of them is not yet
+    /// [`KEY_WAIT`] old. So a registry that answers, however slowly, has
+    /// each key waited for, and one that has stopped holds the changes
+    /// up for at most twice [`KEY_WAIT`] after its last answer.
+    fn asks_for_answer(&self, now: Instant) -> bool {
+        self.keys_out < MAX_KEYS_OUT
+            && self
+                .oldest_key()
+                .is_none_or(|sent| now.saturating_duration_since(sent) < KEY_WAIT)
     }
 
     /// Whether the changes of this turn wait for the registry to answer
     /// a key: until it has answered them all, or [`KEY_WAIT`] has passed
     /// since the newest went.
     fn waits_for_key(&self, now: Instant) -> bool {
-        self.key_sent
+        self.newest_key()
             .is_some_and(|sent| now.saturating_duration_since(sent) < KEY_WAIT)
     }
 
@@ -289,6 +333,8 @@ pub struct Bridge {
     /// `said` is what the app last built while someone read it, so what
     /// changed since can be said; false while none reads.
     told: bool,
+    /// The keys held down, and how each one's press was handed on.
+    down: key::Down,
     /// Bodies and answers, built in place.
     w: Writer,
     scratch: String,
@@ -339,6 +385,7 @@ impl Bridge {
             held: Vec::new(),
             told: false,
             w: Writer::new(),
+            down: key::Down::default(),
             scratch: String::new(),
         }
     }
@@ -435,20 +482,24 @@ impl Bridge {
     /// registry: what lets it tie the text a key typed to the key, and so
     /// say it. `secret` says the screen types into a password field now
     /// (wherever focus is): its keys go masked ([`key::handed_on`]), as do
-    /// any while a password field has focus. The changes the key makes wait
+    /// any while a password field has focus; a release goes as its press
+    /// did ([`key::Down`]), wherever focus is by then. The changes the key makes wait
     /// at [`Self::commit`] for the registry to say the screen reader has
     /// it, at most [`KEY_WAIT`]. Nothing at all while no screen reader
     /// listens.
     pub fn key(&mut self, key: Key, secret: bool) {
-        if !self.listening() || !self.told {
-            return;
-        }
         let focused_secret = self
             .said
             .focused()
             .and_then(|id| self.said.get(id))
             .is_some_and(|node| node.role == role::PASSWORD_TEXT);
-        let Some(key) = key::handed_on(key, secret || focused_secret) else {
+        // Kept whether or not anyone listens, so a key let go once one
+        // does goes as its press would have.
+        let secret = self.down.secret(key, secret || focused_secret);
+        if !self.listening() || !self.told {
+            return;
+        }
+        let Some(key) = key::handed_on(key, secret) else {
             return;
         };
         let Phase::Serving(link) = &mut self.phase else {
@@ -480,7 +531,7 @@ impl Bridge {
         match &self.phase {
             Phase::Serving(link) => link
                 .live()
-                .and_then(|served| served.key_sent)
+                .and_then(Served::newest_key)
                 .map(|sent| sent + KEY_WAIT)
                 .filter(|&due| due > Instant::now()),
             _ => None,
@@ -645,7 +696,7 @@ impl Bridge {
                     ..
                 } = self;
                 let mut refused: Option<String> = None;
-                let waited = link.live().is_some_and(|served| served.key_sent.is_some());
+                let waited = link.live().is_some_and(|served| served.keys_out > 0);
                 link.on_ready(source, flags, &mut |served, event| {
                     let mut serve = Serve {
                         said,
@@ -919,8 +970,7 @@ impl Serve<'_> {
         *self.untracked = false;
         served.embedded = None;
         // The keys the old registry had are answered by no one now.
-        served.keys_out = 0;
-        served.key_sent = None;
+        served.forget_keys();
         for call in self.held.drain(..) {
             reply(
                 &mut served.conn,
@@ -1096,17 +1146,15 @@ fn emit(
     signal(conn, path, wire::EVENT_OBJECT, member, w);
 }
 
-/// Hands `key` to the registry. While fewer than [`MAX_KEYS_OUT`] are
-/// unanswered, and the registry has answered within [`KEY_WAIT`] of the
-/// newest, it asks for an answer, which the turn's changes wait for;
-/// past that the key still goes, asking for none.
+/// Hands `key` to the registry, asking for an answer the turn's changes
+/// wait for when [`Served::asks_for_answer`]; else it still goes, asking
+/// for none.
 fn send_key(served: &mut Served, w: &mut Writer, key: Key, now: Instant) {
     key::event_into(w, key);
     let Some(body) = w.body() else {
         return;
     };
-    let waits =
-        served.keys_out < MAX_KEYS_OUT && (served.keys_out == 0 || served.waits_for_key(now));
+    let waits = served.asks_for_answer(now);
     let flags = if waits {
         0
     } else {
@@ -1128,8 +1176,7 @@ fn send_key(served: &mut Served, w: &mut Writer, key: Key, now: Instant) {
         .is_ok()
         && waits
     {
-        served.keys_out += 1;
-        served.key_sent = Some(now);
+        served.key_asked(now);
     }
 }
 

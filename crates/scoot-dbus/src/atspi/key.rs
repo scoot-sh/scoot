@@ -116,6 +116,54 @@ fn is_iso(keysym: u32) -> bool {
     (0xfe00..=0xfeff).contains(&keysym)
 }
 
+/// The keycodes a keyboard can have: evdev's last (`KEY_MAX`, 0x2ff) plus 8.
+const KEYCODES: usize = 0x2ff + 8 + 1;
+
+/// The keys held down, by keycode, and how each one's press was handed
+/// on: as a password's key (masked, or not at all) or as itself. A key's
+/// release goes as its press did, wherever focus has gone since: a
+/// password's key let go after Tab is still not itself, and a name's key
+/// let go in the password field still is.
+#[derive(Debug, Default, Clone)]
+pub struct Down {
+    secret: [u64; KEYCODES.div_ceil(64)],
+    plain: [u64; KEYCODES.div_ceil(64)],
+}
+
+impl Down {
+    /// Whether `key` goes as a password's key: a press as `secret` says
+    /// (remembered until its release), a release as its press went, and a
+    /// release whose press was not seen (or a keycode past any keyboard's)
+    /// as `secret` says.
+    pub fn secret(&mut self, key: Key, secret: bool) -> bool {
+        let code = key.keycode as usize;
+        if code >= KEYCODES {
+            return secret;
+        }
+        let (word, bit) = (code / 64, 1u64 << (code % 64));
+        if key.pressed {
+            if secret {
+                self.secret[word] |= bit;
+                self.plain[word] &= !bit;
+            } else {
+                self.plain[word] |= bit;
+                self.secret[word] &= !bit;
+            }
+            return secret;
+        }
+        let (was_secret, was_plain) = (self.secret[word] & bit != 0, self.plain[word] & bit != 0);
+        self.secret[word] &= !bit;
+        self.plain[word] &= !bit;
+        if was_secret {
+            true
+        } else if was_plain {
+            false
+        } else {
+            secret
+        }
+    }
+}
+
 /// What is handed on for `key`, when the field the screen types into is
 /// a password one (`secret`): none, the key as it is, or its mask (a
 /// press only: the bridge sends its release with it).

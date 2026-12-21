@@ -48,9 +48,10 @@ pub struct Stack {
     registry: Service,
     /// Who listens for which events: `(listener, event)`.
     listeners: Arc<Mutex<Vec<(String, String)>>>,
-    /// Whether the registry answers the keys handed to it (else it takes
-    /// them and says nothing, as one whose screen reader hangs).
-    answers_keys: Arc<std::sync::atomic::AtomicBool>,
+    /// How long the registry takes to answer each key handed to it, in
+    /// milliseconds, one after another: [`NEVER`] takes them and says
+    /// nothing, as one whose screen reader hangs.
+    answers_keys: Arc<std::sync::atomic::AtomicU64>,
     /// The daemon's socket, for a registry started again.
     path: std::path::PathBuf,
     /// A registry waiting in the bus's queue for the name.
@@ -96,7 +97,7 @@ impl Stack {
             }
         });
         let listeners: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
-        let answers_keys = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let answers_keys = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let registry = start_registry(&daemon.path(), &listeners, &answers_keys);
         Self {
             bus,
@@ -149,8 +150,18 @@ impl Stack {
 
     /// Whether the registry answers the keys handed to it from now on.
     pub fn answer_keys(&self, answer: bool) {
+        self.answers_keys.store(
+            if answer { 0 } else { NEVER },
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    /// The registry answers each key `after` it has it, one key after
+    /// another (each waits for those before), as a slow screen reader's.
+    pub fn answer_keys_after(&self, after: std::time::Duration) {
+        let ms = u64::try_from(after.as_millis()).unwrap_or(NEVER - 1);
         self.answers_keys
-            .store(answer, std::sync::atomic::Ordering::Relaxed);
+            .store(ms.min(NEVER - 1), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The keys handed to the registry so far that it would take (the
@@ -257,11 +268,11 @@ fn placeholder(path: &Path) -> Service {
 }
 
 /// The registry stand-in on the bus at `path`, keeping `listeners`,
-/// answering the keys handed to it while `answers_keys`.
+/// answering the keys handed to it as `answers_keys` says.
 fn start_registry(
     path: &Path,
     listeners: &Arc<Mutex<Vec<(String, String)>>>,
-    answers_keys: &Arc<std::sync::atomic::AtomicBool>,
+    answers_keys: &Arc<std::sync::atomic::AtomicU64>,
 ) -> Service {
     let outbox = Outbox::default();
     let listeners = Arc::clone(listeners);
@@ -276,7 +287,7 @@ fn start_registry(
 fn answer_registry(
     call: &Call,
     listeners: &Mutex<Vec<(String, String)>>,
-    answers_keys: &std::sync::atomic::AtomicBool,
+    answers_keys: &std::sync::atomic::AtomicU64,
     outbox: &Outbox,
 ) -> Answer {
     if call.interface == DEC && call.member == "NotifyListenersSync" {
@@ -286,7 +297,9 @@ fn answer_registry(
             return Answer::Error("org.freedesktop.DBus.Error.InvalidArgs".to_owned());
         }
         // Not consumed: the app keeps the key.
-        return if answers_keys.load(std::sync::atomic::Ordering::Relaxed) {
+        let after = answers_keys.load(std::sync::atomic::Ordering::Relaxed);
+        return if after != NEVER {
+            std::thread::sleep(std::time::Duration::from_millis(after));
             let mut w = Writer::new();
             w.boolean(false);
             Answer::Return("b".to_owned(), w.take_body().unwrap_or_default())
@@ -296,6 +309,9 @@ fn answer_registry(
     }
     registry(call, listeners, outbox)
 }
+
+/// A registry's key answer delay meaning it never answers.
+const NEVER: u64 = u64::MAX;
 
 /// The registry stand-in's answers.
 fn registry(call: &Call, listeners: &Mutex<Vec<(String, String)>>, outbox: &Outbox) -> Answer {
