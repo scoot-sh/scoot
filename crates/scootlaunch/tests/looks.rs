@@ -75,6 +75,32 @@ fn fixture(root: &Path, record: Option<(&str, Option<&str>)>, fail: &str) -> Fix
     }
 }
 
+/// The `sleep` the holding stubs wait with, by full path. The fixture's
+/// PATH is the stub directory and the FHS ones, and NixOS has no `sleep`
+/// in either: a bare `sleep` there fails at once and the stub's wait loop
+/// runs out in milliseconds instead of holding. Taken from this test's own
+/// PATH; finding none is a failure, never a stub that stops waiting.
+fn sleep_bin() -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("sleep"))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| {
+            panic!("no `sleep` on the test's PATH ({path:?}): the holding stubs cannot wait")
+        })
+}
+
+/// One step of a holding stub's wait: a tenth of a second, through
+/// [`sleep_bin`]. A `sleep` that fails ends the stub with status 97 and
+/// says so on stderr, rather than letting the loop spin through its cap.
+fn nap() -> String {
+    let sleep = sleep_bin();
+    format!(
+        "'{0}' 0.1 || {{ echo \"stub: '{0}' failed\" >&2; exit 97; }}",
+        sleep.display()
+    )
+}
+
 fn env(f: &Fixture) -> Vec<(String, String)> {
     vec![
         ("SCOOT_LOOKS_DIR".into(), f.looks.display().to_string()),
@@ -435,8 +461,9 @@ fn slow_sampler(f: &Fixture, refuse: bool) -> PathBuf {
     scoot_rt::test_support::write_executable(
         f.bin.join("scootbg"),
         format!(
-            "#!/bin/sh\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 200 ]; do i=$((i + 1)); sleep 0.1; done\n{tail}\n",
-            release.display()
+            "#!/bin/sh\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 200 ]; do i=$((i + 1)); {nap}; done\n{tail}\n",
+            release.display(),
+            nap = nap(),
         ),
     )
     .unwrap();
@@ -538,10 +565,11 @@ fn holding_apply(f: &Fixture, look: &str) -> (PathBuf, PathBuf) {
     scoot_rt::test_support::write_executable(
         f.bin.join("scoot"),
         format!(
-            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \" $* \" in *\" {look} \"*)\n: > '{held}'\ni=0\nwhile [ ! -e '{release}' ] && [ $i -lt 200 ]; do i=$((i + 1)); sleep 0.1; done\necho \"done $3\" >> '{log}' ;;\nesac\nexit 0\n",
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \" $* \" in *\" {look} \"*)\n: > '{held}'\ni=0\nwhile [ ! -e '{release}' ] && [ $i -lt 200 ]; do i=$((i + 1)); {nap}; done\necho \"done $3\" >> '{log}' ;;\nesac\nexit 0\n",
             log = f.log.display(),
             held = held.display(),
             release = release.display(),
+            nap = nap(),
         ),
     )
     .unwrap();

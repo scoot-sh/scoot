@@ -77,8 +77,8 @@ fn wait_mapped(panel: &mut Panel) {
 
 /// The time on a `WAYLAND_DEBUG` line, in microseconds. wayland-rs stamps
 /// each line `[ms.µs]` from the wall clock's microseconds cut to 32 bits,
-/// so the stamps wrap every 71 minutes: only a wrapping difference between
-/// two lines of one log means anything.
+/// so the stamps wrap every 71 minutes: only a wrapping difference from
+/// another stamp cut the same way means anything.
 fn stamp(line: &str) -> Option<u32> {
     let inner = line.strip_prefix('[')?.split(']').next()?;
     let (ms, us) = inner.trim().split_once('.')?;
@@ -424,28 +424,28 @@ fn typing_works_from_the_first_frame_of_the_entrance() {
     let launched = wait_marker(&markers[1]);
     assert!(launched.contains("beta.sh"), "{launched}");
     panel.wait_exit();
-    // Timed on the panel's own clock, from its first frame (the commit
-    // that maps it, where the entrance starts) to the launch (the fade
-    // releases the keyboard right after the spawn returns), so neither the
-    // panel's start-up nor this test's polling counts. A pick held until
-    // the entrance ends lands a full second after that frame.
+    // Timed from the panel's first configure (before its first paint, so
+    // a slow first frame cannot hide a held launch) to the launch itself:
+    // the stub's marker is written by the spawned app. Both are wall-clock
+    // stamps cut to 32 bits of microseconds, the debug log's own clock, so
+    // neither the panel's start-up nor this test's polling counts. A pick
+    // held until the entrance ends lands a full second after the configure.
     let log = panel.stderr();
-    let first_frame = log
+    let configured = log
         .lines()
-        .filter(|line| line.contains("-> wl_surface@") && line.contains(".commit("))
-        .nth(1)
+        .find(|line| line.contains("<- zwlr_layer_surface_v1@") && line.contains(".configure,"))
         .and_then(stamp)
-        .expect("the first frame's commit is logged");
-    let launch = log
-        .lines()
-        .find(|line| {
-            line.contains("-> zwlr_layer_surface_v1@")
-                && line.contains(".set_keyboard_interactivity(0)")
-        })
-        .and_then(stamp)
-        .expect("the launch's fade released the keyboard");
-    let into = Duration::from_micros(u64::from(launch.wrapping_sub(first_frame)));
-    eprintln!("typed and launched {into:?} into the entrance");
+        .expect("the panel's first configure is logged");
+    let written = fs::metadata(&markers[1])
+        .and_then(|meta| meta.modified())
+        .expect("the launch marker's mtime");
+    let since_epoch = written
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a marker written after 1970");
+    // Cut to 32 bits as the debug log cuts its stamps.
+    let launch = since_epoch.as_micros() as u32;
+    let into = Duration::from_micros(u64::from(launch.wrapping_sub(configured)));
+    eprintln!("typed and launched {into:?} after the first configure");
     assert!(
         into < Duration::from_millis(900),
         "the pick did not wait for the entrance: {into:?}"
