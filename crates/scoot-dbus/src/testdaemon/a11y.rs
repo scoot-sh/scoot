@@ -48,10 +48,20 @@ impl Stack {
     /// [`Stack::restart_registry`] starts one that answers.
     pub fn start_silent(daemon: &Daemon) -> Self {
         let mut stack = Self::start(daemon);
-        stack.registry = Service::start(&stack.path, "sh.scoot.test.RegistryGoing", |_| {
-            Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned())
-        });
+        // The answering registry is dropped (its name with it) when this
+        // stand-in, under a name of its own, takes its place; only then
+        // can the silent one ask for the registry's name.
+        stack.registry = placeholder(&stack.path);
         stack.registry = Service::start(&stack.path, REGISTRY, |_| Answer::Silent);
+        stack
+    }
+
+    /// As [`Stack::start`], with no registry yet: on a bus that starts
+    /// one when it is first called ([`Daemon::spawn_activating`]),
+    /// [`Stack::restart_registry`] is the registry that start brings.
+    pub fn start_without_registry(daemon: &Daemon) -> Self {
+        let mut stack = Self::start(daemon);
+        stack.registry = placeholder(&stack.path);
         stack
     }
 
@@ -79,9 +89,7 @@ impl Stack {
     /// embedded in it until one asks again.
     pub fn restart_registry(&mut self) {
         // Gone first, its name with it, before the new one asks for it.
-        self.registry = Service::start(&self.path, "sh.scoot.test.RegistryGoing", |_| {
-            Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned())
-        });
+        self.registry = placeholder(&self.path);
         if let Ok(mut listeners) = self.listeners.lock() {
             listeners.clear();
         }
@@ -147,6 +155,17 @@ impl Stack {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+/// A service under a name no one calls, put where the registry was so
+/// the registry's own stand-in is dropped and its name let go.
+fn placeholder(path: &Path) -> Service {
+    // A name each time: the one it replaces may be a placeholder too.
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Service::start(path, &format!("sh.scoot.test.RegistryGoing{n}"), |_| {
+        Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned())
+    })
 }
 
 /// The registry stand-in on the bus at `path`, keeping `listeners`.

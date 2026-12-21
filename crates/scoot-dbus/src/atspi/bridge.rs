@@ -114,8 +114,11 @@ struct Served {
     /// The registry has answered: the desktop, our parent.
     embedded: Option<(String, String)>,
     /// How many times the registry was joined on this connection before
-    /// the join under way: each time its name gets a new owner, once more.
+    /// the join under way: once more each time an owner of its name
+    /// leaves.
     joins: u64,
+    /// The registry left, and no new one has been joined since.
+    lost: bool,
 }
 
 impl Session for Served {
@@ -161,6 +164,7 @@ impl Served {
             conn,
             embedded: None,
             joins: 0,
+            lost: false,
         };
         served.ask_listeners();
         served.embed();
@@ -699,14 +703,23 @@ impl Serve<'_> {
                 && member == "NameOwnerChanged" =>
             {
                 let mut reader = Reader::le(&body);
-                let (Ok(name), Ok(_), Ok(owner)) = (reader.str(), reader.str(), reader.str())
+                let (Ok(name), Ok(old), Ok(owner)) = (reader.str(), reader.str(), reader.str())
                 else {
                     return;
                 };
                 if name != REGISTRY {
                     return;
                 }
-                self.rejoin(served, !owner.is_empty());
+                if !old.is_empty() {
+                    // The registry that had the name is gone.
+                    self.rejoin(served, !owner.is_empty());
+                } else if !owner.is_empty() && served.lost {
+                    // A registry after the last one left: joined.
+                    self.rejoin(served, true);
+                }
+                // Else a registry that had no owner before and none left:
+                // the one the bus started for our first calls, which it
+                // hands them to. Joining again would register the app twice.
             }
             Event::Signal {
                 path,
@@ -780,12 +793,12 @@ impl Serve<'_> {
         }
     }
 
-    /// The registry's name changed owner (it left, or a new one came):
+    /// The registry that had the name left, or one came after it did:
     /// the one that took us in is gone, and with it whoever listened
-    /// through it, and every answer still owed under its join. Calls held for it
-    /// are answered now from the table as it was; when a new registry
-    /// owns the name (`back`), it is joined as the first was, and the
-    /// table is told whole to the first to listen through it.
+    /// through it and every answer still owed under its join. Calls held
+    /// for it are answered now from the table as it was; when a new
+    /// registry owns the name (`back`), it is joined as the first was,
+    /// and the table is told whole to the first to listen through it.
     fn rejoin(&mut self, served: &mut Served, back: bool) {
         let before = self.heard();
         self.listeners.clear();
@@ -802,11 +815,15 @@ impl Serve<'_> {
             );
         }
         self.listened(before);
-        // A new join on every change of owner, the old one leaving
-        // included: the bus answers the calls the old registry never did
-        // (`NoReply`) once it is gone, under the old join's tokens, and
-        // those must not turn the bridge off.
-        served.joins += 1;
+        // A new join each time an owner leaves: the bus answers the
+        // calls the old registry never did (`NoReply`) once it is gone,
+        // under the old join's tokens, and those must not turn the bridge
+        // off. A leaving and the next arrival may come as one signal or
+        // two; the join goes up once.
+        if !served.lost {
+            served.joins += 1;
+        }
+        served.lost = !back;
         if back {
             served.ask_listeners();
             served.embed();

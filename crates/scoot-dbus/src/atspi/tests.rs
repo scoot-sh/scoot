@@ -961,6 +961,36 @@ fn listeners_past_the_count_in_the_registry_s_list_keep_the_table_kept_until_non
 }
 
 #[test]
+fn a_registry_the_bus_starts_for_the_first_call_is_joined_once() {
+    let dir = tempfile_dir();
+    let started = dir.join("started");
+    // The bus starts "the registry" (a note, then a wait) on the first
+    // call to its name and holds the calls until the test's stand-in
+    // owns it, as a session bus does at-spi2-registryd.
+    let script = format!("echo > {}; exec sleep 20", started.display());
+    let Some(daemon) = Daemon::spawn_activating(crate::testdaemon::a11y::REGISTRY, &script) else {
+        return;
+    };
+    let mut stack = Stack::start_without_registry(&daemon);
+    let running = Running::start(bridge_on(&daemon));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !started.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "the bus never started the registry"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    stack.restart_registry();
+    stack.wait_embedded();
+    let mut client = Client::connect(&daemon.path());
+    client.wait_for("the table told whole", told_whole);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(stack.embedded().len(), 1, "registered more than once");
+    assert!(running.with(|b| !b.is_off()));
+}
+
+#[test]
 fn a_session_bus_that_never_answers_holds_up_no_turn() {
     let dir = tempfile_dir();
     let path = dir.join("bus");

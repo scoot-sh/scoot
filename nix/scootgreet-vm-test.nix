@@ -118,13 +118,19 @@ let
         }
 
 
-    def app():
+    def apps():
         desktop = Atspi.get_desktop(0)
+        found = []
         for i in range(desktop.get_child_count()):
             child = desktop.get_child_at_index(i)
             if child is not None and child.get_name() == "scootgreet":
-                return child
-        return None
+                found.append(child)
+        return found
+
+
+    def app():
+        found = apps()
+        return found[0] if found else None
 
 
     def walk(acc, depth, out):
@@ -159,7 +165,10 @@ let
         Atspi.event_main()
 
 
-    if sys.argv[1] == "walk":
+    if sys.argv[1] == "count":
+        # How many times the desktop lists the screen: once.
+        print(len(apps()))
+    elif sys.argv[1] == "walk":
         found = app()
         if found is None:
             print("null")
@@ -485,6 +494,10 @@ pkgs.testers.runNixOSTest {
         field = [node for node in tree if node["role"] == "entry"]
         assert field and field[0]["name"] == "Username" and field[0]["focused"], tree
         assert not any(node["text"] for node in tree), "a node offers its text"
+        # Registered once: the bus started the registry for the screen's
+        # first call, and that start is not a restart to join again.
+        listed = reader.succeed(f"{client} count").strip()
+        assert listed == "1", f"the desktop lists the screen {listed} times"
 
     with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
         reader.succeed(f"{client} listen /tmp/heard.jsonl > /tmp/listen.log 2>&1 &")
