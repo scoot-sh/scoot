@@ -382,6 +382,38 @@ pub fn card(png: &[u8]) -> Vec<u8> {
     pixels.split_off(info.height as usize * 13 / 20 * info.line_size)
 }
 
+/// The smallest box, (left, top, right, bottom) exclusive, holding every
+/// pixel where two screenshots differ; `None` when they are alike. A
+/// failure that names it says what changed: the clock's digits, or more.
+pub fn where_they_differ(a: &[u8], b: &[u8]) -> Option<(u32, u32, u32, u32)> {
+    let pixels = |png: &[u8]| {
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let mut reader = decoder.read_info().expect("a screenshot");
+        let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
+        let info = reader.next_frame(&mut pixels).expect("its pixels");
+        (info.width, info.height, info.line_size, pixels)
+    };
+    let (width, height, line, a) = pixels(a);
+    let (other_width, other_height, _, b) = pixels(b);
+    if (width, height) != (other_width, other_height) {
+        return Some((0, 0, width.max(other_width), height.max(other_height)));
+    }
+    let bpp = line / width.max(1) as usize;
+    let mut found: Option<(u32, u32, u32, u32)> = None;
+    for y in 0..height {
+        let row = y as usize * line;
+        for x in 0..width {
+            let at = row + x as usize * bpp;
+            if a[at..at + bpp] != b[at..at + bpp] {
+                found = Some(found.map_or((x, y, x + 1, y + 1), |(l, t, r, bottom)| {
+                    (l.min(x), t.min(y), r.max(x + 1), bottom.max(y + 1))
+                }));
+            }
+        }
+    }
+    found
+}
+
 /// The login screen as it ships, alone under a headless cage; `None` (said
 /// on stderr) without cage, unless `SCOOTGREET_REQUIRE_CAGE` is set.
 pub struct Caged {

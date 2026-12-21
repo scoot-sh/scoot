@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use scootui::test_support::{PATIENCE, TYPED_LAYOUTS};
-use support::desk::{Caged, Desk, Greeter, Options, settings};
+use support::desk::{Caged, Desk, Greeter, Options, settings, where_they_differ};
 use support::fake_greetd::{FakeGreetd, Pam};
 use support::virtual_keyboard::{VirtualKeyboard, can_compose};
 
@@ -353,13 +353,24 @@ fn a_setting_that_was_not_used_is_named_on_the_screen() {
     let (Some(fine), Some(wrong)) = (start("fine", ""), start("wrong", "text-scale = 9")) else {
         return;
     };
-    let differ = |a: &Desk, b: &Desk| (0..3).all(|_| a.settled(1) != b.settled(1));
-    assert!(differ(&fine, &wrong), "nothing says so");
+    // Where each of three pairs of pictures differs, or None once a pair
+    // is alike. The clock may pass a minute between two pictures, but not
+    // three times.
+    let differ = |a: &Desk, b: &Desk| {
+        let mut boxes = Vec::new();
+        for _ in 0..3 {
+            boxes.push(where_they_differ(&a.settled(1), &b.settled(1))?);
+        }
+        Some(boxes)
+    };
+    assert!(differ(&fine, &wrong).is_some(), "nothing says so");
     drop(wrong);
     let Some(same) = start("same", "") else {
         return;
     };
-    assert!(!differ(&fine, &same), "two pictures of one screen differ");
+    if let Some(boxes) = differ(&fine, &same) {
+        panic!("two pictures of one screen differ, in (left, top, right, bottom) {boxes:?}");
+    }
 }
 
 #[test]

@@ -385,8 +385,9 @@ fn drive(
         }
         let now = Instant::now();
         let ready_due = app.check_ready(now);
-        let (now_s, _) = wall_now();
-        clock_timer.arm(clock::next_minute(now_s));
+        // The end of the minute shown, not the next one now: a minute that
+        // turned since the text was written is redrawn at once.
+        clock_timer.arm(app.ui.clock.ends());
         let deadline = [
             app.policy.next_deadline(now),
             app.idle_clear_deadline(),
