@@ -1313,6 +1313,86 @@ fn a_dialog_of_a_window_above_the_shown_maximized_one_shows() {
     assert!(!placement(&world, 1).visible, "the strip shows through");
 }
 
+/// A focused covering parent with a floating dialog of its own: the parent
+/// is window 7 floating or window 1 tiled, fullscreen or maximized as asked,
+/// and the dialog 8 fullscreen or maximized. Focus ends on the parent.
+fn covering_parent_with_dialog(
+    floating_parent: bool,
+    parent_fullscreen: bool,
+    dialog_fullscreen: bool,
+) -> (World, u64) {
+    let mut world = strip_of(1, 1);
+    let parent = if floating_parent { 7 } else { 1 };
+    if floating_parent {
+        open(&mut world, 7);
+        float_on_map(&mut world, 7);
+        draw(&mut world, 7, 300, 200);
+    }
+    if parent_fullscreen {
+        world.handle_event(Event::FullscreenRequested {
+            id: WindowId(parent),
+            fullscreen: true,
+        });
+    } else {
+        world.handle_event(Event::MaximizeRequested {
+            id: WindowId(parent),
+            maximized: true,
+        });
+    }
+    open_with(&mut world, 8, with_parent(parent));
+    float_on_map(&mut world, 8);
+    draw(&mut world, 8, 200, 100);
+    if dialog_fullscreen {
+        world.handle_event(Event::FullscreenRequested {
+            id: WindowId(8),
+            fullscreen: true,
+        });
+    } else {
+        world.handle_event(Event::MaximizeRequested {
+            id: WindowId(8),
+            maximized: true,
+        });
+    }
+    world.handle_action(Action::FocusWindowId(WindowId(parent)));
+    assert_eq!(focused(&world), Some(parent));
+    (world, parent)
+}
+
+/// The dialog-above-parent rule while the parent covers: the dialog shows
+/// instead of waiting for focus (a modal dialog hidden under the app it
+/// blocks looks like a hang). A fullscreen one covers its parent, which
+/// hides; a maximized one leaves it drawn underneath.
+fn assert_the_dialog_covers(floating_parent: bool, parent_fullscreen: bool) {
+    for dialog_fullscreen in [true, false] {
+        let (world, parent) =
+            covering_parent_with_dialog(floating_parent, parent_fullscreen, dialog_fullscreen);
+        let case = format!("dialog fullscreen={dialog_fullscreen}");
+        let dialog = placement(&world, 8);
+        assert!(dialog.visible, "{case}: the dialog waits for focus");
+        assert_eq!(dialog.fullscreen, dialog_fullscreen, "{case}");
+        assert_eq!(
+            placement(&world, parent).visible,
+            !dialog_fullscreen,
+            "{case}: a fullscreen dialog covers its parent, a maximized one does not"
+        );
+    }
+}
+
+#[test]
+fn a_fullscreen_or_maximized_dialog_covers_its_focused_floating_fullscreen_parent() {
+    assert_the_dialog_covers(true, true);
+}
+
+#[test]
+fn a_fullscreen_or_maximized_dialog_covers_its_focused_floating_maximized_parent() {
+    assert_the_dialog_covers(true, false);
+}
+
+#[test]
+fn a_fullscreen_or_maximized_dialog_covers_its_focused_tiled_fullscreen_parent() {
+    assert_the_dialog_covers(false, true);
+}
+
 #[test]
 fn focus_window_switches_between_exactly_two_floating_windows() {
     let mut world = strip_of(1, 1);

@@ -2,6 +2,8 @@
 //! every step.
 
 use super::*;
+use crate::world::arrange::Arrangement;
+use crate::world::tree::Output;
 use crate::{Action, Edges, EvictedOutput, Horizontal, Size, SizeHints, Vertical};
 
 /// xorshift64*: deterministic and dependency-free.
@@ -776,26 +778,23 @@ fn assert_invariants(world: &World) -> usize {
         let Some(covering) = world.fullscreen_on(output.id) else {
             continue;
         };
+        let covered_by = fullscreen_dialog_covering(world, &arrangement, output, covering);
         for placement in arrangement
             .placements
             .iter()
             .filter(|p| p.output == output.id)
         {
             if placement.id == covering {
-                assert!(placement.visible, "covering {placement:?} is not visible");
+                assert_eq!(
+                    placement.visible,
+                    covered_by.is_none(),
+                    "covering {placement:?}, its fullscreen dialog {covered_by:?}"
+                );
                 assert_eq!(placement.rect, output.area, "covering {placement:?}");
-            } else if placement.floating
-                && !placement.fullscreen
-                && world.descends_from(placement.id, covering)
-            {
-                // Its own dialogs stay up, above it.
-                if placement.visible {
-                    let at = |id| arrangement.placements.iter().position(|p| p.id == id);
-                    assert!(
-                        at(placement.id) > at(covering),
-                        "{placement:?} under its parent"
-                    );
-                }
+            } else if placement.floating && world.descends_from(placement.id, covering) {
+                // Its own dialogs stay up, above it and above the fullscreen
+                // dialog that covers it, if one does.
+                assert_dialog_drawn_above(&arrangement, placement, covering, covered_by);
             } else {
                 assert!(
                     !placement.visible,
@@ -854,30 +853,29 @@ fn assert_invariants(world: &World) -> usize {
         // reported usable area can be empty).
         let frame = Rect::new(usable.x, usable.y, usable.w.max(1), usable.h.max(1));
         let covering_floats = world.is_floating(covering);
+        let covered_by = covering_floats
+            .then(|| fullscreen_dialog_covering(world, &arrangement, output, covering))
+            .flatten();
         for placement in arrangement
             .placements
             .iter()
             .filter(|p| p.output == output.id)
         {
             if placement.id == covering {
-                assert!(placement.visible, "covering {placement:?} is not visible");
+                assert_eq!(
+                    placement.visible,
+                    covered_by.is_none(),
+                    "covering {placement:?}, its fullscreen dialog {covered_by:?}"
+                );
                 assert_eq!(placement.rect, frame, "covering {placement:?}");
             } else if covering_floats
                 && placement.floating
-                && !placement.fullscreen
                 && world.descends_from(placement.id, covering)
             {
                 // Its own dialogs stay up, above it -- maximized ones too:
-                // they fill only the usable area, above their parent. (A
-                // fullscreen dialog waits for focus instead, like any
-                // unfocused fullscreen window.)
-                if placement.visible {
-                    let at = |id| arrangement.placements.iter().position(|p| p.id == id);
-                    assert!(
-                        at(placement.id) > at(covering),
-                        "{placement:?} under its parent"
-                    );
-                }
+                // they fill only the usable area, above their parent -- and
+                // above the fullscreen dialog that covers it, if one does.
+                assert_dialog_drawn_above(&arrangement, placement, covering, covered_by);
             } else if covering_floats || !placement.floating {
                 assert!(
                     !placement.visible,
@@ -887,6 +885,66 @@ fn assert_invariants(world: &World) -> usize {
         }
     }
     strip_entries_checked
+}
+
+/// The fullscreen dialog of `covering` (the output's focused window, while
+/// it covers) that covers it in turn: the lowest drawn visible one. And it
+/// is there exactly when the active workspace holds a fullscreen dialog of
+/// `covering`: one never waits for focus.
+fn fullscreen_dialog_covering(
+    world: &World,
+    arrangement: &Arrangement,
+    output: &Output,
+    covering: WindowId,
+) -> Option<WindowId> {
+    let dialog = |p: &&Placement| {
+        p.output == output.id
+            && p.floating
+            && p.fullscreen
+            && p.id != covering
+            && world.descends_from(p.id, covering)
+    };
+    let shown = arrangement
+        .placements
+        .iter()
+        .filter(dialog)
+        .find(|p| p.visible)
+        .map(|p| p.id);
+    let waiting = arrangement
+        .placements
+        .iter()
+        .filter(dialog)
+        .any(|p| output.active_workspace().floating.contains(&p.id));
+    assert_eq!(
+        shown.is_some(),
+        waiting,
+        "a fullscreen dialog of {covering:?} waits for focus"
+    );
+    shown
+}
+
+/// A visible dialog of `covering` is drawn above it, and above the
+/// fullscreen dialog covering it, if one does.
+fn assert_dialog_drawn_above(
+    arrangement: &Arrangement,
+    placement: &Placement,
+    covering: WindowId,
+    covered_by: Option<WindowId>,
+) {
+    if !placement.visible {
+        return;
+    }
+    let at = |id| arrangement.placements.iter().position(|p| p.id == id);
+    assert!(
+        at(placement.id) > at(covering),
+        "{placement:?} under its parent"
+    );
+    if let Some(dialog) = covered_by {
+        assert!(
+            at(placement.id) >= at(dialog),
+            "{placement:?} shows under the fullscreen dialog {dialog:?} covering its parent"
+        );
+    }
 }
 
 #[test]

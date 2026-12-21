@@ -118,17 +118,30 @@ impl World {
             .then(|| ws.focused_window())
             .flatten()
             .filter(|id| self.is_maximized(*id));
-        // A floating fullscreen window still shows full size while a floating
-        // window above it (typically its dialog) has focus, like a fullscreen
-        // column under a focused floating window. The topmost one hides the strip
-        // and the floating windows below it.
-        let shown_fullscreen = (active && covering.is_none() && ws.floating_has_focus())
-            .then(|| ws.floating.iter().rposition(|id| self.is_fullscreen(*id)))
-            .flatten();
+        // The focused window when it covers the floating layer: fullscreen, or a
+        // floating maximized one.
+        let cover_window = covering.or(max_covering.filter(|id| self.is_floating(*id)));
+        let under_floating_focus = active && cover_window.is_none() && ws.floating_has_focus();
+        let shown_fullscreen = match cover_window {
+            // A fullscreen dialog of the covering window covers it in turn, as one
+            // of a floating window does under the floating focus: the topmost one
+            // shows and hides what is drawn below it, its parent included. A modal
+            // dialog hidden under the app it blocks would look like a hang.
+            Some(cover) => ws.floating.iter().rposition(|id| {
+                *id != cover && self.is_fullscreen(*id) && self.descends_from(*id, cover)
+            }),
+            // A floating fullscreen window still shows full size while a floating
+            // window above it (typically its dialog) has focus, like a fullscreen
+            // column under a focused floating window. The topmost one hides the
+            // strip and the floating windows below it.
+            None => under_floating_focus
+                .then(|| ws.floating.iter().rposition(|id| self.is_fullscreen(*id)))
+                .flatten(),
+        };
         // The maximized twin of `shown_fullscreen`: full usable size under the
         // focused floating window, hiding the strip and the floating windows below
         // it except its own dialogs.
-        let shown_maximized = (active && covering.is_none() && ws.floating_has_focus())
+        let shown_maximized = under_floating_focus
             .then(|| {
                 ws.floating
                     .iter()

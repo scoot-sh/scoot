@@ -205,6 +205,8 @@ that output:
   the output is uncovered;
 - the **`overlay` layer stays above it**, so notifications and OSDs there
   still show and take input;
+- its own **floating dialogs stay above it**. A fullscreen one covers it in
+  turn, hiding it and everything drawn below the dialog;
 - a **lock screen** covers everything.
 
 Other outputs are untouched.
@@ -232,15 +234,16 @@ behalf (a taskbar, the bind, IPC) are refused like every other action.
 
 **Floating windows** can go fullscreen too; leaving puts the window back
 where it floated. While it has focus it covers the output and hides the
-other floating windows, except its own dialogs, which stay above it (a
-fullscreen dialog waits until it has focus). While another floating window
+other floating windows, except its own dialogs, which stay above it; a
+fullscreen dialog covers it in turn. While another floating window
 on its workspace has focus (its dialog, or any other), the topmost floating
 fullscreen window there stays in place, full size: the strip and the
 floating windows drawn below it are hidden, and every one drawn above it
-shows, fullscreen and maximized ones included, and the focused one too. A floating maximized window stacked above it takes its
-place, and it hides with the rest (see [Maximized](#maximized)). A window's
-dialogs always draw above it, so a fullscreen dialog covers its focused
-parent. While the strip has focus, a floating fullscreen window is hidden.
+shows, fullscreen and maximized ones included, and the focused one too. A
+floating maximized window stacked above it takes its place, and it hides
+with the rest (see [Maximized](#maximized)). A window's dialogs always draw
+above it, so a fullscreen dialog covers its focused parent. While the strip
+has focus, a floating fullscreen window is hidden.
 
 ## Maximized
 
@@ -261,8 +264,8 @@ the `top` layer stays drawn and clickable above it.
   focused window is maximized.
 - **Floating windows** can be maximized too, over the usable area. While
   one has focus it hides the strip and the other floating windows,
-  fullscreen ones included, except its own dialogs, which stay above it (a
-  fullscreen dialog waits until it has focus). While another floating
+  fullscreen ones included, except its own dialogs, which stay above it; a
+  fullscreen dialog covers it in turn. While another floating
   window on its workspace has focus, the topmost floating maximized window
   there stays in place at the usable size, as a floating fullscreen window
   does: the strip and the floating windows drawn below it are hidden, and

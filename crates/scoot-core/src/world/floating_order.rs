@@ -131,10 +131,14 @@ impl World {
         // is the covering window's dialog, `above_shown` whether it is drawn
         // above the shown fullscreen or maximized window.
         let shown = |id: WindowId, index: usize, dialog: bool, above_shown: bool| match cover {
-            // A fullscreen dialog would cover its parent; it waits for focus
-            // like any unfocused fullscreen window. A maximized dialog
-            // shows: it fills only the usable area, above its parent.
-            Some(covering) => id == covering || (dialog && !self.is_fullscreen(id)),
+            // The covering window's dialogs show above it. A fullscreen one
+            // (`shown_fullscreen`, then) covers it: it and the dialogs drawn
+            // above it show, and nothing below, the covering window included.
+            // A maximized one fills only the usable area, above its parent.
+            Some(covering) => match shown_fullscreen {
+                Some(shown) => index == shown || (dialog && above_shown),
+                None => id == covering || dialog,
+            },
             // Under the floating focus, the shown fullscreen or maximized
             // window and everything drawn above it show, fullscreen and
             // maximized windows included: a dialog lifted above it (its own,
