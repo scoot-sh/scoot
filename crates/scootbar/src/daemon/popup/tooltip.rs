@@ -51,6 +51,7 @@ use super::{Flavor, Popups, anchor_span, draw_open};
 use crate::daemon::wayland::State;
 use crate::density::Scale;
 use crate::popup::{Key, Step};
+use crate::print::warn;
 use crate::render;
 
 impl State {
@@ -103,8 +104,9 @@ impl State {
             Step::Hide => self.popup.close_tip(),
             Step::Show(key) => {
                 let member = hovered.filter(|(hovered, _)| *hovered == key).map(|h| h.1);
-                // Not a user's request: a failure is a tooltip that does not
-                // show, said nowhere (it would be a line per hover).
+                // A failure is a tooltip that does not show: `open_tooltip`
+                // says why (at most once per hover, throttled), and the
+                // hover stays dismissed until the pointer leaves.
                 if !member.is_some_and(|member| self.open_tooltip(qh, key, member)) {
                     self.popup.hover.dismiss(None);
                 }
@@ -155,7 +157,26 @@ impl State {
                 self.popup.tip = Some(tip);
                 true
             }
-            Err(_) => false,
+            // Said, never silent: every caller then dismisses the hover, so
+            // the user sees nothing until the pointer leaves, and this line
+            // is the only trace. Once per hover (the dismissal stops further
+            // tries) and under the bar's one-a-second failure throttle. Not
+            // retried on the next motion: each reason `build_popup` gives is
+            // the bar's state (no `xdg_wm_base`, the output or the bar gone
+            // or not yet configured, the module off the bar, no font,
+            // nothing printable in the tooltip, too large a buffer), not a
+            // passing condition, so a retry would meet it again.
+            Err(why) => {
+                if let Some(held) = self.warned.allow(Instant::now()) {
+                    let more = if held > 0 {
+                        format!(" ({held} more since)")
+                    } else {
+                        String::new()
+                    };
+                    warn(format_args!("scootbar: tooltip: not shown: {why}{more}"));
+                }
+                false
+            }
         }
     }
 
