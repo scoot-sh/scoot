@@ -230,7 +230,7 @@ where their toolkit watches:
 | `~/.config/btop/btop.conf` + `themes/<look>.theme` | the example's own files | btop on restart |
 | `~/.local/share/fcitx5/themes/scoot-look/theme.conf` (needs `inputMethod.enable`) | a classic-UI theme generated from the look's palette (accent selection, background surfaces) | fcitx5 on restart (the unit restarts into a new theme) |
 | `~/.config/fcitx5/conf/classicui.conf` (needs `inputMethod.enable`) | `Theme=scoot-look` (plus `DarkTheme=scoot-look` for the portal dark path) | fcitx5 on restart |
-| ReGreet (NixOS, needs `greeter.enable`) | the session wallpaper behind the login card, the dark setting, the look's CSS and proportional sans | next login |
+| scootgreet (NixOS, needs `greeter.enable`) | the session wallpaper behind the login card, the look's colors, radius and proportional sans | next login |
 
 A home-manager module that writes one of these paths owns it: `gtk.enable`
 owns the `settings.ini` files (and `gtk.css` with its `extraCss` or
@@ -262,20 +262,11 @@ switch.
 
 Generated from the look's palette, where the format is mechanical:
 `settings.ini`, `gtk.css`, `qt6ct.conf` and its color scheme, the
-fontconfig snippet, the ReGreet dark setting, the cursor and font names.
+fontconfig snippet, the login screen's `greet.toml`, the cursor and font names.
 Installed as the example's own file, where the palette is placed by hand:
 `foot.ini`, `starship.toml`, the Helix config and theme, the Neovim
-colorscheme, the btop config and theme, and `regreet.css`. A terminal
+colorscheme, and the btop config and theme. A terminal
 palette is sixteen hand-placed hues, not six bar roles projected wider.
-
-Writing your own `regreet.css`? Scope card rules to `frame.background`
-(and `frame.background > border` for the inner border), never bare
-`frame`, as the shipped sheets do.
-
-> **Symptom:** an empty rounded card above Reboot/Power Off on the login screen.
->
-> The greeter CSS styles bare `frame`, which also matches ReGreet's
-> empty notification bar. Scope the card rules to `frame.background`.
 
 The app accent is the bar's own accent, and the app surfaces are the bar's
 background and foreground, so app text contrast equals bar text contrast.

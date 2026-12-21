@@ -5,9 +5,8 @@
 # beside it in `/etc/scoot/look/greet.toml`, and `/var/lib/scootgreet`
 # holds what it remembers and the fallback log.
 #
-# Opt-in twice over: nothing here runs unless `enable` is set, and the
-# scoot profile sets it only for `programs.scoot.greeter.daemon =
-# "scootgreet"` (ReGreet stays its default). The scripts come from the
+# Nothing here runs unless `enable` is set, which the scoot profile's
+# `programs.scoot.greeter.enable` does. The scripts come from the
 # crate's templates through ../lib/scootgreet-scripts.nix.
 # See site/src/content/docs/scootgreet/screen.md#on-nixos.
 {
@@ -300,8 +299,7 @@ in
         message = ''
           programs.scootgreet.enable conflicts with ReGreet
           (services.displayManager.regreet.enable): greetd runs one
-          greeter. Turn one of them off; with the scoot profile, pick one
-          with programs.scoot.greeter.daemon.
+          greeter. Turn ReGreet off: scoot's login screen is scootgreet.
         '';
       }
     ];

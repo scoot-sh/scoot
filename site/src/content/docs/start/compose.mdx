@@ -21,7 +21,7 @@ takes one config file and a few packages.
 | App launcher | scootlaunch (`install.sh --launch`), or fuzzel | ✓ live |
 | Notifications | scootnotify (`install.sh --notify`), or mako | ✓ live |
 | Idle and lock | scootlock (scoot's `[lock] command`), or swaylock; swayidle | ✓ live |
-| Login screen | ReGreet on NixOS; your current login screen elsewhere | [scootgreet's login screen](../../scootgreet/screen/) |
+| Login screen | scootgreet on NixOS; your current login screen elsewhere | [scootgreet's login screen](../../scootgreet/screen/) |
 | Clipboard history | cliphist and wl-clipboard | — |
 | Screenshots and screen sharing | grim, slurp and xdg-desktop-portal-wlr | — |
 
@@ -56,7 +56,7 @@ You get every row of the table above, themed to the look. The login
 screen is the one exception (see below). The looks are `afterglow` (the
 default) and `linen`. You can [see them here](../../scoot/theming/).
 
-To replace your login screen with ReGreet, add one more line. Do this
+To replace your login screen with scootgreet, add one more line. Do this
 only after the desktop works:
 
 ```nix title="configuration.nix"

@@ -14,8 +14,8 @@ the login manager. It has two ways to log in:
   stdin or a file descriptor.
 
 On NixOS, a module runs the login screen: see
-[On NixOS](./screen.md#on-nixos). The scoot desktop still uses ReGreet
-unless you pick scootgreet; see [its login screen](../desktop/login.md).
+[On NixOS](./screen.md#on-nixos). The scoot desktop's greeter is
+scootgreet; see [its login screen](../desktop/login.md).
 Elsewhere, a scootgreet package you build from the recipes in
 `packaging/` installs it: see [From a package](./screen.md#from-a-package).
 

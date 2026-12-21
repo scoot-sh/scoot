@@ -355,7 +355,7 @@ nothing to roll back to.
 | Launcher panel and notification cards (`launch.toml`, `notify.toml`) | Next open of the panel; live for scootnotify |
 | Running terminals | Keep their palette; new terminals use the look's |
 | Cursor size in already-running apps | Next launch |
-| Login screen (ReGreet CSS, background, dark setting, font) | System build time, never live |
+| Login screen (colors, background, font) | System build time, never live |
 
 A swap never applies unsaved edits to your own config files: those
 wait for your own `scoot msg reload` (or `scootbar msg reload`).

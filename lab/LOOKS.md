@@ -7,7 +7,7 @@ a shipped look, its credited wallpaper photo cropped per output shape
 terminal static leaves (`apps/`, derived from the palette by
 `scripts/look-leaves.py`). The desktop
 around each (`scoot.toml`, `bar.toml`, `foot.ini`, `launch.toml`,
-`notify.toml`, plus the Helix, btop, starship and ReGreet files the Nix
+`notify.toml`, plus the Helix, btop and starship files the Nix
 theme installs) is in `docs/examples/<name>/`. Proposed tokens sit in
 trailing `# lab.*` comments, so each file is still a valid scoot look.
 

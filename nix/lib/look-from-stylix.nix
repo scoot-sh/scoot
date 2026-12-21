@@ -300,7 +300,6 @@ let
               helixTheme = null;
               btopConf = null;
               btopTheme = null;
-              regreetCss = null;
             };
             wallpaper = null;
           }

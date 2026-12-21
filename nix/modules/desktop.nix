@@ -1476,9 +1476,9 @@ in
         type = lib.types.bool;
         default = true;
         description = ''
-          Theme the login screen from the look (backdrop pairing,
-          dark/light GTK setting, the look's CSS and font). Set to
-          `false` to keep ReGreet's own style.
+          Theme the login screen from the look (backdrop pairing, the
+          look's colors, radius and font). Set to `false` to keep
+          scootgreet's own style.
         '';
       };
       targets.terminal.enable = lib.mkOption {

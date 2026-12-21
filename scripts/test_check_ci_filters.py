@@ -168,7 +168,6 @@ CASES = {
     "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "flake.lock": {"lab", "lab_gl"},
-    "docs/examples/afterglow/regreet.css": {"docs_site", "lab", "nix_flake"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
     "docs/examples/afterglow/helix/config.toml": {"lab", "nix_flake"},
     "docs/examples/afterglow/btop/btop.conf": {"lab", "nix_flake"},
@@ -192,7 +191,7 @@ CASES = {
     "nix/scootbar-tests.nix": {"nix_flake"},
     "nix/modules/home.nix": {"nix_flake"},
     "nix/modules/lock-images.sh": {"nix_flake"},
-    "nix/test-looks/greeter-oak/apps/regreet.css": {"nix_flake", "docs_site"},
+    "nix/test-looks/greeter-oak/look.toml": {"nix_flake"},
     "scripts/rust_source.py": set(),
     "scripts/test_rust_source.py": set(),
     "scripts/check-repo-rules": set(),
@@ -1337,7 +1336,6 @@ class NixFlakeOnlyTest(unittest.TestCase):
     # Readers outside nix/ and flake.nix: the output their job needs, or None
     # for code no CI job runs (and the reason that holds is checked below).
     READERS = {
-        "scripts/check-regreet-css-scope.sh": "docs_site",
         "lab/scripts/check-nix-export.sh": None,
         "lab/scripts/check-nix-export.nix": None,
         "lab/tests/nix-export.test.ts": None,
