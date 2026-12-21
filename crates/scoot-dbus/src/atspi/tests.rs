@@ -155,7 +155,7 @@ fn a_node_that_goes_is_removed_at_its_old_index_and_loses_focus() {
 }
 
 #[test]
-fn a_hidden_node_says_its_name_but_not_its_states() {
+fn a_hidden_node_says_its_name_and_its_states_so_a_cache_is_right_when_it_shows() {
     let old = small();
     let mut new = small();
     new.set_name(4, "Reboot");
@@ -164,9 +164,51 @@ fn a_hidden_node_says_its_name_but_not_its_states() {
         role::PUSH_BUTTON,
         1,
         false,
-        state::FOCUSABLE | state::USABLE,
+        state::FOCUSABLE | state::SELECTED,
     );
-    assert_eq!(all(&old, &new), vec![Change::Name(4)]);
+    assert_eq!(
+        all(&old, &new),
+        vec![
+            Change::Name(4),
+            Change::State {
+                id: 4,
+                state: state::SELECTED,
+                name: "selected",
+                on: true
+            }
+        ]
+    );
+    // Shown again with nothing else changed: only the showing is said,
+    // the selection having been said while it was hidden.
+    let mut shown = new.clone();
+    shown.put(
+        4,
+        role::PUSH_BUTTON,
+        1,
+        true,
+        state::FOCUSABLE | state::SELECTED,
+    );
+    assert!(
+        all(&new, &shown).iter().all(|change| !matches!(
+            change,
+            Change::State {
+                state: state::SELECTED,
+                ..
+            }
+        )),
+        "{:?}",
+        all(&new, &shown)
+    );
+    // Focus never reaches a hidden node, so it is never said there.
+    let mut focused = new.clone();
+    focused.put(
+        4,
+        role::PUSH_BUTTON,
+        1,
+        false,
+        state::FOCUSABLE | state::SELECTED | state::FOCUSED,
+    );
+    assert!(all(&new, &focused).is_empty());
 }
 
 #[test]
@@ -528,8 +570,9 @@ fn the_interfaces_said_are_the_ones_answered() {
 }
 
 /// One turn of `bridge`'s descriptors: up to 20 ms of `poll`, then
-/// what was ready. A registration answered is told the small table.
-fn turn(bridge: &mut Bridge) {
+/// what was ready, then `shown` told while someone reads it, as an
+/// app's loop does.
+fn turn(bridge: &mut Bridge, shown: &Tree) {
     let mut ready: Vec<(usize, PollFlags)> = Vec::new();
     {
         let mut fds = Vec::new();
@@ -550,10 +593,11 @@ fn turn(bridge: &mut Bridge) {
         }
     }
     for (source, flags) in ready {
-        if bridge.on_ready(source, flags) {
-            *bridge.tree_mut() = small();
-            bridge.commit();
-        }
+        bridge.on_ready(source, flags);
+    }
+    if bridge.wanted() {
+        bridge.tree_mut().copy_from(shown);
+        bridge.commit();
     }
 }
 
@@ -561,9 +605,10 @@ fn turn(bridge: &mut Bridge) {
 #[track_caller]
 fn drive(bridge: &mut Bridge, what: &str, mut done: impl FnMut(&mut Bridge) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
+    let shown = small();
     while !done(bridge) {
         assert!(Instant::now() < deadline, "never {what}");
-        turn(bridge);
+        turn(bridge, &shown);
     }
 }
 
@@ -583,7 +628,8 @@ fn bridge_on(daemon: &Daemon) -> Bridge {
 /// `bridge` turning on a thread of its own, as an app's loop would, until
 /// dropped: the test's client blocks on its calls meanwhile.
 struct Running {
-    bridge: std::sync::Arc<std::sync::Mutex<Bridge>>,
+    /// The bridge, and the table its app shows.
+    bridge: std::sync::Arc<std::sync::Mutex<(Bridge, Tree)>>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -591,14 +637,17 @@ struct Running {
 impl Running {
     fn start(bridge: Bridge) -> Self {
         use std::sync::atomic::Ordering;
-        let bridge = std::sync::Arc::new(std::sync::Mutex::new(bridge));
+        let bridge = std::sync::Arc::new(std::sync::Mutex::new((bridge, small())));
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let thread = {
             let bridge = std::sync::Arc::clone(&bridge);
             let stop = std::sync::Arc::clone(&stop);
             std::thread::spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
-                    turn(&mut bridge.lock().unwrap());
+                    {
+                        let (bridge, shown) = &mut *bridge.lock().unwrap();
+                        turn(bridge, shown);
+                    }
                     std::thread::sleep(Duration::from_millis(1));
                 }
             })
@@ -611,7 +660,14 @@ impl Running {
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Bridge) -> T) -> T {
-        work(&mut self.bridge.lock().unwrap())
+        work(&mut self.bridge.lock().unwrap().0)
+    }
+
+    /// The bridge and the table shown, together: a change to both is
+    /// one turn's.
+    fn with_shown<T>(&self, work: impl FnOnce(&mut Bridge, &mut Tree) -> T) -> T {
+        let (bridge, shown) = &mut *self.bridge.lock().unwrap();
+        work(bridge, shown)
     }
 
     #[track_caller]
@@ -664,7 +720,7 @@ fn the_bridge_registers_and_a_client_reads_the_table_and_hears_its_changes() {
     );
     assert_eq!(seen[2].parent, "/org/a11y/atspi/accessible/1");
     client.clear();
-    running.with(|bridge| {
+    running.with_shown(|bridge, shown| {
         let mut next = small();
         next.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
         next.put(
@@ -674,10 +730,11 @@ fn the_bridge_registers_and_a_client_reads_the_table_and_hears_its_changes() {
             true,
             state::FOCUSABLE | state::FOCUSED,
         );
-        *bridge.tree_mut() = next;
+        bridge.tree_mut().copy_from(&next);
         bridge.announce(2, "Wrong password", Politeness::Polite);
         bridge.announce(2, "Try again", Politeness::Assertive);
         bridge.commit();
+        *shown = next;
     });
     client.wait_for("focus on Suspend and one announcement", |heard| {
         heard
@@ -708,6 +765,140 @@ fn the_bridge_registers_and_a_client_reads_the_table_and_hears_its_changes() {
         client.states(&app, "/org/a11y/atspi/accessible/3") & state::FOCUSED,
         state::FOCUSED
     );
+}
+
+#[test]
+fn with_no_screen_reader_listening_nothing_is_said_and_a_question_is_answered_from_a_table_built_for_it()
+ {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect_unregistered(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    let app = stack.wait_embedded();
+    client.listen(Duration::from_millis(200));
+    assert!(running.with(|b| !b.wanted()), "kept with no one listening");
+    assert_eq!(
+        running.with(|b| b.said().get(1).map(|n| n.role)),
+        Some(0),
+        "no table was built"
+    );
+    // Asked anyway: answered from the table as shown now.
+    let seen = client.walk(&app);
+    let names: Vec<_> = seen.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["app", "Login", "Password", "Suspend"]);
+    // A change with no one listening is not said.
+    running.with_shown(|_, shown| {
+        shown.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
+        shown.put(
+            3,
+            role::PUSH_BUTTON,
+            1,
+            true,
+            state::FOCUSABLE | state::FOCUSED,
+        );
+    });
+    client.listen(Duration::from_millis(200));
+    assert!(
+        client
+            .heard()
+            .iter()
+            .all(|h| h.member != "StateChanged" && h.member != "Activate"),
+        "said with no one listening: {:?}",
+        client.heard()
+    );
+    // A screen reader starts: told the table whole, as it is now.
+    client.register();
+    client.wait_for("the window activated and Suspend focused", |heard| {
+        heard
+            .iter()
+            .any(|h| h.member == "Activate" && h.path.ends_with("/1"))
+            && heard
+                .iter()
+                .any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/3"))
+    });
+    assert!(running.with(|b| b.wanted() && b.listening()));
+    // It stops: the table is not kept again.
+    client.deregister();
+    running.wait("not kept once the reader left", |b| !b.wanted());
+}
+
+#[test]
+fn a_session_bus_that_never_answers_holds_up_no_turn() {
+    let dir = tempfile_dir();
+    let path = dir.join("bus");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let mut bridge = Bridge::new("test", 5, Some(Addr::Path(path)), "scoot", "1", "C");
+    let started = Instant::now();
+    bridge.begin();
+    assert!(
+        started.elapsed() < Duration::from_millis(100),
+        "dialling took {:?}",
+        started.elapsed()
+    );
+    let (_held, _) = listener.accept().unwrap();
+    let shown = small();
+    let mut slowest = Duration::ZERO;
+    for _ in 0..20 {
+        let at = Instant::now();
+        turn(&mut bridge, &shown);
+        slowest = slowest.max(at.elapsed());
+    }
+    assert!(
+        slowest < Duration::from_millis(200),
+        "a turn took {slowest:?}"
+    );
+    assert!(!bridge.wanted() && !bridge.is_off());
+    let mut count = 0;
+    bridge.watch(&mut |_, _, _| count += 1);
+    assert_eq!(count, 1, "the set-up's one socket");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_accessibility_bus_that_never_answers_holds_up_no_turn() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let dir = tempfile_dir();
+    let path = dir.join("a11y");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stack = Stack::start_at(&daemon, format!("unix:path={}", path.display()));
+    let mut bridge = bridge_on(&daemon);
+    let shown = small();
+    // Every turn timed, the one that dials the accessibility bus too.
+    let mut slowest = Duration::ZERO;
+    let mut dialled = None;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    for _ in 0..1000 {
+        let at = Instant::now();
+        turn(&mut bridge, &shown);
+        slowest = slowest.max(at.elapsed());
+        if dialled.is_none() {
+            dialled = listener.accept().ok();
+        }
+        if dialled.is_some() && stack.asks().len() == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the accessibility bus never dialled"
+        );
+    }
+    for _ in 0..20 {
+        let at = Instant::now();
+        turn(&mut bridge, &shown);
+        slowest = slowest.max(at.elapsed());
+    }
+    assert!(dialled.is_some());
+    assert!(
+        slowest < Duration::from_millis(200),
+        "a turn took {slowest:?}"
+    );
+    assert!(!bridge.wanted() && !bridge.is_off());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

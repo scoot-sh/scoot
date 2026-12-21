@@ -118,10 +118,22 @@ fn interfaces(id: NodeId) -> &'static [&'static str] {
     }
 }
 
-fn body(build: impl FnOnce(&mut Writer)) -> Vec<u8> {
-    let mut w = Writer::new();
-    build(&mut w);
-    w.take_body().unwrap_or_default()
+/// A return's body was written into the writer handed in.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Written;
+
+/// How to answer a call, the body (for a return) in the writer
+/// [`answer_into`] was handed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reply {
+    Return(&'static str, Written),
+    Error(&'static str),
+    SetId(i32),
+}
+
+fn put(w: &mut Writer, build: impl FnOnce(&mut Writer)) -> Written {
+    build(w);
+    Written
 }
 
 /// The answer to `member` of `interface` on `path`, with `args` (of
@@ -135,31 +147,64 @@ pub fn answer(
     signature: &str,
     args: &[u8],
 ) -> Answer {
+    let mut w = Writer::new();
+    let mut scratch = String::new();
+    match answer_into(
+        tree,
+        ctx,
+        path,
+        interface,
+        member,
+        signature,
+        args,
+        &mut w,
+        &mut scratch,
+    ) {
+        Reply::Return(sig, Written) => Answer::Return(sig, w.take_body().unwrap_or_default()),
+        Reply::Error(name) => Answer::Error(name),
+        Reply::SetId(id) => Answer::SetId(id),
+    }
+}
+
+/// As [`answer`], with a return's body written into `w` (emptied
+/// first) and `scratch` for the paths: a bridge that keeps both answers
+/// with no allocation once they have grown.
+#[allow(clippy::too_many_arguments)]
+pub fn answer_into(
+    tree: &Tree,
+    ctx: &Context,
+    path: &str,
+    interface: &str,
+    member: &str,
+    signature: &str,
+    args: &[u8],
+    w: &mut Writer,
+    scratch: &mut String,
+) -> Reply {
+    w.reset();
     if interface == PEER {
         return match member {
-            "Ping" => Answer::Return("", Vec::new()),
-            _ => Answer::Error(UNKNOWN_METHOD),
+            "Ping" => Reply::Return("", Written),
+            _ => Reply::Error(UNKNOWN_METHOD),
         };
     }
     let Some(id) = node_of(path).filter(|&id| usize::from(id) < tree.len()) else {
-        return Answer::Error(UNKNOWN_OBJECT);
+        return Reply::Error(UNKNOWN_OBJECT);
     };
     let mut args = Reader::le(args);
-    let mut scratch = String::new();
     match (interface, member, signature) {
         (PROPERTIES, "Get", "ss") => {
             let (Ok(iface), Ok(name)) = (args.str(), args.str()) else {
-                return Answer::Error(INVALID_ARGS);
+                return Reply::Error(INVALID_ARGS);
             };
-            let mut w = Writer::new();
-            if !property(&mut w, tree, ctx, id, iface, name, &mut scratch) {
-                return Answer::Error(UNKNOWN_PROPERTY);
+            if !property(w, tree, ctx, id, iface, name, scratch) {
+                return Reply::Error(UNKNOWN_PROPERTY);
             }
-            Answer::Return("v", w.take_body().unwrap_or_default())
+            Reply::Return("v", Written)
         }
         (PROPERTIES, "GetAll", "s") => {
             let Ok(iface) = args.str() else {
-                return Answer::Error(INVALID_ARGS);
+                return Reply::Error(INVALID_ARGS);
             };
             let names: &[&str] = match iface {
                 ACCESSIBLE => &[
@@ -181,14 +226,14 @@ pub fn answer(
                 ],
                 _ => &[],
             };
-            Answer::Return(
+            Reply::Return(
                 "a{sv}",
-                body(|w| {
+                put(w, |w| {
                     if let Some(array) = w.open_array(8) {
                         for name in names {
                             w.open_struct();
                             w.str(name);
-                            property(w, tree, ctx, id, iface, name, &mut scratch);
+                            property(w, tree, ctx, id, iface, name, scratch);
                             w.close_struct();
                         }
                         w.close_array(array);
@@ -199,29 +244,31 @@ pub fn answer(
         (PROPERTIES, "Set", "ssv") => {
             let (Ok(iface), Ok(name), Ok(value)) = (args.str(), args.str(), args.variant_raw())
             else {
-                return Answer::Error(INVALID_ARGS);
+                return Reply::Error(INVALID_ARGS);
             };
             if id != 0 || iface != APPLICATION || name != "Id" || value.signature() != "i" {
-                return Answer::Error(UNKNOWN_PROPERTY);
+                return Reply::Error(UNKNOWN_PROPERTY);
             }
             match value.read().i32() {
-                Ok(new) => Answer::SetId(new),
-                Err(()) => Answer::Error(INVALID_ARGS),
+                Ok(new) => Reply::SetId(new),
+                Err(()) => Reply::Error(INVALID_ARGS),
             }
         }
-        (ACCESSIBLE, _, _) => accessible(tree, ctx, id, member, signature, &mut args, &mut scratch),
+        (ACCESSIBLE, _, _) => accessible(w, tree, ctx, id, member, signature, &mut args, scratch),
         (APPLICATION, _, _) if id == 0 => match (member, signature) {
-            ("GetLocale", "u") => Answer::Return("s", body(|w| w.str(&ctx.locale))),
+            ("GetLocale", "u") => Reply::Return("s", put(w, |w| w.str(&ctx.locale))),
             // No peer-to-peer connection: everything goes over the bus.
-            ("GetApplicationBusAddress", "") => Answer::Return("s", body(|w| w.str(""))),
-            _ => Answer::Error(UNKNOWN_METHOD),
+            ("GetApplicationBusAddress", "") => Reply::Return("s", put(w, |w| w.str(""))),
+            _ => Reply::Error(UNKNOWN_METHOD),
         },
-        (COMPONENT, _, _) => component(tree, id, member, signature),
-        _ => Answer::Error(UNKNOWN_METHOD),
+        (COMPONENT, _, _) => component(w, tree, id, member, signature),
+        _ => Reply::Error(UNKNOWN_METHOD),
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn accessible(
+    w: &mut Writer,
     tree: &Tree,
     ctx: &Context,
     id: NodeId,
@@ -229,24 +276,24 @@ fn accessible(
     signature: &str,
     args: &mut Reader<'_>,
     scratch: &mut String,
-) -> Answer {
+) -> Reply {
     let node = tree.get(id).map_or(0, |node| node.role);
     match (member, signature) {
         ("GetChildAtIndex", "i") => {
             let Ok(index) = args.i32() else {
-                return Answer::Error(INVALID_ARGS);
+                return Reply::Error(INVALID_ARGS);
             };
-            Answer::Return(
+            Reply::Return(
                 "(so)",
-                body(|w| match tree.child_at(id, index) {
+                put(w, |w| match tree.child_at(id, index) {
                     Some(child) => write_node_ref(w, ctx, child, scratch),
                     None => write_ref(w, "", NULL_PATH),
                 }),
             )
         }
-        ("GetChildren", "") => Answer::Return(
+        ("GetChildren", "") => Reply::Return(
             "a(so)",
-            body(|w| {
+            put(w, |w| {
                 if let Some(array) = w.open_array(8) {
                     for child in tree.children(id) {
                         write_node_ref(w, ctx, child, scratch);
@@ -257,25 +304,25 @@ fn accessible(
         ),
         ("GetIndexInParent", "") => {
             let index = if id == 0 { 0 } else { tree.index_in_parent(id) };
-            Answer::Return("i", body(|w| w.i32(index)))
+            Reply::Return("i", put(w, |w| w.i32(index)))
         }
-        ("GetRelationSet", "") => Answer::Return(
+        ("GetRelationSet", "") => Reply::Return(
             "a(ua(so))",
-            body(|w| {
+            put(w, |w| {
                 if let Some(array) = w.open_array(8) {
                     w.close_array(array);
                 }
             }),
         ),
-        ("GetRole", "") => Answer::Return("u", body(|w| w.u32(node))),
+        ("GetRole", "") => Reply::Return("u", put(w, |w| w.u32(node))),
         ("GetRoleName" | "GetLocalizedRoleName", "") => {
-            Answer::Return("s", body(|w| w.str(role::name(node))))
+            Reply::Return("s", put(w, |w| w.str(role::name(node))))
         }
         ("GetState", "") => {
             let states = tree.states(id);
-            Answer::Return(
+            Reply::Return(
                 "au",
-                body(|w| {
+                put(w, |w| {
                     if let Some(array) = w.open_array(4) {
                         w.u32(states as u32);
                         w.u32((states >> 32) as u32);
@@ -284,20 +331,20 @@ fn accessible(
                 }),
             )
         }
-        ("GetAttributes", "") => Answer::Return(
+        ("GetAttributes", "") => Reply::Return(
             "a{ss}",
-            body(|w| {
+            put(w, |w| {
                 if let Some(array) = w.open_array(8) {
                     w.close_array(array);
                 }
             }),
         ),
         ("GetApplication", "") => {
-            Answer::Return("(so)", body(|w| write_node_ref(w, ctx, 0, scratch)))
+            Reply::Return("(so)", put(w, |w| write_node_ref(w, ctx, 0, scratch)))
         }
-        ("GetInterfaces", "") => Answer::Return(
+        ("GetInterfaces", "") => Reply::Return(
             "as",
-            body(|w| {
+            put(w, |w| {
                 if let Some(array) = w.open_array(4) {
                     for name in interfaces(id) {
                         w.str(name);
@@ -306,19 +353,19 @@ fn accessible(
                 }
             }),
         ),
-        _ => Answer::Error(UNKNOWN_METHOD),
+        _ => Reply::Error(UNKNOWN_METHOD),
     }
 }
 
 /// The screen's controls have no place a client could use: under
 /// Wayland nobody knows where a window is. Every extent is empty, and
 /// nothing moves.
-fn component(tree: &Tree, id: NodeId, member: &str, signature: &str) -> Answer {
+fn component(w: &mut Writer, tree: &Tree, id: NodeId, member: &str, signature: &str) -> Reply {
     let frame = tree.get(id).is_some_and(|node| node.role == role::FRAME);
     match (member, signature) {
-        ("GetExtents", "u") => Answer::Return(
+        ("GetExtents", "u") => Reply::Return(
             "(iiii)",
-            body(|w| {
+            put(w, |w| {
                 w.open_struct();
                 for _ in 0..4 {
                     w.i32(0);
@@ -326,30 +373,32 @@ fn component(tree: &Tree, id: NodeId, member: &str, signature: &str) -> Answer {
                 w.close_struct();
             }),
         ),
-        ("GetPosition", "u") | ("GetSize", "") => Answer::Return(
+        ("GetPosition", "u") | ("GetSize", "") => Reply::Return(
             "ii",
-            body(|w| {
+            put(w, |w| {
                 w.i32(0);
                 w.i32(0);
             }),
         ),
-        ("Contains", "iiu") => Answer::Return("b", body(|w| w.boolean(false))),
+        ("Contains", "iiu") => Reply::Return("b", put(w, |w| w.boolean(false))),
         ("GetAccessibleAtPoint", "iiu") => {
-            Answer::Return("(so)", body(|w| write_ref(w, "", NULL_PATH)))
+            Reply::Return("(so)", put(w, |w| write_ref(w, "", NULL_PATH)))
         }
-        ("GetLayer", "") => Answer::Return(
+        ("GetLayer", "") => Reply::Return(
             "u",
-            body(|w| w.u32(if frame { LAYER_WINDOW } else { LAYER_WIDGET })),
+            put(w, |w| {
+                w.u32(if frame { LAYER_WINDOW } else { LAYER_WIDGET })
+            }),
         ),
-        ("GetMDIZOrder", "") => Answer::Return("n", body(|w| w.i16(0))),
-        ("GetAlpha", "") => Answer::Return("d", body(|w| w.u64(1.0f64.to_bits()))),
+        ("GetMDIZOrder", "") => Reply::Return("n", put(w, |w| w.i16(0))),
+        ("GetAlpha", "") => Reply::Return("d", put(w, |w| w.u64(1.0f64.to_bits()))),
         ("GrabFocus", "")
         | ("SetExtents", "iiiiu")
         | ("SetPosition", "iiu")
         | ("SetSize", "ii")
         | ("ScrollTo", "u")
-        | ("ScrollToPoint", "uii") => Answer::Return("b", body(|w| w.boolean(false))),
-        _ => Answer::Error(UNKNOWN_METHOD),
+        | ("ScrollToPoint", "uii") => Reply::Return("b", put(w, |w| w.boolean(false))),
+        _ => Reply::Error(UNKNOWN_METHOD),
     }
 }
 
@@ -435,7 +484,16 @@ pub enum Data<'a> {
 /// An event's body, `(siiva{sv})` flattened: its detail, two numbers,
 /// the data and no properties.
 pub fn event(detail: &str, detail1: i32, detail2: i32, data: Data<'_>) -> Vec<u8> {
-    body(|w| {
+    let mut w = Writer::new();
+    event_into(&mut w, detail, detail1, detail2, data);
+    w.take_body().unwrap_or_default()
+}
+
+/// As [`event`], into `w` (emptied first): read it with
+/// [`Writer::body`].
+pub fn event_into(w: &mut Writer, detail: &str, detail1: i32, detail2: i32, data: Data<'_>) {
+    w.reset();
+    put(w, |w| {
         w.str(detail);
         w.i32(detail1);
         w.i32(detail2);
@@ -456,7 +514,7 @@ pub fn event(detail: &str, detail1: i32, detail2: i32, data: Data<'_>) -> Vec<u8
         if let Some(array) = w.open_array(8) {
             w.close_array(array);
         }
-    })
+    });
 }
 
 /// The signature of every event body.

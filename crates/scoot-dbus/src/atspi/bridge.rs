@@ -1,8 +1,8 @@
 //! The way to a screen reader and the life of it: the session bus, the
 //! accessibility bus's address, that bus, the registration, then serving
-//! the table. Every step is on the app's own `poll`: nothing here blocks
-//! but the set-up of a connection, bounded as every one of this crate's
-//! is (two seconds, a local socket).
+//! the table. Every step is on the app's own `poll`, the set-up of each
+//! connection included ([`Link::start_dialing_on`]): a bus that takes the
+//! connection and never answers holds up no frame and no key.
 //!
 //! Each way it can end without a screen reader is final, said once and
 //! never retried: no session bus address that names a socket, a session
@@ -12,28 +12,44 @@
 //! accessibility bus that goes away, is waited for as [`Link`] waits:
 //! one descriptor on the socket's directory, no timer.
 //!
-//! Until a registration is answered the app builds no table
-//! ([`Bridge::wanted`]): a machine without a screen reader pays one
-//! connection at most, once.
+//! The app builds its table only while someone reads it
+//! ([`Bridge::wanted`]): while the registry says a screen reader listens
+//! for events (`GetRegisteredEvents`, then `EventListenerRegistered` and
+//! `EventListenerDeregistered`), and for the turn after a call comes in
+//! with none listening, which is answered from the table built for it.
+//! A machine with the accessibility bus and no screen reader running
+//! pays the connections and one check per turn; one without the bus pays
+//! one connection at most, once.
 
 use std::os::fd::BorrowedFd;
 
 use rustix::event::PollFlags;
 
 use super::tree::{Change, NodeId, Tree, changes};
-use super::wire::{self, Answer, Context, Data};
+use super::wire::{self, Context, Data, Reply, Written};
 use super::{role, state};
 use crate::conn::{self, BusAddr, Conn, Event};
 use crate::link::{Addr, Link, Session};
-use crate::proto::Reader;
+use crate::proto::{Reader, Writer};
 
 const BUS_NAME: &str = "org.a11y.Bus";
 const BUS_PATH: &str = "/org/a11y/bus";
 const REGISTRY: &str = "org.a11y.atspi.Registry";
+const REGISTRY_PATH: &str = "/org/a11y/atspi/registry";
 const SOCKET: &str = "org.a11y.atspi.Socket";
 
 const ASK_TOKEN: u64 = 1;
 const EMBED_TOKEN: u64 = 2;
+const LISTENERS_TOKEN: u64 = 3;
+const MATCH_TOKEN: u64 = 4;
+
+/// The registrations counted at most: past it a screen reader still
+/// listens, which is all the count is for.
+pub const MAX_LISTENERS: usize = 256;
+/// The calls held for the next turn while no screen reader listens
+/// (a screen reader asks one at a time); past it, a call is answered
+/// from the table as it was last built.
+pub const MAX_HELD: usize = 64;
 
 /// The most an announcement says in one go: the rest of a turn's waits
 /// for none, it is dropped (the screen shows it).
@@ -99,7 +115,33 @@ impl Session for Served {
 
 impl Served {
     fn start(mut conn: Conn) -> Self {
-        let mut w = crate::proto::Writer::new();
+        // Who listens: the registry's signals first, then the list, so a
+        // registration between the two is in one or the other.
+        let mut rule = Writer::new();
+        rule.str(&format!(
+            "type='signal',sender='{REGISTRY}',path='{REGISTRY_PATH}',interface='{REGISTRY}'"
+        ));
+        let _ = conn.call(
+            conn::BUS_NAME,
+            conn::BUS_PATH,
+            conn::BUS_INTERFACE,
+            "AddMatch",
+            "s",
+            &rule.take_body().unwrap_or_default(),
+            0,
+            MATCH_TOKEN,
+        );
+        let _ = conn.call(
+            REGISTRY,
+            REGISTRY_PATH,
+            REGISTRY,
+            "GetRegisteredEvents",
+            "",
+            &[],
+            0,
+            LISTENERS_TOKEN,
+        );
+        let mut w = Writer::new();
         wire::write_ref(&mut w, conn.unique(), wire::ROOT_PATH);
         let plug = w.take_body().unwrap_or_default();
         let _ = conn.call(
@@ -146,6 +188,28 @@ pub struct Bridge {
     politeness: Politeness,
     /// A path, built in place.
     path: String,
+    /// Who listens for events, by the registry: `(listener, event)`.
+    listeners: Vec<(String, String)>,
+    /// Calls that came while none listened, answered at the next commit
+    /// from the table built for them.
+    held: Vec<Held>,
+    /// `said` is what the app last built while someone read it, so what
+    /// changed since can be said; false while none reads.
+    told: bool,
+    /// Bodies and answers, built in place.
+    w: Writer,
+    scratch: String,
+}
+
+/// A call held for the next commit.
+struct Held {
+    sender: String,
+    path: String,
+    interface: String,
+    member: String,
+    serial: u32,
+    signature: String,
+    body: Vec<u8>,
 }
 
 impl Bridge {
@@ -177,6 +241,11 @@ impl Bridge {
             announcer: 0,
             politeness: Politeness::Polite,
             path: String::new(),
+            listeners: Vec::new(),
+            held: Vec::new(),
+            told: false,
+            w: Writer::new(),
+            scratch: String::new(),
         }
     }
 
@@ -197,16 +266,31 @@ impl Bridge {
         };
         match addr.take() {
             Some(addr) => {
-                self.phase = Phase::Asking(Link::start(self.who, addr, Ask::start));
+                self.phase = Phase::Asking(Link::start_dialing_on(
+                    self.who,
+                    "session bus",
+                    addr,
+                    Ask::start,
+                ));
             }
             None => self.off("no session bus address it can use"),
         }
     }
 
-    /// Whether a screen reader can be served now: the app keeps
-    /// [`Self::tree_mut`] up to date and commits it. False until the registry
-    /// has answered, and for good once there is no way to one.
+    /// Whether someone reads the table now: the app writes what it shows
+    /// into [`Self::tree_mut`] and commits it. True while registered and a
+    /// screen reader listens, or a call waits for its answer; false until
+    /// the registry has answered, and for good once there is no way to one.
     pub fn wanted(&self) -> bool {
+        self.embedded() && (self.listening() || !self.held.is_empty())
+    }
+
+    /// Whether the registry says a screen reader listens for events.
+    pub fn listening(&self) -> bool {
+        !self.listeners.is_empty()
+    }
+
+    fn embedded(&self) -> bool {
         match &self.phase {
             Phase::Serving(link) => link.live().is_some_and(|s| s.embedded.is_some()),
             _ => false,
@@ -234,7 +318,7 @@ impl Bridge {
     /// that comes too soon after the first). Nothing waits while no screen
     /// reader can be served.
     pub fn announce(&mut self, from: NodeId, text: &str, politeness: Politeness) {
-        if !self.wanted() || text.is_empty() {
+        if !self.embedded() || !self.listening() || text.is_empty() {
             return;
         }
         if self.announcement.is_empty() {
@@ -254,18 +338,24 @@ impl Bridge {
 
     /// Says what changed since the last commit: nothing when nothing did,
     /// and the table whole (the window active, the focus where it is) the
-    /// first time after a registration.
+    /// first time a screen reader listens. Then answers the calls held
+    /// for this table.
     pub fn commit(&mut self) {
+        let listening = self.listening();
         let Self {
             phase,
             said,
             next,
             ctx,
             fresh,
+            told,
             announcement,
             announcer,
             politeness,
             path,
+            held,
+            w,
+            scratch,
             ..
         } = self;
         let Phase::Serving(link) = phase else {
@@ -277,13 +367,8 @@ impl Bridge {
         if served.embedded.is_none() {
             return;
         }
-        // A turn that changed nothing (most of them: a fade's frames, the
-        // clock) costs one comparison.
-        if !*fresh && announcement.is_empty() && said == next {
-            return;
-        }
         let conn = &mut served.conn;
-        if *fresh {
+        if listening && *fresh {
             *fresh = false;
             said.copy_from(next);
             for id in 0..said.len() {
@@ -291,14 +376,8 @@ impl Bridge {
                 if said.get(id).is_some_and(|n| n.role == role::FRAME) && said.is_shown(id) {
                     let name = said.get(id).map_or("", |n| n.name.as_str());
                     wire::path_of(id, path);
-                    let body = wire::event("", 0, 0, Data::Str(name));
-                    conn.signal(
-                        path,
-                        wire::EVENT_WINDOW,
-                        "Activate",
-                        wire::EVENT_SIGNATURE,
-                        &body,
-                    );
+                    wire::event_into(w, "", 0, 0, Data::Str(name));
+                    signal(conn, path, wire::EVENT_WINDOW, "Activate", w);
                 }
             }
             if let Some(id) = said.focused() {
@@ -307,6 +386,7 @@ impl Bridge {
                     ctx,
                     said,
                     path,
+                    w,
                     Change::State {
                         id,
                         state: state::FOCUSED,
@@ -315,23 +395,27 @@ impl Bridge {
                     },
                 );
             }
-        } else {
+        } else if !listening || !*told {
+            // No one heard the table before: there is nothing to say
+            // changed, only the table to answer from.
+            said.copy_from(next);
+        } else if said != next {
+            // A turn that changed nothing (most of them: a fade's frames,
+            // the clock) costs the one comparison.
             changes(said, next, &mut |change| {
-                emit(conn, ctx, next, path, change)
+                emit(conn, ctx, next, path, w, change)
             });
             said.copy_from(next);
         }
-        if !announcement.is_empty() {
+        *told = listening;
+        if listening && !announcement.is_empty() {
             wire::path_of(*announcer, path);
-            let body = wire::event("", *politeness as i32, 0, Data::Str(announcement));
-            conn.signal(
-                path,
-                wire::EVENT_OBJECT,
-                "Announcement",
-                wire::EVENT_SIGNATURE,
-                &body,
-            );
-            announcement.clear();
+            wire::event_into(w, "", *politeness as i32, 0, Data::Str(announcement));
+            signal(conn, path, wire::EVENT_OBJECT, "Announcement", w);
+        }
+        announcement.clear();
+        for call in held.drain(..) {
+            reply(conn, said, ctx, w, scratch, &call);
         }
     }
 
@@ -391,18 +475,37 @@ impl Bridge {
             }
             Phase::Serving(link) => {
                 let Self {
-                    said, ctx, fresh, ..
+                    said,
+                    ctx,
+                    fresh,
+                    told,
+                    listeners,
+                    held,
+                    w,
+                    scratch,
+                    ..
                 } = self;
                 let mut refused: Option<String> = None;
                 link.on_ready(source, flags, &mut |served, event| {
-                    work(served, said, ctx, fresh, &mut refused, event);
+                    let mut serve = Serve {
+                        said,
+                        ctx,
+                        fresh,
+                        told,
+                        listeners,
+                        held,
+                        w,
+                        scratch,
+                        refused: &mut refused,
+                    };
+                    serve.work(served, event);
                     false
                 });
                 if let Some(why) = refused {
                     self.off(&why);
                     return false;
                 }
-                self.fresh
+                self.wanted() && (self.fresh || !self.held.is_empty())
             }
             Phase::Before(_) | Phase::Off => false,
         }
@@ -420,7 +523,7 @@ impl Bridge {
                 return;
             }
         };
-        self.phase = Phase::Serving(Link::start_on(
+        self.phase = Phase::Serving(Link::start_dialing_on(
             self.who,
             "accessibility bus",
             addr,
@@ -435,94 +538,250 @@ impl Bridge {
             self.who
         ));
         self.phase = Phase::Off;
+        self.listeners.clear();
+        self.held.clear();
     }
 }
 
-/// One event on the accessibility bus.
-fn work(
-    served: &mut Served,
-    said: &Tree,
-    ctx: &mut Context,
-    fresh: &mut bool,
-    refused: &mut Option<String>,
-    event: Event,
-) {
-    match event {
-        Event::Reply {
-            token,
-            signature,
-            body,
-        } if token == EMBED_TOKEN => {
-            let desktop = (signature == "(so)")
-                .then(|| {
-                    let mut reader = Reader::le(&body);
-                    reader.enter_struct().ok()?;
-                    let bus = reader.str().ok()?.to_owned();
-                    let path = reader.str().ok()?.to_owned();
-                    Some((bus, path))
-                })
-                .flatten();
-            let Some(desktop) = desktop else {
-                *refused = Some("the registry answered out of shape".to_owned());
-                return;
-            };
-            ctx.unique = served.conn.unique().to_owned();
-            ctx.desktop.clone_from(&desktop);
-            served.embedded = Some(desktop);
-            *fresh = true;
-        }
-        Event::CallError { token, name } if token == EMBED_TOKEN => {
-            *refused = Some(format!("the registry refused ({name})"));
-        }
-        Event::MethodCall {
-            sender,
-            path,
-            interface,
-            member,
-            serial,
-            signature,
-            body,
-        } => match wire::answer(said, ctx, &path, &interface, &member, &signature, &body) {
-            Answer::Return(sig, out) => served.conn.reply_return(&sender, serial, sig, &out),
-            Answer::Error(name) => served.conn.reply_error(&sender, serial, name),
-            Answer::SetId(id) => {
-                ctx.id = id;
-                served.conn.reply_return(&sender, serial, "", &[]);
+/// What one event on the accessibility bus may change.
+struct Serve<'a> {
+    said: &'a Tree,
+    ctx: &'a mut Context,
+    fresh: &'a mut bool,
+    told: &'a mut bool,
+    listeners: &'a mut Vec<(String, String)>,
+    held: &'a mut Vec<Held>,
+    w: &'a mut Writer,
+    scratch: &'a mut String,
+    refused: &'a mut Option<String>,
+}
+
+impl Serve<'_> {
+    /// One event on the accessibility bus.
+    fn work(&mut self, served: &mut Served, event: Event) {
+        match event {
+            Event::Reply {
+                token,
+                signature,
+                body,
+            } if token == EMBED_TOKEN => {
+                let desktop = (signature == "(so)")
+                    .then(|| {
+                        let mut reader = Reader::le(&body);
+                        reader.enter_struct().ok()?;
+                        let bus = reader.str().ok()?.to_owned();
+                        let path = reader.str().ok()?.to_owned();
+                        Some((bus, path))
+                    })
+                    .flatten();
+                let Some(desktop) = desktop else {
+                    *self.refused = Some("the registry answered out of shape".to_owned());
+                    return;
+                };
+                self.ctx.unique = served.conn.unique().to_owned();
+                self.ctx.desktop.clone_from(&desktop);
+                served.embedded = Some(desktop);
+                *self.fresh = true;
             }
+            Event::CallError { token, name } if token == EMBED_TOKEN => {
+                *self.refused = Some(format!("the registry refused ({name})"));
+            }
+            Event::Reply {
+                token,
+                signature,
+                body,
+            } if token == LISTENERS_TOKEN => {
+                let before = !self.listeners.is_empty();
+                self.listeners.clear();
+                if signature == "a(ss)" {
+                    let mut reader = Reader::le(&body);
+                    if let Ok(mut entries) = reader.elements(8) {
+                        while !entries.exhausted() && self.listeners.len() < MAX_LISTENERS {
+                            if entries.enter_struct().is_err() {
+                                break;
+                            }
+                            let (Ok(bus), Ok(event)) = (entries.str(), entries.str()) else {
+                                break;
+                            };
+                            self.listeners.push((bus.to_owned(), event.to_owned()));
+                            entries.leave_struct();
+                        }
+                    }
+                } else {
+                    // Out of shape: someone may listen, so serve as if one does.
+                    self.listeners.push((String::new(), String::new()));
+                }
+                self.listened(before);
+            }
+            Event::CallError { token, .. } | Event::Dropped { token }
+                if token == LISTENERS_TOKEN =>
+            {
+                // A registry that cannot say who listens: serve as if one does.
+                let before = !self.listeners.is_empty();
+                self.listeners.push((String::new(), String::new()));
+                self.listened(before);
+            }
+            Event::Signal {
+                path,
+                interface,
+                member,
+                body,
+                ..
+            } if path == REGISTRY_PATH && interface == REGISTRY => {
+                let mut reader = Reader::le(&body);
+                let (Ok(bus), Ok(event)) = (reader.str(), reader.str()) else {
+                    return;
+                };
+                let before = !self.listeners.is_empty();
+                match member.as_str() {
+                    "EventListenerRegistered" => {
+                        if self.listeners.len() < MAX_LISTENERS {
+                            self.listeners.push((bus.to_owned(), event.to_owned()));
+                        }
+                    }
+                    // A screen reader that left the bus is deregistered
+                    // whole, with an empty event.
+                    "EventListenerDeregistered" => self
+                        .listeners
+                        .retain(|(who, what)| who != bus || !is_subtype(what, event)),
+                    _ => return,
+                }
+                self.listened(before);
+            }
+            Event::MethodCall {
+                sender,
+                path,
+                interface,
+                member,
+                serial,
+                signature,
+                body,
+            } => {
+                let call = Held {
+                    sender,
+                    path,
+                    interface,
+                    member,
+                    serial,
+                    signature,
+                    body,
+                };
+                // With a screen reader listening the table is kept: answer
+                // now. Else answer from the table the next turn builds.
+                if self.listeners.is_empty()
+                    && served.embedded.is_some()
+                    && self.held.len() < MAX_HELD
+                {
+                    self.held.push(call);
+                } else {
+                    reply(
+                        &mut served.conn,
+                        self.said,
+                        self.ctx,
+                        self.w,
+                        self.scratch,
+                        &call,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The listeners changed, from `before` (whether any listened): the
+    /// first to come is told the table whole; when the last goes the
+    /// table stops being kept.
+    fn listened(&mut self, before: bool) {
+        let now = !self.listeners.is_empty();
+        if now && !before {
+            *self.fresh = true;
+        }
+        if !now {
+            *self.told = false;
+        }
+    }
+}
+
+/// Whether `event` is `of` or under it, part by part
+/// (`object:state-changed:focused` is under `object:state-changed`, and
+/// everything under `""`), as the registry matches a deregistration.
+fn is_subtype(event: &str, of: &str) -> bool {
+    let mut parts = event.split(':');
+    for part in of.split(':') {
+        if part.is_empty() {
+            return true;
+        }
+        if parts.next() != Some(part) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Answers `call` from `tree`.
+fn reply(
+    conn: &mut Conn,
+    tree: &Tree,
+    ctx: &mut Context,
+    w: &mut Writer,
+    scratch: &mut String,
+    call: &Held,
+) {
+    match wire::answer_into(
+        tree,
+        ctx,
+        &call.path,
+        &call.interface,
+        &call.member,
+        &call.signature,
+        &call.body,
+        w,
+        scratch,
+    ) {
+        Reply::Return(sig, Written) => match w.body() {
+            Some(body) => conn.reply_return(&call.sender, call.serial, sig, body),
+            None => conn.reply_error(&call.sender, call.serial, conn::LIMITS_EXCEEDED),
         },
-        _ => {}
+        Reply::Error(name) => conn.reply_error(&call.sender, call.serial, name),
+        Reply::SetId(id) => {
+            ctx.id = id;
+            conn.reply_return(&call.sender, call.serial, "", &[]);
+        }
+    }
+}
+
+/// Sends the event body in `w` as `member` of `interface` from `path`.
+fn signal(conn: &mut Conn, path: &str, interface: &str, member: &str, w: &Writer) {
+    if let Some(body) = w.body() {
+        conn.signal(path, interface, member, wire::EVENT_SIGNATURE, body);
     }
 }
 
 /// Says `change` (of `tree`, the table it is about) on the bus.
-fn emit(conn: &mut Conn, ctx: &Context, tree: &Tree, path: &mut String, change: Change) {
+fn emit(
+    conn: &mut Conn,
+    ctx: &Context,
+    tree: &Tree,
+    path: &mut String,
+    w: &mut Writer,
+    change: Change,
+) {
     let node = |id: NodeId| tree.get(id);
-    let (id, member, body) = match change {
-        Change::Name(id) => (
-            id,
-            "PropertyChange",
-            wire::event(
-                "accessible-name",
-                0,
-                0,
-                Data::Str(node(id).map_or("", |n| n.name.as_str())),
-            ),
-        ),
-        Change::Description(id) => (
-            id,
-            "PropertyChange",
-            wire::event(
-                "accessible-description",
-                0,
-                0,
-                Data::Str(node(id).map_or("", |n| n.description.as_str())),
-            ),
-        ),
-        Change::State { id, name, on, .. } => (
-            id,
-            "StateChanged",
-            wire::event(name, i32::from(on), 0, Data::Int(0)),
-        ),
+    let (id, member) = match change {
+        Change::Name(id) => {
+            let name = node(id).map_or("", |n| n.name.as_str());
+            wire::event_into(w, "accessible-name", 0, 0, Data::Str(name));
+            (id, "PropertyChange")
+        }
+        Change::Description(id) => {
+            let description = node(id).map_or("", |n| n.description.as_str());
+            wire::event_into(w, "accessible-description", 0, 0, Data::Str(description));
+            (id, "PropertyChange")
+        }
+        Change::State { id, name, on, .. } => {
+            wire::event_into(w, name, i32::from(on), 0, Data::Int(0));
+            (id, "StateChanged")
+        }
         Change::ChildAdded {
             parent,
             index,
@@ -535,23 +794,18 @@ fn emit(conn: &mut Conn, ctx: &Context, tree: &Tree, path: &mut String, change: 
         } => {
             let added = matches!(change, Change::ChildAdded { .. });
             wire::path_of(child, path);
-            let body = wire::event(
+            wire::event_into(
+                w,
                 if added { "add" } else { "remove" },
                 index,
                 0,
                 Data::Ref(&ctx.unique, path),
             );
-            (parent, "ChildrenChanged", body)
+            (parent, "ChildrenChanged")
         }
     };
     wire::path_of(id, path);
-    conn.signal(
-        path,
-        wire::EVENT_OBJECT,
-        member,
-        wire::EVENT_SIGNATURE,
-        &body,
-    );
+    signal(conn, path, wire::EVENT_OBJECT, member, w);
 }
 
 /// A reply of one string.

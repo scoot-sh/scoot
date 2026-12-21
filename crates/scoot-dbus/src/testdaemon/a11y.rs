@@ -2,53 +2,85 @@
 //! [`crate::atspi`] and of the apps that serve it: one private bus that is
 //! both the session bus and the accessibility bus, with `org.a11y.Bus`
 //! answering `GetAddress` with that bus's own address and a registry
-//! answering `Embed`; and a client that reads the tree as a screen reader
-//! does and keeps every signal it hears.
+//! answering `Embed` and keeping who listens for events, saying each
+//! registration aloud as at-spi2-registryd does; and a client that
+//! registers, reads the tree as a screen reader does and keeps every
+//! signal it hears.
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use super::Daemon;
-use super::service::{Answer, Call, Service};
+use super::service::{Answer, Call, Outbox, Outgoing, Service};
 use crate::conn::{self, Conn, Event};
 use crate::proto::{Reader, Writer};
 
 /// What the registry stand-in says the desktop is.
 pub const DESKTOP: (&str, &str) = ("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root");
 
+/// The registry's name, and where its own interface is.
+pub const REGISTRY: &str = "org.a11y.atspi.Registry";
+pub const REGISTRY_PATH: &str = "/org/a11y/atspi/registry";
+
 /// `org.a11y.Bus` and the registry, on the daemon's bus.
 pub struct Stack {
     // Before the daemon they talk on.
     bus: Service,
     registry: Service,
+    /// Who listens for which events: `(listener, event)`.
+    listeners: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl Stack {
-    /// Both stand-ins on `daemon`.
+    /// Both stand-ins on `daemon`, the accessibility bus being `daemon`
+    /// too.
     pub fn start(daemon: &Daemon) -> Self {
-        let address = format!("unix:path={}", daemon.path().display());
+        Self::start_at(daemon, format!("unix:path={}", daemon.path().display()))
+    }
+
+    /// Both stand-ins on `daemon`, `org.a11y.Bus` naming `address` as
+    /// the accessibility bus.
+    pub fn start_at(daemon: &Daemon, address: String) -> Self {
         let bus = Service::start(&daemon.path(), "org.a11y.Bus", move |call| {
             match (call.interface.as_str(), call.member.as_str()) {
                 ("org.a11y.Bus", "GetAddress") => Answer::string(&address),
                 _ => Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned()),
             }
         });
-        let registry = Service::start(&daemon.path(), "org.a11y.atspi.Registry", |call| {
-            match (call.interface.as_str(), call.member.as_str()) {
-                ("org.a11y.atspi.Socket", "Embed") => {
-                    let mut w = Writer::new();
-                    w.open_struct();
-                    w.str(DESKTOP.0);
-                    w.str(DESKTOP.1);
-                    w.close_struct();
-                    Answer::Return("(so)".to_owned(), w.take_body().unwrap_or_default())
-                }
-                _ => Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned()),
-            }
-        });
-        Self { bus, registry }
+        let listeners: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+        let outbox = Outbox::default();
+        let registry = {
+            let listeners = Arc::clone(&listeners);
+            let outbox = Arc::clone(&outbox);
+            Service::start_with(&daemon.path(), REGISTRY, Arc::clone(&outbox), move |call| {
+                registry(call, &listeners, &outbox)
+            })
+        };
+        Self {
+            bus,
+            registry,
+            listeners,
+        }
+    }
+
+    /// Who listens for events now, by the registry.
+    pub fn listeners(&self) -> Vec<(String, String)> {
+        self.listeners
+            .lock()
+            .map(|listeners| listeners.clone())
+            .unwrap_or_default()
+    }
+
+    /// Says a registration that came from no client of the test, as the
+    /// real registry says one from any screen reader.
+    pub fn say_registered(&self, listener: &str, event: &str) {
+        if let Ok(mut listeners) = self.listeners.lock() {
+            listeners.push((listener.to_owned(), event.to_owned()));
+        }
+        self.registry.emit(registered(listener, event));
     }
 
     /// The `GetAddress` calls made so far.
@@ -84,6 +116,86 @@ impl Stack {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+/// The registry stand-in's answers.
+fn registry(call: &Call, listeners: &Mutex<Vec<(String, String)>>, outbox: &Outbox) -> Answer {
+    let unknown = || Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned());
+    let mut args = Reader::le(&call.body);
+    match (call.interface.as_str(), call.member.as_str()) {
+        ("org.a11y.atspi.Socket", "Embed") => {
+            let mut w = Writer::new();
+            w.open_struct();
+            w.str(DESKTOP.0);
+            w.str(DESKTOP.1);
+            w.close_struct();
+            Answer::Return("(so)".to_owned(), w.take_body().unwrap_or_default())
+        }
+        (REGISTRY, "RegisterEvent") => {
+            let Ok(event) = args.str() else {
+                return unknown();
+            };
+            if let Ok(mut listeners) = listeners.lock() {
+                listeners.push((call.sender.clone(), event.to_owned()));
+            }
+            if let Ok(mut outbox) = outbox.lock() {
+                outbox.push(registered(&call.sender, event));
+            }
+            Answer::empty()
+        }
+        (REGISTRY, "DeregisterEvent") => {
+            let Ok(event) = args.str() else {
+                return unknown();
+            };
+            if let Ok(mut listeners) = listeners.lock() {
+                listeners.retain(|(who, what)| who != &call.sender || !what.starts_with(event));
+            }
+            let mut w = Writer::new();
+            w.str(&call.sender);
+            w.str(event);
+            if let Ok(mut outbox) = outbox.lock() {
+                outbox.push(Outgoing {
+                    path: REGISTRY_PATH.to_owned(),
+                    interface: REGISTRY.to_owned(),
+                    member: "EventListenerDeregistered".to_owned(),
+                    signature: "ss".to_owned(),
+                    body: w.take_body().unwrap_or_default(),
+                });
+            }
+            Answer::empty()
+        }
+        (REGISTRY, "GetRegisteredEvents") => {
+            let mut w = Writer::new();
+            if let Some(array) = w.open_array(8) {
+                for (who, what) in listeners.lock().map(|l| l.clone()).unwrap_or_default() {
+                    w.open_struct();
+                    w.str(&who);
+                    w.str(&what);
+                    w.close_struct();
+                }
+                w.close_array(array);
+            }
+            Answer::Return("a(ss)".to_owned(), w.take_body().unwrap_or_default())
+        }
+        _ => unknown(),
+    }
+}
+
+/// `EventListenerRegistered` for `listener` and `event`.
+fn registered(listener: &str, event: &str) -> Outgoing {
+    let mut w = Writer::new();
+    w.str(listener);
+    w.str(event);
+    if let Some(array) = w.open_array(4) {
+        w.close_array(array);
+    }
+    Outgoing {
+        path: REGISTRY_PATH.to_owned(),
+        interface: REGISTRY.to_owned(),
+        member: "EventListenerRegistered".to_owned(),
+        signature: "ssas".to_owned(),
+        body: w.take_body().unwrap_or_default(),
     }
 }
 
@@ -125,8 +237,50 @@ pub struct Client {
 }
 
 impl Client {
-    /// On the bus at `bus`, listening to every AT-SPI event.
+    /// On the bus at `bus`, listening to every AT-SPI event and
+    /// registered for them with the registry, as a screen reader is.
     pub fn connect(bus: &Path) -> Self {
+        let mut client = Self::connect_unregistered(bus);
+        client.register();
+        client
+    }
+
+    /// Registers for every object and window event with the registry,
+    /// as a screen reader does when it starts.
+    pub fn register(&mut self) {
+        for event in ["object:", "window:"] {
+            let mut body = Writer::new();
+            body.str(event);
+            let body = body.take_body().unwrap_or_default();
+            let _ = self.call(
+                REGISTRY,
+                REGISTRY_PATH,
+                REGISTRY,
+                "RegisterEvent",
+                "s",
+                &body,
+            );
+        }
+    }
+
+    /// Drops every registration, as a screen reader does when it stops.
+    pub fn deregister(&mut self) {
+        let mut body = Writer::new();
+        body.str("");
+        let body = body.take_body().unwrap_or_default();
+        let _ = self.call(
+            REGISTRY,
+            REGISTRY_PATH,
+            REGISTRY,
+            "DeregisterEvent",
+            "s",
+            &body,
+        );
+    }
+
+    /// On the bus at `bus`, hearing every AT-SPI event but never telling
+    /// the registry: a reader that only asks.
+    pub fn connect_unregistered(bus: &Path) -> Self {
         let mut client = Self {
             conn: conn::connect(bus).expect("the client reaches its bus"),
             heard: Vec::new(),

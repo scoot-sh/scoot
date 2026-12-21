@@ -12,6 +12,7 @@ mod support {
     pub mod desk;
     pub mod fake_greetd;
     pub mod fake_logind;
+    pub mod hung;
     pub mod power;
 }
 
@@ -21,7 +22,8 @@ use scoot_dbus::testdaemon::a11y::{Client, Heard, Stack};
 use support::desk::{Desk, Options};
 use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Script};
-use support::power::{PASSWORD, asked, password};
+use support::hung::{Hung, PROMPT, name_reaches_greetd};
+use support::power::{PASSWORD, asked, buttons, password};
 
 const NODE: &str = "/org/a11y/atspi/accessible/";
 
@@ -330,6 +332,14 @@ fn a_session_bus_without_the_accessibility_service_changes_nothing_but_one_line(
     ) else {
         return;
     };
+    // The screen dials on its poll: the line comes once the bus has said
+    // there is no accessibility service.
+    desk.greeter
+        .wait("the screen reader's one line", |greeter| {
+            greeter
+                .log()
+                .contains("a screen reader cannot read this screen")
+        });
     desk.sign_in_as("alice");
     desk.type_text(PASSWORD);
     desk.key("Return");
@@ -541,4 +551,123 @@ fn start_true_starts_the_screen_reader_with_the_screen_and_it_dies_with_it() {
         .unwrap();
     wait_gone(pid, "the screen reader outlived a killed login screen");
     let _ = desk.greeter.status();
+}
+
+#[test]
+fn a_session_bus_that_never_answers_holds_up_neither_the_screen_nor_a_name() {
+    let hung = Hung::start("hung-session");
+    let session = hung.address();
+    let env = [("DBUS_SESSION_BUS_ADDRESS", session.as_str())];
+    let Some(mut desk) = Desk::start(
+        "reader-hung-session",
+        &[("alice", password())],
+        &Options {
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    let took = name_reaches_greetd(&desk);
+    assert!(took < PROMPT, "the name took {took:?}");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+}
+
+#[test]
+fn an_accessibility_bus_that_never_answers_holds_up_neither_the_screen_nor_a_name() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let hung = Hung::start("hung-a11y");
+    let stack = Stack::start_at(&daemon, hung.address());
+    let session = format!("unix:path={}", daemon.path().display());
+    let env = [("DBUS_SESSION_BUS_ADDRESS", session.as_str())];
+    let Some(mut desk) = Desk::start(
+        "reader-hung-a11y",
+        &[("alice", password())],
+        &Options {
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    // The screen has asked where the accessibility bus is, and dials it
+    // (and redials it) with the name typed meanwhile.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while stack.asks().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never asked for the bus"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let took = name_reaches_greetd(&desk);
+    assert!(took < PROMPT, "the name took {took:?}");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+}
+
+#[test]
+fn a_click_on_a_power_button_is_heard_as_focus_on_its_confirm() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut r) = start("reader-click", &[("alice", password())], Some(&logind)) else {
+        return;
+    };
+    asked(&r.desk, &logind);
+    r.desk.idle();
+    let (suspend, _) = buttons();
+    r.client.clear();
+    r.desk.click(suspend.0, suspend.1);
+    r.focus_on(CANCEL, "focus on the confirm's Cancel after the click");
+    let name = r.client.string(&r.app, &node(CONFIRM), "Name");
+    assert_eq!(name, "Suspend now?");
+}
+
+#[test]
+fn with_no_screen_reader_listening_the_screen_says_nothing_and_answers_what_it_is_asked() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect_unregistered(&daemon.path());
+    let session = format!("unix:path={}", daemon.path().display());
+    let env = [("DBUS_SESSION_BUS_ADDRESS", session.as_str())];
+    let Some(desk) = Desk::start(
+        "reader-unheard",
+        &[("alice", password())],
+        &Options {
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    let app = stack.wait_embedded();
+    desk.sign_in_as("alice");
+    desk.idle();
+    client.listen(std::time::Duration::from_millis(300));
+    assert!(
+        client.heard().iter().all(|h| h.sender != app),
+        "said with no one listening: {:?}",
+        client.heard()
+    );
+    // Asked anyway, it answers with what it shows now: the password.
+    let seen = client.walk(&app);
+    let field = seen
+        .iter()
+        .find(|s| s.path == node(SECRET))
+        .expect("the password field");
+    assert_eq!(field.role, role::PASSWORD_TEXT);
+    assert_ne!(field.states & state::FOCUSED, 0, "{field:?}");
+    // A screen reader starts: it is told where focus is.
+    client.register();
+    client.wait_for("the focus told", |heard| {
+        focused(heard).last() == Some(&node(SECRET))
+    });
 }

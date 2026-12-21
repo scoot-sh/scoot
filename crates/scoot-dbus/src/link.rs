@@ -2,7 +2,11 @@
 //! tray and the media module share (one copy: the tray's older one was
 //! moved onto this).
 //!
-//! Two states. **Waiting** owns an inotify fd on the bus socket's
+//! Two states, and a third for a link that dials without blocking
+//! ([`Link::start_dialing_on`]): **Dialing** owns the connection being
+//! set up on the poll, the way **Live** owns a set-up one.
+//!
+//! **Waiting** owns an inotify fd on the bus socket's
 //! directory for a filesystem path (and, only after the bus kept
 //! dropping the bar, a one-shot retry timer), or the retry timer alone
 //! for an abstract bus, which has no directory to watch: an abstract
@@ -36,7 +40,7 @@ use rustix::time::{
     timerfd_settime,
 };
 
-use super::conn::{self, Conn, Event};
+use super::conn::{self, Conn, Dial, Event};
 
 #[cfg(test)]
 mod tests;
@@ -96,6 +100,9 @@ enum Bus<S> {
         /// on an abstract bus.
         retry: Option<OwnedFd>,
     },
+    /// The set-up under way on the poll, for a link that dials without
+    /// blocking ([`Link::start_dialing_on`]).
+    Dialing(Box<Dial>),
     Live(Box<S>),
 }
 
@@ -120,6 +127,9 @@ pub struct Link<S: Session> {
     since: Option<Instant>,
     /// Connections in a row that died within [`QUICK_DEATH`].
     quick_deaths: u8,
+    /// Sets each connection up on the poll ([`Bus::Dialing`]) instead of
+    /// blocking for it.
+    dialing: bool,
 }
 
 impl<S: Session> Link<S> {
@@ -154,6 +164,20 @@ impl<S: Session> Link<S> {
         Self::start_on_with_retry(who, "session bus", addr, start, retry_after)
     }
 
+    /// As [`Link::start_on`], with every set-up (the first and each
+    /// redial) worked on the poll instead of blocking: the link is
+    /// [`Bus::Dialing`] until the bus has named us, and a bus that takes
+    /// the connection and never answers holds up nothing. For an app
+    /// whose frames and keys must not wait on a bus at all.
+    pub fn start_dialing_on(
+        who: &'static str,
+        bus_name: &'static str,
+        addr: Addr,
+        start: fn(Conn) -> S,
+    ) -> Self {
+        Self::begin(who, bus_name, addr, start, RETRY_AFTER_QUICK_DEATHS, true)
+    }
+
     /// As [`Link::start_on`], with the wait after [`MAX_QUICK_DEATHS`]
     /// quick deaths given explicitly (see [`Link::start_with_retry`]).
     /// Always compiled, like [`Addr::Stream`].
@@ -163,6 +187,17 @@ impl<S: Session> Link<S> {
         addr: Addr,
         start: fn(Conn) -> S,
         retry_after: Duration,
+    ) -> Self {
+        Self::begin(who, bus_name, addr, start, retry_after, false)
+    }
+
+    fn begin(
+        who: &'static str,
+        bus_name: &'static str,
+        addr: Addr,
+        start: fn(Conn) -> S,
+        retry_after: Duration,
+        dialing: bool,
     ) -> Self {
         let (target, stream, dial): (_, Option<UnixStream>, _) = match addr {
             Addr::Path(path) => (Some(Target::Path(path)), None, true),
@@ -190,6 +225,7 @@ impl<S: Session> Link<S> {
             start,
             since: None,
             quick_deaths: 0,
+            dialing,
         };
         match stream {
             Some(stream) => link.connected(stream),
@@ -203,22 +239,27 @@ impl<S: Session> Link<S> {
     pub fn live(&self) -> Option<&S> {
         match &self.bus {
             Bus::Live(live) => Some(live),
-            Bus::Waiting { .. } => None,
+            Bus::Waiting { .. } | Bus::Dialing(_) => None,
         }
     }
 
     pub fn live_mut(&mut self) -> Option<&mut S> {
         match &mut self.bus {
             Bus::Live(live) => Some(live),
-            Bus::Waiting { .. } => None,
+            Bus::Waiting { .. } | Bus::Dialing(_) => None,
         }
+    }
+
+    /// Whether a set-up is under way on the poll.
+    pub fn is_dialing(&self) -> bool {
+        matches!(self.bus, Bus::Dialing(_))
     }
 
     /// How many sources [`Link::watch`] adds now: the consumer's own
     /// numbers start after them.
     pub fn source_count(&self) -> usize {
         match &self.bus {
-            Bus::Live(_) => 1,
+            Bus::Live(_) | Bus::Dialing(_) => 1,
             Bus::Waiting { notify, retry } => {
                 usize::from(notify.is_some()) + usize::from(retry.is_some())
             }
@@ -240,6 +281,13 @@ impl<S: Session> Link<S> {
                     flags |= PollFlags::OUT;
                 }
                 add(conn.as_fd(), flags);
+            }
+            Bus::Dialing(dial) => {
+                let mut flags = PollFlags::IN;
+                if dial.want_write() {
+                    flags |= PollFlags::OUT;
+                }
+                add(dial.as_fd(), flags);
             }
             Bus::Waiting { notify, retry } => {
                 if let Some(notify) = notify {
@@ -265,6 +313,7 @@ impl<S: Session> Link<S> {
     ) -> bool {
         match &self.bus {
             Bus::Live(_) => self.on_bus(events, work),
+            Bus::Dialing(_) => self.on_dial(events),
             Bus::Waiting { notify, retry } => {
                 let retry_source = usize::from(notify.is_some());
                 if retry.is_some() && source == retry_source {
@@ -400,6 +449,13 @@ impl<S: Session> Link<S> {
     /// tests' socketpair end).
     #[cfg_attr(not(test), allow(dead_code))]
     fn connected(&mut self, stream: UnixStream) {
+        if self.dialing {
+            match Dial::start(stream) {
+                Ok(dial) => self.bus = Bus::Dialing(Box::new(dial)),
+                Err(_) => self.wait(),
+            }
+            return;
+        }
         match conn::setup(stream) {
             Ok(conn) => self.adopt(conn),
             Err(_) => self.wait(),
@@ -407,8 +463,21 @@ impl<S: Session> Link<S> {
     }
 
     /// Dials the bus; a failure waits, said on stderr so an empty module
-    /// names its reason.
+    /// names its reason. A link that dials on the poll only starts the
+    /// set-up here ([`Link::on_dial`] finishes it).
     fn connect(&mut self) {
+        if self.dialing {
+            let result = match &self.target {
+                Some(Target::Path(path)) => conn::dial(path),
+                Some(Target::Abstract(name)) => conn::dial_abstract(name),
+                None => return,
+            };
+            match result {
+                Ok(dial) => self.bus = Bus::Dialing(Box::new(dial)),
+                Err(error) => self.no_bus(&error),
+            }
+            return;
+        }
         let result = match &self.target {
             Some(Target::Path(path)) => conn::connect(path),
             Some(Target::Abstract(name)) => conn::connect_abstract(name),
@@ -416,14 +485,53 @@ impl<S: Session> Link<S> {
         };
         match result {
             Ok(conn) => self.adopt(conn),
+            Err(error) => self.no_bus(&error),
+        }
+    }
+
+    /// The bus could not be reached or set up: said, and waited for.
+    fn no_bus(&mut self, error: &conn::SetupError) {
+        scoot_rt::print::warn(format_args!(
+            "{}: {}: no {} ({error}); waiting for one",
+            crate::prog(),
+            self.who,
+            self.bus_name
+        ));
+        self.wait();
+    }
+
+    /// The set-up's socket is ready: one more step of it. Once the bus
+    /// has named us the session starts, as a blocking set-up's would; a
+    /// bus that said no or went away is waited for again.
+    fn on_dial(&mut self, events: PollFlags) -> bool {
+        let Bus::Dialing(dial) = &mut self.bus else {
+            return false;
+        };
+        let step = if events.intersects(PollFlags::ERR | PollFlags::NVAL) {
+            Err(conn::SetupError::Refused("the bus closed the set-up"))
+        } else {
+            // A hang-up still has its last bytes to read: the step reads
+            // them, then the end.
+            dial.step()
+        };
+        match step {
+            Ok(false) => false,
+            Ok(true) => {
+                let Bus::Dialing(dial) = core::mem::replace(
+                    &mut self.bus,
+                    Bus::Waiting {
+                        notify: None,
+                        retry: None,
+                    },
+                ) else {
+                    return false;
+                };
+                self.adopt(dial.into_conn());
+                false
+            }
             Err(error) => {
-                scoot_rt::print::warn(format_args!(
-                    "{}: {}: no {} ({error}); waiting for one",
-                    crate::prog(),
-                    self.who,
-                    self.bus_name
-                ));
-                self.wait();
+                self.no_bus(&error);
+                false
             }
         }
     }

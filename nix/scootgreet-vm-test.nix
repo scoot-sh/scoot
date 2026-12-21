@@ -508,26 +508,54 @@ pkgs.testers.runNixOSTest {
         everything = reader.succeed("cat /tmp/heard.jsonl") + json.dumps(tree)
         assert "wrong-battery" not in everything, "a typed password reached the screen reader"
 
-    with subtest("reader: Super+Alt+S starts Orca, which reads the screen, and a login ends it"):
+    with subtest("reader: Super+Alt+S starts Orca, which speaks the focused field, never a password, and a login ends it"):
         reader.send_key("meta_l-alt-s")
         reader.wait_until_succeeds("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=60))
         reader.wait_until_succeeds(f"test -s ${orcaDebug}", timeout=timedelta(seconds=60))
-        reader.sleep(timedelta(seconds=5))
-        reader.send_key("tab")
-        reader.sleep(timedelta(seconds=1))
-        reader.send_key("shift-tab")
 
-        def spoke(last_try):
+        def speaking() -> list[str]:
+            # Orca's debug log, one line per utterance it sends speech-dispatcher.
             log = reader.succeed(f"cat ${orcaDebug}")
-            if last_try:
-                reader.log("\n".join(log.splitlines()[-80:]))
-            return "SPEECH DISPATCHER: Speaking" in log and "assword" in log
+            return [line for line in log.splitlines() if "SPEECH DISPATCHER: Speaking '" in line]
 
-        retry(spoke, timeout=timedelta(seconds=60))
-        speech = reader.succeed(f"grep -a 'Speaking' ${orcaDebug} || true")
-        reader.log(speech)
-        assert "wrong-battery" not in reader.succeed(f"cat ${orcaDebug}"), "Orca was told the password"
-        reader.copy_from_vm(orcaDebug, "")
+        # Orca says its own start-up lines first; wait for them to settle.
+        def settled(last_try: bool) -> bool:
+            before = len(speaking())
+            reader.sleep(timedelta(seconds=2))
+            return before > 0 and len(speaking()) == before
+
+        retry(settled, timeout=timedelta(seconds=60))
+        mark = len(speaking())
+        # Focus back to the name, then on to the password, as the
+        # listener heard it above: Orca must say each field by its name,
+        # in lines of their own made after each move.
+        def says(what: str, since: int) -> int:
+            def named(last_try: bool) -> bool:
+                said = speaking()[since:]
+                if last_try:
+                    reader.log("\n".join(said) or f"Orca said nothing since line {since}")
+                return any(re.search(rf"Speaking '[^']*\b{what}\b", line) for line in said)
+
+            retry(named, timeout=timedelta(seconds=60))
+            return len(speaking())
+
+        reader.send_key("shift-tab")
+        mark = says("Username", mark)
+        reader.send_chars("\n")
+        says("Password", mark)
+        reader.log("\n".join(speaking()))
+        # A wrong password typed while Orca runs: the refusal reaches the
+        # listener, and the typed text is nowhere in Orca's log.
+        marked = len(heard(reader))
+        reader.send_chars("orca-heard-7\n")
+        wait_heard(
+            reader,
+            "the second refusal spoken",
+            lambda e: e in heard(reader)[marked:] and e["type"] == "object:announcement" and e.get("data"),
+        )
+        reader.sleep(timedelta(seconds=2))
+        assert "orca-heard-7" not in reader.succeed(f"cat ${orcaDebug}"), "Orca was told the password"
+        reader.copy_from_machine("${orcaDebug}")
         reader.send_chars("foobar\n")
         reader.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
         reader.wait_until_fails("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=30))

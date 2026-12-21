@@ -859,6 +859,20 @@ let
       type = lib.types.attrsOf lib.types.raw;
       default = { };
     };
+    # What scootgreet's `screenReader.enable` turns on: nixpkgs'
+    # `services/desktops/gnome/at-spi2-core.nix` and
+    # `services/accessibility/speechd.nix` at the pinned rev (orca.nix
+    # sets the same two). A definition needs its option even under a
+    # false `mkIf`; the real-NixOS checks in nix/scootgreet-tests.nix
+    # read them against the real modules.
+    options.services.gnome.at-spi2-core.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+    };
+    options.services.speechd.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+    };
   };
 
   # The one Stylix leaf the greeter's `background` assertion reads

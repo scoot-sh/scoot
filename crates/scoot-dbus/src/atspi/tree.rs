@@ -238,9 +238,12 @@ impl Tree {
 /// descriptions first (a name a client caches is right before anything
 /// points at it), then the nodes that appeared, every state change but
 /// focus arriving, the nodes that went, and last the focus arriving, so
-/// the control a screen reader names is complete when it does. A node
-/// not shown in either table says no state change; a name or description
-/// change is said whether shown or not, since a client may hold it.
+/// the control a screen reader names is complete when it does. A change
+/// is said whether the node is shown or not, since a client may hold it
+/// in its cache from when it was: a list's selected row, moved while the
+/// list is closed, is right when the list opens again. A hidden node's
+/// `SHOWING`, `VISIBLE` and `FOCUSED` are never on ([`Tree::states`]),
+/// so hiding a node says those once and nothing after.
 pub fn changes(old: &Tree, new: &Tree, out: &mut dyn FnMut(Change)) {
     if old.len() != new.len() {
         return;
@@ -299,9 +302,6 @@ fn appeared(old: &Tree, new: &Tree, id: NodeId) -> Option<(NodeId, i32)> {
 /// `id`'s state changes: focus arriving alone when `focus_in`, every
 /// other one otherwise.
 fn states(old: &Tree, new: &Tree, id: NodeId, out: &mut dyn FnMut(Change), focus_in: bool) {
-    if !old.is_shown(id) && !new.is_shown(id) {
-        return;
-    }
     let (was, is) = (old.states(id), new.states(id));
     if was == is {
         return;

@@ -239,6 +239,9 @@ switch back.
 
 The clock shows 12 or 24 hours by the `LC_TIME` or `LANG` greetd runs with.
 
+On several screens, every screen shows the wallpaper and the clock, and one
+shows the field.
+
 ## Screen readers
 
 Press **Super+Alt+S** on the login screen to start the screen reader, and
@@ -269,7 +272,8 @@ its settings in the greeter user's home, which must be writable, or in
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` set in its command. Without the
 bus the screen works as before, says once in the journal why no screen
 reader can read it, and Super+Alt+S starts a screen reader that hears
-nothing. On NixOS, `programs.scootgreet.screenReader.enable` sets all of
+nothing. A bus that never answers holds up nothing either: the screen
+draws and takes keys while it waits. On NixOS, `programs.scootgreet.screenReader.enable` sets all of
 this up ([On NixOS](#on-nixos)).
 
 | Key | Type | Default | Meaning |
@@ -281,9 +285,6 @@ this up ([On NixOS](#on-nixos)).
 [screen-reader]
 start = true
 ```
-
-On several screens, every screen shows the wallpaper and the clock, and one
-shows the field.
 
 ## Who it offers
 

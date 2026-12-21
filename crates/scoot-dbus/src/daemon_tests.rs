@@ -857,3 +857,71 @@ fn a_raised_cap_dispatches_what_the_default_answers() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }
+
+/// Steps `dial` on its own `poll` until it is set up, or fails the test.
+fn dialled(mut dial: conn::Dial) -> Conn {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the dial never finished"
+        );
+        {
+            let fd = dial.as_fd();
+            let mut flags = PollFlags::IN;
+            if dial.want_write() {
+                flags |= PollFlags::OUT;
+            }
+            let mut fds = [PollFd::new(&fd, flags)];
+            let _ = poll(
+                &mut fds,
+                Some(&Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 50_000_000,
+                }),
+            );
+        }
+        if dial.step().expect("the daemon sets us up") {
+            return dial.into_conn();
+        }
+    }
+}
+
+#[test]
+fn a_dial_worked_on_the_poll_is_named_and_calls_as_a_blocking_set_up_does() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let mut conn = dialled(conn::dial(&daemon.path()).expect("the daemon takes the connection"));
+    assert!(conn.unique().starts_with(':'), "{}", conn.unique());
+    bus_call(&mut conn, "GetId", "", &[], 7);
+    until(&mut conn, |event| {
+        matches!(event, Event::Reply { token: 7, .. })
+    });
+}
+
+#[test]
+fn a_dial_to_a_bus_that_never_answers_returns_at_once_and_waits() {
+    let dir = std::env::temp_dir().join(format!("scoot-dial-hung-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("bus");
+    let _ = std::fs::remove_file(&path);
+    // Takes connections and never says a word.
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let started = std::time::Instant::now();
+    let mut dial = conn::dial(&path).expect("the socket takes the connection");
+    let (_held, _) = listener.accept().unwrap();
+    for _ in 0..5 {
+        assert!(
+            !dial.step().expect("a quiet bus is no error"),
+            "set up by nobody"
+        );
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(200),
+        "a quiet bus held the dial for {:?}",
+        started.elapsed()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

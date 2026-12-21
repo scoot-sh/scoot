@@ -165,10 +165,17 @@ impl Power {
         Addr::Path(scoot_dbus::conn::system_bus_path())
     }
 
-    /// Dials the bus, once: the first frame is up.
+    /// Dials the bus, once: the first frame is up. The set-up runs on the
+    /// screen's `poll`, so a bus that never answers holds up no frame and
+    /// no key.
     pub fn begin(&mut self) {
         if let Some(addr) = self.addr.take() {
-            self.link = Some(Link::start_on("power", "system bus", addr, Logind::start));
+            self.link = Some(Link::start_dialing_on(
+                "power",
+                "system bus",
+                addr,
+                Logind::start,
+            ));
             self.refresh();
         }
     }
