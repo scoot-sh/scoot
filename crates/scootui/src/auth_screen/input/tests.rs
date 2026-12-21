@@ -10,6 +10,11 @@ const RETURN: u32 = 0xff0d;
 const ESCAPE: u32 = 0xff1b;
 const BACKSPACE: u32 = 0xff08;
 
+/// The only Compose table these tests decode through: one sequence, so the
+/// host's table for a locale, and the developer's own `$XCOMPOSEFILE` or
+/// XCompose, never change what a test types.
+const COMPOSE: &str = "<dead_acute> <e> : \"é\" U00E9\n";
+
 #[test]
 fn enter_submits_and_escape_clears() {
     let mut buf = [0u8; 32];
@@ -157,7 +162,7 @@ fn key(code: u32, pressed: bool) -> Event {
 
 #[test]
 fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
-    let mut input = Input::new("test", "C".into());
+    let mut input = Input::with_compose_buffer("test", COMPOSE);
     let mut buf = [0u8; 64];
     let mut entry = PasswordEntry::new(&mut buf[..]);
     let text = us_de();
@@ -240,7 +245,7 @@ fn a_real_keymap_types_shows_its_layouts_and_wipes_the_key_buffer() {
 
 #[test]
 fn a_single_layout_shows_no_chip() {
-    let mut input = Input::new("test", "C".into());
+    let mut input = Input::with_compose_buffer("test", COMPOSE);
     let mut buf = [0u8; 8];
     let mut entry = PasswordEntry::new(&mut buf[..]);
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
@@ -268,7 +273,7 @@ fn layouts_without_a_name_type_and_show_no_chip() {
         .map(|line| format!("{line}\n"))
         .collect();
     assert_ne!(unnamed, us_de());
-    let mut input = Input::new("test", "C".into());
+    let mut input = Input::with_compose_buffer("test", COMPOSE);
     let mut buf = [0u8; 8];
     let mut entry = PasswordEntry::new(&mut buf[..]);
     input.on_event(
@@ -289,7 +294,7 @@ fn layouts_without_a_name_type_and_show_no_chip() {
 
 #[test]
 fn a_garbage_keymap_keeps_the_seat_usable() {
-    let mut input = Input::new("test", "C".into());
+    let mut input = Input::with_compose_buffer("test", COMPOSE);
     let mut buf = [0u8; 8];
     let mut entry = PasswordEntry::new(&mut buf[..]);
     input.on_event(

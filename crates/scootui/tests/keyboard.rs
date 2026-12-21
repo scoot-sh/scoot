@@ -76,10 +76,8 @@ struct State {
 
 impl State {
     fn new() -> Self {
-        let mut seat = KeyboardSeat::new();
-        seat.set_compose_locale(std::ffi::OsStr::new("C"));
         Self {
-            seat,
+            seat: KeyboardSeat::new(),
             text: Vec::new(),
             repeats: 0,
             keymap_bytes: None,
@@ -433,9 +431,8 @@ fn layout_set_types_through_msg_type() {
         let Some(mut harness) = Harness::start(&tag, "", &env) else {
             continue;
         };
-        // Compose for the intl row comes from the host's table (the
-        // launcher will carry the session locale the same way); every
-        // other row decodes direct, table or not.
+        // No Compose table: every row, intl's "é" included, has a key
+        // for each character, so it decodes direct.
         harness.map_window();
         harness.type_text(case.text);
         // Quiesce: releases arrive behind the presses.
