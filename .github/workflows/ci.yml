@@ -536,8 +536,8 @@ jobs:
             # and of every job that needs one, and they are set below, after
             # the rules that lower outputs. When it cannot tell (text
             # outside the jobs changed, the changes job itself, a YAML anchor
-            # or alias, an escape, a job that may read a changed job's needs
-            # context),
+            # or alias, a running job that says needs anywhere but its
+            # needs: and if:),
             # ci.yml stays in the list and the catch-all runs everything.
             if grep -qxF .github/workflows/ci.yml <<<"$changed" && forced=$(python3 scripts/ci-workflow-jobs "$base"); then
               printf 'ci.yml changes the jobs behind:\n%s\n' "$forced"
@@ -1464,7 +1464,7 @@ jobs:
 
   # The repository's mechanical rules (scripts/check-repo-rules, which
   # lists them): spelling, no names after issue numbers, one nixpkgs pin,
-  # ci-ok's needs, the pnpm deps pins' lockfile records, and more. A few
+  # ci-ok's dependency list, the pnpm deps pins' lockfile records, and more. A few
   # seconds of python with no build, so it runs on every change. The fuzz
   # lockfile check is here too: a stale `crates/*/fuzz/Cargo.lock` fails in
   # seconds instead of at the fuzz step's `cargo fetch --locked`. It
@@ -1473,7 +1473,7 @@ jobs:
   # a push, and of its Claude Code hook, of packaging.yml's advisory
   # tracking-issue script, which calls no network, and of
   # scripts/clippy-features, the feature matrix (its planted-feature test
-  # runs `cargo metadata` on a scratch crate, which needs no build either),
+  # runs `cargo metadata` on a scratch crate, with no build either),
   # and of scripts/check-libc-via-xkbcommon (`cargo tree` over stand-in
   # path crates, no build).
   repo-rules:
@@ -1570,7 +1570,7 @@ jobs:
             } | scripts/check-repo-rules --skip-ci-text
           fi
 
-  # The promo script (scripts/promo-shots.sh): a real run needs nix and
+  # The promo script (scripts/promo-shots.sh): a real run takes nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
   # process-list check are seconds of python. So are the tests of
   # scripts/promo-nixos.sh, which runs it in a NixOS VM (promo.yml, by hand). The same job tests
@@ -1622,7 +1622,7 @@ jobs:
   # that the greeter-started session orders the display import before
   # `scoot-session.target`, heals stale sessions, refuses live ones, blocks
   # in `busctl wait` instead of polling, and survives a manager re-exec.
-  # Its `systemctl`/`busctl` are faked, so it needs just sh and python3 --
+  # Its `systemctl`/`busctl` are faked, so it uses just sh and python3 --
   # no seat, no user manager, no nix -- and runs on ubuntu-latest as well
   # as macOS. Runs when the launcher, its units or the harness change, on
   # the catch-all, and on every push to main; fail open like the other
@@ -2280,11 +2280,11 @@ jobs:
   # The CPU-only minimal product, split out of `linux` so its Smithay
   # rebuild (a different feature unification) runs in parallel: its build
   # contract, clippy, both test runners, and the minimal smoke run. Same
-  # `needs: changes` + scoot gate as `linux`, and the same `linux-lt-cargo-`
+  # `changes` dependency and scoot gate as `linux`, the same `linux-lt-cargo-`
   # key prefix -- these *are* the `linux` job's entries, restored
   # read-only. It saves nothing, so the repo keeps a single `linux-lt-cargo-`
   # cache line (see the `linux` job's save step for why only one line can
-  # exist under the 10 GB budget). The xwayland feature needs no job of its
+  # exist under the 10 GB budget). The xwayland feature wants no job of its
   # own: it is on by default, so `linux` builds it, runs its live suites
   # and its smoke run, and lints it alone.
   linux-minimal:
@@ -2357,10 +2357,10 @@ jobs:
       - name: Build --no-default-features, and assert the minimal product's contract
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          # No C compiler via `CC`: proves the minimal build needs none
+          # No C compiler via `CC`: proves the minimal build uses none
           # (build.rs compiles the stub only under `gpu-scanout`). Only `CC`
           # is faked, never `PATH`: the `cc` crate takes its compiler from
-          # `CC`, while rustc still needs the real `cc` driver to link the
+          # `CC`, while rustc still wants the real `cc` driver to link the
           # build script itself -- shadowing `cc` on `PATH` breaks that link
           # step even when no C is compiled (seen live in CI).
           mkdir -p "$RUNNER_TEMP/no-cc"
@@ -2753,7 +2753,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg" >>"$GITHUB_ENV"
 
       # Restore-only, from the Linux job's entries: they hold the Smithay
-      # build this job needs, and this job adds nothing worth saving twice.
+      # build this job uses, and this job adds nothing worth saving twice.
       - name: Restore the cargo cache
         uses: actions/cache/restore@v6
         with:
@@ -2990,8 +2990,8 @@ jobs:
   # playwright-core and three.js; no `playwright install`).
   # lab/scripts/gl-determinism.cjs renders its default scenes
   # (gl-determinism-scenes.ts: every layer kind) under two looks twice
-  # in one browser and once in a fresh one and needs the same bytes each
-  # time. Its own job rather than a step in `lab`: it needs no
+  # in one browser and once in a fresh one and must give the same bytes each
+  # time. Its own job rather than a step in `lab`: it takes no
   # cargo build, so it runs beside that job instead of after it, and only
   # when something that decides a scene's pixels changes (lab_gl), not on
   # every lab edit.
@@ -3239,7 +3239,7 @@ jobs:
           # the scootbar-integration job, against real compositors), so its
           # tests move with it (default, smallest and each feature alone,
           # mirroring the clippy matrix above). The seat keyboard's headless
-          # test needs its harness too, so that pair runs as one feature set.
+          # test wants its harness too, so that pair runs as one feature set.
           # The freedesktop file readers (scoot-xdg) run here as scootui's
           # leaf.
           cargo nextest run -p scootui -p scoot-rt -p scoot-xdg "${run[@]}"
@@ -3390,7 +3390,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg" >>"$GITHUB_ENV"
 
       # Restore-only, from the Linux job's entries: they hold the Smithay
-      # build this job needs.
+      # build this job uses.
       - name: Restore the cargo cache
         uses: actions/cache/restore@v6
         with:
@@ -4303,9 +4303,9 @@ jobs:
   # The one required check for the merge queue (and for PRs, if a ruleset
   # asks). Requiring each job by name is brittle (two dozen names to keep in
   # step), so this always-run job stands in for them all: it passes only when
-  # no job it needs failed or was cancelled. Skipped is fine. `always()`, not
+  # no job it waits on failed or was cancelled. Skipped is fine. `always()`, not
   # `!cancelled()`: a skipped ci-ok would count as passing. Add every new job
-  # to its `needs`.
+  # to the list below.
   ci-ok:
     name: ci-ok
     if: always()

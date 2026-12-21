@@ -1419,12 +1419,15 @@ class WorkflowJobsTest(unittest.TestCase):
         with self.assertRaisesRegex(wj.Unsure, "the changes job changed"):
             wj.touched(base, base.replace("    runs-on: a\n", "    runs-on: b\n", 1))
 
-    def test_a_yaml_anchor_alias_or_merge_key_runs_everything(self):
+    def test_a_yaml_anchor_alias_merge_key_or_tag_runs_everything(self):
         for what, line in {
             "anchor": "    env: &planted\n      A: b\n",
             "alias": "    env: *planted\n",
             "merge key": "    env:\n      <<: *planted\n",
             "list anchor": "    env:\n      - &planted a\n",
+            # bmVlZHM= is base64 for needs.
+            "binary tag": "    env:\n      A: !!binary bmVlZHM=\n",
+            "verbatim tag": "    env:\n      A: !<tag:yaml.org,2002:str> a\n",
         }.items():
             with self.subTest(what):
                 head = lambda t, line=line: self.edit_promo_step(
@@ -1506,6 +1509,9 @@ class WorkflowJobsTest(unittest.TestCase):
             "multi-line, a blank line before the rest": ("    if: github.event_name == 'push' ||\n\n"
                                                          "      needs.changes.outputs.promo != 'false'\n"),
             "folded block, a blank line first": "    if: >\n\n      ${{ needs.changes.outputs.promo == 'false' }}\n",
+            "a whole gate that goes on, past its line, with no needs": (
+                "    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' }}\n"
+                "      && github.event_name == 'push'\n"),
             "quoted, a blank line inside": ("    if: \"${{ !cancelled() &&\n\n"
                                             "      needs.changes.outputs.promo == 'false' }}\"\n"),
         }.items():
@@ -1534,6 +1540,50 @@ class WorkflowJobsTest(unittest.TestCase):
                     "    steps:\n"
                     "      - run: echo before\n")
 
+    @staticmethod
+    def in_promo(text, anchor, new):
+        """text with new just before the first anchor in the promo job."""
+        at = text.index(anchor, text.index("\n  promo:\n"))
+        return text[:at] + new + text[at:]
+
+    def test_a_running_job_that_reads_needs_past_its_gate_runs_everything(self):
+        # Only the outputs a job-level if: names are forced, so a step that
+        # reads another output sees it unset. Here it would skip the step,
+        # ci-ok would pass, and main would go red.
+        tests_step = "      - name: The promo scripts' tests and shellcheck\n"
+        esc = chr(92) + "x6e"
+        steps = {
+            "a step's if:": "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
+            "a step's bare if:": "      - if: needs.changes.outputs.lab != 'false'\n        run: exit 1\n",
+            "a step's env:": ("      - env:\n          LAB: ${{ needs.changes.outputs.lab }}\n"
+                              "        run: test \"$LAB\" = false\n"),
+            "an escaped step if:": (f"      - if: \"${{{{ {esc}eeds.changes.outputs.lab != 'false' }}}}\"\n"
+                                    "        run: exit 1\n"),
+            "a capitalised step if:": "      - if: ${{ NEEDS.changes.outputs.lab != 'false' }}\n        run: exit 1\n",
+            "an escape on a quoted value's second line": (
+                f"      - env:\n          LAB: \"${{{{\n            {esc}eeds.changes.outputs.lab }}}}\"\n"
+                "        run: test \"$LAB\" = false\n"),
+            "an escaped line break": ("      - if: \"${{ nee" + chr(92) + "\n            ds.changes.outputs.lab != 'false' }}\"\n"
+                                      "        run: exit 1\n"),
+            "a comment": "      # The next step needs ffmpeg.\n",
+        }
+        for what, step in steps.items():
+            with self.subTest(what):
+                head = lambda t, step=step: self.in_promo(t, tests_step, step)
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+        with self.subTest("a matrix"):
+            matrix = ("    strategy:\n      matrix:\n"
+                      "        lab: ${{ fromJSON(needs.changes.outputs.lab != 'false' && '[1]' || '[]') }}\n")
+            self.assertEqual(self.run_edit(lambda t: self.in_promo(t, "    steps:\n", matrix)), self.EVERYTHING)
+        with self.subTest("in a job a running job needs"):
+            reads = self.BEFORE_PROMO.replace(
+                "      - run: echo before\n",
+                "      - if: ${{ needs.changes.outputs.lab != 'false' }}\n        run: exit 1\n")
+            needs_it = lambda t: t.replace("  promo:\n    name: promo script\n    needs: changes\n",
+                                           "  promo:\n    name: promo script\n    needs: [changes, planted-before-promo]\n", 1)
+            base = lambda t: needs_it(self.plant(t, reads))
+            self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
     def test_what_an_edited_job_needs_runs_too(self):
         # promo needs a job gated on portal; GitHub skips promo if it skips
         # that, and ci-ok counts a skipped job as passing.
@@ -1545,6 +1595,10 @@ class WorkflowJobsTest(unittest.TestCase):
         event = self.BEFORE_PROMO.replace(
             "${{ !cancelled() && needs.changes.outputs.portal != 'false' }}", "github.event_name == 'push'")
         base = lambda t: needs_it(self.plant(t, event))
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+        # So does one written on one flow-style line, whose if: it cannot read.
+        flow = "  planted-before-promo: {runs-on: ubuntu-latest, if: \"github.event_name == 'push'\", steps: [{run: exit 0}]}"
+        base = lambda t: needs_it(self.plant(t, flow))
         self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
 
     def test_a_needs_list_reads_past_comments_and_fails_on_anything_else(self):

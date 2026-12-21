@@ -24,6 +24,11 @@ blank, a comment, `  name:` with nothing after the colon, `    key:` or
 key other than `if:`. Under `needs:` only `      - name` lines go. Any
 other line is Unsure.
 
+Threat model: it trusts the grammar above to find each job, its
+`needs:` and its job-level `if:` as GitHub reads them, and it trusts that
+those two are a running job's only reads of any other job. Whatever it
+cannot show holds runs everything.
+
 It exits non-zero, with the reason on stderr, and the caller runs
 everything, when:
 - a line after `jobs:` is outside that grammar (a flow-style job, a
@@ -36,11 +41,12 @@ everything, when:
 - the `changes` job itself changed (its outputs and the classify step
   decide what every other job does);
 - either version holds a YAML anchor, alias or merge key, through which
-  one job's text can change another's;
-- a job that needs a changed job, other than ci-ok, which only collects
-  results, may read a needs context other than `needs.changes.`: it says
-  `needs` in any case (GitHub reads NEEDS as needs) past its `needs:` key,
-  or holds a backslash anywhere (an escape could spell needs);
+  one job's text can change another's, or a `!!` or `!<` tag;
+- a job that will run (changed, needing a changed job, or needed by a
+  running one), ci-ok aside, says `needs` in any case anywhere but its
+  `needs:` key and its job-level `if:`, as written or with every
+  double-quoted escape decoded: a step's `if:`, an `env:` or a matrix
+  could read an output the edit did not set, or another job's result;
 - a `needs:` that is not one name, a one-line `[a, b]` or a block list
   of `      - name` lines;
 - a job-level `if:` that says `needs`, in any case, but is not the
@@ -184,27 +190,47 @@ _GATED = re.compile(r"\$\{\{ !cancelled\(\) && "
 
 # GitHub reads context names in any case: NEEDS.promo is needs.promo.
 _NEEDS_WORD = re.compile(r"(?i)needs")
-_CHANGES_READ = re.compile(r"(?i)needs\.changes\.")
+# A double-quoted YAML escape. Only the hex ones can make a letter, and an
+# escaped line break joins its lines.
+_ESCAPE = re.compile(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|\n[ \t]*|.)", re.S)
 
 
-def reads_needs(job):
-    """Whether a job could read a needed job's context other than changes'.
+def _unescaped(match):
+    e = match.group(1)
+    if e[0] == "\n":
+        return ""
+    if len(e) > 1:
+        try:
+            return chr(int(e[1:], 16))
+        except ValueError:
+            pass
+    return " "
 
-    Yes for any `needs`, in any case, outside its `needs:` key and
-    `needs.changes.` reads, and for any backslash: in a double-quoted
-    scalar `\\x6eeeds` is needs, which GitHub decodes. It errs towards
-    yes (a comment saying "needs" counts): only ci-ok needs more than
-    changes in today's ci.yml, and ci-ok is skipped."""
+
+def reads_past_its_gate(job):
+    """Whether a job's text says `needs`, in any case, anywhere but its
+    `needs:` key and its job-level `if:`, as written or with every
+    double-quoted escape decoded.
+
+    The script forces only the outputs a job-level `if:` names, so any
+    other read of the needs context (a step's `if:`, an `env:`, a matrix,
+    another job's result) could see a value the edit did not set. It errs
+    towards yes: a comment saying needs counts. Escapes are decoded
+    everywhere, `run:` scripts and single quotes too, because which text is
+    double-quoted depends on where each scalar starts and ends; decoding
+    more only adds false alarms, and those run everything."""
     text, _ = job
     rest, under_needs = [], False
     for line in text.splitlines():
         key = _KEY.fullmatch(line)
         if key:
             under_needs = key.group(1) == "needs"
+            if key.group(1) == "if":
+                continue
         if not under_needs:
             rest.append(line)
     rest = "\n".join(rest)
-    return "\\" in rest or bool(_NEEDS_WORD.search(_CHANGES_READ.sub("", rest)))
+    return bool(_NEEDS_WORD.search(rest) or _NEEDS_WORD.search(_ESCAPE.sub(_unescaped, rest)))
 
 
 def gate(job):
@@ -237,6 +263,9 @@ def touched(base_text, head_text):
         hit = _ANCHOR.search(text)
         if hit:
             raise Unsure(f"a YAML anchor, alias or merge key at {name}: {hit.group(0).strip()!r}")
+        if "!!" in text or "!<" in text:
+            # A tag such as !!binary can make a value's text something else.
+            raise Unsure(f"a YAML tag at {name}")
     base_top, base_jobs = split(base_text)
     head_top, head_jobs = split(head_text)
     if base_top != head_top:
@@ -258,8 +287,6 @@ def touched(base_text, head_text):
         for dependent in dependents.get(name, []):
             if dependent == COLLECTOR:
                 continue
-            if reads_needs(head_jobs[dependent]):
-                raise Unsure(f"{dependent} needs {name} and may read its context")
             todo.append(dependent)
     # What a running job needs must run too, or GitHub skips it.
     # ci-ok runs on every event and passes on skipped jobs, so what it
@@ -276,6 +303,12 @@ def touched(base_text, head_text):
             raise Unsure(f"a running job needs {name}, whose if: it cannot force")
         run.add(name)
         up += needs(head_jobs[name])
+    # Each running job's only read of another job must be its gate and
+    # its needs:, or a step could see a value nothing set. ci-ok, which
+    # collects every result, runs on every event anyway.
+    for name in sorted(run - {COLLECTOR}):
+        if reads_past_its_gate(head_jobs[name]):
+            raise Unsure(f"{name} says needs past its needs: and if:")
     outputs = variables(head_jobs)
     out = set()
     for name in run:

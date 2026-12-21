@@ -209,12 +209,16 @@ side so a run costs the longest job, not the sum:
   - text outside `jobs:` changed (`on`, `env`, `permissions`,
     `concurrency`, a comment above the first job);
   - the `changes` job changed;
-  - a YAML anchor, alias or merge key anywhere in either version;
-  - a job that needs a changed job, other than `ci-ok`, could read a
-    `needs` context other than `needs.changes.`. It counts as reading one
-    if it says `needs` in any case outside its `needs:` key, because
-    GitHub reads `NEEDS` as `needs`. A backslash anywhere in it counts
-    too, since an escape can spell `needs`;
+  - a YAML anchor, alias, merge key, or `!!` or `!<` tag anywhere in either
+    version;
+  - a job that will run (changed, needing a changed job, or needed by a
+    running one), `ci-ok` aside, says `needs` in any case outside its
+    `needs:` key and its job-level `if:`. Only those two are forced, so a
+    step's `if:`, an `env:` or a matrix that reads `needs` could see an
+    output the edit didn't set. The check reads the text as written and
+    with every double-quoted escape decoded, `run:` scripts included, so
+    `\x6e` can't spell `needs`. A comment that says "needs" counts too,
+    so ci.yml's job comments avoid the word;
   - a `needs:` that isn't one name, a one-line `[a, b]` or a block list of
     names, or that names something that isn't a job;
   - a job-level `if:` that says `needs`, in any case, but isn't the
@@ -228,6 +232,14 @@ side so a run costs the longest job, not the sum:
 
   A test feeds the real `ci.yml` through the grammar, so the grammar
   can't drift from the file.
+
+  The threat model, which is what a review checks: the script trusts two
+  things. First, the grammar finds each job, its `needs:` and its
+  job-level `if:` exactly as GitHub reads them. Second, those two are a
+  running job's only reads of any other job: no other `needs`, in any
+  case or behind any escape, and nothing outside the jobs or in the
+  `changes` job changed. Anything it can't show both hold for runs
+  everything.
 
   A `ci.yml` change plus other files runs the union. Over the 9 queue runs
   from 2026-12-20 to 12-21 that changed `ci.yml`, this would have cut
