@@ -110,15 +110,16 @@ so a screen reader hears how long the password is and never what it is.
 Backspace is said too.
 
 What goes out while a screen reader listens: how many characters the
-password has, when each was typed, and the keys that type nothing as
-themselves: Backspace, Delete,
-Insert, Home, End, Page Up, Page Down, the arrows, Tab, Enter, Escape,
-the function keys, Ctrl, Alt, Super, Menu, Num Lock, the media keys,
-and on the keypad Enter, Tab and F1 to F4, and its navigation keys while
-Num Lock is off. Each key that types goes
-as a dot, pressed and released at once, so how long you held it does
-not go out, and Shift, Caps Lock, AltGr and the dead keys are left out. That is what GTK 3
-tells a screen reader of a password field. Any program in your session
+password has, when each was typed, and the keys that type nothing. Each
+key that types goes as a dot, pressed and released at once, so how long
+you held it does not go out. Every key that types nothing goes as
+itself, among them Backspace, Delete, Insert, Home, End, Page Up, Page
+Down, the arrows, Tab, Enter, Escape, Print Screen, Pause, Scroll Lock,
+Menu, Num Lock, the function keys, Ctrl, Alt, Super, Meta, Hyper, the
+media keys, and on the keypad Enter, Tab, F1 to F4 and, while Num Lock
+is off, the navigation keys. Shift, Caps Lock, AltGr, Compose, the dead
+keys, the input-method keys and Shift+Tab are not handed on at all. That is what GTK 3 tells a screen
+reader of a password field. Any program in your session
 can join the accessibility bus and see it, while the screen is locked
 too. While nothing listens on that bus, no key goes out.
 

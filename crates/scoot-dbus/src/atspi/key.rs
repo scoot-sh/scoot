@@ -11,11 +11,14 @@
 //! In a password field no key that types goes as itself: it goes as the
 //! mask character's key ([`MASK_KEYSYM`]), with no hardware code and
 //! no Shift or Caps Lock, and its release goes with its press, so how
-//! long it was held is not handed on; Shift and Caps Lock themselves are
-//! not handed on. The keys that edit and move (BackSpace, Delete, the
-//! arrows, Tab, Return, Escape) go as they are. What a listener on the
-//! accessibility bus still learns is what GTK 3's bridge told it: how
-//! many characters, when each was typed, and the editing keys.
+//! long it was held is not handed on. Shift, Caps Lock, AltGr, Compose,
+//! the dead keys, the input-method keys, `Mode_switch` and Shift+Tab
+//! (`ISO_Left_Tab`) are not handed on at all: each says how the keys
+//! after it type. Every other key that types nothing (BackSpace, Delete,
+//! the arrows, Tab, Return, Escape, the function keys, Ctrl, Alt, ...)
+//! goes as it is. What a listener on the accessibility bus still learns
+//! is what GTK 3's bridge told it: how many characters, when each was
+//! typed, and the keys that type nothing.
 
 use super::tree::MASK;
 use crate::proto::Writer;
@@ -116,6 +119,16 @@ fn is_iso(keysym: u32) -> bool {
     (0xfe00..=0xfeff).contains(&keysym)
 }
 
+/// Whether a key only says how the keys after it type: Compose
+/// (`Multi_key`), the input-method keys (0xff21 to 0xff3f: the kana and
+/// Hangul modes, code input, conversion and candidates) and
+/// `Mode_switch` (the script and group switch, AltGr on some layouts).
+/// In a password field one would say the dots after it make one
+/// character, or which script they are in, so it is not handed on.
+fn selects_typing(keysym: u32) -> bool {
+    matches!(keysym, 0xff20..=0xff3f | 0xff7e)
+}
+
 /// The keycodes a keyboard can have: evdev's last (`KEY_MAX`, 0x2ff) plus 8.
 const KEYCODES: usize = 0x2ff + 8 + 1;
 
@@ -171,7 +184,7 @@ pub fn handed_on(key: Key, secret: bool) -> Option<Key> {
     if !secret {
         return Some(key);
     }
-    if is_shift(key.keysym) || is_iso(key.keysym) {
+    if is_shift(key.keysym) || is_iso(key.keysym) || selects_typing(key.keysym) {
         return None;
     }
     let modifiers = key.modifiers & !(modifier::SHIFT | modifier::SHIFT_LOCK);
