@@ -1362,6 +1362,11 @@ class WorkflowJobsTest(unittest.TestCase):
 
     def test_a_step_only_edit_runs_the_job_ci_ok_and_what_needs_it(self):
         self.assertEqual(self.run_edit(self.edit_promo_step), {"promo"})
+        # An edit to ci-ok alone runs nothing more: it runs on every event.
+        ci_ok = jobs()["ci-ok"]
+        self.assertEqual(self.run_edit(lambda t: t.replace(ci_ok, ci_ok.replace(
+            "      - name: Every job passed or was skipped\n",
+            "      - name: Every job passed or was skipped\n        # planted\n", 1), 1)), set())
         # ci-ok runs on every event and collects promo's result.
         self.assertEqual(cf.job_if(jobs()["ci-ok"]), "always()")
         self.assertIn("      - promo\n", jobs()["ci-ok"])
@@ -1435,6 +1440,84 @@ class WorkflowJobsTest(unittest.TestCase):
         broken = lambda t: t.replace("\njobs:\n", "\njobz:\n", 1)
         self.assertEqual(self.run_edit(lambda t: self.edit_promo_step(CI_YML), base=broken),
                          self.EVERYTHING)
+
+    def test_a_top_level_key_after_the_jobs_runs_everything(self):
+        for what, tail in {
+            "defaults": "\ndefaults:\n  run:\n    shell: bash\n",
+            "env": "\nenv:\n  PLANTED: 1\n",
+        }.items():
+            with self.subTest(what):
+                head = lambda t, tail=tail: self.edit_promo_step(t) + tail
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
+                self.assertEqual(self.run_edit(lambda t, tail=tail: t + tail), self.EVERYTHING)
+
+    PROMO_IF = "    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' }}\n"
+
+    @classmethod
+    def promo_if(cls, text, new):
+        start = text.index("\n  promo:\n")
+        at = text.index(cls.PROMO_IF, start)
+        return text[:at] + new + text[at + len(cls.PROMO_IF):]
+
+    def test_an_if_only_edit_runs_the_job_on_its_new_gate(self):
+        # Only the if: changes, and the gate forced is HEAD's, not BASE's.
+        head = lambda t: self.promo_if(t, "    if: ${{ !cancelled() && needs.changes.outputs.lab != 'false' }}\n")
+        self.assertEqual(self.run_edit(head), {"lab"})
+        either = ("    if: ${{ !cancelled() && (needs.changes.outputs.lab != 'false' || "
+                  "needs.changes.outputs.portal != 'false') }}\n")
+        self.assertEqual(self.run_edit(lambda t: self.promo_if(t, either)), {"lab", "portal"})
+
+    def test_an_and_gate_sets_each_of_its_outputs(self):
+        body = jobs()["scootgreet-unsafe-gate"]
+        line = next(l for l in body.splitlines() if l.startswith("        run: "))
+        head = lambda t: t.replace(body, body.replace(line, line + " # planted", 1), 1)
+        self.assertEqual(self.run_edit(head), {"scootgreet", "unsafe_gate_tests"})
+
+    def test_an_if_it_cannot_force_runs_everything(self):
+        for what, new in {
+            "multi-line": "    if: ${{ !cancelled() &&\n      needs.changes.outputs.promo != 'false' }}\n",
+            "multi-line, the gate on its second line": ("    if: github.event_name == 'push' ||\n"
+                                                        "      needs.changes.outputs.promo != 'false'\n"),
+            "quoted multi-line": "    if: \"${{ !cancelled() &&\n      needs.changes.outputs.promo != 'false' }}\"\n",
+            "block scalar": "    if: >-\n      ${{ needs.changes.outputs.promo != 'false' }}\n",
+            "bracket form": "    if: ${{ !cancelled() && needs.changes.outputs['promo'] != 'false' }}\n",
+            "negated": "    if: ${{ !cancelled() && needs.changes.outputs.promo == 'false' }}\n",
+            "beside an event test": ("    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' && "
+                                     "github.event_name == 'push' }}\n"),
+            "an unknown output": "    if: ${{ !cancelled() && needs.changes.outputs.planted != 'false' }}\n",
+        }.items():
+            with self.subTest(what):
+                self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
+
+    BEFORE_PROMO = ("  planted-before-promo:\n"
+                    "    needs: changes\n"
+                    "    if: ${{ !cancelled() && needs.changes.outputs.portal != 'false' }}\n"
+                    "    runs-on: ubuntu-latest\n"
+                    "    steps:\n"
+                    "      - run: echo before\n")
+
+    def test_what_an_edited_job_needs_runs_too(self):
+        # promo needs a job gated on portal; GitHub skips promo if it skips
+        # that, and ci-ok counts a skipped job as passing.
+        needs_it = lambda t: t.replace("  promo:\n    name: promo script\n    needs: changes\n",
+                                       "  promo:\n    name: promo script\n    needs: [changes, planted-before-promo]\n", 1)
+        base = lambda t: needs_it(self.plant(t, self.BEFORE_PROMO))
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "portal"})
+        # One it cannot force (an event test) runs everything.
+        event = self.BEFORE_PROMO.replace(
+            "${{ !cancelled() && needs.changes.outputs.portal != 'false' }}", "github.event_name == 'push'")
+        base = lambda t: needs_it(self.plant(t, event))
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
+    def test_a_needs_list_reads_past_comments_and_fails_on_anything_else(self):
+        listed = self.AFTER_PROMO.replace("    needs: [changes, promo]\n",
+                                          "    needs:\n      - changes\n      # why\n\n      - promo\n")
+        base = lambda t: self.plant(t, listed)
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "lab"})
+        odd = self.AFTER_PROMO.replace("    needs: [changes, promo]\n",
+                                       "    needs:\n      - changes\n      - ${{ 'promo' }}\n")
+        base = lambda t: self.plant(t, odd)
+        self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
 
     def test_the_step_sets_only_classify_variables(self):
         body = jobs()["changes"]
