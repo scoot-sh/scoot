@@ -280,6 +280,9 @@ pkgs.testers.runNixOSTest {
     };
     reader = standalone scootgreet {
       programs.scootgreet.screenReader.enable = true;
+      # A typed name, as the subtests below walk it: with the list, the
+      # only user would open on his password.
+      programs.scootgreet.settings.user-list = false;
       # Orca as the module starts it, with its debug log kept.
       programs.scootgreet.settings.screen-reader = {
         start = false;
