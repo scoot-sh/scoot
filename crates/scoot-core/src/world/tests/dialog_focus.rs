@@ -666,3 +666,38 @@ fn a_vertical_step_past_the_column_end_from_a_covering_dialog_cycles_the_floatin
     }
     assert_eq!(trail, [Some(8), Some(6), Some(8)]);
 }
+
+/// A fullscreen tiled parent keeps its focus under its maximized dialog
+/// until an action ends its fullscreen -- unfullscreening it by id or by the
+/// toggle, or floating it -- and the dialog then covers it and takes it.
+#[test]
+fn ending_a_focused_parents_fullscreen_under_its_maximized_dialog_hands_the_dialog_its_focus() {
+    let actions = [
+        Action::SetFullscreen {
+            id: WindowId(1),
+            fullscreen: false,
+        },
+        Action::ToggleFullscreen,
+        Action::SetFloating {
+            id: WindowId(1),
+            floating: true,
+        },
+        Action::ToggleFloating,
+    ];
+    for action in actions {
+        let mut world = strip_of(1, 1);
+        make(&mut world, 1, Kind::Fullscreen);
+        open_floating(&mut world, 8, Some(1), Kind::Maximized);
+        world.handle_action(Action::FocusWindowId(WindowId(1)));
+        assert_eq!(focused(&world), Some(1));
+        let what = format!("{action:?}");
+        world.handle_action(action);
+        assert!(!world.is_fullscreen(WindowId(1)), "{what}");
+        assert_eq!(focused(&world), Some(8), "{what}");
+        assert_eq!(
+            covering_rule_violations(&world),
+            Vec::<String>::new(),
+            "{what}"
+        );
+    }
+}

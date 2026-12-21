@@ -172,10 +172,15 @@ went away, it is re-centered on its parent or the output.
 
 **A covering dialog takes the focus.** A floating dialog that is fullscreen,
 or maximized over a parent that is not fullscreen, covers its parent, so
-focus never stays on the parent: wherever focus lands on it
-(`focus-window`, IPC, the switcher, a focus step, a workspace or output
-switch, focus coming back after a close), and when a dialog goes fullscreen
-or maximized while its parent has focus, it moves on to the dialog. Keys,
+focus never stays on the parent. Whenever a dialog comes to cover the
+focused window, whatever caused it, focus moves on to the dialog: focus
+landing on the parent (`focus-window`, IPC, the switcher, a focus step, a
+workspace or output switch, focus coming back after a close or an unplug),
+the dialog going fullscreen or maximized, or the parent leaving fullscreen
+or being floated (which ends its fullscreen) under a maximized dialog. It
+does not matter who asked: a keybinding, an IPC action, a taskbar or the
+app itself. This is the one exception to every request here that says it
+does not move focus. Keys,
 the close bind and the bar's title then belong to the window on screen,
 never to an app hidden behind its own modal dialog. Of several, the dialog
 drawn on top takes it. Each output does this with its own focus, so an
@@ -291,7 +296,8 @@ the `top` layer stays drawn and clickable above it.
   fullscreen window would show this way too, only the higher of the two in
   the stack does. A maximized dialog covers its parent and takes its focus
   ([floating windows](#floating-windows)), unless the parent is fullscreen:
-  then it shows above the parent, which keeps the focus. While the strip has
+  then it shows above the parent, which keeps the focus until it leaves
+  fullscreen or is floated: then the dialog covers it and takes the focus. While the strip has
   focus a floating maximized window is hidden. Moving or resizing one does
   nothing.
 - **While locked**, as for fullscreen.
@@ -621,7 +627,9 @@ What a client can ask for:
   real window and a real click.
 - **`close`** asks the window to close; `closed` follows if it does.
 - **`set_fullscreen`/`unset_fullscreen` and `set_maximized`/`unset_maximized`**
-  work by the same rules as the window's own request, without moving focus.
+  work by the same rules as the window's own request, without moving focus,
+  except when the change makes a dialog cover its focused parent: then focus
+  moves to the dialog ([covering dialogs](#floating-windows)).
 - **`set_minimized`, `unset_minimized` and `set_rectangle`** are accepted
   and do nothing.
 
