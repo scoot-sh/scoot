@@ -409,7 +409,10 @@ fn full_queue(path: &Path) -> (rustix::fd::OwnedFd, rustix::fd::OwnedFd) {
         )
         .unwrap()
     };
-    let addr = SocketAddrUnix::new(path).unwrap();
+    // Made full under another name and moved into place: the socket
+    // arrives listening, its queue taken.
+    let made = path.with_extension("making");
+    let addr = SocketAddrUnix::new(made.as_path()).unwrap();
     let listener = socket();
     rustix::net::bind(&listener, &addr).unwrap();
     rustix::net::listen(&listener, 0).unwrap();
@@ -421,6 +424,7 @@ fn full_queue(path: &Path) -> (rustix::fd::OwnedFd, rustix::fd::OwnedFd) {
         Err(rustix::io::Errno::AGAIN),
         "the queue is full"
     );
+    std::fs::rename(&made, path).unwrap();
     (listener, queued)
 }
 
@@ -444,6 +448,54 @@ fn a_bus_whose_listen_queue_is_full_is_dialled_again_until_it_takes_the_connecti
     assert!(!link.is_dialing(), "dialled a full queue");
     assert!((1..=6).contains(&wakes), "{wakes} wakes in 400 ms");
     // Room made: the next try takes it.
+    let _taken = rustix::net::accept(&listener).unwrap();
+    drop(queued);
+    until(&mut link, Link::is_dialing);
+}
+
+#[test]
+fn a_busy_spell_after_the_bus_went_away_starts_again_at_the_shortest_wait() {
+    let dir = scratch("busy-again");
+    let path = dir.join("bus");
+    let (listener, queued) = full_queue(&path);
+    let mut link: Link<Probe> =
+        Link::start_dialing_on("test", "session bus", Addr::Path(path.clone()), probe);
+    // Long enough busy for the wait to grow past a second.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(1700) {
+        let _ = turn(&mut link, Duration::from_millis(50));
+    }
+    // The bus goes: the next try finds no socket, and the link waits on
+    // the directory alone.
+    drop((listener, queued));
+    std::fs::remove_file(&path).unwrap();
+    until(&mut link, |link| link.source_count() == 1);
+    // Back, busy again: tried again after the shortest wait, not the
+    // last spell's.
+    let (listener, queued) = full_queue(&path);
+    until(&mut link, |link| link.source_count() == 2);
+    let _taken = rustix::net::accept(&listener).unwrap();
+    drop(queued);
+    let freed = Instant::now();
+    until(&mut link, Link::is_dialing);
+    assert!(
+        freed.elapsed() < Duration::from_millis(600),
+        "dialled {:?} after the queue had room",
+        freed.elapsed()
+    );
+}
+
+#[test]
+fn a_directory_watch_that_fails_keeps_a_busy_bus_s_retry() {
+    let dir = scratch("busy-hup");
+    let path = dir.join("bus");
+    let (listener, queued) = full_queue(&path);
+    let mut link: Link<Probe> =
+        Link::start_dialing_on("test", "session bus", Addr::Path(path), probe);
+    assert_eq!(link.source_count(), 2, "the watch and the retry");
+    // The watch (source 0) hangs up: armed anew, the retry kept.
+    let _ = link.on_ready(0, PollFlags::HUP, &mut |_, _| false);
+    assert_eq!(link.source_count(), 2, "the retry was dropped");
     let _taken = rustix::net::accept(&listener).unwrap();
     drop(queued);
     until(&mut link, Link::is_dialing);

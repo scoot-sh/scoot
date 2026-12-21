@@ -509,7 +509,24 @@ impl<S: Session> Link<S> {
             self.who,
             self.bus_name
         ));
+        // A busy spell is over: the next one is said, and starts short.
+        self.busy_wait = Duration::ZERO;
         self.wait();
+    }
+
+    /// The directory watch failed: armed anew, the retry timer kept (a
+    /// busy bus's next dial, or the quick-death latch's) as it was.
+    fn rewatch(&mut self) {
+        let kept = match &mut self.bus {
+            Bus::Waiting { retry, .. } => retry.take(),
+            Bus::Live(_) | Bus::Dialing(_) => None,
+        };
+        self.wait();
+        if let (Some(timer), Bus::Waiting { retry, .. }) = (kept, &mut self.bus)
+            && retry.is_none()
+        {
+            *retry = Some(timer);
+        }
     }
 
     /// The bus is there and its listen queue full: dialled again on the
@@ -639,7 +656,7 @@ impl<S: Session> Link<S> {
     /// watch (its wait is the retry timer), so there is nothing to handle.
     fn on_notify(&mut self, events: PollFlags) -> bool {
         if events.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) {
-            self.wait();
+            self.rewatch();
             return false;
         }
         let Bus::Waiting { notify, .. } = &self.bus else {
@@ -665,7 +682,7 @@ impl<S: Session> Link<S> {
             }
         }
         if failed {
-            self.wait();
+            self.rewatch();
             return false;
         }
         if arrived {

@@ -1355,6 +1355,9 @@ impl Dial {
                 .map_err(|_| SetupError::Refused("a bad set-up line"))?;
             match self.stage {
                 Stage::Data => {
+                    if line.starts_with("REJECTED") {
+                        return Err(SetupError::Refused("the bus rejected EXTERNAL"));
+                    }
                     if line != "DATA" && !line.starts_with("DATA ") {
                         return Err(SetupError::Refused("the bus answered out of turn"));
                     }

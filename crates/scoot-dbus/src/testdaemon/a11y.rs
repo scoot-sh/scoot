@@ -43,6 +43,18 @@ impl Stack {
         Self::start_at(daemon, format!("unix:path={}", daemon.path().display()))
     }
 
+    /// As [`Stack::start`], with a registry that takes every call and
+    /// answers none (a registry hung, or dying), until
+    /// [`Stack::restart_registry`] starts one that answers.
+    pub fn start_silent(daemon: &Daemon) -> Self {
+        let mut stack = Self::start(daemon);
+        stack.registry = Service::start(&stack.path, "sh.scoot.test.RegistryGoing", |_| {
+            Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned())
+        });
+        stack.registry = Service::start(&stack.path, REGISTRY, |_| Answer::Silent);
+        stack
+    }
+
     /// Both stand-ins on `daemon`, `org.a11y.Bus` naming `address` as
     /// the accessibility bus.
     pub fn start_at(daemon: &Daemon, address: String) -> Self {

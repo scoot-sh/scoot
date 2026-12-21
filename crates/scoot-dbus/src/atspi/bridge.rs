@@ -780,8 +780,9 @@ impl Serve<'_> {
         }
     }
 
-    /// The registry's name changed owner: the one that took us in is
-    /// gone, and with it whoever listened through it. Calls held for it
+    /// The registry's name changed owner (it left, or a new one came):
+    /// the one that took us in is gone, and with it whoever listened
+    /// through it, and every answer still owed under its join. Calls held for it
     /// are answered now from the table as it was; when a new registry
     /// owns the name (`back`), it is joined as the first was, and the
     /// table is told whole to the first to listen through it.
@@ -801,8 +802,12 @@ impl Serve<'_> {
             );
         }
         self.listened(before);
+        // A new join on every change of owner, the old one leaving
+        // included: the bus answers the calls the old registry never did
+        // (`NoReply`) once it is gone, under the old join's tokens, and
+        // those must not turn the bridge off.
+        served.joins += 1;
         if back {
-            served.joins += 1;
             served.ask_listeners();
             served.embed();
         }

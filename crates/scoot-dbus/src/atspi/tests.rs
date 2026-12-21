@@ -907,6 +907,60 @@ fn listeners_past_the_count_keep_the_table_kept_until_the_registry_says_none_are
 }
 
 #[test]
+fn a_registry_that_dies_with_the_registration_unanswered_is_joined_again_once_another_comes() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let mut stack = Stack::start_silent(&daemon);
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    // Gone with Embed and GetRegisteredEvents owed: the bus answers both
+    // with NoReply, which is the old registry's, not a refusal.
+    stack.restart_registry();
+    stack.wait_embedded();
+    let mut client = Client::connect(&daemon.path());
+    client.wait_for("the table told whole through the new registry", told_whole);
+    assert!(
+        running.with(|b| !b.is_off()),
+        "turned off by the old registry"
+    );
+}
+
+#[test]
+fn listeners_past_the_count_in_the_registry_s_list_keep_the_table_kept_until_none_are_left() {
+    use super::bridge::MAX_LISTENERS;
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let name = |i: usize| format!(":9.{i}");
+    // Registered before the bridge asks: it learns them from the list.
+    // The signals said for them have gone out before the bridge is on
+    // the bus, so the list alone counts them.
+    for i in 0..=MAX_LISTENERS {
+        stack.say_registered(&name(i), "object:");
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let running = Running::start(bridge_on(&daemon));
+    running.wait("listening", |b| b.wanted() && b.listening());
+    for i in 0..MAX_LISTENERS {
+        stack.say_deregistered(&name(i), "");
+    }
+    let until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < until {
+        assert!(
+            running.with(|b| b.listening()),
+            "stopped listening with one left"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    stack.say_deregistered(&name(MAX_LISTENERS), "");
+    running.wait("not kept once none is left", |b| {
+        !b.listening() && !b.wanted()
+    });
+}
+
+#[test]
 fn a_session_bus_that_never_answers_holds_up_no_turn() {
     let dir = tempfile_dir();
     let path = dir.join("bus");

@@ -80,7 +80,7 @@ fn a_bus_that_rejects_external_fails_the_dial() {
     assert!(!flushed(&mut dial));
     read_until(&mut bus, b"AUTH EXTERNAL\r\n");
     bus.write_all(b"REJECTED EXTERNAL\r\n").unwrap();
-    assert_eq!(refused(dial.step()), "the bus answered out of turn");
+    assert_eq!(refused(dial.step()), "the bus rejected EXTERNAL");
 }
 
 #[test]
