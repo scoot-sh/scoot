@@ -143,7 +143,12 @@ fn the_daemon_opts_out_of_transparent_huge_pages() {
     let mut daemon = session.daemon();
     match thp_enabled(daemon.id()) {
         Some(enabled) => assert_eq!(enabled, 0, "the daemon left huge pages on"),
-        None => eprintln!("skipped -- no THP_enabled in /proc/PID/status"),
+        None => {
+            assert!(session.run(&["kill"]).status.success());
+            assert!(wait_exit(&mut daemon).success());
+            common::skip_unless_required("no THP_enabled in /proc/PID/status");
+            return;
+        }
     }
     assert!(session.run(&["kill"]).status.success());
     assert!(wait_exit(&mut daemon).success());
