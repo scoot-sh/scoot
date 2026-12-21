@@ -2653,8 +2653,8 @@ jobs:
           SCOOTBG_REQUIRE_SCOOT: "1"
           SCOOTBG_REQUIRE_SWAY: "1"
         run: |
-          cargo nextest run -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed --no-fail-fast
-          scripts/ci-cargo-test -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed
+          cargo nextest run -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed --test transition --no-fail-fast
+          scripts/ci-cargo-test -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed --test transition
 
   # scoot-look, the look format (crates/scoot-look): parse, validate and
   # render `look.toml` with no Wayland, no fontconfig, no image decoder and

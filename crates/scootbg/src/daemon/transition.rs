@@ -309,6 +309,13 @@ fn start(
     if !entry.output.surface_configured() {
         return false;
     }
+    // A dropped transition's frame is still up (its final draw stalled or
+    // waits for a render): `shows` is not what is on screen, and its
+    // pixels are gone with its buffers. Animating from `shows` would
+    // flash it first; the change lands at once instead.
+    if entry.output.frame_shown() {
+        return false;
+    }
     let Some(dims) = image_dims(&entry.output) else {
         return false;
     };
@@ -631,6 +638,19 @@ fn drive(
         drop_active(transitions, entry, position);
         return None;
     }
+    // A choice made without a transition request (a profile adopted by an
+    // unchanged section, the workspace manager gone) no longer wants the
+    // target: animating on, or finishing, would draw what nobody asked
+    // for, and the reply waiting for the new choice would never come.
+    // Dropped, and the caller draws the new choice the normal way.
+    let wanted = choices.for_output(
+        entry.output.info().name.as_deref(),
+        entry.output.active_workspace(),
+    );
+    if wanted != Some(&transitions.active[position].1.target.content) {
+        drop_active(transitions, entry, position);
+        return None;
+    }
     let total = transition::total_steps(transitions.active[position].1.spec.duration_ms);
     let elapsed = now.saturating_duration_since(transitions.active[position].1.started);
     let elapsed_ms = elapsed.as_millis().min(u128::from(u64::MAX)) as u64;
@@ -638,15 +658,7 @@ fn drive(
     let step =
         transition::step_for_elapsed(transitions.active[position].1.spec.duration_ms, elapsed_ms);
     if eased >= 1.0 || step >= total {
-        return Some(finish(
-            globals,
-            choices,
-            jobs,
-            transitions,
-            entry,
-            qh,
-            position,
-        ));
+        return Some(finish(globals, jobs, transitions, entry, qh, position));
     }
     let (last_step, awaiting, await_since) = {
         let active = &transitions.active[position].1;
@@ -932,7 +944,6 @@ fn endpoint_row<'a>(endpoint: &'a Endpoint, solid: &'a [u8], y: u32, row_len: us
 /// (the output finally reports what was asked).
 fn finish(
     globals: &Globals,
-    choices: &Choices,
     jobs: &mut Jobs<ConnId>,
     transitions: &mut Transitions,
     entry: &mut Entry<Objects>,
@@ -940,18 +951,8 @@ fn finish(
     position: usize,
 ) -> bool {
     let id = entry.output.id();
+    // Still what is wanted: `drive` checked it just before.
     let target = transitions.active[position].1.target.clone();
-    // Still what is wanted: a choice made without a transition (an
-    // unchanged reload putting an image back, say) drops the animation
-    // instead of finishing stale, and the normal path draws it.
-    let wanted = choices.for_output(
-        entry.output.info().name.as_deref(),
-        entry.output.active_workspace(),
-    );
-    if wanted != Some(&target.content) {
-        drop_active(transitions, entry, position);
-        return false;
-    }
     let Some(layer) = entry.objects.layer.as_mut() else {
         drop_active(transitions, entry, position);
         return false;
@@ -1063,8 +1064,14 @@ pub fn drive_due(
         return;
     }
     for entry in outputs.iter_mut() {
-        // Removed meanwhile: the id lookup inside `drive` fails softly.
-        let _ = drive(globals, choices, jobs, transitions, entry, qh, now);
+        if !transitions.has(entry.output.id()) {
+            continue;
+        }
+        // Dropped (no longer wanted, or resized): drawn the normal way
+        // now, not at whatever event comes next.
+        if drive(globals, choices, jobs, transitions, entry, qh, now).is_none() {
+            super::change::reconcile(globals, choices, jobs, transitions, entry, qh, now);
+        }
     }
 }
 

@@ -387,6 +387,74 @@ fn workspace_switch_through_fade_animates() {
     assert!(wait_exit(&mut daemon).success());
 }
 
+/// A switch back mid-transition to the workspace whose image was on
+/// screen before the transition shows that image again, not the
+/// transition's last frame: the image's buffer goes back on the surface.
+///
+/// Workspace 2 is empty, so the transition's middle is seen on full
+/// pixels there; the window is closed once back on 1, so the end is too.
+#[test]
+fn a_switch_back_mid_transition_shows_the_mapped_image_again() {
+    let Some(session) = Session::start_with("perws-back", 1, "") else {
+        return;
+    };
+    let Some(mut windows) = open_windows(&session, 1) else {
+        return;
+    };
+    let mut daemon = session.daemon();
+    configured(&session, 1);
+    let red = session.scratch.0.join("red.png");
+    let blue = session.scratch.0.join("blue.png");
+    write_png(&red, [0xc0, 0x30, 0x20]);
+    write_png(&blue, [0x10, 0x10, 0x14]);
+    let ids = scoot_ids(&session);
+    assert_eq!(ids.len(), 1);
+    ok(&session, &["set", "#1e5c2e"]);
+    ok(
+        &session,
+        &["set", red.to_str().unwrap(), "--workspace", "1"],
+    );
+    ok(
+        &session,
+        &[
+            "set",
+            blue.to_str().unwrap(),
+            "--workspace",
+            "2",
+            "--transition",
+            "wipe",
+            "--duration-ms",
+            "30000",
+        ],
+    );
+    switch_to(&session, &ids, 0, "1");
+    switch_to(&session, &ids, 1, "2");
+    session.query_until("wiping", |o| o.iter().all(|o| o["transition"] == "wipe"));
+    let red_px = rgb("#c03020");
+    let blue_px = rgb("#101014");
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let shot = session.scoot_screenshot(ids[0].0);
+        let colors = shot.colors();
+        if colors.contains(&red_px) && colors.contains(&blue_px) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never mid-wipe; samples {:?}",
+            shot.samples()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Back on 1, whose mapping has no transition: at once.
+    switch_to(&session, &ids, 0, "1");
+    wait_still(&session, "cut short");
+    close_windows(&mut windows);
+    assert_screenshot(&session, ids[0].0, "#c03020");
+    session.run(&["kill"]);
+    assert!(wait_exit(&mut daemon).success());
+}
+
 /// A two-frame 64×64 GIF: red, then blue.
 fn write_anim_gif(path: &std::path::Path) {
     let palette = [255u8, 0, 0, 0, 0, 255];

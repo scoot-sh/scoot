@@ -666,6 +666,12 @@ impl Output {
         self.frame_shown = true;
     }
 
+    /// Whether a transition frame is on screen in place of what the
+    /// surface was last drawn with (see [`Output::showed_frame`]).
+    pub fn frame_shown(&self) -> bool {
+        self.frame_shown
+    }
+
     /// Drawing failed, for the reason `why` (said on stderr too); see the
     /// field.
     pub fn draw_failed(&mut self, why: String) {
