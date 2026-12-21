@@ -66,6 +66,29 @@ side so a run costs the longest job, not the sum:
   rebuild of its crate, and one runner doing both crates' sets took 11-15
   min. Only the `scootbar` leg saves. On main it first compiles the
   `scootui` leg's sets with `--no-run`, so the saved line holds them too.
+- `scootbar-integration` and `scootbg-integration` run every
+  integration test file of their crates (`--test '*'`, scootui's too, with
+  every feature a test file gates on; `icon-image` has its own `icons` run) with the `*_REQUIRE_SCOOT` and
+  `*_REQUIRE_SWAY` variables set, so a test that needs a compositor fails
+  rather than skips. So does one that needs a host tool the job provides:
+  `foot` from the dev shell, `prlimit`, and `unshare -Urn` plus `ip` for
+  scootbar's network-retry test, for which the job allows unprivileged user
+  namespaces (Ubuntu 24.04's AppArmor refuses them by default). A
+  hand-written `--test` list there once left 24 such files skipping in the
+  unit jobs and never run; `scripts/test_check_ci_filters.py` fails if a
+  list, a filter (`-E`, `--skip`, `--exclude`, a name) or a missing
+  feature comes back. What these runs still do not cover:
+  - scootbar's three reduced-feature runs (no default features, `clock`
+    alone, `workspaces` alone) take a list (`$TESTS`): the files that
+    build without the default modules.
+  - `clock_steps_and_summer_time_show_on_time` sets the system clock, so
+    it runs only with `SCOOTBAR_TEST_SET_CLOCK=1`, never in CI.
+  - Tests that read `THP_enabled` from `/proc/PID/status` skip on a kernel
+    without that field.
+  - scootbg's `a_limit_just_above_the_full_draw_budget_still_draws` skips
+    a filter, even with `SCOOTBG_REQUIRE_SCOOT`, when the daemon's
+    decoding thread still gets `EAGAIN` after its retries: the runner is
+    out of threads under load, which is not what the test checks.
 - `scootgreet` runs its unsafe gate (`scripts/check-scootgreet-unsafe`) on
   every run, and the gate's own mutation tests (3-5 min, a build per
   mutant) when the `changes` job sets `unsafe-gate-tests`: on a pull
