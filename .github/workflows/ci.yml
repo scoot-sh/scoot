@@ -1553,12 +1553,12 @@ jobs:
       - name: Install ffmpeg for the stitch tests
         timeout-minutes: 8
         run: |
-          apt=(timeout -k 10 120 apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          apt=(timeout -k 10 120 apt-get -qq -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
           for attempt in 1 2 3; do
             if [ "$attempt" -gt 1 ]; then
               echo "::warning title=apt::attempt $((attempt - 1)) to install ffmpeg failed or timed out; retrying"
               sleep 5
-              sudo timeout 120 dpkg --configure -a || true
+              sudo timeout -k 10 120 dpkg --configure -a || true
             fi
             if sudo "${apt[@]}" update && sudo "${apt[@]}" install -y --no-install-recommends ffmpeg; then
               exit 0
@@ -3744,6 +3744,14 @@ jobs:
           run answer -runs=1000000 -max_len=2048
           run passwd -runs=1000000 -max_len=16384
 
+      # The gate's mutation tests run in `scootgreet-unsafe-gate` now, with a
+      # cache of their own: their builds, left in caches this job saved
+      # before they moved, would otherwise ride along in this one forever.
+      # target/unsafe-gate is this job's own (the gate's build above).
+      - name: Prune the cargo cache before saving
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        run: rm -rf target/unsafe-gate-mutants target/unsafe-gate-mutants-no-dep-info
+
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
@@ -3812,12 +3820,16 @@ jobs:
           cargo fetch --locked --target x86_64-unknown-linux-gnu
           python3 scripts/test_check_scootgreet_unsafe.py
 
-      # Only the mutants' builds are this job's: anything else in target/
-      # came from the scootgreet job's cache, and would ride along forever.
+      # Only what the tests build is this job's: the mutants'
+      # (target/unsafe-gate-mutants and, for the no-dep-info test,
+      # target/unsafe-gate-mutants-no-dep-info) and the real tree's gate
+      # build (target/unsafe-gate, from test_the_tree_passes). Anything else
+      # in target/ is what the first run restored from the scootgreet job's
+      # cache, and would ride along forever.
       - name: Prune the cargo cache before saving
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         run: |
-          find target -mindepth 1 -maxdepth 1 ! -name unsafe-gate-mutants -exec rm -rf {} +
+          find target -mindepth 1 -maxdepth 1 ! -name 'unsafe-gate*' -exec rm -rf {} +
           du -sh target ~/.cargo/registry ~/.cargo/git 2>/dev/null || true
 
       - name: Save the cargo cache
