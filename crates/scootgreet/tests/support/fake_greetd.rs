@@ -222,9 +222,12 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
     loop {
         let request = match read_frame(&mut stream) {
             Ok(Some(request)) => request,
-            // EOF between frames: greetd returns without cancelling.
+            // EOF between frames, or inside the 4-byte header (greetd's
+            // codec reads a short header as EOF too): greetd returns
+            // without cancelling.
             Ok(None) => return,
-            // A codec error: greetd cancels, then drops the connection.
+            // Any other read error (a short body, bad JSON, a reset):
+            // greetd cancels, then drops the connection.
             Err(_) => {
                 lock().configuring = None;
                 return;
@@ -246,6 +249,10 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
             thread::sleep(Duration::from_millis(5));
         }
         if hang_up {
+            // A fake-only state: the connection closes with `configuring`
+            // still set, where greetd would only ever close it on an error
+            // it cancels on. Harmless, since a client's next login always
+            // sends cancel_session first, which clears it.
             return;
         }
         let hostile = {
@@ -429,8 +436,9 @@ pub fn read_frame(stream: &mut impl Read) -> io::Result<Option<Value>> {
     let mut got = 0;
     while got < 4 {
         match stream.read(&mut header[got..])? {
-            0 if got == 0 => return Ok(None),
-            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            // EOF anywhere in the header is EOF, as greetd's codec reads it
+            // (`greetd_ipc/src/codec/tokio.rs:44-49`); a short body is not.
+            0 => return Ok(None),
             n => got += n,
         }
     }

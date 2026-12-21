@@ -386,6 +386,51 @@ fn a_stale_session_from_a_dead_greeter_is_cancelled_first() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
 }
 
+/// greetd cancels a session whose reply it could not write (its client
+/// handler's `write_to` error, `server.rs:92` and `:288-289`), so the
+/// fake does too: a greeter gone before the reply leaves nothing
+/// configured.
+#[test]
+fn a_greeter_gone_before_the_reply_leaves_no_session() {
+    let greetd = FakeGreetd::start(&[(
+        "alice",
+        vec![
+            Pam::Pause(Duration::from_millis(300)),
+            Pam::Secret("Password: ", "pw"),
+        ],
+    )]);
+    let mut raw = std::os::unix::net::UnixStream::connect(greetd.path()).expect("connects");
+    write_frame(
+        &mut raw,
+        &serde_json::json!({"type": "create_session", "username": "alice"}),
+    )
+    .expect("sends");
+    greetd.wait_for("create_session", |g| g.creates() == 1);
+    drop(raw);
+    greetd.wait_for("the session cancelled", |g| !g.configuring());
+}
+
+/// greetd's codec reads EOF inside a frame's 4-byte header as EOF
+/// (`greetd_ipc/src/codec/tokio.rs:44-49`), so it returns without
+/// cancelling, as at EOF between frames: the session stays configured.
+#[test]
+fn a_greeter_gone_mid_header_keeps_the_session_as_greetd_does() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "pw")])]);
+    let mut raw = std::os::unix::net::UnixStream::connect(greetd.path()).expect("connects");
+    write_frame(
+        &mut raw,
+        &serde_json::json!({"type": "create_session", "username": "alice"}),
+    )
+    .expect("sends");
+    read_frame(&mut raw).expect("reads");
+    std::io::Write::write_all(&mut raw, &[1, 0]).expect("half a header");
+    drop(raw);
+    // Nothing should happen, so this waits a fixed while: a cancel would
+    // come within milliseconds of the EOF.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(greetd.configuring(), "greetd keeps the session at EOF");
+}
+
 #[test]
 fn an_oversized_frame_ends_the_run_and_a_new_connection_cancels() {
     let greetd = FakeGreetd::start_hostile(
