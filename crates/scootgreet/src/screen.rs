@@ -44,6 +44,7 @@ use flow::Ending;
 use people::People;
 use power::Power;
 
+mod a11y;
 mod alive;
 mod app;
 mod choice;
@@ -54,6 +55,7 @@ mod people;
 mod pick;
 mod picking;
 mod power;
+pub mod reader;
 mod switch;
 mod wallpaper;
 
@@ -144,6 +146,7 @@ fn start(
     let (text, why) = load_font(&config.look);
     notes.extend(why);
     let power = Power::new(config.power.clone(), Power::system_bus());
+    let app_reader_settings = config.screen_reader.clone();
     let switch = std::env::var("XKB_DEFAULT_OPTIONS")
         .ok()
         .and_then(|options| switch::keys(&options));
@@ -186,6 +189,8 @@ fn start(
         users_row: None,
         users_dirty: true,
         users_ring: false,
+        a11y: a11y::A11y::new(screen_reader_bridge()),
+        reader: reader::Reader::new(app_reader_settings),
     };
     app.sync_choice();
     app.ui
@@ -281,6 +286,7 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
         }
         app.hang_wallpaper();
         app.present_all();
+        app.tell_screen_reader();
         let mut wants_write = false;
         if scootui::wayland::flush(conn, &mut wants_write).is_err() {
             return gone();
@@ -322,8 +328,29 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
         for (source, flags) in ready.power.into_iter().flatten() {
             app.power.on_ready(source, flags);
         }
+        for (source, flags) in ready.a11y.into_iter().flatten() {
+            app.a11y.bridge.on_ready(source, flags);
+        }
     }
 }
+
+/// The way to a screen reader, through the session bus, dialled after the
+/// first frame (`App::shown`).
+fn screen_reader_bridge() -> scoot_dbus::atspi::Bridge {
+    let session = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
+    let locale = scootui::auth_screen::input::session_locale();
+    scoot_dbus::atspi::Bridge::new(
+        "screen reader",
+        a11y::NODES,
+        scoot_dbus::atspi::Bridge::session_addr(session.as_deref()),
+        "scootgreet",
+        env!("CARGO_PKG_VERSION"),
+        &locale.to_string_lossy(),
+    )
+}
+
+/// The most descriptors the screen reader's bridge adds to the `poll`.
+const A11Y_FDS: usize = 2;
 
 /// What a `poll` found.
 struct Ready {
@@ -334,6 +361,8 @@ struct Ready {
     repeat: bool,
     /// The power row's sources that have something.
     power: [Option<(power::Source, PollFlags)>; power::MAX_FDS],
+    /// The screen reader's.
+    a11y: [Option<(usize, PollFlags)>; A11Y_FDS],
 }
 
 fn wait(
@@ -369,6 +398,15 @@ fn wait(
         }
     });
     let power_fds = theirs.map(|slot| slot.map_or(wayland, |(fd, _, _)| fd));
+    let mut reader = [None; A11Y_FDS];
+    let mut taken = 0;
+    app.a11y.bridge.watch(&mut |fd, flags, source| {
+        if let Some(slot) = reader.get_mut(taken) {
+            *slot = Some((fd, flags, source));
+            taken += 1;
+        }
+    });
+    let reader_fds = reader.map(|slot| slot.map_or(wayland, |(fd, _, _)| fd));
     let mut fds = [
         PollFd::new(&wayland, wayland_flags),
         PollFd::new(&link_fd, flags(link.is_some())),
@@ -380,6 +418,8 @@ fn wait(
         PollFd::new(&power_fds[2], theirs[2].map_or(PollFlags::empty(), |s| s.1)),
         PollFd::new(&power_fds[3], theirs[3].map_or(PollFlags::empty(), |s| s.1)),
         PollFd::new(&power_fds[4], theirs[4].map_or(PollFlags::empty(), |s| s.1)),
+        PollFd::new(&reader_fds[0], reader[0].map_or(PollFlags::empty(), |s| s.1)),
+        PollFd::new(&reader_fds[1], reader[1].map_or(PollFlags::empty(), |s| s.1)),
     ];
     match rustix::event::poll(&mut fds, None) {
         Ok(_) | Err(rustix::io::Errno::INTR) => {}
@@ -394,6 +434,17 @@ fn wait(
             *out = Some((*source, revents));
         }
     }
+    let mut a11y = [None; A11Y_FDS];
+    for (at, slot) in reader.iter().enumerate() {
+        let revents = fds
+            .get(5 + power::MAX_FDS + at)
+            .map_or(PollFlags::empty(), PollFd::revents);
+        if let (Some((_, _, source)), Some(out)) = (slot, a11y.get_mut(at))
+            && !revents.is_empty()
+        {
+            *out = Some((*source, revents));
+        }
+    }
     Ok(Ready {
         wayland: fds[0].revents(),
         greetd: link.is_some() && !fds[1].revents().is_empty(),
@@ -401,6 +452,7 @@ fn wait(
         clock: !fds[3].revents().is_empty(),
         repeat: repeat.is_some() && !fds[4].revents().is_empty(),
         power,
+        a11y,
     })
 }
 

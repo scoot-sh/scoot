@@ -205,9 +205,29 @@ impl Power {
     }
 
     /// The refusal under the row.
-    #[cfg(test)]
     pub fn refused(&self) -> Option<&str> {
         self.refused.as_deref()
+    }
+
+    /// The row button that has focus, if one does.
+    pub fn focused_action(&self) -> Option<PowerAction> {
+        self.control.focused_action()
+    }
+
+    /// What the row offers and which confirm is open.
+    pub fn widget(&self) -> &scootui::entry::PowerActions {
+        self.control.widget()
+    }
+
+    /// Whether the row is on screen: dialled, and with room.
+    pub fn row_shown(&self) -> bool {
+        self.begun() && self.room.0
+    }
+
+    /// Whether the session chip is on screen and in the focus chain.
+    pub fn chip_shown(&self) -> bool {
+        self.choices
+            .is_some_and(|(_, sessions)| self.chip_stop(sessions).enabled)
     }
 
     /// Whether keys are the row's rather than the field's.

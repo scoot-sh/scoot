@@ -19,6 +19,20 @@ const LOG: &str = "/var/lib/scootgreet/fallback.log";
 /// its own child; it is in no help text because nobody else should.
 pub const CAGE_STAGE: &str = "run-cage";
 
+/// The command word of the step between the login screen and its screen
+/// reader (`screen::reader`): `run-screen-reader PARENT PROGRAM [ARG]...`.
+pub const READER_STAGE: &str = "run-screen-reader";
+
+/// What the login screen starts as its screen reader's parent; not for
+/// people.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReaderArgs {
+    /// The login screen's pid, checked against the real parent.
+    pub parent: i32,
+    /// The screen reader's command.
+    pub argv: Vec<String>,
+}
+
 /// The command word of the login screen, which the stage has cage run.
 pub const GREET: &str = "greet";
 
@@ -140,6 +154,20 @@ pub(super) fn parse_stage<'a>(mut args: impl Iterator<Item = &'a str>) -> Result
         greeter: absolute(greeter, "--greeter")?,
         config: absolute(config, "--config")?,
     })
+}
+
+pub(super) fn parse_reader<'a>(
+    mut args: impl Iterator<Item = &'a str>,
+) -> Result<ReaderArgs, Error> {
+    let parent = args
+        .next()
+        .and_then(|pid| pid.parse().ok())
+        .ok_or(Error::UnknownCommand)?;
+    let argv: Vec<String> = args.map(str::to_owned).collect();
+    if argv.first().is_none_or(String::is_empty) {
+        return Err(Error::UnknownCommand);
+    }
+    Ok(ReaderArgs { parent, argv })
 }
 
 fn absolute(value: &str, flag: &'static str) -> Result<PathBuf, Error> {

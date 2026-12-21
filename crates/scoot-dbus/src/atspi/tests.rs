@@ -1,0 +1,531 @@
+//! The table's changes, the answers and the bridge's life, the last on a
+//! real `dbus-daemon` with stand-ins for the accessibility stack.
+
+use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+use super::bridge::{Bridge, Politeness};
+use super::tree::{Change, NO_PARENT, Tree, changes};
+use super::wire::{self, Answer, Context};
+use super::{role, state};
+use crate::link::Addr;
+use crate::proto::{Reader, Writer};
+use crate::testdaemon::Daemon;
+use crate::testdaemon::a11y::{Client, Stack};
+
+/// The application, a frame, a field and two buttons, the second hidden.
+fn small() -> Tree {
+    let mut tree = Tree::new(5);
+    tree.put(0, role::APPLICATION, NO_PARENT, true, 0);
+    tree.set_name(0, "app");
+    tree.put(1, role::FRAME, 0, true, state::ACTIVE);
+    tree.set_name(1, "Login");
+    tree.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE | state::FOCUSED);
+    tree.set_name(2, "Password");
+    tree.put(3, role::PUSH_BUTTON, 1, true, state::FOCUSABLE);
+    tree.set_name(3, "Suspend");
+    tree.put(4, role::PUSH_BUTTON, 1, false, state::FOCUSABLE);
+    tree.set_name(4, "Restart");
+    tree
+}
+
+fn all(old: &Tree, new: &Tree) -> Vec<Change> {
+    let mut out = Vec::new();
+    changes(old, new, &mut |change| out.push(change));
+    out
+}
+
+#[test]
+fn an_unchanged_table_says_nothing() {
+    assert!(all(&small(), &small()).is_empty());
+}
+
+#[test]
+fn focus_leaves_before_anything_else_changes_and_arrives_last() {
+    let old = small();
+    let mut new = small();
+    new.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
+    new.put(3, role::PUSH_BUTTON, 1, true, state::FOCUSABLE | state::FOCUSED);
+    new.set_name(3, "Suspend now");
+    new.put(4, role::PUSH_BUTTON, 1, true, state::FOCUSABLE);
+    let said = all(&old, &new);
+    assert_eq!(said.first(), Some(&Change::Name(3)));
+    assert_eq!(
+        said.last(),
+        Some(&Change::State {
+            id: 3,
+            state: state::FOCUSED,
+            name: "focused",
+            on: true
+        })
+    );
+    let left = said
+        .iter()
+        .position(|c| matches!(c, Change::State { id: 2, name: "focused", on: false, .. }))
+        .expect("focus leaves the field");
+    let added = said
+        .iter()
+        .position(|c| matches!(c, Change::ChildAdded { parent: 1, index: 2, child: 4 }))
+        .expect("Restart comes, third under the frame");
+    assert!(added < left, "{said:?}");
+    assert!(said.contains(&Change::State {
+        id: 4,
+        state: state::SHOWING,
+        name: "showing",
+        on: true
+    }));
+}
+
+#[test]
+fn a_node_that_goes_is_removed_at_its_old_index_and_loses_focus() {
+    let mut old = small();
+    old.put(4, role::PUSH_BUTTON, 1, true, state::FOCUSABLE | state::FOCUSED);
+    old.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
+    let mut new = old.clone();
+    new.put(3, role::PUSH_BUTTON, 1, false, state::FOCUSABLE);
+    new.put(4, role::PUSH_BUTTON, 1, false, state::FOCUSABLE | state::FOCUSED);
+    let said = all(&old, &new);
+    assert!(said.contains(&Change::ChildRemoved { parent: 1, index: 1, child: 3 }), "{said:?}");
+    assert!(said.contains(&Change::ChildRemoved { parent: 1, index: 2, child: 4 }), "{said:?}");
+    assert!(said.contains(&Change::State {
+        id: 4,
+        state: state::FOCUSED,
+        name: "focused",
+        on: false
+    }));
+    assert_eq!(new.focused(), None, "a node not shown has no focus");
+}
+
+#[test]
+fn a_hidden_node_says_its_name_but_not_its_states() {
+    let old = small();
+    let mut new = small();
+    new.set_name(4, "Reboot");
+    new.put(4, role::PUSH_BUTTON, 1, false, state::FOCUSABLE | state::USABLE);
+    assert_eq!(all(&old, &new), vec![Change::Name(4)]);
+}
+
+#[test]
+fn a_node_under_a_hidden_parent_is_not_shown_and_not_a_child_added() {
+    let mut old = small();
+    old.put(1, role::FRAME, 0, false, state::ACTIVE);
+    let mut new = old.clone();
+    new.put(4, role::PUSH_BUTTON, 1, true, state::FOCUSABLE);
+    assert!(!new.is_shown(4));
+    assert!(all(&old, &new).is_empty());
+}
+
+#[test]
+fn children_are_the_shown_nodes_of_a_parent_in_id_order() {
+    let tree = small();
+    assert_eq!(tree.children(1).collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(tree.child_at(1, 1), Some(3));
+    assert_eq!(tree.child_at(1, 2), None);
+    assert_eq!(tree.child_at(1, -1), None);
+    assert_eq!(tree.index_in_parent(3), 1);
+    assert_eq!(tree.index_in_parent(4), -1);
+    assert_eq!(tree.index_in_parent(0), -1);
+    assert_eq!(tree.focused(), Some(2));
+}
+
+#[test]
+fn a_parent_loop_is_never_shown() {
+    let mut tree = Tree::new(3);
+    tree.put(1, role::PANEL, 2, true, 0);
+    tree.put(2, role::PANEL, 1, true, 0);
+    assert!(!tree.is_shown(1));
+    assert!(!tree.is_shown(2));
+}
+
+#[test]
+fn copying_a_table_into_one_kept_reuses_its_buffers() {
+    let mut kept = small();
+    let next = small();
+    let before = kept.get(3).map(|n| n.name.as_ptr());
+    kept.copy_from(&next);
+    assert_eq!(kept, next);
+    assert_eq!(kept.get(3).map(|n| n.name.as_ptr()), before);
+}
+
+#[test]
+fn object_paths_name_nodes_and_nothing_else() {
+    assert_eq!(wire::node_of(wire::ROOT_PATH), Some(0));
+    assert_eq!(wire::node_of("/org/a11y/atspi/accessible/7"), Some(7));
+    for bad in [
+        "/org/a11y/atspi/accessible/0",
+        "/org/a11y/atspi/accessible/07",
+        "/org/a11y/atspi/accessible/",
+        "/org/a11y/atspi/accessible/x",
+        "/org/a11y/atspi/accessible/999999",
+        "/org/a11y/atspi/accessible/70000",
+        "/elsewhere/7",
+    ] {
+        assert_eq!(wire::node_of(bad), None, "{bad}");
+    }
+    let mut path = String::new();
+    wire::path_of(0, &mut path);
+    assert_eq!(path, wire::ROOT_PATH);
+    wire::path_of(12, &mut path);
+    assert_eq!(path, "/org/a11y/atspi/accessible/12");
+}
+
+fn ctx() -> Context {
+    Context {
+        unique: ":1.5".to_owned(),
+        desktop: ("org.a11y.atspi.Registry".to_owned(), wire::ROOT_PATH.to_owned()),
+        id: 3,
+        toolkit: "scoot",
+        version: "1",
+        locale: "C".to_owned(),
+    }
+}
+
+fn ask(tree: &Tree, path: &str, interface: &str, member: &str, sig: &str, args: &[u8]) -> Answer {
+    wire::answer(tree, &ctx(), path, interface, member, sig, args)
+}
+
+fn returned(answer: Answer) -> (&'static str, Vec<u8>) {
+    match answer {
+        Answer::Return(sig, body) => (sig, body),
+        other => panic!("not a return: {other:?}"),
+    }
+}
+
+#[test]
+fn the_answers_name_roles_states_and_children() {
+    let tree = small();
+    let (sig, body) = returned(ask(&tree, "/org/a11y/atspi/accessible/2", wire::ACCESSIBLE, "GetRole", "", &[]));
+    assert_eq!(sig, "u");
+    assert_eq!(Reader::le(&body).u32(), Ok(role::PASSWORD_TEXT));
+    let (_, body) = returned(ask(&tree, "/org/a11y/atspi/accessible/2", wire::ACCESSIBLE, "GetState", "", &[]));
+    let mut words = Reader::le(&body).elements(4).unwrap();
+    let low = u64::from(words.u32().unwrap()) | u64::from(words.u32().unwrap()) << 32;
+    assert_eq!(low, state::FOCUSABLE | state::FOCUSED | state::SHOWING | state::VISIBLE);
+    let (sig, body) = returned(ask(&tree, "/org/a11y/atspi/accessible/1", wire::ACCESSIBLE, "GetChildren", "", &[]));
+    assert_eq!(sig, "a(so)");
+    let mut refs = Reader::le(&body).elements(8).unwrap();
+    let mut seen = Vec::new();
+    while !refs.exhausted() {
+        refs.enter_struct().unwrap();
+        assert_eq!(refs.str(), Ok(":1.5"));
+        seen.push(refs.str().unwrap().to_owned());
+        refs.leave_struct();
+    }
+    assert_eq!(seen, ["/org/a11y/atspi/accessible/2", "/org/a11y/atspi/accessible/3"]);
+    let mut name = Writer::new();
+    name.str(wire::ACCESSIBLE);
+    name.str("Name");
+    let (sig, body) = returned(ask(
+        &tree,
+        "/org/a11y/atspi/accessible/3",
+        wire::PROPERTIES,
+        "Get",
+        "ss",
+        &name.take_body().unwrap(),
+    ));
+    assert_eq!(sig, "v");
+    let variant = Reader::le(&body).variant_raw().unwrap();
+    assert_eq!(variant.read().str(), Ok("Suspend"));
+}
+
+#[test]
+fn the_application_s_parent_is_the_desktop_and_its_id_can_be_set() {
+    let tree = small();
+    let mut parent = Writer::new();
+    parent.str(wire::ACCESSIBLE);
+    parent.str("Parent");
+    let (_, body) = returned(ask(&tree, wire::ROOT_PATH, wire::PROPERTIES, "Get", "ss", &parent.take_body().unwrap()));
+    let variant = Reader::le(&body).variant_raw().unwrap();
+    assert_eq!(variant.signature(), "(so)");
+    let mut reader = variant.read();
+    reader.enter_struct().unwrap();
+    assert_eq!(reader.str(), Ok("org.a11y.atspi.Registry"));
+    let mut set = Writer::new();
+    set.str(wire::APPLICATION);
+    set.str("Id");
+    set.variant("i");
+    set.i32(42);
+    assert_eq!(
+        ask(&tree, wire::ROOT_PATH, wire::PROPERTIES, "Set", "ssv", &set.take_body().unwrap()),
+        Answer::SetId(42)
+    );
+    let mut set = Writer::new();
+    set.str(wire::APPLICATION);
+    set.str("Id");
+    set.variant("i");
+    set.i32(42);
+    assert_eq!(
+        ask(&tree, "/org/a11y/atspi/accessible/1", wire::PROPERTIES, "Set", "ssv", &set.take_body().unwrap()),
+        Answer::Error(wire::UNKNOWN_PROPERTY),
+        "only the application has an id"
+    );
+}
+
+#[test]
+fn every_property_getall_names_is_one_get_answers() {
+    let tree = small();
+    for (iface, path) in [(wire::ACCESSIBLE, "/org/a11y/atspi/accessible/2"), (wire::APPLICATION, wire::ROOT_PATH)] {
+        let mut args = Writer::new();
+        args.str(iface);
+        let (sig, body) = returned(ask(&tree, path, wire::PROPERTIES, "GetAll", "s", &args.take_body().unwrap()));
+        assert_eq!(sig, "a{sv}");
+        let mut entries = Reader::le(&body).elements(8).unwrap();
+        let mut count = 0;
+        while !entries.exhausted() {
+            entries.enter_struct().unwrap();
+            let name = entries.str().unwrap().to_owned();
+            entries.skip("v").unwrap();
+            entries.leave_struct();
+            let mut get = Writer::new();
+            get.str(iface);
+            get.str(&name);
+            assert!(
+                matches!(ask(&tree, path, wire::PROPERTIES, "Get", "ss", &get.take_body().unwrap()), Answer::Return("v", _)),
+                "{iface}.{name}"
+            );
+            count += 1;
+        }
+        assert!(count >= 6, "{iface}: {count}");
+    }
+}
+
+#[test]
+fn what_is_not_there_is_an_error_not_silence() {
+    let tree = small();
+    assert_eq!(
+        ask(&tree, "/org/a11y/atspi/accessible/9", wire::ACCESSIBLE, "GetRole", "", &[]),
+        Answer::Error(wire::UNKNOWN_OBJECT)
+    );
+    assert_eq!(
+        ask(&tree, "/org/a11y/atspi/cache", "org.a11y.atspi.Cache", "GetItems", "", &[]),
+        Answer::Error(wire::UNKNOWN_OBJECT)
+    );
+    assert_eq!(
+        ask(&tree, "/org/a11y/atspi/accessible/2", "org.a11y.atspi.Text", "GetText", "ii", &[]),
+        Answer::Error(wire::UNKNOWN_METHOD),
+        "no node has a text interface"
+    );
+    assert_eq!(
+        ask(&tree, "/org/a11y/atspi/accessible/2", wire::ACCESSIBLE, "GetChildAtIndex", "i", &[]),
+        Answer::Error(wire::INVALID_ARGS)
+    );
+    assert!(matches!(
+        ask(&tree, "/anywhere", wire::PEER, "Ping", "", &[]),
+        Answer::Return("", _)
+    ));
+}
+
+#[test]
+fn the_interfaces_said_are_the_ones_answered() {
+    let tree = small();
+    for (path, want) in [
+        (wire::ROOT_PATH, vec![wire::ACCESSIBLE, wire::APPLICATION, wire::COMPONENT]),
+        ("/org/a11y/atspi/accessible/2", vec![wire::ACCESSIBLE, wire::COMPONENT]),
+    ] {
+        let (_, body) = returned(ask(&tree, path, wire::ACCESSIBLE, "GetInterfaces", "", &[]));
+        let mut names = Reader::le(&body).elements(4).unwrap();
+        let mut got = Vec::new();
+        while !names.exhausted() {
+            got.push(names.str().unwrap().to_owned());
+        }
+        assert_eq!(got, want);
+    }
+    assert!(matches!(
+        ask(&tree, "/org/a11y/atspi/accessible/2", wire::COMPONENT, "GetExtents", "u", &[0, 0, 0, 0]),
+        Answer::Return("(iiii)", _)
+    ));
+    assert_eq!(
+        ask(&tree, "/org/a11y/atspi/accessible/2", wire::APPLICATION, "GetLocale", "u", &[0, 0, 0, 0]),
+        Answer::Error(wire::UNKNOWN_METHOD),
+        "only the root is the application"
+    );
+}
+
+/// One turn of `bridge`'s descriptors: up to 20 ms of `poll`, then
+/// what was ready. A registration answered is told the small table.
+fn turn(bridge: &mut Bridge) {
+    let mut ready: Vec<(usize, PollFlags)> = Vec::new();
+    {
+        let mut fds = Vec::new();
+        let mut sources = Vec::new();
+        bridge.watch(&mut |fd, flags, source| {
+            fds.push(PollFd::from_borrowed_fd(fd, flags));
+            sources.push(source);
+        });
+        let timeout = Timespec { tv_sec: 0, tv_nsec: 20_000_000 };
+        let _ = poll(&mut fds, Some(&timeout));
+        for (fd, source) in fds.iter().zip(sources) {
+            if !fd.revents().is_empty() {
+                ready.push((source, fd.revents()));
+            }
+        }
+    }
+    for (source, flags) in ready {
+        if bridge.on_ready(source, flags) {
+            *bridge.next() = small();
+            bridge.commit();
+        }
+    }
+}
+
+/// Turns `bridge` until `done` holds, or fails.
+#[track_caller]
+fn drive(bridge: &mut Bridge, what: &str, mut done: impl FnMut(&mut Bridge) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done(bridge) {
+        assert!(Instant::now() < deadline, "never {what}");
+        turn(bridge);
+    }
+}
+
+fn bridge_on(daemon: &Daemon) -> Bridge {
+    let mut bridge = Bridge::new("test", 5, Some(Addr::Path(daemon.path())), "scoot", "1", "C");
+    bridge.begin();
+    bridge
+}
+
+/// `bridge` turning on a thread of its own, as an app's loop would, until
+/// dropped: the test's client blocks on its calls meanwhile.
+struct Running {
+    bridge: std::sync::Arc<std::sync::Mutex<Bridge>>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Running {
+    fn start(bridge: Bridge) -> Self {
+        use std::sync::atomic::Ordering;
+        let bridge = std::sync::Arc::new(std::sync::Mutex::new(bridge));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread = {
+            let bridge = std::sync::Arc::clone(&bridge);
+            let stop = std::sync::Arc::clone(&stop);
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    turn(&mut bridge.lock().unwrap());
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            })
+        };
+        Self { bridge, stop, thread: Some(thread) }
+    }
+
+    fn with<T>(&self, work: impl FnOnce(&mut Bridge) -> T) -> T {
+        work(&mut self.bridge.lock().unwrap())
+    }
+
+    #[track_caller]
+    fn wait(&self, what: &str, done: impl Fn(&Bridge) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.with(|b| done(b)) {
+            assert!(Instant::now() < deadline, "never {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[test]
+fn the_bridge_registers_and_a_client_reads_the_table_and_hears_its_changes() {
+    let Some(daemon) = Daemon::spawn() else { return };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    running.wait("told whole", |b| b.wanted() && b.said() == &small());
+    let app = stack.wait_embedded();
+    client.wait_for("the window activated and the field focused", |heard| {
+        heard.iter().any(|h| h.member == "Activate" && h.path.ends_with("/1"))
+            && heard.iter().any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/2"))
+    });
+    let seen = client.walk(&app);
+    let names: Vec<_> = seen.iter().map(|s| (s.role, s.name.as_str())).collect();
+    assert_eq!(
+        names,
+        [
+            (role::APPLICATION, "app"),
+            (role::FRAME, "Login"),
+            (role::PASSWORD_TEXT, "Password"),
+            (role::PUSH_BUTTON, "Suspend"),
+        ]
+    );
+    assert_eq!(seen[2].parent, "/org/a11y/atspi/accessible/1");
+    client.clear();
+    running.with(|bridge| {
+        let mut next = small();
+        next.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
+        next.put(3, role::PUSH_BUTTON, 1, true, state::FOCUSABLE | state::FOCUSED);
+        *bridge.next() = next;
+        bridge.announce(2, "Wrong password", Politeness::Polite);
+        bridge.announce(2, "Try again", Politeness::Assertive);
+        bridge.commit();
+    });
+    client.wait_for("focus on Suspend and one announcement", |heard| {
+        heard.iter().any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/3"))
+            && heard.iter().any(|h| h.member == "Announcement")
+    });
+    client.listen(Duration::from_millis(200));
+    let announcements: Vec<_> = client
+        .heard()
+        .iter()
+        .filter(|h| h.member == "Announcement")
+        .map(|h| (h.detail1, h.text.clone()))
+        .collect();
+    assert_eq!(
+        announcements,
+        [(Politeness::Assertive as i32, Some("Wrong password. Try again".to_owned()))]
+    );
+    let last = client.heard().last().unwrap();
+    assert_eq!(last.member, "Announcement", "the announcement comes after the focus");
+    assert_eq!(client.states(&app, "/org/a11y/atspi/accessible/3") & state::FOCUSED, state::FOCUSED);
+}
+
+#[test]
+fn without_the_accessibility_service_the_bridge_is_off_and_watches_nothing() {
+    let Some(daemon) = Daemon::spawn() else { return };
+    let mut bridge = bridge_on(&daemon);
+    drive(&mut bridge, "off", |b| b.is_off());
+    let mut count = 0;
+    bridge.watch(&mut |_, _, _| count += 1);
+    assert_eq!(count, 0, "nothing left to wake for");
+    assert!(!bridge.wanted());
+    bridge.announce(0, "unheard", Politeness::Polite);
+    bridge.commit();
+}
+
+#[test]
+fn without_a_session_bus_the_bridge_waits_on_one_descriptor_and_wants_nothing() {
+    let dir = tempfile_dir();
+    let mut bridge = Bridge::new("test", 5, Some(Addr::Path(dir.join("bus"))), "scoot", "1", "C");
+    let started = Instant::now();
+    bridge.begin();
+    assert!(started.elapsed() < Duration::from_millis(500), "no bus costs no wait");
+    let mut count = 0;
+    bridge.watch(&mut |_, _, _| count += 1);
+    assert!(count <= 1, "{count}");
+    assert!(!bridge.wanted());
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut none = Bridge::new("test", 5, None, "scoot", "1", "C");
+    none.begin();
+    assert!(none.is_off());
+}
+
+fn tempfile_dir() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "scoot-atspi-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}

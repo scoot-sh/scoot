@@ -20,7 +20,9 @@ mod site_copy_tests;
 #[cfg(test)]
 mod tests;
 
-pub use session_args::{CAGE_STAGE, GREET, GreetArgs, SessionArgs, StageArgs};
+pub use session_args::{
+    CAGE_STAGE, GREET, GreetArgs, READER_STAGE, ReaderArgs, SessionArgs, StageArgs,
+};
 
 pub const HELP: &str = "\
 scootgreet: a greeter for greetd
@@ -110,6 +112,9 @@ pub enum Command {
     Greet(GreetArgs),
     /// What `session` starts as its child; not for people (`StageArgs`).
     CageStage(StageArgs),
+    /// What `greet` starts as its screen reader; not for people
+    /// (`ReaderArgs`).
+    ReaderStage(ReaderArgs),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -234,6 +239,7 @@ pub fn parse(argv: &[String]) -> Result<Command, Error> {
         Some("session") => return session_args::parse(args),
         Some(GREET) => return session_args::parse_greet(args),
         Some(CAGE_STAGE) => return session_args::parse_stage(args).map(Command::CageStage),
+        Some(READER_STAGE) => return session_args::parse_reader(args).map(Command::ReaderStage),
         Some(other) if other.starts_with('-') => return Err(flag_error(other)),
         Some(_) => return Err(Error::UnknownCommand),
     };

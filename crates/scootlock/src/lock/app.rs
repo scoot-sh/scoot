@@ -386,7 +386,12 @@ impl App {
                 self.dirty_card();
             }
             KeyAction::Indicators => self.dirty_card(),
-            KeyAction::Next | KeyAction::Previous | KeyAction::Ignored => {}
+            // The lock screen starts no screen reader: the session's own
+            // is the one to use.
+            KeyAction::Next
+            | KeyAction::Previous
+            | KeyAction::ScreenReader
+            | KeyAction::Ignored => {}
         }
     }
 

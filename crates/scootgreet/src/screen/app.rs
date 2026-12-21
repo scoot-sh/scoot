@@ -30,6 +30,7 @@ use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 use wayland_protocols::xdg::shell::client::xdg_wm_base::XdgWmBase;
 
+use super::a11y::{A11y, Drawn};
 use super::alive::Alive;
 use super::config::Config;
 use super::flow::{Broken, Field, Flow, Row, Wire};
@@ -171,6 +172,10 @@ pub struct App {
     pub users_dirty: bool,
     /// The user row's focus ring as last drawn: a focus move redraws it.
     pub users_ring: bool,
+    /// What a screen reader is told.
+    pub a11y: A11y,
+    /// The screen reader Super+Alt+S starts.
+    pub reader: super::reader::Reader,
 }
 
 impl App {
@@ -281,6 +286,8 @@ impl App {
             screen.shown = true;
             self.alive.shown(Instant::now());
             self.power.begin();
+            self.a11y.bridge.begin();
+            self.reader.begin();
         }
     }
 
@@ -327,6 +334,10 @@ impl App {
             typed: false,
         };
         let mut action = self.input.on_event(event, &mut keys, open || row);
+        if action == KeyAction::ScreenReader {
+            self.reader.toggle();
+            return;
+        }
         let space = keys.space;
         if let Some(held) = keys.held {
             self.held_key(held);
@@ -541,6 +552,32 @@ impl App {
         }
         self.sync_choice();
         self.dirty_card();
+    }
+
+    /// Tells a screen reader what the turn drew, if one can be told.
+    pub fn tell_screen_reader(&mut self) {
+        if !self.a11y.bridge.wanted() {
+            return;
+        }
+        let users_shown = self.users_shown();
+        let title = if users_shown {
+            ""
+        } else {
+            self.ui
+                .people
+                .shown_title(&self.flow)
+                .unwrap_or_else(|| self.flow.title())
+        };
+        let drawn = Drawn {
+            flow: &self.flow,
+            power: &self.power,
+            pickers: &self.ui.people.choice.pickers,
+            row: &self.ui.row,
+            caps_lock: self.input.caps_lock(),
+            users_shown,
+            title,
+        };
+        self.a11y.turn(&drawn);
     }
 
     /// Makes the wallpaper for the windows that are up without it.

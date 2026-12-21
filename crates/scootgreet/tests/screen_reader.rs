@@ -1,0 +1,494 @@
+//! A screen reader at the login screen: the card as AT-SPI tells it, focus
+//! moves in the order the screen draws, what the message row says spoken
+//! without moving focus, and never the password. Each test runs
+//! `scootgreet greet` on a headless scoot with the fake greetd, and a
+//! private `dbus-daemon` as both its session bus and its accessibility bus,
+//! with stand-ins for `org.a11y.Bus` and the registry and a client reading
+//! the tree as a screen reader does (`scoot_dbus::testdaemon::a11y`).
+//! Skips as `tests/power.rs` does, and without `dbus-daemon`.
+
+#[allow(dead_code)] // The other tests use the rest.
+mod support {
+    pub mod desk;
+    pub mod fake_greetd;
+    pub mod fake_logind;
+    pub mod power;
+}
+
+use scoot_dbus::atspi::{role, state};
+use scoot_dbus::testdaemon::Daemon;
+use scoot_dbus::testdaemon::a11y::{Client, Heard, Stack};
+use support::desk::{Desk, Options};
+use support::fake_greetd::Pam;
+use support::fake_logind::{FakeLogind, Script};
+use support::power::{PASSWORD, asked, password};
+
+const NODE: &str = "/org/a11y/atspi/accessible/";
+
+/// The node paths the screen uses (`src/screen/a11y.rs`).
+fn node(id: u16) -> String {
+    format!("{NODE}{id}")
+}
+const USERNAME: u16 = 5;
+const SECRET: u16 = 6;
+const STATUS: u16 = 8;
+const SUSPEND: u16 = 11;
+const RESTART: u16 = 12;
+const CONFIRM: u16 = 14;
+const CANCEL: u16 = 15;
+const USERS: u16 = 3;
+const SESSIONS: u16 = 9;
+/// The user list's first entry.
+const USER_ITEMS: u16 = 49;
+
+const PEOPLE: &str = "root:x:0:0:root:/root:/bin/bash\n\
+                      alice:x:1000:1000:Alice Liddell:/home/user:/bin/bash\n\
+                      bob:x:1001:1001:Bob:/home/user:/bin/zsh\n";
+
+/// The paths that were told they have focus, in order.
+fn focused(heard: &[Heard]) -> Vec<String> {
+    heard
+        .iter()
+        .filter(|h| h.member == "StateChanged" && h.detail == "focused" && h.detail1 == 1)
+        .map(|h| h.path.clone())
+        .collect()
+}
+
+struct Reader {
+    desk: Desk,
+    stack: Stack,
+    client: Client,
+    /// The screen's unique name on the bus.
+    app: String,
+    _daemon: Daemon,
+}
+
+/// The login screen up with a screen reader's stack on its session bus,
+/// and logind's, if one, on the system bus; waits for the screen to
+/// register and to say where focus is.
+fn start(tag: &str, scripts: &[(&str, Vec<Pam>)], logind: Option<&FakeLogind>) -> Option<Reader> {
+    start_with(tag, scripts, logind, &Options::default(), USERNAME)
+}
+
+/// As [`start`], with `options`, the first focus on `first`.
+fn start_with(
+    tag: &str,
+    scripts: &[(&str, Vec<Pam>)],
+    logind: Option<&FakeLogind>,
+    options: &Options<'_>,
+    first: u16,
+) -> Option<Reader> {
+    let daemon = Daemon::spawn()?;
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let session = format!("unix:path={}", daemon.path().display());
+    let system = logind.map(FakeLogind::address);
+    let mut env = vec![("DBUS_SESSION_BUS_ADDRESS", session.as_str())];
+    if let Some(system) = &system {
+        env.push(("DBUS_SYSTEM_BUS_ADDRESS", system.as_str()));
+    }
+    let desk = Desk::start(
+        tag,
+        scripts,
+        &Options {
+            env: &env,
+            config: options.config,
+            passwd: options.passwd,
+            sessions: options.sessions,
+            ..Options::default()
+        },
+    )?;
+    let app = stack.wait_embedded();
+    client.wait_for("the first focus", |heard| focused(heard).last() == Some(&node(first)));
+    Some(Reader {
+        desk,
+        stack,
+        client,
+        app,
+        _daemon: daemon,
+    })
+}
+
+impl Reader {
+    /// Waits until the last focus told is `id`'s.
+    #[track_caller]
+    fn focus_on(&mut self, id: u16, what: &str) {
+        let want = node(id);
+        self.client
+            .wait_for(what, |heard| focused(heard).last() == Some(&want));
+    }
+}
+
+#[test]
+fn a_screen_reader_reads_the_card_and_hears_focus_move_in_the_order_drawn() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut r) = start("reader-walk", &[("alice", password())], Some(&logind)) else {
+        return;
+    };
+    asked(&r.desk, &logind);
+    r.desk.idle();
+    let seen = r.client.walk(&r.app);
+    let find = |path: &str| seen.iter().find(|s| s.path.ends_with(path)).cloned();
+    let root = &seen[0];
+    assert_eq!((root.role, root.name.as_str()), (role::APPLICATION, "scootgreet"));
+    let frame = find("/1").expect("the card's window");
+    assert_eq!((frame.role, frame.name.as_str()), (role::FRAME, "Sign in"));
+    assert_ne!(frame.states & state::ACTIVE, 0, "the window is active");
+    let field = find(&format!("/{USERNAME}")).expect("the username field");
+    assert_eq!((field.role, field.name.as_str()), (role::ENTRY, "Username"));
+    assert_ne!(field.states & state::FOCUSED, 0);
+    assert_eq!(field.description, "Type your username to sign in");
+    let buttons: Vec<_> = seen
+        .iter()
+        .filter(|s| s.role == role::PUSH_BUTTON)
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(buttons, ["Suspend", "Restart", "Shut down"]);
+    assert!(
+        seen.iter().all(|s| s.states & state::SHOWING != 0),
+        "only what is shown is in the tree"
+    );
+
+    r.client.clear();
+    r.desk.type_text("alice");
+    r.desk.key("Return");
+    r.focus_on(SECRET, "the password field focused");
+    let secret = r.client.role(&r.app, &node(SECRET));
+    assert_eq!(secret, role::PASSWORD_TEXT);
+    assert_eq!(r.client.string(&r.app, &node(SECRET), "Name"), "Password");
+
+    r.desk.key("Tab");
+    r.focus_on(SUSPEND, "Tab to Suspend");
+    r.desk.key("Tab");
+    r.focus_on(RESTART, "Tab to Restart");
+    r.desk.key("shift+Tab");
+    r.focus_on(SUSPEND, "Shift+Tab back to Suspend");
+    r.desk.key("Return");
+    r.focus_on(CANCEL, "the confirm opens on Cancel");
+    assert_eq!(r.client.role(&r.app, &node(CONFIRM)), role::DIALOG);
+    assert_eq!(r.client.string(&r.app, &node(CONFIRM), "Name"), "Suspend now?");
+    r.desk.key("Escape");
+    r.client.wait_for("the confirm gone", |heard| {
+        heard.iter().any(|h| {
+            h.member == "ChildrenChanged"
+                && h.detail == "remove"
+                && h.body.windows(14).any(|w| w == b"accessible/14\0")
+        })
+    });
+    let order = focused(r.client.heard());
+    let dedup: Vec<_> = order
+        .iter()
+        .fold(Vec::<String>::new(), |mut out, path| {
+            if out.last() != Some(path) {
+                out.push(path.clone());
+            }
+            out
+        });
+    assert_eq!(
+        &dedup[..5],
+        [node(SECRET), node(SUSPEND), node(RESTART), node(SUSPEND), node(CANCEL)],
+        "{order:?}"
+    );
+    assert!(logind.actions().is_empty(), "nothing was powered off");
+}
+
+#[test]
+fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
+    const WRONG: &str = "wrong-battery-staple";
+    let Some(mut r) = start("reader-secret", &[("alice", password()), ("alice", password())], None)
+    else {
+        return;
+    };
+    r.desk.sign_in_as("alice");
+    r.focus_on(SECRET, "the password field focused");
+    r.client.clear();
+    r.desk.type_text(WRONG);
+    r.desk.idle();
+    // Typing says nothing: no character is ever a name, a text or an event.
+    let walked = r.client.walk(&r.app);
+    assert!(walked.iter().all(|s| !s.name.contains(WRONG) && !s.description.contains(WRONG)));
+    let (_, interfaces) = r
+        .client
+        .call(&r.app, &node(SECRET), "org.a11y.atspi.Accessible", "GetInterfaces", "", &[])
+        .expect("its interfaces");
+    assert!(
+        !interfaces.windows(4).any(|w| w == b"Text"),
+        "the password field has no text to read"
+    );
+    r.desk.key("Return");
+    r.client.wait_for("the refusal spoken", |heard| {
+        heard.iter().any(|h| h.member == "Announcement")
+    });
+    let spoken: Vec<_> = r
+        .client
+        .heard()
+        .iter()
+        .filter(|h| h.member == "Announcement")
+        .cloned()
+        .collect();
+    let first = &spoken[0];
+    assert!(first.text.as_deref().is_some_and(|t| !t.is_empty()), "{first:?}");
+    assert_eq!(first.path, node(STATUS), "spoken from the message row");
+    assert!(
+        focused(r.client.heard()).iter().all(|path| *path == node(SECRET)),
+        "the refusal moves no focus: {:?}",
+        focused(r.client.heard())
+    );
+    r.desk.type_text(PASSWORD);
+    r.desk.key("Return");
+    r.desk.assert_logged_in("alice");
+    r.client.listen(std::time::Duration::from_millis(200));
+    for secret in [WRONG, PASSWORD] {
+        let bytes = secret.as_bytes();
+        assert!(
+            r.client.heard().iter().all(|h| !h.body.windows(bytes.len()).any(|w| w == bytes)),
+            "a signal carried {secret:?}"
+        );
+        assert!(
+            !r.client.replies().windows(bytes.len()).any(|w| w == bytes),
+            "a reply carried {secret:?}"
+        );
+    }
+    assert_eq!(r.stack.embedded().len(), 1, "registered once");
+}
+
+#[test]
+fn caps_lock_is_spoken_once_as_it_turns_on() {
+    let Some(mut r) = start("reader-caps", &[("alice", password())], None) else {
+        return;
+    };
+    r.client.clear();
+    r.desk.key("Caps_Lock");
+    r.client.wait_for("Caps Lock spoken", |heard| {
+        heard
+            .iter()
+            .any(|h| h.member == "Announcement" && h.text.as_deref() == Some("Caps Lock is on"))
+    });
+    r.desk.type_text("a");
+    r.desk.idle();
+    r.client.listen(std::time::Duration::from_millis(200));
+    let times = r
+        .client
+        .heard()
+        .iter()
+        .filter(|h| h.text.as_deref() == Some("Caps Lock is on") && h.member == "Announcement")
+        .count();
+    assert_eq!(times, 1);
+    r.desk.key("Caps_Lock");
+}
+
+#[test]
+fn a_session_bus_without_the_accessibility_service_changes_nothing_but_one_line() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let session = format!("unix:path={}", daemon.path().display());
+    let env = [("DBUS_SESSION_BUS_ADDRESS", session.as_str())];
+    let Some(mut desk) = Desk::start(
+        "reader-none",
+        &[("alice", password())],
+        &Options {
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    desk.sign_in_as("alice");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    let log = desk.greeter.log();
+    let lines: Vec<_> = log.lines().filter(|l| l.contains("screen reader")).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(lines[0].contains("off"), "{log}");
+}
+
+#[test]
+fn the_user_row_names_each_person_and_focus_follows_the_list_cursor() {
+    let options = Options {
+        passwd: PEOPLE,
+        sessions: &[("sway", "sway-session")],
+        ..Options::default()
+    };
+    let Some(mut r) = start_with("reader-people", &[("bob", password())], None, &options, USERNAME)
+    else {
+        return;
+    };
+    r.desk.idle();
+    assert_eq!(r.client.string(&r.app, &node(USERS), "Name"), "Account: Other…");
+    assert_eq!(r.client.role(&r.app, &node(USERS)), role::COMBO_BOX);
+    assert_eq!(r.client.role(&r.app, &node(SESSIONS)), role::COMBO_BOX);
+    assert!(
+        r.client.string(&r.app, &node(SESSIONS), "Name").starts_with("Session: "),
+        "the chip names its session"
+    );
+    r.desk.key("shift+Tab");
+    r.focus_on(USERS, "the user row");
+    assert_ne!(r.client.states(&r.app, &node(USERS)) & state::COLLAPSED, 0);
+    r.desk.key("Return");
+    r.focus_on(USER_ITEMS + 2, "the list open on Other…");
+    let names: Vec<_> = r
+        .client
+        .children(&r.app, &node(4))
+        .iter()
+        .map(|path| r.client.string(&r.app, path, "Name"))
+        .collect();
+    assert_eq!(names, ["Alice Liddell", "Bob", "Other…"]);
+    r.desk.key("Up");
+    r.focus_on(USER_ITEMS + 1, "Up to Bob");
+    r.desk.key("Return");
+    r.focus_on(SECRET, "Bob's password");
+    assert_eq!(r.client.string(&r.app, &node(USERS), "Name"), "Account: Bob");
+}
+
+#[test]
+fn a_pam_question_is_named_by_its_prompt_and_pam_s_info_is_spoken() {
+    let script = vec![
+        Pam::Secret("Password: ", PASSWORD),
+        Pam::Info("Enter the code from your app"),
+        Pam::Visible("Verification code: ", "123456"),
+    ];
+    let Some(mut r) = start("reader-otp", &[("alice", script)], None) else {
+        return;
+    };
+    r.desk.sign_in_as("alice");
+    r.focus_on(SECRET, "the password field focused");
+    r.desk.type_text(PASSWORD);
+    r.desk.key("Return");
+    r.focus_on(USERNAME, "the code's field");
+    assert_eq!(r.client.role(&r.app, &node(USERNAME)), role::ENTRY);
+    assert_eq!(r.client.string(&r.app, &node(USERNAME), "Name"), "Verification code");
+    r.client.wait_for("PAM's info spoken", |heard| {
+        heard.iter().any(|h| {
+            h.member == "Announcement"
+                && h.text.as_deref().is_some_and(|t| t.contains("Enter the code from your app"))
+        })
+    });
+    r.desk.type_text("123456");
+    r.desk.key("Return");
+    r.desk.assert_logged_in("alice");
+}
+
+/// A stand-in screen reader: says its pid and what it was handed in
+/// `dir/said`, then waits to be stopped. The greet.toml lines for it.
+fn stand_in(dir: &std::path::Path, start: bool) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let script = dir.join("reader");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\necho \"$$ ${{GREETD_SOCK:-none}} ${{WAYLAND_DISPLAY:-none}} $*\" > {0}/said.part\n\
+             mv {0}/said.part {0}/said\nexec sleep 600\n",
+            dir.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!(
+        "[screen-reader]\nstart = {start}\ncommand = [\"{}\", \"--from-test\"]\n",
+        script.display()
+    )
+}
+
+/// What the stand-in said, once it has.
+#[track_caller]
+fn said(dir: &std::path::Path) -> (i32, String, String, String) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        if let Ok(text) = std::fs::read_to_string(dir.join("said")) {
+            let mut words = text.split_whitespace().map(str::to_owned);
+            let pid = words.next().unwrap().parse().unwrap();
+            let sock = words.next().unwrap();
+            let display = words.next().unwrap();
+            let args = words.collect::<Vec<_>>().join(" ");
+            return (pid, sock, display, args);
+        }
+        assert!(std::time::Instant::now() < deadline, "the screen reader never started");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// Whether the process is still running (a zombie has ended).
+fn alive(pid: i32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit(')')
+            .next()
+            .is_some_and(|rest| !rest.trim_start().starts_with('Z'))
+    })
+}
+
+#[track_caller]
+fn wait_gone(pid: i32, what: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while alive(pid) {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn super_alt_s_starts_the_screen_reader_and_stops_it_and_types_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = stand_in(dir.path(), false);
+    let Some(mut desk) = Desk::start(
+        "reader-toggle",
+        &[("alice", password())],
+        &Options {
+            config: &config,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    desk.idle();
+    assert!(!dir.path().join("said").exists(), "off until asked");
+    desk.key("super+alt+s");
+    let (pid, sock, display, args) = said(dir.path());
+    assert_eq!(sock, "none", "never greetd's socket");
+    assert_ne!(display, "none", "it reads the screen's compositor");
+    assert_eq!(args, "--from-test");
+    assert!(alive(pid));
+    desk.key("super+alt+s");
+    wait_gone(pid, "Super+Alt+S again stops it");
+    std::fs::remove_file(dir.path().join("said")).unwrap();
+    desk.key("super+alt+s");
+    let (again, ..) = said(dir.path());
+    assert!(alive(again), "and starts it again");
+    // None of it was typed: the name is what was typed after.
+    desk.sign_in_as("alice");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
+    wait_gone(again, "it ends with the login screen");
+    let log = desk.greeter.log();
+    assert!(log.contains("screen reader: started"), "{log}");
+}
+
+#[test]
+fn start_true_starts_the_screen_reader_with_the_screen_and_it_dies_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = stand_in(dir.path(), true);
+    let Some(mut desk) = Desk::start(
+        "reader-start",
+        &[("alice", password())],
+        &Options {
+            config: &config,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    let (pid, ..) = said(dir.path());
+    assert!(alive(pid));
+    let greeter = desk.greeter.pid();
+    // Killed outright: no Drop runs, only the kernel's parent-death signal.
+    std::process::Command::new("kill")
+        .args(["-KILL", &greeter.to_string()])
+        .status()
+        .unwrap();
+    wait_gone(pid, "the screen reader outlived a killed login screen");
+    let _ = desk.greeter.status();
+}
