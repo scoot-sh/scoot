@@ -384,7 +384,7 @@ export const checkFences = (page, help, keys) => {
     } else if (language === 'toml') {
       if (title === null) {
         problems.push(
-          'toml block names no file: add title="config.toml" (or bar.toml, notify.toml, launch.toml, look.toml, or the real file\'s name), or mark it `unchecked`',
+          'toml block names no file: add title="config.toml" (or bar.toml, notify.toml, launch.toml, lock.toml, look.toml, or the real file\'s name), or mark it `unchecked`',
         );
       } else if (keys.has(title)) {
         try {

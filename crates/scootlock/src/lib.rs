@@ -31,6 +31,7 @@ pub mod avatar;
 pub mod backdrop;
 pub mod band;
 pub mod cli;
+pub mod reader;
 pub mod secret;
 pub mod sys;
 pub mod view;

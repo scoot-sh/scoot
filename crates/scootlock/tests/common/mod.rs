@@ -105,12 +105,16 @@ pub fn child() {
     // `--output NAME`, as the shipped binary takes it.
     let output = std::env::var("SCOOTLOCK_CHILD_OUTPUT").ok();
     let idle_clear = std::env::var_os(KEEP_TYPED).map(|_| Duration::from_secs(3600));
+    // The screen reader's stage: the built scootlock, since this child is
+    // the test binary and `/proc/self/exe` would be that.
+    let reader_exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_scootlock")));
     let options = scootlock::Options {
         font,
         ready_fd,
         output,
         icons,
         idle_clear,
+        reader_exe,
     };
     if let Some(dir) = std::env::var_os("SCOOTLOCK_CHILD_SMAPS") {
         smaps_on_request(PathBuf::from(dir));

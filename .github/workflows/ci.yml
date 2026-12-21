@@ -569,7 +569,7 @@ jobs:
                 site/cli-help/scootlaunch.txt | site/config-keys/launch.toml.txt)
                   scootlaunch=true
                   docs_site=true ;;
-                site/cli-help/scootlock.txt)
+                site/cli-help/scootlock.txt | site/config-keys/lock.toml.txt)
                   scootlock=true
                   docs_site=true ;;
                 site/cli-help/scootgreet.txt)
@@ -1837,13 +1837,16 @@ jobs:
       - name: The VM
         run: nix build -L --out-link result-scootlock-vm .#legacyPackages.x86_64-linux.scootlock-vm
 
-      # Orca's debug log from the lock, for a reviewer to read.
+      # Orca's debug logs from the locks (the session's Orca, and the one
+      # Super+Alt+S started from the lock screen), for a reviewer to read.
       - name: Keep Orca's log
         if: success()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: scootlock-vm-orca-log
-          path: result-scootlock-vm/orca-debug.log
+          path: |
+            result-scootlock-vm/orca-debug.log
+            result-scootlock-vm/orca-lock.log
           include-hidden-files: true
           if-no-files-found: error
 

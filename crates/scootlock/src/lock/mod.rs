@@ -14,9 +14,11 @@
 //! ## The loop
 //!
 //! One `poll` over the Wayland socket, the auth thread's eventfd, the
-//! timerfd, (only while a key is held) the key-repeat timerfd and (only
+//! timerfd, (only while a key is held) the key-repeat timerfd, (only
 //! once a frame is up and while a bus is being dialled or served) the
-//! screen reader's bus descriptors (`a11y.rs`), with no timeout. The
+//! screen reader's bus descriptors (`a11y.rs`) and (only while a screen
+//! reader Super+Alt+S started runs, or one is stopping) its pidfds and
+//! report pipe (`screen_reader.rs`), with no timeout. The
 //! timerfd is armed for the earliest of the next minute (the clock), the
 //! policy's own deadline (the progress line, the lockout countdown), while
 //! the message row fades from one line to the next its next frame, and while the field moves (a tween, the spinner, the
@@ -49,6 +51,9 @@ mod dispatch;
 mod finish_tests;
 mod output;
 mod ready;
+mod screen_reader;
+#[cfg(test)]
+mod screen_reader_tests;
 
 pub use app::exit;
 
@@ -94,6 +99,11 @@ pub struct Options {
     /// look at a typed field lengthen it, so a slow screenshot of one
     /// does not find it wiped.
     pub idle_clear: Option<Duration>,
+    /// The binary Super+Alt+S starts as the screen reader's stage
+    /// (`crate::reader`): this one (`/proc/self/exe`) when `None`. Not on
+    /// the command line; the integration tests, whose locker is the test
+    /// binary, point it at the built scootlock.
+    pub reader_exe: Option<PathBuf>,
 }
 
 /// Lock, authenticate through `make_auth(login)`, unlock. Returns the
@@ -216,6 +226,12 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         row_wake: None,
         field_wake: None,
         a11y: a11y::A11y::new(screen_reader_bridge()),
+        screen_reader: screen_reader::ScreenReader::new(
+            options
+                .reader_exe
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("/proc/self/exe")),
+        ),
     };
     globals.contents().with_list(|list| {
         for global in list {
@@ -418,6 +434,7 @@ fn drive(
             app.row_wake,
             app.field_wake,
             ready_due,
+            app.screen_reader.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -426,7 +443,15 @@ fn drive(
         let Some(guard) = queue.prepare_read() else {
             continue;
         };
-        let (wayland_ready, worker_ready, timer_ready, clock_ready, repeat_ready, a11y_ready) = {
+        let (
+            wayland_ready,
+            worker_ready,
+            timer_ready,
+            clock_ready,
+            repeat_ready,
+            a11y_ready,
+            reader_exited,
+        ) = {
             let wayland = guard.connection_fd();
             let worker = app.worker.wake_fd();
             let repeat = app.input.repeat_fd();
@@ -454,6 +479,12 @@ fn drive(
             });
             let reader_fds = reader.map(|slot| slot.map_or(wayland, |(fd, _, _)| fd));
             let reader_flags = reader.map(|slot| slot.map_or(PollFlags::empty(), |(_, f, _)| f));
+            // The screen reader this lock screen started (its pidfd and
+            // report pipe) and one stopping, each in a slot of its own.
+            let reader_child = app.screen_reader.fds();
+            let child_flags =
+                reader_child.map(|fd| fd.map_or(PollFlags::empty(), |_| PollFlags::IN));
+            let child_fds = reader_child.map(|fd| fd.unwrap_or(wayland));
             let mut fds = [
                 PollFd::new(&wayland, wayland_flags),
                 PollFd::new(&worker, PollFlags::IN),
@@ -462,6 +493,9 @@ fn drive(
                 PollFd::new(&repeat_fd, repeat_flags),
                 PollFd::new(&reader_fds[0], reader_flags[0]),
                 PollFd::new(&reader_fds[1], reader_flags[1]),
+                PollFd::new(&child_fds[0], child_flags[0]),
+                PollFd::new(&child_fds[1], child_flags[1]),
+                PollFd::new(&child_fds[2], child_flags[2]),
             ];
             match rustix::event::poll(&mut fds, None) {
                 Ok(_) => {}
@@ -487,6 +521,10 @@ fn drive(
                 !fds[3].revents().is_empty(),
                 repeat.is_some() && !fds[4].revents().is_empty(),
                 a11y_ready,
+                std::array::from_fn::<bool, { screen_reader::FDS }, _>(|at| {
+                    !child_flags[at].is_empty()
+                        && fds.get(7 + at).is_some_and(|fd| !fd.revents().is_empty())
+                }),
             )
         };
         if scootui::wayland::connection_gone(&guard, wayland_ready) {
@@ -502,6 +540,7 @@ fn drive(
             timer.drain();
             let now = Instant::now();
             app.policy.tick(now);
+            app.screen_reader.tick(now);
             app.clear_if_idle(now);
             app.dirty_card();
         }
@@ -518,6 +557,11 @@ fn drive(
         }
         for (source, flags) in a11y_ready.into_iter().flatten() {
             app.a11y.bridge.on_ready(source, flags);
+        }
+        for (slot, ready) in reader_exited.into_iter().enumerate() {
+            if ready {
+                app.screen_reader_ready(slot);
+            }
         }
     }
 }
