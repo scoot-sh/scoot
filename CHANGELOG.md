@@ -17,6 +17,275 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.9.0](https://github.com/scoot-sh/scoot/compare/v0.8.1...v0.9.0) - 2026-12-21
+
+### lab,scootbg,scoot,scoot-look,scootctl,scoot-rt,scootnotify
+
+- added: wallpaper variants by time of day, and a night Afterglow ([#1173](https://github.com/scoot-sh/scoot/pull/1173))
+
+### nix,scootbar,docs
+
+- added: show Lock in the desktop profile's power menu ([#1312](https://github.com/scoot-sh/scoot/pull/1312))
+
+### nix,scripts,ci
+
+- added: shoot the promo set in a NixOS VM ([#1314](https://github.com/scoot-sh/scoot/pull/1314))
+
+### scoot
+
+- fixed: name a left-out [wallpaper] problem by the key it is about ([#1177](https://github.com/scoot-sh/scoot/pull/1177))
+- fixed: give the lock's keyboard to a lit output, never a dark one ([#1190](https://github.com/scoot-sh/scoot/pull/1190))
+- fixed: keep one EGL display per device and skip the loader probe's fork for a loaded library ([#1203](https://github.com/scoot-sh/scoot/pull/1203))
+- fixed: blend no-alpha windows at a partial alpha under pixman ([#1222](https://github.com/scoot-sh/scoot/pull/1222))
+- fixed: keep the CSD backdrop out from under a window while it fades in ([#1229](https://github.com/scoot-sh/scoot/pull/1229))
+- fixed: judge a frame's animations at the moment it drew them ([#1243](https://github.com/scoot-sh/scoot/pull/1243))
+- added: 60 fps headless capture: an exact frame grid and scoot record ([#1249](https://github.com/scoot-sh/scoot/pull/1249))
+- fixed: cancel the window switcher when a virtual keyboard holding its modifier goes away ([#1251](https://github.com/scoot-sh/scoot/pull/1251))
+- fixed: with virtual binds off, a virtual key never commits the switcher ([#1255](https://github.com/scoot-sh/scoot/pull/1255))
+- fixed: close the record stop race, name a refused buffer's real reason, count whole frames ([#1256](https://github.com/scoot-sh/scoot/pull/1256))
+- fixed: send a slow client its held events as soon as its socket drains ([#1323](https://github.com/scoot-sh/scoot/pull/1323))
+
+### scoot,docs
+
+- fixed: anti-alias the corners of windows under a translucent ring ([#1208](https://github.com/scoot-sh/scoot/pull/1208))
+
+### scoot,nix
+
+- fixed: keep a client that never stops writing from holding the desktop ([#1324](https://github.com/scoot-sh/scoot/pull/1324))
+
+### scoot,scoot-core
+
+- performance: draw the cursors with fewer samples and cut repeated test work ([#1338](https://github.com/scoot-sh/scoot/pull/1338))
+
+### scoot,scoot-core,docs
+
+- fixed: stop a replug panicking after a width reload or taking the screen and focus from the window in use ([#1363](https://github.com/scoot-sh/scoot/pull/1363))
+
+### scoot,scoot-ipc,scootctl,scootnotify,nix,lab,docs
+
+- added: toasts for scoot's own actions ([#1138](https://github.com/scoot-sh/scoot/pull/1138))
+
+### scoot,scoot-look,scootui,lab
+
+- added: window shadows from the look's shared shadow preset ([#1245](https://github.com/scoot-sh/scoot/pull/1245))
+
+### scoot,scootctl,scoot-ipc
+
+- added: lock action, scoot msg lock --wait and [lock] idle_timeout ([#1123](https://github.com/scoot-sh/scoot/pull/1123))
+
+### scoot-core
+
+- performance: water-fill layout + formal verification trials and skill ([#1132](https://github.com/scoot-sh/scoot/pull/1132))
+
+### scoot-core,docs
+
+- fixed: keep the focused floating window visible over floating fullscreen and maximized windows, and pin focus after a close or an unplug ([#1360](https://github.com/scoot-sh/scoot/pull/1360))
+
+### scoot-look
+
+- fixed: refuse a look whose own wallpaper image is not a file in its directory ([#1253](https://github.com/scoot-sh/scoot/pull/1253))
+- fixed: refuse a look whose variant, aspect or app wallpaper file is not a file in its directory ([#1257](https://github.com/scoot-sh/scoot/pull/1257))
+
+### scoot-look,lab,docs
+
+- added: raise afterglow's inactive window edge to about 2:1 ([#1207](https://github.com/scoot-sh/scoot/pull/1207))
+
+### scoot-look,lab,nix,docs
+
+- added: real art for afterglow (ESO, CC BY) and linen (Purple sky, CC0), palettes drawn from it ([#1194](https://github.com/scoot-sh/scoot/pull/1194))
+
+### scoot-look,nix,lab,docs
+
+- added: evergreen, an opt-in add-on look on an Unsplash photo ([#1196](https://github.com/scoot-sh/scoot/pull/1196))
+
+### scoot-look,scoot,lab
+
+- added: a faint edge on inactive windows and a calmer focus ring ([#1191](https://github.com/scoot-sh/scoot/pull/1191))
+
+### scoot-look,scootctl,nix,lab,docs
+
+- added: [**breaking**] remove frostline, graphite, hearth, matte-ink, nocturne and sumi ([#1200](https://github.com/scoot-sh/scoot/pull/1200))
+
+### scoot-look,scootlock,scootui,scootctl
+
+- added: put the lock text opposite the look's subject ([#1171](https://github.com/scoot-sh/scoot/pull/1171))
+
+### scoot-look,scootnotify
+
+- added: carry a look's [state] ladder into notify.toml ([#1129](https://github.com/scoot-sh/scoot/pull/1129))
+
+### scootbar
+
+- added: toasts emerge from the bar module they belong to ([#1130](https://github.com/scoot-sh/scoot/pull/1130))
+
+### scootbar,ci
+
+- fixed: close the bar's popups before a look change remakes it ([#1318](https://github.com/scoot-sh/scoot/pull/1318))
+
+### scootbar,lab,docs
+
+- fixed: an empty workspace's minimap draws no viewport outline ([#1198](https://github.com/scoot-sh/scoot/pull/1198))
+
+### scootbar,scootnotify,lab
+
+- added: bar minimap marks a notification source column ([#1139](https://github.com/scoot-sh/scoot/pull/1139))
+
+### scootbar,scootui,nix,lab,docs
+
+- added: show the power button by default, styled like scootnotify's cards ([#1297](https://github.com/scoot-sh/scoot/pull/1297))
+
+### scootbg,scoot,scoot-look,scootctl,lab
+
+- added: a wallpaper file per output shape (aspects), Afterglow baked at 16:10, 21:9 and 9:16 ([#1178](https://github.com/scoot-sh/scoot/pull/1178))
+
+### scootbg,scootbg-mem
+
+- fixed: wait longer at stop while several profiles are still saving ([#1315](https://github.com/scoot-sh/scoot/pull/1315))
+
+### scootbg,scootbg-mem,scootlock
+
+- fixed: save the last wallpaper when stopped by a signal ([#1309](https://github.com/scoot-sh/scoot/pull/1309))
+
+### scootctl
+
+- fixed: note the [apps.scoot] image as set aside under a worn wallpaper ([#1266](https://github.com/scoot-sh/scoot/pull/1266))
+- fixed: report a failed look preview revert ([#1271](https://github.com/scoot-sh/scoot/pull/1271))
+- fixed: keep ring colors in look save; show the unfocused ring in look goldens ([#1267](https://github.com/scoot-sh/scoot/pull/1267))
+
+### scootctl,docs
+
+- fixed: say that no font was found when a look is refused for want of one ([#1321](https://github.com/scoot-sh/scoot/pull/1321))
+
+### scootctl,scoot-look
+
+- fixed: check look wallpaper files on validate and install, render the [apps.scoot] image from its look ([#1260](https://github.com/scoot-sh/scoot/pull/1260))
+
+### scootgreet
+
+- fixed: catch faillock and tally2 lockout text in any language Linux-PAM ships ([#1164](https://github.com/scoot-sh/scoot/pull/1164))
+- fixed: count unsafe with the compiler, drop the remaining invisible characters ([#1248](https://github.com/scoot-sh/scoot/pull/1248))
+- added: supervise the login screen and fall back to a text login ([#1311](https://github.com/scoot-sh/scoot/pull/1311))
+
+### scootgreet,scoot-dbus,scootui,lab,docs,ci
+
+- added: add Suspend, Restart and Shut down to the login screen ([#1325](https://github.com/scoot-sh/scoot/pull/1325))
+
+### scootgreet,scoot-dbus,scootui,scootlock,nix,site,lab
+
+- added: a screen reader reads the login screen, and Super+Alt+S starts Orca there ([#1364](https://github.com/scoot-sh/scoot/pull/1364))
+
+### scootgreet,scoot-xdg,scootui,scootlaunch,scootlock,lab,docs,ci
+
+- added: offer the machine's people and sessions on the login screen ([#1326](https://github.com/scoot-sh/scoot/pull/1326))
+
+### scootgreet,scootlock,scootui
+
+- added: add the login screen ([#1317](https://github.com/scoot-sh/scoot/pull/1317))
+
+### scootgreet,scootui,lab,ci,docs
+
+- fixed: Tab in drawn order and the same power row on either text side, say a back waits for PAM, keep state-file edits ([#1352](https://github.com/scoot-sh/scoot/pull/1352))
+
+### scootgreet,scootui,lab,docs
+
+- added: pick who logs in and which session starts on the login screen ([#1328](https://github.com/scoot-sh/scoot/pull/1328))
+
+### scootlaunch
+
+- added: wait for the look picker's thumbnails before the default desktop shot ([#1220](https://github.com/scoot-sh/scoot/pull/1220))
+- fixed: thumbs_drawn waits for a focus move's frame, and keep the picker log on a dead picker ([#1225](https://github.com/scoot-sh/scoot/pull/1225))
+
+### scootlaunch,docs
+
+- fixed: draw a tab in dmenu input as spacing ([#1202](https://github.com/scoot-sh/scoot/pull/1202))
+
+### scootlock
+
+- performance: keep one full-frame buffer per output ([#1169](https://github.com/scoot-sh/scoot/pull/1169))
+- added: start the field on the output --output names ([#1172](https://github.com/scoot-sh/scoot/pull/1172))
+- fixed: [**breaking**] show the field on the --output NAME output, over the keyboard's ([#1189](https://github.com/scoot-sh/scoot/pull/1189))
+
+### scootlock,lab
+
+- added: adopt the shared auth kit for the lock screen's secret, field and message row ([#1159](https://github.com/scoot-sh/scoot/pull/1159))
+- added: draw the user's avatar with AvatarPainter, picture from AccountsService ([#1168](https://github.com/scoot-sh/scoot/pull/1168))
+
+### scootlock,nix
+
+- added: [**breaking**] signal readiness on --ready-fd, split the failure exits, and wait on it in the locker ([#1158](https://github.com/scoot-sh/scoot/pull/1158))
+
+### scootlock,scoot-look,scootctl,lab
+
+- added: move the lock's password field: spinner, failure shake, reduced motion ([#1175](https://github.com/scoot-sh/scoot/pull/1175))
+
+### scootnotify
+
+- fixed: push the owed count on a keyboard open after a bar restart ([#1127](https://github.com/scoot-sh/scoot/pull/1127))
+- added: stack hit rectangles, touch and slide-to-dismiss ([#1136](https://github.com/scoot-sh/scoot/pull/1136))
+- added: draw a source column map under a hovered card ([#1140](https://github.com/scoot-sh/scoot/pull/1140))
+- added: show a card when the config is refused at start ([#1143](https://github.com/scoot-sh/scoot/pull/1143))
+- fixed: refuse a msg wait --timeout past one year ([#1148](https://github.com/scoot-sh/scoot/pull/1148))
+- fixed: keep the check command on the refused-config card and drop its go label ([#1151](https://github.com/scoot-sh/scoot/pull/1151))
+- added: draw the app's icon on the notification center's group tiles ([#1152](https://github.com/scoot-sh/scoot/pull/1152))
+- performance: decode only the toast feed's two messages, and re-ratify the size and Rss budgets ([#1154](https://github.com/scoot-sh/scoot/pull/1154))
+- performance: lay the stack out only when a turn changed it ([#1155](https://github.com/scoot-sh/scoot/pull/1155))
+- performance: leave the zone file unread when the stack is empty ([#1157](https://github.com/scoot-sh/scoot/pull/1157))
+
+### scootnotify,lab
+
+- fixed: break notification bodies at their newlines ([#1147](https://github.com/scoot-sh/scoot/pull/1147))
+- fixed: draw a body that starts with spaces, break at CR, VT, FF and NEL ([#1150](https://github.com/scoot-sh/scoot/pull/1150))
+
+### scootnotify,lab,docs
+
+- added: notification capsules for progress updates ([#1141](https://github.com/scoot-sh/scoot/pull/1141))
+
+### scootnotify,scoot-look,ci
+
+- fixed: list every msg command in its error, and close gaps in the docs and CI checks ([#1310](https://github.com/scoot-sh/scoot/pull/1310))
+
+### scootnotify,scootbar
+
+- added: cards enter from and land in the bar's bell ([#1131](https://github.com/scoot-sh/scoot/pull/1131))
+
+### scootnotify,scootbg-mem
+
+- performance: hold no font while the card stack is empty ([#1215](https://github.com/scoot-sh/scoot/pull/1215))
+
+### scootnotify,scootui
+
+- performance: bring the center full repaint and layout back under main ([#1126](https://github.com/scoot-sh/scoot/pull/1126))
+- performance: read the icon themes off the daemon's loop ([#1149](https://github.com/scoot-sh/scoot/pull/1149))
+- performance: 9 fds and 1 thread at idle, down from 18 and 3 ([#1156](https://github.com/scoot-sh/scoot/pull/1156))
+
+### scootnotify,scootui,scootlaunch
+
+- added: draw theme and desktop-entry icons on cards ([#1146](https://github.com/scoot-sh/scoot/pull/1146))
+
+### scootui,scoot-look,lab
+
+- added: draw the avatar, user picker and session picker natively ([#1166](https://github.com/scoot-sh/scoot/pull/1166))
+
+### scootui,scootbar,lab
+
+- added: native power row with an inline confirm, and "Restart" in the bar ([#1165](https://github.com/scoot-sh/scoot/pull/1165))
+
+### scootui,scootgreet,nix,docs
+
+- fixed: find fonts the NixOS way and send the login screen's warnings to the journal ([#1327](https://github.com/scoot-sh/scoot/pull/1327))
+
+### scootui,scootgreet,scripts,docs
+
+- fixed: match fontconfig's config lookup and require a vendored directory source in the packaging example ([#1350](https://github.com/scoot-sh/scoot/pull/1350))
+
+### scootui,scootlock
+
+- added: bake the auth kit's scrim and clock glow, draw the clock's display face ([#1160](https://github.com/scoot-sh/scoot/pull/1160))
+
+### scootui,scootlock,lab
+
+- added: native auth clock, message line and attempt timing ([#1124](https://github.com/scoot-sh/scoot/pull/1124))
+
 ## [0.8.0](https://github.com/scoot-sh/scoot/compare/v0.7.24...v0.8.0) - 2026-12-03
 
 ### deps
