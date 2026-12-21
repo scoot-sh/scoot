@@ -293,7 +293,7 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
         }
         // The end of the minute shown, not the next one now: a minute that
         // turned since the text was written is redrawn at once.
-        clock_timer.arm(app.ui.clock.ends());
+        clock_timer.arm_for(&app.ui.clock);
         let deadline = [app.arm(), app.alive.due()].into_iter().flatten().min();
         timer.arm(deadline, Instant::now());
         let Some(guard) = queue.prepare_read() else {

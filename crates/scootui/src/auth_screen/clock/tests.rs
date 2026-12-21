@@ -88,6 +88,28 @@ fn the_text_ends_at_the_boundary_after_the_time_it_shows() {
     assert!(clock.ends() < 1);
 }
 
+/// Summer time ends: 01:59 EDT, a suspend, and 01:59 EST an hour later.
+/// The minute shown is the same, but the boundary the timer is armed for
+/// moves past the wake, or the timer would fire again at once until the
+/// minute turned.
+#[test]
+fn a_repeated_hour_moves_the_boundary_past_the_wake() {
+    let new_york = Tz::posix(b"EST5EDT,M3.2.0,M11.1.0").unwrap();
+    let mut clock = ClockText::default();
+    let before = 1_793_512_770; // 2026-11-01 05:59:30 UTC, 01:59:30 EDT
+    assert!(clock.update(before, &new_york));
+    assert_eq!(clock.time(), "1:59");
+    assert_eq!(clock.ends(), before + 30);
+    let resumed = before + 3600; // 06:59:30 UTC, 01:59:30 EST
+    assert!(!clock.update(resumed, &new_york), "the same minute shown");
+    assert_eq!(clock.time(), "1:59");
+    assert!(
+        clock.ends() > resumed,
+        "a boundary in the past: a busy loop"
+    );
+    assert_eq!(clock.ends(), resumed + 30);
+}
+
 /// A resume or an NTP step moves the wall clock by more than a minute,
 /// either way: the next update (the cancelled timer's wake) shows the new
 /// time at once.

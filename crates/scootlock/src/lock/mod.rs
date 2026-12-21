@@ -387,7 +387,7 @@ fn drive(
         let ready_due = app.check_ready(now);
         // The end of the minute shown, not the next one now: a minute that
         // turned since the text was written is redrawn at once.
-        clock_timer.arm(app.ui.clock.ends());
+        clock_timer.arm_for(&app.ui.clock);
         let deadline = [
             app.policy.next_deadline(now),
             app.idle_clear_deadline(),

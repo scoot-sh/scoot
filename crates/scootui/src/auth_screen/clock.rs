@@ -90,10 +90,14 @@ impl ClockText {
     }
 
     /// The Unix second the minute shown ends: what the clock's realtime
-    /// timer is armed for. Taken from the text, not from the wall clock at
-    /// arming time, so a minute that turns between [`Self::update`] and the
-    /// arming leaves a boundary already past, and the timer fires at once
-    /// instead of a minute late. Before the first update, a long-past one.
+    /// timer is armed for ([`ClockTimer::arm_for`]). Taken from the text,
+    /// not from the wall clock at arming time, so a minute that turns
+    /// between [`Self::update`] and the arming leaves a boundary already
+    /// past, and the timer fires at once instead of a minute late. Every
+    /// update moves it past `now`, the minute changed or not. Before the
+    /// first update, a long-past one.
+    ///
+    /// [`ClockTimer::arm_for`]: super::timer::ClockTimer::arm_for
     pub fn ends(&self) -> i64 {
         self.ends
     }
@@ -103,11 +107,15 @@ impl ClockText {
     pub fn update(&mut self, now: i64, tz: &Tz) -> bool {
         let local = now.saturating_add(i64::from(tz.at(now).offset));
         let minute = local.div_euclid(60);
+        // Before the early return: an hour that repeats (summer time ending
+        // across a suspend) shows the same local minute an hour later, and
+        // a boundary left behind would wake the timer again at once, over
+        // and over, until the minute turns.
+        self.ends = next_minute(now);
         if minute == self.minute {
             return false;
         }
         self.minute = minute;
-        self.ends = next_minute(now);
         let days = local.div_euclid(86_400);
         let secs = local.rem_euclid(86_400);
         let (hour, min) = (secs / 3600, (secs % 3600) / 60);
