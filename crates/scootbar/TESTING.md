@@ -35,6 +35,13 @@ devenv shell -- cargo fmt --check -p scootbar
 A missing compositor, `foot` or `dbus-daemon` skips the tests that need it
 and names the variable that would make it a failure.
 
+CI's `scootbar-integration` job builds scootui at opt-level 2 (the
+workspace builds it at 0), because the bar's frames and screenshots are
+most of what its tests wait on. To build as it does, add
+`--config 'profile.dev.package.scootui.opt-level=2'` to the `cargo build`
+and `cargo nextest run` above. debug-assertions and overflow checks stay on
+at either level.
+
 ### The feature matrix
 
 Every Cargo feature is built and tested alone, with all of them and with

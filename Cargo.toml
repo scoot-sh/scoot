@@ -46,6 +46,35 @@ opt-level = 3
 [profile.dev.package.scoot-core]
 opt-level = 1
 
+# The PNG stack: every screenshot, golden and wallpaper test encodes or
+# decodes PNGs, and unoptimized deflate and checksums are a large part of
+# the time those tests take. These are small dependencies, built once into
+# the cargo cache, so a cold build pays seconds for them. This sets the
+# opt-level only: debug-assertions and overflow-checks stay on, and release
+# builds are untouched. scootui stays at 0 here: it is a workspace crate,
+# rebuilt in every job, and only scootbar-integration wins back that
+# rebuild (ci.yml builds it at 2 there).
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
+[profile.dev.package.adler2]
+opt-level = 2
+
+[profile.dev.package.simd-adler32]
+opt-level = 2
+
 # A scoot-sh fork of wayland-backend, not upstream: the 0.3.17 release
 # (`72f7fe0d`, branch `v0.31.x`) plus three commits (`a39311b8`, `70f81e00`,
 # `2e85192e`, branch `scoot/bounded-dispatch`), server side only. The last
