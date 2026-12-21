@@ -21,6 +21,7 @@ use smithay::backend::allocator::{Format, Fourcc, Modifier};
 use smithay::reexports::drm;
 use smithay::reexports::drm::buffer::Buffer as _;
 use smithay::reexports::drm::control::Device as _;
+use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface,
 };
@@ -33,7 +34,7 @@ use super::super::{Kind, MAX_FDS_PER_CLIENT};
 use crate::cli::RendererKind;
 use crate::compositor::decorations::Appearance;
 use crate::compositor::dispatch::tests::{ensure_dispatch_flood_headroom, hold_flood_lock};
-use crate::compositor::test_support::Harness;
+use crate::compositor::test_support::{Harness, why_disconnected};
 
 /// `wl_display.error.no_memory`: what a refused `add` disconnects with.
 const NO_MEMORY: u32 = 2;
@@ -586,6 +587,9 @@ fn run_client(
     acks: Sender<Ack>,
     tag: &'static str,
 ) -> Result<(), String> {
+    // A second handle on the socket, for an error a failed write left unread
+    // ([`why_disconnected`]).
+    let raw = stream.try_clone().map_err(|e| e.to_string())?;
     let conn = Connection::from_socket(stream).map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -618,7 +622,7 @@ fn run_client(
                     } else {
                         pending.push(object);
                     }
-                    sync(&conn, &mut queue, &mut client)?;
+                    sync(&conn, &raw, &mut queue, &mut client)?;
                     drop(sent);
                 }
                 Ack::Done
@@ -647,7 +651,7 @@ fn run_client(
                         object.add(fd.as_fd(), 0, 0, 16, 0, 0);
                         let ar24 = u32::from_ne_bytes(*b"AR24");
                         commit_immed(&compositor, &qh, &mut surfaces, object, (4, 4), ar24);
-                        sync(&conn, &mut queue, &mut client)?;
+                        sync(&conn, &raw, &mut queue, &mut client)?;
                         Ack::Done
                     }
                 }
@@ -687,12 +691,12 @@ fn run_client(
                             // The adds are where a refusal lands, so they get
                             // their own round trip.
                             let held = surfaces.len();
-                            sync(&conn, &mut queue, &mut client)
+                            sync(&conn, &raw, &mut queue, &mut client)
                                 .map_err(|error| format!("after {held} buffers held: {error}"))?;
                             if pool {
                                 let shm = client.shm.clone().ok_or("no wl_shm")?;
                                 pools.push(shm.create_pool(fd.as_fd(), 4096, &qh, ()));
-                                sync(&conn, &mut queue, &mut client)?;
+                                sync(&conn, &raw, &mut queue, &mut client)?;
                             }
                             let parked = (0..dups)
                                 .map(|_| fd.try_clone().map_err(|e| e.to_string()))
@@ -708,7 +712,7 @@ fn run_client(
                                 (SIDE as i32, SIDE as i32),
                                 Fourcc::Yuv420 as u32,
                             );
-                            sync(&conn, &mut queue, &mut client)?;
+                            sync(&conn, &raw, &mut queue, &mut client)?;
                             drop(parked);
                         }
                         ack
@@ -739,7 +743,7 @@ fn run_client(
                         );
                     }
                     pending.push(object);
-                    sync(&conn, &mut queue, &mut client)
+                    sync(&conn, &raw, &mut queue, &mut client)
                         .map_err(|error| format!("after {n} params complete: {error}"))?;
                 }
                 Ack::Done
@@ -764,7 +768,7 @@ fn run_client(
                 Ack::Done
             }
         };
-        sync(&conn, &mut queue, &mut client)?;
+        sync(&conn, &raw, &mut queue, &mut client)?;
         acks.send(ack).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -801,6 +805,7 @@ fn commit_immed(
 /// shape (and for the same race) as `drm_syncobj/tests.rs`'s `sync`.
 fn sync(
     conn: &Connection,
+    raw: &UnixStream,
     queue: &mut EventQueue<TestClient>,
     client: &mut TestClient,
 ) -> Result<(), String> {
@@ -820,23 +825,27 @@ fn sync(
                     let _ = guard.read();
                 }
                 let _ = queue.dispatch_pending(client);
-                return Err(why(conn, error));
+                return Err(why_disconnected(conn, raw, error, &client.objects()));
             }
         }
     }
     while !client.synced {
-        queue.blocking_dispatch(client).map_err(|e| why(conn, e))?;
+        if let Err(error) = queue.blocking_dispatch(client) {
+            return Err(why_disconnected(conn, raw, error, &client.objects()));
+        }
     }
     Ok(())
 }
 
-fn why(conn: &Connection, error: impl std::fmt::Display) -> String {
-    match conn.protocol_error() {
-        Some(error) => format!(
-            "protocol error code {} on {}@{}: {}",
-            error.code, error.object_interface, error.object_id, error.message
-        ),
-        None => error.to_string(),
+impl TestClient {
+    /// The proxies a protocol error can name, for [`why_disconnected`].
+    fn objects(&self) -> Vec<ObjectId> {
+        let compositor = self.compositor.iter().map(Proxy::id);
+        let dmabuf = self.dmabuf.iter().map(Proxy::id);
+        compositor
+            .chain(dmabuf)
+            .chain(self.shm.iter().map(Proxy::id))
+            .collect()
     }
 }
 

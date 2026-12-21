@@ -48,7 +48,7 @@ use crate::compositor::decorations::Appearance;
 use crate::compositor::dispatch::tests::hold_flood_lock;
 use crate::compositor::fd_pressure::backend_queued_fds;
 use crate::compositor::nofile;
-use crate::compositor::test_support::Harness;
+use crate::compositor::test_support::{Harness, why_disconnected};
 
 enum Step {
     /// Bind the gamma manager, get a control and learn its size, make a
@@ -63,6 +63,11 @@ enum Step {
     FillThenQueue { count: usize, queued: Sender<()> },
     /// Flush everything queued (waiting out `WouldBlock`), then a round trip.
     Drain,
+    /// `count` `set_gamma` requests flushed without reading anything back,
+    /// then, once the compositor has closed the socket, one request more and
+    /// a round trip: the round trip's flush meets `EPIPE` before any read,
+    /// with the compositor's error still unread in the receive buffer.
+    FlushThenWriteAfterTheClose { count: usize },
 }
 
 type Fixture = Harness<Step, ()>;
@@ -133,6 +138,22 @@ fn under_backpressure_the_cap_is_served() {
     }
 }
 
+/// The order a loaded machine can produce at random in the backpressure
+/// test above, made certain: the compositor posts its error and closes the
+/// socket, and the client's next write fails with `EPIPE` before it has
+/// read anything. The error must still be what the client reports.
+#[test]
+fn an_error_unread_when_a_write_fails_is_still_reported() {
+    let _flood = hold_flood_lock();
+    let mut fixture = start();
+    let count = largest_one_flush_batch(cap()) + 1;
+    let error = fixture.run_expecting_disconnect(Step::FlushThenWriteAfterTheClose { count });
+    assert!(
+        error.contains(QUEUE_ERROR) && error.contains("on wl_display"),
+        "a write that failed after the close: {error}"
+    );
+}
+
 #[test]
 fn under_backpressure_one_past_the_cap_is_disconnected() {
     let _flood = hold_flood_lock();
@@ -161,6 +182,9 @@ struct Session {
 }
 
 fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Result<(), String> {
+    // A second handle on the socket, for the error `sync` must read past
+    // `EPIPE`.
+    let raw = stream.try_clone().map_err(|e| e.to_string())?;
     let conn = Connection::from_socket(stream).map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -170,13 +194,13 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
         match step {
             Step::Setup => {
                 conn.display().get_registry(&qh, ());
-                sync(&conn, &mut queue, &mut client)?;
+                sync(&conn, &raw, &mut queue, &mut client)?;
                 let manager = client.manager.clone().ok_or("no gamma manager")?;
                 let output = client.output.clone().ok_or("no wl_output")?;
                 let compositor = client.compositor.clone().ok_or("no wl_compositor")?;
                 let control = manager.get_gamma_control(&output, &qh, ());
                 while client.gamma_size.is_none() {
-                    sync(&conn, &mut queue, &mut client)?;
+                    sync(&conn, &raw, &mut queue, &mut client)?;
                 }
                 let size = client.gamma_size.unwrap_or_default();
                 let mut ramp = std::fs::File::from(
@@ -188,7 +212,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
                         .map_err(|e| e.to_string())?;
                 }
                 let region = compositor.create_region(&qh, ());
-                sync(&conn, &mut queue, &mut client)?;
+                sync(&conn, &raw, &mut queue, &mut client)?;
                 session = Some(Session {
                     control,
                     region,
@@ -200,7 +224,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
                 for _ in 0..count {
                     s.control.set_gamma(s.ramp.as_fd());
                 }
-                sync(&conn, &mut queue, &mut client)?;
+                sync(&conn, &raw, &mut queue, &mut client)?;
             }
             Step::FillThenQueue { count, queued } => {
                 let s = session.as_ref().ok_or("no setup")?;
@@ -214,7 +238,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
                         {
                             blocked += 1;
                         }
-                        Err(error) => return Err(why(&conn, error)),
+                        Err(error) => return Err(why_disconnected(&conn, &raw, error, &[])),
                     }
                 }
                 // More than one read's worth behind the socket, so the fds'
@@ -228,7 +252,28 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
                 queued.send(()).map_err(|e| e.to_string())?;
                 continue;
             }
-            Step::Drain => sync(&conn, &mut queue, &mut client)?,
+            Step::Drain => sync(&conn, &raw, &mut queue, &mut client)?,
+            Step::FlushThenWriteAfterTheClose { count } => {
+                let s = session.as_ref().ok_or("no setup")?;
+                for _ in 0..count {
+                    s.control.set_gamma(s.ramp.as_fd());
+                }
+                loop {
+                    match conn.flush() {
+                        Ok(()) => break,
+                        Err(WaylandError::Io(error))
+                            if error.kind() == std::io::ErrorKind::WouldBlock =>
+                        {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        // Closed under this flush already: the same order.
+                        Err(_) => break,
+                    }
+                }
+                wait_for_hangup(&conn)?;
+                s.region.add(0, 0, 1, 1);
+                sync(&conn, &raw, &mut queue, &mut client)?;
+            }
         }
         if client.failed {
             return Err("the gamma control failed".into());
@@ -238,11 +283,13 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
     Ok(())
 }
 
-/// A round trip that cannot lose a protocol error to `EPIPE` (the shape and
-/// the race `client_fds/tests/shm.rs`'s `sync` documents), waiting out
-/// `WouldBlock` while a full socket drains.
+/// A round trip that cannot lose a protocol error to `EPIPE`, waiting out
+/// `WouldBlock` while a full socket drains. The backpressure test's flush
+/// loop meets `EPIPE` whenever the close lands between two of its writes,
+/// and then only [`why_disconnected`] can still read the error.
 fn sync(
     conn: &Connection,
+    raw: &UnixStream,
     queue: &mut EventQueue<TestClient>,
     client: &mut TestClient,
 ) -> Result<(), String> {
@@ -266,24 +313,36 @@ fn sync(
                     let _ = guard.read();
                 }
                 let _ = queue.dispatch_pending(client);
-                return Err(why(conn, error));
+                return Err(why_disconnected(conn, raw, error, &[]));
             }
         }
     }
     while !client.synced {
-        queue.blocking_dispatch(client).map_err(|e| why(conn, e))?;
+        if let Err(error) = queue.blocking_dispatch(client) {
+            return Err(why_disconnected(conn, raw, error, &[]));
+        }
     }
     Ok(())
 }
 
-fn why(conn: &Connection, error: impl std::fmt::Display) -> String {
-    match conn.protocol_error() {
-        Some(error) => format!(
-            "protocol error code {} on {}@{}: {}",
-            error.code, error.object_interface, error.object_id, error.message
-        ),
-        None => error.to_string(),
+/// Waits until the compositor has closed its end of the socket.
+fn wait_for_hangup(conn: &Connection) -> Result<(), String> {
+    use rustix::event::{PollFd, PollFlags, Timespec};
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let backend = conn.backend();
+    let socket = backend.poll_fd();
+    let tick = Timespec {
+        tv_sec: 0,
+        tv_nsec: 10_000_000,
+    };
+    while std::time::Instant::now() < deadline {
+        let mut fds = [PollFd::new(&socket, PollFlags::IN)];
+        rustix::event::poll(&mut fds, Some(&tick)).map_err(|e| e.to_string())?;
+        if fds[0].revents().contains(PollFlags::HUP) {
+            return Ok(());
+        }
     }
+    Err("the compositor never closed the socket".into())
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {

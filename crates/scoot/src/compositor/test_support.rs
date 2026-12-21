@@ -40,6 +40,9 @@
 //! connects to (clients are inserted as socket pairs) but which is created
 //! either way.
 
+mod disconnect;
+pub(crate) use disconnect::why_disconnected;
+
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, OnceLock};
