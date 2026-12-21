@@ -1563,10 +1563,21 @@ jobs:
       # on a silent server after 30 s; each attempt is cut at 2 minutes and
       # tried up to three times (it takes 13-29 s when the mirror answers),
       # finishing a cut-off install first.
+      # Only the Ubuntu archive: the image also enables third-party
+      # sources (packages.microsoft.com and others), and one answering 403
+      # fails `apt-get update` however often it is retried (main run
+      # 50749736460). ffmpeg and its dependencies are all in the archive,
+      # so apt reads only the image's ubuntu.sources (or sources.list on an
+      # image without it), and an install that needed anything else would
+      # fail here rather than pass by accident.
       - name: Install ffmpeg for the stitch tests
         timeout-minutes: 8
         run: |
-          apt=(timeout -k 10 120 apt-get -qq -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          list=/etc/apt/sources.list.d/ubuntu.sources
+          [ -f "$list" ] || list=/etc/apt/sources.list
+          echo "apt reads only $list"
+          apt=(timeout -k 10 120 apt-get -qq -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+               -o "Dir::Etc::SourceList=$list" -o Dir::Etc::SourceParts=/dev/null)
           for attempt in 1 2 3; do
             if [ "$attempt" -gt 1 ]; then
               echo "::warning title=apt::attempt $((attempt - 1)) to install ffmpeg failed or timed out; retrying"
