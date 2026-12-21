@@ -236,13 +236,11 @@ other floating windows, except its own dialogs, which stay above it (a
 fullscreen dialog waits until it has focus). While another floating window
 on its workspace has focus (its dialog, or any other), the topmost floating
 fullscreen window there stays in place, full size: the strip and the
-floating windows drawn below it are hidden, and the ones drawn above it
-show, the focused one included. A floating maximized window stacked above
-it takes its place, and it hides with the rest (see
-[Maximized](#maximized)). A dialog of the focused window is drawn above it,
-so a fullscreen one would cover the window taking input: it waits until it
-has focus. While the strip has focus, a floating fullscreen window is
-hidden.
+floating windows drawn below it are hidden, and every one drawn above it
+shows, fullscreen and maximized ones included, and the focused one too. A floating maximized window stacked above it takes its
+place, and it hides with the rest (see [Maximized](#maximized)). A window's
+dialogs always draw above it, so a fullscreen dialog covers its focused
+parent. While the strip has focus, a floating fullscreen window is hidden.
 
 ## Maximized
 
@@ -268,11 +266,10 @@ the `top` layer stays drawn and clickable above it.
   window on its workspace has focus, the topmost floating maximized window
   there stays in place at the usable size, as a floating fullscreen window
   does: the strip and the floating windows drawn below it are hidden, and
-  the ones drawn above it show, the focused one included. When a floating
+  every one drawn above it shows, the focused one included. When a floating
   fullscreen window would show this way too, only the higher of the two in
-  the stack shows. A maximized dialog of the focused window waits until it
-  has focus, as a fullscreen one does. While the strip has focus it is
-  hidden. Moving or resizing one does nothing.
+  the stack does. A maximized dialog covers its focused parent. While the
+  strip has focus it is hidden. Moving or resizing one does nothing.
 - **While locked**, as for fullscreen.
 
 ## XWayland (opt-in)

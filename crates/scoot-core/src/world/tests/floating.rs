@@ -1169,11 +1169,12 @@ fn a_focused_floating_maximized_window_hides_a_floating_fullscreen_one_below_it(
     }
 }
 
-/// A fullscreen or maximized dialog is drawn above its parent, so while the
-/// parent has focus it would cover the window taking input: it waits for
-/// focus instead, and the parent and the strip show.
+/// A fullscreen or maximized dialog is drawn above its parent, and still
+/// shows while the parent has focus: it covers the parent rather than
+/// hide, since a modal dialog hidden under the app it blocks looks like a
+/// hang.
 #[test]
-fn a_fullscreen_or_maximized_dialog_waits_while_its_parent_has_focus() {
+fn a_fullscreen_or_maximized_dialog_covers_its_focused_parent() {
     for fullscreen in [true, false] {
         let mut world = strip_of(1, 1);
         open(&mut world, 7);
@@ -1196,45 +1197,89 @@ fn a_fullscreen_or_maximized_dialog_waits_while_its_parent_has_focus() {
         world.handle_action(Action::FocusWindowId(WindowId(7)));
         assert_eq!(floating_stack(&world), vec![8, 7]);
         assert_eq!(focused(&world), Some(7));
-        assert!(placement(&world, 7).visible, "the focused parent is hidden");
+        assert!(placement(&world, 8).visible, "the dialog is hidden");
         assert!(
-            !placement(&world, 8).visible,
-            "the dialog covers its parent"
+            !placement(&world, 7).visible,
+            "the parent shows over its dialog"
         );
-        assert!(
-            placement(&world, 1).visible,
-            "nothing shown hides the strip"
-        );
-        world.handle_action(Action::FocusWindowId(WindowId(8)));
-        assert!(placement(&world, 8).visible, "focused, the dialog shows");
+        assert!(!placement(&world, 1).visible, "the strip shows through");
     }
 }
 
-/// A dialog chain longer than the ancestry walk is drawn above the focused
-/// window it hangs from without being recognised as its dialog: a
-/// fullscreen window at its end shows, and the focused window still does.
+/// A floating maximized app clicked above its own fullscreen or maximized
+/// dialog, then an unrelated window focused: the app shows under the focus,
+/// and so does the dialog drawn above it.
 #[test]
-fn a_dialog_chain_deeper_than_the_ancestry_walk_never_hides_the_focused_window() {
+fn a_dialog_drawn_above_the_shown_maximized_window_shows() {
+    for fullscreen in [true, false] {
+        let mut world = strip_of(1, 1);
+        open(&mut world, 7);
+        float_on_map(&mut world, 7);
+        draw(&mut world, 7, 300, 200);
+        world.handle_event(Event::MaximizeRequested {
+            id: WindowId(7),
+            maximized: true,
+        });
+        open_with(&mut world, 8, with_parent(7));
+        float_on_map(&mut world, 8);
+        draw(&mut world, 8, 200, 100);
+        if fullscreen {
+            world.handle_event(Event::FullscreenRequested {
+                id: WindowId(8),
+                fullscreen: true,
+            });
+        } else {
+            world.handle_event(Event::MaximizeRequested {
+                id: WindowId(8),
+                maximized: true,
+            });
+        }
+        world.handle_action(Action::FocusWindowId(WindowId(7)));
+        open(&mut world, 9);
+        float_on_map(&mut world, 9);
+        draw(&mut world, 9, 200, 100);
+        assert_eq!(floating_stack(&world), vec![8, 7, 9]);
+        assert_eq!(focused(&world), Some(9));
+        for id in [7, 8, 9] {
+            assert!(placement(&world, id).visible, "{id} is hidden");
+        }
+        assert!(!placement(&world, 1).visible, "the strip shows through");
+    }
+}
+
+/// A maximized dialog of a plain floating window stacked above the shown
+/// maximized one is drawn above both, and shows: only what is drawn below
+/// the shown window hides.
+#[test]
+fn a_dialog_of_a_window_above_the_shown_maximized_one_shows() {
     let mut world = strip_of(1, 1);
+    open(&mut world, 6);
+    float_on_map(&mut world, 6);
+    draw(&mut world, 6, 300, 200);
+    open_with(&mut world, 8, with_parent(6));
+    float_on_map(&mut world, 8);
+    draw(&mut world, 8, 200, 100);
     open(&mut world, 7);
     float_on_map(&mut world, 7);
     draw(&mut world, 7, 300, 200);
-    let mut parent = 7;
-    for id in 101..=117 {
-        open_with(&mut world, id, with_parent(parent));
-        float_on_map(&mut world, id);
-        draw(&mut world, id, 200, 100);
-        parent = id;
+    for id in [7, 8] {
+        world.handle_event(Event::MaximizeRequested {
+            id: WindowId(id),
+            maximized: true,
+        });
     }
-    world.handle_event(Event::FullscreenRequested {
-        id: WindowId(117),
-        fullscreen: true,
-    });
-    world.handle_action(Action::FocusWindowId(WindowId(7)));
-    assert_eq!(focused(&world), Some(7));
-    let deepest = placement(&world, 117);
-    assert!(deepest.visible && deepest.fullscreen, "{deepest:?}");
-    assert!(placement(&world, 7).visible, "the focused window is hidden");
+    for id in [8, 7, 6] {
+        world.handle_action(Action::FocusWindowId(WindowId(id)));
+    }
+    open(&mut world, 9);
+    float_on_map(&mut world, 9);
+    draw(&mut world, 9, 200, 100);
+    assert_eq!(floating_stack(&world), vec![8, 7, 6, 9]);
+    assert_eq!(focused(&world), Some(9));
+    for id in [7, 6, 8, 9] {
+        assert!(placement(&world, id).visible, "{id} is hidden");
+    }
+    assert!(!placement(&world, 1).visible, "the strip shows through");
 }
 
 #[test]

@@ -127,11 +127,6 @@ impl World {
         // fullscreen or a floating maximized one. Both answers come from the
         // focused window, so at most one is `Some`.
         let cover = covering.or(max_cover);
-        // The focused window always shows. Under the shown fullscreen or
-        // maximized window it already does (none of its own dialogs is one,
-        // see `covers_focus`); this holds it for a dialog chain deeper than
-        // the ancestry walk, which draws above it unrecognised.
-        let focused = ws.focused_window();
         // Whether the window at stack `index` shows; `dialog` is whether it
         // is the covering window's dialog, `above_shown` whether it is drawn
         // above the shown fullscreen or maximized window.
@@ -140,9 +135,13 @@ impl World {
             // like any unfocused fullscreen window. A maximized dialog
             // shows: it fills only the usable area, above its parent.
             Some(covering) => id == covering || (dialog && !self.is_fullscreen(id)),
-            None if Some(id) == focused => true,
-            None if self.is_fullscreen(id) => shown_fullscreen == Some(index),
-            None if self.is_maximized(id) => shown_maximized == Some(index),
+            // Under the floating focus, the shown fullscreen or maximized
+            // window and everything drawn above it show, fullscreen and
+            // maximized windows included: a dialog lifted above it (its own,
+            // or one of a window above it) is often modal, and hiding it
+            // would look like a hang. Any other waits for focus.
+            None if self.is_fullscreen(id) => shown_fullscreen == Some(index) || above_shown,
+            None if self.is_maximized(id) => shown_maximized == Some(index) || above_shown,
             None => shown_fullscreen.is_none() && shown_maximized.is_none() || above_shown,
         };
         if !self.lifts_any(ws, cover) {
@@ -182,16 +181,6 @@ impl World {
             );
             above |= shown_fullscreen == Some(index) || shown_maximized == Some(index);
         }
-    }
-
-    /// Whether `id` is one of the dialogs of the workspace's focused window,
-    /// at any depth the ancestry walk reaches: drawn above it (see the module
-    /// doc), so a fullscreen or maximized one would cover it, and is not shown
-    /// under the focus. Asked only of fullscreen and maximized floating
-    /// windows while the floating layer has focus: one bounded walk each.
-    pub(super) fn covers_focus(&self, ws: &Workspace, id: WindowId) -> bool {
-        ws.focused_window()
-            .is_some_and(|focused| self.descends_from(id, focused))
     }
 
     /// Whether the workspace's drawing order can differ from its floating
