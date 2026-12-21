@@ -95,8 +95,8 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 
 ## Screen readers
 
-scootlock tells the screen reader already running in your session
-(Orca, or any AT-SPI screen reader) what the lock screen shows. When the
+scootlock tells the screen reader running in your session (Orca, or any
+AT-SPI screen reader) what the lock screen shows. When the
 session locks, Orca says the lock screen and its password field, then
 speaks each new line under the field as it appears: a wrong password, a
 PAM module's message (such as "Touch your security key"), a lockout as
@@ -119,11 +119,48 @@ no accessibility service, or a bus that stops answering, it locks and
 unlocks exactly as it does without one. With a session bus but no
 accessibility service, it logs one line saying so.
 
+### Start one from the lock screen
+
+When a screen reader is installed, press **Super+Alt+S** on the lock
+screen to start it, and again to stop it. It is Orca unless you set
+another, found on your `PATH` (on NixOS, `services.orca.enable` puts it
+there). There is nothing to turn on. The reader runs as you, in your
+session, and keeps running after you unlock; the next lock screen it
+reads like any other.
+
+- With no screen reader installed, Super+Alt+S does nothing.
+- If a screen reader is already running when you press it, scootlock
+  starts no second one and tells the running one so. Super+Alt+S stops
+  only a reader this lock screen started.
+- If the reader cannot start (it is set to on in `lock.toml` but not
+  installed, or it fails to run), the line under the field says "The
+  screen reader could not start." The lock is not affected.
+- Starting or stopping it never holds up the lock screen: scootlock looks
+  for the reader and reads `lock.toml` in a process of its own, and never
+  waits for the reader.
+
+Once a screen reader runs, it can read a GTK notifier's popups (such as
+swaync's) aloud while the session is locked; see the limits below.
+scootnotify's popups are not read.
+
+To turn the key off, or start another reader, set it in
+`~/.config/scoot/lock.toml` (`$XDG_CONFIG_HOME/scoot/lock.toml`). Every
+key is optional; scootlock reads the file each time you press the key.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `screen-reader.key` | bool | on when `command` is installed | `false` turns Super+Alt+S off on the lock screen. `true` keeps it on and says on screen when the reader cannot start |
+| `screen-reader.command` | list of strings | `["orca"]` | What Super+Alt+S starts, the program first, found on your `PATH` (or a path to it) |
+
+```toml title="lock.toml"
+[screen-reader]
+key = false
+```
+
+A file scootlock cannot read or use is logged and the defaults apply.
+
 Limits:
 
-- scootlock does not start a screen reader. Start Orca before you lock;
-  Super+Alt+S starts one at the [login screen](../scootgreet/screen.md#screen-readers)
-  only.
 - Orca's own keyboard commands, such as reading the whole screen or
   "where am I", do not work under scoot, locked or not: scoot gives Orca no
   way to read the keyboard. Orca still says where focus is and each new
@@ -283,6 +320,16 @@ that module from `/etc/pam.d/scootlock`.
 
 Another locker (swaylock, a second scootlock) holds the lock. Unlock that
 one first.
+
+> **Symptom:** Super+Alt+S on the lock screen does nothing.
+
+No screen reader is installed, `screen-reader.key = false` is set, or a
+screen reader is already running (it says "A screen reader is already
+running."). scootlock logs which:
+
+```sh
+journalctl --user -b --since -10min | grep 'scootlock: screen reader'
+```
 
 > **Symptom:** "the compositor does not offer ext-session-lock-v1".
 

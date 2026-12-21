@@ -19,6 +19,12 @@
 #   output) shows Orca saying the password field and the refusal, and
 #   never a typed password. The right password unlocks (exit 0), and
 #   scoot says the session is unlocked.
+# - Then with no screen reader running: Super+Alt+S on the lock screen
+#   starts Orca (installed, so no setting is needed; `lock.toml` only
+#   points its debug log somewhere), Orca says the password field, the
+#   key again stops it, and a reader started from the lock screen keeps
+#   running after the unlock. With `key = false` in `lock.toml`, the key
+#   starts nothing.
 {
   pkgs,
   lib,
@@ -29,6 +35,9 @@
 let
   atspiClient = import ./lib/atspi-client.nix { inherit pkgs; };
   orcaDebug = "/tmp/orca-debug.log";
+  # The log of the Orca Super+Alt+S starts from the lock screen.
+  lockOrcaDebug = "/tmp/orca-lock.log";
+  lockToml = "/home/alice/.config/scoot/lock.toml";
   uid = 1000;
   runtime = "/run/user/${toString uid}";
 in
@@ -54,6 +63,17 @@ pkgs.testers.runNixOSTest {
     ];
     # The compositor's config: none, the defaults.
     environment.etc."scoot-vm/config.toml".text = "";
+    # alice's lock.toml for the Super+Alt+S subtests. Orca needs no
+    # setting to start; this only gives it a debug log of its own.
+    environment.etc."scoot-vm/lock-reader.toml".text = ''
+      [screen-reader]
+      command = ["orca", "--debug-file=${lockOrcaDebug}"]
+    '';
+    environment.etc."scoot-vm/lock-off.toml".text = ''
+      [screen-reader]
+      key = false
+      command = ["orca", "--debug-file=${lockOrcaDebug}"]
+    '';
     virtualisation.memorySize = 2048;
   };
   testScript = ''
@@ -86,23 +106,48 @@ pkgs.testers.runNixOSTest {
         retry(found, timeout=timedelta(seconds=60))
 
 
-    def speaking():
+    def speaking(log="${orcaDebug}"):
         # Orca's debug log, one line per utterance it sends speech-dispatcher.
-        log = machine.succeed("cat ${orcaDebug} || true")
-        return [line for line in log.splitlines() if "SPEECH DISPATCHER: Speaking '" in line]
+        text = machine.succeed(f"cat {log} || true")
+        return [line for line in text.splitlines() if "SPEECH DISPATCHER: Speaking '" in line]
 
 
-    def says(what, since):
+    def says(what, since, log="${orcaDebug}"):
         """Waits for Orca to say `what` (a regex) after line `since`."""
 
         def said(last_try):
-            lines = speaking()[since:]
+            lines = speaking(log)[since:]
             if last_try:
                 machine.log("\n".join(lines) or f"Orca said nothing since line {since}")
             return any(re.search(what, line) for line in lines)
 
         retry(said, timeout=timedelta(seconds=60))
-        return len(speaking())
+        return len(speaking(log))
+
+
+    def lock_screen_orca():
+        """The pids of the Orca the lock screen started (its debug log is its own)."""
+        out = machine.execute("pgrep -u alice -f '${lockOrcaDebug}'")[1]
+        return out.split()
+
+
+    def lock(tag):
+        """Locks, from a unit that outlives scootlock (as an idle daemon
+        does), so what scootlock starts is not stopped with it."""
+        as_alice(
+            f"systemd-run --user --remain-after-exit --unit=lock-{tag} {session} "
+            "--setenv=PATH=/run/current-system/sw/bin -- ${pkgs.runtimeShell} -c "
+            f"'${lib.getExe scootlock} --ready-fd 3 3>/tmp/lock-ready-{tag}; echo $? > /tmp/lock-exit-{tag}'"
+        )
+        machine.wait_until_succeeds(f"test -s /tmp/lock-ready-{tag}", timeout=timedelta(seconds=60))
+        assert locked(), f"{tag}: not locked"
+
+
+    def unlock(tag):
+        as_alice(f"{scoot} msg type foobar")
+        as_alice(f"{scoot} msg key Return")
+        machine.wait_until_succeeds(f"grep -qx 0 /tmp/lock-exit-{tag}", timeout=timedelta(seconds=60))
+        assert not locked(), f"{tag}: still locked after scootlock exited 0"
 
 
     def locked():
@@ -218,10 +263,50 @@ pkgs.testers.runNixOSTest {
             said = speaking()
             for wrong in ("invalid entry", "Entry valid"):
                 assert not any(wrong in line for line in said), f"Orca said {wrong!r}: {said}"
+
+        with subtest("no screen reader running: Super+Alt+S on the lock screen starts Orca, which says the password field"):
+            # Nothing listens on the accessibility bus any more, so the key
+            # is the lock screen's to start a reader with.
+            as_alice("systemctl --user stop orca-reader listener")
+            machine.wait_until_fails("pgrep -u alice -f '${orcaDebug}'", timeout=timedelta(seconds=60))
+            # Orca is installed: no setting is needed. This only gives the
+            # lock screen's Orca a debug log of its own.
+            as_alice("mkdir -p /home/alice/.config/scoot")
+            as_alice("cp /etc/scoot-vm/lock-reader.toml ${lockToml}")
+            lock("reader")
+            assert not lock_screen_orca(), "a screen reader started before the key"
+            as_alice(f"{scoot} msg key super+alt+s")
+            machine.wait_until_succeeds("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
+            says(r"Speaking '[^']*\bPassword\b", 0, "${lockOrcaDebug}")
+            first = lock_screen_orca()
+            machine.log(f"the lock screen's Orca: {first}")
+
+        with subtest("Super+Alt+S again stops it; a third press starts one that outlives the unlock"):
+            as_alice(f"{scoot} msg key super+alt+s")
+            machine.wait_until_fails("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
+            as_alice(f"{scoot} msg key super+alt+s")
+            machine.wait_until_succeeds("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
+            again = lock_screen_orca()
+            assert len(again) == 1, f"one press, one Orca: {again}"
+            unlock("reader")
+            machine.sleep(timedelta(seconds=2))
+            assert lock_screen_orca() == again, "the screen reader ended with the lock screen"
+            machine.succeed("pkill -u alice -f '${lockOrcaDebug}'")
+            machine.wait_until_fails("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
+
+        with subtest("key = false: Super+Alt+S starts nothing"):
+            as_alice("cp /etc/scoot-vm/lock-off.toml ${lockToml}")
+            lock("off")
+            as_alice(f"{scoot} msg key super+alt+s")
+            machine.sleep(timedelta(seconds=5))
+            assert not lock_screen_orca(), "the key started a screen reader while turned off"
+            unlock("off")
     finally:
         try:
             machine.log("\n".join(speaking()))
             machine.copy_from_machine("${orcaDebug}")
+            machine.log("\n".join(speaking("${lockOrcaDebug}")))
+            machine.copy_from_machine("${lockOrcaDebug}")
         except Exception as e:
             machine.log(f"could not read Orca's log: {e}")
   '';
