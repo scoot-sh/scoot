@@ -467,8 +467,8 @@ fn a_key_is_handed_on_as_a_device_event() {
     r.enter_struct().unwrap();
     assert_eq!(r.u32().unwrap(), 1, "a release");
     assert_eq!(r.i32().unwrap(), 0xff08);
-    assert_eq!(r.u32().unwrap(), 22);
-    assert_eq!(r.u32().unwrap(), modifier::CONTROL);
+    assert_eq!(r.i32().unwrap(), 22);
+    assert_eq!(r.i32().unwrap(), modifier::CONTROL as i32);
     assert_eq!(r.i32().unwrap(), 0);
     assert_eq!(r.str().unwrap(), "");
     assert!(!r.boolean().unwrap());

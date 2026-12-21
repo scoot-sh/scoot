@@ -26,6 +26,10 @@ pub const REGISTRY: &str = "org.a11y.atspi.Registry";
 pub const REGISTRY_PATH: &str = "/org/a11y/atspi/registry";
 /// The registry's keyboard, which apps hand their keys to.
 pub const DEC: &str = "org.a11y.atspi.DeviceEventController";
+/// How at-spi2-core's registry reads a key handed to it
+/// (`spi_dbus_demarshal_deviceEvent`): the keycode and modifiers signed,
+/// not as its introspection's `(uiuuisb)`.
+const KEY_SIGNATURE: &str = "(uiiiisb)";
 
 /// A key as an app handed it to the registry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,22 +153,27 @@ impl Stack {
             .store(answer, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// The keys handed to the registry so far, each as the
-    /// `DeviceEvent` came: `(type, keysym, keycode, modifiers, string)`,
-    /// and the whole body (what a leak check reads).
+    /// The keys handed to the registry so far that it would take (the
+    /// signature it reads), each as the `DeviceEvent` came: `(type,
+    /// keysym, keycode, modifiers, string)`, and the whole body (what a
+    /// leak check reads).
     pub fn keys(&self) -> Vec<(HandedKey, Vec<u8>)> {
         self.registry
             .calls()
             .into_iter()
-            .filter(|call| call.interface == DEC && call.member == "NotifyListenersSync")
+            .filter(|call| {
+                call.interface == DEC
+                    && call.member == "NotifyListenersSync"
+                    && call.signature == KEY_SIGNATURE
+            })
             .map(|call| {
                 let mut reader = Reader::le(&call.body);
                 let _ = reader.enter_struct();
                 let key = HandedKey {
                     released: reader.u32().unwrap_or(9) == 1,
                     keysym: reader.i32().unwrap_or(0) as u32,
-                    keycode: reader.u32().unwrap_or(0),
-                    modifiers: reader.u32().unwrap_or(0),
+                    keycode: reader.i32().unwrap_or(0) as u32,
+                    modifiers: reader.i32().unwrap_or(0) as u32,
                     string: {
                         let _ = reader.i32();
                         reader.str().unwrap_or("?").to_owned()
@@ -271,6 +280,11 @@ fn answer_registry(
     outbox: &Outbox,
 ) -> Answer {
     if call.interface == DEC && call.member == "NotifyListenersSync" {
+        // at-spi2-core's registry reads a key as `(uiiiisb)`, whatever its
+        // introspection says, and refuses any other.
+        if call.signature != KEY_SIGNATURE {
+            return Answer::Error("org.freedesktop.DBus.Error.InvalidArgs".to_owned());
+        }
         // Not consumed: the app keeps the key.
         return if answers_keys.load(std::sync::atomic::Ordering::Relaxed) {
             let mut w = Writer::new();

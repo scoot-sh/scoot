@@ -137,7 +137,7 @@ pub fn handed_on(key: Key, secret: bool) -> Option<Key> {
 }
 
 /// `DeviceEventController.NotifyListenersSync`'s argument, a
-/// `DeviceEvent` `(uiuuisb)`, into `w` (emptied first): its type
+/// `DeviceEvent` `(uiiiisb)` ([`EVENT_SIGNATURE`]), into `w` (emptied first): its type
 /// (press 0, release 1), keysym, keycode, modifiers, a time of 0, no
 /// string (a screen reader names a key from its keysym) and not text.
 pub fn event_into(w: &mut Writer, key: Key) {
@@ -145,8 +145,8 @@ pub fn event_into(w: &mut Writer, key: Key) {
     w.open_struct();
     w.u32(u32::from(!key.pressed));
     w.i32(key.keysym as i32);
-    w.u32(key.keycode);
-    w.u32(key.modifiers);
+    w.i32(key.keycode as i32);
+    w.i32(key.modifiers as i32);
     w.i32(0);
     w.str("");
     w.boolean(false);
@@ -154,4 +154,8 @@ pub fn event_into(w: &mut Writer, key: Key) {
 }
 
 /// The signature of [`event_into`]'s body.
-pub const EVENT_SIGNATURE: &str = "(uiuuisb)";
+/// at-spi2-core's registry reads the keycode and modifiers signed
+/// (`spi_dbus_demarshal_deviceEvent`), whatever its introspection's
+/// `(uiuuisb)` says, and refuses a key sent that way as invalid
+/// arguments.
+pub const EVENT_SIGNATURE: &str = "(uiiiisb)";
