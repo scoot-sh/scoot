@@ -274,8 +274,12 @@ Any program on the login screen's accessibility bus can see it, and
 only the greeter user's own programs, such as Orca, are on that bus.
 
 The screen hands each key to the screen reader as it goes to the field,
-so Orca can echo it, but Orca cannot keep a key from the screen: one of
-Orca's own commands still types into the field. Move with the screen's
+so Orca can echo it. Orca runs its own commands on the keys it is
+handed, but cannot keep a key from the screen: the key goes to the field
+as well, so a command on a letter also types the letter. In the password
+field a key that types reaches Orca only as a dot, and Caps Lock not at
+all, so there Orca's commands on letters do not run, nor any that use
+Caps Lock as the Orca key. Move with the screen's
 keys (Tab, the arrows, Enter, Escape), and Orca says where you are.
 Selecting the whole password and typing over it with as many characters
 says nothing new, since the dots are the same.

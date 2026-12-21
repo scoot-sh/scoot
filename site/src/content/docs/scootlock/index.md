@@ -185,12 +185,18 @@ A file scootlock cannot read or use is logged and the defaults apply.
 
 Limits:
 
-- Orca's own keyboard commands, such as reading the whole screen or
-  "where am I", do not work at the lock screen. scootlock hands Orca each
-  key so it can echo it, but a key that types goes as a dot, and a key
-  Orca takes for one of its commands still goes to the password field.
-  Orca still says where focus is and each new line, which is all the
-  lock screen needs.
+- scootlock hands Orca each key so it can echo it. Orca runs its own
+  commands on the keys it is handed, but cannot keep a key from the lock
+  screen: the key goes to the password field as well. A key that types
+  reaches Orca only as a dot, and Shift and Caps Lock not at all, so
+  Orca's commands on letters do not run, nor any that use Caps Lock as
+  the Orca key (its laptop layout). Insert, the arrows, the function
+  keys, Tab, Enter, Escape, the keypad's Enter and the rest of the
+  keypad while Num Lock is off go as themselves, so an
+  Orca command on one of those may run while the key also does what it
+  does on the lock screen: the keypad's Enter, Orca's "where am I", also
+  unlocks with what you have typed. Orca still says where focus is and
+  each new line, which is all the lock screen needs.
 - While the session is locked, scoot sends keys only to the lock screen,
   so your other apps lose focus and Orca follows the lock screen. Orca may
   still speak what an app behind the lock sends it on its own, such as a

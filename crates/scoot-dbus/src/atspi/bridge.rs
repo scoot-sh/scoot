@@ -70,6 +70,10 @@ const DEC_PATH: &str = "/org/a11y/atspi/registry/deviceeventcontroller";
 /// asks for no answer, so a hung registry holds no more of the
 /// connection's calls than this.
 pub const MAX_KEYS_OUT: u32 = 32;
+// The keys take at most half the calls the connection waits on, so the
+// registry's own (who listens, the embedding) always have room, also
+// while a gone registry's keys wait for the bus to say it never answered.
+const _: () = assert!(2 * MAX_KEYS_OUT as usize <= crate::conn::MAX_PENDING);
 /// How long the changes after a key wait for the registry to say the
 /// screen reader has the key ([`Bridge::key`]), at most.
 pub const KEY_WAIT: Duration = Duration::from_millis(1000);
@@ -142,15 +146,33 @@ struct Served {
     joins: u64,
     /// The registry left, and no new one has been joined since.
     lost: bool,
-    /// Keys handed to the registry under this join and not yet answered:
-    /// each one's number and when it went, `None` in a free slot.
-    keys: [Option<(u64, Instant)>; MAX_KEYS_OUT as usize],
+    /// Keys handed to the registry under this join whose answers have
+    /// not come, `None` in a free slot. A key given up on keeps its slot
+    /// until its answer (or the bus's error for it) comes, so the calls
+    /// waiting on the connection stay within [`MAX_KEYS_OUT`].
+    keys: [Option<SentKey>; MAX_KEYS_OUT as usize],
     /// The next key's number.
     key_number: u64,
     /// A key went unanswered for [`KEY_GONE`] and none has been answered
-    /// since: keys still ask, so the next answer ends it, but nothing
-    /// waits for them.
+    /// since: keys still ask while slots are free, so the next answer
+    /// ends it, but nothing waits for them.
     suspect: bool,
+}
+
+/// A key handed to the registry, asking for an answer.
+#[derive(Debug, Clone, Copy)]
+struct SentKey {
+    number: u64,
+    sent: Instant,
+    /// Unanswered for [`KEY_GONE`]: no longer waited for.
+    gone: bool,
+}
+
+impl SentKey {
+    /// Still waited for at `now`.
+    fn out(&self, now: Instant) -> bool {
+        !self.gone && now.saturating_duration_since(self.sent) < KEY_GONE
+    }
 }
 
 impl Session for Served {
@@ -227,13 +249,13 @@ impl Served {
     }
 
     /// The answer to the key whose token is `token` came (or never will):
-    /// it is no longer waited for, and the registry answers again.
+    /// its slot is free, and the registry answers again.
     fn key_answered(&mut self, token: u64) {
         let Some(number) = token.checked_sub(KEYS_FROM) else {
             return;
         };
         for slot in &mut self.keys {
-            if slot.is_some_and(|(n, _)| n == number) {
+            if slot.is_some_and(|key| key.number == number) {
                 *slot = None;
                 self.suspect = false;
             }
@@ -246,26 +268,26 @@ impl Served {
         self.suspect = false;
     }
 
-    /// Frees the keys unanswered for [`KEY_GONE`]: from then on the
-    /// registry is [`Self::suspect`].
+    /// Gives up on the keys unanswered for [`KEY_GONE`] (they keep their
+    /// slots): from then on the registry is [`Self::suspect`].
     fn expire(&mut self, now: Instant) {
-        for slot in &mut self.keys {
-            if slot.is_some_and(|(_, sent)| now.saturating_duration_since(sent) >= KEY_GONE) {
-                *slot = None;
+        for key in self.keys.iter_mut().flatten() {
+            if !key.gone && !key.out(now) {
+                key.gone = true;
                 self.suspect = true;
             }
         }
     }
 
     /// Whether the registry is [`Self::suspect`], counting the keys that
-    /// have gone unanswered too long but are not freed yet.
+    /// are due to be given up on but are not yet.
     fn is_suspect(&self, now: Instant) -> bool {
         self.suspect
             || self
                 .keys
                 .iter()
                 .flatten()
-                .any(|&(_, sent)| now.saturating_duration_since(sent) >= KEY_GONE)
+                .any(|key| !key.gone && !key.out(now))
     }
 
     /// When the unanswered keys still waited for went.
@@ -273,8 +295,8 @@ impl Served {
         self.keys
             .iter()
             .flatten()
-            .map(|&(_, sent)| sent)
-            .filter(move |&sent| now.saturating_duration_since(sent) < KEY_GONE)
+            .filter(move |key| key.out(now))
+            .map(|key| key.sent)
     }
 
     /// When the newest unanswered key went, unless the registry is
@@ -287,11 +309,12 @@ impl Served {
     }
 
     /// Whether a key going `now` asks for an answer: while a slot is free
-    /// (fewer than [`MAX_KEYS_OUT`] are out), and the oldest unanswered
-    /// key is not yet [`KEY_WAIT`] old. So a registry that answers,
-    /// however slowly, has each key waited for, and one that has stopped
-    /// holds the changes up for at most twice [`KEY_WAIT`]. A suspect
-    /// registry is asked all the same, but its answers are not waited for
+    /// (fewer than [`MAX_KEYS_OUT`] calls wait on the connection), and the
+    /// oldest unanswered key is not yet [`KEY_WAIT`] old. So a registry
+    /// that answers, however slowly, has each key waited for, and one
+    /// that has stopped holds the changes up for at most twice
+    /// [`KEY_WAIT`]. A suspect registry is asked all the same while slots
+    /// are free, but its answers are not waited for
     /// ([`Self::newest_key`]): the first that comes ends the suspicion,
     /// so one lost answer does not stop the waits for good.
     fn asks_for_answer(&self, now: Instant) -> bool {
@@ -1220,7 +1243,11 @@ fn send_key(served: &mut Served, w: &mut Writer, key: Key, now: Instant) {
         && waits
         && let Some(slot) = served.keys.iter_mut().find(|slot| slot.is_none())
     {
-        *slot = Some((number, now));
+        *slot = Some(SentKey {
+            number,
+            sent: now,
+            gone: false,
+        });
     }
 }
 

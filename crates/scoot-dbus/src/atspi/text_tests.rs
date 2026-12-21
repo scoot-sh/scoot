@@ -883,9 +883,10 @@ fn a_registry_that_stopped_answering_holds_what_keys_did_at_most_twice_the_wait(
     running.wait("told", |b| b.said() == &small());
     stack.answer_keys(false);
     // Typing on, a key every tenth of a second, for well past twice the
-    // wait and with keys to spare under the cap.
+    // time a key is given up on: past it, a key that asks again is not
+    // waited for either.
     let typing = Instant::now();
-    while typing.elapsed() < KEY_WAIT * 5 / 2 {
+    while typing.elapsed() < KEY_WAIT * 41 / 10 {
         running.with(|bridge| bridge.key(press(0xff51), false));
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -1034,6 +1035,78 @@ fn a_registry_that_never_answers_keys_gets_every_key_and_leaves_room_to_join_aga
     client.clear();
     client.register();
     client.wait_for("the table told whole again", told_whole);
+}
+
+#[test]
+fn keys_typed_on_and_off_at_a_registry_that_never_answers_all_reach_it_and_leave_room_to_join_again()
+ {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let mut stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    stack.answer_keys(false);
+    // Bursts with pauses past the time a key is given up on: the keys
+    // given up on still hold their calls on the connection.
+    let (rounds, each) = (5, 20);
+    for round in 0..rounds {
+        if round > 0 {
+            std::thread::sleep(KEY_GONE + Duration::from_millis(200));
+        }
+        for _ in 0..each {
+            running.with(|bridge| bridge.key(press(0xff51), false));
+        }
+    }
+    let keys = rounds * each;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stack.keys().len() < keys {
+        assert!(
+            Instant::now() < deadline,
+            "{} of {keys} keys came",
+            stack.keys().len()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A registry that comes after it is joined and asked who listens.
+    stack.restart_registry();
+    stack.wait_embedded();
+    client.clear();
+    client.register();
+    client.wait_for("the table told whole again", told_whole);
+}
+
+#[test]
+fn a_key_typed_while_a_password_field_has_focus_goes_masked_whatever_the_app_says() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    // Focus is on the password field (`small`); the app says no secret.
+    running.wait("told", |b| b.said() == &small());
+    running.with(|bridge| bridge.key(press(u32::from(b'q')), false));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stack.keys().len() < 2 {
+        assert!(Instant::now() < deadline, "the keys never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let keys: Vec<_> = stack
+        .keys()
+        .into_iter()
+        .map(|(key, _)| (key.released, key.keysym, key.keycode))
+        .collect();
+    assert_eq!(
+        keys,
+        [(false, MASK_KEYSYM, 0), (true, MASK_KEYSYM, 0)],
+        "{keys:x?}"
+    );
 }
 
 #[test]

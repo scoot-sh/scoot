@@ -88,9 +88,10 @@ logs in:
 | Scripted login | No | [`scootgreet login`](../scootgreet/login.md) |
 
 With scootgreet, Orca says each field, button and choice as focus
-reaches it, and what the screen says after a wrong password, but none of
-Orca's own keyboard commands (reading the whole screen, "where am I")
-work on the login screen; see
+reaches it, what you type, and what the screen says after a wrong
+password. Orca's own keyboard commands run there too, but each key also
+reaches the screen, and in the password field a letter reaches Orca
+only as a dot; see
 [Screen readers](../scootgreet/screen.md#screen-readers). Turn on
 `programs.scootgreet.screenReader.enable` for it, or install Orca for
 the desktop (`services.orca.enable`), which turns it on.
