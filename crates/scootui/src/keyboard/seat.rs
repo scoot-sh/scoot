@@ -98,9 +98,12 @@ impl KeyboardSeat {
     }
 
     /// Decode dead keys through a Compose table built for `locale`
-    /// (explicit, never from the environment: the launcher passes the
-    /// session locale, tests pin `"C"`). A table that will not build
-    /// degrades to direct decoding rather than failing the seat.
+    /// (the launcher passes the session locale). The locale is never read
+    /// from the environment, but libxkbcommon reads `$XCOMPOSEFILE`, then
+    /// the user's `$XDG_CONFIG_HOME/XCompose` or `~/.XCompose`, before the
+    /// locale's own file. A table that will not build degrades to direct
+    /// decoding rather than failing the seat. Before the first keymap this
+    /// does nothing: call it once one has arrived.
     pub fn set_compose_locale(&mut self, locale: &std::ffi::OsStr) {
         if let Some(decode) = self.decode.as_mut() {
             decode.set_compose_locale(locale);

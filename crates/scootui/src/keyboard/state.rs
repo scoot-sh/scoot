@@ -111,10 +111,13 @@ impl Keyboard {
     }
 
     /// Decode dead keys through a Compose table built for `locale`
-    /// (explicit, never from the environment). Built on the keymap's own
-    /// context and rebuilt on every keymap swap; a table that will not
-    /// build (an interior NUL, a host without the data) degrades to
-    /// direct decoding rather than failing the decode.
+    /// (explicit: the locale is never read from the environment, though
+    /// libxkbcommon still reads `$XCOMPOSEFILE`, then the user's
+    /// `$XDG_CONFIG_HOME/XCompose` or `~/.XCompose`, before the locale's own
+    /// file). Built on the keymap's own context and rebuilt on every keymap
+    /// swap; a table that will not build (an interior NUL, a host without
+    /// the data) degrades to direct decoding rather than failing the
+    /// decode.
     pub fn set_compose_locale(&mut self, locale: &OsStr) {
         use std::os::unix::ffi::OsStrExt;
         // The locale is stored, not the table: the table belongs to a
@@ -312,8 +315,10 @@ fn xkb_keycode(evdev: u32) -> xkb::Keycode {
     xkb::Keycode::new(evdev.saturating_add(EVDEV_OFFSET))
 }
 
-/// A Compose table from an explicit locale (no environment read: the
-/// caller decides, so tests pin `"C"` and apps pass the session locale).
+/// A Compose table from an explicit locale (the caller decides: apps pass
+/// the session locale). The locale is not read from the environment, but
+/// libxkbcommon reads `$XCOMPOSEFILE`, then the user's
+/// `$XDG_CONFIG_HOME/XCompose` or `~/.XCompose`, before the locale's file.
 /// Interior-NUL locales are refused rather than reaching the crate's
 /// `CString::new(...).unwrap()`.
 pub fn compose_table_from_locale(
