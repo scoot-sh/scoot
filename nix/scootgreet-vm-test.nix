@@ -138,8 +138,8 @@ let
         node["depth"] = depth
         # A field's text, as a screen reader reads it: the password
         # field's only ever its mask characters.
-        text = acc.get_text_iface()
-        node["text"] = text.get_text(0, -1) if text is not None else None
+        has_text = acc.get_text_iface() is not None
+        node["text"] = Atspi.Text.get_text(acc, 0, -1) if has_text else None
         out.append(node)
         for i in range(acc.get_child_count()):
             child = acc.get_child_at_index(i)
