@@ -242,6 +242,7 @@ jobs:
   #                                           too. No always-run job.
   #   crates/scootgreet/ and every crate it is built from (scootui,
   #   scoot-xdg, scoot-look, scoot-rt, scoot-dbus, scootbg-mem), looks/
+  #   nix/scootgreet-vm-test.nix (with nix_flake=true)
   #   and the catch-all                  -> greeter_vm=true as well (the
   #                                           scootgreet-nixos job: the NixOS
   #                                           module checks and the VMs that
@@ -662,6 +663,14 @@ jobs:
                 # and the scootgreet-nixos job (GreeterVmTest in
                 # scripts/test_check_ci_filters.py lists them).
                 nix/modules/nixos.nix | nix/modules/scootgreet-nixos.nix | nix/modules/scootnotify-nixos.nix | nix/modules/scootnotify.nix | nix/modules/desktop.nix | nix/modules/power-charge.nix | nix/modules/notifications-mako.nix | nix/modules/clipboard-cliphist.nix)
+                  nix_flake=true
+                  greeter_vm=true ;;
+                # The greeter's VM test itself: only
+                # legacyPackages.x86_64-linux.scootgreet-vm calls it (the
+                # scootgreet-nixos job builds it), and nix-check's
+                # `nix fmt --check` reads every .nix file. GreeterVmTest walks
+                # that attribute's reads.
+                nix/scootgreet-vm-test.nix)
                   nix_flake=true
                   greeter_vm=true ;;
                 nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-look-packs/* | nix/test-look-retired/*)
