@@ -137,6 +137,28 @@ impl Keyboard {
         });
     }
 
+    /// Decode dead keys through a table compiled from `buffer` alone, on
+    /// the keymap's own context (tests: never the host's or the user's
+    /// Compose files, which `set_compose_locale` reads). It stays across
+    /// keymap swaps, as a [`Keyboard::with_compose`] table does; one that
+    /// will not compile degrades to direct decoding.
+    #[cfg(test)]
+    pub fn set_compose_buffer(&mut self, buffer: &str) {
+        self.compose_locale = None;
+        self.compose = xkb::compose::Table::new_from_buffer(
+            self.keymap.context(),
+            buffer,
+            "C",
+            xkb::compose::FORMAT_TEXT_V1,
+            xkb::compose::COMPILE_NO_FLAGS,
+        )
+        .ok()
+        .map(|table| {
+            let state = xkb::compose::State::new(&table, xkb::compose::STATE_NO_FLAGS);
+            Compose { state, table }
+        });
+    }
+
     /// Apply a `wl_keyboard.modifiers` event: depressed, latched, locked,
     /// and the effective group. The group is the protocol's effective
     /// layout index, so it lands in the locked-layout slot with the other

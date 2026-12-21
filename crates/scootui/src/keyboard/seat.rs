@@ -107,6 +107,15 @@ impl KeyboardSeat {
         }
     }
 
+    /// Decode dead keys through a table compiled from `buffer` alone
+    /// (tests: never the host's or the user's Compose files).
+    #[cfg(test)]
+    pub fn set_compose_buffer(&mut self, buffer: &str) {
+        if let Some(decode) = self.decode.as_mut() {
+            decode.set_compose_buffer(buffer);
+        }
+    }
+
     /// Test seam: decode without a compositor. The headless test uses the
     /// real `keymap_event` path instead; this exists for RMLVO-compiled
     /// unit layouts.
