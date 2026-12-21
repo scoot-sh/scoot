@@ -464,26 +464,36 @@ fn restoring_clamps_a_trailing_active_index_onto_the_shorter_list() {
     );
 }
 
-/// A trailing sitter goes back to its trailing empty workspace even when the
-/// adopted workspace it shows keeps a window the user opened there: the
-/// window stays, the view returns.
+/// A trailing sitter goes back to its trailing empty workspace when the
+/// focused window goes home, even though another adopted workspace keeps a
+/// window: one floated by hand after the unplug, which the restore leaves
+/// where it is.
 #[test]
-fn restoring_returns_a_trailing_sitter_past_a_window_opened_on_the_block() {
+fn restoring_returns_a_trailing_sitter_home_past_a_workspace_that_stays() {
     let mut world = world();
     open(&mut world, 1);
     world.handle_action(Action::FocusWorkspace(Vertical::Down));
     add_output(&mut world, 2, SECOND);
     world.handle_action(Action::FocusOutput(OutputId(2)));
     open_on(&mut world, 10, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    open_on(&mut world, 11, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Up));
+    assert_eq!(focused(&world), Some(10));
     let evicted = evict_second(&mut world);
     assert_eq!(evicted.adopter_active, Some(AdopterView::Trailing));
-    // Opened on the adopted workspace the adopter now shows.
-    open(&mut world, 20);
+    world.handle_event(Event::FloatingRequested {
+        id: WindowId(11),
+        floating: true,
+        size: None,
+    });
+    assert_eq!(focused(&world), Some(10));
 
     add_output(&mut world, 3, SECOND);
     world.restore_output(OutputId(3), evicted);
     assert_eq!(placement(&world, 10).output, OutputId(3));
-    assert_eq!(placement(&world, 20).output, OutputId(1));
+    assert_eq!(placement(&world, 11).output, OutputId(1));
+    assert_eq!(world.focused_output(), Some(OutputId(3)));
     assert_eq!(
         world.workspaces(OutputId(1)),
         Some(Workspaces {
