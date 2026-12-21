@@ -25,10 +25,11 @@ side so a run costs the longest job, not the sum:
   Smithay under its own feature unification. It does not save: a
   feature-rebuilt `target/` is useless to the default build and would only
   cost a second multi-GB cache line. The two jobs share out clippy on
-  scoot's feature sets (defaults and `xwayland` alone in `linux`, none and
-  `gpu-scanout` alone in `linux-minimal`) instead of calling
-  `scripts/clippy-features scoot`: a set is about a minute of Smithay, so
-  one job running all four would become the longest.
+  scoot's feature sets (the defaults in `linux`; none, `gpu-scanout` alone
+  and `xwayland` alone in `linux-minimal`, which finishes minutes before
+  `linux`) instead of calling `scripts/clippy-features scoot`: a set is
+  about a minute of Smithay, so one job running all four would become the
+  longest.
   `scripts/test_clippy_features.py` fails if a set is missing.
 - `scoot-goldens` runs scoot's integration tests against the built bar
   when the bar, scootui or scoot-xdg changes and the compositor does not

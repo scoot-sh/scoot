@@ -1850,22 +1850,15 @@ jobs:
       # same reason: their dependencies are built here anyway. Then each
       # feature set of scoot-ipc, which the workspace build lints only with
       # `core` on. scoot's own sets are split over two jobs, since each one
-      # rebuilds Smithay (about a minute): the defaults here, none and
-      # `gpu-scanout` alone in linux-minimal, `xwayland` alone in the next
-      # step. scripts/test_clippy_features.py fails when a set of
-      # scoot's has no clippy run in this file.
+      # rebuilds Smithay (about a minute): the defaults here; none,
+      # `gpu-scanout` alone and `xwayland` alone in linux-minimal, which
+      # finishes minutes before this job. scripts/test_clippy_features.py
+      # fails when a set of scoot's has no clippy run in this file.
       - name: cargo clippy
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           scripts/clippy-features scoot-ipc
-
-      # `xwayland` without the other defaults: Smithay under its own
-      # unification, about a minute and a half.
-      - name: cargo clippy (xwayland alone)
-        shell: nix develop --command bash -euo pipefail {0}
-        run: |
-          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
 
       # ------------------------------------------------------------------
       # The GPU-free build is a HARD REQUIREMENT, not a preference: scoot has
@@ -2311,6 +2304,9 @@ jobs:
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
           cargo clippy -p scoot --all-targets --no-default-features -- -D warnings
           cargo clippy -p scoot --all-targets --no-default-features --features gpu-scanout -- -D warnings
+          # `xwayland` without the other defaults: Smithay under its own
+          # unification. Here rather than in linux, the longer job.
+          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
           # No bar in this job: the look-golden scenes skip without one, as
           # documented (`look_golden_screenshots.rs`). A stale cache-restored
           # `target/debug/scootbar` would run them instead of skipping --
