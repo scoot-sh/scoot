@@ -72,9 +72,12 @@ binds keep reaching every monitor across a replug, while an explicit id
 bind names the output that went away.
 
 A returning monitor gets its windows back: when an output is removed
-its workspaces are adopted by the remaining output, and when a monitor
-with a matching identity returns, the still-open ones move back (a
-window moved elsewhere by hand stays where it was put). The monitor that
+its workspaces are adopted by the monitor you are on (the next one, if
+that was the monitor removed), and when a monitor with a matching
+identity returns, the still-open ones move back, whatever order several
+unplugged monitors come back in (a window moved elsewhere by hand stays
+where it was put). A monitor that took in another's windows and was then
+unplugged itself brings them back with it. The monitor that
 took them in goes back to what it showed before only when the window you
 were using goes home with them, or nothing is left where it is looking. A
 window you opened there and are working in keeps the screen and the

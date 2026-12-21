@@ -10,6 +10,7 @@ mod maximize;
 mod outputs;
 mod reconnect;
 mod reload;
+mod replug_orders;
 mod show_keymap;
 mod strip;
 mod workspaces;

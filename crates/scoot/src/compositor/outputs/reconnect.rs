@@ -14,6 +14,9 @@
 //! 2. add an output with a *different* identity, and nothing moves (the
 //!    record survives for the matching add that comes later);
 //! 3. a window moved by hand in between stays where it was put.
+//!
+//! And two monitors away at once: the first one back renumbers the panel's
+//! workspaces, and the second one's windows still come home.
 
 use scoot_core::{Action, OutputId, Vertical, WindowId};
 
@@ -194,4 +197,46 @@ fn a_window_moved_by_hand_between_remove_and_add_stays() {
         );
     }
     assert_eq!(output_of(&harness, kept), OutputId(1));
+}
+
+/// Two monitors away at once, coming back in the order they left: the
+/// first one's restore renumbers the panel's workspaces, and the second
+/// one's window still comes home.
+#[test]
+fn two_monitors_unplugged_together_each_get_their_windows_back() {
+    let mut harness = session(3);
+    let kept = map_window(&mut harness);
+    point_at_second(&mut harness);
+    let second = map_window(&mut harness);
+    harness.state.pointer_move(f64::from(CANVAS) * 2.5, 50.0);
+    let third = map_window(&mut harness);
+    assert_eq!(output_of(&harness, kept), OutputId(1));
+    assert_eq!(output_of(&harness, second), OutputId(2));
+    assert_eq!(output_of(&harness, third), OutputId(3));
+
+    // Focus on the panel across both unplugs: it takes in both monitors'
+    // work.
+    harness.state.act(Action::FocusWindowId(kept));
+    assert!(harness.state.remove_output(OutputId(2)));
+    harness.settle();
+    assert!(harness.state.remove_output(OutputId(3)));
+    harness.settle();
+    for id in [second, third] {
+        assert_eq!(output_of(&harness, id), OutputId(1));
+    }
+
+    let back_second = headless::add_output(&mut harness.state, "headless-2", CANVAS, CANVAS)
+        .expect("the second output plugged back in");
+    harness.settle();
+    assert_eq!(output_of(&harness, second), back_second);
+    let back_third = headless::add_output(&mut harness.state, "headless-3", CANVAS, CANVAS)
+        .expect("the third output plugged back in");
+    harness.settle();
+    assert_eq!(
+        output_of(&harness, third),
+        back_third,
+        "the third monitor's window stayed on the panel"
+    );
+    assert_eq!(output_of(&harness, kept), OutputId(1));
+    assert_eq!(harness.state.focus, Some(kept), "a replug stole the focus");
 }
