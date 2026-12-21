@@ -31,10 +31,11 @@ pub fn start(
 /// How long a check that logind was not called waits before it ends the
 /// screen ([`end_and_hear_all`]): long enough for a call made a few
 /// hundred milliseconds late by mistake. The barrier orders only what the
-/// screen has already sent, so the caller first waits until the screen has
-/// taken the last key: [`Desk::idle`], or a check that reads what the key
-/// did. Without that, these 400 ms would also have to cover the key
-/// reaching the screen.
+/// screen has already sent, so the caller first waits for the screen to
+/// take the last key. A check that reads what the key did always gets
+/// there; [`Desk::idle`] usually does, since it waits only for quiet (see
+/// [`Desk::changed`]). Whatever it leaves over, these 400 ms also have to
+/// cover.
 pub const LATE: Duration = Duration::from_millis(400);
 
 /// Waits [`LATE`], ends the screen (if it has not ended by itself) and

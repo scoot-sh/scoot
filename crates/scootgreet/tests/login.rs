@@ -244,12 +244,32 @@ fn killed_mid_conversation_no_session_starts_and_the_next_login_works() {
     // the prompt still unread there, its socket closes with data pending,
     // so greetd's read fails with a reset instead of an EOF, and greetd
     // 0.10.3 cancels on a failed read (as the fake does): another case.
+    // Read on a thread, so a changed wording fails in 30 s instead of
+    // blocking the run; the reader comes back so the pipe stays open (a
+    // closed one would fail the greeter's next write to stderr).
     let mut said = std::io::BufReader::new(child.stderr.take().expect("stderr"));
-    let mut lines = String::new();
-    while !lines.contains("secret prompt: Password:") {
-        let read = std::io::BufRead::read_line(&mut said, &mut lines).expect("reads stderr");
-        assert!(read > 0, "the greeter ended before the prompt: {lines}");
-    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut lines = String::new();
+        let prompted = loop {
+            if lines.contains("secret prompt: Password:") {
+                break true;
+            }
+            match std::io::BufRead::read_line(&mut said, &mut lines) {
+                Ok(0) | Err(_) => break false,
+                Ok(_) => {}
+            }
+        };
+        let _ = tx.send((prompted, lines, said));
+    });
+    let _said = match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+        Ok((true, _, said)) => said,
+        Ok((false, lines, _)) => panic!("the greeter ended before the prompt: {lines}"),
+        Err(_) => panic!(
+            "the greeter never logged \"secret prompt: Password:\" in 30 s: \
+             has its wording changed?"
+        ),
+    };
     child.kill().expect("SIGKILL");
     let status = child.wait().expect("reaped");
     assert_eq!(status.code(), None, "killed by a signal");
