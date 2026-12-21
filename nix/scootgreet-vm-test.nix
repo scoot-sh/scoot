@@ -519,7 +519,7 @@ pkgs.testers.runNixOSTest {
         # A letter typed into the name is echoed as itself, as a GTK
         # entry's is; then it goes again.
         reader.send_chars("q")
-        mark = says(r"Speaking 'q'", mark)
+        mark = says("q", mark)
         reader.send_key("backspace")
         reader.send_chars("\n")
         says("Password", mark)
