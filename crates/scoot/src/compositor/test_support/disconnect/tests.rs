@@ -1,5 +1,8 @@
 use std::io::Write;
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc::channel;
+use std::thread;
+use std::time::Duration;
 
 use super::{DisplayError, parse_display_error, unread_display_error};
 
@@ -59,8 +62,8 @@ fn a_cut_or_absent_error_is_none() {
 
 #[test]
 fn the_error_is_read_from_a_closed_socket() {
+    // Blocking, as a `try_clone` of wayland-backend's socket is.
     let (client, mut server) = UnixStream::pair().unwrap();
-    client.set_nonblocking(true).unwrap();
     server.write_all(&display_error(1, 3, "bye")).unwrap();
     drop(server);
     assert_eq!(
@@ -71,4 +74,43 @@ fn the_error_is_read_from_a_closed_socket() {
             message: "bye".into(),
         })
     );
+}
+
+/// A peer still connected: a write can fail without the compositor having
+/// gone (`ETOOMANYREFS`, `ENOBUFS`), and the read must take what has
+/// arrived and return, on a socket as blocking as wayland-backend leaves it.
+#[test]
+fn a_live_peer_is_read_without_waiting() {
+    let (client, mut server) = UnixStream::pair().unwrap();
+    let (done, finished) = channel();
+    let reader = thread::spawn(move || {
+        let nothing = unread_display_error(&client);
+        let _ = done.send(nothing);
+        client
+    });
+    let nothing = finished
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the read waited on a live peer with nothing to say");
+    assert_eq!(nothing, None);
+    let client = reader.join().unwrap();
+    // And what has arrived is read, the peer still open.
+    server
+        .write_all(&display_error(1, 4, "still here"))
+        .unwrap();
+    let (done, finished) = channel();
+    thread::spawn(move || {
+        let _ = done.send(unread_display_error(&client));
+    });
+    let found = finished
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the read waited on a live peer after its error");
+    assert_eq!(
+        found,
+        Some(DisplayError {
+            object: 1,
+            code: 4,
+            message: "still here".into(),
+        })
+    );
+    drop(server);
 }

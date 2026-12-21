@@ -3,7 +3,9 @@
 //!
 //! The compositor posts a protocol error, flushes it, and only then closes
 //! the client's socket, so the error is in the client's receive buffer
-//! before any write of the client's can fail. The client still loses it
+//! before any write of the client's can fail, unless that direction is
+//! backed up (`post_error` ignores its flush's result: the client then
+//! sees a plain `EPIPE`, never a wrong pass). The client still loses it
 //! when a write fails first: its flush stores `EPIPE` as the connection's
 //! error, and every read after that returns the stored error without
 //! reading the socket. A write fails that way whenever the close lands
@@ -70,9 +72,15 @@ pub(super) struct DisplayError {
 }
 
 /// The first `wl_display.error` in what `raw` holds, after any other
-/// events ahead of it. `raw` is non-blocking (the connection made it so),
-/// so this reads only what has arrived.
+/// events ahead of it, reading only what has arrived. wayland-backend never
+/// sets `O_NONBLOCK` (it passes `MSG_DONTWAIT` per call), so a `try_clone`
+/// of its socket blocks: this makes it non-blocking first, or a write that
+/// failed with the compositor still connected (`ETOOMANYREFS`, `ENOBUFS`)
+/// would wait here for bytes that never come. The flag is the socket's, so
+/// the connection's handle turns non-blocking too, which its own
+/// `MSG_DONTWAIT` reads and writes don't notice.
 pub(super) fn unread_display_error(mut raw: &UnixStream) -> Option<DisplayError> {
+    raw.set_nonblocking(true).ok()?;
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 4096];
     while let Ok(read @ 1..) = raw.read(&mut chunk) {
