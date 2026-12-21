@@ -511,11 +511,11 @@ pkgs.testers.runNixOSTest {
     with subtest("reader: Super+Alt+S starts Orca, which speaks the focused field, never a password, and a login ends it"):
         reader.send_key("meta_l-alt-s")
         reader.wait_until_succeeds("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=60))
-        reader.wait_until_succeeds(f"test -s ${orcaDebug}", timeout=timedelta(seconds=60))
+        reader.wait_until_succeeds("test -s ${orcaDebug}", timeout=timedelta(seconds=60))
 
         def speaking() -> list[str]:
             # Orca's debug log, one line per utterance it sends speech-dispatcher.
-            log = reader.succeed(f"cat ${orcaDebug}")
+            log = reader.succeed("cat ${orcaDebug}")
             return [line for line in log.splitlines() if "SPEECH DISPATCHER: Speaking '" in line]
 
         # Orca says its own start-up lines first; wait for them to settle.
@@ -554,7 +554,7 @@ pkgs.testers.runNixOSTest {
             lambda e: e in heard(reader)[marked:] and e["type"] == "object:announcement" and e.get("data"),
         )
         reader.sleep(timedelta(seconds=2))
-        assert "orca-heard-7" not in reader.succeed(f"cat ${orcaDebug}"), "Orca was told the password"
+        assert "orca-heard-7" not in reader.succeed("cat ${orcaDebug}"), "Orca was told the password"
         reader.copy_from_machine("${orcaDebug}")
         reader.send_chars("foobar\n")
         reader.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
