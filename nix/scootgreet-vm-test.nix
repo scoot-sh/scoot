@@ -439,6 +439,12 @@ pkgs.testers.runNixOSTest {
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
+    # What the message row says to a wrong password after a typed name
+    # (scootui's FAILED_TYPED_NAME), and so the screen reader: "Signing
+    # in…" comes first, and must not pass for it.
+    REFUSAL = "Wrong username or password"
+
+
     def wait_heard(machine, what, want, since=0):
         """Until an event heard after the first `since` matches `want`;
         returns it."""
@@ -510,7 +516,7 @@ pkgs.testers.runNixOSTest {
         wait_heard(
             reader,
             "the refusal spoken",
-            lambda e: e["type"] == "object:announcement" and e.get("data"),
+            lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
             since=marked,
         )
         moved = [
@@ -567,7 +573,7 @@ pkgs.testers.runNixOSTest {
         refusal = wait_heard(
             reader,
             "the second refusal spoken",
-            lambda e: e["type"] == "object:announcement" and e.get("data"),
+            lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
             since=marked,
         )["data"]
 
