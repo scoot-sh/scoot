@@ -240,6 +240,16 @@ fn killed_mid_conversation_no_session_starts_and_the_next_login_works() {
     greetd.wait_for("create_session", |g| {
         g.request_types().iter().any(|t| t == "create_session")
     });
+    // Killed only once it has read the prompt off the socket. Killed with
+    // the prompt still unread there, its socket closes with data pending,
+    // so greetd's read fails with a reset instead of an EOF, and greetd
+    // 0.10.3 cancels on a failed read (as the fake does): another case.
+    let mut said = std::io::BufReader::new(child.stderr.take().expect("stderr"));
+    let mut lines = String::new();
+    while !lines.contains("secret prompt: Password:") {
+        let read = std::io::BufRead::read_line(&mut said, &mut lines).expect("reads stderr");
+        assert!(read > 0, "the greeter ended before the prompt: {lines}");
+    }
     child.kill().expect("SIGKILL");
     let status = child.wait().expect("reaped");
     assert_eq!(status.code(), None, "killed by a signal");
