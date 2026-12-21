@@ -132,6 +132,12 @@ Limits:
   so your other apps lose focus and Orca follows the lock screen. Orca may
   still speak what an app behind the lock sends it on its own, such as a
   notification: that is up to Orca.
+- A notification daemon built on GTK, such as swaync, is visible to Orca,
+  so Orca can read its popups aloud while the session is locked. To keep
+  them quiet, turn on its do-not-disturb before you lock
+  (`swaync-client --dnd-on && scootlock; swaync-client --dnd-off`).
+  scootnotify, the default, has no accessibility tree, so Orca does not
+  read its popups.
 
 ## Options
 

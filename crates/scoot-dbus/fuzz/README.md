@@ -1,6 +1,11 @@
-# scoot-dbus's fuzz target
+# scoot-dbus's fuzz targets
 
-One `cargo fuzz` target over the D-Bus client's wire parsers: arbitrary
+Two `cargo fuzz` targets: `dbus`, over the D-Bus client's wire parsers,
+and `atspi`, over the AT-SPI server's answers.
+
+## dbus
+
+The D-Bus client's wire parsers: arbitrary
 bytes as D-Bus messages on a stream (the session bus's socket). Framing
 must accept, wait or refuse without a panic; every framed message's
 header must parse or refuse; the body is walked against its declared
@@ -40,6 +45,37 @@ refreshes a stale lock.
 corpus and every file in `regressions/` through the same check on the
 stable toolchain.
 
+## atspi
+
+The AT-SPI server that the login screen (scootgreet) and the lock screen
+(scootlock) run, minus its connection: arbitrary bytes as two tables of
+controls (any roles, names, states and parents, loops and dangling
+parents included) and a run of up to 64 calls, each a path, an
+interface, a member, a signature and arguments, the names the server
+answers and others, well-formed arguments or raw bytes. Every call goes
+through `wire::answer_into` with one kept writer, as the bridge's
+`reply` does for each call `Serve::work` takes; every return must read
+back whole as the signature it claims. The difference between the two
+tables goes through `tree::changes`, each change's signal body through
+`wire::event_into`, and each must read back as an event's. Last, the
+whole input is parsed as one D-Bus message and, when it is a method
+call, answered the same way. It compiles `src/proto.rs` and
+`src/atspi/`'s `role.rs`, `state.rs`, `tree.rs`, `wire.rs` and
+`fuzz.rs` by `#[path]`, at this crate's root, where their `super::`
+paths resolve as under `atspi`. The bridge (`bridge.rs`) needs the
+connection's crates and is not compiled here: its own reads of a body
+are `proto`'s `Reader`, which `dbus` fuzzes. The seed corpus is the lock
+screen's table before and after a refusal, a login screen's user list,
+and a table of loops, each with a screen reader's calls. Any panic is a
+finding: the login and lock screens' release profiles are
+`panic = "abort"`, and a lock screen that aborts leaves the session
+locked behind scoot's red screen.
+
+**In CI**, the same job runs it after `dbus`: 1,000,000 runs from
+`-seed=1` at `-max_len=4096` (about 90 s). **On every `cargo test`**,
+`atspi::fuzz::tests` replays its seed corpus and `regressions/atspi/`,
+and sweeps 2,000 generated inputs.
+
 ## Running it
 
 The pinned stable toolchain with no sanitizer (`-s none`, as scootbg's);
@@ -53,6 +89,9 @@ devenv shell -- nix shell --inputs-from . nixpkgs#cargo-fuzz --command bash -c '
   cargo fuzz run -s none dbus /tmp/scoot-dbus-corpus-dbus fuzz/corpus/dbus \
     fuzz/regressions/dbus -- -max_len=70000 -timeout=10 -seed=1 -runs=1000000'
 ```
+
+For `atspi`, the same with `atspi` for `dbus` throughout and
+`-max_len=4096`.
 
 - **`-max_len`**: 70,000 covers the client's 1 MiB cap only in part, on
   purpose: whole capped messages are already in the seed corpus, and the
@@ -69,3 +108,5 @@ devenv shell -- nix shell --inputs-from . nixpkgs#cargo-fuzz --command bash -c '
 | --- | --- | --- | --- | --- | --- |
 | 2026-10-02 | `crates/` tree `7bc1a04525c8` | `dbus` (`-runs=1000000 -seed=1 -max_len=70000`) | 1,000,000 | 8 s | none |
 | 2026-10-02 | `crates/` tree `7bc1a04525c8` | `dbus` (`-max_total_time=600 -max_len=70000`, seed 1) | 34,432,616 | 601 s | none |
+| 2026-12-21 | `crates/` tree `5f069113dd06` | `atspi` (`-runs=1000000 -seed=1 -max_len=4096`) | 1,000,000 | 88 s | none |
+| 2026-12-21 | `crates/` tree `5f069113dd06` | `atspi` (`-max_total_time=600 -max_len=4096`, seed 2) | 5,587,415 | 601 s | none |

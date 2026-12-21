@@ -115,7 +115,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds("test -S ${runtime}/bus", timeout=timedelta(seconds=60))
 
     with subtest("the session: a headless scoot, the accessibility bus, a listener and Orca"):
-        as_alice(f"systemd-run --user --unit=scoot -- {scoot} --headless --outputs 1 --config /etc/scoot-vm/config.toml")
+        as_alice(f"systemd-run --user --unit=scoot-headless -- {scoot} --headless --outputs 1 --config /etc/scoot-vm/config.toml")
         machine.wait_until_succeeds("test -S ${runtime}/scoot.sock", timeout=timedelta(seconds=60))
         display = machine.succeed("cd ${runtime} && ls | grep -E '^wayland-[0-9]+$' | head -n1").strip()
         assert display, "scoot made no Wayland socket"
@@ -123,7 +123,8 @@ pkgs.testers.runNixOSTest {
         machine.log(as_alice("busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress"))
         as_alice(f"systemd-run --user --unit=listener -- {client} listen /tmp/heard.jsonl")
         wait_heard("the listener", lambda e: e["type"] == "listening")
-        as_alice(f"systemd-run --user --unit=orca {session} -- ${lib.getExe pkgs.orca} --debug-file=${orcaDebug}")
+        # Not --unit=orca: the Orca package ships its own orca.service.
+        as_alice(f"systemd-run --user --unit=orca-reader {session} -- ${lib.getExe pkgs.orca} --debug-file=${orcaDebug}")
         machine.wait_until_succeeds("test -s ${orcaDebug}", timeout=timedelta(seconds=60))
 
         # Orca says its own start-up lines first; wait for them to settle.
