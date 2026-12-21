@@ -1,7 +1,7 @@
 //! Replacing the layout tunables on a live world: what a config reload drives.
 
 use super::*;
-use crate::{Config, Event, OutputId};
+use crate::{Action, Config, Event, OutputId, Size};
 
 #[test]
 fn set_config_validates_like_new_and_moves_the_next_arrangement() {
@@ -149,4 +149,32 @@ fn set_config_repairs_an_emptied_width_list_before_clamping() {
         Config::default().column_widths
     );
     let _ = world.arrange();
+}
+
+// `set_config` clamps only tiled columns' presets: a floating window keeps
+// the preset its column had, so un-floating it after a reload shortened the
+// list is what must clamp it, or `arrange` indexes past the list's end.
+#[test]
+fn unfloating_after_a_reload_shortened_the_widths_lands_on_the_last_width() {
+    let mut world = world();
+    open(&mut world, 1);
+    // Drawn, so floating it keeps its column's preset (a window floating as
+    // it maps has none to keep).
+    world.handle_event(Event::FrameObserved {
+        id: WindowId(1),
+        requested: Size::default(),
+        actual: Size::new(980, 580),
+    });
+    // The last of the two widths, the whole 980px view, then floated.
+    world.handle_action(Action::SetColumnWidth(1));
+    world.handle_action(Action::ToggleFloating);
+    assert!(world.is_floating(WindowId(1)));
+    world.set_config(Config {
+        column_widths: vec![0.5],
+        ..config()
+    });
+    world.handle_action(Action::ToggleFloating);
+    assert!(!world.is_floating(WindowId(1)));
+    // The preset clamped onto the one width left: 485px of the 980px view.
+    assert_eq!(placement(&world, 1).rect.w, 485);
 }

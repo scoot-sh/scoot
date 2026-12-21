@@ -21,6 +21,9 @@ use super::conn::{Conn, Event};
 /// A stand-in service on the daemon: owns a name, answers, records.
 pub mod service;
 
+/// The accessibility stack's stand-ins and a screen reader's client.
+pub mod a11y;
+
 pub struct Daemon {
     child: Child,
     dir: PathBuf,

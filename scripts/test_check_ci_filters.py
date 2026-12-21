@@ -222,8 +222,8 @@ CASES = {
 NOT_RUN = {
     # the greeter's VMs run stand-ins for the compositor and its programs,
     # so no compositor or bar path boots them
-    "crates/scoot/src/compositor/mod.rs": {"greeter_vm"},
-    "crates/scootctl/src/main.rs": {"greeter_vm"},
+    "crates/scoot/src/compositor/mod.rs": {"greeter_vm", "nix_flake"},
+    "crates/scootctl/src/main.rs": {"greeter_vm", "nix_flake"},
     "crates/scoot-core/src/lib.rs": {"greeter_vm"},
     "crates/scoot-ipc/src/socket.rs": {"greeter_vm"},
     "vm/compositor-deps.nix": {"greeter_vm"},
@@ -2041,6 +2041,197 @@ def main():
     print(f"Ran {ran} tests in {time.monotonic() - start:.1f}s on {os.cpu_count()} cores: "
           + (f"FAILED ({len(failed)})" if failed else "OK"))
     return 1 if failed or ran != len(ids) else 0
+
+
+class NixCheckGateTest(unittest.TestCase):
+    """nix-check runs for what `nix flake check` builds or reads, not for
+    the compositor: no flake check builds `scoot` or `scootctl`, so their
+    files other than the manifests (which every crane build reads) and the
+    cursor shapes (nix/mocu-cursor-theme.nix) start no nix-check."""
+
+    def gates(self):
+        outputs = cf.classify_outputs(CI_YML)
+        cond = cf.job_if(jobs()["nix-check"])
+        return {outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond)}
+
+    def test_a_compositor_source_change_starts_no_nix_check(self):
+        for path in ("crates/scoot/src/compositor/mod.rs", "crates/scoot/src/main.rs",
+                     "crates/scoot/tests/look_ipc.rs", "crates/scootctl/src/main.rs"):
+            with self.subTest(path):
+                got = classify([path])
+                self.assertEqual({g for g in self.gates() if got.get(g) == "true"}, set())
+
+    def test_what_the_flake_reads_of_the_compositor_starts_it(self):
+        for path in ("crates/scoot/Cargo.toml", "crates/scootctl/Cargo.toml",
+                     "crates/scoot/src/compositor/cursor/shapes/mocu/default.svg",
+                     "crates/scoot/src/compositor/cursor/shapes/mocu/README.md"):
+            with self.subTest(path):
+                got = classify([path])
+                self.assertTrue(any(got.get(g) == "true" for g in self.gates()), got)
+
+
+class UnsafeGateTestsTest(unittest.TestCase):
+    """scootgreet's unsafe-gate mutation tests skip only a classified change
+    that touches none of their inputs, and only on an explicit `false`."""
+
+    def errors(self, ci_yml=CI_YML, names=None):
+        dir_to_pkg, graph, dev = cf.workspace(ROOT)
+        return cf._unsafe_gate_errors(ROOT, ci_yml, cf.jobs(ci_yml), cf.classify_outputs(ci_yml),
+                                      dir_to_pkg, graph, dev, names=names)
+
+    def test_the_repo_passes(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_builds_on_is_read_from_the_test_file(self):
+        names = cf.builds_on(ROOT)
+        self.assertIn("scootui", names)
+        self.assertIn("scoot-rt", names)
+
+    def test_a_crate_arm_that_leaves_it_false_fails(self):
+        arm = "                crates/scootui/*)\n                  unsafe_gate_tests=true\n"
+        self.assertIn(arm, CI_YML)
+        errors = self.errors(CI_YML.replace(arm, "                crates/scootui/*)\n"))
+        self.assertTrue(errors, "dropping the scootui arm's line passed")
+        for e in errors:
+            self.assertRegex(e, r"^under-trigger: crates/scootui/\S+ is an input of ")
+
+    def test_the_catch_all_holds_the_manifest_the_toolchain_and_ci_yml(self):
+        arm = "                *)\n                  unsafe_gate_tests=true\n"
+        self.assertIn(arm, CI_YML)
+        errors = "\n".join(self.errors(CI_YML.replace(arm, "                *)\n")))
+        for path in ("Cargo.toml", "flake.nix", "flake.lock", "nix/dev-shell.nix",
+                     ".github/workflows/ci.yml"):
+            with self.subTest(path):
+                self.assertIn(f"under-trigger: {path} is an input", errors)
+
+    def test_builds_on_must_hold_every_crate_the_copy_builds_on(self):
+        names = tuple(n for n in cf.builds_on(ROOT) if n != "scoot-xdg")
+        self.assertIn("unsafe gate: BUILDS_ON lacks 'scoot-xdg', which the scootgreet copy builds on",
+                      self.errors(names=names))
+        self.assertTrue(any("BUILDS_ON names 'nope'" in e
+                            for e in self.errors(names=cf.builds_on(ROOT) + ("nope",))))
+
+    def test_the_step_must_skip_only_on_false(self):
+        rule = 'if [ "$UNSAFE_GATE_TESTS" != false ]; then'
+        self.assertIn(rule, CI_YML)
+        for planted in ('if [ "$UNSAFE_GATE_TESTS" = true ]; then',
+                        'if [ "$UNSAFE_GATE_TESTS" != false ] && false; then'):
+            with self.subTest(planted):
+                errors = self.errors(CI_YML.replace(rule, planted))
+                self.assertTrue(any("other than under the pinned step lines" in e for e in errors),
+                                errors)
+
+    def test_the_step_runs_them_on_every_value_but_false(self):
+        body = jobs()["scootgreet"]
+        script = re.search(r"(?ms)^      - name: One unsafe function, in src/fd\.rs\n.*?^        run: \|\n(.*?)(?=^\s*$|^      - )",
+                           body).group(1)
+        script = "\n".join(line[10:] for line in script.splitlines())
+        script = (script.replace("python3 scripts/test_check_scootgreet_unsafe.py", "echo TESTS")
+                  .replace("scripts/check-scootgreet-unsafe", "echo GATE"))
+        for value, tests in (("false", False), ("true", True), ("", True), ("False", True)):
+            with self.subTest(value=value):
+                out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True,
+                                     text=True, env={"PATH": "/usr/bin:/bin", "UNSAFE_GATE_TESTS": value})
+                self.assertEqual(out.returncode, 0, out.stderr)
+                lines = out.stdout.split()
+                self.assertEqual("TESTS" in lines, tests, out.stdout)
+                self.assertEqual(lines[-1], "GATE", out.stdout)
+
+    def test_the_whole_step_sets_it_for_a_pull_request_from_its_diff(self):
+        def touch(rel):
+            return lambda tmp: (tmp / rel).write_text((tmp / rel).read_text() + "\n# planted\n")
+        self.assertNotIn("unsafe_gate_tests", ClassifyStepTest.run_step(touch("crates/scoot/Cargo.toml")))
+        self.assertIn("unsafe_gate_tests", ClassifyStepTest.run_step(touch("crates/scootgreet/Cargo.toml")))
+        self.assertIn("unsafe_gate_tests", ClassifyStepTest.run_step(touch("Cargo.toml")))
+
+    def test_a_change_outside_its_inputs_clears_it(self):
+        for path in ("crates/scoot/src/compositor/mod.rs", "crates/scootbar/src/main.rs",
+                     "crates/scootlaunch/src/main.rs", "docs/versioning.md", "nix/tests.nix"):
+            with self.subTest(path):
+                self.assertEqual(classify([path])["unsafe_gate_tests"], "false")
+        for path in ("crates/scootgreet/src/fd.rs", "crates/scootui/src/canvas.rs",
+                     "crates/scoot-core/src/lib.rs", "scripts/check-scootgreet-unsafe"):
+            with self.subTest(path):
+                self.assertEqual(classify([path])["unsafe_gate_tests"], "true")
+
+
+
+class NoDiffEventsRunEverythingTest(unittest.TestCase):
+    """Main, nightly, dispatch, and a merge group whose base can't be
+    fetched classify no diff, so every job runs. That rests on each
+    output's starting value in the classify step being `true`: one that
+    started `false` would skip its jobs on those events with nothing else
+    failing, since a pull request's diff resets every value before the arms
+    run."""
+
+    EVENTS = {
+        "push": "",
+        "schedule": "",
+        "workflow_dispatch": "",
+        # The group's base can't be fetched: the scratch repository has no
+        # `origin`, as when the fetch fails in CI.
+        "merge_group": "0123456789abcdef0123456789abcdef01234567",
+    }
+
+    @staticmethod
+    def mapped_outputs():
+        """The classify outputs the `changes` job maps to its own."""
+        return set(re.findall(r"\$\{\{ steps\.classify\.outputs\.(\w+) \}\}", jobs()["changes"]))
+
+    @staticmethod
+    def run_event(event, mq_base, script=None):
+        script = ClassifyStepTest.classify_script() if script is None else script
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                            cwd=tmp, check=True, capture_output=True)
+            git("init", "-q")
+            # Two commits, so a diff would have something to read.
+            (tmp / "a.md").write_text("a\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            (tmp / "a.md").write_text("b\n")
+            git("commit", "-q", "-am", "change")
+            out = tmp / "out"
+            out.write_text("")
+            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+                   "EVENT": event, "MQ_BASE": mq_base, "GITHUB_OUTPUT": str(out)}
+            subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            return dict(line.split("=", 1) for line in out.read_text().split())
+
+    # workspace-lint runs a crate change's workspace lints when linux does
+    # not; with linux running, it has nothing to add, so it is the one
+    # output that stays false.
+    STANDS_IN_FOR_LINUX = {"workspace_lint"}
+
+    def test_every_output_is_true_on_each_event_with_no_diff(self):
+        mapped = self.mapped_outputs()
+        self.assertGreater(len(mapped), 10, "the changes job's output mapping")
+        for event, mq_base in self.EVENTS.items():
+            with self.subTest(event=event):
+                got = self.run_event(event, mq_base)
+                self.assertEqual(set(got), mapped, "the step writes exactly the mapped outputs")
+                self.assertEqual(got["scoot"], "true")
+                self.assertEqual({k for k, v in got.items() if v != "true"}, self.STANDS_IN_FOR_LINUX)
+
+    def test_a_pull_request_with_the_same_change_runs_nothing(self):
+        # The control: the same scratch change, read as a pull request's
+        # diff, is a docs-only change and starts no job, so the test above
+        # sees the starting values and not the arms.
+        got = self.run_event("pull_request", "")
+        self.assertEqual({k for k, v in got.items() if v == "true"}, set())
+
+    def test_a_starting_value_of_false_fails_the_check(self):
+        script = ClassifyStepTest.classify_script()
+        for name in ("unsafe_gate_tests", "nix_flake", "scoot"):
+            with self.subTest(name=name):
+                line = f"\n{name}=true\n"
+                self.assertTrue(line in script, f"no {line.strip()!r} line in the classify step")
+                planted = script.replace(line, f"\n{name}=false\n", 1)
+                got = self.run_event("push", "", planted)
+                self.assertEqual({k for k, v in got.items() if v != "true"},
+                                 {name} | self.STANDS_IN_FOR_LINUX)
 
 
 if __name__ == "__main__":

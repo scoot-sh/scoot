@@ -200,6 +200,16 @@ impl Owner {
     pub(super) fn served(&self) -> usize {
         self.served.load(Ordering::Acquire)
     }
+
+    /// Stops the owner without asking how its connection ended: for a test
+    /// that killed the X server under it, where the thread's connection
+    /// error is the expected outcome. A panic on the thread still fails.
+    pub(super) fn abandon(mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _connection_error = thread.join().expect("the X owner thread");
+        }
+    }
 }
 
 impl Drop for Owner {

@@ -372,6 +372,20 @@ impl MessageLine {
         self.retire(now);
     }
 
+    /// The shown line's kind: `None` for none, or for a lockout's
+    /// countdown ([`Self::is_lockout`]).
+    pub fn kind(&self) -> Option<MessageKind> {
+        match self.shown.kind? {
+            Kind::Plain(kind) => Some(kind),
+            Kind::Lockout => None,
+        }
+    }
+
+    /// Whether the shown line is a lockout's countdown.
+    pub fn is_lockout(&self) -> bool {
+        self.shown.kind == Some(Kind::Lockout)
+    }
+
     /// The shown line's text as bounded (not one fading out), if any.
     pub fn text(&self) -> Option<&str> {
         self.shown.kind.map(|_| self.shown.text.as_str())

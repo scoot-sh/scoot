@@ -247,6 +247,32 @@ in
       };
     };
 
+    screenReader = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = config.services.orca.enable or false;
+        defaultText = lib.literalExpression "config.services.orca.enable";
+        description = ''
+          Let a screen reader read the login screen: Super+Alt+S starts
+          Orca there (and stops it), and `start` has it on from the first
+          frame. Turns on the accessibility bus
+          (`services.gnome.at-spi2-core`) and speech-dispatcher
+          (`services.speechd`). On by default when Orca is installed for
+          the desktop (`services.orca.enable`). See
+          <https://www.scoot.sh/scootgreet/screen/#screen-readers>.
+        '';
+      };
+      start = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Start the screen reader with the login screen, for a machine
+          whose people need one to log in; Super+Alt+S still stops it.
+        '';
+      };
+      package = lib.mkPackageOption pkgs "orca" { };
+    };
+
     scripts = lib.mkOption {
       type = lib.types.raw;
       internal = true;
@@ -318,5 +344,35 @@ in
     # polkitd every answer is no and the buttons stay hidden. On by
     # default, as on any desktop; set it off and the screen still logs in.
     security.polkit.enable = lib.mkDefault true;
+
+    # The screen reader (`screenReader`): the bus the screen tells it
+    # through (at-spi-bus-launcher and the registry, started on the
+    # greeter's session bus) and the speech it speaks with. Orca keeps its
+    # settings under the greeter's XDG directories, and the greeter is a
+    # system user whose home cannot be written, so they are the screen's
+    # own, beside what it remembers.
+    services.gnome.at-spi2-core.enable = lib.mkIf cfg.screenReader.enable true;
+    services.speechd.enable = lib.mkIf cfg.screenReader.enable (lib.mkDefault true);
+    programs.scootgreet.settings.screen-reader = lib.mkIf cfg.screenReader.enable (
+      lib.mkDefault {
+        inherit (cfg.screenReader) start;
+        command = [
+          "${pkgs.coreutils}/bin/env"
+          "XDG_DATA_HOME=${stateDir}/screen-reader/data"
+          "XDG_CONFIG_HOME=${stateDir}/screen-reader/config"
+          "XDG_CACHE_HOME=${stateDir}/screen-reader/cache"
+          (lib.getExe cfg.screenReader.package)
+        ];
+      }
+    );
+    systemd.tmpfiles.settings."10-scootgreet"."${stateDir}/screen-reader" =
+      lib.mkIf cfg.screenReader.enable
+        {
+          d = {
+            user = greeterUser;
+            group = config.users.users.${greeterUser}.group or greeterUser;
+            mode = "0700";
+          };
+        };
   };
 }

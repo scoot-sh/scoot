@@ -116,6 +116,9 @@ impl Greeter {
             // No test reaches the machine's own logind: a bus that is not
             // there, unless the test brings its stand-in.
             .env("DBUS_SYSTEM_BUS_ADDRESS", no_system_bus(dir))
+            // Nor the machine's own screen reader: a session bus that is
+            // not there either, unless the test brings one.
+            .env("DBUS_SESSION_BUS_ADDRESS", no_session_bus(dir))
             .envs(envs.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -144,6 +147,7 @@ impl Greeter {
         let log = std::fs::read_to_string(&self.log).unwrap_or_default();
         log.lines()
             .filter(|line| !line.starts_with("scootgreet: power: no system bus"))
+            .filter(|line| !line.starts_with("scootgreet: screen reader: no session bus"))
             .map(|line| format!("{line}\n"))
             .collect()
     }
@@ -440,6 +444,12 @@ impl Caged {
                 .any(|line| line.contains("wl_keyboard") && line.contains("enter("))
         });
     }
+}
+
+/// A session bus address with nothing at it, in `dir`: no screen reader
+/// reads the screen.
+pub fn no_session_bus(dir: &Path) -> String {
+    format!("unix:path={}", dir.join("no-session-bus").display())
 }
 
 /// A system bus address with nothing at it, in `dir`: the power buttons

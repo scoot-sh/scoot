@@ -82,6 +82,9 @@ pub enum KeyAction {
     Edited,
     /// Something the screen shows changed (Caps Lock, the layout).
     Indicators,
+    /// Super+Alt+S: turn the screen reader on or off. Never typed into
+    /// the field.
+    ScreenReader,
     /// Nothing to do.
     Ignored,
 }
@@ -92,6 +95,9 @@ pub struct Input {
     text: [u8; MIN_TEXT_BYTES],
     ctrl_mask: u32,
     ctrl: bool,
+    /// Super and Alt's bits, and whether both are held.
+    chord_mask: (u32, u32),
+    chord: bool,
     layouts: Vec<String>,
     group: u32,
     caps: bool,
@@ -130,6 +136,9 @@ impl Input {
             // The usual Control bit until a keymap says otherwise.
             ctrl_mask: 1 << 2,
             ctrl: false,
+            // The usual Mod4 (Super) and Mod1 (Alt) bits, likewise.
+            chord_mask: (1 << 6, 1 << 3),
+            chord: false,
             layouts: Vec::new(),
             group: 0,
             caps: false,
@@ -201,6 +210,13 @@ impl Input {
         if ctrl < 32 {
             self.ctrl_mask = 1 << ctrl;
         }
+        let (logo, alt) = (
+            keymap.mod_get_index(xkb::MOD_NAME_LOGO),
+            keymap.mod_get_index(xkb::MOD_NAME_ALT),
+        );
+        if logo < 32 && alt < 32 {
+            self.chord_mask = (1 << logo, 1 << alt);
+        }
     }
 
     /// Feed one `wl_keyboard` event. `entry` is edited only when
@@ -231,11 +247,13 @@ impl Input {
             Kb::Enter { .. } => {
                 self.seat.enter();
                 self.ctrl = false;
+                self.chord = false;
                 KeyAction::Indicators
             }
             Kb::Leave { .. } => {
                 self.seat.leave();
                 self.ctrl = false;
+                self.chord = false;
                 KeyAction::Ignored
             }
             Kb::Modifiers {
@@ -248,6 +266,8 @@ impl Input {
                 self.seat
                     .modifiers_event(mods_depressed, mods_latched, mods_locked, group);
                 self.ctrl = mods_depressed & self.ctrl_mask != 0;
+                let (logo, alt) = self.chord_mask;
+                self.chord = mods_depressed & logo != 0 && mods_depressed & alt != 0;
                 let group_changed = group != self.group;
                 self.group = group;
                 match self.refresh_indicators() {
@@ -319,6 +339,14 @@ impl Input {
             .get(..out.text_len)
             .and_then(|bytes| std::str::from_utf8(bytes).ok())
             .unwrap_or("");
+        if self.chord && is_screen_reader_key(out.keysym) {
+            // Held, it toggles once.
+            return if out.repeat {
+                KeyAction::Ignored
+            } else {
+                KeyAction::ScreenReader
+            };
+        }
         apply_key(
             out.keysym,
             out.repeat,
@@ -328,6 +356,12 @@ impl Input {
             accepts_typing,
         )
     }
+}
+
+/// S, with Super and Alt held: the screen reader's key, as GNOME has it.
+/// Shift or Caps Lock make it a capital, still the same key.
+pub fn is_screen_reader_key(keysym: u32) -> bool {
+    keysym == u32::from(b's') || keysym == u32::from(b'S')
 }
 
 fn key_state(raw: u32) -> Option<KeyState> {

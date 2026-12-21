@@ -781,6 +781,18 @@ impl Canvas {
         self.stalled = false;
     }
 
+    /// A transition frame (`daemon::transition`) replaced what this canvas
+    /// put on the surface: nothing of it is on screen, so the next draw
+    /// attaches even what it drew last. The single-pixel buffer goes, as
+    /// when a new color replaces it; shm buffers stay until the compositor
+    /// releases them, so an image's is attached again without decoding.
+    pub fn covered(&mut self) {
+        if let Some((buffer, _)) = self.pixel.take() {
+            buffer.destroy();
+        }
+        self.current = None;
+    }
+
     /// Nothing is to be shown for now (`clear`, the output gone, or given
     /// up on; its surface is destroyed first): every buffer goes. Pixels
     /// another output shares stay with it, frozen if this output's buffer

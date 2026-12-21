@@ -9,7 +9,9 @@
 //! writes never block past what is ready.
 //!
 //! Two phases: `connect` does the blocking set-up (auth, `Hello`) with
-//! timeouts, then hands over a nonblocking [`Conn`]. Everything after is
+//! timeouts, or [`dial`] the same set-up a step at a time on the
+//! caller's `poll` ([`Dial`], for an app that must never wait on a bus),
+//! then hands over a nonblocking [`Conn`]. Everything after is
 //!`call` (queue a call with a caller token) and [`Conn::pump`] (flush,
 //!read, and report [`Event`]s with owned data). Replies correlate by the
 //! token the call carried; signals and incoming method calls arrive as
@@ -407,9 +409,33 @@ pub struct Conn {
     /// Signals that arrived during the blocking set-up, delivered on the
     /// first [`Conn::pump`].
     stashed: Vec<Event>,
+    /// Where signals and replies are built: kept, so sending one costs
+    /// no allocation once it has grown.
+    scratch: Writer,
 }
 
 impl Conn {
+    /// A connection on `stream` with nothing said yet.
+    fn fresh(stream: UnixStream, deadline: Option<Instant>) -> Self {
+        Self {
+            stream,
+            unique: String::new(),
+            serial: 0,
+            staged: Vec::new(),
+            outbox: Vec::new(),
+            pending: Vec::new(),
+            dead: false,
+            max_message: proto::MAX_MESSAGE,
+            deadline,
+            discard: 0,
+            backlog: false,
+            said_oversize: false,
+            said_forged: false,
+            stashed: Vec::new(),
+            scratch: Writer::new(),
+        }
+    }
+
     /// Parks events back for the next [`Conn::pump`]: the name-grant
     /// round trips park the method calls (and signals, and anything
     /// else) that arrive with the reply here instead of discarding
@@ -554,15 +580,16 @@ impl Conn {
     /// addressed one arrives. An empty destination is omitted, as before.
     pub fn reply_return(&mut self, dest: &str, to_serial: u32, body_sig: &str, body: &[u8]) {
         let serial = self.next_serial();
-        let mut writer = Writer::new();
+        let writer = &mut self.scratch;
+        writer.reset();
         if dest.is_empty() {
             writer.begin_return(serial, to_serial, body_sig);
         } else {
             writer.begin_return_to(serial, dest, to_serial, body_sig);
         }
         writer.raw(body);
-        if let Some(message) = writer.finish() {
-            self.outbox.extend_from_slice(&message);
+        if let Some(message) = writer.finish_in_place() {
+            self.outbox.extend_from_slice(message);
         }
     }
 
@@ -580,15 +607,16 @@ impl Conn {
         body: &[u8],
     ) {
         let serial = self.next_serial();
-        let mut writer = Writer::new();
+        let writer = &mut self.scratch;
+        writer.reset();
         if dest.is_empty() {
             writer.begin_error(serial, to_serial, name, body_sig);
         } else {
             writer.begin_error_to(serial, dest, to_serial, name, body_sig);
         }
         writer.raw(body);
-        if let Some(message) = writer.finish() {
-            self.outbox.extend_from_slice(&message);
+        if let Some(message) = writer.finish_in_place() {
+            self.outbox.extend_from_slice(message);
         }
     }
 
@@ -640,11 +668,12 @@ impl Conn {
         body: &[u8],
     ) {
         let serial = self.next_serial();
-        let mut writer = Writer::new();
+        let writer = &mut self.scratch;
+        writer.reset();
         writer.begin_signal(serial, path, interface, member, body_sig);
         writer.raw(body);
-        if let Some(message) = writer.finish() {
-            self.outbox.extend_from_slice(&message);
+        if let Some(message) = writer.finish_in_place() {
+            self.outbox.extend_from_slice(message);
         }
     }
 
@@ -1172,22 +1201,7 @@ pub fn setup(stream: UnixStream) -> Result<Conn, SetupError> {
     }
     bound(&stream, deadline)?;
     stream.write_all(b"BEGIN\r\n")?;
-    let mut conn = Conn {
-        stream,
-        unique: String::new(),
-        serial: 0,
-        staged: Vec::new(),
-        outbox: Vec::new(),
-        pending: Vec::new(),
-        dead: false,
-        max_message: proto::MAX_MESSAGE,
-        deadline: Some(deadline),
-        discard: 0,
-        backlog: false,
-        said_oversize: false,
-        said_forged: false,
-        stashed: Vec::new(),
-    };
+    let mut conn = Conn::fresh(stream, Some(deadline));
     let (signature, body) = conn.roundtrip(BUS_NAME, BUS_PATH, BUS_INTERFACE, "Hello", "", &[])?;
     if signature != "s" {
         return Err(SetupError::Refused("Hello answered out of shape"));
@@ -1203,6 +1217,219 @@ pub fn setup(stream: UnixStream) -> Result<Conn, SetupError> {
     conn.stream.set_write_timeout(None)?;
     conn.stream.set_nonblocking(true)?;
     Ok(conn)
+}
+
+/// The token the set-up's `Hello` goes out with on a [`Dial`]: never a
+/// consumer's, since the consumer has no connection until it is answered.
+const HELLO_TOKEN: u64 = u64::MAX - 1;
+
+/// A connection's set-up worked on the caller's `poll` instead of
+/// blocking it: the same bytes as [`setup`] (`EXTERNAL` with the empty
+/// initial response, `BEGIN`, `Hello`), sent and read as the socket is
+/// ready. A bus that takes the connection and never answers costs this
+/// descriptor and no wakeup; the caller's screen and keys go on meanwhile.
+#[derive(Debug)]
+pub struct Dial {
+    conn: Conn,
+    stage: Stage,
+    /// The SASL line being read.
+    line: Vec<u8>,
+    /// The SASL bytes still to send.
+    out: Vec<u8>,
+}
+
+/// Where a [`Dial`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// `AUTH EXTERNAL` sent: waiting for `DATA`.
+    Data,
+    /// `DATA` sent: waiting for `OK`.
+    Ok,
+    /// `BEGIN` and `Hello` sent: waiting for our name.
+    Hello,
+}
+
+/// Dials the bus at `path` without blocking: a socket that cannot take
+/// the connection now (its listen queue full) is refused, not waited on.
+pub fn dial(path: &Path) -> Result<Dial, SetupError> {
+    let addr = rustix::net::SocketAddrUnix::new(path)
+        .map_err(|_| SetupError::Refused("a bus path too long to dial"))?;
+    Dial::start(dial_unix(&addr)?)
+}
+
+/// As [`dial`], for an abstract name (without the leading NUL).
+pub fn dial_abstract(name: &[u8]) -> Result<Dial, SetupError> {
+    let addr = rustix::net::SocketAddrUnix::new_abstract_name(name)
+        .map_err(|_| SetupError::Refused("a bad abstract bus name"))?;
+    Dial::start(dial_unix(&addr)?)
+}
+
+fn dial_unix(addr: &rustix::net::SocketAddrUnix) -> Result<UnixStream, SetupError> {
+    use rustix::net::{AddressFamily, SocketFlags, SocketType};
+    let fd = rustix::net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .map_err(std::io::Error::from)?;
+    match rustix::net::connect(&fd, addr) {
+        Ok(()) => Ok(UnixStream::from(fd)),
+        // A local socket connects at once or not at all: `EAGAIN` is a
+        // listen queue that is full, a bus not taking anyone now.
+        Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INPROGRESS) => {
+            Err(SetupError::Refused("the bus is not taking connections"))
+        }
+        Err(error) => Err(std::io::Error::from(error).into()),
+    }
+}
+
+impl Dial {
+    /// Starts the set-up on an open stream, which becomes nonblocking.
+    pub fn start(stream: UnixStream) -> Result<Self, SetupError> {
+        stream.set_nonblocking(true)?;
+        let mut out = Vec::with_capacity(16);
+        out.push(0);
+        out.extend_from_slice(b"AUTH EXTERNAL\r\n");
+        Ok(Self {
+            conn: Conn::fresh(stream, None),
+            stage: Stage::Data,
+            line: Vec::new(),
+            out,
+        })
+    }
+
+    pub fn as_fd(&self) -> BorrowedFd<'_> {
+        self.conn.as_fd()
+    }
+
+    /// Whether bytes wait to go: the caller polls for `OUT` too.
+    pub fn want_write(&self) -> bool {
+        !self.out.is_empty() || self.conn.want_write()
+    }
+
+    /// Works what the socket has: `Ok(true)` once the bus has named us
+    /// (take the connection with [`Dial::into_conn`]), `Ok(false)` while
+    /// it has more to say, `Err` when it said no or went away.
+    pub fn step(&mut self) -> Result<bool, SetupError> {
+        loop {
+            if self.stage == Stage::Hello {
+                return self.hello();
+            }
+            while !self.out.is_empty() {
+                match (&self.conn.stream).write(&self.out) {
+                    Ok(0) => return Err(SetupError::Refused("the bus closed the set-up")),
+                    Ok(n) => {
+                        self.out.drain(..n);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        return Ok(false);
+                    }
+                    Err(error) => return Err(SetupError::Io(error)),
+                }
+            }
+            let mut chunk = [0u8; 128];
+            match (&self.conn.stream).read(&mut chunk) {
+                Ok(0) => return Err(SetupError::Refused("the bus went quiet")),
+                Ok(n) => self.line.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
+                Err(error) => return Err(SetupError::Io(error)),
+            }
+            let Some(end) = self.line.windows(2).position(|pair| pair == b"\r\n") else {
+                if self.line.len() > 512 {
+                    return Err(SetupError::Refused("a set-up line too long"));
+                }
+                continue;
+            };
+            // The bus says nothing more until we answer: bytes past the
+            // line are a bus speaking out of turn.
+            if self.line.len() != end + 2 {
+                return Err(SetupError::Refused("the bus answered out of turn"));
+            }
+            self.line.truncate(end);
+            let line = std::str::from_utf8(&self.line)
+                .map_err(|_| SetupError::Refused("a bad set-up line"))?;
+            match self.stage {
+                Stage::Data => {
+                    if line != "DATA" && !line.starts_with("DATA ") {
+                        return Err(SetupError::Refused("the bus answered out of turn"));
+                    }
+                    self.out.extend_from_slice(b"DATA\r\n");
+                    self.stage = Stage::Ok;
+                }
+                Stage::Ok => {
+                    if !line.starts_with("OK ") {
+                        return Err(SetupError::Refused("no OK to EXTERNAL"));
+                    }
+                    self.conn.queue_raw(b"BEGIN\r\n");
+                    self.conn
+                        .call(
+                            BUS_NAME,
+                            BUS_PATH,
+                            BUS_INTERFACE,
+                            "Hello",
+                            "",
+                            &[],
+                            0,
+                            HELLO_TOKEN,
+                        )
+                        .map_err(|_| SetupError::Refused("the set-up call does not fit"))?;
+                    self.stage = Stage::Hello;
+                }
+                Stage::Hello => {}
+            }
+            self.line.clear();
+        }
+    }
+
+    /// The `Hello` stage: pumps the connection until our name comes.
+    fn hello(&mut self) -> Result<bool, SetupError> {
+        loop {
+            let (events, capped) = self.conn.pump();
+            let mut named = None;
+            for event in events {
+                match event {
+                    Event::Reply {
+                        token: HELLO_TOKEN,
+                        signature,
+                        body,
+                    } => {
+                        if signature != "s" {
+                            return Err(SetupError::Refused("Hello answered out of shape"));
+                        }
+                        let mut reader = proto::Reader::le(&body);
+                        let unique = reader
+                            .str()
+                            .map_err(|_| SetupError::Refused("Hello named nothing"))?;
+                        check_name(unique).map_err(|_| SetupError::Refused("Hello named badly"))?;
+                        named = Some(unique.to_owned());
+                    }
+                    Event::CallError {
+                        token: HELLO_TOKEN, ..
+                    } => return Err(SetupError::Refused("the bus errored the set-up call")),
+                    // Whatever else came is the consumer's, on its first pump.
+                    other => self.conn.stashed.push(other),
+                }
+            }
+            if self.conn.dead() {
+                return Err(SetupError::Refused("the bus closed the set-up"));
+            }
+            if let Some(unique) = named {
+                self.conn.unique = unique;
+                return Ok(true);
+            }
+            if !capped {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// The connection, once [`Dial::step`] said it is ready.
+    pub fn into_conn(self) -> Conn {
+        self.conn
+    }
 }
 
 /// The bus's next line (to `\r\n`), bounded: a peer that never finishes

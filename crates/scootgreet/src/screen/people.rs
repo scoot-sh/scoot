@@ -146,6 +146,12 @@ impl People {
     }
 
     /// The card's title and avatar while it names the picked person.
+    /// The picked person's name as the list shows it, as [`Self::shown`].
+    pub fn shown_title(&self, flow: &Flow) -> Option<&str> {
+        let chosen = self.chosen.as_ref()?;
+        (flow.picked() == Some(chosen.login.as_str())).then_some(chosen.title.as_str())
+    }
+
     pub fn shown(&mut self, flow: &Flow) -> Option<(&str, &mut Avatar)> {
         let chosen = self.chosen.as_mut()?;
         (flow.picked() == Some(chosen.login.as_str()))

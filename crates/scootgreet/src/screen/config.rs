@@ -42,6 +42,9 @@ pub struct Config {
     /// the name is always typed and nobody is named or remembered on
     /// screen, so nothing shows which accounts exist.
     pub user_list: bool,
+    /// `[screen-reader]`: what Super+Alt+S starts, and whether it starts
+    /// with the screen.
+    pub screen_reader: super::reader::Settings,
 }
 
 impl Default for Config {
@@ -55,6 +58,7 @@ impl Default for Config {
             wallpaper: None,
             power: super::power::settings::Commands::default(),
             user_list: true,
+            screen_reader: super::reader::Settings::default(),
         }
     }
 }
@@ -167,6 +171,7 @@ fn parse(text: &str, look: Look, notes: &mut Vec<String>) -> Config {
         Some(_) => notes.push("`wallpaper` must be a table, [wallpaper]".to_owned()),
     }
     config.power = super::power::settings::take(&mut table, notes);
+    config.screen_reader = super::reader::take(&mut table, notes);
     look::overlay(&mut config.look, &table, notes);
     if high_contrast {
         config.look = config.look.contrasted();

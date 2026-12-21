@@ -1505,6 +1505,21 @@ impl Writer {
         self.push(bytes);
     }
 
+    /// Empties the writer for the next message, keeping its buffer: a
+    /// writer kept and reset allocates nothing once it has grown.
+    pub fn reset(&mut self) {
+        self.buf.clear();
+        self.overflow = false;
+        self.depth = 0;
+        self.body_at = None;
+    }
+
+    /// The bytes written so far, left in place: a body built without a
+    /// header in a writer that is kept. `None` on any overflow.
+    pub fn body(&self) -> Option<&[u8]> {
+        (!self.overflow).then_some(self.buf.as_slice())
+    }
+
     /// Takes the bytes written so far, for a body built without a header
     /// (a call's body, a reply's `as` list). `None` on any overflow.
     pub fn take_body(&mut self) -> Option<Vec<u8>> {
@@ -1841,6 +1856,19 @@ impl Writer {
             return;
         }
         self.body_at = Some(self.buf.len());
+    }
+
+    /// As [`Writer::finish`], leaving the bytes in the writer's buffer
+    /// for a writer that is kept and [`Writer::reset`].
+    pub fn finish_in_place(&mut self) -> Option<&[u8]> {
+        if self.overflow {
+            return None;
+        }
+        let body_at = self.body_at?;
+        let len = self.buf.len().saturating_sub(body_at) as u32;
+        self.buf[4..8].copy_from_slice(&len.to_le_bytes());
+        self.body_at = None;
+        Some(&self.buf)
     }
 
     /// Ends the message `begin` started: patches the body length and
