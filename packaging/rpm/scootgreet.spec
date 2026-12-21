@@ -37,7 +37,7 @@
 %global         __brp_mangle_shebangs_exclude_from ^%{_bindir}/scootgreet-(greeter|fallback)$
 
 Name:           scootgreet
-Version:        0.8.1
+Version:        0.9.0
 Release:        1%{?dist}
 # No -debuginfo/-debugsource subpackages: see scoot.spec.
 %global         debug_package %{nil}
@@ -122,6 +122,9 @@ sh -n greetd-files/scootgreet-fallback
 %doc source/greetd-config.toml.example
 
 %changelog
+* Mon Dec 21 2026 scoot-sh <packages@scoot.sh> - 0.9.0-1
+- Built from the v0.9.0 release tag.
+
 * Sun Dec 20 2026 scoot-sh <packages@scoot.sh> - 0.8.1-1
 - First RPM: the login screen, the two scripts the greeter daemon runs and the
   /var/lib/scootgreet tmpfiles.d entry.
