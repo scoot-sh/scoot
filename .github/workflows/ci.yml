@@ -1544,10 +1544,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Bounded, so a stalled mirror cannot hold the gate: in merge-queue
+      # run 50759485640 a bare `apt-get` here sat for the job's whole 10
+      # minutes and ci-ok failed. apt retries each download and gives up
+      # on a silent server after 30 s; each attempt is cut at 2 minutes and
+      # tried up to three times (it takes 13-29 s when the mirror answers),
+      # finishing a cut-off install first.
       - name: Install ffmpeg for the stitch tests
+        timeout-minutes: 8
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          apt=(timeout -k 10 120 apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if [ "$attempt" -gt 1 ]; then
+              echo "::warning title=apt::attempt $((attempt - 1)) to install ffmpeg failed or timed out; retrying"
+              sleep 5
+              sudo timeout 120 dpkg --configure -a || true
+            fi
+            if sudo "${apt[@]}" update && sudo "${apt[@]}" install -y --no-install-recommends ffmpeg; then
+              exit 0
+            fi
+          done
+          echo "::error title=apt::could not install ffmpeg in three attempts"
+          exit 1
       - name: The promo scripts' tests and shellcheck
         env:
           PROMO_TESTS_NEED_FFMPEG: "1"
