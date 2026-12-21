@@ -12,6 +12,11 @@ use rustix::time::{
     timerfd_settime,
 };
 
+use super::clock::ClockText;
+
+#[cfg(test)]
+mod tests;
+
 /// How close two deadlines are to count as the same.
 pub const SLACK: Duration = Duration::from_millis(5);
 
@@ -103,9 +108,17 @@ impl ClockTimer {
         Ok(Self { fd, armed: None })
     }
 
+    /// Fire when the minute `text` shows ends ([`ClockText::ends`]): at
+    /// once if that has passed, as it has when a minute turned after the
+    /// text was written. Never from the wall clock now, which would skip
+    /// the minute the text missed.
+    pub fn arm_for(&mut self, text: &ClockText) {
+        self.arm(text.ends());
+    }
+
     /// Fire at Unix second `at` (a minute boundary). A no-op when already
     /// armed for it.
-    pub fn arm(&mut self, at: i64) {
+    fn arm(&mut self, at: i64) {
         if self.armed == Some(at) {
             return;
         }
