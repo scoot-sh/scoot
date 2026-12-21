@@ -257,13 +257,22 @@ hears:
   "Going back once this check is done.", and Caps Lock turning on,
   without focus moving.
 
-It never hears what you type. The password field has no text for it to
-read, and the username field is named for what it asks.
+- each key you type, as a GTK text field says it: the username as you
+  type it, and the password as one dot (●) per character, so it hears
+  how long the password is and never what it is. Backspace and Delete
+  are said too, and a wrong password clearing the field.
 
-Orca's own keyboard commands, such as reading the whole screen or "where
-am I", do not work on the login screen: cage, the compositor it runs in,
-gives Orca no way to read the keyboard. Move with the screen's keys
-instead (Tab, the arrows, Enter, Escape), and Orca says where you are.
+The password's characters never reach the screen reader. Its field's
+text is only the dots, and its keys are handed on as a dot, with Shift
+and Caps Lock left out. This is what GTK's password field tells a
+screen reader: the length, nothing more.
+
+The screen hands each key to the screen reader as it goes to the field,
+so Orca can echo it, but Orca cannot keep a key from the screen: one of
+Orca's own commands still types into the field. Move with the screen's
+keys (Tab, the arrows, Enter, Escape), and Orca says where you are.
+Selecting the whole password and typing over it with as many characters
+says nothing new, since the dots are the same.
 
 The screen needs at-spi2-core installed (`at-spi-bus-launcher` and its
 registry), a session bus for the greeter user (`DBUS_SESSION_BUS_ADDRESS`,

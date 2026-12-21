@@ -136,8 +136,10 @@ let
     def walk(acc, depth, out):
         node = described(acc)
         node["depth"] = depth
-        # No node offers text: the password field above all.
-        node["text"] = acc.get_text_iface() is not None
+        # A field's text, as a screen reader reads it: the password
+        # field's only ever its mask characters.
+        text = acc.get_text_iface()
+        node["text"] = text.get_text(0, -1) if text is not None else None
         out.append(node)
         for i in range(acc.get_child_count()):
             child = acc.get_child_at_index(i)
@@ -159,7 +161,12 @@ let
             out.write(json.dumps(record) + "\n")
 
         listener = Atspi.EventListener.new(heard)
-        for kind in ("object:state-changed:focused", "object:announcement", "window:activate"):
+        for kind in (
+            "object:state-changed:focused",
+            "object:announcement",
+            "object:text-changed",
+            "window:activate",
+        ):
             listener.register(kind)
         out.write(json.dumps({"type": "listening"}) + "\n")
         Atspi.event_main()
@@ -493,7 +500,8 @@ pkgs.testers.runNixOSTest {
         assert ("frame", "Login") in kinds, kinds
         field = [node for node in tree if node["role"] == "entry"]
         assert field and field[0]["name"] == "Username" and field[0]["focused"], tree
-        assert not any(node["text"] for node in tree), "a node offers its text"
+        assert field[0]["text"] == "", "the name field holds nothing yet"
+        assert not any(node["text"] for node in tree), "a node offers text nothing typed"
         # Registered once: the bus started the registry for the screen's
         # first call, and that start is not a restart to join again.
         listed = reader.succeed(f"{client} count").strip()
@@ -502,7 +510,29 @@ pkgs.testers.runNixOSTest {
     with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
         reader.succeed(f"{client} listen /tmp/heard.jsonl > /tmp/listen.log 2>&1 &")
         wait_heard(reader, "the listener", lambda e: e["type"] == "listening")
-        reader.send_chars("alice\n")
+
+        def inserted(role, since=0):
+            # What a field's insertions said, in order: a run of keys can
+            # come as one.
+            return "".join(
+                e.get("data", "")
+                for e in heard(reader)[since:]
+                if e["type"] == "object:text-changed:insert" and e["role"] == role
+            )
+
+        def wait_inserted(what, role, want, since=0):
+            def found(last_try):
+                said = inserted(role, since)
+                if last_try:
+                    reader.log(f"never heard {what}: the {role} said {said!r}")
+                return said == want
+
+            retry(found, timeout=timedelta(seconds=60))
+
+        # The name as typed, as any GTK entry says it.
+        reader.send_chars("alice")
+        wait_inserted("the name typed", "entry", "alice")
+        reader.send_chars("\n")
         wait_heard(
             reader,
             "the password field focused",
@@ -525,7 +555,11 @@ pkgs.testers.runNixOSTest {
             lambda e: e in heard(reader)[before:] and e["role"] == "password text" and e["detail1"] == 1,
         )
         marked = len(heard(reader))
-        reader.send_chars("wrong-battery\n")
+        # The password as GTK's password entry says one: a mask character
+        # per key, its length and nothing else.
+        reader.send_chars("wrong-battery")
+        wait_inserted("a mask per key", "password text", "\u25cf" * len("wrong-battery"), since=marked)
+        reader.send_chars("\n")
         wait_heard(
             reader,
             "the refusal spoken",
@@ -582,7 +616,22 @@ pkgs.testers.runNixOSTest {
         # Orca's log.
         marked = len(heard(reader))
         mark = len(speaking())
-        reader.send_chars("orca-heard-7\n")
+
+        # Each password key, typed at a person's pace, is echoed as GTK's
+        # password entry has Orca echo it: as its mask, never itself.
+        def echoes(since: int) -> int:
+            return sum("Speaking '\u25cf'" in line for line in speaking()[since:])
+
+        for typed, key in enumerate("orca-heard-7", start=1):
+            reader.send_chars(key)
+
+            def echoed(last_try: bool) -> bool:
+                if last_try:
+                    reader.log("\n".join(speaking()[mark:]) or f"Orca said nothing since line {mark}")
+                return echoes(mark) >= typed
+
+            retry(echoed, timeout=timedelta(seconds=30))
+        reader.send_chars("\n")
         refusal = wait_heard(
             reader,
             "the second refusal spoken",

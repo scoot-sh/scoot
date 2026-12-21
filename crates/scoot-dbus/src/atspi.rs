@@ -20,29 +20,39 @@
 //!   connection is set up on the app's `poll`, never blocking it.
 //!
 //! The interfaces answered are `Accessible`, `Application` (the root),
-//! `Component` and `Properties`, and nothing else: no `Action` (a
-//! control is used with the screen's own keys), no `Selection` (a list's
-//! rows are read as focus reaches each one) and no `Text`.
+//! `Component`, `Properties` and, on a field, `Text`, and nothing else:
+//! no `Action` (a control is used with the screen's own keys), no
+//! `Selection` (a list's rows are read as focus reaches each one) and no
+//! `EditableText` (only the screen's keys type).
+//!
+//! - [`key`] is the keys handed to the screen reader ([`Bridge::key`]),
+//!   so it can say what each one typed: pure.
 //!
 //! Hand-rolled rather than AccessKit's adapter: that one measured 2.4 MB
 //! of stripped release binary and 112 crates (zbus, an async executor, a
 //! thread of its own), past the login screen's whole size budget and
 //! against its one-thread, one-`poll` loop.
 //!
-//! What is never here: any text a control holds. A control has a role, a
-//! name, a description and states; with no Text interface, a
-//! password field's characters cannot reach the bus, whatever the app
-//! puts in its table.
+//! What is never here: a password. A password field's text is held as
+//! how many characters it has and answered and signalled as that many
+//! mask characters, as GTK's password entry does: the length reaches the
+//! screen reader, as the dots on the screen show it, and nothing else.
+//! Its keys are handed on masked ([`key::handed_on`]). A plain field
+//! (a username) says its text, as any GTK entry does.
 
 pub mod bridge;
+pub mod key;
 pub mod tree;
 pub mod wire;
 
 pub use bridge::{Bridge, Politeness};
-pub use tree::{Node, NodeId, Tree};
+pub use key::Key;
+pub use tree::{Node, NodeId, TextKind, Tree};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;
 
 /// Roles, as `AtspiRole` numbers them (`atspi-constants.h`): the ones a
 /// login or lock screen has.

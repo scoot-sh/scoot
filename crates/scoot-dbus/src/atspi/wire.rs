@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use super::role;
-use super::tree::{NO_PARENT, NodeId, Tree};
+use super::tree::{NO_PARENT, NodeId, Text, TextKind, Tree, char_slice};
 use crate::proto::{Reader, Writer};
 
 /// The application's object, as AT-SPI names it.
@@ -18,6 +18,7 @@ pub const NULL_PATH: &str = "/org/a11y/atspi/null";
 pub const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 pub const APPLICATION: &str = "org.a11y.atspi.Application";
 pub const COMPONENT: &str = "org.a11y.atspi.Component";
+pub const TEXT: &str = "org.a11y.atspi.Text";
 pub const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 pub const PEER: &str = "org.freedesktop.DBus.Peer";
 pub const EVENT_OBJECT: &str = "org.a11y.atspi.Event.Object";
@@ -110,12 +111,20 @@ fn write_parent(w: &mut Writer, tree: &Tree, ctx: &Context, id: NodeId, scratch:
 }
 
 /// The interfaces node `id` answers on.
-fn interfaces(id: NodeId) -> &'static [&'static str] {
+fn interfaces(tree: &Tree, id: NodeId) -> &'static [&'static str] {
     if id == 0 {
         &[ACCESSIBLE, APPLICATION, COMPONENT]
+    } else if has_text(tree, id) {
+        &[ACCESSIBLE, COMPONENT, TEXT]
     } else {
         &[ACCESSIBLE, COMPONENT]
     }
+}
+
+/// Whether node `id` is a field, with a `Text` interface.
+fn has_text(tree: &Tree, id: NodeId) -> bool {
+    tree.get(id)
+        .is_some_and(|node| node.text.kind != TextKind::None)
 }
 
 /// A return's body was written into the writer handed in.
@@ -224,6 +233,7 @@ pub fn answer_into(
                     "InterfaceVersion",
                     "Id",
                 ],
+                TEXT if has_text(tree, id) => &["CharacterCount", "CaretOffset"],
                 _ => &[],
             };
             Reply::Return(
@@ -262,8 +272,191 @@ pub fn answer_into(
             _ => Reply::Error(UNKNOWN_METHOD),
         },
         (COMPONENT, _, _) => component(w, tree, id, member, signature),
+        (TEXT, _, _) => match tree.get(id).map(|node| &node.text) {
+            Some(text) if text.kind != TextKind::None => {
+                self::text(w, text, member, signature, &mut args, scratch)
+            }
+            _ => Reply::Error(UNKNOWN_METHOD),
+        },
         _ => Reply::Error(UNKNOWN_METHOD),
     }
+}
+
+/// `AtspiTextGranularity`'s character (`GetStringAtOffset`), and
+/// `AtspiTextBoundaryType`'s character (`GetTextAtOffset` and the like).
+const BY_CHAR: u32 = 0;
+/// `AtspiTextGranularity`'s word, and `AtspiTextBoundaryType`'s word
+/// start and end.
+const BY_WORD: u32 = 1;
+const WORD_START: u32 = 1;
+const WORD_END: u32 = 2;
+
+/// A field's `Text`: what its text is, as GTK answers for a single-line
+/// entry, from the text the table holds (a password field's: its mask
+/// characters, never what was typed). A field has no place on the screen
+/// a client could use (as [`component`]), and nothing here edits it.
+fn text(
+    w: &mut Writer,
+    text: &Text,
+    member: &str,
+    signature: &str,
+    args: &mut Reader<'_>,
+    scratch: &mut String,
+) -> Reply {
+    let len = text.chars as i32;
+    // Clamped as GTK clamps: a start past the end is the end, and an end
+    // below zero or past the end is the end.
+    let range = |start: i32, end: i32| {
+        let start = start.clamp(0, len);
+        let end = if end < 0 || end > len { len } else { end };
+        (start, end.max(start))
+    };
+    let with_range = |w: &mut Writer, s: &str, start: i32, end: i32| {
+        w.str(s);
+        w.i32(start);
+        w.i32(end);
+    };
+    match (member, signature) {
+        ("GetText", "ii") => {
+            let (Ok(start), Ok(end)) = (args.i32(), args.i32()) else {
+                return Reply::Error(INVALID_ARGS);
+            };
+            let (start, end) = range(start, end);
+            let s = text.slice(start as u32, (end - start) as u32, scratch);
+            Reply::Return("s", put(w, |w| w.str(s)))
+        }
+        ("GetCharacterAtOffset", "i") => {
+            let Ok(at) = args.i32() else {
+                return Reply::Error(INVALID_ARGS);
+            };
+            let c = if (0..len).contains(&at) {
+                text.slice(at as u32, 1, scratch)
+                    .chars()
+                    .next()
+                    .map_or(0, u32::from)
+            } else {
+                0
+            };
+            Reply::Return("i", put(w, |w| w.i32(c as i32)))
+        }
+        ("GetStringAtOffset", "iu") | ("GetTextAtOffset", "iu") => {
+            let (Ok(at), Ok(unit)) = (args.i32(), args.u32()) else {
+                return Reply::Error(INVALID_ARGS);
+            };
+            let words = if member == "GetStringAtOffset" {
+                unit == BY_WORD
+            } else {
+                unit == WORD_START || unit == WORD_END
+            };
+            let (start, end) = if unit == BY_CHAR {
+                if (0..len).contains(&at) {
+                    (at, at + 1)
+                } else {
+                    (at.clamp(0, len), at.clamp(0, len))
+                }
+            } else if words {
+                word_at(text, at.clamp(0, len))
+            } else {
+                // A sentence, a line, a paragraph: a single-line field is
+                // one of each.
+                (0, len)
+            };
+            let s = text.slice(start as u32, (end - start) as u32, scratch);
+            Reply::Return("sii", put(w, |w| with_range(w, s, start, end)))
+        }
+        ("GetTextBeforeOffset", "iu") | ("GetTextAfterOffset", "iu") => {
+            let (Ok(at), Ok(unit)) = (args.i32(), args.u32()) else {
+                return Reply::Error(INVALID_ARGS);
+            };
+            let at = if member == "GetTextBeforeOffset" {
+                at - 1
+            } else {
+                at + 1
+            };
+            let (start, end) = if unit == BY_CHAR && (0..len).contains(&at) {
+                (at, at + 1)
+            } else {
+                (0, 0)
+            };
+            let s = text.slice(start as u32, (end - start) as u32, scratch);
+            Reply::Return("sii", put(w, |w| with_range(w, s, start, end)))
+        }
+        ("GetNSelections", "") => {
+            Reply::Return("i", put(w, |w| w.i32(i32::from(text.all_selected))))
+        }
+        ("GetSelection", "i") => {
+            let Ok(n) = args.i32() else {
+                return Reply::Error(INVALID_ARGS);
+            };
+            let end = if n == 0 && text.all_selected { len } else { 0 };
+            Reply::Return(
+                "ii",
+                put(w, |w| {
+                    w.i32(0);
+                    w.i32(end);
+                }),
+            )
+        }
+        ("GetCharacterExtents", "iu") | ("GetRangeExtents", "iiu") => Reply::Return(
+            "iiii",
+            put(w, |w| {
+                for _ in 0..4 {
+                    w.i32(0);
+                }
+            }),
+        ),
+        ("GetOffsetAtPoint", "iiu") => Reply::Return("i", put(w, |w| w.i32(-1))),
+        ("GetAttributes", "i") | ("GetAttributeRun", "ib") => Reply::Return(
+            "a{ss}ii",
+            put(w, |w| {
+                if let Some(array) = w.open_array(8) {
+                    w.close_array(array);
+                }
+                w.i32(0);
+                w.i32(len);
+            }),
+        ),
+        ("GetDefaultAttributes" | "GetDefaultAttributeSet", "") => Reply::Return(
+            "a{ss}",
+            put(w, |w| {
+                if let Some(array) = w.open_array(8) {
+                    w.close_array(array);
+                }
+            }),
+        ),
+        ("GetAttributeValue", "is") => Reply::Return("s", put(w, |w| w.str(""))),
+        ("SetCaretOffset", "i")
+        | ("SetSelection", "iii")
+        | ("AddSelection", "ii")
+        | ("RemoveSelection", "i")
+        | ("ScrollSubstringTo", "iiu")
+        | ("ScrollSubstringToPoint", "iiuii") => Reply::Return("b", put(w, |w| w.boolean(false))),
+        _ => Reply::Error(UNKNOWN_METHOD),
+    }
+}
+
+/// The word around `at`: the run of characters between spaces it is in
+/// (a masked text, with none, is one word, as GTK's is).
+fn word_at(text: &Text, at: i32) -> (i32, i32) {
+    let len = text.chars as i32;
+    if text.kind != TextKind::Plain {
+        return (0, len);
+    }
+    let space = |n: i32| {
+        char_slice(&text.plain, n as u32, 1)
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+    };
+    let mut start = at;
+    while start > 0 && !space(start - 1) {
+        start -= 1;
+    }
+    let mut end = at;
+    while end < len && !space(end) {
+        end += 1;
+    }
+    (start, end)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -346,7 +539,7 @@ fn accessible(
             "as",
             put(w, |w| {
                 if let Some(array) = w.open_array(4) {
-                    for name in interfaces(id) {
+                    for name in interfaces(tree, id) {
                         w.str(name);
                     }
                     w.close_array(array);
@@ -446,6 +639,15 @@ fn property(
         (ACCESSIBLE, "HelpText") => {
             w.variant("s");
             w.str("");
+        }
+        (TEXT, _) if node.text.kind == TextKind::None => return false,
+        (TEXT, "CharacterCount") => {
+            w.variant("i");
+            w.i32(node.text.chars as i32);
+        }
+        (TEXT, "CaretOffset") => {
+            w.variant("i");
+            w.i32(node.text.caret as i32);
         }
         (APPLICATION, _) if id != 0 => return false,
         (APPLICATION, "ToolkitName") => {

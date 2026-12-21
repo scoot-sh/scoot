@@ -830,6 +830,12 @@ impl Flow {
         self.card.open()
     }
 
+    /// Whether what is typed now goes into a password field: a screen
+    /// reader is handed its keys masked.
+    pub fn types_secret(&self) -> bool {
+        self.card.target() == Target::Hidden
+    }
+
     pub fn field(&self) -> Field<'_> {
         match self.card.target() {
             Target::Username => Field::Plain(&self.card.username),

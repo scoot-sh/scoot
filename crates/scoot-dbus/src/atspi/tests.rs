@@ -15,7 +15,7 @@ use crate::testdaemon::Daemon;
 use crate::testdaemon::a11y::{Client, Stack};
 
 /// The application, a frame, a field and two buttons, the second hidden.
-fn small() -> Tree {
+pub(super) fn small() -> Tree {
     let mut tree = Tree::new(5);
     tree.put(0, role::APPLICATION, NO_PARENT, true, 0);
     tree.set_name(0, "app");
@@ -572,7 +572,7 @@ fn the_interfaces_said_are_the_ones_answered() {
 /// One turn of `bridge`'s descriptors: up to 20 ms of `poll`, then
 /// what was ready, then `shown` told while someone reads it, as an
 /// app's loop does.
-fn turn(bridge: &mut Bridge, shown: &Tree) {
+pub(super) fn turn(bridge: &mut Bridge, shown: &Tree) {
     let mut ready: Vec<(usize, PollFlags)> = Vec::new();
     {
         let mut fds = Vec::new();
@@ -612,7 +612,7 @@ fn drive(bridge: &mut Bridge, what: &str, mut done: impl FnMut(&mut Bridge) -> b
     }
 }
 
-fn bridge_on(daemon: &Daemon) -> Bridge {
+pub(super) fn bridge_on(daemon: &Daemon) -> Bridge {
     let mut bridge = Bridge::new(
         "test",
         5,
@@ -627,7 +627,7 @@ fn bridge_on(daemon: &Daemon) -> Bridge {
 
 /// `bridge` turning on a thread of its own, as an app's loop would, until
 /// dropped: the test's client blocks on its calls meanwhile.
-struct Running {
+pub(super) struct Running {
     /// The bridge, and the table its app shows.
     bridge: std::sync::Arc<std::sync::Mutex<(Bridge, Tree)>>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -635,7 +635,7 @@ struct Running {
 }
 
 impl Running {
-    fn start(bridge: Bridge) -> Self {
+    pub(super) fn start(bridge: Bridge) -> Self {
         use std::sync::atomic::Ordering;
         let bridge = std::sync::Arc::new(std::sync::Mutex::new((bridge, small())));
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -659,19 +659,19 @@ impl Running {
         }
     }
 
-    fn with<T>(&self, work: impl FnOnce(&mut Bridge) -> T) -> T {
+    pub(super) fn with<T>(&self, work: impl FnOnce(&mut Bridge) -> T) -> T {
         work(&mut self.bridge.lock().unwrap().0)
     }
 
     /// The bridge and the table shown, together: a change to both is
     /// one turn's.
-    fn with_shown<T>(&self, work: impl FnOnce(&mut Bridge, &mut Tree) -> T) -> T {
+    pub(super) fn with_shown<T>(&self, work: impl FnOnce(&mut Bridge, &mut Tree) -> T) -> T {
         let (bridge, shown) = &mut *self.bridge.lock().unwrap();
         work(bridge, shown)
     }
 
     #[track_caller]
-    fn wait(&self, what: &str, done: impl Fn(&Bridge) -> bool) {
+    pub(super) fn wait(&self, what: &str, done: impl Fn(&Bridge) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !self.with(|b| done(b)) {
             assert!(Instant::now() < deadline, "never {what}");
@@ -826,7 +826,7 @@ fn with_no_screen_reader_listening_nothing_is_said_and_a_question_is_answered_fr
 
 /// Heard: the window activated and the field focused, the table told
 /// whole.
-fn told_whole(heard: &[crate::testdaemon::a11y::Heard]) -> bool {
+pub(super) fn told_whole(heard: &[crate::testdaemon::a11y::Heard]) -> bool {
     heard
         .iter()
         .any(|h| h.member == "Activate" && h.path.ends_with("/1"))
@@ -872,6 +872,28 @@ fn a_registry_that_restarts_is_joined_again_and_who_listened_through_the_old_one
     client.clear();
     client.register();
     client.wait_for("the table told whole through the new registry", told_whole);
+}
+
+#[test]
+fn a_registry_handed_straight_to_the_next_in_one_signal_is_joined_again() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let mut stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    stack.queue_registry();
+    // The bus moves the name from the old owner to the queued one in one
+    // NameOwnerChanged: no owner-less moment to rejoin from.
+    stack.hand_over();
+    stack.wait_embedded();
+    running.wait("no one counted listening", |b| !b.listening());
+    client.clear();
+    client.register();
+    client.wait_for("the table told whole through the new registry", told_whole);
+    assert_eq!(stack.embedded().len(), 1);
 }
 
 #[test]
@@ -964,23 +986,36 @@ fn listeners_past_the_count_in_the_registry_s_list_keep_the_table_kept_until_non
 fn a_registry_the_bus_starts_for_the_first_call_is_joined_once() {
     let dir = tempfile_dir();
     let started = dir.join("started");
-    // The bus starts "the registry" (a note, then a wait) on the first
-    // call to its name and holds the calls until the test's stand-in
-    // owns it, as a session bus does at-spi2-registryd.
-    let script = format!("echo > {}; exec sleep 20", started.display());
+    // The bus starts "the registry" (its pid noted, then a wait) on the
+    // first call to its name and holds the calls until the test's
+    // stand-in owns it, as a session bus does at-spi2-registryd. It
+    // waits while the bus's socket is there (at most 30 s): the bus does
+    // not stop what it started when it goes, so this ends itself.
+    let note = crate::testdaemon::sh_quote(&started.to_string_lossy());
+    let script = format!(
+        "echo $$ > {note}.new && mv {note}.new {note}\n\
+         bus=${{DBUS_STARTER_ADDRESS#unix:path=}}; bus=${{bus%%,*}}\n\
+         n=0; while [ -S \"$bus\" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done\n"
+    );
     let Some(daemon) = Daemon::spawn_activating(crate::testdaemon::a11y::REGISTRY, &script) else {
         return;
     };
     let mut stack = Stack::start_without_registry(&daemon);
     let running = Running::start(bridge_on(&daemon));
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !started.exists() {
+    let started_pid = loop {
+        if let Some(pid) = std::fs::read_to_string(&started)
+            .ok()
+            .and_then(|pid| pid.trim().parse::<i32>().ok())
+        {
+            break pid;
+        }
         assert!(
             Instant::now() < deadline,
             "the bus never started the registry"
         );
         std::thread::sleep(Duration::from_millis(10));
-    }
+    };
     stack.restart_registry();
     stack.wait_embedded();
     let mut client = Client::connect(&daemon.path());
@@ -988,6 +1023,16 @@ fn a_registry_the_bus_starts_for_the_first_call_is_joined_once() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(stack.embedded().len(), 1, "registered more than once");
     assert!(running.with(|b| !b.is_off()));
+    drop((running, client, stack, daemon));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while std::path::Path::new(&format!("/proc/{started_pid}")).exists() {
+        assert!(
+            Instant::now() < deadline,
+            "what the bus started outlived it"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -29,10 +29,12 @@
 //! table whole.
 
 use std::os::fd::BorrowedFd;
+use std::time::{Duration, Instant};
 
 use rustix::event::PollFlags;
 
-use super::tree::{Change, NodeId, Tree, changes};
+use super::key::{self, Key};
+use super::tree::{self, Change, NodeId, Tree, changes};
 use super::wire::{self, Context, Data, Reply, Written};
 use super::{role, state};
 use crate::conn::{self, BusAddr, Conn, Event};
@@ -52,7 +54,22 @@ const MATCH_TOKEN: u64 = 4;
 /// registry that has since gone is told from one from the registry now.
 const EMBED_TOKEN: u64 = 2;
 const LISTENERS_TOKEN: u64 = 3;
+const KEY_TOKEN: u64 = 5;
 const JOIN_STRIDE: u64 = 8;
+
+/// The registry's keyboard: where an app without a compositor-side key
+/// monitor hands a screen reader the keys it gets (as GTK 3 did).
+const DEC: &str = "org.a11y.atspi.DeviceEventController";
+const DEC_PATH: &str = "/org/a11y/atspi/registry/deviceeventcontroller";
+
+/// The keys handed to the registry whose answers are waited for, at most:
+/// past it, or once the oldest is [`KEY_WAIT`] late, a key still goes but
+/// asks for no answer, so a hung registry holds no more of the
+/// connection's calls than this.
+pub const MAX_KEYS_OUT: u32 = 32;
+/// How long the changes after a key wait for the registry to say the
+/// screen reader has the key ([`Bridge::key`]), at most.
+pub const KEY_WAIT: Duration = Duration::from_millis(1000);
 
 /// The registrations counted at most. Past it some go uncounted, and the
 /// bridge serves as if a screen reader listens until the registry's own
@@ -119,6 +136,10 @@ struct Served {
     joins: u64,
     /// The registry left, and no new one has been joined since.
     lost: bool,
+    /// Keys handed to the registry under this join and not yet answered.
+    keys_out: u32,
+    /// When the oldest of them went.
+    key_sent: Option<Instant>,
 }
 
 impl Session for Served {
@@ -165,6 +186,8 @@ impl Served {
             embedded: None,
             joins: 0,
             lost: false,
+            keys_out: 0,
+            key_sent: None,
         };
         served.ask_listeners();
         served.embed();
@@ -189,6 +212,21 @@ impl Served {
             0,
             token,
         );
+    }
+
+    /// A key's answer came (or will never): one fewer waited for.
+    fn key_answered(&mut self) {
+        self.keys_out = self.keys_out.saturating_sub(1);
+        if self.keys_out == 0 {
+            self.key_sent = None;
+        }
+    }
+
+    /// Whether the changes of this turn wait for the registry to answer
+    /// a key: until it has, or [`KEY_WAIT`] has passed.
+    fn waits_for_key(&self, now: Instant) -> bool {
+        self.key_sent
+            .is_some_and(|sent| now.saturating_duration_since(sent) < KEY_WAIT)
     }
 
     /// Asks the registry to take the app in.
@@ -391,10 +429,89 @@ impl Bridge {
         }
     }
 
+    /// Hands the screen reader `key`, as the app got it, through the
+    /// registry: what lets it tie the text a key typed to the key, and so
+    /// say it. `secret` says the screen types into a password field now
+    /// (wherever focus is): its keys go masked ([`key::handed_on`]), as do
+    /// any while a password field has focus. The changes the key makes wait
+    /// at [`Self::commit`] for the registry to say the screen reader has
+    /// it, at most [`KEY_WAIT`]. Nothing at all while no screen reader
+    /// listens.
+    pub fn key(&mut self, key: Key, secret: bool) {
+        if !self.listening() || !self.told {
+            return;
+        }
+        let focused_secret = self
+            .said
+            .focused()
+            .and_then(|id| self.said.get(id))
+            .is_some_and(|node| node.role == role::PASSWORD_TEXT);
+        let Some(key) = key::handed_on(key, secret || focused_secret) else {
+            return;
+        };
+        let Phase::Serving(link) = &mut self.phase else {
+            return;
+        };
+        let Some(served) = link.live_mut() else {
+            return;
+        };
+        if served.embedded.is_none() {
+            return;
+        }
+        key::event_into(&mut self.w, key);
+        let Some(body) = self.w.body() else {
+            return;
+        };
+        let now = Instant::now();
+        // A registry this slow to answer still gets every key; only its
+        // answers stop being waited for.
+        let waits =
+            served.keys_out < MAX_KEYS_OUT && served.waits_for_key(now) || served.keys_out == 0;
+        let flags = if waits {
+            0
+        } else {
+            crate::proto::flag::NO_REPLY_EXPECTED
+        };
+        let token = served.token(KEY_TOKEN);
+        if served
+            .conn
+            .call_static(
+                REGISTRY,
+                DEC_PATH,
+                DEC,
+                "NotifyListenersSync",
+                key::EVENT_SIGNATURE,
+                body,
+                flags,
+                token,
+            )
+            .is_ok()
+            && waits
+        {
+            served.keys_out += 1;
+            served.key_sent.get_or_insert(now);
+        }
+    }
+
+    /// When the changes waiting for a key's answer go anyway: the app
+    /// turns by then ([`Self::commit`]). `None` while none wait.
+    pub fn due(&self) -> Option<Instant> {
+        match &self.phase {
+            Phase::Serving(link) => link
+                .live()
+                .and_then(|served| served.key_sent)
+                .map(|sent| sent + KEY_WAIT)
+                .filter(|&due| due > Instant::now()),
+            _ => None,
+        }
+    }
+
     /// Says what changed since the last commit: nothing when nothing did,
     /// and the table whole (the window active, the focus where it is) the
     /// first time a screen reader listens. Then answers the calls held
-    /// for this table.
+    /// for this table. While a key handed on waits for its answer
+    /// ([`Self::key`]), nothing is said yet: the screen reader hears what
+    /// the key did after the key.
     pub fn commit(&mut self) {
         let listening = self.listening();
         let Self {
@@ -422,6 +539,9 @@ impl Bridge {
         if served.embedded.is_none() {
             return;
         }
+        if listening && *told && served.waits_for_key(Instant::now()) {
+            return;
+        }
         let conn = &mut served.conn;
         if listening && *fresh {
             *fresh = false;
@@ -440,8 +560,10 @@ impl Bridge {
                     conn,
                     ctx,
                     said,
+                    said,
                     path,
                     w,
+                    scratch,
                     Change::State {
                         id,
                         state: state::FOCUSED,
@@ -458,7 +580,7 @@ impl Bridge {
             // A turn that changed nothing (most of them: a fade's frames,
             // the clock) costs the one comparison.
             changes(said, next, &mut |change| {
-                emit(conn, ctx, next, path, w, change)
+                emit(conn, ctx, said, next, path, w, scratch, change)
             });
             said.copy_from(next);
         }
@@ -542,6 +664,7 @@ impl Bridge {
                     ..
                 } = self;
                 let mut refused: Option<String> = None;
+                let waited = link.live().is_some_and(|served| served.key_sent.is_some());
                 link.on_ready(source, flags, &mut |served, event| {
                     let mut serve = Serve {
                         said,
@@ -562,7 +685,8 @@ impl Bridge {
                     self.off(&why);
                     return false;
                 }
-                self.wanted() && (self.fresh || !self.held.is_empty())
+                let answered = waited && self.due().is_none();
+                self.wanted() && (self.fresh || !self.held.is_empty() || answered)
             }
             Phase::Before(_) | Phase::Off => false,
         }
@@ -681,6 +805,15 @@ impl Serve<'_> {
                     *self.untracked = true;
                 }
                 self.listened(before);
+            }
+            Event::Reply { token, .. }
+            | Event::CallError { token, .. }
+            | Event::Dropped { token }
+                if token == served.token(KEY_TOKEN) =>
+            {
+                // The screen reader has the key, or never will: what it
+                // did is said now.
+                served.key_answered();
             }
             Event::CallError { token, .. } | Event::Dropped { token }
                 if token == served.token(LISTENERS_TOKEN) =>
@@ -804,6 +937,9 @@ impl Serve<'_> {
         self.listeners.clear();
         *self.untracked = false;
         served.embedded = None;
+        // The keys the old registry had are answered by no one now.
+        served.keys_out = 0;
+        served.key_sent = None;
         for call in self.held.drain(..) {
             reply(
                 &mut served.conn,
@@ -899,16 +1035,39 @@ fn signal(conn: &mut Conn, path: &str, interface: &str, member: &str, w: &Writer
     }
 }
 
-/// Says `change` (of `tree`, the table it is about) on the bus.
+/// Says `change` (from `old` to `tree`, the table it is about) on the
+/// bus.
+#[allow(clippy::too_many_arguments)]
 fn emit(
     conn: &mut Conn,
     ctx: &Context,
+    old: &Tree,
     tree: &Tree,
     path: &mut String,
     w: &mut Writer,
+    scratch: &mut String,
     change: Change,
 ) {
     let node = |id: NodeId| tree.get(id);
+    if let Change::Text(id) = change {
+        let (Some(was), Some(is)) = (old.get(id), tree.get(id)) else {
+            return;
+        };
+        let edit = tree::edit(&was.text, &is.text);
+        wire::path_of(id, path);
+        // As GTK says an edit: what went, then what came.
+        if let Some((start, len)) = edit.deleted {
+            let gone = was.text.slice(start, len, scratch);
+            wire::event_into(w, "delete", start as i32, len as i32, Data::Str(gone));
+            signal(conn, path, wire::EVENT_OBJECT, "TextChanged", w);
+        }
+        if let Some((start, len)) = edit.inserted {
+            let came = is.text.slice(start, len, scratch);
+            wire::event_into(w, "insert", start as i32, len as i32, Data::Str(came));
+            signal(conn, path, wire::EVENT_OBJECT, "TextChanged", w);
+        }
+        return;
+    }
     let (id, member) = match change {
         Change::Name(id) => {
             let name = node(id).map_or("", |n| n.name.as_str());
@@ -924,6 +1083,12 @@ fn emit(
             wire::event_into(w, name, i32::from(on), 0, Data::Int(0));
             (id, "StateChanged")
         }
+        Change::Caret(id) => {
+            let caret = node(id).map_or(0, |n| n.text.caret);
+            wire::event_into(w, "", caret as i32, 0, Data::Int(0));
+            (id, "TextCaretMoved")
+        }
+        Change::Text(_) => return,
         Change::ChildAdded {
             parent,
             index,

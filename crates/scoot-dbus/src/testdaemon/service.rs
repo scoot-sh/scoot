@@ -91,8 +91,30 @@ impl Service {
         outbox: Outbox,
         answer: impl Fn(&Call) -> Answer + Send + 'static,
     ) -> Self {
+        Self::start_asking(bus, name, proto::request::DO_NOT_QUEUE, outbox, answer)
+    }
+
+    /// As [`Service::start_with`], queued for `name` when another owns
+    /// it: the bus hands it the name the moment that one lets go, in one
+    /// `NameOwnerChanged` from the old owner to this one.
+    pub fn start_queued(
+        bus: &std::path::Path,
+        name: &str,
+        outbox: Outbox,
+        answer: impl Fn(&Call) -> Answer + Send + 'static,
+    ) -> Self {
+        Self::start_asking(bus, name, 0, outbox, answer)
+    }
+
+    fn start_asking(
+        bus: &std::path::Path,
+        name: &str,
+        flags: u32,
+        outbox: Outbox,
+        answer: impl Fn(&Call) -> Answer + Send + 'static,
+    ) -> Self {
         let mut conn = conn::connect(bus).expect("the stand-in reaches its bus");
-        own(&mut conn, name);
+        own(&mut conn, name, flags);
         let calls = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -134,10 +156,10 @@ impl Drop for Service {
     }
 }
 
-fn own(conn: &mut Conn, name: &str) {
+fn own(conn: &mut Conn, name: &str, flags: u32) {
     let mut body = Writer::new();
     body.str(name);
-    body.u32(proto::request::DO_NOT_QUEUE);
+    body.u32(flags);
     conn.call(
         conn::BUS_NAME,
         conn::BUS_PATH,
