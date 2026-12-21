@@ -46,6 +46,49 @@ pub struct Key {
     pub modifiers: u32,
 }
 
+/// The modifiers in effect for a key (held, latched or locked), as a
+/// Wayland client's keymap knows them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    pub shift: bool,
+    pub caps_lock: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// Super.
+    pub logo: bool,
+    pub num_lock: bool,
+}
+
+impl Held {
+    /// As AT-SPI's [`modifier`] bits.
+    pub fn bits(self) -> u32 {
+        [
+            (self.shift, modifier::SHIFT),
+            (self.caps_lock, modifier::SHIFT_LOCK),
+            (self.ctrl, modifier::CONTROL),
+            (self.alt, modifier::ALT),
+            (self.logo, modifier::META3),
+            (self.num_lock, modifier::NUMLOCK),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |all, (_, bit)| all | bit)
+    }
+}
+
+impl Key {
+    /// A key as `wl_keyboard` gave it: its kernel keycode (X's is 8
+    /// more) and the modifiers in effect.
+    pub fn from_evdev(pressed: bool, keysym: u32, evdev: u32, held: Held) -> Self {
+        Self {
+            pressed,
+            keysym,
+            keycode: evdev.saturating_add(8),
+            modifiers: held.bits(),
+        }
+    }
+}
+
 /// Shift_L, Shift_R, Caps_Lock and Shift_Lock: in a password field they
 /// would say which characters are capitals.
 fn is_shift(keysym: u32) -> bool {

@@ -35,6 +35,11 @@ scootui = { path = "../scootui", default-features = false, features = ["auth-scr
 # under scootui. The locked pages themselves come through scootui's
 # `SecretBuf` (`scootbg_mem::LockedRegion` underneath).
 scootbg-mem = { workspace = true, features = ["wipe"] }
+# The AT-SPI server the login screen uses (`scoot_dbus::atspi`), on the
+# hand-rolled D-Bus client: how the session's screen reader reads the lock
+# screen. Pure Rust, no C library, no thread; the shipped binary carries
+# the server, the tests use its `testdaemon` stand-ins.
+scoot-dbus.workspace = true
 # Raw syscalls (poll, timerfd, eventfd), no `libc` crate: the same
 # `rustix` the Wayland crates pull in.
 rustix = { version = "1", default-features = false, features = ["std", "event", "fs", "process", "time"] }

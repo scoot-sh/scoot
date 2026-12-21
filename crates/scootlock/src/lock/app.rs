@@ -24,6 +24,7 @@ use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSe
 use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1;
 
+use super::a11y::{A11y, Drawn};
 use super::output::{FrameInputs, LockSurface, OWNER, Output, Size};
 use super::ready::{self, Verdict};
 use crate::auth::policy::{Policy, UiState};
@@ -151,6 +152,9 @@ pub struct App {
     pub row_wake: Option<Instant>,
     /// The field is moving: draw the card again at this time.
     pub field_wake: Option<Instant>,
+    /// The way to the session's screen reader, dialled once a lock
+    /// surface has shown a frame ([`Self::frame_shown`]).
+    pub a11y: A11y,
 }
 
 /// How soon a fading message row draws its next frame.
@@ -308,6 +312,38 @@ impl App {
         }
     }
 
+    /// A frame of the lock screen is on `global`'s output. The first one
+    /// sets out for a screen reader: only now, so no bus can stand
+    /// between the lock request and the lock screen.
+    pub fn frame_shown(&mut self, global: u32) {
+        if let Some(lock) = self.output_mut(global).and_then(|o| o.lock.as_mut()) {
+            lock.shown = true;
+            self.a11y.bridge.begin();
+        }
+    }
+
+    /// Tells a screen reader what the turn drew, if one listens.
+    pub fn tell_screen_reader(&mut self) {
+        if !self.a11y.bridge.wanted() {
+            return;
+        }
+        let now = Instant::now();
+        let drawn = Drawn {
+            state: self.policy.ui_state(now, self.entry.is_empty()),
+            typing: self.policy.accepts_typing(),
+            name: &self.ui.name,
+            time: self.ui.clock.time(),
+            date: self.ui.clock.date(),
+            row: &self.ui.row,
+            caps_lock: self.input.caps_lock(),
+            layout: self.input.layout_name(),
+            chars: self.entry.char_len(),
+            caret: self.entry.caret_chars(),
+            selected_all: self.entry.selected_all(),
+        };
+        self.a11y.turn(&drawn);
+    }
+
     /// Keyboard focus entered `surface`.
     pub fn focus_surface(&mut self, surface: &WlSurface) {
         let global = self
@@ -358,6 +394,9 @@ impl App {
     pub fn key_event(&mut self, event: wayland_client::protocol::wl_keyboard::Event) {
         let accepts = self.policy.accepts_typing();
         let action = self.input.on_event(event, &mut self.entry, accepts);
+        if let Some(key) = self.input.take_key() {
+            self.a11y.key(key);
+        }
         self.key_action(action);
     }
 
@@ -365,6 +404,9 @@ impl App {
     pub fn key_repeat(&mut self) {
         let accepts = self.policy.accepts_typing();
         let action = self.input.on_repeat(&mut self.entry, accepts);
+        if let Some(key) = self.input.take_key() {
+            self.a11y.key(key);
+        }
         self.key_action(action);
     }
 
@@ -387,7 +429,8 @@ impl App {
             }
             KeyAction::Indicators => self.dirty_card(),
             // The lock screen starts no screen reader: the session's own
-            // is the one to use.
+            // is the one to use, and it reads this screen
+            // (`super::a11y`).
             KeyAction::Next
             | KeyAction::Previous
             | KeyAction::ScreenReader

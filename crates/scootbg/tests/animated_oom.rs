@@ -187,12 +187,12 @@ fn animation_canvases_refuse_under_a_tight_limit() {
     let needed = limit + MARGIN;
     eprintln!("address space: limit {limit}, needed {needed}, soft {soft:?}, hard {hard:?}");
     if [soft, hard].into_iter().flatten().any(|cap| cap < needed) {
-        eprintln!(
-            "skipped -- the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
-             what the daemon maps and twice the margin ({needed} bytes)"
-        );
         let _ = session.run(&["kill"]);
         let _ = common::wait_exit(&mut daemon);
+        common::skip_unless_required(&format!(
+            "the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
+             what the daemon maps and twice the margin ({needed} bytes)"
+        ));
         return;
     }
     let lowered = Lowered::new(pid, limit, hard);

@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 
-use scoot_dbus::atspi::key::modifier;
+use scoot_dbus::atspi::key::Held;
 use scoot_dbus::atspi::tree::NO_PARENT;
 use scoot_dbus::atspi::{Bridge, Key, NodeId, Politeness, Tree, role, state};
 use scootui::auth_screen::input::KeyNote;
@@ -162,23 +162,15 @@ impl A11y {
 /// `note` as AT-SPI has a key: X's keycode, AT-SPI's modifier bits.
 pub fn key_of(note: KeyNote) -> Key {
     let m = note.modifiers;
-    let bits = [
-        (m.shift, modifier::SHIFT),
-        (m.caps_lock, modifier::SHIFT_LOCK),
-        (m.ctrl, modifier::CONTROL),
-        (m.alt, modifier::ALT),
-        (m.logo, modifier::META3),
-        (m.num_lock, modifier::NUMLOCK),
-    ];
-    Key {
-        pressed: note.pressed,
-        keysym: note.keysym,
-        keycode: note.evdev.saturating_add(8),
-        modifiers: bits
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .fold(0, |all, (_, bit)| all | bit),
-    }
+    let held = Held {
+        shift: m.shift,
+        caps_lock: m.caps_lock,
+        ctrl: m.ctrl,
+        alt: m.alt,
+        logo: m.logo,
+        num_lock: m.num_lock,
+    };
+    Key::from_evdev(note.pressed, note.keysym, note.evdev, held)
 }
 
 /// A field's prompt as its name: PAM's "Password: " is "Password".

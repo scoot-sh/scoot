@@ -165,12 +165,12 @@ fn a_live_set_that_cannot_be_drawn_says_why_in_query() {
     let needed = limit + u64::from(WIDTH) * u64::from(HEIGHT) * 4 + MARGIN;
     eprintln!("address space: limit {limit}, needed {needed}, soft {soft:?}, hard {hard:?}");
     if [soft, hard].into_iter().flatten().any(|cap| cap < needed) {
-        eprintln!(
-            "skipped -- the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
-             what the daemon maps, the buffer and twice the margin ({needed} bytes)"
-        );
         let _ = session.run(&["kill"]);
         let _ = common::wait_exit(&mut daemon);
+        common::skip_unless_required(&format!(
+            "the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
+             what the daemon maps, the buffer and twice the margin ({needed} bytes)"
+        ));
         return;
     }
     let lowered = Lowered::new(pid, limit, hard);

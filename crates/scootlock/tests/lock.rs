@@ -55,6 +55,10 @@ fn locker_command(session: &Session, mode: &str) -> Command {
         .args(["child", "--exact", "--nocapture", "--test-threads=1"])
         .env("WAYLAND_DISPLAY", &session.wayland_display)
         .env("SCOOTLOCK_CHILD", mode)
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            common::no_session_bus(&session.scratch.0),
+        )
         .env("SCOOTLOCK_CHILD_FONT", session.scratch.font())
         .env(common::KEEP_TYPED, "1")
         .stdout(Stdio::null())

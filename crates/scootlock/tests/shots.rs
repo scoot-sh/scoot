@@ -216,6 +216,10 @@ impl Desk {
         command.env("SCOOTLOCK_CHILD_ICONS", icons.unwrap_or(&empty));
         let child = command
             .env("SCOOTLOCK_CHILD", mode)
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                common::no_session_bus(&self.dir),
+            )
             .stdout(Stdio::null())
             .stderr(std::fs::File::create(self.dir.join(format!("{}.log", mode.len()))).unwrap())
             .spawn()

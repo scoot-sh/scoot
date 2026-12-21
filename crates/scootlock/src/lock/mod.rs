@@ -14,11 +14,12 @@
 //! ## The loop
 //!
 //! One `poll` over the Wayland socket, the auth thread's eventfd, the
-//! timerfd and (only while a key is held) the key-repeat timerfd, with no
-//! timeout. The timerfd is armed for the earliest of the next minute (the
-//! clock), the policy's own deadline (the progress line, the lockout
-//! countdown), while the message row fades from one line to the next its
-//! next frame, and while the field moves (a tween, the spinner, the
+//! timerfd, (only while a key is held) the key-repeat timerfd and (only
+//! once a frame is up and while a bus is being dialled or served) the
+//! screen reader's bus descriptors (`a11y.rs`), with no timeout. The
+//! timerfd is armed for the earliest of the next minute (the clock), the
+//! policy's own deadline (the progress line, the lockout countdown), while
+//! the message row fades from one line to the next its next frame, and while the field moves (a tween, the spinner, the
 //! failure shake; `auth_screen::drive`) its next frame; it is re-armed only when
 //! that changes. At idle, with no key held, no check running, no fade and
 //! a still field, the locker wakes once a minute.
@@ -39,6 +40,9 @@
 //! thread gone, the lock ended), `exit::LEFT_LOCKED`: the compositor keeps
 //! the session locked (scoot paints it red and accepts a new locker).
 
+mod a11y;
+#[cfg(test)]
+mod a11y_tests;
 mod app;
 mod dispatch;
 #[cfg(test)]
@@ -211,6 +215,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         exit: None,
         row_wake: None,
         field_wake: None,
+        a11y: a11y::A11y::new(screen_reader_bridge()),
     };
     globals.contents().with_list(|list| {
         for global in list {
@@ -264,6 +269,24 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
     };
     drive(&conn, &mut queue, &mut app, timer, clock_timer)
 }
+
+/// The way to the session's screen reader, through the session bus.
+/// Nothing is dialled here: [`App::frame_shown`] begins it.
+fn screen_reader_bridge() -> scoot_dbus::atspi::Bridge {
+    let session = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
+    let locale = input::session_locale();
+    scoot_dbus::atspi::Bridge::new(
+        "screen reader",
+        a11y::NODES,
+        scoot_dbus::atspi::Bridge::session_addr(session.as_deref()),
+        "scootlock",
+        env!("CARGO_PKG_VERSION"),
+        &locale.to_string_lossy(),
+    )
+}
+
+/// The most descriptors the screen reader's bridge adds to the `poll`.
+const A11Y_FDS: usize = 2;
 
 /// Make the process undumpable (`PR_SET_DUMPABLE` 0: no core file, no
 /// `ptrace` attach or `/proc/PID/mem` read by other same-uid processes)
@@ -379,6 +402,7 @@ fn drive(
             return finish(conn, queue, app, code);
         }
         app.present_all();
+        app.tell_screen_reader();
         let mut wants_write = false;
         if scootui::wayland::flush(conn, &mut wants_write).is_err() {
             return gone(app);
@@ -394,6 +418,8 @@ fn drive(
             app.row_wake,
             app.field_wake,
             ready_due,
+            // What a key typed is said once the screen reader has the key.
+            app.a11y.bridge.due(),
         ]
         .into_iter()
         .flatten()
@@ -402,7 +428,7 @@ fn drive(
         let Some(guard) = queue.prepare_read() else {
             continue;
         };
-        let (wayland_ready, worker_ready, timer_ready, clock_ready, repeat_ready) = {
+        let (wayland_ready, worker_ready, timer_ready, clock_ready, repeat_ready, a11y_ready) = {
             let wayland = guard.connection_fd();
             let worker = app.worker.wake_fd();
             let repeat = app.input.repeat_fd();
@@ -418,12 +444,26 @@ fn drive(
                 PollFlags::empty()
             };
             let repeat_fd = repeat.unwrap_or(wayland);
+            // The screen reader's, each in a slot of its own; an unused
+            // slot asks nothing of the Wayland socket, as above.
+            let mut reader = [None; A11Y_FDS];
+            let mut taken = 0;
+            app.a11y.bridge.watch(&mut |fd, flags, source| {
+                if let Some(slot) = reader.get_mut(taken) {
+                    *slot = Some((fd, flags, source));
+                    taken += 1;
+                }
+            });
+            let reader_fds = reader.map(|slot| slot.map_or(wayland, |(fd, _, _)| fd));
+            let reader_flags = reader.map(|slot| slot.map_or(PollFlags::empty(), |(_, f, _)| f));
             let mut fds = [
                 PollFd::new(&wayland, wayland_flags),
                 PollFd::new(&worker, PollFlags::IN),
                 PollFd::new(&timer, PollFlags::IN),
                 PollFd::new(&clock_timer, PollFlags::IN),
                 PollFd::new(&repeat_fd, repeat_flags),
+                PollFd::new(&reader_fds[0], reader_flags[0]),
+                PollFd::new(&reader_fds[1], reader_flags[1]),
             ];
             match rustix::event::poll(&mut fds, None) {
                 Ok(_) => {}
@@ -433,12 +473,22 @@ fn drive(
                     return gone(app);
                 }
             }
+            let mut a11y_ready = [None; A11Y_FDS];
+            for (at, slot) in reader.iter().enumerate() {
+                let revents = fds.get(5 + at).map_or(PollFlags::empty(), PollFd::revents);
+                if let (Some((_, _, source)), Some(out)) = (slot, a11y_ready.get_mut(at))
+                    && !revents.is_empty()
+                {
+                    *out = Some((*source, revents));
+                }
+            }
             (
                 fds[0].revents(),
                 !fds[1].revents().is_empty(),
                 !fds[2].revents().is_empty(),
                 !fds[3].revents().is_empty(),
                 repeat.is_some() && !fds[4].revents().is_empty(),
+                a11y_ready,
             )
         };
         if scootui::wayland::connection_gone(&guard, wayland_ready) {
@@ -467,6 +517,9 @@ fn drive(
         }
         if repeat_ready {
             app.key_repeat();
+        }
+        for (source, flags) in a11y_ready.into_iter().flatten() {
+            app.a11y.bridge.on_ready(source, flags);
         }
     }
 }
