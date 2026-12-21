@@ -55,9 +55,13 @@ The focus actions take the keyboard back from a *click-focused*
 `--output ID`), `focus-output`, `focus-output-index`,
 `focus-output-left`, `focus-output-right` and `toggle-floating-focus`. A
 `focus-window-id` naming no window is a miss: it answers `ok` and
-changes nothing, keyboard included. Every other action (`move-*`,
-`close`, `spawn`, the width, fullscreen and maximize actions, `quit`)
-leaves the keyboard where it is, as a keybinding does.
+changes nothing, keyboard included. One naming a window covered by its own
+fullscreen or maximized dialog lands on the dialog, which `windows` then
+reports as focused ([covering dialogs](../scoot/protocols.md#floating-windows)).
+Every other action (`move-*`, `close`, `spawn`, the width, fullscreen and
+maximize actions, `quit`) leaves the keyboard where it is, as a keybinding
+does, except that a dialog made fullscreen or maximized over its focused
+parent takes the parent's focus.
 
 An `exclusive` layer surface keeps the keyboard through all of them
 until it unmaps. The one exception is the `top` layer under a fullscreen

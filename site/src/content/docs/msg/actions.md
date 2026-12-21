@@ -21,8 +21,10 @@ move-floating ID X Y | resize-floating ID WIDTH HEIGHT
 Every action except `lock` is refused while the session is locked. An action naming
 an unknown id, or an index out of range, does nothing and answers `ok`.
 A `focus-window-id` that misses also leaves the keyboard where it was
-(see [the focus rules](./index.md#rules-an-agent-needs)). Indexes are
-0-based throughout.
+(see [the focus rules](./index.md#rules-an-agent-needs)). One that names a
+window covered by its own fullscreen or maximized dialog focuses that
+dialog instead ([covering dialogs](../scoot/protocols.md#floating-windows)).
+Indexes are 0-based throughout.
 
 **Workspaces.** `focus-workspace-index N` and
 `move-window-to-workspace-index N` take a workspace index on the focused
@@ -62,7 +64,9 @@ window in and out of fullscreen (`Super+f`). `toggle-maximize` flips it
 in and out of maximized (`Super+m`): it fills the output's usable area
 with the bar visible, instead of the whole output. `set-fullscreen ID
 on|off` and `set-maximized ID on|off` set one window's state by id,
-idempotently, without moving focus; a window whose column is not
+idempotently, without moving focus, except that a dialog made fullscreen
+or maximized over its focused parent covers the parent and takes its
+focus ([covering dialogs](../scoot/protocols.md#floating-windows)); a window whose column is not
 focused takes the state but covers the screen only once its column is
 focused, and a window stacked under another in its column is left
 alone. Fullscreen wins while both hold: leaving fullscreen returns to
@@ -77,7 +81,8 @@ same to one window by id, idempotently, without moving focus.
 `toggle-floating-focus` moves focus between the focused workspace's
 floating windows and its strip (`Super+Space`). With a floating window
 focused, `focus-column` returns to the strip, `focus-window` cycles the
-floating windows, and `move-column`, `move-window`, `consume-or-expel`,
+floating windows (from a dialog covering the strip's focused window, both
+step past it instead: [covering dialogs](../scoot/protocols.md#floating-windows)), and `move-column`, `move-window`, `consume-or-expel`,
 `cycle-column-width` and `set-column-width` do nothing (see
 [Windows](../scoot/windows.md)).
 

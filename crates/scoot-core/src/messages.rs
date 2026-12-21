@@ -374,7 +374,9 @@ pub enum Action {
     /// Put one specific window into fullscreen (`true`) or take it out
     /// (`false`), by id: what a taskbar asking on the user's behalf sends.
     /// The same rules as [`Action::ToggleFullscreen`]; an unknown id, or a
-    /// window already in the asked-for state, does nothing.
+    /// window already in the asked-for state, does nothing. It does not move
+    /// focus, except that a floating dialog made fullscreen over its focused
+    /// parent covers it and so takes the parent's focus.
     SetFullscreen {
         id: WindowId,
         fullscreen: bool,
@@ -438,7 +440,9 @@ pub enum Action {
     /// The same rules as [`Action::ToggleMaximize`]; an unknown id, or a
     /// window already in the asked-for state, does nothing. It does not
     /// move focus, so a window in a column that is not focused is maximized
-    /// but does not fill the usable area until its column is focused.
+    /// but does not fill the usable area until its column is focused -- except
+    /// that a floating dialog maximized over its focused parent (one that is
+    /// not fullscreen) covers it and so takes the parent's focus.
     SetMaximized {
         id: WindowId,
         maximized: bool,

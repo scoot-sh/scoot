@@ -338,7 +338,8 @@ impl Step {
     }
 
     /// Whether this step, applied to `world`, must leave
-    /// `World::focused_window` alone: `set-floating`/`set-maximized` on a
+    /// `World::focused_window` alone -- or hand it only to a dialog that now
+    /// covers it (checked where this is used): `set-floating`/`set-maximized` on a
     /// window that is not the focused one (neither moves focus), and a window
     /// opening without focus -- while some window has focus to keep (a window
     /// opening into a workspace with nothing on it is that workspace's focus,
@@ -997,10 +998,23 @@ fn random_sequences_keep_the_tree_consistent() {
                 Err(_) => panic!("invariant broken with seed {seed} at step {step}"),
             }
             if let Some((before, what)) = focus_before {
-                assert_eq!(
-                    world.focused_window(),
-                    before,
-                    "{what} moved focus (seed {seed}, step {step})"
+                // Focus may still move on to a dialog that now covers the
+                // window it was on: a dialog made fullscreen or maximized by
+                // id, say (see `dialog_focus.rs`).
+                let now = world.focused_window();
+                let to_covering_dialog = match (before, now) {
+                    (Some(before), Some(now)) => {
+                        now != before
+                            && world.is_floating(now)
+                            && world.descends_from(now, before)
+                            && (world.is_fullscreen(now)
+                                || (!world.is_fullscreen(before) && world.is_maximized(now)))
+                    }
+                    _ => false,
+                };
+                assert!(
+                    now == before || to_covering_dialog,
+                    "{what} moved focus from {before:?} to {now:?} (seed {seed}, step {step})"
                 );
                 focus_checks += 1;
             }

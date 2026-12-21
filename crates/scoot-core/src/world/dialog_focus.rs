@@ -10,9 +10,11 @@
 //! output's active workspace (an output's own focus is what it shows). The
 //! focused window is then always the one on top.
 //!
-//! The two focus steps that would land on a covered window only to bounce
-//! back skip it instead: cycling the floating layer, and leaving a covering
-//! dialog for the strip.
+//! The focus steps that would land on a covered window only to bounce back
+//! skip it instead: cycling the floating layer passes over it, and from the
+//! dialog covering the strip's focused window a column step goes on to the
+//! neighbouring column and a vertical step to the window above or below in
+//! the column, so the opposite step comes back.
 
 use super::World;
 use super::floating::MAX_PARENT_WALK;
@@ -112,31 +114,65 @@ impl World {
         self.fix_view(o);
     }
 
-    /// Leaves the floating layer for the strip without stepping (see
-    /// `Action::FocusColumn`) -- unless the strip's focused window is
-    /// covered by the dialog being left, which would take focus straight
-    /// back: then the step goes on to the neighbouring column.
-    pub(super) fn leave_floating_focus(&mut self, dir: Horizontal) {
-        let before = self.focused_window();
-        self.toggle_floating_focus();
+    /// Whether the focused output's focus is on the dialog covering its
+    /// strip's focused window: leaving the floating layer for the strip as
+    /// it stands would only come straight back to it.
+    fn focus_covers_strip_window(&self) -> bool {
         let Some(ws) = self
             .outputs
             .get(self.focused_output)
             .map(|o| o.active_workspace())
         else {
-            return;
+            return false;
         };
-        if ws.floating_has_focus() {
-            return;
-        }
-        let back = ws.strip_focused_window().and_then(|strip| {
-            self.covering_dialog(ws, strip)
-                .and_then(|index| ws.floating.get(index).copied())
-        });
-        if back.is_some() && back == before {
+        let top = ws.floating.last().copied();
+        ws.floating_has_focus()
+            && top.is_some()
+            && ws.strip_focused_window().is_some_and(|strip| {
+                self.covering_dialog(ws, strip)
+                    .and_then(|index| ws.floating.get(index).copied())
+                    == top
+            })
+    }
+
+    /// Leaves the floating layer for the strip without stepping (see
+    /// `Action::FocusColumn`) -- unless focus is on the dialog covering the
+    /// strip's focused window, which would take it straight back: then the
+    /// step goes on to the neighbouring column.
+    pub(super) fn leave_floating_focus(&mut self, dir: Horizontal) {
+        let covers = self.focus_covers_strip_window();
+        self.toggle_floating_focus();
+        if covers {
             let o = self.focused_output;
             self.outputs[o].active_workspace_mut().focus_column(dir);
             self.fix_view(o);
         }
+    }
+
+    /// The vertical focus step with a floating window focused: it cycles the
+    /// floating layer (`cycle_floating_focus`) -- unless focus is on the
+    /// dialog covering the strip's focused window and that window has a
+    /// neighbour in its column that way. Then the step goes there, so a
+    /// vertical step that landed on the dialog is undone by the opposite one.
+    pub(super) fn vertical_floating_focus(&mut self, dir: Vertical) {
+        let o = self.focused_output;
+        let moves = self.focus_covers_strip_window()
+            && self.outputs[o]
+                .active_workspace()
+                .focused_column()
+                .is_some_and(|column| match dir {
+                    Vertical::Up => column.focused > 0,
+                    Vertical::Down => column.focused + 1 < column.windows.len(),
+                });
+        if !moves {
+            self.cycle_floating_focus(dir);
+            return;
+        }
+        // Within the column, so the view stays: a fullscreen or maximized
+        // window left behind is ended, and re-scrolled, by `settle_fullscreen`
+        // and `settle_maximize`.
+        let ws = self.outputs[o].active_workspace_mut();
+        ws.floating_focused = false;
+        ws.focus_window(dir);
     }
 }

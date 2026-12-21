@@ -27,7 +27,7 @@ impl World {
                 // Leave the floating layer for the strip, without stepping
                 // (unless that lands under the dialog being left).
                 Action::FocusColumn(dir) => self.leave_floating_focus(dir),
-                Action::FocusWindow(dir) => self.cycle_floating_focus(dir),
+                Action::FocusWindow(dir) => self.vertical_floating_focus(dir),
                 Action::MoveColumn(_)
                 | Action::MoveWindow(_)
                 | Action::ConsumeOrExpel(_)

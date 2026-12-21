@@ -11,6 +11,61 @@ use super::floating::{draw, float_on_map, floating_stack, strip_of, with_parent}
 use super::*;
 use crate::{Action, Horizontal, Vertical};
 
+/// Every way the state breaks the covering-dialog rule, per output: the
+/// focused window is hidden (where there is room to show it), a dialog of
+/// it covers it, or the strip focus shows an unrelated fullscreen or
+/// maximized floating window; and a non-empty active workspace with no
+/// focus.
+fn covering_rule_violations(world: &World) -> Vec<String> {
+    let mut bad = Vec::new();
+    let arrangement = world.arrange();
+    let gap = world.config().gap;
+    for (o, output) in world.outputs.iter().enumerate() {
+        let ws = output.active_workspace();
+        let Some(focused) = ws.focused_window() else {
+            if !ws.is_empty() {
+                bad.push(format!("output {o}: no focus on a non-empty workspace"));
+            }
+            continue;
+        };
+        let Some(placed) = arrangement.get(focused) else {
+            bad.push(format!("output {o}: focused {focused:?} is not placed"));
+            continue;
+        };
+        let usable = output.usable.inset(gap);
+        if !placed.visible && usable.w > 0 && usable.h > 0 {
+            bad.push(format!("output {o}: focused {focused:?} is hidden"));
+        }
+        let parent_fullscreen = world.is_fullscreen(focused);
+        for &id in &ws.floating {
+            let big = world.is_fullscreen(id) || (!parent_fullscreen && world.is_maximized(id));
+            if id != focused
+                && big
+                && world.descends_from(id, focused)
+                && !world.descends_from(focused, id)
+            {
+                bad.push(format!(
+                    "output {o}: focused {focused:?} is under its dialog {id:?}"
+                ));
+            }
+        }
+        if !world.is_floating(focused) && !parent_fullscreen {
+            for &id in &ws.floating {
+                let big = world.is_fullscreen(id) || world.is_maximized(id);
+                if big
+                    && !world.descends_from(id, focused)
+                    && arrangement.get(id).is_some_and(|p| p.visible)
+                {
+                    bad.push(format!(
+                        "output {o}: the strip focus shows unrelated {id:?}"
+                    ));
+                }
+            }
+        }
+    }
+    bad
+}
+
 /// What a parent is in these tests: tiled (window 1) or floating (window
 /// 7), and plain, fullscreen or maximized.
 #[derive(Clone, Copy, Debug)]
@@ -432,4 +487,182 @@ fn a_returning_output_shows_the_dialog_that_covered_its_window_meanwhile() {
         "the dialog is hidden on its output"
     );
     assert!(!placement(&world, 5).visible, "its parent shows over it");
+}
+
+/// Output 2 is switched to its empty workspace, a dialog on the workspace it
+/// left goes fullscreen there unseen, then output 2 is unplugged: output 1
+/// adopts and shows that workspace, and focus lands on the dialog.
+fn unplug_onto_an_unsettled_workspace(unplug: impl FnOnce(&mut World)) -> World {
+    let mut world = world();
+    world.handle_event(Event::OutputAdded {
+        id: OutputId(2),
+        area: Rect::new(1000, 0, 1000, 600),
+    });
+    open(&mut world, 9);
+    draw(&mut world, 9, 485, 580);
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    open(&mut world, 1);
+    draw(&mut world, 1, 485, 580);
+    open_floating(&mut world, 8, Some(1), Kind::Plain);
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    assert_eq!(focused(&world), None, "on the empty workspace");
+    make(&mut world, 8, Kind::Fullscreen);
+    assert!(covering_rule_violations(&world).is_empty());
+    unplug(&mut world);
+    world
+}
+
+#[test]
+fn unplugging_an_output_onto_a_workspace_it_was_not_showing_lands_on_the_covering_dialog() {
+    let world = unplug_onto_an_unsettled_workspace(|world| {
+        world.evict_output(OutputId(2)).expect("output 2 exists");
+    });
+    assert_eq!(focused(&world), Some(8));
+    assert!(placement(&world, 8).visible);
+    assert_eq!(covering_rule_violations(&world), Vec::<String>::new());
+}
+
+#[test]
+fn an_output_removed_onto_a_workspace_it_was_not_showing_lands_on_the_covering_dialog() {
+    let world = unplug_onto_an_unsettled_workspace(|world| {
+        world.handle_event(Event::OutputRemoved { id: OutputId(2) });
+    });
+    assert_eq!(focused(&world), Some(8));
+    assert_eq!(covering_rule_violations(&world), Vec::<String>::new());
+}
+
+/// Column [2 over 1], 1 covered by its fullscreen dialog 8, column 3 beside
+/// it: a vertical step from 2 lands on 8, and the opposite step goes back
+/// to 2 (not round the floating layer); a step on past the column's end
+/// cycles the floating layer as usual.
+#[test]
+fn a_vertical_step_onto_a_covered_window_is_undone_by_the_opposite_step() {
+    let mut world = world();
+    for id in [3, 2, 1] {
+        open(&mut world, id);
+        draw(&mut world, id, 485, 580);
+    }
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    world.handle_action(Action::ConsumeOrExpel(Horizontal::Left));
+    assert_eq!(
+        world.window_column(WindowId(1)),
+        world.window_column(WindowId(2))
+    );
+    open_floating(&mut world, 8, Some(1), Kind::Plain);
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    make(&mut world, 8, Kind::Fullscreen);
+    assert_eq!(focused(&world), Some(2));
+    let mut trail = Vec::new();
+    for dir in [
+        Vertical::Down,
+        Vertical::Up,
+        Vertical::Down,
+        Vertical::Down,
+        Vertical::Up,
+    ] {
+        world.handle_action(Action::FocusWindow(dir));
+        trail.push(focused(&world));
+        assert_eq!(
+            covering_rule_violations(&world),
+            Vec::<String>::new(),
+            "{trail:?}"
+        );
+    }
+    assert_eq!(trail, [Some(8), Some(2), Some(8), Some(8), Some(2)]);
+}
+
+/// A fullscreen tiled parent keeps its focus under its maximized dialog;
+/// floated, it leaves fullscreen, and the dialog then covers it.
+#[test]
+fn floating_a_fullscreen_parent_under_its_maximized_dialog_hands_the_dialog_its_focus() {
+    let mut world = strip_of(1, 1);
+    make(&mut world, 1, Kind::Fullscreen);
+    open_floating(&mut world, 8, Some(1), Kind::Maximized);
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    assert_eq!(focused(&world), Some(1));
+    world.handle_event(Event::FloatingRequested {
+        id: WindowId(1),
+        floating: true,
+        size: None,
+    });
+    assert!(!world.is_fullscreen(WindowId(1)));
+    assert_eq!(focused(&world), Some(8));
+    assert_eq!(covering_rule_violations(&world), Vec::<String>::new());
+}
+
+/// Full-width columns, the second covered by its fullscreen dialog, which
+/// has focus: a column step off the dialog scrolls the third into view.
+#[test]
+fn a_column_step_off_a_covering_dialog_scrolls_the_new_column_into_view() {
+    let mut world = world();
+    for id in 1..=4 {
+        open(&mut world, id);
+        draw(&mut world, id, 980, 580);
+        world.handle_action(Action::SetColumnWidth(1));
+    }
+    open_floating(&mut world, 8, Some(2), Kind::Fullscreen);
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    assert_eq!(focused(&world), Some(8));
+    world.handle_action(Action::FocusColumn(Horizontal::Right));
+    assert_eq!(focused(&world), Some(3));
+    assert!(placement(&world, 3).visible, "the new column is off screen");
+    assert_eq!(covering_rule_violations(&world), Vec::<String>::new());
+}
+
+/// `set-fullscreen ID` and `set-maximized ID` move no focus -- except that a
+/// dialog made to cover its focused parent takes the parent's focus.
+#[test]
+fn setting_a_dialog_fullscreen_or_maximized_by_id_hands_it_its_parents_focus() {
+    for fullscreen in [true, false] {
+        let mut world = strip_of(2, 1);
+        open_floating(&mut world, 8, Some(1), Kind::Plain);
+        open_floating(&mut world, 9, Some(2), Kind::Plain);
+        world.handle_action(Action::FocusWindowId(WindowId(1)));
+        let set = |world: &mut World, id: u64| {
+            if fullscreen {
+                world.handle_action(Action::SetFullscreen {
+                    id: WindowId(id),
+                    fullscreen: true,
+                });
+            } else {
+                world.handle_action(Action::SetMaximized {
+                    id: WindowId(id),
+                    maximized: true,
+                });
+            }
+        };
+        set(&mut world, 9);
+        assert_eq!(
+            focused(&world),
+            Some(1),
+            "a dialog of another window moves nothing"
+        );
+        set(&mut world, 8);
+        assert_eq!(focused(&world), Some(8), "fullscreen {fullscreen}");
+    }
+}
+
+/// Past the column's end, a vertical step from the dialog covering the
+/// strip's focused window cycles the floating layer as usual, and a step
+/// from an unrelated floating window always does.
+#[test]
+fn a_vertical_step_past_the_column_end_from_a_covering_dialog_cycles_the_floating_layer() {
+    let mut world = world();
+    for id in [3, 2, 1] {
+        open(&mut world, id);
+        draw(&mut world, id, 485, 580);
+    }
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    world.handle_action(Action::ConsumeOrExpel(Horizontal::Left));
+    open_floating(&mut world, 8, Some(1), Kind::Plain);
+    open_floating(&mut world, 6, None, Kind::Plain);
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    make(&mut world, 8, Kind::Fullscreen);
+    let mut trail = Vec::new();
+    for dir in [Vertical::Down, Vertical::Down, Vertical::Up] {
+        world.handle_action(Action::FocusWindow(dir));
+        trail.push(focused(&world));
+    }
+    assert_eq!(trail, [Some(8), Some(6), Some(8)]);
 }

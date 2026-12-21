@@ -179,10 +179,13 @@ or maximized while its parent has focus, it moves on to the dialog. Keys,
 the close bind and the bar's title then belong to the window on screen,
 never to an app hidden behind its own modal dialog. Of several, the dialog
 drawn on top takes it. Each output does this with its own focus, so an
-output you are not on shows the dialog too. Focus steps pass over a covered
-window: cycling the floating layer skips it, and a left or right step from
-the dialog goes on to the neighbouring column. Toggling to the strip from a
-dialog that covers the strip's focused window comes straight back to it.
+output you are not on shows the dialog too. No focus step lands on a covered
+window only to bounce back: cycling the floating layer skips it, and from a
+dialog covering the strip's focused window, a left or right step goes on to
+the neighbouring column and an up or down step to the window above or below
+in its column, when there is one (past the column's end it cycles the
+floating layer). So the opposite step leads back to the dialog. Toggling to
+the strip from that dialog comes straight back to it.
 
 **Moving and resizing.** A client-side titlebar or border drag
 (`xdg_toplevel.move`/`.resize`, GTK's headerbar) works on a floating window,
