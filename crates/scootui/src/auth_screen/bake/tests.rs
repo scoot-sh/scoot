@@ -294,10 +294,15 @@ fn empty_scenes_short_buffers_and_far_glows_bake_without_a_panic() {
 
 /// Every shipped look as scootlock reads it: the real render of its
 /// `greet.toml`, with the composition of the scene beside its wallpaper
-/// as the look tool reads it, parsed by `look::parse`.
+/// as the look tool reads it, parsed by `look::parse`. Only the repo's
+/// `looks/`: `discover_with` would also read the machine's user,
+/// installed and declared looks, which can add a look or shadow a
+/// shipped one.
 fn shipped_looks() -> Vec<(String, Look)> {
     let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
-    let sources = scoot_look::catalog::discover_with(std::slice::from_ref(&looks)).sources();
+    let sources =
+        scoot_look::catalog::discover_ordered(&[(looks.clone(), scoot_look::Origin::Shipped)])
+            .sources();
     assert!(sources.len() >= 2, "the shipped looks: {}", sources.len());
     sources
         .keys()
