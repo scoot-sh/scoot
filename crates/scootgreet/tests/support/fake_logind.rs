@@ -9,13 +9,17 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use scoot_dbus::proto::Reader;
-use scoot_dbus::testdaemon::Daemon;
+use scoot_dbus::conn::{self, Conn, Event};
+use scoot_dbus::proto::{self, Reader, Writer};
 use scoot_dbus::testdaemon::service::{Answer, Service};
+use scoot_dbus::testdaemon::{Daemon, until};
 
 const NAME: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const IFACE: &str = "org.freedesktop.login1.Manager";
+/// What [`FakeLogind::heard_all_of`] calls on the stand-in after a screen
+/// has gone: no screen calls it, and [`FakeLogind::calls`] leaves it out.
+const BARRIER: &str = "TestBarrier";
 
 /// How the stand-in answers one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +130,7 @@ impl FakeLogind {
         service
             .calls()
             .into_iter()
+            .filter(|call| call.member != BARRIER)
             .map(|call| {
                 let interactive = (call.signature == "b")
                     .then(|| {
@@ -165,4 +170,89 @@ impl FakeLogind {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+
+    /// The bus names of process `pid`'s connections, once it has one.
+    pub fn peers_of(&self, pid: u32) -> Vec<String> {
+        let mut conn = conn::connect(&self.path()).expect("the test reaches the bus");
+        let names = match bus(&mut conn, "ListNames", "", &[], 1) {
+            Event::Reply {
+                signature, body, ..
+            } => proto::read_names(&signature, &body).expect("ListNames' names"),
+            other => panic!("ListNames: {other:?}"),
+        };
+        let mut peers = Vec::new();
+        for (token, name) in (2..).zip(names.iter().filter(|name| name.starts_with(':'))) {
+            let asked = bus(
+                &mut conn,
+                "GetConnectionUnixProcessID",
+                "s",
+                &string_body(name),
+                token,
+            );
+            if let Event::Reply { body, .. } = asked
+                && Reader::le(&body).u32() == Ok(pid)
+            {
+                peers.push(name.clone());
+            }
+        }
+        assert!(!peers.is_empty(), "process {pid} is not on the bus");
+        peers
+    }
+
+    /// Waits until `peers` have all left the bus, then until the stand-in
+    /// has answered a call made after that. The bus passes on all that a
+    /// connection sent before it handles its end, and the stand-in takes
+    /// its calls in turn, so by then [`Self::calls`] holds every call
+    /// `peers` made: an in-order barrier, with no window.
+    pub fn heard_all_of(&self, peers: &[String]) {
+        let mut conn = conn::connect(&self.path()).expect("the test reaches the bus");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut token = 1;
+        for peer in peers {
+            loop {
+                token += 1;
+                match bus(&mut conn, "NameHasOwner", "s", &string_body(peer), token) {
+                    Event::Reply { body, .. } if Reader::le(&body).boolean() == Ok(false) => break,
+                    Event::Reply { .. } => {}
+                    other => panic!("NameHasOwner: {other:?}"),
+                }
+                assert!(Instant::now() < deadline, "{peer} never left the bus");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        token += 1;
+        conn.call(NAME, PATH, IFACE, BARRIER, "", &[], 0, token)
+            .expect("the barrier goes out");
+        until(&mut conn, |event| answers(event, token));
+    }
+}
+
+/// A call to the bus itself, and its answer.
+fn bus(conn: &mut Conn, member: &str, signature: &str, body: &[u8], token: u64) -> Event {
+    conn.call(
+        conn::BUS_NAME,
+        conn::BUS_PATH,
+        conn::BUS_INTERFACE,
+        member,
+        signature,
+        body,
+        0,
+        token,
+    )
+    .expect("the call goes out");
+    until(conn, |event| answers(event, token))
+}
+
+/// Whether `event` answers the call that carried `token`.
+fn answers(event: &Event, token: u64) -> bool {
+    matches!(
+        event,
+        Event::Reply { token: t, .. } | Event::CallError { token: t, .. } if *t == token
+    )
+}
+
+fn string_body(text: &str) -> Vec<u8> {
+    let mut body = Writer::new();
+    body.str(text);
+    body.take_body().expect("a small body")
 }
