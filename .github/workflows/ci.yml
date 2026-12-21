@@ -106,6 +106,15 @@ env:
   # into new builds.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_INCREMENTAL: "0"
+  # Debug and test builds link with mold (scripts/ci-linker). Linking is a
+  # large part of each test build: on the dev VM, rebuilding the compositor's
+  # test binaries after a change to its main.rs took 121 s with GNU ld and
+  # 104 s with mold. The steps that build a release binary or a smoke test's
+  # binary set SCOOT_CI_LINKER=ld, so the binaries users get and the ones the
+  # smoke tests run are linked by GNU ld, as before. Nix builds don't see
+  # this variable. A smoke binary that mold linked fails its build step
+  # (scripts/check-not-mold-linked).
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: ${{ github.workspace }}/scripts/ci-linker
 
 # Superseded PR runs are cancelled: pushing twice to a branch in a minute
 # should not leave two full Smithay builds competing for a runner. Keyed by
@@ -1861,6 +1870,9 @@ jobs:
       # unpulled -- never silently.
       # ------------------------------------------------------------------
       - name: Build the default compositor, and assert it links no GPU stack
+        env:
+          # GNU ld, not mold: the smoke tests run these binaries.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           # scootbar too: the look-golden-screenshots suite below runs the
@@ -1874,6 +1886,7 @@ jobs:
           # either way; its own job checks that).
           cp target/debug/scoot "$RUNNER_TEMP/scoot-default"
           cp target/debug/scootbg "$RUNNER_TEMP/scootbg-default"
+          scripts/check-not-mold-linked "$RUNNER_TEMP/scoot-default" "$RUNNER_TEMP/scootbg-default"
 
           echo "--- ldd target/debug/scoot ---"
           ldd target/debug/scoot
@@ -1982,6 +1995,11 @@ jobs:
           # work (this job still builds scootbg for the smoke test's
           # [wallpaper] section below).
           cargo nextest run -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl --no-fail-fast
+          # Which linker linked the test binaries this run built (none listed:
+          # every binary came fresh from the cache). mold leaves its name in
+          # .comment (scripts/ci-linker).
+          find target/debug/deps -maxdepth 1 -type f -perm -u+x -name 'scoot-*' -newer Cargo.toml \
+            -exec sh -c 'printf "%s: " "$1"; readelf -p .comment "$1" | grep -io "mold [0-9.]*" || echo "GNU ld"' sh {} \;
 
       # NOT a duplicate of the nextest run above -- do not delete it as one.
       # nextest runs every test in its own process, so it structurally cannot
@@ -2223,6 +2241,9 @@ jobs:
       # crate, and it is feature-gated out), `readelf -d` shows no libgbm,
       # `nm` shows no stub symbols, and the binary starts headless.
       - name: Build --no-default-features, and assert the minimal product's contract
+        env:
+          # GNU ld, not mold: the minimal smoke test runs these binaries.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           # No C compiler via `CC`: proves the minimal build needs none
@@ -2237,6 +2258,7 @@ jobs:
           CC="$RUNNER_TEMP/no-cc/cc" cargo build -p scoot --no-default-features
           echo "ok: --no-default-features builds with no working C compiler"
           cp target/debug/scoot "$RUNNER_TEMP/scoot-minimal"
+          scripts/check-not-mold-linked "$RUNNER_TEMP/scoot-minimal"
           echo "--- readelf -d target/debug/scoot (--no-default-features) ---"
           readelf -d target/debug/scoot
           # Scoped to NEEDED: the dev shell's RUNPATH names every buildInput
@@ -2271,6 +2293,7 @@ jobs:
           # cargo cache.
           cargo build -p scootbg
           cp target/debug/scootbg "$RUNNER_TEMP/scootbg-features"
+          scripts/check-not-mold-linked "$RUNNER_TEMP/scootbg-features"
 
       # The minimal product's test runners: the build above proved the
       # contract clauses that are about the binary; these prove the
@@ -2541,6 +2564,9 @@ jobs:
       # shared library beyond glibc and libgcc_s. `cargo tree` resolves the
       # host target, the one this binary ships for.
       - name: No libc crate, and what the release binary links
+        env:
+          # GNU ld, not mold: this step weighs the release binary as it ships.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           tree=$(cargo tree -p scootbg -e normal --prefix none)
@@ -2968,6 +2994,9 @@ jobs:
       # libgcc_s (no libwayland, no libEGL). Shares this job's debug builds
       # above (different profile, so no rebuild conflict).
       - name: No libc crate, and what the release binary links
+        env:
+          # GNU ld, not mold: this step weighs the release binary as it ships.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           tree=$(cargo tree -p scootbar -e normal --prefix none)
@@ -3416,6 +3445,9 @@ jobs:
       # `cargo tree` resolves the host target, the one this binary
       # ships for.
       - name: No libc crate, and what the release binary links
+        env:
+          # GNU ld, not mold: this step weighs the release binary as it ships.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           scripts/check-libc-via-xkbcommon scootlaunch
@@ -3599,6 +3631,9 @@ jobs:
       # missing there is no login screen either way, and the text login
       # follows.
       - name: No libc crate, and what the release binary links
+        env:
+          # GNU ld, not mold: this step weighs the release binary as it ships.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           # libc by way of xkbcommon alone, as scootlaunch: it types the
@@ -3767,6 +3802,9 @@ jobs:
       # shared library beyond glibc and libgcc_s. `cargo tree` resolves the
       # host target, the one this binary ships for.
       - name: No libc crate, and what the release binary links
+        env:
+          # GNU ld, not mold: this step weighs the release binary as it ships.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           tree=$(cargo tree -p scootnotify -e normal --prefix none)
@@ -3917,6 +3955,9 @@ jobs:
       # What the release binary links: std's set plus libxkbcommon and
       # libpam, nothing else.
       - name: What the release binary links
+        env:
+          # GNU ld, not mold: this step weighs the release binary as it ships.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           RUSTFLAGS="-D warnings" cargo build --release -p scootlock
@@ -4012,6 +4053,9 @@ jobs:
       # shared library beyond glibc and libgcc_s. `cargo tree` resolves the
       # host target, the one this binary ships for.
       - name: No libc crate, and what the release binary links
+        env:
+          # GNU ld, not mold: this step weighs the release binary as it ships.
+          SCOOT_CI_LINKER: ld
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           tree=$(cargo tree -p scoot-globalshortcuts-portal -e normal --prefix none)

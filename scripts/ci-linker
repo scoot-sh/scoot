@@ -1,0 +1,21 @@
+#!/bin/sh
+# CI's linker (ci.yml sets CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER to
+# this script). It runs the dev shell's `cc` and links with mold, unless
+# SCOOT_CI_LINKER=ld: the steps that build a release binary or a smoke
+# test's binary set that, so those binaries are linked by GNU ld, as users'
+# are.
+#
+# The choice is an environment variable, not two linker paths, because cargo
+# fingerprints the linker setting: switching it between steps would make
+# every crate in target/ stale and rebuild the whole workspace. The script's
+# path never changes, so a step only decides who links what is already
+# stale. scripts/check-not-mold-linked catches a smoke binary that a mold
+# step linked first. Local builds don't use this script.
+case "${SCOOT_CI_LINKER:-mold}" in
+  mold) exec cc -fuse-ld=mold "$@" ;;
+  ld) exec cc "$@" ;;
+  *)
+    echo "scripts/ci-linker: SCOOT_CI_LINKER must be mold or ld, not $SCOOT_CI_LINKER" >&2
+    exit 2
+    ;;
+esac

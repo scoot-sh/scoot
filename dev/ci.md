@@ -255,3 +255,16 @@ scheduled or dispatched run that passes closes it. PRs and pushes only
 show the red job. The logic is `scripts/advisory-issue`; its tests
 (`scripts/test_advisory_issue.py`, run by repo-rules) use recorded
 cargo-deny output and a stubbed `gh`.
+
+## Linking
+
+The Linux jobs link their debug and test builds with mold, through
+`scripts/ci-linker` (named in `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER`
+at the top of `ci.yml`). The steps that build a release binary, and the two
+steps that build the smoke tests' binaries, set `SCOOT_CI_LINKER=ld`, so
+what ships and what the smoke tests run is linked by GNU ld, as before. The
+choice is that variable rather than a second linker path because cargo
+fingerprints the linker setting: changing it between steps would rebuild the
+whole workspace. `scripts/check-not-mold-linked` fails a smoke build whose
+binary carries mold's mark in `.comment`. Nix builds don't see the
+variable, and local builds don't use the script.

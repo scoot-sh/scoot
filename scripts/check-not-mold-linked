@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Fails when mold linked any of the given binaries. mold writes its name and
+# version into the .comment section; GNU ld writes nothing there. CI's smoke
+# tests must run binaries linked as users' are, and CI links its other
+# debug builds with mold (scripts/ci-linker), so each smoke binary is
+# checked here. The build step links with GNU ld only what it finds stale: a
+# smoke binary that a mold step had linked earlier, fresh from the cache,
+# would otherwise pass unnoticed.
+set -euo pipefail
+[ "$#" -gt 0 ] || { echo "usage: $0 BINARY..." >&2; exit 2; }
+for bin in "$@"; do
+  comment=$(readelf -p .comment "$bin")
+  if grep -qi mold <<<"$comment"; then
+    echo "::error title=A smoke binary was linked with mold::$bin -- a step with mold linked it before its build step, which sets SCOOT_CI_LINKER=ld, saw it stale"
+    echo "$comment"
+    exit 1
+  fi
+  echo "ok: $bin was not linked with mold"
+done

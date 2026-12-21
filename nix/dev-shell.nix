@@ -83,7 +83,14 @@ rec {
       exec "$@"
   '';
 
-  extras = smokeTools ++ lib.optional isLinux softEgl;
+  # mold, for CI's debug and test links (scripts/ci-linker). Nothing uses it
+  # unless that script is named as the linker: `cc` still links with GNU ld.
+  extras =
+    smokeTools
+    ++ lib.optionals isLinux [
+      softEgl
+      pkgs.mold
+    ];
 
   # Link time: a few -sys crates link with a bare -lfoo.
   libraryPath = lib.makeLibraryPath compositorDeps;
