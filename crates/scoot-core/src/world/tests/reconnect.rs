@@ -430,6 +430,84 @@ fn a_closed_window_drops_out() {
     );
 }
 
+/// The removed output was on its trailing empty workspace, and one of its
+/// workspaces emptied before the replug: the restored active index clamps
+/// onto the shorter list's trailing empty, not past its end (which
+/// `normalize` would turn into the first workspace).
+#[test]
+fn restoring_clamps_a_trailing_active_index_onto_the_shorter_list() {
+    let mut world = world();
+    add_output(&mut world, 2, SECOND);
+    open(&mut world, 1);
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    open_on(&mut world, 10, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    open_on(&mut world, 11, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    world.handle_action(Action::FocusOutput(OutputId(1)));
+    let evicted = evict_second(&mut world);
+    assert_eq!(
+        evicted.snapshot.active, 2,
+        "output 2 sat on its trailing empty"
+    );
+    close(&mut world, 11);
+
+    add_output(&mut world, 3, SECOND);
+    world.restore_output(OutputId(3), evicted);
+    assert_eq!(placement(&world, 10).output, OutputId(3));
+    assert_eq!(
+        world.workspaces(OutputId(3)),
+        Some(Workspaces {
+            count: 2,
+            active: 1
+        })
+    );
+}
+
+/// A trailing sitter goes back to its trailing empty workspace even when the
+/// adopted workspace it shows keeps a window the user opened there: the
+/// window stays, the view returns.
+#[test]
+fn restoring_returns_a_trailing_sitter_past_a_window_opened_on_the_block() {
+    let mut world = world();
+    open(&mut world, 1);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    add_output(&mut world, 2, SECOND);
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    open_on(&mut world, 10, 2, true);
+    let evicted = evict_second(&mut world);
+    assert_eq!(evicted.adopter_active, Some(AdopterView::Trailing));
+    // Opened on the adopted workspace the adopter now shows.
+    open(&mut world, 20);
+
+    add_output(&mut world, 3, SECOND);
+    world.restore_output(OutputId(3), evicted);
+    assert_eq!(placement(&world, 10).output, OutputId(3));
+    assert_eq!(placement(&world, 20).output, OutputId(1));
+    assert_eq!(
+        world.workspaces(OutputId(1)),
+        Some(Workspaces {
+            count: 3,
+            active: 2
+        }),
+        "the adopter is back on its trailing empty workspace"
+    );
+}
+
+/// What a shell republishing workspace names compares: the revision moves
+/// when an unplug tags workspaces, and again when the replug clears the tags.
+#[test]
+fn the_origin_revision_moves_on_every_tag_and_every_clear() {
+    let mut world = two_workspace_world();
+    let start = world.origin_revision();
+    let evicted = evict_second(&mut world);
+    let tagged = world.origin_revision();
+    assert_ne!(tagged, start);
+    add_output(&mut world, 3, SECOND);
+    world.restore_output(OutputId(3), evicted);
+    assert_ne!(world.origin_revision(), tagged);
+}
+
 #[test]
 fn restoring_an_empty_snapshot_or_onto_an_unknown_output_changes_nothing() {
     let mut world = two_workspace_world();

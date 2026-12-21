@@ -90,9 +90,16 @@ fn leaving_restores_the_whole_arrangement_exactly() {
 
 #[test]
 fn the_window_s_own_request_enters_and_leaves_the_same_way() {
+    // Column 2 focused at the view's right edge, column 3 off screen:
+    // entering scrolls the view to column 2, so a repeated request must not
+    // overwrite the scroll that leaving restores.
     let mut world = world();
-    open(&mut world, 1);
-    open(&mut world, 2);
+    for id in 1..=3 {
+        open(&mut world, id);
+    }
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    assert!(!placement(&world, 3).visible);
     let before = world.arrange();
     request(&mut world, 2, true);
     assert_covers(&world, 2);

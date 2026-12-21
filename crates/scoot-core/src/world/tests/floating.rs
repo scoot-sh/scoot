@@ -83,6 +83,15 @@ fn a_window_floating_as_it_maps_leaves_the_strip_exactly_as_it_was() {
         assert_eq!(focused(&world), focused_before);
         assert_eq!(strip(&world), before);
     }
+    // The focused column at the view's right edge with more to its right:
+    // the new column scrolls the strip, and floating it scrolls it back.
+    let mut world = strip_of(5, 1);
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    let before = strip(&world);
+    open(&mut world, 9);
+    assert_ne!(strip(&world), before, "the column went in first");
+    float_on_map(&mut world, 9);
+    assert_eq!(strip(&world), before, "the strip stayed scrolled");
 }
 
 #[test]
@@ -140,6 +149,18 @@ fn an_initial_size_places_it_before_it_draws_and_is_asked_for() {
         size: Some(Size::new(0, -5)),
     });
     assert_eq!(placement(&world, 9).requested, None);
+    // Zero on one axis only is as unusable: the window would be asked to be
+    // one pixel wide or tall.
+    for size in [Size::new(600, 0), Size::new(0, 400)] {
+        let mut world = strip_of(1, 1);
+        open(&mut world, 9);
+        world.handle_event(Event::FloatingRequested {
+            id: WindowId(9),
+            floating: true,
+            size: Some(size),
+        });
+        assert_eq!(placement(&world, 9).requested, None, "{size:?}");
+    }
 }
 
 #[test]
@@ -423,6 +444,16 @@ fn the_asked_for_state_or_an_unknown_id_changes_nothing() {
     });
     assert_eq!(world.arrange(), before);
     assert!(!world.is_floating(WindowId(404)));
+    // A repeat on a floating fullscreen window keeps it fullscreen.
+    world.handle_action(Action::ToggleFullscreen);
+    assert!(world.is_fullscreen(WindowId(9)));
+    let before = world.arrange();
+    world.handle_action(Action::SetFloating {
+        id: WindowId(9),
+        floating: true,
+    });
+    assert!(world.is_fullscreen(WindowId(9)));
+    assert_eq!(world.arrange(), before);
 }
 
 #[test]
