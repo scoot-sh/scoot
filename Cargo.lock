@@ -1047,6 +1047,7 @@ dependencies = [
 name = "scoot-rt"
 version = "0.8.1"
 dependencies = [
+ "libc",
  "rustix 1.1.6",
  "tempfile",
 ]
@@ -1195,7 +1196,9 @@ dependencies = [
  "scoot-version",
  "scootbg-mem",
  "scootui",
+ "serde",
  "serde_json",
+ "toml",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",

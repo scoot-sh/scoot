@@ -139,8 +139,8 @@ pub struct State {
     pub input: crate::pointer::Pointer,
     /// The commands bindings launched, and reaped.
     pub spawner: crate::spawn::Spawner,
-    /// Rate-limits what a failing binding says.
-    pub warned: super::input::Throttle,
+    /// Rate-limits what a failure says, one budget per kind (`warned`).
+    pub warned: super::warned::Warned,
     /// What subscribers are owed (`events`).
     pub events: super::events::Events,
     /// The palette's cross-fade to a new look's, while one runs (see
@@ -236,7 +236,7 @@ impl Wayland {
             popup: super::popup::Popups::new(content_delay),
             input: crate::pointer::Pointer::default(),
             spawner: crate::spawn::Spawner::default(),
-            warned: super::input::Throttle::default(),
+            warned: super::warned::Warned::default(),
             events: super::events::Events::default(),
             fade: super::fade::Fading::default(),
         };

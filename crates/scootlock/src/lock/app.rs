@@ -27,6 +27,7 @@ use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_powe
 use super::a11y::{A11y, Drawn};
 use super::output::{FrameInputs, LockSurface, OWNER, Output, Size};
 use super::ready::{self, Verdict};
+use super::screen_reader::{self, Heard, Pressed, ScreenReader};
 use crate::auth::policy::{Policy, UiState};
 use crate::auth::worker::{Event, Gone, SubmitError, Worker};
 use crate::auth::{AttemptNotes, Authenticated};
@@ -155,6 +156,8 @@ pub struct App {
     /// The way to the session's screen reader, dialled once a lock
     /// surface has shown a frame ([`Self::frame_shown`]).
     pub a11y: A11y,
+    /// The screen reader Super+Alt+S starts, when one is installed.
+    pub screen_reader: ScreenReader,
 }
 
 /// How soon a fading message row draws its next frame.
@@ -428,14 +431,66 @@ impl App {
                 self.dirty_card();
             }
             KeyAction::Indicators => self.dirty_card(),
-            // The lock screen starts no screen reader: the session's own
-            // is the one to use, and it reads this screen
-            // (`super::a11y`).
-            KeyAction::Next
-            | KeyAction::Previous
-            | KeyAction::ScreenReader
-            | KeyAction::Ignored => {}
+            KeyAction::ScreenReader => self.screen_reader_key(),
+            KeyAction::Next | KeyAction::Previous | KeyAction::Ignored => {}
         }
+    }
+
+    /// Super+Alt+S: the screen reader on or off (`screen_reader.rs`).
+    /// A screen reader that already listens is told so; one that cannot
+    /// start is said on the message row, which a listening one hears.
+    fn screen_reader_key(&mut self) {
+        let listens = self.a11y.bridge.listening();
+        let warn =
+            |what: &str| scoot_rt::print::warn(format_args!("scootlock: screen reader: {what}"));
+        match self.screen_reader.press(Instant::now(), listens) {
+            Pressed::Starting => {}
+            Pressed::Queued => warn("starting once the last one has ended"),
+            Pressed::Stopped => warn("stopped"),
+            Pressed::AlreadyRunning => {
+                warn(
+                    "one is already running (something listens on the accessibility bus); starting none",
+                );
+                self.a11y.bridge.announce(
+                    super::a11y::FIELD,
+                    screen_reader::ALREADY_RUNNING,
+                    scoot_dbus::atspi::Politeness::Polite,
+                );
+            }
+            Pressed::CannotStart => self.cannot_start_reader(),
+        }
+    }
+
+    /// Descriptor `slot` of the screen reader's was ready.
+    pub fn screen_reader_ready(&mut self, slot: usize) {
+        if self.screen_reader.ready(slot, Instant::now()) == Heard::CannotStart {
+            self.cannot_start_reader();
+        }
+    }
+
+    /// The reader could not start: said on the message row, unless the row
+    /// carries a check's or a lockout's own words now, which stay; then it
+    /// is only told to the bus.
+    fn cannot_start_reader(&mut self) {
+        scoot_rt::print::warn(format_args!(
+            "scootlock: screen reader: {}",
+            screen_reader::CANNOT_START
+        ));
+        let busy = self.worker.in_flight()
+            || matches!(
+                self.policy.ui_state(Instant::now(), self.entry.is_empty()),
+                UiState::Lockout { .. } | UiState::Checking { .. }
+            );
+        if busy {
+            self.a11y.bridge.announce(
+                super::a11y::STATUS,
+                screen_reader::CANNOT_START,
+                scoot_dbus::atspi::Politeness::Polite,
+            );
+            return;
+        }
+        self.ui.message = Some(screen_reader::CANNOT_START.to_owned());
+        self.dirty_card();
     }
 
     /// Enter: hand the field to the worker, if the policy allows a check

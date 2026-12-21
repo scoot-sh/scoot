@@ -72,6 +72,31 @@ side so a run costs the longest job, not the sum:
   rebuild of its crate, and one runner doing both crates' sets took 11-15
   min. Only the `scootbar` leg saves. On main it first compiles the
   `scootui` leg's sets with `--no-run`, so the saved line holds them too.
+- The feature matrices have no set to spare where it counts (checked
+  2026-12-21). A set earns its run when it compiles cfg-gated code no
+  other set compiles, or gives a statement-level cfg (a match arm, a
+  field, a `cfg!`) a value no other set gives it. The check read every
+  `cfg`, `cfg_attr` and `cfg!` in the crates each set builds, under the
+  features `cargo tree` resolves for it, with `test` both off (the lib
+  the integration tests link) and on:
+
+  | matrix | sets | the same code as another set |
+  |---|---|---|
+  | `scripts/clippy-features` (scootbar, scootui, scoot-rt) | 56 | none: 56 different cfg outcomes |
+  | scoot's clippy sets and minimal nextest (`linux`, `linux-minimal`) | 4 | none |
+  | scootbar's test sets | 22 | none |
+  | scootui's test sets | 16 | 6 |
+
+  The six scootui test sets (about 2 runner-minutes) are `locked-secret`,
+  compiled whole by `auth-screen`; no default features and `control`,
+  by `frost`; and `keyboard`, `wayland` and `test-support`, by
+  `keyboard,test-support`. A failing test and a `compile_error!` planted
+  behind each one's cfg were caught by the set that covers it. They still
+  run: code later gated on, say, `all(feature = "locked-secret",
+  not(feature = "auth-screen"))` would have no other run, and a check
+  that keeps the skipped sets honest costs more to maintain than the
+  minutes it saves. One cargo invocation can't cover several sets: it
+  builds each package once, with the union of the features asked for.
 - `scootbar-integration` and `scootbg-integration` run every
   integration test file of their crates (`--test '*'`, scootui's too, with
   every feature a test file gates on; `icon-image` has its own `icons` run) with the `*_REQUIRE_SCOOT` and
@@ -245,8 +270,8 @@ The one-process `cargo test` pass
 (`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs in
 the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch.
 PRs skip it, because it was several minutes of each Linux job on the PR
-critical path. Every job takes it through the script but `linux`, whose
-step carries the same gate. In the queue it runs only in the jobs the `changes` job
+critical path. Every job takes it through the script, `linux` too, whose
+step also carries the gate. In the queue it runs only in the jobs the `changes` job
 marked changed, so a docs-only group runs no cargo test, and a test that
 only breaks when it shares a process blocks the merge instead of turning
 main red.
@@ -270,6 +295,16 @@ instead of 23. A `scootbar` change also runs the compositor jobs (the
 classify job sets `scoot` for it), so it costs the same. A group that
 touches only an isolated client, such as `scootlaunch` or `scootnotify`,
 grows by that job's one-process step, about 2-3 min.
+
+Tests run two per vCPU: ci.yml's `NEXTEST_TEST_THREADS` is 8, twice a
+runner's 4 vCPUs, and `scripts/ci-cargo-test` hands it to the one-process
+pass as `RUST_TEST_THREADS`. The suites mostly wait (on compositors,
+sockets and timers): on the dev VM (6 cores), one test per core kept the
+CPUs 30-65% busy, and two per core cut the wall time 36% for the
+compositor's suites, 36% for scootgreet's and 21% for scootbar's, with
+every test passing. nextest's profile has no `retries`, so a test that
+fails under the extra contention stays red. Deleting the variable goes
+back to one test per CPU.
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
 the nightly has its own group so it cannot displace a push run. Caches save

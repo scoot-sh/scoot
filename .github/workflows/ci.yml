@@ -106,6 +106,13 @@ env:
   # into new builds.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_INCREMENTAL: "0"
+  # How many tests run at once: twice the runners' 4 vCPUs. The suites
+  # spend most of their time waiting on compositors, sockets and timers,
+  # not computing (on the dev VM, one test per core kept the CPUs 30-57%
+  # busy; two per core cut the wall time 21-36%). nextest reads it, and
+  # scripts/ci-cargo-test passes it on to the one-process pass as
+  # RUST_TEST_THREADS. Delete this line to go back to one test per CPU.
+  NEXTEST_TEST_THREADS: "8"
 
 # Superseded PR runs are cancelled: pushing twice to a branch in a minute
 # should not leave two full Smithay builds competing for a runner. Keyed by
@@ -562,7 +569,7 @@ jobs:
                 site/cli-help/scootlaunch.txt | site/config-keys/launch.toml.txt)
                   scootlaunch=true
                   docs_site=true ;;
-                site/cli-help/scootlock.txt)
+                site/cli-help/scootlock.txt | site/config-keys/lock.toml.txt)
                   scootlock=true
                   docs_site=true ;;
                 site/cli-help/scootgreet.txt)
@@ -1830,13 +1837,16 @@ jobs:
       - name: The VM
         run: nix build -L --out-link result-scootlock-vm .#legacyPackages.x86_64-linux.scootlock-vm
 
-      # Orca's debug log from the lock, for a reviewer to read.
+      # Orca's debug logs from the locks (the session's Orca, and the one
+      # Super+Alt+S started from the lock screen), for a reviewer to read.
       - name: Keep Orca's log
         if: success()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: scootlock-vm-orca-log
-          path: result-scootlock-vm/orca-debug.log
+          path: |
+            result-scootlock-vm/orca-debug.log
+            result-scootlock-vm/orca-lock.log
           include-hidden-files: true
           if-no-files-found: error
 
@@ -2098,7 +2108,7 @@ jobs:
           export SCOOT_REQUIRE_XWAYLAND=1
           export SCOOT_GOLDEN_REQUIRE_BAR=1
           # Same scope as the nextest step above, for the same reason.
-          cargo test -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl
+          scripts/ci-cargo-test -p scoot -p scoot-core -p scoot-ipc -p scoot-version -p scootctl
 
       - name: X display state after a failed test step
         if: failure()

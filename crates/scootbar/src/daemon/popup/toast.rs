@@ -33,10 +33,12 @@ use super::super::surfaces::Objects;
 use super::{
     Flavor, Open, Origin, Popups, ToastSpec, anchor_span, corner_anchor, draw_open, resized,
 };
+use crate::daemon::warned::Failure;
 use crate::daemon::wayland::State;
 use crate::density::Scale;
 use crate::outputs::{Entry, OutputId};
 use crate::popup::Content;
+use crate::print::warn;
 use crate::render;
 
 /// How long a toast holds after the last request, before it slides back.
@@ -265,7 +267,13 @@ impl State {
             return;
         };
         let theme = self.content.style.theme;
-        if !draw_open(&mut open, &self.globals, qh, text, &theme) {
+        if let Err(why) = draw_open(&mut open, &self.globals, qh, text, &theme) {
+            if let Some(held) = self.warned.allow(Failure::Draw, Instant::now()) {
+                warn(format_args!(
+                    "scootbar: cannot draw the {} popup: {why}{held}",
+                    open.name
+                ));
+            }
             close(open);
             return;
         }

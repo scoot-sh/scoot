@@ -523,7 +523,7 @@ fn tiled_rects(world: &World) -> Vec<(WindowId, Rect)> {
 /// caller can tell that comparison ran rather than passing vacuously (it
 /// skips fullscreen, maximized and floating columns, and an empty strip has
 /// none to compare).
-fn assert_invariants(world: &World) -> usize {
+pub(super) fn assert_invariants(world: &World) -> usize {
     let mut placed = world.unplaced.clone();
     for output in &world.outputs {
         // Whatever a platform reported, an output's usable area is always a

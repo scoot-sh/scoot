@@ -19,4 +19,10 @@ if [ "${SCOOT_CI_ONE_PROCESS_TESTS-}" = false ]; then
   echo "skipped: cargo test $* (one-process pass; runs in the merge queue, on main, nightly and dispatch, not on pull requests)"
   exit 0
 fi
+# The same number of tests at once as nextest runs (NEXTEST_TEST_THREADS,
+# set in ci.yml's env), when that is a number and RUST_TEST_THREADS is not
+# set already.
+if [ -z "${RUST_TEST_THREADS-}" ] && [[ "${NEXTEST_TEST_THREADS-}" =~ ^[1-9][0-9]*$ ]]; then
+  export RUST_TEST_THREADS="$NEXTEST_TEST_THREADS"
+fi
 exec cargo test "$@"

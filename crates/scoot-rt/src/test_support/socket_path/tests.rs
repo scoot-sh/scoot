@@ -32,32 +32,46 @@ fn panic_message(path_len: usize) -> Option<String> {
 #[test]
 fn the_limit_is_the_longest_path_a_unix_socket_binds_at() {
     // The constant is a claim about the platform, so check it against a
-    // real bind: `sun_path` is 108 bytes and one of them is the NUL.
+    // real bind: one byte past it must not bind.
     let dir = short_dir();
     let at_limit: PathBuf = dir.path().join(name_for(dir.path(), SOCKET_PATH_MAX));
-    assert_eq!(at_limit.as_os_str().len(), 107);
-    UnixListener::bind(&at_limit).expect("a 107-byte path binds");
+    assert_eq!(at_limit.as_os_str().len(), SOCKET_PATH_MAX);
+    UnixListener::bind(&at_limit).expect("a path at the limit binds");
     let past: PathBuf = dir.path().join(name_for(dir.path(), SOCKET_PATH_MAX + 1));
     assert!(
         UnixListener::bind(&past).is_err(),
-        "a 108-byte path must not bind"
+        "a path one byte past the limit must not bind"
     );
 }
 
+/// What libc's `sockaddr_un` gives on the platforms scoot builds for: CI's
+/// limit stays Linux's 107.
 #[test]
-fn a_socket_path_of_exactly_107_bytes_is_handed_back() {
-    let dir = short_dir();
-    let name = name_for(dir.path(), 107);
-    let path = socket_path(dir.path(), &name);
-    assert_eq!(path, dir.path().join(&name));
-    assert_eq!(path.as_os_str().len(), 107);
+fn the_limit_is_sun_path_less_its_nul() {
+    #[cfg(target_os = "linux")]
+    assert_eq!(SOCKET_PATH_MAX, 107);
+    #[cfg(target_os = "macos")]
+    assert_eq!(SOCKET_PATH_MAX, 103);
 }
 
 #[test]
-fn a_socket_path_of_108_bytes_fails_at_once_naming_the_fix() {
-    let message = panic_message(108).expect("a 108-byte socket path panics");
-    assert!(message.contains("108 bytes"), "{message}");
-    assert!(message.contains("107"), "{message}");
+fn a_socket_path_at_the_limit_is_handed_back() {
+    let dir = short_dir();
+    let name = name_for(dir.path(), SOCKET_PATH_MAX);
+    let path = socket_path(dir.path(), &name);
+    assert_eq!(path, dir.path().join(&name));
+    assert_eq!(path.as_os_str().len(), SOCKET_PATH_MAX);
+}
+
+#[test]
+fn a_socket_path_one_past_the_limit_fails_at_once_naming_the_fix() {
+    let past = SOCKET_PATH_MAX + 1;
+    let message = panic_message(past).expect("a socket path past the limit panics");
+    assert!(message.contains(&format!("{past} bytes")), "{message}");
+    assert!(
+        message.contains(&format!("at most {SOCKET_PATH_MAX}")),
+        "{message}"
+    );
     assert!(message.contains("TMPDIR"), "{message}");
     assert!(message.contains("test name"), "{message}");
 }
@@ -65,9 +79,9 @@ fn a_socket_path_of_108_bytes_fails_at_once_naming_the_fix() {
 #[test]
 fn the_failure_names_the_overlong_path() {
     let dir = short_dir();
-    let name = name_for(dir.path(), 120);
+    let name = name_for(dir.path(), SOCKET_PATH_MAX + 13);
     let caught = std::panic::catch_unwind(|| socket_path(dir.path(), &name))
-        .expect_err("a 120-byte socket path panics");
+        .expect_err("a socket path well past the limit panics");
     let message = caught.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(message.contains(&name), "{message}");
 }

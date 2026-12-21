@@ -244,12 +244,32 @@ fn killed_mid_conversation_no_session_starts_and_the_next_login_works() {
     // the prompt still unread there, its socket closes with data pending,
     // so greetd's read fails with a reset instead of an EOF, and greetd
     // 0.10.3 cancels on a failed read (as the fake does): another case.
+    // Read on a thread, so a changed wording fails in 30 s instead of
+    // blocking the run; the reader comes back so the pipe stays open (a
+    // closed one would fail the greeter's next write to stderr).
     let mut said = std::io::BufReader::new(child.stderr.take().expect("stderr"));
-    let mut lines = String::new();
-    while !lines.contains("secret prompt: Password:") {
-        let read = std::io::BufRead::read_line(&mut said, &mut lines).expect("reads stderr");
-        assert!(read > 0, "the greeter ended before the prompt: {lines}");
-    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut lines = String::new();
+        let prompted = loop {
+            if lines.contains("secret prompt: Password:") {
+                break true;
+            }
+            match std::io::BufRead::read_line(&mut said, &mut lines) {
+                Ok(0) | Err(_) => break false,
+                Ok(_) => {}
+            }
+        };
+        let _ = tx.send((prompted, lines, said));
+    });
+    let _said = match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+        Ok((true, _, said)) => said,
+        Ok((false, lines, _)) => panic!("the greeter ended before the prompt: {lines}"),
+        Err(_) => panic!(
+            "the greeter never logged \"secret prompt: Password:\" in 30 s: \
+             has its wording changed?"
+        ),
+    };
     child.kill().expect("SIGKILL");
     let status = child.wait().expect("reaped");
     assert_eq!(status.code(), None, "killed by a signal");
@@ -384,6 +404,51 @@ fn a_stale_session_from_a_dead_greeter_is_cancelled_first() {
 
     let output = login(&greetd, data.path(), "alice", b"pw\n");
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+}
+
+/// greetd cancels a session whose reply it could not write (its client
+/// handler's `write_to` error, `server.rs:92` and `:288-289`), so the
+/// fake does too: a greeter gone before the reply leaves nothing
+/// configured.
+#[test]
+fn a_greeter_gone_before_the_reply_leaves_no_session() {
+    let greetd = FakeGreetd::start(&[(
+        "alice",
+        vec![
+            Pam::Pause(Duration::from_millis(300)),
+            Pam::Secret("Password: ", "pw"),
+        ],
+    )]);
+    let mut raw = std::os::unix::net::UnixStream::connect(greetd.path()).expect("connects");
+    write_frame(
+        &mut raw,
+        &serde_json::json!({"type": "create_session", "username": "alice"}),
+    )
+    .expect("sends");
+    greetd.wait_for("create_session", |g| g.creates() == 1);
+    drop(raw);
+    greetd.wait_for("the session cancelled", |g| !g.configuring());
+}
+
+/// greetd's codec reads EOF inside a frame's 4-byte header as EOF
+/// (`greetd_ipc/src/codec/tokio.rs:44-49`), so it returns without
+/// cancelling, as at EOF between frames: the session stays configured.
+#[test]
+fn a_greeter_gone_mid_header_keeps_the_session_as_greetd_does() {
+    let greetd = FakeGreetd::start(&[("alice", vec![Pam::Secret("Password: ", "pw")])]);
+    let mut raw = std::os::unix::net::UnixStream::connect(greetd.path()).expect("connects");
+    write_frame(
+        &mut raw,
+        &serde_json::json!({"type": "create_session", "username": "alice"}),
+    )
+    .expect("sends");
+    read_frame(&mut raw).expect("reads");
+    std::io::Write::write_all(&mut raw, &[1, 0]).expect("half a header");
+    drop(raw);
+    // Nothing should happen, so this waits a fixed while: a cancel would
+    // come within milliseconds of the EOF.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(greetd.configuring(), "greetd keeps the session at EOF");
 }
 
 #[test]

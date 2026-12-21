@@ -169,10 +169,11 @@ impl World {
     /// panel exactly as it was.
     ///
     /// Answers what it did with them: the adopter, if any, the workspace
-    /// index in it the adopted block starts at -- what
-    /// [`World::restore_output`](super::World::restore_output) verifies each
-    /// window against before moving it back -- the opaque origin the adopted
-    /// workspaces were tagged with, and where the adopter was looking before.
+    /// index in it the adopted block starts at (a report for the shell's
+    /// events: [`World::restore_output`](super::World::restore_output) finds
+    /// the block by the tags `adopt` put on it, not by this index), the
+    /// opaque origin the adoption minted, and where the adopter was looking
+    /// before.
     pub(super) fn remove_output(&mut self, id: OutputId) -> Removal {
         let Some(o) = self.output_index(id) else {
             return Removal {
@@ -239,7 +240,7 @@ impl World {
                 // normalize will drop: every inactive empty one. The
                 // adopted workspaces are never empty, and the switch moves
                 // the active workspace into the block, so these are exactly
-                // the positions the block and the previous view shift by.
+                // the positions the block shifts by.
                 let dropped_before = |workspaces: &[Workspace], end: usize| {
                     workspaces[..end.min(workspaces.len())]
                         .iter()
@@ -253,12 +254,13 @@ impl World {
                 // held the focused window and keeps focus on it. Otherwise
                 // nothing on the adopter changes.
                 if focused_here && nonempty_total > 0 {
-                    // The previous view, for the restore to return to --
-                    // recorded against the post-switch list, which is when
-                    // the restore reads it. A trailing sitter goes back to
-                    // the trailing empty; an emptied workspace the switch
-                    // drops has no view to return to; anything else is that
-                    // many workspaces before the block.
+                    // The previous view, for the restore to return to. A
+                    // trailing sitter goes back to the trailing empty; an
+                    // emptied workspace the switch drops has no view to
+                    // return to; anything else is marked, for the restore to
+                    // find again however the list has been renumbered by
+                    // then (keeping a mark an earlier switch away from it
+                    // left, which that record still names).
                     let trailing = output.workspaces.len() - 1;
                     let view = before_switch
                         + if before_switch == adopted_at {
@@ -268,11 +270,12 @@ impl World {
                         };
                     if view == trailing {
                         adopter_active = Some(AdopterView::Trailing);
-                    } else if !output.workspaces[view].is_empty() {
-                        let view_here = view - dropped_before(&output.workspaces, view);
-                        adopted_here = adopted_at - dropped_before(&output.workspaces, adopted_at);
-                        adopter_active = Some(AdopterView::BeforeBlock(adopted_here - view_here));
                     } else {
+                        if let Some(origin) = origin.filter(|_| !output.workspaces[view].is_empty())
+                        {
+                            let mark = *output.workspaces[view].view_mark.get_or_insert(origin);
+                            adopter_active = Some(AdopterView::Marked(mark));
+                        }
                         adopted_here = adopted_at - dropped_before(&output.workspaces, adopted_at);
                     }
                     match focused_wid

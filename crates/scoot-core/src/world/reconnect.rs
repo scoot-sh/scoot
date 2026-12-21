@@ -11,16 +11,19 @@
 //! The shell (which owns connector identity -- a Wayland concept this core
 //! must not know) records the [`EvictedOutput`] [`World::evict_output`]
 //! answers keyed by that identity, and hands it back when an output with a
-//! matching identity is added. The core's half is purely positional: a window
-//! counts as unmoved when it is still at exactly the adopted path the
-//! snapshot recorded, and anything else -- a hand move, a close, or an
-//! unrelated structural change on the adopting output that shifted it --
-//! keeps it where it is. That bias is deliberate: failing to restore a window
-//! leaves it one move away, while yanking a window the user arranged would
-//! undo their work.
+//! matching identity is added. The core's half goes by workspace identity,
+//! not position: `adopt` tags each adopted workspace with the record it
+//! belongs to and its place in that record
+//! ([`Adoption`](super::tree::Adoption)), so another monitor's block going
+//! home first, or a workspace emptying out in front, renumbers the adopter's
+//! list without losing anything. A window counts as unmoved while it is on
+//! the workspace the adoption put it on, in the same layer, and anything else
+//! -- a hand move, a close -- keeps it where it is. That bias is deliberate:
+//! failing to restore a window leaves it one move away, while yanking a
+//! window the user arranged would undo their work.
 
 use super::World;
-use super::tree::{Column, Slot, Workspace};
+use super::tree::{Adoption, Column, Slot, Workspace};
 use crate::types::{OutputId, WindowId};
 
 /// One column as it was when its output went away: its windows in order, the
@@ -60,13 +63,16 @@ pub struct OutputSnapshot {
 pub struct EvictedOutput {
     pub snapshot: OutputSnapshot,
     pub adopted_by: Option<OutputId>,
-    /// The workspace index in the adopter the adopted block starts at. `0`
-    /// with no adopter (the windows wait in `unplaced` instead). Recorded
-    /// after the removal's focus switch and its normalize, which is the list
-    /// the restore verifies each window against.
+    /// The workspace index in the adopter the adopted block started at, in
+    /// the list as the removal left it (after its focus switch and its
+    /// normalize). `0` with no adopter (the windows wait in `unplaced`
+    /// instead). A report for the shell's events, not where the block is
+    /// later: the restore finds the block by its tags.
     pub adopted_at: usize,
-    /// The opaque id the adopted workspaces were tagged with, for the shell
-    /// to map back to a connector name. `None` when nothing was adopted.
+    /// The opaque id this adoption minted: the origin the adopted workspaces
+    /// were tagged with, for the shell to map back to a connector name, and
+    /// the id their [`Adoption`](super::tree::Adoption) tags carry. `None`
+    /// when nothing was adopted.
     pub origin: Option<u64>,
     /// Where the adopter was looking before the adoption, for the restore to
     /// return to. `None` when the removal switched nothing (focus was
@@ -76,19 +82,17 @@ pub struct EvictedOutput {
     pub adopter_active: Option<AdopterView>,
 }
 
-/// Where the adopter was looking before an adoption, measured against the
-/// post-switch list -- the same coordinate frame as
-/// [`EvictedOutput::adopted_at`].
+/// Where the adopter was looking before an adoption.
 ///
-/// Relative to the adopted block rather than a raw index, deliberately: the
-/// block is what the restore verifies positions against, so a view expressed
-/// against it refuses itself (rather than landing somewhere unasked) when an
-/// intervening change moved the block over it.
+/// A mark on the workspace itself rather than an index, deliberately:
+/// another monitor's block going home, or a workspace emptying out, renumbers
+/// the adopter's list before this record's restore runs, and an index would
+/// then land on a workspace the user was not looking at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdopterView {
-    /// That many workspaces before the adopted block: the restore activates
-    /// `adopted_at - n`, and only when that still lands before the block.
-    BeforeBlock(usize),
+    /// The workspace carrying this mark: the restore activates it while it
+    /// is still on the adopter, and leaves the view alone once it is gone.
+    Marked(u64),
     /// The trailing empty workspace: the restore activates whatever the
     /// trailing empty workspace is then.
     Trailing,
@@ -104,9 +108,9 @@ pub(super) struct Removal {
     pub(super) adopter_active: Option<AdopterView>,
 }
 
-/// One window still where the adoption put it, on its way back: its snapshot
-/// workspace, and its position on the adopter *now* for the take (a column
-/// and an index down it, or a floating-stack index).
+/// One window still where the adoption put it, on its way back: its position
+/// on the adopter *now* for the take (a workspace, then a column and an index
+/// down it, or a floating-stack index).
 struct Carry {
     wid: WindowId,
     ws: usize,
@@ -165,14 +169,15 @@ impl World {
     ///
     /// Each snapshot window is restored only when it is still on its adopted
     /// workspace, in the same layer (tiled or floating) the adoption put it
-    /// in -- or still waiting in `unplaced` when nothing adopted it. A window
-    /// the user moved elsewhere by hand (another output, another workspace),
-    /// a window they floated or un-floated, a closed window, and a window an
-    /// unrelated change shifted onto a different workspace index all stay
-    /// where they are; a workspace left with nothing kept is dropped, and an
-    /// empty snapshot restores nothing at all. The restored workspaces keep
-    /// their column order, presets and floating order; the output's active
-    /// index is the snapshot's, clamped.
+    /// in -- or still waiting in `unplaced` when nothing adopted it. The
+    /// adopted workspace is found by the tag the adoption gave it, wherever
+    /// the adopter's list has moved it since. A window the user moved
+    /// elsewhere by hand (another output, another workspace), a window they
+    /// floated or un-floated, and a closed window all stay where they are; a
+    /// workspace left with nothing kept is dropped, and an empty snapshot
+    /// restores nothing at all. The restored workspaces keep their column
+    /// order, presets and floating order; the output's active index is the
+    /// snapshot's, clamped.
     ///
     /// Focus follows a carried window home: when the focused window is among
     /// the windows moved back, it stays focused on the returned monitor.
@@ -181,17 +186,17 @@ impl World {
     /// the panel exactly as it was.
     ///
     /// The adopter goes back to its pre-adopt view
-    /// ([`EvictedOutput::adopter_active`], verified against the block rather
-    /// than trusted blindly) only while it is still showing the adopted block,
-    /// and only when the focused window went home with it or the workspace it
-    /// shows is left empty. Otherwise its view stays where it is: a window the
+    /// ([`EvictedOutput::adopter_active`], found by its mark, and skipped
+    /// when that workspace is gone) only while it is still showing the
+    /// adopted block, and only when the focused window went home with it or
+    /// the workspace it shows is left empty. Otherwise its view stays where it is: a window the
     /// user opened on an adopted workspace and works in keeps the screen and
     /// the focus. When the user has since switched the adopter elsewhere, its
     /// active workspace is left alone too.
     ///
-    /// The adoption's origin tag comes off the adopter's remaining workspaces
-    /// either way: a restore ends the association, so a workspace the user
-    /// kept there stops claiming a monitor that is back.
+    /// The adoption's tags come off the adopter's remaining workspaces either
+    /// way: a restore ends the association, so a workspace the user kept
+    /// there stops claiming a monitor that is back.
     ///
     /// Unknown outputs (new or adopter) are ignored, as is restoring onto
     /// the adopter itself: there is nothing to pull back to itself.
@@ -206,10 +211,12 @@ impl World {
     }
 
     fn restore(&mut self, id: OutputId, evicted: EvictedOutput) -> usize {
+        // `adopted_at` is the record's report of where the block was, not
+        // where it is: the block is found by its tags below.
         let EvictedOutput {
             snapshot,
             adopted_by,
-            adopted_at,
+            adopted_at: _,
             origin,
             adopter_active,
         } = evicted;
@@ -223,26 +230,36 @@ impl World {
             return 0;
         }
         let a = adopted_by.and_then(|by| self.output_index(by));
-        // A restore against a live adopter ends the association, whatever
-        // moves: the adopter's leftovers stop naming the returned monitor.
-        if let (Some(ax), Some(origin)) = (a, origin) {
-            self.outputs[ax].clear_origin(origin);
-            self.cleared_origin();
-        }
+        // Where each snapshot workspace is on the adopter now, found by the
+        // tag the adoption gave it rather than by position: restoring
+        // another monitor's block, or a workspace in front emptying out,
+        // renumbers the adopter's list since the record was made. `None`
+        // for one that emptied out and was dropped, and for every one with
+        // no live adopter.
+        let block: Vec<Option<usize>> = (0..snapshot.workspaces.len())
+            .map(|index| {
+                let (ax, origin) = a.zip(origin)?;
+                self.outputs[ax].adopted_workspace(Adoption { origin, index })
+            })
+            .collect();
         // Decided before the takes, which empty the block and let normalize
         // move the active workspace: focus follows a carried window home,
         // and the adopter can return to its pre-adopt view only while it is
         // still showing the adopted block.
         let focused = self.focused_window();
         let shows_block = a.is_some_and(|ax| {
-            adopter_active.is_some()
-                && (adopted_at..adopted_at.saturating_add(snapshot.workspaces.len()))
-                    .contains(&self.outputs[ax].active)
+            adopter_active.is_some() && block.contains(&Some(self.outputs[ax].active))
         });
+        // A restore against a live adopter ends the association, whatever
+        // moves: the adopter's leftovers stop naming the returned monitor.
+        if let (Some(ax), Some(origin)) = (a, origin) {
+            self.outputs[ax].clear_origin(origin);
+            self.cleared_origin();
+        }
 
         // Phase 1, read-only: which snapshot windows are still on their adopted
-        // workspace. Nothing here mutates, so every position it verifies still
-        // holds in phase 2.
+        // workspace (`block`, above). Nothing here mutates, so every position
+        // it reads still holds in phase 2.
         //
         // Workspace-level, not exact paths: taking a hand-moved window out of its
         // column shifts its old neighbours, and an exact check would strand them
@@ -251,8 +268,7 @@ impl World {
         // hand keeps that state). Anything else stays where it is.
         let mut carries: Vec<Carry> = Vec::new();
         let mut rebuilt: Vec<Rebuilt> = Vec::with_capacity(snapshot.workspaces.len());
-        for ws in snapshot.workspaces.iter() {
-            let adopted_here = adopted_at + rebuilt.len();
+        for (ws, adopted_here) in snapshot.workspaces.iter().zip(block.iter().copied()) {
             let mut columns = Vec::with_capacity(ws.columns.len());
             for col in ws.columns.iter() {
                 let mut kept = Vec::with_capacity(col.windows.len());
@@ -264,12 +280,12 @@ impl World {
                     // by id), so it carries a dummy.
                     match (a, self.locate(*wid)) {
                         (Some(ax), Some(loc))
-                            if loc.output == ax && loc.workspace == adopted_here =>
+                            if loc.output == ax && Some(loc.workspace) == adopted_here =>
                         {
                             if let Slot::Tiled { column, index } = loc.slot {
                                 carries.push(Carry {
                                     wid: *wid,
-                                    ws: rebuilt.len(),
+                                    ws: loc.workspace,
                                     column: Some(column),
                                     index,
                                 });
@@ -279,7 +295,7 @@ impl World {
                         (None, _) if self.unplaced.contains(wid) => {
                             carries.push(Carry {
                                 wid: *wid,
-                                ws: rebuilt.len(),
+                                ws: 0,
                                 column: Some(0),
                                 index: 0,
                             });
@@ -300,11 +316,13 @@ impl World {
             let mut floating = Vec::with_capacity(ws.floating.len());
             for wid in ws.floating.iter() {
                 match (a, self.locate(*wid)) {
-                    (Some(ax), Some(loc)) if loc.output == ax && loc.workspace == adopted_here => {
+                    (Some(ax), Some(loc))
+                        if loc.output == ax && Some(loc.workspace) == adopted_here =>
+                    {
                         if let Slot::Floating { index } = loc.slot {
                             carries.push(Carry {
                                 wid: *wid,
-                                ws: rebuilt.len(),
+                                ws: loc.workspace,
                                 column: None,
                                 index,
                             });
@@ -314,7 +332,7 @@ impl World {
                     (None, _) if self.unplaced.contains(wid) => {
                         carries.push(Carry {
                             wid: *wid,
-                            ws: rebuilt.len(),
+                            ws: 0,
                             column: None,
                             index: 0,
                         });
@@ -351,7 +369,7 @@ impl World {
                 .collect();
             takes.sort_by(|x, y| y.cmp(x));
             for (ws, column, index) in takes {
-                let sws = &mut self.outputs[ax].workspaces[adopted_at + ws];
+                let sws = &mut self.outputs[ax].workspaces[ws];
                 match column {
                     Some(c) => {
                         sws.take(c, index);
@@ -438,8 +456,11 @@ impl World {
                 view_x: 0,
                 floating: ws.floating,
                 floating_focused,
-                // Home again: a restored workspace names no monitor.
+                // Home again: a restored workspace names no monitor, and
+                // belongs to no record.
                 origin: None,
+                adoption: None,
+                view_mark: None,
             });
         }
         // Structural, not defensive: `carries` is non-empty (returned above
@@ -455,24 +476,23 @@ impl World {
         if let Some(ax) = a {
             self.outputs[ax].normalize();
             if return_adopter {
-                // Verified, not trusted: a before-block view only applies
-                // while it still lands before the block, so an intervening
-                // change that moved the block over it refuses itself rather
+                // Found, not computed: a marked view is the workspace the
+                // user was looking at wherever the list has moved it, and
+                // one that has gone (emptied out, or carried home with
+                // another monitor's block) leaves the view alone rather
                 // than switching somewhere unasked. A trailing sitter goes
                 // back to whatever the trailing empty workspace is now --
                 // reached only when focus went home or the view emptied.
                 let adopter = &mut self.outputs[ax];
                 let index = match adopter_active {
-                    Some(AdopterView::BeforeBlock(distance)) => adopted_at.checked_sub(distance),
+                    Some(AdopterView::Marked(mark)) => adopter
+                        .workspaces
+                        .iter()
+                        .position(|ws| ws.view_mark == Some(mark)),
                     Some(AdopterView::Trailing) => Some(adopter.workspaces.len() - 1),
                     None => None,
                 };
-                let verified = index.is_some_and(|index| {
-                    index < adopter.workspaces.len()
-                        && (matches!(adopter_active, Some(AdopterView::Trailing))
-                            || index < adopted_at)
-                });
-                if let (Some(index), true) = (index, verified) {
+                if let Some(index) = index {
                     adopter.active = index;
                     // The adopted workspace just left may have survived the
                     // normalize above only because it was active: leaving it

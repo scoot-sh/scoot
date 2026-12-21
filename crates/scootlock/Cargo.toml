@@ -40,9 +40,14 @@ scootbg-mem = { workspace = true, features = ["wipe"] }
 # screen. Pure Rust, no C library, no thread; the shipped binary carries
 # the server, the tests use its `testdaemon` stand-ins.
 scoot-dbus.workspace = true
-# Raw syscalls (poll, timerfd, eventfd), no `libc` crate: the same
-# `rustix` the Wayland crates pull in.
-rustix = { version = "1", default-features = false, features = ["std", "event", "fs", "process", "time"] }
+# `lock.toml` (`[screen-reader]`), read only by the screen reader's stage,
+# never the locker: the versions every app's config already pins.
+serde.workspace = true
+toml = "1"
+# Raw syscalls (poll, timerfd, eventfd, pidfds; `stdio` for the screen
+# reader's stage, which points its stdout at the log), no `libc` crate:
+# the same `rustix` the Wayland crates pull in.
+rustix = { version = "1", default-features = false, features = ["std", "event", "fs", "process", "stdio", "time"] }
 # The lock's Wayland objects: plain crates on the pure-Rust backend, as the
 # other apps bind them, so nothing links libwayland. `staging` carries
 # `ext-session-lock-v1`.
