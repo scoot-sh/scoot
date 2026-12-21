@@ -280,7 +280,7 @@ pkgs.testers.runNixOSTest {
             # both to end.
             as_alice("systemctl --user stop orca-reader listener")
             as_alice("mkdir -p /home/alice/.config/scoot")
-            as_alice("cp /etc/scoot-vm/lock-reader.toml ${lockToml}")
+            as_alice("install -m 0644 /etc/scoot-vm/lock-reader.toml ${lockToml}")
             lock("reader")
             assert not lock_screen_orca(), "a screen reader started before the key"
             as_alice(f"{scoot} msg key super+alt+s")
@@ -315,7 +315,8 @@ pkgs.testers.runNixOSTest {
             retry(lambda last_try: not lock_screen_orca(), timeout=timedelta(seconds=60))
 
         with subtest("key = false: Super+Alt+S starts nothing"):
-            as_alice("cp /etc/scoot-vm/lock-off.toml ${lockToml}")
+            # Store files are read-only, so copy without keeping the mode.
+            as_alice("install -m 0644 /etc/scoot-vm/lock-off.toml ${lockToml}")
             lock("off")
             as_alice(f"{scoot} msg key super+alt+s")
             machine.sleep(timedelta(seconds=5))
