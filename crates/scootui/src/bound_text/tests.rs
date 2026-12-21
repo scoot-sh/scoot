@@ -125,13 +125,14 @@ fn up_to_max_lines_lines_are_kept_and_a_dropped_one_is_marked() {
 
 #[test]
 fn a_huge_string_costs_only_its_head() {
-    // Ten times the bytes, about the same time: a pass over the whole
-    // input takes ten times as long, at any opt-level and on any machine,
-    // where a fixed limit holds only for the build and the runner it was
-    // tuned on. Each time is the fastest of five, and the floor absorbs
-    // the scheduler at the microseconds the head costs.
+    // Twenty times the bytes, about the same time: a pass over the whole
+    // input takes twenty times as long, where a fixed limit holds only for
+    // the build and the runner it was tuned on. Each time is the fastest of
+    // five, and the 0.2 ms floor absorbs the scheduler at the microseconds
+    // the head costs. A scan at 32 GB/s still takes 3 ms over 100 MB, over
+    // four times the limit; a faster scan than that would slip through.
     let big = "x".repeat(5_000_000);
-    let huge = "x".repeat(50_000_000);
+    let huge = "x".repeat(100_000_000);
     let fastest = |text: &str| {
         (0..5)
             .map(|_| {
@@ -144,8 +145,8 @@ fn a_huge_string_costs_only_its_head() {
     };
     let (for_big, for_huge) = (fastest(&big), fastest(&huge));
     assert!(
-        for_huge < for_big * 3 + std::time::Duration::from_millis(2),
-        "5 MB took {for_big:?}, 50 MB {for_huge:?}: the cost grows with the input"
+        for_huge < for_big * 3 + std::time::Duration::from_micros(200),
+        "5 MB took {for_big:?}, 100 MB {for_huge:?}: the cost grows with the input"
     );
     let out = bound_text(&huge, &GREETER_MESSAGE);
     assert!(out.len() <= 512);

@@ -3268,13 +3268,24 @@ jobs:
       # three integration steps took 145 s rather than 251 s. The other
       # jobs rebuild scootui more often than its speed pays back. The
       # opt-level only: debug-assertions and overflow-checks stay on.
+      # To build as this job does: `--config 'profile.dev.package.scootui.opt-level=2'`.
       - name: Build scootui at opt-level 2 here
         run: |
+          # The repo has no .cargo/config.toml; one appearing must not be
+          # overwritten without a look.
+          test ! -e .cargo/config.toml
           mkdir -p .cargo
           printf '[profile.dev.package.scootui]\nopt-level = 2\n' > .cargo/config.toml
-      - name: Build scoot and scootbar
+      - name: Build scoot and scootbar, and check scootui's opt-level took
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo build -p scoot -p scootbar
+        run: |
+          cargo build -p scoot -p scootbar --message-format json-render-diagnostics > "$RUNNER_TEMP/artifacts.json"
+          # cargo reports each unit's profile, fresh or built.
+          scootui=$(grep '"name":"scootui"' "$RUNNER_TEMP/artifacts.json" || true)
+          grep -q '"opt_level":"2"' <<<"$scootui" || {
+            echo "::error title=scootui opt-level::.cargo/config.toml did not build scootui at opt-level 2"
+            exit 1
+          }
 
       # `dbus-daemon` too, for the tray menu in `popup_teardown`: required
       # below, so a missing one fails instead of skipping (`^out`: see the

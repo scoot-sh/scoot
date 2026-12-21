@@ -44,6 +44,14 @@ side so a run costs the longest job, not the sum:
   re-runs it with an empty PATH, and the GPU-free smoke run, which never
   sees the binary, takes its no-binary branch. A second smoke run, with
   `Xwayland` on PATH, covers the real server end to end.
+- `scootbar-integration` builds scootui at opt-level 2. Its first step
+  writes `.cargo/config.toml` (failing if the repo ever has one), and its
+  build step checks cargo's report that scootui was built at 2. Everywhere
+  else scootui stays at `Cargo.toml`'s 0: it is a workspace crate, rebuilt
+  in every job, and only this job's tests win back the slower rebuild
+  (#1367's body has the job-by-job numbers). The PNG stack is at 2 in every
+  job. To reproduce the job locally:
+  `--config 'profile.dev.package.scootui.opt-level=2'`.
 - `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
   each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo

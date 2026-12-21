@@ -343,11 +343,13 @@ fn the_end_cut_never_splits_an_escape() {
 #[test]
 fn many_flagged_rows_take_linear_time() {
     // Look-alikes, twice: one long shared run, and a comb whose
-    // differences fall everywhere. Eight times the rows takes about eight
-    // times as long in a linear pass and sixty-four in a quadratic one, at
-    // any opt-level and on any machine, where a fixed limit holds only for
-    // the build it was tuned on. The small list's time is the fastest of
-    // three, and the floor absorbs the scheduler at its milliseconds.
+    // differences fall everywhere. Sixteen times the rows takes about
+    // sixteen times as long in a linear pass and 256 in a quadratic one,
+    // at any opt-level, where a fixed limit holds only for the build it was
+    // tuned on. The bound is three times linear. The two sizes are timed
+    // in turn, up to three rounds, and the fastest of each compared after
+    // every round: a load that comes and goes slows both alike, and one
+    // round under the bound passes. The floor absorbs the scheduler.
     fn shared(n: usize) -> Vec<String> {
         (0..n)
             .map(|i| format!("{}{i:05}", "x".repeat(100)))
@@ -369,11 +371,17 @@ fn many_flagged_rows_take_linear_time() {
             assert_never_drawn_alike(&p, USER_NAME_MAX, em, name);
             took
         };
-        let small = (0..3).map(|_| time(1_250)).min().unwrap();
-        let big = time(10_000);
+        let (mut small, mut big) = (time(1_000), time(16_000));
+        let mut rounds = vec![(small, big)];
+        while rounds.len() < 3 && big >= small * 48 + Duration::from_millis(20) {
+            let round = (time(1_000), time(16_000));
+            small = small.min(round.0);
+            big = big.min(round.1);
+            rounds.push(round);
+        }
         assert!(
-            big < small * 24 + Duration::from_millis(20),
-            "{name}: 1250 rows took {small:?}, 10000 rows {big:?}"
+            big < small * 48 + Duration::from_millis(20),
+            "{name}: (1000 rows, 16000 rows) took {rounds:?}"
         );
     }
 }
