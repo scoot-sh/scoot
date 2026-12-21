@@ -250,8 +250,8 @@ hears:
 - each field by what it asks ("Username", "Password", a one-time code's
   question), the list of people, the session, the power buttons and
   their question, which opens on Cancel;
-- where focus is, each time Tab, Shift+Tab, the arrows or a click move
-  it;
+- where focus is, each time it moves (by Tab, Shift+Tab, the arrows or
+  a click): it hears the move, not the key;
 - what the line under the field says, such as a wrong password or
   "Going back once this check is done.", and Caps Lock turning on,
   without focus moving.
@@ -263,12 +263,17 @@ hears:
 
 The password's characters never reach the screen reader. Its field's
 text is only the dots. Each key that types into it goes out as a dot,
-pressed and released at once, with Shift and Caps Lock left out, even
-when focus leaves the field (Escape, Shift+Tab, a new prompt) before you
-let go of the key. What does go
-out is how many characters the password has, when each was typed, and
-the editing keys as themselves (Backspace, Delete, the arrows, Enter,
-Escape). That is what GTK 3 tells a screen reader of a password field.
+pressed and released at once, even when focus leaves the field
+(Escape, Shift+Tab, a new prompt) before you let go of the key. Every key that types nothing goes as
+itself, among them Backspace, Delete, Insert, Home, End, Page Up, Page
+Down, the arrows, Tab, Enter, Escape, Print Screen, Pause, Scroll Lock,
+Menu, Num Lock, the function keys, Ctrl, Alt, Super, Meta, Hyper, the
+media keys, and on the keypad Enter, Tab, F1 to F4 and, while Num Lock
+is off, the navigation keys. Shift, Caps Lock, AltGr, Compose, the dead
+keys, the input-method keys and Shift+Tab are not handed on at all.
+So what does go out is how many characters the password has, when each
+was typed, and the keys that type nothing. That is what GTK 3 tells a
+screen reader of a password field.
 Any program on the login screen's accessibility bus can see it, and
 only the greeter user's own programs, such as Orca, are on that bus.
 

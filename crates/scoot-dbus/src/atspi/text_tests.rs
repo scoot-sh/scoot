@@ -451,6 +451,36 @@ fn editing_keys_go_as_they_are_and_shift_and_dead_keys_not_at_all_in_a_password_
 }
 
 #[test]
+fn in_a_password_field_no_key_that_says_how_the_next_keys_type_is_handed_on() {
+    // Multi_key (Compose), Kanji, Hiragana_Katakana, Kana_Lock,
+    // Eisu_toggle, Hangul, Codeinput, PreviousCandidate, Hangul_Special,
+    // Mode_switch, ISO_Left_Tab (Shift+Tab), ISO_Next_Group.
+    for keysym in [
+        0xff20, 0xff21, 0xff27, 0xff2d, 0xff30, 0xff31, 0xff37, 0xff3e, 0xff3f, 0xff7e, 0xfe20,
+        0xfe08,
+    ] {
+        assert_eq!(key::handed_on(press(keysym), true), None, "{keysym:#x}");
+        let up = Key {
+            pressed: false,
+            ..press(keysym)
+        };
+        assert_eq!(key::handed_on(up, true), None, "{keysym:#x} let go");
+        assert_eq!(key::handed_on(press(keysym), false), Some(press(keysym)));
+    }
+    // Their neighbours that type nothing still go as they are: Escape,
+    // Home, Num_Lock, and Pause, Print, Scroll_Lock, Meta_L, Hyper_L.
+    for keysym in [
+        0xff1b, 0xff50, 0xff7f, 0xff13, 0xff61, 0xff14, 0xffe7, 0xffed,
+    ] {
+        assert_eq!(
+            key::handed_on(press(keysym), true).map(|k| k.keysym),
+            Some(keysym),
+            "{keysym:#x}"
+        );
+    }
+}
+
+#[test]
 fn a_password_key_s_own_release_is_not_handed_on() {
     let released = Key {
         pressed: false,
@@ -997,9 +1027,16 @@ fn keys_given_up_on_and_answered_late_free_their_slots_and_waits_come_back() {
     // Every slot taken, then every key in them given up on.
     std::thread::sleep(KEY_GONE + Duration::from_millis(200));
     running.with(|bridge| bridge.key(press(0xff51), false));
-    // Once the first late answer is in, its slot is free and the
-    // registry answers again: what a key does waits for its answer.
-    std::thread::sleep((KEY_GONE + Duration::from_millis(1000)).saturating_sub(typed.elapsed()));
+    // Once the first late answer is in (the stand-in records a call as
+    // it answers it), its slot is free and the registry answers again:
+    // what a key does waits for its answer.
+    let deadline = typed + KEY_GONE * 3;
+    while stack.keys().is_empty() {
+        assert!(Instant::now() < deadline, "no late answer came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The answer goes out just after it is recorded; let it reach the app.
+    std::thread::sleep(Duration::from_millis(200));
     let sent = Instant::now();
     running.with_shown(|bridge, shown| {
         bridge.key(press(u32::from(b'q')), true);
