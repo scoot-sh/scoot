@@ -878,6 +878,14 @@ fn render_frame(
         surface.damage_buffer(clamp(rect.x), clamp(rect.y), clamp(rect.w), clamp(rect.h));
     }
     surface.commit();
+    if !active.committed {
+        // The first frame replaces what the surface was drawn with: from
+        // here on neither the canvas nor the model may skip a draw of it
+        // as already on screen, or an instant `set` or a restart back to
+        // the old wallpaper leaves the last frame up.
+        entry.objects.canvas.covered();
+        entry.output.showed_frame();
+    }
     surface.frame(qh, RoundTrip::Frame(id, seq));
     if let Some(presentation) = &globals.presentation {
         presentation.feedback(&surface, qh, Feedback { id, seq });
