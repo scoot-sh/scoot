@@ -697,9 +697,10 @@ fn closing_a_focused_floating_window_hands_focus_back() {
     assert_eq!(focused(&world), Some(8));
     world.handle_event(Event::WindowClosed { id: WindowId(8) });
     assert_eq!(focused(&world), Some(1));
-    // A floating window that was not focused closing moves no focus.
+    // A floating window that was not focused closing moves no focus, not
+    // even to its parent: the user is typing in the strip.
     let mut world = strip_of(2, 2);
-    open(&mut world, 9);
+    open_with(&mut world, 9, with_parent(1));
     float_on_map(&mut world, 9);
     world.handle_action(Action::ToggleFloatingFocus);
     world.handle_event(Event::WindowClosed { id: WindowId(9) });
@@ -1035,4 +1036,85 @@ fn every_single_window_query_matches_the_arrangement() {
             placement.id
         );
     }
+}
+
+/// A dialog whose parent is stacked behind a sibling that is neither
+/// fullscreen nor maximized: nothing covers the parent, so closing the
+/// dialog hands focus back to it like any other.
+#[test]
+fn closing_a_dialog_refocuses_a_stacked_parent_nothing_covers() {
+    let mut world = strip_of(1, 1);
+    open(&mut world, 2);
+    world.handle_action(Action::ConsumeOrExpel(Horizontal::Left));
+    assert_eq!(focused(&world), Some(2), "the parent's sibling is focused");
+    open_with(&mut world, 9, with_parent(1));
+    float_on_map(&mut world, 9);
+    assert_eq!(focused(&world), Some(9));
+    world.handle_event(Event::WindowClosed { id: WindowId(9) });
+    assert_eq!(focused(&world), Some(1));
+}
+
+/// A floating fullscreen window stays up, full size, under an unrelated
+/// floating window focused above it: the focused window shows, and what is
+/// stacked below the fullscreen one hides. No parent links, so the stack
+/// order is the drawing order.
+#[test]
+fn an_unrelated_floating_window_focused_above_a_floating_fullscreen_one_shows() {
+    let mut world = strip_of(1, 1);
+    for id in [8, 7] {
+        open(&mut world, id);
+        float_on_map(&mut world, id);
+        draw(&mut world, id, 300, 200);
+    }
+    world.handle_action(Action::ToggleFullscreen);
+    assert_eq!(world.fullscreen_on(OutputId(1)), Some(WindowId(7)));
+    open(&mut world, 9);
+    float_on_map(&mut world, 9);
+    draw(&mut world, 9, 200, 100);
+    assert_eq!(floating_stack(&world), vec![8, 7, 9]);
+    assert_eq!(focused(&world), Some(9));
+    assert!(placement(&world, 9).visible, "the focused window is hidden");
+    let game = placement(&world, 7);
+    assert!(game.visible && game.fullscreen, "{game:?}");
+    assert!(!placement(&world, 8).visible, "a window below it shows");
+    assert!(!placement(&world, 1).visible, "the strip shows through");
+}
+
+#[test]
+fn focus_window_switches_between_exactly_two_floating_windows() {
+    let mut world = strip_of(1, 1);
+    for id in [8, 9] {
+        open(&mut world, id);
+        float_on_map(&mut world, id);
+    }
+    assert_eq!(focused(&world), Some(9));
+    world.handle_action(Action::FocusWindow(Vertical::Down));
+    assert_eq!(floating_stack(&world), vec![9, 8]);
+    assert_eq!(focused(&world), Some(8));
+    world.handle_action(Action::FocusWindow(Vertical::Up));
+    assert_eq!(floating_stack(&world), vec![8, 9]);
+    assert_eq!(focused(&world), Some(9));
+}
+
+/// Under a bar, a floating window's fullscreen frame (the whole output) is
+/// larger than the usable area by design: it must not be learned as a clamp
+/// the window is held to after leaving fullscreen.
+#[test]
+fn a_floating_window_leaving_fullscreen_under_a_bar_keeps_its_own_size() {
+    let mut world = world();
+    world.handle_event(Event::OutputUsableAreaChanged {
+        id: OutputId(1),
+        area: BAR,
+    });
+    open(&mut world, 9);
+    float_on_map(&mut world, 9);
+    draw(&mut world, 9, 300, 200);
+    let floated = placement(&world, 9);
+    world.handle_action(Action::ToggleFullscreen);
+    draw(&mut world, 9, 1000, 600);
+    world.handle_action(Action::ToggleFullscreen);
+    assert!(!world.is_fullscreen(WindowId(9)));
+    assert_eq!(placement(&world, 9).requested, None, "a clamp was learned");
+    draw(&mut world, 9, 300, 200);
+    assert_eq!(placement(&world, 9), floated);
 }

@@ -658,3 +658,73 @@ fn carrying_onto_an_output_with_a_fullscreen_window_lands_beside_it() {
     assert!(world.is_fullscreen(WindowId(2)));
     assert_eq!(world.fullscreen_on(OutputId(2)), None);
 }
+
+/// Unplugging an output left of the focused one shifts every index after
+/// it: focus, and the adoption, stay on the output the user was on instead
+/// of moving to the one right of it.
+#[test]
+fn removing_an_output_before_the_focused_one_keeps_focus_on_it() {
+    let mut world = three_output_world();
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    assert_eq!(focused(&world), Some(2));
+    world.handle_event(Event::OutputRemoved { id: OutputId(1) });
+    assert_eq!(world.focused_output(), Some(OutputId(2)));
+    assert_eq!(focused(&world), Some(2));
+    assert_eq!(
+        placement(&world, 1).output,
+        OutputId(2),
+        "the focused output adopts"
+    );
+    assert_eq!(placement(&world, 3).output, OutputId(3));
+}
+
+/// The leftmost output created after another: wrapping right from the
+/// rightmost lands on it, not on whichever output was created first.
+#[test]
+fn wrapping_right_lands_on_the_leftmost_output_not_the_first_created() {
+    let mut world = World::new(config());
+    add_output(&mut world, 1, Rect::new(1000, 0, 1000, 600));
+    add_output(&mut world, 2, Rect::new(0, 0, 1000, 600));
+    add_output(&mut world, 3, Rect::new(2000, 0, 1000, 600));
+    open_on(&mut world, 3, 3, true);
+    assert_eq!(world.focused_output(), Some(OutputId(3)));
+    world.handle_action(Action::FocusOutputDirection(Horizontal::Right));
+    assert_eq!(world.focused_output(), Some(OutputId(2)));
+}
+
+/// The session looking at the empty trailing workspace of an output that
+/// goes away: no window to follow, so the adopter shows the adopted
+/// workspace nearest the one the user was on -- the last, here.
+#[test]
+fn removing_the_focused_output_from_its_trailing_empty_shows_its_last_workspace() {
+    let mut world = world();
+    add_output(&mut world, 2, SECOND);
+    open(&mut world, 1);
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    open_on(&mut world, 10, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    open_on(&mut world, 11, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    assert_eq!(
+        world.workspaces(OutputId(2)),
+        Some(Workspaces {
+            count: 3,
+            active: 2
+        })
+    );
+    assert_eq!(focused(&world), None);
+
+    world.handle_event(Event::OutputRemoved { id: OutputId(2) });
+    assert_eq!(world.focused_output(), Some(OutputId(1)));
+    assert_eq!(
+        world.workspaces(OutputId(1)),
+        Some(Workspaces {
+            count: 4,
+            active: 2
+        })
+    );
+    assert_eq!(focused(&world), Some(11));
+    assert!(placement(&world, 11).visible);
+    assert!(!placement(&world, 10).visible);
+    assert!(!placement(&world, 1).visible);
+}

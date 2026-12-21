@@ -171,6 +171,9 @@ fn focusing_away_scrolls_to_the_neighbour_and_back_covers_again() {
     let beside = placement(&world, 1);
     assert_eq!(beside.rect.size(), SCREEN.size());
     assert_eq!(beside.rect.right() + 10, neighbour.rect.x);
+    // Partly on screen, so drawn: its right part fills the view's left.
+    assert!(beside.rect.right() > 10, "{beside:?}");
+    assert!(beside.visible, "{beside:?}");
 
     world.handle_action(Action::FocusColumn(Horizontal::Left));
     assert_covers(&world, 1);

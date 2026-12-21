@@ -466,3 +466,30 @@ fn scroll_view_to_column_leaves_the_floating_layer_for_the_strip() {
     assert_eq!(focused(&world), Some(1));
     assert_eq!(placement(&world, 1).rect.x, 10);
 }
+
+/// Windows 1..=n stacked in one column, top to bottom, with n focused.
+fn stack_of(n: u64) -> World {
+    let mut world = world();
+    open(&mut world, 1);
+    for id in 2..=n {
+        open(&mut world, id);
+        world.handle_action(Action::ConsumeOrExpel(Horizontal::Left));
+    }
+    world
+}
+
+#[test]
+fn closing_a_window_above_the_focused_one_in_a_stack_keeps_focus() {
+    let mut world = stack_of(4);
+    world.handle_action(Action::FocusWindowId(WindowId(3)));
+    world.handle_event(Event::WindowClosed { id: WindowId(1) });
+    assert_eq!(focused(&world), Some(3));
+}
+
+#[test]
+fn closing_the_focused_middle_of_a_stack_focuses_the_window_below() {
+    let mut world = stack_of(3);
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    world.handle_event(Event::WindowClosed { id: WindowId(2) });
+    assert_eq!(focused(&world), Some(3));
+}

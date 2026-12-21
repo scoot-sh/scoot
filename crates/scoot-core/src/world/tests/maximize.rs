@@ -215,6 +215,9 @@ fn focusing_away_keeps_usable_size_and_back_covers_again() {
     assert!(beside.maximized);
     assert_eq!(beside.rect.size(), BAR_USABLE.size());
     assert_eq!(beside.rect.right() + 10, neighbour.rect.x);
+    // Partly on screen, so drawn: its right part fills the view's left.
+    assert!(beside.rect.right() > 10, "{beside:?}");
+    assert!(beside.visible, "{beside:?}");
 
     world.handle_action(Action::FocusColumn(Horizontal::Left));
     assert_covers(&world, 1, BAR_USABLE);
@@ -903,4 +906,25 @@ fn a_zero_sized_output_still_places_it_with_a_real_size() {
     });
     let placed = placement(&world, 1);
     assert!(placed.rect.w >= 1 && placed.rect.h >= 1, "{placed:?}");
+}
+
+/// A floating maximized window with focus moved to the strip hides: it
+/// would otherwise sit at the usable size over the focused tiled window,
+/// which then takes input the user cannot see.
+#[test]
+fn a_floating_maximized_window_hides_while_the_strip_has_focus() {
+    let mut world = world();
+    open(&mut world, 1);
+    open(&mut world, 2);
+    world.handle_action(Action::ToggleFloating);
+    request(&mut world, 2, true);
+    assert_eq!(covering(&world, 1), Some(2));
+    world.handle_action(Action::ToggleFloatingFocus);
+    assert_eq!(focused(&world), Some(1));
+    assert!(
+        world.is_maximized(WindowId(2)),
+        "focus moving away is not leaving"
+    );
+    assert!(!placement(&world, 2).visible);
+    assert!(placement(&world, 1).visible);
 }
