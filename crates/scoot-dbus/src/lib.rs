@@ -20,6 +20,9 @@
 //! calls, match rules, the pending-call table, owned per-turn events);
 //! [`link`] holds a connection across the bus coming and going (waiting on
 //! the socket's directory, redialling, the quick-death latch).
+//! [`oneshot`] is one blocking call with a deadline, for a process that
+//! may wait briefly but never hang, and [`scope`] moves a process into a
+//! systemd scope of its own with it.
 //!
 //! Extracted from `scootbar` (`src/dbus/`) so `scootnotify` (which serves
 //! `org.freedesktop.Notifications`), `scootlaunch` (which calls
@@ -63,7 +66,9 @@ pub mod bluez;
 pub mod conn;
 pub mod link;
 pub mod mpris;
+pub mod oneshot;
 pub mod proto;
+pub mod scope;
 
 /// A real `dbus-daemon`, for the tests that must meet one. Test support
 /// for this crate's own daemon tests and for the apps' integration tests

@@ -46,13 +46,13 @@
 mod tests;
 
 use std::io::{Read as _, Write as _};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use scoot_dbus::conn::{BUS_INTERFACE, BUS_NAME, BUS_PATH, BusAddr, bus_addr};
-use scoot_dbus::proto::{Kind, Message, Writer, check_name, frame_at};
+use scoot_dbus::conn::bus_addr;
+pub use scoot_dbus::oneshot::{Call, call_at as dbus_call_at};
+use scoot_dbus::proto::{Writer, check_name};
 use scoot_rt::print::warn;
 
 use crate::index::{Action, Entry};
@@ -76,9 +76,7 @@ const STARTUP_ID_ENV: &str = "DESKTOP_STARTUP_ID";
 /// parent sets it, the helper unsets it before the app starts, so the
 /// app never sees it and a helper never re-execs itself.
 const DETACH_ENV: &str = "SCOOTLAUNCH_DETACH";
-/// The slice systemd's desktop-environment page holds normal
-/// applications in (`app.slice`).
-const APP_SLICE: &str = "app.slice";
+use scoot_dbus::scope::APP_SLICE;
 /// At most this long an id survives into a scope name: the whole unit
 /// stays far under systemd's 256-byte limit.
 const MAX_SCOPE_ID: usize = 96;
@@ -282,7 +280,7 @@ fn bus_dials() -> bool {
     let Ok(addr) = bus_addr() else {
         return false;
     };
-    dial(&addr).is_ok()
+    scoot_dbus::oneshot::dial(&addr).is_ok()
 }
 
 /// The `DBusActivatable` call for an entry: `ActivateAction` for a
@@ -699,82 +697,26 @@ pub fn is_detach_helper() -> bool {
     std::env::var_os(DETACH_ENV).is_some_and(|value| value == "1")
 }
 
-/// Moves `pid` into `scope` (`Slice`, `PIDs`, `CollectMode`, a
-/// `Description`): `StartTransientUnit` with mode `fail`. Answers the
-/// job path; any refusal or timeout is an `Err` reason for the
-/// caller to log once (never the token: none of these strings carries
-/// one).
+/// Moves `pid` into `scope` in [`APP_SLICE`] on the session bus's
+/// user manager (`scoot_dbus::scope`). Any refusal or timeout is an
+/// `Err` reason for the caller to log once (never the token: none of
+/// these strings carries one).
 pub fn start_transient_unit(
     scope: &str,
     pid: u32,
     description: &str,
     deadline: Instant,
 ) -> Result<(), String> {
-    let Some((sig, body)) = transient_body(scope, pid, description) else {
-        return Err("cannot move the app into its scope: the call does not fit".to_string());
-    };
     let addr = bus_addr().map_err(|()| {
         "no session bus: set DBUS_SESSION_BUS_ADDRESS or XDG_RUNTIME_DIR".to_string()
     })?;
-    let call = Call {
-        dest: "org.freedesktop.systemd1",
-        path: "/org/freedesktop/systemd1",
-        interface: "org.freedesktop.systemd1.Manager",
-        member: "StartTransientUnit",
-        sig: &sig,
-        body: &body,
-    };
-    let (reply_sig, reply_body) = dbus_call_at(&addr, &call, deadline)?;
-    if reply_sig != "o" {
-        return Err("the scope move answered out of shape".to_string());
-    }
-    let mut reader = scoot_dbus::proto::Reader::le(&reply_body);
-    match reader.str() {
-        Ok(_) => Ok(()),
-        Err(()) => Err("the scope move answered out of shape".to_string()),
-    }
+    scoot_dbus::scope::start_transient_unit_at(&addr, scope, pid, description, APP_SLICE, deadline)
 }
 
-/// The `StartTransientUnit` body: `ssa(sv)a(sa(sv))` — the name, the
-/// mode, the properties, the empty aux. `None` when it overflows
-/// (a hostile id is escaped first, so this is unreachable in
-/// practice, but never a panic).
+/// The `StartTransientUnit` body for a scope in [`APP_SLICE`].
+#[cfg(test)]
 pub fn transient_body(scope: &str, pid: u32, description: &str) -> Option<(String, Vec<u8>)> {
-    let mut out = Writer::new();
-    out.str(scope);
-    out.str("fail");
-    let properties = out.open_array(8)?;
-    if out.open_struct() {
-        out.str("Slice");
-        out.variant("s");
-        out.str(APP_SLICE);
-        out.close_struct();
-    }
-    if out.open_struct() {
-        out.str("PIDs");
-        out.variant("au");
-        let pids = out.open_array(4)?;
-        out.u32(pid);
-        out.close_array(pids);
-        out.close_struct();
-    }
-    if out.open_struct() {
-        out.str("CollectMode");
-        out.variant("s");
-        out.str("inactive-or-failed");
-        out.close_struct();
-    }
-    if out.open_struct() {
-        out.str("Description");
-        out.variant("s");
-        out.str(description);
-        out.close_struct();
-    }
-    out.close_array(properties);
-    let aux = out.open_array(8)?;
-    out.close_array(aux);
-    let body = out.take_body()?;
-    Some(("ssa(sv)a(sa(sv))".to_string(), body))
+    scoot_dbus::scope::transient_body(scope, pid, description, APP_SLICE)
 }
 
 /// `org.freedesktop.Application.Activate` with `activation-token` in
@@ -871,221 +813,4 @@ fn platform_data(out: &mut Writer, token: Option<&str>) -> Option<()> {
     }
     out.close_array(dict);
     Some(())
-}
-
-/// One method call: its destination, object, interface, member and
-/// pre-marshalled body, borrowed.
-pub struct Call<'a> {
-    pub dest: &'a str,
-    pub path: &'a str,
-    pub interface: &'a str,
-    pub member: &'a str,
-    pub sig: &'a str,
-    pub body: &'a [u8],
-}
-
-/// One method call against `addr` with a total deadline: dial, the
-/// SASL handshake, `Hello`, the call, its reply. Every read and write
-/// is bounded by what is left of `deadline`; past it every path
-/// answers `Err`, never a hang. Answers the reply's signature and
-/// body; an error reply is an `Err` with the error's name.
-pub fn dbus_call_at(
-    addr: &BusAddr,
-    call: &Call<'_>,
-    deadline: Instant,
-) -> Result<(String, Vec<u8>), String> {
-    let mut stream = dial(addr)?;
-    handshake(&mut stream, deadline)?;
-    hello(&mut stream, deadline)?;
-    let mut frame = Writer::new();
-    frame.begin_call(
-        2,
-        call.dest,
-        call.path,
-        call.interface,
-        call.member,
-        call.sig,
-        0,
-    );
-    frame.raw(call.body);
-    let bytes = frame
-        .finish()
-        .ok_or_else(|| "the call does not fit".to_string())?;
-    write_all(&mut stream, &bytes, deadline)?;
-    let mut staged = Vec::new();
-    loop {
-        let frame = read_frame(&mut stream, &mut staged, deadline)?;
-        let message = Message::parse(&frame).map_err(|()| "a bad bus frame".to_string())?;
-        match message.kind {
-            Kind::MethodReturn if message.reply_serial == Some(2) => {
-                return Ok((message.signature.to_string(), message.body.rest().to_vec()));
-            }
-            Kind::Error if message.reply_serial == Some(2) => {
-                return Err(message
-                    .error
-                    .unwrap_or("org.freedesktop.DBus.Error.Failed")
-                    .to_string());
-            }
-            _ => {}
-        }
-    }
-}
-
-fn dial(addr: &BusAddr) -> Result<UnixStream, String> {
-    match addr {
-        BusAddr::Path(path) => UnixStream::connect(path).map_err(|error| {
-            format!(
-                "cannot reach the session bus at {}: {error}",
-                path.display()
-            )
-        }),
-        BusAddr::Abstract(name) => {
-            use std::os::linux::net::SocketAddrExt as _;
-            let sock = std::os::unix::net::SocketAddr::from_abstract_name(name)
-                .map_err(|_| "cannot reach the session bus: a bad abstract name".to_string())?;
-            UnixStream::connect_addr(&sock)
-                .map_err(|error| format!("cannot reach the session bus: {error}"))
-        }
-    }
-}
-
-fn left(deadline: Instant) -> Result<Duration, String> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|span| !span.is_zero())
-        .ok_or_else(|| "the bus did not answer in time".to_string())
-}
-
-fn bound(stream: &UnixStream, deadline: Instant) -> Result<(), String> {
-    let span = left(deadline)?;
-    stream
-        .set_read_timeout(Some(span))
-        .map_err(|error| format!("cannot bound the bus: {error}"))?;
-    stream
-        .set_write_timeout(Some(span))
-        .map_err(|error| format!("cannot bound the bus: {error}"))?;
-    Ok(())
-}
-
-fn write_all(stream: &mut UnixStream, mut bytes: &[u8], deadline: Instant) -> Result<(), String> {
-    while !bytes.is_empty() {
-        bound(stream, deadline)?;
-        match stream.write(bytes) {
-            Ok(0) => return Err("the bus closed under a write".to_string()),
-            // `n` is at most `bytes.len()` by `Write`'s contract; the
-            // clamp keeps the slicing below total even so.
-            Ok(n) => bytes = &bytes[n.min(bytes.len())..],
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(bus_io_error(error)),
-        }
-    }
-    Ok(())
-}
-
-fn bus_io_error(error: std::io::Error) -> String {
-    match error.kind() {
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
-            "the bus did not answer in time".to_string()
-        }
-        _ => format!("bus I/O failed: {error}"),
-    }
-}
-
-/// The bus's next line (to `\r\n`), at most 512 bytes: the SASL
-/// handshake's shape. A peer that never finishes a line fails the
-/// call instead of hanging it.
-fn read_line(stream: &mut UnixStream, deadline: Instant) -> Result<String, String> {
-    let mut line = Vec::new();
-    let mut byte = [0u8; 1];
-    loop {
-        bound(stream, deadline)?;
-        match stream.read(&mut byte) {
-            Ok(0) => return Err("the bus went quiet".to_string()),
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(bus_io_error(error)),
-        }
-        line.push(byte[0]);
-        if line.len() > 512 {
-            return Err("a set-up line too long".to_string());
-        }
-        if line.len() >= 2 && line[line.len() - 2] == b'\r' && line[line.len() - 1] == b'\n' {
-            line.truncate(line.len() - 2);
-            return String::from_utf8(line).map_err(|_| "a bad set-up line".to_string());
-        }
-    }
-}
-
-/// Dial, authenticate (`EXTERNAL`, the empty initial response — the
-/// exact bytes `busctl` sends) and say `Hello`: the shaped-down twin
-/// of the shared client's set-up, with the caller's deadline instead
-/// of its own.
-fn handshake(stream: &mut UnixStream, deadline: Instant) -> Result<(), String> {
-    write_all(stream, &[0], deadline)?;
-    write_all(stream, b"AUTH EXTERNAL\r\n", deadline)?;
-    let line = read_line(stream, deadline)?;
-    if line != "DATA" && !line.starts_with("DATA ") {
-        return Err("the bus answered out of turn".to_string());
-    }
-    write_all(stream, b"DATA\r\n", deadline)?;
-    let line = read_line(stream, deadline)?;
-    if !line.starts_with("OK ") {
-        return Err("no OK to EXTERNAL".to_string());
-    }
-    write_all(stream, b"BEGIN\r\n", deadline)?;
-    Ok(())
-}
-
-fn hello(stream: &mut UnixStream, deadline: Instant) -> Result<(), String> {
-    let mut call = Writer::new();
-    call.begin_call(1, BUS_NAME, BUS_PATH, BUS_INTERFACE, "Hello", "", 0);
-    let bytes = call
-        .finish()
-        .ok_or_else(|| "the Hello call does not fit".to_string())?;
-    write_all(stream, &bytes, deadline)?;
-    let mut staged = Vec::new();
-    loop {
-        let frame = read_frame(stream, &mut staged, deadline)?;
-        let message = Message::parse(&frame).map_err(|()| "a bad Hello reply".to_string())?;
-        match message.kind {
-            Kind::MethodReturn if message.reply_serial == Some(1) => {
-                if message.signature != "s" {
-                    return Err("Hello answered out of shape".to_string());
-                }
-                return Ok(());
-            }
-            Kind::Error if message.reply_serial == Some(1) => {
-                return Err("the bus errored Hello".to_string());
-            }
-            _ => {}
-        }
-    }
-}
-
-/// The next whole frame off the bus, staged across reads: at most
-/// one capped message plus a read's worth staged, so a flood backs
-/// up in the socket instead of this allocation.
-fn read_frame(
-    stream: &mut UnixStream,
-    staged: &mut Vec<u8>,
-    deadline: Instant,
-) -> Result<Vec<u8>, String> {
-    loop {
-        match frame_at(staged) {
-            Ok(Some(len)) => return Ok(staged.drain(..len).collect()),
-            Ok(None) => {}
-            Err(()) => return Err("a bad bus frame".to_string()),
-        }
-        if staged.len() > scoot_dbus::proto::MAX_MESSAGE + 64 * 1024 {
-            return Err("the set-up never framed".to_string());
-        }
-        bound(stream, deadline)?;
-        let mut chunk = [0u8; 8192];
-        match stream.read(&mut chunk) {
-            Ok(0) => return Err("the bus went away".to_string()),
-            Ok(n) => staged.extend_from_slice(&chunk[..n]),
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(bus_io_error(error)),
-        }
-    }
 }

@@ -15,13 +15,25 @@
 //! The locker never reads that file or `PATH` itself: a slow home
 //! directory or a hung `PATH` entry must not stall the lock screen. It
 //! starts itself again as [`STAGE`] (`scootlock run-screen-reader`),
-//! which reads both, leaves the locker's session (`setsid`), and becomes
-//! the screen reader. The reader is the session's own from then on: it
-//! is never tied to the locker and keeps running after the unlock.
+//! which reads both, leaves the locker's session (`setsid`), moves itself
+//! into a systemd scope of its own (`app-scootlock-screenreader-PID.scope`,
+//! at most [`SCOPE_TIMEOUT`]), and becomes the screen reader. The reader is
+//! the session's own from then on: it is never tied to the locker, nor to
+//! the service that started the locker, and keeps running after the
+//! unlock.
+//!
+//! The stage's stdout is the locker's report pipe. The stage keeps a
+//! close-on-exec copy of it, points its stdout at its stderr (the log),
+//! and writes [`FAILED`] to the copy only when the reader cannot start:
+//! a successful `exec` closes the copy with nothing written, and so does
+//! a stage with nothing to start. Whatever the reader later exits with
+//! is never mistaken for a failure to start.
 
+use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use rustix::fs::Access;
 use scoot_rt::print::warn;
@@ -41,14 +53,19 @@ pub const DEFAULT_COMMAND: &str = "orca";
 /// A file past this is refused, not read: it is hand-edited text.
 pub const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
-/// The stage's exit when the setting is off, or the command is not
-/// installed and nobody asked for it: nothing to say.
-pub const QUIET: i32 = 0;
-/// The stage's exit when the key was turned on (`key = true`) but the
-/// command is not installed: the lock screen says it could not start.
-pub const MISSING: i32 = 127;
-/// The stage's exit when the command is there but would not run.
-pub const CANNOT_RUN: i32 = 126;
+/// What the stage writes to its report pipe when the reader cannot
+/// start: `key = true` and the command is not installed, or its `exec`
+/// failed.
+pub const FAILED: u8 = b'!';
+
+/// How long the stage may take to move into its own scope: past it the
+/// reader starts where it is.
+pub const SCOPE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// The scope the reader runs in.
+pub fn scope_name(pid: u32) -> String {
+    format!("app-scootlock-screenreader-{pid}.scope")
+}
 
 /// `lock.toml`: every key optional, unknown keys refused.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -204,9 +221,17 @@ pub fn plan(settings: &Settings, find: impl FnOnce(&str) -> Option<PathBuf>) -> 
 }
 
 /// The stage: reads the settings, leaves the locker's session and
-/// becomes the screen reader. Returns only when it does not: the exit
-/// status ([`QUIET`], [`MISSING`], [`CANNOT_RUN`]).
+/// cgroup and becomes the screen reader. Returns only when it does not:
+/// the exit status.
 pub fn stage() -> i32 {
+    // The report pipe is our stdout: keep a close-on-exec copy, and give
+    // the reader the log as its stdout.
+    let report = rustix::io::fcntl_dupfd_cloexec(std::io::stdout(), 3).ok();
+    if let Err(why) = rustix::stdio::dup2_stdout(std::io::stderr()) {
+        warn(format_args!(
+            "scootlock: screen reader: its output cannot go to the log ({why})"
+        ));
+    }
     let settings = load(config_path().as_deref());
     let path = std::env::var_os("PATH");
     let found = plan(&settings, |program| find(program, path.as_deref()));
@@ -216,31 +241,32 @@ pub fn stage() -> i32 {
             warn(format_args!(
                 "scootlock: screen reader: Super+Alt+S is turned off (screen-reader.key = false)"
             ));
-            return QUIET;
+            return 0;
         }
         Plan::Quiet(Quiet::NotInstalled) => {
             warn(format_args!(
                 "scootlock: screen reader: `{}` is not installed; Super+Alt+S does nothing",
                 program.escape_debug()
             ));
-            return QUIET;
+            return 0;
         }
         Plan::Missing => {
             warn(format_args!(
                 "scootlock: screen reader: `{}` is not installed (not on PATH)",
                 program.escape_debug()
             ));
-            return MISSING;
+            tell_failed(report.as_ref());
+            return 1;
         }
         Plan::Run(file) => file,
     };
-    // Its own session: never signalled with the locker's group, and the
-    // session's from now on.
+    // Its own session: never signalled with the locker's group.
     if let Err(why) = rustix::process::setsid() {
         warn(format_args!(
             "scootlock: screen reader: could not leave the locker's session ({why})"
         ));
     }
+    own_scope();
     let error = Command::new(&file)
         .arg0(program)
         .args(settings.command.iter().skip(1))
@@ -249,5 +275,40 @@ pub fn stage() -> i32 {
         "scootlock: screen reader: starting {}: {error}",
         file.display()
     ));
-    CANNOT_RUN
+    tell_failed(report.as_ref());
+    1
+}
+
+/// Says on the report pipe that the reader cannot start.
+fn tell_failed(report: Option<&OwnedFd>) {
+    if let Some(fd) = report {
+        let _ = rustix::io::write(fd, &[FAILED]);
+    }
+}
+
+/// Moves this process into a scope of its own on the user's systemd, so
+/// the reader outlives whatever started the locker (an idle daemon's
+/// service, the bar's). Bounded by [`SCOPE_TIMEOUT`]; without a bus or a
+/// user manager it says so once and the reader starts where it is.
+fn own_scope() {
+    let pid = std::process::id();
+    let deadline = Instant::now() + SCOPE_TIMEOUT;
+    let moved = scoot_dbus::conn::bus_addr()
+        .map_err(|()| "no session bus".to_owned())
+        .and_then(|addr| {
+            scoot_dbus::scope::start_transient_unit_at(
+                &addr,
+                &scope_name(pid),
+                pid,
+                "scootlock screen reader",
+                scoot_dbus::scope::APP_SLICE,
+                deadline,
+            )
+        });
+    if let Err(why) = moved {
+        warn(format_args!(
+            "scootlock: screen reader: not moved into a scope of its own ({why}); \
+             it ends with whatever started the lock screen"
+        ));
+    }
 }

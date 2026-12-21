@@ -125,16 +125,26 @@ When a screen reader is installed, press **Super+Alt+S** on the lock
 screen to start it, and again to stop it. It is Orca unless you set
 another, found on your `PATH` (on NixOS, `services.orca.enable` puts it
 there). There is nothing to turn on. The reader runs as you, in your
-session, and keeps running after you unlock; the next lock screen it
-reads like any other.
+session, in a systemd scope of its own (`app-scootlock-screenreader-PID.scope`),
+so it keeps running after you unlock, even when an idle daemon's service
+started the lock screen and later stops; the next lock screen it reads
+like any other. Without systemd's user manager it runs where scootlock
+does, ends when that service does, and scootlock logs a line saying so.
 
 - With no screen reader installed, Super+Alt+S does nothing.
 - If a screen reader is already running when you press it, scootlock
   starts no second one and tells the running one so. Super+Alt+S stops
-  only a reader this lock screen started.
+  only a reader this lock screen started. scootlock counts anything that
+  listens on the accessibility bus as a running screen reader: it cannot
+  tell a screen reader from another assistive tool there.
+- Pressed again while the last reader is still shutting down, it starts
+  a new one as soon as the old one has ended (at most 2 seconds: a
+  reader that has not ended by then is killed).
 - If the reader cannot start (it is set to on in `lock.toml` but not
   installed, or it fails to run), the line under the field says "The
-  screen reader could not start." The lock is not affected.
+  screen reader could not start." The lock is not affected. While a
+  password is being checked or a lockout counts down, that line keeps its
+  own words and the message is only spoken.
 - Starting or stopping it never holds up the lock screen: scootlock looks
   for the reader and reads `lock.toml` in a process of its own, and never
   waits for the reader.

@@ -3,6 +3,7 @@
 //! against a real `dbus-daemon` and a fake application service.
 
 use super::*;
+use scoot_dbus::conn::BusAddr;
 use scoot_dbus::proto::Reader;
 
 #[test]

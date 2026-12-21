@@ -17,8 +17,8 @@
 //! timerfd, (only while a key is held) the key-repeat timerfd, (only
 //! once a frame is up and while a bus is being dialled or served) the
 //! screen reader's bus descriptors (`a11y.rs`) and (only while a screen
-//! reader Super+Alt+S started runs) its pidfd (`screen_reader.rs`), with
-//! no timeout. The
+//! reader Super+Alt+S started runs, or one is stopping) its pidfds and
+//! report pipe (`screen_reader.rs`), with no timeout. The
 //! timerfd is armed for the earliest of the next minute (the clock), the
 //! policy's own deadline (the progress line, the lockout countdown), while
 //! the message row fades from one line to the next its next frame, and while the field moves (a tween, the spinner, the
@@ -434,6 +434,7 @@ fn drive(
             app.row_wake,
             app.field_wake,
             ready_due,
+            app.screen_reader.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -478,14 +479,12 @@ fn drive(
             });
             let reader_fds = reader.map(|slot| slot.map_or(wayland, |(fd, _, _)| fd));
             let reader_flags = reader.map(|slot| slot.map_or(PollFlags::empty(), |(_, f, _)| f));
-            // The screen reader this lock screen started, until it exits.
-            let exit_fd = app.screen_reader.exit_fd();
-            let exit_flags = if exit_fd.is_some() {
-                PollFlags::IN
-            } else {
-                PollFlags::empty()
-            };
-            let exit_fd = exit_fd.unwrap_or(wayland);
+            // The screen reader this lock screen started (its pidfd and
+            // report pipe) and one stopping, each in a slot of its own.
+            let reader_child = app.screen_reader.fds();
+            let child_flags =
+                reader_child.map(|fd| fd.map_or(PollFlags::empty(), |_| PollFlags::IN));
+            let child_fds = reader_child.map(|fd| fd.unwrap_or(wayland));
             let mut fds = [
                 PollFd::new(&wayland, wayland_flags),
                 PollFd::new(&worker, PollFlags::IN),
@@ -494,7 +493,9 @@ fn drive(
                 PollFd::new(&repeat_fd, repeat_flags),
                 PollFd::new(&reader_fds[0], reader_flags[0]),
                 PollFd::new(&reader_fds[1], reader_flags[1]),
-                PollFd::new(&exit_fd, exit_flags),
+                PollFd::new(&child_fds[0], child_flags[0]),
+                PollFd::new(&child_fds[1], child_flags[1]),
+                PollFd::new(&child_fds[2], child_flags[2]),
             ];
             match rustix::event::poll(&mut fds, None) {
                 Ok(_) => {}
@@ -520,7 +521,10 @@ fn drive(
                 !fds[3].revents().is_empty(),
                 repeat.is_some() && !fds[4].revents().is_empty(),
                 a11y_ready,
-                !exit_flags.is_empty() && !fds[7].revents().is_empty(),
+                std::array::from_fn::<bool, { screen_reader::FDS }, _>(|at| {
+                    !child_flags[at].is_empty()
+                        && fds.get(7 + at).is_some_and(|fd| !fd.revents().is_empty())
+                }),
             )
         };
         if scootui::wayland::connection_gone(&guard, wayland_ready) {
@@ -536,6 +540,7 @@ fn drive(
             timer.drain();
             let now = Instant::now();
             app.policy.tick(now);
+            app.screen_reader.tick(now);
             app.clear_if_idle(now);
             app.dirty_card();
         }
@@ -553,8 +558,10 @@ fn drive(
         for (source, flags) in a11y_ready.into_iter().flatten() {
             app.a11y.bridge.on_ready(source, flags);
         }
-        if reader_exited {
-            app.screen_reader_exited();
+        for (slot, ready) in reader_exited.into_iter().enumerate() {
+            if ready {
+                app.screen_reader_ready(slot);
+            }
         }
     }
 }

@@ -15,8 +15,10 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use scoot_dbus::proto::Writer;
 use scoot_dbus::testdaemon::Daemon;
 use scoot_dbus::testdaemon::a11y::{Client, Stack};
+use scoot_dbus::testdaemon::service::{Answer, Service};
 use scootui::test_support::{Reaper, Session, wait_exit};
 
 mod common;
@@ -84,7 +86,7 @@ impl Readers {
                 "#!/bin/sh\nPATH='{path}'\n\
                  cat {out}/said > {out}/said.part 2>/dev/null\n\
                  echo \"$$ $(cut -d' ' -f6 /proc/$$/stat) ${{WAYLAND_DISPLAY:-none}} $*\" \
-                 >> {out}/said.part\nmv {out}/said.part {out}/said\nexec sleep 600\n",
+                 >> {out}/said.part\nmv {out}/said.part {out}/said\n{RUNS}\n",
                 out = out.display()
             ),
         )
@@ -94,6 +96,18 @@ impl Readers {
             empty,
             out,
         }
+    }
+
+    /// The stand-in, slow to stop as Orca is: half a second from SIGTERM
+    /// to its exit.
+    fn slow_to_stop(&self) {
+        let script = self.installed.join("orca");
+        let text = std::fs::read_to_string(&script).unwrap();
+        let slow = text.replace(
+            RUNS,
+            "trap 'sleep 0.5; kill $!; exit 0' TERM\nsleep 600 &\nwait",
+        );
+        scoot_rt::test_support::write_executable(&script, slow).unwrap();
     }
 
     /// Every start so far: (pid, session id, display, arguments).
@@ -132,6 +146,9 @@ impl Drop for Readers {
         }
     }
 }
+
+/// What the stand-in reader does once it has said it started.
+const RUNS: &str = "exec sleep 600";
 
 struct Locker {
     child: Reaper,
@@ -258,7 +275,8 @@ fn wait_gone(pid: i32, what: &str) {
 fn session_id(pid: u32) -> i32 {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
     let rest = stat.rsplit(')').next().unwrap();
-    rest.split_whitespace().nth(4).unwrap().parse().unwrap()
+    // After the name: state, ppid, pgrp, session.
+    rest.split_whitespace().nth(3).unwrap().parse().unwrap()
 }
 
 /// A bus address with nothing at it: no screen reader listens.
@@ -268,18 +286,28 @@ fn no_bus(session: &Session) -> String {
 
 #[test]
 fn with_no_screen_reader_installed_the_key_starts_nothing_and_says_nothing() {
-    let Some(session) = session("sr-key-none") else {
+    let Some((session, daemon, stack)) = with_bus("sr-key-none") else {
         return;
     };
     let readers = Readers::new(&session);
-    let bus = no_bus(&session);
+    let bus = format!("unix:path={}", daemon.path().display());
     let mut locker = Locker::start(&session, "none", &readers.empty, &bus, None);
+    let app = stack.wait_embedded();
+    let mut client = Client::connect_unregistered(&daemon.path());
+    let before = client.string(&app, STATUS, "Name");
     key(&session, "super+alt+s");
     locker.wait_log("`orca` is not installed");
     key(&session, "super+alt+s");
     wait("the second press's stage", || {
         locker.log().matches("is not installed").count() == 2
     });
+    // The stages have exited; the loop has heard them.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        client.string(&app, STATUS, "Name"),
+        before,
+        "the message row changed"
+    );
     assert!(readers.said().is_empty(), "a reader off PATH was run");
     let log = locker.log();
     assert!(!log.contains("could not start"), "{log}");
@@ -451,5 +479,89 @@ fn a_screen_reader_already_listening_is_told_so_and_nothing_starts() {
     });
     std::thread::sleep(Duration::from_millis(200));
     assert!(readers.said().is_empty(), "a second screen reader started");
+    unlock(&session, &mut locker);
+}
+
+#[test]
+fn stop_then_start_at_once_starts_a_new_reader_once_the_old_has_ended() {
+    let Some((session, daemon, stack)) = with_bus("sr-key-again") else {
+        return;
+    };
+    let readers = Readers::new(&session);
+    readers.slow_to_stop();
+    let bus = format!("unix:path={}", daemon.path().display());
+    let mut locker = Locker::start(&session, "again", &readers.installed, &bus, None);
+    stack.wait_embedded();
+    key(&session, "super+alt+s");
+    let first = readers.wait_said(1)[0].0;
+    // The reader listens on the bus, as Orca does once it is up.
+    let mut client = Client::connect_unregistered(&daemon.path());
+    client.register();
+    wait("its listener counted", || !stack.listeners().is_empty());
+    key(&session, "super+alt+s");
+    key(&session, "super+alt+s");
+    locker.wait_log("starting once the last one has ended");
+    let said = readers.wait_said(2);
+    assert!(!alive(first), "two readers at once");
+    assert!(alive(said[1].0));
+    let log = locker.log();
+    assert!(!log.contains("already running"), "{log}");
+    unlock(&session, &mut locker);
+}
+
+#[test]
+fn the_reader_asks_the_user_manager_for_a_scope_of_its_own() {
+    let Some((session, daemon, stack)) = with_bus("sr-key-scope") else {
+        return;
+    };
+    let systemd = Service::start(&daemon.path(), "org.freedesktop.systemd1", |call| {
+        if call.member == "StartTransientUnit" {
+            let mut body = Writer::new();
+            // An object path marshals as a string does.
+            body.str("/org/freedesktop/systemd1/job/1");
+            Answer::Return("o".to_owned(), body.take_body().unwrap_or_default())
+        } else {
+            Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned())
+        }
+    });
+    let readers = Readers::new(&session);
+    let bus = format!("unix:path={}", daemon.path().display());
+    let mut locker = Locker::start(&session, "scope", &readers.installed, &bus, None);
+    stack.wait_embedded();
+    key(&session, "super+alt+s");
+    let pid = readers.wait_said(1)[0].0;
+    let calls = systemd.calls();
+    let call = calls
+        .iter()
+        .find(|call| call.member == "StartTransientUnit")
+        .unwrap_or_else(|| panic!("no scope asked for: {calls:?}"));
+    assert_eq!(call.path, "/org/freedesktop/systemd1");
+    assert_eq!(call.interface, "org.freedesktop.systemd1.Manager");
+    let scope = format!("app-scootlock-screenreader-{pid}.scope");
+    let has = |needle: &[u8]| call.body.windows(needle.len()).any(|w| w == needle);
+    assert!(has(scope.as_bytes()), "the scope is named for the reader");
+    assert!(has(b"app.slice"));
+    assert!(
+        has(&u32::try_from(pid).unwrap().to_le_bytes()),
+        "the reader's own pid moves"
+    );
+    let log = locker.log();
+    assert!(!log.contains("not moved into a scope"), "{log}");
+    unlock(&session, &mut locker);
+}
+
+#[test]
+fn with_no_user_manager_the_reader_starts_where_it_is_and_says_so() {
+    let Some((session, daemon, stack)) = with_bus("sr-key-noscope") else {
+        return;
+    };
+    let readers = Readers::new(&session);
+    let bus = format!("unix:path={}", daemon.path().display());
+    let mut locker = Locker::start(&session, "noscope", &readers.installed, &bus, None);
+    stack.wait_embedded();
+    key(&session, "super+alt+s");
+    readers.wait_said(1);
+    locker.wait_log("not moved into a scope of its own");
+    assert_eq!(locker.log().matches("not moved into a scope").count(), 1);
     unlock(&session, &mut locker);
 }

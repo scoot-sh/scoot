@@ -21,10 +21,11 @@
 #   scoot says the session is unlocked.
 # - Then with no screen reader running: Super+Alt+S on the lock screen
 #   starts Orca (installed, so no setting is needed; `lock.toml` only
-#   points its debug log somewhere), Orca says the password field, the
-#   key again stops it, and a reader started from the lock screen keeps
-#   running after the unlock. With `key = false` in `lock.toml`, the key
-#   starts nothing.
+#   points its debug log somewhere) in a scope of its own, and Orca says
+#   the password field. The key twice at once stops it and starts a new
+#   one once it has ended. The reader keeps running after the unlock and
+#   after the unit that ran the lock has ended. With `key = false` in
+#   `lock.toml`, the key starts nothing.
 {
   pkgs,
   lib,
@@ -126,16 +127,25 @@ pkgs.testers.runNixOSTest {
 
 
     def lock_screen_orca():
-        """The pids of the Orca the lock screen started (its debug log is its own)."""
-        out = machine.execute("pgrep -u alice -f '${lockOrcaDebug}'")[1]
-        return out.split()
+        """The live processes in the lock screen's reader scopes. Not by
+        name or command line: Orca rewrites its process title."""
+        out = machine.succeed("grep -l 'app-scootlock-screenreader-' /proc/[0-9]*/cgroup 2>/dev/null || true")
+        pids = []
+        for path in out.split():
+            pid = path.split("/")[2]
+            state = machine.execute(f"awk '{{print $3}}' /proc/{pid}/stat")[1].strip()
+            if state and state != "Z":
+                pids.append(pid)
+        return pids
 
 
     def lock(tag):
-        """Locks, from a unit that outlives scootlock (as an idle daemon
-        does), so what scootlock starts is not stopped with it."""
+        """Locks from a unit of its own, as an idle daemon's service does:
+        when scootlock exits the unit ends and everything left in its
+        cgroup is stopped, so a reader that survives it lives in a scope
+        of its own."""
         as_alice(
-            f"systemd-run --user --remain-after-exit --unit=lock-{tag} {session} "
+            f"systemd-run --user --unit=lock-{tag} {session} "
             "--setenv=PATH=/run/current-system/sw/bin -- ${pkgs.runtimeShell} -c "
             f"'${lib.getExe scootlock} --ready-fd 3 3>/tmp/lock-ready-{tag}; echo $? > /tmp/lock-exit-{tag}'"
         )
@@ -266,33 +276,43 @@ pkgs.testers.runNixOSTest {
 
         with subtest("no screen reader running: Super+Alt+S on the lock screen starts Orca, which says the password field"):
             # Nothing listens on the accessibility bus any more, so the key
-            # is the lock screen's to start a reader with.
+            # is the lock screen's to start a reader with. `stop` waits for
+            # both to end.
             as_alice("systemctl --user stop orca-reader listener")
-            machine.wait_until_fails("pgrep -u alice -f '${orcaDebug}'", timeout=timedelta(seconds=60))
-            # Orca is installed: no setting is needed. This only gives the
-            # lock screen's Orca a debug log of its own.
             as_alice("mkdir -p /home/alice/.config/scoot")
             as_alice("cp /etc/scoot-vm/lock-reader.toml ${lockToml}")
             lock("reader")
             assert not lock_screen_orca(), "a screen reader started before the key"
             as_alice(f"{scoot} msg key super+alt+s")
-            machine.wait_until_succeeds("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
-            says(r"Speaking '[^']*\bPassword\b", 0, "${lockOrcaDebug}")
+            retry(lambda last_try: bool(lock_screen_orca()), timeout=timedelta(seconds=60))
             first = lock_screen_orca()
             machine.log(f"the lock screen's Orca: {first}")
+            machine.log(as_alice("systemctl --user list-units --type=scope --all 'app-scootlock-screenreader-*'"))
+            says(r"Speaking '[^']*\bPassword\b", 0, "${lockOrcaDebug}")
 
-        with subtest("Super+Alt+S again stops it; a third press starts one that outlives the unlock"):
+        with subtest("Super+Alt+S twice at once: Orca stops, and a new one starts once it has ended"):
             as_alice(f"{scoot} msg key super+alt+s")
-            machine.wait_until_fails("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
             as_alice(f"{scoot} msg key super+alt+s")
-            machine.wait_until_succeeds("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
+
+            def replaced(last_try):
+                now = lock_screen_orca()
+                if last_try:
+                    machine.log(f"the lock screen's Orca: {now} (first {first})")
+                return bool(now) and not set(now) & set(first)
+
+            retry(replaced, timeout=timedelta(seconds=60))
             again = lock_screen_orca()
-            assert len(again) == 1, f"one press, one Orca: {again}"
+            machine.log(f"the new Orca: {again}")
+
+        with subtest("the reader outlives the unlock and the unit that ran the lock"):
             unlock("reader")
+            # The lock's unit has ended with scootlock; make sure of it.
+            machine.execute(f"{alice} systemctl --user stop lock-reader")
             machine.sleep(timedelta(seconds=2))
-            assert lock_screen_orca() == again, "the screen reader ended with the lock screen"
-            machine.succeed("pkill -u alice -f '${lockOrcaDebug}'")
-            machine.wait_until_fails("pgrep -u alice -f '${lockOrcaDebug}'", timeout=timedelta(seconds=60))
+            assert lock_screen_orca() == again, f"the screen reader ended with the lock: {lock_screen_orca()} != {again}"
+            for pid in again:
+                machine.execute(f"kill {pid}")
+            retry(lambda last_try: not lock_screen_orca(), timeout=timedelta(seconds=60))
 
         with subtest("key = false: Super+Alt+S starts nothing"):
             as_alice("cp /etc/scoot-vm/lock-off.toml ${lockToml}")
