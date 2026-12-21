@@ -2032,5 +2032,84 @@ class UnsafeGateTestsTest(unittest.TestCase):
                 self.assertEqual(classify([path])["unsafe_gate_tests"], "true")
 
 
+
+class NoDiffEventsRunEverythingTest(unittest.TestCase):
+    """Main, nightly, dispatch, and a merge group whose base can't be
+    fetched classify no diff, so every job runs. That rests on each
+    output's starting value in the classify step being `true`: one that
+    started `false` would skip its jobs on those events with nothing else
+    failing, since a pull request's diff resets every value before the arms
+    run."""
+
+    EVENTS = {
+        "push": "",
+        "schedule": "",
+        "workflow_dispatch": "",
+        # The group's base can't be fetched: the scratch repository has no
+        # `origin`, as when the fetch fails in CI.
+        "merge_group": "0123456789abcdef0123456789abcdef01234567",
+    }
+
+    @staticmethod
+    def mapped_outputs():
+        """The classify outputs the `changes` job maps to its own."""
+        return set(re.findall(r"\$\{\{ steps\.classify\.outputs\.(\w+) \}\}", jobs()["changes"]))
+
+    @staticmethod
+    def run_event(event, mq_base, script=None):
+        script = ClassifyStepTest.classify_script() if script is None else script
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                            cwd=tmp, check=True, capture_output=True)
+            git("init", "-q")
+            # Two commits, so a diff would have something to read.
+            (tmp / "a.md").write_text("a\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            (tmp / "a.md").write_text("b\n")
+            git("commit", "-q", "-am", "change")
+            out = tmp / "out"
+            out.write_text("")
+            env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+                   "EVENT": event, "MQ_BASE": mq_base, "GITHUB_OUTPUT": str(out)}
+            subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            return dict(line.split("=", 1) for line in out.read_text().split())
+
+    # workspace-lint runs a crate change's workspace lints when linux does
+    # not; with linux running, it has nothing to add, so it is the one
+    # output that stays false.
+    STANDS_IN_FOR_LINUX = {"workspace_lint"}
+
+    def test_every_output_is_true_on_each_event_with_no_diff(self):
+        mapped = self.mapped_outputs()
+        self.assertGreater(len(mapped), 10, "the changes job's output mapping")
+        for event, mq_base in self.EVENTS.items():
+            with self.subTest(event=event):
+                got = self.run_event(event, mq_base)
+                self.assertEqual(set(got), mapped, "the step writes exactly the mapped outputs")
+                self.assertEqual(got["scoot"], "true")
+                self.assertEqual({k for k, v in got.items() if v != "true"}, self.STANDS_IN_FOR_LINUX)
+
+    def test_a_pull_request_with_the_same_change_runs_nothing(self):
+        # The control: the same scratch change, read as a pull request's
+        # diff, is a docs-only change and starts no job, so the test above
+        # sees the starting values and not the arms.
+        got = self.run_event("pull_request", "")
+        self.assertEqual({k for k, v in got.items() if v == "true"}, set())
+
+    def test_a_starting_value_of_false_fails_the_check(self):
+        script = ClassifyStepTest.classify_script()
+        for name in ("unsafe_gate_tests", "nix_flake", "scoot"):
+            with self.subTest(name=name):
+                line = f"\n{name}=true\n"
+                self.assertTrue(line in script, f"no {line.strip()!r} line in the classify step")
+                planted = script.replace(line, f"\n{name}=false\n", 1)
+                got = self.run_event("push", "", planted)
+                self.assertEqual({k for k, v in got.items() if v != "true"},
+                                 {name} | self.STANDS_IN_FOR_LINUX)
+
+
 if __name__ == "__main__":
     sys.exit(main())
