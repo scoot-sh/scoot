@@ -124,7 +124,16 @@ pkgs.testers.runNixOSTest {
             display = machine.succeed("cd ${runtime} && ls | grep -E '^wayland-[0-9]+$' | head -n1").strip()
             assert display, "scoot made no Wayland socket"
             session = f"--setenv=WAYLAND_DISPLAY={display} --setenv=XDG_SESSION_TYPE=wayland"
-            machine.log(as_alice("busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress"))
+            a11y_bus = as_alice("busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress")
+            machine.log(a11y_bus)
+            # The keys on the accessibility bus, for a failure to show: what
+            # the lock screen hands the registry and what the registry hands
+            # Orca.
+            address = a11y_bus.split('"')[1]
+            as_alice(
+                f"systemd-run --user --unit=a11y-monitor -- ${pkgs.runtimeShell} -c "
+                f"'${pkgs.dbus}/bin/dbus-monitor --address {address} > /tmp/a11y-monitor.log 2>&1'"
+            )
             as_alice(f"systemd-run --user --unit=listener -- {client} listen /tmp/heard.jsonl")
             wait_heard("the listener", lambda e: e["type"] == "listening")
             # Not --unit=orca: the Orca package ships its own orca.service.
@@ -209,6 +218,10 @@ pkgs.testers.runNixOSTest {
                     if last_try:
                         machine.log("\n".join(speaking()[mark:]) or f"Orca said nothing since line {mark}")
                         machine.log(f"the field said {inserted()!r}")
+                        machine.log(machine.succeed("grep -n -A12 -E 'DeviceEvent|Keystroke' /tmp/a11y-monitor.log | tail -n 300 || true"))
+                        wanted = ("AXDeviceManager", "INPUT EVENT", "KEYBOARD", "key watcher", "Insertion", "Reason for")
+                        log = machine.succeed("cat ${orcaDebug} || true")
+                        machine.log("\n".join([line for line in log.splitlines() if any(w in line for w in wanted)][-200:]))
                     return echoes() >= typed and inserted() == "\u25cf" * typed
 
                 retry(echoed, timeout=timedelta(seconds=30))

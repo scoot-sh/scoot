@@ -534,7 +534,7 @@ pkgs.testers.runNixOSTest {
             # What Orca made of the keys and the insertions, when it says
             # nothing: its input and text-event lines.
             log = reader.succeed("cat ${orcaDebug}")
-            wanted = ("KEYBOARD", "INPUT EVENT", "Insertion", "inserted", "Device", "DEVICE", "text-changed")
+            wanted = ("KEYBOARD", "INPUT EVENT", "AXDeviceManager", "key watcher", "Reason for", "Insertion")
             return "\n".join([line for line in log.splitlines() if any(w in line for w in wanted)][-200:])
 
         try:
