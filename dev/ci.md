@@ -214,8 +214,8 @@ The one-process `cargo test` pass
 (`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs in
 the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch.
 PRs skip it, because it was several minutes of each Linux job on the PR
-critical path. Every job takes it through the script but `linux`, whose
-step carries the same gate. In the queue it runs only in the jobs the `changes` job
+critical path. Every job takes it through the script, `linux` too, whose
+step also carries the gate. In the queue it runs only in the jobs the `changes` job
 marked changed, so a docs-only group runs no cargo test, and a test that
 only breaks when it shares a process blocks the merge instead of turning
 main red.
@@ -239,6 +239,16 @@ instead of 23. A `scootbar` change also runs the compositor jobs (the
 classify job sets `scoot` for it), so it costs the same. A group that
 touches only an isolated client, such as `scootlaunch` or `scootnotify`,
 grows by that job's one-process step, about 2-3 min.
+
+Tests run two per vCPU: ci.yml's `NEXTEST_TEST_THREADS` is 8, twice a
+runner's 4 vCPUs, and `scripts/ci-cargo-test` hands it to the one-process
+pass as `RUST_TEST_THREADS`. The suites mostly wait (on compositors,
+sockets and timers): on the dev VM (6 cores), one test per core kept the
+CPUs 30-57% busy, and two per core cut the wall time 36% for the
+compositor's suites, 36% for scootgreet's and 21% for scootbar's, with
+every test passing. nextest's profile has no `retries`, so a test that
+fails under the extra contention stays red. Deleting the variable goes
+back to one test per CPU.
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
 the nightly has its own group so it cannot displace a push run. Caches save

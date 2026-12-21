@@ -775,17 +775,14 @@ class StrictGateTest(unittest.TestCase):
         errors = new_errors(ci)
         self.assertTrue(any("bad gate" in e and "planted" in e for e in errors), errors)
 
-    def test_only_the_linux_job_calls_cargo_test_directly(self):
-        # Every other job takes the one-process pass through
-        # scripts/ci-cargo-test, which skips it on a pull request; a bare
-        # `cargo test` runs it there too. `linux`'s call sits in the step
-        # OneProcessGateTest holds to the same gate.
+    def test_no_job_calls_cargo_test_directly(self):
+        # Every job takes the one-process pass through scripts/ci-cargo-test,
+        # which skips it on a pull request and runs as many tests at once as
+        # nextest does; a bare `cargo test` runs it there too, at one test
+        # per CPU.
         bare = sorted(name for name, text in cf.jobs(CI_YML).items()
                       if calls_cargo_test(text))
-        self.assertEqual(bare, ["linux"])
-        for name in bare:
-            with self.subTest(job=name):
-                self.assertIsNotNone(cf.GATED_IF.fullmatch(cf.job_if(cf.jobs(CI_YML)[name]) or ""))
+        self.assertEqual(bare, [])
 
     def test_a_bare_cargo_test_is_found_however_the_line_runs_it(self):
         for line in ("cargo test -p scootgreet", "FOO=1 cargo test -p scootgreet",
