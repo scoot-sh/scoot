@@ -275,6 +275,8 @@ jobs:
             exit 1
           fi
           echo "ok: no font in scootbar's closure"
+          # A Nix expression: its ${...} is Nix's interpolation, not the shell's.
+          # shellcheck disable=SC2016
           nix build --impure --out-link result-scootbar-no-modules --print-out-paths --expr \
             '(builtins.getFlake (toString ./.)).packages.${builtins.currentSystem}.scootbar.override { buildNoDefaultFeatures = true; }'
           ./result-scootbar-no-modules/bin/scootbar --help | grep -F 'built with no modules'
