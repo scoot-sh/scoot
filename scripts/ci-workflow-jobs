@@ -29,19 +29,23 @@ everything, when:
 - a line after `jobs:` is outside that grammar (a flow-style job, a
   top-level key after the jobs, an `if:` or quoted value past its line, a
   block-scalar `if:`);
+- a job-level `if:` is quoted, or a job-level value holds a backslash:
+  GitHub decodes a double-quoted `\\x6e` to n, which this script would not;
 - anything outside the jobs changed (`on:`, `env:`, `permissions:`,
   `concurrency:`, `defaults:`, a comment above the first job);
 - the `changes` job itself changed (its outputs and the classify step
   decide what every other job does);
 - either version holds a YAML anchor, alias or merge key, through which
   one job's text can change another's;
-- a job that needs a changed job reads its `needs.<job>.` context (its
-  result or outputs), other than ci-ok, which only collects results;
+- a job that needs a changed job, other than ci-ok, which only collects
+  results, may read a needs context other than `needs.changes.`: it says
+  `needs` in any case (GitHub reads NEEDS as needs) past its `needs:` key,
+  or holds a backslash anywhere (an escape could spell needs);
 - a `needs:` that is not one name, a one-line `[a, b]` or a block list
   of `      - name` lines;
-- a job-level `if:` that names `needs.` but is not the forceable shape,
-  `${{ !cancelled() && T }}` with T one `needs.changes.outputs.X != 'false'`
-  test, a parenthesised `||` of them or an `&&` chain of them, or one
+- a job-level `if:` that says `needs`, in any case, but is not the
+  forceable shape, `${{ !cancelled() && T }}` with T one
+  `needs.changes.outputs.X != 'false'` test, a parenthesised `||` of them or an `&&` chain of them, or one
   naming an output the `changes` job does not have;
 - a job that a running job needs has an `if:` it cannot force (one with
   no `needs.`, such as an event test);
@@ -82,7 +86,13 @@ _FLOW_NAMES = re.compile(r"\[[ \t]*[\w-]+(?:[ \t]*,[ \t]*[\w-]+)*[ \t]*,?[ \t]*\
 def single_line(key, value):
     """Unsure unless value is a whole scalar on one line (needs: may also be
     a one-line [a, b])."""
+    if "\\" in value:
+        # A double-quoted \x6e is n: GitHub decodes it, and this script
+        # would read past it.
+        raise Unsure(f"a backslash in a {key}: value: {value!r}")
     if value[0] in "\"'":
+        if key == "if":
+            raise Unsure(f"a quoted if: (no real one is quoted): {value!r}")
         if not _QUOTED.fullmatch(value):
             raise Unsure(f"a {key}: string that does not close on its line: {value!r}")
     elif value[0] == "[":
@@ -172,17 +182,42 @@ _GATED = re.compile(r"\$\{\{ !cancelled\(\) && "
                     r" \}\}")
 
 
+# GitHub reads context names in any case: NEEDS.promo is needs.promo.
+_NEEDS_WORD = re.compile(r"(?i)needs")
+_CHANGES_READ = re.compile(r"(?i)needs\.changes\.")
+
+
+def reads_needs(job):
+    """Whether a job could read a needed job's context other than changes'.
+
+    Yes for any `needs`, in any case, outside its `needs:` key and
+    `needs.changes.` reads, and for any backslash: in a double-quoted
+    scalar `\\x6eeeds` is needs, which GitHub decodes. It errs towards
+    yes (a comment saying "needs" counts): only ci-ok needs more than
+    changes in today's ci.yml, and ci-ok is skipped."""
+    text, _ = job
+    rest, under_needs = [], False
+    for line in text.splitlines():
+        key = _KEY.fullmatch(line)
+        if key:
+            under_needs = key.group(1) == "needs"
+        if not under_needs:
+            rest.append(line)
+    rest = "\n".join(rest)
+    return "\\" in rest or bool(_NEEDS_WORD.search(_CHANGES_READ.sub("", rest)))
+
+
 def gate(job):
     """(has an if:, the outputs it names): its `changes` outputs when the
-    `if:` is the forceable shape, [] when it names no `needs.`; anything
-    else is Unsure. split() already refused an if: past its line."""
+    `if:` is the forceable shape, [] when it names no `needs` in any case;
+    anything else is Unsure. split() already refused an if: past its line."""
     _, keys = job
     if "if" not in keys:
         return False, []
     value = keys["if"][0]
     if _GATED.fullmatch(value):
         return True, re.findall(_TERM, value)
-    if not value or "needs." in value:
+    if not value or _NEEDS_WORD.search(value):
         raise Unsure(f"an if: it cannot force: {value!r}")
     return True, []
 
@@ -223,8 +258,8 @@ def touched(base_text, head_text):
         for dependent in dependents.get(name, []):
             if dependent == COLLECTOR:
                 continue
-            if re.search(rf"needs\.{re.escape(name)}\.", head_jobs[dependent][0]):
-                raise Unsure(f"{dependent} reads needs.{name}")
+            if reads_needs(head_jobs[dependent]):
+                raise Unsure(f"{dependent} needs {name} and may read its context")
             todo.append(dependent)
     # What a running job needs must run too, or GitHub skips it.
     # ci-ok runs on every event and passes on skipped jobs, so what it

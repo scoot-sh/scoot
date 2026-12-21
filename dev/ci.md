@@ -204,19 +204,24 @@ side so a run costs the longest job, not the sum:
     the jobs, an odd indent, a tab, a flow mapping, a block scalar or a
     multi-line string as a job key's value, a `[ ]` list for any key but
     `needs:`, or an `if:` that goes on past its line;
+  - a quoted job-level `if:`, or a backslash in any job key's value:
+    GitHub decodes a double-quoted `\x6e` to `n`, and the script doesn't;
   - text outside `jobs:` changed (`on`, `env`, `permissions`,
     `concurrency`, a comment above the first job);
   - the `changes` job changed;
   - a YAML anchor, alias or merge key anywhere in either version;
-  - a job that needs a changed job, other than `ci-ok`, reads its
-    `needs.<job>.` context;
+  - a job that needs a changed job, other than `ci-ok`, could read a
+    `needs` context other than `needs.changes.`. It counts as reading one
+    if it says `needs` in any case outside its `needs:` key, because
+    GitHub reads `NEEDS` as `needs`. A backslash anywhere in it counts
+    too, since an escape can spell `needs`;
   - a `needs:` that isn't one name, a one-line `[a, b]` or a block list of
     names, or that names something that isn't a job;
-  - a job-level `if:` that names `needs.` but isn't the forceable shape:
-    `${{ !cancelled() && T }}`, where T is one positive
+  - a job-level `if:` that says `needs`, in any case, but isn't the
+    forceable shape: `${{ !cancelled() && T }}`, where T is one positive
     `needs.changes.outputs.X != 'false'` test, a bracketed `||` of them, or
     an `&&` chain of them. An `if:` that names an output the `changes` job
-    lacks counts too. An `if:` that names no `needs.` is fine;
+    lacks counts too. An `if:` with no `needs` in it is fine;
   - a job that a running job needs has an `if:` it can't force, such as an
     event test;
   - `ci.yml` at either commit is missing or has no `jobs:`.

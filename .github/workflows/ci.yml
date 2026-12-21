@@ -536,7 +536,8 @@ jobs:
             # and of every job that needs one, and they are set below, after
             # the rules that lower outputs. When it cannot tell (text
             # outside the jobs changed, the changes job itself, a YAML anchor
-            # or alias, a job that reads a changed job's needs context),
+            # or alias, an escape, a job that may read a changed job's needs
+            # context),
             # ci.yml stays in the list and the catch-all runs everything.
             if grep -qxF .github/workflows/ci.yml <<<"$changed" && forced=$(python3 scripts/ci-workflow-jobs "$base"); then
               printf 'ci.yml changes the jobs behind:\n%s\n' "$forced"

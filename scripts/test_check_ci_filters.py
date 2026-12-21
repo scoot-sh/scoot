@@ -1382,9 +1382,20 @@ class WorkflowJobsTest(unittest.TestCase):
         self.assertEqual(self.run_edit(self.edit_promo_step, base=base), {"promo", "lab", "portal"})
 
     def test_a_dependent_that_reads_the_jobs_context_runs_everything(self):
-        for read in ("needs.promo.result", "needs.promo.outputs.x"):
+        for read in ("needs.promo.result", "needs.promo.outputs.x",
+                     # GitHub reads context names in any case.
+                     "NEEDS.promo.result", "Needs['promo'].result", "toJSON(needs)"):
             with self.subTest(read):
                 job = self.AFTER_PROMO.replace("echo after", f"echo ${{{{ {read} }}}}")
+                base = lambda t, job=job: self.plant(t, job)
+                self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+        # In a double-quoted scalar GitHub decodes x6e and u006e escapes to n,
+        # so each of these reads needs.promo without the text saying needs.
+        for escape in ("x6e", "u006e"):
+            with self.subTest(escape):
+                job = self.AFTER_PROMO.replace(
+                    "      - run: echo after\n",
+                    f'      - run: "echo ${{{{ {chr(92) + escape}eeds.promo.result }}}}"\n')
                 base = lambda t, job=job: self.plant(t, job)
                 self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
 
@@ -1400,6 +1411,13 @@ class WorkflowJobsTest(unittest.TestCase):
     def test_an_edit_to_the_changes_job_runs_everything(self):
         head = lambda t: t.replace("    name: Changed paths\n", "    name: Changed paths\n    # planted\n", 1)
         self.assertEqual(self.run_edit(head), self.EVERYTHING)
+        # Also where no job that needs it says needs anywhere else, so only
+        # the rule on the changes job itself can catch it.
+        wj = self.script_module()
+        base = ("on: push\njobs:\n  changes:\n    runs-on: a\n"
+                "  only:\n    needs: changes\n    runs-on: a\n")
+        with self.assertRaisesRegex(wj.Unsure, "the changes job changed"):
+            wj.touched(base, base.replace("    runs-on: a\n", "    runs-on: b\n", 1))
 
     def test_a_yaml_anchor_alias_or_merge_key_runs_everything(self):
         for what, line in {
@@ -1490,6 +1508,21 @@ class WorkflowJobsTest(unittest.TestCase):
             "folded block, a blank line first": "    if: >\n\n      ${{ needs.changes.outputs.promo == 'false' }}\n",
             "quoted, a blank line inside": ("    if: \"${{ !cancelled() &&\n\n"
                                             "      needs.changes.outputs.promo == 'false' }}\"\n"),
+        }.items():
+            with self.subTest(what):
+                self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
+
+    def test_an_escaped_quoted_or_capitalised_if_runs_everything(self):
+        # GitHub decodes a double-quoted x6e or u006e escape to n and reads
+        # NEEDS as needs, so each of these is promo's real gate in a form the
+        # script would not read.
+        gate = "!cancelled() && {}eeds.changes.outputs.promo != 'false'"
+        for what, new in {
+            "x6e escape in double quotes": f'    if: "${{{{ {gate.format(chr(92) + "x6e")} }}}}"\n',
+            "u006e escape in double quotes": f'    if: "${{{{ {gate.format(chr(92) + "u006e")} }}}}"\n',
+            "double-quoted": f'    if: "${{{{ {gate.format("n")} }}}}"\n',
+            "single-quoted": "    if: '${{ !cancelled() && needs.changes.outputs.promo != ''false'' }}'\n",
+            "capitalised": f"    if: ${{{{ {gate.format('N').replace('Needs', 'NEEDS')} }}}}\n",
         }.items():
             with self.subTest(what):
                 self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
