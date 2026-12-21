@@ -3,8 +3,8 @@
 # libatspi through GObject introspection, as Orca reads it. `walk APP`
 # prints the tree of the application named APP as JSON (`null` while it
 # is not registered); `count APP` prints how many times the desktop
-# lists it; `listen FILE` writes each focus, announcement and
-# window event as a JSON line.
+# lists it; `listen FILE` writes each focus, announcement, text
+# change and window event as a JSON line.
 { pkgs }:
 
 let
@@ -48,8 +48,10 @@ let
     def walk(acc, depth, out):
         node = described(acc)
         node["depth"] = depth
-        # No node offers text: the password field above all.
-        node["text"] = acc.get_text_iface() is not None
+        # A field's text, as a screen reader reads it: the password
+        # field's only ever its mask characters.
+        has_text = acc.get_text_iface() is not None
+        node["text"] = Atspi.Text.get_text(acc, 0, -1) if has_text else None
         out.append(node)
         for i in range(acc.get_child_count()):
             child = acc.get_child_at_index(i)
@@ -71,7 +73,12 @@ let
             out.write(json.dumps(record) + "\n")
 
         listener = Atspi.EventListener.new(heard)
-        for kind in ("object:state-changed:focused", "object:announcement", "window:activate"):
+        for kind in (
+            "object:state-changed:focused",
+            "object:announcement",
+            "object:text-changed",
+            "window:activate",
+        ):
             listener.register(kind)
         out.write(json.dumps({"type": "listening"}) + "\n")
         Atspi.event_main()

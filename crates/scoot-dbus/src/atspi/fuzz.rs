@@ -19,7 +19,8 @@
 //! the signature it claims. The difference between the two tables goes
 //! through [`tree::changes`] and each change's signal body through
 //! [`wire::event_into`], as the bridge says it, and each body must read
-//! back as an event's. Last, the whole input is parsed as one D-Bus
+//! back as an event's; a text change's slices must be as long as they
+//! say, and a password field's only masks. Last, the whole input is parsed as one D-Bus
 //! message and, when it is a method call, answered the same way.
 //!
 //! The bridge's connection (`Serve::work`'s own registry replies and
@@ -78,7 +79,7 @@ const INTERFACES: [&str; 9] = [
     "org.a11y.atspi.Socket",
 ];
 
-const MEMBERS: [&str; 34] = [
+const MEMBERS: [&str; 45] = [
     "Get",
     "GetAll",
     "Set",
@@ -112,15 +113,26 @@ const MEMBERS: [&str; 34] = [
     "ScrollTo",
     "ScrollToPoint",
     "GetText",
+    "GetCharacterAtOffset",
+    "GetStringAtOffset",
+    "GetTextAtOffset",
+    "GetTextBeforeOffset",
+    "GetTextAfterOffset",
+    "GetNSelections",
+    "GetSelection",
+    "GetCharacterExtents",
+    "GetRangeExtents",
+    "GetOffsetAtPoint",
+    "SetCaretOffset",
     "",
 ];
 
-const SIGNATURES: [&str; 16] = [
+const SIGNATURES: [&str; 18] = [
     "", "s", "ss", "ssv", "i", "u", "iiu", "iiiiu", "ii", "uii", "v", "sv", "ssvs", "as", "x",
-    "(so)",
+    "(so)", "iu", "ib",
 ];
 
-const PROPERTIES: [&str; 14] = [
+const PROPERTIES: [&str; 16] = [
     "Name",
     "Description",
     "Parent",
@@ -135,6 +147,8 @@ const PROPERTIES: [&str; 14] = [
     "InterfaceVersion",
     "Id",
     "Text",
+    "CharacterCount",
+    "CaretOffset",
 ];
 
 /// The input, read a piece at a time; past its end every read is zero
@@ -220,10 +234,10 @@ pub fn atspi(data: &[u8]) -> usize {
     };
     let mut w = Writer::new();
     let mut path = String::new();
-    tree::changes(&old, &said, &mut |change| {
-        signal(&mut w, &said, &ctx, &mut path, change);
-    });
     let mut scratch = String::new();
+    tree::changes(&old, &said, &mut |change| {
+        signal(&mut w, &old, &said, &ctx, &mut path, &mut scratch, change);
+    });
     let mut args = Writer::new();
     let mut returned = 0;
     for _ in 0..MAX_CALLS {
@@ -278,8 +292,25 @@ fn fill(input: &mut Input<'_>, tree: &mut Tree) {
             _ => 0,
         };
         tree.put(id, role, parent, shown, states);
-        tree.set_name(id, input.text());
-        tree.set_description(id, input.text());
+        let name = input.text();
+        let description = input.text();
+        tree.set_name(id, name);
+        tree.set_description(id, description);
+        // A field's text, as the screens give it, from what the table
+        // already holds (so the seed corpus reads as it was written): an
+        // entry's is its name, a password field's that many masks, their
+        // caret and selection from the states' high bits (past the end
+        // included).
+        let caret = usize::from((states >> 48) as u16);
+        let all_selected = states & (1 << 47) != 0;
+        if role == role::ENTRY {
+            tree.set_text(id, name, caret, all_selected);
+        } else if role == role::PASSWORD_TEXT {
+            let chars = name.chars().count() + usize::from(description.len() > 100) * 5000;
+            tree.set_masked(id, chars, caret, all_selected);
+        } else {
+            tree.set_no_text(id);
+        }
     }
 }
 
@@ -320,10 +351,53 @@ fn walk(tree: &Tree) {
     }
 }
 
-/// One change's signal body, as the bridge's `emit` writes it.
-fn signal(w: &mut Writer, tree: &Tree, ctx: &Context, path: &mut String, change: Change) {
+/// One change's signal bodies, as the bridge's `emit` writes them.
+fn signal(
+    w: &mut Writer,
+    old: &Tree,
+    tree: &Tree,
+    ctx: &Context,
+    path: &mut String,
+    scratch: &mut String,
+    change: Change,
+) {
     let node = |id: NodeId| tree.get(id);
     match change {
+        Change::Text(id) => {
+            let (Some(was), Some(is)) = (old.get(id), tree.get(id)) else {
+                return;
+            };
+            let edit = tree::edit(&was.text, &is.text);
+            for (what, text, range) in [
+                ("delete", &was.text, edit.deleted),
+                ("insert", &is.text, edit.inserted),
+            ] {
+                let Some((start, len)) = range else {
+                    continue;
+                };
+                let slice = text.slice(start, len, scratch);
+                if text.kind == tree::TextKind::Masked {
+                    assert!(
+                        slice.chars().all(|c| c == tree::MASK),
+                        "node {id}'s masked {what} said {slice:?}"
+                    );
+                }
+                assert_eq!(
+                    slice.chars().count(),
+                    len as usize,
+                    "node {id}'s {what} of {len} at {start}"
+                );
+                wire::event_into(w, what, start as i32, len as i32, wire::Data::Str(slice));
+                if let Some(body) = w.body() {
+                    reads_as(body, wire::EVENT_SIGNATURE, "an event");
+                }
+            }
+            return;
+        }
+        Change::Caret(id) => {
+            let caret = node(id).map_or(0, |n| n.text.caret);
+            wire::event_into(w, "", caret as i32, 0, Data::Int(0));
+        }
         Change::Name(id) => {
             let name = node(id).map_or("", |n| n.name.as_str());
             wire::event_into(w, "accessible-name", 0, 0, Data::Str(name));

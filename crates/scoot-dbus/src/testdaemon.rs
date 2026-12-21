@@ -48,7 +48,7 @@ impl Daemon {
     }
 
     /// As [`Daemon::spawn`], with `name` activatable: the first message
-    /// to it starts `sh -c script` and is held until someone owns the
+    /// to it starts `sh` on `script` and is held until someone owns the
     /// name (the test, as a stand-in for the service started), as a
     /// session bus starts at-spi2-registryd.
     pub fn spawn_activating(name: &str, script: &str) -> Option<Self> {
@@ -93,11 +93,17 @@ impl Daemon {
                 .expect("a sh on PATH");
             let service_dir = dir.join("services");
             std::fs::create_dir_all(&service_dir).expect("a service directory");
+            // The script in a file of its own, and both paths quoted: a
+            // quote in either (a temporary directory's name) is still
+            // one argument.
+            let script_path = service_dir.join(format!("{name}.sh"));
+            std::fs::write(&script_path, script).expect("the service's script");
             std::fs::write(
                 service_dir.join(format!("{name}.service")),
                 format!(
-                    "[D-BUS Service]\nName={name}\nExec={} -c '{script}'\n",
-                    shell.display()
+                    "[D-BUS Service]\nName={name}\nExec={} {}\n",
+                    sh_quote(&shell.to_string_lossy()),
+                    sh_quote(&script_path.to_string_lossy())
                 ),
             )
             .expect("a service file");
@@ -239,6 +245,13 @@ impl Daemon {
             abstract_name: Some(name.to_owned()),
         })
     }
+}
+
+/// `s` as one argument to a shell (and to a D-Bus `Exec=` line, which
+/// splits as a shell does): single-quoted, each `'` closed, escaped and
+/// opened again.
+pub fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 impl Drop for Daemon {

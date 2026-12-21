@@ -104,8 +104,19 @@ it starts, "You can try again now." when it ends, and Caps Lock as you
 turn it on. Your name, the clock and the keyboard layout (when you have
 more than one) are there to read too. The lock screen has no buttons.
 
-It never hears what you type: the password field has no text for a
-screen reader to read.
+As you type, Orca echoes each key as a dot (●), as it does in any GTK
+password field. The field's text is only those dots, one per character,
+so a screen reader hears how long the password is and never what it is.
+Backspace is said too.
+
+What goes out while a screen reader listens: how many characters the
+password has, when each was typed, and the editing keys as themselves
+(Backspace, Delete, the arrows, Enter, Escape). Each key that types goes
+as a dot, pressed and released at once, so how long you held it does
+not go out, and Shift and Caps Lock are left out. That is what GTK 3
+tells a screen reader of a password field. Any program in your session
+can join the accessibility bus and see it, while the screen is locked
+too. While nothing listens on that bus, no key goes out.
 
 scootlock reaches the screen reader the way any app in your session does,
 through the accessibility bus on your session bus. It needs at-spi2-core
@@ -143,7 +154,8 @@ does, ends when that service does, and scootlock logs a line saying so.
 - Super+Alt+S stops the program `command` names and the processes it
   started. A wrapper script that starts the real reader in the
   background and exits, instead of `exec`ing it, leaves that reader out
-  of reach: end it with `exec`.
+  of reach: end it with `exec`. So does a child that starts a process
+  group or session of its own, as a daemon does.
 - If the reader cannot start (it is set to on in `lock.toml` but not
   installed, or it fails to run), the line under the field says "The
   screen reader could not start." The lock is not affected. While a
@@ -175,10 +187,18 @@ A file scootlock cannot read or use is logged and the defaults apply.
 
 Limits:
 
-- Orca's own keyboard commands, such as reading the whole screen or
-  "where am I", do not work under scoot, locked or not: scoot gives Orca no
-  way to read the keyboard. Orca still says where focus is and each new
-  line, which is all the lock screen needs.
+- scootlock hands Orca each key so it can echo it. Orca runs its own
+  commands on the keys it is handed, but cannot keep a key from the lock
+  screen: the key goes to the password field as well. A key that types
+  reaches Orca only as a dot, and Shift and Caps Lock not at all, so
+  Orca's commands on letters do not run, nor any that use Caps Lock as
+  the Orca key (its laptop layout). Insert, the arrows, the function
+  keys, Tab, Enter, Escape, the keypad's Enter and the rest of the
+  keypad while Num Lock is off go as themselves, so an
+  Orca command on one of those may run while the key also does what it
+  does on the lock screen: the keypad's Enter, Orca's "where am I", also
+  unlocks with what you have typed. Orca still says where focus is and
+  each new line, which is all the lock screen needs.
 - While the session is locked, scoot sends keys only to the lock screen,
   so your other apps lose focus and Orca follows the lock screen. Orca may
   still speak what an app behind the lock sends it on its own, such as a

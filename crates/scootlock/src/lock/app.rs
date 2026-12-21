@@ -340,6 +340,9 @@ impl App {
             row: &self.ui.row,
             caps_lock: self.input.caps_lock(),
             layout: self.input.layout_name(),
+            chars: self.entry.char_len(),
+            caret: self.entry.caret_chars(),
+            selected_all: self.entry.selected_all(),
         };
         self.a11y.turn(&drawn);
     }
@@ -394,6 +397,9 @@ impl App {
     pub fn key_event(&mut self, event: wayland_client::protocol::wl_keyboard::Event) {
         let accepts = self.policy.accepts_typing();
         let action = self.input.on_event(event, &mut self.entry, accepts);
+        if let Some(key) = self.input.take_key() {
+            self.a11y.key(key);
+        }
         self.key_action(action);
     }
 
@@ -401,6 +407,9 @@ impl App {
     pub fn key_repeat(&mut self) {
         let accepts = self.policy.accepts_typing();
         let action = self.input.on_repeat(&mut self.entry, accepts);
+        if let Some(key) = self.input.take_key() {
+            self.a11y.key(key);
+        }
         self.key_action(action);
     }
 

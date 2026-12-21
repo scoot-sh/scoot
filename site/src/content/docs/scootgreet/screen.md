@@ -256,13 +256,32 @@ hears:
   "Going back once this check is done.", and Caps Lock turning on,
   without focus moving.
 
-It never hears what you type. The password field has no text for it to
-read, and the username field is named for what it asks.
+- each key you type, as a GTK text field says it: the username as you
+  type it, and the password as one dot (●) per character, so it hears
+  how long the password is and never what it is. Backspace and Delete
+  are said too, and a wrong password clearing the field.
 
-Orca's own keyboard commands, such as reading the whole screen or "where
-am I", do not work on the login screen: cage, the compositor it runs in,
-gives Orca no way to read the keyboard. Move with the screen's keys
-instead (Tab, the arrows, Enter, Escape), and Orca says where you are.
+The password's characters never reach the screen reader. Its field's
+text is only the dots. Each key that types into it goes out as a dot,
+pressed and released at once, with Shift and Caps Lock left out, even
+when focus leaves the field (Escape, Shift+Tab, a new prompt) before you
+let go of the key. What does go
+out is how many characters the password has, when each was typed, and
+the editing keys as themselves (Backspace, Delete, the arrows, Enter,
+Escape). That is what GTK 3 tells a screen reader of a password field.
+Any program on the login screen's accessibility bus can see it, and
+only the greeter user's own programs, such as Orca, are on that bus.
+
+The screen hands each key to the screen reader as it goes to the field,
+so Orca can echo it. Orca runs its own commands on the keys it is
+handed, but cannot keep a key from the screen: the key goes to the field
+as well, so a command on a letter also types the letter. In the password
+field a key that types reaches Orca only as a dot, and Caps Lock not at
+all, so there Orca's commands on letters do not run, nor any that use
+Caps Lock as the Orca key. Move with the screen's
+keys (Tab, the arrows, Enter, Escape), and Orca says where you are.
+Selecting the whole password and typing over it with as many characters
+says nothing new, since the dots are the same.
 
 The screen needs at-spi2-core installed (`at-spi-bus-launcher` and its
 registry), a session bus for the greeter user (`DBUS_SESSION_BUS_ADDRESS`,

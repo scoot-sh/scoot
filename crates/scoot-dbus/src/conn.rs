@@ -312,7 +312,7 @@ pub enum Event {
 #[derive(Debug)]
 struct Pending {
     serial: u32,
-    callee: String,
+    callee: std::borrow::Cow<'static, str>,
     token: u64,
     sent: Instant,
 }
@@ -534,12 +534,57 @@ impl Conn {
         if self.waits_for_reply(flags) {
             self.pending.push(Pending {
                 serial,
-                callee: destination.to_owned(),
+                callee: std::borrow::Cow::Owned(destination.to_owned()),
                 token,
                 sent: Instant::now(),
             });
         }
         self.outbox.extend_from_slice(&message);
+        Ok(serial)
+    }
+
+    /// As [`Conn::call`], to a destination known when built, the message
+    /// built in the buffer kept for it: no allocation once the waiting
+    /// calls have had room for this one (what a call made on every key
+    /// needs).
+    #[allow(clippy::too_many_arguments)]
+    pub fn call_static(
+        &mut self,
+        destination: &'static str,
+        path: &str,
+        interface: &str,
+        member: &str,
+        body_sig: &str,
+        body: &[u8],
+        flags: u8,
+        token: u64,
+    ) -> Result<u32, CallError> {
+        if !self.pending_can_wait(flags) {
+            return Err(CallError::Full);
+        }
+        let serial = self.next_serial();
+        let writer = &mut self.scratch;
+        writer.reset();
+        writer.begin_call(
+            serial,
+            destination,
+            path,
+            interface,
+            member,
+            body_sig,
+            flags,
+        );
+        writer.raw(body);
+        let message = writer.finish_in_place().ok_or(CallError::TooLarge)?;
+        self.outbox.extend_from_slice(message);
+        if self.waits_for_reply(flags) {
+            self.pending.push(Pending {
+                serial,
+                callee: std::borrow::Cow::Borrowed(destination),
+                token,
+                sent: Instant::now(),
+            });
+        }
         Ok(serial)
     }
 

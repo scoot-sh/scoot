@@ -30,6 +30,9 @@ fn drawn<'a>(state: UiState, line: &'a MessageLine) -> Drawn<'a> {
         row: line,
         caps_lock: false,
         layout: None,
+        chars: 0,
+        caret: 0,
+        selected_all: false,
     }
 }
 

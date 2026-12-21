@@ -11,13 +11,17 @@
 //! so no bus, however slow or silent, stands between the lock request and
 //! the first frame, or between a key and the unlock.
 //!
-//! Never any typed text: the field is named for what it asks, it has no
-//! text interface, and no key is ever forwarded to the bus. Nothing here
+//! Never the password: the field's text is one mask character per
+//! character typed, as GTK's password entry exposes it (its length, as
+//! the dots on the screen show it), and each key is handed to the screen
+//! reader as that mask, so it can echo it ([`A11y::key`]). Nothing here
 //! can act on the lock either: the bridge answers questions and has no
 //! Action interface.
 
+use scoot_dbus::atspi::key::Held;
 use scoot_dbus::atspi::tree::NO_PARENT;
-use scoot_dbus::atspi::{Bridge, NodeId, Politeness, Tree, role, state};
+use scoot_dbus::atspi::{Bridge, Key, NodeId, Politeness, Tree, role, state};
+use scootui::auth_screen::input::KeyNote;
 use scootui::entry::{MessageKind, MessageLine};
 
 use crate::auth::policy::UiState;
@@ -59,6 +63,11 @@ pub struct Drawn<'a> {
     pub caps_lock: bool,
     /// The active layout's name, when there is more than one.
     pub layout: Option<&'a str>,
+    /// The field's length in characters, its caret's place, and whether
+    /// all of it is selected: what the screen reader is told of it.
+    pub chars: usize,
+    pub caret: usize,
+    pub selected_all: bool,
 }
 
 /// The screen reader's side of the lock screen.
@@ -92,6 +101,27 @@ impl A11y {
             });
         self.bridge.commit();
     }
+
+    /// Hands the screen reader a key the field took, as its mask: every
+    /// key on the lock screen goes to the password. Nothing while none
+    /// listens.
+    pub fn key(&mut self, note: KeyNote) {
+        self.bridge.key(key_of(note), true);
+    }
+}
+
+/// `note` as AT-SPI has a key: X's keycode, AT-SPI's modifier bits.
+pub fn key_of(note: KeyNote) -> Key {
+    let m = note.modifiers;
+    let held = Held {
+        shift: m.shift,
+        caps_lock: m.caps_lock,
+        ctrl: m.ctrl,
+        alt: m.alt,
+        logo: m.logo,
+        num_lock: m.num_lock,
+    };
+    Key::from_evdev(note.pressed, note.keysym, note.evdev, held)
 }
 
 /// What has been spoken, so each line is said once, as it appears.
@@ -189,6 +219,7 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
     }
     tree.put(FIELD, role::PASSWORD_TEXT, FRAME, true, field);
     tree.set_name(FIELD, PASSWORD);
+    tree.set_masked(FIELD, drawn.chars, drawn.caret, drawn.selected_all);
     // A hint under the field is what the field is for.
     let hint = match drawn.row.kind() {
         Some(MessageKind::Hint) => drawn.row.text().unwrap_or(""),

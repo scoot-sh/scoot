@@ -24,6 +24,22 @@ pub const DESKTOP: (&str, &str) = ("org.a11y.atspi.Registry", "/org/a11y/atspi/a
 /// The registry's name, and where its own interface is.
 pub const REGISTRY: &str = "org.a11y.atspi.Registry";
 pub const REGISTRY_PATH: &str = "/org/a11y/atspi/registry";
+/// The registry's keyboard, which apps hand their keys to.
+pub const DEC: &str = "org.a11y.atspi.DeviceEventController";
+/// How at-spi2-core's registry reads a key handed to it
+/// (`spi_dbus_demarshal_deviceEvent`): the keycode and modifiers signed,
+/// not as its introspection's `(uiuuisb)`.
+const KEY_SIGNATURE: &str = "(uiiiisb)";
+
+/// A key as an app handed it to the registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandedKey {
+    pub released: bool,
+    pub keysym: u32,
+    pub keycode: u32,
+    pub modifiers: u32,
+    pub string: String,
+}
 
 /// `org.a11y.Bus` and the registry, on the daemon's bus.
 pub struct Stack {
@@ -32,8 +48,14 @@ pub struct Stack {
     registry: Service,
     /// Who listens for which events: `(listener, event)`.
     listeners: Arc<Mutex<Vec<(String, String)>>>,
+    /// How long the registry takes to answer each key handed to it, in
+    /// milliseconds, one after another: [`NEVER`] takes them and says
+    /// nothing, as one whose screen reader hangs.
+    answers_keys: Arc<KeyAnswers>,
     /// The daemon's socket, for a registry started again.
     path: std::path::PathBuf,
+    /// A registry waiting in the bus's queue for the name.
+    queued: Option<Service>,
 }
 
 impl Stack {
@@ -75,12 +97,15 @@ impl Stack {
             }
         });
         let listeners: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
-        let registry = start_registry(&daemon.path(), &listeners);
+        let answers_keys = Arc::new(KeyAnswers::default());
+        let registry = start_registry(&daemon.path(), &listeners, &answers_keys);
         Self {
             bus,
             registry,
             listeners,
+            answers_keys,
             path: daemon.path(),
+            queued: None,
         }
     }
 
@@ -93,7 +118,90 @@ impl Stack {
         if let Ok(mut listeners) = self.listeners.lock() {
             listeners.clear();
         }
-        self.registry = start_registry(&self.path, &self.listeners);
+        self.registry = start_registry(&self.path, &self.listeners, &self.answers_keys);
+    }
+
+    /// Starts a second registry, queued with the bus for the name
+    /// ([`Service::start_queued`]): [`Stack::hand_over`] makes it the one.
+    pub fn queue_registry(&mut self) {
+        let outbox = Outbox::default();
+        let listeners = Arc::clone(&self.listeners);
+        let answers_keys = Arc::clone(&self.answers_keys);
+        let sending = Arc::clone(&outbox);
+        self.queued = Some(Service::start_queued(
+            &self.path,
+            REGISTRY,
+            outbox,
+            move |call| answer_registry(call, &listeners, &answers_keys, &sending),
+        ));
+    }
+
+    /// The registry goes, and the bus hands its name straight to the
+    /// queued one ([`Stack::queue_registry`]): one signal says the owner
+    /// changed, with no moment the name had none.
+    pub fn hand_over(&mut self) {
+        let next = self.queued.take().expect("a registry queued");
+        if let Ok(mut listeners) = self.listeners.lock() {
+            listeners.clear();
+        }
+        // The old one is dropped here, its connection with it.
+        self.registry = next;
+    }
+
+    /// Whether the registry answers the keys handed to it from now on.
+    pub fn answer_keys(&self, answer: bool) {
+        self.answers_keys.after.store(
+            if answer { 0 } else { NEVER },
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    /// The registry answers none of the next `keys` keys, and the rest
+    /// as before: an answer lost.
+    pub fn skip_key_answers(&self, keys: u32) {
+        self.answers_keys
+            .skip
+            .store(keys, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The registry answers each key `after` it has it, one key after
+    /// another (each waits for those before), as a slow screen reader's.
+    pub fn answer_keys_after(&self, after: std::time::Duration) {
+        let ms = u64::try_from(after.as_millis()).unwrap_or(NEVER - 1);
+        self.answers_keys
+            .after
+            .store(ms.min(NEVER - 1), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The keys handed to the registry so far that it would take (the
+    /// signature it reads), each as the `DeviceEvent` came: `(type,
+    /// keysym, keycode, modifiers, string)`, and the whole body (what a
+    /// leak check reads).
+    pub fn keys(&self) -> Vec<(HandedKey, Vec<u8>)> {
+        self.registry
+            .calls()
+            .into_iter()
+            .filter(|call| {
+                call.interface == DEC
+                    && call.member == "NotifyListenersSync"
+                    && call.signature == KEY_SIGNATURE
+            })
+            .map(|call| {
+                let mut reader = Reader::le(&call.body);
+                let _ = reader.enter_struct();
+                let key = HandedKey {
+                    released: reader.u32().unwrap_or(9) == 1,
+                    keysym: reader.i32().unwrap_or(0) as u32,
+                    keycode: reader.i32().unwrap_or(0) as u32,
+                    modifiers: reader.i32().unwrap_or(0) as u32,
+                    string: {
+                        let _ = reader.i32();
+                        reader.str().unwrap_or("?").to_owned()
+                    },
+                };
+                (key, call.body)
+            })
+            .collect()
     }
 
     /// Says a deregistration that came from no client of the test.
@@ -168,15 +276,70 @@ fn placeholder(path: &Path) -> Service {
     })
 }
 
-/// The registry stand-in on the bus at `path`, keeping `listeners`.
-fn start_registry(path: &Path, listeners: &Arc<Mutex<Vec<(String, String)>>>) -> Service {
+/// The registry stand-in on the bus at `path`, keeping `listeners`,
+/// answering the keys handed to it as `answers_keys` says.
+fn start_registry(
+    path: &Path,
+    listeners: &Arc<Mutex<Vec<(String, String)>>>,
+    answers_keys: &Arc<KeyAnswers>,
+) -> Service {
     let outbox = Outbox::default();
     let listeners = Arc::clone(listeners);
+    let answers_keys = Arc::clone(answers_keys);
     let sending = Arc::clone(&outbox);
     Service::start_with(path, REGISTRY, outbox, move |call| {
-        registry(call, &listeners, &sending)
+        answer_registry(call, &listeners, &answers_keys, &sending)
     })
 }
+
+/// The registry stand-in's answers, the keys handed to it included.
+fn answer_registry(
+    call: &Call,
+    listeners: &Mutex<Vec<(String, String)>>,
+    answers_keys: &KeyAnswers,
+    outbox: &Outbox,
+) -> Answer {
+    if call.interface == DEC && call.member == "NotifyListenersSync" {
+        // at-spi2-core's registry reads a key as `(uiiiisb)`, whatever its
+        // introspection says, and refuses any other.
+        if call.signature != KEY_SIGNATURE {
+            return Answer::Error("org.freedesktop.DBus.Error.InvalidArgs".to_owned());
+        }
+        // Not consumed: the app keeps the key.
+        // One thread answers, one call at a time: no other takes a skip.
+        if answers_keys.skip.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            answers_keys
+                .skip
+                .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            return Answer::Silent;
+        }
+        let after = answers_keys
+            .after
+            .load(std::sync::atomic::Ordering::Relaxed);
+        return if after != NEVER {
+            std::thread::sleep(std::time::Duration::from_millis(after));
+            let mut w = Writer::new();
+            w.boolean(false);
+            Answer::Return("b".to_owned(), w.take_body().unwrap_or_default())
+        } else {
+            Answer::Silent
+        };
+    }
+    registry(call, listeners, outbox)
+}
+
+/// How the registry stand-in answers keys.
+#[derive(Default)]
+struct KeyAnswers {
+    /// After how long, in milliseconds, one key after another; [`NEVER`]
+    /// for never.
+    after: std::sync::atomic::AtomicU64,
+    /// How many of the next keys get no answer at all.
+    skip: std::sync::atomic::AtomicU32,
+}
+
+/// A registry's key answer delay meaning it never answers.
+const NEVER: u64 = u64::MAX;
 
 /// The registry stand-in's answers.
 fn registry(call: &Call, listeners: &Mutex<Vec<(String, String)>>, outbox: &Outbox) -> Answer {
@@ -273,6 +436,7 @@ pub struct Heard {
     /// The event's detail (`focused`, `accessible-name`, `add`).
     pub detail: String,
     pub detail1: i32,
+    pub detail2: i32,
     /// The data, when it is a string.
     pub text: Option<String>,
     /// The whole body as it came.
@@ -430,12 +594,13 @@ impl Client {
         };
         let mut detail = String::new();
         let mut detail1 = 0;
+        let mut detail2 = 0;
         let mut text = None;
         if signature == "siiva{sv}" {
             let mut reader = Reader::le(&body);
             detail = reader.str().unwrap_or("").to_owned();
             detail1 = reader.i32().unwrap_or(0);
-            let _ = reader.i32();
+            detail2 = reader.i32().unwrap_or(0);
             if let Ok(variant) = reader.variant_raw()
                 && variant.signature() == "s"
             {
@@ -449,6 +614,7 @@ impl Client {
             member,
             detail,
             detail1,
+            detail2,
             text,
             body,
         });

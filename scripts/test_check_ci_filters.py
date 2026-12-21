@@ -211,7 +211,7 @@ CASES = {
     "crates/scootbg-mem/src/lib.rs": {"scootgreet", "greeter_vm"},
     "crates/scoot-look/src/render.rs": {"scootgreet", "greeter_vm"},
     "looks/linen/look.toml": {"greeter_vm"},
-    "nix/scootgreet-vm-test.nix": {"greeter_vm"},
+    "nix/scootgreet-vm-test.nix": {"greeter_vm", "nix_flake"},
     "nix/modules/scootgreet-nixos.nix": {"greeter_vm"},
     "flake.nix": {"greeter_vm"},
 }
@@ -219,6 +219,13 @@ CASES = {
 
 # Jobs a path must NOT run (a narrowing, proven safe in the PR that added it).
 NOT_RUN = {
+    # the greeter's VM test: only the scootgreet-vm attribute calls it
+    # (GreeterVmTest), and nix-check formats it; no cargo job, VM or page
+    # reads it
+    "nix/scootgreet-vm-test.nix": {"scoot", "scoot_goldens", "scootbg", "scootbar", "scootlaunch",
+                                   "scootnotify", "scootgreet", "scootlock", "portal", "look",
+                                   "release_config", "docs_site", "session", "lab", "lab_gl",
+                                   "promo", "unsafe_gate_tests"},
     # the greeter's VMs run stand-ins for the compositor and its programs,
     # so no compositor or bar path boots them
     "crates/scoot/src/compositor/mod.rs": {"greeter_vm", "nix_flake"},
@@ -1343,7 +1350,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
         "scripts/test_check_repo_rules.py": None,
     }
     NAMES = re.compile(r"nix/tests\.nix|nix/modules/|\b[\w-]+-tests\.nix|test-looks\b|test-look-packs|"
-                       r"test-look-retired|nixos-fonts-check|kache-config-check")
+                       r"test-look-retired|nixos-fonts-check|kache-config-check|scootgreet-vm-test\.nix")
     COMMENT = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
 
     @staticmethod

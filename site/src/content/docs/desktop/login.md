@@ -81,9 +81,10 @@ services.orca.enable = true;
 ```
 
 Super+Alt+S then starts Orca at the login screen (and stops it). Orca
-says each field, button and choice as focus reaches it, and what the
-screen says after a wrong password, but none of Orca's own keyboard
-commands (reading the whole screen, "where am I") work there; see
+says each field, button and choice as focus reaches it, what you type,
+and what the screen says after a wrong password. Orca's own keyboard
+commands run there too, but each key also reaches the screen, and in
+the password field a letter reaches Orca only as a dot; see
 [Screen readers](../scootgreet/screen.md#screen-readers). Without Orca
 installed, nothing of it is added to the system.
 

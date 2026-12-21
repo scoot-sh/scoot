@@ -925,3 +925,15 @@ fn a_dial_to_a_bus_that_never_answers_returns_at_once_and_waits() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_quoted_argument_reaches_the_shell_whole() {
+    for arg in ["plain", "it's", "a b", "'", "''", "$HOME `x` \\ \"q\"", ""] {
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf %s {}", crate::testdaemon::sh_quote(arg)))
+            .output()
+            .expect("sh runs");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), arg);
+    }
+}

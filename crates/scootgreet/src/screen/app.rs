@@ -322,6 +322,7 @@ impl App {
         let row = self.power.has_focus();
         let picker = self.power.picker_focus();
         let type_ahead = self.ui.people.choice.pickers.users.is_open();
+        let secret = self.flow.types_secret();
         let (field, open) = self.flow.target();
         let mut keys = RowKeys {
             field,
@@ -334,6 +335,9 @@ impl App {
             typed: false,
         };
         let mut action = self.input.on_event(event, &mut keys, open || row);
+        if let Some(key) = self.input.take_key() {
+            self.a11y.key(key, secret);
+        }
         if action == KeyAction::ScreenReader {
             self.reader.toggle();
             return;
@@ -389,6 +393,7 @@ impl App {
         let row = self.power.has_focus();
         let picker = self.power.picker_focus();
         let type_ahead = self.ui.people.choice.pickers.users.is_open();
+        let secret = self.flow.types_secret();
         let (field, open) = self.flow.target();
         let mut keys = RowKeys {
             field,
@@ -401,6 +406,9 @@ impl App {
             typed: false,
         };
         let action = self.input.on_repeat(&mut keys, open || row);
+        if let Some(key) = self.input.take_key() {
+            self.a11y.key(key, secret);
+        }
         if let Some(held) = keys.held {
             self.held_key(held);
         } else if row && !open && (keys.typed || action == KeyAction::Cleared) {

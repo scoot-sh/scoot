@@ -435,6 +435,8 @@ fn drive(
             app.field_wake,
             ready_due,
             app.screen_reader.deadline(),
+            // What a key typed is said once the screen reader has the key.
+            app.a11y.bridge.due(),
         ]
         .into_iter()
         .flatten()

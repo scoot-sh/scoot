@@ -481,7 +481,8 @@ pkgs.testers.runNixOSTest {
         assert ("frame", "Login") in kinds, kinds
         field = [node for node in tree if node["role"] == "entry"]
         assert field and field[0]["name"] == "Username" and field[0]["focused"], tree
-        assert not any(node["text"] for node in tree), "a node offers its text"
+        assert field[0]["text"] == "", "the name field holds nothing yet"
+        assert not any(node["text"] for node in tree), "a node offers text nothing typed"
         # Registered once: the bus started the registry for the screen's
         # first call, and that start is not a restart to join again.
         listed = reader.succeed(f"{client} count scootgreet").strip()
@@ -490,7 +491,29 @@ pkgs.testers.runNixOSTest {
     with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
         reader.succeed(f"{client} listen /tmp/heard.jsonl > /tmp/listen.log 2>&1 &")
         wait_heard(reader, "the listener", lambda e: e["type"] == "listening")
-        reader.send_chars("alice\n")
+
+        def inserted(role, since=0):
+            # What a field's insertions said, in order: a run of keys can
+            # come as one.
+            return "".join(
+                e.get("data", "")
+                for e in heard(reader)[since:]
+                if e["type"] == "object:text-changed:insert" and e["role"] == role
+            )
+
+        def wait_inserted(what, role, want, since=0):
+            def found(last_try):
+                said = inserted(role, since)
+                if last_try:
+                    reader.log(f"never heard {what}: the {role} said {said!r}")
+                return said == want
+
+            retry(found, timeout=timedelta(seconds=60))
+
+        # The name as typed, as any GTK entry says it.
+        reader.send_chars("alice")
+        wait_inserted("the name typed", "entry", "alice")
+        reader.send_chars("\n")
         wait_heard(
             reader,
             "the password field focused",
@@ -513,7 +536,11 @@ pkgs.testers.runNixOSTest {
             lambda e: e in heard(reader)[before:] and e["role"] == "password text" and e["detail1"] == 1,
         )
         marked = len(heard(reader))
-        reader.send_chars("wrong-battery\n")
+        # The password as GTK's password entry says one: a mask character
+        # per key, its length and nothing else.
+        reader.send_chars("wrong-battery")
+        wait_inserted("a mask per key", "password text", "\u25cf" * len("wrong-battery"), since=marked)
+        reader.send_chars("\n")
         wait_heard(
             reader,
             "the refusal spoken",
@@ -562,6 +589,11 @@ pkgs.testers.runNixOSTest {
 
         reader.send_key("shift-tab")
         mark = says("Username", mark)
+        # A letter typed into the name is echoed as itself, as a GTK
+        # entry's is; then it goes again.
+        reader.send_chars("q")
+        mark = says("q", mark)
+        reader.send_key("backspace")
         reader.send_chars("\n")
         says("Password", mark)
         reader.log("\n".join(speaking()))
@@ -570,7 +602,33 @@ pkgs.testers.runNixOSTest {
         # Orca's log.
         marked = len(heard(reader))
         mark = len(speaking())
-        reader.send_chars("orca-heard-7\n")
+
+        # Each password key, typed at a person's pace, is echoed as GTK's
+        # password entry has Orca echo it: as its mask, never itself.
+        def echoes(since: int) -> int:
+            return sum("Speaking '\u25cf'" in line for line in speaking()[since:])
+
+        def orca_keys() -> str:
+            # What Orca made of the keys and the insertions, when it says
+            # nothing: its input and text-event lines.
+            log = reader.succeed("cat ${orcaDebug}")
+            wanted = ("KEYBOARD", "INPUT EVENT", "AXDeviceManager", "key watcher", "Reason for", "Insertion")
+            return "\n".join([line for line in log.splitlines() if any(w in line for w in wanted)][-200:])
+
+        try:
+            for typed, key in enumerate("orca-heard-7", start=1):
+                reader.send_chars(key)
+
+                def echoed(last_try: bool) -> bool:
+                    if last_try:
+                        reader.log("\n".join(speaking()[mark:]) or f"Orca said nothing since line {mark}")
+                        reader.log(orca_keys())
+                    return echoes(mark) >= typed
+
+                retry(echoed, timeout=timedelta(seconds=30))
+        finally:
+            reader.copy_from_machine("${orcaDebug}")
+        reader.send_chars("\n")
         refusal = wait_heard(
             reader,
             "the second refusal spoken",
