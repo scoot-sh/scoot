@@ -342,21 +342,39 @@ fn the_end_cut_never_splits_an_escape() {
 
 #[test]
 fn many_flagged_rows_take_linear_time() {
-    // Twenty thousand look-alikes, twice: one long shared run, and a comb
-    // whose differences fall everywhere. A quadratic pass would take
-    // minutes and gigabytes here.
-    let shared: Vec<String> = (0..20_000)
-        .map(|i| format!("{}{i:05}", "x".repeat(100)))
-        .collect();
-    let comb: Vec<String> = (0..20_000)
-        .map(|i| format!("{}b{i}", "a".repeat(i % 400)))
-        .collect();
-    for (name, logins) in [("shared", shared), ("comb", comb)] {
-        let start = Instant::now();
-        let p = listed_same(&logins);
-        let took = start.elapsed();
-        assert!(took < Duration::from_secs(60), "{name}: {took:?}");
-        assert_never_drawn_alike(&p, USER_NAME_MAX, em, name);
+    // Look-alikes, twice: one long shared run, and a comb whose
+    // differences fall everywhere. Eight times the rows takes about eight
+    // times as long in a linear pass and sixty-four in a quadratic one, at
+    // any opt-level and on any machine, where a fixed limit holds only for
+    // the build it was tuned on. The small list's time is the fastest of
+    // three, and the floor absorbs the scheduler at its milliseconds.
+    fn shared(n: usize) -> Vec<String> {
+        (0..n)
+            .map(|i| format!("{}{i:05}", "x".repeat(100)))
+            .collect()
+    }
+    fn comb(n: usize) -> Vec<String> {
+        (0..n)
+            .map(|i| format!("{}b{i}", "a".repeat(i % 400)))
+            .collect()
+    }
+    type Logins = fn(usize) -> Vec<String>;
+    let lists: [(&str, Logins); 2] = [("shared", shared), ("comb", comb)];
+    for (name, list) in lists {
+        let time = |n: usize| {
+            let logins = list(n);
+            let start = Instant::now();
+            let p = listed_same(&logins);
+            let took = start.elapsed();
+            assert_never_drawn_alike(&p, USER_NAME_MAX, em, name);
+            took
+        };
+        let small = (0..3).map(|_| time(1_250)).min().unwrap();
+        let big = time(10_000);
+        assert!(
+            big < small * 24 + Duration::from_millis(20),
+            "{name}: 1250 rows took {small:?}, 10000 rows {big:?}"
+        );
     }
 }
 

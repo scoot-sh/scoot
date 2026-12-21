@@ -198,6 +198,7 @@ fn a_glyph_too_big_to_rasterize_is_skipped() {
     ));
     let start = std::time::Instant::now();
     let pixels = draw(&mut text, "8", 50.0, 300, 60);
+    let skipped = start.elapsed();
     assert!(
         pixels.iter().all(|&b| b == 0),
         "the huge glyph drew something"
@@ -205,9 +206,17 @@ fn a_glyph_too_big_to_rasterize_is_skipped() {
     assert_eq!(text.cached(), (0, 0));
     // A glyph within the bounds (the same font's `1`, 312 × 1562) is
     // rasterized and cached as usual.
+    let start = std::time::Instant::now();
     draw(&mut text, "1", 50.0, 300, 60);
+    let drawn = start.elapsed();
     assert_eq!(text.cached().0, 1);
-    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    // Skipping the huge glyph costs less than drawing an ordinary one,
+    // whatever the opt-level: rasterizing it would cost thousands of
+    // times more.
+    assert!(
+        skipped < drawn * 2,
+        "skipping the huge glyph took {skipped:?}, drawing the 1 {drawn:?}"
+    );
     assert_eq!(super::raster_size(f32::INFINITY, 1.0), None);
     assert_eq!(super::raster_size(f32::NAN, 1.0), None);
     assert_eq!(super::raster_size(-1.0, 1.0), None);

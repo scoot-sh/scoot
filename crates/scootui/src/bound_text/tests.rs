@@ -125,10 +125,29 @@ fn up_to_max_lines_lines_are_kept_and_a_dropped_one_is_marked() {
 
 #[test]
 fn a_huge_string_costs_only_its_head() {
+    // Ten times the bytes, about the same time: a pass over the whole
+    // input takes ten times as long, at any opt-level and on any machine,
+    // where a fixed limit holds only for the build and the runner it was
+    // tuned on. Each time is the fastest of five, and the floor absorbs
+    // the scheduler at the microseconds the head costs.
+    let big = "x".repeat(5_000_000);
     let huge = "x".repeat(50_000_000);
-    let start = std::time::Instant::now();
+    let fastest = |text: &str| {
+        (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                std::hint::black_box(bound_text(text, &GREETER_MESSAGE));
+                start.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let (for_big, for_huge) = (fastest(&big), fastest(&huge));
+    assert!(
+        for_huge < for_big * 3 + std::time::Duration::from_millis(2),
+        "5 MB took {for_big:?}, 50 MB {for_huge:?}: the cost grows with the input"
+    );
     let out = bound_text(&huge, &GREETER_MESSAGE);
-    assert!(start.elapsed() < std::time::Duration::from_millis(50));
     assert!(out.len() <= 512);
     assert!(out.ends_with('…'));
     // A multibyte character straddling the head's limit is never split.
