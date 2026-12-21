@@ -121,18 +121,25 @@ impl World {
         // A floating fullscreen window still shows full size while a floating
         // window above it (typically its dialog) has focus, like a fullscreen
         // column under a focused floating window. The topmost one hides the strip
-        // and the floating windows below it.
+        // and the floating windows below it. One of the focused window's own
+        // dialogs is drawn above it and would cover it, so it waits for focus.
         let shown_fullscreen = (active && covering.is_none() && ws.floating_has_focus())
-            .then(|| ws.floating.iter().rposition(|id| self.is_fullscreen(*id)))
+            .then(|| {
+                ws.floating
+                    .iter()
+                    .rposition(|id| self.is_fullscreen(*id) && !self.covers_focus(ws, *id))
+            })
             .flatten();
         // The maximized twin of `shown_fullscreen`: full usable size under the
         // focused floating window, hiding the strip and the floating windows below
         // it except its own dialogs.
         let shown_maximized = (active && covering.is_none() && ws.floating_has_focus())
             .then(|| {
-                ws.floating
-                    .iter()
-                    .rposition(|id| self.is_maximized(*id) && !self.is_fullscreen(*id))
+                ws.floating.iter().rposition(|id| {
+                    self.is_maximized(*id)
+                        && !self.is_fullscreen(*id)
+                        && !self.covers_focus(ws, *id)
+                })
             })
             .flatten();
         // Only the topmost of the two shows: the other is drawn below it and

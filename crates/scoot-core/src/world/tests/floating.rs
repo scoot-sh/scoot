@@ -1142,6 +1142,101 @@ fn only_the_topmost_of_a_floating_fullscreen_and_maximized_pair_shows() {
     }
 }
 
+/// A focused floating maximized window hides a floating fullscreen one
+/// stacked below it, and everything between them.
+#[test]
+fn a_focused_floating_maximized_window_hides_a_floating_fullscreen_one_below_it() {
+    let mut world = strip_of(1, 1);
+    for id in [6, 5, 7] {
+        open(&mut world, id);
+        float_on_map(&mut world, id);
+        draw(&mut world, id, 300, 200);
+    }
+    world.handle_event(Event::FullscreenRequested {
+        id: WindowId(6),
+        fullscreen: true,
+    });
+    world.handle_event(Event::MaximizeRequested {
+        id: WindowId(7),
+        maximized: true,
+    });
+    assert_eq!(floating_stack(&world), vec![6, 5, 7]);
+    assert_eq!(focused(&world), Some(7));
+    let maxed = placement(&world, 7);
+    assert!(maxed.visible && maxed.maximized, "{maxed:?}");
+    for below in [6, 5, 1] {
+        assert!(!placement(&world, below).visible, "{below} shows under 7");
+    }
+}
+
+/// A fullscreen or maximized dialog is drawn above its parent, so while the
+/// parent has focus it would cover the window taking input: it waits for
+/// focus instead, and the parent and the strip show.
+#[test]
+fn a_fullscreen_or_maximized_dialog_waits_while_its_parent_has_focus() {
+    for fullscreen in [true, false] {
+        let mut world = strip_of(1, 1);
+        open(&mut world, 7);
+        float_on_map(&mut world, 7);
+        draw(&mut world, 7, 300, 200);
+        open_with(&mut world, 8, with_parent(7));
+        float_on_map(&mut world, 8);
+        draw(&mut world, 8, 200, 100);
+        if fullscreen {
+            world.handle_event(Event::FullscreenRequested {
+                id: WindowId(8),
+                fullscreen: true,
+            });
+        } else {
+            world.handle_event(Event::MaximizeRequested {
+                id: WindowId(8),
+                maximized: true,
+            });
+        }
+        world.handle_action(Action::FocusWindowId(WindowId(7)));
+        assert_eq!(floating_stack(&world), vec![8, 7]);
+        assert_eq!(focused(&world), Some(7));
+        assert!(placement(&world, 7).visible, "the focused parent is hidden");
+        assert!(
+            !placement(&world, 8).visible,
+            "the dialog covers its parent"
+        );
+        assert!(
+            placement(&world, 1).visible,
+            "nothing shown hides the strip"
+        );
+        world.handle_action(Action::FocusWindowId(WindowId(8)));
+        assert!(placement(&world, 8).visible, "focused, the dialog shows");
+    }
+}
+
+/// A dialog chain longer than the ancestry walk is drawn above the focused
+/// window it hangs from without being recognised as its dialog: a
+/// fullscreen window at its end shows, and the focused window still does.
+#[test]
+fn a_dialog_chain_deeper_than_the_ancestry_walk_never_hides_the_focused_window() {
+    let mut world = strip_of(1, 1);
+    open(&mut world, 7);
+    float_on_map(&mut world, 7);
+    draw(&mut world, 7, 300, 200);
+    let mut parent = 7;
+    for id in 101..=117 {
+        open_with(&mut world, id, with_parent(parent));
+        float_on_map(&mut world, id);
+        draw(&mut world, id, 200, 100);
+        parent = id;
+    }
+    world.handle_event(Event::FullscreenRequested {
+        id: WindowId(117),
+        fullscreen: true,
+    });
+    world.handle_action(Action::FocusWindowId(WindowId(7)));
+    assert_eq!(focused(&world), Some(7));
+    let deepest = placement(&world, 117);
+    assert!(deepest.visible && deepest.fullscreen, "{deepest:?}");
+    assert!(placement(&world, 7).visible, "the focused window is hidden");
+}
+
 #[test]
 fn focus_window_switches_between_exactly_two_floating_windows() {
     let mut world = strip_of(1, 1);
