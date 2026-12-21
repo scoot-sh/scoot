@@ -35,14 +35,14 @@ pub fn start(
 pub const LATE: Duration = Duration::from_millis(400);
 
 /// Ends the screen after [`LATE`] (if it has not ended by itself) and
-/// waits until the stand-in has every call that `peers`, the screen's bus
-/// connections ([`FakeLogind::peers_of`], taken while it ran), made: the
-/// end-of-test form of [`Desk::quiet`] for a check that logind was not
-/// called, ordered by the bus instead of a 1.5 s sleep.
-pub fn end_and_hear_all(desk: &mut Desk, logind: &FakeLogind, peers: &[String]) {
+/// waits until the stand-in has every call it made
+/// ([`FakeLogind::heard_all`]): the end-of-test form of [`Desk::quiet`]
+/// for a check that logind was not called, ordered by the bus instead of a
+/// 1.5 s sleep.
+pub fn end_and_hear_all(desk: &mut Desk, logind: &FakeLogind) {
     std::thread::sleep(LATE);
     desk.greeter.end();
-    logind.heard_all_of(peers);
+    logind.heard_all();
 }
 
 /// An action as the screen calls it: `interactive = false`.

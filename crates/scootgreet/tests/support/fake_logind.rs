@@ -17,7 +17,7 @@ use scoot_dbus::testdaemon::{Daemon, until};
 const NAME: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const IFACE: &str = "org.freedesktop.login1.Manager";
-/// What [`FakeLogind::heard_all_of`] calls on the stand-in after a screen
+/// What [`FakeLogind::heard_all`] calls on the stand-in after a screen
 /// has gone: no screen calls it, and [`FakeLogind::calls`] leaves it out.
 const BARRIER: &str = "TestBarrier";
 
@@ -171,54 +171,43 @@ impl FakeLogind {
         }
     }
 
-    /// The bus names of process `pid`'s connections, once it has one.
-    pub fn peers_of(&self, pid: u32) -> Vec<String> {
-        let mut conn = conn::connect(&self.path()).expect("the test reaches the bus");
-        let names = match bus(&mut conn, "ListNames", "", &[], 1) {
-            Event::Reply {
-                signature, body, ..
-            } => proto::read_names(&signature, &body).expect("ListNames' names"),
-            other => panic!("ListNames: {other:?}"),
-        };
-        let mut peers = Vec::new();
-        for (token, name) in (2..).zip(names.iter().filter(|name| name.starts_with(':'))) {
-            let asked = bus(
-                &mut conn,
-                "GetConnectionUnixProcessID",
-                "s",
-                &string_body(name),
-                token,
-            );
-            if let Event::Reply { body, .. } = asked
-                && Reader::le(&body).u32() == Ok(pid)
-            {
-                peers.push(name.clone());
-            }
-        }
-        assert!(!peers.is_empty(), "process {pid} is not on the bus");
-        peers
-    }
-
-    /// Waits until `peers` have all left the bus, then until the stand-in
-    /// has answered a call made after that. The bus passes on all that a
-    /// connection sent before it handles its end, and the stand-in takes
-    /// its calls in turn, so by then [`Self::calls`] holds every call
-    /// `peers` made: an in-order barrier, with no window.
-    pub fn heard_all_of(&self, peers: &[String]) {
+    /// Waits until no connection is left on the bus but the stand-in's
+    /// (every one the screen made, a redial's too, has ended), then until
+    /// the stand-in has answered a call made after that. The bus passes on
+    /// all that a connection sent before it handles its end, and the
+    /// stand-in records each call before it answers, in turn, so by then
+    /// [`Self::calls`] holds every call the screen made: an in-order
+    /// barrier, with no window. For a screen that has ended (or been
+    /// ended); one still running fails this after 20 s.
+    pub fn heard_all(&self) {
         let mut conn = conn::connect(&self.path()).expect("the test reaches the bus");
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut token = 1;
-        for peer in peers {
-            loop {
-                token += 1;
-                match bus(&mut conn, "NameHasOwner", "s", &string_body(peer), token) {
-                    Event::Reply { body, .. } if Reader::le(&body).boolean() == Ok(false) => break,
-                    Event::Reply { .. } => {}
-                    other => panic!("NameHasOwner: {other:?}"),
-                }
-                assert!(Instant::now() < deadline, "{peer} never left the bus");
-                std::thread::sleep(Duration::from_millis(5));
+        loop {
+            token += 1;
+            let owner = match bus(&mut conn, "GetNameOwner", "s", &string_body(NAME), token) {
+                Event::Reply { body, .. } => Reader::le(&body).str().map(str::to_owned).ok(),
+                _ => None,
+            };
+            token += 1;
+            let names = match bus(&mut conn, "ListNames", "", &[], token) {
+                Event::Reply {
+                    signature, body, ..
+                } => proto::read_names(&signature, &body).expect("ListNames' names"),
+                other => panic!("ListNames: {other:?}"),
+            };
+            let others: Vec<&String> = names
+                .iter()
+                .filter(|name| name.starts_with(':'))
+                .filter(|name| {
+                    Some(name.as_str()) != owner.as_deref() && name.as_str() != conn.unique()
+                })
+                .collect();
+            if others.is_empty() {
+                break;
             }
+            assert!(Instant::now() < deadline, "still on the bus: {others:?}");
+            std::thread::sleep(Duration::from_millis(5));
         }
         token += 1;
         conn.call(NAME, PATH, IFACE, BARRIER, "", &[], 0, token)

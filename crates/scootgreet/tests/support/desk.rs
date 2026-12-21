@@ -337,7 +337,7 @@ impl Desk {
     /// goes on, so a call made late by mistake still lands before the check
     /// reads. Once the screen has ended, or at the end of a test, a logind
     /// check waits on the bus instead (`power::end_and_hear_all`,
-    /// `FakeLogind::heard_all_of`).
+    /// `FakeLogind::heard_all`).
     pub fn quiet(&self) {
         self.idle();
         std::thread::sleep(NEGATIVE_WINDOW);

@@ -250,7 +250,6 @@ fn tab_with_no_buttons_after_the_field_keeps_focus_there() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     desk.sign_in_as("alice");
     desk.idle();
     desk.type_text("correct-");
@@ -259,7 +258,7 @@ fn tab_with_no_buttons_after_the_field_keeps_focus_there() {
     desk.key("Return");
     desk.assert_logged_in("alice");
     assert_eq!(answers(&desk), [PASSWORD]);
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -272,7 +271,6 @@ fn tab_wraps_from_the_last_button_and_shift_tab_walks_back_from_shut_down() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     // On the username (on the password Shift+Tab goes back to it instead).
     let field = now(&desk);
     let mut forward = Vec::new();
@@ -294,7 +292,7 @@ fn tab_wraps_from_the_last_button_and_shift_tab_walks_back_from_shut_down() {
     }
     desk.key("shift+Tab");
     assert!(now(&desk) == field, "Shift+Tab from Suspend is the field");
-    end_and_hear_all(&mut desk, &logind, &peers);
+    end_and_hear_all(&mut desk, &logind);
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     assert!(answers(&desk).is_empty());
 }
@@ -337,7 +335,6 @@ fn sweep(step: Step, text: bool) {
             return;
         };
         asked(&desk, &logind);
-        let peers = logind.peers_of(desk.greeter.pid());
         if step != Step::Username {
             desk.sign_in_as("alice");
             desk.idle();
@@ -360,7 +357,7 @@ fn sweep(step: Step, text: bool) {
         desk.key(key);
         desk.idle();
         desk.key("Return");
-        end_and_hear_all(&mut desk, &logind, &peers);
+        end_and_hear_all(&mut desk, &logind);
         assert!(
             logind.actions().is_empty(),
             "{case}: {:?}",
@@ -426,7 +423,6 @@ fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     desk.sign_in_as("alice");
     desk.idle();
     desk.type_text("wrong");
@@ -460,7 +456,7 @@ fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
         ["wrong", PASSWORD],
         "\"half\" was never sent"
     );
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -474,7 +470,6 @@ fn shift_tab_walks_back_from_each_step_to_the_username_then_the_row() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     let field = now(&desk);
     let mut row = Vec::new();
     for _ in 0..3 {
@@ -499,7 +494,7 @@ fn shift_tab_walks_back_from_each_step_to_the_username_then_the_row() {
     assert!(now(&desk) == field, "no button is focused");
     desk.key("shift+Tab");
     assert!(now(&desk) == row[2], "and from the username, Shut down");
-    end_and_hear_all(&mut desk, &logind, &peers);
+    end_and_hear_all(&mut desk, &logind);
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -532,7 +527,6 @@ fn shift_tab_while_greetd_has_the_turn_goes_back_once_it_answers() {
             return;
         };
         asked(&desk, &logind);
-        let peers = logind.peers_of(desk.greeter.pid());
         if tag == "keys-back-checking" {
             desk.sign_in_as("alice");
             desk.idle();
@@ -569,7 +563,7 @@ fn shift_tab_while_greetd_has_the_turn_goes_back_once_it_answers() {
         desk.idle();
         desk.key("Return");
         greetd_idle(&desk, "a fresh login", |greetd| greetd.creates() == 2);
-        end_and_hear_all(&mut desk, &logind, &peers);
+        end_and_hear_all(&mut desk, &logind);
         assert!(logind.actions().is_empty(), "{tag}: {:?}", logind.actions());
     }
 }
@@ -592,7 +586,6 @@ fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     desk.sign_in_as("alice");
     for tries in 1..=3 {
         if tries > 1 {
@@ -626,7 +619,7 @@ fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
     desk.type_text("bobs-secret");
     desk.key("Return");
     desk.assert_logged_in("bob");
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -642,7 +635,6 @@ fn shift_tab_with_greetd_gone_goes_back_to_the_name_then_to_shut_down() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     // The socket moves away, so the screen cannot reconnect until it is back.
     let away = desk.greetd.path().with_extension("away");
     std::fs::rename(desk.greetd.path(), &away).unwrap();
@@ -690,6 +682,6 @@ fn shift_tab_with_greetd_gone_goes_back_to_the_name_then_to_shut_down() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }

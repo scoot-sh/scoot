@@ -91,7 +91,6 @@ fn a_cancelled_confirm_calls_nothing() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     // Shift+Tab to Shut down; Escape.
     desk.key("shift+Tab");
     desk.key("Return");
@@ -116,7 +115,7 @@ fn a_cancelled_confirm_calls_nothing() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -224,7 +223,6 @@ fn nothing_offered_leaves_tab_to_the_login() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     // Tab on the name submits it, as it always has.
     desk.type_text("alice");
     desk.key("Tab");
@@ -234,7 +232,7 @@ fn nothing_offered_leaves_tab_to_the_login() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -295,7 +293,6 @@ fn name_tab_password_enter_logs_in_and_calls_nothing() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     desk.type_text("alice");
     desk.key("Tab");
     desk.greetd
@@ -304,7 +301,7 @@ fn name_tab_password_enter_logs_in_and_calls_nothing() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -319,7 +316,6 @@ fn typing_on_a_power_button_types_into_the_field() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     // To Shut down, then the name.
     desk.key("shift+Tab");
     desk.idle();
@@ -334,7 +330,7 @@ fn typing_on_a_power_button_types_into_the_field() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -351,7 +347,6 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
         return;
     };
     asked(&desk, &logind);
-    let peers = logind.peers_of(desk.greeter.pid());
     // From the username Shift+Tab reaches Shut down; Space opens its
     // confirm (a second Space would press its Cancel).
     desk.key("shift+Tab");
@@ -378,7 +373,7 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    logind.heard_all_of(&peers);
+    logind.heard_all();
     assert_eq!(logind.actions(), [acted("Suspend")]);
     assert_eq!(answers(&desk), [PASSWORD]);
 }
