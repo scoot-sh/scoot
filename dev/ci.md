@@ -67,15 +67,17 @@ side so a run costs the longest job, not the sum:
   min. Only the `scootbar` leg saves. On main it first compiles the
   `scootui` leg's sets with `--no-run`, so the saved line holds them too.
 - `scootgreet` runs its unsafe gate (`scripts/check-scootgreet-unsafe`) on
-  every run, and the gate's own mutation tests (3-5 min, a build per
-  mutant) when the `changes` job sets `unsafe-gate-tests`: on a pull
+  every run. The gate's own mutation tests (3-5 min, a build per mutant)
+  run beside it in `scootgreet-unsafe-gate`, with a cache of its own, when
+  `scootgreet` runs and the `changes` job sets `unsafe-gate-tests`: on a pull
   request or queue group that changes one of their inputs (the gate and
   its tests, scootgreet and the crates the tests' `BUILDS_ON` copies, the
   root manifest and lock, the toolchain pins or `ci.yml`), and on every
   event that classifies no diff (main, nightly, dispatch).
   `check-ci-filters.py` reads `BUILDS_ON`, fails when it lacks a crate the
-  copy builds on, and fails when a file of those inputs leaves the output
-  false.
+  copy builds on, fails when a file of those inputs leaves the output
+  false, and fails when another job runs the tests or that job's `if`
+  differs.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`

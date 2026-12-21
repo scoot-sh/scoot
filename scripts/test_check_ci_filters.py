@@ -2015,31 +2015,32 @@ class UnsafeGateTestsTest(unittest.TestCase):
         self.assertTrue(any("BUILDS_ON names 'nope'" in e
                             for e in self.errors(names=cf.builds_on(ROOT) + ("nope",))))
 
-    def test_the_step_must_skip_only_on_false(self):
-        rule = 'if [ "$UNSAFE_GATE_TESTS" != false ]; then'
-        self.assertIn(rule, CI_YML)
-        for planted in ('if [ "$UNSAFE_GATE_TESTS" = true ]; then',
-                        'if [ "$UNSAFE_GATE_TESTS" != false ] && false; then'):
+    def test_the_job_skips_them_only_on_false(self):
+        rule = ("    if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' && "
+                "needs.changes.outputs.unsafe-gate-tests != 'false' }}\n")
+        self.assertIn(rule, jobs()[cf.UNSAFE_GATE_JOB])
+        for planted in (rule.replace("unsafe-gate-tests != 'false'", "unsafe-gate-tests == 'true'"),
+                        rule.replace("scootgreet != 'false'", "scootgreet == 'true'"),
+                        rule.replace(" && needs.changes.outputs.unsafe-gate-tests != 'false'", ""),
+                        rule.replace("!cancelled()", "github.event_name == 'push'")):
             with self.subTest(planted):
-                errors = self.errors(CI_YML.replace(rule, planted))
-                self.assertTrue(any("other than under the pinned step lines" in e for e in errors),
-                                errors)
+                errors = self.errors(CI_YML.replace(rule, planted, 1))
+                self.assertTrue(any("other than in job" in e for e in errors), errors)
 
-    def test_the_step_runs_them_on_every_value_but_false(self):
-        body = jobs()["scootgreet"]
-        script = re.search(r"(?ms)^      - name: One unsafe function, in src/fd\.rs\n.*?^        run: \|\n(.*?)(?=^\s*$|^      - )",
-                           body).group(1)
-        script = "\n".join(line[10:] for line in script.splitlines())
-        script = (script.replace("python3 scripts/test_check_scootgreet_unsafe.py", "echo TESTS")
-                  .replace("scripts/check-scootgreet-unsafe", "echo GATE"))
-        for value, tests in (("false", False), ("true", True), ("", True), ("False", True)):
-            with self.subTest(value=value):
-                out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True,
-                                     text=True, env={"PATH": "/usr/bin:/bin", "UNSAFE_GATE_TESTS": value})
-                self.assertEqual(out.returncode, 0, out.stderr)
-                lines = out.stdout.split()
-                self.assertEqual("TESTS" in lines, tests, out.stdout)
-                self.assertEqual(lines[-1], "GATE", out.stdout)
+    def test_no_other_job_runs_them(self):
+        gate = "        run: scripts/check-scootgreet-unsafe\n"
+        self.assertIn(gate, jobs()["scootgreet"])
+        planted = CI_YML.replace(gate, "        run: |\n          python3 scripts/test_check_scootgreet_unsafe.py\n"
+                                       "          scripts/check-scootgreet-unsafe\n", 1)
+        errors = self.errors(planted)
+        self.assertIn(f"unsafe gate: job scootgreet runs {cf.UNSAFE_GATE_TESTS} other than in job "
+                      f"{cf.UNSAFE_GATE_JOB} under if: {cf.UNSAFE_GATE_IF}", errors)
+
+    def test_the_job_runs_them(self):
+        body = jobs()[cf.UNSAFE_GATE_JOB]
+        self.assertRegex(body, r"(?m)^          python3 scripts/test_check_scootgreet_unsafe\.py$")
+        self.assertNotIn("\n      - name: One unsafe function", body)
+        self.assertIn(f"      - {cf.UNSAFE_GATE_JOB}\n", jobs()["ci-ok"], "ci-ok needs it")
 
     def test_the_whole_step_sets_it_for_a_pull_request_from_its_diff(self):
         def touch(rel):

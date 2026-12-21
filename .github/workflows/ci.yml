@@ -3588,31 +3588,13 @@ jobs:
       # `--force-warn unsafe_code`, in target/unsafe-gate), whatever
       # `allow` sits over a new one, and by a scan of the source for what
       # that build leaves out (release- or aarch64-only code), and it
-      # refuses a build script, whose run-time output neither count sees;
-      # its mutation tests, which build each mutant, run first. A second `unsafe` is a
-      # reviewed change to the script, never a quiet addition.
-      #
-      # The gate runs on every run. Its mutation tests (3-5 min: each mutant
-      # is a build) test the gate, not scootgreet, and build only copies of
-      # their inputs: the gate and the tests, scootgreet and the crates the
-      # tests' BUILDS_ON names, the root manifest and lock, in the dev
-      # shell's toolchain and this file's environment. So they run when the
-      # classify step sets unsafe-gate-tests, which every arm for one of
-      # those files does (scripts/check-ci-filters.py fails on one that does
-      # not): on a pull request or a queue group that changes one, and on
-      # every event that classifies no diff (main, nightly, dispatch). Only
-      # an explicit `false` skips them, so a failed changes job runs them.
+      # refuses a build script, whose run-time output neither count sees.
+      # A second `unsafe` is a reviewed change to the script, never a quiet
+      # addition. The gate runs on every run; its mutation tests run in the
+      # `scootgreet-unsafe-gate` job beside this one.
       - name: One unsafe function, in src/fd.rs
         shell: nix develop --command bash -euo pipefail {0}
-        env:
-          UNSAFE_GATE_TESTS: ${{ needs.changes.outputs.unsafe-gate-tests }}
-        run: |
-          if [ "$UNSAFE_GATE_TESTS" != false ]; then
-            python3 scripts/test_check_scootgreet_unsafe.py
-          else
-            echo "skipped: the gate's mutation tests (this change touches none of their inputs; they run on main and nightly)"
-          fi
-          scripts/check-scootgreet-unsafe
+        run: scripts/check-scootgreet-unsafe
 
       # Both runners, for the reason the Linux job gives. The login screen's
       # tests run on a headless scoot (built here), a sway that plugs and
@@ -3712,6 +3694,82 @@ jobs:
           run frame -runs=2000000 -max_len=70000
           run answer -runs=1000000 -max_len=2048
           run passwd -runs=1000000 -max_len=16384
+
+      - name: Save the cargo cache
+        # Same condition as the Linux job's save; see the comment there.
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # The unsafe gate's mutation tests (3-5 min: each mutant is a build), in a
+  # job of their own so they run beside the scootgreet job instead of
+  # inside it. They test the gate, not scootgreet, and build only copies of
+  # their inputs: the gate and the tests, scootgreet and the crates the
+  # tests' BUILDS_ON names, the root manifest and lock, in the dev shell's
+  # toolchain and this file's environment. So they run when the scootgreet
+  # job runs and the classify step sets unsafe-gate-tests, which every arm
+  # for one of those files does (scripts/check-ci-filters.py fails on one
+  # that does not, and on any other `if` here): on a pull request or a
+  # queue group that changes one, and on every event that classifies no
+  # diff (main, nightly, dispatch). Only an explicit `false` skips them, so
+  # a failed changes job runs them. The mutants build in
+  # target/unsafe-gate-mutants, kept in a cache of this job's own.
+  scootgreet-unsafe-gate:
+    name: scootgreet unsafe gate (mutation tests)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' && needs.changes.outputs.unsafe-gate-tests != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Its own line, saved on main like the scootgreet job's. Until main
+      # has saved one, it starts from the scootgreet job's, which held the
+      # mutants' builds while the tests ran there. The same paths as that
+      # cache, so its entries match.
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: scootgreet-unsafe-gate-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            scootgreet-unsafe-gate-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootgreet-unsafe-gate-lt-cargo-
+            scootgreet-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootgreet-lt-cargo-
+
+      # The mutants build offline (each is a copy of the workspace's crates
+      # with the root lock), so the lock's crates are fetched first: in the
+      # scootgreet job its clippy step did that.
+      - name: The unsafe gate's mutation tests
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          python3 scripts/test_check_scootgreet_unsafe.py
+
+      # Only the mutants' builds are this job's: anything else in target/
+      # came from the scootgreet job's cache, and would ride along forever.
+      - name: Prune the cargo cache before saving
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        run: |
+          find target -mindepth 1 -maxdepth 1 ! -name unsafe-gate-mutants -exec rm -rf {} +
+          du -sh target ~/.cargo/registry ~/.cargo/git 2>/dev/null || true
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
@@ -4127,6 +4185,7 @@ jobs:
       - scootlaunch
       - scootnotify
       - scootgreet
+      - scootgreet-unsafe-gate
       - scootlock
       - portal
     runs-on: ubuntu-latest
