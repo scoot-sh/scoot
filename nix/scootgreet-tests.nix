@@ -134,6 +134,14 @@ let
   nullPackage = standalone { programs.scootgreet.package = lib.mkForce null; };
   withRegreet = standalone { services.displayManager.regreet.enable = true; };
   noFontconfig = standalone { fonts.fontconfig.enable = false; };
+  reading = standalone { programs.scootgreet.screenReader.enable = true; };
+  readingAtStart = standalone {
+    programs.scootgreet.screenReader = {
+      enable = true;
+      start = true;
+    };
+  };
+  withOrca = standalone { services.orca.enable = true; };
   off = evalOs [ scootgreetModule ];
 
   scriptsOf = e: e.config.programs.scootgreet.scripts;
@@ -442,6 +450,22 @@ let
     "fontconfig off warns" =
       lib.any (has "fonts.fontconfig.enable is off") noFontconfig.config.warnings
       && !(lib.any (has "fontconfig") plain.config.warnings);
+    "the screen reader is off unless asked, and Orca for the desktop asks" =
+      !plain.config.programs.scootgreet.screenReader.enable
+      && !(plain.config.programs.scootgreet.settings ? screen-reader)
+      && !plain.config.services.gnome.at-spi2-core.enable
+      && withOrca.config.programs.scootgreet.screenReader.enable;
+    "a screen reader turns on the accessibility bus and speech, and names Orca" =
+      let
+        reader = reading.config.programs.scootgreet.settings.screen-reader;
+      in
+      reading.config.services.gnome.at-spi2-core.enable
+      && reading.config.services.speechd.enable
+      && !reader.start
+      && lib.last reader.command == lib.getExe pkgs.orca
+      && lib.elem "XDG_DATA_HOME=/var/lib/scootgreet/screen-reader/data" reader.command
+      && reading.config.systemd.tmpfiles.settings."10-scootgreet" ? "/var/lib/scootgreet/screen-reader"
+      && readingAtStart.config.programs.scootgreet.settings.screen-reader.start;
     "enable = false manages nothing" =
       !off.config.services.greetd.enable
       && !(off.config.environment.etc ? "scoot/greet.toml")

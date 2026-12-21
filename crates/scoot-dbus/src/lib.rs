@@ -58,6 +58,7 @@ use std::sync::OnceLock;
 #[global_allocator]
 static COUNTING_ALLOC: scootbg_mem::CountingAlloc = scootbg_mem::CountingAlloc;
 
+pub mod atspi;
 pub mod bluez;
 pub mod conn;
 pub mod link;

@@ -19,8 +19,8 @@ unless you pick scootgreet; see [its login screen](../desktop/login.md).
 Elsewhere, a scootgreet package you build from the recipes in
 `packaging/` installs it: see [From a package](./screen.md#from-a-package).
 
-scootgreet has no screen reader support. If you need one at the login
-screen, keep ReGreet; see [Which login screen](../desktop/login.md#which-login-screen).
+A screen reader can read the login screen: press Super+Alt+S there to
+start Orca. See [Screen readers](./screen.md#screen-readers).
 
 ## What `scootgreet login` does
 

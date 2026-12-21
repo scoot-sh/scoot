@@ -1,6 +1,6 @@
 [package]
 name = "scoot-dbus"
-description = "Hand-rolled D-Bus client shared by scootbar, scootnotify, scootlaunch and scootgreet: wire framing, calls, match rules and the reconnect lifecycle, with no drawing"
+description = "Hand-rolled D-Bus client shared by scootbar, scootnotify, scootlaunch and scootgreet: wire framing, calls, match rules and the reconnect lifecycle, and the AT-SPI server that tells a screen reader what the login screen shows, with no drawing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

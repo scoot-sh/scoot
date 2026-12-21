@@ -14,9 +14,8 @@ the `scootgreet` package ([From a package](#from-a-package)) or set it up by
 hand. You pick who logs in and which session starts on the screen, as
 [Who it offers](#who-it-offers) says.
 
-It has no screen reader support. If you need one to log in, keep ReGreet
-or your current login screen; see
-[Which login screen](../desktop/login.md#which-login-screen).
+A screen reader can read it, and Super+Alt+S starts one: see
+[Screen readers](#screen-readers).
 
 ## From a package
 
@@ -164,6 +163,9 @@ programs.scootgreet = {
 | `programs.scootgreet.font.family` | string | `"DejaVu Sans"` | its family |
 | `programs.scootgreet.package` | null or package | the flake's build | scootgreet itself |
 | `programs.scootgreet.cagePackage` | package | `pkgs.cage` | cage |
+| `programs.scootgreet.screenReader.enable` | bool | `services.orca.enable` | Super+Alt+S starts Orca on the login screen ([Screen readers](#screen-readers)) |
+| `programs.scootgreet.screenReader.start` | bool | `false` | Orca starts with the login screen |
+| `programs.scootgreet.screenReader.package` | package | `pkgs.orca` | the screen reader |
 
 `settings.user-list` must be a bool, `settings.session` a session's
 name and `settings.startup-timeout` a number from 1 to 600: anything else
@@ -179,7 +181,12 @@ stops the rebuild, so it never reaches the login screen. The module also:
   finds a font if that file cannot be opened;
 - turns on polkit (`security.polkit.enable`), which logind asks before
   the screen may offer suspend, restart and power off. Turned off, the
-  screen hides those buttons and still logs in.
+  screen hides those buttons and still logs in;
+- with `screenReader.enable`, turns on the accessibility bus
+  (`services.gnome.at-spi2-core`) and speech-dispatcher
+  (`services.speechd`), and keeps Orca's settings in
+  `/var/lib/scootgreet/screen-reader`. Orca on the desktop
+  (`services.orca.enable`) turns it on.
 
 With greetd's autologin (`services.greetd.settings.initial_session`),
 NixOS does not restart greetd, so the text login never ends without a
@@ -234,6 +241,50 @@ The clock shows 12 or 24 hours by the `LC_TIME` or `LANG` greetd runs with.
 
 On several screens, every screen shows the wallpaper and the clock, and one
 shows the field.
+
+## Screen readers
+
+Press **Super+Alt+S** on the login screen to start the screen reader, and
+again to stop it. It is Orca unless you set another. A screen reader
+hears:
+
+- each field by what it asks ("Username", "Password", a one-time code's
+  question), the list of people, the session, the power buttons and
+  their question, which opens on Cancel;
+- where focus is, each time Tab, Shift+Tab, the arrows or a click move
+  it;
+- what the line under the field says, such as a wrong password or
+  "Going back once this check is done.", and Caps Lock turning on,
+  without focus moving.
+
+It never hears what you type. The password field has no text for it to
+read, and the username field is named for what it asks.
+
+Orca's own keyboard commands, such as reading the whole screen or "where
+am I", do not work on the login screen: cage, the compositor it runs in,
+gives Orca no way to read the keyboard. Move with the screen's keys
+instead (Tab, the arrows, Enter, Escape), and Orca says where you are.
+
+The screen needs at-spi2-core installed (`at-spi-bus-launcher` and its
+registry), a session bus for the greeter user (`DBUS_SESSION_BUS_ADDRESS`,
+else `$XDG_RUNTIME_DIR/bus`), and Orca with speech-dispatcher. Orca keeps
+its settings in the greeter user's home, which must be writable, or in
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` set in its command. Without the
+bus the screen works as before, says once in the journal why no screen
+reader can read it, and Super+Alt+S starts a screen reader that hears
+nothing. A bus that never answers holds up nothing either: the screen
+draws and takes keys while it waits. On NixOS, `programs.scootgreet.screenReader.enable` sets all of
+this up ([On NixOS](#on-nixos)).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `screen-reader.start` | bool | `false` | Start the screen reader with the login screen, for a machine whose people need one. Super+Alt+S still stops it. |
+| `screen-reader.command` | list of strings | `["orca"]` | What Super+Alt+S starts, the program first, found on greetd's `PATH`. It runs as the `greeter` user with the screen's display and session bus, never greetd's socket, and ends when the login screen does. |
+
+```toml title="/etc/scoot/greet.toml"
+[screen-reader]
+start = true
+```
 
 ## Who it offers
 

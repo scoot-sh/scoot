@@ -13,9 +13,14 @@ side so a run costs the longest job, not the sum:
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
   systems. No job runs on a Mac: scoot is a Linux compositor, so the
   Darwin client build and the Darwin flake checks are local-only. It runs
-  on the `scoot` and `scootbar` gates: the flake check builds the scootbar
-  module check (`checks.x86_64-linux.scootbar-modules`), which a separate
-  job used to build a second time.
+  on the `scootbar` and `nix-flake` gates: the flake check builds the
+  scootbar module check (`checks.x86_64-linux.scootbar-modules`), which a
+  separate job used to build a second time, and `nix-flake` is set by
+  everything else the flake builds or reads. It does not run for the
+  compositor (`scoot`): no flake check builds `scoot` or `scootctl`, so
+  their files start it only through their manifests and the cursor
+  shapes. `check-ci-filters.py` derives what the checks build from
+  `flake.nix` and fails on a file that must start the job and doesn't.
 - `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
   Smithay under its own feature unification. It does not save: a
   feature-rebuilt `target/` is useless to the default build and would only
@@ -44,6 +49,14 @@ side so a run costs the longest job, not the sum:
   re-runs it with an empty PATH, and the GPU-free smoke run, which never
   sees the binary, takes its no-binary branch. A second smoke run, with
   `Xwayland` on PATH, covers the real server end to end.
+- `scootbar-integration` builds scootui at opt-level 2. Its first step
+  writes `.cargo/config.toml` (failing if the repo ever has one), and its
+  build step checks cargo's report that scootui was built at 2. Everywhere
+  else scootui stays at `Cargo.toml`'s 0: it is a workspace crate, rebuilt
+  in every job, and only this job's tests win back the slower rebuild
+  (#1367's body has the job-by-job numbers). The PNG stack is at 2 in every
+  job. To reproduce the job locally:
+  `--config 'profile.dev.package.scootui.opt-level=2'`.
 - `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
   each restore the shared `scootbar-lt-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo
@@ -53,6 +66,29 @@ side so a run costs the longest job, not the sum:
   rebuild of its crate, and one runner doing both crates' sets took 11-15
   min. Only the `scootbar` leg saves. On main it first compiles the
   `scootui` leg's sets with `--no-run`, so the saved line holds them too.
+- `scootbar-integration` and `scootbg-integration` run every
+  integration test file of their crates (`--test '*'`, scootui's too, with
+  every feature a test file gates on; `icon-image` has its own `icons` run) with the `*_REQUIRE_SCOOT` and
+  `*_REQUIRE_SWAY` variables set, so a test that needs a compositor fails
+  rather than skips. So does one that needs a host tool the job provides:
+  `foot` from the dev shell, `prlimit`, and `unshare -Urn` plus `ip` for
+  scootbar's network-retry test, for which the job allows unprivileged user
+  namespaces (Ubuntu 24.04's AppArmor refuses them by default). A
+  hand-written `--test` list there once left 24 such files skipping in the
+  unit jobs and never run; `scripts/test_check_ci_filters.py` fails if a
+  list, a filter (`-E`, `--skip`, `--exclude`, a name) or a missing
+  feature comes back. What these runs still do not cover:
+  - scootbar's three reduced-feature runs (no default features, `clock`
+    alone, `workspaces` alone) take a list (`$TESTS`): the files that
+    build without the default modules.
+  - `clock_steps_and_summer_time_show_on_time` sets the system clock, so
+    it runs only with `SCOOTBAR_TEST_SET_CLOCK=1`, never in CI.
+  - Tests that read `THP_enabled` from `/proc/PID/status` skip on a kernel
+    without that field.
+  - scootbg's `a_limit_just_above_the_full_draw_budget_still_draws` skips
+    a filter, even with `SCOOTBG_REQUIRE_SCOOT`, when the daemon's
+    decoding thread still gets `EAGAIN` after its retries: the runner is
+    out of threads under load, which is not what the test checks.
 - `scootgreet` runs its unsafe gate (`scripts/check-scootgreet-unsafe`) on
   every run, and the gate's own mutation tests (3-5 min, a build per
   mutant) when the `changes` job sets `unsafe-gate-tests`: on a pull

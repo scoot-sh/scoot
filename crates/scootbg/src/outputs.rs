@@ -304,6 +304,11 @@ pub struct Output {
     /// The transition running on the surface now, for `query` (`None`
     /// while idle: `none` lands at once and is never reported).
     running: Option<Kind>,
+    /// A transition frame was committed after the surface's `drawn`: the
+    /// surface shows neither endpoint, so [`Output::plan`] draws even what
+    /// `drawn` says, and a reply waits for that draw. Cleared by
+    /// [`Output::drew`]; a new surface has no `drawn` to skip.
+    frame_shown: bool,
     /// Why drawing what it should show failed, if it did (`query`'s
     /// `draw_error`); not retried until a new request targets it or the
     /// compositor reconfigures it, so a failure (a buffer too large for
@@ -650,7 +655,21 @@ impl Output {
     pub fn drew(&mut self, drawn: Drawn) {
         if let Surface::Configured { drawn: slot, .. } = &mut self.surface {
             *slot = Some(drawn);
+            self.frame_shown = false;
         }
+    }
+
+    /// A transition frame was committed on the surface: it no longer shows
+    /// what it was last drawn with, so a transition dropped before its end
+    /// is followed by a draw even of that (see the field).
+    pub fn showed_frame(&mut self) {
+        self.frame_shown = true;
+    }
+
+    /// Whether a transition frame is on screen in place of what the
+    /// surface was last drawn with (see [`Output::showed_frame`]).
+    pub fn frame_shown(&self) -> bool {
+        self.frame_shown
     }
 
     /// Drawing failed, for the reason `why` (said on stderr too); see the
@@ -698,9 +717,10 @@ impl Output {
         let Some(size) = self.surface_size() else {
             return Plan::Nothing;
         };
-        let shown = drawn
-            .as_ref()
-            .is_some_and(|d| &d.content == content && d.size == size && d.scale == scale);
+        let shown = !self.frame_shown
+            && drawn
+                .as_ref()
+                .is_some_and(|d| &d.content == content && d.size == size && d.scale == scale);
         if shown {
             Plan::Nothing
         } else {
@@ -881,6 +901,7 @@ impl<O> Outputs<O> {
                 stamp: 0,
                 pending: None,
                 running: None,
+                frame_shown: false,
                 failed: None,
                 preferred: Preferred::default(),
                 creation: 0,

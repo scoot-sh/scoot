@@ -1,5 +1,6 @@
 mod bench;
 mod columns;
+mod dialog_focus;
 mod floating;
 mod floating_move;
 mod frames;

@@ -16,6 +16,8 @@ use crate::proto::{self, Writer};
 /// One call the service was made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
+    /// The caller's unique name.
+    pub sender: String,
     pub path: String,
     pub interface: String,
     pub member: String,
@@ -48,9 +50,25 @@ impl Answer {
     }
 }
 
+/// A signal for the service to send: path, interface, member, signature
+/// and body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outgoing {
+    pub path: String,
+    pub interface: String,
+    pub member: String,
+    pub signature: String,
+    pub body: Vec<u8>,
+}
+
+/// Signals waiting for the service's thread to send them: an answer can
+/// queue one (a registry says a registration aloud), and so can a test.
+pub type Outbox = Arc<Mutex<Vec<Outgoing>>>;
+
 /// The service's thread, stopped and joined on drop.
 pub struct Service {
     calls: Arc<Mutex<Vec<Call>>>,
+    outbox: Outbox,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -63,6 +81,16 @@ impl Service {
         name: &str,
         answer: impl Fn(&Call) -> Answer + Send + 'static,
     ) -> Self {
+        Self::start_with(bus, name, Outbox::default(), answer)
+    }
+
+    /// As [`Service::start`], sending what is put in `outbox` as it comes.
+    pub fn start_with(
+        bus: &std::path::Path,
+        name: &str,
+        outbox: Outbox,
+        answer: impl Fn(&Call) -> Answer + Send + 'static,
+    ) -> Self {
         let mut conn = conn::connect(bus).expect("the stand-in reaches its bus");
         own(&mut conn, name);
         let calls = Arc::new(Mutex::new(Vec::new()));
@@ -70,12 +98,21 @@ impl Service {
         let thread = {
             let calls = Arc::clone(&calls);
             let stop = Arc::clone(&stop);
-            std::thread::spawn(move || serve(conn, &answer, &calls, &stop))
+            let outbox = Arc::clone(&outbox);
+            std::thread::spawn(move || serve(conn, &answer, &calls, &outbox, &stop))
         };
         Self {
             calls,
+            outbox,
             stop,
             thread: Some(thread),
+        }
+    }
+
+    /// Sends a signal from the service.
+    pub fn emit(&self, signal: Outgoing) {
+        if let Ok(mut outbox) = self.outbox.lock() {
+            outbox.push(signal);
         }
     }
 
@@ -139,9 +176,11 @@ fn serve(
     mut conn: Conn,
     answer: &dyn Fn(&Call) -> Answer,
     calls: &Mutex<Vec<Call>>,
+    outbox: &Mutex<Vec<Outgoing>>,
     stop: &AtomicBool,
 ) {
     while !stop.load(Ordering::Relaxed) && !conn.dead() {
+        send(&mut conn, outbox);
         let (events, _) = conn.pump();
         for event in events {
             let Event::MethodCall {
@@ -157,6 +196,7 @@ fn serve(
                 continue;
             };
             let call = Call {
+                sender: sender.clone(),
                 path,
                 interface,
                 member,
@@ -172,8 +212,26 @@ fn serve(
                 Answer::Error(name) => conn.reply_error(&sender, serial, &name),
                 Answer::Silent => {}
             }
+            // What the answer queued goes out after the reply, as a
+            // registry's does.
+            send(&mut conn, outbox);
         }
         wait(&conn, Duration::from_millis(20));
+    }
+}
+
+fn send(conn: &mut Conn, outbox: &Mutex<Vec<Outgoing>>) {
+    let Ok(mut outbox) = outbox.lock() else {
+        return;
+    };
+    for signal in outbox.drain(..) {
+        conn.signal(
+            &signal.path,
+            &signal.interface,
+            &signal.member,
+            &signal.signature,
+            &signal.body,
+        );
     }
 }
 

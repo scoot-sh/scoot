@@ -116,6 +116,9 @@ impl Greeter {
             // No test reaches the machine's own logind: a bus that is not
             // there, unless the test brings its stand-in.
             .env("DBUS_SYSTEM_BUS_ADDRESS", no_system_bus(dir))
+            // Nor the machine's own screen reader: a session bus that is
+            // not there either, unless the test brings one.
+            .env("DBUS_SESSION_BUS_ADDRESS", no_session_bus(dir))
             .envs(envs.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -138,12 +141,19 @@ impl Greeter {
         self.child.id()
     }
 
+    /// Kills it and waits for it to be gone.
+    pub fn end(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
     /// What it wrote on stderr, less the line that says the test's system
     /// bus is not there (`no_system_bus`): that is the harness's doing.
     pub fn log(&self) -> String {
         let log = std::fs::read_to_string(&self.log).unwrap_or_default();
         log.lines()
             .filter(|line| !line.starts_with("scootgreet: power: no system bus"))
+            .filter(|line| !line.starts_with("scootgreet: screen reader: no session bus"))
             .map(|line| format!("{line}\n"))
             .collect()
     }
@@ -322,9 +332,12 @@ impl Desk {
     }
 
     /// Waits until the screen has stopped drawing, then [`NEGATIVE_WINDOW`]
-    /// more: what every check that something did *not* happen (logind never
-    /// called, greetd never sent anything) waits first, so a call made late
-    /// by mistake still lands before the check reads.
+    /// more: what a check that something did *not* happen (logind never
+    /// called, greetd never sent anything) waits first while the screen
+    /// goes on, so a call made late by mistake still lands before the check
+    /// reads. Once the screen has ended, or at the end of a test, a logind
+    /// check waits on the bus instead (`power::end_and_hear_all`,
+    /// `FakeLogind::heard_all`).
     pub fn quiet(&self) {
         self.idle();
         std::thread::sleep(NEGATIVE_WINDOW);
@@ -376,6 +389,38 @@ pub fn card(png: &[u8]) -> Vec<u8> {
     let info = reader.next_frame(&mut pixels).expect("its pixels");
     // The clock ends at 62 % of the height.
     pixels.split_off(info.height as usize * 13 / 20 * info.line_size)
+}
+
+/// The smallest box, (left, top, right, bottom) exclusive, holding every
+/// pixel where two screenshots differ; `None` when they are alike. A
+/// failure that names it says what changed: the clock's digits, or more.
+pub fn where_they_differ(a: &[u8], b: &[u8]) -> Option<(u32, u32, u32, u32)> {
+    let pixels = |png: &[u8]| {
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let mut reader = decoder.read_info().expect("a screenshot");
+        let mut pixels = vec![0; reader.output_buffer_size().expect("its size")];
+        let info = reader.next_frame(&mut pixels).expect("its pixels");
+        (info.width, info.height, info.line_size, pixels)
+    };
+    let (width, height, line, a) = pixels(a);
+    let (other_width, other_height, _, b) = pixels(b);
+    if (width, height) != (other_width, other_height) {
+        return Some((0, 0, width.max(other_width), height.max(other_height)));
+    }
+    let bpp = line / width.max(1) as usize;
+    let mut found: Option<(u32, u32, u32, u32)> = None;
+    for y in 0..height {
+        let row = y as usize * line;
+        for x in 0..width {
+            let at = row + x as usize * bpp;
+            if a[at..at + bpp] != b[at..at + bpp] {
+                found = Some(found.map_or((x, y, x + 1, y + 1), |(l, t, r, bottom)| {
+                    (l.min(x), t.min(y), r.max(x + 1), bottom.max(y + 1))
+                }));
+            }
+        }
+    }
+    found
 }
 
 /// The login screen as it ships, alone under a headless cage; `None` (said
@@ -440,6 +485,12 @@ impl Caged {
                 .any(|line| line.contains("wl_keyboard") && line.contains("enter("))
         });
     }
+}
+
+/// A session bus address with nothing at it, in `dir`: no screen reader
+/// reads the screen.
+pub fn no_session_bus(dir: &Path) -> String {
+    format!("unix:path={}", dir.join("no-session-bus").display())
 }
 
 /// A system bus address with nothing at it, in `dir`: the power buttons

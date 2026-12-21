@@ -158,6 +158,37 @@ fn arrange_cost() {
     long.handle_action(Action::FocusWindowId(WindowId(WINDOWS + 1)));
     long.handle_action(Action::ToggleFloatingFocus);
     measure("floating chain of 1000", long);
+    // Fullscreen floating windows on the focused workspace, the strip focused:
+    // three unrelated ones (hidden, waiting for focus), and chains of 250 and
+    // 1000 (each the dialog of the one before) -- the worst case a client can
+    // build for the floating layer under the strip focus. A focus step there
+    // also pays for the check that no dialog covers the window it lands on
+    // (`dialog_focus.rs`), which with fullscreen windows present builds the
+    // drawing order.
+    for (label, n, chained) in [
+        ("strip focus, 3 unrelated fullscreen floats", 3, false),
+        ("strip focus, 250 chained fullscreen floats", 250, true),
+        ("strip focus, 1000 chained fullscreen floats", 1000, true),
+    ] {
+        let mut world = scene();
+        let tiled = world
+            .focused_window()
+            .expect("the scene has a focused window");
+        add_fullscreen_floats(&mut world, n, chained, None);
+        world.handle_action(Action::FocusWindowId(tiled));
+        measure(label, world);
+    }
+    // Two unrelated fullscreen floating windows and a fullscreen dialog of the
+    // focused tiled window, which then holds the focus over its parent: the
+    // arrangement of a covering dialog, and a focus step away from it and back.
+    let mut covered = scene();
+    let tiled = covered
+        .focused_window()
+        .expect("the scene has a focused window");
+    add_fullscreen_floats(&mut covered, 2, false, None);
+    add_fullscreen_floats(&mut covered, 1, false, Some(tiled));
+    covered.handle_action(Action::FocusWindowId(tiled));
+    measure("fullscreen dialog of the focused window", covered);
     // A tiled chain (each window the transient of the previous, set after it
     // mapped so it stays tiled), as many floating dialogs on the chain's tip,
     // and an unrelated window fullscreen over them: the covering rule asks
@@ -244,6 +275,40 @@ fn covered_chain(n: u64) -> World {
     });
     assert_eq!(world.fullscreen_on(OutputId(1)), Some(WindowId(fullscreen)));
     world
+}
+
+/// Opens `n` fullscreen floating windows on the focused workspace, ids from
+/// 300_000 on, each the dialog of the one before when `chained`; the first
+/// one the dialog of `parent` when given.
+fn add_fullscreen_floats(world: &mut World, n: u64, chained: bool, parent: Option<WindowId>) {
+    let first = 300_000 + world.windows.len() as u64;
+    for k in 0..n {
+        let id = WindowId(first + k);
+        let parent = if chained && k > 0 {
+            Some(WindowId(first + k - 1))
+        } else {
+            parent
+        };
+        let info = WindowInfo {
+            parent,
+            ..WindowInfo::default()
+        };
+        open_with(world, id.0, info);
+        world.handle_event(Event::FloatingRequested {
+            id,
+            floating: true,
+            size: None,
+        });
+        world.handle_event(Event::FrameObserved {
+            id,
+            requested: crate::Size::default(),
+            actual: crate::Size::new(300, 200),
+        });
+        world.handle_event(Event::FullscreenRequested {
+            id,
+            fullscreen: true,
+        });
+    }
 }
 
 /// The focused workspace's floating windows: in stacking order, or in the

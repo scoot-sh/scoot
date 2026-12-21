@@ -80,7 +80,7 @@ pub fn take(table: &mut toml::Table, notes: &mut Vec<String>) -> Commands {
 
 /// An argv: 1 to [`MAX_ARGS`] strings, the first not empty, none with a NUL
 /// or past [`MAX_ARG`] bytes.
-fn argv(value: &toml::Value) -> Option<Vec<String>> {
+pub fn argv(value: &toml::Value) -> Option<Vec<String>> {
     let words = value.as_array()?;
     if words.is_empty() || words.len() > MAX_ARGS {
         return None;

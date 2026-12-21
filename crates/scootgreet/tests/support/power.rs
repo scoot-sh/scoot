@@ -28,6 +28,27 @@ pub fn start(
     )
 }
 
+/// How long a check that logind was not called waits before it ends the
+/// screen ([`end_and_hear_all`]): long enough for a call made a few
+/// hundred milliseconds late by mistake. The barrier orders only what the
+/// screen has already sent, so the caller first waits until the screen has
+/// taken the last key: [`Desk::idle`], or a check that reads what the key
+/// did. Without that, these 400 ms would also have to cover the key
+/// reaching the screen.
+pub const LATE: Duration = Duration::from_millis(400);
+
+/// Waits [`LATE`], ends the screen (if it has not ended by itself) and
+/// waits until the stand-in has every call it made
+/// ([`FakeLogind::heard_all`]): the end-of-test form of [`Desk::quiet`]
+/// for a check that logind was not called, ordered by the bus instead of a
+/// 1.5 s sleep. Call it once the screen has taken the last key (see
+/// [`LATE`]).
+pub fn end_and_hear_all(desk: &mut Desk, logind: &FakeLogind) {
+    std::thread::sleep(LATE);
+    desk.greeter.end();
+    logind.heard_all();
+}
+
 /// An action as the screen calls it: `interactive = false`.
 pub fn acted(member: &str) -> Call {
     Call {

@@ -52,6 +52,8 @@ pub struct ClockText {
     date_len: usize,
     /// The local minute this was written for (Unix minutes plus offset).
     minute: i64,
+    /// The Unix second that minute ends: when the text is next wrong.
+    ends: i64,
     cycle: HourCycle,
 }
 
@@ -63,6 +65,7 @@ impl Default for ClockText {
             date: [0; 40],
             date_len: 0,
             minute: i64::MIN,
+            ends: i64::MIN,
             cycle: HourCycle::H24,
         }
     }
@@ -74,6 +77,7 @@ impl ClockText {
         if cycle != self.cycle {
             self.cycle = cycle;
             self.minute = i64::MIN;
+            self.ends = i64::MIN;
         }
     }
 
@@ -85,11 +89,29 @@ impl ClockText {
         std::str::from_utf8(self.date.get(..self.date_len).unwrap_or(&[])).unwrap_or("")
     }
 
+    /// The Unix second the minute shown ends: what the clock's realtime
+    /// timer is armed for ([`ClockTimer::arm_for`]). Taken from the text,
+    /// not from the wall clock at arming time, so a minute that turns
+    /// between [`Self::update`] and the arming leaves a boundary already
+    /// past, and the timer fires at once instead of a minute late. Every
+    /// update moves it past `now`, the minute changed or not. Before the
+    /// first update, a long-past one.
+    ///
+    /// [`ClockTimer::arm_for`]: super::timer::ClockTimer::arm_for
+    pub fn ends(&self) -> i64 {
+        self.ends
+    }
+
     /// Rewrite for Unix time `now` (seconds) in `tz`. True when the text
     /// changed (a new minute).
     pub fn update(&mut self, now: i64, tz: &Tz) -> bool {
         let local = now.saturating_add(i64::from(tz.at(now).offset));
         let minute = local.div_euclid(60);
+        // Before the early return: an hour that repeats (summer time ending
+        // across a suspend) shows the same local minute an hour later, and
+        // a boundary left behind would wake the timer again at once, over
+        // and over, until the minute turns.
+        self.ends = next_minute(now);
         if minute == self.minute {
             return false;
         }
@@ -123,8 +145,8 @@ impl ClockText {
 }
 
 /// The Unix second of the next minute boundary after `now` (seconds):
-/// what the clock's realtime timer is armed for. Offsets are whole
-/// minutes in every zone in use, so a UTC boundary is a local one.
+/// where the text written at `now` [ends](ClockText::ends). Offsets are
+/// whole minutes in every zone in use, so a UTC boundary is a local one.
 pub fn next_minute(now: i64) -> i64 {
     now.div_euclid(60).saturating_add(1).saturating_mul(60)
 }

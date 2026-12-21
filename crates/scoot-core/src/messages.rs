@@ -374,7 +374,11 @@ pub enum Action {
     /// Put one specific window into fullscreen (`true`) or take it out
     /// (`false`), by id: what a taskbar asking on the user's behalf sends.
     /// The same rules as [`Action::ToggleFullscreen`]; an unknown id, or a
-    /// window already in the asked-for state, does nothing.
+    /// window already in the asked-for state, does nothing. It does not move
+    /// focus, except by the covering-dialog rule (see
+    /// [`Action::ToggleFloating`]): fullscreening a dialog over its focused
+    /// parent, or taking a focused parent out of fullscreen under its
+    /// maximized dialog, hands the focus to the dialog.
     SetFullscreen {
         id: WindowId,
         fullscreen: bool,
@@ -438,7 +442,10 @@ pub enum Action {
     /// The same rules as [`Action::ToggleMaximize`]; an unknown id, or a
     /// window already in the asked-for state, does nothing. It does not
     /// move focus, so a window in a column that is not focused is maximized
-    /// but does not fill the usable area until its column is focused.
+    /// but does not fill the usable area until its column is focused -- except
+    /// by the covering-dialog rule (see [`Action::ToggleFloating`]): a
+    /// floating dialog maximized over its focused parent, one that is not
+    /// fullscreen, takes the parent's focus.
     SetMaximized {
         id: WindowId,
         maximized: bool,
@@ -515,6 +522,14 @@ pub enum Action {
     ///
     ///   Floating or un-floating a fullscreen window ends its fullscreen
     ///   first.
+    /// - **A covering dialog takes the focus.** A floating dialog covers
+    ///   its parent when it is fullscreen, or maximized while the parent is
+    ///   not fullscreen. Whenever a dialog comes to cover the focused window,
+    ///   whatever caused it -- the dialog going fullscreen or maximized, its
+    ///   fullscreen parent leaving fullscreen or being floated (which ends
+    ///   its fullscreen), focus landing on the parent -- focus moves to the
+    ///   dialog (the topmost, of several), on each output. Every action and
+    ///   event that says it does not move focus has this one exception.
     /// - A floating window that closes while focused hands focus to its
     ///   parent when the parent is on the same workspace (unless the parent
     ///   is stacked in a column behind a fullscreen sibling: focusing it
@@ -524,7 +539,10 @@ pub enum Action {
     /// Float one specific window (`true`) or put it back in the strip
     /// (`false`), by id. The same rules as [`Action::ToggleFloating`]; it
     /// does not move focus away from where it is (a window floated while
-    /// another floating window has focus goes directly below that one). An
+    /// another floating window has focus goes directly below that one),
+    /// except by the covering-dialog rule there: floating a focused
+    /// fullscreen window ends its fullscreen, so its maximized dialog then
+    /// covers it and takes the focus. An
     /// unknown id, or a window already in the asked-for state, does nothing.
     SetFloating {
         id: WindowId,

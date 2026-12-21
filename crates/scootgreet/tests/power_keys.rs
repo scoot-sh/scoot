@@ -25,7 +25,8 @@ use support::desk::Desk;
 use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Script};
 use support::power::{
-    CLOSED, PASSWORD, PAST_GUARD, answers, asked, now, open_on, password, start, wait_told,
+    CLOSED, PASSWORD, PAST_GUARD, answers, asked, end_and_hear_all, now, open_on, password, start,
+    wait_told,
 };
 
 /// The screen has drawn `question`'s confirm with Cancel focused (what it
@@ -257,7 +258,7 @@ fn tab_with_no_buttons_after_the_field_keeps_focus_there() {
     desk.key("Return");
     desk.assert_logged_in("alice");
     assert_eq!(answers(&desk), [PASSWORD]);
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -266,7 +267,7 @@ fn tab_with_no_buttons_after_the_field_keeps_focus_there() {
 #[test]
 fn tab_wraps_from_the_last_button_and_shift_tab_walks_back_from_shut_down() {
     let Some(logind) = yes() else { return };
-    let Some(desk) = start("keys-order", &[("alice", password())], "", &logind) else {
+    let Some(mut desk) = start("keys-order", &[("alice", password())], "", &logind) else {
         return;
     };
     asked(&desk, &logind);
@@ -291,7 +292,7 @@ fn tab_wraps_from_the_last_button_and_shift_tab_walks_back_from_shut_down() {
     }
     desk.key("shift+Tab");
     assert!(now(&desk) == field, "Shift+Tab from Suspend is the field");
-    desk.quiet();
+    end_and_hear_all(&mut desk, &logind);
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
     assert!(answers(&desk).is_empty());
 }
@@ -330,7 +331,7 @@ fn sweep(step: Step, text: bool) {
         );
         let Some(logind) = yes() else { return };
         let tag = format!("keys-sweep-{step:?}-{text}-{key}").to_lowercase();
-        let Some(desk) = start(&tag, &[("alice", two_prompts())], "", &logind) else {
+        let Some(mut desk) = start(&tag, &[("alice", two_prompts())], "", &logind) else {
             return;
         };
         asked(&desk, &logind);
@@ -356,7 +357,8 @@ fn sweep(step: Step, text: bool) {
         desk.key(key);
         desk.idle();
         desk.key("Return");
-        desk.quiet();
+        desk.idle();
+        end_and_hear_all(&mut desk, &logind);
         assert!(
             logind.actions().is_empty(),
             "{case}: {:?}",
@@ -455,7 +457,7 @@ fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
         ["wrong", PASSWORD],
         "\"half\" was never sent"
     );
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -465,7 +467,7 @@ fn shift_tab_from_the_password_goes_back_to_a_fresh_login_with_the_name_kept() {
 #[test]
 fn shift_tab_walks_back_from_each_step_to_the_username_then_the_row() {
     let Some(logind) = yes() else { return };
-    let Some(desk) = start("keys-back-order", &[("alice", password())], "", &logind) else {
+    let Some(mut desk) = start("keys-back-order", &[("alice", password())], "", &logind) else {
         return;
     };
     asked(&desk, &logind);
@@ -493,7 +495,7 @@ fn shift_tab_walks_back_from_each_step_to_the_username_then_the_row() {
     assert!(now(&desk) == field, "no button is focused");
     desk.key("shift+Tab");
     assert!(now(&desk) == row[2], "and from the username, Shut down");
-    desk.quiet();
+    end_and_hear_all(&mut desk, &logind);
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -522,7 +524,7 @@ fn shift_tab_while_greetd_has_the_turn_goes_back_once_it_answers() {
         ),
     ] {
         let Some(logind) = yes() else { return };
-        let Some(desk) = start(tag, &[("alice", script)], "", &logind) else {
+        let Some(mut desk) = start(tag, &[("alice", script)], "", &logind) else {
             return;
         };
         asked(&desk, &logind);
@@ -562,7 +564,7 @@ fn shift_tab_while_greetd_has_the_turn_goes_back_once_it_answers() {
         desk.idle();
         desk.key("Return");
         greetd_idle(&desk, "a fresh login", |greetd| greetd.creates() == 2);
-        desk.quiet();
+        end_and_hear_all(&mut desk, &logind);
         assert!(logind.actions().is_empty(), "{tag}: {:?}", logind.actions());
     }
 }
@@ -618,7 +620,7 @@ fn shift_tab_during_a_lockout_lets_someone_else_sign_in() {
     desk.type_text("bobs-secret");
     desk.key("Return");
     desk.assert_logged_in("bob");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -681,6 +683,6 @@ fn shift_tab_with_greetd_gone_goes_back_to_the_name_then_to_shut_down() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }

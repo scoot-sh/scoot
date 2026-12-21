@@ -12,6 +12,7 @@ mod support {
     pub mod desk;
     pub mod fake_greetd;
     pub mod fake_logind;
+    pub mod hung;
     pub mod power;
 }
 
@@ -21,6 +22,7 @@ use std::time::Duration;
 use support::desk::{Desk, Options};
 use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Reply, Script};
+use support::hung::{Hung, PROMPT, name_reaches_greetd};
 use support::power::{
     CLOSED, CONFIRM_ACTION, PASSWORD, PAST_GUARD, acted, answers, asked, buttons, corner, now,
     open_on, password, start, wait_told,
@@ -113,7 +115,7 @@ fn a_cancelled_confirm_calls_nothing() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -230,7 +232,7 @@ fn nothing_offered_leaves_tab_to_the_login() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -299,7 +301,7 @@ fn name_tab_password_enter_logs_in_and_calls_nothing() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -328,7 +330,7 @@ fn typing_on_a_power_button_types_into_the_field() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -371,7 +373,7 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert_eq!(logind.actions(), [acted("Suspend")]);
     assert_eq!(answers(&desk), [PASSWORD]);
 }
@@ -697,4 +699,28 @@ fn in_a_top_corner_tab_reaches_the_buttons_before_the_session_under_them() {
         calls.iter().any(|c| c.member == "Suspend")
     });
     assert_eq!(logind.actions(), [acted("Suspend")]);
+}
+
+/// A system bus that takes the connection and never answers: the screen
+/// draws, takes the name at once and logs in, the power row waiting on.
+#[test]
+fn a_system_bus_that_never_answers_holds_up_neither_the_screen_nor_a_name() {
+    let hung = Hung::start("hung-system");
+    let system = hung.address();
+    let env = [("DBUS_SYSTEM_BUS_ADDRESS", system.as_str())];
+    let Some(mut desk) = Desk::start(
+        "power-hung",
+        &[("alice", password())],
+        &Options {
+            env: &env,
+            ..Options::default()
+        },
+    ) else {
+        return;
+    };
+    let took = name_reaches_greetd(&desk);
+    assert!(took < PROMPT, "the name took {took:?}");
+    desk.type_text(PASSWORD);
+    desk.key("Return");
+    desk.assert_logged_in("alice");
 }
