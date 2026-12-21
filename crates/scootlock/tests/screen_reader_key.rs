@@ -110,6 +110,15 @@ impl Readers {
         scoot_rt::test_support::write_executable(&script, slow).unwrap();
     }
 
+    /// The stand-in, writing to its stdout as a reader may: `!` first,
+    /// the byte the stage reports a failure with.
+    fn noisy(&self) {
+        let script = self.installed.join("orca");
+        let text = std::fs::read_to_string(&script).unwrap();
+        let noisy = text.replace(RUNS, "printf '!'\nprintf '!started\\n'\nexec sleep 600");
+        scoot_rt::test_support::write_executable(&script, noisy).unwrap();
+    }
+
     /// Every start so far: (pid, session id, display, arguments).
     fn said(&self) -> Vec<(i32, i32, String, String)> {
         std::fs::read_to_string(self.out.join("said"))
@@ -160,6 +169,26 @@ impl Locker {
     /// session bus is `bus`, and whose `lock.toml` is `config` (none when
     /// `None`); waits until the session is locked.
     fn start(session: &Session, tag: &str, path: &Path, bus: &str, config: Option<&str>) -> Self {
+        Self::start_mode(
+            session,
+            tag,
+            &format!("password:{PASSWORD}"),
+            path,
+            bus,
+            config,
+        )
+    }
+
+    /// As [`Locker::start`], with the child's authenticator `mode`
+    /// (`common::child`).
+    fn start_mode(
+        session: &Session,
+        tag: &str,
+        mode: &str,
+        path: &Path,
+        bus: &str,
+        config: Option<&str>,
+    ) -> Self {
         let file = session
             .scratch
             .config_home()
@@ -180,7 +209,7 @@ impl Locker {
         command
             .args(["child", "--exact", "--nocapture", "--test-threads=1"])
             .env("WAYLAND_DISPLAY", &session.wayland_display)
-            .env("SCOOTLOCK_CHILD", format!("password:{PASSWORD}"))
+            .env("SCOOTLOCK_CHILD", mode)
             .env("SCOOTLOCK_CHILD_FONT", session.scratch.font())
             .env("DBUS_SESSION_BUS_ADDRESS", bus)
             .env("PATH", path)
@@ -564,4 +593,62 @@ fn with_no_user_manager_the_reader_starts_where_it_is_and_says_so() {
     locker.wait_log("not moved into a scope of its own");
     assert_eq!(locker.log().matches("not moved into a scope").count(), 1);
     unlock(&session, &mut locker);
+}
+
+#[test]
+fn a_reader_writing_to_its_stdout_is_never_a_failure_to_start() {
+    let Some((session, daemon, stack)) = with_bus("sr-key-noisy") else {
+        return;
+    };
+    let readers = Readers::new(&session);
+    readers.noisy();
+    let bus = format!("unix:path={}", daemon.path().display());
+    let mut locker = Locker::start(&session, "noisy", &readers.installed, &bus, None);
+    let app = stack.wait_embedded();
+    let mut client = Client::connect_unregistered(&daemon.path());
+    key(&session, "super+alt+s");
+    let pid = readers.wait_said(1)[0].0;
+    // Long enough for the loop to hear a report, if there were one.
+    std::thread::sleep(Duration::from_millis(500));
+    let log = locker.log();
+    assert!(!log.contains("could not start"), "{log}");
+    assert_ne!(client.string(&app, STATUS, "Name"), CANNOT_START);
+    assert!(alive(pid), "the reader ended");
+    // What it printed went to the log, never the report pipe.
+    locker.wait_log("!started");
+    unlock(&session, &mut locker);
+}
+
+#[test]
+fn a_failure_to_start_during_a_check_leaves_the_check_s_words_on_the_row() {
+    let Some((session, daemon, stack)) = with_bus("sr-key-busy") else {
+        return;
+    };
+    let readers = Readers::new(&session);
+    let bus = format!("unix:path={}", daemon.path().display());
+    let marker = session.scratch.0.join("checking");
+    let mut locker = Locker::start_mode(
+        &session,
+        "busy",
+        &format!("block:{}", marker.display()),
+        &readers.empty,
+        &bus,
+        Some("[screen-reader]\nkey = true\n"),
+    );
+    let app = stack.wait_embedded();
+    let mut client = Client::connect_unregistered(&daemon.path());
+    ipc_ok(&session, r#"{"type":"type","text":"anything"}"#);
+    key(&session, "Return");
+    wait("the check started", || marker.exists());
+    // The check's own line, once it has one.
+    std::thread::sleep(Duration::from_millis(500));
+    let checking = client.string(&app, STATUS, "Name");
+    key(&session, "super+alt+s");
+    locker.wait_log("could not start");
+    std::thread::sleep(Duration::from_millis(300));
+    let row = client.string(&app, STATUS, "Name");
+    assert_ne!(row, CANNOT_START, "the check's line was replaced");
+    assert_eq!(row, checking);
+    let _ = locker.child.0.kill();
+    let _ = locker.child.0.wait();
 }

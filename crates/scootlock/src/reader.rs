@@ -191,10 +191,10 @@ fn runnable(path: &Path) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
     /// Nothing: the key is off, or the command is not installed and the
-    /// key was left to follow that. Exit [`QUIET`].
+    /// key was left to follow that. Exit 0, nothing reported.
     Quiet(Quiet),
-    /// The key was turned on but the command is not installed. Exit
-    /// [`MISSING`].
+    /// The key was turned on but the command is not installed: exit 1,
+    /// after [`FAILED`] on the report pipe.
     Missing,
     /// Run this file with the command's arguments.
     Run(PathBuf),

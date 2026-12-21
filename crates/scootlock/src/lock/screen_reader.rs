@@ -13,6 +13,10 @@
 //! accessibility bus as it exits, is never taken for another reader.
 //! A reader that hangs or crashes has no way into the lock: it shares no
 //! descriptor with it but the log and the report pipe's far end.
+//!
+//! Stopping reaches the process the stage `exec`ed: a reader wrapper that
+//! forks the real reader and exits (rather than `exec`ing it) leaves that
+//! reader running, out of the lock screen's reach.
 
 use std::io::Read as _;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
@@ -104,7 +108,7 @@ impl ScreenReader {
     /// reader this lock screen started, else starts one unless a screen
     /// reader already listens (`someone_listens`).
     pub fn press(&mut self, now: Instant, someone_listens: bool) -> Pressed {
-        if self.running() {
+        if self.running(now) {
             self.stop(now);
             return Pressed::Stopped;
         }
@@ -193,8 +197,10 @@ impl ScreenReader {
         }
     }
 
-    /// Whether the child is still going; reaps it if not.
-    fn running(&mut self) -> bool {
+    /// Whether the child is still going; reaps it if not, and notes when
+    /// it was found ended, so its listener is not taken for another
+    /// reader's.
+    fn running(&mut self, now: Instant) -> bool {
         let Some(running) = self.child.as_mut() else {
             return false;
         };
@@ -202,6 +208,7 @@ impl ScreenReader {
             return true;
         }
         self.child = None;
+        self.ended_at = Some(now);
         false
     }
 

@@ -140,6 +140,9 @@ does, ends when that service does, and scootlock logs a line saying so.
 - Pressed again while the last reader is still shutting down, it starts
   a new one as soon as the old one has ended (at most 2 seconds: a
   reader that has not ended by then is killed).
+- Super+Alt+S stops the program `command` names. A wrapper script that
+  starts the real reader in the background and exits, instead of
+  `exec`ing it, leaves that reader out of reach: end it with `exec`.
 - If the reader cannot start (it is set to on in `lock.toml` but not
   installed, or it fails to run), the line under the field says "The
   screen reader could not start." The lock is not affected. While a

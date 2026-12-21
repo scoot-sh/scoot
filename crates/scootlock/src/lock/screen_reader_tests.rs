@@ -310,3 +310,19 @@ fn a_stage_binary_that_is_not_there_cannot_start() {
     assert_eq!(reader.press(Instant::now(), false), Pressed::CannotStart);
     assert!(idle(&reader));
 }
+
+#[test]
+fn a_reader_found_ended_by_a_press_is_not_taken_for_another_listening_reader() {
+    let scratch = Scratch::new();
+    let mut reader = ScreenReader::new(scratch.stage("exit 0"));
+    assert_eq!(reader.press(Instant::now(), false), Pressed::Starting);
+    let first = scratch.wait_runs(1)[0].0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while state(first) != Some('Z') {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Its end was never polled, and its listener is still on the bus.
+    assert_eq!(reader.press(Instant::now(), true), Pressed::Starting);
+    scratch.wait_runs(2);
+}
