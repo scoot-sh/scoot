@@ -318,8 +318,10 @@ fn two_prompts() -> Vec<Pam> {
 /// Every key a login is typed with, from the field with text in it or
 /// empty, then Enter, at `step`: none calls logind. A Tab lands on
 /// Suspend, except from a typed username, where it moves on to the
-/// password (so that case's Enter never reaches a button), and Shift+Tab
-/// on Shut down, whose Enter only opens a confirm.
+/// password (so that case's Enter never reaches a button). Shift+Tab lands
+/// on Shut down, whose Enter only opens a confirm, only from the username:
+/// from the password or the code it goes back to the username
+/// (`Flow::previous_goes_back`), and Enter starts a fresh login.
 fn sweep(step: Step, text: bool) {
     let typed = match step {
         Step::Username => "alice",
