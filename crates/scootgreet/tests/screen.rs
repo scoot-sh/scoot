@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use scootui::test_support::{PATIENCE, TYPED_LAYOUTS};
-use support::desk::{Caged, Desk, Greeter, Options, settings};
+use support::desk::{Caged, Desk, Greeter, Options, settings, where_they_differ};
 use support::fake_greetd::{FakeGreetd, Pam};
 use support::virtual_keyboard::{VirtualKeyboard, can_compose};
 
@@ -353,13 +353,78 @@ fn a_setting_that_was_not_used_is_named_on_the_screen() {
     let (Some(fine), Some(wrong)) = (start("fine", ""), start("wrong", "text-scale = 9")) else {
         return;
     };
-    let differ = |a: &Desk, b: &Desk| (0..3).all(|_| a.settled(1) != b.settled(1));
-    assert!(differ(&fine, &wrong), "nothing says so");
+    // Where each of three pairs of pictures differs, and the last pair, or
+    // None once a pair is alike. The clock may pass a minute between two
+    // pictures, but not three times.
+    let differ = |a: &Desk, b: &Desk| {
+        let mut boxes = Vec::new();
+        let mut pair = (Vec::new(), Vec::new());
+        for _ in 0..3 {
+            pair = (a.settled(1), b.settled(1));
+            boxes.push(where_they_differ(&pair.0, &pair.1)?);
+        }
+        Some((boxes, pair))
+    };
+    assert!(differ(&fine, &wrong).is_some(), "nothing says so");
     drop(wrong);
     let Some(same) = start("same", "") else {
         return;
     };
-    assert!(!differ(&fine, &same), "two pictures of one screen differ");
+    if let Some((boxes, failing)) = differ(&fine, &same) {
+        // Said before the third screen starts: if that one fails to come
+        // up, its own assertion is the panic, and this line is all that
+        // is left of the boxes.
+        let what =
+            format!("two pictures of one screen differ, in (left, top, right, bottom) {boxes:?}");
+        eprintln!("{what}");
+        panic!(
+            "{what}: {}",
+            which_is_behind(&fine, &same, &failing, start("now", ""))
+        );
+    }
+}
+
+/// Which of two screens that should look alike is behind a third started
+/// now, which shows the minute it is: `same` behind is a minute written at
+/// start-up and never redrawn, `fine` behind a minute's tick late or lost.
+/// The comparison uses new pictures of both, taken after the failure. Those
+/// and the failing pair are written to TMPDIR, and the message says where.
+/// CI uploads no artifacts, so there only this text survives.
+fn which_is_behind(
+    fine: &Desk,
+    same: &Desk,
+    (failing_fine, failing_same): &(Vec<u8>, Vec<u8>),
+    now: Option<Desk>,
+) -> String {
+    let (fine, same) = (fine.settled(1), same.settled(1));
+    let kept = std::env::temp_dir().join(format!("scootgreet-differ-{}", std::process::id()));
+    let saved = std::fs::create_dir_all(&kept)
+        .and_then(|()| std::fs::write(kept.join("fine-failing.png"), failing_fine))
+        .and_then(|()| std::fs::write(kept.join("same-failing.png"), failing_same))
+        .and_then(|()| std::fs::write(kept.join("fine-after.png"), &fine))
+        .and_then(|()| std::fs::write(kept.join("same-after.png"), &same))
+        .map_or_else(
+            |e| format!("pictures not kept: {e}"),
+            |()| format!("pictures in {}", kept.display()),
+        );
+    let Some(now) = now else {
+        return format!("no third screen to tell which is behind; {saved}");
+    };
+    let now = now.settled(1);
+    let verdict = match (
+        where_they_differ(&fine, &now).is_some(),
+        where_they_differ(&same, &now).is_some(),
+    ) {
+        (false, true) => {
+            "`same` is behind a screen started now: its start-up minute was never redrawn"
+        }
+        (true, false) => {
+            "`fine` is behind a screen started now: its minute's tick was late or lost"
+        }
+        (false, false) => "all three alike by now: the difference passed",
+        (true, true) => "neither looks like a screen started now",
+    };
+    format!("{verdict}; {saved}")
 }
 
 #[test]

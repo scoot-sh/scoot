@@ -180,11 +180,19 @@ fn flood(fixture: &mut Fixture, kind: Flood, stop: &Arc<AtomicBool>) -> Flooder 
         threads.push(std::thread::spawn(move || {
             let mut replies = Replies::new();
             let mut buf = vec![0u8; 1 << 16];
-            while !stop.load(Ordering::Relaxed) {
+            // Once stopped, it still reads what is already in its socket
+            // (until a read times out): on a loaded machine this thread
+            // can lag the replies scoot has sent it.
+            loop {
+                let stopping = stop.load(Ordering::Relaxed);
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => replies.take(&buf[..n]),
-                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                        if stopping {
+                            break;
+                        }
+                    }
                     Err(_) => break,
                 }
                 answered.store(replies.done(), Ordering::Relaxed);
@@ -295,7 +303,16 @@ fn serve_beside(fixture: &mut Fixture, floods: &[Flood]) -> Vec<Flooder> {
         .collect();
     let (mut steady, _) = connect(fixture);
     steady.set_nonblocking(true).expect("non-blocking");
-    // Let the floods fill their sockets first, dispatching nothing.
+    // Let the floods fill their sockets first, dispatching nothing: each
+    // flooder has written a burst before the well-behaved client starts.
+    // A fixed 20 ms was not always enough on a loaded machine, and a flood
+    // that had not started by the time the well-behaved client was served
+    // was never read at all.
+    let ready_by = Instant::now() + FLOOD_FOR;
+    while flooders.iter().any(|f| f.sent.load(Ordering::Relaxed) == 0) {
+        assert!(Instant::now() < ready_by, "a flood never started writing");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     std::thread::sleep(Duration::from_millis(20));
     let start = Instant::now();
     let fired: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));

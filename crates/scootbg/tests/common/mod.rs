@@ -625,6 +625,20 @@ pub fn is_socket(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// A test that cannot run on this machine: says why and returns, so the
+/// caller passes as skipped. Under `SCOOTBG_REQUIRE_SCOOT` (CI's
+/// integration job) it fails instead: CI's runners have every facility
+/// these skips wait for (no address-space limit, `/proc/PID/smaps_rollup`),
+/// so a skip there means something broke. Call it after stopping the
+/// daemon, so a failure leaves no process behind.
+pub fn skip_unless_required(why: &str) {
+    assert!(
+        std::env::var_os("SCOOTBG_REQUIRE_SCOOT").is_none(),
+        "SCOOTBG_REQUIRE_SCOOT is set, so this test must run, but it cannot: {why}"
+    );
+    eprintln!("skipped -- {why}");
+}
+
 /// Waits for `child` to exit, failing the test after [`PATIENCE`].
 pub fn wait_exit(child: &mut Child) -> ExitStatus {
     let deadline = Instant::now() + PATIENCE;

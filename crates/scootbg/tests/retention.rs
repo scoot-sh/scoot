@@ -102,9 +102,9 @@ fn no_retained_copy_after_image_settles() {
             if let Some(status) = daemon.try_wait().expect("cannot poll the daemon") {
                 panic!("the daemon exited ({status}) before its memory settled");
             }
-            eprintln!("skipped -- no /proc/PID/smaps_rollup (not Linux?)");
             assert!(session.run(&["kill"]).status.success());
             assert!(wait_exit(&mut daemon).success());
+            common::skip_unless_required("no /proc/PID/smaps_rollup (not Linux?)");
             return;
         };
         if kb < ANON_KB_MAX || Instant::now() >= deadline {
@@ -143,7 +143,12 @@ fn the_daemon_opts_out_of_transparent_huge_pages() {
     let mut daemon = session.daemon();
     match thp_enabled(daemon.id()) {
         Some(enabled) => assert_eq!(enabled, 0, "the daemon left huge pages on"),
-        None => eprintln!("skipped -- no THP_enabled in /proc/PID/status"),
+        None => {
+            assert!(session.run(&["kill"]).status.success());
+            assert!(wait_exit(&mut daemon).success());
+            common::skip_unless_required("no THP_enabled in /proc/PID/status");
+            return;
+        }
     }
     assert!(session.run(&["kill"]).status.success());
     assert!(wait_exit(&mut daemon).success());

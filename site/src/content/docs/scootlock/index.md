@@ -93,6 +93,53 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
   uses it, is the limit that persists.
 - An input method never sees the password: scootlock does not use one.
 
+## Screen readers
+
+scootlock tells the screen reader already running in your session
+(Orca, or any AT-SPI screen reader) what the lock screen shows. When the
+session locks, Orca says the lock screen and its password field, then
+speaks each new line under the field as it appears: a wrong password, a
+PAM module's message (such as "Touch your security key"), a lockout as
+it starts, "You can try again now." when it ends, and Caps Lock as you
+turn it on. Your name, the clock and the keyboard layout (when you have
+more than one) are there to read too. The lock screen has no buttons.
+
+It never hears what you type: the password field has no text for a
+screen reader to read.
+
+scootlock reaches the screen reader the way any app in your session does,
+through the accessibility bus on your session bus. It needs at-spi2-core
+installed and a session bus (`DBUS_SESSION_BUS_ADDRESS`, else
+`$XDG_RUNTIME_DIR/bus`). On NixOS, `services.orca.enable` sets both up,
+as does `services.gnome.at-spi2-core.enable`.
+
+The screen reader never slows the lock. scootlock connects to it only
+after the lock screen is up, and never waits on it: with no session bus,
+no accessibility service, or a bus that stops answering, it locks and
+unlocks exactly as it does without one. With a session bus but no
+accessibility service, it logs one line saying so.
+
+Limits:
+
+- scootlock does not start a screen reader. Start Orca before you lock;
+  Super+Alt+S starts one at the [login screen](../scootgreet/screen.md#screen-readers)
+  only.
+- Orca's own keyboard commands, such as reading the whole screen or
+  "where am I", do not work under scoot, locked or not: scoot gives Orca no
+  way to read the keyboard. Orca still says where focus is and each new
+  line, which is all the lock screen needs.
+- While the session is locked, scoot sends keys only to the lock screen,
+  so your other apps lose focus and Orca follows the lock screen. Orca may
+  still speak what an app behind the lock sends it on its own, such as a
+  notification: that is up to Orca.
+- A notification daemon built on GTK, such as swaync, is visible to Orca,
+  so Orca can read its popups aloud while the session is locked. To keep
+  them quiet, turn on its do-not-disturb before you lock
+  (`timeout 1 swaync-client --dnd-on; scootlock; swaync-client --dnd-off`,
+  so the lock never depends on the notifier).
+  scootnotify, the default, has no accessibility tree, so Orca does not
+  read its popups.
+
 ## Options
 
 | Option | What it does |

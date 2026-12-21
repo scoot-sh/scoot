@@ -232,6 +232,13 @@ fn a_reload_retries_a_module_left_out_as_unavailable() {
             .is_ok_and(|status| status.success())
     }
     if !tool("unshare", &["-Urn", "true"]) || !tool("ip", &["-V"]) {
+        // CI allows unprivileged user namespaces for this test (Ubuntu's
+        // AppArmor refuses them by default), so there a skip is a failure.
+        assert!(
+            std::env::var_os("SCOOTBAR_REQUIRE_SCOOT").is_none(),
+            "SCOOTBAR_REQUIRE_SCOOT is set but `unshare -Urn true` or `ip -V` fails \
+             (unprivileged user namespaces refused, or no iproute2 on PATH)"
+        );
         eprintln!("skipped -- no unshare/ip for the namespace retry test");
         return;
     }

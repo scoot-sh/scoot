@@ -8,7 +8,7 @@ use std::ffi::CString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use scootlock::auth::{Authenticator, Note, Pam, Rejection, Verdict};
+use scootlock::auth::{Authenticator, Note, NoteKind, Pam, Rejection, Verdict};
 
 /// How long [`wait`] waits: only a hang takes this long. One look at the
 /// screen (a debug scoot's screenshot) costs over a second on an idle
@@ -29,10 +29,23 @@ pub fn wait(what: &str, mut check: impl FnMut() -> bool) {
 /// Left unset, the locker wipes as the shipped one does.
 pub const KEEP_TYPED: &str = "SCOOTLOCK_CHILD_KEEP_TYPED";
 
+/// A session bus address with nothing at it, in `dir`: no locker a test
+/// starts reaches the machine's own session bus and screen reader,
+/// unless the test brings a bus of its own.
+pub fn no_session_bus(dir: &std::path::Path) -> String {
+    format!("unix:path={}", dir.join("no-session-bus").display())
+}
+
+/// What the `noted:` mode's check tells the screen first, as a PAM
+/// module's info line would.
+pub const NOTE: &str = "Touch your security key";
+
 /// The child's mode, from `SCOOTLOCK_CHILD`.
 enum Mode {
     /// Accepts exactly this password.
     Password(String),
+    /// As `Password`, saying [`NOTE`] first.
+    Noted(String),
     /// Writes the marker file when a check starts, then never returns.
     Block(PathBuf),
     /// Panics inside the check: the auth thread dies.
@@ -42,7 +55,21 @@ enum Mode {
 struct Scripted(Mode);
 
 impl Authenticator for Scripted {
-    fn check(&mut self, secret: &[u8], _: &mut dyn FnMut(Note)) -> Verdict {
+    fn check(&mut self, secret: &[u8], note: &mut dyn FnMut(Note)) -> Verdict {
+        if let Mode::Noted(password) = &self.0 {
+            note(Note {
+                kind: NoteKind::Info,
+                text: NOTE.to_owned(),
+            });
+            return if secret == password.as_bytes() {
+                Verdict::Accepted
+            } else {
+                Verdict::Rejected(Rejection {
+                    wrong_password: true,
+                    message: String::new(),
+                })
+            };
+        }
         match &self.0 {
             Mode::Password(password) if secret == password.as_bytes() => Verdict::Accepted,
             Mode::Password(_) => Verdict::Rejected(Rejection {
@@ -50,6 +77,7 @@ impl Authenticator for Scripted {
                 message: String::new(),
             }),
             Mode::Panic => panic!("the scripted auth thread dies"),
+            Mode::Noted(_) => unreachable!("answered above"),
             Mode::Block(marker) => {
                 let _ = std::fs::write(marker, b"checking");
                 loop {
@@ -95,6 +123,8 @@ pub fn child() {
     } else {
         let mode = if let Some(password) = mode.strip_prefix("password:") {
             Mode::Password(password.to_owned())
+        } else if let Some(password) = mode.strip_prefix("noted:") {
+            Mode::Noted(password.to_owned())
         } else if let Some(marker) = mode.strip_prefix("block:") {
             Mode::Block(PathBuf::from(marker))
         } else if mode == "panic" {
