@@ -110,10 +110,14 @@ so a screen reader hears how long the password is and never what it is.
 Backspace is said too.
 
 What goes out while a screen reader listens: how many characters the
-password has, when each was typed, and the editing keys as themselves
-(Backspace, Delete, the arrows, Enter, Escape). Each key that types goes
+password has, when each was typed, and the keys that type nothing as
+themselves: Backspace, Delete,
+Insert, Home, End, Page Up, Page Down, the arrows, Tab, Enter, Escape,
+the function keys, Ctrl, Alt, Super, Menu, Num Lock, the media keys,
+and on the keypad Enter, Tab and F1 to F4, and its navigation keys while
+Num Lock is off. Each key that types goes
 as a dot, pressed and released at once, so how long you held it does
-not go out, and Shift and Caps Lock are left out. That is what GTK 3
+not go out, and Shift, Caps Lock, AltGr and the dead keys are left out. That is what GTK 3
 tells a screen reader of a password field. Any program in your session
 can join the accessibility bus and see it, while the screen is locked
 too. While nothing listens on that bus, no key goes out.
@@ -192,11 +196,9 @@ Limits:
   screen: the key goes to the password field as well. A key that types
   reaches Orca only as a dot, and Shift and Caps Lock not at all, so
   Orca's commands on letters do not run, nor any that use Caps Lock as
-  the Orca key (its laptop layout). Insert, the arrows, the function
-  keys, Tab, Enter, Escape, the keypad's Enter, and its navigation keys
-  while Num Lock is off go as themselves, so an
-  Orca command on one of those may run while the key also does what it
-  does on the lock screen: the keypad's Enter, Orca's "where am I", also
+  the Orca key (its laptop layout). The keys that type nothing go as
+  themselves (listed above), so an Orca command on one of those may run
+  while the key also does what it does on the lock screen: the keypad's Enter, Orca's "where am I", also
   unlocks with what you have typed. Orca still says where focus is and
   each new line, which is all the lock screen needs.
 - While the session is locked, scoot sends keys only to the lock screen,

@@ -263,12 +263,16 @@ hears:
 
 The password's characters never reach the screen reader. Its field's
 text is only the dots. Each key that types into it goes out as a dot,
-pressed and released at once, with Shift and Caps Lock left out, even
+pressed and released at once, with Shift, Caps Lock, AltGr and the dead
+keys left out, even
 when focus leaves the field (Escape, Shift+Tab, a new prompt) before you
 let go of the key. What does go
 out is how many characters the password has, when each was typed, and
-the editing keys as themselves (Backspace, Delete, the arrows, Enter,
-Escape). That is what GTK 3 tells a screen reader of a password field.
+the keys that type nothing as themselves: Backspace, Delete,
+Insert, Home, End, Page Up, Page Down, the arrows, Tab, Enter, Escape,
+the function keys, Ctrl, Alt, Super, Menu, Num Lock, the media keys,
+and on the keypad Enter, Tab and F1 to F4, and its navigation keys while
+Num Lock is off. That is what GTK 3 tells a screen reader of a password field.
 Any program on the login screen's accessibility bus can see it, and
 only the greeter user's own programs, such as Orca, are on that bus.
 

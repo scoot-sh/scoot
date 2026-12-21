@@ -997,9 +997,16 @@ fn keys_given_up_on_and_answered_late_free_their_slots_and_waits_come_back() {
     // Every slot taken, then every key in them given up on.
     std::thread::sleep(KEY_GONE + Duration::from_millis(200));
     running.with(|bridge| bridge.key(press(0xff51), false));
-    // Once the first late answer is in, its slot is free and the
-    // registry answers again: what a key does waits for its answer.
-    std::thread::sleep((KEY_GONE + Duration::from_millis(1000)).saturating_sub(typed.elapsed()));
+    // Once the first late answer is in (the stand-in records a call as
+    // it answers it), its slot is free and the registry answers again:
+    // what a key does waits for its answer.
+    let deadline = typed + KEY_GONE * 3;
+    while stack.keys().is_empty() {
+        assert!(Instant::now() < deadline, "no late answer came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The answer goes out just after it is recorded; let it reach the app.
+    std::thread::sleep(Duration::from_millis(200));
     let sent = Instant::now();
     running.with_shown(|bridge, shown| {
         bridge.key(press(u32::from(b'q')), true);
