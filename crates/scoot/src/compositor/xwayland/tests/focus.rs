@@ -8,8 +8,10 @@ use x11rb::protocol::Event as XEvent;
 
 use super::live::{RED, id_of_xid, live};
 use super::peer::{Ack, Step};
+use super::startup_exited::{end, spawn};
 use super::x11::{Props, eventually};
 use crate::compositor::keyboard_focus::KeyboardFocus;
+use crate::compositor::xwayland::SpawnedPid;
 
 /// evdev `KEY_A` (30) as the XKB keycode Smithay's seat takes.
 const KEY_A: u32 = 30 + 8;
@@ -312,6 +314,85 @@ fn a_spawned_x_client_takes_focus_by_its_process() {
         logs.contains("redeemed its spawn's token by process"),
         "xclock was not matched to its spawn by process: {logs}"
     );
+}
+
+/// The process half of rule 2 redeems only a token minted for the window's
+/// own spawn. A spawn that is still running but holds no live token (it
+/// spent its own on an earlier window, or let it expire) maps a window while
+/// another launch's token is live: refused, and the other launch's token is
+/// left for the app it was minted for. Given a token of its own, the same
+/// process then takes focus by it -- so the refusal is the token rule's, not
+/// an unreadable pid's.
+///
+/// This test process stands in for the running spawn (tracked as a spawned
+/// child here; the live fixture installs no reaper to forget it), so every X
+/// window it maps has a tracked spawn's pid.
+#[test]
+fn a_running_spawn_cannot_take_focus_with_another_launchs_token() {
+    let Some(mut live) = live("a_running_spawn_cannot_take_focus_with_another_launchs_token")
+    else {
+        return;
+    };
+    let wayland = live.map_peer("wayland");
+    let (other_pid, other_token) = spawn(&mut live, &["sleep", "30"]);
+    let this = std::process::id();
+    live.fixture.state.spawned_children.insert(this);
+
+    let refused_xid = live.x.map(&Props::new(RED));
+    let refused = live.managed(refused_xid);
+    assert_eq!(
+        live.fixture.state.focus,
+        Some(wayland),
+        "a running spawn took focus with a token minted for another launch"
+    );
+    assert_ne!(live.fixture.state.focus, Some(refused));
+    assert!(
+        live.fixture
+            .state
+            .xdg_activation
+            .data_for_token(&other_token)
+            .is_some(),
+        "another launch's token was spent by a window it was not minted for"
+    );
+
+    let own = live
+        .fixture
+        .state
+        .mint_spawn_token("xprobe")
+        .expect("a spawn token");
+    live.fixture
+        .state
+        .xdg_activation
+        .data_for_token(&own)
+        .expect("just minted")
+        .user_data
+        .insert_if_missing_threadsafe(|| SpawnedPid(this));
+    let granted_xid = live.x.map(&Props::new(RED));
+    let granted = live.managed(granted_xid);
+    assert_eq!(
+        live.fixture.state.focus,
+        Some(granted),
+        "a running spawn's window did not take focus with its own token"
+    );
+    assert!(
+        live.fixture
+            .state
+            .xdg_activation
+            .data_for_token(&own)
+            .is_none(),
+        "the spawn's own token was not spent"
+    );
+    assert!(
+        live.fixture
+            .state
+            .xdg_activation
+            .data_for_token(&other_token)
+            .is_some(),
+        "redeeming its own token spent another launch's too"
+    );
+
+    live.fixture.state.spawned_children.remove(&this);
+    end(other_pid);
 }
 
 /// A click focuses an unfocused X window -- the path a refused window is
