@@ -110,8 +110,10 @@ unplugs). It carries the same fields as the `output_removed` it undoes,
 plus `moved`: how many still-open windows went back (windows moved by
 hand or closed in between stay where they are).
 `adopter_prev_active` / `adopter_active` are the adopter's view before
-the restore and after it returns to its earlier view (`null` when the
-adopter itself is gone, and then nothing moved).
+and after the restore. It returns to its earlier view only when the
+focused window went home or the workspace it shows emptied; otherwise the
+two are the same workspace (`null` when the adopter itself is gone, and
+then nothing moved).
 
 **`output_changed`**: an output's mode changed in place, keeping its
 connector and scale: a `--tty` monitor offering a new mode (a VM window

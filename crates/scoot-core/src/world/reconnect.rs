@@ -171,10 +171,14 @@ impl World {
     /// steal it, and a standby cycle while the user works on the panel leaves
     /// the panel exactly as it was.
     ///
-    /// The adopter goes back to its pre-adopt view while it is still showing
-    /// the adopted block: [`EvictedOutput::adopter_active`], verified against
-    /// the block rather than trusted blindly. When the user has since switched
-    /// the adopter elsewhere, its active workspace is left alone.
+    /// The adopter goes back to its pre-adopt view
+    /// ([`EvictedOutput::adopter_active`], verified against the block rather
+    /// than trusted blindly) only while it is still showing the adopted block,
+    /// and only when the focused window went home with it or the workspace it
+    /// shows is left empty. Otherwise its view stays where it is: a window the
+    /// user opened on an adopted workspace and works in keeps the screen and
+    /// the focus. When the user has since switched the adopter elsewhere, its
+    /// active workspace is left alone too.
     ///
     /// The adoption's origin tag comes off the adopter's remaining workspaces
     /// either way: a restore ends the association, so a workspace the user
@@ -209,10 +213,10 @@ impl World {
         }
         // Decided before the takes, which empty the block and let normalize
         // move the active workspace: focus follows a carried window home,
-        // and the adopter returns to its pre-adopt view while it is still
-        // showing the adopted block.
+        // and the adopter can return to its pre-adopt view only while it is
+        // still showing the adopted block.
         let focused = self.focused_window();
-        let return_adopter = a.is_some_and(|ax| {
+        let shows_block = a.is_some_and(|ax| {
             adopter_active.is_some()
                 && (adopted_at..adopted_at.saturating_add(snapshot.workspaces.len()))
                     .contains(&self.outputs[ax].active)
@@ -315,6 +319,7 @@ impl World {
         if carries.is_empty() {
             return 0;
         }
+        let carried_focus = focused.is_some_and(|wid| carries.iter().any(|carry| carry.wid == wid));
 
         // Phase 2: take them off the adopter or out of `unplaced`.
         //
@@ -342,6 +347,19 @@ impl World {
             let kept: Vec<WindowId> = carries.iter().map(|carry| carry.wid).collect();
             self.unplaced.retain(|wid| !kept.contains(wid));
         }
+        // Read after the takes, before any normalize moves the active index:
+        // the adopter goes back only when the focus went home with the block
+        // or its view is now empty, never away from a window the user kept
+        // working in there (see the doc above).
+        let return_adopter = shows_block
+            && (carried_focus
+                || a.is_some_and(|ax| {
+                    let adopter = &self.outputs[ax];
+                    adopter
+                        .workspaces
+                        .get(adopter.active)
+                        .is_some_and(Workspace::is_empty)
+                }));
 
         // Phase 3: rebuild the workspaces in snapshot order. Focus follows
         // the focused window when it survived, and clamps to what did
@@ -349,6 +367,10 @@ impl World {
         // the session's focused window is carried home, its rebuilt
         // workspace focuses it rather than the snapshot's window -- the
         // session follows the window, so the window must hold the focus.
+        // The record kept the presets of unplug time; a reload since may
+        // have shortened the width list, which `set_config` clamped only for
+        // the live columns.
+        let last_preset = self.config.column_widths.len() - 1;
         let mut moved_floating: Vec<WindowId> = Vec::new();
         let mut restored: Vec<Workspace> = Vec::with_capacity(rebuilt.len());
         for ws in rebuilt {
@@ -379,7 +401,7 @@ impl World {
                 columns.push(Column {
                     windows: column.windows,
                     focused: j,
-                    preset: column.preset,
+                    preset: column.preset.min(last_preset),
                 });
             }
             if !columns.is_empty() {
@@ -419,7 +441,8 @@ impl World {
                 // while it still lands before the block, so an intervening
                 // change that moved the block over it refuses itself rather
                 // than switching somewhere unasked. A trailing sitter goes
-                // back to whatever the trailing empty workspace is now.
+                // back to whatever the trailing empty workspace is now --
+                // reached only when focus went home or the view emptied.
                 let adopter = &mut self.outputs[ax];
                 let index = match adopter_active {
                     Some(AdopterView::BeforeBlock(distance)) => adopted_at.checked_sub(distance),
@@ -450,7 +473,7 @@ impl World {
         // rebuild already focuses it within its workspace, and the output's
         // active index is the snapshot's, which held focus when the session
         // was looking at the removed output.
-        if focused.is_some_and(|wid| carries.iter().any(|carry| carry.wid == wid)) {
+        if carried_focus {
             self.focused_output = n;
         }
         carries.len()

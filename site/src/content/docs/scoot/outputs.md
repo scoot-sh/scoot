@@ -74,9 +74,12 @@ bind names the output that went away.
 A returning monitor gets its windows back: when an output is removed
 its workspaces are adopted by the remaining output, and when a monitor
 with a matching identity returns, the still-open ones move back (a
-window moved elsewhere by hand stays where it was put). Adopted
-workspaces announce themselves to bars with their monitor's name
-(`"2 DP-1"`, back to `"2"` on restore).
+window moved elsewhere by hand stays where it was put). The monitor that
+took them in goes back to what it showed before only when the window you
+were using goes home with them, or nothing is left where it is looking. A
+window you opened there and are working in keeps the screen and the
+keyboard. Adopted workspaces announce themselves to bars with their
+monitor's name (`"2 DP-1"`, back to `"2"` on restore).
 
 > **Symptom:** after a replug, a bind reaches the wrong (or no) screen.
 > `scoot msg outputs` lists the fresh ids. Rebind the new one, or stick
