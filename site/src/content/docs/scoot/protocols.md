@@ -233,8 +233,12 @@ behalf (a taskbar, the bind, IPC) are refused like every other action.
 **Floating windows** can go fullscreen too; leaving puts the window back
 where it floated. While it has focus it covers the output and hides the
 other floating windows, except its own dialogs, which stay above it. While
-its dialog has focus it stays in place under the dialog. While focus is
-anywhere else a floating fullscreen window is hidden.
+another floating window on its workspace has focus (its dialog, or any
+other), the topmost floating fullscreen window there stays in place, full
+size: the strip and the floating windows drawn below it are hidden, and the
+ones drawn above it show, the focused one included. A window's dialogs
+always draw above it, so a fullscreen dialog covers its focused parent.
+While the strip has focus, a floating fullscreen window is hidden.
 
 ## Maximized
 
@@ -253,9 +257,13 @@ the `top` layer stays drawn and clickable above it.
   the window, consume or expel, focusing a window stacked in its column),
   or floating or un-floating it. Column-width actions do nothing while the
   focused window is maximized.
-- **Floating windows** can be maximized too, with the same rules as a
-  floating fullscreen window, over the usable area. Moving or resizing one
-  does nothing.
+- **Floating windows** can be maximized too, over the usable area. While
+  one has focus it hides the strip and the other floating windows, except
+  its own dialogs, which stay above it. While another floating window on its
+  workspace has focus, the topmost floating maximized window there stays in
+  place and still hides the strip and every floating window but its own
+  dialogs, the focused one included. While the strip has focus it is
+  hidden. Moving or resizing one does nothing.
 - **While locked**, as for fullscreen.
 
 ## XWayland (opt-in)
