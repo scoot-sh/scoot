@@ -74,6 +74,30 @@ fn closing_a_column_left_of_focus_keeps_focus() {
     assert_eq!(focused(&world), Some(3));
 }
 
+/// With no gap, a column starting exactly at the view's right edge, or
+/// ending exactly at its left edge, is wholly off screen: not drawn.
+#[test]
+fn with_no_gap_a_column_touching_a_view_edge_from_outside_is_hidden() {
+    let mut world = World::new(Config { gap: 0, ..config() });
+    world.handle_event(Event::OutputAdded {
+        id: OutputId(1),
+        area: SCREEN,
+    });
+    for id in 1..=3 {
+        open(&mut world, id);
+    }
+    // 500px columns at 0, 500 and 1000 in the strip; focus on 3 scrolls the
+    // view to 500, so column 1 spans -500..0.
+    assert_eq!(placement(&world, 1).rect, Rect::new(-500, 0, 500, 600));
+    assert!(!placement(&world, 1).visible);
+    assert!(placement(&world, 2).visible && placement(&world, 3).visible);
+    // Back to 1 scrolls to 0: column 3 spans 1000..1500.
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    assert_eq!(placement(&world, 3).rect, Rect::new(1000, 0, 500, 600));
+    assert!(!placement(&world, 3).visible);
+    assert!(placement(&world, 1).visible && placement(&world, 2).visible);
+}
+
 #[test]
 fn closing_the_middle_of_a_stack_keeps_the_rest_stacked() {
     let mut world = world();
