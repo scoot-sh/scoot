@@ -8,7 +8,8 @@
 //!
 //! **Waiting** owns an inotify fd on the bus socket's
 //! directory for a filesystem path (and, only after the bus kept
-//! dropping the bar, a one-shot retry timer), or the retry timer alone
+//! dropping the bar or a dial found its listen queue full, a one-shot
+//! retry timer), or the retry timer alone
 //! for an abstract bus, which has no directory to watch: an abstract
 //! bus is polled on that timer, never watched. Either way it holds
 //! nothing else: a machine with no session bus costs one descriptor
@@ -58,6 +59,12 @@ const MAX_QUICK_DEATHS: u8 = 3;
 const RETRY_AFTER_QUICK_DEATHS: Duration = Duration::from_secs(30);
 #[cfg(test)]
 const RETRY_AFTER_QUICK_DEATHS: Duration = Duration::from_millis(300);
+/// A bus whose listen queue is full is dialled again after this, then
+/// after twice as long each time it is still full, up to
+/// [`BUSY_RETRY_MAX`]: the socket is there, so no directory event
+/// would ever say it is ready.
+const BUSY_RETRY_FIRST: Duration = Duration::from_millis(50);
+const BUSY_RETRY_MAX: Duration = Duration::from_secs(5);
 
 /// What a live session is to the link: the connection it owns.
 pub trait Session {
@@ -130,6 +137,9 @@ pub struct Link<S: Session> {
     /// Sets each connection up on the poll ([`Bus::Dialing`]) instead of
     /// blocking for it.
     dialing: bool,
+    /// The wait before the next dial of a bus found busy (zero: it was
+    /// not), doubled each time it still is.
+    busy_wait: Duration,
 }
 
 impl<S: Session> Link<S> {
@@ -226,6 +236,7 @@ impl<S: Session> Link<S> {
             since: None,
             quick_deaths: 0,
             dialing,
+            busy_wait: Duration::ZERO,
         };
         match stream {
             Some(stream) => link.connected(stream),
@@ -474,6 +485,7 @@ impl<S: Session> Link<S> {
             };
             match result {
                 Ok(dial) => self.bus = Bus::Dialing(Box::new(dial)),
+                Err(conn::SetupError::Busy) => self.busy(),
                 Err(error) => self.no_bus(&error),
             }
             return;
@@ -498,6 +510,27 @@ impl<S: Session> Link<S> {
             self.bus_name
         ));
         self.wait();
+    }
+
+    /// The bus is there and its listen queue full: dialled again on the
+    /// retry timer, each wait twice the last up to [`BUSY_RETRY_MAX`].
+    /// Said once, the first time.
+    fn busy(&mut self) {
+        if self.busy_wait.is_zero() {
+            scoot_rt::print::warn(format_args!(
+                "{}: {}: the {} is not taking connections; trying again",
+                crate::prog(),
+                self.who,
+                self.bus_name
+            ));
+            self.busy_wait = BUSY_RETRY_FIRST;
+        } else {
+            self.busy_wait = (self.busy_wait * 2).min(BUSY_RETRY_MAX);
+        }
+        self.wait();
+        if let Bus::Waiting { retry, .. } = &mut self.bus {
+            *retry = Self::retry_timer(self.busy_wait);
+        }
     }
 
     /// The set-up's socket is ready: one more step of it. Once the bus
@@ -538,6 +571,7 @@ impl<S: Session> Link<S> {
 
     fn adopt(&mut self, conn: Conn) {
         self.since = Some(Instant::now());
+        self.busy_wait = Duration::ZERO;
         self.bus = Bus::Live(Box::new((self.start)(conn)));
     }
 

@@ -32,6 +32,8 @@ pub struct Stack {
     registry: Service,
     /// Who listens for which events: `(listener, event)`.
     listeners: Arc<Mutex<Vec<(String, String)>>>,
+    /// The daemon's socket, for a registry started again.
+    path: std::path::PathBuf,
 }
 
 impl Stack {
@@ -51,19 +53,35 @@ impl Stack {
             }
         });
         let listeners: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
-        let outbox = Outbox::default();
-        let registry = {
-            let listeners = Arc::clone(&listeners);
-            let outbox = Arc::clone(&outbox);
-            Service::start_with(&daemon.path(), REGISTRY, Arc::clone(&outbox), move |call| {
-                registry(call, &listeners, &outbox)
-            })
-        };
+        let registry = start_registry(&daemon.path(), &listeners);
         Self {
             bus,
             registry,
             listeners,
+            path: daemon.path(),
         }
+    }
+
+    /// Stops the registry and starts another under its name, as a
+    /// restarted at-spi2-registryd: it knows no listener, and no app is
+    /// embedded in it until one asks again.
+    pub fn restart_registry(&mut self) {
+        // Gone first, its name with it, before the new one asks for it.
+        self.registry = Service::start(&self.path, "sh.scoot.test.RegistryGoing", |_| {
+            Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned())
+        });
+        if let Ok(mut listeners) = self.listeners.lock() {
+            listeners.clear();
+        }
+        self.registry = start_registry(&self.path, &self.listeners);
+    }
+
+    /// Says a deregistration that came from no client of the test.
+    pub fn say_deregistered(&self, listener: &str, event: &str) {
+        if let Ok(mut listeners) = self.listeners.lock() {
+            listeners.retain(|(who, what)| who != listener || !what.starts_with(event));
+        }
+        self.registry.emit(deregistered(listener, event));
     }
 
     /// Who listens for events now, by the registry.
@@ -119,6 +137,16 @@ impl Stack {
     }
 }
 
+/// The registry stand-in on the bus at `path`, keeping `listeners`.
+fn start_registry(path: &Path, listeners: &Arc<Mutex<Vec<(String, String)>>>) -> Service {
+    let outbox = Outbox::default();
+    let listeners = Arc::clone(listeners);
+    let sending = Arc::clone(&outbox);
+    Service::start_with(path, REGISTRY, outbox, move |call| {
+        registry(call, &listeners, &sending)
+    })
+}
+
 /// The registry stand-in's answers.
 fn registry(call: &Call, listeners: &Mutex<Vec<(String, String)>>, outbox: &Outbox) -> Answer {
     let unknown = || Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned());
@@ -151,17 +179,8 @@ fn registry(call: &Call, listeners: &Mutex<Vec<(String, String)>>, outbox: &Outb
             if let Ok(mut listeners) = listeners.lock() {
                 listeners.retain(|(who, what)| who != &call.sender || !what.starts_with(event));
             }
-            let mut w = Writer::new();
-            w.str(&call.sender);
-            w.str(event);
             if let Ok(mut outbox) = outbox.lock() {
-                outbox.push(Outgoing {
-                    path: REGISTRY_PATH.to_owned(),
-                    interface: REGISTRY.to_owned(),
-                    member: "EventListenerDeregistered".to_owned(),
-                    signature: "ss".to_owned(),
-                    body: w.take_body().unwrap_or_default(),
-                });
+                outbox.push(deregistered(&call.sender, event));
             }
             Answer::empty()
         }
@@ -195,6 +214,20 @@ fn registered(listener: &str, event: &str) -> Outgoing {
         interface: REGISTRY.to_owned(),
         member: "EventListenerRegistered".to_owned(),
         signature: "ssas".to_owned(),
+        body: w.take_body().unwrap_or_default(),
+    }
+}
+
+/// `EventListenerDeregistered` for `listener` and `event`.
+fn deregistered(listener: &str, event: &str) -> Outgoing {
+    let mut w = Writer::new();
+    w.str(listener);
+    w.str(event);
+    Outgoing {
+        path: REGISTRY_PATH.to_owned(),
+        interface: REGISTRY.to_owned(),
+        member: "EventListenerDeregistered".to_owned(),
+        signature: "ss".to_owned(),
         body: w.take_body().unwrap_or_default(),
     }
 }

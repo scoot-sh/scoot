@@ -824,6 +824,88 @@ fn with_no_screen_reader_listening_nothing_is_said_and_a_question_is_answered_fr
     running.wait("not kept once the reader left", |b| !b.wanted());
 }
 
+/// Heard: the window activated and the field focused, the table told
+/// whole.
+fn told_whole(heard: &[crate::testdaemon::a11y::Heard]) -> bool {
+    heard
+        .iter()
+        .any(|h| h.member == "Activate" && h.path.ends_with("/1"))
+        && heard
+            .iter()
+            .any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/2"))
+}
+
+#[test]
+fn a_screen_reader_that_starts_after_another_left_is_told_the_table_whole() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let _stack = Stack::start(&daemon);
+    let mut first = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    first.wait_for("the table told whole to the first", told_whole);
+    first.deregister();
+    running.wait("not kept once the first left", |b| !b.wanted());
+    let mut second = Client::connect_unregistered(&daemon.path());
+    second.register();
+    second.wait_for("the table told whole to the second", told_whole);
+}
+
+#[test]
+fn a_registry_that_restarts_is_joined_again_and_who_listened_through_the_old_one_is_forgotten() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let mut stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    client.wait_for("the table told whole", told_whole);
+    stack.restart_registry();
+    let app = stack.wait_embedded();
+    running.wait("the old listeners forgotten", |b| {
+        !b.listening() && !b.wanted()
+    });
+    // A question to the app while none listens through the new registry
+    // is still answered.
+    let seen = client.walk(&app);
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    client.clear();
+    client.register();
+    client.wait_for("the table told whole through the new registry", told_whole);
+}
+
+#[test]
+fn listeners_past_the_count_keep_the_table_kept_until_the_registry_says_none_are_left() {
+    use super::bridge::MAX_LISTENERS;
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    let name = |i: usize| format!(":9.{i}");
+    for i in 0..=MAX_LISTENERS {
+        stack.say_registered(&name(i), "object:");
+    }
+    running.wait("listening", |b| b.wanted() && b.listening());
+    // The counted ones go; one past the count is left.
+    for i in 0..MAX_LISTENERS {
+        stack.say_deregistered(&name(i), "");
+    }
+    let until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < until {
+        assert!(
+            running.with(|b| b.listening()),
+            "stopped listening with one left"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    stack.say_deregistered(&name(MAX_LISTENERS), "");
+    running.wait("not kept once none is left", |b| {
+        !b.listening() && !b.wanted()
+    });
+}
+
 #[test]
 fn a_session_bus_that_never_answers_holds_up_no_turn() {
     let dir = tempfile_dir();

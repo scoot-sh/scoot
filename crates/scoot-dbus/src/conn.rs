@@ -207,12 +207,14 @@ pub fn system_bus_path() -> PathBuf {
 /// [`scoot_rt::runtime_dir`], re-exported here so a consumer of this
 /// crate reads the same directory the link waits on.
 pub use scoot_rt::runtime_dir;
-/// Why the blocking set-up failed: `Refused` is the bus saying no (or
-/// speaking out of turn), with what it said.
+/// Why the set-up failed: `Refused` is the bus saying no (or speaking
+/// out of turn), with what it said; `Busy` is a bus whose listen queue
+/// was full when a [`dial`] came, there but taking no one now.
 #[derive(Debug)]
 pub enum SetupError {
     Io(std::io::Error),
     Refused(&'static str),
+    Busy,
 }
 
 impl core::fmt::Display for SetupError {
@@ -220,6 +222,7 @@ impl core::fmt::Display for SetupError {
         match self {
             Self::Io(error) => write!(f, "bus {error}"),
             Self::Refused(why) => write!(f, "bus refused: {why}"),
+            Self::Busy => write!(f, "bus busy: it is not taking connections now"),
         }
     }
 }
@@ -1250,7 +1253,8 @@ enum Stage {
 }
 
 /// Dials the bus at `path` without blocking: a socket that cannot take
-/// the connection now (its listen queue full) is refused, not waited on.
+/// the connection now (its listen queue full) is [`SetupError::Busy`],
+/// not waited on.
 pub fn dial(path: &Path) -> Result<Dial, SetupError> {
     let addr = rustix::net::SocketAddrUnix::new(path)
         .map_err(|_| SetupError::Refused("a bus path too long to dial"))?;
@@ -1277,9 +1281,7 @@ fn dial_unix(addr: &rustix::net::SocketAddrUnix) -> Result<UnixStream, SetupErro
         Ok(()) => Ok(UnixStream::from(fd)),
         // A local socket connects at once or not at all: `EAGAIN` is a
         // listen queue that is full, a bus not taking anyone now.
-        Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INPROGRESS) => {
-            Err(SetupError::Refused("the bus is not taking connections"))
-        }
+        Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INPROGRESS) => Err(SetupError::Busy),
         Err(error) => Err(std::io::Error::from(error).into()),
     }
 }

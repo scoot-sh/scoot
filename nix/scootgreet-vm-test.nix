@@ -439,14 +439,20 @@ pkgs.testers.runNixOSTest {
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-    def wait_heard(machine, what, want):
+    def wait_heard(machine, what, want, since=0):
+        """Until an event heard after the first `since` matches `want`;
+        returns it."""
+        match = []
+
         def found(last_try):
-            events = heard(machine)
+            events = heard(machine)[since:]
             if last_try:
-                machine.log(f"never heard {what}: {events}")
-            return any(want(event) for event in events)
+                machine.log(f"never heard {what} after event {since}: {events}")
+            match[:] = [event for event in events if want(event)][:1]
+            return bool(match)
 
         retry(found, timeout=timedelta(seconds=60))
+        return match[0]
 
 
     with subtest("reader: a screen reader walks the login screen's tree"):
@@ -501,7 +507,12 @@ pkgs.testers.runNixOSTest {
         )
         marked = len(heard(reader))
         reader.send_chars("wrong-battery\n")
-        wait_heard(reader, "the refusal spoken", lambda e: e["type"] == "object:announcement" and e.get("data"))
+        wait_heard(
+            reader,
+            "the refusal spoken",
+            lambda e: e["type"] == "object:announcement" and e.get("data"),
+            since=marked,
+        )
         moved = [
             e for e in heard(reader)[marked:]
             if e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] != "password text"
@@ -548,16 +559,32 @@ pkgs.testers.runNixOSTest {
         says("Password", mark)
         reader.log("\n".join(speaking()))
         # A wrong password typed while Orca runs: the refusal reaches the
-        # listener, and the typed text is nowhere in Orca's log.
+        # listener and Orca says it, and the typed text is nowhere in
+        # Orca's log.
         marked = len(heard(reader))
+        mark = len(speaking())
         reader.send_chars("orca-heard-7\n")
-        wait_heard(
+        refusal = wait_heard(
             reader,
             "the second refusal spoken",
-            lambda e: e in heard(reader)[marked:] and e["type"] == "object:announcement" and e.get("data"),
-        )
+            lambda e: e["type"] == "object:announcement" and e.get("data"),
+            since=marked,
+        )["data"]
+
+        # Its first sentence, as Orca hands it to speech.
+        first = refusal.split(". ")[0]
+
+        def refusal_said(last_try: bool) -> bool:
+            said = speaking()[mark:]
+            if last_try:
+                reader.log("\n".join(said) or f"Orca said nothing since line {mark}")
+            return any(f"Speaking '{first}" in line for line in said)
+
+        retry(refusal_said, timeout=timedelta(seconds=60))
         reader.sleep(timedelta(seconds=2))
-        assert "orca-heard-7" not in reader.succeed("cat ${orcaDebug}"), "Orca was told the password"
+        orca_log = reader.succeed("cat ${orcaDebug}")
+        reader.log("\n".join(speaking()[mark:]))
+        assert "orca-heard-7" not in orca_log, "Orca was told the password"
         reader.copy_from_machine("${orcaDebug}")
         reader.send_chars("foobar\n")
         reader.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
