@@ -162,10 +162,8 @@ impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, u32> for App {
     ) {
         // `presented` and `discarded` each end the feedback object (the
         // compositor destroys it); `sync_output` carries nothing needed.
-        if let wp_presentation_feedback::Event::Presented { .. } = event
-            && let Some(lock) = app.output_mut(*global).and_then(|o| o.lock.as_mut())
-        {
-            lock.shown = true;
+        if let wp_presentation_feedback::Event::Presented { .. } = event {
+            app.frame_shown(*global);
         }
     }
 }
@@ -275,15 +273,14 @@ impl Dispatch<wl_callback::WlCallback, u32> for App {
         _: &QueueHandle<App>,
     ) {
         let presentation = app.presentation.is_some();
-        if let wl_callback::Event::Done { .. } = event
-            && let Some(lock) = app.output_mut(*global).and_then(|o| o.lock.as_mut())
-        {
+        let done = matches!(event, wl_callback::Event::Done { .. });
+        if done && let Some(lock) = app.output_mut(*global).and_then(|o| o.lock.as_mut()) {
             lock.frame_pending = false;
-            // Without `wp_presentation`, the frame callback is the best
-            // word a compositor gives that the frame was shown.
-            if !presentation {
-                lock.shown = true;
-            }
+        }
+        // Without `wp_presentation`, the frame callback is the best word
+        // a compositor gives that the frame was shown.
+        if done && !presentation {
+            app.frame_shown(*global);
         }
     }
 }

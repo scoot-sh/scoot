@@ -24,6 +24,9 @@ pub mod service;
 /// The accessibility stack's stand-ins and a screen reader's client.
 pub mod a11y;
 
+/// A bus that takes connections and never answers.
+pub mod hung;
+
 pub struct Daemon {
     child: Child,
     dir: PathBuf,

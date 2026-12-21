@@ -545,14 +545,23 @@ class DevDependencyTest(unittest.TestCase):
     def test_a_crate_only_built_brings_no_dev_deps(self):
         self.assertEqual(cf.closure({"a"}, self.NORMAL, set(), self.DEV), {"a", "b"})
 
-    def test_scootlock_does_not_build_scootctls_dev_dep_scoot_dbus(self):
+    def test_scootlock_builds_scoot_dbus_for_itself_not_for_scootctls_tests(self):
         _dirs, normal, dev = cf.workspace(ROOT)
         self.assertIn("scoot-dbus", dev["scootctl"])
+        # scootlock's own screen-reader bridge.
+        self.assertIn("scoot-dbus", normal["scootlock"])
         text = cf.jobs(CI_YML)["scootlock"]
         packages = set(normal)
         tested = cf.job_packages(text, packages, tested_only=True)
         self.assertNotIn("scoot", tested)
         crates = cf.closure(cf.job_packages(text, packages), normal, tested, dev)
+        self.assertIn("scootctl", crates)
+        self.assertIn("scoot-dbus", crates)
+        # Without scootlock's own edge, the built (not tested) scootctl
+        # brings no dev-dependency.
+        own = {name: deps - {"scoot-dbus"} if name == "scootlock" else deps
+               for name, deps in normal.items()}
+        crates = cf.closure(cf.job_packages(text, packages), own, tested, dev)
         self.assertIn("scootctl", crates)
         self.assertNotIn("scoot-dbus", crates)
 
@@ -1442,6 +1451,9 @@ class NixFlakeOnlyTest(unittest.TestCase):
                 if name == GreeterVmTest.JOB:
                     # its one flake attribute, held to its own gate there
                     code = code.replace(".#" + GreeterVmTest.ATTR, "")
+                if name == LockVmTest.JOB:
+                    # the same, for the lock screen's VM
+                    code = code.replace(".#" + LockVmTest.ATTR, "")
                 self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
                 for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
                     self.assertEqual(attr, "docs-site")
@@ -1523,6 +1535,31 @@ class GreeterVmTest(unittest.TestCase):
         code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
         self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), [self.ATTR])
         self.assertIn(".#" + self.ATTR, code)
+
+
+class LockVmTest(unittest.TestCase):
+    """The scootlock-nixos job boots `legacyPackages.x86_64-linux.scootlock-vm`:
+    the real scootlock and the real compositor. So it rides the scootlock
+    gate, which every crate path those builds read sets (the filters'
+    closure check holds the scootlock job to it), and the VM's own nix/
+    files run it through the catch-all."""
+    JOB = "scootlock-nixos"
+    ATTR = "legacyPackages.x86_64-linux.scootlock-vm"
+
+    def test_the_job_is_gated_on_scootlock_and_builds_only_the_vm(self):
+        body = jobs()[self.JOB]
+        self.assertIn("needs.changes.outputs.scootlock != 'false'", cf.job_if(body) or "")
+        code = "\n".join(l for l in cf._lines(body) if not l.strip().startswith("- name:"))
+        self.assertEqual(re.findall(r"(?<![\w])\.#([\w.-]+)", code), [self.ATTR])
+        self.assertIn("scootlock-nixos", jobs()["ci-ok"])
+
+    def test_the_vm_s_files_run_it(self):
+        files = ["nix/scootlock-vm-test.nix", "nix/lib/atspi-client.nix", "nix/scootlock.nix",
+                 "flake.nix", "crates/scootlock/src/lock/a11y.rs", "crates/scoot/src/main.rs",
+                 "crates/scoot-dbus/src/atspi/bridge.rs"]
+        for f, flags in cf.run_classify(CI_YML, files).items():
+            with self.subTest(file=f):
+                self.assertEqual(flags.get("scootlock"), "true")
 
 
 class CoverAndSubsetTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 //! An AT-SPI2 server: what lets a screen reader (Orca) see a screen that
-//! draws its own pixels. scootgreet's login screen is the first user; the
-//! lock screen is meant to be the next.
+//! draws its own pixels. scootgreet's login screen is the first user and
+//! scootlock's lock screen the second.
 //!
 //! AT-SPI2 is D-Bus on a bus of its own, the accessibility bus. Its
 //! address comes from `org.a11y.Bus.GetAddress` on the session bus, whose
