@@ -48,7 +48,7 @@ use crate::compositor::decorations::Appearance;
 use crate::compositor::dispatch::tests::hold_flood_lock;
 use crate::compositor::fd_pressure::backend_queued_fds;
 use crate::compositor::nofile;
-use crate::compositor::test_support::Harness;
+use crate::compositor::test_support::{Harness, why_disconnected};
 
 enum Step {
     /// Bind the gamma manager, get a control and learn its size, make a
@@ -238,7 +238,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
                         {
                             blocked += 1;
                         }
-                        Err(error) => return Err(why(&conn, error)),
+                        Err(error) => return Err(why_disconnected(&conn, &raw, error, &[])),
                     }
                 }
                 // More than one read's worth behind the socket, so the fds'
@@ -284,16 +284,9 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<()>) -> Re
 }
 
 /// A round trip that cannot lose a protocol error to `EPIPE`, waiting out
-/// `WouldBlock` while a full socket drains.
-///
-/// The compositor posts its error, flushes it and closes the socket, so the
-/// error is in the receive buffer before any write can fail. But a write
-/// can fail before this client reads it: the backpressure test's flush loop
-/// meets `EPIPE` whenever the close lands between two of its writes. The
-/// pure-Rust `wayland-client` then refuses to read at all: its flush stores
-/// `EPIPE` as the connection's error, and every read returns that stored
-/// error without touching the socket. So the error is read from `raw`, a
-/// second handle on the same socket.
+/// `WouldBlock` while a full socket drains. The backpressure test's flush
+/// loop meets `EPIPE` whenever the close lands between two of its writes,
+/// and then only [`why_disconnected`] can still read the error.
 fn sync(
     conn: &Connection,
     raw: &UnixStream,
@@ -320,55 +313,16 @@ fn sync(
                     let _ = guard.read();
                 }
                 let _ = queue.dispatch_pending(client);
-                if conn.protocol_error().is_none()
-                    && let Some(unread) = unread_display_error(raw)
-                {
-                    return Err(unread);
-                }
-                return Err(why(conn, error));
+                return Err(why_disconnected(conn, raw, error, &[]));
             }
         }
     }
     while !client.synced {
-        queue.blocking_dispatch(client).map_err(|e| why(conn, e))?;
+        if let Err(error) = queue.blocking_dispatch(client) {
+            return Err(why_disconnected(conn, raw, error, &[]));
+        }
     }
     Ok(())
-}
-
-/// The `wl_display.error` still unread in `raw`'s receive buffer, worded as
-/// [`why`] words one, after any other events ahead of it. `None` when the
-/// buffer holds none.
-fn unread_display_error(raw: &UnixStream) -> Option<String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    let mut chunk = [0u8; 4096];
-    // Non-blocking, as the connection set it: read until empty or closed.
-    let mut reader = raw;
-    while let Ok(read @ 1..) = reader.read(&mut chunk) {
-        bytes.extend_from_slice(&chunk[..read]);
-    }
-    let word = |at: usize| -> Option<u32> {
-        Some(u32::from_ne_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
-    };
-    let mut at = 0;
-    while let (Some(sender), Some(size_opcode)) = (word(at), word(at + 4)) {
-        let size = (size_opcode >> 16) as usize;
-        if size < 8 {
-            return None;
-        }
-        // wl_display.error: object, code, then the message string.
-        if sender == 1 && size_opcode & 0xffff == 0 {
-            let (object, code, len) = (word(at + 8)?, word(at + 12)?, word(at + 16)? as usize);
-            let text = bytes.get(at + 20..at + 20 + len.saturating_sub(1))?;
-            let interface = if object == 1 { "wl_display" } else { "object" };
-            return Some(format!(
-                "protocol error code {code} on {interface}@{object}: {}",
-                String::from_utf8_lossy(text)
-            ));
-        }
-        at += size;
-    }
-    None
 }
 
 /// Waits until the compositor has closed its end of the socket.
@@ -389,16 +343,6 @@ fn wait_for_hangup(conn: &Connection) -> Result<(), String> {
         }
     }
     Err("the compositor never closed the socket".into())
-}
-
-fn why(conn: &Connection, error: impl std::fmt::Display) -> String {
-    match conn.protocol_error() {
-        Some(error) => format!(
-            "protocol error code {} on {}@{}: {}",
-            error.code, error.object_interface, error.object_id, error.message
-        ),
-        None => error.to_string(),
-    }
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {

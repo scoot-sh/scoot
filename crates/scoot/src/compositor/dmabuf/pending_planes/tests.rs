@@ -16,6 +16,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 
+use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{wl_callback, wl_registry};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
@@ -25,7 +26,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 use super::MAX_PENDING_PLANES_PER_CLIENT;
 use crate::cli::RendererKind;
 use crate::compositor::decorations::Appearance;
-use crate::compositor::test_support::Harness;
+use crate::compositor::test_support::{Harness, why_disconnected};
 
 /// `wl_display.error.no_memory`.
 const NO_MEMORY: u32 = 2;
@@ -389,6 +390,9 @@ fn run_client(
     acks: Sender<Ack>,
     tag: &'static str,
 ) -> Result<(), String> {
+    // A second handle on the socket, for an error a failed write left unread
+    // ([`why_disconnected`]).
+    let raw = stream.try_clone().map_err(|e| e.to_string())?;
     let conn = Connection::from_socket(stream).map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -414,7 +418,7 @@ fn run_client(
                         sent.push(fd);
                     }
                     client.params.push(object);
-                    sync(&conn, &mut queue, &mut client)
+                    sync(&conn, &raw, &mut queue, &mut client)
                         .map_err(|error| format!("after {} params: {error}", n + 1))?;
                     drop(sent);
                 }
@@ -425,7 +429,7 @@ fn run_client(
                 let fd = plane(tag)?;
                 object.add(fd.as_fd(), 7, 0, STRIDE, 0, 0);
                 client.params.push(object);
-                sync(&conn, &mut queue, &mut client)?;
+                sync(&conn, &raw, &mut queue, &mut client)?;
                 Ack::Done
             }
             Step::ConsumeAll => {
@@ -437,7 +441,7 @@ fn run_client(
                         zwp_linux_buffer_params_v1::Flags::empty(),
                     );
                 }
-                sync(&conn, &mut queue, &mut client)?;
+                sync(&conn, &raw, &mut queue, &mut client)?;
                 Ack::Failed(client.failed)
             }
             Step::DestroyAll => {
@@ -452,7 +456,7 @@ fn run_client(
                     let object = dmabuf.create_params(&qh, ());
                     object.add(fd.as_fd(), 0, 0, STRIDE, 0, 0);
                     client.params.push(object);
-                    sync(&conn, &mut queue, &mut client)?;
+                    sync(&conn, &raw, &mut queue, &mut client)?;
                     drop(fd);
                     Ack::Done
                 }
@@ -471,7 +475,7 @@ fn run_client(
                 Ack::Done
             }
         };
-        sync(&conn, &mut queue, &mut client)?;
+        sync(&conn, &raw, &mut queue, &mut client)?;
         acks.send(ack).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -481,6 +485,7 @@ fn run_client(
 /// shape (and for the same race) as `drm_syncobj/tests.rs`'s `sync`.
 fn sync(
     conn: &Connection,
+    raw: &UnixStream,
     queue: &mut EventQueue<TestClient>,
     client: &mut TestClient,
 ) -> Result<(), String> {
@@ -500,23 +505,25 @@ fn sync(
                     let _ = guard.read();
                 }
                 let _ = queue.dispatch_pending(client);
-                return Err(why(conn, error));
+                return Err(why_disconnected(conn, raw, error, &client.objects()));
             }
         }
     }
     while !client.synced {
-        queue.blocking_dispatch(client).map_err(|e| why(conn, e))?;
+        if let Err(error) = queue.blocking_dispatch(client) {
+            return Err(why_disconnected(conn, raw, error, &client.objects()));
+        }
     }
     Ok(())
 }
 
-fn why(conn: &Connection, error: impl std::fmt::Display) -> String {
-    match conn.protocol_error() {
-        Some(error) => format!(
-            "protocol error code {} on {}@{}: {}",
-            error.code, error.object_interface, error.object_id, error.message
-        ),
-        None => error.to_string(),
+impl TestClient {
+    /// The proxies a protocol error can name, for [`why_disconnected`].
+    fn objects(&self) -> Vec<ObjectId> {
+        let mut ids: Vec<ObjectId> = self.dmabuf.iter().map(Proxy::id).collect();
+        ids.extend(self.params.iter().map(Proxy::id));
+        ids.extend(self.buffers.iter().map(Proxy::id));
+        ids
     }
 }
 

@@ -30,6 +30,7 @@ use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::reexports::drm::control::{Device as ControlDevice, syncobj};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface as ServerSurface;
 use smithay::utils::DeviceFd;
+use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
@@ -43,7 +44,7 @@ use wayland_protocols::wp::linux_drm_syncobj::v1::client::{
 use super::{MAX_ACQUIRE_WAITS_PER_CLIENT, MAX_TIMELINES_PER_CLIENT};
 use crate::cli::RendererKind;
 use crate::compositor::decorations::Appearance;
-use crate::compositor::test_support::Harness;
+use crate::compositor::test_support::{Harness, why_disconnected};
 
 /// The headless framebuffer. Nothing here reads a pixel.
 const CANVAS: i32 = 32;
@@ -877,6 +878,9 @@ struct TestClient {
 }
 
 fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> Result<(), String> {
+    // A second handle on the socket, for an error a failed write left unread
+    // ([`why_disconnected`]).
+    let raw = stream.try_clone().map_err(|e| e.to_string())?;
     let conn = Connection::from_socket(stream).map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -940,7 +944,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                     // unread in the compositor's socket resets the
                     // connection, and the client never gets to read the
                     // error the test asserts on.
-                    sync(&conn, &mut queue, &mut client)
+                    sync(&conn, &raw, &mut queue, &mut client)
                         .map_err(|error| format!("after {} commits: {error}", n + 1))?;
                 }
                 Ack::Done
@@ -994,12 +998,12 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                     } else {
                         timeline.destroy();
                     }
-                    sync(&conn, &mut queue, &mut client)?;
+                    sync(&conn, &raw, &mut queue, &mut client)?;
                 }
                 Ack::Done
             }
             Step::HoardPoints { surfaces, commit } => {
-                hoard_points(&conn, &mut queue, &mut client, surfaces, commit)?;
+                hoard_points(&conn, &raw, &mut queue, &mut client, surfaces, commit)?;
                 Ack::Done
             }
             Step::ImportBogusTimeline => {
@@ -1012,7 +1016,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 client
                     .extra_timelines
                     .push(manager.import_timeline(memfd.as_fd(), &qh, ()));
-                sync(&conn, &mut queue, &mut client)?;
+                sync(&conn, &raw, &mut queue, &mut client)?;
                 Ack::Done
             }
             Step::DestroyAllSurfaces => {
@@ -1026,7 +1030,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 Ack::Done
             }
         };
-        sync(&conn, &mut queue, &mut client)?;
+        sync(&conn, &raw, &mut queue, &mut client)?;
         acks.send(ack).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -1036,6 +1040,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
 /// reason `Step::CommitMany` gives, and the error says how far it got.
 fn hoard_points(
     conn: &Connection,
+    raw: &UnixStream,
     queue: &mut EventQueue<TestClient>,
     client: &mut TestClient,
     surfaces: u32,
@@ -1096,7 +1101,8 @@ fn hoard_points(
         acquire.destroy();
         release.destroy();
         client.surfaces.push((surface, Some(syncobj_surface)));
-        sync(conn, queue, client).map_err(|error| format!("after {} surfaces: {error}", n + 1))?;
+        sync(conn, raw, queue, client)
+            .map_err(|error| format!("after {} surfaces: {error}", n + 1))?;
     }
     Ok(())
 }
@@ -1110,6 +1116,7 @@ fn hoard_points(
 /// [`why`], as its code and interface.
 fn sync(
     conn: &Connection,
+    raw: &UnixStream,
     queue: &mut EventQueue<TestClient>,
     client: &mut TestClient,
 ) -> Result<(), String> {
@@ -1126,33 +1133,43 @@ fn sync(
             Err(error) => {
                 // The socket is gone, but the error that closed it may be
                 // sitting unread in the receive buffer: read it before
-                // reporting the write failure.
+                // reporting the write failure (`why_disconnected` reads it
+                // through `raw` when this client no longer can).
                 let _ = queue.dispatch_pending(client);
                 if let Some(guard) = conn.prepare_read() {
                     let _ = guard.read();
                 }
                 let _ = queue.dispatch_pending(client);
-                return Err(why(conn, error));
+                return Err(why_disconnected(conn, raw, error, &client.objects()));
             }
         }
     }
     while !client.synced {
-        queue.blocking_dispatch(client).map_err(|e| why(conn, e))?;
+        if let Err(error) = queue.blocking_dispatch(client) {
+            return Err(why_disconnected(conn, raw, error, &client.objects()));
+        }
     }
     Ok(())
 }
 
-/// Describes why the connection stopped: the protocol error that killed it
-/// (code and interface, the part the kill tests assert on) when there is one,
-/// whatever surfaced first otherwise -- a write after the kill fails with
-/// `EPIPE` before the error event is read.
-fn why(conn: &Connection, error: impl std::fmt::Display) -> String {
-    match conn.protocol_error() {
-        Some(error) => format!(
-            "protocol error code {} on {}@{}: {}",
-            error.code, error.object_interface, error.object_id, error.message
-        ),
-        None => error.to_string(),
+impl TestClient {
+    /// The proxies a protocol error can name, for [`why_disconnected`].
+    fn objects(&self) -> Vec<ObjectId> {
+        let mut ids: Vec<ObjectId> = self.compositor.iter().map(Proxy::id).collect();
+        ids.extend(self.dmabuf.iter().map(Proxy::id));
+        ids.extend(self.manager.iter().map(Proxy::id));
+        ids.extend(
+            self.timeline
+                .iter()
+                .chain(&self.extra_timelines)
+                .map(Proxy::id),
+        );
+        for (surface, syncobj) in &self.surfaces {
+            ids.push(surface.id());
+            ids.extend(syncobj.iter().map(Proxy::id));
+        }
+        ids.extend(self.buffers.iter().flatten().map(|(buffer, _)| buffer.id()));
+        ids
     }
 }
 
