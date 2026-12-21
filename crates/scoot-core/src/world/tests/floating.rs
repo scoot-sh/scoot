@@ -1080,6 +1080,68 @@ fn an_unrelated_floating_window_focused_above_a_floating_fullscreen_one_shows() 
     assert!(!placement(&world, 1).visible, "the strip shows through");
 }
 
+/// The maximized twin: an unrelated floating window focused above a
+/// floating maximized one shows, so input never goes to a window the user
+/// cannot see, and only what is drawn below the maximized window hides.
+#[test]
+fn an_unrelated_floating_window_focused_above_a_floating_maximized_one_shows() {
+    let mut world = strip_of(1, 1);
+    for id in [8, 7] {
+        open(&mut world, id);
+        float_on_map(&mut world, id);
+        draw(&mut world, id, 300, 200);
+    }
+    world.handle_action(Action::ToggleMaximize);
+    assert_eq!(world.maximized_on(OutputId(1)), Some(WindowId(7)));
+    open(&mut world, 9);
+    float_on_map(&mut world, 9);
+    draw(&mut world, 9, 200, 100);
+    assert_eq!(floating_stack(&world), vec![8, 7, 9]);
+    assert_eq!(focused(&world), Some(9));
+    assert!(placement(&world, 9).visible, "the focused window is hidden");
+    let maxed = placement(&world, 7);
+    assert!(maxed.visible && maxed.maximized, "{maxed:?}");
+    assert_eq!(maxed.rect, Rect::new(10, 10, 980, 580), "the usable area");
+    assert!(!placement(&world, 8).visible, "a window below it shows");
+    assert!(!placement(&world, 1).visible, "the strip shows through");
+}
+
+/// With a floating fullscreen and a floating maximized window under the
+/// focused one, only the topmost of the two shows: everything drawn below
+/// it hides, the other one included, and everything above it shows.
+#[test]
+fn only_the_topmost_of_a_floating_fullscreen_and_maximized_pair_shows() {
+    for (bottom, top) in [(6, 7), (7, 6)] {
+        let mut world = strip_of(1, 1);
+        for id in [bottom, 5, top] {
+            open(&mut world, id);
+            float_on_map(&mut world, id);
+            draw(&mut world, id, 300, 200);
+        }
+        world.handle_event(Event::FullscreenRequested {
+            id: WindowId(6),
+            fullscreen: true,
+        });
+        world.handle_event(Event::MaximizeRequested {
+            id: WindowId(7),
+            maximized: true,
+        });
+        open(&mut world, 9);
+        float_on_map(&mut world, 9);
+        draw(&mut world, 9, 200, 100);
+        assert_eq!(floating_stack(&world), vec![bottom, 5, top, 9]);
+        assert_eq!(focused(&world), Some(9));
+        assert!(placement(&world, 9).visible, "the focused window is hidden");
+        assert!(placement(&world, top).visible, "{top} is hidden");
+        for below in [bottom, 5, 1] {
+            assert!(
+                !placement(&world, below).visible,
+                "{below} shows under {top}"
+            );
+        }
+    }
+}
+
 #[test]
 fn focus_window_switches_between_exactly_two_floating_windows() {
     let mut world = strip_of(1, 1);

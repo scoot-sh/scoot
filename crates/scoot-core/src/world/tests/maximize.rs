@@ -800,7 +800,9 @@ fn a_dialog_above_a_maximized_floating_window_stays_up() {
     assert!(maxed.maximized && maxed.visible);
     assert_eq!(maxed.rect, NO_BAR_USABLE);
     assert!(placement(&world, 2).visible);
-    // An unrelated floating window still hides below it.
+    // An unrelated floating window opened without focus stacks under the
+    // focused dialog, so above the maximized window: it shows, as it would
+    // above a floating fullscreen one.
     world.handle_event(Event::WindowOpened {
         id: WindowId(3),
         info: WindowInfo::default(),
@@ -817,7 +819,14 @@ fn a_dialog_above_a_maximized_floating_window_stays_up() {
         requested: Size::default(),
         actual: Size::new(200, 100),
     });
-    assert!(!placement(&world, 3).visible);
+    assert_eq!(
+        world.outputs[world.focused_output]
+            .active_workspace()
+            .floating,
+        [WindowId(1), WindowId(3), WindowId(2)]
+    );
+    assert!(placement(&world, 3).visible);
+    assert!(placement(&world, 1).visible && placement(&world, 2).visible);
 }
 
 #[test]

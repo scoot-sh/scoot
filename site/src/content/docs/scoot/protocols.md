@@ -261,9 +261,12 @@ the `top` layer stays drawn and clickable above it.
   one has focus it hides the strip and the other floating windows, except
   its own dialogs, which stay above it. While another floating window on its
   workspace has focus, the topmost floating maximized window there stays in
-  place and still hides the strip and every floating window but its own
-  dialogs, the focused one included. While the strip has focus it is
-  hidden. Moving or resizing one does nothing.
+  place at the usable size, as a floating fullscreen window does: the strip
+  and the floating windows drawn below it are hidden, and the ones drawn
+  above it show, the focused one included. A maximized dialog covers its
+  focused parent. When a floating fullscreen window would show this way
+  too, only the higher of the two in the stack does. While the strip has
+  focus it is hidden. Moving or resizing one does nothing.
 - **While locked**, as for fullscreen.
 
 ## XWayland (opt-in)

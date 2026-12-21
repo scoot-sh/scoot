@@ -105,7 +105,7 @@ impl World {
     /// size, the bar visible), while a tiled one stays under the whole
     /// layer and hides nothing. `shown_maximized` is the stack index of a
     /// floating maximized window shown uncovering, `shown_fullscreen`'s
-    /// twin at the usable size.
+    /// twin at the usable size. At most one of the two is `Some`.
     pub(super) fn place_floating(
         &self,
         output: &Output,
@@ -117,18 +117,15 @@ impl World {
         let covering = cover.covering;
         let shown_fullscreen = cover.shown_fullscreen;
         let shown_maximized = cover.shown_maximized;
-        // The maximized window the floating layer hides under, if one is a
-        // floating window: one in focus (like `covering` for fullscreen), or
-        // the shown one below the floating focus. A tiled maximized cover
-        // stays under the layer and is not one.
-        let max_cover = cover
-            .max_covering
-            .filter(|id| self.is_floating(*id))
-            .or_else(|| shown_maximized.and_then(|index| ws.floating.get(index).copied()));
+        // The maximized window the floating layer hides under: a floating one
+        // in focus, like `covering` for fullscreen. A tiled maximized cover
+        // stays under the layer and is not one, and the shown one below the
+        // floating focus is not either: like `shown_fullscreen`, it hides only
+        // what is drawn below it, never the focused window above it.
+        let max_cover = cover.max_covering.filter(|id| self.is_floating(*id));
         // The window the layer hides under, fullscreen winning over
         // maximized: at most one of the two answers is ever `Some` (a
-        // maximized cover is only computed when no fullscreen window covers,
-        // and a shown maximized window holds no fullscreen).
+        // maximized cover is only computed when no fullscreen window covers).
         let cover = covering.or(max_cover);
         // Whether the window at stack `index` shows; `dialog` is whether it
         // is the covering window's dialog, `above_shown` whether it is drawn
