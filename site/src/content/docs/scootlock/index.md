@@ -107,8 +107,16 @@ more than one) are there to read too. The lock screen has no buttons.
 As you type, Orca echoes each key as a dot (●), as it does in any GTK
 password field. The field's text is only those dots, one per character,
 so a screen reader hears how long the password is and never what it is.
-Backspace is said too. Each key reaches the screen reader as a dot, with
-Shift and Caps Lock left out, so no key gives the password away.
+Backspace is said too.
+
+What goes out while a screen reader listens: how many characters the
+password has, when each was typed, and the editing keys as themselves
+(Backspace, Delete, the arrows, Enter, Escape). Each key that types goes
+as a dot, pressed and released at once, so how long you held it does
+not go out, and Shift and Caps Lock are left out. That is what GTK 3
+tells a screen reader of a password field. Any program in your session
+can join the accessibility bus and see it, while the screen is locked
+too. While nothing listens on that bus, no key goes out.
 
 scootlock reaches the screen reader the way any app in your session does,
 through the accessibility bus on your session bus. It needs at-spi2-core
@@ -129,7 +137,7 @@ Limits:
   only.
 - scootlock hands Orca each key, but Orca cannot keep a key from the
   lock screen: a key it takes for one of its own commands still goes to
-  the password field. Apps behind the lock get no keys at all. Orca
+  the password field. Orca
   still says where focus is and each new line, which is all the lock
   screen needs.
 - While the session is locked, scoot sends keys only to the lock screen,

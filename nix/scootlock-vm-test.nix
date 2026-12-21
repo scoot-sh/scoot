@@ -253,6 +253,17 @@ pkgs.testers.runNixOSTest {
             machine.sleep(timedelta(seconds=2))
             everything = machine.succeed("cat ${orcaDebug} /tmp/heard.jsonl")
             assert "foobar" not in everything, "the password reached the screen reader"
+            # Nor any key of it as itself: each key handed to the registry
+            # was the mask or Enter.
+            monitor = machine.succeed("cat /tmp/a11y-monitor.log")
+            keysyms = {
+                int(k)
+                for k in re.findall(r"member=NotifyListenersSync\n\s+struct \{\n\s+uint32 \d+\n\s+int32 (-?\d+)", monitor)
+            }
+            machine.log(f"keysyms handed to the registry: {sorted(keysyms)}")
+            assert keysyms, "no key reached the registry"
+            assert not keysyms & {ord(c) for c in "orca-heard-7foobar"}, f"a password key went as itself: {keysyms}"
+            assert keysyms <= {0x10025CF, 0xFF0D}, f"a key went that is neither the mask nor Enter: {keysyms}"
             # A refusal is said once, as an announcement: no invalid state
             # on the field, so no "invalid entry" after it and no "Entry
             # valid." at the next key, which would sound like a yes.

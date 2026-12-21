@@ -263,9 +263,13 @@ hears:
   are said too, and a wrong password clearing the field.
 
 The password's characters never reach the screen reader. Its field's
-text is only the dots, and its keys are handed on as a dot, with Shift
-and Caps Lock left out. This is what GTK's password field tells a
-screen reader: the length, nothing more.
+text is only the dots. Each key that types goes out as a dot, pressed
+and released at once, with Shift and Caps Lock left out. What does go
+out is how many characters the password has, when each was typed, and
+the editing keys as themselves (Backspace, Delete, the arrows, Enter,
+Escape). That is what GTK 3 tells a screen reader of a password field.
+Any program on the login screen's accessibility bus can see it, and
+only the greeter user's own programs, such as Orca, are on that bus.
 
 The screen hands each key to the screen reader as it goes to the field,
 so Orca can echo it, but Orca cannot keep a key from the screen: one of

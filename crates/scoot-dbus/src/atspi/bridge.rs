@@ -138,7 +138,8 @@ struct Served {
     lost: bool,
     /// Keys handed to the registry under this join and not yet answered.
     keys_out: u32,
-    /// When the oldest of them went.
+    /// When the newest of them went: the changes wait for its answer,
+    /// at most [`KEY_WAIT`] from then.
     key_sent: Option<Instant>,
 }
 
@@ -223,7 +224,8 @@ impl Served {
     }
 
     /// Whether the changes of this turn wait for the registry to answer
-    /// a key: until it has, or [`KEY_WAIT`] has passed.
+    /// a key: until it has answered them all, or [`KEY_WAIT`] has passed
+    /// since the newest went.
     fn waits_for_key(&self, now: Instant) -> bool {
         self.key_sent
             .is_some_and(|sent| now.saturating_duration_since(sent) < KEY_WAIT)
@@ -458,38 +460,17 @@ impl Bridge {
         if served.embedded.is_none() {
             return;
         }
-        key::event_into(&mut self.w, key);
-        let Some(body) = self.w.body() else {
-            return;
-        };
         let now = Instant::now();
-        // A registry this slow to answer still gets every key; only its
-        // answers stop being waited for.
-        let waits =
-            served.keys_out < MAX_KEYS_OUT && served.waits_for_key(now) || served.keys_out == 0;
-        let flags = if waits {
-            0
-        } else {
-            crate::proto::flag::NO_REPLY_EXPECTED
-        };
-        let token = served.token(KEY_TOKEN);
-        if served
-            .conn
-            .call_static(
-                REGISTRY,
-                DEC_PATH,
-                DEC,
-                "NotifyListenersSync",
-                key::EVENT_SIGNATURE,
-                body,
-                flags,
-                token,
-            )
-            .is_ok()
-            && waits
-        {
-            served.keys_out += 1;
-            served.key_sent.get_or_insert(now);
+        send_key(served, &mut self.w, key, now);
+        // A masked key's release goes with its press, so how long each
+        // key of a password was held is not on the bus either; its own
+        // release was not handed on (`key::handed_on`).
+        if key.keysym == key::MASK_KEYSYM && key.pressed {
+            let released = Key {
+                pressed: false,
+                ..key
+            };
+            send_key(served, &mut self.w, released, now);
         }
     }
 
@@ -1113,6 +1094,43 @@ fn emit(
     };
     wire::path_of(id, path);
     signal(conn, path, wire::EVENT_OBJECT, member, w);
+}
+
+/// Hands `key` to the registry. While fewer than [`MAX_KEYS_OUT`] are
+/// unanswered, and the registry has answered within [`KEY_WAIT`] of the
+/// newest, it asks for an answer, which the turn's changes wait for;
+/// past that the key still goes, asking for none.
+fn send_key(served: &mut Served, w: &mut Writer, key: Key, now: Instant) {
+    key::event_into(w, key);
+    let Some(body) = w.body() else {
+        return;
+    };
+    let waits =
+        served.keys_out < MAX_KEYS_OUT && (served.keys_out == 0 || served.waits_for_key(now));
+    let flags = if waits {
+        0
+    } else {
+        crate::proto::flag::NO_REPLY_EXPECTED
+    };
+    let token = served.token(KEY_TOKEN);
+    if served
+        .conn
+        .call_static(
+            REGISTRY,
+            DEC_PATH,
+            DEC,
+            "NotifyListenersSync",
+            key::EVENT_SIGNATURE,
+            body,
+            flags,
+            token,
+        )
+        .is_ok()
+        && waits
+    {
+        served.keys_out += 1;
+        served.key_sent = Some(now);
+    }
 }
 
 /// A reply of one string.

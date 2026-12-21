@@ -10,10 +10,12 @@
 //!
 //! In a password field no key that types goes as itself: it goes as the
 //! mask character's key ([`MASK_KEYSYM`]), with no hardware code and
-//! no Shift or Caps Lock, and Shift and Caps Lock themselves are not
-//! handed on. The keys that edit and move (BackSpace, Delete, the
-//! arrows, Tab, Return, Escape) go as they are: they say nothing of the
-//! password.
+//! no Shift or Caps Lock, and its release goes with its press, so how
+//! long it was held is not handed on; Shift and Caps Lock themselves are
+//! not handed on. The keys that edit and move (BackSpace, Delete, the
+//! arrows, Tab, Return, Escape) go as they are. What a listener on the
+//! accessibility bus still learns is what GTK 3's bridge told it: how
+//! many characters, when each was typed, and the editing keys.
 
 use super::tree::MASK;
 use crate::proto::Writer;
@@ -115,7 +117,8 @@ fn is_iso(keysym: u32) -> bool {
 }
 
 /// What is handed on for `key`, when the field the screen types into is
-/// a password one (`secret`): none, the key as it is, or its mask.
+/// a password one (`secret`): none, the key as it is, or its mask (a
+/// press only: the bridge sends its release with it).
 pub fn handed_on(key: Key, secret: bool) -> Option<Key> {
     if !secret {
         return Some(key);
@@ -125,6 +128,11 @@ pub fn handed_on(key: Key, secret: bool) -> Option<Key> {
     }
     let modifiers = key.modifiers & !(modifier::SHIFT | modifier::SHIFT_LOCK);
     if may_type(key.keysym) {
+        // Its release goes with its press (`Bridge::key`): how long a key
+        // was held would tell keys apart.
+        if !key.pressed {
+            return None;
+        }
         Some(Key {
             pressed: key.pressed,
             keysym: MASK_KEYSYM,

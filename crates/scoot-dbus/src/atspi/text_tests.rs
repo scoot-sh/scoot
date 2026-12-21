@@ -451,6 +451,25 @@ fn editing_keys_go_as_they_are_and_shift_and_dead_keys_not_at_all_in_a_password_
 }
 
 #[test]
+fn a_password_key_s_own_release_is_not_handed_on() {
+    let released = Key {
+        pressed: false,
+        ..press(u32::from(b'q'))
+    };
+    assert_eq!(key::handed_on(released, true), None);
+    // An editing key's release goes as it is, as does any key's elsewhere.
+    let backspace = Key {
+        pressed: false,
+        ..press(0xff08)
+    };
+    assert_eq!(
+        key::handed_on(backspace, true).map(|k| k.pressed),
+        Some(false)
+    );
+    assert_eq!(key::handed_on(released, false), Some(released));
+}
+
+#[test]
 fn a_key_is_handed_on_as_a_device_event() {
     let mut w = Writer::new();
     key::event_into(
@@ -615,6 +634,75 @@ fn what_a_key_did_waits_for_the_registry_to_have_the_key_at_most_a_while() {
 }
 
 #[test]
+fn a_password_key_is_released_as_it_is_pressed_so_no_hold_time_goes_out() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    let q = u32::from(b'q');
+    running.with(|bridge| bridge.key(press(q), true));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stack.keys().len() < 2 {
+        assert!(Instant::now() < deadline, "the keys never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Held a while, then let go: the release went with the press.
+    std::thread::sleep(Duration::from_millis(300));
+    running.with(|bridge| {
+        bridge.key(
+            Key {
+                pressed: false,
+                ..press(q)
+            },
+            true,
+        );
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let keys: Vec<_> = stack
+        .keys()
+        .into_iter()
+        .map(|(key, _)| (key.released, key.keysym))
+        .collect();
+    assert_eq!(keys, [(false, MASK_KEYSYM), (true, MASK_KEYSYM)]);
+}
+
+#[test]
+fn what_a_key_did_waits_for_the_newest_key_not_the_oldest() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    stack.answer_keys(false);
+    running.with(|bridge| bridge.key(press(0xff51), false));
+    // A second key, well into the first one's wait, and what it typed.
+    std::thread::sleep(KEY_WAIT * 3 / 5);
+    let sent = Instant::now();
+    running.with_shown(|bridge, shown| {
+        bridge.key(press(u32::from(b'q')), true);
+        shown.set_masked(2, 1, 1, false);
+    });
+    client.wait_for("the insertion, the wait over", |heard| {
+        !inserts(heard).is_empty()
+    });
+    // It waited its own while, not what was left of the first key's.
+    assert!(
+        sent.elapsed() >= KEY_WAIT * 9 / 10,
+        "said {:?} after its key",
+        sent.elapsed()
+    );
+}
+
+#[test]
 fn what_a_key_did_is_said_as_soon_as_the_registry_has_the_key() {
     let Some(daemon) = Daemon::spawn() else {
         return;
@@ -632,7 +720,8 @@ fn what_a_key_did_is_said_as_soon_as_the_registry_has_the_key() {
     });
     client.wait_for("the insertion", |heard| !inserts(heard).is_empty());
     assert!(sent.elapsed() < KEY_WAIT / 2, "{:?}", sent.elapsed());
-    assert_eq!(stack.keys().len(), 1);
+    // Its press and, with it, its release.
+    assert_eq!(stack.keys().len(), 2);
     running.wait("nothing waits", |b| b.due().is_none());
 }
 

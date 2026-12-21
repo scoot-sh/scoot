@@ -516,6 +516,11 @@ pkgs.testers.runNixOSTest {
 
         reader.send_key("shift-tab")
         mark = says("Username", mark)
+        # A letter typed into the name is echoed as itself, as a GTK
+        # entry's is; then it goes again.
+        reader.send_chars("q")
+        mark = says(r"Speaking 'q'", mark)
+        reader.send_key("backspace")
         reader.send_chars("\n")
         says("Password", mark)
         reader.log("\n".join(speaking()))
