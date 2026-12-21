@@ -7,4 +7,6 @@
 
 include!("atspi_common.rs");
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| atspi_fuzz::atspi(data));
+libfuzzer_sys::fuzz_target!(|data: &[u8]| {
+    atspi_fuzz::atspi(data);
+});

@@ -198,8 +198,10 @@ impl<'a> Input<'a> {
     }
 }
 
-/// Any bytes as two tables and a screen reader's calls.
-pub fn atspi(data: &[u8]) {
+/// Any bytes as two tables and a screen reader's calls; how many calls
+/// were answered with a return (what the corpus replay holds each seed
+/// to, so a seed that stops reaching the answers fails it).
+pub fn atspi(data: &[u8]) -> usize {
     let mut input = Input { data, at: 0 };
     let len = 1 + usize::from(input.byte()) % MAX_NODES;
     let mut old = Tree::new(len);
@@ -223,11 +225,12 @@ pub fn atspi(data: &[u8]) {
     });
     let mut scratch = String::new();
     let mut args = Writer::new();
+    let mut returned = 0;
     for _ in 0..MAX_CALLS {
         if !input.more() {
             break;
         }
-        call(
+        returned += usize::from(call(
             &mut input,
             &said,
             &mut ctx,
@@ -235,12 +238,12 @@ pub fn atspi(data: &[u8]) {
             &mut args,
             &mut path,
             &mut scratch,
-        );
+        ));
     }
     if let Ok(message) = Message::parse(data)
         && message.kind == Kind::MethodCall
     {
-        serve(
+        returned += usize::from(serve(
             &said,
             &mut ctx,
             message.path.unwrap_or(""),
@@ -250,8 +253,9 @@ pub fn atspi(data: &[u8]) {
             message.body.rest(),
             &mut w,
             &mut scratch,
-        );
+        ));
     }
+    returned
 }
 
 /// A table from the input: any role, parent, states, name and
@@ -343,7 +347,8 @@ fn signal(w: &mut Writer, tree: &Tree, ctx: &Context, path: &mut String, change:
     }
 }
 
-/// One call from the input: where to, what, and its arguments.
+/// One call from the input: where to, what, and its arguments; whether
+/// it was answered with a return.
 #[allow(clippy::too_many_arguments)]
 fn call(
     input: &mut Input<'_>,
@@ -353,7 +358,7 @@ fn call(
     args: &mut Writer,
     path: &mut String,
     scratch: &mut String,
-) {
+) -> bool {
     match input.byte() % 6 {
         0 => wire::path_of(0, path),
         1 => wire::path_of(input.u16() % 48, path),
@@ -403,7 +408,7 @@ fn call(
     };
     serve(
         tree, ctx, path, interface, member, signature, body, w, scratch,
-    );
+    )
 }
 
 /// Well-formed arguments for `signature`'s plain types, from the input:
@@ -439,7 +444,7 @@ fn arguments(input: &mut Input<'_>, args: &mut Writer, signature: &str) {
 }
 
 /// One call answered as `bridge.rs`'s `reply` does, with
-/// `Application.Id` kept for the next.
+/// `Application.Id` kept for the next; whether it was a return.
 #[allow(clippy::too_many_arguments)]
 fn serve(
     tree: &Tree,
@@ -451,7 +456,7 @@ fn serve(
     body: &[u8],
     w: &mut Writer,
     scratch: &mut String,
-) {
+) -> bool {
     match wire::answer_into(
         tree, ctx, path, interface, member, signature, body, w, scratch,
     ) {
@@ -459,9 +464,13 @@ fn serve(
             if let Some(body) = w.body() {
                 reads_as(body, returned, member);
             }
+            true
         }
-        Reply::Error(_) => {}
-        Reply::SetId(id) => ctx.id = id,
+        Reply::Error(_) => false,
+        Reply::SetId(id) => {
+            ctx.id = id;
+            false
+        }
     }
 }
 

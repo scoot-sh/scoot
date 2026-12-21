@@ -69,7 +69,9 @@ screen's table before and after a refusal, a login screen's user list,
 a table of loops, each with a screen reader's calls, and three seeds
 that send every member the server answers to the application, the
 window and the password field, so the replay checks every answer's
-shape. Any panic is a
+shape. The replay fails a seed that gets no call answered, so a
+misencoded one cannot pass by reaching nothing. A seed starts with the
+table length less one, one byte. Any panic is a
 finding: the login and lock screens' release profiles are
 `panic = "abort"`, and a lock screen that aborts leaves the session
 locked behind scoot's red screen.

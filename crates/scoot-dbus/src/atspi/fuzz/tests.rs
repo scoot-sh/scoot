@@ -34,8 +34,17 @@ fn the_atspi_corpus_and_every_past_finding_replay_cleanly() {
     assert!(corpus.len() >= 4, "atspi: {} seed files", corpus.len());
     for path in corpus.iter().chain(&regressions) {
         let data = std::fs::read(path).unwrap();
-        eprintln!("{} ({} bytes)", path.display(), data.len());
-        super::atspi(&data);
+        let returned = super::atspi(&data);
+        eprintln!(
+            "{} ({} bytes): {returned} returns",
+            path.display(),
+            data.len()
+        );
+        // A seed is made to reach the answers: one that reaches none has
+        // been misread (a length byte off, a stale encoding).
+        if corpus.contains(path) {
+            assert!(returned > 0, "{}: no call answered", path.display());
+        }
     }
 }
 
