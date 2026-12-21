@@ -292,10 +292,9 @@ fn accessible(
                 }
             }),
         ),
-        ("GetApplication", "") => Answer::Return(
-            "(so)",
-            body(|w| write_node_ref(w, ctx, 0, scratch)),
-        ),
+        ("GetApplication", "") => {
+            Answer::Return("(so)", body(|w| write_node_ref(w, ctx, 0, scratch)))
+        }
         ("GetInterfaces", "") => Answer::Return(
             "as",
             body(|w| {

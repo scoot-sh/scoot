@@ -72,7 +72,11 @@ pub fn take(table: &mut toml::Table, notes: &mut Vec<String>) -> Settings {
             },
             other => notes.push(format!(
                 "unknown setting `screen-reader.{}`",
-                other.chars().take(40).flat_map(char::escape_default).collect::<String>()
+                other
+                    .chars()
+                    .take(40)
+                    .flat_map(char::escape_default)
+                    .collect::<String>()
             )),
         }
     }

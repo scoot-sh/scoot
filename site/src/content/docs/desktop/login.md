@@ -82,13 +82,18 @@ logs in:
 
 | | ReGreet (default) | scootgreet |
 |---|---|---|
-| Screen readers | Yes: a GTK app, it exposes the screen to screen readers over AT-SPI | None |
+| Screen readers | Yes: a GTK app, it exposes the screen to screen readers over AT-SPI | Yes: Orca reads it over AT-SPI, and Super+Alt+S starts Orca; Orca's own keyboard commands do not work there |
 | Without a GPU | Renders in software (`softwareRendering`) | Draws without a GPU |
 | If it fails | greetd starts it again; while it keeps failing, that console has no login | greetd's text login takes its place |
 | Scripted login | No | [`scootgreet login`](../scootgreet/login.md) |
 
-**If anyone needs a screen reader to log in, keep ReGreet.** scootgreet
-draws its own pixels and tells a screen reader nothing.
+With scootgreet, Orca says each field, button and choice as focus
+reaches it, and what the screen says after a wrong password, but none of
+Orca's own keyboard commands (reading the whole screen, "where am I")
+work on the login screen; see
+[Screen readers](../scootgreet/screen.md#screen-readers). Turn on
+`programs.scootgreet.screenReader.enable` for it, or install Orca for
+the desktop (`services.orca.enable`), which turns it on.
 
 ### When the login screen does not come up
 

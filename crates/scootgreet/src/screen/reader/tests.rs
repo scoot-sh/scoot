@@ -30,11 +30,17 @@ fn start_and_command_are_read() {
 fn what_cannot_be_used_keeps_its_default_with_a_note() {
     for (text, note) in [
         ("screen-reader = 1", "must be a table"),
-        ("[screen-reader]\nstart = \"yes\"", "start` must be true or false"),
+        (
+            "[screen-reader]\nstart = \"yes\"",
+            "start` must be true or false",
+        ),
         ("[screen-reader]\ncommand = []", "list of words"),
         ("[screen-reader]\ncommand = \"orca\"", "list of words"),
         ("[screen-reader]\ncommand = [\"\"]", "list of words"),
-        ("[screen-reader]\nvoice = \"x\"", "unknown setting `screen-reader.voice`"),
+        (
+            "[screen-reader]\nvoice = \"x\"",
+            "unknown setting `screen-reader.voice`",
+        ),
     ] {
         let (settings, notes) = parsed(text);
         assert_eq!(settings, Settings::default(), "{text}");

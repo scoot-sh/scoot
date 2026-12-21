@@ -66,7 +66,16 @@ impl Session for Ask {
 impl Ask {
     fn start(mut conn: Conn) -> Self {
         // Not `NO_AUTO_START`: the call is what starts at-spi-bus-launcher.
-        let _ = conn.call(BUS_NAME, BUS_PATH, BUS_NAME, "GetAddress", "", &[], 0, ASK_TOKEN);
+        let _ = conn.call(
+            BUS_NAME,
+            BUS_PATH,
+            BUS_NAME,
+            "GetAddress",
+            "",
+            &[],
+            0,
+            ASK_TOKEN,
+        );
         Self { conn }
     }
 }
@@ -91,7 +100,7 @@ impl Session for Served {
 impl Served {
     fn start(mut conn: Conn) -> Self {
         let mut w = crate::proto::Writer::new();
-        wire::write_ref(&mut w, &conn.unique().to_owned(), wire::ROOT_PATH);
+        wire::write_ref(&mut w, conn.unique(), wire::ROOT_PATH);
         let plug = w.take_body().unwrap_or_default();
         let _ = conn.call(
             REGISTRY,
@@ -126,7 +135,7 @@ pub struct Bridge {
     phase: Phase,
     /// What the screen reader was last told.
     said: Tree,
-    /// What the app shows now ([`Self::next`]).
+    /// What the app shows now ([`Self::tree_mut`]).
     next: Tree,
     ctx: Context,
     /// Registered since the last commit: the table is told whole.
@@ -195,7 +204,7 @@ impl Bridge {
     }
 
     /// Whether a screen reader can be served now: the app keeps
-    /// [`Self::next`] up to date and commits it. False until the registry
+    /// [`Self::tree_mut`] up to date and commits it. False until the registry
     /// has answered, and for good once there is no way to one.
     pub fn wanted(&self) -> bool {
         match &self.phase {
@@ -210,7 +219,7 @@ impl Bridge {
     }
 
     /// The table the app writes what it shows into.
-    pub fn next(&mut self) -> &mut Tree {
+    pub fn tree_mut(&mut self) -> &mut Tree {
         &mut self.next
     }
 
@@ -268,6 +277,11 @@ impl Bridge {
         if served.embedded.is_none() {
             return;
         }
+        // A turn that changed nothing (most of them: a fade's frames, the
+        // clock) costs one comparison.
+        if !*fresh && announcement.is_empty() && said == next {
+            return;
+        }
         let conn = &mut served.conn;
         if *fresh {
             *fresh = false;
@@ -278,25 +292,45 @@ impl Bridge {
                     let name = said.get(id).map_or("", |n| n.name.as_str());
                     wire::path_of(id, path);
                     let body = wire::event("", 0, 0, Data::Str(name));
-                    conn.signal(path, wire::EVENT_WINDOW, "Activate", wire::EVENT_SIGNATURE, &body);
+                    conn.signal(
+                        path,
+                        wire::EVENT_WINDOW,
+                        "Activate",
+                        wire::EVENT_SIGNATURE,
+                        &body,
+                    );
                 }
             }
             if let Some(id) = said.focused() {
-                emit(conn, ctx, said, path, Change::State {
-                    id,
-                    state: state::FOCUSED,
-                    name: "focused",
-                    on: true,
-                });
+                emit(
+                    conn,
+                    ctx,
+                    said,
+                    path,
+                    Change::State {
+                        id,
+                        state: state::FOCUSED,
+                        name: "focused",
+                        on: true,
+                    },
+                );
             }
         } else {
-            changes(said, next, &mut |change| emit(conn, ctx, next, path, change));
+            changes(said, next, &mut |change| {
+                emit(conn, ctx, next, path, change)
+            });
             said.copy_from(next);
         }
         if !announcement.is_empty() {
             wire::path_of(*announcer, path);
             let body = wire::event("", *politeness as i32, 0, Data::Str(announcement));
-            conn.signal(path, wire::EVENT_OBJECT, "Announcement", wire::EVENT_SIGNATURE, &body);
+            conn.signal(
+                path,
+                wire::EVENT_OBJECT,
+                "Announcement",
+                wire::EVENT_SIGNATURE,
+                &body,
+            );
             announcement.clear();
         }
     }
@@ -324,10 +358,15 @@ impl Bridge {
                 let mut found: Option<Result<String, String>> = None;
                 link.on_ready(source, flags, &mut |_, event| {
                     match event {
-                        Event::Reply { token, signature, body } if token == ASK_TOKEN => {
-                            found = Some(read_string(&signature, &body).ok_or_else(|| {
-                                "the session bus answered out of shape".to_owned()
-                            }));
+                        Event::Reply {
+                            token,
+                            signature,
+                            body,
+                        } if token == ASK_TOKEN => {
+                            found =
+                                Some(read_string(&signature, &body).ok_or_else(|| {
+                                    "the session bus answered out of shape".to_owned()
+                                }));
                         }
                         Event::CallError { token, name } if token == ASK_TOKEN => {
                             found = Some(Err(name));
@@ -351,7 +390,9 @@ impl Bridge {
                 false
             }
             Phase::Serving(link) => {
-                let Self { said, ctx, fresh, .. } = self;
+                let Self {
+                    said, ctx, fresh, ..
+                } = self;
                 let mut refused: Option<String> = None;
                 link.on_ready(source, flags, &mut |served, event| {
                     work(served, said, ctx, fresh, &mut refused, event);
@@ -373,7 +414,9 @@ impl Bridge {
             Ok(BusAddr::Path(path)) => Addr::Path(path),
             Ok(BusAddr::Abstract(name)) => Addr::Abstract(name),
             Err(()) => {
-                self.off(&format!("an accessibility bus address it cannot dial ({address})"));
+                self.off(&format!(
+                    "an accessibility bus address it cannot dial ({address})"
+                ));
                 return;
             }
         };
@@ -405,7 +448,11 @@ fn work(
     event: Event,
 ) {
     match event {
-        Event::Reply { token, signature, body } if token == EMBED_TOKEN => {
+        Event::Reply {
+            token,
+            signature,
+            body,
+        } if token == EMBED_TOKEN => {
             let desktop = (signature == "(so)")
                 .then(|| {
                     let mut reader = Reader::le(&body);
@@ -476,7 +523,16 @@ fn emit(conn: &mut Conn, ctx: &Context, tree: &Tree, path: &mut String, change: 
             "StateChanged",
             wire::event(name, i32::from(on), 0, Data::Int(0)),
         ),
-        Change::ChildAdded { parent, index, child } | Change::ChildRemoved { parent, index, child } => {
+        Change::ChildAdded {
+            parent,
+            index,
+            child,
+        }
+        | Change::ChildRemoved {
+            parent,
+            index,
+            child,
+        } => {
             let added = matches!(change, Change::ChildAdded { .. });
             wire::path_of(child, path);
             let body = wire::event(
@@ -489,7 +545,13 @@ fn emit(conn: &mut Conn, ctx: &Context, tree: &Tree, path: &mut String, change: 
         }
     };
     wire::path_of(id, path);
-    conn.signal(path, wire::EVENT_OBJECT, member, wire::EVENT_SIGNATURE, &body);
+    conn.signal(
+        path,
+        wire::EVENT_OBJECT,
+        member,
+        wire::EVENT_SIGNATURE,
+        &body,
+    );
 }
 
 /// A reply of one string.

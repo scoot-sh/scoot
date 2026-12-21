@@ -418,8 +418,14 @@ fn wait(
         PollFd::new(&power_fds[2], theirs[2].map_or(PollFlags::empty(), |s| s.1)),
         PollFd::new(&power_fds[3], theirs[3].map_or(PollFlags::empty(), |s| s.1)),
         PollFd::new(&power_fds[4], theirs[4].map_or(PollFlags::empty(), |s| s.1)),
-        PollFd::new(&reader_fds[0], reader[0].map_or(PollFlags::empty(), |s| s.1)),
-        PollFd::new(&reader_fds[1], reader[1].map_or(PollFlags::empty(), |s| s.1)),
+        PollFd::new(
+            &reader_fds[0],
+            reader[0].map_or(PollFlags::empty(), |s| s.1),
+        ),
+        PollFd::new(
+            &reader_fds[1],
+            reader[1].map_or(PollFlags::empty(), |s| s.1),
+        ),
     ];
     match rustix::event::poll(&mut fds, None) {
         Ok(_) | Err(rustix::io::Errno::INTR) => {}

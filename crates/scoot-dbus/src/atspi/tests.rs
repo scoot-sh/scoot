@@ -21,7 +21,13 @@ fn small() -> Tree {
     tree.set_name(0, "app");
     tree.put(1, role::FRAME, 0, true, state::ACTIVE);
     tree.set_name(1, "Login");
-    tree.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE | state::FOCUSED);
+    tree.put(
+        2,
+        role::PASSWORD_TEXT,
+        1,
+        true,
+        state::FOCUSABLE | state::FOCUSED,
+    );
     tree.set_name(2, "Password");
     tree.put(3, role::PUSH_BUTTON, 1, true, state::FOCUSABLE);
     tree.set_name(3, "Suspend");
@@ -46,7 +52,13 @@ fn focus_leaves_before_anything_else_changes_and_arrives_last() {
     let old = small();
     let mut new = small();
     new.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
-    new.put(3, role::PUSH_BUTTON, 1, true, state::FOCUSABLE | state::FOCUSED);
+    new.put(
+        3,
+        role::PUSH_BUTTON,
+        1,
+        true,
+        state::FOCUSABLE | state::FOCUSED,
+    );
     new.set_name(3, "Suspend now");
     new.put(4, role::PUSH_BUTTON, 1, true, state::FOCUSABLE);
     let said = all(&old, &new);
@@ -62,11 +74,30 @@ fn focus_leaves_before_anything_else_changes_and_arrives_last() {
     );
     let left = said
         .iter()
-        .position(|c| matches!(c, Change::State { id: 2, name: "focused", on: false, .. }))
+        .position(|c| {
+            matches!(
+                c,
+                Change::State {
+                    id: 2,
+                    name: "focused",
+                    on: false,
+                    ..
+                }
+            )
+        })
         .expect("focus leaves the field");
     let added = said
         .iter()
-        .position(|c| matches!(c, Change::ChildAdded { parent: 1, index: 2, child: 4 }))
+        .position(|c| {
+            matches!(
+                c,
+                Change::ChildAdded {
+                    parent: 1,
+                    index: 2,
+                    child: 4
+                }
+            )
+        })
         .expect("Restart comes, third under the frame");
     assert!(added < left, "{said:?}");
     assert!(said.contains(&Change::State {
@@ -80,14 +111,40 @@ fn focus_leaves_before_anything_else_changes_and_arrives_last() {
 #[test]
 fn a_node_that_goes_is_removed_at_its_old_index_and_loses_focus() {
     let mut old = small();
-    old.put(4, role::PUSH_BUTTON, 1, true, state::FOCUSABLE | state::FOCUSED);
+    old.put(
+        4,
+        role::PUSH_BUTTON,
+        1,
+        true,
+        state::FOCUSABLE | state::FOCUSED,
+    );
     old.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
     let mut new = old.clone();
     new.put(3, role::PUSH_BUTTON, 1, false, state::FOCUSABLE);
-    new.put(4, role::PUSH_BUTTON, 1, false, state::FOCUSABLE | state::FOCUSED);
+    new.put(
+        4,
+        role::PUSH_BUTTON,
+        1,
+        false,
+        state::FOCUSABLE | state::FOCUSED,
+    );
     let said = all(&old, &new);
-    assert!(said.contains(&Change::ChildRemoved { parent: 1, index: 1, child: 3 }), "{said:?}");
-    assert!(said.contains(&Change::ChildRemoved { parent: 1, index: 2, child: 4 }), "{said:?}");
+    assert!(
+        said.contains(&Change::ChildRemoved {
+            parent: 1,
+            index: 1,
+            child: 3
+        }),
+        "{said:?}"
+    );
+    assert!(
+        said.contains(&Change::ChildRemoved {
+            parent: 1,
+            index: 2,
+            child: 4
+        }),
+        "{said:?}"
+    );
     assert!(said.contains(&Change::State {
         id: 4,
         state: state::FOCUSED,
@@ -102,7 +159,13 @@ fn a_hidden_node_says_its_name_but_not_its_states() {
     let old = small();
     let mut new = small();
     new.set_name(4, "Reboot");
-    new.put(4, role::PUSH_BUTTON, 1, false, state::FOCUSABLE | state::USABLE);
+    new.put(
+        4,
+        role::PUSH_BUTTON,
+        1,
+        false,
+        state::FOCUSABLE | state::USABLE,
+    );
     assert_eq!(all(&old, &new), vec![Change::Name(4)]);
 }
 
@@ -173,7 +236,10 @@ fn object_paths_name_nodes_and_nothing_else() {
 fn ctx() -> Context {
     Context {
         unique: ":1.5".to_owned(),
-        desktop: ("org.a11y.atspi.Registry".to_owned(), wire::ROOT_PATH.to_owned()),
+        desktop: (
+            "org.a11y.atspi.Registry".to_owned(),
+            wire::ROOT_PATH.to_owned(),
+        ),
         id: 3,
         toolkit: "scoot",
         version: "1",
@@ -195,14 +261,38 @@ fn returned(answer: Answer) -> (&'static str, Vec<u8>) {
 #[test]
 fn the_answers_name_roles_states_and_children() {
     let tree = small();
-    let (sig, body) = returned(ask(&tree, "/org/a11y/atspi/accessible/2", wire::ACCESSIBLE, "GetRole", "", &[]));
+    let (sig, body) = returned(ask(
+        &tree,
+        "/org/a11y/atspi/accessible/2",
+        wire::ACCESSIBLE,
+        "GetRole",
+        "",
+        &[],
+    ));
     assert_eq!(sig, "u");
     assert_eq!(Reader::le(&body).u32(), Ok(role::PASSWORD_TEXT));
-    let (_, body) = returned(ask(&tree, "/org/a11y/atspi/accessible/2", wire::ACCESSIBLE, "GetState", "", &[]));
+    let (_, body) = returned(ask(
+        &tree,
+        "/org/a11y/atspi/accessible/2",
+        wire::ACCESSIBLE,
+        "GetState",
+        "",
+        &[],
+    ));
     let mut words = Reader::le(&body).elements(4).unwrap();
     let low = u64::from(words.u32().unwrap()) | u64::from(words.u32().unwrap()) << 32;
-    assert_eq!(low, state::FOCUSABLE | state::FOCUSED | state::SHOWING | state::VISIBLE);
-    let (sig, body) = returned(ask(&tree, "/org/a11y/atspi/accessible/1", wire::ACCESSIBLE, "GetChildren", "", &[]));
+    assert_eq!(
+        low,
+        state::FOCUSABLE | state::FOCUSED | state::SHOWING | state::VISIBLE
+    );
+    let (sig, body) = returned(ask(
+        &tree,
+        "/org/a11y/atspi/accessible/1",
+        wire::ACCESSIBLE,
+        "GetChildren",
+        "",
+        &[],
+    ));
     assert_eq!(sig, "a(so)");
     let mut refs = Reader::le(&body).elements(8).unwrap();
     let mut seen = Vec::new();
@@ -212,7 +302,13 @@ fn the_answers_name_roles_states_and_children() {
         seen.push(refs.str().unwrap().to_owned());
         refs.leave_struct();
     }
-    assert_eq!(seen, ["/org/a11y/atspi/accessible/2", "/org/a11y/atspi/accessible/3"]);
+    assert_eq!(
+        seen,
+        [
+            "/org/a11y/atspi/accessible/2",
+            "/org/a11y/atspi/accessible/3"
+        ]
+    );
     let mut name = Writer::new();
     name.str(wire::ACCESSIBLE);
     name.str("Name");
@@ -235,7 +331,14 @@ fn the_application_s_parent_is_the_desktop_and_its_id_can_be_set() {
     let mut parent = Writer::new();
     parent.str(wire::ACCESSIBLE);
     parent.str("Parent");
-    let (_, body) = returned(ask(&tree, wire::ROOT_PATH, wire::PROPERTIES, "Get", "ss", &parent.take_body().unwrap()));
+    let (_, body) = returned(ask(
+        &tree,
+        wire::ROOT_PATH,
+        wire::PROPERTIES,
+        "Get",
+        "ss",
+        &parent.take_body().unwrap(),
+    ));
     let variant = Reader::le(&body).variant_raw().unwrap();
     assert_eq!(variant.signature(), "(so)");
     let mut reader = variant.read();
@@ -247,7 +350,14 @@ fn the_application_s_parent_is_the_desktop_and_its_id_can_be_set() {
     set.variant("i");
     set.i32(42);
     assert_eq!(
-        ask(&tree, wire::ROOT_PATH, wire::PROPERTIES, "Set", "ssv", &set.take_body().unwrap()),
+        ask(
+            &tree,
+            wire::ROOT_PATH,
+            wire::PROPERTIES,
+            "Set",
+            "ssv",
+            &set.take_body().unwrap()
+        ),
         Answer::SetId(42)
     );
     let mut set = Writer::new();
@@ -256,7 +366,14 @@ fn the_application_s_parent_is_the_desktop_and_its_id_can_be_set() {
     set.variant("i");
     set.i32(42);
     assert_eq!(
-        ask(&tree, "/org/a11y/atspi/accessible/1", wire::PROPERTIES, "Set", "ssv", &set.take_body().unwrap()),
+        ask(
+            &tree,
+            "/org/a11y/atspi/accessible/1",
+            wire::PROPERTIES,
+            "Set",
+            "ssv",
+            &set.take_body().unwrap()
+        ),
         Answer::Error(wire::UNKNOWN_PROPERTY),
         "only the application has an id"
     );
@@ -265,10 +382,20 @@ fn the_application_s_parent_is_the_desktop_and_its_id_can_be_set() {
 #[test]
 fn every_property_getall_names_is_one_get_answers() {
     let tree = small();
-    for (iface, path) in [(wire::ACCESSIBLE, "/org/a11y/atspi/accessible/2"), (wire::APPLICATION, wire::ROOT_PATH)] {
+    for (iface, path) in [
+        (wire::ACCESSIBLE, "/org/a11y/atspi/accessible/2"),
+        (wire::APPLICATION, wire::ROOT_PATH),
+    ] {
         let mut args = Writer::new();
         args.str(iface);
-        let (sig, body) = returned(ask(&tree, path, wire::PROPERTIES, "GetAll", "s", &args.take_body().unwrap()));
+        let (sig, body) = returned(ask(
+            &tree,
+            path,
+            wire::PROPERTIES,
+            "GetAll",
+            "s",
+            &args.take_body().unwrap(),
+        ));
         assert_eq!(sig, "a{sv}");
         let mut entries = Reader::le(&body).elements(8).unwrap();
         let mut count = 0;
@@ -281,7 +408,17 @@ fn every_property_getall_names_is_one_get_answers() {
             get.str(iface);
             get.str(&name);
             assert!(
-                matches!(ask(&tree, path, wire::PROPERTIES, "Get", "ss", &get.take_body().unwrap()), Answer::Return("v", _)),
+                matches!(
+                    ask(
+                        &tree,
+                        path,
+                        wire::PROPERTIES,
+                        "Get",
+                        "ss",
+                        &get.take_body().unwrap()
+                    ),
+                    Answer::Return("v", _)
+                ),
                 "{iface}.{name}"
             );
             count += 1;
@@ -294,20 +431,48 @@ fn every_property_getall_names_is_one_get_answers() {
 fn what_is_not_there_is_an_error_not_silence() {
     let tree = small();
     assert_eq!(
-        ask(&tree, "/org/a11y/atspi/accessible/9", wire::ACCESSIBLE, "GetRole", "", &[]),
+        ask(
+            &tree,
+            "/org/a11y/atspi/accessible/9",
+            wire::ACCESSIBLE,
+            "GetRole",
+            "",
+            &[]
+        ),
         Answer::Error(wire::UNKNOWN_OBJECT)
     );
     assert_eq!(
-        ask(&tree, "/org/a11y/atspi/cache", "org.a11y.atspi.Cache", "GetItems", "", &[]),
+        ask(
+            &tree,
+            "/org/a11y/atspi/cache",
+            "org.a11y.atspi.Cache",
+            "GetItems",
+            "",
+            &[]
+        ),
         Answer::Error(wire::UNKNOWN_OBJECT)
     );
     assert_eq!(
-        ask(&tree, "/org/a11y/atspi/accessible/2", "org.a11y.atspi.Text", "GetText", "ii", &[]),
+        ask(
+            &tree,
+            "/org/a11y/atspi/accessible/2",
+            "org.a11y.atspi.Text",
+            "GetText",
+            "ii",
+            &[]
+        ),
         Answer::Error(wire::UNKNOWN_METHOD),
         "no node has a text interface"
     );
     assert_eq!(
-        ask(&tree, "/org/a11y/atspi/accessible/2", wire::ACCESSIBLE, "GetChildAtIndex", "i", &[]),
+        ask(
+            &tree,
+            "/org/a11y/atspi/accessible/2",
+            wire::ACCESSIBLE,
+            "GetChildAtIndex",
+            "i",
+            &[]
+        ),
         Answer::Error(wire::INVALID_ARGS)
     );
     assert!(matches!(
@@ -320,8 +485,14 @@ fn what_is_not_there_is_an_error_not_silence() {
 fn the_interfaces_said_are_the_ones_answered() {
     let tree = small();
     for (path, want) in [
-        (wire::ROOT_PATH, vec![wire::ACCESSIBLE, wire::APPLICATION, wire::COMPONENT]),
-        ("/org/a11y/atspi/accessible/2", vec![wire::ACCESSIBLE, wire::COMPONENT]),
+        (
+            wire::ROOT_PATH,
+            vec![wire::ACCESSIBLE, wire::APPLICATION, wire::COMPONENT],
+        ),
+        (
+            "/org/a11y/atspi/accessible/2",
+            vec![wire::ACCESSIBLE, wire::COMPONENT],
+        ),
     ] {
         let (_, body) = returned(ask(&tree, path, wire::ACCESSIBLE, "GetInterfaces", "", &[]));
         let mut names = Reader::le(&body).elements(4).unwrap();
@@ -332,11 +503,25 @@ fn the_interfaces_said_are_the_ones_answered() {
         assert_eq!(got, want);
     }
     assert!(matches!(
-        ask(&tree, "/org/a11y/atspi/accessible/2", wire::COMPONENT, "GetExtents", "u", &[0, 0, 0, 0]),
+        ask(
+            &tree,
+            "/org/a11y/atspi/accessible/2",
+            wire::COMPONENT,
+            "GetExtents",
+            "u",
+            &[0, 0, 0, 0]
+        ),
         Answer::Return("(iiii)", _)
     ));
     assert_eq!(
-        ask(&tree, "/org/a11y/atspi/accessible/2", wire::APPLICATION, "GetLocale", "u", &[0, 0, 0, 0]),
+        ask(
+            &tree,
+            "/org/a11y/atspi/accessible/2",
+            wire::APPLICATION,
+            "GetLocale",
+            "u",
+            &[0, 0, 0, 0]
+        ),
         Answer::Error(wire::UNKNOWN_METHOD),
         "only the root is the application"
     );
@@ -353,7 +538,10 @@ fn turn(bridge: &mut Bridge) {
             fds.push(PollFd::from_borrowed_fd(fd, flags));
             sources.push(source);
         });
-        let timeout = Timespec { tv_sec: 0, tv_nsec: 20_000_000 };
+        let timeout = Timespec {
+            tv_sec: 0,
+            tv_nsec: 20_000_000,
+        };
         let _ = poll(&mut fds, Some(&timeout));
         for (fd, source) in fds.iter().zip(sources) {
             if !fd.revents().is_empty() {
@@ -363,7 +551,7 @@ fn turn(bridge: &mut Bridge) {
     }
     for (source, flags) in ready {
         if bridge.on_ready(source, flags) {
-            *bridge.next() = small();
+            *bridge.tree_mut() = small();
             bridge.commit();
         }
     }
@@ -380,7 +568,14 @@ fn drive(bridge: &mut Bridge, what: &str, mut done: impl FnMut(&mut Bridge) -> b
 }
 
 fn bridge_on(daemon: &Daemon) -> Bridge {
-    let mut bridge = Bridge::new("test", 5, Some(Addr::Path(daemon.path())), "scoot", "1", "C");
+    let mut bridge = Bridge::new(
+        "test",
+        5,
+        Some(Addr::Path(daemon.path())),
+        "scoot",
+        "1",
+        "C",
+    );
     bridge.begin();
     bridge
 }
@@ -408,7 +603,11 @@ impl Running {
                 }
             })
         };
-        Self { bridge, stop, thread: Some(thread) }
+        Self {
+            bridge,
+            stop,
+            thread: Some(thread),
+        }
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Bridge) -> T) -> T {
@@ -436,15 +635,21 @@ impl Drop for Running {
 
 #[test]
 fn the_bridge_registers_and_a_client_reads_the_table_and_hears_its_changes() {
-    let Some(daemon) = Daemon::spawn() else { return };
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
     let stack = Stack::start(&daemon);
     let mut client = Client::connect(&daemon.path());
     let running = Running::start(bridge_on(&daemon));
     running.wait("told whole", |b| b.wanted() && b.said() == &small());
     let app = stack.wait_embedded();
     client.wait_for("the window activated and the field focused", |heard| {
-        heard.iter().any(|h| h.member == "Activate" && h.path.ends_with("/1"))
-            && heard.iter().any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/2"))
+        heard
+            .iter()
+            .any(|h| h.member == "Activate" && h.path.ends_with("/1"))
+            && heard
+                .iter()
+                .any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/2"))
     });
     let seen = client.walk(&app);
     let names: Vec<_> = seen.iter().map(|s| (s.role, s.name.as_str())).collect();
@@ -462,14 +667,22 @@ fn the_bridge_registers_and_a_client_reads_the_table_and_hears_its_changes() {
     running.with(|bridge| {
         let mut next = small();
         next.put(2, role::PASSWORD_TEXT, 1, true, state::FOCUSABLE);
-        next.put(3, role::PUSH_BUTTON, 1, true, state::FOCUSABLE | state::FOCUSED);
-        *bridge.next() = next;
+        next.put(
+            3,
+            role::PUSH_BUTTON,
+            1,
+            true,
+            state::FOCUSABLE | state::FOCUSED,
+        );
+        *bridge.tree_mut() = next;
         bridge.announce(2, "Wrong password", Politeness::Polite);
         bridge.announce(2, "Try again", Politeness::Assertive);
         bridge.commit();
     });
     client.wait_for("focus on Suspend and one announcement", |heard| {
-        heard.iter().any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/3"))
+        heard
+            .iter()
+            .any(|h| h.detail == "focused" && h.detail1 == 1 && h.path.ends_with("/3"))
             && heard.iter().any(|h| h.member == "Announcement")
     });
     client.listen(Duration::from_millis(200));
@@ -481,16 +694,27 @@ fn the_bridge_registers_and_a_client_reads_the_table_and_hears_its_changes() {
         .collect();
     assert_eq!(
         announcements,
-        [(Politeness::Assertive as i32, Some("Wrong password. Try again".to_owned()))]
+        [(
+            Politeness::Assertive as i32,
+            Some("Wrong password. Try again".to_owned())
+        )]
     );
     let last = client.heard().last().unwrap();
-    assert_eq!(last.member, "Announcement", "the announcement comes after the focus");
-    assert_eq!(client.states(&app, "/org/a11y/atspi/accessible/3") & state::FOCUSED, state::FOCUSED);
+    assert_eq!(
+        last.member, "Announcement",
+        "the announcement comes after the focus"
+    );
+    assert_eq!(
+        client.states(&app, "/org/a11y/atspi/accessible/3") & state::FOCUSED,
+        state::FOCUSED
+    );
 }
 
 #[test]
 fn without_the_accessibility_service_the_bridge_is_off_and_watches_nothing() {
-    let Some(daemon) = Daemon::spawn() else { return };
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
     let mut bridge = bridge_on(&daemon);
     drive(&mut bridge, "off", |b| b.is_off());
     let mut count = 0;
@@ -504,10 +728,20 @@ fn without_the_accessibility_service_the_bridge_is_off_and_watches_nothing() {
 #[test]
 fn without_a_session_bus_the_bridge_waits_on_one_descriptor_and_wants_nothing() {
     let dir = tempfile_dir();
-    let mut bridge = Bridge::new("test", 5, Some(Addr::Path(dir.join("bus"))), "scoot", "1", "C");
+    let mut bridge = Bridge::new(
+        "test",
+        5,
+        Some(Addr::Path(dir.join("bus"))),
+        "scoot",
+        "1",
+        "C",
+    );
     let started = Instant::now();
     bridge.begin();
-    assert!(started.elapsed() < Duration::from_millis(500), "no bus costs no wait");
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "no bus costs no wait"
+    );
     let mut count = 0;
     bridge.watch(&mut |_, _, _| count += 1);
     assert!(count <= 1, "{count}");

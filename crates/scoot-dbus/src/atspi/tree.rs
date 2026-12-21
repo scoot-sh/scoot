@@ -288,7 +288,9 @@ pub fn changes(old: &Tree, new: &Tree, out: &mut dyn FnMut(Change)) {
 fn appeared(old: &Tree, new: &Tree, id: NodeId) -> Option<(NodeId, i32)> {
     let node = new.get(id)?;
     let parent = node.parent;
-    let moved = old.get(id).is_some_and(|was| was.parent != parent && was.shown);
+    let moved = old
+        .get(id)
+        .is_some_and(|was| was.parent != parent && was.shown);
     let came = new.is_shown(id) && (!old.is_shown(id) || moved);
     (came && parent != NO_PARENT && old.is_shown(parent) && new.is_shown(parent))
         .then(|| (parent, new.index_in_parent(id)))

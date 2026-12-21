@@ -99,7 +99,9 @@ fn start_with(
         },
     )?;
     let app = stack.wait_embedded();
-    client.wait_for("the first focus", |heard| focused(heard).last() == Some(&node(first)));
+    client.wait_for("the first focus", |heard| {
+        focused(heard).last() == Some(&node(first))
+    });
     Some(Reader {
         desk,
         stack,
@@ -132,9 +134,12 @@ fn a_screen_reader_reads_the_card_and_hears_focus_move_in_the_order_drawn() {
     let seen = r.client.walk(&r.app);
     let find = |path: &str| seen.iter().find(|s| s.path.ends_with(path)).cloned();
     let root = &seen[0];
-    assert_eq!((root.role, root.name.as_str()), (role::APPLICATION, "scootgreet"));
+    assert_eq!(
+        (root.role, root.name.as_str()),
+        (role::APPLICATION, "scootgreet")
+    );
     let frame = find("/1").expect("the card's window");
-    assert_eq!((frame.role, frame.name.as_str()), (role::FRAME, "Sign in"));
+    assert_eq!((frame.role, frame.name.as_str()), (role::FRAME, "Login"));
     assert_ne!(frame.states & state::ACTIVE, 0, "the window is active");
     let field = find(&format!("/{USERNAME}")).expect("the username field");
     assert_eq!((field.role, field.name.as_str()), (role::ENTRY, "Username"));
@@ -168,7 +173,10 @@ fn a_screen_reader_reads_the_card_and_hears_focus_move_in_the_order_drawn() {
     r.desk.key("Return");
     r.focus_on(CANCEL, "the confirm opens on Cancel");
     assert_eq!(r.client.role(&r.app, &node(CONFIRM)), role::DIALOG);
-    assert_eq!(r.client.string(&r.app, &node(CONFIRM), "Name"), "Suspend now?");
+    assert_eq!(
+        r.client.string(&r.app, &node(CONFIRM), "Name"),
+        "Suspend now?"
+    );
     r.desk.key("Escape");
     r.client.wait_for("the confirm gone", |heard| {
         heard.iter().any(|h| {
@@ -178,17 +186,21 @@ fn a_screen_reader_reads_the_card_and_hears_focus_move_in_the_order_drawn() {
         })
     });
     let order = focused(r.client.heard());
-    let dedup: Vec<_> = order
-        .iter()
-        .fold(Vec::<String>::new(), |mut out, path| {
-            if out.last() != Some(path) {
-                out.push(path.clone());
-            }
-            out
-        });
+    let dedup: Vec<_> = order.iter().fold(Vec::<String>::new(), |mut out, path| {
+        if out.last() != Some(path) {
+            out.push(path.clone());
+        }
+        out
+    });
     assert_eq!(
         &dedup[..5],
-        [node(SECRET), node(SUSPEND), node(RESTART), node(SUSPEND), node(CANCEL)],
+        [
+            node(SECRET),
+            node(SUSPEND),
+            node(RESTART),
+            node(SUSPEND),
+            node(CANCEL)
+        ],
         "{order:?}"
     );
     assert!(logind.actions().is_empty(), "nothing was powered off");
@@ -197,8 +209,11 @@ fn a_screen_reader_reads_the_card_and_hears_focus_move_in_the_order_drawn() {
 #[test]
 fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
     const WRONG: &str = "wrong-battery-staple";
-    let Some(mut r) = start("reader-secret", &[("alice", password()), ("alice", password())], None)
-    else {
+    let Some(mut r) = start(
+        "reader-secret",
+        &[("alice", password()), ("alice", password())],
+        None,
+    ) else {
         return;
     };
     r.desk.sign_in_as("alice");
@@ -208,10 +223,21 @@ fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
     r.desk.idle();
     // Typing says nothing: no character is ever a name, a text or an event.
     let walked = r.client.walk(&r.app);
-    assert!(walked.iter().all(|s| !s.name.contains(WRONG) && !s.description.contains(WRONG)));
+    assert!(
+        walked
+            .iter()
+            .all(|s| !s.name.contains(WRONG) && !s.description.contains(WRONG))
+    );
     let (_, interfaces) = r
         .client
-        .call(&r.app, &node(SECRET), "org.a11y.atspi.Accessible", "GetInterfaces", "", &[])
+        .call(
+            &r.app,
+            &node(SECRET),
+            "org.a11y.atspi.Accessible",
+            "GetInterfaces",
+            "",
+            &[],
+        )
         .expect("its interfaces");
     assert!(
         !interfaces.windows(4).any(|w| w == b"Text"),
@@ -229,10 +255,15 @@ fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
         .cloned()
         .collect();
     let first = &spoken[0];
-    assert!(first.text.as_deref().is_some_and(|t| !t.is_empty()), "{first:?}");
+    assert!(
+        first.text.as_deref().is_some_and(|t| !t.is_empty()),
+        "{first:?}"
+    );
     assert_eq!(first.path, node(STATUS), "spoken from the message row");
     assert!(
-        focused(r.client.heard()).iter().all(|path| *path == node(SECRET)),
+        focused(r.client.heard())
+            .iter()
+            .all(|path| *path == node(SECRET)),
         "the refusal moves no focus: {:?}",
         focused(r.client.heard())
     );
@@ -243,7 +274,10 @@ fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
     for secret in [WRONG, PASSWORD] {
         let bytes = secret.as_bytes();
         assert!(
-            r.client.heard().iter().all(|h| !h.body.windows(bytes.len()).any(|w| w == bytes)),
+            r.client
+                .heard()
+                .iter()
+                .all(|h| !h.body.windows(bytes.len()).any(|w| w == bytes)),
             "a signal carried {secret:?}"
         );
         assert!(
@@ -301,7 +335,10 @@ fn a_session_bus_without_the_accessibility_service_changes_nothing_but_one_line(
     desk.key("Return");
     desk.assert_logged_in("alice");
     let log = desk.greeter.log();
-    let lines: Vec<_> = log.lines().filter(|l| l.contains("screen reader")).collect();
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("screen reader"))
+        .collect();
     assert_eq!(lines.len(), 1, "{log}");
     assert!(lines[0].contains("off"), "{log}");
 }
@@ -313,16 +350,23 @@ fn the_user_row_names_each_person_and_focus_follows_the_list_cursor() {
         sessions: &[("sway", "sway-session")],
         ..Options::default()
     };
-    let Some(mut r) = start_with("reader-people", &[("bob", password())], None, &options, USERNAME)
-    else {
+    let Some(mut r) = start_with(
+        "reader-people",
+        &[("bob", password())],
+        None,
+        &options,
+        USERNAME,
+    ) else {
         return;
     };
     r.desk.idle();
-    assert_eq!(r.client.string(&r.app, &node(USERS), "Name"), "Account: Other…");
+    assert_eq!(r.client.string(&r.app, &node(USERS), "Name"), "User Other…");
     assert_eq!(r.client.role(&r.app, &node(USERS)), role::COMBO_BOX);
     assert_eq!(r.client.role(&r.app, &node(SESSIONS)), role::COMBO_BOX);
     assert!(
-        r.client.string(&r.app, &node(SESSIONS), "Name").starts_with("Session: "),
+        r.client
+            .string(&r.app, &node(SESSIONS), "Name")
+            .starts_with("Session "),
         "the chip names its session"
     );
     r.desk.key("shift+Tab");
@@ -341,7 +385,7 @@ fn the_user_row_names_each_person_and_focus_follows_the_list_cursor() {
     r.focus_on(USER_ITEMS + 1, "Up to Bob");
     r.desk.key("Return");
     r.focus_on(SECRET, "Bob's password");
-    assert_eq!(r.client.string(&r.app, &node(USERS), "Name"), "Account: Bob");
+    assert_eq!(r.client.string(&r.app, &node(USERS), "Name"), "User Bob");
 }
 
 #[test]
@@ -360,11 +404,16 @@ fn a_pam_question_is_named_by_its_prompt_and_pam_s_info_is_spoken() {
     r.desk.key("Return");
     r.focus_on(USERNAME, "the code's field");
     assert_eq!(r.client.role(&r.app, &node(USERNAME)), role::ENTRY);
-    assert_eq!(r.client.string(&r.app, &node(USERNAME), "Name"), "Verification code");
+    assert_eq!(
+        r.client.string(&r.app, &node(USERNAME), "Name"),
+        "Verification code"
+    );
     r.client.wait_for("PAM's info spoken", |heard| {
         heard.iter().any(|h| {
             h.member == "Announcement"
-                && h.text.as_deref().is_some_and(|t| t.contains("Enter the code from your app"))
+                && h.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("Enter the code from your app"))
         })
     });
     r.desk.type_text("123456");
@@ -406,7 +455,10 @@ fn said(dir: &std::path::Path) -> (i32, String, String, String) {
             let args = words.collect::<Vec<_>>().join(" ");
             return (pid, sock, display, args);
         }
-        assert!(std::time::Instant::now() < deadline, "the screen reader never started");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the screen reader never started"
+        );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }

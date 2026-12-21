@@ -58,6 +58,7 @@ pub mod role {
     pub const HEADING: u32 = 83;
     pub const APPLICATION: u32 = 75;
     pub const ENTRY: u32 = 79;
+    pub const LIST_BOX: u32 = 98;
     pub const NOTIFICATION: u32 = 101;
 
     /// The role's name as `atspi_role_get_name` gives it.
@@ -79,6 +80,7 @@ pub mod role {
             HEADING => "heading",
             APPLICATION => "application",
             ENTRY => "entry",
+            LIST_BOX => "list box",
             NOTIFICATION => "notification",
             _ => "unknown",
         }

@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use scoot_dbus::atspi::tree::NO_PARENT;
 use scoot_dbus::atspi::{Bridge, NodeId, Politeness, Tree, role, state};
-use scootui::entry::{ConfirmFocus, MessageKind, MessageLine, Pickers, PickerKind, PowerAction};
+use scootui::entry::{ConfirmFocus, MessageKind, MessageLine, PickerKind, Pickers, PowerAction};
 
 use super::flow::{Field, Flow};
 use super::power::Power;
@@ -33,7 +33,7 @@ pub const FIELD_HIDDEN: NodeId = 6;
 pub const CAPS_LOCK: NodeId = 7;
 /// The message row.
 pub const STATUS: NodeId = 8;
-/// The session chip, and its menu while open.
+/// The session chip, and its list while open.
 pub const SESSIONS: NodeId = 9;
 pub const SESSION_MENU: NodeId = 10;
 /// Suspend, Restart and Shut down, in [`PowerAction::ALL`]'s order.
@@ -41,7 +41,7 @@ pub const BUTTONS: NodeId = 11;
 pub const CONFIRM: NodeId = 14;
 pub const CONFIRM_CANCEL: NodeId = 15;
 pub const CONFIRM_ACTION: NodeId = 16;
-/// The session menu's entries.
+/// The session list's entries.
 pub const SESSION_ITEMS: NodeId = 17;
 pub const MAX_SESSIONS: usize = 32;
 /// The user list's entries, "Other…" last.
@@ -97,7 +97,7 @@ impl A11y {
         if !self.bridge.wanted() {
             return;
         }
-        let tree = self.bridge.next();
+        let tree = self.bridge.tree_mut();
         build(tree, &mut self.scratch, drawn);
         self.speak(drawn);
         self.bridge.commit();
@@ -106,7 +106,7 @@ impl A11y {
     /// What the rows say that focus does not: the message row's line, the
     /// power row's refusal, Caps Lock turned on.
     fn speak(&mut self, drawn: &Drawn<'_>) {
-        let focus = self.bridge.next().focused().unwrap_or(FRAME);
+        let focus = self.bridge.tree_mut().focused().unwrap_or(FRAME);
         // A hint describes the field instead: it is not news.
         let line = match drawn.row.kind() {
             Some(MessageKind::Hint) => None,
@@ -140,7 +140,8 @@ impl A11y {
             None => self.refused.clear(),
         }
         if drawn.caps_lock && !self.caps {
-            self.bridge.announce(CAPS_LOCK, CAPS_LOCK_ON, Politeness::Polite);
+            self.bridge
+                .announce(CAPS_LOCK, CAPS_LOCK_ON, Politeness::Polite);
         }
         self.caps = drawn.caps_lock;
     }
@@ -149,7 +150,11 @@ impl A11y {
 /// A field's prompt as its name: PAM's "Password: " is "Password".
 fn prompt_name(prompt: &str) -> &str {
     let trimmed = prompt.trim().trim_end_matches(':').trim_end();
-    if trimmed.is_empty() { "Password" } else { trimmed }
+    if trimmed.is_empty() {
+        "Password"
+    } else {
+        trimmed
+    }
 }
 
 const FOCUSABLE: u64 = state::FOCUSABLE | state::USABLE;
@@ -172,10 +177,17 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
 
     tree.put(APP, role::APPLICATION, NO_PARENT, true, 0);
     tree.set_name(APP, "scootgreet");
+    // The lab's names throughout (lab/src/scene/auth): the region "Login".
     tree.put(FRAME, role::FRAME, APP, true, state::ACTIVE | state::USABLE);
-    tree.set_name(FRAME, super::flow::TITLE);
+    tree.set_name(FRAME, "Login");
 
-    tree.put(TITLE, role::HEADING, FRAME, !drawn.title.is_empty(), state::USABLE);
+    tree.put(
+        TITLE,
+        role::HEADING,
+        FRAME,
+        !drawn.title.is_empty(),
+        state::USABLE,
+    );
     tree.set_name(TITLE, drawn.title);
 
     // The user row: a combo box naming who is picked.
@@ -183,31 +195,59 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
     let listed = users.users();
     let chosen = users.chosen();
     scratch.clear();
-    let _ = write!(
-        scratch,
-        "Account: {}",
-        listed.get(chosen).map_or(OTHER, |user| user.title())
-    );
+    match listed.get(chosen) {
+        Some(user) if !user.sub().is_empty() => {
+            let _ = write!(scratch, "User {} ({})", user.title(), user.sub());
+        }
+        Some(user) => {
+            let _ = write!(scratch, "User {}", user.title());
+        }
+        None => {
+            let _ = write!(scratch, "User {OTHER}");
+        }
+    }
     let mut combo = FOCUSABLE | state::EXPANDABLE | state::HAS_POPUP;
-    combo |= if open { state::EXPANDED } else { state::COLLAPSED };
-    tree.put(USERS, role::COMBO_BOX, FRAME, drawn.users_shown, on(USERS, combo));
+    combo |= if open {
+        state::EXPANDED
+    } else {
+        state::COLLAPSED
+    };
+    tree.put(
+        USERS,
+        role::COMBO_BOX,
+        FRAME,
+        drawn.users_shown,
+        on(USERS, combo),
+    );
     tree.set_name(USERS, scratch);
-    tree.put(USER_LIST, role::LIST, USERS, open, state::USABLE);
-    tree.set_name(USER_LIST, "Accounts");
+    tree.put(USER_LIST, role::LIST_BOX, USERS, open, state::USABLE);
+    tree.set_name(USER_LIST, "Users");
     let cursor = users.cursor();
     for at in 0..=MAX_USERS {
         let id = USER_ITEMS + at as NodeId;
-        let name = match listed.get(at) {
-            Some(user) => Some(user.title()),
-            None if at == listed.len() => Some(OTHER),
-            None => None,
+        scratch.clear();
+        let listed_here = match listed.get(at) {
+            // A look-alike shows its login under its name: said too.
+            Some(user) if !user.sub().is_empty() => {
+                let _ = write!(scratch, "{} ({})", user.title(), user.sub());
+                true
+            }
+            Some(user) => {
+                scratch.push_str(user.title());
+                true
+            }
+            None if at == listed.len() => {
+                scratch.push_str(OTHER);
+                true
+            }
+            None => false,
         };
         let mut states = FOCUSABLE | state::SELECTABLE;
         if at == cursor {
             states |= state::SELECTED;
         }
-        tree.put(id, role::LIST_ITEM, USER_LIST, name.is_some(), on(id, states));
-        tree.set_name(id, name.unwrap_or(""));
+        tree.put(id, role::LIST_ITEM, USER_LIST, listed_here, on(id, states));
+        tree.set_name(id, scratch);
     }
 
     // The field: named for what it asks, never for what is in it.
@@ -221,8 +261,20 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
         Field::Hidden(_) => (false, true),
     };
     let prompt = prompt_name(drawn.flow.prompt());
-    tree.put(FIELD_PLAIN, role::ENTRY, FRAME, plain, on(FIELD_PLAIN, field));
-    tree.put(FIELD_HIDDEN, role::PASSWORD_TEXT, FRAME, hidden, on(FIELD_HIDDEN, field));
+    tree.put(
+        FIELD_PLAIN,
+        role::ENTRY,
+        FRAME,
+        plain,
+        on(FIELD_PLAIN, field),
+    );
+    tree.put(
+        FIELD_HIDDEN,
+        role::PASSWORD_TEXT,
+        FRAME,
+        hidden,
+        on(FIELD_HIDDEN, field),
+    );
     let field_id = if plain { FIELD_PLAIN } else { FIELD_HIDDEN };
     tree.set_name(field_id, prompt);
     // A hint under the field is what the field is for.
@@ -232,27 +284,48 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
     };
     tree.set_description(field_id, hint);
 
-    tree.put(CAPS_LOCK, role::LABEL, FRAME, drawn.caps_lock, state::USABLE);
+    tree.put(
+        CAPS_LOCK,
+        role::LABEL,
+        FRAME,
+        drawn.caps_lock,
+        state::USABLE,
+    );
     tree.set_name(CAPS_LOCK, CAPS_LOCK_ON);
 
     let line = match drawn.row.kind() {
         Some(MessageKind::Hint) => "",
         _ => drawn.row.text().unwrap_or(""),
     };
-    tree.put(STATUS, role::STATUS_BAR, FRAME, !line.is_empty(), state::USABLE);
+    tree.put(
+        STATUS,
+        role::STATUS_BAR,
+        FRAME,
+        !line.is_empty(),
+        state::USABLE,
+    );
     tree.set_name(STATUS, line);
 
     // The session chip: a combo box naming the session.
     let open = sessions.is_open();
     let names = sessions.names();
     scratch.clear();
-    let _ = write!(scratch, "Session: {}", sessions.current_name().unwrap_or(""));
+    match sessions.current_name() {
+        Some(name) if !names.is_empty() => {
+            let _ = write!(scratch, "Session {name}");
+        }
+        _ => scratch.push_str("No sessions installed"),
+    }
     let mut combo = FOCUSABLE | state::EXPANDABLE | state::HAS_POPUP;
-    combo |= if open { state::EXPANDED } else { state::COLLAPSED };
+    combo |= if open {
+        state::EXPANDED
+    } else {
+        state::COLLAPSED
+    };
     let chip = power.chip_shown() && armed.is_none();
     tree.put(SESSIONS, role::COMBO_BOX, FRAME, chip, on(SESSIONS, combo));
     tree.set_name(SESSIONS, scratch);
-    tree.put(SESSION_MENU, role::MENU, SESSIONS, open, state::USABLE);
+    tree.put(SESSION_MENU, role::LIST_BOX, SESSIONS, open, state::USABLE);
     tree.set_name(SESSION_MENU, "Sessions");
     let cursor = sessions.cursor();
     for at in 0..MAX_SESSIONS {
@@ -262,7 +335,13 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
         if at == cursor {
             states |= state::SELECTED;
         }
-        tree.put(id, role::MENU_ITEM, SESSION_MENU, name.is_some(), on(id, states));
+        tree.put(
+            id,
+            role::LIST_ITEM,
+            SESSION_MENU,
+            name.is_some(),
+            on(id, states),
+        );
         tree.set_name(id, name.map_or("", String::as_str));
     }
 
@@ -274,14 +353,38 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
         if widget.allows(action) {
             states |= state::USABLE;
         }
-        tree.put(id, role::PUSH_BUTTON, FRAME, row && armed.is_none(), on(id, states));
+        tree.put(
+            id,
+            role::PUSH_BUTTON,
+            FRAME,
+            row && armed.is_none(),
+            on(id, states),
+        );
         tree.set_name(id, action.label());
     }
-    tree.put(CONFIRM, role::DIALOG, FRAME, row && armed.is_some(), state::MODAL | state::USABLE);
+    tree.put(
+        CONFIRM,
+        role::DIALOG,
+        FRAME,
+        row && armed.is_some(),
+        state::MODAL | state::USABLE,
+    );
     tree.set_name(CONFIRM, armed.map_or("", PowerAction::question));
-    tree.put(CONFIRM_CANCEL, role::PUSH_BUTTON, CONFIRM, true, on(CONFIRM_CANCEL, FOCUSABLE));
+    tree.put(
+        CONFIRM_CANCEL,
+        role::PUSH_BUTTON,
+        CONFIRM,
+        true,
+        on(CONFIRM_CANCEL, FOCUSABLE),
+    );
     tree.set_name(CONFIRM_CANCEL, "Cancel");
-    tree.put(CONFIRM_ACTION, role::PUSH_BUTTON, CONFIRM, true, on(CONFIRM_ACTION, FOCUSABLE));
+    tree.put(
+        CONFIRM_ACTION,
+        role::PUSH_BUTTON,
+        CONFIRM,
+        true,
+        on(CONFIRM_ACTION, FOCUSABLE),
+    );
     tree.set_name(CONFIRM_ACTION, armed.map_or("", PowerAction::label));
 }
 

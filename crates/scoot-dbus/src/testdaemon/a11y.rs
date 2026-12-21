@@ -78,7 +78,10 @@ impl Stack {
             if let Some(name) = self.embedded().into_iter().next() {
                 return name;
             }
-            assert!(Instant::now() < deadline, "nothing ever registered with the registry");
+            assert!(
+                Instant::now() < deadline,
+                "nothing ever registered with the registry"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -135,7 +138,14 @@ impl Client {
             body.str(&format!("type='signal',interface='{interface}'"));
             let body = body.take_body().unwrap_or_default();
             client
-                .call(conn::BUS_NAME, conn::BUS_PATH, conn::BUS_INTERFACE, "AddMatch", "s", &body)
+                .call(
+                    conn::BUS_NAME,
+                    conn::BUS_PATH,
+                    conn::BUS_INTERFACE,
+                    "AddMatch",
+                    "s",
+                    &body,
+                )
                 .expect("AddMatch");
         }
         client
@@ -161,12 +171,19 @@ impl Client {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             assert!(!self.conn.dead(), "the bus died during {member}");
-            assert!(Instant::now() < deadline, "{member} on {path} was never answered");
+            assert!(
+                Instant::now() < deadline,
+                "{member} on {path} was never answered"
+            );
             let (events, _) = self.conn.pump();
             let mut answer = None;
             for event in events {
                 match event {
-                    Event::Reply { token: t, signature, body } if t == token => {
+                    Event::Reply {
+                        token: t,
+                        signature,
+                        body,
+                    } if t == token => {
                         self.replies.extend_from_slice(&body);
                         answer = Some(Ok((signature, body)));
                     }
@@ -255,7 +272,10 @@ impl Client {
                 "never heard {what}; heard {:#?}",
                 self.heard
                     .iter()
-                    .map(|h| format!("{} {} {} {:?} on {}", h.member, h.detail, h.detail1, h.text, h.path))
+                    .map(|h| format!(
+                        "{} {} {} {:?} on {}",
+                        h.member, h.detail, h.detail1, h.text, h.path
+                    ))
                     .collect::<Vec<_>>()
             );
             self.listen(Duration::from_millis(20));
@@ -282,7 +302,14 @@ impl Client {
         body.str("org.a11y.atspi.Accessible");
         body.str(name);
         let body = body.take_body().unwrap_or_default();
-        self.call(dest, path, "org.freedesktop.DBus.Properties", "Get", "ss", &body)
+        self.call(
+            dest,
+            path,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            &body,
+        )
     }
 
     /// A string property of the `Accessible` interface.
@@ -322,7 +349,14 @@ impl Client {
     #[track_caller]
     pub fn children(&mut self, dest: &str, path: &str) -> Vec<String> {
         let (sig, body) = self
-            .call(dest, path, "org.a11y.atspi.Accessible", "GetChildren", "", &[])
+            .call(
+                dest,
+                path,
+                "org.a11y.atspi.Accessible",
+                "GetChildren",
+                "",
+                &[],
+            )
             .expect("GetChildren");
         assert_eq!(sig, "a(so)");
         let mut reader = Reader::le(&body);
