@@ -9,13 +9,17 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use scoot_dbus::proto::Reader;
-use scoot_dbus::testdaemon::Daemon;
+use scoot_dbus::conn::{self, Conn, Event};
+use scoot_dbus::proto::{self, Reader, Writer};
 use scoot_dbus::testdaemon::service::{Answer, Service};
+use scoot_dbus::testdaemon::{Daemon, until};
 
 const NAME: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const IFACE: &str = "org.freedesktop.login1.Manager";
+/// What [`FakeLogind::heard_all`] calls on the stand-in after a screen
+/// has gone: no screen calls it, and [`FakeLogind::calls`] leaves it out.
+const BARRIER: &str = "TestBarrier";
 
 /// How the stand-in answers one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +130,7 @@ impl FakeLogind {
         service
             .calls()
             .into_iter()
+            .filter(|call| call.member != BARRIER)
             .map(|call| {
                 let interactive = (call.signature == "b")
                     .then(|| {
@@ -165,4 +170,78 @@ impl FakeLogind {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+
+    /// Waits until no connection is left on the bus but the stand-in's
+    /// (every one the screen made, a redial's too, has ended), then until
+    /// the stand-in has answered a call made after that. The bus passes on
+    /// all that a connection sent before it handles its end, and the
+    /// stand-in records each call before it answers, in turn, so by then
+    /// [`Self::calls`] holds every call the screen made: an in-order
+    /// barrier, with no window. For a screen that has ended (or been
+    /// ended); one still running fails this after 20 s.
+    pub fn heard_all(&self) {
+        let mut conn = conn::connect(&self.path()).expect("the test reaches the bus");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut token = 1;
+        loop {
+            token += 1;
+            let owner = match bus(&mut conn, "GetNameOwner", "s", &string_body(NAME), token) {
+                Event::Reply { body, .. } => Reader::le(&body).str().map(str::to_owned).ok(),
+                _ => None,
+            };
+            token += 1;
+            let names = match bus(&mut conn, "ListNames", "", &[], token) {
+                Event::Reply {
+                    signature, body, ..
+                } => proto::read_names(&signature, &body).expect("ListNames' names"),
+                other => panic!("ListNames: {other:?}"),
+            };
+            let others: Vec<&String> = names
+                .iter()
+                .filter(|name| name.starts_with(':'))
+                .filter(|name| {
+                    Some(name.as_str()) != owner.as_deref() && name.as_str() != conn.unique()
+                })
+                .collect();
+            if others.is_empty() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "still on the bus: {others:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        token += 1;
+        conn.call(NAME, PATH, IFACE, BARRIER, "", &[], 0, token)
+            .expect("the barrier goes out");
+        until(&mut conn, |event| answers(event, token));
+    }
+}
+
+/// A call to the bus itself, and its answer.
+fn bus(conn: &mut Conn, member: &str, signature: &str, body: &[u8], token: u64) -> Event {
+    conn.call(
+        conn::BUS_NAME,
+        conn::BUS_PATH,
+        conn::BUS_INTERFACE,
+        member,
+        signature,
+        body,
+        0,
+        token,
+    )
+    .expect("the call goes out");
+    until(conn, |event| answers(event, token))
+}
+
+/// Whether `event` answers the call that carried `token`.
+fn answers(event: &Event, token: u64) -> bool {
+    matches!(
+        event,
+        Event::Reply { token: t, .. } | Event::CallError { token: t, .. } if *t == token
+    )
+}
+
+fn string_body(text: &str) -> Vec<u8> {
+    let mut body = Writer::new();
+    body.str(text);
+    body.take_body().expect("a small body")
 }

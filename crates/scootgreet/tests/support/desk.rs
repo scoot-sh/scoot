@@ -141,6 +141,12 @@ impl Greeter {
         self.child.id()
     }
 
+    /// Kills it and waits for it to be gone.
+    pub fn end(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
     /// What it wrote on stderr, less the line that says the test's system
     /// bus is not there (`no_system_bus`): that is the harness's doing.
     pub fn log(&self) -> String {
@@ -326,9 +332,12 @@ impl Desk {
     }
 
     /// Waits until the screen has stopped drawing, then [`NEGATIVE_WINDOW`]
-    /// more: what every check that something did *not* happen (logind never
-    /// called, greetd never sent anything) waits first, so a call made late
-    /// by mistake still lands before the check reads.
+    /// more: what a check that something did *not* happen (logind never
+    /// called, greetd never sent anything) waits first while the screen
+    /// goes on, so a call made late by mistake still lands before the check
+    /// reads. Once the screen has ended, or at the end of a test, a logind
+    /// check waits on the bus instead (`power::end_and_hear_all`,
+    /// `FakeLogind::heard_all`).
     pub fn quiet(&self) {
         self.idle();
         std::thread::sleep(NEGATIVE_WINDOW);
