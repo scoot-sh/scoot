@@ -111,17 +111,21 @@ impl Readers {
     }
 
     /// The stand-in, starting a child of its own (its pid in `kid`) and
-    /// exiting at SIGTERM without ending it, as a careless reader may.
-    fn with_a_child(&self) {
+    /// exiting at SIGTERM without ending it, as a careless reader may; or,
+    /// `deaf`, with both ignoring SIGTERM (the child inherits that), so
+    /// only the SIGKILL ends them.
+    fn with_a_child(&self, deaf: bool) {
         let script = self.installed.join("orca");
         let text = std::fs::read_to_string(&script).unwrap();
         let kid = self.out.join("kid");
         let with = text.replace(
             RUNS,
             &format!(
-                "sleep 600 >/dev/null 2>&1 &\necho $! > {kid}.part\nmv {kid}.part {kid}\n\
-                 trap 'exit 0' TERM\nwait",
-                kid = kid.display()
+                "{before}sleep 600 >/dev/null 2>&1 &\necho $! > {kid}.part\nmv {kid}.part {kid}\n\
+                 {after}wait",
+                kid = kid.display(),
+                before = if deaf { "trap '' TERM\n" } else { "" },
+                after = if deaf { "" } else { "trap 'exit 0' TERM\n" },
             ),
         );
         scoot_rt::test_support::write_executable(&script, with).unwrap();
@@ -577,7 +581,7 @@ fn stopping_the_reader_ends_the_processes_it_started_too() {
         return;
     };
     let readers = Readers::new(&session);
-    readers.with_a_child();
+    readers.with_a_child(false);
     let bus = no_bus(&session);
     let mut locker = Locker::start(&session, "kids", &readers.installed, &bus, None);
     key(&session, "super+alt+s");
@@ -587,6 +591,35 @@ fn stopping_the_reader_ends_the_processes_it_started_too() {
     key(&session, "super+alt+s");
     wait_gone(pid, "Super+Alt+S again stops it");
     wait_gone(kid, "the reader's own child ending with it");
+    unlock(&session, &mut locker);
+}
+
+#[test]
+fn the_kill_after_two_seconds_ends_the_processes_the_reader_started_too() {
+    let Some(session) = session("sr-key-deaf") else {
+        return;
+    };
+    let readers = Readers::new(&session);
+    readers.with_a_child(true);
+    let bus = no_bus(&session);
+    let mut locker = Locker::start(&session, "deaf", &readers.installed, &bus, None);
+    key(&session, "super+alt+s");
+    let pid = readers.wait_said(1)[0].0;
+    let kid = readers.wait_kid();
+    key(&session, "super+alt+s");
+    let stopped = Instant::now();
+    locker.wait_log("asked to stop; killing it");
+    wait_gone(pid, "the reader killed");
+    // Killed with it: well before the wait's own limit runs out.
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while alive(kid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!alive(kid), "the reader's child outlived the kill");
+    assert!(
+        stopped.elapsed() >= Duration::from_millis(1900),
+        "ended before the kill: SIGTERM is ignored"
+    );
     unlock(&session, &mut locker);
 }
 
