@@ -2,7 +2,8 @@
 # (nix/scootgreet-vm-test.nix and nix/scootlock-vm-test.nix): Python on
 # libatspi through GObject introspection, as Orca reads it. `walk APP`
 # prints the tree of the application named APP as JSON (`null` while it
-# is not registered); `listen FILE` writes each focus, announcement and
+# is not registered); `count APP` prints how many times the desktop
+# lists it; `listen FILE` writes each focus, announcement and
 # window event as a JSON line.
 { pkgs }:
 
@@ -29,13 +30,19 @@ let
         }
 
 
-    def app(name):
+    def apps(name):
         desktop = Atspi.get_desktop(0)
+        found = []
         for i in range(desktop.get_child_count()):
             child = desktop.get_child_at_index(i)
             if child is not None and child.get_name() == name:
-                return child
-        return None
+                found.append(child)
+        return found
+
+
+    def app(name):
+        found = apps(name)
+        return found[0] if found else None
 
 
     def walk(acc, depth, out):
@@ -70,7 +77,10 @@ let
         Atspi.event_main()
 
 
-    if sys.argv[1] == "walk":
+    if sys.argv[1] == "count":
+        # How many times the desktop lists the app: once.
+        print(len(apps(sys.argv[2])))
+    elif sys.argv[1] == "walk":
         found = app(sys.argv[2])
         if found is None:
             print("null")

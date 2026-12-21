@@ -102,7 +102,7 @@ pub struct Input {
     group: u32,
     caps: bool,
     num: bool,
-    locale: OsString,
+    compose: ComposeFrom,
     /// The program, before its warnings.
     app: &'static str,
 }
@@ -128,8 +128,30 @@ pub fn session_locale() -> OsString {
         .unwrap_or_else(|| OsString::from("C"))
 }
 
+/// Where the Compose table comes from after each keymap.
+enum ComposeFrom {
+    /// The session locale's, as libxkbcommon finds it: `$XCOMPOSEFILE`,
+    /// the user's own XCompose files, then the system's for the locale.
+    Locale(OsString),
+    /// A fixed table and nothing else, so a developer's XCompose cannot
+    /// change what a test types.
+    #[cfg(test)]
+    Buffer(&'static str),
+}
+
 impl Input {
     pub fn new(app: &'static str, locale: OsString) -> Self {
+        Self::with_compose(app, ComposeFrom::Locale(locale))
+    }
+
+    /// An input whose Compose table is compiled from `buffer` alone,
+    /// never from the host's or the user's files.
+    #[cfg(test)]
+    fn with_compose_buffer(app: &'static str, buffer: &'static str) -> Self {
+        Self::with_compose(app, ComposeFrom::Buffer(buffer))
+    }
+
+    fn with_compose(app: &'static str, compose: ComposeFrom) -> Self {
         Self {
             seat: KeyboardSeat::new(),
             text: [0; MIN_TEXT_BYTES],
@@ -143,7 +165,7 @@ impl Input {
             group: 0,
             caps: false,
             num: false,
-            locale,
+            compose,
             app,
         }
     }
@@ -239,7 +261,11 @@ impl Input {
                         self.app
                     ));
                 }
-                self.seat.set_compose_locale(&self.locale);
+                match &self.compose {
+                    ComposeFrom::Locale(locale) => self.seat.set_compose_locale(locale),
+                    #[cfg(test)]
+                    ComposeFrom::Buffer(buffer) => self.seat.set_compose_buffer(buffer),
+                }
                 self.refresh_indicators();
                 // The layout list may have changed with the keymap.
                 KeyAction::Indicators

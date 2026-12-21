@@ -120,9 +120,10 @@ HAND_PROBES = (
     ("addons/looks/evergreen/credits.json", "docs_site"),
 )
 
-# The scootgreet job's unsafe-gate mutation tests run when the classify step
-# sets UNSAFE_GATE_VARIABLE, and a pull request or queue group that sets it
-# false skips them. They build copies of their inputs and read nothing
+# The unsafe gate's mutation tests run in UNSAFE_GATE_JOB, beside the
+# scootgreet job, when that job runs and the classify step sets
+# UNSAFE_GATE_VARIABLE; a pull request or queue group that sets it false
+# skips them. They build copies of their inputs and read nothing
 # else: the gate and the test file, scootgreet and the crates the test
 # file's BUILDS_ON names, and the root manifest and lock, in the dev shell's
 # toolchain (LINT_INPUTS) and ci.yml's environment. Each of those files must
@@ -137,15 +138,12 @@ UNSAFE_GATE_OUTPUT = "unsafe-gate-tests"
 UNSAFE_GATE_CRATE = "scootgreet"
 UNSAFE_GATE_SCRIPT = "scripts/check-scootgreet-unsafe"
 UNSAFE_GATE_TESTS = "scripts/test_check_scootgreet_unsafe.py"
-# The step that runs the tests reads the output this way: only an explicit
-# `false` skips them, so an empty output from a failed changes job runs them.
-UNSAFE_GATE_STEP = (
-    "env:",
-    "UNSAFE_GATE_TESTS: ${{ needs.changes.outputs." + UNSAFE_GATE_OUTPUT + " }}",
-    "run: |",
-    "if [ \"$UNSAFE_GATE_TESTS\" != false ]; then",
-    "python3 " + UNSAFE_GATE_TESTS,
-)
+# The only job that runs the tests, and its if: the scootgreet job's
+# condition and the output, each skipping only on an explicit `false`, so an
+# empty output from a failed changes job runs them.
+UNSAFE_GATE_JOB = "scootgreet-unsafe-gate"
+UNSAFE_GATE_IF = ("${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' && "
+                  "needs.changes.outputs." + UNSAFE_GATE_OUTPUT + " != 'false' }}")
 
 # Cargo commands that name no crate, each with why that is safe.
 UNATTRIBUTED = (
@@ -1019,9 +1017,9 @@ def _unsafe_gate_errors(root, ci_yml, all_jobs, outputs, dir_to_pkg, graph, dev,
         errors.append(f"unsafe gate: the changes job does not export {UNSAFE_GATE_OUTPUT} "
                       f"from the classify variable {UNSAFE_GATE_VARIABLE}")
     for name in runners:
-        if not has_lines(all_jobs[name], UNSAFE_GATE_STEP):
-            errors.append(f"unsafe gate: job {name} runs {UNSAFE_GATE_TESTS} other than under "
-                          "the pinned step lines: " + " / ".join(UNSAFE_GATE_STEP))
+        if name != UNSAFE_GATE_JOB or job_if(all_jobs[name]) != UNSAFE_GATE_IF:
+            errors.append(f"unsafe gate: job {name} runs {UNSAFE_GATE_TESTS} other than in job "
+                          f"{UNSAFE_GATE_JOB} under if: {UNSAFE_GATE_IF}")
     names = builds_on(root) if names is None else names
     if not names:
         return errors + [f"unsafe gate: {UNSAFE_GATE_TESTS} has no BUILDS_ON tuple to read"]

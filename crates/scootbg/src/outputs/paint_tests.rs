@@ -425,3 +425,37 @@ fn a_late_surface_changes_nothing_for_a_clear() {
     assert!(output.unanswered(output.creation()));
     assert_eq!(output.progress(None, Scale::Integer(1)), Progress::Done);
 }
+
+#[test]
+fn a_transition_frame_on_screen_is_drawn_over_even_with_what_was_drawn() {
+    let mut outputs = Outputs::<()>::default();
+    let id = pending(&mut outputs);
+    let red = Some(color("#c03020"));
+    let output = &mut outputs.get_mut(id).unwrap().output;
+    let _ = output.configure(3, 1600, 1000);
+    let target = drawn("#c03020", 1600, 1000, 1);
+    output.drew(target.clone());
+    assert_eq!(output.plan(red.as_ref(), Scale::Integer(1)), Plan::Nothing);
+    output.showed_frame();
+    assert_eq!(
+        output.plan(red.as_ref(), Scale::Integer(1)),
+        Plan::Show(target.clone()),
+        "a frame is up, not red"
+    );
+    assert_eq!(
+        output.progress(red.as_ref(), Scale::Integer(1)),
+        Progress::Waiting
+    );
+    assert_eq!(
+        output.shows(),
+        Some(&color("#c03020")),
+        "query still reports the last draw"
+    );
+    assert_eq!(output.plan(None, Scale::Integer(1)), Plan::Clear);
+    output.drew(target);
+    assert_eq!(output.plan(red.as_ref(), Scale::Integer(1)), Plan::Nothing);
+    assert_eq!(
+        output.progress(red.as_ref(), Scale::Integer(1)),
+        Progress::Done
+    );
+}

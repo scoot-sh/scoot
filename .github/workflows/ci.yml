@@ -595,7 +595,7 @@ jobs:
                   nix_flake=true ;;
                 # The shipped-looks agreement check reads these at flake
                 # evaluation (nix/looks-examples-check.nix, via
-                # `nix flake check` in the scoot-gated nix-check job), so
+                # `nix flake check` in the nix-check job), so
                 # an edit that breaks the agreement must run it. The design
                 # lab builds its presets' desktops from these three files
                 # (lab/src/tokens/presets.ts), so they run lab too.
@@ -605,7 +605,8 @@ jobs:
                   greeter_vm=true
                   scoot=true
                   lab=true
-                  docs_site=true ;;
+                  docs_site=true
+                  nix_flake=true ;;
                 # The lab's presets also read the launcher and notifier
                 # desktop files (and its bundle at /lab/ carries them);
                 # nothing else evaluates them.
@@ -628,13 +629,15 @@ jobs:
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true
-                  scootlock=true ;;
+                  scootlock=true
+                  nix_flake=true ;;
                 # The example target packs scootctl's tests read and render
                 # (look/apply/tests.rs, look/target_add/tests.rs: the linux
                 # job). Before `*.md | docs/*`.
                 docs/examples/look-targets/*)
                   greeter_vm=true
-                  scoot=true ;;
+                  scoot=true
+                  nix_flake=true ;;
                 # What only the flake check reads: flake.nix's `checks`
                 # (nix/tests.nix, the other module and package checks and
                 # the look packs they read) and the home-manager and NixOS
@@ -683,7 +686,8 @@ jobs:
                 # `nix flake check` evaluates.
                 scripts/promo-packages)
                   promo=true
-                  scoot=true ;;
+                  scoot=true
+                  nix_flake=true ;;
                 # The ring sweeps scoot-look's app_color tests and the
                 # design lab's tests read, and the from-image cases
                 # scoot-look's tests/from_image.rs and the lab's twin read:
@@ -862,7 +866,20 @@ jobs:
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true
-                  scootlock=true ;;
+                  scootlock=true
+                  nix_flake=true ;;
+                # Their manifests: the same, and nix-check, whose crane builds
+                # read every manifest in the packages' source (the dummy
+                # workspace of the shared dependency build, and cargo's
+                # workspace load). No flake check builds the compositor or
+                # scootctl, so their other files leave nix-check off.
+                crates/scoot/Cargo.toml | crates/scootctl/Cargo.toml)
+                  scoot=true
+                  scootlaunch=true
+                  scootnotify=true
+                  scootgreet=true
+                  scootlock=true
+                  nix_flake=true ;;
                 crates/scoot/* | crates/scootctl/*)
                   scoot=true
                   scootlaunch=true
@@ -936,7 +953,8 @@ jobs:
                 # manifest, which the `nix-check` job's `nix flake check` reads.
                 crates/scootbg/Cargo.toml)
                   scoot=true
-                  scootbg=true ;;
+                  scootbg=true
+                  nix_flake=true ;;
                 # `sample-image` (its downsample and its argument parsing)
                 # feeds `scoot look new --from-image`: scootctl's
                 # real-scootbg test (the scoot job, which builds scootbg)
@@ -1255,7 +1273,7 @@ jobs:
                 # role". nix/looks-shipped-check.nix also reads these
                 # files and compares them to the Nix look registry; the
                 # `nix-check` job's `nix flake check` evaluates it, so a looks/
-                # change runs that job too (scoot=true) as well as the
+                # change runs that job too (scootbar=true) as well as the
                 # look job. scootbg's retention test decodes afterglow's
                 # wallpaper (crates/scootbg/tests/retention.rs).
                 # scootlaunch's look tests and scootui's bake tests (run in
@@ -1270,12 +1288,13 @@ jobs:
                 # leaves check read them (lab), the docs site's /lab/
                 # bundle carries their look.toml (docs_site), and the
                 # overlay's add-on package and its module pins are in
-                # `nix flake check` (nix/tests.nix, scoot=true).
+                # `nix flake check` (nix/tests.nix, nix_flake).
                 addons/*)
                   scoot=true
                   look=true
                   lab=true
-                  docs_site=true ;;
+                  docs_site=true
+                  nix_flake=true ;;
                 # A shipped wallpaper (a credited photo, its crops and
                 # credits): all of the above, and the docs site, whose /lab/
                 # bundle carries the wallpapers. Not the GL determinism job:
@@ -1531,10 +1550,28 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # Bounded, so a stalled mirror cannot hold the gate: in merge-queue
+      # run 50759485640 a bare `apt-get` here sat for the job's whole 10
+      # minutes and ci-ok failed. apt retries each download and gives up
+      # on a silent server after 30 s; each attempt is cut at 2 minutes and
+      # tried up to three times (it takes 13-29 s when the mirror answers),
+      # finishing a cut-off install first.
       - name: Install ffmpeg for the stitch tests
+        timeout-minutes: 8
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          apt=(timeout -k 10 120 apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if [ "$attempt" -gt 1 ]; then
+              echo "::warning title=apt::attempt $((attempt - 1)) to install ffmpeg failed or timed out; retrying"
+              sleep 5
+              sudo timeout 120 dpkg --configure -a || true
+            fi
+            if sudo "${apt[@]}" update && sudo "${apt[@]}" install -y --no-install-recommends ffmpeg; then
+              exit 0
+            fi
+          done
+          echo "::error title=apt::could not install ffmpeg in three attempts"
+          exit 1
       - name: The promo scripts' tests and shellcheck
         env:
           PROMO_TESTS_NEED_FFMPEG: "1"
@@ -1653,7 +1690,7 @@ jobs:
   # to run `nix fmt`, `nix flake check` and `nix flake show --all-systems`
   # serially before its Smithay build (5-9 min measured, the second-longest
   # step in that job). This job runs them once, in parallel with the cargo
-  # jobs, on the same `scoot` gate. It checks the Linux systems only: a
+  # jobs. It checks the Linux systems only: a
   # Linux `nix flake check` omits the Darwin ones, and no CI job runs on
   # a Mac (scoot is a Linux compositor).
   #
@@ -1667,13 +1704,21 @@ jobs:
   # run 50534621328) beside this job.
   #
   # And on `nix-flake`, for what only the flake reads: a Cargo.lock
-  # change (crane vendors every locked package), and the module checks and
+  # change (crane vendors every locked package), every crate manifest
+  # (crane's builds read them all), the files the flake's Nix reads (the
+  # cursor shapes, docs/examples, addons/), and the module checks and
   # modules only `nix flake check` and `nix flake show` evaluate.
+  #
+  # Not on `scoot`: no flake check builds the compositor or scootctl
+  # (each check's closure: scripts/check-ci-filters.py reads the checks
+  # from flake.nix and probes every file of the crates they build), so a
+  # compositor change that touches none of the above skips this job, and
+  # nix-build.yml builds the `scoot` package for releases.
   nix-check:
     name: Nix (flake check)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.nix-flake != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.nix-flake != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1745,6 +1790,16 @@ jobs:
           name: scootgreet-vm-screenshots
           path: result-scootgreet-vm/*.png
           include-hidden-files: true
+          if-no-files-found: error
+
+      # Orca's whole debug log from the reader VM: what it was told and
+      # what it said.
+      - name: Keep Orca's log
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scootgreet-vm-orca-log
+          path: result-scootgreet-vm/orca-debug.log
           if-no-files-found: error
 
   # scootlock on NixOS with the session's own screen reader: boots
@@ -1867,22 +1922,15 @@ jobs:
       # same reason: their dependencies are built here anyway. Then each
       # feature set of scoot-ipc, which the workspace build lints only with
       # `core` on. scoot's own sets are split over two jobs, since each one
-      # rebuilds Smithay (about a minute): the defaults here, none and
-      # `gpu-scanout` alone in linux-minimal, `xwayland` alone in the next
-      # step. scripts/test_clippy_features.py fails when a set of
-      # scoot's has no clippy run in this file.
+      # rebuilds Smithay (about a minute): the defaults here; none,
+      # `gpu-scanout` alone and `xwayland` alone in linux-minimal, which
+      # finishes minutes before this job. scripts/test_clippy_features.py
+      # fails when a set of scoot's has no clippy run in this file.
       - name: cargo clippy
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           scripts/clippy-features scoot-ipc
-
-      # `xwayland` without the other defaults: Smithay under its own
-      # unification, about a minute and a half.
-      - name: cargo clippy (xwayland alone)
-        shell: nix develop --command bash -euo pipefail {0}
-        run: |
-          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
 
       # ------------------------------------------------------------------
       # The GPU-free build is a HARD REQUIREMENT, not a preference: scoot has
@@ -2328,6 +2376,9 @@ jobs:
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
           cargo clippy -p scoot --all-targets --no-default-features -- -D warnings
           cargo clippy -p scoot --all-targets --no-default-features --features gpu-scanout -- -D warnings
+          # `xwayland` without the other defaults: Smithay under its own
+          # unification. Here rather than in linux, the longer job.
+          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
           # No bar in this job: the look-golden scenes skip without one, as
           # documented (`look_golden_screenshots.rs`). A stale cache-restored
           # `target/debug/scootbar` would run them instead of skipping --
@@ -2691,14 +2742,18 @@ jobs:
 
       # The tests find `scoot` beside `scootbg` in target/debug, built by the
       # step above from this same tree, and sway where the step above said.
+      # Every integration test file (`--test '*'`), not a list: a list left
+      # eleven files that need a compositor (rotation, stop, variants and
+      # more) skipping in the `scootbg` job, where no `scoot` is built, and
+      # never run here. The few that need no compositor run here too.
       - name: Integration tests, compositors required
         shell: nix develop --command bash -euo pipefail {0}
         env:
           SCOOTBG_REQUIRE_SCOOT: "1"
           SCOOTBG_REQUIRE_SWAY: "1"
         run: |
-          cargo nextest run -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed --no-fail-fast
-          scripts/ci-cargo-test -p scootbg --test daemon --test outputs --test hotplug --test color --test image --test scale --test share --test restore --test config --test scoot_config --test draw_failed
+          cargo nextest run -p scootbg --test '*' --no-fail-fast
+          scripts/ci-cargo-test -p scootbg --test '*'
 
   # scoot-look, the look format (crates/scoot-look): parse, validate and
   # render `look.toml` with no Wayland, no fontconfig, no image decoder and
@@ -3309,9 +3364,30 @@ jobs:
             linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
             linux-lt-cargo-
 
-      - name: Build scoot and scootbar
+      # scootui at opt-level 2 for this job alone (Cargo.toml builds it at
+      # 0): the bar's frames and screenshots are most of what these tests
+      # wait on. On PR run 50713478790, with it and the PNG stack at 2, the
+      # three integration steps took 145 s rather than 251 s. The other
+      # jobs rebuild scootui more often than its speed pays back. The
+      # opt-level only: debug-assertions and overflow-checks stay on.
+      # To build as this job does: `--config 'profile.dev.package.scootui.opt-level=2'`.
+      - name: Build scootui at opt-level 2 here
+        run: |
+          # The repo has no .cargo/config.toml; one appearing must not be
+          # overwritten without a look.
+          test ! -e .cargo/config.toml
+          mkdir -p .cargo
+          printf '[profile.dev.package.scootui]\nopt-level = 2\n' > .cargo/config.toml
+      - name: Build scoot and scootbar, and check scootui's opt-level took
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo build -p scoot -p scootbar
+        run: |
+          cargo build -p scoot -p scootbar --message-format json-render-diagnostics > "$RUNNER_TEMP/artifacts.json"
+          # cargo reports each unit's profile, fresh or built.
+          scootui=$(grep '"name":"scootui"' "$RUNNER_TEMP/artifacts.json" || true)
+          grep -q '"opt_level":"2"' <<<"$scootui" || {
+            echo "::error title=scootui opt-level::.cargo/config.toml did not build scootui at opt-level 2"
+            exit 1
+          }
 
       # `dbus-daemon` too, for the tray menu in `popup_teardown`: required
       # below, so a missing one fails instead of skipping (`^out`: see the
@@ -3324,6 +3400,24 @@ jobs:
           test -x "$dbus/bin/dbus-daemon"
           echo "$dbus/bin" >>"$GITHUB_PATH"
 
+      # The network-retry test in `style_reload` runs the bar in its own
+      # user and network namespace (`unshare -Urn`, then `ip` inside it).
+      # Ubuntu 24.04's AppArmor refuses unprivileged user namespaces by
+      # default; this runner is a throwaway VM, so allow them here and
+      # check both tools work. With `SCOOTBAR_REQUIRE_SCOOT` the test fails
+      # rather than skips if they do not.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare -Urn true
+          ip -V
+
+      # Every integration test file (`--test '*'`), not a list: a list left
+      # twelve files that need a compositor (agent, exec, pointer, hermetic
+      # and more) skipping in `scootbar-test`, where no `scoot` is built,
+      # and never run here. The few that need no compositor run here too.
       - name: Integration tests, compositors required
         shell: nix develop --command bash -euo pipefail {0}
         env:
@@ -3331,8 +3425,8 @@ jobs:
           SCOOTBAR_REQUIRE_SWAY: "1"
           SCOOTBAR_REQUIRE_DBUS_DAEMON: "1"
         run: |
-          cargo nextest run -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test popup_teardown --test tooltip --test visibility --test workspaces --test look_picker --no-fail-fast
-          scripts/ci-cargo-test -p scootbar --test bar --test hotplug --test compositor_gone --test clock --test icons --test popup --test popup_teardown --test tooltip --test visibility --test workspaces --test look_picker
+          cargo nextest run -p scootbar --test '*' --no-fail-fast
+          scripts/ci-cargo-test -p scootbar --test '*'
           # The PNG icon's end-to-end test is compiled only with its
           # feature, which the default build leaves out.
           cargo nextest run -p scootbar --features icon-image --test icons --no-fail-fast
@@ -3356,19 +3450,22 @@ jobs:
           cargo nextest run -p scootbar --no-default-features --features workspaces $TESTS --no-fail-fast
           scripts/ci-cargo-test -p scootbar --no-default-features --features workspaces $TESTS
 
-      # The on-demand surfaces' own tests: the layer lifecycle over a
-      # thousand create/destroy cycles and the full-screen toplevel, each
-      # against headless scoot and sway, with fds, RSS and the memfd names
-      # flat. `scoot` itself is not rebuilt here either: it sits beside
-      # the test binary from the build above.
-      - name: Integration tests, on-demand surfaces
+      # scootui's own integration tests, every file: the on-demand
+      # surfaces' (the layer lifecycle over a thousand create/destroy cycles
+      # and the full-screen toplevel, each against headless scoot and sway,
+      # with fds, RSS and the memfd names flat) and the seat keyboard's
+      # (layouts typed through a real scoot, and key repeat), which before
+      # ran only in `scootbar-test`, where no `scoot` is built. `scoot`
+      # itself is not rebuilt here either: it sits beside the test binary
+      # from the build above.
+      - name: Integration tests, scootui
         shell: nix develop --command bash -euo pipefail {0}
         env:
           SCOOTBAR_REQUIRE_SCOOT: "1"
           SCOOTBAR_REQUIRE_SWAY: "1"
         run: |
-          cargo nextest run -p scootui --features surfaces,test-support --test surfaces --no-fail-fast
-          scripts/ci-cargo-test -p scootui --features surfaces,test-support --test surfaces
+          cargo nextest run -p scootui --features surfaces,keyboard,test-support --test '*' --no-fail-fast
+          scripts/ci-cargo-test -p scootui --features surfaces,keyboard,test-support --test '*'
 
   # scootlaunch's desktop entry index (crates/scootlaunch/): the parser,
   # the Exec expander, ids and precedence, locale order, show/hide, the
@@ -3587,31 +3684,13 @@ jobs:
       # `--force-warn unsafe_code`, in target/unsafe-gate), whatever
       # `allow` sits over a new one, and by a scan of the source for what
       # that build leaves out (release- or aarch64-only code), and it
-      # refuses a build script, whose run-time output neither count sees;
-      # its mutation tests, which build each mutant, run first. A second `unsafe` is a
-      # reviewed change to the script, never a quiet addition.
-      #
-      # The gate runs on every run. Its mutation tests (3-5 min: each mutant
-      # is a build) test the gate, not scootgreet, and build only copies of
-      # their inputs: the gate and the tests, scootgreet and the crates the
-      # tests' BUILDS_ON names, the root manifest and lock, in the dev
-      # shell's toolchain and this file's environment. So they run when the
-      # classify step sets unsafe-gate-tests, which every arm for one of
-      # those files does (scripts/check-ci-filters.py fails on one that does
-      # not): on a pull request or a queue group that changes one, and on
-      # every event that classifies no diff (main, nightly, dispatch). Only
-      # an explicit `false` skips them, so a failed changes job runs them.
+      # refuses a build script, whose run-time output neither count sees.
+      # A second `unsafe` is a reviewed change to the script, never a quiet
+      # addition. The gate runs on every run; its mutation tests run in the
+      # `scootgreet-unsafe-gate` job beside this one.
       - name: One unsafe function, in src/fd.rs
         shell: nix develop --command bash -euo pipefail {0}
-        env:
-          UNSAFE_GATE_TESTS: ${{ needs.changes.outputs.unsafe-gate-tests }}
-        run: |
-          if [ "$UNSAFE_GATE_TESTS" != false ]; then
-            python3 scripts/test_check_scootgreet_unsafe.py
-          else
-            echo "skipped: the gate's mutation tests (this change touches none of their inputs; they run on main and nightly)"
-          fi
-          scripts/check-scootgreet-unsafe
+        run: scripts/check-scootgreet-unsafe
 
       # Both runners, for the reason the Linux job gives. The login screen's
       # tests run on a headless scoot (built here), a sway that plugs and
@@ -3711,6 +3790,82 @@ jobs:
           run frame -runs=2000000 -max_len=70000
           run answer -runs=1000000 -max_len=2048
           run passwd -runs=1000000 -max_len=16384
+
+      - name: Save the cargo cache
+        # Same condition as the Linux job's save; see the comment there.
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # The unsafe gate's mutation tests (3-5 min: each mutant is a build), in a
+  # job of their own so they run beside the scootgreet job instead of
+  # inside it. They test the gate, not scootgreet, and build only copies of
+  # their inputs: the gate and the tests, scootgreet and the crates the
+  # tests' BUILDS_ON names, the root manifest and lock, in the dev shell's
+  # toolchain and this file's environment. So they run when the scootgreet
+  # job runs and the classify step sets unsafe-gate-tests, which every arm
+  # for one of those files does (scripts/check-ci-filters.py fails on one
+  # that does not, and on any other `if` here): on a pull request or a
+  # queue group that changes one, and on every event that classifies no
+  # diff (main, nightly, dispatch). Only an explicit `false` skips them, so
+  # a failed changes job runs them. The mutants build in
+  # target/unsafe-gate-mutants, kept in a cache of this job's own.
+  scootgreet-unsafe-gate:
+    name: scootgreet unsafe gate (mutation tests)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' && needs.changes.outputs.unsafe-gate-tests != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Its own line, saved on main like the scootgreet job's. Until main
+      # has saved one, it starts from the scootgreet job's, which held the
+      # mutants' builds while the tests ran there. The same paths as that
+      # cache, so its entries match.
+      - name: Restore the cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: scootgreet-unsafe-gate-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            scootgreet-unsafe-gate-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootgreet-unsafe-gate-lt-cargo-
+            scootgreet-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
+            scootgreet-lt-cargo-
+
+      # The mutants build offline (each is a copy of the workspace's crates
+      # with the root lock), so the lock's crates are fetched first: in the
+      # scootgreet job its clippy step did that.
+      - name: The unsafe gate's mutation tests
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          python3 scripts/test_check_scootgreet_unsafe.py
+
+      # Only the mutants' builds are this job's: anything else in target/
+      # came from the scootgreet job's cache, and would ride along forever.
+      - name: Prune the cargo cache before saving
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        run: |
+          find target -mindepth 1 -maxdepth 1 ! -name unsafe-gate-mutants -exec rm -rf {} +
+          du -sh target ~/.cargo/registry ~/.cargo/git 2>/dev/null || true
 
       - name: Save the cargo cache
         # Same condition as the Linux job's save; see the comment there.
@@ -4129,6 +4284,7 @@ jobs:
       - scootlaunch
       - scootnotify
       - scootgreet
+      - scootgreet-unsafe-gate
       - scootlock
       - portal
     runs-on: ubuntu-latest

@@ -262,8 +262,37 @@ fn compose_cancelled_sequence_types_the_current_key() {
     assert_eq!(&buf[..len], b"q");
 }
 
+/// Set in the child [`compose_unavailable_is_a_loud_refusal_and_garbage_degrades`]
+/// runs itself in: a scratch home and config dir with no XCompose, and no
+/// `$XCOMPOSEFILE`. libxkbcommon reads those before the locale's table,
+/// so with any of them present an unknown locale still builds a table.
+const NO_USER_COMPOSE_CHILD: &str = "SCOOTUI_KEYBOARD_NO_USER_COMPOSE_CHILD";
+
 #[test]
 fn compose_unavailable_is_a_loud_refusal_and_garbage_degrades() {
+    if std::env::var_os(NO_USER_COMPOSE_CHILD).is_none() {
+        let scratch = tempfile::tempdir().expect("a scratch dir");
+        let name = concat!(
+            module_path!(),
+            "::compose_unavailable_is_a_loud_refusal_and_garbage_degrades"
+        );
+        let name = name.split_once("::").map_or(name, |(_, rest)| rest);
+        let out = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env(NO_USER_COMPOSE_CHILD, "1")
+            .env("HOME", scratch.path())
+            .env("XDG_CONFIG_HOME", scratch.path())
+            .env_remove("XCOMPOSEFILE")
+            .output()
+            .expect("runs the child");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "the child failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
     let keymap = us();
     assert!(
         super::state::compose_table_from_locale(&keymap, OsStr::new("xx_NO_SUCH_LOCALE_xx"))

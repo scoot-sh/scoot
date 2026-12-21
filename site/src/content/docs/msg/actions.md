@@ -21,8 +21,10 @@ move-floating ID X Y | resize-floating ID WIDTH HEIGHT
 Every action except `lock` is refused while the session is locked. An action naming
 an unknown id, or an index out of range, does nothing and answers `ok`.
 A `focus-window-id` that misses also leaves the keyboard where it was
-(see [the focus rules](./index.md#rules-an-agent-needs)). Indexes are
-0-based throughout.
+(see [the focus rules](./index.md#rules-an-agent-needs)). One that names a
+window covered by its own fullscreen or maximized dialog focuses that
+dialog instead ([covering dialogs](../scoot/protocols.md#floating-windows)).
+Indexes are 0-based throughout.
 
 **Workspaces.** `focus-workspace-index N` and
 `move-window-to-workspace-index N` take a workspace index on the focused
@@ -62,7 +64,11 @@ window in and out of fullscreen (`Super+f`). `toggle-maximize` flips it
 in and out of maximized (`Super+m`): it fills the output's usable area
 with the bar visible, instead of the whole output. `set-fullscreen ID
 on|off` and `set-maximized ID on|off` set one window's state by id,
-idempotently, without moving focus; a window whose column is not
+idempotently, without moving focus, except when the change makes a
+dialog cover its focused parent: making the dialog fullscreen, or
+maximized while the parent is not fullscreen, and taking a fullscreen
+parent out of fullscreen under its maximized dialog all move focus to the
+dialog ([covering dialogs](../scoot/protocols.md#floating-windows)). A window whose column is not
 focused takes the state but covers the screen only once its column is
 focused, and a window stacked under another in its column is left
 alone. Fullscreen wins while both hold: leaving fullscreen returns to
@@ -73,11 +79,15 @@ maximized (see [Keybindings](../scoot/keybindings.md)). On the wire:
 **Floating.** `toggle-floating` floats the focused window above its
 workspace's strip, or puts it back as a column right of the strip's
 focused one (`Super+Shift+Space`). `set-floating ID on|off` does the
-same to one window by id, idempotently, without moving focus.
+same to one window by id, idempotently, without moving focus, except that
+floating a focused fullscreen window ends its fullscreen, so a maximized
+dialog of it then covers it and takes the focus
+([covering dialogs](../scoot/protocols.md#floating-windows)).
 `toggle-floating-focus` moves focus between the focused workspace's
 floating windows and its strip (`Super+Space`). With a floating window
 focused, `focus-column` returns to the strip, `focus-window` cycles the
-floating windows, and `move-column`, `move-window`, `consume-or-expel`,
+floating windows (from a dialog covering the strip's focused window, both
+step past it instead: [covering dialogs](../scoot/protocols.md#floating-windows)), and `move-column`, `move-window`, `consume-or-expel`,
 `cycle-column-width` and `set-column-width` do nothing (see
 [Windows](../scoot/windows.md)).
 

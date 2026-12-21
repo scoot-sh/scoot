@@ -23,6 +23,21 @@ impl World {
     /// apply exactly when a frame changed something, never per commit
     /// unconditionally (commits arrive at frame rate).
     pub fn handle_event(&mut self, event: Event) -> bool {
+        // Frames and usable-area reports arrive at frame rate and move no
+        // focus and no fullscreen or maximized state: they skip the settle.
+        let settles = !matches!(
+            event,
+            Event::FrameObserved { .. } | Event::OutputUsableAreaChanged { .. }
+        );
+        let changed = self.apply_event(event);
+        if settles {
+            self.settle_dialog_focus();
+        }
+        changed
+    }
+
+    /// [`World::handle_event`] before focus settles on a covering dialog.
+    fn apply_event(&mut self, event: Event) -> bool {
         match event {
             Event::OutputAdded { id, area } | Event::OutputChanged { id, area } => {
                 self.upsert_output(id, area);

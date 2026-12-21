@@ -222,8 +222,8 @@ CASES = {
 NOT_RUN = {
     # the greeter's VMs run stand-ins for the compositor and its programs,
     # so no compositor or bar path boots them
-    "crates/scoot/src/compositor/mod.rs": {"greeter_vm"},
-    "crates/scootctl/src/main.rs": {"greeter_vm"},
+    "crates/scoot/src/compositor/mod.rs": {"greeter_vm", "nix_flake"},
+    "crates/scootctl/src/main.rs": {"greeter_vm", "nix_flake"},
     "crates/scoot-core/src/lib.rs": {"greeter_vm"},
     "crates/scoot-ipc/src/socket.rs": {"greeter_vm"},
     "vm/compositor-deps.nix": {"greeter_vm"},
@@ -1915,6 +1915,102 @@ class XwaylandSuiteTest(unittest.TestCase):
         self.assertNotIn("xwayland", code.lower())
 
 
+class IntegrationJobsRunEveryFileTest(unittest.TestCase):
+    # A hand-written `--test` list left 24 compositor-needing files skipping
+    # in the unit jobs and never run in these. Each crate's compositor run
+    # takes every integration test file, with its REQUIRE variable set so a
+    # missing compositor fails instead of skipping, and nothing narrows it:
+    # no filter, no skip, and every feature a test file gates on is on.
+    RUNS = (("scootbg-integration", "scootbg", "SCOOTBG_REQUIRE_SCOOT"),
+            ("scootbar-integration", "scootbar", "SCOOTBAR_REQUIRE_SCOOT"),
+            ("scootbar-integration", "scootui", "SCOOTBAR_REQUIRE_SCOOT"))
+    # Features a test file gates on that the every-file run leaves off, and
+    # the line in the same step that runs them instead.
+    ELSEWHERE = {("scootbar", "icon-image"):
+                 "cargo nextest run -p scootbar --features icon-image --test icons --no-fail-fast"}
+    RUNNERS = ("cargo nextest run", "scripts/ci-cargo-test")
+
+    def step(self, job, crate, require):
+        steps = re.split(r"(?m)^      - ", jobs()[job])
+        found = [s for s in steps if f'{require}: "1"' in s
+                 and all(re.search(rf"(?m)^\s+{re.escape(r)} -p {crate} [^\n]*--test '\*'", s)
+                         for r in self.RUNNERS)]
+        self.assertEqual(len(found), 1, f"{job} has no single {require} step running every {crate} test file")
+        return found[0]
+
+    def every_file_runs(self, step, crate):
+        """Each every-file line's arguments after its runner, as tokens."""
+        import shlex
+        runs = []
+        for line in step.splitlines():
+            line = line.strip()
+            for runner in self.RUNNERS:
+                if line.startswith(f"{runner} -p {crate} ") and "--test '*'" in line:
+                    runs.append((runner, shlex.split(line[len(runner):])))
+        self.assertEqual(sorted(r for r, _ in runs), sorted(self.RUNNERS), step)
+        return runs
+
+    def enabled(self, crate, args):
+        import tomllib
+        features = tomllib.loads((ROOT / "crates" / crate / "Cargo.toml").read_text()).get("features", {})
+        todo = [] if "--no-default-features" in args else ["default"]
+        if "--features" in args:
+            todo += args[args.index("--features") + 1].split(",")
+        seen = set()
+        while todo:
+            name = todo.pop()
+            if name in features and name not in seen:
+                seen.add(name)
+                todo.extend(features[name])
+        return seen - {"default"}
+
+    def test_each_compositor_run_takes_every_test_file(self):
+        for job, crate, require in self.RUNS:
+            with self.subTest(job=job, crate=crate):
+                self.step(job, crate, require)
+
+    def test_nothing_narrows_an_every_file_run(self):
+        # Only these arguments: anything else (-E, --skip, --exclude,
+        # --exact, a name filter, harness arguments after --) could drop
+        # tests without failing.
+        allowed_flags = {"--no-default-features", "--no-fail-fast"}
+        for job, crate, require in self.RUNS:
+            for runner, args in self.every_file_runs(self.step(job, crate, require), crate):
+                with self.subTest(job=job, crate=crate, runner=runner):
+                    rest, extra = list(args), []
+                    while rest:
+                        arg = rest.pop(0)
+                        if arg in ("-p", "--features", "--test") and rest:
+                            value = rest.pop(0)
+                            if arg == "-p" and value != crate or arg == "--test" and value != "*":
+                                extra.append(f"{arg} {value}")
+                        elif arg not in allowed_flags:
+                            extra.append(arg)
+                    self.assertEqual(extra, [], f"{runner} -p {crate} narrows its run")
+
+    def test_every_feature_a_test_file_gates_on_is_on(self):
+        # A test file or test under a feature the run leaves off compiles
+        # to nothing and passes; one under not(feature) compiles out when
+        # it is on. Either way the run would shrink without failing.
+        for job, crate, require in self.RUNS:
+            step = self.step(job, crate, require)
+            for runner, args in self.every_file_runs(step, crate):
+                on = self.enabled(crate, args)
+                for path in sorted((ROOT / "crates" / crate / "tests").rglob("*.rs")):
+                    text = path.read_text()
+                    for n, line in enumerate(text.splitlines(), 1):
+                        if "cfg" not in line or "feature" not in line:
+                            continue
+                        where = f"{path.relative_to(ROOT)}:{n}"
+                        with self.subTest(runner=runner, crate=crate, at=where):
+                            self.assertNotIn("not(", line.replace(" ", ""), where)
+                            for name in re.findall(r'feature\s*=\s*"([\w-]+)"', line):
+                                if name in on:
+                                    continue
+                                self.assertTrue(self.ELSEWHERE.get((crate, name), "\0") in step,
+                                                f"{where}: {runner} -p {crate} runs without {name}")
+
+
 class CiCargoTestScriptTest(unittest.TestCase):
     """scripts/ci-cargo-test: skip only on an exact `false`, otherwise exec cargo."""
 
@@ -1984,6 +2080,33 @@ def main():
     return 1 if failed or ran != len(ids) else 0
 
 
+class NixCheckGateTest(unittest.TestCase):
+    """nix-check runs for what `nix flake check` builds or reads, not for
+    the compositor: no flake check builds `scoot` or `scootctl`, so their
+    files other than the manifests (which every crane build reads) and the
+    cursor shapes (nix/mocu-cursor-theme.nix) start no nix-check."""
+
+    def gates(self):
+        outputs = cf.classify_outputs(CI_YML)
+        cond = cf.job_if(jobs()["nix-check"])
+        return {outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond)}
+
+    def test_a_compositor_source_change_starts_no_nix_check(self):
+        for path in ("crates/scoot/src/compositor/mod.rs", "crates/scoot/src/main.rs",
+                     "crates/scoot/tests/look_ipc.rs", "crates/scootctl/src/main.rs"):
+            with self.subTest(path):
+                got = classify([path])
+                self.assertEqual({g for g in self.gates() if got.get(g) == "true"}, set())
+
+    def test_what_the_flake_reads_of_the_compositor_starts_it(self):
+        for path in ("crates/scoot/Cargo.toml", "crates/scootctl/Cargo.toml",
+                     "crates/scoot/src/compositor/cursor/shapes/mocu/default.svg",
+                     "crates/scoot/src/compositor/cursor/shapes/mocu/README.md"):
+            with self.subTest(path):
+                got = classify([path])
+                self.assertTrue(any(got.get(g) == "true" for g in self.gates()), got)
+
+
 class UnsafeGateTestsTest(unittest.TestCase):
     """scootgreet's unsafe-gate mutation tests skip only a classified change
     that touches none of their inputs, and only on an explicit `false`."""
@@ -2025,31 +2148,32 @@ class UnsafeGateTestsTest(unittest.TestCase):
         self.assertTrue(any("BUILDS_ON names 'nope'" in e
                             for e in self.errors(names=cf.builds_on(ROOT) + ("nope",))))
 
-    def test_the_step_must_skip_only_on_false(self):
-        rule = 'if [ "$UNSAFE_GATE_TESTS" != false ]; then'
-        self.assertIn(rule, CI_YML)
-        for planted in ('if [ "$UNSAFE_GATE_TESTS" = true ]; then',
-                        'if [ "$UNSAFE_GATE_TESTS" != false ] && false; then'):
+    def test_the_job_skips_them_only_on_false(self):
+        rule = ("    if: ${{ !cancelled() && needs.changes.outputs.scootgreet != 'false' && "
+                "needs.changes.outputs.unsafe-gate-tests != 'false' }}\n")
+        self.assertIn(rule, jobs()[cf.UNSAFE_GATE_JOB])
+        for planted in (rule.replace("unsafe-gate-tests != 'false'", "unsafe-gate-tests == 'true'"),
+                        rule.replace("scootgreet != 'false'", "scootgreet == 'true'"),
+                        rule.replace(" && needs.changes.outputs.unsafe-gate-tests != 'false'", ""),
+                        rule.replace("!cancelled()", "github.event_name == 'push'")):
             with self.subTest(planted):
-                errors = self.errors(CI_YML.replace(rule, planted))
-                self.assertTrue(any("other than under the pinned step lines" in e for e in errors),
-                                errors)
+                errors = self.errors(CI_YML.replace(rule, planted, 1))
+                self.assertTrue(any("other than in job" in e for e in errors), errors)
 
-    def test_the_step_runs_them_on_every_value_but_false(self):
-        body = jobs()["scootgreet"]
-        script = re.search(r"(?ms)^      - name: One unsafe function, in src/fd\.rs\n.*?^        run: \|\n(.*?)(?=^\s*$|^      - )",
-                           body).group(1)
-        script = "\n".join(line[10:] for line in script.splitlines())
-        script = (script.replace("python3 scripts/test_check_scootgreet_unsafe.py", "echo TESTS")
-                  .replace("scripts/check-scootgreet-unsafe", "echo GATE"))
-        for value, tests in (("false", False), ("true", True), ("", True), ("False", True)):
-            with self.subTest(value=value):
-                out = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True,
-                                     text=True, env={"PATH": "/usr/bin:/bin", "UNSAFE_GATE_TESTS": value})
-                self.assertEqual(out.returncode, 0, out.stderr)
-                lines = out.stdout.split()
-                self.assertEqual("TESTS" in lines, tests, out.stdout)
-                self.assertEqual(lines[-1], "GATE", out.stdout)
+    def test_no_other_job_runs_them(self):
+        gate = "        run: scripts/check-scootgreet-unsafe\n"
+        self.assertIn(gate, jobs()["scootgreet"])
+        planted = CI_YML.replace(gate, "        run: |\n          python3 scripts/test_check_scootgreet_unsafe.py\n"
+                                       "          scripts/check-scootgreet-unsafe\n", 1)
+        errors = self.errors(planted)
+        self.assertIn(f"unsafe gate: job scootgreet runs {cf.UNSAFE_GATE_TESTS} other than in job "
+                      f"{cf.UNSAFE_GATE_JOB} under if: {cf.UNSAFE_GATE_IF}", errors)
+
+    def test_the_job_runs_them(self):
+        body = jobs()[cf.UNSAFE_GATE_JOB]
+        self.assertRegex(body, r"(?m)^          python3 scripts/test_check_scootgreet_unsafe\.py$")
+        self.assertNotIn("\n      - name: One unsafe function", body)
+        self.assertIn(f"      - {cf.UNSAFE_GATE_JOB}\n", jobs()["ci-ok"], "ci-ok needs it")
 
     def test_the_whole_step_sets_it_for_a_pull_request_from_its_diff(self):
         def touch(rel):

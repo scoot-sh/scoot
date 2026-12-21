@@ -44,6 +44,18 @@ impl Daemon {
     /// default policy: a `<deny own=.../>` for the test that wants a bus
     /// that refuses a name.
     pub fn spawn_with(policy: &str) -> Option<Self> {
+        Self::spawn_config(policy, None)
+    }
+
+    /// As [`Daemon::spawn`], with `name` activatable: the first message
+    /// to it starts `sh -c script` and is held until someone owns the
+    /// name (the test, as a stand-in for the service started), as a
+    /// session bus starts at-spi2-registryd.
+    pub fn spawn_activating(name: &str, script: &str) -> Option<Self> {
+        Self::spawn_config("", Some((name, script)))
+    }
+
+    fn spawn_config(policy: &str, activating: Option<(&str, &str)>) -> Option<Self> {
         let found = Command::new("dbus-daemon")
             .arg("--version")
             .stdout(Stdio::null())
@@ -70,11 +82,32 @@ impl Daemon {
         // and a test of the client should not depend on them.
         let path = dir.join("bus");
         let config = dir.join("bus.conf");
+        let mut services = String::new();
+        if let Some((name, script)) = activating {
+            let shell = std::env::var_os("PATH")
+                .and_then(|paths| {
+                    std::env::split_paths(&paths)
+                        .map(|dir| dir.join("sh"))
+                        .find(|sh| sh.is_file())
+                })
+                .expect("a sh on PATH");
+            let service_dir = dir.join("services");
+            std::fs::create_dir_all(&service_dir).expect("a service directory");
+            std::fs::write(
+                service_dir.join(format!("{name}.service")),
+                format!(
+                    "[D-BUS Service]\nName={name}\nExec={} -c '{script}'\n",
+                    shell.display()
+                ),
+            )
+            .expect("a service file");
+            services = format!("<servicedir>{}</servicedir>", service_dir.display());
+        }
         std::fs::write(
             &config,
             format!(
                 "<busconfig><type>session</type><auth>EXTERNAL</auth>\
-                 <listen>unix:path={}</listen>\
+                 <listen>unix:path={}</listen>{services}\
                  <policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>\
                  <allow eavesdrop=\"true\"/><allow own=\"*\"/>{}</policy></busconfig>",
                 path.display(),

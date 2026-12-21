@@ -342,21 +342,47 @@ fn the_end_cut_never_splits_an_escape() {
 
 #[test]
 fn many_flagged_rows_take_linear_time() {
-    // Twenty thousand look-alikes, twice: one long shared run, and a comb
-    // whose differences fall everywhere. A quadratic pass would take
-    // minutes and gigabytes here.
-    let shared: Vec<String> = (0..20_000)
-        .map(|i| format!("{}{i:05}", "x".repeat(100)))
-        .collect();
-    let comb: Vec<String> = (0..20_000)
-        .map(|i| format!("{}b{i}", "a".repeat(i % 400)))
-        .collect();
-    for (name, logins) in [("shared", shared), ("comb", comb)] {
-        let start = Instant::now();
-        let p = listed_same(&logins);
-        let took = start.elapsed();
-        assert!(took < Duration::from_secs(60), "{name}: {took:?}");
-        assert_never_drawn_alike(&p, USER_NAME_MAX, em, name);
+    // Look-alikes, twice: one long shared run, and a comb whose
+    // differences fall everywhere. Sixteen times the rows takes about
+    // sixteen times as long in a linear pass and 256 in a quadratic one,
+    // at any opt-level, where a fixed limit holds only for the build it was
+    // tuned on. The bound is three times linear. The two sizes are timed
+    // in turn, up to three rounds, and the fastest of each compared after
+    // every round: a load that comes and goes slows both alike, and one
+    // round under the bound passes. The floor absorbs the scheduler.
+    fn shared(n: usize) -> Vec<String> {
+        (0..n)
+            .map(|i| format!("{}{i:05}", "x".repeat(100)))
+            .collect()
+    }
+    fn comb(n: usize) -> Vec<String> {
+        (0..n)
+            .map(|i| format!("{}b{i}", "a".repeat(i % 400)))
+            .collect()
+    }
+    type Logins = fn(usize) -> Vec<String>;
+    let lists: [(&str, Logins); 2] = [("shared", shared), ("comb", comb)];
+    for (name, list) in lists {
+        let time = |n: usize| {
+            let logins = list(n);
+            let start = Instant::now();
+            let p = listed_same(&logins);
+            let took = start.elapsed();
+            assert_never_drawn_alike(&p, USER_NAME_MAX, em, name);
+            took
+        };
+        let (mut small, mut big) = (time(1_000), time(16_000));
+        let mut rounds = vec![(small, big)];
+        while rounds.len() < 3 && big >= small * 48 + Duration::from_millis(20) {
+            let round = (time(1_000), time(16_000));
+            small = small.min(round.0);
+            big = big.min(round.1);
+            rounds.push(round);
+        }
+        assert!(
+            big < small * 48 + Duration::from_millis(20),
+            "{name}: (1000 rows, 16000 rows) took {rounds:?}"
+        );
     }
 }
 

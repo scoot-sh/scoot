@@ -115,7 +115,7 @@ fn a_cancelled_confirm_calls_nothing() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -232,7 +232,7 @@ fn nothing_offered_leaves_tab_to_the_login() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -301,7 +301,7 @@ fn name_tab_password_enter_logs_in_and_calls_nothing() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -330,7 +330,7 @@ fn typing_on_a_power_button_types_into_the_field() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert!(logind.actions().is_empty(), "{:?}", logind.actions());
 }
 
@@ -373,7 +373,7 @@ fn space_on_a_focused_button_presses_it_and_never_reaches_greetd() {
     desk.type_text(PASSWORD);
     desk.key("Return");
     desk.assert_logged_in("alice");
-    desk.quiet();
+    logind.heard_all();
     assert_eq!(logind.actions(), [acted("Suspend")]);
     assert_eq!(answers(&desk), [PASSWORD]);
 }

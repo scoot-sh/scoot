@@ -117,13 +117,30 @@ fn wait_mid_flight(
 }
 
 /// Replaces the transition `changing` waits for with an instant `set` of
-/// `hex`: both are answered, and `hex` is what every output shows.
+/// `hex`: both are answered, and `hex` is what every output shows, by
+/// `query` and on screen.
 fn cut_short(session: &Session, changing: &mut Child, hex: &str) {
     ok(session, &["set", hex]);
     assert!(changing.wait().unwrap().success());
     for (name, shown, transition) in shows(session) {
         assert_eq!(shown, color(hex), "{name}");
         assert_eq!(transition, Value::Null, "{name}");
+    }
+    on_screen(session, hex, "cut short");
+}
+
+/// Every output's pixels are `hex` and nothing else: no frame of a
+/// transition is left on screen. Asked after a reply, which comes once
+/// the commit is with the compositor, so the shot shows it.
+fn on_screen(session: &Session, hex: &str, what: &str) {
+    for (id, name) in scoot_ids(session) {
+        let shot = session.scoot_screenshot(id);
+        assert_eq!(
+            shot.colors(),
+            vec![rgb(hex)],
+            "{what}: {name} shows {:?}",
+            shot.samples()
+        );
     }
 }
 
@@ -345,6 +362,158 @@ fn a_bloom_is_visible_mid_flight_and_restarts() {
         assert_eq!(shown, color(GREEN), "{name}");
         assert_eq!(transition, Value::Null, "{name}");
     }
+    stop(&session, &mut daemon);
+}
+
+/// A restart back to what was on screen before the transition lands on
+/// it: the screen shows exactly the old wallpaper again, not the last
+/// frame drawn. One millisecond long, it ends before it draws a frame, so
+/// only the final draw can put the old wallpaper back.
+#[test]
+fn a_restart_back_to_the_old_wallpaper_lands_on_it() {
+    let Some(session) = Session::start("trans-back") else {
+        return;
+    };
+    let mut daemon = session.daemon();
+    configured(&session, 2);
+    ok(&session, &["set", RED]);
+    let (id, _) = &scoot_ids(&session)[0];
+    let id = *id;
+    let red = rgb(RED);
+    let blue = rgb(BLUE);
+    let mut wiping = session
+        .scootbg()
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "wipe",
+            "--duration-ms",
+            MID_FLIGHT_MS,
+        ])
+        .spawn()
+        .unwrap();
+    session.query_until("wiping", |o| o.iter().all(|o| o["transition"] == "wipe"));
+    wait_mid_flight(&session, id, "a wipe", |shot| {
+        let colors = shot.colors();
+        colors.contains(&red) && colors.contains(&blue)
+    });
+    ok(
+        &session,
+        &["set", RED, "--transition", "fade", "--duration-ms", "1"],
+    );
+    assert!(wiping.wait().unwrap().success());
+    for (name, shown, transition) in shows(&session) {
+        assert_eq!(shown, color(RED), "{name}");
+        assert_eq!(transition, Value::Null, "{name}");
+    }
+    on_screen(&session, RED, "restarted back");
+    stop(&session, &mut daemon);
+}
+
+/// A profile adopted mid-transition by an unchanged section, which
+/// requests no transition, replaces the transition at once: both replies
+/// come, and every output shows the adopted choice, not a frame of the
+/// transition, which nobody wants any more.
+#[test]
+fn a_profile_adopted_mid_transition_lands_at_once() {
+    let Some(session) = Session::start("trans-adopt") else {
+        return;
+    };
+    let mut daemon = session.daemon();
+    configured(&session, 2);
+    let section = format!(r#"{{"color":"{RED}"}}"#);
+    ok(&session, &["apply-config", "--profile", "p2", &section]);
+    common::wait_for_saver_idle(daemon.id());
+    ok(&session, &["apply-config", "--profile", "p1", &section]);
+    common::wait_for_saver_idle(daemon.id());
+    let (id, _) = &scoot_ids(&session)[0];
+    let id = *id;
+    let red = rgb(RED);
+    let blue = rgb(BLUE);
+    let mut wiping = session
+        .scootbg()
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "wipe",
+            "--duration-ms",
+            MID_FLIGHT_MS,
+        ])
+        .spawn()
+        .unwrap();
+    session.query_until("wiping", |o| o.iter().all(|o| o["transition"] == "wipe"));
+    wait_mid_flight(&session, id, "a wipe", |shot| {
+        let colors = shot.colors();
+        colors.contains(&red) && colors.contains(&blue)
+    });
+    // p2's saved choice is red: adopted with the section unchanged.
+    let asked = Instant::now();
+    ok(&session, &["apply-config", "--profile", "p2", &section]);
+    assert!(wiping.wait().unwrap().success());
+    assert!(
+        asked.elapsed() < PATIENCE,
+        "the replies took {:?}",
+        asked.elapsed()
+    );
+    for (name, shown, transition) in shows(&session) {
+        assert_eq!(shown, color(RED), "{name}");
+        assert_eq!(transition, Value::Null, "{name}");
+    }
+    on_screen(&session, RED, "adopted");
+    stop(&session, &mut daemon);
+}
+
+/// The cut short and the restart back to the old wallpaper on the
+/// full-size buffer path (`SCOOTBG_DEBUG_PATH=full-shm`, debug builds
+/// only), where a color is an shm buffer the canvas keeps, not a
+/// single-pixel one: both land on the old wallpaper's pixels.
+#[test]
+fn a_cut_short_lands_on_the_full_size_buffer_path_too() {
+    if !cfg!(debug_assertions) {
+        eprintln!("skipped -- SCOOTBG_DEBUG_PATH exists only in debug builds");
+        return;
+    }
+    let Some(session) = Session::start("trans-fullshm") else {
+        return;
+    };
+    let mut daemon = session.daemon_logged(&[("SCOOTBG_DEBUG_PATH", "full-shm")]);
+    configured(&session, 2);
+    ok(&session, &["set", RED]);
+    let (id, _) = &scoot_ids(&session)[0];
+    let id = *id;
+    let red = rgb(RED);
+    let blue = rgb(BLUE);
+    let wipe = || {
+        let child = session
+            .scootbg()
+            .args([
+                "set",
+                BLUE,
+                "--transition",
+                "wipe",
+                "--duration-ms",
+                MID_FLIGHT_MS,
+            ])
+            .spawn()
+            .unwrap();
+        session.query_until("wiping", |o| o.iter().all(|o| o["transition"] == "wipe"));
+        wait_mid_flight(&session, id, "a wipe", |shot| {
+            let colors = shot.colors();
+            colors.contains(&red) && colors.contains(&blue)
+        });
+        child
+    };
+    let mut wiping = wipe();
+    cut_short(&session, &mut wiping, RED);
+    let mut wiping = wipe();
+    ok(
+        &session,
+        &["set", RED, "--transition", "fade", "--duration-ms", "1"],
+    );
+    assert!(wiping.wait().unwrap().success());
+    on_screen(&session, RED, "restarted back");
     stop(&session, &mut daemon);
 }
 
