@@ -110,6 +110,40 @@ impl Readers {
         scoot_rt::test_support::write_executable(&script, slow).unwrap();
     }
 
+    /// The stand-in, starting a child of its own (its pid in `kid`) and
+    /// exiting at SIGTERM without ending it, as a careless reader may; or,
+    /// `deaf`, with both ignoring SIGTERM (the child inherits that), so
+    /// only the SIGKILL ends them.
+    fn with_a_child(&self, deaf: bool) {
+        let script = self.installed.join("orca");
+        let text = std::fs::read_to_string(&script).unwrap();
+        let kid = self.out.join("kid");
+        let with = text.replace(
+            RUNS,
+            &format!(
+                "{before}sleep 600 >/dev/null 2>&1 &\necho $! > {kid}.part\nmv {kid}.part {kid}\n\
+                 {after}wait",
+                kid = kid.display(),
+                before = if deaf { "trap '' TERM\n" } else { "" },
+                after = if deaf { "" } else { "trap 'exit 0' TERM\n" },
+            ),
+        );
+        scoot_rt::test_support::write_executable(&script, with).unwrap();
+    }
+
+    /// The pid `with_a_child`'s child wrote, once it has.
+    #[track_caller]
+    fn wait_kid(&self) -> i32 {
+        let mut kid = None;
+        wait("the stand-in's child", || {
+            kid = std::fs::read_to_string(self.out.join("kid"))
+                .ok()
+                .and_then(|text| text.trim().parse().ok());
+            kid.is_some()
+        });
+        kid.unwrap()
+    }
+
     /// The stand-in, writing to its stdout as a reader may: `!` first,
     /// the byte the stage reports a failure with.
     fn noisy(&self) {
@@ -147,10 +181,13 @@ impl Readers {
 
 impl Drop for Readers {
     fn drop(&mut self) {
-        // Readers outlive the locker by design: end what the test started.
-        for (pid, ..) in self.said() {
+        // Readers outlive the locker by design: end what the test started,
+        // each with what it started (the stage made it a session, and so a
+        // process group, leader).
+        for (pid, sid, ..) in self.said() {
+            let target = if sid == pid { -pid } else { pid };
             let _ = std::process::Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
+                .args(["-KILL", "--", &target.to_string()])
                 .status();
         }
     }
@@ -535,6 +572,54 @@ fn stop_then_start_at_once_starts_a_new_reader_once_the_old_has_ended() {
     assert!(alive(said[1].0));
     let log = locker.log();
     assert!(!log.contains("already running"), "{log}");
+    unlock(&session, &mut locker);
+}
+
+#[test]
+fn stopping_the_reader_ends_the_processes_it_started_too() {
+    let Some(session) = session("sr-key-kids") else {
+        return;
+    };
+    let readers = Readers::new(&session);
+    readers.with_a_child(false);
+    let bus = no_bus(&session);
+    let mut locker = Locker::start(&session, "kids", &readers.installed, &bus, None);
+    key(&session, "super+alt+s");
+    let pid = readers.wait_said(1)[0].0;
+    let kid = readers.wait_kid();
+    assert!(alive(kid));
+    key(&session, "super+alt+s");
+    wait_gone(pid, "Super+Alt+S again stops it");
+    wait_gone(kid, "the reader's own child ending with it");
+    unlock(&session, &mut locker);
+}
+
+#[test]
+fn the_kill_after_two_seconds_ends_the_processes_the_reader_started_too() {
+    let Some(session) = session("sr-key-deaf") else {
+        return;
+    };
+    let readers = Readers::new(&session);
+    readers.with_a_child(true);
+    let bus = no_bus(&session);
+    let mut locker = Locker::start(&session, "deaf", &readers.installed, &bus, None);
+    key(&session, "super+alt+s");
+    let pid = readers.wait_said(1)[0].0;
+    let kid = readers.wait_kid();
+    key(&session, "super+alt+s");
+    let stopped = Instant::now();
+    locker.wait_log("asked to stop; killing it");
+    wait_gone(pid, "the reader killed");
+    // Killed with it: well before the wait's own limit runs out.
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while alive(kid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!alive(kid), "the reader's child outlived the kill");
+    assert!(
+        stopped.elapsed() >= Duration::from_millis(1900),
+        "ended before the kill: SIGTERM is ignored"
+    );
     unlock(&session, &mut locker);
 }
 

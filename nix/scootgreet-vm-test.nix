@@ -24,8 +24,10 @@
 #   then the text login;
 # - `nofont`, `programs.scootgreet` alone with no font anywhere: the screen
 #   says so in the journal, and stays up; then cage is SIGKILLed, and the
-#   console comes back as text (read by OCR, not from the tty buffer)
-#   with the text login on it, which logs in;
+#   console comes back as text with the text login on it (its prompt
+#   read from tty1's buffer, the console's text read off the screen by
+#   OCR), which a burst of kernel messages leaves in place, and which
+#   logs in;
 # - `reader`, `programs.scootgreet` alone with `screenReader.enable`: the
 #   real AT-SPI bus and registry on the greeter's session bus, and a
 #   client (Python, libatspi through GObject introspection, as Orca reads
@@ -34,6 +36,11 @@
 #   moving, and never sees a typed character; then Super+Alt+S starts
 #   the real Orca, whose debug log (in the build's output) shows it
 #   reading the screen, and a login ends it.
+#
+# From sysinit on, before greetd starts, every VM prints the kernel's
+# messages on the serial console and tty12, not on tty1, where the logins
+# are read (`kernelLinesOffTty1` below); the first subtest checks that on
+# each.
 #
 # The session is a stand-in that marks who logged in, and the desktop's
 # compositor and programs are stand-ins too: nothing here starts a
@@ -99,7 +106,43 @@ let
   # JSON line.
   atspiClient = import ./lib/atspi-client.nix { inherit pkgs; };
   orcaDebug = "/var/lib/scootgreet/screen-reader/orca-debug.log";
+  # The test driver boots with `console=tty0` and `loglevel=7`
+  # (nixos/modules/testing/test-instrumentation.nix), so the kernel prints
+  # its messages on the foreground VT, tty1, where the text login's
+  # prompts are read: a busy host's "hrtimer: interrupt took ... ns" has
+  # landed after a prompt and on the screen OCR reads. This points the VT
+  # console at tty12 instead (TIOCL_SETKMSGREDIRECT, which
+  # vt_console_print honours once that VT is allocated, as opening it
+  # does); the serial console, a console of its own, keeps every message.
+  # Before sysinit.target, so before greetd. util-linux's setterm has no
+  # option for it.
+  kernelLinesOffTty1 = pkgs.writeCBin "kernel-lines-to-tty12" ''
+    #include <fcntl.h>
+    #include <linux/tiocl.h>
+    #include <stdio.h>
+    #include <sys/ioctl.h>
+
+    int main(void) {
+        char arg[2] = { TIOCL_SETKMSGREDIRECT, 12 };
+        int fd = open("/dev/tty12", O_RDWR | O_NOCTTY);
+        if (fd < 0 || ioctl(fd, TIOCLINUX, arg) < 0) {
+            perror("kernel-lines-to-tty12");
+            return 1;
+        }
+        return 0;
+    }
+  '';
   common = {
+    systemd.services.kernel-lines-to-tty12 = {
+      wantedBy = [ "sysinit.target" ];
+      before = [ "sysinit.target" ];
+      unitConfig.DefaultDependencies = false;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = lib.getExe kernelLinesOffTty1;
+      };
+    };
     users.users.alice = {
       isNormalUser = true;
       password = "foobar";
@@ -237,18 +280,22 @@ pkgs.testers.runNixOSTest {
         return sorted(out.split())
 
 
-    # A kernel message the console printed on tty1 (the driver boots with
-    # loglevel=7), on a line of its own or after a prompt it landed on:
-    # "missing login: [   54.651114] hrtimer: interrupt took 11196954 ns".
-    # It is not what the login asks, and no new prompt follows it.
-    KERNEL = re.compile(r"\s*\[\s*\d+\.\d+\] .*$")
-
-
     def last_line(machine):
-        text = machine.get_tty_text("1").splitlines()
-        lines = [KERNEL.sub("", line).rstrip() for line in text]
+        lines = [line.rstrip() for line in machine.get_tty_text("1").splitlines()]
         lines = [line for line in lines if line]
         return lines[-1] if lines else ""
+
+
+    def kernel_lines(machine, count):
+        """`count` kernel messages at the level of hrtimer's warning (4,
+        under the driver's loglevel=7): each reaches the serial console and
+        tty12, and none reaches tty1."""
+        tag = f"scootgreet-vm-test kernel line on {machine.name}"
+        machine.succeed(f"for i in $(seq {count}); do echo '<4>{tag} '$i > /dev/kmsg; done")
+        machine.wait_for_console_text(rf"{tag} {count}\b", timeout=timedelta(seconds=30))
+        machine.wait_until_tty_matches("12", rf"{tag} {count}\b", timeout=timedelta(seconds=30))
+        on_tty1 = [line for line in machine.get_tty_text("1").splitlines() if tag in line]
+        assert not on_tty1, f"kernel messages on tty1: {on_tty1}"
 
 
     def wait_prompt(machine, prompt):
@@ -306,6 +353,11 @@ pkgs.testers.runNixOSTest {
 
 
     start_all()
+
+    with subtest("kernel messages reach the serial console and tty12, never tty1"):
+        for machine in (afterglow, linen, broken, missing, nofont, reader):
+            machine.wait_for_unit("kernel-lines-to-tty12.service")
+            kernel_lines(machine, 1)
 
     for machine in (afterglow, linen):
         with subtest(f"{machine.name}: the login screen comes up, stays and wears the look"):
@@ -598,9 +650,19 @@ pkgs.testers.runNixOSTest {
         # cage's process name, wrapped by nixpkgs or not.
         nofont.succeed("pkill -9 -u greeter -x 'cage|\\.cage-wrapped'")
         fell_back(nofont)
-        # Read off the screen: a console left in graphics mode would show
-        # nothing, whatever the tty buffer holds.
-        nofont.wait_for_text("login:", timeout=timedelta(seconds=90))
+        wait_prompt(nofont, "login:")
+        # More than a screen of them, as a loaded host can print: none
+        # scrolls the prompt away.
+        kernel_lines(nofont, 100)
+        line = last_line(nofont)
+        assert line.endswith("login:"), f"tty1 ends in {line!r} after the kernel's messages"
+        # And off the screen: a console left in graphics mode would show
+        # none of what was written after cage died, whatever tty1's buffer
+        # holds, and fbcon draws all of it once the console is text again.
+        # Any of it will do, as OCR reads a word here and there wrong: the
+        # screen's own last message, or the text login's prompt.
+        nofont.wait_for_text(r"killed by signal|text login|login:", timeout=timedelta(seconds=90))
+        nofont.screenshot("nofont-text-login")
         text_login(nofont)
         nofont.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
 
