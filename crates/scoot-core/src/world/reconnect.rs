@@ -184,6 +184,15 @@ impl World {
     /// the adopter itself: there is nothing to pull back to itself.
     /// Hands the record back: how many still-open windows actually moved.
     pub fn restore_output(&mut self, id: OutputId, evicted: EvictedOutput) -> usize {
+        let moved = self.restore(id, evicted);
+        // The returned output shows the snapshot's active workspace, which
+        // was not shown while it was away: a dialog there may have gone
+        // fullscreen over the window that has its focus meanwhile.
+        self.settle_dialog_focus();
+        moved
+    }
+
+    fn restore(&mut self, id: OutputId, evicted: EvictedOutput) -> usize {
         let EvictedOutput {
             snapshot,
             adopted_by,

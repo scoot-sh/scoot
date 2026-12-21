@@ -11,17 +11,23 @@ impl World {
     /// leftovers for the shell; placement is read back through
     /// [`World::arrange`].
     pub fn handle_action(&mut self, action: Action) -> Vec<Effect> {
+        let effects = self.apply_action(action);
+        self.settle_dialog_focus();
+        effects
+    }
+
+    /// [`World::handle_action`] before focus settles on a covering dialog.
+    fn apply_action(&mut self, action: Action) -> Vec<Effect> {
         let presets = self.config.column_widths.len();
         // A focused floating window leaves the strip's actions no column to act
         // on (see `Action::ToggleFloating`): the two focus steps act on the
         // floating layer instead, and the rest do nothing.
         if self.floating_has_focus() {
             match action {
-                // Leave the floating layer for the strip, without stepping.
-                Action::FocusColumn(_) => self.toggle_floating_focus(),
-                Action::FocusWindow(dir) => {
-                    self.reshape(|o| o.active_workspace_mut().cycle_floating(dir));
-                }
+                // Leave the floating layer for the strip, without stepping
+                // (unless that lands under the dialog being left).
+                Action::FocusColumn(dir) => self.leave_floating_focus(dir),
+                Action::FocusWindow(dir) => self.cycle_floating_focus(dir),
                 Action::MoveColumn(_)
                 | Action::MoveWindow(_)
                 | Action::ConsumeOrExpel(_)

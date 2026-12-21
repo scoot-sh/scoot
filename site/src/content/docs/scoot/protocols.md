@@ -170,6 +170,20 @@ a tiled window draws below any floating window it runs under. When the
 output changes size, or the window moves to another output because its own
 went away, it is re-centered on its parent or the output.
 
+**A covering dialog takes the focus.** A floating dialog that is fullscreen,
+or maximized over a parent that is not fullscreen, covers its parent, so
+focus never stays on the parent: wherever focus lands on it
+(`focus-window`, IPC, the switcher, a focus step, a workspace or output
+switch, focus coming back after a close), and when a dialog goes fullscreen
+or maximized while its parent has focus, it moves on to the dialog. Keys,
+the close bind and the bar's title then belong to the window on screen,
+never to an app hidden behind its own modal dialog. Of several, the dialog
+drawn on top takes it. Each output does this with its own focus, so an
+output you are not on shows the dialog too. Focus steps pass over a covered
+window: cycling the floating layer skips it, and a left or right step from
+the dialog goes on to the neighbouring column. Toggling to the strip from a
+dialog that covers the strip's focused window comes straight back to it.
+
 **Moving and resizing.** A client-side titlebar or border drag
 (`xdg_toplevel.move`/`.resize`, GTK's headerbar) works on a floating window,
 only while the mouse button that started it is held. A request from a tiled
@@ -205,8 +219,8 @@ that output:
   the output is uncovered;
 - the **`overlay` layer stays above it**, so notifications and OSDs there
   still show and take input;
-- its own **floating dialogs stay above it**. A fullscreen one covers it in
-  turn, hiding it and everything drawn below the dialog;
+- its own **floating dialogs stay above it**. A fullscreen one covers it and
+  [takes its focus](#floating-windows);
 - a **lock screen** covers everything.
 
 Other outputs are untouched.
@@ -235,17 +249,15 @@ behalf (a taskbar, the bind, IPC) are refused like every other action.
 **Floating windows** can go fullscreen too; leaving puts the window back
 where it floated. While it has focus it covers the output and hides the
 other floating windows, except its own dialogs, which stay above it; a
-fullscreen dialog covers it in turn. While another floating window
+fullscreen dialog covers it and takes its focus. While another floating window
 on its workspace has focus (its dialog, or any other), the topmost floating
 fullscreen window there stays in place, full size: the strip and the
 floating windows drawn below it are hidden, and every one drawn above it
 shows, fullscreen and maximized ones included, and the focused one too. A
 floating maximized window stacked above it takes its place, and it hides
-with the rest (see [Maximized](#maximized)). A window's dialogs always draw
-above it, so a fullscreen dialog covers its focused parent. While the strip
-has focus, a floating fullscreen window is hidden, unless it is a dialog of
-the focused tiled window: then it stays up and covers that window, hiding
-the strip and the floating windows drawn below it.
+with the rest (see [Maximized](#maximized)). While the strip has focus, a
+floating fullscreen window is hidden: one that is a dialog of the focused
+window has taken the focus instead.
 
 ## Maximized
 
@@ -267,15 +279,17 @@ the `top` layer stays drawn and clickable above it.
 - **Floating windows** can be maximized too, over the usable area. While
   one has focus it hides the strip and the other floating windows,
   fullscreen ones included, except its own dialogs, which stay above it; a
-  fullscreen dialog covers it in turn. While another floating
+  fullscreen or maximized dialog covers it and takes its focus. While another
+  floating
   window on its workspace has focus, the topmost floating maximized window
   there stays in place at the usable size, as a floating fullscreen window
   does: the strip and the floating windows drawn below it are hidden, and
   every one drawn above it shows, the focused one included. When a floating
   fullscreen window would show this way too, only the higher of the two in
-  the stack does. A maximized dialog covers its focused parent. While the
-  strip has focus it is hidden, unless it is a dialog of the focused tiled
-  window, which it then covers the same way. Moving or resizing one does
+  the stack does. A maximized dialog covers its parent and takes its focus
+  ([floating windows](#floating-windows)), unless the parent is fullscreen:
+  then it shows above the parent, which keeps the focus. While the strip has
+  focus a floating maximized window is hidden. Moving or resizing one does
   nothing.
 - **While locked**, as for fullscreen.
 

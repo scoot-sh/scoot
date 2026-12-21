@@ -10,6 +10,8 @@
 //! fullscreen case, and it holds for any floating parent). The dialog keeps
 //! its place in the stack -- focus is still the stack's business, and
 //! clicking the parent still focuses the parent -- it is only drawn above.
+//! (A fullscreen or maximized dialog that covers its parent is the
+//! exception: it takes the parent's focus, see `dialog_focus.rs`.)
 //!
 //! "Its own dialogs" follows parent links between floating windows of the
 //! workspace: a dialog of a dialog of an app is drawn above both, at any
@@ -68,13 +70,13 @@ pub(super) struct OrderScratch {
     /// reaches the covering window (see [`World::place_floating`]).
     level: Vec<usize>,
     depth: Vec<usize>,
-    dialog_of_covering: Vec<bool>,
+    pub(super) dialog_of_covering: Vec<bool>,
     /// Per stack index: not yet visited, being visited, done.
     visit: Vec<Visit>,
     /// The chain being resolved, innermost last.
     path: Vec<usize>,
     /// The drawing order.
-    order: Vec<usize>,
+    pub(super) order: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,14 +133,11 @@ impl World {
         // is the covering window's dialog, `above_shown` whether it is drawn
         // above the shown fullscreen or maximized window.
         let shown = |id: WindowId, index: usize, dialog: bool, above_shown: bool| match cover {
-            // The covering window's dialogs show above it. A fullscreen one
-            // (`shown_fullscreen`, then) covers it: it and the dialogs drawn
-            // above it show, and nothing below, the covering window included.
-            // A maximized one fills only the usable area, above its parent.
-            Some(covering) => match shown_fullscreen {
-                Some(shown) => index == shown || (dialog && above_shown),
-                None => id == covering || dialog,
-            },
+            // A maximized dialog shows: it fills only the usable area, above
+            // its parent. A fullscreen one would cover its parent, so it has
+            // taken the focus (`dialog_focus.rs`); one left here (parent
+            // links that loop) waits for focus like any unfocused one.
+            Some(covering) => id == covering || (dialog && !self.is_fullscreen(id)),
             // Under the floating focus, the shown fullscreen or maximized
             // window and everything drawn above it show, fullscreen and
             // maximized windows included: a dialog lifted above it (its own,
@@ -233,7 +232,7 @@ impl World {
     /// which of them descend from `covering`. Every index appears exactly
     /// once, whatever the parent links say: a link that closes a loop is
     /// dropped, so the links form a forest.
-    fn drawing_order(
+    pub(super) fn drawing_order(
         &self,
         ws: &Workspace,
         covering: Option<WindowId>,

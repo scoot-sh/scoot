@@ -10,7 +10,7 @@ use crate::{Action, Horizontal, Size, Vertical};
 
 const BAR: Rect = Rect::new(0, 30, 1000, 570);
 
-fn float_on_map(world: &mut World, id: u64) {
+pub(super) fn float_on_map(world: &mut World, id: u64) {
     world.handle_event(Event::FloatingRequested {
         id: WindowId(id),
         floating: true,
@@ -18,7 +18,7 @@ fn float_on_map(world: &mut World, id: u64) {
     });
 }
 
-fn draw(world: &mut World, id: u64, w: i32, h: i32) {
+pub(super) fn draw(world: &mut World, id: u64, w: i32, h: i32) {
     world.handle_event(Event::FrameObserved {
         id: WindowId(id),
         requested: Size::default(),
@@ -26,7 +26,7 @@ fn draw(world: &mut World, id: u64, w: i32, h: i32) {
     });
 }
 
-fn with_parent(parent: u64) -> WindowInfo {
+pub(super) fn with_parent(parent: u64) -> WindowInfo {
     WindowInfo {
         parent: Some(WindowId(parent)),
         ..WindowInfo::default()
@@ -45,7 +45,7 @@ fn strip(world: &World) -> Vec<(WindowId, Rect, bool)> {
 }
 
 /// The ids of the focused workspace's floating layer, bottom first.
-fn floating_stack(world: &World) -> Vec<u64> {
+pub(super) fn floating_stack(world: &World) -> Vec<u64> {
     world.outputs[world.focused_output]
         .active_workspace()
         .floating
@@ -55,7 +55,7 @@ fn floating_stack(world: &World) -> Vec<u64> {
 }
 
 /// A world with columns 1..=n open and the strip focus on `focus`.
-fn strip_of(n: u64, focus: u64) -> World {
+pub(super) fn strip_of(n: u64, focus: u64) -> World {
     let mut world = world();
     for id in 1..=n {
         open(&mut world, id);
@@ -1200,46 +1200,9 @@ fn a_focused_floating_maximized_window_hides_a_floating_fullscreen_one_below_it(
     }
 }
 
-/// A fullscreen or maximized dialog is drawn above its parent, and still
-/// shows while the parent has focus: it covers the parent rather than
-/// hide, since a modal dialog hidden under the app it blocks looks like a
-/// hang.
-#[test]
-fn a_fullscreen_or_maximized_dialog_covers_its_focused_parent() {
-    for fullscreen in [true, false] {
-        let mut world = strip_of(1, 1);
-        open(&mut world, 7);
-        float_on_map(&mut world, 7);
-        draw(&mut world, 7, 300, 200);
-        open_with(&mut world, 8, with_parent(7));
-        float_on_map(&mut world, 8);
-        draw(&mut world, 8, 200, 100);
-        if fullscreen {
-            world.handle_event(Event::FullscreenRequested {
-                id: WindowId(8),
-                fullscreen: true,
-            });
-        } else {
-            world.handle_event(Event::MaximizeRequested {
-                id: WindowId(8),
-                maximized: true,
-            });
-        }
-        world.handle_action(Action::FocusWindowId(WindowId(7)));
-        assert_eq!(floating_stack(&world), vec![8, 7]);
-        assert_eq!(focused(&world), Some(7));
-        assert!(placement(&world, 8).visible, "the dialog is hidden");
-        assert!(
-            !placement(&world, 7).visible,
-            "the parent shows over its dialog"
-        );
-        assert!(!placement(&world, 1).visible, "the strip shows through");
-    }
-}
-
-/// A floating maximized app clicked above its own fullscreen or maximized
-/// dialog, then an unrelated window focused: the app shows under the focus,
-/// and so does the dialog drawn above it.
+/// A floating maximized app clicked above its own dialog, then an unrelated
+/// window focused and the dialog made fullscreen or maximized: the app shows
+/// under the focus, and so does the dialog drawn above it.
 #[test]
 fn a_dialog_drawn_above_the_shown_maximized_window_shows() {
     for fullscreen in [true, false] {
@@ -1254,6 +1217,12 @@ fn a_dialog_drawn_above_the_shown_maximized_window_shows() {
         open_with(&mut world, 8, with_parent(7));
         float_on_map(&mut world, 8);
         draw(&mut world, 8, 200, 100);
+        world.handle_action(Action::FocusWindowId(WindowId(7)));
+        open(&mut world, 9);
+        float_on_map(&mut world, 9);
+        draw(&mut world, 9, 200, 100);
+        // Only now, with 9 focused: a covering dialog going fullscreen or
+        // maximized under its focused parent takes the focus instead.
         if fullscreen {
             world.handle_event(Event::FullscreenRequested {
                 id: WindowId(8),
@@ -1265,10 +1234,6 @@ fn a_dialog_drawn_above_the_shown_maximized_window_shows() {
                 maximized: true,
             });
         }
-        world.handle_action(Action::FocusWindowId(WindowId(7)));
-        open(&mut world, 9);
-        float_on_map(&mut world, 9);
-        draw(&mut world, 9, 200, 100);
         assert_eq!(floating_stack(&world), vec![8, 7, 9]);
         assert_eq!(focused(&world), Some(9));
         for id in [7, 8, 9] {
@@ -1293,162 +1258,28 @@ fn a_dialog_of_a_window_above_the_shown_maximized_one_shows() {
     open(&mut world, 7);
     float_on_map(&mut world, 7);
     draw(&mut world, 7, 300, 200);
-    for id in [7, 8] {
-        world.handle_event(Event::MaximizeRequested {
-            id: WindowId(id),
-            maximized: true,
-        });
-    }
+    world.handle_event(Event::MaximizeRequested {
+        id: WindowId(7),
+        maximized: true,
+    });
     for id in [8, 7, 6] {
         world.handle_action(Action::FocusWindowId(WindowId(id)));
     }
     open(&mut world, 9);
     float_on_map(&mut world, 9);
     draw(&mut world, 9, 200, 100);
+    // Maximized only once 9 has focus: under its focused parent 6 it would
+    // take the focus instead.
+    world.handle_event(Event::MaximizeRequested {
+        id: WindowId(8),
+        maximized: true,
+    });
     assert_eq!(floating_stack(&world), vec![8, 7, 6, 9]);
     assert_eq!(focused(&world), Some(9));
     for id in [7, 6, 8, 9] {
         assert!(placement(&world, id).visible, "{id} is hidden");
     }
     assert!(!placement(&world, 1).visible, "the strip shows through");
-}
-
-/// A focused covering parent with a floating dialog of its own: the parent
-/// is window 7 floating or window 1 tiled, fullscreen or maximized as asked,
-/// and the dialog 8 fullscreen or maximized. Focus ends on the parent.
-fn covering_parent_with_dialog(
-    floating_parent: bool,
-    parent_fullscreen: bool,
-    dialog_fullscreen: bool,
-) -> (World, u64) {
-    let mut world = strip_of(1, 1);
-    let parent = if floating_parent { 7 } else { 1 };
-    if floating_parent {
-        open(&mut world, 7);
-        float_on_map(&mut world, 7);
-        draw(&mut world, 7, 300, 200);
-    }
-    if parent_fullscreen {
-        world.handle_event(Event::FullscreenRequested {
-            id: WindowId(parent),
-            fullscreen: true,
-        });
-    } else {
-        world.handle_event(Event::MaximizeRequested {
-            id: WindowId(parent),
-            maximized: true,
-        });
-    }
-    open_with(&mut world, 8, with_parent(parent));
-    float_on_map(&mut world, 8);
-    draw(&mut world, 8, 200, 100);
-    if dialog_fullscreen {
-        world.handle_event(Event::FullscreenRequested {
-            id: WindowId(8),
-            fullscreen: true,
-        });
-    } else {
-        world.handle_event(Event::MaximizeRequested {
-            id: WindowId(8),
-            maximized: true,
-        });
-    }
-    world.handle_action(Action::FocusWindowId(WindowId(parent)));
-    assert_eq!(focused(&world), Some(parent));
-    (world, parent)
-}
-
-/// The dialog-above-parent rule while the parent covers: the dialog shows
-/// instead of waiting for focus (a modal dialog hidden under the app it
-/// blocks looks like a hang). A fullscreen one covers its parent, which
-/// hides; a maximized one leaves it drawn underneath.
-fn assert_the_dialog_covers(floating_parent: bool, parent_fullscreen: bool) {
-    for dialog_fullscreen in [true, false] {
-        let (world, parent) =
-            covering_parent_with_dialog(floating_parent, parent_fullscreen, dialog_fullscreen);
-        let case = format!("dialog fullscreen={dialog_fullscreen}");
-        let dialog = placement(&world, 8);
-        assert!(dialog.visible, "{case}: the dialog waits for focus");
-        assert_eq!(dialog.fullscreen, dialog_fullscreen, "{case}");
-        assert_eq!(
-            placement(&world, parent).visible,
-            !dialog_fullscreen,
-            "{case}: a fullscreen dialog covers its parent, a maximized one does not"
-        );
-    }
-}
-
-#[test]
-fn a_fullscreen_or_maximized_dialog_covers_its_focused_floating_fullscreen_parent() {
-    assert_the_dialog_covers(true, true);
-}
-
-#[test]
-fn a_fullscreen_or_maximized_dialog_covers_its_focused_floating_maximized_parent() {
-    assert_the_dialog_covers(true, false);
-}
-
-#[test]
-fn a_fullscreen_or_maximized_dialog_covers_its_focused_tiled_fullscreen_parent() {
-    assert_the_dialog_covers(false, true);
-}
-
-/// The same rule while the strip has focus: clicking a plain or maximized
-/// tiled window under its own fullscreen or maximized floating dialog keeps
-/// the dialog up, covering it, rather than hiding a modal dialog under the
-/// app it blocks. (An unrelated fullscreen or maximized floating window
-/// still hides while the strip has focus.) Every dialog kind is checked
-/// before the test fails, so a failure names each case.
-fn assert_the_dialog_stays_up_over_its_tiled_parent(parent_maximized: bool) {
-    let mut failures = Vec::new();
-    for dialog_fullscreen in [true, false] {
-        let mut world = strip_of(1, 1);
-        if parent_maximized {
-            world.handle_event(Event::MaximizeRequested {
-                id: WindowId(1),
-                maximized: true,
-            });
-        }
-        open_with(&mut world, 8, with_parent(1));
-        float_on_map(&mut world, 8);
-        draw(&mut world, 8, 200, 100);
-        if dialog_fullscreen {
-            world.handle_event(Event::FullscreenRequested {
-                id: WindowId(8),
-                fullscreen: true,
-            });
-        } else {
-            world.handle_event(Event::MaximizeRequested {
-                id: WindowId(8),
-                maximized: true,
-            });
-        }
-        world.handle_action(Action::FocusWindowId(WindowId(1)));
-        assert_eq!(focused(&world), Some(1));
-        let dialog = placement(&world, 8);
-        assert_eq!(dialog.fullscreen, dialog_fullscreen);
-        let parent = placement(&world, 1);
-        if !dialog.visible || parent.visible {
-            failures.push(format!(
-                "dialog fullscreen={dialog_fullscreen}: dialog visible={}, parent visible={}",
-                dialog.visible, parent.visible
-            ));
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "the dialog does not cover its parent: {failures:#?}"
-    );
-}
-
-#[test]
-fn a_fullscreen_or_maximized_dialog_stays_up_over_its_focused_plain_tiled_parent() {
-    assert_the_dialog_stays_up_over_its_tiled_parent(false);
-}
-
-#[test]
-fn a_fullscreen_or_maximized_dialog_stays_up_over_its_focused_maximized_tiled_parent() {
-    assert_the_dialog_stays_up_over_its_tiled_parent(true);
 }
 
 #[test]
