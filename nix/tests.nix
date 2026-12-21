@@ -15405,6 +15405,20 @@ let
         osThemeGreeterDark.config.fonts.packages;
       true
     )
+    # ...and the look's icon theme and cursor installed system-wide, as
+    # they were beside ReGreet (nothing else installs them on the
+    # system side); with the greeter target off, neither.
+    (
+      assert builtins.elem osThemeGreeterDark.config.programs.scoot.desktop.theme.icon.package
+        osThemeGreeterDark.config.environment.systemPackages;
+      assert builtins.elem osThemeGreeterDark.config.programs.scoot.desktop.theme.cursor.package
+        osThemeGreeterDark.config.environment.systemPackages;
+      assert
+        !(builtins.elem osThemeGreeterOff.config.programs.scoot.desktop.theme.icon.package osThemeGreeterOff.config.environment.systemPackages);
+      assert
+        !(builtins.elem osThemeGreeterOff.config.programs.scoot.desktop.theme.cursor.package osThemeGreeterOff.config.environment.systemPackages);
+      true
+    )
     # ...linen: its own photo behind a light login card...
     (
       assert allAssertionsHold osThemeGreeterLight.config;

@@ -29,7 +29,7 @@ module. What to change:
   scootgreet draws without a GPU.
 - `services.displayManager.regreet.*` settings no longer do anything
   through scoot: remove them. A look's `apps/regreet.css` is no longer
-  installed, and the published looks ship no `regreet.css`.
+  used, and the published looks ship no `regreet.css`.
 - For a screen reader at the login screen, set `services.orca.enable =
   true`; nothing else is needed. Without it, no screen reader is added.
 

@@ -139,6 +139,15 @@ let
   withRegreet = standalone { services.displayManager.regreet.enable = true; };
   noFontconfig = standalone { fonts.fontconfig.enable = false; };
   reading = standalone { programs.scootgreet.screenReader.enable = true; };
+  # The same with nothing else turning speech on: NixOS's graphical
+  # desktop bits (on beside greetd) and Orca's module each enable
+  # speech-dispatcher, so only here is the screen reader's own line
+  # what turns it on. The quiet twin shows speech is off otherwise.
+  noDesktopBits = {
+    services.graphical-desktop.enable = lib.mkForce false;
+  };
+  readingAlone = standalone (noDesktopBits // { programs.scootgreet.screenReader.enable = true; });
+  quietAlone = standalone noDesktopBits;
   readingAtStart = standalone {
     programs.scootgreet.screenReader = {
       enable = true;
@@ -462,6 +471,11 @@ let
       && lib.elem "XDG_DATA_HOME=/var/lib/scootgreet/screen-reader/data" reader.command
       && reading.config.systemd.tmpfiles.settings."10-scootgreet" ? "/var/lib/scootgreet/screen-reader"
       && readingAtStart.config.programs.scootgreet.settings.screen-reader.start;
+    "the screen reader turns speech on itself, when nothing else does" =
+      readingAlone.config.services.speechd.enable
+      && readingAlone.config.services.gnome.at-spi2-core.enable
+      && !quietAlone.config.services.speechd.enable
+      && !quietAlone.config.services.gnome.at-spi2-core.enable;
     "enable = false manages nothing" =
       !off.config.services.greetd.enable
       && !(off.config.environment.etc ? "scoot/greet.toml")

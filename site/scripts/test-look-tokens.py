@@ -399,9 +399,13 @@ class CiRunsTheCheck(unittest.TestCase):
 
     def test_every_input_runs_the_docs_site_job(self):
         ci = (REPO / ".github/workflows/ci.yml").read_text()
+        # Each pattern as an arm of its own line, so a longer path that
+        # ends the same way (crates/scootlaunch/src/looks/*) never stands in.
         for pattern in ("looks/*)", "crates/scootui/src/surface.rs)"):
             with self.subTest(pattern=pattern):
-                arm = ci[ci.index(pattern):]
+                hit = re.search(r"^\s+" + re.escape(pattern), ci, re.M)
+                self.assertIsNotNone(hit, f"no arm {pattern} in ci.yml")
+                arm = ci[hit.start():]
                 arm = arm[: arm.index(";;")]
                 self.assertIn("docs_site=true", arm)
 

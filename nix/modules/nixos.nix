@@ -3071,6 +3071,12 @@ in
           package = lib.mkDefault cfg.desktop.theme.fonts.sansPackage;
           family = lib.mkDefault greeterSans;
         };
+        # The look's icon theme and cursor, system-wide on the lookup
+        # paths every session reads (the `!= null` guards keep a null
+        # out of the list).
+        environment.systemPackages =
+          lib.optional (cfg.desktop.theme.icon.package != null) cfg.desktop.theme.icon.package
+          ++ lib.optional (cfg.desktop.theme.cursor.package != null) cfg.desktop.theme.cursor.package;
       }
     )
   ];

@@ -520,7 +520,7 @@ export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-scoot}"
 # thing -- a scoot Wayland session on this seat -- so `wayland` is
 # always the true answer, whatever the login around it said. A greeter
 # login usually arrives with `wayland` already (greetd derives it from
-# the `wayland-sessions` entry, ReGreet passes it through), and then
+# the `wayland-sessions` entry, and the greeter passes it through), and then
 # this changes nothing; a console login (`scoot-session` by hand from
 # a VT, over ssh) arrives with it unset or `tty`, describing the
 # terminal the launcher was run from rather than the session being
