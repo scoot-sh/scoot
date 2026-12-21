@@ -1650,7 +1650,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Pulls from the project's public Cachix cache, which nix-build.yml
+      # fills from main only (its push step is the only one that holds the
+      # token). That cache holds the shared crane dependency build,
+      # scoot-base-deps, which is the largest single build here (about
+      # 3 min in merge-queue run 50655909567). It depends only on the
+      # manifests and Cargo.lock, so most runs substitute it. Pull only:
+      # this sets two nix.conf lines, references no secret and adds no
+      # action. A substituted path is the output of the same derivation,
+      # built on main and signed by the cache's key, so every check still
+      # builds and runs against the same inputs.
       - uses: DeterminateSystems/nix-installer-action@v23
+        with:
+          extra-conf: |
+            extra-substituters = https://scoot-sh.cachix.org
+            extra-trusted-public-keys = scoot-sh.cachix.org-1:QMj7CMw8uqZxrvqqm6SggdxTHz6Q4prt30ydDcXJXCo=
 
       - name: nix fmt --check (all tracked .nix)
         run: |
