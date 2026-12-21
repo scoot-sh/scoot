@@ -17,7 +17,7 @@ use scootui::auth_screen::layout::{self, Side};
 use scootui::entry::{MENU_GAP, MENU_ROW, POPUP_GAP};
 use scootui::surface::ROW_INSET;
 use scootui::surface::auth::AVATAR_SMALL;
-use support::desk::{Desk, Options, card};
+use support::desk::{Desk, Options, QUIET, QUIET_ENV, card};
 use support::fake_greetd::Pam;
 
 const PASSWORD: &str = "correct-horse";
@@ -674,6 +674,7 @@ fn escape_leaves_a_login_service_that_stopped_answering_from_any_control() {
         passwd: PEOPLE,
         state: Some("last-user alice\n"),
         sessions: SWAY,
+        env: QUIET_ENV,
         ..Options::default()
     };
     let scripts = [("alice", vec![Pam::Hold])];
@@ -701,11 +702,12 @@ fn escape_leaves_a_login_service_that_stopped_answering_from_any_control() {
         }
         desks.push((tag, open, Instant::now(), desk));
     }
-    // greetd's silence is said at 45 s.
+    // greetd's silence is said at QUIET.
+    let said = QUIET + Duration::from_secs(2);
     let (_, _, first, _) = &desks[0];
-    std::thread::sleep(Duration::from_secs(47).saturating_sub(first.elapsed()));
+    std::thread::sleep(said.saturating_sub(first.elapsed()));
     for (tag, open, began, mut desk) in desks {
-        std::thread::sleep(Duration::from_secs(47).saturating_sub(began.elapsed()));
+        std::thread::sleep(said.saturating_sub(began.elapsed()));
         if let Some(key) = open {
             let calm = desk.settled(1);
             desk.key(key);

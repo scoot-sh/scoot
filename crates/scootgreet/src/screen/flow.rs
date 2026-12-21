@@ -89,6 +89,11 @@ pub const DROPPED: &str = "The login service stopped while signing in. Type your
 /// it. PAM's usual waits are over by then: a fail delay takes 2 s, a
 /// security key's touch and a `pam_fprintd` try 30 s each.
 pub const QUIET: Duration = Duration::from_secs(45);
+/// Under the `test-support` feature only, what the integration tests set
+/// to wait less than [`QUIET`]. The shipped build never has the feature,
+/// so it neither reads nor holds the name.
+#[cfg(feature = "test-support")]
+pub const QUIET_FOR_TESTS: &str = "SCOOTGREET_TEST_QUIET_MS";
 /// The same at a fingerprint reader, whose time can be set longer. The screen
 /// says what to do there until then.
 const QUIET_FINGER: Duration = Duration::from_secs(120);
@@ -98,6 +103,24 @@ const QUIET_FINGER: Duration = Duration::from_secs(120);
 pub const GIVE_UP: Duration = Duration::from_secs(6 * 60);
 /// Connections lost in a row in one name's login before the name is dropped.
 pub const LOSSES_PER_NAME: u32 = 3;
+
+/// [`QUIET`].
+#[cfg(not(feature = "test-support"))]
+fn quiet() -> Duration {
+    QUIET
+}
+
+/// [`QUIET`], or the milliseconds [`QUIET_FOR_TESTS`] names, read once.
+#[cfg(feature = "test-support")]
+fn quiet() -> Duration {
+    static SET: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *SET.get_or_init(|| {
+        std::env::var(QUIET_FOR_TESTS)
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+            .map_or(QUIET, Duration::from_millis)
+    })
+}
 /// Connections lost in a row, with no login decided in between, before the
 /// text login's turn: two names' worth.
 pub const MAX_LOSSES: u32 = 2 * LOSSES_PER_NAME;
@@ -1255,7 +1278,7 @@ impl Card {
             + if self.wants_finger() {
                 QUIET_FINGER
             } else {
-                QUIET
+                quiet()
             }
     }
 

@@ -49,6 +49,12 @@ png = "0.18"
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 xkbcommon = { version = "0.9", default-features = false }
 
+[features]
+# The integration tests' shorter wait for a silent greetd (`QUIET`'s
+# `SCOOTGREET_TEST_QUIET_MS`). Off in every shipped build: only CI's nextest
+# run turns it on, and `cargo test` without it keeps the real 45 s.
+test-support = []
+
 [lints.rust]
 # One `#[allow(unsafe_code)]`: `src/fd.rs`, adopting `--answers-fd`.
 unsafe_code = "deny"

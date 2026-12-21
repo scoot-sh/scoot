@@ -24,6 +24,22 @@ const BIN: &str = env!("CARGO_BIN_EXE_scootgreet");
 /// least that long.
 pub const NEGATIVE_WINDOW: Duration = Duration::from_millis(1500);
 
+/// How long the screen waits on a silent greetd before it says so. Under
+/// `test-support` the tests tell it a shorter time through
+/// [`QUIET_ENV`], which still leaves "Still checking…" (from 10 s) and a
+/// confirm closing by itself before it; without the feature the screen
+/// keeps the shipped 45 s, and so does this.
+#[cfg(feature = "test-support")]
+pub const QUIET: Duration = Duration::from_secs(24);
+#[cfg(not(feature = "test-support"))]
+pub const QUIET: Duration = Duration::from_secs(45);
+
+/// What tells the screen [`QUIET`]: nothing without `test-support`.
+#[cfg(feature = "test-support")]
+pub const QUIET_ENV: &[(&str, &str)] = &[("SCOOTGREET_TEST_QUIET_MS", "24000")];
+#[cfg(not(feature = "test-support"))]
+pub const QUIET_ENV: &[(&str, &str)] = &[];
+
 pub struct Options<'a> {
     /// `greet.toml`.
     pub config: &'a str,

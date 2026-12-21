@@ -67,7 +67,11 @@ side so a run costs the longest job, not the sum:
   event that classifies no diff (main, nightly, dispatch).
   `check-ci-filters.py` reads `BUILDS_ON`, fails when it lacks a crate the
   copy builds on, and fails when a file of those inputs leaves the output
-  false.
+  false. Its nextest run turns on scootgreet's `test-support` feature,
+  which lets the screen read `SCOOTGREET_TEST_QUIET_MS`: the two tests of
+  a silent greetd wait 24 s, not 45. `cargo test` and every shipped
+  build leave it off, so the queue's one-process run still waits the real
+  45 s, and the flow's unit tests pin the constant with a fake clock.
 - `scootbg`, `scootlaunch`, `scootnotify`, `portal` and `look` keep their
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`

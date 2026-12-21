@@ -3558,7 +3558,9 @@ jobs:
 
       - name: cargo clippy
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo clippy -p scootgreet --all-targets -- -D warnings
+        run: |
+          cargo clippy -p scootgreet --all-targets -- -D warnings
+          cargo clippy -p scootgreet --all-targets --features test-support -- -D warnings
 
       # scootgreet is `deny(unsafe_code)` with one allowed function, the
       # adoption of `--answers-fd`'s descriptor in src/fd.rs.
@@ -3616,8 +3618,11 @@ jobs:
           export SCOOTBAR_TEST_SWAY="$sway/bin/sway"
           cage=$(nix build --inputs-from . nixpkgs#cage --no-link --print-out-paths)
           export PATH="$cage/bin:$PATH"
-          cargo build -p scoot -p scootgreet
-          cargo nextest run -p scootgreet --no-fail-fast
+          # `test-support` lets the two tests of a silent greetd wait 24 s
+          # instead of the screen's 45 s. `cargo test` runs without it, so
+          # the queue still sees the real wait.
+          cargo build -p scoot -p scootgreet --features scootgreet/test-support
+          cargo nextest run -p scootgreet --features test-support --no-fail-fast
           scripts/ci-cargo-test -p scootgreet
 
       # No `libc` crate (rustix stays on its `linux_raw` backend), and the

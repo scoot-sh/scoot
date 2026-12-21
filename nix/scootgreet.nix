@@ -2,10 +2,11 @@
 # file, called with `callPackage` from flake.nix, as the other shell apps
 # are.
 #
-# One build: the crate has no Cargo features. One C library past std's:
-# libxkbcommon (the seat keyboard, through scootui), in `buildInputs` so
-# the binary's RUNPATH finds it. It talks to greetd over its socket and to
-# logind over D-Bus in pure Rust, so it links no PAM.
+# One build, without features (`test-support` is only for CI's tests).
+# One C library past std's: libxkbcommon (the seat keyboard, through
+# scootui), in `buildInputs` so the binary's RUNPATH finds it. It talks
+# to greetd over its socket and to logind over D-Bus in pure Rust, so it
+# links no PAM.
 #
 # Only the binary: the two scripts greetd runs
 # (crates/scootgreet/scripts) are filled in by whoever installs them. On

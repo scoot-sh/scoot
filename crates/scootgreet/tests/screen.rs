@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use scootui::test_support::{PATIENCE, TYPED_LAYOUTS};
-use support::desk::{Caged, Desk, Greeter, Options, settings};
+use support::desk::{Caged, Desk, Greeter, Options, QUIET, QUIET_ENV, settings};
 use support::fake_greetd::{FakeGreetd, Pam};
 use support::virtual_keyboard::{VirtualKeyboard, can_compose};
 
@@ -243,7 +243,11 @@ fn a_name_that_breaks_the_login_service_traps_nobody() {
 fn a_login_service_that_never_answers_is_said_and_escape_leaves() {
     let scripts = [("alice", vec![Pam::Hold])];
     let mut shots = Shots::new();
-    let Some(mut desk) = shots.start("hung", &scripts, "", Options::default()) else {
+    let options = Options {
+        env: QUIET_ENV,
+        ..Options::default()
+    };
+    let Some(mut desk) = shots.start("hung", &scripts, "", options) else {
         return;
     };
     let began = Instant::now();
@@ -256,9 +260,9 @@ fn a_login_service_that_never_answers_is_said_and_escape_leaves() {
     // "Still checking…" from 10 s on, then not a frame until it is said.
     std::thread::sleep(Duration::from_secs(20));
     let checking = desk.settled(1);
-    std::thread::sleep(Duration::from_secs(44).saturating_sub(began.elapsed()));
+    std::thread::sleep((QUIET - Duration::from_secs(1)).saturating_sub(began.elapsed()));
     shots.keep(desk.changed(1, &checking), "not-answering");
-    assert!(began.elapsed() >= Duration::from_secs(45), "too early");
+    assert!(began.elapsed() >= QUIET, "too early");
     desk.key("Escape");
     assert_eq!(desk.greeter.status(), Some(1), "{}", desk.greeter.log());
     assert!(desk.greeter.log().contains("does not answer"));
