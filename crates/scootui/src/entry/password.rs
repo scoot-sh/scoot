@@ -159,15 +159,15 @@ impl<S: SecretStore> PasswordEntry<S> {
         self.store.bytes().len()
     }
 
-    /// Characters held: what the mask draws. Crate-private so it reaches
-    /// the paint and no log.
-    pub(crate) fn char_len(&self) -> usize {
+    /// Characters held: what the mask draws, and all a screen reader is
+    /// told of the secret (as GTK's password entry tells it). Never log it.
+    pub fn char_len(&self) -> usize {
         self.secret().chars().count()
     }
 
     /// Characters before the caret: where the paint puts the caret bar
     /// over the mask. The caret moves in characters, never bytes.
-    pub(crate) fn caret_chars(&self) -> usize {
+    pub fn caret_chars(&self) -> usize {
         self.secret()
             .get(..self.caret.min(self.len))
             .unwrap_or("")

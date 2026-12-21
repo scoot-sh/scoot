@@ -89,6 +89,30 @@ pub enum KeyAction {
     Ignored,
 }
 
+/// The modifiers held (or locked) when a key came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub caps_lock: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// Super.
+    pub logo: bool,
+    pub num_lock: bool,
+}
+
+/// One key as it came, for a screen reader to be handed
+/// ([`Input::take_key`]): never the text it typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyNote {
+    /// Pressed, or repeated while held; false for a release.
+    pub pressed: bool,
+    pub keysym: u32,
+    /// The kernel's keycode (`wl_keyboard`'s; X's is 8 more).
+    pub evdev: u32,
+    pub modifiers: Modifiers,
+}
+
 /// The seat keyboard plus the locker's extras.
 pub struct Input {
     seat: KeyboardSeat,
@@ -105,6 +129,12 @@ pub struct Input {
     compose: ComposeFrom,
     /// The program, before its warnings.
     app: &'static str,
+    /// Shift's, Lock's and Num Lock's bits, as the keymap has them.
+    other_masks: (u32, u32, u32),
+    /// Every modifier bit in effect (depressed, latched or locked).
+    mods: u32,
+    /// The last key decoded, until taken.
+    last_key: Option<KeyNote>,
 }
 
 impl std::fmt::Debug for Input {
@@ -167,7 +197,42 @@ impl Input {
             num: false,
             compose,
             app,
+            // The usual Shift, Lock and Mod2 bits, likewise.
+            other_masks: (1 << 0, 1 << 1, 1 << 4),
+            mods: 0,
+            last_key: None,
         }
+    }
+
+    /// The key the last event or repeat decoded, once: what a screen
+    /// reader is handed, so it can say what the key typed.
+    pub fn take_key(&mut self) -> Option<KeyNote> {
+        self.last_key.take()
+    }
+
+    /// The modifiers in effect now.
+    fn modifiers(&self) -> Modifiers {
+        let (shift, lock, num) = self.other_masks;
+        let (logo, alt) = self.chord_mask;
+        let on = |mask: u32| self.mods & mask != 0;
+        Modifiers {
+            shift: on(shift),
+            caps_lock: on(lock),
+            ctrl: on(self.ctrl_mask),
+            alt: on(alt),
+            logo: on(logo),
+            num_lock: on(num),
+        }
+    }
+
+    /// Notes `out`, decoded from `evdev`, for [`Self::take_key`].
+    fn note(&mut self, evdev: u32, out: KeyOutput, pressed: bool) {
+        self.last_key = Some(KeyNote {
+            pressed,
+            keysym: out.keysym,
+            evdev,
+            modifiers: self.modifiers(),
+        });
     }
 
     /// Caps Lock is on.
@@ -239,6 +304,15 @@ impl Input {
         if logo < 32 && alt < 32 {
             self.chord_mask = (1 << logo, 1 << alt);
         }
+        let bit = |name: &str| {
+            let index = keymap.mod_get_index(name);
+            if index < 32 { 1u32 << index } else { 0 }
+        };
+        self.other_masks = (
+            bit(xkb::MOD_NAME_SHIFT),
+            bit(xkb::MOD_NAME_CAPS),
+            bit(xkb::MOD_NAME_NUM),
+        );
     }
 
     /// Feed one `wl_keyboard` event. `entry` is edited only when
@@ -291,6 +365,7 @@ impl Input {
             } => {
                 self.seat
                     .modifiers_event(mods_depressed, mods_latched, mods_locked, group);
+                self.mods = mods_depressed | mods_latched | mods_locked;
                 self.ctrl = mods_depressed & self.ctrl_mask != 0;
                 let (logo, alt) = self.chord_mask;
                 self.chord = mods_depressed & logo != 0 && mods_depressed & alt != 0;
@@ -316,6 +391,9 @@ impl Input {
                     return KeyAction::Ignored;
                 };
                 let output = self.seat.key_event(key, state, &mut self.text);
+                if let Some(out) = output {
+                    self.note(key, out, state != KeyState::Released);
+                }
                 let action = match output {
                     Some(out) if state != KeyState::Released => {
                         self.apply(out, entry, accepts_typing)
@@ -336,7 +414,10 @@ impl Input {
         accepts_typing: bool,
     ) -> KeyAction {
         let action = match self.seat.tick(&mut self.text) {
-            Some((_, out)) => self.apply(out, entry, accepts_typing),
+            Some((evdev, out)) => {
+                self.note(evdev, out, true);
+                self.apply(out, entry, accepts_typing)
+            }
             None => KeyAction::Ignored,
         };
         wipe(&mut self.text);

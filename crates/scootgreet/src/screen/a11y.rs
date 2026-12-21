@@ -3,15 +3,20 @@
 //! after each turn, only while a screen reader can be served, and what the
 //! message row and the Caps Lock warning say, spoken without moving focus.
 //!
-//! Never any typed text: the username field and the password field are
-//! named for what they ask, never for what is in them, and no node has a
-//! text interface. A picked person is named as the list shows them, which
-//! the screen already shows anyone at it.
+//! The fields are named for what they ask, never for what is in them.
+//! Their text is a screen reader's as GTK gives it: the username field's
+//! as typed, the password field's as one mask character per character
+//! typed and nothing more (its length, which the dots show). Each key is
+//! handed on so the screen reader can say what it typed, a password
+//! field's masked ([`scoot_dbus::atspi::key`]). A picked person is named
+//! as the list shows them, which the screen already shows anyone at it.
 
 use std::fmt::Write as _;
 
+use scoot_dbus::atspi::key::Held;
 use scoot_dbus::atspi::tree::NO_PARENT;
-use scoot_dbus::atspi::{Bridge, NodeId, Politeness, Tree, role, state};
+use scoot_dbus::atspi::{Bridge, Key, NodeId, Politeness, Tree, role, state};
+use scootui::auth_screen::input::KeyNote;
 use scootui::entry::{ConfirmFocus, MessageKind, MessageLine, PickerKind, Pickers, PowerAction};
 
 use super::flow::{Field, Flow};
@@ -103,6 +108,13 @@ impl A11y {
         self.bridge.commit();
     }
 
+    /// Hands a screen reader `note`, a key the screen got, so it can say
+    /// what the key typed: masked when typing goes into a password field
+    /// (`secret`). Nothing while none listens.
+    pub fn key(&mut self, note: KeyNote, secret: bool) {
+        self.bridge.key(key_of(note), secret);
+    }
+
     /// What the rows say that focus does not: the message row's line, the
     /// power row's refusal, Caps Lock turned on.
     fn speak(&mut self, drawn: &Drawn<'_>) {
@@ -145,6 +157,20 @@ impl A11y {
         }
         self.caps = drawn.caps_lock;
     }
+}
+
+/// `note` as AT-SPI has a key: X's keycode, AT-SPI's modifier bits.
+pub fn key_of(note: KeyNote) -> Key {
+    let m = note.modifiers;
+    let held = Held {
+        shift: m.shift,
+        caps_lock: m.caps_lock,
+        ctrl: m.ctrl,
+        alt: m.alt,
+        logo: m.logo,
+        num_lock: m.num_lock,
+    };
+    Key::from_evdev(note.pressed, note.keysym, note.evdev, held)
 }
 
 /// A field's prompt as its name: PAM's "Password: " is "Password".
@@ -277,6 +303,25 @@ pub fn build(tree: &mut Tree, scratch: &mut String, drawn: &Drawn<'_>) {
     );
     let field_id = if plain { FIELD_PLAIN } else { FIELD_HIDDEN };
     tree.set_name(field_id, prompt);
+    // Its text, as GTK's entries give theirs: a password only as many
+    // mask characters as the dots draw.
+    match drawn.flow.field() {
+        Field::Plain(entry) => {
+            let text = entry.text();
+            let caret = text.get(..entry.caret()).map_or(0, |s| s.chars().count());
+            tree.set_text(FIELD_PLAIN, text, caret, entry.selected_all());
+            tree.set_no_text(FIELD_HIDDEN);
+        }
+        Field::Hidden(entry) => {
+            tree.set_masked(
+                FIELD_HIDDEN,
+                entry.char_len(),
+                entry.caret_chars(),
+                entry.selected_all(),
+            );
+            tree.set_no_text(FIELD_PLAIN);
+        }
+    }
     // A hint under the field is what the field is for.
     let hint = match drawn.row.kind() {
         Some(MessageKind::Hint) => drawn.row.text().unwrap_or(""),

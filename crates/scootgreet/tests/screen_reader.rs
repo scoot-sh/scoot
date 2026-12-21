@@ -14,6 +14,7 @@ mod support {
     pub mod fake_logind;
     pub mod hung;
     pub mod power;
+    pub mod virtual_keyboard;
 }
 
 use scoot_dbus::atspi::{role, state};
@@ -24,6 +25,7 @@ use support::fake_greetd::Pam;
 use support::fake_logind::{FakeLogind, Script};
 use support::hung::{Hung, PROMPT, name_reaches_greetd};
 use support::power::{PASSWORD, asked, buttons, password};
+use support::virtual_keyboard::VirtualKeyboard;
 
 const NODE: &str = "/org/a11y/atspi/accessible/";
 
@@ -97,6 +99,7 @@ fn start_with(
             config: options.config,
             passwd: options.passwd,
             sessions: options.sessions,
+            scoot: options.scoot,
             ..Options::default()
         },
     )?;
@@ -208,9 +211,168 @@ fn a_screen_reader_reads_the_card_and_hears_focus_move_in_the_order_drawn() {
     assert!(logind.actions().is_empty(), "nothing was powered off");
 }
 
+/// What the field's text-changed insertions said, in order.
+fn inserted(heard: &[Heard], id: u16) -> String {
+    heard
+        .iter()
+        .filter(|h| h.member == "TextChanged" && h.detail == "insert" && h.path == node(id))
+        .filter_map(|h| h.text.clone())
+        .collect()
+}
+
+/// Field `id`'s whole text, read as a screen reader reads it.
+fn text_of(r: &mut Reader, id: u16) -> String {
+    let mut w = scoot_dbus::proto::Writer::new();
+    w.i32(0);
+    w.i32(-1);
+    let (_, body) = r
+        .client
+        .call(
+            &r.app,
+            &node(id),
+            "org.a11y.atspi.Text",
+            "GetText",
+            "ii",
+            &w.take_body().unwrap(),
+        )
+        .expect("its text");
+    scoot_dbus::proto::Reader::le(&body)
+        .str()
+        .unwrap()
+        .to_owned()
+}
+
 #[test]
-fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
+fn a_typed_username_is_heard_as_typed_and_its_keys_are_handed_on() {
+    let Some(mut r) = start("reader-name", &[("alice", password())], None) else {
+        return;
+    };
+    r.client.clear();
+    r.desk.type_text("alice");
+    r.client.wait_for("each letter heard", |heard| {
+        inserted(heard, USERNAME) == "alice"
+    });
+    assert_eq!(text_of(&mut r, USERNAME), "alice");
+    r.desk.key("BackSpace");
+    r.client.wait_for("the last letter deleted", |heard| {
+        heard.iter().any(|h| {
+            h.member == "TextChanged"
+                && h.detail == "delete"
+                && h.path == node(USERNAME)
+                && (h.detail1, h.text.as_deref()) == (4, Some("e"))
+        })
+    });
+    let pressed: Vec<u32> = r
+        .stack
+        .keys()
+        .into_iter()
+        .filter(|(key, _)| !key.released)
+        .map(|(key, _)| key.keysym)
+        .collect();
+    assert_eq!(
+        pressed,
+        [0x61, 0x6c, 0x69, 0x63, 0x65, 0xff08],
+        "{pressed:x?}"
+    );
+}
+
+#[test]
+fn a_key_let_go_after_focus_moved_goes_as_its_press_did() {
+    let options = Options {
+        scoot: "[virtual_input]\nenabled = true\n",
+        ..Options::default()
+    };
+    let Some(mut r) = start_with(
+        "reader-let-go",
+        &[("alice", password())],
+        None,
+        &options,
+        USERNAME,
+    ) else {
+        return;
+    };
+    let socket = r
+        .desk
+        .session
+        .runtime_dir()
+        .join(&r.desk.session.wayland_display);
+    let mut keyboard = VirtualKeyboard::plug_in(&socket, "us", "", "");
+    // A name's last letter still down as Enter takes the screen on to the
+    // password: let go there, it goes as itself.
+    keyboard.type_text("alic");
+    keyboard.hold("e");
+    keyboard.key("Return");
+    r.focus_on(SECRET, "the password field focused");
+    keyboard.let_go("e");
+    // A password's key still down as Escape takes the screen back to the
+    // name: let go there, it still is not itself.
+    keyboard.hold("x");
+    r.client.wait_for("a mask in the field", |heard| {
+        inserted(heard, SECRET).starts_with('\u{25cf}')
+    });
+    keyboard.key("Escape");
+    r.focus_on(USERNAME, "Escape back to the name");
+    keyboard.let_go("x");
+    // A key typed after, as a mark: once its release is in (KEY_Z is
+    // evdev 44), so is x's.
+    keyboard.type_text("z");
+    let keys = |r: &Reader| -> Vec<(bool, u32, u32)> {
+        r.stack
+            .keys()
+            .into_iter()
+            .map(|(key, _)| (key.released, key.keysym, key.keycode))
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !keys(&r).contains(&(true, u32::from(b'z'), 52)) {
+        assert!(std::time::Instant::now() < deadline, "{:x?}", keys(&r));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let keys = keys(&r);
+    assert!(
+        keys.iter().all(|&(_, keysym, _)| keysym != u32::from(b'x')),
+        "a password key went as itself: {keys:x?}"
+    );
+    // KEY_E is evdev 18.
+    let e: Vec<_> = keys
+        .iter()
+        .filter(|&&(_, keysym, _)| keysym == u32::from(b'e'))
+        .collect();
+    assert_eq!(e.first(), Some(&&(false, u32::from(b'e'), 26)), "{keys:x?}");
+    assert_eq!(e.last(), Some(&&(true, u32::from(b'e'), 26)), "{keys:x?}");
+}
+
+#[test]
+fn a_key_typed_on_a_power_button_goes_into_the_password_masked() {
+    let Some(logind) = FakeLogind::start(Script::all("yes")) else {
+        return;
+    };
+    let Some(mut r) = start("reader-row-typed", &[("alice", password())], Some(&logind)) else {
+        return;
+    };
+    asked(&r.desk, &logind);
+    r.desk.sign_in_as("alice");
+    r.focus_on(SECRET, "the password field focused");
+    r.desk.key("Tab");
+    r.focus_on(SUSPEND, "Tab to Suspend");
+    let before = r.stack.keys().len();
+    r.client.clear();
+    // Typed on the button, it is the field's: focus goes back, the key in.
+    r.desk.type_text("q");
+    r.client.wait_for("a mask in the field", |heard| {
+        inserted(heard, SECRET) == "\u{25cf}"
+    });
+    let typed: Vec<_> = r.stack.keys().into_iter().skip(before).collect();
+    assert!(!typed.is_empty());
+    for (key, _) in &typed {
+        assert_eq!(key.keysym, scoot_dbus::atspi::key::MASK_KEYSYM, "{key:?}");
+    }
+}
+
+#[test]
+fn a_typed_password_is_heard_only_as_masks_and_a_wrong_one_is_spoken_where_focus_is() {
     const WRONG: &str = "wrong-battery-staple";
+    const MASK: char = '\u{25cf}';
     let Some(mut r) = start(
         "reader-secret",
         &[("alice", password()), ("alice", password())],
@@ -221,30 +383,31 @@ fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
     r.desk.sign_in_as("alice");
     r.focus_on(SECRET, "the password field focused");
     r.client.clear();
+    let before = r.stack.keys().len();
     r.desk.type_text(WRONG);
+    let masks: String = std::iter::repeat_n(MASK, WRONG.len()).collect();
+    // Each key is heard, as GTK's password entry says one: a mask.
+    r.client.wait_for("a mask for each key", |heard| {
+        inserted(heard, SECRET) == masks
+    });
     r.desk.idle();
-    // Typing says nothing: no character is ever a name, a text or an event.
     let walked = r.client.walk(&r.app);
     assert!(
         walked
             .iter()
             .all(|s| !s.name.contains(WRONG) && !s.description.contains(WRONG))
     );
-    let (_, interfaces) = r
-        .client
-        .call(
-            &r.app,
-            &node(SECRET),
-            "org.a11y.atspi.Accessible",
-            "GetInterfaces",
-            "",
-            &[],
-        )
-        .expect("its interfaces");
-    assert!(
-        !interfaces.windows(4).any(|w| w == b"Text"),
-        "the password field has no text to read"
-    );
+    assert_eq!(text_of(&mut r, SECRET), masks, "its text is the dots");
+    // Its keys went to the registry masked: none as itself.
+    let typed: Vec<_> = r.stack.keys().into_iter().skip(before).collect();
+    assert_eq!(typed.len(), 2 * WRONG.len(), "{typed:?}");
+    for (key, _) in &typed {
+        assert_eq!(
+            (key.keysym, key.keycode, key.modifiers & 3),
+            (scoot_dbus::atspi::key::MASK_KEYSYM, 0, 0),
+            "{key:?}"
+        );
+    }
     r.desk.key("Return");
     r.client.wait_for("the refusal spoken", |heard| {
         heard.iter().any(|h| h.member == "Announcement")
@@ -286,6 +449,22 @@ fn the_password_is_never_told_and_a_wrong_one_is_spoken_where_focus_is() {
             !r.client.replies().windows(bytes.len()).any(|w| w == bytes),
             "a reply carried {secret:?}"
         );
+    }
+    // Nor any key of either: every key handed on since the field took
+    // focus is a mask or one that types nothing.
+    let handed: Vec<_> = r.stack.keys().into_iter().skip(before).collect();
+    for (key, body) in &handed {
+        assert!(
+            !WRONG
+                .chars()
+                .chain(PASSWORD.chars())
+                .any(|c| key.keysym == u32::from(c)),
+            "a key went as itself: {key:?}"
+        );
+        for secret in [WRONG, PASSWORD] {
+            let bytes = secret.as_bytes();
+            assert!(!body.windows(bytes.len()).any(|w| w == bytes));
+        }
     }
     assert_eq!(r.stack.embedded().len(), 1, "registered once");
 }

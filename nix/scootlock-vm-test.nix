@@ -13,11 +13,12 @@
 #   the lock, as a user's screen reader is;
 # - scootlock locks the session and checks through PAM's `scootlock`
 #   service. The client finds its tree (the window, the user's name, the
-#   focused password field, no button, no text interface), hears the
-#   window activated and the field focused, and hears a wrong password's
-#   refusal spoken without focus moving. Orca's debug log (in the build's
-#   output) shows Orca saying the password field and the refusal, and
-#   never a typed password. The right password unlocks (exit 0), and
+#   focused password field, no button), listed once, hears the window
+#   activated and the field focused, one mask (●) inserted per password
+#   key, and a wrong password's refusal spoken without focus moving.
+#   Orca's debug log (in the build's output) shows Orca saying the
+#   password field, echoing each key as ●, and the refusal, and never a
+#   typed password. The right password unlocks (exit 0), and
 #   scoot says the session is unlocked.
 # - Then with no screen reader running: Super+Alt+S on the lock screen
 #   starts Orca (installed, so no setting is needed; `lock.toml` only
@@ -178,7 +179,16 @@ pkgs.testers.runNixOSTest {
             display = machine.succeed("cd ${runtime} && ls | grep -E '^wayland-[0-9]+$' | head -n1").strip()
             assert display, "scoot made no Wayland socket"
             session = f"--setenv=WAYLAND_DISPLAY={display} --setenv=XDG_SESSION_TYPE=wayland"
-            machine.log(as_alice("busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress"))
+            a11y_bus = as_alice("busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress")
+            machine.log(a11y_bus)
+            # The keys on the accessibility bus, for a failure to show: what
+            # the lock screen hands the registry and what the registry hands
+            # Orca.
+            address = a11y_bus.split('"')[1]
+            as_alice(
+                f"systemd-run --user --unit=a11y-monitor -- ${pkgs.runtimeShell} -c "
+                f"'${pkgs.dbus}/bin/dbus-monitor --address {address} > /tmp/a11y-monitor.log 2>&1'"
+            )
             as_alice(f"systemd-run --user --unit=listener -- {client} listen /tmp/heard.jsonl")
             wait_heard("the listener", lambda e: e["type"] == "listening")
             # Not --unit=orca: the Orca package ships its own orca.service.
@@ -222,7 +232,10 @@ pkgs.testers.runNixOSTest {
             assert field["name"] == "Password" and field["focused"], field
             assert field["description"] == "Type your password to unlock", field
             assert not any(n["role"] == "push button" for n in tree), roles
-            assert not any(n["text"] for n in tree), "a node offers its text"
+            assert not any(n["text"] for n in tree), "a node offers text nothing typed"
+            # Registered once: one lock screen, one application.
+            listed = as_alice(f"{client} count scootlock").strip()
+            assert listed == "1", f"the desktop lists the lock screen {listed} times"
             assert all(n["showing"] for n in tree), tree
             wait_heard(
                 "the lock screen's window activated",
@@ -238,9 +251,37 @@ pkgs.testers.runNixOSTest {
         with subtest("Orca, already running in the session, says the password field"):
             mark = says(r"Speaking '[^']*\bPassword\b", mark)
 
-        with subtest("a wrong password: the refusal is spoken, focus stays, no typed character is told"):
+        with subtest("a wrong password: each key is echoed as a dot, the refusal is spoken, focus stays"):
             marked = len(heard())
-            as_alice(f"{scoot} msg type orca-heard-7")
+
+            def inserted():
+                return "".join(
+                    e.get("data", "")
+                    for e in heard()[marked:]
+                    if e["type"] == "object:text-changed:insert" and e.get("role") == "password text"
+                )
+
+            def echoes():
+                return sum("Speaking '\u25cf'" in line for line in speaking()[mark:])
+
+            # Each key at a person's pace, as GTK's password entry has Orca
+            # echo it: its mask, never itself.
+            for typed, key in enumerate("orca-heard-7", start=1):
+                as_alice(f"{scoot} msg type {key}")
+
+                def echoed(last_try):
+                    if last_try:
+                        machine.log("\n".join(speaking()[mark:]) or f"Orca said nothing since line {mark}")
+                        machine.log(f"the field said {inserted()!r}")
+                        machine.log(machine.succeed("grep -n -A12 -E 'DeviceEvent|Keystroke' /tmp/a11y-monitor.log | tail -n 300 || true"))
+                        wanted = ("AXDeviceManager", "INPUT EVENT", "KEYBOARD", "key watcher", "Insertion", "Reason for")
+                        log = machine.succeed("cat ${orcaDebug} || true")
+                        machine.log("\n".join([line for line in log.splitlines() if any(w in line for w in wanted)][-200:]))
+                    return echoes() >= typed and inserted() == "\u25cf" * typed
+
+                retry(echoed, timeout=timedelta(seconds=30))
+            field = next(n for n in json.loads(as_alice(f"{client} walk scootlock")) if n["role"] == "password text")
+            assert field["text"] == "\u25cf" * len("orca-heard-7"), field
             as_alice(f"{scoot} msg key Return")
             wait_heard(
                 "the refusal spoken",
@@ -267,6 +308,17 @@ pkgs.testers.runNixOSTest {
             machine.sleep(timedelta(seconds=2))
             everything = machine.succeed("cat ${orcaDebug} /tmp/heard.jsonl")
             assert "foobar" not in everything, "the password reached the screen reader"
+            # Nor any key of it as itself: each key handed to the registry
+            # was the mask or Enter.
+            monitor = machine.succeed("cat /tmp/a11y-monitor.log")
+            keysyms = {
+                int(k)
+                for k in re.findall(r"member=NotifyListenersSync\n\s+struct \{\n\s+uint32 \d+\n\s+int32 (-?\d+)", monitor)
+            }
+            machine.log(f"keysyms handed to the registry: {sorted(keysyms)}")
+            assert keysyms, "no key reached the registry"
+            assert not keysyms & {ord(c) for c in "orca-heard-7foobar"}, f"a password key went as itself: {keysyms}"
+            assert keysyms <= {0x10025CF, 0xFF0D}, f"a key went that is neither the mask nor Enter: {keysyms}"
             # A refusal is said once, as an announcement: no invalid state
             # on the field, so no "invalid entry" after it and no "Entry
             # valid." at the next key, which would sound like a yes.

@@ -82,15 +82,16 @@ logs in:
 
 | | ReGreet (default) | scootgreet |
 |---|---|---|
-| Screen readers | Yes: a GTK app, it exposes the screen to screen readers over AT-SPI | Yes: Orca reads it over AT-SPI, and Super+Alt+S starts Orca; Orca's own keyboard commands do not work there |
+| Screen readers | Yes: a GTK app, it exposes the screen to screen readers over AT-SPI | Yes: Orca reads it over AT-SPI and echoes each key (a password's as a dot), and Super+Alt+S starts Orca; a key Orca takes for one of its own commands still reaches the screen |
 | Without a GPU | Renders in software (`softwareRendering`) | Draws without a GPU |
 | If it fails | greetd starts it again; while it keeps failing, that console has no login | greetd's text login takes its place |
 | Scripted login | No | [`scootgreet login`](../scootgreet/login.md) |
 
 With scootgreet, Orca says each field, button and choice as focus
-reaches it, and what the screen says after a wrong password, but none of
-Orca's own keyboard commands (reading the whole screen, "where am I")
-work on the login screen; see
+reaches it, what you type, and what the screen says after a wrong
+password. Orca's own keyboard commands run there too, but each key also
+reaches the screen, and in the password field a letter reaches Orca
+only as a dot; see
 [Screen readers](../scootgreet/screen.md#screen-readers). Turn on
 `programs.scootgreet.screenReader.enable` for it, or install Orca for
 the desktop (`services.orca.enable`), which turns it on.

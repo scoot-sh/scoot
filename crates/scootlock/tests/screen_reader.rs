@@ -287,27 +287,75 @@ fn a_screen_reader_reads_the_lock_screen_and_hears_the_password_field_focused() 
         )
         .expect("its interfaces");
     assert!(
-        !interfaces.windows(4).any(|w| w == b"Text"),
-        "the password field has no text to read"
+        interfaces.windows(4).any(|w| w == b"Text"),
+        "the password field has text, as GTK's password entry does: its dots"
     );
+    assert_eq!(text_of(&mut r, FIELD), "", "nothing typed yet");
     unlock(&r.session, &mut r.locker, PASSWORD);
 }
 
+/// What the field's text-changed insertions said, in order.
+fn inserted(heard: &[Heard], id: u16) -> String {
+    heard
+        .iter()
+        .filter(|h| h.member == "TextChanged" && h.detail == "insert" && h.path == node(id))
+        .filter_map(|h| h.text.clone())
+        .collect()
+}
+
+/// Field `id`'s whole text, read as a screen reader reads it.
+fn text_of(r: &mut Reader, id: u16) -> String {
+    let mut w = scoot_dbus::proto::Writer::new();
+    w.i32(0);
+    w.i32(-1);
+    let (_, body) = r
+        .client
+        .call(
+            &r.app,
+            &node(id),
+            "org.a11y.atspi.Text",
+            "GetText",
+            "ii",
+            &w.take_body().unwrap(),
+        )
+        .expect("its text");
+    scoot_dbus::proto::Reader::le(&body)
+        .str()
+        .unwrap()
+        .to_owned()
+}
+
 #[test]
-fn the_password_is_never_told_and_a_wrong_one_is_spoken_without_moving_focus() {
+fn a_typed_password_is_heard_only_as_masks_and_a_wrong_one_is_spoken_without_moving_focus() {
+    const MASK: char = '\u{25cf}';
     let Some(mut r) = start("sr-secret", &format!("password:{PASSWORD}")) else {
         return;
     };
     r.client.clear();
+    let before = r.stack.keys().len();
     type_text(&r.session, WRONG);
-    r.client.listen(Duration::from_millis(200));
-    // Typing says nothing: no character is ever a name, a text or an event.
+    let masks: String = std::iter::repeat_n(MASK, WRONG.len()).collect();
+    // Each key is heard, as GTK's password entry says one: a mask.
+    r.client.wait_for("a mask for each key", |heard| {
+        inserted(heard, FIELD) == masks
+    });
     let walked = r.client.walk(&r.app);
     assert!(
         walked
             .iter()
             .all(|s| !s.name.contains(WRONG) && !s.description.contains(WRONG))
     );
+    assert_eq!(text_of(&mut r, FIELD), masks, "its text is the dots");
+    // Its keys went to the registry masked: none as itself.
+    let typed: Vec<_> = r.stack.keys().into_iter().skip(before).collect();
+    assert_eq!(typed.len(), 2 * WRONG.len(), "{typed:?}");
+    for (key, _) in &typed {
+        assert_eq!(
+            (key.keysym, key.keycode, key.modifiers & 3),
+            (scoot_dbus::atspi::key::MASK_KEYSYM, 0, 0),
+            "{key:?}"
+        );
+    }
     key(&r.session, "Return");
     r.client
         .wait_for("the refusal spoken", |heard| !announced(heard).is_empty());
@@ -341,6 +389,21 @@ fn the_password_is_never_told_and_a_wrong_one_is_spoken_without_moving_focus() {
             !r.client.replies().windows(bytes.len()).any(|w| w == bytes),
             "a reply carried {secret:?}"
         );
+    }
+    // Nor any key of either: every key handed on is a mask or one that
+    // types nothing.
+    for (key, body) in r.stack.keys().into_iter().skip(before) {
+        assert!(
+            !WRONG
+                .chars()
+                .chain(PASSWORD.chars())
+                .any(|c| key.keysym == u32::from(c)),
+            "a key went as itself: {key:?}"
+        );
+        for secret in [WRONG, PASSWORD] {
+            let bytes = secret.as_bytes();
+            assert!(!body.windows(bytes.len()).any(|w| w == bytes));
+        }
     }
     assert_eq!(r.stack.embedded().len(), 1, "registered once");
 }

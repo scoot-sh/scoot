@@ -59,7 +59,11 @@ back whole as the signature it claims. The difference between the two
 tables goes through `tree::changes`, each change's signal body through
 `wire::event_into`, and each must read back as an event's. Last, the
 whole input is parsed as one D-Bus message and, when it is a method
-call, answered the same way. It compiles `src/proto.rs` and
+call, answered the same way. An entry's text is its name and a password
+field's that many mask characters (the screens' two kinds of field),
+taken from the table without reading more input, so the seeds still
+read as written; each text change's delete and insert must be as long
+as they say, and a password field's only masks. It compiles `src/proto.rs` and
 `src/atspi/`'s `role.rs`, `state.rs`, `tree.rs`, `wire.rs` and
 `fuzz.rs` by `#[path]`, at this crate's root, where their `super::`
 paths resolve as under `atspi`. The bridge (`bridge.rs`) needs the

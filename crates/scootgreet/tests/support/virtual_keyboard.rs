@@ -85,6 +85,26 @@ impl VirtualKeyboard {
         self.press(xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS));
     }
 
+    /// Presses the key called `name` and keeps it down, nothing else held.
+    pub fn hold(&mut self, name: &str) {
+        self.set(name, 1);
+    }
+
+    /// Lets go of the key called `name`.
+    pub fn let_go(&mut self, name: &str) {
+        self.set(name, 0);
+    }
+
+    fn set(&mut self, name: &str, state: u32) {
+        let wanted = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
+        let (code, _) = self
+            .find(wanted)
+            .unwrap_or_else(|| panic!("no key for {name}"));
+        self.at += 1;
+        self.keyboard.key(self.at, code.raw() - 8, state);
+        self.sync();
+    }
+
     fn press(&mut self, wanted: xkb::Keysym) {
         let (code, mods) = self
             .find(wanted)
