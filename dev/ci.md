@@ -54,7 +54,7 @@ side so a run costs the longest job, not the sum:
   min. Only the `scootbar` leg saves. On main it first compiles the
   `scootui` leg's sets with `--no-run`, so the saved line holds them too.
 - `scootgreet` runs its unsafe gate (`scripts/check-scootgreet-unsafe`) on
-  every run, and the gate's own mutation tests (3-5 min, a build per
+  every run, and the gate's own mutation tests (170-200 s, a build per
   mutant) when the `changes` job sets `unsafe-gate-tests`: on a pull
   request or queue group that changes one of their inputs (the gate and
   its tests, scootgreet and the crates the tests' `BUILDS_ON` copies, the

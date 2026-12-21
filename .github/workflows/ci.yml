@@ -3576,7 +3576,7 @@ jobs:
       # its mutation tests, which build each mutant, run first. A second `unsafe` is a
       # reviewed change to the script, never a quiet addition.
       #
-      # The gate runs on every run. Its mutation tests (3-5 min: each mutant
+      # The gate runs on every run. Its mutation tests (170-200 s: each mutant
       # is a build) test the gate, not scootgreet, and build only copies of
       # their inputs: the gate and the tests, scootgreet and the crates the
       # tests' BUILDS_ON names, the root manifest and lock, in the dev
