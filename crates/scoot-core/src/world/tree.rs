@@ -196,6 +196,18 @@ pub(super) enum Slot {
     Floating { index: usize },
 }
 
+/// One adopted workspace's place in its adoption's record: the origin id
+/// that adoption minted, and the workspace's index in the record's snapshot.
+///
+/// The restore finds each snapshot workspace by this rather than by
+/// position: an earlier restore or a dropped workspace in front of the block
+/// renumbers the adopter's list, but not this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Adoption {
+    pub(super) origin: u64,
+    pub(super) index: usize,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Workspace {
     pub(super) columns: Vec<Column>,
@@ -211,6 +223,20 @@ pub(super) struct Workspace {
     /// home) has none; only `adopt` sets one, and only on workspaces that do
     /// not already carry one (a chained adoption keeps the earliest origin).
     pub(super) origin: Option<u64>,
+    /// Which workspace of which adoption's record this is, for
+    /// [`World::restore_output`](super::World::restore_output) to find it
+    /// by: set by `adopt`, cleared with the origin tag by the restore. Unlike
+    /// `origin`, a chained adoption overwrites it -- the latest adoption's
+    /// record is the one whose restore carries the workspace on.
+    pub(super) adoption: Option<Adoption>,
+    /// The mark an adoption's record finds this workspace by when it is the
+    /// view the adopter showed before that adoption switched it away
+    /// ([`AdopterView::Marked`](super::AdopterView::Marked)). Set by the
+    /// first such switch, kept by later ones (so several records can name
+    /// one workspace), and never cleared: marks come from the same
+    /// never-reused ids as origins, so one no record names is inert. A fresh
+    /// workspace has none.
+    pub(super) view_mark: Option<u64>,
     /// Scroll offset into the strip of columns. It lives beside the columns
     /// rather than inside them because layout takes it as an input.
     pub(super) view_x: i32,
@@ -653,8 +679,11 @@ impl Output {
     /// Tags every adopted workspace that does not already carry one with
     /// `origin`: a chained adoption (an adopter that is itself unplugged)
     /// keeps the earliest origin, so the tag always names where the workspace
-    /// first came from. Returns how many workspaces were actually adopted
-    /// (the adoption drops empties).
+    /// first came from. Every adopted workspace's [`Adoption`] becomes
+    /// `origin` and its index among the adopted ones -- the order of the
+    /// removed output's non-empty workspaces, which is its snapshot's.
+    /// Returns how many workspaces were actually adopted (the adoption drops
+    /// empties).
     pub(super) fn adopt(
         &mut self,
         workspaces: impl IntoIterator<Item = Workspace>,
@@ -662,10 +691,11 @@ impl Output {
     ) -> usize {
         let mut adopted: Vec<Workspace> =
             workspaces.into_iter().filter(|ws| !ws.is_empty()).collect();
-        for ws in &mut adopted {
+        for (index, ws) in adopted.iter_mut().enumerate() {
             if ws.origin.is_none() {
                 ws.origin = Some(origin);
             }
+            ws.adoption = Some(Adoption { origin, index });
         }
         let count = adopted.len();
         let at = self.workspaces.len() - 1;
@@ -677,15 +707,26 @@ impl Output {
         count
     }
 
-    /// Forgets one adoption's tag on every workspace that still carries it --
-    /// what a restore runs on the adopter once the monitor is back, so a
-    /// workspace the user kept there stops claiming a monitor that returned.
+    /// Forgets one adoption's tags on every workspace that still carries
+    /// them -- what a restore runs on the adopter once the monitor is back, so
+    /// a workspace the user kept there stops claiming a monitor that
+    /// returned, and a second restore of the same record finds nothing.
     pub(super) fn clear_origin(&mut self, origin: u64) {
         for ws in &mut self.workspaces {
             if ws.origin == Some(origin) {
                 ws.origin = None;
             }
+            if ws.adoption.is_some_and(|tag| tag.origin == origin) {
+                ws.adoption = None;
+            }
         }
+    }
+
+    /// Where the workspace `tag` names is in this output's list now.
+    pub(super) fn adopted_workspace(&self, tag: Adoption) -> Option<usize> {
+        self.workspaces
+            .iter()
+            .position(|ws| ws.adoption == Some(tag))
     }
 
     /// Drops empty workspaces other than the active one, and keeps exactly one

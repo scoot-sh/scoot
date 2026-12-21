@@ -253,9 +253,9 @@ pub struct Accessibility {
 ///
 /// All workspace indices are 0-based, the numbering `windows` and
 /// `focus-workspace-index` speak. `adopted_start`/`adopted_count` name the
-/// block the adoption put on the adopter, in the post-removal list --
-/// which is what a restore verifies positions against, so a client holding
-/// this range can tell whether later workspace changes moved it.
+/// block the adoption put on the adopter, in the post-removal list. Later
+/// workspace changes can renumber it; a restore finds the block wherever it
+/// has moved.
 ///
 /// Fires on every removal with an adopter, including standby cycles (a
 /// monitor dropping its connection in standby is a routine unplug to
@@ -300,11 +300,11 @@ pub struct OutputRemoved {
 /// by the removal: `adopter` which output had adopted the block,
 /// `adopted_start`/`adopted_count` where the record placed it, `origin`
 /// the connector name the adopted workspaces were tagged with until now.
-/// Intervening changes (a hand move, a close, an unrelated shift) keep a
-/// window where it is instead -- `moved` says how many still-open windows
-/// actually went back -- and a dead adopter (a chained unplug whose middle
-/// monitor never returned) leaves the actives `None`: there is no view to
-/// report, and nothing moved.
+/// A hand move or a close in between keeps a window where it is instead --
+/// `moved` says how many still-open windows actually went back -- and a
+/// dead adopter (a chained unplug whose middle monitor never returned)
+/// leaves the actives `None`: there is no view to report, and nothing
+/// moved.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutputRestored {
     /// The returned output's id. A fresh one, never the removed output's --

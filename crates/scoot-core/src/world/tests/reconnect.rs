@@ -58,6 +58,19 @@ fn evict_second(world: &mut World) -> EvictedOutput {
     world.evict_output(OutputId(2)).expect("output 2 exists")
 }
 
+/// Where on `output` the earlier view `evicted` names is now: the index of
+/// the workspace its mark is on. `None` for a record with no marked view.
+fn earlier_view(world: &World, output: u64, evicted: &EvictedOutput) -> Option<usize> {
+    let Some(AdopterView::Marked(mark)) = evicted.adopter_active else {
+        return None;
+    };
+    let o = world.output_index(OutputId(output))?;
+    world.outputs[o]
+        .workspaces
+        .iter()
+        .position(|ws| ws.view_mark == Some(mark))
+}
+
 #[test]
 fn evicting_with_focus_on_the_removed_output_shows_the_focused_work() {
     let mut world = two_workspace_world();
@@ -67,11 +80,11 @@ fn evicting_with_focus_on_the_removed_output_shows_the_focused_work() {
     assert_eq!(evicted.snapshot.workspaces.len(), 2);
     assert_eq!(evicted.snapshot.active, 1);
     // The adopted block starts after the adopter's own workspace, tagged
-    // with a fresh origin, and the adopter's view is one workspace before
-    // the block.
+    // with a fresh origin, and the adopter's earlier view -- that own
+    // workspace -- is marked for the restore to return to.
     assert_eq!(evicted.adopted_at, 1);
     let origin = evicted.origin.expect("a non-empty adoption is tagged");
-    assert_eq!(evicted.adopter_active, Some(AdopterView::BeforeBlock(1)));
+    assert_eq!(earlier_view(&world, 1, &evicted), Some(0));
     for id in [10, 11, 12, 13] {
         assert_eq!(placement(&world, id).output, OutputId(1));
     }
@@ -331,6 +344,14 @@ fn a_partial_restore_untags_what_stays() {
             .all(|o| o != &Some(origin)),
         "nothing on the adopter still names the returned monitor"
     );
+    let adopter = world.output_index(OutputId(1)).expect("output 1 exists");
+    assert!(
+        world.outputs[adopter]
+            .workspaces
+            .iter()
+            .all(|ws| ws.adoption.is_none()),
+        "a workspace left on the adopter still belongs to the consumed record"
+    );
 }
 
 /// A reload shortened `column_widths` while a monitor was unplugged: its
@@ -441,7 +462,7 @@ fn a_replug_does_not_send_focus_back_to_the_adopter_s_own_window() {
     world.handle_action(Action::FocusOutput(OutputId(2)));
     open_on(&mut world, 10, 2, true);
     let evicted = evict_second(&mut world);
-    assert_eq!(evicted.adopter_active, Some(AdopterView::BeforeBlock(1)));
+    assert_eq!(earlier_view(&world, 1, &evicted), Some(0));
     open(&mut world, 20);
 
     add_output(&mut world, 3, SECOND);
@@ -463,7 +484,7 @@ fn a_replug_leaves_an_adopter_the_user_moved_to_its_trailing_empty_there() {
     world.handle_action(Action::FocusOutput(OutputId(2)));
     open_on(&mut world, 10, 2, true);
     let evicted = evict_second(&mut world);
-    assert_eq!(evicted.adopter_active, Some(AdopterView::BeforeBlock(1)));
+    assert_eq!(earlier_view(&world, 1, &evicted), Some(0));
     world.handle_action(Action::FocusWorkspace(Vertical::Down));
     assert_eq!(focused(&world), None);
 
@@ -521,7 +542,7 @@ fn a_replug_that_empties_the_adopter_s_view_returns_it() {
     open_on(&mut world, 10, 2, true);
     let evicted = evict_second(&mut world);
     assert_eq!(evicted.adopted_by, Some(OutputId(1)));
-    assert_eq!(evicted.adopter_active, Some(AdopterView::BeforeBlock(1)));
+    assert_eq!(earlier_view(&world, 1, &evicted), Some(0));
     world.handle_action(Action::FocusOutput(OutputId(4)));
     assert_eq!(focused(&world), Some(40));
 
@@ -919,7 +940,7 @@ fn restoring_returns_the_adopter_to_a_view_past_its_first_workspace() {
 
     let evicted = evict_second(&mut world);
     assert_eq!(evicted.adopted_at, 2);
-    assert_eq!(evicted.adopter_active, Some(AdopterView::BeforeBlock(1)));
+    assert_eq!(earlier_view(&world, 1, &evicted), Some(1));
     assert_eq!(focused(&world), Some(10));
 
     add_output(&mut world, 3, SECOND);
@@ -943,7 +964,7 @@ fn restoring_returns_the_adopter_to_a_view_past_its_first_workspace() {
 fn restoring_leaves_an_adopter_the_user_moved_off_the_block_where_it_is() {
     let mut world = two_workspace_world();
     let evicted = evict_second(&mut world);
-    assert_eq!(evicted.adopter_active, Some(AdopterView::BeforeBlock(1)));
+    assert_eq!(earlier_view(&world, 1, &evicted), Some(0));
     world.handle_action(Action::FocusWorkspaceIndex(3));
     assert_eq!(
         world.workspaces(OutputId(1)),
@@ -992,4 +1013,198 @@ fn a_restored_workspace_keeps_focus_on_its_floating_window() {
     assert_eq!(focused(&world), Some(1), "the replug steals no focus");
     world.handle_action(Action::FocusOutput(OutputId(3)));
     assert_eq!(focused(&world), Some(11));
+}
+
+/// The third monitor of a row: right of output 2's `SECOND`.
+const THIRD: Rect = Rect::new(1800, 0, 800, 600);
+
+/// Output 1 takes in output 2's workspaces, then output 3's; output 2 comes
+/// back first, which takes its block out from in front of output 3's. Output
+/// 3's replug must still find its windows on the adopter, wherever that
+/// earlier restore left them.
+#[test]
+fn a_replug_after_an_earlier_block_went_home_still_restores() {
+    let mut world = world();
+    open(&mut world, 1);
+    add_output(&mut world, 2, SECOND);
+    add_output(&mut world, 3, THIRD);
+    open_on(&mut world, 20, 2, false);
+    open_on(&mut world, 30, 3, false);
+    // Focus on output 1 across both unplugs: it adopts both blocks.
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    let second = world.evict_output(OutputId(2)).expect("output 2 exists");
+    let third = world.evict_output(OutputId(3)).expect("output 3 exists");
+    assert_eq!(second.adopted_by, Some(OutputId(1)));
+    assert_eq!(third.adopted_by, Some(OutputId(1)));
+    assert_eq!(placement(&world, 30).output, OutputId(1));
+
+    add_output(&mut world, 4, SECOND);
+    assert_eq!(world.restore_output(OutputId(4), second), 1);
+    assert_eq!(placement(&world, 20).output, OutputId(4));
+
+    add_output(&mut world, 5, THIRD);
+    assert_eq!(
+        world.restore_output(OutputId(5), third),
+        1,
+        "the second replug carried nothing home"
+    );
+    assert_eq!(placement(&world, 30).output, OutputId(5));
+    assert_eq!(placement(&world, 1).output, OutputId(1));
+    assert_eq!(
+        world.workspaces(OutputId(1)),
+        Some(Workspaces {
+            count: 2,
+            active: 0
+        }),
+        "the adopter is left with only its own workspace"
+    );
+    assert_eq!(focused(&world), Some(1), "the replugs stole focus");
+}
+
+/// Output 1 sat on its second workspace when output 3, holding the focus,
+/// went; output 2's block sat between that view and output 3's block, and
+/// went home first. Output 3's replug carries the focus home, so the
+/// adopter goes back to its view -- the workspace it showed, not whatever
+/// now sits the same distance in front of the block.
+#[test]
+fn a_replug_returns_the_adopter_to_its_view_past_a_block_that_went_home_first() {
+    let mut world = world();
+    open(&mut world, 1);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    open(&mut world, 2);
+    add_output(&mut world, 2, SECOND);
+    add_output(&mut world, 3, THIRD);
+    open_on(&mut world, 20, 2, false);
+    open_on(&mut world, 30, 3, false);
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    let second = world.evict_output(OutputId(2)).expect("output 2 exists");
+    world.handle_action(Action::FocusWindowId(WindowId(30)));
+    let third = world.evict_output(OutputId(3)).expect("output 3 exists");
+    assert_eq!(third.adopted_by, Some(OutputId(1)));
+    assert_eq!(focused(&world), Some(30));
+
+    add_output(&mut world, 4, SECOND);
+    world.restore_output(OutputId(4), second);
+    assert_eq!(placement(&world, 20).output, OutputId(4));
+    assert_eq!(focused(&world), Some(30));
+
+    add_output(&mut world, 5, THIRD);
+    world.restore_output(OutputId(5), third);
+    assert_eq!(placement(&world, 30).output, OutputId(5));
+    assert_eq!(world.focused_output(), Some(OutputId(5)));
+    assert_eq!(
+        world.workspaces(OutputId(1)),
+        Some(Workspaces {
+            count: 3,
+            active: 1
+        }),
+        "the adopter is back on its second workspace"
+    );
+    assert!(placement(&world, 2).visible);
+    assert!(!placement(&world, 1).visible);
+}
+
+/// Two monitors went from under the same view: each removal switched the
+/// adopter off its own workspace, so both records name that one workspace
+/// as the view to return to. The first replug's return must leave it
+/// findable by the second.
+#[test]
+fn two_records_naming_the_same_earlier_view_both_return_to_it() {
+    // Output 2 first in the list, so output 1 (next) adopts its work.
+    let mut world = World::new(config());
+    add_output(&mut world, 2, SECOND);
+    add_output(&mut world, 1, SCREEN);
+    add_output(&mut world, 3, THIRD);
+    open_on(&mut world, 1, 1, false);
+    open_on(&mut world, 20, 2, false);
+    open_on(&mut world, 30, 3, false);
+    world.handle_action(Action::FocusWindowId(WindowId(20)));
+    let second = world.evict_output(OutputId(2)).expect("output 2 exists");
+    assert_eq!(second.adopted_by, Some(OutputId(1)));
+    assert_eq!(earlier_view(&world, 1, &second), Some(0));
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    world.handle_action(Action::FocusWindowId(WindowId(30)));
+    let third = world.evict_output(OutputId(3)).expect("output 3 exists");
+    assert_eq!(third.adopted_by, Some(OutputId(1)));
+    assert_eq!(earlier_view(&world, 1, &third), Some(0));
+
+    add_output(&mut world, 5, THIRD);
+    world.restore_output(OutputId(5), third);
+    assert_eq!(world.focused_output(), Some(OutputId(5)));
+    assert!(placement(&world, 1).visible, "the first return missed");
+
+    world.handle_action(Action::FocusWindowId(WindowId(20)));
+    add_output(&mut world, 4, SECOND);
+    world.restore_output(OutputId(4), second);
+    assert_eq!(placement(&world, 20).output, OutputId(4));
+    assert_eq!(world.focused_output(), Some(OutputId(4)));
+    assert_eq!(
+        world.workspaces(OutputId(1)),
+        Some(Workspaces {
+            count: 2,
+            active: 0
+        }),
+        "the second return missed the shared view"
+    );
+    assert!(placement(&world, 1).visible);
+}
+
+/// A chained unplug: output 3 took in output 2's work, then went itself, and
+/// output 1 took in both. Output 3's record holds output 2's workspace too
+/// (it had it when it went), and output 2's record names an adopter that is
+/// gone -- so output 3's replug carries both home, as it did by position.
+#[test]
+fn a_chained_unplug_s_middle_monitor_carries_the_first_one_s_work_home() {
+    let mut world = world();
+    open(&mut world, 1);
+    add_output(&mut world, 2, SECOND);
+    add_output(&mut world, 3, THIRD);
+    open_on(&mut world, 20, 2, false);
+    open_on(&mut world, 30, 3, false);
+    world.handle_action(Action::FocusWindowId(WindowId(20)));
+    let second = world.evict_output(OutputId(2)).expect("output 2 exists");
+    assert_eq!(second.adopted_by, Some(OutputId(3)));
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    let third = world.evict_output(OutputId(3)).expect("output 3 exists");
+    assert_eq!(third.adopted_by, Some(OutputId(1)));
+    assert_eq!(third.snapshot.workspaces.len(), 2);
+
+    add_output(&mut world, 5, THIRD);
+    assert_eq!(world.restore_output(OutputId(5), third), 2);
+    assert_eq!(placement(&world, 30).output, OutputId(5));
+    assert_eq!(placement(&world, 20).output, OutputId(5));
+    assert_eq!(placement(&world, 1).output, OutputId(1));
+}
+
+/// The removed output sat on an empty workspace in front of its only
+/// non-empty one: the adoption drops the empty one, so the window's
+/// workspace is the snapshot's first, and the restore must find it under
+/// that index -- not under its place in the unfiltered list.
+#[test]
+fn a_block_behind_an_empty_active_workspace_still_restores() {
+    let mut world = world();
+    open(&mut world, 1);
+    add_output(&mut world, 2, SECOND);
+    world.handle_action(Action::FocusOutput(OutputId(2)));
+    open_on(&mut world, 9, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Down));
+    open_on(&mut world, 10, 2, true);
+    world.handle_action(Action::FocusWorkspace(Vertical::Up));
+    // Closing the active workspace's only window leaves it there, empty.
+    close(&mut world, 9);
+    assert_eq!(
+        world.workspaces(OutputId(2)),
+        Some(Workspaces {
+            count: 3,
+            active: 0
+        }),
+        "output 2 sits on an empty workspace in front of window 10's"
+    );
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    let evicted = evict_second(&mut world);
+    assert_eq!(evicted.snapshot.workspaces.len(), 1);
+
+    add_output(&mut world, 3, SECOND);
+    assert_eq!(world.restore_output(OutputId(3), evicted), 1);
+    assert_eq!(placement(&world, 10).output, OutputId(3));
 }
