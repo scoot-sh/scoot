@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::bridge::{KEY_WAIT, MAX_KEYS_OUT};
+use super::bridge::{KEY_GONE, KEY_WAIT, MAX_KEYS_OUT};
 use super::key::{self, Key, MASK_KEYSYM, modifier};
 use super::tests::{Running, bridge_on, small, told_whole};
 use super::tree::{Change, Edit, MASK, Text, TextKind, Tree, changes, edit};
@@ -752,6 +752,56 @@ fn a_password_key_let_go_after_focus_left_goes_as_the_mask_and_a_name_key_as_its
 }
 
 #[test]
+fn a_password_key_held_as_a_screen_reader_starts_listening_is_let_go_as_the_mask() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    running.wait("the registry's list read", |b| {
+        !b.is_off() && b.due().is_none()
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    // Pressed in a password field while no one listens.
+    let x = press(u32::from(b'x'));
+    running.with(|bridge| bridge.key(x, true));
+    // A screen reader starts, and focus has left the field by the time
+    // the key is let go.
+    let mut client = Client::connect(&daemon.path());
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    focus_off_the_password(&running);
+    running.with(|bridge| {
+        bridge.key(
+            Key {
+                pressed: false,
+                ..x
+            },
+            false,
+        )
+    });
+    // A key after, as a mark: once it is in, so would x's release be.
+    let z = Key {
+        keycode: 52,
+        ..press(u32::from(b'z'))
+    };
+    running.with(|bridge| bridge.key(z, false));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stack.keys().is_empty() {
+        assert!(Instant::now() < deadline, "the mark never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let keys: Vec<_> = stack
+        .keys()
+        .into_iter()
+        .map(|(key, _)| (key.released, key.keysym, key.keycode))
+        .collect();
+    assert_eq!(keys, [(false, u32::from(b'z'), 52)], "{keys:x?}");
+}
+
+#[test]
 fn a_password_key_is_released_as_it_is_pressed_so_no_hold_time_goes_out() {
     let Some(daemon) = Daemon::spawn() else {
         return;
@@ -887,6 +937,42 @@ fn a_registry_slow_to_answer_has_what_the_newest_key_did_wait_for_its_answer() {
         waited < KEY_WAIT * 95 / 100,
         "said {waited:?} after its key"
     );
+}
+
+#[test]
+fn one_lost_answer_does_not_stop_what_keys_did_waiting_for_good() {
+    let Some(daemon) = Daemon::spawn() else {
+        return;
+    };
+    let stack = Stack::start(&daemon);
+    let mut client = Client::connect(&daemon.path());
+    let running = Running::start(bridge_on(&daemon));
+    stack.wait_embedded();
+    client.wait_for("the table told whole", told_whole);
+    running.wait("told", |b| b.said() == &small());
+    focus_off_the_password(&running);
+    // A key whose answer is lost, given up on.
+    stack.skip_key_answers(1);
+    running.with(|bridge| bridge.key(press(0xff51), false));
+    std::thread::sleep(KEY_GONE + Duration::from_millis(200));
+    // The next key is answered, as the registry answers again.
+    running.with(|bridge| bridge.key(press(0xff53), false));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stack.keys().len() < 2 {
+        assert!(Instant::now() < deadline, "the keys never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    // From then on what a key does waits for its answer again.
+    stack.answer_keys_after(KEY_WAIT / 2);
+    let sent = Instant::now();
+    running.with_shown(|bridge, shown| {
+        bridge.key(press(u32::from(b'q')), false);
+        shown.set_masked(2, 1, 1, false);
+    });
+    client.wait_for("the insertion", |heard| !inserts(heard).is_empty());
+    let waited = sent.elapsed();
+    assert!(waited >= KEY_WAIT * 4 / 10, "said {waited:?} after its key");
 }
 
 #[test]
