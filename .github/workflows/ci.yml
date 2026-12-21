@@ -3239,6 +3239,16 @@ jobs:
             linux-lt-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
             linux-lt-cargo-
 
+      # scootui at opt-level 2 for this job alone (Cargo.toml builds it at
+      # 0): the bar's frames and screenshots are most of what these tests
+      # wait on. On PR run 50713478790, with it and the PNG stack at 2, the
+      # three integration steps took 145 s rather than 251 s. The other
+      # jobs rebuild scootui more often than its speed pays back. The
+      # opt-level only: debug-assertions and overflow-checks stay on.
+      - name: Build scootui at opt-level 2 here
+        run: |
+          mkdir -p .cargo
+          printf '[profile.dev.package.scootui]\nopt-level = 2\n' > .cargo/config.toml
       - name: Build scoot and scootbar
         shell: nix develop --command bash -euo pipefail {0}
         run: cargo build -p scoot -p scootbar
