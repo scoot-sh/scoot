@@ -102,9 +102,9 @@ fn no_retained_copy_after_image_settles() {
             if let Some(status) = daemon.try_wait().expect("cannot poll the daemon") {
                 panic!("the daemon exited ({status}) before its memory settled");
             }
-            eprintln!("skipped -- no /proc/PID/smaps_rollup (not Linux?)");
             assert!(session.run(&["kill"]).status.success());
             assert!(wait_exit(&mut daemon).success());
+            common::skip_unless_required("no /proc/PID/smaps_rollup (not Linux?)");
             return;
         };
         if kb < ANON_KB_MAX || Instant::now() >= deadline {

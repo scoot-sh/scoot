@@ -167,12 +167,12 @@ fn scaling_draws_refuse_under_a_tight_limit() {
     let needed = limit + u64::from(WIDTH) * u64::from(HEIGHT) * 4 + MARGIN;
     eprintln!("address space: limit {limit}, needed {needed}, soft {soft:?}, hard {hard:?}");
     if [soft, hard].into_iter().flatten().any(|cap| cap < needed) {
-        eprintln!(
-            "skipped -- the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
-             what the daemon maps, the buffer and twice the margin ({needed} bytes)"
-        );
         let _ = session.run(&["kill"]);
         let _ = common::wait_exit(&mut daemon);
+        common::skip_unless_required(&format!(
+            "the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
+             what the daemon maps, the buffer and twice the margin ({needed} bytes)"
+        ));
         return;
     }
     let lowered = Lowered::new(pid, limit, hard);
@@ -253,12 +253,12 @@ fn a_limit_just_above_the_full_draw_budget_still_draws() {
         let (soft, hard) = address_limits(pid);
         eprintln!("address space: limit {limit}, soft {soft:?}, hard {hard:?}");
         if [soft, hard].into_iter().flatten().any(|cap| cap < limit) {
-            eprintln!(
-                "skipped -- the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
-                 the margin draw's limit ({limit} bytes)"
-            );
             let _ = session.run(&["kill"]);
             let _ = common::wait_exit(&mut daemon);
+            common::skip_unless_required(&format!(
+                "the address-space limit (soft {soft:?}, hard {hard:?} bytes) is below \
+                 the margin draw's limit ({limit} bytes)"
+            ));
             return;
         }
         let lowered = Lowered::new(pid, limit, hard);
