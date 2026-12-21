@@ -113,7 +113,7 @@ jobs:
 
       - name: Create XDG_RUNTIME_DIR
         run: |
-          mkdir -p -m 700 "$RUNNER_TEMP/xdg"
+          install -d -m 700 "$RUNNER_TEMP/xdg"
           echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg" >>"$GITHUB_ENV"
 
       # Read-only, from the Linux job's entries: the Smithay build this

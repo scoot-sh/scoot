@@ -1474,6 +1474,12 @@ jobs:
         run: python3 scripts/test_check_libc_via_xkbcommon.py
       - name: The scootgreet packages' script filler and its check (sh on stand-ins)
         run: python3 packaging/scootgreet/test_fill_scripts.py
+      # actionlint over every workflow, with shellcheck on each run: script,
+      # both pinned through this repo's flake.lock (about 25 s with the
+      # installer). Here, ungated, so every workflow edit meets it.
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: actionlint over .github/workflows
+        run: nix shell --inputs-from . nixpkgs#actionlint nixpkgs#shellcheck --command actionlint
 
   # The squash commit's subject is the changelog entry, filed by scope: it
   # must use a commit type from scripts/check-pr-title and name every crate
