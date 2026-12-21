@@ -592,7 +592,7 @@ jobs:
                   nix_flake=true ;;
                 # The shipped-looks agreement check reads these at flake
                 # evaluation (nix/looks-examples-check.nix, via
-                # `nix flake check` in the scoot-gated nix-check job), so
+                # `nix flake check` in the nix-check job), so
                 # an edit that breaks the agreement must run it. The design
                 # lab builds its presets' desktops from these three files
                 # (lab/src/tokens/presets.ts), so they run lab too.
@@ -602,7 +602,8 @@ jobs:
                   greeter_vm=true
                   scoot=true
                   lab=true
-                  docs_site=true ;;
+                  docs_site=true
+                  nix_flake=true ;;
                 # The lab's presets also read the launcher and notifier
                 # desktop files (and its bundle at /lab/ carries them);
                 # nothing else evaluates them.
@@ -625,13 +626,15 @@ jobs:
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true
-                  scootlock=true ;;
+                  scootlock=true
+                  nix_flake=true ;;
                 # The example target packs scootctl's tests read and render
                 # (look/apply/tests.rs, look/target_add/tests.rs: the linux
                 # job). Before `*.md | docs/*`.
                 docs/examples/look-targets/*)
                   greeter_vm=true
-                  scoot=true ;;
+                  scoot=true
+                  nix_flake=true ;;
                 # What only the flake check reads: flake.nix's `checks`
                 # (nix/tests.nix, the other module and package checks and
                 # the look packs they read) and the home-manager and NixOS
@@ -680,7 +683,8 @@ jobs:
                 # `nix flake check` evaluates.
                 scripts/promo-packages)
                   promo=true
-                  scoot=true ;;
+                  scoot=true
+                  nix_flake=true ;;
                 # The ring sweeps scoot-look's app_color tests and the
                 # design lab's tests read, and the from-image cases
                 # scoot-look's tests/from_image.rs and the lab's twin read:
@@ -859,7 +863,20 @@ jobs:
                   scootlaunch=true
                   scootnotify=true
                   scootgreet=true
-                  scootlock=true ;;
+                  scootlock=true
+                  nix_flake=true ;;
+                # Their manifests: the same, and nix-check, whose crane builds
+                # read every manifest in the packages' source (the dummy
+                # workspace of the shared dependency build, and cargo's
+                # workspace load). No flake check builds the compositor or
+                # scootctl, so their other files leave nix-check off.
+                crates/scoot/Cargo.toml | crates/scootctl/Cargo.toml)
+                  scoot=true
+                  scootlaunch=true
+                  scootnotify=true
+                  scootgreet=true
+                  scootlock=true
+                  nix_flake=true ;;
                 crates/scoot/* | crates/scootctl/*)
                   scoot=true
                   scootlaunch=true
@@ -933,7 +950,8 @@ jobs:
                 # manifest, which the `nix-check` job's `nix flake check` reads.
                 crates/scootbg/Cargo.toml)
                   scoot=true
-                  scootbg=true ;;
+                  scootbg=true
+                  nix_flake=true ;;
                 # `sample-image` (its downsample and its argument parsing)
                 # feeds `scoot look new --from-image`: scootctl's
                 # real-scootbg test (the scoot job, which builds scootbg)
@@ -1249,7 +1267,7 @@ jobs:
                 # role". nix/looks-shipped-check.nix also reads these
                 # files and compares them to the Nix look registry; the
                 # `nix-check` job's `nix flake check` evaluates it, so a looks/
-                # change runs that job too (scoot=true) as well as the
+                # change runs that job too (scootbar=true) as well as the
                 # look job. scootbg's retention test decodes afterglow's
                 # wallpaper (crates/scootbg/tests/retention.rs).
                 # scootlaunch's look tests and scootui's bake tests (run in
@@ -1264,12 +1282,13 @@ jobs:
                 # leaves check read them (lab), the docs site's /lab/
                 # bundle carries their look.toml (docs_site), and the
                 # overlay's add-on package and its module pins are in
-                # `nix flake check` (nix/tests.nix, scoot=true).
+                # `nix flake check` (nix/tests.nix, nix_flake).
                 addons/*)
                   scoot=true
                   look=true
                   lab=true
-                  docs_site=true ;;
+                  docs_site=true
+                  nix_flake=true ;;
                 # A shipped wallpaper (a credited photo, its crops and
                 # credits): all of the above, and the docs site, whose /lab/
                 # bundle carries the wallpapers. Not the GL determinism job:
@@ -1647,7 +1666,7 @@ jobs:
   # to run `nix fmt`, `nix flake check` and `nix flake show --all-systems`
   # serially before its Smithay build (5-9 min measured, the second-longest
   # step in that job). This job runs them once, in parallel with the cargo
-  # jobs, on the same `scoot` gate. It checks the Linux systems only: a
+  # jobs. It checks the Linux systems only: a
   # Linux `nix flake check` omits the Darwin ones, and no CI job runs on
   # a Mac (scoot is a Linux compositor).
   #
@@ -1661,13 +1680,21 @@ jobs:
   # run 50534621328) beside this job.
   #
   # And on `nix-flake`, for what only the flake reads: a Cargo.lock
-  # change (crane vendors every locked package), and the module checks and
+  # change (crane vendors every locked package), every crate manifest
+  # (crane's builds read them all), the files the flake's Nix reads (the
+  # cursor shapes, docs/examples, addons/), and the module checks and
   # modules only `nix flake check` and `nix flake show` evaluate.
+  #
+  # Not on `scoot`: no flake check builds the compositor or scootctl
+  # (each check's closure: scripts/check-ci-filters.py reads the checks
+  # from flake.nix and probes every file of the crates they build), so a
+  # compositor change that touches none of the above skips this job, and
+  # nix-build.yml builds the `scoot` package for releases.
   nix-check:
     name: Nix (flake check)
     needs: changes
     # Fail open, as above.
-    if: ${{ !cancelled() && (needs.changes.outputs.scoot != 'false' || needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.nix-flake != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.scootbar != 'false' || needs.changes.outputs.nix-flake != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
