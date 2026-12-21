@@ -1485,6 +1485,11 @@ class WorkflowJobsTest(unittest.TestCase):
             "beside an event test": ("    if: ${{ !cancelled() && needs.changes.outputs.promo != 'false' && "
                                      "github.event_name == 'push' }}\n"),
             "an unknown output": "    if: ${{ !cancelled() && needs.changes.outputs.planted != 'false' }}\n",
+            "multi-line, a blank line before the rest": ("    if: github.event_name == 'push' ||\n\n"
+                                                         "      needs.changes.outputs.promo != 'false'\n"),
+            "folded block, a blank line first": "    if: >\n\n      ${{ needs.changes.outputs.promo == 'false' }}\n",
+            "quoted, a blank line inside": ("    if: \"${{ !cancelled() &&\n\n"
+                                            "      needs.changes.outputs.promo == 'false' }}\"\n"),
         }.items():
             with self.subTest(what):
                 self.assertEqual(self.run_edit(lambda t, new=new: self.promo_if(t, new)), self.EVERYTHING)
@@ -1518,6 +1523,45 @@ class WorkflowJobsTest(unittest.TestCase):
                                        "    needs:\n      - changes\n      - ${{ 'promo' }}\n")
         base = lambda t: self.plant(t, odd)
         self.assertEqual(self.run_edit(self.edit_promo_step, base=base), self.EVERYTHING)
+
+    @staticmethod
+    def script_module():
+        loader = importlib.machinery.SourceFileLoader("ci_workflow_jobs", str(ROOT / "scripts/ci-workflow-jobs"))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module
+
+    def test_the_real_ci_yml_is_inside_the_grammar(self):
+        # So the grammar cannot drift from the file: every job of ci.yml
+        # parses, with its needs: and if:, and no Unsure.
+        wj = self.script_module()
+        _, parsed = wj.split(CI_YML)
+        self.assertEqual(list(parsed), list(jobs()))
+        for name, job in parsed.items():
+            with self.subTest(job=name):
+                wj.needs(job)
+                wj.gate(job)
+        self.assertEqual(wj.touched(CI_YML, CI_YML), [])
+
+    def test_a_line_outside_the_grammar_runs_everything(self):
+        for what, line in {
+            "a flow-style job": ("  planted: {needs: changes, if: \"${{ always() }}\", "
+                                 "steps: [{run: exit 1}]}\n"),
+            "a key at an odd indent": "   planted: 1\n",
+            "a list at job-key depth": "    - planted\n",
+            "a tab-indented line": "\tplanted: 1\n",
+            # New key names, so no job already has the key.
+            "a flow mapping value": "    planted-env: {A: b}\n",
+            "a flow list that is not needs": "    planted-runs-on: [self-hosted, linux]\n",
+            "a block scalar value": "    planted-text: |\n      a\n",
+            "a quoted value past its line": "    planted-name: \"a\n      b\"\n",
+            "a plain value that is a mapping": "    planted-key: a: b\n",
+        }.items():
+            with self.subTest(what):
+                head = lambda t, line=line: self.edit_promo_step(t).replace(
+                    "\n  ci-ok:\n", "\n" + line + "\n  ci-ok:\n", 1)
+                self.assertEqual(self.run_edit(head), self.EVERYTHING)
 
     def test_the_step_sets_only_classify_variables(self):
         body = jobs()["changes"]

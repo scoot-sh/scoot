@@ -188,28 +188,41 @@ side so a run costs the longest job, not the sum:
   from the head and set after the rules that lower outputs, so other jobs
   on the same gate run too. `ci-ok` runs on every event anyway, so an
   edit to it alone runs nothing more, and what it needs isn't forced.
-  Every parse the script can't be sure of runs everything. Any of these
-  leaves `ci.yml` to the catch-all:
+  Every parse the script can't be sure of runs everything. It reads the
+  jobs by accepting only the shapes it knows. After `jobs:`, every line
+  must be one of these:
+  - blank;
+  - a comment;
+  - `  name:` with nothing after the colon;
+  - `    key:` or `    key: value`, where the value is a scalar that ends
+    on its line;
+  - a deeper line under a key other than `if:`.
+
+  Under `needs:`, only `      - name` lines are allowed. Any other line
+  leaves `ci.yml` to the catch-all. So do these:
+  - a line outside that grammar: a flow-style job, a top-level key after
+    the jobs, an odd indent, a tab, a flow mapping, a block scalar or a
+    multi-line string as a job key's value, a `[ ]` list for any key but
+    `needs:`, or an `if:` that goes on past its line;
   - text outside `jobs:` changed (`on`, `env`, `permissions`,
     `concurrency`, a comment above the first job);
-  - after `jobs:`, a line at column 0 that isn't a comment (a top-level
-    key after the jobs);
   - the `changes` job changed;
   - a YAML anchor, alias or merge key anywhere in either version;
   - a job that needs a changed job, other than `ci-ok`, reads its
     `needs.<job>.` context;
-  - a `needs:` it can't read: a list line that isn't `- name` or a
-    comment, a list over several lines, or a name that isn't a job;
-  - a job-level `if:` that isn't one of the shapes it can force. Those are
+  - a `needs:` that isn't one name, a one-line `[a, b]` or a block list of
+    names, or that names something that isn't a job;
+  - a job-level `if:` that names `needs.` but isn't the forceable shape:
     `${{ !cancelled() && T }}`, where T is one positive
     `needs.changes.outputs.X != 'false'` test, a bracketed `||` of them, or
-    an `&&` chain of them. An `if:` that names no `needs.` is fine too.
-    So these all run everything: an `if:` over several lines, quoted or
-    block, the bracket form, `== 'false'`, an event test beside a gate, or
-    an output the `changes` job lacks;
+    an `&&` chain of them. An `if:` that names an output the `changes` job
+    lacks counts too. An `if:` that names no `needs.` is fine;
   - a job that a running job needs has an `if:` it can't force, such as an
     event test;
   - `ci.yml` at either commit is missing or has no `jobs:`.
+
+  A test feeds the real `ci.yml` through the grammar, so the grammar
+  can't drift from the file.
 
   A `ci.yml` change plus other files runs the union. Over the 9 queue runs
   from 2026-12-20 to 12-21 that changed `ci.yml`, this would have cut
