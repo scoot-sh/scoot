@@ -120,6 +120,33 @@ HAND_PROBES = (
     ("addons/looks/evergreen/credits.json", "docs_site"),
 )
 
+# The scootgreet job's unsafe-gate mutation tests run when the classify step
+# sets UNSAFE_GATE_VARIABLE, and a pull request or queue group that sets it
+# false skips them. They build copies of their inputs and read nothing
+# else: the gate and the test file, scootgreet and the crates the test
+# file's BUILDS_ON names, and the root manifest and lock, in the dev shell's
+# toolchain (LINT_INPUTS) and ci.yml's environment. Each of those files must
+# set the variable, and BUILDS_ON must hold every workspace crate the copy
+# needs to build (scootgreet's dependencies and dev-dependencies, theirs,
+# transitively), so a new one cannot leave a crate unprobed. Cargo.lock is
+# probed as the classify step's lock rule handles it: it stands in the
+# manifests of the crates whose locked graph a change reaches, and a change
+# that reaches none of these crates leaves their build as it was.
+UNSAFE_GATE_VARIABLE = "unsafe_gate_tests"
+UNSAFE_GATE_OUTPUT = "unsafe-gate-tests"
+UNSAFE_GATE_CRATE = "scootgreet"
+UNSAFE_GATE_SCRIPT = "scripts/check-scootgreet-unsafe"
+UNSAFE_GATE_TESTS = "scripts/test_check_scootgreet_unsafe.py"
+# The step that runs the tests reads the output this way: only an explicit
+# `false` skips them, so an empty output from a failed changes job runs them.
+UNSAFE_GATE_STEP = (
+    "env:",
+    "UNSAFE_GATE_TESTS: ${{ needs.changes.outputs." + UNSAFE_GATE_OUTPUT + " }}",
+    "run: |",
+    "if [ \"$UNSAFE_GATE_TESTS\" != false ]; then",
+    "python3 " + UNSAFE_GATE_TESTS,
+)
+
 # Cargo commands that name no crate, each with why that is safe.
 UNATTRIBUTED = (
     (r"cargo fmt --all\b",
@@ -940,6 +967,7 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         probes += [(p, LAB_JOB, f"{src} reads {p}") for src, p in sorted(reads)]
     got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
     errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
+    errors += _unsafe_gate_errors(root, ci_yml, all_jobs, outputs, dir_to_pkg, graph, dev)
     if not has_lines(ci_yml, LOCK_RULE):
         errors.append("Cargo.lock: the classify step's lock rule is not the one this check "
                       "models: " + " / ".join(LOCK_RULE))
@@ -956,6 +984,74 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         if got[probe].get(var) != "true":
             errors.append(f"under-trigger: {probe} needs {var}=true (hand probe), "
                           f"the classifier says {var}={got[probe].get(var)}")
+    return errors
+
+
+# --- the unsafe gate's mutation tests -----------------------------------------
+def builds_on(root):
+    """The test file's BUILDS_ON tuple, read without running the file, or
+    None when it has none."""
+    import ast
+    path = root / UNSAFE_GATE_TESTS
+    if not path.is_file():
+        return None
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "BUILDS_ON" for t in node.targets):
+            try:
+                value = ast.literal_eval(node.value)
+            except ValueError:
+                return None
+            return tuple(value) if isinstance(value, (tuple, list)) else None
+    return None
+
+
+def _unsafe_gate_errors(root, ci_yml, all_jobs, outputs, dir_to_pkg, graph, dev, names=None):
+    """Under-triggers of the mutation tests' variable; [] when no job runs
+    the test file. names stands in for the test file's BUILDS_ON."""
+    runs = re.compile(r"(?:^|\bpython3?\s+)(?:\./)?" + re.escape(UNSAFE_GATE_TESTS) + r"(?![\w.-])")
+    runners = [name for name, text in all_jobs.items()
+               if any(runs.search(line.strip()) for line in _lines(text))]
+    if not runners:
+        return []
+    errors = []
+    if outputs.get(UNSAFE_GATE_OUTPUT) != UNSAFE_GATE_VARIABLE:
+        errors.append(f"unsafe gate: the changes job does not export {UNSAFE_GATE_OUTPUT} "
+                      f"from the classify variable {UNSAFE_GATE_VARIABLE}")
+    for name in runners:
+        if not has_lines(all_jobs[name], UNSAFE_GATE_STEP):
+            errors.append(f"unsafe gate: job {name} runs {UNSAFE_GATE_TESTS} other than under "
+                          "the pinned step lines: " + " / ".join(UNSAFE_GATE_STEP))
+    names = builds_on(root) if names is None else names
+    if not names:
+        return errors + [f"unsafe gate: {UNSAFE_GATE_TESTS} has no BUILDS_ON tuple to read"]
+    pkg_to_dir = {pkg: d for d, pkg in dir_to_pkg.items()}
+    for name in names:
+        if name not in dir_to_pkg:
+            errors.append(f"unsafe gate: BUILDS_ON names {name!r}, which is no crate directory")
+    # What cargo needs on disk to load the copy: every path dependency of
+    # every crate in it, dev-dependencies included.
+    need, todo = {UNSAFE_GATE_CRATE}, [UNSAFE_GATE_CRATE]
+    while todo:
+        crate = todo.pop()
+        for dep in graph.get(crate, set()) | dev.get(crate, set()):
+            if dep not in need:
+                need.add(dep)
+                todo.append(dep)
+    copied = {dir_to_pkg.get(n) for n in names} | {UNSAFE_GATE_CRATE}
+    for pkg in sorted(need - copied):
+        errors.append(f"unsafe gate: BUILDS_ON lacks {pkg_to_dir.get(pkg, pkg)!r}, which the "
+                      f"{UNSAFE_GATE_CRATE} copy builds on")
+    probes = [UNSAFE_GATE_SCRIPT, UNSAFE_GATE_TESTS, "Cargo.toml", ".github/workflows/ci.yml",
+              *LINT_INPUTS]
+    for d in [pkg_to_dir.get(UNSAFE_GATE_CRATE, UNSAFE_GATE_CRATE), *names]:
+        if (root / "crates" / d).is_dir():
+            probes += crate_files(root, root / "crates" / d)
+    got = run_classify(ci_yml, probes)
+    for probe in dict.fromkeys(probes):
+        if got[probe].get(UNSAFE_GATE_VARIABLE) != "true":
+            errors.append(f"under-trigger: {probe} is an input of {UNSAFE_GATE_TESTS}, but the "
+                          f"classifier leaves {UNSAFE_GATE_VARIABLE}={got[probe].get(UNSAFE_GATE_VARIABLE)}")
     return errors
 
 

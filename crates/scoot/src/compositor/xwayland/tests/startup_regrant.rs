@@ -3,7 +3,9 @@
 //! and was refused for it, moments before the exit, with focus unmoved
 //! since. A window that only carries the startup id, an unrelated child's
 //! exit, a stale refusal and a user's focus change in between all grant
-//! nothing; of several askers the first to ask wins.
+//! nothing, even when the window asks again after the change, and an exit
+//! never hands out another launch's token; of several askers the first to
+//! ask wins.
 //!
 //! The spawns are real (`State::spawn`, reaped the way the `SIGCHLD` drain
 //! reaps them); the windows are this test process's, a process none of the
@@ -202,6 +204,87 @@ fn a_focus_change_since_the_refusal_is_kept() {
     assert!(!live_token(&live, &token));
 }
 
+/// A window that asks again after focus moved does not renew its claim: the
+/// refusal record keeps the first ask's time and focus generation (the
+/// cache answers the repeat), so the spawn's exit leaves focus where the
+/// user put it. Were each ask to refresh the record, an X client re-sending
+/// `_NET_ACTIVE_WINDOW` with a copied startup id would keep its claim
+/// current and take focus from whatever the user moved to when the spawn
+/// exits.
+#[test]
+fn asking_again_after_a_focus_change_does_not_renew_the_claim() {
+    let Some(mut live) = live("asking_again_after_a_focus_change_does_not_renew_the_claim") else {
+        return;
+    };
+    let first = live.map_peer("first");
+    let second = live.map_peer("second");
+    let (pid, token) = spawn(&mut live, &["sleep", "30"]);
+    let xid = live.x.map(&named(&token));
+    let id = live.managed(xid);
+    let other = if live.fixture.state.focus == Some(first) {
+        second
+    } else {
+        first
+    };
+    live.fixture.state.act(Action::FocusWindowId(other));
+    assert_eq!(live.fixture.state.focus, Some(other));
+    live.x.request_activation(xid);
+    live.drain();
+    assert_eq!(
+        live.fixture.state.focus,
+        Some(other),
+        "an ask while the spawn runs is refused"
+    );
+
+    end(pid);
+    live.fixture.state.reap_children();
+    assert_eq!(
+        live.fixture.state.focus,
+        Some(other),
+        "an ask repeated after the focus change renewed the window's claim"
+    );
+    assert_ne!(live.fixture.state.focus, Some(id));
+    assert!(!live_token(&live, &token));
+}
+
+/// A spawn's exit hands out only that spawn's own token. Here it was spent
+/// while the spawn ran (by the launched app's own window), and the window
+/// refused for it now names another launch's live token: the exit grants
+/// nothing, and the other launch's token is left for its own app. Otherwise
+/// an X client refused for one launch could copy the next launch's startup
+/// id and take focus with it when the first launch's process exits.
+///
+/// The other token is the only live one at the exit, so a lookup that took
+/// any live token would find it whatever order the token table yields.
+#[test]
+fn a_spawn_exit_grants_nothing_with_another_launchs_token() {
+    let Some(mut live) = live("a_spawn_exit_grants_nothing_with_another_launchs_token") else {
+        return;
+    };
+    let wayland = live.map_peer("wayland");
+    let (pid, token) = spawn(&mut live, &["sleep", "30"]);
+    let xid = live.x.map(&named(&token));
+    let id = live.managed(xid);
+    assert_eq!(live.fixture.state.focus, Some(wayland));
+    // Spent, as `redeem_x11_spawn_token` spends it for the spawn's own app.
+    live.fixture.state.xdg_activation.remove_token(&token);
+    let (other_pid, other_token) = spawn(&mut live, &["sleep", "30"]);
+    name_later(&mut live, xid, id, &other_token);
+
+    end(pid);
+    live.fixture.state.reap_children();
+    assert_eq!(
+        live.fixture.state.focus,
+        Some(wayland),
+        "a spawn's exit granted focus with another launch's token"
+    );
+    assert!(
+        live_token(&live, &other_token),
+        "a spawn's exit spent another launch's token"
+    );
+    end(other_pid);
+}
+
 /// Of several windows that asked with the token and were refused, the first
 /// to ask wins: not the first mapped (the lowest id), and not whichever the
 /// window table happens to yield first.
@@ -241,16 +324,21 @@ fn of_several_refused_askers_the_first_to_ask_wins() {
         .iter()
         .position(|&(_, id)| id != lowest && id != table_first)
         .expect("of three windows, one is neither the lowest id nor first in the table");
+    // Asked back to back on one X connection, which the X server delivers
+    // in order, and drained once: the exit below must land within
+    // `REFUSAL_GRACE` of the first ask, and a drain after each ask took
+    // longer than that on a loaded machine, so the first asker's claim had
+    // lapsed and nothing was granted.
     let order = std::iter::once(first).chain((0..askers.len()).filter(|&i| i != first));
     for index in order {
         live.x.request_activation(askers[index].0);
-        live.drain();
-        assert_eq!(
-            live.fixture.state.focus,
-            Some(wayland),
-            "an ask while the spawn runs is refused"
-        );
     }
+    live.drain();
+    assert_eq!(
+        live.fixture.state.focus,
+        Some(wayland),
+        "an ask while the spawn runs is refused"
+    );
 
     end(pid);
     live.fixture.state.reap_children();

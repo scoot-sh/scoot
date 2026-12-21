@@ -439,6 +439,7 @@ jobs:
       promo: ${{ steps.classify.outputs.promo }}
       nix-flake: ${{ steps.classify.outputs.nix_flake }}
       workspace-lint: ${{ steps.classify.outputs.workspace_lint }}
+      unsafe-gate-tests: ${{ steps.classify.outputs.unsafe_gate_tests }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -480,6 +481,7 @@ jobs:
           lab_gl=true
           promo=true
           nix_flake=true
+          unsafe_gate_tests=true
           if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
@@ -500,6 +502,7 @@ jobs:
             lab_gl=false
             promo=false
             nix_flake=false
+            unsafe_gate_tests=false
             # Cargo.lock: the crates whose locked dependency graph holds a
             # changed package or anything it depends on (its new version
             # can ask other features of those; scripts/ci-lock-packages,
@@ -886,6 +889,7 @@ jobs:
                 # (nix/dev-shell.nix imports it on Linux), so a change there
                 # can affect every cargo job, not just the compositor.
                 vm/compositor-deps.nix)
+                  unsafe_gate_tests=true
                   scoot=true
                   scootbg=true
                   scootbar=true
@@ -903,6 +907,7 @@ jobs:
                 # default gap), so scootlaunch, which runs on scootui, too.
                 # Checked by scripts/check-ci-filters.py from cargo metadata.
                 crates/scoot-core/*)
+                  unsafe_gate_tests=true
                   scoot=true
                   scootbg=true
                   scootbar=true
@@ -920,6 +925,7 @@ jobs:
                 # builds it through scootui, and scootgreet's tests with
                 # scoot.
                 crates/scoot-ipc/*)
+                  unsafe_gate_tests=true
                   scootlaunch=true
                   scoot=true
                   scootbg=true
@@ -967,6 +973,7 @@ jobs:
                   scootbg=true
                   look=true ;;
                 crates/scootbg-mem/*)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scoot=true
                   scootbg=true
@@ -1021,6 +1028,7 @@ jobs:
                 # manifest does; scootlaunch
                 # indexes applications and scootgreet lists sessions with it.
                 crates/scoot-xdg/*)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
@@ -1068,10 +1076,12 @@ jobs:
                 # them all), and the design lab's login screen reads the
                 # greeter's words (lab/tests/greet-scene.test.ts).
                 crates/scootgreet/Cargo.toml)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootgreet=true
                   nix_flake=true ;;
                 crates/scootgreet/src/screen/flow.rs | crates/scootgreet/src/screen/power.rs | crates/scootgreet/src/screen/power/row.rs)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootgreet=true
                   lab=true ;;
@@ -1079,10 +1089,12 @@ jobs:
                 # login): nix-check too, whose scootgreet-modules check runs
                 # them against stand-ins.
                 crates/scootgreet/scripts/*)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootgreet=true
                   nix_flake=true ;;
                 crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations | scripts/scootgreet-greetd-test)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootgreet=true ;;
                 # The screen locker (crates/scootlock): its own job below,
@@ -1121,6 +1133,7 @@ jobs:
                 # the bar draws through it, so a drawing change moves the
                 # look-golden pixels scoot-goldens compares.
                 crates/scootui/Cargo.toml)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
@@ -1135,6 +1148,7 @@ jobs:
                 # lab's twins and every scootui consumer below. Before the
                 # next arm, which it would otherwise fall to.
                 crates/scootui/src/surface.rs)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
@@ -1150,6 +1164,7 @@ jobs:
                 # auth-kit.test.ts, bar-shape.test.ts, greet-scene.test.ts):
                 # a change runs the lab too, besides every scootui consumer.
                 crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs | crates/scootui/src/theme.rs | crates/scootui/src/entry.rs | crates/scootui/src/entry/message.rs | crates/scootui/src/entry/field.rs | crates/scootui/src/entry/power.rs | crates/scootui/src/entry/power_paint.rs | crates/scootui/src/entry/user_picker_paint.rs | crates/scootui/src/entry/session_picker_paint.rs | crates/scootui/src/auth_screen/layout.rs)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
@@ -1160,6 +1175,7 @@ jobs:
                   scootlock=true
                   lab=true ;;
                 crates/scootui/*)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   scoot_goldens=true
@@ -1174,6 +1190,7 @@ jobs:
                 # and portal, plus scootbg, whose transition curves are
                 # `scoot_rt::fade`'s.
                 crates/scoot-rt/Cargo.toml)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   scoot=true
@@ -1185,6 +1202,7 @@ jobs:
                   scootlock=true
                   portal=true ;;
                 crates/scoot-rt/*)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   scoot=true
@@ -1202,6 +1220,7 @@ jobs:
                 # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its manifest also runs the
                 # Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scoot=true
                   scootbar=true
@@ -1210,6 +1229,7 @@ jobs:
                   scootgreet=true
                   portal=true ;;
                 crates/scoot-dbus/*)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scoot=true
                   scootbar=true
@@ -1229,6 +1249,7 @@ jobs:
                 # workspace manifests catch it through the catch-all,
                 # which also sets look=true.
                 crates/scoot-look/*)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scootbg=true
                   look=true
@@ -1308,6 +1329,7 @@ jobs:
                 scripts/scootbar-appearance-hw-test.sh)
                   scootbar=true ;;
                 *)
+                  unsafe_gate_tests=true
                   greeter_vm=true
                   scoot=true
                   scoot_goldens=true
@@ -1348,7 +1370,7 @@ jobs:
           if [ "$scoot" != true ] && grep -q '^crates/' <<<"${changed:-}"; then
             workspace_lint=true
           fi
-          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint"
+          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint unsafe_gate_tests=$unsafe_gate_tests"
           {
             echo "scoot=$scoot"
             echo "scoot_goldens=$scoot_goldens"
@@ -1369,6 +1391,7 @@ jobs:
             echo "promo=$promo"
             echo "nix_flake=$nix_flake"
             echo "workspace_lint=$workspace_lint"
+            echo "unsafe_gate_tests=$unsafe_gate_tests"
           } >>"$GITHUB_OUTPUT"
 
       - name: The classify filter's own tests (no silent rot)
@@ -3547,10 +3570,27 @@ jobs:
       # refuses a build script, whose run-time output neither count sees;
       # its mutation tests, which build each mutant, run first. A second `unsafe` is a
       # reviewed change to the script, never a quiet addition.
+      #
+      # The gate runs on every run. Its mutation tests (3-5 min: each mutant
+      # is a build) test the gate, not scootgreet, and build only copies of
+      # their inputs: the gate and the tests, scootgreet and the crates the
+      # tests' BUILDS_ON names, the root manifest and lock, in the dev
+      # shell's toolchain and this file's environment. So they run when the
+      # classify step sets unsafe-gate-tests, which every arm for one of
+      # those files does (scripts/check-ci-filters.py fails on one that does
+      # not): on a pull request or a queue group that changes one, and on
+      # every event that classifies no diff (main, nightly, dispatch). Only
+      # an explicit `false` skips them, so a failed changes job runs them.
       - name: One unsafe function, in src/fd.rs
         shell: nix develop --command bash -euo pipefail {0}
+        env:
+          UNSAFE_GATE_TESTS: ${{ needs.changes.outputs.unsafe-gate-tests }}
         run: |
-          python3 scripts/test_check_scootgreet_unsafe.py
+          if [ "$UNSAFE_GATE_TESTS" != false ]; then
+            python3 scripts/test_check_scootgreet_unsafe.py
+          else
+            echo "skipped: the gate's mutation tests (this change touches none of their inputs; they run on main and nightly)"
+          fi
           scripts/check-scootgreet-unsafe
 
       # Both runners, for the reason the Linux job gives. The login screen's

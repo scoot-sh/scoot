@@ -112,9 +112,16 @@ fn leaving_restores_the_whole_arrangement_exactly() {
 
 #[test]
 fn the_window_s_own_request_enters_and_leaves_the_same_way() {
+    // Column 2 focused at the view's right edge, column 3 off screen:
+    // entering scrolls the view to column 2, so a repeated request must not
+    // overwrite the scroll that leaving restores.
     let mut world = world();
-    open(&mut world, 1);
-    open(&mut world, 2);
+    for id in 1..=3 {
+        open(&mut world, id);
+    }
+    world.handle_action(Action::FocusWindowId(WindowId(1)));
+    world.handle_action(Action::FocusWindowId(WindowId(2)));
+    assert!(!placement(&world, 3).visible);
     let before = world.arrange();
     request(&mut world, 2, true);
     assert_covers(&world, 2, NO_BAR_USABLE);
@@ -215,6 +222,9 @@ fn focusing_away_keeps_usable_size_and_back_covers_again() {
     assert!(beside.maximized);
     assert_eq!(beside.rect.size(), BAR_USABLE.size());
     assert_eq!(beside.rect.right() + 10, neighbour.rect.x);
+    // Partly on screen, so drawn: its right part fills the view's left.
+    assert!(beside.rect.right() > 10, "{beside:?}");
+    assert!(beside.visible, "{beside:?}");
 
     world.handle_action(Action::FocusColumn(Horizontal::Left));
     assert_covers(&world, 1, BAR_USABLE);
@@ -797,7 +807,9 @@ fn a_dialog_above_a_maximized_floating_window_stays_up() {
     assert!(maxed.maximized && maxed.visible);
     assert_eq!(maxed.rect, NO_BAR_USABLE);
     assert!(placement(&world, 2).visible);
-    // An unrelated floating window still hides below it.
+    // An unrelated floating window opened without focus stacks under the
+    // focused dialog, so above the maximized window: it shows, as it would
+    // above a floating fullscreen one.
     world.handle_event(Event::WindowOpened {
         id: WindowId(3),
         info: WindowInfo::default(),
@@ -814,7 +826,14 @@ fn a_dialog_above_a_maximized_floating_window_stays_up() {
         requested: Size::default(),
         actual: Size::new(200, 100),
     });
-    assert!(!placement(&world, 3).visible);
+    assert_eq!(
+        world.outputs[world.focused_output]
+            .active_workspace()
+            .floating,
+        [WindowId(1), WindowId(3), WindowId(2)]
+    );
+    assert!(placement(&world, 3).visible);
+    assert!(placement(&world, 1).visible && placement(&world, 2).visible);
 }
 
 #[test]
@@ -903,4 +922,25 @@ fn a_zero_sized_output_still_places_it_with_a_real_size() {
     });
     let placed = placement(&world, 1);
     assert!(placed.rect.w >= 1 && placed.rect.h >= 1, "{placed:?}");
+}
+
+/// A floating maximized window with focus moved to the strip hides: it
+/// would otherwise sit at the usable size over the focused tiled window,
+/// which then takes input the user cannot see.
+#[test]
+fn a_floating_maximized_window_hides_while_the_strip_has_focus() {
+    let mut world = world();
+    open(&mut world, 1);
+    open(&mut world, 2);
+    world.handle_action(Action::ToggleFloating);
+    request(&mut world, 2, true);
+    assert_eq!(covering(&world, 1), Some(2));
+    world.handle_action(Action::ToggleFloatingFocus);
+    assert_eq!(focused(&world), Some(1));
+    assert!(
+        world.is_maximized(WindowId(2)),
+        "focus moving away is not leaving"
+    );
+    assert!(!placement(&world, 2).visible);
+    assert!(placement(&world, 1).visible);
 }

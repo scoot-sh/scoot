@@ -175,7 +175,9 @@ impl Column {
         }
     }
 
-    /// Removes the window at `index`, keeping focus on a neighbour.
+    /// Removes the window at `index`. The focused window keeps focus when
+    /// another window goes; when the focused one goes, focus moves to the
+    /// window below it, or to the one above when it was the bottom one.
     fn remove(&mut self, index: usize) -> WindowId {
         let id = self.windows.remove(index);
         if self.focused > index || self.focused >= self.windows.len() {
