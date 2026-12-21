@@ -143,7 +143,8 @@ does, ends when that service does, and scootlock logs a line saying so.
 - Super+Alt+S stops the program `command` names and the processes it
   started. A wrapper script that starts the real reader in the
   background and exits, instead of `exec`ing it, leaves that reader out
-  of reach: end it with `exec`.
+  of reach: end it with `exec`. So does a child that starts a session of
+  its own, as a daemon does.
 - If the reader cannot start (it is set to on in `lock.toml` but not
   installed, or it fails to run), the line under the field says "The
   screen reader could not start." The lock is not affected. While a
