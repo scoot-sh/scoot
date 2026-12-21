@@ -273,6 +273,9 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
             return;
         };
         if write_frame(&mut stream, &response).is_err() {
+            // A failed write is an error out of greetd's client handler
+            // too, and its caller cancels on any error but EOF.
+            lock().configuring = None;
             return;
         }
     }
