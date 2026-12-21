@@ -118,13 +118,19 @@ let
         }
 
 
-    def app():
+    def apps():
         desktop = Atspi.get_desktop(0)
+        found = []
         for i in range(desktop.get_child_count()):
             child = desktop.get_child_at_index(i)
             if child is not None and child.get_name() == "scootgreet":
-                return child
-        return None
+                found.append(child)
+        return found
+
+
+    def app():
+        found = apps()
+        return found[0] if found else None
 
 
     def walk(acc, depth, out):
@@ -159,7 +165,10 @@ let
         Atspi.event_main()
 
 
-    if sys.argv[1] == "walk":
+    if sys.argv[1] == "count":
+        # How many times the desktop lists the screen: once.
+        print(len(apps()))
+    elif sys.argv[1] == "walk":
         found = app()
         if found is None:
             print("null")
@@ -439,14 +448,26 @@ pkgs.testers.runNixOSTest {
         return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-    def wait_heard(machine, what, want):
+    # What the message row says to a wrong password after a typed name
+    # (scootui's FAILED_TYPED_NAME), and so the screen reader: "Signing
+    # in…" comes first, and must not pass for it.
+    REFUSAL = "Wrong username or password"
+
+
+    def wait_heard(machine, what, want, since=0):
+        """Until an event heard after the first `since` matches `want`;
+        returns it."""
+        match = []
+
         def found(last_try):
-            events = heard(machine)
+            events = heard(machine)[since:]
             if last_try:
-                machine.log(f"never heard {what}: {events}")
-            return any(want(event) for event in events)
+                machine.log(f"never heard {what} after event {since}: {events}")
+            match[:] = [event for event in events if want(event)][:1]
+            return bool(match)
 
         retry(found, timeout=timedelta(seconds=60))
+        return match[0]
 
 
     with subtest("reader: a screen reader walks the login screen's tree"):
@@ -473,6 +494,10 @@ pkgs.testers.runNixOSTest {
         field = [node for node in tree if node["role"] == "entry"]
         assert field and field[0]["name"] == "Username" and field[0]["focused"], tree
         assert not any(node["text"] for node in tree), "a node offers its text"
+        # Registered once: the bus started the registry for the screen's
+        # first call, and that start is not a restart to join again.
+        listed = reader.succeed(f"{client} count").strip()
+        assert listed == "1", f"the desktop lists the screen {listed} times"
 
     with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
         reader.succeed(f"{client} listen /tmp/heard.jsonl > /tmp/listen.log 2>&1 &")
@@ -501,7 +526,12 @@ pkgs.testers.runNixOSTest {
         )
         marked = len(heard(reader))
         reader.send_chars("wrong-battery\n")
-        wait_heard(reader, "the refusal spoken", lambda e: e["type"] == "object:announcement" and e.get("data"))
+        wait_heard(
+            reader,
+            "the refusal spoken",
+            lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
+            since=marked,
+        )
         moved = [
             e for e in heard(reader)[marked:]
             if e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] != "password text"
@@ -548,16 +578,32 @@ pkgs.testers.runNixOSTest {
         says("Password", mark)
         reader.log("\n".join(speaking()))
         # A wrong password typed while Orca runs: the refusal reaches the
-        # listener, and the typed text is nowhere in Orca's log.
+        # listener and Orca says it, and the typed text is nowhere in
+        # Orca's log.
         marked = len(heard(reader))
+        mark = len(speaking())
         reader.send_chars("orca-heard-7\n")
-        wait_heard(
+        refusal = wait_heard(
             reader,
             "the second refusal spoken",
-            lambda e: e in heard(reader)[marked:] and e["type"] == "object:announcement" and e.get("data"),
-        )
+            lambda e: e["type"] == "object:announcement" and e.get("data", "").startswith(REFUSAL),
+            since=marked,
+        )["data"]
+
+        # Its first sentence, as Orca hands it to speech.
+        first = refusal.split(". ")[0]
+
+        def refusal_said(last_try: bool) -> bool:
+            said = speaking()[mark:]
+            if last_try:
+                reader.log("\n".join(said) or f"Orca said nothing since line {mark}")
+            return any(f"Speaking '{first}" in line for line in said)
+
+        retry(refusal_said, timeout=timedelta(seconds=60))
         reader.sleep(timedelta(seconds=2))
-        assert "orca-heard-7" not in reader.succeed("cat ${orcaDebug}"), "Orca was told the password"
+        orca_log = reader.succeed("cat ${orcaDebug}")
+        reader.log("\n".join(speaking()[mark:]))
+        assert "orca-heard-7" not in orca_log, "Orca was told the password"
         reader.copy_from_machine("${orcaDebug}")
         reader.send_chars("foobar\n")
         reader.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))

@@ -273,8 +273,10 @@ its settings in the greeter user's home, which must be writable, or in
 bus the screen works as before, says once in the journal why no screen
 reader can read it, and Super+Alt+S starts a screen reader that hears
 nothing. A bus that never answers holds up nothing either: the screen
-draws and takes keys while it waits. On NixOS, `programs.scootgreet.screenReader.enable` sets all of
-this up ([On NixOS](#on-nixos)).
+draws and takes keys while it waits. If the registry restarts, the
+screen joins the new one. On NixOS,
+`programs.scootgreet.screenReader.enable` sets all of this up
+([On NixOS](#on-nixos)).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|

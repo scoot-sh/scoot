@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags};
 use rustix::process::{Signal, getppid, set_parent_process_death_signal};
-use scootui::auth_screen::clock::{self, ClockText, HourCycle};
+use scootui::auth_screen::clock::{ClockText, HourCycle};
 use scootui::auth_screen::input::{self, Input};
 use scootui::auth_screen::timer::{ClockTimer, Timer};
 use scootui::auth_screen::{bake, view};
@@ -291,7 +291,9 @@ fn drive(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App) -> i32 {
         if scootui::wayland::flush(conn, &mut wants_write).is_err() {
             return gone();
         }
-        clock_timer.arm(clock::next_minute(wall_seconds()));
+        // The end of the minute shown, not the next one now: a minute that
+        // turned since the text was written is redrawn at once.
+        clock_timer.arm_for(&app.ui.clock);
         let deadline = [app.arm(), app.alive.due()].into_iter().flatten().min();
         timer.arm(deadline, Instant::now());
         let Some(guard) = queue.prepare_read() else {

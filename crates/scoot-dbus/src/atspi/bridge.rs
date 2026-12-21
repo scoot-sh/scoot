@@ -19,7 +19,14 @@
 //! with none listening, which is answered from the table built for it.
 //! A machine with the accessibility bus and no screen reader running
 //! pays the connections and one check per turn; one without the bus pays
-//! one connection at most, once.
+//! one connection at most, once. Past [`MAX_LISTENERS`] registrations
+//! the count fails safe: the table is kept until the registry's own list
+//! says none listen.
+//!
+//! A registry that restarts (its name gets a new owner on the same
+//! accessibility bus) is joined again: who listened through the old one
+//! is forgotten, and the first to listen through the new one is told the
+//! table whole.
 
 use std::os::fd::BorrowedFd;
 
@@ -39,12 +46,17 @@ const REGISTRY_PATH: &str = "/org/a11y/atspi/registry";
 const SOCKET: &str = "org.a11y.atspi.Socket";
 
 const ASK_TOKEN: u64 = 1;
+const MATCH_TOKEN: u64 = 4;
+/// The calls to the registry go out with these, plus [`JOIN_STRIDE`]
+/// times the join they belong to ([`Served::joins`]): an answer from a
+/// registry that has since gone is told from one from the registry now.
 const EMBED_TOKEN: u64 = 2;
 const LISTENERS_TOKEN: u64 = 3;
-const MATCH_TOKEN: u64 = 4;
+const JOIN_STRIDE: u64 = 8;
 
-/// The registrations counted at most: past it a screen reader still
-/// listens, which is all the count is for.
+/// The registrations counted at most. Past it some go uncounted, and the
+/// bridge serves as if a screen reader listens until the registry's own
+/// list says who does.
 pub const MAX_LISTENERS: usize = 256;
 /// The calls held for the next turn while no screen reader listens
 /// (a screen reader asks one at a time); past it, a call is answered
@@ -101,6 +113,12 @@ struct Served {
     conn: Conn,
     /// The registry has answered: the desktop, our parent.
     embedded: Option<(String, String)>,
+    /// How many times the registry was joined on this connection before
+    /// the join under way: once more each time an owner of its name
+    /// leaves.
+    joins: u64,
+    /// The registry left, and no new one has been joined since.
+    lost: bool,
 }
 
 impl Session for Served {
@@ -116,22 +134,52 @@ impl Session for Served {
 impl Served {
     fn start(mut conn: Conn) -> Self {
         // Who listens: the registry's signals first, then the list, so a
-        // registration between the two is in one or the other.
-        let mut rule = Writer::new();
-        rule.str(&format!(
-            "type='signal',sender='{REGISTRY}',path='{REGISTRY_PATH}',interface='{REGISTRY}'"
-        ));
-        let _ = conn.call(
-            conn::BUS_NAME,
-            conn::BUS_PATH,
-            conn::BUS_INTERFACE,
-            "AddMatch",
-            "s",
-            &rule.take_body().unwrap_or_default(),
-            0,
-            MATCH_TOKEN,
-        );
-        let _ = conn.call(
+        // registration between the two is in one or the other. And who
+        // the registry is: a new owner of its name is a registry that
+        // restarted, joined again.
+        for rule in [
+            format!(
+                "type='signal',sender='{REGISTRY}',path='{REGISTRY_PATH}',interface='{REGISTRY}'"
+            ),
+            format!(
+                "type='signal',sender='{}',interface='{}',member='NameOwnerChanged',arg0='{REGISTRY}'",
+                conn::BUS_NAME,
+                conn::BUS_INTERFACE
+            ),
+        ] {
+            let mut w = Writer::new();
+            w.str(&rule);
+            let _ = conn.call(
+                conn::BUS_NAME,
+                conn::BUS_PATH,
+                conn::BUS_INTERFACE,
+                "AddMatch",
+                "s",
+                &w.take_body().unwrap_or_default(),
+                0,
+                MATCH_TOKEN,
+            );
+        }
+        let mut served = Self {
+            conn,
+            embedded: None,
+            joins: 0,
+            lost: false,
+        };
+        served.ask_listeners();
+        served.embed();
+        served
+    }
+
+    /// The token `base` for the join under way.
+    fn token(&self, base: u64) -> u64 {
+        base + JOIN_STRIDE * self.joins
+    }
+
+    /// Asks the registry who listens for events.
+    fn ask_listeners(&mut self) {
+        let token = self.token(LISTENERS_TOKEN);
+        let _ = self.conn.call(
             REGISTRY,
             REGISTRY_PATH,
             REGISTRY,
@@ -139,12 +187,17 @@ impl Served {
             "",
             &[],
             0,
-            LISTENERS_TOKEN,
+            token,
         );
+    }
+
+    /// Asks the registry to take the app in.
+    fn embed(&mut self) {
         let mut w = Writer::new();
-        wire::write_ref(&mut w, conn.unique(), wire::ROOT_PATH);
+        wire::write_ref(&mut w, self.conn.unique(), wire::ROOT_PATH);
         let plug = w.take_body().unwrap_or_default();
-        let _ = conn.call(
+        let token = self.token(EMBED_TOKEN);
+        let _ = self.conn.call(
             REGISTRY,
             wire::ROOT_PATH,
             SOCKET,
@@ -152,12 +205,8 @@ impl Served {
             "(so)",
             &plug,
             0,
-            EMBED_TOKEN,
+            token,
         );
-        Self {
-            conn,
-            embedded: None,
-        }
     }
 }
 
@@ -190,6 +239,10 @@ pub struct Bridge {
     path: String,
     /// Who listens for events, by the registry: `(listener, event)`.
     listeners: Vec<(String, String)>,
+    /// Some may listen that are not in [`Self::listeners`] (past
+    /// [`MAX_LISTENERS`], or a registry that would not say): served as
+    /// listening until the registry's list says who does.
+    untracked: bool,
     /// Calls that came while none listened, answered at the next commit
     /// from the table built for them.
     held: Vec<Held>,
@@ -242,6 +295,7 @@ impl Bridge {
             politeness: Politeness::Polite,
             path: String::new(),
             listeners: Vec::new(),
+            untracked: false,
             held: Vec::new(),
             told: false,
             w: Writer::new(),
@@ -285,9 +339,10 @@ impl Bridge {
         self.embedded() && (self.listening() || !self.held.is_empty())
     }
 
-    /// Whether the registry says a screen reader listens for events.
+    /// Whether the registry says a screen reader listens for events (or
+    /// one may, uncounted).
     pub fn listening(&self) -> bool {
-        !self.listeners.is_empty()
+        !self.listeners.is_empty() || self.untracked
     }
 
     fn embedded(&self) -> bool {
@@ -480,6 +535,7 @@ impl Bridge {
                     fresh,
                     told,
                     listeners,
+                    untracked,
                     held,
                     w,
                     scratch,
@@ -493,6 +549,7 @@ impl Bridge {
                         fresh,
                         told,
                         listeners,
+                        untracked,
                         held,
                         w,
                         scratch,
@@ -539,6 +596,7 @@ impl Bridge {
         ));
         self.phase = Phase::Off;
         self.listeners.clear();
+        self.untracked = false;
         self.held.clear();
     }
 }
@@ -550,6 +608,7 @@ struct Serve<'a> {
     fresh: &'a mut bool,
     told: &'a mut bool,
     listeners: &'a mut Vec<(String, String)>,
+    untracked: &'a mut bool,
     held: &'a mut Vec<Held>,
     w: &'a mut Writer,
     scratch: &'a mut String,
@@ -557,6 +616,11 @@ struct Serve<'a> {
 }
 
 impl Serve<'_> {
+    /// Whether anyone listens, counted or not.
+    fn heard(&self) -> bool {
+        !self.listeners.is_empty() || *self.untracked
+    }
+
     /// One event on the accessibility bus.
     fn work(&mut self, served: &mut Served, event: Event) {
         match event {
@@ -564,7 +628,7 @@ impl Serve<'_> {
                 token,
                 signature,
                 body,
-            } if token == EMBED_TOKEN => {
+            } if token == served.token(EMBED_TOKEN) => {
                 let desktop = (signature == "(so)")
                     .then(|| {
                         let mut reader = Reader::le(&body);
@@ -583,20 +647,25 @@ impl Serve<'_> {
                 served.embedded = Some(desktop);
                 *self.fresh = true;
             }
-            Event::CallError { token, name } if token == EMBED_TOKEN => {
+            Event::CallError { token, name } if token == served.token(EMBED_TOKEN) => {
                 *self.refused = Some(format!("the registry refused ({name})"));
             }
             Event::Reply {
                 token,
                 signature,
                 body,
-            } if token == LISTENERS_TOKEN => {
-                let before = !self.listeners.is_empty();
+            } if token == served.token(LISTENERS_TOKEN) => {
+                let before = self.heard();
                 self.listeners.clear();
+                *self.untracked = false;
                 if signature == "a(ss)" {
                     let mut reader = Reader::le(&body);
                     if let Ok(mut entries) = reader.elements(8) {
-                        while !entries.exhausted() && self.listeners.len() < MAX_LISTENERS {
+                        while !entries.exhausted() {
+                            if self.listeners.len() == MAX_LISTENERS {
+                                *self.untracked = true;
+                                break;
+                            }
                             if entries.enter_struct().is_err() {
                                 break;
                             }
@@ -609,17 +678,48 @@ impl Serve<'_> {
                     }
                 } else {
                     // Out of shape: someone may listen, so serve as if one does.
-                    self.listeners.push((String::new(), String::new()));
+                    *self.untracked = true;
                 }
                 self.listened(before);
             }
             Event::CallError { token, .. } | Event::Dropped { token }
-                if token == LISTENERS_TOKEN =>
+                if token == served.token(LISTENERS_TOKEN) =>
             {
                 // A registry that cannot say who listens: serve as if one does.
-                let before = !self.listeners.is_empty();
-                self.listeners.push((String::new(), String::new()));
+                let before = self.heard();
+                *self.untracked = true;
                 self.listened(before);
+            }
+            Event::Signal {
+                sender,
+                path,
+                interface,
+                member,
+                body,
+                ..
+            } if sender == conn::BUS_NAME
+                && path == conn::BUS_PATH
+                && interface == conn::BUS_INTERFACE
+                && member == "NameOwnerChanged" =>
+            {
+                let mut reader = Reader::le(&body);
+                let (Ok(name), Ok(old), Ok(owner)) = (reader.str(), reader.str(), reader.str())
+                else {
+                    return;
+                };
+                if name != REGISTRY {
+                    return;
+                }
+                if !old.is_empty() {
+                    // The registry that had the name is gone.
+                    self.rejoin(served, !owner.is_empty());
+                } else if !owner.is_empty() && served.lost {
+                    // A registry after the last one left: joined.
+                    self.rejoin(served, true);
+                }
+                // Else a registry that had no owner before and none left:
+                // the one the bus started for our first calls, which it
+                // hands them to. Joining again would register the app twice.
             }
             Event::Signal {
                 path,
@@ -632,18 +732,26 @@ impl Serve<'_> {
                 let (Ok(bus), Ok(event)) = (reader.str(), reader.str()) else {
                     return;
                 };
-                let before = !self.listeners.is_empty();
+                let before = self.heard();
                 match member.as_str() {
                     "EventListenerRegistered" => {
                         if self.listeners.len() < MAX_LISTENERS {
                             self.listeners.push((bus.to_owned(), event.to_owned()));
+                        } else {
+                            *self.untracked = true;
                         }
                     }
                     // A screen reader that left the bus is deregistered
                     // whole, with an empty event.
-                    "EventListenerDeregistered" => self
-                        .listeners
-                        .retain(|(who, what)| who != bus || !is_subtype(what, event)),
+                    "EventListenerDeregistered" => {
+                        self.listeners
+                            .retain(|(who, what)| who != bus || !is_subtype(what, event));
+                        // The last counted one gone with some uncounted:
+                        // the registry's list says whether any are left.
+                        if self.listeners.is_empty() && *self.untracked {
+                            served.ask_listeners();
+                        }
+                    }
                     _ => return,
                 }
                 self.listened(before);
@@ -668,10 +776,7 @@ impl Serve<'_> {
                 };
                 // With a screen reader listening the table is kept: answer
                 // now. Else answer from the table the next turn builds.
-                if self.listeners.is_empty()
-                    && served.embedded.is_some()
-                    && self.held.len() < MAX_HELD
-                {
+                if !self.heard() && served.embedded.is_some() && self.held.len() < MAX_HELD {
                     self.held.push(call);
                 } else {
                     reply(
@@ -688,11 +793,48 @@ impl Serve<'_> {
         }
     }
 
+    /// The registry that had the name left, or one came after it did:
+    /// the one that took us in is gone, and with it whoever listened
+    /// through it and every answer still owed under its join. Calls held
+    /// for it are answered now from the table as it was; when a new
+    /// registry owns the name (`back`), it is joined as the first was,
+    /// and the table is told whole to the first to listen through it.
+    fn rejoin(&mut self, served: &mut Served, back: bool) {
+        let before = self.heard();
+        self.listeners.clear();
+        *self.untracked = false;
+        served.embedded = None;
+        for call in self.held.drain(..) {
+            reply(
+                &mut served.conn,
+                self.said,
+                self.ctx,
+                self.w,
+                self.scratch,
+                &call,
+            );
+        }
+        self.listened(before);
+        // A new join each time an owner leaves: the bus answers the
+        // calls the old registry never did (`NoReply`) once it is gone,
+        // under the old join's tokens, and those must not turn the bridge
+        // off. A leaving and the next arrival may come as one signal or
+        // two; the join goes up once.
+        if !served.lost {
+            served.joins += 1;
+        }
+        served.lost = !back;
+        if back {
+            served.ask_listeners();
+            served.embed();
+        }
+    }
+
     /// The listeners changed, from `before` (whether any listened): the
     /// first to come is told the table whole; when the last goes the
     /// table stops being kept.
     fn listened(&mut self, before: bool) {
-        let now = !self.listeners.is_empty();
+        let now = self.heard();
         if now && !before {
             *self.fresh = true;
         }

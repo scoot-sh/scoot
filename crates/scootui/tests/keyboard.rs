@@ -72,6 +72,10 @@ struct State {
     virt_keyboard: Option<zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1>,
     configured: bool,
     keymap_seen: usize,
+    /// `repeats` when the held key's release was dispatched.
+    released_at: Option<u64>,
+    /// `repeats` when the focus loss was dispatched.
+    left_at: Option<u64>,
 }
 
 impl State {
@@ -92,6 +96,8 @@ impl State {
             virt_keyboard: None,
             configured: false,
             keymap_seen: 0,
+            released_at: None,
+            left_at: None,
         }
     }
 
@@ -367,6 +373,15 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
                 state.keymap_bytes = Some(text.into_bytes());
             }
         }
+        match event {
+            wl_keyboard::Event::Key {
+                key: KEY_A,
+                state: WEnum::Value(wl_keyboard::KeyState::Released),
+                ..
+            } => state.released_at = Some(state.repeats),
+            wl_keyboard::Event::Leave { .. } => state.left_at = Some(state.repeats),
+            _ => {}
+        }
         let mut text = [0u8; MIN_TEXT_BYTES];
         match dispatch_keyboard(&mut state.seat, event, &mut text) {
             Ok(Some(output)) => {
@@ -412,8 +427,12 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for State {
     }
 }
 
+/// This thread's voluntary context switches. `/proc/self/status` counts
+/// the main thread only, and `cargo test` runs each test on a worker
+/// thread: the pump sleeps on this one.
 fn voluntary_switches() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").expect("/proc exists on Linux");
+    let status =
+        std::fs::read_to_string("/proc/thread-self/status").expect("/proc exists on Linux");
     status
         .lines()
         .find_map(|line| {
@@ -494,8 +513,8 @@ fn hold_repeats_release_and_focus_loss_stop() {
     harness.queue.flush().expect("the keymap upload sends");
     drop(raw);
     // Hold: press and keep holding. Rate 25/s after a 200 ms delay, so
-    // 700 ms holds ~13 ticks; the bounds only distinguish "repeating"
-    // from "silent".
+    // the wait ends at the fifth tick, about 360 ms in; the bounds only
+    // distinguish "repeating" from "silent".
     virt.key(0, KEY_A, 1);
     harness.queue.flush().expect("the press sends");
     let held_at = harness.state.repeats;
@@ -505,15 +524,26 @@ fn hold_repeats_release_and_focus_loss_stop() {
     let held = harness.state.repeats;
     assert!(
         (5..=25).contains(&(held - held_at)),
-        "held 700 ms at 25/s: {} ticks",
+        "held to the fifth tick at 25/s: {} ticks",
         held - held_at
     );
     assert!(harness.state.seat.repeat_armed());
-    // Release: the timer dies with the key.
+    // Release: the timer dies with the key. The count is taken when the
+    // release is dispatched, not when it is sent: until the release
+    // reaches this client its timer keeps ticking (a loaded runner fits a
+    // 40 ms tick between the count above and the release's arrival), as
+    // any app's does, and those ticks are typed text a real client types
+    // too. What must not happen is a tick after the release.
     virt.key(0, KEY_A, 0);
     harness.queue.flush().expect("the release sends");
+    harness.expect("the release", PATIENCE, |state| state.released_at.is_some());
+    let released = harness
+        .state
+        .released_at
+        .expect("the release was dispatched");
+    assert!(released >= held);
     harness.pump(Duration::from_millis(500), |_| false);
-    assert_eq!(harness.state.repeats, held, "no tick after the release");
+    assert_eq!(harness.state.repeats, released, "no tick after the release");
     assert!(!harness.state.seat.repeat_armed());
     // Hold again, then lose focus mid-hold: a second client maps a
     // window and takes the seat's focus (what the launcher sees when
@@ -527,7 +557,7 @@ fn hold_repeats_release_and_focus_loss_stop() {
     });
     let thief = Thief::map(&harness.session);
     harness.expect("the leave", PATIENCE, |state| !state.seat.has_focus());
-    let after_leave = harness.state.repeats;
+    let after_leave = harness.state.left_at.expect("the leave was dispatched");
     harness.pump(Duration::from_millis(500), |_| false);
     assert_eq!(
         harness.state.repeats, after_leave,
