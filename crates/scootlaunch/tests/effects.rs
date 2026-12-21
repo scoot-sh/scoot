@@ -13,7 +13,7 @@ mod harness;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use harness::{Panel, desktop, rgb, session_with_apps, session_with_stubs, wait_for, wait_marker};
+use harness::{Panel, desktop, rgb, session_with_apps, session_with_stubs, wait_marker};
 
 /// The default look's border (no color in the fragment), which finds the
 /// panel in a screenshot.
@@ -47,12 +47,47 @@ fn requests(panel: &Panel, name: &str) -> usize {
         .count()
 }
 
-/// Waits until the surface has been drawn: the first two commits (the
-/// empty one, then the first frame).
-fn wait_drawn(panel: &Panel) {
-    wait_for("the first frame", Duration::from_secs(10), || {
-        requests(panel, "commit") >= 2
-    });
+/// Waits until scoot has mapped the panel: the client has heard
+/// `wl_keyboard.enter`, which scoot sends from the commit that maps an
+/// `exclusive` surface (its first frame), so a key sent after this reaches
+/// the panel. The client logging that commit is not enough: the request may
+/// still sit in the client's buffer or unread in scoot's, and a key sent
+/// then goes to no surface at all. Fails at once if the panel exits first.
+fn wait_mapped(panel: &mut Panel) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let log = panel.stderr();
+        if log
+            .lines()
+            .any(|line| line.contains("<- wl_keyboard@") && line.contains(".enter,"))
+        {
+            return;
+        }
+        if let Some(status) = panel.child.try_wait().unwrap() {
+            panic!("the panel exited ({status}) before scoot mapped it:\n{log}");
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for scoot to map the panel: {} commits sent, no keyboard enter",
+            requests(panel, "commit")
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The time on a `WAYLAND_DEBUG` line, in microseconds. wayland-rs stamps
+/// each line `[ms.µs]` from the wall clock's microseconds cut to 32 bits,
+/// so the stamps wrap every 71 minutes: only a wrapping difference between
+/// two lines of one log means anything.
+fn stamp(line: &str) -> Option<u32> {
+    let inner = line.strip_prefix('[')?.split(']').next()?;
+    let (ms, us) = inner.trim().split_once('.')?;
+    let micros = ms
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(1000)?
+        .checked_add(us.parse().ok()?)?;
+    u32::try_from(micros).ok()
 }
 
 fn bounds(panel: &Panel) -> (u32, u32, u32, u32) {
@@ -221,7 +256,7 @@ fn a_panel_at_rest_asks_for_nothing_with_every_effect_on() {
     let Some(mut panel) = start("fx-idle", fragment) else {
         return;
     };
-    wait_drawn(&panel);
+    wait_mapped(&mut panel);
     // Past the entrance and the settling redraws.
     std::thread::sleep(Duration::from_millis(1500));
     let (commits, frames) = (requests(&panel, "commit"), requests(&panel, "frame"));
@@ -239,7 +274,7 @@ fn a_shadow_alone_never_asks_for_a_frame() {
     let Some(mut panel) = start("fx-shadow-frames", SOFT) else {
         return;
     };
-    wait_drawn(&panel);
+    wait_mapped(&mut panel);
     std::thread::sleep(Duration::from_millis(800));
     panel.type_text("a");
     panel.key("Down");
@@ -257,7 +292,7 @@ fn a_shadow_alone_never_asks_for_a_frame() {
 fn the_entrance_settles_on_the_frame_a_still_look_draws() {
     let shoot = |tag: &str, fragment: &str| -> Option<Vec<[u8; 3]>> {
         let mut panel = start(tag, fragment)?;
-        wait_drawn(&panel);
+        wait_mapped(&mut panel);
         std::thread::sleep(Duration::from_millis(1200));
         let shot = panel.shot();
         let pixels = (0..shot.height)
@@ -285,7 +320,7 @@ fn escape_fades_out_before_it_exits_and_an_outside_click_does_not_wait() {
     let Some(mut panel) = start("fx-escape", fragment) else {
         return;
     };
-    wait_drawn(&panel);
+    wait_mapped(&mut panel);
     std::thread::sleep(Duration::from_millis(1200));
     let sent = Instant::now();
     let before = requests(&panel, "commit");
@@ -312,7 +347,7 @@ fn escape_fades_out_before_it_exits_and_an_outside_click_does_not_wait() {
     let Some(mut panel) = start("fx-outside", fragment) else {
         return;
     };
-    wait_drawn(&panel);
+    wait_mapped(&mut panel);
     std::thread::sleep(Duration::from_millis(1200));
     let sent = Instant::now();
     panel.click(10, 10);
@@ -340,7 +375,7 @@ fn a_launch_does_not_wait_for_the_fade() {
     else {
         return;
     };
-    wait_drawn(&panel);
+    wait_mapped(&mut panel);
     std::thread::sleep(Duration::from_millis(1200));
     let sent = Instant::now();
     let before = requests(&panel, "commit");
@@ -381,21 +416,40 @@ fn typing_works_from_the_first_frame_of_the_entrance() {
     else {
         return;
     };
-    let opened = Instant::now();
-    wait_drawn(&panel);
+    wait_mapped(&mut panel);
     // The entrance has barely begun (it runs a full second): type and pick
     // straight away.
     panel.type_text("bet");
     panel.key("Return");
     let launched = wait_marker(&markers[1]);
     assert!(launched.contains("beta.sh"), "{launched}");
-    eprintln!("typed and launched {:?} after the open", opened.elapsed());
-    assert!(
-        opened.elapsed() < Duration::from_millis(900),
-        "the pick did not wait for the entrance: {:?}",
-        opened.elapsed()
-    );
     panel.wait_exit();
+    // Timed on the panel's own clock, from its first frame (the commit
+    // that maps it, where the entrance starts) to the launch (the fade
+    // releases the keyboard right after the spawn returns), so neither the
+    // panel's start-up nor this test's polling counts. A pick held until
+    // the entrance ends lands a full second after that frame.
+    let log = panel.stderr();
+    let first_frame = log
+        .lines()
+        .filter(|line| line.contains("-> wl_surface@") && line.contains(".commit("))
+        .nth(1)
+        .and_then(stamp)
+        .expect("the first frame's commit is logged");
+    let launch = log
+        .lines()
+        .find(|line| {
+            line.contains("-> zwlr_layer_surface_v1@")
+                && line.contains(".set_keyboard_interactivity(0)")
+        })
+        .and_then(stamp)
+        .expect("the launch's fade released the keyboard");
+    let into = Duration::from_micros(u64::from(launch.wrapping_sub(first_frame)));
+    eprintln!("typed and launched {into:?} into the entrance");
+    assert!(
+        into < Duration::from_millis(900),
+        "the pick did not wait for the entrance: {into:?}"
+    );
     panel.clean();
 }
 
@@ -404,7 +458,7 @@ fn moving_the_selection_asks_for_frames_until_the_highlight_lands() {
     let Some(mut panel) = start("fx-slide", MOVING) else {
         return;
     };
-    wait_drawn(&panel);
+    wait_mapped(&mut panel);
     std::thread::sleep(Duration::from_millis(1200));
     let before = requests(&panel, "frame");
     panel.key("Down");
@@ -432,7 +486,7 @@ fn a_toggle_during_the_fade_opens_a_fresh_panel() {
     else {
         return;
     };
-    wait_drawn(&first);
+    wait_mapped(&mut first);
     std::thread::sleep(Duration::from_millis(1200));
     first.key("Escape");
     // The fade has begun (its claim is gone): a second invocation opens
@@ -495,8 +549,8 @@ fn escape_during_the_entrance_fades_from_where_it_is_and_exits() {
     let Some(mut panel) = start("fx-early-escape", fragment) else {
         return;
     };
-    wait_drawn(&panel);
-    // The first frame is on the wire: the entrance has barely begun.
+    wait_mapped(&mut panel);
+    // The first frame is mapped: the entrance has barely begun.
     let sent = Instant::now();
     panel.key("Escape");
     let status = panel.wait_exit();
