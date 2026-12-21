@@ -243,7 +243,9 @@ shows, fullscreen and maximized ones included, and the focused one too. A
 floating maximized window stacked above it takes its place, and it hides
 with the rest (see [Maximized](#maximized)). A window's dialogs always draw
 above it, so a fullscreen dialog covers its focused parent. While the strip
-has focus, a floating fullscreen window is hidden.
+has focus, a floating fullscreen window is hidden, unless it is a dialog of
+the focused tiled window: then it stays up and covers that window, hiding
+the strip and the floating windows drawn below it.
 
 ## Maximized
 
@@ -272,7 +274,9 @@ the `top` layer stays drawn and clickable above it.
   every one drawn above it shows, the focused one included. When a floating
   fullscreen window would show this way too, only the higher of the two in
   the stack does. A maximized dialog covers its focused parent. While the
-  strip has focus it is hidden. Moving or resizing one does nothing.
+  strip has focus it is hidden, unless it is a dialog of the focused tiled
+  window, which it then covers the same way. Moving or resizing one does
+  nothing.
 - **While locked**, as for fullscreen.
 
 ## XWayland (opt-in)

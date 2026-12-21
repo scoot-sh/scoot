@@ -778,7 +778,7 @@ fn assert_invariants(world: &World) -> usize {
         let Some(covering) = world.fullscreen_on(output.id) else {
             continue;
         };
-        let covered_by = fullscreen_dialog_covering(world, &arrangement, output, covering);
+        let covered_by = dialog_covering(world, &arrangement, output, covering, false);
         for placement in arrangement
             .placements
             .iter()
@@ -853,9 +853,9 @@ fn assert_invariants(world: &World) -> usize {
         // reported usable area can be empty).
         let frame = Rect::new(usable.x, usable.y, usable.w.max(1), usable.h.max(1));
         let covering_floats = world.is_floating(covering);
-        let covered_by = covering_floats
-            .then(|| fullscreen_dialog_covering(world, &arrangement, output, covering))
-            .flatten();
+        // A floating cover hides under its fullscreen dialog; a tiled one,
+        // focused through the strip, under its fullscreen or maximized one.
+        let covered_by = dialog_covering(world, &arrangement, output, covering, !covering_floats);
         for placement in arrangement
             .placements
             .iter()
@@ -888,19 +888,21 @@ fn assert_invariants(world: &World) -> usize {
 }
 
 /// The fullscreen dialog of `covering` (the output's focused window, while
-/// it covers) that covers it in turn: the lowest drawn visible one. And it
-/// is there exactly when the active workspace holds a fullscreen dialog of
-/// `covering`: one never waits for focus.
-fn fullscreen_dialog_covering(
+/// it covers) that covers it in turn -- or fullscreen or maximized, with
+/// `maximized_too` -- the lowest drawn visible one. And it is there exactly
+/// when the active workspace holds such a dialog of `covering`: one never
+/// waits for focus.
+fn dialog_covering(
     world: &World,
     arrangement: &Arrangement,
     output: &Output,
     covering: WindowId,
+    maximized_too: bool,
 ) -> Option<WindowId> {
     let dialog = |p: &&Placement| {
         p.output == output.id
             && p.floating
-            && p.fullscreen
+            && (p.fullscreen || (maximized_too && p.maximized))
             && p.id != covering
             && world.descends_from(p.id, covering)
     };

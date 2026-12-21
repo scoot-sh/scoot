@@ -1393,6 +1393,64 @@ fn a_fullscreen_or_maximized_dialog_covers_its_focused_tiled_fullscreen_parent()
     assert_the_dialog_covers(false, true);
 }
 
+/// The same rule while the strip has focus: clicking a plain or maximized
+/// tiled window under its own fullscreen or maximized floating dialog keeps
+/// the dialog up, covering it, rather than hiding a modal dialog under the
+/// app it blocks. (An unrelated fullscreen or maximized floating window
+/// still hides while the strip has focus.) Every dialog kind is checked
+/// before the test fails, so a failure names each case.
+fn assert_the_dialog_stays_up_over_its_tiled_parent(parent_maximized: bool) {
+    let mut failures = Vec::new();
+    for dialog_fullscreen in [true, false] {
+        let mut world = strip_of(1, 1);
+        if parent_maximized {
+            world.handle_event(Event::MaximizeRequested {
+                id: WindowId(1),
+                maximized: true,
+            });
+        }
+        open_with(&mut world, 8, with_parent(1));
+        float_on_map(&mut world, 8);
+        draw(&mut world, 8, 200, 100);
+        if dialog_fullscreen {
+            world.handle_event(Event::FullscreenRequested {
+                id: WindowId(8),
+                fullscreen: true,
+            });
+        } else {
+            world.handle_event(Event::MaximizeRequested {
+                id: WindowId(8),
+                maximized: true,
+            });
+        }
+        world.handle_action(Action::FocusWindowId(WindowId(1)));
+        assert_eq!(focused(&world), Some(1));
+        let dialog = placement(&world, 8);
+        assert_eq!(dialog.fullscreen, dialog_fullscreen);
+        let parent = placement(&world, 1);
+        if !dialog.visible || parent.visible {
+            failures.push(format!(
+                "dialog fullscreen={dialog_fullscreen}: dialog visible={}, parent visible={}",
+                dialog.visible, parent.visible
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "the dialog does not cover its parent: {failures:#?}"
+    );
+}
+
+#[test]
+fn a_fullscreen_or_maximized_dialog_stays_up_over_its_focused_plain_tiled_parent() {
+    assert_the_dialog_stays_up_over_its_tiled_parent(false);
+}
+
+#[test]
+fn a_fullscreen_or_maximized_dialog_stays_up_over_its_focused_maximized_tiled_parent() {
+    assert_the_dialog_stays_up_over_its_tiled_parent(true);
+}
+
 #[test]
 fn focus_window_switches_between_exactly_two_floating_windows() {
     let mut world = strip_of(1, 1);
