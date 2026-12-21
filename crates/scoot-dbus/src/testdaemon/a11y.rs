@@ -32,6 +32,8 @@ pub struct Stack {
     registry: Service,
     /// Who listens for which events: `(listener, event)`.
     listeners: Arc<Mutex<Vec<(String, String)>>>,
+    /// The daemon's socket, for a registry started again.
+    path: std::path::PathBuf,
 }
 
 impl Stack {
@@ -39,6 +41,28 @@ impl Stack {
     /// too.
     pub fn start(daemon: &Daemon) -> Self {
         Self::start_at(daemon, format!("unix:path={}", daemon.path().display()))
+    }
+
+    /// As [`Stack::start`], with a registry that takes every call and
+    /// answers none (a registry hung, or dying), until
+    /// [`Stack::restart_registry`] starts one that answers.
+    pub fn start_silent(daemon: &Daemon) -> Self {
+        let mut stack = Self::start(daemon);
+        // The answering registry is dropped (its name with it) when this
+        // stand-in, under a name of its own, takes its place; only then
+        // can the silent one ask for the registry's name.
+        stack.registry = placeholder(&stack.path);
+        stack.registry = Service::start(&stack.path, REGISTRY, |_| Answer::Silent);
+        stack
+    }
+
+    /// As [`Stack::start`], with no registry yet: on a bus that starts
+    /// one when it is first called ([`Daemon::spawn_activating`]),
+    /// [`Stack::restart_registry`] is the registry that start brings.
+    pub fn start_without_registry(daemon: &Daemon) -> Self {
+        let mut stack = Self::start(daemon);
+        stack.registry = placeholder(&stack.path);
+        stack
     }
 
     /// Both stand-ins on `daemon`, `org.a11y.Bus` naming `address` as
@@ -51,19 +75,33 @@ impl Stack {
             }
         });
         let listeners: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
-        let outbox = Outbox::default();
-        let registry = {
-            let listeners = Arc::clone(&listeners);
-            let outbox = Arc::clone(&outbox);
-            Service::start_with(&daemon.path(), REGISTRY, Arc::clone(&outbox), move |call| {
-                registry(call, &listeners, &outbox)
-            })
-        };
+        let registry = start_registry(&daemon.path(), &listeners);
         Self {
             bus,
             registry,
             listeners,
+            path: daemon.path(),
         }
+    }
+
+    /// Stops the registry and starts another under its name, as a
+    /// restarted at-spi2-registryd: it knows no listener, and no app is
+    /// embedded in it until one asks again.
+    pub fn restart_registry(&mut self) {
+        // Gone first, its name with it, before the new one asks for it.
+        self.registry = placeholder(&self.path);
+        if let Ok(mut listeners) = self.listeners.lock() {
+            listeners.clear();
+        }
+        self.registry = start_registry(&self.path, &self.listeners);
+    }
+
+    /// Says a deregistration that came from no client of the test.
+    pub fn say_deregistered(&self, listener: &str, event: &str) {
+        if let Ok(mut listeners) = self.listeners.lock() {
+            listeners.retain(|(who, what)| who != listener || !what.starts_with(event));
+        }
+        self.registry.emit(deregistered(listener, event));
     }
 
     /// Who listens for events now, by the registry.
@@ -119,6 +157,27 @@ impl Stack {
     }
 }
 
+/// A service under a name no one calls, put where the registry was so
+/// the registry's own stand-in is dropped and its name let go.
+fn placeholder(path: &Path) -> Service {
+    // A name each time: the one it replaces may be a placeholder too.
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Service::start(path, &format!("sh.scoot.test.RegistryGoing{n}"), |_| {
+        Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned())
+    })
+}
+
+/// The registry stand-in on the bus at `path`, keeping `listeners`.
+fn start_registry(path: &Path, listeners: &Arc<Mutex<Vec<(String, String)>>>) -> Service {
+    let outbox = Outbox::default();
+    let listeners = Arc::clone(listeners);
+    let sending = Arc::clone(&outbox);
+    Service::start_with(path, REGISTRY, outbox, move |call| {
+        registry(call, &listeners, &sending)
+    })
+}
+
 /// The registry stand-in's answers.
 fn registry(call: &Call, listeners: &Mutex<Vec<(String, String)>>, outbox: &Outbox) -> Answer {
     let unknown = || Answer::Error("org.freedesktop.DBus.Error.UnknownMethod".to_owned());
@@ -151,17 +210,8 @@ fn registry(call: &Call, listeners: &Mutex<Vec<(String, String)>>, outbox: &Outb
             if let Ok(mut listeners) = listeners.lock() {
                 listeners.retain(|(who, what)| who != &call.sender || !what.starts_with(event));
             }
-            let mut w = Writer::new();
-            w.str(&call.sender);
-            w.str(event);
             if let Ok(mut outbox) = outbox.lock() {
-                outbox.push(Outgoing {
-                    path: REGISTRY_PATH.to_owned(),
-                    interface: REGISTRY.to_owned(),
-                    member: "EventListenerDeregistered".to_owned(),
-                    signature: "ss".to_owned(),
-                    body: w.take_body().unwrap_or_default(),
-                });
+                outbox.push(deregistered(&call.sender, event));
             }
             Answer::empty()
         }
@@ -195,6 +245,20 @@ fn registered(listener: &str, event: &str) -> Outgoing {
         interface: REGISTRY.to_owned(),
         member: "EventListenerRegistered".to_owned(),
         signature: "ssas".to_owned(),
+        body: w.take_body().unwrap_or_default(),
+    }
+}
+
+/// `EventListenerDeregistered` for `listener` and `event`.
+fn deregistered(listener: &str, event: &str) -> Outgoing {
+    let mut w = Writer::new();
+    w.str(listener);
+    w.str(event);
+    Outgoing {
+        path: REGISTRY_PATH.to_owned(),
+        interface: REGISTRY.to_owned(),
+        member: "EventListenerDeregistered".to_owned(),
+        signature: "ss".to_owned(),
         body: w.take_body().unwrap_or_default(),
     }
 }

@@ -85,6 +85,10 @@ mod tests;
 #[cfg(test)]
 mod daemon_tests;
 
+/// The set-up on the poll, at its edges.
+#[cfg(test)]
+mod dial_tests;
+
 /// The running binary's name, for the lines said on stderr: read once
 /// from `argv[0]`'s file name, so the same client warns as `scootbar:`,
 /// `scootnotify:` or whichever binary linked it. Falls back to this
