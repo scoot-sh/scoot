@@ -54,6 +54,7 @@ fn run(argv: Vec<std::ffi::OsString>) -> i32 {
         }
         Ok(cli::Command::Greet(args)) => screen::run(&args, &login::Env::from_process()),
         Ok(cli::Command::CageStage(args)) => supervisor::stage::run(&args),
+        Ok(cli::Command::ReaderStage(args)) => screen::reader::run(&args),
         Err(error) => {
             warn(format_args!("scootgreet: {error}"));
             2

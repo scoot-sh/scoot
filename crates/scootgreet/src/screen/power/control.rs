@@ -226,6 +226,12 @@ impl Control {
         self.chain.focused().is_some_and(|at| at != FIELD)
     }
 
+    /// The row button that has focus, ring or not (a click focuses with
+    /// none): what a screen reader is told has focus.
+    pub fn focused_action(&self) -> Option<PowerAction> {
+        self.action_at(self.chain.focused()?)
+    }
+
     /// The row button that draws the keyboard's focus ring.
     pub fn ring(&self) -> Option<PowerAction> {
         let at = self.chain.focused()?;
@@ -618,6 +624,10 @@ fn keysym(action: KeyAction) -> Option<(u32, KeyMods)> {
                 ..plain
             },
         )),
-        KeyAction::Cleared | KeyAction::Edited | KeyAction::Indicators | KeyAction::Ignored => None,
+        KeyAction::Cleared
+        | KeyAction::Edited
+        | KeyAction::Indicators
+        | KeyAction::ScreenReader
+        | KeyAction::Ignored => None,
     }
 }

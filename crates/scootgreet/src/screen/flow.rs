@@ -698,7 +698,10 @@ impl Flow {
                 self.back(wire, action, now);
             }
             KeyAction::Cleared | KeyAction::Edited => self.card.edited(now),
-            KeyAction::Next | KeyAction::Indicators | KeyAction::Ignored => {}
+            KeyAction::Next
+            | KeyAction::Indicators
+            | KeyAction::ScreenReader
+            | KeyAction::Ignored => {}
         }
     }
 
@@ -820,6 +823,11 @@ impl Flow {
     /// Whether the card is about someone, rather than asking who.
     pub fn names_someone(&self) -> bool {
         !self.card.name.is_empty()
+    }
+
+    /// Whether the field takes typing now (`Self::target`'s second).
+    pub fn takes_typing(&self) -> bool {
+        self.card.open()
     }
 
     pub fn field(&self) -> Field<'_> {

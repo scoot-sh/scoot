@@ -1,5 +1,5 @@
 # scootgreet as greetd's greeter in NixOS VMs: `legacyPackages.x86_64-linux.scootgreet-vm`,
-# built by CI's own scootgreet-nixos job (it needs KVM, and boots five
+# built by CI's own scootgreet-nixos job (it needs KVM, and boots six
 # VMs, so it stays out of `nix flake check`). Nothing faked between greetd
 # and the scripts:
 #
@@ -25,7 +25,15 @@
 # - `nofont`, `programs.scootgreet` alone with no font anywhere: the screen
 #   says so in the journal, and stays up; then cage is SIGKILLed, and the
 #   console comes back as text (read by OCR, not from the tty buffer)
-#   with the text login on it, which logs in.
+#   with the text login on it, which logs in;
+# - `reader`, `programs.scootgreet` alone with `screenReader.enable`: the
+#   real AT-SPI bus and registry on the greeter's session bus, and a
+#   client (Python, libatspi through GObject introspection, as Orca reads
+#   it) that walks the screen's tree, roles and names, hears focus move
+#   as keys are pressed, hears a wrong password spoken without focus
+#   moving, and never sees a typed character; then Super+Alt+S starts
+#   the real Orca, whose debug log (in the build's output) shows it
+#   reading the screen, and a login ends it.
 #
 # The session is a stand-in that marks who logged in, and the desktop's
 # compositor and programs are stand-ins too: nothing here starts a
@@ -85,6 +93,88 @@ let
   missingBinary = pkgs.runCommand "scootgreet-without-binary" {
     meta.mainProgram = "scootgreet";
   } "mkdir -p $out/bin";
+  # A screen reader's view of the login screen (scripts/… in prose: the
+  # module docs above): `walk` prints the tree as JSON, `listen FILE`
+  # writes each focus, announcement and window event as a JSON line.
+  atspiPython = pkgs.python3.withPackages (ps: [ ps.pygobject3 ]);
+  atspiClientPy = pkgs.writeText "atspi-client.py" ''
+    import json
+    import sys
+
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi, GLib  # noqa: E402
+
+
+    def described(acc):
+        states = acc.get_state_set()
+        return {
+            "role": acc.get_role_name(),
+            "name": acc.get_name() or "",
+            "description": acc.get_description() or "",
+            "focused": states.contains(Atspi.StateType.FOCUSED),
+            "showing": states.contains(Atspi.StateType.SHOWING),
+        }
+
+
+    def app():
+        desktop = Atspi.get_desktop(0)
+        for i in range(desktop.get_child_count()):
+            child = desktop.get_child_at_index(i)
+            if child is not None and child.get_name() == "scootgreet":
+                return child
+        return None
+
+
+    def walk(acc, depth, out):
+        node = described(acc)
+        node["depth"] = depth
+        # No node offers text: the password field above all.
+        node["text"] = acc.get_text_iface() is not None
+        out.append(node)
+        for i in range(acc.get_child_count()):
+            child = acc.get_child_at_index(i)
+            if child is not None:
+                walk(child, depth + 1, out)
+
+
+    def listen(path):
+        out = open(path, "a", buffering=1)
+
+        def heard(event):
+            record = {"type": event.type, "detail1": event.detail1}
+            try:
+                record.update(described(event.source))
+            except GLib.Error as error:
+                record["error"] = str(error)
+            if isinstance(event.any_data, str):
+                record["data"] = event.any_data
+            out.write(json.dumps(record) + "\n")
+
+        listener = Atspi.EventListener.new(heard)
+        for kind in ("object:state-changed:focused", "object:announcement", "window:activate"):
+            listener.register(kind)
+        out.write(json.dumps({"type": "listening"}) + "\n")
+        Atspi.event_main()
+
+
+    if sys.argv[1] == "walk":
+        found = app()
+        if found is None:
+            print("null")
+            sys.exit(0)
+        nodes = []
+        walk(found, 0, nodes)
+        print(json.dumps(nodes))
+    else:
+        listen(sys.argv[2])
+  '';
+  atspiClient = pkgs.writeShellScript "atspi-client" ''
+    export GI_TYPELIB_PATH=${pkgs.at-spi2-core}/lib/girepository-1.0:${pkgs.glib.out}/lib/girepository-1.0:${pkgs.gobject-introspection}/lib/girepository-1.0
+    exec ${atspiPython}/bin/python3 ${atspiClientPy} "$@"
+  '';
+  orcaDebug = "/var/lib/scootgreet/screen-reader/orca-debug.log";
   common = {
     users.users.alice = {
       isNormalUser = true;
@@ -187,6 +277,25 @@ pkgs.testers.runNixOSTest {
         family = "No Such Sans";
       };
       fonts.fontconfig.enable = false;
+    };
+    reader = standalone scootgreet {
+      programs.scootgreet.screenReader.enable = true;
+      # A typed name, as the subtests below walk it: with the list, the
+      # only user would open on his password.
+      programs.scootgreet.settings.user-list = false;
+      # Orca as the module starts it, with its debug log kept.
+      programs.scootgreet.settings.screen-reader = {
+        start = false;
+        command = [
+          "${pkgs.coreutils}/bin/env"
+          "XDG_DATA_HOME=/var/lib/scootgreet/screen-reader/data"
+          "XDG_CONFIG_HOME=/var/lib/scootgreet/screen-reader/config"
+          "XDG_CACHE_HOME=/var/lib/scootgreet/screen-reader/cache"
+          (lib.getExe pkgs.orca)
+          "--debug-file=${orcaDebug}"
+        ];
+      };
+      virtualisation.memorySize = 2048;
     };
   };
   testScript = ''
@@ -311,6 +420,148 @@ pkgs.testers.runNixOSTest {
         afterglow.send_chars("alice\n")
         afterglow.send_chars("foobar\n")
         afterglow.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+
+    def greeter_bus(machine):
+        """The login screen's own session bus, as env assignments."""
+        screen = pids(machine, GREET)[0]
+        environ = machine.succeed(f"tr '\\0' '\\n' < /proc/{screen}/environ")
+        values = dict(line.split("=", 1) for line in environ.splitlines() if "=" in line)
+        runtime = values.get("XDG_RUNTIME_DIR", "")
+        bus = values.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path={runtime}/bus"
+        machine.log(f"the screen's runtime directory {runtime!r}, session bus {bus!r}")
+        return f"XDG_RUNTIME_DIR={runtime} DBUS_SESSION_BUS_ADDRESS={bus}"
+
+
+    def heard(machine):
+        import json
+
+        text = machine.succeed("cat /tmp/heard.jsonl || true")
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+    def wait_heard(machine, what, want):
+        def found(last_try):
+            events = heard(machine)
+            if last_try:
+                machine.log(f"never heard {what}: {events}")
+            return any(want(event) for event in events)
+
+        retry(found, timeout=timedelta(seconds=60))
+
+
+    with subtest("reader: a screen reader walks the login screen's tree"):
+        import json
+
+        screen_up(reader)
+        reader.log(reader.succeed("ls -la /run/user/ /run/user/* || true"))
+        reader.log(reader.succeed("journalctl -b -t scootgreet -o cat | grep -i 'screen reader' || true"))
+        bus = greeter_bus(reader)
+        client = f"runuser -u greeter -- env {bus} ${atspiClient}"
+
+        def walked(last_try):
+            out = reader.succeed(f"{client} walk").strip()
+            if last_try:
+                reader.log(f"the tree: {out}")
+            return out != "null"
+
+        retry(walked, timeout=timedelta(seconds=60))
+        tree = json.loads(reader.succeed(f"{client} walk"))
+        reader.log(json.dumps(tree, indent=1))
+        kinds = [(node["role"], node["name"]) for node in tree]
+        assert kinds[0] == ("application", "scootgreet"), kinds
+        assert ("frame", "Login") in kinds, kinds
+        field = [node for node in tree if node["role"] == "entry"]
+        assert field and field[0]["name"] == "Username" and field[0]["focused"], tree
+        assert not any(node["text"] for node in tree), "a node offers its text"
+
+    with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
+        reader.succeed(f"{client} listen /tmp/heard.jsonl > /tmp/listen.log 2>&1 &")
+        wait_heard(reader, "the listener", lambda e: e["type"] == "listening")
+        reader.send_chars("alice\n")
+        wait_heard(
+            reader,
+            "the password field focused",
+            lambda e: e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] == "password text",
+        )
+        # Shift+Tab from a typed name's password goes back to the name,
+        # and Enter on it forward again: each move heard where it lands.
+        before = len(heard(reader))
+        reader.send_key("shift-tab")
+        wait_heard(
+            reader,
+            "Shift+Tab back to the name",
+            lambda e: e in heard(reader)[before:] and e["role"] == "entry" and e["detail1"] == 1,
+        )
+        before = len(heard(reader))
+        reader.send_chars("\n")
+        wait_heard(
+            reader,
+            "the password again",
+            lambda e: e in heard(reader)[before:] and e["role"] == "password text" and e["detail1"] == 1,
+        )
+        marked = len(heard(reader))
+        reader.send_chars("wrong-battery\n")
+        wait_heard(reader, "the refusal spoken", lambda e: e["type"] == "object:announcement" and e.get("data"))
+        moved = [
+            e for e in heard(reader)[marked:]
+            if e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] != "password text"
+        ]
+        assert not moved, f"the refusal moved focus: {moved}"
+        tree = json.loads(reader.succeed(f"{client} walk"))
+        everything = reader.succeed("cat /tmp/heard.jsonl") + json.dumps(tree)
+        assert "wrong-battery" not in everything, "a typed password reached the screen reader"
+
+    with subtest("reader: Super+Alt+S starts Orca, which speaks the focused field, never a password, and a login ends it"):
+        reader.send_key("meta_l-alt-s")
+        reader.wait_until_succeeds("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=60))
+        reader.wait_until_succeeds("test -s ${orcaDebug}", timeout=timedelta(seconds=60))
+
+        def speaking() -> list[str]:
+            # Orca's debug log, one line per utterance it sends speech-dispatcher.
+            log = reader.succeed("cat ${orcaDebug}")
+            return [line for line in log.splitlines() if "SPEECH DISPATCHER: Speaking '" in line]
+
+        # Orca says its own start-up lines first; wait for them to settle.
+        def settled(last_try: bool) -> bool:
+            before = len(speaking())
+            reader.sleep(timedelta(seconds=2))
+            return before > 0 and len(speaking()) == before
+
+        retry(settled, timeout=timedelta(seconds=60))
+        mark = len(speaking())
+        # Focus back to the name, then on to the password, as the
+        # listener heard it above: Orca must say each field by its name,
+        # in lines of their own made after each move.
+        def says(what: str, since: int) -> int:
+            def named(last_try: bool) -> bool:
+                said = speaking()[since:]
+                if last_try:
+                    reader.log("\n".join(said) or f"Orca said nothing since line {since}")
+                return any(re.search(rf"Speaking '[^']*\b{what}\b", line) for line in said)
+
+            retry(named, timeout=timedelta(seconds=60))
+            return len(speaking())
+
+        reader.send_key("shift-tab")
+        mark = says("Username", mark)
+        reader.send_chars("\n")
+        says("Password", mark)
+        reader.log("\n".join(speaking()))
+        # A wrong password typed while Orca runs: the refusal reaches the
+        # listener, and the typed text is nowhere in Orca's log.
+        marked = len(heard(reader))
+        reader.send_chars("orca-heard-7\n")
+        wait_heard(
+            reader,
+            "the second refusal spoken",
+            lambda e: e in heard(reader)[marked:] and e["type"] == "object:announcement" and e.get("data"),
+        )
+        reader.sleep(timedelta(seconds=2))
+        assert "orca-heard-7" not in reader.succeed("cat ${orcaDebug}"), "Orca was told the password"
+        reader.copy_from_machine("${orcaDebug}")
+        reader.send_chars("foobar\n")
+        reader.wait_for_file("/tmp/session-alice", timeout=timedelta(seconds=60))
+        reader.wait_until_fails("pgrep -u greeter -f 'bin/(\\.)?orca'", timeout=timedelta(seconds=30))
 
     with subtest("nofont: the screen says it has no font, and stays up"):
         screen_up(nofont)
