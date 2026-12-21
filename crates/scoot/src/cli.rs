@@ -2232,5 +2232,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+// Linux only, like the `scoot-look` dependency it reads the looks through.
+#[cfg(all(test, target_os = "linux"))]
 mod site_copy_tests;
