@@ -13,9 +13,14 @@ side so a run costs the longest job, not the sum:
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
   systems. No job runs on a Mac: scoot is a Linux compositor, so the
   Darwin client build and the Darwin flake checks are local-only. It runs
-  on the `scoot` and `scootbar` gates: the flake check builds the scootbar
-  module check (`checks.x86_64-linux.scootbar-modules`), which a separate
-  job used to build a second time.
+  on the `scootbar` and `nix-flake` gates: the flake check builds the
+  scootbar module check (`checks.x86_64-linux.scootbar-modules`), which a
+  separate job used to build a second time, and `nix-flake` is set by
+  everything else the flake builds or reads. It does not run for the
+  compositor (`scoot`): no flake check builds `scoot` or `scootctl`, so
+  their files start it only through their manifests and the cursor
+  shapes. `check-ci-filters.py` derives what the checks build from
+  `flake.nix` and fails on a file that must start the job and doesn't.
 - `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
   Smithay under its own feature unification. It does not save: a
   feature-rebuilt `target/` is useless to the default build and would only

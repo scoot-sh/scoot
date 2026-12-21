@@ -222,8 +222,8 @@ CASES = {
 NOT_RUN = {
     # the greeter's VMs run stand-ins for the compositor and its programs,
     # so no compositor or bar path boots them
-    "crates/scoot/src/compositor/mod.rs": {"greeter_vm"},
-    "crates/scootctl/src/main.rs": {"greeter_vm"},
+    "crates/scoot/src/compositor/mod.rs": {"greeter_vm", "nix_flake"},
+    "crates/scootctl/src/main.rs": {"greeter_vm", "nix_flake"},
     "crates/scoot-core/src/lib.rs": {"greeter_vm"},
     "crates/scoot-ipc/src/socket.rs": {"greeter_vm"},
     "vm/compositor-deps.nix": {"greeter_vm"},
@@ -1945,6 +1945,33 @@ def main():
     print(f"Ran {ran} tests in {time.monotonic() - start:.1f}s on {os.cpu_count()} cores: "
           + (f"FAILED ({len(failed)})" if failed else "OK"))
     return 1 if failed or ran != len(ids) else 0
+
+
+class NixCheckGateTest(unittest.TestCase):
+    """nix-check runs for what `nix flake check` builds or reads, not for
+    the compositor: no flake check builds `scoot` or `scootctl`, so their
+    files other than the manifests (which every crane build reads) and the
+    cursor shapes (nix/mocu-cursor-theme.nix) start no nix-check."""
+
+    def gates(self):
+        outputs = cf.classify_outputs(CI_YML)
+        cond = cf.job_if(jobs()["nix-check"])
+        return {outputs[o] for o in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond)}
+
+    def test_a_compositor_source_change_starts_no_nix_check(self):
+        for path in ("crates/scoot/src/compositor/mod.rs", "crates/scoot/src/main.rs",
+                     "crates/scoot/tests/look_ipc.rs", "crates/scootctl/src/main.rs"):
+            with self.subTest(path):
+                got = classify([path])
+                self.assertEqual({g for g in self.gates() if got.get(g) == "true"}, set())
+
+    def test_what_the_flake_reads_of_the_compositor_starts_it(self):
+        for path in ("crates/scoot/Cargo.toml", "crates/scootctl/Cargo.toml",
+                     "crates/scoot/src/compositor/cursor/shapes/mocu/default.svg",
+                     "crates/scoot/src/compositor/cursor/shapes/mocu/README.md"):
+            with self.subTest(path):
+                got = classify([path])
+                self.assertTrue(any(got.get(g) == "true" for g in self.gates()), got)
 
 
 if __name__ == "__main__":
