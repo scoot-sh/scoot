@@ -10,12 +10,18 @@ publish = false
 [features]
 # `test_support::write_executable`, for other crates' tests: enabled only
 # as a dev-dependency, never in a shipped binary.
-test-support = []
+test-support = ["dep:libc"]
 
 [dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+# `test_support::SOCKET_PATH_MAX` reads `sockaddr_un.sun_path`'s length off
+# it: the version the compositor already resolves.
+libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 # Scratch directories for the test-support tests: the version the other
 # crates' tests already resolve.
 tempfile = "3"
+# The same `sockaddr_un` for this crate's own tests, which build
+# `test_support` without the feature.
+libc = "0.2"

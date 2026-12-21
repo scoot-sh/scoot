@@ -8,10 +8,17 @@
 
 use std::path::{Path, PathBuf};
 
-/// The longest path a Unix socket can be bound or connected at on Linux:
-/// `sockaddr_un.sun_path` is 108 bytes, and one of them is the
-/// terminating NUL.
-pub const SOCKET_PATH_MAX: usize = 107;
+/// The longest path a Unix socket can be bound or connected at on this
+/// platform: `sockaddr_un.sun_path`'s length less its terminating NUL --
+/// 107 bytes on Linux, 103 on macOS. Read off libc's `sockaddr_un`, so it
+/// is never written down by hand.
+pub const SOCKET_PATH_MAX: usize = array_len(|addr: &libc::sockaddr_un| &addr.sun_path) - 1;
+
+/// The length of the array a field accessor reaches: the type's `N`, with
+/// no value of the struct needed.
+const fn array_len<T, const N: usize>(_: fn(&T) -> &[libc::c_char; N]) -> usize {
+    N
+}
 
 /// `dir/name`, for a socket a test harness binds, connects to or has a
 /// child create.

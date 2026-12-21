@@ -1047,6 +1047,7 @@ dependencies = [
 name = "scoot-rt"
 version = "0.8.1"
 dependencies = [
+ "libc",
  "rustix 1.1.6",
  "tempfile",
 ]
