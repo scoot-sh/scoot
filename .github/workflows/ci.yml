@@ -206,7 +206,10 @@ jobs:
   #                                           (the scope move and the
   #                                           application activation),
   #                                           scootgreet=true (the login
-  #                                           screen's logind power calls)
+  #                                           screen's logind power calls
+  #                                           and screen reader),
+  #                                           scootlock=true (the lock
+  #                                           screen's screen reader)
   #                                           and portal=true (the
   #                                           portal backend, below).
   #                                           No always-run job.
@@ -1217,8 +1220,9 @@ jobs:
                 # `conn`, `proto` and `link` plus the `mpris` and `bluez`
                 # readers, fanning out to every consumer (scootbar,
                 # scootnotify, scootlaunch and scootgreet's power buttons, per
-                # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its manifest also runs the
-                # Linux job, as scootbar's does.
+                # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff,
+                # and the screen-reader bridge of scootgreet and scootlock).
+                # Its manifest also runs the Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
                   unsafe_gate_tests=true
                   greeter_vm=true
@@ -1227,6 +1231,7 @@ jobs:
                   scootnotify=true
                   scootlaunch=true
                   scootgreet=true
+                  scootlock=true
                   portal=true ;;
                 crates/scoot-dbus/*)
                   unsafe_gate_tests=true
@@ -1236,6 +1241,7 @@ jobs:
                   scootnotify=true
                   scootlaunch=true
                   scootgreet=true
+                  scootlock=true
                   portal=true ;;
                 # The look format crate (crates/scoot-look): its own job
                 # below. scootbar reads its allowlists and the compositor
@@ -1794,6 +1800,44 @@ jobs:
         with:
           name: scootgreet-vm-orca-log
           path: result-scootgreet-vm/orca-debug.log
+          if-no-files-found: error
+
+  # scootlock on NixOS with the session's own screen reader: boots
+  # `legacyPackages.x86_64-linux.scootlock-vm` (nix/scootlock-vm-test.nix),
+  # one VM on the runner's KVM: a headless scoot as a user's compositor,
+  # the real at-spi bus and registry, a libatspi listener and Orca, then a
+  # lock and an unlock through PAM. On the scootlock gate: the VM runs the
+  # real scootlock and the real compositor, so every path that gate
+  # covers (the locker, the compositor, what both are built from) and the
+  # catch-all (nix/, flake.*) can change what it shows.
+  scootlock-nixos:
+    name: scootlock on NixOS (VM)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.scootlock != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # Also makes /dev/kvm usable by this user.
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: scoot-sh
+
+      - name: The VM
+        run: nix build -L --out-link result-scootlock-vm .#legacyPackages.x86_64-linux.scootlock-vm
+
+      # Orca's debug log from the lock, for a reviewer to read.
+      - name: Keep Orca's log
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scootlock-vm-orca-log
+          path: result-scootlock-vm/orca-debug.log
+          include-hidden-files: true
           if-no-files-found: error
 
   linux:
@@ -3232,7 +3276,7 @@ jobs:
           fuzz=$(nix build --inputs-from . nixpkgs#cargo-fuzz --no-link --print-out-paths)
           export PATH="$fuzz/bin:$PATH"
           scratch="$RUNNER_TEMP/scootbar-fuzz"
-          mkdir -p "$scratch/format" "$scratch/tzif" "$scratch/payload" "$scratch/volume" "$scratch/network" "$scratch/dbus" "$scratch/artifacts"
+          mkdir -p "$scratch/format" "$scratch/tzif" "$scratch/payload" "$scratch/volume" "$scratch/network" "$scratch/dbus" "$scratch/atspi" "$scratch/artifacts"
           cd crates/scootbar
           # cargo-fuzz has no `--locked` to pass on, so the fuzz workspace's
           # own lock file is held to it here: a stale one fails the step
@@ -3262,6 +3306,9 @@ jobs:
           cd ../scoot-dbus
           cargo fetch --locked --manifest-path fuzz/Cargo.toml
           FUZZ_CRATE=scoot-dbus run dbus -runs=1000000 -max_len=70000
+          # The AT-SPI server's answers (scootgreet's and scootlock's):
+          # a table and a run of calls fit well under 4 KiB.
+          FUZZ_CRATE=scoot-dbus run atspi -runs=1000000 -max_len=4096
 
       # No save step, deliberately: the fuzz builds land in
       # `target/scootbar-fuzz`, not the shared `target/`, so saving would
@@ -4064,6 +4111,8 @@ jobs:
         env:
           SCOOTLOCK_REQUIRE_SCOOT: "1"
           SCOOTLOCK_REQUIRE_PAM: "1"
+          # The screen-reader tests' private bus (tests/screen_reader.rs).
+          SCOOTBAR_REQUIRE_DBUS_DAEMON: "1"
         run: |
           cargo build -p scoot -p scootlock
           cargo nextest run -p scootlock --no-fail-fast
@@ -4230,6 +4279,7 @@ jobs:
       - docs-site
       - nix-check
       - scootgreet-nixos
+      - scootlock-nixos
       - linux
       - workspace-lint
       - linux-minimal

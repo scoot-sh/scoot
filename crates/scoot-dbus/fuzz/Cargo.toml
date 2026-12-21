@@ -30,6 +30,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "atspi"
+path = "fuzz_targets/atspi.rs"
+test = false
+doc = false
+bench = false
+
 # Only symbols, for readable crash stacks.
 [profile.release]
 debug = 1

@@ -40,6 +40,10 @@ fn losing_the_compositor_under_a_lock_exits_left_locked() {
         .args(["child", "--exact", "--nocapture", "--test-threads=1"])
         .env("WAYLAND_DISPLAY", &session.wayland_display)
         .env("SCOOTLOCK_CHILD", "password:hunter2")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            common::no_session_bus(&session.scratch.0),
+        )
         .env("SCOOTLOCK_CHILD_FONT", session.scratch.font())
         .stdout(Stdio::null())
         .stderr(std::fs::File::create(&log).unwrap());

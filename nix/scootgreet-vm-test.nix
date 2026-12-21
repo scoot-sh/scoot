@@ -94,95 +94,10 @@ let
     meta.mainProgram = "scootgreet";
   } "mkdir -p $out/bin";
   # A screen reader's view of the login screen (scripts/… in prose: the
-  # module docs above): `walk` prints the tree as JSON, `listen FILE`
-  # writes each focus, announcement and window event as a JSON line.
-  atspiPython = pkgs.python3.withPackages (ps: [ ps.pygobject3 ]);
-  atspiClientPy = pkgs.writeText "atspi-client.py" ''
-    import json
-    import sys
-
-    import gi
-
-    gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi, GLib  # noqa: E402
-
-
-    def described(acc):
-        states = acc.get_state_set()
-        return {
-            "role": acc.get_role_name(),
-            "name": acc.get_name() or "",
-            "description": acc.get_description() or "",
-            "focused": states.contains(Atspi.StateType.FOCUSED),
-            "showing": states.contains(Atspi.StateType.SHOWING),
-        }
-
-
-    def apps():
-        desktop = Atspi.get_desktop(0)
-        found = []
-        for i in range(desktop.get_child_count()):
-            child = desktop.get_child_at_index(i)
-            if child is not None and child.get_name() == "scootgreet":
-                found.append(child)
-        return found
-
-
-    def app():
-        found = apps()
-        return found[0] if found else None
-
-
-    def walk(acc, depth, out):
-        node = described(acc)
-        node["depth"] = depth
-        # No node offers text: the password field above all.
-        node["text"] = acc.get_text_iface() is not None
-        out.append(node)
-        for i in range(acc.get_child_count()):
-            child = acc.get_child_at_index(i)
-            if child is not None:
-                walk(child, depth + 1, out)
-
-
-    def listen(path):
-        out = open(path, "a", buffering=1)
-
-        def heard(event):
-            record = {"type": event.type, "detail1": event.detail1}
-            try:
-                record.update(described(event.source))
-            except GLib.Error as error:
-                record["error"] = str(error)
-            if isinstance(event.any_data, str):
-                record["data"] = event.any_data
-            out.write(json.dumps(record) + "\n")
-
-        listener = Atspi.EventListener.new(heard)
-        for kind in ("object:state-changed:focused", "object:announcement", "window:activate"):
-            listener.register(kind)
-        out.write(json.dumps({"type": "listening"}) + "\n")
-        Atspi.event_main()
-
-
-    if sys.argv[1] == "count":
-        # How many times the desktop lists the screen: once.
-        print(len(apps()))
-    elif sys.argv[1] == "walk":
-        found = app()
-        if found is None:
-            print("null")
-            sys.exit(0)
-        nodes = []
-        walk(found, 0, nodes)
-        print(json.dumps(nodes))
-    else:
-        listen(sys.argv[2])
-  '';
-  atspiClient = pkgs.writeShellScript "atspi-client" ''
-    export GI_TYPELIB_PATH=${pkgs.at-spi2-core}/lib/girepository-1.0:${pkgs.glib.out}/lib/girepository-1.0:${pkgs.gobject-introspection}/lib/girepository-1.0
-    exec ${atspiPython}/bin/python3 ${atspiClientPy} "$@"
-  '';
+  # module docs above): `walk scootgreet` prints the tree as JSON,
+  # `listen FILE` writes each focus, announcement and window event as a
+  # JSON line.
+  atspiClient = import ./lib/atspi-client.nix { inherit pkgs; };
   orcaDebug = "/var/lib/scootgreet/screen-reader/orca-debug.log";
   common = {
     users.users.alice = {
@@ -480,13 +395,13 @@ pkgs.testers.runNixOSTest {
         client = f"runuser -u greeter -- env {bus} ${atspiClient}"
 
         def walked(last_try):
-            out = reader.succeed(f"{client} walk").strip()
+            out = reader.succeed(f"{client} walk scootgreet").strip()
             if last_try:
                 reader.log(f"the tree: {out}")
             return out != "null"
 
         retry(walked, timeout=timedelta(seconds=60))
-        tree = json.loads(reader.succeed(f"{client} walk"))
+        tree = json.loads(reader.succeed(f"{client} walk scootgreet"))
         reader.log(json.dumps(tree, indent=1))
         kinds = [(node["role"], node["name"]) for node in tree]
         assert kinds[0] == ("application", "scootgreet"), kinds
@@ -496,7 +411,7 @@ pkgs.testers.runNixOSTest {
         assert not any(node["text"] for node in tree), "a node offers its text"
         # Registered once: the bus started the registry for the screen's
         # first call, and that start is not a restart to join again.
-        listed = reader.succeed(f"{client} count").strip()
+        listed = reader.succeed(f"{client} count scootgreet").strip()
         assert listed == "1", f"the desktop lists the screen {listed} times"
 
     with subtest("reader: focus moves are heard in order, a refusal is spoken, no password is"):
@@ -537,7 +452,7 @@ pkgs.testers.runNixOSTest {
             if e["type"].endswith("focused") and e["detail1"] == 1 and e["role"] != "password text"
         ]
         assert not moved, f"the refusal moved focus: {moved}"
-        tree = json.loads(reader.succeed(f"{client} walk"))
+        tree = json.loads(reader.succeed(f"{client} walk scootgreet"))
         everything = reader.succeed("cat /tmp/heard.jsonl") + json.dumps(tree)
         assert "wrong-battery" not in everything, "a typed password reached the screen reader"
 

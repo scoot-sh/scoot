@@ -107,6 +107,10 @@ fn a_compositor_without_the_lock_manager_is_refused_with_status_one() {
         .args(["child", "--exact", "--nocapture", "--test-threads=1"])
         .env("WAYLAND_DISPLAY", "fake-0")
         .env("SCOOTLOCK_CHILD", "password:x")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            common::no_session_bus(&scratch.0),
+        )
         .env("SCOOTLOCK_CHILD_FONT", scratch.font())
         .stdout(std::process::Stdio::null())
         .stderr(std::fs::File::create(&log).unwrap());

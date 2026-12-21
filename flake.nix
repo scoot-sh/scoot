@@ -1306,6 +1306,19 @@
             inherit (self.packages.x86_64-linux) scootgreet;
           };
 
+      # scootlock and the session's own screen reader in a NixOS VM
+      # (nix/scootlock-vm-test.nix): a headless scoot as a user's
+      # compositor, the real at-spi bus and registry, a libatspi listener
+      # and Orca, then a lock and an unlock through PAM. Not a `checks`
+      # entry (it needs KVM): CI builds it in its own job
+      # (scootlock-nixos). Run it with
+      # `nix build -L .#legacyPackages.x86_64-linux.scootlock-vm`.
+      legacyPackages.x86_64-linux.scootlock-vm =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/scootlock-vm-test.nix
+          {
+            inherit (self.packages.x86_64-linux) scoot scootlock;
+          };
+
       formatter = forEach (pkgs: pkgs.nixfmt);
     };
 }
