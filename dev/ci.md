@@ -31,6 +31,11 @@ side so a run costs the longest job, not the sum:
   about a minute of Smithay, so one job running all four would become the
   longest.
   `scripts/test_clippy_features.py` fails if a set is missing.
+  `xwayland` alone is warm in `linux-minimal` only while `linux`'s cache
+  still holds that build, from before it moved out of `linux`. After the
+  next Smithay or lock change, `linux`'s new cache line lacks it and
+  `linux-minimal` builds it cold on every run (about a minute more),
+  which its lead over `linux` absorbs.
 - `scoot-goldens` runs scoot's integration tests against the built bar
   when the bar, scootui or scoot-xdg changes and the compositor does not
   (they set `scoot_goldens`, not `scoot`): the look-golden suite runs the
