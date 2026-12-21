@@ -48,6 +48,7 @@ use std::time::{Duration, Instant};
 use wayland_client::QueueHandle;
 
 use super::{Flavor, Popups, anchor_span, draw_open};
+use crate::daemon::warned::Failure;
 use crate::daemon::wayland::State;
 use crate::density::Scale;
 use crate::popup::{Key, Step};
@@ -88,6 +89,8 @@ impl State {
         }
         // A tooltip the compositor took back (`popup_done`), or that closed
         // with its bar: a dismissal, not an absence to open it again from.
+        // Said nowhere yet: naming a `popup_done` is tracked in
+        // https://linear.app/yackey-labs/issue/YAC-1393.
         if self.popup.hover.is_shown() && self.popup.tip.is_none() {
             self.popup.hover.gone();
         }
@@ -160,21 +163,15 @@ impl State {
             // Said, never silent: every caller then dismisses the hover, so
             // the user sees nothing until the pointer leaves, and this line
             // is the only trace. Once per hover (the dismissal stops further
-            // tries) and under the bar's one-a-second failure throttle. Not
-            // retried on the next motion: each reason `build_popup` gives is
-            // the bar's state (no `xdg_wm_base`, the output or the bar gone
-            // or not yet configured, the module off the bar, no font,
-            // nothing printable in the tooltip, too large a buffer), not a
-            // passing condition, so a retry would meet it again.
+            // tries), at most a line a second. Not retried on the next
+            // motion: each reason `build_popup` gives is the bar's state (no
+            // `xdg_wm_base`, the output or the bar gone, the module off the
+            // bar, no font, nothing printable in the tooltip, too large a
+            // buffer), which a retry would meet again. The one that passes,
+            // a bar not configured yet, cannot be met under a hovered bar:
+            // the pointer enters only a bar on screen.
             Err(why) => {
-                if let Some(held) = self.warned.allow(Instant::now()) {
-                    let more = if held > 0 {
-                        format!(" ({held} more since)")
-                    } else {
-                        String::new()
-                    };
-                    warn(format_args!("scootbar: tooltip: not shown: {why}{more}"));
-                }
+                self.tooltip_failed(&why);
                 false
             }
         }
@@ -274,9 +271,18 @@ impl State {
             return;
         }
         if let Some(tip) = self.popup.tip.as_mut()
-            && !draw_open(tip, &self.globals, qh, text, &self.content.style.theme)
+            && let Err(why) = draw_open(tip, &self.globals, qh, text, &self.content.style.theme)
         {
             self.popup.close_tip();
+            self.tooltip_failed(&why);
+        }
+    }
+
+    /// Says why a tooltip did not show (or could not be drawn and closed),
+    /// at most once a second, with how many were held back.
+    fn tooltip_failed(&mut self, why: &str) {
+        if let Some(held) = self.warned.allow(Failure::Tooltip, Instant::now()) {
+            warn(format_args!("scootbar: tooltip: not shown: {why}{held}"));
         }
     }
 }

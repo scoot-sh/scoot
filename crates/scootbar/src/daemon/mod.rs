@@ -49,6 +49,7 @@ mod respond;
 mod surfaces;
 #[cfg(feature = "window-title")]
 mod toplevel;
+mod warned;
 mod wayland;
 #[cfg(feature = "workspaces")]
 mod workspaces;
@@ -76,6 +77,7 @@ use crate::text::Text;
 use canvas::Drew;
 use listen::Listening;
 use respond::Responder;
+use warned::Failure;
 use wayland::{State, Wayland, WaylandError};
 
 /// What the bars show.
@@ -488,15 +490,10 @@ pub fn run(
                     &hook,
                     None,
                     &mut effects,
-                ) && let Some(held) = warned.allow(Instant::now())
+                ) && let Some(held) = warned.allow(Failure::Hook, Instant::now())
                 {
-                    let more = if held > 0 {
-                        format!(" ({held} more since)")
-                    } else {
-                        String::new()
-                    };
                     warn(format_args!(
-                        "scootbar: staged action on the {id} module: {failure}{more}"
+                        "scootbar: staged action on the {id} module: {failure}{held}"
                     ));
                 }
             }

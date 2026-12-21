@@ -30,6 +30,7 @@ use wayland_client::protocol::wl_seat::{self, WlSeat};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 
 use super::Content;
+use super::warned::Failure;
 use super::wayland::State;
 use crate::action::{self, Action, Effects, ScootAction, Trigger};
 use crate::density::Scale;
@@ -38,34 +39,6 @@ use crate::outputs::Entry;
 use crate::pointer::{Focus, Target, wants_pointer};
 use crate::print::warn;
 use crate::render;
-
-/// The shortest time between two failure lines on stderr: a binding that
-/// cannot run (a missing program) under a scroll would otherwise write a
-/// line per action.
-const WARN_EVERY: Duration = Duration::from_secs(1);
-
-/// Rate-limits what a failing action says.
-#[derive(Debug, Default)]
-pub struct Throttle {
-    last: Option<Instant>,
-    /// Failures not said since the last line.
-    held: u32,
-}
-
-impl Throttle {
-    /// Whether a failure at `now` may be said; a failure that may not is
-    /// counted and reported with the next line that may.
-    pub(crate) fn allow(&mut self, now: Instant) -> Option<u32> {
-        if let Some(last) = self.last
-            && now.saturating_duration_since(last) < WARN_EVERY
-        {
-            self.held = self.held.saturating_add(1);
-            return None;
-        }
-        self.last = Some(now);
-        Some(std::mem::take(&mut self.held))
-    }
-}
 
 /// Surface-local logical pixels to device pixels at `scale`: pointer
 /// coordinates arrive in the surface's (viewport destination) space.
@@ -285,14 +258,9 @@ impl State {
             other => other,
         };
         if let Err(failure) = performed {
-            if let Some(held) = self.warned.allow(now) {
-                let more = if held > 0 {
-                    format!(" ({held} more since)")
-                } else {
-                    String::new()
-                };
+            if let Some(held) = self.warned.allow(Failure::Action, now) {
                 warn(format_args!(
-                    "scootbar: {} on the {id} module: {failure}{more}",
+                    "scootbar: {} on the {id} module: {failure}{held}",
                     trigger.key()
                 ));
             }
@@ -334,14 +302,9 @@ impl State {
             #[cfg(feature = "popup")]
             if wants
                 && let Err(why) = self.open_popup(qh, output, member, Some(serial))
-                && let Some(held) = self.warned.allow(Instant::now())
+                && let Some(held) = self.warned.allow(Failure::Popup, Instant::now())
             {
-                let more = if held > 0 {
-                    format!(" ({held} more since)")
-                } else {
-                    String::new()
-                };
-                warn(format_args!("scootbar: popup: {why}{more}"));
+                warn(format_args!("scootbar: popup: {why}{held}"));
             }
             #[cfg(not(feature = "popup"))]
             let _ = wants;
@@ -387,15 +350,10 @@ impl State {
         }
         self.input.disarm();
         if let Err(why) = self.open_popup(qh, target.output, target.member, Some(serial))
-            && let Some(held) = self.warned.allow(Instant::now())
+            && let Some(held) = self.warned.allow(Failure::Popup, Instant::now())
         {
-            let more = if held > 0 {
-                format!(" ({held} more since)")
-            } else {
-                String::new()
-            };
             warn(format_args!(
-                "scootbar: {} opening a popup: {why}{more}",
+                "scootbar: {} opening a popup: {why}{held}",
                 trigger.key()
             ));
         }
