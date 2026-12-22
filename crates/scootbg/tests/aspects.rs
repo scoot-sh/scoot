@@ -224,6 +224,21 @@ fn the_variant_that_shows_brings_its_own_aspect_file() {
     desk.stop();
 }
 
+/// Waits until `query` lists `count` outputs, each with its name, and
+/// returns the names. An output is listed as soon as its global is bound,
+/// its `name` `null` until the compositor's `done` for it is handled, so
+/// the count alone does not say the names are there.
+fn named_outputs(session: &Session, count: usize) -> Vec<String> {
+    let what = format!("{count} output(s), each with a name");
+    session
+        .query_until(&what, |o| {
+            o.len() == count && o.iter().all(|o| o["name"].is_string())
+        })
+        .iter()
+        .map(|o| o["name"].as_str().expect("an output's name").to_owned())
+        .collect()
+}
+
 /// Waits until sway's output `name` shows `rgb` at its centre.
 fn wait_sway_centre(session: &Session, name: &str, rgb: [u8; 3], what: &str) {
     let deadline = Instant::now() + PATIENCE;
@@ -259,10 +274,7 @@ fn a_mode_change_and_a_new_output_each_draw_their_nearest_file_on_sway() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let first = session.query_until("one output", |o| o.len() == 1)[0]["name"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let first = named_outputs(&session, 1).remove(0);
     // Sway's headless output starts at 1920x1080: the image itself.
     wait_sway_centre(&session, &first, RED, "16:9 at start");
 
@@ -273,12 +285,10 @@ fn a_mode_change_and_a_new_output_each_draw_their_nearest_file_on_sway() {
     // An output plugged in at 16:9 draws the image itself; the first
     // keeps its own.
     session.swaymsg(&["create_output"]);
-    let second = session
-        .query_until("two outputs", |o| o.len() == 2)
-        .iter()
-        .map(|o| o["name"].as_str().unwrap().to_owned())
+    let second = named_outputs(&session, 2)
+        .into_iter()
         .find(|n| *n != first)
-        .unwrap();
+        .expect("an output named other than the first's");
     wait_sway_centre(&session, &second, RED, "the new 16:9 output");
     wait_sway_centre(&session, &first, BLUE, "the 21:9 output beside it");
 
