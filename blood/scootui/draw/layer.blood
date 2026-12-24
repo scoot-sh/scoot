@@ -1,4 +1,5 @@
-/// The pixels of a band, XRGB, and what the painters do to them.
+/// The pixels of a band, blue first and multiplied by their alpha, and what the
+/// painters do to them.
 namespace scootui.draw.layer
 
 pub struct Layer {
@@ -24,15 +25,16 @@ pub fn level(share: f32) -> u32 { (std.f32.clamp(share, 0.0, 1.0) * 255.0).round
 
 pub fn Layer.all(l: Layer) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: 0, y: 0, w: l.width, h: l.height } }
 
-/// A color as two words, red and blue in one and green in the other, so that
-/// one multiplication does two channels.
+/// A color as two words, red and blue in one, alpha and green in the other, so
+/// that one multiplication does two channels. Ink's own alpha is full: what is
+/// under it keeps its share, so a band that began solid stays so.
 @derive(Copy)
 priv struct Halves {
     rb: u32
-    g: u32
+    ag: u32
 }
 
-priv fn halves(c: scootkit.tile.Color) -> Halves { Halves { rb: c.r.to_u32() << 16 | c.b.to_u32(), g: c.g.to_u32() } }
+priv fn halves(c: scootkit.tile.Color) -> Halves { Halves { rb: c.r.to_u32() << 16 | c.b.to_u32(), ag: 0xff0000 | c.g.to_u32() } }
 
 priv const ODD: u32 = 0xff00ff
 
@@ -42,20 +44,20 @@ priv const ODD: u32 = 0xff00ff
 priv fn Halves.over(h: Halves, under: u32, alpha: u32) -> u32 {
     let keep = 255 - alpha
     let rb = h.rb * alpha + (under & ODD) * keep + 0x80_0080
-    let g = h.g * alpha + (under >> 8 & 0xff) * keep + 0x80
-    0xff000000 | (rb + (rb - 0x1_0001 >> 8 & ODD)) >> 8 & ODD | (g + (g - 1 >> 8)) & 0xff00
+    let ag = h.ag * alpha + (under >> 8 & ODD) * keep + 0x80_0080
+    (rb + (rb - 0x1_0001 >> 8 & ODD)) >> 8 & ODD | (ag + (ag - 0x1_0001 >> 8 & ODD)) & 0xff00_ff00
 }
 
 /// `over` for four pixels.
 @overflow(wrap)
 priv fn Halves.over4(h: Halves, under: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
-    let (odd, eight, low) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0xff))
+    let (odd, eight, half, one) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0x80_0080), std.simd.u32x4.splat(0x1_0001))
     let keep = std.simd.u32x4.splat(255) - alpha
-    let rb = std.simd.u32x4.splat(h.rb) * alpha + (under & odd) * keep + std.simd.u32x4.splat(0x80_0080)
-    let g = std.simd.u32x4.splat(h.g) * alpha + (under >> eight & low) * keep + std.simd.u32x4.splat(0x80)
-    let rb = rb + ((rb - std.simd.u32x4.splat(0x1_0001)) >> eight & odd)
-    let g = g + ((g - std.simd.u32x4.splat(1)) >> eight)
-    std.simd.u32x4.splat(0xff000000) | rb >> eight & odd | g & std.simd.u32x4.splat(0xff00)
+    let rb = std.simd.u32x4.splat(h.rb) * alpha + (under & odd) * keep + half
+    let ag = std.simd.u32x4.splat(h.ag) * alpha + (under >> eight & odd) * keep + half
+    let rb = rb + ((rb - one) >> eight & odd)
+    let ag = ag + ((ag - one) >> eight & odd)
+    rb >> eight & odd | ag & std.simd.u32x4.splat(0xff00_ff00)
 }
 
 pub fn Layer.blend(mut l: Layer, x: i64, y: i64, color: scootkit.tile.Color, alpha: u32) {
@@ -66,7 +68,7 @@ pub fn Layer.blend(mut l: Layer, x: i64, y: i64, color: scootkit.tile.Color, alp
 }
 
 /// Lays `ink` over columns `from..to` of row `y`.
-priv fn Layer.run(mut l: Layer, from: i64, to: i64, y: i64, ink: Ink) {
+pub fn Layer.run(mut l: Layer, from: i64, to: i64, y: i64, ink: Ink) {
     let (from, to) = (std.num.max(from, 0), std.num.min(to, l.width))
     if from >= to || y < 0 || y >= l.height || ink.alpha == 0 { return }
     let at = ((y * l.width + from) * 4).to_u64()
@@ -136,7 +138,7 @@ pub fn Rounded.grow(r: Rounded, by: i64) -> Rounded {
 }
 
 /// Smaller by `by` all around.
-priv fn Rounded.inset(r: Rounded, by: i64) -> Rounded {
+pub fn Rounded.inset(r: Rounded, by: i64) -> Rounded {
     rounded(scootui.draw.geom.Rect { x: r.rect.x + by, y: r.rect.y + by, w: scootui.draw.geom.less(r.rect.w, 2 * by), h: scootui.draw.geom.less(r.rect.h, 2 * by) }, scootui.draw.geom.less(r.radius, by))
 }
 
@@ -148,7 +150,7 @@ priv fn past(at: i64, start: i64, end: i64, radius: i64) -> f64 {
 
 /// How much of pixel `x`, `y`, which is in its rectangle, the shape covers.
 /// Only on the edge itself does it take a root to tell.
-priv fn Rounded.cover(r: Rounded, x: i64, y: i64) -> u32 {
+pub fn Rounded.cover(r: Rounded, x: i64, y: i64) -> u32 {
     if r.radius == 0 { return 255 }
     let dx = past(x, r.rect.x, r.rect.right(), r.radius)
     let dy = past(y, r.rect.y, r.rect.bottom(), r.radius)
@@ -167,7 +169,7 @@ priv fn Rounded.bare(r: Rounded, y: i64) -> i64 {
 }
 
 /// How many columns at each end of row `y` may be covered in part.
-priv fn Rounded.bent(r: Rounded, y: i64) -> i64 {
+pub fn Rounded.bent(r: Rounded, y: i64) -> i64 {
     if y < r.rect.y + r.radius || y >= r.rect.bottom() - r.radius { r.radius } else { 0 }
 }
 
@@ -181,7 +183,7 @@ pub fn Layer.fill(mut l: Layer, r: Rounded, ink: Ink) {
 }
 
 /// The bent ends of a row: both sides mirror each other.
-priv fn Layer.ends(mut l: Layer, r: Rounded, y: i64, bent: i64, ink: Ink) {
+pub fn Layer.ends(mut l: Layer, r: Rounded, y: i64, bent: i64, ink: Ink) {
     if bent == 0 { return }
     for i in r.bare(y)..bent {
         let share = r.cover(r.rect.x + i, y)
@@ -270,7 +272,7 @@ priv fn strength(blur: i64, alpha: u32, d: f64) -> u8 {
 }
 
 /// The alpha `u` columns and `v` rows into the shadow's box.
-priv fn Shadow.at(s: Shadow, u: i64, v: i64) -> u32 {
+pub fn Shadow.at(s: Shadow, u: i64, v: i64) -> u32 {
     if u < 0 - s.blur || v < 0 - s.blur { return 0 }
     if u < s.radius && v < s.radius { return s.corner[((u + s.blur) * (s.radius + s.blur) + v + s.blur).to_u64()].to_u32() }
     s.edge[(std.num.min(std.num.min(u, v), s.blur) + s.blur).to_u64()].to_u32()
@@ -308,7 +310,7 @@ priv fn Layer.shade(mut l: Layer, s: Shadow, from: i64, to: i64, y: i64, v: i64,
 
 /// The columns of row `y` that the shape covers whole; from and to are 0 when
 /// it is not there.
-priv fn Rounded.covered(r: Rounded, y: i64) -> (i64, i64) {
+pub fn Rounded.covered(r: Rounded, y: i64) -> (i64, i64) {
     if y < r.rect.y || y >= r.rect.bottom() { return (0, 0) }
     let into = std.num.min(y - r.rect.y, r.rect.bottom() - 1 - y)
     if into >= r.radius { return (r.rect.x, r.rect.right()) }

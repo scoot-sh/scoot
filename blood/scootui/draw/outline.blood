@@ -531,6 +531,20 @@ priv fn Pen.go(mut p: Pen, mut t: Trail, bend: Option<(f32, f32)>, x: f32, y: f3
 
 /// Appends the coverage of the glyph just read, `b.width` by `b.height` bytes.
 pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>) {
+    p.sweep(b, across, down)
+    let size = (b.width * b.height).to_u64()
+    out.reserve(size)
+    let sum: f32 = 0.0
+    for i in 0..size {
+        sum += p.cells[i]
+        out.push((std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8())
+    }
+    // A clock's digits take a lot of room, and are drawn once a minute.
+    if size > 65_536 { p.cells = [] }
+}
+
+/// Leaves in `cells` how the coverage changes from each pixel to the next.
+priv fn Pen.sweep(mut p: Pen, b: Bounds, across: f32, down: f32) {
     let size = (b.width * b.height).to_u64()
     p.cells.clear()
     p.cells.reserve(size + 4)
@@ -545,14 +559,40 @@ pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>)
             .Some(b) => area.curve(mut p.cells, ax, ay, b.0 * across + left, b.1 * up + top, bx, by)
         }
     }
-    out.reserve(size)
+}
+
+/// How far a leaning letter goes to the right for each row it goes up.
+const LEAN: f32 = 0.25
+
+priv fn leans(row: i64) -> f32 { 0.0 - (row.to_f32() + 0.5) * LEAN }
+
+/// `fill` for a font without italics: each row is moved sideways by how high it
+/// is, and shared between the two columns it falls on. The answer is the box
+/// that needs.
+pub fn Pen.fill_leaning(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>) -> Bounds {
+    p.sweep(b, across, down)
+    if b.height == 0 { return b }
+    let left = leans(b.top + b.height - 1).floor().to_i64()
+    let wide = b.width + std.num.max(leans(b.top).ceil().to_i64() - left + 1, 0)
+    let start = out.len()
+    for _ in 0..wide * b.height { out.push(0) }
     let sum: f32 = 0.0
-    for i in 0..size {
-        sum += p.cells[i]
-        out.push((std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8())
+    for y in 0..b.height {
+        let shift = std.f32.max(leans(b.top + y) - left.to_f32(), 0.0)
+        for x in 0..b.width {
+            sum += p.cells[(y * b.width + x).to_u64()]
+            let c = std.f32.min(std.f32.abs(sum), 1.0)
+            let place = x.to_f32() + shift
+            let share = 1.0 - (place - place.floor())
+            let column = place.floor().to_i64()
+            for (i, part) in [(column, c * share), (column + 1, c * (1.0 - share))] {
+                if i >= wide { continue }
+                let at = start + (y * wide + i).to_u64()
+                out[at] = std.num.min(out[at].to_u32() + (part * 255.0 + 0.5).to_u32(), 255).to_u8()
+            }
+        }
     }
-    // A clock's digits take a lot of room, and are drawn once a minute.
-    if size > 65_536 { p.cells = [] }
+    Bounds { left: b.left + left, top: b.top, width: wide, height: b.height }
 }
 
 /// Signed area: each cell holds how the coverage changes from the cell before

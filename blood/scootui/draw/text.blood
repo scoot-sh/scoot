@@ -11,6 +11,7 @@ pub struct Run {
     pub weight: i64
     pub tabular: bool = false
     pub display: bool = false
+    pub italic: bool = false
 }
 
 /// A font file at one weight.
@@ -20,6 +21,7 @@ priv struct Face {
     weight: i64
     /// Drawn for large sizes.
     display: bool
+    italic: bool = false
     lines: scootui.draw.font.Lines
     digit: Letter
 }
@@ -29,6 +31,8 @@ priv struct Face {
 priv struct Letter {
     face: u64
     id: u64
+    /// Italic made of upright letters.
+    leans: bool = false
 }
 
 /// A rasterized glyph; its coverage starts at `at`.
@@ -75,19 +79,28 @@ pub fn Text.is_open(t: Text) -> bool { t.faces.len() > 0 }
 
 /// Opens the font at `path`. `dark` says what the clock's weight will be.
 pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+    let t = Text.in_weights(path, WANTED)?
+    if t.files[0].axis(OPSZ) is .Some(size) {
+        t.add(0, time_weight(dark), t.files[0].axis(WGHT), .Some(size))
+        t.faces[t.faces.len() - 1].digit = t.widest(t.faces.len() - 1)
+    }
+    t
+}
+
+/// Opens the font at `path` in as many of the weights `wanted` as it has.
+pub fn Text.in_weights(path: str, wanted: [i64]) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
     let t = Text.none()
     t.files.push(scootui.draw.font.File.read(path)?)
     if t.files[0].axis(WGHT) is .Some(axis) {
-        for want in WANTED {
+        for want in wanted {
             let at = std.f32.clamp(want.to_f32(), axis.min, axis.max).round().to_i64()
             if t.has(at) { continue }
             t.add(0, at, .Some(axis), .None)
         }
     } else {
         t.add(0, REGULAR, .None, .None)
-        t.add_siblings(path)
+        t.add_siblings(path, wanted)
     }
-    if t.files[0].axis(OPSZ) is .Some(size) { t.add(0, time_weight(dark), t.files[0].axis(WGHT), .Some(size)) }
     for i in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, face: 0, letter: Letter { face: 0, id: 0 }, advance: 0.0 }) }
     for i in 0..t.faces.len() { t.faces[i].digit = t.widest(i) }
     t
@@ -121,7 +134,7 @@ priv const NAMES: [(i64, str); 13] = [
 ]
 
 /// Adds the other weights wanted from files named as this one is.
-priv fn Text.add_siblings(mut t: Text, path: str) needs { std.sys.Fs } {
+priv fn Text.add_siblings(mut t: Text, path: str, wanted: [i64]) needs { std.sys.Fs } {
     let .Some((base, tail)) = stem(path) else { return }
     let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [path.clone()])
     for named in NAMES {
@@ -132,7 +145,7 @@ priv fn Text.add_siblings(mut t: Text, path: str) needs { std.sys.Fs } {
             paths.push(file)
         }
     }
-    for want in WANTED {
+    for want in wanted {
         let i = nearest(want, weights)
         if t.has(weights[i]) { continue }
         let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.read(paths[i])?) } catch { scootui.draw.font.Unusable { .. } => .None }
@@ -142,6 +155,45 @@ priv fn Text.add_siblings(mut t: Text, path: str) needs { std.sys.Fs } {
         }
     }
 }
+
+/// Adds the italic of the font at `path`, if its file lies beside it. Without one
+/// italic letters are upright ones that lean.
+pub fn Text.add_italic(mut t: Text, path: str) needs { std.sys.Fs } {
+    let .Some((base, tail)) = stem(path) else { return }
+    let (weights, paths): (Vec<i64>, Vec<str>) = ([], [])
+    for named in ITALICS {
+        if weights.len() > 0 && weights[weights.len() - 1] == named.0 { continue }
+        let file = "$base-${named.1}Italic$tail"
+        if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
+            weights.push(named.0)
+            paths.push(file)
+        }
+    }
+    if weights.len() == 0 { return }
+    let i = nearest(REGULAR, weights)
+    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.read(paths[i])?) } catch { scootui.draw.font.Unusable { .. } => .None }
+    if move file is .Some(f) {
+        t.files.push(move f)
+        let last = t.files.len() - 1
+        t.add(last, if t.files[last].axis(WGHT) is .Some(_) { REGULAR } else { weights[i] }, t.files[last].axis(WGHT), .None)
+        t.faces[t.faces.len() - 1].italic = true
+    }
+}
+
+priv const ITALICS: [(i64, str); 14] = [
+    (100, "Thin"), (100, "Hairline"), (200, "ExtraLight"), (200, "UltraLight"), (300, "Light"), (400, ""), (500, "Medium"),
+    (600, "SemiBold"), (600, "DemiBold"), (700, "Bold"), (800, "ExtraBold"), (800, "UltraBold"), (900, "Black"), (900, "Heavy"),
+]
+
+/// The weight that a run is drawn in: the nearest there is.
+pub fn Text.drawn(t: Text, run: Run) -> i64 { t.faces[t.pick(run).0].weight }
+
+/// Whether some face has a letter for `c`.
+pub fn Text.knows(t: Text, c: u32) -> bool { t.files[0].glyph(c) != 0 }
+
+/// How far letters reach above and below the line they stand on.
+pub fn Text.above(t: Text, em: f32) -> f32 { t.factor(0, em) * t.faces[0].lines.ascent }
+pub fn Text.below(t: Text, em: f32) -> f32 { 0.0 - t.factor(0, em) * t.faces[0].lines.descent }
 
 /// The path up to where a weight's name would go, and what follows it. None
 /// for a file that is not its family's regular one.
@@ -182,18 +234,19 @@ priv fn nearest(want: i64, weights: [i64]) -> u64 {
     best
 }
 
-/// The face a run is drawn in.
-priv fn Text.pick(t: Text, run: Run) -> u64 {
+/// The face a run is drawn in, and whether its letters are to lean.
+priv fn Text.pick(t: Text, run: Run) -> (u64, bool) {
     let best: Option<u64> = .None
     let display = run.display && t.has_display()
+    let italic = run.italic && t.faces.any({ f => f.italic })
     for i in 0..t.faces.len() {
-        if t.faces[i].display != display { continue }
+        if t.faces[i].display != display || t.faces[i].italic != italic { continue }
         match best {
             .Some(b) if rank(run.weight, t.faces[i].weight) >= rank(run.weight, t.faces[b].weight) => ()
             _ => best = .Some(i)
         }
     }
-    best ?? 0
+    (best ?? 0, run.italic && !italic)
 }
 
 priv fn Text.has_display(t: Text) -> bool {
@@ -250,16 +303,17 @@ priv fn Text.widest(mut t: Text, face: u64) -> Letter {
 @derive(Copy)
 priv struct Set {
     face: u64
+    leans: bool
     em: f32
     digit: Option<f32>
 }
 
 priv fn Text.set(mut t: Text, run: Run) -> Set {
-    let face = t.pick(run)
-    if !run.tabular { return Set { face, em: run.em, digit: .None } }
+    let (face, leans) = t.pick(run)
+    if !run.tabular { return Set { face, leans, em: run.em, digit: .None } }
     let digit = t.faces[face].digit
     let units = t.units(digit)
-    Set { face, em: run.em, digit: .Some(t.factor(digit.face, run.em) * units) }
+    Set { face, leans, em: run.em, digit: .Some(t.factor(digit.face, run.em) * units) }
 }
 
 /// The next character's glyph, its own advance and the room it gets. Control
@@ -270,6 +324,7 @@ priv fn Text.next(mut t: Text, set: Set, words: [u8], mut at: u64) -> Option<(Le
         if is_control(c) { continue }
         let found = t.find(c, set.face)
         let own = t.factor(found.letter.face, set.em) * found.advance
+        found.letter.leans = set.leans
         return match set.digit {
             .Some(room) if c >= '0' && c <= '9' => .Some((found.letter, own, room))
             _ => .Some((found.letter, own, own))
@@ -375,7 +430,7 @@ priv fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> {
         t.coverage.clear()
     }
     let g = Glyph { letter, em, bounds, at: t.coverage.len() }
-    if bounds.width > 0 { t.pen.fill(bounds, factor, factor, mut t.coverage) }
+    if bounds.width > 0 { if letter.leans { g.bounds = t.pen.fill_leaning(bounds, factor, factor, mut t.coverage) } else { t.pen.fill(bounds, factor, factor, mut t.coverage) } }
     t.glyphs.push(g)
     if bounds.width == 0 { .None } else { .Some(g) }
 }
