@@ -46,7 +46,7 @@ priv fn undone_object(target: str, u: Undone) -> str {
     o.json()
 }
 
-pub fn apply(a: Ask, name: str, w: Wish, keep: bool) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+pub fn apply(a: Ask, name: str, w: Wish, keep: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let at = desk(a)?
     let was_trial = read_pending(at.state) is .Present { .. }
@@ -102,7 +102,7 @@ pub fn apply(a: Ask, name: str, w: Wish, keep: bool) needs { std.sys.Host, std.o
 }
 
 /// Leaves a copy of this program behind that ends the trial.
-priv fn start_timer(a: Ask, state: str, since: u64, seconds: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, Helpers } fails { scootctl.Failed } {
+priv fn start_timer(a: Ask, state: str, since: u64, seconds: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, Helpers } fails { scootctl.Failed } {
     let args: Vec<str> = ["look", "--state", state.clone()]
     if a.socket is .Some(s) {
         args.push("--socket")
@@ -119,7 +119,7 @@ priv fn start_timer(a: Ask, state: str, since: u64, seconds: u64) needs { std.sy
 }
 
 /// Keeps a look that was on trial.
-pub fn keep(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn keep(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { scootctl.Failed } {
     let state = state_of(a)?
     let lock = try { hold_state(state)? } catch { Busy { why } => fail no("cannot lock the state dir: ${why}"), _ => ? }
     let kept: Result<str, str> = try { .Ok(keep_held(state)?) } catch { scootctl.Failed { why } => .Err(why) }
@@ -169,7 +169,7 @@ pub fn in_turn(names: Vec<str>, now: Option<str>, step: Step, chance: u64) -> Ve
     out
 }
 
-pub fn cycle(a: Ask, step: Step) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+pub fn cycle(a: Ask, step: Step) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let now = chosen(state_of(a)?)?
     let names: Vec<str> = []
@@ -211,7 +211,7 @@ pub fn cycle(a: Ask, step: Step) needs { std.sys.Host, std.os.Libc, Helpers, Pee
 }
 
 /// `look toolkit`: whether the desktop settings follow the look.
-pub fn toolkit(a: Ask, to: Option<bool>) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn toolkit(a: Ask, to: Option<bool>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let state = state_of(a)?
     let r = toolkit_record(state)?
     if to is .Some(on) {
@@ -239,7 +239,7 @@ priv fn toolkit_record(state: str) -> scoot_look.Record needs { std.sys.Fs } fai
     r
 }
 
-priv fn switch_toolkit(state: str, on: bool) -> scoot_look.Record needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+priv fn switch_toolkit(state: str, on: bool) -> scoot_look.Record needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, Helpers } fails { scootctl.Failed } {
     let r = toolkit_record(state)?
     r.toolkit = .Some(on)
     if !on {

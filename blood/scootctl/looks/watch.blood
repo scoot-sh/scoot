@@ -31,7 +31,7 @@ priv fn seen(folder: str) -> str needs { std.sys.Fs } {
     out
 }
 
-pub fn watch_look(a: Ask, from: str, origin: scoot_look.Origin, toolkit: bool) needs { std.sys.Host, std.os.Libc, Notes, Helpers, Peers } fails { scootctl.Failed } {
+pub fn watch_look(a: Ask, from: str, origin: scoot_look.Origin, toolkit: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Notes, Helpers, Peers } fails { scootctl.Failed } {
     let state = desk(a)?.state
     let c = scoot_look.discover(scoot_look.look_folders())
     let folder = try { whole_path(from)? } catch { scootctl.Failed { .. } => {
@@ -50,7 +50,7 @@ pub fn watch_look(a: Ask, from: str, origin: scoot_look.Origin, toolkit: bool) n
 }
 
 /// Goes on until it cannot, and says why.
-priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog, origin: scoot_look.Origin, toolkit: bool) -> str needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed, std.os.Errno } {
+priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog, origin: scoot_look.Origin, toolkit: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed, std.os.Errno } {
     let last: Option<str> = .None
     loop {
         let now = seen(folder)
@@ -71,7 +71,7 @@ priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog, origin: sco
     }
 }
 
-pub fn save_worn(a: Ask, c: scoot_look.Catalog, folder: str, origin: scoot_look.Origin, toolkit: bool) -> Result<Report, str> needs { std.sys.Host, Helpers, Peers } {
+pub fn save_worn(a: Ask, c: scoot_look.Catalog, folder: str, origin: scoot_look.Origin, toolkit: bool) -> Result<Report, str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } {
     try {
         let at = desk(a)?
         let lock = hold_state(at.state)?
@@ -87,7 +87,7 @@ pub fn save_worn(a: Ask, c: scoot_look.Catalog, folder: str, origin: scoot_look.
     }
 }
 
-priv fn save_held(c: scoot_look.Catalog, folder: str, origin: scoot_look.Origin, toolkit: bool, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+priv fn save_held(c: scoot_look.Catalog, folder: str, origin: scoot_look.Origin, toolkit: bool, at: Desk) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone } {
     let r = Report {}
     let last = last_change(at.state, "watch", mut r.notes)?
     let e = saved_look(folder, origin, if last is .Some(l) { l.name.clone() } else { "(no look)" })?

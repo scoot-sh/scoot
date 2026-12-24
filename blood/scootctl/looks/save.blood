@@ -121,7 +121,7 @@ pub fn Kept.toml(k: Kept, name: str, base: str) -> str {
     out
 }
 
-pub fn save(a: Ask, name: str) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn save(a: Ask, name: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let .Some(config) = scoot_look.config_home() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
     let state = state_of(a)?

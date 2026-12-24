@@ -30,7 +30,7 @@ priv fn still_on(state: str, since: u64) -> Option<Pending> needs { std.sys.Fs }
 
 /// Goes back once. The change looks again whether the trial is on, under the
 /// lock it holds, so nothing chosen in between is lost.
-priv fn go_back_once(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Busy } {
+priv fn go_back_once(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Busy } {
     let lock = try { hold_state(at.state)? } catch { Busy { why } => fail Busy { why: "cannot lock the state dir: ${why}" }, _ => ? }
     let on: Result<Option<Pending>, str> = try { .Ok(still_on(at.state, since)?) } catch { scootctl.Failed { why } => .Err(why) }
     let before: Option<str> = .None
@@ -63,7 +63,7 @@ priv fn go_back_once(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs 
 }
 
 /// To having no look, as before the trial. What went wrong, or nothing.
-priv fn end_look(at: Desk) -> str needs { std.sys.Host, Helpers, Peers } {
+priv fn end_look(at: Desk) -> str needs { std.sys.Fs, std.sys.Env, Helpers, Peers } {
     if scoot_look.read_record(at.state) is .Present { record } {
         let r = record.clone()
         let notes: Vec<str> = []
@@ -75,7 +75,7 @@ priv fn end_look(at: Desk) -> str needs { std.sys.Host, Helpers, Peers } {
     } catch { scootctl.Failed { why } => why }
 }
 
-pub fn revert(a: Ask, since: u64, seconds: u64) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+pub fn revert(a: Ask, since: u64, seconds: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     std.sys.Clock.sleep(std.time.seconds(std.num.min(seconds, FOREVER).to_i64()))
     let c = scoot_look.discover(scoot_look.look_folders())
     let at = try { desk(a)? } catch { scootctl.Failed { why } => {

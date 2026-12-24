@@ -23,7 +23,7 @@ pub fn read_pick(out: str) -> Option<Pick> {
     .Some(.Kept { look: look.clone(), paper })
 }
 
-pub fn pick(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+pub fn pick(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     if Helpers.on_path("scootlaunch") is .Some(launcher) { return gallery(a, launcher)? }
     if !display_answers() { fail no("needs a live Wayland display for fuzzel to choose a look (run inside the session; `scoot look list` shows the names)") }
     let c = scoot_look.discover(scoot_look.look_folders())
@@ -90,7 +90,7 @@ priv fn display_answers() -> bool needs { std.sys.Env, std.os.Libc } {
 }
 
 /// The folder of a look that is named, lies somewhere, or is worn.
-pub fn previewed(a: Ask, target: Option<str>, origin: scoot_look.Origin) -> (str, str, scoot_look.Origin) needs { std.sys.Host } fails { scootctl.Failed } {
+pub fn previewed(a: Ask, target: Option<str>, origin: scoot_look.Origin) -> (str, str, scoot_look.Origin) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } fails { scootctl.Failed } {
     let named = target ?? ""
     if is_path(named) {
         if !is_folder(named) {
@@ -122,7 +122,7 @@ pub fn previewed(a: Ask, target: Option<str>, origin: scoot_look.Origin) -> (str
     (e.name, e.folder, e.origin)
 }
 
-pub fn preview(a: Ask, target: Option<str>, from: scoot_look.Origin, shot: Option<Shot>) needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+pub fn preview(a: Ask, target: Option<str>, from: scoot_look.Origin, shot: Option<Shot>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let (name, folder, origin) = previewed(a, target, from)?
     if shot is .Some(want) { return capture(a, name, folder, origin, want)? }
     let picture = std.path.join(folder, "preview.png")

@@ -45,7 +45,7 @@ priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { scootctl.Failed 
     std.path.normalize(if path.starts_with("/") { path.clone() } else { std.path.join(whole_path(".")?, path) })
 }
 
-pub fn desk(a: Ask) -> Desk needs { std.sys.Host } fails { scootctl.Failed } {
+pub fn desk(a: Ask) -> Desk needs { std.sys.Fs, std.sys.Env } fails { scootctl.Failed } {
     let store = absolute(store_folder()?)?
     let state = absolute(state_of(a)?)?
     let notes: Vec<str> = []
@@ -75,7 +75,7 @@ pub fn last_change(state: str, verb: str, mut notes: Vec<str>) -> Option<scoot_l
 }
 
 /// Applies a look that a person or a program chose.
-pub fn apply_look(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken, Busy } {
+pub fn apply_look(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken, Busy } {
     let lock = hold_state(at.state)?
     let out: Result<Report, Ended> = try { .Ok(apply_held(c, asked_for, w, at)?) } catch {
         scootctl.Failed { why } => .Err(Ended.No { why })
@@ -94,7 +94,7 @@ pub fn apply_look(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> R
 /// How a change ended that did not end well; carried past the lock.
 pub enum Ended { No { why: str }, Back { how: Undone }, Late { why: str } }
 
-priv fn apply_held(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken } {
+priv fn apply_held(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken } {
     let r = Report {}
     let name = asked_for.clone()
     if c.instead(asked_for) is .Some(new) {
@@ -149,7 +149,7 @@ pub fn finish_finding(mut d: Draft, w: Wish, fonts: bool, mut f: Findings) needs
 }
 
 /// Has the look as the bar and foot will take it; what they said comes back.
-pub fn Draft.fit(mut d: Draft, targets: Vec<Target>, mut r: Report) -> Vec<str> needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+pub fn Draft.fit(mut d: Draft, targets: Vec<Target>, mut r: Report) -> Vec<str> needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
     d.gather(targets, "render", mut r.notes)?
     let said: Vec<str> = []
     try { d.try_out("rendered", true, mut said)? } catch { scootctl.Failed { why } => fail no(if why.starts_with("foot's") || why.starts_with("foot fragment") { why } else { "cannot apply `${d.name}`: ${why}" }) }
@@ -157,7 +157,7 @@ pub fn Draft.fit(mut d: Draft, targets: Vec<Target>, mut r: Report) -> Vec<str> 
 }
 
 /// The folder of that look.
-pub fn settle(mut d: Draft, targets: Vec<Target>, store: str, mut r: Report) -> str needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+pub fn settle(mut d: Draft, targets: Vec<Target>, store: str, mut r: Report) -> str needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
     let said = d.fit(targets, mut r)?
     let rendered = d.render(store, mut r.notes)?
     r.notes.append_cloned(said)
@@ -165,7 +165,7 @@ pub fn settle(mut d: Draft, targets: Vec<Target>, store: str, mut r: Report) -> 
 }
 
 /// The change itself, and all that hangs on it.
-pub fn change(d: Draft, w: Wish, last: Option<scoot_look.Record>, rendered: str, worn: Option<str>, declared: Option<str>, own: Owners, targets: Vec<Target>, at: Desk, mut r: Report) needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+pub fn change(d: Draft, w: Wish, last: Option<scoot_look.Record>, rendered: str, worn: Option<str>, declared: Option<str>, own: Owners, targets: Vec<Target>, at: Desk, mut r: Report) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone } {
     let next = scoot_look.Record { name: d.name.clone(), rendered: rendered.clone(), generation: 1, by: .Some(w.by.clone()), declared: declared.clone(), wallpaper: worn.clone() }
     let trial: Option<Pending> = .None
     if last is .Some(l) {

@@ -12,7 +12,7 @@ priv fn base_of(c: scoot_look.Catalog, name: str) -> str fails { scootctl.Failed
     name.clone()
 }
 
-pub fn new_look(a: Ask, name: str, from: str) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn new_look(a: Ask, name: str, from: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let base = base_of(c, meant(c, from))?
     let to = new_place(name, c)?
@@ -92,7 +92,7 @@ priv fn renamed(of: Vec<str>, from: str, to: str) -> Vec<str> {
     out
 }
 
-pub fn draw_look(a: Ask, d: Drawing) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn draw_look(a: Ask, d: Drawing) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let sources = c.sources()
     let notes: Vec<str> = []

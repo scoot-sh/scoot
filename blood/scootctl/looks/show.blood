@@ -5,7 +5,7 @@ pub fn title(t: scoot_look.Sheet) -> str { (t.text("", "title") ?? "").to_owned(
 
 pub fn mood(t: scoot_look.Sheet) -> str { (t.text("", "polarity") ?? "dark").to_owned() }
 
-pub fn list(a: Ask, names_only: bool) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn list(a: Ask, names_only: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.os.Libc } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let names: Vec<str> = []
     for e in c.entries { names.push(e.name.clone()) }
@@ -67,7 +67,7 @@ pub fn chosen(state: str) -> Option<scoot_look.Record> needs { std.sys.Fs } fail
 
 pub fn link_of(state: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_link(std.path.join(state, scoot_look.LINK))?) } catch { std.sys.IoError { .. } => .None } }
 
-pub fn current(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn current(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc } fails { scootctl.Failed } {
     let state = state_of(a)?
     let record = chosen(state)?
     let link = link_of(state)
@@ -155,7 +155,7 @@ priv fn wallpaper_json(t: scoot_look.Sheet) -> str {
     "${flat[0..flat.len() - 1]},\"variant\":${variants}}"
 }
 
-pub fn describe(a: Ask, name: str) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn describe(a: Ask, name: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.os.Libc } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let e = entry_of(c, meant(c, name))?
     let d = try { Draft.of(c, e, false)? } catch { scootctl.Failed { why } => fail no(if why.starts_with("cannot resolve") { why } else { "cannot resolve `${e.name}`: extends: ${why}" }) }
@@ -239,7 +239,7 @@ priv fn word(t: scoot_look.Sheet, section: str, key: str) -> str {
     }
 }
 
-pub fn tell_wiring(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn tell_wiring(a: Ask) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc } fails { scootctl.Failed } {
     let state = state_of(a)?
     let .Some(r) = chosen(state)? else { fail no("no look applied yet: `scoot look apply NAME` records a choice first") }
     let .Some(rendered) = link_of(state) else { fail no("the look link is missing: `scoot look apply ${r.name}` repairs it") }

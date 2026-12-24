@@ -5,7 +5,7 @@ namespace looks
 
 const TICK: std.time.Duration = std.time.Duration { ns: 100_000_000 }
 
-pub fn capture(a: Ask, name: str, folder: str, origin: scoot_look.Origin, want: Shot) needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+pub fn capture(a: Ask, name: str, folder: str, origin: scoot_look.Origin, want: Shot) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let to = want.out ?? std.path.join(folder, "preview.png")
     let root = scratch("preview")?
     let got: Result<ipc.Screenshot, str> = try { .Ok(pictured(want, name, folder, origin, root)?) } catch { scootctl.Failed { why } => .Err(why) }
@@ -24,7 +24,7 @@ pub fn capture(a: Ask, name: str, folder: str, origin: scoot_look.Origin, want: 
     show(o.json())?
 }
 
-priv fn pictured(want: Shot, name: str, folder: str, origin: scoot_look.Origin, root: str) -> ipc.Screenshot needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+priv fn pictured(want: Shot, name: str, folder: str, origin: scoot_look.Origin, root: str) -> ipc.Screenshot needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let entry = match read_folder(folder, origin, c)? {
         .Wrong { errors } => fail no(std.text.join(errors, "; "))
@@ -50,7 +50,7 @@ priv fn pictured(want: Shot, name: str, folder: str, origin: scoot_look.Origin, 
 }
 
 /// Runs the session until it has answered with its picture.
-priv fn session(want: Shot, root: str, run: str) -> ipc.Screenshot needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+priv fn session(want: Shot, root: str, run: str) -> ipc.Screenshot needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let me = std.sys.Process.self_path() ?? ""
     let found: Option<str> = if scoot_look.leaf_of(me) == "scoot" { .Some(me) } else { Helpers.find("scoot") }
     let .Some(scoot) = found else { fail no("cannot start a headless session: no `scoot` beside this program or on PATH") }
@@ -94,7 +94,7 @@ priv fn session(want: Shot, root: str, run: str) -> ipc.Screenshot needs { std.s
     }
 }
 
-priv fn first_picture(socket: str, until: u64) -> Result<ipc.Screenshot, str> needs { std.os.Libc, std.sys.Clock, ipc.Wire } {
+priv fn first_picture(socket: str, until: u64) -> Result<ipc.Screenshot, str> needs { std.sys.Clock, std.os.Libc, ipc.Wire } {
     let c = try { ipc.Client.connect(std.bytes.of_str(socket), .Some(until))? } catch { ipc.Lost { why, .. } => return .Err("no session yet: ${why}") }
     let reply: Option<ipc.Response> = try { .Some(c.request(.Screenshot { output: .None, cursor: .None })?) } catch { ipc.Lost { .. } => .None }
     c.close()

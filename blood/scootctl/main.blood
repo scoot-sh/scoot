@@ -38,7 +38,7 @@ priv fn refuse(why: str, code: u8) -> u8 needs { std.sys.Stdio } {
 
 priv fn asks_help(word: str) -> bool { word == "--help" || word == "-h" || word == "help" }
 
-priv fn message(args: [str]) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Usage, Failed } {
+priv fn message(args: [str]) needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, ipc.Wire } fails { Usage, Failed } {
     if args.len() > 0 && asks_help(args[0]) { return say(help_page(args[1..])?)? }
     run(Job.parse(args)?)?
 }

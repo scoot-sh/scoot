@@ -70,7 +70,7 @@ priv fn Bundle.add(mut b: Bundle, rel: str, path: str) needs { std.sys.Fs } {
     }
 }
 
-pub fn export(a: Ask, name: str, to: Option<str>) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn export(a: Ask, name: str, to: Option<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.os.Libc } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let e = entry_of(c, name)?
     let out = to ?? "${name}.tar"

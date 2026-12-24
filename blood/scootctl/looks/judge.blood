@@ -52,7 +52,7 @@ priv fn own_name(folder: str, whole: str, c: scoot_look.Catalog) -> str needs { 
 }
 
 /// Everything that is wrong with a look, and what is worth knowing.
-pub fn examine(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, targets: Option<str>) -> Findings needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+pub fn examine(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, targets: Option<str>) -> Findings needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
     let f = Findings {}
     let d = Draft.of(c, e, trust)?
     let bad: Vec<scoot_look.Bad> = []
@@ -72,7 +72,7 @@ pub fn examine(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, targets:
     f
 }
 
-pub fn validate(a: Ask, of: Judged) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn validate(a: Ask, of: Judged) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let f = Findings {}
     let config = scoot_look.config_home()
@@ -106,7 +106,7 @@ pub fn validate(a: Ask, of: Judged) needs { std.sys.Host, std.os.Libc, Helpers }
 const ORIGIN_IGNORED: str = "`--origin` ignored for catalog names: the origin comes from the directory"
 
 /// Renders a look, as sound as it is, into the folder `out`.
-pub fn build_into(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, config: Option<str>, out: str, mut f: Findings) needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+pub fn build_into(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, config: Option<str>, out: str, mut f: Findings) needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
     let d = Draft.of(c, e, trust)?
     d.find_out(true, mut f)
     if f.errors.len() > 0 { fail no(std.text.join(f.errors, "; ")) }
@@ -117,7 +117,7 @@ pub fn build_into(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, confi
     f.notes.append_cloned(f.details)
 }
 
-pub fn build(a: Ask, of: Judged, out: str) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn build(a: Ask, of: Judged, out: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let config = scoot_look.config_home()
     let f = Findings {}
