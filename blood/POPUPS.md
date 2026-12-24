@@ -42,8 +42,8 @@ In the VM, from `blood/`:
   missed 13; tests were added. `popups` has none planted: only the scenes run it.
 - **Side by side**: 7 scenes at scale 1, 1.5 and 2, with a pretended sound server, logind and
   tray; every bar is checked to be alive at each picture. Of 597 screenshots Rust
-  against itself differs in 4, all in its motion (bug 4). Blood differs in 68: 5, 29 and
-  34 by scale, 25 of them by one or two pixels. Of 57 texts (answers, calls to the
+  against itself differs in 6, all in its motion (bug 4). Blood differs in 69: 5, 30 and
+  34 by scale, 24 of them by one or two pixels. Of 57 texts (answers, calls to the
   programs, logs) 10 differ. All are explained below.
 
 Not tried: a real sound server, logind or tray program. **The network popup was not
@@ -134,7 +134,7 @@ Writes to the compositor, counted by `bench/writes.py`:
   in as a number. Nothing in them is there only for tests.
 - Rust's trait methods and `popup` feature flag are left out: here the popups are data.
 - A descriptor given to the wire is a linear value: the caller cannot close it again or
-  forget it, and asking for a buffer needs no effect and cannot fail.
+  forget it. Ending such a request needs no effect and cannot fail.
 - A press is an enum that holds its row, value or menu entry, so there is no index to
   look up later that may have gone stale.
 
