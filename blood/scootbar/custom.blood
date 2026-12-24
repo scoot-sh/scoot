@@ -31,7 +31,7 @@ pub struct Custom {
 /// How many tables may define one, and how many commands may run.
 pub const MAX: u64 = 32
 pub const MAX_EXEC: u64 = 8
-const MAX_NAME: u64 = 32
+pub const MAX_NAME: u64 = 32
 
 /// Why `name` cannot name a module, or nothing.
 pub fn wrong_name(name: str) -> str {
