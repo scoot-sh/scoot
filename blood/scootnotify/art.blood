@@ -5,6 +5,9 @@ namespace scootnotify
 pub fn tile_side(scale: i64) -> i64 { std.num.clamp(Lens { scale }.px(TILE), 72, 180) }
 pub fn image_side(scale: i64) -> i64 { std.num.clamp(Lens { scale }.px(44), 44, 176) }
 
+/// Whether finding its pictures takes the icon themes.
+pub fn by_name(n: Note) -> bool { n.icon is .Name(_) || n.image is .Name(_) || n.entry != "" }
+
 pub fn portray(id: u32, n: Note, themes: scootui.draw.theme.Themes, scale: i64) -> Art needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let side = tile_side(scale)
     let a = Art { id }

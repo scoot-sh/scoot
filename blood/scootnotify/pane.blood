@@ -30,6 +30,8 @@ pub struct Pane {
     /// It stays so high while rows still move.
     hold: i64 = 0
     veil: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+    /// All of it, while it comes in: then it only moves.
+    whole: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
     /// When it was laid out, by the clock on the wall.
     laid: u64 = 0
     /// Its rows are to be laid out again.
@@ -85,19 +87,30 @@ pub fn Screen.dress_center(mut s: Screen) {
     s.pane.stale = true
 }
 
-pub fn Screen.close_center(mut s: Screen) needs { scootkit.sys.Sys } {
+pub fn Screen.close_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
     if s.pane.surface == 0 { return }
     s.sh.close(s.pane.surface)
     s.gone_center()
 }
 
+priv fn Screen.drop_veil(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+    let old = std.mem.replace(mut s.pane.veil, scootui.draw.layer.blank(0, 0))
+    scootui.draw.release.layer(move old)
+}
+
+priv fn Screen.drop_whole(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+    let old = std.mem.replace(mut s.pane.whole, scootui.draw.layer.blank(0, 0))
+    scootui.draw.release.layer(move old)
+}
+
 /// The surface is gone: gives the memory back.
-priv fn Screen.gone_center(mut s: Screen) {
+priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
     s.pane.surface = 0
     s.pane.view.drawer.shut()
     s.pane.view.glide.stop()
     s.pane.view.emblems = []
-    s.pane.veil = scootui.draw.layer.blank(0, 0)
+    s.drop_veil()
+    s.drop_whole()
     s.pane.dirty = scootui.draw.geom.NONE
     s.pane.place = Place { width: 0, height: 0, margin: [0; 4] }
     s.pane.waits = .None
@@ -111,7 +124,7 @@ priv fn Screen.gone_center(mut s: Screen) {
 
 /// Opens it, or closes it. A click on the bell first closes it by taking the
 /// keyboard: then it stays closed.
-pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Host, scootkit.sys.Sys } {
+pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } {
     if s.pane.surface != 0 {
         s.close_center()
         return ""
@@ -121,7 +134,7 @@ pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str need
     if recent { "" } else { s.open_center(ask) }
 }
 
-priv fn Screen.drop_center(mut s: Screen, now: u64) needs { scootkit.sys.Sys } {
+priv fn Screen.drop_center(mut s: Screen, now: u64) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
     s.pane.dropped = .Some(now)
     s.close_center()
 }
@@ -172,7 +185,7 @@ pub fn Screen.set_bells(mut s: Screen, bells: [BellSpot]) {
 }
 
 /// Takes in news of the center's surface. True if it is of nobody else's.
-pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
     let id = s.pane.surface
     if id == 0 { return false }
     match news {
@@ -417,7 +430,7 @@ priv fn Pane.enters(mut p: Pane, now: u64) -> (i64, u32) {
 }
 
 /// Draws what is due, if the compositor is ready for it.
-pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
     let id = s.pane.surface
     if id == 0 || s.pane.probing || s.pane.place.width == 0 { return }
     if s.pane.waits is .Some(until) { if now < until { return } }
@@ -428,49 +441,79 @@ pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Host, std.os.
     if s.pane.view.glide.active() {
         s.pane.dirty = s.pane.dirty.union(lens.rect(window))
         if !s.pane.view.glide.settle(now) {
-            s.pane.veil = scootui.draw.layer.blank(0, 0)
+            s.drop_veil()
             s.pane.stale = true
             s.pane.hold = 0
         }
     }
     let (by, alpha): (i64, u32) = (0, 255)
+    let news = !s.pane.dirty.is_empty()
     if s.pane.came is .Some(_) || !s.pane.seen {
         s.pane.dirty = EVERYTHING
         let (to, part) = s.pane.enters(now)
         by = to
         alpha = part
     }
+    let comes = s.pane.came is .Some(_)
     if s.pane.dirty.is_empty() { return }
     let .Some(owed) = s.sh.open(id, s.pane.dirty, false)? else { return }
     s.pane.dirty = scootui.draw.geom.NONE
-    lens.y += lens.px(by)
+    let kept = !news && s.pane.whole.width == owed.w && s.pane.whole.height == owed.h
+    if !kept { s.drop_whole() }
+    if comes && !kept {
+        s.pane.whole = scootui.draw.layer.blank(owed.w, owed.h)
+        s.paint_center(owed, lens, now)
+    }
+    if comes || kept { s.show_whole(owed, lens.px(by), alpha) } else { s.paint_center(owed, lens, now) }
+    if !comes { s.drop_whole() }
+    s.sh.show(id)
+    s.pane.showing = true
+}
+
+/// Paints `area` of the surface: on it, or into the picture that is kept.
+priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: Lens, now: u64) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    let window = s.pane.view.drawer.panel.window
     let edges: [i64; 2] = [lens.row(window.y), lens.row(window.bottom())]
-    let most = std.num.min(BAND, owed.h)
-    if s.band.width != owed.w || s.band.pixels.len() < (owed.w * most * 4).to_u64() { s.band = scootui.draw.layer.blank(owed.w, most) }
-    let y = owed.y
-    while y < owed.bottom() {
-        let end = std.num.min(y + most, owed.bottom())
+    let most = std.num.min(BAND, area.h)
+    if s.band.width != area.w || s.band.pixels.len() < (area.w * most * 4).to_u64() {
+        s.drop_band()
+        s.band = scootui.draw.layer.blank(area.w, most)
+    }
+    let y = area.y
+    while y < area.bottom() {
+        let end = std.num.min(y + most, area.bottom())
         for e in edges { if y < e && e < end { end = e } }
         s.band.height = end - y
         s.band.clear()
         let part = lens
-        part.x -= owed.x
+        part.x -= area.x
         part.y -= y
-        let inside = y >= edges[0] && y < edges[1]
         s.brush.chest(mut s.band, s.pane.view, s.closet, part, y < edges[0])
-        if inside {
+        if y >= edges[0] && y < edges[1] {
             if s.pane.view.glide.ghosts.len() > 0 {
-                if s.pane.veil.width != owed.w || s.pane.veil.pixels.len() != s.band.pixels.len() { s.pane.veil = scootui.draw.layer.blank(owed.w, s.band.pixels.len().to_i64() / (owed.w * 4)) }
+                if s.pane.veil.width != area.w || s.pane.veil.pixels.len() != s.band.pixels.len() { s.pane.veil = scootui.draw.layer.blank(area.w, s.band.pixels.len().to_i64() / (area.w * 4)) }
                 s.pane.veil.height = s.band.height
             }
             s.brush.strips(mut s.band, mut s.pane.veil, s.pane.view, s.closet, part, now)
         }
-        s.band.dim(alpha)
-        s.sh.put(id, scootui.draw.geom.Rect { x: owed.x, y, w: owed.w, h: end - y }, s.band.pixels, 0, (owed.w * 4).to_u64())
+        if s.pane.whole.width > 0 { s.pane.whole.lay_rows(s.band, 0, end - y, 0, y, 255) } else {
+            s.sh.put(s.pane.surface, scootui.draw.geom.Rect { x: area.x, y, w: area.w, h: end - y }, s.band.pixels, 0, (area.w * 4).to_u64())
+        }
         y = end
     }
-    s.sh.show(id)
-    s.pane.showing = true
+}
+
+/// Shows the kept picture `by` pixels off its place, `alpha` of 255 of it.
+priv fn Screen.show_whole(mut s: Screen, area: scootui.draw.geom.Rect, by: i64, alpha: u32) needs { scootkit.sys.Sys } {
+    let y = area.y
+    while y < area.bottom() {
+        let rows = std.num.min(BAND, area.bottom() - y)
+        s.band.height = rows
+        s.band.clear()
+        s.band.lay_rows(s.pane.whole, 0, s.pane.whole.height, 0, by - y, alpha)
+        s.sh.put(s.pane.surface, scootui.draw.geom.Rect { x: area.x, y, w: area.w, h: rows }, s.band.pixels, 0, (area.w * 4).to_u64())
+        y += rows
+    }
 }
 
 /// Whether a picture follows this one.

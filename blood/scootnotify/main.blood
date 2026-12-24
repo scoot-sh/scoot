@@ -12,7 +12,9 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         .Help => print("${HELP}\n")
         .Version => print("scootnotify ${VERSION}\n")
         .Check { config } => check(config ?? default_path())
-        .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb } { serve(Options { config: config.clone(), font: font.clone() }) }
+        .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } {
+            serve(Options { config: config.clone(), font: font.clone() })
+        }
         .Ask { .. } | .Wait { .. } => provide { scootkit.sys.Sys } { ask(errand) }
     }
 }

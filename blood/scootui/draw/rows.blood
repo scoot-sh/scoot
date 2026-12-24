@@ -46,17 +46,12 @@ pub fn Layer.lay_part(mut l: Layer, from: Layer, part: scootui.draw.geom.Rect, a
     let seen = part.meet(l.all()).meet(from.all())
     for y in seen.y..seen.bottom() {
         let (s, d) = ((y * from.width + seen.x) * 4, (y * l.width + seen.x) * 4)
-        for i in 0..seen.w { l.over(d + i * 4, std.bytes.load_u32_le(from.pixels, (s + i * 4).to_u64()), alpha) }
+        l.lay_row(d, from.pixels, s, seen.w, alpha)
     }
 }
 
 /// Leaves `alpha` of 255 of everything.
 pub fn Layer.dim(mut l: Layer, alpha: u32) {
     if alpha >= 255 { return }
-    let end = std.num.min((l.width * l.height * 4).to_u64(), l.pixels.len())
-    let at: u64 = 0
-    while at + 4 <= end {
-        l.pixels.put_u32_le(at, dimmed(std.bytes.load_u32_le(l.pixels, at), alpha))
-        at += 4
-    }
+    l.dim_row(0, std.num.min((l.width * l.height * 4).to_u64(), l.pixels.len()), alpha)
 }

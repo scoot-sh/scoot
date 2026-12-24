@@ -317,6 +317,8 @@ pub fn Shell.open(mut sh: Shell, id: u32, changed: scootui.draw.geom.Rect, once:
         slot = .Some(new_buffer(mut sh, n, once)?)
     }
     let i = slot ?? 0
+    // What was needed while it moved is let go as the compositor is done with it.
+    if once { for k in 0..sh.surfaces[n].buffers.len() { sh.surfaces[n].buffers[k].spent = true } }
     let dirty = changed.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h })
     for k in 0..sh.surfaces[n].buffers.len() { sh.surfaces[n].buffers[k].owes = sh.surfaces[n].buffers[k].owes.union(dirty) }
     sh.surfaces[n].drawing = .Some(i)

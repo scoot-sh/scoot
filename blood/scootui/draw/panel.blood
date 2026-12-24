@@ -216,12 +216,7 @@ pub fn Layer.compose(mut l: Layer, from: Layer, x: i64, y: i64, scale: f32, alph
         let step = (from.width << 16) / w
         for column in x0..x1 {
             let u = tap((column - left) * step + step / 2 - 0x8000, from.width)
-            let pixel: u32 = 0
-            for k: u32 in 0..4 {
-                let a = from.channel(u.at, v.at, k) * (256 - v.share) + from.channel(u.at, v.next, k) * v.share
-                let b = from.channel(u.next, v.at, k) * (256 - v.share) + from.channel(u.next, v.next, k) * v.share
-                pixel |= (a * (256 - u.share) + b * u.share + 0x8000 >> 16) << k * 8
-            }
+            let pixel = between(from.pixel(u.at, v.at), from.pixel(u.next, v.at), from.pixel(u.at, v.next), from.pixel(u.next, v.next), u.share, v.share)
             l.over((row * l.width + column) * 4, pixel, alpha)
         }
     }
@@ -232,13 +227,13 @@ pub fn Layer.lay_rows(mut l: Layer, from: Layer, first: i64, end: i64, x: i64, y
     let (x0, x1) = (std.num.max(x, 0), std.num.min(x + from.width, l.width))
     for row in std.num.max(y + first, 0)..std.num.min(y + end, l.height) {
         let (s, d) = (((row - y) * from.width + x0 - x) * 4, (row * l.width + x0) * 4)
-        for i in 0..std.num.max(x1 - x0, 0) { l.over(d + i * 4, std.bytes.load_u32_le(from.pixels, (s + i * 4).to_u64()), alpha) }
+        l.lay_row(d, from.pixels, s, x1 - x0, alpha)
     }
 }
 
 priv fn scaled(side: i64, scale: f32) -> i64 { std.num.clamp((side.to_f64() * scale.to_f64()).round().to_i64(), 1, 8192) }
 
-priv fn Layer.channel(l: Layer, x: i64, y: i64, k: u32) -> u32 { l.pixels[((y * l.width + x) * 4).to_u64() + k.to_u64()].to_u32() }
+priv fn Layer.pixel(l: Layer, x: i64, y: i64) -> u32 { std.bytes.load_u32_le(l.pixels, ((y * l.width + x) * 4).to_u64()) }
 
 /// A place between two samples, and the next one's share of 256.
 @derive(Copy)

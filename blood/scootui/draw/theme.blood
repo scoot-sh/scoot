@@ -63,6 +63,9 @@ pub fn is_name(name: [u8]) -> bool {
     true
 }
 
+/// No themes: only what a path names is found.
+pub fn Themes.none() -> Themes { Themes {} }
+
 pub fn Themes.read(name: str) -> Themes needs { std.sys.Env, std.sys.Fs } {
     let bases: Vec<str> = []
     let home = std.os.env("HOME") ?? ""
@@ -114,6 +117,7 @@ priv fn Themes.index(mut t: Themes, text: [u8]) -> Vec<str> {
     // The list comes before the groups of what it lists, but it need not.
     for pass in 0..2 {
         let (at, group): (u64, Option<u64>) = (0, .None)
+        let next = first
         let main = false
         while at < text.len() {
             let end = text.find_byte(at, text.len(), '\n')
@@ -124,7 +128,17 @@ priv fn Themes.index(mut t: Themes, text: [u8]) -> Vec<str> {
                 let name = line[1..line.len() - 1]
                 main = name.eq("Icon Theme")
                 group = .None
-                if pass == 1 { for i in first..t.shelves.len() { if group is .None && name.eq(t.shelves[i].path) { group = .Some(i) } } }
+                if pass == 1 && t.shelves.len() > first {
+                    // Groups mostly stand in the order of the list.
+                    let n = t.shelves.len() - first
+                    for k in 0..n {
+                        let i = first + (next - first + k) % n
+                        if !name.eq(t.shelves[i].path) { continue }
+                        group = .Some(i)
+                        next = i + 1
+                        break
+                    }
+                }
                 continue
             }
             let cut = line.find_byte(0, line.len(), '=')
