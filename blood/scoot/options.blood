@@ -48,6 +48,9 @@ pub struct Options {
     /// Seconds without input until the session locks; 0 is never.
     pub idle: u64 = 0
     pub reduce_transparency: bool = false
+    pub gestures: scoot.gesture.Rules = scoot.gesture.Rules {}
+    /// Clients are offered what fingers do on a touchpad.
+    pub client_gestures: bool = false
     /// [binds] as it stands; `scoot.bind` reads it.
     pub binds: Vec<toml.Entry> = []
     pub shortcuts: Vec<Shortcut> = []
@@ -287,6 +290,7 @@ priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Ref
         o.notes.push("${c.key} takes ${odd}, not ${spelled(v)}; using ${c.usual}")
         return
     }
+    if c.key.starts_with("gestures.") { o.gesture(c.key, v, c.kind); return }
     if o.style(c.key, number, word, yes) { return }
     if value != c.usual { o.later.push(Later { key: c.key.clone(), value }) }
 }

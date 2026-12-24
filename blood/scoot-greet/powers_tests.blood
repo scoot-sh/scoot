@@ -1,0 +1,86 @@
+namespace greet
+
+/// logind on the other end: it has the calls it was sent, answers them in any
+/// order, twice or never, and may go.
+priv struct Bus {}
+
+@derive(Eq, Hash)
+priv struct Call {
+    m: Manager = Manager {}
+    now: u64 = 0
+    /// Sent and not answered, and what was truly said last to each question.
+    sent: [bool; 6] = [false; 6]
+    truth: [bool; 3] = [false; 3]
+    good: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Event { Look, Later, Answer(u64, Word), Go, Do(u64) }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Word { Yes, Challenge, No, Nonsense, Nothing, Error }
+
+priv fn Word.verdict(w: Word) -> Verdict { match w { .Yes => .Yes("yes"), .Challenge => .Yes("challenge"), .No => .Yes("no"), .Nonsense => .Yes("YES"), .Nothing => .Yes(""), .Error => .No("org.freedesktop.DBus.Error.AccessDenied") } }
+
+impl verify.Model<Call, Event> for Bus {
+    fn init(m: Bus, mut out: Vec<Call>) { out.push(Call {}) }
+    fn actions(m: Bus, s: Call, mut out: Vec<Event>) {
+        out.push(.Look)
+        if s.now < 2 { out.push(.Later) }
+        out.push(.Go)
+        // One question and one deed stand for all.
+        for t: u64 in [1u64, 4] { for w in [Word.Yes, .Challenge, .No, .Nonsense, .Nothing, .Error] { out.push(.Answer(t, w)) } }
+        if !s.m.waits[4] { out.push(.Do(4)) }
+    }
+    fn step(m: Bus, s: Call, a: Event) -> Option<Call> {
+        let n = s.clone()
+        match a {
+            .Look => {
+                let calls = n.m.ask(s.now * STALE)
+                for i: u64 in 0..3 {
+                    if calls[i] && s.sent[i] { n.good = false }
+                    if calls[i] { n.sent[i] = true }
+                }
+            }
+            .Later => { n.now += 1 }
+            .Go => { n.m.gone(); n.sent = [false; 6]; n.truth = [false; 3] }
+            .Do(t) => { n.m.waits[t] = true; n.sent[t] = true }
+            .Answer(t, w) => {
+                let out = n.m.answered(t, w.verdict())
+                let expected: Outcome = if !s.sent[t] || t < 3 { .Nothing } else { match w { .Nothing => .Done, .Error => .Refused(.Restart, "org.freedesktop.DBus.Error.AccessDenied"), _ => .Senseless(.Restart) } }
+                if out != expected { n.good = false }
+                if s.sent[t] && t < 3 { n.truth[t] = w == .Yes || w == .Challenge }
+                n.sent[t] = false
+            }
+        }
+        .Some(n)
+    }
+    fn check(_m: Bus, s: Call, mut broken: Vec<verify.FailureId>) {
+        if !s.good || s.m.would != s.truth || s.m.waits != s.sent { broken.push(verify.FailureId.invariant("a button does what logind last said, and nothing is asked twice", .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Event> for Bus {
+    fn action_name(_m: Bus, a: Event) -> str { "${a}" }
+}
+
+test "logind in every order: what it said last counts, and only what it was asked" {
+    let found = verify.spec<Bus, Call, Event>(Bus {}).try_explore(name: "logind")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() == 48
+}
+
+test "each refusal has its words" {
+    assert refusal_of("org.freedesktop.login1.BlockedByInhibitorLock") == .Blocked && refusal_of("org.freedesktop.login1.OperationInhibited") == .Blocked
+    assert refusal_of("org.freedesktop.DBus.Error.InteractiveAuthorizationRequired") == .Forbidden && refusal_of("org.freedesktop.DBus.Error.AccessDenied") == .Forbidden && refusal_of("x.AuthFailed") == .Forbidden
+    assert refusal_of("") == .Failed && refusal_of("AccessDenied.x") == .Failed && refusal_of("org.freedesktop.DBus.Error.NoReply") == .Failed
+    assert Power.Suspend.refused(.Blocked) == "Can't suspend right now. Another session is blocking it."
+    assert Power.Restart.refused(.Forbidden) == "Can't restart from the login screen on this system."
+    assert Power.ShutDown.refused(.Hung) == "Can't shut down: its command did not finish."
+    assert Power.Suspend.deed() == "Suspend" && Power.Restart.deed() == "Reboot" && Power.ShutDown.deed() == "PowerOff"
+}

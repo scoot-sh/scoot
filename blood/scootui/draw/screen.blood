@@ -7,6 +7,8 @@ pub struct Kit {
     pub look: scootui.draw.look.Look
     pub text: scootui.draw.text.Text
     pub avatar: scootui.draw.avatar.Avatar
+    /// How much the line under the field says at the most.
+    pub says: scootui.draw.bound.Bound = scootui.draw.bound.MESSAGE
 }
 
 pub fn Kit.new(look: scootui.draw.look.Look, move text: scootui.draw.text.Text, login: str, full_name: str) -> Kit {
@@ -51,6 +53,11 @@ priv struct Pieces {
     called: Vec<u8>
     caps: bool
     share: scootui.draw.shape.Share
+    scale: f32
+    /// Whether the card was somebody's, and what else its words were.
+    known: bool = true
+    label: str = ""
+    hint: str = ""
 }
 
 /// Which parts of the card look different.
@@ -64,14 +71,17 @@ priv struct Changes {
 priv const ALL: Changes = Changes { person: true, field: true, row: true }
 
 priv fn Pieces.new(place: scootui.draw.place.Place, kit: Kit, dark: bool, scale: f32) -> Pieces {
+    let message = scootui.draw.message.Message.new(scootui.draw.shape.Shape.new(scale, place.card.compact, false))
+    message.bound = kit.says
     Pieces {
         disc: scootui.draw.avatar.Disc.new(kit.avatar, kit.look, dark, place.card.avatar.w, scale),
         field: scootui.draw.field.Field.new(kit.look, dark, scale, place.card.compact),
-        message: scootui.draw.message.Message.new(scootui.draw.shape.Shape.new(scale, place.card.compact, false)),
+        message: move message,
         name: Vec.with_capacity_u8(256),
         called: Vec.with_capacity_u8(256),
         caps: false,
         share: .Nothing,
+        scale,
     }
 }
 
@@ -85,7 +95,12 @@ pub struct Painted {
 
 /// Lays an output out, `width` by `height` device pixels, both at least 1.
 pub fn Screen.fit(width: i64, height: i64, scale: i64, mut kit: Kit, picture: Option<scootui.draw.picture.Picture>) -> Screen {
-    let place = scootui.draw.place.Place.new(width, height, scale, kit.look.side)
+    Screen.on(scootui.draw.place.Place.new(width, height, scale, kit.look.side), scale, scale.to_f32(), mut kit, picture)
+}
+
+/// The screen for a `place` drawn at scale `drawn` on a surface of scale `scale`.
+pub fn Screen.on(move place: scootui.draw.place.Place, scale: i64, drawn: f32, mut kit: Kit, picture: Option<scootui.draw.picture.Picture>) -> Screen {
+    let (width, height) = (place.width, place.height)
     if kit.text.is_open() { place.fit_clock(kit.text.measure(std.bytes.of_str("00:00"), scootui.draw.words.time_run(place.time.em, scootui.draw.geom.Light.new().is_dark(kit.look.background)))) }
     let (bake, inks) = scootui.draw.bake.Bake.new(place, kit.look, picture)
     let bands: Vec<Band> = []
@@ -98,13 +113,20 @@ pub fn Screen.fit(width: i64, height: i64, scale: i64, mut kit: Kit, picture: Op
         bands.push(Band.new(place, clock, Owes { clock: true, card: false }, bake, picture))
         bands.push(Band.new(place, card, Owes { clock: false, card: true }, bake, picture))
     }
-    Screen { bands, inks, place, bake, card: Pieces.new(place, kit, inks.dark, scale.to_f32()) }
+    Screen { bands, inks, place, bake, card: Pieces.new(place, kit, inks.dark, drawn) }
 }
 
 priv fn Band.new(place: scootui.draw.place.Place, rect: scootui.draw.geom.Rect, holds: Owes, bake: scootui.draw.bake.Bake, picture: Option<scootui.draw.picture.Picture>) -> Band {
     let ground: Vec<u8> = []
     bake.fill(picture, rect, mut ground)
     Band { rect, holds, layer: scootui.draw.layer.Layer { pixels: ground.clone(), width: rect.w, height: rect.h }, ground, place: place.within(rect), carded: false }
+}
+
+/// The kit's avatar is another one now.
+pub fn Screen.meet(mut s: Screen, kit: Kit) {
+    s.card.disc = scootui.draw.avatar.Disc.new(kit.avatar, kit.look, s.inks.dark, s.place.card.avatar.w, s.card.scale)
+    s.card.name.clear()
+    s.card.name.push_byte(0)
 }
 
 /// Rows `from..to` of the frame under the bands, XRGB, into `out`.
@@ -142,7 +164,7 @@ priv fn Band.paint(mut b: Band, mut pieces: Pieces, inks: scootui.draw.bake.Inks
         if card is .Some(c) {
             let (changes, next) = pieces.observe(mut kit, c, now)
             wake = next
-            if together || !b.carded || !kit.text.is_open() {
+            if together || !b.carded || !kit.text.is_open() || changes == ALL {
                 changes = ALL
                 b.uncover(place.rect, mut damage)
             } else {
@@ -173,7 +195,15 @@ priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card
     let caps = scootui.draw.field.says_caps(card)
     p.called.clear()
     p.called.push_str(card.name)
-    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || caps != p.caps }
+    // Set while something else has its row, it is still to come.
+    let hint = if scootui.draw.field.has_hint(card) { card.hint.clone() } else { "" }
+    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || caps != p.caps || p.hint != hint }
+    if p.hint != hint { p.hint = hint }
+    let label = scootui.draw.field.label(card)
+    // A label is on the rows of both the person and the field.
+    if card.known != p.known || label != p.label || label != "" && (changes.person || changes.field) { changes = ALL }
+    p.known = card.known
+    p.label = label
     p.share = p.message.share(now)
     p.caps = caps
     std.mem.swap(mut p.name, mut p.called)
@@ -186,18 +216,22 @@ priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card
 }
 
 priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: Kit, dark: bool, place: scootui.draw.place.CardPlace, card: scootui.draw.card.Card, changes: Changes, now: u64) {
+    let place = if card.known { place } else { place.without_avatar() }
+    if p.label != "" { place = place.with_label(p.scale) }
     let (x, y) = (place.field.x, place.field.y)
     if !kit.text.is_open() {
-        p.disc.bare(mut on, kit.look, place.avatar, place.px)
+        if card.known { p.disc.bare(mut on, kit.look, place.avatar, place.px) }
         return p.field.bare(mut on, kit.look, card, x, y)
     }
     if changes.person {
-        p.disc.paint(mut on, mut kit.text, kit.look, dark, kit.avatar, place.avatar)
+        if !place.avatar.is_empty() { p.disc.paint(mut on, mut kit.text, kit.look, dark, kit.avatar, place.avatar) }
         scootui.draw.words.paint(mut on, mut kit.text, place.name, p.name, 500, 0.0, kit.look.foreground)
     }
     if changes.field { p.field.paint(mut on, mut kit.text, kit.look, dark, card, x, y, now) }
+    if p.label != "" && changes.field { p.field.paint_label(mut on, mut kit.text, kit.look, p.label, x, y) }
     if changes.row {
         p.field.caps_line(mut on, mut kit.text, kit.look, card, p.share, x, y)
+        p.field.paint_hint(mut on, mut kit.text, kit.look, card, p.share, x, y)
         let (first, last) = p.field.rows(card, p.share, y)
         p.message.paint(mut on, mut kit.text, kit.look, x, first, last, now)
     }

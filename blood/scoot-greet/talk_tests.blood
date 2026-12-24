@@ -29,7 +29,7 @@ struct Greetd {
 }
 
 @derive(Copy, Eq, Hash)
-priv enum Turn {
+enum Turn {
     /// greetd answers; PAM's next move is of these.
     Passes, Refuses, Breaks, Asks, Tells, Puzzles
     /// A greetd gone wrong, which asks when it is told to cancel.

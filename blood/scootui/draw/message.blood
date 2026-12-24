@@ -42,6 +42,8 @@ pub struct Message {
     em: f32
     /// Whether the last look was one of a change.
     moved: bool
+    /// How much is said at the most.
+    bound: scootui.draw.bound.Bound = scootui.draw.bound.MESSAGE
 }
 
 const IN_MS: u64 = 150
@@ -95,7 +97,7 @@ pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootu
 priv fn Message.take(mut m: Message, words: str) {
     m.given.clear()
     m.given.push_str(words)
-    scootui.draw.bound.into(m.given, scootui.draw.bound.MESSAGE, mut m.next)
+    scootui.draw.bound.into(m.given, m.bound, mut m.next)
 }
 
 fn count_down(left_ms: u64, mut out: Vec<u8>) {

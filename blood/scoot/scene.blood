@@ -86,8 +86,9 @@ pub fn World.compose(w: World, o: u64, mut out: Vec<Piece>, mut art: scoot.art.A
     for r in w.stack {
         if r.output != id { continue }
         let (r, wear) = (r, Wear {})
-        if !w.motion.is_still() && !r.on_layer && !(r.kind is .Pane) {
+        if !w.motion.is_settled() && !r.on_layer && !(r.kind is .Pane) {
             let off = w.motion.off(r.shell, id)
+            if !r.stays { off.0 += w.motion.pulled(id) }
             r.x += off.0
             r.y += off.1
             r.around = r.around.moved(off.0, off.1)

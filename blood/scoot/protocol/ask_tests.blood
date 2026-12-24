@@ -517,6 +517,47 @@ pub fn zwp_confined_pointer_v1_set_region(mut out: scoot.wire.Out, of: u32, regi
     out.end()
 }
 
+pub fn zwp_pointer_gestures_v1_get_swipe_gesture(mut out: scoot.wire.Out, of: u32, id: u32, pointer: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.uint(pointer)
+    out.end()
+}
+
+pub fn zwp_pointer_gestures_v1_get_pinch_gesture(mut out: scoot.wire.Out, of: u32, id: u32, pointer: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(pointer)
+    out.end()
+}
+
+pub fn zwp_pointer_gestures_v1_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zwp_pointer_gestures_v1_get_hold_gesture(mut out: scoot.wire.Out, of: u32, id: u32, pointer: u32) {
+    out.begin(of, 3)
+    out.uint(id)
+    out.uint(pointer)
+    out.end()
+}
+
+pub fn zwp_pointer_gesture_swipe_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_pointer_gesture_pinch_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_pointer_gesture_hold_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
 pub fn wp_presentation_destroy(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
     out.end()
@@ -2244,6 +2285,25 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.WlRegion, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwpPointerGesturesV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlPointer, .Nothing, .Nothing], makes: .ZwpPointerGestureSwipeV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlPointer, .Nothing, .Nothing], makes: .ZwpPointerGesturePinchV1 })
+            2 => .Some(Shape { since: 2, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 3, destroys: false, args: "no", kinds: [.WlPointer, .Nothing, .Nothing], makes: .ZwpPointerGestureHoldV1 })
+            _ => .None
+        }
+        .ZwpPointerGestureSwipeV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPointerGesturePinchV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPointerGestureHoldV1 => match opcode {
+            0 => .Some(Shape { since: 3, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .WpPresentation => match opcode {
             0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: false, args: "on", kinds: [.WlSurface, .Nothing, .Nothing], makes: .WpPresentationFeedback })
@@ -2862,6 +2922,23 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwpPointerGestureSwipeV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uuou", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uui", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPointerGesturePinchV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uuou", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uffff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uui", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPointerGestureHoldV1 => match opcode {
+            0 => .Some(Shape { since: 3, destroys: false, args: "uuou", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 3, destroys: false, args: "uui", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .WpPresentation => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
@@ -3258,6 +3335,10 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .ZwpPointerConstraintsV1 => { let _ = scoot.zwp_pointer_constraints_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwpLockedPointerV1 => { let _ = scoot.zwp_locked_pointer_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwpConfinedPointerV1 => { let _ = scoot.zwp_confined_pointer_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPointerGesturesV1 => { let _ = scoot.zwp_pointer_gestures_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPointerGestureSwipeV1 => { let _ = scoot.zwp_pointer_gesture_swipe_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPointerGesturePinchV1 => { let _ = scoot.zwp_pointer_gesture_pinch_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPointerGestureHoldV1 => { let _ = scoot.zwp_pointer_gesture_hold_v1.read(opcode, version, body, table, fds, mut n)? }
             .WpPresentation => { let _ = scoot.wp_presentation.read(opcode, version, body, table, fds, mut n)? }
             .ZwpPrimarySelectionDeviceManagerV1 => { let _ = scoot.zwp_primary_selection_device_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwpPrimarySelectionDeviceV1 => { let _ = scoot.zwp_primary_selection_device_v1.read(opcode, version, body, table, fds, mut n)? }

@@ -1,9 +1,9 @@
 # Where the compositor's pictures go
 
 `blood/scoot` can be headless, a window in another compositor (`--nested`), or on a
-real screen (`--tty`). **`--tty` has never been run.** It compiles, its rules are
-modeled, its structures match the C headers. Do not start it on a machine whose
-session you need; what to try is at the end.
+real screen (`--tty`). **`--tty` has never met real hardware.** It runs from start to
+end on a pretended card, seat and input devices (`SEAT.md`). What a person must
+still try is at the end; do not start it on a machine whose session you need.
 
     /tmp/scoot --nested -- foot
     /tmp/scoot --headless --renderer gpu        # see GPU.md
@@ -14,13 +14,13 @@ session you need; what to try is at the end.
 | `swap`, `pace` | which buffer the display may be given, and when | none |
 | `paint`, `glass`, `renderer` | the CPU, the GPU, who of the two | memory, GL |
 | `host`, `nested` | the window's size; the window | a socket |
-| `monitor` | flips, a seat taken and given back, plugs, sizes, terminals | none |
-| `drm`, `seatd`, `tty` | the kernel, libseat and libinput; all of it together | devices |
+| `monitor`, `connectors` | flips, a seat taken and given back, sizes, terminals; plugs and controllers | none |
+| `drm`, `seatd`, `devices` | the kernel; libseat and libinput | devices |
+| `head`, `tty`, `stage` | one screen; all of them with the seat; the server's side | devices |
+| `gesture`, `touchpad`, `tablet` | swipes; tablets and pens | none |
 | `screen` | the server's side of a window or a screen | all of these |
 | `input`, `wheel`, `hand` | what hands did; scrolling; the pointer in the picture | none |
 | `args` | the command line | none |
-
-2,470 lines with `scoot-gl`, and about 850 of tests.
 
 ## What is proven, and how
 
@@ -32,13 +32,13 @@ session you need; what to try is at the end.
 - **The GPU**: `GPU.md`.
 - **Every order of events**, by `pkg/verify`: what a host says about size (76
   states), and a screen that shows, refuses, answers late or never, is taken away
-  and comes back, with up to 3 frames (812 states). It is never asked for anything
+  and comes back, with up to 3 frames (779 states). It is never asked for anything
   while it is someone else's, never given a buffer it reads, never takes one answer
   for another, and a frame that is owed always gets there. **The pretended kernel is
   what I believe the real one does.**
 - **`drm` and `seatd`**: `bench/kms-layout.sh` compiles every request number, field
   offset and most function shapes against the headers of libdrm, libinput and
-  libseat. Nothing was opened, so whether the calls work together is not known.
+  libseat. That the calls work together is shown in `SEAT.md`.
 - **The pointer on a screen**: 12 random runs; every buffer equals the whole frame
   with the pointer on it, and the frame itself never has it.
 - **The command line**: 11 mistakes, the same words and exit code as Rust.
@@ -89,13 +89,8 @@ build, and a software GPU is a loss for both.
 
 ## Still shaped like Rust, or missing
 
-- One screen. `World` has several outputs by now; what `--tty` needs for them is in
-  `SESSION.md`. Clients are told that the output is called "headless"
-  even on a real one, and `scoot msg outputs` says so too.
 - `--nested`: no touchpad gestures, no dma-bufs to the host.
-- `--tty`: legacy KMS only, no hardware pointer, no touch, tablet, gestures or
-  libinput settings (tap to click, natural scrolling), no screen power: an output that
-  is off keeps its last picture.
+- `--tty`: see `SEAT.md`.
 - Options Rust has and this one refuses: `--private-look`, `--print-default-config`.
 - A host that stops reading could stall a nested scoot; two buffers bound what waits
   to a few hundred bytes, so it was not seen.
@@ -113,25 +108,33 @@ By reading, neither seen live, neither fixed:
 
 ## What somebody must try on real hardware
 
-On a machine nobody needs just then, with `ssh` open to it. Log in on a free text
-terminal (Ctrl+Alt+F3) and keep the log: `scoot --tty -- foot 2> /tmp/scoot.log`.
-If the screen stays black, Ctrl+Alt+F1 should leave; else `kill` it over `ssh`.
+The pretended machine has shown the logic. Left is what only a real driver, a real
+screen and real hands can tell. Take a machine that nobody needs just then.
 
-1. It starts: foot is there, the log says `scoot: on DP-1, 2560 by 1440`, colors are
-   right (red is red), edges are straight.
-2. Typing, the pointer up to all four edges, buttons, a wheel, two fingers.
-3. Ctrl+Alt+F1 and back, ten times, also while a key is held and while foot
-   scrolls: whole picture, no stuck key, no "the screen refuses frames" in the log.
-4. Unplug and plug in the same screen, then another one; start with none.
-5. Suspend and resume.
-6. `--mode` with a size it has and one it has not; `--gpu` with each card.
-7. Close it, then `kill -9` it: the text console must come back both times.
-8. A driver without a primary GPU mark (`boot_vga`), such as Apple's or a Raspberry
-   Pi's, and a virtual one (virtio).
-9. Leave it for an hour with a moving window: memory and descriptors
-   (`ls /proc/PID/fd | wc -l`) must not grow.
+**Before**: `ssh` into it from another one and keep that open. Go to a free text
+terminal (Ctrl+Alt+F3) and log in. Start every step with
 
-An earlier step without any screen: small stand-ins for `libseat`, `libinput` and
-`ioctl`, preloaded in a sandbox without `/dev/dri` and `/run`. That would run the real
-calls against pretended devices. It was not done, because `--tty` was not to be run
-here at all.
+    bench/seat-try.sh /path/to/scoot 120 -- foot
+
+It ends scoot by itself after 120 seconds, whatever the screen shows, and packs the
+logs, the kernel's words about the screens and the growth of the process into one
+file to send. No key that was pressed is in it.
+
+**The way back**, in this order: wait for the end; Ctrl+Alt+F1; over `ssh`,
+`pkill -x scoot`; if the text console stays dark after that, `sudo chvt 1; sudo chvt 3`.
+
+| | Do | It is right when | If not |
+| --- | --- | --- | --- |
+| 1 | Start, touch nothing, wait for the end | foot is there, red is red, edges are straight, then the console is back | the way back; send the file, and stop here |
+| 2 | Type, point at all four edges, scroll with a wheel and two fingers, swipe with three | as on any desktop; caps lock lights up | wait for the end |
+| 3 | Ctrl+Alt+F1 and back, ten times, some with a key held | the whole picture each time, no stuck key | stay on terminal 1 and wait |
+| 4 | Pull the cable of the only screen, wait, put it in; then another screen | the picture comes back within two seconds | wait; the console comes to whatever is plugged |
+| 5 | `scoot msg output-power all off` over `ssh`, then `on` | the lamp of the screen goes to sleep and wakes | the `on` again, then wait |
+| 6 | `systemctl suspend`, wake it | the picture within two seconds, typing goes on | the way back |
+| 7 | `kill -9` it over `ssh` | the text console is back | `sudo chvt 1` |
+| 8 | 3600 seconds with a moving window | `grows` in the file does not grow | nothing is lost |
+
+Worth most, in this order: Intel or AMD with two screens of different refresh, then
+`simpledrm` or virtio, then a machine without a first card (`boot_vga`), such as a
+Raspberry Pi or an Apple one, then NVIDIA. Legacy mode setting, which this uses, is what
+drivers test least today; step 1 on each tells most of it.

@@ -23,7 +23,7 @@ const X_FIRST: u32 = 0x400000
 /// Process 30 is 20's child, that is 10's, and 10 is ours.
 layer Family: Kin { fn parent(pid: i32) -> i32 { match pid { 30 => 20, 20 => 10, 10 => 5, _ => 1 } } }
 
-fn both(scale: i64) -> Both {
+fn two_servers(scale: i64) -> Both {
     let w = World.new(400, 300)
     w.keymap = 7
     w.set_scale(1, scale)
@@ -245,7 +245,7 @@ fn Both.has_focus(b: Both, i: u64) -> bool { b.w.layout.focused_window() == .Som
 
 test "an X window and its surface find each other whichever comes first" {
     for order in 0..5 {
-        let b = both(120)
+        let b = two_servers(120)
         assert b.run() == ""
         let i = b.make(false)
         if order == 0 { b.show(i); assert b.run() == ""; b.pair(i); b.say_serial(i) }
@@ -261,7 +261,7 @@ test "an X window and its surface find each other whichever comes first" {
 }
 
 test "a surface that goes and comes again shows its window again" {
-    let b = both(120)
+    let b = two_servers(120)
     let i = b.open(false)
     assert b.run() == ""
     b.drop_surface(i)
@@ -274,7 +274,7 @@ test "a surface that goes and comes again shows its window again" {
 
 test "in any order windows come, draw, hide and go, and everyone knows the same" {
     verify.property(seed: 11, trials: 400) { mut t =>
-        let b = both([120i64, 180, 240][t.pick(3)])
+        let b = two_servers([120i64, 180, 240][t.pick(3)])
         let good = true
         for step in 0..60 {
             let n = b.seen.len()
@@ -327,7 +327,7 @@ fn Both.moved_to(mut b: Both, i: u64, to: i32) {
 }
 
 test "names, sizes and owners reach the window list" {
-    let b = both(240)
+    let b = two_servers(240)
     let main = b.make(false)
     b.name(main, "_NET_WM_NAME", "häuser")
     b.t.put(b.seen[main].x, 67, 31, 8, copied(b"one\0Two\0"))
@@ -354,7 +354,7 @@ test "names, sizes and owners reach the window list" {
 
 test "an X window takes the focus only of nothing, of its own program, or for a token" {
     for way in 0..8 {
-        let b = both(120)
+        let b = two_servers(120)
         let first = b.make(false)
         b.is_process(first, 100)
         b.show(first)
@@ -380,7 +380,7 @@ test "an X window takes the focus only of nothing, of its own program, or for a 
 }
 
 test "a stranger's wish to come to the front is not heard, and nobody's is under the lock" {
-    let b = both(120)
+    let b = two_servers(120)
     let (one, two) = (b.make(false), b.make(false))
     b.is_process(one, 100)
     b.is_process(two, 101)
@@ -405,7 +405,7 @@ test "a stranger's wish to come to the front is not heard, and nobody's is under
 }
 
 test "a window that was refused does not come forward once another had the focus" {
-    let b = both(120)
+    let b = two_servers(120)
     let (one, two) = (b.make(false), b.make(false))
     for i in [one, two] { b.is_process(i, 100); b.show(i) }
     assert b.run() == "" && b.has_focus(two)
@@ -423,7 +423,7 @@ test "a window that was refused does not come forward once another had the focus
 }
 
 test "nothing of X is seen, clicked or typed to under the lock, new or old" {
-    let b = both(120)
+    let b = two_servers(120)
     let (window, menu) = (b.open(false), b.open(true))
     b.w.point(1, 40.0, 30.0)
     assert b.run() == "" && b.drawn() == 2 && b.t.focus == b.seen[window].x && b.w.seat.pointer.client == b.g.c
@@ -447,7 +447,7 @@ test "nothing of X is seen, clicked or typed to under the lock, new or old" {
 }
 
 test "a floating X window may resize itself, a tiled one is told what it has" {
-    let b = both(180)
+    let b = two_servers(180)
     let i = b.open(false)
     assert b.run() == ""
     let before = b.place(b.seen[i].x)
@@ -474,7 +474,7 @@ test "a floating X window may resize itself, a tiled one is told what it has" {
 }
 
 test "a scale that changes keeps every X window as large as it was" {
-    let b = both(120)
+    let b = two_servers(120)
     let (i, menu) = (b.open(false), b.open(true))
     assert b.run() == ""
     let _ = b.w.act(.ToggleFloating)
@@ -498,7 +498,7 @@ test "a scale that changes keeps every X window as large as it was" {
 }
 
 test "a copy goes from X to a Wayland client, and back" {
-    let b = both(120)
+    let b = two_servers(120)
     let i = b.open(false)
     assert b.run() == ""
     let clipboard = b.t.atom("CLIPBOARD")
@@ -544,7 +544,7 @@ fn Both.takes_drags(mut b: Both, i: u64) { let (a, v) = (b.t.atom("XdndAware"), 
 /// An X window to the left, and a Wayland window to the right that has had
 /// the pointer: its client, surface and data device.
 fn meeting() -> (Both, u64, Guest, u32, u32) {
-    let b = both(120)
+    let b = two_servers(120)
     let i = b.open(false)
     b.takes_drags(i)
     assert b.run() == ""
@@ -667,7 +667,7 @@ test "what an X client drags is offered to a Wayland window, and only with the b
 }
 
 test "a window is moved by its own frame only for its own press" {
-    let b = both(120)
+    let b = two_servers(120)
     let i = b.open(false)
     assert b.run() == ""
     let _ = b.w.act(.ToggleFloating)
@@ -701,7 +701,7 @@ priv fn sweep(mut b: Both) {
 }
 
 test "a pointer over an X window, and a turn with nothing new, need no memory" {
-    let b = both(120)
+    let b = two_servers(120)
     let _ = b.open(false)
     assert b.run() == ""
     for i in 0u32..50 { b.w.point(i, i.to_f64(), 30.0); b.w.settle(); b.w.clients[b.g.c].out.bytes.clear() }

@@ -44,6 +44,10 @@ pub enum Kind {
     ZwpPointerConstraintsV1
     ZwpLockedPointerV1
     ZwpConfinedPointerV1
+    ZwpPointerGesturesV1
+    ZwpPointerGestureSwipeV1
+    ZwpPointerGesturePinchV1
+    ZwpPointerGestureHoldV1
     WpPresentation
     WpPresentationFeedback
     ZwpPrimarySelectionDeviceManagerV1

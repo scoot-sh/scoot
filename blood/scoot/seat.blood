@@ -216,6 +216,7 @@ fn leave_pointer(mut w: World) {
     w.free_pointer(old)
     let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
     let serial = w.next_serial()
+    w.break_gestures(c, serial)
     for i in 0..w.clients[c].pointers.len() {
         let to = w.to(c, w.clients[c].pointers[i])
         scoot.wl_pointer.send_leave(mut w.clients[c].out, to, serial, surface)
@@ -359,7 +360,7 @@ priv fn turn(mut w: World, c: u32, to: scoot.wire.To, time: u32, axis: u32, by: 
 /// Only who has the pointer says how it looks, and knows that it has: this
 /// came after the pointer did, or a button it was pressed with is still down.
 fn World.may_dress(w: World, c: u32, serial: u32) -> bool {
-    w.seat.pointer.client == c && (serial == w.seat.entered || w.seat.buttons.len() > 0 && w.seat.press_client == c)
+    w.seat.pointer.client == c && (serial == w.seat.entered || w.seat.buttons.len() > 0 && w.seat.press_client == c) || w.pen_dresses(c, serial)
 }
 
 /// By cursor-shape's number. One it does not have is passed over, as the Rust

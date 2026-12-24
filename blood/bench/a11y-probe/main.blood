@@ -1,7 +1,8 @@
 /// `screen` is an app: it reads what it shows and which keys it gets from its
 /// input, a line each. `story` is the registry and a reader, and writes those
 /// lines: random screens, keys and calls, the same for the same seed; it prints
-/// all that the app says.
+/// all that the app says. `listen` is a reader that listens to a real app, and
+/// `walk` reads out all its table has.
 namespace a11y_probe
 
 const NODES: u16 = 12
@@ -11,6 +12,8 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     provide { dbus.sys.Sys } {
         if a.len() == 1 && a[0] == "screen" { return screen() }
         if a.len() == 4 && a[0] == "story" { return story(a[1], std.num.parse_u64(a[2]) ?? 1, std.num.parse_u64(a[3]) ?? 100) }
+        if a.len() == 1 && a[0] == "listen" { return listen() }
+        if a.len() == 3 && a[0] == "walk" { return walk(a[1], std.num.parse_u64(a[2]) ?? 0) }
         if a.len() == 3 && a[0] == "type" { return typed(a[1], std.num.parse_u64(a[2]) ?? 100) }
     }
     2
@@ -66,12 +69,12 @@ priv fn screen() -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
     0
 }
 
-struct Registry { l: dbus.Link, app: Vec<u8>, to: i32, dice: u64, keys: u64, enough: u64, named: u64 }
+struct Registry { l: dbus.Link, app: Vec<u8>, to: i32, dice: u64, keys: u64, enough: u64, named: u64, reads: bool = false }
 
-priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${line}\n") ?? () }
+fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${line}\n") ?? () }
 
 /// Answers and prints what comes until the bus is quiet.
-priv fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
     let end = dbus.sys.now_ms() + ms
     while dbus.sys.now_ms() < end && r.keys < r.enough {
         let _ = r.l.finish()
@@ -88,7 +91,7 @@ priv fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host
             if e.what == .Reply && e.token == 1 { r.named += 1 }
             if (e.what == .Reply || e.what == .Failed) && e.token < 100 || r.l.conn.is(e.m.interface, dbus.BUS) { continue }
             let what = match e.what { .Reply => "answer ${e.token}", .Failed => "refusal ${e.token}", .Signal => "signal", .Call => "call", _ => "other" }
-            let text = [std.text.from_utf8_lossy(r.l.conn.text(e.m.path)), std.text.from_utf8_lossy(r.l.conn.text(e.m.interface)), std.text.from_utf8_lossy(r.l.conn.text(e.m.member)), std.text.from_utf8_lossy(r.l.conn.text(e.m.error)), std.text.from_utf8_lossy(r.l.conn.text(e.m.signature)), std.enc.hex_str(r.l.conn.text(e.m.body))]
+            let text = [std.text.from_utf8_lossy(r.l.conn.text(e.m.path)), std.text.from_utf8_lossy(r.l.conn.text(e.m.interface)), std.text.from_utf8_lossy(r.l.conn.text(e.m.member)), std.text.from_utf8_lossy(r.l.conn.text(e.m.error)), std.text.from_utf8_lossy(r.l.conn.text(e.m.signature)), if r.reads { readable(r.l.conn.text(e.m.body)) } else { std.enc.hex_str(r.l.conn.text(e.m.body)) }]
             if loud { say("${what} ${e.m.flags & 1} ${text[0]} ${text[1]} ${text[2]}${text[3]} ${text[4]} ${text[5]}") }
             if e.what != .Call { continue }
             if r.l.conn.is(e.m.member, "GetAddress") {
@@ -119,14 +122,14 @@ priv fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host
     }
 }
 
-priv fn Registry.listener(mut r: Registry, event: str, comes: bool) {
+fn Registry.listener(mut r: Registry, event: str, comes: bool) {
     r.l.conn.signal("", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry", if comes { "EventListenerRegistered" } else { "EventListenerDeregistered" }, "ss")
     r.l.conn.out.text(":1.0")
     r.l.conn.out.text(event)
     let _ = r.l.conn.end()
 }
 
-priv fn Registry.new(seed: u64) -> Registry needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+fn Registry.new(seed: u64) -> Registry needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
     Registry { l: dbus.Link.open(dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", ""), 1_048_576), app: [], to: -1, dice: seed, keys: 0, enough: ~0u64, named: 0 }
 }
 

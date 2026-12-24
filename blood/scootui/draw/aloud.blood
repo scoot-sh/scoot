@@ -1,0 +1,29 @@
+/// The row under the field, as a screen reader is to be told of it.
+namespace scootui.draw.aloud
+
+@derive(Copy, Eq, Show)
+pub struct Tone {
+    /// It belongs to the field, and is not said by itself.
+    pub hint: bool = false
+    /// Said over whatever is being said.
+    pub urgent: bool = false
+    /// It counts down: only its start is news.
+    pub counts: bool = false
+}
+
+/// Puts the words of `row` in `out`, as many as are drawn.
+pub fn row(row: scootui.draw.card.Row, bound: scootui.draw.bound.Bound, mut out: Vec<u8>) -> Tone {
+    out.clear()
+    match row {
+        .Empty => Tone {}
+        .Line { kind, text } => {
+            scootui.draw.bound.into(std.bytes.of_str(text), bound, mut out)
+            Tone { hint: kind == .Hint, urgent: kind == .Error || kind == .Warning }
+        }
+        .Lockout { left_ms, pam } => {
+            if pam is .Some(words) { scootui.draw.bound.into(std.bytes.of_str(words), bound, mut out) }
+            if out.len() == 0 { scootui.draw.message.count_down(std.num.min(left_ms, scootui.draw.message.LONGEST), mut out) }
+            Tone { urgent: true, counts: true }
+        }
+    }
+}

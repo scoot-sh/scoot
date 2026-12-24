@@ -18,6 +18,15 @@ fn Server.scale_of(s: Server, name: str) -> i64 {
 
 priv fn wish_of(x: scoot.options.Output) -> Option<scoot.world.Tip> { if x.position is .Some(p) { .Some(scoot.world.Tip { x: p.0, y: p.1 }) } else { .None } }
 
+fn Server.wish_for(s: Server, name: str) -> Option<scoot.world.Tip> { wish_of(entry(s.options, name)) }
+
+/// The sizes the config wants, by the names of the outputs.
+pub fn modes_of(o: scoot.options.Options) -> Vec<(str, (u32, u32))> {
+    let all: Vec<(str, (u32, u32))> = []
+    for x in o.outputs { if x.mode is .Some((width, height)) { all.push((x.name.clone(), (width.to_u32(), height.to_u32()))) } }
+    all
+}
+
 /// Plugs in an output that nobody can see.
 fn Server.plug(mut s: Server, name: str) {
     let x = entry(s.options, name)
@@ -27,7 +36,7 @@ fn Server.plug(mut s: Server, name: str) {
 
 /// Takes the outputs' part of a config, in the order the Rust compositor
 /// tells of it.
-fn Server.take_outputs(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) {
+fn Server.take_outputs(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) needs { Machine, std.Unsafe } {
     let names: Vec<str> = []
     for x in was.outputs { names.push(x.name.clone()) }
     for x in o.outputs { if !names.contains(x.name) { names.push(x.name.clone()) } }
@@ -56,8 +65,8 @@ fn Server.take_outputs(mut s: Server, was: scoot.options.Options, mut o: scoot.o
     dropped.sort()
     for x in dropped { r.applied.push("outputs.${x}.scale") }
     s.asked_scales.clear()
+    if s.tty is .Some(_) { s.take_modes(o, modes, mut r); modes.clear() }
     for x in modes {
-        if s.tty is .Some(_) { r.refused.push("outputs.${x}.mode (this scoot takes a screen's size from --mode only)"); continue }
         r.applied.push("outputs.${x}.mode")
         let .Some(i) = s.world.output_named(x) else { continue }
         let (width, height) = entry(o, x).mode ?? s.size
