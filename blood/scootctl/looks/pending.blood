@@ -17,12 +17,9 @@ pub const UNREVERTED: str = "look-preview-failed.json"
 pub const MOST_WHY: u64 = 400
 
 pub fn Pending.json(p: Pending, id: str) -> str {
-    let o = Object {}
-    o.maybe("revert-to", p.back_to)
-    if p.wallpaper is .Some(w) { o.text("revert-wallpaper", w) }
-    o.raw("from-generation", "${p.since}")
-    o.text("id", id)
-    o.json()
+    let name = if p.back_to is .Some(n) { scoot_look.json_text(n) } else { "null" }
+    let paper = if p.wallpaper is .Some(w) { ",\"revert-wallpaper\":${scoot_look.json_text(w)}" } else { "" }
+    "{\"revert-to\":${name}${paper},\"from-generation\":${p.since},\"id\":${scoot_look.json_text(id)}}"
 }
 
 priv fn a_name(v: std.json.Value, key: str) -> Option<str> fails { scoot_look.Bad } {

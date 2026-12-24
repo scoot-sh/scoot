@@ -99,7 +99,10 @@ pub fn contained(folder: str, rel: str) -> str needs { std.sys.Fs } fails { scoo
 }
 
 pub fn whole_path(path: str) -> str needs { std.sys.Fs } fails { scootctl.Failed } {
-    try { std.path.resolve(path)? } catch { std.sys.IoError { kind, .. } => fail no("cannot resolve ${path}: ${kind.message()}") }
+    try {
+        let _ = std.sys.Fs.stat(path)?
+        std.sys.Fs.resolve(path)?
+    } catch { std.sys.IoError { kind, .. } => fail no("cannot resolve ${path}: ${kind.message()}") }
 }
 
 /// Finds what the look needs of this machine. Whatever is in `errors`
@@ -364,9 +367,9 @@ pub fn wear_paper(mut t: scoot_look.Sheet, from: scoot_look.Sheet) {
 }
 
 /// The ready-made themes and the person's own targets.
-pub fn Draft.gather(mut d: Draft, targets: Vec<Target>, mut notes: Vec<str>) needs { std.sys.Fs } fails { scootctl.Failed } {
+pub fn Draft.gather(mut d: Draft, targets: Vec<Target>, verb: str, mut notes: Vec<str>) needs { std.sys.Fs } fails { scootctl.Failed } {
     d.take_ready(mut notes)?
-    d.targets = filled(targets, d.look)?
+    d.targets = try { filled(targets, d.look)? } catch { scootctl.Failed { why } => fail no("cannot ${verb} ${d.name}: ${why}") }
 }
 
 pub fn Draft.take_ready(mut d: Draft, mut notes: Vec<str>) needs { std.sys.Fs } fails { scootctl.Failed } {

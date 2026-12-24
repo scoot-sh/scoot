@@ -1,0 +1,252 @@
+/// The desktop settings other toolkits read: GNOME's, through dconf, and a few
+/// files of GTK, Qt and fontconfig. What a person set by hand is left alone.
+namespace looks
+
+const SCHEMA: str = "/org/gnome/desktop/interface/"
+
+/// What the setup of the machine keeps for itself.
+@derive(Copy, Eq)
+pub struct Skips { pub cursor: bool = false, pub fonts: bool = false }
+
+/// Whose settings are left alone.
+pub struct Owners {
+    /// Settings by their whole path, and programs whose files Stylix writes.
+    pub claims: Vec<str> = []
+    pub stylix: Vec<str> = []
+    pub skips: Skips = Skips {}
+}
+
+pub fn is_on(r: scoot_look.Record) -> bool { r.toolkit ?? true }
+
+priv fn is_dark(value: str) -> Option<bool> {
+    match value.trim() { "'prefer-dark'" => .Some(true), "'prefer-light'" => .Some(false), "'default'" => .Some(false), _ => .None }
+}
+
+priv fn quoted(value: str) -> str fails { scootctl.Failed } {
+    if value == "" || value.len() > 128 || value.contains("'") || scoot_look.has_control(value) { fail no("toolkit value is not a plain string: `${value}`") }
+    "'${value}'"
+}
+
+/// Each setting and what the look wants it to be.
+pub fn wanted(l: scoot_look.Look) -> Vec<(str, str)> fails { scootctl.Failed } {
+    let out: Vec<(str, str)> = [("color-scheme", if l.dark() { "'prefer-dark'" } else { "'prefer-light'" })]
+    out.push(("gtk-theme", quoted(scoot_look.gtk_theme(l.dark()))?))
+    out.push(("icon-theme", quoted(l.text("icons", "theme"))?))
+    out.push(("cursor-theme", quoted(l.text("cursor", "theme"))?))
+    out.push(("cursor-size", "${l.t.whole("cursor", "size") ?? 24}"))
+    out.push(("font-name", quoted(scoot_look.font_text(l.text("fonts", "sans"), l.real("fonts", "app-size")))?))
+    out
+}
+
+/// What to do with one setting.
+pub enum Move { Write, WriteOver, Adopt, Leave }
+
+/// Its own last word may be written over, and so may one that was never
+/// touched. Anything else is somebody's choice; of light and dark, one that
+/// agrees with the look is taken over until the look changes.
+pub fn decide(r: scoot_look.Record, key: str, want: str, live: Option<str>) -> Move {
+    let .Some(now) = live else { return .Write }
+    let wrote = r.wrote.get(key)
+    if wrote == .Some(now.clone()) { return .Write }
+    if key == "color-scheme" && wrote is .Some(w) {
+        if is_dark(now) is .Some(dark) {
+            if r.adopted.get(key) == .Some(now.clone()) || is_dark(w) == .Some(dark) { return .Write }
+            if is_dark(want) == .Some(dark) { return .Adopt }
+        }
+        return if r.adopted.get(key) == .Some(now.clone()) { .Write } else { .Leave }
+    }
+    if wrote is .None { .WriteOver } else { .Leave }
+}
+
+priv fn dconf(args: Vec<str>) -> str needs { Helpers } fails { scootctl.Failed } {
+    let .Some(tool) = Helpers.on_path("dconf") else { fail no("no `dconf` on PATH") }
+    let (verb, key) = (args[0].clone(), args[1].clone())
+    let ran = try { asked(tool, args)? } catch { scootctl.Failed { why } => fail no(if verb == "read" { "cannot read ${key}: ${why}" } else { why }) }
+    if !ran.ok { fail no("`dconf ${verb} ${key}` failed") }
+    ran.out.trim().clone()
+}
+
+priv fn read_key(path: str) -> Option<str> needs { Helpers } fails { scootctl.Failed } {
+    let now = dconf(["read", path.clone()])?
+    if now == "" { .None } else { .Some(now) }
+}
+
+/// Why nothing may be touched at all.
+priv fn barred(state: str, r: scoot_look.Record, what: str) -> Option<str> needs { std.sys.Env } {
+    if !is_on(r) { return .Some("toolkit writes off (`scoot look toolkit off`): toolkit ${what} left alone") }
+    if is_private(state) { return .Some("private look state (headless or --private-look): toolkit ${what} left alone") }
+    .None
+}
+
+pub fn write_settings(state: str, mut r: scoot_look.Record, l: scoot_look.Look, own: Owners, mut notes: Vec<str>) needs { std.sys.Env, Helpers } {
+    if barred(state, r, "keys") is .Some(why) {
+        notes.push(why)
+        return
+    }
+    if Helpers.on_path("dconf") is .None {
+        notes.push("no `dconf` on PATH: toolkit keys left alone")
+        return
+    }
+    let all = try { wanted(l)? } catch { scootctl.Failed { why } => {
+        notes.push("toolkit keys not written: ${why}")
+        return
+    } }
+    for (key, want) in all {
+        if own.skips.cursor && key.starts_with("cursor-") {
+            notes.push("${key} left alone: the cursor target is off")
+        } else if own.skips.fonts && key == "font-name" {
+            notes.push("${key} left alone: the fonts target is off")
+        } else if own.claims.contains("${SCHEMA}${key}") {
+            notes.push("${key} is owned by the Nix configuration: left alone")
+        } else { write_one(mut r, key, want, mut notes) }
+    }
+}
+
+priv fn write_one(mut r: scoot_look.Record, key: str, want: str, mut notes: Vec<str>) needs { Helpers } {
+    let path = "${SCHEMA}${key}"
+    let live = try { read_key(path)? } catch { scootctl.Failed { why } => {
+        notes.push("${key} unreadable (${why}): left alone")
+        return
+    } }
+    if r.wrote.get(key) is .None && r.before.get(key) is .None { r.before.set(key, .Some(live.clone() ?? "")) }
+    match decide(r, key, want, live) {
+        .Write => {}
+        .WriteOver => notes.push("${key} had no scoot record: adopting it (use `apply --no-toolkit` to opt out)")
+        .Adopt => {
+            r.adopted.set(key, live)
+            return
+        }
+        .Leave => {
+            notes.push("${key} is ${live ?? ""} (set outside `scoot look`): left alone")
+            return
+        }
+    }
+    r.adopted.set(key, .None)
+    if live != .Some(want.clone()) {
+        try { let _ = dconf(["write", path.clone(), want.clone()])? } catch { scootctl.Failed { why } => {
+            notes.push("${key} not written: ${why}")
+            return
+        } }
+    }
+    r.wrote.set(key, .Some(want.clone()))
+    notes.push("${key} set to ${want}")
+}
+
+/// Puts back what stood before the first look, where nobody changed it since.
+pub fn restore_settings(state: str, mut r: scoot_look.Record, claims: Vec<str>, mut notes: Vec<str>) needs { std.sys.Env, Helpers } {
+    if is_private(state) { notes.push("private look state (headless or --private-look): toolkit keys left alone") }
+    else if Helpers.on_path("dconf") is .None { notes.push("no `dconf` on PATH: toolkit keys left alone") }
+    else if r.wrote.empty() { notes.push("no toolkit keys written by `scoot look`: left alone") }
+    else { for key in scoot_look.TOOLKIT_KEYS { if r.wrote.get(key) is .Some(wrote) { restore_one(r, key, wrote, claims, mut notes) } } }
+    r.wrote = scoot_look.Settings {}
+    r.before = scoot_look.Settings {}
+    r.adopted = scoot_look.Settings {}
+}
+
+priv fn restore_one(r: scoot_look.Record, key: str, wrote: str, claims: Vec<str>, mut notes: Vec<str>) needs { Helpers } {
+    let path = "${SCHEMA}${key}"
+    if claims.contains(path) {
+        notes.push("${key} is owned by the Nix configuration: left alone")
+        return
+    }
+    let live = try { read_key(path)? } catch { scootctl.Failed { why } => {
+        notes.push("${key} unreadable (${why}): left alone")
+        return
+    } }
+    let .Some(now) = live else {
+        notes.push("${key} already unset: nothing to restore")
+        return
+    }
+    if now != wrote {
+        notes.push("${key} is ${now} (set outside `scoot look`): left alone")
+        return
+    }
+    let .Some(before) = r.before.get(key) else {
+        notes.push("${key} has no saved original: left alone")
+        return
+    }
+    try { let _ = dconf(if before == "" { ["reset", path] } else { ["write", path, before] })? } catch { scootctl.Failed { why } => notes.push("${key} not restored: ${why}") }
+}
+
+const MARK: str = "Managed by scoot look"
+const FONT_FILE: str = "fontconfig/conf.d/10-scoot-look.conf"
+
+/// The files, below the config folder. They read the look through its link,
+/// so that they need no change when it does.
+pub fn wanted_files(l: scoot_look.Look, link: str, skips: Skips) -> Vec<scoot_look.File> fails { scootctl.Failed } {
+    if link.contains("\"") || link.contains("\\") || scoot_look.has_control(link) { fail no("the state link path is not a plain path: toolkit files left alone") }
+    let mark = "${MARK}. Do not edit: re-rendered on every apply."
+    let out: Vec<scoot_look.File> = []
+    for v in ["3", "4"] { out.push(file("gtk-${v}.0/gtk.css", "/* ${mark} New apps read the active look through the state link. */\n@import url(\"file://${link}/gtk/gtk-${v}.0.css\");\n")) }
+    let ini = ""
+    for line in std.text.lines(l.gtk_settings()) {
+        if (skips.cursor && line.starts_with("gtk-cursor-theme-")) || (skips.fonts && line.starts_with("gtk-font-name")) { continue }
+        ini.push("${line}\n")
+    }
+    for v in ["3", "4"] { out.push(file("gtk-${v}.0/settings.ini", "# ${mark}\n${ini}")) }
+    let qt = try { l.qt_settings("${link}/qt/scoot-look.conf")? } catch { scoot_look.Bad { at, why } => fail no("cannot render qt6ct.conf: ${at}: ${why}") }
+    out.push(file("qt6ct/qt6ct.conf", "# ${mark}\n${qt}"))
+    if !skips.fonts {
+        let xml = l.fontconfig()
+        let at = (scoot_look.find(xml, "?>\n") ?? 0) + 3
+        out.push(file(FONT_FILE, "${xml[0..at]}<!-- ${mark} -->\n${xml[at..]}"))
+    }
+    out
+}
+
+priv fn file(name: str, text: str) -> scoot_look.File { scoot_look.File { name: name.clone(), bytes: std.bytes.of_str(text) } }
+
+/// Whether an earlier look wrote this file.
+priv fn is_ours(bytes: [u8]) -> bool {
+    let n: u64 = 0
+    for line in std.text.lines(std.text.from_utf8_lossy(bytes)) {
+        if n == 5 { break }
+        n += 1
+        if line.contains(MARK) { return true }
+    }
+    false
+}
+
+pub fn write_toolkit_files(state: str, r: scoot_look.Record, l: scoot_look.Look, config: Option<str>, own: Owners, mut notes: Vec<str>) needs { std.sys.Fs, std.sys.Env } {
+    if barred(state, r, "files") is .Some(why) {
+        notes.push(why)
+        return
+    }
+    let .Some(home) = config else {
+        notes.push("no home directory: toolkit files left alone")
+        return
+    }
+    let files = try { wanted_files(l, std.path.join(state, scoot_look.LINK), own.skips)? } catch { scootctl.Failed { why } => {
+        notes.push(why)
+        return
+    } }
+    for f in files { if write_managed(home, f, own.stylix) is .Some(note) { notes.push(note) } }
+    if own.skips.fonts { notes.push("${FONT_FILE} left alone: the fonts target is off") }
+}
+
+priv fn write_managed(home: str, f: scoot_look.File, stylix: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    let path = std.path.join(home, f.name)
+    let word = "wrote"
+    try {
+        let now = std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?)
+        if now == f.bytes { return .None }
+        if !is_ours(now) {
+            let owner = if f.name.starts_with("gtk-") { "gtk" } else if f.name.starts_with("qt6ct/") { "qt" } else { "" }
+            return .Some(if owner != "" && stylix.any({ s => s.trim() == owner }) { "${f.name} is owned by Stylix's ${owner} target: left alone" } else { "${f.name} is managed outside `scoot look`: left alone" })
+        }
+        word = "updated"
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => {}
+        std.sys.IoError { kind, .. } => return .Some("${f.name} unreadable (${scoot_look.unread(path, kind)}): left alone")
+    }
+    let folder = path[0..scoot_look.rfind(path, "/") ?? 0].clone()
+    let leaf = scoot_look.leaf_of(path).to_owned()
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        scoot_look.write_whole(folder, leaf, f.bytes)?
+    } catch {
+        std.sys.IoError { kind, .. } => return .Some("cannot write ${f.name}: cannot create ${folder}: ${kind.message()}: left alone")
+        scoot_look.Bad { at: what, why } => return .Some("cannot write ${f.name}: ${what}: ${why}: left alone")
+    }
+    .Some("${word} ${f.name}")
+}

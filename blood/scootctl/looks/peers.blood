@@ -1,0 +1,147 @@
+/// Those who show a look and take up a new one when asked: the compositor,
+/// the bars and the notifications.
+namespace looks
+
+pub enum Heard {
+    Took { of: ipc.Reloaded }
+    Nobody { why: str }
+    /// It keeps what it shows.
+    Refused { why: str }
+    /// It was asked and gave no answer, so it may show the new look.
+    Unsure { why: str }
+}
+
+pub struct Bar { pub display: str, pub socket: str }
+
+pub service Peers {
+    fn compositor(told: Option<str>) -> Heard from {}
+    fn bar(b: Bar, fade: Option<ipc.LookFade>) -> Heard from {}
+    fn notifications() -> Heard from {}
+}
+
+/// They answer once they have changed, which a slow machine takes time for.
+const LONGEST: u64 = 30_000_000_000
+const OLD_COMPOSITOR: str = "the compositor predates scoot look: update scoot and restart the session"
+
+pub layer Sockets: Peers needs { std.sys.Env, std.sys.Clock, std.os.Libc, ipc.Wire } {
+    fn compositor(told: Option<str>) -> Heard {
+        let path: Vec<u8> = []
+        if told is .Some(p) { path = std.bytes.of_str(p) } else {
+            let .Some(p) = ipc.socket_path() else { return .Nobody { why: "neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set" } }
+            path.push_bytes(p.view_of())
+        }
+        let c = try { ipc.Client.connect(path, .Some(std.sys.Clock.now() + LONGEST))? } catch { ipc.Lost { why, .. } => {
+            return if none_there(why) || why == ipc.os_error(std.os.ECONNRESET) { .Nobody { why: "no compositor answers: ${why}" } } else { .Refused { why: "cannot reach the compositor: ${why}" } }
+        } }
+        let heard = ask_compositor(mut c)
+        c.close()
+        heard
+    }
+    fn bar(b: Bar, fade: Option<ipc.LookFade>) -> Heard {
+        let line = "{\"protocol\":1,\"type\":\"reload-look\"}"
+        if fade is .Some(f) { line = "{\"easing\":${scoot_look.json_text(f.easing)},\"fade-ms\":${f.duration_ms},\"protocol\":1,\"type\":\"reload-look\"}" }
+        read_reply(ask_line(b.socket, line), b.socket, "the bar", "the bar")
+    }
+    fn notifications() -> Heard {
+        let socket = try { notify_socket()? } catch { scootctl.Failed { why } => return .Refused { why } }
+        read_reply(ask_line(socket, "{\"protocol\":3,\"type\":\"reload\",\"scope\":\"look\"}"), socket, "scootnotify", "scootnotify")
+    }
+}
+
+priv fn none_there(why: str) -> bool { why == ipc.os_error(std.os.ENOENT) || why == ipc.os_error(std.os.ECONNREFUSED) }
+
+priv fn ask_compositor(mut c: ipc.Client) -> Heard needs { std.os.Libc, std.sys.Clock, ipc.Wire } {
+    try { c.send(.ReloadLook)? } catch { ipc.Lost { why, .. } => return .Refused { why: "the compositor was never sent the look reload: ${why}" } }
+    let reply = try { c.next()? } catch { ipc.Lost { why, .. } => return .Unsure { why: "the compositor did not answer: ${why}" } }
+    match reply {
+        .None => .Unsure { why: "the compositor closed the connection without replying: it may hold the new look" }
+        .Some(.Reloaded(r)) => if r.look_only { .Took { of: r.clone() } } else { .Refused { why: "the compositor answered the look reload with a plain receipt: refusing it" } }
+        .Some(.Error { message }) => .Refused { why: if message.contains("unknown variant") && message.contains("reload") { OLD_COMPOSITOR.clone() } else { "the compositor refused the look reload: ${message}" } }
+        .Some(other) => .Refused { why: "the compositor answered the look reload with an unexpected reply: ${ipc.encode_response(other)}" }
+    }
+}
+
+priv enum Line { Said { line: Vec<u8> }, Closed, Gone, Unreached { why: str }, Unsent { why: str }, Silent { why: str } }
+
+/// Says one line and hears one.
+priv fn ask_line(socket: str, line: str) -> Line needs { std.os.Libc, std.sys.Clock, ipc.Wire } {
+    let c = try { ipc.Client.connect(std.bytes.of_str(socket), .Some(std.sys.Clock.now() + LONGEST))? } catch { ipc.Lost { why, .. } => return if none_there(why) { .Gone } else { .Unreached { why } } }
+    let heard = said_and_heard(mut c, std.bytes.of_str("${line}\n"))
+    c.close()
+    heard
+}
+
+priv fn said_and_heard(mut c: ipc.Client, line: [u8]) -> Line needs { std.os.Libc, std.sys.Clock, ipc.Wire } {
+    try { c.send_bytes(line)? } catch { ipc.Lost { why, .. } => return .Unsent { why } }
+    let got = try { c.next_line()? } catch { ipc.Lost { why, .. } => return .Silent { why } }
+    if got is .Some(l) { .Said { line: l.clone() } } else { .Closed }
+}
+
+/// What an answer in lines comes to; `who` is asked, on `socket`.
+priv fn read_reply(l: Line, socket: str, who: str, whose: str) -> Heard {
+    let bytes = match l {
+        .Gone => return .Nobody { why: "nothing listens on ${socket}: skipped" }
+        .Unreached { why } => return .Refused { why: "cannot reach ${who} on ${socket}: ${why}" }
+        .Unsent { why } => return .Refused { why: "cannot ask ${who} on ${socket}: ${why}" }
+        .Silent { why } => return .Unsure { why: "${who} on ${socket} did not answer: ${why}" }
+        .Closed => return .Unsure { why: "${who} on ${socket} closed the connection without replying: it may hold the new look" }
+        .Said { line } => line.clone()
+    }
+    let v = try { std.json.Value.parse_bytes(bytes)? } catch { std.json.Bad { at, expected, .. } => return .Refused { why: "unreadable reply from ${who} on ${socket}: expected ${expected} at byte ${at}" } }
+    let kind = word_of(v, "type") ?? "(no type)"
+    if kind == "ok" {
+        if word_of(v, "scope") == .Some("look") { return .Took { of: ipc.Reloaded {} } }
+        return .Refused { why: "${whose} answered the look reload without its scope receipt: refusing it" }
+    }
+    if kind != "error" { return .Refused { why: "${whose} answered the look reload with an unexpected reply: ${kind}" } }
+    let message = word_of(v, "message") ?? "(no message)"
+    if message.contains("unknown request") && who == "the bar" { return .Refused { why: "the running bar predates the look-scoped reload: restart it" } }
+    .Refused { why: "${whose} refused the look reload: ${message}" }
+}
+
+priv fn word_of(v: std.json.Value, key: str) -> Option<str> { if v.get_view(key) is .Some(.Str { value }) { .Some(value.clone()) } else { .None } }
+
+/// A display's name as it stands in a socket's: the last part of a path, with
+/// only what a file name takes everywhere.
+pub fn socket_word(display: str) -> str {
+    let out = ""
+    for c in scoot_look.leaf_of(display).chars() { if c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == '.' || c == '_' || c == '-') { out.push_scalar(c) } else { out.push("_") } }
+    out
+}
+
+priv fn notify_socket() -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    let .Some(home) = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") else { fail no("no XDG_RUNTIME_DIR: no scootnotify socket") }
+    if !home.starts_with("/") { fail no("XDG_RUNTIME_DIR is not absolute: ${home}") }
+    let word = socket_word(std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0")
+    if word == "" { fail no("WAYLAND_DISPLAY has no name to derive a socket from") }
+    let path = std.path.join(home, "scootnotify-${word}.sock")
+    if path.len() > 107 { fail no("the scootnotify socket path is longer than a Unix socket allows (107 bytes): ${path}") }
+    path
+}
+
+priv fn is_socket(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.lstat(path)?.kind is .Other } catch { std.sys.IoError { .. } => false } }
+
+/// The bar of this display, or of every one when there is none to go by.
+pub fn running_bars(user: u32, mut notes: Vec<str>) -> Vec<Bar> needs { std.sys.Fs, std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/run/user/${user}"
+    if std.sys.Env.var_non_empty("WAYLAND_DISPLAY") is .Some(display) {
+        let socket = std.path.join(home, "scootbar-${socket_word(display)}.sock")
+        if is_socket(socket) { return [Bar { display, socket }] }
+        notes.push("no bar on ${display}: skipped")
+        return []
+    }
+    let all = try { std.sys.Fs.list(home)? } catch { std.sys.IoError { kind, .. } => {
+        notes.push("cannot list ${home}: ${kind.message()}: no bars reloaded")
+        return []
+    } }
+    all.sort_by({ a, b => std.text.cmp(a.name, b.name) })
+    let out: Vec<Bar> = []
+    for e in all {
+        let .Some(rest) = scootctl.after(e.name, "scootbar-") else { continue }
+        if !rest.ends_with(".sock") { continue }
+        let socket = std.path.join(home, e.name)
+        if is_socket(socket) { out.push(Bar { display: rest[0..rest.len() - 5].clone(), socket }) }
+    }
+    if out.len() == 0 { notes.push("no running bars found: skipped") }
+    out
+}

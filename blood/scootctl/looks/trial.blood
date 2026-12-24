@@ -36,15 +36,17 @@ pub fn drop_for(why: str, file: str) -> Option<Drop> {
     let said = std.text.ascii_lower_str(why)
     if said.contains("popup-radius") || (said.contains("popup") && said.contains("unknown field")) { return .Some(.Popup) }
     let .Some(at) = scoot_look.find(why, "unknown field") else { return .None }
-    let parts = std.text.split_views(why[at..], "`")
+    let rest = why[at..].clone()
+    let parts = rest.split("`")
     if parts.len() < 3 || parts[1] == "" { return .None }
     let field = parts[1].clone()
     if field == "colors" || field == "bar" { return .None }
     let table = toml.parse(file) ?? toml.Value.Bool { v: false }
     let .Table { entries } = table else { return .None }
-    if line_in(why) is .Some(line) && section_at(file, line) is .Some(section) {
+    if line_in(why) is .Some(line) && section_at(file, line) is .Some(found) {
+        let section = "${found}"
         if section == "colors" || section == "bar" { return .None }
-        for e in entries { if e.key == section && (holds(e.value, field) || section == field) { return .Some(.Section { section: section.to_owned(), field }) } }
+        for e in entries { if e.key == section && (holds(e.value, field) || section == field) { return .Some(.Section { section, field }) } }
         return .None
     }
     let names: Vec<str> = []
@@ -99,7 +101,7 @@ pub fn font_refusal(said: str) -> Option<str> {
 /// Whether a program was there to ask.
 pub enum Answer { Fine, Unasked { note: str } }
 
-priv fn ask_bar(path: str) -> Answer needs { Helpers } fails { scootctl.Failed } {
+pub fn ask_bar(path: str) -> Answer needs { Helpers } fails { scootctl.Failed } {
     let .Some(tool) = Helpers.find("scootbar") else { return .Unasked { note: "no `scootbar` found: bar fragment unchecked" } }
     let ran = asked(tool, ["daemon", "--check", "--config", path.clone()])?
     if ran.ok { return .Fine }
@@ -108,7 +110,7 @@ priv fn ask_bar(path: str) -> Answer needs { Helpers } fails { scootctl.Failed }
     fail no("bar fragment refused by scootbar daemon --check${if said == "" { "" } else { ": ${said}" }}")
 }
 
-priv fn ask_foot(path: str) -> Answer needs { Helpers } fails { scootctl.Failed } {
+pub fn ask_foot(path: str) -> Answer needs { Helpers } fails { scootctl.Failed } {
     let .Some(tool) = Helpers.find("foot") else { return .Unasked { note: "no `foot` found: foot fragment unchecked" } }
     let ran = asked(tool, ["--check-config", "--config", path.clone()])?
     if ran.ok { return .Fine }

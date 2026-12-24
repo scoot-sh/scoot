@@ -1,0 +1,180 @@
+/// A change of look, for everything the compositor and two bars can answer,
+/// on a disk that keeps what each of them showed last.
+namespace looks
+
+/// What one says when asked, by a letter: takes it, takes it in part, is not
+/// there, refuses, or says nothing and has it all the same (u) or not (v).
+priv fn ask(who: str) -> Heard needs { std.sys.Fs } {
+    let script = text_of("/${who}")
+    // The last letter goes for every later question too.
+    if script.len() > 1 { put_text("/${who}", script[1..]) }
+    put_text("/asked", "${text_of("/asked")}${who}")
+    match script[0..1] {
+        "t" => {
+            show_now(who)
+            .Took { of: ipc.Reloaded { applied: ["ring"], shadowed: ["gap", "gap"], fade: .Some(ipc.LookFade { duration_ms: 9, easing: "linear" }) } }
+        }
+        "p" => {
+            show_now(who)
+            .Took { of: ipc.Reloaded { refused: ["ring: bad"] } }
+        }
+        "n" => .Nobody { why: "none" }
+        "r" => .Refused { why: "no" }
+        "u" => {
+            show_now(who)
+            .Unsure { why: "silent" }
+        }
+        _ => .Unsure { why: "silent" }
+    }
+}
+
+priv fn text_of(path: str) -> str needs { std.sys.Fs } { try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => "" } }
+
+priv fn put_text(path: str, text: str) needs { std.sys.Fs } { std.sys.Fs.write(path, std.bytes.of_str(text)) ?? () }
+
+priv fn show_now(who: str) needs { std.sys.Fs } { put_text("/${who}-shows", std.sys.Fs.read_link("/s/look") ?? "none") }
+
+layer Played: Peers needs { std.sys.Fs } {
+    fn compositor(told: Option<str>) -> Heard { ask("c") }
+    fn bar(b: Bar, fade: Option<ipc.LookFade>) -> Heard {
+        if fade is .Some(f) && f.duration_ms == 9 { put_text("/faded", "yes") }
+        ask(b.display)
+    }
+    fn notifications() -> Heard { .Nobody { why: "none" } }
+}
+
+priv fn old_look() -> scoot_look.Record { scoot_look.Record { name: "linen", rendered: "/r/linen", generation: 4 } }
+
+priv fn new_look() -> scoot_look.Record { scoot_look.Record { name: "abyss", rendered: "/r/abyss", generation: 5, wallpaper: .Some("mine") } }
+
+priv fn everyone() -> Audience { Audience { bars: [Bar { display: "1", socket: "" }, Bar { display: "2", socket: "" }] } }
+
+priv fn start(had: bool) needs { std.sys.Fs } fails { std.sys.IoError, scoot_look.Bad } {
+    std.sys.Fs.make_dir_all("/s")?
+    if had {
+        old_look().write("/s")?
+        scoot_look.point("/s", scoot_look.LINK, "/r/linen")?
+    }
+    for who in ["c", "1", "2"] { put_text("/${who}-shows", if had { "/r/linen" } else { "none" }) }
+}
+
+priv fn try_swap(had: bool, trial: bool, mut r: Report) -> Option<Undone> needs { std.sys.Fs, std.sys.Random, Peers } {
+    let last: Option<scoot_look.Record> = if had { .Some(old_look()) } else { .None }
+    let on: Option<Pending> = if trial { .Some(Pending { back_to: .Some("linen"), since: 5 }) } else { .None }
+    try {
+        let _ = swap("/s", last, new_look(), everyone(), on, mut r)?
+        .None
+    } catch {
+        Undone { why, back_to, wrong } => .Some(Undone { why, back_to, wrong })
+        scootctl.Failed { why } => .Some(Undone { why })
+    }
+}
+
+priv fn takes(letter: str) -> bool { letter == "t" || letter == "n" }
+
+test "all go to the new look or all go back, whatever anyone answers" {
+    let n: u64 = 0
+    for had in [true, false] { for trial in [true, false] { for c in "tpnruv".split("") { for one in "tnruv".split("") { for two in "tnruv".split("") {
+        if c == "" || one == "" || two == "" { continue }
+        for again in ["t", "r"] {
+            provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, Played } {
+                start(had)?
+                put_text("/c", "${c}${again}")
+                put_text("/1", "${one}${again}")
+                put_text("/2", "${two}${again}")
+                let r = Report {}
+                let bad = try_swap(had, trial, mut r)
+                let fine = takes(c) && takes(one) && takes(two)
+                assert bad is .None == fine
+                n += 1
+                let link = std.sys.Fs.read_link("/s/look") ?? "none"
+                let pending = read_pending("/s") is .Present { .. }
+                if fine {
+                    assert scoot_look.read_record("/s") is .Present { record } && record == new_look()
+                    assert link == "/r/abyss"
+                    assert pending == trial
+                    for (who, letter) in [("c", c.clone()), ("1", one.clone()), ("2", two.clone())] { if letter == "t" { assert text_of("/${who}-shows") == "/r/abyss" } }
+                    // The fade goes from the compositor to the bars.
+                    assert (text_of("/faded") == "yes") == (c == "t")
+                    continue
+                }
+                assert !pending
+                let .Some(u) = bad else { assert false }
+                if !had {
+                    assert link == "none"
+                    assert scoot_look.read_record("/s") is .Missing
+                    assert u.back_to is .None
+                    // Whoever has it now is named, for nothing can take it back.
+                    for (who, name) in [("c", "the compositor"), ("1", "bar 1"), ("2", "bar 2")] {
+                        if text_of("/${who}-shows") == "/r/abyss" { assert u.text().contains(name) }
+                    }
+                    continue
+                }
+                assert link == "/r/linen"
+                assert scoot_look.read_record("/s") is .Present { record } && record.name == "linen" && record.generation == 6 && record.by == .Some("rollback")
+                assert u.back_to == .Some("linen")
+                // Everyone is back, or it is said who would not.
+                for who in ["c", "1", "2"] { if text_of("/${who}-shows") != "/r/linen" { assert again == "r" && u.wrong.len() > 0 } }
+            }
+        }
+    } } } } }
+    assert n == 6 * 5 * 5 * 2 * 2 * 2
+}
+
+test "nobody is asked again who was never reached" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, Played } {
+        start(true)?
+        for (who, script) in [("c", "t"), ("1", "r"), ("2", "t")] { put_text("/${who}", script) }
+        let r = Report {}
+        assert try_swap(true, false, mut r) is .Some(_)
+        assert text_of("/asked") == "c1c"
+    }
+}
+
+test "a look is taken away from all, or stays with all" {
+    for c in ["t", "n", "r", "u"] { for one in ["t", "n", "r", "u"] {
+        provide { std.sim.SimDisk(), std.sys.SimFs, Played } {
+            start(true)?
+            put_text("/c", "${c}t")
+            put_text("/1", "${one}t")
+            put_text("/2", "t")
+            let r = Report {}
+            let went = try {
+                remove("/s", old_look(), everyone(), mut r)?
+                true
+            } catch { Undone { .. } => false, scootctl.Failed { .. } => false }
+            assert went == (takes(c) && takes(one))
+            assert (std.sys.Fs.read_link("/s/look") ?? "none") == (if went { "none" } else { "/r/linen" })
+            for (who, letter) in [("c", c.clone()), ("1", one.clone())] { if letter != "n" { assert text_of("/${who}-shows") == (if went { "none" } else { "/r/linen" }) } }
+        }
+    } }
+}
+
+layer Changing: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Random, Peers } {
+    fn setup() fails { std.sys.IoError } {
+        try { start(true)? } catch { scoot_look.Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" }, _ => ? }
+        for who in ["c", "1", "2"] { put_text("/${who}", "t") }
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/"))?
+    }
+    fn run() fails { std.sys.IoError } {
+        let r = Report {}
+        if try_swap(true, true, mut r) is .Some(_) { fail std.sys.IoError { kind: .Invalid, path: "/s" } }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let .Present { record } = scoot_look.read_record("/s") else { return false }
+        if record != old_look() && record != new_look() { return false }
+        try { scoot_look.mend_link("/s")? } catch { scoot_look.Bad { .. } => return false }
+        // A trial is only ever on for the look that is worn.
+        if read_pending("/s") is .Present { pending, .. } && pending.since != record.generation { return false }
+        (std.sys.Fs.read_link("/s/look") ?? "") == record.rendered && !(read_pending("/s") is .Broken { .. })
+    }
+}
+
+test "the power may go at every step of a change that is on trial" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, Played, Changing } {
+        let s = std.sim.sim_fs_cut_sweep()?
+        let (at, before) = s.first_bad()
+        assert "${s.baseline()} ${s.passed()} at ${at} ${before}" == "true true at 0 false"
+        assert s.edges() >= 6
+    }
+}

@@ -15,7 +15,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     try {
         match args[0] {
             "msg" => provide { ipc.Wire } { message(rest)? }
-            "look" => provide { looks.Programs } { look(rest)? }
+            "look" => provide { looks.Programs, ipc.Wire } { look(rest)? }
             _ => return refuse("`${args[0]}` is not in this program, only `msg` and `look`", 2)
         }
         0
@@ -39,7 +39,7 @@ priv fn message(args: [str]) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails
 
 /// Every command is read, so that a wrong one is refused as such, also one
 /// that is not here yet.
-priv fn look(args: [str]) needs { std.sys.Host, std.os.Libc, looks.Helpers } fails { Usage, Failed } {
+priv fn look(args: [str]) needs { std.sys.Host, std.os.Libc, looks.Helpers, ipc.Wire } fails { Usage, Failed } {
     if args.len() == 0 || asks_help(args[0]) { return say("${LOOK_HELP}\n")? }
     let command = look_command(args)?
     if !looks.run(args)? { fail Failed { why: "`look ${command}` is not ported to Blood yet: use the Rust scoot" } }

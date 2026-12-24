@@ -124,7 +124,8 @@ pub fn build(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootc
     let d = Draft.of(c, entry, trust)?
     d.find_out(true, mut f)
     if f.errors.len() > 0 { fail no(std.text.join(f.errors, "; ")) }
-    d.gather(read_targets(config)?, mut f.notes)?
+    let targets = try { read_targets(config)? } catch { scootctl.Failed { why } => fail no("cannot build ${d.name}: ${why}") }
+    d.gather(targets, "build", mut f.notes)?
     d.try_out("rendered", false, mut f.notes)?
     put_all(out, d.files(false)?)?
     f.notes.append_cloned(f.details)

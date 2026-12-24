@@ -158,7 +158,7 @@ priv fn wallpaper_json(t: scoot_look.Sheet) -> str {
 pub fn describe(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let e = entry_of(c, meant(c, a.name))?
-    let d = Draft.of(c, e, false)?
+    let d = try { Draft.of(c, e, false)? } catch { scootctl.Failed { why } => fail no(if why.starts_with("cannot resolve") { why } else { "cannot resolve `${e.name}`: extends: ${why}" }) }
     let t = d.look.t.clone()
     let (refused, warned) = d.unread()
     if a.json {

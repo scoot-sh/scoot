@@ -1,0 +1,59 @@
+/// What is written beside the looks: other toolkits' files, and the kept renders.
+namespace looks
+
+priv fn text_at(path: str) -> str needs { std.sys.Fs } { try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => "" } }
+
+test "only a file a look wrote is written again" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        let f = scoot_look.File { name: "gtk-3.0/gtk.css", bytes: std.bytes.of_str("/* ${MARK} */\nnew\n") }
+        std.sys.Fs.make_dir_all("/h")?
+        assert write_managed("/h", f, []) == .Some("wrote gtk-3.0/gtk.css")
+        assert write_managed("/h", f, []) is .None
+        std.sys.Fs.write("/h/gtk-3.0/gtk.css", std.bytes.of_str("\n\n\n\n/* ${MARK} */\nold\n"))?
+        assert write_managed("/h", f, []) == .Some("updated gtk-3.0/gtk.css")
+        assert text_at("/h/gtk-3.0/gtk.css").ends_with("new\n")
+        for own in ["", "body {}\n", "\n\n\n\n\n/* ${MARK} */\n"] {
+            std.sys.Fs.write("/h/gtk-3.0/gtk.css", std.bytes.of_str(own))?
+            assert write_managed("/h", f, ["qt"]) == .Some("gtk-3.0/gtk.css is managed outside `scoot look`: left alone")
+            assert write_managed("/h", f, ["qt", " gtk "]) == .Some("gtk-3.0/gtk.css is owned by Stylix's gtk target: left alone")
+            assert text_at("/h/gtk-3.0/gtk.css") == own
+        }
+    }
+}
+
+test "the newest renders are kept, and any that is shown" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        let names: Vec<str> = []
+        for i in 0..8u64 {
+            let name = "l${i}-000000000000000${i}"
+            std.sys.Fs.make_dir_all("/c/${name}")?
+            std.sys.Fs.set_times("/c/${name}", .Omit, .At { value: std.time.Timestamp { ns: (i.to_i64() + 1) * 1_000 } })?
+            names.push(name)
+        }
+        for other in ["mine", "l-0", ".l.tmp.1-1", ".x.tmp.2-2"] { std.sys.Fs.make_dir_all("/c/${other}")? }
+        std.sys.Fs.set_times("/c/.l.tmp.1-1", .Omit, .At { value: std.time.Timestamp { ns: 5 } })?
+        std.sys.Fs.set_times("/c/.x.tmp.2-2", .Omit, .At { value: std.time.Timestamp { ns: DAY } })?
+        let notes: Vec<str> = []
+        prune("/c", ["/c/${names[0]}"], DAY + 10, mut notes)
+        let left = ""
+        for i in 0..8u64 { if is_folder("/c/${names[i]}") { left.push("${i}") } }
+        assert left == "04567"
+        assert notes.len() == 3
+        // What is not a render of a look is nobody's to remove, but a day-old leftover is.
+        assert is_folder("/c/mine") && is_folder("/c/l-0") && !is_folder("/c/.l.tmp.1-1") && is_folder("/c/.x.tmp.2-2")
+    }
+}
+
+priv fn both(a: str, b: str, one: bool) -> str {
+    let out: Vec<str> = []
+    overlap(toml.parse(a) ?? toml.Value.Bool { v: false }, toml.parse(b) ?? toml.Value.Bool { v: false }, one, mut out)
+    std.text.join(out, " ")
+}
+
+test "a setting of the person's hides the look's own" {
+    assert both("[a]\nx = 1\ny = 2\n[b]\nz = 1\n", "[a]\ny = 3\nq = 1\n", false) == "a.y"
+    assert both("[wallpaper]\ncolor = 1\n", "[wallpaper]\ncolor = 2\n", true) == "wallpaper"
+    assert both("[wallpaper]\ncolor = 1\n", "[wallpaper]\ncolor = 2\n", false) == "wallpaper.color"
+    assert both("x = 1\n", "[x]\ny = 1\n", false) == ""
+    assert both("[[r]]\na = 1\n", "[[r]]\na = 2\nb = 1\n", false) == "r.0.a"
+}

@@ -28,6 +28,8 @@ pub service Helpers {
     /// Starts one that outlives this program.
     fn leave(program: str, args: Vec<str>) -> Option<str> from {}
     fn signal(pid: u64, number: i32) -> Option<str> from {}
+    /// This user's programs of that name, but not this one.
+    fn running(name: str) -> Vec<u64> from {}
 }
 
 pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -44,7 +46,10 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
         let c = std.sys.command(program)
         for a in args { std.sys.arg(mut c, a) }
         std.sys.timeout(mut c, seconds * 1_000_000_000)
-        let got = try { std.sys.run_bytes(c, MOST_OUTPUT)? } catch { std.sys.IoError { kind, .. } => return .Err(.NotStarted { kind }) }
+        let got = try { std.sys.run_bytes(c, MOST_OUTPUT)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => return .Err(.Late { seconds })
+            std.sys.IoError { kind, .. } => return .Err(.NotStarted { kind })
+        }
         if got.spawn is .Some(e) { return .Err(.NotStarted { kind: e.kind }) }
         if got.timed_out { return .Err(.Late { seconds }) }
         if got.truncated { return .Err(.Endless) }
@@ -79,6 +84,35 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
             .None
         } catch { std.os.Errno { code } => if code == std.os.ESRCH { .None } else { .Some(ipc.os_error(code)) } }
     }
+    fn running(name: str) -> Vec<u64> {
+        let out: Vec<u64> = []
+        let .Some(me) = status_of("self") else { return out }
+        let all = try { std.sys.Fs.list("/proc")? } catch { std.sys.IoError { .. } => return out }
+        for e in all {
+            if !scoot_look.all_digits(e.name) { continue }
+            let .Some(s) = status_of(e.name) else { continue }
+            let pid = std.text.parse_u64(e.name) ?? 0
+            // Nix starts many a program through a wrapper.
+            if s.user == me.user && pid != std.sys.Process.pid().to_u64() && (s.name == name || s.name == ".${name}-wrapped") { out.push(pid) }
+        }
+        out
+    }
+}
+
+/// What the system says of a running program.
+pub struct Status { pub name: str = "", pub user: u32 = 0 }
+
+pub fn status_of(pid: str) -> Option<Status> needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read("/proc/${pid}/status")? } catch { std.sys.IoError { .. } => return .None }
+    let out = Status {}
+    for l in std.text.lines(std.text.from_utf8_lossy(bytes)) {
+        if scootctl.after(l, "Name:\t") is .Some(name) { out.name = name.clone() }
+        if scootctl.after(l, "Uid:\t") is .Some(ids) {
+            out.user = (std.text.parse_u64(ids.split("\t")[0]) ?? 0).to_u32()
+            break
+        }
+    }
+    .Some(out)
 }
 
 priv fn on_the_path(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {

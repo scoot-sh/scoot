@@ -1,0 +1,169 @@
+/// The small decisions: whose setting it is, which look is next, what a sync
+/// comes to, what a bar is spared, and what is read of others' words.
+namespace looks
+
+const VALUES: [str; 5] = ["", "'prefer-dark'", "'prefer-light'", "'default'", "'odd'"]
+
+priv fn maybe(v: str) -> Option<str> { if v == "" { .None } else { .Some(v.clone()) } }
+
+test "a setting somebody else made is never written over" {
+    for key in ["font-name", "color-scheme"] { for live in VALUES { for wrote in VALUES { for adopted in VALUES { for want in ["'prefer-dark'", "'prefer-light'"] {
+        let r = scoot_look.Record { name: "a", rendered: "/a", generation: 1 }
+        r.wrote.set(key, maybe(wrote))
+        r.adopted.set(key, maybe(adopted))
+        let todo = decide(r, key, want, maybe(live))
+        // Nothing there, or only what a look put there.
+        if live == "" || live == wrote { assert todo is .Write }
+        else if wrote == "" { assert todo is .WriteOver || (key == "color-scheme" && live == adopted) }
+        else if key == "font-name" { assert todo is .Leave }
+        else if live == adopted { assert todo is .Write }
+        else {
+            let (dark, was) = (live == "'prefer-dark'", wrote == "'prefer-dark'")
+            let known = live != "'odd'"
+            if known && wrote != "'odd'" && dark == was { assert todo is .Write }
+            else if known && dark == (want == "'prefer-dark'") { assert todo is .Adopt }
+            else { assert todo is .Leave }
+        }
+    } } } } }
+}
+
+test "next goes round all the others once, prev the other way, random never stays" {
+    let names: Vec<str> = []
+    for n in 0..7u64 {
+        for i in 0..n {
+            let ahead = in_turn(names, .Some(names[i].clone()), "next", 0)
+            let behind = in_turn(names, .Some(names[i].clone()), "prev", 0)
+            if n == 1 { assert ahead == names && behind == names } else {
+                assert ahead.len() == n - 1 && !ahead.contains(names[i]) && ahead[0] == names[(i + 1) % n]
+                behind.reverse()
+                assert ahead == behind
+                let seen: Vec<str> = []
+                for chance in 0..n * 3 {
+                    let one = in_turn(names, .Some(names[i].clone()), "random", chance)
+                    assert one.len() == 1 && one[0] != names[i]
+                    if !seen.contains(one[0]) { seen.push(one[0].clone()) }
+                }
+                assert seen.len() == n - 1
+            }
+        }
+        // From none, or one that is gone, it begins at an end.
+        assert in_turn(names, .Some("gone"), "next", 0) == names
+        let back = in_turn(names, .None, "prev", 0)
+        back.reverse()
+        assert back == names
+        assert in_turn(names, .None, "random", 5).len() == std.num.min(n, 1)
+        names.push("l${n}")
+    }
+}
+
+priv fn catalog(names: [str]) -> scoot_look.Catalog {
+    let c = scoot_look.Catalog {}
+    for n in names { c.entries.push(scoot_look.Entry { name: n.clone(), folder: "", home: "", origin: .User, t: scoot_look.Sheet {}, bytes: [] }) }
+    c
+}
+
+priv fn comes_to(name: str, before: str, declared: Option<Option<str>>) -> str {
+    let last: Option<scoot_look.Record> = if name == "" { .None } else { .Some(scoot_look.Record { name: name.clone(), rendered: "/a", generation: 1, declared: maybe(before) }) }
+    let notes: Vec<str> = []
+    let out = match verdict(last, declared, catalog(["linen", "mine", "afterglow"]), mut notes) { .Rest => "rest", .Bare => "bare", .Wear { name } => name.clone() }
+    assert notes.len() == 1
+    out
+}
+
+test "a sync wears what is newly declared and else what was chosen" {
+    assert comes_to("", "", .None) == "rest"
+    assert comes_to("", "", .Some(.None)) == "rest"
+    assert comes_to("", "", .Some(.Some("mine"))) == "mine"
+    assert comes_to("linen", "", .None) == "rest"
+    assert comes_to("gone", "", .None) == "rest"
+    assert comes_to("linen", "mine", .Some(.Some("mine"))) == "linen"
+    assert comes_to("linen", "linen", .Some(.Some("mine"))) == "mine"
+    assert comes_to("linen", "", .Some(.Some("mine"))) == "mine"
+    assert comes_to("linen", "mine", .Some(.None)) == "bare"
+    assert comes_to("linen", "", .Some(.None)) == "bare"
+    assert comes_to("gone", "mine", .Some(.Some("mine"))) == "mine"
+}
+
+test "a look that got a new name is no new declaration" {
+    let (old, new) = scoot_look.RETIRED[0].clone()
+    let c = catalog([new.clone(), "mine"])
+    for line in ["OLD _ - NEW", "mine OLD NEW mine", "mine OLD OLD mine", "OLD OLD OLD NEW", "OLD OLD NEW NEW", "OLD OLD mine mine"] {
+        let w = std.text.replace(std.text.replace(line, "OLD", old), "NEW", new).split(" ")
+        let (name, before) = (w[0].clone(), if w[1] == "_" { "" } else { w[1].clone() })
+        let (declared, want) = (w[2].clone(), w[3].clone())
+        let notes: Vec<str> = []
+        let last = scoot_look.Record { name: name.clone(), rendered: "/a", generation: 1, declared: maybe(before) }
+        let d: Option<Option<str>> = if declared == "-" { .None } else { .Some(.Some(declared.clone())) }
+        let got = match verdict(.Some(last), d, c, mut notes) { .Wear { name } => name.clone(), _ => "" }
+        assert "${name} ${before} ${declared}: ${got}" == "${name} ${before} ${declared}: ${want}"
+    }
+}
+
+const FILE: str = "[bar]\nfont = \"x\"\n\n[colors]\naccent = \"#000000\"\n\n[state]\nhover = 1\n\n[popup]\nmotion = 2\n"
+
+priv fn dropped(why: str) -> str { if drop_for(why, FILE) is .Some(d) { d.note("done") } else { "" } }
+
+test "an older bar is spared only what it does not know" {
+    assert dropped("unknown field `popup-radius` at line 2") == "bar without `popup`: done without popup-radius"
+    assert dropped("unknown field `popup`, expected one of") == "bar without `popup`: done without popup-radius"
+    assert dropped("unknown field `state`, expected") == "bar without `state`: done without state tokens (state)"
+    assert dropped("unknown field `hover`, expected") == "bar without `state`: done without state tokens (hover)"
+    assert dropped("TOML parse error at line 8, column 1: unknown field `hover`") == "bar without `state`: done without state tokens (hover)"
+    for why in ["", "colors.accent: no", "unknown field", "unknown field `", "unknown field ``", "unknown field `colors`", "unknown field `bar`", "unknown field `accent`", "unknown field `font`", "at line 5, unknown field `accent`", "unknown field `nothing`", "line 99999999999999999999999 unknown field `x`"] { assert "${why}: ${dropped(why)}" == "${why}: " }
+}
+
+test "no words of a bar can break the reading of them" {
+    let r = std.rand.seeded(11)
+    let parts = ["unknown field ", "`", "line ", "8", ",", "state", "hover", "popup", "é", "\n", "colors", " "]
+    for _ in 0..3000 {
+        let why = ""
+        for _ in 0..r.next() % 9 { why.push(parts[r.next() % 12]) }
+        if drop_for(why, FILE) is .Some(.Section { section, .. }) { assert section == "state" }
+        let _ = font_refusal(why)
+        let _ = read_version(why)
+    }
+}
+
+test "foot's version is the first word that reads as one" {
+    for (said, want) in [("foot version: 1.26.0 +pgo +ime", "1.26.0 false"), ("foot version: 1.16.2-3-gabc", "1.16.2 true"), ("foot 2.0", "2.0.0 false"), ("0.9.1", "0.9.1 true"), ("foot", ""), ("1.2.3.4", ""), ("1.", ""), ("a.b", ""), ("x 1.25", "1.25.0 true")] {
+        assert (if read_version(said) is .Some(v) { "${v.major}.${v.minor}.${v.patch} ${v.old()}" } else { "" }) == want
+    }
+}
+
+test "outputs that cannot both be there clash" {
+    for (a, b) in [("a", "a"), ("A/b", "a/B"), ("a", "a/b"), ("a/b/c", "a/b")] { assert clash(a, b) is .Some(_) && clash(b, a) is .Some(_) }
+    for (a, b) in [("a", "b"), ("ab", "a"), ("a/b", "a/c"), ("a/bc", "a/b")] { assert clash(a, b) is .None && clash(b, a) is .None }
+}
+
+test "a cut text is short and whole letters" {
+    for max in 0..12u64 {
+        let c = cut("aébc€d", max, "~")
+        assert std.bytes.is_valid_utf8(std.bytes.of_str(c)) && c.len() <= max + 1
+        assert max < 9 == c.ends_with("~")
+    }
+}
+
+test "a socket is named after its display" {
+    for (display, want) in [("wayland-1", "wayland-1"), ("/run/x/way land", "way_land"), ("a/", ""), ("é.b_c", "_.b_c")] { assert socket_word(display) == want }
+}
+
+test "a trial is read back as written and damage never passes for one" {
+    let r = std.rand.seeded(3)
+    for (back, paper) in [("linen", ""), ("", ""), ("a", "b")] {
+        let p = Pending { back_to: maybe(back), wallpaper: maybe(paper), since: 7 }
+        let good = std.bytes.of_str(p.json("ab12"))
+        provide { std.sim.SimDisk(), std.sys.SimFs } {
+            std.sys.Fs.make_dir_all("/s")?
+            std.sys.Fs.write("/s/look-preview.json", good.clone())?
+            assert read_pending("/s") is .Present { pending, id } && pending == p && id == "ab12"
+            assert pending_id("/s", 7) == "ab12" && pending_id("/s", 8) == ""
+            for _ in 0..400 {
+                let bad = good.clone()
+                let at = r.next() % bad.len()
+                if r.next() % 3 == 0 { bad.truncate(at) } else { bad[at] = (r.next() % 256).to_u8() }
+                std.sys.Fs.write("/s/look-preview.json", bad)?
+                if read_pending("/s") is .Present { pending, .. } { if pending.back_to is .Some(name) { assert scoot_look.is_name(name) } }
+            }
+        }
+    }
+}

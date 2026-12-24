@@ -2,7 +2,7 @@
 namespace looks
 
 /// Runs one whose words were found right; false for one that is not here yet.
-pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let a = Ask.of(words)
     match a.verb {
         "list" => list(a)?
@@ -11,6 +11,13 @@ pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers } fa
         "validate" => validate(a)?
         "build" => build(a)?
         "wiring" => tell_wiring(a)?
+        "apply" => provide { Sockets } { apply(a)? }
+        "next" => provide { Sockets } { cycle(a)? }
+        "prev" => provide { Sockets } { cycle(a)? }
+        "random" => provide { Sockets } { cycle(a)? }
+        "sync" => provide { Sockets } { sync(a)? }
+        "_preview-revert" => provide { Sockets } { revert(a)? }
+        "toolkit" => toolkit(a)?
         _ => return false
     }
     true

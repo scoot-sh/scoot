@@ -1,0 +1,51 @@
+/// What the setup of the machine says about looks, in plain files: the
+/// person's own in `scoot/` under the config folder, else the system's.
+namespace looks
+
+/// The look it starts on; `null` in the setup is an empty file.
+pub struct Declared { pub look: Option<str>, pub claims: Vec<str> }
+
+const NIX_TARGETS: str = "look-nix-targets"
+
+/// The person's file if there is one, else the system's.
+priv fn setup_file(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if scoot_look.config_home() is .Some(home) {
+        let own = std.path.join(home, "scoot/${name}")
+        if is_file(own) { return .Some(own) }
+    }
+    let ours = "/etc/scoot/${name}"
+    if is_file(ours) { .Some(ours) } else { .None }
+}
+
+priv fn lines_of(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch { std.sys.IoError { .. } => return out }
+    let text = try { std.bytes.to_str(bytes)? } catch { std.Malformed { .. } => return out }
+    for l in std.text.lines(text) { if l.trim() != "" { out.push(l.trim().clone()) } }
+    out
+}
+
+pub fn read_declared() -> Option<Declared> needs { std.sys.Fs, std.sys.Env } fails { scootctl.Failed } {
+    let .Some(path) = setup_file("look-default") else { return .None }
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch { std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${scoot_look.unread(path, kind)}") }
+    let text = try { std.bytes.to_str(bytes)? } catch { std.Malformed { .. } => fail no("cannot read ${path}: stream did not contain valid UTF-8") }
+    let first = first_line(text)
+    if first != "" && !scoot_look.is_name(first) { fail no("the declared default in ${path} is not a look name ([a-z0-9-]{1,32}): `${first}`") }
+    // The claims lie beside it, the person's or the system's.
+    let claims = lines_of("${path[0..path.len() - "look-default".len()]}look-nix-claims")
+    .Some(Declared { look: if first == "" { .None } else { .Some(first) }, claims })
+}
+
+/// Who owns what on this machine. `targets`: also what the setup turned off,
+/// which only a sync asks.
+pub fn owners(targets: bool) -> Owners needs { std.sys.Fs, std.sys.Env } {
+    let own = Owners {}
+    let declared = try { read_declared()? } catch { scootctl.Failed { .. } => .None }
+    if declared is .Some(d) { own.claims = d.claims.clone() }
+    if setup_file("look-stylix-targets") is .Some(path) { own.stylix = lines_of(path) }
+    if targets && setup_file(NIX_TARGETS) is .Some(path) {
+        let off = lines_of(path)
+        own.skips = Skips { cursor: off.contains("cursor"), fonts: off.contains("fonts") }
+    }
+    own
+}

@@ -79,7 +79,7 @@ priv fn check_output(home: str, output: str) needs { std.sys.Fs } fails { scootc
 pub fn filled(targets: Vec<Target>, look: scoot_look.Look) -> Vec<scoot_look.File> fails { scootctl.Failed } {
     let out: Vec<scoot_look.File> = []
     for t in targets {
-        let text = try { look.fill(t.def.name, t.template)? } catch { scoot_look.Bad { why, .. } => fail no("target `${t.def.name}`: cannot render: ${why}") }
+        let text = try { look.fill(t.def.name, t.template)? } catch { scoot_look.Bad { at, why } => fail no("target `${t.def.name}`: cannot render: ${at}: ${why}") }
         out.push(scoot_look.File { name: t.def.output.clone(), bytes: std.bytes.of_str(text) })
     }
     out.sort_by({ a, b => std.text.cmp(a.name, b.name) })
