@@ -1,7 +1,8 @@
 # Drawing on the GPU
 
 `scoot --renderer gpu` draws every frame with OpenGL ES 3 instead of the CPU, to
-the same pixels. The CPU stays the default everywhere and always works. **No real
+the same pixels. The CPU stays the default headless and nested, and on every screen that
+Rust gives to the CPU. **No real
 GPU was ever used**: this VM has only Mesa's software one (llvmpipe), so nothing
 here says that a GPU makes scoot faster.
 
@@ -17,9 +18,9 @@ here says that a GPU makes scoot faster.
   what changed is copied to it.
 - The shader does the CPU's own integer arithmetic, so the pictures can be equal
   and not just alike.
-- The finished parts are read back into the same frame, so screenshots, the nested
-  window and dumb buffers need not know who drew. **That copy is also why this is
-  not yet a renderer worth choosing on a screen.**
+- Headless and nested, the finished parts are read back into the frame in memory. **On a
+  screen nothing is read back**: the GPU draws in the buffers that the screen shows
+  ("On a screen" below), and memory catches up only when somebody takes a picture.
 
 ## What was compared
 
@@ -46,7 +47,56 @@ With a software GPU, asking for the GPU costs Blood 4 to 5 times the CPU time an
 to 15 times the memory. That is expected, and it is the reason that `auto` never
 picks it. Build time: 35 s clean, the same as before the GPU code came.
 
+## On a screen
+
+With `--tty` a frame goes from the GPU to the screen without a copy, and a client's
+buffer that covers a screen goes there without being drawn.
+
+| File in `scoot/` | What | I/O |
+| --- | --- | --- |
+| `route` | which way the next frame goes, and what a refusal takes away | none |
+| `planes` | which layouts both sides know; one change of the planes as the kernel reads it | none |
+| `loans` | clients' buffers that a screen reads: they and their release points wait | none |
+| `scoot-gl/gbm`, `targets` | buffers a card can show, and drawing in them | GBM, GL |
+| `drm_planes`, `glass_screen` | the kernel's planes; drawing what a buffer lacks | ioctls, GL |
+| `lane`, `lanes` | one screen's buffers, clients' frames and pointer; all of them | all of these |
+
+- Two buffers for each screen, with layouts that both the plane and the driver name, else
+  linear, else the driver's own. Each is drawn only where it is behind.
+- The first picture is set as before; then atomic changes with the drawing's fence. The
+  pointer has the cursor plane if it fits.
+- **A client's own buffer** is shown when it is all there is to see: not locked, solid,
+  whole, unturned, no corners, nothing above but a pointer on its plane. It is given back
+  when the screen reads something else.
+- **What is refused** falls one step: the client's buffer to a drawn one, the pointer into
+  the picture, one layout to the next, and at last all of it to memory. `EBUSY` and a lost
+  seat teach nothing.
+- **Who gets it** is decided as in Rust (`renderer`, same lists and words): `auto` takes the
+  CPU on cards that only show, in virtual machines and for software GPUs.
+
+**Which way is in use** is in the log:
+
+    scoot: renderer chosen requested=auto tier=gpu reason=hardware-renderer driver=i915 gl_renderer=Mesa Intel...
+    scoot: eDP-1 shows buffers that the GPU draws, layout 0x0100000000000002, the pointer on its own plane
+    scoot: eDP-1 shows the client's own buffer, XR24 1920x1080 layout linear, the pointer on its own plane
+
+"takes no buffers that the GPU draws" or "through memory from now on" say that it copies.
+
+### How it was tried
+
+`vkms` is a card that only the kernel pretends. `bench/vkms-room.sh` runs a compositor on
+it with a seat of its own, away from the machine's. `bench/vkms-see.py` reads the planes'
+framebuffers as another program would and puts them together; the sum that the kernel makes
+of what it sends to the screen must agree with that.
+
+SCANOUT_RESULTS
 ## What this VM cannot tell
+
+- **vkms and Mesa's software driver** know linear buffers only and draw at once. So
+  nothing here shows a tiled layout, a fence that is still open when the frame is flipped, a plane
+  that takes some formats and not others, bandwidth limits, tearing, or that any of this
+  saves power or time. A seat taken away while the GPU feeds the screen was not tried
+  either, only its model.
 
 - Whether any real driver gives the same pixels. The shader needs exact 32-bit
   integers and `texelFetch`, which ES 3 promises, and blends with the fixed
@@ -84,4 +134,4 @@ forgotten would not compile. `Glass` could have the second without the first.
 1. Try `bench/compositor-compare.sh` with `SCOOT_RENDERER=gpu` on a machine with a
    GPU: pixels, CPU time, memory. If it is not clearly cheaper there, stop.
 2. Done: a client's dma-buf is drawn without a copy (`DMABUF.md`).
-3. Show without reading back: render into GBM buffers and flip those.
+3. Done: it is shown without reading back ("On a screen").

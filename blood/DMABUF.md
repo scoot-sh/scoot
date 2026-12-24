@@ -15,8 +15,8 @@ memory. This is linux-dmabuf-v1 (version 6) and linux-drm-syncobj-v1 for
 A commit whose picture is not drawn yet waits in line; the last picture stays on the
 screen and everybody else goes on. A part's commits wait with the window's.
 
-Explicit sync is written and tested against the kernel, but **`--tty` does not offer it
-yet** (`Server.offer_points`); headless and nested do not either, as in Rust.
+Explicit sync is offered where Rust offers it: on a real screen that the GPU draws for
+(`GPU.md`).
 Captures into dma-bufs are refused as in Rust.
 
 ## What is proven, and how
@@ -57,7 +57,8 @@ Same VM as other work (load 5 to 15), medians, by turns (`compositor-dmabuf-cost
 | Memory (PSS) with the software GPU, at the end | 84 to 92 MB | 86 to 96 MB |
 | Clean release build | 199 s | 29 s |
 | Release build after an edit | 114 to 134 s | 1.9 to 2.6 s |
-| Tests built and run from nothing | not measured yet | 14 s (303) |
+| Tests built and run from nothing | 88 + 140 s | 14 s (303) |
+| Disk: build folder with tests, or build store | 3764 MB (release alone 476 MB) | 1000 to 1700 MB |
 | Tests after an edit | not timed | 3.9 to 4.5 s |
 
 **Where Blood does not win**: memory with a software GPU, which is nearly all Mesa's. Rust

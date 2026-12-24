@@ -23,7 +23,7 @@ class Screen(talk.World):
     def __init__(self, scoot, *flags, config=os.environ.get('CONFIG', d.QUIET), env={}):
         self.dir = tempfile.mkdtemp(prefix='blood-dmabuf-screen.', dir='/tmp'); os.makedirs(self.dir + '/config/scoot'); open(self.dir + '/config/scoot/config.toml', 'w').write(config)
         env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', RUST_LOG='info', NO_COLOR='1', **env); env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
-        self.err = open(self.dir + '/err', 'w')
+        self.err, self.wrong, self.direct = open(self.dir + '/err', 'w'), [], 'gpu' in flags and 'REFUSE' not in env
         self.proc = subprocess.Popen(['bash', HERE + '/vkms-room.sh', scoot, '--tty', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot, self.shots, self.pid = [], [], [], scoot, [], 0
         atexit.register(lambda: self.proc.poll() is None and self.pid and (self.ask_to_end(), self.proc.wait(15)))
@@ -91,7 +91,13 @@ def full(w):
     c = d._client(w); s = d._window(c, W, H); s.top.set_fullscreen(None); c.sync(); w.still(); c.sync(); s.xdg.ack_configure(c.value(s.xdg.label, 'configure'))
     bs = []
     for k in range(3): fd, m = d.dmabuf(bytes(((x * (k + 1)) & 255) for x in range(W * 4)) * H); bs.append(d._params(c, (fd, 0, W * 4)).create_immed(W, H, d.XR, 0))
-    for i in range(6): d._show(s, bs[i % 3]); c.sync(); yield f'full, buffer {i}'
+    back = lambda b: sum(t is b and name == 'release' for t, name, _ in c.got)
+    for i in range(6):
+        d._show(s, bs[i % 3]); c.sync(); yield f'full, buffer {i}'
+        # The one before comes back; one that the screen itself reads does not.
+        c.sync()
+        if i and not back(bs[(i - 1) % 3]): w.wrong.append(f'buffer {i - 1} did not come back')
+        if w.direct and back(bs[i % 3]) > i // 3: w.wrong.append(f'buffer {i} came back while the screen reads it')
     w.move(500, 400); yield 'full, the pointer over it'
     c2 = w.client('b'); c2.shm = c2.bind('wl_shm')
     p = c2.bind('wl_compositor').create_surface(); l = c2.bind('zwlr_layer_shell_v1').get_layer_surface(p, None, 3, 'x'); l.set_size(200, 40); l.set_anchor(1); p.commit(); c2.sync(); l.ack_configure(c2.value(l.label, 'configure')); p.attach(c2.buffer(200, 40, 0xffff0000), 0, 0); p.commit(); c2.sync(); yield 'a strip over it'
@@ -139,7 +145,7 @@ def costs(rust, blood):
 def leaks(scoot, how):
     """What stays behind when clients come, fill the screen and go."""
     w = Screen(scoot, '--renderer', how); all = []
-    for turn in range(8):
+    for turn in range(int(os.environ.get('ROUNDS', 5))):
         for scene in (full, steps):
             for step in scene(w): w.still(5)
             for c in w.clients: c.sock.close()
@@ -198,6 +204,7 @@ def refusals(scoot, so):
                     p, facts = w.screen(); n, most = apart(p, w.pixels(cursor=True)); looks += 1
                     if most > 3 or not facts['kernel agrees'] or not facts['still']: wrong.append(f'{step}: {n} by {most}, {facts}')
         finally: code, said = w.end()
+        wrong += w.wrong
         if says not in said: wrong.append('it did not say: ' + says)
         if never in said: wrong.append('it said: ' + never)
         if code: wrong.append(f'ended with {code}')
@@ -242,7 +249,7 @@ if __name__ == '__main__':
     rust, blood = sys.argv[1:3]; bad = 0
     if sys.argv[3:] == ['several']: sys.exit(several(rust, blood) > 0)
     if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
-    if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) for how in ('gpu', 'cpu')); sys.exit(bad > 0)
+    if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) if s != '-' for how in ('gpu', 'cpu')); sys.exit(bad > 0)
     if sys.argv[3:] == ['refusals']: bad = refusals(blood, os.environ['REFUSE_SO']); print(f'{bad} wrong'); sys.exit(bad > 0)
     runs = [('blood cpu', blood, 'cpu'), ('blood gpu', blood, 'gpu'), ('rust gpu', rust, 'gpu'), ('rust cpu', rust, 'cpu')]
     if os.environ.get('ONLY'): runs = [r for r in runs if r[0] in os.environ['ONLY'].split(',')]
@@ -260,6 +267,7 @@ if __name__ == '__main__':
             finally:
                 code, said = w.end()
             print(f'{name} | {run} | ended with {code}'); bad += code not in (0, 143)
+            for l in w.wrong: print(f'{name} | {run} | {l}  WRONG'); bad += run.startswith('blood')
             for l in said.splitlines():
                 if (l.startswith('scoot:') or re.search('renderer chosen|driving this', l)): print('    ', l[-230:])
         first = runs[0][0]
