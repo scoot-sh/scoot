@@ -409,6 +409,15 @@ priv fn Conn.reply(mut c: Conn, e: Event, kind: u8, error: [u8], signature: [u8]
     if c.stage != .Live && c.stage != .Hello { c.out.bad = true }
 }
 
+/// The same for a call that was put off, by who sent it and its serial: the
+/// event itself is gone by then. An empty `error` starts an answer.
+pub fn Conn.answer_later(mut c: Conn, to: [u8], answers: u32, error: [u8], signature: [u8]) {
+    c.drop_unended()
+    let serial = c.next_serial()
+    c.out.begin(Head { kind: if error.len() > 0 { ERROR } else { RETURN }, serial, path: "", interface: "", member: "", error, answers, to, signature })
+    if c.stage != .Live { c.out.bad = true }
+}
+
 /// Starts a signal, to everyone who asked for it or, given `to`, to one.
 pub fn Conn.signal(mut c: Conn, to: [u8], path: [u8], interface: [u8], member: [u8], signature: [u8]) {
     c.drop_unended()

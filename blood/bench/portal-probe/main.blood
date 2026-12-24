@@ -1,0 +1,148 @@
+/// Plays a story to the portal: a file of lines with tabs between their words,
+/// and prints each answer and each signal under the line it came after.
+namespace portal_probe
+
+const NAME: str = "org.freedesktop.impl.portal.desktop.scoot"
+const OBJECT: str = "/org/freedesktop/portal/desktop"
+const SHORTCUTS: str = "org.freedesktop.impl.portal.GlobalShortcuts"
+
+struct App { name: str, l: dbus.Link }
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${line}\n") ?? () }
+
+/// Takes in what comes until `ms` pass without anything; whether `token` was
+/// answered.
+priv fn hear(mut a: App, token: u64, ms: u64, signals: bool) -> bool needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let there = token == 0
+    let end = dbus.sys.now_ms() + (if there { ms } else { 7000 })
+    while dbus.sys.now_ms() < end {
+        if a.l.finish() { say("lost: ${a.l.why}"); return false }
+        dbus.sys.wait(a.l.socket, a.l.wants(), end - dbus.sys.now_ms())
+        a.l.turn(true, false, false)
+        while a.l.conn.next() is .Some(e) {
+            let body = a.l.conn.text(e.m.body)
+            if e.what == .Signal && signals && !a.l.conn.is(e.m.interface, dbus.BUS) {
+                say("signal ${std.text.from_utf8_lossy(a.l.conn.text(e.m.path))} ${std.text.from_utf8_lossy(a.l.conn.text(e.m.member))} ${std.text.from_utf8_lossy(a.l.conn.text(e.m.signature))} ${std.enc.hex_str(body)}")
+            }
+            if e.what == .Ready && token == 99 { return true }
+            if (e.what == .Reply || e.what == .Failed) && e.token == token {
+                if token > 1 { say("${a.name}: ${std.text.from_utf8_lossy(a.l.conn.text(e.m.error))} ${std.text.from_utf8_lossy(a.l.conn.text(e.m.signature))} ${std.enc.hex_str(body)}") }
+                return true
+            }
+        }
+    }
+    if !there { say("${a.name}: no answer") }
+    there
+}
+
+priv fn open(address: str, name: str) -> App needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let a = App { name: name.clone(), l: dbus.Link.open(dbus.session_bus(address, ""), 4_000_000) }
+    let _ = hear(mut a, 99, 0, false)
+    a
+}
+
+priv fn word(w: Vec<str>, i: u64) -> str { if i < w.len() { w[i].clone() } else { "" } }
+
+priv fn send(mut a: App, w: Vec<str>) {
+    if w[0] == "call" {
+        a.l.conn.call(NAME, word(w, 2), word(w, 3), word(w, 4), "", .Some(2))
+        return
+    }
+    if w[0] == "get" {
+        a.l.conn.call(NAME, OBJECT, dbus.PROPERTIES, "Get", "ss", .Some(2))
+        a.l.conn.out.text(word(w, 2))
+        a.l.conn.out.text(word(w, 3))
+        return
+    }
+    let (member, sig) = match w[0] { "create" => ("CreateSession", "oosa{sv}"), "bind" => ("BindShortcuts", "ooa(sa{sv})sa{sv}"), "list" => ("ListShortcuts", "oo"), "configure" => ("ConfigureShortcuts", "osa{sv}"), _ => ("BindShortcuts", "s") }
+    a.l.conn.call(NAME, OBJECT, SHORTCUTS, member, sig, .Some(2))
+    a.l.conn.out.text(word(w, 2))
+    if w[0] == "wrong" { return }
+    if w[0] == "configure" { a.l.conn.out.text("") } else { a.l.conn.out.text(word(w, 3)) }
+    if w[0] == "list" { return }
+    if w[0] == "create" { a.l.conn.out.text(word(w, 4)) }
+    if w[0] == "bind" {
+        let all = a.l.conn.out.array(8)
+        // Each is a name, a description and a trigger; "-" is none.
+        let i: u64 = 4
+        while i + 2 < w.len() {
+            a.l.conn.out.enter()
+            a.l.conn.out.text(w[i])
+            let about = a.l.conn.out.array(8)
+            a.l.conn.out.entry("other", "ai")
+            let n = a.l.conn.out.array(4)
+            a.l.conn.out.i32(7)
+            a.l.conn.out.close(n)
+            a.l.conn.out.leave()
+            if w[i + 1] != "-" { a.l.conn.out.text_entry("description", w[i + 1]) }
+            if w[i + 2] != "-" { a.l.conn.out.text_entry("preferred_trigger", w[i + 2]) }
+            a.l.conn.out.close(about)
+            a.l.conn.out.leave()
+            i += 3
+        }
+        a.l.conn.out.close(all)
+        a.l.conn.out.text("")
+    }
+    let none = a.l.conn.out.array(8)
+    a.l.conn.out.text_entry("some", "thing")
+    a.l.conn.out.close(none)
+}
+
+/// `rounds` lists, one after another, and how long each took.
+priv fn time(mut a: App, w: Vec<str>, rounds: u64) needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let from = std.perf.now_ns()
+    for _ in 0..rounds {
+        send(mut a, w)
+        let _ = a.l.conn.end()
+        let there = false
+        while !there {
+            let _ = a.l.finish()
+            dbus.sys.wait(a.l.socket, a.l.wants(), 5000)
+            a.l.turn(true, false, false)
+            while a.l.conn.next() is .Some(e) { if e.what == .Reply || e.what == .Failed { there = true } }
+        }
+    }
+    std.sys.Stdio.eprintln("${(std.perf.now_ns() - from) / rounds / 1000} us a list")
+}
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    if args.len() < 1 { return 2 }
+    provide { dbus.sys.Sys, scootkit.sys.Sys } {
+        let address = std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? ""
+        let quiet = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 40 } else { 40 }
+        let ear = open(address, "ear")
+        let _ = ear.l.conn.add_match("type='signal',sender='${NAME}'", .Some(1))
+        let _ = hear(mut ear, 1, 0, false)
+        let apps: Vec<App> = []
+        let story = std.text.from_utf8_lossy(std.sys.Fs.read(args[0]) ?? [])
+        for line in story.lines() {
+            say("> ${line}")
+            let w: Vec<str> = []
+            for x in line.split("\t") { w.push(x.clone()) }
+            if w.len() < 2 { continue }
+            if w[0] == "scoot" {
+                let why = scootkit.control.tell_scoot(scootkit.control.scoot_path() ?? "", "${w[1]}\n")
+                if why != "" { say("scoot: ${why}") }
+            } else if w[0] == "sleep" {
+                std.sys.Clock.sleep(std.time.millis(std.num.parse_i64(w[1]) ?? 0))
+            } else if w[0] == "open" {
+                apps.push(open(address, w[1]))
+            } else {
+                let .Some(i) = apps.find_index({ a => a.name == w[1] }) else { continue }
+                if w[0] == "quit" {
+                    apps[i].l.close()
+                    let _ = apps.try_remove(i)
+                } else if w[0] == "time" {
+                    time(mut apps[i], ["list", w[1].clone(), "/r", w[2].clone()], 2000)
+                } else {
+                    send(mut apps[i], w)
+                    if !apps[i].l.conn.end() { say("not sent"); continue }
+                    let _ = hear(mut apps[i], 2, 0, false)
+                }
+            }
+            let _ = hear(mut ear, 0, quiet, true)
+        }
+    }
+    0
+}

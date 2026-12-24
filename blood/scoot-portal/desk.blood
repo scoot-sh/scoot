@@ -1,0 +1,438 @@
+/// Who has which shortcuts, and what to do about it: calls and news in, deeds
+/// out, and no I/O. Its answers wait in line for scoot, one request at a time.
+///
+/// scoot forgets a connection's shortcuts when it ends. So what is remembered
+/// here is registered anew on each connection, before anything else is asked.
+namespace portal
+
+/// One shortcut an app asks for.
+@derive(Eq, Hash)
+pub struct Wish {
+    pub id: str
+    pub description: Option<str> = .None
+    pub trigger: Option<str> = .None
+}
+
+/// One of the shortcuts scoot has, and the keys that press it.
+@derive(Eq, Hash)
+pub struct Row {
+    pub app: str
+    pub id: str
+    pub description: Option<str> = .None
+    pub bound: Option<str> = .None
+}
+
+/// Who waits for an answer.
+@derive(Eq, Hash)
+pub struct Caller {
+    pub name: str
+    pub serial: u32
+}
+
+pub enum Call {
+    Create { request: str, session: str, app: str }
+    Bind { request: str, session: str, wishes: Vec<Wish> }
+    List { session: str }
+    Configure { session: str }
+    /// Of a request or a session, whichever the path is.
+    Close { path: str }
+}
+
+@derive(Eq, Hash)
+pub enum Ask {
+    Register { app: str, wish: Wish }
+    Unregister { app: str, id: str }
+    List
+}
+
+@derive(Eq, Hash)
+pub enum Deed {
+    /// Connect to scoot: say `opened` or `refused`.
+    Dial
+    /// Ask scoot, and say `rows`, `denied` or `lost`.
+    Ask(Ask)
+    /// The empty answer, the one to a new session, and the list.
+    Done(Caller)
+    Created(Caller)
+    Listed { to: Caller, rows: Vec<Row> }
+    /// `InvalidArgs` with a reason, `Failed`, `UnknownObject`.
+    Refused { to: Caller, why: str }
+    Failed(Caller)
+    Unknown(Caller)
+    Changed { session: str, rows: Vec<Row> }
+    Pressed { session: str, id: str, at: u32, down: bool }
+    Closed { session: str }
+}
+
+@derive(Eq, Hash)
+priv struct Session {
+    path: str
+    app: str
+    owner: str
+    wishes: Vec<Wish> = []
+    /// What it was last told that the app has.
+    told: Vec<Row> = []
+}
+
+@derive(Eq, Hash)
+priv enum Job {
+    Bind { to: Caller, session: str, app: str, left: Vec<Wish>, done: Vec<Wish> }
+    List { to: Caller, session: str, app: str }
+    Restore { app: str, wish: Wish }
+    Drop { app: str, id: str }
+    /// See what changed, and tell.
+    Look
+}
+
+@derive(Eq, Hash)
+priv enum Scoot {
+    /// No connection, and how many times one was refused since a job waits.
+    Away { refused: u32 }
+    Dialing { refused: u32 }
+    Idle
+    /// A request for this job is on its way.
+    Asked(Job)
+}
+
+@derive(Eq, Hash)
+pub struct Desk {
+    priv sessions: Vec<Session> = []
+    /// Requests that were made and may be closed.
+    priv requests: Vec<str> = []
+    priv jobs: Vec<Job> = []
+    priv scoot: Scoot = .Away { refused: 0 }
+    /// Connections in a row that ended on a request.
+    priv lost: u32 = 0
+}
+
+const MAX_SESSIONS: u64 = 4096
+const MAX_REQUESTS: u64 = 8192
+/// Calls that wait for scoot at once.
+const MAX_JOBS: u64 = 4096
+/// After this many a call has failed: a second, at the pace `RETRY_MS` sets.
+const MAX_REFUSED: u32 = 5
+const MAX_LOST: u32 = 3
+pub const RETRY_MS: u64 = 200
+
+priv fn is_plain(text: str, most: u64, more: str) -> bool {
+    let d: [u8] = text
+    if d.len() == 0 || d.len() > most { return false }
+    for c in d {
+        let low = c | 0x20
+        if !(low >= 'a' && low <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || more.contains(std.text.from_utf8_lossy([c]))) { return false }
+    }
+    true
+}
+
+priv fn rows_of(rows: Vec<Row>, app: str) -> Vec<Row> {
+    let own: Vec<Row> = []
+    for r in rows { if r.app == app { own.push(r.clone()) } }
+    own
+}
+
+priv fn Desk.find(d: Desk, path: str) -> Option<u64> { d.sessions.find_index({ s => s.path == path }) }
+
+/// Whether a session of `app` still wants `id`.
+priv fn Desk.wanted(d: Desk, app: str, id: str) -> bool {
+    for s in d.sessions { if s.app == app { for w in s.wishes { if w.id == id { return true } } } }
+    false
+}
+
+pub fn Desk.called(mut d: Desk, move to: Caller, move call: Call, mut out: Vec<Deed>) {
+    match move call {
+        .Create { request, session, app } => {
+            d.remember(move request)
+            let why = d.create(move session, move app, to.name)
+            out.push(if why == "" { .Created(to) } else { .Refused { to, why } })
+        }
+        .Bind { request, session, wishes } => {
+            d.remember(move request)
+            let app = d.app_of(session, to.name)
+            if app is .Err(why) {
+                out.push(.Refused { to, why: why.clone() })
+            } else if app is .Ok(name) {
+                d.queue(.Bind { to, session, app: name.clone(), left: wishes, done: [] }, mut out)
+            }
+        }
+        .List { session } => {
+            let app = d.app_of(session, to.name)
+            if app is .Err(why) {
+                out.push(.Refused { to, why: why.clone() })
+            } else if app is .Ok(name) {
+                d.queue(.List { to, session, app: name.clone() }, mut out)
+            }
+        }
+        .Configure { session } => {
+            // Which keys press what is the user's to say, in scoot's config.
+            let app = d.app_of(session, to.name)
+            if app is .Err(why) { out.push(.Refused { to, why: why.clone() }) } else { out.push(.Done(to)) }
+        }
+        .Close { path } => {
+            if d.find(path) is .Some(i) {
+                d.end(i, mut out)
+                out.push(.Done(to))
+            } else if d.requests.find_index({ r => r == path }) is .Some(i) {
+                let _ = d.requests.try_remove(i)
+                out.push(.Done(to))
+            } else {
+                out.push(.Unknown(to))
+            }
+        }
+    }
+    d.go_on(mut out)
+}
+
+priv fn Desk.remember(mut d: Desk, move request: str) {
+    if d.requests.contains(request) { return }
+    if d.requests.len() >= MAX_REQUESTS { d.requests.clear() }
+    d.requests.push(request)
+}
+
+/// Returns why there is no such session now.
+priv fn Desk.create(mut d: Desk, move path: str, move app: str, owner: str) -> str {
+    if d.find(path) is .Some(i) { return if d.sessions[i].app == app { "" } else { "session handle is taken" } }
+    if d.sessions.len() >= MAX_SESSIONS { return "too many sessions" }
+    if !path.starts_with("/") || !is_plain(path, 512, "/") || !is_plain(app, 256, ".") { return "bad session handle or app id" }
+    d.sessions.push(Session { path, app, owner: owner.clone() })
+    ""
+}
+
+/// The app whose session `path` is, if it is `who`'s.
+priv fn Desk.app_of(d: Desk, path: str, who: str) -> Result<str, str> {
+    let .Some(i) = d.find(path) else { return .Err("no such session") }
+    if d.sessions[i].owner == who { .Ok(d.sessions[i].app.clone()) } else { .Err("session belongs to another sender") }
+}
+
+/// Ends a session, and gives back what no other wants.
+priv fn Desk.end(mut d: Desk, i: u64, mut out: Vec<Deed>) {
+    let .Some(s) = (try d.sessions.remove(i)).ok() else { return }
+    for w in s.wishes { d.give_back(s.app, w.id) }
+    out.push(.Closed { session: s.path.clone() })
+}
+
+/// A connection scoot does not have holds nothing to give back.
+priv fn Desk.give_back(mut d: Desk, app: str, id: str) {
+    if !(d.scoot is .Idle | .Asked(_)) || d.wanted(app, id) { return }
+    d.jobs.push(.Drop { app: app.clone(), id: id.clone() })
+}
+
+/// Whoever held `name` on the bus is gone, and so are its sessions.
+pub fn Desk.gone(mut d: Desk, name: str, mut out: Vec<Deed>) {
+    let i: u64 = 0
+    while i < d.sessions.len() { if d.sessions[i].owner == name { d.end(i, mut out) } else { i += 1 } }
+    d.go_on(mut out)
+}
+
+priv fn Desk.queue(mut d: Desk, move job: Job, mut out: Vec<Deed>) {
+    if d.jobs.len() < MAX_JOBS { d.jobs.push(job) } else { fail_job(move job, mut out) }
+}
+
+priv fn fail_job(move job: Job, mut out: Vec<Deed>) {
+    match move job {
+        .Bind { to, .. } => out.push(.Failed(to))
+        .List { to, .. } => out.push(.Failed(to))
+        _ => {}
+    }
+}
+
+priv fn Desk.take(mut d: Desk) -> Option<Job> { (try d.jobs.remove(0)).ok() }
+
+/// Puts `first` before the jobs that wait.
+priv fn Desk.put_first(mut d: Desk, move first: Vec<Job>) {
+    first.append_move(std.mem.take(mut d.jobs))
+    d.jobs = first
+}
+
+/// The job whose request was on its way; scoot is then idle.
+priv fn Desk.asked(mut d: Desk) -> Option<Job> {
+    match move std.mem.replace(mut d.scoot, .Idle) {
+        .Asked(job) => .Some(job)
+        other => {
+            d.scoot = other
+            .None
+        }
+    }
+}
+
+/// What a job has scoot asked next; `None` when it is needless by now.
+priv fn Desk.question(d: Desk, job: Job) -> Option<Ask> {
+    match job {
+        .Bind { app, left, .. } => if left.len() > 0 { .Some(.Register { app: app.clone(), wish: left[0].clone() }) } else { .Some(.List) }
+        .List { .. } | .Look => .Some(.List)
+        .Restore { app, wish } => if d.wanted(app, wish.id) { .Some(.Register { app: app.clone(), wish: wish.clone() }) } else { .None }
+        .Drop { app, id } => if d.wanted(app, id) { .None } else { .Some(.Unregister { app: app.clone(), id: id.clone() }) }
+    }
+}
+
+/// Does what can be done now for the jobs that wait.
+priv fn Desk.go_on(mut d: Desk, mut out: Vec<Deed>) {
+    // After a refusal the clock says when: `again`.
+    if d.scoot is .Away { refused } && refused == 0 && d.jobs.len() > 0 {
+        d.scoot = .Dialing { refused: 0 }
+        out.push(.Dial)
+    }
+    while d.scoot is .Idle {
+        let .Some(job) = d.take() else { return }
+        if d.question(job) is .Some(ask) {
+            d.scoot = .Asked(job)
+            out.push(.Ask(ask))
+        }
+    }
+}
+
+/// Has scoot's list compared with what the sessions know, unless that is about
+/// to be done anyway.
+priv fn Desk.look(mut d: Desk) {
+    if d.sessions.len() == 0 { return }
+    if !d.jobs.any({ j => j is .Look }) { d.jobs.push(.Look) }
+}
+
+/// scoot is there: everything is registered anew.
+pub fn Desk.opened(mut d: Desk, mut out: Vec<Deed>) {
+    if !(d.scoot is .Dialing { .. }) { return }
+    d.scoot = .Idle
+    let all: Vec<Job> = []
+    for s in d.sessions {
+        for w in s.wishes {
+            let there = false
+            for j in all { if j is .Restore { app, wish } && app == s.app && wish.id == w.id { there = true } }
+            if !there { all.push(.Restore { app: s.app.clone(), wish: w.clone() }) }
+        }
+    }
+    d.put_first(move all)
+    d.go_on(mut out)
+}
+
+pub fn Desk.refused(mut d: Desk, mut out: Vec<Deed>) {
+    let .Dialing { refused } = d.scoot else { return }
+    if refused + 1 < MAX_REFUSED {
+        d.scoot = .Away { refused: refused + 1 }
+        return
+    }
+    d.scoot = .Away { refused: 0 }
+    for job in move std.mem.take(mut d.jobs) { fail_job(move job, mut out) }
+}
+
+pub fn Desk.empty(d: Desk) -> bool { d.sessions.len() == 0 }
+
+/// Whether `again` is to be said in `RETRY_MS`.
+pub fn Desk.waits(d: Desk) -> bool { d.scoot is .Away { refused } && refused > 0 }
+
+pub fn Desk.again(mut d: Desk, mut out: Vec<Deed>) {
+    let .Away { refused } = d.scoot else { return }
+    if d.jobs.len() == 0 {
+        d.scoot = .Away { refused: 0 }
+        return
+    }
+    d.scoot = .Dialing { refused }
+    out.push(.Dial)
+}
+
+/// The connection ended, or no sense came out of it.
+pub fn Desk.lost(mut d: Desk, mut out: Vec<Deed>) {
+    if !(d.scoot is .Idle | .Asked(_)) { return }
+    if d.asked() is .Some(job) {
+        d.lost += 1
+        if d.lost < MAX_LOST { d.put_first([job]) } else {
+            d.lost = 0
+            fail_job(move job, mut out)
+        }
+    }
+    d.scoot = .Away { refused: 0 }
+    // With the connection went what it held, so half a bind starts over.
+    for job in move std.mem.take(mut d.jobs) {
+        match move job {
+            .Restore { .. } | .Drop { .. } => {}
+            .Bind { to, session, app, left, done } => {
+                done.append_move(left)
+                d.jobs.push(.Bind { to, session, app, left: done, done: [] })
+            }
+            other => d.jobs.push(other)
+        }
+    }
+    if d.sessions.any({ s => s.wishes.len() > 0 }) { d.look() }
+    d.go_on(mut out)
+}
+
+/// scoot did what was asked, and this is what it has now.
+pub fn Desk.rows(mut d: Desk, rows: Vec<Row>, mut out: Vec<Deed>) {
+    let .Some(job) = d.asked() else { return }
+    d.lost = 0
+    match move job {
+        .Bind { to, session, app, left, done } => {
+            if (try left.remove(0)).ok() is .Some(w) { done.push(w) }
+            if left.len() > 0 { d.put_first([.Bind { to, session, app, left, done }]) } else { d.bound(move to, session, app, move done, rows, mut out) }
+        }
+        .List { to, app, .. } => out.push(.Listed { to, rows: rows_of(rows, app) })
+        .Look => d.tell(rows, .None, mut out)
+        .Restore { .. } | .Drop { .. } => {}
+    }
+    d.go_on(mut out)
+}
+
+/// Tells each session, or those of one app, of rows it does not know.
+priv fn Desk.tell(mut d: Desk, rows: Vec<Row>, app: Option<str>, mut out: Vec<Deed>) {
+    for s in mut d.sessions {
+        if app is .Some(a) && a != s.app { continue }
+        let own = rows_of(rows, s.app)
+        if own == s.told { continue }
+        out.push(.Changed { session: s.path.clone(), rows: own.clone() })
+        s.told = own
+    }
+}
+
+priv fn Desk.bound(mut d: Desk, move to: Caller, path: str, app: str, move done: Vec<Wish>, rows: Vec<Row>, mut out: Vec<Deed>) {
+    let ours = d.sessions.find_index({ s => s.path == path && s.app == app && s.owner == to.name })
+    let .Some(i) = ours else {
+        // It ended while scoot was asked.
+        d.undo(app, done)
+        out.push(.Refused { to, why: "no such session" })
+        return
+    }
+    for w in move done {
+        let old = d.sessions[i].wishes.find_index({ x => x.id == w.id })
+        if old is .Some(k) { d.sessions[i].wishes[k] = w } else { d.sessions[i].wishes.push(w) }
+    }
+    d.tell(rows, .Some(app.clone()), mut out)
+    out.push(.Listed { to, rows: rows_of(rows, app) })
+}
+
+/// Gives back what a bind that came to nothing had registered.
+priv fn Desk.undo(mut d: Desk, app: str, done: Vec<Wish>) {
+    for w in done {
+        d.give_back(app, w.id)
+        // Another session's, or an older one of this: as it was.
+        for s in d.sessions {
+            if s.app != app { continue }
+            if s.wishes.find_index({ x => x.id == w.id }) is .Some(i) {
+                d.jobs.push(.Restore { app: app.clone(), wish: s.wishes[i].clone() })
+                break
+            }
+        }
+    }
+}
+
+/// scoot said no, and why.
+pub fn Desk.denied(mut d: Desk, why: str, mut out: Vec<Deed>) {
+    let .Some(job) = d.asked() else { return }
+    d.lost = 0
+    match move job {
+        .Bind { to, app, left, done, .. } => {
+            d.undo(app, done)
+            out.push(if left.len() > 0 { .Refused { to, why: "bad shortcut: ${why}" } } else { .Failed(to) })
+        }
+        .List { to, .. } => out.push(.Failed(to))
+        _ => {}
+    }
+    d.go_on(mut out)
+}
+
+/// scoot's list may be another now, or scoot itself.
+pub fn Desk.stirred(mut d: Desk, mut out: Vec<Deed>) {
+    d.look()
+    if d.waits() { d.again(mut out) } else { d.go_on(mut out) }
+}
+
+pub fn Desk.pressed(d: Desk, app: str, id: str, at: u32, down: bool, mut out: Vec<Deed>) {
+    for s in d.sessions { if s.app == app { out.push(.Pressed { session: s.path.clone(), id: id.clone(), at, down }) } }
+}

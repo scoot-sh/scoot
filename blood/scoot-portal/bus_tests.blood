@@ -1,0 +1,118 @@
+/// What the portal reads and writes, on its bus and to scoot.
+namespace portal
+
+priv fn bind_body(ids: [str], text: str) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text("/r")
+    w.text("/s")
+    let all = w.array(8)
+    for id in ids {
+        w.enter()
+        w.text(id)
+        let about = w.array(8)
+        w.entry("other", "ai")
+        let n = w.array(4)
+        w.i32(3)
+        w.close(n)
+        w.leave()
+        w.text_entry("description", text)
+        w.text_entry("preferred_trigger", text)
+        w.close(about)
+        w.leave()
+    }
+    w.close(all)
+    w.text("")
+    let none = w.array(8)
+    w.close(none)
+    w.out.clone()
+}
+
+test "a bind is read, and its texts cut between two letters" {
+    let long = "é".repeat(700)
+    let .Some(.Bind { request, session, wishes }) = read_call("BindShortcuts", bind_body(["x", "é${"é".repeat(63)}z"], long)) else { assert false; return }
+    assert request == "/r" && session == "/s" && wishes.len() == 2
+    assert wishes[0].id == "x" && (wishes[0].description ?? "") == "é".repeat(512) && (wishes[0].trigger ?? "") == "é".repeat(128)
+    assert wishes[1].id == "é".repeat(64)
+}
+
+test "a shortcut without a name, or too many, is no bind" {
+    assert read_call("BindShortcuts", bind_body([""], "x")) is .None
+    assert read_call("BindShortcuts", bind_body(Vec.filled<str>(512, "x"), "x")) is .Some(_)
+    assert read_call("BindShortcuts", bind_body(Vec.filled<str>(513, "x"), "x")) is .None
+}
+
+test "a damaged body is refused or read, and never more than that" {
+    let whole = bind_body(["x", "yy", "zzz"], "about")
+    for n in 0..whole.len() { assert read_call("BindShortcuts", whole.view_range(0, n)) is .None }
+    verify.property(seed: 9, trials: 20_000) { mut t =>
+        let d = whole.clone()
+        for _ in 0..t.pick(4) + 1 { let at = t.pick(d.len()); d[at] = t.pick(256).to_u8() }
+        for m in ["BindShortcuts", "CreateSession", "ListShortcuts", "ConfigureShortcuts"] {
+            if read_call(m, d) is .Some(.Bind { wishes, .. }) { if wishes.len() > MAX_WISHES || wishes.any({ w => w.id == "" }) { return false } }
+        }
+        true
+    }
+}
+
+test "what scoot is asked is JSON, whatever an app calls its keys" {
+    let wish = Wish { id: "a\"\\\n", trigger: .Some("super+é") }
+    let line = line_of(.Register { app: "org.a", wish })
+    assert line.ends_with("}\n") && line.count("\n") == 1
+    let c = std.json.Cursor.new(line)
+    assert c.field("type")?.as_str()? == "shortcut_register" && c.field("app_id")?.as_str()? == "org.a"
+    assert c.field("shortcut_id")?.as_str()? == "a\"\\\n" && c.field("preferred_trigger")?.as_str()? == "super+é"
+    assert c.opt_str("description")? is .None
+    assert line_of(.List) == "{\"type\":\"shortcuts\"}\n"
+    assert line_of(.Unregister { app: "a", id: "b" }) == "{\"type\":\"shortcut_unregister\",\"app_id\":\"a\",\"shortcut_id\":\"b\"}\n"
+}
+
+test "what scoot says is read, and what makes no sense is nothing" {
+    let .Rows(rows) = read_news(r##"{"type":"shortcuts","shortcuts":[{"app_id":"a","shortcut_id":"x","description":"é","bound":"super+x","conflicted":false},{"app_id":"b","shortcut_id":"y","conflicted":true}]}"##) else { assert false; return }
+    assert rows == [Row { app: "a", id: "x", description: .Some("é"), bound: .Some("super+x") }, Row { app: "b", id: "y" }]
+    let .Pressed { app, id, at, down } = read_news(r##"{"type":"shortcut_deactivated","app_id":"a","shortcut_id":"x","timestamp_ms":4300}"##) else { assert false; return }
+    assert app == "a" && id == "x" && at == 4300 && !down
+    assert read_news(r##"{"type":"shortcuts_changed"}"##) is .Stirred && read_news(r##"{"type":"subscribed"}"##) is .Subscribed
+    assert read_news(r##"{"type":"error","message":"no"}"##) is .Denied(_)
+    for bad in ["", "{}", "[1]", r##"{"type":"shortcuts"}"##, r##"{"type":"shortcuts","shortcuts":[{"app_id":"a"}]}"##, r##"{"type":"shortcut_activated","app_id":"a"}"##, r##"{"type":"focused"}"##] { assert read_news(bad) is .Other }
+}
+
+test "who may ask what of a session" {
+    let d = Desk {}
+    let out: Vec<Deed> = []
+    let me = Caller { name: ":1.1", serial: 7 }
+    d.called(me.clone(), .Create { request: "/r", session: "/s", app: "org.a" }, mut out)
+    d.called(Caller { name: ":1.2", serial: 1 }, .List { session: "/s" }, mut out)
+    d.called(me.clone(), .Create { request: "/r", session: "/s", app: "org.b" }, mut out)
+    d.called(me.clone(), .Create { request: "/r", session: "/s b", app: "org.a" }, mut out)
+    d.called(me.clone(), .Create { request: "/r", session: "/t", app: "" }, mut out)
+    d.called(me.clone(), .Create { request: "/r", session: "/${"t".repeat(512)}", app: "org.a" }, mut out)
+    d.called(me.clone(), .Configure { session: "/u" }, mut out)
+    d.called(me.clone(), .Close { path: "/r" }, mut out)
+    d.called(me.clone(), .Close { path: "/r" }, mut out)
+    let why: Vec<str> = []
+    for x in out { why.push(match x { .Refused { why, .. } => why.clone(), .Created(_) => "made", .Done(_) => "done", .Unknown(_) => "unknown", _ => "?" }) }
+    let bad = "bad session handle or app id"
+    assert why == ["made", "session belongs to another sender", "session handle is taken", bad.clone(), bad.clone(), bad.clone(), "no such session", "done", "unknown"]
+}
+
+test "sessions and the calls that wait have an end" {
+    let d = Desk {}
+    let out: Vec<Deed> = []
+    let me = Caller { name: ":1.1", serial: 7 }
+    for i in 0..4097 { d.called(me.clone(), .Create { request: "/r", session: "/s/${i}", app: "org.a" }, mut out) }
+    let .Refused { why, .. } = out[4096] else { assert false; return }
+    assert why == "too many sessions"
+    out.clear()
+    for _ in 0..4097 { d.called(me.clone(), .List { session: "/s/0" }, mut out) }
+    assert out.len() == 2 && out[0] is .Dial && out[1] is .Failed(_)
+}
+
+test "a press goes to every session of its app and to no other" {
+    let d = Desk {}
+    let out: Vec<Deed> = []
+    let me = Caller { name: ":1.1", serial: 7 }
+    for (s, a) in [("/1", "org.a"), ("/2", "org.b"), ("/3", "org.a")] { d.called(me.clone(), .Create { request: "/r", session: s.clone(), app: a.clone() }, mut out) }
+    out.clear()
+    d.pressed("org.a", "x", 5, true, mut out)
+    assert out == [Deed.Pressed { session: "/1", id: "x", at: 5, down: true }, Deed.Pressed { session: "/3", id: "x", at: 5, down: true }]
+}

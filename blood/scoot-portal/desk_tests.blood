@@ -1,0 +1,311 @@
+/// The desk against a scoot and a bus of its own: after every order of calls,
+/// goodbyes, answers, silences and restarts, each caller has had one answer,
+/// and scoot has the shortcuts of the sessions there are, no more and no less.
+namespace portal
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Act {
+    Create(u32)
+    Bind(u32, u32)
+    List(u32)
+    Close(u32)
+    Leave(u32)
+    /// scoot does what it was asked; or its answer never comes.
+    Answer
+    Silence
+    Die
+    Rise
+    Again
+    /// The user gives a shortcut a key; scoot's news of it, whenever it comes.
+    Key
+    News
+}
+
+@derive(Eq, Hash)
+priv struct Held { path: str, app: str, owner: str, ids: Vec<str> = [], told: Vec<Row> = [] }
+
+@derive(Eq, Hash)
+priv struct Owed { serial: u32, bind: Option<(str, u32)> = .None }
+
+@derive(Eq, Hash)
+priv struct World {
+    d: Desk = Desk {}
+    up: bool = true
+    open: bool = false
+    pending: Option<Ask> = .None
+    table: Vec<Row> = []
+    key: bool = false
+    held: Vec<Held> = []
+    owed: Vec<Owed> = []
+    wrong: str = ""
+}
+
+/// Sessions are 0 to 3: of two apps, each with two owners.
+priv fn path_of(n: u32) -> str { "/s/${n}" }
+priv fn app_of(n: u32) -> str { if n < 2 { "a" } else { "b" } }
+priv fn owner_of(n: u32) -> str { ":1.${n % 2}" }
+
+/// scoot does not take "bad".
+priv fn wishes_of(n: u32) -> Vec<Wish> {
+    match n {
+        0 => [Wish { id: "x" }]
+        1 => [Wish { id: "y", description: .Some("why") }, Wish { id: "x", description: .Some("other") }]
+        2 => [Wish { id: "x", description: .Some("lost") }, Wish { id: "bad" }]
+        _ => []
+    }
+}
+
+priv fn World.blame(mut w: World, why: str) { if w.wrong == "" { w.wrong = why.clone() } }
+
+priv fn World.rows(w: World, app: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for r in w.table { if r.app == app { out.push(Row { app: r.app.clone(), id: r.id.clone(), description: r.description.clone(), bound: if w.key && r.id == "x" { .Some("super+x") } else { .None } }) } }
+    out
+}
+
+priv fn World.all_rows(w: World) -> Vec<Row> {
+    let out = w.rows("a")
+    out.append_move(w.rows("b"))
+    out
+}
+
+priv fn World.settled(mut w: World, to: Caller) -> Option<(str, u32)> {
+    let .Some(i) = w.owed.find_index({ o => o.serial == to.serial }) else {
+        w.blame("an answer no one waits for")
+        return .None
+    }
+    let bind = w.owed[i].bind.clone()
+    let _ = w.owed.try_remove(i)
+    bind
+}
+
+/// Does the desk's deeds, and keeps the books it is held to.
+priv fn World.act(mut w: World, move out: Vec<Deed>) {
+    while out.len() > 0 {
+        let now = std.mem.take(mut out)
+        for deed in move now {
+            match deed {
+                .Dial => {
+                    if w.open { w.blame("a second connection") }
+                    w.open = w.up
+                    w.table.clear()
+                    if w.up { w.d.opened(mut out) } else { w.d.refused(mut out) }
+                }
+                .Ask(ask) => {
+                    if !w.open || w.pending is .Some(_) { w.blame("a question out of turn") }
+                    w.pending = .Some(ask)
+                }
+                .Done(to) | .Created(to) | .Failed(to) | .Unknown(to) => { let _ = w.settled(to) }
+                .Refused { to, .. } => { let _ = w.settled(to) }
+                .Listed { to, rows } => {
+                    let bind = w.settled(to)
+                    for r in rows { if r.app != rows[0].app { w.blame("another app's shortcuts") } }
+                    if bind is .Some((path, n)) {
+                        for h in mut w.held {
+                            if h.path != path { continue }
+                            for x in wishes_of(n) {
+                                if !h.ids.contains(x.id) { h.ids.push(x.id.clone()) }
+                                if !rows.any({ r => r.id == x.id }) { w.wrong = "bound, and not in the list" }
+                            }
+                        }
+                    }
+                }
+                .Changed { session, rows } => {
+                    let .Some(i) = w.held.find_index({ h => h.path == session }) else { w.blame("news for no session"); return }
+                    if w.held[i].told == rows { w.blame("no news") }
+                    w.held[i].told = rows.clone()
+                }
+                .Pressed { .. } => w.blame("no key was pressed")
+                .Closed { session } => {
+                    if w.held.find_index({ h => h.path == session }) is .Some(i) { let _ = w.held.try_remove(i) } else { w.blame("closed twice") }
+                }
+            }
+        }
+    }
+}
+
+priv fn World.caller(mut w: World, who: str, bind: Option<(str, u32)>) -> Caller {
+    let serial: u32 = 1
+    while w.owed.any({ o => o.serial == serial }) { serial += 1 }
+    w.owed.push(Owed { serial, bind: bind.clone() })
+    Caller { name: who.clone(), serial }
+}
+
+priv fn World.answer(mut w: World) {
+    let .Some(ask) = std.mem.take(mut w.pending) else { return }
+    let out: Vec<Deed> = []
+    match ask {
+        .Register { app, wish } => {
+            if wish.id == "bad" {
+                w.d.denied("no", mut out)
+                w.act(out)
+                return
+            }
+            let row = Row { app: app.clone(), id: wish.id.clone(), description: wish.description.clone() }
+            if w.table.find_index({ r => r.app == app && r.id == wish.id }) is .Some(i) { w.table[i] = row } else { w.table.push(row) }
+        }
+        .Unregister { app, id } => w.table.retain({ r => !(r.app == app && r.id == id) })
+        .List => {}
+    }
+    let rows = w.all_rows()
+    w.d.rows(rows, mut out)
+    w.act(out)
+}
+
+priv fn World.hang_up(mut w: World) {
+    w.open = false
+    w.pending = .None
+    w.table.clear()
+    let out: Vec<Deed> = []
+    w.d.lost(mut out)
+    w.act(out)
+}
+
+priv fn World.does(mut w: World, a: Act) {
+    let out: Vec<Deed> = []
+    match a {
+        .Create(n) => {
+            let to = w.caller(owner_of(n), .None)
+            if !w.held.any({ h => h.path == path_of(n) }) { w.held.push(Held { path: path_of(n), app: app_of(n), owner: owner_of(n) }) }
+            w.d.called(to, .Create { request: "/r", session: path_of(n), app: app_of(n) }, mut out)
+        }
+        .Bind(n, k) => {
+            let to = w.caller(owner_of(n), .Some((path_of(n), k)))
+            w.d.called(to, .Bind { request: "/r", session: path_of(n), wishes: wishes_of(k) }, mut out)
+        }
+        .List(n) => {
+            let to = w.caller(owner_of(n), .None)
+            w.d.called(to, .List { session: path_of(n) }, mut out)
+        }
+        .Close(n) => {
+            let to = w.caller(owner_of(n), .None)
+            w.d.called(to, .Close { path: path_of(n) }, mut out)
+        }
+        .Leave(n) => {
+            w.d.gone(owner_of(n), mut out)
+            w.act(std.mem.take(mut out))
+            if w.held.any({ h => h.owner == owner_of(n) }) { w.blame("a session outlived its owner") }
+        }
+        .Answer => w.answer()
+        .Silence => w.hang_up()
+        .Die => {
+            w.up = false
+            if w.open { w.hang_up() }
+        }
+        .Rise => {
+            w.up = true
+            w.d.stirred(mut out)
+        }
+        .Again => w.d.again(mut out)
+        .Key => w.key = !w.key
+        .News => w.d.stirred(mut out)
+    }
+    w.act(out)
+}
+
+/// Why the world is not as it should be once scoot has had its say.
+priv fn World.fault(s: World) -> str {
+    let w = s.clone()
+    if w.wrong != "" { return w.wrong.clone() }
+    if w.pending is .Some(_) && !w.open { return "asked without a connection" }
+    w.up = true
+    for round in 0..2 {
+        w.does(.News)
+        for _ in 0..200 {
+            if w.pending is .Some(_) { w.answer() } else if w.d.waits() { w.does(.Again) } else { break }
+        }
+        if round == 0 && w.owed.len() > 0 { return "a caller waits for ever" }
+    }
+    if w.wrong != "" { return w.wrong.clone() }
+    if w.pending is .Some(_) { return "it never rests" }
+    for h in w.held {
+        for id in h.ids { if !w.table.any({ r => r.app == h.app && r.id == id }) { return "scoot lacks a shortcut" } }
+        if h.told != w.rows(h.app) { return "a session does not know what its app has" }
+    }
+    for r in w.table { if !w.held.any({ h => h.app == r.app && h.ids.contains(r.id) }) { return "scoot has a shortcut no one wants" } }
+    // A shortcut said to be one thing by a bind that failed is what it was.
+    if w.table.any({ r => r.description == Option<str>.Some("lost") }) { return "a failed bind left its mark" }
+    ""
+}
+
+priv struct Small { sessions: u32, binds: u32, owed: u64 }
+
+impl verify.Model<World, Act> for Small {
+    fn init(_m: Small, mut out: Vec<World>) { out.push(World {}) }
+
+    fn actions(m: Small, w: World, mut out: Vec<Act>) {
+        for n in 0u32..m.sessions {
+            if w.owed.len() < m.owed {
+                out.push(.Create(n))
+                for k in 0u32..m.binds { out.push(.Bind(n, k)) }
+                out.push(.List(n))
+                out.push(.Close(n))
+            }
+            out.push(.Leave(n))
+        }
+        if w.pending is .Some(_) { out.push(.Answer); out.push(.Silence) }
+        out.push(if w.up { .Die } else { .Rise })
+        if w.d.waits() { out.push(.Again) }
+        out.push(.News)
+    }
+
+    fn step(_m: Small, s: World, a: Act) -> Option<World> {
+        let w = s.clone()
+        w.does(a)
+        .Some(w)
+    }
+
+    fn check(_m: Small, w: World, mut broken: Vec<verify.FailureId>) {
+        let why = w.fault()
+        if why != "" { broken.push(verify.FailureId.invariant(why, .Custom("wrong"))) }
+    }
+}
+
+priv fn told(path: [Act]) -> str {
+    let out = ""
+    for a in path { out = "${out} ${a}" }
+    out
+}
+
+/// Every order there is, until nothing new comes.
+priv fn assert_right(m: Small, states: u64) needs { std.r#test.Asserts } {
+    let found = verify.spec<Small, World, Act>(m.clone()).try_explore(name: "desk")
+    if found.verdict is .Violated { id, witness, .. } && witness is .Trace { steps, .. } { std.r#test.fail_msg("${id.text()}:${told(steps)}") }
+    found.verdict.assert_proved()
+    assert found.space.states_len() == states
+}
+
+impl verify.Named<Act> for Small {
+    fn action_name(_m: Small, a: Act) -> str { "${a}" }
+}
+
+test "every order with one session and a call at a time" { assert_right(Small { sessions: 1, binds: 3, owed: 1 }, 11618) }
+
+test "every order with two sessions of one app and a call at a time" { assert_right(Small { sessions: 2, binds: 1, owed: 1 }, 9440) }
+
+test "long stories of four sessions, two apps and many calls" {
+    verify.property(seed: 11, trials: 1500) { mut t =>
+        let w = World {}
+        let path: Vec<Act> = []
+        for _ in 0..60 {
+            let n = t.pick(4).to_u32()
+            let a: Act = match t.pick(16) {
+                0 | 1 => .Create(n)
+                2 | 3 | 4 => .Bind(n, t.pick(4).to_u32())
+                5 => .List(n)
+                6 => .Close(n)
+                7 => .Leave(n)
+                8 | 9 | 10 | 11 => if w.pending is .Some(_) { .Answer } else { .News }
+                12 => if w.pending is .Some(_) { .Silence } else { .News }
+                13 => if w.up { .Die } else { .Rise }
+                14 => if w.d.waits() { .Again } else { .Rise }
+                _ => .Key
+            }
+            path.push(a)
+            w.does(a)
+            let why = w.fault()
+            if why != "" { std.r#test.fail_msg("${why}:${told(path)}") }
+        }
+        true
+    }
+}

@@ -1,0 +1,275 @@
+namespace portal
+
+const USAGE: str = "scoot-globalshortcuts-portal: the GlobalShortcuts portal backend
+
+Usage: scoot-globalshortcuts-portal [daemon] [--help] [--version]
+
+Owns org.freedesktop.impl.portal.desktop.scoot and serves
+org.freedesktop.impl.portal.GlobalShortcuts v2 at
+/org/freedesktop/portal/desktop, registering shortcuts with the
+compositor over scoot-ipc and turning its global-shortcut events into
+Activated/Deactivated/ShortcutsChanged signals.
+
+With no command, runs the daemon.
+"
+const MOST: u64 = 1_048_576
+const MS: u64 = 1_000_000
+/// The bus or scoot gives no answer in this time.
+const PATIENCE: u64 = 5_000 * MS
+const FIRST_PAUSE: u64 = 200_000_000
+const MAX_PAUSE: u64 = 5_000 * MS
+
+const TOKEN_NAME: u64 = 1
+const TOKEN_OWNER: u64 = 2
+const TOKEN_WATCH: u64 = 3
+
+@derive(Copy, Eq)
+priv enum Who {
+    Bus
+    /// scoot's answers, and its events: a connection has either.
+    Scoot
+    Events
+    /// Alarms: the bus is slow to let us in, scoot to answer; time to call again.
+    Slow
+    Silent
+    Again
+    Resubscribe
+}
+
+/// The program, and why it ends.
+priv struct Portal {
+    desk: Desk = Desk {}
+    bus: dbus.Link
+    turn: scootkit.turn.Turn<Who>
+    path: str
+    scoot: scootkit.lines.Lines = scootkit.lines.Lines.new()
+    events: scootkit.lines.Lines = scootkit.lines.Lines.new()
+    pause: u64 = FIRST_PAUSE
+    /// `Again` is set, and `Resubscribe`.
+    resting: bool = false
+    calling: bool = false
+    deeds: Vec<Deed> = []
+    end: Option<(u8, str)> = .None
+}
+
+priv fn warn(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scoot-globalshortcuts-portal: ${text}") }
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let (help, version, daemon) = (false, false, false)
+    for a in std.os.args() {
+        if a == "daemon" && !daemon { daemon = true } else if a == "--help" || a == "-h" { help = true } else if a == "--version" || a == "-V" { version = true } else {
+            warn("unknown argument `${a}`")
+            return 2
+        }
+    }
+    if help { return scootkit.base.print(USAGE) }
+    if version { return scootkit.base.print("scoot-globalshortcuts-portal ${scootkit.version.VERSION}\n") }
+    provide { scootkit.sys.Sys, dbus.sys.Sys } { serve() }
+}
+
+priv fn serve() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let address = dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", std.os.env("XDG_RUNTIME_DIR") ?? "")
+    if address is .Unusable {
+        warn("the session bus address names nothing this daemon dials")
+        return 1
+    }
+    let p = Portal { bus: dbus.Link.open(move address, MOST), turn: scootkit.turn.Turn.new(), path: scootkit.control.scoot_path() ?? "" }
+    if p.bus.socket < 0 {
+        warn("no bus: ${p.bus.why}")
+        return 1
+    }
+    p.turn.wake(.Slow, std.perf.now_ns() + PATIENCE)
+    while p.end is .None { p.step() }
+    let (code, why) = p.end ?? (1, "")
+    warn(why)
+    p.scoot.close()
+    p.events.close()
+    p.bus.close()
+    code
+}
+
+priv fn Portal.step(mut p: Portal) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    p.turn.clear()
+    p.turn.on(p.bus.socket, p.bus.wants(), .Bus)
+    p.turn.on(p.scoot.fd, p.scoot.wants(), .Scoot)
+    p.turn.on(p.events.fd, p.events.wants(), .Events)
+    p.turn.wait(std.perf.now_ns())
+    while p.turn.next() is .Some((who, _)) {
+        match who {
+            .Bus => {
+                p.bus.turn(true, false, false)
+                while p.bus.conn.next() is .Some(e) {
+                    p.on_bus(e)
+                    p.act()
+                }
+            }
+            .Scoot => p.hear_scoot()
+            .Events => p.hear_events()
+            _ => {}
+        }
+    }
+    while p.turn.due(std.perf.now_ns()) is .Some(who) {
+        match who {
+            .Slow => p.end = .Some((1, "the bus does not answer"))
+            .Silent => p.hang_up()
+            .Again => {
+                p.resting = false
+                p.desk.again(mut p.deeds)
+            }
+            .Resubscribe => {
+                p.calling = false
+                if !p.desk.empty() { p.subscribe() }
+            }
+            _ => {}
+        }
+    }
+    p.act()
+    // Without a session there is no one to tell of events.
+    if p.desk.empty() { p.events.close() } else if p.events.fd < 0 && !p.calling { p.subscribe() }
+    if p.bus.finish() && p.end is .None { p.end = .Some((1, "the bus went away")) }
+}
+
+priv fn Portal.on_bus(mut p: Portal, e: dbus.Event) needs { std.sys.Host } {
+    match e.what {
+        .Ready => {
+            // Before the name is ours: no app can go unseen after it called.
+            let _ = p.bus.conn.add_match("type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg2=''", .Some(TOKEN_WATCH))
+            let _ = p.bus.conn.request_name(NAME, dbus.NO_QUEUE, TOKEN_NAME)
+        }
+        .Reply => {
+            if e.token == TOKEN_NAME {
+                p.turn.still(.Slow)
+                if !p.bus.conn.granted(e) { let _ = p.bus.conn.find_owner(NAME, TOKEN_OWNER) }
+            }
+            if e.token == TOKEN_OWNER {
+                let d = p.bus.conn.text(e.m.body)
+                let owner = if dbus.read_owner(p.bus.conn.text(e.m.signature), d) is .Some(s) { " by ${std.text.from_utf8_lossy(s.of(d))}" } else { "" }
+                p.end = .Some((3, "${NAME} is owned${owner}; stop that daemon first"))
+            }
+        }
+        .Failed | .Lost | .LostSome => {
+            if e.token == TOKEN_OWNER { p.end = .Some((3, "${NAME} is owned; stop that daemon first")) }
+            if e.token == TOKEN_NAME { p.end = .Some((1, "the bus refuses the name ${NAME}")) }
+            if e.token == TOKEN_WATCH { p.end = .Some((1, "the bus does not say who leaves it")) }
+        }
+        .Signal => {
+            if !p.bus.conn.names(e, dbus.BUS, "NameOwnerChanged") || !p.bus.conn.is(e.m.sender, dbus.BUS) { return }
+            let d = p.bus.conn.text(e.m.body)
+            if dbus.read_owner_change(d) is .Some(x) && x.new.len() == 0 { p.desk.gone(std.text.from_utf8_lossy(x.name.of(d)), mut p.deeds) }
+        }
+        .Call => p.on_call(e)
+    }
+}
+
+priv fn Portal.on_call(mut p: Portal, e: dbus.Event) needs { std.sys.Host } {
+    let to = Caller { name: std.text.from_utf8_lossy(p.bus.conn.text(e.m.sender)), serial: e.m.serial }
+    match move heard(p.bus.conn, e) {
+        .Call(call) => p.desk.called(to, call, mut p.deeds)
+        .Ping => p.bus.conn.answer(e, "")
+        .Machine => {
+            let id = machine_id()
+            if id == "" { refuse(mut p.bus.conn, to, INVALID, "no machine id on this host") } else {
+                p.bus.conn.answer(e, "s")
+                p.bus.conn.out.text(id)
+            }
+        }
+        .Describe => {
+            p.bus.conn.answer(e, "s")
+            p.bus.conn.out.text(DESCRIPTION)
+        }
+        .Version => {
+            p.bus.conn.answer(e, "v")
+            p.bus.conn.out.variant("u")
+            p.bus.conn.out.u32(VERSION)
+        }
+        .Wrong { error, why } => refuse(mut p.bus.conn, to, error, why)
+    }
+    let _ = p.bus.conn.end()
+}
+
+priv fn machine_id() -> str needs { std.sys.Fs } {
+    for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? [])
+        for line in text.lines() {
+            if line.trim() != "" { return line.trim().clone() }
+            break
+        }
+    }
+    ""
+}
+
+/// Does what was decided, and what that leads to.
+priv fn Portal.act(mut p: Portal) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    while p.deeds.len() > 0 {
+        for deed in move std.mem.take(mut p.deeds) {
+            match deed {
+                .Dial => if p.scoot.dial(p.path) { p.desk.opened(mut p.deeds) } else { p.desk.refused(mut p.deeds) }
+                .Ask(ask) => {
+                    p.scoot.say(line_of(ask))
+                    p.turn.wake(.Silent, std.perf.now_ns() + PATIENCE)
+                    if !p.scoot.flush() { p.hang_up() }
+                }
+                _ => tell(mut p.bus.conn, deed)
+            }
+        }
+    }
+    if p.desk.waits() && !p.resting {
+        p.resting = true
+        p.turn.wake(.Again, std.perf.now_ns() + RETRY_MS * MS)
+    }
+}
+
+priv fn Portal.hang_up(mut p: Portal) needs { std.os.Libc } {
+    p.turn.still(.Silent)
+    p.scoot.close()
+    p.desk.lost(mut p.deeds)
+}
+
+priv fn Portal.hear_scoot(mut p: Portal) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let there = p.scoot.flush() && p.scoot.fill()
+    loop {
+        let said: News = if p.scoot.next() is .Some(line) { read_news(line) } else { break }
+        p.turn.still(.Silent)
+        match move said {
+            .Rows(rows) => p.desk.rows(rows, mut p.deeds)
+            .Denied(why) => p.desk.denied(why, mut p.deeds)
+            _ => {
+                p.hang_up()
+                return
+            }
+        }
+    }
+    if !there { p.hang_up() }
+}
+
+priv fn Portal.hear_events(mut p: Portal) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let there = p.events.flush() && p.events.fill()
+    loop {
+        let said: News = if p.events.next() is .Some(line) { read_news(line) } else { break }
+        match move said {
+            .Subscribed | .Stirred => {
+                p.pause = FIRST_PAUSE
+                p.desk.stirred(mut p.deeds)
+            }
+            .Pressed { app, id, at, down } => p.desk.pressed(app, id, at, down, mut p.deeds)
+            _ => {}
+        }
+    }
+    if !there { p.retry() }
+}
+
+/// Calls scoot for its events, or sets the time to try again.
+priv fn Portal.subscribe(mut p: Portal) needs { std.os.Libc, scootkit.sys.Sys } {
+    if p.events.dial(p.path) {
+        p.events.say(SUBSCRIBE)
+        if p.events.flush() { return }
+    }
+    p.retry()
+}
+
+priv fn Portal.retry(mut p: Portal) needs { std.os.Libc } {
+    p.events.close()
+    p.calling = true
+    p.turn.wake(.Resubscribe, std.perf.now_ns() + p.pause)
+    p.pause = std.num.min(p.pause * 2, MAX_PAUSE)
+}
