@@ -100,13 +100,20 @@ pub fn Stage.pose(mut s: Stage, y: i64, rows: i64, scale: f32, alpha: u32) {
         if !s.blend_rows(upper, lower, down) { continue }
         let (from, end) = (std.num.max(left, 0), std.num.min(left + dw, w))
         let fx = (from - left) * step_x + step_x / 2 - 0x8000
+        // Most neighbors are alike, and then it does not matter how far between
+        // them this is.
+        let (last, shown): (u64, u32) = (0, 0)
         for x in from..end {
             let (l, r, way) = around(fx, w)
             fx += step_x
             let (p, q) = (s.between[l.to_u64()], s.between[r.to_u64()])
             if p | q == 0 { continue }
-            let mixed = across(p, q, way)
-            s.shown.pixels.put_u32_le((to + x.to_u64()) * 4, narrow(if alpha == 255 { mixed } else { faint(mixed, a) }))
+            if p != q || p != last {
+                let mixed = across(p, q, way)
+                shown = narrow(if alpha == 255 { mixed } else { faint(mixed, a) })
+                last = if p == q { p } else { 0 }
+            }
+            s.shown.pixels.put_u32_le((to + x.to_u64()) * 4, shown)
         }
     }
 }
@@ -119,10 +126,16 @@ priv fn Stage.blend_rows(mut s: Stage, upper: i64, lower: i64, down: u64) -> boo
     let w = s.scene.width.to_u64()
     let (a, b) = (upper.to_u64() * w, lower.to_u64() * w)
     let any: u64 = 0
+    let (p, q, v): (u32, u32, u64) = (0, 0, 0)
     for x in 0..w {
-        let v = wide(std.bytes.load_u32_le(s.scene.pixels, (a + x) * 4)) * (256 - down) + wide(std.bytes.load_u32_le(s.scene.pixels, (b + x) * 4)) * down
+        let (up, low) = (std.bytes.load_u32_le(s.scene.pixels, (a + x) * 4), std.bytes.load_u32_le(s.scene.pixels, (b + x) * 4))
+        if up != p || low != q {
+            p = up
+            q = low
+            v = wide(up) * (256 - down) + wide(low) * down
+            any |= v
+        }
         s.between[x] = v
-        any |= v
     }
     any != 0
 }

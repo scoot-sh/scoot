@@ -140,25 +140,42 @@ pub fn Tile.run(mut t: Tile, x: Span, y: i64, coverage: u32, color: Color) {
     let (from, to) = (std.num.max(x.lo, t.span.lo), std.num.min(x.hi, t.span.hi))
     if coverage == 0 || from >= to || y < 0 || y >= t.height { return }
     let row = y * (t.span.hi - t.span.lo) - t.span.lo
+    let (at, end) = (((row + from) * 4).to_u64(), ((row + to) * 4).to_u64())
     if coverage >= 255 {
         let pixel = color.b.to_u32() | color.g.to_u32() << 8 | color.r.to_u32() << 16 | 0xff00_0000
-        for i in row + from..row + to { t.pixels.put_u32_le((i * 4).to_u64(), pixel) }
+        let four = std.simd.u32x4.splat(pixel)
+        while end - at >= 16 {
+            std.simd.u32x4.store(four, mut t.pixels, at)
+            at += 16
+        }
+        while at < end {
+            t.pixels.put_u32_le(at, pixel)
+            at += 4
+        }
         return
     }
-    // What is under a fill is mostly one color: it is worked out once.
+    // What is under a fill is mostly one color: it is worked out once, and then
+    // taken two pixels at a time.
     let keep = 255 - coverage
     let (b, g, r) = (color.b.to_u32() * coverage, color.g.to_u32() * coverage, color.r.to_u32() * coverage)
     let (last, mixed): (u32, u32) = (0, div255(b) | div255(g) << 8 | div255(r) << 16 | div255(255 * coverage) << 24)
-    for i in row + from..row + to {
-        let at = (i * 4).to_u64()
+    while at < end {
         let under = std.bytes.load_u32_le(t.pixels, at)
         if under != last {
             last = under
             mixed = div255(b + (under & 0xff) * keep) | div255(g + (under >> 8 & 0xff) * keep) << 8 | div255(r + (under >> 16 & 0xff) * keep) << 16 | div255(255 * coverage + (under >> 24) * keep) << 24
         }
         t.pixels.put_u32_le(at, mixed)
+        at += 4
+        let (two, both) = (twice(last), twice(mixed))
+        while end - at >= 8 && std.bytes.load_u64_le(t.pixels, at) == two {
+            t.pixels.put_u64_le(at, both)
+            at += 8
+        }
     }
 }
+
+priv fn twice(p: u32) -> u64 { p.to_u64() << 32 | p.to_u64() }
 
 /// The columns of row `py` that a rounded shape covers whole.
 pub fn whole(py: i64, x: Span, y: Span, radius: i64) -> Span {

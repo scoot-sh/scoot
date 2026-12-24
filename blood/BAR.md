@@ -84,13 +84,10 @@ edit, faster than Blood here.
 
 Waits for the shared UI choice or `scoot-look`:
 
-- Popups, tooltips, tray menus, looks and look layers.
-- **Color fades** are only seen with look layers. The `motion` keys are refused.
+- Popups, tooltips and tray menus. Looks, their fades, the `motion` keys, font weight
+  and fallback fonts are in `WEAR.md`.
 - **The toast** is a popup: `msg toast` is sent and answered, nothing is drawn.
-  `reload --look` is sent; without looks there is nothing to read again.
 - `state-pressed` is read but has nothing to color without popups.
-- **Font weight and fallback fonts**: the variable-font code is in
-  `scootui/draw/font.blood`; `scootkit.font` has none, and a second copy is not wanted.
 
 Missing for no such reason:
 

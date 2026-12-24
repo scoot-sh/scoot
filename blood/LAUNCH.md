@@ -87,9 +87,7 @@ The trial's panel took 47 ms and 8 MB. What helped, for every app:
 
 ## Still shaped like Rust or missing
 
-- `--looks` and `--looks-msg` say so and exit 1.
-- A look that asks for a shadow or motion is read without complaint but gets neither.
-  No look does by default.
+- `--looks`, `--looks-msg`, shadows and motion are in `WEAR.md`.
 - SVG icons are drawn by Blood's `svg`: no clips, masks or filters, and radial
   gradients become straight ones. Most are within 3 of 255 of Rust's on average,
   the worst (GTK's ".Devel" icons) 8.
