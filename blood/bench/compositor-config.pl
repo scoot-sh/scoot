@@ -53,22 +53,21 @@ sub ask {
     return $r // die "$s->{dir} hung up on $line\n";
 }
 
-# What Blood has no use for yet it refuses by name; Rust applies it, or
-# wants a restart for it. Both count as having seen the setting.
+# What Blood cannot do yet it refuses by name; Rust applies it, or wants a
+# restart for it. Both count as having seen the setting.
 sub seen {
     my $v = shift;
     my (@did, @not);
     @did = @{ $v->{applied} // [] };
     for my $r (@{ $v->{refused} // [] }) {
-        if ($r =~ /^(\S+) \((?:this scoot (?:cannot|has one)|takes effect on restart)/) { push @did, $1 }
+        if ($r =~ /^(\S+) \(this scoot cannot/) { push @did, $1 }
+        elsif ($r =~ /^((?:xwayland|virtual_input)\.(?:enabled|binds)|gestures\.client_gestures) \(takes effect on restart/) { push @did, $1 }
         elsif ($r =~ /^autostart\.commands \(.*(is not a spawn entry|failed to start)/) { push @not, "autostart $1" }
         else { push @not, $r }
     }
     # A wallpaper that is not right Rust refuses, and Blood has none yet.
     my %did = map { $_ => 1 } grep { !/^wallpaper/ } @did;
-    # Its problems are not looked for yet.
-    @not = grep { !/^(wallpaper|floating\.modifier|xwayland\.fractional)/ } @not;
-    delete $did{$_} for 'floating.modifier', 'xwayland.fractional';
+    @not = grep { !/^wallpaper/ } @not;
     return (\%did, join(' | ', @not));
 }
 
@@ -92,7 +91,7 @@ sub try_one {
     push @bad, "$kind[0] against $kind[1]: $side[0]{said} / $side[1]{said}" if $kind[0] ne $kind[1];
     # A setting that takes a restart was never taken by Rust, so it has nothing
     # to say when the file no longer has it.
-    for (keys %{ $what[1][0] }) { delete $what[1][0]{$_} if /^(tty|renderer|xwayland|virtual_input)/ && !$what[0][0]{$_} }
+    for (keys %{ $what[1][0] }) { delete $what[1][0]{$_} if /^(xwayland\.enabled|virtual_input|gestures\.client)/ && !$what[0][0]{$_} }
     $_->[0] = join(' ', sort keys %{ $_->[0] }) for @what;
     if ($exact && $text !~ /^# Rust:/) { for my $i (0, 1) { push @bad, "  $what[0][$i]\n  $what[1][$i]" if $what[0][$i] ne $what[1][$i] } }
     if ($json->encode([map { $json->decode($_) } split /\n/, $state[0]]) ne $json->encode([map { $json->decode($_) } split /\n/, $state[1]])) {

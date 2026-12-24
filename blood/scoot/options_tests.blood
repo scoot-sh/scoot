@@ -5,13 +5,14 @@ priv fn refusal(text: str) -> str { try { let _ = parse(std.bytes.of_str(text))?
 
 test "an empty file is the defaults" {
     let o = parse(b"")?
-    assert o.look == scoot.world.Look {} && o.layout.gap == 12 && o.scale == 120 && o.rules.auto && o.step == 60.0
+    assert o.look == scoot.world.Look {}
+    assert o.layout.gap == 12 && o.scale == 120 && o.rules.auto && o.step == 60.0
     assert o.notes.is_empty() && o.later.is_empty() && o.lock.len() == 1 && o.switcher.len() == 2
 }
 
 test "settings are read, and brought into range with a note" {
     let o = parse(b"[layout]\ngap = 8\n[appearance]\nfocus_ring_width = 9\nfocus_ring_active_color = \"#ff000080\"\nbackground_color = \"#10203040\"\n[output]\nscale = 1.33\n[scroll]\nstep = 0.5\n[lock]\ncommand = \"a  b\"\nidle_timeout = 100000\n")?
-    assert o.layout.gap == 8 && o.look.ring == 4 && o.look.active == 0x8080_0000 && o.look.background == 0x4004_080c && color("#ff880099") == .Some(0x9999_5100)
+    assert o.layout.gap == 8 && o.look.ring == 4 && o.look.active == 0x8080_0000 && o.look.background == 0x4004_080c && scoot.world.filled(straight("#ff880099") ?? 0) == 0x9999_5100
     assert o.scale == 160 && o.step == 1.0 && o.lock.len() == 2 && o.lock[1] == "b" && o.idle == 86_400
     assert o.notes.len() == 3
 }
@@ -21,8 +22,8 @@ test "nothing is ignored in silence" {
     let keys: Vec<str> = []
     for l in o.later { keys.push(l.key.clone()) }
     // What asks for the usual asks for nothing.
-    assert scootctl.joined(keys, " ") == "xwayland.fractional virtual_input.enabled wallpaper.image"
-    assert o.later[0].value == "\"light\"" && o.notes.is_empty()
+    assert scootctl.joined(keys, " ") == "wallpaper.image xwayland.fractional virtual_input.enabled"
+    assert o.later[1].value == "\"light\"" && o.notes.is_empty()
 }
 
 test "motion is off until it is asked for, and as asked" {
@@ -43,8 +44,8 @@ test "what is wrong refuses the file and says where" {
 }
 
 test "colors" {
-    assert color("#6ba6fa") == .Some(0xff6b_a6fa) && color("#6BA6FAff") == .Some(0xff6b_a6fa) && color("#ffffff00") == .Some(0)
-    for bad in ["", "#", "red", "#12345", "#1234567", "#12345g", "6ba6fa0", "#é2345"] { assert color(bad) is .None }
+    assert straight("#6ba6fa") == .Some(0xff6b_a6fa) && straight("#6BA6FAff") == .Some(0xff6b_a6fa) && straight("#ffffff00") == .Some(0xff_ffff)
+    for bad in ["", "#", "red", "#12345", "#1234567", "#12345g", "6ba6fa0", "#é2345"] { assert straight(bad) is .None }
     assert hex(0xff6b_a6fa) == "#6ba6fa" && hex(0xff00_0009) == "#000009"
 }
 

@@ -181,9 +181,8 @@ fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe
     let r = ipc.Reloaded { shadowed: o.shadowed.clone(), invalid: o.invalid.clone(), look_only: true }
     if o.fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
     let did = Report {}
-    s.take_look(o, o.fade, mut did)
-    s.options.look = o.look
-    s.options.pointer = o.pointer.clone()
+    s.take_look(mut o, o.fade, mut did)
+    s.options.take(o, "appearance")
     r.applied = did.applied
     s.world.settle()
     s.tell_reload(r, .Some(layer.who))

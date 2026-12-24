@@ -58,11 +58,47 @@ pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>) -> sco
 }
 
 /// What a reload came to.
-struct Report { applied: Vec<str> = [], refused: Vec<str> = [] }
+struct Report { applied: Vec<str> = [], refused: Vec<str> = [], changed: Vec<scoot.settings.Key> = [] }
 
 fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
     if changed { r.applied.push(key.clone()) }
     changed
+}
+
+/// Names what is not as it was in a table of the file. A word nobody knows
+/// leaves what there was.
+fn Report.section(mut r: Report, was: scoot.options.Options, mut o: scoot.options.Options, name: str) -> bool {
+    for x in o.strays {
+        let i = scoot.settings.place(x.key)
+        let row: view scoot.settings.Row = scoot.settings.ROWS[i]
+        if !row.of(name) { continue }
+        r.refused.push("${row.name} (`${x.word}` is not one of ${scoot.settings.choice(if row.kind is .Word { of } { of.clone() } else { "" })}; kept ${was.values[i].word()})")
+        o.values[i] = was.values[i].clone()
+        o.put(x.key, o.values[i])
+    }
+    let some = false
+    for i in 0..o.values.len() {
+        let row: view scoot.settings.Row = scoot.settings.ROWS[i]
+        if !row.of(name) || !(row.when is .Now) || o.values[i] == was.values[i] { continue }
+        r.changed.push(row.key)
+        if some && scoot.settings.whole(name) { continue }
+        some = true
+        r.applied.push(if scoot.settings.whole(name) { name.clone() } else { row.name.clone() })
+    }
+    some
+}
+
+/// What was asked for and has to wait: for the next start, or for this
+/// compositor to know how.
+priv fn Report.unmet(mut r: Report, was: scoot.options.Options, o: scoot.options.Options) {
+    for i in 0..o.values.len() {
+        let .Start { because, named } = scoot.settings.ROWS[i].when else { continue }
+        if o.values[i] == o.begun[i] || named && o.values[i] is .Unset { continue }
+        r.refused.push("${scoot.settings.ROWS[i].name} (takes effect on restart: ${because})")
+    }
+    // Back to what this scoot does anyway.
+    for l in was.later { if !o.later.any({ x => x.key == l.key }) { r.applied.push(l.key.clone()) } }
+    for l in o.later { if !was.later.contains(l) { r.refused.push("${l.key} (this scoot cannot do it yet)") } }
 }
 
 /// Takes the settings the session begins with.
@@ -71,7 +107,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     s.text = o.text.clone()
     for x in o.invalid { std.sys.Stdio.eprintln("scoot: config: ${x} is no color; using the look's") }
     for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
-    for l in o.later { if !scoot.options.is_for_start(l.key) { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") } }
+    for l in o.later { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
     for x in s.take_options(move o, .None).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
@@ -86,56 +122,40 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
 /// Puts the settings to use and says which were not what they are now.
 fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Option<scootkit.ease.Fade>) -> Report needs { Machine, std.Unsafe } {
     let r = Report {}
+    let laid = r.section(s.options, mut o, "layout")
+    // The look is compared with what `s` has, also when only that is read.
+    s.take_look(mut o, fade, mut r)
     let was = std.mem.replace(mut s.options, scoot.options.Options {})
-    // The layout has the last word on what it can use.
-    let had = s.world.layout_now()
-    s.world.set_layout(o.layout.clone())
-    let has = s.world.layout_now()
-    let _ = r.did(has.gap != had.gap, "layout.gap")
-    let _ = r.did(has.column_widths != had.column_widths, "layout.column_widths")
-    let _ = r.did(has.default_column_width != had.default_column_width, "layout.default_column_width")
-    s.options.look = was.look
-    s.options.pointer = was.pointer.clone()
-    s.take_look(o, fade, mut r)
-    s.take_motion(was, o, mut r)
+    o.begun = if was.begun.is_empty() { o.values.clone() } else { was.begun.clone() }
+    if laid { s.world.set_layout(o.layout.clone()) }
+    s.take_motion(was, mut o, mut r)
     s.take_outputs(was, mut o, mut r)
     s.take_autostart(was, mut o, mut r)
-    let _ = r.did(o.rules.auto != was.rules.auto, "floating.auto")
     let _ = r.did(o.rules.all != was.rules.all, "window_rule")
     for x in o.skipped_rules { r.refused.push("${x}: skipped as unusable") }
     s.world.set_rules(o.rules)
     s.take_binds(o, mut r)
-    if r.did(o.reduce_transparency != was.reduce_transparency, "accessibility.reduce-transparency") { s.desk.publish(.Accessibility, .Accessibility { reduce_transparency: o.reduce_transparency }) }
-    let _ = r.did(o.toasts != was.toasts, "toast")
+    if r.section(was, mut o, "accessibility") { s.desk.publish(.Accessibility, .Accessibility { reduce_transparency: o.reduce_transparency }) }
+    let _ = r.section(was, mut o, "toast")
     s.toasts = o.toasts
-    if r.did(o.step != was.step, "scroll.step") { s.hands.rest() }
+    if r.section(was, mut o, "scroll") { s.hands.rest() }
     s.artist.forgive()
-    if o.bad_scope is .Some(name) {
-        o.scope = was.scope
-        r.refused.push("switcher.scope (`${name}` is not one of all, workspace or output; kept ${was.scope.name()})")
-    } else { let _ = r.did(o.scope != was.scope, "switcher.scope") }
-    let _ = r.did(o.switcher != was.switcher, "switcher.command")
-    let _ = r.did(o.lock != was.lock, "lock.command")
-    if r.did(o.idle != was.idle, "lock.idle_timeout") { s.world.lock_after(o.idle) }
+    let _ = r.section(was, mut o, "switcher")
+    let _ = r.section(was, mut o, "lock")
+    if r.changed.contains(.IdleTimeout) { s.world.lock_after(o.idle) }
     if o.shortcuts != was.shortcuts || o.bad_shortcuts != was.bad_shortcuts {
         r.applied.push("global_shortcuts")
         for x in o.shortcuts { let _ = s.shortcuts.bind(x.app, x.name, grab_of(x.keys)) }
         s.desk.publish(.GlobalShortcut, .ShortcutsChanged)
     }
-    // Back to what this scoot does anyway.
-    for l in was.later { if !o.later.any({ x => x.key == l.key }) { r.applied.push(l.key.clone()) } }
-    for l in o.later { if !was.later.contains(l) { r.refused.push(if scoot.options.is_for_start(l.key) { "${l.key} (takes effect on restart)" } else { "${l.key} (this scoot cannot do it yet)" }) } }
+    r.unmet(was, o)
     s.options = o
     r
 }
 
 /// The pointer's shapes, for us and for the programs we start: those that
 /// draw their own look for the same theme.
-fn Server.take_pointer(mut s: Server, was: scoot.world.Pointer, o: scoot.options.Options, mut r: Report) needs { std.sys.Env, std.sys.Fs } {
-    let _ = r.did(o.pointer.size != was.size, "appearance.cursor_size")
-    let _ = r.did(o.pointer.color != was.color, "appearance.cursor_color")
-    let _ = r.did(o.pointer.theme != was.theme, "appearance.cursor_theme")
-    let _ = r.did(o.pointer.hide != was.hide, "appearance.cursor_hide_after_ms")
+fn Server.take_pointer(mut s: Server, o: scoot.options.Options) needs { std.sys.Env, std.sys.Fs } {
     s.world.set_pointer(o.pointer)
     let name = if o.pointer.theme is .Some(t) { t.clone() } else { std.os.env("XCURSOR_THEME") ?? "" }
     if name.is_empty() { name = "default" }

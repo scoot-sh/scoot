@@ -1,0 +1,200 @@
+/// What a setting can be, and reading one. The table of them all is in
+/// `settings_table.blood`.
+namespace scoot.settings
+
+/// What becomes of a number that is out of range.
+@derive(Copy, Eq)
+pub enum Off { Fit, Usual, UsualBelowZero }
+
+pub enum Kind {
+    /// Short of `least` or beyond `most` it is wrong; between those it is
+    /// brought into `from` to `to`.
+    Whole { least: i64, most: i64, from: i64, to: i64, off: Off = .Fit }
+    /// If it must be `finite`, the default stands in for one that is not.
+    Real { from: f64, to: f64, finite: bool = false }
+    Flag
+    Text
+    Color
+    /// One of these words, else the default.
+    Word { of: str }
+    Reals
+    Words
+    /// A line that is split at its spaces, or a list of words.
+    Command
+}
+
+/// When a changed setting counts.
+pub enum When {
+    Now
+    /// At the next start, `because`. One that is `named` stands for more than
+    /// its word, so only a file that has it can disagree.
+    Start { because: str, named: bool = false }
+    /// This compositor does not obey it yet. It is checked all the same.
+    Missing
+}
+
+pub struct Row {
+    pub key: Key
+    pub name: str
+    pub kind: Kind
+    /// The default as the file has it. One that is `open` is unset by default:
+    /// this is only what comes nearest, or an example.
+    pub usual: str
+    pub open: bool = false
+    pub when: When = .Now
+    /// A value of the wrong kind is noted, and does not refuse the file.
+    pub mild: bool = false
+    /// At a reload a word nobody knows leaves the one before.
+    pub keeps: bool = false
+    /// For the file: the lines above it, and what follows it.
+    pub help: str = ""
+    pub tail: str = ""
+}
+
+/// What the printed file has of a table.
+pub enum Says { Rows, Example { text: str }, Bindings { tail: str }, Nothing }
+
+pub struct Section {
+    pub name: str
+    pub says: Says = .Rows
+    /// The keys in each of its tables, if it is a list of those.
+    pub of: str = ""
+    /// A reload names it, not its keys.
+    pub whole: bool = false
+}
+
+@derive(Eq)
+pub enum Value { Unset, Whole { n: i64 }, Real { x: f64 }, Flag { on: bool }, Text { s: str }, Color { straight: u32 }, Reals { all: Vec<f64> }, Words { all: Vec<str> } }
+
+pub fn Value.whole(v: Value) -> i64 { if v is .Whole { n } { n } else { 0 } }
+pub fn Value.real(v: Value) -> f64 { if v is .Real { x } { x } else { 0.0 } }
+pub fn Value.on(v: Value) -> bool { v is .Flag { on } && on }
+pub fn Value.straight(v: Value) -> Option<u32> { if v is .Color { straight } { .Some(straight) } else { .None } }
+pub fn Value.word(v: Value) -> str { if v is .Text { s } { s.clone() } else { "" } }
+pub fn Value.words(v: Value) -> Vec<str> { if v is .Words { all } { all.clone() } else { [] } }
+
+/// As the file could have it.
+pub fn Value.spelled(v: Value) -> str {
+    match v {
+        .Unset => ""
+        .Whole { n } => "${n}"
+        .Real { x } => "${x}"
+        .Flag { on } => "${on}"
+        .Text { s } => toml.format_toml_string(s)
+        .Color { straight } => "\"${scoot.options.hex(straight)}\""
+        .Reals { all } => "[${scootctl.joined([ "${x}" for x in all ], ", ")}]"
+        .Words { all } => "[${scootctl.joined([ toml.format_toml_string(s) for s in all ], ", ")}]"
+    }
+}
+
+pub fn row(name: str) -> Option<u64> { ROWS.find_index({ r => r.name == name }) }
+
+/// Its place in the table, and in `Options.values`.
+pub fn place(key: Key) -> u64 { ROWS.find_index({ r => r.key == key }) ?? 0 }
+
+pub fn section(name: str) -> Option<u64> { SECTIONS.find_index({ s => s.name == name }) }
+
+/// Whether a reload names that table, not its keys.
+pub fn whole(name: str) -> bool { if section(name) is .Some(i) { SECTIONS[i].whole } else { false } }
+
+/// Whether a row's name is in that table.
+pub fn Row.of(r: Row, section: str) -> bool { r.name.len() > section.len() && r.name.starts_with(section) && r.name.byte(section.len()) == '.' }
+
+/// "a, b or c".
+pub fn choice(of: str) -> str {
+    let words = std.text.split(of, " ")
+    let last = words.len() - 1
+    if last == 0 { return words[0].clone() }
+    "${scootctl.joined(words[..last], ", ")} or ${words[last]}"
+}
+
+/// What came of reading a value: it, the default instead, or for a word
+/// nobody knows whatever the caller thinks best.
+pub enum Read { Is { value: Value }, Usual, Stray { word: str } }
+
+priv fn wants(k: Kind) -> str {
+    match k {
+        .Whole { .. } => "a whole number"
+        .Real { .. } => "a number"
+        .Flag => "true or false"
+        .Text | .Color | .Word { .. } => "a string"
+        .Reals => "a list of numbers"
+        .Words | .Command => "a list of strings"
+    }
+}
+
+/// Checks one value. What is odd about one that can be used is noted.
+pub fn Row.read(r: Row, v: toml.Value, mut notes: Vec<str>) -> Read fails { scoot.options.Refused } {
+    let got = r.take(v, mut notes)
+    if got is .Some(_) { return got ?? .Usual }
+    if !r.mild { fail scoot.options.wrong(r.name, wants(r.kind), v) }
+    notes.push("${r.name} takes ${wants(r.kind)}, not ${scoot.options.spelled(v)}; using ${r.usual}")
+    .Usual
+}
+
+/// Nothing if it is of the wrong kind.
+priv fn Row.take(r: Row, v: toml.Value, mut notes: Vec<str>) -> Option<Read> {
+    match r.kind {
+        .Whole { least, most, from, to, off } => {
+            let .Int { v: n } = v else { return .None }
+            if n < least || n > most { return .None }
+            let fit = std.num.clamp(n, from, to)
+            if fit == n { return .Some(.Is { value: .Whole { n } }) }
+            let usual = off is .Usual || off is .UsualBelowZero && n < 0
+            notes.push("${r.name} ${n} is outside ${from} to ${to}; using ${if usual { r.usual.clone() } else { "${fit}" }}")
+            .Some(if usual { .Usual } else { .Is { value: .Whole { n: fit } } })
+        }
+        .Real { from, to, finite } => {
+            let x: f64 = match v { .Float { v: f } => f, .Int { v: n } => n.to_f64(), _ => return .None }
+            if finite && !x.is_finite() {
+                notes.push("${r.name} must be a finite number, not ${scoot.options.spelled(v)}; using ${r.usual}")
+                return .Some(.Usual)
+            }
+            let fit = if x.is_nan() { from } else { std.num.clamp(x, from, to) }
+            if fit != x { notes.push("${r.name} ${scoot.options.spelled(v)} is outside ${from} to ${to}; using ${fit}") }
+            .Some(.Is { value: .Real { x: fit } })
+        }
+        .Flag => if v is .Bool { v: on } { .Some(.Is { value: .Flag { on } }) } else { .None }
+        .Text => if v is .Str { v: s } { .Some(.Is { value: .Text { s: s.clone() } }) } else { .None }
+        .Color => {
+            let .Str { v: s } = v else { return .None }
+            if scoot.options.straight(s) is .Some(c) { return .Some(.Is { value: .Color { straight: c } }) }
+            notes.push("${r.name} `${s}` is no color such as #6ba6fa; using ${r.usual}")
+            .Some(.Usual)
+        }
+        .Word { of } => {
+            let .Str { v: s } = v else { return .None }
+            if std.text.split(of, " ").any({ w => w == s }) { return .Some(.Is { value: .Text { s: s.clone() } }) }
+            notes.push("${r.name} `${s}` is not one of ${choice(of)}${if r.keeps { "" } else { "; using ${r.usual}" }}")
+            .Some(.Stray { word: s.clone() })
+        }
+        .Reals => {
+            let .Array { items } = v else { return .None }
+            let all: Vec<f64> = []
+            for i in items { all.push(match i { .Float { v: f } => f, .Int { v: n } => n.to_f64(), _ => return .None }) }
+            .Some(.Is { value: .Reals { all } })
+        }
+        .Words => if words(v) is .Some(all) { .Some(.Is { value: .Words { all } }) } else { .None }
+        .Command => {
+            let all: Vec<str> = []
+            if v is .Str { v: line } { for w in std.text.split_whitespace(line) { all.push(w.clone()) } } else { all = words(v) ?? return .None }
+            if all.len() > 0 && !all[0].trim().is_empty() { return .Some(.Is { value: .Words { all } }) }
+            notes.push("${r.name} is empty; using ${r.usual}")
+            .Some(.Usual)
+        }
+    }
+}
+
+priv fn words(v: toml.Value) -> Option<Vec<str>> {
+    let .Array { items } = v else { return .None }
+    let all: Vec<str> = []
+    for i in items { if i is .Str { v: s } { all.push(s.clone()) } else { return .None } }
+    .Some(all)
+}
+
+/// The defaults as a file, for the reader that reads every other file.
+pub fn usual() -> str {
+    let out = ""
+    for r in ROWS { if !r.open { out.push("${r.name} = ${r.usual}\n") } }
+    out
+}

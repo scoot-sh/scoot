@@ -45,7 +45,7 @@ pub struct Server {
     pub toasts: scoot.toast.Settings = scoot.toast.Settings {}
     pub shortcuts: scoot.shortcut.Book = scoot.shortcut.Book.new()
     // From the config.
-    priv options: scoot.options.Options = scoot.options.Options {}
+    priv options: scoot.options.Options = scoot.options.usual()
     priv path: Option<str> = .None
     /// The config file when it was last of use.
     priv text: Vec<u8> = []

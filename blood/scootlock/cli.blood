@@ -2,7 +2,7 @@
 /// choose what checks the password.
 namespace scootlock.cli
 
-pub const VERSION: str = "0.0.0-blood"
+pub const VERSION: str = scootkit.version.VERSION
 
 pub struct Options {
     /// The font file, or "" for the look's.

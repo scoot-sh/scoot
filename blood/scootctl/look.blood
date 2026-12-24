@@ -2,7 +2,7 @@
 /// right reaches "not ported yet".
 namespace scootctl
 
-const LOOK_COMMANDS: [str; 21] = ["list", "current", "show", "validate", "build", "apply", "next", "prev", "random", "pick", "sync", "toolkit", "new", "watch", "preview", "install", "target", "export", "save", "wiring", "auto"]
+pub const LOOK_COMMANDS: [str; 21] = ["list", "current", "show", "validate", "build", "apply", "next", "prev", "random", "pick", "sync", "toolkit", "new", "watch", "preview", "install", "target", "export", "save", "wiring", "auto"]
 
 const LOOK_TOPIC: str = "scoot look --help"
 const AFTER_ORIGIN: str = "shipped|declared|user|installed after --origin"
