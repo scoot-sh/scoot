@@ -32,7 +32,8 @@ pub struct Screen {
     pub gap: i64
     /// Given on the command line.
     font: str
-    found: scootui.draw.family.Found
+    /// Its files, looked for once: the letters go when nothing shows.
+    found: scootui.draw.text.Files
     brush: Brush
     themes: Option<(scootui.draw.theme.Themes, u64)> = .None
     pub scene: Scene
@@ -86,28 +87,28 @@ pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen ne
         scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true, codes: true }, scootui.keyboard.Keyboard.none())?
     } catch { scootui.shell.Lost { why } => fail Blind { why: "no compositor (${why}): headless" } }
     if !sh.can_draw() || !sh.can_layer() { fail Blind { why: "no layer surface to draw on: headless" } }
-    let found = try { font_for(font, look)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
+    let font_said: Vec<str> = []
+    let found = try { font_for(font, look, mut font_said)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
     let s = Screen {
         sh, closet: Closet.new(move look), c: c.clone(), gap, font: font.clone(), found, brush: Brush.new(scootui.draw.text.Text.none()),
         scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] }, pane: Pane.new(), toaster: Toaster.new(),
     }
-    s.say_font()
+    s.warnings.append_move(move font_said)
     s.dress()
     s.watch()
     s
 }
 
 /// The font to draw with: the one given, or the look's.
-priv fn font_for(given: str, look: Look) -> scootui.draw.family.Found needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } fails { Blind } {
-    let found = if given != "" { scootui.draw.family.Found { path: given.clone() } } else {
-        let .Some(f) = scootui.draw.family.find(look.font_file, look.font) else { return fail Blind { why: "no font file found" } }
-        f
-    }
-    try { scootui.draw.release.file(scootui.draw.font.File.read(found.path)?) } catch { scootui.draw.font.Unusable { why } => return fail Blind { why } }
-    found
+priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.text.Files needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { Blind } {
+    let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone(), family: look.font.clone(), bold: true }
+    let c = scootui.fonts.choose(wish, { files => try usable(files.regular) }) catch { scootui.fonts.None { why } => fail Blind { why } }
+    if c.said() != "" { said.push(c.said()) }
+    c.files.clone()
 }
 
-priv fn Screen.say_font(mut s: Screen) { if s.found.note != "" { s.warnings.push(s.found.note.clone()) } }
+/// Whether there are letters in it. They are not kept.
+priv fn usable(path: str) needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.draw.font.Unusable } { scootui.draw.release.file(scootui.draw.font.File.read(path)?) }
 
 /// New settings, or a new look.
 pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } {
@@ -119,8 +120,7 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
         s.themes = .None
         if other {
             try {
-                s.found = font_for(s.font, l)?
-                s.say_font()
+                s.found = font_for(s.font, l, mut s.warnings)?
                 s.brush = Brush.new(scootui.draw.text.Text.none())
             } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") }
         }
@@ -315,7 +315,7 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         } }
         s.warned = false
     }
-    if desk.cards.any({ c => c.note.runs.any({ r => r.style.italic }) }) { s.brush.text.add_italic(s.found.path) }
+    if desk.cards.any({ c => c.note.runs.any({ r => r.style.italic }) }) { s.brush.text.add_italic(s.found.regular) }
     let stack = stack(desk.cards, s.worn(), mut s.brush.text, wall)
     let (wear, said): (Vec<Wear>, Vec<Said>) = ([], [])
     for c in stack.cards {
@@ -344,7 +344,7 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
 
 /// Reads the font, if that is not done.
 pub fn Screen.letters(mut s: Screen) needs { std.sys.Host } fails { scootui.draw.font.Unusable } {
-    if !s.brush.text.is_open() { s.brush = Brush.new(scootui.draw.text.Text.in_weights(s.found.path, [400, s.closet.look.title_weight, 700])?) }
+    if !s.brush.text.is_open() { s.brush = Brush.new(scootui.draw.text.Text.of(s.found, [400, s.closet.look.title_weight, 700])?) }
 }
 
 /// Reads the icon themes, if that is not done or long ago.
