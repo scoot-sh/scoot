@@ -113,6 +113,15 @@ priv fn end_pad(mut w: World, c: u32, i: u64, serial: u32, time: u32, cancelled:
 /// The client loses the pointer: its gestures are over.
 fn World.break_gestures(mut w: World, c: u32, serial: u32) { for i in 0..w.clients[c].pads.len() { end_pad(mut w, c, i, serial, w.idle_ms(), true) } }
 
+fn World.gestures_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_pointer_gestures_v1.Request) {
+    match r {
+        .GetSwipeGesture { id: new, .. } => w.get_pad(c, new, v, .Swipe)
+        .GetPinchGesture { id: new, .. } => w.get_pad(c, new, v, .Pinch)
+        .GetHoldGesture { id: new, .. } => w.get_pad(c, new, v, .Hold)
+        .Release => w.retire(c, id)
+    }
+}
+
 namespace scoot.server
 
 /// Whose the swipe is that goes on.

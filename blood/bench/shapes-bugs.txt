@@ -30,3 +30,12 @@ scoot-greet/cli.blood	.Log => w.log = absolute	.Log => w.journal = absolute
 scoot-greet/cli.blood	    f.given.push(f.flag.clone())\n	
 scoot-greet/cli.blood	if f.flag == "-h" || f.flag == "--help" { fail Helped {} }	if f.flag == "--help" { fail Helped {} }
 scoot-greet/cli.blood	{ 1 } else { 0 }\n    if d.len() == from	{ 0 } else { 0 }\n    if d.len() == from
+scoot/tokens.blood	if serial is .Some(s) && t.was_used(client, s, now) { let _	if serial is .Some(s) { let _
+scoot/tokens.blood	x.client == client && x.serial	x.serial
+scoot/tokens.blood	now < x.at + STROKE_LIFE	now < x.at + 2 * STROKE_LIFE
+scoot/tokens.blood	t.good.retain { y => y.words != x.words }	
+scoot/tokens.blood	if t.good.len() >= MAX_TOKENS	if t.good.len() > MAX_TOKENS
+scoot/tokens.blood	t.good[i].ended = true\n    .Some	.Some
+scoot/clip_requests.blood	.SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)\n        .Destroy => w.drop_device(c, id)\n    }\n}\n\nfn World.wlr_control_offer	.SetPrimarySelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)\n        .Destroy => w.drop_device(c, id)\n    }\n}\n\nfn World.wlr_control_offer
+scoot/touchpad.blood	w.get_pad(c, new, v, .Swipe)	w.get_pad(c, new, v, .Pinch)
+scoot/surface.blood	if s != NONE { w.clients[c].surfaces[s].fraction = 0 }	

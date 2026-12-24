@@ -1,12 +1,14 @@
-# Shapes 4, 7, 11, 12, 13 and 15
+# Shapes 3, 4, 7, 11, 12, 13 and 15
 
-The rows of "Still shaped like Rust" in `GAPS.md` that are no screen, seat or GPU code.
+The rows of "Still shaped like Rust" in `GAPS.md` that are no screen or GPU code.
 Nobody should notice from outside, but for the faults named below, which are fixed.
 
 ## What is there
 
 | Shape | Where | What |
 |---|---|---|
+| 3 | `scoot/request` | `act` is a table: a row for each kind of object reads its request and hands it to that protocol's function, which stands beside what the protocol keeps. 416 lines became 130 |
+| 3 | `scoot/tokens` | who may come to the front, a part that knows no `World`, with private fields and a model |
 | 4 | `scoot/args`, `scoot/help` | the help's table of options is also what reads them; each says what it `sets` |
 | 4 | `scootbg/flags` | one enum of flags and one reader for `daemon`, `set`, `clear` and `apply-config` |
 | 4 | `scoot-greet/cli` | each command's flags are an enum read by its names; one step takes flag and value |
@@ -40,7 +42,9 @@ busy hour); it did not come again in 5 tries, Rust against itself among them.
   replies, unplugging and switching. It holds each request against the last click. Four slips in the
   model itself (sent again, forgotten, sent to another device, never ended) must be noticed, by
   `verify.breaks(...).assert_caught()`.
-- **Planted bugs**: 32 in the changed files (`shapes-bugs.txt`), one at a time, each with
+- **A token opens one door once**: the model of shape 3 goes through every order of six steps of two clients,
+  a command and the clock, and compares each token with who earned it.
+- **Planted bugs**: BUGS in the changed files (`shapes-bugs.txt`), one at a time, each with
   caches of its own: all are caught by a test of that very thing. The first run missed 3 (2, 6 and 18;
   18 was hidden by a test that failed from load), so three tests are new or longer.
 
@@ -58,6 +62,8 @@ work (load 6 to 12; the clock swings too much then to be told). No difference is
 | `scoot-greet` | 52.6 → 54.8 | 2.2 → 2.4 | 25.8 → 26.4 |
 
 The five programs are as large as before, to the byte. All the sources: 5 lines fewer, 171 more of tests.
+
+SHAPE3
 
 | File | Lines before | After |
 |---|---|---|
@@ -90,6 +96,9 @@ The five programs are as large as before, to the byte. All the sources: 5 lines 
 
 ## Still shaped like Rust or missing
 
+- Other parts of `World` (3): what waits for the GPU, gamma tables, virtual devices and tablets are lists
+  that one file writes and the server empties. Their rules need the clients, so a type around each would
+  give a name and rule nothing out. Functions that take all of `World` to change are not fewer than before.
 - `scootnotify` and `scootlock` (4): few flags, each with wording of its own, and a flag without a
   handler is already refused as unknown. A shared reader would add lines and prevent nothing.
 - `cli.Command` (4) is still used nowhere: it words help and mistakes its own way.

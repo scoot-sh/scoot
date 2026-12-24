@@ -321,7 +321,7 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
     try {
         // It may bring its own window to the front.
         let told = s.told.clone()
-        if s.world.token_for_child() is .Some(token) {
+        if s.world.tokens.for_command(s.world.idle.now) is .Some(token) {
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
@@ -329,7 +329,7 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
         // They are looked after by the clock. A session may start hundreds, and
         // the locker must always start.
         if c.ended >= 0 { scoot.sys.close(std.mem.replace(mut c.ended, -1)) }
-        s.world.token_is_for(c.pid)
+        s.world.tokens.started(c.pid)
         s.children.push(c)
         ""
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }

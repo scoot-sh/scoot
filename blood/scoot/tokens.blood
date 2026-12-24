@@ -1,0 +1,107 @@
+/// Who may bring a window to the front without the user: whoever has a token,
+/// made for a client the user has just used, or for a command we started. Each
+/// is good once and for a while. Nothing else in scoot decides this.
+namespace scoot.tokens
+
+/// Known from no pattern: whoever guesses one takes the keyboard.
+@derive(Copy, Eq, Hash)
+pub struct Token {
+    pub words: [u64; 2]
+    made: u64
+    /// The command it was made for, and whether that has ended.
+    pub pid: i32 = 0
+    pub ended: bool = false
+}
+
+/// A key or button someone was told of.
+@derive(Copy, Eq, Hash)
+priv struct Stroke { serial: u32 = 0, client: u32 = scoot.wire.NONE, at: u64 = 0 }
+
+pub struct Tokens {
+    priv good: Vec<Token> = []
+    /// How many were ever made, and what makes them hard to guess.
+    priv made: u64 = 0
+    priv seal: std.crypto.SipKey = std.crypto.SipKey.from_bytes([0; 16])
+    /// The last keys and buttons, whoever's.
+    priv strokes: [Stroke; 16] = [Stroke {}; 16]
+    priv next: u64 = 0
+}
+
+pub const TOKEN_LIFE: u64 = 30_000_000_000
+pub const STROKE_LIFE: u64 = 10_000_000_000
+const MAX_TOKENS: u64 = 64
+
+pub fn Tokens.sealed(seal: std.crypto.SipKey) -> Tokens { Tokens { seal } }
+
+/// Client `client` was told of a key or button with this serial.
+pub fn Tokens.struck(mut t: Tokens, client: u32, serial: u32, now: u64) {
+    t.strokes[t.next] = Stroke { serial, client, at: now }
+    t.next = (t.next + 1) % t.strokes.len()
+}
+
+/// Whether the user has just used `client`, which can name when.
+priv fn Tokens.was_used(t: Tokens, client: u32, serial: u32, now: u64) -> bool {
+    for x in t.strokes { if x.client == client && x.serial == serial && now < x.at + STROKE_LIFE { return true } }
+    false
+}
+
+pub fn Token.is_fresh(t: Token, now: u64) -> bool { now < t.made + TOKEN_LIFE }
+
+priv fn Tokens.new_words(mut t: Tokens) -> [u64; 2] {
+    t.made += 1
+    [t.seal.hash24(std.bytes.of_str("${t.made}")), t.seal.hash24(std.bytes.of_str("${t.made} again"))]
+}
+
+/// Not, when there are too many.
+priv fn Tokens.keep(mut t: Tokens, words: [u64; 2], now: u64) -> bool {
+    t.good.retain { x => x.is_fresh(now) }
+    if t.good.len() >= MAX_TOKENS { return false }
+    t.good.push(Token { words, made: now })
+    true
+}
+
+priv fn spelled(words: [u64; 2]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_hex(words[0], 16, .Lower)
+    out.push_hex(words[1], 16, .Lower)
+    out
+}
+
+/// One for a client, for the key or button it names. Everyone gets one. Of
+/// whom the user did nothing with, it opens no door.
+pub fn Tokens.for_client(mut t: Tokens, client: u32, serial: Option<u32>, now: u64) -> Vec<u8> {
+    let words = t.new_words()
+    if serial is .Some(s) && t.was_used(client, s, now) { let _ = t.keep(words, now) }
+    spelled(words)
+}
+
+/// One for a program we are about to start.
+pub fn Tokens.for_command(mut t: Tokens, now: u64) -> Option<str> {
+    let words = t.new_words()
+    if t.keep(words, now) { .Some(std.text.from_utf8_lossy(spelled(words))) } else { .None }
+}
+
+/// The token made last is this command's.
+pub fn Tokens.started(mut t: Tokens, pid: i32) { if t.good.len() > 0 { t.good[t.good.len() - 1].pid = pid } }
+
+/// The token of that name, while it is good.
+pub fn Tokens.named(t: Tokens, name: [u8], now: u64) -> Option<Token> {
+    let i = t.good.find_index({ x => x.is_fresh(now) && spelled(x.words).view_of().eq(name) })?
+    .Some(t.good[i])
+}
+
+/// The good token of a command that still runs.
+pub fn Tokens.of_command(t: Tokens, pid: i32, now: u64) -> Option<Token> {
+    let i = t.good.find_index({ x => x.pid == pid && !x.ended && x.is_fresh(now) })?
+    .Some(t.good[i])
+}
+
+/// It was used.
+pub fn Tokens.spend(mut t: Tokens, x: Token) { t.good.retain { y => y.words != x.words } }
+
+/// A command has ended: its token, good or not.
+pub fn Tokens.ended(mut t: Tokens, pid: i32) -> Option<Token> {
+    let i = t.good.find_index({ x => x.pid == pid && !x.ended })?
+    t.good[i].ended = true
+    .Some(t.good[i])
+}

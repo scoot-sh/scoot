@@ -358,3 +358,17 @@ fn World.pen_dresses(w: World, c: u32, serial: u32) -> bool { w.pens.any({ p => 
 
 /// That surface, or all of that client's when it names none, is no more.
 fn World.unpen(mut w: World, gone: Spot) { for i in 0..w.pens.len() { if w.pens[i].on == gone || gone.surface == NONE && w.pens[i].on.client == gone.client { w.pens[i].on = Spot {} } } }
+
+fn World.tablet_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_tablet_manager_v2.Request) {
+    match r {
+        .GetTabletSeat { tablet_seat: new, .. } => w.get_slate(c, new, v)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.tool_request(mut w: World, c: u32, id: u32, r: scoot.zwp_tablet_tool_v2.Request) {
+    match r {
+        .SetCursor { serial, surface, hotspot_x, hotspot_y } => w.set_cursor(c, id, serial, surface, hotspot_x, hotspot_y)
+        .Destroy => w.drop_from_slate(c, id)
+    }
+}
