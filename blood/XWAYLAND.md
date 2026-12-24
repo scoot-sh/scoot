@@ -22,7 +22,15 @@ A server that dies is started again by the next program; after three early death
 
 - **Against Rust, with real programs** (`bench/xwayland-compare.sh`: xeyes, xterm, GTK, xclip, and
   `xwayland-client.py` for odd cases): 49 of 49 pictures and answers of windows, dialogs,
-  menus, states, resizes and stacking are the same, 15 of 15 of copies and drags (REST).
+  menus, states, resizes and stacking are the same, and 15 of 15 of copies and drags. Of 20
+  steps with focus tokens, looks, scales, a reload, the bar and the lock, all answers and 19
+  pictures are; in the last one, `swaylock` over the desktop, two Rust runs differ as well.
+  In some runs its answer differs too: a window opened behind the lock has its slot's size,
+  not its first.
+- **The older run** (`compositor-compare.sh`, no X): 35 of 35 pictures, 66 of 66 answers.
+- **What X clients hear** in the 49 steps differs in 158 lines, 32 between two Rust runs. Most are
+  the differences below, or the same lines in another order. Not explained: a window hears
+  more `EnterNotify` and `LeaveNotify` than under Rust (26 against 15 lines that differ).
   The control is Rust against itself.
 - **Every order of events** (`order_tests`): a small X server (`toy`) that takes the very bytes
   the window manager writes. Every order of five acts on one window (31,997 states) and of
@@ -33,14 +41,15 @@ A server that dies is started again by the next program; after three early death
   whatever point that is, and nothing of X is left.
 - **The life of the server** (`xlife_tests`): the whole model, proved.
 - **Lies**: random bytes for a greeting and random answers can end the window manager only.
-- **A hostile server or client** (`bench/xwayland-faults.sh`): FAULTS
+- **A hostile server or client** (`bench/xwayland-faults.sh`): 23 cases, each with a terminal beside it. The
+  terminal and the compositor lived in all, with no processor time at rest.
 - **Under the lock** no X window is drawn, and no key or button reached one (0, as in Rust).
 - **No memory** for a pointer over an X window, a turn with nothing new, or moving
   windows and menus (`@budget`).
 - **Planted bugs**: 50 (`xwayland-bugs.txt`, `xwm-bugs.txt`, with `compositor-plant.sh`).
   **At first 21 went unnoticed.** New tests notice 16; the other five were checks that could not
   matter, and are gone from the code, with new bugs in their place. Now each of the 50 is
-  noticed. TESTS
+  noticed. All 327 tests of `scoot` and 46 of `scoot-xwm` pass.
 
 ### When X misbehaves
 
@@ -54,15 +63,34 @@ A server that dies is started again by the next program; after three early death
 | X server is killed | no X until scoot is started again | the next program starts another |
 | Xwayland ends at once | goes on, but a core stays busy (198 ticks in 2 s) | goes on, 0 ticks |
 
-In each of these a Wayland terminal lives on in Blood, and is answered in 3 to 8 ms (33 ms
+In each of these a Wayland terminal lives on in Blood, and is answered in 3 to 9 ms (33 ms
 at most, on a loaded machine).
 
-**Not proven:** nothing ran on a real screen. Several outputs with X windows were tested
+**Not proven:** nothing ran on a real screen, or with touch or a tablet on an X window. Several outputs with X windows were tested
 in Blood alone, not beside Rust. No game or browser was tried.
 
 ## What it costs
 
-COSTS
+Medians of 3 rounds in turn (`bench/xwayland-cost.sh`), 12 cores, load 4 to 8, X switched on:
+
+| | Rust | Blood |
+| --- | --- | --- |
+| No X app: memory of the compositor (PSS) | 12.5 MB | 8.5 MB |
+| No X app: memory of the X server | 96 MB | none, it does not run |
+| xeyes and xterm: the compositor | 26.1 MB | 11.1 MB |
+| xeyes and xterm: the X server | 94 MB | 41 MB (why less: not studied) |
+| 5 s at rest, with or without them: wakeups, CPU | 0, 0 | 0, 0 |
+| **First X app to its first picture** | **23 ms** | **71 ms**: it starts the X server |
+| Next X app | 37 ms | 38 ms |
+| 200 moves of the pointer: CPU | 61 ms (32-88) | 42 ms (35-62) |
+| 400 keys: CPU | 5.4 ms (3.7-5.6) | 4.9 ms (3.9-9.5) |
+| 40 focus changes: CPU | 19.5 ms (8-20) | 9.9 ms (7-10) |
+| The older 35 steps, no X: PSS, CPU ticks | 23.7 MB, 35 | 12.7 MB, 17 |
+| Release build from nothing; after an edit | 132 s; 91 s (measured earlier, on 6 cores) | 24.9 s; 2.3-2.9 s (load 13, 12 cores) |
+
+The spread for keys and moves is as large as the difference. Rust starts its X server with the
+session, so it pays those 50 ms and 96 MB each time, used or not. The time of the tests was
+not measured against Rust.
 
 ## What Blood made different
 
