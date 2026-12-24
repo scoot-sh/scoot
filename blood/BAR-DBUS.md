@@ -15,10 +15,8 @@ The three modules of the bar that live on D-Bus, on top of `scoot-dbus` (see
 | `bus_config` | the three config tables |
 | `buses` | the only file with sockets and timers: one session bus for media and tray, one system bus for bluetooth, opened only if a module needs it |
 
-Popups do not exist in the Blood bar yet. Their data and actions are in the
-cores and tested (`Bluetooth.list`, `Media.value`, `Tray.menu.lines`,
-`menu-select`, `menu-drill`, `menu-back`); the `popup` action is refused, and a
-tray menu says "tray menus need the popup feature".
+The tray's menus are popups: see `POPUPS.md`. Media and bluetooth have none, as in
+Rust.
 
 SVG icons are not drawn, and neither does the Rust bar. PNG comes from Blood's
 own `image` package.

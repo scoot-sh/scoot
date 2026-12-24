@@ -1,0 +1,142 @@
+# The bar's popups, tooltips and toasts in Blood
+
+Everything `scootbar` opens beside the bar itself. The Rust bar is untouched.
+
+## Parts
+
+New files in `scootbar/`:
+
+| File | What it does |
+|---|---|
+| `sheet` | what a popup shows: rows of words, a face and what a press does |
+| `sheet_plan`, `sheet_hand` | where rows are; keys, pointer, wheel and sliders |
+| `slide` | coming, staying, going, by the clock |
+| `tip` | when a tooltip shows, and how its text breaks |
+| `toast`, `network_join`, `style_motion` | a toast's words; joining a network; the motion settings |
+| `sheets` | which module has which popup: one `match` that must name them all |
+| `sheet_paint` | draws a sheet in bands of 48 KB, with colors from one struct, `Dress` |
+| `pops`, `link_draw` | the surfaces: grabs, buffers, frames, damage |
+| `popups` | ties these to the bar |
+
+Volume, microphone, network, power and the tray have popups. The bell asks
+scootnotify for its center, as before.
+
+Nothing new in `scootui`. In `scootkit/depth.blood`, `lay` and `outline` now paint the
+whole part of a row at once.
+
+## Checks
+
+In the VM, from `blood/`:
+
+    cd scootbar && blood test . --timeout 60
+    python3 bench/popups.py OUT RUST_BAR BLOOD_BAR SCOOT [SCENE...]
+    python3 bench/popup-plants.py COPY_OF_BLOOD
+    python3 bench/popup-costs.py OUT RUST_BAR BLOOD_BAR SCOOT OLD_BLOOD_BAR
+
+- **Every order of events**: a compositor played in the tests judges each request
+  through 240 random runs of 80 steps. A popup painted row by row is the same pixels
+  as one painted whole.
+- **No allocation** when a row lights up in a warm popup, and **no frame** when
+  nothing moves or motion is off. Buffers are unmapped on closing.
+- **Planted bugs**: 53, all seen by a test. The first round missed 13; tests were
+  added. `popups` has none planted: only the scenes run it.
+- **Side by side**: 7 scenes at scale 1, 1.5 and 2, with a pretended sound server, logind and
+  tray; every bar is checked to be alive at each picture. Of 597 screenshots Rust
+  against itself differs in 4, all in its motion (bug 4). Blood differs in 68: 5, 29 and
+  34 by scale, 25 of them by one or two pixels. Of 57 texts (answers, calls to the
+  programs, logs) 10 differ. All are explained below.
+
+Not tried: a real sound server, logind, tray program or WiFi. The network popup was
+compared with nothing: a stand-in for the kernel's WiFi needs root, so only unit tests
+cover it.
+
+### What differs from Rust
+
+- **One pixel, one step of 255**, at scale 2, at a corner or in a letter of the bar.
+- **Rust bugs** 1 to 5 below: the volume and power scenes at 1.5, one tray step, and
+  popups redone by a reload.
+- **A new shadow or margin while a popup is open**: Rust makes the bar's surface again
+  and closes the popup. Blood keeps the bar, so its module stays lit.
+- **The log and an error**: no "no sound server" line, and the list of modules in the
+  error for an unknown one has another order and no `looks`.
+
+## Measured
+
+Second VM (aarch64, 6 cores), Blood 0.0.22, with others at work: load 3.5 to 8. The bars
+ran in turns: medians of nine rounds, done twice. Builds are medians of three for Blood
+and one run for Rust, both without any shared cache.
+
+| | Rust | Blood |
+|---|---|---|
+| memory of its own (PSS), popups never opened | 3870 to 3944 KB | 2343 to 2348 KB |
+| with one open | 3944 to 3991 KB | 2421 to 2426 KB |
+| closed; the same after 41 times | 3901 to 3961 KB | 2386 to 2392 KB |
+| pointer onto another row | 34 to 50 µs | 11 to 14 µs |
+| pointer moved, nothing changes | 7 to 17 µs | 3 µs |
+| open and close | 191 to 213 µs | 196 to 220 µs |
+| open and still for 3 s: time, wakeups | 0, 0 | 0, 0 |
+| release build from nothing | 51.7 s (80 s of processor) | 3.5 s (8.4 s) |
+| release after an edit | 39.1 s (38 s) | 0.7 s (0.8 s) |
+| tests from nothing, built and run | 48 s (79 s) | 5.7 s (13 s), 272 tests |
+| tests after an edit, built and run | 33 s (29 s) | 2.2 s (4.7 s) |
+| binary | 3.54 MB | 2.10 MB |
+
+Before the popups the Blood bar held 2341 to 2347 KB, so popups never opened cost
+nothing. After the first one closes, about 45 KB stay. What holds
+them was not looked into; they do not grow.
+
+**Where Blood does not win:** opening and closing costs the same. Blood sends five messages for it,
+Rust three: `scootkit/wire.blood` sends what waits before it passes a descriptor.
+Painting was the larger part until whole rows were laid at once.
+
+Rust has some 1500 tests, and some start daemons and wait for them, so the test rows are
+not for the same work. Rust's `fast-release` profile was not measured here.
+
+## What Blood made different
+
+- A popup that changes keeps its surface, its lit row and its pressed button at any
+  scale. Rust loses them at 1.5.
+- Popup, tooltip and toast are one kind of surface with one enum of states, so one test
+  covers every order of the three.
+- A module added without deciding on its popup does not compile.
+- Half the processor time or less for a pointer moving over rows.
+- What a popup is, how it moves and when a tooltip shows need no effect at all; time comes
+  in as a number. Nothing in them is there only for tests.
+- Rust's trait methods and `popup` feature flag are left out: here the popups are data.
+- A press is an enum that holds its row, value or menu entry, so there is no index to
+  look up later that may have gone stale.
+
+## Still shaped like Rust, or missing
+
+- **The `looks` popup** waits for the module on `feat/blood-wear`. To join them: a
+  `.Looks` arm in `sheets.blood` that fills the sheet from `Looks.rows`, and let its
+  `popup` action pass. That branch has its own names for the motion, popup radius and
+  tooltip delay settings, so `style.blood` and `config.blood` will conflict.
+- `Dress` is filled from the bar's settings; a look can fill it the same way.
+- Placement limits (rows, letters, lines) are numbers taken from Rust.
+- `Pop` has three flags, `ready`, `waits` and `dirty`, where one enum could say which
+  of them can be true together. The played compositor covers their orders.
+- `popups` is written on the whole `Bar` with all its effects. A core that says what to
+  open and close, as `tip` does, would let its orders be tested, too.
+- The motion settings are read by hand in `style_motion`, not made from their type.
+
+## Found in the Rust bar
+
+Seen in the scenes:
+
+1. **A popup is made again whenever its content changes at a fractional scale**: its size
+   is compared in device pixels. The row under the pointer goes dark, and the next
+   click closes the popup.
+2. **At scale 1.5 and 2 a popup made again by a reload stands too far left.**
+3. **An empty tray menu leaves "..." standing**: an answer that changes nothing does not
+   count as news.
+4. **Motion can end a pixel short.** It depends on when the last frame comes: Rust differs
+   from itself in this.
+5. **A reload that changes the shadow closes the popup.**
+
+Read in the code only:
+
+6. The popup's input region is given in device pixels.
+7. The corners of a popup with a shadow or opacity are cut to an opaque frame. The
+   pixels are kept in Blood.
+8. A size the compositor chose is taken without the room for the shadow.

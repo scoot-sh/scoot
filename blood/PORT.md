@@ -66,19 +66,20 @@ a look with `scoot_look.Follower` (`LOOKS.md`), which none does yet.
 |---|---|
 | workspaces | done |
 | clock | done |
-| volume, microphone | done; no popup |
+| volume, microphone | done |
 | battery | done, tested on fake files only |
 | window-title | done |
 | minimap | done |
 | brightness | done, tested on made-up files only |
-| network | done; WiFi tested on made-up kernel messages only; no popup |
+| network | done; WiFi tested on made-up kernel messages only |
 | exec, push, button | done |
 | bell | done |
-| power | done, against a pretended logind only; no popup |
+| power | done, against a pretended logind only |
 | looks | its data is there (`scoot_look.Picker`, `LOOKS.md`); the module is to do |
-| tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no popups, so no tray menus; no SVG icon |
+| tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no SVG icon |
 
-Also to do: color fades, tooltips, popups, toasts, look layers, font fallback and
+Popups, tooltips, tray menus and toasts are done (`POPUPS.md`), but for the looks popup.
+Also to do: color fades, look layers, font fallback and
 weight, the `daemon` flags, flake wiring, CI path filter, docs. The bar's shape, what
 is proven of it and what it costs: `BAR.md`.
 
