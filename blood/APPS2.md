@@ -25,9 +25,13 @@ Against the Rust programs, with Rust against itself as the control.
   scales 1, 1.5 and 2: 72 pictures. 71 are the same to the pixel. In `closed` (linen,
   scale 2) both Rust's second run and Blood differed from Rust's first by the same
   amount; run again, all 12 of linen at scale 2 were the same.
-- Login (13 pictures) and lock (23) at the three scales: no pixel differs, but for one
-  picture that shows a random folder's name.
-- `bench/ends.sh`: 12 cases for scootbg and scootnotify, none differ.
+- Login, `bench/greet-parity.sh`: 147 pictures. 142 are the same; three (`badwall-said`,
+  `letters-badfile`, `none-closed`) also differ between two Rust runs; two (`logind-back`,
+  `logind-gone`) differ by Rust's bug 6 in `GREET-UI.md`.
+- Lock, `bench/lock-parity.sh` with the stand-in checker: 85 pictures, all the same. (`slow-asked`
+  differed once, as much between two Rust runs, and not when run again.) Words about broken
+  pictures and TOML differ.
+- `bench/ends.sh`: 24 cases (scootbg, scootbar, scootnotify, scootlaunch), none differ.
   `bench/launch-ends.py`: 40, of which 2 differ in words only.
 - Entry reader: 100,000 random and damaged entries, and 8,544 runs of the launcher's
   core: no difference.
@@ -95,4 +99,6 @@ an edit: 5 to 16 s. Scripts: `notify-frost-cost.sh`, `launch-index.sh`.
   not tried with signals.
 - The launcher reads its index at half of Rust's speed, and a new wallpaper costs more
   than twice as much.
+- A lock picture alone proves little: `lock-parity.sh` with a program that is missing
+  compares empty screens. `NOTHING RUNS` in its text files says so.
 - Never met: a real greetd, PAM or screen.
