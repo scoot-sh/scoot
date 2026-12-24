@@ -7,7 +7,7 @@
 #   BLOOD_DIR has Blood's scootctl, scootbar, scootbg, scootlaunch and scootnotify.
 #   SCOOT names the compositor under all three (Rust's); RUSTBAR another Rust bar,
 #   such as one with popups, a script if it needs a --font.
-set -u
+set -u; . "$(dirname "$(realpath "$0")")/memory.sh"
 RUST=$(realpath "$1") BLOOD=$(realpath "$2") LOOKS=$(realpath "$3") OUT=$4; SCOOT=${SCOOT:-$RUST/scoot}
 rm -rf "$OUT"; mkdir -p "$OUT"
 one() { # NAME DIR
@@ -56,7 +56,7 @@ END
   card; n=$((n + 1)); wear afterglow; shot "$n-afterglow-open"
   scootlaunch --looks > "$out/looks-open.log" 2>&1 & p=$!; mine+=($p); sleep 4
   n=$((n + 1)); wear linen; shot "$n-linen-open"
-  for p in "${mine[@]}"; do [ -r "/proc/$p/smaps_rollup" ] && echo "$(ps -o comm= -p "$p") $(awk '/^Pss:/ { print $2 }' "/proc/$p/smaps_rollup") KB"; done > "$out/memory"
+  for p in "${mine[@]}"; do [ -r "/proc/$p/smaps_rollup" ] && echo "$(ps -o comm= -p "$p") $(alone "$p") KB"; done > "$out/memory"
   say key Escape; sleep .5; notes dismiss --all; sleep 1; unset 'mine[-1]'
   shot 9-end
   for p in "${mine[@]}"; do kill -0 "$p" 2> /dev/null && echo "$(ps -o comm= -p "$p") lives" || echo "$p ended"; done > "$out/lives"

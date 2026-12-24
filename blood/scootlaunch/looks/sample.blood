@@ -168,18 +168,27 @@ pub fn cover(mut on: scootui.draw.layer.Layer, s: Option<Sample>, fill: scootkit
     let (sw, sh) = (from.w.to_f64(), from.h.to_f64())
     let scale = std.f64.max(on.width.to_f64() / sw, on.height.to_f64() / sh)
     let (left, top) = ((sw * scale - on.width.to_f64()) / 2.0, (sh * scale - on.height.to_f64()) / 2.0)
+    // Every row has its columns at the same places.
+    let columns: Vec<(u64, u64, f64)> = Vec.with_capacity(on.width.to_u64())
+    for x in 0..on.width {
+        let (l, r, along) = between((x.to_f64() + 0.5 + left) / scale - 0.5, from.w)
+        columns.push(((l * 3).to_u64(), (r * 3).to_u64(), along))
+    }
+    let row = (from.w * 3).to_u64()
     for y in 0..on.height {
         let (a, b, down) = between((y.to_f64() + 0.5 + top) / scale - 0.5, from.h)
-        for x in 0..on.width {
-            let (l, r, along) = between((x.to_f64() + 0.5 + left) / scale - 0.5, from.w)
+        let (above, below) = (from.rgb.view_range(a.to_u64() * row, (a.to_u64() + 1) * row), from.rgb.view_range(b.to_u64() * row, (b.to_u64() + 1) * row))
+        let at = (y * on.width * 4).to_u64()
+        for (l, r, along) in columns {
             let pixel: u32 = 0xff
             for k in 0..3u64 {
-                let (tl, tr) = (from.rgb[((a * from.w + l) * 3).to_u64() + k].to_f64(), from.rgb[((a * from.w + r) * 3).to_u64() + k].to_f64())
-                let (bl, br) = (from.rgb[((b * from.w + l) * 3).to_u64() + k].to_f64(), from.rgb[((b * from.w + r) * 3).to_u64() + k].to_f64())
-                let (up, low) = (tl + (tr - tl) * along, bl + (br - bl) * along)
-                pixel = pixel << 8 | std.f64.clamp((up + (low - up) * down).round(), 0.0, 255.0).to_u32()
+                let (tl, bl) = (above[l + k].to_f64(), below[l + k].to_f64())
+                let (up, low) = (tl + (above[r + k].to_f64() - tl) * along, bl + (below[r + k].to_f64() - bl) * along)
+                // Between two bytes it is one.
+                pixel = pixel << 8 | (up + (low - up) * down).round().to_u32()
             }
-            on.pixels.put_u32_le(((y * on.width + x) * 4).to_u64(), pixel)
+            on.pixels.put_u32_le(at, pixel)
+            at += 4
         }
     }
 }

@@ -124,7 +124,7 @@ test "a surface that grows has more read, and one that shrinks nothing" {
             let .Some(whole) = read_picture("${root}/b/output-1.bgra", { p => p.all() }) else { assert false }
             whole.soften(12)
             let held: Vec<i64> = []
-            for (across, down) in [(60i64, 20i64), (60, 120), (300, 120), (60, 20)] {
+            for (across, down) in [(60i64, 20i64), (60, 300), (300, 60), (60, 300)] {
                 f.stand("A", scootui.shell.Layer { name: "", layer: 3, anchor: 9, width: across, height: down }, 120)
                 let .There(p) = f.entries[0].seen else { assert false }
                 held.push(p.part.w * p.part.h)

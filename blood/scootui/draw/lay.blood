@@ -120,6 +120,20 @@ test "many pixels at once are laid as one by one" {
     }
 }
 
+test "only what is solid hides what is under it" {
+    for a: u32 in 0..256 {
+        let (l, m, from) = (blank(4, 1), blank(4, 1), blank(4, 1))
+        for k in 0..4u64 {
+            l.pixels.put_u32_le(k * 4, 0xffff_8040)
+            from.pixels.put_u32_le(k * 4, if k == 2 { a << 24 | a / 2 } else { 0xff10_2030 })
+        }
+        m.pixels = l.pixels.clone()
+        l.lay_row(0, from.pixels, 0, 4, 255)
+        for k: i64 in 0..4 { m.over(k * 4, std.bytes.load_u32_le(from.pixels, (k * 4).to_u64()), 255) }
+        assert l.pixels == m.pixels
+    }
+}
+
 test "between four pixels every channel is by itself" {
     for u: u32 in 0..256 { for v: u32 in 0..256 {
         let four: [u32; 4] = [0xff00_17fe, 0x80ff_0301, 0x0001_ffff, 0xffff_ffff]

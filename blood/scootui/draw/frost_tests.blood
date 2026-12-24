@@ -42,6 +42,9 @@ test "what is held for a surface paints as the whole picture would, and so does 
         part.soften(sigma)
         all.soften(sigma)
         assert part.shows(seen) && part.shows(more) && all.shows(all.all())
+        for y in part.good.y..part.good.bottom() { for x in part.good.x..part.good.right() {
+            assert std.bytes.load_u32_le(part.layer.pixels, (((y - part.part.y) * part.part.w + x - part.part.x) * 4).to_u64()) == std.bytes.load_u32_le(all.layer.pixels, ((y * w + x) * 4).to_u64())
+        } }
         let (pw, ph) = ((long.to_f32() * scale).ceil().to_i64() + 1, (high.to_f32() * scale).ceil().to_i64() + 1)
         let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 0, y: 0, w: pw, h: ph }, 9)
         let fill = scootui.draw.layer.flat(any_color(mut t))
