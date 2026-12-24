@@ -1,0 +1,67 @@
+/// The kernel's timelines of points in time (DRM syncobjs). Any device that has
+/// them will do, whoever draws.
+namespace scoot.sys
+
+/// Calls `request` with these words, and returns the first of them after it.
+priv fn drm(device: i32, request: u64, words: [u8; 24]) -> Option<u32> needs { Sys } {
+    let all = words
+    let done = (Sys.ioctl(device, request, writable(mut all)) ?? -1) == 0
+    if done { .Some(std.bytes.load_u32_le(all, 0)) } else { .None }
+}
+
+priv fn writable(mut bytes: [u8]) -> u64 needs { Sys } { address_of(bytes) }
+
+/// Whether waits for points can be had from it: asked for one that does not
+/// exist, a kernel that knows how says that there is none.
+pub fn has_timelines(device: i32) -> bool needs { Sys } {
+    let ask: [u8; 24] = [0; 24]
+    std.bytes.store_u32_le_slice(mut ask, 16, 0xffff_ffff)
+    try { let _ = Sys.ioctl(device, 0xc018_64cf, address_of(ask))?; false } catch { std.os.Errno { code } => code == std.os.ENOENT && ask.len() == 24 }
+}
+
+/// A client's timeline, as `device` knows it from now on; 0 when it is none.
+pub fn take_timeline(device: i32, fd: i32) -> u32 needs { Sys } {
+    let ask: [u8; 24] = [0; 24]
+    std.bytes.store_u32_le_slice(mut ask, 8, fd.to_u32())
+    // DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE, as it was before it learned of points.
+    drm(device, 0xc010_64c2, ask) ?? 0
+}
+
+pub fn drop_timeline(device: i32, handle: u32) needs { Sys } {
+    let ask: [u8; 24] = [0; 24]
+    std.bytes.store_u32_le_slice(mut ask, 0, handle)
+    let _ = drm(device, 0xc008_64c0, ask)
+}
+
+/// The point it has reached, asked of the kernel; or, with `to`, has it
+/// reach that one.
+priv fn progress(device: i32, handle: u32, to: Option<u64>) -> Option<u64> needs { Sys } {
+    let (one, point): ([u8; 4], [u8; 8]) = ([0; 4], [0; 8])
+    std.bytes.store_u32_le_slice(mut one, 0, handle)
+    std.bytes.store_u64_le_slice(mut point, 0, to ?? 0)
+    let ask: [u8; 24] = [0; 24]
+    std.bytes.store_u64_le_slice(mut ask, 0, address_of(one))
+    std.bytes.store_u64_le_slice(mut ask, 8, writable(mut point))
+    std.bytes.store_u32_le_slice(mut ask, 16, 1)
+    let done = drm(device, if to is .Some(_) { 0xc018_64cd } else { 0xc018_64cb }, ask) is .Some(_)
+    // Still there while the kernel read them.
+    if done && one.len() == 4 { .Some(std.bytes.load_u64_le(point, 0)) } else { .None }
+}
+
+pub fn has_reached(device: i32, handle: u32, value: u64) -> bool needs { Sys } { if progress(device, handle, .None) is .Some(n) { n >= value } else { false } }
+
+pub fn reach(device: i32, handle: u32, value: u64) -> bool needs { Sys } { progress(device, handle, .Some(value)) is .Some(_) }
+
+/// A descriptor that becomes readable when the point is reached; negative when
+/// there is none to be had.
+pub fn wait_for(device: i32, handle: u32, value: u64) -> i32 needs { Sys, std.os.Libc } {
+    let fd = Sys.eventfd(0, 0x80800) ?? -1
+    if fd < 0 { return -1 }
+    let ask: [u8; 24] = [0; 24]
+    std.bytes.store_u32_le_slice(mut ask, 0, handle)
+    std.bytes.store_u64_le_slice(mut ask, 8, value)
+    std.bytes.store_u32_le_slice(mut ask, 16, fd.to_u32())
+    if drm(device, 0xc018_64cf, ask) is .Some(_) { return fd }
+    close(fd)
+    -1
+}

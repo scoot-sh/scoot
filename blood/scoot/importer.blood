@@ -10,6 +10,7 @@ pub fn Server.offer_images(mut s: Server) needs { Machine } {
     let table = try { scoot.sys.sealed(scoot.world.table_of(formats))? } catch { std.os.Errno { .. } => return }
     s.world.menu = scoot.world.Menu.new(formats, table, device)
     if s.gpu is .Some(_) { s.world.menu.weight = 2 }
+    s.world.watches_images = true
 }
 
 /// Finds out what the buffer just asked for really is, and answers.

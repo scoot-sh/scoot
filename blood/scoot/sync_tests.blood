@@ -1,0 +1,231 @@
+/// linux-drm-syncobj by hand: what waits for what, who is told that a buffer
+/// is done with, and every refusal.
+namespace scoot.world
+
+/// A window with two dma-bufs to show, a timeline each for being ready and for
+/// being done, and nothing answered by itself.
+priv struct Bench { e: Stage, s: u32, x: u32, sync: u32, ready: u32, done: u32, one: u32, two: u32 }
+
+/// As `Guest.say`, but what is asked stays asked.
+priv fn Bench.says(mut b: Bench) {
+    let fds: Vec<i32> = []
+    let all = std.mem.replace(mut b.e.g.out, scoot.wire.Out {})
+    let at: u64 = 0
+    while at < all.bytes.len() {
+        let head = word(all.bytes, at + 4)
+        let body = copied(all.bytes.view_range(at + 8, at + (head >> 16).to_u64()))
+        b.e.g.note(b.e.w, word(all.bytes, at), head & 0xffff, body)
+        b.e.w.request(b.e.g.c, word(all.bytes, at), head & 0xffff, body, mut fds)
+        at += (head >> 16).to_u64()
+    }
+}
+
+priv fn bench() -> Bench {
+    let e = up()
+    let ids: Vec<u32> = []
+    for i in 0i32..2 {
+        let x = e.g.fresh()
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, 60 + i, 0, 0, 400, 0, 0)
+        e.g.say(mut e.w)
+        let b = e.g.fresh()
+        scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut e.g.out, x, b, 100, 100, XRGB, 0)
+        e.g.say(mut e.w)
+        ids.push(b)
+    }
+    for fd in [80i32, 81] {
+        let t = e.g.fresh()
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut e.g.out, SYNCS, t, fd)
+        e.g.say(mut e.w)
+        ids.push(t)
+    }
+    let s = e.g.ids(.WlSurface)[0]
+    let sync = e.g.fresh()
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut e.g.out, SYNCS, sync, s)
+    e.g.say(mut e.w)
+    e.w.closing.clear()
+    Bench { e, s, x: e.g.ids(.XdgSurface)[0], sync, ready: ids[2], done: ids[3], one: ids[0], two: ids[1] }
+}
+
+priv fn Bench.shows(mut b: Bench, buffer: u32, from: u32, to: u32) {
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut b.e.g.out, b.sync, b.ready, 0, from)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_release_point(mut b.e.g.out, b.sync, b.done, 0, to)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, buffer, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+}
+
+/// The image it shows, or 0; and that nothing is wrong.
+priv fn Bench.on_show(mut b: Bench) -> u64 {
+    b.e.w.settle()
+    assert b.e.g.hear(mut b.e.w) == "" && fault(b.e.w) == ""
+    let s = slot_of(b.e.w, b.e.g, b.s)
+    let shown = b.e.w.clients[0].surfaces[s].buffer
+    if shown == NONE || b.e.w.clients[0].buffers[shown].image == NONE { return 0 }
+    b.e.w.clients[0].images[b.e.w.clients[0].buffers[shown].image].key
+}
+
+test "a window keeps its picture until the next is drawn, and gives it back then" {
+    let b = bench()
+    b.shows(b.one, 5, 1)
+    assert b.on_show() == 0 && b.e.w.asks.len() == 1
+    let first = b.e.w.asks[0]
+    assert first.until is .Reached { value, .. } && value == 5
+    b.e.w.asks.clear()
+    // The next comes before the first is drawn, and is drawn before it.
+    b.shows(b.two, 6, 2)
+    let second = b.e.w.asks[0]
+    b.e.w.arrived(second.key)
+    assert b.on_show() == 0 && b.e.w.signals.is_empty()
+    b.e.w.arrived(first.key)
+    let shown = b.on_show()
+    let done = b.e.w.clients[0].timelines[1].handle
+    assert shown != 0 && b.e.w.signals == [(done, 1u64)] && b.e.g.released.contains(b.one)
+    // Something else in its place, and that is given back as well.
+    scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.signals == [(done, 1u64), (done, 2)] && b.e.w.asks.len() == 1
+}
+
+test "a commit of nothing waits its turn, and another window does not" {
+    let b = bench()
+    b.shows(b.one, 5, 1)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    let call = b.e.g.fresh()
+    scoot.ask.wl_surface_frame(mut b.e.g.out, b.s, call)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.e.w.clients[0].line.len() == 3 && b.on_show() == 0 && b.e.w.signals.is_empty()
+    let key = b.e.w.asks[0].key
+    let (s, x, _) = b.e.g.open(mut b.e.w)
+    b.e.g.show(mut b.e.w, s, x, SMALL)
+    assert b.e.w.windows.len() == 2 && b.e.w.windows[1].phase is .Shown
+    b.e.w.arrived(key)
+    assert b.on_show() == 0 && b.e.w.clients[0].line.is_empty() && b.e.w.signals.len() == 1
+}
+
+test "a part's commits come with those of what it belongs to" {
+    let b = bench()
+    let (child, sub) = (b.e.g.fresh(), b.e.g.fresh() + 1)
+    scoot.ask.wl_compositor_create_surface(mut b.e.g.out, COMPOSITOR, child)
+    scoot.ask.wl_subcompositor_get_subsurface(mut b.e.g.out, SUBCOMPOSITOR, sub, child, b.s)
+    b.says()
+    b.e.w.watches_images = true
+    scoot.ask.wl_surface_attach(mut b.e.g.out, child, b.two, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, child)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    // The window waits for its part.
+    let c = slot_of(b.e.w, b.e.g, child)
+    assert b.e.w.clients[0].line.len() == 2 && b.e.w.clients[0].surfaces[c].buffer == NONE
+    assert b.e.w.asks[0].until is .Drawn { fd } && fd == 61
+    b.e.w.arrived(b.e.w.asks[0].key)
+    assert b.on_show() == 0 && b.e.w.clients[0].line.is_empty() && b.e.w.clients[0].surfaces[c].buffer != NONE
+    // And a part's next waits for a window's that is held back.
+    b.e.w.asks.clear()
+    b.shows(b.one, 5, 1)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, child, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, child)
+    b.says()
+    assert !b.e.w.clients[0].surfaces[c].held
+    b.e.w.arrived(b.e.w.asks[0].key)
+    assert b.on_show() != 0 && b.e.w.clients[0].surfaces[c].held
+}
+
+test "whoever goes gives everything back" {
+    // The window's surface; the client; the timeline and the object, first.
+    for how in 0..3 {
+        let b = bench()
+        b.shows(b.one, 5, 1)
+        b.shows(b.two, 6, 2)
+        b.e.w.arrived(b.e.w.asks[0].key)
+        assert b.on_show() != 0
+        if how == 2 {
+            for id in [b.ready, b.done] { scoot.ask.wp_linux_drm_syncobj_timeline_v1_destroy(mut b.e.g.out, id) }
+            scoot.ask.wp_linux_drm_syncobj_surface_v1_destroy(mut b.e.g.out, b.sync)
+            b.says()
+            assert b.on_show() != 0 && b.e.w.lost_timelines.is_empty() && b.e.w.signals.is_empty()
+        }
+        if how == 1 { b.e.w.part(0) } else {
+            scoot.ask.xdg_toplevel_destroy(mut b.e.g.out, b.e.g.ids(.XdgToplevel)[0])
+            scoot.ask.xdg_surface_destroy(mut b.e.g.out, b.x)
+            scoot.ask.wl_surface_destroy(mut b.e.g.out, b.s)
+            b.says()
+        }
+        assert fault(b.e.w) == "" && b.e.w.called_off == [b.e.w.asks[1].key] && b.e.w.signals.len() == 2
+        assert b.e.w.lost_timelines.len() == (if how == 0 { 0 } else { 2 })
+        // Answered all the same, it is nobody's.
+        b.e.w.arrived(b.e.w.asks[1].key)
+        assert fault(b.e.w) == ""
+    }
+}
+
+test "points that do not go together end their client" {
+    // What is set: ready at, done at, on one timeline, which buffer.
+    let bad: Vec<(Option<u32>, Option<u32>, bool, u32, u32)> = [(.Some(1), .None, false, 1, 5), (.None, .Some(1), false, 1, 4), (.Some(1), .Some(1), false, 0, 3), (.Some(1), .None, false, 0, 3), (.None, .Some(1), false, 0, 4), (.Some(5), .Some(5), true, 1, 6), (.Some(5), .Some(4), true, 1, 6), (.Some(1), .Some(2), false, 2, 2), (.Some(5), .Some(6), true, 1, 0), (.Some(5), .Some(1), false, 1, 0), (.None, .None, false, 1, 0), (.None, .None, false, 2, 0)]
+    for (from, to, same, what, code) in bad {
+        let b = bench()
+        if from is .Some(n) { scoot.ask.wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut b.e.g.out, b.sync, b.ready, 0, n) }
+        if to is .Some(n) { scoot.ask.wp_linux_drm_syncobj_surface_v1_set_release_point(mut b.e.g.out, b.sync, if same { b.ready } else { b.done }, 0, n) }
+        if what > 0 { scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, if what == 1 { b.one } else { SMALL }, 0, 0) }
+        scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+        b.says()
+        assert b.e.verdict() == (if code == 0 { (0, 0) } else { (b.sync, code) })
+        b.e.w.part(0)
+        assert fault(b.e.w) == ""
+    }
+}
+
+test "one object a surface, none for a dead one, and only real timelines" {
+    let b = bench()
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut b.e.g.out, SYNCS, b.e.g.fresh(), b.s)
+    assert b.e.verdict() == (SYNCS, 0)
+    let again = bench()
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_destroy(mut again.e.g.out, again.sync)
+    let new = again.e.g.fresh()
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut again.e.g.out, SYNCS, new, again.s)
+    assert again.e.go() == ""
+    let own = again.e.g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut again.e.g.out, COMPOSITOR, own)
+    again.e.g.say(mut again.e.w)
+    let sync = again.e.g.fresh()
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut again.e.g.out, SYNCS, sync, own)
+    scoot.ask.wl_surface_destroy(mut again.e.g.out, own)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut again.e.g.out, sync, again.ready, 0, 1)
+    assert again.e.verdict() == (sync, 1)
+    // 95 is a descriptor of something else.
+    let c = bench()
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut c.e.g.out, SYNCS, c.e.g.fresh(), 95)
+    assert c.e.verdict() == (SYNCS, 1)
+}
+
+test "so many timelines, and so many commits that wait" {
+    let b = bench()
+    for i in 0i32..127 {
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut b.e.g.out, SYNCS, b.e.g.fresh(), 1000 + i * 16)
+        b.e.g.say(mut b.e.w)
+        assert b.e.w.clients[0].failed == (i == 126)
+    }
+    assert b.e.verdict() == (SYNCS, 1) && b.e.w.lost_timelines.len() == 1
+    let c = bench()
+    for i in 0u32..65 {
+        c.shows(if i % 2 == 0 { c.one } else { c.two }, 5 + i, 100 + i)
+        assert c.e.w.clients[0].failed == (i == 64)
+    }
+    assert c.e.verdict() == (1, 2)
+}
+
+test "what a window was when it committed is what counts" {
+    let b = bench()
+    scoot.ask.xdg_surface_set_window_geometry(mut b.e.g.out, b.x, 1, 2, 50, 50)
+    b.shows(b.one, 5, 1)
+    scoot.ask.xdg_surface_set_window_geometry(mut b.e.g.out, b.x, 3, 4, 60, 60)
+    b.says()
+    b.e.w.arrived(b.e.w.asks[0].key)
+    assert b.on_show() != 0
+    let s = slot_of(b.e.w, b.e.g, b.s)
+    assert b.e.w.clients[0].surfaces[s].geometry is .Some(r) && r == Rect.sized(1, 2, 50, 50)
+    assert b.e.w.clients[0].surfaces[s].next_geometry is .Some(n) && n == Rect.sized(3, 4, 60, 60)
+}

@@ -22,6 +22,7 @@ pub extern service Sys {
     fn signalfd(fd: i32, @ptr mask: [u8], flags: i32) -> i32 fails { std.os.Errno } = "signalfd"
     fn poll(@ptr mut all: [u8], n: u64, ms: i32) -> i32 fails { std.os.Errno } = "poll"
     fn ioctl(fd: i32, request: u64, ...arg: u64) -> i32 fails { std.os.Errno } = "ioctl"
+    fn eventfd(from: u32, flags: i32) -> i32 fails { std.os.Errno } = "eventfd"
     fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
     fn getrlimit(what: i32, @ptr mut limits: [u8]) -> i32 fails { std.os.Errno } = "getrlimit"
 }

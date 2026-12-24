@@ -16,6 +16,8 @@ pub fn Change.reset(mut x: Change) {
     x.input.steps.clear()
     x.crop = .None
     x.size = .None
+    x.acquire = .None
+    x.release = .None
 }
 
 /// Adds a later change to this one. The buffers' holds are the caller's.
@@ -36,6 +38,7 @@ priv fn Change.absorb(mut x: Change, more: Change) {
     }
     if more.crop is .Some(_) { x.crop = more.crop }
     if more.size is .Some(_) { x.size = more.size }
+    if more.buffer is .Some(_) { x.release = more.release }
 }
 
 pub fn World.create_surface(mut w: World, c: u32, id: u32, version: u32) {
@@ -127,29 +130,36 @@ pub fn World.is_synced(w: World, c: u32, s: u32) -> bool {
 // Blood 0.0.20 refuses some reads two fields deep in an indexed place
 // ("BorrowedDef"); through a function they pass.
 priv fn cached_buffer(x: Surface) -> u32 { x.cached.brings() }
+priv fn cached_release(x: Surface) -> Option<Point> { x.cached.release }
 
 priv fn commit(mut w: World, c: u32, s: u32) {
     w.commits += 1
     w.mind_stroke(c, s)
-    if !w.shell_allows(c, s) { return }
+    if !w.shell_allows(c, s) || !w.points_allow(c, s) { return }
     if !w.clients[c].tethers.is_empty() { w.commit_tether(c, s) }
     let change = std.mem.replace(mut w.clients[c].surfaces[s].pending, Change {})
     // The content held here, or in the cache, keeps its buffer from reuse.
     let brings = change.brings()
     if brings != NONE { w.clients[c].buffers[brings].shown += 1 }
+    if !w.holds_back(c, s, mut change) { w.enact(c, s, change) }
+    // Its memory serves the next commit.
+    change.reset()
+    w.clients[c].surfaces[s].pending = change
+}
+
+/// Lets a commit take effect whose picture is there.
+fn World.enact(mut w: World, c: u32, s: u32, change: Change) {
     if w.is_synced(c, s) {
         if change.buffer is .Some(_) {
-            let old = cached_buffer(w.clients[c].surfaces[s])
+            let (old, point) = (cached_buffer(w.clients[c].surfaces[s]), cached_release(w.clients[c].surfaces[s]))
             w.let_go(c, old)
+            w.spend(c, point, true)
         }
         if !change.feedback.is_empty() { supersede(mut w, c, s, true) }
         w.clients[c].surfaces[s].cached.absorb(change)
         w.clients[c].surfaces[s].held = true
         if w.clients[c].surfaces[s].cached.callbacks.len() > MAX_CALLBACKS { w.full(c, "frame callbacks") }
     } else { apply(mut w, c, s, change) }
-    // Its memory serves the next commit.
-    change.reset()
-    w.clients[c].surfaces[s].pending = change
 }
 
 /// Waiting on one surface; no client needs more than one a commit.
@@ -202,8 +212,11 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
     if change.crop is .Some(k) { w.clients[c].surfaces[s].crop = k }
     if change.size is .Some(e) { w.clients[c].surfaces[s].size = e }
     if change.buffer is .Some(b) {
+        let point = w.clients[c].surfaces[s].release
         w.clients[c].surfaces[s].buffer = b
+        w.clients[c].surfaces[s].release = change.release
         w.let_go(c, old)
+        w.spend(c, point, true)
     }
     if !viewport_fits(mut w, c, s) { return }
     let now = w.clients[c].surfaces[s].buffer
@@ -273,23 +286,29 @@ priv fn flush_cache(mut w: World, c: u32, s: u32) {
 
 /// Shows nothing from now on, without a commit.
 pub fn World.release_content(mut w: World, c: u32, s: u32) {
-    let old = w.clients[c].surfaces[s].buffer
+    let (old, point) = (w.clients[c].surfaces[s].buffer, w.clients[c].surfaces[s].release)
     w.clients[c].surfaces[s].buffer = NONE
+    w.clients[c].surfaces[s].release = .None
     w.let_go(c, old)
+    w.spend(c, point, true)
     w.moved = true
 }
 
 priv fn drop_callbacks(mut w: World, c: u32, ids: Vec<u32>) { for id in ids { w.retire(c, id) } }
 
 priv fn drop_surface(mut w: World, c: u32, s: u32) {
+    w.leave_line(c, s)
+    w.drop_points(c, s)
     leave_parent(mut w, c, s)
     let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})
     for i in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[i].parent == s { w.clients[c].surfaces[i].parent = NONE } }
-    for id in [gone.sub, gone.viewport, gone.fraction, gone.veil, gone.content] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
+    for id in [gone.sub, gone.viewport, gone.fraction, gone.veil, gone.content, gone.explicit] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
     for id in gone.inhibitors { w.clients[c].table.set_slot(id, NONE) }
     w.release_idle(gone.inhibitors.len().to_u32())
     w.let_go(c, gone.buffer)
     w.let_go(c, gone.cached.brings())
+    w.spend(c, gone.release, true)
+    w.spend(c, gone.cached.release, true)
     drop_callbacks(mut w, c, gone.callbacks)
     drop_callbacks(mut w, c, gone.pending.callbacks)
     drop_callbacks(mut w, c, gone.cached.callbacks)
@@ -306,6 +325,8 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     }
     w.seat.forget(spot)
     w.moved = true
+    // What waited for it no longer does.
+    if !w.clients[c].line.is_empty() { w.move_up(c) }
 }
 
 // Subsurfaces.

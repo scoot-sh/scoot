@@ -123,6 +123,7 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
         (.ZwlrLayerSurfaceV1, 8) => .Some(t.pick(4).to_u32())
         (.ZwlrLayerSurfaceV1, 9) => .Some([0u32, 1, 2, 4, 8][t.pick(5)])
         (.ZxdgToplevelDecorationV1, 1) => .Some(1 + t.pick(2).to_u32())
+        (.WpLinuxDrmSyncobjSurfaceV1, _) => .Some(if at == 1 { 0 } else { opcode + t.pick(3).to_u32() })
         (.ZwpLinuxBufferParamsV1, 1) => .Some([0u32, t.pick(2).to_u32(), t.pick(3).to_u32() * 5, 400, 0, t.pick(12).to_u32() / 11][at])
         (.ZwpLinuxBufferParamsV1, k) => {
             if k == 4 { return .Some(0) }
@@ -361,10 +362,35 @@ priv fn usual_drawing(mut p: Play, mut g: Guest, mut t: std.Tape) {
         if before.contains(id) || surfaces.is_empty() || p.w.clients[g.c].failed { continue }
         let s = surfaces[t.pick(surfaces.len())]
         if p.w.clients[g.c].surfaces[slot_of(p.w, g, s)].xdg != 0 && p.w.clients[g.c].surfaces[slot_of(p.w, g, s)].acked is .None { continue }
+        if t.bool() { synced(mut p, mut g, s, mut t) }
         scoot.ask.wl_surface_attach(mut g.out, s, id, 0, 0)
-        if t.bool() { scoot.ask.wl_surface_commit(mut g.out, s) }
+        if t.pick(3) > 0 { scoot.ask.wl_surface_commit(mut g.out, s) }
         if t.pick(3) == 0 { scoot.ask.wl_buffer_destroy(mut g.out, id) }
     }
+}
+
+/// Names when its picture will be there and when it wants it back.
+priv fn synced(mut p: Play, mut g: Guest, s: u32, mut t: std.Tape) {
+    let id = p.w.clients[g.c].surfaces[slot_of(p.w, g, s)].explicit
+    if id == 0 {
+        id = g.fresh()
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut g.out, SYNCS, id, s)
+        g.say(mut p.w)
+    }
+    if g.ids(.WpLinuxDrmSyncobjTimelineV1).len() < 2 {
+        let fd = descriptor(mut p)
+        if fd % 16 == 15 { p.w.closing.push(fd); fd = descriptor(mut p) }
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut g.out, SYNCS, g.fresh(), fd)
+        let left: Vec<i32> = []
+        g.send(mut p.w, mut left)
+        for x in left { p.w.closing.push(x) }
+    }
+    let all = g.ids(.WpLinuxDrmSyncobjTimelineV1)
+    if all.is_empty() { return }
+    let (a, b, n) = (all[t.pick(all.len())], all[t.pick(all.len())], t.pick(50).to_u32())
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut g.out, id, a, 0, n)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_release_point(mut g.out, id, b, 0, n + 1)
+    if t.pick(6) == 0 { scoot.ask.wp_linux_drm_syncobj_timeline_v1_destroy(mut g.out, a) }
 }
 
 /// The user, an agent on the control socket, and the clock.
@@ -495,6 +521,7 @@ priv fn calm(mut p: Play) -> str {
 priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
     let p = Play { w: World.new(400, 300) }
     p.w.keymap = 7
+    p.w.watches_images = t.bool()
     for i in 0..steps {
         // One has nothing left, or was shown out: another comes.
         for k in 0..p.guests.len() {
@@ -508,6 +535,12 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
             p.guests.push(greet(mut p.w, fd))
         }
         let k = t.pick(p.guests.len())
+        // Some GPU is done, in no order.
+        if !p.guests[k].waits.is_empty() && t.pick(3) == 0 {
+            let at = t.pick(p.guests[k].waits.len())
+            p.w.arrived(p.guests[k].waits[at])
+            let _ = p.guests[k].waits.try_remove(at)
+        }
         let what = t.pick(10)
         if what < 3 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
         let why = judged(mut p)

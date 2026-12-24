@@ -376,8 +376,18 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             let _ = scoot.zwp_linux_dmabuf_feedback_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
             w.retire(c, id)
         }
+        .WpLinuxDrmSyncobjManagerV1 => match scoot.wp_linux_drm_syncobj_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetSurface { id: new, surface } => w.get_sync(c, id, new, surface.slot)
+            .ImportTimeline { id: new, fd } => { w.arrival = .Some(Arrival { client: c, manager: id, id: new, fd: scoot.wire.number(fd) }) }
+            .Destroy => w.retire(c, id)
+        }
+        .WpLinuxDrmSyncobjTimelineV1 => {
+            let _ = scoot.wp_linux_drm_syncobj_timeline_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_timeline(c, id, s)
+        }
+        .WpLinuxDrmSyncobjSurfaceV1 => w.sync_request(c, id, s, scoot.wp_linux_drm_syncobj_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         // Never made: we announce nothing that has them.
-        .WpLinuxDrmSyncobjManagerV1 | .WpLinuxDrmSyncobjTimelineV1 | .WpLinuxDrmSyncobjSurfaceV1 | .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
+        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 

@@ -53,6 +53,8 @@ pub struct Guest {
     asked: Vec<i32> = []
     /// Buffers in the making that were answered.
     answered: Vec<u32> = []
+    /// What its commits wait for.
+    waits: Vec<u64> = []
 }
 
 @derive(Eq)
@@ -180,6 +182,7 @@ pub fn Guest.send(mut g: Guest, mut w: World, mut fds: Vec<i32>) {
         g.note(w, word(all.bytes, at), head & 0xffff, body)
         w.request(g.c, word(all.bytes, at), head & 0xffff, body, mut fds)
         test_images(mut w)
+        test_sync(mut w, mut g)
         at += size
     }
 }
@@ -464,6 +467,7 @@ pub const TYPIST: u32 = 29
 pub const LOCKS: u32 = 30
 pub const LIGHTS: u32 = 31
 pub const IMAGES: u32 = 42
+pub const SYNCS: u32 = 43
 pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
 pub const POINTER: u32 = KEYBOARD + 1
 pub const POOL: u32 = KEYBOARD + 2
@@ -472,6 +476,22 @@ pub const BIG: u32 = KEYBOARD + 3
 pub const SMALL: u32 = KEYBOARD + 4
 /// The first one free.
 pub const NEXT: u32 = SMALL + 1
+
+/// The server's part in waiting: about half has happened already.
+priv fn test_sync(mut w: World, mut g: Guest) {
+    if w.arrival.take() is .Some(a) {
+        w.last_image += 1
+        w.closing.push(a.fd)
+        w.timeline_in(a, if a.fd % 16 == 15 { 0 } else { w.last_image.to_u32() })
+    }
+    while !w.asks.is_empty() {
+        let x = w.asks[w.asks.len() - 1]
+        w.asks.truncate(w.asks.len() - 1)
+        if x.key % 2 == 0 { w.arrived(x.key) } else { g.waits.push(x.key) }
+    }
+    for key in w.called_off { g.waits.retain { k => k != key } }
+    w.called_off.clear()
+}
 
 /// NV12: brightness in one plane, color in another.
 pub const PLANAR: u32 = 0x3231_564e
@@ -491,6 +511,7 @@ fn test_images(mut w: World) {
 
 /// A client that has bound everything and has a pool with two buffers.
 pub fn greet(mut w: World, fd: i32) -> Guest {
+    w.explicit = true
     if w.menu.formats.is_empty() { w.menu = Menu.new([Format { code: XRGB, modifier: LINEAR }, Format { code: ARGB, modifier: LINEAR }, Format { code: ARGB, modifier: 5 }, Format { code: PLANAR, modifier: LINEAR }], 8, 0xe280) }
     let g = Guest { c: w.join(1) }
     scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)

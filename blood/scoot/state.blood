@@ -57,6 +57,9 @@ pub struct Change {
     pub input: Region = Region {}
     pub crop: Option<Option<Crop>> = .None
     pub size: Option<Option<Extent>> = .None
+    /// When its picture is there, and what to reach when we need it no more.
+    pub acquire: Option<Point> = .None
+    pub release: Option<Point> = .None
 }
 
 /// The buffer it brings, if any.
@@ -105,6 +108,9 @@ pub struct Surface {
     pub fraction: u32 = 0
     pub veil: u32 = 0
     pub content: u32 = 0
+    pub explicit: u32 = 0
+    /// What to reach when `buffer` is let go of.
+    pub release: Option<Point> = .None
     pub xdg: u32 = 0
     /// Its window, popup or layer surface, while that object is there.
     pub shell: u64 = 0
@@ -151,6 +157,10 @@ pub struct Client {
     /// without a buffer.
     pub kept: u32 = 0
     pub loose: u32 = 0
+    pub timelines: Vec<Timeline> = []
+    /// Commits that wait, in the order they came, and memory for more.
+    pub line: Vec<Held> = []
+    pub spare: Vec<Change> = []
     pub surfaces: Vec<Surface> = []
     pub regions: Vec<Region> = []
     pub positioners: Vec<Option<Positioner>> = []
@@ -302,6 +312,19 @@ pub struct World {
     /// Images that are gone, for who has textures of them.
     pub unused: Vec<u64> = []
     pub last_image: u64 = 0
+    /// Whether clients may name points in time, and whether a dma-buf is only
+    /// shown once the kernel says that it is drawn.
+    pub explicit: bool = false
+    pub watches_images: bool = false
+    /// For the server: a timeline to take in, what commits wait for, waits
+    /// that are over without an answer, points to signal, and timelines to let
+    /// go of after that.
+    pub arrival: Option<Arrival> = .None
+    pub asks: Vec<Ask> = []
+    pub called_off: Vec<u64> = []
+    pub signals: Vec<(u32, u64)> = []
+    pub lost_timelines: Vec<u32> = []
+    last_wait: u64 = 0
     /// Descriptors of clients that we keep: pools and planes.
     pub pools: u32 = 0
     pub most_pools: u32 = 512
@@ -372,6 +395,7 @@ pub fn World.part(mut w: World, c: u32) {
     w.stack.retain { r => r.spot.client != c }
     for p in 0..w.clients[c].pools.len() { if w.clients[c].pools[p].fd >= 0 { w.let_fd_go(c, w.clients[c].pools[p].fd, 1) } }
     w.drop_images(c)
+    w.drop_sync(c)
     // Never sent, so still ours.
     for p in w.clients[c].out.passed { if p.given { w.closing.push(p.fd) } }
     let had: Vec<Pick> = []

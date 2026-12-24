@@ -87,7 +87,7 @@ test "without formats the protocol is not there" {
     let r = e.g.fresh()
     scoot.ask.wl_display_get_registry(mut e.g.out, 1, r)
     e.g.say(mut e.w)
-    assert e.g.hear(mut e.w) == "" && e.g.times(r, 0) == 39
+    assert e.g.hear(mut e.w) == "" && e.g.times(r, 0) == 40
     let m = e.g.fresh()
     scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 40, b"zwp_linux_dmabuf_v1", 6, m)
     assert e.verdict() == (REGISTRY, 0)

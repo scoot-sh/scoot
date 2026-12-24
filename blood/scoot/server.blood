@@ -26,6 +26,7 @@ pub struct Server {
     pub gpu: Option<scoot.glass.Gpu> = .None
     /// It sat out while there were more outputs than one.
     priv benched: bool = false
+    priv fences: Fences = Fences {}
     pub desk: scoot.desk.Desk
     priv keyboard: scoot.keys.Keyboard
     priv lines: Vec<Line> = []
@@ -129,6 +130,8 @@ pub enum Source {
     Host
     /// The seat, the input devices, the card and what is plugged in.
     Hardware(u64)
+    /// A picture is drawn that a commit waits for.
+    Fence(u64)
     /// A test plugs an output in or out.
     Tap
     // Alarms.
@@ -181,6 +184,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Host => { hosted = true }
             .Hardware(i) => { ready[i] = true }
             .Tap => s.hear_plug()
+            .Fence(key) => s.pass(key)
             .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap | .Look => {}
         }
     }
@@ -218,6 +222,7 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
     for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
     s.desk.watch(mut turn)
+    s.watch_fences(mut turn)
     if s.tap >= 0 { turn.on(s.tap, scootkit.turn.IN, .Tap) }
     if s.nested is .Some(n) { turn.on(n.wire.socket, scootkit.turn.IN, .Host) }
     if s.tty is .Some(t) {
@@ -337,6 +342,7 @@ priv fn Server.hear(mut s: Server, i: u64) needs { Machine } {
         let object = std.bytes.load_u32_le(s.lines[i].input, at)
         s.world.request(c, object, head & 0xffff, s.lines[i].input.view_range(at + 8, at + size), mut s.lines[i].fds)
         if s.world.trial is .Some(_) { s.try_image() }
+        if s.is_asked() { s.mind_fences() }
         if s.world.clients[c].failed { break }
         at += size
     }
@@ -346,7 +352,7 @@ priv fn Server.hear(mut s: Server, i: u64) needs { Machine } {
 }
 
 /// Sends what waits, cuts off who must go, closes what is done with.
-priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver } {
+priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver, std.sys.Stdio } {
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
@@ -357,6 +363,7 @@ priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_g
         }
         if gone || s.world.clients[i].failed { s.hang_up(i) }
     }
+    if s.is_asked() { s.mind_fences() }
     if s.world.unused.len() > 0 { s.drop_unused() }
     for fd in s.world.closing {
         s.painter.forget(fd)
@@ -426,6 +433,7 @@ pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     if s.nested.take() is .Some(n) { n.close() }
     if s.tty.take() is .Some(t) { t.close() }
     for i in 0..s.lines.len() { s.hang_up(i) }
+    s.close_fences()
     for fd in s.world.closing {
         s.painter.forget(fd)
         if fd >= 0 { scoot.sys.close(fd) }

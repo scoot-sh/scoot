@@ -66,6 +66,7 @@ def offers(w):
 
 
 def made(w):
+    w.known('wl_shm1.format', 'Rust tells them in no order')
     c = _client(w); w.fresh()
     fd, _ = dmabuf(picture(300, 200, 1200))
     p = _params(c, (fd, 0, 1200)); p.create(300, 200, XR, 0); w.look('later')

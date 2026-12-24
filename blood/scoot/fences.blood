@@ -1,0 +1,84 @@
+/// Finds out when pictures that commits wait for are drawn, beside everything
+/// else the server waits for, and tells clients when theirs are done with.
+namespace scoot.server
+
+/// Something to become readable. `ours`: made for this, and closed after it.
+@derive(Copy)
+priv struct Wait { key: u64, fd: i32, ours: bool }
+
+pub struct Fences {
+    /// Where timelines are kept; negative without.
+    device: i32 = -1
+    waits: Vec<Wait> = []
+    /// Said once that a wait could not be had.
+    warned: bool = false
+}
+
+/// Offers clients to name points in time, if one of these devices can wait for
+/// them; it is ours from then on, and the others are closed.
+pub fn Server.offer_points(mut s: Server, devices: [i32]) needs { Machine } {
+    for fd in devices {
+        if s.fences.device < 0 && fd >= 0 && scoot.sys.has_timelines(fd) { s.fences.device = fd; s.world.explicit = true } else if fd >= 0 { scoot.sys.close(fd) }
+    }
+}
+
+/// Answers what the world asks. Nothing here waits.
+fn Server.mind_fences(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, std.sys.Stdio } {
+    if s.world.arrival.take() is .Some(a) {
+        s.world.timeline_in(a, scoot.sys.take_timeline(s.fences.device, a.fd))
+        scoot.sys.close(a.fd)
+    }
+    // An answer may bring new questions.
+    while !s.world.asks.is_empty() {
+        let x = s.world.asks[s.world.asks.len() - 1]
+        s.world.asks.truncate(s.world.asks.len() - 1)
+        match x.until {
+            .Drawn { fd } => if scoot.sys.is_drawn(fd) { s.world.arrived(x.key) } else { s.fences.waits.push(Wait { key: x.key, fd, ours: false }) }
+            .Reached { handle, value } => {
+                if scoot.sys.has_reached(s.fences.device, handle, value) { s.world.arrived(x.key); continue }
+                let fd = scoot.sys.wait_for(s.fences.device, handle, value)
+                if fd >= 0 { s.fences.waits.push(Wait { key: x.key, fd, ours: true }); continue }
+                if !s.fences.warned { std.sys.Stdio.eprintln("scoot: cannot wait for a client's GPU; its windows may show frames half drawn") }
+                s.fences.warned = true
+                s.world.arrived(x.key)
+            }
+        }
+    }
+    if !s.world.called_off.is_empty() {
+        for key in s.world.called_off { let _ = s.take_wait(key) }
+        s.world.called_off.clear()
+    }
+    // Frames are copied back before they are shown, so nobody still reads the
+    // buffers that these are about.
+    for x in s.world.signals { let _ = scoot.sys.reach(s.fences.device, x.0, x.1) }
+    s.world.signals.clear()
+    for handle in s.world.lost_timelines { scoot.sys.drop_timeline(s.fences.device, handle) }
+    s.world.lost_timelines.clear()
+}
+
+/// Is there anything to answer?
+fn Server.is_asked(s: Server) -> bool { s.world.asks.len() + s.world.called_off.len() + s.world.signals.len() + s.world.lost_timelines.len() > 0 || s.world.arrival is .Some(_) }
+
+priv fn Server.take_wait(mut s: Server, key: u64) -> bool needs { std.os.Libc } {
+    let .Some(i) = s.fences.waits.find_index({ x => x.key == key }) else { return false }
+    let x = s.fences.waits[i]
+    let _ = s.fences.waits.try_remove(i)
+    if x.ours { scoot.sys.close(x.fd) }
+    true
+}
+
+/// It became readable.
+fn Server.pass(mut s: Server, key: u64) needs { scoot.sys.Sys, std.os.Libc, std.sys.Stdio } {
+    if !s.take_wait(key) { return }
+    s.world.arrived(key)
+    s.mind_fences()
+}
+
+fn Server.watch_fences(s: Server, mut turn: scootkit.turn.Turn<Source>) { for x in s.fences.waits { turn.on(x.fd, scootkit.turn.IN, .Fence(x.key)) } }
+
+fn Server.close_fences(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, std.sys.Stdio } {
+    s.mind_fences()
+    for x in s.fences.waits { if x.ours { scoot.sys.close(x.fd) } }
+    s.fences.waits.clear()
+    if s.fences.device >= 0 { scoot.sys.close(s.fences.device) }
+}
