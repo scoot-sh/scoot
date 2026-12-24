@@ -22,8 +22,6 @@ still try is at the end; do not start it on a machine whose session you need.
 | `input`, `wheel`, `hand` | what hands did; scrolling; the pointer in the picture | none |
 | `args` | the command line | none |
 
-2,470 lines with `scoot-gl`, and about 850 of tests.
-
 ## What is proven, and how
 
 - **`--nested`**: 16 steps in a headless Rust scoot (typing, clicks, wheel, resizing,

@@ -132,15 +132,15 @@ m.refusals <= TRIES
 ====
 m.refusals < TRIES
 >>>>
-<<<< monitor.blood
-if held { .Relight } else { .Keep }
+<<<< heads.blood
+first && held { .Relight } else { .Keep }
 ====
-if held { .Keep } else { .Keep }
+first && held { .Keep } else { .Keep }
 >>>>
-<<<< monitor.blood
-if mask >> i.to_u32() & 1 != 0
+<<<< heads.blood
+if reaches[k] & bit == 0 || tried
 ====
-if mask >> (i.to_u32() + 1) & 1 != 0
+if tried
 >>>>
 <<<< monitor.blood
 if !awake { return .Asleep }

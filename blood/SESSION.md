@@ -2,7 +2,8 @@
 
 Settings, key bindings, window rules, the clipboard, input methods, screen capture,
 more than one output and the lock. All of it ran headless, against a Rust scoot
-beside it. `--tty` was never run (`SCREENS.md`), so this cannot replace a session yet.
+beside it. Real screens and input are in `SEAT.md`; `--tty` has never met real
+hardware, so this cannot replace a session yet.
 
 | Files in `scoot/` | What |
 | --- | --- |
@@ -88,17 +89,9 @@ and any build of the Rust compositor, whose folder does not fit on the VM's disk
   `zwlr_gamma_control`, `zwlr_output_manager`, `zwp_linux_dmabuf`,
   `zwp_pointer_constraints`, `zwp_relative_pointer`.
 - Looks, animation, XWayland. Moving and resizing floating windows by their own frame.
-- The GPU draws only one output.
 - Settings without effect yet are the ones the log names.
 - Drag icons are not drawn (nor in Rust).
 - `World` is still one large value that many files may change.
-
-**What `--tty` needs for several outputs**: one `Monitor`, `swap`, `pace` and controller for
-each connector, where `tty` has one of each; `World.add_output` and `remove_output` called
-when one is plugged; names from the connectors (the first is still "headless" for
-clients). The painter has a sheet for each output already. **For input settings**:
-libinput's device calls in `seatd`, and the `[input]` keys that are now only named as without
-effect. **For power**: DPMS; a dark output keeps its last picture.
 
 ## Differences on purpose, or not worth it
 

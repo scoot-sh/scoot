@@ -47,8 +47,8 @@ Step 5 has no Smithay to stand on. A small nested compositor
 alone, so it can be done, in this order: generated protocol code, a headless
 scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 `--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU. Done
-up to `--nested`; `--tty` is written and was never run, and the GPU was only tried in
-software (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
+up to `--tty`, which has only met a pretended machine (`SEAT.md`), and the GPU was only
+tried in software (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
 capture, several outputs and the lock run headless (`SESSION.md`).
 
 Step 4 so far: scootnotify's daemon, bus service, rules and popup layout are done
