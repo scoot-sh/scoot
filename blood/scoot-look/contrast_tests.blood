@@ -1,0 +1,55 @@
+/// Contrast over any wallpaper, against trying every gray there is.
+namespace scoot_look
+
+priv fn any_color(mut t: std.Tape) -> Rgb { Rgb { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() } }
+
+/// What the gray whose ground comes nearest the ink's lightness gives.
+priv fn scanned(ink: Rgb, fill: Rgb, alpha: u8) -> f64 {
+    let (light, dark) = (blend(WHITE, fill, alpha), blend(BLACK, fill, alpha))
+    let l = ink.luminance()
+    if l >= light.luminance() { return contrast(ink, light) }
+    if l <= dark.luminance() { return contrast(ink, dark) }
+    let near = dark
+    let least: f64 = 9.0
+    for v in 0..256u32 {
+        let ground = blend(gray(v), fill, alpha)
+        let off = (ground.luminance() - l).abs()
+        if off < least {
+            near = ground
+            least = off
+        }
+    }
+    contrast(ink, near)
+}
+
+test "the worst wallpaper is found without trying them all" {
+    verify.property(seed: 8, trials: 3000) { mut t =>
+        let (ink, fill, alpha) = (any_color(mut t), any_color(mut t), t.pick(256).to_u8())
+        let w = worst_over(ink, fill, alpha)
+        w.ratio == scanned(ink, fill, alpha) && contrast(ink, w.ground) == w.ratio
+    }
+}
+
+test "contrast is the standard's" {
+    assert contrast(BLACK, WHITE) == 21.0 && contrast(WHITE, WHITE) == 1.0
+    assert ratio_text(4.499999) == "4.49" && ratio_text(4.5) == "4.50"
+}
+
+test "a surface too clear to read on is told how much to close" {
+    let g = Glass { name: "bar", key: "k", opacity: 0.2, grounds: [BLACK, BLACK], inks: [Ink { name: "foreground", color: "#ffffff", least: 4.5, must: true }] }
+    let .Some(f) = g.floor() else { return assert false }
+    assert worst_over(WHITE, BLACK, alpha_byte(f)).ratio >= 4.5 && worst_over(WHITE, BLACK, alpha_byte(f - 0.01)).ratio < 4.5
+    g.opacity = 1.0
+    assert g.floor() is .None
+    g.opacity = 0.2
+    g.inks[0].color = "#000000"
+    assert g.floor() is .None
+}
+
+test "colors survive the trip through lab, and muting keeps the light" {
+    verify.property(seed: 9, trials: 2000) { mut t =>
+        let c = any_color(mut t)
+        let m = c.muted(0.5)
+        c.muted(1.0) == c && (m.luminance() - c.luminance()).abs() < 0.12
+    }
+}
