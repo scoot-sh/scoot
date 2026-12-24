@@ -1,6 +1,6 @@
 /// The Wayland wire format: requests are packed into one buffer and flushed
-/// together, events are read in place. Neither direction allocates once its
-/// buffer has grown.
+/// together, their descriptors too; events are read in place. Neither direction
+/// allocates once its buffer has grown.
 namespace scootkit.wire
 
 /// Why a connection is lost that simply ended.
@@ -13,10 +13,34 @@ pub struct Wire {
     pub socket: i32
     priv out: Vec<u8>
     priv start: u64
+    /// The descriptors that go with `out`, in the order of their requests.
+    priv passing: Vec<Passed>
+    /// Those of the stretch being sent.
+    priv along: Vec<i32>
     priv input: Vec<u8>
     priv have: u64
     priv at: u64
     priv message: scootkit.sys.Message
+}
+
+/// A descriptor on its way with the request that begins at `at`.
+@derive(Copy)
+priv struct Passed {
+    fd: i32
+    at: u64
+    whose: Whose
+}
+
+/// Who closes a descriptor once it is sent.
+@derive(Copy, Eq)
+priv enum Whose { Given, Lent }
+
+/// The next stretch to send, when all but the last descriptors of `passing`, from
+/// `done` on, went: where it ends in `length` bytes and how many go along. They
+/// may come before their request, never after it, and always in order.
+priv fn stretch(passing: [Passed], done: u64, length: u64) -> (u64, u64) {
+    let n = std.num.min(passing.len() - done, scootkit.sys.MOST_PASSED)
+    (if done + n < passing.len() { passing[done + n].at } else { length }, n)
 }
 
 /// One event: `body` runs from `from` to `to` in the input buffer.
@@ -38,6 +62,8 @@ pub fn Wire.new(socket: i32) -> Wire {
         socket,
         out: Vec.with_capacity_u8(FLUSH_AT + 512),
         start: 0,
+        passing: Vec.with_capacity<Passed>(scootkit.sys.MOST_PASSED),
+        along: Vec.with_capacity<i32>(scootkit.sys.MOST_PASSED),
         input: Vec.zeroed_u8(INPUT),
         have: 0,
         at: 0,
@@ -75,33 +101,59 @@ pub fn Wire.call(mut w: Wire, object: u32, opcode: u32) {
     w.end()
 }
 
-/// Ends the request with `fd` attached. What waited goes first, so the
-/// descriptor travels with its own request.
+/// Ends the request, whose descriptor `fd` is. It goes with the next `flush`,
+/// which closes it.
+pub fn Wire.end_giving(mut w: Wire, move fd: std.os.Fd) {
+    w.end()
+    w.passing.push(Passed { fd: std.os.into_raw(move fd), at: w.start, whose: .Given })
+}
+
+/// Ends the request with `fd` attached, which stays the caller's: so it is sent
+/// at once, with all that waited.
 pub fn Wire.end_with(mut w: Wire, fd: i32) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
     w.end()
-    w.write_out(0, w.start, -1)?
-    w.write_out(w.start, w.out.len(), fd)?
-    w.out.clear()
+    w.passing.push(Passed { fd, at: w.start, whose: .Lent })
+    w.flush()?
 }
 
+/// Sends all that waits, in one message unless there are many descriptors.
 pub fn Wire.flush(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
-    w.write_out(0, w.out.len(), -1)?
+    let lost: Option<str> = try {
+        w.write_all()?
+        .None
+    } catch { Lost { why } => .Some(why) }
+    for p in w.passing { if p.whose == .Given { std.os.close_quiet(std.os.from_raw(p.fd)) } }
+    w.passing.clear()
+    w.along.clear()
+    if lost is .Some(why) { fail Lost { why } }
     w.out.clear()
 }
 
-/// Sends `out[from..to]`, waiting for room when the socket is full.
-priv fn Wire.write_out(mut w: Wire, from: u64, to: u64, fd: i32) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+priv fn Wire.write_all(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+    let (at, done): (u64, u64) = (0, 0)
+    while at < w.out.len() {
+        let (to, n) = stretch(w.passing, done, w.out.len())
+        // Empty: each stretch before went, and took its own along.
+        for i in done..done + n { w.along.push(w.passing[i].fd) }
+        w.write_out(at, to)?
+        at = to
+        done += n
+    }
+}
+
+/// Sends `out[from..to]` and what is `along`, waiting for room when the socket
+/// is full.
+priv fn Wire.write_out(mut w: Wire, from: u64, to: u64) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
     let at = from
-    let passed = fd
     while at < to {
         let sent: i64 = try {
-            w.message.send(w.socket, w.out.view_range(at, to), passed)?.to_i64()
+            w.message.send_all(w.socket, w.out.view_range(at, to), w.along)?.to_i64()
         } catch {
             std.os.Errno { code } => 0 - code.to_i64()
         }
         if sent > 0 {
             at += sent.to_u64()
-            passed = -1
+            w.along.clear()
         } else if sent == 0 - std.os.EAGAIN.to_i64() {
             let fds = std.os.poll_batch(w.socket, 4)
             let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), -1) ?? 0
@@ -203,10 +255,10 @@ test "an event split across reads is taken whole" {
         tx.text(b"DP-1")
         tx.uint(42)
         tx.end()
-        tx.write_out(0, 10, -1)?
+        tx.write_out(0, 10)?
         rx.fill()?
         assert rx.next()? is .None
-        tx.write_out(10, tx.out.len(), -1)?
+        tx.write_out(10, tx.out.len())?
         rx.fill()?
         let .Some(e) = rx.next()? else { return }
         assert e.object == 9 && e.opcode == 1
