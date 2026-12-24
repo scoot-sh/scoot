@@ -101,6 +101,7 @@ test "help has a page for each topic and request, and a guess for the rest" {
     assert page(["requests"]).contains("    lock [--wait]\n") && page(["actions"]).contains("    move-floating ID X Y\n")
     assert page(["key"]) == "key:\n    key COMBO\n    press one key combination (e.g. Return, ctrl+shift+t) -- e.g. `scoot msg key super+Return`\n    Reply: `{\"type\":\"ok\",...}`\n"
     assert page(["action"]).starts_with("action:\n") && page(["requets"]) == "!unknown help topic `requets` (did you mean `requests`? see `scoot msg help`)"
+    assert page(["pointr"]) == "!unknown help topic `pointr` (did you mean `pointer`? see `scoot msg help`)"
     assert page(["zzzzzz"]) == "!unknown argument `zzzzzz` (try --help)" && page(["key", "x"]) == "!unknown argument `x` (try --help)"
 }
 
