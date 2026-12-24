@@ -18,7 +18,7 @@ perl - "$here/../scoot-greet/lockout_words.blood" <<'END'
 srand(11); my $u = "\\" . "u"; my %seed = (
   frame => ['{"type":"success"}', '{"type":"error","error_type":"auth_error","description":"pam"}', "{\"type\":\"error\",\"error_type\":\"error\",\"description\":\"a@{[$u]}00e9@{[$u]}d83d@{[$u]}de00\\n\"}",
     map({ "{\"type\":\"auth_message\",\"auth_message_type\":\"$_\",\"auth_message\":\"Pass \\\"x\\\"\"}" } qw(visible secret info error other)), '{"a":[1,-2.5e3,{"b":null}],"type":"success","n":true}'],
-  passwd => ["root:x:0:0:root:/root:/bin/bash\nann:x:1000:100:Ann Lee,Room 4,,:/home/ann:/bin/bash\nbob:x:1001:100::/home/bob:\n+nis:x:1004:1::/:\n", "eve:x:70000:1:\xc3\x89ve:/:/usr/sbin/nologin\ncyd:x:6:1:C:/:/bin/zsh\r\n#x\ndup:x:9:1:a:/:/bin/sh\ndup:x:9:1:b:/:/bin/sh"],
+  passwd => ["root:x:0:0:root:/root:/bin/bash\nann:x:1000:100:Ann Lee,Room 4,,:/srv/ann:/bin/bash\nbob:x:1001:100::/srv/bob:\n+nis:x:1004:1::/:\n", "eve:x:70000:1:\xc3\x89ve:/:/usr/sbin/nologin\ncyd:x:6:1:C:/:/bin/zsh\r\n#x\ndup:x:9:1:a:/:/bin/sh\ndup:x:9:1:b:/:/bin/sh"],
   defs => ["UID_MIN 1000\nUID_MAX 60000\n", "#UID_MIN 4\nUID_MIN\t0x7f\n  UID_MAX 0777 y\n", "UID_MAX 4294967295\nUID_MIN 0"],
   state => ["# x\nlast-user ann\nlast-session sway\nsession ann a\nsession bob b.c\n", join('', map { "session user$_ s$_\n" } 1 .. 40), "last-user bob\nsession ann gone\nsession ann x"],
   text => ["Password: ", "The account is locked due to 3 failed logins.", "(10 minutes left to unlock)", "\xe2\x80\xaeabc\xe2\x80\x8b", "a\x1b[31m b\xc3\xa9", "x" x 510, "Place your finger"]);

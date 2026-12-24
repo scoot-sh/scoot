@@ -3,8 +3,8 @@ namespace greet
 
 test "people are the accounts of people whose shell lets them in" {
     let passwd = "root:x:0:0:root:/root:/bin/bash
-ann:x:1000:100:Ann Lee,Room 4,,:/home/ann:/bin/bash
-bob:x:1001:100::/home/bob:
+ann:x:1000:100:Ann Lee,Room 4,,:/srv/ann:/bin/bash
+bob:x:1001:100::/srv/bob:
 nix:x:1002:1::/:/usr/sbin/nologin
 no:x:1003:1::/:/bin/false
 +nis:x:1004:1::/:
