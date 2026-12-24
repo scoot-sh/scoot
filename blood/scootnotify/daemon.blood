@@ -665,7 +665,10 @@ priv fn join_bus() -> dbus.Link needs { std.sys.Fs, std.sys.Env, std.os.Libc, db
     }
     let _ = l.conn.request_name(NAME, dbus.NO_QUEUE, 1)
     let .Some(e) = l.answer_to(1) else { return stop(1, "cannot reach the session bus: ${l.why}")? }
-    if l.conn.granted(e) { return l }
+    if l.conn.granted(e) {
+        l.conn.again()
+        return l
+    }
     // Somebody has it: say who.
     let owner = NAME.clone()
     let who = NAME.clone()
@@ -708,6 +711,7 @@ priv fn dbus.Link.next_event(mut l: dbus.Link) -> Option<dbus.Event> needs { std
 priv fn dbus.Link.answer_to(mut l: dbus.Link, token: u64) -> Option<dbus.Event> needs { std.os.Libc, dbus.sys.Sys } {
     loop {
         let .Some(e) = l.next_event() else { return .None }
-        if e.what != .Signal && e.what != .Call && e.token == token { return .Some(e) }
+        // The call that made the bus start us comes before its answer.
+        if e.what == .Call { l.conn.later(e) } else if e.what != .Signal && e.token == token { return .Some(e) }
     }
 }
