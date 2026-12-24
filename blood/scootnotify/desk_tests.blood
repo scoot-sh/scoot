@@ -1,0 +1,91 @@
+/// The desk's numbers: how many, how fast, how long, and in what order.
+namespace scootnotify
+
+priv fn at(ms: u64) -> Now { Now { at: ms, wall: 1000 + ms } }
+
+priv fn note_from(app: str, urgency: Urgency, expire: i32) -> Arrival { Arrival { note: Note { app: app.clone(), urgency }, expire } }
+
+priv fn closed_by(mut d: Desk) -> Vec<(u32, u32)> {
+    let all: Vec<(u32, u32)> = []
+    for o in d.out { if o is .Closed { id, reason } { all.push((id, reason.code())) } }
+    d.out.clear()
+    all
+}
+
+test "a sender in a hurry is slowed down, and only that one" {
+    let d = Desk {}
+    d.limits.burst = 3
+    d.limits.rate = 2
+    for i in 0..5 { assert d.notify(note_from("a", .Normal, 0), ":1", at(0)) == i + 1 }
+    assert d.cards.len() == 3 && d.past.len() == 2 && !d.past[0].open()
+    let _ = d.notify(note_from("b", .Normal, 0), ":2", at(0))
+    assert d.cards.len() == 4
+    // Two a second: half a second earns one, however it is waited for.
+    let _ = d.notify(note_from("a", .Normal, 0), ":1", at(499))
+    assert d.cards.len() == 4
+    let _ = d.notify(note_from("a", .Normal, 0), ":1", at(500))
+    assert d.cards.len() == 5
+    let _ = d.notify(note_from("a", .Normal, 0), ":1", at(500))
+    assert d.cards.len() == 5
+}
+
+test "the oldest makes way, a critical one only among its like" {
+    let d = Desk {}
+    d.limits.live = 2
+    d.limits.burst = 100
+    d.limits.low_waits = false
+    for u in [Urgency.Critical, .Normal, .Low, .Critical, .Critical] { let _ = d.notify(note_from("a", u, 0), ":1", at(0)) }
+    assert closed_by(mut d) == [(2, 4), (3, 4), (1, 4)]
+    assert d.cards[0].id == 4 && d.cards[1].id == 5
+}
+
+test "a card stays as long as it asks, within limits, and closes in the order of time" {
+    let l = Limits { stay_low: 10, stay_normal: 20, stay_max: 1000 }
+    assert l.stay(0, .Low) is .None && l.stay(5, .Critical) == Option<u32>.Some(5) && l.stay(5000, .Low) == Option<u32>.Some(1000)
+    assert l.stay(-1, .Low) == Option<u32>.Some(10) && l.stay(-7, .Normal) == Option<u32>.Some(20) && l.stay(-1, .Critical) is .None
+    let d = Desk {}
+    for ms in [300i32, 100, 200, 0] {
+        let id = d.notify(note_from("a", .Normal, ms), ":1", at(0))
+        d.presented(id, at(50))
+    }
+    assert d.due() == Option<u64>.Some(150)
+    d.expire(149)
+    assert closed_by(mut d).len() == 0
+    d.expire(1000)
+    assert closed_by(mut d) == [(2, 1), (3, 1), (1, 1)] && d.due() is .None && d.cards.len() == 1
+    // Nobody looked at them: they are new in the history.
+    assert d.unseen() == 3 && d.look() && !d.look()
+}
+
+test "time that stands still is not lost" {
+    let d = Desk {}
+    let id = d.notify(note_from("a", .Normal, 300), ":1", at(0))
+    d.presented(id, at(0))
+    d.pause(true, 100)
+    d.expire(5000)
+    assert d.cards.len() == 1 && d.due() is .None
+    d.pause(false, 5000)
+    assert d.due() == Option<u64>.Some(5200)
+}
+
+test "a held one comes back under its own id, a closed one under a new one" {
+    let d = Desk { quiet: true }
+    let held = d.notify(note_from("a", .Normal, 0), ":1", at(0))
+    assert d.cards.len() == 0 && d.past[0].open()
+    d.quiet = false
+    assert d.restore(.None, at(1)) == Option<u32>.Some(held) && d.past.len() == 0
+    assert d.dismiss(held) && d.restore(.None, at(2)) == Option<u32>.Some(held + 1) && d.past.len() == 1
+    assert d.cards[0].sender == ""
+}
+
+test "ids go on from the last daemon's, are set aside before use, and go round" {
+    let i = Ids.after(read_ids(b"2049\n"))
+    assert i.owed && i.end == 2049 + BLOCK
+    i.owed = false
+    for n in 0..BLOCK - 1 { assert i.take().to_u64() == 2049 + n && !i.owed }
+    // The last of the block sets the next aside, before that is used.
+    assert i.take().to_u64() == 2048 + BLOCK && i.owed && i.end == 2049 + 2 * BLOCK
+    let last = Ids.after(0xffff_ffff)
+    assert last.take() == 0xffff_ffff && last.take() == 1
+    assert read_ids(b"junk") == 1 && read_ids(b"") == 1 && read_ids(b"0\n") == 1
+}

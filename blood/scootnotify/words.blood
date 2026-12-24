@@ -57,9 +57,10 @@ priv fn whole_number(word: str, least: u64, most: u64) -> Option<u64> {
     if from == word.len() { return .None }
     for i in from..word.len() {
         let c = word.byte(i)
-        if c < '0' || c > '9' || n > most / 10 { return .None }
-        n = n * 10 + (c - '0').to_u64()
-        if n > most { return .None }
+        if c < '0' || c > '9' { return .None }
+        let digit = (c - '0').to_u64()
+        if digit > most || n > (most - digit) / 10 { return .None }
+        n = n * 10 + digit
     }
     if n < least { .None } else { .Some(n) }
 }
