@@ -21,10 +21,10 @@ pub fn help_page(words: [str]) -> str fails { Usage } {
     let word = words[0]
     if word == "--json" { return help_json() }
     if topic(word) is .Some(page) { return page }
-    if REQUESTS.find_index({ d => d.verb == word }) is .Some(i) { return verb_page(i) }
+    if spoken<Verb>(word) is .Some(v) { return verb_page(word, v.doc()) }
     let known: Vec<str> = []
     for t in TOPICS { known.push(t.clone()) }
-    for d in REQUESTS { known.push(d.verb.clone()) }
+    for name in names_of<Verb>() { known.push(name) }
     known.push("--json")
     fail hinted("help topic", word, known, "scoot msg help")
 }
@@ -35,7 +35,11 @@ pub fn usage() -> str {
     out.push("\n\nACTIONS:\n")
     out.push(ACTION_GRAMMAR)
     out.push("\n\nEXAMPLES:\n")
-    for i in 0..6 { out.push("    ${REQUESTS[i].example}\n        ${REQUESTS[i].reply}\n") }
+    let verbs = every<Verb>()
+    for i in 0..6 {
+        let d = verbs[i].0.doc()
+        out.push("    ${d.example}\n        ${d.reply}\n")
+    }
     out.push("    -- and `help <verb>` (e.g. `help screenshot`) prints one verb's row\n\n")
     out.push(exit_codes())
     out.push("\n")
@@ -57,13 +61,19 @@ priv fn topic(name: str) -> Option<str> {
 
 priv fn requests() -> str {
     let out = "REQUESTS:\n"
-    for d in REQUESTS { out.push("    ${d.syntax}\n        ${d.description}\n        e.g. `${d.example}`\n") }
+    for (v, _) in every<Verb>() {
+        let d = v.doc()
+        out.push("    ${d.syntax}\n        ${d.description}\n        e.g. `${d.example}`\n")
+    }
     out
 }
 
 priv fn actions() -> str {
     let out = "ACTIONS:\n"
-    for d in ACTIONS { out.push("    ${d.name} ${d.args}\n        ${d.description}\n") }
+    for (deed, name) in every<Deed>() {
+        let d = deed.doc()
+        out.push("    ${name} ${d.args}\n        ${d.description}\n")
+    }
     out
 }
 
@@ -79,9 +89,8 @@ priv fn environment() -> str {
     out
 }
 
-priv fn verb_page(i: u64) -> str {
-    let d = REQUESTS[i]
-    "${d.verb}:\n    ${d.syntax}\n    ${d.description} -- e.g. `${d.example}`\n    Reply: ${d.reply}\n"
+priv fn verb_page(verb: str, d: RequestDoc) -> str {
+    "${verb}:\n    ${d.syntax}\n    ${d.description} -- e.g. `${d.example}`\n    Reply: ${d.reply}\n"
 }
 
 /// The same for a program. The members are in the order of their names.
@@ -91,11 +100,12 @@ priv fn help_json() -> str {
     ipc.put_text(mut out, "about", "remote-control client for the scoot Wayland compositor")
     ipc.key(mut out, "actions")
     out.push_byte('[')
-    for i in 0..ACTIONS.len() {
+    for (i, (deed, name)) in every<Deed>().iter().enumerate() {
+        let d = deed.doc()
         open(mut out, i)
-        ipc.put_text(mut out, "args", ACTIONS[i].args)
-        ipc.put_text(mut out, "description", ACTIONS[i].description)
-        ipc.put_text(mut out, "name", ACTIONS[i].name)
+        ipc.put_text(mut out, "args", d.args)
+        ipc.put_text(mut out, "description", d.description)
+        ipc.put_text(mut out, "name", name)
         out.push_byte('}')
     }
     out.push_byte(']')
@@ -121,13 +131,14 @@ priv fn help_json() -> str {
     out.push_byte(']')
     ipc.key(mut out, "requests")
     out.push_byte('[')
-    for i in 0..REQUESTS.len() {
+    for (i, (verb, name)) in every<Verb>().iter().enumerate() {
+        let d = verb.doc()
         open(mut out, i)
-        ipc.put_text(mut out, "description", REQUESTS[i].description)
-        ipc.put_text(mut out, "example", REQUESTS[i].example)
-        ipc.put_text(mut out, "name", REQUESTS[i].verb)
-        ipc.put_text(mut out, "reply", REQUESTS[i].reply)
-        ipc.put_text(mut out, "syntax", REQUESTS[i].syntax)
+        ipc.put_text(mut out, "description", d.description)
+        ipc.put_text(mut out, "example", d.example)
+        ipc.put_text(mut out, "name", name)
+        ipc.put_text(mut out, "reply", d.reply)
+        ipc.put_text(mut out, "syntax", d.syntax)
         out.push_byte('}')
     }
     out.push_byte(']')

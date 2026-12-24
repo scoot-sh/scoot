@@ -4,53 +4,49 @@ namespace scootctl
 
 pub fn action(mut w: Words) -> ipc.Action fails { Usage } {
     let name = w.need("an action")?
-    match name {
-        "focus-column" => .FocusColumn { direction: across(mut w)? }
-        "move-column" => .MoveColumn { direction: across(mut w)? }
-        "consume-or-expel" => .ConsumeOrExpel { direction: across(mut w)? }
-        "focus-window" => .FocusWindow { direction: along(mut w)? }
-        "move-window" => .MoveWindow { direction: along(mut w)? }
-        "focus-workspace" => .FocusWorkspace { direction: along(mut w)? }
-        "move-window-to-workspace" => .MoveWindowToWorkspace { direction: along(mut w)? }
-        "focus-window-id" => .FocusWindowId { id: w.whole("a window id")? }
-        "focus-recent" => .FocusRecent { n: w.whole("a history rank")? }
-        "switcher" => switcher(mut w)?
-        "focus-workspace-index" => workspace_index(mut w)?
-        "move-window-to-workspace-index" => .MoveWindowToWorkspaceIndex { index: w.whole("a workspace index")? }
-        "focus-output" => .FocusOutput { output: w.whole("an output id")? }
-        "move-window-to-output" => .MoveFocusedWindowToOutput { output: w.whole("an output id")? }
-        "focus-output-index" => .FocusOutputIndex { index: w.whole("an output index")? }
-        "move-window-to-output-index" => .MoveFocusedWindowToOutputIndex { index: w.whole("an output index")? }
-        "focus-output-left" => .FocusOutputDirection { direction: .Left }
-        "focus-output-right" => .FocusOutputDirection { direction: .Right }
-        "move-window-to-output-left" => .MoveWindowToOutputDirection { direction: .Left }
-        "move-window-to-output-right" => .MoveWindowToOutputDirection { direction: .Right }
-        "cycle-column-width" => .CycleColumnWidth
-        "set-column-width" => .SetColumnWidth { index: w.whole("a column width index")? }
-        "scroll-view-to-column" => .ScrollViewToColumn { index: w.whole("a column index")? }
-        "toggle-fullscreen" => .ToggleFullscreen
-        "set-fullscreen" => .SetFullscreen { id: w.whole("a window id")?, fullscreen: w.on_off("fullscreen state")? }
-        "toggle-maximize" => .ToggleMaximize
-        "set-maximized" => .SetMaximized { id: w.whole("a window id")?, maximized: w.on_off("maximized state")? }
-        "toggle-floating" => .ToggleFloating
-        "set-floating" => .SetFloating { id: w.whole("a window id")?, floating: w.on_off("floating state")? }
-        "toggle-floating-focus" => .ToggleFloatingFocus
-        "move-floating" => .MoveFloating { id: w.whole("a window id")?, x: w.int("an x coordinate")?, y: w.int("a y coordinate")? }
-        "resize-floating" => .ResizeFloating { id: w.whole("a window id")?, width: w.small("a width")?, height: w.small("a height")? }
-        "close" => .CloseFocused
-        "spawn" => {
+    let .Some(deed) = spoken<Deed>(name) else { fail hinted("action", name, names_of<Deed>(), "help actions") }
+    match deed {
+        .FocusColumn => .FocusColumn { direction: across(mut w)? }
+        .MoveColumn => .MoveColumn { direction: across(mut w)? }
+        .ConsumeOrExpel => .ConsumeOrExpel { direction: across(mut w)? }
+        .FocusWindow => .FocusWindow { direction: along(mut w)? }
+        .MoveWindow => .MoveWindow { direction: along(mut w)? }
+        .FocusWorkspace => .FocusWorkspace { direction: along(mut w)? }
+        .MoveWindowToWorkspace => .MoveWindowToWorkspace { direction: along(mut w)? }
+        .FocusWindowId => .FocusWindowId { id: w.whole("a window id")? }
+        .FocusRecent => .FocusRecent { n: w.whole("a history rank")? }
+        .Switcher => switcher(mut w)?
+        .FocusWorkspaceIndex => workspace_index(mut w)?
+        .MoveWindowToWorkspaceIndex => .MoveWindowToWorkspaceIndex { index: w.whole("a workspace index")? }
+        .FocusOutput => .FocusOutput { output: w.whole("an output id")? }
+        .MoveWindowToOutput => .MoveFocusedWindowToOutput { output: w.whole("an output id")? }
+        .FocusOutputIndex => .FocusOutputIndex { index: w.whole("an output index")? }
+        .MoveWindowToOutputIndex => .MoveFocusedWindowToOutputIndex { index: w.whole("an output index")? }
+        .FocusOutputLeft => .FocusOutputDirection { direction: .Left }
+        .FocusOutputRight => .FocusOutputDirection { direction: .Right }
+        .MoveWindowToOutputLeft => .MoveWindowToOutputDirection { direction: .Left }
+        .MoveWindowToOutputRight => .MoveWindowToOutputDirection { direction: .Right }
+        .CycleColumnWidth => .CycleColumnWidth
+        .SetColumnWidth => .SetColumnWidth { index: w.whole("a column width index")? }
+        .ScrollViewToColumn => .ScrollViewToColumn { index: w.whole("a column index")? }
+        .ToggleFullscreen => .ToggleFullscreen
+        .SetFullscreen => .SetFullscreen { id: w.whole("a window id")?, fullscreen: w.on_off("fullscreen state")? }
+        .ToggleMaximize => .ToggleMaximize
+        .SetMaximized => .SetMaximized { id: w.whole("a window id")?, maximized: w.on_off("maximized state")? }
+        .ToggleFloating => .ToggleFloating
+        .SetFloating => .SetFloating { id: w.whole("a window id")?, floating: w.on_off("floating state")? }
+        .ToggleFloatingFocus => .ToggleFloatingFocus
+        .MoveFloating => .MoveFloating { id: w.whole("a window id")?, x: w.int("an x coordinate")?, y: w.int("a y coordinate")? }
+        .ResizeFloating => .ResizeFloating { id: w.whole("a window id")?, width: w.small("a width")?, height: w.small("a height")? }
+        .Close => .CloseFocused
+        .Spawn => {
             let command = w.rest()
             if command.len() == 0 { fail missing("a command to spawn") }
             .Spawn { command }
         }
-        "show-keymap" => .ShowKeymap
-        "lock" => .Lock
-        "quit" => .Quit
-        _ => {
-            let names: Vec<str> = []
-            for d in ACTIONS { names.push(d.name.clone()) }
-            fail hinted("action", name, names, "help actions")
-        }
+        .ShowKeymap => .ShowKeymap
+        .Lock => .Lock
+        .Quit => .Quit
     }
 }
 

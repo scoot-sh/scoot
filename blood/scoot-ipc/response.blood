@@ -37,7 +37,7 @@ pub struct WindowSnapshot {
     pub output: u64
     /// Counted from 0.
     @ipc.Json(says: "usize")
-    pub workspace: u64
+    pub workspace: u64 = 0
     /// Whether its workspace came from an output that was unplugged, and which.
     pub adopted: bool = false
     @ipc.Json(null)

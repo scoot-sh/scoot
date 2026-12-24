@@ -75,7 +75,7 @@ test "one long combination does not push the others away, and equal ones keep th
 }
 
 test "every action has a group" {
-    for d in ACTIONS { assert group_of(d.name) != "Session" }
+    for name in names_of<Deed>() { assert group_of(name) != "Session" }
     assert group_of("change-vt 3") == "Session" && group_of("") == "Session" && group_of("  close now") == "Launch and leave"
 }
 
@@ -88,8 +88,9 @@ priv fn known(words: [str]) -> bool {
 }
 
 test "the grammar names every request and action, and the parser knows them" {
-    for d in REQUESTS { assert REQUEST_GRAMMAR.contains(d.verb) && known([d.verb.clone()]) }
-    for d in ACTIONS { assert ACTION_GRAMMAR.contains(d.name) && known(["action", d.name.clone()]) }
+    for (v, name) in every<Verb>() { assert REQUEST_GRAMMAR.contains(name) && known([name.clone()]) && v.doc().syntax.starts_with(name) && v.doc().example.contains("msg ${name}") }
+    for name in names_of<Deed>() { assert ACTION_GRAMMAR.contains(name) && known(["action", name.clone()]) }
+    assert !known(["wait_idle"]) && !known(["action", "focus_column", "left"])
 }
 
 priv fn page(words: [str]) -> str { try { help_page(words)? } catch { Usage { why } => "!${why}" } }
@@ -120,7 +121,7 @@ test "the long pages are the Rust program's to the letter" {
 test "the help for programs is JSON" {
     let doc = std.json.Doc.parse(page(["--json"]))?
     let root = doc.root()
-    assert root.get("requests") is .Some(r) && r.len() == REQUESTS.len()
-    assert root.get("actions") is .Some(a) && a.len() == ACTIONS.len()
+    assert root.get("requests") is .Some(r) && r.len() == 25
+    assert root.get("actions") is .Some(a) && a.len() == 37
     assert root.get("topics") is .Some(t) && t.len() == 4
 }
