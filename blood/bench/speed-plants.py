@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """speed-plants.py [NAME...]: plants bugs in what was made faster (blur, frost, the
-entry reader, laying rows, samples), one at a time in a copy, and runs the tests
+entry reader, laying rows, samples, what the launcher keeps), one at a time in a copy, and runs the tests
 beside it. Every one must make a test fail. None only swaps two things: Blood 0.0.22
 may take old code for such an edit (cache-order.sh). Run with blood on PATH."""
 import os, shutil, subprocess, sys, tempfile
 here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if shutil.which("blood") is None: sys.exit("no blood on PATH")
-BLUR, FROST, RIM, ENTRY, LAY, SAMPLE = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood"
-TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", SAMPLE: "looks/sample_tests.blood", "scootlaunch/files.blood": "files_tests.blood"}
+BLUR, FROST, RIM, ENTRY, LAY, SAMPLE, LAYER, FILES, KEPT = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood", "scootui/draw/layer.blood", "scootlaunch/files.blood", "scootlaunch/kept.blood"
+TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood"}
 BUGS = [
     ("blur-half", BLUR, "Mean { half: all / 2,", "Mean { half: all / 2 + 1,"),
     ("blur-share", BLUR, "(1u32 << 24) / all + 1", "(1u32 << 24) / all"),
@@ -36,8 +36,22 @@ BUGS = [
     ("entry-plain", ENTRY, "c - '0' < 10 || c == '-'", "c - '0' < 10 || c == '-' || c == ' '"),
     ("lay-solid", LAY, "reduce_min(p) < 0xff00_0000", "reduce_min(p) < 0xf000_0000"),
     ("lay-nothing", LAY, "reduce_max(under) != 0", "reduce_max(under) > 0xff00_0000"),
+    ("run-stale", LAYER, "                last = under\n", ""),
+    ("run-never-new", LAYER, "reduce_max(under ^ last) != 0", "reduce_max(under ^ last) > 0xff"),
     ("sample-column", SAMPLE, "(r * 3).to_u64(), along", "(l * 3).to_u64(), along"),
-    ("load-too-long", "scootlaunch/files.blood", "if n == bytes.len() { why = \"larger", "if n > bytes.len() { why = \"larger"),
+    ("load-too-long", FILES, "if n == bytes.len() { why = \"larger", "if n > bytes.len() { why = \"larger"),
+    ("kept-try-exec", FILES, " && file.get(0, b\"TryExec\"[..]) is .None", ""),
+    ("kept-notes", FILES, "if many && ix.notes.len() == told && ", "if many && "),
+    ("kept-too-soon", FILES, " && mark.settled(began)", ""),
+    ("kept-about", FILES, " ${t.lenient}\"", "\""),
+    ("kept-few", FILES, " && found.len() >= scootlaunch.kept.WORTH", ""),
+    ("kept-changed", KEPT, "changed: s.changed.ns }", "changed: 0 }"),
+    ("kept-mark", KEPT, "if was != mark { return .None }", "if was.size != mark.size { return .None }"),
+    ("kept-hash", KEPT, " || std.bytes.load_u64_le(old, 8) != std.hash.xxh64(old[HEAD..], 0)", ""),
+    ("kept-other", KEPT, " || !old[HEAD..start].eq(k.new[HEAD..start])", ""),
+    ("kept-path", KEPT, "if r.same(k.old, path) {", "let _ = r.same(k.old, path)\n        if true {"),
+    ("kept-lost", KEPT, "            k.new.push_bytes(k.old[at..end])\n", ""),
+    ("kept-flag", KEPT, "e.bus = flags & 2 != 0", "e.bus = flags & 1 != 0"),
 ]
 top = tempfile.mkdtemp(prefix="blood-speed-plants-"); missed = []
 try:
