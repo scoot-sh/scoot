@@ -106,6 +106,8 @@ class Run:
     def step(self, what, wait=0.3):
         """Waits, then notes all there is to see."""
         time.sleep(wait)
+        if self.daemon.poll() is not None:
+            sys.exit(f"{self.out}: no bar to be seen at {what!r}, it ended with {self.daemon.returncode}")
         self.n += 1
         self.write(f"== {self.n} {what}")
         got = self.msg("query").rsplit(" [", 1)[0]
@@ -232,8 +234,9 @@ def on_a_screen(what):
 
 
 def pixels(a, b):
-    p = subprocess.run(["magick", "compare", "-metric", "AE", a, b, "null:"], capture_output=True, text=True)
-    return int(float((p.stderr.split() or ["-1"])[0]))
+    """How many pixels differ, by however little. (`compare -metric AE` weighs them.)"""
+    p = subprocess.run(["magick", a, b, "-alpha", "off", "-compose", "difference", "-composite", "-separate", "-evaluate-sequence", "max", "-threshold", "0", "-format", "%[fx:mean*w*h]", "info:"], capture_output=True, text=True)
+    return round(float(p.stdout or -1))
 
 
 def compare():

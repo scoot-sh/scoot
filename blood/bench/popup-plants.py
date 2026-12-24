@@ -4,6 +4,7 @@ import os, subprocess, sys, time
 
 DIR = sys.argv[1]
 S, H, L, D, T, P, C, J, O, M = "sheet", "sheet_hand", "sheet_plan", "slide", "tip", "pops", "sheet_paint", "network_join", "toast", "tray_menu"
+K = "../scootkit/depth"
 PLANTS = [
     (S, "if s.rows.len() >= MAX_ROWS || from >= MAX_WORDS", "if s.rows.len() > MAX_ROWS || from >= MAX_WORDS"),
     (S, "scootkit.text.whole(s.words, std.num.min(s.words.len(), MAX_WORDS), s.words.len())", "std.num.min(s.words.len(), MAX_WORDS)"),
@@ -53,6 +54,11 @@ PLANTS = [
     (J, "        stop(mut w.joining)\n", ""),
     (J, "    w.picks.clear()\n", ""),
     (O, "%  (muted)", "% (muted)"),
+    (K, "if next == under || alpha == 255", "if true"),
+    (K, "        while end - at >= 16 {", "        while end - at > 0 {"),
+    (K, "            under = next\n", ""),
+    (K, "if x >= inside.lo && x < inside.hi { x = inside.hi }", "if x >= inside.lo && x <= inside.hi { x = inside.hi + 1 }"),
+    (K, "std.num.min(whole.lo, t.span.hi) {", "std.num.min(whole.lo - 1, t.span.hi) {"),
 ]
 only, seen, missed, other = os.environ.get("NUMBERS", "").split(), 0, [], []
 for i, (name, old, new) in enumerate(PLANTS):
@@ -66,11 +72,12 @@ for i, (name, old, new) in enumerate(PLANTS):
     open(path, "w").write(whole.replace(old, new))
     t = time.time()
     failed, refused = [], ""
+    package = "scootkit" if name == K else "scootbar"
     try:
-        for tests in {S: ["scootbar.sheet"], H: ["scootbar.sheet"], L: ["scootbar.sheet"], D: ["scootbar.slide", "scootbar.pops"], J: ["scootbar.network"], O: ["scootbar.toast"]}.get(name, [f"scootbar.{name}"]):
-            p = subprocess.run(["timeout", "150", "blood", "test", ".", "-k", tests, "--timeout", "20"], cwd=f"{DIR}/scootbar", capture_output=True, text=True)
+        for tests in {S: ["scootbar.sheet"], H: ["scootbar.sheet"], L: ["scootbar.sheet"], D: ["scootbar.slide", "scootbar.pops"], J: ["scootbar.network"], O: ["scootbar.toast"], K: ["scootkit.depth"]}.get(name, [f"scootbar.{name}"]):
+            p = subprocess.run(["timeout", "150", "blood", "test", ".", "-k", tests, "--timeout", "20"], cwd=f"{DIR}/{package}", capture_output=True, text=True)
             out = p.stdout + p.stderr
-            failed += [l for l in out.splitlines() if l.startswith("scootbar.") and "native" in l]
+            failed += [l for l in out.splitlines() if l.startswith(package + ".") and "native" in l]
             if "refused=0" not in out:
                 refused = out[:600]
             if failed:
