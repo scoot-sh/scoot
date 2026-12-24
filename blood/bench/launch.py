@@ -68,7 +68,7 @@ def history(root):
     for _ in range(R.randint(0, 30)):
         out.append("%s\t%s\t%s" % (R.choice(["a.desktop", "b.desktop", "foo.desktop", "n%d.desktop" % R.randint(0, 9), "", "x\ty"]), R.choice(["1", "3", "+7", "40", "18446744073709551615", "18446744073709551616", "-1", "", "1_0"]), R.choice([now - 86400 * R.randint(0, 120) - 500, now + 999, 0, "x"])))
     open(root + "/state/scootlaunch/history", "wb").write("\n".join(out).encode() + R.choice([b"\n", b"", b"\xff\t1\t1"]))
-CONFIG = ['font = "/x.ttf"', "font = 3", 'font = ""', 'font = "a' + B + 'u0001"', "width_em = 40", "width_em = 9", "width_em = 10", "width_em = 200", "width_em = 201", "width_em = -1", "width_em = 4.0", "rows = 0", "rows = 64", "rows = 65", "rows = 99999999999", "colour = 1", "[effects]", '[effects]\nshadow = "none"', "[effects]\nblur = 1", "effects = 1", "= 1", "rows = 1\nrows = 2", "# x", ""]
+CONFIG = ['font = "/x.ttf"', "font = 3", 'font = ""', 'font = "a' + B + 'u0001"', "width_em = 40", "width_em = 9", "width_em = 10", "width_em = 200", "width_em = 201", "width_em = -1", "width_em = 4.0", "rows = 0", "rows = 64", "rows = 65", "rows = 99999999999", "shade = 1", "[effects]", '[effects]\nshadow = "none"', "[effects]\nblur = 1", "effects = 1", "= 1", "rows = 1\nrows = 2", "# x", ""]
 FLAGS = "--list --query --run-id --action --all --lenient --json --font --config --check --dmenu --run --windows --switcher --looks --looks-msg --prompt --prompt-only --password --no-run-if-empty --only-match --index --placeholder --layer --background-color --text-color --match-color --list-executables-in-path --help -h --version -V --bogus - x -x".split()
 def odd():
     out = []
@@ -93,10 +93,10 @@ def commands():
     return [["--list"], ["--list", "--all", "--json"], ["--list", "--all", "--lenient"]] + [["--query", q()] + R.choice([[], ["--all"], ["--json", "--all"]]) for _ in range(6)] + [["--run-id", R.choice(there + never), "--action", R.choice(["never", "", "b\x07"])], ["--run-id", R.choice(never)]]
 def folding():
     """Every letter that has another case, looked for by itself and by its others."""
-    root = top + "/fold"; base = root + "/home/applications"; os.makedirs(base)
+    root = top + "/fold"; base = root + "/own/applications"; os.makedirs(base)
     chars = [c for c in map(chr, range(0x80, 0x110000)) if not 0xd800 <= ord(c) < 0xe000 and (c.lower() != c or c.upper() != c or c.casefold() != c)]
     for c in chars: open("%s/%x.desktop" % (base, ord(c)), "w").write("[Desktop Entry]\nType=Application\nName=x%s\nExec=y\n" % c)
-    env = {"PATH": "", "HOME": root, "XDG_DATA_HOME": root + "/home", "XDG_DATA_DIRS": "/none", "XDG_STATE_HOME": root}
+    env = {"PATH": "", "HOME": root, "XDG_DATA_HOME": root + "/own", "XDG_DATA_DIRS": "/none", "XDG_STATE_HOME": root}
     asked = sorted({q for c in chars for q in (c, c.lower(), c.upper())}); bad = []
     for q in asked:
         # The Rust one may keep its index: the files stay as they are.
