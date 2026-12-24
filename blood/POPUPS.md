@@ -40,11 +40,34 @@ In the VM, from `blood/`:
   nothing moves or motion is off. Buffers are unmapped on closing.
 - **Planted bugs**: 61, all seen by a test, 8 of them in the wire. The first round
   missed 13; tests were added. `popups` has none planted: only the scenes run it.
-- **Side by side**: 7 scenes at scale 1, 1.5 and 2, with a pretended sound server, logind and
-  tray; every bar is checked to be alive at each picture. Of 597 screenshots Rust
-  against itself differs in 6, all in its motion (bug 4). Blood differs in 69: 5, 30 and
-  34 by scale, 24 of them by one or two pixels. Of 57 texts (answers, calls to the
-  programs, logs) 10 differ. All are explained below.
+- **Side by side**: 17 scenes at scale 1, 1.5 and 2, with a pretended sound server,
+  logind and tray, against the Rust bar of eb2856898. Every bar is checked to be alive
+  at each picture, and Rust runs twice.
+
+| Scenes | Pictures | The same | Only corners (7) | Other faults of Rust |
+|---|---:|---:|---:|---:|
+| the usual 7, no look | 597 | 494 | 60 | 43 |
+| the same in afterglow | 597 | 254 | 317 | 26 |
+| the same in linen | 597 | 254 | 317 | 26 |
+| 9 odd ones, no look | 558 | 530 | 0 | 28 |
+| a click all along the slider | 42 | 42 | 0 | 0 |
+| icons at 41 sizes, no look and linen | 246 | 246 | 0 | 0 |
+
+Every picture that differs was sorted, by where it differs and by what the bar says
+(`msg query`) at that step. By the numbers of the faults below:
+
+| Fault | No look | Afterglow | Linen | How it shows that Rust is wrong |
+|---|---:|---:|---:|---|
+| 1 | 35 | 6 | 6 | at 1.5 Rust says and does other things than Rust at 1 and at 2; Blood the same at all three |
+| 2 | 8 | 6 | 6 | at 1 the popup stands under its module in both, at 1.5 and 2 only in Blood |
+| 3 | 15 | 3 | 3 | "..." stands where the program has said that its menu is empty |
+| 4 | 1 | 0 | 0 | Rust differs from itself, by the same pixel |
+| 5 | 12 | 6 | 6 | the popup or tooltip is gone after a reload that changed only the shadow or margin |
+| 6 | 0 | 5 | 5 | the first row under the pointer is not lit, or a click on it closes the popup, at 2 only |
+| 7 | 60 | 317 | 317 | the shadow breaks off in the squares of the round corners; most plain where a toast lies on a popup |
+
+One was a fault of Blood: a pixel of an icon by 1 of 255, for the sums ran in another
+order. `scootkit/area.blood` now adds in Rust's order; the scene `icons` keeps it so.
 
 Not tried: a real sound server, logind or tray program. **The network popup was not
 compared with Rust yet**; only unit tests cover it. `bench/wifi.sh` is written for that:
@@ -55,9 +78,7 @@ the script now removes radios in another order, which is untested.
 
 ### What differs from Rust
 
-- **One pixel, one step of 255**, at scale 2, at a corner or in a letter of the bar.
-- **Rust bugs** 1 to 5 below: the volume and power scenes at 1.5, one tray step, and
-  popups redone by a reload.
+- **Rust's faults** 1 to 7 below.
 - **A new shadow or margin while a popup is open**: Rust makes the bar's surface again
   and closes the popup. Blood keeps the bar and moves the popup with it.
 - **Round corners with a shadow or seen through**: Rust leaves the shadow out in their
@@ -162,8 +183,7 @@ Seen in the scenes:
    count as news.
 4. **Motion can end a pixel short.** It depends on when the last frame comes: Rust differs
    from itself in this.
-5. **A reload that changes the shadow closes the popup.**
-
+5. **A reload that changes the shadow or margin closes the popup.**
 6. **The popup's input region is given in device pixels.** At scale 2 in a look with a
    shadow the first row does not light up, and a click on it closes the popup.
 7. **The corners of a popup with a shadow or opacity are cut to an opaque frame.**

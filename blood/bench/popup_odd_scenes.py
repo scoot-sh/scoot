@@ -177,6 +177,33 @@ def scaled(r):
             time.sleep(1.4 if what == "toast" else 0.2)
 
 
+def rail(r):
+    """One click on the slider of a fresh popup, all along it and past its ends."""
+    r.config(config('["volume"]'))
+    r.play_sound()
+    r.start()
+    for dx in (-90, -76, -75, -60, -31, 0, 1, 2, 10, 47, 74, 75, 76, 90):
+        r.click("volume", "right")
+        time.sleep(0.2)
+        r.row("volume", 1, dx)
+        r.tap()
+        r.step(f"at {dx}")
+        r.key("Escape")
+        r.away()
+        time.sleep(0.2)
+
+
+def icons(r):
+    """The bar's icons at every size of letters: they round as Rust's do."""
+    for size in range(8, 49):
+        r.config(f"left = ['volume', 'power']\ncenter = ['network']\nright = ['microphone', 'bluetooth']\n[bar]\nheight = 64\nfont-size = {size}\n" + SOUND, reload=r.daemon is not None)
+        if r.daemon is None:
+            r.play_sound()
+            r.start()
+        r.level(f"level {size * 3}")
+        r.step(f"letters of {size}", 0.35)
+
+
 def buttons(r):
     r.config(config('["volume"]'))
     r.play_sound()
@@ -319,4 +346,4 @@ def ends(r):
             time.sleep(1.4)
 
 
-ODD = dict(menus=menus, menu_storms=menu_storms, middles=middles, scaled=scaled, buttons=buttons, keys=keys, words=words, counts=counts, ends=ends)
+ODD = dict(menus=menus, menu_storms=menu_storms, middles=middles, scaled=scaled, rail=rail, icons=icons, buttons=buttons, keys=keys, words=words, counts=counts, ends=ends)
