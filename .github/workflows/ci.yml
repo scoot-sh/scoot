@@ -4311,12 +4311,6 @@ jobs:
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
-  # The one required check for the merge queue (and for PRs, if a ruleset
-  # asks). Requiring each job by name is brittle (two dozen names to keep in
-  # step), so this always-run job stands in for them all: it passes only when
-  # no job it waits on failed or was cancelled. Skipped is fine. `always()`, not
-  # `!cancelled()`: a skipped ci-ok would count as passing. Add every new job
-  # to the list below.
   # The programs written in Blood (blood/, blood/PACKAGE.md): checked, tested,
   # and built as the package that is installed. On an arm64 runner,
   # because that is where all of blood/ has been proven so far. Runs when
@@ -4384,6 +4378,12 @@ jobs:
             ~/.cache/blood/pkgs
           key: ${{ steps.blood-store.outputs.cache-primary-key }}
 
+  # The one required check for the merge queue (and for PRs, if a ruleset
+  # asks). Requiring each job by name is brittle (two dozen names to keep in
+  # step), so this always-run job stands in for them all: it passes only when
+  # no job it waits on failed or was cancelled. Skipped is fine. `always()`, not
+  # `!cancelled()`: a skipped ci-ok would count as passing. Add every new job
+  # to the list below.
   ci-ok:
     name: ci-ok
     if: always()
@@ -4432,3 +4432,4 @@ jobs:
               *) echo "::error title=ci-ok::a required job ended $r"; exit 1 ;;
             esac
           done
+
