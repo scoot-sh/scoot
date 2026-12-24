@@ -568,7 +568,7 @@ priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Stdio, std.sys.Clo
         h.watch = scootkit.sys.watch(std.path.parent(bar_path()) ?? "/") ?? -1
         // It may have come between the call and the watch.
         if h.watch >= 0 && scootkit.sys.exists(bar_path()) { h.feed.appeared() }
-    } else if !watched && h.watch >= 0 {
+    } else if !watched && !h.feed.asking() && h.watch >= 0 {
         std.os.close_quiet(std.os.from_raw(h.watch))
         h.watch = -1
     }

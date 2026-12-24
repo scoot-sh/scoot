@@ -3,7 +3,7 @@
 namespace scootnotify
 
 @derive(Copy, Eq, Hash, Show)
-priv enum Turnout { News, SameNews, Point, Unpoint, Answer, NoBell, Refuse, Absent, Lose, Time, Appear }
+priv enum Turnout { News, SameNews, Point, Unpoint, Answer, NoBell, Refuse, Absent, Lose, Time, Appear, Replace }
 
 /// The feed, a bar, and the call between them.
 @derive(Eq, Hash)
@@ -20,6 +20,10 @@ priv struct Street {
     /// What the open call says.
     says: Count = Count {}
     calls: u32 = 0
+    /// The daemon looks out for the bar's socket.
+    watched: bool = false
+    /// The bar that is asked is no longer the bar.
+    replaced: bool = false
     steps: u32 = 0
     broke: str = ""
 }
@@ -29,11 +33,13 @@ priv const HERE: Mark = Mark { window: 7, hue: .Some(20) }
 
 /// The daemon calls whenever the feed asks for it.
 priv fn Street.settle(mut w: Street) {
-    if w.call != "" { return }
-    let .Some(lines) = w.f.call(w.at) else { return }
-    if lines == "" { w.broke = "an empty call" }
-    w.call = lines
-    w.calls += 1
+    if w.call == "" && w.f.call(w.at) is .Some(lines) {
+        if lines == "" { w.broke = "an empty call" }
+        w.call = lines
+        w.calls += 1
+        w.replaced = false
+    }
+    w.watched = w.f.watches() || w.watched && w.f.asking()
 }
 
 priv fn Street.step(mut w: Street, act: Turnout) {
@@ -41,6 +47,7 @@ priv fn Street.step(mut w: Street, act: Turnout) {
     match act {
         .News => w.want.unread += 1
         .SameNews | .Point | .Unpoint | .Time | .Appear => {}
+        .Replace => { if w.call == "" || !w.watched { return } }
         _ => { if w.call == "" { return } }
     }
     match act {
@@ -57,7 +64,8 @@ priv fn Street.step(mut w: Street, act: Turnout) {
             // One line, one answer; the last ends the call.
             let end = w.call.find("\n") ?? 0
             let line = w.call[0..end].clone()
-            if line.contains("\"layout\"") {} else if line.contains("\"set\"") { w.shown = Count { unread: count_said(line) } } else { w.marked = if line.contains("window\":7") { .Some(HERE) } else { .None } }
+            // One that was replaced takes what it hears with it.
+            if line.contains("\"layout\"") || w.replaced {} else if line.contains("\"set\"") { w.shown = Count { unread: count_said(line) } } else { w.marked = if line.contains("window\":7") { .Some(HERE) } else { .None } }
             w.call = w.call[end + 1..w.call.len()].clone()
             let reply = if line.contains("\"layout\"") { BELL } else { "{\"type\":\"ok\"}" }
             if w.f.reached(.Said(reply), w.at) != "" { w.broke = "a complaint though all is well" }
@@ -84,6 +92,12 @@ priv fn Street.step(mut w: Street, act: Turnout) {
             }
         }
         .Appear => w.f.appeared()
+        .Replace => {
+            w.replaced = true
+            w.shown = Count {}
+            w.marked = .None
+            w.f.appeared()
+        }
     }
     w.settle()
 }
@@ -99,7 +113,8 @@ priv fn count_said(line: str) -> u64 {
 priv fn Street.mended(w: Street) -> str {
     let s = w.clone()
     let before = s.calls
-    s.f.appeared()
+    // One that is asked has been there.
+    if s.call == "" { s.f.appeared() }
     s.settle()
     for _ in 0..12 { if s.call != "" { s.step(.Answer) } else if s.f.due() is .Some(_) { s.step(.Time) } }
     if s.broke != "" { return s.broke }
@@ -123,13 +138,14 @@ impl verify.Model<Street, Turnout> for Road {
     }
     fn actions(m: Road, w: Street, mut out: Vec<Turnout>) {
         if w.steps >= m.depth || w.broke != "" { return }
-        for a in [Turnout.News, .SameNews, .Point, .Unpoint, .Answer, .Refuse, .Absent, .Lose, .Time, .Appear] { out.push(a) }
+        for a in [Turnout.News, .SameNews, .Point, .Unpoint, .Answer, .Refuse, .Absent, .Lose, .Time, .Appear, .Replace] { out.push(a) }
     }
     fn step(_m: Road, s: Street, a: Turnout) -> Option<Street> {
         let w = s.clone()
         w.step(a)
         // One that waits is woken by something; one at rest owes nothing.
         if w.call == "" && !w.f.watches() && w.f.due() is .None && (w.f.owes || w.f.owes_mark) { w.broke = "it owes the bar something and forgot" }
+        if w.call == "" && w.replaced && w.f.due() is .None && w.f.owes { w.broke = "it saw another bar come and leaves it alone" }
         .Some(w)
     }
     fn check(_m: Road, w: Street, mut broken: Vec<verify.FailureId>) {
