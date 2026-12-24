@@ -1,0 +1,163 @@
+/// The server's side of real screens: whose turn it is, what is on them, and
+/// which outputs clients have for them.
+namespace scoot.server
+
+/// Hears the seat, the input devices and the screens.
+fn Server.touch(mut s: Server, ready: [bool; 4]) needs { Machine, std.Unsafe } {
+    let .Some(t) = s.tty.take() else { return }
+    t.readable(ready)
+    t.desk = s.world.desktop()
+    t.mend(std.perf.now_ns())
+    while t.next() is .Some(i) {
+        // Back for a moment: a key may ask it for another terminal.
+        s.tty = .Some(t)
+        s.feel(i)
+        let .Some(back) = s.tty.take() else { return }
+        t = back
+    }
+    s.tty = .Some(t)
+    s.match_screens()
+}
+
+/// Gives the clients an output for each screen: those that are gone first, as
+/// a new one may take in their windows.
+pub fn Server.match_screens(mut s: Server) needs { Machine, std.Unsafe } {
+    let .Some(t) = s.tty.take() else { return }
+    if std.mem.replace(mut t.changed, false) {
+        let gone: Vec<u64> = []
+        for o in s.world.outputs { if !t.heads.any({ h => h.output == o.id }) { gone.push(o.id) } }
+        for i in 0..t.heads.len() {
+            let (width, height) = t.heads[i].size()
+            if t.heads[i].output != 0 { s.world.resize_output(t.heads[i].output, width, height) }
+        }
+        for id in gone { let _ = s.world.remove_output(id) }
+        for i in 0..t.heads.len() {
+            if t.heads[i].output != 0 { continue }
+            let (width, height) = t.heads[i].size()
+            t.heads[i].output = s.world.add_output(t.heads[i].name, width, height, s.scale_of(t.heads[i].name), s.wish_for(t.heads[i].name))
+        }
+        for i in 0..t.heads.len() { s.world.size_table(t.heads[i].output, t.heads[i].size_of_table, std.mem.replace(mut t.heads[i].plain, false)) }
+        s.world.changed = true
+    }
+    s.tty = .Some(t)
+}
+
+/// Whether something may be new on head `i`'s screen.
+priv fn Server.has_news(mut s: Server, t: scoot.tty.Tty, i: u64) -> bool needs { std.sys.Fs } {
+    if !t.heads[i].monitor.awake { return false }
+    if s.world.changed || s.world.any_due() || s.world.awaits(t.heads[i].output) || s.world.animates_on(t.heads[i].output) { return true }
+    let .Some(o) = s.world.output_at(t.heads[i].output) else { return false }
+    s.painter.face(s.world, o)
+    s.painter.hand_moved(t.heads[i].hand, s.world, mut s.shapes)
+}
+
+/// When the first of the screens has its turn.
+fn Server.next_turn(mut s: Server) -> Option<u64> needs { std.sys.Fs } {
+    let .Some(t) = s.tty.take() else { return .None }
+    let first = t.mends()
+    for i in 0..t.heads.len() { if t.heads[i].due(s.has_news(t, i)) is .Some(at) && at < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(at) } }
+    s.tty = .Some(t)
+    first
+}
+
+/// Draws if the time has come for one of the screens, and gives each what is
+/// new on it, if it can take it. The others get it when they can.
+fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
+    let turns: u32 = 0
+    if s.tty.take() is .Some(t) {
+        for i in 0..t.heads.len() { if t.heads[i].due(s.has_news(t, i)) is .Some(at) && at <= now && t.heads[i].pace.turn(now) { turns |= 1u32 << i.to_u32() } }
+        s.tty = .Some(t)
+    }
+    if turns == 0 { return }
+    s.world.settle()
+    s.world.advance(now)
+    if s.world.changed { s.paint() }
+    s.painter.shoot(mut s.world, mut s.shapes)
+    let .Some(t) = s.tty.take() else { return }
+    for i in 0..t.heads.len() {
+        if turns >> i.to_u32() & 1 == 0 { continue }
+        let output = t.heads[i].output
+        let .Some(o) = s.world.output_at(output) else { continue }
+        s.painter.face(s.world, o)
+        t.heads[i].monitor.drew(s.painter.follow(mut t.heads[i].hand, s.world, mut s.shapes))
+        s.painter.lay(mut s.world, mut t.heads[i].hand, mut s.shapes)
+        let gave = t.show(i, s.painter.frame, now)
+        s.painter.lift(t.heads[i].hand)
+        if !(gave is .Nothing | .Refused { .. }) { t.heads[i].veiled = s.world.is_covered(); if !t.heads[i].veiled { t.heads[i].covered = false } }
+        if gave is .Shown { t.heads[i].landed() }
+        // Also when it has another still to show.
+        if t.heads[i].pace.sent(now, gave is .Waits || t.heads[i].monitor.queues()) {
+            s.world.flash = scoot.world.Flash { at: now, vsync: gave is .Shown, refresh: scoot.drm.refresh_of(t.heads[i].way.mode) }
+            s.world.presented_on(millis(now), output)
+        }
+    }
+    if s.world.guard.is_shut() && t.is_covered() { s.world.guard.shown() }
+    s.tty = .Some(t)
+}
+
+/// An output's screen shows its last frame since `at`, as the card says.
+fn Server.lit(mut s: Server, output: u64, at: u64, now: u64) {
+    let .Some(t) = s.tty.take() else { return }
+    if t.heads.find_index({ h => h.output == output }) is .Some(i) && t.heads[i].pace.shown() {
+        // A card with another clock is not believed.
+        s.world.flash = scoot.world.Flash { at: if at <= now && now - at < scoot.monitor.LOST_NS { at } else { now }, vsync: true, refresh: scoot.drm.refresh_of(t.heads[i].way.mode) }
+        s.world.presented_on(millis(now), output)
+    }
+    if s.world.guard.is_shut() && t.is_covered() { s.world.guard.shown() }
+    s.tty = .Some(t)
+}
+
+/// Lights an output or puts it out, the screen too.
+fn Server.shine(mut s: Server, id: u64, on: bool) needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+    if s.world.output_at(id) is .None { return }
+    s.world.power_output(id, on)
+    let .Some(t) = s.tty.take() else { return }
+    t.power(id, on)
+    s.tty = .Some(t)
+}
+
+/// Tells the screens what was drawn on each.
+fn Server.tell_screens(mut s: Server, mut t: scoot.tty.Tty) { for i in 0..t.heads.len() { if s.world.output_at(t.heads[i].output) is .Some(o) && s.world.is_drawn(o) { t.heads[i].monitor.drew(s.painter.damage_of(t.heads[i].output)) } } }
+
+/// Takes other sizes for the screens, and answers for those named in `changed`.
+fn Server.take_modes(mut s: Server, o: scoot.options.Options, changed: [str], mut r: Report) needs { Machine, std.Unsafe } {
+    if changed.is_empty() { return }
+    if s.tty.take() is .Some(t) {
+        t.wish(modes_of(o))
+        s.tty = .Some(t)
+    }
+    s.match_screens()
+    let awake = if s.tty is .Some(t) { t.is_awake() } else { false }
+    for name in changed {
+        // One that is not there gets it when it is plugged in, and all do when
+        // the seat is back.
+        if awake && entry(o, name).mode is .Some((width, height)) && s.world.output_named(name) is .Some(i) && (s.world.outputs[i].width, s.world.outputs[i].height) != (width, height) {
+            r.refused.push("outputs.${name}.mode (could not switch to ${width}x${height}; kept ${s.world.outputs[i].width}x${s.world.outputs[i].height})")
+        } else { r.applied.push("outputs.${name}.mode") }
+    }
+}
+
+const PAUSED: str = "ignored: this session is already paused; a VT switch from outside this compositor -- a physical Ctrl+Alt+Fn, or `sudo chvt N` from a shell on this machine -- is needed before a VT switch can succeed from here; other IPC requests still work"
+const LEAVES: str = "requested a VT switch away from --tty (libseat does not guarantee this actually happens, e.g. it is a no-op if already on the target VT); if it takes effect, the compositor will be paused, and only a VT switch from outside this compositor -- a physical Ctrl+Alt+Fn, or `sudo chvt N` from a shell on this machine -- not IPC, can reactivate it"
+
+/// Whether `key`, with Ctrl and Alt, asks for another terminal. The way out
+/// is no client's to take.
+fn Server.leaves(mut s: Server, key: u32) -> bool needs { Machine, std.Unsafe } {
+    let (control, alt) = (s.world.seat.keys.contains(29) || s.world.seat.keys.contains(97), s.world.seat.keys.contains(56) || s.world.seat.keys.contains(100))
+    if !control || !alt { return false }
+    let .Some(vt) = scoot.monitor.terminal(key) else { return false }
+    let .Some(t) = s.tty.take() else { return false }
+    s.left = .Some(t.switch_to(vt))
+    s.tty = .Some(t)
+    true
+}
+
+/// What came of keys that were played and asked for another terminal.
+fn Server.after_leaving(mut s: Server) -> Option<ipc.Response> fails { Refused } {
+    match s.left.take() ?? .There {
+        .Ask => .Some(.Warning { message: LEAVES })
+        .Asleep => .Some(.Warning { message: PAUSED })
+        .Failed => fail no("requested a VT switch away from --tty, but libseat rejected the request (see the compositor log for why)")
+        .There => .None
+    }
+}

@@ -128,20 +128,42 @@ test "a frame that was seen is told of with its time, and by whom" {
     assert e.g.hear(mut e.w) == "" && fault(e.w) == ""
 }
 
-test "the display's gamma is nobody's where it cannot be set" {
+/// A client with a gamma table for the first output.
+priv fn tinter() -> (Stage, u32) {
     let e = up()
-    e.w.fixed_gamma = true
     let (o, g) = (e.g.fresh(), e.g.fresh() + 1)
     scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, FIRST_OUTPUT, b"wl_output", 4, o)
     scoot.ask.zwlr_gamma_control_manager_v1_get_gamma_control(mut e.g.out, GAMMAS, g, o)
     e.g.say(mut e.w)
-    assert e.g.hear(mut e.w) == "" && e.g.times(g, 1) == 1 && e.g.times(g, 0) == 0
-    let fds: Vec<i32> = [77]
+    assert e.g.hear(mut e.w) == "" && e.g.times(g, 0) == 1 && e.g.times(g, 1) == 0
+    (e, g)
+}
+
+test "the display's gamma is nobody's once the display is another" {
+    let (e, g) = tinter()
+    e.w.size_table(1, GAMMA_SIZE, false)
+    e.w.size_table(9, 1024, true)
+    assert e.g.hear(mut e.w) == "" && e.g.times(g, 1) == 0
+    e.w.size_table(1, 1024, false)
+    assert e.g.hear(mut e.w) == "" && e.g.times(g, 1) == 1 && e.w.table_for(Ramp { client: e.g.c, id: g, fd: 1 }) is .None
+    // What it still sends is closed, and it has nothing to give back.
     scoot.ask.zwlr_gamma_control_v1_set_gamma(mut e.g.out, g, 77)
-    let none: Vec<i32> = []
-    e.g.send(mut e.w, mut none)
-    assert e.w.ramps.is_empty() && e.w.closing.contains(77)
-    fds.clear()
+    scoot.ask.zwlr_gamma_control_v1_destroy(mut e.g.out, g)
+    let fds: Vec<i32> = [77]
+    e.g.send(mut e.w, mut fds)
+    assert e.w.ramps.is_empty() && e.w.closing.contains(77) && e.w.plain.is_empty()
+}
+
+test "a gamma table is measured by its output, and goes with who set it" {
+    let (e, g) = tinter()
+    let r = Ramp { client: e.g.c, id: g, fd: 1 }
+    assert e.w.table_for(r) == .Some((1u64, GAMMA_SIZE))
+    scoot.ask.zwlr_gamma_control_v1_destroy(mut e.g.out, g)
+    e.g.say(mut e.w)
+    assert e.w.plain == [1u64] && e.w.table_for(r) is .None
+    let (e, g) = tinter()
+    e.w.part(e.g.c)
+    assert e.w.plain == [1u64] && e.w.table_for(Ramp { client: e.g.c, id: g, fd: 1 }) is .None
 }
 
 test "who goes with a gamma table unread leaves nothing open" {
@@ -222,7 +244,7 @@ priv fn measures() needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
     for (n, good) in [(0u64, false), (1535, false), (1536, true), (1537, false)] {
         let fd = scoot.sys.Sys.memfd_create(c"ramp", 1)?
         if n > 0 { let _ = std.os.Libc.write(fd, Vec.zeroed_u8(n))? }
-        assert scoot.sys.holds(fd, 1536) == good
+        assert scoot.sys.just(fd, 1536).is_some() == good
         scoot.sys.close(fd)
     }
 }

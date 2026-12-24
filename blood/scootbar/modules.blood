@@ -16,6 +16,7 @@ pub enum Part {
     Columns
     ColumnsAgain
     NetworkMenu
+    NetworkJoined
     Network(scootbar.network.Source)
     Power(scootbar.power.Source)
     Bus(scootbar.buses.Source)
@@ -33,6 +34,8 @@ pub enum Source {
     Module(Part)
     /// It is time to show the titles that were held back.
     Titles
+    /// A tooltip is due, or a toast's time is up.
+    Pops
     Client(u64)
     /// Somebody wants to become a client.
     Door
@@ -191,6 +194,7 @@ pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
     waits.on(m.minimap.fd, read, .Module(.Columns))
     if m.minimap.fd < 0 { waits.on(m.minimap.timer, read, .Module(.ColumnsAgain)) }
     waits.on(m.network.menu.ended, read, .Module(.NetworkMenu))
+    waits.on(m.network.joining.ended, read, .Module(.NetworkJoined))
     waits.on(m.network.main, read, .Module(.Network(.Main)))
     waits.on(m.network.wifi, read, .Module(.Network(.Wifi)))
     waits.on(m.network.timer, read, .Module(.Network(.Timer)))
@@ -233,6 +237,7 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             m.news.add(.Minimap)
         }
         .NetworkMenu => m.network.menu_over()
+        .NetworkJoined => m.network.joined()
         .Network(from) => if m.network.ready(from) { m.look_at_network(c) }
         .Power(from) => if m.power.ready(from) { m.look_at_power(c) }
         .Bus(from) => {

@@ -1,0 +1,360 @@
+/// Drawing tablets and the pens that come near them, for the clients that ask
+/// for more than a pointer.
+namespace scoot.pen
+
+/// One that is plugged in.
+pub struct Tablet { pub id: u64, pub name: str = "", pub vendor: u32 = 0, pub product: u32 = 0, pub path: str = "" }
+
+/// What kind of tool, as libinput counts: 1 is a pen.
+@derive(Copy, Eq)
+pub struct Tool { pub kind: u32 = 1, pub serial: u64 = 0, pub hardware: u64 = 0, pub can: u32 = 0 }
+
+// Bits of `can`: the protocol's numbers.
+pub const TILT: u32 = 1 << scoot.zwp_tablet_tool_v2.CAPABILITY_TILT
+pub const PRESSURE: u32 = 1 << scoot.zwp_tablet_tool_v2.CAPABILITY_PRESSURE
+pub const DISTANCE: u32 = 1 << scoot.zwp_tablet_tool_v2.CAPABILITY_DISTANCE
+pub const ROTATION: u32 = 1 << scoot.zwp_tablet_tool_v2.CAPABILITY_ROTATION
+pub const SLIDER: u32 = 1 << scoot.zwp_tablet_tool_v2.CAPABILITY_SLIDER
+pub const WHEEL: u32 = 1 << scoot.zwp_tablet_tool_v2.CAPABILITY_WHEEL
+
+/// What changed of how it is held; `which` has the bits of those that did.
+@derive(Copy, Eq)
+pub struct Axes {
+    pub which: u32 = 0
+    /// From 0 to 1.
+    pub pressure: f64 = 0.0
+    pub distance: f64 = 0.0
+    /// In degrees.
+    pub tilt: [f64; 2] = [0.0; 2]
+    pub rotation: f64 = 0.0
+    /// From -1 to 1.
+    pub slider: f64 = 0.0
+    /// In degrees, and in clicks.
+    pub wheel: f64 = 0.0
+    pub clicks: i32 = 0
+}
+
+@derive(Copy)
+pub enum Act {
+    Near { tablet: u64, axes: Axes }
+    Away
+    Moved { axes: Axes }
+    Tip { down: bool }
+    Button { button: u32, down: bool }
+}
+
+namespace scoot.world
+
+const NEAREST: u64 = 64
+
+/// A client's side of it: its seat for tablets, and what it calls each of them
+/// and each tool. They outlive the seat, whose id is 0 then.
+struct Slate { id: u32, tablets: Vec<(u64, u32)> = [], tools: Vec<(u64, u32)> = [] }
+
+/// A tool that was seen since the first tablet came.
+struct Pen {
+    n: u64
+    tool: scoot.pen.Tool
+    /// Of the tablet it is near, or 0.
+    tablet: u64 = 0
+    /// The surface it is on, and where that begins.
+    on: Spot = Spot {}
+    left: f64 = 0.0
+    top: f64 = 0.0
+    tip: bool = false
+    held: Vec<u32> = []
+    /// Of its coming to the surface and of its touching it.
+    entered: u32 = 0
+    touched: u32 = 0
+}
+
+@derive(Copy)
+priv enum Say {
+    In { serial: u32 }
+    Out
+    Held { axes: scoot.pen.Axes }
+    At { x: i32, y: i32 }
+    Down { serial: u32 }
+    Up
+    Button { serial: u32, button: u32, down: bool }
+    Frame { time: u32 }
+}
+
+pub fn World.get_slate(mut w: World, c: u32, id: u32, version: u32) {
+    if w.clients[c].slates.len() >= MAX_LISTENERS { w.full(c, "tablet seats"); return }
+    w.claim(c, id, .ZwpTabletSeatV2, version, NONE)
+    w.clients[c].slates.push(Slate { id })
+    let s = w.clients[c].slates.len() - 1
+    for t in 0..w.tablets.len() { show_tablet(mut w, c, s, t) }
+    for p in 0..w.pens.len() { show_pen(mut w, c, s, p) }
+}
+
+priv fn show_tablet(mut w: World, c: u32, s: u64, t: u64) {
+    let seat = w.to(c, w.clients[c].slates[s].id)
+    if seat.id == 0 { return }
+    let id = w.clients[c].table.make(scoot.wire.Object { kind: .ZwpTabletV2, version: seat.version, slot: NONE })
+    if id == 0 { w.full(c, "objects"); return }
+    w.clients[c].slates[s].tablets.push((w.tablets[t].id, id))
+    let to = w.to(c, id)
+    scoot.zwp_tablet_seat_v2.send_tablet_added(mut w.clients[c].out, seat, id)
+    scoot.zwp_tablet_v2.send_name(mut w.clients[c].out, to, std.bytes.of_str(w.tablets[t].name))
+    scoot.zwp_tablet_v2.send_id(mut w.clients[c].out, to, w.tablets[t].vendor, w.tablets[t].product)
+    if !w.tablets[t].path.is_empty() { scoot.zwp_tablet_v2.send_path(mut w.clients[c].out, to, std.bytes.of_str(w.tablets[t].path)) }
+    scoot.zwp_tablet_v2.send_done(mut w.clients[c].out, to)
+}
+
+priv fn show_pen(mut w: World, c: u32, s: u64, p: u64) {
+    let seat = w.to(c, w.clients[c].slates[s].id)
+    if seat.id == 0 { return }
+    let id = w.clients[c].table.make(scoot.wire.Object { kind: .ZwpTabletToolV2, version: seat.version, slot: NONE })
+    if id == 0 { w.full(c, "objects"); return }
+    w.clients[c].slates[s].tools.push((w.pens[p].n, id))
+    let (to, tool) = (w.to(c, id), w.pens[p].tool)
+    scoot.zwp_tablet_seat_v2.send_tool_added(mut w.clients[c].out, seat, id)
+    scoot.zwp_tablet_tool_v2.send_type(mut w.clients[c].out, to, kind_of(tool.kind))
+    scoot.zwp_tablet_tool_v2.send_hardware_serial(mut w.clients[c].out, to, (tool.serial >> 32).to_u32(), (tool.serial & 0xffff_ffff).to_u32())
+    scoot.zwp_tablet_tool_v2.send_hardware_id_wacom(mut w.clients[c].out, to, (tool.hardware >> 32).to_u32(), (tool.hardware & 0xffff_ffff).to_u32())
+    for bit in [scoot.zwp_tablet_tool_v2.CAPABILITY_PRESSURE, scoot.zwp_tablet_tool_v2.CAPABILITY_DISTANCE, scoot.zwp_tablet_tool_v2.CAPABILITY_TILT, scoot.zwp_tablet_tool_v2.CAPABILITY_SLIDER, scoot.zwp_tablet_tool_v2.CAPABILITY_ROTATION, scoot.zwp_tablet_tool_v2.CAPABILITY_WHEEL] {
+        if tool.can & 1u32 << bit != 0 { scoot.zwp_tablet_tool_v2.send_capability(mut w.clients[c].out, to, bit) }
+    }
+    scoot.zwp_tablet_tool_v2.send_done(mut w.clients[c].out, to)
+    // It may hover over this very client.
+    if w.pens[p].on.client != c || !w.has_id(w.pens[p].on) { return }
+    tell_one(mut w, p, c, s, .In { serial: w.pens[p].entered })
+    if w.pens[p].tip { tell_one(mut w, p, c, s, .Down { serial: w.pens[p].touched }) }
+    tell_one(mut w, p, c, s, .Frame { time: w.idle_ms() })
+}
+
+/// The protocol's number for libinput's; what it has none for is a pen.
+priv fn kind_of(kind: u32) -> u32 {
+    match kind {
+        2 => scoot.zwp_tablet_tool_v2.TYPE_ERASER
+        3 => scoot.zwp_tablet_tool_v2.TYPE_BRUSH
+        4 => scoot.zwp_tablet_tool_v2.TYPE_PENCIL
+        5 => scoot.zwp_tablet_tool_v2.TYPE_AIRBRUSH
+        6 => scoot.zwp_tablet_tool_v2.TYPE_MOUSE
+        7 => scoot.zwp_tablet_tool_v2.TYPE_LENS
+        _ => scoot.zwp_tablet_tool_v2.TYPE_PEN
+    }
+}
+
+priv fn drop_empty(mut all: Vec<Slate>) { all.retain { s => s.id != 0 || !s.tablets.is_empty() || !s.tools.is_empty() } }
+
+priv fn lose(mut all: Vec<(u64, u32)>, which: u64) { all.retain { t => t.0 != which } }
+
+priv fn lose_object(mut all: Vec<(u64, u32)>, object: u32) { all.retain { t => t.1 != object } }
+
+pub fn World.drop_slate(mut w: World, c: u32, id: u32) {
+    for s in 0..w.clients[c].slates.len() { if w.clients[c].slates[s].id == id { w.clients[c].slates[s].id = 0 } }
+    drop_empty(mut w.clients[c].slates)
+    w.retire(c, id)
+}
+
+/// The client is done with a tablet or a tool of the seat's.
+pub fn World.drop_from_slate(mut w: World, c: u32, id: u32) {
+    for s in 0..w.clients[c].slates.len() {
+        lose_object(mut w.clients[c].slates[s].tablets, id)
+        lose_object(mut w.clients[c].slates[s].tools, id)
+    }
+    drop_empty(mut w.clients[c].slates)
+    w.retire(c, id)
+}
+
+pub fn World.add_tablet(mut w: World, move t: scoot.pen.Tablet) {
+    if w.tablets.len() >= NEAREST || w.tablets.any({ x => x.id == t.id }) { return }
+    w.tablets.push(t)
+    let t = w.tablets.len() - 1
+    for c in 0u32..w.clients.len().to_u32() { if w.clients[c].live { for s in 0..w.clients[c].slates.len() { show_tablet(mut w, c, s, t) } } }
+}
+
+pub fn World.remove_tablet(mut w: World, id: u64) {
+    if !w.tablets.any({ x => x.id == id }) { return }
+    for p in 0..w.pens.len() {
+        if w.pens[p].tablet != id { continue }
+        lift(mut w, p, w.idle_ms())
+        w.pens[p].tablet = 0
+        if std.mem.replace(mut w.pens[p].tip, false) { w.button(w.idle_ms(), 0x110, false) }
+        w.pens[p].held.clear()
+    }
+    w.tablets.retain { x => x.id != id }
+    let bare = w.tablets.is_empty()
+    for c in 0u32..w.clients.len().to_u32() {
+        if !w.clients[c].live { continue }
+        for s in 0..w.clients[c].slates.len() {
+            for i in 0..w.clients[c].slates[s].tablets.len() {
+                let (which, object) = w.clients[c].slates[s].tablets[i]
+                if which == id { let to = w.to(c, object); scoot.zwp_tablet_v2.send_removed(mut w.clients[c].out, to) }
+            }
+            // The ids stay the client's until it gives them back.
+            lose(mut w.clients[c].slates[s].tablets, id)
+            if !bare { continue }
+            for i in 0..w.clients[c].slates[s].tools.len() { let to = w.to(c, w.clients[c].slates[s].tools[i].1); scoot.zwp_tablet_tool_v2.send_removed(mut w.clients[c].out, to) }
+            w.clients[c].slates[s].tools.clear()
+        }
+    }
+    if bare { w.pens.clear() }
+}
+
+/// Says one thing about pen `p` to one seat of the client it is on.
+priv fn tell_one(mut w: World, p: u64, c: u32, s: u64, what: Say) {
+    let n = w.pens[p].n
+    let .Some(i) = w.clients[c].slates[s].tools.find_index({ t => t.0 == n }) else { return }
+    let to = w.to(c, w.clients[c].slates[s].tools[i].1)
+    match what {
+        .In { serial } => {
+            let tablet = w.pens[p].tablet
+            let .Some(k) = w.clients[c].slates[s].tablets.find_index({ t => t.0 == tablet }) else { return }
+            let (board, surface) = (w.clients[c].slates[s].tablets[k].1, w.clients[c].surfaces[w.pens[p].on.surface].id)
+            scoot.zwp_tablet_tool_v2.send_proximity_in(mut w.clients[c].out, to, serial, board, surface)
+        }
+        .Out => scoot.zwp_tablet_tool_v2.send_proximity_out(mut w.clients[c].out, to)
+        .At { x, y } => scoot.zwp_tablet_tool_v2.send_motion(mut w.clients[c].out, to, x, y)
+        .Down { serial } => scoot.zwp_tablet_tool_v2.send_down(mut w.clients[c].out, to, serial)
+        .Up => scoot.zwp_tablet_tool_v2.send_up(mut w.clients[c].out, to)
+        .Button { serial, button, down } => scoot.zwp_tablet_tool_v2.send_button(mut w.clients[c].out, to, serial, button, if down { 1 } else { 0 })
+        .Frame { time } => scoot.zwp_tablet_tool_v2.send_frame(mut w.clients[c].out, to, time)
+        .Held { axes: a } => {
+            if a.which & scoot.pen.PRESSURE != 0 { scoot.zwp_tablet_tool_v2.send_pressure(mut w.clients[c].out, to, parts(a.pressure).to_u32()) }
+            if a.which & scoot.pen.DISTANCE != 0 { scoot.zwp_tablet_tool_v2.send_distance(mut w.clients[c].out, to, parts(a.distance).to_u32()) }
+            if a.which & scoot.pen.TILT != 0 { scoot.zwp_tablet_tool_v2.send_tilt(mut w.clients[c].out, to, fixed(a.tilt[0]), fixed(a.tilt[1])) }
+            if a.which & scoot.pen.ROTATION != 0 { scoot.zwp_tablet_tool_v2.send_rotation(mut w.clients[c].out, to, fixed(a.rotation)) }
+            if a.which & scoot.pen.SLIDER != 0 { scoot.zwp_tablet_tool_v2.send_slider(mut w.clients[c].out, to, if a.slider < 0.0 { -parts(-a.slider) } else { parts(a.slider) }) }
+            if a.which & scoot.pen.WHEEL != 0 { scoot.zwp_tablet_tool_v2.send_wheel(mut w.clients[c].out, to, fixed(a.wheel), a.clicks) }
+        }
+    }
+}
+
+/// Of 65535.
+priv fn parts(x: f64) -> i32 { if x.is_nan() { 0 } else { std.f64.to_i64(std.num.clamp(x, 0.0, 1.0) * 65535.0).to_i32() } }
+
+priv fn tell(mut w: World, p: u64, what: Say) {
+    if !w.has_id(w.pens[p].on) { return }
+    let c = w.pens[p].on.client
+    for s in 0..w.clients[c].slates.len() { tell_one(mut w, p, c, s, what) }
+}
+
+/// Puts the pen on what is under it, or takes it off all.
+priv fn land(mut w: World, p: u64, at: Option<Hit>, axes: scoot.pen.Axes, x: f64, y: f64, time: u32) {
+    let next = if at is .Some(h) { h.spot } else { Spot {} }
+    let fresh = true
+    if w.pens[p].on != next {
+        lift(mut w, p, time)
+        w.pens[p].on = next
+        if next.is_some() {
+            let serial = w.next_serial()
+            w.pens[p].entered = serial
+            tell(mut w, p, .In { serial })
+        }
+    } else { fresh = false }
+    let .Some(h) = at else { return }
+    w.pens[p].left = h.x.to_f64()
+    w.pens[p].top = h.y.to_f64()
+    tell(mut w, p, .Held { axes })
+    tell(mut w, p, .At { x: fixed(x - w.pens[p].left), y: fixed(y - w.pens[p].top) })
+    // What is held down is down there too.
+    if fresh { for i in 0..w.pens[p].held.len() { let serial = w.next_serial(); tell(mut w, p, .Button { serial, button: w.pens[p].held[i], down: true }) } }
+}
+
+/// Away from its surface: what is down goes up first.
+priv fn lift(mut w: World, p: u64, time: u32) {
+    if !w.pens[p].on.is_some() { return }
+    for i in 0..w.pens[p].held.len() { let serial = w.next_serial(); tell(mut w, p, .Button { serial, button: w.pens[p].held[i], down: false }) }
+    if w.pens[p].tip { tell(mut w, p, .Up) }
+    tell(mut w, p, .Out)
+    tell(mut w, p, .Frame { time })
+    w.pens[p].on = Spot {}
+}
+
+/// A pen at (`x`, `y`) did something. It moves the pointer and its tip clicks,
+/// for the clients that know nothing of tablets.
+pub fn World.pen(mut w: World, time: u32, tool: scoot.pen.Tool, x: f64, y: f64, how: scoot.pen.Act) {
+    let known = w.pens.find_index({ p => p.tool == tool })
+    let still = scoot.pen.Axes {}
+    match how {
+        .Near { tablet, axes } => {
+            w.point(time, x, y)
+            if !w.tablets.any({ t => t.id == tablet }) { return }
+            let p = known ?? add_pen(mut w, tool)
+            lift(mut w, p, time)
+            w.pens[p].tablet = tablet
+            land(mut w, p, w.under(x, y, .All), axes, x, y, time)
+            tell(mut w, p, .Frame { time })
+        }
+        .Away => {
+            let .Some(p) = known else { return }
+            lift(mut w, p, time)
+            w.pens[p].tablet = 0
+            w.pens[p].tip = false
+            w.pens[p].held.clear()
+        }
+        .Moved { axes } => {
+            w.point(time, x, y)
+            let .Some(p) = known else { return }
+            if w.pens[p].tablet == 0 { return }
+            // While it touches, it stays with what it touched.
+            let at = w.under(x, y, .All)
+            let on = w.pens[p].on
+            if w.pens[p].tip && !(at is .Some(h) && h.spot == on) {
+                if !on.is_some() { return }
+                tell(mut w, p, .Held { axes })
+                tell(mut w, p, .At { x: fixed(x - w.pens[p].left), y: fixed(y - w.pens[p].top) })
+            } else { land(mut w, p, at, axes, x, y, time) }
+            tell(mut w, p, .Frame { time })
+        }
+        .Tip { down } => {
+            w.point(time, x, y)
+            if known is .Some(p) && w.pens[p].tablet != 0 && w.pens[p].tip != down {
+                w.pens[p].tip = down
+                if down {
+                    let serial = w.next_serial()
+                    w.pens[p].touched = serial
+                    tell(mut w, p, .Down { serial })
+                    if w.pens[p].on.is_some() { w.sent_input(w.pens[p].on.client, serial) }
+                } else { tell(mut w, p, .Up) }
+                // Up, it is on what is under it again.
+                if !down { land(mut w, p, w.under(x, y, .All), still, x, y, time) }
+                tell(mut w, p, .Frame { time })
+            }
+            w.button(time, 0x110, down)
+        }
+        .Button { button, down } => {
+            w.stir()
+            let .Some(p) = known else { return }
+            if w.pens[p].held.contains(button) == down { return }
+            if down { w.pens[p].held.push(button) } else { forget(mut w.pens[p].held, button) }
+            let serial = w.next_serial()
+            tell(mut w, p, .Button { serial, button, down })
+            tell(mut w, p, .Frame { time })
+        }
+    }
+}
+
+priv fn add_pen(mut w: World, tool: scoot.pen.Tool) -> u64 {
+    // Whoever has that many has some that are long gone.
+    if w.pens.len() >= NEAREST && w.pens.find_index({ p => p.tablet == 0 }) is .Some(old) { drop_pen(mut w, old) }
+    w.last_pen += 1
+    w.pens.push(Pen { n: w.last_pen, tool })
+    let p = w.pens.len() - 1
+    for c in 0u32..w.clients.len().to_u32() { if w.clients[c].live { for s in 0..w.clients[c].slates.len() { show_pen(mut w, c, s, p) } } }
+    p
+}
+
+priv fn drop_pen(mut w: World, p: u64) {
+    let n = w.pens[p].n
+    for c in 0u32..w.clients.len().to_u32() {
+        if !w.clients[c].live { continue }
+        for s in 0..w.clients[c].slates.len() {
+            let .Some(i) = w.clients[c].slates[s].tools.find_index({ t => t.0 == n }) else { continue }
+            let to = w.to(c, w.clients[c].slates[s].tools[i].1)
+            scoot.zwp_tablet_tool_v2.send_removed(mut w.clients[c].out, to)
+            lose(mut w.clients[c].slates[s].tools, n)
+        }
+    }
+    let _ = w.pens.try_remove(p)
+}
+
+/// Whether `serial` lets the client say how the pointer looks: a pen is on it.
+fn World.pen_dresses(w: World, c: u32, serial: u32) -> bool { w.pens.any({ p => p.on.client == c && (p.entered == serial || p.tip) }) }
+
+/// That surface, or all of that client's when it names none, is no more.
+fn World.unpen(mut w: World, gone: Spot) { for i in 0..w.pens.len() { if w.pens[i].on == gone || gone.surface == NONE && w.pens[i].on.client == gone.client { w.pens[i].on = Spot {} } } }

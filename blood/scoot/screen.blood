@@ -1,5 +1,5 @@
-/// Where the frame goes: a window in another compositor, a real screen, or
-/// nowhere. See SCREENS.md.
+/// Where the frame goes: a window in another compositor, or nowhere. For real
+/// screens see `stage`.
 namespace scoot.server
 
 /// Hears the host.
@@ -10,20 +10,6 @@ fn Server.hear_host(mut s: Server) needs { Machine, std.Unsafe } {
         while n.next()? is .Some(i) { s.feel(i) }
     } catch { scootkit.wire.Lost { why } => s.lose(why) }
     s.nested = .Some(n)
-}
-
-/// Hears the seat, the input devices and the screen.
-fn Server.touch(mut s: Server, ready: [bool; 4]) needs { Machine, std.Unsafe } {
-    let .Some(t) = s.tty.take() else { return }
-    t.readable(ready)
-    while t.next() is .Some(i) {
-        // Back for a moment: a key may ask it for another terminal.
-        s.tty = .Some(t)
-        s.feel(i)
-        let .Some(back) = s.tty.take() else { return }
-        t = back
-    }
-    s.tty = .Some(t)
 }
 
 /// Says to the host what there is to say.
@@ -40,14 +26,6 @@ fn Server.lose(mut s: Server, why: str) {
 
 /// Takes the size the host wants by now.
 fn Server.fit(mut s: Server) needs { Machine, std.Unsafe } {
-    if s.tty is .Some(t) && t.resized {
-        let (width, height) = t.size()
-        if s.tty.take() is .Some(changed) {
-            changed.resized = false
-            s.tty = .Some(changed)
-        }
-        s.resize(width, height)
-    }
     let .Some(n) = s.nested.take() else { return }
     if n.window.turn() is .Some((width, height)) {
         let first = !n.window.up
@@ -69,31 +47,12 @@ fn Server.resize(mut s: Server, width: i64, height: i64) needs { Machine, std.Un
     s.world.resize_output(s.world.outputs[0].id, width, height)
     s.painter.resize(width, height)
     s.world.changed = true
-    s.hand = scoot.paint.Hand.new()
     s.swap = scoot.swap.Swap.new(scoot.nested.BUFFERS, scoot.world.Rect.sized(0, 0, width, height))
-    let .Some(g) = s.gpu.take() else { return }
-    let why = try { g.resize(width, height)?; "" } catch { scoot_gl.NoGpu { why } => why }
-    if why.is_empty() { s.gpu = .Some(g); return }
-    std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")
-    g.close()
 }
 
 /// Hands on the frame, if someone can take it. True when they will say that it
 /// is shown.
 fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
-    if s.tty.take() is .Some(t) {
-        t.monitor.drew(s.painter.follow(mut s.hand, s.world, mut s.shapes))
-        s.painter.lay(mut s.world, mut s.hand, mut s.shapes)
-        let gave = t.show(s.painter.frame, now)
-        s.painter.lift(s.hand)
-        let busy = !t.monitor.ready() && t.monitor.swap.owed
-        s.tty = .Some(t)
-        return match gave {
-            .Waits => { s.veiled = s.world.is_covered(); true }
-            .Shown => { s.world.guard.shown(); false }
-            .Nothing => busy
-        }
-    }
     if !(s.nested is .Some(_)) { s.world.guard.shown(); return false }
     if !s.swap.owed { return false }
     let .Some(n) = s.nested.take() else { return false }
@@ -108,11 +67,8 @@ fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
 
 /// Brings the frame up to date.
 fn Server.paint(mut s: Server) needs { Machine, std.Unsafe } {
-    // The GPU has one target. The CPU draws several outputs.
-    if s.world.outputs.len() > 1 { s.benched = true } else if s.gpu.take() is .Some(g) {
-        let why = if s.benched { g.back(mut s.painter, s.world) } else { "" }
-        s.benched = false
-        if why.is_empty() { why = g.draw(mut s.painter, mut s.world) }
+    if s.gpu.take() is .Some(g) {
+        let why = g.draw(mut s.painter, mut s.world)
         if why.is_empty() { s.gpu = .Some(g); s.drew(); return }
         // The CPU can always go on, and starts from nothing.
         std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")
@@ -126,18 +82,6 @@ fn Server.paint(mut s: Server) needs { Machine, std.Unsafe } {
 fn Server.drew(mut s: Server) {
     s.world.covered()
     let .Some(t) = s.tty.take() else { s.swap.drew(s.painter.plan.damage); return }
-    t.monitor.drew(s.painter.plan.damage)
+    s.tell_screens(mut t)
     s.tty = .Some(t)
-}
-
-/// Whether `key`, with Ctrl and Alt, asks for another terminal. The way out
-/// is no client's to take.
-fn Server.leaves(mut s: Server, key: u32) -> bool needs { Machine, std.Unsafe } {
-    let held = s.world.seat.keys.clone()
-    if !(held.contains(29) || held.contains(97)) || !(held.contains(56) || held.contains(100)) { return false }
-    let .Some(vt) = scoot.monitor.terminal(key) else { return false }
-    let .Some(t) = s.tty.take() else { return false }
-    t.switch_to(vt)
-    s.tty = .Some(t)
-    true
 }
