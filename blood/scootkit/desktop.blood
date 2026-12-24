@@ -1,0 +1,229 @@
+/// Desktop entry files: programs, icon themes and sessions are all described in
+/// this format. A file is read once; what is asked of it afterwards is places
+/// in its text, so a file with a hundred translations costs no string each.
+namespace scootkit.desktop
+
+/// A longer line, or more groups, and the whole file is left out: a file cut
+/// short could be a wrong entry.
+pub const MAX_LINE: u64 = 4096
+pub const MAX_GROUPS: u64 = 32
+/// Longer values are cut.
+pub const MAX_VALUE: u64 = 1024
+
+/// A piece of the file's text.
+@derive(Copy, Eq)
+pub struct Span { from: u64, to: u64 }
+
+@derive(Copy)
+priv struct Key { group: u64, hash: u64, name: Span, value: Span }
+
+pub struct File {
+    priv text: Vec<u8> = []
+    priv groups: Vec<Span> = []
+    priv keys: Vec<Key> = []
+    /// What was passed over, and why.
+    pub notes: Vec<str> = []
+}
+
+/// Why a file is left out, in the words of its note.
+pub struct Unfit { pub why: str }
+
+/// Text whose control characters are not wanted.
+pub fn has_control(text: [u8]) -> bool {
+    for i in 0..text.len() {
+        let c = text[i]
+        if c < 0x20 || c == 0x7f || c == 0xc2 && i + 1 < text.len() && text[i + 1] < 0xa0 { return true }
+    }
+    false
+}
+
+/// Without its control characters.
+pub fn clean(text: [u8]) -> str {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    scootkit.text.push_clean(mut out, text, text.len())
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || c == '\t' }
+
+/// `s` without the blanks around it.
+priv fn trimmed(text: [u8], s: Span, line: bool) -> Span {
+    let (from, to) = (s.from, s.to)
+    while from < to && (blank(text[from]) || line && text[from] == '\r') { from += 1 }
+    while to > from && (blank(text[to - 1]) || line && text[to - 1] == '\r') { to -= 1 }
+    Span { from, to }
+}
+
+@overflow(wrap)
+priv fn hashed(from: u64, bytes: [u8]) -> u64 {
+    let h = from
+    for b in bytes { h = (h ^ b.to_u64()) * 0x100000001b3 }
+    h
+}
+
+priv const SEED: u64 = 0xcbf29ce484222325
+
+pub fn read(bytes: [u8]) -> File fails { Unfit } {
+    let _ = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail Unfit { why: "NotUtf8" } }
+    let f = File {}
+    f.text.push_bytes(bytes)
+    let (at, number) = (0u64, 0u64)
+    let group: Option<u64> = .None
+    while at < bytes.len() {
+        let end = at
+        while end < bytes.len() && bytes[end] != '\n' { end += 1 }
+        let line = Span { from: at, to: if end < bytes.len() && end > at && bytes[end - 1] == '\r' { end - 1 } else { end } }
+        at = end + 1
+        number += 1
+        if line.to - line.from > MAX_LINE { fail Unfit { why: "LineTooLong(${number})" } }
+        line = trimmed(bytes, line, true)
+        if line.from == line.to || bytes[line.from] == '#' { continue }
+        if header(bytes, line) is .Some(name) {
+            if f.groups.len() >= MAX_GROUPS { fail Unfit { why: "TooManyGroups" } }
+            let known = f.group(bytes[name.from..name.to])
+            if known is .Some(_) { f.notes.push("[${f.words(name)}]: repeated group, keys merge into the first (line ${number})") } else { f.groups.push(name) }
+            group = .Some(known ?? f.groups.len() - 1)
+            continue
+        }
+        let .Some(g) = group else { f.notes.push("line ${number}: key outside any group, ignored"); continue }
+        f.key(g, line, number)
+    }
+    if f.groups.len() == 0 || !f.bytes(f.groups[0]).eq(b"Desktop Entry"[..]) { fail Unfit { why: "NoDesktopEntry" } }
+    f
+}
+
+/// The name in `[name]`. A line that only looks like one is read as a key.
+priv fn header(text: [u8], line: Span) -> Option<Span> {
+    if line.to - line.from < 2 || text[line.from] != '[' || text[line.to - 1] != ']' { return .None }
+    let name = trimmed(text, Span { from: line.from + 1, to: line.to - 1 }, false)
+    if name.from == name.to || has_control(text[name.from..name.to]) { .None } else { .Some(name) }
+}
+
+priv fn File.key(mut f: File, group: u64, line: Span, number: u64) {
+    let eq = line.from
+    while eq < line.to && f.text[eq] != '=' { eq += 1 }
+    let name = trimmed(f.text, Span { from: line.from, to: eq }, false)
+    if eq == line.to || name.from == name.to { return f.notes.push("line ${number}: no `=`, ignored") }
+    if !fit_name(f.bytes(name)) { return f.notes.push("line ${number}: bad key name `${f.words(name)}`, ignored") }
+    let hash = hashed(SEED, f.bytes(name))
+    if f.find(group, hash, f.bytes(name), []) is .Some(_) { return f.notes.push("[${f.words(f.groups[group])}]: duplicate key `${f.words(name)}`, the first wins (line ${number})") }
+    let value = trimmed(f.text, Span { from: eq + 1, to: line.to }, false)
+    if value.to - value.from > MAX_VALUE { value.to = scootkit.text.whole(f.text, value.from + MAX_VALUE, value.to) }
+    f.keys.push(Key { group, hash, name, value })
+}
+
+/// Letters, digits and `-`, then perhaps a locale in brackets.
+priv fn fit_name(name: [u8]) -> bool {
+    let n: u64 = 0
+    while n < name.len() && name[n] != '[' {
+        if !std.text.is_ascii_alnum(name[n]) && name[n] != '-' { return false }
+        n += 1
+    }
+    if n == 0 { return false }
+    if n == name.len() { return true }
+    if name.len() < n + 3 || name[name.len() - 1] != ']' { return false }
+    let locale = name[n + 1..name.len() - 1]
+    for c in locale { if c == '[' || c == ']' { return false } }
+    !has_control(locale)
+}
+
+/// The key called `name` and then `more`.
+priv fn File.find(f: File, group: u64, hash: u64, name: [u8], more: [u8]) -> Option<Span> {
+    for k in f.keys {
+        if k.hash != hash || k.group != group || k.name.to - k.name.from != name.len() + more.len() { continue }
+        let cut = k.name.from + name.len()
+        if f.text.view_range(k.name.from, cut).eq(name) && f.text.view_range(cut, k.name.to).eq(more) { return .Some(k.value) }
+    }
+    .None
+}
+
+pub fn File.bytes(f: File, s: Span) -> [u8] from { f } { f.text.view_range(s.from, s.to) }
+pub fn File.words(f: File, s: Span) -> str { std.text.from_utf8_lossy(f.bytes(s)) }
+
+/// Which group has this name; `Desktop Entry` is 0.
+pub fn File.group(f: File, name: [u8]) -> Option<u64> { f.groups.find_index({ g => f.bytes(g).eq(name) }) }
+
+/// A key's value as it stands in the file.
+pub fn File.get(f: File, group: u64, key: [u8]) -> Option<Span> { f.find(group, hashed(SEED, key), key, []) }
+
+/// The best translation of a key that `take` can use, or the key itself.
+pub fn File.local<T>(f: File, group: u64, key: [u8], l: Locale, take: |[u8]| -> Option<T>) -> Option<T> {
+    for form in l.forms {
+        let more = std.bytes.of_str(form)
+        if f.find(group, hashed(hashed(SEED, key), more), key, more) is .Some(s) { if take(f.bytes(s)) is .Some(t) { return .Some(move t) } }
+    }
+    let .Some(s) = f.get(group, key) else { return .None }
+    take(f.bytes(s))
+}
+
+/// Only `true` is true; what is neither word counts as unsaid.
+pub fn File.is(f: File, group: u64, key: [u8]) -> bool {
+    let .Some(s) = f.get(group, key) else { return false }
+    f.bytes(s).eq(b"true"[..])
+}
+
+/// How the reader's language is written behind a key, the closest first:
+/// `[de_DE@euro]`, `[de_DE]`, `[de@euro]`, `[de]`.
+pub struct Locale { pub forms: Vec<str> = [] }
+
+/// From what LC_ALL, LC_MESSAGES or LANG hold: `de_DE.UTF-8@euro`.
+pub fn Locale.of(raw: str) -> Locale {
+    let b = std.bytes.of_str(raw)
+    let at: u64 = 0
+    while at < b.len() && b[at] != '@' { at += 1 }
+    let modifier = if at + 1 < b.len() { std.text.from_utf8_lossy(b[at + 1..]) } else { "" }
+    let dot: u64 = 0
+    while dot < at && b[dot] != '.' { dot += 1 }
+    let bar: u64 = 0
+    while bar < dot && b[bar] != '_' { bar += 1 }
+    let split = bar > 0 && bar + 1 < dot
+    let lang = std.text.from_utf8_lossy(b[..if split { bar } else { dot }])
+    let l = Locale {}
+    if lang == "" || lang == "C" || lang == "POSIX" { return l }
+    if split {
+        let both = std.text.from_utf8_lossy(b[..dot])
+        if modifier != "" { l.forms.push("[${both}@${modifier}]") }
+        l.forms.push("[${both}]")
+    }
+    if modifier != "" { l.forms.push("[${lang}@${modifier}]") }
+    l.forms.push("[${lang}]")
+    l
+}
+
+/// The character an escape stands for.
+pub fn escaped(c: u8) -> Option<u8> { match c { 's' => .Some(' '), 'n' => .Some('\n'), 't' => .Some('\t'), 'r' => .Some('\r'), '\\' => .Some('\\'), _ => .None } }
+
+/// A value with its escapes undone, or nothing when one is not an escape.
+pub fn unescape(value: [u8]) -> Option<str> {
+    let out: Vec<u8> = Vec.with_capacity(value.len())
+    let i: u64 = 0
+    while i < value.len() {
+        if value[i] == '\\' {
+            i += 1
+            if i == value.len() { return .None }
+            let .Some(c) = escaped(value[i]) else { return .None }
+            out.push(c)
+        } else { out.push(value[i]) }
+        i += 1
+    }
+    .Some(std.text.from_utf8_lossy(out))
+}
+
+/// A list's items; `\;` is no end of one, and the last `;` starts none.
+pub fn list(value: [u8]) -> Option<Vec<str>> {
+    let items: Vec<str> = []
+    let item: Vec<u8> = []
+    for i in 0..value.len() {
+        let c = value[i]
+        if c == '\\' && i + 1 < value.len() && value[i + 1] == ';' { continue }
+        if c != ';' || i > 0 && value[i - 1] == '\\' { item.push(c); continue }
+        let .Some(words) = unescape(item) else { return .None }
+        items.push(words)
+        item.clear()
+    }
+    if item.len() > 0 {
+        let .Some(words) = unescape(item) else { return .None }
+        items.push(words)
+    }
+    .Some(items)
+}

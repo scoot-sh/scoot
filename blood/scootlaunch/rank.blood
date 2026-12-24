@@ -1,0 +1,195 @@
+/// Which entries a typed text finds, best first. A text matches where its
+/// characters appear in order; it scores more at the start of a field, at the
+/// start of a word and in a run, less for each character passed over. What is
+/// started often comes a little higher, never over a much better match.
+///
+/// pkg/fuzzy has a matcher too, but orders matches differently, and the order is
+/// what people and `--query` see.
+namespace scootlaunch.rank
+
+priv const EACH: i32 = 10
+priv const START: i32 = 15
+priv const WORD: i32 = 12
+priv const RUN: i32 = 8
+priv const GAP: i32 = 2
+/// No match ends here. Far below any score.
+priv const NEVER: i32 = -1_000_000_000
+
+/// A searched field: where its characters are, and the characters it has as
+/// bits, so that most fields are ruled out by one look.
+@derive(Copy)
+priv struct Field { from: u64, to: u64, bits: u64, weight: i32 }
+
+/// An entry, or one of its actions.
+@derive(Copy)
+pub struct Row { pub entry: u64, pub action: Option<u64>, fields: [Field; 4], loved: u64 }
+
+pub struct Table {
+    pub rows: Vec<Row> = []
+    /// All fields' characters, folded.
+    priv chars: Vec<u32> = []
+}
+
+/// Puts `text` with its letters made alike. Three letters have more to them
+/// than a lower case.
+pub fn fold(text: str, mut out: Vec<u32>) {
+    let b = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < b.len() {
+        let c = scootkit.text.next_char(b, mut at)
+        if c < 0x80 { out.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c }); continue }
+        match c {
+            0xdf | 0x1e9e => { out.push('s'); out.push('s') }
+            0x17f | 0x1e9b => out.push('s')
+            0x212a => out.push('k')
+            0x130 => { out.push('i'); out.push(0x307) }
+            _ => out.push(if std.text.Char.check(c) is .Some(k) { std.text.lower_char(k) } else { c })
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn bits(chars: [u32]) -> u64 {
+    let all: u64 = 0
+    for c in chars { all |= 1u64 << (c * 0x9E3779B1 >> 26).to_u64() }
+    all
+}
+
+priv fn Table.field(mut t: Table, text: str, weight: i32) -> Field {
+    let from = t.chars.len()
+    fold(text, mut t.chars)
+    let to = t.chars.len()
+    Field { from, to, bits: bits(t.chars.view_of()[from..to]), weight }
+}
+
+/// The program's own name, without its directory or the terminal before it.
+priv fn program(e: scootlaunch.entry.Entry) -> str {
+    if e.exec.len() == 0 { return "" }
+    let path = if e.terminal && e.exec.len() > 1 { e.exec[1] } else { e.exec[0] }
+    let b = std.bytes.of_str(path)
+    let from = b.len()
+    while from > 0 && b[from - 1] != '/' { from -= 1 }
+    std.text.from_utf8_lossy(b[from..])
+}
+
+pub fn Table.of(entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history.History, now: u64) -> Table {
+    let t = Table {}
+    for i in 0..entries.len() {
+        let loved = past.weight(entries[i].id, now)
+        let name = t.field(entries[i].name, 10)
+        let words = ""
+        for k in 0..entries[i].keywords.len() {
+            if k > 0 { words.push(" ") }
+            words.push(entries[i].keywords[k])
+        }
+        let rest = [t.field(entries[i].generic, 6), t.field(words, 5), t.field(program(entries[i]), 4)]
+        t.rows.push(Row { entry: i, action: .None, fields: [name, rest[0], rest[1], rest[2]], loved })
+        for k in 0..entries[i].actions.len() {
+            let both = t.field("${entries[i].name}: ${entries[i].actions[k].name}", 10)
+            t.rows.push(Row { entry: i, action: .Some(k), fields: [both, rest[0], rest[1], rest[2]], loved })
+        }
+    }
+    t
+}
+
+@derive(Copy)
+priv struct Scored { row: u64, score: i32 }
+
+/// Holds what one search needs, so that the next needs nothing new.
+pub struct Finder {
+    priv query: Vec<u32> = []
+    priv scored: Vec<Scored> = []
+    priv before: Vec<i32> = []
+    priv here: Vec<i32> = []
+    /// Places in the table's rows, best first.
+    pub found: Vec<u64> = []
+}
+
+priv fn parts(c: u32) -> bool { c == ' ' || c == 9 || c == '-' || c == '_' || c == '/' || c == '.' || c == '(' || c == ':' || c == '+' || c == '\'' }
+
+/// What the start of a field scores when it is just the query.
+pub fn perfect(chars: u64) -> i32 { if chars == 0 { 0 } else { START + (chars.to_i32()) * (EACH + RUN) - RUN } }
+
+pub fn Finder.find(mut f: Finder, query: str, t: Table) {
+    f.query.clear()
+    fold(query, mut f.query)
+    f.scored.clear()
+    f.found.clear()
+    if f.query.len() == 0 { return f.all(t) }
+    let wanted = bits(f.query)
+    let cap = perfect(f.query.len()) / 4
+    for i in 0..t.rows.len() {
+        let row = t.rows[i]
+        let best: i32 = -1
+        for field in row.fields {
+            if wanted & (field.bits ^ u64.MAX) != 0 { continue }
+            let score = f.score(t.chars.view_of()[field.from..field.to])
+            if score >= 0 { best = std.num.max(best, score * field.weight / 10) }
+        }
+        // Loved or not, what does not match is not found.
+        if best >= 0 { f.scored.push(Scored { row: i, score: best + std.num.min(row.loved / 32, cap.to_u64()).to_i32() }) }
+    }
+    f.scored.sort_unstable_by { a, b => b.score.cmp(a.score).then(a.row.cmp(b.row)) }
+    for s in f.scored { f.found.push(s.row) }
+}
+
+/// With nothing typed: the entries, the most loved first, then by name.
+priv fn Finder.all(mut f: Finder, t: Table) {
+    for i in 0..t.rows.len() { if t.rows[i].action is .None { f.found.push(i) } }
+    f.found.sort_unstable_by { a, b =>
+        let (x, y) = (t.rows[a], t.rows[b])
+        let names = std.slice.cmp(t.chars.view_of()[x.fields[0].from..x.fields[0].to], t.chars.view_of()[y.fields[0].from..y.fields[0].to])
+        // Entries are in the order of their ids.
+        y.loved.cmp(x.loved).then(names).then(a.cmp(b))
+    }
+}
+
+/// How well the query matches a field, or -1 when it does not. For each
+/// character of the query, `here[i]` is the best that ends with it at `i`.
+priv fn Finder.score(mut f: Finder, field: [u32]) -> i32 {
+    let (n, m) = (field.len(), f.query.len())
+    if m > n { return -1 }
+    let same: u64 = 0
+    while same < m && field[same] == f.query[same] { same += 1 }
+    if same == m { return perfect(m) }
+    f.before.clear()
+    f.here.clear()
+    for _ in 0..n { f.before.push(NEVER); f.here.push(NEVER) }
+    let best = NEVER
+    for k in 0..m {
+        best = NEVER
+        // The best end so far of what comes before, as if it were at 0.
+        let reach = NEVER
+        for i in 0..n {
+            let far = i.to_i32() * GAP
+            if k > 0 && i > 0 && f.before[i - 1] != NEVER { reach = std.num.max(reach, f.before[i - 1] + far - GAP) }
+            f.here[i] = NEVER
+            if field[i] != f.query[k] { continue }
+            let word = if i > 0 && parts(field[i - 1]) { WORD } else { 0 }
+            let score = if k == 0 { EACH - far + (if i == 0 { START } else { word }) }
+                // A run keeps what it began with; a word in it counts no more.
+                else if i > 0 && f.before[i - 1] != NEVER { f.before[i - 1] + EACH + RUN }
+                else if reach != NEVER { reach - (far - GAP) + EACH + word }
+                else { continue }
+            f.here[i] = score
+            best = std.num.max(best, score)
+        }
+        if best == NEVER { return -1 }
+        std.mem.swap(mut f.before, mut f.here)
+    }
+    std.num.max(best, 0)
+}
+
+pub fn Finder.new() -> Finder { Finder {} }
+
+/// Each entry once, where its best row is.
+pub fn Finder.entries(f: Finder, t: Table) -> Vec<u64> {
+    let seen: Vec<bool> = []
+    for _ in t.rows { seen.push(false) }
+    let out: Vec<u64> = []
+    for r in f.found {
+        let e = t.rows[r].entry
+        if !seen[e] { seen[e] = true; out.push(e) }
+    }
+    out
+}

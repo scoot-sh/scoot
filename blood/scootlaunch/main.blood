@@ -1,0 +1,105 @@
+namespace scootlaunch
+
+const VERSION: str = "0.9.0"
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    // Or a reader that has gone would end us with a signal.
+    std.sys.Process.ignore_sigpipe()
+    let words: Vec<str> = []
+    for a in std.os.args_bytes() {
+        let word = std.text.from_utf8_slice(a.view_of()) catch { std.Malformed { .. } => { warn("an argument is not UTF-8"); return 2 } }
+        words.push(word)
+    }
+    let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
+    provide { scootkit.sys.Sys } {
+        match move ask {
+            .Help => say(std.bytes.of_str(help.HELP))
+            .Version => say(std.bytes.of_str("scootlaunch ${VERSION}\n"))
+            .Do(a) => match a.command() {
+                .Some(.List) => list(a, .None)
+                .Some(.Query) => list(a, a.value(.Query))
+                .Some(.Check) => check(a.value(.Config))
+                .Some(.RunId) => start(a)
+                _ => { warn("only --list, --query, --check and --run-id are in this program yet: use the Rust scootlaunch"); 1 }
+            }
+        }
+    }
+}
+
+priv fn warn(why: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("scootlaunch: ${why}\n")) ?? () }
+
+/// Writes all at once. A reader that has gone is no fault of ours.
+priv fn say(text: [u8]) -> u8 needs { std.os.Libc } {
+    let at: u64 = 0
+    while at < text.len() {
+        let n: i64 = std.os.Libc.write(1, text[at..]) catch { std.os.Errno { code } => {
+            if code == std.os.EINTR { continue }
+            if code == std.os.EPIPE { return 0 }
+            std.os.write_stderr(std.bytes.of_str("scootlaunch: cannot write output: ${files.told(code)}\n"))
+            return 1
+        } }
+        at += n.to_u64()
+    }
+    0
+}
+
+priv fn past(p: files.Places) -> history.History needs { std.sys.Fs } {
+    if p.state == "" { return history.History.new() }
+    let path = files.join(p.state, "scootlaunch/history")
+    let bytes = std.sys.Fs.read_regular_bounded(path, history.MAX_READ) catch { std.sys.IoError { .. } => return history.History.new() }
+    history.read(bytes.view_of())
+}
+
+/// The entries, or those a text finds, best first.
+priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+    let places = files.Places.of(a.has(.Lenient))
+    let ix = files.index(places)
+    for n in ix.notes { warn(n) }
+    let order: Vec<u64> = []
+    if query is .Some(q) {
+        let table = rank.Table.of(ix.entries, past(places), std.sys.Clock.wall().ns.to_u64() / 1_000_000_000)
+        let f = rank.Finder.new()
+        f.find(q, table)
+        order = f.entries(table)
+    } else { for i in 0..ix.entries.len() { order.push(i) } }
+    let out: Vec<u8> = []
+    let json = a.has(.Json)
+    if json { out.push_str("[") }
+    for i in order {
+        if ix.entries[i].hidden is .Some(_) && !a.has(.All) { continue }
+        if !json { ix.entries[i].line(mut out); continue }
+        if out.len() > 1 { out.push_str(",") }
+        ix.entries[i].json(mut out)
+    }
+    if json { out.push_str("]\n") }
+    say(out)
+}
+
+/// Reads the config and says what is wrong with it.
+priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
+    let path = said ?? files.join(if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(d) { d } else if std.sys.Env.var("HOME") is .Some(h) { files.join(h, ".config") } else { ".config" }, "scoot/launch.toml")
+    let bytes: Vec<u8> = []
+    try {
+        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        while bytes.len() <= config.MAX && bytes.read_from_fd(fd, 4096)? > 0 {}
+    } catch { std.os.Errno { code } => {
+        if code == std.os.ENOENT { return say(std.bytes.of_str("${path}: no config, built-in defaults apply\n")) }
+        warn("cannot read ${path}: ${files.told(code)}")
+        return 1
+    } }
+    let _ = config.read(bytes) catch { config.Refused { why } => { warn(why); return 1 } }
+    say(std.bytes.of_str("${path}: valid\n"))
+}
+
+/// Chooses what `--run-id` names. Starting it is not here yet.
+priv fn start(a: args.Args) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+    let ix = files.index(files.Places.of(a.has(.Lenient)))
+    for n in ix.notes { warn(n) }
+    let no = try {
+        let _ = choose.choose(ix.entries, a.value(.RunId) ?? "", a.value(.Action))?
+        choose.No { code: "launch-failed", why: "starting programs is not in the Blood scootlaunch yet" }
+    } catch { choose.No { code, why } => choose.No { code, why } }
+    let _ = say(std.bytes.of_str(no.json()))
+    1
+}

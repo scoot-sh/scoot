@@ -1,0 +1,169 @@
+/// Finds the desktop files and makes the entries of them. Nothing is kept
+/// between runs: reading them all takes less than it would to check a cache.
+namespace scootlaunch.files
+
+pub const MAX_ENTRIES: u64 = 4096
+pub const MAX_FILE: u64 = 64 * 1024
+pub const MAX_DEPTH: u64 = 8
+
+/// Where to look, from the environment.
+pub struct Places {
+    /// Data folders, the one that wins first.
+    pub data: Vec<str> = []
+    /// PATH, in its order.
+    pub programs: Vec<str> = []
+    pub taste: scootlaunch.entry.Taste = scootlaunch.entry.Taste {}
+    /// Where the history is kept; empty is nowhere.
+    pub state: str = ""
+}
+
+priv fn split(list: str, sep: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in std.text.split(list, sep) { if p != "" { out.push(p.clone()) } }
+    out
+}
+
+/// `name`'s folder if it is a whole path, else `other` in the home folder.
+priv fn home(name: str, other: str) -> str needs { std.sys.Env } {
+    let said = std.sys.Env.var(name) ?? ""
+    if said.starts_with("/") { return said }
+    if std.sys.Env.var("HOME") is .Some(h) { join(h, other) } else { "" }
+}
+
+pub fn join(folder: str, name: str) -> str { if folder == "" || folder.ends_with("/") { "${folder}${name}" } else { "${folder}/${name}" } }
+
+pub fn Places.of(lenient: bool) -> Places needs { std.sys.Env } {
+    let p = Places {}
+    let own = home("XDG_DATA_HOME", ".local/share")
+    if own != "" { p.data.push(own) }
+    let shared = split(std.sys.Env.var("XDG_DATA_DIRS") ?? "", ":")
+    shared.retain { d => d.starts_with("/") }
+    if shared.len() == 0 { shared = ["/usr/local/share/", "/usr/share/"] }
+    for d in shared { p.data.push(d.clone()) }
+    if std.sys.Env.var("PATH") is .Some(all) { for d in std.text.split(all, ":") { p.programs.push(d.clone()) } }
+    p.state = home("XDG_STATE_HOME", ".local/state")
+    p.taste.desktops = split(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "", ":")
+    p.taste.lenient = lenient
+    for v in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        let raw = std.sys.Env.var(v) ?? ""
+        if raw != "" { p.taste.locale = scootkit.desktop.Locale.of(raw); break }
+    }
+    p
+}
+
+/// A path without what does not matter to where it leads.
+priv fn same(path: str) -> str {
+    let out = ""
+    for part in std.text.split(path, "/") { if part != "" && part != "." { out.push("/"); out.push(part) } }
+    out
+}
+
+pub struct Index {
+    /// In the order of their ids.
+    pub entries: Vec<scootlaunch.entry.Entry> = []
+    pub notes: Vec<str> = []
+}
+
+priv struct Folder { path: str, id: str, depth: u64 }
+priv struct Named { id: str, path: str }
+
+pub fn index(p: Places) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
+    let ix = Index {}
+    let found: Vec<Named> = []
+    let done: Vec<str> = []
+    for d in p.data {
+        let top = join(d, "applications")
+        let plain = same(top)
+        if done.contains(plain) { continue }
+        done.push(plain)
+        ix.walk(top, mut found)
+    }
+    let ids: Map<str, bool> = Map.new()
+    let bytes = Vec.zeroed_u8(MAX_FILE + 1)
+    for f in found {
+        if ix.entries.len() >= MAX_ENTRIES { ix.notes.push("${f.path}: past ${MAX_ENTRIES} entries, further files skipped"); break }
+        if ids.contains(f.id) { ix.notes.push("${f.path}: id `${f.id}` already indexed, the first wins"); continue }
+        ids.insert(f.id.clone(), true)
+        let n = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
+        let file = scootkit.desktop.read(bytes.view_range(0, n)) catch { scootkit.desktop.Unfit { why } => { ix.notes.push("${f.path}: ${why}, skipped"); continue } }
+        let made = scootlaunch.entry.make(file, f.id, f.path, p.taste, mut ix.notes, { try_exec => runs(try_exec, p.programs) })
+        if made is .Some(e) { ix.entries.push(move e) }
+    }
+    ix.entries.sort_by { a, b => std.text.cmp(a.id, b.id) }
+    ix
+}
+
+/// Every desktop file below `top`. Links are followed, for some systems have
+/// nothing else, and a folder is entered once however many lead to it.
+priv fn Index.walk(mut ix: Index, top: str, mut found: Vec<Named>) needs { std.os.Libc } {
+    let been: Vec<(u64, u64)> = []
+    let root = stat(top) catch { std.os.Errno { .. } => return }
+    if root.kind != .Dir { return }
+    been.push((root.dev, root.inode))
+    let todo: Vec<Folder> = [Folder { path: top.clone(), id: "", depth: 0 }]
+    while todo.try_pop() is .Some(at) {
+        let inside = std.os.list_dir(at.path) catch { std.os.Errno { code } => { ix.notes.push("${at.path}: cannot list directory: ${told(code)}"); continue } }
+        inside.sort_by { a, b => std.text.cmp(a.name, b.name) }
+        for i in inside {
+            let path = join(at.path, i.name)
+            let kind = i.kind
+            if kind != .File {
+                let to = stat(path) catch { std.os.Errno { .. } => { ix.notes.push("${path}: dangling symlink, skipped"); continue } }
+                kind = to.kind
+                if kind == .Dir {
+                    if at.depth >= MAX_DEPTH { ix.notes.push("${path}: deeper than ${MAX_DEPTH}, skipped"); continue }
+                    if been.contains((to.dev, to.inode)) { ix.notes.push("${path}: symlink loop (already visited), skipped"); continue }
+                    been.push((to.dev, to.inode))
+                    todo.push(Folder { path, id: "${at.id}${i.name}-", depth: at.depth + 1 })
+                    continue
+                }
+            }
+            if kind != .File { ix.notes.push("${path}: not a file or directory, skipped"); continue }
+            if i.name.len > 8 && i.name.ends_with(".desktop") { found.push(Named { id: "${at.id}${i.name}", path }) }
+        }
+    }
+}
+
+priv fn stat(path: str) -> std.sys.Stat needs { std.os.Libc } fails { std.os.Errno } { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?) }
+
+pub fn told(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
+
+pub struct Unread { pub why: str }
+
+/// Reads a whole file into `bytes`; how long it is. One that is a pipe by now
+/// must not hold us up.
+priv fn load(path: str, mut bytes: Vec<u8>) -> u64 needs { std.os.Libc } fails { Unread } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { code } => fail Unread { why: "cannot open: ${told(code)}" } }
+    let (n, why) = (0u64, "")
+    try {
+        if std.sys.stat_meta(fd.fstat()?).kind != .File { why = "not a regular file" }
+        while why == "" {
+            let got = fd.read(mut bytes.slice_mut(n, bytes.len()))?
+            n += got
+            if n == bytes.len() { why = "larger than ${MAX_FILE / 1024} KiB" }
+            if got == 0 { break }
+        }
+    } catch { std.os.Errno { .. } => { why = "cannot read" } }
+    std.os.close_quiet(move fd)
+    if why != "" { fail Unread { why } }
+    n
+}
+
+/// Whether the program a `TryExec` names can be run.
+priv fn runs(try_exec: [u8], programs: Vec<str>) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let end: u64 = 0
+    while end < try_exec.len() && try_exec[end] != ' ' && try_exec[end] != '\t' { end += 1 }
+    if end == 0 { return true }
+    let name = std.text.from_utf8_lossy(try_exec[..end])
+    if name.contains("/") { return runnable(name) }
+    for d in programs { if runnable(join(d, name)) { return true } }
+    false
+}
+
+priv fn runnable(path: str) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let s = stat(path) catch { std.os.Errno { .. } => return false }
+    if s.kind != .File { return false }
+    let c = std.bytes.of_str(path)
+    c.push_byte(0)
+    try { let _ = scootkit.sys.Sys.access(c, 1)?; true } catch { std.os.Errno { .. } => false }
+}

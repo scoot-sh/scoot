@@ -1,0 +1,168 @@
+/// From an `Exec` line to the words of a command. First the file's own escapes
+/// are undone, then the line is cut at its spaces, then the `%` codes are
+/// filled in, once: what they bring is never cut or read again.
+namespace scootlaunch.exec
+
+/// What stands before a program that wants a terminal.
+pub const TERMINAL: str = "foot"
+
+/// Such a line must not be run; the words are for a note.
+pub struct Bad { pub why: str }
+
+/// What the codes stand for.
+pub struct Facts { pub icon: str, pub name: str, pub path: str }
+
+@derive(Copy, Eq)
+priv enum Kind {
+    Bare
+    /// In double quotes: there `%%` is the only code.
+    Quoted
+    /// In single quotes, which only a lenient reading knows: no codes at all.
+    Plain
+}
+
+/// A run of text in a word. Words are runs up to and with one that is `last`.
+priv struct Piece { kind: Kind, text: Vec<u8>, last: bool = false }
+
+priv fn unescaped(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(raw.len())
+    let i: u64 = 0
+    while i < raw.len() {
+        if raw[i] == '\\' && i + 1 < raw.len() {
+            i += 1
+            // What is no escape here may be a quoting one: kept for the cut.
+            if scootkit.desktop.escaped(raw[i]) is .Some(c) { out.push(c) } else { out.push('\\'); out.push(raw[i]) }
+        } else { out.push(raw[i]) }
+        i += 1
+    }
+    out
+}
+
+/// The character that starts at `i`, for a note.
+priv fn shown(text: [u8], i: u64) -> str {
+    let end = i
+    let _ = scootkit.text.next_char(text, mut end)
+    std.text.from_utf8_lossy(text[i..end])
+}
+
+priv fn reserved(c: u8) -> bool { for r in b"'\\><~|&;$*?#()`" { if r == c { return true } }; false }
+
+priv fn cut(line: [u8], lenient: bool) -> Vec<Piece> fails { Bad } {
+    let pieces: Vec<Piece> = []
+    let i: u64 = 0
+    // Whether the last piece may still take bare text.
+    let open = false
+    while i < line.len() {
+        let c = line[i]
+        if c == ' ' || c == '\t' {
+            if pieces.len() > 0 { pieces[pieces.len() - 1].last = true }
+            open = false
+            i += 1
+            continue
+        }
+        if c == '"' {
+            let text = quoted(line, mut i, lenient)?
+            pieces.push(Piece { kind: .Quoted, text: move text })
+            open = false
+            continue
+        }
+        if !lenient && reserved(c) { fail Bad { why: "unquoted reserved character `${shown(line, i)}` in Exec (try --lenient)" } }
+        if c == '\'' {
+            let end = i + 1
+            while end < line.len() && line[end] != '\'' { end += 1 }
+            if end >= line.len() { fail Bad { why: "unclosed quote in Exec" } }
+            let text: Vec<u8> = []
+            text.push_bytes(line[i + 1..end])
+            pieces.push(Piece { kind: .Plain, text: move text })
+            open = false
+            i = end + 1
+            continue
+        }
+        if !open { pieces.push(Piece { kind: .Bare, text: [] }) }
+        open = true
+        // Before anything a backslash means just that.
+        if c == '\\' && i + 1 < line.len() { i += 1 }
+        let n = pieces.len() - 1
+        pieces[n].text.push(line[i])
+        i += 1
+        while i < line.len() && line[i] & 0xc0 == 0x80 { pieces[n].text.push(line[i]); i += 1 }
+    }
+    if pieces.len() > 0 { pieces[pieces.len() - 1].last = true }
+    pieces
+}
+
+/// What is between the double quote at `i` and the next.
+priv fn quoted(line: [u8], mut i: u64, lenient: bool) -> Vec<u8> fails { Bad } {
+    let text: Vec<u8> = []
+    i += 1
+    while i < line.len() {
+        let c = line[i]
+        i += 1
+        if c == '"' { return text }
+        if c == '\\' && i < line.len() {
+            let next = line[i]
+            if next == '"' || next == '$' || next == '\\' || next == '`' { text.push(next); i += 1; continue }
+            if !lenient { fail Bad { why: "bad escape `\\${shown(line, i)}` in quotes in Exec" } }
+            // Taken whole, so that it cannot escape again.
+            text.push(c)
+            text.push(next)
+            i += 1
+            continue
+        }
+        text.push(c)
+    }
+    fail Bad { why: "unclosed quote in Exec" }
+}
+
+/// Fills in one run; whether it says anything, even if that is empty.
+priv fn fill(p: Piece, facts: Facts, mut out: Vec<u8>) -> bool fails { Bad } {
+    if p.kind == .Plain { out.push_bytes(p.text); return true }
+    let says = p.kind == .Quoted
+    let i: u64 = 0
+    while i < p.text.len() {
+        let c = p.text[i]
+        i += 1
+        if c != '%' { out.push(c); says = true; continue }
+        if i == p.text.len() { fail Bad { why: "trailing `%` in Exec" } }
+        let code = p.text[i]
+        if code == '%' { out.push('%'); says = true; i += 1; continue }
+        if p.kind == .Quoted { fail Bad { why: "field code `%${shown(p.text, i)}` inside quotes in Exec" } }
+        match code {
+            // A program is started, no file opened with it.
+            'f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm' => {}
+            'i' => { out.push_bytes(std.bytes.of_str(facts.icon)); says = true }
+            'c' => { out.push_bytes(std.bytes.of_str(facts.name)); says = true }
+            'k' => { out.push_bytes(std.bytes.of_str(facts.path)); says = true }
+            _ => fail Bad { why: "unknown field code `%${shown(p.text, i)}` in Exec" }
+        }
+        i += 1
+    }
+    says
+}
+
+/// The command an `Exec` line stands for. `lenient` takes the quoting GLib
+/// takes, which many files need; the codes are as strict either way.
+pub fn words(raw: [u8], facts: Facts, terminal: bool, lenient: bool) -> Vec<str> fails { Bad } {
+    let pieces = cut(unescaped(raw), lenient)?
+    let argv: Vec<str> = []
+    if terminal { argv.push(TERMINAL.clone()) }
+    let program = argv.len()
+    let word: Vec<u8> = []
+    let (says, first) = (false, true)
+    for p in pieces {
+        if first && p.last && p.kind == .Bare && p.text.view_of().eq(b"%i"[..]) {
+            if facts.icon != "" { argv.push("--icon"); argv.push(facts.icon.clone()) }
+            continue
+        }
+        says = fill(p, facts, mut word)? || says
+        first = p.last
+        if !p.last { continue }
+        if says { argv.push(std.text.from_utf8_lossy(word)) }
+        word.clear()
+        says = false
+    }
+    if argv.len() == program { fail Bad { why: "Exec has no arguments" } }
+    // Looked at last: a code that vanished may have made it the first.
+    if argv[program].contains("=") { fail Bad { why: "executable contains `=` in Exec" } }
+    argv
+}
