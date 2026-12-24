@@ -1,11 +1,12 @@
-/// scoot, the Wayland compositor: headless so far, drawn by the CPU.
+/// scoot, the Wayland compositor.
 namespace scoot
 
 const USAGE: str = """
-    usage: scoot --headless [--width N] [--height N] [--socket PATH]
+    usage: scoot --headless|--nested [--width N] [--height N] [--socket PATH]
            [--renderer cpu|gpu|auto] [-- COMMAND...]
 
-    Runs a Wayland compositor without a screen. Clients find it at
+    Runs a Wayland compositor without a screen, or as a window in the one that
+    $$WAYLAND_DISPLAY names. Clients find it at
     $$XDG_RUNTIME_DIR/wayland-N, the first N that is free; `scoot msg` talks to it at
     PATH ($$SCOOT_SOCKET, or $$XDG_RUNTIME_DIR/scoot.sock).
 
@@ -17,13 +18,17 @@ const USAGE: str = """
 
     """
 
-struct Options { width: u64 = 1600, height: u64 = 1000, socket: str = "", renderer: Option<renderer.Request> = .None, command: Vec<str> = [] }
+struct Options { what: renderer.Use = .Headless, width: u64 = 1600, height: u64 = 1000, socket: str = "", renderer: Option<renderer.Request> = .None, command: Vec<str> = [] }
 
 struct Wrong { why: str }
 
 fn options(args: [str]) -> Options fails { Wrong } {
     let o = Options {}
-    if args.len() == 0 || args[0] != "--headless" { fail Wrong { why: "only --headless is here so far" } }
+    match if args.len() == 0 { "" } else { args[0].clone() } {
+        "--headless" => {}
+        "--nested" => { o.what = .Nested }
+        _ => fail Wrong { why: "say --headless or --nested first" }
+    }
     let i: u64 = 1
     while i < args.len() {
         if args[i] == "--" {
@@ -126,11 +131,27 @@ fn gpu(o: Options, what: renderer.Use, driver: str) -> Option<glass.Gpu> needs {
     .Some(g)
 }
 
+/// A window in the compositor this was started in.
+fn window(o: Options, dir: str) -> nested.Nested needs { scootkit.sys.Sys, std.os.Libc, std.sys.Env } fails { server.Refused } {
+    let name = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
+    let path = if name.starts_with("/") { name.clone() } else { "${dir}/${name}" }
+    let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => fail server.Refused { why: "no Wayland compositor at ${path} for --nested" } }
+    try {
+        let n = nested.start(fd, o.width.to_i64(), o.height.to_i64())?
+        n.meet()?
+        n
+    } catch {
+        scootkit.wire.Lost { why } => fail server.Refused { why }
+        nested.NoWindow { why } => fail server.Refused { why }
+    }
+}
+
 fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scoot_gl.Loader, scoot_gl.Driver, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
-    let gpu = gpu(o, .Headless, "")?
+    let gpu = gpu(o, o.what, "")?
+    let host: Option<nested.Nested> = if o.what == .Nested { .Some(window(o, dir)?) } else { .None }
     let stop = sys.stop_signals()?
     let front = display(dir)?
     let desk = try { desk.Desk.open(socket)? } catch {
@@ -142,6 +163,7 @@ fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scoot_gl.Loader, scoot_g
     let told: Vec<str> = ["WAYLAND_DISPLAY=${front.name}", "SCOOT_SOCKET=${socket}"]
     let s = server.Server.open(front.listener, move desk, move told, o.width.to_i64(), o.height.to_i64())?
     s.gpu = gpu
+    s.nested = move host
     std.sys.Stdio.eprintln("scoot: WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
     if o.command.len() > 0 {
         let why = s.start(o.command)
@@ -150,7 +172,9 @@ fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scoot_gl.Loader, scoot_g
     let waits = sys.Waits.new()
     while !s.quit { if s.turn(mut waits, stop) { break } }
     std.os.unlink_quiet(front.path)
+    let lost = s.lost.clone()
     s.close()
     std.os.unlink_quiet("${front.path}.lock")
     sys.close(front.lock)
+    if !lost.is_empty() { fail server.Refused { why: "the window is gone: ${lost}" } }
 }

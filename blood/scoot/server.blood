@@ -35,6 +35,12 @@ pub struct Server {
     /// What they are told of us.
     priv told: Vec<str> = []
     pub quit: bool = false
+    /// The window it is drawn in, when there is one.
+    pub nested: Option<scoot.nested.Nested> = .None
+    /// The screen's buffers.
+    priv swap: scoot.swap.Swap = scoot.swap.Swap.new(0, scoot.world.Rect {})
+    /// Why there is no screen any more.
+    pub lost: str = ""
 }
 
 pub struct Refused { pub why: str }
@@ -73,8 +79,9 @@ pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> boo
     let known = s.lines.len()
     for i in 0..known { let _ = waits.add(s.lines[i].fd, if s.lines[i].stuck { 5 } else { 1 }) }
     s.desk.wait(mut waits)
+    let screen = waits.add(if s.nested is .Some(n) { n.wire.socket } else { -1 }, 1)
     let until: u64 = std.u64.MAX
-    if s.world.changed || s.world.ticking { until = s.pace.due() }
+    if s.wants() { until = s.pace.due() }
     if s.deaf_until > now { until = std.num.min(until, s.deaf_until) }
     until = std.num.min(until, s.desk.due(now, s.last_commit_ns))
     // Commands that end are let go of now and then.
@@ -82,38 +89,110 @@ pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> boo
     let timeout: i32 = if until == std.u64.MAX { -1 } else if until <= now { 0 } else { ((std.num.min(until - now, 60_000_000_000) + 999_999) / 1_000_000).to_i32() }
     waits.wait(timeout)
     if waits.ready(0) != 0 { s.accept() }
+    if waits.ready(screen) != 0 { s.watch() }
     for i in 0..known { if waits.ready(i + 2) & 0x19 != 0 { s.hear(i) } }
     // Requests after what clients said, so an answer is of the newest state.
     s.world.settle()
     s.serve(waits)
     s.tick()
+    s.say()
     if s.children.len() > 0 { reap(mut s.children) }
     waits.ready(1) != 0
 }
 
 /// Draws when a frame is due.
-priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
+priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     let now = std.perf.now_ns()
     if s.world.commits != s.commits {
         s.commits = s.world.commits
         s.last_commit_ns = now
     }
-    if !(s.world.changed || s.world.ticking) || !s.pace.turn(now) { return }
+    if !s.wants() || !s.pace.turn(now) { return }
+    if s.nested is .Some(_) { s.fit() }
     s.world.settle()
     if s.world.changed { s.paint() }
-    if s.pace.sent(now, false) { s.world.presented(millis(now)) }
+    let waits = s.nested is .Some(_) && s.swap.owed
+    if waits { s.show() }
+    if s.pace.sent(now, waits) { s.world.presented(millis(now)) }
+}
+
+/// Whether a frame has a reason and somewhere to go.
+priv fn Server.wants(s: Server) -> bool {
+    let news = s.world.changed || s.world.ticking
+    if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
+    news
+}
+
+/// Hears the host.
+priv fn Server.watch(mut s: Server) needs { scoot.keys.Xkb, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(n) = s.nested.take() else { return }
+    try {
+        n.wire.fill()?
+        while n.next()? is .Some(i) { s.feel(i) }
+    } catch { scootkit.wire.Lost { why } => s.lose(why) }
+    s.nested = .Some(n)
+}
+
+priv fn Server.say(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some(n) = s.nested.take() else { return }
+    try { n.wire.flush()? } catch { scootkit.wire.Lost { why } => s.lose(why) }
+    s.nested = .Some(n)
+}
+
+priv fn Server.lose(mut s: Server, why: str) {
+    if s.lost.is_empty() { s.lost = why.clone() }
+    s.quit = true
+}
+
+/// Takes the size the host wants by now.
+priv fn Server.fit(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
+    let .Some(n) = s.nested.take() else { return }
+    if n.window.turn() is .Some((width, height)) {
+        let first = !n.window.up
+        try {
+            n.build(width, height)?
+            s.resize(width, height)
+        } catch {
+            scootkit.wire.Lost { why } => s.lose(why)
+            std.os.Errno { code } => {
+                let why = "no buffers of ${width} by ${height}: ${std.os.Errno.message(std.os.Errno { code })}"
+                if first { s.lose(why) } else { std.sys.Stdio.eprintln("scoot: ${why}; the window keeps its size") }
+            }
+        }
+    }
+    s.nested = .Some(n)
+}
+
+priv fn Server.resize(mut s: Server, width: i64, height: i64) needs { scoot_gl.Driver, std.sys.Stdio } {
+    s.world.set_size(width, height)
+    s.painter.resize(width, height)
+    s.world.changed = true
+    s.swap = scoot.swap.Swap.new(scoot.nested.BUFFERS, scoot.world.Rect.sized(0, 0, width, height))
+    let .Some(g) = s.gpu.take() else { return }
+    let why = try { g.resize(width, height)?; "" } catch { scoot_gl.NoGpu { why } => why }
+    if why.is_empty() { s.gpu = .Some(g); return }
+    std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")
+    g.close()
+}
+
+/// Gives the host the frame, if it has given back a buffer.
+priv fn Server.show(mut s: Server) needs { scootkit.sys.Sys } {
+    let .Some(n) = s.nested.take() else { return }
+    if s.swap.take() is .Some((i, stale)) { n.show(s.painter.frame, i, stale) }
+    s.nested = .Some(n)
 }
 
 /// Brings the frame up to date.
 priv fn Server.paint(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
     if s.gpu.take() is .Some(g) {
         let why = g.draw(mut s.painter, mut s.world)
-        if why.is_empty() { s.gpu = .Some(g); return }
+        if why.is_empty() { s.gpu = .Some(g); s.swap.drew(s.painter.plan.damage); return }
         // The CPU can always go on, and starts from nothing.
         std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")
         g.close()
     }
     s.painter.draw(mut s.world)
+    s.swap.drew(s.painter.plan.damage)
 }
 
 priv fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffff_ffff).to_u32() }
@@ -249,8 +328,9 @@ priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
 }
 
 /// Sees everyone off and lets go of every descriptor.
-pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver } {
+pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver, scootkit.sys.Sys } {
     if s.gpu.take() is .Some(g) { g.close() }
+    if s.nested.take() is .Some(n) { n.close() }
     for i in 0..s.lines.len() { s.hang_up(i) }
     for fd in s.world.closing {
         s.painter.forget(fd)

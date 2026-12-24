@@ -19,7 +19,7 @@ priv fn House.run(mut h: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Li
     }
 }
 
-priv fn House.close(move h: House) needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs, scoot_gl.Driver } {
+priv fn House.close(move h: House) needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs, scoot_gl.Driver, scootkit.sys.Sys } {
     h.server.close()
     scoot.sys.close(h.ready)
     std.sys.Fs.remove_tree(h.dir) ?? ()

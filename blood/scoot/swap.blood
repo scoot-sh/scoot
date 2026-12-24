@@ -28,6 +28,13 @@ pub fn Swap.drew(mut s: Swap, damage: scoot.world.Damage) {
     for i in 0..s.slots.len() { s.slots[i].stale.append(damage) }
 }
 
+/// Whether `take` has something.
+pub fn Swap.ready(s: Swap) -> bool {
+    if !s.owed { return false }
+    for i in 0..s.slots.len() { if !s.slots[i].held { return true } }
+    false
+}
+
 /// A buffer to show the frame with, and the parts to copy there first. It is
 /// the display's from now on. `.None` when there is no news or no buffer.
 pub fn Swap.take(mut s: Swap) -> Option<(u64, scoot.world.Damage)> {
