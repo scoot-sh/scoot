@@ -139,7 +139,7 @@ priv fn check_version(said: str) fails { scootctl.Failed } {
 
 priv struct Git { bin: str, room: str, env: Vec<str> }
 
-pub fn cloned(bin: str, url: str) -> Parcel needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn cloned(bin: str, url: str) -> Parcel needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc } fails { scootctl.Failed } {
     let room = scratch("clone")?
     defer { let _ = std.sys.Fs.remove_tree(room) ?? () }
     let env: Vec<str> = ["GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_SSH_COMMAND=${LINK_WAY}"]
@@ -171,7 +171,7 @@ priv fn guard(mut c: std.sys.Command) {
 }
 
 /// Runs git until it ends, its time is up, or it has filled its room.
-priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs { std.sys.Host } fails { scootctl.Failed } {
+priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { scootctl.Failed } {
     let c = std.sys.command(g.bin)
     if args[0] != "--version" { guard(mut c) }
     for a in args { std.sys.arg(mut c, a) }

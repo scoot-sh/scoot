@@ -39,6 +39,32 @@ pub struct Device {
     pub muted: bool = false
 }
 
+/// What the user asked of a device, until the server has answered. It names the
+/// device: another may be shown by the time it goes.
+@derive(Eq, Hash)
+pub enum Wish<T> {
+    Nothing
+    /// Goes as soon as the request before it is answered.
+    Waiting { of: Vec<u8>, to: T }
+    Sent { of: Vec<u8>, to: T }
+}
+
+/// What `device` was asked for and has not confirmed.
+pub fn Wish.of_device<T: std.Copy>(w: Wish<T>, device: [u8]) -> Option<T> {
+    match w {
+        .Waiting { of, to } | .Sent { of, to } => if of.view_of().eq(device) { .Some(to) } else { .None }
+        .Nothing => .None
+    }
+}
+
+/// The server has answered what was sent. A later wish for the same is not
+/// confirmed by this.
+priv fn Wish.answered<T>(mut w: Wish<T>) { if w is .Sent { .. } { w = .Nothing } }
+
+/// A level for each of a device's channels.
+@derive(Copy, Eq, Hash)
+pub struct Loudness { pub level: u32, pub channels: u64 }
+
 @derive(Eq, Hash)
 pub struct Talk {
     /// The default source, a microphone, not the default sink.
@@ -59,16 +85,8 @@ pub struct Talk {
     pub tag: u32 = 0
     /// One request at a time.
     pub waiting: Option<Expect> = .None
-    /// What was asked for and is not yet confirmed, and whether that is
-    /// still to be sent.
-    pub want_level: Option<u32> = .None
-    pub want_mute: Option<bool> = .None
-    pub send_level: bool = false
-    pub send_mute: bool = false
-    /// The device each was asked of: another may be shown by the time it goes.
-    pub level_of: Vec<u8> = []
-    pub level_channels: u64 = 0
-    pub mute_of: Vec<u8> = []
+    pub loudness: Wish<Loudness> = .Nothing
+    pub mute: Wish<bool> = .Nothing
     /// Something changed since the last look.
     pub stale: bool = false
     pub default: Vec<u8> = []
@@ -258,10 +276,7 @@ priv fn Talk.handle(mut v: Talk) -> bool {
         }
         .Subscribed | .Volume | .Mute => {
             if r.at != v.frame.len() { return false }
-            if expect == .Subscribed { v.subscribed = true }
-            // A later wish for the same is not confirmed by this.
-            if expect == .Volume && !v.send_level { v.want_level = .None }
-            if expect == .Mute && !v.send_mute { v.want_mute = .None }
+            if expect == .Subscribed { v.subscribed = true } else { v.answered(expect) }
             next = if expect == .Subscribed { .Device } else { .Server }
         }
     }
@@ -269,6 +284,9 @@ priv fn Talk.handle(mut v: Talk) -> bool {
     v.after(next)
     true
 }
+
+/// Yes or no, the wish is no longer on its way.
+priv fn Talk.answered(mut v: Talk, expect: Expect) { if expect == .Volume { v.loudness.answered() } else { v.mute.answered() } }
 
 priv fn Talk.hide(mut v: Talk) {
     if v.shown { v.changed = true }
@@ -281,11 +299,8 @@ priv fn Talk.refused(mut v: Talk, expect: Expect) -> bool {
     if expect == .Device {
         v.hide()
         v.after(.Nothing)
-    } else if expect == .Volume {
-        if !v.send_level { v.want_level = .None }
-        v.after(.Server)
-    } else if expect == .Mute {
-        if !v.send_mute { v.want_mute = .None }
+    } else if expect == .Volume || expect == .Mute {
+        v.answered(expect)
         v.after(.Server)
     } else {
         return false
@@ -298,26 +313,24 @@ priv fn Talk.refused(mut v: Talk, expect: Expect) -> bool {
 priv fn Talk.after(mut v: Talk, next: Next) {
     if v.waiting is .Some(_) { return }
     if !v.shown {
-        v.send_level = false
-        v.send_mute = false
-        v.want_level = .None
-        v.want_mute = .None
+        v.loudness = .Nothing
+        v.mute = .Nothing
     }
     v.body.clear()
-    if v.send_level && v.want_level is .Some(level) {
-        v.send_level = false
+    if v.loudness is .Waiting { of, to } {
         put_u32(mut v.body, NONE)
-        put_text(mut v.body, v.level_of)
+        put_text(mut v.body, of)
         v.body.push_byte('v')
-        v.body.push_byte(v.level_channels.to_u8())
-        for _ in 0..v.level_channels { v.body.push_u32_be(level) }
+        v.body.push_byte(to.channels.to_u8())
+        for _ in 0..to.channels { v.body.push_u32_be(to.level) }
+        v.loudness = .Sent { of: of.clone(), to }
         return v.request(if v.source { SOURCE_VOLUME } else { SINK_VOLUME }, .Volume)
     }
-    if v.send_mute && v.want_mute is .Some(mute) {
-        v.send_mute = false
+    if v.mute is .Waiting { of, to } {
         put_u32(mut v.body, NONE)
-        put_text(mut v.body, v.mute_of)
-        v.body.push_byte(if mute { '1' } else { '0' })
+        put_text(mut v.body, of)
+        v.body.push_byte(if to { '1' } else { '0' })
+        v.mute = .Sent { of: of.clone(), to }
         return v.request(if v.source { SOURCE_MUTE } else { SINK_MUTE }, .Mute)
     }
     match if v.stale && v.subscribed { Next.Server } else { next } {
@@ -402,22 +415,11 @@ pub fn Talk.act(mut v: Talk, action: str, arg: Option<i64>, steps: i64) -> str {
     }
     if !v.shown { return if v.source { "no default source to change" } else { "no default sink to change" } }
     if action == "toggle-mute" {
-        if !v.mute_of.view_of().eq(v.device.name) {
-            v.mute_of = v.device.name.clone()
-            v.want_mute = .None
-        }
-        v.want_mute = .Some(!(v.want_mute ?? v.device.muted))
-        v.send_mute = true
+        v.mute = .Waiting { of: v.device.name.clone(), to: !(v.mute.of_device(v.device.name) ?? v.device.muted) }
         v.after(.Nothing)
         return ""
     }
-    if !v.level_of.view_of().eq(v.device.name) {
-        v.level_of = v.device.name.clone()
-        v.want_level = .None
-        v.send_level = false
-    }
-    v.level_channels = v.device.channels
-    let from = (v.want_level ?? v.device.level).to_i64()
+    let from = (if v.loudness.of_device(v.device.name) is .Some(asked) { asked.level } else { v.device.level }).to_i64()
     let step = raw(v.step).to_i64() * std.num.min(steps, 1000)
     let most = raw(v.most).to_i64()
     let to = if action == "raise" { std.num.min(from + step, most) } else if action == "lower" { std.num.max(from - step, 0) } else {
@@ -425,8 +427,7 @@ pub fn Talk.act(mut v: Talk, action: str, arg: Option<i64>, steps: i64) -> str {
         std.num.min(raw(given).to_i64(), most)
     }
     if to != from {
-        v.want_level = .Some(to.to_u32())
-        v.send_level = true
+        v.loudness = .Waiting { of: v.device.name.clone(), to: Loudness { level: to.to_u32(), channels: v.device.channels } }
         v.after(.Nothing)
     }
     ""

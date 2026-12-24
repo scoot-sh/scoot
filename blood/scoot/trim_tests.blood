@@ -57,12 +57,14 @@ test "who draws the frame is the client's choice when the settings say so" {
     let d = e.g.fresh()
     scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, top)
     scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 1)
-    assert e.go() == "" && e.g.heard.contains((d, 0, 1)) && e.w.windows[0].mode == 1
+    assert e.go() == "" && e.g.heard.contains((d, 0, 1)) && e.w.windows[0].framer == .Client
     scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 2)
     assert e.go() == "" && e.g.heard.contains((d, 0, 2))
     scoot.ask.zxdg_toplevel_decoration_v1_unset_mode(mut e.g.out, d)
-    assert e.go() == "" && e.g.heard.contains((d, 0, 1))
+    assert e.go() == "" && e.g.heard.contains((d, 0, 1)) && e.w.windows[0].framer == .Unsettled
     let _ = (s, x)
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 3)
+    assert e.verdict() == (d, scoot.zxdg_toplevel_decoration_v1.ERROR_INVALID_MODE)
 }
 
 test "the frame in focus takes on the color of its app, and gives it back" {

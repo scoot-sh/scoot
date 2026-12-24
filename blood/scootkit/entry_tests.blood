@@ -91,7 +91,13 @@ test "no damage to a file harms its reader" {
             if t.pick(4) == 0 { d.truncate(at + 1) } else { d[at] = odd[t.pick(12)] }
         }
         let read = (try Entry.parse(d)).ok()
+        // One that has read another file before reads this one no different.
+        let used = parsed("[Desktop Entry]\nIcon=old\nName=old\n[x]\nIcon=y\nstray\n") catch { _ => Entry {} }
+        let again = (try used.read(d)).is_ok()
+        assert again == read.is_some()
         if read is .Some(e) {
+            assert used.text == e.text && used.groups == e.groups && used.notes == e.notes && used.keys.len() == e.keys.len()
+            for k in e.keys { assert e.words(e.get(k.group, e.bytes(k.name)).unwrap_or(k.name)) == used.words(k.value) }
             let _ = e.localized(b"Name", Locale.of("de_DE@x"))
             let _ = e.local(MAIN, b"Icon", Locale {}, list)
             for n in e.notes { let _ = e.told(n); if n.line == 0 || n.line > 20 { return false } }

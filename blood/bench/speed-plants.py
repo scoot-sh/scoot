@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""speed-plants.py [NAME...]: plants bugs in what was made faster (blur, frost, the
+entry reader, laying rows, samples), one at a time in a copy, and runs the tests
+beside it. Every one must make a test fail. None only swaps two things: Blood 0.0.22
+may take old code for such an edit (cache-order.sh). Run with blood on PATH."""
+import os, shutil, subprocess, sys, tempfile
+here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+if shutil.which("blood") is None: sys.exit("no blood on PATH")
+BLUR, FROST, RIM, ENTRY, LAY, SAMPLE = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood"
+TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", SAMPLE: "looks/sample_tests.blood", "scootlaunch/files.blood": "files_tests.blood"}
+BUGS = [
+    ("blur-half", BLUR, "Mean { half: all / 2,", "Mean { half: all / 2 + 1,"),
+    ("blur-share", BLUR, "(1u32 << 24) / all + 1", "(1u32 << 24) / all"),
+    ("blur-last-rows", BLUR, "        y += 4\n", "        y += 5\n"),
+    ("blur-window", BLUR, "(y - std.num.min(y, radius)) % (radius + 1)", "(y - std.num.min(y, radius + 1)) % (radius + 1)"),
+    ("blur-tail", BLUR, "for c in 0..stride - i * 16 {", "for c in 0..stride - i * 16 - 1 {"),
+    ("blur-two-passes", BLUR, "for _ in 0..3u64 {", "for _ in 0..2u64 {"),
+    ("blur-right-edge", BLUR, "std.num.min(x + radius + 1, last)", "std.num.min(x + radius, last)"),
+    ("frost-margin", FROST, "let by = 3 * p.radius(sigma)", "let by = 2 * p.radius(sigma)"),
+    ("frost-good", FROST, "p.good = inner(p.part, 3 * radius, p.all())", "p.good = p.part"),
+    ("frost-inner-edge", FROST, "if r.right() < all.w { r.right() - by }", "if r.right() < all.w { r.right() }"),
+    ("frost-neighbor", FROST, "* ratio + 3.0", "* ratio - 1.0"),
+    ("frost-start", FROST, "* ratio - 3.0, 0.0", "* ratio + 2.0, 0.0"),
+    ("frost-rows-from", FROST, ".seen_from(p.part.y, p.part.h)", ".seen_from(0, p.part.h)"),
+    ("frost-columns-from", FROST, ".seen_from(p.part.x, p.part.w)", ".seen_from(0, p.part.w)"),
+    ("frost-all-held", FROST, "priv const STEP: i64 = 32", "priv const STEP: i64 = 512"),
+    ("rim-never-grows", RIM, "if p.shows(p.under(at, wish.width, wish.height)) {", "if true {"),
+    ("rim-forgets", RIM, "had.meet(p.all()).union(", "scootui.draw.geom.NONE.union("),
+    ("rim-row", RIM, "scootui.draw.frost.HEAD + y * row", "scootui.draw.frost.HEAD + (y + 1) * row"),
+    ("rim-keeps-lost", RIM, "else { f.entries[i].seen = Seen.Nothing; return }", "else { return }"),
+    ("entry-no-bit", ENTRY, "e.there[bit / 64] = e.there[bit / 64] | 1u64 << (bit % 64).to_u32()", "e.there[bit / 64] = 1u64 << (bit % 64).to_u32()"),
+    ("entry-keeps-keys", ENTRY, "    e.keys.clear()\n", ""),
+    ("entry-keeps-groups", ENTRY, "    e.groups.clear()\n", ""),
+    ("entry-keeps-notes", ENTRY, "    e.notes.clear()\n", ""),
+    ("entry-empty-locale", ENTRY, "if at == open + 1 || at + 1 >= p.to", "if at + 1 >= p.to"),
+    ("entry-plain", ENTRY, "c - '0' < 10 || c == '-'", "c - '0' < 10 || c == '-' || c == ' '"),
+    ("lay-solid", LAY, "reduce_min(p) < 0xff00_0000", "reduce_min(p) < 0xf000_0000"),
+    ("lay-nothing", LAY, "reduce_max(under) != 0", "reduce_max(under) > 0xff00_0000"),
+    ("sample-column", SAMPLE, "(r * 3).to_u64(), along", "(l * 3).to_u64(), along"),
+    ("load-too-long", "scootlaunch/files.blood", "if n == bytes.len() { why = \"larger", "if n > bytes.len() { why = \"larger"),
+]
+top = tempfile.mkdtemp(prefix="blood-speed-plants-"); missed = []
+try:
+    subprocess.run(["cp", "-r", here + "/.", top + "/ws"], check=True)
+    shutil.rmtree(top + "/ws/out", ignore_errors=True)
+    env = dict(os.environ, BLOOD_DB=top + "/ws/.blood")
+    def tests(path):
+        package = path.split("/")[0]
+        r = subprocess.run(["timeout", "300", "blood", "test", *TESTS[path].split(), "--timeout", "60"], cwd=top + "/ws/" + package, env=env, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+    for path in TESTS:
+        code, said = tests(path)
+        if code: sys.exit("the tests of %s fail without a bug:\n%s" % (path, said[-1500:]))
+    for name, path, old, new in BUGS:
+        if sys.argv[1:] and name not in sys.argv[1:]: continue
+        file = top + "/ws/" + path; good = open(file).read()
+        if good.count(old) != 1: sys.exit("%s: its place is there %d times" % (name, good.count(old)))
+        open(file, "w").write(good.replace(old, new)); code, said = tests(path); open(file, "w").write(good)
+        # One that does not compile proves nothing.
+        how = "DOES NOT BUILD" if "rejected" in said else "caught" if code else "MISSED"
+        if how != "caught": missed.append(name)
+        print("%-20s %s" % (name, how), flush=True)
+    print("%d planted, not caught: %s" % (len(sys.argv[1:]) or len(BUGS), " ".join(missed) or "none"))
+finally: shutil.rmtree(top, ignore_errors=True)
+sys.exit(bool(missed))

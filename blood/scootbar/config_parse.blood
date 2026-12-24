@@ -147,9 +147,10 @@ pub fn place(c: Config, mut places: Vec<Place>, key: str, section: scootbar.layo
             continue
         }
         let .Some(module) = c.find(name) else {
-            let all = ""
-            for m in scootbar.module.BUILT_IN { all.push("${if all == "" { "" } else { " " }}${m.name()}") }
-            fail Refused { why: "'${key}': no module `${name}` in this build (it has: ${all})" }
+            // In the order they are declared.
+            let all = scootbar.module.LISTED.to_vec()
+            all.sort_by { a, b => a.row().cmp(b.row()) }
+            fail Refused { why: "'${key}': no module `${name}` in this build (it has: ${std.text.join([m.name() for m in all], " ")})" }
         }
         if places.any({ p => p.module == module }) {
             fail Refused { why: "'${key}': `${name}` is placed twice; a module goes in one place" }

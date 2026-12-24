@@ -19,7 +19,7 @@ priv fn plainly(px: [u8], step: i64, w: i64, h: i64, radius: i64) -> Vec<u8> {
 
 test "any picture is blurred as the plain way does it, however small it is" {
     verify.property(seed: 5, trials: 400) { mut t =>
-        let (step, w, h) = (1 + t.pick(4), 1 + t.pick(14), 1 + t.pick(14))
+        let (step, w, h) = (1 + t.pick(4), 1 + t.pick(23), 1 + t.pick(14))
         let radius = t.pick(if t.pick(5) == 0 { 129 } else { 9 })
         let px: Vec<u8> = []
         let kind = t.pick(3)
@@ -27,6 +27,38 @@ test "any picture is blurred as the plain way does it, however small it is" {
         let want = plainly(px, step.to_i64(), w.to_i64(), h.to_i64(), radius.to_i64())
         boxes(mut px, step, w, h, radius)
         if px != want { std.r#test.fail_msg("${w} by ${h}, ${step} bytes, radius ${radius}") }
+        true
+    }
+}
+
+test "a mean is what dividing gives, for every sum there can be" {
+    for radius in 1..MOST + 1 {
+        let (mean, all) = (mean_over(radius), 2 * radius.to_u32() + 1)
+        for sum: u32 in 0..all * 255 + 1 {
+            let want = (sum + all / 2) / all
+            let got = std.simd.u32x4.lane(two(mean, std.simd.u32x4.splat(sum << 16 | (all * 255 - sum))), 0)
+            if got >> 16 != want || got & 0xffff != (all * 255 - sum + all / 2) / all { std.r#test.fail_msg("${sum} of ${all}: ${got >> 16}, not ${want}") }
+        }
+    }
+}
+
+test "a part blurred with three radii around it is as in the whole" {
+    verify.property(seed: 8, trials: 300) { mut t =>
+        let (w, h, radius) = (1 + t.pick(60), 1 + t.pick(50), 1 + t.pick(7))
+        let px: Vec<u8> = []
+        for _ in 0..4 * w * h { px.push(t.pick(256).to_u8()) }
+        let (x0, y0) = (t.pick(w), t.pick(h))
+        let (x1, y1) = (x0 + 1 + t.pick(w - x0), y0 + 1 + t.pick(h - y0))
+        let (left, top) = (x0 - std.num.min(x0, 3 * radius), y0 - std.num.min(y0, 3 * radius))
+        let (right, bottom) = (std.num.min(x1 + 3 * radius, w), std.num.min(y1 + 3 * radius, h))
+        let part: Vec<u8> = []
+        for y in top..bottom { part.push_bytes(px[(y * w + left) * 4..(y * w + right) * 4]) }
+        boxes(mut px, 4, w, h, radius)
+        boxes(mut part, 4, right - left, bottom - top, radius)
+        for y in y0..y1 {
+            let (a, b) = ((y * w + x0) * 4, ((y - top) * (right - left) + x0 - left) * 4)
+            assert px[a..a + (x1 - x0) * 4].eq(part[b..b + (x1 - x0) * 4])
+        }
         true
     }
 }

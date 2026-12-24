@@ -4,7 +4,7 @@ namespace scootctl
 /// A locker takes well under a second; one that has not locked by now will not.
 const WAIT_MS: u64 = 10_000
 
-priv fn lock_and_wait() needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Failed } {
+priv fn lock_and_wait() needs { std.sys.Env, std.sys.Clock, std.os.Libc, ipc.Wire } fails { Failed } {
     let .Some(path) = ipc.socket_path() else { fail Failed { why: "neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set" } }
     try { lock_at(path.view_of(), WAIT_MS)? } catch { ipc.Lost { why, late } => fail Failed { why: if late { too_late(WAIT_MS) } else { why } } }
     say(shown(.Locked { locked: true }))?
@@ -16,7 +16,7 @@ pub fn too_late(ms: u64) -> str {
 
 /// Asks and listens as `Locking` says. One deadline bounds all of it: a
 /// compositor that stops answering anywhere fails it in time.
-pub fn lock_at(path: [u8], ms: u64) needs { std.os.Libc, std.sys.Clock, ipc.Wire } fails { ipc.Lost } {
+pub fn lock_at(path: [u8], ms: u64) needs { std.sys.Clock, std.os.Libc, ipc.Wire } fails { ipc.Lost } {
     let deadline: Option<u64> = .Some(std.sys.Clock.now() + ms * 1_000_000)
     let events = ipc.Client.connect(path, deadline)?
     defer events.close()
@@ -28,7 +28,7 @@ pub fn lock_at(path: [u8], ms: u64) needs { std.os.Libc, std.sys.Clock, ipc.Wire
 
 /// Says what the stage says and hears one message: the next stage, or none
 /// once the session is locked.
-priv fn hear(mut c: ipc.Client, l: Locking) -> Option<Locking> needs { std.os.Libc, std.sys.Clock, ipc.Wire } fails { ipc.Lost } {
+priv fn hear(mut c: ipc.Client, l: Locking) -> Option<Locking> needs { std.sys.Clock, std.os.Libc, ipc.Wire } fails { ipc.Lost } {
     if l.request() is .Some(q) { c.send(q)? }
     match l.hear(c.next()?) {
         .Go(next) => .Some(next)

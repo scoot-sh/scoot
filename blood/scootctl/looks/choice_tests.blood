@@ -31,15 +31,15 @@ test "next goes round all the others once, prev the other way, random never stay
     let names: Vec<str> = []
     for n in 0..7u64 {
         for i in 0..n {
-            let ahead = in_turn(names, .Some(names[i].clone()), "next", 0)
-            let behind = in_turn(names, .Some(names[i].clone()), "prev", 0)
+            let ahead = in_turn(names, .Some(names[i].clone()), .Next, 0)
+            let behind = in_turn(names, .Some(names[i].clone()), .Prev, 0)
             if n == 1 { assert ahead == names && behind == names } else {
                 assert ahead.len() == n - 1 && !ahead.contains(names[i]) && ahead[0] == names[(i + 1) % n]
                 behind.reverse()
                 assert ahead == behind
                 let seen: Vec<str> = []
                 for chance in 0..n * 3 {
-                    let one = in_turn(names, .Some(names[i].clone()), "random", chance)
+                    let one = in_turn(names, .Some(names[i].clone()), .Random, chance)
                     assert one.len() == 1 && one[0] != names[i]
                     if !seen.contains(one[0]) { seen.push(one[0].clone()) }
                 }
@@ -47,11 +47,11 @@ test "next goes round all the others once, prev the other way, random never stay
             }
         }
         // From none, or one that is gone, it begins at an end.
-        assert in_turn(names, .Some("gone"), "next", 0) == names
-        let back = in_turn(names, .None, "prev", 0)
+        assert in_turn(names, .Some("gone"), .Next, 0) == names
+        let back = in_turn(names, .None, .Prev, 0)
         back.reverse()
         assert back == names
-        assert in_turn(names, .None, "random", 5).len() == std.num.min(n, 1)
+        assert in_turn(names, .None, .Random, 5).len() == std.num.min(n, 1)
         names.push("l${n}")
     }
 }

@@ -7,6 +7,9 @@ import concurrent.futures, os, shutil, subprocess, sys, tempfile
 top = os.path.abspath(sys.argv[1]); FRESH = os.environ.get('FRESH') or top + '/../scripts/blood-fresh'; only = sys.argv[2] if len(sys.argv) > 2 else ''
 C, L, G, B = 'scootctl/looks/', 'scoot-look/', 'scootlaunch/looks/', 'scootbar/'
 PLANTS = [
+  ('scootkit/area.blood', 'd * (1.0 - left - right)', 'd * (1.0 - left)', 'an edge over two pixels covers too much'),
+  ('scootkit/area.blood', 'if down { tall } else { -tall }', 'tall', 'an edge that goes up winds as one that goes down'),
+  ('scootkit/area.blood', 'if ay < 0.0 { ax - ay * slope } else { ax }', 'ax', 'an edge that starts above the square keeps its x'),
   (C + 'parcel.blood', 'members.len() > 4 * MOST_FILES', 'members.len() > 4000 * MOST_FILES', 'no room is kept for folders: a flood of them'),
   (C + 'parcel.blood', 'if header.kind is .Regular && header.size > MOST_IMAGE', 'if header.kind is .Directory && header.size > MOST_IMAGE', 'a huge file is read before it is refused'),
   (C + 'parcel.blood', '.Symlink => fail no("refused: ${rel} is a symlink: ${ONLY}")', '.Symlink => continue', 'a symlink in a tar file is passed over in silence'),

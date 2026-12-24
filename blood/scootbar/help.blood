@@ -26,7 +26,7 @@ const HANG: str = "            "
 
 /// The names of the modules, wrapped.
 priv fn modules() -> str {
-    let names = [m.name() for m in scootbar.flags.LISTED]
+    let names = [m.name() for m in scootbar.module.LISTED]
     names.sort()
     let out = names[0].clone()
     let used = BEFORE + names[0].len()
@@ -118,7 +118,7 @@ pub fn json() -> str {
     }
     s.close("]")
     s.open("modules", "[")
-    for m in scootbar.flags.LISTED {
+    for m in scootbar.module.LISTED {
         s.open("", "{")
         s.open("actions", "[")
         for action in std.text.split_whitespace(m.actions()) {

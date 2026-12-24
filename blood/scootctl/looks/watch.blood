@@ -31,17 +31,17 @@ priv fn seen(folder: str) -> str needs { std.sys.Fs } {
     out
 }
 
-pub fn watch_look(a: Ask) needs { std.sys.Host, std.os.Libc, Notes, Helpers, Peers } fails { scootctl.Failed } {
+pub fn watch_look(a: Ask, from: str, origin: scoot_look.Origin, toolkit: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Notes, Helpers, Peers } fails { scootctl.Failed } {
     let state = desk(a)?.state
     let c = scoot_look.discover(scoot_look.look_folders())
-    let folder = try { whole_path(a.name)? } catch { scootctl.Failed { .. } => {
-        let why = try { let _ = std.sys.Fs.stat(a.name)?; std.sys.IoKind.NotFound.message() } catch { std.sys.IoError { kind, .. } => kind.message() }
-        fail no("cannot watch ${a.name}: ${why}")
+    let folder = try { whole_path(from)? } catch { scootctl.Failed { .. } => {
+        let why = try { let _ = std.sys.Fs.stat(from)?; std.sys.IoKind.NotFound.message() } catch { std.sys.IoError { kind, .. } => kind.message() }
+        fail no("cannot watch ${from}: ${why}")
     } }
-    if !is_folder(folder) { fail no("cannot watch ${a.name}: not a directory") }
+    if !is_folder(folder) { fail no("cannot watch ${from}: not a directory") }
     if read_pending(state) is .Present { .. } { forget(state, scoot_look.PREVIEW) }
     let s = Saves.of(folder) catch { std.os.Errno { code } => fail no("cannot watch ${folder}: ${ipc.os_error(code)}") }
-    let why = try { follow(s, folder, a, c)? } catch {
+    let why = try { follow(s, folder, a, c, origin, toolkit)? } catch {
         scootctl.Failed { why } => why
         std.os.Errno { code } => "cannot watch for saves: ${ipc.os_error(code)}"
     }
@@ -50,13 +50,13 @@ pub fn watch_look(a: Ask) needs { std.sys.Host, std.os.Libc, Notes, Helpers, Pee
 }
 
 /// Goes on until it cannot, and says why.
-priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog) -> str needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed, std.os.Errno } {
+priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog, origin: scoot_look.Origin, toolkit: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed, std.os.Errno } {
     let last: Option<str> = .None
     loop {
         let now = seen(folder)
         if last != .Some(now.clone()) {
             last = .Some(now)
-            tell_save(a, save_worn(a, c, folder))?
+            tell_save(a, save_worn(a, c, folder, origin, toolkit))?
         }
         // Asleep until something is saved, then until nothing more is.
         let wait: i32 = -1
@@ -71,11 +71,11 @@ priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog) -> str need
     }
 }
 
-pub fn save_worn(a: Ask, c: scoot_look.Catalog, folder: str) -> Result<Report, str> needs { std.sys.Host, Helpers, Peers } {
+pub fn save_worn(a: Ask, c: scoot_look.Catalog, folder: str, origin: scoot_look.Origin, toolkit: bool) -> Result<Report, str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } {
     try {
         let at = desk(a)?
         let lock = hold_state(at.state)?
-        let out: Result<Report, str> = try { .Ok(save_held(a, c, folder, at)?) } catch {
+        let out: Result<Report, str> = try { .Ok(save_held(c, folder, origin, toolkit, at)?) } catch {
             scootctl.Failed { why } => .Err(why)
             Undone { why, back_to, wrong } => .Err(Undone { why, back_to, wrong }.text())
         }
@@ -87,11 +87,11 @@ pub fn save_worn(a: Ask, c: scoot_look.Catalog, folder: str) -> Result<Report, s
     }
 }
 
-priv fn save_held(a: Ask, c: scoot_look.Catalog, folder: str, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+priv fn save_held(c: scoot_look.Catalog, folder: str, origin: scoot_look.Origin, toolkit: bool, at: Desk) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone } {
     let r = Report {}
     let last = last_change(at.state, "watch", mut r.notes)?
-    let e = saved_look(folder, a.origin(), if last is .Some(l) { l.name.clone() } else { "(no look)" })?
-    let w = Wish { by: "watch", toolkit: !a.has("--no-toolkit") }
+    let e = saved_look(folder, origin, if last is .Some(l) { l.name.clone() } else { "(no look)" })?
+    let w = Wish { by: "watch", toolkit }
     // It counts as the look of that name, whatever else has it.
     let d = Draft.of(c, e, false)?
     try {

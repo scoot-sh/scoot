@@ -4,7 +4,7 @@
 # that frosts them; the wallpaper changes, transparency is reduced, the corner
 # moves. Keeps a picture of each step. LOOKS is where the looks are, BG and BAR
 # the wallpaper daemon and the bar, TELL the program that builds a look.
-set -u; . "$(dirname "$(realpath "$0")")/notify-session.sh"
+set -u; . "$(dirname "$(realpath "$0")")/notify-session.sh"; . "$(dirname "$(realpath "$0")")/memory.sh"
 OUT=$1 P=$(realpath $2) SC=${3:-1} LOOK=${4:-afterglow}; mkdir -p $OUT; rm -f $OUT/*
 LOOKS=${LOOKS:-$HOME/bar-rust/looks} BG=${BG:-$HOME/bar-rust-target/release/scootbg} BAR=${BAR:-$HOME/bar-rust-target/release/scootbar} TELL=${TELL:-$HOME/bin22/scootctl}
 for f in $LOOKS/$LOOK $BG $BAR $TELL; do [ -e $f ] || { echo "no $f" >&2; exit 2; }; done
@@ -24,7 +24,7 @@ bus; daemon $P || exit 1; sleep .5
 # The bar has a clock: what it shows is left out.
 pic() { sleep ${WAIT:-.9}; kill -0 $D 2> /dev/null || echo "NOTHING RUNS at $1"; shot $XDG_RUNTIME_DIR/shot.png; magick $XDG_RUNTIME_DIR/shot.png -crop +0+$(perl -e "print int(60*$SC)") +repage $OUT/$1.png; "$P" msg stack > $OUT/$1.json 2>&1; }
 at() { "$P" msg stack | jq -r "$1|\"\(.[0]+.[2]/2|floor) \(.[1]+.[3]/2|floor)\""; }
-memory() { awk '/^Pss:/{print $2}' /proc/$D/smaps_rollup; }
+memory() { alone $D; }
 memory > $OUT/idle-first
 tell org.example.Mail 0 "" "One" 'a line that is long enough to be broken into several rows of the card, twice or so' '4 default Open del Delete' 0 0; pic one
 tell disk 0 "" "Disk is full" "Nothing can be saved" 0 '1 urgency y 2' 0

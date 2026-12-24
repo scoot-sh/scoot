@@ -2,9 +2,16 @@
 /// and its own color over that, in one pass.
 namespace scootui.draw.frost
 
-/// The wallpaper of one output, small: `scootbg` leaves it for panels.
+/// The wallpaper of one output, small: `scootbg` leaves it for panels. Only what
+/// lies under a surface is held, and what the blur needs around that.
 pub struct Picture {
+    /// The pixels that are held, and where they are in the whole.
     pub layer: scootui.draw.layer.Layer
+    pub part: scootui.draw.geom.Rect
+    /// What of them is as in the whole: at a cut, a blur lacks what it would mix in.
+    pub good: scootui.draw.geom.Rect
+    /// The size of the whole, in its own pixels.
+    pub size: (i64, i64)
     /// The output it covers, as large as it is on the desktop.
     pub logical: (i64, i64)
 }
@@ -22,15 +29,69 @@ pub fn head(d: [u8]) -> Option<Picture> {
     let n: [u32; 4] = [0; 4]
     for i in 0u64..4 { n[i] = std.bytes.load_u32_le(d, 8 + i * 4) }
     for i in 0..4 { if n[i] == 0 || n[i] > (if i < 2 { MAX_LOGICAL } else { MAX_SIDE }) { return .None } }
-    .Some(Picture { layer: scootui.draw.layer.Layer { pixels: [], width: n[2].to_i64(), height: n[3].to_i64() }, logical: (n[0].to_i64(), n[1].to_i64()) })
+    .Some(Picture {
+        layer: scootui.draw.layer.blank(0, 0), part: scootui.draw.geom.NONE, good: scootui.draw.geom.NONE,
+        size: (n[2].to_i64(), n[3].to_i64()), logical: (n[0].to_i64(), n[1].to_i64()),
+    })
 }
 
-pub fn Picture.bytes(p: Picture) -> u64 { (p.layer.width * p.layer.height * 4).to_u64() }
+/// How many bytes of pixels its file has.
+pub fn Picture.bytes(p: Picture) -> u64 { (p.size.0 * p.size.1 * 4).to_u64() }
 
-/// Blurs it as a round blur of `sigma` pixels of the desktop would.
+/// The whole output, on the desktop.
+pub fn Picture.output(p: Picture) -> Area { Area { x: 0, y: 0, w: p.logical.0, h: p.logical.1 } }
+
+pub fn Picture.all(p: Picture) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: 0, y: 0, w: p.size.0, h: p.size.1 } }
+
+/// Takes the pixels of `part`.
+pub fn Picture.hold(mut p: Picture, part: scootui.draw.geom.Rect, move pixels: Vec<u8>) {
+    p.layer = scootui.draw.layer.Layer { pixels: move pixels, width: part.w, height: part.h }
+    p.part = part
+    p.good = part
+}
+
+/// How far each pass of the blur reaches, for a round blur of `sigma` on the desktop.
+priv fn Picture.radius(p: Picture, sigma: i64) -> i64 { std.num.clamp(sigma * p.size.0 / p.logical.0, 0, MAX_RADIUS) }
+
+/// Blurs what is held.
 pub fn Picture.soften(mut p: Picture, sigma: i64) {
-    let radius = std.num.min(sigma * p.layer.width / p.logical.0, MAX_RADIUS)
+    let radius = p.radius(sigma)
     scootkit.blur.boxes(mut p.layer.pixels, 4, p.layer.width.to_u64(), p.layer.height.to_u64(), radius.to_u64())
+    p.good = inner(p.part, 3 * radius, p.all())
+}
+
+/// `r` without `by` at each side that is no edge of `all`.
+priv fn inner(r: scootui.draw.geom.Rect, by: i64, all: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
+    let (x, y) = (if r.x > 0 { r.x + by } else { 0 }, if r.y > 0 { r.y + by } else { 0 })
+    let (right, bottom) = (if r.right() < all.w { r.right() - by } else { all.w }, if r.bottom() < all.h { r.bottom() - by } else { all.h })
+    if right <= x || bottom <= y { scootui.draw.geom.NONE } else { scootui.draw.geom.Rect { x, y, w: right - x, h: bottom - y } }
+}
+
+/// What must be held for `seen` to be right once it is blurred.
+pub fn Picture.around(p: Picture, seen: scootui.draw.geom.Rect, sigma: i64) -> scootui.draw.geom.Rect {
+    let by = 3 * p.radius(sigma)
+    scootui.draw.geom.Rect { x: seen.x - by, y: seen.y - by, w: seen.w + 2 * by, h: seen.h + 2 * by }.meet(p.all())
+}
+
+pub fn Picture.shows(p: Picture, seen: scootui.draw.geom.Rect) -> bool { p.good.union(seen) == p.good }
+
+/// What of it lies under a surface of `w` by `h` at `at`, in steps, so that a
+/// surface that grows a little needs nothing new.
+pub fn Picture.under(p: Picture, at: Place, w: i64, h: i64) -> scootui.draw.geom.Rect {
+    let (left, right) = span(at.x, w, p.size.0, p.logical.0)
+    let (top, bottom) = span(at.y, h, p.size.1, p.logical.1)
+    scootui.draw.geom.Rect { x: left, y: top, w: right - left, h: bottom - top }
+}
+
+priv const STEP: i64 = 32
+
+/// The same along one side, from and to: with the neighbors that are mixed in and
+/// what rounding may add.
+priv fn span(start: f32, long: i64, len: i64, logical: i64) -> (i64, i64) {
+    let ratio = len.to_f64() / logical.to_f64()
+    let from = std.f64.clamp(start.to_f64() * ratio - 3.0, 0.0, (len - 1).to_f64()).to_i64() / STEP * STEP
+    let to = std.f64.clamp((start.to_f64() + long.to_f64()) * ratio + 3.0, 0.0, len.to_f64()).ceil().to_i64()
+    (from, std.num.min(std.num.max((to + STEP - 1) / STEP, from / STEP + 1) * STEP, len))
 }
 
 /// Where a surface's corner is on its output, on the desktop.
@@ -69,6 +130,11 @@ priv fn between(at: f32, len: i64) -> Between {
     Between { first: i, second: std.num.min(i + 1, len - 1), share: std.num.min(((at - first) * 256.0).to_u32(), 256) }
 }
 
+/// The same in a part from `start` on, `len` long.
+priv fn Between.seen_from(b: Between, start: i64, len: i64) -> Between {
+    Between { first: std.num.clamp(b.first - start, 0, len - 1), second: std.num.clamp(b.second - start, 0, len - 1), share: b.share }
+}
+
 /// What painting needs and keeps: a picture's row is as wide as a shape only
 /// once, though several rows of the shape lie between two of the picture.
 pub struct Glass {
@@ -85,13 +151,13 @@ pub fn Glass.new() -> Glass { Glass {} }
 pub fn Glass.lay(mut g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, fill: scootui.draw.layer.Grade, tint: u32, p: Picture, at: Place, corner: (i64, i64)) {
     let (left, right) = (std.num.max(r.rect.x, 0), std.num.min(r.rect.right(), on.width))
     let (top, bottom) = (std.num.max(r.rect.y, 0), std.num.min(r.rect.bottom(), on.height))
-    if left >= right || top >= bottom || p.layer.pixels.len() < p.bytes() { return }
-    let (w, h) = (p.layer.width, p.layer.height)
+    if left >= right || top >= bottom || p.part.is_empty() || p.layer.pixels.len() < (p.part.w * p.part.h * 4).to_u64() { return }
+    let (w, h) = p.size
     // Pixels of the picture for one of the surface.
     let step = (w.to_f32() / (p.logical.0.to_f32() * at.scale), h.to_f32() / (p.logical.1.to_f32() * at.scale))
     let start = (at.x * w.to_f32() / p.logical.0.to_f32(), at.y * h.to_f32() / p.logical.1.to_f32())
     g.columns.clear()
-    for x in left..right { g.columns.push(between(start.0 + ((x + corner.0).to_f32() + 0.5) * step.0, w)) }
+    for x in left..right { g.columns.push(between(start.0 + ((x + corner.0).to_f32() + 0.5) * step.0, w).seen_from(p.part.x, p.part.w)) }
     // Whole steps of four pixels.
     let room = (g.columns.len() + 3) / 4 * 4
     while g.rows.len() < room * 6 { g.rows.push(0) }
@@ -99,7 +165,7 @@ pub fn Glass.lay(mut g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw
     let (upper, lower) = (0u64, room * 3)
     let (has_upper, has_lower): (i64, i64) = (-1, -1)
     for y in top..bottom {
-        let b = between(start.1 + ((y + corner.1).to_f32() + 0.5) * step.1, h)
+        let b = between(start.1 + ((y + corner.1).to_f32() + 0.5) * step.1, h).seen_from(p.part.y, p.part.h)
         if has_upper != b.first {
             if has_lower == b.first {
                 let free = upper
@@ -119,7 +185,7 @@ pub fn Glass.lay(mut g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw
     }
 }
 
-/// Makes row `row` of the picture as wide as the shape.
+/// Makes row `row` of what is held as wide as the shape.
 priv fn Glass.stretch(mut g: Glass, p: Picture, row: i64, to: u64, room: u64) {
     let from = (row * p.layer.width * 4).to_u64()
     for i in 0..g.columns.len() {

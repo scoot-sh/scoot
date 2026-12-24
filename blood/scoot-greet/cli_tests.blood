@@ -1,0 +1,25 @@
+/// The command line, each flag to its place.
+namespace greet
+
+priv fn wrong(a: [str]) -> str { if (try command(a)).err() is .Some(u) { u.why.clone() } else { "" } }
+
+test "each flag of session and greet reaches its place" {
+    let given = ["session", "--cage=/c", "--greeter", "/g", "--config", "/f", "--log=/l", "--journal", "/j", "--parent=7"]
+    assert command(given)? == .Session(Watched { cage: "/c", greeter: "/g", config: "/f", log: "/l", journal: "/j", parent: 7 })
+    assert command(["login", "--user=a", "--answers-fd=+5"])? == .Login(Asked { user: "a", answers: .Some(5) }) && wrong(["session", "--parent=+"]) != ""
+    assert command(["session"])? == .Session(Watched {}) && command(["login", "--user", "a"])? == .Login(Asked { user: "a" })
+    assert command(["greet", "--config", "/x"])? == .Greet("/x") && command(["greet"])? == .Greet(CONFIG)
+    let lines: [[str]; 3] = [["login", "--user", "-h", "--help"], ["session", "--cage=/c", "-h"], ["greet", "--help=x"]]
+    for line in lines { assert command(line)? == .Help }
+}
+
+test "what is wrong first is told first" {
+    let cases: [([str], str); 11] = [
+        (["session", "--parent=0", "--bogus"], "--parent needs a process id"), (["session", "--cage=/a", "--cage=b"], "--cage needs an absolute path")
+        (["session", "--cage=/a", "--cage=/b"], "--cage given twice"), (["session", "--config"], "--config needs a value"), (["greet", "--config=/a", "--config", "/b"], "--config given twice")
+        (["session", "--logs=/x"], "unknown flag `--logs`; session takes --cage, --greeter, --config, --log and --parent"), (["greet", "--log", "/x"], "unknown flag `--log`; greet takes --config")
+        (["login", "--max-attempts=0"], "--max-attempts `0` is not a number from 1 to 100"), (["login", "--max-attempts", "101", "--user"], "--max-attempts `101` is not a number from 1 to 100")
+        (["login", "--answers-fd=2147483648"], "--answers-fd `2147483648` is not a file descriptor"), (["login", "--session=a", "--session=b"], "--session given twice")
+    ]
+    for (line, why) in cases { assert wrong(line) == why }
+}

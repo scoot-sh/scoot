@@ -76,14 +76,12 @@ test "every word is taken or refused as the Rust bar does" {
 test "the pages name every flag, module and verb, and the JSON is JSON" {
     let page = scootbar.help.daemon()
     for r in scootbar.flags.ROWS { assert page.contains("${r.flag} ") }
-    for m in scootbar.module.BUILT_IN {
-        assert page.contains(m.name()) && scootbar.flags.LISTED.any({ l => l == m })
-    }
+    for m in scootbar.module.LISTED { assert page.contains(m.name()) }
     for line in page.split("\n") { assert line.len() < 100 }
     for v in scootbar.msg.VERBS { assert scootbar.help.MSG.contains("    scootbar msg ${v.usage}") && scootbar.help.MAIN.contains("msg") }
     let doc = std.json.Doc.parse(scootbar.help.json())?
     assert doc.root().get("daemon_flags") is .Some(flags) && flags.len() == scootbar.flags.ROWS.len()
-    assert doc.root().get("modules") is .Some(modules) && modules.len() == scootbar.module.BUILT_IN.len()
+    assert doc.root().get("modules") is .Some(modules) && modules.len() == scootbar.module.LISTED.len()
     assert doc.root().get("schema_version") is .Some(n) && n.as_u64() == Option<u64>.Some(1)
 }
 

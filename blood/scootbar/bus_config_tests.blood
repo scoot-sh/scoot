@@ -64,7 +64,7 @@ test "the bar without a file has all three" {
 test "every module there is fits beside all of one's own" {
     let all: Vec<str> = []
     let tables = ""
-    for m in scootbar.module.BUILT_IN { all.push("'${m.name()}'") }
+    for m in scootbar.module.LISTED { all.push("'${m.name()}'") }
     let own = 32 - all.len()
     for i in 0..scootbar.custom.MAX {
         if i < own { all.push("'b${i}'") }
