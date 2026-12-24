@@ -143,7 +143,8 @@ priv fn Scheme.name(s: Scheme, as: ImportAs) -> str fails { Bad } {
 /// Small letters and digits, with one dash for everything between them.
 pub fn slug(s: str) -> str {
     let out = ""
-    for c in std.text.lower(s).chars() {
+    // The one letter that becomes two when it is made small: an i and a dot.
+    for c in std.text.lower(s.replace("İ", "i.")).chars() {
         if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { out.push_scalar(c) }
         else if out != "" && !out.ends_with("-") { out.push("-") }
     }

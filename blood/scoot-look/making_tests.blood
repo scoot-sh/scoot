@@ -150,3 +150,7 @@ test "four hundred noisy pictures give the looks they always gave" {
     }
     assert source_hash(all) == "83d01eb303313f3d"
 }
+
+test "a name is made of any words" {
+    for (words, name) in [("Ocean  Night!", "ocean-night"), ("İstanbul", "i-stanbul"), ("ÅÄÖ", ""), ("--A1--", "a1"), ("Ünder Öld", "nder-ld")] { assert slug(words) == name }
+}

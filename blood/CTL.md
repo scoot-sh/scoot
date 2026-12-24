@@ -15,12 +15,12 @@ a client for the socket. `blood/scootctl` is the program behind `scoot msg` and
 | 2 | `subscribe`, `lock --wait` | 1, a clock | done |
 | 2 | `help`, `help TOPIC`, `help VERB`, `help --json` | nothing | done |
 | 3 | `look`: its command line and help | nothing | done |
-| 4 | `look`: `list current show validate build apply next prev random pick sync toolkit new watch preview install target export save wiring auto` | `scoot-look`, files, systemd | **refused** |
+| 4 | `look`: `list current show validate build wiring apply next prev random sync toolkit new save export auto pick preview` | `scoot-look`, files, systemd | done, `LOOKS.md` |
+| 4 | `look watch`, `install`, `target add`, `preview --capture` | downloads, a compositor | **refused** |
 | 5 | `scoot` itself: help page, version, `record`, the compositor | much more | not here |
 
-Every right `look` command ends with `look X needs scoot-look, which is not
-ported to Blood yet: use the Rust scoot` and exit 1; wrong ones are refused as
-Rust refuses them. Turning messages into `scoot-core` types (Rust's `core`
+A `look` command that is not here ends with `` `look X` is not ported to Blood
+yet: use the Rust scoot `` and exit 1; wrong ones are refused as Rust refuses them. Turning messages into `scoot-core` types (Rust's `core`
 feature) is not done either: the compositor will need it.
 
 ## Proven
