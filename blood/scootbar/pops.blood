@@ -193,7 +193,7 @@ priv fn Order.canvas(o: Order, plan: scootbar.sheet_plan.Plan, size: (i64, i64))
 }
 
 /// Whether anything shows through it somewhere.
-priv fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.active() }
+fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.active() }
 
 /// Opens one. `serial` is the press that asked for it, by which it gets all
 /// presses and keys until it closes.

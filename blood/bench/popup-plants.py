@@ -1,5 +1,5 @@
 """popup-plants.py DIR: breaks the bar's popups one way at a time, in a copy at
-DIR, and tells which of the breaks no unit test sees. ONLY=text narrows it."""
+DIR, and tells which of the breaks no unit test sees. NUMBERS="3 14" narrows it."""
 import os, subprocess, sys, time
 
 DIR = sys.argv[1]
@@ -10,7 +10,7 @@ PLANTS = [
     (S, "while n / by >= 10", "while n / by > 10"),
     (H, "if value == was { return .None }", ""),
     (H, "if h.held != .Nothing { return .None }\n    let .Some(row) = p.hit", "let .Some(row) = p.hit"),
-    (H, "{ used(s, row) } else { .None } }\n\n/// Scrolls", "{ used(s, row) } else if held is .Button(row) { used(s, row) } else { .None } }\n\n/// Scrolls"),
+    (H, "&& p.hit(x, y + h.scroll) == Option<u64>.Some(row) {", "{"),
     (H, "std.num.max(std.num.min(to, p.slack()), 0)", "std.num.max(to, 0)"),
     (H, "h.scroll = to\n    h.held = .Nothing", "h.scroll = to"),
     (H, "if next is .None && (h.on is .None || i > (h.on ?? 0))", "if h.on is .None || i > (h.on ?? 0)"),
@@ -40,7 +40,7 @@ PLANTS = [
     (P, "if b.shown.row(x.now, k) && x.visible(k)", "if x.seen.row(x.now, k) && x.visible(k)"),
     (P, "s.look != t.look || s.y != t.y || s.hand.scroll", "s.look != t.look || s.hand.scroll"),
     (P, " || (s.hand.pressed() == me) != (t.hand.pressed() == me)", ""),
-    (P, "x.waits = false\n", ""),
+    (P, "            p.all[i].waits = false\n", ""),
     (P, "if p.all[i].life.moves() { p.all[i].dirty = true }", ""),
     (P, "if x.life.moves() && !x.waits {", "if !x.waits {"),
     (P, "    p.all = []\n    p.spare = scootbar.sheet.Sheet {}\n", ""),
@@ -54,9 +54,9 @@ PLANTS = [
     (J, "    w.picks.clear()\n", ""),
     (O, "%  (muted)", "% (muted)"),
 ]
-only, seen, missed, other = os.environ.get("ONLY", ""), 0, [], []
+only, seen, missed, other = os.environ.get("NUMBERS", "").split(), 0, [], []
 for i, (name, old, new) in enumerate(PLANTS):
-    if only not in f"{i} {name} {old}":
+    if only and str(i) not in only:
         continue
     path = f"{DIR}/scootbar/{name}.blood"
     whole = open(path).read()

@@ -49,6 +49,12 @@ test "a second network ends the wait for the first" {
         assert w.join(s, 0) == ""
         let first = w.joining.pid
         assert w.join(s, 1) == "" && w.joining.pid != first && first > 0
+        // It is gone, and nobody waits for it.
+        let there = try {
+            let _ = scootkit.sys.Sys.kill(first, 0)?
+            true
+        } catch { std.os.Errno { .. } => false }
+        assert !there
         w.close()
         assert w.joining.pid == 0
     }
@@ -64,4 +70,8 @@ test "names are kept to themselves if so set, and to as many as fit" {
     assert rows.rows.len() == 0
     w.sheet(Settings {}, mut rows)
     assert rows.rows.len() == 16 && w.picks.len() == 16
+    // The list is filled anew each time.
+    rows.clear()
+    w.sheet(Settings {}, mut rows)
+    assert w.picks.len() == 16
 }

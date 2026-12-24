@@ -38,7 +38,7 @@ test "a tooltip shows after a rest, once, and never beside a popup" {
                 continue
             }
             if step is .Show(spot) {
-                if up || spent || on != Option<Spot>.Some(spot) { return false }
+                if up || spent || on != Option<Spot>.Some(spot) || now < since + 100 * MS { return false }
                 up = true
             }
             if step == .Hide { return false }

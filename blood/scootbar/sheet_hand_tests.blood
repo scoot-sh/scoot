@@ -120,6 +120,20 @@ test "a knob follows the pointer from end to end, and says each value once" {
         assert back == v || back == v - 1
     }
     assert p.value(p.knob(100, 100), 100) == 100
+    // The value is the nearest there is.
+    for x in track.lo..track.hi {
+        let off = p.value(x, 100) * (track.hi - track.lo) - (x - track.lo) * 100
+        assert std.num.max(off, 0 - off) * 2 <= track.hi - track.lo
+    }
+}
+
+test "the frame is no part of any row" {
+    let s = scootbar.sheet.Sheet {}
+    for _ in 0..3 { s.press(.Drill, .Some(1), false, .Plain) }
+    let p = planned(s, 0)
+    let (first, last) = (p.edge(), p.edge() + 3 * p.tall - 1)
+    assert p.hit(1, first) is .Some(0) && p.hit(198, last) is .Some(2)
+    assert p.hit(0, first) is .None && p.hit(199, first) is .None && p.hit(1, first - 1) is .None && p.hit(1, last + 1) is .None
 }
 
 @budget(max_heap_allocs: 0)
