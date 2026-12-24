@@ -48,6 +48,7 @@ pub fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
         b.modules.tick(b.config)
     }
     b.spread()
+    b.redress(same)
     for n in 0..b.screens.len() {
         let old = b.screens[n].stand
         b.screens[n].settle(b.config, b.modules.missing)

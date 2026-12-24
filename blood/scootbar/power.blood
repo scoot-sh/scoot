@@ -361,3 +361,30 @@ pub fn Power.ready(mut p: Power, part: Source) -> bool needs { std.os.Libc, dbus
 }
 
 priv fn warn(why: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: power: ${why}\n")) }
+
+/// Asks logind anew what it can do, if anything is left to it.
+pub fn Power.freshen(mut p: Power, s: Settings) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    p.look()
+    if !needs_logind(s) { return }
+    p.connect()
+    p.refresh()
+}
+
+/// Its popup: what went wrong last, and the rows there are.
+pub fn Menu.sheet(m: Menu, s: Settings, scoot: bool, mut out: scootbar.sheet.Sheet) {
+    if m.error != "" {
+        out.words.push_str(m.error)
+        out.row(.Nothing, .Plain)
+    }
+    for r in 0..ROWS.len() {
+        if m.refused(s, r, scoot) != "" { continue }
+        if s.icons[r] != 0 {
+            scootkit.text.push_char(mut out.words, s.icons[r])
+            out.words.push_byte(' ')
+        }
+        out.words.push_str(LABELS[r])
+        let armed = m.armed == Option<u64>.Some(r)
+        if armed { out.words.push_str("? Click again") }
+        out.press(.Power(r), .None, armed || r == LOCK, if armed { .Danger } else { .Plain })
+    }
+}

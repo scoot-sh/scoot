@@ -74,7 +74,10 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
             b.done(why)
         }
         // It is a popup of its own, under the module it is about.
-        .Toast(_) => b.error(if b.screens.any({ o => o.layer != 0 }) { "this bar has no popups yet" } else { "the bar is not on screen" })
+        .Toast(toast) => {
+            let why = b.toast(toast)
+            b.done(why)
+        }
     }
 }
 
@@ -142,5 +145,7 @@ priv fn Bar.invoke(mut b: Bar, what: scootbar.request.Invoke) -> str needs { std
         if !number && arg is .Some(_) { return "`${id}` `${action}` takes no number" }
         why = b.act(n, module, action, arg, 1)
     }
+    if why == "" { why = b.grant(n, module) }
+    b.pops.stale = true
     if why == "" { "" } else { "`${id}` ${action}: ${why}" }
 }

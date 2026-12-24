@@ -9,8 +9,6 @@ pub const SOURCES: u64 = 8
 const MOST: u64 = 1_048_576
 /// How long an answer may take before its call is forgotten, in milliseconds.
 const PATIENCE: u64 = 30_000
-/// Whether the bar has popups to show a tray menu in.
-const POPUPS: bool = false
 
 /// The modules that live here.
 @derive(Copy, Eq)
@@ -227,7 +225,7 @@ pub fn Buses.act(mut b: Buses, w: Who, action: str, arg: Option<i64>, steps: i64
     match w {
         .Media => b.media.act(mut b.buses[i].link.conn, action, arg)
         .Tray => {
-            let why = b.tray.act(mut b.buses[i].link.conn, action, arg, steps.to_u32(), c.tray, POPUPS)
+            let why = b.tray.act(mut b.buses[i].link.conn, action, arg, steps.to_u32(), c.tray, true)
             b.arm()
             why
         }

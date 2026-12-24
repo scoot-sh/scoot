@@ -48,6 +48,10 @@ pub struct Network {
     pub timer: i32
     set: bool
     pub menu: scootkit.proc.Child
+    /// Joins the network picked last.
+    pub joining: scootkit.proc.Child
+    /// The names the popup showed last, as they came.
+    picks: Vec<Vec<u8>>
     print: Print
     /// How often what it shows changed.
     turn: u32
@@ -67,7 +71,7 @@ const BATCH: u64 = 32
 const GRACE_MS: i32 = 100
 
 pub fn Network.off() -> Network {
-    Network { nets: scootbar.nets.Nets {}, main: -1, wifi: -1, timer: -1, set: false, menu: scootkit.proc.Child {}, print: Print {}, turn: 0, room: [], out: [] }
+    Network { nets: scootbar.nets.Nets {}, main: -1, wifi: -1, timer: -1, set: false, menu: scootkit.proc.Child {}, joining: scootkit.proc.Child {}, picks: [], print: Print {}, turn: 0, room: [], out: [] }
 }
 
 /// Opens the sockets and learns the links. Fails with why there is nothing to
@@ -147,6 +151,7 @@ pub fn Network.close(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } {
     if w.timer >= 0 { std.os.close_quiet(std.os.from_raw(w.timer)) }
     w.timer = -1
     w.end_menu()
+    stop(mut w.joining)
 }
 
 /// Sends the next questions. False if a socket does not take them.
@@ -297,7 +302,7 @@ pub fn Network.value(w: Network, s: Settings, mut out: Vec<u8>) {
 
 /// Runs an action. Returns why not.
 pub fn Network.act(mut w: Network, s: Settings, action: str, arg: Option<i64>) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    if action == "connect" { return if arg is .None { "takes a whole number" } else { "no such network" } }
+    if action == "connect" { return if arg is .Some(n) { w.join(s, n) } else { "takes a whole number" } }
     if action != "menu" { return "no such action" }
     if arg is .Some(_) { return "takes no number" }
     if !s.show_ssid {
@@ -321,15 +326,20 @@ pub fn Network.act(mut w: Network, s: Settings, action: str, arg: Option<i64>) -
 /// The menu ended: lets go of it.
 pub fn Network.menu_over(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } { let _ = w.menu.over(false) }
 
-/// Tells a running menu to end, and ends it if it does not soon.
-priv fn Network.end_menu(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } {
-    if w.menu.pid == 0 { return }
-    let _ = scootkit.sys.Sys.kill(0 - w.menu.pid, 15) ?? 0
-    if w.menu.ended >= 0 {
-        let fds = std.os.poll_batch(w.menu.ended, 1)
+/// The command that joins a network ended.
+pub fn Network.joined(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } { let _ = w.joining.over(false) }
+
+priv fn Network.end_menu(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } { stop(mut w.menu) }
+
+/// Tells a running command to end, and ends it if it does not soon.
+priv fn stop(mut c: scootkit.proc.Child) needs { std.os.Libc, scootkit.sys.Sys } {
+    if c.pid == 0 { return }
+    let _ = scootkit.sys.Sys.kill(0 - c.pid, 15) ?? 0
+    if c.ended >= 0 {
+        let fds = std.os.poll_batch(c.ended, 1)
         let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), GRACE_MS) ?? 0
     }
-    w.menu.kill()
+    c.kill()
 }
 
 priv fn on_wifi(signal: Option<i64>, tunnel: bool) -> Network {

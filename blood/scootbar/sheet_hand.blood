@@ -1,0 +1,130 @@
+/// What the pointer and the keys do to a popup: which row is lit, held or out of
+/// sight, and what is to be done for it. It draws and sends nothing: whoever
+/// calls compares the hand before and after to see if there is something to draw.
+namespace scootbar.sheet_hand
+
+/// What a row was used for.
+@derive(Copy, Eq)
+pub struct Used {
+    pub deed: scootbar.sheet.Deed
+    pub arg: Option<i64>
+    pub closes: bool
+}
+
+@derive(Copy, Eq)
+pub enum Held {
+    Nothing
+    Button(u64)
+    /// A knob, and the value it was pulled to.
+    Knob(u64, i64)
+}
+
+@derive(Copy, Eq)
+pub struct Hand {
+    /// The row lit, always one that can be pressed.
+    pub on: Option<u64> = .None
+    pub held: Held = .Nothing
+    pub scroll: i64 = 0
+}
+
+@derive(Copy, Eq)
+pub enum Key { Up, Down }
+
+/// The row that looks pressed.
+pub fn Hand.pressed(h: Hand) -> Option<u64> { if h.held is .Button(row) && h.on == Option<u64>.Some(row) { h.on } else { .None } }
+
+/// The value row `row` shows: its own, or what it is being pulled to.
+pub fn Hand.value(h: Hand, row: u64, own: i64) -> i64 { if h.held is .Knob(held, value) && held == row { value } else { own } }
+
+priv fn pull(value: i64) -> Option<Used> { .Some(Used { deed: .Set, arg: .Some(value), closes: false }) }
+
+priv fn button(s: scootbar.sheet.Sheet, row: Option<u64>) -> Option<u64> { if row is .Some(i) && s.rows[i].presses() { row } else { .None } }
+
+priv fn used(s: scootbar.sheet.Sheet, row: u64) -> Option<Used> { if s.rows[row].does is .Press { deed, arg, closes } { .Some(Used { deed, arg, closes }) } else { .None } }
+
+/// The pointer is at `x`, `y` of the popup.
+pub fn Hand.move_to(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan, x: i64, y: i64) -> Option<Used> {
+    if h.held is .Knob(row, was) {
+        let .Slide { most, .. } = s.rows[row].does else { return .None }
+        let value = p.value(x, most)
+        if value == was { return .None }
+        h.held = .Knob(row, value)
+        return pull(value)
+    }
+    h.on = button(s, p.hit(x, y + h.scroll))
+    .None
+}
+
+/// The button went down there. A knob moves at once.
+pub fn Hand.press(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan, x: i64, y: i64) -> Option<Used> {
+    if h.held != .Nothing { return .None }
+    let .Some(row) = p.hit(x, y + h.scroll) else { return .None }
+    match s.rows[row].does {
+        .Nothing => .None
+        .Slide { most, .. } => {
+            let value = p.value(x, most)
+            h.held = .Knob(row, value)
+            pull(value)
+        }
+        .Press { .. } => {
+            h.held = .Button(row)
+            h.on = .Some(row)
+            .None
+        }
+    }
+}
+
+/// It came up: a row is used if it went down on the same one.
+pub fn Hand.release(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan, x: i64, y: i64) -> Option<Used> {
+    let held = h.held
+    h.held = .Nothing
+    if held is .Button(row) && p.hit(x, y + h.scroll) == Option<u64>.Some(row) { used(s, row) } else { .None }
+}
+
+/// Scrolls by `steps` rows, down positive. What was held is let go.
+pub fn Hand.roll(mut h: Hand, p: scootbar.sheet_plan.Plan, steps: i64) { h.scroll_to(p, h.scroll + steps * p.tall) }
+
+priv fn Hand.scroll_to(mut h: Hand, p: scootbar.sheet_plan.Plan, to: i64) {
+    let to = std.num.max(std.num.min(to, p.slack()), 0)
+    if to == h.scroll { return }
+    h.scroll = to
+    h.held = .Nothing
+}
+
+/// Lights the next row that can be pressed, and brings it into sight.
+pub fn Hand.step(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan, key: Key) {
+    let next: Option<u64> = .None
+    for i in 0..s.rows.len() {
+        if !s.rows[i].presses() { continue }
+        match key {
+            // The first after the one lit; the last before it.
+            .Down => if next is .None && (h.on is .None || i > (h.on ?? 0)) { next = .Some(i) }
+            .Up => if h.on is .None || i < (h.on ?? 0) { next = .Some(i) }
+        }
+    }
+    let .Some(row) = next else { return }
+    h.on = next
+    let (top, edge) = (p.top(row), p.edge())
+    if p.tall >= p.height || top < h.scroll + edge && h.scroll > 0 { h.scroll_to(p, top - edge) }
+    else if top + p.tall + edge > h.scroll + p.height { h.scroll_to(p, top + p.tall + edge - p.height) }
+}
+
+/// The pointer left.
+pub fn Hand.leave(mut h: Hand) {
+    h.on = .None
+    h.held = .Nothing
+}
+
+/// Enter was pressed: uses the row lit, unless the pointer holds something.
+pub fn Hand.enter(h: Hand, s: scootbar.sheet.Sheet) -> Option<Used> { if h.held == .Nothing && h.on is .Some(row) { used(s, row) } else { .None } }
+
+/// The rows are others now: what they no longer are is let go.
+pub fn Hand.keep(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) {
+    if h.on is .Some(row) && !(row < s.rows.len() && s.rows[row].presses()) { h.on = .None }
+    match h.held {
+        .Nothing => {}
+        .Button(row) => if !(row < s.rows.len() && s.rows[row].presses()) { h.held = .Nothing }
+        .Knob(row, _) => if !(row < s.rows.len() && s.rows[row].does is .Slide { .. }) { h.held = .Nothing }
+    }
+    h.scroll = std.num.min(h.scroll, p.slack())
+}
