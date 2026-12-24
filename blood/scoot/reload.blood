@@ -219,7 +219,7 @@ priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report
 
 fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     let all = "could not reload config file `${path}`: ${why}; keeping the running config"
-    scoot.log.warn("${all}")
+    scoot.log.error(all)
     s.remark("Reload failed: ${all}")
     Refused { why: all }
 }
