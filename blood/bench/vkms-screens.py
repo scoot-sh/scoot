@@ -162,6 +162,26 @@ def cost(scoot, how, frames=240):
     return out
 
 
+def copies(scoot, name, frames=120):
+    """What goes to the GPU for a window in shared memory, by what changes in it:
+    all of it, as in a terminal that scrolls, or a line after a scroll."""
+    out = []
+    for what, lines in (('scrolls', [(0, 700)]), ('a line, all of it, by turns', [(0, 700), (300, 20)]), ('two lines', [(10, 20), (650, 20)])):
+        w = Screen(scoot, '--renderer', 'gpu', config='[appearance]\ncorner_radius = 12\n[animation]\nenabled = false\n', env={'LD_PRELOAD': os.environ['REFUSE_SO'], 'COUNT': '1'})
+        c = w.client('a'); s = c.window('a', 0xff336699, (500, 700)); other = w.client('b'); other.window('b', 0xffcc8844); bs = [c.buffer(500, 700, 0xff000000 | k * 0x204060) for k in range(1, 4)]; w.still(300); c.got.clear(); w.move(250, 300)
+        spent = lambda: sum(int(open(f'/proc/{w.pid}/task/{t}/schedstat').read().split()[0]) for t in os.listdir(f'/proc/{w.pid}/task')) / 1e6
+        at = spent()
+        for i in range(frames):
+            call = s.frame(); s.attach(bs[i % 3], 0, 0)
+            for y, high in (lines if what == 'two lines' else [lines[i % len(lines)]]): s.damage_buffer(0, y, 500, high)
+            s.commit(); end = time.time() + 1
+            while not any(t is call for t, _, _ in c.got) and time.time() < end: c.hear(0.1)
+            c.got.clear()
+        ms = (spent() - at) / frames; code, said = w.end(); m = re.findall(r'count: (\d+) flushes, (\d+) copies, (\d+) bytes, (\d+) after a drawing, (\d+) drawings', said)
+        n = [int(x) for x in m[-1]] if m else [0] * 5; n = [x / (n[0] or frames) for x in n]
+        print(f'{name} | {what} | {ms:.2f} ms a frame, and for each: {n[1]:.1f} copies, {n[2] / 1024:.0f} KB, {n[3]:.1f} of them after a drawing, {n[4]:.1f} drawings{"" if code in (0, 143) else f" | ended with {code}"}', flush=True)
+
+
 def costs(rust, blood):
     import statistics
     got = {}
@@ -332,6 +352,7 @@ if __name__ == '__main__':
     rust, blood = sys.argv[1:3]; bad = 0
     if sys.argv[3:] == ['several']: sys.exit(several(rust, blood) > 0)
     if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
+    if sys.argv[3:] == ['copies']: [copies(s, n) for s, n in ((rust, 'rust'), (blood, 'blood')) if s != '-']; sys.exit()
     if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) if s != '-' for how in ('gpu', 'cpu')); sys.exit(bad > 0)
     if sys.argv[3:] == ['refusals']: bad = refusals(blood, os.environ['REFUSE_SO']); print(f'{bad} wrong'); sys.exit(bad > 0)
     runs = [('blood cpu', blood, 'cpu'), ('blood gpu', blood, 'gpu'), ('rust gpu', rust, 'gpu'), ('rust cpu', rust, 'cpu')]

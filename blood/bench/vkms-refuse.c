@@ -211,6 +211,37 @@ int ioctl(int fd, unsigned long request, ...) {
     return r;
 }
 
+// With $COUNT, at the end: how often pixels were copied to the GPU, how many
+// bytes, and how often that was after a drawing not sent off yet, which makes a
+// real driver end that one first; for each change of the screen.
+static struct { uint64_t calls, bytes, breaks, draws, changes; int drew; } count;
+static void told(void);
+static void (*gl_part)(uint32_t, int, int, int, int, int, uint32_t, uint32_t, const void *);
+static void my_part(uint32_t a, int b, int c, int d, int w, int h, uint32_t e, uint32_t f, const void *p) {
+    if (++count.calls % 40 == 0) told();
+    count.bytes += (uint64_t)w * h * 4; count.breaks += count.drew; count.drew = 0;
+    gl_part(a, b, c, d, w, h, e, f, p);
+}
+static void (*gl_draw)(uint32_t, int, int), (*gl_draws)(uint32_t, int, int, int), (*gl_flush)(void);
+static void my_draw(uint32_t a, int b, int c) { count.draws++; count.drew = 1; gl_draw(a, b, c); }
+static void my_draws(uint32_t a, int b, int c, int d) { count.draws++; count.drew = 1; gl_draws(a, b, c, d); }
+static void my_flush(void) { count.drew = 0; count.changes++; gl_flush(); if (count.changes % 40 == 0) told(); }
+static void *counted(const char *name, void *f) {
+    if (!f || !getenv("COUNT")) return f;
+    if (!strcmp(name, "glTexSubImage2D")) { gl_part = f; return my_part; }
+    if (!strcmp(name, "glDrawArrays")) { gl_draw = f; return my_draw; }
+    if (!strcmp(name, "glDrawArraysInstanced")) { gl_draws = f; return my_draws; }
+    if (!strcmp(name, "glFlush")) { gl_flush = f; return my_flush; }
+    return f;
+}
+static void *(*egl_address)(const char *);
+static void *my_address(const char *name) { return counted(name, egl_address(name)); }
+// Now and then, as not every program ends in order.
+__attribute__((destructor)) static void told(void) {
+    if (!getenv("COUNT") || !count.calls) return;
+    dprintf(2, "  count: %llu flushes, %llu copies, %llu bytes, %llu after a drawing, %llu drawings\n", (unsigned long long)count.changes, (unsigned long long)count.calls, (unsigned long long)count.bytes, (unsigned long long)count.breaks, (unsigned long long)count.draws);
+}
+
 static uint32_t (*gl_error)(void);
 static uint32_t my_error(void) {
     uint32_t also = 0, code = no(GL, 0, &also);
@@ -221,7 +252,8 @@ static uint32_t my_error(void) {
 void *dlsym(void *lib, const char *name) {
     static void *(*real)(void *, const char *);
     if (!real) real = dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.17");
-    void *f = real(lib, name);
+    void *f = counted(name, real(lib, name));
+    if (f && getenv("COUNT") && !strcmp(name, "eglGetProcAddress")) { egl_address = f; return my_address; }
     if (f && !strcmp(name, "glGetError")) { gl_error = f; return my_error; }
     return f;
 }

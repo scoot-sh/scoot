@@ -49,6 +49,21 @@ pub fn Damage.add(mut d: Damage, r: Rect) {
 
 pub fn Damage.append(mut d: Damage, more: Damage) { for i in 0..more.n { d.add(more.rects[i]) } }
 
+/// Whether `r` has anything of it.
+pub fn Damage.touches(d: Damage, r: Rect) -> bool { for i in 0..d.n { if !d.rects[i].both(r).is_empty() { return true } }; false }
+
+/// Whether what of it is in `r` is surely in `all` too.
+pub fn Damage.within(d: Damage, all: Damage, r: Rect) -> bool {
+    for i in 0..d.n {
+        let part = d.rects[i].both(r)
+        if part.is_empty() { continue }
+        let there = false
+        for k in 0..all.n { there = there || all.rects[k].covers(part) }
+        if !there { return false }
+    }
+    true
+}
+
 pub fn Damage.clear(mut d: Damage) { d.n = 0 }
 
 pub fn Rect.width(r: Rect) -> i64 { r.x1 - r.x0 }

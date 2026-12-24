@@ -1,0 +1,42 @@
+/// Which pixels go to the GPU: what it never had, or what is new, once.
+namespace scoot.glass
+
+priv fn at(x: i64, y: i64, w: i64, h: i64) -> scoot.world.Rect { scoot.world.Rect.sized(x, y, w, h) }
+
+priv fn list(rects: [scoot.world.Rect]) -> scoot.world.Damage {
+    let d = scoot.world.Damage {}
+    for r in rects { d.add(r) }
+    d
+}
+
+/// A window of 100 by 80 at (10, 20), of which the texture has `have`.
+priv fn window(have: scoot.world.Rect, news: bool) -> (Skin, scoot.world.Piece) {
+    let whole = at(10, 20, 100, 80)
+    (Skin { key: 1, texture: scoot_gl.Texture.none(), have, news }, scoot.world.Piece { key: 1, whole, seen: whole, solid: whole, from: at(0, 0, 100, 80), width: 100, height: 80, stride: 400 })
+}
+
+test "only what is new of a drawn part is copied, or all that was never there" {
+    let news = list([at(20, 30, 10, 5), at(0, 0, 12, 22)])
+    let (s, p) = window(at(0, 0, 100, 80), true)
+    s.want(p, at(10, 20, 100, 40), news)
+    assert s.sum == 50 + 4 && s.box == at(0, 0, 20, 15) && !s.lacks
+    // The rest of the window has none.
+    s.want(p, at(10, 60, 100, 40), news)
+    assert s.sum == 54
+    let (s, p) = window(at(0, 0, 100, 80), false)
+    s.want(p, p.seen, news)
+    assert s.sum == 0
+    let (s, p) = window(at(0, 0, 100, 40), false)
+    s.want(p, at(10, 20, 100, 40), news)
+    assert s.sum == 0
+    s.want(p, at(10, 60, 100, 40), news)
+    assert s.lacks && s.sum == 4000 && s.box == at(0, 40, 100, 40)
+}
+
+test "news that no part of the frame shows are not forgotten" {
+    let news = list([at(0, 0, 10, 10), at(50, 50, 10, 10)])
+    assert news.touches(at(9, 9, 5, 5)) && !news.touches(at(10, 0, 40, 60)) && !scoot.world.Damage {}.touches(at(0, 0, 9, 9))
+    assert news.within(list([at(0, 0, 100, 100)]), at(0, 0, 60, 60)) && !news.within(list([at(0, 0, 20, 20)]), at(0, 0, 60, 60))
+    // The other is elsewhere.
+    assert news.within(list([at(0, 0, 20, 20)]), at(0, 0, 40, 40)) && !news.within(scoot.world.Damage {}, at(0, 0, 40, 40)) && scoot.world.Damage {}.within(scoot.world.Damage {}, at(0, 0, 9, 9))
+}

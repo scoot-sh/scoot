@@ -16,6 +16,7 @@ pub fn Gpu.open_on(card: i32) -> Gpu needs { scoot_gl.Loader, scoot_gl.Driver, s
 fn Gpu.put_off(mut g: Gpu, mut p: scoot.paint.Painter) {
     p.deep = p.plan.deep()
     p.plan.lag.append(p.plan.damage)
+    p.plan.news.append(p.plan.damage)
     // Their textures are wanted, though not now.
     for piece in p.plan.pieces { if g.skins.find_index({ s => s.key == key_of(piece) }) is .Some(k) { g.skins[k].used = true } }
     p.plan.drawn()
@@ -27,8 +28,9 @@ pub fn Gpu.draw_on(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
     p.plan.turn()
     let why = g.dress(p.plan)
     if why.is_empty() {
-        g.glass.aim(.Some(to))
         p.plan.cut(stale)
+        g.fetch(mut p, w.art, stale)
+        g.glass.aim(.Some(to))
         for i in 0..p.plan.parts.len() { g.redraw(mut p, mut w, p.plan.parts[i]) }
         if tip is .Some(at) { g.lay_hand(p, at) }
         g.glass.aim(.None)
@@ -47,8 +49,13 @@ priv fn Gpu.lay_hand(mut g: Gpu, p: scoot.paint.Painter, tip: scoot.world.Tip) n
     if g.hand.w != w || g.hand.h != h {
         g.glass.drop(g.hand)
         g.hand = g.glass.texture(w, h)
+        g.has.clear()
     }
-    g.glass.put(g.hand, area(scoot.world.Rect.sized(0, 0, w, h)), scoot.sys.address_of(p.card.pixels), w * 4)
+    if g.has != p.card.pixels {
+        g.has.clear()
+        g.has.push_bytes(p.card.pixels)
+        g.glass.put(g.hand, area(scoot.world.Rect.sized(0, 0, w, h)), scoot.sys.address_of(p.card.pixels), w * 4)
+    }
     g.glass.show(g.hand, area(part), scoot_gl.Look { left, top, last_x: w - 1, last_y: h - 1, alpha: true })
 }
 
@@ -61,6 +68,7 @@ pub fn Gpu.catch_up(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.W
     why = g.dress(p.plan)
     if why.is_empty() {
         p.plan.cut(p.plan.lag)
+        g.fetch(mut p, w.art, p.plan.lag)
         for i in 0..p.plan.parts.len() { g.redraw(mut p, mut w, p.plan.parts[i]) }
         for i in 0..p.plan.lag.n { g.glass.take(area(p.plan.lag.rects[i]), p.width, mut p.frame) }
         why = g.glass.fault()
