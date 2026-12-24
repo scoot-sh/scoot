@@ -1,0 +1,89 @@
+/// Reading a look: what is refused and why, and that nothing breaks it.
+namespace scoot_look
+
+priv fn first_fault(text: str) -> str { if read(std.bytes.of_str(text)) is .Err(bad) { bad[0].text() } else { "" } }
+
+test "each setting out of its bounds is named with what it must be" {
+    let cases: [(str, str, str); 16] = [
+        ("#101014", "#10101", "palette.background: must be exactly #rrggbb"), ("10.5", "3.9", "fonts.size: must be 4 to 192 points"), ("= 20", "= 65", "shape.radius: "),
+        ("0.8", "1.1", "opacity.bar: "), ("gradient", "shiny", "effects.fill: must be one of solid, gradient"), ("wall.webp", "../w.webp", "wallpaper.image: path must not contain"),
+        ("wall.webp", "wall.txt", "wallpaper.image: "), ("16:9,21:9", "16:9,32:18", "wallpaper.aspects: "), ("temperature = 3000", "temperature = 999", "night.temperature: "),
+        ("\"bar.radius\"", "\"bar.nothing\"", "apps.scootbar[bar.nothing]"), ("apps.scootnotify", "apps.other", "apps.other"), ("polarity = \"dark\"", "polarity = \"dim\"", ""),
+        ("time = \"night\"", "time = \"noon\"", "wallpaper.variant.night"), ("targets.mine", "targets.Mine", "targets.Mine"), ("schema = 1", "schema = 2", "schema"), ("\"Plain\"", "\"P\\nlain\"", "title"),
+    ]
+    for (from, to, says) in cases {
+        let fault = first_fault(PLAIN.replace(from, to))
+        if fault == "" || !fault.contains(says) { assert "${to}: ${fault}" == says }
+    }
+    assert first_fault(PLAIN) == "" && first_fault(PLAIN.replace("schema = 1", "schema = -1")).contains("takes a whole number")
+}
+
+test "a stranger's look must say its license and may not fetch without a pin" {
+    let s = sheet_of(PLAIN.replace("license = \"MIT\"\n", ""))
+    let bad: Vec<Bad> = []
+    check_origin(s, .Installed, mut bad)
+    assert bad.len() > 0
+    bad = []
+    check_origin(sheet_of(PLAIN), .User, mut bad)
+    assert bad.len() == 0
+}
+
+/// The text with some of its bytes changed, dropped or doubled.
+priv fn bent(mut t: std.Tape, text: str) -> Vec<u8> {
+    let d = std.bytes.of_str(text)
+    let marks = b"[]{}\"'=#.,-_019ax\\\n \x00\xff"
+    for _ in 0..t.pick(4) {
+        let at = t.pick(d.len())
+        match t.pick(4) {
+            0 => d[at] = marks[t.pick(marks.len())]
+            1 => { let _ = d.remove(at) ?? 0 }
+            2 => { let _ = d.insert(at, marks[t.pick(marks.len())]) ?? () }
+            _ => {
+                let from = t.pick(d.len())
+                let piece = d.view_range(from, std.num.min(from + t.pick(60), d.len())).to_vec()
+                for i in 0..piece.len() { let _ = d.insert(at + i, piece[i]) ?? () }
+            }
+        }
+    }
+    d
+}
+
+test "any damaged look is refused with a reason, or reads, resolves and renders" {
+    verify.property(seed: 5, trials: 1500) { mut t =>
+        match read(bent(mut t, PLAIN)) {
+            .Err(bad) => bad.len() > 0 && !bad.any({ b => b.why == "" })
+            .Ok(s) => {
+                let sources: Map<str, Source> = Map.new()
+                sources.insert("x", Source { t: s, origin: .User })
+                try {
+                    let l = resolve(sources, "x")?
+                    let i = Inputs { wallpaper: "/w/a.png", popup: true }
+                    // Each file made of it must itself be TOML that parses.
+                    for made in [l.scoot(i)?, l.bar(i), l.greet(i), l.launch(i), l.notify(i)] { let _ = toml.parse(made)? }
+                    l.pairs(.Shipped).len() > 8
+                } catch {
+                    Bad { why, .. } => why != ""
+                    toml.Error { .. } => false
+                }
+            }
+        }
+    }
+}
+
+test "text and numbers come back from what is written as they went in" {
+    verify.property(seed: 6, trials: 4000) { mut t =>
+        let text = ""
+        for _ in 0..t.pick(12) { text.push_scalar([0x22u32, 0x5c, 0x0a, 0x09, 0x1f, 0x7f, 0x41, 0xe9, 0x1f600, 0x20, 0x00][t.pick(11)]) }
+        let number = t.pick(1_000_000).to_f64() / (if t.pick(2) == 0 { 10.0 } else { 1e9 })
+        let s = Sheet {}
+        s.put_text("a b", text, text)
+        s.put_real("a b", "number", number)
+        let out = ""
+        s.write(mut out, [])
+        try {
+            let .Table { entries } = toml.parse(out)? else { return false }
+            let .Table { entries: rows } = entries[0].value else { return false }
+            rows.any({ r => r.key == text && r.value is .Str { v } && v == text }) && rows.any({ r => r.key == "number" && r.value is .Float { v } && v == number })
+        } catch { toml.Error { .. } => false }
+    }
+}

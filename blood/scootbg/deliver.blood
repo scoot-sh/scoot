@@ -1,0 +1,144 @@
+/// `apply-config`: takes the section to the daemon, starting one if there is
+/// none.
+namespace scootbg
+
+/// No daemon runs, and none may be started.
+pub struct Nobody {}
+
+/// How long a daemon may take to be there, in nanoseconds.
+const START_WAIT: u64 = 5_000_000_000
+
+priv fn sleep_ms(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+
+/// Applies `s` in `profile`. Returns the exit code.
+pub fn apply_config(profile: str, s: Section) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    try {
+        deliver(profile, s, true)?
+        0
+    } catch {
+        Refused { why } => complain(why)
+        Nobody {} => complain(NOBODY)
+    }
+}
+
+priv const NOBODY: str = "no daemon answered, and none was starting, so the section was not sent"
+
+priv fn complain(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("scootbg: apply-config: ${why}")
+    1
+}
+
+/// Is the daemon for `s`, unless another came first: then `s` goes to that.
+pub fn serve_config(profile: str, s: Section) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    for last in [false, true] {
+        let raced = try {
+            serve(Start { profile: profile.clone(), restore: true, section: .Some(s.clone()) })?
+            false
+        } catch {
+            Taken { .. } => true
+            Refused { why } => {
+                std.sys.Stdio.eprintln("scootbg: ${why}")
+                return 1
+            }
+        }
+        if !raced { return 0 }
+        try {
+            deliver(profile, s, false)?
+            return 0
+        } catch {
+            Refused { why } => return complain(why)
+            Nobody {} => if last { return complain(NOBODY) }
+        }
+    }
+    1
+}
+
+priv fn deliver(profile: str, s: Section, may_start: bool) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, Nobody } {
+    let at = paths()?
+    let lock = at.socket.replace(".sock", ".lock")
+    let began = std.sys.Clock.now()
+    let started = false
+    let child = scootkit.proc.Child {}
+    loop {
+        let refused: i32 = try {
+            let call = scootkit.control.Call.to(at.socket, "{\"protocol\":${PROTOCOL},\"type\":\"version\"}\n${Request.line(.Apply { profile: profile.clone(), section: s.clone() })}")?
+            defer call.close()
+            return talk(mut call, at, s, mut child)?
+        } catch {
+            std.os.Errno { code } => code
+            Refused { why } => fail refuse(why)
+        }
+        if !nobody(refused) { fail refuse("${at.socket}: ${trouble(refused)}") }
+        if started { if child.over(false) is .Some(status) { if status != 0 { fail refuse("the daemon it started exited (${scootkit.proc.how(status)}) before answering; why is above") } } } else {
+            let free = try { std.os.into_raw(std.os.lock_file(lock)?) } catch {
+                std.os.Errno { code } if code == std.os.EAGAIN => -1
+                std.os.Errno { code } => fail refuse("cannot lock ${lock}: ${trouble(code)}")
+            }
+            if free >= 0 {
+                defer std.os.close_quiet(std.os.from_raw(free))
+                if !may_start { fail Nobody {} }
+                if s.is_empty() { return record_clear(profile, s)? }
+            }
+            if free >= 0 {
+                started = true
+                child = try { scootkit.proc.detach(["/proc/self/exe", "apply-config", SERVE, "--profile=${profile}", s.canonical.clone()])? } catch { std.os.Errno { code } => fail refuse("cannot start the daemon: ${trouble(code)}") }
+            }
+        }
+        let gone = std.sys.Clock.now() - began
+        if gone >= START_WAIT { fail refuse("${if started { "the daemon it started" } else { "a daemon holds the lock but" }} did not answer on ${at.socket} within ${START_WAIT / 1_000_000_000} s") }
+        // Soon at first: a daemon is up in a few milliseconds.
+        sleep_ms(if gone < 50_000_000 { 1 } else { 15 })
+    }
+}
+
+/// Nothing to show and no daemon: only the state file is told.
+priv fn record_clear(profile: str, s: Section) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    let .Some(dir) = state_dir() else { return }
+    let file = "${dir}/${profile}"
+    let print = s.fingerprint()
+    let kept = try { read_kept(file)? } catch { Unread { why } => fail refuse("cannot read the state file ${file}: ${why}; the empty section was not recorded there (fix or remove it)") }
+    if kept is .Some(k) {
+        if k.newer { fail refuse("the state file ${file} is a newer scootbg's; the empty section was not recorded there, so as not to write over it") }
+        if k.fingerprint == .Some(print.clone()) { return }
+    }
+    let cleared = Choices { wishes: [Wish { made: 1 }] }
+    let (text, _) = write_state(profile, .Some(print), mut cleared)
+    write_whole(file, text) catch { std.os.Errno { code } => fail refuse("cannot write the state file ${file}: ${trouble(code)}") }
+}
+
+priv fn talk(mut call: scootkit.control.Call, at: Paths, s: Section, mut child: scootkit.proc.Child) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    let wait = PATIENCE + s.longest()
+    let lines: Vec<str> = []
+    for _ in 0..2 {
+        let got: Option<str> = try { call.next_line(wait.to_i32())? } catch {
+            std.os.Errno { code } if code == std.os.ETIMEDOUT => fail refuse("the daemon did not answer within ${wait / 1000} s (the change may still happen)")
+            std.os.Errno { code } if code == std.os.EPIPE || code == std.os.ECONNRESET => .None
+            std.os.Errno { code } => fail refuse("talking to the daemon: ${trouble(code)}")
+        }
+        let .Some(line) = got else { fail hung_up(mut child) }
+        lines.push(line.clone())
+        if lines.len() == 2 { break }
+        match read_reply(line) {
+            .Version { version } => if version != VERSION { std.sys.Stdio.eprintln("scootbg: apply-config: warning: the running daemon is scootbg ${version} and this is ${VERSION}; both speak protocol ${PROTOCOL}, so the section was sent, but it is applied by that build: `scootbg kill` it and run apply-config again to use this one") }
+            .Error { message } => fail refuse("the running daemon refused this scootbg's protocol ${PROTOCOL}: ${message}; it is from another scootbg build: `scootbg kill` it, then run apply-config again (scoot does on reload)")
+            _ => fail refuse("unreadable reply from the daemon: ${scootkit.words.debug(line)}")
+        }
+    }
+    match read_reply(lines[1]) {
+        .Ok => {}
+        .Error { message } if message.starts_with("unknown request") => fail refuse("the running daemon predates apply-config (${message}); `scootbg kill` it, then run apply-config again (scoot does on reload)")
+        .Error { message } => fail refuse("daemon: ${message}")
+        _ => fail refuse("unreadable reply from the daemon: ${scootkit.words.debug(lines[1])}")
+    }
+}
+
+/// Why the daemon hung up, if it is one that was started here.
+priv fn hung_up(mut child: scootkit.proc.Child) -> Refused needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    for _ in 0..200 {
+        if child.pid == 0 { break }
+        if child.over(false) is .Some(status) {
+            if status != 0 { return refuse("the daemon it started exited (${scootkit.proc.how(status)}) before answering; why is above") }
+        } else { sleep_ms(1) }
+    }
+    refuse("the daemon closed the connection before answering (it was stopped, or it lost the compositor); the section may not be applied: run apply-config again")
+}

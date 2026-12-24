@@ -1,0 +1,77 @@
+/// Which wish counts, against the plain rule: the latest that speaks for an
+/// output and its workspace.
+namespace scootbg
+
+const NAMES: [str; 2] = ["A", "B"]
+
+priv fn one_of(k: u64) -> Option<str> { if k == 0 { .None } else { .Some(NAMES[k - 1].clone()) } }
+
+priv fn latest(all: [Wish], output: Option<str>, workspace: Option<str>) -> Option<Wish> {
+    let best: Option<Wish> = .None
+    for w in all { if w.output == output && w.workspace == workspace && (if best is .Some(b) { w.made > b.made } else { true }) { best = .Some(w.clone()) } }
+    best
+}
+
+priv fn later(a: Option<Wish>, b: Option<Wish>) -> Option<Wish> {
+    let .Some(x) = a else { return b.clone() }
+    let .Some(y) = b else { return a.clone() }
+    if x.made > y.made { a.clone() } else { b.clone() }
+}
+
+/// The wish that counts, said as plainly as can be.
+priv fn plainly(all: [Wish], output: Option<str>, active: Option<str>) -> u64 {
+    let best = later(latest(all, .None, .None), latest(all, output, .None))
+    if active is .Some(_) { for own in [false, true] {
+        let on: Option<str> = if own { output.clone() } else { .None }
+        let w = latest(all, on, active)
+        if w is .Some(x) { if x.show is .Some(_) && !x.lost { best = later(best, w) } }
+    } }
+    if best is .Some(w) { w.made } else { 0 }
+}
+
+test "the latest wish counts, in whatever order wishes are done" {
+    verify.property(seed: 31, trials: 4000) { mut t =>
+        let c = Choices {}
+        let all: Vec<Wish> = []
+        let numbers: Vec<u64> = []
+        for n in 1..t.uint_span(2, 9) { numbers.push(n) }
+        let ok = true
+        while numbers.len() > 0 {
+            let made = numbers.try_remove(t.pick(numbers.len())) ?? 0
+            let w = Wish { output: one_of(t.pick(3)), workspace: one_of(t.pick(3)), made, lost: t.pick(6) == 0 }
+            if t.pick(4) != 0 { w.show = .Some(.Plain { color: BLACK }) }
+            all.push(w.clone())
+            let _ = c.put(w)
+            for on in 0..2u64 { for space in 0..3u64 {
+                let i = c.winner(one_of(on + 1), one_of(space))
+                ok = ok && (if i is .Some(k) { c.wishes[k].made } else { 0 }) == plainly(all, one_of(on + 1), one_of(space))
+            } }
+        }
+        // Letting go of cleared workspaces changes nothing that shows.
+        let tidy = c.clone()
+        tidy.tidy()
+        for space in 0..3u64 {
+            let (a, b) = (c.winner(one_of(1), one_of(space)), tidy.winner(one_of(1), one_of(space)))
+            ok = ok && (if a is .Some(k) { c.wishes[k].made } else { 0 }) == (if b is .Some(k) { tidy.wishes[k].made } else { 0 })
+        }
+        ok
+    }
+}
+
+test "a workspace keeps its place in the list, whatever is kept meanwhile" {
+    let c = Choices {}
+    for (name, made) in [("a", 1u64), ("b", 2), ("a", 3)] {
+        let _ = c.put(Wish { workspace: .Some(name.clone()), show: .Some(.Plain { color: BLACK }), made })
+        let _ = write_state("p", .None, mut c)
+    }
+    assert c.wishes.len() == 2 && c.wishes[0].workspace == .Some("a") && c.wishes[0].made == 3
+}
+
+test "there are only so many workspaces, but one that is mapped can change" {
+    let c = Choices {}
+    for i in 0..MAX_WORKSPACES { let _ = c.put(Wish { workspace: .Some("${i}"), show: .Some(.Plain { color: BLACK }), made: i + 1 }) }
+    assert c.mapped() == MAX_WORKSPACES
+    assert c.full_for(Wish { workspace: .Some("x"), show: .Some(.Plain { color: BLACK }) })
+    assert !c.full_for(Wish { workspace: .Some("3"), show: .Some(.Plain { color: BLACK }) })
+    assert !c.full_for(Wish { workspace: .Some("x") }) && !c.full_for(Wish { show: .Some(.Plain { color: BLACK }) })
+}

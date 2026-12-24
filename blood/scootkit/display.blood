@@ -1,0 +1,146 @@
+/// A Wayland connection that knows what every object on it is, by a name of
+/// the app's own: an enum with whatever finds the thing again. Events of an
+/// object already let go never reach the app.
+namespace scootkit.display
+
+priv enum Slot<K: std.Copy> {
+    /// The id may be used again.
+    Free
+    /// Let go here; the compositor may still speak of it.
+    Dead
+    Is { what: K }
+}
+
+pub struct Display<K: std.Copy> {
+    pub wire: scootkit.wire.Wire
+    /// By id: those made here, and those the compositor made.
+    priv ours: Vec<Slot<K>>
+    priv theirs: Vec<Slot<K>>
+    priv free: Vec<u32>
+}
+
+/// Where the compositor's own ids start.
+const THEIRS: u32 = 0xff000000
+/// More than any compositor makes, so a broken one cannot fill the memory.
+const MAX_THEIRS: u64 = 65536
+
+pub fn Display.on<K: std.Copy>(socket: i32) -> Display<K> {
+    let d: Display<K> = Display { wire: scootkit.wire.Wire.new(socket), ours: [], theirs: [], free: [] }
+    // No object, and the display itself.
+    d.ours.push(.Dead)
+    d.ours.push(.Dead)
+    d
+}
+
+/// Connects to `WAYLAND_DISPLAY`.
+pub fn Display.connect<K: std.Copy>() -> Display<K> needs { std.sys.Env, std.os.Libc } fails { scootkit.wire.Lost } {
+    let name = std.os.env("WAYLAND_DISPLAY") ?? ""
+    if name == "" { name = "wayland-0" }
+    let path = if name.starts_with("/") { name.clone() } else {
+        let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+        if dir == "" { fail scootkit.wire.Lost { why: "XDG_RUNTIME_DIR is not set" } }
+        "${dir}/${name}"
+    }
+    let socket = try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
+        std.os.Errno { .. } => fail scootkit.wire.Lost { why: "no Wayland compositor at ${path}" }
+    }
+    Display.on(socket)
+}
+
+/// An id for a new object.
+pub fn Display.id<K: std.Copy>(mut d: Display<K>, what: K) -> u32 {
+    if d.free.try_pop() is .Some(id) {
+        d.ours[id.to_u64()] = .Is { what }
+        return id
+    }
+    d.ours.push(.Is { what })
+    (d.ours.len() - 1).to_u32()
+}
+
+/// Names an object that the compositor made.
+pub fn Display.adopt<K: std.Copy>(mut d: Display<K>, id: u32, what: K) {
+    if id < THEIRS { return }
+    let at = (id - THEIRS).to_u64()
+    if at >= MAX_THEIRS { return }
+    while d.theirs.len() <= at { d.theirs.push(.Free) }
+    d.theirs[at] = .Is { what }
+}
+
+pub fn Display.what<K: std.Copy>(d: Display<K>, id: u32) -> Option<K> {
+    let (list_theirs, at) = if id >= THEIRS { (true, (id - THEIRS).to_u64()) } else { (false, id.to_u64()) }
+    if at >= (if list_theirs { d.theirs.len() } else { d.ours.len() }) { return .None }
+    match if list_theirs { d.theirs[at] } else { d.ours[at] } {
+        .Is { what } => .Some(what)
+        .Free | .Dead => .None
+    }
+}
+
+/// Lets go of an object without a word: it ended by itself.
+pub fn Display.gone<K: std.Copy>(mut d: Display<K>, id: u32) {
+    if id >= THEIRS {
+        let at = (id - THEIRS).to_u64()
+        if at < d.theirs.len() { d.theirs[at] = .Free }
+    } else if id > 1 && id.to_u64() < d.ours.len() { d.ours[id.to_u64()] = .Dead }
+}
+
+/// Destroys an object by the request `opcode`; none for an id of 0.
+pub fn Display.destroy<K: std.Copy>(mut d: Display<K>, id: u32, opcode: u32) {
+    if id == 0 { return }
+    d.wire.call(id, opcode)
+    d.gone(id)
+}
+
+/// Asks for the list of globals.
+pub fn Display.registry<K: std.Copy>(mut d: Display<K>, what: K) -> u32 {
+    let id = d.id(what)
+    d.wire.begin(1, 1)
+    d.wire.uint(id)
+    d.wire.end()
+    id
+}
+
+/// Has the compositor answer, as `what`, once it has done all asked so far.
+pub fn Display.sync<K: std.Copy>(mut d: Display<K>, what: K) -> u32 {
+    let id = d.id(what)
+    d.wire.begin(1, 0)
+    d.wire.uint(id)
+    d.wire.end()
+    id
+}
+
+/// Binds the global that `e`, an event of the `registry`, tells of, at no
+/// more than the version `most`.
+pub fn Display.bind<K: std.Copy>(mut d: Display<K>, registry: u32, e: scootkit.wire.Event, most: u32, what: K) -> u32 {
+    let offered = d.wire.word(e, d.wire.after(e, 1))
+    let raw = d.wire.bytes(e, 1).to_vec()
+    d.bind_named(registry, d.wire.word(e, 0), raw.view_range(0, std.num.max(raw.len(), 1) - 1), std.num.min(offered, most), what)
+}
+
+pub fn Display.bind_named<K: std.Copy>(mut d: Display<K>, registry: u32, name: u32, interface: [u8], version: u32, what: K) -> u32 {
+    let id = d.id(what)
+    d.wire.begin(registry, 0)
+    d.wire.uint(name)
+    d.wire.text(interface)
+    d.wire.uint(version)
+    d.wire.uint(id)
+    d.wire.end()
+    id
+}
+
+/// The next event for the app, and what it is of.
+pub fn Display.next<K: std.Copy>(mut d: Display<K>) -> Option<(K, scootkit.wire.Event)> fails { scootkit.wire.Lost } {
+    while d.wire.next()? is .Some(e) {
+        if e.object == 1 {
+            if e.opcode == 0 {
+                let said = std.text.from_utf8_lossy(d.wire.bytes(e, 2)).replace("\0", "")
+                fail scootkit.wire.Lost { why: "the compositor refused a request: ${said}" }
+            }
+            let id = d.wire.word(e, 0)
+            if e.opcode == 1 && id > 1 && id.to_u64() < d.ours.len() && !(d.ours[id.to_u64()] is .Free) {
+                d.ours[id.to_u64()] = .Free
+                d.free.push(id)
+            }
+        } else if d.what(e.object) is .Some(what) { return .Some((what, e)) }
+    }
+    .None
+}

@@ -1,0 +1,197 @@
+/// Files a person adds for programs scoot does not know: a template with
+/// `{{ palette.accent | rgb }}` in it, and what to run when it changed.
+namespace scoot_look
+
+const MAX_ARGV: u64 = 16
+const MAX_ARG: u64 = 512
+const MAX_WAIT: i64 = 300
+
+pub struct Target {
+    pub name: str = ""
+    pub output: str = ""
+    pub template: str = ""
+    /// What to run after the file changed; empty runs nothing.
+    pub reload: Vec<str> = []
+    /// How many seconds it may take.
+    pub wait: i64 = 30
+}
+
+pub fn read_target(bytes: [u8]) -> Result<Target, Vec<Bad>> {
+    let bad: Vec<Bad> = []
+    let t = try { target_shape(bytes, mut bad)? } catch { Bad { at, why } => return .Err([Bad { at, why }]) }
+    if bad.len() == 0 { .Ok(t) } else { .Err(bad) }
+}
+
+priv fn misshapen(move what: str) -> Bad { Bad { at: "target.toml", why: what } }
+
+priv fn target_shape(bytes: [u8], mut bad: Vec<Bad>) -> Target fails { Bad } {
+    let t = Target {}
+    let seen = ""
+    let .Table { entries } = parsed(bytes, "target.toml")? else { return t }
+    let runs = false
+    let asked: Option<i64> = .None
+    for e in entries {
+        seen.push(" ${e.key} ")
+        match (e.key, e.value) {
+            ("name", .Str { v }) => t.name = v.clone()
+            ("output", .Str { v }) => t.output = v.clone()
+            ("template", .Str { v }) => t.template = v.clone()
+            ("reload", .Table { entries: inner }) => {
+                for i in inner {
+                    match (i.key, i.value) {
+                        ("argv", .Array { items }) => {
+                            runs = true
+                            for a in items { if a is .Str { v } { t.reload.push(v.clone()) } else { fail misshapen("`reload.argv` takes a list of strings") } }
+                        }
+                        ("timeout_secs", .Int { v }) => {
+                            if v < 0 { fail misshapen("`reload.timeout_secs` takes a whole number") }
+                            asked = .Some(v)
+                        }
+                        ("argv", _) => fail misshapen("`reload.argv` takes a list of strings")
+                        ("timeout_secs", _) => fail misshapen("`reload.timeout_secs` takes a whole number")
+                        _ => fail misshapen("unknown field `reload.${i.key}`")
+                    }
+                }
+                if !runs { fail misshapen("`reload` needs `argv`") }
+            }
+            _ => fail misshapen(if is_word("name output template", e.key) { "`${e.key}` takes a string" } else if e.key == "reload" { "`reload` takes a table" } else { "unknown field `${e.key}`" })
+        }
+    }
+    for need in ["name", "output", "template"] { if !seen.contains(" ${need} ") { fail misshapen("missing field `${need}`") } }
+    if !is_name(t.name) { bad.push(Bad { at: "name", why: NAME.clone() }) }
+    if target_path_problem(t.output, true) is .Some(why) { bad.push(Bad { at: "output", why }) }
+    if target_path_problem(t.template, false) is .Some(why) { bad.push(Bad { at: "template", why }) }
+    if runs { check_reload(t.reload, mut bad) }
+    if asked is .Some(n) {
+        t.wait = n
+        if n < 1 || n > MAX_WAIT { bad.push(Bad { at: "reload.timeout_secs", why: "must be 1 to ${MAX_WAIT} seconds" }) }
+    }
+    t
+}
+
+priv fn check_reload(argv: Vec<str>, mut bad: Vec<Bad>) {
+    if argv.len() == 0 || argv.len() > MAX_ARGV { bad.push(Bad { at: "reload.argv", why: "must hold 1 to ${MAX_ARGV} entries" }) }
+    for i in 0..argv.len() {
+        let at = "reload.argv[${i}]"
+        if argv[i] == "" || argv[i].len() > MAX_ARG { bad.push(Bad { at, why: "must be 1 to ${MAX_ARG} bytes" }) }
+        else if has_control(argv[i]) { bad.push(Bad { at, why: "must not contain control characters" }) }
+    }
+    if argv.len() > 0 && argv[0].contains("/") && !argv[0].starts_with("/") {
+        bad.push(Bad { at: "reload.argv[0]", why: "the program must be a bare name on PATH or an absolute path, never a relative path" })
+    }
+}
+
+/// A file under the person's config folder, never one that hides there.
+pub fn target_path_problem(s: str, output: bool) -> Option<str> {
+    if s == "" || s.len() > 512 { return .Some("path must be 1 to 512 bytes") }
+    if has_control(s) { return .Some("path must not contain control characters") }
+    if output { for i in 0..s.len() { if s.byte(i) >= 0x80 { return .Some("path must be ASCII: one file can have two Unicode spellings") } } }
+    if s.starts_with("/") { return .Some("path must be relative, not absolute") }
+    if s.contains("\\") { return .Some("path must not contain `\\`") }
+    for part in s.split("/") {
+        if part == "" || part == "." { return .Some("path must be normalized: no `.`, `//` or trailing `/`") }
+        if part == ".." { return .Some("path must not contain `..`") }
+        if part.starts_with(".") { return .Some("path must not name hidden files or directories") }
+        if part.len() > 64 { return .Some("each path segment must be at most 64 bytes") }
+    }
+    .None
+}
+
+const SIZES: str = "fonts.size fonts.popup-size fonts.app-size fonts.terminal-size"
+
+/// What a look may set apart for one target, by the token's dotted name.
+pub fn target_rule(name: str) -> Option<Rule> {
+    let .Some(dot) = find(name, ".") else { return .None }
+    let (section, key): (view str, view str) = (name[0..dot], name[dot + 1..name.len()])
+    if section == "palette" && PALETTE.any({ p => p == key }) { return .Some(.Color) }
+    if is_word("fonts.ui fonts.sans fonts.mono", name) { return .Some(.Family) }
+    if is_word(SIZES, name) { return .Some(POINTS) }
+    if section == "terminal" && terminal_index(key) is .Some(_) { .Some(.Color) } else { .None }
+}
+
+/// `color0` to `color15`.
+priv fn terminal_index(key: str) -> Option<u64> {
+    for i in 0..16 { if key == "color${i}" { return .Some(i) } }
+    .None
+}
+
+priv fn check_targets(s: Sheet, mut bad: Vec<Bad>) {
+    for t in s.rows {
+        if t.section != "targets" { continue }
+        if !is_name(t.key) {
+            bad.push(Bad { at: "targets.${t.key}", why: "target name must match [a-z0-9-]{1,32}" })
+            continue
+        }
+        for r in s.rows {
+            if r.section != "targets.${t.key}" { continue }
+            let at = "targets.${t.key}[${r.key}]"
+            let .Some(rule) = target_rule(r.key) else {
+                bad.push(Bad { at, why: "not an overridable token: only `palette.*` colors, `terminal.color0` to `terminal.color15`, `fonts.ui`/`fonts.sans`/`fonts.mono` and the four font sizes" })
+                continue
+            }
+            if rule.problem(r.value) is .None { continue }
+            bad.push(Bad { at, why: match rule { .Color => COLOR.clone(), .Family => FAMILY.clone(), _ => "must be a number from 4 to 192 points" } })
+        }
+    }
+}
+
+/// The tokens a template may name: everything a look says in one word.
+const SHOWN: str = "palette fonts opacity shape effects cursor icons night"
+const HIDDEN: str = "fonts.display shape.ring-tint shape.ring-glow shape.ring-chroma shape.ring-edge"
+
+priv fn shown(v: toml.Value) -> str { match v { .Str { v: s } => s.clone(), .Float { v: f } => number_text(f), .Int { v: n } => "${n}", _ => "" } }
+
+/// One token as a template shows it, first from what the look sets for this
+/// target alone.
+pub fn Look.token(l: Look, target: str, name: str) -> Option<str> {
+    if l.t.get("targets.${target}", name) is .Some(v) { return .Some(shown(v)) }
+    if name == "polarity" { return .Some(l.text("", "polarity").to_owned()) }
+    let .Some(dot) = find(name, ".") else { return .None }
+    let (section, key): (view str, view str) = (name[0..dot], name[dot + 1..name.len()])
+    if section == "terminal" {
+        let .Some(i) = terminal_index(key) else { return .None }
+        return l.t.list("terminal", "colors").get_cloned(i)
+    }
+    if section == "wallpaper" { if !is_word("color mode fill transition", key) { return .None } }
+    else if !is_word(SHOWN, section) || is_word(HIDDEN, name) || key.contains(".") { return .None }
+    if l.t.get(section, key) is .Some(v) { return .Some(shown(v)) }
+    if name == "fonts.ui-weight" { .Some("400") } else { .None }
+}
+
+priv fn untold(move why: str) -> Bad { Bad { at: "template", why } }
+
+pub fn Look.fill(l: Look, target: str, template: str) -> str fails { Bad } {
+    if template.len() > MAX_FILE { fail untold("template larger than ${MAX_FILE} bytes") }
+    if template.contains("\0") { fail untold("NUL is refused everywhere") }
+    let out = ""
+    let at: u64 = 0
+    while find(template[at..template.len()], "{{") is .Some(open) {
+        out.push(template[at..at + open])
+        let from = at + open + 2
+        let .Some(close) = find(template[from..template.len()], "}}") else { fail untold("unclosed `{{`: a token needs its closing `}}`") }
+        out.push(l.fill_one(target, template[from..from + close].trim())?)
+        at = from + close + 2
+    }
+    out.push(template[at..template.len()])
+    out
+}
+
+priv fn Look.fill_one(l: Look, target: str, inner: str) -> str fails { Bad } {
+    if inner == "" { fail untold("empty `{{ }}`: name a token like `{{ palette.background }}`") }
+    let bar = find(inner, "|") ?? inner.len()
+    let name = inner[0..bar].trim()
+    if name == "" { fail untold("empty token: name a token like `{{ palette.background }}`") }
+    let .Some(value) = l.token(target, name) else { fail untold("unknown token `${name}`: no look token spells that") }
+    if bar == inner.len() { return value }
+    let filter = inner[bar + 1..inner.len()].trim()
+    let alpha = ""
+    if filter.starts_with("rgba(") && filter.ends_with(")") {
+        alpha = filter[5..filter.len() - 1].trim()
+        let share = std.num.parse_f64(alpha) ?? -1.0
+        if !(share >= 0.0 && share <= 1.0) { fail untold("filter `rgba(...)` needs a number from 0 to 1, not `${alpha}`") }
+    } else if !is_word("hex nohash rgb", filter) {
+        fail untold("unknown filter `${filter}`: one of `hex`, `nohash`, `rgb`, `rgba(<0 to 1>)`")
+    }
+    let .Some(c) = rgb(value) else { fail untold("filter on `${name}` needs a `#rrggbb` color") }
+    if filter == "hex" { value } else if filter == "nohash" { value[1..7].clone() } else if filter == "rgb" { "${c.r},${c.g},${c.b}" } else { "rgba(${c.r},${c.g},${c.b},${alpha})" }
+}

@@ -1,0 +1,179 @@
+/// What a name, a color, a path or an address may be. Everything a look says
+/// ends up in some program's config file, so each word is checked by kind.
+namespace scoot_look
+
+/// Why something is refused, and where it stands.
+@derive(Eq)
+pub struct Bad { pub at: str, pub why: str }
+
+pub fn Bad.text(b: Bad) -> str { "${b.at}: ${b.why}" }
+
+pub const MAX_FILE: u64 = 65_536
+const MAX_URL: u64 = 2048
+
+pub fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c <= 0x9f) }
+
+pub fn has_control(s: str) -> bool {
+    for c in s.chars() { if is_control(c) { return true } }
+    false
+}
+
+priv fn hex_digits(s: str, from: u64) -> bool {
+    for i in from..s.len() { if !std.text.is_ascii_hexdigit(s.byte(i)) { return false } }
+    true
+}
+
+pub fn is_color(s: str) -> bool { s.len() == 7 && s.byte(0) == '#' && hex_digits(s, 1) }
+
+/// A color that may carry an alpha.
+pub fn is_tint(s: str) -> bool { is_color(s) || (s.len() == 9 && s.byte(0) == '#' && hex_digits(s, 1)) }
+
+pub fn is_sha256(s: str) -> bool { s.len() == 64 && hex_digits(s, 0) }
+
+/// `[a-z0-9-]{1,32}`: a look, an app or a target.
+pub fn is_name(s: str) -> bool {
+    if s == "" || s.len() > 32 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !std.text.is_ascii_lower(b) && !std.text.is_ascii_digit(b) && b != '-' { return false }
+    }
+    true
+}
+
+/// A font or theme name.
+pub fn is_family(s: str) -> bool {
+    if s == "" || s.len() > 64 || !std.text.is_ascii_alnum(s.byte(0)) { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != ' ' && b != '-' && b != '_' && b != '.' && b != '+' { return false }
+    }
+    true
+}
+
+pub fn is_nix_path(s: str) -> bool {
+    let parts = s.split(".")
+    if s == "" || parts.len() > 8 { return false }
+    for p in parts {
+        if p == "" || p.len() > 64 || !(std.text.is_ascii_alpha(p.byte(0)) || p.byte(0) == '_') { return false }
+        for i in 0..p.len() {
+            let b = p.byte(i)
+            if !std.text.is_ascii_alnum(b) && b != '_' && b != '\'' && b != '-' { return false }
+        }
+    }
+    true
+}
+
+pub fn all_digits(s: str) -> bool {
+    for i in 0..s.len() { if !std.text.is_ascii_digit(s.byte(i)) { return false } }
+    s != ""
+}
+
+/// A whole number up to `max`, written in digits alone.
+pub fn is_digits(s: str, max: u64) -> bool { all_digits(s) && (std.text.parse_u64(s) ?? std.u64.MAX) <= max }
+
+/// Two fractions of a width and a height, `X,Y`.
+pub fn is_pair(s: str) -> bool {
+    for c in s.chars() { if c == ' ' || is_control(c) || c > 0x7f { return false } }
+    let .Some(cut) = find(s, ",") else { return false }
+    for part in [s[0..cut].clone(), s[cut + 1..s.len()].clone()] {
+        let v = std.num.parse_f64(part) ?? -1.0
+        if !(v >= 0.0 && v <= 1.0) { return false }
+    }
+    true
+}
+
+pub fn find(s: str, what: str) -> Option<u64> { try { .Some(s.find(what)?) } catch { NotFound => .None } }
+
+pub fn rfind(s: str, what: str) -> Option<u64> { try { .Some(std.text.rfind(s, what)?) } catch { NotFound => .None } }
+
+/// What follows the last slash.
+pub fn leaf_of(path: str) -> view str {
+    if rfind(path, "/") is .Some(at) { path[at + 1..path.len()] } else { path[0..path.len()] }
+}
+
+pub fn is_word(of: str, word: str) -> bool {
+    for w in std.text.split_views(of, " ") { if w == word { return true } }
+    false
+}
+
+/// Text people read, which also lands in files where these marks mean something.
+pub fn line_problem(s: str, max: u64) -> Option<str> {
+    if s.len() > max { return .Some("longer than ${max} bytes") }
+    if has_control(s) { return .Some("must not contain control characters") }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '=' || b == '[' || b == ']' || b == '"' || b == '\\' { return .Some("must not contain `=`, `[`, `]`, `\"` or `\\`") }
+    }
+    .None
+}
+
+pub fn glyph_problem(s: str) -> Option<str> {
+    let count: u64 = 0
+    let bad = false
+    for c in s.chars() {
+        count += 1
+        let mark = c < 0x80 && c > 0x20 && !std.text.is_ascii_alnum(c.to_u8())
+        let unseen = (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0xfeff
+        if is_control(c) || mark || unseen { bad = true }
+    }
+    if count == 0 || count > 8 { return .Some("glyph must be 1 to 8 characters") }
+    if bad { .Some("glyph must not contain control, format or ASCII punctuation characters") } else { .None }
+}
+
+/// A path that stays inside the look's own folder.
+pub fn path_problem(s: str) -> Option<str> {
+    if s == "" || s.len() > 512 { return .Some("path must be 1 to 512 bytes") }
+    if has_control(s) { return .Some("path must not contain control characters") }
+    if s.starts_with("/") { return .Some("path must be relative, not absolute") }
+    let parts = s.split("/")
+    if parts.any({ p => p == ".." }) { return .Some("path must not contain `..`") }
+    if parts.any({ p => p == "" || p == "." }) { return .Some("path must be normalized: no `.`, `//` or trailing `/`") }
+    if s.contains("\\") { return .Some("path must not contain `\\`") }
+    .None
+}
+
+priv fn ends_in(name: str, of: str) -> bool {
+    let lower = std.text.ascii_lower_str(name)
+    for e in std.text.split_views(of, " ") { if lower.ends_with(e) { return true } }
+    false
+}
+
+pub fn is_image(name: str) -> bool { ends_in(name, ".png .jpg .jpeg .webp .gif") && path_problem(name) is .None }
+
+pub fn is_font_file(name: str) -> bool { ends_in(name, ".ttf .otf") && path_problem(name) is .None }
+
+/// What may lie in a look's folder and be carried along with it.
+pub fn is_look_file(name: str) -> bool {
+    if is_word("look.toml preview.png README.md LICENSE COPYING", name) { return true }
+    if name.starts_with("LICENSE.") || name.starts_with("LICENSE-") || name.starts_with("COPYING.") { return true }
+    is_image(name) || is_font_file(name)
+}
+
+/// An address is fetched without a person looking, so it may only name a
+/// public host by its DNS name.
+pub fn url_problem(url: str) -> Option<str> {
+    if url.len() > MAX_URL { return .Some("URL longer than 2048 bytes") }
+    if !url.starts_with("https://") { return .Some("wallpaper URL must start with `https://`") }
+    for i in 0..url.len() { if url.byte(i) < 0x21 || url.byte(i) > 0x7e { return .Some("URL must be printable ASCII with no spaces or control characters") } }
+    if url.contains("?") || url.contains("#") || url.contains("%") { return .Some("URL must not contain `?`, `#` or `%`") }
+    for mark in ["\"", "'", "\\", "<", ">", "`"] {
+        if url.contains(mark) { return .Some("URL must be printable ASCII without space, `\"`, `'`, `\\`, `<`, `>` or backtick") }
+    }
+    let rest: view str = url[8..url.len()]
+    let end = find(rest, "/") ?? rest.len()
+    let host = std.text.ascii_lower_str(rest[0..end].clone())
+    if host.contains("@") { return .Some("URL must not contain userinfo") }
+    if host == "" { return .Some("URL has an empty host") }
+    let literal = host.starts_with("[") && host.ends_with("]")
+    if !literal && host.contains(":") { return .Some("URL must not name a port") }
+    if literal { return .Some("URL must be a DNS name, not an IP literal") }
+    if host.ends_with(".") { host = host[0..host.len() - 1].clone() }
+    if host == "localhost" || ends_in(host, ".localhost .local .internal .home.arpa") { return .Some("URL must not point at localhost or a local name") }
+    if !host.contains(".") { return .Some("URL host must be a DNS name with at least one dot") }
+    let labels = host.split(".")
+    if labels.any({ l => l == "" }) { return .Some("URL host has an empty label") }
+    if labels.len() == 4 && !labels.any({ l => l.len() > 3 || !all_digits(l) }) { return .Some("URL must be a DNS name, not an IP literal") }
+    let last = labels[labels.len() - 1].clone()
+    if all_digits(last) || last.starts_with("0x") { return .Some("URL host looks like a numeric IP address") }
+    .None
+}

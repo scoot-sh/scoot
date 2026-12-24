@@ -1,0 +1,93 @@
+/// Every setting a look has, in the order its problems are told.
+namespace scoot_look
+
+pub struct Token {
+    pub section: str
+    pub key: str
+    pub rule: Rule
+    /// Said when refused, in place of the rule's own words.
+    pub why: str = ""
+}
+
+const UNIT: Rule = .Real { low: 0.0, high: 1.0 }
+const POINTS: Rule = .Real { low: 4.0, high: 192.0 }
+const FRACTION: str = "must be 0.0 to 1.0"
+const EDGE: str = "must be 0 to 64"
+
+pub const TOKENS: [Token; 52] = [
+    Token { section: "palette", key: "background", rule: .Color },
+    Token { section: "palette", key: "foreground", rule: .Color },
+    Token { section: "palette", key: "dim", rule: .Color },
+    Token { section: "palette", key: "accent", rule: .Color },
+    Token { section: "palette", key: "urgent", rule: .Color },
+    Token { section: "palette", key: "surface", rule: .Color },
+    Token { section: "palette", key: "hover", rule: .Color },
+    Token { section: "palette", key: "focus", rule: .Color },
+    Token { section: "palette", key: "border", rule: .Color },
+    Token { section: "palette", key: "accent-fg", rule: .Color },
+    Token { section: "palette", key: "selection", rule: .Color },
+    Token { section: "palette", key: "selection-text", rule: .Color },
+    Token { section: "palette", key: "match", rule: .Color },
+    Token { section: "fonts", key: "ui", rule: .Family },
+    Token { section: "fonts", key: "sans", rule: .Family },
+    Token { section: "fonts", key: "mono", rule: .Family },
+    Token { section: "fonts", key: "display", rule: .Family },
+    Token { section: "fonts", key: "size", rule: POINTS, why: "must be 4 to 192 points" },
+    Token { section: "fonts", key: "popup-size", rule: POINTS, why: "must be 4 to 192 points" },
+    Token { section: "fonts", key: "app-size", rule: POINTS, why: "must be 4 to 192 points" },
+    Token { section: "fonts", key: "terminal-size", rule: POINTS, why: "must be 4 to 192 points" },
+    Token { section: "fonts", key: "ui-weight", rule: .Whole { low: 100, high: 900 } },
+    Token { section: "opacity", key: "bar", rule: UNIT, why: FRACTION },
+    Token { section: "opacity", key: "popups", rule: UNIT, why: FRACTION },
+    Token { section: "opacity", key: "terminal", rule: UNIT, why: FRACTION },
+    Token { section: "shape", key: "radius", rule: .Whole { low: 0, high: 64 }, why: EDGE },
+    Token { section: "shape", key: "ring-width", rule: .Whole { low: 0, high: 64 }, why: EDGE },
+    Token { section: "shape", key: "ring-inactive-width", rule: .Whole { low: 0, high: 64 }, why: EDGE },
+    Token { section: "shape", key: "ring-tint", rule: UNIT, why: FRACTION },
+    Token { section: "shape", key: "ring-glow", rule: UNIT, why: FRACTION },
+    Token { section: "shape", key: "ring-chroma", rule: UNIT, why: FRACTION },
+    Token { section: "shape", key: "ring-edge", rule: UNIT, why: FRACTION },
+    Token { section: "effects", key: "motion-duration-ms", rule: .Whole { low: 0, high: MOTION_MAX_MS } },
+    Token { section: "effects", key: "motion-bounce", rule: UNIT, why: "must be a number from 0 (no overshoot) to 1 (the compositor's spring)" },
+    Token { section: "effects", key: "backdrop-tint", rule: UNIT, why: "must be a number from 0 (the bare blur) to 1 (the opaque fill)" },
+    Token { section: "effects", key: "backdrop-blur", rule: .Whole { low: 0, high: BLUR_MAX }, why: "must be a whole number of pixels from 0 to 64" },
+    Token { section: "effects", key: "shadow", rule: .OneOf { of: SHADOWS } },
+    Token { section: "effects", key: "fill", rule: .OneOf { of: FILLS } },
+    Token { section: "effects", key: "motion", rule: .OneOf { of: MOTIONS } },
+    Token { section: "effects", key: "backdrop", rule: .OneOf { of: BACKDROPS } },
+    Token { section: "state", key: "hover.alpha", rule: UNIT, why: FRACTION },
+    Token { section: "state", key: "pressed.alpha", rule: UNIT, why: FRACTION },
+    Token { section: "state", key: "selected.alpha", rule: UNIT, why: FRACTION },
+    Token { section: "state", key: "hairline.alpha", rule: UNIT, why: FRACTION },
+    Token { section: "state", key: "highlight.alpha", rule: UNIT, why: FRACTION },
+    Token { section: "cursor", key: "theme", rule: .Family },
+    Token { section: "cursor", key: "size", rule: .Whole { low: 4, high: 256 }, why: "must be 4 to 256" },
+    Token { section: "cursor", key: "accent", rule: .Accent },
+    Token { section: "cursor", key: "body", rule: .Color },
+    Token { section: "icons", key: "theme", rule: .Family },
+    Token { section: "night", key: "temperature", rule: .Whole { low: 1000, high: 10_000 }, why: "must be 1000 to 10000" },
+    Token { section: "terminal", key: "colors", rule: .Color },
+]
+
+pub fn token(section: str, key: str) -> Option<Token> {
+    for t in TOKENS { if t.section == section && t.key == key { return .Some(t.clone()) } }
+    .None
+}
+
+/// The palette's own names, as every app's colors have them.
+pub const PALETTE: [str; 13] = ["background", "foreground", "dim", "accent", "urgent", "surface", "hover", "focus", "border", "accent-fg", "selection", "selection-text", "match"]
+
+/// The states of something clicked, and the role each tints with unsaid.
+pub const STEPS: [str; 5] = ["hover", "pressed", "selected", "hairline", "highlight"]
+pub const STEP_ALPHAS: [f64; 5] = [0.08, 0.22, 0.18, 0.10, 0.06]
+
+pub fn step_role(step: str) -> str { if step == "highlight" { "white" } else { "foreground" } }
+
+/// Tells every problem of one section's settings.
+priv fn check_section(s: Sheet, section: str, mut bad: Vec<Bad>) {
+    for t in TOKENS {
+        if t.section != section { continue }
+        let .Some(v) = s.get(section, t.key) else { continue }
+        if t.rule.problem(v) is .Some(why) { bad.push(Bad { at: "${section}.${t.key}", why: if t.why == "" { why } else { t.why.clone() } }) }
+    }
+}

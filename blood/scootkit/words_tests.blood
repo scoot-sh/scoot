@@ -1,0 +1,22 @@
+namespace scootkit.words
+
+test "what would not show is spelled out" {
+    assert debug("a\"b\\c\n\t\r\0é") == "\"a\\\"b\\\\c\\n\\t\\r\\0é\""
+    assert debug("\x1b[") == "\"\\u{1b}[\""
+}
+
+test "a number has no exponent and no idle zero" {
+    let tiny: f64 = 0.000001234
+    assert plain(tiny) == "0.000001234"
+    assert plain(45.0) == "45" && plain(0.5) == "0.5" && plain(-0.25) == "-0.25"
+    assert plain(1e21) == "1000000000000000000000" && plain(1.5e17) == "150000000000000000"
+    assert plain(-1.5e-7) == "-0.00000015"
+}
+
+test "a slip of the pen is seen through, a guess is not made" {
+    let names: [str; 3] = ["daemon", "query", "version"]
+    assert suggest("qurey", names) == .Some("query") && suggest("deamon", names) == .Some("daemon")
+    assert suggest("versoin", names) == .Some("version")
+    assert suggest("--bogus", names) == .None && suggest("query", names) == .None
+    assert distance("kitten", "sitting") == 3 && distance("", "abc") == 3 && distance("abc", "") == 3
+}

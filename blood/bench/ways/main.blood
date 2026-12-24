@@ -1,0 +1,110 @@
+/// Draws frames of ways in with scootbg's own code and prints their sums.
+namespace ways
+
+priv struct Made { px: Vec<u8>, seed: u64 }
+
+priv fn picture(from: u64, blocks: u64, size: scootbg.Size) -> Made {
+    let m = Made { px: [], seed: from }
+    let colors: Vec<u64> = []
+    for _ in 0..blocks * blocks {
+        m.seed = m.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        colors.push(m.seed)
+    }
+    let (w, h) = (size.w.to_u64(), size.h.to_u64())
+    for y in 0..h { for x in 0..w {
+        let c = colors[y * blocks / h * blocks + x * blocks / w]
+        m.px.push(((c >> 40) + x * 3 & 255).to_u8())
+        m.px.push(((c >> 48 & 255) + y & 255).to_u8())
+        m.px.push((c >> 56).to_u8())
+        m.px.push(255)
+    } }
+    m
+}
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys } {
+        try {
+            let all = std.bytes.Bytes.new()
+            std.os.read_stdin(mut all)?
+            for line in std.text.from_utf8_lossy(all.view_of()).lines() { if line.starts_with("time ") { std.os.write_raw_all(1, std.bytes.of_str("${timed(line)?} us a frame\n"))? } else if line != "" { frames(line)? } }
+            0
+        } catch { _ => 1 }
+    }
+}
+
+priv fn frames(line: str) needs { std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let w = line.split(" ")
+    let size = scootbg.Size { w: scootbg.read_digits(w[0], 65535) ?? 1, h: scootbg.read_digits(w[1], 65535) ?? 1 }
+    let kind: scootbg.Kind = scootbg.read_kind(w[2]) ?? .None
+    let e = scootbg.Entrance { kind, angle: std.num.parse_f64(w[3]) ?? (if kind == .Curtain { 90.0 } else { 0.0 }), feather: scootbg.read_digits(w[5], 8192) }
+    if kind == .Bloom { e.spot = .None }
+    if scootbg.read_spot(w[4]) is .Some(at) { e.spot = .Some(at) }
+    if scootbg.read_color(w[6]) is .Ok(c) { e.glow = .Some(c) }
+    while e.angle < 0.0 { e.angle += 360.0 }
+    let old = picture(std.num.parse_u64(w[7]) ?? 0, 3, size)
+    let new = picture(old.seed, 5, size)
+    let skip = size.w.to_u64() * 4
+    let bytes = old.px.len()
+    let file = scootkit.sys.memfd(bytes)?
+    defer std.os.close_quiet(move file)
+    let out = scootkit.sys.Shared.map(file.borrow().raw_fd(), bytes)?
+    defer out.unmap()
+    let seen = std.os.mmap_ro_fd(file.borrow(), bytes)?
+    defer scootbg.unmap(move seen)
+    let field = scootbg.Field.new(e, size, scootbg.light_of(new.px, size))
+    let line = std.Vec.zeroed_u8(skip)
+    let since: Option<i32> = .None
+    for text in w[8..] {
+        let at = std.num.parse_f64(text) ?? 0.0
+        let (a, b) = (scootbg.Rows { px: old.px.view_of(), skip }, scootbg.Rows { px: new.px.view_of(), skip })
+        if e.follows() {
+            let front = field.front(at)
+            field.draw(front, since, a, b, mut line.view_of_mut(), out)
+            since = .Some(front)
+        } else { for y in 0..size.h {
+            let from = y.to_u64() * skip
+            let (o, n) = (old.px.view_of()[from..from + skip], new.px.view_of()[from..from + skip])
+            if kind == .Fade { scootbg.fade_row(at, o, n, mut line.view_of_mut()) } else { scootbg.cut_row(e.edge(at, size), y, o, n, mut line.view_of_mut()) }
+            out.put(from, line)
+        } }
+        let (sum, all): (u64, u64) = (0xcbf29ce484222325, 0)
+        for x in seen.view_of() {
+            sum = (sum ^ x.to_u64()).wrapping_mul(0x100000001b3)
+            all += x.to_u64()
+        }
+        std.os.write_raw_all(1, std.bytes.of_str("${sum} ${all}\n"))?
+    }
+}
+
+/// How long one frame of `line`'s kind takes, in microseconds: the mean of 60.
+priv fn timed(line: str) -> u64 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let size = scootbg.Size { w: 1920, h: 1080 }
+    let e = scootbg.Entrance { kind: scootbg.read_kind(line.split(" ")[1]) ?? .None }
+    let old = picture(1, 3, size)
+    let new = picture(2, 5, size)
+    let skip = size.w.to_u64() * 4
+    let bytes = old.px.len()
+    let file = scootkit.sys.memfd(bytes)?
+    defer std.os.close_quiet(move file)
+    let out = scootkit.sys.Shared.map(file.borrow().raw_fd(), bytes)?
+    defer out.unmap()
+    let field = scootbg.Field.new(e, size, scootbg.light_of(new.px, size))
+    let line = std.Vec.zeroed_u8(skip)
+    let since: Option<i32> = .None
+    let began: u64 = 0
+    for step in 0..61u64 {
+        // The first only brings the memory in.
+        if step == 1 { began = std.sys.Clock.now() }
+        let at = step.to_f64() / 61.0
+        let (a, b) = (scootbg.Rows { px: old.px.view_of(), skip }, scootbg.Rows { px: new.px.view_of(), skip })
+        if e.follows() {
+            let front = field.front(at)
+            field.draw(front, since, a, b, mut line.view_of_mut(), out)
+            since = .Some(front)
+        } else { for y in 0..size.h.to_u64() {
+            scootbg.fade_row(at, a.row(y, 0, skip), b.row(y, 0, skip), mut line.view_of_mut())
+            out.put(y * skip, line)
+        } }
+    }
+    (std.sys.Clock.now() - began) / 60000
+}

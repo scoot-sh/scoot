@@ -1,0 +1,336 @@
+/// What a client asks of the daemon, one JSON object a line, and the answers.
+namespace scootbg
+
+pub const PROTOCOL: u32 = 1
+
+/// A picture to download.
+@derive(Eq)
+pub struct Remote { pub url: str, pub sha: Option<str> }
+
+@derive(Eq)
+pub struct Picture {
+    /// Where the file is; for a remote one, empty until its cache is known.
+    pub path: str
+    pub remote: Option<Remote> = .None
+    pub style: Style = Style {}
+    /// Whether an animation too large to play may still show its first frame.
+    pub still: bool = false
+}
+
+/// A directory shown file by file.
+@derive(Eq)
+pub struct Slides { pub dir: str, pub every: u64, pub shuffle: bool, pub style: Style }
+
+@derive(Eq)
+pub enum Show {
+    Plain { color: Color }
+    Picture { picture: Picture }
+    Slides { slides: Slides }
+}
+
+pub enum Request {
+    Query
+    Version
+    Kill
+    /// Shows something, or with `None` the compositor's own background, on
+    /// one output or all, for one workspace or all.
+    Change { show: Option<Show>, output: Option<str>, workspace: Option<str>, entrance: Entrance }
+    Apply { profile: str, section: Section }
+}
+
+/// Why a request, a section or a command line is refused.
+pub struct Refused { pub why: str }
+
+pub fn refuse(move why: str) -> Refused { Refused { why } }
+
+priv const NOT_ONE: str = "`set` takes a `color`, an `image` or a `directory`, not more than one"
+
+/// A fault as a request's answer words it.
+priv fn Fault.asked(f: Fault) -> str {
+    match f {
+        .Bad { key: .Mode, text } => "unknown mode ${scootkit.words.debug(text)}: ${Key.takes(.Mode)}"
+        .Bad { key: .Filter, text } => "unknown filter ${scootkit.words.debug(text)}: ${Key.takes(.Filter)}"
+        .Bad { key: .Transition, text } => "unknown transition ${scootkit.words.debug(text)}: ${Key.takes(.Transition)}"
+        .Bad { key: .Easing, text } => "unknown easing ${scootkit.words.debug(text)}: ${Key.takes(.Easing)}"
+        .Bad { key: .Duration, text } => "bad duration ${scootkit.words.debug(text)}: ${Key.takes(.Duration)}"
+        .Bad { key: .Angle, text } => "bad angle ${scootkit.words.debug(text)}: degrees as a number (0 wipes in from the left, 90 from the top, 180 from the right, 270 from the bottom)"
+        .Bad { key: .Position, text } => "bad position ${scootkit.words.debug(text)}: two fractions of the width and height as `X,Y`, each 0 to 1 (`0.5,0.5` is the center)"
+        .Bad { key: .Feather, text } => "bad feather ${scootkit.words.debug(text)}: the soft edge's width in pixels as digits, 0 to 8192 (0 is a hard edge)"
+        .Bad { text, .. } => "the sha256 ${scootkit.words.debug(text)} is not 64 hex digits (as `sha256sum` prints)"
+        .BadColor { key: .Fill, text, why } => "bad fill color ${scootkit.words.debug(text)}: ${why.says()}"
+        .BadColor { key: .Glow, text, why } => "bad glow ${scootkit.words.debug(text)}: ${why.says()}"
+        .BadColor { text, why, .. } => "bad color ${scootkit.words.debug(text)}: ${why.says()}"
+        .NoTransition { key } => "`${key.name()}` applies to a transition, and there is none"
+        .NoPicture { key } => "`${key.name()}` applies to an image, not a color"
+    }
+}
+
+/// The JSON type of a value, as the refusal of a wrong one names it.
+pub fn kind_of(v: std.json.Value) -> str {
+    match v {
+        .Null => "null"
+        .Bool { value } => "boolean `${value}`"
+        .Number { .. } => {
+            let text = v.encode()
+            if text.contains(".") || text.contains("e") { "floating point `${text}`" } else { "integer `${text}`" }
+        }
+        .Str { value } => "string ${scootkit.words.debug(value)}"
+        .List { .. } => "sequence"
+        .Object { .. } => "map"
+    }
+}
+
+/// The fields of a request, whichever kind it is.
+priv struct Fields {
+    protocol: Option<u64> = .None
+    kind: Option<str> = .None
+    given: Given = Given { words: [] }
+    dir: Option<str> = .None
+    every: Option<str> = .None
+    shuffle: Option<bool> = .None
+    output: Option<str> = .None
+    workspace: Option<str> = .None
+    animate: Option<str> = .None
+    profile: Option<str> = .None
+    config: Option<std.json.Value> = .None
+}
+
+const OTHERS: [str; 8] = ["protocol", "type", "directory", "every", "shuffle", "output", "workspace", "animate"]
+
+priv fn malformed(what: str) -> Refused { Refused { why: "malformed request: ${what}" } }
+
+priv fn word(v: std.json.Value) -> Option<str> fails { Refused } {
+    match v {
+        .Null => .None
+        .Str { value } => .Some(value.clone())
+        _ => fail malformed("invalid type: ${kind_of(v)}, expected a string")
+    }
+}
+
+priv fn Fields.read(line: str) -> Fields fails { Refused } {
+    let value = try { std.json.Value.parse(line)? } catch { _ => fail malformed("it is not JSON") }
+    let .Object { keys, values } = value else { fail refuse("a request is one JSON object") }
+    let f = Fields {}
+    let seen: Vec<str> = []
+    for i in 0..keys.len() {
+        let name = keys[i].clone()
+        let v = values[i].clone()
+        let known = read_key(name) is .Some(_) || OTHERS.any({ o => o == name })
+        let apply = name == "profile" || name == "config"
+        if known || apply {
+            if seen.contains(name) {
+                if known { fail malformed("duplicate field `${name}`") }
+                fail refuse("bad apply-config request: duplicate field `${name}`")
+            }
+            seen.push(name.clone())
+        }
+        if read_key(name) is .Some(key) {
+            if word(v)? is .Some(text) { let _ = f.given.put(key, text.clone()) }
+        } else if name == "protocol" {
+            match v {
+                .Null => {}
+                .Number { .. } => match read_digits(v.encode(), std.u32.MAX) {
+                    .Some(n) => { f.protocol = .Some(n.to_u64()) }
+                    .None => fail malformed("invalid value: ${kind_of(v)}, expected u32")
+                }
+                _ => fail malformed("invalid type: ${kind_of(v)}, expected u32")
+            }
+        } else if name == "shuffle" {
+            match v {
+                .Null => {}
+                .Bool { value } => { f.shuffle = .Some(value) }
+                _ => fail malformed("invalid type: ${kind_of(v)}, expected a boolean")
+            }
+        } else if name == "type" { f.kind = word(v)? } else if name == "directory" { f.dir = word(v)? } else if name == "every" { f.every = word(v)? } else if name == "output" { f.output = word(v)? } else if name == "workspace" { f.workspace = word(v)? } else if name == "animate" { f.animate = word(v)? } else if name == "profile" { f.profile = match v {
+            .Null => .None
+            .Str { value } => .Some(value.clone())
+            // Only an apply-config has a use for it, and refuses it then.
+            _ => .Some("\0${kind_of(v)}")
+        } } else if name == "config" { f.config = match v {
+            .Null => .None
+            _ => .Some(v)
+        } }
+    }
+    f
+}
+
+/// Reads one line.
+pub fn read_request(line: [u8]) -> Request fails { Refused } {
+    let text = try { line.to_str()? } catch { _ => fail malformed("it is not UTF-8") }
+    let f = Fields.read(text)?
+    let .Some(protocol) = f.protocol else { fail refuse("request has no `protocol` field") }
+    if protocol != PROTOCOL.to_u64() { fail refuse("protocol mismatch: the request speaks ${protocol}, this daemon speaks ${PROTOCOL}") }
+    let .Some(kind) = f.kind.clone() else { fail refuse("request has no `type` field") }
+    if kind == "query" { return .Query }
+    if kind == "version" { return .Version }
+    if kind == "kill" { return .Kill }
+    if kind == "set" { return .Change { show: .Some(f.show()?), entrance: f.entrance()?, output: f.output.clone(), workspace: .None } }
+    if kind == "clear" {
+        f.plain_clear()?
+        return .Change { show: .None, entrance: AT_ONCE, output: f.output.clone(), workspace: .None }
+    }
+    if kind == "set-workspace" {
+        if f.dir is .Some(_) { fail refuse("a slideshow runs on every output (or one `output`), not per workspace; map an image or a color with `set-workspace` instead") }
+        let show = f.show()?
+        let entrance = f.entrance()?
+        return .Change { show: .Some(show), entrance, output: f.output.clone(), workspace: .Some(f.named_workspace()?) }
+    }
+    if kind == "clear-workspace" {
+        f.plain_clear()?
+        return .Change { show: .None, entrance: AT_ONCE, output: f.output.clone(), workspace: .Some(f.named_workspace()?) }
+    }
+    if kind == "apply-config" { return f.apply()? }
+    fail refuse("unknown request `${kind}`")
+}
+
+priv fn Fields.apply(f: Fields) -> Request fails { Refused } {
+    let section: Option<Section> = .None
+    if f.profile is .Some(p) { if p.starts_with("\0") { fail refuse("bad apply-config request: invalid type: ${p[1..p.len()]}, expected a string") } }
+    if f.config is .Some(v) {
+        section = try { .Some(read_section_value(v)?) } catch { Refused { why } => fail refuse("bad apply-config request: ${why}") }
+    }
+    let .Some(profile) = f.profile.clone() else { fail refuse("`apply-config` needs a `profile`") }
+    if profile_problem(profile) is .Some(why) { fail refuse("`apply-config`: ${why}") }
+    let .Some(found) = section else { fail refuse("`apply-config` needs a `config` object (`{}` when the section is absent)") }
+    .Apply { profile, section: found }
+}
+
+priv fn Fields.entrance(f: Fields) -> Entrance fails { Refused } {
+    try { f.given.entrance()? } catch { Wrong { fault } => fail refuse(fault.asked()) }
+}
+
+priv fn Fields.plain_clear(f: Fields) fails { Refused } {
+    if f.given.has(.Transition) || HOW.any({ k => f.given.has(k) }) { fail refuse("`clear` shows the compositor's own background at once: there is nothing to blend from or to, so it takes no transition") }
+    if f.animate is .Some(_) { fail refuse("`clear` shows the compositor's own background at once: there is nothing to animate, so it takes no `animate`") }
+}
+
+/// Why `name` names no workspace.
+pub fn workspace_problem(name: str) -> Option<str> {
+    if name == "" { .Some("is empty") } else if name.len() > MAX_WORKSPACE_NAME { .Some("is past ${MAX_WORKSPACE_NAME} bytes") } else if name.contains("\0") { .Some("has a NUL byte") } else { .None }
+}
+
+priv fn Fields.named_workspace(f: Fields) -> str fails { Refused } {
+    let .Some(name) = f.workspace.clone() else { fail refuse("`set-workspace` and `clear-workspace` need a `workspace` (the name the compositor announces: \"1\", \"2\", ... on scoot)") }
+    if workspace_problem(name) is .Some(why) { fail refuse("the `workspace` ${why}") }
+    name
+}
+
+priv fn Fields.show(f: Fields) -> Show fails { Refused } {
+    try { f.shown()? } catch {
+        Wrong { fault } => fail refuse(fault.asked())
+        Refused { why } => fail refuse(why)
+    }
+}
+
+priv fn relative(path: str) -> Refused {
+    refuse("the image path ${scootkit.words.debug(path)} is not absolute (the daemon's working directory is not yours; `scootbg set` makes a path absolute before sending it)")
+}
+
+priv fn Fields.shown(f: Fields) -> Show fails { Refused, Wrong } {
+    let shuffle = f.shuffle ?? false
+    let (color, image) = (f.given.get(.Color), f.given.get(.Image))
+    if f.dir.clone() is .Some(dir) {
+        if color is .Some(_) || image is .Some(_) { fail refuse(NOT_ONE.clone()) }
+        if f.given.has(.Sha256) { fail refuse("`sha256` pins a downloaded image, and this one is a directory") }
+        if !dir.starts_with("/") { fail relative(dir) }
+        let .Some(pace) = f.every.clone() else { fail refuse("a `directory` is a slideshow, which needs an `every` (such as `\"1800s\"`)") }
+        let every = match read_pace(pace) {
+            .Ok(secs) => secs
+            .Err(e) => fail refuse(e.says(pace))
+        }
+        if f.animate is .Some(_) { fail refuse("`animate` stills one image, and a slideshow steps through a directory (each step checked like one `set`)") }
+        return .Slides { slides: Slides { dir, every, shuffle, style: f.given.style()? } }
+    }
+    if f.every is .Some(_) { fail refuse("`every` paces a slideshow, and this `set` names no directory") }
+    if shuffle { fail refuse("`shuffle` shuffles a slideshow, and this `set` names no directory") }
+    if color is .Some(_) {
+        if image is .Some(_) { fail refuse(NOT_ONE.clone()) }
+        f.given.no_picture()?
+        if f.animate is .Some(_) { fail refuse("`animate` applies to an image, not a color") }
+        return .Plain { color: f.given.color(.Color, BLACK)? }
+    }
+    let .Some(path) = image else { fail refuse("`set` needs a `color` (\"#rrggbb\"), an `image` (an absolute path, or an `http(s)` URL) or a `directory` (an absolute path, with an `every`)") }
+    let p = Picture { path: "" }
+    if is_url(path) {
+        if path.contains("\0") { fail refuse("the image URL has a NUL byte") }
+        p.remote = .Some(Remote { url: path, sha: f.given.sha()? })
+    } else {
+        if !path.starts_with("/") { fail relative(path) }
+        if f.given.has(.Sha256) { fail refuse("`sha256` pins a downloaded image, and this one is a file") }
+        p.path = path
+    }
+    p.style = f.given.style()?
+    if f.animate.clone() is .Some(text) {
+        if text == "false" { p.still = true } else if text != "true" { fail refuse("`animate` is `true` or `false` (absent animates), not ${scootkit.words.debug(text)}") }
+    }
+    .Picture { picture: p }
+}
+
+pub fn put_word(mut out: Vec<u8>, name: str, text: str) {
+    out.push_str(",\"")
+    out.push_str(name)
+    out.push_str("\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(text))
+}
+
+pub fn put_style(mut out: Vec<u8>, s: Style) {
+    put_word(mut out, "mode", s.mode.name())
+    put_word(mut out, "fill", s.fill.text())
+    put_word(mut out, "filter", s.filter.name())
+}
+
+/// The line that asks for this, its newline included.
+pub fn Request.line(r: Request) -> str {
+    let kind = match r {
+        .Query => "query"
+        .Version => "version"
+        .Kill => "kill"
+        .Change { show, workspace, .. } => {
+            let verb = if show is .Some(_) { "set" } else { "clear" }
+            if workspace is .Some(_) { "${verb}-workspace" } else { verb }
+        }
+        .Apply { .. } => "apply-config"
+    }
+    let out = std.bytes.of_str("{\"protocol\":${PROTOCOL},\"type\":\"${kind}\"")
+    match r {
+        .Apply { profile, section } => {
+            put_word(mut out, "profile", profile)
+            out.push_str(",\"config\":")
+            out.push_str(section.canonical)
+        }
+        .Change { show, output, workspace, entrance } => {
+            match show {
+                .None => {}
+                .Some(.Plain { color }) => put_word(mut out, "color", color.text())
+                .Some(.Slides { slides }) => {
+                    put_word(mut out, "directory", slides.dir)
+                    put_word(mut out, "every", "${slides.every}s")
+                    if slides.shuffle { out.push_str(",\"shuffle\":true") }
+                    put_style(mut out, slides.style)
+                }
+                .Some(.Picture { picture }) => {
+                    if picture.remote is .Some(from) {
+                        put_word(mut out, "image", from.url)
+                        if from.sha is .Some(sha) { put_word(mut out, "sha256", sha) }
+                    } else { put_word(mut out, "image", picture.path) }
+                    put_style(mut out, picture.style)
+                }
+            }
+            if output is .Some(name) { put_word(mut out, "output", name) }
+            if workspace is .Some(name) { put_word(mut out, "workspace", name) }
+            if entrance.kind != .None {
+                put_word(mut out, "transition", entrance.kind.name())
+                put_word(mut out, "duration-ms", "${entrance.ms}")
+                put_word(mut out, "easing", entrance.easing.name())
+                put_word(mut out, "angle", scootkit.words.plain(entrance.angle))
+                if entrance.spot is .Some(at) { put_word(mut out, "position", "${scootkit.words.plain(at.x)},${scootkit.words.plain(at.y)}") }
+                if entrance.feather is .Some(px) { put_word(mut out, "feather", "${px}") }
+                if entrance.glow is .Some(c) { put_word(mut out, "glow", c.text()) }
+            }
+            if show is .Some(.Picture { picture }) { if picture.still { put_word(mut out, "animate", "false") } }
+        }
+        _ => {}
+    }
+    out.push_str("}\n")
+    out.to_str() ?? ""
+}

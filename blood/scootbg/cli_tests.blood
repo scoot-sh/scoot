@@ -1,0 +1,51 @@
+/// The command line, without a daemon.
+namespace scootbg
+
+priv fn read_words(line: str) -> Result<Command, Refused> needs { std.sys.Fs, std.os.Libc } {
+    let list: Vec<Vec<u8>> = []
+    for w in line.split(" ") { if w != "" { list.push(std.bytes.of_str(w)) } }
+    let words = Words.new(list)
+    try { read_command(mut words)? }
+}
+
+priv fn asked(line: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    match read_words(line) {
+        .Ok(.Ask { request }) => request.line().trim_end().clone()
+        .Ok(.Help { .. }) => "help"
+        .Ok(.Version) => "version"
+        .Ok(.Daemon { profile, restore }) => "daemon ${profile} ${restore}"
+        .Ok(.Check { .. }) => "check"
+        .Ok(.Sample { max, .. }) => "sample ${max}"
+        .Ok(.Apply { profile, serve, .. }) => "apply ${profile} ${serve}"
+        .Err(e) => "no: ${e.why}"
+    }
+}
+
+test "the words mean what they say" {
+    provide { std.sys.Host, std.os.Libc } {
+        let cases: [(str, str); 17] = [
+            ("query", "{\"protocol\":1,\"type\":\"query\"}"), ("--help", "help"), ("set --help", "help"), ("-V", "version"),
+            ("daemon", "daemon default true"), ("daemon --profile x --no-restore", "daemon x false"),
+            ("set #112233 --output A", "{\"protocol\":1,\"type\":\"set\",\"color\":\"#112233\",\"output\":\"A\"}"),
+            ("clear --workspace 3", "{\"protocol\":1,\"type\":\"clear-workspace\",\"workspace\":\"3\"}"),
+            ("set http://h/a.png", "{\"protocol\":1,\"type\":\"set\",\"image\":\"http://h/a.png\",\"mode\":\"fill\",\"fill\":\"#000000\",\"filter\":\"lanczos3\"}"),
+            ("set /tmp --every 5m", "{\"protocol\":1,\"type\":\"set\",\"directory\":\"/tmp\",\"every\":\"300s\",\"mode\":\"fill\",\"fill\":\"#000000\",\"filter\":\"lanczos3\"}"),
+            ("qurey", "no: unexpected `qurey`"), ("", "no: "), ("set", "no: "), ("set #11223", "no: "), ("query more", "no: unexpected"), ("set #112233 --outptu A", "no: "), ("daemon --profile a/b", "no: "),
+        ]
+        for (line, means) in cases {
+            let is = asked(line)
+            if !is.starts_with(means) { assert "${line}: ${is}" == means }
+        }
+    }
+}
+
+test "no words break it" {
+    let pool = ["set", "clear", "query", "daemon", "apply-config", "check-image", "sample-image", "--output", "--workspace", "--mode", "fit", "--fill", "#112233", "#12", "--transition", "wipe", "--every", "1m", "/tmp", "http://h/x", "--sha256", "--profile", "{}", "--help", "--json", "--shuffle", "--no-animate", "--max", "9", "--", "--angle", "nan", "é", "--glow"]
+    provide { std.sys.Host, std.os.Libc } {
+        verify.property(seed: 91, trials: 5000) { mut t =>
+            let line = ""
+            for _ in 0..t.pick(7) { line.push(" ${pool[t.pick(pool.len())]}") }
+            asked(line) != "no: "
+        }
+    }
+}

@@ -1,0 +1,164 @@
+/// The thirteen settings a wallpaper takes. They come as words in three
+/// places (the command line, a request, a section of the config) and mean the
+/// same in each, so they are read here once; each place only words its
+/// refusals its own way.
+namespace scootbg
+
+/// In the order the config's fingerprint has them.
+@derive(Copy, Eq)
+pub enum Key { Angle, Color, Duration, Easing, Feather, Fill, Filter, Glow, Image, Mode, Position, Sha256, Transition }
+
+pub const KEYS: [Key; 13] = [.Angle, .Color, .Duration, .Easing, .Feather, .Fill, .Filter, .Glow, .Image, .Mode, .Position, .Sha256, .Transition]
+
+pub fn Key.name(k: Key) -> str {
+    match k {
+        .Angle => "angle"
+        .Color => "color"
+        .Duration => "duration-ms"
+        .Easing => "easing"
+        .Feather => "feather"
+        .Fill => "fill"
+        .Filter => "filter"
+        .Glow => "glow"
+        .Image => "image"
+        .Mode => "mode"
+        .Position => "position"
+        .Sha256 => "sha256"
+        .Transition => "transition"
+    }
+}
+
+pub fn read_key(name: str) -> Option<Key> {
+    for k in KEYS { if k.name() == name { return .Some(k) } }
+    .None
+}
+
+priv struct Said { key: Key, text: str }
+
+/// What was given, a word for each key at most.
+pub struct Given { priv words: Vec<Said> }
+
+pub fn Given.new() -> Given { Given { words: [] } }
+
+/// False when `key` was given before.
+pub fn Given.put(mut g: Given, key: Key, move text: str) -> bool {
+    if g.has(key) { return false }
+    g.words.push(Said { key, text })
+    true
+}
+
+pub fn Given.has(g: Given, key: Key) -> bool { g.words.any { w => w.key == key } }
+
+pub fn Given.get(g: Given, key: Key) -> Option<str> {
+    for w in g.words { if w.key == key { return .Some(w.text.clone()) } }
+    .None
+}
+
+/// What is wrong with what was given.
+@derive(Eq)
+pub enum Fault {
+    /// The value is none that `key` takes.
+    Bad { key: Key, text: str }
+    BadColor { key: Key, text: str, why: NoColor }
+    /// `key` says how a transition goes, and there is none.
+    NoTransition { key: Key }
+    /// `key` says how a picture is drawn, and there is none.
+    NoPicture { key: Key }
+}
+
+/// What reading fails with.
+pub struct Wrong { pub fault: Fault }
+
+const HOW: [Key; 6] = [.Duration, .Easing, .Angle, .Position, .Feather, .Glow]
+
+/// The transition, `AT_ONCE` when none is asked for.
+pub fn Given.entrance(g: Given) -> Entrance fails { Wrong } {
+    let .Some(name) = g.get(.Transition) else {
+        for key in HOW { if g.has(key) { fail Wrong { fault: .NoTransition { key } } } }
+        return AT_ONCE
+    }
+    let .Some(kind) = read_kind(name) else { fail Wrong { fault: .Bad { key: .Transition, text: name.clone() } } }
+    if kind == .None { return AT_ONCE }
+    let e = Entrance { kind }
+    if g.get(.Duration) is .Some(text) {
+        let .Some(ms) = read_digits(text, MAX_DURATION) else { fail Wrong { fault: .Bad { key: .Duration, text: text.clone() } } }
+        e.ms = ms
+    }
+    if g.get(.Easing) is .Some(text) {
+        let .Some(easing) = read_easing(text) else { fail Wrong { fault: .Bad { key: .Easing, text: text.clone() } } }
+        e.easing = easing
+    }
+    // A curtain falls from the top unless told otherwise.
+    e.angle = if kind == .Curtain { 90.0 } else { 0.0 }
+    if g.get(.Angle) is .Some(text) {
+        let .Some(angle) = read_angle(text) else { fail Wrong { fault: .Bad { key: .Angle, text: text.clone() } } }
+        e.angle = angle
+    }
+    if kind == .Bloom { e.spot = .None }
+    if g.get(.Position) is .Some(text) {
+        let .Some(spot) = read_spot(text) else { fail Wrong { fault: .Bad { key: .Position, text: text.clone() } } }
+        e.spot = .Some(spot)
+    }
+    if g.get(.Feather) is .Some(text) {
+        let .Some(px) = read_digits(text, MAX_FEATHER) else { fail Wrong { fault: .Bad { key: .Feather, text: text.clone() } } }
+        e.feather = .Some(px)
+    }
+    if g.has(.Glow) { e.glow = .Some(g.color(.Glow, BLACK)?) }
+    e
+}
+
+/// The color given for `key`, or `other`.
+pub fn Given.color(g: Given, key: Key, other: Color) -> Color fails { Wrong } {
+    let .Some(text) = g.get(key) else { return other }
+    match read_color(text) {
+        .Ok(c) => c
+        .Err(why) => fail Wrong { fault: .BadColor { key, text: text.clone(), why } }
+    }
+}
+
+/// How the picture is drawn.
+pub fn Given.style(g: Given) -> Style fails { Wrong } {
+    let s = Style {}
+    if g.get(.Mode) is .Some(text) {
+        let .Some(mode) = read_mode(text) else { fail Wrong { fault: .Bad { key: .Mode, text: text.clone() } } }
+        s.mode = mode
+    }
+    if g.get(.Filter) is .Some(text) {
+        let .Some(filter) = read_filter(text) else { fail Wrong { fault: .Bad { key: .Filter, text: text.clone() } } }
+        s.filter = filter
+    }
+    s.fill = g.color(.Fill, BLACK)?
+    s
+}
+
+/// Refuses what only a picture has a use for.
+pub fn Given.no_picture(g: Given) fails { Wrong } {
+    let only: [Key; 4] = [.Mode, .Fill, .Filter, .Sha256]
+    for key in only { if g.has(key) { fail Wrong { fault: .NoPicture { key } } } }
+}
+
+/// The checksum the download must have, if one was given.
+pub fn Given.sha(g: Given) -> Option<str> fails { Wrong } {
+    let .Some(text) = g.get(.Sha256) else { return .None }
+    let .Some(sha) = read_sha(text) else { fail Wrong { fault: .Bad { key: .Sha256, text: text.clone() } } }
+    .Some(sha)
+}
+
+/// The words each key takes, for a refusal.
+pub fn Key.takes(k: Key) -> str {
+    match k {
+        .Mode => "fill, fit, stretch, center or tile"
+        .Filter => "lanczos3, catmull-rom, bilinear or nearest"
+        .Transition => "none, fade, wipe, grow, bloom, curtain, dawn or dusk"
+        .Easing => "linear, ease-in, ease-out, ease-in-out or smooth"
+        .Duration => "milliseconds as digits, 0 to 60000"
+        .Angle => "degrees as a number"
+        .Feather => "pixels as digits, 0 to 8192 (0 is a hard edge)"
+        .Glow => "a color, '#rrggbb'"
+        .Position => "two fractions of the width and height as `X,Y`"
+        .Sha256 => "64 hex digits (as `sha256sum` prints)"
+        .Color => "a color"
+        .Fill => "a color"
+        .Image => "a path"
+    }
+}

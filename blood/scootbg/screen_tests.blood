@@ -1,0 +1,163 @@
+/// One output, through every order in which a compositor can speak and wishes
+/// can come.
+namespace scootbg
+
+@derive(Eq, Hash)
+struct World {
+    s: Screen
+    wanted: Option<Content>
+    serial: u32 = 0
+}
+
+@derive(Copy, Eq)
+enum Act { Double, Fraction, Small, Open, Settled, Close, Again, Late, Color, First, Second, Nothing, Do, Fail }
+
+struct Compositor { stretch: bool }
+
+impl verify.Model<World, Act> for Compositor {
+    fn init(_m: Compositor, mut out: Vec<World>) {
+        let w = World { s: Screen {}, wanted: .None }
+        w.s.coming.mode = .Some(Size { w: 300, h: 200 })
+        w.s.told()
+        out.push(w)
+    }
+
+    fn actions(_m: Compositor, w: World, mut out: Vec<Act>) { for a in ACTS { out.push(a) } }
+
+    fn step(m: Compositor, from: World, a: Act) -> Option<World> {
+        let w = from.clone()
+        match a {
+            .Double => {
+                w.s.coming.scale = 3 - w.s.coming.scale
+                w.s.told()
+            }
+            .Fraction => w.s.rescaled(.Some(if w.s.fraction == .Some(180) { 120 } else { 180 }), .None)
+            .Small | .Open => {
+                w.serial = 1 - w.serial
+                let _ = w.s.configured(w.serial, if a == .Small { Size { w: 100, h: 50 } } else { Size { w: 0, h: 60 } })
+            }
+            .Settled => w.s.steady(w.serial)
+            .Close => {
+                if w.s.surface is .Waiting || w.s.surface is .Closed || w.s.surface is .GaveUp { return .None }
+                let _ = w.s.shut()
+            }
+            .Again => {
+                if !(w.s.surface is .Waiting) && !(w.s.surface is .Closed) { return .None }
+                w.s.opened()
+            }
+            .Late => {
+                if !(w.s.surface is .Pending { .. }) { return .None }
+                w.s.surface = .Pending { late: true }
+            }
+            .Color | .First | .Second | .Nothing => {
+                w.wanted = if a == .Color { .Some(.Plain { color: BLACK }) } else if a == .Nothing { .None } else { .Some(.Picture { made: if a == .First { 1 } else { 2 } }) }
+                w.s.wish(1)
+            }
+            .Do => match w.s.step(w.wanted, m.stretch) {
+                .Rest => return .None
+                .Show { drawn } => { w.s.drawn = .Some(drawn) }
+                .Clear => w.s.opened()
+            }
+            .Fail => {
+                if !(w.s.step(w.wanted, m.stretch) is .Show { .. }) { return .None }
+                w.s.failed = .Some("no")
+            }
+        }
+        .Some(w)
+    }
+
+    fn check(m: Compositor, w: World, mut broken: Vec<verify.FailureId>) {
+        let (s, step) = (w.s.clone(), w.s.step(w.wanted, m.stretch))
+        if s.drawn is .Some(_) && !(s.surface is .Open { .. }) { broken.push(verify.FailureId.invariant("only a surface that is open shows anything", .Custom("ghost"))) }
+        if step is .Show { drawn } {
+            if w.wanted != .Some(drawn.content) || s.size() != .Some(drawn.size) { broken.push(verify.FailureId.invariant("what is drawn is what is wished for", .Custom("other"))) }
+            if !(s.surface is .Open { steady: true, .. }) { broken.push(verify.FailureId.invariant("nothing is drawn too early", .Custom("early"))) }
+            let after = s.clone()
+            after.drawn = .Some(drawn)
+            if after.step(w.wanted, m.stretch) != .Rest || after.progress(w.wanted, m.stretch) != .Done { broken.push(verify.FailureId.invariant("drawn once, it is done", .Custom("again"))) }
+        }
+        let progress = s.progress(w.wanted, m.stretch)
+        if progress == .Done && s.surface is .Open { .. } && (s.drawn is .Some(_)) != (w.wanted is .Some(_)) { broken.push(verify.FailureId.invariant("it is not said to be done before it shows", .Custom("lie"))) }
+        if progress == .Waiting && step == .Rest && !s.is_coming() { broken.push(verify.FailureId.invariant("nobody waits for what will not come", .Custom("stuck"))) }
+        if s.size() is .Some(x) { if x.w == 0 || x.h == 0 { broken.push(verify.FailureId.invariant("a size is never nothing", .Custom("empty"))) } }
+    }
+}
+
+const ACTS: [Act; 14] = [.Double, .Fraction, .Small, .Open, .Settled, .Close, .Again, .Late, .Color, .First, .Second, .Nothing, .Do, .Fail]
+const NAMES_OF: [str; 14] = ["Double", "Fraction", "Small", "Open", "Settled", "Close", "Again", "Late", "Color", "First", "Second", "Nothing", "Do", "Fail"]
+
+fn Act.name(a: Act) -> str {
+    for i in 0..14 { if ACTS[i] == a { return NAMES_OF[i].clone() } }
+    ""
+}
+
+impl verify.Named<Act> for Compositor { fn action_name(_m: Compositor, a: Act) -> str { a.name() } }
+
+fn assert_always(move m: Compositor) needs { std.r#test.Asserts } {
+    let found = verify.spec<Compositor, World, Act>(move m).try_explore(name: "screen", max_states: .Some(400000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a.name()}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+}
+
+test "whatever the order, an output comes to show what is wished for" { assert_always(Compositor { stretch: true }) }
+
+test "so it does where a color cannot be stretched" { assert_always(Compositor { stretch: false }) }
+
+test "a compositor that closes a surface twice is let be" {
+    let s = Screen {}
+    s.opened()
+    assert s.shut() && s.surface == .Closed
+    s.opened()
+    assert !s.shut() && s.surface == .GaveUp && !s.is_coming()
+    assert s.progress(.Some(.Plain { color: BLACK }), true) == .Done
+}
+
+test "a surface covers the output at any scale, and a fraction for another is not used" {
+    for (n, w) in [(120u32, 1920u32), (150, 1536), (180, 1280), (240, 960), (90, 2560)] {
+        let k: Scale = .Part { n }
+        assert k.logical(Size { w: 1920, h: 1080 }).w == w && k.pixels(Size { w, h: 1 }) is .Some(p) && p.w == 1920
+    }
+    let s = Screen { surface: .Open { serial: 1, asked: Size { w: 960, h: 540 }, steady: true } }
+    s.facts.mode = .Some(Size { w: 1920, h: 1080 })
+    s.facts.scale = 2
+    s.fraction = .Some(180)
+    assert s.pixels() == .Some(Size { w: 1920, h: 1080 })
+    s.fraction = .Some(240)
+    assert s.scale() == .Part { n: 240 } && s.scale().text() == "2"
+    s.facts.turn = 1
+    s.surface = .Open { serial: 1, asked: Size { w: 0, h: 0 }, steady: true }
+    assert s.size() == .Some(Size { w: 540, h: 960 })
+}
+
+test "an output shows the active workspace of its own group" {
+    let s = Spaces {}
+    s.group(1)
+    s.group(2)
+    s.enter(1, 10)
+    s.enter(2, 20)
+    for (id, group, name) in [(5u32, 1u32, "a"), (6, 1, "b"), (7, 2, "c")] {
+        s.space(id)
+        s.named(id, name.clone())
+        s.belongs(id, group)
+    }
+    assert s.on(10) == .None
+    s.active(6, true)
+    s.active(7, true)
+    assert s.on(10) == .Some("b") && s.on(20) == .Some("c") && s.on(30) == .None
+    s.belongs(6, 2)
+    s.belongs(6, 1)
+    s.leave(1, 10)
+    assert s.on(10) == .None
+    s.enter(1, 10)
+    s.space_gone(6)
+    assert s.on(10) == .None
+    s.group_gone(2)
+    assert s.on(20) == .None
+    s.output_gone(10)
+    s.active(5, true)
+    assert s.on(10) == .None
+}

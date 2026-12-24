@@ -1,0 +1,98 @@
+/// What one setting may hold, and what is said when it does not.
+namespace scoot_look
+
+@derive(Eq)
+pub enum Rule {
+    /// `#rrggbb`.
+    Color
+    /// A color that may carry an alpha.
+    Tint
+    /// A color, or `none`.
+    Accent
+    /// A font or theme name.
+    Family
+    Whole { low: i64, high: i64 }
+    Real { low: f64, high: f64 }
+    /// One of these words, a space between each.
+    OneOf { of: str }
+    Glyph
+    /// A whole number written as text.
+    Digits { max: u64 }
+    /// `X,Y`.
+    Pair
+    /// An image beside the look's own file.
+    Image
+    Flag
+}
+
+pub const FAMILY: str = "must be an identifier: ASCII letters, digits, space and -_.+, 1 to 64 bytes, starting with a letter or digit"
+pub const COLOR: str = "must be exactly #rrggbb"
+
+pub const SHADOWS: str = "none soft deep glow"
+pub const FILLS: str = "solid gradient"
+pub const MOTIONS: str = "none ease-out spring"
+pub const BACKDROPS: str = "none frosted"
+pub const MODES: str = "fill fit stretch center tile"
+pub const TRANSITIONS: str = "none fade wipe grow bloom curtain dawn dusk"
+pub const SIDES: str = "left right center"
+pub const MOTION_MAX_MS: i64 = 1000
+pub const BLUR_MAX: i64 = 64
+pub const TRANSITION_MAX_MS: i64 = 60_000
+pub const FEATHER_MAX: i64 = 8192
+
+/// What a value of this kind must be.
+pub fn Rule.asks(r: Rule) -> str {
+    match r {
+        .Color => COLOR.clone()
+        .Tint => "must be #rrggbb or #rrggbbaa"
+        .Accent => "must be exactly #rrggbb or \"none\""
+        .Family => FAMILY.clone()
+        .Whole { low, high } => "must be a whole number from ${low} to ${high}"
+        .Real { low, high } => "must be a number from ${plain_text(low)} to ${plain_text(high)}"
+        .OneOf { of } => "must be one of ${of.replace(" ", ", ")}"
+        .Glyph => "must be a glyph string"
+        .Digits { max } => "must be a whole number from 0 to ${max}, as a string"
+        .Pair => "must be two fractions of the width and height as `X,Y`, each 0 to 1"
+        .Image => "must be a relative image path string"
+        .Flag => "must be a boolean"
+    }
+}
+
+/// Whether the value has the TOML type this kind is written in.
+pub fn Rule.fits(r: Rule, v: toml.Value) -> bool {
+    match r {
+        .Whole { .. } => v is .Int { .. }
+        .Real { .. } => v is .Float { .. } || v is .Int { .. }
+        .Flag => v is .Bool { .. }
+        _ => v is .Str { .. }
+    }
+}
+
+/// Why the value is refused, or none.
+pub fn Rule.problem(r: Rule, v: toml.Value) -> Option<str> {
+    let ok = match (r, v) {
+        (.Color, .Str { v: s }) => is_color(s)
+        (.Tint, .Str { v: s }) => is_tint(s)
+        (.Accent, .Str { v: s }) => s == "none" || is_color(s)
+        (.Family, .Str { v: s }) => is_family(s)
+        (.Whole { low, high }, .Int { v: n }) => n >= low && n <= high
+        (.Real { low, high }, .Float { v: f }) => f >= low && f <= high
+        (.Real { low, high }, .Int { v: n }) => n.to_f64() >= low && n.to_f64() <= high
+        (.OneOf { of }, .Str { v: s }) => is_word(of, s)
+        (.Glyph, .Str { v: s }) => return glyph_problem(s)
+        (.Digits { max }, .Str { v: s }) => is_digits(s, max)
+        (.Pair, .Str { v: s }) => is_pair(s)
+        (.Image, .Str { v: s }) => return image_problem(s)
+        (.Flag, .Bool { .. }) => true
+        (.Family, _) => return .Some("must be an identifier string")
+        (.Pair, _) => return .Some("must be an `X,Y` string of two fractions")
+        _ => false
+    }
+    if ok { .None } else { .Some(r.asks()) }
+}
+
+priv fn image_problem(s: str) -> Option<str> {
+    if s.contains("://") { return .Some("URL wallpapers cannot be overridden per app: a sha256 pin cannot be expressed here") }
+    if path_problem(s) is .Some(why) { return .Some(why) }
+    if is_image(leaf_of(s)) { .None } else { .Some("file wallpapers must be .png, .jpg, .jpeg, .webp or .gif") }
+}

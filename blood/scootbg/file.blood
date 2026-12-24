@@ -1,0 +1,47 @@
+/// Picture files on the disk.
+namespace scootbg
+
+pub const REGULAR: u16 = 0x8000
+pub const DIRECTORY: u16 = 0x4000
+pub const LINK: u16 = 0xa000
+
+pub fn type_of(st: std.sys.CStat) -> u16 { std.sys.stat_mode(st) & 0xf000 }
+
+/// An error of the system in the words the C library has for it.
+pub fn trouble(code: i32) -> str { "${std.os.Errno { code }.message()} (os error ${code})" }
+
+/// A picture file, mapped: it is read once from front to back, so a copy of
+/// it would only take room.
+pub fn map_picture(path: [u8]) -> std.ReadMap needs { std.os.Libc } fails { Undrawn } {
+    let st = try { std.os.stat_bytes(path)? } catch {
+        std.os.Errno { code } if code == 2 || code == 20 => fail Undrawn { why: .NotFound }
+        std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } }
+    }
+    if type_of(st) != REGULAR { fail Undrawn { why: .NotAFile } }
+    try { std.os.mmap_ro_bytes(path)? } catch {
+        std.os.Errno { code } if code == 2 || code == 20 => fail Undrawn { why: .NotFound }
+        std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } }
+    }
+}
+
+pub fn unmap(move m: std.ReadMap) { m.close() catch { _ => () } }
+
+pub struct Checked { pub format: Format, pub bytes: u64, pub picture: Bitmap }
+
+/// Reads the picture of a look, which must be a plain file of modest size.
+pub fn check_picture(path: [u8]) -> Checked needs { std.os.Libc } fails { Refused } {
+    let shown = std.text.from_utf8_lossy(path)
+    let st = try { std.os.lstat_bytes(path)? } catch { std.os.Errno { code } => fail refuse("cannot stat ${shown}: ${trouble(code)}") }
+    if type_of(st) == LINK { fail refuse("refused: ${shown} is a symlink: point at the file itself") }
+    if type_of(st) != REGULAR { fail refuse("refused: ${shown} is not a regular file") }
+    let bytes = std.sys.stat_size(st).to_u64()
+    if bytes > MAX_FILE { fail refuse("${shown} is ${bytes} bytes (over the ${MAX_FILE} byte cap): refusing it") }
+    let map = try { map_picture(path)? } catch {
+        Undrawn { why: .Unreadable { .. } } => fail refuse("not an image scootbg reads (PNG, JPEG, GIF or WebP): ${shown}")
+        Undrawn { why } => fail refuse("${shown}: ${why.says()}")
+    }
+    defer unmap(move map)
+    let .Some(format) = format_of(map.view_of()) else { fail refuse("not an image scootbg reads (PNG, JPEG, GIF or WebP): ${shown}") }
+    let picture = try { read_bitmap(map.view_of(), BLACK)? } catch { Undrawn { why } => fail refuse("${shown}: ${why.says()}") }
+    Checked { format, bytes, picture }
+}

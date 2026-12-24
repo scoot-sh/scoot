@@ -1,0 +1,176 @@
+/// A whole look: its own layer laid over all it extends, every setting that
+/// may be left out filled in.
+namespace scoot_look
+
+pub struct Look { pub name: str, pub t: Sheet }
+
+pub struct Source { pub t: Sheet, pub origin: Origin }
+
+pub const MAX_DEPTH: u64 = 8
+
+/// Looks scoot no longer ships, and what took their place.
+pub const RETIRED: [(str, str); 11] = [
+    ("frostline", "afterglow"), ("ginger-night", "afterglow"), ("graphite", "afterglow"), ("hearth", "afterglow"), ("matte-ink", "afterglow"),
+    ("moonrise", "afterglow"), ("music-desk", "linen"), ("nocturne", "afterglow"), ("radial-burst", "afterglow"), ("sumi", "afterglow"),
+    ("vinyl-sunset", "afterglow"),
+]
+
+pub fn replacement(name: str) -> Option<str> {
+    for (old, new) in RETIRED { if old == name { return .Some(new.clone()) } }
+    .None
+}
+
+/// What to use for a look that is gone, when that is there.
+pub fn migrate(sources: Map<str, Source>, name: str) -> Option<str> {
+    if sources.contains(name) { return .None }
+    let .Some(new) = replacement(name) else { return .None }
+    if sources.contains(new) { .Some(new) } else { .None }
+}
+
+pub fn retired_note(old: str, new: str) -> str {
+    "`${old}` is retired from scoot's shipped looks: using `${new}`, which replaced it (name `${new}` to stop this note)"
+}
+
+/// Lays a child's layer over its base. Most settings replace the one below;
+/// a wallpaper is replaced whole, with all that belongs to the old picture.
+pub fn Sheet.extend(mut s: Sheet, child: Sheet) {
+    if child.has("wallpaper", "") {
+        s.rows.retain { r => r.section != "wallpaper" && !r.section.starts_with(VARIANT) }
+        s.drop("", "credits")
+        s.drop("", "license")
+        s.drop("apps.scootlock", "text-side")
+    }
+    for r in child.rows {
+        if r.section == "" && (r.key == "extends" || (r.key == "credits" && child.list("", "credits").len() == 0)) { continue }
+        s.put(r.section, r.key, r.value.clone())
+    }
+}
+
+/// What must be said somewhere, in the order it is missed.
+const NEEDED: [(str, str); 14] = [
+    ("palette", "background"), ("palette", "foreground"), ("palette", "dim"), ("palette", "accent"), ("palette", "urgent"),
+    ("fonts", "size"), ("shape", "ring-width"), ("", "title"), ("", "description"), ("", "polarity"),
+    ("fonts", "ui"), ("fonts", "sans"), ("fonts", "mono"), ("cursor", "theme"),
+]
+
+/// What an unsaid setting follows, in the order they build on each other.
+const FOLLOWS: [(str, str, str, str); 13] = [
+    ("palette", "focus", "palette", "accent"), ("palette", "accent-fg", "palette", "background"), ("palette", "surface", "palette", "background"),
+    ("palette", "hover", "palette", "accent"), ("palette", "match", "palette", "hover"), ("palette", "border", "palette", "dim"),
+    ("palette", "selection", "palette", "accent"), ("palette", "selection-text", "palette", "accent-fg"),
+    ("fonts", "popup-size", "fonts", "size"), ("fonts", "terminal-size", "fonts", "size"),
+    ("shape", "ring-inactive-width", "shape", "ring-width"), ("cursor", "accent", "palette", "focus"),
+    ("wallpaper", "fill", "palette", "background"),
+]
+
+priv fn Sheet.unsaid(mut s: Sheet, section: str, key: str, move value: toml.Value) { if !s.has(section, key) { s.put(section, key, value) } }
+
+priv fn Sheet.finish(mut s: Sheet) fails { Bad } {
+    for (section, key) in NEEDED {
+        if s.has(section, key) { continue }
+        let at = if section == "" { key.clone() } else { "${section}.${key}" }
+        fail Bad { at: at.clone(), why: "required token `${at}` is missing after extends" }
+    }
+    for (section, key, from, of) in FOLLOWS {
+        if section == "wallpaper" && !s.has("wallpaper", "") { continue }
+        if s.has(section, key) { continue }
+        if s.get(from, of) is .Some(v) {
+            let value = v.to_owned()
+            s.put(section, key, value)
+        }
+    }
+    s.unsaid("fonts", "app-size", .Float(12.0))
+    for key in ["bar", "popups", "terminal"] { s.unsaid("opacity", key, .Float(1.0)) }
+    s.unsaid("shape", "radius", .Int(0))
+    s.unsaid("cursor", "size", .Int(24))
+    s.unsaid("icons", "theme", .Str("Adwaita"))
+    if s.has("state", "") {
+        for i in 0..STEPS.len() {
+            s.unsaid("state", "${STEPS[i]}.alpha", .Float(STEP_ALPHAS[i]))
+            s.unsaid("state", "${STEPS[i]}.role", .Str(step_role(STEPS[i])))
+        }
+    }
+}
+
+/// The look `name` out of `sources`, with all it extends.
+pub fn resolve(sources: Map<str, Source>, name: str) -> Look fails { Bad } {
+    // From the look down to the one that extends nothing.
+    let chain: Vec<str> = []
+    let next = name.clone()
+    loop {
+        let arrow = std.text.join(chain, " -> ")
+        if chain.len() > MAX_DEPTH { fail Bad { at: "extends", why: "extends chain deeper than ${MAX_DEPTH}: ${arrow}" } }
+        let new: Option<str> = if chain.len() == 0 { .None } else { migrate(sources, next) }
+        let old = next.clone()
+        if new is .Some(n) { next = n.clone() }
+        if chain.contains(next) {
+            fail Bad { at: "extends", why: if new is .Some(_) {
+                "extends cycle: ${arrow} -> ${old} (`${old}` is retired and now means `${next}`, this look itself): rename this look, or extend another look"
+            } else {
+                "extends cycle: ${arrow} -> ${next}"
+            } }
+        }
+        let .Some(source) = sources.get_view(next) else { fail Bad { at: "extends", why: "unknown base look `${next}`" } }
+        if chain.len() > 0 && source.origin == .Installed { fail Bad { at: "extends", why: "`${next}` is an installed look and can be applied but never extended" } }
+        chain.push(next.clone())
+        let .Some(base) = source.t.text("", "extends") else { break }
+        next = base.to_owned()
+    }
+    let t = Sheet {}
+    for i in 0..chain.len() { if sources.get_view(chain[chain.len() - 1 - i]) is .Some(source) { t.extend(source.t) } }
+    t.finish()?
+    Look { name: name.clone(), t }
+}
+
+/// A palette color, as the look spells it.
+pub fn Look.ink(l: Look, role: str) -> view str { l.t.text("palette", role) ?? "" }
+
+pub fn Look.color(l: Look, role: str) -> Rgb { rgb(l.ink(role)) ?? BLACK }
+
+pub fn Look.real(l: Look, section: str, key: str) -> f64 { l.t.real(section, key) ?? 0.0 }
+
+pub fn Look.text(l: Look, section: str, key: str) -> view str { l.t.text(section, key) ?? "" }
+
+pub fn Look.dark(l: Look) -> bool { l.text("", "polarity") != "light" }
+
+/// A size in points as whole pixels.
+pub fn pixels(points: f64) -> i64 { std.f64.clamp(((points * 4.0 + 1.0) / 3.0).floor(), 1.0, 256.0).to_i64() }
+
+/// The bar's own background, foreground and accent, where a look sets them
+/// apart from the desktop's; every other color is the palette's.
+pub fn Look.in_app(l: Look, app: str, role: str) -> str {
+    if l.t.text("apps.${app}", "colors.${role}") is .Some(c) { c.to_owned() } else { l.ink(role).to_owned() }
+}
+
+/// The style of the bar's fill.
+pub fn Look.bar_fill(l: Look) -> view str { l.t.text("apps.scootbar", "bar.fill") ?? l.text("effects", "fill") }
+
+pub fn Look.bar_opacity(l: Look) -> f64 { l.t.real("apps.scootbar", "bar.opacity") ?? l.real("opacity", "bar") }
+
+@derive(Copy)
+pub struct Step { pub ink: Rgb, pub alpha: u8 }
+
+/// One state's tint, its role read from `app`'s colors.
+pub fn Look.step(l: Look, step: str, app: str) -> Option<Step> {
+    if !l.t.has("state", "") { return .None }
+    let role = l.text("state", "${step}.role")
+    let ink = if role == "white" { WHITE } else if role == "black" { BLACK } else { rgb(l.in_app(app, role)) ?? BLACK }
+    .Some(Step { ink, alpha: alpha_byte(l.real("state", "${step}.alpha")) })
+}
+
+/// The ring around the window in use.
+pub fn Look.ring(l: Look) -> str {
+    let focus = l.ink("focus")
+    let .Some(share) = l.t.real("shape", "ring-chroma") else { return focus.to_owned() }
+    let .Some(c) = rgb(focus) else { return focus.to_owned() }
+    let muted = c.muted(share)
+    if muted == c { focus.to_owned() } else { muted.hex() }
+}
+
+/// The ring around the others.
+pub fn Look.ring_idle(l: Look) -> str {
+    let .Some(share) = l.t.real("shape", "ring-edge") else { return l.ink("border").to_owned() }
+    let out = l.ink("foreground").to_owned()
+    push_byte_hex(mut out, alpha_byte(share))
+    out
+}

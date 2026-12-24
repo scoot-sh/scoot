@@ -1,0 +1,237 @@
+/// Reading picture files.
+namespace scootbg
+
+/// A decoded picture: four bytes a pixel, red first, nothing see-through.
+pub struct Bitmap {
+    pub size: Size
+    pub lie: Lie
+    pub px: Vec<u8>
+}
+
+pub const MAX_PIXELS: u64 = 1 << 28
+/// The largest file a look may bring.
+pub const MAX_FILE: u64 = 32 << 20
+
+/// Why a file gives no picture.
+pub enum NoPicture {
+    NotFound
+    NotAFile
+    Unreadable { why: str }
+    NotAnImage
+    TooLarge { w: u32, h: u32 }
+    Corrupt { why: str }
+    /// It could not be downloaded.
+    Unfetched { why: str }
+}
+
+/// What reading a picture fails with.
+pub struct Undrawn { pub why: NoPicture }
+
+pub fn NoPicture.says(e: NoPicture) -> str {
+    match e {
+        .NotFound => "no such file"
+        .NotAFile => "not a regular file"
+        .Unreadable { why } => "cannot read it: ${why}"
+        .NotAnImage => "not an image scootbg reads (PNG, JPEG, GIF or WebP)"
+        .TooLarge { w, h } => "image too large: ${w}x${h} is more than the ${MAX_PIXELS} pixels (16384x16384) scootbg decodes"
+        .Corrupt { why } => "cannot decode it (truncated or corrupt?): ${why}"
+        .Unfetched { why } => why.clone()
+    }
+}
+
+/// The formats scootbg reads. The image library knows more.
+@derive(Copy, Eq)
+pub enum Format { Png, Jpeg, Gif, Webp }
+
+pub fn Format.name(f: Format) -> str {
+    match f {
+        .Png => "PNG"
+        .Jpeg => "JPEG"
+        .Gif => "GIF"
+        .Webp => "WebP"
+    }
+}
+
+priv fn begins(data: [u8], with: [u8]) -> bool { data.len() >= with.len() && data[0..with.len()].eq(with) }
+
+pub fn format_of(data: [u8]) -> Option<Format> {
+    if begins(data, b"\x89PNG\r\n\x1a\n") { return .Some(.Png) }
+    if begins(data, b"\xff\xd8\xff") { return .Some(.Jpeg) }
+    if begins(data, b"GIF87a") || begins(data, b"GIF89a") { return .Some(.Gif) }
+    if data.len() >= 12 && begins(data, b"RIFF") && data[8..12].eq(b"WEBP") { .Some(.Webp) } else { .None }
+}
+
+/// Bytes read as numbers, the large end first or last; `None` past the end.
+@derive(Copy)
+priv struct Ends { big: bool }
+
+priv fn Ends.short(e: Ends, d: [u8], at: u64) -> Option<u32> {
+    if at + 2 > d.len() { return .None }
+    let (a, b) = (d[at].to_u32(), d[at + 1].to_u32())
+    .Some(if e.big { a << 8 | b } else { b << 8 | a })
+}
+
+priv fn Ends.long(e: Ends, d: [u8], at: u64) -> Option<u64> {
+    if at + 4 > d.len() { return .None }
+    let n: u64 = 0
+    for i in 0..4 { n = n << 8 | d[at + (if e.big { i } else { 3 - i })].to_u64() }
+    .Some(n)
+}
+
+/// How an EXIF block says the picture lies.
+pub fn read_lie(block: [u8]) -> Lie { lie_of(orientation(block) ?? 1) }
+
+priv fn orientation(block: [u8]) -> Option<u32> {
+    let d = if begins(block, b"Exif\0\0") { block[6..] } else { block }
+    let e = if begins(d, b"II") { Ends { big: false } } else if begins(d, b"MM") { Ends { big: true } } else { return .None }
+    if e.short(d, 2) != .Some(42) { return .None }
+    let .Some(table) = e.long(d, 4) else { return .None }
+    let .Some(count) = e.short(d, table) else { return .None }
+    for i in 0..count.to_u64() {
+        let at = table + 2 + i * 12
+        let .Some(tag) = e.short(d, at) else { return .None }
+        if tag != 0x0112 { continue }
+        // One short number, or it is no orientation.
+        if e.short(d, at + 2) != .Some(3) || e.long(d, at + 4) != .Some(1) { return .None }
+        return e.short(d, at + 8)
+    }
+    .None
+}
+
+/// Where the EXIF block of a file is.
+priv fn exif(f: Format, d: [u8]) -> Option<(u64, u64)> {
+    let e = Ends { big: f != .Webp }
+    match f {
+        .Gif => .None
+        .Png => {
+            let at: u64 = 8
+            loop {
+                let .Some(len) = e.long(d, at) else { return .None }
+                let from = at + 8
+                if from + len > d.len() || d[at + 4..from].eq(b"IDAT") { return .None }
+                if d[at + 4..from].eq(b"eXIf") { return .Some((from, from + len)) }
+                at = from + len + 4
+            }
+        }
+        .Webp => {
+            let at: u64 = 12
+            loop {
+                let .Some(len) = e.long(d, at + 4) else { return .None }
+                let from = at + 8
+                if from + len > d.len() { return .None }
+                if d[at..at + 4].eq(b"EXIF") { return .Some((from, from + len)) }
+                at = from + len + len % 2
+            }
+        }
+        .Jpeg => {
+            let at: u64 = 2
+            loop {
+                if at + 4 > d.len() || d[at] != 0xff { return .None }
+                let mark = d[at + 1]
+                if mark == 0xff {
+                    at += 1
+                    continue
+                }
+                // Where the picture itself begins, no more is told about it.
+                if mark == 0xda || mark == 0xd9 { return .None }
+                let len = (e.short(d, at + 2) ?? 0).to_u64()
+                if len < 2 || at + 2 + len > d.len() { return .None }
+                if mark == 0xe1 && begins(d[at + 4..at + 2 + len], b"Exif\0\0") { return .Some((at + 4, at + 2 + len)) }
+                at += 2 + len
+            }
+        }
+    }
+}
+
+/// Decodes a file's bytes over `fill`.
+pub fn read_bitmap(d: [u8], fill: Color) -> Bitmap fails { Undrawn } {
+    let .Some(f) = format_of(d) else { fail Undrawn { why: .NotAnImage } }
+    let caps = image.Caps { max_pixels: MAX_PIXELS }
+    let head = try { image.inspect(d, caps)? } catch { e => fail undrawn(e) }
+    if head.w.to_u64() * head.h.to_u64() > MAX_PIXELS { fail Undrawn { why: .TooLarge { w: head.w, h: head.h } } }
+    if f == .Jpeg {
+        // Each block of 8 by 8 takes a bit at least, so a small file cannot
+        // make us find room for a large picture.
+        let blocks = ((head.w + 7) / 8).to_u64() * ((head.h + 7) / 8).to_u64()
+        let least = (blocks + 7) / 8
+        if d.len() < least { fail corrupt("it claims ${head.w}x${head.h} pixels, which takes at least ${least} bytes of JPEG, but the file is ${d.len()} bytes") }
+        if !ends_well(d) { fail corrupt("the file ends inside the image data") }
+    }
+    let lie = Lie {}
+    if exif(f, d) is .Some((from, to)) { lie = read_lie(d[from..to]) }
+    let got = try {
+        match f {
+            .Webp => image.decode_source(d, image.image_source(d, caps)?, caps, .Fancy)?
+            _ => image.decode(d, caps)?
+        }
+    } catch { e => fail undrawn(e) }
+    let image.Image { w, h, pixels } = got
+    let b = Bitmap { size: Size { w, h }, lie, px: pixels }
+    if f == .Gif { if first_frame(d) is .Some(a) { uncover(mut b.px.view_of_mut(), b.size, a) } }
+    if head.has_alpha || f == .Gif || f == .Png { flatten(mut b.px.view_of_mut(), fill) }
+    b
+}
+
+/// Where on its canvas a GIF's first frame lies.
+priv fn first_frame(d: [u8]) -> Option<Area> {
+    if d.len() < 13 { return .None }
+    let e = Ends { big: false }
+    let at: u64 = 13
+    if d[10] & 0x80 != 0 { at += 6 << (d[10] & 7).to_u64() }
+    while at < d.len() && d[at] == 0x21 {
+        at += 2
+        while at < d.len() && d[at] != 0 { at += 1 + d[at].to_u64() }
+        at += 1
+    }
+    if at >= d.len() || d[at] != 0x2c { return .None }
+    let (x, y, w) = (e.short(d, at + 1), e.short(d, at + 3), e.short(d, at + 5))
+    let .Some(h) = e.short(d, at + 7) else { return .None }
+    .Some(Area { x: x ?? 0, y: y ?? 0, w: w ?? 0, h })
+}
+
+/// Makes the canvas see-through where its first frame does not reach: the
+/// library paints a color there that no browser shows.
+priv fn uncover(mut px: [u8], s: Size, a: Area) {
+    if a.x == 0 && a.y == 0 && a.w >= s.w && a.h >= s.h { return }
+    let at: u64 = 3
+    for y in 0..s.h {
+        for x in 0..s.w {
+            if x < a.x || y < a.y || x >= a.x + a.w || y >= a.y + a.h { px[at] = 0 }
+            at += 4
+        }
+    }
+}
+
+priv fn corrupt(move why: str) -> Undrawn { Undrawn { why: .Corrupt { why } } }
+
+priv fn undrawn(e: image.Error) -> Undrawn {
+    match e {
+        .Malformed => corrupt("the image data does not hold together")
+        .Unsupported => corrupt("this kind of picture data is not read")
+        .PixelLimit { w, h } => Undrawn { why: .TooLarge { w, h } }
+    }
+}
+
+/// Whether the mark that ends a JPEG is there.
+priv fn ends_well(d: [u8]) -> bool {
+    let i = d.len()
+    while i >= 2 {
+        if d[i - 2] == 0xff && d[i - 1] == 0xd9 { return true }
+        i -= 1
+    }
+    false
+}
+
+/// Lays see-through pixels over `fill`.
+@budget(max_heap_allocs: 0)
+priv fn flatten(mut px: [u8], fill: Color) {
+    let under: [u32; 3] = [fill.r.to_u32(), fill.g.to_u32(), fill.b.to_u32()]
+    let at: u64 = 0
+    while at + 4 <= px.len() {
+        let a = px[at + 3].to_u32()
+        if a != 255 {
+            for i in 0..3 { px[at + i] = ((px[at + i].to_u32() * a + under[i] * (255 - a) + 127) / 255).to_u8() }
+        }
+        at += 4
+    }
+}

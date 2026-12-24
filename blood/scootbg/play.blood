@@ -1,0 +1,126 @@
+/// A wallpaper on its way in, as the daemon sees it: which of the player's two
+/// frames is on the output, and what to tell the player.
+namespace scootbg
+
+pub struct Play {
+    /// What it ends with.
+    target: Drawn
+    child: scootkit.proc.Child
+    /// The memory of its frames, and the compositor's names for each.
+    file: i32
+    buffers: [u32; 2]
+    /// The frame that is on the output; nothing until the first is.
+    shows: Option<u64> = .None
+    /// The compositor's word for when that one is shown.
+    callback: u32 = 0
+}
+
+/// Where what output `n` shows can be read from: a color, or how far into the
+/// file it is, and that file.
+priv fn Daemon.source(b: Daemon, n: u64, c: Content, size: Size) -> Option<(str, i32)> {
+    match c {
+        .Plain { color } => .Some((color.text(), -1))
+        .Picture { made } => {
+            let .Some(a) = b.art(made, size) else { return .None }
+            if b.arts[a].stage is .Ready { .Some(("0", b.arts[a].file)) } else { .None }
+        }
+        .Between => {
+            let .Some(p) = b.heads[n].play else { return .None }
+            let .Some(which) = p.shows else { return .None }
+            .Some(("${which * (pixels_of(size) ?? 0)}", p.file))
+        }
+    }
+}
+
+/// Begins `drawn`'s way in on output `n`. False when it is to come at once:
+/// nothing shows there yet, or what does was drawn for another size.
+pub fn Daemon.enter(mut b: Daemon, n: u64, drawn: Drawn) -> bool needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let .Some(e) = b.heads[n].entrance else { return false }
+    let .Some(before) = b.heads[n].screen.drawn else { return false }
+    let .Some(size) = b.heads[n].screen.pixels() else { return false }
+    if e.instant() || before.size != drawn.size { return false }
+    let .Some(bytes) = pixels_of(size) else { return false }
+    if bytes * 2 > std.i32.MAX.to_u64() { return false }
+    let .Some((from, old)) = b.source(n, before.content, size) else { return false }
+    let .Some((to, new)) = b.source(n, drawn.content, size) else { return false }
+    let file: i32 = -1
+    let child = try {
+        file = std.os.into_raw(scootkit.sys.memfd(bytes * 2)?)
+        // One that has no file is never asked for it.
+        scootkit.proc.converse(player_words(e, size, from, to, std.sys.Clock.now()), [if old < 0 { file } else { old }, if new < 0 { file } else { new }, file])?
+    } catch { std.os.Errno { code } => {
+        if file >= 0 { std.os.close_quiet(std.os.from_raw(file)) }
+        b.words.push("cannot start a ${e.kind.name()} transition on ${b.heads[n].screen.label()} (${trouble(code)}); showing at once")
+        return false
+    } }
+    b.leave(n)
+    let pool = b.pool_of(file, bytes * 2)?
+    let head = b.heads[n].id
+    let first = b.buffer_in(pool, 0, size, .Piece { head, which: 0 })
+    let second = b.buffer_in(pool, bytes, size, .Piece { head, which: 1 })
+    b.d.destroy(pool, 1)
+    b.heads[n].play = .Some(Play { target: drawn, child, file, buffers: [first, second] })
+    b.heads[n].screen.entering = .Some(e.kind)
+    true
+}
+
+/// Ends the way in on output `n`. The frame that shows stays until something
+/// else is put there.
+pub fn Daemon.leave(mut b: Daemon, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some(p) = b.heads[n].play.clone() else { return }
+    p.child.kill()
+    std.os.close_quiet(std.os.from_raw(p.file))
+    for which in 0..2u64 { if p.shows == .Some(which) { b.heads[n].buffer = p.buffers[which] } else { b.d.destroy(p.buffers[which], 0) } }
+    b.heads[n].play = .None
+    b.heads[n].screen.entering = .None
+}
+
+/// Takes in what the player on output `n` says.
+pub fn Daemon.playing(mut b: Daemon, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let said: [u8; 512] = [0; 512]
+    loop {
+        let .Some(p) = b.heads[n].play else { return }
+        let got: i64 = try { std.os.Libc.read(p.child.out, mut said)? } catch {
+            std.os.Errno { code } if code == std.os.EAGAIN || code == std.os.EINTR => return
+            std.os.Errno { .. } => 0
+        }
+        let areas = if got >= 8 { std.bytes.load_u32_le(said, 4).to_u64() } else { 0 }
+        // It is done, or gone: what it was to end with is put there next.
+        if areas == 0 || areas > AREAS || got.to_u64() != 8 + areas * 16 { return b.leave(n) }
+        b.show_frame(n, (std.bytes.load_u32_le(said, 0) & 1).to_u64(), said[8..got.to_u64()])
+    }
+}
+
+/// Puts a frame on output `n`; `areas` of it are not as the one before.
+priv fn Daemon.show_frame(mut b: Daemon, n: u64, which: u64, areas: [u8]) {
+    let .Some(p) = b.heads[n].play else { return }
+    let (surface, drawn) = (b.heads[n].surface, p.target)
+    b.attach(n, p.buffers[which], drawn)
+    for a in 0..areas.len() / 16 {
+        b.d.wire.begin(surface, 9)
+        for i in 0..4u64 { b.d.wire.uint(std.bytes.load_u32_le(areas, a * 16 + i * 4)) }
+        b.d.wire.end()
+    }
+    // A frame can only be told of before the commit that shows it.
+    let callback = b.d.id(.Frame { head: b.heads[n].id })
+    b.d.wire.begin(surface, 3)
+    b.d.wire.uint(callback)
+    b.d.wire.end()
+    b.d.wire.call(surface, 6)
+    b.d.destroy(b.heads[n].buffer, 0)
+    b.heads[n].buffer = 0
+    b.heads[n].screen.drawn = .Some(Drawn { content: .Between, size: drawn.size, scale: drawn.scale })
+    let next = p.clone()
+    next.shows = .Some(which)
+    next.callback = callback
+    b.heads[n].play = .Some(next)
+}
+
+/// Tells the player on `head` that a frame is free or shown, if `object` is
+/// still one of its.
+pub fn Daemon.tell_player(b: Daemon, head: u32, object: u32, word: u8) needs { scootkit.sys.Sys } {
+    let .Some(n) = b.at(head) else { return }
+    let .Some(p) = b.heads[n].play else { return }
+    let its = if word == SHOWN { p.callback } else { p.buffers[word.to_u64()] }
+    if its == object { let _ = scootkit.sys.Sys.send(p.child.out, [word], scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0 }
+}

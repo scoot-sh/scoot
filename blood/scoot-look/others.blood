@@ -1,0 +1,204 @@
+/// The files other people's programs read from a look: terminals, toolkits,
+/// launchers, locks and notifications.
+namespace scoot_look
+
+/// `KEY=color` for each pair, the `#` left off and `after` put behind.
+priv fn Look.inks(l: Look, mut out: str, pairs: [(str, str)], between: str, after: str) {
+    for (key, role) in pairs {
+        let ink = l.ink(role)
+        out.push("${key}${between}${ink[1..ink.len()]}${after}\n")
+    }
+}
+
+const FUZZEL: [(str, str); 7] = [
+    ("background", "background"), ("text", "foreground"), ("prompt", "foreground"), ("match", "match"), ("selection", "selection"),
+    ("selection-text", "selection-text"), ("border", "focus"),
+]
+
+pub fn Look.fuzzel(l: Look) -> str {
+    let out = l.banner()
+    out.push("\n[colors]\n")
+    l.inks(mut out, FUZZEL, "=", "ff")
+    out
+}
+
+const SWAYLOCK: [(str, str); 14] = [
+    ("color", "background"), ("inside-color", "background"), ("ring-color", "focus"), ("ring-ver-color", "accent"), ("ring-clear-color", "hover"),
+    ("ring-wrong-color", "urgent"), ("inside-ver-color", "accent"), ("inside-clear-color", "hover"), ("inside-wrong-color", "urgent"),
+    ("key-hl-color", "accent"), ("bs-hl-color", "accent"), ("text-color", "foreground"), ("line-color", "border"), ("separator-color", "border"),
+]
+
+pub fn Look.swaylock(l: Look) -> str {
+    let out = l.banner()
+    out.push("\n")
+    l.inks(mut out, SWAYLOCK, "=", "")
+    out
+}
+
+priv fn Look.leaf_banner(l: Look, what: str) -> str { "# Rendered from look ${quoted(l.name)} by scoot-look (${what}). ${EDITED}\n" }
+
+pub fn Look.mako(l: Look) -> str {
+    let out = l.leaf_banner("mako")
+    out.push("layer=overlay\nbackground-color=${l.ink("background")}\ntext-color=${l.ink("foreground")}\nborder-color=${l.ink("focus")}\n")
+    out.push("progress-color=over ${l.ink("accent")}\n\n[mode=do-not-disturb]\ninvisible=1\n\n[urgency=critical]\nborder-color=${l.ink("urgent")}\n")
+    out
+}
+
+pub fn Look.wob(l: Look) -> str {
+    let out = l.leaf_banner("wob.ini")
+    out.push("max = 100\nwidth = 400\nheight = 40\nanchor = bottom\nmargin = 48\noverflow_mode = nowrap\n")
+    l.inks(mut out, [
+        ("background_color", "background"), ("bar_color", "accent"), ("border_color", "focus"), ("overflow_background_color", "background"),
+        ("overflow_bar_color", "urgent"), ("overflow_border_color", "urgent"),
+    ], " = ", "ff")
+    out.push("\n[style.muted]\n")
+    l.inks(mut out, [("background_color", "background"), ("bar_color", "dim"), ("border_color", "dim")], " = ", "ff")
+    out
+}
+
+/// The input method's popup.
+pub fn Look.fcitx(l: Look) -> str {
+    let (back, text, accent, edge) = (l.ink("background"), l.ink("foreground"), l.ink("accent"), l.ink("focus"))
+    let out = l.leaf_banner("fcitx5 classic UI theme")
+    out.push("[Metadata]\nName=Scoot Look\nVersion=1.0\nAuthor=scoot\nDescription=The desktop look's palette as an fcitx5 classic UI theme.\nScaleWithDPI=True\n")
+    out.push("\n[InputPanel]\nFont=Sans 11\nNormalColor=${text}\nHighlightColor=${accent}\nHighlightBackgroundColor=${back}\nHighlightCandidateColor=${back}\n")
+    out.push("\n[InputPanel/Background]\nColor=${back}\nBorderColor=${edge}\n\n[InputPanel/Highlight]\nColor=${accent}\n")
+    out.push("\n[Menu]\nFont=Sans 10\nNormalColor=${text}\n\n[Menu/Background]\nColor=${back}\n\n[Menu/Highlight]\nColor=${accent}\n")
+    out
+}
+
+/// How warm the screen gets at night; none when the look does not say.
+pub fn Look.night(l: Look) -> Option<str> {
+    let .Some(kelvin) = l.t.whole("night", "temperature") else { return .None }
+    .Some("${l.leaf_banner("nightlight")}temperature=${kelvin}\n")
+}
+
+pub const FOOT_PAD: u64 = 12
+const FOOT_MAIN: str = "\n[main]\n"
+
+/// foot's colors, or none when the look has no terminal palette. Both of
+/// foot's themes carry them, so the theme in use does not matter.
+pub fn Look.foot(l: Look) -> Option<str> {
+    let .Some(lines) = l.foot_lines() else { return .None }
+    let out = l.banner()
+    out.push("# Both themes carry the look's hues, so new terminals match whatever theme is in effect.\n")
+    out.push("${FOOT_MAIN}initial-color-theme=${l.text("", "polarity")}\n")
+    for section in ["colors-dark", "colors-light"] { out.push("\n[${section}]\n${lines}") }
+    .Some(out)
+}
+
+/// The same for foot before 1.26, which has one theme.
+pub fn Look.foot_old(l: Look) -> Option<str> {
+    let .Some(lines) = l.foot_lines() else { return .None }
+    .Some("${l.banner()}# Legacy foot shape ([colors], foot before 1.26): new terminals start on the look's hues.\n\n[colors]\n${lines}")
+}
+
+priv fn Look.foot_lines(l: Look) -> Option<str> {
+    let colors = l.t.list("terminal", "colors")
+    if colors.len() != 16 { return .None }
+    let out = "alpha=${std.text.fmt_f64_fixed_ties_even(l.real("opacity", "terminal"), 2)}\n"
+    l.inks(mut out, [("background", "background"), ("foreground", "foreground")], "=", "")
+    for i in 0..16 { out.push("${if i < 8 { "regular" } else { "bright" }}${i % 8}=${colors[i][1..7]}\n") }
+    .Some(out)
+}
+
+/// A whole foot.ini: the colors, and the look's font and padding.
+pub fn Look.foot_whole(l: Look, colors: str, has_mono: bool) -> str {
+    let mono = l.text("fonts", "mono").trim()
+    let size = l.real("fonts", "terminal-size")
+    let main = "font=${if has_mono && mono != "" { mono } else { "monospace" }}:size=${plain_text(size)}\npad=${FOOT_PAD}x${FOOT_PAD}\n"
+    let out = "# foot's default config in a scoot session: the look's terminal colors, font and padding.\n# A foot.ini of your own replaces this file whole.\n"
+    if find(colors, FOOT_MAIN) is .Some(at) {
+        let split = at + FOOT_MAIN.len()
+        out.push("${colors[0..split]}${main}${colors[split..colors.len()]}")
+    } else {
+        out.push("${FOOT_MAIN}${main}${colors}")
+    }
+    out
+}
+
+pub fn Look.gtk3(l: Look) -> str {
+    "/* Rendered from look ${quoted(l.name)} by scoot-look. ${EDITED} */\nentry selection,\n.view selection,\ntextview selection,\nrow:selected {\n  background-color: ${l.ink("accent")};\n  color: ${l.ink("accent-fg")};\n}\n"
+}
+
+/// GTK 4's names, first as `@define-color` for libadwaita before 1.6.
+const GTK_NAMED: [(str, str); 16] = [
+    ("accent_bg", "accent"), ("accent_fg", "accent-fg"), ("accent", "accent"), ("window_bg", "background"), ("window_fg", "foreground"),
+    ("view_bg", "background"), ("view_fg", "foreground"), ("headerbar_bg", "background"), ("headerbar_fg", "foreground"), ("headerbar_border", "dim"),
+    ("popover_bg", "background"), ("popover_fg", "foreground"), ("card_bg", "background"), ("card_fg", "foreground"), ("sidebar_bg", "background"),
+    ("sidebar_fg", "foreground"),
+]
+const GTK_ROOT: [(str, str); 20] = [
+    ("accent-bg", "accent"), ("accent-fg", "accent-fg"), ("accent", "accent"), ("window-bg", "background"), ("window-fg", "foreground"),
+    ("view-bg", "background"), ("view-fg", "foreground"), ("headerbar-bg", "background"), ("headerbar-fg", "foreground"), ("headerbar-border", "dim"),
+    ("headerbar-backdrop", "background"), ("popover-bg", "background"), ("popover-fg", "foreground"), ("card-bg", "background"), ("card-fg", "foreground"),
+    ("sidebar-bg", "background"), ("sidebar-fg", "foreground"), ("sidebar-backdrop", "background"), ("dialog-bg", "background"), ("dialog-fg", "foreground"),
+]
+
+pub fn Look.gtk4(l: Look) -> str {
+    let out = "/* Rendered from look ${quoted(l.name)} by scoot-look. ${EDITED} */\n"
+    for (name, role) in GTK_NAMED { out.push("@define-color ${name}_color ${l.ink(role)};\n") }
+    out.push(":root {\n")
+    for (name, role) in GTK_ROOT { out.push("  --${name}-color: ${l.ink(role)};\n") }
+    out.push("}\n")
+    out
+}
+
+priv fn yes_no(b: bool, yes: str, no: str) -> str { if b { yes.clone() } else { no.clone() } }
+
+/// GTK 3 and 4's settings.ini.
+pub fn Look.gtk_settings(l: Look) -> str {
+    let out = l.banner()
+    out.push("[Settings]\ngtk-theme-name=${gtk_theme(l.dark())}\ngtk-icon-theme-name=${l.text("icons", "theme")}\n")
+    out.push("gtk-font-name=${font_text(l.text("fonts", "sans"), l.real("fonts", "app-size"))}\n")
+    out.push("gtk-cursor-theme-name=${l.text("cursor", "theme")}\ngtk-cursor-theme-size=${l.t.whole("cursor", "size") ?? 24}\n")
+    out.push("gtk-application-prefer-dark-theme=${l.dark()}\ngtk-xft-antialias=1\ngtk-xft-hinting=1\n")
+    out
+}
+
+pub fn gtk_theme(dark: bool) -> str { yes_no(dark, "Adwaita-dark", "Adwaita") }
+
+pub fn qt_style(dark: bool) -> str { yes_no(dark, "Adwaita-Dark", "Adwaita") }
+
+/// A family and its size, as GTK writes a font.
+pub fn font_text(family: str, size: f64) -> str { "${family} ${plain_text(size)}" }
+
+/// Qt's twenty-one roles, each a color with its alpha first. `~` marks one
+/// at half strength.
+const QT_ACTIVE: str = "foreground background foreground dim background dim foreground accent foreground background background dim accent background accent accent background foreground background foreground ~foreground"
+const QT_DISABLED: str = "dim background foreground dim background dim dim dim dim background background dim dim dim accent accent background foreground background dim ~dim"
+
+priv fn Look.qt_row(l: Look, roles: str) -> str {
+    let out = ""
+    for role in roles.split(" ") {
+        if out != "" { out.push(", ") }
+        let soft = role.starts_with("~")
+        let ink = std.text.ascii_lower_str(l.ink(if soft { role[1..role.len()] } else { role[0..role.len()] }).to_owned())
+        out.push("#${if soft { "80" } else { "ff" }}${ink[1..ink.len()]}")
+    }
+    out
+}
+
+pub fn Look.qt_colors(l: Look) -> str {
+    let active = l.qt_row(QT_ACTIVE)
+    "${l.banner()}[ColorScheme]\nactive_colors=${active}\ninactive_colors=${active}\ndisabled_colors=${l.qt_row(QT_DISABLED)}\n"
+}
+
+pub fn Look.qt_settings(l: Look, scheme: str) -> str fails { Bad } {
+    if scheme == "" || scheme.len() > 4096 || has_control(scheme) || scheme.contains("\"") {
+        fail Bad { at: "color_scheme_path", why: "the Qt scheme path must be 1 to 4096 bytes with no control characters or quotes" }
+    }
+    "${l.banner()}[Appearance]\nstyle=${qt_style(l.dark())}\nicon_theme=${l.text("icons", "theme")}\nstandard_dialogs=default\ncustom_palette=true\ncolor_scheme_path=${scheme}\n"
+}
+
+/// The look's fonts in front for every program that asks fontconfig.
+pub fn Look.fontconfig(l: Look) -> str {
+    let out = "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n"
+    out.push("  <!-- Rendered from look ${quoted(l.name)} by scoot-look. ${EDITED} -->\n")
+    for (generic, slot) in [("sans-serif", "sans"), ("system-ui", "sans"), ("monospace", "mono")] {
+        out.push("  <match target=\"pattern\">\n    <test name=\"family\" qual=\"first\"><string>${generic}</string></test>\n")
+        out.push("    <edit name=\"family\" mode=\"prepend\" binding=\"strong\"><string>${l.text("fonts", slot)}</string></edit>\n  </match>\n")
+    }
+    out.push("</fontconfig>\n")
+    out
+}

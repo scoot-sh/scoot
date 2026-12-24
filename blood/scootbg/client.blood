@@ -1,0 +1,95 @@
+/// Asking the running daemon.
+namespace scootbg
+
+/// How long an answer may take, in milliseconds, on top of the transition
+/// that it waits for.
+pub const PATIENCE: u32 = 30000
+
+/// How long to wait for the answer to `r`.
+pub fn Request.patience(r: Request) -> u32 {
+    PATIENCE + match r {
+        .Change { show: .Some(_), entrance, .. } if !entrance.instant() => entrance.ms
+        .Apply { section, .. } => section.longest()
+        _ => 0
+    }
+}
+
+pub struct Paths { pub display: str, pub socket: str }
+
+const MAX_SOCKET_PATH: u64 = 107
+
+pub fn paths() -> Paths needs { std.sys.Env } fails { Refused } {
+    let socket = try { scootkit.control.socket_path("scootbg")? } catch {
+        scootkit.control.Unusable { why } if why.starts_with("WAYLAND_DISPLAY") => fail refuse("WAYLAND_DISPLAY `${std.os.env("WAYLAND_DISPLAY") ?? ""}` has no name to derive a socket from")
+        scootkit.control.Unusable { why } => fail refuse(why)
+    }
+    if socket.len() > MAX_SOCKET_PATH { fail refuse("the control socket path is longer than a Unix socket allows (${MAX_SOCKET_PATH} bytes): ${socket}") }
+    let from = scootkit.words.rfind(socket, "/scootbg-") ?? 0
+    Paths { display: socket[from + 9..socket.len() - 5].clone(), socket }
+}
+
+/// What a daemon's line says.
+pub enum Reply {
+    Ok
+    Version { version: str }
+    Error { message: str }
+    Other
+    NotJson
+}
+
+pub fn read_reply(line: str) -> Reply {
+    let doc = try { std.json.Value.parse(line)? } catch { _ => return .NotJson }
+    match member(doc, "type") {
+        .Some("ok") => .Ok
+        .Some("error") => .Error { message: member(doc, "message") ?? "(no message)" }
+        .Some("version") => match member(doc, "version") {
+            .Some(version) => .Version { version }
+            .None => .Other
+        }
+        _ => .Other
+    }
+}
+
+/// The text `name` holds in `v`.
+priv fn member(v: std.json.Value, name: str) -> Option<str> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == name { if values[i] is .Str { value } { return .Some(value.clone()) } } }
+    .None
+}
+
+/// Nobody listens at a path that gives one of these.
+pub fn nobody(code: i32) -> bool { code == std.os.ENOENT || code == std.os.ECONNREFUSED }
+
+/// Sends `r` and returns the daemon's line; an empty one for a daemon that
+/// was gone, as asked, before it could say so.
+pub fn send(r: Request) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    let at = paths()?
+    let wait = r.patience()
+    let closed = "the daemon closed the connection without replying"
+    let call = try { scootkit.control.Call.to(at.socket, r.line())? } catch {
+        std.os.Errno { code } if nobody(code) => fail refuse("no scootbg daemon is running for ${at.display} (nothing listens on ${at.socket}); start one with `scootbg daemon`")
+        std.os.Errno { code } if code == std.os.EPIPE || code == std.os.ECONNRESET => fail refuse(closed.clone())
+        std.os.Errno { code } => fail refuse("${at.socket}: ${trouble(code)}")
+    }
+    defer call.close()
+    let got = try {
+        let line = call.next_line(wait.to_i32())?
+        if r is .Kill && line is .Some(_) {
+            // It has stopped once it hangs up.
+            while call.next_line(wait.to_i32())? is .Some(_) {}
+        }
+        line
+    } catch {
+        std.os.Errno { code } if code == std.os.ETIMEDOUT => fail refuse("${at.socket}: the daemon did not answer within ${wait / 1000} s (the change may still happen)")
+        std.os.Errno { code } => fail refuse("${at.socket}: ${trouble(code)}")
+    }
+    let .Some(line) = got else {
+        if r is .Kill && !scootkit.sys.exists(at.socket) { return "" }
+        fail refuse(closed)
+    }
+    match read_reply(line) {
+        .Error { message } => fail refuse("daemon: ${message}")
+        .NotJson => fail refuse("unreadable reply from the daemon: it is not JSON")
+        _ => line
+    }
+}

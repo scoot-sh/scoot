@@ -1,0 +1,110 @@
+/// Printing a sheet as TOML, byte for byte as the Rust renderer prints it.
+namespace scoot_look
+
+/// A string in quotes, as TOML and JSON both read it.
+pub fn quoted(s: str) -> str {
+    let out = std.text.with_capacity(s.len() + 2)
+    out.push("\"")
+    for c in s.chars() {
+        match c {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\t' => out.push("\\t")
+            _ if is_control(c) => {
+                out.push("\\u")
+                let hex = std.text.Builder.new()
+                hex.push_hex(c.to_u64(), 4, .Upper)
+                out.push(hex.finish())
+            }
+            _ => out.push_scalar(c)
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// A float with its point always shown, so TOML reads it back as one.
+pub fn real_text(v: f64) -> str {
+    let out = plain_text(v)
+    if !out.contains(".") && !out.contains("e") && !out.contains("n") { out.push(".0") }
+    out
+}
+
+/// A float as short as it reads back; whole numbers have no point.
+pub fn plain_text(v: f64) -> str {
+    let out = ""
+    out.push_f64_shortest(v)
+    if out.ends_with(".0") { out = out[0..out.len() - 2].clone() }
+    out
+}
+
+/// A number as a template shows it.
+pub fn number_text(v: f64) -> str { if v.is_finite() { plain_text(v) } else { "0" } }
+
+pub fn value_text(v: toml.Value) -> str {
+    match v {
+        .Str { v: text } => quoted(text)
+        .Int { v: n } => "${n}"
+        .Float { v: f } => if f.is_finite() { real_text(f) } else { "0.0" }
+        .Bool { v: b } => if b { "true" } else { "false" }
+        .Array { items } => {
+            let out = "["
+            for i in 0..items.len() {
+                if i > 0 { out.push(", ") }
+                out.push(value_text(items[i]))
+            }
+            out.push("]")
+            out
+        }
+        // Nothing that reaches a sheet of settings is one of these.
+        .DateTime { raw, .. } => raw.clone()
+        .Table { .. } => "{}"
+    }
+}
+
+priv fn key_text(key: str) -> str {
+    let bare = key != ""
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        if !std.text.is_ascii_alnum(b) && b != '_' && b != '-' { bare = false }
+    }
+    if bare { key.clone() } else { quoted(key) }
+}
+
+/// Each part of a dotted key, quoted where it must be.
+priv fn path_text(path: str) -> str {
+    let out = ""
+    let parts = path.split(".")
+    for i in 0..parts.len() {
+        if i > 0 { out.push(".") }
+        out.push(key_text(parts[i]))
+    }
+    out
+}
+
+priv fn Sheet.write_rows(s: Sheet, mut out: str, section: str) {
+    for r in s.rows {
+        if r.section != section { continue }
+        out.push(path_text(r.key))
+        out.push(" = ")
+        out.push(value_text(r.value))
+        out.push("\n")
+    }
+}
+
+/// The sheet as a file: the sections in `first` even when empty, then the rest in order.
+pub fn Sheet.write(s: Sheet, mut out: str, first: [str]) {
+    for section in first {
+        if section != "" { out.push("\n[${key_text(section)}]\n") }
+        s.write_rows(mut out, section)
+    }
+    let last: Option<str> = .None
+    for r in s.rows {
+        if last is .Some(l) && l == r.section { continue }
+        last = .Some(r.section.clone())
+        if first.any({ f => f == r.section }) { continue }
+        out.push("\n[${key_text(r.section)}]\n")
+        s.write_rows(mut out, r.section)
+    }
+}

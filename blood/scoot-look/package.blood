@@ -1,0 +1,7 @@
+/// scoot's looks: one file of tokens that colors and shapes the whole desktop, and the files each app reads from it.
+Package {
+    name: "scoot_look"
+    entry: "scoot_look.main"
+    deps: [Dep { name: "toml", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}
