@@ -1,0 +1,144 @@
+/// Who presses what: a hand, the control socket or a client's virtual device
+/// (`far.blood`), all on one way in.
+namespace scoot.server
+
+/// Virtual devices, as the session began with them: a reload cannot take back
+/// what clients were offered.
+@derive(Copy, Eq)
+pub struct Remote {
+    pub enabled: bool = false
+    /// Their keys and wheels run bindings too.
+    pub binds: bool = false
+}
+
+/// Whether what `by` presses may run a binding, or pick a window.
+fn Server.may_bind(s: Server, by: scoot.grip.Source) -> bool { !(by is .Device(_)) || s.remote.binds }
+
+/// A key of a real keyboard.
+pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Unsafe } { if down { s.strike(.Hand, key, key) } else { s.lift(.Hand, key, false) } }
+
+/// `by` presses its key `at`, which is `key` here.
+fn Server.strike(mut s: Server, by: scoot.grip.Source, at: u32, key: u32) needs { Machine, std.Unsafe } {
+    let may = s.may_bind(by)
+    if may && s.tty is .Some(_) && s.leaves(key) { return }
+    let now = std.perf.now_ns()
+    // Also a key no client hears of is somebody's.
+    s.world.touch()
+    if !s.hands.grips.down(by, .Key(at), .Key(key)) { return }
+    let told = s.turn_key(key, true)
+    let ours = may && s.grabbed(by, key, s.keyboard.alone(key), s.keyboard.held(), now)
+    s.tell_key(now, key, true, ours, told)
+}
+
+/// `by` lets go of its key `at`. `lost`: because the device is gone, or may
+/// not go on.
+fn Server.lift(mut s: Server, by: scoot.grip.Source, at: u32, lost: bool) needs { Machine, std.Unsafe } {
+    let now = std.perf.now_ns()
+    if !lost { s.world.touch() }
+    let held = s.hands.grips.held_by(by, .Key(at))
+    if s.hands.again is .Some(a) && a.by == by && held == .Some(.Key(a.key)) { s.hands.again = .None }
+    let .Some(.Key(key)) = s.hands.grips.up(by, .Key(at)) else { return }
+    let told = s.turn_key(key, false)
+    let ours = s.freed(key, now)
+    s.tell_key(now, key, false, ours, told)
+    if !s.cycle.released(s.keyboard.held()) { return }
+    // Who is gone chose nothing, nor who may not.
+    if s.may_bind(by) && !lost { s.commit(.None) ?? () } else { s.shut_cycle(.None) }
+}
+
+/// The keyboard as it is with the key down or up, its lamps too; the modifiers
+/// for clients.
+priv fn Server.turn_key(mut s: Server, key: u32, down: bool) -> [u32; 4] needs { Machine, std.Unsafe } {
+    let told = s.keyboard.press(key, down)
+    if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) }
+    told
+}
+
+/// The modifiers come before the key, which clients read with them; an input
+/// method hears of them after it.
+priv fn Server.tell_key(mut s: Server, now: u64, key: u32, down: bool, ours: bool, mods: [u32; 4]) {
+    let after = s.world.ime.grab != 0
+    if !after { s.world.set_mods(mods) }
+    if !ours { s.world.key(millis(now), key, down) }
+    if after { s.world.set_mods(mods) }
+}
+
+/// `by` presses a button of the pointer, or lets go of it.
+fn Server.push(mut s: Server, by: scoot.grip.Source, button: u32, down: bool) needs { Machine, std.Unsafe } {
+    let what = scoot.grip.What.Button(button)
+    let time = millis(std.perf.now_ns())
+    // The world knows best what is down: a lock lets go of every button.
+    if down { let _ = s.hands.grips.down(by, what, what); s.world.button(time, button, true); return }
+    if s.hands.grips.up(by, what) is .Some(_) { s.world.button(time, button, false) } else { s.world.stir() }
+}
+
+/// `by` lets go of everything.
+fn Server.unhand(mut s: Server, by: scoot.grip.Source) needs { Machine, std.Unsafe } {
+    while s.hands.grips.any_of(by) is .Some(at) { match at {
+        .Key(k) => s.lift(by, k, true)
+        .Button(b) => s.push(by, b, false)
+    } }
+}
+
+/// So do all virtual devices, and what they half scrolled is forgotten.
+fn Server.unhand_devices(mut s: Server) needs { Machine, std.Unsafe } {
+    while s.hands.grips.any_device() is .Some(d) { s.unhand(.Device(d)) }
+    s.world.still_wheels()
+}
+
+/// The keymap of a virtual keyboard.
+struct Bench { device: u64, chart: scoot.keys.Chart }
+
+/// Does what virtual devices did, in their order.
+fn Server.oblige(mut s: Server) needs { Machine, std.Unsafe } {
+    let i: u64 = 0
+    while i < s.world.deeds.len() {
+        let d = s.world.deeds[i]
+        i += 1
+        let by = scoot.grip.Source.Device(d.device)
+        match d.does {
+            .Point { x, y } => s.sense(by, .Point { x, y })
+            .Move { dx, dy } => s.sense(by, .Move { dx, dy, raw_x: dx, raw_y: dy })
+            .Button { button, down } => s.sense(by, .Button { button, down })
+            .Roll(wheel) => s.sense(by, .Wheel { wheel })
+            .Key { key, down } => s.far_key(d, key, down)
+            .Mods(m) => {
+                let .Some(chart) = s.chart_of(d.device) else { s.world.fail(d.client, d.object, scoot.zwp_virtual_keyboard_v1.ERROR_NO_KEYMAP, "`modifiers` sent before any keymap"); continue }
+                chart.hold(m)
+                if s.world.is_passing(d.client) { s.world.pass_mods(m) }
+            }
+            .Keymap { format, fd, size } => {
+                // One of no use leaves the old one.
+                if format == scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1 && scoot.keys.Chart.read(fd, size) is .Some(chart) { s.unroll(d.device); s.benches.push(Bench { device: d.device, chart }) }
+                scoot.sys.close(fd)
+            }
+            .Leave => {
+                s.unhand(by)
+                s.world.unpass(.Some(d.device))
+                s.unroll(d.device)
+            }
+        }
+    }
+    s.world.deeds.clear()
+}
+
+priv fn Server.chart_of(s: Server, device: u64) -> Option<scoot.keys.Chart> {
+    for b in s.benches { if b.device == device { return .Some(b.chart) } }
+    .None
+}
+
+/// Forgets a device's keymap.
+priv fn Server.unroll(mut s: Server, device: u64) needs { scoot.keys.Xkb } {
+    let .Some(i) = s.benches.find_index({ b => b.device == device }) else { return }
+    if s.benches.try_remove(i) is .Some(b) { b.chart.drop() }
+}
+
+priv fn Server.far_key(mut s: Server, d: scoot.world.Deed, at: u32, down: bool) needs { Machine, std.Unsafe } {
+    let .Some(chart) = s.chart_of(d.device) else { s.world.fail(d.client, d.object, scoot.zwp_virtual_keyboard_v1.ERROR_NO_KEYMAP, "`key` sent before any keymap"); return }
+    let by = scoot.grip.Source.Device(d.device)
+    if !down && s.hands.grips.held_by(by, .Key(at)) is .Some(_) { s.lift(by, at, false); return }
+    if !down && s.world.passed(millis(std.perf.now_ns()), d.device, at) { return }
+    // What has no key here cannot be said to anyone.
+    let .Some(key) = s.keyboard.key_for(chart.symbol(at)) else { return }
+    if !down { s.world.touch() } else if s.world.is_passing(d.client) { s.world.pass_key(millis(std.perf.now_ns()), d.device, at, key) } else { s.strike(by, at, key) }
+}

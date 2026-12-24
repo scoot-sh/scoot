@@ -13,9 +13,10 @@ fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, s
     let command = s.options.lock.clone()
     let why = s.start(command)
     if !why.is_empty() {
-        std.sys.Stdio.eprintln("scoot: ${why}")
+        scoot.log.warn("${why}")
         fail Refused { why: "the lock command `${scootctl.joined(command, " ")}` did not start (is it installed and on PATH?); the compositor log has the error" }
     }
+    scoot.log.info("locking with `${scootctl.joined(command, " ")}`")
     s.locker = .Some((s.children[s.children.len() - 1].pid, now))
 }
 
@@ -27,9 +28,9 @@ priv fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.
 
 /// Ends what goes on over the session once it locks, before anything else is
 /// typed.
-fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Stdio, scootkit.sys.Sys, scoot.drm.Kernel } {
+fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot.drm.Kernel } {
     if s.dark.len() > 0 && !s.world.guard.is_shut() && (std.perf.now_ns() >= s.dark_until || !s.locker_runs()) {
-        std.sys.Stdio.eprintln("scoot: the session did not lock; its outputs go off without that")
+        scoot.log.warn("the session did not lock; its outputs go off without that")
         s.go_dark()
     }
     if s.lock_turns == s.world.guard.turns { return }

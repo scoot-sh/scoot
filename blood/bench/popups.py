@@ -2,10 +2,14 @@
 and toasts through the same steps, by pointer, keys and control socket, beside a
 played sound server, logind and tray on buses only this script starts. Compares
 what is seen (pixels), said (msg), logged, and asked of the played programs. The
-Rust bar runs twice, the second time as the control. SCALES and BARS narrow it."""
+Rust bar runs twice, the second time as the control. SCALES and BARS narrow it;
+SCREEN has more options for the compositor, such as "--height 200"."""
 import atexit, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from fakebus import Conn, Thing
-from popup_scenes import SCENES
+from popup_odd_scenes import ODD
+from popup_scenes import SCENES as USUAL
+
+SCENES = USUAL | ODD
 
 DIR, RUST, BLOOD, SCOOT = sys.argv[1:5]
 ONLY = sys.argv[5:]
@@ -223,7 +227,7 @@ def on_a_screen(what):
     for k in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "WAYLAND_DISPLAY"):
         os.environ.pop(k, None)
     log = open(run + "/scoot.log", "w")
-    screen = spawn([SCOOT, "--headless", "--width", "1280", "--height", "900", "--socket", run + "/ipc.sock"], stdout=log, stderr=log)
+    screen = spawn([SCOOT, "--headless", "--width", "1280", "--height", "900", "--socket", run + "/ipc.sock", *os.environ.get("SCREEN", "").split()], stdout=log, stderr=log)
     time.sleep(1.5)
     os.environ["WAYLAND_DISPLAY"] = [f for f in os.listdir(run) if re.fullmatch(r"wayland-\d+", f)][0]
     try:

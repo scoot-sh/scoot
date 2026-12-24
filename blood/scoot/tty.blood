@@ -96,7 +96,7 @@ pub fn Tty.descriptors(t: Tty) -> [i32; 4] needs { scoot.seatd.Libs } {
 }
 
 /// Whether the screens may be asked for anything.
-pub fn Tty.is_awake(t: Tty) -> bool { t.seat.awake && !t.gone }
+pub fn Tty.is_awake(t: Tty) -> bool { t.seat.awake && !t.gone && t.card.fd >= 0 }
 
 pub fn Tty.readable(mut t: Tty, ready: [bool; 4]) { t.ready = ready }
 
@@ -120,7 +120,8 @@ pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Lib
             t.tries = 0
             if ours {
                 t.seat.settle()
-                if !t.gone {
+                // Taken away while the card was fetched anew: that is first now.
+                if t.card.fd < 0 { t.astray = .Some(0) } else if !t.gone {
                     for i in 0..t.heads.len() { t.heads[i].light_or_not(mut t.card) }
                     // Whatever was plugged meanwhile, nobody told.
                     t.look()
@@ -322,7 +323,7 @@ priv fn Tty.lesser(mut t: Tty, i: u64, code: i32) -> bool needs { scoot.drm.Kern
 }
 
 /// When `mend` has something to do.
-pub fn Tty.mends(t: Tty) -> Option<u64> { if t.is_awake() { t.astray } else { .None } }
+pub fn Tty.mends(t: Tty) -> Option<u64> { if t.seat.awake && !t.gone { t.astray } else { .None } }
 
 /// Takes a card that obeys someone else anew: that is when a seat makes its
 /// user the card's master.
@@ -331,11 +332,24 @@ pub fn Tty.mend(mut t: Tty, now: u64) needs { scoot.seatd.Libs, scoot.seatd.Clos
     t.astray = .None
     t.tries += 1
     if t.tries == 1 { say("the seat is ours but ${t.path} obeys someone else; taking it anew") }
-    for i in 0..t.heads.len() { t.heads[i].let_go(mut t.card) }
-    t.seat.give(t.card.fd)
+    if t.card.fd >= 0 {
+        for i in 0..t.heads.len() {
+            t.heads[i].let_go(mut t.card)
+            t.heads[i].monitor.sleep()
+        }
+        t.seat.give(t.card.fd)
+    }
     t.card.fd = t.seat.take(t.path)
-    if t.card.fd < 0 { t.give_up(); return }
-    for i in 0..t.heads.len() { try { t.heads[i].start_over(mut t.card)? } catch { std.os.Errno { .. } => { t.give_up(); return } } }
+    if t.card.fd < 0 {
+        // A seat that is just being taken away gives nothing: that is no lost card.
+        t.card.fd = -1
+        if t.tries < TRIES { t.astray = .Some(now + ASTRAY_NS) } else { t.give_up() }
+        return
+    }
+    for i in 0..t.heads.len() {
+        try { t.heads[i].start_over(mut t.card)? } catch { std.os.Errno { .. } => { t.give_up(); return } }
+        t.heads[i].light_or_not(mut t.card)
+    }
     t.look()
 }
 

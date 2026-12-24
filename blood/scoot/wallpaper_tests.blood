@@ -1,0 +1,62 @@
+/// `[wallpaper]` read, laid under a look's, and written out.
+namespace scoot.wallpaper
+
+priv fn of(text: str) -> Sheet {
+    let root = toml.parse_bytes(std.bytes.of_str(text)) catch { toml.Error { .. } => return Sheet { problems: ["no TOML"] } }
+    read(root) catch { scoot.options.Refused { why } => Sheet { problems: [why] } }
+}
+
+priv fn job(text: str) -> str {
+    try {
+        let j = of(text).job(Places { folder: .Some("/etc/scoot"), home: "/home/me/" })?
+        "${j.command} ${j.json} ${j.linger_ms}"
+    } catch { Unusable { why } => why }
+}
+
+test "each word goes where it belongs, and files by their whole names" {
+    assert job("") == "scootbg {} 0"
+    assert job("glow = \"1\"\nimage = \"a/./b//c/..\"\ncommand = \"x\"") == "x {\"image\":\"/etc/scoot/a/b/c/..\",\"glow\":\"1\"} 0"
+    assert job("image = \"~\"\ncommand = \"~/bin/x\"") == "/home/me/bin/x {\"image\":\"/home/me\"} 0"
+    assert job("image = \"http://a/~b\"\n[times]\nday = \"07:10\"\n[output.b]\n[output.\"a \\\"\"]\nimage = \"/i\"\n[output.b.workspace.1]\ncolor = \"c\"") == "scootbg {\"image\":\"http://a/~b\",\"output\":{\"a \\\"\":{\"image\":\"/i\"},\"b\":{\"workspace\":{\"1\":{\"color\":\"c\"}}}},\"times\":{\"day\":\"07:10\"}} 0"
+    assert folder_of("x/../c.toml", "/a") == "/a/x/.." && folder_of("/c.toml", "") == "/"
+}
+
+test "what is wrong is named, all of it" {
+    assert job("image = \"\"") == "`wallpaper.image` is empty" && job("command = \"\"") == "`wallpaper.command` is empty"
+    assert job("mode = 3\ncolor = []\ntimes = 1") == "`wallpaper.color` must be a string, not an array; `wallpaper.mode` must be a string, not a number; `wallpaper.times` must be a table, not a number"
+    assert job("[output.\"a/b\".workspace.c]\nq = 1").starts_with("unknown key `wallpaper.output.\"a/b\".workspace.c.q` (a workspace's table takes image")
+    assert of("x = [[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]").problems[0].starts_with("unknown key") && of("x = [[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]").problems[0].contains("nests more than 16")
+}
+
+test "a wrong time costs itself, and a wrong order the times" {
+    let s = of("[times]\nday = \"25:00\"\nnight = \"21:00\"")
+    assert s.problems.is_empty() && s.dropped == ["`wallpaper.times.day` is \"25:00\", not a time from 00:00 to 23:59; day starts at its default"]
+    assert job("[times]\nday = \"25:00\"\nnight = \"21:00\"") == "scootbg {\"times\":{\"night\":\"21:00\"}} 0"
+    assert of("[times]\nnight = \"05:00\"").dropped.len() == 1 && job("[times]\nnight = \"05:00\"") == "scootbg {} 0"
+}
+
+test "the longest change anywhere in it is waited for" {
+    assert job("transition = \"fade\"").ends_with(" 500") && job("transition = \"none\"\nduration-ms = \"900\"").ends_with(" 0")
+    assert job("[output.a.workspace.b]\ntransition = \"wipe\"\nduration-ms = \"900\"\n[workspace.c]\ntransition = \"wipe\"\nduration-ms = \"800\"").ends_with(" 900")
+    for odd in ["", "x", "+5", "99999999999999999999999", "70000"] { assert job("transition = \"fade\"\nduration-ms = \"${odd}\"").ends_with(" 60000") }
+}
+
+test "the look's shows unless the user says something of a wallpaper" {
+    assert !of("[times]\nday = \"07:00\"").says() && !of("[output.a]").says() && of("[variant]").says() && of("[output.a.workspace.b]\ncolor = \"x\"").says()
+    let s = of("colr = 1\n[times]\nday = \"07:00\"").under(of("color = \"x\""))
+    assert s.problems.is_empty() && s.dropped.len() == 1 && s.dropped[0].ends_with("; left out, the look's wallpaper shows")
+    assert (try { s.job(Places { folder: .None, home: "" })?.json } catch { Unusable { why } => why }) == "{\"color\":\"x\",\"times\":{\"day\":\"07:00\"}}"
+}
+
+test "whatever it says, what is handed over is JSON of one line" {
+    let good = std.bytes.of_str("image = \"a\"\nmode = \"\\t\"\n[output.\"x y\"]\ncolor = \"c\"\n[output.b.workspace.1]\nimage = \"~/q\"\n[times]\nday = \"07:00\"\n[variant.v]\nimage = \"/a\"\ntime = \"day\"\n")
+    verify.property(seed: 5, trials: 20_000) { mut t =>
+        let text = good.clone()
+        for _ in 0..1 + t.pick(3) { text[t.pick(text.len())] = std.bytes.of_str("[]{}=\",.#\n -9e~/\\")[t.pick(17)] }
+        let root = toml.parse_bytes(text) catch { toml.Error { .. } => return true }
+        let s = read(root) catch { scoot.options.Refused { .. } => return true }
+        let j = s.job(Places { folder: .Some("/f"), home: "/h" }) catch { Unusable { why } => return !why.is_empty() }
+        let back = std.json.Value.parse_bytes(std.bytes.of_str(j.json)) catch { std.json.Bad { .. } => return false }
+        back.is_object() && !j.json.contains("\n")
+    }
+}

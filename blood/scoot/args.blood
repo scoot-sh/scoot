@@ -16,37 +16,30 @@ pub struct Args {
     pub renderer: Option<scoot.renderer.Request> = .None
     /// Look changes stay in this session.
     pub private_look: bool = false
-    /// X programs can run, whatever the settings say.
     pub xwayland: bool = false
     pub command: Vec<str> = []
 }
 
 pub struct Wrong { pub why: str }
 
-/// `.None` when it only asks for help.
-pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
-    if args.is_empty() || args[0] == "--help" || args[0] == "-h" { return .None }
+/// What `scoot.front` did not know.
+pub fn parse(args: [str]) -> Args fails { Wrong } {
     let o = Args {}
-    match args[0] {
+    match if args.is_empty() { "" } else { args[0].clone() } {
         "--headless" => {}
         "--nested" => { o.what = .Nested }
         "--tty" => { o.what = .Tty }
-        _ => fail Wrong { why: "unknown argument `${args[0]}` (try --help)" }
+        _ => fail Wrong { why: scoot.help.unknown(if args.is_empty() { "" } else { args[0].clone() }) }
     }
     let i: u64 = 1
     while i < args.len() {
         let flag = args[i].clone()
         if flag == "--" {
             for k in i + 1..args.len() { o.command.push(args[k].clone()) }
-            return .Some(o)
+            return o
         }
-        if flag == "--private-look" {
-            o.private_look = true
-            i += 1
-            continue
-        }
-        if flag == "--xwayland" {
-            o.xwayland = true
+        if flag == "--private-look" || flag == "--xwayland" {
+            if flag == "--xwayland" { o.xwayland = true } else { o.private_look = true }
             i += 1
             continue
         }
@@ -55,7 +48,7 @@ pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
             "--gpu" | "--socket" | "--config" => "a path after ${flag}"
             "--mode" => "a WxH size after --mode"
             "--renderer" => "cpu, gpu or auto after --renderer"
-            _ => fail Wrong { why: "unknown argument `${flag}` (try --help)" }
+            _ => fail Wrong { why: scoot.help.unknown_flag(flag) }
         }
         if i + 1 == args.len() { fail Wrong { why: "missing ${needs} (try --help)" } }
         let value = args[i + 1].clone()
@@ -81,7 +74,7 @@ pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
         }
         i += 2
     }
-    .Some(o)
+    o
 }
 
 /// `1920x1080`.

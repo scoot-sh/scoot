@@ -13,7 +13,7 @@ pub fn Server.serve(mut s: Server) needs { Machine, std.Unsafe } {
             .Later => {}
             .Now(r) => s.desk.answer(from, r)
             // Its answer comes when the change is over.
-            .No => if request is .LookApply { name, for_ms } { s.change_look(from, name, for_ms) catch { Refused { why } => s.desk.answer(from, .Error { message: why }) } } else {
+            .No => if request is .LookApply { name, for_ms } { s.change_look(from, name, for_ms) catch { Refused { why } => s.desk.answer(from, .Error { message: why }) } } else if request is .ReloadWaitWallpaper { s.reload_and_wait(from) catch { Refused { why } => s.desk.answer(from, .Error { message: why }) } } else {
                 let r = try { s.obey(from, request)? } catch { Refused { why } => .Error { message: why } }
                 s.desk.answer(from, r)
             }
@@ -43,7 +43,7 @@ const SHUT: str = "refused: the session is locked; window-management actions are
 priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let time = millis(std.perf.now_ns())
     match r {
-        .Version => { return .Version { version: "0.0.0-blood", protocol: ipc.PROTOCOL_VERSION } }
+        .Version => { return .Version { version: scootkit.version.VERSION, protocol: ipc.PROTOCOL_VERSION } }
         .Outputs => { return scoot.report.outputs(s.world) }
         .Windows => { return scoot.report.windows(s.world) }
         .Keyboard => { return .Keyboard(ipc.KeyboardLayout { name: s.keyboard.name.clone(), index: s.world.seat.mods[3] }) }
@@ -61,11 +61,11 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
             return .Screenshot(ipc.Screenshot { width: s.world.outputs[o].width.to_u32(), height: s.world.outputs[o].height.to_u32(), png })
         }
         .PointerMove { x, y } => s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
-        .PointerButton { button, pressed } => s.world.button(time, scoot.translate.button(button), pressed)
+        .PointerButton { button, pressed } => s.push(.Hand, scoot.translate.button(button), pressed)
         .Click { x, y, button } => {
             s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
-            s.world.button(time, scoot.translate.button(button), true)
-            s.world.button(time, scoot.translate.button(button), false)
+            s.push(.Hand, scoot.translate.button(button), true)
+            s.push(.Hand, scoot.translate.button(button), false)
         }
         .Scroll { dx, dy } => s.scroll(scoot.translate.near(dx), scoot.translate.near(dy))
         .Key(combo) => {
@@ -109,14 +109,13 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
             if !s.shortcuts.bind(app_id, shortcut_id, grab) { fail no("no such shortcut: ${app_id}:${shortcut_id}") }
             return s.shortcuts_changed()
         }
-        // There is no wallpaper to wait for.
-        .Reload | .ReloadWaitWallpaper => { return s.reload()? }
+        .Reload => { return s.reload()? }
         .ReloadLook => { return s.reload_look()? }
         .Looks => { return s.looks()? }
         .Switcher => { return scoot.report.switcher(s.world, s.cycle, true) }
         .Binds => { return s.binds.list(s.skipped) }
         // `Desk.takes` and `Server.serve` have these.
-        .WaitIdle { .. } | .Subscribe(_) | .LookApply { .. } => {}
+        .WaitIdle { .. } | .Subscribe(_) | .LookApply { .. } | .ReloadWaitWallpaper => {}
     }
     .Ok { locked: s.world.guard.is_shut() }
 }
@@ -148,13 +147,13 @@ fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { 
     match effect {
         .Some(.Spawn { command }) => {
             let why = s.start(command)
-            if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}") }
+            if !why.is_empty() { scoot.log.warn("${why}") }
         }
         .Some(.Quit) => { s.quit = true }
         .Some(.ShowKeymap) => {
             let command = s.guide()
             let why = s.start(command)
-            if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}") }
+            if !why.is_empty() { scoot.log.warn("${why}") }
         }
         _ => {}
     }
@@ -191,9 +190,9 @@ fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) f
 
 /// Presses a key with its modifiers and lets go of them all.
 priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { Machine, std.Unsafe } {
-    for i in 0..c.n { s.press(c.held[i], true) }
-    s.press(c.key, true)
-    s.press(c.key, false)
-    for i in 0..c.n { s.press(c.held[c.n - 1 - i], false) }
+    for i in 0..c.n { s.strike(.Socket, c.held[i], c.held[i]) }
+    s.strike(.Socket, c.key, c.key)
+    s.lift(.Socket, c.key, false)
+    for i in 0..c.n { s.lift(.Socket, c.held[c.n - 1 - i], false) }
 }
 

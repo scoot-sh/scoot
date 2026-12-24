@@ -17,8 +17,7 @@ pub enum Found { Absent, Broken { why: str }, There { layer: Layer } }
 /// The settings of a layer, all of them right.
 pub struct Sheet {
     pub appearance: Vec<toml.Entry> = []
-    /// It has a wallpaper of its own, which others show.
-    pub wallpaper: bool = false
+    pub wallpaper: Option<scoot.wallpaper.Sheet> = .None
     /// How long the change to this look takes, if it does not come at once.
     pub fade: Option<scootkit.ease.Fade> = .None
 }
@@ -72,7 +71,7 @@ pub fn sheet(text: [u8]) -> Sheet fails { scoot.options.Refused } {
         let .Table { entries: own } = e.value else { fail no("`${e.key}` must be a table") }
         if e.key == "wallpaper" {
             check_wallpaper(own)?
-            s.wallpaper = own.len() > 0
+            s.wallpaper = .Some(scoot.wallpaper.read(e.value)?)
             s.fade = scootkit.ease.Fade.of_wallpaper(word(own, "transition"), word(own, "duration-ms"), word(own, "easing"))
             continue
         }
@@ -154,9 +153,6 @@ priv fn is_color(key: str) -> bool { key.ends_with("_color") }
 /// Lays a look under the user's settings: theirs win, and are named. A color
 /// of theirs that is none gives way to the look's.
 fn lay_under(s: scoot.worn.Sheet, mut entries: Vec<toml.Entry>, mut o: Options) {
-    let own_wall = false
-    for e in entries { if e.key == "wallpaper" { own_wall = if e.value is .Table { entries: all } { all.any({ x => x.key != "times" }) } else { true } } }
-    if own_wall && s.wallpaper { o.shadowed.push("wallpaper") }
     if s.appearance.is_empty() { return }
     let at = entries.find_index({ e => e.key == "appearance" }) ?? entries.len()
     if at == entries.len() { entries.push(toml.Entry { key: "appearance", value: .Table { entries: [] } }) }

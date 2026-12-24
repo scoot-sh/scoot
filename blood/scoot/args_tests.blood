@@ -13,6 +13,8 @@ test "the words for a mistake are Rust's" {
     assert wrong(["--headless", "--width", "x"]) == "invalid --width: `x`"
     assert wrong(["--headless", "--width"]) == "missing --width (try --help)"
     assert wrong(["--headless", "--bogus"]) == "unknown argument `--bogus` (try --help)"
+    assert wrong(["--headless", "--wdth"]) == "unknown flag `--wdth` (did you mean `--width`? see `scoot --help`)"
+    assert wrong(["foo"]) == "unknown argument `foo` (did you mean `look`? see `scoot --help`)" && wrong(["--headles"]).contains("did you mean `--headless`?")
     assert wrong(["--tty", "--gpu"]) == "missing a path after --gpu (try --help)"
     assert wrong(["--headless", "--outputs"]) == "missing --outputs (try --help)"
     assert wrong(["--headless", "--outputs", "two"]) == "invalid --outputs: `two`"
@@ -24,16 +26,8 @@ test "the words for a mistake are Rust's" {
 
 test "every option finds its place, and what follows -- is the command" {
     let args: Vec<str> = ["--tty", "--mode", "1920x1080", "--gpu", "/dev/dri/card7", "--width", "65535", "--height", "1", "--socket", "/s", "--config", "/c", "--renderer", "gpu", "--", "foot", "--width", "--"]
-    let .Some(o) = scoot.args.parse(args)? else {
-        assert false
-        return
-    }
+    let o = scoot.args.parse(args)?
     assert o.what == .Tty && o.mode == .Some((1920u32, 1080u32)) && o.card == "/dev/dri/card7"
     assert o.width == 65_535 && o.height == 1 && o.socket == "/s" && o.config == .Some("/c") && o.renderer == .Some(.Gpu)
     assert o.command == ["foot", "--width", "--"]
-}
-
-test "nothing at all asks for help" {
-    assert scoot.args.parse([])? is .None
-    assert scoot.args.parse(["--help"])? is .None
 }
