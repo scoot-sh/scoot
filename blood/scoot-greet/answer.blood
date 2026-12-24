@@ -14,9 +14,11 @@ pub const MAX_ANSWER: u64 = 1024
 /// message, where each byte may take six.
 priv const FRAME: u64 = MAX_ANSWER + 1
 priv const HEAD: str = r##"{"type":"post_auth_message_response","response":""##
-/// Whole pages, and one more to start at a whole one.
 priv const ROOM: u64 = 12_288
-priv const PAGE: u64 = 4096
+/// The largest page any arm64 kernel uses: on Apple's machines it is 16 KB, and
+/// the kernel refuses what does not start at a page. All of it is the answer's,
+/// since the kernel does what it is asked to whole pages.
+const PAGE: u64 = 65_536
 
 pub linear struct Answer {
     priv room: Vec<u8>
@@ -37,17 +39,20 @@ pub enum Fault { Long, NotText, Nul, Unread(i32) }
 pub enum Taken { More, Whole, Bad(Fault) }
 
 /// Without the kernel's help: for tests.
-pub fn Answer.plain() -> Answer { Answer { room: Vec.filled<u8>(ROOM + PAGE, 0), from: 0 } }
+pub fn Answer.plain() -> Answer { Answer { room: Vec.zeroed_u8(PAGE * 2), from: 0 } }
+
+/// How far into memory at `at` the first whole page starts.
+fn to_page(at: u64) -> u64 { (PAGE - at % PAGE) % PAGE }
 
 /// Never swapped, never in a dump, empty in a fork.
 pub fn Answer.new() -> Answer needs { scootkit.sys.Sys, Kernel } {
     let a = Answer.plain()
     let at = scootkit.sys.address_of(a.room)
-    a.from = (PAGE - at % PAGE) % PAGE
-    let n = std.ffi.CSize.from_u64(ROOM)
-    a.locked = Kernel.mlock(at + a.from, n) == 0
-    a.undumped = Kernel.madvise(at + a.from, n, DONT_DUMP) == 0
-    a.unforked = Kernel.madvise(at + a.from, n, WIPE_ON_FORK) == 0
+    a.from = to_page(at)
+    let page = std.ffi.CSize.from_u64(PAGE)
+    a.locked = Kernel.mlock(at + a.from, std.ffi.CSize.from_u64(ROOM)) == 0
+    a.undumped = Kernel.madvise(at + a.from, page, DONT_DUMP) == 0
+    a.unforked = Kernel.madvise(at + a.from, page, WIPE_ON_FORK) == 0
     a
 }
 
@@ -61,7 +66,7 @@ pub fn Answer.fill(mut a: Answer, line: [u8]) -> bool {
 }
 
 pub fn Answer.wipe(mut a: Answer) {
-    std.mem.volatile_zero(mut a.room)
+    std.mem.volatile_zero(mut a.room[a.from..a.from + ROOM])
     a.n = 0
 }
 
