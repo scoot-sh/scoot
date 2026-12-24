@@ -1,0 +1,61 @@
+/// Lays the command line's settings over what the config file says.
+namespace scootbar.config
+
+/// Sets on `c` what the flags say, over the look too. `file` is the user's own
+/// settings as written, or the built-in bar's: then `from_file` is false. What
+/// one output has of its own still goes before the flags. Fails only for what
+/// the file and a flag say together.
+fn over(mut c: Config, given: [scootbar.flags.Given], file: toml.Value, from_file: bool) fails { scootbar.flags.Usage } {
+    if given.len() == 0 { return }
+    try {
+        for g in given { if scootkit.words.find(g.key, ".") is .Some(dot) { c.set(g.key[..dot].clone(), g.key[dot + 1..].clone(), g.flag, g.value)? } }
+    } catch {
+        // Every flag's value was looked at before.
+        Refused { why } => fail scootbar.flags.Usage { why }
+    }
+    // An output's own table is told apart from the shared settings, so it is
+    // read again over the new ones.
+    c.outputs = scootbar.outputs.Outputs.all()
+    let chosen = given.find_index { g => g.key == "outputs" }
+    try {
+        if chosen is .Some(i) { c.outputs.select(given[i].value)? } else if file.get("outputs") is .Some(v) { c.outputs.select(v)? }
+        if file.get("output") is .Some(v) { scootbar.outputs.read(mut c, v)? }
+    } catch { Refused { why } => fail scootbar.flags.Usage { why: "`--outputs` with the config file: ${behind(why)}" } }
+    if given.any({ g => is_section(g.key) }) {
+        c.places = lists(c, given, from_file)?
+        c.finish()
+    }
+}
+
+/// Refuses lists that cannot be a whole bar's.
+pub fn fit(given: [scootbar.flags.Given]) fails { scootbar.flags.Usage } { let _ = lists(plain(), given, false)? }
+
+/// What a refusal says after the key.
+priv fn behind(why: str) -> str { if scootkit.words.find(why, "': ") is .Some(at) { why[at + 3..].clone() } else { why.clone() } }
+
+/// The modules of all three sections. One not `given` is as `c` has it, if
+/// that is to be `kept`, or else empty.
+priv fn lists(c: Config, given: [scootbar.flags.Given], kept: bool) -> Vec<Place> fails { scootbar.flags.Usage } {
+    let places: Vec<Place> = []
+    for (name, section) in SECTIONS {
+        try {
+            if given.find_index({ g => g.key == name }) is .Some(i) {
+                place(c, mut places, name, section, given[i].value)?
+            } else if kept {
+                for p in c.places {
+                    if p.section != section { continue }
+                    if places.any({ q => q.module == p.module }) { fail Refused { why: "'${name}': `${c.name(p.module)}` is placed twice; a module goes in one place" } }
+                    if places.len() >= MAX_PLACED { fail Refused { why: "'${name}': at most ${MAX_PLACED} modules" } }
+                    places.push(p)
+                }
+            }
+        } catch { Refused { why } => fail scootbar.flags.Usage { why: "`--${name}`: ${behind(why)}" } }
+    }
+    places
+}
+
+/// The drawings of modules that only now have a place.
+priv fn Config.finish(mut c: Config) {
+    if c.media.own[0] == scootbar.view.NO_ART { scootbar.bus_config.finish(mut c) }
+    if c.power.icon == 0 && c.power.art == scootbar.view.NO_ART && c.placed(.Power) { c.power.art = c.arts.add(scootbar.power.ICON) ?? scootbar.view.NO_ART }
+}

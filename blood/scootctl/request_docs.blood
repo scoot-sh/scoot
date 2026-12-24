@@ -1,182 +1,167 @@
-/// Every request, for the help pages and the guesses at a typo.
+/// Every request by the word that asks for it, with its help. The parser, the
+/// help pages and the guesses at a typo all go by this one enum.
 namespace scootctl
 
-pub struct RequestDoc { pub verb: str, pub syntax: str, pub description: str, pub example: str, pub reply: str }
+@derive(Copy, Eq, ipc.Word)
+pub enum Verb {
+    Version, Outputs, Windows, Reload, Keyboard, Locked, Lock, Switcher, Binds, OutputPower, OutputScale,
+    Action, Screenshot, Toast, Pointer, Key, Type, WaitIdle, Subscribe, LookApply, Looks, ShortcutRegister,
+    ShortcutUnregister, Shortcuts, ShortcutBind
+}
 
-pub const REQUESTS: [RequestDoc; 25] = [
-    RequestDoc {
-        verb: "version"
-        syntax: "version"
-        description: "the running compositor's version and IPC protocol"
-        example: "scoot msg version"
-        reply: "`{\"type\":\"version\",...}`"
-    },
-    RequestDoc {
-        verb: "outputs"
-        syntax: "outputs"
-        description: "every output's name, rectangle, scale and power state"
-        example: "scoot msg outputs"
-        reply: "`{\"type\":\"outputs\",\"outputs\":[...]}`"
-    },
-    RequestDoc {
-        verb: "windows"
-        syntax: "windows"
-        description: "every window: id, app id, title, output, workspace, focus"
-        example: "scoot msg windows"
-        reply: "`{\"type\":\"windows\",\"windows\":[{\"id\":7,...}]}`"
-    },
-    RequestDoc {
-        verb: "reload"
-        syntax: "reload [--look] [--wait-wallpaper]"
-        description: "re-read the config file and re-apply it live (--look: look layer only)"
-        example: "scoot msg reload --wait-wallpaper"
-        reply: "`{\"type\":\"reloaded\",...}`"
-    },
-    RequestDoc {
-        verb: "keyboard"
-        syntax: "keyboard"
-        description: "the active keyboard layout's name and index"
-        example: "scoot msg keyboard"
-        reply: "`{\"type\":\"keyboard\",\"index\":0,\"name\":\"English (US)\"}`"
-    },
-    RequestDoc {
-        verb: "locked"
-        syntax: "locked"
-        description: "whether the session is locked (answered locked or not)"
-        example: "scoot msg locked"
-        reply: "`{\"type\":\"locked\",\"locked\":false}`"
-    },
-    RequestDoc {
-        verb: "lock"
-        syntax: "lock [--wait]"
-        description: "lock the session: run the [lock] command (--wait: answer once it is locked, up to 10 s)"
-        example: "scoot msg lock --wait"
-        reply: "`{\"type\":\"ok\",...}` (with --wait, `{\"type\":\"locked\",\"locked\":true}`)"
-    },
-    RequestDoc {
-        verb: "switcher"
-        syntax: "switcher"
-        description: "the window switcher's state: open or not, its windows and the selection"
-        example: "scoot msg switcher"
-        reply: "`{\"type\":\"switcher\",\"cycle\":0,\"open\":false,...}`"
-    },
-    RequestDoc {
-        verb: "binds"
-        syntax: "binds [--json]"
-        description: "the live keymap: every combo, its action, source and flags, plus skipped config binds"
-        example: "scoot msg binds"
-        reply: "an aligned table grouped by intent (or `{\"type\":\"binds\",...}` with --json)"
-    },
-    RequestDoc {
-        verb: "output-power"
-        syntax: "output-power ID|all on|off"
-        description: "switch an output's panel off or on"
-        example: "scoot msg output-power all off"
-        reply: "`{\"type\":\"ok\",...}`"
-    },
-    RequestDoc {
-        verb: "output-scale"
-        syntax: "output-scale ID|NAME SCALE|reset"
-        description: "set an output's scale live (0.5 to 4), or reset it; a reload restores the config's"
-        example: "scoot msg output-scale DP-1 1.5"
-        reply: "`{\"type\":\"ok\",...}`"
-    },
-    RequestDoc {
-        verb: "action"
-        syntax: "action ACTION [ARGUMENT...]"
-        description: "run a layout action (see `help actions`)"
-        example: "scoot msg action focus-column left"
-        reply: "`{\"type\":\"ok\",...}`"
-    },
-    RequestDoc {
-        verb: "screenshot"
-        syntax: "screenshot [--output ID] [--out FILE] [--no-cursor]"
-        description: "capture the screen as PNG (stdout, or FILE with --out)"
-        example: "scoot msg screenshot --out /tmp/shot.png"
-        reply: "prints `800x600, 12345 bytes -> /tmp/shot.png`; without `--out`, raw PNG on stdout"
-    },
-    RequestDoc {
-        verb: "toast"
-        syntax: "toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]"
-        description: "a brief, history-free confirmation on a corner (the [toast] config gates it)"
-        example: "scoot msg toast clipboard \"Screenshot copied\""
-        reply: "`{\"type\":\"toast\",\"source\":\"clipboard\",...}` (or `{\"type\":\"ok\"}` when the config turns it off)"
-    },
-    RequestDoc {
-        verb: "pointer"
-        syntax: "pointer move X Y | pointer click X Y [left|right|middle|back|forward]"
-        description: "move, click, press/release, or scroll (also: pointer button, pointer scroll)"
-        example: "scoot msg pointer click 800 500"
-        reply: "`{\"type\":\"ok\",...}`"
-    },
-    RequestDoc {
-        verb: "key"
-        syntax: "key COMBO"
-        description: "press one key combination (e.g. Return, ctrl+shift+t)"
-        example: "scoot msg key super+Return"
-        reply: "`{\"type\":\"ok\",...}`"
-    },
-    RequestDoc {
-        verb: "type"
-        syntax: "type TEXT"
-        description: "type text on the active keyboard layout"
-        example: "scoot msg type \"hello\""
-        reply: "`{\"type\":\"ok\",...}`"
-    },
-    RequestDoc {
-        verb: "wait-idle"
-        syntax: "wait-idle [--quiet-ms N] [--timeout-ms N]"
-        description: "block until nothing has redrawn for --quiet-ms (default 200)"
-        example: "scoot msg wait-idle --quiet-ms 200"
-        reply: "`{\"type\":\"idle\",\"waited_ms\":213}`"
-    },
-    RequestDoc {
-        verb: "subscribe"
-        syntax: "subscribe [EVENT...]"
-        description: "stream events of the named kinds (listed in `scoot msg --help`)"
-        example: "scoot msg subscribe workspace"
-        reply: "`{\"type\":\"subscribed\",...}`, then one event per line, e.g. `{\"type\":\"output_added\",...}`"
-    },
-    RequestDoc {
-        verb: "look-apply"
-        syntax: "look-apply NAME"
-        description: "swap the active look and wait for the swap to land (answered when the swap's child exits)"
-        example: "scoot msg look-apply linen"
-        reply: "`{\"type\":\"look_applied\",...}`"
-    },
-    RequestDoc {
-        verb: "looks"
-        syntax: "looks"
-        description: "the catalog, the active look and the session's state directory"
-        example: "scoot msg looks"
-        reply: "`{\"type\":\"looks\",...}`"
-    },
-    RequestDoc {
-        verb: "shortcut-register"
-        syntax: "shortcut-register APP_ID SHORTCUT_ID [--trigger COMBO] [--description TEXT]"
-        description: "register a portal global shortcut (the trigger is a hint only; the user binds the chord)"
-        example: "scoot msg shortcut-register org.obs-studio toggle-record --trigger super+ctrl+r"
-        reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
-    },
-    RequestDoc {
-        verb: "shortcut-unregister"
-        syntax: "shortcut-unregister APP_ID SHORTCUT_ID"
-        description: "remove one global-shortcut registration"
-        example: "scoot msg shortcut-unregister org.obs-studio toggle-record"
-        reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
-    },
-    RequestDoc {
-        verb: "shortcuts"
-        syntax: "shortcuts"
-        description: "list every registered global shortcut with its user binding and conflict state"
-        example: "scoot msg shortcuts"
-        reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
-    },
-    RequestDoc {
-        verb: "shortcut-bind"
-        syntax: "shortcut-bind APP_ID SHORTCUT_ID COMBO|reset"
-        description: "bind a registered shortcut to a user chord (or reset it to unbound)"
-        example: "scoot msg shortcut-bind org.obs-studio toggle-record super+ctrl+r"
-        reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
+pub struct RequestDoc { pub syntax: str, pub description: str, pub example: str, pub reply: str }
+
+pub fn Verb.doc(v: Verb) -> RequestDoc {
+    match v {
+        .Version => RequestDoc {
+            syntax: "version"
+            description: "the running compositor's version and IPC protocol"
+            example: "scoot msg version"
+            reply: "`{\"type\":\"version\",...}`"
+        }
+        .Outputs => RequestDoc {
+            syntax: "outputs"
+            description: "every output's name, rectangle, scale and power state"
+            example: "scoot msg outputs"
+            reply: "`{\"type\":\"outputs\",\"outputs\":[...]}`"
+        }
+        .Windows => RequestDoc {
+            syntax: "windows"
+            description: "every window: id, app id, title, output, workspace, focus"
+            example: "scoot msg windows"
+            reply: "`{\"type\":\"windows\",\"windows\":[{\"id\":7,...}]}`"
+        }
+        .Reload => RequestDoc {
+            syntax: "reload [--look] [--wait-wallpaper]"
+            description: "re-read the config file and re-apply it live (--look: look layer only)"
+            example: "scoot msg reload --wait-wallpaper"
+            reply: "`{\"type\":\"reloaded\",...}`"
+        }
+        .Keyboard => RequestDoc {
+            syntax: "keyboard"
+            description: "the active keyboard layout's name and index"
+            example: "scoot msg keyboard"
+            reply: "`{\"type\":\"keyboard\",\"index\":0,\"name\":\"English (US)\"}`"
+        }
+        .Locked => RequestDoc {
+            syntax: "locked"
+            description: "whether the session is locked (answered locked or not)"
+            example: "scoot msg locked"
+            reply: "`{\"type\":\"locked\",\"locked\":false}`"
+        }
+        .Lock => RequestDoc {
+            syntax: "lock [--wait]"
+            description: "lock the session: run the [lock] command (--wait: answer once it is locked, up to 10 s)"
+            example: "scoot msg lock --wait"
+            reply: "`{\"type\":\"ok\",...}` (with --wait, `{\"type\":\"locked\",\"locked\":true}`)"
+        }
+        .Switcher => RequestDoc {
+            syntax: "switcher"
+            description: "the window switcher's state: open or not, its windows and the selection"
+            example: "scoot msg switcher"
+            reply: "`{\"type\":\"switcher\",\"cycle\":0,\"open\":false,...}`"
+        }
+        .Binds => RequestDoc {
+            syntax: "binds [--json]"
+            description: "the live keymap: every combo, its action, source and flags, plus skipped config binds"
+            example: "scoot msg binds"
+            reply: "an aligned table grouped by intent (or `{\"type\":\"binds\",...}` with --json)"
+        }
+        .OutputPower => RequestDoc {
+            syntax: "output-power ID|all on|off"
+            description: "switch an output's panel off or on"
+            example: "scoot msg output-power all off"
+            reply: "`{\"type\":\"ok\",...}`"
+        }
+        .OutputScale => RequestDoc {
+            syntax: "output-scale ID|NAME SCALE|reset"
+            description: "set an output's scale live (0.5 to 4), or reset it; a reload restores the config's"
+            example: "scoot msg output-scale DP-1 1.5"
+            reply: "`{\"type\":\"ok\",...}`"
+        }
+        .Action => RequestDoc {
+            syntax: "action ACTION [ARGUMENT...]"
+            description: "run a layout action (see `help actions`)"
+            example: "scoot msg action focus-column left"
+            reply: "`{\"type\":\"ok\",...}`"
+        }
+        .Screenshot => RequestDoc {
+            syntax: "screenshot [--output ID] [--out FILE] [--no-cursor]"
+            description: "capture the screen as PNG (stdout, or FILE with --out)"
+            example: "scoot msg screenshot --out /tmp/shot.png"
+            reply: "prints `800x600, 12345 bytes -> /tmp/shot.png`; without `--out`, raw PNG on stdout"
+        }
+        .Toast => RequestDoc {
+            syntax: "toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]"
+            description: "a brief, history-free confirmation on a corner (the [toast] config gates it)"
+            example: "scoot msg toast clipboard \"Screenshot copied\""
+            reply: "`{\"type\":\"toast\",\"source\":\"clipboard\",...}` (or `{\"type\":\"ok\"}` when the config turns it off)"
+        }
+        .Pointer => RequestDoc {
+            syntax: "pointer move X Y | pointer click X Y [left|right|middle|back|forward]"
+            description: "move, click, press/release, or scroll (also: pointer button, pointer scroll)"
+            example: "scoot msg pointer click 800 500"
+            reply: "`{\"type\":\"ok\",...}`"
+        }
+        .Key => RequestDoc {
+            syntax: "key COMBO"
+            description: "press one key combination (e.g. Return, ctrl+shift+t)"
+            example: "scoot msg key super+Return"
+            reply: "`{\"type\":\"ok\",...}`"
+        }
+        .Type => RequestDoc {
+            syntax: "type TEXT"
+            description: "type text on the active keyboard layout"
+            example: "scoot msg type \"hello\""
+            reply: "`{\"type\":\"ok\",...}`"
+        }
+        .WaitIdle => RequestDoc {
+            syntax: "wait-idle [--quiet-ms N] [--timeout-ms N]"
+            description: "block until nothing has redrawn for --quiet-ms (default 200)"
+            example: "scoot msg wait-idle --quiet-ms 200"
+            reply: "`{\"type\":\"idle\",\"waited_ms\":213}`"
+        }
+        .Subscribe => RequestDoc {
+            syntax: "subscribe [EVENT...]"
+            description: "stream events of the named kinds (listed in `scoot msg --help`)"
+            example: "scoot msg subscribe workspace"
+            reply: "`{\"type\":\"subscribed\",...}`, then one event per line, e.g. `{\"type\":\"output_added\",...}`"
+        }
+        .LookApply => RequestDoc {
+            syntax: "look-apply NAME"
+            description: "swap the active look and wait for the swap to land (answered when the swap's child exits)"
+            example: "scoot msg look-apply linen"
+            reply: "`{\"type\":\"look_applied\",...}`"
+        }
+        .Looks => RequestDoc {
+            syntax: "looks"
+            description: "the catalog, the active look and the session's state directory"
+            example: "scoot msg looks"
+            reply: "`{\"type\":\"looks\",...}`"
+        }
+        .ShortcutRegister => RequestDoc {
+            syntax: "shortcut-register APP_ID SHORTCUT_ID [--trigger COMBO] [--description TEXT]"
+            description: "register a portal global shortcut (the trigger is a hint only; the user binds the chord)"
+            example: "scoot msg shortcut-register org.obs-studio toggle-record --trigger super+ctrl+r"
+            reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
+        }
+        .ShortcutUnregister => RequestDoc {
+            syntax: "shortcut-unregister APP_ID SHORTCUT_ID"
+            description: "remove one global-shortcut registration"
+            example: "scoot msg shortcut-unregister org.obs-studio toggle-record"
+            reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
+        }
+        .Shortcuts => RequestDoc {
+            syntax: "shortcuts"
+            description: "list every registered global shortcut with its user binding and conflict state"
+            example: "scoot msg shortcuts"
+            reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
+        }
+        .ShortcutBind => RequestDoc {
+            syntax: "shortcut-bind APP_ID SHORTCUT_ID COMBO|reset"
+            description: "bind a registered shortcut to a user chord (or reset it to unbound)"
+            example: "scoot msg shortcut-bind org.obs-studio toggle-record super+ctrl+r"
+            reply: "`{\"type\":\"shortcuts\",\"shortcuts\":[...]}`"
+        }
     }
-]
+}

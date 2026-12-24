@@ -1,0 +1,36 @@
+/// A picture as a binary PPM, which says its own size, so that a reader of many
+/// in a row needs to be told nothing.
+namespace scoot.record
+
+/// Room for a picture, with its header in place.
+pub struct Ppm { pub bytes: Vec<u8>, priv body: u64 }
+
+pub fn Ppm.new(width: u64, height: u64) -> Ppm {
+    let head = "P6\n${width} ${height}\n255\n"
+    let bytes: Vec<u8> = Vec.zeroed_u8(head.len() + width * height * 3)
+    for i in 0..head.len() { bytes[i] = std.bytes.of_str(head)[i] }
+    Ppm { bytes, body: head.len() }
+}
+
+/// Puts in `pixels` (blue, green, red and a byte that says nothing), the
+/// first of them the picture's `first`th.
+pub fn Ppm.put(mut p: Ppm, first: u64, pixels: [u8]) {
+    let n = pixels.len() / 4
+    let to = p.body + first * 3
+    assert to + n * 3 <= p.bytes.len()
+    let out = p.bytes.view_of_mut()
+    // Four at a time. Sixteen bytes are written for twelve, the rest over what
+    // comes next anyway.
+    let order = std.simd.u8x16.from_array([2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 255, 255, 255, 255])
+    let i: u64 = 0
+    while i + 6 <= n {
+        std.simd.u8x16.store(std.simd.u8x16.swizzle(std.simd.u8x16.load(pixels, i * 4), order), mut out, to + i * 3)
+        i += 4
+    }
+    while i < n {
+        out[to + i * 3] = pixels[i * 4 + 2]
+        out[to + i * 3 + 1] = pixels[i * 4 + 1]
+        out[to + i * 3 + 2] = pixels[i * 4]
+        i += 1
+    }
+}

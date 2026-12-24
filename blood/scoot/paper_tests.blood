@@ -70,6 +70,6 @@ test "who waits for the wallpaper is answered when it is there, or late" {
         assert r.house.server.paper.owed.is_empty()
         r.close()
     } }
-    let o = Owed { who: 1, r: ipc.Reloaded { refused: ["x"] } }
+    let o = Owed { who: 1, r: ipc.Reloaded { applied: [], refused: ["x"] } }
     assert o.said(false).refused == ["x"] && o.said(true).refused.len() == 2 && o.said(true).refused[1].starts_with("wallpaper (timed out")
 }

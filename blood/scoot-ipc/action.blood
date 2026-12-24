@@ -1,31 +1,32 @@
 /// What the compositor can be told to do, as a keybinding would.
 namespace ipc
 
-@derive(Eq)
+@derive(Eq, ipc.Word, ipc.Json)
+@ipc.Json(tag: "action", inner)
 pub enum Action {
     FocusColumn { direction: Horizontal }
-    ScrollViewToColumn { index: u64 }
+    ScrollViewToColumn { @ipc.Json(says: "usize") index: u64 }
     FocusWindow { direction: Vertical }
     FocusWindowId { id: u64 }
     /// The window at rank `n` of the focus history; 1 is the previous one.
-    FocusRecent { n: u64 }
-    Switcher { step: SwitcherStep, window: Option<u64> }
+    FocusRecent { @ipc.Json(says: "usize") n: u64 }
+    Switcher { step: SwitcherStep, window: Option<u64> = .None }
     MoveColumn { direction: Horizontal }
     MoveWindow { direction: Vertical }
     ConsumeOrExpel { direction: Horizontal }
     CycleColumnWidth
-    SetColumnWidth { index: u64 }
+    SetColumnWidth { @ipc.Json(says: "usize") index: u64 }
     FocusWorkspace { direction: Vertical }
-    FocusWorkspaceIndex { index: u64 }
-    FocusOutputWorkspaceIndex { output: u64, index: u64 }
+    FocusWorkspaceIndex { @ipc.Json(says: "usize") index: u64 }
+    FocusOutputWorkspaceIndex { output: u64, @ipc.Json(says: "usize") index: u64 }
     MoveWindowToWorkspace { direction: Vertical }
-    MoveWindowToWorkspaceIndex { index: u64 }
+    MoveWindowToWorkspaceIndex { @ipc.Json(says: "usize") index: u64 }
     MoveFocusedWindowToOutput { output: u64 }
     FocusOutput { output: u64 }
-    FocusOutputIndex { index: u64 }
+    FocusOutputIndex { @ipc.Json(says: "usize") index: u64 }
     FocusOutputDirection { direction: Horizontal }
     MoveWindowToOutputDirection { direction: Horizontal }
-    MoveFocusedWindowToOutputIndex { index: u64 }
+    MoveFocusedWindowToOutputIndex { @ipc.Json(says: "usize") index: u64 }
     ToggleFullscreen
     SetFullscreen { id: u64, fullscreen: bool }
     ToggleMaximize

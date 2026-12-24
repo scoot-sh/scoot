@@ -1,7 +1,7 @@
 /// A key and the modifiers held with it: `ctrl+shift+t`.
 namespace ipc
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, ipc.Word)
 pub enum Modifier { Ctrl, Shift, Alt, Super }
 
 pub fn Modifier.parse(name: str) -> Option<Modifier> {
@@ -12,10 +12,6 @@ pub fn Modifier.parse(name: str) -> Option<Modifier> {
         "super" | "logo" | "meta" | "cmd" => .Some(.Super)
         _ => .None
     }
-}
-
-pub fn Modifier.name(m: Modifier) -> str {
-    match m { .Ctrl => "ctrl", .Shift => "shift", .Alt => "alt", .Super => "super" }
 }
 
 /// The key is named as it is with nothing held: `shift+1`, not `exclam`.
@@ -43,4 +39,9 @@ pub fn KeyCombo.show(k: KeyCombo) -> str {
     }
     out.push(k.key)
     out
+}
+
+impl Json for KeyCombo {
+    fn put(x: KeyCombo, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.show()) }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> KeyCombo fails { Wrong } { KeyCombo.parse(text(node)?)? }
 }

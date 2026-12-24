@@ -24,6 +24,23 @@ pub fn Words.need(mut w: Words, what: str) -> str fails { Usage } {
 /// Refuses a word too many.
 pub fn Words.done(mut w: Words) fails { Usage } { if w.next() is .Some(extra) { fail unknown(extra) } }
 
+/// What T calls `word`, whose names have a hyphen where the wire has an
+/// underscore.
+pub fn spoken<T: ipc.Word>(word: str) -> Option<T> {
+    if word.contains("_") { return .None }
+    ipc.word_of<T>(word.replace("-", "_"))
+}
+
+/// Each of T's values with its name, as it is typed.
+pub fn every<T: ipc.Word>() -> Vec<(T, str)> {
+    let all: Vec<(T, str)> = []
+    let words = ipc.Word.words<T>()
+    for i in 0..words.len() { if ipc.Word.at<T>(i) is .Some(x) { all.push((x, words[i].replace("_", "-"))) } }
+    all
+}
+
+pub fn names_of<T: ipc.Word>() -> Vec<str> { [w.replace("_", "-") for w in ipc.Word.words<T>()] }
+
 /// Words as they would be typed, `between` them.
 pub fn joined(words: [str], between: str) -> str {
     let out = ""

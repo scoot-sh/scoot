@@ -16,11 +16,11 @@ Rust places are under `crates/`, Blood's under `blood/`.
 
 | | In worktrees | Nobody has it |
 |---|---|---|
-| Compositor | 0 | 5 |
-| Bar | 0 | 2 |
+| Compositor | 0 | 4 |
+| Bar | 0 | 0 |
 | Launcher, notifications, lock, login, `scoot look` | 0 | 0 |
 | Packaging and checks | 0 | 2 |
-| **Together (9 rows)** | **0** | **9** |
+| **Together (6 rows)** | **0** | **6** |
 
 Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -31,7 +31,6 @@ the config keys of the launcher, notifications, lock and looks, and the D-Bus na
 | # | What is missing | Rust | Blood place | Where | Size | What waits for it |
 |---|---|---|---|---|---|---|
 | C10 | With two outputs and `--renderer gpu` the CPU draws (from notes) | `scoot/src/compositor/render.rs` | `scoot/glass.blood` | nobody | M | C6 |
-| C12 | **`scoot record`** | `scoot/src/cli.rs:863`, `scoot/src/record.rs` | `scoot/main.blood:32` | nobody | M | promo clips, agents |
 | C16 | Night light and mode setting by atomic commits, which Apple's display driver needs | `scoot/src/compositor/tty/ctm.rs:59` | `scoot/drm.blood` | nobody | M | after C3, needs hardware |
 | C17 | `--nested`: touchpad gestures from the host | `scoot/src/compositor/nested.rs:577` | `scoot/nested.blood` | nobody | S | after C3 |
 | C18 | `--nested`: GPU frames handed to the host as dma-bufs | `scoot/src/compositor/nested.rs:713` | `scoot/nested.blood` | nobody | M | after C4 |
@@ -46,8 +45,6 @@ version has touch, plans from `wlr-output-management`, or captures of one window
 
 | # | What is missing | Rust | Blood place | Where | Size | What waits for it |
 |---|---|---|---|---|---|---|
-| B9 | **Settings on the command line**: 15 flags of `daemon` (`--left`, `--center`, `--right`, `--outputs`, `--layer`, `--edge`, `--exclusive`, `--height`, `--margin`, colors, `--font-size`, `--padding`, `--spacing`, `--clock-format`) | `scootbar/src/cli.rs:977` | `scootbar/main.blood:66` | nobody | S | shape 4 |
-| B10 | `help daemon`, `help msg`, `--help --json` | `scootbar/src/help.rs:19` | `scootbar/main.blood:40` | nobody | S | with B9 |
 
 ## The other programs
 
@@ -99,15 +96,13 @@ Against the guide of Blood 0.0.22. By what it would save, most first. 5, 6, 9 an
 
 | # | Place | What | Better |
 |---|---|---|---|
-| 2 | `scoot-ipc/request_json.blood:47`, `scoot-ipc/request_json.blood:128`, `scoot-ipc/response_json.blood:49`, `scoot-ipc/event_json.blood:5`, `scoot-ipc/action_json.blood:58` | Every message is written by hand twice, out and in: 1,581 lines, one reader of 216. Which fields must be there is a string of marks (`"!!~"`) beside the names | One table of fields for each message that both ways walk. Try `@derive(std.Json)` on the plain records first; whether it can give Rust's tags and refusals was not tried |
 | 3 | `scoot/request.blood:25` | One function of 352 lines sends every request on, and 318 places in 43 files take the whole `World` to change | A function for each protocol, and parts that own their state, as `guard` and `motion` do. Then a model needs only its part |
-| 4 | `scoot/args.blood:26`, `scootbar/main.blood:52`, `scootlock/cli.blood:55`, `scootnotify/words.blood:22`, `scoot-greet/cli.blood:109`, `scootbg/cli.blood:39` | Each program reads its flags by hand and holds its help as text beside that. `cli.Command` is used nowhere | `@derive(cli.Command)` where wording is free, else one shared table like `scootlaunch/args.blood:36`. Gives B9 and B10. `scoot` has such a table (`scoot/help.blood`) |
-| 7 | `scootctl/look.blood:11`, `scootctl/looks/ask.blood:16` | `scoot look`'s words are checked in one place and read again in another, with a second list of flags that take a value | Reading returns an enum with what each command needs, as `scootctl/request.blood` does |
-| 8 | `scootctl/request_docs.blood:6`, `scootctl/action_docs.blood:6`, `scootctl/grammar_text.blood:1` | The 25 requests and 37 actions are listed again for help, and a third time as grammar; tests hold them together | Let the table of 2 carry the help line and the example |
+| 4 | `scoot/args.blood:26`, `scootlock/cli.blood:55`, `scootnotify/words.blood:22`, `scoot-greet/cli.blood:109`, `scootbg/cli.blood:39` | Each program reads its flags by hand and holds its help as text beside that. `cli.Command` is used nowhere | `@derive(cli.Command)` where wording is free, else one shared table like `scootlaunch/args.blood:36`. `scoot` has such a table (`scoot/help.blood`), and so has the bar (`scootbar/flags.blood`) |
+| 7 | `scootctl/look.blood:11`, `scootctl/looks/ask.blood:16` | `scoot look`'s words are checked in one place and read again in another, with a second list of flags that take a value | Reading returns an enum with what each command needs, as `scootctl/request.blood` does. |
 | 11 | `scootbar/pulse.blood:43` | `want_level`, `send_level`, `level_of` and the same three for mute: wishes that contradict each other can be written down. The Rust bar has a known bug at this very place | `enum Wish { None, Waiting { device, value }, Sent { device, value } }`, one for each |
 | 12 | `scoot/window.blood:4` | `mode` is 0, 1 or 2 by a comment; `fullscreen`, `maximized` and `floating` stand side by side with `visible`, `decided` and `owed` | An enum for who draws the frame; ask the layout for the rest, which has it |
 | 14 | `bench/compositor-plant.sh` and the lists beside it | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
-| 15 | `scootbar/module.blood:27`, `scootbar/module.blood:89` | A new module is named in five lists here, and the number 45 is written out six times | One `const` table of name, actions and row, and `COUNT` from it |
+| 15 | `scootbar/module.blood:27`, `scootbar/module.blood:89` | A new module is named in five lists here and in `scootbar/flags.blood`, whose order is that of Rust's help, and the number 45 is written out six times. | One `const` table of name, actions and row, and `COUNT` from it |
 
 `fixed_gamma` (`scoot/state.blood:266`), a flag from the rim to the core, is gone in `seat`
 already, and there is one reader of looks.

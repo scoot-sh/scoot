@@ -1,27 +1,32 @@
 /// A screenshot's PNG, base64 on the wire.
 namespace ipc
 
-pub fn Screenshot.read(node: std.json.DocNode) -> Screenshot fails { Wrong } {
-    let v = Screenshot {}
-    let w = Walk.over(node, 1, "struct Screenshot", ["width", "height", "png"], "!!!")?
-    while w.next()? is .Some(h) {
-        match h.at {
-            0 => v.width = small(h.value)?
-            1 => v.height = small(h.value)?
-            _ => v.png = image(h.value)?
-        }
-    }
-    w.finish()?
-    v
-}
+pub struct Screenshot { pub width: u32, pub height: u32, pub png: Vec<u8> }
 
-pub fn Screenshot.put(v: Screenshot, mut out: std.bytes.Bytes) {
-    put_whole(mut out, "width", v.width.to_u64())
-    put_whole(mut out, "height", v.height.to_u64())
-    key(mut out, "png")
-    out.push_byte('"')
-    push_base64(mut out, v.png)
-    out.push_byte('"')
+/// By hand: no other message holds bytes.
+impl Json for Screenshot {
+    fn put(x: Screenshot, mut out: std.bytes.Bytes) { put_object(mut out, x) }
+    fn members(x: Screenshot, mut out: std.bytes.Bytes) {
+        put_member(mut out, "width", x.width)
+        put_member(mut out, "height", x.height)
+        key(mut out, "png")
+        out.push_byte('"')
+        push_base64(mut out, x.png)
+        out.push_byte('"')
+    }
+    fn read(node: std.json.DocNode, skip: u64, says: str) -> Screenshot fails { Wrong } {
+        let v = Screenshot { width: 0, height: 0, png: [] }
+        let w = walk_over(node, skip, "struct Screenshot", says, ["width", "height", "png"], "!!!")?
+        while walk_next(mut w)? is .Some(h) {
+            match h.at {
+                0 => v.width = Json.read(h.value, 0, "")?
+                1 => v.height = Json.read(h.value, 0, "")?
+                _ => v.png = image(h.value)?
+            }
+        }
+        walk_finish(mut w)?
+        v
+    }
 }
 
 priv fn image(node: std.json.DocNode) -> Vec<u8> fails { Wrong } {

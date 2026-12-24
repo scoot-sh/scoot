@@ -16,71 +16,60 @@ pub enum Job {
 
 priv fn answer(move request: ipc.Request, json: bool) -> Job { if json { .Raw(request) } else { .Show(request) } }
 
-/// The verbs that only look, and mind no words after them, as in Rust.
-priv fn bare(verb: str) -> Option<ipc.Request> {
-    match verb {
-        "version" => .Some(.Version)
-        "outputs" => .Some(.Outputs)
-        "windows" => .Some(.Windows)
-        "keyboard" => .Some(.Keyboard)
-        "locked" => .Some(.Locked)
-        "switcher" => .Some(.Switcher)
-        _ => .None
-    }
-}
-
 pub fn Job.parse(args: [str]) -> Job fails { Usage } {
     let w = Words.of(args)
-    let verb = w.need("a request")?
-    if bare(verb) is .Some(request) { return .Show(request) }
+    let word = w.need("a request")?
+    let .Some(verb) = spoken<Verb>(word) else { fail hinted("request", word, names_of<Verb>(), "help requests") }
     match verb {
-        "reload" => reload(mut w)?
-        "lock" => {
+        // These only look, and mind no words after them, as in Rust.
+        .Version => .Show(.Version)
+        .Outputs => .Show(.Outputs)
+        .Windows => .Show(.Windows)
+        .Keyboard => .Show(.Keyboard)
+        .Locked => .Show(.Locked)
+        .Switcher => .Show(.Switcher)
+        .Reload => reload(mut w)?
+        .Lock => {
             let on = flags(mut w, ["--wait"], "help lock")?
             if on[0] { .LockAndWait } else { .Show(.Action(.Lock)) }
         }
-        "binds" => {
+        .Binds => {
             let on = flags(mut w, ["--json"], "help binds")?
             answer(.Binds, on[0])
         }
-        "looks" => {
+        .Looks => {
             let on = flags(mut w, ["--json"], "help looks")?
             answer(.Looks, on[0])
         }
-        "shortcuts" => {
+        .Shortcuts => {
             let on = flags(mut w, ["--json"], "help shortcuts")?
             answer(.Shortcuts, on[0])
         }
-        "look-apply" => {
+        .LookApply => {
             let name = w.need("a look name")?
             // A path never reaches the socket; the compositor checks again.
             if !is_look_name(name) { fail invalid("look name", name) }
             let on = flags(mut w, ["--json"], "help look-apply")?
             answer(.LookApply { name, for_ms: .None }, on[0])
         }
-        "output-power" => output_power(mut w)?
-        "output-scale" => output_scale(mut w)?
-        "action" => .Show(.Action(action(mut w)?))
-        "screenshot" => screenshot(mut w)?
-        "toast" => toast(mut w)?
-        "pointer" => .Show(pointer(mut w)?)
-        "key" => .Show(.Key(combo(w.need("a key combination")?)?))
-        "type" => .Show(.Type(joined(w.rest(), " ")))
-        "wait-idle" => wait_idle(mut w)?
-        "subscribe" => .Follow(subscribe(mut w)?)
-        "shortcut-register" => shortcut_register(mut w)?
-        "shortcut-unregister" => {
+        .OutputPower => output_power(mut w)?
+        .OutputScale => output_scale(mut w)?
+        .Action => .Show(.Action(action(mut w)?))
+        .Screenshot => screenshot(mut w)?
+        .Toast => toast(mut w)?
+        .Pointer => .Show(pointer(mut w)?)
+        .Key => .Show(.Key(combo(w.need("a key combination")?)?))
+        .Type => .Show(.Type(joined(w.rest(), " ")))
+        .WaitIdle => wait_idle(mut w)?
+        .Subscribe => .Follow(subscribe(mut w)?)
+        .ShortcutRegister => shortcut_register(mut w)?
+        .ShortcutUnregister => {
             let app_id = w.need("an app id")?
             let shortcut_id = w.need("a shortcut id")?
             w.done()?
             .Show(.ShortcutUnregister { app_id, shortcut_id })
         }
-        "shortcut-bind" => shortcut_bind(mut w)?
-        _ => {
-            let verbs: Vec<str> = []
-            for d in REQUESTS { verbs.push(d.verb.clone()) }
-            fail hinted("request", verb, verbs, "help requests")
-        }
+        .ShortcutBind => shortcut_bind(mut w)?
     }
 }
 
@@ -200,8 +189,8 @@ priv fn pointer(mut w: Words) -> ipc.Request fails { Usage } {
 }
 
 priv fn button(name: str) -> ipc.PointerButton fails { Usage } {
-    let .Some(i) = ipc.BUTTONS.find_index({ b => b == name }) else { fail invalid("button", name) }
-    ipc.PointerButton.at(i)
+    let .Some(b) = ipc.word_of<ipc.PointerButton>(name) else { fail invalid("button", name) }
+    b
 }
 
 priv fn wait_idle(mut w: Words) -> Job fails { Usage } {
@@ -217,18 +206,16 @@ priv fn wait_idle(mut w: Words) -> Job fails { Usage } {
     .Show(.WaitIdle { quiet_ms, timeout_ms })
 }
 
-/// As typed: the wire has an underscore in the sixth.
-const EVENT_WORDS: [str; 10] = ["output", "keyboard", "workspace", "lock", "look", "global-shortcut", "columns", "switcher", "accessibility", "toast"]
-
 priv fn subscribe(mut w: Words) -> Vec<ipc.EventKind> fails { Usage } {
     let events: Vec<ipc.EventKind> = []
     while w.next() is .Some(word) {
-        let typed = if word == "global_shortcut" { "global-shortcut" } else { word.clone() }
-        let .Some(i) = EVENT_WORDS.find_index({ e => e == typed }) else {
-            if ipc.suggest(word, EVENT_WORDS) is .None { fail unknown("event ${word} (known events: ${joined(EVENT_WORDS, ", ")})") }
-            fail hinted("event", word, EVENT_WORDS, "help subscribe")
+        // As typed or as on the wire, which has an underscore for the hyphen.
+        let .Some(kind) = ipc.word_of<ipc.EventKind>(word.replace("-", "_")) else {
+            let known = names_of<ipc.EventKind>()
+            if ipc.suggest(word, known) is .None { fail unknown("event ${word} (known events: ${joined(known, ", ")})") }
+            fail hinted("event", word, known, "help subscribe")
         }
-        events.push(ipc.EventKind.at(i))
+        events.push(kind)
     }
     if events.len() == 0 { events.push(.Output) }
     events

@@ -35,15 +35,17 @@ pub struct Walk {
 pub struct Hit { pub at: u64, pub value: std.json.DocNode }
 
 /// `skip` elements of an array were tags, and are read already.
-pub fn Walk.over(node: std.json.DocNode, skip: u64, what: str, names: [str], kinds: str) -> Walk from { node, names } fails { Wrong } {
+/// `own` is what a refusal calls the value, unless it `says` something else.
+pub fn walk_over(node: std.json.DocNode, skip: u64, own: str, says: str, names: [str], kinds: str) -> Walk from { node, names } fails { Wrong } {
+    let what = if says.is_empty() { own.clone() } else { says.clone() }
     if !node.is_object() && !node.is_array() { fail Wrong { why: "invalid type: ${found(node)}, expected ${what}" } }
     let elems = node.elems()
     if node.is_array() { for _ in 0..skip { let _ = elems.next(node) } }
-    Walk { node, what: what.clone(), names, kinds: kinds.clone(), fields: node.fields(), elems, object: node.is_object() }
+    Walk { node, what, names, kinds: kinds.clone(), fields: node.fields(), elems, object: node.is_object() }
 }
 
 /// The next member that the shape names.
-pub fn Walk.next(mut w: Walk) -> Option<Hit> from { w } fails { Wrong } {
+pub fn walk_next(mut w: Walk) -> Option<Hit> from { w } fails { Wrong } {
     if !w.object {
         if w.taken == w.names.len() { return .None }
         let .Some(value) = w.elems.next(w.node) else { return .None }
@@ -62,7 +64,7 @@ pub fn Walk.next(mut w: Walk) -> Option<Hit> from { w } fails { Wrong } {
 }
 
 /// After the last member: is anything missing, or too much?
-pub fn Walk.finish(mut w: Walk) fails { Wrong } {
+pub fn walk_finish(mut w: Walk) fails { Wrong } {
     let n = w.names.len()
     if w.object {
         for i in 0..n {
@@ -76,6 +78,11 @@ pub fn Walk.finish(mut w: Walk) fails { Wrong } {
     let extra: u64 = 0
     while w.elems.next(w.node) is .Some(_) { extra += 1 }
     if extra > 0 { fail Wrong { why: "invalid length ${n + extra}, expected ${n} ${plural(n)} in sequence" } }
+}
+
+/// A member that `walk_finish` saw.
+pub fn taken<T>(move x: Option<T>, name: str) -> T fails { Wrong } {
+    match move x { .Some(v) => v, .None => fail Wrong { why: "missing field `${name}`" } }
 }
 
 priv fn bit(i: u64) -> u64 { 1u64 << i.to_u32() }
@@ -112,13 +119,7 @@ pub fn number(node: std.json.DocNode) -> Number {
     .Float(node.as_f64() ?? f64.INFINITY)
 }
 
-pub fn whole(node: std.json.DocNode) -> u64 fails { Wrong } { under(node, std.u64.MAX, "u64")? }
-
-pub fn index(node: std.json.DocNode) -> u64 fails { Wrong } { under(node, std.u64.MAX, "usize")? }
-
-pub fn small(node: std.json.DocNode) -> u32 fails { Wrong } { under(node, 0xffff_ffff, "u32")?.to_u32() }
-
-priv fn under(node: std.json.DocNode, most: u64, type: str) -> u64 fails { Wrong } {
+pub fn under(node: std.json.DocNode, most: u64, type: str) -> u64 fails { Wrong } {
     if node.is_number() {
         match number(node) {
             .Whole(n) => {
@@ -163,43 +164,29 @@ pub fn text(node: std.json.DocNode) -> str fails { Wrong } {
     s
 }
 
-pub fn maybe_whole(node: std.json.DocNode) -> Option<u64> fails { Wrong } { if node.is_null() { .None } else { .Some(whole(node)?) } }
-
-pub fn maybe_index(node: std.json.DocNode) -> Option<u64> fails { Wrong } { if node.is_null() { .None } else { .Some(index(node)?) } }
-
-pub fn maybe_small(node: std.json.DocNode) -> Option<u32> fails { Wrong } { if node.is_null() { .None } else { .Some(small(node)?) } }
-
-pub fn maybe_text(node: std.json.DocNode) -> Option<str> fails { Wrong } { if node.is_null() { .None } else { .Some(text(node)?) } }
-
-/// The elements of a list.
-pub fn list(node: std.json.DocNode) -> std.json.DocElems fails { Wrong } {
-    if !node.is_array() { fail Wrong { why: "invalid type: ${found(node)}, expected a sequence" } }
-    node.elems()
+/// The variant a node names: the name itself, or an object with it as its only
+/// member and nothing in that.
+pub fn one_of<T: Word>(node: std.json.DocNode) -> T fails { Wrong } {
+    let at = if node.is_str() {
+        named<T>(node.as_str_bytes() ?? b"")?
+    } else {
+        if !node.is_object() { fail Wrong { why: "invalid type: ${found(node)}, expected string or map" } }
+        let it = node.fields()
+        let only = it.next(node)
+        let .Some(f) = only else { fail Wrong { why: "invalid value: map, expected map with a single key" } }
+        if it.next(node) is .Some(_) { fail Wrong { why: "invalid value: map, expected map with a single key" } }
+        let at = named<T>(f.key_str())?
+        if !(f.value.is_null() || f.value.is_object() && f.value.len() == 0) { fail Wrong { why: "invalid type: ${found(f.value)}, expected unit" } }
+        at
+    }
+    let .Some(v) = Word.at<T>(at) else { fail Wrong { why: "the name of something that holds more" } }
+    v
 }
 
-pub fn texts(node: std.json.DocNode) -> Vec<str> fails { Wrong } {
-    let it = list(node)?
-    let out: Vec<str> = []
-    while it.next(node) is .Some(e) { out.push(text(e)?) }
-    out
-}
-
-/// Which of `names` a node is: the name itself, or an object with it as its
-/// only member and nothing in that.
-pub fn one_of(node: std.json.DocNode, names: [str]) -> u64 fails { Wrong } {
-    if node.is_str() { return named(node.as_str_bytes() ?? b"", names)? }
-    if !node.is_object() { fail Wrong { why: "invalid type: ${found(node)}, expected string or map" } }
-    let it = node.fields()
-    let only = it.next(node)
-    let .Some(f) = only else { fail Wrong { why: "invalid value: map, expected map with a single key" } }
-    if it.next(node) is .Some(_) { fail Wrong { why: "invalid value: map, expected map with a single key" } }
-    let at = named(f.key_str(), names)?
-    if !(f.value.is_null() || f.value.is_object() && f.value.len() == 0) { fail Wrong { why: "invalid type: ${found(f.value)}, expected unit" } }
-    at
-}
-
-pub fn named(name: [u8], names: [str]) -> u64 fails { Wrong } {
-    for i in 0..names.len() { if name.eq(names[i]) { return i } }
+/// The place of the variant with this name.
+pub fn named<T: Word>(name: [u8]) -> u64 fails { Wrong } {
+    if Word.find<T>(name) is .Some(i) { return i }
+    let names = Word.words<T>()
     let why = "unknown variant `${std.text.from_utf8_lossy(name)}`, expected "
     if names.len() == 2 {
         why.push("`${names[0]}` or `${names[1]}`")
@@ -211,6 +198,12 @@ pub fn named(name: [u8], names: [str]) -> u64 fails { Wrong } {
         }
     }
     fail Wrong { why }
+}
+
+/// After a tag that stands alone, nothing may follow it in an array; an
+/// object's other members are nobody's.
+pub fn no_more(node: std.json.DocNode, skip: u64) fails { Wrong } {
+    if node.is_array() && node.len() > skip { fail Wrong { why: "invalid length ${node.len() - skip}, expected 0 elements in sequence" } }
 }
 
 /// A node in a refusal.

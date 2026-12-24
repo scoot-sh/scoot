@@ -81,6 +81,9 @@ priv fn dressed(b: Basis, path: str, settings: [scoot_look.Setting]) -> Fresh ne
     Fresh { config: c, basis: Basis { root: b.root.clone(), path: b.path.clone(), built_in: b.built_in, worn: true }, settings: kept, from: path.clone() }
 }
 
+/// The command line's settings go over the user's and the look's.
+pub fn Fresh.over(mut f: Fresh, given: [scootbar.flags.Given]) fails { scootbar.flags.Usage } { over(mut f.config, given, f.basis.root, !f.basis.built_in)? }
+
 /// Whether the look named a font and the user none.
 pub fn Fresh.lent_font(f: Fresh) -> bool { f.settings.any({ s => is_font(s.key) && !has(f.basis.root, s.key) }) }
 

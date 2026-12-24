@@ -1,44 +1,57 @@
-/// Every action, for the help pages and the guesses at a typo.
+/// Every action by the word that asks for it, with its help. Two of them can be
+/// one `ipc.Action` told apart by a word after it, so they are not its variants.
 namespace scootctl
 
-pub struct ActionDoc { pub name: str, pub args: str, pub description: str }
+@derive(Copy, Eq, ipc.Word)
+pub enum Deed {
+    FocusColumn, MoveColumn, ConsumeOrExpel, FocusWindow, MoveWindow, FocusWorkspace, MoveWindowToWorkspace,
+    FocusWindowId, FocusRecent, Switcher, FocusWorkspaceIndex, MoveWindowToWorkspaceIndex, FocusOutput,
+    MoveWindowToOutput, FocusOutputIndex, MoveWindowToOutputIndex, FocusOutputLeft, FocusOutputRight,
+    MoveWindowToOutputLeft, MoveWindowToOutputRight, CycleColumnWidth, SetColumnWidth, ScrollViewToColumn,
+    ToggleFullscreen, SetFullscreen, ToggleMaximize, SetMaximized, ToggleFloating, SetFloating,
+    ToggleFloatingFocus, MoveFloating, ResizeFloating, Close, Spawn, ShowKeymap, Lock, Quit
+}
 
-pub const ACTIONS: [ActionDoc; 37] = [
-    ActionDoc { name: "focus-column", args: "left|right", description: "focus the neighbouring column" },
-    ActionDoc { name: "move-column", args: "left|right", description: "move the focused column sideways" },
-    ActionDoc { name: "consume-or-expel", args: "left|right", description: "consume into or expel from the neighbouring column" },
-    ActionDoc { name: "focus-window", args: "up|down", description: "focus the window above or below" },
-    ActionDoc { name: "move-window", args: "up|down", description: "move the focused window up or down" },
-    ActionDoc { name: "focus-workspace", args: "up|down", description: "switch to the workspace above or below" },
-    ActionDoc { name: "move-window-to-workspace", args: "up|down", description: "send the focused window to the workspace above or below" },
-    ActionDoc { name: "focus-window-id", args: "ID", description: "focus a window by id (see `windows`)" },
-    ActionDoc { name: "focus-recent", args: "N", description: "focus the window at rank N of the focus history (1 is the previous window)" },
-    ActionDoc { name: "switcher", args: "next|prev|cancel | commit [ID]", description: "drive the window switcher (Alt+Tab): open or step, focus the selection, or close" },
-    ActionDoc { name: "focus-workspace-index", args: "N [--output ID]", description: "switch to workspace N (0-based) on the focused or named output" },
-    ActionDoc { name: "move-window-to-workspace-index", args: "N", description: "send the focused window to workspace N (0-based)" },
-    ActionDoc { name: "focus-output", args: "ID", description: "focus an output by id (see `outputs`)" },
-    ActionDoc { name: "move-window-to-output", args: "ID", description: "send the focused window to an output by id" },
-    ActionDoc { name: "focus-output-index", args: "N", description: "focus the Nth output (0-based, creation order)" },
-    ActionDoc { name: "move-window-to-output-index", args: "N", description: "send the focused window to the Nth output" },
-    ActionDoc { name: "focus-output-left", args: "(none)", description: "focus the output to the left" },
-    ActionDoc { name: "focus-output-right", args: "(none)", description: "focus the output to the right" },
-    ActionDoc { name: "move-window-to-output-left", args: "(none)", description: "send the focused window to the output on the left" },
-    ActionDoc { name: "move-window-to-output-right", args: "(none)", description: "send the focused window to the output on the right" },
-    ActionDoc { name: "cycle-column-width", args: "(none)", description: "step the focused column through its widths" },
-    ActionDoc { name: "set-column-width", args: "N", description: "set the focused column's width preset by index" },
-    ActionDoc { name: "scroll-view-to-column", args: "N", description: "focus column N (0-based, strip order) and scroll it to the usable edge" },
-    ActionDoc { name: "toggle-fullscreen", args: "(none)", description: "toggle fullscreen on the focused window" },
-    ActionDoc { name: "set-fullscreen", args: "ID on|off", description: "set fullscreen on a window by id" },
-    ActionDoc { name: "toggle-maximize", args: "(none)", description: "toggle maximize on the focused window" },
-    ActionDoc { name: "set-maximized", args: "ID on|off", description: "set maximize on a window by id" },
-    ActionDoc { name: "toggle-floating", args: "(none)", description: "toggle floating on the focused window" },
-    ActionDoc { name: "set-floating", args: "ID on|off", description: "set floating on a window by id" },
-    ActionDoc { name: "toggle-floating-focus", args: "(none)", description: "toggle focus between floating and tiled windows" },
-    ActionDoc { name: "move-floating", args: "ID X Y", description: "move a floating window to logical coordinates" },
-    ActionDoc { name: "resize-floating", args: "ID WIDTH HEIGHT", description: "resize a floating window" },
-    ActionDoc { name: "close", args: "(none)", description: "close the focused window" },
-    ActionDoc { name: "spawn", args: "COMMAND...", description: "run a program (the rest of the line is the command)" },
-    ActionDoc { name: "show-keymap", args: "(none)", description: "open the live keymap in a terminal (a pager; follows Super+Return)" },
-    ActionDoc { name: "lock", args: "(none)", description: "lock the session (the [lock] command); a no-op while locked" },
-    ActionDoc { name: "quit", args: "(none)", description: "quit the compositor" }
-]
+pub struct ActionDoc { pub args: str, pub description: str }
+
+pub fn Deed.doc(d: Deed) -> ActionDoc {
+    match d {
+        .FocusColumn => ActionDoc { args: "left|right", description: "focus the neighbouring column" }
+        .MoveColumn => ActionDoc { args: "left|right", description: "move the focused column sideways" }
+        .ConsumeOrExpel => ActionDoc { args: "left|right", description: "consume into or expel from the neighbouring column" }
+        .FocusWindow => ActionDoc { args: "up|down", description: "focus the window above or below" }
+        .MoveWindow => ActionDoc { args: "up|down", description: "move the focused window up or down" }
+        .FocusWorkspace => ActionDoc { args: "up|down", description: "switch to the workspace above or below" }
+        .MoveWindowToWorkspace => ActionDoc { args: "up|down", description: "send the focused window to the workspace above or below" }
+        .FocusWindowId => ActionDoc { args: "ID", description: "focus a window by id (see `windows`)" }
+        .FocusRecent => ActionDoc { args: "N", description: "focus the window at rank N of the focus history (1 is the previous window)" }
+        .Switcher => ActionDoc { args: "next|prev|cancel | commit [ID]", description: "drive the window switcher (Alt+Tab): open or step, focus the selection, or close" }
+        .FocusWorkspaceIndex => ActionDoc { args: "N [--output ID]", description: "switch to workspace N (0-based) on the focused or named output" }
+        .MoveWindowToWorkspaceIndex => ActionDoc { args: "N", description: "send the focused window to workspace N (0-based)" }
+        .FocusOutput => ActionDoc { args: "ID", description: "focus an output by id (see `outputs`)" }
+        .MoveWindowToOutput => ActionDoc { args: "ID", description: "send the focused window to an output by id" }
+        .FocusOutputIndex => ActionDoc { args: "N", description: "focus the Nth output (0-based, creation order)" }
+        .MoveWindowToOutputIndex => ActionDoc { args: "N", description: "send the focused window to the Nth output" }
+        .FocusOutputLeft => ActionDoc { args: "(none)", description: "focus the output to the left" }
+        .FocusOutputRight => ActionDoc { args: "(none)", description: "focus the output to the right" }
+        .MoveWindowToOutputLeft => ActionDoc { args: "(none)", description: "send the focused window to the output on the left" }
+        .MoveWindowToOutputRight => ActionDoc { args: "(none)", description: "send the focused window to the output on the right" }
+        .CycleColumnWidth => ActionDoc { args: "(none)", description: "step the focused column through its widths" }
+        .SetColumnWidth => ActionDoc { args: "N", description: "set the focused column's width preset by index" }
+        .ScrollViewToColumn => ActionDoc { args: "N", description: "focus column N (0-based, strip order) and scroll it to the usable edge" }
+        .ToggleFullscreen => ActionDoc { args: "(none)", description: "toggle fullscreen on the focused window" }
+        .SetFullscreen => ActionDoc { args: "ID on|off", description: "set fullscreen on a window by id" }
+        .ToggleMaximize => ActionDoc { args: "(none)", description: "toggle maximize on the focused window" }
+        .SetMaximized => ActionDoc { args: "ID on|off", description: "set maximize on a window by id" }
+        .ToggleFloating => ActionDoc { args: "(none)", description: "toggle floating on the focused window" }
+        .SetFloating => ActionDoc { args: "ID on|off", description: "set floating on a window by id" }
+        .ToggleFloatingFocus => ActionDoc { args: "(none)", description: "toggle focus between floating and tiled windows" }
+        .MoveFloating => ActionDoc { args: "ID X Y", description: "move a floating window to logical coordinates" }
+        .ResizeFloating => ActionDoc { args: "ID WIDTH HEIGHT", description: "resize a floating window" }
+        .Close => ActionDoc { args: "(none)", description: "close the focused window" }
+        .Spawn => ActionDoc { args: "COMMAND...", description: "run a program (the rest of the line is the command)" }
+        .ShowKeymap => ActionDoc { args: "(none)", description: "open the live keymap in a terminal (a pager; follows Super+Return)" }
+        .Lock => ActionDoc { args: "(none)", description: "lock the session (the [lock] command); a no-op while locked" }
+        .Quit => ActionDoc { args: "(none)", description: "quit the compositor" }
+    }
+}

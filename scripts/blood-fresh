@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# blood-fresh COMMAND...: runs it with nothing that Blood kept from before, such
+# as `scripts/blood-fresh blood test`. Blood 0.0.22 takes old code for new after
+# an edit that swaps two things of a kind, g(a, b) for g(b, a), and then says that
+# a test passed which should fail (blood/bench/cache-order.sh). Use it for what
+# you ship or rely on.
+set -euo pipefail
+[ $# -gt 0 ] || { sed -n '2,6s/^# //p' "$0" >&2; exit 2; }
+fresh=$(mktemp -d)
+trap 'rm -rf "$fresh"' EXIT
+mkdir -p "$fresh/.cache/blood"
+# What was downloaded is checked by its hash, so it may stay.
+pkgs=${BLOOD_PKG_CACHE:-$HOME/.cache/blood/pkgs}
+[ ! -d "$pkgs" ] || cp -R "$pkgs" "$fresh/.cache/blood/pkgs"
+HOME=$fresh BLOOD_DB=$fresh/store "$@"

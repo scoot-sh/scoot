@@ -142,7 +142,7 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
         Refused { why } => fail s.unread(path, why)
     }
     for n in o.notes { scoot.log.warn("config: ${n}") }
-    let r = ipc.Reloaded { shadowed: o.shadowed.clone(), invalid: o.invalid.clone() }
+    let r = ipc.Reloaded { applied: [], refused: [], shadowed: o.shadowed.clone(), invalid: o.invalid.clone() }
     let fade: Option<scootkit.ease.Fade> = if who == s.worn { .None } else { o.fade }
     if fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
     s.text = o.text.clone()
@@ -178,7 +178,7 @@ fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe
         s.remark("Reload failed: ${all}")
         fail no(all)
     } }
-    let r = ipc.Reloaded { shadowed: o.shadowed.clone(), invalid: o.invalid.clone(), look_only: true }
+    let r = ipc.Reloaded { applied: [], refused: [], shadowed: o.shadowed.clone(), invalid: o.invalid.clone(), scope: .Some(.Look) }
     if o.fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
     let did = Report {}
     s.take_look(mut o, o.fade, mut did)

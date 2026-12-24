@@ -62,11 +62,10 @@ priv fn flag(c: u8) -> bool { c == '-' || c == '_' || c == '0' }
 pub fn wrong(format: str) -> Option<str> {
     if format == "" { return .Some("the format is empty") }
     if format.len() > MAX_FORMAT { return .Some("a format is at most ${MAX_FORMAT} bytes") }
+    for c in format.chars() { if c.to_u64() < 32 || c.to_u64() >= 127 && c.to_u64() < 160 { return .Some("the format has a control character (a newline or a tab); the bar is one line") } }
     let i: u64 = 0
     while i < format.len() {
-        let c = format.byte(i)
-        if c < 32 || c == 127 { return .Some("the format has a control character (a newline or a tab); the bar is one line") }
-        if c == '%' {
+        if format.byte(i) == '%' {
             i += 1
             let flagged = i < format.len() && flag(format.byte(i))
             if flagged { i += 1 }
@@ -75,7 +74,11 @@ pub fn wrong(format: str) -> Option<str> {
             let known = false
             for k in b"HIklMSpPaAbhBdemjyYuwzZ" { if k == s { known = true } }
             for k in b"%RTFD" { if k == s && !flagged { known = true } }
-            if !known { return .Some("the format has a `%` with no specifier this bar knows") }
+            if !known {
+                let said = ""
+                for c in format[i..].chars() { if said == "" { said.push_scalar(c) } }
+                return .Some("`%${scootkit.words.escaped(said)}` is not a specifier (see `scootbar daemon --help` for the list)")
+            }
         }
         i += 1
     }

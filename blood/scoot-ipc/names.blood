@@ -2,114 +2,30 @@
 /// a refusal lists them in that order.
 namespace ipc
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum Horizontal { Left, Right }
 
-pub const HORIZONTALS: [str; 2] = ["left", "right"]
-
-pub fn Horizontal.name(h: Horizontal) -> str { if h == .Left { "left" } else { "right" } }
-
-pub fn Horizontal.at(i: u64) -> Horizontal { if i == 0 { .Left } else { .Right } }
-
-@derive(Copy, Eq)
+@derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum Vertical { Up, Down }
-
-pub const VERTICALS: [str; 2] = ["up", "down"]
-
-pub fn Vertical.name(v: Vertical) -> str { if v == .Up { "up" } else { "down" } }
-
-pub fn Vertical.at(i: u64) -> Vertical { if i == 0 { .Up } else { .Down } }
 
 /// What a step of the window switcher does: open it or move on, take the
 /// selection, or close it.
-@derive(Copy, Eq)
+@derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum SwitcherStep { Next, Prev, Commit, Cancel }
 
-pub const STEPS: [str; 4] = ["next", "prev", "commit", "cancel"]
-
-pub fn SwitcherStep.name(s: SwitcherStep) -> str {
-    match s { .Next => "next", .Prev => "prev", .Commit => "commit", .Cancel => "cancel" }
-}
-
-pub fn SwitcherStep.at(i: u64) -> SwitcherStep {
-    match i { 0 => .Next, 1 => .Prev, 2 => .Commit, _ => .Cancel }
-}
-
-@derive(Copy, Eq)
+@derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum PointerButton { Left, Right, Middle, Back, Forward }
 
-pub const BUTTONS: [str; 5] = ["left", "right", "middle", "back", "forward"]
-
-pub fn PointerButton.name(b: PointerButton) -> str {
-    match b { .Left => "left", .Right => "right", .Middle => "middle", .Back => "back", .Forward => "forward" }
-}
-
-pub fn PointerButton.at(i: u64) -> PointerButton {
-    match i { 0 => .Left, 1 => .Right, 2 => .Middle, 3 => .Back, _ => .Forward }
-}
-
 /// What a client can subscribe to.
-@derive(Copy, Eq)
+@derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum EventKind { Output, Keyboard, Workspace, Lock, Look, GlobalShortcut, Columns, Switcher, Accessibility, Toast }
 
-pub const EVENTS: [str; 10] = ["output", "keyboard", "workspace", "lock", "look", "global_shortcut", "columns", "switcher", "accessibility", "toast"]
-
-pub fn EventKind.name(k: EventKind) -> str {
-    match k {
-        .Output => "output"
-        .Keyboard => "keyboard"
-        .Workspace => "workspace"
-        .Lock => "lock"
-        .Look => "look"
-        .GlobalShortcut => "global_shortcut"
-        .Columns => "columns"
-        .Switcher => "switcher"
-        .Accessibility => "accessibility"
-        .Toast => "toast"
-    }
-}
-
-pub fn EventKind.at(i: u64) -> EventKind {
-    match i {
-        0 => .Output
-        1 => .Keyboard
-        2 => .Workspace
-        3 => .Lock
-        4 => .Look
-        5 => .GlobalShortcut
-        6 => .Columns
-        7 => .Switcher
-        8 => .Accessibility
-        _ => .Toast
-    }
-}
-
-@derive(Copy, Eq)
+@derive(Copy, Eq, ipc.Word, ipc.Json)
 pub enum ToastPosition { TopRight, TopLeft, BottomRight, BottomLeft }
 
-pub const POSITIONS: [str; 4] = ["top_right", "top_left", "bottom_right", "bottom_left"]
+/// Reads either spelling: the config file's has a hyphen.
+pub fn ToastPosition.parse(name: str) -> Option<ToastPosition> { word_of(name.replace("-", "_")) }
 
-pub fn ToastPosition.name(p: ToastPosition) -> str {
-    match p { .TopRight => "top_right", .TopLeft => "top_left", .BottomRight => "bottom_right", .BottomLeft => "bottom_left" }
-}
-
-/// As the config file spells it.
-pub fn ToastPosition.config_name(p: ToastPosition) -> str {
-    match p { .TopRight => "top-right", .TopLeft => "top-left", .BottomRight => "bottom-right", .BottomLeft => "bottom-left" }
-}
-
-pub fn ToastPosition.at(i: u64) -> ToastPosition {
-    match i { 0 => .TopRight, 1 => .TopLeft, 2 => .BottomRight, _ => .BottomLeft }
-}
-
-/// Reads either spelling.
-pub fn ToastPosition.parse(name: str) -> Option<ToastPosition> {
-    for i in 0..4 {
-        let p = ToastPosition.at(i)
-        if name == p.name() || name == p.config_name() { return .Some(p) }
-    }
-    .None
-}
-
-/// The one reload that says what it was.
-pub const SCOPES: [str; 1] = ["look"]
+/// What a reload read, where it was not everything.
+@derive(Copy, Eq, ipc.Word, ipc.Json)
+pub enum ReloadScope { Look }
