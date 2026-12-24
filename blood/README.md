@@ -25,6 +25,17 @@ login test in a machine of its own, and the CI job.
 
 After changing a package's dependencies, run `blood pkg lock` in this folder.
 
+## Comparing with the Rust programs
+
+    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now              # all, about 12 minutes
+    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now scootbar     # one of them
+
+It builds them, and the probes' Rust halves, from a copy of `CHECKOUT`, one at a
+time with their default features, and writes the commit into `~/rust-now/COMMIT`.
+A comparison names the commit of both sides, and builds both. A file's date does not
+say what it was built from, and neither does its name: one `scootbar` that was
+compared with had no popups. Rust against itself is the control in each comparison.
+
 ## What the skill does not tell you
 
 - Set `BLOOD_DB` to one folder for all packages of a copy. Without it each package
