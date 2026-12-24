@@ -1,0 +1,105 @@
+namespace scootbar.asking
+
+/// Everything that can happen to one thing that is read, and what is true of it.
+@derive(Copy, Eq, Hash)
+priv struct World {
+    a: Asking = .Due(.None)
+    now: u64 = 100
+    /// It changed after the last question was sent, unsaid.
+    behind: bool = true
+    out: bool = false
+    /// When it was last asked.
+    last: Option<u64> = .None
+    /// The last answer was a refusal, and nothing was heard since.
+    refused: bool = false
+    good: bool = true
+}
+
+@derive(Copy, Show)
+priv enum Act { Wait, Changes, Speaks, Answers, Refuses, Turn, NoRoom, Replaced }
+
+priv struct Life { until: u64 }
+
+impl verify.Model<World, Act> for Life {
+    fn init(_m: Life, mut out: Vec<World>) { out.push(World {}) }
+
+    fn actions(m: Life, w: World, mut out: Vec<Act>) {
+        for a in [Act.Changes, .Speaks, .Turn, .NoRoom, .Replaced] { out.push(a) }
+        if w.now < m.until { out.push(.Wait) }
+        if w.out {
+            out.push(.Answers)
+            out.push(.Refuses)
+        }
+    }
+
+    fn step(_m: Life, s: World, act: Act) -> Option<World> {
+        let w = s
+        match act {
+            .Wait => w.now += 25
+            .Changes => {
+                w.a.mark()
+                w.behind = true
+                w.refused = false
+            }
+            .Speaks => {
+                w.a.told()
+                if w.refused { w.behind = true }
+                w.refused = false
+            }
+            .Answers => {
+                w.out = false
+                w.a.answered()
+            }
+            .Refuses => {
+                w.out = false
+                w.refused = !w.behind
+                w.a.failed()
+            }
+            .Replaced => {
+                w.a = w.a.anew()
+                w.out = false
+                w.behind = true
+                w.refused = false
+            }
+            .Turn | .NoRoom => {
+                let ready = w.a.ready(w.now)
+                // Asked when it is behind, unless a question is out or the last
+                // one was just now; and not otherwise.
+                let free = if w.last is .Some(at) { w.now - at >= GAP } else { true }
+                if ready != (w.behind && !w.out && free) { w.good = false }
+                if ready {
+                    w.a.tried(w.now, act is .Turn)
+                    w.last = .Some(w.now)
+                    if act is .Turn {
+                        w.out = true
+                        w.behind = false
+                    }
+                }
+            }
+        }
+        // It says when to come back exactly when there is something to ask.
+        if w.a.due().is_some() != (w.behind && !w.out) || w.a.is_out() != w.out { w.good = false }
+        .Some(w)
+    }
+
+    fn check(_m: Life, w: World, mut broken: Vec<verify.FailureId>) { if !w.good { broken.push(verify.FailureId.invariant("asked just when due", .Custom("wrong"))) } }
+}
+
+impl verify.Named<Act> for Life {
+    fn action_name(_m: Life, a: Act) -> str { "${a}" }
+}
+
+test "whatever happens, it is asked when due, and only then" {
+    let found = verify.spec<Life, World, Act>(Life { until: 250 }).try_explore(name: "life")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() > 100
+}
+
+test "a token keeps what it is for and of whom" {
+    for k in 0..16u64 { for n in [0u64, 1, 77, 0xffff_ffff_ffff] { assert kind(token(k, n)) == k && whom(token(k, n)) == n } }
+}

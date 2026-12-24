@@ -1,0 +1,101 @@
+namespace scootbar.tray_icon
+
+priv fn plain(width: u32, height: u32, pixel: [u8]) -> Icon {
+    let i = Icon { width, height, pixels: [] }
+    for _ in 0..width * height { i.pixels.push_bytes(pixel) }
+    i
+}
+
+/// The part of `d` that `width` by `height` pixels take, from `at`.
+priv fn sent(width: u32, height: u32, at: u64, len: u64) -> dbus.item.Pixmap { dbus.item.Pixmap { width, height, pixels: dbus.Span { from: at, to: at + len } } }
+
+test "pictures are turned, and told by their size" {
+    // Alpha, red, green, blue.
+    let d: Vec<u8> = [128, 255, 100, 0, 255, 1, 2, 3, 0, 9, 9, 9]
+    let one = convert([sent(1, 1, 4, 4), sent(1, 1, 0, 4), sent(3, 1, 0, 12)], d)
+    assert one.len() == 3 && one[0].pixels == [3, 2, 1, 255] && one[1].pixels == [0, 50, 128, 128] && one[2].width == 3 && one[2].pixels.view_of().ends_with([0, 0, 0, 0])
+    // One that is too short is left out.
+    assert convert([sent(2, 2, 0, 12)], d).len() == 0 && convert([sent(0, 1, 0, 0)], d).len() == 0
+}
+
+/// The sides of what is kept of pictures of these sides.
+priv fn sizes(all: [u32]) -> Vec<u32> {
+    let d: Vec<u8> = Vec.zeroed_u8(100 * 100 * 4)
+    let p: Vec<dbus.item.Pixmap> = []
+    for s in all { p.push(sent(s, s, 0, s.to_u64() * s.to_u64() * 4)) }
+    let out: Vec<u32> = []
+    for i in convert(p, d) { out.push(i.width) }
+    out
+}
+
+test "large ones are kept only when there is nothing else, and the smallest" {
+    assert sizes([48, 16, 100, 32]) == [16, 32, 48] && sizes([100, 80, 90]) == [80] && sizes([64, 65]) == [64] && sizes([]) == []
+    assert sizes([20, 19, 18, 17, 16, 15, 14, 13, 12, 11]) == [11, 12, 13, 14, 15, 16, 17, 18]
+}
+
+test "the one to draw is the smallest that is large enough" {
+    let all = [plain(16, 16, [0, 0, 0, 0]), plain(24, 10, [0, 0, 0, 0]), plain(32, 32, [0, 0, 0, 0])]
+    assert best(all, 16) is .Some(0) && best(all, 17) is .Some(1) && best(all, 25) is .Some(2) && best(all, 99) is .Some(2) && best([], 5) is .None
+    assert gap(16) == 2 && gap(7) == 1 && gap(24) == 3
+}
+
+test "a plain picture stays plain at any size, centred in its square" {
+    for (w, h, side) in [(16u32, 16u32, 16u32), (16, 16, 24), (64, 64, 20), (5, 5, 1), (1, 1, 30)] {
+        let i = plain(w, h, [10, 20, 30, 200]).fit(side)
+        assert i.width == side && i.height == side
+        for p in 0..side.to_u64() * side.to_u64() { assert i.pixels.view_range(p * 4, p * 4 + 4).eq([10, 20, 30, 200]) }
+    }
+    let wide = plain(40, 10, [1, 2, 3, 255]).fit(20)
+    for y in 0..20u64 { for x in 0..20u64 { assert (wide.pixels[(y * 20 + x) * 4 + 3] == 255) == (y >= 7 && y < 12) } }
+    let tall = plain(1, 100, [1, 2, 3, 255]).fit(10)
+    for y in 0..10u64 { for x in 0..10u64 { assert (tall.pixels[(y * 10 + x) * 4 + 3] == 255) == (x == 4) } }
+    assert plain(3, 3, [1, 1, 1, 1]).fit(0).pixels.len() == 0
+}
+
+test "whatever the size, light is neither made nor lost" {
+    verify.property(seed: 91, trials: 400) { mut t =>
+        let (w, h, side) = (t.uint_span(1, 40).to_u32(), t.uint_span(1, 40).to_u32(), t.uint_span(1, 40).to_u32())
+        let i = Icon { width: w, height: h, pixels: [] }
+        let (low, high): (u8, u8) = (255, 0)
+        for _ in 0..w * h {
+            let v = t.pick(256).to_u8()
+            low = std.num.min(low, v)
+            high = std.num.max(high, v)
+            i.pixels.push_bytes([v, v, v, v])
+        }
+        let f = i.fit(side)
+        let drawn: u64 = 0
+        for p in 0..side.to_u64() * side.to_u64() {
+            let v = f.pixels[p * 4]
+            // Each a mix of what was there, all four alike.
+            if f.pixels[p * 4 + 3] != v || v > high { return false }
+            if v >= low && v > 0 { drawn += 1 }
+        }
+        // Its longer side fills the square.
+        low == 0 || drawn >= side.to_u64()
+    }
+}
+
+test "it is mixed over what is there, within the clip and the tile" {
+    let tile = scootkit.tile.Tile { span: scootkit.tile.Span { lo: 10, hi: 20 }, height: 4, pixels: Vec.filled<u8>(160, 100) }
+    let i = plain(6, 6, [50, 0, 128, 128])
+    i.draw(mut tile, 8, -1, scootkit.tile.Span { lo: 11, hi: 100 })
+    for y in 0..4u64 {
+        for x in 0..10u64 {
+            let p = tile.pixels.view_range((y * 10 + x) * 4, (y * 10 + x) * 4 + 4)
+            // Half of what was there: 100 * 127 / 255 is 50.
+            if x >= 1 && x < 4 { assert p.eq([100, 50, 178, 178]) } else { assert p.eq([100, 100, 100, 100]) }
+        }
+    }
+    let full = plain(2, 2, [255, 255, 255, 1])
+    full.draw(mut tile, 18, 3, scootkit.tile.Span { lo: 0, hi: 100 })
+    // No more than there is, whatever was sent.
+    assert tile.pixels[(3 * 10 + 8) * 4] == 255
+}
+
+test "a picture made smaller counts every pixel" {
+    // Only the first column is lit: a quarter of the light.
+    let i = Icon { width: 4, height: 4, pixels: [] }
+    for n in 0..16u64 { if n % 4 == 0 { i.pixels.push_bytes([200, 200, 200, 200]) } else { i.pixels.push_bytes([0, 0, 0, 0]) } }
+    assert i.fit(1).pixels[0] > 10
+}

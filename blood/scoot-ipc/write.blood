@@ -1,0 +1,74 @@
+/// Writes JSON members: no spaces, the order given, as the Rust side's serde does.
+namespace ipc
+
+/// `,"name":`, without the comma where the object has just begun.
+pub fn key(mut out: std.bytes.Bytes, name: str) {
+    if out.view_of()[out.len() - 1] != '{' { out.push_byte(',') }
+    out.push_byte('"')
+    out.push_str(name)
+    out.push_str("\":")
+}
+
+pub fn put_text(mut out: std.bytes.Bytes, name: str, text: str) {
+    key(mut out, name)
+    std.json.push_str(mut out, text)
+}
+
+pub fn put_whole(mut out: std.bytes.Bytes, name: str, n: u64) {
+    key(mut out, name)
+    out.push_u64(n)
+}
+
+pub fn put_int(mut out: std.bytes.Bytes, name: str, n: i32) {
+    key(mut out, name)
+    out.push_i64(n.to_i64())
+}
+
+pub fn put_bool(mut out: std.bytes.Bytes, name: str, on: bool) {
+    key(mut out, name)
+    out.push_str(if on { "true" } else { "false" })
+}
+
+pub fn put_float(mut out: std.bytes.Bytes, name: str, x: f64) {
+    key(mut out, name)
+    push_float(mut out, x)
+}
+
+/// The shortest digits that read back as `x`, always with a point or an
+/// exponent; what is no number is null.
+pub fn push_float(mut out: std.bytes.Bytes, x: f64) {
+    let room: [u8; 40] = [0; 40]
+    let n: u64 = 0
+    std.json.put_f64(mut room, mut n, x)
+    out.push_bytes(room[0..n])
+}
+
+/// A member that is null when there is nothing.
+pub fn put_whole_or_null(mut out: std.bytes.Bytes, name: str, n: Option<u64>) {
+    if n is .Some(v) { return put_whole(mut out, name, v) }
+    key(mut out, name)
+    out.push_str("null")
+}
+
+pub fn put_text_or_null(mut out: std.bytes.Bytes, name: str, text: Option<str>) {
+    if text is .Some(v) { return put_text(mut out, name, v) }
+    key(mut out, name)
+    out.push_str("null")
+}
+
+/// A member that is left out when there is nothing.
+pub fn put_some_whole(mut out: std.bytes.Bytes, name: str, n: Option<u64>) { if n is .Some(v) { put_whole(mut out, name, v) } }
+
+pub fn put_some_small(mut out: std.bytes.Bytes, name: str, n: Option<u32>) { if n is .Some(v) { put_whole(mut out, name, v.to_u64()) } }
+
+pub fn put_some_text(mut out: std.bytes.Bytes, name: str, text: Option<str>) { if text is .Some(v) { put_text(mut out, name, v) } }
+
+pub fn put_texts(mut out: std.bytes.Bytes, name: str, texts: Vec<str>) {
+    key(mut out, name)
+    out.push_byte('[')
+    for i in 0..texts.len() {
+        if i > 0 { out.push_byte(',') }
+        std.json.push_str(mut out, texts[i])
+    }
+    out.push_byte(']')
+}

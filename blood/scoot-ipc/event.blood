@@ -1,0 +1,106 @@
+/// What the events carry; some of it also answers a request.
+namespace ipc
+
+pub const TOAST_DURATION_MIN_MS: u32 = 500
+pub const TOAST_DURATION_MAX_MS: u32 = 10_000
+pub const TOAST_DURATION_DEFAULT_MS: u32 = 2200
+
+pub struct Toast {
+    pub source: str = ""
+    pub message: str = ""
+    pub value: Option<u32> = .None
+    pub max: Option<u32> = .None
+    pub muted: bool = false
+    pub position: ToastPosition = .TopRight
+    pub duration_ms: u32 = 0
+}
+
+/// The value and the most it can be, when there is a bar to draw.
+pub fn Toast.bar(t: Toast) -> Option<(u32, u32)> {
+    let .Some(max) = t.max else { return .None }
+    let .Some(value) = t.value else { return .None }
+    if max == 0 { .None } else { .Some((value, max)) }
+}
+
+/// How full the bar is, 0 to 100.
+pub fn Toast.percent(t: Toast) -> u32 {
+    let .Some(bar) = t.bar() else { return 0 }
+    std.num.min(bar.0.to_u64() * 100 / bar.1.to_u64(), 100).to_u32()
+}
+
+/// An output that went, and where its workspaces did. `moved` is only in the
+/// news of its return.
+pub struct OutputGone {
+    pub output: u64 = 0
+    pub name: str = ""
+    pub adopter: Option<u64> = .None
+    pub adopted_start: u64 = 0
+    pub adopted_count: u64 = 0
+    pub adopter_prev_active: Option<u64> = .None
+    pub adopter_active: Option<u64> = .None
+    pub origin: Option<str> = .None
+}
+
+/// An output that is new, or whose size or scale is.
+pub struct OutputShape {
+    pub output: u64 = 0
+    pub name: str = ""
+    pub width: i32 = 0
+    pub height: i32 = 0
+    pub scale: f64 = 0.0
+}
+
+pub struct KeyboardLayout { pub name: str = "", pub index: u32 = 0 }
+
+/// One output's workspaces: how many windows each holds.
+pub struct WorkspaceSnapshot {
+    pub output: u64 = 0
+    pub name: str = ""
+    pub active: u64 = 0
+    pub counts: Vec<u64> = []
+}
+
+/// The strip of an output's active workspace, and the part in view.
+pub struct ColumnsSnapshot {
+    pub output: u64 = 0
+    pub name: str = ""
+    pub workspace: u64 = 0
+    pub focused: Option<u64> = .None
+    pub view_x: i32 = 0
+    pub view_width: i32 = 0
+    pub columns: Vec<ColumnInfo> = []
+}
+
+pub struct ColumnInfo {
+    pub x: i32 = 0
+    pub width: i32 = 0
+    pub windows: u64 = 0
+    pub window: u64 = 0
+    pub app_id: str = ""
+}
+
+pub struct SwitcherState {
+    pub cycle: u64 = 0
+    pub open: bool = false
+    pub visible: bool = false
+    pub output: Option<u64> = .None
+    pub output_name: Option<str> = .None
+    pub selected: Option<u64> = .None
+    pub selected_id: Option<u64> = .None
+    /// Left out where only the selection moved.
+    pub windows: Option<Vec<SwitcherWindow>> = .None
+    pub committed: Option<u64> = .None
+}
+
+pub struct SwitcherWindow {
+    pub id: u64 = 0
+    pub app_id: str = ""
+    pub title: str = ""
+    pub output: u64 = 0
+    pub workspace: u64 = 0
+    pub column: Option<u64> = .None
+    pub columns: u64 = 0
+    pub floating: bool = false
+    pub fullscreen: bool = false
+    pub ring: str = ""
+}

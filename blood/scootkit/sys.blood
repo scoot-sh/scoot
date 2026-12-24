@@ -16,6 +16,7 @@ pub extern service Sys {
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
     fn memcpy(to: u64, data: [u8]) -> u64 = "memcpy"
+    fn recv(fd: i32, mut into: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
     fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
@@ -58,6 +59,9 @@ pub struct Message {
     priv header: Vec<u8>
     priv iov: Vec<u8>
     priv control: Vec<u8>
+    /// Whether descriptors that come are wanted, and those not asked for yet.
+    priv keeps: bool = false
+    priv kept: Vec<i32> = []
 }
 
 pub fn Message.new() -> Message {
@@ -107,8 +111,15 @@ pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64
     Sys.sendmsg(socket, m.header, MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
 }
 
-/// Reads into `data`. Descriptors that came along are closed: this client
-/// binds no interface whose events carry one it wants.
+/// Keeps descriptors that come from now on, for `Message.descriptor`.
+pub fn Message.keep(mut m: Message) { m.keeps = true }
+
+/// The descriptor that came first of those kept, now the caller's; -1 when
+/// there is none.
+pub fn Message.descriptor(mut m: Message) -> i32 { if m.kept.is_empty() { -1 } else { m.kept.try_remove(0) ?? -1 } }
+
+/// Reads into `data`. Descriptors that came along are closed, unless
+/// `Message.keep` said that this client binds something that sends them.
 pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8]) -> u64 needs { Sys, std.os.Libc } fails { std.os.Errno } {
     m.aim(data, CONTROL)
     let got = Sys.recvmsg(socket, mut m.header, MSG_DONTWAIT | MSG_CMSG_CLOEXEC)?
@@ -117,7 +128,8 @@ pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8]) -> u64 needs
         let len = std.bytes.load_u64_le(m.control, 0)
         let at: u64 = 16
         while at + 4 <= len && at + 4 <= CONTROL {
-            std.os.close_quiet(std.os.from_raw(std.bytes.load_u32_le(m.control, at).to_i32()))
+            let fd = std.bytes.load_u32_le(m.control, at).to_i32()
+            if m.keeps { m.kept.push(fd) } else { std.os.close_quiet(std.os.from_raw(fd)) }
             at += 4
         }
     }
@@ -170,6 +182,9 @@ pub fn Shared.put(s: Shared, at: u64, data: [u8]) needs { Sys } {
 
 /// Gives the memory back. Nothing may be put in any copy of `s` after this.
 pub fn Shared.unmap(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.munmap(s.at, std.ffi.CSize.from_u64(s.size)) } }
+
+/// Zeros that the compiler may not leave out.
+pub fn wipe(mut d: [u8]) { std.mem.volatile_zero(mut d) }
 
 /// Whether there is something at `path`.
 pub fn exists(path: str) -> bool needs { Sys } {

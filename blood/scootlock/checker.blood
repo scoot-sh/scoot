@@ -1,0 +1,100 @@
+/// The locker's end of the password checker: another process, so that nothing
+/// PAM's modules do can bring the lock down or read its memory.
+///
+/// They talk over a socket that keeps packets whole. The locker sends `P` and
+/// the password. The checker first says `R`, that it is ready, and then
+/// for each password any number of `I` and a note to show, and last one of
+/// `Y`, right; `N` and words, wrong; `X` and words, refused for another
+/// reason. Whatever else it says counts as broken.
+namespace scootlock.checker
+
+/// Only this namespace can make one, out of the checker's own answer, and
+/// nothing else opens the lock.
+pub struct Yes { priv said: bool }
+
+/// The longest packet from a checker.
+pub const MAX_PACKET: u64 = 1024
+
+pub enum Said {
+    Ready
+    Note(str)
+    Yes(Yes)
+    /// `wrong`: the password was. The words may be "".
+    No { wrong: bool, why: str }
+    /// It died, or makes no sense: it is gone from here on.
+    Broken(str)
+}
+
+pub struct Checker {
+    priv argv: Vec<str>
+    priv child: scootkit.proc.Child = scootkit.proc.Child {}
+    /// Readable when it says something; -1 while there is none.
+    pub socket: i32 = -1
+    priv asked: bool = false
+    priv buffer: Vec<u8>
+}
+
+pub fn Checker.new(argv: [str]) -> Checker { Checker { argv: argv.to_vec(), buffer: Vec.zeroed_u8(MAX_PACKET) } }
+
+/// Starts it. Why it could not be, or "".
+pub fn Checker.start(mut c: Checker) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    c.stop()
+    let ends: [u8; 8] = [0; 8]
+    try {
+        // SOCK_SEQPACKET, closed in whatever else is started.
+        let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80000, 0, mut ends)?
+        let theirs = std.bytes.load_u32_le(ends, 0).to_i32()
+        c.socket = std.bytes.load_u32_le(ends, 4).to_i32()
+        defer std.os.close_quiet(std.os.from_raw(theirs))
+        c.child = scootkit.proc.serve(c.argv, theirs)?
+        ""
+    } catch {
+        std.os.Errno { code } => {
+            c.stop()
+            std.os.Errno.message(std.os.Errno { code })
+        }
+    }
+}
+
+/// Ends it, and waits until it has.
+pub fn Checker.stop(mut c: Checker) needs { std.os.Libc, scootkit.sys.Sys } {
+    if c.socket >= 0 { std.os.close_quiet(std.os.from_raw(c.socket)) }
+    c.socket = -1
+    c.asked = false
+    c.child.kill()
+}
+
+/// Asks about `line`, and forgets it here. False if it cannot be asked.
+pub fn Checker.ask(mut c: Checker, mut line: scootui.line.Line) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let sent = c.socket >= 0 && !c.asked && line.send('P', c.socket)
+    line.clear()
+    if sent { c.asked = true }
+    sent
+}
+
+/// What it says; None when it says nothing yet. Call when `socket` is readable.
+pub fn Checker.hear(mut c: Checker) -> Option<Said> needs { std.os.Libc, scootkit.sys.Sys } {
+    if c.socket < 0 { return .None }
+    let got: i64 = try { scootkit.sys.Sys.recv(c.socket, mut c.buffer, scootkit.sys.MSG_DONTWAIT)? } catch {
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return .None } else { 0 }
+    }
+    let heard = if got <= 0 { Said.Broken("it ended") } else { understand(c.buffer.view_range(0, got.to_u64()), c.asked) }
+    if heard is .Yes(_) | .No { .. } { c.asked = false }
+    if heard is .Broken(_) { c.stop() }
+    .Some(heard)
+}
+
+/// `asked`: it owes an answer.
+priv fn understand(packet: [u8], asked: bool) -> Said {
+    let rest = packet[1..]
+    match packet[0] {
+        'R' if rest.len() == 0 && !asked => .Ready
+        // Ready in the middle of a question: it was asked before it said so.
+        'R' if rest.len() == 0 => .Note("")
+        'I' if asked => .Note(std.text.from_utf8_lossy(rest))
+        'Y' if asked && rest.len() == 0 => .Yes(Yes { said: true })
+        'N' if asked => .No { wrong: true, why: std.text.from_utf8_lossy(rest) }
+        'X' if asked => .No { wrong: false, why: std.text.from_utf8_lossy(rest) }
+        _ => .Broken("it makes no sense")
+    }
+}

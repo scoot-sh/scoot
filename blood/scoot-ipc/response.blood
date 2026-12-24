@@ -1,0 +1,134 @@
+/// What scoot sends back: one answer per request, then events to those who
+/// subscribed.
+namespace ipc
+
+/// Moves when a change would break a client that is already out there.
+pub const PROTOCOL_VERSION: u32 = 18
+
+@derive(Copy, Eq)
+pub struct Rect { pub x: i32 = 0, pub y: i32 = 0, pub width: i32 = 0, pub height: i32 = 0 }
+
+/// The defaults are what a server too old to know a field means by leaving
+/// it out.
+pub struct OutputSnapshot {
+    pub id: u64 = 0
+    pub name: str = ""
+    pub rect: Rect = Rect {}
+    /// Screenshots are in physical pixels, `rect` in logical ones.
+    pub scale: f64 = 1.0
+    /// Where windows go: `rect` less the bars. All zero: ask `rect`.
+    pub usable: Rect = Rect {}
+    pub powered: bool = true
+    /// False while a session has lost the display: a screenshot is stale then.
+    pub live: bool = true
+    pub gap: Option<u32> = .None
+}
+
+pub struct WindowSnapshot {
+    pub id: u64 = 0
+    pub app_id: str = ""
+    pub title: str = ""
+    pub icon: Option<str> = .None
+    pub pid: Option<u32> = .None
+    pub output: u64 = 0
+    /// Counted from 0.
+    pub workspace: u64 = 0
+    /// Whether its workspace came from an output that was unplugged, and which.
+    pub adopted: bool = false
+    pub origin: Option<str> = .None
+    pub rect: Rect = Rect {}
+    pub visible: bool = false
+    pub focused: bool = false
+    /// A menu of this window has the keyboard, whichever window has the focus.
+    pub popup_grab: bool = false
+    pub fullscreen: bool = false
+    pub maximized: bool = false
+    pub floating: bool = false
+    /// Its rank in the focus history, 0 the latest.
+    pub recent: Option<u64> = .None
+}
+
+pub struct Screenshot {
+    pub width: u32 = 0
+    pub height: u32 = 0
+    /// base64 on the wire.
+    pub png: Vec<u8> = []
+}
+
+pub struct LookEntry {
+    pub name: str = ""
+    pub title: str = ""
+    pub polarity: str = ""
+    pub origin: str = ""
+    pub source: str = ""
+}
+
+/// One key combination and what it does, spelled as the config would.
+pub struct BindRow {
+    pub combo: str = ""
+    pub action: str = ""
+    pub source: str = ""
+    pub repeat: bool = false
+    pub allow_when_locked: bool = false
+}
+
+/// A bind in the config that was left out, and why.
+pub struct SkippedBind { pub bind: str = "", pub value: str = "", pub reason: str = "" }
+
+pub struct ShortcutInfo {
+    pub app_id: str = ""
+    pub shortcut_id: str = ""
+    pub description: Option<str> = .None
+    pub preferred_trigger: Option<str> = .None
+    pub bound: Option<str> = .None
+    pub conflicted: bool = false
+}
+
+pub struct LookFade { pub duration_ms: u32 = 0, pub easing: str = "" }
+
+/// What a reload did. `look_only` is the scope a look-only one names.
+pub struct Reloaded {
+    pub applied: Vec<str> = []
+    pub refused: Vec<str> = []
+    pub shadowed: Vec<str> = []
+    pub invalid: Vec<str> = []
+    pub look_only: bool = false
+    pub fade: Option<LookFade> = .None
+}
+
+/// A shortcut an application registered was pressed or let go.
+pub struct ShortcutEvent { pub app_id: str = "", pub shortcut_id: str = "", pub timestamp_ms: u32 = 0 }
+
+pub enum Response {
+    Ok { locked: bool }
+    Version { version: str, protocol: u32 }
+    Outputs(Vec<OutputSnapshot>)
+    Windows(Vec<WindowSnapshot>)
+    Screenshot(Screenshot)
+    Idle { waited_ms: u64 }
+    Warning { message: str }
+    Reloaded(Reloaded)
+    Subscribed(Vec<EventKind>)
+    OutputRemoved(OutputGone)
+    OutputRestored { was: OutputGone, moved: u64 }
+    OutputChanged(OutputShape)
+    OutputAdded(OutputShape)
+    Keyboard(KeyboardLayout)
+    KeyboardChanged(KeyboardLayout)
+    Workspaces(WorkspaceSnapshot)
+    Columns(ColumnsSnapshot)
+    Switcher(SwitcherState)
+    Accessibility { reduce_transparency: bool }
+    Locked { locked: bool }
+    LockChanged { locked: bool }
+    LookChanged { name: Option<str>, source_hash: str }
+    Binds { bindings: Vec<BindRow>, skipped: Vec<SkippedBind> }
+    LookApplied { name: str, applied: Vec<str>, refused: Vec<str>, shadowed: Vec<str> }
+    Looks { looks: Vec<LookEntry>, active: Option<str>, state_dir: str }
+    Shortcuts(Vec<ShortcutInfo>)
+    ShortcutActivated(ShortcutEvent)
+    ShortcutDeactivated(ShortcutEvent)
+    ShortcutsChanged
+    Toast(Toast)
+    Error { message: str }
+}

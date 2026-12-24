@@ -1,0 +1,100 @@
+/// The field's small shapes, each drawn from the distance to its lines.
+namespace scootui.draw.icon
+
+@derive(Copy, Eq)
+pub enum Icon { Caps, Lock, Alert }
+
+/// The distance from 0, 0, rounded once.
+pub fn far(x: f32, y: f32) -> f32 {
+    let (x, y) = (x.to_f64(), y.to_f64())
+    (x * x + y * y).sqrt().to_f32()
+}
+
+priv fn segment(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let len = dx * dx + dy * dy
+    let t: f32 = if len > 0.0 { std.f32.clamp(((x - a.0) * dx + (y - a.1) * dy) / len, 0.0, 1.0) } else { 0.0 }
+    far(x - a.0 - t * dx, y - a.1 - t * dy)
+}
+
+/// The keyboard's shift arrow, its corners in order.
+priv const ARROW: [(f32, f32); 7] = [(12.0, 4.2), (19.6, 12.3), (15.4, 12.3), (15.4, 15.6), (8.6, 15.6), (8.6, 12.3), (4.4, 12.3)]
+
+/// How far `x`, `y` is from the icon's lines, on a grid of 24 by 24.
+priv fn Icon.distance(i: Icon, x: f32, y: f32) -> f32 {
+    match i {
+        .Caps => {
+            let d = segment(x, y, (8.6, 19.4), (15.4, 19.4))
+            for k: u64 in 0..7 { d = std.f32.min(d, segment(x, y, ARROW[(k + 6) % 7], ARROW[k])) }
+            d
+        }
+        .Lock => {
+            let d = std.f32.min(segment(x, y, (7.6, 10.6), (7.6, 8.0)), segment(x, y, (16.4, 10.6), (16.4, 8.0)))
+            if y <= 8.0 { d = std.f32.min(d, std.f32.abs(far(x - 12.0, y - 8.0) - 4.4)) }
+            let (qx, qy) = (std.f32.abs(x - 12.0) - 6.6 + 1.0, std.f32.abs(y - 15.2) - 4.6 + 1.0)
+            let body = far(std.f32.max(qx, 0.0), std.f32.max(qy, 0.0)) + std.f32.min(std.f32.max(qx, qy), 0.0) - 1.0
+            std.f32.min(d, std.f32.abs(body))
+        }
+        .Alert => {
+            let ring = std.f32.abs(far(x - 12.0, y - 12.0) - 8.4)
+            std.f32.min(std.f32.min(ring, segment(x, y, (12.0, 7.8), (12.0, 12.9))), segment(x, y, (12.0, 16.1), (12.0, 16.3)))
+        }
+    }
+}
+
+/// How much of a pixel `d` from a line's middle the line covers.
+priv fn covered(d: f32, half: f32) -> u32 { scootui.draw.layer.level(half - d + 0.5) }
+
+/// Draws `icon`, `side` pixels wide at `scale`.
+pub fn Icon.draw(icon: Icon, mut on: scootui.draw.layer.Layer, x: i64, y: i64, side: i64, scale: f32, ink: scootui.draw.layer.Ink) {
+    let units = 24.0 / side.to_f32()
+    let stroke: f32 = if icon == .Alert { 1.7 } else { 1.6 }
+    let half = stroke * scale / 2.0
+    for row in 0..side {
+        for col in 0..side {
+            let d = icon.distance((col.to_f32() + 0.5) * units, (row.to_f32() + 0.5) * units) / units
+            on.blend(x + col, y + row, ink.color, scootui.draw.layer.of(covered(d, half), ink.alpha))
+        }
+    }
+}
+
+priv const RADIAN: f32 = std.f32.PI / 180.0
+
+/// Three quarters of a ring with round ends, turned by `turn` degrees.
+pub fn arc(mut on: scootui.draw.layer.Layer, x: i64, y: i64, side: i64, stroke: i64, turn: f32, color: scootkit.tile.Color) {
+    let c = side.to_f32() / 2.0
+    let r = (side - stroke).to_f32() / 2.0
+    let half = stroke.to_f32() / 2.0
+    let sweep: f32 = 270.0 * RADIAN
+    let from = std.f32.rem_euclid(turn, 360.0) * RADIAN
+    let to = from + sweep
+    let (ax, ay) = (c + r * std.f32.sin(from), c - r * std.f32.cos(from))
+    let (bx, by) = (c + r * std.f32.sin(to), c - r * std.f32.cos(to))
+    for row in 0..side {
+        for col in 0..side {
+            let (px, py) = (col.to_f32() + 0.5, row.to_f32() + 0.5)
+            let angle = std.f32.rem_euclid(std.f32.atan2(px - c, c - py) - from, std.f32.TAU)
+            let d = if angle <= sweep { std.f32.abs(far(px - c, py - c) - r) } else { std.f32.min(far(px - ax, py - ay), far(px - bx, py - by)) }
+            on.blend(x + col, y + row, color, covered(d, half))
+        }
+    }
+}
+
+/// Where a disc goes pale at the left: gone at `from`, whole `over` further.
+@derive(Copy)
+pub struct Fade {
+    pub from: i64
+    pub over: i64
+}
+
+/// A disc of radius `r` about `cx`, `cy`.
+pub fn disc(mut on: scootui.draw.layer.Layer, cx: f32, cy: f32, r: f32, ink: scootui.draw.layer.Ink, fade: Option<Fade>) {
+    if !(r > 0.0) { return }
+    for y in (cy - r).floor().to_i64()..(cy + r).ceil().to_i64() {
+        for x in (cx - r).floor().to_i64()..(cx + r).ceil().to_i64() {
+            let alpha = scootui.draw.layer.of(covered(far(x.to_f32() + 0.5 - cx, y.to_f32() + 0.5 - cy), r), ink.alpha)
+            if fade is .Some(f) { alpha = scootui.draw.layer.of(alpha, (std.num.clamp(x - f.from, 0, f.over) * 255 / f.over).to_u32()) }
+            on.blend(x, y, ink.color, alpha)
+        }
+    }
+}

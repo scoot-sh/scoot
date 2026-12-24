@@ -1,0 +1,263 @@
+/// Takes a parsed message apart as the Rust side's serde does, so both accept
+/// the same messages and refuse the others in the same words: members in any
+/// order, unknown ones skipped, none twice, and an array of the members' values
+/// in place of the object.
+namespace ipc
+
+/// Why a text or a message is refused.
+pub struct Wrong {
+    pub why: str
+    pub place: Place = .Nowhere
+}
+
+/// Where in the line it went wrong. serde knows only while it looks for the
+/// tag: after that it reads from what it has kept.
+@derive(Copy, Eq)
+pub enum Place { Nowhere, End, Tag, SecondTag }
+
+/// A walk through the members of one object or array. `kinds` has a mark for
+/// each of `names`: `!` must be there, `?` is nothing when left out, `~` has a
+/// default (an array may end before it, too).
+pub struct Walk {
+    node: std.json.DocNode
+    what: str
+    names: [str]
+    kinds: str
+    fields: std.json.DocFields
+    elems: std.json.DocElems
+    object: bool
+    /// Elements of an array taken so far, and one bit for each member seen.
+    taken: u64 = 0
+    seen: u64 = 0
+}
+
+@derive(Copy)
+pub struct Hit { pub at: u64, pub value: std.json.DocNode }
+
+/// `skip` elements of an array were tags, and are read already.
+pub fn Walk.over(node: std.json.DocNode, skip: u64, what: str, names: [str], kinds: str) -> Walk from { node, names } fails { Wrong } {
+    if !node.is_object() && !node.is_array() { fail Wrong { why: "invalid type: ${found(node)}, expected ${what}" } }
+    let elems = node.elems()
+    if node.is_array() { for _ in 0..skip { let _ = elems.next(node) } }
+    Walk { node, what: what.clone(), names, kinds: kinds.clone(), fields: node.fields(), elems, object: node.is_object() }
+}
+
+/// The next member that the shape names.
+pub fn Walk.next(mut w: Walk) -> Option<Hit> from { w } fails { Wrong } {
+    if !w.object {
+        if w.taken == w.names.len() { return .None }
+        let .Some(value) = w.elems.next(w.node) else { return .None }
+        w.taken += 1
+        return .Some(Hit { at: w.taken - 1, value })
+    }
+    while w.fields.next(w.node) is .Some(f) {
+        for i in 0..w.names.len() {
+            if !f.key_eq(w.names[i]) { continue }
+            if w.seen & bit(i) != 0 { fail Wrong { why: "duplicate field `${w.names[i]}`" } }
+            w.seen |= bit(i)
+            return .Some(Hit { at: i, value: f.value })
+        }
+    }
+    .None
+}
+
+/// After the last member: is anything missing, or too much?
+pub fn Walk.finish(mut w: Walk) fails { Wrong } {
+    let n = w.names.len()
+    if w.object {
+        for i in 0..n {
+            if w.kinds.byte(i) == '!' && w.seen & bit(i) == 0 { fail Wrong { why: "missing field `${w.names[i]}`" } }
+        }
+        return
+    }
+    for i in w.taken..n {
+        if w.kinds.byte(i) != '~' { fail Wrong { why: "invalid length ${i}, expected ${w.what} with ${n} ${plural(n)}" } }
+    }
+    let extra: u64 = 0
+    while w.elems.next(w.node) is .Some(_) { extra += 1 }
+    if extra > 0 { fail Wrong { why: "invalid length ${n + extra}, expected ${n} ${plural(n)} in sequence" } }
+}
+
+priv fn bit(i: u64) -> u64 { 1u64 << i.to_u32() }
+
+priv fn plural(n: u64) -> str { if n == 1 { "element" } else { "elements" } }
+
+/// A JSON number as serde keeps it: a whole one when it is written as one and fits.
+@derive(Copy)
+pub enum Number { Whole(u64), Below(i64), Float(f64) }
+
+pub fn number(node: std.json.DocNode) -> Number {
+    let raw = node.raw_bytes()
+    let minus = raw.len() > 0 && raw[0] == '-'
+    let n: u64 = 0
+    let whole = true
+    let from: u64 = if minus { 1 } else { 0 }
+    for i in from..raw.len() {
+        let c = raw[i]
+        if c < '0' || c > '9' {
+            whole = false
+            break
+        }
+        let d = (c - '0').to_u64()
+        if n > (std.u64.MAX - d) / 10 {
+            whole = false
+            break
+        }
+        n = n * 10 + d
+    }
+    if whole && !minus { return .Whole(n) }
+    // "-0" is a float: no whole number has its sign.
+    if whole && n > 0 && n <= 0x8000_0000_0000_0000 { return .Below(if n == 0x8000_0000_0000_0000 { std.i64.MIN } else { 0 - n.to_i64() }) }
+    // The reader has no number for one without an end; `float` refuses this.
+    .Float(node.as_f64() ?? f64.INFINITY)
+}
+
+pub fn whole(node: std.json.DocNode) -> u64 fails { Wrong } { under(node, std.u64.MAX, "u64")? }
+
+pub fn index(node: std.json.DocNode) -> u64 fails { Wrong } { under(node, std.u64.MAX, "usize")? }
+
+pub fn small(node: std.json.DocNode) -> u32 fails { Wrong } { under(node, 0xffff_ffff, "u32")?.to_u32() }
+
+priv fn under(node: std.json.DocNode, most: u64, type: str) -> u64 fails { Wrong } {
+    if node.is_number() {
+        match number(node) {
+            .Whole(n) => {
+                if n <= most { return n }
+                fail Wrong { why: "invalid value: ${found(node)}, expected ${type}" }
+            }
+            .Below(_) => fail Wrong { why: "invalid value: ${found(node)}, expected ${type}" }
+            .Float(_) => {}
+        }
+    }
+    fail Wrong { why: "invalid type: ${found(node)}, expected ${type}" }
+}
+
+pub fn int(node: std.json.DocNode) -> i32 fails { Wrong } {
+    if node.is_number() {
+        match number(node) {
+            .Whole(n) => if n <= 0x7fff_ffff { return n.to_i32() }
+            .Below(n) => if n >= -0x8000_0000 { return n.to_i32() }
+            .Float(_) => fail Wrong { why: "invalid type: ${found(node)}, expected i32" }
+        }
+        fail Wrong { why: "invalid value: ${found(node)}, expected i32" }
+    }
+    fail Wrong { why: "invalid type: ${found(node)}, expected i32" }
+}
+
+pub fn float(node: std.json.DocNode) -> f64 fails { Wrong } {
+    if !node.is_number() { fail Wrong { why: "invalid type: ${found(node)}, expected f64" } }
+    match number(node) {
+        .Whole(n) => n.to_f64()
+        .Below(n) => n.to_f64()
+        .Float(x) => if x.is_finite() { x } else { fail Wrong { why: "number out of range" } }
+    }
+}
+
+pub fn truth(node: std.json.DocNode) -> bool fails { Wrong } {
+    let .Some(on) = node.as_bool() else { fail Wrong { why: "invalid type: ${found(node)}, expected a boolean" } }
+    on
+}
+
+pub fn text(node: std.json.DocNode) -> str fails { Wrong } {
+    let .Some(s) = node.as_str() else { fail Wrong { why: "invalid type: ${found(node)}, expected a string" } }
+    s
+}
+
+pub fn maybe_whole(node: std.json.DocNode) -> Option<u64> fails { Wrong } { if node.is_null() { .None } else { .Some(whole(node)?) } }
+
+pub fn maybe_index(node: std.json.DocNode) -> Option<u64> fails { Wrong } { if node.is_null() { .None } else { .Some(index(node)?) } }
+
+pub fn maybe_small(node: std.json.DocNode) -> Option<u32> fails { Wrong } { if node.is_null() { .None } else { .Some(small(node)?) } }
+
+pub fn maybe_text(node: std.json.DocNode) -> Option<str> fails { Wrong } { if node.is_null() { .None } else { .Some(text(node)?) } }
+
+/// The elements of a list.
+pub fn list(node: std.json.DocNode) -> std.json.DocElems fails { Wrong } {
+    if !node.is_array() { fail Wrong { why: "invalid type: ${found(node)}, expected a sequence" } }
+    node.elems()
+}
+
+pub fn texts(node: std.json.DocNode) -> Vec<str> fails { Wrong } {
+    let it = list(node)?
+    let out: Vec<str> = []
+    while it.next(node) is .Some(e) { out.push(text(e)?) }
+    out
+}
+
+/// Which of `names` a node is: the name itself, or an object with it as its
+/// only member and nothing in that.
+pub fn one_of(node: std.json.DocNode, names: [str]) -> u64 fails { Wrong } {
+    if node.is_str() { return named(node.as_str_bytes() ?? b"", names)? }
+    if !node.is_object() { fail Wrong { why: "invalid type: ${found(node)}, expected string or map" } }
+    let it = node.fields()
+    let only = it.next(node)
+    let .Some(f) = only else { fail Wrong { why: "invalid value: map, expected map with a single key" } }
+    if it.next(node) is .Some(_) { fail Wrong { why: "invalid value: map, expected map with a single key" } }
+    let at = named(f.key_str(), names)?
+    if !(f.value.is_null() || f.value.is_object() && f.value.len() == 0) { fail Wrong { why: "invalid type: ${found(f.value)}, expected unit" } }
+    at
+}
+
+pub fn named(name: [u8], names: [str]) -> u64 fails { Wrong } {
+    for i in 0..names.len() { if name.eq(names[i]) { return i } }
+    let why = "unknown variant `${std.text.from_utf8_lossy(name)}`, expected "
+    if names.len() == 2 {
+        why.push("`${names[0]}` or `${names[1]}`")
+    } else {
+        if names.len() > 1 { why.push("one of ") }
+        for i in 0..names.len() {
+            if i > 0 { why.push(", ") }
+            why.push("`${names[i]}`")
+        }
+    }
+    fail Wrong { why }
+}
+
+/// A node in a refusal.
+pub fn found(node: std.json.DocNode) -> str {
+    if node.is_null() { return "null" }
+    if node.as_bool() is .Some(on) { return if on { "boolean `true`" } else { "boolean `false`" } }
+    if node.is_array() { return "sequence" }
+    if node.is_object() { return "map" }
+    if node.as_str() is .Some(s) { return "string ${quoted(s)}" }
+    match number(node) {
+        .Whole(n) => "integer `${n}`"
+        .Below(n) => "integer `${n}`"
+        .Float(x) => {
+            if !x.is_finite() { return "a number out of range" }
+            let out = std.bytes.Bytes.new()
+            push_float(mut out, x)
+            "floating point `${out.to_str() ?? ""}`"
+        }
+    }
+}
+
+/// Text as Rust's `{:?}` shows it. Characters past ASCII stay as they are:
+/// Rust escapes the unprintable ones.
+pub fn quoted(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('"')
+    for c in std.bytes.of_str(s) {
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else if c == '\n' {
+            out.push_str("\\n")
+        } else if c == '\r' {
+            out.push_str("\\r")
+        } else if c == '\t' {
+            out.push_str("\\t")
+        } else if c == 0 {
+            out.push_str("\\0")
+        } else if c < 32 || c == 127 {
+            out.push_str("\\u{")
+            if c >= 16 { out.push_byte('0' + c / 16) }
+            out.push_byte(if c % 16 < 10 { '0' + c % 16 } else { 'a' + c % 16 - 10 })
+            out.push_byte('}')
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+    out.to_str() ?? ""
+}

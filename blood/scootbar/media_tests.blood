@@ -1,0 +1,495 @@
+namespace scootbar.media
+
+priv const NAME: str = "org.mpris.MediaPlayer2."
+
+/// What a player says of itself: a dictionary of properties.
+priv struct Says {
+    status: str = ""
+    title: Option<str> = .None
+    artists: Vec<str> = []
+    next: Option<bool> = .None
+    previous: Option<bool> = .None
+    control: Option<bool> = .None
+}
+
+priv fn Says.write(s: Says, mut w: dbus.Writer) {
+    let all = w.array(8)
+    if s.status != "" {
+        w.entry("PlaybackStatus", "s")
+        w.text(s.status)
+        w.leave()
+    }
+    if s.title is .Some(title) {
+        w.entry("Metadata", "a{sv}")
+        let track = w.array(8)
+        w.entry("xesam:title", "s")
+        w.text(title)
+        w.leave()
+        w.entry("xesam:artist", "as")
+        let artists = w.array(4)
+        for a in s.artists { w.text(a) }
+        w.close(artists)
+        w.leave()
+        w.close(track)
+        w.leave()
+    }
+    for (name, value) in [("CanGoNext", s.next), ("CanGoPrevious", s.previous), ("CanControl", s.control)] {
+        if value is .Some(x) {
+            w.entry(name, "b")
+            w.bool(x)
+            w.leave()
+        }
+    }
+    w.close(all)
+}
+
+priv fn Says.all(s: Says) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    s.write(mut w)
+    w.out.clone()
+}
+
+/// `PropertiesChanged`: what is new, and the names of what else is.
+priv fn Says.change(s: Says, gone: [str]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(dbus.mpris.PLAYER)
+    s.write(mut w)
+    let a = w.array(4)
+    for g in gone { w.text(g) }
+    w.close(a)
+    w.out.clone()
+}
+
+priv struct Desk {
+    b: scootbar.fake.Bus
+    m: Media
+}
+
+priv fn desk() -> Desk {
+    let d = Desk { b: scootbar.fake.Bus.new(), m: Media.new() }
+    d.m.start(mut d.b.c)
+    d.b.collect()
+    d
+}
+
+/// Takes in all that is on its way, as the bar's loop does.
+priv fn Desk.turn(mut d: Desk) {
+    while d.b.arrive() {}
+    while d.b.c.next() is .Some(e) { d.m.heard(mut d.b.c, e) }
+    d.m.wake(mut d.b.c)
+    d.b.collect()
+}
+
+priv fn Desk.later(mut d: Desk, ms: u64) {
+    d.b.c.now += ms
+    d.turn()
+}
+
+/// `name` appears as `owner`, is asked, and says `s`.
+priv fn Desk.player(mut d: Desk, name: str, owner: str, s: Says) {
+    d.b.owner("${NAME}${name}", "", owner)
+    d.later(60)
+    let q = d.b.taken("GetAll")
+    scootbar.fake.must(q.to == owner && q.path == dbus.mpris.PATH)
+    d.b.reply(owner, q, "a{sv}", s.all())
+    d.turn()
+}
+
+priv fn Desk.changes(mut d: Desk, owner: str, s: Says, gone: [str]) {
+    d.b.signal(owner, dbus.mpris.PATH, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", s.change(gone))
+    d.turn()
+}
+
+priv fn Desk.line(d: Desk) -> str {
+    let v = scootbar.view.View {}
+    d.m.show(Settings {}, mut v)
+    scootbar.fake.text(v.text)
+}
+
+priv fn playing(title: str) -> Says { Says { status: "Playing", title: .Some(title.clone()), artists: ["A"] } }
+
+test "it asks for the changes first, then for the names" {
+    let d = desk()
+    let members: Vec<str> = []
+    for c in d.b.calls { members.push(c.member.clone()) }
+    assert members == ["AddMatch", "AddMatch", "ListNames"]
+    let q = d.b.taken("ListNames")
+    d.b.reply(dbus.BUS, q, "as", scootbar.fake.list([":1.1", "${NAME}vlc", "org.x.Y", "org.mpris.MediaPlayer2", "org.mpris.MediaPlayer2."]))
+    d.turn()
+    assert d.b.count("GetNameOwner") == 1
+    let o = d.b.taken("GetNameOwner")
+    d.b.reply(dbus.BUS, o, "s", scootbar.fake.one(":1.9"))
+    d.turn()
+    let g = d.b.taken("GetAll")
+    assert g.to == ":1.9" && d.line() == ""
+    d.b.reply(":1.9", g, "a{sv}", playing("T").all())
+    d.turn()
+    assert d.line() == "A - T"
+}
+
+test "eight names are looked up at a time, and none is forgotten" {
+    let d = desk()
+    let names: Vec<str> = []
+    for i in 0..30u64 { names.push("${NAME}p${i}") }
+    let q = d.b.taken("ListNames")
+    d.b.reply(dbus.BUS, q, "as", scootbar.fake.list(names))
+    d.turn()
+    let asked: u64 = 0
+    while d.b.take("GetNameOwner") is .Some(o) {
+        asked += 1
+        assert d.b.count("GetNameOwner") < 8
+        // Some fail, and make room all the same.
+        if asked % 3 == 0 { d.b.refuse(dbus.BUS, o, "org.freedesktop.DBus.Error.NameHasNoOwner") } else { d.b.reply(dbus.BUS, o, "s", scootbar.fake.one(":1.${100 + asked}")) }
+        d.turn()
+    }
+    assert asked == 30 && d.m.players.len() == MAX_PLAYERS && d.m.lookups.len() == 0
+}
+
+test "what plays is shown before what played, and that before the rest" {
+    let d = desk()
+    d.player("b", ":1.2", Says { status: "Paused", title: .Some("b"), artists: [] })
+    d.player("a", ":1.1", Says { status: "Paused", title: .Some("a"), artists: [] })
+    d.player("c", ":1.3", Says { status: "Stopped", title: .Some("c"), artists: [] })
+    assert d.line() == "a"
+    d.changes(":1.2", Says { status: "Playing" }, [])
+    assert d.line() == "b"
+    d.changes(":1.2", Says { status: "Paused" }, [])
+    assert d.line() == "b"
+    d.changes(":1.1", Says { status: "Playing" }, [])
+    assert d.line() == "a"
+    d.changes(":1.3", Says { status: "Playing" }, [])
+    // The one that started last.
+    assert d.line() == "c"
+    d.m.prefer = "b"
+    assert d.line() == "b"
+    d.changes(":1.2", Says { status: "Stopped" }, [])
+    assert d.line() == "c"
+}
+
+test "a copy of a player has its name, and only a copy" {
+    for (name, want) in [("vlc", "vlc"), ("mpv.instance123", "mpv"), ("mpv.instance", "mpv"), ("mpv.instance_1", "mpv"), ("mpv.instance-1", "mpv"), ("x.instanceof", "x.instanceof"), ("a.b", "a.b"), ("firefox.instance1.x", "firefox.instance1.x"), ("instance1", "instance1")] {
+        assert short(std.bytes.of_str("${NAME}${name}")).eq(std.bytes.of_str(want))
+    }
+    assert short(b"other").eq(b"other")
+}
+
+test "text is cleaned, joined and cut" {
+    let d = desk()
+    d.player("vlc", ":1.1", Says { status: "Playing", title: .Some("x\ty\n"), artists: ["A", "\x01", "B"] })
+    assert d.line() == "A, B - xy"
+    let many: Vec<str> = []
+    for _ in 0..9u64 { many.push("nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn") }
+    d.changes(":1.1", Says { title: .Some(""), artists: many }, [])
+    assert d.m.players[0].artist.len() == MAX_FIELD && d.m.players[0].title.len() == 0 && d.line().len() == MAX_FIELD
+    d.changes(":1.1", Says { title: .Some(""), artists: [] }, [])
+    assert d.line() == "vlc"
+}
+
+test "it is asked again when it does not say what changed, not too often" {
+    let d = desk()
+    d.player("vlc", ":1.1", playing("one"))
+    assert d.b.count("GetAll") == 0
+    d.changes(":1.1", Says {}, ["Metadata"])
+    // Just asked: the gap first.
+    assert d.b.count("GetAll") == 0 && d.m.due() is .Some(at) && at <= d.b.c.now + 50
+    d.changes(":1.1", Says {}, ["Metadata"])
+    d.later(50)
+    assert d.b.count("GetAll") == 1 && d.m.players[0].asking.is_out()
+    d.changes(":1.1", Says {}, ["Metadata"])
+    d.later(60)
+    assert d.b.count("GetAll") == 1
+    let q = d.b.taken("GetAll")
+    d.b.reply(":1.1", q, "a{sv}", playing("two").all())
+    d.turn()
+    // It spoke since: once more.
+    assert d.line() == "A - two" && d.b.count("GetAll") == 1
+    let r = d.b.taken("GetAll")
+    d.b.reply(":1.1", r, "a{sv}", playing("three").all())
+    d.later(60)
+    assert d.line() == "A - three" && d.b.count("GetAll") == 0 && d.m.due() is .None
+}
+
+test "one that would not answer is asked at its next word" {
+    let d = desk()
+    d.b.owner("${NAME}vlc", "", ":1.1")
+    d.turn()
+    let q = d.b.taken("GetAll")
+    d.b.refuse(":1.1", q, "a.b.C")
+    d.later(500)
+    assert d.b.count("GetAll") == 0
+    d.changes(":1.1", Says { status: "Playing" }, [])
+    assert d.line() == "vlc" && d.b.count("GetAll") == 1
+}
+
+test "only the owner of a name speaks for it, and only the bus of owners" {
+    let d = desk()
+    d.player("vlc", ":1.1", playing("one"))
+    d.changes(":1.5", playing("lie"), [])
+    d.b.signal(":1.5", dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", scootbar.fake.three("${NAME}vlc", ":1.1", ""))
+    d.b.signal(":1.1", "/else", dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", playing("no").change([]))
+    d.b.signal(":1.1", dbus.mpris.PATH, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}", playing("no").change([]))
+    d.turn()
+    assert d.line() == "A - one"
+    // Another process has the name: what the old one says does not count, and
+    // what it answers neither.
+    d.changes(":1.1", Says {}, ["Metadata"])
+    d.later(60)
+    let old = d.b.taken("GetAll")
+    d.b.owner("${NAME}vlc", ":1.1", ":1.2")
+    d.b.reply(":1.1", old, "a{sv}", playing("old").all())
+    d.later(60)
+    assert d.line() == "" && d.b.count("GetAll") == 1
+    d.changes(":1.1", playing("old"), [])
+    assert d.line() == ""
+}
+
+test "room is made for one that waits by one that stopped, once" {
+    let d = desk()
+    for i in 0..MAX_PLAYERS { d.player("p${i}", ":1.${10 + i}", Says { status: if i == 2 || i == 5 { "Stopped" } else { "Paused" } }) }
+    // The oldest stopped one goes, and waits; it does not come back for another
+    // that stops.
+    d.player("x", ":1.30", playing("x"))
+    assert !d.m.players.any({ p => p.owner.view_of().eq(b":1.12") }) && d.m.waiting.len() == 1 && d.m.waiting[0].evicted
+    d.player("y", ":1.31", playing("y"))
+    assert !d.m.players.any({ p => p.owner.view_of().eq(b":1.15") }) && d.m.waiting.len() == 2
+    // No one is stopped: this one waits.
+    d.b.owner("${NAME}z", "", ":1.32")
+    d.later(60)
+    assert d.m.waiting.len() == 3 && d.b.count("GetAll") == 0 && d.m.said.len() == 1
+    d.changes(":1.10", Says { status: "Stopped" }, [])
+    assert d.b.count("GetAll") == 1 && d.m.players.any({ p => p.owner.view_of().eq(b":1.32") }) && d.m.players.len() == MAX_PLAYERS
+    // A place that comes free is for whoever waits longest.
+    d.b.owner("${NAME}x", ":1.30", "")
+    d.turn()
+    assert d.m.players.any({ p => p.owner.view_of().eq(b":1.12") }) && d.m.players.len() == MAX_PLAYERS
+}
+
+test "one that waits is forgotten when it goes, and only so many wait" {
+    let d = desk()
+    d.player("a", ":1.1", playing("a"))
+    // The same connection has another name: one a connection.
+    d.b.owner("${NAME}b", "", ":1.1")
+    d.turn()
+    assert d.m.players.len() == 1 && d.m.waiting.len() == 1
+    d.b.owner("${NAME}b", ":1.1", "")
+    d.turn()
+    assert d.m.waiting.len() == 0
+    for i in 0..30u64 { d.b.owner("${NAME}c${i}", "", ":1.1") }
+    d.turn()
+    assert d.m.waiting.len() == MAX_WAITING && d.m.waiting[0].name.view_of().ends_with(b"c14")
+    d.b.owner("${NAME}a", ":1.1", "")
+    d.turn()
+    assert d.m.players.len() == 1 && d.m.players[0].name.view_of().ends_with(b"c14")
+}
+
+test "actions reach the player shown, within what it can" {
+    let d = desk()
+    assert d.m.act(mut d.b.c, "next", .None) == "no player is playing or paused"
+    d.player("vlc", ":1.1", playing("one"))
+    assert d.m.act(mut d.b.c, "next", .Some(1)) == "takes no number" && d.m.act(mut d.b.c, "stop", .None) == "no such action"
+    assert d.m.act(mut d.b.c, "play-pause", .None) == "" && d.m.act(mut d.b.c, "next", .None) == ""
+    assert d.m.act(mut d.b.c, "previous", .None).contains("250 ms") && d.m.act(mut d.b.c, "play-pause", .None) == ""
+    d.b.c.now += 249
+    assert d.m.act(mut d.b.c, "next", .None) != ""
+    d.b.c.now += 1
+    assert d.m.act(mut d.b.c, "previous", .None) == ""
+    d.b.collect()
+    let members: Vec<str> = []
+    for c in d.b.calls {
+        members.push(c.member.clone())
+        if c.member.starts_with("P") || c.member == "Next" { assert c.to == ":1.1" && c.interface == dbus.mpris.PLAYER && !c.open }
+    }
+    assert members[members.len() - 4..] == ["PlayPause", "Next", "PlayPause", "Previous"]
+    d.changes(":1.1", Says { next: .Some(false), previous: .Some(false) }, [])
+    d.b.c.now += 1000
+    assert d.m.act(mut d.b.c, "next", .None) == "the player cannot skip forward" && d.m.act(mut d.b.c, "previous", .None) == "the player cannot skip back"
+    d.changes(":1.1", Says { control: .Some(false) }, [])
+    assert d.m.act(mut d.b.c, "play-pause", .None) == "the player takes no commands"
+    d.b.c.fail("gone")
+    assert d.m.act(mut d.b.c, "play-pause", .None) == "no session bus"
+}
+
+test "what it shows and tells" {
+    let d = desk()
+    let v = scootbar.view.View {}
+    let s = Settings { own: [4, 5] }
+    d.m.show(s, mut v)
+    assert v.empty() && v.tip.len() == 0
+    d.player("mpv.instance7", ":1.1", playing("one"))
+    d.m.show(s, mut v)
+    assert v.art == 4 && v.class == .Normal && v.tip.view_of().eq(b"mpv (playing): A - one")
+    d.changes(":1.1", Says { status: "Paused" }, [])
+    s.icon.glyph = 65
+    d.m.show(s, mut v)
+    assert v.icon == 65 && v.art == scootbar.view.NO_ART && v.class == .Muted
+    s.paused = 66
+    s.show_text = false
+    d.m.show(s, mut v)
+    assert v.icon == 66 && v.text.len() == 0 && v.tip.len() > 0
+    let out: Vec<u8> = []
+    d.m.value(mut out)
+    assert scootbar.fake.text(out) == r#","value":{"artist":"A","bus_name":"org.mpris.MediaPlayer2.mpv.instance7","player":"mpv","players":[{"bus_name":"org.mpris.MediaPlayer2.mpv.instance7","status":"paused"}],"status":"paused","title":"one"}"#
+}
+
+test "it is drawn at once when it comes and goes, else ten times a second" {
+    let d = desk()
+    assert !d.m.settle(1000, false)
+    d.player("vlc", ":1.1", playing("one"))
+    assert d.m.settle(2000, false) && !d.m.settle(2001, false)
+    d.changes(":1.1", playing("two"), [])
+    assert !d.m.settle(2050, false) && d.m.due() is .Some(2100) && d.m.settle(2100, false)
+    // The same again is no news.
+    d.changes(":1.1", playing("two"), [])
+    assert !d.m.settle(2500, false)
+    d.b.owner("${NAME}vlc", ":1.1", "")
+    d.turn()
+    assert d.m.settle(2501, false) && d.m.settle(2502, true)
+}
+
+/// A player in the test's own world: who has the name, and what it plays.
+@derive(Copy)
+priv struct Real {
+    owner: u64 = 0
+    status: u64 = 0
+    title: u64 = 0
+}
+
+priv fn Real.says(r: Real) -> Says { Says { status: ["Stopped", "Paused", "Playing"][r.status].clone(), title: .Some("t${r.title}"), artists: [] } }
+
+/// Players come, change, crash and pass their names on, while calls and
+/// answers are on their way; once all has arrived, all is known.
+test "whatever happens to players, it knows them in the end" {
+    verify.property(seed: 51, trials: 1500) { mut t =>
+        let real: [Real; 3] = [Real {}; 3]
+        let owners: u64 = 10
+        let d = Desk { b: scootbar.fake.Bus.new(), m: Media.new() }
+        for i in 0..3u64 { if t.pick(2) == 0 { owners += 1; real[i] = Real { owner: owners, status: t.pick(3) } } }
+        d.m.start(mut d.b.c)
+        d.b.collect()
+        let steps = t.uint_span(1, 40)
+        for n in 0..steps + 300 {
+            let i = t.pick(3)
+            let act = if n >= steps { 5 + n % 3 } else { t.pick(9) }
+            let name = "${NAME}n${i}"
+            if act == 0 {
+                let old = if real[i].owner > 0 { ":1.${real[i].owner}" } else { "" }
+                if t.pick(3) == 0 { real[i] = Real {} } else {
+                    owners += 1
+                    real[i] = Real { owner: owners, status: t.pick(3), title: t.pick(4) }
+                }
+                if old != "" || real[i].owner > 0 { d.b.owner(name, old, if real[i].owner > 0 { ":1.${real[i].owner}" } else { "" }) }
+            } else if act <= 2 && real[i].owner > 0 {
+                real[i].status = t.pick(3)
+                real[i].title = t.pick(4)
+                let whole = act == 1
+                d.b.signal(":1.${real[i].owner}", dbus.mpris.PATH, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", if whole { real[i].says().change([]) } else { Says {}.change(["Metadata", "PlaybackStatus"]) })
+            } else if act == 5 || act == 3 {
+                // The bus and the players get to one of our calls.
+                if d.b.calls.try_remove(0) is .Some(q) {
+                    if q.member == "ListNames" {
+                        let all: Vec<str> = ["org.freedesktop.DBus"]
+                        for k in 0..3u64 { if real[k].owner > 0 { all.push("${NAME}n${k}") } }
+                        d.b.reply(dbus.BUS, q, "as", scootbar.fake.list(all))
+                    } else if q.member == "GetNameOwner" {
+                        let owner: u64 = 0
+                        for k in 0..3u64 { if q.body.view_of().find(0, q.body.len(), std.bytes.of_str("n${k}")) < q.body.len() { owner = real[k].owner } }
+                        if owner > 0 { d.b.reply(dbus.BUS, q, "s", scootbar.fake.one(":1.${owner}")) } else { d.b.refuse(dbus.BUS, q, "org.freedesktop.DBus.Error.NameHasNoOwner") }
+                    } else if q.member == "GetAll" {
+                        // No second question while one is out.
+                        for c in d.b.calls { if c.member == "GetAll" && c.to == q.to { return false } }
+                        let who: Option<u64> = .None
+                        for k in 0..3u64 { if q.to == ":1.${real[k].owner}" { who = .Some(k) } }
+                        if who is .Some(k) { d.b.reply(q.to, q, "a{sv}", real[k].says().all()) } else { d.b.refuse(dbus.BUS, q, "org.freedesktop.DBus.Error.ServiceUnknown") }
+                    }
+                }
+            } else if act == 6 || act == 4 {
+                if d.b.arrive() { while d.b.c.next() is .Some(e) { d.m.heard(mut d.b.c, e) } }
+            } else {
+                d.b.c.now += 30
+                d.m.wake(mut d.b.c)
+                d.b.collect()
+            }
+        }
+        if d.b.wire.len() > 0 || d.b.calls.len() > 0 { return false }
+        let alive: u64 = 0
+        for k in 0..3u64 {
+            if real[k].owner == 0 { continue }
+            alive += 1
+            let .Some(i) = d.m.players.find_index({ p => p.owner.view_of().eq(std.bytes.of_str(":1.${real[k].owner}")) }) else { return false }
+            if d.m.players[i].status.name() != ["stopped", "paused", "playing"][real[k].status] || !d.m.players[i].title.view_of().eq(std.bytes.of_str("t${real[k].title}")) { return false }
+        }
+        d.m.players.len() == alive && d.m.lookups.len() == 0 && d.m.due() is .None
+    }
+}
+
+test "a flood of damaged messages is taken in without harm" {
+    verify.property(seed: 52, trials: 1500) { mut t =>
+        let d = desk()
+        d.player("vlc", ":1.1", playing("one"))
+        for _ in 0..t.uint_span(1, 8) {
+            let kind = t.pick(4)
+            let body = if kind == 0 { scootbar.fake.three("${NAME}x", "", ":1.${t.pick(30)}") } else if kind == 1 { playing("two").all() } else { playing("two").change(["Metadata"]) }
+            for _ in 0..t.pick(4) { body[t.pick(body.len())] = t.pick(256).to_u8() }
+            if t.pick(4) == 0 { body.truncate(t.pick(body.len())) }
+            if kind == 0 { d.b.signal(dbus.BUS, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", body) }
+            else if kind == 1 { if d.b.take("GetAll") is .Some(q) { d.b.reply(q.to, q, "a{sv}", body) } }
+            else { d.b.signal(":1.1", dbus.mpris.PATH, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", body) }
+            d.later(30)
+            let v = scootbar.view.View {}
+            d.m.show(Settings {}, mut v)
+            for b in v.text { if b < 32 { return false } }
+            if v.text.len() > 2 * MAX_FIELD + 3 { return false }
+        }
+        d.m.players.len() <= MAX_PLAYERS && d.b.c.live()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn quiet(mut m: Media, mut c: dbus.Conn, change: [u8], mut v: scootbar.view.View, s: Settings) -> bool {
+    if !c.feed(change) { return false }
+    while c.next() is .Some(e) { m.heard(mut c, e) }
+    m.wake(mut c)
+    c.now += 100
+    let news = m.settle(c.now, false)
+    if news { m.show(s, mut v) }
+    news && m.due() is .None
+}
+
+test "a change of the song allocates nothing" {
+    let d = desk()
+    d.player("vlc", ":1.1", playing("one"))
+    let v = scootbar.view.View {}
+    let s = Settings {}
+    let changes = [playing("a longer title").change([]), playing("the other one").change([])]
+    let sent: Vec<Vec<u8>> = []
+    for c in changes { sent.push(scootbar.fake.packet(dbus.SIGNAL, 9, ":1.1", 0, dbus.mpris.PATH, dbus.PROPERTIES, "PropertiesChanged", "", "sa{sv}as", c)) }
+    // The first make the room.
+    for i in 0..4u64 {
+        let _ = d.b.c.feed(sent[i % 2])
+        while d.b.c.next() is .Some(e) { d.m.heard(mut d.b.c, e) }
+        d.b.c.now += 100
+        let _ = d.m.settle(d.b.c.now, false)
+        d.m.show(s, mut v)
+    }
+    for i in 0..100u64 { assert quiet(mut d.m, mut d.b.c, sent[i % 2], mut v, s) }
+}
+
+test "the one that stopped playing last stays on show" {
+    let d = desk()
+    d.player("a", ":1.1", playing("a"))
+    d.player("b", ":1.2", playing("b"))
+    d.changes(":1.2", Says { status: "Paused" }, [])
+    d.changes(":1.1", Says { status: "Paused" }, [])
+    assert d.line() == "A - a"
+}
+
+test "one that comes or goes is not held back by a drawing just made" {
+    let d = desk()
+    d.player("vlc", ":1.1", playing("one"))
+    assert d.m.settle(2000, false)
+    d.b.owner("${NAME}vlc", ":1.1", "")
+    d.turn()
+    assert d.m.settle(2001, false)
+    d.player("vlc", ":1.2", playing("two"))
+    assert d.m.settle(2002, false)
+}

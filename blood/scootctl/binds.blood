@@ -1,0 +1,83 @@
+/// The live keybindings as a table, grouped as the documentation groups them.
+namespace scootctl
+
+const GROUPS: [str; 5] = ["Move around", "Move windows", "Shape windows", "Launch and leave", "Session"]
+
+/// No combination, however long, pushes the actions further right than this.
+const WIDEST: u64 = 28
+
+pub fn binds_table(bindings: [ipc.BindRow], skipped: [ipc.SkippedBind]) -> str {
+    let width: u64 = 0
+    for b in bindings { if !unbound(b) { width = std.num.max(width, b.combo.len()) } }
+    width = std.num.min(width, WIDEST)
+    let out = ""
+    for g in GROUPS { section(mut out, g, bindings, width, { b => !unbound(b) && group_of(b.action) == g }) }
+    section(mut out, "Unbound defaults", bindings, width, { b => unbound(b) })
+    if skipped.len() > 0 {
+        let names: Vec<str> = []
+        for s in skipped { names.push(s.bind.clone()) }
+        out.push("Skipped config binds\n")
+        for i in in_order(names) { out.push("  \"${skipped[i].bind}\" = ${skipped[i].value} -- ${skipped[i].reason}\n") }
+    }
+    if out.ends_with("\n") { out[0..out.len() - 1].clone() } else { out }
+}
+
+/// A default that the config took away.
+priv fn unbound(b: ipc.BindRow) -> bool { b.source.starts_with("config (unbinds default:") }
+
+/// The rows that `belongs`, by their combination, under `title`; nothing if
+/// there are none.
+priv fn section(mut out: str, title: str, bindings: [ipc.BindRow], width: u64, belongs: |ipc.BindRow| -> bool) {
+    let rows: Vec<u64> = []
+    let combos: Vec<str> = []
+    for i in 0..bindings.len() {
+        if belongs(bindings[i]) {
+            rows.push(i)
+            combos.push(bindings[i].combo.clone())
+        }
+    }
+    if rows.len() == 0 { return }
+    out.push(title)
+    out.push("\n")
+    for i in in_order(combos) { row(mut out, bindings[rows[i]], width) }
+    out.push("\n")
+}
+
+/// Which name comes first, second and so on; the same names stay as they were.
+priv fn in_order(names: [str]) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..names.len() {
+        order.push(i)
+        let at = i
+        while at > 0 && std.text.cmp(names[order[at - 1]], names[i]) == .Greater {
+            order[at] = order[at - 1]
+            at -= 1
+        }
+        order[at] = i
+    }
+    order
+}
+
+priv fn row(mut out: str, b: ipc.BindRow, width: u64) {
+    out.push("  ")
+    out.push(b.combo)
+    // Rust measures the column in bytes and fills it in characters.
+    let have = b.combo.char_count()
+    for _ in have..std.num.max(std.num.max(width, b.combo.len()), have) { out.push(" ") }
+    out.push("  ${b.action}  ${b.source}")
+    if b.repeat { out.push("  [repeat]") }
+    if b.allow_when_locked { out.push("  [allow-when-locked]") }
+    out.push("\n")
+}
+
+/// By the action's first word. What is not known here is still shown.
+priv fn group_of(action: str) -> str {
+    let words = action.trim_start().split(" ")
+    match words[0].trim() {
+        "focus-column" | "focus-window" | "focus-workspace" | "focus-workspace-index" | "focus-window-id" | "focus-recent" | "switcher" | "focus-output" | "focus-output-index" | "focus-output-left" | "focus-output-right" | "scroll-view-to-column" | "toggle-floating-focus" => "Move around"
+        "move-column" | "move-window" | "move-window-to-workspace" | "move-window-to-workspace-index" | "move-window-to-output" | "move-window-to-output-index" | "move-window-to-output-left" | "move-window-to-output-right" | "consume-or-expel" => "Move windows"
+        "cycle-column-width" | "set-column-width" | "toggle-fullscreen" | "set-fullscreen" | "toggle-maximize" | "set-maximized" | "toggle-floating" | "set-floating" | "move-floating" | "resize-floating" => "Shape windows"
+        "close" | "spawn" | "quit" | "show-keymap" | "lock" => "Launch and leave"
+        _ => "Session"
+    }
+}

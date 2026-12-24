@@ -1,0 +1,63 @@
+namespace scootui.draw.layer_tests
+
+fn paper(width: i64, height: i64, seed: u32) -> scootui.draw.layer.Layer {
+    let l = scootui.draw.layer.Layer { pixels: Vec.filled((width * height * 4).to_u64(), 0u8), width, height }
+    let s = seed | 1
+    for i in 0..(width * height).to_u64() {
+        s ^= s << 13
+        s ^= s >> 17
+        s ^= s << 5
+        l.pixels.put_u32_le(i * 4, 0xff000000 | s & 0xffffff)
+    }
+    l
+}
+
+fn at(l: scootui.draw.layer.Layer, x: i64, y: i64) -> u32 { std.bytes.load_u32_le(l.pixels, ((y * l.width + x) * 4).to_u64()) }
+
+fn mixed(c: u32, under: u32, alpha: u32) -> u32 { (c * alpha + under * (255 - alpha) + 127) / 255 }
+
+// Every alpha over every channel value, against the formula itself.
+test "a color is laid over another to the nearest whole step" {
+    let l = paper(256, 1, 1)
+    for ink: u32 in [0u32, 1, 97, 128, 254, 255] {
+        for alpha: u32 in 0..256 {
+            for x: u64 in 0..256 { l.pixels.put_u32_le(x * 4, 0xff000000 | x.to_u32() * 0x10101) }
+            l.blend(0, 0, scootui.draw.geom.rgb(ink.to_u8(), 255 - ink.to_u8(), 7), alpha)
+            l.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 1, y: 0, w: 255, h: 1 }, 0), scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(ink.to_u8(), 255 - ink.to_u8(), 7), alpha })
+            for x: u32 in 0..256 {
+                assert at(l, x.to_i64(), 0) == 0xff000000 | mixed(ink, x, alpha) << 16 | mixed(255 - ink, x, alpha) << 8 | mixed(7, x, alpha)
+            }
+        }
+    }
+}
+
+test "shapes stay on the layer and inside their own rectangle" {
+    verify.property(seed: 5, trials: 400) { mut t =>
+        let l = paper(40, 30, 9)
+        let before = l.pixels.clone()
+        let r = scootui.draw.geom.Rect { x: t.pick(60).to_i64() - 15, y: t.pick(50).to_i64() - 15, w: t.uint_span(1, 40).to_i64(), h: t.uint_span(1, 30).to_i64() }
+        let shape = scootui.draw.layer.rounded(r, t.pick(20).to_i64())
+        let ink = scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(9, 200, 31), alpha: t.pick(256).to_u32() }
+        match t.pick(3) {
+            0 => l.fill(shape, ink)
+            1 => l.stroke(shape, t.pick(6).to_i64(), ink)
+            _ => l.edge_light(shape, ink)
+        }
+        let good = true
+        for y: i64 in 0..30 {
+            for x: i64 in 0..40 {
+                if !r.holds(x, y) && at(l, x, y) != std.bytes.load_u32_le(before, ((y * 40 + x) * 4).to_u64()) { good = false }
+            }
+        }
+        good
+    }
+}
+
+test "a round shape is the same from every side, and a full one is solid in the middle" {
+    let l = scootui.draw.layer.Layer { pixels: Vec.filled(41 * 41 * 4, 0u8), width: 41, height: 41 }
+    l.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 0, y: 0, w: 41, h: 41 }, 20), scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)))
+    for y: i64 in 0..41 {
+        for x: i64 in 0..41 { assert at(l, x, y) & 0xffffff == at(l, 40 - x, y) & 0xffffff && at(l, x, y) & 0xffffff == at(l, y, x) & 0xffffff }
+    }
+    assert at(l, 20, 20) == 0xffffffff && at(l, 0, 0) == 0
+}

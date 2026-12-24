@@ -1,0 +1,146 @@
+/// The help pages of `msg`, made from the tables.
+namespace scootctl
+
+const EXIT_CODES: [str; 3] = ["success: the reply is on stdout (help and --version count)",
+    "the request failed: no daemon, a refused request, a failed write",
+    "usage error: an unknown verb, flag or value (the error names it)"]
+
+struct Named { name: str, about: str }
+
+const ENVIRONMENT: [Named; 2] = [
+    Named { name: "SCOOT_SOCKET", about: "the IPC socket's path; the default is $$XDG_RUNTIME_DIR/scoot.sock" },
+    Named { name: "XDG_RUNTIME_DIR", about: "where the default socket lives; missing is a one-line startup error" }
+]
+
+pub const TOPICS: [str; 4] = ["requests", "actions", "exit-codes", "environment"]
+
+/// The page `help WORDS` asks for.
+pub fn help_page(words: [str]) -> str fails { Usage } {
+    if words.len() == 0 { return usage() }
+    if words.len() > 1 { fail unknown(words[1]) }
+    let word = words[0]
+    if word == "--json" { return help_json() }
+    if topic(word) is .Some(page) { return page }
+    if REQUESTS.find_index({ d => d.verb == word }) is .Some(i) { return verb_page(i) }
+    let known: Vec<str> = []
+    for t in TOPICS { known.push(t.clone()) }
+    for d in REQUESTS { known.push(d.verb.clone()) }
+    known.push("--json")
+    fail hinted("help topic", word, known, "scoot msg help")
+}
+
+pub fn usage() -> str {
+    let out = "scoot msg -- remote-control client for the scoot Wayland compositor\n\nUSAGE:\n    scoot msg REQUEST\n    scoot msg --help [--json]\n    scoot msg help [TOPIC|VERB|--json]\n\nREQUESTS:\n"
+    out.push(REQUEST_GRAMMAR)
+    out.push("\n\nACTIONS:\n")
+    out.push(ACTION_GRAMMAR)
+    out.push("\n\nEXAMPLES:\n")
+    for i in 0..6 { out.push("    ${REQUESTS[i].example}\n        ${REQUESTS[i].reply}\n") }
+    out.push("    -- and `help <verb>` (e.g. `help screenshot`) prints one verb's row\n\n")
+    out.push(exit_codes())
+    out.push("\n")
+    out.push(environment())
+    out.push("\nSEE ALSO:\n    `help requests`, `help actions`, `help exit-codes`, `help environment`\n")
+    out.push(ipc.docs_tail("msg/"))
+    out
+}
+
+priv fn topic(name: str) -> Option<str> {
+    match name {
+        "requests" => .Some(requests())
+        "actions" => .Some(actions())
+        "exit-codes" => .Some(exit_codes())
+        "environment" => .Some(environment())
+        _ => .None
+    }
+}
+
+priv fn requests() -> str {
+    let out = "REQUESTS:\n"
+    for d in REQUESTS { out.push("    ${d.syntax}\n        ${d.description}\n        e.g. `${d.example}`\n") }
+    out
+}
+
+priv fn actions() -> str {
+    let out = "ACTIONS:\n"
+    for d in ACTIONS { out.push("    ${d.name} ${d.args}\n        ${d.description}\n") }
+    out
+}
+
+priv fn exit_codes() -> str {
+    let out = "EXIT CODES:\n"
+    for i in 0..3 { out.push("    ${i}  ${EXIT_CODES[i]}\n") }
+    out
+}
+
+priv fn environment() -> str {
+    let out = "ENVIRONMENT:\n"
+    for e in ENVIRONMENT { out.push("    ${e.name}  ${e.about}\n") }
+    out
+}
+
+priv fn verb_page(i: u64) -> str {
+    let d = REQUESTS[i]
+    "${d.verb}:\n    ${d.syntax}\n    ${d.description} -- e.g. `${d.example}`\n    Reply: ${d.reply}\n"
+}
+
+/// The same for a program. The members are in the order of their names.
+priv fn help_json() -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('{')
+    ipc.put_text(mut out, "about", "remote-control client for the scoot Wayland compositor")
+    ipc.key(mut out, "actions")
+    out.push_byte('[')
+    for i in 0..ACTIONS.len() {
+        open(mut out, i)
+        ipc.put_text(mut out, "args", ACTIONS[i].args)
+        ipc.put_text(mut out, "description", ACTIONS[i].description)
+        ipc.put_text(mut out, "name", ACTIONS[i].name)
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    ipc.put_text(mut out, "binary", "scoot msg")
+    ipc.put_text(mut out, "docs", "${ipc.DOCS_URL}/msg/")
+    ipc.key(mut out, "environment")
+    out.push_byte('[')
+    for i in 0..ENVIRONMENT.len() {
+        open(mut out, i)
+        ipc.put_text(mut out, "description", ENVIRONMENT[i].about)
+        ipc.put_text(mut out, "name", ENVIRONMENT[i].name)
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    ipc.key(mut out, "exit_codes")
+    out.push_byte('[')
+    for i in 0..EXIT_CODES.len() {
+        open(mut out, i)
+        ipc.put_whole(mut out, "code", i)
+        ipc.put_text(mut out, "meaning", EXIT_CODES[i])
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    ipc.key(mut out, "requests")
+    out.push_byte('[')
+    for i in 0..REQUESTS.len() {
+        open(mut out, i)
+        ipc.put_text(mut out, "description", REQUESTS[i].description)
+        ipc.put_text(mut out, "example", REQUESTS[i].example)
+        ipc.put_text(mut out, "name", REQUESTS[i].verb)
+        ipc.put_text(mut out, "reply", REQUESTS[i].reply)
+        ipc.put_text(mut out, "syntax", REQUESTS[i].syntax)
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    // Of this document: a script can refuse one it does not know.
+    ipc.put_whole(mut out, "schema_version", 1)
+    ipc.put_texts(mut out, "topics", ["requests", "actions", "exit-codes", "environment"])
+    ipc.put_texts(mut out, "usage", ["scoot msg REQUEST", "scoot msg --help [--json]", "scoot msg help [TOPIC|VERB|--json]"])
+    out.push_byte('}')
+    // No newline at the end: Rust prints none.
+    std.bytes.Bytes.into_str_lossy(pretty(out.view_of()))
+}
+
+priv fn open(mut out: std.bytes.Bytes, i: u64) {
+    if i > 0 { out.push_byte(',') }
+    out.push_byte('{')
+}

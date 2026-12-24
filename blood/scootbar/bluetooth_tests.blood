@@ -1,0 +1,524 @@
+namespace scootbar.bluetooth
+
+/// An object of BlueZ's, as the tests play it. What is `.None` is not said.
+priv struct Says {
+    powered: Option<bool> = .None
+    connected: Option<bool> = .None
+    name: Option<str> = .None
+    alias: Option<str> = .None
+    charge: Option<u8> = .None
+}
+
+/// The properties of interface `k`.
+priv fn Says.write(s: Says, mut w: dbus.Writer, k: dbus.bluez.Kind) {
+    let all = w.array(8)
+    if k == .Adapter && s.powered is .Some(x) {
+        w.entry("Powered", "b")
+        w.bool(x)
+        w.leave()
+    }
+    if k == .Device && s.connected is .Some(x) {
+        w.entry("Connected", "b")
+        w.bool(x)
+        w.leave()
+    }
+    if k == .Device {
+        for (key, value) in [("Name", s.name.clone()), ("Alias", s.alias.clone())] {
+            if value is .Some(x) {
+                w.entry(key, "s")
+                w.text(x)
+                w.leave()
+            }
+        }
+    }
+    if k == .Battery && s.charge is .Some(x) {
+        w.entry("Percentage", "y")
+        w.u8(x)
+        w.leave()
+    }
+    w.close(all)
+}
+
+priv fn interface(k: dbus.bluez.Kind) -> str { match k { .Adapter => dbus.bluez.ADAPTER, .Device => dbus.bluez.DEVICE, .Battery => dbus.bluez.BATTERY, .Other => "a.b" } }
+
+/// The interfaces of an object: an adapter's, or a device's and its battery's.
+priv fn Says.interfaces(s: Says, mut w: dbus.Writer) {
+    let all = w.array(8)
+    for (k, here) in [(dbus.bluez.Kind.Adapter, s.powered.is_some()), (.Device, s.connected.is_some()), (.Battery, s.charge.is_some())] {
+        if !here { continue }
+        w.enter()
+        w.text(interface(k))
+        s.write(mut w, k)
+        w.leave()
+    }
+    w.close(all)
+}
+
+priv fn Says.all(s: Says, k: dbus.bluez.Kind) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    s.write(mut w, k)
+    w.out.clone()
+}
+
+priv fn Says.change(s: Says, k: dbus.bluez.Kind, gone: [str]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(interface(k))
+    s.write(mut w, k)
+    let a = w.array(4)
+    for g in gone { w.text(g) }
+    w.close(a)
+    w.out.clone()
+}
+
+priv fn objects(all: [(str, Says)]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    let a = w.array(8)
+    for (path, s) in all {
+        w.enter()
+        w.text(path)
+        s.interfaces(mut w)
+        w.leave()
+    }
+    w.close(a)
+    w.out.clone()
+}
+
+priv fn added(path: str, s: Says) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(path)
+    s.interfaces(mut w)
+    w.out.clone()
+}
+
+priv fn removed(path: str, kinds: [dbus.bluez.Kind]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(path)
+    let a = w.array(4)
+    for k in kinds { w.text(interface(k)) }
+    w.close(a)
+    w.out.clone()
+}
+
+priv fn adapter(powered: bool) -> Says { Says { powered: .Some(powered) } }
+
+priv fn device(name: str, connected: bool) -> Says { Says { connected: .Some(connected), name: .Some(name.clone()) } }
+
+priv fn charged(name: str, charge: u8) -> Says { Says { connected: .Some(true), name: .Some(name.clone()), charge: .Some(charge) } }
+
+priv const HCI: str = "/org/bluez/hci0"
+priv const HEAD: str = "/org/bluez/hci0/dev_AA"
+priv const BLUEZ: str = ":1.3"
+
+priv struct Desk {
+    b: scootbar.fake.Bus
+    m: Bluetooth
+}
+
+priv fn desk() -> Desk {
+    let d = Desk { b: scootbar.fake.Bus.new(), m: Bluetooth.new() }
+    d.m.start(mut d.b.c)
+    d.b.collect()
+    d
+}
+
+priv fn Desk.turn(mut d: Desk) {
+    while d.b.arrive() {}
+    while d.b.c.next() is .Some(e) { d.m.heard(d.b.c, e) }
+    d.m.wake(mut d.b.c)
+    d.b.collect()
+}
+
+priv fn Desk.later(mut d: Desk, ms: u64) {
+    d.b.c.now += ms
+    d.turn()
+}
+
+/// BlueZ runs and has `all`.
+priv fn with(all: [(str, Says)]) -> Desk {
+    let d = desk()
+    let q = d.b.taken("GetNameOwner")
+    d.b.reply(dbus.BUS, q, "s", scootbar.fake.one(BLUEZ))
+    d.turn()
+    let r = d.b.taken("GetManagedObjects")
+    scootbar.fake.must(r.to == dbus.bluez.NAME && r.path == "/")
+    d.b.reply(BLUEZ, r, "a{oa{sa{sv}}}", objects(all))
+    d.later(100)
+    d
+}
+
+priv fn Desk.changes(mut d: Desk, path: str, k: dbus.bluez.Kind, s: Says, gone: [str]) {
+    d.b.signal(BLUEZ, path, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", s.change(k, gone))
+    d.turn()
+}
+
+priv fn Desk.line(d: Desk) -> str {
+    let v = scootbar.view.View {}
+    d.m.show(Settings {}, mut v)
+    scootbar.fake.text(v.text)
+}
+
+test "it says off, on, or the first device connected with its charge" {
+    let d = desk()
+    assert d.line() == "" && d.m.adapters.len() == 0
+    let e = with([(HCI, adapter(false)), (HEAD, charged("Head", 80))])
+    assert e.line() == "off"
+    e.changes(HCI, .Adapter, adapter(true), [])
+    assert e.line() == "Head 80%"
+    e.changes(HEAD, .Battery, Says { charge: .Some(79) }, [])
+    assert e.line() == "Head 79%"
+    e.changes(HEAD, .Device, Says { connected: .Some(false) }, [])
+    assert e.line() == "on"
+}
+
+test "what it shows and tells" {
+    let d = with([("/org/bluez/hci0/dev_02", device("Two", true)), (HEAD, charged("Head", 7)), (HCI, adapter(true)), ("/org/bluez/hci0/dev_01", device("One", false))])
+    let v = scootbar.view.View {}
+    let s = Settings {}
+    d.m.show(s, mut v)
+    assert v.tip.view_of().eq(b"Bluetooth: Two, Head 7%") && v.class == .Normal && v.icon == 0
+    let out: Vec<u8> = []
+    d.m.value(mut out)
+    assert scootbar.fake.text(out) == r#","value":{"adapters":1,"connected":2,"device":"Two","powered":true,"state":"connected"}"#
+    assert d.m.list() == "One\nTwo (connected)\nHead (connected)\n"
+    s.icon.glyph = 1
+    s.connected = 2
+    s.off = 3
+    d.m.show(s, mut v)
+    assert v.icon == 2
+    d.changes(HEAD, .Device, Says { connected: .Some(false) }, [])
+    d.changes("/org/bluez/hci0/dev_02", .Device, Says { connected: .Some(false) }, [])
+    d.m.show(s, mut v)
+    assert v.icon == 1 && v.tip.view_of().eq(b"Bluetooth on")
+    s.connected_only = true
+    d.m.show(s, mut v)
+    assert v.empty() && v.tip.len() == 0
+    s.connected_only = false
+    d.changes(HCI, .Adapter, adapter(false), [])
+    d.m.show(s, mut v)
+    assert v.icon == 3 && v.class == .Muted && v.tip.view_of().eq(b"Bluetooth off")
+    s.show_text = false
+    d.m.show(s, mut v)
+    assert v.text.len() == 0
+    out.clear()
+    d.m.value(mut out)
+    assert scootbar.fake.text(out) == r#","value":{"adapters":1,"connected":0,"powered":false,"state":"off"}"#
+}
+
+test "a device is called by its name, else its alias, else its path" {
+    let d = with([(HCI, adapter(true)), (HEAD, Says { connected: .Some(true), alias: .Some("Al") })])
+    assert d.line() == "Al"
+    d.changes(HEAD, .Device, Says { name: .Some("N\n\x07ame"), alias: .Some("Other") }, [])
+    assert d.line() == "Name"
+    let e = with([(HCI, adapter(true)), (HEAD, Says { connected: .Some(true) })])
+    assert e.line() == "dev_AA"
+    let long = ""
+    for _ in 0..50u64 { long.push("abcdef") }
+    e.changes(HEAD, .Device, Says { name: .Some(long.clone()) }, [])
+    assert e.line().len() == MAX_FIELD
+}
+
+test "it follows what is added and removed, told from the root or not" {
+    let d = with([(HCI, adapter(true))])
+    for from in ["/", "/org/bluez"] {
+        d.b.signal(BLUEZ, from, dbus.bluez.MANAGER, "InterfacesAdded", "oa{sa{sv}}", added(HEAD, device("Head", true)))
+        d.turn()
+        assert d.line() == "Head"
+        d.b.signal(BLUEZ, from, dbus.bluez.MANAGER, "InterfacesAdded", "oa{sa{sv}}", added(HEAD, Says { charge: .Some(5) }))
+        d.turn()
+        assert d.line() == "Head 5%"
+        d.b.signal(BLUEZ, from, dbus.bluez.MANAGER, "InterfacesRemoved", "oas", removed(HEAD, [.Battery]))
+        d.turn()
+        assert d.line() == "Head"
+        d.b.signal(BLUEZ, from, dbus.bluez.MANAGER, "InterfacesRemoved", "oas", removed(HEAD, [.Device]))
+        d.turn()
+        assert d.line() == "on" && d.m.devices.len() == 0
+    }
+    // Neither from elsewhere, nor of an object that is not BlueZ's.
+    d.b.signal(BLUEZ, "/x", dbus.bluez.MANAGER, "InterfacesAdded", "oa{sa{sv}}", added(HEAD, device("Head", true)))
+    d.b.signal(BLUEZ, "/", dbus.bluez.MANAGER, "InterfacesAdded", "oa{sa{sv}}", added("/org/bluezz/a", device("Head", true)))
+    d.b.signal(BLUEZ, "/", dbus.bluez.MANAGER, "InterfacesRemoved", "oas", removed(HCI, [.Device, .Other]))
+    d.turn()
+    assert d.line() == "on"
+    d.b.signal(BLUEZ, "/", dbus.bluez.MANAGER, "InterfacesRemoved", "oas", removed(HCI, [.Adapter]))
+    d.turn()
+    assert d.line() == ""
+}
+
+test "a change of what it never saw makes it read all, once" {
+    let d = with([(HCI, adapter(true))])
+    for _ in 0..5u64 { d.b.signal(BLUEZ, HEAD, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", device("Head", true).change(.Device, [])) }
+    d.turn()
+    assert d.b.count("GetManagedObjects") == 1
+    d.changes(HEAD, .Device, device("Head", true), [])
+    assert d.b.count("GetManagedObjects") == 1
+    d.changes(HEAD, .Other, Says {}, [])
+    let q = d.b.taken("GetManagedObjects")
+    d.b.reply(BLUEZ, q, "a{oa{sa{sv}}}", objects([(HCI, adapter(true)), (HEAD, device("Head", true))]))
+    d.turn()
+    assert d.line() == "Head" && d.m.due() is .None
+    d.changes("/org/bluez/hci5", .Other, Says {}, [])
+    assert d.b.count("GetManagedObjects") == 0
+}
+
+test "a set that cannot be read is tried twice, then when something changes" {
+    let d = desk()
+    let q = d.b.taken("GetNameOwner")
+    d.b.reply(dbus.BUS, q, "s", scootbar.fake.one(BLUEZ))
+    d.turn()
+    let first = d.b.taken("GetManagedObjects")
+    d.b.refuse(BLUEZ, first, "a.b.C")
+    d.turn()
+    assert d.b.count("GetManagedObjects") == 0 && d.m.due() is .Some(_)
+    d.later(50)
+    // An answer that is not one is a failure too.
+    let second = d.b.taken("GetManagedObjects")
+    d.b.reply(BLUEZ, second, "s", scootbar.fake.one("x"))
+    d.later(5000)
+    assert d.b.count("GetManagedObjects") == 0 && d.m.due() is .None
+    d.changes(HEAD, .Device, device("Head", true), [])
+    d.later(50)
+    assert d.b.count("GetManagedObjects") == 1
+}
+
+test "a property not said is asked for, its interface alone" {
+    let d = with([(HCI, adapter(true)), (HEAD, charged("Head", 80))])
+    d.changes(HEAD, .Battery, Says {}, ["Percentage"])
+    let q = d.b.taken("GetAll")
+    assert q.path == HEAD && q.body.view_of().find(0, q.body.len(), std.bytes.of_str(dbus.bluez.BATTERY)) < q.body.len()
+    // The device's own questions are its own.
+    d.changes(HEAD, .Device, Says {}, ["Name"])
+    d.changes(HCI, .Adapter, Says {}, ["Powered"])
+    assert d.b.count("GetAll") == 2
+    d.b.reply(BLUEZ, q, "a{sv}", Says { charge: .Some(3) }.all(.Battery))
+    let p = d.b.taken("GetAll")
+    d.b.reply(BLUEZ, p, "a{sv}", (if p.path == HCI { adapter(false) } else { device("New", true) }).all(if p.path == HCI { .Adapter } else { .Device }))
+    let r = d.b.taken("GetAll")
+    d.b.reply(BLUEZ, r, "a{sv}", (if r.path == HCI { adapter(false) } else { device("New", true) }).all(if r.path == HCI { .Adapter } else { .Device }))
+    d.turn()
+    assert d.line() == "off" && d.m.devices[0].name.view_of().eq(b"New") && d.m.devices[0].charge is .Some(3)
+}
+
+test "only BlueZ is believed, by the bus's word" {
+    let d = with([(HCI, adapter(true)), (HEAD, device("Head", true))])
+    d.b.signal(":1.66", HEAD, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", device("Lie", true).change(.Device, []))
+    d.b.signal(":1.66", "/", dbus.bluez.MANAGER, "InterfacesRemoved", "oas", removed(HEAD, [.Device]))
+    d.b.signal(":1.66", dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", scootbar.fake.three("org.bluez", BLUEZ, ""))
+    d.b.owner("org.bluezz", "", ":1.8")
+    d.turn()
+    assert d.line() == "Head"
+    d.changes(HEAD, .Device, Says {}, ["Name"])
+    let q = d.b.taken("GetAll")
+    // Asked by name, so someone else could have answered.
+    d.b.reply(":1.66", q, "a{sv}", device("Lie", true).all(.Device))
+    d.turn()
+    assert d.line() == "Head"
+    d.b.owner("org.bluez", BLUEZ, ":1.4")
+    d.turn()
+    assert d.line() == "" && d.b.count("GetManagedObjects") == 1
+    let r = d.b.taken("GetManagedObjects")
+    d.b.reply(BLUEZ, r, "a{oa{sa{sv}}}", objects([(HCI, adapter(true))]))
+    d.turn()
+    assert d.line() == ""
+}
+
+test "a full house keeps what it has, and takes in the rest" {
+    let all: Vec<(str, Says)> = []
+    for i in 0..10u64 { all.push(("/org/bluez/hci${i}", adapter(true))) }
+    for i in 10..90u64 { all.push(("/org/bluez/hci0/dev_${i}", device("d${i}", i == 11))) }
+    let d = with(all)
+    assert d.m.adapters.len() == MAX_ADAPTERS && d.m.devices.len() == MAX_DEVICES && d.line() == "d11" && d.m.said.len() == 1
+}
+
+test "turning it on and off" {
+    let d = desk()
+    assert d.m.toggle(mut d.b.c) == "no adapter"
+    let e = with([("/org/bluez/hci1", adapter(true)), (HCI, adapter(false))])
+    assert e.m.toggle(mut e.b.c) == ""
+    e.b.collect()
+    let q = e.b.taken("Set")
+    // The first by path, and the other way from now.
+    assert q.path == HCI && !q.open && q.body[q.body.len() - 4] == 1
+    e.b.c.fail("gone")
+    assert e.m.toggle(mut e.b.c) == "no system bus"
+}
+
+test "it is drawn at once when an adapter comes and goes" {
+    let d = with([(HCI, adapter(true))])
+    assert d.m.settle(1000, false) && !d.m.settle(1001, false)
+    d.changes(HCI, .Adapter, adapter(false), [])
+    assert !d.m.settle(1050, false) && d.m.settle(1100, false)
+    d.changes(HCI, .Adapter, adapter(false), [])
+    assert !d.m.settle(1500, false)
+    d.b.owner("org.bluez", BLUEZ, "")
+    d.turn()
+    assert d.m.settle(1501, false)
+}
+
+/// BlueZ and its devices come, go and change while calls and answers are on
+/// their way; once all has arrived, all is known.
+test "whatever happens to BlueZ, it is known in the end" {
+    verify.property(seed: 61, trials: 1500) { mut t =>
+        let paths = [HCI, HEAD, "/org/bluez/hci0/dev_BB"]
+        let real: Vec<Option<Says>> = [.None, .None, .None]
+        let owner: u64 = 0
+        let owners: u64 = 10
+        let d = Desk { b: scootbar.fake.Bus.new(), m: Bluetooth.new() }
+        if t.pick(2) == 0 { owner = 10 }
+        d.m.start(mut d.b.c)
+        d.b.collect()
+        let steps = t.uint_span(1, 40)
+        for n in 0..steps + 300 {
+            let i = t.pick(3)
+            let act = if n >= steps { 7 + n % 3 } else { t.pick(12) }
+            let from = ":1.${owner}"
+            let made = if i == 0 { adapter(t.pick(2) == 0) } else { device("n${t.pick(4)}", t.pick(2) == 0) }
+            if act == 0 {
+                let old = if owner > 0 { from.clone() } else { "" }
+                owners += 1
+                owner = if t.pick(3) == 0 { 0 } else { owners }
+                if old == "" && owner == 0 { continue }
+                for k in 0..3u64 { if t.pick(2) == 0 || owner == 0 { real[k] = .None } }
+                d.b.owner("org.bluez", old, if owner > 0 { ":1.${owner}" } else { "" })
+            } else if act <= 6 {
+                if owner == 0 { continue }
+                let kind: dbus.bluez.Kind = if i == 0 { .Adapter } else { .Device }
+                if real[i] is .Some(was) {
+                    if act == 1 {
+                        real[i] = .None
+                        d.b.signal(from, "/", dbus.bluez.MANAGER, "InterfacesRemoved", "oas", if i == 0 { removed(paths[i], [.Adapter]) } else { removed(paths[i], [.Device, .Battery]) })
+                    } else if act == 2 && i > 0 {
+                        // Its battery comes or goes.
+                        let now = Says { connected: was.connected, name: was.name.clone(), charge: if was.charge is .Some(_) { .None } else { .Some(t.pick(100).to_u8()) } }
+                        if now.charge is .Some(_) { d.b.signal(from, "/", dbus.bluez.MANAGER, "InterfacesAdded", "oa{sa{sv}}", added(paths[i], Says { charge: now.charge })) } else { d.b.signal(from, "/", dbus.bluez.MANAGER, "InterfacesRemoved", "oas", removed(paths[i], [.Battery])) }
+                        real[i] = .Some(now)
+                    } else if act == 3 && was.charge is .Some(_) {
+                        let now = Says { connected: was.connected, name: was.name.clone(), charge: .Some(t.pick(100).to_u8()) }
+                        d.b.signal(from, paths[i], dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", if t.pick(2) == 0 { now.change(.Battery, []) } else { Says {}.change(.Battery, ["Percentage"]) })
+                        real[i] = .Some(now)
+                    } else {
+                        made.charge = was.charge
+                        d.b.signal(from, paths[i], dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", if act == 4 { made.change(kind, []) } else { Says {}.change(kind, ["Name", "Powered"]) })
+                        real[i] = .Some(made)
+                    }
+                } else {
+                    real[i] = .Some(made.clone())
+                    // Now and then it does not say that it is there, only that it
+                    // changed.
+                    if act == 5 { d.b.signal(from, paths[i], dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", made.change(kind, [])) } else { d.b.signal(from, "/", dbus.bluez.MANAGER, "InterfacesAdded", "oa{sa{sv}}", added(paths[i], made)) }
+                }
+            } else if act == 7 || act == 10 {
+                if d.b.calls.try_remove(0) is .Some(q) {
+                    if q.member == "GetNameOwner" {
+                        if owner > 0 { d.b.reply(dbus.BUS, q, "s", scootbar.fake.one(from)) } else { d.b.refuse(dbus.BUS, q, "org.freedesktop.DBus.Error.NameHasNoOwner") }
+                    } else if q.member != "AddMatch" && owner == 0 {
+                        d.b.refuse(dbus.BUS, q, "org.freedesktop.DBus.Error.ServiceUnknown")
+                    } else if q.member == "GetManagedObjects" {
+                        let all: Vec<(str, Says)> = [("/org/bluez", Says {})]
+                        for k in 0..3u64 { if real[k] is .Some(s) { all.push((paths[k].clone(), s.clone())) } }
+                        d.b.reply(from, q, "a{oa{sa{sv}}}", objects(all))
+                    } else if q.member == "GetAll" {
+                        let k: dbus.bluez.Kind = if q.path == HCI { .Adapter } else if q.body.view_of().find(0, q.body.len(), b"Battery") < q.body.len() { .Battery } else { .Device }
+                        let said = false
+                        for j in 0..3u64 {
+                            if paths[j] == q.path && real[j] is .Some(s) && (k != .Battery || s.charge.is_some()) {
+                                d.b.reply(from, q, "a{sv}", s.all(k))
+                                said = true
+                            }
+                        }
+                        if !said { d.b.refuse(from, q, "org.freedesktop.DBus.Error.UnknownObject") }
+                    }
+                }
+            } else if act == 8 || act == 11 {
+                if d.b.arrive() { while d.b.c.next() is .Some(e) { d.m.heard(d.b.c, e) } }
+            } else {
+                d.b.c.now += 30
+                d.m.wake(mut d.b.c)
+                d.b.collect()
+            }
+        }
+        if d.b.wire.len() > 0 || d.b.calls.len() > 0 || d.m.due() is .Some(_) { return false }
+        if (d.m.adapters.len() == 1) != real[0].is_some() { return false }
+        if real[0] is .Some(s) && s.powered != .Some(d.m.adapters[0].powered) { return false }
+        let devices: u64 = 0
+        for k in 1..3u64 {
+            let .Some(s) = real[k] else { continue }
+            let .Some(i) = d.m.devices.find_index({ x => x.path.view_of().eq(std.bytes.of_str(paths[k])) }) else { return false }
+            devices += 1
+            if s.connected != .Some(d.m.devices[i].connected) || s.charge != d.m.devices[i].charge || s.name != .Some(scootbar.fake.text(d.m.devices[i].name)) { return false }
+        }
+        d.m.devices.len() == devices
+    }
+}
+
+test "a flood of damaged messages is taken in without harm" {
+    verify.property(seed: 62, trials: 1500) { mut t =>
+        let d = with([(HCI, adapter(true)), (HEAD, charged("Head", 80))])
+        for _ in 0..t.uint_span(1, 8) {
+            let kind = t.pick(6)
+            let body = match kind {
+                0 => added(HEAD, charged("x", 3))
+                1 => removed(HEAD, [.Device])
+                2 => objects([(HCI, adapter(true)), (HEAD, charged("Head", 80))])
+                3 => charged("y", 3).all(.Device)
+                4 => scootbar.fake.three("org.bluez", BLUEZ, ":1.4")
+                _ => charged("z", 3).change(.Device, ["Name"])
+            }
+            for _ in 0..t.pick(4) { body[t.pick(body.len())] = t.pick(256).to_u8() }
+            if t.pick(4) == 0 { body.truncate(t.pick(body.len())) }
+            match kind {
+                0 => d.b.signal(BLUEZ, "/", dbus.bluez.MANAGER, "InterfacesAdded", "oa{sa{sv}}", body)
+                1 => d.b.signal(BLUEZ, "/", dbus.bluez.MANAGER, "InterfacesRemoved", "oas", body)
+                2 => if d.b.take("GetManagedObjects") is .Some(q) { d.b.reply(BLUEZ, q, "a{oa{sa{sv}}}", body) }
+                3 => if d.b.take("GetAll") is .Some(q) { d.b.reply(BLUEZ, q, "a{sv}", body) }
+                4 => d.b.signal(dbus.BUS, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", body)
+                _ => d.b.signal(BLUEZ, HEAD, dbus.PROPERTIES, "PropertiesChanged", "sa{sv}as", body)
+            }
+            d.later(30)
+            for b in std.bytes.of_str(d.line()) { if b < 32 { return false } }
+        }
+        d.b.c.live()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn quiet(mut m: Bluetooth, mut c: dbus.Conn, change: [u8], mut v: scootbar.view.View, s: Settings) -> bool {
+    if !c.feed(change) { return false }
+    while c.next() is .Some(e) { m.heard(c, e) }
+    m.wake(mut c)
+    c.now += 100
+    let news = m.settle(c.now, false)
+    if news { m.show(s, mut v) }
+    news && m.due() is .None
+}
+
+test "a change of the charge allocates nothing" {
+    let d = with([(HCI, adapter(true)), (HEAD, charged("Head", 80))])
+    let v = scootbar.view.View {}
+    let s = Settings {}
+    let sent: Vec<Vec<u8>> = []
+    for n in [81u8, 82] { sent.push(scootbar.fake.packet(dbus.SIGNAL, 9, BLUEZ, 0, HEAD, dbus.PROPERTIES, "PropertiesChanged", "", "sa{sv}as", Says { charge: .Some(n) }.change(.Battery, []))) }
+    for i in 0..4u64 {
+        let _ = d.b.c.feed(sent[i % 2])
+        while d.b.c.next() is .Some(e) { d.m.heard(d.b.c, e) }
+        d.b.c.now += 100
+        let _ = d.m.settle(d.b.c.now, false)
+        d.m.show(s, mut v)
+    }
+    for i in 0..100u64 { assert quiet(mut d.m, mut d.b.c, sent[i % 2], mut v, s) }
+}
+
+test "the same owner told twice is no news, and the old one's error is nobody's" {
+    let d = with([(HCI, adapter(true))])
+    d.b.owner("org.bluez", "", BLUEZ)
+    d.turn()
+    assert d.line() == "on" && d.b.count("GetManagedObjects") == 0
+    d.changes(HEAD, .Device, device("Head", true), [])
+    d.later(60)
+    let old = d.b.taken("GetManagedObjects")
+    d.b.owner("org.bluez", BLUEZ, ":1.4")
+    d.turn()
+    assert d.b.count("GetManagedObjects") == 1
+    d.b.refuse(dbus.BUS, old, "org.freedesktop.DBus.Error.NoReply")
+    d.later(100)
+    assert d.b.count("GetManagedObjects") == 1 && d.m.due() is .None
+}

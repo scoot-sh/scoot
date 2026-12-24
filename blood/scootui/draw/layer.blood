@@ -1,0 +1,318 @@
+/// The pixels of a band, XRGB, and what the painters do to them.
+namespace scootui.draw.layer
+
+pub struct Layer {
+    pub pixels: Vec<u8>
+    pub width: i64
+    pub height: i64
+}
+
+/// Something to paint with, 255 of 255 when nothing shows through.
+@derive(Copy, Eq)
+pub struct Ink {
+    pub color: scootkit.tile.Color
+    pub alpha: u32
+}
+
+pub fn solid(color: scootkit.tile.Color) -> Ink { Ink { color, alpha: 255 } }
+
+/// `a` of `b`, both of 255.
+pub fn of(a: u32, b: u32) -> u32 { (a * b + 127) / 255 }
+
+/// A share from 0 to 1 counted to 255.
+pub fn level(share: f32) -> u32 { (std.f32.clamp(share, 0.0, 1.0) * 255.0).round().to_u32() }
+
+pub fn Layer.all(l: Layer) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: 0, y: 0, w: l.width, h: l.height } }
+
+/// A color as two words, red and blue in one and green in the other, so that
+/// one multiplication does two channels.
+@derive(Copy)
+priv struct Halves {
+    rb: u32
+    g: u32
+}
+
+priv fn halves(c: scootkit.tile.Color) -> Halves { Halves { rb: c.r.to_u32() << 16 | c.b.to_u32(), g: c.g.to_u32() } }
+
+priv const ODD: u32 = 0xff00ff
+
+/// `(ink * alpha + under * (255 - alpha) + 127) / 255` in every channel.
+/// Dividing by 255 is adding the high byte and one, then dropping the low.
+@overflow(wrap)
+priv fn Halves.over(h: Halves, under: u32, alpha: u32) -> u32 {
+    let keep = 255 - alpha
+    let rb = h.rb * alpha + (under & ODD) * keep + 0x80_0080
+    let g = h.g * alpha + (under >> 8 & 0xff) * keep + 0x80
+    0xff000000 | (rb + (rb - 0x1_0001 >> 8 & ODD)) >> 8 & ODD | (g + (g - 1 >> 8)) & 0xff00
+}
+
+/// `over` for four pixels.
+@overflow(wrap)
+priv fn Halves.over4(h: Halves, under: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
+    let (odd, eight, low) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0xff))
+    let keep = std.simd.u32x4.splat(255) - alpha
+    let rb = std.simd.u32x4.splat(h.rb) * alpha + (under & odd) * keep + std.simd.u32x4.splat(0x80_0080)
+    let g = std.simd.u32x4.splat(h.g) * alpha + (under >> eight & low) * keep + std.simd.u32x4.splat(0x80)
+    let rb = rb + ((rb - std.simd.u32x4.splat(0x1_0001)) >> eight & odd)
+    let g = g + ((g - std.simd.u32x4.splat(1)) >> eight)
+    std.simd.u32x4.splat(0xff000000) | rb >> eight & odd | g & std.simd.u32x4.splat(0xff00)
+}
+
+pub fn Layer.blend(mut l: Layer, x: i64, y: i64, color: scootkit.tile.Color, alpha: u32) {
+    if alpha != 0 && x >= 0 && y >= 0 && x < l.width && y < l.height {
+        let at = ((y * l.width + x) * 4).to_u64()
+        l.pixels.put_u32_le(at, halves(color).over(std.bytes.load_u32_le(l.pixels, at), alpha))
+    }
+}
+
+/// Lays `ink` over columns `from..to` of row `y`.
+priv fn Layer.run(mut l: Layer, from: i64, to: i64, y: i64, ink: Ink) {
+    let (from, to) = (std.num.max(from, 0), std.num.min(to, l.width))
+    if from >= to || y < 0 || y >= l.height || ink.alpha == 0 { return }
+    let at = ((y * l.width + from) * 4).to_u64()
+    let (h, end) = (halves(ink.color), at + ((to - from) * 4).to_u64())
+    let alpha = std.simd.u32x4.splat(ink.alpha)
+    while at + 16 <= end {
+        h.over4(std.simd.u32x4.load(l.pixels, at), alpha).store(mut l.pixels, at)
+        at += 16
+    }
+    while at < end {
+        l.pixels.put_u32_le(at, h.over(std.bytes.load_u32_le(l.pixels, at), ink.alpha))
+        at += 4
+    }
+}
+
+/// Lays `ink` through `coverage`, `width` bytes a row, its corner at `x`, `y`,
+/// where it is inside `clip`.
+pub fn Layer.stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, ink: Ink, clip: scootui.draw.geom.Rect) {
+    if width <= 0 { return }
+    let box = scootui.draw.geom.Rect { x, y, w: width, h: coverage.len().to_i64() / width }
+    let seen = box.meet(clip).meet(l.all())
+    let h = halves(ink.color)
+    for py in seen.y..seen.bottom() {
+        let from = ((py - y) * width + seen.x - x).to_u64()
+        let to = ((py * l.width + seen.x) * 4).to_u64()
+        for i in 0..seen.w.to_u64() {
+            let c = coverage[from + i].to_u32()
+            if c != 0 {
+                let alpha = if ink.alpha == 255 { c } else { of(c, ink.alpha) }
+                l.pixels.put_u32_le(to + i * 4, h.over(std.bytes.load_u32_le(l.pixels, to + i * 4), alpha))
+            }
+        }
+    }
+}
+
+/// Lays a picture of `side` by `side` BGRA pixels, already multiplied by their
+/// alpha, at `x`, `y`.
+pub fn Layer.picture(mut l: Layer, pixels: [u8], side: i64, x: i64, y: i64) {
+    let seen = scootui.draw.geom.Rect { x, y, w: side, h: side }.meet(l.all())
+    for py in seen.y..seen.bottom() {
+        let from = (((py - y) * side + seen.x - x) * 4).to_u64()
+        let to = ((py * l.width + seen.x) * 4).to_u64()
+        for i in 0..seen.w.to_u64() {
+            let (s, d) = (from + i * 4, to + i * 4)
+            let keep = 255 - pixels[s + 3].to_u32()
+            if keep == 255 { continue }
+            for k: u64 in 0..4 { l.pixels[d + k] = std.num.min(pixels[s + k].to_u32() + (l.pixels[d + k].to_u32() * keep + 127) / 255, 255).to_u8() }
+        }
+    }
+}
+
+/// A rectangle whose corners are quarter circles.
+@derive(Copy, Eq)
+pub struct Rounded {
+    pub rect: scootui.draw.geom.Rect
+    pub radius: i64
+}
+
+pub fn rounded(rect: scootui.draw.geom.Rect, radius: i64) -> Rounded {
+    Rounded { rect, radius: std.num.max(std.num.min(radius, std.num.min(rect.w / 2, rect.h / 2)), 0) }
+}
+
+/// Larger by `by` all around, cut off where the band begins.
+pub fn Rounded.grow(r: Rounded, by: i64) -> Rounded {
+    let (x, y) = (scootui.draw.geom.less(r.rect.x, by), scootui.draw.geom.less(r.rect.y, by))
+    rounded(scootui.draw.geom.Rect { x, y, w: r.rect.right() + by - x, h: r.rect.bottom() + by - y }, r.radius + by)
+}
+
+/// Smaller by `by` all around.
+priv fn Rounded.inset(r: Rounded, by: i64) -> Rounded {
+    rounded(scootui.draw.geom.Rect { x: r.rect.x + by, y: r.rect.y + by, w: scootui.draw.geom.less(r.rect.w, 2 * by), h: scootui.draw.geom.less(r.rect.h, 2 * by) }, scootui.draw.geom.less(r.radius, by))
+}
+
+/// How far `at` is past the straight part of a side from `start` to `end`, or
+/// a negative number when it is not.
+priv fn past(at: i64, start: i64, end: i64, radius: i64) -> f64 {
+    if at < start + radius { (start + radius).to_f64() - (at.to_f64() + 0.5) } else if at >= end - radius { at.to_f64() + 0.5 - (end - radius).to_f64() } else { -1.0 }
+}
+
+/// How much of pixel `x`, `y`, which is in its rectangle, the shape covers.
+/// Only on the edge itself does it take a root to tell.
+priv fn Rounded.cover(r: Rounded, x: i64, y: i64) -> u32 {
+    if r.radius == 0 { return 255 }
+    let dx = past(x, r.rect.x, r.rect.right(), r.radius)
+    let dy = past(y, r.rect.y, r.rect.bottom(), r.radius)
+    if dx < 0.0 || dy < 0.0 { return 255 }
+    let (far, in, out) = (dx * dx + dy * dy, r.radius.to_f64() - 0.5, r.radius.to_f64() + 0.5)
+    if far <= in * in { return 255 }
+    if far >= out * out { return 0 }
+    (std.f64.clamp(out - far.sqrt(), 0.0, 1.0) * 255.0).round().to_u32()
+}
+
+/// How many columns at each end of row `y` the shape leaves out whole.
+priv fn Rounded.bare(r: Rounded, y: i64) -> i64 {
+    let (dy, out) = (past(y, r.rect.y, r.rect.bottom(), r.radius), r.radius.to_f64() + 0.5)
+    if dy < 0.0 { return 0 }
+    std.num.max((r.radius.to_f64() - std.f64.max(out * out - dy * dy, 0.0).sqrt()).floor().to_i64() - 1, 0)
+}
+
+/// How many columns at each end of row `y` may be covered in part.
+priv fn Rounded.bent(r: Rounded, y: i64) -> i64 {
+    if y < r.rect.y + r.radius || y >= r.rect.bottom() - r.radius { r.radius } else { 0 }
+}
+
+pub fn Layer.fill(mut l: Layer, r: Rounded, ink: Ink) {
+    let (left, right) = (r.rect.x, r.rect.right())
+    for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+        let bent = r.bent(y)
+        l.ends(r, y, bent, ink)
+        l.run(left + bent, right - bent, y, ink)
+    }
+}
+
+/// The bent ends of a row: both sides mirror each other.
+priv fn Layer.ends(mut l: Layer, r: Rounded, y: i64, bent: i64, ink: Ink) {
+    if bent == 0 { return }
+    for i in r.bare(y)..bent {
+        let share = r.cover(r.rect.x + i, y)
+        if share == 255 {
+            l.run(r.rect.x + i, r.rect.x + bent, y, ink)
+            return l.run(r.rect.right() - bent, r.rect.right() - i, y, ink)
+        }
+        let alpha = of(ink.alpha, share)
+        l.blend(r.rect.x + i, y, ink.color, alpha)
+        l.blend(r.rect.right() - 1 - i, y, ink.color, alpha)
+    }
+}
+
+/// A line `width` thick just inside the shape's edge.
+pub fn Layer.stroke(mut l: Layer, r: Rounded, width: i64, ink: Ink) {
+    if r.rect.is_empty() || width == 0 || ink.alpha == 0 { return }
+    let width = std.num.min(width, std.num.min((r.rect.w + 1) / 2, (r.rect.h + 1) / 2))
+    let hole = r.inset(width)
+    let (left, right) = (r.rect.x, r.rect.right())
+    for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+        let outer = y < r.rect.y + width || y >= r.rect.bottom() - width
+        if r.bent(y) == 0 {
+            if outer { l.run(left, right, y, ink) } else {
+                l.run(left, left + width, y, ink)
+                l.run(right - width, right, y, ink)
+            }
+            continue
+        }
+        let zone = std.num.min(std.num.max(r.radius, width), (r.rect.w + 1) / 2)
+        for i in r.bare(y)..zone {
+            let x = left + i
+            let gone = if hole.rect.holds(x, y) { hole.cover(x, y) } else { 0 }
+            let share = r.cover(x, y)
+            // From here to the middle there is only hole.
+            if gone == 255 { break }
+            if share <= gone { continue }
+            let alpha = of(ink.alpha, share - gone)
+            l.blend(x, y, ink.color, alpha)
+            if right - 1 - i >= left + zone { l.blend(right - 1 - i, y, ink.color, alpha) }
+        }
+        if outer { l.run(left + zone, right - zone, y, ink) }
+    }
+}
+
+/// Light along the top edge, gone where the corners have turned away.
+pub fn Layer.edge_light(mut l: Layer, r: Rounded, ink: Ink) {
+    l.run(r.rect.x + r.radius, r.rect.right() - r.radius, r.rect.y, ink)
+    let span = std.num.max(r.radius * 2, 1)
+    for i in 0..r.radius {
+        let ramp = std.num.min((i * 2 + 1) * 255 / span, 255).to_u32()
+        let alpha = of(ink.alpha, of(r.cover(r.rect.x + i, r.rect.y), ramp))
+        l.blend(r.rect.x + i, r.rect.y, ink.color, alpha)
+        l.blend(r.rect.right() - 1 - i, r.rect.y, ink.color, alpha)
+    }
+}
+
+/// A soft shadow for shapes of one corner radius, worked out once.
+pub struct Shadow {
+    blur: i64
+    drop: i64
+    radius: i64
+    /// Alpha by depth into the shadow, from `blur` outside its edge.
+    edge: Vec<u8>
+    /// The same around a corner: `radius + blur` squared.
+    corner: Vec<u8>
+}
+
+pub fn Shadow.new(blur: i64, drop: i64, alpha: u32, radius: i64) -> Shadow {
+    let s = Shadow { blur, drop, radius, edge: Vec.with_capacity_u8((2 * blur + 1).to_u64()), corner: Vec.with_capacity_u8(((radius + blur) * (radius + blur)).to_u64()) }
+    for k in 0 - blur..blur + 1 { s.edge.push(strength(blur, alpha, 0.0 - (k.to_f64() + 0.5))) }
+    let r = radius.to_f64()
+    for u in 0 - blur..radius {
+        for v in 0 - blur..radius {
+            let (dx, dy) = (r - (u.to_f64() + 0.5), r - (v.to_f64() + 0.5))
+            s.corner.push(strength(blur, alpha, (dx * dx + dy * dy).sqrt() - r))
+        }
+    }
+    s
+}
+
+/// The shadow's alpha `d` pixels outside its edge.
+priv fn strength(blur: i64, alpha: u32, d: f64) -> u8 {
+    let b = blur.to_f64()
+    let x = std.f64.clamp((d + b) / (2.0 * b), 0.0, 1.0)
+    ((1.0 - x * x * (3.0 - 2.0 * x)) * alpha.to_f64()).round().to_u8()
+}
+
+/// The alpha `u` columns and `v` rows into the shadow's box.
+priv fn Shadow.at(s: Shadow, u: i64, v: i64) -> u32 {
+    if u < 0 - s.blur || v < 0 - s.blur { return 0 }
+    if u < s.radius && v < s.radius { return s.corner[((u + s.blur) * (s.radius + s.blur) + v + s.blur).to_u64()].to_u32() }
+    s.edge[(std.num.min(std.num.min(u, v), s.blur) + s.blur).to_u64()].to_u32()
+}
+
+/// Paints the shadow `r` throws, but not under what `r` itself will cover.
+pub fn Layer.shadow(mut l: Layer, s: Shadow, r: Rounded, ink: Ink) {
+    if ink.alpha == 0 { return }
+    let (left, right) = (r.rect.x, r.rect.right())
+    let (top, bottom) = (r.rect.y + s.drop, r.rect.bottom() + s.drop)
+    for y in std.num.max(top - s.blur, 0)..std.num.min(bottom + s.blur, l.height) {
+        let v = std.num.min(y - top, bottom - 1 - y)
+        let hole = r.covered(y)
+        l.shade(s, std.num.max(left - s.blur, 0), std.num.min(right + s.blur, hole.0), y, v, r.rect, ink)
+        l.shade(s, std.num.max(std.num.max(left - s.blur, 0), hole.1), right + s.blur, y, v, r.rect, ink)
+    }
+}
+
+priv fn Layer.shade(mut l: Layer, s: Shadow, from: i64, to: i64, y: i64, v: i64, box: scootui.draw.geom.Rect, ink: Ink) {
+    let to = std.num.min(to, l.width)
+    // Away from the corners the row is one shade.
+    let (even, end) = (box.x + s.radius, box.right() - s.radius)
+    let x = from
+    while x < to {
+        if x >= even && x < end && v < s.radius {
+            let stop = std.num.min(end, to)
+            l.run(x, stop, y, Ink { color: ink.color, alpha: of(s.at(s.radius, v), ink.alpha) })
+            x = stop
+        } else {
+            l.blend(x, y, ink.color, of(s.at(std.num.min(x - box.x, box.right() - 1 - x), v), ink.alpha))
+            x += 1
+        }
+    }
+}
+
+/// The columns of row `y` that the shape covers whole; from and to are 0 when
+/// it is not there.
+priv fn Rounded.covered(r: Rounded, y: i64) -> (i64, i64) {
+    if y < r.rect.y || y >= r.rect.bottom() { return (0, 0) }
+    let into = std.num.min(y - r.rect.y, r.rect.bottom() - 1 - y)
+    if into >= r.radius { return (r.rect.x, r.rect.right()) }
+    let (edge, dy) = (r.radius.to_f64() - 0.5, r.radius.to_f64() - (into.to_f64() + 0.5))
+    let inset = std.f64.clamp((edge - std.f64.max(edge * edge - dy * dy, 0.0).sqrt()).ceil(), 0.0, r.radius.to_f64()).to_i64()
+    (r.rect.x + inset, r.rect.right() - inset)
+}

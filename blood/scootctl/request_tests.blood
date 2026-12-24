@@ -1,0 +1,81 @@
+/// Command lines against what Rust makes of them.
+namespace scootctl
+
+priv fn words_of(given: str) -> Vec<str> { if given.is_empty() { [] } else { given.split("~") } }
+
+priv fn outcome(given: str) -> str {
+    try {
+        match Job.parse(words_of(given))? {
+            .Show(q) => sent(q, "", false, false)
+            .Raw(q) => sent(q, "", true, false)
+            .Save { request, path } => sent(request, path, false, false)
+            .Follow(events) => {
+                let kinds: Vec<ipc.EventKind> = []
+                for k in events { kinds.push(k) }
+                sent(.Subscribe(kinds), "", false, false)
+            }
+            .LockAndWait => sent(.Action(.Lock), "", false, true)
+        }
+    } catch { Usage { why } => "!${why}" }
+}
+
+/// The probe's four fields, as the Rust parser has them.
+priv fn sent(q: ipc.Request, path: str, json: bool, wait: bool) -> str { "=${ipc.encode_request(q).trim()}|${path}|${json}|${wait}" }
+
+priv fn differing(cases: [Case]) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in cases { if outcome(c.given) != c.answer { out.push("${c.given} gave ${outcome(c.given)}") } }
+    out
+}
+
+test "every request and action says what Rust says" { assert differing(LINES) == [] }
+
+test "what Rust refuses is refused in its words" { assert differing(WRONG_LINES) == [] }
+
+priv fn whole(text: str) -> str { if whole_of(text, 18_446_744_073_709_551_615) is .Some(n) { "${n}" } else { "no" } }
+
+priv fn int(text: str) -> str { if int_of(text) is .Some(n) { "${n}" } else { "no" } }
+
+priv fn real(text: str) -> str {
+    let .Some(x) = real_of(text) else { return "no" }
+    let out = std.bytes.Bytes.new()
+    ipc.push_float(mut out, x)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+test "numbers are read as Rust reads them" {
+    assert whole("0") == "0" && whole("+7") == "7" && whole("007") == "7" && whole("18446744073709551615") == "18446744073709551615"
+    for bad in ["", "+", "-1", "-0", "1 ", " 1", "1_0", "1.0", "0x1", "18446744073709551616", "99999999999999999999", "++1", "٣"] { assert whole(bad) == "no" }
+    assert int("-2147483648") == "-2147483648" && int("2147483647") == "2147483647" && int("-0") == "0" && int("+3") == "3"
+    for bad in ["2147483648", "-2147483649", "-", "-+1", "--1", "+-1"] { assert int(bad) == "no" }
+}
+
+test "fractions are read as Rust reads them" {
+    assert real("1.5") == "1.5" && real(".5") == "0.5" && real("5.") == "5.0" && real("-1E-3") == "-0.001" && real("+1e+2") == "100.0" && real("-0") == "-0.0"
+    for endless in ["inf", "-INFINITY", "NaN", "1e400"] { assert real(endless) == "null" }
+    assert real("1e-400") == "0.0"
+    for bad in ["", ".", "-", "e1", "1e", "1e+", "1.2.3", " 1", "1 ", "1_0", "infin", "--1", "0x1", "1,5"] { assert real(bad) == "no" }
+}
+
+test "a scale must be a number that has an end" {
+    for bad in ["inf", "nan", "1e999", "-infinity", "x"] { assert outcome("output-scale~1~${bad}") == "!invalid scale: `${bad}`" }
+}
+
+test "a look's name is short and plain" {
+    assert is_look_name("a") && is_look_name("a-1") && is_look_name("x".repeat(32))
+    for bad in ["", "A", "a b", "a/b", "é", "x".repeat(33)] { assert !is_look_name(bad) }
+}
+
+test "any words are a request or a refusal" {
+    let some = ["action", "toast", "pointer", "screenshot", "subscribe", "shortcut-bind", "--output", "--out", "--value", "focus-workspace-index", "click", "1", "-1", "", "é", "lock", "--wait", "reset", "output-scale", "apply", "--for", "auto", "--light", "x"]
+    verify.property(seed: 4, trials: 20_000) { mut t =>
+        let args: Vec<str> = []
+        for _ in 0..t.pick(7) { args.push(some[t.pick(some.len())].clone()) }
+        let looked = try { look_command(args)?.len() > 0 } catch { Usage { why } => why.len() > 0 }
+        let asked = try { {
+            let _ = Job.parse(args)?
+            true
+        } } catch { Usage { why } => why.len() > 0 }
+        looked && asked
+    }
+}

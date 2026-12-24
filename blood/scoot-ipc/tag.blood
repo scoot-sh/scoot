@@ -1,0 +1,81 @@
+/// The member that says which message, or which action, an object is.
+namespace ipc
+
+/// Which of `names` the member `tag` holds, or the element `skip` of an array.
+/// An `inner` tag may be a number too: serde numbers the names where it reads
+/// from what it has already parsed. Such a refusal has no place.
+pub fn tagged(node: std.json.DocNode, skip: u64, tag: str, names: [str], what: str, inner: bool) -> u64 fails { Wrong } {
+    if node.is_array() {
+        let .Some(e) = node.at(skip) else { fail Wrong { why: "missing field `${tag}`", place: .End } }
+        return tag_of(e, names, inner)?
+    }
+    if !node.is_object() { fail Wrong { why: "invalid type: ${found(node)}, expected internally tagged enum ${what}", place: .End } }
+    let it = node.fields()
+    let at: Option<u64> = .None
+    while it.next(node) is .Some(f) {
+        if !f.key_eq(tag) { continue }
+        if at.is_some() { fail Wrong { why: "duplicate field `${tag}`", place: .SecondTag } }
+        at = .Some(tag_of(f.value, names, inner)?)
+    }
+    let .Some(i) = at else { fail Wrong { why: "missing field `${tag}`", place: .End } }
+    i
+}
+
+priv fn tag_of(node: std.json.DocNode, names: [str], inner: bool) -> u64 fails { Wrong } {
+    if node.as_str_bytes() is .Some(name) {
+        return try { named(name, names)? } catch { Wrong { why, .. } => fail Wrong { why, place: .Tag } }
+    }
+    if inner && node.is_number() && number(node) is .Whole(n) {
+        if n < names.len() { return n }
+        fail Wrong { why: "invalid value: integer `${n}`, expected variant index 0 <= i < ${names.len()}" }
+    }
+    fail Wrong { why: "invalid type: ${found(node)}, expected variant identifier", place: .Tag }
+}
+
+/// ` at line 1 column 12`, as serde puts it, or nothing where it cannot tell.
+pub fn spot(line: [u8], tag: str, place: Place) -> str {
+    let column = match place {
+        .Nowhere => return ""
+        .End => line.len()
+        _ => tag_end(line, tag, place) ?? line.len()
+    }
+    " at line 1 column ${column}"
+}
+
+/// Just after the tag's value, or just before it if that is an array or an
+/// object; or before the colon of a second tag.
+priv fn tag_end(line: [u8], tag: str, place: Place) -> u64 fails { std.json.Bad } {
+    let p = std.json.Pull.new(line)
+    if p.peek_kind()? is .Array {
+        p.enter_array()?
+        let _ = p.next_elem_kind()?
+        return after_value(mut p)?
+    }
+    p.enter_object()?
+    let scratch = std.bytes.Bytes.new()
+    let met = false
+    loop {
+        let .Some(key) = p.next_field_key_bytes(mut scratch)? else { return line.len() }
+        if key.eq(tag) {
+            if place == .Tag { return after_value(mut p)? }
+            if met { return key_end(line, p.offset()) }
+            met = true
+        }
+        p.skip_value()?
+    }
+}
+
+priv fn after_value(mut p: std.json.Pull) -> u64 fails { std.json.Bad } {
+    let raw = p.read_raw()?
+    let n = raw.len()
+    let whole = n == 0 || raw[0] != '{' && raw[0] != '['
+    if whole { p.offset() } else { p.offset() - n }
+}
+
+/// The reader is past the colon by now.
+priv fn key_end(line: [u8], at: u64) -> u64 {
+    let end = at
+    while end > 0 && line[end - 1] != '"' { end -= 1 }
+    while end < at && line[end] != ':' { end += 1 }
+    end
+}

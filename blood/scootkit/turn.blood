@@ -85,13 +85,17 @@ pub fn Turn.came<W: std.Copy + std.Eq>(mut t: Turn<W>, i: u64, how: u32) {
     t.raw.put_u32_le(i * 8 + 4, std.bytes.load_u32_le(t.raw, i * 8 + 4) & 0xffff | how << 16)
 }
 
-/// The next that is ready and for what, in the order they were added.
+/// The next that is ready and for what, in the order they were added. One name
+/// given to several in a row is told once, with all that came for it.
 pub fn Turn.next<W: std.Copy + std.Eq>(mut t: Turn<W>) -> Option<(W, u32)> {
     while t.read < t.names.len() {
-        let i = t.read
-        t.read += 1
-        let how = std.bytes.load_u32_le(t.raw, i * 8 + 4) >> 16
-        if how != 0 { return .Some((t.names[i], how)) }
+        let who = t.names[t.read]
+        let how: u32 = 0
+        while t.read < t.names.len() && t.names[t.read] == who {
+            how |= std.bytes.load_u32_le(t.raw, t.read * 8 + 4) >> 16
+            t.read += 1
+        }
+        if how != 0 { return .Some((who, how)) }
     }
     .None
 }

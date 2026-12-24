@@ -1,0 +1,73 @@
+/// Text from outside, made fit to show: what PAM says, a person's name.
+namespace scootlock.words
+
+/// Marks that hide or reorder text.
+priv fn unseen(c: u32) -> bool { c == 0x200b || c == 0x200e || c == 0x200f || c == 0x61c || c == 0x2060 || c >= 0xe0000 && c <= 0xe007f }
+
+priv fn turns(c: u32) -> bool { c < 0x20 || c >= 0x7f && c < 0xa0 || c >= 0x202a && c <= 0x202e || c >= 0x2066 && c <= 0x2069 }
+
+priv fn breaks(c: u32) -> bool { c == 10 || c == 13 || c == 11 || c == 12 || c == 0x85 || c == 0x2028 || c == 0x2029 }
+
+priv fn blank(c: u32) -> bool { c == ' ' || turns(c) || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff }
+
+/// `text` with its blanks run together and at most `lines` lines, cut with an
+/// ellipsis at `bytes` bytes or `chars` characters.
+pub fn fit(text: [u8], bytes: u64, chars: u64, lines: u64) -> str {
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    let line: u64 = 1
+    // A gap to be left before the next character: none, a blank, a line's.
+    let gap: u32 = 0
+    let count: u64 = 0
+    // Where to cut if it gets too long: one less than fits, for the ellipsis.
+    let cut: u64 = 0
+    let over = false
+    while at < text.len() {
+        let c = scootkit.text.next_char(text, mut at)
+        if unseen(c) { continue }
+        if breaks(c) && lines > 1 { gap = 10; continue }
+        if blank(c) || breaks(c) { gap = std.num.max(gap, 1); continue }
+        if gap == 10 && !out.is_empty() {
+            line += 1
+            if line > lines { over = true; break }
+        }
+        if gap > 0 && !out.is_empty() {
+            out.push_byte(if gap == 10 { 10 } else { ' ' })
+            count += 1
+        }
+        gap = 0
+        scootkit.text.push_char(mut out, c)
+        count += 1
+        if out.len() + 3 <= bytes && count < chars { cut = out.len() }
+        if out.len() > bytes || count > chars { over = true; break }
+    }
+    if over {
+        out.truncate(cut)
+        while out.len() > 0 && (out[out.len() - 1] == ' ' || out[out.len() - 1] == 10) { out.truncate(out.len() - 1) }
+        out.push_str("…")
+    }
+    out.to_str() ?? ""
+}
+
+/// What the message row takes: two lines, so that a lockout's wait is seen.
+pub fn message(text: [u8]) -> str { fit(text, 480, 120, 2) }
+
+pub fn name(text: [u8]) -> str { fit(text, 128, 0xffff, 1) }
+
+/// The last two things PAM said of an attempt.
+pub struct Notes {
+    priv before: str = ""
+    priv last: str = ""
+}
+
+pub fn Notes.new() -> Notes { Notes {} }
+
+pub fn Notes.add(mut n: Notes, text: [u8]) {
+    let said = message(text)
+    if said == "" { return }
+    n.before = n.last.clone()
+    n.last = said
+}
+
+/// Both together, or "".
+pub fn Notes.joined(n: Notes) -> str { if n.before == "" { n.last.clone() } else { "${n.before} ${n.last}" } }

@@ -1,0 +1,5 @@
+Package {
+    name: "lock_pixels"
+    entry: "pixels.main"
+    deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" } }, Dep { name: "scootui", source: .Path { path: "../../scootui" } }]
+}

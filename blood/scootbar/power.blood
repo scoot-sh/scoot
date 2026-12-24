@@ -223,9 +223,15 @@ pub fn Power.close(mut p: Power) needs { std.os.Libc } {
 }
 
 /// What to poll: the bus's socket and for what, its watch, its timer.
-pub fn Power.waits(p: Power) -> [(i32, i16); 3] {
-    if p.link.len() == 0 { return [(-1, 1), (-1, 1), (-1, 1)] }
-    [(p.link[0].socket, p.link[0].wants()), (p.link[0].watch, 1), (p.link[0].timer, 1)]
+/// What can wake it: the link to the bus, or a second press that did not come.
+@derive(Copy, Eq)
+pub enum Source { Bus(dbus.Part), Late }
+
+pub fn Power.sources(p: Power) -> [(i32, i16, Source); 4] {
+    let late = (p.late, scootkit.turn.IN, Source.Late)
+    if p.link.len() == 0 { return [late, (-1, 0, .Late), (-1, 0, .Late), (-1, 0, .Late)] }
+    let l = p.link[0].sources()
+    [(l[0].0, l[0].1, .Bus(.Socket)), (l[1].0, l[1].1, .Bus(.Watch)), (l[2].0, l[2].1, .Bus(.Timer)), late]
 }
 
 pub fn Power.look(mut p: Power) needs { std.sys.Env, scootkit.sys.Sys } {
@@ -308,7 +314,7 @@ priv fn Power.call(mut p: Power, token: u64) -> bool needs { std.os.Libc, dbus.s
 }
 
 /// The second press did not come. True if one was waited for.
-pub fn Power.too_late(mut p: Power) -> bool needs { std.os.Libc } {
+priv fn Power.too_late(mut p: Power) -> bool needs { std.os.Libc } {
     let spent: [u8; 8] = [0; 8]
     // Rearmed since: this was the old time.
     if (std.os.Libc.read(p.late, mut spent) ?? 0) <= 0 { return false }
@@ -317,12 +323,13 @@ pub fn Power.too_late(mut p: Power) -> bool needs { std.os.Libc } {
     was
 }
 
-/// The bus's socket, watch or timer is ready. True if something shows for it.
-pub fn Power.ready(mut p: Power, socket: bool, watch: bool, timer: bool) -> bool needs { std.os.Libc, dbus.sys.Sys } {
+/// Acts on `part`, which is ready. True if something shows for it.
+pub fn Power.ready(mut p: Power, part: Source) -> bool needs { std.os.Libc, dbus.sys.Sys } {
+    let .Bus(ready) = part else { return p.too_late() }
+    if p.link.len() == 0 { return false }
     let changed = false
     let up = false
-    if p.link.len() == 0 { return false }
-    p.link[0].turn(socket, watch, timer)
+    p.link[0].ready(.Some(ready))
     while p.link[0].conn.next() is .Some(e) {
         if e.what == .Ready { up = true }
         else if e.what == .Reply {

@@ -1,0 +1,89 @@
+/// The password field's measures at one scale.
+namespace scootui.draw.shape
+
+/// How much of the message row's lines the message takes, and from where:
+/// the caps-lock line stands under a message at the first lines.
+@derive(Copy, Eq)
+pub enum Share { Nothing, First { lines: i64 }, Last }
+
+@derive(Copy, Eq)
+pub struct Shape {
+    pub scale: f32
+    pub width: i64
+    pub height: i64
+    pub lead: i64
+    pub trail: i64
+    pub dot: i64
+    pub step: i64
+    pub slot: i64
+    pub right: i64
+    pub fit: i64
+    pub caret_h: i64
+}
+
+pub fn Shape.new(scale: f32, compact: bool, badge: bool) -> Shape {
+    let px = Pixels { scale: std.f32.clamp(scale, 1.0, 4.0) }
+    let width = px.of(if compact { 320 } else { 360 })
+    let height = px.of(if compact { 44 } else { 48 })
+    let lead = (height.to_f32() * 0.42).round().to_i64()
+    let trail = (height.to_f32() * 0.34).round().to_i64()
+    let (dot, step, slot) = (px.of(8), px.of(14), px.of(16))
+    let right = width - trail - slot - (if badge { px.of(34) } else { 0 }) - px.of(14)
+    Shape { scale: px.scale, width, height, lead, trail, dot, step, slot, right, fit: (right - lead - dot) / step + 1, caret_h: (height.to_f32() * 0.42).round().to_i64() }
+}
+
+@derive(Copy, Eq)
+pub struct Pixels { pub scale: f32 }
+
+/// `n` logical pixels in the device's.
+pub fn Pixels.of(p: Pixels, n: i64) -> i64 { (n.to_f32() * p.scale).round().to_i64() }
+
+pub fn Shape.px(s: Shape, n: i64) -> i64 { Pixels { scale: s.scale }.of(n) }
+
+/// How far a dot's lift, overshoot and all, goes above the field.
+pub fn Shape.lift(s: Shape) -> i64 { (s.px(4).to_f32() * 1.1).ceil().to_i64() }
+
+/// Where the message row starts under a field at `y`.
+pub fn Shape.row_top(s: Shape, y: i64) -> i64 { y + s.height + s.px(12) }
+
+/// All that any state of a field at `x`, `y` may touch: ring, halo, shadow
+/// and shake.
+pub fn Shape.reach(s: Shape, x: i64, y: i64) -> scootui.draw.geom.Rect {
+    let ring = s.px(6)
+    let side = std.num.max(ring, s.px(8)) + s.px(10)
+    let top = std.num.max(ring, s.px(6)) + s.lift()
+    let bottom = std.num.max(ring, s.px(10))
+    let (left, up) = (scootui.draw.geom.less(x, side), scootui.draw.geom.less(y, top))
+    scootui.draw.geom.Rect { x: left, y: up, w: s.width + 2 * side, h: s.height + top + bottom }
+}
+
+/// The dots shown for `chars` characters: how many, where the first stands,
+/// and whether older ones went out at the left.
+@derive(Copy, Eq)
+pub struct Dots {
+    pub shown: i64
+    pub x: i64
+    pub scrolled: bool
+}
+
+pub fn Shape.dots(s: Shape, chars: i64) -> Dots {
+    if chars <= s.fit { return Dots { shown: chars, x: s.lead, scrolled: false } }
+    let room = scootui.draw.geom.less(s.right, s.dot) / s.step + 1
+    let shown = std.num.min(std.num.min(s.fit + 2, room), chars)
+    Dots { shown, x: scootui.draw.geom.less(s.right - s.dot, (shown - 1) * s.step), scrolled: true }
+}
+
+pub fn Shape.caret_x(s: Shape, chars: i64, caret: i64) -> i64 {
+    let d = s.dots(chars)
+    let home = scootui.draw.geom.less(s.lead, s.px(5))
+    if d.shown == 0 { return home }
+    let at = std.num.min(scootui.draw.geom.less(caret, chars - d.shown), d.shown)
+    let x = if at == d.shown {
+        d.x + (d.shown - 1) * s.step + s.dot + s.px(5)
+    } else if at == 0 {
+        scootui.draw.geom.less(d.x, s.px(5))
+    } else {
+        scootui.draw.geom.less(d.x + at * s.step, (scootui.draw.geom.less(s.step, s.dot) + s.px(2)) / 2)
+    }
+    std.num.max(x, home)
+}

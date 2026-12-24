@@ -1,0 +1,484 @@
+/// The locker: joins the compositor, the checker, the keyboard and the
+/// painter around the rules in `scootlock.core` and `scootlock.covers`.
+namespace scootlock.lock
+
+/// How it ended, as its exit status.
+pub const UNLOCKED: u8 = 0
+/// It never asked for the lock.
+pub const NOT_LOCKED: u8 = 1
+pub const USAGE: u8 = 2
+/// Another locker has it.
+pub const REFUSED: u8 = 3
+/// It asked, and the session may be locked still.
+pub const LEFT_LOCKED: u8 = 4
+
+/// What the loop waits for.
+@derive(Copy, Eq)
+priv enum Who { Wire, Checker, Clock, Repeat, Rules, Paint, Ready }
+
+/// One output's lock surface and the two parts of it that change.
+priv struct Cover {
+    output: u32
+    surface: u32
+    parts: [u32; 2]
+    screen: Option<scootui.draw.screen.Screen> = .None
+    /// The ground, and each part's words, are to be drawn anew.
+    whole: bool = false
+    /// Behind the ground, from its layout until it is drawn.
+    picture: Option<scootui.draw.picture.Picture> = .None
+    owes: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: true, card: true }
+    /// Painted, but not shown yet.
+    unshown: [scootui.draw.geom.Rect; 2] = [scootui.draw.geom.NONE; 2]
+}
+
+priv struct Locker {
+    shell: scootui.shell.Shell
+    turn: scootkit.turn.Turn<Who>
+    rules: scootlock.core.Lock = scootlock.core.Lock.new()
+    covers: scootlock.covers.Covers
+    views: Vec<Cover> = []
+    line: scootui.line.Line
+    checker: scootlock.checker.Checker
+    notes: scootlock.words.Notes = scootlock.words.Notes.new()
+    /// What the row under the field says, or "" for the state's own words.
+    message: str = ""
+    card: scootui.draw.card.Card
+    kit: scootui.draw.screen.Kit
+    clock: scootui.draw.clock.Clock
+    cycle: scootui.draw.clock.Cycle
+    clock_timer: i32
+    pictures: str
+    strip: Vec<u8> = []
+    started: u64
+    /// The descriptor of `--ready-fd`, until it was told.
+    ready: i32
+    locked_at: Option<u64> = .None
+    end: Option<u8> = .None
+}
+
+priv fn warn(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlock: ${text}\n")) }
+
+/// Locks the session until `checker` says yes. Its words are the program that
+/// checks passwords; the command line has no say in it.
+pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+    scootkit.sys.small_pages()
+    scootlock.system.harden()
+    if options.ready >= 0 {
+        let why = scootlock.system.take_ready(options.ready)
+        if why != "" { warn("${why}; not locking"); return USAGE }
+    }
+    let person = try { scootlock.system.Person.find()? } catch {
+        scootlock.system.Nobody { why } => { warn("${why}; not locking (the password could not be checked)"); return NOT_LOCKED }
+    }
+    let (line, weak) = scootui.line.Line.secret()
+    if weak != "" { warn("the password field ${weak}") }
+    let judge = scootlock.checker.Checker.new(checker)
+    let why = judge.start()
+    if why != "" { warn("cannot start the password checker: ${why}; not locking"); return NOT_LOCKED }
+    let locale = scootui.keyboard.locale()
+    let shell = try {
+        let socket = scootui.shell.connect()?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true }, scootui.keyboard.Keyboard.new(locale))?
+    } catch { scootui.shell.Lost { why } => { warn(why); return NOT_LOCKED } }
+    if !shell.can_lock() { warn("the compositor does not offer ext-session-lock-v1; not locking"); return NOT_LOCKED }
+    if !shell.can_draw() { warn("the compositor offers no wl_compositor, wl_subcompositor or wl_shm; not locking"); return NOT_LOCKED }
+    // A locked session that nothing can open is the worst this could do.
+    if !answers(mut judge) { warn("the password checker does not work; not locking"); return NOT_LOCKED }
+    let l = Locker {
+        shell,
+        turn: scootkit.turn.Turn.new(),
+        covers: scootlock.covers.Covers { wanted: options.output.clone() },
+        line,
+        checker: judge,
+        card: scootui.draw.card.Card { name: person.name.clone(), state: .Disabled, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
+        kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), person.login, person.name),
+        clock: scootui.draw.clock.Clock.new(),
+        cycle: scootui.draw.clock.Cycle.of(locale),
+        clock_timer: -1,
+        pictures: "",
+        started: std.sys.Clock.now(),
+        ready: options.ready,
+    }
+    let code = try {
+        l.shell.lock()
+        for i in 0..l.shell.outputs.len() { l.cover(l.shell.outputs[i].id) }
+        l.shell.flush()?
+        // Only now what may take time: the compositor covers the screens.
+        l.dress(options.font)
+        let fault = scootui.draw.decode.face_of(person.login, mut l.kit.avatar)
+        if fault != "" { warn("the avatar: ${fault}; showing the initials") }
+        while l.end is .None { l.turn_once()? }
+        let code = l.end ?? LEFT_LOCKED
+        // Else the compositor may never read it, and the session stays shut.
+        if code == UNLOCKED { l.shell.round_trip()? }
+        code
+    } catch { scootui.shell.Lost { why } => {
+        warn(if why == scootkit.wire.CLOSED { "lost the compositor connection" } else { why })
+        LEFT_LOCKED
+    } }
+    l.line.clear()
+    l.shell.keyboard.close()
+    l.checker.stop()
+    code
+}
+
+/// Whether a fresh checker says that it is ready.
+priv fn answers(mut c: scootlock.checker.Checker) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let fds = std.os.poll_batch(c.socket, 1)
+    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 5000) ?? 0
+    c.hear() is .Some(.Ready)
+}
+
+/// Loads what the screen is drawn with.
+priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let loaded = scootui.draw.look.Look.load()
+    for note in loaded.notes { warn("look: ${note}") }
+    l.kit.look = loaded.look.clone()
+    let path = if font != "" { font.clone() } else { loaded.look.font_file.clone() ?? "" }
+    if path == "" { path = scootkit.font.usual() ?? "" }
+    let dark = scootui.draw.geom.Light.new().is_dark(l.kit.look.background)
+    try { l.kit.text = scootui.draw.text.Text.open(path, dark)? } catch {
+        scootui.draw.font.Unusable { why } => warn("no font (${why}); the lock screen draws without text")
+    }
+    l.pictures = scootlock.backdrop.folder()
+    try { l.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
+    l.tick()
+}
+
+/// Reads the clock and has the timer go off with the next minute, or when
+/// the clock is set.
+priv fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let now = std.sys.Clock.wall()
+    let offset = std.sys.Clock.zone_offset(now) ?? 0
+    let seconds = now.ns.div_floor(1_000_000_000)
+    scootkit.sys.arm(l.clock_timer, seconds - (seconds + offset).rem_floor(60) + 60) ?? ()
+    let t = std.time.at_offset(now, offset)
+    // 1970-01-01 was a Thursday.
+    let weekday = ((seconds + offset).div_floor(86_400) + 4).rem_floor(7)
+    let local = scootui.draw.clock.Local { hour: t.time.hour, minute: t.time.minute, weekday: weekday.to_u8(), month: t.date.month, day: t.date.day }
+    if l.clock.set(local, l.cycle) { for v in mut l.views { v.owes.clock = true } }
+}
+
+priv fn Locker.cover(mut l: Locker, output: u32) {
+    let surface = l.shell.cover(output)
+    l.views.push(Cover { output, surface, parts: [l.shell.part(surface), l.shell.part(surface)] })
+    l.covers.list.push(scootlock.covers.Cover { id: output })
+    l.heed(output)
+}
+
+/// Takes over what the shell knows of an output.
+priv fn Locker.heed(mut l: Locker, output: u32) {
+    let .Some(o) = l.shell.outputs.find_index(|o| o.id == output) else { return }
+    let .Some(i) = l.covers.list.find_index(|c| c.id == output) else { return }
+    l.covers.list[i].lit = l.shell.outputs[o].lit
+    if l.covers.list[i].name != l.shell.outputs[o].name {
+        l.covers.list[i].name = l.shell.outputs[o].name.clone()
+        // Another name may have another picture.
+        for v in mut l.views { if v.output == output { v.screen = .None } }
+    }
+    l.recard()
+}
+
+/// The card is to be painted again, wherever it is.
+priv fn Locker.recard(mut l: Locker) { for v in mut l.views { v.owes.card = true } }
+
+priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    let now = std.sys.Clock.now()
+    if l.rules.next(now) is .Some(at) { l.turn.wake(.Rules, at) } else { l.turn.still(.Rules) }
+    if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
+    l.look_ready(now)
+    l.present(now)?
+    l.shell.flush()?
+    l.turn.clear()
+    l.turn.on(l.shell.wire.socket, scootkit.turn.IN, .Wire)
+    l.turn.on(l.checker.socket, scootkit.turn.IN, .Checker)
+    l.turn.on(l.clock_timer, scootkit.turn.IN, .Clock)
+    l.turn.wait(std.sys.Clock.now())
+    while l.turn.next() is .Some((who, _)) {
+        match who {
+            .Wire => {
+                l.shell.read()?
+                while l.shell.next()? is .Some(news) { l.news(news) }
+            }
+            .Checker => while l.checker.hear() is .Some(said) { l.said(said) }
+            .Clock => {
+                let expired: [u8; 8] = [0; 8]
+                let _ = std.os.Libc.read(l.clock_timer, mut expired) ?? 0
+                l.tick()
+            }
+            .Repeat | .Rules | .Paint | .Ready => {}
+        }
+    }
+    loop {
+        let late = std.sys.Clock.now()
+        let .Some(who) = l.turn.due(late) else { break }
+        match who {
+            .Repeat => if l.shell.due(late) is .Some(news) { l.news(news); l.shell.keyboard.forget() }
+            .Rules => {
+                l.tell(.Time, late)
+                l.recard()
+            }
+            .Paint => l.recard()
+            .Ready | .Wire | .Checker | .Clock => {}
+        }
+    }
+}
+
+priv fn Locker.news(mut l: Locker, news: scootui.shell.News) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let now = std.sys.Clock.now()
+    match news {
+        .Locked => {
+            l.tell(.Granted, now)
+            l.locked_at = .Some(now)
+            l.recard()
+        }
+        .LockEnded => l.tell(.Ended, now)
+        .Output(id) => if l.views.find_index(|v| v.output == id) is .None { l.cover(id) } else { l.heed(id) }
+        .OutputGone(id) => {
+            if l.views.find_index(|v| v.output == id) is .Some(i) {
+                for part in l.views[i].parts { l.shell.close(part) }
+                l.shell.close(l.views[i].surface)
+                let _ = l.views.try_remove(i)
+            }
+            l.covers.gone(id)
+            l.recard()
+        }
+        .Sized(id) => {
+            for i in 0..l.views.len() { if l.views[i].surface == id {
+                l.views[i].screen = .None
+                for c in mut l.covers.list { if c.id == l.views[i].output { c.sized = true } }
+            } }
+            // It may have the card now.
+            l.recard()
+        }
+        .Shown(id) => for v in l.views { if v.surface == id { for c in mut l.covers.list { if c.id == v.output { c.shown = true } } } }
+        .Focus(id) => if l.views.find_index(|v| v.surface == id) is .Some(i) {
+            let output = l.views[i].output
+            if l.covers.focus != .Some(output) {
+                l.covers.focus = .Some(output)
+                l.recard()
+            }
+        }
+        .Key { keysym, held } => l.key(keysym, held, now)
+        .Lights => l.recard()
+        .Closed(_) | .Pointer { .. } | .PointerLeft | .Button { .. } | .Wheel(_) => {}
+    }
+}
+
+priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let ctrl = l.shell.keyboard.ctrl()
+    if keysym == scootui.keysyms.RETURN || keysym == scootui.keysyms.KP_ENTER {
+        if !held { l.tell(.Enter, now) }
+        return
+    }
+    if !l.rules.types() || l.shell.keyboard.super_alt() { return }
+    let edited = if keysym == scootui.keysyms.ESCAPE || ctrl && (keysym == 'u' || keysym == 'U') {
+        l.line.clear()
+        true
+    } else { l.line.key(keysym, ctrl, l.shell.keyboard.typed()) }
+    if !edited { return }
+    l.tell(.Typed { filled: !l.line.is_empty() }, now)
+    if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+    l.recard()
+}
+
+/// Has the rules decide, and does what they say.
+priv fn Locker.tell(mut l: Locker, move e: scootlock.core.Event, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let told = l.rules.step(move e, now)
+    match move told {
+        .Nothing => {}
+        .Check => {
+            l.message = ""
+            l.notes = scootlock.words.Notes.new()
+            // One that died is started again, and answers when it is up.
+            if l.checker.socket < 0 { let _ = l.checker.start() }
+            if !l.checker.ask(mut l.line) { l.broke("it cannot be asked", now) }
+            l.recard()
+        }
+        .Forget => {
+            l.line.clear()
+            l.recard()
+        }
+        .Open(yes) => l.open(move yes)
+        .Refused => {
+            warn("the compositor refused the lock (another locker holds it)")
+            l.end = .Some(REFUSED)
+        }
+        .Taken => {
+            warn("the compositor ended the lock")
+            l.end = .Some(LEFT_LOCKED)
+        }
+    }
+}
+
+/// Opens the session, for a yes and nothing else.
+priv fn Locker.open(mut l: Locker, move _yes: scootlock.checker.Yes) {
+    l.shell.unlock()
+    l.end = .Some(UNLOCKED)
+}
+
+priv fn Locker.said(mut l: Locker, move said: scootlock.checker.Said) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let now = std.sys.Clock.now()
+    match move said {
+        .Ready => {}
+        .Note(text) => {
+            l.notes.add(std.bytes.of_str(text))
+            l.message = l.notes.joined()
+        }
+        .Yes(yes) => l.tell(.Answer(.Yes(move yes)), now)
+        .No { wrong, why } => {
+            l.tell(.Answer(.No { wrong }), now)
+            l.message = l.notes.joined()
+            if l.message == "" { l.message = scootlock.words.message(std.bytes.of_str(why)) }
+        }
+        .Broken(why) => l.broke(why, now)
+    }
+    l.recard()
+}
+
+/// The checker is gone. The lock stays; the next Enter starts another.
+priv fn Locker.broke(mut l: Locker, why: str, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    warn("the password checker is gone: ${why}")
+    if !l.rules.checking() { return }
+    l.tell(.Broke, now)
+    l.message = "The password could not be checked. Try again."
+}
+
+/// Tells who started this that the session is locked, once it is and shows.
+priv fn Locker.look_ready(mut l: Locker, now: u64) needs { std.os.Libc } {
+    if l.ready < 0 { return }
+    let .Some(since) = l.locked_at else { return }
+    match l.covers.ready(since, now) {
+        .At(at) => { l.turn.wake(.Ready, at); return }
+        .Late => for o in l.covers.list { if !o.shown {
+            let name = if o.name == "" { "(unnamed)" } else { o.name.clone() }
+            warn("ready before every output showed the lock screen: output ${name} has not (the compositor's own lock backdrop covers it)")
+        } }
+        .Now => {}
+    }
+    l.turn.still(.Ready)
+    scootlock.system.tell_ready(l.ready)
+    l.ready = -1
+}
+
+/// The row under the field.
+priv fn Locker.row(l: Locker, now: u64) -> scootui.draw.card.Row {
+    let said = l.message.clone()
+    match l.rules.shown(now) {
+        .Lockout { seconds } => .Lockout { left_ms: seconds.to_u64() * 1000, pam: if said == "" { .None } else { .Some(said) } }
+        .Failed => .Line { kind: .Error, text: if said == "" { "That password didn't work. Try again." } else { said } }
+        .Checking(.Quiet) => .Empty
+        .Checking(.Working) => .Line { kind: .Info, text: if said == "" { "Unlocking…" } else { said } }
+        .Checking(.Slow) => .Line { kind: .Info, text: "Still checking…" }
+        _ if l.rules.may_again(now) => .Line { kind: .Info, text: "You can try again now." }
+        _ if said != "" => .Line { kind: .Info, text: said }
+        .Idle => .Line { kind: .Hint, text: "Type your password to unlock" }
+        .Typing | .Disabled => .Empty
+    }
+}
+
+priv fn Locker.compose(mut l: Locker, now: u64) {
+    l.card.state = match l.rules.shown(now) {
+        .Disabled => .Disabled
+        .Idle => .Idle
+        .Typing => .Typing
+        .Checking(_) => .Checking
+        .Failed => .Failed
+        .Lockout { .. } => .Lockout
+    }
+    l.card.mask = l.line.mask()
+    l.card.caps_lock = l.shell.keyboard.caps()
+    l.card.layout = l.shell.keyboard.layout()
+    l.card.elapsed_ms = l.rules.elapsed(now).to_u64()
+    l.card.row = l.row(now)
+    l.card.reduced_motion = l.kit.look.motion == .Still
+}
+
+/// Rows of the ground made at a time.
+priv const ROWS: i64 = 64
+
+/// Brings every output up to date, as far as each may be drawn on now.
+priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let owed = false
+    for v in l.views { if v.screen is .None || v.owes.card { owed = true } }
+    if owed { l.compose(now) }
+    let holder = l.covers.card() ?? 0
+    for i in 0..l.views.len() {
+        if l.views[i].screen is .None { l.fit(i) }
+        for p: u64 in 0..2 { l.present_part(i, p, holder == l.views[i].output, now)? }
+        if l.views[i].whole { l.present_ground(i)? }
+    }
+}
+
+/// Lays output `i` out for its size, if it has one.
+priv fn Locker.fit(mut l: Locker, i: u64) needs { std.sys.Fs, std.os.Libc } {
+    let .Some(size) = l.shell.size(l.views[i].surface) else { return }
+    let scale = size.scale120 / 120
+    let output = l.views[i].output
+    let picture = l.picture(output)
+    let screen = scootui.draw.screen.Screen.fit(size.width, size.height, scale, mut l.kit, picture)
+    l.views[i].picture = move picture
+    for p: u64 in 0..2 {
+        l.shell.place(l.views[i].parts[p], screen.bands[p].rect, scale)
+        l.views[i].unshown[p] = scootui.draw.geom.Rect { x: 0, y: 0, w: screen.bands[p].rect.w, h: screen.bands[p].rect.h }
+    }
+    l.views[i].screen = .Some(screen)
+    l.views[i].whole = true
+    l.views[i].owes = scootui.draw.screen.Owes { clock: true, card: true }
+}
+
+/// The picture for an output. It is let go of once the ground is drawn.
+priv fn Locker.picture(l: Locker, output: u32) -> Option<scootui.draw.picture.Picture> needs { std.os.Libc, std.sys.Fs } {
+    let name: str = ""
+    for c in l.covers.list { if c.id == output { name = c.name.clone() } }
+    let found = scootlock.backdrop.load(l.pictures, name)
+    if found.why != "" { warn(found.why) }
+    found.picture
+}
+
+priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let part = l.views[i].parts[p]
+    if !l.shell.may(part) { return }
+    let .Some(screen) = l.views[i].screen.take() else { return }
+    let owes = l.views[i].owes
+    let holds = screen.bands[p].holds
+    if owes.clock && holds.clock || owes.card && holds.card {
+        let card: Option<view scootui.draw.card.Card> = if has_card { .Some(l.card) } else { .None }
+        let painted = screen.paint(p, owes, mut l.kit, l.clock, card, (now - l.started) / 1_000_000)
+        l.views[i].unshown[p] = l.views[i].unshown[p].union(painted.damage)
+        if holds.clock { l.views[i].owes.clock = false }
+        if holds.card { l.views[i].owes.card = false }
+        if painted.wake is .Some(ms) { l.turn.wake(.Paint, now + std.num.max(ms, 1) * 1_000_000) }
+    }
+    let changed = l.views[i].unshown[p]
+    if !changed.is_empty() {
+        if l.shell.open(part, changed, false)? is .Some(r) {
+            let across = screen.bands[p].rect.w
+            l.shell.put(part, r, screen.bands[p].layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
+            l.shell.show(part)
+            l.views[i].unshown[p] = scootui.draw.geom.NONE
+        }
+    }
+    l.views[i].screen = .Some(move screen)
+}
+
+/// Draws the ground, in strips straight into the compositor's memory.
+priv fn Locker.present_ground(mut l: Locker, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let surface = l.views[i].surface
+    let .Some(size) = l.shell.size(surface) else { return }
+    let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
+    if l.shell.open(surface, all, true)? is .None { return }
+    let picture = l.views[i].picture.take()
+    if l.views[i].screen is .Some(screen) {
+        let y: i64 = 0
+        while y < size.height {
+            let to = std.num.min(y + ROWS, size.height)
+            l.strip.clear()
+            screen.strip(picture, y, to, mut l.strip)
+            l.shell.put(surface, scootui.draw.geom.Rect { x: 0, y, w: size.width, h: to - y }, l.strip, 0, (size.width * 4).to_u64())
+            y = to
+        }
+    }
+    l.shell.show(surface)
+    l.views[i].whole = false
+}

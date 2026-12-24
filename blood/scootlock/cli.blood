@@ -1,0 +1,144 @@
+/// The command line. Nothing on it, and nothing in the environment, can
+/// choose what checks the password.
+namespace scootlock.cli
+
+pub const VERSION: str = "0.0.0-blood"
+
+pub struct Options {
+    /// The font file, or "" for the look's.
+    pub font: str = ""
+    /// Where to say that the session is locked and shown, or -1.
+    pub ready: i32 = -1
+    /// The output to show the field on, or "".
+    pub output: str = ""
+}
+
+pub enum Order {
+    Lock(Options)
+    Help
+    Version
+    /// What is wrong with it.
+    Wrong(str)
+}
+
+pub const HELP: str = """
+    scootlock: lock the session until the user's password is accepted.
+
+    Usage: scootlock [--font PATH] [--ready-fd FD] [--output NAME]
+           scootlock --help | --version
+
+    Locks every output through ext-session-lock-v1 at once and checks the
+    password through PAM (service `scootlock`: /etc/pam.d/scootlock, or
+    security.pam.services.scootlock on NixOS). If scootlock dies while
+    locked, the session stays locked; run it again to unlock.
+
+    Options:
+      --font PATH     The font file for the text (default: the look's font)
+      --ready-fd FD   Once the session is locked and the lock screen is shown
+                      on every output (or 2 s after the lock, if an output
+                      shows nothing), write a newline to FD (3 or more) and
+                      close it. Nothing is written if it never locks.
+      --output NAME   Show the password field on the output named NAME
+                      (as `scoot msg outputs` names it), whichever output
+                      has the keyboard. Without it, or when no output has
+                      that name (or it is unplugged or its screen is off),
+                      the field is on the output with the keyboard, else
+                      the first lit output.
+      --help          Print this help
+      --version       Print the version
+
+    Exit status: 0 unlocked; 1 did not lock (stopped before asking for the
+    lock); 2 bad command line; 3 another locker holds the lock;
+    4 stopped after asking for the lock (the session stays locked).
+    """
+
+pub fn parse(args: [str]) -> Order {
+    let o = Options {}
+    let (fonts, outputs): (u32, u32) = (0, 0)
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if arg == "--help" || arg == "-h" { return .Help }
+        if arg == "--version" || arg == "-V" { return .Version }
+        let (name, joined) = split(arg)
+        let value = joined.clone()
+        if value is .None && (name == "--font" || name == "--ready-fd" || name == "--output") && i < args.len() {
+            value = .Some(args[i].clone())
+            i += 1
+        }
+        if name == "--font" {
+            let .Some(path) = value else { return .Wrong("--font needs a path") }
+            if path == "" && joined is .Some(_) { return .Wrong("--font needs a path") }
+            fonts += 1
+            if fonts > 1 { return .Wrong("--font given twice") }
+            o.font = path.clone()
+        } else if name == "--ready-fd" {
+            let .Some(number) = value else { return .Wrong("--ready-fd needs a descriptor number") }
+            let fd = try { descriptor(number)? } catch { Bad { why } => return .Wrong(why) }
+            if o.ready >= 0 { return .Wrong("--ready-fd given twice") }
+            o.ready = fd
+        } else if name == "--output" {
+            let .Some(output) = value else { return .Wrong("--output needs an output name") }
+            if output == "" { return .Wrong("--output needs an output name") }
+            if !is_name(output) { return .Wrong("--output `${escaped(output)}` is not an output name") }
+            outputs += 1
+            if outputs > 1 { return .Wrong("--output given twice") }
+            o.output = output.clone()
+        } else { return .Wrong("unknown argument `${escaped(arg)}` (try --help)") }
+    }
+    .Lock(o)
+}
+
+priv struct Bad { why: str }
+
+/// `--name=value` in two; other arguments as they are.
+priv fn split(arg: str) -> (str, Option<str>) {
+    for name in ["--font", "--ready-fd", "--output"] {
+        if arg.starts_with("${name}=") { return (name.clone(), .Some(arg[name.len() + 1..].clone())) }
+    }
+    (arg.clone(), .None)
+}
+
+priv fn descriptor(value: str) -> i32 fails { Bad } {
+    let digits = !value.is_empty()
+    for c in std.bytes.of_str(value) { if c < '0' || c > '9' { digits = false } }
+    if !digits { fail Bad { why: "--ready-fd needs a descriptor number, not `${escaped(value)}`" } }
+    let n = std.num.parse_i64(value) ?? 0xffff_ffff
+    if n > 0x7fff_ffff { fail Bad { why: "--ready-fd ${value} is out of range" } }
+    if n < 3 { fail Bad { why: "--ready-fd must be 3 or more (0 to 2 are stdin, stdout and stderr), not ${n}" } }
+    n.to_i32()
+}
+
+/// At most `covers.MAX_NAME` characters, none of them a control character.
+priv fn is_name(name: str) -> bool {
+    let bytes = std.bytes.of_str(name)
+    let at: u64 = 0
+    let n: u64 = 0
+    while at < bytes.len() {
+        let c = scootkit.text.next_char(bytes, mut at)
+        if c < 0x20 || c >= 0x7f && c < 0xa0 { return false }
+        n += 1
+    }
+    n <= scootlock.covers.MAX_NAME
+}
+
+/// `text` with what a terminal would act on spelled out.
+pub fn escaped(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        let c = scootkit.text.next_char(bytes, mut at)
+        if c == 10 { out.push_str("\\n") } else if c == 13 { out.push_str("\\r") } else if c == 9 { out.push_str("\\t") } else if c == 0 { out.push_str("\\0") }
+        else if c == '"' || c == '\'' || c == '\\' { out.push_byte('\\'); out.push_byte(c.to_u8()) }
+        else if c < 0x20 || c >= 0x7f && c < 0xa0 { out.push_str("\\u{"); hex(mut out, c); out.push_byte(125) }
+        else { scootkit.text.push_char(mut out, c) }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn hex(mut out: Vec<u8>, x: u32) {
+    if x >= 16 { hex(mut out, x / 16) }
+    out.push_byte((if x % 16 < 10 { 48 + x % 16 } else { 87 + x % 16 }).to_u8())
+}

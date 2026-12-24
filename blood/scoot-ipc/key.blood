@@ -1,0 +1,46 @@
+/// A key and the modifiers held with it: `ctrl+shift+t`.
+namespace ipc
+
+@derive(Copy, Eq)
+pub enum Modifier { Ctrl, Shift, Alt, Super }
+
+pub fn Modifier.parse(name: str) -> Option<Modifier> {
+    match std.text.ascii_lower_str(name) {
+        "ctrl" | "control" => .Some(.Ctrl)
+        "shift" => .Some(.Shift)
+        "alt" => .Some(.Alt)
+        "super" | "logo" | "meta" | "cmd" => .Some(.Super)
+        _ => .None
+    }
+}
+
+pub fn Modifier.name(m: Modifier) -> str {
+    match m { .Ctrl => "ctrl", .Shift => "shift", .Alt => "alt", .Super => "super" }
+}
+
+/// The key is named as it is with nothing held: `shift+1`, not `exclam`.
+@derive(Eq)
+pub struct KeyCombo { pub modifiers: Vec<Modifier>, pub key: str }
+
+pub fn KeyCombo.parse(text: str) -> KeyCombo fails { Wrong } {
+    let parts = text.split("+")
+    let key = parts[parts.len() - 1].trim()
+    if key.is_empty() { fail Wrong { why: "key combination has no key" } }
+    let modifiers: Vec<Modifier> = []
+    for i in 0..parts.len() - 1 {
+        let name = parts[i].trim()
+        let .Some(m) = Modifier.parse(name) else { fail Wrong { why: "unknown modifier `${name}`" } }
+        modifiers.push(m)
+    }
+    KeyCombo { modifiers, key }
+}
+
+pub fn KeyCombo.show(k: KeyCombo) -> str {
+    let out = ""
+    for m in k.modifiers {
+        out.push(m.name())
+        out.push("+")
+    }
+    out.push(k.key)
+    out
+}

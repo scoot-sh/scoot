@@ -25,10 +25,10 @@ be seen from outside stays the same. Inside, nothing is kept because Rust had it
 - All apps share one event loop, one way of drawing and one set of widgets.
 - A part is done when it also beats Rust on build time, memory and CPU.
 
-Still shaped by haste, to redo when the bus modules are merged: `bar.blood`
-tells its descriptors apart by position (`waits.ready(16)`) and its modules by
-`if m == ...` chains. Both become enums that `match`
-must cover, on `scootkit.turn`: one loop whose sources and alarms have names.
+The bar's loop is redone that way: `scootkit.turn` gives each source and alarm a
+name, and `match` must cover them. Still shaped by haste: `bar.blood` tells its
+modules apart by `if m == ...` chains, and the lock and the notification daemon
+have loops of their own.
 
 ## Order
 
@@ -36,8 +36,8 @@ Lines are Rust without tests, comments included (2026-12-23).
 
 | Step | What | Lines |
 |---|---|---|
-| 1 | scootbar's remaining modules (14 of 18 done) | 49,800 |
-| 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` (no atspi yet) exist; widgets, looks and IPC to do | 71,400 |
+| 1 | scootbar's remaining modules (17 of 18 done) | 49,800 |
+| 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` (no atspi yet) exist, and so do `scoot-ipc` and the first of `scootui` (surfaces, keyboard, text line, list); buttons, menus, icons and looks to do | 71,400 |
 | 3 | scoot-core, the layout: done, byte for byte the Rust one's state (`CORE.md`); nothing calls it yet | 6,600 |
 | 4 | scootlock, scootnotify, scootlaunch, scootgreet, scootbg, scootctl, portal | 127,100 |
 | 5 | scoot, the compositor | 118,900 |
@@ -49,7 +49,10 @@ scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 `--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU.
 
 Step 4 so far: scootnotify's daemon, bus service, rules and popup layout are done
-(`NOTIFY.md`); its drawing and the center wait for the shared widgets.
+(`NOTIFY.md`); its drawing and the center wait for the shared widgets. The lock
+is done but for the screen reader and font lookup (`UI.md`), and its password
+helper has never met real PAM. `scootctl msg` is done; `look` waits for
+`scoot-look` (`CTL.md`).
 
 ## scootbar's modules
 
@@ -67,7 +70,7 @@ Step 4 so far: scootnotify's daemon, bus service, rules and popup layout are don
 | bell | done |
 | power | done, against a pretended logind only; no popup |
 | looks | to do |
-| tray, media, bluetooth | to do; `scoot-dbus` is there for them |
+| tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no popups, so no tray menus; no SVG or image icon |
 
 Also to do: color fades, tooltips, popups, toasts,
 look layers, per-output settings, islands, separators, chips and shadows,
@@ -108,6 +111,8 @@ In `scoot-dbus`:
 7. **`reply_return` drops an answer over 1 MiB** without a word (read in the
    code).
 
+Found with the tray, media and bluetooth modules: nine more, in `BAR-DBUS.md`.
+
 ## Known differences from the Rust bar
 
 - One glyph pixel, and the bar's corner after a partial redraw, can be off by 1
@@ -128,6 +133,8 @@ In `scoot-dbus`:
 - `bench/bell.sh`: the bell in three configs at two scales, 180 screenshots.
 - `bench/power.sh`: the power menu against a pretended logind on a private bus,
   96 screenshots. The real bus is hidden first.
+- `bench/bus-modules.py`: tray, media and bluetooth through 12 scenes on private
+  buses, 286 screenshots.
 - `bench/profiles.sh`: release builds: Rust as it ships, a `fast-release` profile
   (asked for by the user), and Blood. Needs an idle machine.
 - `bench/parity.sh`, `bench/sound.sh`: both bars side by side.

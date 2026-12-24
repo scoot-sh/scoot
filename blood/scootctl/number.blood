@@ -1,0 +1,74 @@
+/// Numbers as Rust's `str::parse` takes them: a plus sign is fine, a space or
+/// an underscore is not.
+namespace scootctl
+
+pub fn whole_of(text: str, most: u64) -> Option<u64> {
+    let b = std.bytes.of_str(text)
+    let from: u64 = if b.len() > 0 && b[0] == '+' { 1 } else { 0 }
+    if from == b.len() { return .None }
+    let n: u64 = 0
+    for i in from..b.len() {
+        if !std.text.is_ascii_digit(b[i]) { return .None }
+        let digit = (b[i] - '0').to_u64()
+        if n > (most - digit) / 10 { return .None }
+        n = n * 10 + digit
+    }
+    .Some(n)
+}
+
+pub fn int_of(text: str) -> Option<i32> {
+    let .Some(digits) = after(text, "-") else {
+        let .Some(n) = whole_of(text, 2_147_483_647) else { return .None }
+        return .Some(n.to_i32())
+    }
+    // Only one sign.
+    if digits.starts_with("+") { return .None }
+    let .Some(n) = whole_of(digits, 2_147_483_648) else { return .None }
+    .Some((0 - n.to_i64()).to_i32())
+}
+
+/// Also `inf`, `infinity` and `nan` in any case, and a point with digits on
+/// one side only.
+pub fn real_of(text: str) -> Option<f64> {
+    let b = std.bytes.of_str(text)
+    let below = b.len() > 0 && b[0] == '-'
+    let at: u64 = if below || b.len() > 0 && b[0] == '+' { 1 } else { 0 }
+    let size = match std.text.ascii_lower_str(std.text.from_utf8_lossy(b[at..])) {
+        "inf" | "infinity" => f64.INFINITY
+        "nan" => f64.NAN
+        _ => match plain(b, at) { .Some(x) => x, .None => return .None }
+    }
+    .Some(if below { -size } else { size })
+}
+
+/// `12`, `12.`, `.5`, `1.5e-3`: spelt out so that any parser takes it.
+priv fn plain(b: [u8], from: u64) -> Option<f64> {
+    let at = from
+    let whole = digits(b, mut at)
+    let part = ""
+    if at < b.len() && b[at] == '.' {
+        at += 1
+        part = digits(b, mut at)
+    }
+    if whole.is_empty() && part.is_empty() { return .None }
+    let power = ""
+    if at < b.len() && (b[at] == 'e' || b[at] == 'E') {
+        at += 1
+        if at < b.len() && (b[at] == '+' || b[at] == '-') {
+            if b[at] == '-' { power.push("-") }
+            at += 1
+        }
+        let n = digits(b, mut at)
+        if n.is_empty() { return .None }
+        power.push(n)
+    }
+    if at < b.len() { return .None }
+    let text = "${if whole.is_empty() { "0" } else { whole }}.${if part.is_empty() { "0" } else { part }}e${if power.is_empty() { "0" } else { power }}"
+    try { .Some(std.num.parse_f64(text)?) } catch { std.Malformed { .. } => .None }
+}
+
+priv fn digits(b: [u8], mut at: u64) -> str {
+    let from = at
+    while at < b.len() && std.text.is_ascii_digit(b[at]) { at += 1 }
+    std.text.from_utf8_lossy(b[from..at])
+}

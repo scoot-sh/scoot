@@ -1,0 +1,238 @@
+/// Actions as JSON: `{"action":"focus_column","direction":"left"}`, or those
+/// members inside a request.
+namespace ipc
+
+pub const ACTIONS: [str; 36] = [
+    "focus_column", "scroll_view_to_column", "focus_window", "focus_window_id", "focus_recent", "switcher",
+    "move_column", "move_window", "consume_or_expel", "cycle_column_width", "set_column_width", "focus_workspace",
+    "focus_workspace_index", "focus_output_workspace_index", "move_window_to_workspace", "move_window_to_workspace_index",
+    "move_focused_window_to_output", "focus_output", "focus_output_index", "focus_output_direction",
+    "move_window_to_output_direction", "move_focused_window_to_output_index", "toggle_fullscreen", "set_fullscreen",
+    "toggle_maximize", "set_maximized", "toggle_floating", "set_floating", "toggle_floating_focus", "move_floating",
+    "resize_floating", "close_focused", "spawn", "show_keymap", "lock", "quit",
+]
+
+/// Its place in `ACTIONS`.
+pub fn Action.tag(a: Action) -> u64 {
+    match a {
+        .FocusColumn { .. } => 0
+        .ScrollViewToColumn { .. } => 1
+        .FocusWindow { .. } => 2
+        .FocusWindowId { .. } => 3
+        .FocusRecent { .. } => 4
+        .Switcher { .. } => 5
+        .MoveColumn { .. } => 6
+        .MoveWindow { .. } => 7
+        .ConsumeOrExpel { .. } => 8
+        .CycleColumnWidth => 9
+        .SetColumnWidth { .. } => 10
+        .FocusWorkspace { .. } => 11
+        .FocusWorkspaceIndex { .. } => 12
+        .FocusOutputWorkspaceIndex { .. } => 13
+        .MoveWindowToWorkspace { .. } => 14
+        .MoveWindowToWorkspaceIndex { .. } => 15
+        .MoveFocusedWindowToOutput { .. } => 16
+        .FocusOutput { .. } => 17
+        .FocusOutputIndex { .. } => 18
+        .FocusOutputDirection { .. } => 19
+        .MoveWindowToOutputDirection { .. } => 20
+        .MoveFocusedWindowToOutputIndex { .. } => 21
+        .ToggleFullscreen => 22
+        .SetFullscreen { .. } => 23
+        .ToggleMaximize => 24
+        .SetMaximized { .. } => 25
+        .ToggleFloating => 26
+        .SetFloating { .. } => 27
+        .ToggleFloatingFocus => 28
+        .MoveFloating { .. } => 29
+        .ResizeFloating { .. } => 30
+        .CloseFocused => 31
+        .Spawn { .. } => 32
+        .ShowKeymap => 33
+        .Lock => 34
+        .Quit => 35
+    }
+}
+
+/// Appends the action's members to an object that is open.
+pub fn Action.put(a: Action, mut out: std.bytes.Bytes) {
+    put_text(mut out, "action", ACTIONS[a.tag()])
+    match a {
+        .FocusColumn { direction } | .MoveColumn { direction } | .ConsumeOrExpel { direction } | .FocusOutputDirection { direction } | .MoveWindowToOutputDirection { direction } => put_text(mut out, "direction", direction.name())
+        .FocusWindow { direction } | .MoveWindow { direction } | .FocusWorkspace { direction } | .MoveWindowToWorkspace { direction } => put_text(mut out, "direction", direction.name())
+        .ScrollViewToColumn { index } | .SetColumnWidth { index } | .FocusWorkspaceIndex { index } | .MoveWindowToWorkspaceIndex { index } | .FocusOutputIndex { index } | .MoveFocusedWindowToOutputIndex { index } => put_whole(mut out, "index", index)
+        .FocusWindowId { id } => put_whole(mut out, "id", id)
+        .FocusRecent { n } => put_whole(mut out, "n", n)
+        .Switcher { step, window } => {
+            put_text(mut out, "step", step.name())
+            put_some_whole(mut out, "window", window)
+        }
+        .FocusOutputWorkspaceIndex { output, index } => {
+            put_whole(mut out, "output", output)
+            put_whole(mut out, "index", index)
+        }
+        .MoveFocusedWindowToOutput { output } | .FocusOutput { output } => put_whole(mut out, "output", output)
+        .SetFullscreen { id, fullscreen } => put_state(mut out, id, "fullscreen", fullscreen)
+        .SetMaximized { id, maximized } => put_state(mut out, id, "maximized", maximized)
+        .SetFloating { id, floating } => put_state(mut out, id, "floating", floating)
+        .MoveFloating { id, x, y } => {
+            put_whole(mut out, "id", id)
+            put_int(mut out, "x", x)
+            put_int(mut out, "y", y)
+        }
+        .ResizeFloating { id, width, height } => {
+            put_whole(mut out, "id", id)
+            put_whole(mut out, "width", width.to_u64())
+            put_whole(mut out, "height", height.to_u64())
+        }
+        .Spawn { command } => put_texts(mut out, "command", command)
+        .CycleColumnWidth | .ToggleFullscreen | .ToggleMaximize | .ToggleFloating | .ToggleFloatingFocus | .CloseFocused | .ShowKeymap | .Lock | .Quit => {}
+    }
+}
+
+priv fn put_state(mut out: std.bytes.Bytes, id: u64, name: str, on: bool) {
+    put_whole(mut out, "id", id)
+    put_bool(mut out, name, on)
+}
+
+/// Reads an action whose object may have been a request's: `skip` elements of
+/// an array were the request's.
+pub fn Action.read(node: std.json.DocNode, skip: u64) -> Action fails { Wrong } {
+    let tag = try { tagged(node, skip, "action", ACTIONS, "Action", true)? } catch { Wrong { why, .. } => fail Wrong { why } }
+    // Past the tag.
+    let from = skip + 1
+    match tag {
+        0 => .FocusColumn { direction: sideways(node, from, "struct variant Action::FocusColumn")? }
+        1 => .ScrollViewToColumn { index: counted(node, from, "struct variant Action::ScrollViewToColumn", "index")? }
+        2 => .FocusWindow { direction: upright(node, from, "struct variant Action::FocusWindow")? }
+        3 => .FocusWindowId { id: numbered(node, from, "struct variant Action::FocusWindowId", "id")? }
+        4 => .FocusRecent { n: counted(node, from, "struct variant Action::FocusRecent", "n")? }
+        5 => {
+            let w = Walk.over(node, from, "struct variant Action::Switcher", ["step", "window"], "!~")?
+            let step: SwitcherStep = .Next
+            let window: Option<u64> = .None
+            while w.next()? is .Some(h) { if h.at == 0 { step = SwitcherStep.at(one_of(h.value, STEPS)?) } else { window = maybe_whole(h.value)? } }
+            w.finish()?
+            .Switcher { step, window }
+        }
+        6 => .MoveColumn { direction: sideways(node, from, "struct variant Action::MoveColumn")? }
+        7 => .MoveWindow { direction: upright(node, from, "struct variant Action::MoveWindow")? }
+        8 => .ConsumeOrExpel { direction: sideways(node, from, "struct variant Action::ConsumeOrExpel")? }
+        9 => plain(node, from, .CycleColumnWidth)?
+        10 => .SetColumnWidth { index: counted(node, from, "struct variant Action::SetColumnWidth", "index")? }
+        11 => .FocusWorkspace { direction: upright(node, from, "struct variant Action::FocusWorkspace")? }
+        12 => .FocusWorkspaceIndex { index: counted(node, from, "struct variant Action::FocusWorkspaceIndex", "index")? }
+        13 => {
+            let w = Walk.over(node, from, "struct variant Action::FocusOutputWorkspaceIndex", ["output", "index"], "!!")?
+            let output: u64 = 0
+            let at: u64 = 0
+            while w.next()? is .Some(h) { if h.at == 0 { output = whole(h.value)? } else { at = index(h.value)? } }
+            w.finish()?
+            .FocusOutputWorkspaceIndex { output, index: at }
+        }
+        14 => .MoveWindowToWorkspace { direction: upright(node, from, "struct variant Action::MoveWindowToWorkspace")? }
+        15 => .MoveWindowToWorkspaceIndex { index: counted(node, from, "struct variant Action::MoveWindowToWorkspaceIndex", "index")? }
+        16 => .MoveFocusedWindowToOutput { output: numbered(node, from, "struct variant Action::MoveFocusedWindowToOutput", "output")? }
+        17 => .FocusOutput { output: numbered(node, from, "struct variant Action::FocusOutput", "output")? }
+        18 => .FocusOutputIndex { index: counted(node, from, "struct variant Action::FocusOutputIndex", "index")? }
+        19 => .FocusOutputDirection { direction: sideways(node, from, "struct variant Action::FocusOutputDirection")? }
+        20 => .MoveWindowToOutputDirection { direction: sideways(node, from, "struct variant Action::MoveWindowToOutputDirection")? }
+        21 => .MoveFocusedWindowToOutputIndex { index: counted(node, from, "struct variant Action::MoveFocusedWindowToOutputIndex", "index")? }
+        22 => plain(node, from, .ToggleFullscreen)?
+        23 => {
+            let s = state(node, from, "struct variant Action::SetFullscreen", "fullscreen")?
+            .SetFullscreen { id: s.0, fullscreen: s.1 }
+        }
+        24 => plain(node, from, .ToggleMaximize)?
+        25 => {
+            let s = state(node, from, "struct variant Action::SetMaximized", "maximized")?
+            .SetMaximized { id: s.0, maximized: s.1 }
+        }
+        26 => plain(node, from, .ToggleFloating)?
+        27 => {
+            let s = state(node, from, "struct variant Action::SetFloating", "floating")?
+            .SetFloating { id: s.0, floating: s.1 }
+        }
+        28 => plain(node, from, .ToggleFloatingFocus)?
+        29 => {
+            let w = Walk.over(node, from, "struct variant Action::MoveFloating", ["id", "x", "y"], "!!!")?
+            let id: u64 = 0
+            let x: i32 = 0
+            let y: i32 = 0
+            while w.next()? is .Some(h) { match h.at { 0 => id = whole(h.value)?, 1 => x = int(h.value)?, _ => y = int(h.value)? } }
+            w.finish()?
+            .MoveFloating { id, x, y }
+        }
+        30 => {
+            let w = Walk.over(node, from, "struct variant Action::ResizeFloating", ["id", "width", "height"], "!!!")?
+            let id: u64 = 0
+            let width: u32 = 0
+            let height: u32 = 0
+            while w.next()? is .Some(h) { match h.at { 0 => id = whole(h.value)?, 1 => width = small(h.value)?, _ => height = small(h.value)? } }
+            w.finish()?
+            .ResizeFloating { id, width, height }
+        }
+        31 => plain(node, from, .CloseFocused)?
+        32 => {
+            let w = Walk.over(node, from, "struct variant Action::Spawn", ["command"], "!")?
+            let command: Vec<str> = []
+            while w.next()? is .Some(h) { command = texts(h.value)? }
+            w.finish()?
+            .Spawn { command }
+        }
+        33 => plain(node, from, .ShowKeymap)?
+        34 => plain(node, from, .Lock)?
+        _ => plain(node, from, .Quit)?
+    }
+}
+
+/// Nothing may follow the tag in an array; an object's other members are nobody's.
+priv fn plain(node: std.json.DocNode, skip: u64, move a: Action) -> Action fails { Wrong } {
+    no_more(node, skip)?
+    a
+}
+
+pub fn no_more(node: std.json.DocNode, skip: u64) fails { Wrong } {
+    if node.is_array() && node.len() > skip { fail Wrong { why: "invalid length ${node.len() - skip}, expected 0 elements in sequence" } }
+}
+
+priv fn sideways(node: std.json.DocNode, skip: u64, what: str) -> Horizontal fails { Wrong } {
+    let w = Walk.over(node, skip, what, ["direction"], "!")?
+    let at: u64 = 0
+    while w.next()? is .Some(h) { at = one_of(h.value, HORIZONTALS)? }
+    w.finish()?
+    Horizontal.at(at)
+}
+
+priv fn upright(node: std.json.DocNode, skip: u64, what: str) -> Vertical fails { Wrong } {
+    let w = Walk.over(node, skip, what, ["direction"], "!")?
+    let at: u64 = 0
+    while w.next()? is .Some(h) { at = one_of(h.value, VERTICALS)? }
+    w.finish()?
+    Vertical.at(at)
+}
+
+priv fn numbered(node: std.json.DocNode, skip: u64, what: str, name: str) -> u64 fails { Wrong } {
+    let w = Walk.over(node, skip, what, [name.clone()], "!")?
+    let n: u64 = 0
+    while w.next()? is .Some(h) { n = whole(h.value)? }
+    w.finish()?
+    n
+}
+
+priv fn counted(node: std.json.DocNode, skip: u64, what: str, name: str) -> u64 fails { Wrong } {
+    let w = Walk.over(node, skip, what, [name.clone()], "!")?
+    let n: u64 = 0
+    while w.next()? is .Some(h) { n = index(h.value)? }
+    w.finish()?
+    n
+}
+
+priv fn state(node: std.json.DocNode, skip: u64, what: str, name: str) -> (u64, bool) fails { Wrong } {
+    let w = Walk.over(node, skip, what, ["id", name.clone()], "!!")?
+    let id: u64 = 0
+    let on = false
+    while w.next()? is .Some(h) { if h.at == 0 { id = whole(h.value)? } else { on = truth(h.value)? } }
+    w.finish()?
+    (id, on)
+}

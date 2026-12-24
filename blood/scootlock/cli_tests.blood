@@ -1,0 +1,45 @@
+namespace scootlock.cli
+
+priv fn said(line: str) -> str {
+    let args: Vec<str> = []
+    if line != "" { for a in line.split(" ") { args.push(a.clone()) } }
+    match parse(args) {
+        .Help => "help"
+        .Version => "version"
+        .Wrong(why) => why
+        .Lock(o) => "${o.font}|${o.ready}|${o.output}"
+    }
+}
+
+test "the command line reads as the Rust locker's does" {
+    let cases: [(str, str); 28] = [
+        ("", "|-1|"), ("--font a.ttf", "a.ttf|-1|"), ("--font=a.ttf --ready-fd 3 --output=DP-1", "a.ttf|3|DP-1"),
+        ("--help --nonsense", "help"), ("-h", "help"), ("-V", "version"), ("--font x --version", "version"),
+        ("--font", "--font needs a path"), ("--font=", "--font needs a path"), ("--font a --font b", "--font given twice"), ("--font=a --font b", "--font given twice"),
+        ("--ready-fd", "--ready-fd needs a descriptor number"), ("--ready-fd=", "--ready-fd needs a descriptor number, not ``"),
+        ("--ready-fd x'y", "--ready-fd needs a descriptor number, not `x\\'y`"), ("--ready-fd -3", "--ready-fd needs a descriptor number, not `-3`"),
+        ("--ready-fd 2147483648", "--ready-fd 2147483648 is out of range"), ("--ready-fd 99999999999999999999999", "--ready-fd 99999999999999999999999 is out of range"),
+        ("--ready-fd 2", "--ready-fd must be 3 or more (0 to 2 are stdin, stdout and stderr), not 2"), ("--ready-fd 2147483647", "|2147483647|"),
+        ("--ready-fd 3 --ready-fd=4", "--ready-fd given twice"), ("--ready-fd 007", "|7|"),
+        ("--output", "--output needs an output name"), ("--output=", "--output needs an output name"), ("--output a --output b", "--output given twice"),
+        ("--output a\tb", "--output `a\\tb` is not an output name"), ("lock", "unknown argument `lock` (try --help)"),
+        ("--fontx", "unknown argument `--fontx` (try --help)"), ("--ready\x01", "unknown argument `--ready\\u{1}` (try --help)"),
+    ]
+    for (line, want) in cases { if said(line) != want { std.r#test.fail_msg("${line}: ${said(line)}") } }
+    let long = "é".repeat(64)
+    assert said("--output ${long}") == "|-1|${long}"
+    assert said("--output ${long}é") == "--output `${long}é` is not an output name"
+}
+
+test "whatever is typed, a lock starts only from a whole command line" {
+    let words = ["--font", "--font=a", "--ready-fd", "--ready-fd=3", "--output", "--output=x", "3", "a", "", "=", "--", "-h", "é\n"]
+    verify.property(seed: 5, trials: 5000) { mut t =>
+        let args: Vec<str> = []
+        for _ in 0..t.pick(6) { args.push(if t.pick(5) == 0 { std.text.from_utf8_lossy(t.bytes(6)) } else { words[t.pick(words.len())].clone() }) }
+        match parse(args) {
+            .Lock(o) => (o.ready == -1 || o.ready >= 3) && o.output.len() <= 256 && args.len() <= 6
+            .Wrong(why) => why != ""
+            _ => true
+        }
+    }
+}

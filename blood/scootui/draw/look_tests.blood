@@ -1,0 +1,55 @@
+namespace scootui.draw.look_tests
+
+fn read(text: str) -> scootui.draw.look.Loaded { scootui.draw.look.Look.parse(std.bytes.of_str(text)) }
+
+test "a look is read, each value for what it is" {
+    let l = read("text-side = \"right\"\nmotion = \"spring\"\nmotion-bounce = 0.5\nradius = 0\nfont-size = 200\nfont = \"Inter\"\ndisplay-font = \"Big\"\nfont-file = \"/a.ttf\"\n[colors]\nbackground = \"#0a0B0c\"\naccent-fg = \"#010203\"\nhover = \"#111111\"")
+    assert l.notes.len() == 0 && l.look.side == .Right && l.look.motion == .Spring(0.5) && l.look.radius == 0
+    assert l.look.font_size == 64.0 && l.look.font_family == "Inter" && l.look.display_family == "Big" && l.look.font_file == .Some("/a.ttf")
+    assert l.look.background == scootui.draw.geom.rgb(10, 11, 12) && l.look.accent_fg == scootui.draw.geom.rgb(1, 2, 3)
+}
+
+test "a file that says nothing of motion has none, and a spring bounces whole" {
+    assert read("").look.motion == .Still && read("motion = \"spring\"").look.motion == .Spring(1.0) && read("motion = \"ease-out\"").look.motion == .EaseOut
+    assert scootui.draw.look.Look.default().motion == .Spring(0.15)
+}
+
+test "each wrong value is refused alone, and the rest still counts" {
+    for bad in ["radius = 65", "radius = -1", "radius = \"1\"", "font-size = 0", "font-size = 257", "text-side = \"up\"", "motion-bounce = 1.5", "motion = 3", "font = \"-x\"", "font-file = \"a.ttf\"", "font-file = \"\"", "color = 1", "[colors]\naccent = \"#12345\"", "[colors]\naccent = \"#12345g\"", "[colors]\nink = \"#123456\""] {
+        let l = read("\"display-font\" = \"Kept\"\n$bad")
+        assert l.notes.len() == 1
+        assert l.look.display_family == "Kept" && l.look.radius == 16 && l.look.font_size == 14.0 && l.look.side == .Left && l.look.accent == scootui.draw.geom.rgb(0xfd, 0x8c, 0x60)
+    }
+    let broken = read("radius = 3\n= =")
+    assert broken.notes.len() == 1 && broken.look.radius == 16
+}
+
+test "high contrast is black and white, still, and keeps to the side the look was on" {
+    let dark = scootui.draw.look.Look.default().contrasted()
+    assert dark.background == scootui.draw.geom.rgb(0, 0, 0) && dark.accent == scootui.draw.geom.rgb(255, 255, 255) && dark.motion == .Still && dark.high_contrast
+    let light = read("[colors]\nbackground = \"#ffffee\"").look.contrasted()
+    assert light.background == scootui.draw.geom.rgb(255, 255, 255) && light.foreground == scootui.draw.geom.rgb(0, 0, 0)
+}
+
+const SIDES: [scootui.draw.look.Side; 3] = [.Left, .Right, .Center]
+
+// The parts of the card are painted apart from one another.
+test "whatever the size, all is on the screen and the card's parts never overlap" {
+    verify.property(seed: 2, trials: 3000) { mut t =>
+        let scale = t.uint_span(1, 4).to_i64()
+        let (w, h) = (t.uint_span(320, 2600).to_i64() * scale, t.uint_span(480, 1700).to_i64() * scale)
+        let p = scootui.draw.place.Place.new(w, h, scale, SIDES[t.pick(3)])
+        p.fit_clock(t.pick(w.to_u64()).to_i64())
+        let screen = scootui.draw.geom.Rect { x: 0, y: 0, w, h }
+        let c = p.card
+        let (person, reach, row) = (c.person.clip(w, h), c.reach.clip(w, h), c.message.rect.clip(w, h))
+        person.meet(reach).is_empty() && reach.meet(row).is_empty() && person.meet(row).is_empty() && c.rect.union(person).union(reach).union(row) == c.rect && screen.union(p.clock) == screen && screen.union(c.rect) == screen && p.clock.union(p.time_ink()) == p.clock
+    }
+}
+
+fn side(w: i64, h: i64, s: scootui.draw.look.Side) -> scootui.draw.look.Side { scootui.draw.place.Place.new(w, h, 1, s).side }
+
+test "a narrow screen puts all in the middle, a wide one at the side asked for" {
+    assert side(1920, 1080, .Left) == .Left && side(1920, 1080, .Right) == .Right && side(1920, 1080, .Center) == .Center
+    assert side(600, 900, .Left) == .Center && side(1000, 800, .Right) == .Right && side(999, 800, .Right) == .Center
+}

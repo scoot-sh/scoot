@@ -1,0 +1,126 @@
+/// What is printed: the tables, the help and JSON for reading.
+namespace scootctl
+
+priv fn laid_out(json: str) -> str { std.bytes.Bytes.into_str_lossy(pretty(std.bytes.of_str(json))) }
+
+test "JSON is laid out as serde does it" {
+    assert laid_out("{\"a\":[1,{\"b\":[]}],\"c\":{}}") == "{\n  \"a\": [\n    1,\n    {\n      \"b\": []\n    }\n  ],\n  \"c\": {}\n}"
+    // What looks like structure inside a text is text.
+    assert laid_out("{\"a\":\"x\\\",{[:\\\\\"}") == "{\n  \"a\": \"x\\\",{[:\\\\\"\n}"
+    assert laid_out("[]") == "[]" && laid_out("7") == "7" && laid_out("") == ""
+}
+
+/// Without the white space outside its texts.
+priv fn compact(json: str) -> str {
+    let out: Vec<u8> = []
+    let quoted = false
+    let escaped = false
+    for c in std.bytes.of_str(json) {
+        if quoted || c != ' ' && c != '\n' { out.push_byte(c) }
+        if escaped { escaped = false } else if quoted && c == '\\' { escaped = true } else if c == '"' { quoted = !quoted }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+test "laying out changes nothing but white space" {
+    let pieces = ["{\"a\":", "1}", "[", "]", "\"q\\\"\"", "{}", "[]", "true", ":", "\"{ ,\""]
+    verify.property(seed: 6, trials: 5000) { mut t =>
+        let json = ""
+        for _ in 0..t.pick(12) { json.push(pieces[t.pick(pieces.len())]) }
+        compact(laid_out(json)) == json
+    }
+}
+
+priv fn bind(combo: str, action: str, source: str) -> ipc.BindRow { ipc.BindRow { combo: combo.clone(), action: action.clone(), source: source.clone() } }
+
+const TABLE: str = """
+    Move around
+      a              focus-window up  default
+      super+h        focus-column left  default  [allow-when-locked]
+
+    Move windows
+      super+shift+h  move-column left  config
+
+    Shape windows
+      m              toggle-maximize  x
+
+    Launch and leave
+      super+q        close  default  [repeat]
+
+    Session
+      b              change-vt 3  session
+
+    Unbound defaults
+      ctrl+alt+shift+z  close  config (unbinds default: close)
+
+    Skipped config binds
+      "A" = "close" -- s
+      "Z" = 1 -- r
+    """
+
+test "binds are grouped, sorted and lined up" {
+    let rows = [bind("super+q", "close", "default"), bind("super+h", "focus-column left", "default"), bind("a", "focus-window up", "default"), bind("super+shift+h", "move-column left", "config"), bind("b", "change-vt 3", "session"), bind("m", "toggle-maximize", "x"), bind("ctrl+alt+shift+z", "close", "config (unbinds default: close)")]
+    rows[0].repeat = true
+    rows[1].allow_when_locked = true
+    let skipped = [ipc.SkippedBind { bind: "Z", value: "1", reason: "r" }, ipc.SkippedBind { bind: "A", value: "\"close\"", reason: "s" }]
+    assert binds_table(rows, skipped) == TABLE
+    assert binds_table([], []) == ""
+}
+
+test "one long combination does not push the others away, and equal ones keep their order" {
+    let long = "ctrl+alt+shift+super+XF86AudioRaiseVolume"
+    let gap = " ".repeat(29)
+    let text = binds_table([bind(long, "close", "s"), bind("a", "quit", "1"), bind("a", "lock", "2"), bind("é", "spawn x", "3")], [])
+    assert text == "Launch and leave\n  a${gap}quit  1\n  a${gap}lock  2\n  ${long}  close  s\n  é${gap}spawn x  3\n"
+}
+
+test "every action has a group" {
+    for d in ACTIONS { assert group_of(d.name) != "Session" }
+    assert group_of("change-vt 3") == "Session" && group_of("") == "Session" && group_of("  close now") == "Launch and leave"
+}
+
+/// Whether the parser has heard of the words, right or not.
+priv fn known(words: [str]) -> bool {
+    try {
+        let _ = Job.parse(words)?
+        true
+    } catch { Usage { why } => !why.starts_with("unknown") }
+}
+
+test "the grammar names every request and action, and the parser knows them" {
+    for d in REQUESTS { assert REQUEST_GRAMMAR.contains(d.verb) && known([d.verb.clone()]) }
+    for d in ACTIONS { assert ACTION_GRAMMAR.contains(d.name) && known(["action", d.name.clone()]) }
+}
+
+priv fn page(words: [str]) -> str { try { help_page(words)? } catch { Usage { why } => "!${why}" } }
+
+test "help has a page for each topic and request, and a guess for the rest" {
+    assert page([]) == usage() && usage().contains("    docs: https://www.scoot.sh/msg/\n")
+    assert page(["exit-codes"]).starts_with("EXIT CODES:\n    0  success") && page(["environment"]).contains("SCOOT_SOCKET")
+    assert page(["requests"]).contains("    lock [--wait]\n") && page(["actions"]).contains("    move-floating ID X Y\n")
+    assert page(["key"]) == "key:\n    key COMBO\n    press one key combination (e.g. Return, ctrl+shift+t) -- e.g. `scoot msg key super+Return`\n    Reply: `{\"type\":\"ok\",...}`\n"
+    assert page(["action"]).starts_with("action:\n") && page(["requets"]) == "!unknown help topic `requets` (did you mean `requests`? see `scoot msg help`)"
+    assert page(["zzzzzz"]) == "!unknown argument `zzzzzz` (try --help)" && page(["key", "x"]) == "!unknown argument `x` (try --help)"
+}
+
+/// A page as its length and a sum over its bytes.
+priv fn sum(text: str) -> str {
+    let h: u64 = 0
+    for c in std.bytes.of_str(text) { h = (h * 31 + c.to_u64()) & 0xffff_ffff }
+    "${text.len()} ${h}"
+}
+
+test "the long pages are the Rust program's to the letter" {
+    // Of its output: length, and h = h * 31 + byte in 32 bits.
+    assert sum(usage()) == "6447 2747852191"
+    assert sum(page(["--json"])) == "13376 3007794524"
+    assert sum("${LOOK_HELP}\n") == "12614 175076271"
+}
+
+test "the help for programs is JSON" {
+    let doc = std.json.Doc.parse(page(["--json"]))?
+    let root = doc.root()
+    assert root.get("requests") is .Some(r) && r.len() == REQUESTS.len()
+    assert root.get("actions") is .Some(a) && a.len() == ACTIONS.len()
+    assert root.get("topics") is .Some(t) && t.len() == 4
+}

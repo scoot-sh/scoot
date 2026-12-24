@@ -1,0 +1,181 @@
+/// A tray icon's menu: its rows, the submenu one is in, and what a popup shows
+/// of it. Rows lie flat, each followed by its submenu's, one level deeper.
+namespace scootbar.tray_menu
+
+pub const INTERFACE: str = "com.canonical.dbusmenu"
+/// The most rows held. An answer has 64 at most, but each submenu may be
+/// fetched with an answer of its own.
+pub const MAX_ROWS: u64 = 1024
+
+@derive(Eq)
+pub struct Row {
+    pub id: i32
+    pub level: u64
+    pub label: Vec<u8> = []
+    pub enabled: bool = true
+    pub separator: bool = false
+    pub mark: dbus.menu.Mark = .None
+    pub on: bool = false
+    /// It said that it opens a submenu, whether or not it sent one.
+    pub submenu: bool = false
+}
+
+pub struct Menu {
+    pub open: bool = false
+    /// The item's number, and the object asked.
+    pub item: u64 = 0
+    pub service: Vec<u8> = []
+    pub path: Vec<u8> = []
+    /// Whose signals count.
+    pub owner: Vec<u8> = []
+    pub rows: Vec<Row> = []
+    /// The submenus one went into, outermost first.
+    pub trail: Vec<i32> = []
+    pub asking: scootbar.asking.Asking = .Due(.None)
+    /// The row whose submenu was asked for; 0 for the whole menu.
+    pub parent: i32 = 0
+}
+
+/// What a popup's line does when clicked, if anything.
+@derive(Copy, Eq)
+pub enum Does { Nothing, Back, Drill, Select }
+
+pub struct Line {
+    pub text: Vec<u8>
+    pub does: Does = .Nothing
+    pub id: i32 = 0
+}
+
+/// The end of the submenu that starts at row `from`, whose rows are at
+/// `level` or deeper.
+priv fn Menu.end(m: Menu, from: u64, level: u64) -> u64 {
+    let i = from
+    while i < m.rows.len() && m.rows[i].level >= level { i += 1 }
+    i
+}
+
+/// The row `id` among those from `from` at just `level`.
+priv fn Menu.row(m: Menu, from: u64, level: u64, id: i32) -> Option<u64> {
+    for i in from..m.end(from, level) { if m.rows[i].level == level && m.rows[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Where the rows shown now start, and their level.
+priv fn Menu.here(m: Menu) -> (u64, u64) {
+    let (from, level): (u64, u64) = (0, 1)
+    for id in m.trail {
+        let .Some(i) = m.row(from, level, id) else { return (m.rows.len(), level) }
+        from = i + 1
+        level += 1
+    }
+    (from, level)
+}
+
+/// The row `id` of those shown now.
+pub fn Menu.find(m: Menu, id: i64) -> Option<u64> {
+    let (from, level) = m.here()
+    for i in from..m.end(from, level) { if m.rows[i].level == level && m.rows[i].id.to_i64() == id { return .Some(i) } }
+    .None
+}
+
+/// Whether row `i` has its submenu's rows.
+pub fn Menu.filled(m: Menu, i: u64) -> bool { i + 1 < m.rows.len() && m.rows[i + 1].level > m.rows[i].level }
+
+pub fn Menu.opens(m: Menu, i: u64) -> bool { m.rows[i].submenu || m.filled(i) }
+
+/// Whether row `i` can be clicked.
+pub fn Menu.alive(m: Menu, i: u64) -> bool { m.rows[i].enabled && !m.rows[i].separator }
+
+/// Takes the answer `read` out of `d`: the whole menu, or the submenu of
+/// `parent`. Whether anything is new.
+pub fn Menu.fill(mut m: Menu, parent: i32, read: [dbus.menu.Row], d: [u8]) -> bool {
+    let (from, level): (u64, u64) = (0, 0)
+    if parent != 0 {
+        let .Some(i) = m.rows.find_index({ r => r.id == parent }) else { return false }
+        from = i + 1
+        level = m.rows[i].level
+    }
+    let end = m.end(from, level + 1)
+    let new: Vec<Row> = []
+    // What is hidden is left out with all below it.
+    let hidden: u64 = 0xffff
+    for n in 1..read.len() {
+        let r = read[n]
+        if r.level > hidden { continue }
+        hidden = 0xffff
+        if !r.visible {
+            hidden = r.level
+            continue
+        }
+        let row = Row { id: r.id, level: level + r.level, enabled: r.enabled, separator: r.separator, mark: r.mark, on: r.state == 1, submenu: r.submenu }
+        if r.label is .Some(s) { push_label(mut row.label, s.of(d)) }
+        new.push(row)
+    }
+    if m.rows.len() - (end - from) + new.len() > MAX_ROWS { return false }
+    let same = end - from == new.len()
+    if same { for i in 0..new.len() { if m.rows[from + i] != new[i] { same = false } } }
+    if same { return false }
+    let all: Vec<Row> = []
+    for i in 0..from { all.push(m.rows[i].clone()) }
+    for r in new { all.push(r.clone()) }
+    for i in end..m.rows.len() { all.push(m.rows[i].clone()) }
+    m.rows = all
+    m.shorten()
+    true
+}
+
+/// Leaves submenus that are gone.
+priv fn Menu.shorten(mut m: Menu) {
+    let (from, level): (u64, u64) = (0, 1)
+    for n in 0..m.trail.len() {
+        let .Some(i) = m.row(from, level, m.trail[n]) else {
+            m.trail.truncate(n)
+            return
+        }
+        from = i + 1
+        level += 1
+    }
+}
+
+/// A label without the underscores that mark its access keys; two are one.
+priv fn push_label(mut out: Vec<u8>, label: [u8]) {
+    let plain: Vec<u8> = []
+    let i: u64 = 0
+    while i < label.len() {
+        if label[i] == '_' { i += 1 }
+        if i < label.len() { plain.push_byte(label[i]) }
+        i += 1
+    }
+    scootkit.text.push_clean(mut out, plain, scootbar.tray.MAX_FIELD)
+}
+
+/// What a popup shows: a line for each row, and a way back out of a submenu.
+/// While the first answer is on its way, dots; nothing if there is no menu.
+pub fn Menu.lines(m: Menu) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let (from, level) = m.here()
+    let end = m.end(from, level)
+    if from == end {
+        if m.asking.is_out() { out.push(Line { text: b"...".to_vec() }) }
+        return out
+    }
+    if m.trail.len() > 0 { out.push(Line { text: b"< Back".to_vec(), does: .Back }) }
+    for i in from..end {
+        if m.rows[i].level != level { continue }
+        let line = Line { text: [], id: m.rows[i].id }
+        if !m.rows[i].separator {
+            line.text.push_str(match m.rows[i].mark {
+                .None => ""
+                .Check => if m.rows[i].on { "[x] " } else { "[ ] " }
+                .Radio => if m.rows[i].on { "(o) " } else { "( ) " }
+            })
+            line.text.push_bytes(m.rows[i].label)
+            if m.rows[i].enabled {
+                line.does = if m.opens(i) { .Drill } else { .Select }
+                if m.opens(i) { line.text.push_str(" >") }
+            }
+        }
+        out.push(line)
+    }
+    out
+}

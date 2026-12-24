@@ -1,0 +1,81 @@
+/// What the locker asks of the kernel and libc: who is locked, and that no
+/// one can look into this process.
+namespace scootlock.system
+
+pub extern service Calls {
+    fn setrlimit(what: i32, @ptr limits: [u64]) -> i32 fails { std.os.Errno } = "setrlimit"
+    fn getuid() -> u32 = "getuid"
+    fn getpwuid_r(uid: u32, @ptr mut entry: [u64], @ptr mut text: [u8], size: std.ffi.CSize, @ptr mut found: [u64]) -> i32 = "getpwuid_r"
+}
+
+priv fn warn(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlock: ${text}\n")) }
+
+/// No core dump, and no other process of this user may read the memory.
+pub fn harden() needs { std.os.Libc, scootkit.sys.Sys, Calls } {
+    let hidden = try { scootkit.sys.Sys.prctl(4, 0, 0, 0, 0)?; "" } catch { std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code }) }
+    if hidden != "" { warn("cannot make the process undumpable: ${hidden}") }
+    let none: [u64; 2] = [0, 0]
+    let capped = try { Calls.setrlimit(4, none)?; "" } catch { std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code }) }
+    if capped != "" { warn("cannot turn core dumps off: ${capped}") }
+}
+
+pub struct Person {
+    pub login: str
+    /// The full name, or the login where there is none.
+    pub name: str
+}
+
+pub struct Nobody { pub why: str }
+
+/// Who this process runs as.
+pub fn Person.find() -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody } {
+    let uid = Calls.getuid()
+    let size: u64 = 1024
+    loop {
+        let text = Vec.zeroed_u8(size)
+        // struct passwd: name, password, uid and gid, full name, home, shell.
+        let entry: [u64; 8] = [0; 8]
+        let found: [u64; 1] = [0]
+        let code = Calls.getpwuid_r(uid, mut entry, mut text, std.ffi.CSize.from_u64(size), mut found)
+        if code == 34 && size < 1 << 20 { size *= 2; continue }
+        if code != 0 { fail Nobody { why: "getpwuid_r(${uid}) failed: ${std.os.Errno.message(std.os.Errno { code })}" } }
+        if found[0] == 0 { fail Nobody { why: "no account for uid ${uid}" } }
+        let base = scootkit.sys.address_of(text)
+        let login = text_at(text, base, entry[0])
+        if login.len() == 0 { fail Nobody { why: "the account for uid ${uid} has no name" } }
+        let full = text_at(text, base, entry[3])
+        let end: u64 = 0
+        while end < full.len() && full[end] != ',' { end += 1 }
+        let shown = scootlock.words.name(full[0..end])
+        let login_text = std.text.from_utf8_lossy(login)
+        return Person { login: login_text.clone(), name: if shown == "" { login_text } else { shown } }
+    }
+}
+
+/// The C string at `address`, inside `text` that lies at `base`.
+priv fn text_at(text: [u8], base: u64, address: u64) -> [u8] from { text } {
+    if address < base || address - base >= text.len() { return text[0..0] }
+    let from = address - base
+    let to = from
+    while to < text.len() && text[to] != 0 { to += 1 }
+    text[from..to]
+}
+
+/// Takes the descriptor of `--ready-fd`: what is wrong with it, or "".
+pub fn take_ready(fd: i32) -> str needs { std.os.Libc } {
+    let flags = try { std.os.Libc.fcntl(fd, 1, 0)? } catch { std.os.Errno { code } => return "--ready-fd ${fd} is not open (${std.os.Errno.message(std.os.Errno { code })} (os error ${code}))" }
+    let mode = std.os.Libc.fcntl(fd, 3, 0) ?? 0
+    if mode & 3 == 0 { return "--ready-fd ${fd} is not open for writing" }
+    // Nothing started from here may hold it open.
+    let _ = std.os.Libc.fcntl(fd, 2, flags | 1) ?? 0
+    ""
+}
+
+/// The one word `--ready-fd` gets: the session is locked.
+pub fn tell_ready(fd: i32) needs { std.os.Libc } {
+    loop {
+        let again = try { std.os.Libc.write(fd, b"\n")?; false } catch { std.os.Errno { code } => code == std.os.EINTR }
+        if !again { break }
+    }
+    std.os.close_quiet(std.os.from_raw(fd))
+}

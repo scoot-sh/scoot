@@ -1,0 +1,80 @@
+/// Messages as lines. The `_into` ones reuse what they are given, so a
+/// connection that is warm allocates only what the message itself holds.
+namespace ipc
+
+/// Replaces `out` with the request and its newline.
+pub fn encode_request_into(mut out: std.bytes.Bytes, q: Request) {
+    out.clear()
+    q.put(mut out)
+    out.push_byte('\n')
+}
+
+pub fn encode_response_into(mut out: std.bytes.Bytes, r: Response) {
+    out.clear()
+    r.put(mut out)
+    out.push_byte('\n')
+}
+
+pub fn encode_request(q: Request) -> str {
+    let out = std.bytes.Bytes.new()
+    encode_request_into(mut out, q)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn encode_response(r: Response) -> str {
+    let out = std.bytes.Bytes.new()
+    encode_response_into(mut out, r)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// One line, with or without its end.
+pub fn decode_request(line: [u8]) -> Request fails { Wrong } {
+    let doc = std.json.Doc.new()
+    decode_request_with(mut doc, line)?
+}
+
+pub fn decode_response(line: [u8]) -> Response fails { Wrong } {
+    let doc = std.json.Doc.new()
+    decode_response_with(mut doc, line)?
+}
+
+pub fn decode_request_with(mut doc: std.json.Doc, line: [u8]) -> Request fails { Wrong } {
+    let body = trimmed(line)
+    parse(mut doc, body)?
+    try { Request.read(doc.root())? } catch { Wrong { why, place } => fail Wrong { why: "${why}${spot(body, "type", place)}" } }
+}
+
+pub fn decode_response_with(mut doc: std.json.Doc, line: [u8]) -> Response fails { Wrong } {
+    let body = trimmed(line)
+    parse(mut doc, body)?
+    try { Response.read(doc.root())? } catch { Wrong { why, place } => fail Wrong { why: "${why}${spot(body, "type", place)}" } }
+}
+
+/// serde stops at 128 levels and takes half a surrogate pair for damage.
+const STRICT: std.json.ParseOptions = std.json.ParseOptions { max_depth: 127, surrogates: .Reject }
+
+priv fn parse(mut doc: std.json.Doc, line: [u8]) fails { Wrong } {
+    try { std.json.Doc.parse_bytes_into_with(mut doc, line, STRICT)? } catch {
+        std.json.Bad { at, expected, .. } => fail Wrong { why: "not a message: expected ${expected} at byte ${at}" }
+    }
+}
+
+/// `line` without the white space at its end, the kinds JSON does not know too.
+priv fn trimmed(line: [u8]) -> [u8] {
+    let end = line.len()
+    while end > 0 {
+        let from = end - 1
+        while from > 0 && line[from] & 0xc0 == 0x80 { from -= 1 }
+        let .Some(last) = blank(line[from..end]) else { break }
+        if !last { break }
+        end = from
+    }
+    line[0..end]
+}
+
+/// Whether one character's bytes are white space; nothing if they are none.
+priv fn blank(bytes: [u8]) -> Option<bool> {
+    let s = try { std.text.from_utf8_slice(bytes)? } catch { std.Malformed { .. } => return .None }
+    for c in s.chars() { if !std.text.is_whitespace(c) { return .Some(false) } }
+    .Some(true)
+}

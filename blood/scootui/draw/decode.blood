@@ -1,0 +1,71 @@
+/// Pictures from files that somebody else wrote: what kind and size is taken,
+/// and how their pixels become the screen's.
+namespace scootui.draw.decode
+
+/// Why a picture is not shown.
+pub struct Refused { pub why: str }
+
+/// The largest that is taken: pixels a side, and pixels in all.
+@derive(Copy)
+priv struct Limit {
+    side: u32
+    pixels: u64
+}
+
+priv const BACKDROP: Limit = Limit { side: 8192, pixels: 8192 * 5120 }
+priv const FACE: Limit = Limit { side: 8192, pixels: 2048 * 2048 }
+/// The largest backdrop file, and the largest avatar's.
+pub const MAX_BACKDROP: u64 = 64 << 20
+priv const MAX_FACE: u64 = 4 << 20
+/// Where AccountsService keeps the people's pictures.
+priv const FACES: str = "/var/lib/AccountsService/icons"
+
+priv fn Limit.decode(l: Limit, bytes: [u8], jpeg: bool) -> image.Image fails { Refused } {
+    let caps = image.Caps { max_pixels: l.pixels }
+    let .Some(head) = image.probe(bytes, caps) else { fail Refused { why: "not a picture this reads" } }
+    match head.format {
+        .Png => ()
+        .Jpeg if jpeg => ()
+        _ => fail Refused { why: if jpeg { "not a PNG or a JPEG" } else { "not a PNG" } }
+    }
+    let size = "${head.w}x${head.h}"
+    if head.w == 0 || head.h == 0 || head.w > l.side || head.h > l.side || head.w.to_u64() * head.h.to_u64() > l.pixels { fail Refused { why: "$size is not a picture size this reads" } }
+    // A file of a few bytes that claims a huge picture is not worth the room.
+    if head.format == .Jpeg && bytes.len() < (((head.w + 7) / 8).to_u64() * ((head.h + 7) / 8).to_u64() + 7) / 8 { fail Refused { why: "it claims $size pixels, more than its bytes can hold" } }
+    try { image.decode(bytes, caps)? } catch { _ => fail Refused { why: "it is damaged, or of a kind this does not read" } }
+}
+
+/// The backdrop in a PNG file's bytes. What shows through it is not kept.
+pub fn backdrop(bytes: [u8]) -> scootui.draw.picture.Picture fails { Refused } {
+    let from = BACKDROP.decode(bytes, false)?
+    let count = from.pixels.len() / 4
+    let pixels: Vec<u32> = Vec.with_capacity(count)
+    for i in 0..count { pixels.push(std.bytes.load_u32_be(from.pixels, i * 4) >> 8 | 0xff000000) }
+    scootui.draw.picture.Picture { width: from.w.to_i64(), height: from.h.to_i64(), pixels }
+}
+
+/// Gives the avatar the picture in a file's bytes.
+pub fn face(bytes: [u8], mut a: scootui.draw.avatar.Avatar) fails { Refused } {
+    let from = FACE.decode(bytes, true)?
+    for i in 0..from.pixels.len() / 4 {
+        let at = i * 4
+        let alpha = from.pixels[at + 3].to_u32()
+        let (r, b) = (from.pixels[at], from.pixels[at + 2])
+        from.pixels[at] = scootui.draw.layer.of(b.to_u32(), alpha).to_u8()
+        from.pixels[at + 1] = scootui.draw.layer.of(from.pixels[at + 1].to_u32(), alpha).to_u8()
+        from.pixels[at + 2] = scootui.draw.layer.of(r.to_u32(), alpha).to_u8()
+    }
+    a.take(from.pixels, from.w.to_i64(), from.h.to_i64())
+}
+
+/// Gives the avatar the picture its person set, if any. Returns why there is
+/// none though there is a file, or "".
+pub fn face_of(login: str, mut a: scootui.draw.avatar.Avatar) -> str needs { std.sys.Fs } {
+    if login == "" || login == "." || login == ".." || login.contains("/") { return "the login is not a plain file name" }
+    let path = "$FACES/$login"
+    let bytes = try { std.sys.Fs.read_regular_bounded_nofollow(path, MAX_FACE)?.into_vec() } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return "",
+        std.sys.IoError { .. } => return "$path: not a readable file of at most 4 MiB",
+    }
+    try { face(bytes, mut a)?; "" } catch { Refused { why } => "$path: $why" }
+}

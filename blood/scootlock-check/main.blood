@@ -1,0 +1,7 @@
+/// `scootlock-check`: started by scootlock, with the talk between them as its
+/// standard input. It is of no use by hand.
+namespace scootlock_check
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootpam.Pam, scootpam.Memory } { scootpam.serve("scootlock") }
+}

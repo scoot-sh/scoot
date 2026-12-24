@@ -1,0 +1,30 @@
+/// What the locker tells the painter of the card: the field's state, how much
+/// is typed, and what stands under it. No byte of the password comes here.
+namespace scootui.draw.card
+
+@derive(Copy, Eq, Show)
+pub enum State { Idle, Typing, Checking, Failed, Lockout, Disabled }
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Info, Hint, Warning, Error }
+
+/// The line under the field. A lockout counts down by itself; what PAM said
+/// of it, if anything, is shown instead of the count.
+pub enum Row {
+    Empty
+    Line { kind: Kind, text: str }
+    Lockout { left_ms: u64, pam: Option<str> }
+}
+
+pub struct Card {
+    pub name: str
+    pub state: State
+    pub mask: scootui.line.Mask
+    pub caps_lock: bool
+    /// The keyboard layout's name, or "" when there is only one.
+    pub layout: str
+    /// How long the state has lasted: the shake and the spinner go by it.
+    pub elapsed_ms: u64
+    pub row: Row
+    pub reduced_motion: bool
+}

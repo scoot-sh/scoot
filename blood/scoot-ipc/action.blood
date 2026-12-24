@@ -1,0 +1,68 @@
+/// What the compositor can be told to do, as a keybinding would.
+namespace ipc
+
+@derive(Eq)
+pub enum Action {
+    FocusColumn { direction: Horizontal }
+    ScrollViewToColumn { index: u64 }
+    FocusWindow { direction: Vertical }
+    FocusWindowId { id: u64 }
+    /// The window at rank `n` of the focus history; 1 is the previous one.
+    FocusRecent { n: u64 }
+    Switcher { step: SwitcherStep, window: Option<u64> }
+    MoveColumn { direction: Horizontal }
+    MoveWindow { direction: Vertical }
+    ConsumeOrExpel { direction: Horizontal }
+    CycleColumnWidth
+    SetColumnWidth { index: u64 }
+    FocusWorkspace { direction: Vertical }
+    FocusWorkspaceIndex { index: u64 }
+    FocusOutputWorkspaceIndex { output: u64, index: u64 }
+    MoveWindowToWorkspace { direction: Vertical }
+    MoveWindowToWorkspaceIndex { index: u64 }
+    MoveFocusedWindowToOutput { output: u64 }
+    FocusOutput { output: u64 }
+    FocusOutputIndex { index: u64 }
+    FocusOutputDirection { direction: Horizontal }
+    MoveWindowToOutputDirection { direction: Horizontal }
+    MoveFocusedWindowToOutputIndex { index: u64 }
+    ToggleFullscreen
+    SetFullscreen { id: u64, fullscreen: bool }
+    ToggleMaximize
+    SetMaximized { id: u64, maximized: bool }
+    ToggleFloating
+    SetFloating { id: u64, floating: bool }
+    ToggleFloatingFocus
+    MoveFloating { id: u64, x: i32, y: i32 }
+    ResizeFloating { id: u64, width: u32, height: u32 }
+    CloseFocused
+    Spawn { command: Vec<str> }
+    ShowKeymap
+    Lock
+    Quit
+}
+
+/// The three actions scoot answers itself, which its layout never sees.
+@derive(Copy, Eq)
+pub enum ShellAction {
+    FocusRecent { n: u64 }
+    Switcher { step: SwitcherStep, window: Option<u64> }
+    Lock
+}
+
+pub fn Action.as_shell(a: Action) -> Option<ShellAction> {
+    match a {
+        .FocusRecent { n } => .Some(.FocusRecent { n })
+        .Switcher { step, window } => .Some(.Switcher { step, window })
+        .Lock => .Some(.Lock)
+        _ => .None
+    }
+}
+
+pub fn ShellAction.action(s: ShellAction) -> Action {
+    match s {
+        .FocusRecent { n } => .FocusRecent { n }
+        .Switcher { step, window } => .Switcher { step, window }
+        .Lock => .Lock
+    }
+}

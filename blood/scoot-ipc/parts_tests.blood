@@ -1,0 +1,54 @@
+/// The small parts: keys, the socket's path, guesses.
+namespace ipc
+
+test "a combination is read in any case and written in one" {
+    for pair in [("Return", "Return"), ("CTRL + Shift+t", "ctrl+shift+t"), ("logo+x", "super+x"), ("control+meta+cmd+alt+é", "ctrl+super+super+alt+é")] {
+        assert KeyCombo.parse(pair.0)?.show() == pair.1
+    }
+}
+
+priv fn combo_refusal(text: str) -> str {
+    try {
+        let _ = KeyCombo.parse(text)?
+        "taken"
+    } catch { Wrong { why, .. } => why }
+}
+
+test "a combination needs a key and modifiers that exist" {
+    assert combo_refusal("") == "key combination has no key" && combo_refusal("super+") == "key combination has no key"
+    assert combo_refusal("hyper+a") == "unknown modifier `hyper`" && combo_refusal("+a") == "unknown modifier ``"
+}
+
+priv fn as_bytes(s: Option<str>) -> Option<std.bytes.Bytes> {
+    let .Some(t) = s else { return .None }
+    let b = std.bytes.Bytes.new()
+    b.push_str(t)
+    .Some(b)
+}
+
+priv fn resolved(explicit: Option<str>, dir: Option<str>) -> str {
+    if resolve(as_bytes(explicit), as_bytes(dir)) is .Some(p) { std.text.from_utf8_lossy(p.view_of()) } else { "none" }
+}
+
+test "the socket is the one named, or the usual one, and an empty name is none" {
+    assert resolved(.Some("/a/b"), .Some("/run")) == "/a/b" && resolved(.Some(""), .Some("/run")) == "/run/scoot.sock"
+    assert resolved(.None, .Some("/run/")) == "/run/scoot.sock"
+    assert resolved(.None, .None) == "none" && resolved(.Some(""), .Some("")) == "none"
+}
+
+priv fn guess(word: str) -> str { suggest(word, ["windows", "window", "outputs", "key"]) ?? "none" }
+
+test "a near word is guessed, a far one is not" {
+    assert guess("windws") == "windows" && guess("outptus") == "outputs" && guess("kez") == "key"
+    // The first of the nearest, and never the word itself.
+    assert guess("windowz") == "windows" && guess("window") == "windows"
+    assert guess("zebra") == "none" && guess("") == "none" && guess("k") == "none" && guess("wndsoutp") == "none"
+    // One letter for another is no guess.
+    assert suggest("a", ["b"]) is .None
+    // Characters, not bytes.
+    assert (suggest("éé", ["éa"]) ?? "none") == "éa"
+}
+
+test "toast places are known by both spellings" {
+    assert ToastPosition.parse("top_left") is .Some(.TopLeft) && ToastPosition.parse("bottom-right") is .Some(.BottomRight) && ToastPosition.parse("middle") is .None
+}

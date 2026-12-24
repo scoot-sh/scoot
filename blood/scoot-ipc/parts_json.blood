@@ -1,0 +1,335 @@
+/// The parts of messages as JSON: outputs, windows, looks, binds and shortcuts.
+namespace ipc
+
+pub fn Rect.read(node: std.json.DocNode) -> Rect fails { Wrong } {
+    let v = Rect {}
+    let w = Walk.over(node, 0, "struct Rect", ["x", "y", "width", "height"], "!!!!")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.x = int(h.value)?
+            1 => v.y = int(h.value)?
+            2 => v.width = int(h.value)?
+            _ => v.height = int(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn Rect.put(v: Rect, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_int(mut out, "x", v.x)
+    put_int(mut out, "y", v.y)
+    put_int(mut out, "width", v.width)
+    put_int(mut out, "height", v.height)
+    out.push_byte('}')
+}
+
+pub fn OutputSnapshot.read(node: std.json.DocNode) -> OutputSnapshot fails { Wrong } {
+    let v = OutputSnapshot {}
+    let w = Walk.over(node, 0, "struct OutputSnapshot", ["id", "name", "rect", "scale", "usable", "powered", "live", "gap"], "!!!~~~~~")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.id = whole(h.value)?
+            1 => v.name = text(h.value)?
+            2 => v.rect = Rect.read(h.value)?
+            3 => v.scale = float(h.value)?
+            4 => v.usable = Rect.read(h.value)?
+            5 => v.powered = truth(h.value)?
+            6 => v.live = truth(h.value)?
+            _ => v.gap = maybe_small(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn OutputSnapshot.put(v: OutputSnapshot, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_whole(mut out, "id", v.id)
+    put_text(mut out, "name", v.name)
+    key(mut out, "rect")
+    v.rect.put(mut out)
+    put_float(mut out, "scale", v.scale)
+    key(mut out, "usable")
+    v.usable.put(mut out)
+    put_bool(mut out, "powered", v.powered)
+    put_bool(mut out, "live", v.live)
+    put_some_small(mut out, "gap", v.gap)
+    out.push_byte('}')
+}
+
+pub fn read_output_snapshots(node: std.json.DocNode) -> Vec<OutputSnapshot> fails { Wrong } {
+    let it = list(node)?
+    let out: Vec<OutputSnapshot> = []
+    while it.next(node) is .Some(e) { out.push(OutputSnapshot.read(e)?) }
+    out
+}
+
+pub fn put_output_snapshots(mut out: std.bytes.Bytes, name: str, all: Vec<OutputSnapshot>) {
+    key(mut out, name)
+    out.push_byte('[')
+    for i in 0..all.len() {
+        if i > 0 { out.push_byte(',') }
+        all[i].put(mut out)
+    }
+    out.push_byte(']')
+}
+
+pub fn WindowSnapshot.read(node: std.json.DocNode) -> WindowSnapshot fails { Wrong } {
+    let v = WindowSnapshot {}
+    let w = Walk.over(node, 0, "struct WindowSnapshot", ["id", "app_id", "title", "icon", "pid", "output", "workspace", "adopted", "origin", "rect", "visible", "focused", "popup_grab", "fullscreen", "maximized", "floating", "recent"], "!!!~~!~~~!!!~~~~~")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.id = whole(h.value)?
+            1 => v.app_id = text(h.value)?
+            2 => v.title = text(h.value)?
+            3 => v.icon = maybe_text(h.value)?
+            4 => v.pid = maybe_small(h.value)?
+            5 => v.output = whole(h.value)?
+            6 => v.workspace = index(h.value)?
+            7 => v.adopted = truth(h.value)?
+            8 => v.origin = maybe_text(h.value)?
+            9 => v.rect = Rect.read(h.value)?
+            10 => v.visible = truth(h.value)?
+            11 => v.focused = truth(h.value)?
+            12 => v.popup_grab = truth(h.value)?
+            13 => v.fullscreen = truth(h.value)?
+            14 => v.maximized = truth(h.value)?
+            15 => v.floating = truth(h.value)?
+            _ => v.recent = maybe_index(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn WindowSnapshot.put(v: WindowSnapshot, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_whole(mut out, "id", v.id)
+    put_text(mut out, "app_id", v.app_id)
+    put_text(mut out, "title", v.title)
+    put_text_or_null(mut out, "icon", v.icon)
+    put_some_small(mut out, "pid", v.pid)
+    put_whole(mut out, "output", v.output)
+    put_whole(mut out, "workspace", v.workspace)
+    put_bool(mut out, "adopted", v.adopted)
+    put_text_or_null(mut out, "origin", v.origin)
+    key(mut out, "rect")
+    v.rect.put(mut out)
+    put_bool(mut out, "visible", v.visible)
+    put_bool(mut out, "focused", v.focused)
+    put_bool(mut out, "popup_grab", v.popup_grab)
+    put_bool(mut out, "fullscreen", v.fullscreen)
+    put_bool(mut out, "maximized", v.maximized)
+    put_bool(mut out, "floating", v.floating)
+    put_some_whole(mut out, "recent", v.recent)
+    out.push_byte('}')
+}
+
+pub fn read_window_snapshots(node: std.json.DocNode) -> Vec<WindowSnapshot> fails { Wrong } {
+    let it = list(node)?
+    let out: Vec<WindowSnapshot> = []
+    while it.next(node) is .Some(e) { out.push(WindowSnapshot.read(e)?) }
+    out
+}
+
+pub fn put_window_snapshots(mut out: std.bytes.Bytes, name: str, all: Vec<WindowSnapshot>) {
+    key(mut out, name)
+    out.push_byte('[')
+    for i in 0..all.len() {
+        if i > 0 { out.push_byte(',') }
+        all[i].put(mut out)
+    }
+    out.push_byte(']')
+}
+
+pub fn LookEntry.read(node: std.json.DocNode) -> LookEntry fails { Wrong } {
+    let v = LookEntry {}
+    let w = Walk.over(node, 0, "struct LookEntry", ["name", "title", "polarity", "origin", "source"], "!!!!!")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.name = text(h.value)?
+            1 => v.title = text(h.value)?
+            2 => v.polarity = text(h.value)?
+            3 => v.origin = text(h.value)?
+            _ => v.source = text(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn LookEntry.put(v: LookEntry, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_text(mut out, "name", v.name)
+    put_text(mut out, "title", v.title)
+    put_text(mut out, "polarity", v.polarity)
+    put_text(mut out, "origin", v.origin)
+    put_text(mut out, "source", v.source)
+    out.push_byte('}')
+}
+
+pub fn read_look_entrys(node: std.json.DocNode) -> Vec<LookEntry> fails { Wrong } {
+    let it = list(node)?
+    let out: Vec<LookEntry> = []
+    while it.next(node) is .Some(e) { out.push(LookEntry.read(e)?) }
+    out
+}
+
+pub fn put_look_entrys(mut out: std.bytes.Bytes, name: str, all: Vec<LookEntry>) {
+    key(mut out, name)
+    out.push_byte('[')
+    for i in 0..all.len() {
+        if i > 0 { out.push_byte(',') }
+        all[i].put(mut out)
+    }
+    out.push_byte(']')
+}
+
+pub fn BindRow.read(node: std.json.DocNode) -> BindRow fails { Wrong } {
+    let v = BindRow {}
+    let w = Walk.over(node, 0, "struct BindRow", ["combo", "action", "source", "repeat", "allow_when_locked"], "!!!!!")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.combo = text(h.value)?
+            1 => v.action = text(h.value)?
+            2 => v.source = text(h.value)?
+            3 => v.repeat = truth(h.value)?
+            _ => v.allow_when_locked = truth(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn BindRow.put(v: BindRow, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_text(mut out, "combo", v.combo)
+    put_text(mut out, "action", v.action)
+    put_text(mut out, "source", v.source)
+    put_bool(mut out, "repeat", v.repeat)
+    put_bool(mut out, "allow_when_locked", v.allow_when_locked)
+    out.push_byte('}')
+}
+
+pub fn read_bind_rows(node: std.json.DocNode) -> Vec<BindRow> fails { Wrong } {
+    let it = list(node)?
+    let out: Vec<BindRow> = []
+    while it.next(node) is .Some(e) { out.push(BindRow.read(e)?) }
+    out
+}
+
+pub fn put_bind_rows(mut out: std.bytes.Bytes, name: str, all: Vec<BindRow>) {
+    key(mut out, name)
+    out.push_byte('[')
+    for i in 0..all.len() {
+        if i > 0 { out.push_byte(',') }
+        all[i].put(mut out)
+    }
+    out.push_byte(']')
+}
+
+pub fn SkippedBind.read(node: std.json.DocNode) -> SkippedBind fails { Wrong } {
+    let v = SkippedBind {}
+    let w = Walk.over(node, 0, "struct SkippedBind", ["bind", "value", "reason"], "!!!")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.bind = text(h.value)?
+            1 => v.value = text(h.value)?
+            _ => v.reason = text(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn SkippedBind.put(v: SkippedBind, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_text(mut out, "bind", v.bind)
+    put_text(mut out, "value", v.value)
+    put_text(mut out, "reason", v.reason)
+    out.push_byte('}')
+}
+
+pub fn read_skipped_binds(node: std.json.DocNode) -> Vec<SkippedBind> fails { Wrong } {
+    let it = list(node)?
+    let out: Vec<SkippedBind> = []
+    while it.next(node) is .Some(e) { out.push(SkippedBind.read(e)?) }
+    out
+}
+
+pub fn put_skipped_binds(mut out: std.bytes.Bytes, name: str, all: Vec<SkippedBind>) {
+    key(mut out, name)
+    out.push_byte('[')
+    for i in 0..all.len() {
+        if i > 0 { out.push_byte(',') }
+        all[i].put(mut out)
+    }
+    out.push_byte(']')
+}
+
+pub fn ShortcutInfo.read(node: std.json.DocNode) -> ShortcutInfo fails { Wrong } {
+    let v = ShortcutInfo {}
+    let w = Walk.over(node, 0, "struct ShortcutInfo", ["app_id", "shortcut_id", "description", "preferred_trigger", "bound", "conflicted"], "!!~~~~")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.app_id = text(h.value)?
+            1 => v.shortcut_id = text(h.value)?
+            2 => v.description = maybe_text(h.value)?
+            3 => v.preferred_trigger = maybe_text(h.value)?
+            4 => v.bound = maybe_text(h.value)?
+            _ => v.conflicted = truth(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn ShortcutInfo.put(v: ShortcutInfo, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_text(mut out, "app_id", v.app_id)
+    put_text(mut out, "shortcut_id", v.shortcut_id)
+    put_some_text(mut out, "description", v.description)
+    put_some_text(mut out, "preferred_trigger", v.preferred_trigger)
+    put_some_text(mut out, "bound", v.bound)
+    put_bool(mut out, "conflicted", v.conflicted)
+    out.push_byte('}')
+}
+
+pub fn read_shortcut_infos(node: std.json.DocNode) -> Vec<ShortcutInfo> fails { Wrong } {
+    let it = list(node)?
+    let out: Vec<ShortcutInfo> = []
+    while it.next(node) is .Some(e) { out.push(ShortcutInfo.read(e)?) }
+    out
+}
+
+pub fn put_shortcut_infos(mut out: std.bytes.Bytes, name: str, all: Vec<ShortcutInfo>) {
+    key(mut out, name)
+    out.push_byte('[')
+    for i in 0..all.len() {
+        if i > 0 { out.push_byte(',') }
+        all[i].put(mut out)
+    }
+    out.push_byte(']')
+}
+
+pub fn LookFade.read(node: std.json.DocNode) -> LookFade fails { Wrong } {
+    let v = LookFade {}
+    let w = Walk.over(node, 0, "struct LookFade", ["duration_ms", "easing"], "!!")?
+    while w.next()? is .Some(h) {
+        match h.at {
+            0 => v.duration_ms = small(h.value)?
+            _ => v.easing = text(h.value)?
+        }
+    }
+    w.finish()?
+    v
+}
+
+pub fn LookFade.put(v: LookFade, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_whole(mut out, "duration_ms", v.duration_ms.to_u64())
+    put_text(mut out, "easing", v.easing)
+    out.push_byte('}')
+}

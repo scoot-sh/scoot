@@ -1,0 +1,272 @@
+namespace scootbar.tray
+
+/// A row as a program sends it; those below it follow, a level deeper.
+@derive(Eq)
+priv struct Sent {
+    level: u64
+    id: i32
+    label: str = ""
+    sub: bool = false
+    enabled: bool = true
+    visible: bool = true
+    line: bool = false
+    /// "checkmark" or "radio".
+    mark: str = ""
+    on: bool = false
+}
+
+priv fn write_row(mut w: dbus.Writer, rows: [Sent], i: u64) {
+    let r = rows[i].clone()
+    w.enter()
+    w.i32(r.id)
+    let all = w.array(8)
+    for (key, value) in [("label", r.label.clone()), ("type", if r.line { "separator" } else { "" }), ("children-display", if r.sub { "submenu" } else { "" }), ("toggle-type", r.mark.clone())] {
+        if value == "" { continue }
+        w.entry(key, "s")
+        w.text(value)
+        w.leave()
+    }
+    for (key, value) in [("enabled", r.enabled), ("visible", r.visible)] {
+        if value { continue }
+        w.entry(key, "b")
+        w.bool(value)
+        w.leave()
+    }
+    if r.on {
+        w.entry("toggle-state", "i")
+        w.i32(1)
+        w.leave()
+    }
+    w.close(all)
+    let kids = w.array(1)
+    let k = i + 1
+    while k < rows.len() && rows[k].level > r.level {
+        if rows[k].level == r.level + 1 {
+            w.variant("(ia{sv}av)")
+            write_row(mut w, rows, k)
+        }
+        k += 1
+    }
+    w.close(kids)
+    w.leave()
+}
+
+priv fn layout(rows: [Sent]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(1)
+    write_row(mut w, rows, 0)
+    w.out.clone()
+}
+
+priv fn row(level: u64, id: i32, label: str) -> Sent { Sent { level, id, label: label.clone() } }
+
+priv fn opens(level: u64, id: i32, label: str) -> Sent { Sent { level, id, label: label.clone(), sub: true } }
+
+/// What a popup would show, a line each.
+priv fn popup(d: Desk) -> str {
+    if !d.t.menu.open { return "closed" }
+    let out = ""
+    for l in d.t.menu.lines() { out.push("${scootbar.fake.text(l.text)}${match l.does { .Nothing => "", .Back => "", .Drill => "", .Select => "*" }}|") }
+    out
+}
+
+/// The menu of an item is open, and has `rows`.
+priv fn opened(rows: [Sent]) -> Desk {
+    let d = keeper()
+    d.item(":1.5", "/a", Says { title: "a", menu: .Some("/m"), pictures: [(4, 1)] })
+    scootbar.fake.must(d.act_on("menu", 0) == "")
+    d.b.collect()
+    scootbar.fake.must(popup(d) == "...|")
+    let q = d.b.taken("GetLayout")
+    scootbar.fake.must(q.to == ":1.5" && q.path == "/m" && q.interface == scootbar.tray_menu.INTERFACE)
+    d.b.reply(":1.5", q, "u(ia{sv}av)", layout(rows))
+    d.turn()
+    d
+}
+
+priv fn usual() -> Vec<Sent> { [row(0, 0, ""), row(1, 1, "_Open"), opens(1, 2, "More"), row(2, 3, "In__side"), opens(2, 4, "Deeper"), row(3, 5, "Down"), row(1, 6, "Quit")] }
+
+test "a menu opens, and its rows are what was sent" {
+    let d = opened([
+        row(0, 0, ""), row(1, 1, "_Open"), Sent { level: 1, id: 2, line: true }, Sent { level: 1, id: 3, label: "Gone", visible: false }, row(2, 4, "with it"), Sent { level: 1, id: 5, label: "Grey", enabled: false },
+        Sent { level: 1, id: 6, label: "On", mark: "checkmark", on: true }, Sent { level: 1, id: 7, label: "Off", mark: "checkmark" }, Sent { level: 1, id: 8, label: "R", mark: "radio", on: true }, opens(1, 9, "Later"),
+    ])
+    assert popup(d) == "Open*||Grey|[x] On*|[ ] Off*|(o) R*|Later >|"
+    assert d.b.taken("AboutToShow").body.view_of().eq([0, 0, 0, 0])
+    let events = d.b.count("Event")
+    assert events == 0 && d.act_on("menu-select", 5) == "no such menu row" && d.act_on("menu-select", 2) == "no such menu row" && d.act_on("menu-select", 9) == "no such menu row" && d.act_on("menu-select", 3) == "no such menu row"
+    assert d.act_on("menu-select", 7) == ""
+    d.b.collect()
+    let q = d.b.taken("Event")
+    assert q.signature == "isvu" && q.body.view_of().starts_with([7, 0, 0, 0, 7, 0, 0, 0, 'c', 'l', 'i', 'c', 'k', 'e', 'd', 0]) && !q.open && popup(d) == "closed"
+    assert d.act_on("menu-select", 7) == "no such menu row" && d.act_on("menu-drill", 9) == "no such submenu"
+    assert d.t.act(mut d.b.c, "menu-back", .None, 1, Settings {}, true) == "no menu is open" && d.t.act(mut d.b.c, "menu-back", .Some(1), 1, Settings {}, true) == "takes no number"
+}
+
+test "one goes into submenus and back" {
+    let d = opened(usual())
+    assert popup(d) == "Open*|More >|Quit*|"
+    assert d.act_on("menu-drill", 1) == "no such submenu" && d.act_on("menu-drill", 4) == "no such submenu" && d.act_on("menu-drill", 2) == ""
+    assert popup(d) == "< Back|In_side*|Deeper >|"
+    assert d.act_on("menu-select", 1) == "no such menu row" && d.act_on("menu-drill", 4) == "" && popup(d) == "< Back|Down*|"
+    assert d.t.menu_back() && popup(d) == "< Back|In_side*|Deeper >|" && d.t.menu_back() && popup(d) == "Open*|More >|Quit*|"
+    assert d.t.menu_back() && popup(d) == "closed" && !d.t.menu_back()
+}
+
+test "a submenu not sent is asked for" {
+    let d = opened([row(0, 0, ""), opens(1, 2, "More"), row(1, 6, "Quit")])
+    d.b.calls.clear()
+    assert d.act_on("menu-drill", 2) == ""
+    d.b.collect()
+    // Nothing to go into yet; and one question at a time.
+    assert popup(d) == "More >|Quit*|" && d.act_on("menu-drill", 2) == "no such submenu"
+    assert d.b.taken("AboutToShow").body.view_of().eq([2, 0, 0, 0])
+    let q = d.b.taken("GetLayout")
+    assert q.body.view_of().starts_with([2, 0, 0, 0])
+    d.b.reply(":1.5", q, "u(ia{sv}av)", layout([row(0, 2, "More"), row(1, 7, "Seven"), opens(1, 8, "Eight")]))
+    d.turn()
+    assert d.act_on("menu-drill", 2) == "" && popup(d) == "< Back|Seven*|Eight >|"
+    // The whole again leaves one where one is, if that is still there.
+    d.b.signal(":1.5", "/m", scootbar.tray_menu.INTERFACE, "LayoutUpdated", "ui", [2, 0, 0, 0, 0, 0, 0, 0])
+    d.later(60)
+    let r = d.b.taken("GetLayout")
+    assert r.body.view_of().starts_with([0, 0, 0, 0])
+    d.b.reply(":1.5", r, "u(ia{sv}av)", layout([row(0, 0, ""), opens(1, 2, "More"), row(2, 7, "7")]))
+    d.turn()
+    assert popup(d) == "< Back|7*|"
+    d.b.signal(":1.5", "/m", scootbar.tray_menu.INTERFACE, "LayoutUpdated", "ui", [3, 0, 0, 0, 0, 0, 0, 0])
+    d.later(60)
+    let s = d.b.taken("GetLayout")
+    d.b.reply(":1.5", s, "u(ia{sv}av)", layout([row(0, 0, ""), row(1, 6, "Quit")]))
+    d.turn()
+    assert popup(d) == "Quit*|"
+}
+
+test "it is read again when it changed, by its owner's word" {
+    let d = opened(usual())
+    d.b.calls.clear()
+    d.b.c.now += 100
+    d.b.signal(":1.66", "/m", scootbar.tray_menu.INTERFACE, "LayoutUpdated", "ui", [2, 0, 0, 0, 0, 0, 0, 0])
+    d.b.signal(":1.5", "/m", scootbar.tray_menu.INTERFACE, "Nope", "ui", [2, 0, 0, 0, 0, 0, 0, 0])
+    d.turn()
+    assert d.b.count("GetLayout") == 0
+    d.b.signal(":1.5", "/m", scootbar.tray_menu.INTERFACE, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", [0, 0, 0, 0, 0, 0, 0, 0])
+    d.turn()
+    assert d.b.count("GetLayout") == 1
+    // A submenu asked for meanwhile: the whole is still owed after it.
+    d.b.signal(":1.5", "/m", scootbar.tray_menu.INTERFACE, "LayoutUpdated", "ui", [2, 0, 0, 0, 0, 0, 0, 0])
+    d.turn()
+    let q = d.b.taken("GetLayout")
+    d.b.reply(":1.5", q, "u(ia{sv}av)", layout(usual()))
+    d.later(60)
+    assert d.b.count("GetLayout") == 1
+}
+
+test "a menu that never comes closes, one that is there stays" {
+    let d = keeper()
+    d.item(":1.5", "/a", Says { title: "a", menu: .Some("/m"), pictures: [(4, 1)] })
+    assert d.t.act(mut d.b.c, "menu", .Some(0), 1, Settings {}, false) == "tray menus need the popup feature"
+    assert d.act_on("menu", 0) == ""
+    d.b.collect()
+    let q = d.b.taken("GetLayout")
+    d.b.refuse(":1.5", q, "a.b.C")
+    d.turn()
+    assert popup(d) == "closed"
+    let e = opened(usual())
+    e.b.signal(":1.5", "/m", scootbar.tray_menu.INTERFACE, "LayoutUpdated", "ui", [2, 0, 0, 0, 0, 0, 0, 0])
+    e.later(60)
+    let r = e.b.taken("GetLayout")
+    e.b.reply(":1.5", r, "s", scootbar.fake.one("no layout"))
+    e.turn()
+    assert popup(e) == "Open*|More >|Quit*|"
+    // The program goes, and its menu.
+    e.b.owner(":1.5", ":1.5", "")
+    e.turn()
+    assert popup(e) == "closed"
+}
+
+/// Whether the menu's rows are `want`: all but the root, and all that is hidden.
+priv fn same(m: scootbar.tray_menu.Menu, want: [Sent]) -> bool {
+    if m.rows.len() != want.len() { return false }
+    for i in 0..want.len() { if m.rows[i].id != want[i].id || m.rows[i].level != want[i].level || !m.rows[i].label.view_of().eq(std.bytes.of_str(want[i].label)) { return false } }
+    true
+}
+
+/// A program's menu changes at random, whole or a submenu at a time.
+test "whatever is sent, the rows are the program's" {
+    verify.property(seed: 81, trials: 1500) { mut t =>
+        let m = scootbar.tray_menu.Menu { open: true }
+        let want: Vec<Sent> = []
+        let next: i32 = 1
+        let read: Vec<dbus.menu.Row> = []
+        for _ in 0..t.uint_span(1, 8) {
+            // Under the root, or a row there is.
+            let parent = if want.len() == 0 { 0 } else { t.pick(want.len() + 1) }
+            let base = if parent == 0 { 0u64 } else { want[parent - 1].level }
+            let id: i32 = if parent == 0 { 0 } else { want[parent - 1].id }
+            let sent: Vec<Sent> = [row(0, id, "")]
+            for _ in 0..t.pick(7) {
+                let above = sent[sent.len() - 1].level
+                sent.push(Sent { level: std.num.min(t.pick(above + 1) + 1, 4), id: next, label: "l${t.pick(9)}", visible: t.pick(5) > 0 })
+                next += 1
+            }
+            let d = layout(sent)
+            if dbus.menu.read("u(ia{sv}av)", d, mut read) is .None { return false }
+            // What the program shows now: those rows in the place of the old.
+            let now: Vec<Sent> = []
+            for i in 0..parent { now.push(want[i].clone()) }
+            let hidden: u64 = 99
+            for i in 1..sent.len() {
+                if sent[i].level > hidden { continue }
+                hidden = if sent[i].visible { 99 } else { sent[i].level }
+                if !sent[i].visible { continue }
+                let r = sent[i].clone()
+                r.level += base
+                now.push(r)
+            }
+            let end = parent
+            while end < want.len() && want[end].level > base { end += 1 }
+            for i in end..want.len() { now.push(want[i].clone()) }
+            let _ = m.fill(id, read, d)
+            want = now
+            if !same(m, want) { return false }
+            // Going somewhere at random never leaves the menu.
+            if want.len() > 0 {
+                let i = t.pick(want.len())
+                if m.find(want[i].id.to_i64()) is .Some(k) && m.filled(k) { m.trail.push(want[i].id) }
+            }
+            for l in m.lines() { if l.does == .Select && m.find(l.id.to_i64()) is .None { return false } }
+            if m.trail.len() > 0 && m.lines().len() == 0 && want.len() > 0 && m.trail.len() > 4 { return false }
+        }
+        true
+    }
+}
+
+test "only so many rows are held" {
+    let m = scootbar.tray_menu.Menu { open: true }
+    let read: Vec<dbus.menu.Row> = []
+    let id: i32 = 1
+    for n in 0..40u64 {
+        let sent: Vec<Sent> = [row(0, if n == 0 { 0 } else { id - 1 }, "")]
+        for _ in 0..50u64 { sent.push(row(1, id, "x")); id += 1 }
+        let d = layout(sent)
+        assert dbus.menu.read("u(ia{sv}av)", d, mut read) is .Some(_)
+        let _ = m.fill(sent[0].id, read, d)
+    }
+    assert m.rows.len() <= scootbar.tray_menu.MAX_ROWS && m.rows.len() > scootbar.tray_menu.MAX_ROWS - 50
+}
+
+test "a submenu asked for leaves the whole menu owed" {
+    let d = opened([row(0, 0, ""), opens(1, 2, "More"), row(1, 6, "Quit")])
+    d.b.calls.clear()
+    // Changed too soon after the last reading to be read again now.
+    d.b.signal(":1.5", "/m", scootbar.tray_menu.INTERFACE, "LayoutUpdated", "ui", [2, 0, 0, 0, 0, 0, 0, 0])
+    d.turn()
+    assert d.b.count("GetLayout") == 0 && d.act_on("menu-drill", 2) == ""
+    d.b.collect()
+    let q = d.b.taken("GetLayout")
+    assert q.body.view_of().starts_with([2, 0, 0, 0])
+    d.b.reply(":1.5", q, "u(ia{sv}av)", layout([row(0, 2, "More"), row(1, 7, "Seven")]))
+    d.later(60)
+    assert d.b.taken("GetLayout").body.view_of().starts_with([0, 0, 0, 0])
+}
