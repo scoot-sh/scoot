@@ -35,9 +35,11 @@ After changing a package's dependencies, run `blood pkg lock` in this folder.
   of a missing capability.
 - `provide { std.sys.Clock.Test }`, not `std.sys.Clock = std.sys.Clock.Test`: since
   0.0.22 only the first lets a test set the clock.
-- 0.0.22 keeps machine code of all copies in `~/.cache/blood`, and takes that of
-  `g(A, B)` for `g(B, A)` where A and B are constants (`bench/cache-order.sh`).
-  Plant bugs, and build what is to be shipped, with a HOME of its own.
+- **0.0.22 can run old code after an edit** that only swaps two things of a kind:
+  `g(A, B)` and `g(B, A)`, the two sides of an `if`, two called functions. Both
+  `.blood` and `~/.cache/blood` do it, and `blood test` then reports a pass that
+  should be a failure (`bench/cache-order.sh`). Work as usual, but run what you
+  rely on or ship from nothing: `scripts/blood-fresh blood test`, about two minutes.
 - Two packages of the workspace cannot define the same name.
 - `copy` is a reserved word. Closures cannot be kept in locals.
 - A pattern cannot bind by `mut`: to change what an `Option` holds, keep it in a
