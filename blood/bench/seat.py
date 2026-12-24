@@ -613,6 +613,51 @@ def locked():
     r.until(lambda: all(m.picture(c.name) is not None for c in m.connectors), "all are lit")
 
 
+@blood_only("its GPU pictures differ by 1 of 255 here and there")
+def gpu():
+    """Drawn by the GPU, two screens of two sizes and scales show what the CPU draws."""
+    if not os.environ.get("GPU_NODE"):
+        print("     GPU_NODE names no render node: not played")
+        return
+    seen = []
+    for renderer in ("cpu", "gpu"):
+        r = Room(SCOOT, args=["--renderer", renderer], config='[[outputs]]\nname = "HDMI-A-1"\nscale = 1.5\n', connectors=[dp(), hdmi("1366x768* 800x600")])
+        yield r
+        m, shown = r.machine, []
+        look = lambda: (r.still_pictures(), shown.append([m.picture(c.name)[2] for c in m.connectors if c.plugged]))
+        look()
+        r.foot("one")
+        look()
+        m.point(0.8, 0.4)
+        m.click()
+        r.foot("two")
+        look()
+        m.tap(30, 48)
+        m.swipe(3, [(300, 0)], cancel=True)
+        look()
+        r.msg("output-power", place(r, "DP-1")["id"], "off")
+        r.until(lambda: m.picture("DP-1") is None, "one is dark")
+        r.foot("three")
+        r.msg("output-power", "all", "on")
+        look()
+        m.away()
+        r.until(lambda: not m.owed, "it lets go")
+        m.back()
+        m.plug("HDMI-A-1", "800x600*")
+        r.until(lambda: place(r, "HDMI-A-1")["rect"]["width"] < 600, "it has the other size")
+        look()
+        need((renderer == "gpu") == ("GPU" in r.log() or "gpu" in r.log()), "who drew? " + r.log())
+        seen.append(shown)
+        if renderer == "cpu":
+            need(r.stop() == 0, "it does not end well")
+            r.clear()
+    for i, (a, b) in enumerate(zip(*seen)):
+        for k, (x, y) in enumerate(zip(a, b)):
+            n = sum(x[j:j + 3] != y[j:j + 3] for j in range(0, len(x), 4))
+            need(n == 0, f"step {i}, screen {k}: {n} pixels differ")
+    print(f"     {len(seen[0])} steps, no pixel differs")
+
+
 def storm(seed):
     def run():
         dice = random.Random(seed)
@@ -707,7 +752,7 @@ def play(name):
         log = r.machine.log if r else []
         first = next((i for i, l in enumerate(log) if "WRONG" in l), None)
         tail = "\n".join(log[max(0, first - 25):first + 5] + ["..."] if first is not None else [])
-        tail += "\n".join(r.machine.log[-25:] + ["--"] + r.log().splitlines()[-12:]) if r else ""
+        tail += "\n".join(r.machine.log[-25:] + ["--"] + (r.log().splitlines()[-12:] if os.path.exists(r.dir + "/log") else [])) if r else ""
         if os.environ.get("QUIET"):
             tail = ""
         return f"{type(e).__name__}: {e}\n{tail}"

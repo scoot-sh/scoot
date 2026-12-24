@@ -3,8 +3,9 @@
 namespace scoot_gl
 
 pub extern service Loader {
-    fn dlopen(name: std.ffi.CStr, flags: i32) -> std.ffi.Ptr<u8> = "dlopen"
-    fn dlsym(library: std.ffi.Ptr<u8>, name: std.ffi.CStr) -> std.ffi.Ptr<u8> = "dlsym"
+    // Numbers, as either may be 0: a null `Ptr` ends the program at the call.
+    fn dlopen(name: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
     /// Called with a length of 0, for the address it returns.
     fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
     fn copy(@ptr mut dst: [u8], src: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
@@ -131,20 +132,20 @@ struct Calls {
 }
 
 /// A library that is on this machine, or 0.
-pub fn library_at(name: std.ffi.CStr) -> u64 needs { Loader } { Loader.dlopen(name, 2).raw() }
+pub fn library_at(name: std.ffi.CStr) -> u64 needs { Loader } { Loader.dlopen(name, 2) }
 
 /// A function in it, or 0.
-pub fn symbol_at(library: u64, name: std.ffi.CStr) -> u64 needs { Loader, std.Unsafe } { Loader.dlsym(std.ffi.Ptr.from_raw<u8>(library), name).raw() }
+pub fn symbol_at(library: u64, name: std.ffi.CStr) -> u64 needs { Loader } { Loader.dlsym(library, name) }
 
-priv fn library(name: std.ffi.CStr, called: str) -> std.ffi.Ptr<u8> needs { Loader } fails { NoGpu } {
+priv fn library(name: std.ffi.CStr, called: str) -> u64 needs { Loader } fails { NoGpu } {
     // RTLD_NOW, RTLD_LOCAL.
     let l = Loader.dlopen(name, 2)
-    if l.is_null() { fail NoGpu { why: "no ${called}" } }
+    if l == 0 { fail NoGpu { why: "no ${called}" } }
     l
 }
 
-priv fn find(l: std.ffi.Ptr<u8>, name: std.ffi.CStr) -> u64 needs { Loader } fails { NoGpu } {
-    let at = Loader.dlsym(l, name).raw()
+priv fn find(l: u64, name: std.ffi.CStr) -> u64 needs { Loader } fails { NoGpu } {
+    let at = Loader.dlsym(l, name)
     if at == 0 { fail NoGpu { why: "the driver lacks ${name.to_str() ?? "a function"}" } }
     at
 }

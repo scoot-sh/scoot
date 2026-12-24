@@ -277,13 +277,13 @@ pub fn Glass.tint(mut g: Glass, a: Area, color: u32) needs { Driver } {
     Driver.set3(g.calls.draw_arrays, 4, 0, 3)
 }
 
-/// Copies `a` of the picture into the same place of `frame`, whose rows are as
-/// wide as the picture.
-pub fn Glass.take(mut g: Glass, a: Area, mut frame: Vec<u8>) needs { Driver } {
-    let from = ((a.y * g.canvas.w + a.x) * 4).to_u64()
-    let to = (((a.y + a.h - 1) * g.canvas.w + a.x + a.w) * 4).to_u64()
+/// Copies `a` of the picture into the same place of `frame`, whose rows are
+/// `wide` pixels, and which may be smaller than the picture.
+pub fn Glass.take(mut g: Glass, a: Area, wide: i64, mut frame: Vec<u8>) needs { Driver } {
+    let from = ((a.y * wide + a.x) * 4).to_u64()
+    let to = (((a.y + a.h - 1) * wide + a.x + a.w) * 4).to_u64()
     // GL_PACK_ROW_LENGTH.
-    Driver.set2(g.calls.pixel_store, 0x0d02, g.canvas.w.to_u32())
+    Driver.set2(g.calls.pixel_store, 0x0d02, wide.to_u32())
     Driver.read(g.calls.read_pixels, a.x.to_i32(), a.y.to_i32(), a.w.to_i32(), a.h.to_i32(), BGRA, BYTES, mut frame.slice_mut(from, to))
 }
 

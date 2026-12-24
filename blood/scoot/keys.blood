@@ -3,20 +3,21 @@
 namespace scoot.keys
 
 pub extern service Xkb {
-    fn context(flags: i32) -> std.ffi.Ptr<u8> = "xkb_context_new"
-    fn keymap(context: std.ffi.Ptr<u8>, names: u64, flags: i32) -> std.ffi.Ptr<u8> = "xkb_keymap_new_from_names"
-    fn keymap_text(map: std.ffi.Ptr<u8>, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
-    fn state(map: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "xkb_state_new"
-    fn drop_state(state: std.ffi.Ptr<u8>) = "xkb_state_unref"
-    fn drop_context(context: std.ffi.Ptr<u8>) = "xkb_context_unref"
-    fn update_key(state: std.ffi.Ptr<u8>, key: u32, direction: i32) -> u32 = "xkb_state_update_key"
-    fn symbol(state: std.ffi.Ptr<u8>, key: u32) -> u32 = "xkb_state_key_get_one_sym"
+    // Numbers, as some may be 0: a null `Ptr` ends the program at the call.
+    fn context(flags: i32) -> u64 = "xkb_context_new"
+    fn keymap(context: u64, names: u64, flags: i32) -> u64 = "xkb_keymap_new_from_names"
+    fn keymap_text(map: u64, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
+    fn state(map: u64) -> u64 = "xkb_state_new"
+    fn drop_state(state: u64) = "xkb_state_unref"
+    fn drop_context(context: u64) = "xkb_context_unref"
+    fn update_key(state: u64, key: u32, direction: i32) -> u32 = "xkb_state_update_key"
+    fn symbol(state: u64, key: u32) -> u32 = "xkb_state_key_get_one_sym"
     fn symbol_named(@ptr name: [u8], flags: i32) -> u32 = "xkb_keysym_from_name"
     fn symbol_of(character: u32) -> u32 = "xkb_utf32_to_keysym"
-    fn mods(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_mods"
-    fn layout(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_layout"
-    fn layout_name(map: std.ffi.Ptr<u8>, layout: u32) -> std.ffi.CStr = "xkb_keymap_layout_get_name"
-    fn is_lit(state: std.ffi.Ptr<u8>, name: std.ffi.CStr) -> i32 = "xkb_state_led_name_is_active"
+    fn mods(state: u64, which: i32) -> u32 = "xkb_state_serialize_mods"
+    fn layout(state: u64, which: i32) -> u32 = "xkb_state_serialize_layout"
+    fn layout_name(map: u64, layout: u32) -> std.ffi.CStr = "xkb_keymap_layout_get_name"
+    fn is_lit(state: u64, name: std.ffi.CStr) -> i32 = "xkb_state_led_name_is_active"
     fn symbol_name(symbol: u32, @ptr mut into: [u8], size: std.ffi.CSize) -> i32 = "xkb_keysym_get_name"
 }
 
@@ -29,7 +30,7 @@ pub const SUPER: u32 = 125
 const KEYS: u32 = 248
 
 pub struct Keyboard {
-    priv state: std.ffi.Ptr<u8>
+    priv state: u64
     pub text: str
     /// What the layout in use is called.
     pub name: str
@@ -43,14 +44,14 @@ pub struct NoKeymap {}
 /// The keymap of `XKB_DEFAULT_LAYOUT` and its kin, or plain US.
 pub fn Keyboard.open() -> Keyboard needs { Xkb } fails { NoKeymap } {
     let context = Xkb.context(0)
-    if context.is_null() { fail NoKeymap {} }
+    if context == 0 { fail NoKeymap {} }
     let map = Xkb.keymap(context, 0, 0)
     Xkb.drop_context(context)
-    if map.is_null() { fail NoKeymap {} }
+    if map == 0 { fail NoKeymap {} }
     let text = Xkb.keymap_text(map, 1).to_str() ?? ""
     let state = Xkb.state(map)
     let scratch = Xkb.state(map)
-    if state.is_null() || scratch.is_null() || text.is_empty() { fail NoKeymap {} }
+    if state == 0 || scratch == 0 || text.is_empty() { fail NoKeymap {} }
     let k = Keyboard { state, text, name: Xkb.layout_name(map, 0).to_str() ?? "" }
     for key in 0..KEYS { k.plain.push(Xkb.symbol(scratch, key + 8)) }
     let _ = Xkb.update_key(scratch, SHIFT + 8, 1)

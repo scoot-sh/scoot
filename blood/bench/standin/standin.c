@@ -130,6 +130,8 @@ int ioctl(int fd, unsigned long request, ...) {
     va_end(l);
     if ((request >> 8 & 0xff) != 'd' || line < 0) return syscall(SYS_ioctl, fd, request, arg);
     struct known *k = what(fd);
+    // Mesa's own business with the render node, which the box has on request.
+    if ((!k || k->what != CARD) && getenv("GPU_NODE")) return syscall(SYS_ioctl, fd, request, arg);
     if (!k || k->what != CARD) { wrong("a card's ioctl %#lx on descriptor %d, which is none", request, fd); errno = ENOTTY; return -1; }
     return ask((struct ask){ IOCTL, k->device, request, (uintptr_t)arg }, NULL, 0, NULL);
 }
@@ -174,7 +176,8 @@ __attribute__((constructor)) static void expect(void) {
 }
 static void trap(void) {
     static int did;
-    if (did++) return;
+    // Mesa's own ioctls would come back here for ever, and we go through libc.
+    if (did++ || getenv("GPU_NODE")) return;
     struct sock_filter all[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_ioctl, 0, 3),

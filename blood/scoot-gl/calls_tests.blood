@@ -1,0 +1,7 @@
+namespace scoot_gl
+
+test "a library that is not there is a reason to draw without it, not to end" {
+    let said = ""
+    provide { Loader } { try { let _ = library(c"libnothing-of-the-kind.so.9", "it")? } catch { NoGpu { why } => { said = why } } }
+    assert said == "no it"
+}

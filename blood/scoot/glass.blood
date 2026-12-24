@@ -43,7 +43,7 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
         if !why.is_empty() { continue }
         for i in 0..p.plan.damage.n {
             g.redraw(mut p, mut w, p.plan.damage.rects[i])
-            g.glass.take(area(p.plan.damage.rects[i]), mut p.frame)
+            g.glass.take(area(p.plan.damage.rects[i]), w.outputs[o].width, mut p.frame)
         }
         why = g.glass.fault()
         p.plan.drawn()
