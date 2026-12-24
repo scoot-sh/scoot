@@ -201,7 +201,8 @@ fn Corner.lay(mut c: Corner, card: Option<scootui.draw.geom.Rect>, chip: bool) {
     c.refused = std.num.min(c.px(400), c.free(card, c.height - c.inset - (lifted - c.px(8))))
     let (row, (asks, asks_start)) = (c.on_window(c.row_reach(), start, lifted), c.questions())
     let asks = c.on_window(asks, asks_start, lifted)
-    c.on_card = c.top || c.refused < c.px(160) || c.hits(card, row) || row.y < 0 || c.hits(card, asks) || asks.y < 0 || c.chip_shown && c.hits(card, c.on_window(c.chip_reach().0, start, lifted))
+    let chip_at = if c.chip_shown { c.on_window(c.chip_reach().0, start, lifted) } else { scootui.draw.geom.NONE }
+    c.on_card = c.top || c.refused < c.px(160) || c.hits(card, row) || row.y < 0 || c.hits(card, asks) || asks.y < 0 || c.chip_shown && (c.hits(card, chip_at) || chip_at.y < 0)
 }
 
 /// Before the buttons if its name fits there, else where there is more room.

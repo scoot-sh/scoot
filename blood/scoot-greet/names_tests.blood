@@ -1,0 +1,40 @@
+namespace greet
+
+priv fn hidden_in(text: str) -> bool {
+    for c in text.chars() { let n = c.to_u64(); if n < 0x20 || n == 0x200b || n == 0x202e || n == 0xa0 || n == 0x3000 { return true } }
+    false
+}
+
+test "who looks like someone else is told apart, whatever the names are made of" {
+    let bits: [str] = ["ann", "Ann", "ANN", "bob", " ", "  ", "\u{200b}", "\u{202e}", "\u{a0}", "\u{3000}", "-", ".", "é", "Other…", "other", "…", "\t", "x", "a very long piece of a name that goes on "]
+    let rng = std.rand.seeded(11)
+    let (same, lone) = (0u64, 0u64)
+    for _ in 0..4_000 {
+        let people: Vec<Person> = []
+        let logins: Set<str> = Set.new()
+        for _ in 0..2 + rng.below(6) {
+            let (login, name) = ("", "")
+            for _ in 0..1 + rng.below(3) { login.push(bits[rng.below(bits.len())]) }
+            for _ in 0..rng.below(4) { name.push(bits[rng.below(bits.len())]) }
+            if logins.insert(login.clone()) { people.push(Person { login, uid: 1000, name, shell: "/bin/sh" }) }
+        }
+        let all = called(people)
+        assert all.len() == people.len()
+        for i in 0..all.len() {
+            assert all[i].title != "" && !hidden_in(all[i].line) && !hidden_in(all[i].cut)
+            if look_of(all[i].title) == look_of(OTHER) { assert all[i].line != "" }
+            if all[i].line == "" { lone += 1 }
+            for k in 0..i {
+                if look_of(all[i].title) != look_of(all[k].title) { continue }
+                same += 1
+                assert all[i].line != "" && all[k].line != "" && all[i].line != all[k].line
+            }
+        }
+    }
+    assert same > 1_000 && lone > 1_000
+}
+
+test "a look forgets case, gaps and what does not show" {
+    assert look_of(" Ann \u{200b} Lee\u{a0}") == "ann lee" && look_of("ANN LEE") == "ann lee" && look_of("\u{202e}\u{3164}") == ""
+    assert written_out("a\u{202e}b c") == "a‹U+202E›b‹U+0020›c" && written_out("ann") == "ann"
+}

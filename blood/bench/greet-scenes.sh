@@ -92,5 +92,35 @@ heard() { begin 1280 1200; many; entry sway Sway; printf '[power]\nsuspend-comma
 reads() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/bin/sh", "-c", "echo reader is up in $PWD, greetd ${GREETD_SOCK-not told}; exec sleep 60.%s"]\n' $$ >> $T/etc/greet.toml; pam "$P1"; greetd; start; chord() { m key super+alt+s > /dev/null; sleep .4; }; chord; chord; say s; pgrep -c -f "^sleep 60.$$"; say -1; key Escape; say ann; key Return; sleep .3; say hush-1; key Return; finish; sleep .2; pgrep -c -f "^sleep 60.$$"; }
 noreader() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/no/such/reader"]\n' >> $T/etc/greet.toml; pam "$P1"; greetd; start; m key super+alt+s > /dev/null; sleep .3; say hush-1; key Return; finish; }
 
-ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader"
+# Under the supervisor, with a cage that is none: it becomes the login screen.
+caged() { printf '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' > $T/cage; chmod +x $T/cage; mine || exit 9
+  $P session --cage $T/cage --greeter $P --config $T/etc/greet.toml --log $T/diary --journal $T/none 2> $T/log & L=$!; sleep 1.4; }
+diary() { sed 's/^20[0-9T:-]*Z/diary: DATE/' $T/diary 2> /dev/null; }
+whole() { begin; many; pam "$P1"; greetd; caged; snap rest; say no; key Return; sleep 1.5; snap wrong; say hush-1; key Return; ended; diary; words; L=; close; kill $G; }
+hung() { begin; set_ 'startup-timeout = 2'; pam "$P1"; greetd; export SCOOTGREET_TEST_HANG=1; caged; unset SCOOTGREET_TEST_HANG; ended; diary; words; L=; close; kill $G; }
+struck() { begin; pam "$P1"; greetd; caged; kill -KILL $(ps -o pid= --ppid $L); ended; diary; words; L=; close; kill $G; }
+# greetd goes, says nonsense or falls silent at each step of the talk.
+step() { begin; pam "$1"; greetd; start; snap $2-first; say hush-1; key Return; sleep .6; snap $2-then; [ -z "${3:-}" ] || { kill $G; wait $G 2> /dev/null; rm -f $GREETD_SOCK; sleep .4; snap $2-dead; pam "$P1"; greetd; sleep 2.4; snap $2-back; say hush-1; key Return; }; finish; }
+hangups() { step 'hang\n' create; step "${P1}hang\n" answer; step "${P1}on\tstart\thang\n" started; step "${P1}deny\non\tcancel\thang\n" refused; step 'raw\tlong\n' long; step 'raw\tnot json\n' odd; step 'raw\t{"type":"auth_message","auth_message_type":"dance","auth_message":"?"}\n' dance; step 'break\tno way\n' broken; step "${P1}on\tstart\t{\"type\":\"error\",\"error_type\":\"error\",\"description\":\"no\"}\n" unstarted; step "${P1}hold\n" silent dead; }
+thinks() { step "${P1}pause\t1200\n" thinks; }
+# Fonts only fontconfig knows of, and none at all: the screen comes up without text.
+fontless() { grep -v font-file $T/etc/greet.toml > $T/x; mv $T/x $T/etc/greet.toml; export FONTCONFIG_FILE=$T/fonts.conf XDG_DATA_HOME=$T/none; printf '<fontconfig><dir>%s</dir></fontconfig>\n' "$1" > $T/fonts.conf; pam "$P1"; greetd; start; snap $2; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }
+fonts() { begin; fontless "$(dirname $FONT)" found; begin; fontless $T/none missing; }
+outputs() { begin 1000 700 3; pam "$P1"; greetd; start; for i in 1 2 3; do snap rest$i --output $i; done; m output-power 1 off > /dev/null; sleep .6; for i in 2 3; do snap dark$i --output $i; done; say hush; sleep .3; snap typed --output 2; m output-power 1 on > /dev/null; sleep .6; for i in 1 2 3; do snap lit$i --output $i; done
+  for i in 1 2 3; do m output-power $i off > /dev/null; done; sleep .4; for i in 3 1 2; do m output-power $i on > /dev/null; done; sleep .6; for i in 1 2 3; do snap again$i --output $i; done; say -1; key Return; finish; }
+named() { begin 1000 700 2; set_ 'output = "headless-2"'; pam "$P1"; greetd; start; for i in 1 2; do snap $i --output $i; done; m output-power 2 off > /dev/null; sleep .6; snap away --output 1; say hush-1; key Return; finish; }
+
+# What is left of a password in memory: it is typed, greetd has it and thinks, it
+# was refused, and one that was typed was given up. "WAYLAND" says that it looks well.
+memory() { begin; pam "secret\tPassword:\tmy-hush-4711\nhold\n"; greetd; start; look() { echo "$1: $(perl $HERE/memory-look.pl $L my-hush- hush-47 -4711 WAYLAND_DISPLAY)"; }
+  look before; say my-hush-4711; sleep .3; look typed; key Return; sleep .5; look sent; finish
+  begin; pam "$P1"; greetd; start; say my-hush-4711; key Return; sleep 1.6; look refused; say my-hush-4711; sleep .2; key Escape; sleep .4; look "given up"; say ann; key Return; sleep .6; say my-hush-4711; sleep .2; key ctrl+u; sleep .3; look erased; finish; grep -c hush $T/log 2> /dev/null; }
+
+# Everything broken at random, not to compare: does it stay up? See greet-storm.sh.
+storm() { begin 1280 800 2; perl $HERE/greet-storm.pl $SEED $T; greetd; start
+  while read -r deed; do kill -0 $L 2> /dev/null || break; if [ "$deed" = restart ]; then kill $G; wait $G 2> /dev/null; rm -f $GREETD_SOCK; sleep .2; greetd; else m $deed > /dev/null 2>&1; fi; sleep .04; done < $T/deeds
+  m output-power all on > /dev/null; sleep .3
+  if kill -0 $L 2> /dev/null; then echo "up to the end"; timeout 5 $M msg windows | grep -c '"id"' | sed 's/^/windows /'; kill $L; wait $L 2> /dev/null; echo "ended $?"; else wait $L; echo "left $?"; fi; grep -i "crash\|backtrace\|panic" $T/log && echo CRASHED; grep -c hush $T/log | sed 's/^/secrets /'; cut -c1-300 $T/log; L=; close; kill $G; }
+
+ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader whole hung struck hangups thinks fonts outputs named"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

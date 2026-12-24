@@ -1,0 +1,28 @@
+namespace scootkit.host_tests
+
+/// What a hosted shell says on its descriptor 3, then on its errors.
+priv fn heard(with_errors: bool) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let (ours, theirs) = scootkit.sys.pair()?
+    let (errors, told) = scootkit.sys.pair()?
+    let c = scootkit.proc.host(["sh", "-c", r"echo $A $B$HOME >&3; echo told >&2; ls /proc/$$/fd | tr '\n' ' ' >&3; read x; echo end $? >&3"], ["A=one", "B="], ["HOME"], theirs, if with_errors { told } else { -1 })?
+    let _ = c.over(true)
+    let text: str = ""
+    for fd in [ours, errors] {
+        std.os.fcntl_nonblocking(fd, true)?
+        let bytes: [u8; 256] = [0; 256]
+        for _ in 0..4 {
+            let n = std.os.Libc.read(fd, mut bytes) ?? 0
+            text.push(std.text.from_utf8_lossy(bytes[0..std.num.max(n, 0).to_u64()]))
+        }
+    }
+    for fd in [ours, theirs, errors, told] { std.os.close_quiet(std.os.from_raw(fd)) }
+    text
+}
+
+test "a hosted command has its file as 3, its errors apart, and no more of this process" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        assert heard(true)? == "one\n0 1 2 3 end 1\ntold\n"
+        assert heard(false)? == "one\n0 1 2 3 end 1\n"
+        assert (try scootkit.proc.host(["/no/such/program"], [], [], 0, -1)).err() is .Some(_)
+    }
+}
