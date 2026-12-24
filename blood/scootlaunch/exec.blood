@@ -31,7 +31,7 @@ priv fn unescaped(raw: [u8]) -> Vec<u8> {
         if raw[i] == '\\' && i + 1 < raw.len() {
             i += 1
             // What is no escape here may be a quoting one: kept for the cut.
-            if scootkit.desktop.escaped(raw[i]) is .Some(c) { out.push(c) } else { out.push('\\'); out.push(raw[i]) }
+            if scootkit.entry.escaped(raw[i]) is .Some(c) { out.push(c) } else { out.push('\\'); out.push(raw[i]) }
         } else { out.push(raw[i]) }
         i += 1
     }

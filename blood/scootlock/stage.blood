@@ -22,13 +22,13 @@ fn Settings.read(text: [u8]) -> Settings fails { Useless } {
     let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, msg, .. } => fail Useless { why: "line ${line}: ${msg}" } }
     let .Table { entries } = root else { return s }
     for e in entries {
-        if e.key != "screen-reader" { fail Useless { why: "unknown field `${scootkit.entry.clean(e.key)}`, expected `screen-reader`" } }
+        if e.key != "screen-reader" { fail Useless { why: "unknown field `${scootkit.entry.clean(std.bytes.of_str(e.key))}`, expected `screen-reader`" } }
         let .Table { entries } = e.value else { fail Useless { why: "`screen-reader` must be a table, [screen-reader]" } }
         for k in entries {
             match k.key {
                 "key" => if k.value is .Bool { v } { s.key = .Some(v) } else { fail Useless { why: "`screen-reader.key` must be true or false" } }
                 "command" => s.command = words(k.value)?
-                _ => fail Useless { why: "unknown field `${scootkit.entry.clean(k.key)}`, expected `key` or `command`" }
+                _ => fail Useless { why: "unknown field `${scootkit.entry.clean(std.bytes.of_str(k.key))}`, expected `key` or `command`" }
             }
         }
     }
@@ -87,7 +87,7 @@ pub fn run() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, 
     }
     let file = found(program)
     if file == "" {
-        let shown = scootkit.entry.clean(program)
+        let shown = scootkit.entry.clean(std.bytes.of_str(program))
         if s.key is .None {
             warn("screen reader: `${shown}` is not installed; Super+Alt+S does nothing")
             return 0

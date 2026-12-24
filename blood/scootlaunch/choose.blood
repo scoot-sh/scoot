@@ -32,7 +32,7 @@ priv fn short(text: str) -> str {
 priv fn unnamable(what: str, id: str) -> str {
     if id == "" { return "invalid ${what}: the ${what} is empty" }
     if id.len > MAX { return "invalid ${what}: longer than ${MAX} bytes" }
-    if scootkit.desktop.has_control(std.bytes.of_str(id)) { "invalid ${what}: ${short(id)} holds control characters" } else { "" }
+    if scootkit.entry.has_control(std.bytes.of_str(id)) { "invalid ${what}: ${short(id)} holds control characters" } else { "" }
 }
 
 pub fn choose(entries: Vec<scootlaunch.entry.Entry>, id: str, action: Option<str>) -> Choice fails { No } {

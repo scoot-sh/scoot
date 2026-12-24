@@ -41,7 +41,7 @@ priv fn entry(text: str) -> str {
     let bytes: Vec<u8> = []
     bytes.push_str("[Desktop Entry]\n${text}")
     try {
-        let .Some(s) = session("id", entry_of(bytes)?, scootkit.entry.Locale.parse("de_DE"), true)? else { return "hidden" }
+        let .Some(s) = session("id", entry_of(bytes)?, scootkit.entry.Locale.of("de_DE"), true)? else { return "hidden" }
         "${s.name}|${s.cmd}|${std.text.join(s.env, " ")}"
     } catch { Useless { why } => why.clone() }
 }
@@ -86,7 +86,7 @@ test "the first file with a name is that session, for good or ill" {
         put(root, "b/wayland-sessions/dir.desktop/x", "")
         let notes: Vec<str> = []
         let dirs: Vec<str> = ["${root}/a", "${root}/none", "${root}/b", "${root}/a"]
-        let s = list_sessions(dirs, .None, ["/bin"], mut notes)
+        let s = list_sessions(dirs, scootkit.entry.Locale {}, ["/bin"], mut notes)
         assert s.all.len() == 3 && s.all[0].id == "a" && s.all[1].name == "First" && s.all[2].id == "c"
         assert s.searched.len() == 3
         assert notes.len() == 2 && notes[0] == "${root}/a/wayland-sessions/bad.desktop: the first group is not [Desktop Entry]" && notes[1] == "${root}/b/wayland-sessions/dir.desktop: not a regular file"

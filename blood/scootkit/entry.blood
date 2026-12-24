@@ -1,6 +1,6 @@
 /// The Desktop Entry format: programs, sessions and icon themes. One file is one
-/// piece of text and the places of its keys in it, so that reading a hundred
-/// files costs a few allocations each. It is anyone's file: lines, groups and
+/// piece of text and the places of its keys in it, so that a file with a hundred
+/// translations costs no string each. It is anyone's file: lines, groups and
 /// values are bounded, and what breaks a bound is no entry at all.
 namespace scootkit.entry
 
@@ -24,245 +24,256 @@ pub enum Broken {
 pub struct Note {
     pub line: u64
     pub what: Oddity
+    /// The key it is about, or else the group.
+    priv name: Place = Place { from: 0, to: 0 }
+    priv group: u64 = 0
 }
 
 @derive(Copy, Eq, Show)
 pub enum Oddity { SecondGroup, OutsideGroup, NoEquals, BadKey, SecondKey }
 
-@derive(Copy)
-priv struct Place {
-    from: u64
-    to: u64
-}
+/// A piece of the file's text.
+@derive(Copy, Eq, Show)
+pub struct Place { from: u64, to: u64 }
 
 @derive(Copy)
-priv struct Key {
-    group: u64
-    name: Place
-    value: Place
-}
+priv struct Key { group: u64, hash: u64, name: Place, value: Place }
 
 pub struct Entry {
-    priv text: str
+    priv text: Vec<u8> = []
     priv groups: Vec<Place> = []
     priv keys: Vec<Key> = []
     pub notes: Vec<Note> = []
 }
 
-priv fn blank(c: u8) -> bool { c == ' ' || c == '\t' }
+/// The group of the entry itself, `[Desktop Entry]`, which every entry has.
+pub const MAIN: u64 = 0
 
-/// `p` without what `drop` names at either end.
-priv fn trimmed(d: [u8], p: Place, drop: u8 -> bool) -> Place {
-    let (from, to) = (p.from, p.to)
-    while from < to && drop(d[from]) { from += 1 }
-    while to > from && drop(d[to - 1]) { to -= 1 }
-    Place { from, to }
-}
-
-/// Whether any letter of `d`, which is UTF-8, is a control character.
-priv fn has_control(d: [u8]) -> bool {
-    for i in 0..d.len() {
-        if d[i] < 0x20 || d[i] == 0x7f || d[i] == 0xc2 && i + 1 < d.len() && d[i + 1] < 0xa0 { return true }
+/// Whether any letter of `text`, which is UTF-8, is a control character.
+pub fn has_control(text: [u8]) -> bool {
+    for i in 0..text.len() {
+        let c = text[i]
+        if c < 0x20 || c == 0x7f || c == 0xc2 && i + 1 < text.len() && text[i + 1] < 0xa0 { return true }
     }
     false
 }
 
-/// Letters, digits and dashes, then maybe a locale in brackets.
-priv fn is_key(name: [u8]) -> bool {
-    let end = name.find_byte(0, name.len(), '[')
-    if end == 0 { return false }
-    for c in name[0..end] {
-        let low = c | 0x20
-        if !(low >= 'a' && low <= 'z' || c >= '0' && c <= '9' || c == '-') { return false }
+/// Text to show: without control characters.
+pub fn clean(text: [u8]) -> str {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    scootkit.text.push_clean(mut out, text, text.len())
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || c == '\t' }
+
+/// `s` without the blanks around it, and for a `line` without its CR.
+priv fn trimmed(text: [u8], s: Place, line: bool) -> Place {
+    let (from, to) = (s.from, s.to)
+    while from < to && (blank(text[from]) || line && text[from] == '\r') { from += 1 }
+    while to > from && (blank(text[to - 1]) || line && text[to - 1] == '\r') { to -= 1 }
+    Place { from, to }
+}
+
+@overflow(wrap)
+priv fn hashed(from: u64, bytes: [u8]) -> u64 {
+    let h = from
+    for b in bytes { h = (h ^ b.to_u64()) * 0x100000001b3 }
+    h
+}
+
+priv const SEED: u64 = 0xcbf29ce484222325
+
+pub fn Entry.parse(bytes: [u8]) -> Entry fails { Broken } {
+    let _ = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail .NotText }
+    let e = Entry {}
+    e.text.push_bytes(bytes)
+    let (at, line) = (0u64, 0u64)
+    let group: Option<u64> = .None
+    while at < bytes.len() {
+        let end = bytes.find_byte(at, bytes.len(), '\n')
+        let raw = Place { from: at, to: if end < bytes.len() && end > at && bytes[end - 1] == '\r' { end - 1 } else { end } }
+        at = end + 1
+        line += 1
+        if raw.to - raw.from > MAX_LINE { fail .LongLine(line) }
+        let p = trimmed(bytes, raw, true)
+        if p.from == p.to || bytes[p.from] == '#' { continue }
+        if header(bytes, p) is .Some(name) {
+            if e.groups.len() >= MAX_GROUPS { fail .ManyGroups }
+            let old = e.group(bytes[name.from..name.to])
+            if old is .Some(_) { e.notes.push(Note { line, what: .SecondGroup, name }) } else { e.groups.push(name) }
+            group = .Some(old ?? e.groups.len() - 1)
+        } else if group is .Some(g) {
+            if e.key(g, p) is .Some((what, name)) { e.notes.push(Note { line, what, name, group: g }) }
+        } else { e.notes.push(Note { line, what: .OutsideGroup }) }
     }
-    if end == name.len() { return true }
-    if name.len() < end + 3 || name[name.len() - 1] != ']' { return false }
-    let locale = name[end + 1..name.len() - 1]
+    if e.groups.len() == 0 || !e.bytes(e.groups[0]).eq(b"Desktop Entry"[..]) { fail .NoEntry }
+    e
+}
+
+/// The name in `[name]`. A line that only looks like one is read as a key.
+priv fn header(text: [u8], line: Place) -> Option<Place> {
+    if line.to - line.from < 2 || text[line.from] != '[' || text[line.to - 1] != ']' { return .None }
+    let name = trimmed(text, Place { from: line.from + 1, to: line.to - 1 }, false)
+    if name.from == name.to || has_control(text[name.from..name.to]) { .None } else { .Some(name) }
+}
+
+/// Takes in the key at `p`, or tells why not.
+priv fn Entry.key(mut e: Entry, group: u64, p: Place) -> Option<(Oddity, Place)> {
+    let equals = e.text.view_of().find_byte(p.from, p.to, '=')
+    let name = trimmed(e.text, Place { from: p.from, to: equals }, false)
+    if equals == p.to || name.from == name.to { return .Some((.NoEquals, name)) }
+    if !is_key(e.bytes(name)) { return .Some((.BadKey, name)) }
+    let hash = hashed(SEED, e.bytes(name))
+    if e.find(group, hash, e.bytes(name), []) is .Some(_) { return .Some((.SecondKey, name)) }
+    let value = trimmed(e.text, Place { from: equals + 1, to: p.to }, false)
+    if value.to - value.from > MAX_VALUE { value.to = scootkit.text.whole(e.text, value.from + MAX_VALUE, value.to) }
+    e.keys.push(Key { group, hash, name, value })
+    .None
+}
+
+/// A note in words.
+pub fn Entry.told(e: Entry, n: Note) -> str {
+    match n.what {
+        .SecondGroup => "[${e.words(n.name)}]: repeated group, keys merge into the first (line ${n.line})"
+        .OutsideGroup => "line ${n.line}: key outside any group, ignored"
+        .NoEquals => "line ${n.line}: no `=`, ignored"
+        .BadKey => "line ${n.line}: bad key name `${e.words(n.name)}`, ignored"
+        .SecondKey => "[${e.words(e.groups[n.group])}]: duplicate key `${e.words(n.name)}`, the first wins (line ${n.line})"
+    }
+}
+
+/// Letters, digits and `-`, then perhaps a locale in brackets.
+priv fn is_key(name: [u8]) -> bool {
+    let n: u64 = 0
+    while n < name.len() && name[n] != '[' {
+        if !std.text.is_ascii_alnum(name[n]) && name[n] != '-' { return false }
+        n += 1
+    }
+    if n == 0 { return false }
+    if n == name.len() { return true }
+    if name.len() < n + 3 || name[name.len() - 1] != ']' { return false }
+    let locale = name[n + 1..name.len() - 1]
     for c in locale { if c == '[' || c == ']' { return false } }
     !has_control(locale)
 }
 
-pub fn Entry.parse(bytes: Vec<u8>) -> Entry fails { Broken } {
-    let text = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => fail .NotText }
-    let e = Entry { text }
-    let d = bytes.view_of()
-    let group: Option<u64> = .None
-    let (at, line) = (0u64, 0u64)
-    while at < d.len() {
-        let end = d.find_byte(at, d.len(), '\n')
-        let raw = Place { from: at, to: if end > at && end < d.len() && d[end - 1] == '\r' { end - 1 } else { end } }
-        at = end + 1
-        line += 1
-        if raw.to - raw.from > MAX_LINE { fail .LongLine(line) }
-        let p = trimmed(d, raw, { c => blank(c) || c == '\r' })
-        if p.from == p.to || d[p.from] == '#' { continue }
-        if d[p.from] == '[' && d[p.to - 1] == ']' && p.to - p.from >= 2 {
-            let name = trimmed(d, Place { from: p.from + 1, to: p.to - 1 }, { c => blank(c) })
-            if name.from < name.to && !has_control(d[name.from..name.to]) {
-                let old = e.groups.find_index({ g => d[g.from..g.to].eq(d[name.from..name.to]) })
-                if e.groups.len() >= MAX_GROUPS { fail .ManyGroups }
-                if old is .Some(_) { e.notes.push(Note { line, what: .SecondGroup }) } else { e.groups.push(name) }
-                group = .Some(old ?? e.groups.len() - 1)
-                continue
-            }
-        }
-        let .Some(g) = group else {
-            e.notes.push(Note { line, what: .OutsideGroup })
-            continue
-        }
-        let equals = d.find_byte(p.from, p.to, '=')
-        let name = trimmed(d, Place { from: p.from, to: equals }, { c => blank(c) })
-        if equals == p.to || name.from == name.to {
-            e.notes.push(Note { line, what: .NoEquals })
-        } else if !is_key(d[name.from..name.to]) {
-            e.notes.push(Note { line, what: .BadKey })
-        } else if e.find(g, d[name.from..name.to]) is .Some(_) {
-            e.notes.push(Note { line, what: .SecondKey })
-        } else {
-            let value = trimmed(d, Place { from: equals + 1, to: p.to }, { c => blank(c) })
-            if value.to - value.from > MAX_VALUE { value.to = value.from + std.bytes.utf8_safe_prefix_len(d[value.from..value.to], MAX_VALUE) }
-            e.keys.push(Key { group: g, name, value })
-        }
+/// The key called `name` and then `more`.
+priv fn Entry.find(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> Option<Place> {
+    for k in e.keys {
+        if k.hash != hash || k.group != group || k.name.to - k.name.from != name.len() + more.len() { continue }
+        let cut = k.name.from + name.len()
+        if e.text.view_range(k.name.from, cut).eq(name) && e.text.view_range(cut, k.name.to).eq(more) { return .Some(k.value) }
     }
-    if e.groups.len() == 0 || !d[e.groups[0].from..e.groups[0].to].eq(b"Desktop Entry") { fail .NoEntry }
-    e
-}
-
-priv fn Entry.find(e: Entry, group: u64, name: [u8]) -> Option<Place> {
-    let d: [u8] = e.text
-    for k in e.keys { if k.group == group && d[k.name.from..k.name.to].eq(name) { return .Some(k.value) } }
     .None
 }
 
-/// A key's value as it is written, its escapes still in it.
-pub fn Entry.raw(e: Entry, group: str, key: str) -> Option<str> {
-    let d: [u8] = e.text
-    let .Some(g) = e.groups.find_index({ p => d[p.from..p.to].eq(group) }) else { return .None }
-    let .Some(v) = e.find(g, key) else { return .None }
-    .Some(e.text[v.from..v.to].clone())
-}
+pub fn Entry.bytes(e: Entry, s: Place) -> [u8] from { e } { e.text.view_range(s.from, s.to) }
+pub fn Entry.words(e: Entry, s: Place) -> str { std.text.from_utf8_lossy(e.bytes(s)) }
 
-/// A key of the entry itself in the language of `locale`, else as it is for
-/// all. A translation that cannot be read is passed over.
-pub fn Entry.localized(e: Entry, key: str, locale: Option<Locale>) -> Option<str> {
-    if locale is .Some(l) {
-        for name in l.names() {
-            if e.raw("Desktop Entry", "${key}[${name}]") is .Some(raw) {
-                if (try unescape(raw)).ok() is .Some(text) { return .Some(text) }
-            }
-        }
+/// Which group has this name.
+pub fn Entry.group(e: Entry, name: [u8]) -> Option<u64> { e.groups.find_index({ g => e.bytes(g).eq(name) }) }
+
+/// A key's value as it stands in the file.
+pub fn Entry.get(e: Entry, group: u64, key: [u8]) -> Option<Place> { e.find(group, hashed(SEED, key), key, []) }
+
+/// The best translation of a key that `take` can use, or the key itself.
+pub fn Entry.local<T>(e: Entry, group: u64, key: [u8], l: Locale, take: |[u8]| -> Option<T>) -> Option<T> {
+    for form in l.forms {
+        let more = std.bytes.of_str(form)
+        if e.find(group, hashed(hashed(SEED, key), more), key, more) is .Some(s) { if take(e.bytes(s)) is .Some(t) { return .Some(move t) } }
     }
-    let .Some(raw) = e.raw("Desktop Entry", key) else { return .None }
-    (try unescape(raw)).ok()
+    let .Some(s) = e.get(group, key) else { return .None }
+    take(e.bytes(s))
 }
 
-/// A backslash before something that is not to be escaped.
-pub struct BadEscape {}
-
-/// `\s`, `\n`, `\t`, `\r` and `\\`; any other spoils the value, for in a
-/// command a backslash that is left would quote.
-pub fn unescape(value: str) -> str fails { BadEscape } {
-    let out: Vec<u8> = []
-    put_unescaped(value, mut out)?
-    out.to_str() ?? ""
+/// Only `true` is true; what is neither word counts as unsaid.
+pub fn Entry.is(e: Entry, group: u64, key: [u8]) -> bool {
+    let .Some(s) = e.get(group, key) else { return false }
+    e.bytes(s).eq(b"true"[..])
 }
 
-priv fn put_unescaped(d: [u8], mut out: Vec<u8>) fails { BadEscape } {
-    let i: u64 = 0
-    while i < d.len() {
-        if d[i] != '\\' {
-            out.push_byte(d[i])
-            i += 1
-            continue
-        }
-        if i + 1 == d.len() { fail BadEscape {} }
-        let c = match d[i + 1] {
-            's' => ' '
-            'n' => '\n'
-            't' => '\t'
-            'r' => '\r'
-            '\\' => '\\'
-            _ => fail BadEscape {}
-        }
-        out.push_byte(c)
-        i += 2
+/// A key of the entry itself as it is written, its escapes still in it.
+pub fn Entry.raw(e: Entry, key: [u8]) -> Option<str> { if e.get(MAIN, key) is .Some(s) { .Some(e.words(s)) } else { .None } }
+
+/// A key of the entry itself, for people who read `l`.
+pub fn Entry.localized(e: Entry, key: [u8], l: Locale) -> Option<str> { e.local(MAIN, key, l, unescape) }
+
+/// How the reader's language is written behind a key, the closest first:
+/// `[de_DE@euro]`, `[de_DE]`, `[de@euro]`, `[de]`.
+pub struct Locale { pub forms: Vec<str> = [] }
+
+/// From what LC_ALL, LC_MESSAGES or LANG hold: `de_DE.UTF-8@euro`. `C` and
+/// `POSIX` name no language.
+pub fn Locale.of(raw: str) -> Locale {
+    let b = std.bytes.of_str(raw)
+    let at: u64 = 0
+    while at < b.len() && b[at] != '@' { at += 1 }
+    let modifier = if at + 1 < b.len() { std.text.from_utf8_lossy(b[at + 1..]) } else { "" }
+    let dot: u64 = 0
+    while dot < at && b[dot] != '.' { dot += 1 }
+    let bar: u64 = 0
+    while bar < dot && b[bar] != '_' { bar += 1 }
+    let split = bar > 0 && bar + 1 < dot
+    let lang = std.text.from_utf8_lossy(b[..if split { bar } else { dot }])
+    let l = Locale {}
+    if lang == "" || lang == "C" || lang == "POSIX" { return l }
+    if split {
+        let both = std.text.from_utf8_lossy(b[..dot])
+        if modifier != "" { l.forms.push("[${both}@${modifier}]") }
+        l.forms.push("[${both}]")
     }
-}
-
-/// The items of a list: a `;` ends each, may be missing after the last, and is
-/// written `\;` inside one.
-pub fn items(value: str) -> Vec<str> fails { BadEscape } {
-    let all: Vec<str> = []
-    let d: [u8] = value
-    let one: Vec<u8> = []
-    for i in 0..d.len() {
-        if d[i] == ';' && i > 0 && d[i - 1] == '\\' {
-            // Rust's reader takes the `;` after any backslash, an escaped one too.
-            let _ = one.pop() ?? 0
-            one.push_byte(';')
-        } else if d[i] == ';' {
-            all.push(unescape(one.to_str() ?? "")?)
-            one.clear()
-        } else {
-            one.push_byte(d[i])
-        }
-    }
-    if one.len() > 0 { all.push(unescape(one.to_str() ?? "")?) }
-    all
-}
-
-/// `true` or `false`, and nothing else.
-pub fn truth(value: str) -> Option<bool> { if value == "true" { .Some(true) } else if value == "false" { .Some(false) } else { .None } }
-
-/// Text to show: without control characters.
-pub fn clean(value: str) -> str {
-    let out = ""
-    for c in value.chars() { if !(c < 0x20 || c >= 0x7f && c < 0xa0) { std.text.push_char(mut out, c) } }
-    out
-}
-
-@derive(Eq)
-pub struct Locale {
-    pub language: str
-    pub country: str = ""
-    pub modifier: str = ""
-}
-
-/// The part before the first `c` and the one after it, empty without one.
-priv fn halves(s: str, c: u8) -> (str, str) {
-    let d: [u8] = s
-    let at = d.find_byte(0, d.len(), c)
-    (s[..at].clone(), if at == d.len() { "" } else { s[at + 1..].clone() })
-}
-
-/// `de_DE.UTF-8@euro`; `C` and `POSIX` name no language.
-pub fn Locale.parse(raw: str) -> Option<Locale> {
-    let (rest, modifier) = halves(raw, '@')
-    let (name, _) = halves(rest, '.')
-    let (language, country) = halves(name, '_')
-    // Half a pair is no pair: the whole is then the language.
-    if language == "" || country == "" { language = name.clone(); country = "" }
-    if language == "" || language == "C" || language == "POSIX" { return .None }
-    .Some(Locale { language, country, modifier })
+    if modifier != "" { l.forms.push("[${lang}@${modifier}]") }
+    l.forms.push("[${lang}]")
+    l
 }
 
 /// The one the environment asks for.
-pub fn Locale.of_env() -> Option<Locale> needs { std.sys.Env } {
+pub fn Locale.of_env() -> Locale needs { std.sys.Env } {
     for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         let raw = std.os.env(name) ?? ""
-        if raw != "" { return Locale.parse(raw) }
+        if raw != "" { return Locale.of(raw) }
     }
-    .None
+    Locale {}
 }
 
-/// How keys may name it, the closest first.
-pub fn Locale.names(l: Locale) -> Vec<str> {
-    let all: Vec<str> = []
-    if l.country != "" && l.modifier != "" { all.push("${l.language}_${l.country}@${l.modifier}") }
-    if l.country != "" { all.push("${l.language}_${l.country}") }
-    if l.modifier != "" { all.push("${l.language}@${l.modifier}") }
-    all.push(l.language.clone())
-    all
+/// The character an escape stands for.
+pub fn escaped(c: u8) -> Option<u8> { match c { 's' => .Some(' '), 'n' => .Some('\n'), 't' => .Some('\t'), 'r' => .Some('\r'), '\\' => .Some('\\'), _ => .None } }
+
+/// A value with its escapes undone, or nothing when one is not an escape.
+pub fn unescape(value: [u8]) -> Option<str> {
+    let out: Vec<u8> = Vec.with_capacity(value.len())
+    let i: u64 = 0
+    while i < value.len() {
+        if value[i] == '\\' {
+            i += 1
+            if i == value.len() { return .None }
+            let .Some(c) = escaped(value[i]) else { return .None }
+            out.push(c)
+        } else { out.push(value[i]) }
+        i += 1
+    }
+    .Some(std.text.from_utf8_lossy(out))
+}
+
+/// A list's items; `\;` is no end of one, and the last `;` starts none. As in
+/// Rust a `;` after any backslash is taken so, an escaped one too.
+pub fn list(value: [u8]) -> Option<Vec<str>> {
+    let items: Vec<str> = []
+    let item: Vec<u8> = []
+    for i in 0..value.len() {
+        let c = value[i]
+        if c == '\\' && i + 1 < value.len() && value[i + 1] == ';' { continue }
+        if c != ';' || i > 0 && value[i - 1] == '\\' { item.push(c); continue }
+        let .Some(words) = unescape(item) else { return .None }
+        items.push(words)
+        item.clear()
+    }
+    if item.len() > 0 {
+        let .Some(words) = unescape(item) else { return .None }
+        items.push(words)
+    }
+    .Some(items)
 }
 
 /// Whether `TryExec` names a program that can be run: a path, or a name to find
