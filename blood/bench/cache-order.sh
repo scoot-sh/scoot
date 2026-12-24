@@ -22,10 +22,13 @@ const B: u32 = 3
 
 fn g(a: u32, b: u32) -> u32 { if a > b { a - b - b } else { a + b + b } }
 
-fn main() needs { std.sys.Stdout } { println("\${g(${want%:*})}") }
+pub fn main() -> u8 needs { std.sys.Host } {
+    std.sys.Stdio.eprintln("\${g(${want%:*})}")
+    0
+}
 END
     timeout 120 blood build "$mode" -o="$work/out" . > "$work/log" 2>&1 || { cat "$work/log"; exit 2; }
-    got=$("$work/out")
+    got=$("$work/out" 2>&1)
     echo "$mode g(${want%:*}) = $got, should be ${want#*:}"
     [ "$got" = "${want#*:}" ] || bad=1
   done
