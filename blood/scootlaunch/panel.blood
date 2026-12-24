@@ -102,7 +102,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch
         }
     }
     let windows = kind is .Some(.Windows)
-    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, tokens: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.new(scootui.keyboard.locale()))?
+    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, tokens: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing(scootui.keyboard.locale(), scootui.keyboard.has_own_table()))?
     if windows {
         if !sh.can_list() { fail No { why: "the compositor does not offer zwlr_foreign_toplevel_manager_v1, which windows mode needs" } }
         sh.round_trip()?

@@ -151,6 +151,7 @@ pub struct Shell {
     /// The last key or button that went down, by which the compositor tells
     /// that somebody did ask.
     priv serial: u32 = 0
+    priv unread: Unread = Unread {}
     pub token: str = ""
     /// Those open now and those that were, in the order they came.
     pub windows: Vec<Window> = []

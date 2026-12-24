@@ -12,6 +12,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     }
     let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
     provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } {
+        scootkit.sys.small_pages()
         match move ask {
             .Help => say(std.bytes.of_str("${help.HELP}\n"))
             .Version => say(std.bytes.of_str("scootlaunch ${VERSION}\n"))

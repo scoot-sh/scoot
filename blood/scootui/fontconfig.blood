@@ -115,7 +115,10 @@ pub fn told(b: [u8]) -> Vec<Told> {
     let at: u64 = 0
     while at < b.len() {
         at = b.find_byte(at, b.len(), '<')
-        if at >= b.len() { break }
+        if at + 1 >= b.len() { break }
+        // Most of it is about something else.
+        let next = b[at + 1]
+        if next != '!' && next != '?' && next != 'd' && next != 'i' { at += 1; continue }
         let past = at
         for (open, close) in [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")] {
             if past == at && b[at..].starts_with(std.bytes.of_str(open)) { past = std.num.min(find(b, at + open.len(), std.bytes.of_str(close)) + close.len(), b.len()) }

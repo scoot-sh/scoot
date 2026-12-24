@@ -59,15 +59,27 @@ priv struct Loaded {
     bits: Bits
 }
 
+/// The table of dead keys, still to be read: half a megabyte of text, for
+/// which most openings of a panel have no use.
+@derive(Eq)
+priv enum Later {
+    Done
+    /// Of this locale, by the first key that could be in it.
+    At { locale: str, any: bool }
+}
+
 pub struct Keyboard {
     /// None when there was no memory for one: no key means anything then.
     priv context: Option<std.ffi.Ptr<u8>>
     priv loaded: Option<Loaded> = .None
     /// None where the locale has no dead keys.
     priv compose: Option<std.ffi.Ptr<u8>> = .None
+    priv later: Later = .Done
+    priv sparing: bool = false
     priv layouts: Vec<str> = []
     priv group: u32 = 0
     priv held: u32 = 0
+    priv latched: u32 = 0
     priv locked: u32 = 0
     /// What the last key typed. Of a password, so it is wiped by `forget`.
     priv text: [u8; 64] = [0; 64]
@@ -84,6 +96,43 @@ pub fn Keyboard.new(locale: str) -> Keyboard needs { Xkb } {
     use_table(mut k, Xkb.compose_table(c, name, 0))
     k
 }
+
+/// As `new`, but the keymap is read when the first key is pressed, and the
+/// dead keys when the first of them is. `own` says
+/// that the user has a table, in which any key may begin a sequence.
+pub fn Keyboard.sparing(locale: str, own: bool) -> Keyboard needs { Xkb } {
+    // Amharic's sequences begin with a plain backslash.
+    Keyboard { context: Xkb.context(0), sparing: true, later: .At { locale: locale.clone(), any: own || locale.starts_with("am") } }
+}
+
+/// Whether the user wrote a table of dead keys, where libxkbcommon looks.
+pub fn has_own_table() -> bool needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("XCOMPOSEFILE") is .Some(_) { return true }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    is_there("${if config == "" { "${home}/.config" } else { config }}/XCompose") || is_there("${home}/.XCompose")
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false } }
+
+/// Reads the table if `keysym` could begin a sequence in it.
+priv fn Keyboard.catch_up(mut k: Keyboard, keysym: u32) needs { Xkb } {
+    let named = ""
+    match k.later {
+        .Done => return
+        .At { locale, any } => {
+            let function = keysym >= 0xff00 && keysym != MULTI_KEY
+            if !any && (keysym < 0x80 || function) { return }
+            named = locale.clone()
+        }
+    }
+    k.later = .Done
+    let .Some(c) = k.context else { return }
+    if named.contains("\0") { return }
+    use_table(mut k, Xkb.compose_table(c, std.bytes.of_str("${named}\0"), 0))
+}
+
+priv const MULTI_KEY: u32 = 0xff20
 
 priv fn use_table(mut k: Keyboard, table: Option<std.ffi.Ptr<u8>>) needs { Xkb } {
     let .Some(t) = table else { return }
@@ -125,6 +174,7 @@ pub fn Keyboard.learn(mut k: Keyboard, format: u32, text: [u8]) -> Option<Refuse
     for i in 0..std.num.min(Xkb.layouts(keymap), MAX_LAYOUTS) { k.layouts.push(name(Xkb.layout_name(keymap, i))) }
     // The compositor sends the modifiers again after a keymap.
     k.held = 0
+    k.latched = 0
     k.locked = 0
     k.group = 0
     k.forget_dead_key()
@@ -158,10 +208,22 @@ pub fn Keyboard.close(mut k: Keyboard) needs { Xkb } {
     k.context = .None
 }
 
+/// Whether a keymap may wait for a key.
+pub fn Keyboard.is_sparing(k: Keyboard) -> bool { k.sparing }
+
+/// Takes a keymap late: the modifiers already told of are its own.
+pub fn Keyboard.learn_late(mut k: Keyboard, format: u32, text: [u8]) -> Option<Refused> needs { Xkb } {
+    let (held, latched, locked, group) = (k.held, k.latched, k.locked, k.group)
+    let refused = k.learn(format, text)
+    let _ = k.modifiers(held, latched, locked, group)
+    refused
+}
+
 /// The modifiers changed; whether something shown of them did.
 pub fn Keyboard.modifiers(mut k: Keyboard, held: u32, latched: u32, locked: u32, group: u32) -> bool needs { Xkb } {
     let (caps, num, layout) = (k.caps(), k.num(), k.group)
     k.held = held
+    k.latched = latched
     k.locked = locked
     k.group = group
     if k.loaded is .Some(l) { let _ = Xkb.update(l.state, held, latched, locked, 0, 0, group) }
@@ -207,6 +269,7 @@ pub fn Keyboard.press(mut k: Keyboard, code: u32, held: bool) -> u32 needs { Xkb
     let key = code + FIRST_KEY
     let keysym = Xkb.keysym(l.state, key)
     if keysym == 0 { return 0 }
+    k.catch_up(keysym)
     // Dead keys: a held key is past them.
     if k.compose is .Some(c) { if !held && Xkb.feed(c, keysym) == 1 {
         match Xkb.status(c) {

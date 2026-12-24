@@ -63,6 +63,7 @@ priv fn keyboard_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Lib
         2 => unfocus(mut sh)
         3 => {
             let (code, state) = (sh.wire.word(e, 2), sh.wire.word(e, 3))
+            if sh.unread.file >= 0 { read_keymap(mut sh) }
             if state == 1 { sh.serial = sh.wire.word(e, 0) }
             if state == 0 {
                 sh.repeat.release(code)
@@ -79,13 +80,29 @@ priv fn keyboard_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Lib
     }
 }
 
-/// Reads the keymap that came as a file.
+/// A keymap that came as a file, not read yet.
+@derive(Copy)
+pub struct Unread {
+    file: i32 = -1
+    format: u32 = 0
+    size: u64 = 0
+}
+
 priv fn keymap(mut sh: Shell, format: u32, size: u64) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
-    let fd = sh.wire.descriptor()
-    if fd < 0 { return }
-    let file = std.os.from_raw(fd)
+    let file = sh.wire.descriptor()
+    if file < 0 { return }
     // What was held means something else now.
     sh.repeat.stop()
+    if sh.unread.file >= 0 { std.os.close_quiet(std.os.from_raw(sh.unread.file)) }
+    sh.unread = Unread { file, format, size }
+    if !sh.keyboard.is_sparing() { read_keymap(mut sh) }
+    sh.news.push(.Lights)
+}
+
+priv fn read_keymap(mut sh: Shell) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    let (format, size) = (sh.unread.format, sh.unread.size)
+    let file = std.os.from_raw(sh.unread.file)
+    sh.unread = Unread {}
     let why: Option<str> = .Some("its file ends early")
     if size == 0 || size > scootui.keyboard.MAX_KEYMAP { why = .Some("it is ${size} bytes long") } else {
         let text = Vec.zeroed_u8(size)
@@ -96,7 +113,8 @@ priv fn keymap(mut sh: Shell, format: u32, size: u64) needs { std.os.Libc, scoot
             have += n
         }
         if have == size {
-            why = match sh.keyboard.learn(format, text) {
+            let refused = if sh.keyboard.is_sparing() { sh.keyboard.learn_late(format, text) } else { sh.keyboard.learn(format, text) }
+            why = match refused {
                 .None => .None
                 .Some(.Format) => .Some("format ${format} is not xkb_v1")
                 .Some(.Size) => .Some("it is empty")
@@ -106,7 +124,6 @@ priv fn keymap(mut sh: Shell, format: u32, size: u64) needs { std.os.Libc, scoot
     }
     std.os.close_quiet(move file)
     if why is .Some(said) { std.os.write_stderr(std.bytes.of_str("scootui: the compositor's keymap is not used: ${said}\n")) }
-    sh.news.push(.Lights)
 }
 
 /// A wheel's notch in `wl_pointer.axis`'s own length.
