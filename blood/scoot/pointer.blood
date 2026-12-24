@@ -16,6 +16,7 @@ pub struct Pointer {
 }
 
 pub fn World.set_pointer(mut w: World, p: Pointer) {
+    w.strokes += 1
     w.pointer = p.size
     w.hide_after = p.hide * 1_000_000
 }

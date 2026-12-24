@@ -122,7 +122,7 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
 priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
     let surfaces = g.ids(.WlSurface)
-    match t.pick(18) {
+    match t.pick(20) {
         0 | 1 => if surfaces.len() < 12 { let _ = g.open(mut p.w) }
         2 => {
             // A bar.
@@ -263,6 +263,7 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
                 if t.bool() { scoot.ask.ext_idle_notifier_v1_get_idle_notification(mut g.out, WATCH, g.fresh(), ms, SEAT) } else { scoot.ask.ext_idle_notifier_v1_get_input_idle_notification(mut g.out, WATCH, g.fresh(), ms, SEAT) }
             } else if surfaces.len() < 12 { scoot.ask.zwp_idle_inhibit_manager_v1_create_inhibitor(mut g.out, AWAKE, g.fresh(), surfaces[t.pick(surfaces.len())]) }
         }
+        16 | 17 => usual_shot(mut p, mut g, mut t)
         15 => {
             // Dresses the pointer.
             let d = g.fresh()
@@ -304,6 +305,8 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
 priv fn outside(mut p: Play, mut t: std.Tape) {
     p.time += 7
     p.w.idle.now += 7_000_000
+    // A frame is drawn, now and then.
+    if t.pick(3) == 0 { p.w.settle(); expose(mut p.w, t.pick(5) + 1, Extent { w: 8 + t.pick(2).to_i64(), h: 8 }) }
     if p.w.rests() is .Some(at) && at <= p.w.idle.now { p.w.rest() }
     match t.pick(12) {
         0 | 1 | 2 => p.w.point(p.time, t.pick(420).to_f64(), t.pick(320).to_f64())

@@ -16,6 +16,13 @@ pub enum Kind {
     ExtForeignToplevelHandleV1
     ExtIdleNotifierV1
     ExtIdleNotificationV1
+    ExtImageCaptureSourceV1
+    ExtOutputImageCaptureSourceManagerV1
+    ExtForeignToplevelImageCaptureSourceManagerV1
+    ExtImageCopyCaptureManagerV1
+    ExtImageCopyCaptureSessionV1
+    ExtImageCopyCaptureFrameV1
+    ExtImageCopyCaptureCursorSessionV1
     ExtWorkspaceManagerV1
     ExtWorkspaceGroupHandleV1
     ExtWorkspaceHandleV1

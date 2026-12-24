@@ -153,7 +153,7 @@ priv fn Options.set(mut o: Options, key: str, v: toml.Value) fails { Refused } {
         "appearance.focus_ring_inactive_width" => { o.look.ring_idle = .Some(whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?) }
         "appearance.focus_ring_active_color" => { o.look.active = o.color(key, v, o.look.active)? }
         "appearance.focus_ring_inactive_color" => { o.look.idle = o.color(key, v, o.look.idle)? }
-        "appearance.background_color" => { o.look.background = o.color(key, v, o.look.background)? | 0xff00_0000 }
+        "appearance.background_color" => { o.look.background = o.color(key, v, o.look.background)? }
         "appearance.cursor_size" => { o.pointer.size = o.clamped(key, whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?, 4, 256) }
         "appearance.cursor_color" => {
             let said = text(key, v)?

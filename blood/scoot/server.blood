@@ -97,6 +97,8 @@ pub enum Source {
     Cycle
     /// Someone waits to hear that nobody is there.
     Rest
+    /// The pointer hides, and someone who captures it is to see that.
+    Hide
     /// Commands that end are let go of now and then.
     Reap
 }
@@ -121,7 +123,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
             .Door => s.desk.accept()
             .Caller(id) => s.desk.hear(id)
-            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Reap => {}
+            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Reap => {}
         }
     }
     while turn.due(std.perf.now_ns()) is .Some(who) {
@@ -147,26 +149,29 @@ priv fn Server.watch(s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32,
     if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
     for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
     s.desk.watch(mut turn)
-    if s.world.changed || s.world.ticking { turn.wake(.Frame, s.drawn_ns + FRAME_NS) } else { turn.still(.Frame) }
+    if s.world.changed || s.world.ticking || s.world.any_due(s.painter.version) { turn.wake(.Frame, s.drawn_ns + FRAME_NS) } else { turn.still(.Frame) }
     if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
     turn.wake(.Still, s.desk.due(now, s.last_commit_ns))
     if s.hands.due() is .Some(at) { turn.wake(.Repeat, at) }
     if s.cycle.due is .Some(at) { turn.wake(.Cycle, at) }
     if s.world.rests() is .Some(at) { turn.wake(.Rest, at) }
+    if s.world.hides() is .Some(at) { turn.wake(.Hide, at) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
 }
 
 /// Draws when a frame is due.
-priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys } {
+priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys, std.sys.Fs } {
     let now = std.perf.now_ns()
     if s.world.commits != s.commits {
         s.commits = s.world.commits
         s.last_commit_ns = now
     }
-    if !(s.world.changed || s.world.ticking) || s.drawn_ns + FRAME_NS > now { return }
+    let tells = s.world.changed || s.world.ticking
+    if !tells && !s.world.any_due(s.painter.version) || s.drawn_ns + FRAME_NS > now { return }
     s.world.settle()
     if s.world.changed { s.painter.draw(mut s.world) }
-    s.world.presented(millis(now))
+    s.painter.shoot(mut s.world, mut s.shapes)
+    if tells { s.world.presented(millis(now)) }
     s.drawn_ns = now
 }
 

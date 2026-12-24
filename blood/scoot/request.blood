@@ -246,8 +246,30 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             let _ = scoot.zwp_idle_inhibitor_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
             w.drop_inhibitor(c, id, s)
         }
+        .ExtOutputImageCaptureSourceManagerV1 => match scoot.ext_output_image_capture_source_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateSource { source: new, .. } => w.claim(c, new, .ExtImageCaptureSourceV1, v, NONE)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtImageCaptureSourceV1 => {
+            let _ = scoot.ext_image_capture_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.retire(c, id)
+        }
+        .ExtImageCopyCaptureManagerV1 => match scoot.ext_image_copy_capture_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateSession { session: new, options, .. } => w.open_lens(c, id, new, v, false, options == scoot.ext_image_copy_capture_manager_v1.OPTIONS_PAINT_CURSORS)
+            .CreatePointerCursorSession { session: new, .. } => w.open_lens(c, id, new, v, true, false)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtImageCopyCaptureSessionV1 => match scoot.ext_image_copy_capture_session_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateFrame { frame: new } => w.create_film(c, id, s, new, v)
+            .Destroy => w.drop_lens(c, id, s)
+        }
+        .ExtImageCopyCaptureFrameV1 => w.film_request(c, id, s, scoot.ext_image_copy_capture_frame_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ExtImageCopyCaptureCursorSessionV1 => match scoot.ext_image_copy_capture_cursor_session_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Destroy => w.drop_lens(c, id, s)
+            .GetCaptureSession { session: new } => w.open_pointer_session(c, id, s, new, v)
+        }
         // Never made: we announce nothing that has them.
-        .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
+        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 

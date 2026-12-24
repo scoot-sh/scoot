@@ -303,3 +303,118 @@ def hiding(w):
     time.sleep(0.5); w.shot('hidden again', True)
     w.act('toggle-fullscreen'); w.still(); w.shot('no longer covered', True)
 hiding.config = '[appearance]\ncursor_hide_after_ms = 300\n'
+
+
+def _sheet(c, w, h, format=1, stride=None):
+    """An empty buffer, and the file it is in."""
+    fd = os.memfd_create('sheet'); stride = stride or w * 4
+    os.ftruncate(fd, stride * h)
+    pool = c.shm.create_pool(fd, stride * h)
+    b = pool.create_buffer(0, w, h, stride, format); pool.destroy()
+    return b, fd
+
+
+def _hash(fd):
+    import hashlib
+    data = os.pread(fd, os.fstat(fd).st_size, 0)
+    return f'{len(data)} bytes {hashlib.sha256(data).hexdigest()[:16]}'
+
+
+def _shoot(w, c, session, b, wait=True):
+    import time
+    f = session.create_frame()
+    if b: f.attach_buffer(b); f.damage_buffer(0, 0, 9999, 9999)
+    f.capture()
+    end = time.time() + 1
+    c.sync()
+    while wait and time.time() < end and not any(t is f and n in ('ready', 'failed') for t, n, _ in c.got): c.hear(0.02)
+    return f
+
+
+def _capturer(w):
+    a = w.client('a'); a.win = a.window('a', 0xff336699)
+    c = w.client('c'); c.shm = c.bind('wl_shm')
+    c.out = c.bind('wl_output'); c.album = c.bind('ext_output_image_capture_source_manager_v1')
+    c.camera = c.bind('ext_image_copy_capture_manager_v1'); c.source = c.album.create_source(c.out)
+    w.move(200, 300); w.fresh()
+    return a, c
+
+
+def capture(w):
+    a, c = _capturer(w)
+    w.known(r'c: ext_image_copy_capture_frame_v111.failed', 'Rust also answers a frame that was just destroyed')
+    w.known(r'c: ext_image_copy_capture_session_v13.stopped', 'and tells a session that was just destroyed that it is over')
+    for paint in (0, 1):
+        s = c.camera.create_session(c.source, paint)
+        c.sync()
+        size = c.value('ext_image_copy_capture_session_v1', 'buffer_size', slice(None))
+        for format in (1, 0):
+            for stride in (None, size[0] * 4 + 64):
+                b, fd = _sheet(c, *size, format, stride)
+                w.move(300 + format * 10, 300 if stride else 310); w.still()
+                a.win.attach(a.buffer(400, 300, 0xff000000 + 7000 * format + (stride or 0)), 0, 0); a.win.damage(0, 0, 999, 999); a.win.commit(); a.sync(); w.still()
+                f = _shoot(w, c, s, b)
+                w.note(f'{paint} {format} {bool(stride)}', _hash(fd))
+                f.destroy()
+        w.look('session')
+    b, fd = _sheet(c, 100, 100); _shoot(w, c, s, b)
+    w.look('too small')
+    _shoot(w, c, s, None)
+    w.look('none at all')
+    b, fd = _sheet(c, *size)
+    f1 = _shoot(w, c, s, b, False); f2 = _shoot(w, c, s, b)
+    w.look('two at once')
+    f1.destroy(); f2.destroy()
+    w.move(500, 500); s2 = c.camera.create_session(c.source, 0); f = _shoot(w, c, s2, b); f3 = _shoot(w, c, s2, b, False)
+    import time
+    time.sleep(0.1); w.look('nothing new')
+    a.win.attach(a.buffer(400, 300, 0xff00ff00), 0, 0); a.win.damage(0, 0, 9, 9); a.win.commit(); a.sync(); time.sleep(0.1)
+    w.look('something new')
+    f4 = _shoot(w, c, s2, b, False); s2.destroy(); w.look('the session goes')
+    s.create_frame().capture()
+    for i in range(16): s.create_frame()
+    w.look('too many frames')
+capture.config = '[appearance]\nbackground_color = "#10203080"\n[output]\nscale = 1.25\n'
+
+
+def capture_pointer(w):
+    import time
+    a, c = _capturer(w)
+    seat = c.bind('wl_seat'); ptr = seat.get_pointer()
+    own = c.camera.create_pointer_cursor_session(c.source, ptr)
+    c.sync(); w.look('made')
+    s = own.get_capture_session(); c.sync(); time.sleep(0.05); w.look('its session')
+    def one(what):
+        size = c.value('ext_image_copy_capture_session_v1', 'buffer_size', slice(None))
+        b, fd = _sheet(c, *size, 0)
+        f = _shoot(w, c, s, b)
+        w.note(what, _hash(fd)); w.look(what)
+        return f
+    one('first')
+    w.move(210, 300); time.sleep(0.05); w.look('moved')
+    ap = a.bind('wl_seat').get_pointer(); d = a.bind('wp_cursor_shape_manager_v1').get_pointer(ap); a.sync()
+    w.move(220, 300); a.sync(); time.sleep(0.05); w.look('over the window'); serial = a.value('wl_pointer', 'enter')
+    for shape in (9, 13, 25):
+        d.set_shape(serial, shape); a.sync(); one(f'shape {shape}')
+    own_picture = a.compositor.create_surface()
+    own_picture.attach(a.buffer(31, 20, 0x80402010), 0, 0); own_picture.commit()
+    ap.set_cursor(serial, own_picture, 5, 6); a.sync()
+    one('a new size'); one('drawn by a client')
+    own_picture.attach(a.buffer(31, 20, 0x00ffffff, 1), 0, 0); own_picture.damage(0, 0, 31, 20); own_picture.commit(); a.sync(); one('and again')
+    ap.set_cursor(serial, None, 0, 0); a.sync(); time.sleep(0.05); w.look('hidden'); one('nothing')
+    b, fd = _sheet(c, 1, 1, 0); _shoot(w, c, s, b, False); time.sleep(0.1); w.look('too small')
+    d.set_shape(serial, 9); a.sync(); time.sleep(0.05); one('back')
+    own.destroy(); _shoot(w, c, s, b); w.look('over')
+    own = c.camera.create_pointer_cursor_session(c.source, ptr); own.get_capture_session(); c.sync(); w.look('another'); own.get_capture_session(); w.look('twice')
+capture_pointer.config = '[output]\nscale = 1.5\n'
+
+
+def capture_many(w):
+    a, c = _capturer(w)
+    for i in range(33): c.camera.create_session(c.source, 0)
+    w.look('33')
+    ptr = c.bind('wl_seat').get_pointer()
+    for i in range(31): c.camera.create_pointer_cursor_session(c.source, ptr)
+    w.look('64')
+    c.camera.create_session(c.source, 0)
+    w.look('65')

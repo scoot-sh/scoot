@@ -11,7 +11,7 @@ test "an empty file is the defaults" {
 
 test "settings are read, and brought into range with a note" {
     let o = parse(b"[layout]\ngap = 8\n[appearance]\nfocus_ring_width = 9\nfocus_ring_active_color = \"#ff000080\"\nbackground_color = \"#10203040\"\n[output]\nscale = 1.33\n[scroll]\nstep = 0.5\n[lock]\ncommand = \"a  b\"\nidle_timeout = 100000\n")?
-    assert o.layout.gap == 8 && o.look.ring == 4 && o.look.active == 0x8080_0000 && o.look.background == 0xff04_080c && color("#ff880099") == .Some(0x9999_5100)
+    assert o.layout.gap == 8 && o.look.ring == 4 && o.look.active == 0x8080_0000 && o.look.background == 0x4004_080c && color("#ff880099") == .Some(0x9999_5100)
     assert o.scale == 160 && o.step == 1.0 && o.lock.len() == 2 && o.lock[1] == "b" && o.idle == 86_400
     assert o.notes.len() == 3
 }

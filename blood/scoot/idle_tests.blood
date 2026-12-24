@@ -75,6 +75,24 @@ test "the pointer's shape is asked for by name" {
     assert e.go() == ""
 }
 
+test "a pointer made late can be dressed all the same" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    let late = e.g.fresh()
+    scoot.ask.wl_seat_get_pointer(mut e.g.out, SEAT, late)
+    e.g.say(mut e.w)
+    let out = e.w.clients[e.g.c].out.bytes.clone()
+    let at: u64 = 0
+    let told: u32 = 0
+    while at + 12 <= out.len() {
+        let head = std.bytes.load_u32_le(out, at + 4)
+        if std.bytes.load_u32_le(out, at) == late && head & 0xffff == 0 { told = std.bytes.load_u32_le(out, at + 8) }
+        at += (head >> 16).to_u64()
+    }
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, late, told, 0, 0, 0)
+    assert told != 0 && e.go() == "" && e.w.seat.cursor == .Hidden
+}
+
 test "the pointer hides on a window that covers the output" {
     let e = up()
     e.w.set_pointer(Pointer { hide: 100 })

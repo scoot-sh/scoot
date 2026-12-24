@@ -126,6 +126,7 @@ priv fn cached_buffer(x: Surface) -> u32 { x.cached.brings() }
 
 priv fn commit(mut w: World, c: u32, s: u32) {
     w.commits += 1
+    w.mind_stroke(c, s)
     if !w.shell_allows(c, s) { return }
     let change = std.mem.replace(mut w.clients[c].surfaces[s].pending, Change {})
     // The content held here, or in the cache, keeps its buffer from reuse.

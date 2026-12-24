@@ -84,5 +84,6 @@ pub fn World.destroy_buffer(mut w: World, c: u32, id: u32, b: u32) {
     for s in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[s].pending.buffer == .Some(b) { w.clients[c].surfaces[s].pending.buffer = .Some(NONE) } }
     w.clients[c].buffers[b].object = false
     w.miss_picture(c, id)
+    w.miss_buffer(c, b)
     settle_buffer(mut w, c, b)
 }

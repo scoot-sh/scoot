@@ -17,6 +17,21 @@ pub fn fault(w: World) -> str {
     let awake: u32 = 0
     for c in w.clients { for s in c.surfaces { awake += s.inhibitors.len().to_u32() } }
     if awake != w.idle.held { return "the count of inhibitors" }
+    let live: u32 = 0
+    for c in w.clients { for l in c.lenses { if l.live() { live += 1 } } }
+    if live != w.lenses { return "the count of capture sessions" }
+    for c in w.clients {
+        if c.failed { continue }
+        for i in 0u32..c.lenses.len().to_u32() {
+            if c.lenses[i].films.to_u64() != c.films.count({ f => f.id != 0 && f.lens == i }) { return "the count of a session's frames" }
+            let f = c.lenses[i].held
+            if f != NONE && !(c.lenses[i].live() && c.films[f].asked && !c.films[f].over && c.films[f].lens == i && c.films[f].buffer != NONE) { return "a frame that waits in vain" }
+        }
+        for f in 0u32..c.films.len().to_u32() {
+            if c.films[f].asked && !c.films[f].over && c.lenses[c.films[f].lens].held != f { return "a frame that is never answered" }
+            if c.films[f].buffer != NONE && !c.buffers[c.films[f].buffer].object { return "a frame with a dead buffer" }
+        }
+    }
     held.sort()
     for i in 1..held.len() { if held[i] == held[i - 1] { return "a descriptor with two owners" } }
     for why in [shell_fault(w), seat_fault(w)] { if !why.is_empty() { return why.clone() } }
@@ -76,6 +91,9 @@ priv fn object_fault(w: World, c: u64) -> str {
                 for other in k.table.used() { let x = k.table.get(other); if x.slot == o.slot && (x.kind is .WlDataOffer | .ZwpPrimarySelectionOfferV1 | .ZwlrDataControlOfferV1 | .ExtDataControlOfferV1) { n += 1 } }
                 k.offers[o.slot].objects == n
             }
+            .ExtImageCopyCaptureSessionV1 => k.lenses[o.slot].id == id
+            .ExtImageCopyCaptureCursorSessionV1 => k.lenses[o.slot].own == id && k.lenses[o.slot].pointer
+            .ExtImageCopyCaptureFrameV1 => k.films[o.slot].id == id
             .ExtIdleNotificationV1 => k.watchers.any({ x => x.id == id })
             .ZwpIdleInhibitorV1 => !on || k.surfaces[o.slot].inhibitors.contains(id)
             .WlCallback => {

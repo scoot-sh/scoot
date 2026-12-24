@@ -18,6 +18,15 @@ pub struct Painter {
     /// How much each client had blended in this frame.
     priv blended: Vec<i64> = []
     pub frames: u64 = 0
+    /// Counts the frames that show something else than the one before.
+    pub version: u64 = 0
+    /// How much of the ground shows through the frame counts, so solid
+    /// pixels have to say that they are.
+    priv deep: bool = false
+    // For the pointer: its pieces, its picture, and what it was drawn over.
+    priv marks: Vec<scoot.world.Piece> = []
+    priv card: Card = Card {}
+    priv under: Vec<u8> = []
     pub pixels: u64 = 0
     pub spent_ns: u64 = 0
 }
@@ -43,6 +52,7 @@ pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.
         w.changed = true
     }
     let damage = p.changes(mut w)
+    if damage.n > 0 { p.version += 1 }
     for i in 0..damage.n { p.redraw(mut w, damage.rects[i]) }
     std.mem.swap(mut p.pieces, mut p.shown)
     p.frames += 1
@@ -68,6 +78,7 @@ priv fn Painter.changes(mut p: Painter, mut w: scoot.world.World) -> scoot.world
     let d = scoot.world.Damage {}
     if p.ground != w.look.background {
         p.ground = w.look.background
+        p.deep = p.ground >> 24 != 255
         d.add(scoot.world.Rect.sized(0, 0, p.width, p.height))
     }
     let (n, m) = (p.pieces.len(), p.shown.len())
@@ -94,7 +105,10 @@ priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
         if !piece.spot.is_some() { if piece.color >> 24 == 255 { fill(mut p.frame, p.width, part, piece.color) } else { tint(mut p.frame, p.width, part, piece.color) }; continue }
-        if p.blit(piece, part) { continue }
+        if p.blit(piece, part) {
+            if p.deep && !piece.alpha { p.thicken(part) }
+            continue
+        }
         fill(mut p.frame, p.width, part, p.ground)
         let c = piece.spot.client
         let buffer = w.clients[c].surfaces[piece.spot.surface].id
@@ -155,6 +169,14 @@ priv fn fill(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
             frame.put_u32_le(at, color)
             at += 4
         }
+    }
+}
+
+/// Makes the part solid: a client's buffer without alpha may have anything
+/// there.
+fn Painter.thicken(mut p: Painter, r: scoot.world.Rect) {
+    for y in r.y0..r.y1 {
+        for x in r.x0..r.x1 { p.frame[((y * p.width + x) * 4 + 3).to_u64()] = 255 }
     }
 }
 
@@ -356,12 +378,8 @@ priv fn saturated(a: u32, b: u32) -> u32 {
 /// The frame as a PNG file, with the pointer on it when `cursor`.
 pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, cursor: bool, mut shapes: scootcursor.Cursors) -> Vec<u8> needs { scoot.sys.Sys, std.sys.Fs } {
     if w.changed { p.draw(mut w) }
-    let kept: Vec<u8> = []
-    if cursor {
-        kept.push_bytes(p.frame)
-        p.draw_cursor(mut w, mut shapes)
-    }
-    let png = scoot.png.encode(p.frame, p.width.to_u64(), p.height.to_u64())
-    if cursor { p.frame = kept }
+    let under = if cursor { p.stamp(mut w, mut shapes) } else { scoot.world.Rect {} }
+    let png = scoot.png.encode(p.frame, p.width.to_u64(), p.height.to_u64(), p.deep)
+    p.unstamp(under)
     png
 }

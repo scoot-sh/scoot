@@ -132,6 +132,103 @@ pub fn ext_idle_notification_v1_destroy(mut out: scoot.wire.Out, of: u32) {
     out.end()
 }
 
+pub fn ext_image_capture_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_output_image_capture_source_manager_v1_create_source(mut out: scoot.wire.Out, of: u32, source: u32, output: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.uint(output)
+    out.end()
+}
+
+pub fn ext_output_image_capture_source_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_foreign_toplevel_image_capture_source_manager_v1_create_source(mut out: scoot.wire.Out, of: u32, source: u32, toplevel_handle: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.uint(toplevel_handle)
+    out.end()
+}
+
+pub fn ext_foreign_toplevel_image_capture_source_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_manager_v1_create_session(mut out: scoot.wire.Out, of: u32, session: u32, source: u32, options: u32) {
+    out.begin(of, 0)
+    out.uint(session)
+    out.uint(source)
+    out.uint(options)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_manager_v1_create_pointer_cursor_session(mut out: scoot.wire.Out, of: u32, session: u32, source: u32, pointer: u32) {
+    out.begin(of, 1)
+    out.uint(session)
+    out.uint(source)
+    out.uint(pointer)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_session_v1_create_frame(mut out: scoot.wire.Out, of: u32, frame: u32) {
+    out.begin(of, 0)
+    out.uint(frame)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_session_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_attach_buffer(mut out: scoot.wire.Out, of: u32, buffer: u32) {
+    out.begin(of, 1)
+    out.uint(buffer)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_damage_buffer(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 2)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_capture(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 3)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_cursor_session_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_cursor_session_v1_get_capture_session(mut out: scoot.wire.Out, of: u32, session: u32) {
+    out.begin(of, 1)
+    out.uint(session)
+    out.end()
+}
+
 pub fn ext_workspace_manager_v1_commit(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
     out.end()
@@ -1418,6 +1515,43 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ExtImageCaptureSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtOutputImageCaptureSourceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlOutput, .Nothing, .Nothing], makes: .ExtImageCaptureSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtForeignToplevelImageCaptureSourceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.ExtForeignToplevelHandleV1, .Nothing, .Nothing], makes: .ExtImageCaptureSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "nou", kinds: [.ExtImageCaptureSourceV1, .Nothing, .Nothing], makes: .ExtImageCopyCaptureSessionV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "noo", kinds: [.ExtImageCaptureSourceV1, .WlPointer, .Nothing], makes: .ExtImageCopyCaptureCursorSessionV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtImageCopyCaptureFrameV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureFrameV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlBuffer, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureCursorSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtImageCopyCaptureSessionV1 })
+            _ => .None
+        }
         .ExtWorkspaceManagerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -1847,6 +1981,30 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ExtImageCopyCaptureSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "ua", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureFrameV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureCursorSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ExtWorkspaceManagerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtWorkspaceGroupHandleV1 })
             1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtWorkspaceHandleV1 })
@@ -2168,6 +2326,13 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .ExtForeignToplevelHandleV1 => { let _ = scoot.ext_foreign_toplevel_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtIdleNotifierV1 => { let _ = scoot.ext_idle_notifier_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtIdleNotificationV1 => { let _ = scoot.ext_idle_notification_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCaptureSourceV1 => { let _ = scoot.ext_image_capture_source_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtOutputImageCaptureSourceManagerV1 => { let _ = scoot.ext_output_image_capture_source_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtForeignToplevelImageCaptureSourceManagerV1 => { let _ = scoot.ext_foreign_toplevel_image_capture_source_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureManagerV1 => { let _ = scoot.ext_image_copy_capture_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureSessionV1 => { let _ = scoot.ext_image_copy_capture_session_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureFrameV1 => { let _ = scoot.ext_image_copy_capture_frame_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureCursorSessionV1 => { let _ = scoot.ext_image_copy_capture_cursor_session_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtWorkspaceManagerV1 => { let _ = scoot.ext_workspace_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtWorkspaceGroupHandleV1 => { let _ = scoot.ext_workspace_group_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtWorkspaceHandleV1 => { let _ = scoot.ext_workspace_handle_v1.read(opcode, version, body, table, fds, mut n)? }

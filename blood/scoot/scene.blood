@@ -41,7 +41,7 @@ pub fn Piece.is_plain(p: Piece) -> bool { p.transform == 0 && p.from.width() == 
 /// Wider than any toolkit rounds its corners.
 const CORNER: i64 = 24
 
-priv fn World.pixels(w: World, x: f64) -> f64 { x * (w.scale.to_f64() / 120.0) }
+fn World.pixels(w: World, x: f64) -> f64 { x * (w.scale.to_f64() / 120.0) }
 
 /// Every piece on the output, bottom first.
 pub fn World.scene(w: World, mut out: Vec<Piece>) {
@@ -179,14 +179,14 @@ pub fn turned(r: Rect, transform: i32, w: i64, h: i64) -> Rect {
     Rect { x0: std.num.min(a.0, b.0), y0: std.num.min(a.1, b.1), x1: std.num.max(a.0, b.0), y1: std.num.max(a.1, b.1) }
 }
 
-/// The pieces of the pointer's picture when a client drew it, for a
-/// screenshot.
-pub fn World.cursor_scene(w: World, mut out: Vec<Piece>) -> bool {
+/// The pieces of the pointer's picture when a client drew it, with its tip
+/// at `px`, `py`.
+pub fn World.cursor_scene(w: World, mut out: Vec<Piece>, px: i64, py: i64) -> bool {
     out.clear()
     let .Surface { spot, x, y } = w.seat.cursor else { return false }
     if !w.clients[spot.client].live { return false }
-    let left = round(w.pixels(w.seat.x)) - round(w.pixels(x.to_f64()))
-    let top = round(w.pixels(w.seat.y)) - round(w.pixels(y.to_f64()))
+    let left = px - round(w.pixels(x.to_f64()))
+    let top = py - round(w.pixels(y.to_f64()))
     add_tree(w, spot.client, spot.surface, left.to_f64(), top.to_f64(), mut out)
     true
 }

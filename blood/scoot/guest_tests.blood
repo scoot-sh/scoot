@@ -27,6 +27,10 @@ pub struct Guest {
     offers: Vec<(u32, Vec<Vec<u8>>)> = []
     /// Data devices something is dragged over.
     over: Vec<u32> = []
+    /// Frames that had their answer, and capture sessions that have the
+    /// pointer.
+    shots: Vec<u32> = []
+    near: Vec<u32> = []
     /// Idle notifications that say nobody is there.
     idle: Vec<u32> = []
     /// Descriptors it was asked to write to.
@@ -109,6 +113,8 @@ fn Guest.drop(mut g: Guest, id: u32) {
     for i in 0..g.clips.len() { if g.clips[i].2 == id { g.clips[i].2 = 1 } }
     g.over.retain { x => x != id }
     g.idle.retain { x => x != id }
+    g.shots.retain { x => x != id }
+    g.near.retain { x => x != id }
     if id >= scoot.wire.SERVER { g.made[id - scoot.wire.SERVER] = scoot.wire.Object {} } else if id.to_u64() < g.spent.len() { g.spent[id] = true }
 }
 
@@ -249,6 +255,18 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             if !g.over.contains(object) { return "a drag that is not there" }
             if opcode == 2 { g.over.retain { k => k != object } }
         }
+        (.ExtImageCopyCaptureFrameV1, k) => {
+            if g.shots.contains(object) { return "an answer after the answer" }
+            if k >= 3 { g.shots.push(object) }
+        }
+        (.ExtImageCopyCaptureCursorSessionV1, 0) => {
+            if g.near.contains(object) { return "the pointer comes twice" }
+            g.near.push(object)
+        }
+        (.ExtImageCopyCaptureCursorSessionV1, k) => {
+            if !g.near.contains(object) { return "a pointer that is not there" }
+            if k == 1 { g.near.retain { x => x != object } }
+        }
         (.ExtIdleNotificationV1, 0) => {
             if g.idle.contains(object) { return "idle twice" }
             g.idle.push(object)
@@ -328,6 +346,8 @@ pub const SHAPES: u32 = 22
 pub const TABLETS: u32 = 23
 pub const WATCH: u32 = 24
 pub const AWAKE: u32 = 25
+pub const ALBUM: u32 = 26
+pub const CAMERA: u32 = 27
 pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
 pub const POINTER: u32 = KEYBOARD + 1
 pub const POOL: u32 = KEYBOARD + 2

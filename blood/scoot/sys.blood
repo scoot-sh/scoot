@@ -10,6 +10,7 @@ pub extern service Sys {
     fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
     fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
     fn pread(fd: i32, mut into: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread"
+    fn pwrite(fd: i32, from: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
@@ -110,6 +111,13 @@ pub fn sealed(data: [u8]) -> i32 needs { Sys, std.os.Libc } fails { std.os.Errno
     fd
 }
 
+/// A memory file of `size` zeros, for tests.
+pub fn sealed_not(size: i64) -> i32 needs { Sys } fails { std.os.Errno } {
+    let fd = Sys.memfd_create(c"blank", 1)?
+    let _ = Sys.ftruncate(fd, size)?
+    fd
+}
+
 /// Set once at the start: no 2 MB pages for a small heap, and as many
 /// descriptors as we may have. Returns how many that is.
 pub fn prepare() -> u64 needs { Sys } {
@@ -204,6 +212,17 @@ pub fn Map.read(m: Map, mut into: [u8], offset: u64) -> bool needs { Sys } {
 pub fn still_has(fd: i32, last: u64) -> bool needs { Sys } {
     let one: [u8; 1] = [0]
     (Sys.pread(fd, mut one, last.to_i64()) ?? 0) == 1
+}
+
+/// Writes all of `from` into the file, or says that it cannot be.
+pub fn write_at(fd: i32, from: [u8], offset: u64) -> bool needs { Sys } {
+    let at: u64 = 0
+    while at < from.len() {
+        let n = Sys.pwrite(fd, from[at..], (offset + at).to_i64()) ?? 0
+        if n <= 0 { return false }
+        at += n.to_u64()
+    }
+    true
 }
 
 /// The process at the other end of a socket; 0 when it cannot be told.

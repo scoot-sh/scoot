@@ -162,7 +162,8 @@ pub fn World.get_pointer(mut w: World, c: u32, id: u32, version: u32) {
     w.claim(c, id, .WlPointer, version, NONE)
     w.clients[c].pointers.push(id)
     if w.seat.pointer.client == c {
-        let serial = w.next_serial()
+        // The one it can name when it dresses the pointer.
+        let serial = w.seat.entered
         enter_pointer(mut w, c, id, serial)
     }
 }

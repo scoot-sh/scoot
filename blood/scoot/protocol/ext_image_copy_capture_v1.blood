@@ -1,0 +1,203 @@
+// Made from xml/ext-image-copy-capture-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.ext_image_copy_capture_manager_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_INVALID_OPTION: u32 = 1
+pub const OPTIONS_PAINT_CURSORS: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CreateSession { session: u32, source: scoot.wire.Ref, options: u32 }
+    CreatePointerCursorSession { session: u32, source: scoot.wire.Ref, pointer: scoot.wire.Ref }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .CreateSession { session: m.fresh(body, table)?, source: m.object(body, table, .ExtImageCaptureSourceV1)?, options: m.uint(body)? }
+        1 => .CreatePointerCursorSession { session: m.fresh(body, table)?, source: m.object(body, table, .ExtImageCaptureSourceV1)?, pointer: m.object(body, table, .WlPointer)? }
+        2 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.ext_image_copy_capture_session_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_DUPLICATE_FRAME: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CreateFrame { frame: u32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .CreateFrame { frame: m.fresh(body, table)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_buffer_size(mut out: scoot.wire.Out, to: scoot.wire.To, width: u32, height: u32) {
+    out.begin(to.id, 0)
+    out.uint(width)
+    out.uint(height)
+    out.end()
+}
+
+pub fn send_shm_format(mut out: scoot.wire.Out, to: scoot.wire.To, format: u32) {
+    out.begin(to.id, 1)
+    out.uint(format)
+    out.end()
+}
+
+pub fn send_dmabuf_device(mut out: scoot.wire.Out, to: scoot.wire.To, device: [u32]) {
+    out.begin(to.id, 2)
+    out.words(device)
+    out.end()
+}
+
+pub fn send_dmabuf_format(mut out: scoot.wire.Out, to: scoot.wire.To, format: u32, modifiers: [u32]) {
+    out.begin(to.id, 3)
+    out.uint(format)
+    out.words(modifiers)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 4)
+    out.end()
+}
+
+pub fn send_stopped(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 5)
+    out.end()
+}
+
+namespace scoot.ext_image_copy_capture_frame_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_NO_BUFFER: u32 = 1
+pub const ERROR_INVALID_BUFFER_DAMAGE: u32 = 2
+pub const ERROR_ALREADY_CAPTURED: u32 = 3
+pub const FAILURE_REASON_UNKNOWN: u32 = 0
+pub const FAILURE_REASON_BUFFER_CONSTRAINTS: u32 = 1
+pub const FAILURE_REASON_STOPPED: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    AttachBuffer { buffer: scoot.wire.Ref }
+    DamageBuffer { x: i32, y: i32, width: i32, height: i32 }
+    Capture
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .AttachBuffer { buffer: m.object(body, table, .WlBuffer)? }
+        2 => .DamageBuffer { x: m.int(body)?, y: m.int(body)?, width: m.int(body)?, height: m.int(body)? }
+        3 => .Capture
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_transform(mut out: scoot.wire.Out, to: scoot.wire.To, transform: u32) {
+    out.begin(to.id, 0)
+    out.uint(transform)
+    out.end()
+}
+
+pub fn send_damage(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(to.id, 1)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn send_presentation_time(mut out: scoot.wire.Out, to: scoot.wire.To, tv_sec_hi: u32, tv_sec_lo: u32, tv_nsec: u32) {
+    out.begin(to.id, 2)
+    out.uint(tv_sec_hi)
+    out.uint(tv_sec_lo)
+    out.uint(tv_nsec)
+    out.end()
+}
+
+pub fn send_ready(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 3)
+    out.end()
+}
+
+pub fn send_failed(mut out: scoot.wire.Out, to: scoot.wire.To, reason: u32) {
+    out.begin(to.id, 4)
+    out.uint(reason)
+    out.end()
+}
+
+namespace scoot.ext_image_copy_capture_cursor_session_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_DUPLICATE_SESSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetCaptureSession { session: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetCaptureSession { session: m.fresh(body, table)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_enter(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_leave(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+pub fn send_position(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32) {
+    out.begin(to.id, 2)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn send_hotspot(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32) {
+    out.begin(to.id, 3)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
