@@ -9,6 +9,7 @@ With --rust the scenes that Rust is known to do in another way are left out.
 KEEP=1 keeps the folders with the logs.
 """
 import array
+import glob
 import importlib.util
 import os
 import random
@@ -782,6 +783,77 @@ def tried():
         need("scoot: on DP-1" in read("log"), read("log"))
         need(read("grows").count("Pss") >= 1 and "ticks" in read("grows"), read("grows"))
         need(os.path.getsize(r.dir + "/run/try.tar.gz") > 200, "no archive")
+
+
+@scene
+def desktop():
+    """The bar, the wallpaper, the launcher and foot together, with hands and plugs."""
+    apps = os.environ.get("APPS")
+    if not apps:
+        print("     APPS names no folder with scootbar, scootbg and scootlaunch: not played")
+        return
+    r = Room(SCOOT, connectors=[dp(), hdmi(plugged=False)])
+    yield r
+    m, at = r.machine, r.dir
+    os.makedirs(at + "/share/applications")
+    with open(at + "/share/applications/hello.desktop", "w") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Hello Terminal\nExec=foot -a launched -T launched sleep 1000\n")
+
+    def run(name, *words):
+        words = ["env", "WAYLAND_DISPLAY=wayland-1", "SCOOT_SOCKET=" + r.socket, f"XDG_DATA_HOME={at}/share", f"XDG_DATA_DIRS={at}/share", f"XDG_STATE_HOME={at}/state", f"XDG_CACHE_HOME={at}/cache", *words]
+        p = r.box(*words, log=name + ".log")
+        r.others.append(p)
+        return p
+
+    def keep(what):
+        """What both screens show, and that the compositor says the same."""
+        r.still_pictures()
+        if os.environ.get("OUT"):
+            for c in m.connectors:
+                if m.picture(c.name):
+                    w, h, p = m.picture(c.name)
+                    with open(f"{os.environ['OUT']}/{what}-{c.name}.{w}x{h}.bgra", "wb") as f:
+                        f.write(p)
+    usable = lambda name: place(r, name)["usable"]["height"]
+    run("scootbg", apps + "/scootbg", "daemon")
+    time.sleep(0.3)
+    need(run("scootbg-set", apps + "/scootbg", "set", "#304060").wait(5) == 0, "no wallpaper")
+    # A clock would never hold still.
+    with open(at + "/config/scoot/bar.toml", "w") as f:
+        f.write('left = ["workspaces"]\ncenter = ["window-title"]\nright = []\n')
+    # Fonts are found by way of /run on NixOS, which the box has not.
+    font = ["--font", glob.glob("/nix/store/*/share/fonts/truetype/DejaVuSans.ttf")[0]]
+    run("scootbar", apps + "/scootbar", "daemon", *font)
+    r.until(lambda: usable("DP-1") < 720, "the bar is there")
+    r.foot("one")
+    keep("one")
+    m.plug("HDMI-A-1")
+    r.until(lambda: len(r.outputs()) == 2 and usable("HDMI-A-1") < 768, "the other screen has a bar too")
+    launch = run("scootlaunch", apps + "/scootlaunch", *font)
+    time.sleep(1)
+    for c in (35, 18, 38):
+        m.tap(c)
+    time.sleep(0.5)
+    keep("launcher")
+    m.tap(28)
+    r.until(lambda: any(w["app_id"] == "launched" for w in r.windows()), "the launcher starts a program")
+    need(launch.wait(5) == 0, "the launcher did not end well")
+    m.away()
+    r.until(lambda: not m.owed, "it lets go")
+    m.back()
+    m.swipe(3, [(300, 0)] * 2, wait=0.15)
+    keep("both")
+    m.unplug("DP-1")
+    r.until(lambda: names(r) == ["HDMI-A-1"], "one is left")
+    keep("left")
+    m.plug("DP-1", "1600x900*")
+    r.until(lambda: len(r.outputs()) == 2 and usable("DP-1") < 900, "it has its bar again")
+    keep("again")
+    need(all(p.poll() is None for p in r.others if p not in (launch,) and "daemon" in p.args), "a program died")
+    for name in ("scootbg", "scootbg-set", "scootbar", "scootlaunch", "log", "other"):
+        path = f"{at}/{name}" + ("" if name == "log" else ".log")
+        if os.path.exists(path):
+            print(f"     -- {name} said:", *open(path, errors="replace").read().splitlines()[:12], sep="\n        ")
 
 
 def storm(seed):

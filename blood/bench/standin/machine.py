@@ -109,7 +109,7 @@ class Machine:
         # it leaves that to us.
         if probed:
             for c in self.connectors:
-                c.known = c.modes if c.plugged else []
+                c.known = c.modes if c.plugged or c.doubtful else []
         self.gone = set()
         self.log, self.wrong, self.refused, self.asked = [], [], [], {}
         self.started = time.monotonic()

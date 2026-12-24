@@ -447,6 +447,18 @@ test "a bar keeps its room from windows, and gives it back" {
     assert e.go() == "" && e.w.layers.len() == 2
 }
 
+test "a round trip after its first commit brings a layer surface its size" {
+    let e = up()
+    let (s, l) = (e.surface(), e.g.fresh())
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, 0, b"wall")
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 15)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.wl_display_sync(mut e.g.out, 1, l + 1)
+    // Before the batch is over: the last word is the answer to the sync.
+    assert e.verdict() == (0, 0)
+    assert last_asked(e.w, e.g, s) != 0
+}
+
 test "layer surfaces go where they are anchored" {
     let room = Rect.sized(0, 0, 100, 80)
     let k = Wish { size: Extent { w: 20, h: 10 } }

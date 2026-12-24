@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What scoot --tty costs on the pretended machine: processor time and memory,
-two compositors by turns. The stand-in's own work in the process is in it, the
-same for both.
+two compositors by turns. The stand-in's own work in the process is in it, and
+Rust's is a little more: its system calls come to it by way of a signal.
 
     STANDIN_SO=/tmp/standin.so seat-cost.py RUST BLOOD [ROUNDS]
 """

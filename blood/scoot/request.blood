@@ -28,7 +28,9 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .Nothing => fail scoot.wire.Bad.NoSuchObject
         .WlDisplay => match scoot.wl_display.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
             .Sync { callback } => {
-                // Answered at once: requests are done in order.
+                // Answered at once: requests are done in order. What follows from
+                // those before comes first, as clients wait for a size this way.
+                if w.moved || w.relayout { w.settle() }
                 scoot.wl_callback.send_done(mut w.clients[c].out, scoot.wire.To { id: callback, version: 1 }, 0)
                 w.claim(c, callback, .WlCallback, 1, NONE)
                 w.retire(c, callback)
