@@ -13,6 +13,8 @@ pub struct Lens {
     /// made first; 0 when there is none.
     pub id: u32 = 0
     pub own: u32 = 0
+    /// What it shows, or for the pointer where it has to be.
+    pub output: u64 = 0
     /// Of the pointer's picture alone.
     pub pointer: bool = false
     /// Of the output with the pointer on it.
@@ -48,7 +50,7 @@ pub struct Film {
 /// All that a picture depends on.
 @derive(Copy, Eq)
 pub struct View {
-    /// The painter's count of pictures that differ.
+    /// See `Output.version`.
     version: u64 = 0
     x: i64 = 0
     y: i64 = 0
@@ -72,7 +74,7 @@ fn Lens.stands(l: Lens) -> bool { if l.pointer { l.own != 0 } else { l.id != 0 }
 /// Whether it can still show anything.
 pub fn Lens.live(l: Lens) -> bool { l.stands() && !l.over }
 
-pub fn World.open_lens(mut w: World, c: u32, manager: u32, id: u32, version: u32, pointer: bool, paint: bool) {
+pub fn World.open_lens(mut w: World, c: u32, manager: u32, id: u32, version: u32, output: u64, pointer: bool, paint: bool) {
     let have: u64 = 0
     let i = w.clients[c].lenses.len()
     for k in 0..w.clients[c].lenses.len() {
@@ -81,17 +83,45 @@ pub fn World.open_lens(mut w: World, c: u32, manager: u32, id: u32, version: u32
     // The protocol has no error for this.
     if have >= 2 * MAX_LENSES { w.fail(c, manager, 0, "too many capture sessions"); return }
     w.claim(c, id, if pointer { .ExtImageCopyCaptureCursorSessionV1 } else { .ExtImageCopyCaptureSessionV1 }, version, i.to_u32())
-    let l = Lens { id: if pointer { 0 } else { id }, own: if pointer { id } else { 0 }, pointer, paint }
+    let l = Lens { id: if pointer { 0 } else { id }, own: if pointer { id } else { 0 }, output, pointer, paint }
     if i == w.clients[c].lenses.len() { w.clients[c].lenses.push(l) } else { w.clients[c].lenses[i] = l }
-    if have >= MAX_LENSES { w.clients[c].lenses[i].over = true; w.tell_stopped(c, i.to_u32()); return }
+    let on = w.output_at(output)
+    if have >= MAX_LENSES || on is .None { w.clients[c].lenses[i].over = true; w.tell_stopped(c, i.to_u32()); return }
     w.lenses += 1
     // How large the pointer is the painter knows, and says it in its turn.
-    if !pointer { w.tell_room(c, i.to_u32(), Extent { w: w.width, h: w.height }) }
+    if !pointer && on is .Some(o) { w.tell_room(c, i.to_u32(), Extent { w: w.outputs[o].width, h: w.outputs[o].height }) }
 }
 
-/// How large the pointer's picture is while there is nothing to see.
-fn World.pointer_room(w: World) -> Extent {
-    let n = std.num.clamp(round(w.pixels(w.pointer.to_f64())), 1, 512)
+/// Output `id` is gone, and so is what sessions on it could show.
+fn World.stop_lenses(mut w: World, id: u64) {
+    for c in 0u32..w.clients.len().to_u32() {
+        for i in 0u32..w.clients[c].lenses.len().to_u32() {
+            if w.clients[c].lenses[i].output != id || !w.clients[c].lenses[i].live() { continue }
+            w.lenses -= 1
+            let held = w.clients[c].lenses[i].held
+            if held != NONE { w.fail_film(c, held, STOPPED) }
+            w.place_pointer(c, i, .None)
+            w.clients[c].lenses[i].over = true
+            w.tell_stopped(c, i)
+        }
+    }
+}
+
+/// Output `id` has another size.
+fn World.resize_lenses(mut w: World, id: u64) {
+    let .Some(o) = w.output_at(id) else { return }
+    let size = Extent { w: w.outputs[o].width, h: w.outputs[o].height }
+    for c in 0u32..w.clients.len().to_u32() {
+        for i in 0u32..w.clients[c].lenses.len().to_u32() {
+            if w.clients[c].lenses[i].output == id && w.clients[c].lenses[i].live() && !w.clients[c].lenses[i].pointer { w.tell_room(c, i, size) }
+        }
+    }
+}
+
+/// How large the pointer's picture is on output `o` while there is nothing to
+/// see.
+fn World.pointer_room(w: World, o: u64) -> Extent {
+    let n = std.num.clamp(round(w.pixels(o, w.pointer.to_f64())), 1, 512)
     Extent { w: n, h: n }
 }
 
@@ -200,15 +230,30 @@ fn World.miss_buffer(mut w: World, c: u32, b: u32) {
 
 // The painter's side.
 
-/// The pointer's hotspot in the output's pixels, while it is to be seen.
-fn World.pointer_place(w: World) -> Option<Tip> {
+/// How far a pointer's picture may reach, in pixels.
+const REACH: i64 = 512
+
+/// The pointer's hotspot in the pixels of output `id`, while it is to be seen
+/// there.
+fn World.pointer_on(w: World, id: u64) -> Option<Tip> {
+    let o = w.here()
+    if w.outputs[o].id != id || w.pointer_hidden() { return .None }
+    .Some(Tip { x: round(w.pixels(o, w.seat.x - w.outputs[o].x.to_f64())), y: round(w.pixels(o, w.seat.y - w.outputs[o].y.to_f64())) })
+}
+
+/// The same, also while it is so near that some of its picture may reach over
+/// the edge.
+fn World.pointer_near(w: World, id: u64) -> Option<Tip> {
     if w.pointer_hidden() { return .None }
-    .Some(Tip { x: round(w.pixels(w.seat.x)), y: round(w.pixels(w.seat.y)) })
+    let .Some(o) = w.output_at(id) else { return .None }
+    let at = Tip { x: round(w.pixels(o, w.seat.x - w.outputs[o].x.to_f64())), y: round(w.pixels(o, w.seat.y - w.outputs[o].y.to_f64())) }
+    let near = Rect { x0: -REACH, y0: -REACH, x1: w.outputs[o].width + REACH, y1: w.outputs[o].height + REACH }
+    if near.has(at.x.to_f64(), at.y.to_f64()) { .Some(at) } else { .None }
 }
 
 /// Where the pointer is put to draw all of it, for its picture alone.
-fn World.pointer_home(w: World) -> Tip {
-    if w.seat.cursor is .Surface { x, y, .. } { Tip { x: round(w.pixels(x.to_f64())), y: round(w.pixels(y.to_f64())) } } else { Tip {} }
+fn World.pointer_home(w: World, o: u64) -> Tip {
+    if w.seat.cursor is .Surface { x, y, .. } { Tip { x: round(w.pixels(o, x.to_f64())), y: round(w.pixels(o, y.to_f64())) } } else { Tip {} }
 }
 
 /// When the pointer hides, if a screen shows it or someone else looks.
@@ -231,39 +276,41 @@ fn World.mind_stroke(mut w: World, c: u32, s: u32) {
     w.strokes += 1
 }
 
-fn World.view(w: World, l: Lens, version: u64) -> View {
-    let all = View { cursor: w.seat.cursor, strokes: w.strokes, shown: !w.pointer_hidden(), scale: w.scale }
+fn World.view(w: World, l: Lens) -> View {
+    let o = w.output_at(l.output) ?? 0
+    let all = View { cursor: w.seat.cursor, strokes: w.strokes, shown: !w.pointer_hidden(), scale: w.outputs[o].scale }
     if l.pointer { return all }
+    let version = w.outputs[o].version
     if !l.paint { return View { version } }
-    let at = w.pointer_place() ?? Tip {}
+    let .Some(at) = w.pointer_near(l.output) else { return View { version } }
     View { version, x: at.x, y: at.y, ..all }
 }
 
 /// Whether session `i` is owed a picture, or word of where the pointer is.
-pub fn World.lens_due(w: World, c: u32, i: u32, version: u64) -> bool {
+pub fn World.lens_due(w: World, c: u32, i: u32) -> bool {
     let l: view Lens = w.clients[c].lenses[i]
     if !l.live() || w.clients[c].failed { return false }
-    let fresh = l.held != NONE && l.done != .Some(w.view(l, version))
+    let fresh = l.held != NONE && l.done != .Some(w.view(l))
     if !l.pointer { return fresh }
     if l.id != 0 && l.told is .None { return true }
-    let at = w.pointer_place()
+    let at = w.pointer_on(l.output)
     // Where it is comes with the first picture of it.
     if l.at is .None { return fresh || l.held != NONE && at is .Some(_) }
     fresh || l.at != at
 }
 
-pub fn World.any_due(w: World, version: u64) -> bool {
+pub fn World.any_due(w: World) -> bool {
     if w.lenses == 0 { return false }
-    for c in 0u32..w.clients.len().to_u32() { for i in 0u32..w.clients[c].lenses.len().to_u32() { if w.lens_due(c, i, version) { return true } } }
+    for c in 0u32..w.clients.len().to_u32() { for i in 0u32..w.clients[c].lenses.len().to_u32() { if w.lens_due(c, i) { return true } } }
     false
 }
 
 /// Follows the pointer for a session that has seen it.
 pub fn World.follow(mut w: World, c: u32, i: u32) {
-    let at = w.pointer_place()
+    let at = w.pointer_on(w.clients[c].lenses[i].output)
     let was = w.clients[c].lenses[i].at
     if was is .None || was == at { return }
-    if at is .None { w.place_pointer(c, i, at) } else if w.clients[c].lenses[i].held == NONE || w.clients[c].lenses[i].done == .Some(w.view(w.clients[c].lenses[i], 0)) { w.place_pointer(c, i, at) }
+    if at is .None { w.place_pointer(c, i, at) } else if w.clients[c].lenses[i].held == NONE || w.clients[c].lenses[i].done == .Some(w.view(w.clients[c].lenses[i])) { w.place_pointer(c, i, at) }
 }
 
 fn World.place_pointer(mut w: World, c: u32, i: u32, at: Option<Tip>) {
@@ -290,10 +337,10 @@ pub fn World.place_hotspot(mut w: World, c: u32, i: u32, hot: Tip) {
 }
 
 /// The picture is in the buffer.
-pub fn World.film_ready(mut w: World, c: u32, i: u32, version: u64, size: Extent) {
+pub fn World.film_ready(mut w: World, c: u32, i: u32, size: Extent) {
     let f = w.clients[c].lenses[i].held
-    let view = w.view(w.clients[c].lenses[i], version)
-    if w.clients[c].lenses[i].pointer { w.place_pointer(c, i, w.pointer_place()) }
+    let view = w.view(w.clients[c].lenses[i])
+    if w.clients[c].lenses[i].pointer { w.place_pointer(c, i, w.pointer_on(w.clients[c].lenses[i].output)) }
     w.clients[c].lenses[i].done = .Some(view)
     w.clients[c].lenses[i].held = NONE
     w.clients[c].films[f].over = true

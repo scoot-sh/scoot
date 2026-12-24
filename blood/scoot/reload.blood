@@ -29,7 +29,7 @@ priv fn read_options(path: str) -> scoot.options.Options needs { std.sys.Fs, std
     try { scoot.options.parse(bytes)? } catch { scoot.options.Refused { why } => fail Refused { why } }
 }
 
-priv fn spoken(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
+fn spoken(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
 
 /// The settings to start with. Only a file that was asked for by name and
 /// cannot be read is a reason not to start: this may be somebody's desktop.
@@ -54,21 +54,25 @@ pub fn first_options(given: str) -> scoot.options.Options needs { std.sys.Env, s
 }
 
 /// What a reload came to.
-priv struct Report { applied: Vec<str> = [], refused: Vec<str> = [] }
+struct Report { applied: Vec<str> = [], refused: Vec<str> = [] }
 
-priv fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
+fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
     if changed { r.applied.push(key.clone()) }
     changed
 }
 
 /// Takes the settings the session begins with.
-pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>) needs { Machine, std.Unsafe } {
+pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>, outputs: u64) needs { Machine, std.Unsafe } {
     s.path = path.clone()
     for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
     for l in o.later { if !scoot.options.is_for_start(l.key) { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") } }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
-    let _ = s.take_options(move o)
+    for x in s.take_options(move o).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
+    for n in 2..outputs + 1 { s.plug("headless-${n}") }
+    let middle = s.world.lies(0)
+    s.world.seat.x = (middle.x0 + middle.x1).to_f64() / 2.0
+    s.world.seat.y = (middle.y0 + middle.y1).to_f64() / 2.0
     for a in first { s.perform(a, 0) }
     s.options.autostart = first
 }
@@ -91,7 +95,7 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
     let _ = r.did(o.look.background != was.look.background, "appearance.background_color")
     s.world.set_look(o.look)
     s.take_pointer(was, o, mut r)
-    s.take_outputs(was, o, mut r)
+    s.take_outputs(was, mut o, mut r)
     s.take_autostart(was, mut o, mut r)
     let _ = r.did(o.rules.auto != was.rules.auto, "floating.auto")
     let _ = r.did(o.rules.all != was.rules.all, "window_rule")
@@ -147,36 +151,6 @@ priv fn grab_of(keys: str) -> Option<scoot.shortcut.Grab> needs { scoot.keys.Xkb
 fn Server.config_grab(s: Server, app: str, name: str) -> Option<scoot.shortcut.Grab> needs { scoot.keys.Xkb } {
     for x in s.options.shortcuts { if x.app == app && x.name == name { return grab_of(x.keys) } }
     .None
-}
-
-/// The scale the config gives an output.
-fn scale_in(o: scoot.options.Options, name: str) -> i64 {
-    for x in o.outputs { if x.name == name && x.scale is .Some(k) { return k } }
-    o.scale
-}
-
-priv fn Server.take_outputs(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) {
-    let _ = r.did(o.scale != was.scale, "output.scale")
-    let names: Vec<str> = []
-    for x in was.outputs { names.push(x.name.clone()) }
-    for x in o.outputs { if !names.contains(x.name) { names.push(x.name.clone()) } }
-    names.sort()
-    let blank = scoot.options.Output { name: "" }
-    let listed = false
-    for name in names {
-        let old = was.outputs.find_index({ x => x.name == name })
-        let new = o.outputs.find_index({ x => x.name == name })
-        let a = if old is .Some(i) { was.outputs[i].clone() } else { blank.clone() }
-        let b = if new is .Some(i) { o.outputs[i].clone() } else { blank.clone() }
-        if r.did(a.scale != b.scale, "outputs.${name}.scale") && name == "headless" { listed = true }
-        if a.mode != b.mode { r.refused.push("outputs.${name}.mode (this scoot cannot change an output's size yet)") }
-        if a.position != b.position { r.refused.push("outputs.${name}.position (this scoot has one output so far)") }
-    }
-    // What was asked for over the socket holds until the file is read again.
-    let to = scale_in(o, "headless")
-    if s.asked_scale is .Some(k) && k != to && !listed { r.applied.push("outputs.headless.scale") }
-    s.asked_scale = .None
-    s.world.set_scale(to)
 }
 
 /// Only commands that were not in the file before are run.

@@ -19,6 +19,8 @@ pub struct Cycle {
     /// By id, the last used first; empty while it is closed.
     pub windows: Vec<u64> = []
     pub chosen: u64 = 0
+    /// The output that had the focus when it opened.
+    pub output: u64 = 0
     /// Counts the times it was opened.
     pub turn: u64 = 0
     pub visible: bool = false

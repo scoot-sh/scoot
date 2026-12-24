@@ -8,6 +8,8 @@ pub struct Args {
     pub mode: Option<(u32, u32)> = .None
     pub width: u64 = 1600
     pub height: u64 = 1000
+    /// How many, without a screen.
+    pub outputs: u64 = 1
     pub socket: str = ""
     /// The settings, instead of the usual file.
     pub config: str = ""
@@ -35,7 +37,7 @@ pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
             return .Some(o)
         }
         let needs = match flag {
-            "--width" | "--height" => flag.clone()
+            "--width" | "--height" | "--outputs" => flag.clone()
             "--gpu" | "--socket" | "--config" => "a path after ${flag}"
             "--mode" => "a WxH size after --mode"
             "--renderer" => "cpu, gpu or auto after --renderer"
@@ -46,6 +48,11 @@ pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
         match flag {
             "--width" => { o.width = extent(flag, value)? }
             "--height" => { o.height = extent(flag, value)? }
+            "--outputs" => {
+                let n = std.num.parse_i64(value) ?? fail Wrong { why: "invalid --outputs: `${value}`" }
+                if n < 1 || n > 8 { fail Wrong { why: "invalid --outputs: `${value}` (expected 1-8)" } }
+                o.outputs = n.to_u64()
+            }
             "--gpu" => { o.card = value }
             "--socket" => { o.socket = value }
             "--config" => { o.config = value }

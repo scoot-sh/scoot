@@ -83,10 +83,12 @@ pub struct Surface {
     pub fine: Damage = Damage {}
     pub callbacks: Vec<u32> = []
     pub waiting: bool = false
-    /// Told that it is on the output.
-    pub entered: bool = false
-    /// The stacking it was last seen in; see `World.restack`.
+    /// The output it was told it is on, 0 for none, and the scale it was told.
+    pub entered: u64 = 0
+    pub told: i64 = WHOLE
+    /// The stacking it was last seen in, and where; see `World.restack`.
     pub seen: u64 = 0
+    pub sighted: u64 = 0
     // Objects made for it; 0 when there is none.
     pub viewport: u32 = 0
     pub fraction: u32 = 0
@@ -136,7 +138,8 @@ pub struct Client {
     pub icons: Vec<Option<Icon>> = []
     pub keyboards: Vec<u32> = []
     pub pointers: Vec<u32> = []
-    pub outputs: Vec<u32> = []
+    pub registries: Vec<u32> = []
+    pub outputs: Vec<Sight> = []
     /// xdg-output's objects.
     pub sizes: Vec<u32> = []
     pub sources: Vec<Source> = []
@@ -170,13 +173,17 @@ pub fn Spot.is_some(s: Spot) -> bool { s.client != NONE }
 pub const WHOLE: i64 = 120
 
 pub struct World {
-    /// In physical pixels.
-    pub width: i64
-    pub height: i64
-    pub scale: i64 = WHOLE
+    /// In the order they came; see `World.output_at`.
+    pub outputs: Vec<Output> = []
+    last_output: u64 = 0
+    last_sight: u64 = 0
+    /// Those that went, and the names workspaces from there go by.
+    gone: Vec<Gone> = []
+    origins: Vec<(u64, str)> = []
+    /// Who watches outputs on the control socket is to hear this.
+    pub tidings: Vec<ipc.Response> = []
     pub look: Look = Look {}
     priv rules: scoot.rules.Rules = scoot.rules.Rules {}
-    pub powered: bool = true
     pub clients: Vec<Client> = []
     // Each in the order of its ids.
     pub windows: Vec<Window> = []
@@ -222,6 +229,8 @@ pub struct World {
     pub relayout: bool = true
     /// Some window is owed a configure.
     pub owing: bool = false
+    /// Some surface may be on an output of another scale.
+    pub rescaled: bool = false
     /// Titles, states or workspaces changed.
     pub relisted: bool = false
     /// Counts what may have changed for those who watch the layout.
@@ -248,34 +257,17 @@ pub const MAX_DEPTH: u64 = 32
 /// Of each kind of object that hears of every change.
 pub const MAX_LISTENERS: u64 = 8
 
-/// The one output.
-pub const OUTPUT: scoot_core.OutputId = scoot_core.OutputId { n: 1 }
-
+/// A world with one output of that size.
 pub fn World.new(width: i64, height: i64) -> World {
-    let w = World { width, height, layout: scoot_core.World.new(scoot_core.Config {}), scratch: std.Default.default() }
+    let w = World { layout: scoot_core.World.new(scoot_core.Config {}), scratch: std.Default.default() }
+    let _ = w.add_output("headless", width, height, WHOLE, .None)
     w.seat.x = width.to_f64() / 2.0
     w.seat.y = height.to_f64() / 2.0
-    let _ = w.layout.handle_event(.OutputAdded { id: OUTPUT, area: w.area() })
     w
 }
 
-/// The output in logical pixels.
-pub fn World.logical(w: World) -> Extent { Extent { w: to_logical(w.width, w.scale), h: to_logical(w.height, w.scale) } }
-
-/// Rounded up: windows reach the last pixel.
-priv fn to_logical(n: i64, scale: i64) -> i64 { std.f64.to_i64(std.f64.ceil(n.to_f64() / (scale.to_f64() / 120.0))) }
-
-/// The same, rounded to the nearest. Clients and layer surfaces are told
-/// this size, as the Rust compositor's are, though windows get the other.
-pub fn World.rounded(w: World) -> Extent { Extent { w: round(w.width.to_f64() / (w.scale.to_f64() / 120.0)), h: round(w.height.to_f64() / (w.scale.to_f64() / 120.0)) } }
-
 /// Halves away from zero, as Rust rounds.
 pub fn round(x: f64) -> i64 { std.f64.to_i64(std.f64.round(x)) }
-
-pub fn World.area(w: World) -> scoot_core.Rect {
-    let l = w.logical()
-    scoot_core.Rect { w: l.w.to_i32(), h: l.h.to_i32() }
-}
 
 pub fn World.next_serial(mut w: World) -> u32 {
     w.serial = w.serial.wrapping_add(1)

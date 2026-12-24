@@ -5,11 +5,11 @@ namespace scoot.paint
 fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, x: i64, y: i64) needs { scoot.sys.Sys, std.sys.Fs } {
     if w.pointer_hidden() { return }
     if w.seat.cursor is .Shape(n) {
-        let size = shape_size(w)
+        let size = p.shape_size(w)
         p.draw_shape(shapes.get(n, size), size, x, y)
         return
     }
-    let _ = w.cursor_scene(mut p.marks, x, y)
+    let _ = w.cursor_scene(p.at(w), mut p.marks, x, y)
     for i in 0..p.marks.len() {
         let piece = p.marks[i]
         let part = piece.seen.both(scoot.world.Rect.sized(0, 0, p.width, p.height))
@@ -18,8 +18,11 @@ fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: sco
     }
 }
 
+/// The place of its output.
+fn Painter.at(p: Painter, w: scoot.world.World) -> u64 { w.output_at(p.output) ?? 0 }
+
 /// In the output's pixels.
-fn shape_size(w: scoot.world.World) -> i64 { std.num.clamp(scoot.world.round(w.pointer.to_f64() * (w.scale.to_f64() / 120.0)), 1, scootcursor.LARGEST) }
+fn Painter.shape_size(p: Painter, w: scoot.world.World) -> i64 { std.num.clamp(scoot.world.round(w.pixels(p.at(w), w.pointer.to_f64())), 1, scootcursor.LARGEST) }
 
 /// Where `q` goes when its tip is at `x`, `y`, as large as a pointer of
 /// `size` pixels is: a theme may not have that size.

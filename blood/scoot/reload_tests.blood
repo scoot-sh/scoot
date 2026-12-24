@@ -36,12 +36,12 @@ test "a scale from the socket lasts until the file is read again" {
         let r = room("[output]\nscale = 1.5\n")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         r.config("[output]\nscale = 1.5\n")?
-        assert r.house.server.world.scale == 180
+        assert r.house.server.world.outputs[0].scale == 180
         r.house.server.rescale(.Id(1), .Some(2.0))?
-        assert r.house.server.world.scale == 240 && r.reload() == "outputs.headless.scale|" && r.house.server.world.scale == 180
+        assert r.house.server.world.outputs[0].scale == 240 && r.reload() == "outputs.headless.scale|" && r.house.server.world.outputs[0].scale == 180
         r.house.server.rescale(.Id(1), .Some(3.0))?
         r.house.server.rescale(.Id(1), .None)?
-        assert r.house.server.world.scale == 180 && r.reload() == "|"
+        assert r.house.server.world.outputs[0].scale == 180 && r.reload() == "|"
         r.close()
     } }
 }

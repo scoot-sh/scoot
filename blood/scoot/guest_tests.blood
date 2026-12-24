@@ -36,15 +36,27 @@ pub struct Guest {
     /// Input methods that are on, and the keys down under a grab.
     typing: Vec<u32> = []
     held: Vec<u32> = []
+    /// The outputs there are, by the registry, and what it knows of those it
+    /// bound.
+    plugged: Vec<(u32, u32)> = []
+    screens: Vec<Screen> = []
+    groups: Vec<Cluster> = []
     /// Descriptors it was asked to write to.
     asked: Vec<i32> = []
 }
 
 @derive(Eq)
+struct Screen { id: u32, x: i64 = 0, y: i64 = 0, w: i64 = 0, h: i64 = 0, scale: i64 = 1 }
+
+/// A group of workspaces: its outputs and what is in it.
+@derive(Eq)
+struct Cluster { id: u32, on: Vec<u32> = [], spaces: Vec<u32> = [] }
+
+@derive(Eq)
 struct Space { id: u32, name: Vec<u8> = [], active: bool = false }
 
 @derive(Eq)
-struct Top { id: u32, plain: bool, title: Vec<u8> = [], app: Vec<u8> = [], state: u32 = 0, closed: bool = false }
+struct Top { id: u32, plain: bool, title: Vec<u8> = [], app: Vec<u8> = [], state: u32 = 0, on: Vec<u32> = [], closed: bool = false }
 
 pub fn Guest.kind(g: Guest, id: u32) -> scoot.wire.Kind { g.object(id).kind }
 
@@ -52,6 +64,9 @@ fn Guest.object(g: Guest, id: u32) -> scoot.wire.Object {
     if id >= scoot.wire.SERVER { let at = (id - scoot.wire.SERVER).to_u64(); return if at < g.made.len() { g.made[at] } else { scoot.wire.Object {} } }
     if id.to_u64() < g.own.len() { g.own[id] } else { scoot.wire.Object {} }
 }
+
+/// Whether the client destroyed it, which this may have been sent before.
+fn Guest.is_spent(g: Guest, id: u32) -> bool { id.to_u64() < g.spent.len() && g.spent[id] }
 
 /// The lowest id that is free.
 pub fn Guest.fresh(g: Guest) -> u32 {
@@ -83,13 +98,15 @@ fn Guest.make(mut g: Guest, id: u32, kind: scoot.wire.Kind, version: u32) {
 }
 
 /// Notes what a request of the client's own makes and destroys.
-fn Guest.note(mut g: Guest, object: u32, opcode: u32, body: [u8]) {
+fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
     let of = g.object(object)
     let .Some(shape) = scoot.ask.shape(of.kind, opcode) else { return }
     if of.kind is .WlRegistry {
         let name = word(body, 0)
-        if name == 0 || name > GLOBALS { return }
-        let (_, _, kind) = global(name)
+        // Who has not heard yet may ask for what has just gone.
+        if name == 0 || w.output_called(name) == 0 && name > GLOBALS { return }
+        let (_, _, kind) = global(if name > GLOBALS { FIRST_OUTPUT } else { name })
+        if kind is .WlOutput { g.screens.push(Screen { id: word(body, body.len() - 4) }) }
         g.make(word(body, body.len() - 4), kind, word(body, body.len() - 8))
         return
     }
@@ -101,6 +118,15 @@ fn Guest.note(mut g: Guest, object: u32, opcode: u32, body: [u8]) {
         at += if letter == 's' || letter == 'a' { 4 + (word(body, at).to_u64() + 3) / 4 * 4 } else { 4 }
     }
     if shape.destroys { g.drop(object) }
+}
+
+priv fn without(mut all: Vec<u32>, id: u32) { all.retain { x => x != id } }
+
+/// Adds `id`, or takes it away; false when it was so already.
+priv fn put(mut all: Vec<u32>, id: u32, on: bool) -> bool {
+    if all.contains(id) == on { return false }
+    if on { all.push(id) } else { without(mut all, id) }
+    true
 }
 
 fn Guest.drop(mut g: Guest, id: u32) {
@@ -120,6 +146,10 @@ fn Guest.drop(mut g: Guest, id: u32) {
     if g.kind(id) is .ZwpInputMethodKeyboardGrabV2 | .ZwpInputMethodV2 { g.held.clear() }
     g.shots.retain { x => x != id }
     g.near.retain { x => x != id }
+    g.screens.retain { x => x.id != id }
+    g.groups.retain { x => x.id != id }
+    for i in 0..g.groups.len() { without(mut g.groups[i].on, id); without(mut g.groups[i].spaces, id) }
+    for i in 0..g.tops.len() { without(mut g.tops[i].on, id) }
     if id >= scoot.wire.SERVER { g.made[id - scoot.wire.SERVER] = scoot.wire.Object {} } else if id.to_u64() < g.spent.len() { g.spent[id] = true }
 }
 
@@ -132,7 +162,7 @@ pub fn Guest.send(mut g: Guest, mut w: World, mut fds: Vec<i32>) {
         let head = word(all.bytes, at + 4)
         let size = (head >> 16).to_u64()
         let body = all.bytes.view_range(at + 8, at + size)
-        g.note(word(all.bytes, at), head & 0xffff, body)
+        g.note(w, word(all.bytes, at), head & 0xffff, body)
         w.request(g.c, word(all.bytes, at), head & 0xffff, body, mut fds)
         at += size
     }
@@ -231,13 +261,40 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             g.spent[x[0]] = false
         }
         (.WlBuffer, 0) => g.released.push(object)
+        (.WlRegistry, 0) => if x[0] == FIRST_OUTPUT || x[0] > GLOBALS {
+            if g.plugged.contains((object, x[0])) { return "an output plugged in twice" }
+            g.plugged.push((object, x[0]))
+        }
+        (.WlRegistry, 1) => {
+            if !g.plugged.contains((object, x[0])) { return "an output gone that was not there" }
+            g.plugged.retain { k => k != (object, x[0]) }
+        }
+        (.WlOutput, _) => {
+            let .Some(i) = g.screens.find_index({ k => k.id == object }) else { return "an output it does not know" }
+            if opcode == 0 { g.screens[i].x = x[0].to_i32().to_i64(); g.screens[i].y = x[1].to_i32().to_i64() }
+            if opcode == 1 { g.screens[i].w = x[1].to_i64(); g.screens[i].h = x[2].to_i64() }
+            if opcode == 3 { g.screens[i].scale = x[0].to_i64() }
+        }
+        (.ExtWorkspaceManagerV1, 0) => g.groups.push(Cluster { id: x[0] })
+        (.ExtWorkspaceGroupHandleV1, _) => {
+            let .Some(i) = g.groups.find_index({ k => k.id == object }) else { return "a group that was removed" }
+            if opcode == 1 && !put(mut g.groups[i].on, x[0], true) { return "a group on an output twice" }
+            if opcode == 2 && !put(mut g.groups[i].on, x[0], false) { return "a group off an output it was not on" }
+            if opcode == 3 && !put(mut g.groups[i].spaces, x[0], true) { return "a workspace in a group twice" }
+            if opcode == 4 && !put(mut g.groups[i].spaces, x[0], false) { return "a workspace out of a group it was not in" }
+            if opcode == 5 {
+                if !g.groups[i].spaces.is_empty() { return "a group removed with workspaces in it" }
+                let _ = g.groups.try_remove(i)
+            }
+        }
         (.WlKeyboard, 1) | (.WlPointer, 0) | (.ZwpTextInputV3, 0) => {
             let surface = if kind is .ZwpTextInputV3 { x[0] } else { x[1] }
+            if g.is_spent(surface) { return "" }
             if g.inside.any({ k => k.0 == object }) { return "in two surfaces" }
             g.inside.push((object, surface))
         }
         (.WlKeyboard, 2) | (.WlPointer, 1) | (.ZwpTextInputV3, 1) => {
-            if !g.inside.contains((object, if kind is .ZwpTextInputV3 { x[0] } else { x[1] })) { return "out of where it was not" }
+            if !g.inside.contains((object, if kind is .ZwpTextInputV3 { x[0] } else { x[1] })) { if g.is_spent(if kind is .ZwpTextInputV3 { x[0] } else { x[1] }) { return "" }; return "out of where it was not" }
             g.inside.retain { k => k.0 != object }
         }
         (.ZwpInputMethodV2, 0) => {
@@ -328,6 +385,8 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             if g.tops[i].closed { return "news of a closed window" }
             if opcode == 0 { g.tops[i].title = copied(text) }
             if opcode == 1 { g.tops[i].app = copied(text) }
+            if opcode == 2 && !put(mut g.tops[i].on, x[0], true) { return "a window on an output twice" }
+            if opcode == 3 && !put(mut g.tops[i].on, x[0], false) { return "a window off an output it was not on" }
             if opcode == 4 { g.tops[i].state = 0; for k in 0..text.len() / 4 { g.tops[i].state = g.tops[i].state | 1 << word(text, k * 4) } }
             if opcode == 6 { g.tops[i].closed = true }
         }

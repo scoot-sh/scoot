@@ -300,9 +300,9 @@ fn World.stack_composer(mut w: World) {
     let .Some(i) = w.stack.find_index({ r => r.spot == w.seat.keyboard }) else { return }
     let over = w.stack[i]
     let caret = w.ime.caret.moved(over.x + over.dx, over.y + over.dy)
-    let (all, e) = (w.logical(), w.size(p.client, p.surface))
-    let x = std.num.max(std.num.min(caret.x0, all.w - e.w), 0)
-    let y = if caret.y1 + e.h > all.h && caret.y0 - e.h >= 0 { caret.y0 - e.h } else { caret.y1 }
+    let (all, e) = (w.lies(w.output_at(over.output) ?? 0), w.size(p.client, p.surface))
+    let x = std.num.max(std.num.min(caret.x0, all.x1 - e.w), all.x0)
+    let y = if caret.y1 + e.h > all.y1 && caret.y0 - e.h >= all.y0 { caret.y0 - e.h } else { caret.y1 }
     w.stack.push(Root { spot: p, kind: .Popup, dx: x - over.x, dy: y - over.y, ..over })
     let near = caret.moved(0 - x, 0 - y)
     if near == w.ime.near { return }

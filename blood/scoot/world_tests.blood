@@ -730,15 +730,15 @@ test "a fractional scale is told in 120ths, and rounded up for the rest" {
     scoot.ask.zxdg_output_manager_v1_get_xdg_output(mut e.g.out, SIZES, z, SCREEN)
     assert e.go() == "" && e.g.heard.contains((f, 0, 120))
     e.w.point(1, 300.0, 150.0)
-    e.w.set_scale(180)
+    e.w.set_scale(1, 180)
     assert e.go() == "" && e.g.heard.contains((f, 0, 180)) && e.g.heard.contains((SCREEN, 3, 2)) && e.g.heard.contains((e.s, 2, 2))
     // 400 / 1.5 is 266.7: windows get 267 and so do clients; 300 / 1.5 is 200.
-    assert e.w.logical() == (Extent { w: 267, h: 200 }) && e.g.heard.contains((z, 1, 267))
+    assert e.w.logical(0) == (Extent { w: 267, h: 200 }) && e.g.heard.contains((z, 1, 267))
     // The pointer stays on the same pixel.
     assert e.w.seat.x == 200.0 && e.w.seat.y == 100.0
     // 400 / 1.25 is 320, 300 / 1.75 is 171.4: up for windows, down for clients.
-    e.w.set_scale(210)
-    assert e.w.logical().h == 172 && e.w.rounded().h == 171
+    e.w.set_scale(1, 210)
+    assert e.w.logical(0).h == 172 && e.w.rounded(0).h == 171
 }
 
 test "a dialog cannot be its own grandparent" {
@@ -843,7 +843,7 @@ test "a window that draws its own frame has the ring's color in its corners, oth
         if asks { scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut g.out, DECORATIONS, g.fresh(), top) }
         g.show(mut w, s, x, BIG)
         let pieces: Vec<Piece> = []
-        w.scene(mut pieces)
+        w.scene(0, mut pieces)
         let corners: u64 = 0
         for p in pieces { if p.color == w.look.active && p.whole.width() == 24 && p.whole.height() == 24 { corners += 1 } }
         assert corners == if asks { 0 } else { 4 }
@@ -857,12 +857,12 @@ test "a surface hears the scale when it is made and when the whole number change
     let (s, _, _) = g.open(mut w)
     assert g.times(s, 2) == 0
     for step in [(150i64, 1u64), (180, 0), (300, 1), (120, 1)] {
-        w.set_scale(step.0)
+        w.set_scale(1, step.0)
         w.settle()
         assert g.hear(mut w) == ""
         assert g.times(s, 2) == step.1
     }
-    w.set_scale(240)
+    w.set_scale(1, 240)
     let (late, _, _) = g.open(mut w)
     assert g.hear(mut w) == "" && g.times(late, 2) == 1
 }
@@ -957,7 +957,7 @@ test "a crop inside a pixel takes all of that pixel" {
     scoot.ask.wl_surface_commit(mut e.g.out, e.s)
     assert e.go() == ""
     let pieces: Vec<Piece> = []
-    e.w.scene(mut pieces)
+    e.w.scene(0, mut pieces)
     let from = Rect {}
     for p in pieces { if p.spot.is_some() { from = p.from } }
     assert from == (Rect { x0: 1, y0: 1, x1: 5, y1: 5 })

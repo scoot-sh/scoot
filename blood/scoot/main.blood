@@ -13,6 +13,7 @@ const USAGE: str = """
 
       --width N     1 to 65535 pixels (default 1600)
       --height N    1 to 65535 pixels (default 1000)
+      --outputs N   1 to 8 of them, from left to right, with --headless
       --gpu PATH    the card to drive, such as /dev/dri/card1
       --mode WxH    the screen's size, if it has that (default its own choice)
       --config PATH the settings, instead of $$XDG_CONFIG_HOME/scoot/config.toml
@@ -123,6 +124,8 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
         if !o.card.is_empty() { std.sys.Stdio.eprintln("scoot: --gpu is only for --tty; ignored") }
         if o.mode is .Some(_) { std.sys.Stdio.eprintln("scoot: --mode is only for --tty; ignored") }
     }
+    if o.what != .Headless && o.outputs != 1 { std.sys.Stdio.eprintln("scoot: --outputs is only for --headless; ignored") }
+    let tap = if o.what == .Headless { server.open_plug()? } else { -1 }
     let gpu = gpu(o, settings, width, height)?
     let host: Option<nested.Nested> = if o.what == .Nested { .Some(window(o, dir)?) } else { .None }
     let stop = sys.stop_signals()?
@@ -134,12 +137,15 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
         }
     }
     let told: Vec<str> = ["WAYLAND_DISPLAY=${front.name}", "SCOOT_SOCKET=${socket}"]
+    if tap >= 0 { told.push("${server.PLUG}=") }
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
     s.gpu = gpu
+    s.tap = tap
+    if screen is .Some(t) { s.world.outputs[0].name = t.name() }
     s.nested = move host
     s.tty = move screen
     std.sys.Stdio.eprintln("scoot: WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
-    s.begin(move settings, if o.config.is_empty() { server.config_path() } else { .Some(o.config.clone()) })
+    s.begin(move settings, if o.config.is_empty() { server.config_path() } else { .Some(o.config.clone()) }, if o.what == .Headless { o.outputs } else { 1 })
     if o.command.len() > 0 {
         let why = s.start(o.command)
         if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}") }

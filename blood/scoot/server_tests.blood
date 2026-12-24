@@ -4,7 +4,7 @@ namespace scoot.server
 struct House { server: Server, turn: scootkit.turn.Turn<Source>, ready: i32, dir: str }
 
 /// A server without a listener: clients are handed to it.
-priv fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("scoot-server")?)
     let desk = scoot.desk.Desk.open("${dir}/ipc")?
     let server = Server.open(-1, move desk, [], 200, 100)?
@@ -26,7 +26,7 @@ fn House.close(move h: House) needs { Machine, std.Unsafe } {
 }
 
 /// How many descriptors this process has.
-priv fn open_files() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/proc/self/fd")?.len() } catch { std.sys.IoError { .. } => 0 } }
+fn open_files() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/proc/self/fd")?.len() } catch { std.sys.IoError { .. } => 0 } }
 
 /// The client's end of a socket whose other end the server has.
 fn House.call(mut h: House) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
@@ -74,7 +74,7 @@ priv fn pool(color: u32) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std
 }
 
 /// A window that is up: the client's socket and its pool.
-priv fn House.guest(mut h: House, color: u32) -> (i32, i32) needs { Machine, std.Unsafe } fails { std.os.Errno } {
+fn House.guest(mut h: House, color: u32) -> (i32, i32) needs { Machine, std.Unsafe } fails { std.os.Errno } {
     let fd = h.call()?
     let file = pool(color)?
     let s = script()
@@ -116,7 +116,7 @@ priv fn heard(fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {
 }
 
 /// Nothing of anyone is left, and the next client is served as ever.
-priv fn House.is_clean(mut h: House, before: u64) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
+fn House.is_clean(mut h: House, before: u64) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
     h.run()
     let why = scoot.world.fault(h.server.world)
     if !why.is_empty() { return why }
@@ -345,7 +345,7 @@ test "a client that wants every pool there is leaves some for others" {
 }
 
 /// One line to the control socket, and the answer.
-priv fn House.asks(mut h: House, line: str) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
+fn House.asks(mut h: House, line: str) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
     let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)
     let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
     let m = scoot.sys.Message.new()
@@ -388,7 +388,7 @@ test "the control socket answers, and refuses in words" {
         assert h.asks("{\"type\":\"action\",\"action\":\"focus_workspace\",\"direction\":\"down\"}")? == "{\"type\":\"ok\",\"locked\":false}\n"
         assert h.pixel(12, 12) == 0x141419
         assert h.asks("{\"type\":\"screenshot\"}")?.starts_with("{\"type\":\"screenshot\",\"width\":200,\"height\":100,\"png\":\"iVBOR")
-        assert h.asks("{\"type\":\"output_scale\",\"output\":1,\"scale\":2}")?.starts_with("{\"type\":\"ok\"") && h.server.world.scale == 240
+        assert h.asks("{\"type\":\"output_scale\",\"output\":1,\"scale\":2}")?.starts_with("{\"type\":\"ok\"") && h.server.world.outputs[0].scale == 240
         assert h.asks("{\"type\":\"wait_idle\",\"quiet_ms\":0,\"timeout_ms\":100}")?.starts_with("{\"type\":\"idle\"")
         assert h.asks("{\"type\":\"action\",\"action\":\"spawn\",\"command\":[]}")? == "{\"type\":\"ok\",\"locked\":false}\n"
         assert h.asks("{\"type\":\"subscribe\",\"events\":[\"toast\"]}\n{\"type\":\"version\"}")?.contains("subscribed to events and serves no requests")
@@ -442,7 +442,7 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
             settle_both(mut h, mut g)
             // The host's one column, less what surrounds it.
             assert h.server.world.windows.len() == 1
-            let (w, height) = (g.server.world.width, g.server.world.height)
+            let (w, height) = (g.server.world.outputs[0].width, g.server.world.outputs[0].height)
             assert (w, height) == (82, 76)
             assert h.pixel(12 + 30, 12 + 5) == 0x141419
             h.server.painter.close()

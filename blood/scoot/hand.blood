@@ -15,7 +15,7 @@ pub struct Hand {
 pub fn Hand.new() -> Hand { Hand {} }
 
 priv fn Painter.track(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> Track needs { std.sys.Fs } {
-    let .Some(tip) = w.pointer_place() else { return Track {} }
+    let .Some(tip) = w.pointer_near(p.output) else { return Track {} }
     let t = Track { at: p.pointer_box(w, mut shapes, tip.x, tip.y).both(scoot.world.Rect.sized(0, 0, p.width, p.height)) }
     if t.at.is_empty() { return Track {} }
     // Shapes are few; a surface's pieces have keys far above them.

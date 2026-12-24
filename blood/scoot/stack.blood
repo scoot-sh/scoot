@@ -1,13 +1,15 @@
-/// What is on the output and in which order, and what lies under a point.
+/// What is on the outputs and in which order, and what lies under a point.
 namespace scoot.world
 
-/// One surface tree on the output, or the ring around a window.
+/// One surface tree on an output, or the ring around a window.
 @derive(Copy, Eq)
 pub struct Root {
     pub spot: Spot
     /// The window's or layer surface's, also for a popup.
     pub shell: u64
     pub on_layer: bool = false
+    /// It shows on this one alone, cut off at its edges.
+    pub output: u64
     pub kind: RootKind
     /// Where the surface of the window or layer surface begins.
     pub x: i64
@@ -67,10 +69,9 @@ priv fn measure(mut w: World) {
     }
 }
 
-/// Puts down what is on the output, bottom to top.
+/// Puts down what is on the outputs, bottom to top.
 priv fn restack(mut w: World) {
     w.stack.clear()
-    let covered = w.layout.fullscreen_on(OUTPUT) is .Some(_)
     for level in 0u32..2 { stack_layers(mut w, level) }
     // Rings lie under all tiled windows, each floating one's just under it.
     for p in 0..w.arrangement.placements.len() { if !w.arrangement.placements[p].floating { stack_ring(mut w, p) } }
@@ -79,11 +80,11 @@ priv fn restack(mut w: World) {
         let .Some(i) = w.window_at(w.arrangement.placements[p].id.n) else { continue }
         if !w.windows[i].visible || !(w.windows[i].phase is .Shown) { continue }
         let x: view Window = w.windows[i]
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, kind: .Window, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
         w.stack.push(root)
         stack_popups(mut w, root, x.geometry.x0, x.geometry.y0, 0)
     }
-    if !covered { stack_layers(mut w, 2) }
+    stack_layers(mut w, 2)
     stack_layers(mut w, 3)
     w.stack_composer()
     tell_entered(mut w)
@@ -95,14 +96,16 @@ priv fn stack_ring(mut w: World, p: u64) {
     if !x.visible || !(x.phase is .Shown) || x.fullscreen { return }
     let around = Rect.sized(x.slot.x0, x.slot.y0, std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height()))
     let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: x.id })
-    w.stack.push(Root { spot: Spot {}, shell: x.id, kind: if active { .ActiveRing } else { .Ring }, x: 0, y: 0, around, frames_itself: x.decoration == 0 })
+    w.stack.push(Root { spot: Spot {}, shell: x.id, output: x.output, kind: if active { .ActiveRing } else { .Ring }, x: 0, y: 0, around, frames_itself: x.decoration == 0 })
 }
 
 priv fn stack_layers(mut w: World, level: u32) {
     for i in 0..w.layers.len() {
         if !(w.layers[i].phase is .Shown) || w.layers[i].now.level != level { continue }
+        // A window that covers the output hides its bars.
+        if level == 2 && w.is_covered(w.layers[i].output) { continue }
         let l: view Layer = w.layers[i]
-        let root = Root { spot: Spot { client: l.client, surface: l.surface }, shell: l.id, on_layer: true, kind: .Layer, x: l.place.x0, y: l.place.y0 }
+        let root = Root { spot: Spot { client: l.client, surface: l.surface }, shell: l.id, on_layer: true, output: l.output, kind: .Layer, x: l.place.x0, y: l.place.y0 }
         w.stack.push(root)
         stack_popups(mut w, root, 0, 0, 0)
     }
@@ -120,30 +123,34 @@ priv fn stack_popups(mut w: World, over: Root, gx: i64, gy: i64, depth: u64) {
     }
 }
 
-/// Tells surfaces that came onto the output or left it.
+/// Tells surfaces that came onto an output or left it.
 priv fn tell_entered(mut w: World) {
     w.stackings += 1
-    for i in 0..w.stack.len() { if w.stack[i].spot.is_some() { mark(mut w, w.stack[i].spot.client, w.stack[i].spot.surface) } }
+    for i in 0..w.stack.len() { if w.stack[i].spot.is_some() { mark(mut w, w.stack[i].spot.client, w.stack[i].spot.surface, w.stack[i].output) } }
     for c in 0..w.clients.len() {
         for s in 0..w.clients[c].surfaces.len() {
-            let on = w.clients[c].surfaces[s].seen == w.stackings
-            if on == w.clients[c].surfaces[s].entered { continue }
+            let on = if w.clients[c].surfaces[s].seen == w.stackings { w.clients[c].surfaces[s].sighted } else { 0 }
+            let was = w.clients[c].surfaces[s].entered
+            if on == was { continue }
             w.clients[c].surfaces[s].entered = on
+            if on != 0 && w.output_at(on) is .Some(o) { w.tell_scale(c.to_u32(), s.to_u32(), w.outputs[o].scale) }
             // It may have waited, unseen, for a frame.
-            if on && w.clients[c].surfaces[s].waiting { w.ticking = true }
+            if on != 0 && w.clients[c].surfaces[s].waiting { w.ticking = true }
             let to = w.to(c.to_u32(), w.clients[c].surfaces[s].id)
             for k in 0..w.clients[c].outputs.len() {
-                let output = w.clients[c].outputs[k]
-                if on { scoot.wl_surface.send_enter(mut w.clients[c].out, to, output) } else { scoot.wl_surface.send_leave(mut w.clients[c].out, to, output) }
+                let (x, output) = (w.clients[c].outputs[k].id, w.clients[c].outputs[k].output)
+                if output == was { scoot.wl_surface.send_leave(mut w.clients[c].out, to, x) }
+                if output == on { scoot.wl_surface.send_enter(mut w.clients[c].out, to, x) }
             }
         }
     }
 }
 
-priv fn mark(mut w: World, c: u32, s: u32) {
+priv fn mark(mut w: World, c: u32, s: u32, output: u64) {
     if w.clients[c].surfaces[s].buffer == NONE { return }
     w.clients[c].surfaces[s].seen = w.stackings
-    for i in 0..w.clients[c].surfaces[s].children.len() { mark(mut w, c, w.clients[c].surfaces[s].children[i]) }
+    w.clients[c].surfaces[s].sighted = output
+    for i in 0..w.clients[c].surfaces[s].children.len() { mark(mut w, c, w.clients[c].surfaces[s].children[i], output) }
 }
 
 /// What a point lies on.
@@ -153,13 +160,15 @@ pub struct Hit { pub spot: Spot, pub x: i64, pub y: i64, pub shell: u64, pub on_
 @derive(Copy, Eq)
 pub enum Among { All, Windows }
 
-/// The topmost surface that takes the pointer at a place on the output.
+/// The topmost surface that takes the pointer at a place.
 pub fn World.under(w: World, x: f64, y: f64, among: Among) -> Option<Hit> {
+    let .Some(o) = w.output_under(x, y) else { return .None }
+    let id = w.outputs[o].id
     let i = w.stack.len()
     while i > 0 {
         i -= 1
         let r = w.stack[i]
-        if !r.spot.is_some() || among is .Windows && !(r.kind is .Window) { continue }
+        if r.output != id || !r.spot.is_some() || among is .Windows && !(r.kind is .Window) { continue }
         if surface_under(w, r.spot.client, r.spot.surface, r.x + r.dx, r.y + r.dy, x, y) is .Some(h) { return .Some(Hit { shell: r.shell, on_layer: r.on_layer, popup: r.kind is .Popup, ..h }) }
     }
     .None
@@ -196,6 +205,10 @@ priv fn place_windows(mut w: World) {
         let .Some(i) = w.window_at(p.id.n) else { continue }
         w.windows[i].slot = Rect.sized(p.rect.x.to_i64(), p.rect.y.to_i64(), p.rect.w.to_i64(), p.rect.h.to_i64())
         w.windows[i].visible = p.visible
+        if w.windows[i].output != p.output.n {
+            w.windows[i].output = p.output.n
+            if w.outputs.len() > 1 { w.rescaled = true }
+        }
         w.windows[i].fullscreen = p.fullscreen
         w.windows[i].maximized = p.maximized
         w.windows[i].floating = p.floating
@@ -223,6 +236,8 @@ pub fn World.settle(mut w: World) {
     }
     w.moved = false
     w.relayout = false
+    if w.rescaled { w.mind_scales() }
+    w.rescaled = false
     if w.owing { configure_windows(mut w) }
     if moved {
         restack(mut w)
@@ -239,14 +254,14 @@ pub fn World.settle(mut w: World) {
     w.relisted = false
 }
 
-/// A frame is out: everyone on the output who asked may draw the next.
+/// A frame is out: everyone who asked and can be seen may draw the next.
 pub fn World.presented(mut w: World, time: u32) {
     if !w.ticking { return }
     w.ticking = false
     let kept: u64 = 0
     for i in 0..w.waiting.len() {
         let spot = w.waiting[i]
-        let on = w.clients[spot.client].surfaces[spot.surface].entered || w.seat.cursor is .Surface { spot: own, .. } && own == spot
+        let on = w.is_lit(w.clients[spot.client].surfaces[spot.surface].entered) || w.seat.cursor is .Surface { spot: own, .. } && own == spot
         if !on {
             w.waiting[kept] = spot
             kept += 1
@@ -265,32 +280,5 @@ pub fn World.presented(mut w: World, time: u32) {
     w.waiting.truncate(kept)
 }
 
-/// Changes the output's scale, in 120ths.
-pub fn World.set_scale(mut w: World, scale: i64) {
-    if scale == w.scale { return }
-    let (fx, fy) = (w.seat.x * w.scale.to_f64() / scale.to_f64(), w.seat.y * w.scale.to_f64() / scale.to_f64())
-    let whole = w.whole_scale()
-    w.scale = scale
-    let _ = w.layout.handle_event(.OutputChanged { id: OUTPUT, area: w.area() })
-    let all = w.logical()
-    w.seat.x = std.num.clamp(fx, 0.0, std.num.max(all.w - 1, 0).to_f64())
-    w.seat.y = std.num.clamp(fy, 0.0, std.num.max(all.h - 1, 0).to_f64())
-    for c in 0..w.clients.len() {
-        for s in 0..w.clients[c].surfaces.len() {
-            let id = w.clients[c].surfaces[s].fraction
-            if id != 0 { scoot.wp_fractional_scale_v1.send_preferred_scale(mut w.clients[c].out, scoot.wire.To { id, version: 1 }, scale.to_u32()) }
-            if w.clients[c].surfaces[s].live && whole != w.whole_scale() { w.tell_scale(c.to_u32(), s.to_u32()) }
-        }
-        for i in 0..w.clients[c].outputs.len() { w.describe_scale(c.to_u32(), w.clients[c].outputs[i]) }
-    }
-    w.moved = true
-    w.relayout = true
-}
-
-/// The whole number a client that knows no fractions should draw at.
-pub fn World.whole_scale(w: World) -> i32 { ((w.scale + WHOLE - 1) / WHOLE).to_i32() }
-
-pub fn World.tell_scale(mut w: World, c: u32, s: u32) {
-    let (to, scale) = (w.to(c, w.clients[c].surfaces[s].id), w.whole_scale())
-    scoot.wl_surface.send_preferred_buffer_scale(mut w.clients[c].out, to, scale)
-}
+/// Whether output `id` is there and on.
+fn World.is_lit(w: World, id: u64) -> bool { if w.output_at(id) is .Some(o) { w.outputs[o].powered } else { false } }

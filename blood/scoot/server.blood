@@ -24,6 +24,8 @@ pub struct Server {
     pub painter: scoot.paint.Painter
     /// Draws in the CPU's place while it is there.
     pub gpu: Option<scoot.glass.Gpu> = .None
+    /// It sat out while there were more outputs than one.
+    priv benched: bool = false
     pub desk: scoot.desk.Desk
     priv keyboard: scoot.keys.Keyboard
     priv lines: Vec<Line> = []
@@ -47,8 +49,13 @@ pub struct Server {
     priv path: Option<str> = .None
     priv binds: scoot.bind.Table = scoot.bind.Table.empty()
     priv skipped: Vec<ipc.SkippedBind> = []
-    /// The scale the socket asked for, until the next reload.
-    priv asked_scale: Option<i64> = .None
+    /// The scales the socket asked for by output, until the next reload.
+    priv asked_scales: Vec<(str, i64)> = []
+    /// How large an output is that the config says nothing of.
+    size: (i64, i64)
+    /// Where tests plug outputs in and out, and how many have come.
+    pub tap: i32 = -1
+    priv plugged: u64 = 0
     priv hands: Hands = Hands.new()
     priv cycle: scoot.switcher.Cycle = scoot.switcher.Cycle.new()
     /// The program that draws the switcher.
@@ -87,7 +94,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.session = (std.perf.now_ns() & 0xffff_ffff).to_u32()
     world.keymap = scoot.sys.sealed(text)?
     world.keymap_size = text.len().to_u32()
-    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
+    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
 }
 
 /// What wakes the compositor.
@@ -105,6 +112,8 @@ pub enum Source {
     Host
     /// The seat, the input devices, the card and what is plugged in.
     Hardware(u64)
+    /// A test plugs an output in or out.
+    Tap
     // Alarms.
     Frame
     /// Someone waited long enough for a still screen.
@@ -130,6 +139,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
+    if s.world.tidings.len() > 0 { for x in std.mem.replace(mut s.world.tidings, []) { s.desk.publish(.Output, x) } }
     s.desk.tell(s.world)
     let now = std.perf.now_ns()
     s.watch(mut turn, stop, now)
@@ -146,6 +156,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Caller(id) => s.desk.hear(id)
             .Host => { hosted = true }
             .Hardware(i) => { ready[i] = true }
+            .Tap => s.hear_plug()
             .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Reap => {}
         }
     }
@@ -175,6 +186,7 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
     for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
     s.desk.watch(mut turn)
+    if s.tap >= 0 { turn.on(s.tap, scootkit.turn.IN, .Tap) }
     if s.nested is .Some(n) { turn.on(n.wire.socket, scootkit.turn.IN, .Host) }
     if s.tty is .Some(t) {
         let all = t.descriptors()
@@ -209,7 +221,7 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
 
 /// Whether a frame has a reason and somewhere to go.
 priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {
-    let news = s.world.changed || s.world.ticking || s.world.any_due(s.painter.plan.version)
+    let news = s.world.changed || s.world.ticking || s.world.any_due()
     if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
     if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready() || s.painter.hand_moved(s.hand, s.world, mut s.shapes)) }
     news
@@ -370,6 +382,7 @@ pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     s.world.closing.clear()
     s.painter.close()
     scoot.sys.close(s.world.keymap)
+    if s.tap >= 0 { scoot.sys.close(s.tap) }
     if s.listener >= 0 { scoot.sys.close(s.listener) }
     s.desk.close()
 }

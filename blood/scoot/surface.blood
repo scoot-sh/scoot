@@ -43,7 +43,7 @@ pub fn World.create_surface(mut w: World, c: u32, id: u32, version: u32) {
     let new = Surface { live: true, id, key: w.last_key }
     if s == w.clients[c].surfaces.len() { w.clients[c].surfaces.push(move new) } else { w.clients[c].surfaces[s] = new }
     // 1 is what every client takes for granted.
-    if w.whole_scale() != 1 { w.tell_scale(c, s.to_u32()) }
+    w.tell_scale(c, s.to_u32(), w.outputs[w.here()].scale)
 }
 
 pub fn World.create_region(mut w: World, c: u32, id: u32, version: u32) {
@@ -331,6 +331,7 @@ pub fn World.get_subsurface(mut w: World, c: u32, factory: u32, id: u32, s: u32,
     w.clients[c].surfaces[s].role = .Subsurface
     w.clients[c].surfaces[s].sub = id
     w.clients[c].surfaces[s].parent = parent
+    w.tell_scale(c, s, w.clients[c].surfaces[parent].told)
     w.clients[c].surfaces[s].sync = true
     w.clients[c].surfaces[s].x = 0
     w.clients[c].surfaces[s].y = 0
@@ -429,6 +430,6 @@ pub fn World.get_fraction(mut w: World, c: u32, factory: u32, id: u32, s: u32) {
     if w.clients[c].surfaces[s].fraction != 0 { w.fail(c, factory, scoot.wp_fractional_scale_manager_v1.ERROR_FRACTIONAL_SCALE_EXISTS, "it is told already"); return }
     w.claim(c, id, .WpFractionalScaleV1, 1, s)
     w.clients[c].surfaces[s].fraction = id
-    let (to, scale) = (w.to(c, id), w.scale.to_u32())
+    let (to, scale) = (w.to(c, id), w.clients[c].surfaces[s].told.to_u32())
     scoot.wp_fractional_scale_v1.send_preferred_scale(mut w.clients[c].out, to, scale)
 }

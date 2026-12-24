@@ -49,11 +49,12 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Locked => { return .Locked { locked: false } }
         .Action(action) => s.act(action, .Socket)?
         .Screenshot { output, cursor } => {
-            if output is .Some(id) && id != 1 { fail no("output ${id} cannot be captured: this session has no such output") }
-            if !s.world.powered { fail no("output 1 cannot be captured: it is powered off (power it on first)") }
+            let id = output ?? s.world.outputs[0].id
+            let .Some(o) = s.world.output_at(id) else { fail no("output ${id} cannot be captured: this session has no such output") }
+            if !s.world.outputs[o].powered { fail no("output ${id} cannot be captured: it is powered off (power it on first)") }
             if s.world.changed { s.paint() }
-            let png = s.painter.png(mut s.world, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT, mut s.shapes)
-            return .Screenshot(ipc.Screenshot { width: s.world.width.to_u32(), height: s.world.height.to_u32(), png })
+            let png = s.painter.png(mut s.world, o, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT, mut s.shapes)
+            return .Screenshot(ipc.Screenshot { width: s.world.outputs[o].width.to_u32(), height: s.world.outputs[o].height.to_u32(), png })
         }
         .PointerMove { x, y } => s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
         .PointerButton { button, pressed } => s.world.button(time, scoot.translate.button(button), pressed)
@@ -70,8 +71,11 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Type(text) => s.typed(text)?
         .OutputScale { output, scale } => s.rescale(output, scale)?
         .OutputPower { output, powered } => {
-            if output is .Some(id) && id != 1 { fail no("no such output: ${id}") }
-            s.world.powered = powered
+            if output is .Some(id) && s.world.output_at(id) is .None { fail no("no such output: ${id}") }
+            for o in 0..s.world.outputs.len() {
+                let id = s.world.outputs[o].id
+                if output is .None || output == .Some(id) { s.world.power_output(id, powered) }
+            }
         }
         .Toast { source, message, value, max, muted } => {
             let toast = try { s.toasts.compose(source, message, value, max, muted)? } catch { scoot.toast.Refused { why } => fail Refused { why } }
@@ -169,14 +173,17 @@ priv fn Server.typed(mut s: Server, text: str) needs { Machine, std.Unsafe } fai
 }
 
 fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) fails { Refused } {
-    let wanted = scale ?? scale_in(s.options, "headless").to_f64() / 120.0
-    if !(wanted >= 0.5 && wanted <= 4.0) { fail no("refused: scale must be a number from 0.5 to 4 (the compositor's own range), not ${scoot.translate.spelled(wanted)}") }
-    match output {
-        .Id(id) => if id != 1 { fail no("no such output: ${id}") }
-        .Name(name) => if name != "headless" { fail no("no such output: ${name}") }
+    if s.nested is .Some(_) { fail no("refused: this session is nested, so the host compositor owns the output scale; change it there instead") }
+    if scale is .Some(x) && !(x >= 0.5 && x <= 4.0) { fail no("refused: scale must be a number from 0.5 to 4 (the compositor's own range), not ${scoot.translate.spelled(x)}") }
+    let (found, wanted) = match output {
+        .Id(id) => (s.world.output_at(id), "${id}")
+        .Name(name) => (s.world.output_named(name), name.clone())
     }
-    s.asked_scale = if scale is .Some(_) { .Some(scoot.world.round(wanted * 120.0)) } else { .None }
-    s.world.set_scale(scoot.world.round(wanted * 120.0))
+    let .Some(o) = found else { fail no("no such output: ${wanted}") }
+    let (id, name) = (s.world.outputs[o].id, s.world.outputs[o].name.clone())
+    s.asked_scales.retain { x => x.0 != name }
+    if scale is .Some(x) { s.asked_scales.push((name.clone(), scoot.world.round(x * 120.0))) }
+    s.world.set_scale(id, s.scale_of(name))
     s.world.settle()
 }
 

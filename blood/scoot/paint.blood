@@ -1,7 +1,13 @@
 /// Client pixels onto the frame, only where something changed.
 namespace scoot.paint
 
+/// One output's frame, while another is drawn.
+priv struct Sheet { output: u64, frame: Vec<u8>, width: i64, height: i64, plan: scoot.plan.Plan }
+
 pub struct Painter {
+    /// Whose frame this is, and those of the others.
+    pub output: u64 = 1
+    priv others: Vec<Sheet> = []
     /// XRGB, `width * 4` bytes a row.
     pub frame: Vec<u8>
     pub width: i64
@@ -35,14 +41,36 @@ pub fn Painter.resize(mut p: Painter, width: i64, height: i64) {
     p.plan.forget()
 }
 
-/// Brings the frame up to date with `w`. A client whose pixels cannot be read
-/// is told so and will be cut off.
+/// Turns to output `o`: `frame` and `plan` are its own from now on.
+pub fn Painter.face(mut p: Painter, w: scoot.world.World, o: u64) {
+    let (id, width, height) = (w.outputs[o].id, w.outputs[o].width, w.outputs[o].height)
+    if p.output != id {
+        let old: Option<Sheet> = if p.others.find_index({ x => x.output == id }) is .Some(i) { p.others.try_remove(i) } else { .None }
+        let new = old ?? Sheet { output: id, frame: [], width: 0, height: 0, plan: scoot.plan.Plan.new() }
+        let was = Sheet { output: p.output, frame: std.mem.replace(mut p.frame, new.frame), width: p.width, height: p.height, plan: std.mem.replace(mut p.plan, new.plan) }
+        p.output = id
+        p.width = new.width
+        p.height = new.height
+        p.deep = p.plan.deep()
+        p.others.push(move was)
+        p.others.retain { x => w.output_at(x.output) is .Some(_) }
+    }
+    if p.width != width || p.height != height { p.resize(width, height) }
+}
+
+/// Brings the frame of every output that is on up to date with `w`. A client
+/// whose pixels cannot be read is told so and will be cut off.
 pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.Sys } {
     let from = std.perf.now_ns()
-    p.plan.next(mut w)
-    p.deep = p.plan.deep()
-    for i in 0..p.plan.damage.n { p.redraw(mut w, p.plan.damage.rects[i]) }
-    p.plan.drawn()
+    w.changed = false
+    for o in 0..w.outputs.len() {
+        if !w.outputs[o].powered { continue }
+        p.face(w, o)
+        p.plan.next(mut w, o)
+        p.deep = p.plan.deep()
+        for i in 0..p.plan.damage.n { p.redraw(mut w, p.plan.damage.rects[i]) }
+        p.plan.drawn()
+    }
     p.frames += 1
     p.spent_ns += std.perf.now_ns() - from
 }
@@ -325,9 +353,10 @@ priv fn saturated(a: u32, b: u32) -> u32 {
     e | o << 8
 }
 
-/// The frame as a PNG file, with the pointer on it when `cursor`.
-pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, cursor: bool, mut shapes: scootcursor.Cursors) -> Vec<u8> needs { scoot.sys.Sys, std.sys.Fs } {
+/// Output `o` as a PNG file, with the pointer on it when `cursor`.
+pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, o: u64, cursor: bool, mut shapes: scootcursor.Cursors) -> Vec<u8> needs { scoot.sys.Sys, std.sys.Fs } {
     if w.changed { p.draw(mut w) }
+    p.face(w, o)
     let under = if cursor { p.stamp(mut w, mut shapes) } else { scoot.world.Rect {} }
     let png = scoot.png.encode(p.frame, p.width.to_u64(), p.height.to_u64(), p.deep)
     p.unstamp(under)

@@ -15,37 +15,43 @@ struct Card {
 
 /// Gives every session that is owed something what it is owed.
 pub fn Painter.shoot(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } {
-    if w.lenses == 0 { return }
-    let carded = false
-    // With the pointer last, so that it is drawn once and taken off again.
-    for paint in [false, true] {
-        let under: scoot.world.Rect = scoot.world.Rect {}
-        let drawn = false
-        for c in 0u32..w.clients.len().to_u32() {
-            for i in 0u32..w.clients[c].lenses.len().to_u32() {
-                let (pointer, wants) = (w.clients[c].lenses[i].pointer, w.clients[c].lenses[i].paint)
-                if wants != paint || !w.lens_due(c, i, p.plan.version) { continue }
-                if pointer {
-                    w.follow(c, i)
-                    if !w.lens_due(c, i, p.plan.version) { continue }
-                    if !carded { carded = true; p.deal(mut w, mut shapes) }
-                    if w.clients[c].lenses[i].told is .None { w.tell_room(c, i, scoot.world.Extent { w: p.card.width, h: p.card.height }) }
-                    if w.clients[c].lenses[i].held == scoot.world.NONE { continue }
-                    p.show_card(mut w, c, i)
-                    continue
-                }
-                let f = w.clients[c].lenses[i].held
-                // What the frame shows is from before the screen went dark.
-                if !w.powered { w.fail_film(c, f, scoot.world.UNKNOWN); continue }
-                if paint && !drawn { drawn = true; under = p.stamp(mut w, mut shapes) }
-                let size = scoot.world.Extent { w: p.width, h: p.height }
-                if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, scoot.world.MISFIT); continue }
-                let b = w.clients[c].buffers[w.clients[c].films[f].buffer]
-                if write_out(p.frame, size, w.clients[c].pools[b.pool].fd, b, !b.alpha || !p.plan.deep(), mut p.row) { w.film_ready(c, i, p.plan.version, size) } else { w.fail_film(c, f, scoot.world.UNKNOWN) }
-            }
-        }
-        if drawn { p.unstamp(under) }
+    if !w.any_due() { return }
+    for o in 0..w.outputs.len() {
+        // With the pointer last, so that it is drawn once and taken off again.
+        p.shoot_some(mut w, mut shapes, o, false)
+        p.shoot_some(mut w, mut shapes, o, true)
     }
+}
+
+/// The sessions of output `o` that are with the pointer, or those without.
+priv fn Painter.shoot_some(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, o: u64, paint: bool) needs { scoot.sys.Sys, std.sys.Fs } {
+    let id = w.outputs[o].id
+    let under: scoot.world.Rect = scoot.world.Rect {}
+    let (drawn, carded) = (false, false)
+    for c in 0u32..w.clients.len().to_u32() {
+        for i in 0u32..w.clients[c].lenses.len().to_u32() {
+            if w.clients[c].lenses[i].output != id || w.clients[c].lenses[i].paint != paint || !w.lens_due(c, i) { continue }
+            if w.clients[c].lenses[i].pointer {
+                w.follow(c, i)
+                if !w.lens_due(c, i) { continue }
+                if !carded { carded = true; p.face(w, o); p.deal(mut w, mut shapes) }
+                if w.clients[c].lenses[i].told is .None { w.tell_room(c, i, scoot.world.Extent { w: p.card.width, h: p.card.height }) }
+                if w.clients[c].lenses[i].held == scoot.world.NONE { continue }
+                p.show_card(mut w, c, i)
+                continue
+            }
+            let f = w.clients[c].lenses[i].held
+            // What the frame shows is from before the screen went dark.
+            if !w.outputs[o].powered { w.fail_film(c, f, scoot.world.UNKNOWN); continue }
+            p.face(w, o)
+            if paint && !drawn { drawn = true; under = p.stamp(mut w, mut shapes) }
+            let size = scoot.world.Extent { w: p.width, h: p.height }
+            if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, scoot.world.MISFIT); continue }
+            let b = w.clients[c].buffers[w.clients[c].films[f].buffer]
+            if write_out(p.frame, size, w.clients[c].pools[b.pool].fd, b, !b.alpha || !p.plan.deep(), mut p.row) { w.film_ready(c, i, size) } else { w.fail_film(c, f, scoot.world.UNKNOWN) }
+        }
+    }
+    if drawn { p.unstamp(under) }
 }
 
 /// Copies a picture into a client's buffer, through its file: that fails
@@ -87,10 +93,10 @@ fn solidify(src: [u8], mut dst: [u8]) {
 
 /// Draws the pointer on the frame, and keeps what was there.
 fn Painter.stamp(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Rect needs { scoot.sys.Sys, std.sys.Fs } {
-    let at = w.pointer_place() ?? scoot.world.Tip {}
+    let .Some(at) = w.pointer_near(p.output) else { return scoot.world.Rect {} }
     let r = p.pointer_box(w, mut shapes, at.x, at.y).both(scoot.world.Rect.sized(0, 0, p.width, p.height))
     p.under.clear()
-    if r.is_empty() { return r }
+    if r.is_empty() { return scoot.world.Rect {} }
     for y in r.y0..r.y1 { p.under.push_bytes(p.frame.view_range(((y * p.width + r.x0) * 4).to_u64(), ((y * p.width + r.x1) * 4).to_u64())) }
     p.draw_cursor(mut w, mut shapes, at.x, at.y)
     r
@@ -109,23 +115,23 @@ fn Painter.unstamp(mut p: Painter, r: scoot.world.Rect) {
 fn Painter.pointer_box(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors, x: i64, y: i64) -> scoot.world.Rect needs { std.sys.Fs } {
     if w.pointer_hidden() { return scoot.world.Rect {} }
     if w.seat.cursor is .Shape(n) {
-        let size = shape_size(w)
+        let size = p.shape_size(w)
         return shape_box(shapes.get(n, size), size, x, y)
     }
     let all = scoot.world.Rect {}
-    let _ = w.cursor_scene(mut p.marks, x, y)
+    let _ = w.cursor_scene(p.at(w), mut p.marks, x, y)
     for piece in p.marks { all = all.around(piece.whole) }
     all
 }
 
 /// Draws the pointer alone.
 fn Painter.deal(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } {
-    let at = w.pointer_home()
+    let at = w.pointer_home(p.at(w))
     let box = p.pointer_box(w, mut shapes, at.x, at.y)
     p.card.pixels.clear()
     if box.is_empty() {
         // Nothing to see, as large as what was there before.
-        if p.card.width == 0 { let e = w.pointer_room(); p.card.width = e.w; p.card.height = e.h }
+        if p.card.width == 0 { let e = w.pointer_room(p.at(w)); p.card.width = e.w; p.card.height = e.h }
         p.card.hot = scoot.world.Tip {}
         p.card.pixels.resize_u8((p.card.width * p.card.height * 4).to_u64(), 0)
         return
@@ -159,5 +165,5 @@ priv fn Painter.show_card(mut p: Painter, mut w: scoot.world.World, c: u32, i: u
     let b = w.clients[c].buffers[w.clients[c].films[f].buffer]
     if !write_out(p.card.pixels, size, w.clients[c].pools[b.pool].fd, b, false, mut p.row) { w.fail_film(c, f, scoot.world.UNKNOWN); return }
     w.place_hotspot(c, i, p.card.hot)
-    w.film_ready(c, i, 0, size)
+    w.film_ready(c, i, size)
 }

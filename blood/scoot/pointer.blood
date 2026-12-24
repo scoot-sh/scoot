@@ -23,7 +23,7 @@ pub fn World.set_pointer(mut w: World, p: Pointer) {
 
 /// Whether the window under the pointer covers the output.
 fn World.on_cover(w: World) -> bool {
-    let .Some(id) = w.layout.fullscreen_on(OUTPUT) else { return false }
+    let .Some(id) = w.layout.fullscreen_on(core_id(w.outputs[w.here()].id)) else { return false }
     let .Some(h) = w.under(w.seat.x, w.seat.y, .All) else { return false }
     !h.on_layer && !h.popup && h.shell == id.n
 }

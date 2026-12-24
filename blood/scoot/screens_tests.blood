@@ -1,0 +1,48 @@
+/// Outputs through the whole server: the config, the socket and the plug.
+namespace scoot.server
+
+test "the config places outputs, scales them and gives them a size" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[[outputs]]\nname = \"two\"\nscale = 2\nmode = \"400x200\"\nposition = [0, 100]\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.house.server.plug("two")
+        r.house.server.plug("three")
+        r.house.run()
+        assert r.house.server.world.lies(1) == scoot.world.Rect.sized(0, 100, 200, 100)
+        assert r.house.server.world.lies(2) == scoot.world.Rect.sized(200, 0, 200, 100)
+        r.config("[[outputs]]\nname = \"two\"\nposition = [0, 200]\n[[outputs]]\nname = \"three\"\nmode = \"100x50\"\n[[outputs]]\nname = \"never\"\nscale = 3\n")?
+        assert r.reload() == "outputs.two.scale outputs.never.scale outputs.two.mode outputs.three.mode outputs.two.position|"
+        assert r.house.server.world.lies(1) == scoot.world.Rect.sized(0, 200, 200, 100) && r.house.server.world.outputs[1].scale == 120
+        assert r.house.server.world.lies(2) == scoot.world.Rect.sized(200, 0, 100, 50) && scoot.world.fault(r.house.server.world) == ""
+        r.close()
+    } }
+}
+
+test "each output has a picture of its own, and none when it is gone" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        let before = open_files()
+        let (ours, theirs) = scoot.sys.pair()?
+        h.server.tap = theirs
+        let _ = std.os.Libc.write(ours, b"+")?
+        h.run()
+        assert h.server.world.outputs.len() == 2 && h.server.world.outputs[1].name == "hotplug-1"
+        let (fd, file) = h.guest(0xff123456)?
+        assert h.asks("{\"type\":\"action\",\"action\":\"move_focused_window_to_output\",\"output\":2}")?.starts_with("{\"type\":\"ok\"")
+        h.run()
+        let (one, two) = (h.asks("{\"type\":\"screenshot\",\"output\":1}")?, h.asks("{\"type\":\"screenshot\",\"output\":2,\"cursor\":false}")?)
+        assert one.starts_with("{\"type\":\"screenshot\"") && two.starts_with("{\"type\":\"screenshot\"") && one != two
+        assert h.asks("{\"type\":\"screenshot\",\"output\":3}")?.starts_with("{\"type\":\"error\"")
+        assert h.asks("{\"type\":\"output_power\",\"output\":2,\"powered\":false}")?.starts_with("{\"type\":\"ok\"") && !h.server.world.outputs[1].powered && h.server.world.outputs[0].powered
+        // One takes the second away, one would take the first.
+        let _ = std.os.Libc.write(ours, b"-\n-")?
+        h.run()
+        assert h.server.world.outputs.len() == 1 && h.server.world.windows[0].output == 1
+        assert h.asks("{\"type\":\"screenshot\",\"output\":2}")?.starts_with("{\"type\":\"error\"")
+        assert h.asks("{\"type\":\"screenshot\",\"cursor\":false}")? == two
+        h.server.tap = -1
+        for x in [ours, theirs, fd, file] { scoot.sys.close(x) }
+        assert h.is_clean(before)? == ""
+        h.close()
+    } }
+}

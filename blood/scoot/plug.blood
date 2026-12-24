@@ -1,0 +1,38 @@
+/// Outputs that come and go while tests look on: $SCOOT_TEST_HOTPLUG names a
+/// FIFO, and a `+` in it plugs one in, a `-` takes the newest away. Only
+/// without a screen, and only where that is set.
+namespace scoot.server
+
+pub const PLUG: str = "SCOOT_TEST_HOTPLUG"
+
+/// Opens it, both ways, so it never ends. -1 when none is named.
+pub fn open_plug() -> i32 needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let path = std.os.env(PLUG) ?? ""
+    if path.is_empty() { return -1 }
+    try {
+        if !(std.sys.Fs.stat(path)?.kind is .Other) { fail no("${PLUG}: ${path} is not a FIFO") }
+        std.os.into_raw(std.os.open(path, std.os.O_RDWR | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?)
+    } catch {
+        std.os.Errno { code } => fail no("${PLUG}: ${path}: ${spoken(code)}")
+        std.sys.IoError { .. } => fail no("${PLUG}: ${path} cannot be looked at")
+        Refused { why } => fail Refused { why }
+    }
+}
+
+fn Server.hear_plug(mut s: Server) needs { std.os.Libc, std.sys.Stdio } {
+    let some: Vec<u8> = []
+    let fd = std.os.from_raw(s.tap)
+    let _ = some.read_from_fd_upto(fd, 64) ?? 0
+    let _ = std.os.into_raw(move fd)
+    for x in some {
+        match x {
+            '+' => {
+                s.plugged += 1
+                s.plug("hotplug-${s.plugged}")
+            }
+            '-' => { let _ = s.world.remove_output(s.world.outputs[s.world.outputs.len() - 1].id) }
+            '\n' | ' ' => {}
+            _ => std.sys.Stdio.eprintln("scoot: ${PLUG}: ${x} means nothing")
+        }
+    }
+}

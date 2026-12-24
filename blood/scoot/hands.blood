@@ -182,6 +182,7 @@ fn Server.turn_cycle(mut s: Server, next: bool, by: scoot.switcher.By) needs { M
         let all = s.world.recent(s.options.scope)
         let focused: Option<u64> = if s.world.focused() is .Some(i) { .Some(s.world.windows[i].id) } else { .None }
         if !s.cycle.open(all, focused, next, by, now) { return }
+        s.cycle.output = (s.world.layout.focused_output() ?? scoot_core.OutputId { n: 0 }).n
         s.call_artist(now)
         s.say_cycle(true)
     }

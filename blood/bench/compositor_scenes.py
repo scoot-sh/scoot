@@ -476,3 +476,94 @@ def typing_popup(w):
     _type(a, False); w.look('off again'); w.shot('off again')
     t = a.bind('wl_compositor').create_surface()
     p.destroy(); m.method.get_input_popup_surface(s); m.sync(); w.look('a role again')
+
+
+def _where(w):
+    w.tell('outputs', type='outputs')
+    w.tell('windows', 'id', 'title', 'output', 'workspace', 'rect', 'focused', 'visible', 'origin', type='windows')
+
+
+def _bar(w):
+    b = w.client('bar'); b.outs = [b.registry.bind(n, 'wl_output', 4) for n in b.outputs]
+    b.list = b.bind('ext_workspace_manager_v1'); b.tops = b.bind('zwlr_foreign_toplevel_manager_v1')
+    return b
+
+
+def _known_many(w):
+    w.known(r'xdg_(surface|toplevel)\d+.configure\(|zwlr_foreign_toplevel_handle_v1\d+.(state|done)', 'Rust tells some states twice, or tells one that another follows at once')
+    w.known(r'wl_surface\d+.(enter|leave)', 'Rust says that surfaces without a picture are on an output')
+    w.known(r'wl_shm1', 'formats come in any order')
+
+
+def outputs(w):
+    """Two outputs from the start, and windows that go from one to the other."""
+    _known_many(w)
+    a = w.client('a'); a.outs = [a.registry.bind(n, 'wl_output', 4) for n in a.outputs]
+    a.xdg = a.bind('zxdg_output_manager_v1'); a.about = [a.xdg.get_xdg_output(o) for o in a.outs]
+    w.look('two outputs')
+    s = a.window('one'); t = a.window('two')
+    w.look('two windows'); _where(w)
+    b = _bar(w); w.look('a bar'); w.shot('at first')
+    w.act('move-window-to-output-right'); w.look('moved right'); _where(w); w.shot('after')
+    w.act('focus-output-left'); w.look('focus left'); _where(w)
+    w.act('move-column-to-workspace', 'down'); w.look('down'); _where(w)
+    w.act('focus-output', '2'); w.look('focus 2'); _where(w)
+    w.act('focus-output-right'); w.act('move-window-to-output-index', '1'); w.act('move-window-to-output', '7'); w.look('others'); _where(w)
+    t.top.set_fullscreen(a.outs[0]); w.look('fullscreen there'); _where(w)
+    t.top.unset_fullscreen(); w.look('and back'); _where(w)
+    w.move(1500, 300); w.look('the pointer on 2'); _where(w)
+    for x in (1274, 1281):
+        w.move(x, 5)
+        for i in (1, 2): w.note(f'the pointer at the edge, {x}, {i}', _pixels(w.ask(type='screenshot', output=i)))
+    w.move(1500, 300)
+    w.button(True); w.button(False); w.look('click')
+    w.known(r'toplevel_handle_v13', 'Rust tells of a window before it has a name')
+    c = a.window('three'); w.look('a third'); _where(w)
+outputs.flags = ('--outputs', '2')
+
+
+def outputs_layers(w):
+    """Bars and backgrounds on each of three outputs of different scales."""
+    _known_many(w)
+    w.known(r'wl_output\d.(mode|geometry\((0|1280|2134),|scale\((1|2)\)|done)', 'Rust tells all of every output again when the scale of one changes')
+    a = w.client('a'); a.outs = [a.registry.bind(n, 'wl_output', 4) for n in a.outputs]
+    a.layers = a.bind('zwlr_layer_shell_v1'); a.compositor = a.bind('wl_compositor'); a.sizes = a.bind('wp_fractional_scale_manager_v1')
+    w.look('three'); w.tell('outputs', type='outputs')
+    for i, o in enumerate([*a.outs, None]):
+        s = a.compositor.create_surface(); a.sizes.get_fractional_scale(s); l = a.layers.get_layer_surface(s, o, 1, 'x'); l.set_anchor(13); l.set_size(0, 20 + i); l.set_exclusive_zone(20 + i); s.commit()
+        w.look(f'layer {i}')
+        l.ack_configure(a.value(l.label, 'configure')); s.attach(a.buffer(*a.last[l.label, 'configure'][1:3], 0xff000080 + i * 0x4000), 0, 0); s.commit()
+        w.look(f'layer {i} shown')
+    s = a.window('w'); w.look('window'); _where(w)
+    w.act('move-window-to-output-index', '2'); w.look('on 2'); _where(w)
+    for i in (1, 2, 3):
+        r = w.ask(type='screenshot', output=i, cursor=False); w.note(f'picture {i}', _pixels(r))
+    w.note('scale', w.ask(type='output_scale', output=2, scale=1.75)); w.look('scale'); _where(w)
+    w.note('off', w.ask(type='output_power', output=2, powered=False)); w.look('off'); w.tell('outputs', type='outputs')
+    w.note('on', w.ask(type='output_power', output=2, powered=True)); w.look('on'); w.tell('outputs', type='outputs')
+outputs_layers.flags = ('--outputs', '3')
+outputs_layers.config = '[[outputs]]\nname = "headless-2"\nscale = 1.5\n[[outputs]]\nname = "headless-3"\nscale = 2\n'
+
+
+def _pixels(r):
+    import base64, hashlib, subprocess
+    if r.get('type') == 'error': return r['message']
+    p = subprocess.run(['magick', 'png:-', '-alpha', 'off', '-depth', '8', 'rgb:-'], input=base64.b64decode(r.get('png') or r.get('data')), capture_output=True).stdout
+    return f'{len(p)} bytes {hashlib.sha256(p).hexdigest()[:16]}'
+
+
+def hotplug(w):
+    """An output comes, takes windows, goes and comes back."""
+    _known_many(w)
+    w.known(r'workspace_leave', 'the workspaces of an output that goes leave last to first')
+    a = w.client('a'); s = a.window('one'); t = a.window('two'); b = _bar(w)
+    w.look('one output'); _where(w)
+    w.replug('+'); w.look('plugged')
+    names = [n for n in a.outputs if n not in a.bound]; a.second = a.registry.bind(names[-1], 'wl_output', 4) if names else None
+    w.look('bound'); _where(w)
+    w.act('move-window-to-output-right'); w.look('moved'); _where(w)
+    l = a.bind('zwlr_layer_shell_v1').get_layer_surface(a.compositor.create_surface(), a.second, 2, 'x'); w.look('a bar there')
+    w.move(1500, 300); w.replug('-'); w.look('gone'); _where(w); w.shot('one again')
+    w.replug('+'); w.look('back'); _where(w)
+    w.replug('-'); w.replug('-'); w.look('the last stays'); _where(w)
+hotplug.env = {'SCOOT_TEST_HOTPLUG': '1'}

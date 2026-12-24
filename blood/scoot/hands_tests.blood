@@ -12,7 +12,7 @@ struct Room { house: House, message: scoot.sys.Message, guest: i32, text: Vec<u8
 /// A server with one client that has a window and hears the keyboard.
 priv fn room(config: str) -> Room needs { Machine, scoot.sys.Mine, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     let h = house()?
-    h.server.begin(try { scoot.options.parse(std.bytes.of_str(config))? } catch { scoot.options.Refused { why } => fail Refused { why } }, .None)
+    h.server.begin(try { scoot.options.parse(std.bytes.of_str(config))? } catch { scoot.options.Refused { why } => fail Refused { why } }, .None, 1)
     let guest = h.call()?
     let r = Room { house: h, message: scoot.sys.Message.new(), guest, text: [] }
     let s = script()

@@ -3,12 +3,12 @@
 namespace scoot.world
 
 pub struct Seat {
-    /// In logical pixels.
+    /// In logical pixels, over all outputs.
     pub x: f64 = 0.0
     pub y: f64 = 0.0
     pub keyboard: Spot = Spot {}
     pub pointer: Spot = Spot {}
-    /// Where the pointer's surface begins, on the output.
+    /// Where the pointer's surface begins.
     pub origin_x: f64 = 0.0
     pub origin_y: f64 = 0.0
     /// Buttons held down. While any is, the pointer stays with its surface.
@@ -123,7 +123,7 @@ priv fn keyboard_owner(w: World) -> Spot {
     if w.exclusive_layer() is .Some(i) { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     if w.menu() is .Some(i) && w.popups[i].phase is .Shown { return Spot { client: w.popups[i].client, surface: w.popups[i].surface } }
     if w.seat.clicked != 0 && w.layer_at(w.seat.clicked) is .Some(i) {
-        let hidden = w.layers[i].now.level == 2 && w.layout.fullscreen_on(OUTPUT) is .Some(_)
+        let hidden = w.layers[i].now.level == 2 && w.is_covered(w.layers[i].output)
         if w.layers[i].phase is .Shown && !hidden { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     }
     if w.focused() is .Some(i) && !(w.windows[i].phase is .New) { return Spot { client: w.windows[i].client, surface: w.windows[i].surface } }
@@ -232,12 +232,12 @@ priv fn refocus_pointer(mut w: World) -> bool {
     true
 }
 
-/// Puts the pointer at a place on the output, in logical pixels.
+/// Puts the pointer at a place, in logical pixels.
 pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
-    let all = w.logical()
     w.stir()
-    w.seat.x = std.num.clamp(x, 0.0, std.num.max(all.w - 1, 0).to_f64())
-    w.seat.y = std.num.clamp(y, 0.0, std.num.max(all.h - 1, 0).to_f64())
+    w.seat.x = x
+    w.seat.y = y
+    w.hold_pointer()
     if w.seat.drag is .Some(_) { w.drag_to(time); return }
     if refocus_pointer(mut w) { return }
     let at = w.seat.pointer
@@ -340,5 +340,6 @@ pub fn World.set_cursor(mut w: World, c: u32, pointer: u32, serial: u32, surface
     if surface.id != 0 && w.clients[c].surfaces[surface.slot].xdg != 0 { w.fail(c, pointer, scoot.wl_pointer.ERROR_ROLE, "the surface has a role"); return }
     if surface.id != 0 { w.clients[c].surfaces[surface.slot].role = .Cursor }
     if !w.may_dress(c, serial) { return }
+    if surface.id != 0 { let scale = w.outputs[w.here()].scale; w.tell_scale(c, surface.slot, scale) }
     w.seat.cursor = if surface.id == 0 { .Hidden } else { .Surface { spot: Spot { client: c, surface: surface.slot }, x: x.to_i64(), y: y.to_i64() } }
 }

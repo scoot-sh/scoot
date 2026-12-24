@@ -41,7 +41,12 @@ priv fn draws_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails 
         painter.close()
         let whole = scoot.paint.Painter.new(400, 300)
         whole.draw(mut p.w)
-        why = difference(painter.frame, whole.frame, 400)
+        for o in 0..p.w.outputs.len() {
+            if !why.is_empty() || !p.w.outputs[o].powered { continue }
+            painter.face(p.w, o)
+            whole.face(p.w, o)
+            why = difference(painter.frame, whole.frame, whole.width.to_u64())
+        }
         whole.close()
         if !why.is_empty() { why = "seed ${seed}, step ${step}: ${why}"; break }
     }
@@ -271,7 +276,7 @@ test "a frame made from nothing is followed by one of what changed" {
 /// given must be the frame as it is, with the pointer on it.
 priv fn points_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
     let t = std.tape.fresh(seed)
-    let p = Play { w: World.new(400, 300), honest: true }
+    let p = Play { w: World.new(400, 300), honest: true, fixed: true }
     p.w.keymap = -1
     for i in 0u32..2 { p.guests.push(greet(mut p.w, noise(i)?)) }
     let painter = scoot.paint.Painter.new(400, 300)

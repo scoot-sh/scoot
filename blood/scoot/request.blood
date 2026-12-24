@@ -101,7 +101,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         }
         .XdgToplevelIconV1 => w.icon_request(c, id, s, scoot.xdg_toplevel_icon_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
         .ZwlrLayerShellV1 => match scoot.zwlr_layer_shell_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .GetLayerSurface { id: new, surface, layer_, .. } => w.get_layer_surface(c, id, new, surface.slot, layer_)
+            .GetLayerSurface { id: new, surface, output, layer_, .. } => w.get_layer_surface(c, id, new, surface.slot, output, layer_)
             .Destroy => w.retire(c, id)
         }
         .ZwlrLayerSurfaceV1 => w.layer_request(c, id, s, scoot.zwlr_layer_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
@@ -121,7 +121,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         }
         .ZxdgOutputManagerV1 => match scoot.zxdg_output_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
             .Destroy => w.retire(c, id)
-            .GetXdgOutput { id: new, output } => w.get_size(c, new, v, output.id)
+            .GetXdgOutput { id: new, output } => w.get_size(c, new, v, output)
         }
         .ZxdgOutputV1 => {
             let _ = scoot.zxdg_output_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
@@ -247,7 +247,8 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             w.drop_inhibitor(c, id, s)
         }
         .ExtOutputImageCaptureSourceManagerV1 => match scoot.ext_output_image_capture_source_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .CreateSource { source: new, .. } => w.claim(c, new, .ExtImageCaptureSourceV1, v, NONE)
+            // A source's place is its output.
+            .CreateSource { source: new, output } => w.claim(c, new, .ExtImageCaptureSourceV1, v, output.slot)
             .Destroy => w.retire(c, id)
         }
         .ExtImageCaptureSourceV1 => {
@@ -255,8 +256,8 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             w.retire(c, id)
         }
         .ExtImageCopyCaptureManagerV1 => match scoot.ext_image_copy_capture_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .CreateSession { session: new, options, .. } => w.open_lens(c, id, new, v, false, options == scoot.ext_image_copy_capture_manager_v1.OPTIONS_PAINT_CURSORS)
-            .CreatePointerCursorSession { session: new, .. } => w.open_lens(c, id, new, v, true, false)
+            .CreateSession { session: new, source, options } => w.open_lens(c, id, new, v, source.slot.to_u64(), false, options == scoot.ext_image_copy_capture_manager_v1.OPTIONS_PAINT_CURSORS)
+            .CreatePointerCursorSession { session: new, source, .. } => w.open_lens(c, id, new, v, source.slot.to_u64(), true, false)
             .Destroy => w.retire(c, id)
         }
         .ExtImageCopyCaptureSessionV1 => match scoot.ext_image_copy_capture_session_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {

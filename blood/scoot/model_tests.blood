@@ -10,6 +10,9 @@ struct Play {
     /// Descriptors handed over so far; each has a number of its own.
     fds: i32 = 100
     time: u32 = 0
+    /// Nobody touches the cables.
+    fixed: bool = false
+    broken: str = ""
     /// Whether clients say all that they changed.
     honest: bool = false
 }
@@ -118,11 +121,26 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
     }
 }
 
+/// One of the client's outputs, or none.
+priv fn some_screen(g: Guest, mut t: std.Tape) -> u32 {
+    let all = g.ids(.WlOutput)
+    if all.is_empty() || t.pick(3) == 0 { 0 } else { all[t.pick(all.len())] }
+}
+
 /// What real clients do, in one go, so that windows, menus and bars come up.
 priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
     let surfaces = g.ids(.WlSurface)
-    match t.pick(23) {
+    match t.pick(24) {
+        23 => {
+            // Binds an output, or lets go of one, or goes where one is.
+            let (screens, tops) = (g.ids(.WlOutput), g.ids(.XdgToplevel))
+            match t.pick(4) {
+                0 | 1 => if g.plugged.len() > 0 && screens.len() < 8 { scoot.ask.wl_registry_bind(mut g.out, REGISTRY, g.plugged[t.pick(g.plugged.len())].1, b"wl_output", 1 + t.pick(4).to_u32(), g.fresh()) }
+                2 => if screens.len() > 1 && screens[screens.len() - 1] != SCREEN && g.object(screens[screens.len() - 1]).version >= 3 { scoot.ask.wl_output_release(mut g.out, screens[screens.len() - 1]) }
+                _ => if !tops.is_empty() { scoot.ask.xdg_toplevel_set_fullscreen(mut g.out, tops[t.pick(tops.len())], some_screen(g, mut t)) }
+            }
+        }
         20 | 21 | 22 => usual_typing(mut p, mut g, mut t)
         0 | 1 => if surfaces.len() < 12 { let _ = g.open(mut p.w) }
         2 => {
@@ -131,7 +149,7 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
             scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
             g.say(mut p.w)
             let l = g.fresh()
-            scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut g.out, LAYERS, l, s, 0, t.pick(4).to_u32(), b"bar")
+            scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut g.out, LAYERS, l, s, some_screen(g, mut t), t.pick(4).to_u32(), b"bar")
             scoot.ask.zwlr_layer_surface_v1_set_size(mut g.out, l, 0, 20)
             scoot.ask.zwlr_layer_surface_v1_set_anchor(mut g.out, l, 13)
             scoot.ask.zwlr_layer_surface_v1_set_exclusive_zone(mut g.out, l, t.pick(3).to_i32() * 10 - 10)
@@ -309,15 +327,39 @@ priv fn outside(mut p: Play, mut t: std.Tape) {
     // A frame is drawn, now and then.
     if t.pick(3) == 0 { p.w.settle(); expose(mut p.w, t.pick(5) + 1, Extent { w: 8 + t.pick(2).to_i64(), h: 8 }) }
     if p.w.rests() is .Some(at) && at <= p.w.idle.now { p.w.rest() }
-    match t.pick(12) {
-        0 | 1 | 2 => p.w.point(p.time, t.pick(420).to_f64(), t.pick(320).to_f64())
+    match t.pick(14) {
+        12 | 13 => if !p.fixed { replug(mut p, mut t) }
+        0 | 1 | 2 => {
+            let all = p.w.desktop()
+            p.w.point(p.time, (all.x0 - 10).to_f64() + t.pick((all.width() + 20).to_u64()).to_f64(), (all.y0 - 10).to_f64() + t.pick((all.height() + 20).to_u64()).to_f64())
+        }
         3 | 4 => p.w.button(p.time, 0x110 + t.pick(2).to_u32(), t.bool())
         5 => p.w.key(p.time, 30 + t.pick(3).to_u32(), t.bool())
         6 => p.w.set_mods([t.pick(2).to_u32(), 0, 0, 0])
         7 => p.w.scroll(p.time, 0.0, t.pick(3).to_f64() * 5.0)
-        8 => p.w.set_scale([60i64, 90, 120, 150, 180, 240, 480][t.pick(7)])
+        8 => p.w.set_scale(p.w.outputs[t.pick(p.w.outputs.len())].id, [60i64, 90, 120, 150, 180, 240, 480][t.pick(7)])
         9 => p.w.presented(p.time)
         _ => { let _ = p.w.act(action(mut t, p.w.last_window)) }
+    }
+}
+
+/// Somebody at the cables.
+priv fn replug(mut p: Play, mut t: std.Tape) {
+    let id = p.w.outputs[t.pick(p.w.outputs.len())].id
+    let (width, height) = ([400i64, 200, 640][t.pick(3)], [300i64, 100, 480][t.pick(3)])
+    match t.pick(8) {
+        0 | 1 | 2 => if p.w.outputs.len() < 3 {
+            // Few names, so that one comes back.
+            let name: str = ["headless", "b", "c", "d"][t.pick(4)]
+            if p.w.output_named(name) is .None { let _ = p.w.add_output(name, width, height, [120i64, 150, 240][t.pick(3)], if t.pick(3) == 0 { .Some(Tip { x: small(mut t).to_i64() * 4 - 200, y: small(mut t).to_i64() }) } else { .None }) }
+        }
+        3 | 4 => {
+            let last = p.w.outputs.len() == 1
+            if p.w.remove_output(id) == last { p.broken = "the last output went, or another did not" }
+        }
+        5 => p.w.resize_output(id, width, height)
+        6 => p.w.place_output(id, if t.bool() { .Some(Tip { x: small(mut t).to_i64() * 4, y: small(mut t).to_i64() }) } else { .None })
+        _ => p.w.power_output(id, t.bool())
     }
 }
 
@@ -325,7 +367,10 @@ priv fn action(mut t: std.Tape, most: u64) -> scoot_core.Action {
     let id = scoot_core.WindowId { n: t.pick(most + 2) }
     let across: scoot_core.Horizontal = if t.bool() { .Left } else { .Right }
     let upright: scoot_core.Vertical = if t.bool() { .Up } else { .Down }
-    match t.pick(16) {
+    match t.pick(19) {
+        16 => .FocusOutputDirection { dir: across }
+        17 => .MoveWindowToOutputDirection { dir: across }
+        18 => .MoveFocusedWindowToOutputIndex { index: t.pick(3) }
         0 | 1 => .FocusColumn { dir: across }
         2 => .FocusWindow { dir: upright }
         3 => .FocusWindowId { id }
@@ -345,7 +390,7 @@ priv fn action(mut t: std.Tape, most: u64) -> scoot_core.Action {
 
 /// Everything there is to check after a step; empty when all is well.
 priv fn judged(mut p: Play) -> str {
-    let why = fault(p.w)
+    let why = if p.broken.is_empty() { fault(p.w) } else { p.broken.clone() }
     if !why.is_empty() { return why }
     for i in 0..p.guests.len() {
         why = p.guests[i].hear(mut p.w)

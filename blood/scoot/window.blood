@@ -3,6 +3,8 @@ namespace scoot.world
 
 pub struct Window {
     pub id: u64
+    /// The output it is on.
+    pub output: u64 = 0
     pub client: u32
     pub surface: u32
     pub toplevel: u32
@@ -128,8 +130,8 @@ priv fn open_window(mut w: World, c: u32, xdg: u32, id: u32, s: u32) {
     let window = w.last_window
     w.clients[c].surfaces[s].role = .Toplevel
     w.clients[c].surfaces[s].shell = window
-    w.windows.push(Window { id: window, client: c, surface: s, toplevel: id })
-    let _ = w.layout.handle_event(.WindowOpened { id: scoot_core.WindowId { n: window }, info: scoot_core.WindowInfo {}, output: .Some(OUTPUT), focus: true })
+    w.windows.push(Window { id: window, client: c, surface: s, toplevel: id, output: w.outputs[w.here()].id })
+    let _ = w.layout.handle_event(.WindowOpened { id: scoot_core.WindowId { n: window }, info: scoot_core.WindowInfo {}, output: .Some(core_id(w.outputs[w.here()].id)), focus: true })
     w.relayout = true
     w.relisted = true
 }
@@ -178,7 +180,10 @@ pub fn World.toplevel_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xd
         .SetMinSize { width, height } => if width < 0 || height < 0 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_SIZE, "a negative size") } else { w.windows[i].next_min = Extent { w: width.to_i64(), h: height.to_i64() } }
         .SetMaximized => { w.cover(i, .MaximizeRequested { id: window, maximized: true }) }
         .UnsetMaximized => { w.cover(i, .MaximizeRequested { id: window, maximized: false }) }
-        .SetFullscreen { .. } => { w.cover(i, .FullscreenRequested { id: window, fullscreen: true }) }
+        .SetFullscreen { output } => {
+            w.go_to(i, output)
+            w.cover(i, .FullscreenRequested { id: window, fullscreen: true })
+        }
         .UnsetFullscreen => { w.cover(i, .FullscreenRequested { id: window, fullscreen: false }) }
         .Resize { edges, .. } => if edges > 10 || edges == 3 || edges == 7 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_RESIZE_EDGE, "no such edge") }
         // There is no one to drag it, no menu to show, nowhere to minimize to.
@@ -203,6 +208,16 @@ priv fn rename(mut w: World, i: u64) {
     w.relisted = true
 }
 
+/// The window with the keyboard goes to the output it wants to cover.
+fn World.go_to(mut w: World, i: u64, output: scoot.wire.Ref) {
+    if output.id == 0 || w.output_at(output.slot.to_u64()) is .None { return }
+    let to = core_id(output.slot.to_u64())
+    if w.layout.focused_window() != .Some(scoot_core.WindowId { n: w.windows[i].id }) || w.layout.focused_output() == .Some(to) { return }
+    let _ = w.layout.handle_action(.MoveFocusedWindowToOutput(to))
+    w.relayout = true
+    w.relisted = true
+}
+
 /// Passes on a window's own wish, which is always answered.
 pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
     let _ = w.layout.handle_event(move event)
@@ -213,7 +228,7 @@ pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
 
 /// The size limits and parent the layout should know.
 priv fn tell_layout(mut w: World, i: u64) {
-    let room = (w.layout.usable_area(OUTPUT) ?? w.area()).inset(w.layout.config().gap)
+    let room = w.usable(w.output_at(w.windows[i].output) ?? w.here()).inset(w.layout.config().gap)
     let x: view Window = w.windows[i]
     let info = scoot_core.WindowInfo {
         min: scoot_core.Size { w: std.num.min(x.min.w, room.w.to_i64()).to_i32(), h: std.num.min(x.min.h, room.h.to_i64()).to_i32() }

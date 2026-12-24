@@ -66,7 +66,7 @@ fn Server.fit(mut s: Server) needs { Machine, std.Unsafe } {
 }
 
 fn Server.resize(mut s: Server, width: i64, height: i64) needs { Machine, std.Unsafe } {
-    s.world.set_size(width, height)
+    s.world.resize_output(s.world.outputs[0].id, width, height)
     s.painter.resize(width, height)
     s.world.changed = true
     s.hand = scoot.paint.Hand.new()
@@ -103,8 +103,11 @@ fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
 
 /// Brings the frame up to date.
 fn Server.paint(mut s: Server) needs { Machine, std.Unsafe } {
-    if s.gpu.take() is .Some(g) {
-        let why = g.draw(mut s.painter, mut s.world)
+    // The GPU has one target. The CPU draws several outputs.
+    if s.world.outputs.len() > 1 { s.benched = true } else if s.gpu.take() is .Some(g) {
+        let why = if s.benched { g.back(mut s.painter, s.world) } else { "" }
+        s.benched = false
+        if why.is_empty() { why = g.draw(mut s.painter, mut s.world) }
         if why.is_empty() { s.gpu = .Some(g); s.drew(); return }
         // The CPU can always go on, and starts from nothing.
         std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")

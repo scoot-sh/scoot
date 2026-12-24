@@ -1,0 +1,420 @@
+/// The outputs: which there are, how large, and where they lie beside each
+/// other.
+namespace scoot.world
+
+pub struct Output {
+    /// Never used again once it is gone. The first of all is 1.
+    pub id: u64
+    pub name: str
+    /// In physical pixels.
+    pub width: i64
+    pub height: i64
+    /// In 120ths, as wp-fractional-scale counts.
+    pub scale: i64 = WHOLE
+    /// Its corner among the others, in logical pixels.
+    pub x: i64 = 0
+    pub y: i64 = 0
+    /// Where the user wants it; else it goes to the right of the others.
+    pub wish: Option<Tip> = .None
+    pub powered: bool = true
+    /// Counts the pictures of it that differ.
+    pub version: u64 = 0
+}
+
+/// What an output had when it went, for when it is back.
+pub struct Gone { pub name: str, pub record: scoot_core.EvictedOutput }
+
+/// One of a client's wl_output objects.
+@derive(Copy, Eq)
+pub struct Sight {
+    pub id: u32
+    pub output: u64
+    /// Later ones have higher numbers, whoever's.
+    pub n: u64
+}
+
+pub const MAX_OUTPUTS: u64 = 8
+/// Outputs that went and are remembered.
+const MAX_GONE: u64 = 32
+const MAX_REGISTRIES: u64 = 256
+
+fn core_id(id: u64) -> scoot_core.OutputId { scoot_core.OutputId { n: id } }
+
+/// The place in `outputs` of the one with that id. There is always at least
+/// one output, and place 0 is the first in the user's eyes too.
+pub fn World.output_at(w: World, id: u64) -> Option<u64> { w.outputs.find_index({ o => o.id == id }) }
+
+pub fn World.output_named(w: World, name: str) -> Option<u64> { w.outputs.find_index({ o => o.name == name }) }
+
+/// Output `o` in logical pixels.
+pub fn World.logical(w: World, o: u64) -> Extent { Extent { w: to_logical(w.outputs[o].width, w.outputs[o].scale), h: to_logical(w.outputs[o].height, w.outputs[o].scale) } }
+
+/// Rounded up: windows reach the last pixel.
+priv fn to_logical(n: i64, scale: i64) -> i64 { std.f64.to_i64(std.f64.ceil(n.to_f64() / (scale.to_f64() / 120.0))) }
+
+/// The same, rounded to the nearest. Clients and layer surfaces are told
+/// this size, as the Rust compositor's are, though windows get the other.
+pub fn World.rounded(w: World, o: u64) -> Extent {
+    let scale = w.outputs[o].scale.to_f64() / 120.0
+    Extent { w: round(w.outputs[o].width.to_f64() / scale), h: round(w.outputs[o].height.to_f64() / scale) }
+}
+
+/// Where output `o` lies, in logical pixels.
+pub fn World.lies(w: World, o: u64) -> Rect {
+    let e = w.logical(o)
+    Rect.sized(w.outputs[o].x, w.outputs[o].y, e.w, e.h)
+}
+
+fn World.area(w: World, o: u64) -> scoot_core.Rect {
+    let r = w.lies(o)
+    scoot_core.Rect { x: narrow(r.x0), y: narrow(r.y0), w: narrow(r.width()), h: narrow(r.height()) }
+}
+
+/// What is left of output `o` beside the bars.
+pub fn World.usable(w: World, o: u64) -> scoot_core.Rect { w.layout.usable_area(core_id(w.outputs[o].id)) ?? w.area(o) }
+
+/// All of the outputs, and what lies between them.
+pub fn World.desktop(w: World) -> Rect {
+    let all = w.lies(0)
+    for o in 1..w.outputs.len() { all = all.around(w.lies(o)) }
+    all
+}
+
+pub fn World.output_under(w: World, x: f64, y: f64) -> Option<u64> {
+    for o in 0..w.outputs.len() { if w.lies(o).has(x, y) { return .Some(o) } }
+    .None
+}
+
+/// The output the pointer is on, or the first.
+pub fn World.here(w: World) -> u64 { w.output_under(w.seat.x, w.seat.y) ?? 0 }
+
+/// Whether a window covers the output.
+fn World.is_covered(w: World, id: u64) -> bool { w.layout.fullscreen_on(core_id(id)) is .Some(_) }
+
+/// Keeps the pointer where outputs are.
+fn World.hold_pointer(mut w: World) {
+    let all = w.desktop()
+    w.seat.x = std.num.clamp(w.seat.x, all.x0.to_f64(), std.num.max(all.x1 - 1, all.x0).to_f64())
+    w.seat.y = std.num.clamp(w.seat.y, all.y0.to_f64(), std.num.max(all.y1 - 1, all.y0).to_f64())
+}
+
+priv fn shape_of(o: Output) -> ipc.OutputShape { ipc.OutputShape { output: o.id, name: o.name.clone(), width: narrow(o.width), height: narrow(o.height), scale: o.scale.to_f64() / 120.0 } }
+
+/// Plugs one in; its id. What it had when it went away comes back to it.
+pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale: i64, wish: Option<Tip>) -> u64 {
+    w.last_output += 1
+    let id = w.last_output
+    let place = wish ?? (if w.outputs.is_empty() { Tip {} } else { Tip { x: std.num.max(w.desktop().x1, 0) } })
+    w.outputs.push(Output { id, name: name.clone(), width, height, scale, x: place.x, y: place.y, wish })
+    let o = w.outputs.len() - 1
+    let _ = w.layout.handle_event(.OutputAdded { id: core_id(id), area: w.area(o) })
+    w.moved = true
+    w.relayout = true
+    w.relisted = true
+    w.changed = true
+    if o == 0 { return id }
+    w.tidings.push(.OutputAdded(shape_of(w.outputs[o])))
+    w.tell_registries(id, true)
+    w.restore(id)
+    w.settle()
+    id
+}
+
+/// Gives output `id` what one of its name had.
+priv fn World.restore(mut w: World, id: u64) {
+    let .Some(o) = w.output_at(id) else { return }
+    let .Some(i) = w.gone.find_index({ g => g.name == w.outputs[o].name }) else { return }
+    let .Some(back) = w.gone.try_remove(i) else { return }
+    let from = back.record.removal
+    let count = back.record.workspaces.len()
+    let origin = w.origin_name(from.origin)
+    let before = w.active_on(from.adopted_by)
+    let moved = w.layout.restore_output(core_id(id), back.record)
+    let after = w.active_on(from.adopted_by)
+    w.forget_origins()
+    w.tidings.push(.OutputRestored { was: ipc.OutputGone { output: id, name: back.name, adopter: if from.adopted_by is .Some(a) { .Some(a.n) } else { .None }, adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: after, origin }, moved })
+}
+
+priv fn World.active_on(w: World, id: Option<scoot_core.OutputId>) -> Option<u64> {
+    let .Some(output) = id else { return .None }
+    if w.layout.workspaces(output) is .Some(x) { .Some(x.active) } else { .None }
+}
+
+/// The name of the output that workspaces with this tag came from.
+pub fn World.origin_name(w: World, origin: Option<u64>) -> Option<str> {
+    let .Some(tag) = origin else { return .None }
+    for x in w.origins { if x.0 == tag { return .Some(x.1.clone()) } }
+    .None
+}
+
+/// Forgets the names no workspace carries any more.
+priv fn World.forget_origins(mut w: World) {
+    let used: Vec<u64> = []
+    for o in w.outputs { for x in w.layout.workspace_origins(core_id(o.id)) ?? [] { if x is .Some(tag) { used.push(tag) } } }
+    w.origins.retain { x => used.contains(x.0) }
+}
+
+/// Unplugs one. The next takes in its windows, bars on it are closed, and
+/// pictures of it stop. False for the last: there is always one.
+pub fn World.remove_output(mut w: World, id: u64) -> bool {
+    let .Some(o) = w.output_at(id) else { return false }
+    if w.outputs.len() == 1 { return false }
+    for i in 0..w.layers.len() { if w.layers[i].output == id { w.close_layer(i) } }
+    w.stop_lenses(id)
+    let had: Vec<(u64, u64)> = []
+    for x in w.outputs { had.push((x.id, w.active_on(.Some(core_id(x.id))) ?? 0)) }
+    let record = w.layout.evict_output(core_id(id))
+    let .Some(old) = w.outputs.try_remove(o) else { return false }
+    if record is .Some(r) {
+        let from = r.removal
+        let count = r.workspaces.len()
+        if count > 0 {
+            if from.origin is .Some(tag) { w.origins.push((tag, old.name.clone())) }
+            w.gone.retain { g => g.name != old.name }
+            if w.gone.len() == MAX_GONE { let _ = w.gone.try_remove(0) }
+        }
+        if from.adopted_by is .Some(a) {
+            let before: Option<u64> = .None
+            for x in had { if x.0 == a.n { before = .Some(x.1) } }
+            w.tidings.push(.OutputRemoved(ipc.OutputGone { output: id, name: old.name.clone(), adopter: .Some(a.n), adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: w.active_on(.Some(a)), origin: w.origin_name(from.origin) }))
+        }
+        if count > 0 { w.gone.push(Gone { name: old.name.clone(), record: r }) }
+    }
+    w.pack(0, false)
+    w.hold_pointer()
+    w.moved = true
+    w.relayout = true
+    w.relisted = true
+    w.changed = true
+    w.rescaled = true
+    w.settle()
+    // Now that all have left it, its objects stand for nothing.
+    for c in 0..w.clients.len() { forget_sights(mut w.clients[c].outputs, id) }
+    w.tell_registries(id, false)
+    true
+}
+
+priv fn forget_sights(mut all: Vec<Sight>, output: u64) { all.retain { x => x.output != output } }
+
+/// Lays the outputs side by side, but those the user has a place for, and
+/// tells the layout and the clients of those that moved. `changed` is
+/// one that has another size or scale; `sized` when it is the size.
+priv fn World.pack(mut w: World, changed: u64, sized: bool) {
+    let right: i64 = 0
+    for o in 0..w.outputs.len() {
+        let wide = w.logical(o).w
+        let place = w.outputs[o].wish ?? Tip { x: right }
+        right = if w.outputs[o].wish is .Some(_) { std.num.max(right, place.x + wide) } else { right + wide }
+        let moves = place != Tip { x: w.outputs[o].x, y: w.outputs[o].y }
+        let changes = w.outputs[o].id == changed
+        if !moves && !changes { continue }
+        w.outputs[o].x = place.x
+        w.outputs[o].y = place.y
+        let _ = w.layout.handle_event(.OutputChanged { id: core_id(w.outputs[o].id), area: w.area(o) })
+        for c in 0u32..w.clients.len().to_u32() {
+            if w.clients[c].failed { continue }
+            for k in 0..w.clients[c].outputs.len() { if w.clients[c].outputs[k].output == w.outputs[o].id { w.describe(c, k, moves, changes && sized, changes && !sized) } }
+        }
+    }
+    w.moved = true
+    w.relayout = true
+    w.changed = true
+}
+
+/// Changes an output's scale, in 120ths.
+pub fn World.set_scale(mut w: World, id: u64, scale: i64) {
+    let .Some(o) = w.output_at(id) else { return }
+    let was = w.outputs[o].scale
+    if scale == was { return }
+    let on = w.output_under(w.seat.x, w.seat.y) == .Some(o)
+    let (dx, dy) = (w.seat.x - w.outputs[o].x.to_f64(), w.seat.y - w.outputs[o].y.to_f64())
+    w.outputs[o].scale = scale
+    w.pack(id, false)
+    if on {
+        // The pointer stays on the pixel it was on.
+        let by = was.to_f64() / scale.to_f64()
+        w.seat.x = w.outputs[o].x.to_f64() + dx * by
+        w.seat.y = w.outputs[o].y.to_f64() + dy * by
+    }
+    w.hold_pointer()
+    w.rescaled = true
+}
+
+/// Changes how many pixels an output has.
+pub fn World.resize_output(mut w: World, id: u64, width: i64, height: i64) {
+    let .Some(o) = w.output_at(id) else { return }
+    if w.outputs[o].width == width && w.outputs[o].height == height { return }
+    w.outputs[o].width = width
+    w.outputs[o].height = height
+    w.pack(id, true)
+    w.hold_pointer()
+    w.resize_lenses(id)
+    w.tidings.push(.OutputChanged(shape_of(w.outputs[o])))
+}
+
+/// Puts an output where the user wants it, or back in the row.
+pub fn World.place_output(mut w: World, id: u64, wish: Option<Tip>) {
+    let .Some(o) = w.output_at(id) else { return }
+    if w.outputs[o].wish == wish { return }
+    w.outputs[o].wish = wish
+    w.pack(0, false)
+    w.hold_pointer()
+}
+
+pub fn World.power_output(mut w: World, id: u64, on: bool) {
+    let .Some(o) = w.output_at(id) else { return }
+    if w.outputs[o].powered == on { return }
+    w.outputs[o].powered = on
+    if on {
+        // Whoever waited for a frame meanwhile may have it now.
+        w.changed = true
+        w.ticking = true
+    }
+}
+
+// What clients are told of them.
+
+/// The number a registry has for output `id`.
+fn output_name(id: u64) -> u32 { if id == 1 { FIRST_OUTPUT } else { GLOBALS + id.to_u32() } }
+
+/// The output a registry's number stands for, also one that is gone; 0 for
+/// none.
+fn World.output_called(w: World, name: u32) -> u64 {
+    if name == FIRST_OUTPUT { return 1 }
+    if name <= GLOBALS + 1 { return 0 }
+    let id = (name - GLOBALS).to_u64()
+    if id <= w.last_output { id } else { 0 }
+}
+
+priv fn World.tell_registries(mut w: World, id: u64, comes: bool) {
+    let name = output_name(id)
+    for c in 0u32..w.clients.len().to_u32() {
+        if !w.clients[c].live || w.clients[c].failed { continue }
+        for i in 0..w.clients[c].registries.len() {
+            let to = w.to(c, w.clients[c].registries[i])
+            if comes { scoot.wl_registry.send_global(mut w.clients[c].out, to, name, b"wl_output", 4) } else { scoot.wl_registry.send_global_remove(mut w.clients[c].out, to, name) }
+        }
+    }
+}
+
+priv fn about(name: str) -> Vec<u8> {
+    let text: Vec<u8> = []
+    text.push_bytes(b"scoot - ")
+    text.push_str(name)
+    text.push_bytes(b" - ")
+    text.push_str(name)
+    text
+}
+
+/// A client binds output `output`. One that has gone meanwhile says nothing.
+fn World.bind_output(mut w: World, c: u32, id: u32, output: u64) {
+    let .Some(o) = w.output_at(output) else { return }
+    if w.clients[c].outputs.count({ x => x.output == output }) >= MAX_LISTENERS { w.full(c, "outputs"); return }
+    w.last_sight += 1
+    w.clients[c].outputs.push(Sight { id, output, n: w.last_sight })
+    let to = w.to(c, id)
+    w.describe(c, w.clients[c].outputs.len() - 1, true, true, true)
+    for s in 0..w.clients[c].surfaces.len() {
+        if w.clients[c].surfaces[s].entered != output { continue }
+        let surface = w.to(c, w.clients[c].surfaces[s].id)
+        scoot.wl_surface.send_enter(mut w.clients[c].out, surface, to.id)
+    }
+    // Lists name the outputs their things are on.
+    w.relisted = true
+}
+
+/// Tells the client's object `k` for an output what changed: its place, its
+/// size, its scale. All of them for a new one, and its name.
+priv fn World.describe(mut w: World, c: u32, k: u64, place: bool, sized: bool, scaled: bool) {
+    let sight = w.clients[c].outputs[k]
+    let .Some(o) = w.output_at(sight.output) else { return }
+    let to = w.to(c, sight.id)
+    let (x, y, width, height) = (narrow(w.outputs[o].x), narrow(w.outputs[o].y), narrow(w.outputs[o].width), narrow(w.outputs[o].height))
+    if place { scoot.wl_output.send_geometry(mut w.clients[c].out, to, x, y, 0, 0, 0, b"scoot", std.bytes.of_str(w.outputs[o].name), 0) }
+    if sized { scoot.wl_output.send_mode(mut w.clients[c].out, to, scoot.wl_output.MODE_CURRENT | scoot.wl_output.MODE_PREFERRED, width, height, 60_000) }
+    if place && sized && scaled {
+        scoot.wl_output.send_name(mut w.clients[c].out, to, std.bytes.of_str(w.outputs[o].name))
+        scoot.wl_output.send_description(mut w.clients[c].out, to, about(w.outputs[o].name))
+    }
+    for i in 0..w.clients[c].sizes.len() {
+        let id = w.clients[c].sizes[i]
+        if w.clients[c].table.get(id).slot.to_u64() != sight.output { continue }
+        let own = w.to(c, id)
+        if place { scoot.zxdg_output_v1.send_logical_position(mut w.clients[c].out, own, x, y) }
+        if sized || scaled { w.tell_extent(c, own, o) }
+        // From version 3 the output's own done stands for both.
+        if own.version < 3 { scoot.zxdg_output_v1.send_done(mut w.clients[c].out, own) }
+    }
+    if scaled { scoot.wl_output.send_scale(mut w.clients[c].out, to, whole(w.outputs[o].scale)) }
+    scoot.wl_output.send_done(mut w.clients[c].out, to)
+}
+
+pub fn World.drop_output(mut w: World, c: u32, id: u32) {
+    drop_sight(mut w.clients[c].outputs, id)
+    w.retire(c, id)
+}
+
+priv fn drop_sight(mut all: Vec<Sight>, id: u32) { all.retain { x => x.id != id } }
+
+// xdg-output: the place and size in logical pixels.
+
+pub fn World.get_size(mut w: World, c: u32, id: u32, version: u32, output: scoot.wire.Ref) {
+    if w.clients[c].sizes.len() >= MAX_LISTENERS * MAX_OUTPUTS { w.full(c, "outputs"); return }
+    w.claim(c, id, .ZxdgOutputV1, version, output.slot)
+    w.clients[c].sizes.push(id)
+    let .Some(o) = w.output_at(output.slot.to_u64()) else { return }
+    let (to, own) = (w.to(c, id), w.to(c, output.id))
+    scoot.zxdg_output_v1.send_logical_position(mut w.clients[c].out, to, narrow(w.outputs[o].x), narrow(w.outputs[o].y))
+    w.tell_extent(c, to, o)
+    scoot.zxdg_output_v1.send_name(mut w.clients[c].out, to, std.bytes.of_str(w.outputs[o].name))
+    scoot.zxdg_output_v1.send_description(mut w.clients[c].out, to, about(w.outputs[o].name))
+    if to.version < 3 { scoot.zxdg_output_v1.send_done(mut w.clients[c].out, to) }
+    scoot.wl_output.send_done(mut w.clients[c].out, own)
+}
+
+priv fn World.tell_extent(mut w: World, c: u32, to: scoot.wire.To, o: u64) {
+    let all = w.rounded(o)
+    scoot.zxdg_output_v1.send_logical_size(mut w.clients[c].out, to, all.w.to_i32(), all.h.to_i32())
+}
+
+// The scale each surface should draw at.
+
+/// The whole number a client that knows no fractions should draw at.
+pub fn whole(scale: i64) -> i32 { ((scale + WHOLE - 1) / WHOLE).to_i32() }
+
+/// That of the output it is on, or will be.
+fn World.scale_for(w: World, c: u32, s: u32) -> i64 {
+    if w.output_at(w.clients[c].surfaces[s].entered) is .Some(o) { return w.outputs[o].scale }
+    let at = s
+    for _ in 0..2 * MAX_DEPTH + 2 {
+        if at == NONE { break }
+        let up: u32 = match w.clients[c].surfaces[at].role {
+            .Subsurface => w.clients[c].surfaces[at].parent
+            .Popup => if w.popup_of(c, at) is .Some(i) { w.popups[i].parent } else { NONE }
+            .Toplevel => { if w.window_of(c, at) is .Some(i) && w.output_at(w.windows[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
+            .Layer => { if w.layer_of(c, at) is .Some(i) && w.output_at(w.layers[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
+            _ => NONE
+        }
+        at = up
+    }
+    w.outputs[w.here()].scale
+}
+
+/// Tells a surface its scale, if it is another than it knows.
+pub fn World.tell_scale(mut w: World, c: u32, s: u32, scale: i64) {
+    let was = w.clients[c].surfaces[s].told
+    if was == scale { return }
+    w.clients[c].surfaces[s].told = scale
+    let id = w.clients[c].surfaces[s].fraction
+    if id != 0 { scoot.wp_fractional_scale_v1.send_preferred_scale(mut w.clients[c].out, scoot.wire.To { id, version: 1 }, scale.to_u32()) }
+    if whole(was) == whole(scale) { return }
+    let to = w.to(c, w.clients[c].surfaces[s].id)
+    scoot.wl_surface.send_preferred_buffer_scale(mut w.clients[c].out, to, whole(scale))
+}
+
+/// Tells every surface that has come to an output of another scale.
+fn World.mind_scales(mut w: World) {
+    for c in 0u32..w.clients.len().to_u32() {
+        for s in 0u32..w.clients[c].surfaces.len().to_u32() { if w.clients[c].surfaces[s].live { w.tell_scale(c, s, w.scale_for(c, s)) } }
+    }
+}

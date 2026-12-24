@@ -14,6 +14,9 @@ test "the words for a mistake are Rust's" {
     assert wrong(["--headless", "--width"]) == "missing --width (try --help)"
     assert wrong(["--headless", "--bogus"]) == "unknown argument `--bogus` (try --help)"
     assert wrong(["--tty", "--gpu"]) == "missing a path after --gpu (try --help)"
+    assert wrong(["--headless", "--outputs"]) == "missing --outputs (try --help)"
+    assert wrong(["--headless", "--outputs", "two"]) == "invalid --outputs: `two`"
+    for n in ["0", "9"] { assert wrong(["--headless", "--outputs", n.clone()]) == "invalid --outputs: `${n}` (expected 1-8)" }
     for m in ["1920", "x1080", "1920x", "0x10", "10x0", "65536x1", "1x65536", "1920X1080", "1x2x3"] {
         assert wrong(["--tty", "--mode", m.clone()]) == "invalid --mode: `${m}`"
     }

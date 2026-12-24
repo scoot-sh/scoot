@@ -7,21 +7,26 @@ priv fn rect(x: i64, y: i64, w: i64, h: i64) -> ipc.Rect { ipc.Rect { x: small(x
 
 priv fn text(bytes: Vec<u8>) -> str { std.text.from_utf8_lossy(bytes) }
 
-const NAME: str = "headless"
-
 pub fn outputs(w: scoot.world.World) -> ipc.Response {
-    let (all, room) = (w.logical(), w.layout.usable_area(scoot.world.OUTPUT) ?? w.area())
-    let one = ipc.OutputSnapshot {
-        id: 1
-        name: NAME
-        rect: rect(0, 0, all.w, all.h)
-        scale: w.scale.to_f64() / 120.0
-        usable: ipc.Rect { x: room.x, y: room.y, width: room.w, height: room.h }
-        powered: w.powered
-        gap: .Some(w.layout.config().gap.to_u32())
+    let all: Vec<ipc.OutputSnapshot> = []
+    for o in 0..w.outputs.len() {
+        let (place, room) = (w.lies(o), w.usable(o))
+        let x: view scoot.world.Output = w.outputs[o]
+        all.push(ipc.OutputSnapshot {
+            id: x.id
+            name: x.name.clone()
+            rect: rect(place.x0, place.y0, place.width(), place.height())
+            scale: x.scale.to_f64() / 120.0
+            usable: ipc.Rect { x: room.x, y: room.y, width: room.w, height: room.h }
+            powered: x.powered
+            gap: .Some(w.layout.config().gap.to_u32())
+        })
     }
-    .Outputs([one])
+    .Outputs(all)
 }
+
+/// The output's name, and none for one that is gone.
+priv fn named(w: scoot.world.World, id: u64) -> str { if w.output_at(id) is .Some(o) { w.outputs[o].name.clone() } else { "" } }
 
 pub fn windows(w: scoot.world.World) -> ipc.Response {
     let all: Vec<ipc.WindowSnapshot> = []
@@ -33,14 +38,17 @@ pub fn windows(w: scoot.world.World) -> ipc.Response {
         let drawn = x.visible && x.geometry.width() > 0 && x.geometry.height() > 0
         let (width, height) = if drawn { (std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height())) } else { (x.slot.width(), x.slot.height()) }
         let pid = w.clients[x.client].pid
+        let (workspace, origin): (u64, Option<u64>) = if w.layout.window_workspace(p.id) is .Some(place) { (place.1, place.2) } else { (0, .None) }
         all.push(ipc.WindowSnapshot {
             id: x.id
             app_id: text(x.app)
             title: text(x.title)
             icon: if x.icon.is_empty() { .None } else { .Some(text(x.icon)) }
             pid: if pid > 0 { .Some(pid.to_u32()) } else { .None }
-            output: 1
-            workspace: if w.layout.window_workspace(p.id) is .Some(place) { place.1 } else { 0 }
+            output: x.output
+            workspace
+            adopted: origin is .Some(_)
+            origin: w.origin_name(origin)
             rect: rect(x.slot.x0, x.slot.y0, width, height)
             visible: x.visible
             focused: w.arrangement.focused == .Some(p.id)
@@ -54,21 +62,21 @@ pub fn windows(w: scoot.world.World) -> ipc.Response {
     .Windows(all)
 }
 
-pub fn columns(w: scoot.world.World) -> Option<ipc.Response> {
+pub fn columns(w: scoot.world.World, output: u64) -> Option<ipc.Response> {
     let list: Vec<scoot_core.StripColumn> = []
-    let .Some(strip) = w.layout.active_strip(scoot.world.OUTPUT, mut list) else { return .None }
+    let .Some(strip) = w.layout.active_strip(scoot_core.OutputId { n: output }, mut list) else { return .None }
     let all: Vec<ipc.ColumnInfo> = []
     for c in list {
         let app_id = if w.window_at(c.window.n) is .Some(k) { text(w.windows[k].app) } else { "" }
         all.push(ipc.ColumnInfo { x: c.x, width: c.width, windows: c.windows, window: c.window.n, app_id })
     }
-    .Some(.Columns(ipc.ColumnsSnapshot { output: 1, name: NAME, workspace: strip.workspace, focused: strip.focused, view_x: strip.view_x, view_width: strip.view_width, columns: all }))
+    .Some(.Columns(ipc.ColumnsSnapshot { output, name: named(w, output), workspace: strip.workspace, focused: strip.focused, view_x: strip.view_x, view_width: strip.view_width, columns: all }))
 }
 
-pub fn workspaces(w: scoot.world.World) -> Option<ipc.Response> {
+pub fn workspaces(w: scoot.world.World, output: u64) -> Option<ipc.Response> {
     let counts: Vec<u64> = []
-    let .Some(active) = w.layout.workspace_window_counts(scoot.world.OUTPUT, mut counts) else { return .None }
-    .Some(.Workspaces(ipc.WorkspaceSnapshot { output: 1, name: NAME, active, counts }))
+    let .Some(active) = w.layout.workspace_window_counts(scoot_core.OutputId { n: output }, mut counts) else { return .None }
+    .Some(.Workspaces(ipc.WorkspaceSnapshot { output, name: named(w, output), active, counts }))
 }
 
 const TITLE: u64 = 256
@@ -80,19 +88,19 @@ pub fn switcher(w: scoot.world.World, c: scoot.switcher.Cycle, whole: bool) -> i
     s.selected = .Some(c.chosen)
     s.selected_id = c.id()
     if !whole { return .Switcher(s) }
-    s.output = .Some(1)
-    s.output_name = .Some(NAME)
+    s.output = .Some(c.output)
+    s.output_name = if w.output_at(c.output) is .Some(o) { .Some(w.outputs[o].name.clone()) } else { .None }
     let all: Vec<ipc.SwitcherWindow> = []
     for id in c.windows {
         let it = scoot_core.WindowId { n: id }
-        let x = ipc.SwitcherWindow { id, output: 1, floating: w.layout.is_floating(it), fullscreen: w.layout.is_fullscreen(it), ring: scoot.options.hex(w.look.active) }
+        let x = ipc.SwitcherWindow { id, floating: w.layout.is_floating(it), fullscreen: w.layout.is_fullscreen(it), ring: scoot.options.hex(w.look.active) }
         if w.window_at(id) is .Some(i) {
             x.app_id = text(w.windows[i].app)
             let n = std.num.min(w.windows[i].title.len(), TITLE)
             while n < w.windows[i].title.len() && n > 0 && w.windows[i].title[n] & 0xc0 == 0x80 { n -= 1 }
             x.title = std.text.from_utf8_lossy(w.windows[i].title.view_range(0, n))
         }
-        if w.layout.window_workspace(it) is .Some(place) { x.workspace = place.1 }
+        if w.layout.window_workspace(it) is .Some(place) { x.output = place.0.n; x.workspace = place.1 }
         if w.layout.window_column(it) is .Some(place) { x.column = place.0; x.columns = place.1 }
         all.push(x)
     }

@@ -17,9 +17,9 @@ test "answers are whole whatever windows are called" {
     w.windows[0].icon = std.bytes.of_str("a \"b\"")
     let .Windows(again) = windows(w) else { return }
     assert again[0].icon == .Some("a \"b\"")
-    let .Some(counts) = workspaces(w) else { std.r#test.fail_msg("no workspaces"); return }
+    let .Some(counts) = workspaces(w, 1) else { std.r#test.fail_msg("no workspaces"); return }
     assert line(counts) == "{\"type\":\"workspaces\",\"output\":1,\"name\":\"headless\",\"active\":0,\"counts\":[1,0]}\n"
-    let .Some(.Columns(strip)) = columns(w) else { std.r#test.fail_msg("no columns"); return }
+    let .Some(.Columns(strip)) = columns(w, 1) else { std.r#test.fail_msg("no columns"); return }
     assert strip.columns.len() == 1 && strip.columns[0].app_id == "\"}" && strip.focused == .Some(0)
     let .Outputs(outs) = outputs(w) else { return }
     assert outs[0].rect == (ipc.Rect { width: 400, height: 300 }) && outs[0].scale == 1.0 && outs[0].powered && outs[0].gap == .Some(12)

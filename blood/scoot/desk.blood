@@ -5,13 +5,20 @@ namespace scoot.desk
 @derive(Copy)
 priv struct Waiter { from: u64, quiet_ns: u64, until_ns: u64, since_ns: u64 }
 
+/// The last of each event that went out for an output.
+priv struct Told {
+    output: u64
+    columns: std.bytes.Bytes = std.bytes.Bytes.new()
+    workspaces: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
 pub struct Desk {
     priv server: scootkit.control.Server
     priv turn: u64 = 0
     priv waiters: Vec<Waiter> = []
-    /// The last of each event that went out.
-    priv columns: std.bytes.Bytes = std.bytes.Bytes.new()
-    priv workspaces: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv told: Vec<Told> = []
+    /// Someone hears of workspaces, and knows how they were.
+    priv counting: bool = false
     priv scratch: std.bytes.Bytes = std.bytes.Bytes.new()
     priv news: u64 = 0
     /// Who has just subscribed, and to what.
@@ -100,7 +107,7 @@ pub fn Desk.takes(mut d: Desk, from: u64, r: ipc.Request) -> Taken {
             if kinds == 0 { return refusal("subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\", \"columns\", \"switcher\", \"accessibility\", \"toast\"), or open a connection for requests instead") }
             if !d.server.subscribe(i, kinds) { return refusal("too many subscribers") }
             // The columns as they are now, to begin with.
-            if kinds & scoot.translate.bit(.Columns) != 0 { d.columns.clear() }
+            if kinds & scoot.translate.bit(.Columns) != 0 { for i in 0..d.told.len() { d.told[i].columns.clear() } }
             d.news = 0
             d.new = .Some((from, kinds))
             .Now(.Subscribed(events.clone()))
@@ -158,20 +165,24 @@ pub fn Desk.publish(mut d: Desk, kind: ipc.EventKind, r: ipc.Response) needs { s
 pub fn Desk.tell(mut d: Desk, w: scoot.world.World) needs { scootkit.sys.Sys } {
     if d.news == w.news { return }
     d.news = w.news
-    if d.wanted(.Columns) && scoot.report.columns(w) is .Some(r) {
-        ipc.encode_response_into(mut d.scratch, r)
-        if !d.scratch.view_of().eq(d.columns.view_of()) {
-            std.mem.swap(mut d.scratch, mut d.columns)
-            d.server.publish(scoot.translate.bit(.Columns), d.columns.view_of())
+    d.told.retain { x => w.output_at(x.output) is .Some(_) }
+    for o in w.outputs {
+        let i = d.told.find_index({ x => x.output == o.id }) ?? d.told.len()
+        if i == d.told.len() { d.told.push(Told { output: o.id }) }
+        if d.wanted(.Columns) && scoot.report.columns(w, o.id) is .Some(r) {
+            ipc.encode_response_into(mut d.scratch, r)
+            if !d.scratch.view_of().eq(d.told[i].columns.view_of()) {
+                std.mem.swap(mut d.scratch, mut d.told[i].columns)
+                d.server.publish(scoot.translate.bit(.Columns), d.told[i].columns.view_of())
+            }
         }
+        if !d.wanted(.Workspace) { continue }
+        let .Some(r) = scoot.report.workspaces(w, o.id) else { continue }
+        ipc.encode_response_into(mut d.scratch, r)
+        if d.scratch.view_of().eq(d.told[i].workspaces.view_of()) { continue }
+        std.mem.swap(mut d.scratch, mut d.told[i].workspaces)
+        // The first subscriber hears of changes only.
+        if d.counting { d.server.publish(scoot.translate.bit(.Workspace), d.told[i].workspaces.view_of()) }
     }
-    if !d.wanted(.Workspace) { d.workspaces.clear(); return }
-    let .Some(r) = scoot.report.workspaces(w) else { return }
-    ipc.encode_response_into(mut d.scratch, r)
-    // A new subscriber hears of changes only.
-    let first = d.workspaces.is_empty()
-    if !d.scratch.view_of().eq(d.workspaces.view_of()) {
-        std.mem.swap(mut d.scratch, mut d.workspaces)
-        if !first { d.server.publish(scoot.translate.bit(.Workspace), d.workspaces.view_of()) }
-    }
+    d.counting = d.wanted(.Workspace)
 }

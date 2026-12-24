@@ -52,7 +52,7 @@ class Client:
         self.log, self.last, self.got = [], {}, []
         self.display = self.thing('wl_display', 1, 1)
         self.registry = self.display.get_registry()
-        self.globals = {}
+        self.globals, self.outputs, self.bound = {}, [], set()
         self.sync()
         self.log.clear()
 
@@ -137,12 +137,14 @@ class Client:
             elif kind == 'object':
                 x = self.things.get(x) if x else None; shown.append(x.label if x else 'null')
             elif kind == 'fixed': x /= 256; shown.append(f'{x:g}')
-            elif 'serial' in a: shown.append('#')
+            elif 'serial' in a or thing.iface == 'wl_registry' and a == 'name': shown.append('#')
             elif a in ('time', 'tv_nsec', 'tv_sec_lo', 'tv_sec_hi', 'seq_lo'): shown.append('t')
             else: shown.append(str(x))
             values.append(x)
         self.last[thing.label, name] = self.last[thing.iface, name] = values
-        if thing.iface == 'wl_registry' and name == 'global': self.globals[values[1]] = (values[0], values[2])
+        if thing.iface == 'wl_registry' and name == 'global': 
+            self.globals[values[1]] = (values[0], values[2])
+            if values[1] == 'wl_output': self.outputs.append(values[0])
         if thing.iface == 'wl_display' and name == 'delete_id':
             if self.things.pop(values[0], None) and values[0] < 0xff000000: self.free.append(values[0]); self.free.sort(reverse=True)
             return
@@ -202,6 +204,9 @@ class World:
         open(self.dir + '/config/scoot/config.toml', 'w').write(config)
         env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', **env)
         env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
+        if 'SCOOT_TEST_HOTPLUG' in env:
+            env['SCOOT_TEST_HOTPLUG'] = self.dir + '/plug'; os.mkfifo(self.dir + '/plug')
+            self.plug = os.open(self.dir + '/plug', os.O_RDWR | os.O_NONBLOCK)
         self.err = open(self.dir + '/err', 'w')
         self.proc = subprocess.Popen([scoot, '--headless', '--width', '1280', '--height', '800', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot = [], [], [], sys.argv[1]
@@ -223,6 +228,16 @@ class World:
         # wait_idle ends its connection.
         s = socket.socket(socket.AF_UNIX); s.connect(self.dir + '/s'); f = s.makefile('rw')
         f.write(json.dumps({'type': 'wait_idle', 'quiet_ms': ms, 'timeout_ms': 3000}) + '\n'); f.flush(); f.readline(); s.close()
+
+    def replug(self, what):
+        """+ plugs an output in, - takes the newest away. Rust: only its debug builds."""
+        import time
+        os.write(self.plug, what.encode()); time.sleep(0.15); self.still()
+
+    def tell(self, name, *fields, **request):
+        """An answer over the socket, or some fields of each thing in it."""
+        r = self.ask(**request)
+        for x in r.get(name, r) if name else [r]: self.note(name, ' '.join(f'{f}={x.get(f)}' for f in fields or sorted(x)))
 
     def move(self, x, y): self.ask(type='pointer_move', x=x, y=y)
     def button(self, pressed, button='left'): self.ask(type='pointer_button', button=button, pressed=pressed)

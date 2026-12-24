@@ -26,11 +26,13 @@ pub fn Gpu.open(width: i64, height: i64) -> Gpu needs { scoot_gl.Loader, scoot_g
 
 priv fn area(r: scoot.world.Rect) -> scoot_gl.Area { scoot_gl.Area { x: r.x0, y: r.y0, w: r.width(), h: r.height() } }
 
-/// As `Painter.draw`. What it returns is why the GPU is of no more use; the
+/// As `Painter.draw`, while there is one output. What it returns is why the GPU is of no more use; the
 /// painter must then draw everything.
 pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World) -> str needs { scoot.sys.Sys, scoot_gl.Driver } {
     let from = std.perf.now_ns()
-    p.plan.next(mut w)
+    w.changed = false
+    p.face(w, 0)
+    p.plan.next(mut w, 0)
     p.deep = p.plan.deep()
     let why = g.dress(p.plan)
     if why.is_empty() {
@@ -49,6 +51,16 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
     p.frames += 1
     p.spent_ns += std.perf.now_ns() - from
     ""
+}
+
+/// Takes the painter's place again: the target has none of what was drawn.
+pub fn Gpu.back(mut g: Gpu, mut p: scoot.paint.Painter, w: scoot.world.World) -> str needs { scoot_gl.Driver } {
+    p.face(w, 0)
+    p.plan.forget()
+    // Textures missed what clients drew meanwhile.
+    for s in g.skins { g.glass.drop(s.texture) }
+    g.skins.clear()
+    try { g.resize(p.width, p.height)?; "" } catch { scoot_gl.NoGpu { why } => why }
 }
 
 /// Finds each surface its texture and drops those of surfaces that are gone.
