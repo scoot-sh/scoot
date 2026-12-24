@@ -12,7 +12,8 @@ try() { say "$1"; key Return; }
 begin() { session "${1:-1280}" "${2:-800}" "${3:-1}"; }
 start() { lock $P "$@"; until_locked && echo locked || echo "not locked"; sleep .6; }
 # Its words, without the program's own name.
-words() { sed "s/^[^:]*: //" $XDG_RUNTIME_DIR/lock.log | grep -v "screen reader"; }
+# The folders of this run get one name, and the faults of a look one order.
+words() { sed "s/^[^:]*: //; s/$WAYLAND_DISPLAY/DISPLAY/g; s/blood-ui-\(run\|cfg\)\.[A-Za-z0-9]*/\1/g" $XDG_RUNTIME_DIR/lock.log | grep -v "screen reader" | sort; }
 finish() { ended; at end; words; close; }
 
 basic() { begin; start; snap rest; say wrong; sleep .4; snap typed; key Return; sleep .8; at wrong; snap failed
@@ -31,7 +32,7 @@ scale2() { begin 1600 1000; m output-scale 1 2 > /dev/null; start; snap rest; tr
 sizes() { for s in "800 600" "480 360" "1920 1080" "300 900" "200 120"; do begin $s; start; snap "${s/ /x}"; try right; finish; done; }
 outputs() { begin 1000 700 3; start; for i in 1 2 3; do snap rest$i --output $i; done; m output-power 1 off > /dev/null; sleep .6; for i in 2 3; do snap dark$i --output $i; done
   m output-power 1 on > /dev/null; sleep .6; for i in 1 2 3; do snap lit$i --output $i; done; try right; finish; }
-named() { begin 1000 700 2; n=$(m outputs | tr ',' '\n' | grep -o '"name":"[^"]*"' | sed -n 2p | cut -d'"' -f4); start --output "$n"; for i in 1 2; do snap $i --output $i; done; m output-power 2 off > /dev/null; sleep .6; snap away --output 1; try right; finish; }
+named() { begin 1000 700 2; start --output headless-2; for i in 1 2; do snap $i --output $i; done; m output-power 2 off > /dev/null; sleep .6; snap away --output 1; try right; finish; }
 second() { begin; start; mine && $P --font $FONT > $XDG_RUNTIME_DIR/second.log 2>&1; echo "second exit $?"; sed "s/^[^:]*: //" $XDG_RUNTIME_DIR/second.log | grep -v "screen reader"; at both; try right; finish; }
 killed() { begin; start; say half; kill -9 $L; wait $L 2>/dev/null; sleep .3; at dead; try right; sleep .3; at typed; start; snap back; try right; finish; }
 ready() { begin; mine; rm -f $XDG_RUNTIME_DIR/r; $P --font $FONT --ready-fd 7 7> $XDG_RUNTIME_DIR/r 2> $XDG_RUNTIME_DIR/lock.log & L=$!; until_locked; sleep .6; od -An -c $XDG_RUNTIME_DIR/r; try right; finish; }
@@ -39,5 +40,33 @@ gone() { begin; start; kill $SP; wait $SP 2>/dev/null; ended; words; rm -rf $XDG
 wrongfd() { begin; mine; for a in "--ready-fd 9" "--ready-fd 1" "--output" "--nothing"; do $P $a 9>&- 2> $XDG_RUNTIME_DIR/lock.log; echo "exit $?"; words; done; mine; $P --ready-fd 8 8< /dev/null 2> $XDG_RUNTIME_DIR/lock.log; echo "exit $?"; words; at end; L=; close; }
 alone() { begin; W=$WAYLAND_DISPLAY; WAYLAND_DISPLAY=nothing-here $P > /dev/null 2>&1; echo "exit $?"; at end; L=; close; }
 
-ALL="basic edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone"
+# A light look at large, a picture behind it, and two keyboard layouts.
+look() { begin; printf '%s\n' "$1" > $XDG_STATE_HOME/scoot/look/greet.toml; start; snap rest; say wro; sleep .4; snap typed; say ng; key Return; sleep .8; snap failed; try right; finish; }
+light() { look 'font-size = 18
+radius = 4
+text-side = "right"
+[colors]
+background = "#f4efe6"
+foreground = "#2b2a27"
+dim = "#77736a"
+accent = "#3a6ea5"
+urgent = "#b3261e"
+surface = "#ffffff"
+border = "#c9c2b4"
+accent-fg = "#ffffff"'; }
+still() { look 'motion = "none"
+radius = 0'; }
+badlook() { look 'font-size = 900
+radius = "round"
+motion = 3
+nonsense = 1
+[colors]
+accent = "#zzz"'; }
+tornlook() { look 'font-size = = 3'; }
+picture() { begin 1280 800 2; F=$XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.lockscreen; mkdir -p $F; magick -size 640x400 gradient:'#d08040'-'#203060' PNG24:$F/a.png; head -c 900 $F/a.png > $F/b.png
+  printf 'headless\t%s\nheadless-2\t%s\n' $F/a.png $F/b.png > $F/index
+  start; for i in 1 2; do snap $i --output $i; done; try no; sleep .8; snap failed --output 1; try right; finish; }
+layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS; start; snap us; key super+space; sleep .4; snap de; say z; key BackSpace; try right; finish; }
+
+ALL="basic edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone light still badlook tornlook picture layouts"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

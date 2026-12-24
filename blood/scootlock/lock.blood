@@ -24,6 +24,8 @@ priv struct Cover {
     screen: Option<scootui.draw.screen.Screen> = .None
     /// The ground, and each part's words, are to be drawn anew.
     whole: bool = false
+    /// Behind the ground, from its layout until it is drawn.
+    picture: Option<scootui.draw.picture.Picture> = .None
     owes: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: true, card: true }
     /// Painted, but not shown yet.
     unshown: [scootui.draw.geom.Rect; 2] = [scootui.draw.geom.NONE; 2]
@@ -413,7 +415,9 @@ priv fn Locker.fit(mut l: Locker, i: u64) needs { std.sys.Clock, std.sys.Env, st
     let .Some(size) = l.shell.size(l.views[i].surface) else { return }
     let scale = size.scale120 / 120
     let output = l.views[i].output
-    let screen = scootui.draw.screen.Screen.fit(size.width, size.height, scale, mut l.kit, l.picture(output).picture)
+    let picture = l.picture(output)
+    let screen = scootui.draw.screen.Screen.fit(size.width, size.height, scale, mut l.kit, picture)
+    l.views[i].picture = move picture
     for p: u64 in 0..2 {
         l.shell.place(l.views[i].parts[p], screen.bands[p].rect, scale)
         l.views[i].unshown[p] = scootui.draw.geom.Rect { x: 0, y: 0, w: screen.bands[p].rect.w, h: screen.bands[p].rect.h }
@@ -423,13 +427,13 @@ priv fn Locker.fit(mut l: Locker, i: u64) needs { std.sys.Clock, std.sys.Env, st
     l.views[i].owes = scootui.draw.screen.Owes { clock: true, card: true }
 }
 
-/// Pictures are read when they are drawn and not kept.
-priv fn Locker.picture(l: Locker, output: u32) -> scootlock.backdrop.Found needs { std.os.Libc, std.sys.Fs } {
+/// The picture for an output. It is let go of once the ground is drawn.
+priv fn Locker.picture(l: Locker, output: u32) -> Option<scootui.draw.picture.Picture> needs { std.os.Libc, std.sys.Fs } {
     let name: str = ""
     for c in l.covers.list { if c.id == output { name = c.name.clone() } }
     let found = scootlock.backdrop.load(l.pictures, name)
-    if found.why != "" { warn("the backdrop for ${name}: ${found.why}") }
-    found
+    if found.why != "" { warn(found.why) }
+    found.picture
 }
 
 priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
@@ -464,13 +468,13 @@ priv fn Locker.present_ground(mut l: Locker, i: u64) needs { std.sys.Clock, std.
     let .Some(size) = l.shell.size(surface) else { return }
     let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
     if l.shell.open(surface, all, true)? is .None { return }
-    let found = l.picture(l.views[i].output)
+    let picture = l.views[i].picture.take()
     if l.views[i].screen is .Some(screen) {
         let y: i64 = 0
         while y < size.height {
             let to = std.num.min(y + ROWS, size.height)
             l.strip.clear()
-            screen.strip(found.picture, y, to, mut l.strip)
+            screen.strip(picture, y, to, mut l.strip)
             l.shell.put(surface, scootui.draw.geom.Rect { x: 0, y, w: size.width, h: to - y }, l.strip, 0, (size.width * 4).to_u64())
             y = to
         }

@@ -9,3 +9,19 @@ test "the index names files right beside it, and nothing else" {
 test "a display's name is made a file's" {
     assert tame("wayland-1") == "wayland-1" && tame("/run/x/way land") == "way_land" && tame("a/") == ""
 }
+
+test "a picture is read only where scootbg would put one" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/scootlock-backdrop-${std.sys.Clock.now()}"
+        std.sys.Fs.make_dir_all(dir)?
+        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        assert load(dir, "A").why == ""
+        std.sys.Fs.write("${dir}/bad.png", b"not a picture")?
+        std.sys.Fs.write("${dir}/index", std.bytes.of_str("A\t${dir}/bad.png\nB\t${dir}/gone.png\nC\t${dir}/link.png"))?
+        std.sys.Fs.symlink("${dir}/bad.png", "${dir}/link.png")?
+        assert load(dir, "A").why == "the backdrop for A: ${dir}/bad.png: not a picture this reads; using the look's color"
+        assert load(dir, "B").why == "the backdrop for B: ${dir}/gone.png: cannot be read; using the look's color"
+        assert load(dir, "C").why == "the backdrop for C: ${dir}/link.png: cannot be read; using the look's color"
+        assert load(dir, "D").why == ""
+    }
+}
