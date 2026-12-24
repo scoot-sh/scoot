@@ -105,9 +105,6 @@ what that reaches; `blood test scoot-ipc` does not.
 
 ## Still shaped like Rust
 
-- The JSON is written out by hand, a function to write and one to read for each
-  message, and the readers match on the position of a name in a table. One
-  description of each message, from which both are made, would be half the code.
 - The readers copy serde's wording, column numbers included. That is worth it
   only while both programs live.
 - `look`'s command line is read and thrown away; it should give a value to run.
@@ -145,7 +142,6 @@ In `blood/`, with `blood` on the PATH; `RUST` is a release `scoot`, and
     sh codec.sh 8 40000
     $PROBE_RUST gen 9 3000 | grep -a '^R' > /tmp/blood-ctl/replies
     CTL_REPLIES=/tmp/blood-ctl/replies perl cli.pl --seed 11 --count 1500 $RUST $BLOOD
-    perl cli.pl --look --count 3000 "$PROBE_RUST look" "$BLOOD look"
     perl live.pl $RUST $BLOOD $(command -v foot)
     bash edges.sh $RUST $BLOOD
     perl planted.pl COPY_OF_BLOOD

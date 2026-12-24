@@ -157,6 +157,27 @@ test "a reader that goes in the middle of a picture did not get it" {
     assert r.fresh == 0 && r.repeated == 0 && r.next(0) is .None
 }
 
+test "a stop that was heard does not wake the wait for a reader again" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (signals, told) = std.os.unix_pair()?
+        defer std.os.close_quiet(move signals)
+        defer std.os.close_quiet(move told)
+        let (reader, writer) = std.os.unix_pair()?
+        defer std.os.close_quiet(move reader)
+        defer std.os.close_quiet(move writer)
+        let _ = std.os.Libc.write(told.borrow().raw_fd(), b"x")?
+        // F_SETFL
+        let _ = std.os.Libc.fcntl(writer.borrow().raw_fd(), 4, std.os.O_NONBLOCK)?
+        let s = Spout { fd: writer.borrow().raw_fd(), ready: true, signals: signals.borrow().raw_fd(), waits: scootkit.sys.Waits.new() }
+        let much: Vec<u8> = Vec.zeroed_u8(1 << 20)
+        assert s.put(much, 1000) is .Took(_)
+        // Full: the stop wakes it at once, and then only time does.
+        assert s.put(much, 60_000) is .Full && s.stop
+        let from = std.perf.now_ns()
+        assert s.put(much, 30) is .Full && std.perf.now_ns() - from >= 25_000_000
+    }
+}
+
 test "what the compositor says about buffers" {
     let s = Shape { width: 800, height: 600, format: XRGB }
     assert terms(.Some((800, 600)), [ARGB, XRGB], .None) == .First(s)

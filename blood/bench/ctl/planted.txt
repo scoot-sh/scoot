@@ -8,12 +8,12 @@ scoot-ipc/read.blood	if whole && n > 0 && n <=	if whole && n <=
 scoot-ipc/read.blood	node.as_f64() ?? f64.INFINITY	node.as_f64() ?? 0.0
 scoot-ipc/read.blood	if n >= -0x8000_0000 {	if n > -0x8000_0000 {
 scoot-ipc/read.blood	if n <= 0x7fff_ffff {	if n <= 0x7fff_fffe {
-scoot-ipc/read.blood	under(node, 0xffff_ffff, "u32")	under(node, 0xffff_fffe, "u32")
+scoot-ipc/json.blood	under(node, 0xffff_ffff, "u32")	under(node, 0xffff_fffe, "u32")
 scoot-ipc/read.blood	f.value.is_null() || f.value.is_object() && f.value.len() == 0	f.value.is_null()
 scoot-ipc/read.blood	if names.len() == 2 {	if names.len() == 3 {
 scoot-ipc/read.blood	if c >= 16 { out.push_byte('0' + c / 16) }	if c > 16 { out.push_byte('0' + c / 16) }
 scoot-ipc/tag.blood	if at.is_some() { fail	if false { fail
-scoot-ipc/tag.blood	if n < names.len() { return n }	if n <= names.len() { return n }
+scoot-ipc/tag.blood	if n < most { return n }	if n <= most { return n }
 scoot-ipc/tag.blood	if whole { p.offset() } else { p.offset() - n }	p.offset()
 scoot-ipc/tag.blood	while end < at && line[end] != ':' { end += 1 }	
 scoot-ipc/write.blood	!= '{' { out.push_byte(',') }	!= '[' { out.push_byte(',') }
@@ -39,8 +39,8 @@ scootctl/number.blood	if n > (most - digit) / 10 { return .None }	if n > most / 
 scootctl/number.blood	if digits.starts_with("+") { return .None }	
 scootctl/number.blood	if whole.is_empty() && part.is_empty() {	if whole.is_empty() {
 scootctl/number.blood	if n.is_empty() { return .None }	
-scootctl/pretty.blood	if depth > 0 { depth -= 1 }	if depth > 1 { depth -= 1 }
-scootctl/pretty.blood	if c == '\\\\' && i < json.len() {	if false {
+scoot-look/pretty.blood	if depth > 0 { depth -= 1 }	if depth > 1 { depth -= 1 }
+scoot-look/pretty.blood	if c == '\\\\' && i < json.len() {	if false {
 scootctl/binds.blood	const WIDEST: u64 = 28	const WIDEST: u64 = 29
 scootctl/binds.blood	names[i]) == .Greater	names[i]) != .Less
 scootctl/binds.blood	if !unbound(b) { width	if true { width
@@ -56,8 +56,8 @@ scootctl/look.blood	once(mut out, value, word)?\n        } else if w.value(word,
 scootctl/look_auto.blood	hour < 24	hour <= 24
 scootctl/look_auto.blood	if light == dark { fail invalid("--schedule	if false { fail invalid("--schedule
 scootctl/look_auto.blood	x <= limit	x < limit
-scootctl/help.blood	for t in TOPICS { known.push(t.clone()) }	
-scootctl/help.blood	put_whole(mut out, "schema_version", 1)	put_whole(mut out, "schema_version", 2)
+scootctl/help.blood	for name in names_of<Verb>() { known.push(name.clone()) }	
+scootctl/help.blood	SCHEMA: u64 = 1	SCHEMA: u64 = 2
 scootctl/locking.blood	if locked { .Locked } else { .Go(.Watching) }\n            _	.Go(.Watching)\n            _
 scootctl/locking.blood	.Subscribed(_) => .Go(.Commanding)	.Subscribed(_) => .Go(.Watching)
 scootctl/locking.blood	&& locked { .Locked }	{ .Locked }
@@ -65,3 +65,11 @@ scootctl/request_docs.blood	screenshot	screenshoot
 scootctl/action_docs.blood	column	colum
 scootctl/look_text.blood	--trust	--trst
 scoot-ipc/lines.blood	if rest + bytes.len() > MAX_LINE	if rest + bytes.len() > 100_000
+scoot-ipc/derive.blood	if big && out.len() > 0 { out.push_byte('_') }	if big { out.push_byte('_') }
+scoot-ipc/derive.blood	!std.meta.attr_bool(f.attrs, "null")?	true
+scoot-ipc/derive.blood	} else { std.meta.attr_bool(f.attrs, "omit_empty")? }	} else { false }
+scoot-ipc/derive.blood	&& !std.meta.attr_bool(f.attrs, "must")?	
+scoot-ipc/derive.blood	quote { match move $slot { $(opt).Some { value } => value, _ => $default } }	quote { $default }
+scoot-ipc/json.blood	if x is .Some(v) { Json.put(v, mut out) } else { out.push_str("null") }	if x is .Some(v) { Json.put(v, mut out) } else { out.push_str("0") }
+scoot-ipc/json.blood	if i > 0 { out.push_byte(',') }	
+scootctl/words.blood	if word.contains("_") { return .None }	

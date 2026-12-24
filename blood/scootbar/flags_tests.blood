@@ -53,7 +53,9 @@ test "without a file any list given is the whole bar, with one it is that list" 
     let over_file = laid("left = [\"tray\"]\nright = [\"power\", \"|\", \"media\"]", "--left clock")?
     assert names(over_file, .Left) == " clock" && names(over_file, .Right) == " power|media"
     // A file with nothing in it is a file.
-    assert names(laid("#", "--left tray")?, .Center) == " clock"
+    let empty = parse([])?
+    over(mut empty, scootbar.flags.read(["--left", "tray"])?.given)?
+    assert names(empty, .Left) == " tray" && names(empty, .Center) == " clock"
 }
 
 test "an output's own table goes before the flags, and the flags before the rest" {

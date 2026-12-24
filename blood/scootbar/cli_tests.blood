@@ -14,7 +14,7 @@ priv fn said(line: str) -> str {
 struct Case { given: str, answer: str }
 
 /// Each as the Rust bar answers it; bench/bar/words.sh asks both.
-const CASES: [Case; 44] = [
+const CASES: [Case; 51] = [
     Case { given: "", answer: "!missing command (try --help)" },
     Case { given: "foo", answer: "!unknown command `foo` (try --help)" },
     Case { given: "deamon", answer: "!unexpected `deamon` for `scootbar` (did you mean `daemon`? see `scootbar --help`)" },
@@ -48,6 +48,13 @@ const CASES: [Case; 44] = [
     Case { given: "daemon --clock-format %-é", answer: "!`--clock-format %-é`: `%é` is not a specifier (see `scootbar daemon --help` for the list)" },
     Case { given: "daemon --clock-format %-%", answer: "!`--clock-format %-%`: `%%` is not a specifier (see `scootbar daemon --help` for the list)" },
     Case { given: "daemon --edge=bottom --outputs DP-1,eDP-1 --margin 08,4 --left= --config=/a=b --check", answer: "daemon 4 /a=b true" },
+    Case { given: "daemon --height 1024 --padding 0", answer: "daemon 2  false" },
+    Case { given: "daemon --chek", answer: "!unexpected argument `--chek` for `daemon` (try `scootbar daemon --help`)" },
+    Case { given: "daemon --clock-format \x7f", answer: "!`--clock-format \\u{7f}`: the format has a control character (a newline or a tab); the bar is one line" },
+    Case { given: "msg invoke a b --output c --output d", answer: "!`--output` given twice (try `scootbar daemon --help`)" },
+    Case { given: "msg toast a -0", answer: "!`-0` is not a whole-number toast value (`scootbar msg toast SOURCE VALUE`)" },
+    Case { given: "msg toast a +7", answer: "toast {\"protocol\":1,\"type\":\"toast\",\"source\":\"a\",\"value\":7,\"max\":100,\"muted\":false}\n" },
+    Case { given: "msg subscribe", answer: "subscribe {\"protocol\":1,\"type\":\"subscribe\",\"events\":[\"module\",\"output\"]}\n" },
     Case { given: "msg", answer: "!missing msg command (try `scootbar msg --help`)" },
     Case { given: "msg dance", answer: "!unknown msg command `dance` (try `scootbar msg --help`)" },
     Case { given: "msg qurey", answer: "!unexpected `qurey` for `msg` (did you mean `query`? see `scootbar msg --help`)" },

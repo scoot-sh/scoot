@@ -3,6 +3,8 @@
 # runs the tests of scoot-ipc and scootctl: each bug must make one fail.
 # A line there is a file, the text and what to put in its place, between tabs.
 #
+# With $PLANTED (another list) and $TESTS (packages) it does so for those.
+#
 # usage: planted.pl BLOOD_DIR [FIRST [LAST]]  or  planted.pl BLOOD_DIR = 4 12 14
 #   (BLOOD_DIR is a copy: it is changed)
 use strict;
@@ -12,17 +14,19 @@ use FindBin;
 my ($blood, $first, $last, @more) = @ARGV;
 my @only;
 if (($first // '') eq '=') { @only = ($last, @more); undef $first; undef $last }
-open(my $f, '<', "$FindBin::Bin/planted.txt") or die $!;
+open(my $f, '<', $ENV{PLANTED} // "$FindBin::Bin/planted.txt") or die $!;
 chomp(my @bugs = <$f>);
 $first //= 1;
 $last = @bugs if !$last || $last > @bugs;
+
+my $packages = $ENV{TESTS} // 'scoot-ipc scootctl scoot-look';
 
 sub slurp { open(my $f, '<:raw', $_[0]) or die "$_[0]: $!"; local $/; return <$f> }
 sub spit { open(my $f, '>:raw', $_[0]) or die $!; print $f $_[1]; close $f }
 sub plain { my %c = (n => "\n", t => "\t", "\\" => "\\"); return $_[0] =~ s/\\(.)/$c{$1}/gr }
 
 sub tests {
-    my $said = `cd $blood && timeout 100 blood test scoot-ipc scootctl --timeout 10 2>&1`;
+    my $said = `cd $blood && timeout 100 blood test $packages --timeout 10 2>&1`;
     my @failed = $said =~ /^(\S[^\n]*?) \(depth \d+, \w+\) native\n\s+(?:fail|crash|time)/mg;
     return ($?, \@failed, $said);
 }
