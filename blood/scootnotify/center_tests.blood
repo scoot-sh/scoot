@@ -287,3 +287,70 @@ test "a pointer that moves over the center costs no memory" {
         hands(mut d)
     }
 }
+
+test "each thing in the center asks for its own" {
+    provide { Zone.Utc } {
+        let past = [entry_of(1, "a"), entry_of(2, "b")]
+        let d = Drawer.new()
+        d.lay(laid(past, mut d.order, d.folded, Fit {}))
+        let wants: [(Target, bool, Option<Plea>); 12] = [
+            (.Dnd, true, .Some(.TurnDnd)), (.ClearAll, true, .Some(.ForgetAll)), (.GroupClear("a"), true, .Some(.ForgetApp("a"))),
+            (.Entry(1), true, .Some(.Visit { key: 1, token: "" })), (.Action { key: 1, action: "k" }, true, .Some(.Act { key: 1, action: "k", token: "" })), (.Dismiss(2), true, .Some(.Forget(2))),
+            (.Entry(1), false, .Some(.Forget(1))), (.Action { key: 2, action: "k" }, false, .Some(.Forget(2))), (.Group("b"), false, .Some(.ForgetApp("b"))),
+            (.Dnd, false, .None), (.ClearAll, false, .None), (.Group("b"), true, .None),
+        ]
+        for (t, left, want) in wants {
+            let at = Rect { x: 0, y: 0, w: 0, h: 0 }
+            for o in d.panel.tops { if o.0 == t { at = o.1 } }
+            for r in d.panel.rows { for o in r.targets { if o.0 == t { at = o.1.moved(0, d.panel.window.y) } } }
+            d.point(.Some((at.x + at.w / 2, at.y + 2)))
+            let got = d.press(left)
+            if got != want { std.r#test.fail_msg("${t}: ${got}") }
+        }
+        // The last one folded its group; once more opens it.
+        assert d.folded == ["b"]
+        d.lay(laid(past, mut d.order, d.folded, Fit {}))
+        assert d.panel.rows.len() == 3
+        assert d.nav.at == .Some(.Group("b")) && d.key(.Do) is .None && d.folded.len() == 0
+        assert d.key(.Clear) == .Some(.ForgetApp("b")) && d.key(.Leave) == .Some(.Leave)
+    }
+}
+
+test "the keyboard stays in its line when what it was on goes" {
+    let lines: Vec<Vec<Target>> = [[.Dnd]]
+    for i: u64 in 1..6 { lines.push([.Entry(i)]) }
+    let n = Nav {}
+    n.set(lines, .Entry(3))
+    let _ = lines.try_remove(3)
+    n.keep(lines)
+    assert n.at == .Some(.Entry(4))
+    n.set(lines, .Entry(5))
+    let _ = lines.try_remove(4)
+    n.keep(lines)
+    assert n.at == .Some(.Entry(4))
+}
+
+test "the gap closes once what left it is half gone, and few ghosts are kept" {
+    provide { Zone.Utc } {
+        let past: Vec<Entry> = []
+        for i in 1..14 { past.push(entry_of(i, "a")) }
+        let order: Vec<str> = []
+        let g = Glide.new(Look { curve: .EaseOut, motion_ms: 200 })
+        let old = laid(past, mut order, [], Fit {}).rows
+        let left: Vec<Entry> = []
+        for e in past { if e.key % 13 != 0 { left.push(e.clone()) } }
+        let new = laid(left, mut order, [], Fit {}).rows
+        let high = old[1].rect.h
+        g.turn(move old, new, [false, true], 0)
+        assert g.off(1, 0) == (high, 0) && g.off(1, 100_000_000) == (high, 0) && g.off(1, 150_000_000).0 < high && g.off(1, 300_000_000) == (0, 0)
+        // Every other row goes: each leaves alone.
+        let all = laid(past, mut order, [], Fit {}).rows
+        let cleared: Vec<bool> = []
+        for _ in 0..13 { cleared.push(cleared.len() % 2 == 1) }
+        for _ in 0..3 {
+            let same = laid(past, mut order, [], Fit {}).rows
+            g.turn(move same, all, cleared, 0)
+        }
+        assert g.ghosts.len() == 8
+    }
+}

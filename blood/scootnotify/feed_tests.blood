@@ -208,6 +208,9 @@ test "a card in the bell is told once, with a new number each time" {
     f.show(Count {})
     assert !(f.call(0) ?? "").contains("received")
     for _ in 0..2 { let _ = f.reached(.Said(BELL), 0) }
+    f.show(Count { unread: 1 })
+    assert !(f.call(0) ?? "").contains("received")
+    for _ in 0..2 { let _ = f.reached(.Said(BELL), 0) }
     f.received(41, 5)
     f.show(Count { unread: 1 })
     assert (f.call(0) ?? "").contains("\"received\":1002")
@@ -220,6 +223,7 @@ test "the bells in the bar's layout, and nothing from a broken one" {
     assert bell_across(bells, .Some("A"), false, .Top) == .Some((410, 800))
     // Another output, the other edge, or no name while there are several.
     assert bell_across(bells, .Some("B"), false, .Top) is .None && bell_across(bells, .Some("A"), true, .Bottom) is .None && bell_across(bells, .None, false, .Top) is .None
+    assert (read_bells(whole.replace("\"width\":20", "\"width\":-20")) ?? []).len() == 0
     assert read_bells("{\"type\":\"ok\"}") is .None && read_bells("") is .None
     verify.property(seed: 5, trials: 3000) { mut t =>
         let b = std.bytes.of_str(whole)

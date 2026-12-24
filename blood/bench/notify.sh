@@ -33,9 +33,8 @@ END
   sleep .3; end; wait 2>/dev/null
   # Times of day, and this run's own paths and program, are not part of it.
   sed -i -E "s#$dir#DIR#g; s#$B#scootnotify#g; s/[0-9]{13}/TIME/g; s/pid [0-9]+/pid N/g" "$T".{said,log,bar,scoot,ran,events} 2>/dev/null
-  # What this script ends, and what only surfaces need: the layout, scoot's
-  # outputs, the look; those parts are not in the Blood daemon yet.
-  sed -i -E '/no look layer|headless$|draws no cards|the bus went away/d; /"type":"(layout|outputs|highlight-window)"/d' "$T".{said,log,bar,scoot,second} 2>/dev/null
+  # Whether a program sees its bus end before it is ended itself is chance.
+  sed -i -E '/the bus went away/d' "$T".log 2>/dev/null
   jq -c 'select(.interface!="org.freedesktop.DBus" and .type!="method_call" and .sender!="org.freedesktop.DBus" and .member!="Disconnected")|[.type,.path,.interface,.member,.error_name,.payload]' "$T.wire" 2>/dev/null | sed "s#$dir#DIR#g" >"$T.bus"; rm -f "$T.wire"
   rm -rf "$dir"
 }

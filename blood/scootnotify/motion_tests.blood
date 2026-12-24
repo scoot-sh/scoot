@@ -118,8 +118,8 @@ test "a press, a pull and a flick" {
         let t: u32 = 0xffff_fff0
         g.move_to(150.0, 20.0, t, false)
         assert g.down(LEFT, body, 9, t) is .None
-        g.move_to(to, 20.0, std.u32.wrapping_add(t, 30), false)
-        let got = said_by(g.up(LEFT, s, std.u32.wrapping_add(t, 30 + wait)))
+        g.move_to(to, 20.0, std.u32.wrapping_add(t, 10), false)
+        let got = said_by(g.up(LEFT, s, std.u32.wrapping_add(t, 10 + wait)))
         if got != want { std.r#test.fail_msg("to ${to} in ${wait}: ${got}, not ${want}") }
         assert g.drag() is .None && g.up(LEFT, s, 0) is .None
     }
@@ -136,4 +136,16 @@ test "a press, a pull and a flick" {
     assert g.up(LEFT, s, 0) is .None
     let _ = g.down(LEFT, .Card { id: 7, part: .Button(0) }, 6, 0)
     assert g.up(LEFT, s, 0) is .None
+}
+
+test "of many cards that fly at once the first are in the bell early, none is lost" {
+    let ids: Vec<u32> = []
+    for i: u32 in 1..13 { ids.push(i) }
+    let gone = ids.map({ i => (i, Reason.Expired) })
+    let m = Moves.new(Look { motion_ms: 200, curve: .EaseOut }, Corner {}, 14)
+    m.bell = .Some(Spot { x: 0.0, y: 0.0 })
+    m.turn(pile(ids, [60]), pile([], [60]), 0, gone, .None)
+    assert m.leavers.len() == MAX_LEAVERS && m.landed == [1, 2, 3, 4]
+    m.stop()
+    assert m.landed == ids
 }
