@@ -264,7 +264,7 @@ pub fn Launcher.launch(mut l: Launcher, argv: [str], extra: [str], now: u64) -> 
     if argv.len() == 0 { return "an empty command" }
     l.reap()
     if l.running.len() >= MAX_RUNNING { return l.full(argv[0], now) }
-    let child = try { start(argv, extra, false, false)? } catch {
+    let child = try { start(argv, extra, false)? } catch {
         std.os.Errno { code } => return "cannot run `${argv[0]}`: ${std.os.Errno.message(std.os.Errno { code })}"
     }
     l.running.push(Running { child, name: short(argv[0]), since: now })
