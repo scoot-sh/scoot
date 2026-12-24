@@ -1,9 +1,9 @@
 # How scoot's apps should be drawn: a trial on the launcher
 
 **Use `scootkit` and `scootui` (way C), on the CPU.** Do not build the apps on
-`pkg/ui` now. Of the two ways that need no GPU it opens in less than half the
-time, costs half as much for a key, builds three times as fast and needs no C
-compiler. No way beat Rust's panel on memory or CPU yet, though it draws less
+`pkg/ui` now. Of the two ways that need no GPU it opens in about half the
+time, costs half as much for a key on a calm machine, builds from nothing three
+times as fast and needs no C compiler. No way beat Rust's panel on memory or CPU yet, though it draws less
 (see the table).
 
 ## What was built
@@ -42,8 +42,9 @@ Not like for like, so read the last column with care:
 - Rust's panel is 520x282 and opens in one frame. The trial's is 640x448, twice
   the pixels, and its motion draws about 22 frames. That is most of the opening.
 - Rust's build, tests and size are those of the whole launcher.
-- Earlier rounds under load put C's memory at 6.7 to 8.0 MB and a key at 0.75 to
-  1.6 ms. B was never cheaper for a key; it was for a step in one round.
+- Earlier rounds, on a busier machine, were closer: C's key took 1.1 to 1.6 ms and
+  B's 1.0 to 2.0 ms, and in some B was the cheaper for a key or a step. C opened in
+  about half the time or less in all of them. Its memory was 6.7 to 8.0 MB.
 - A ran on lavapipe, a GPU made of CPU. Its CPU, memory and opening say nothing
   about a real GPU. That, its power use and its latency cannot be judged here.
 
