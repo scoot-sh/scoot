@@ -137,7 +137,7 @@ priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: K
         p.field.bare(mut on, kit.look, card, x, y)
         return .None
     }
-    let row_wake = p.message.say(mut kit.text, card.row, now)
+    let row_wake = p.message.say(mut kit.text, card.row, card.reduced_motion, now)
     let field_wake = p.field.observe(kit.look, card, now)
     let share = p.message.share(now)
     p.disc.paint(mut on, mut kit.text, kit.look, dark, kit.avatar, place.avatar)

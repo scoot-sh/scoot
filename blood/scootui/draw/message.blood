@@ -61,14 +61,16 @@ pub fn Message.forget(mut m: Message) {
 
 /// Shows `row` from `now` on. Returns in how many milliseconds it will look
 /// different by itself.
-pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootui.draw.card.Row, now: u64) -> Option<u64> {
+pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootui.draw.card.Row, still: bool, now: u64) -> Option<u64> {
+    // With reduced motion it comes no slower than the last one goes.
+    let ms = if still { OUT_MS } else { IN_MS }
     m.next.clear()
     let wake: Option<u64> = .None
     match row {
         .Empty => m.retire(now)
         .Line { kind, text: words } => {
             scootui.draw.bound.into(std.bytes.of_str(words), scootui.draw.bound.MESSAGE, mut m.next)
-            m.show(mut text, .Said(kind), now)
+            m.show(mut text, .Said(kind), ms, now)
         }
         .Lockout { left_ms, pam } => {
             let left = std.num.min(left_ms, LONGEST)
@@ -79,7 +81,7 @@ pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootu
             } else if left > 0 {
                 wake = .Some(left)
             }
-            m.show(mut text, .Locked, now)
+            m.show(mut text, .Locked, ms, now)
         }
     }
     if m.shown.moving(now) || m.leaving.moving(now) { .Some(0) } else { wake }
@@ -114,14 +116,14 @@ priv fn Message.retire(mut m: Message, now: u64) {
     m.shown.voice = .None
 }
 
-priv fn Message.show(mut m: Message, mut text: scootui.draw.text.Text, voice: Voice, now: u64) {
+priv fn Message.show(mut m: Message, mut text: scootui.draw.text.Text, voice: Voice, ms: u64, now: u64) {
     if m.next.len() == 0 { return m.retire(now) }
     if m.shown.voice is .Some(old) && old == voice && m.shown.text.view_of().eq(m.next) { return }
     m.retire(now)
     std.mem.swap(mut m.shown.text, mut m.next)
     m.shown.voice = .Some(voice)
     m.shown.at = now
-    m.shown.ms = IN_MS
+    m.shown.ms = ms
     m.shown.from = 0.0
     m.shown.lay(mut text, scootui.draw.text.Run { em: m.em, weight: voice.weight() }, m.width)
 }

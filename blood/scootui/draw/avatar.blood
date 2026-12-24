@@ -69,7 +69,8 @@ priv fn initials(name: str) -> str {
     for i in 0..words.len() { if words[i] == ' ' { last = i + 1 } }
     for i in 0..seen(words, 0) { out.push(words[i]) }
     if last > 0 { for i in last..seen(words, last) { out.push(words[i]) } }
-    std.text.upper(std.text.from_utf8_lossy(out))
+    // The one letter whose capital is two.
+    std.text.replace(std.text.upper(std.text.from_utf8_lossy(out)), "ß", "SS")
 }
 
 /// The tile's color and that of the letters on it.
