@@ -137,7 +137,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let tap = if o.what == .Headless { server.open_plug()? } else { -1 }
     let gpu = gpu(o, settings, width, height)?
     let host: Option<nested.Nested> = if o.what == .Nested { .Some(window(o, dir)?) } else { .None }
-    let stop = sys.stop_signals()?
+    let stop = signal.catch_all()?
     let front = display(dir)?
     let desk = try { desk.Desk.open(socket)? } catch {
         scootkit.control.Unusable { why } => {

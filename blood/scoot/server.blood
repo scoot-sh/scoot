@@ -117,7 +117,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
 /// What wakes the compositor.
 @derive(Copy, Eq)
 pub enum Source {
-    /// It is asked to end.
+    /// It is asked to end, or to read the settings again.
     Stop
     /// A client knocks, or said something.
     Listener
@@ -173,7 +173,12 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     let ready: [bool; 4] = [false; 4]
     while turn.next() is .Some((who, how)) {
         match who {
-            .Stop => { stopped = true }
+            .Stop => match scoot.signal.asked(stop) {
+                .Stop => { stopped = true }
+                // It says itself what went wrong.
+                .Reload => { let _ = try { s.reload()? } catch { Refused { .. } => .Ok { locked: false } } }
+                .Nothing => {}
+            }
             .Listener => s.accept()
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
             .Door => s.desk.accept()
