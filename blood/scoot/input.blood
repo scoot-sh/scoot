@@ -14,6 +14,8 @@ pub enum Input {
     Wheel { wheel: scoot.wheel.Wheel }
     /// The last frame is on the screen.
     Shown
+    /// The same of one of several screens.
+    Lit { output: u64 }
     /// The screen no longer reads this buffer.
     Returned { buffer: u64 }
     /// The window was closed.
@@ -46,10 +48,8 @@ pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Uns
         .Move { dx, dy } => s.world.point(time, s.world.seat.x + dx, s.world.seat.y + dy)
         .Button { button, down } => s.world.button(time, button, down)
         .Wheel { wheel } => s.spin(wheel)
-        .Shown => {
-            if std.mem.replace(mut s.veiled, false) { s.world.guard.shown() }
-            if s.pace.shown() { s.world.presented(time) }
-        }
+        .Shown => if s.pace.shown() { s.world.presented(time) }
+        .Lit { output } => s.lit(output, time)
         .Returned { buffer } => s.swap.back(buffer)
         .Close => { s.quit = true }
     }

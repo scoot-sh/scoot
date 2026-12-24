@@ -264,15 +264,20 @@ pub fn World.settle(mut w: World) {
 }
 
 /// A frame is out: everyone who asked and can be seen may draw the next.
-pub fn World.presented(mut w: World, time: u32) {
+pub fn World.presented(mut w: World, time: u32) { w.presented_on(time, 0) }
+
+/// The same for those on output `output`, or on any when that is 0.
+pub fn World.presented_on(mut w: World, time: u32, output: u64) {
     if !w.ticking { return }
     w.ticking = false
     let kept: u64 = 0
     for i in 0..w.waiting.len() {
         let spot = w.waiting[i]
         let hidden = w.guard.is_shut() && w.clients[spot.client].surfaces[spot.surface].seen != w.stackings
-        let on = !hidden && w.is_lit(w.clients[spot.client].surfaces[spot.surface].entered) || w.seat.cursor is .Surface { spot: own, .. } && own == spot
-        if !on {
+        let on = !hidden && w.is_lit(w.clients[spot.client].surfaces[spot.surface].entered) || w.is_cursor(spot)
+        let elsewhere = on && output != 0 && w.clients[spot.client].surfaces[spot.surface].entered != output && !w.is_cursor(spot)
+        if elsewhere { w.ticking = true }
+        if !on || elsewhere {
             w.waiting[kept] = spot
             kept += 1
             continue
@@ -288,6 +293,15 @@ pub fn World.presented(mut w: World, time: u32) {
         w.clients[spot.client].surfaces[spot.surface].waiting = false
     }
     w.waiting.truncate(kept)
+}
+
+priv fn World.is_cursor(w: World, spot: Spot) -> bool { w.seat.cursor is .Surface { spot: own, .. } && own == spot }
+
+/// Whether somebody on output `output` waits to hear that a frame is out.
+pub fn World.awaits(w: World, output: u64) -> bool {
+    if !w.ticking { return false }
+    for spot in w.waiting { if w.clients[spot.client].surfaces[spot.surface].entered == output || w.is_cursor(spot) { return true } }
+    false
 }
 
 /// Whether output `id` is there and on.

@@ -1,0 +1,131 @@
+/// One connector that is driven, and the output it is for the clients.
+namespace scoot.tty
+
+pub struct Head {
+    /// Its output's number; 0 until it has one.
+    pub output: u64 = 0
+    /// What its connector is called.
+    pub name: str
+    pub way: scoot.drm.Way
+    pub monitor: scoot.monitor.Monitor
+    pub pace: scoot.pace.Pace = scoot.pace.Pace.new()
+    /// The pointer as its buffers have it.
+    pub hand: scoot.paint.Hand = scoot.paint.Hand.new()
+    priv buffers: [scoot.drm.Dumb; 2]
+    /// Read by the screen until it was given a new one.
+    priv old: Vec<scoot.drm.Dumb> = []
+    /// When the last flip was asked for.
+    priv since: u64 = 0
+    /// What the user wants, whoever has the seat.
+    pub on: bool = true
+    /// The connector's switch, and whether it is off by us.
+    priv switch: u32
+    priv dark: bool = false
+    /// The last frame it was given has nothing of the session, and it shows it.
+    pub veiled: bool = false
+    pub covered: bool = false
+    /// It refuses everything; the next try is then.
+    priv rests: u64 = 0
+    priv told: bool = false
+}
+
+/// How long a screen that refuses everything is left alone.
+priv const REST_NS: u64 = 1_000_000_000
+
+priv fn whole(way: scoot.drm.Way) -> scoot.world.Rect { scoot.world.Rect.sized(0, 0, way.width.to_i64(), way.height.to_i64()) }
+
+pub fn Head.size(h: Head) -> (i64, i64) { (h.way.width.to_i64(), h.way.height.to_i64()) }
+
+/// When it should have its turn. `news`: there may be something to draw.
+pub fn Head.due(h: Head, news: bool) -> Option<u64> {
+    if !h.monitor.awake { return .None }
+    if news || h.monitor.ready() { return .Some(h.pace.due()) }
+    if h.monitor.is_tired() { return .Some(h.rests) }
+    // An answer that never comes must not keep the last frame from the screen.
+    if h.monitor.queues() { .Some(h.since + scoot.monitor.LOST_NS) } else { .None }
+}
+
+/// The last frame is on the screen.
+pub fn Head.landed(mut h: Head) { h.covered = h.veiled }
+
+priv fn pair(mut card: scoot.drm.Card, way: scoot.drm.Way) -> [scoot.drm.Dumb; 2] needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let a = card.buffer(way.width, way.height)?
+    let b = try { card.buffer(way.width, way.height)? } catch { std.os.Errno { code } => {
+        card.free(a)
+        fail std.os.Errno { code }
+    } }
+    [a, b]
+}
+
+fn Head.new(mut card: scoot.drm.Card, name: str, move way: scoot.drm.Way) -> Head needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let buffers = pair(mut card, way)?
+    let switch = card.switch_of(way.connector)
+    Head { name: name.clone(), monitor: scoot.monitor.Monitor.new(whole(way)), way, buffers, switch }
+}
+
+/// Drives it another way from the next frame on.
+fn Head.turn_to(mut h: Head, mut card: scoot.drm.Card, name: str, move way: scoot.drm.Way) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let buffers = pair(mut card, way)?
+    for d in h.buffers { h.old.push(d) }
+    h.buffers = buffers
+    if way.controller != h.way.controller { card.dark(h.way.controller) }
+    if way.connector != h.way.connector { h.switch = card.switch_of(way.connector); h.dark = false }
+    h.name = name.clone()
+    h.monitor = h.monitor.anew(whole(way))
+    h.way = way
+    h.pace = scoot.pace.Pace.new()
+    h.hand = scoot.paint.Hand.new()
+}
+
+/// Forgets a card that is lost, for the same on another descriptor.
+fn Head.start_over(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    h.buffers = pair(mut card, h.way)?
+    h.monitor = h.monitor.anew(whole(h.way))
+    h.pace = scoot.pace.Pace.new()
+    h.hand = scoot.paint.Hand.new()
+}
+
+fn Head.let_go(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    for d in h.old { card.free(d) }
+    h.old.clear()
+    for d in h.buffers { card.free(d) }
+    h.buffers = [scoot.drm.Dumb {}; 2]
+}
+
+/// Lights it, or not: with whatever it is given next, never with what it had.
+fn Head.light_or_not(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+    if h.on { h.monitor.wake(); return }
+    h.monitor.sleep()
+    h.dark = true
+    h.covered = false
+    try { card.switch(h.way.connector, h.switch, false)? } catch { std.os.Errno { .. } => card.dark(h.way.controller) }
+}
+
+pub enum Gave { Nothing, Waits, Shown, Refused { code: i32 } }
+
+/// Gives the screen the frame if it can take one.
+fn Head.show(mut h: Head, mut card: scoot.drm.Card, frame: [u8], now: u64) -> Gave needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    if now.saturating_sub(h.since) > scoot.monitor.LOST_NS { h.monitor.overdue() }
+    if h.monitor.is_tired() && now >= h.rests { h.monitor.rest() }
+    let .Some(c) = h.monitor.next() else { return .Nothing }
+    h.buffers[c.buffer].fill(frame, h.way.width.to_i64(), c.stale)
+    try {
+        match c.how {
+            .Light => card.light(h.way, h.buffers[c.buffer])?
+            .Flip { number } => card.flip(h.way, h.buffers[c.buffer], number)?
+        }
+    } catch { std.os.Errno { code } => {
+        h.monitor.refused(c)
+        h.rests = now + REST_NS
+        return .Refused { code }
+    } }
+    h.since = now
+    h.told = false
+    if !h.monitor.took(c) { return .Waits }
+    // Setting everything lights it too, but not every driver minds that.
+    if std.mem.replace(mut h.dark, false) { card.switch(h.way.connector, h.switch, true) catch { std.os.Errno { .. } => {} } }
+    // It reads the new one now.
+    for d in h.old { card.free(d) }
+    h.old.clear()
+    .Shown
+}

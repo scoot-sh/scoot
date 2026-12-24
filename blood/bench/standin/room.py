@@ -171,6 +171,54 @@ class Room:
             time.sleep(0.05)
         raise Failed(f"{name}: {why}")
 
+    def still_pictures(self):
+        """Every lit screen shows what a screenshot of its output has, though
+        what runs there may draw all the time."""
+        for p in self.busy():
+            os.kill(p, signal.SIGSTOP)
+        time.sleep(0.1)
+        for o in self.outputs():
+            if o["name"] in [c.name for c in self.machine.connectors if c.plugged]:
+                self.same(o["name"], o["id"])
+        for p in self.busy():
+            os.kill(p, signal.SIGCONT)
+
+    def busy(self):
+        """The shells that write without end."""
+        def children(p):
+            return [int(x) for x in subprocess.run(["pgrep", "-P", str(p)], capture_output=True, text=True).stdout.split()]
+        todo, all = [p.pid for p in self.others], []
+        while todo:
+            p = todo.pop()
+            try:
+                if "while :" in open(f"/proc/{p}/cmdline").read() and os.readlink(f"/proc/{p}/exe").endswith("bash"):
+                    all.append(p)
+            except OSError:
+                pass
+            todo += children(p)
+        return all
+
+    def kill_others(self):
+        for p in self.others:
+            self.kill(p)
+        self.others.clear()
+        self.until(lambda: not self.windows(), "the windows are gone")
+
+    def reload(self, config):
+        self.configure(config)
+        r = self.msg("reload")
+        return json.loads(r.stdout)
+
+    def kill(self, p):
+        # bwrap takes what runs in it along.
+        for c in subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split():
+            try:
+                os.kill(int(c), signal.SIGKILL)
+            except OSError:
+                pass
+        p.kill()
+        p.wait()
+
     def dead(self):
         return self.process.poll() is not None
 
@@ -188,14 +236,7 @@ class Room:
         for p in [*self.others, self.process]:
             if p is None or p.poll() is not None:
                 continue
-            # bwrap takes what runs in it along.
-            for c in subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split():
-                try:
-                    os.kill(int(c), signal.SIGKILL)
-                except OSError:
-                    pass
-            p.kill()
-            p.wait()
+            self.kill(p)
         self.machine.close()
         if os.environ.get("KEEP"):
             print("   kept", self.dir)

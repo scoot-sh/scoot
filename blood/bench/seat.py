@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""scoot --tty from start to end on a pretended machine (see standin/). Nothing
+real is opened: it runs in a sandbox without /dev/dri, /dev/input and /run.
+
+    STANDIN_SO=/tmp/standin.so seat.py SCOOT [--rust] [SCENE...]
+
+STANDIN_SO is what standin/make.sh builds, MSG the Rust scoot whose 'msg' asks.
+With --rust the scenes that Rust is known to do in another way are left out.
+KEEP=1 keeps the folders with the logs.
+"""
+import os
+import random
+import signal
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "standin"))
+from machine import Connector, modes
+from room import Failed, Room
+
+SCENES, NOT_RUST = {}, {}
+
+
+def scene(f):
+    SCENES[f.__name__] = f
+    return f
+
+
+def blood_only(why):
+    def mark(f):
+        NOT_RUST[f.__name__] = why
+        return scene(f)
+    return mark
+
+
+def need(yes, what):
+    if not yes:
+        raise Failed(what)
+
+
+def dp(text="1280x720* 1024x768 800x600", plugged=True, reaches=7):
+    return Connector(70, "DP", 1, reaches, modes(text), plugged)
+
+
+def hdmi(text="1024x768* 800x600", plugged=True, reaches=7):
+    return Connector(82, "HDMI-A", 1, reaches, modes(text), plugged)
+
+
+def edp(text="1366x768*", plugged=True, reaches=7):
+    return Connector(52, "eDP", 1, reaches, modes(text), plugged)
+
+
+def names(r):
+    return [o["name"] for o in r.outputs()]
+
+
+def place(r, name):
+    return next(o for o in r.outputs() if o["name"] == name)
+
+
+def ticks(r):
+    f = open(f"/proc/{r.pid()}/stat").read().rsplit(")", 1)[1].split()
+    return int(f[11]) + int(f[12])
+
+
+def typed(r, name, codes=(30, 48, 46), text="abc"):
+    """A window that writes what is typed to a file, and what came there."""
+    out = f"{r.dir}/{name}.typed"
+    r.foot(name, f"read x; echo $x > {out}; exec cat")
+    r.machine.tap(*codes[:1])
+    for c in codes[1:]:
+        r.machine.tap(c)
+    r.machine.tap(28)
+    r.until(lambda: os.path.exists(out) and open(out).read().strip() == text, f"{text} was typed")
+
+
+@scene
+def start(r=None):
+    r = Room(SCOOT)
+    yield r
+    need(names(r) == ["DP-1"], f"outputs {names(r)}")
+    r.same("DP-1")
+    typed(r, "one")
+    r.same("DP-1")
+    # All over it, also past the edges.
+    for dx, dy in [(-3000, -3000), (30, 40), (3000, 3000), (-200, -300.5)]:
+        r.machine.move(dx, dy)
+        r.still()
+        r.same("DP-1")
+    r.machine.point(0.25, 0.5)
+    r.machine.click()
+    r.machine.wheel(down=15, clicks=1)
+    r.still()
+    r.same("DP-1")
+
+
+@scene
+def pointing():
+    """A pointer that names its place does so on all of the desktop, whatever the scale."""
+    r = Room(SCOOT, config='[output]\nscale = 2.0\n', connectors=[dp(), hdmi()])
+    yield r
+    r.foot("left")
+    r.machine.point(0.999, 0.05)
+    r.machine.click()
+    r.foot("right")
+    need({w["app_id"]: w["output"] for w in r.windows()}["right"] == place(r, "HDMI-A-1")["id"], "the pointer did not reach the second screen")
+    r.machine.point(0.1, 0.5)
+    r.machine.click()
+    r.still()
+    need(next(w for w in r.windows() if w["focused"])["app_id"] == "left", "the click did not reach the first screen")
+    r.same("DP-1")
+    r.same("HDMI-A-1")
+
+
+@scene
+def two():
+    r = Room(SCOOT, connectors=[dp(), hdmi("1024x768@30*")])
+    yield r
+    need(names(r) == ["DP-1", "HDMI-A-1"], f"outputs {names(r)}")
+    need(place(r, "HDMI-A-1")["rect"]["x"] == 1280, "the second is not beside the first")
+    r.foot("one", "while :; do echo $((n+=1)); sleep 0.005; done")
+    r.machine.move(1500, 100)
+    r.machine.click()
+    r.foot("two", "while :; do echo $((n+=1)); sleep 0.005; done")
+    where = {w["app_id"]: w["output"] for w in r.windows()}
+    need(where["one"] != where["two"], "both windows are on one screen")
+    r.machine.flips.clear()
+    time.sleep(2)
+    a, b = (r.machine.flips.get(c.crtc.id, 0) for c in r.machine.connectors)
+    # Each at its own speed: neither waits for the other.
+    need(70 <= a <= 125 and 30 <= b <= 63, f"{a} and {b} frames in two seconds at 60 and 30 Hz")
+    r.still_pictures()
+
+
+@scene
+def away_and_back():
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    r.foot("busy", "while :; do echo $((n+=1)); sleep 0.003; done")
+    for n in range(12):
+        r.machine.key(42, True)
+        time.sleep(0.013 + 0.0037 * n)
+        r.machine.away()
+        r.until(lambda: not r.machine.owed, "it lets go of the seat", 2)
+        if n % 3 == 0:
+            time.sleep(0.05)
+        r.machine.back()
+        time.sleep(0.02 * (n % 4))
+    r.still_pictures()
+    need(not r.dead(), "it died")
+    r.kill_others()
+    # No key stuck: shift would make it ABC.
+    typed(r, "after")
+    r.same("DP-1")
+
+
+@scene
+def terminals():
+    """Ctrl+Alt+F3 by hand and over the socket."""
+    r = Room(SCOOT)
+    yield r
+    r.machine.tap(29, 56, 60)
+    r.still()
+    need(r.machine.active, "F2 is where we are")
+    said = r.msg("key", "ctrl+alt+F3")
+    need("requested a VT switch" in said.stdout + said.stderr, f"it said {said.stdout} {said.stderr}")
+    r.until(lambda: not r.machine.active and not r.machine.owed, "the seat is let go")
+    said = r.msg("key", "ctrl+alt+F2")
+    need("already paused" in said.stdout + said.stderr, f"it said {said.stdout} {said.stderr}")
+    r.machine.back()
+    r.same("DP-1")
+    r.machine.tap(29, 56, 61)
+    r.until(lambda: not r.machine.active and not r.machine.owed, "the seat is let go by hand")
+    r.machine.back()
+    r.same("DP-1")
+
+
+@scene
+def plugs():
+    r = Room(SCOOT, connectors=[edp(), dp(plugged=False)])
+    yield r
+    r.foot("one")
+    r.machine.plug("DP-1")
+    r.until(lambda: names(r) == ["eDP-1", "DP-1"], "the second screen is an output")
+    r.still_pictures()
+    r.machine.move(2000, 50)
+    r.machine.click()
+    r.foot("two")
+    need(len({w["output"] for w in r.windows()}) == 2, "both windows are on one screen")
+    r.machine.unplug("DP-1")
+    r.until(lambda: names(r) == ["eDP-1"], "the output goes with its screen")
+    need({w["output"] for w in r.windows()} == {place(r, "eDP-1")["id"]}, "a window is nowhere")
+    r.still_pictures()
+    r.machine.plug("DP-1", "1600x900*")
+    r.until(lambda: names(r) == ["eDP-1", "DP-1"], "it is back")
+    r.until(lambda: len({w["output"] for w in r.windows()}) == 2, "its window goes back to it")
+    need(place(r, "DP-1")["rect"]["width"] == 1600, "the new screen has the old one's size")
+    r.still_pictures()
+    # The first goes: the second stays as it is.
+    r.machine.unplug("eDP-1")
+    r.until(lambda: names(r) == ["DP-1"], "only the second is left")
+    r.still_pictures()
+
+
+@scene
+def pulled_out():
+    """The only screen is unplugged, and comes back; then another in its place."""
+    r = Room(SCOOT, connectors=[dp(), hdmi(plugged=False)])
+    yield r
+    r.foot("one")
+    r.machine.unplug("DP-1")
+    time.sleep(0.1)
+    need(names(r) == ["DP-1"] and len(r.windows()) == 1, "something went with the screen")
+    r.foot("two")
+    sets = r.machine.asked["SETCRTC"]
+    r.machine.plug("DP-1")
+    r.still_pictures()
+    need(r.machine.asked["SETCRTC"] > sets, "a new screen was not set")
+    r.machine.unplug("DP-1")
+    time.sleep(0.1)
+    r.machine.plug("HDMI-A-1")
+    r.until(lambda: r.outputs()[0]["rect"]["width"] == 1024, "it goes on at the other")
+    r.same("HDMI-A-1", r.outputs()[0]["id"])
+    need(len(r.windows()) == 2, "a window was lost")
+
+
+@scene
+def plugged_while_away():
+    r = Room(SCOOT, connectors=[dp(), hdmi(plugged=False)])
+    yield r
+    r.foot("one")
+    r.machine.away()
+    r.until(lambda: not r.machine.owed, "it lets go")
+    r.machine.plug("HDMI-A-1")
+    r.machine.unplug("DP-1")
+    time.sleep(0.2)
+    r.machine.back()
+    r.until(lambda: r.outputs()[0]["rect"]["width"] == 1024, "it finds the new screen")
+    r.same("HDMI-A-1", r.outputs()[0]["id"])
+
+
+@scene
+def other_size():
+    """A virtual machine's window is resized."""
+    r = Room(SCOOT)
+    yield r
+    r.foot("one")
+    for size in ["1600x900*", "640x480*", "1601x907*"]:
+        r.machine.remodel("DP-1", size + " 1024x768")
+        w, h = map(int, size[:-1].split("x"))
+        r.until(lambda: place(r, "DP-1")["rect"]["width"] == w, f"it is {size}")
+        r.still_pictures()
+
+
+@scene
+def asked_size():
+    r = Room(SCOOT, args=["--mode", "800x600"], config='[[outputs]]\nname = "HDMI-A-1"\nmode = "640x480"\nposition = [-640, 100]\n[[outputs]]\nname = "DP-1"\nscale = 1.5\n', connectors=[dp(), hdmi("1024x768* 640x480")])
+    yield r
+    a, b = place(r, "DP-1"), place(r, "HDMI-A-1")
+    need(a["scale"] == 1.5 and a["rect"]["width"] == 534 and b["rect"] == {"x": -640, "y": 100, "width": 640, "height": 480}, f"{a} {b}")
+    r.still_pictures()
+    # Another size, one it has not, and none.
+    said = r.reload('[[outputs]]\nname = "DP-1"\nmode = "1024x768"\n[[outputs]]\nname = "HDMI-A-1"\nmode = "1111x222"\nposition = [-1024, 0]\n')
+    need("outputs.DP-1.mode" in said["applied"] and "outputs.HDMI-A-1.mode (could not switch to 1111x222; kept 1024x768)" in said["refused"], f"{said}")
+    need(place(r, "DP-1")["rect"]["width"] == 1024, "it did not switch")
+    r.still_pictures()
+
+
+@blood_only("Rust leaves such a screen dark")
+def refused_size():
+    """The card cannot do a screen's best size, whatever that says."""
+    r = Room(SCOOT, start=False)
+    yield r
+    import struct
+    r.machine.refuse("SETCRTC", 22, 10**6, lambda m, d: struct.unpack_from("<HHHHH", d, 40)[0] == 1280)
+    r.start()
+    r.until(lambda: place(r, "DP-1")["rect"]["width"] == 1024, "it takes the next size")
+    r.foot("one")
+    r.still_pictures()
+    need("cannot be driven at 1280x720" in r.log(), "the log does not say so")
+
+
+@scene
+def busy_card():
+    """The card says no for a while, in ways that pass."""
+    r = Room(SCOOT)
+    yield r
+    r.foot("one")
+    for name, code, times in [("PAGE_FLIP", 16, 2), ("PAGE_FLIP", 12, 1), ("PAGE_FLIP", 16, 3)]:
+        r.machine.refuse(name, code, times)
+        r.machine.move(20, 10)
+        time.sleep(0.2)
+    r.still_pictures()
+
+
+@blood_only("Rust shows the frame only when there is news")
+def stubborn_card():
+    """It says no for longer: the last frame must get there all the same."""
+    r = Room(SCOOT)
+    yield r
+    r.foot("one")
+    r.machine.refuse("PAGE_FLIP", 16, 9)
+    r.machine.move(-5000, -5000)
+    r.machine.move(50, 60)
+    time.sleep(3)
+    r.same("DP-1")
+
+
+@blood_only("Rust waits for the answer for ever")
+def lost_answer():
+    """A flip is shown and nobody is told. The next frame waits for that."""
+    r = Room(SCOOT)
+    yield r
+    r.foot("one")
+    r.machine.stuck = True
+    r.machine.move(20, 10)
+    time.sleep(0.05)
+    r.machine.move(100, 100)
+    time.sleep(0.05)
+    r.machine.stuck = False
+    time.sleep(1.5)
+    r.same("DP-1")
+
+
+@scene
+def card_gone():
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    r.foot("one")
+    r.machine.vanish()
+    time.sleep(0.3)
+    before = ticks(r)
+    time.sleep(1)
+    need(ticks(r) - before < 15, f"it uses {ticks(r) - before} % of a processor")
+    need(not r.dead() and len(r.windows()) == 1, "the session went with the card")
+    r.machine.move(20, 10)
+    r.machine.tap(30)
+    need(r.said("version") is not None, "it does not answer")
+    r.machine.away()
+    r.until(lambda: not r.machine.owed, "it lets go", 2)
+    r.machine.back()
+    time.sleep(0.2)
+    need(r.said("version") is not None and not r.dead(), "it does not answer any more")
+
+
+@scene
+def no_buffers():
+    """No memory for a second screen: the first goes on."""
+    r = Room(SCOOT, connectors=[dp(), hdmi(plugged=False)])
+    yield r
+    r.machine.refuse("CREATE_DUMB", 12, 1)
+    r.machine.plug("HDMI-A-1")
+    time.sleep(0.3)
+    r.foot("one")
+    r.same("DP-1")
+    r.machine.plug("HDMI-A-1")
+    r.until(lambda: len(r.outputs()) == 2, "it is tried again with the next event")
+    r.still_pictures()
+
+
+@scene
+def few_controllers():
+    """Three screens and two controllers, and a way for two only if the first moves over."""
+    r = Room(SCOOT, crtcs=2, connectors=[edp(reaches=3), dp(reaches=1), hdmi(reaches=1)])
+    yield r
+    need(names(r) == ["eDP-1", "DP-1"], f"outputs {names(r)}")
+    r.still_pictures()
+    r.machine.unplug("DP-1")
+    r.until(lambda: names(r) == ["eDP-1", "HDMI-A-1"], "the third has its place")
+    r.still_pictures()
+
+
+@scene
+def power():
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    r.foot("one")
+    first, second = (o["id"] for o in r.outputs())
+    r.msg("output-power", second, "off")
+    r.until(lambda: r.machine.picture("HDMI-A-1") is None, "the second goes dark")
+    r.same("DP-1")
+    # It stays dark over a change of terminals and a plug.
+    r.machine.away()
+    r.until(lambda: not r.machine.owed, "it lets go")
+    r.machine.back()
+    time.sleep(0.2)
+    need(r.machine.picture("HDMI-A-1") is None, "it is lit by a change of terminals")
+    r.same("DP-1")
+    r.machine.move(2000, 100)
+    r.foot("two")
+    need(r.machine.picture("HDMI-A-1") is None, "it is lit by a window")
+    r.msg("output-power", "all", "off")
+    r.until(lambda: r.machine.picture("DP-1") is None, "both are dark")
+    r.foot("three")
+    r.msg("output-power", "all", "on")
+    r.still_pictures()
+    need(all(o["powered"] for o in r.outputs()), "they do not say so")
+
+
+@scene
+def nobody_there():
+    """No screen at all, a taken seat."""
+    r = Room(SCOOT, start=False, connectors=[dp(plugged=False)])
+    yield r
+    r.start(wait=False)
+    need(r.process.wait(10) != 0, "it runs without a screen")
+    print("     says:", r.log().strip().splitlines()[-1][:150])
+
+
+@scene
+def unasked():
+    """No text console has asked the screens before."""
+    r = Room(SCOOT, probed=False)
+    yield r
+    r.still_pictures()
+
+
+@scene
+def race_lost():
+    """Back on our terminal, but another program still has the card."""
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    r.foot("one")
+    r.machine.away()
+    r.until(lambda: not r.machine.owed, "it lets go")
+    r.machine.loses_race = True
+    r.machine.back()
+    time.sleep(0.05)
+    r.machine.loses_race = False
+    r.until(lambda: r.machine.master, "it is the card's master again", 8)
+    r.still_pictures()
+    r.machine.away()
+    r.until(lambda: not r.machine.owed, "it lets go again")
+    r.machine.back()
+    r.still_pictures()
+
+
+@scene
+def seat_gone():
+    """The daemon that hands out the seat ends."""
+    r = Room(SCOOT)
+    yield r
+    r.machine.lose_seat_daemon()
+    r.until(r.dead, "it ends", 10)
+
+
+@scene
+def crash():
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    r.foot("one", "while :; do echo $((n+=1)); sleep 0.003; done")
+    os.kill(r.pid(), signal.SIGKILL)
+    r.until(r.dead, "it is dead")
+    r.until(lambda: getattr(r.machine, "exited", None), "the machine knows")
+    need(r.machine.console, "the console is not back")
+    # And it can start again at once, on what is left.
+    r.start()
+    r.still_pictures()
+
+
+@scene
+def hangup():
+    """SIGHUP reads the settings again."""
+    r = Room(SCOOT, config="[layout]\ngap = 12\n")
+    yield r
+    r.configure('[layout]\ngap = 30\n[[outputs]]\nname = "DP-1"\nmode = "800x600"\n')
+    os.kill(r.pid(), signal.SIGHUP)
+    r.until(lambda: r.outputs() and r.outputs()[0]["gap"] == 30 and r.outputs()[0]["rect"]["width"] == 800, "the settings are new")
+    r.still_pictures()
+
+
+@scene
+def devices():
+    """Input devices come and go."""
+    r = Room(SCOOT)
+    yield r
+    r.machine.unplug_device(0)
+    r.machine.unplug_device(1)
+    time.sleep(0.1)
+    r.machine.plug_device(1)
+    r.machine.plug_device(0)
+    typed(r, "one")
+    r.machine.move(33, 44)
+    r.still_pictures()
+
+
+def storm(seed):
+    def run():
+        dice = random.Random(seed)
+        r = Room(SCOOT, crtcs=dice.choice([2, 3]), connectors=[edp(), dp(plugged=dice.random() < .7), hdmi("1024x768@75* 800x600", plugged=dice.random() < .5)])
+        yield r
+        m = r.machine
+        r.foot("busy", "while :; do echo $((n+=1)); sleep 0.004; done")
+        gone = False
+        for step in range(70):
+            what = dice.randrange(12)
+            c = dice.choice(m.connectors)
+            if what == 0 and m.active:
+                m.away()
+                r.until(lambda: not m.owed, "it lets go", 3)
+            elif what in (1, 2) and not m.active:
+                m.back()
+            elif what == 3:
+                m.unplug(c.name) if c.plugged else m.plug(c.name)
+            elif what == 4:
+                m.plug(c.name, dice.choice(["1280x720* 1024x768", "800x600*", "1366x768*", "640x480@75* 1024x768"]))
+            elif what == 5:
+                r.msg("output-power", dice.choice(r.outputs())["id"], dice.choice(["on", "off"]))
+            elif what == 6:
+                m.refuse(dice.choice(["PAGE_FLIP", "PAGE_FLIP", "SETCRTC"]), dice.choice([16, 12]), dice.randrange(1, 4))
+            elif what == 7:
+                m.stuck = not m.stuck
+            elif what == 8:
+                m.tap(dice.choice([30, 48, 28]))
+            elif what == 9:
+                m.click()
+            else:
+                m.move(dice.uniform(-900, 900), dice.uniform(-500, 500))
+            time.sleep(dice.choice([0, 0.002, 0.01, 0.03, 0.1]))
+        m.stuck = False
+        m.faults.clear()
+        if not m.active:
+            m.back()
+        if not any(c.plugged for c in m.connectors):
+            m.plug("eDP-1")
+        time.sleep(0.2)
+        r.msg("output-power", "all", "on")
+        r.kill_others()
+        time.sleep(1.5)
+        lit = [c for c in m.connectors if c.plugged]
+        need(len(r.outputs()) == min(len(lit), len(m.crtcs)), f"{len(r.outputs())} outputs for {len(lit)} screens")
+        r.still_pictures()
+        r.foot("last")
+        r.still_pictures()
+    run.__doc__ = f"All at once, by the dice {seed}."
+    return run
+
+
+for n in range(int(os.environ.get("STORMS", 6))):
+    NOT_RUST[f"storm{n}"] = "it has scenes in it that Rust does in another way"
+    SCENES[f"storm{n}"] = storm(n)
+
+
+def play(name):
+    r = None
+    try:
+        steps = SCENES[name]()
+        r = next(steps)
+        for _ in steps:
+            pass
+        if r.process and not r.dead():
+            code = r.stop()
+            r.until(lambda: getattr(r.machine, "exited", None), "the machine knows that it ended")
+            need(code == 0 or RUST and code == 143, f"it ended with {code}")
+            left = r.machine.exited
+            # Rust leaves this to the kernel and the daemon.
+            need(RUST or not left["seat"] and not left["devices"] and not left["buffers"], f"it left {left}")
+        need(r.machine.console, "the console is not back")
+        need(not r.machine.wrong, "; ".join(dict.fromkeys(r.machine.wrong)))
+        return ""
+    except Exception as e:
+        tail = "\n".join(r.machine.log[-25:] + ["--"] + r.log().splitlines()[-12:]) if r else ""
+        if os.environ.get("QUIET"):
+            tail = ""
+        return f"{type(e).__name__}: {e}\n{tail}"
+    finally:
+        if r:
+            r.clear()
+
+
+words = [w for w in sys.argv[1:] if not w.startswith("--")]
+SCOOT, RUST = words[0], "--rust" in sys.argv
+if __name__ == "__main__":
+    bad = 0
+    chosen = words[1:] or [n for n in SCENES if not (RUST and n in NOT_RUST)]
+    for name in chosen:
+        since = time.monotonic()
+        why = play(name)
+        bad += why != ""
+        print(f"{'FAIL' if why else 'ok  '} {name} {time.monotonic() - since:.1f} s {why}", flush=True)
+    if RUST and not words[1:]:
+        for name, why in NOT_RUST.items():
+            if not name.startswith("storm"):
+                print(f"left out: {name}: {why}")
+    print(f"{len(chosen) - bad} of {len(chosen)} scenes")
+    sys.exit(bad > 0)

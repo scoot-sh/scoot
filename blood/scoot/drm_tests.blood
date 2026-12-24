@@ -1,5 +1,15 @@
 namespace scoot.drm_tests
 
+priv fn told(events: [u8]) -> Vec<u32> {
+    let all: Vec<u32> = []
+    let at: u64 = 0
+    while scoot.drm.next_shown(events, mut at) is .Some((number, connector)) {
+        assert connector == 0
+        all.push(number)
+    }
+    all
+}
+
 priv fn event(mut b: Vec<u8>, what: u32, size: u32, number: u32) {
     let end = b.len() + size.to_u64()
     b.push_u32_le(what)
@@ -14,16 +24,16 @@ test "flips are told by their numbers, and nothing else is one" {
     // A blank without a flip, then one of a size to come.
     event(mut all, 1, 32, 8)
     event(mut all, 2, 40, 9)
-    assert scoot.drm.shown(all) == [7u32, 9]
+    assert told(all) == [7u32, 9]
 }
 
 test "events cut short or of no size end the list" {
     let whole: Vec<u8> = []
     event(mut whole, 2, 32, 7)
     event(mut whole, 2, 32, 8)
-    for n in 0u64..64 { assert scoot.drm.shown(whole[..n]).len() == n / 32 }
-    assert scoot.drm.shown([2, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0]).is_empty()
-    assert scoot.drm.shown([2, 0, 0, 0, 255, 255, 255, 255, 1, 0, 0, 0]).is_empty()
+    for n in 0u64..64 { assert told(whole[..n]).len() == n / 32 }
+    assert told([2, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0]).is_empty()
+    assert told([2, 0, 0, 0, 255, 255, 255, 255, 1, 0, 0, 0]).is_empty()
 }
 
 test "a kernel event about a card is known by its subsystem" {
@@ -38,4 +48,11 @@ test "the five buttons and their neighbors" {
     let all: Vec<u32> = []
     for b in 0x100u32..0x130 { if scoot.input.is_button(b) { all.push(b) } }
     assert all == [0x110u32, 0x111, 0x112, 0x115, 0x116]
+}
+
+test "two screens may use one number" {
+    let both: Vec<u8> = []
+    for who in [52u32, 70] { event(mut both, 2, 32, 7); both.put_u32_le(both.len() - 20, who) }
+    let at: u64 = 0
+    assert scoot.drm.next_shown(both, mut at) == .Some((7u32, 52u32)) && scoot.drm.next_shown(both, mut at) == .Some((7u32, 70u32)) && scoot.drm.next_shown(both, mut at) == .None
 }

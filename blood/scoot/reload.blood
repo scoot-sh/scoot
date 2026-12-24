@@ -67,6 +67,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     let first = std.mem.replace(mut o.autostart, [])
     for x in s.take_options(move o).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
+    s.match_screens()
     let middle = s.world.lies(0)
     s.world.seat.x = (middle.x0 + middle.x1).to_f64() / 2.0
     s.world.seat.y = (middle.y0 + middle.y1).to_f64() / 2.0

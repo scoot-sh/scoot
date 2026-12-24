@@ -69,7 +69,9 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Scroll { dx, dy } => s.scroll(scoot.translate.near(dx), scoot.translate.near(dy))
         .Key(combo) => {
             let chord = try { s.keyboard.chord(combo)? } catch { scoot.keys.NoSuchKey { why } => fail Refused { why } }
+            s.left = .None
             s.play(chord)
+            if s.after_leaving()? is .Some(answer) { return answer }
         }
         .Type(text) => s.typed(text)?
         .OutputScale { output, scale } => s.rescale(output, scale)?

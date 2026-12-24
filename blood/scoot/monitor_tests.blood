@@ -145,19 +145,45 @@ test "a refused frame is tried again three times, then when there is news" {
 
 test "the size asked for, else the preferred one, else the first" {
     let modes = [Mode { width: 1920, height: 1080 }, Mode { width: 2560, height: 1600, preferred: true }, Mode { width: 1280, height: 720 }]
-    assert choose(modes, .Some((1280, 720))) == .Some(2)
-    assert choose(modes, .Some((720, 1280))) == .Some(1) && choose(modes, .None) == .Some(1)
-    assert choose(modes[2..], .None) == .Some(0) && choose([], .Some((1, 1))) == .None
+    assert choose(modes, .Some((1280, 720)), []) == .Some(2)
+    assert choose(modes, .Some((720, 1280)), []) == .Some(1) && choose(modes, .None, []) == .Some(1)
+    assert choose(modes[2..], .None, []) == .Some(0) && choose([], .Some((1, 1)), []) == .None
 }
 
-test "a connector is kept while it is there" {
-    let now = Plugged { connector: 52, width: 1920, height: 1080 }
-    let other = Plugged { connector: 70, width: 800, height: 600 }
-    assert replan(now, false, [other, now]) == .Keep && replan(now, true, [other, now]) == .Relight
-    assert replan(now, false, [other, Plugged { connector: 52, width: 1280, height: 1080 }]) == .Move { to: 1 }
-    assert replan(now, true, [other]) == .Move { to: 0 } && replan(now, false, []) == .Hold
-    assert controller([30, 31, 32], [0, 4]) == .Some(32) && controller([30, 31, 32], [6]) == .Some(31)
-    assert controller([30], [2]) == .None && controller([], [1]) == .None
+test "a size the card refused is not tried again" {
+    let modes = [Mode { width: 1920, height: 1080 }, Mode { width: 2560, height: 1600, preferred: true }, Mode { width: 1280, height: 720 }, Mode { width: 1280, height: 720 }]
+    // The other of the same size may do.
+    assert choose(modes, .Some((1280, 720)), [2]) == .Some(3) && choose(modes, .Some((1280, 720)), [2, 3]) == .Some(1)
+    assert choose(modes, .None, [1]) == .Some(0) && choose(modes, .None, [1, 0]) == .Some(2) && choose(modes, .None, [0, 1, 2, 3]) == .None
+}
+
+test "each connector has its own wish, or the usual one" {
+    let w = Wishes { usual: .Some((800, 600)), own: [("DP-1", (1920, 1080))] }
+    assert w.of("DP-1") == .Some((1920, 1080)) && w.of("DP-2") == .Some((800, 600)) && Wishes {}.of("DP-1") == .None
+}
+
+test "a screen that is tired rests, and an answer to the old size is not one to the new" {
+    let m = Monitor.new(ALL)
+    for _ in 0..4 { if m.next() is .Some(c) { m.refused(c) } }
+    assert m.is_tired() && !m.queues()
+    m.rest()
+    assert !m.is_tired() && m.ready()
+    if m.next() is .Some(c) { assert m.took(c) }
+    let d = scoot.world.Damage {}
+    d.add(ALL)
+    m.drew(d)
+    let .Some(c) = m.next() else { std.r#test.fail_msg("no flip"); return }
+    assert !m.took(c) && !m.queues()
+    m.drew(d)
+    assert m.queues() && !m.ready() && m.is_lit()
+    let n = m.anew(ALL)
+    assert !n.is_lit()
+    if n.next() is .Some(first) { assert n.took(first) }
+    n.drew(d)
+    let .Some(second) = n.next() else { std.r#test.fail_msg("no flip at the new size"); return }
+    assert !n.took(second) && c.how != second.how
+    if c.how is .Flip { number } { assert !n.landed(number) }
+    if second.how is .Flip { number } { assert n.landed(number) }
 }
 
 test "a terminal is asked for only when that can work" {

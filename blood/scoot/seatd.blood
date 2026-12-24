@@ -206,19 +206,19 @@ pub fn Seat.switch_to(mut s: Seat, vt: u32) -> bool needs { Libs } { Libs.number
 /// Lets libinput read its devices, for `next`.
 pub fn Seat.read(mut s: Seat) needs { Libs } { let _ = Libs.number(s.calls.in_dispatch, s.input) }
 
-/// What hands did next, on a screen of that size.
-pub fn Seat.next(mut s: Seat, width: u32, height: u32) -> Option<scoot.input.Input> needs { Libs } {
+/// What hands did next; `desk` is all that they can point at.
+pub fn Seat.next(mut s: Seat, desk: scoot.world.Rect) -> Option<scoot.input.Input> needs { Libs } {
     while true {
         let e = Libs.object(s.calls.in_next, s.input)
         if e == 0 { return .None }
-        let i = s.translate(e, width, height)
+        let i = s.translate(e, desk)
         let _ = Libs.object(s.calls.in_done, e)
         if i is .Some(_) { return i }
     }
     .None
 }
 
-priv fn Seat.translate(s: Seat, e: u64, width: u32, height: u32) -> Option<scoot.input.Input> needs { Libs } {
+priv fn Seat.translate(s: Seat, e: u64, desk: scoot.world.Rect) -> Option<scoot.input.Input> needs { Libs } {
     let what = Libs.number(s.calls.in_type, e)
     if what == 300 {
         let k = Libs.object(s.calls.keyboard, e)
@@ -228,7 +228,7 @@ priv fn Seat.translate(s: Seat, e: u64, width: u32, height: u32) -> Option<scoot
     let p = Libs.object(s.calls.pointer, e)
     match what {
         400 => .Some(.Move { dx: Libs.real(s.calls.dx, p), dy: Libs.real(s.calls.dy, p) })
-        401 => .Some(.Point { x: Libs.real_of(s.calls.ax, p, width), y: Libs.real_of(s.calls.ay, p, height) })
+        401 => .Some(.Point { x: desk.x0.to_f64() + Libs.real_of(s.calls.ax, p, desk.width().to_u32()), y: desk.y0.to_f64() + Libs.real_of(s.calls.ay, p, desk.height().to_u32()) })
         402 => {
             let button = Libs.code(s.calls.button, p)
             if scoot.input.is_button(button) { .Some(.Button { button, down: Libs.number(s.calls.button_state, p) == 1 }) } else { .None }
