@@ -175,7 +175,7 @@ pub fn change(d: Draft, w: Wish, last: Option<scoot_look.Record>, rendered: str,
     if w.trial { trial = .Some(Pending { back_to: if last is .Some(l) { .Some(l.name.clone()) } else { .None }, wallpaper: if last is .Some(l) { l.wallpaper.clone() } else { .None }, since: next.generation }) }
     let compositor = swap(at.state, last, next, at.to, trial, mut r)?
     // From here on the look is worn; what does not follow is only told.
-    if !w.toolkit { r.notes.push("toolkit step off for this ${if w.by == "sync" { "swap" } else { "apply" }} (--no-toolkit)") } else {
+    if !w.toolkit { r.notes.push("toolkit step off for this ${if w.by == "sync" || w.by == "watch" { "swap" } else { "apply" }} (--no-toolkit)") } else {
         let before = next.clone()
         write_settings(at.state, mut next, d.look, own, mut r.notes)
         if next != before { try { next.write(at.state)? } catch { scoot_look.Bad { at: what, why } => r.notes.push("cannot record the toolkit state: ${what}: ${why}: the look applied, the record lags") } }

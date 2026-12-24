@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# wear-live.sh RUST_DIR BLOOD_DIR LOOKS_DIR OUT: the whole desktop with no
+# settings and no --font, once with Rust's programs, once more with them and once
+# with Blood's, side by side in headless sessions and on buses of their own. Each
+# shipped look is applied while all of it runs. The pictures are compared;
+# Rust's against its own say what chance is worth.
+#   BLOOD_DIR has Blood's scootctl, scootbar, scootbg, scootlaunch and scootnotify.
+#   SCOOT names the compositor under all three (Rust's).
+set -u
+RUST=$(realpath "$1") BLOOD=$(realpath "$2") LOOKS=$(realpath "$3") OUT=$4; SCOOT=${SCOOT:-$RUST/scoot}
+rm -rf "$OUT"; mkdir -p "$OUT"
+one() { # NAME DIR
+  local out=$OUT/$1 set=$2 p; mkdir -p "$out"; mine=()
+  XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-wear-live.XXXXXX) || exit 1; export XDG_RUNTIME_DIR; local d=$XDG_RUNTIME_DIR
+  export HOME=$d/home XDG_CONFIG_HOME=$d/config XDG_STATE_HOME=$d/state XDG_CACHE_HOME=$d/cache SCOOT_SOCKET=$d/ipc.sock SCOOT_LOOKS_DIR=$LOOKS
+  export DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus DBUS_SYSTEM_BUS_ADDRESS=unix:path=$d/none
+  mkdir -p "$d/bin" "$HOME" "$XDG_CONFIG_HOME/scoot"; unset WAYLAND_DISPLAY DISPLAY
+  for p in scootbar scootbg scootlaunch scootnotify; do ln -s "$set/$p" "$d/bin/$p"; done
+  if [ -e "$set/scootctl" ]; then ln -s "$set/scootctl" "$d/bin/scoot"; else ln -s "$set/scoot" "$d/bin/scoot"; fi
+  PATH=$d/bin:$PATH
+  finish() { for p in "${mine[@]}"; do kill "$p" 2> /dev/null; done; wait 2> /dev/null; rm -rf "$XDG_RUNTIME_DIR"; }
+  trap finish EXIT
+  run() { local name=$1; shift; "$@" > "$out/$name.log" 2>&1 & mine+=($!); }
+  cat > "$d/bus.conf" <<END
+<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path=$d/bus</listen>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
+END
+  run bus dbus-daemon --nofork --config-file "$d/bus.conf"
+  run scoot "$SCOOT" --headless --width 1280 --height 800 --socket "$SCOOT_SOCKET"
+  for _ in $(seq 100); do [ -S "$SCOOT_SOCKET" ] && break; sleep .05; done
+  export WAYLAND_DISPLAY=$(cd "$d"; ls -d wayland-? | head -1); export SCOOT_LOOK_STATE=$d/scoot-look-$WAYLAND_DISPLAY
+  say() { timeout 10 "$SCOOT" msg "$@" >> "$out/said" 2>&1 || echo "failed: $*" >> "$out/said"; }
+  shot() { say wait-idle --quiet-ms 400 --timeout-ms 5000; say screenshot --no-cursor --out "$out/$1.png"; }
+  run scootbg scootbg daemon; run scootbar scootbar daemon; run scootnotify scootnotify daemon; sleep 1.5
+  for i in 1 2; do run "foot$i" foot sh -c "ls /; exec cat"; sleep .7; done
+  shot 0-bare
+  local n=0
+  for look in afterglow linen afterglow; do n=$((n + 1))
+    scoot look apply "$look" --no-toolkit > "$out/apply-$n.log" 2>&1 || echo "apply $look: $?" >> "$out/said"
+    sleep 1.2; shot "$n-$look-desktop"
+    busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' -- mail 0 "" "A title" "and a body" 2 open Open 0 0 > "$out/notified" 2>&1
+    sleep .6; shot "$n-$look-card"; scootnotify msg dismiss-all >> "$out/said" 2>&1
+    scootlaunch > "$out/launch-$n.log" 2>&1 & p=$!; sleep 1.5; say type fo; shot "$n-$look-launcher"; say key Escape; wait $p
+    scootlaunch --looks > "$out/looks-$n.log" 2>&1 & p=$!; sleep 4; shot "$n-$look-gallery"; say key Escape; wait $p; sleep .5
+  done
+  shot 9-end
+  for p in "${mine[@]}"; do kill -0 "$p" 2> /dev/null && echo "$(ps -o comm= -p "$p") lives" || echo "$p ended"; done > "$out/lives"
+  exit 0
+}
+(one rust "$RUST") & (one again "$RUST") & (one blood "$BLOOD") & wait
+for f in "$OUT"/rust/*.png; do n=$(basename "$f"); echo "$n again $(compare -metric AE "$f" "$OUT/again/$n" null: 2>&1) blood $(compare -metric AE "$f" "$OUT/blood/$n" null: 2>&1)"; done
+for w in rust blood; do echo "$w: $(paste -sd' ' "$OUT/$w/lives")"; done

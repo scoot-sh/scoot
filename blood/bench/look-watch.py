@@ -5,10 +5,11 @@ that is worn then must be the same.
   look-watch.py RUST_SCOOT BLOOD_SCOOTCTL LOOKS_DIR [TEXT]
 ONCE=1 leaves out Rust against itself. Also told: how long from a save to the
 look being worn, and the processor time of a minute's tenth with nothing saved."""
-import json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import collections, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 RUST, BLOOD, LOOKS = map(os.path.abspath, sys.argv[1:4])
 ONLY = sys.argv[4] if len(sys.argv) > 4 else ''
 TOP = tempfile.mkdtemp(prefix='blood-look-watch.', dir='/tmp')
+TWICE = 'rendered watched save into HOME/cache/scoot/rendered/mine-watch'
 OK = 'schema = 1\nname = "mine"\ntitle = "Mine"\npolarity = "light"\nextends = "linen"\n'
 ink = lambda c: OK + f'[palette]\naccent = "{c}"\n'
 
@@ -40,6 +41,8 @@ def plain(home, t):
     t = re.sub(r' \(os error \d+\)', '', t)
     # Blood has two folders in turn, so that the worn one is never written to.
     t = t.replace('mine-watch-2', 'mine-watch')
+    # Rust says this twice.
+    t = t.replace(TWICE + '","' + TWICE, TWICE)
     return re.sub(r'((look|target).toml: )?(TOML parse error|line \d|(?<=.toml: )(unknown|missing) field)([^(]|\((?!keeping))*', 'NO TOML ', t.replace('\\n', ' ').replace('  |', ' ')) if 'TOML' in t or 'line ' in t or 'field' in t else t
 
 def worn(home):
@@ -78,7 +81,7 @@ def run(name, side, exe):
             log.seek(seen); said = log.read(); seen = size
             if first and i: times.append(first)
             # Two streams in one file: in which order their lines come is chance.
-            out.append((sorted(plain(home, said).splitlines()), worn(home), p.poll()))
+            lines = sorted(plain(home, said).splitlines()); out.append(([l for i, l in enumerate(lines) if not (i and l == lines[i - 1] and TWICE in l)], worn(home), p.poll()))
             if p.poll() is not None: break
         if p.poll() is None and name == 'colors': a = cpu(p.pid); time.sleep(6); idle = cpu(p.pid) - a
     finally:
@@ -96,10 +99,9 @@ try:
             for i, (x, y) in enumerate(zip(want, got)):
                 if x == y: continue
                 bad[side] += 1; print(f'{n} save {i}: {side} differs')
-                for l in x[0]:
-                    if l not in y[0]: print('   - ' + l[:300])
-                for l in y[0]:
-                    if l not in x[0]: print('   + ' + l[:300])
+                for l, o in zip((collections.Counter(x[0]) - collections.Counter(y[0])).elements(), list((collections.Counter(y[0]) - collections.Counter(x[0])).elements()) + [''] * 99):
+                    j = next((j for j in range(min(len(l), len(o))) if l[j] != o[j]), 0); j = max(0, j - 80); print(f'   - {l[j:j + 260]}\n   + {o[j:j + 260]}')
+                for l in list((collections.Counter(y[0]) - collections.Counter(x[0])).elements())[sum((collections.Counter(x[0]) - collections.Counter(y[0])).values()):]: print('   + ' + l[:260])
                 if x[1][0] != y[1][0]: print(f'   record {x[1][0][:400]}\n          {y[1][0][:400]}')
                 for f in sorted(set(x[1][1]) | set(y[1][1])):
                     if x[1][1].get(f) != y[1][1].get(f): print(f'   file {f}')

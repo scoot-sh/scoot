@@ -92,9 +92,9 @@ priv fn save_held(a: Ask, c: scoot_look.Catalog, folder: str, at: Desk) -> Repor
     let last = last_change(at.state, "watch", mut r.notes)?
     let e = saved_look(folder, a.origin(), if last is .Some(l) { l.name.clone() } else { "(no look)" })?
     let w = Wish { by: "watch", toolkit: !a.has("--no-toolkit") }
-    let d = try {
-        // It counts as the look of that name, whatever else has it.
-        let d = Draft.of(c, e, false)?
+    // It counts as the look of that name, whatever else has it.
+    let d = Draft.of(c, e, false)?
+    try {
         let (refused, warned) = d.unread()
         if refused.len() > 0 { fail no("cannot apply `${e.name}`: ${std.text.join(refused, "; ")}") }
         for x in warned { r.notes.push("contrast: ${x}") }
@@ -102,7 +102,6 @@ priv fn save_held(a: Ask, c: scoot_look.Catalog, folder: str, at: Desk) -> Repor
         finish_finding(mut d, w, true, mut f)?
         r.notes.append_cloned(f.notes)
         r.notes.append_cloned(f.details)
-        d
     } catch { scootctl.Failed { why } => fail no("invalid save: ${why}") }
     let targets = try { read_targets(scoot_look.config_home())? } catch { scootctl.Failed { why } => fail no("cannot render ${d.name}: ${why}") }
     let said = d.fit(targets, mut r)?
