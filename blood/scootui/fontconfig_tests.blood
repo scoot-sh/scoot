@@ -38,3 +38,20 @@ test "files are read once, in order, from where they say" {
         }?
     }
 }
+
+test "a file that may not be read hides none in the next folder" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fontconfig") { d =>
+            for f in ["shut", "open"] {
+                std.sys.Fs.create_dir("${d}/${f}")?
+                std.sys.Fs.write_atomic("${d}/${f}/fonts.conf", std.bytes.of_str("<dir>/${f}</dir>"))?
+            }
+            let _ = scootkit.sys.Sys.chmod(std.bytes.of_str("${d}/shut/fonts.conf\0"), 0)?
+            let s = Scan { home: "/h", data: "/data", config: "/config", path: ["${d}/none", "${d}/shut", "${d}/open"] }
+            // Root may read everything.
+            let first = if std.os.current_euid() == .Some(0) { "shut" } else { "open" }
+            assert s.place(true, .Nothing, "fonts.conf", "/") == "${d}/${first}/fonts.conf"
+            assert s.place(true, .Relative, "gone.conf", "/") == ""
+        }?
+    }
+}
