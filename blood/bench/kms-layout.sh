@@ -17,7 +17,9 @@ cat > "$tmp/a.c" <<'C'
 #define AT(s, f, n) IS(offsetof(struct s, f), n)
 IS(DRM_IOCTL_VERSION, 0xc0406400);
 IS(DRM_IOCTL_MODE_GETRESOURCES, 0xc04064a0);
+IS(DRM_IOCTL_MODE_GETCRTC, 0xc06864a1);
 IS(DRM_IOCTL_MODE_SETCRTC, 0xc06864a2);
+IS(DRM_IOCTL_MODE_SETGAMMA, 0xc02064a5);
 IS(DRM_IOCTL_MODE_GETENCODER, 0xc01464a6);
 IS(DRM_IOCTL_MODE_GETCONNECTOR, 0xc05064a7);
 IS(DRM_IOCTL_MODE_ADDFB, 0xc01c64ae);
@@ -45,10 +47,12 @@ AT(drm_mode_create_dumb, handle, 16); AT(drm_mode_create_dumb, pitch, 20); AT(dr
 AT(drm_mode_map_dumb, offset, 8);
 AT(drm_mode_crtc, set_connectors_ptr, 0); AT(drm_mode_crtc, count_connectors, 8);
 AT(drm_mode_crtc, crtc_id, 12); AT(drm_mode_crtc, fb_id, 16); AT(drm_mode_crtc, x, 20);
-AT(drm_mode_crtc, mode_valid, 32); AT(drm_mode_crtc, mode, 36);
+AT(drm_mode_crtc, gamma_size, 28); AT(drm_mode_crtc, mode_valid, 32); AT(drm_mode_crtc, mode, 36);
+AT(drm_mode_crtc_lut, crtc_id, 0); AT(drm_mode_crtc_lut, gamma_size, 4);
+AT(drm_mode_crtc_lut, red, 8); AT(drm_mode_crtc_lut, green, 16); AT(drm_mode_crtc_lut, blue, 24);
 AT(drm_mode_crtc_page_flip, fb_id, 4); AT(drm_mode_crtc_page_flip, flags, 8); AT(drm_mode_crtc_page_flip, user_data, 16);
 IS(DRM_MODE_PAGE_FLIP_EVENT, 1); IS(DRM_EVENT_FLIP_COMPLETE, 2);
-AT(drm_event_vblank, user_data, 8); IS(sizeof(struct drm_event_vblank), 32);
+AT(drm_event_vblank, user_data, 8); AT(drm_event_vblank, tv_sec, 16); AT(drm_event_vblank, tv_usec, 20); AT(drm_event_vblank, crtc_id, 28); IS(sizeof(struct drm_event_vblank), 32);
 AT(libseat_seat_listener, enable_seat, 0); AT(libseat_seat_listener, disable_seat, 8);
 AT(libinput_interface, open_restricted, 0); AT(libinput_interface, close_restricted, 8);
 IS(LIBINPUT_EVENT_KEYBOARD_KEY, 300); IS(LIBINPUT_EVENT_POINTER_MOTION, 400);
