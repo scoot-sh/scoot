@@ -1,7 +1,7 @@
 /// What a client finds when it connects.
 namespace scoot.world
 
-const GLOBALS: u32 = 39
+const GLOBALS: u32 = 40
 /// The first output's number; others come after all else.
 const FIRST_OUTPUT: u32 = 15
 
@@ -45,7 +45,17 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         36 => ("xdg_wm_dialog_v1", 1, .XdgWmDialogV1)
         37 => ("wp_content_type_manager_v1", 1, .WpContentTypeManagerV1)
         38 => ("zwlr_gamma_control_manager_v1", 1, .ZwlrGammaControlManagerV1)
-        _ => ("zwlr_output_manager_v1", 4, .ZwlrOutputManagerV1)
+        39 => ("zwlr_output_manager_v1", 4, .ZwlrOutputManagerV1)
+        _ => ("zwp_linux_dmabuf_v1", 6, .ZwpLinuxDmabufV1)
+    }
+}
+
+/// Not everything is there on every machine.
+priv fn World.has_global(w: World, i: u32) -> bool {
+    match i {
+        15 => w.output_at(1) is .Some(_)
+        40 => w.offers_images()
+        _ => true
     }
 }
 
@@ -55,7 +65,7 @@ pub fn World.announce(mut w: World, c: u32, id: u32) {
     w.clients[c].registries.push(id)
     let to = w.to(c, id)
     for i in 1u32..GLOBALS + 1 {
-        if i == FIRST_OUTPUT && w.output_at(1) is .None { continue }
+        if !w.has_global(i) { continue }
         let (name, version, _) = global(i)
         scoot.wl_registry.send_global(mut w.clients[c].out, to, i, std.bytes.of_str(name), version)
     }
@@ -65,7 +75,7 @@ pub fn World.announce(mut w: World, c: u32, id: u32) {
 pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8], version: u32, id: u32) {
     // One that has just gone may be asked for by who has not heard yet.
     let output = w.output_called(name)
-    if name == 0 || name > GLOBALS && output == 0 { w.fail(c, registry, scoot.wl_display.ERROR_INVALID_OBJECT, "no such global"); return }
+    if name == 0 || name > GLOBALS && output == 0 || name == 40 && !w.offers_images() { w.fail(c, registry, scoot.wl_display.ERROR_INVALID_OBJECT, "no such global"); return }
     let (own, most, kind) = global(if output != 0 { FIRST_OUTPUT } else { name })
     if !interface.eq(own) || version == 0 || version > most { w.fail(c, registry, scoot.wl_display.ERROR_INVALID_OBJECT, "not what the global is"); return }
     w.claim(c, id, kind, version, if output != 0 { output.to_u32() } else { NONE })
@@ -77,6 +87,7 @@ pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8
             scoot.wl_seat.send_capabilities(mut w.clients[c].out, to, scoot.wl_seat.CAPABILITY_POINTER | scoot.wl_seat.CAPABILITY_KEYBOARD)
         }
         .WlOutput => w.bind_output(c, id, output)
+        .ZwpLinuxDmabufV1 => w.tell_formats(c, id)
         // Any size of icon will do.
         .XdgToplevelIconManagerV1 => scoot.xdg_toplevel_icon_manager_v1.send_done(mut w.clients[c].out, to)
         // CLOCK_MONOTONIC

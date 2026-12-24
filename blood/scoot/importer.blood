@@ -1,0 +1,46 @@
+/// Buffers that a client's GPU drew, on their way to who draws here.
+namespace scoot.server
+
+/// Says to clients what they may hand in. Once it is known who draws.
+pub fn Server.offer_images(mut s: Server) needs { Machine } {
+    let (formats, node): (Vec<scoot.world.Format>, str) = if s.gpu is .Some(g) { (scoot.world.table_for(g.answers()), g.glass.node.clone()) } else { ([scoot.world.Format { code: scoot.world.XRGB, modifier: scoot.world.LINEAR }, scoot.world.Format { code: scoot.world.ARGB, modifier: scoot.world.LINEAR }], "") }
+    if formats.is_empty() { std.sys.Stdio.eprintln("scoot: the GPU takes no client's buffers; they will draw with the CPU"); return }
+    let device: u64 = 0
+    for name in [node, "renderD128", "card0"] { if device == 0 && !name.is_empty() { device = scoot.sys.device_at("/dev/dri", name) } }
+    let table = try { scoot.sys.sealed(scoot.world.table_of(formats))? } catch { std.os.Errno { .. } => return }
+    s.world.menu = scoot.world.Menu.new(formats, table, device)
+    if s.gpu is .Some(_) { s.world.menu.weight = 2 }
+}
+
+/// Finds out what the buffer just asked for really is, and answers.
+fn Server.try_image(mut s: Server) needs { Machine } {
+    let .Some(t) = s.world.trial else { return }
+    s.world.trial = .None
+    let holds: [Option<u64>; 4] = [.None; 4]
+    let real = true
+    for i in 0..scoot.world.PLANES {
+        if !t.planes[i].there { continue }
+        let fd = t.planes[i].fd
+        // Shared memory is no dma-buf, though its size is as good.
+        if fd >= 0 { holds[i] = scoot.sys.file_size(fd); real = false; continue }
+        holds[i] = scoot.sys.dma_size(scoot.wire.number(fd))
+        real = real && holds[i] is .Some(_)
+    }
+    if !s.world.measured(t, holds) || !real { s.world.tried(t, 0, 0); return }
+    let reach = t.reach()
+    if reach > (holds[0] ?? 0) { reach = 0 }
+    let key = s.world.last_image + 1
+    let ok = if s.gpu.take() is .Some(g) { let taken = g.take_in(key, t); s.gpu = .Some(g); taken } else { reach > 0 && s.painter.can_read(scoot.wire.number(t.planes[0].fd), reach.to_i64()) }
+    s.world.last_image = key
+    s.world.tried(t, if ok { key } else { 0 }, reach.to_i64())
+}
+
+/// Textures of images that are gone.
+fn Server.drop_unused(mut s: Server) needs { scoot_gl.Driver } {
+    if s.world.unused.is_empty() { return }
+    if s.gpu.take() is .Some(g) {
+        for key in s.world.unused { g.forget(key) }
+        s.gpu = .Some(g)
+    }
+    s.world.unused.clear()
+}

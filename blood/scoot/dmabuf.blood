@@ -1,0 +1,332 @@
+/// linux-dmabuf: buffers that a GPU drew, handed over as descriptors. What was
+/// asked, in which order, and what is wrong with it. How much a file holds and
+/// whether the renderer can use it the server finds out: a request to make a
+/// buffer is left in `trial`, and is judged before the next request.
+namespace scoot.world
+
+@derive(Copy, Eq, Show)
+pub struct Format { pub code: u32, pub modifier: u64 }
+
+/// Rows one after the other, and "whatever the driver chose".
+pub const LINEAR: u64 = 0
+pub const IMPLIED: u64 = 0x00ff_ffff_ffff_ffff
+/// The two that wl_shm has as well: XR24 and AR24.
+pub const XRGB: u32 = 0x3432_5258
+pub const ARGB: u32 = 0x3432_5241
+
+/// What clients may hand in, by the renderer. Without formats the protocol is
+/// not offered.
+pub struct Menu {
+    pub formats: Vec<Format> = []
+    /// A sealed file with all of them, and the numbers of its lines.
+    pub table: i32 = -1
+    priv lines: Vec<u8> = []
+    /// The device to allocate on.
+    pub device: u64 = 0
+    /// Descriptors that one plane costs us: a driver keeps one of its own.
+    pub weight: u32 = 1
+}
+
+pub fn Menu.new(move formats: Vec<Format>, table: i32, device: u64) -> Menu {
+    let lines: Vec<u8> = []
+    for i in 0..formats.len() { lines.push((i & 255).to_u8()); lines.push((i >> 8).to_u8()) }
+    Menu { formats, table, lines, device }
+}
+
+/// The table as clients read it: format, four bytes of nothing, modifier.
+pub fn table_of(formats: [Format]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for f in formats {
+        out.push_u32_le(f.code)
+        out.push_u32_le(0)
+        out.push_u64_le(f.modifier)
+    }
+    out
+}
+
+/// One plane of a picture. `fd` as `wire.foreign` has it, until it is known to
+/// be a dma-buf.
+@derive(Copy, Eq)
+pub struct Plane { pub there: bool = false, pub fd: i32 = -1, pub offset: u32 = 0, pub stride: u32 = 0 }
+
+pub const PLANES: u64 = 4
+
+/// A buffer still being described. `spent`: it was made, or refused.
+@derive(Copy, Eq)
+pub struct Params { pub id: u32 = 0, spent: bool = false, planes: [Plane; 4] = [Plane {}; 4], modifier: Option<u64> = .None }
+
+/// A buffer to be made, if all of it is true.
+@derive(Copy, Eq)
+pub struct Trial {
+    pub client: u32
+    pub params: u32
+    /// The id the client chose; 0 when it waits to be told.
+    pub id: u32 = 0
+    pub code: u32
+    pub modifier: u64
+    pub width: i64
+    pub height: i64
+    /// Its first row is the bottom one.
+    pub flipped: bool
+    pub planes: [Plane; 4]
+}
+
+/// The memory behind a buffer.
+@derive(Copy, Eq)
+pub struct Image {
+    /// Never the same for two; 0 is a free place.
+    pub key: u64 = 0
+    pub planes: [Plane; 4] = [Plane {}; 4]
+    /// How much of the first plane's file it needs; 0 when only a GPU can
+    /// read it.
+    pub size: i64 = 0
+}
+
+/// Of one client: descriptors it may have us keep, and those of them in
+/// buffers it has not finished. As the Rust compositor has it.
+pub const MAX_KEPT: u32 = 512
+const MAX_LOOSE: u32 = 32
+/// When half of all we can keep is gone, a client gets no more than this.
+const FAIR: u32 = 128
+
+pub fn World.offers_images(w: World) -> bool { !w.menu.formats.is_empty() }
+
+/// Has a client got room for `n` more descriptors? Otherwise it is told so.
+pub fn World.may_keep(mut w: World, c: u32, n: u32) -> bool {
+    let kept = w.clients[c].kept
+    if kept + n <= MAX_KEPT && w.pools + n <= w.most_pools && (kept < FAIR || w.pools < w.most_pools / 2) { return true }
+    w.full(c, "descriptors")
+    false
+}
+
+fn World.keep(mut w: World, c: u32, n: u32) {
+    w.clients[c].kept += n
+    w.pools += n
+}
+
+/// One descriptor less, which counted for `n`.
+fn World.let_fd_go(mut w: World, c: u32, fd: i32, n: u32) {
+    w.closing.push(scoot.wire.number(fd))
+    w.clients[c].kept -= n
+    w.pools -= n
+}
+
+/// What clients of before version 4 are told at once.
+pub fn World.tell_formats(mut w: World, c: u32, id: u32) {
+    let to = w.to(c, id)
+    if to.version >= 4 { return }
+    let last: u32 = 0
+    for i in 0..w.menu.formats.len() {
+        let f = w.menu.formats[i]
+        if to.version == 3 { scoot.zwp_linux_dmabuf_v1.send_modifier(mut w.clients[c].out, to, f.code, (f.modifier >> 32).to_u32(), (f.modifier & 0xffff_ffff).to_u32()); continue }
+        // These know no modifiers. A format's lines are together in the table.
+        if f.code == last || f.modifier != LINEAR && f.modifier != IMPLIED { continue }
+        last = f.code
+        scoot.zwp_linux_dmabuf_v1.send_format(mut w.clients[c].out, to, f.code)
+    }
+}
+
+/// Every surface is told the same: a screen that can show a client's buffer
+/// as it is would put a group of formats of its own first here.
+pub fn World.send_feedback(mut w: World, c: u32, id: u32) {
+    let to = w.to(c, id)
+    let device: [u32; 2] = [(w.menu.device & 0xffff_ffff).to_u32(), (w.menu.device >> 32).to_u32()]
+    // From version 6 on each group says it for itself.
+    let old = to.version < 6
+    if old { scoot.zwp_linux_dmabuf_feedback_v1.send_main_device(mut w.clients[c].out, to, device) }
+    scoot.zwp_linux_dmabuf_feedback_v1.send_format_table(mut w.clients[c].out, to, w.menu.table, w.menu.formats.len().to_u32() * 16)
+    scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_target_device(mut w.clients[c].out, to, device)
+    scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_flags(mut w.clients[c].out, to, if old { 0 } else { scoot.zwp_linux_dmabuf_feedback_v1.TRANCHE_FLAGS_SAMPLING })
+    scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_formats(mut w.clients[c].out, to, w.menu.lines)
+    scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_done(mut w.clients[c].out, to)
+    scoot.zwp_linux_dmabuf_feedback_v1.send_done(mut w.clients[c].out, to)
+}
+
+pub fn World.dmabuf_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_linux_dmabuf_v1.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .CreateParams { params_id } => {
+            let i: u64 = 0
+            while i < w.clients[c].params.len() && w.clients[c].params[i].id != 0 { i += 1 }
+            w.claim(c, params_id, .ZwpLinuxBufferParamsV1, v, i.to_u32())
+            let new = Params { id: params_id }
+            if i == w.clients[c].params.len() { w.clients[c].params.push(new) } else { w.clients[c].params[i] = new }
+        }
+        .GetDefaultFeedback { id: new } | .GetSurfaceFeedback { id: new, .. } => {
+            w.claim(c, new, .ZwpLinuxDmabufFeedbackV1, v, NONE)
+            w.send_feedback(c, new)
+        }
+    }
+}
+
+pub fn World.params_request(mut w: World, c: u32, id: u32, p: u32, r: scoot.zwp_linux_buffer_params_v1.Request) {
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            drop_planes(mut w, c, p)
+            w.clients[c].params[p] = Params {}
+        }
+        .Add { fd, plane_idx, offset, stride, modifier_hi, modifier_lo } => {
+            let modifier = modifier_hi.to_u64() << 32 | modifier_lo.to_u64()
+            add_plane(mut w, c, id, p, plane_idx, Plane { there: true, fd, offset, stride }, modifier)
+        }
+        // Which device samples it is ours to say.
+        .SetSamplingDevice { device } => if device.len != 8 { w.fail(c, id, scoot.zwp_linux_buffer_params_v1.ERROR_INVALID_DEV_T_SIZE, "that is no device") }
+        .Create { width, height, format, flags } => try_out(mut w, c, id, p, 0, width, height, format, flags)
+        .CreateImmed { buffer_id, width, height, format, flags } => try_out(mut w, c, id, p, buffer_id, width, height, format, flags)
+    }
+}
+
+priv fn drop_planes(mut w: World, c: u32, p: u32) {
+    let x = w.clients[c].params[p]
+    for plane in x.planes {
+        if !plane.there { continue }
+        w.let_fd_go(c, plane.fd, w.menu.weight)
+        w.clients[c].loose -= 1
+    }
+    w.clients[c].params[p].planes = [Plane {}; 4]
+}
+
+priv fn add_plane(mut w: World, c: u32, id: u32, p: u32, i: u32, new: Plane, modifier: u64) {
+    let x = w.clients[c].params[p]
+    let (code, why): (u32, str) = if x.spent { (scoot.zwp_linux_buffer_params_v1.ERROR_ALREADY_USED, "it made its buffer already") } else if i.to_u64() >= PLANES { (scoot.zwp_linux_buffer_params_v1.ERROR_PLANE_IDX, "no picture has so many planes") } else if x.planes[i].there { (scoot.zwp_linux_buffer_params_v1.ERROR_PLANE_SET, "that plane is there already") } else { (0, "") }
+    if !why.is_empty() { w.fail(c, id, code, why) } else if w.clients[c].loose >= MAX_LOOSE { w.full(c, "planes without a buffer") }
+    if w.clients[c].failed || !w.may_keep(c, w.menu.weight) { w.closing.push(scoot.wire.number(new.fd)); return }
+    w.keep(c, w.menu.weight)
+    w.clients[c].loose += 1
+    w.clients[c].params[p].planes[i] = new
+    let .Some(first) = x.modifier else { w.clients[c].params[p].modifier = .Some(modifier); return }
+    if first != modifier && w.version(c, id) >= 5 { w.fail(c, id, scoot.zwp_linux_buffer_params_v1.ERROR_INVALID_FORMAT, "planes of one picture with different modifiers") }
+}
+
+priv fn try_out(mut w: World, c: u32, id: u32, p: u32, new: u32, width: i32, height: i32, code: u32, flags: u32) {
+    let x = w.clients[c].params[p]
+    if x.spent { w.fail(c, id, scoot.zwp_linux_buffer_params_v1.ERROR_ALREADY_USED, "it made its buffer already"); return }
+    w.clients[c].params[p].spent = true
+    if !w.menu.formats.any({ f => f.code == code }) { w.fail(c, id, scoot.zwp_linux_buffer_params_v1.ERROR_INVALID_FORMAT, "a format that was not offered"); return }
+    if width < 1 || height < 1 { w.fail(c, id, scoot.zwp_linux_buffer_params_v1.ERROR_INVALID_DIMENSIONS, "a picture without pixels"); return }
+    // Only one is ever under way: the server sees to it before it reads on.
+    w.trial = .Some(Trial { client: c, params: id, id: new, code, modifier: x.modifier ?? IMPLIED, width: width.to_i64(), height: height.to_i64(), flipped: flags & scoot.zwp_linux_buffer_params_v1.FLAGS_Y_INVERT != 0, planes: x.planes })
+}
+
+/// Do the planes lie in their files, each of which holds so much, if that can
+/// be told? False when the client was sent off for it.
+pub fn World.measured(mut w: World, t: Trial, holds: [Option<u64>; 4]) -> bool {
+    for i in 0..PLANES {
+        if t.planes[i].there && !lies_in(t.planes[i], t.height.to_u64(), i == 0, holds[i]) {
+            w.fail(t.client, t.params, scoot.zwp_linux_buffer_params_v1.ERROR_OUT_OF_BOUNDS, "plane ${i} is not all in its buffer")
+            return false
+        }
+    }
+    let more = false
+    for i in 0..PLANES {
+        let k = PLANES - 1 - i
+        if t.planes[k].there { more = true } else if more || k == 0 { w.fail(t.client, t.params, scoot.zwp_linux_buffer_params_v1.ERROR_INCOMPLETE, "plane ${k} is missing"); return false }
+    }
+    true
+}
+
+priv fn lies_in(p: Plane, height: u64, first: bool, holds: Option<u64>) -> bool {
+    let end = p.stride.to_u64() * height + p.offset.to_u64()
+    // As the Rust compositor counts, also when nothing else is known.
+    if end > std.u32.MAX.to_u64() { return false }
+    let .Some(size) = holds else { return true }
+    // Of the other planes there may be fewer rows than the picture has.
+    p.offset.to_u64() + p.stride.to_u64() <= size && (!first || end <= size)
+}
+
+/// How much of the first plane's file the CPU reads for it, or 0 when it is
+/// nothing the CPU can read.
+pub fn Trial.reach(t: Trial) -> u64 {
+    if t.modifier != LINEAR || t.code != XRGB && t.code != ARGB || t.planes[1].there || t.planes[0].stride % 4 != 0 { return 0 }
+    // Every row whole: a stride that lies would have us read what is beyond.
+    t.planes[0].offset.to_u64() + t.planes[0].stride.to_u64() * (t.height.to_u64() - 1) + t.width.to_u64() * 4
+}
+
+/// Whether some of its pixels may be see-through, by its name, which has an A
+/// beside its R or B: AR24, BA30.
+pub fn see_through(code: u32) -> bool {
+    let (a, b) = (code & 255, code >> 8 & 255)
+    a == 0x41 && (b == 0x52 || b == 0x42) || b == 0x41 && (a == 0x52 || a == 0x42)
+}
+
+/// The end of a trial. `key` is what the renderer knows the picture by, and
+/// `size` as `Image.size`; a key of 0 is a no. The client hears either way.
+pub fn World.tried(mut w: World, t: Trial, key: u64, size: i64) {
+    let c = t.client
+    let p = w.clients[c].table.get(t.params).slot
+    let i: u64 = 0
+    while i < w.clients[c].buffers.len() && (w.clients[c].buffers[i].object || w.clients[c].buffers[i].shown > 0) { i += 1 }
+    let id = if w.clients[c].failed || key == 0 || i >= MAX_BUFFERS { 0 } else if t.id != 0 { t.id } else { w.clients[c].table.make(scoot.wire.Object { kind: .WlBuffer, version: 1, slot: i.to_u32() }) }
+    if id == 0 {
+        if key != 0 { w.unused.push(key) }
+        drop_planes(mut w, c, p)
+        if w.clients[c].failed { return }
+        if t.id != 0 { w.fail(c, t.params, scoot.zwp_linux_buffer_params_v1.ERROR_INVALID_WL_BUFFER, "no buffer can be made of that"); return }
+        let to = w.to(c, t.params)
+        scoot.zwp_linux_buffer_params_v1.send_failed(mut w.clients[c].out, to)
+        return
+    }
+    if t.id != 0 { w.claim(c, id, .WlBuffer, 1, i.to_u32()) }
+    let m: u64 = 0
+    while m < w.clients[c].images.len() && w.clients[c].images[m].key != 0 { m += 1 }
+    // The descriptors move from the one to the other.
+    let new = Image { key, planes: t.planes, size }
+    for k in 0..PLANES {
+        if !new.planes[k].there { continue }
+        // From here on it is known for what it is.
+        new.planes[k].fd = scoot.wire.number(new.planes[k].fd)
+        w.clients[c].loose -= 1
+    }
+    w.clients[c].params[p].planes = [Plane {}; 4]
+    if m == w.clients[c].images.len() { w.clients[c].images.push(new) } else { w.clients[c].images[m] = new }
+    // Upside down it is read from its last row up.
+    let (offset, stride) = (t.planes[0].offset.to_i64(), t.planes[0].stride.to_i64())
+    let b = Buffer { id, object: true, pool: NONE, image: m.to_u32(), offset: if t.flipped { offset + (t.height - 1) * stride } else { offset }, width: t.width, height: t.height, stride: if t.flipped { 0 - stride } else { stride }, alpha: see_through(t.code) }
+    if i == w.clients[c].buffers.len() { w.clients[c].buffers.push(b) } else { w.clients[c].buffers[i] = b }
+    if t.id == 0 {
+        let to = w.to(c, t.params)
+        scoot.zwp_linux_buffer_params_v1.send_created(mut w.clients[c].out, to, id)
+    }
+}
+
+/// Nobody has its buffer any more.
+fn World.drop_image(mut w: World, c: u32, m: u32) {
+    let image = w.clients[c].images[m]
+    for plane in image.planes { if plane.there { w.let_fd_go(c, plane.fd, w.menu.weight) } }
+    w.unused.push(image.key)
+    w.clients[c].images[m] = Image {}
+}
+
+/// All of a client that goes.
+fn World.drop_images(mut w: World, c: u32) {
+    for p in 0..w.clients[c].params.len() { drop_planes(mut w, c, p.to_u32()) }
+    for m in 0..w.clients[c].images.len() { if w.clients[c].images[m].key != 0 { w.drop_image(c, m.to_u32()) } }
+}
+
+/// What the driver says it can sample, and of each whether only as an external
+/// texture.
+@derive(Copy, Eq)
+pub struct Answer { pub code: u32, pub modifier: u64 = IMPLIED, pub outside: bool = false }
+
+/// The table for a renderer that is a GPU: the two formats every client knows
+/// first, then the driver's own order, each with the layouts it named. One
+/// that it names none for is left out, but for those two, which every driver
+/// takes with rows in order.
+pub fn table_for(answers: [Answer]) -> Vec<Format> {
+    let codes: Vec<u32> = [XRGB, ARGB]
+    for a in answers { if !codes.contains(a.code) { codes.push(a.code) } }
+    let out: Vec<Format> = []
+    for code in codes {
+        let (known, named) = (false, false)
+        for a in answers {
+            if a.code != code { continue }
+            known = true
+            if a.modifier == IMPLIED { continue }
+            named = true
+            out.push(Format { code, modifier: a.modifier })
+        }
+        if known && !named && (code == XRGB || code == ARGB) { out.push(Format { code, modifier: LINEAR }) }
+    }
+    out
+}

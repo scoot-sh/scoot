@@ -15,9 +15,13 @@ priv struct Skin {
     used: bool = true
 }
 
+/// A picture that a client's GPU drew, shown without a copy.
+priv struct Shared { key: u64, texture: scoot_gl.Texture, version: u64 = 0 }
+
 pub struct Gpu {
     pub glass: scoot_gl.Glass
     priv skins: Vec<Skin> = []
+    priv images: Vec<Shared> = []
     priv runs: Vec<scoot.corner.Run> = []
     /// Pixels copied to the GPU so far.
     pub copied: u64 = 0
@@ -67,6 +71,7 @@ priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Dri
     for i in 0..g.skins.len() { g.skins[i].used = false }
     for piece in plan.pieces {
         if !piece.spot.is_some() && piece.art == 0 || piece.flat is .Some(_) { continue }
+        if piece.image != 0 { g.look_again(piece); continue }
         if piece.width > g.glass.most || piece.height > g.glass.most { return "a window is larger than the GPU can draw" }
         let k = g.skin_of(piece)
         g.skins[k].used = true
@@ -160,7 +165,12 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
             continue
         }
         if piece.flat is .Some(_) {
-            if i >= (first ?? 0) { if piece.round.radius > 0 { g.cut(p, w.art, 0, piece, part) } else { g.wash(part, piece.color) } }
+            if i >= (first ?? 0) { if piece.round.radius > 0 { g.cut(p, w.art, scoot_gl.Texture.none(), piece, part) } else { g.wash(part, piece.color) } }
+            continue
+        }
+        if piece.image != 0 {
+            if i < (first ?? 0) { continue }
+            if g.images.find_index({ x => x.key == piece.image }) is .Some(k) { if piece.round.radius > 0 { g.cut(p, w.art, g.images[k].texture, piece, part) } else { g.show(p, g.images[k].texture, piece, part) } }
             continue
         }
         let k: u64 = 0
@@ -172,11 +182,11 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
         }
         if piece.art != 0 {
             g.bring_art(w.art, k, piece)
-            g.show(p, k, piece, part)
+            g.show(p, g.skins[k].texture, piece, part)
             continue
         }
         if g.bring(mut p, k, piece, source(piece, part)) {
-            if piece.round.radius > 0 { g.cut(p, w.art, k, piece, part) } else { g.show(p, k, piece, part) }
+            if piece.round.radius > 0 { g.cut(p, w.art, g.skins[k].texture, piece, part) } else { g.show(p, g.skins[k].texture, piece, part) }
             continue
         }
         g.glass.fill(area(part), p.plan.ground)
@@ -188,19 +198,19 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
 
 priv fn Gpu.wash(mut g: Gpu, part: scoot.world.Rect, color: u32) needs { scoot_gl.Driver } { if color >> 24 == 255 { g.glass.fill(area(part), color) } else { g.glass.tint(area(part), color) } }
 
-priv fn Gpu.show(mut g: Gpu, p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
+priv fn Gpu.show(mut g: Gpu, p: scoot.paint.Painter, t: scoot_gl.Texture, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
     if piece.flat is .Some(_) { g.wash(part, piece.color); return }
-    g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha || piece.is_worn() && piece.bare, ..look(piece) })
+    g.glass.show(t, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha || piece.is_worn() && piece.bare, ..look(piece) })
 }
 
 /// As `Painter.cut`.
-priv fn Gpu.cut(mut g: Gpu, p: scoot.paint.Painter, art: scoot.art.Art, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
+priv fn Gpu.cut(mut g: Gpu, p: scoot.paint.Painter, art: scoot.art.Art, t: scoot_gl.Texture, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
     let c = piece.round
-    let .Some(m) = art.masks.find_index({ m => m.radius == c.radius && m.beyond == 0 && m.profile == c.profile }) else { g.show(p, k, piece, part); return }
+    let .Some(m) = art.masks.find_index({ m => m.radius == c.radius && m.beyond == 0 && m.profile == c.profile }) else { g.show(p, t, piece, part); return }
     c.runs(art.masks[m], part, mut g.runs)
     for i in 0..g.runs.len() {
         let run = g.runs[i]
-        if piece.at_level(run.level) is .Some(q) { g.show(p, k, q, run.part) }
+        if piece.at_level(run.level) is .Some(q) { g.show(p, t, q, run.part) }
     }
 }
 
@@ -230,10 +240,42 @@ priv fn Gpu.bring(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.w
     true
 }
 
+/// What the driver says it samples.
+pub fn Gpu.answers(g: Gpu) -> Vec<scoot.world.Answer> {
+    let out: Vec<scoot.world.Answer> = []
+    for l in g.glass.layouts { out.push(scoot.world.Answer { code: l.code, modifier: l.modifier, outside: l.outside }) }
+    out
+}
+
+/// Tries to take in a client's picture; from then on it goes by `key`.
+pub fn Gpu.take_in(mut g: Gpu, key: u64, t: scoot.world.Trial) -> bool needs { scoot_gl.Driver } {
+    let planes: Vec<(i32, u32, u32)> = []
+    for p in t.planes { if p.there { planes.push((scoot.wire.number(p.fd), p.offset, p.stride)) } }
+    let .Some(texture) = g.glass.import(scoot_gl.Picture { code: t.code, modifier: t.modifier, w: t.width, h: t.height, flipped: t.flipped, planes }) else { return false }
+    g.images.push(Shared { key, texture })
+    true
+}
+
+pub fn Gpu.forget(mut g: Gpu, key: u64) needs { scoot_gl.Driver } {
+    let .Some(i) = g.images.find_index({ x => x.key == key }) else { return }
+    g.glass.drop(g.images[i].texture)
+    let _ = g.images.try_remove(i)
+}
+
+/// What a client drew since is only sure to be seen when the driver is told.
+priv fn Gpu.look_again(mut g: Gpu, piece: scoot.world.Piece) needs { scoot_gl.Driver } {
+    let .Some(i) = g.images.find_index({ x => x.key == piece.image }) else { return }
+    if g.images[i].version == piece.version { return }
+    g.images[i].version = piece.version
+    g.glass.renew(g.images[i].texture)
+}
+
 pub fn Gpu.resize(mut g: Gpu, width: i64, height: i64) needs { scoot_gl.Driver } fails { scoot_gl.NoGpu } { g.glass.resize(width, height)? }
 
 pub fn Gpu.close(mut g: Gpu) needs { scoot_gl.Driver } {
     for s in g.skins { g.glass.drop(s.texture) }
     g.skins.clear()
+    for x in g.images { g.glass.drop(x.texture) }
+    g.images.clear()
     g.glass.close()
 }

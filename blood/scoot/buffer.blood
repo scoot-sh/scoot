@@ -5,15 +5,15 @@ namespace scoot.world
 priv fn settle_pool(mut w: World, c: u32, p: u32) {
     let pool = w.clients[c].pools[p]
     if pool.object || pool.buffers > 0 || pool.fd < 0 { return }
-    w.closing.push(pool.fd)
+    w.let_fd_go(c, pool.fd, 1)
     w.clients[c].pools[p] = Pool {}
-    w.pools -= 1
 }
 
 priv fn settle_buffer(mut w: World, c: u32, b: u32) {
     let buffer = w.clients[c].buffers[b]
     if buffer.object || buffer.shown > 0 { return }
     w.clients[c].buffers[b] = Buffer {}
+    if buffer.image != NONE { w.drop_image(c, buffer.image) }
     if buffer.pool == NONE { return }
     w.clients[c].pools[buffer.pool].buffers -= 1
     settle_pool(mut w, c, buffer.pool)
@@ -40,13 +40,13 @@ pub fn World.create_pool(mut w: World, c: u32, shm: u32, id: u32, fd: i32, size:
     }
     let p: u64 = 0
     while p < w.clients[c].pools.len() && w.clients[c].pools[p].fd >= 0 { p += 1 }
-    if size <= 0 || size > MAX_POOL { w.fail(c, shm, scoot.wl_shm.ERROR_INVALID_STRIDE, "no pool can have that size") } else if p == MAX_POOLS || w.pools >= w.most_pools { w.full(c, "pools") }
+    if size <= 0 || size > MAX_POOL { w.fail(c, shm, scoot.wl_shm.ERROR_INVALID_STRIDE, "no pool can have that size") } else if p == MAX_POOLS { w.full(c, "pools") } else { let _ = w.may_keep(c, 1) }
     if w.clients[c].failed { w.closing.push(fd); return }
     let version = w.version(c, shm)
     w.claim(c, id, .WlShmPool, version, p.to_u32())
     let pool = Pool { fd, size, object: true }
     if p == w.clients[c].pools.len() { w.clients[c].pools.push(pool) } else { w.clients[c].pools[p] = pool }
-    w.pools += 1
+    w.keep(c, 1)
 }
 
 pub fn World.pool_request(mut w: World, c: u32, id: u32, p: u32, r: scoot.wl_shm_pool.Request) {

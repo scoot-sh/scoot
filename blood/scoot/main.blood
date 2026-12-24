@@ -149,6 +149,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if tap >= 0 { told.push("${server.PLUG}=") }
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
     s.gpu = gpu
+    s.offer_images()
     s.world.seal = std.crypto.SipKey.random()?
     // Setting it on a real screen is still to be written, and who asks for it
     // is told so.

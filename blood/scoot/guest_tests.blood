@@ -51,6 +51,8 @@ pub struct Guest {
     groups: Vec<Cluster> = []
     /// Descriptors it was asked to write to.
     asked: Vec<i32> = []
+    /// Buffers in the making that were answered.
+    answered: Vec<u32> = []
 }
 
 @derive(Eq)
@@ -144,6 +146,7 @@ fn Guest.drop(mut g: Guest, id: u32) {
     g.shown.retain { x => x.0 != id && x.1 != id }
     g.told.retain { x => x.0 != id }
     without(mut g.locked, id)
+    without(mut g.answered, id)
     g.lights.retain { x => x.0 != id }
     g.scales.retain { x => x.0 != id }
     g.spaces.retain { x => x.id != id }
@@ -176,6 +179,7 @@ pub fn Guest.send(mut g: Guest, mut w: World, mut fds: Vec<i32>) {
         let body = all.bytes.view_range(at + 8, at + size)
         g.note(w, word(all.bytes, at), head & 0xffff, body)
         w.request(g.c, word(all.bytes, at), head & 0xffff, body, mut fds)
+        test_images(mut w)
         at += size
     }
 }
@@ -194,7 +198,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
     let given: u64 = 0
     g.asked.clear()
     // Sent, it is the server's to close; here the test does it.
-    for p in all.passed { if p.given { given += 1; w.closing.push(p.fd); g.asked.push(p.fd) } else if p.fd != w.keymap { return "a stray descriptor" } }
+    for p in all.passed { if p.given { given += 1; w.closing.push(p.fd); g.asked.push(p.fd) } else if p.fd != w.keymap && p.fd != w.menu.table { return "a stray descriptor" } }
     let maps: u64 = 0
     let sends: u64 = 0
     g.heard.clear()
@@ -208,6 +212,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
         let body = all.bytes.view_range(at + 8, at + size)
         g.heard.push((object, head & 0xffff, if body.len() >= 4 { word(body, 0) } else { 0 }))
         if g.kind(object) is .WlKeyboard | .ZwpInputMethodKeyboardGrabV2 && head & 0xffff == 0 { maps += 1 }
+        if g.kind(object) is .ZwpLinuxDmabufFeedbackV1 && head & 0xffff == 1 { maps += 1 }
         if g.kind(object) is .WlDataSource && head & 0xffff == 1 || g.kind(object) is .ZwpPrimarySelectionSourceV1 | .ZwlrDataControlSourceV1 | .ExtDataControlSourceV1 && head & 0xffff == 0 { sends += 1 }
         let why = g.take(object, head & 0xffff, body)
         if !why.is_empty() { return "${why} (${g.kind(object)} ${object}, event ${head & 0xffff})" }
@@ -273,6 +278,7 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             g.spent[x[0]] = false
         }
         (.WlBuffer, 0) => g.released.push(object)
+        (.ZwpLinuxBufferParamsV1, _) => if !g.is_spent(object) && !put(mut g.answered, object, true) { return "a buffer made twice" }
         (.WlRegistry, 0) => if x[0] == FIRST_OUTPUT || x[0] > GLOBALS {
             if g.plugged.contains((object, x[0])) { return "an output plugged in twice" }
             g.plugged.push((object, x[0]))
@@ -457,6 +463,7 @@ pub const TEXTS: u32 = 28
 pub const TYPIST: u32 = 29
 pub const LOCKS: u32 = 30
 pub const LIGHTS: u32 = 31
+pub const IMAGES: u32 = 42
 pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
 pub const POINTER: u32 = KEYBOARD + 1
 pub const POOL: u32 = KEYBOARD + 2
@@ -466,8 +473,25 @@ pub const SMALL: u32 = KEYBOARD + 4
 /// The first one free.
 pub const NEXT: u32 = SMALL + 1
 
+/// NV12: brightness in one plane, color in another.
+pub const PLANAR: u32 = 0x3231_564e
+
+/// The server's part in making a buffer, for a world without one: every file
+/// holds 48,000 bytes, where that can be told.
+fn test_images(mut w: World) {
+    let .Some(t) = w.trial else { return }
+    w.trial = .None
+    let holds: [Option<u64>; 4] = [.Some(48_000); 4]
+    for i in 0..PLANES { if t.planes[i].offset % 7 == 3 { holds[i] = .None } }
+    let reach = t.reach()
+    w.last_image += 1
+    let good = w.measured(t, holds) && (reach > 0 && reach <= 48_000 || t.code == PLANAR && t.planes[1].there)
+    w.tried(t, if good { w.last_image } else { 0 }, if reach <= 48_000 { reach.to_i64() } else { 0 })
+}
+
 /// A client that has bound everything and has a pool with two buffers.
 pub fn greet(mut w: World, fd: i32) -> Guest {
+    if w.menu.formats.is_empty() { w.menu = Menu.new([Format { code: XRGB, modifier: LINEAR }, Format { code: ARGB, modifier: LINEAR }, Format { code: ARGB, modifier: 5 }, Format { code: PLANAR, modifier: LINEAR }], 8, 0xe280) }
     let g = Guest { c: w.join(1) }
     scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)
     for i in 1u32..GLOBALS + 1 {

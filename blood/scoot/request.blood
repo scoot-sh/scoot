@@ -370,8 +370,14 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZwlrOutputConfigurationV1 => w.configuration_request(c, id, s != 0, scoot.zwlr_output_configuration_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         // The whole of it is refused, so no part is looked at.
         .ZwlrOutputConfigurationHeadV1 => { let _ = scoot.zwlr_output_configuration_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? }
+        .ZwpLinuxDmabufV1 => w.dmabuf_request(c, id, v, scoot.zwp_linux_dmabuf_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwpLinuxBufferParamsV1 => w.params_request(c, id, s, scoot.zwp_linux_buffer_params_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwpLinuxDmabufFeedbackV1 => {
+            let _ = scoot.zwp_linux_dmabuf_feedback_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.retire(c, id)
+        }
         // Never made: we announce nothing that has them.
-        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
+        .WpLinuxDrmSyncobjManagerV1 | .WpLinuxDrmSyncobjTimelineV1 | .WpLinuxDrmSyncobjSurfaceV1 | .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 

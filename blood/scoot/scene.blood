@@ -25,7 +25,10 @@ pub struct Piece {
     pub fd: i32 = -1
     pub size: i64 = 0
     pub offset: i64 = 0
+    /// Below 0 for a picture that is upside down in memory.
     pub stride: i64 = 0
+    /// For one that a GPU drew, what it is known by; see `Image`.
+    pub image: u64 = 0
     pub width: i64 = 0
     pub height: i64 = 0
     pub alpha: bool = false
@@ -150,6 +153,8 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear) -
     let b = w.clients[c].buffers[w.clients[c].surfaces[s].buffer]
     let transform = w.clients[c].surfaces[s].transform
     let pool = if b.pool == NONE { Pool {} } else { w.clients[c].pools[b.pool] }
+    let image = if b.image == NONE { Image {} } else { w.clients[c].images[b.image] }
+    let bare_color = b.pool == NONE && b.image == NONE
     let solid = if weight < 255 { Rect {} } else if b.alpha { solid_part(w, o, c, s, whole, size).both(seen) } else { seen }
     let alpha = weight < 255 || b.alpha && !solid.covers(seen)
     let k = wear.round
@@ -165,8 +170,9 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear) -
         transform
         solid
         pool: b.pool
-        fd: pool.fd
-        size: pool.size
+        fd: if image.key != 0 { image.planes[0].fd } else { pool.fd }
+        size: if image.key != 0 { image.size } else { pool.size }
+        image: image.key
         offset: b.offset
         stride: b.stride
         width: b.width
@@ -176,8 +182,8 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear) -
         weight
         shows
         round: k
-        flat: if b.pool == NONE { .Some(b.flat) } else { .None }
-        color: if b.pool == NONE { flat_color(b.flat, shows) } else { 0 }
+        flat: if bare_color { .Some(b.flat) } else { .None }
+        color: if bare_color { flat_color(b.flat, shows) } else { 0 }
     })
 }
 

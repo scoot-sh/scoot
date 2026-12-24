@@ -16,6 +16,9 @@ pub struct Buffer {
     pub object: bool = false
     pub shown: u32 = 0
     pub pool: u32 = 0
+    /// Its place among the client's images, for one a GPU drew; then without a
+    /// pool.
+    pub image: u32 = NONE
     pub offset: i64 = 0
     pub width: i64 = 0
     pub height: i64 = 0
@@ -142,6 +145,12 @@ pub struct Client {
     pub out: scoot.wire.Out = scoot.wire.Out {}
     pub pools: Vec<Pool> = []
     pub buffers: Vec<Buffer> = []
+    pub images: Vec<Image> = []
+    pub params: Vec<Params> = []
+    /// Descriptors of its pools and planes that we keep, and those of planes
+    /// without a buffer.
+    pub kept: u32 = 0
+    pub loose: u32 = 0
     pub surfaces: Vec<Surface> = []
     pub regions: Vec<Region> = []
     pub positioners: Vec<Option<Positioner>> = []
@@ -287,8 +296,14 @@ pub struct World {
     pub changed: bool = true
     /// Someone on the output waits for a frame.
     pub ticking: bool = false
+    pub menu: Menu = Menu {}
+    /// A buffer to be made; see `dmabuf`.
+    pub trial: Option<Trial> = .None
+    /// Images that are gone, for who has textures of them.
+    pub unused: Vec<u64> = []
+    pub last_image: u64 = 0
+    /// Descriptors of clients that we keep: pools and planes.
     pub pools: u32 = 0
-    /// Every pool is an open descriptor.
     pub most_pools: u32 = 512
 }
 
@@ -355,9 +370,8 @@ pub fn World.part(mut w: World, c: u32) {
     w.waiting.retain { s => s.client != c }
     // The pointer may move before the world settles.
     w.stack.retain { r => r.spot.client != c }
-    let gone: u32 = 0
-    for p in w.clients[c].pools { if p.fd >= 0 { w.closing.push(p.fd); gone += 1 } }
-    w.pools -= gone
+    for p in 0..w.clients[c].pools.len() { if w.clients[c].pools[p].fd >= 0 { w.let_fd_go(c, w.clients[c].pools[p].fd, 1) } }
+    w.drop_images(c)
     // Never sent, so still ours.
     for p in w.clients[c].out.passed { if p.given { w.closing.push(p.fd) } }
     let had: Vec<Pick> = []

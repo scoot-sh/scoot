@@ -318,7 +318,7 @@ pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, std.os.
 }
 
 /// Reads once from client `i` and does every whole request that is in.
-priv fn Server.hear(mut s: Server, i: u64) needs { scoot.sys.Sys, std.os.Libc } {
+priv fn Server.hear(mut s: Server, i: u64) needs { Machine } {
     let c = i.to_u32()
     let have = s.lines[i].have
     let fd = s.lines[i].fd
@@ -336,6 +336,7 @@ priv fn Server.hear(mut s: Server, i: u64) needs { scoot.sys.Sys, std.os.Libc } 
         if have - at < size { break }
         let object = std.bytes.load_u32_le(s.lines[i].input, at)
         s.world.request(c, object, head & 0xffff, s.lines[i].input.view_range(at + 8, at + size), mut s.lines[i].fds)
+        if s.world.trial is .Some(_) { s.try_image() }
         if s.world.clients[c].failed { break }
         at += size
     }
@@ -345,7 +346,7 @@ priv fn Server.hear(mut s: Server, i: u64) needs { scoot.sys.Sys, std.os.Libc } 
 }
 
 /// Sends what waits, cuts off who must go, closes what is done with.
-priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver } {
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
@@ -356,6 +357,7 @@ priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
         }
         if gone || s.world.clients[i].failed { s.hang_up(i) }
     }
+    if s.world.unused.len() > 0 { s.drop_unused() }
     for fd in s.world.closing {
         s.painter.forget(fd)
         if fd >= 0 { scoot.sys.close(fd) }
@@ -431,6 +433,7 @@ pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     s.world.closing.clear()
     s.painter.close()
     scoot.sys.close(s.world.keymap)
+    if s.world.menu.table >= 0 { scoot.sys.close(s.world.menu.table) }
     if s.tap >= 0 { scoot.sys.close(s.tap) }
     if s.listener >= 0 { scoot.sys.close(s.listener) }
     s.desk.close()

@@ -89,8 +89,13 @@ priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.
         if part.is_empty() { continue }
         if piece.art != 0 { if w.art.find(piece.art) is .Some(k) { p.lay_art(w.art.images[k], piece, part) }; continue }
         if !piece.spot.is_some() { p.wash(part, piece.color); continue }
-        if if piece.round.radius > 0 { p.cut(w.art, piece, part) } else { p.show(piece, part) } { continue }
+        let told = piece.image != 0 && scoot.sys.start_reading(piece.fd)
+        let whole = if piece.round.radius > 0 { p.cut(w.art, piece, part) } else { p.show(piece, part) }
+        if told { scoot.sys.stop_reading(piece.fd) }
+        if whole { continue }
         fill(mut p.frame, p.width, part, p.plan.ground)
+        // Only a GPU could have read it, and there is none any more.
+        if piece.image != 0 { continue }
         let c = piece.spot.client
         let buffer = w.clients[c].surfaces[piece.spot.surface].id
         w.fail(c, buffer, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
@@ -117,6 +122,20 @@ pub fn Painter.map_of(mut p: Painter, piece: scoot.world.Piece) -> scoot.sys.Map
     if free == p.maps.len() { p.maps.push(new) } else { p.maps[free] = new }
     new
 }
+
+/// Whether the first `size` bytes of `fd` can be read here; they stay mapped.
+pub fn Painter.can_read(mut p: Painter, fd: i32, size: i64) -> bool needs { scoot.sys.Sys } {
+    if p.map_of(scoot.world.Piece { key: 0, whole: scoot.world.Rect {}, seen: scoot.world.Rect {}, fd, size }).size == 0 { return false }
+    // Still being drawn in, it is asked again when it is shown.
+    if !scoot.sys.is_drawn(fd) { return true }
+    if !scoot.sys.start_reading(fd) { return false }
+    scoot.sys.stop_reading(fd)
+    true
+}
+
+/// Whether the client's file still reaches past `last`. A dma-buf cannot
+/// shrink.
+fn holds(piece: scoot.world.Piece, last: i64) -> bool needs { scoot.sys.Sys } { piece.image != 0 || scoot.sys.still_has(piece.fd, last.to_u64()) }
 
 /// `fd` is about to be closed, and its number may come again.
 pub fn Painter.forget(mut p: Painter, fd: i32) needs { scoot.sys.Sys } {
@@ -187,7 +206,7 @@ fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
     if !piece.alpha && bytes.to_i64() == p.width * 4 && piece.stride == p.width * 4 {
         // Straight from the client's file into the frame, all at once.
         let (from, to) = ((part.y0 * p.width * 4).to_u64(), (part.y1 * p.width * 4).to_u64())
-        return map.read(mut p.frame.slice_mut(from, to), first.to_u64()) && scoot.sys.still_has(piece.fd, last.to_u64())
+        return map.read(mut p.frame.slice_mut(from, to), first.to_u64()) && holds(piece, last)
     }
     if piece.alpha && p.row.len() < bytes { p.row.resize_u8(bytes, 0) }
     for y in 0..part.height() {
@@ -205,7 +224,7 @@ fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
         if !map.read(mut p.row.slice_mut(0, bytes), from) { return false }
         mix(p.row.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes))
     }
-    scoot.sys.still_has(piece.fd, last.to_u64())
+    holds(piece, last)
 }
 
 /// A step along the buffer for each pixel of the output, and where the first
@@ -252,7 +271,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
         }
         stretch(p.row.view_range(0, bytes), p.next.view_range(0, bytes), mut p.frame.slice_mut(at, at + wide), start, step_x, weight(v), piece.alpha)
     }
-    scoot.sys.still_has(piece.fd, (piece.offset + deepest * piece.stride + last * 4 + 3).to_u64())
+    holds(piece, piece.offset + deepest * piece.stride + last * 4 + 3)
 }
 
 /// How far between two pixels, in 256ths, of which pixman keeps 7 bits.
@@ -323,7 +342,7 @@ priv fn Painter.blend_turned(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
         }
         if piece.is_worn() { p.wear(piece, part, y) }
     }
-    scoot.sys.still_has(piece.fd, (piece.offset + (piece.from.y1 - 1) * piece.stride + piece.from.x1 * 4 - 1).to_u64())
+    holds(piece, piece.offset + (piece.from.y1 - 1) * piece.stride + piece.from.x1 * 4 - 1)
 }
 
 /// Premultiplied `src` over `dst`.

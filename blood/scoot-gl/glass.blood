@@ -35,17 +35,36 @@ pub struct Look {
 }
 
 @derive(Copy, Eq)
-pub struct Texture { priv name: u32 = 0, pub w: i64 = 0, pub h: i64 = 0 }
+pub struct Texture {
+    name: u32 = 0
+    pub w: i64 = 0
+    pub h: i64 = 0
+    // For one that lies in a dma-buf; see `Glass.import`.
+    outside: bool = false
+    flipped: bool = false
+    image: u64 = 0
+}
 
 pub fn Texture.none() -> Texture { Texture {} }
 
+/// A shader, and where its corner, walk, bounds and turn are.
+@derive(Copy)
+priv struct Brush { program: u32 = 0, places: [u32; 4] = [0; 4] }
+
 pub struct Glass {
-    priv calls: Calls
-    priv display: u64
+    calls: Calls
+    display: u64
     priv context: u64
-    priv program: u32 = 0
-    /// Of the shader's corner, walk, bounds and turn.
-    priv places: [u32; 4] = [0; 4]
+    /// For our own textures, for external ones if the driver has them, and
+    /// whether that one is in use.
+    priv inside: Brush = Brush {}
+    priv outside: Brush = Brush {}
+    priv using_outside: bool = false
+    imports: Imports = Imports {}
+    /// All the layouts of dma-bufs it samples.
+    pub layouts: Vec<Layout> = []
+    /// Its render node's name, if it has one.
+    pub node: str = ""
     priv canvas: Texture = Texture {}
     /// What the driver calls itself.
     pub name: str
@@ -67,12 +86,30 @@ const CORNERS: str = """
     }
     """
 
-const PIXEL: str = """
+const INSIDE: str = """
     #version 300 es
     precision highp float;
     precision highp int;
     precision highp sampler2D;
     uniform sampler2D picture;
+    vec4 fetch(ivec2 p) { return texelFetch(picture, p, 0); }
+
+    """
+
+/// For a texture that only the driver can take apart, in the middle of its
+/// pixels.
+const OUTSIDE_IN: str = """
+    #version 300 es
+    #extension GL_OES_EGL_image_external_essl3 : require
+    precision highp float;
+    precision highp int;
+    precision highp samplerExternalOES;
+    uniform samplerExternalOES picture;
+    vec4 fetch(ivec2 p) { return texture(picture, (vec2(p) + 0.5) / vec2(textureSize(picture, 0))); }
+
+    """
+
+const PIXEL: str = """
     uniform ivec2 corner;
     uniform ivec4 walk;
     uniform ivec4 bounds;
@@ -90,7 +127,9 @@ const PIXEL: str = """
         else if (t == 5) p = p.yx;
         else if (t == 6) p = ivec2(p.x, q.y);
         else if (t == 7) p = q.yx;
-        return ivec4(texelFetch(picture, p + bounds.zw, 0) * 255.0 + 0.5);
+        p += bounds.zw;
+        if ((turn.y & 8) == 8) p.y = textureSize(picture, 0).y - 1 - p.y;
+        return ivec4(fetch(p) * 255.0 + 0.5);
     }
 
     void main() {
@@ -153,27 +192,49 @@ priv fn Glass.prepare(mut g: Glass) needs { Loader, Driver } fails { NoGpu } {
     // GL_MAX_TEXTURE_SIZE.
     Driver.number(g.calls.get_integer, 0x0d33, mut n)
     g.most = std.bytes.load_u32_le(n, 0).to_i64()
-    let (a, b) = (g.compile(0x8b31, CORNERS)?, g.compile(0x8b30, PIXEL)?)
-    g.program = Driver.ask(g.calls.create_program)
-    Driver.set2(g.calls.attach_shader, g.program, a)
-    Driver.set2(g.calls.attach_shader, g.program, b)
-    Driver.set1(g.calls.link_program, g.program)
-    // GL_LINK_STATUS.
-    Driver.number_of(g.calls.program_number, g.program, 0x8b82, mut n)
-    if n[0] == 0 { fail NoGpu { why: "the shader does not link: ${g.log(g.calls.program_log, g.program)}" } }
-    Driver.set1(g.calls.delete_shader, a)
-    Driver.set1(g.calls.delete_shader, b)
-    Driver.set1(g.calls.use_program, g.program)
-    g.places[0] = bits(Driver.place(g.calls.uniform_place, g.program, c"corner").to_i64())
-    g.places[1] = bits(Driver.place(g.calls.uniform_place, g.program, c"walk").to_i64())
-    g.places[2] = bits(Driver.place(g.calls.uniform_place, g.program, c"bounds").to_i64())
-    g.places[3] = bits(Driver.place(g.calls.uniform_place, g.program, c"turn").to_i64())
+    let extensions = said(Driver.describe(g.calls.query_string, g.display, 0x3055))
+    g.find_imports(extensions, can)
+    g.find_node(extensions)
+    // Without it, pictures of several planes are refused.
+    if can.contains("GL_OES_EGL_image_external_essl3") { g.outside = g.brush(OUTSIDE_IN)? }
+    g.inside = g.brush(INSIDE)?
+    Driver.set1(g.calls.use_program, g.inside.program)
     // The one picture is texture unit 0, as it is from the start.
     Driver.make(g.calls.make_framebuffers, 1, mut n)
     Driver.set2(g.calls.bind_framebuffer, FRAMEBUFFER, std.bytes.load_u32_le(n, 0))
     // GL_SCISSOR_TEST. Colors come multiplied by their alpha.
     Driver.set1(g.calls.enable, 0x0c11)
     Driver.set2(g.calls.blend, 1, 0x0303)
+}
+
+priv fn Glass.brush(mut g: Glass, head: str) -> Brush needs { Loader, Driver } fails { NoGpu } {
+    let (a, b) = (g.compile(0x8b31, CORNERS)?, g.compile(0x8b30, "${head}${PIXEL}")?)
+    let p = Driver.ask(g.calls.create_program)
+    Driver.set2(g.calls.attach_shader, p, a)
+    Driver.set2(g.calls.attach_shader, p, b)
+    Driver.set1(g.calls.link_program, p)
+    let n: [u8; 4] = [0; 4]
+    // GL_LINK_STATUS.
+    Driver.number_of(g.calls.program_number, p, 0x8b82, mut n)
+    if n[0] == 0 { fail NoGpu { why: "the shader does not link: ${g.log(g.calls.program_log, p)}" } }
+    Driver.set1(g.calls.delete_shader, a)
+    Driver.set1(g.calls.delete_shader, b)
+    let brush = Brush { program: p }
+    brush.places[0] = bits(Driver.place(g.calls.uniform_place, p, c"corner").to_i64())
+    brush.places[1] = bits(Driver.place(g.calls.uniform_place, p, c"walk").to_i64())
+    brush.places[2] = bits(Driver.place(g.calls.uniform_place, p, c"bounds").to_i64())
+    brush.places[3] = bits(Driver.place(g.calls.uniform_place, p, c"turn").to_i64())
+    brush
+}
+
+fn Glass.can_outside(g: Glass) -> bool { g.outside.program != 0 }
+
+/// The shader that draws from `t`.
+priv fn Glass.pick(mut g: Glass, outside: bool) -> Brush needs { Driver } {
+    let brush = if outside { g.outside } else { g.inside }
+    if g.using_outside != outside { Driver.set1(g.calls.use_program, brush.program) }
+    g.using_outside = outside
+    brush
 }
 
 priv fn Glass.compile(mut g: Glass, kind: u32, text: str) -> u32 needs { Loader, Driver } fails { NoGpu } {
@@ -234,6 +295,7 @@ pub fn Glass.drop(mut g: Glass, t: Texture) needs { Driver } {
     let name: [u8; 4] = [0; 4]
     std.bytes.store_u32_le_slice(mut name, 0, t.name)
     Driver.unmake(g.calls.delete_textures, 1, name)
+    if t.image != 0 { let _ = Driver.destroy(g.imports.destroy, g.display, t.image) }
 }
 
 /// Copies `a` of a texture from memory at `data`, the first pixel of that part,
@@ -263,14 +325,15 @@ priv fn part(color: u32) -> f32 { (color & 255).to_f32() / 255.0 }
 /// Draws `a`, a part of the picture, from `t`.
 pub fn Glass.show(mut g: Glass, t: Texture, a: Area, look: Look) needs { Driver } {
     g.within(a)
-    Driver.set2(g.calls.bind_texture, TEXTURE, t.name)
+    let b = g.pick(t.outside)
+    Driver.set2(g.calls.bind_texture, t.target(), t.name)
     // GL_BLEND.
     Driver.set1(if look.alpha { g.calls.enable } else { g.calls.disable }, 0x0be2)
-    Driver.set3(g.calls.uniform2, g.places[0], bits(look.left), bits(look.top))
-    Driver.set5(g.calls.uniform4, g.places[1], bits(look.start_x), bits(look.start_y), bits(look.step_x), bits(look.step_y))
-    Driver.set5(g.calls.uniform4, g.places[2], bits(look.last_x), bits(look.last_y), bits(look.from_x), bits(look.from_y))
-    let how: u32 = (if look.plain { 1u32 } else { 0 }) | (if look.solid { 2u32 } else { 0 }) | look.weight << 8
-    Driver.set3(g.calls.uniform2, g.places[3], look.transform.to_u32(), how)
+    Driver.set3(g.calls.uniform2, b.places[0], bits(look.left), bits(look.top))
+    Driver.set5(g.calls.uniform4, b.places[1], bits(look.start_x), bits(look.start_y), bits(look.step_x), bits(look.step_y))
+    Driver.set5(g.calls.uniform4, b.places[2], bits(look.last_x), bits(look.last_y), bits(look.from_x), bits(look.from_y))
+    let how: u32 = (if look.plain { 1u32 } else { 0 }) | (if look.solid { 2u32 } else { 0 }) | (if t.flipped { 8u32 } else { 0 }) | look.weight << 8
+    Driver.set3(g.calls.uniform2, b.places[3], look.transform.to_u32(), how)
     // GL_TRIANGLES.
     Driver.set3(g.calls.draw_arrays, 4, 0, 3)
 }
@@ -278,9 +341,10 @@ pub fn Glass.show(mut g: Glass, t: Texture, a: Area, look: Look) needs { Driver 
 /// The same color over what is there, which shows through as far as it lets it.
 pub fn Glass.tint(mut g: Glass, a: Area, color: u32) needs { Driver } {
     g.within(a)
+    let b = g.pick(false)
     Driver.set1(g.calls.enable, 0x0be2)
-    Driver.set5(g.calls.uniform4, g.places[1], color >> 16 & 255, color >> 8 & 255, color & 255, color >> 24)
-    Driver.set3(g.calls.uniform2, g.places[3], 0, 4 | 255 << 8)
+    Driver.set5(g.calls.uniform4, b.places[1], color >> 16 & 255, color >> 8 & 255, color & 255, color >> 24)
+    Driver.set3(g.calls.uniform2, b.places[3], 0, 4 | 255 << 8)
     Driver.set3(g.calls.draw_arrays, 4, 0, 3)
 }
 

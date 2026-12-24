@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 XML = os.path.join(HERE, '..', 'scoot-protocols', 'xml')
 IFACES = {}
+# With APART=n pictures may differ by n in a channel, as two GPU renderers' do.
+APART = os.environ.get('APART')
 for name in os.listdir(XML):
     for i in ET.parse(os.path.join(XML, name)).getroot().iter('interface'):
         read = lambda tag: [(m.get('name'), [(a.get('name'), a.get('type'), a.get('interface'), a.get('allow-null') == 'true') for a in m.iter('arg')]) for m in i.iter(tag)]
@@ -209,7 +211,7 @@ class World:
             self.plug = os.open(self.dir + '/plug', os.O_RDWR | os.O_NONBLOCK)
         self.err = open(self.dir + '/err', 'w')
         self.proc = subprocess.Popen([scoot, '--headless', '--width', '1280', '--height', '800', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
-        self.clients, self.lines, self.knows, self.scoot = [], [], [], sys.argv[1]
+        self.clients, self.lines, self.knows, self.scoot, self.shots = [], [], [], sys.argv[1], []
         end = time.time() + 10
         while not (os.path.exists(self.dir + '/s') and os.path.exists(self.dir + '/wayland-1')) and time.time() < end: time.sleep(0.02)
         self.ipc = socket.socket(socket.AF_UNIX); self.ipc.connect(self.dir + '/s'); self.file = self.ipc.makefile('rw')
@@ -258,6 +260,7 @@ class World:
         """The picture, as a hash of its pixels."""
         import hashlib
         p = self.pixels(cursor, crop)
+        if APART: self.shots.append((name, p)); self.note(name, 'taken'); return
         self.note(name, f'{len(p)} bytes {hashlib.sha256(p).hexdigest()[:16]}')
 
     def known(self, pattern, why):
@@ -296,21 +299,35 @@ class World:
 
 
 def run(scoot, scene):
-    w = World(scoot, getattr(scene, 'config', ''), getattr(scene, 'flags', ()), getattr(scene, 'env', {}))
+    w = World(scoot, getattr(scene, 'config', ''), [*getattr(scene, 'flags', ()), *os.environ.get('FLAGS', '').split()], getattr(scene, 'env', {}))
     try: scene(w)
     except Exception as e: w.lines.append(f'the scene broke: {type(e).__name__} {e}')
     lines = w.end()
+    run.shots = w.shots
     return [l for l in lines if not any(re.search(p, l) for p, _ in w.knows)], w.said, w.knows
 
 
+def furthest(a, b):
+    """How far two runs' pictures are apart at most, in one channel of a pixel."""
+    if len(a) != len(b): return 256
+    return max([0] + [max(map(abs, map(int.__sub__, p, q)), default=0) if len(p) == len(q) else 256 for (_, p), (_, q) in zip(a, b)])
+
+
 def main():
-    import difflib, compositor_scenes, compositor_motion_scenes
+    import difflib, compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes
     rust, blood = sys.argv[1:3]
-    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_')}
+    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_')}
     bad = 0
     for n in sys.argv[3:] or scenes:
-        (a, _, _), (b, said, knows), (c, _, _) = run(rust, scenes[n]), run(blood, scenes[n]), run(rust, scenes[n])
-        ok = b == a or b == c
+        (a, _, _), pa = run(rust, scenes[n]), run.shots
+        (b, said, knows), pb = run(blood, scenes[n]), run.shots
+        c, _, _ = run(rust, scenes[n])
+        # One that breaks everywhere compares nothing.
+        ok = (b == a or b == c) and not any('the scene broke' in l for l in a + b)
+        if APART:
+            far = furthest(pa, pb)
+            print(f'      {len(pa)} pictures, at most {far} apart')
+            ok = ok and far <= int(APART)
         bad += not ok
         print(f'{"same" if ok else "DIFFERENT"}  {n}: {len(a)} lines{"" if a == c else " (Rust differs from itself)"}')
         for _, why in knows: print(f'      but {why}')

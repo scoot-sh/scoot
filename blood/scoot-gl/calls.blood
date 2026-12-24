@@ -31,6 +31,12 @@ pub extern service Driver {
     fn proc_address(fp: u64, name: std.ffi.CStr) -> u64
     @indirect
     fn create_image(fp: u64, display: u64, context: u64, target: u32, buffer: u64, @ptr attributes: [u8]) -> u64
+    @indirect
+    fn list_formats(fp: u64, display: u64, most: i32, @ptr mut out: [u8], @ptr mut n: [u8]) -> u32
+    @indirect
+    fn list_modifiers(fp: u64, display: u64, format: u32, most: i32, @ptr mut out: [u8], @ptr mut outside: [u8], @ptr mut n: [u8]) -> u32
+    @indirect
+    fn describe_more(fp: u64, display: u64, what: i32, @ptr mut out: [u8]) -> u32
     // OpenGL ES.
     @indirect
     fn set1(fp: u64, a: u32)
