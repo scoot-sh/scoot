@@ -83,6 +83,8 @@ fn Server.unhand(mut s: Server, by: scoot.grip.Source) needs { Machine, std.Unsa
 /// So do all virtual devices, and what they half scrolled is forgotten.
 fn Server.unhand_devices(mut s: Server) needs { Machine, std.Unsafe } {
     while s.hands.grips.any_device() is .Some(d) { s.unhand(.Device(d)) }
+    // Its letting go of these is not heard behind a lock, nor from elsewhere.
+    s.world.unpass(.None)
     s.world.still_wheels()
 }
 
