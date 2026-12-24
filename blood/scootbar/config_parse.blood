@@ -32,7 +32,11 @@ pub fn load(given: str, start: bool) -> Config needs { std.sys.Env, std.sys.Fs, 
         }
         Refused { why } => fail Refused { why: "${path}: ${why}" }
     }
-    let c = try { parse(bytes)? } catch { Refused { why } => fail Refused { why: "${path}: ${why}" } }
+    let c = try {
+        let read = parse(bytes)?
+        read.arts.open()?
+        read
+    } catch { Refused { why } => fail Refused { why: "${path}: ${why}" } }
     c.source = bytes
     c
 }
@@ -75,7 +79,8 @@ pub fn parse(bytes: [u8]) -> Config fails { Refused } {
     for e in entries {
         if is_section(e.key) || KINDS.any({ k => k.0 == e.key }) || e.key == "output" || e.key == "outputs" || e.key == "effects" { continue }
         let .Table { entries: inner } = e.value else { return unknown(e.key)? }
-        for i in inner { c.set(e.key, i.key, "${e.key}.${i.key}", i.value)? }
+        let takes = c.take_drawing(e.key, inner)?
+        for i in inner { if !takes || !is_drawing(i.key) { c.set(e.key, i.key, "${e.key}.${i.key}", i.value)? } }
     }
     // Said twice, the effects table has it.
     for e in entries {
@@ -99,10 +104,11 @@ priv fn Config.define_all(mut c: Config, kind: scootbar.custom.Kind, value: toml
     for t in tables {
         let .Table { entries: inner } = t.value else { fail Refused { why: "'${name}.${t.key}': takes a table" } }
         let i = c.define(kind, t.key)?
-        for e in inner { c.set_custom(i, "${name}.${t.key}.${e.key}", e.key, e.value)? }
-        let custom = c.customs[i].clone()
-        if custom.icon != 0 && custom.art != scootbar.view.NO_ART { fail Refused { why: "'${name}.${t.key}.icon-path': it shows one icon: it cannot be set with ${name}.${t.key}.icon" } }
-        if kind == .Exec && custom.command.len() == 0 { fail Refused { why: "'exec.${t.key}.command': is required: the command and its arguments, such as [\"sh\", \"-c\", \"...\"]" } }
+        // A bell's icon is its own.
+        let takes = kind != .Bell
+        if takes { c.customs[i].art = drawing(mut c.arts, "${name}.${t.key}", kind.noun(), inner)? }
+        for e in inner { if !takes || !is_drawing(e.key) { c.set_custom(i, "${name}.${t.key}.${e.key}", e.key, e.value)? } }
+        if kind == .Exec && c.customs[i].command.len() == 0 { fail Refused { why: "'exec.${t.key}.command': is required: the command and its arguments, such as [\"sh\", \"-c\", \"...\"]" } }
     }
 }
 
@@ -117,24 +123,15 @@ priv fn Config.check(mut c: Config) fails { Refused } {
     if c.battery.warn < c.battery.urgent {
         fail Refused { why: "'battery.warn-below': takes at least urgent-below (${c.battery.urgent}), not `${c.battery.warn}` (below it warn is unreachable)" }
     }
-    one_icon("battery.icon", "a battery", c.battery.icons.len() > 0, c.battery.art)?
-    one_icon("brightness.icon", "a backlight", c.light.icons.len() > 0, c.light.art)?
-    for (key, icon) in [("icon", c.network.icon), ("icon-ethernet", c.network.wired), ("icon-vpn", c.network.tunnel), ("icon-offline", c.network.offline)] {
-        one_icon("network.${key}", "a network", icon.glyph != 0, icon.art)?
+    for (key, icon) in [("icon-ethernet", c.network.wired), ("icon-vpn", c.network.tunnel), ("icon-offline", c.network.offline)] {
+        if icon.glyph != 0 && icon.art != scootbar.view.NO_ART { fail Refused { why: "'network.${key}-path': is the path form of network.${key}: set one or the other" } }
     }
-    scootbar.bus_config.check(mut c)?
-    one_icon("window-title.icon", "a window", c.title.icon != 0, c.title.art)?
-    one_icon("power.icon", "a power menu", c.power.icon != 0, c.power.art)?
+    scootbar.bus_config.finish(mut c)
     if c.power.icon == 0 && c.power.art == scootbar.view.NO_ART && c.placed(.Power) { c.power.art = c.arts.add(scootbar.power.ICON) ?? scootbar.view.NO_ART }
     c.look.check()?
     if c.look.radius > c.stand.height / 2 {
         fail Refused { why: "'bar.radius': takes a whole number of logical pixels from 0 to half the height (${c.stand.height / 2}), not `${c.look.radius}`" }
     }
-}
-
-/// `key` names a glyph; with `-path` after it, a drawing. Only one can be.
-pub fn one_icon(key: str, what: str, glyph: bool, art: u32) fails { Refused } {
-    if glyph && art != scootbar.view.NO_ART { fail Refused { why: "'${key}-path': ${what} shows one icon: it cannot be set with ${key}" } }
 }
 
 pub fn unknown<T>(key: str) -> T fails { Refused } { fail Refused { why: "'${key}': this bar has no such setting (yet)" } }

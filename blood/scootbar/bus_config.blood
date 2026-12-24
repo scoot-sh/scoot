@@ -13,7 +13,7 @@ pub fn built_in(mut c: scootbar.config.Config) {
     c.bluetooth.connected_only = true
 }
 
-pub fn media(mut s: scootbar.media.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { scootbar.config.Refused } {
+pub fn media(mut s: scootbar.media.Settings, option: str, key: str, value: toml.Value) fails { scootbar.config.Refused } {
     match option {
         "player" => {
             s.player = scootbar.config.text(key, value)?
@@ -24,20 +24,18 @@ pub fn media(mut s: scootbar.media.Settings, mut arts: scootkit.art.Arts, option
         "max-width" => s.max_width = scootbar.config.whole(key, value, 1, 4096)?
         "show-text" => s.show_text = scootbar.config.flag(key, value)?
         "icon" => s.icon.glyph = scootbar.config.glyph(key, value)?
-        "icon-path" => s.icon.art = scootbar.config.art(mut arts, key, value)?
         "icon-playing" => s.playing = scootbar.config.glyph(key, value)?
         "icon-paused" => s.paused = scootbar.config.glyph(key, value)?
         _ => return scootbar.config.unknown(key)?
     }
 }
 
-pub fn bluetooth(mut s: scootbar.bluetooth.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { scootbar.config.Refused } {
+pub fn bluetooth(mut s: scootbar.bluetooth.Settings, option: str, key: str, value: toml.Value) fails { scootbar.config.Refused } {
     match option {
         "menu-command" => s.menu = scootbar.config.arguments(key, value)?
         "show-text" => s.show_text = scootbar.config.flag(key, value)?
         "connected-only" => s.connected_only = scootbar.config.flag(key, value)?
         "icon" => s.icon.glyph = scootbar.config.glyph(key, value)?
-        "icon-path" => s.icon.art = scootbar.config.art(mut arts, key, value)?
         "icon-off" => s.off = scootbar.config.glyph(key, value)?
         "icon-on" => s.on = scootbar.config.glyph(key, value)?
         "icon-connected" => s.connected = scootbar.config.glyph(key, value)?
@@ -45,13 +43,9 @@ pub fn bluetooth(mut s: scootbar.bluetooth.Settings, mut arts: scootkit.art.Arts
     }
 }
 
-/// Once all is read: refuses two icons for one thing, and gives media its own
-/// drawings where the file has none. They come last, so no other icon's number
-/// moves.
-pub fn check(mut c: scootbar.config.Config) fails { scootbar.config.Refused } {
-    for (key, what, icon) in [("media.icon", "a player", c.media.icon), ("bluetooth.icon", "bluetooth", c.bluetooth.icon)] {
-        scootbar.config.one_icon(key, what, icon.glyph != 0, icon.art)?
-    }
+/// Once all is read, gives media its own drawings. They come last, so no other
+/// icon's number moves.
+pub fn finish(mut c: scootbar.config.Config) {
     if !c.placed(.Media) { return }
     c.media.own = [c.arts.add(scootbar.media.PLAY) ?? scootbar.view.NO_ART, c.arts.add(scootbar.media.PAUSE) ?? scootbar.view.NO_ART]
 }

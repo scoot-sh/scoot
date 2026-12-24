@@ -47,9 +47,9 @@ pub fn glyph(key: str, value: toml.Value) -> u32 fails { Refused } {
 }
 
 /// A drawing, by its number in `arts`.
-pub fn art(mut arts: scootkit.art.Arts, key: str, value: toml.Value) -> u32 fails { Refused } {
+pub fn art(mut arts: scootbar.drawings.Drawings, key: str, value: toml.Value, view: scootkit.art.View = scootkit.art.View {}) -> u32 fails { Refused } {
     let d = text(key, value)?
-    try { arts.add(d)? } catch { scootkit.art.Bad { at, why } => fail Refused { why: "'${key}': ${why}, at byte ${at}" } }
+    try { arts.add(d, view)? } catch { scootkit.art.Bad { at, why } => fail Refused { why: "'${key}': not usable SVG path data: at byte ${at}: ${why}" } }
 }
 
 /// One glyph for every level, or `count` of them.

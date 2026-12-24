@@ -1,0 +1,67 @@
+/// The drawings the config names, under one numbering: path data in one color,
+/// and pictures in their own.
+namespace scootbar.drawings
+
+/// From here on a number is a picture's.
+const PICTURES: u32 = 0x80000000
+/// How many sizes of a picture are kept; outputs of more scales take turns.
+const SIZES: u64 = 4
+
+@derive(Eq)
+priv struct Picture {
+    /// The setting that names it.
+    key: str
+    path: str
+    whole: Option<scootbar.tray_icon.Icon> = .None
+}
+
+pub struct Drawings {
+    priv paths: scootkit.art.Arts
+    priv pictures: Vec<Picture>
+    /// Each picture as last drawn, by its place in `pictures`.
+    priv scaled: Vec<(u64, scootbar.tray_icon.Icon)>
+}
+
+pub fn Drawings.none() -> Drawings { Drawings { paths: scootkit.art.Arts.new(), pictures: [], scaled: [] } }
+
+/// Equal when both name the same drawings; how they were last drawn does not
+/// count.
+impl std.Eq for Drawings {
+    fn eq(a: Drawings, b: Drawings) -> bool { a.paths == b.paths && a.pictures == b.pictures }
+}
+
+/// Reads path data drawn in `view` and returns its number.
+pub fn Drawings.add(mut a: Drawings, d: str, view: scootkit.art.View = scootkit.art.View {}) -> u32 fails { scootkit.art.Bad } { a.paths.add_in(d, view)? }
+
+/// The number of the picture at `path`, which `key` names. `open` reads it.
+pub fn Drawings.picture(mut a: Drawings, key: str, path: str) -> u32 {
+    a.pictures.push(Picture { key: key.clone(), path: path.clone() })
+    PICTURES + (a.pictures.len() - 1).to_u32()
+}
+
+/// Reads every picture's file.
+pub fn Drawings.open(mut a: Drawings) needs { std.sys.Fs, std.os.Libc } fails { scootbar.config.Refused } {
+    for p in mut a.pictures {
+        p.whole = .Some(try { scootbar.png.load(p.path)? } catch { scootbar.png.Unusable { why } => fail scootbar.config.Refused { why: "'${p.key}': cannot use ${p.path}: ${why}" } })
+    }
+}
+
+/// Draws number `art`, `side` square with its left edge at `x`, in the middle of
+/// `height`; only what falls in `clip`. A picture keeps its own colors.
+pub fn Drawings.draw(mut a: Drawings, mut tile: scootkit.tile.Tile, art: u32, side: i64, x: i64, height: i64, color: scootkit.tile.Color, clip: scootkit.tile.Span) {
+    if art < PICTURES { return a.paths.draw(mut tile, art, side, x, height, color, clip) }
+    let n = (art - PICTURES).to_u64()
+    if n >= a.pictures.len() || side <= 0 { return }
+    let at = a.fitted(n, side.to_u32())
+    if at < a.scaled.len() { a.scaled[at].1.draw(mut tile, x, (height - side) / 2, clip) }
+}
+
+/// Where in `scaled` picture `n` is, `side` wide: fitted once for each size.
+priv fn Drawings.fitted(mut a: Drawings, n: u64, side: u32) -> u64 {
+    if a.scaled.find_index({ s => s.0 == n && s.1.width == side }) is .Some(at) { return at }
+    let .Some(whole) = a.pictures[n].whole else { return a.scaled.len() }
+    let fitted = whole.fit(side)
+    if a.scaled.len() >= SIZES * a.pictures.len() { a.scaled.clear() }
+    a.scaled.push((n, move fitted))
+    a.scaled.len() - 1
+}

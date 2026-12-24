@@ -7,7 +7,7 @@ pub struct Painter {
     priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
     priv hues: scootkit.hue.Palette
     /// The config's drawings, each kept as last drawn.
-    priv arts: scootkit.art.Arts
+    priv arts: scootbar.drawings.Drawings
     priv line: Vec<u8> = []
     /// What was under a badge, row by row.
     priv under: Vec<u32> = []
@@ -38,7 +38,6 @@ pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.mo
             let bare = p.text.measure(o.label, em, false)
             if bare > 0 && !c.look.dots && (c.look.disc ?? true) { bare + scootbar.pill.Row.of(o, c.look).room(p.text, o.label, o.active) } else { bare }
         }
-        .Clock => p.text.measure(mods.clock, em, true)
         .Minimap => mods.minimap.width(c.map, o.title, o.device_scale)
         .Tray => mods.buses.tray.width(scootkit.art.side(em))
         .Title => {
@@ -54,7 +53,7 @@ pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.mo
             let bare = p.view_width(mods.view, em)
             if bare > 0 && c.customs[i].kind == .Bell && p.badge(mods.bells[i], em, o.device_height) is .Some(g) { bare + g.room(scootkit.art.side(em)) } else { bare }
         }
-        .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
+        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
             mods.load(m)
             p.view_width(mods.view, em)
         }
@@ -158,7 +157,6 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
     let x = at.place.lo + at.pad
     match m {
         .Workspaces => p.paint_spaces(o, at, c.look)
-        .Clock => p.text.draw(mut p.tile, mods.clock, at.em, x, at.baseline, true, ink(o, m, .Normal, c.look), at.place)
         .Minimap => {
             let look = c.look
             let rows = scootbar.pill.rows(p.text, at.em, o.device(if c.map.inset < 0 { look.pill_inset } else { c.map.inset }), o.device_height)
@@ -183,7 +181,7 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
             mods.view.line(mut p.line)
             p.paint_line(mods.view, at, color)
         }
-        .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
+        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
             mods.load(m)
             mods.view.line(mut p.line)
             p.paint_line(mods.view, at, ink(o, m, mods.view.class, c.look))

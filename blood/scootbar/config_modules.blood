@@ -21,17 +21,17 @@ priv fn Config.set_module(mut c: Config, m: scootbar.module.Module, option: str,
     match m {
         .Workspaces => scootbar.style.set_workspaces(mut c.look, key, option, value)?
         .Clock => clock(mut c, option, key, value)?
-        .Battery => battery(mut c.battery, mut c.arts, option, key, value)?
-        .Volume => sound(mut c.volume, mut c.arts, option, key, value)?
-        .Microphone => sound(mut c.microphone, mut c.arts, option, key, value)?
-        .Brightness => light(mut c.light, mut c.arts, option, key, value)?
-        .Title => title(mut c.title, mut c.arts, option, key, value)?
+        .Battery => battery(mut c.battery, option, key, value)?
+        .Volume => sound(mut c.volume, option, key, value)?
+        .Microphone => sound(mut c.microphone, option, key, value)?
+        .Brightness => light(mut c.light, option, key, value)?
+        .Title => title(mut c.title, option, key, value)?
         .Minimap => map(mut c.map, option, key, value)?
         .Network => network(mut c.network, mut c.arts, option, key, value)?
-        .Media => scootbar.bus_config.media(mut c.media, mut c.arts, option, key, value)?
-        .Bluetooth => scootbar.bus_config.bluetooth(mut c.bluetooth, mut c.arts, option, key, value)?
+        .Media => scootbar.bus_config.media(mut c.media, option, key, value)?
+        .Bluetooth => scootbar.bus_config.bluetooth(mut c.bluetooth, option, key, value)?
         .Tray => if option == "scroll-convention" { c.tray.qt = one_of(key, value, ["gtk", "qt"])? == 1 } else { return unknown(key)? }
-        .Power => power(mut c.power, mut c.arts, option, key, value)?
+        .Power => power(mut c.power, option, key, value)?
         .Custom(_) => return unknown(key)?
     }
 }
@@ -44,7 +44,6 @@ pub fn Config.set_custom(mut c: Config, i: u64, key: str, option: str, value: to
     // All else a bell shows, scootnotify says.
     else if kind == .Bell { return unknown(key)? }
     else if option == "icon" { c.customs[i].icon = glyph(key, value)? }
-    else if option == "icon-path" { c.customs[i].art = art(mut c.arts, key, value)? }
     else if kind == .Button && option == "text" || kind != .Button && option == "placeholder" {
         c.customs[i].text = text(key, value)?
         if c.customs[i].text.len() > scootbar.payload.MAX { fail Refused { why: "'${key}': is too long" } }
@@ -61,13 +60,17 @@ priv fn low(key: str, value: toml.Value) -> Vec<str> fails { Refused } {
 }
 
 priv fn clock(mut c: Config, option: str, key: str, value: toml.Value) fails { Refused } {
+    if option == "icon" {
+        c.clock_icon = glyph(key, value)?
+        return
+    }
     if option != "format" { return unknown(key)? }
     let format = text(key, value)?
     if scootbar.clock.wrong(format) is .Some(why) { fail Refused { why: "'${key}': ${why}" } }
     c.format = format
 }
 
-priv fn battery(mut s: scootbar.battery.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { Refused } {
+priv fn battery(mut s: scootbar.battery.Settings, option: str, key: str, value: toml.Value) fails { Refused } {
     match option {
         "warn-below" => s.warn = whole(key, value, 0, 100)?
         "urgent-below" => s.urgent = whole(key, value, 0, 100)?
@@ -75,13 +78,12 @@ priv fn battery(mut s: scootbar.battery.Settings, mut arts: scootkit.art.Arts, o
         "icon" => s.icons = levels(key, value, 5, "five from empty to full")?
         "icon-charging" => s.charging = glyph(key, value)?
         "icon-full" => s.full = glyph(key, value)?
-        "icon-path" => s.art = art(mut arts, key, value)?
         "show-text" => s.show_text = flag(key, value)?
         _ => return unknown(key)?
     }
 }
 
-priv fn light(mut s: scootbar.light.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { Refused } {
+priv fn light(mut s: scootbar.light.Settings, option: str, key: str, value: toml.Value) fails { Refused } {
     match option {
         "device" => {
             s.device = text(key, value)?
@@ -89,18 +91,16 @@ priv fn light(mut s: scootbar.light.Settings, mut arts: scootkit.art.Arts, optio
         }
         "step" => s.step = whole(key, value, 1, 50)?
         "icon" => s.icons = levels(key, value, 4, "four from dim to bright")?
-        "icon-path" => s.art = art(mut arts, key, value)?
         "show-text" => s.show_text = flag(key, value)?
         _ => return unknown(key)?
     }
 }
 
-priv fn title(mut s: scootbar.windows.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { Refused } {
+priv fn title(mut s: scootbar.windows.Settings, option: str, key: str, value: toml.Value) fails { Refused } {
     match option {
         "show-app-id" => s.show_app = flag(key, value)?
         "app-dot" => s.dot = flag(key, value)?
         "icon" => s.icon = glyph(key, value)?
-        "icon-path" => s.art = art(mut arts, key, value)?
         "show-text" => s.show_text = flag(key, value)?
         "max-width" => s.max_width = whole(key, value, 1, 4096)?
         "allow-close" => s.close = flag(key, value)?
@@ -124,7 +124,7 @@ priv fn map(mut s: scootbar.minimap.Settings, option: str, key: str, value: toml
     }
 }
 
-priv fn network(mut s: scootbar.network.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { Refused } {
+priv fn network(mut s: scootbar.network.Settings, mut arts: scootbar.drawings.Drawings, option: str, key: str, value: toml.Value) fails { Refused } {
     match option {
         "interface" => {
             s.interface = text(key, value)?
@@ -136,7 +136,6 @@ priv fn network(mut s: scootbar.network.Settings, mut arts: scootkit.art.Arts, o
         "connect-command" => s.connect = arguments(key, value)?
         "icon-wifi" => s.wifi = levels(key, value, 4, "four from weak to strong")?
         "icon" => s.icon.glyph = glyph(key, value)?
-        "icon-path" => s.icon.art = art(mut arts, key, value)?
         "icon-ethernet" => s.wired.glyph = glyph(key, value)?
         "icon-ethernet-path" => s.wired.art = art(mut arts, key, value)?
         "icon-vpn" => s.tunnel.glyph = glyph(key, value)?
@@ -147,10 +146,9 @@ priv fn network(mut s: scootbar.network.Settings, mut arts: scootkit.art.Arts, o
     }
 }
 
-priv fn power(mut s: scootbar.power.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { Refused } {
+priv fn power(mut s: scootbar.power.Settings, option: str, key: str, value: toml.Value) fails { Refused } {
     match option {
         "icon" => s.icon = glyph(key, value)?
-        "icon-path" => s.art = art(mut arts, key, value)?
         "rows" => {
             let .Array { items } = value else { fail Refused { why: "'${key}': takes a list of rows" } }
             s.hidden = [true; 5]
@@ -164,12 +162,11 @@ priv fn power(mut s: scootbar.power.Settings, mut arts: scootkit.art.Arts, optio
     }
 }
 
-priv fn sound(mut s: scootbar.volume.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { Refused } {
+priv fn sound(mut s: scootbar.volume.Settings, option: str, key: str, value: toml.Value) fails { Refused } {
     match option {
         "step" => s.step = whole(key, value, 1, 50)?
         "max-volume" => s.most = whole(key, value, 100, 150)?
         "icon" => s.icon = glyph(key, value)?
-        "icon-path" => s.art = art(mut arts, key, value)?
         _ => return unknown(key)?
     }
 }

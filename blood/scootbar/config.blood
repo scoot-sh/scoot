@@ -42,6 +42,9 @@ pub struct Config {
     /// The font file; empty looks in the usual places.
     pub font: str = ""
     pub format: str
+    /// The clock's icon: a glyph or a drawing.
+    pub clock_icon: u32 = 0
+    pub clock_art: u32 = 0xffffffff
     pub battery: scootbar.battery.Settings = scootbar.battery.Settings {}
     pub volume: scootbar.volume.Settings = scootbar.volume.Settings {}
     pub microphone: scootbar.volume.Settings = scootbar.volume.Settings {}
@@ -59,8 +62,8 @@ pub struct Config {
     pub on_low: Vec<str> = []
     /// The file it came from, to tell a reload that changes nothing.
     pub source: Vec<u8> = []
-    /// Every path icon the bar draws; the first four are the speakers.
-    pub arts: scootkit.art.Arts = scootkit.art.Arts.new()
+    /// Every drawing of the bar; the first four are the speakers.
+    pub arts: scootbar.drawings.Drawings = scootbar.drawings.Drawings.none()
     pub bell: u32 = 0xffffffff
     pub moon: u32 = 0xffffffff
 }

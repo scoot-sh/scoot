@@ -1,0 +1,84 @@
+/// Elliptical arcs as cubic curves, which is all `art` draws.
+namespace scootkit.arc
+
+@derive(Copy, Eq)
+pub struct Cubic {
+    pub ax: f32
+    pub ay: f32
+    pub bx: f32
+    pub by: f32
+    pub x: f32
+    pub y: f32
+}
+
+/// The ellipse an arc lies on: turned by `sin` and `cos` about its center.
+priv struct Ellipse {
+    sin: f64
+    cos: f64
+    rx: f64
+    ry: f64
+    cx: f64
+    cy: f64
+}
+
+priv fn Ellipse.place(e: Ellipse, x: f64, y: f64) -> (f32, f32) { ((e.cos * x - e.sin * y + e.cx).to_f32(), (e.sin * x + e.cos * y + e.cy).to_f32()) }
+
+/// The angle from one direction to another.
+priv fn angle(ux: f64, uy: f64, vx: f64, vy: f64) -> f64 { std.f64.atan2(ux * vy - uy * vx, ux * vx + uy * vy) }
+
+/// How an arc command goes from where the pen is.
+pub struct Sweep {
+    pub rx: f32
+    pub ry: f32
+    /// Degrees.
+    pub turn: f32
+    pub large: bool
+    pub clockwise: bool
+}
+
+/// Appends the arc from `x0`, `y0` to `x`, `y`, a cubic for each quarter turn;
+/// a line where it has no radius, nothing where it goes nowhere. False when it
+/// cannot be drawn.
+pub fn cubics(x0: f32, y0: f32, s: Sweep, x: f32, y: f32, mut out: Vec<Cubic>) -> bool {
+    if x0 == x && y0 == y { return true }
+    let (rx, ry) = (std.f32.abs(s.rx).to_f64(), std.f32.abs(s.ry).to_f64())
+    if rx == 0.0 || ry == 0.0 {
+        out.push(Cubic { ax: x0, ay: y0, bx: x, by: y, x, y })
+        return true
+    }
+    let phi = s.turn.to_f64() * (std.f64.PI / 180.0)
+    let (sin, cos) = (std.f64.sin(phi), std.f64.cos(phi))
+    let (x1, y1, x2, y2) = (x0.to_f64(), y0.to_f64(), x.to_f64(), y.to_f64())
+    // Half the way, in the ellipse's own frame.
+    let (dx, dy) = ((x1 - x2) / 2.0, (y1 - y2) / 2.0)
+    let (px, py) = (cos * dx + sin * dy, cos * dy - sin * dx)
+    // Radii that do not reach grow until they just do.
+    let short = px * px / (rx * rx) + py * py / (ry * ry)
+    if short > 1.0 {
+        rx *= std.f64.sqrt(short)
+        ry *= std.f64.sqrt(short)
+    }
+    let below = rx * rx * py * py + ry * ry * px * px
+    let factor = if below > 0.0 { std.f64.sqrt(std.f64.max((rx * rx * ry * ry - rx * rx * py * py - ry * ry * px * px) / below, 0.0)) } else { 0.0 }
+    if s.large == s.clockwise { factor = -factor }
+    let (qx, qy) = (factor * rx * py / ry, -factor * ry * px / rx)
+    let e = Ellipse { sin, cos, rx, ry, cx: cos * qx - sin * qy + (x1 + x2) / 2.0, cy: sin * qx + cos * qy + (y1 + y2) / 2.0 }
+    let from = angle(1.0, 0.0, (px - qx) / rx, (py - qy) / ry)
+    let by = angle((px - qx) / rx, (py - qy) / ry, (-px - qx) / rx, (-py - qy) / ry)
+    if !s.clockwise && by > 0.0 { by -= 2.0 * std.f64.PI } else if s.clockwise && by < 0.0 { by += 2.0 * std.f64.PI }
+    if !(std.f64.is_finite(from) && std.f64.is_finite(by) && std.f64.is_finite(e.cx) && std.f64.is_finite(e.cy)) { return false }
+    let pieces = std.f64.clamp(std.f64.ceil(std.f64.abs(by) / (std.f64.PI / 2.0) - 0.000000001), 1.0, 4.0)
+    let step = by / pieces
+    let k = 4.0 / 3.0 * std.f64.tan(step / 4.0)
+    let i = 0.0
+    while i < pieces {
+        let (t, u) = (from + step * i, from + step * (i + 1.0))
+        let (ax, ay) = e.place(rx * std.f64.cos(t) - k * rx * std.f64.sin(t), ry * std.f64.sin(t) + k * ry * std.f64.cos(t))
+        let (bx, by) = e.place(rx * std.f64.cos(u) + k * rx * std.f64.sin(u), ry * std.f64.sin(u) - k * ry * std.f64.cos(u))
+        // The last ends exactly where the path says.
+        let (ex, ey) = if i + 1.0 >= pieces { (x, y) } else { e.place(rx * std.f64.cos(u), ry * std.f64.sin(u)) }
+        out.push(Cubic { ax, ay, bx, by, x: ex, y: ey })
+        i += 1.0
+    }
+    true
+}

@@ -12,6 +12,9 @@ pub enum Kind {
 
 pub fn Kind.name(k: Kind) -> str { match k { .Button => "button", .Push => "push", .Bell => "bell", .Exec => "exec" } }
 
+/// How a message calls one.
+pub fn Kind.noun(k: Kind) -> str { match k { .Button => "a button", .Push => "a push", .Bell => "a bell", .Exec => "an exec" } }
+
 @derive(Eq)
 pub struct Custom {
     pub name: str

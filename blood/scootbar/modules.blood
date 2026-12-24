@@ -48,8 +48,6 @@ pub struct Modules {
     priv timer: i32
     /// The time zone clocks show.
     priv home: zone.Zone
-    pub clock: Vec<u8> = []
-    priv fresh: Vec<u8> = []
     /// What each says, by its row; the same on every output.
     priv views: Vec<scootbar.view.View> = []
     pub view: scootbar.view.View = scootbar.view.View {}
@@ -252,12 +250,12 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
 
 /// Reads the clock.
 pub fn Modules.tick(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, scootkit.sys.Sys } {
-    m.fresh.clear()
-    scootbar.clock.Clock.read(m.timer, c.format, m.home).write(c.format, mut m.fresh)
-    if m.fresh.view_of().eq(m.clock) { return }
-    m.clock.clear()
-    m.clock.push_bytes(m.fresh)
-    m.news.add(.Clock)
+    m.view.clear()
+    scootbar.clock.Clock.read(m.timer, c.format, m.home).write(c.format, mut m.view.text)
+    m.view.tabular = true
+    m.view.icon = c.clock_icon
+    m.view.art = c.clock_art
+    m.showing(.Clock)
 }
 
 /// `view` is what `who` shows: news, unless it did before.

@@ -103,22 +103,6 @@ priv fn read(base: str, path: str) -> Option<scootbar.tray_icon.Icon> needs { st
 
 /// The picture in a PNG file, no larger than the bar keeps any.
 pub fn decode(file: [u8]) -> Option<scootbar.tray_icon.Icon> {
-    // The size is told before anything is unpacked.
-    if file.len() < 24 { return .None }
-    let (w, h) = (std.bytes.load_u32_be(file, 16), std.bytes.load_u32_be(file, 20))
-    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE { return .None }
-    let p = image.png_decode(file, image.Caps { max_pixels: MAX_SIDE.to_u64() * MAX_SIDE.to_u64() }, .Libpng) catch { _ => return .None }
-    if p.w != w || p.h != h || p.pixels.len() != w.to_u64() * h.to_u64() * 4 { return .None }
-    let pixels = p.pixels.clone()
-    let i: u64 = 0
-    while i < pixels.len() {
-        let (r, g, b, a) = (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3])
-        pixels[i] = scootbar.tray_icon.premultiply(b, a)
-        pixels[i + 1] = scootbar.tray_icon.premultiply(g, a)
-        pixels[i + 2] = scootbar.tray_icon.premultiply(r, a)
-        i += 4
-    }
-    let icon = scootbar.tray_icon.Icon { width: w, height: h, pixels }
-    if icon.side() > scootbar.tray_icon.MAX_KEPT { icon = icon.fit(scootbar.tray_icon.MAX_KEPT) }
-    .Some(icon)
+    let icon = scootbar.png.decode(file, MAX_SIDE) catch { scootbar.png.Unusable { .. } => return .None }
+    if icon.side() > scootbar.tray_icon.MAX_KEPT { .Some(icon.fit(scootbar.tray_icon.MAX_KEPT)) } else { .Some(icon) }
 }

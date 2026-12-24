@@ -5,12 +5,13 @@ pub const VERSION: str = "0.0.0-blood"
 const USAGE: str = """
     A bar for Wayland compositors with layer-shell.
 
-    usage: scootbar daemon [--config PATH] [--font PATH]
+    usage: scootbar daemon [--config PATH] [--font PATH] [--check]
            scootbar msg COMMAND
 
       daemon          run the bar
         --config PATH   the config file (default: ~/.config/scoot/bar.toml)
         --font PATH     the TrueType font to draw with (default: DejaVu Sans)
+        --check         read the config and the font, say "ok" and exit
 
       msg             ask the running bar
         query [ID]      what each module shows, as JSON
@@ -22,7 +23,9 @@ const USAGE: str = """
                         class and icon, or a string
         subscribe [module] [output]
                         print a line of JSON for each change
-        reload          read the config file again
+        reload [--look] read the config file again (--look: the look only)
+        toast SOURCE VALUE [--max N] [--muted]
+                        show a value beside a module
         hide, show, toggle
         version, kill
 
@@ -48,12 +51,17 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         return 2
     }
     let options = bar.Options {}
+    let check = false
     let i: u64 = 1
     while i < args.len() {
         if args[i] == "--font" && i + 1 < args.len() {
             options.font = args[i + 1].clone()
         } else if args[i] == "--config" && i + 1 < args.len() {
             options.config = args[i + 1].clone()
+        } else if args[i] == "--check" && !check {
+            check = true
+            i += 1
+            continue
         } else {
             std.sys.Stdio.eprintln("scootbar: unknown argument `${args[i]}`")
             return 2
@@ -61,7 +69,9 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         i += 2
     }
     let ran: Option<str> = try {
-        provide { scootkit.sys.Sys, dbus.sys.Sys } { bar.run(move options)? }
+        provide { scootkit.sys.Sys, dbus.sys.Sys } {
+            if check { bar.check(options)? } else { bar.run(move options)? }
+        }
         .None
     } catch {
         bar.Stopped { why } => .Some(why)

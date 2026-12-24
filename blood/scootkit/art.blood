@@ -18,6 +18,31 @@ priv struct Seg {
     y: f32 = 0.0
 }
 
+/// The part of the plane a path is drawn in, fitted into the icon's square.
+@derive(Copy, Eq)
+pub struct View {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    width: f32 = 24.0
+    height: f32 = 24.0
+}
+
+/// Reads `min-x min-y width height`.
+pub fn View.read(text: str) -> View fails { Bad } {
+    let d = std.bytes.of_str(text)
+    if d.len() > 128 { fail Bad { at: 128, why: "too long for a viewbox" } }
+    let scan = Scan {}
+    let n: [f32; 4] = [0.0; 4]
+    for i in 0..4u64 {
+        scan.blanks(d, i > 0)
+        n[i] = scan.number(d)?
+    }
+    scan.blanks(d, false)
+    if scan.at < d.len() { fail Bad { at: scan.at, why: "expected four numbers and nothing more" } }
+    if n[2] < 0.001 || n[3] < 0.001 { fail Bad { at: 0, why: "the width and height must be positive (at least 0.001)" } }
+    View { x: n[0], y: n[1], width: n[2], height: n[3] }
+}
+
 @derive(Copy)
 priv struct Mask {
     art: u32
@@ -29,35 +54,39 @@ pub struct Arts {
     priv segs: Vec<Seg>
     /// Where each icon's segments end.
     priv ends: Vec<u64>
+    priv views: Vec<View>
     priv masks: Vec<Mask>
     priv coverage: Vec<u8>
     priv cells: Vec<f32>
 }
 
-const VIEW: f32 = 24.0
 const MAX_BYTES: u64 = 16_384
 const MAX_SEGS: u64 = 4096
 const MAX_SIDE: i64 = 512
 const MAX_COVERAGE: u64 = 1_048_576
 
-pub fn Arts.new() -> Arts { Arts { segs: [], ends: [], masks: [], coverage: [], cells: [] } }
+pub fn Arts.new() -> Arts { Arts { segs: [], ends: [], views: [], masks: [], coverage: [], cells: [] } }
 
 /// Equal when both hold the same icons in the same order; what was drawn of
 /// them so far does not count.
 impl std.Eq for Arts {
-    fn eq(a: Arts, b: Arts) -> bool { a.ends == b.ends && a.segs == b.segs }
+    fn eq(a: Arts, b: Arts) -> bool { a.ends == b.ends && a.views == b.views && a.segs == b.segs }
 }
 
 /// Forgets every icon.
 pub fn Arts.clear(mut a: Arts) {
     a.segs.clear()
     a.ends.clear()
+    a.views.clear()
     a.masks.clear()
     a.coverage.clear()
 }
 
 /// Reads `d` and returns the icon's number.
-pub fn Arts.add(mut a: Arts, d: str) -> u32 fails { Bad } {
+pub fn Arts.add(mut a: Arts, d: str) -> u32 fails { Bad } { a.add_in(d, View {})? }
+
+/// The same for a path drawn in `view`.
+pub fn Arts.add_in(mut a: Arts, d: str, view: View) -> u32 fails { Bad } {
     let start = a.segs.len()
     let bytes = std.bytes.of_str(d)
     if bytes.len() > MAX_BYTES { fail Bad { at: MAX_BYTES, why: "path data too long (at most ${MAX_BYTES} bytes)" } }
@@ -71,6 +100,7 @@ pub fn Arts.add(mut a: Arts, d: str) -> u32 fails { Bad } {
         fail bad
     }
     a.ends.push(a.segs.len())
+    a.views.push(view)
     (a.ends.len() - 1).to_u32()
 }
 
@@ -218,10 +248,39 @@ priv fn Scan.command(mut s: Scan, d: [u8], letter: u8, mut out: Vec<Seg>) fails 
         s.x = x
         s.y = y
         hand = 'Q'
+    } else if upper == 'A' {
+        s.arc(d, ox, oy, mut out)?
     } else {
-        fail Bad { at: s.at - 1, why: if upper == 'A' { "arcs are not drawn yet" } else { "not a path command" } }
+        fail Bad { at: s.at - 1, why: "not a path command" }
     }
     s.hand = hand
+}
+
+priv fn Scan.arc(mut s: Scan, d: [u8], ox: f32, oy: f32, mut out: Vec<Seg>) fails { Bad } {
+    let from = s.at
+    s.blanks(d, false)
+    let rx = s.number(d)?
+    s.blanks(d, true)
+    let ry = s.number(d)?
+    s.blanks(d, true)
+    let turn = s.number(d)?
+    s.blanks(d, true)
+    let large = s.flag(d)?
+    s.blanks(d, true)
+    let clockwise = s.flag(d)?
+    let (x, y) = s.pair(d, ox, oy, true)?
+    let curves: Vec<scootkit.arc.Cubic> = []
+    if !scootkit.arc.cubics(s.x, s.y, scootkit.arc.Sweep { rx, ry, turn, large, clockwise }, x, y, mut curves) { fail Bad { at: from, why: "an arc that cannot be drawn" } }
+    for c in curves { out.push(Seg { step: .Cubic, ax: c.ax, ay: c.ay, bx: c.bx, by: c.by, x: c.x, y: c.y }) }
+    s.x = x
+    s.y = y
+}
+
+/// A flag needs nothing between it and what follows.
+priv fn Scan.flag(mut s: Scan, d: [u8]) -> bool fails { Bad } {
+    if s.at >= d.len() || d[s.at] != '0' && d[s.at] != '1' { fail Bad { at: s.at, why: "an arc flag is 0 or 1" } }
+    s.at += 1
+    d[s.at - 1] == '1'
 }
 
 /// The side of an icon beside text at `em` pixels.
@@ -254,7 +313,12 @@ priv fn Arts.mask(mut a: Arts, art: u32, side: i64) -> u64 {
     let area = scootkit.font.Area { stride: side.to_u64() + 2, height: side }
     a.cells.clear()
     for _ in 0..area.stride * side.to_u64() { a.cells.push(0.0) }
-    let k = side.to_f32() / VIEW
+    let view = a.views[art.to_u64()]
+    let across = side.to_f32()
+    let k = std.f32.min(across / view.width, across / view.height)
+    // The view stands in the middle of the square.
+    let ox = (across - view.width * k) / 2.0 - view.x * k
+    let oy = (across - view.height * k) / 2.0 - view.y * k
     let (x, y): (f32, f32) = (0.0, 0.0)
     let (sx, sy): (f32, f32) = (0.0, 0.0)
     let from: u64 = if art == 0 { 0 } else { a.ends[art.to_u64() - 1] }
@@ -263,20 +327,20 @@ priv fn Arts.mask(mut a: Arts, art: u32, side: i64) -> u64 {
         match s.step {
             .Move => {
                 area.line(mut a.cells, x, y, sx, sy)
-                x = s.x * k
-                y = s.y * k
+                x = s.x * k + ox
+                y = s.y * k + oy
                 sx = x
                 sy = y
             }
             .Line => {
-                area.line(mut a.cells, x, y, s.x * k, s.y * k)
-                x = s.x * k
-                y = s.y * k
+                area.line(mut a.cells, x, y, s.x * k + ox, s.y * k + oy)
+                x = s.x * k + ox
+                y = s.y * k + oy
             }
             .Cubic => {
-                area.cubic(mut a.cells, x, y, s.ax * k, s.ay * k, s.bx * k, s.by * k, s.x * k, s.y * k)
-                x = s.x * k
-                y = s.y * k
+                area.cubic(mut a.cells, x, y, s.ax * k + ox, s.ay * k + oy, s.bx * k + ox, s.by * k + oy, s.x * k + ox, s.y * k + oy)
+                x = s.x * k + ox
+                y = s.y * k + oy
             }
             .Close => {
                 area.line(mut a.cells, x, y, sx, sy)
@@ -333,6 +397,27 @@ test "curves close to their area" {
     assert std.f32.abs(round - short) < 0.5
     let hill = covered("M0 20Q12 0 24 20z")?
     assert hill > 158.0 && hill < 162.0
+}
+
+test "a view is fitted into the middle of the square" {
+    let a = Arts.new()
+    // Twice as wide as high: half the square's rows, in its middle.
+    let art = a.add_in("M10 10H58V34H10Z", View.read("10,10 48 24")?)?
+    let at = a.mask(art, 24)
+    for y in 0..24u64 { for x in 0..24u64 { assert a.coverage[at + y * 24 + x] == (if y >= 6 && y < 18 { 255 } else { 0 }) } }
+    for (text, want) in [("0 0 24", "expected a number"), ("0 0 24 24 1", "expected four"), ("0 0 0 24", "the width and height"), ("", "expected a number")] {
+        assert (try { let _ = View.read(text)?; "" } catch { Bad { why, .. } => why }).starts_with(want)
+    }
+}
+
+test "a circle of two arcs is its area, whatever way it is written" {
+    for d in ["M4 12A8 8 0 0 1 20 12A8 8 0 0 1 4 12Z", "M4 12a8 8 0 1116 0a8 8 0 11-16 0z", "M4 12a8,8 30 1,1 16,0 8,8 30 1,1 -16,0z", "M4 12A1 1 0 0 1 20 12A1 1 0 0 1 4 12Z"] {
+        let got = covered(d)?
+        assert got > 200.0 && got < 202.0
+    }
+    // Without a radius it is a line, and to where it is nothing.
+    assert covered("M2 3A0 5 0 0 1 12 3L12 13A4 4 0 0 1 12 13L2 13Z")? > 99.9
+    assert why("M1 1A2 2 0 2 1 3 3") == "an arc flag is 0 or 1"
 }
 
 test "bad path data says what is wrong" {

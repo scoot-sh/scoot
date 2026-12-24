@@ -1,0 +1,42 @@
+namespace scootbar.png
+
+priv fn why(file: [u8], most: u32) -> str { try {
+    let _ = decode(file, most)?
+    ""
+} catch { Unusable { why } => why } }
+
+priv fn made(w: u32, h: u32) -> Vec<u8> {
+    let p: Vec<u8> = []
+    for i in 0..w * h { p.push_bytes([(i % 251).to_u8(), 9, 200, (i % 256).to_u8()]) }
+    image.png_encode(image.Image { w, h, pixels: p }) ?? []
+}
+
+test "a picture is told by its size before it is unpacked" {
+    assert why(made(5, 7), 7) == "" && why(made(5, 8), 7).starts_with("5 x 8 pixels") && why(made(8, 5), 7).starts_with("8 x 5 pixels")
+    assert why([], 7) == "not a usable PNG" && why(b"GIF89a, and then some more bytes", 7) == "not a usable PNG"
+}
+
+test "a missing file, a directory and an empty one say so" {
+    provide { std.sys.Host, std.os.Libc } {
+    for (path, says) in [("/nowhere/a.png", "No such file or directory (os error 2)"), ("/", "not a regular file"), ("/dev/null", "not a regular file")] {
+        let said = try { let _ = load(path)?; "" } catch { Unusable { why } => why }
+        assert said == says
+    }
+    }
+}
+
+test "any damage is refused or gives a whole picture" {
+    let good = made(9, 6)
+    verify.property(seed: 31, trials: 1500) { mut t =>
+        let d = good.clone()
+        for _ in 0..t.uint_span(1, 5) {
+            if d.len() == 0 { break }
+            let at = t.pick(d.len())
+            match t.pick(3) { 0 => d[at] = t.pick(256).to_u8(), 1 => d.truncate(at), _ => { let _ = d.try_remove(at) } }
+        }
+        try {
+            let i = decode(d, 1024)?
+            i.pixels.len() == i.width.to_u64() * i.height.to_u64() * 4
+        } catch { Unusable { why } => why != "" }
+    }
+}

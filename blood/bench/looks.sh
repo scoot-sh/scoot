@@ -12,7 +12,7 @@ export RAN=$XDG_RUNTIME_DIR/ran
 $S --headless --outputs 2 --width 700 --height 160 --socket $XDG_RUNTIME_DIR/ipc.sock > $XDG_RUNTIME_DIR/scoot.log 2>&1 & SP=$!
 sleep 1.5
 export WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1) SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
-NAMES=($($S msg outputs | grep -o '"name":"[^"]*"' | cut -d'"' -f4))
+NAMES=(headless headless-2)
 CLICK='{ exec = ["sh", "-c", "echo hit >> $RAN"] }'
 # What is in the bar; each case adds to one of the tables.
 config() { # bar, colors, workspaces, other
@@ -67,5 +67,5 @@ for scale in 1 1.5; do for id in 1 2; do $S msg output-scale $id $scale > /dev/n
   $B msg kill > /dev/null; wait $BP
 done; done; done
 kill $SP
-cd $DIR; for with in again blood; do n=0; bad=0; for f in rust-*; do o=$with-${f#rust-}; case $f in *.png) n=$((n+1)); r=$(magick compare -metric AE $f $o null: 2>&1 | cut -d' ' -f1); [ "$r" = 0 ] || { bad=$((bad+1)); m=$(magick $f $o -compose difference -composite -format '%[fx:maxima*255]' info:); echo "$with: ${f#rust-}: $r pixels differ, by up to $m"; } ;; *) cmp -s $f $o || { echo "$with: ${f#rust-} differs"; diff $f $o | cut -c1-300 | head -8; } ;; esac; done; echo "$with: $n screenshots, $bad differ"; done
+cd $DIR; for with in again blood; do n=0; bad=0; for f in rust-*; do o=$with-${f#rust-}; case $f in *.png) n=$((n+1)); r=$(magick $f $o -compose difference -composite txt:- | grep -v '^#' | grep -vc '#000000'); [ "$r" = 0 ] || { bad=$((bad+1)); m=$(magick $f $o -compose difference -composite -format '%[fx:maxima*255]' info:); echo "$with: ${f#rust-}: $r pixels differ, by up to $m"; } ;; *) cmp -s $f $o || { echo "$with: ${f#rust-} differs"; diff $f $o | cut -c1-300 | head -8; } ;; esac; done; echo "$with: $n screenshots, $bad differ"; done
 rm -rf $XDG_RUNTIME_DIR $XDG_CONFIG_HOME

@@ -18,6 +18,12 @@ pub fn settings(options: Options, start: bool, last: i64) -> scootbar.config.Con
     config
 }
 
+/// Reads what a start would, and says "ok".
+pub fn check(options: Options) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
+    open_font(settings(options, true, scootbar.style.GAP)?.font)?.close()
+    std.sys.Stdio.write_out("ok\n") ?? ()
+}
+
 pub fn open_font(path: str) -> scootkit.font.Text needs { std.os.Libc } fails { Stopped } {
     try {
         if path == "" { scootkit.font.Text.open(scootkit.font.USUAL)? } else { scootkit.font.Text.open([path.clone()])? }

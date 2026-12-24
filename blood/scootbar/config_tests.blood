@@ -263,7 +263,7 @@ test "a bad file names its key" {
         ("[battery]\nicon = [\"a\"]", "'battery.icon'"),
         ("[battery]\nicon = \"a\"\nicon-path = \"M0 0H1V1z\"", "'battery.icon-path': a battery shows one icon"),
         ("[volume]\nmax-volume = 99", "'volume.max-volume'"),
-        ("[microphone]\nicon-path = \"L\"", "'microphone.icon-path': path data starts with M or m, at byte 0"),
+        ("[microphone]\nicon-path = \"L\"", "'microphone.icon-path': not usable SVG path data: at byte 0: path data starts with M or m"),
         ("[bar]\nheigth = 3", "'bar.heigth'"),
         ("[bar]\nheight = 0", "'bar.height'"),
         ("[bar]\nheight = \"3\"", "'bar.height'"),

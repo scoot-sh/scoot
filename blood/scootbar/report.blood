@@ -40,10 +40,6 @@ priv fn Bar.write_title(mut b: Bar, n: u64) {
 /// where that is more than what is drawn.
 priv fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { scootkit.sys.Sys, std.sys.Env } {
     match m {
-        .Clock => {
-            b.modules.view.clear()
-            b.modules.view.text.push_bytes(b.modules.clock)
-        }
         .Workspaces => {
             b.modules.view.clear()
             b.modules.view.text.push_bytes(b.screens[n].label)
@@ -59,7 +55,7 @@ priv fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { scoot
             b.modules.look_at_power(b.config)
             b.modules.load(m)
         }
-        .Battery | .Volume | .Microphone | .Brightness | .Custom(_) => b.modules.load(m)
+        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Custom(_) => b.modules.load(m)
     }
 }
 

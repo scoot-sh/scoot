@@ -45,6 +45,20 @@ const CONFIG: str = """
     icon-path = "M0 0H1V1z"
     """
 
+test "any arc in any viewbox is drawn or refused" {
+    verify.property(seed: 5, trials: 1500) { mut t =>
+        let arts = scootkit.art.Arts.new()
+        let d = std.text.from_utf8_lossy(bent(mut t, "M4 12A8 8 30 0 1 20 12a8,8 0 1016 0a1e5 3 7 01-99999 7z", "MmLlAa0189.,-+eEzZ "))
+        let box = std.text.from_utf8_lossy(bent(mut t, "0 0 24.5 0.001", "0189.,-+e "))
+        let art = try { arts.add_in(d, scootkit.art.View.read(box)?)? } catch { scootkit.art.Bad { why, .. } => return why != "" }
+        let tile = scootkit.tile.Tile.new()
+        let span = scootkit.tile.Span { lo: 0, hi: 40 }
+        tile.aim(span, 28)
+        arts.draw(mut tile, art, t.uint_span(1, 40).to_i64(), 0, 28, scootkit.tile.Color { r: 255, g: 255, b: 255 }, span)
+        true
+    }
+}
+
 test "any config is taken or refused with a reason" {
     verify.property(seed: 2, trials: 800) { mut t =>
         let d = bent(mut t, CONFIG, "[]\"'=#.,-_0189abemn\n ")
