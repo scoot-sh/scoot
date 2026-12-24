@@ -165,3 +165,68 @@ if t.heads[i].output != 0 { s.world.resize_output(t.heads[i].output, width, heig
 ====
 if i == 0 { s.world.resize_output(t.heads[i].output, width, height) }
 >>>>
+<<<< motion.blood
+from: p.by - by, clock
+====
+from: p.by, clock
+>>>>
+<<<< motion.blood
+x.from.0 += by; x.to.0 += by
+====
+x.to.0 += by
+>>>>
+<<<< travel.blood
+if w.motion.settling() != settling { restack(mut w) }
+====
+if w.motion.settling() > settling { restack(mut w) }
+>>>>
+<<<< scene.blood
+if !r.stays { off.0 += w.motion.pulled(id) }
+====
+off.0 += w.motion.pulled(id)
+>>>>
+<<<< stage.blood
+ || s.world.animates_on(t.heads[i].output)
+====
+
+>>>>
+<<<< stage.blood
+if at <= now && now - at < scoot.monitor.LOST_NS { at } else { now }
+====
+now
+>>>>
+<<<< stack.blood
+if w.shown_on(spot) == output { return true }
+====
+return true
+>>>>
+<<<< touchpad.blood
+let by = s.world.motion.pulled(output)
+====
+let by: i64 = 0
+>>>>
+<<<< head.blood
+if c.how is .Light && !h.table.is_empty()
+====
+if c.how is .Light && h.table.is_empty()
+>>>>
+<<<< gamma.blood
+if at is .Some(i) && w.clients[c].gammas.try_remove(i) is .Some(x) && x.output != 0
+====
+if at is .Some(i) && w.clients[c].gammas.try_remove(i) is .Some(x)
+>>>>
+<<<< drm.blood
+for k in 0u64..3 { let at = c.page.at + LISTS + k * size;
+====
+for k in 0u64..3 { let at = c.page.at + LISTS;
+>>>>
+<<<< glass.blood
+w.outputs[o].width, mut p.frame)
+====
+w.outputs[0].width, mut p.frame)
+>>>>
+<<<< glass.blood
+    if g.size == (width, height) { return "" }
+====
+    if g.size.0 >= width || g.size.1 >= height { return "" }
+>>>>

@@ -686,6 +686,10 @@ def moves():
     # Caught on the way, and given up.
     m.swipe(3, [(200, 0), (100, 0)])
     m.feel(800, 2, i=(3,))
+    time.sleep(0.05)
+    caught = column(m, "DP-1")
+    time.sleep(0.15)
+    need(column(m, "DP-1") == caught, "the columns go on under fingers that are down")
     m.feel(801, 2, (-40, 0), (3,))
     time.sleep(0.3)
     r.still_pictures()
@@ -958,7 +962,8 @@ def gpu():
         m.away()
         r.until(lambda: not m.owed, "it lets go")
         m.back()
-        m.plug("HDMI-A-1", "800x600*")
+        # Narrower and taller than the other: the canvas must hold both.
+        m.plug("HDMI-A-1", "800x1200*")
         r.until(lambda: place(r, "HDMI-A-1")["rect"]["width"] < 600, "it has the other size")
         look()
         need((renderer == "gpu") == ("GPU" in r.log() or "gpu" in r.log()), "who drew? " + r.log())
@@ -1068,7 +1073,8 @@ def desktop():
 def storm(seed):
     def run():
         dice = random.Random(seed)
-        r = Room(SCOOT, crtcs=dice.choice([2, 3]), connectors=[edp(), dp(plugged=dice.random() < .7), hdmi("1024x768@75* 800x600", plugged=dice.random() < .5)])
+        # Every other one with everything on its way.
+        r = Room(SCOOT, config=moving(300) if seed % 2 else "", crtcs=dice.choice([2, 3]), connectors=[edp(), dp(plugged=dice.random() < .7), hdmi("1024x768@75* 800x600", plugged=dice.random() < .5)])
         yield r
         m = r.machine
         r.foot("busy", "while :; do echo $((n+=1)); sleep 0.004; done")

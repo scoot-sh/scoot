@@ -16,12 +16,18 @@ one, for comparison. What a person must still try is at the end of `SCREENS.md`.
   (`[gestures]`), gestures for clients, tablets and pens (tablet-v2), and the lights
   of num, caps and scroll lock.
 - **Screen power** by the connector's switch (DPMS).
+- **Motion**: windows slide, fade and change looks on each screen at that screen's pace;
+  one where nothing moves is left alone. Fingers pull the columns also while they slide.
+  Let go of, the columns go on from where the fingers left them.
+- **Presentation times** (`wp_presentation`) of the screen a window is on: when the card
+  says it was shown, and how long one refresh of its mode takes.
+- **Gamma tables** (`wlr-gamma-control`), as long as the card says, for each screen.
 
 | Files in `scoot/` | What | I/O |
 | --- | --- | --- |
-| `heads` | what a plug means, and who gets which controller | none |
+| `connectors` | what a plug means, and who gets which controller | none |
 | `monitor`, `swap`, `pace` | one screen's flips, buffers and rhythm | none |
-| `gesture`, `touchpad`, `tablet` | swipes; what they and pens do to the desktop | none |
+| `gesture`, `touchpad`, `tablet` | swipes; what they and pens do to the desktop (how far columns are from their place is `motion`'s) | none |
 | `head`, `tty` | one screen with its buffers; all of them with card and seat | devices |
 | `drm`, `seatd`, `devices` | the kernel; libseat and libinput | devices |
 | `stage` | whose turn it is, and the outputs clients have for the screens | through `tty` |
@@ -100,9 +106,17 @@ not win**: memory is close, as most of it is the screens' buffers
 (Rust's went from 28 to 34 MB between runs), and `check` takes
 longer than a build.
 
-## What Blood made better
+## What Blood made different
 
-- **Plugs are one decision.** `heads` gets what is driven and what is plugged in, and
+- **A window has one place.** `motion` alone knows how far slides, workspace changes and
+  fingers take it from where the layout has it; frames, shadows, popups, screenshots and
+  the screens all ask there. Rust keeps the swipe apart from the slides and drops a slide
+  that a swipe meets, which jumps. Here an order of holds, releases and layout changes
+  that makes a window jump fails a test (300 random walks of 40 steps, no clock needed).
+- **Who can set colors is not a flag.** The world checks a gamma table by the length its
+  output has; the rim gives it to a card, or to nobody. The `fixed_gamma` switch and the
+  hook that swiped columns had in the stacking went.
+- **Plugs are one decision.** `connectors` gets what is driven and what is plugged in, and
   says what becomes of each. It has no card, so every case is a small test.
 - **Who may be asked is one flag** in `monitor`. Nothing asks the card for anything
   while the seat is someone else's; Rust does, in two scenes.
@@ -121,7 +135,10 @@ longer than a build.
 - **No showing without reading back.** It needs GBM buffers as render targets, their
   dma-bufs as framebuffers (`ADDFB2` with modifiers) and fences. This VM's software GPU
   makes no such buffer, so not one step could be tried, and nothing was written.
-- **Legacy mode setting only**, no atomic commits, no variable refresh, no gamma.
+- **Legacy mode setting only**, no atomic commits and no variable refresh. So gamma goes by
+  the old request alone; Rust can also use an atomic commit, which Apple's driver needs.
+- **`wlr-output-management` can be read, not changed**, as in Rust, which refuses every
+  plan on every backend: where screens are is the config's to say.
 - A screen whose switch is refused says so nowhere; Rust tells `wlr-output-power` clients.
 - After an unplug, a screen that takes over another connector keeps the old name, as
   in Rust.

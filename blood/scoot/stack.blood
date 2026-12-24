@@ -98,7 +98,7 @@ fn restack(mut w: World) {
         if !(w.windows[i].phase is .Shown) { continue }
         if !is_drawn(w, i) { continue }
         let x: view Window = w.windows[i]
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating || x.fullscreen, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
         if !x.fullscreen && w.look.radius > 0 {
             root.around = framed(x)
             root.limit = Rect.sized(x.slot.x0, x.slot.y0, x.geometry.width(), x.geometry.height())

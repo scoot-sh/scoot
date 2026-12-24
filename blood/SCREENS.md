@@ -14,7 +14,7 @@ still try is at the end; do not start it on a machine whose session you need.
 | `swap`, `pace` | which buffer the display may be given, and when | none |
 | `paint`, `glass`, `renderer` | the CPU, the GPU, who of the two | memory, GL |
 | `host`, `nested` | the window's size; the window | a socket |
-| `monitor`, `heads` | flips, a seat taken and given back, sizes, terminals; plugs and controllers | none |
+| `monitor`, `connectors` | flips, a seat taken and given back, sizes, terminals; plugs and controllers | none |
 | `drm`, `seatd`, `devices` | the kernel; libseat and libinput | devices |
 | `head`, `tty`, `stage` | one screen; all of them with the seat; the server's side | devices |
 | `gesture`, `touchpad`, `tablet` | swipes; tablets and pens | none |
