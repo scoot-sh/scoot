@@ -13,6 +13,7 @@
   makeBinaryWrapper,
   mkShell,
   curl,
+  libgbm,
   libglvnd,
   libinput,
   libxkbcommon,
@@ -40,6 +41,7 @@ let
       description = "Scrolling-tiling Wayland compositor";
       # Opened by name while it runs, so that --headless needs none of them.
       opens = [
+        libgbm
         libglvnd
         libinput
         seatd

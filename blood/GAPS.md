@@ -31,9 +31,6 @@ the config keys of the launcher, notifications, lock and looks, and the D-Bus na
 
 | # | What is missing | Rust | Blood place | Where | Size | What waits for it |
 |---|---|---|---|---|---|---|
-| C4 | **Programs that draw with a GPU** (`zwp_linux_dmabuf_v1` 6) | `scoot/src/compositor/dmabuf.rs:484` | `scoot/globals.blood:4` | `dmabuf` | L | C6, C10, video, games |
-| C6 | **The GPU's frames shown without copying them back**: `auto` never picks the GPU on a real screen, no window goes straight to the screen, no pointer plane | `scoot/src/compositor/tty/scanout.rs:664`, `scoot/src/compositor/render/primary_direct.rs:195`, `scoot/src/compositor/render/cursor_plane.rs:101` | `scoot/renderer.blood:60`, `scoot/drm.blood` | nobody | L | needs C3 and C4, and real hardware to try |
-| C9 | Explicit sync (`linux-drm-syncobj-v1`) is written, but `--tty` does not offer it (from notes) | `scoot/src/compositor/drm_syncobj.rs:230` | `scoot/server.blood` | `dmabuf`, switch open | S | after C3 and C4 |
 | C10 | With two outputs and `--renderer gpu` the CPU draws (from notes) | `scoot/src/compositor/render.rs` | `scoot/glass.blood` | nobody | M | C6 |
 | C12 | **`scoot record`** | `scoot/src/cli.rs:863`, `scoot/src/record.rs` | `scoot/main.blood:32` | nobody | M | promo clips, agents |
 | C16 | Night light and mode setting by atomic commits, which Apple's display driver needs | `scoot/src/compositor/tty/ctm.rs:59` | `scoot/drm.blood` | nobody | M | after C3, needs hardware |
