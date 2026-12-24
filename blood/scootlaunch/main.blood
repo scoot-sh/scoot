@@ -1,6 +1,7 @@
 namespace scootlaunch
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.os.Libc } {
+    scootkit.base.keep_std()
     // Or a reader that has gone would end us with a signal.
     std.sys.Process.ignore_sigpipe()
     let words: Vec<str> = []
