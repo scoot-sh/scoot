@@ -21,7 +21,8 @@ priv fn x_source(mut w: World, k: u64) -> Pick {
     w.last_key += 1
     let new = Source { key: w.last_key, object: k.to_u32() }
     new.actions = X_COPY
-    for t in w.x.wm.picks.picks[k].types { new.types.push(std.bytes.of_str(t.mime)) }
+    // What was dragged before may still be known.
+    if k != xwm.DRAGGED { for t in w.x.wm.picks.picks[k].types { new.types.push(std.bytes.of_str(t.mime)) } }
     if s == w.clients[c].sources.len() { w.clients[c].sources.push(move new) } else { w.clients[c].sources[s] = new }
     Pick { client: c, source: s.to_u32(), key: w.last_key }
 }
@@ -180,7 +181,8 @@ fn World.x_drag_to(mut w: World, time: u32) {
     let over = aim(mut w)
     let mine = w.is_x(over.client)
     w.x.wm.stand_in(!mine)
-    if mine { over = Spot {} }
+    // Nobody can be offered it before it is known what it is.
+    if mine || w.is_x_source(d.from) && w.clients[d.from.client].sources[d.from.source].types.is_empty() { over = Spot {} }
     w.drag_onto(time, over)
     w.seat.origin_x = left
     w.seat.origin_y = top

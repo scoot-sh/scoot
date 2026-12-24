@@ -5,7 +5,14 @@ namespace scoot.world
 
 /// A window that places itself, over all others: a menu, a tooltip.
 @derive(Copy, Eq)
-pub struct Loose { pub x: u32, pub surface: u32 = NONE, pub at: Rect = Rect {} }
+pub struct Loose {
+    pub x: u32
+    pub surface: u32 = NONE
+    pub at: Rect = Rect {}
+    /// It came or moved while an X client dragged something: the picture of
+    /// that, most likely, and nothing to drop on.
+    pub along: bool = false
+}
 
 /// The surface that shows window `x` says this number.
 @derive(Copy, Eq)
@@ -102,11 +109,15 @@ priv fn x_news(mut w: World, n: xwm.News) needs { Kin } {
             match_pair(mut w, serial)
         }
         .Loose(x) => {
-            w.x.loose.push(Loose { x, at: loose_place(w, x) })
+            w.x.loose.push(Loose { x, at: loose_place(w, x), along: w.x_drags() })
             if w.x.pairs.find_index({ p => p.x == x }) is .Some(i) { match_pair(mut w, w.x.pairs[i].serial) }
             w.moved = true
         }
-        .Drifted(x) => if w.loose_of(x) is .Some(i) { w.x.loose[i].at = loose_place(w, x); w.moved = true }
+        .Drifted(x) => if w.loose_of(x) is .Some(i) {
+            w.x.loose[i].at = loose_place(w, x)
+            w.x.loose[i].along = w.x_drags()
+            w.moved = true
+        }
         .Left(x) => {
             w.x.loose.retain { l => l.x != x }
             part_pair(mut w, x)
@@ -410,6 +421,10 @@ priv fn loose_place(w: World, x: u32) -> Rect {
     let size = x_size(w, k.at.w, k.at.h)
     Rect.sized(w.from_x(k.at.x.to_i64()), w.from_x(k.at.y.to_i64()), size.w.to_i64(), size.h.to_i64())
 }
+
+priv fn World.x_drags(w: World) -> bool { if w.seat.drag is .Some(d) { d.x } else { false } }
+
+fn World.is_dragged_along(w: World, surface: u32) -> bool { w.x_drags() && w.x.loose.any({ l => l.along && l.surface == surface }) }
 
 /// They lie over all windows, on each output they reach.
 fn World.stack_loose(mut w: World) {

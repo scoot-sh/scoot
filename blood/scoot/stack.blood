@@ -196,7 +196,7 @@ pub fn World.under(w: World, x: f64, y: f64, among: Among) -> Option<Hit> {
     while i > 0 {
         i -= 1
         let r = w.stack[i]
-        if r.output != id || !r.spot.is_some() || among is .Windows && !(r.kind is .Window) { continue }
+        if r.output != id || !r.spot.is_some() || among is .Windows && !(r.kind is .Window) || r.kind is .Loose && w.is_dragged_along(r.spot.surface) { continue }
         if surface_under(w, r.spot.client, r.spot.surface, r.x + r.dx, r.y + r.dy, x, y) is .Some(h) { return .Some(Hit { shell: r.shell, on_layer: r.on_layer, popup: r.kind is .Popup, ..h }) }
     }
     .None

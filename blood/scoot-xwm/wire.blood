@@ -75,10 +75,11 @@ pub fn Out.create_window(mut o: Out, id: u32, parent: u32, at: Box4, depth: u8, 
     o.end()
 }
 
-/// A window that takes part in what the pointer meets and draws nothing.
+/// A window that takes part in what the pointer meets and draws nothing. GTK
+/// would pass over one that cannot draw at all.
 pub fn Out.create_veil(mut o: Out, id: u32, parent: u32, events: u32) {
     o.begin(1, 0)
-    for x in [id, parent, 0, 0x10001, 0x20000, 0, 0x800, events] { o.u32(x) }
+    for x in [id, parent, 0, 0x10001, 0x10000, 0, 0x800, events] { o.u32(x) }
     o.end()
 }
 
