@@ -2,8 +2,8 @@
 
 `blood/scoot` is a headless scoot: foot and both bars (Rust and Blood) run in
 it, and its screenshots equal the Rust compositor's. Where its
-pictures go, `--nested`, the never-tried `--tty` and the GPU are in `SCREENS.md` and
-`GPU.md`; settings, bindings, clipboard, capture, several outputs and the lock are in
+pictures go, `--nested` and the GPU are in `SCREENS.md` and `GPU.md`; `--tty`, tried
+only on a pretended machine, is in `SEAT.md`; settings, bindings, clipboard, capture, several outputs and the lock are in
 `SESSION.md`. It cannot replace a session yet.
 
     cd blood/scoot && blood build scoot.main --release -o /tmp/scoot

@@ -1,7 +1,7 @@
 /// What a client finds when it connects.
 namespace scoot.world
 
-const GLOBALS: u32 = 41
+const GLOBALS: u32 = 42
 /// The first output's number; others come after all else.
 const FIRST_OUTPUT: u32 = 15
 
@@ -47,7 +47,8 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         38 => ("zwlr_gamma_control_manager_v1", 1, .ZwlrGammaControlManagerV1)
         39 => ("zwlr_output_manager_v1", 4, .ZwlrOutputManagerV1)
         40 => ("zwp_linux_dmabuf_v1", 6, .ZwpLinuxDmabufV1)
-        _ => ("wp_linux_drm_syncobj_manager_v1", 1, .WpLinuxDrmSyncobjManagerV1)
+        41 => ("wp_linux_drm_syncobj_manager_v1", 1, .WpLinuxDrmSyncobjManagerV1)
+        _ => ("zwp_pointer_gestures_v1", 3, .ZwpPointerGesturesV1)
     }
 }
 
@@ -57,6 +58,7 @@ priv fn World.has_global(w: World, i: u32) -> bool {
         15 => w.output_at(1) is .Some(_)
         40 => w.offers_images()
         41 => w.explicit
+        42 => w.gesturing
         _ => true
     }
 }

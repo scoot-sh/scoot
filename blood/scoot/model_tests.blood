@@ -406,6 +406,9 @@ priv fn outside(mut p: Play, mut t: std.Tape) {
     if t.pick(100) == 0 { p.w.idle.now += scoot.guard.PATIENCE_NS }
     if t.pick(30) == 0 { p.w.set_motion(scoot.motion.Settings { on: t.pick(4) != 0, length: t.pick(4) * 50_000_000, easing: if t.bool() { .Spring } else { .Linear } }) }
     if t.pick(12) == 0 { p.w.set_look(finery(mut t)) }
+    // Fingers pull the columns of some output, and let go.
+    if t.pick(12) == 0 { p.w.pull(p.w.outputs[t.pick(p.w.outputs.len())].id, t.pick(900).to_i64() - 450) }
+    if t.pick(12) == 0 { p.w.release(if t.bool() { .Some(.ScrollViewToColumn { index: t.pick(4) }) } else { .None }) }
     p.w.advance(p.w.idle.now)
     p.w.mind_guard()
     match t.pick(14) {
@@ -540,6 +543,8 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
             let at = t.pick(p.guests[k].waits.len())
             p.w.arrived(p.guests[k].waits[at])
             let _ = p.guests[k].waits.try_remove(at)
+            // Else it may show anew what it does not know to be released.
+            if p.broken.is_empty() { p.broken = p.guests[k].hear(mut p.w) }
         }
         let what = t.pick(10)
         if what < 3 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }

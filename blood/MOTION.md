@@ -93,8 +93,7 @@ work was allowed. So "builds faster than Rust" is not shown here.
 - **The compositor does not start the wallpaper daemon** or hand it a look's
   `[wallpaper]`. It checks the section and uses its fade; `look_apply` does not list
   "wallpaper" as Rust does.
-- On a real screen gamma is refused (`failed`), and output management can be read, not
-  changed: every plan fails.
+- Output management can be read, not changed: every plan fails, as in Rust.
 - XWayland was not part of this.
 - What decoration mode a window has after it hides and shows again was not compared.
 

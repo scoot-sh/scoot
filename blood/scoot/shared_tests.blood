@@ -42,7 +42,7 @@ priv fn hung(file: i32, in_pool: bool, turn: i32, upside_down: bool, size: Optio
 
 /// 12 by 9 pixels from byte 16 on, in rows of 14; its rows from the last one
 /// up when it is upside down.
-priv fn picture(upside_down: bool) -> Vec<u8> {
+priv fn image_of(upside_down: bool) -> Vec<u8> {
     let out: Vec<u8> = Vec.zeroed_u8(4096)
     for y in 0u32..9 {
         for x in 0u32..12 {
@@ -55,10 +55,10 @@ priv fn picture(upside_down: bool) -> Vec<u8> {
 }
 
 priv fn all_ways(mut g: Option<scoot.glass.Gpu>) -> str needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } fails { std.os.Errno } {
-    let (file, memory) = scoot.sys.shared(picture(false))?
-    let (turned, beneath) = scoot.sys.shared(picture(true))?
+    let (file, memory) = scoot.sys.shared(image_of(false))?
+    let (turned, beneath) = scoot.sys.shared(image_of(true))?
     if file < 0 { return "" }
-    let plain = scoot.sys.sealed(picture(false))?
+    let plain = scoot.sys.sealed(image_of(false))?
     let why = ""
     for code in [XRGB, ARGB] {
         for turn in 0i32..8 {

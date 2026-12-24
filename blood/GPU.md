@@ -29,6 +29,11 @@ here says that a GPU makes scoot faster.
 | 24 random scenes, turned, scaled, cropped, see-through | 0 differ, alpha included |
 | Rust GPU against Rust CPU, the same steps | at most 1 of 255 apart, in 34 of 35 |
 
+On `--tty`, two screens of other sizes and scales show the same pixels with both
+(`GPU_NODE=/dev/dri/renderD128 bench/seat.py`, scene `gpu`). That run found that a screen
+smaller than the largest ended the compositor, and that a machine without `libEGL` did
+too instead of saying so.
+
 What the whole run cost (35 steps, about 1280x800, all on the CPU in truth):
 
 | | Rust CPU | Blood CPU | Rust GPU | Blood GPU |

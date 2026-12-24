@@ -183,6 +183,8 @@ pub struct Client {
     pub boards: Vec<Board> = []
     pub watches: Vec<Watch> = []
     pub inputs: Vec<TextInput> = []
+    pads: Vec<Pad> = []
+    slates: Vec<Slate> = []
     pub wishes: Vec<Draft> = []
     /// Relative pointers.
     pub drifts: Vec<u32> = []
@@ -256,6 +258,14 @@ pub struct World {
     priv last_shell: u64 = 0
     priv last_window: u64 = 0
     pub seat: Seat = Seat {}
+    tablets: Vec<scoot.pen.Tablet> = []
+    pens: Vec<Pen> = []
+    last_pen: u64 = 0
+    /// Clients are offered gestures.
+    pub gesturing: bool = false
+    /// The columns were let go of: a window among them, and where the layout
+    /// had it before.
+    priv freed: Option<(u64, i64)> = .None
     /// The modifier that takes hold of floating windows.
     pub haul_with: u32 = 64
     pub idle: Idle = Idle {}
@@ -281,8 +291,8 @@ pub struct World {
     pub keyed_next: u64 = 0
     pub flash: Flash = Flash {}
     pub ramps: Vec<Ramp> = []
-    /// The screen's gamma table cannot be set.
-    pub fixed_gamma: bool = false
+    /// Outputs whose colors are nobody's any more.
+    pub plain: Vec<u64> = []
     /// Counts changes of the outputs, for who manages them.
     pub arrangements: u32 = 1
     /// Surfaces that wait for a frame.
@@ -407,6 +417,7 @@ pub fn World.part(mut w: World, c: u32) {
     if w.seat.drag is .Some(d) && (d.client == c || d.over.client == c) { drag_loses(mut w, d, c) }
     w.clients[c] = Client {}
     w.seat.forget_client(c)
+    w.unpen(Spot { client: c })
     for p in had { w.miss(p) }
     w.moved = true
     w.relayout = true

@@ -7,13 +7,14 @@ namespace scoot.world
 @derive(Copy, Eq)
 pub struct Ramp { pub client: u32, pub id: u32, pub fd: i32 }
 
+/// What a table has for each color where no card says otherwise.
 pub const GAMMA_SIZE: u32 = 256
 
 pub fn World.get_gamma(mut w: World, c: u32, id: u32, version: u32, output: u64) {
     if w.clients[c].gammas.len() >= MAX_LISTENERS * MAX_OUTPUTS { w.full(c, "gamma controls"); return }
     w.claim(c, id, .ZwlrGammaControlV1, version, NONE)
     let to = w.to(c, id)
-    if w.output_at(output) is .None || w.fixed_gamma {
+    let .Some(o) = w.output_at(output) else {
         w.clients[c].gammas.push(Switch { id, output: 0 })
         scoot.zwlr_gamma_control_v1.send_failed(mut w.clients[c].out, to)
         return
@@ -21,22 +22,31 @@ pub fn World.get_gamma(mut w: World, c: u32, id: u32, version: u32, output: u64)
     // The newest has it.
     w.fail_gamma(output)
     w.clients[c].gammas.push(Switch { id, output })
-    scoot.zwlr_gamma_control_v1.send_gamma_size(mut w.clients[c].out, to, GAMMA_SIZE)
+    scoot.zwlr_gamma_control_v1.send_gamma_size(mut w.clients[c].out, to, w.outputs[o].table)
 }
 
 pub fn World.gamma_request(mut w: World, c: u32, id: u32, r: scoot.zwlr_gamma_control_v1.Request) {
     let at = w.clients[c].gammas.find_index({ x => x.id == id })
     match r {
         .Destroy => {
-            if at is .Some(i) { let _ = w.clients[c].gammas.try_remove(i) }
+            if at is .Some(i) && w.clients[c].gammas.try_remove(i) is .Some(x) && x.output != 0 { w.plain.push(x.output) }
             w.retire(c, id)
         }
         .SetGamma { fd } => if at is .Some(i) && w.clients[c].gammas[i].output != 0 { w.ramps.push(Ramp { client: c, id, fd: scoot.wire.number(fd) }) } else { w.closing.push(scoot.wire.number(fd)) }
     }
 }
 
+/// Output `id` has tables of `n` numbers for each color; `new` when what it had
+/// is lost anyway.
+pub fn World.size_table(mut w: World, id: u64, n: u32, new: bool) {
+    let .Some(o) = w.output_at(id) else { return }
+    if w.outputs[o].table == n && !new { return }
+    w.outputs[o].table = n
+    w.fail_gamma(id)
+}
+
 /// Whoever has output `id` loses it.
-fn World.fail_gamma(mut w: World, id: u64) {
+pub fn World.fail_gamma(mut w: World, id: u64) {
     for c in 0u32..w.clients.len().to_u32() {
         if w.clients[c].failed { continue }
         for i in 0..w.clients[c].gammas.len() {
@@ -48,33 +58,61 @@ fn World.fail_gamma(mut w: World, id: u64) {
     }
 }
 
+/// The output `r` is for, and how many numbers it has for each color; nothing
+/// when who sent it has no say any more.
+pub fn World.table_for(w: World, r: Ramp) -> Option<(u64, u32)> {
+    if !w.clients[r.client].live { return .None }
+    let i = w.clients[r.client].gammas.find_index({ x => x.id == r.id })?
+    let output = w.clients[r.client].gammas[i].output
+    .Some((output, w.outputs[w.output_at(output)?].table))
+}
+
 /// The table of `r` was read: `good` when it had the right length.
 pub fn World.ramp_read(mut w: World, r: Ramp, good: bool) {
     w.closing.push(r.fd)
-    if good || !w.clients[r.client].live || !w.clients[r.client].gammas.any({ x => x.id == r.id }) { return }
-    w.fail(r.client, r.id, scoot.zwlr_gamma_control_v1.ERROR_INVALID_GAMMA, "a table is three times ${GAMMA_SIZE} numbers of 16 bits")
+    if good { return }
+    let .Some((_, n)) = w.table_for(r) else { return }
+    w.fail(r.client, r.id, scoot.zwlr_gamma_control_v1.ERROR_INVALID_GAMMA, "a table is three times ${n} numbers of 16 bits")
 }
 
 /// Client `c` goes, and what it sent with it.
 fn World.drop_ramps(mut w: World, c: u32) {
     for r in w.ramps { if r.client == c { w.closing.push(r.fd) } }
     w.ramps.retain { r => r.client != c }
+    for x in w.clients[c].gammas { if x.output != 0 { w.plain.push(x.output) } }
 }
 
 namespace scoot.server
 
-/// Reads what gamma tables came in. A pipe that has nothing yet does not keep
-/// us waiting.
-fn Server.mind_ramps(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+/// Reads what gamma tables came in, and gives them to the screens. A pipe that
+/// has nothing yet does not keep us waiting.
+fn Server.mind_ramps(mut s: Server) needs { scoot.drm.Kernel, scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc } {
+    // First, as who comes next may have sent one already.
+    if !s.world.plain.is_empty() { for id in std.mem.replace(mut s.world.plain, []) { let _ = s.tint(id, []) } }
     if s.world.ramps.is_empty() { return }
     let all = std.mem.replace(mut s.world.ramps, [])
-    for r in all { s.world.ramp_read(r, scoot.sys.holds(r.fd, scoot.world.GAMMA_SIZE.to_u64() * 6)) }
+    for r in all {
+        let to = s.world.table_for(r)
+        let table: Option<Vec<u8>> = if to is .Some((_, n)) { scoot.sys.just(r.fd, n.to_u64() * 6) } else { .None }
+        s.world.ramp_read(r, table is .Some(_))
+        if to is .Some((id, _)) && table is .Some(t) && !s.tint(id, t) { s.world.fail_gamma(id) }
+    }
+}
+
+/// Gives the screen of output `id` a table, or its own for an empty one. Where
+/// there is no screen, nothing is wrong with it.
+priv fn Server.tint(mut s: Server, id: u64, table: Vec<u8>) -> bool needs { scoot.drm.Kernel, scootkit.sys.Sys, scoot.sys.Sys } {
+    let .Some(t) = s.tty.take() else { return true }
+    let took = t.tint(id, table)
+    s.tty = .Some(t)
+    took
 }
 
 namespace scoot.sys
 
-/// Whether that many bytes, and no more, can be read from `fd` at once.
-pub fn holds(fd: i32, n: u64) -> bool needs { Sys, std.os.Libc } {
+/// The `n` bytes that can be read from `fd` at once, if there are no more and no
+/// fewer.
+pub fn just(fd: i32, n: u64) -> Option<Vec<u8>> needs { Sys, std.os.Libc } {
     let _ = Sys.fcntl(fd, 4, 0x800) ?? 0
     let into = Vec.zeroed_u8(n + 1)
     let at: u64 = 0
@@ -82,9 +120,13 @@ pub fn holds(fd: i32, n: u64) -> bool needs { Sys, std.os.Libc } {
     let file = (Sys.pread(fd, mut into.slice_mut(0, 1), 0) ?? -1) >= 0
     while at <= n {
         let got: i64 = if file { Sys.pread(fd, mut into.slice_mut(at, n + 1), at.to_i64()) ?? -1 } else { std.os.Libc.read(fd, mut into.slice_mut(at, n + 1)) ?? -1 }
-        if got < 0 { return false }
-        if got == 0 { return at == n }
+        if got < 0 { return .None }
+        if got == 0 {
+            if at != n { return .None }
+            into.truncate(n)
+            return .Some(into)
+        }
         at += got.to_u64()
     }
-    false
+    .None
 }

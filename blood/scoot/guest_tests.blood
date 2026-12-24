@@ -513,6 +513,7 @@ fn test_images(mut w: World) {
 pub fn greet(mut w: World, fd: i32) -> Guest {
     w.explicit = true
     if w.menu.formats.is_empty() { w.menu = Menu.new([Format { code: XRGB, modifier: LINEAR }, Format { code: ARGB, modifier: LINEAR }, Format { code: ARGB, modifier: 5 }, Format { code: PLANAR, modifier: LINEAR }], 8, 0xe280) }
+    w.gesturing = true
     let g = Guest { c: w.join(1) }
     scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)
     for i in 1u32..GLOBALS + 1 {

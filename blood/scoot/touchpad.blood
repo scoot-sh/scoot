@@ -1,0 +1,207 @@
+/// Gestures on a touchpad, for the clients that asked for them, and the columns
+/// that a swipe pulls along.
+namespace scoot.world
+
+/// One client's object for one kind of gesture, and the surface that heard of
+/// one's beginning and not of its end.
+struct Pad { id: u32, what: scoot.gesture.What, on: u32 = NONE }
+
+fn World.idle_ms(w: World) -> u32 { (w.idle.now / 1_000_000 & 0xffff_ffff).to_u32() }
+
+/// The columns the user looks at, and on which output; nothing while a window
+/// covers it.
+pub fn World.strip(w: World) -> Option<(u64, scoot.gesture.Strip)> {
+    let on = w.layout.focused_output()?
+    if w.layout.fullscreen_on(on) is .Some(_) { return .None }
+    let active = w.layout.workspaces(on)?.active
+    let area = w.layout.usable_area(on)?.inset(w.layout.config().gap)
+    if area.w <= 0 { return .None }
+    let s = scoot.gesture.Strip { left: area.x.to_i64(), width: area.w.to_i64() }
+    for p in w.arrangement.placements {
+        if p.output != on || p.floating || !w.is_in(p.id, active) { continue }
+        let x = p.rect.x.to_i64()
+        if s.columns.is_empty() { s.end = x }
+        if s.columns.is_empty() || s.columns[s.columns.len() - 1] != x { s.columns.push(x) }
+        s.end = std.num.max(s.end, x + p.rect.w.to_i64())
+    }
+    .Some((on.n, s))
+}
+
+fn World.is_in(w: World, id: scoot_core.WindowId, workspace: u64) -> bool { if w.layout.window_workspace(id) is .Some(at) { at.1 == workspace } else { false } }
+
+/// Draws the columns `by` from where they are, also those that are out of view.
+/// Nothing else knows: clients, clicks and the control socket go by their place.
+pub fn World.pull(mut w: World, output: u64, by: i64) {
+    let revealed = w.motion.reveals(output)
+    if !w.motion.hold(output, by) { return }
+    if !revealed { restack(mut w) }
+    w.changed = true
+}
+
+/// Lets go of the columns, and then does `action`. From where they are drawn
+/// they go to where that leaves them.
+pub fn World.release(mut w: World, action: Option<scoot_core.Action>) {
+    if w.motion.held() is .Some(output) {
+        w.settle()
+        w.freed = .Some((0, 0))
+        for i in 0..w.windows.len() { if w.windows[i].output == output && !w.windows[i].floating && is_drawn(w, i) { w.freed = .Some((w.windows[i].id, w.windows[i].slot.x0)); break } }
+        w.moved = true
+    }
+    if action is .Some(a) { let _ = w.act(a.clone()) }
+    w.settle()
+}
+
+// What clients hear.
+
+pub fn World.get_pad(mut w: World, c: u32, id: u32, version: u32, what: scoot.gesture.What) {
+    if w.clients[c].pads.len() >= 3 * MAX_LISTENERS { w.full(c, "gestures"); return }
+    w.claim(c, id, match what { .Swipe => .ZwpPointerGestureSwipeV1, .Pinch => .ZwpPointerGesturePinchV1, .Hold => .ZwpPointerGestureHoldV1 }, version, NONE)
+    w.clients[c].pads.push(Pad { id, what })
+}
+
+priv fn forget_pad(mut all: Vec<Pad>, id: u32) { all.retain { p => p.id != id } }
+
+pub fn World.drop_pad(mut w: World, c: u32, id: u32) {
+    forget_pad(mut w.clients[c].pads, id)
+    w.retire(c, id)
+}
+
+/// Passes a gesture on to who has the pointer. Nobody hears of an end, or of
+/// what is between, who did not hear of the beginning.
+pub fn World.gesture(mut w: World, time: u32, what: scoot.gesture.What, step: scoot.gesture.Step) {
+    let at = w.seat.pointer
+    if !w.has_id(at) { return }
+    let c = at.client
+    let serial = w.next_serial()
+    for i in 0..w.clients[c].pads.len() {
+        if w.clients[c].pads[i].what != what { continue }
+        match step {
+            .Begin { fingers } => {
+                end_pad(mut w, c, i, serial, time, true)
+                w.clients[c].pads[i].on = at.surface
+                let (to, surface) = (w.to(c, w.clients[c].pads[i].id), w.clients[c].surfaces[at.surface].id)
+                match what {
+                    .Swipe => scoot.zwp_pointer_gesture_swipe_v1.send_begin(mut w.clients[c].out, to, serial, time, surface, fingers)
+                    .Pinch => scoot.zwp_pointer_gesture_pinch_v1.send_begin(mut w.clients[c].out, to, serial, time, surface, fingers)
+                    .Hold => scoot.zwp_pointer_gesture_hold_v1.send_begin(mut w.clients[c].out, to, serial, time, surface, fingers)
+                }
+            }
+            .Move { dx, dy, scale, turn } => {
+                if w.clients[c].pads[i].on != at.surface { continue }
+                let to = w.to(c, w.clients[c].pads[i].id)
+                match what {
+                    .Swipe => scoot.zwp_pointer_gesture_swipe_v1.send_update(mut w.clients[c].out, to, time, fixed(dx), fixed(dy))
+                    .Pinch => scoot.zwp_pointer_gesture_pinch_v1.send_update(mut w.clients[c].out, to, time, fixed(dx), fixed(dy), fixed(scale), fixed(turn))
+                    .Hold => {}
+                }
+            }
+            .End { cancelled } => end_pad(mut w, c, i, serial, time, cancelled || w.clients[c].pads[i].on != at.surface)
+        }
+    }
+}
+
+priv fn end_pad(mut w: World, c: u32, i: u64, serial: u32, time: u32, cancelled: bool) {
+    if std.mem.replace(mut w.clients[c].pads[i].on, NONE) == NONE { return }
+    let (to, how) = (w.to(c, w.clients[c].pads[i].id), if cancelled { 1i32 } else { 0i32 })
+    match w.clients[c].pads[i].what {
+        .Swipe => scoot.zwp_pointer_gesture_swipe_v1.send_end(mut w.clients[c].out, to, serial, time, how)
+        .Pinch => scoot.zwp_pointer_gesture_pinch_v1.send_end(mut w.clients[c].out, to, serial, time, how)
+        .Hold => scoot.zwp_pointer_gesture_hold_v1.send_end(mut w.clients[c].out, to, serial, time, how)
+    }
+}
+
+/// The client loses the pointer: its gestures are over.
+fn World.break_gestures(mut w: World, c: u32, serial: u32) { for i in 0..w.clients[c].pads.len() { end_pad(mut w, c, i, serial, w.idle_ms(), true) } }
+
+namespace scoot.server
+
+/// Whose the swipe is that goes on.
+pub enum Swiped {
+    Nobodys
+    Theirs
+    Ours { swipe: scoot.gesture.Swipe, output: u64 }
+}
+
+pub fn Server.touchpad(mut s: Server, what: scoot.gesture.What, step: scoot.gesture.Step, time: u32) needs { Machine, std.Unsafe } {
+    if what != .Swipe {
+        if !s.world.gesturing || step is .Move { dx, dy, scale, turn } && !(dx.is_finite() && dy.is_finite() && scale.is_finite() && turn.is_finite()) { return }
+        s.world.stir()
+        s.world.gesture(time, what, step)
+        return
+    }
+    s.world.stir()
+    match step {
+        .Begin { fingers } => {
+            if s.swiped is .Theirs { s.world.gesture(time, .Swipe, .End { cancelled: true }) }
+            s.swiped = .Nobodys
+            s.world.settle()
+            let rules = s.options.gestures
+            if fingers == rules.fingers && rules.does_any() && !s.world.guard.is_shut() && s.world.strip() is .Some((output, strip)) {
+                // Columns on their way are caught where they are.
+                let by = s.world.motion.pulled(output)
+                if s.world.motion.held() is .Some(other) && other != output { s.world.release(.None) }
+                if by != 0 { s.world.pull(output, by) }
+                s.swiped = .Ours { swipe: scoot.gesture.Swipe.new(rules, strip, time, by.to_f64()), output }
+            } else {
+                s.world.release(.None)
+                s.swiped = .Theirs
+                s.world.gesture(time, .Swipe, step)
+            }
+        }
+        .Move { dx, dy, .. } => match s.swiped {
+            .Nobodys => {}
+            .Theirs => s.world.gesture(time, .Swipe, step)
+            .Ours { swipe: so_far, output } => {
+                if s.world.guard.is_shut() || s.world.output_at(output) is .None { s.stop_swipe(); return }
+                let swipe = so_far
+                let by = swipe.pull(dx, dy, time)
+                s.swiped = .Ours { swipe, output }
+                if by is .Some(far) { s.world.pull(output, scoot.world.round(far)) }
+            }
+        }
+        .End { cancelled } => match s.swiped {
+            .Nobodys => {}
+            .Theirs => { s.swiped = .Nobodys; s.world.gesture(time, .Swipe, step) }
+            .Ours { swipe, output } => {
+                s.swiped = .Nobodys
+                s.world.settle()
+                s.world.release(if cancelled { .None } else { s.asked(swipe, output, time) })
+            }
+        }
+    }
+}
+
+/// What the swipe on `output` that is over asks for.
+priv fn Server.asked(s: Server, swipe: scoot.gesture.Swipe, output: u64, time: u32) -> Option<scoot_core.Action> {
+    if s.world.guard.is_shut() { return .None }
+    let .Some((now, strip)) = s.world.strip() else { return .None }
+    if swipe.pulls() && now != output { return .None }
+    match swipe.end(strip, time) {
+        .Nothing => .None
+        .Column { index } => .Some(.ScrollViewToColumn { index })
+        .Up => .Some(if swipe.rows() is .Window { .FocusWindow { dir: .Up } } else { .FocusWorkspace { dir: .Up } })
+        .Down => .Some(if swipe.rows() is .Window { .FocusWindow { dir: .Down } } else { .FocusWorkspace { dir: .Down } })
+    }
+}
+
+/// Nobody swipes any more; the columns go back.
+pub fn Server.stop_swipe(mut s: Server) {
+    s.swiped = .Nobodys
+    s.world.release(.None)
+}
+
+namespace scoot.options
+
+/// A setting of [gestures] whose kind has been looked at.
+fn Options.gesture(mut o: Options, key: str, v: toml.Value, limits: Kind) {
+    match (key, v) {
+        ("gestures.swipe_fingers", .Int { v: n }) => { o.gestures.fingers = n.to_u32() }
+        ("gestures.horizontal", .Str { v: word }) => { o.gestures.columns = word != "none" }
+        ("gestures.vertical", .Str { v: word }) => { o.gestures.rows = if word == "none" { .Nothing } else if word == "focus-window" { .Window } else { .Workspace } }
+        ("gestures.natural", .Bool { v: yes }) => { o.gestures.natural = yes }
+        ("gestures.client_gestures", .Bool { v: yes }) => { o.client_gestures = yes }
+        ("gestures.sensitivity", .Float { v: x }) => { if limits is .Real { from, to } { o.gestures.speed = std.num.clamp(x, from, to) } }
+        ("gestures.sensitivity", .Int { v: x }) => { if limits is .Real { from, to } { o.gestures.speed = std.num.clamp(x.to_f64(), from, to) } }
+        _ => {}
+    }
+}

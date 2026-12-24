@@ -23,52 +23,57 @@ pub struct Gpu {
     priv skins: Vec<Skin> = []
     priv images: Vec<Shared> = []
     priv runs: Vec<scoot.corner.Run> = []
+    /// The canvas'.
+    priv size: (i64, i64)
     /// Pixels copied to the GPU so far.
     pub copied: u64 = 0
 }
 
-pub fn Gpu.open(width: i64, height: i64) -> Gpu needs { scoot_gl.Loader, scoot_gl.Driver } fails { scoot_gl.NoGpu } { Gpu { glass: scoot_gl.Glass.open(width, height)? } }
+pub fn Gpu.open(width: i64, height: i64) -> Gpu needs { scoot_gl.Loader, scoot_gl.Driver } fails { scoot_gl.NoGpu } { Gpu { glass: scoot_gl.Glass.open(width, height)?, size: (width, height) } }
 
 priv fn area(r: scoot.world.Rect) -> scoot_gl.Area { scoot_gl.Area { x: r.x0, y: r.y0, w: r.width(), h: r.height() } }
 
-/// As `Painter.draw`, while there is one output. What it returns is why the GPU is of no more use; the
-/// painter must then draw everything.
+/// As `Painter.draw`. What it returns is why the GPU is of no more use; the
+/// painter must then draw everything. One canvas serves all outputs: only what
+/// is drawn anew is ever read from it.
 pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World) -> str needs { scoot.sys.Sys, scoot_gl.Driver } {
     let from = std.perf.now_ns()
     w.changed = false
-    p.face(w, 0)
-    p.plan.next(mut w, 0)
-    p.deep = p.plan.deep()
-    let why = g.dress(p.plan)
-    if why.is_empty() {
+    for i in 0..g.skins.len() { g.skins[i].used = false }
+    let why = g.fit(w)
+    for o in 0..w.outputs.len() {
+        if !w.is_drawn(o) || !why.is_empty() { continue }
+        p.face(w, o)
+        p.plan.next(mut w, o)
+        p.deep = p.plan.deep()
+        why = g.dress(p.plan)
+        if !why.is_empty() { continue }
         for i in 0..p.plan.parts.len() { g.redraw(mut p, mut w, p.plan.parts[i]) }
-        for i in 0..p.plan.damage.n { g.glass.take(area(p.plan.damage.rects[i]), mut p.frame) }
+        for i in 0..p.plan.damage.n { g.glass.take(area(p.plan.damage.rects[i]), w.outputs[o].width, mut p.frame) }
         why = g.glass.fault()
+        p.plan.drawn()
     }
     if !why.is_empty() {
-        p.plan.forget()
+        p.start_over()
         w.changed = true
         return why
     }
-    p.plan.drawn()
+    g.undress()
     p.frames += 1
     p.spent_ns += std.perf.now_ns() - from
     ""
 }
 
-/// Takes the painter's place again: the target has none of what was drawn.
-pub fn Gpu.back(mut g: Gpu, mut p: scoot.paint.Painter, w: scoot.world.World) -> str needs { scoot_gl.Driver } {
-    p.face(w, 0)
-    p.plan.forget()
-    // Textures missed what clients drew meanwhile.
-    for s in g.skins { g.glass.drop(s.texture) }
-    g.skins.clear()
-    try { g.resize(p.width, p.height)?; "" } catch { scoot_gl.NoGpu { why } => why }
+/// Makes the canvas as large as the largest output.
+priv fn Gpu.fit(mut g: Gpu, w: scoot.world.World) -> str needs { scoot_gl.Driver } {
+    let (width, height): (i64, i64) = (0, 0)
+    for o in w.outputs { width = std.num.max(width, o.width); height = std.num.max(height, o.height) }
+    if g.size == (width, height) { return "" }
+    try { g.resize(width, height)?; "" } catch { scoot_gl.NoGpu { why } => why }
 }
 
-/// Finds each surface its texture and drops those of surfaces that are gone.
+/// Finds each surface its texture.
 priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Driver } {
-    for i in 0..g.skins.len() { g.skins[i].used = false }
     for piece in plan.pieces {
         if !piece.spot.is_some() && piece.art == 0 || piece.flat is .Some(_) { continue }
         if piece.image != 0 { g.look_again(piece); continue }
@@ -82,6 +87,11 @@ priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Dri
         // What changed out of sight nobody will tell.
         g.skins[k].have = g.skins[k].have.both(source(piece, piece.seen))
     }
+    ""
+}
+
+/// Drops the textures of surfaces that are gone.
+priv fn Gpu.undress(mut g: Gpu) needs { scoot_gl.Driver } {
     let i = g.skins.len()
     while i > 0 {
         i -= 1
@@ -89,7 +99,6 @@ priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Dri
         g.glass.drop(g.skins[i].texture)
         let _ = g.skins.try_remove(i)
     }
-    ""
 }
 
 /// Whose texture shows it: the surface's, or that of one of our pictures.
@@ -270,7 +279,10 @@ priv fn Gpu.look_again(mut g: Gpu, piece: scoot.world.Piece) needs { scoot_gl.Dr
     g.glass.renew(g.images[i].texture)
 }
 
-pub fn Gpu.resize(mut g: Gpu, width: i64, height: i64) needs { scoot_gl.Driver } fails { scoot_gl.NoGpu } { g.glass.resize(width, height)? }
+pub fn Gpu.resize(mut g: Gpu, width: i64, height: i64) needs { scoot_gl.Driver } fails { scoot_gl.NoGpu } {
+    g.glass.resize(width, height)?
+    g.size = (width, height)
+}
 
 pub fn Gpu.close(mut g: Gpu) needs { scoot_gl.Driver } {
     for s in g.skins { g.glass.drop(s.texture) }
