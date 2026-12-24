@@ -355,11 +355,15 @@ let
     };
   # What is compiled into every program beside our own code: Blood's runtime,
   # its standard library and packages, and what those took from others.
-  licenses = [
-    (blood "0.0.22" "LICENSE" "sha256-sf5pr+L2/giE78iTbatpu986MZs4KKll7hME+9amACE=")
-    (blood "0.0.22" "THIRD-PARTY-NOTICES.md" "sha256-wQNP+sTGwam8EfL6Px3eicxqt/+1FgFOEleRnkyRYmY=")
-    (blood "0.0.22" "UNICODE-LICENSE.txt" "sha256-56k7AJVlz85VkZo4FDesTbiD6dohJvoouR0ScyvFPZY=")
-  ];
+  licenses =
+    assert lib.assertMsg (
+      apps.all.blood.version == "0.0.22"
+    ) "nix/blood-distro.nix has the licenses of Blood 0.0.22: take those of ${apps.all.blood.version}";
+    [
+      (blood "0.0.22" "LICENSE" "sha256-sf5pr+L2/giE78iTbatpu986MZs4KKll7hME+9amACE=")
+      (blood "0.0.22" "THIRD-PARTY-NOTICES.md" "sha256-wQNP+sTGwam8EfL6Px3eicxqt/+1FgFOEleRnkyRYmY=")
+      (blood "0.0.22" "UNICODE-LICENSE.txt" "sha256-56k7AJVlz85VkZo4FDesTbiD6dohJvoouR0ScyvFPZY=")
+    ];
 
   packagesFor =
     arch:

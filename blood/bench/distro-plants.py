@@ -28,7 +28,7 @@ PLANTS = [
     ("a library's number is old", NIX, '"libinput.so.10"', '"libinput.so.9"', "build"),
     ("a program nobody starts is named", NIX, 'run = "curl";', 'run = "wget";', "build"),
     ("the programs ask for a newer glibc than is said", CC, 'glibc = "2.36";', 'glibc = "2.35";', "build"),
-    ("the loader is another system's", CC, 'loader = "/lib/ld-linux-aarch64.so.1";', 'loader = "/lib64/ld-linux-aarch64.so.1";', "tamper"),
+    ("the loader is another system's", CC, 'loader = "/lib/ld-linux-aarch64.so.1";', 'loader = "/lib64/ld-linux-aarch64.so.1";', "debian12"),
     ("a version suffix no package manager orders", NIX, 'suffix ? "",', 'suffix ? "-git",', "build"),
     # What only a system shows.
     ("a dependency Debian does not have", NIX, 'deb = "libxkbcommon0";', 'deb = "libxkbcommon1";', "debian12"),
@@ -43,7 +43,8 @@ PLANTS = [
     ("scoot.service starts a placeholder", NIX, "sed 's|@SCOOT_BIN@|/usr/bin/scoot|g'", "cat", "debian12"),
     ("the licenses of what is compiled in are gone", NIX, "for text in ${toString licenses};", "for text in;", "debian12"),
     ("scootbg may be of another version", NIX, 'together = [ "scootbg" ];', "together = [ ];", "debian12"),
-    ("the greeter's script cannot be started", NIX, '(program "/usr/bin/scootgreet-greeter"', '(text "/usr/bin/scootgreet-greeter"', "debian12"),
+    ("the greeter's script cannot be started", NIX, '(program "/usr/bin/scootgreet-greeter" "made/greet-${format}/scootgreet-greeter")',
+     '{ dst = "/usr/bin/scootgreet-greeter"; src = "made/greet-${format}/scootgreet-greeter"; file_info.mode = 420; }', "debian12"),
     ("the greeter's user is another system's", NIX, "--greeter-user _greetd", "--greeter-user greeter", "debian12"),
     ("purging leaves the greeter's folder", NIX, 'if [ "$1" = purge ]', 'if [ "$1" = purged ]', "debian12"),
     ("rpm keeps an empty folder", NIX, '([ (f.licenses package) ] ++', "([ ] ++", "fedora43"),
@@ -73,7 +74,7 @@ def main():
             shutil.copytree(ROOT / name, copy / name, symlinks=True, ignore=shutil.ignore_patterns(".blood"))
         for name in ("LICENSE", "NOTICE", "Cargo.toml", "flake.nix", "flake.lock"):
             shutil.copy2(ROOT / name, copy / name)
-        env = dict(os.environ, **({"STORE": store} if store else {}))
+        env = dict(os.environ, BLOOD_DB=f"{tmp}/db", **({"STORE": store} if store else {}))
         machine = {"aarch64": "arm64", "x86_64": "amd64"}[os.uname().machine]
 
         def run(command, limit, cwd=copy):
@@ -101,7 +102,7 @@ def main():
                 if not why:
                     raise SystemExit("the build failed on its own:\n" + said[-3000:])
                 return False, why[0]
-            if kind in ("build", "tamper"):
+            if kind == "build":
                 return True, ""
             good, said = run(["blood/bench/distro.sh", f"{tmp}/packages", f"{tmp}/out", kind], 1200)
             return good, next((l for l in said.splitlines() if l.startswith(("FAILED ", "DESKTOP"))), said[-300:])
@@ -111,6 +112,8 @@ def main():
             left = [p[0] for p in plants if p[4] == "tests"]
             plants = [p for p in plants if p[4] != "tests"]
             kinds.discard("tests")
+        if "tests" in kinds:
+            run(["blood", "pkg", "fetch"], 300, copy / "blood")
         for kind in sorted(kinds):
             good, why = passes(kind)
             if not good:

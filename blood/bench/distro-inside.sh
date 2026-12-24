@@ -89,6 +89,9 @@ for name in "${names[@]}"; do f=$(files "$name" | grep THIRD-PARTY); want "$name
 for f in /packaging/deb/*.{service,desktop} /resources/scoot-portals.conf /resources/systemd/user/*; do grep -q "/${f##*/}$" /tmp/files && ok || wrong "nobody brings ${f##*/}"; done
 want "scoot's package lets scootbg's have another version" sh -c "case \"$(needs scoot-blood)\" in *'scootbg-blood'*'='*) ;; *) exit 1 ;; esac"
 
+grep '^/usr/bin/.' /tmp/files | while read -r f; do [ -x "$f" ] || echo "$f"; done >/tmp/dull
+[ -s /tmp/dull ] && wrong "cannot be started: $(cat /tmp/dull)" || ok
+
 # Programs, and what units and D-Bus files start.
 version=$(scoot --version)
 for program in scoot scootbar scootbg scootlaunch scootlock scootnotify scootgreet scoot-globalshortcuts-portal; do
@@ -147,7 +150,7 @@ scoot msg type wrong-one >/dev/null; scoot msg key Return >/dev/null; sleep 6
 says true scoot msg locked || fail "a wrong password opened the lock"
 scoot msg screenshot --out /tmp/lock.png >/dev/null
 scoot msg type right-one >/dev/null; scoot msg key Return >/dev/null
-soon 60 says false scoot msg locked || fail "the right password did not open the lock: $(cat /tmp/lock.log)"
+soon 60 says false scoot msg locked || { fail "the right password did not open the lock: $(cat /tmp/lock.log)"; kill $lock; }
 wait $lock; [ $? = 0 ] || fail "the lock ended with $?"
 # Both answer on the bus when they are first asked, by their D-Bus files.
 dbus-run-session -- bash -c '
