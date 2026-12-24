@@ -24,14 +24,22 @@ fn Server.lose(mut s: Server, why: str) {
     s.quit = true
 }
 
-/// Takes the size the host wants by now.
+/// Takes the size the host wants by now, or other buffers when it refused one.
 fn Server.fit(mut s: Server) needs { Machine, std.Unsafe } {
     let .Some(n) = s.nested.take() else { return }
-    if n.window.turn() is .Some((width, height)) {
+    let size = n.window.turn()
+    if n.is_refused() {
+        std.sys.Stdio.eprintln("scoot: the host refused a buffer; frames go through memory from now on")
+        if s.gpu.take() is .Some(g) { n.leave_gpu(mut g); g.screens.clear(); s.gpu = .Some(g) }
+        if size is .None { size = .Some((n.window.width, n.window.height)) }
+    }
+    if size is .Some((width, height)) {
         let first = !n.window.up
         try {
-            n.build(width, height)?
+            let straight = s.build_straight(mut n, width, height)?
+            if !straight { n.build(width, height)? }
             s.resize(width, height)
+            if straight { s.swap.hold() }
         } catch {
             scootkit.wire.Lost { why } => s.lose(why)
             std.os.Errno { code } => {
@@ -41,6 +49,21 @@ fn Server.fit(mut s: Server) needs { Machine, std.Unsafe } {
         }
     }
     s.nested = .Some(n)
+}
+
+/// Buffers of the GPU's, if there is one and the host takes them.
+priv fn Server.build_straight(mut s: Server, mut n: scoot.nested.Nested, width: i64, height: i64) -> bool needs { Machine, std.Unsafe } fails { scootkit.wire.Lost } {
+    let .Some(g) = s.gpu.take() else { return false }
+    let had = n.is_straight()
+    let lost = ""
+    let whole = try { n.build_straight(width, height, mut g)? } catch { scootkit.wire.Lost { why } => { lost = why; false } }
+    if had && !whole { n.leave_gpu(mut g); std.sys.Stdio.eprintln("scoot: the GPU makes no buffers of ${width} by ${height}; frames go through memory from now on") }
+    if whole && !had { std.sys.Stdio.eprintln("scoot: the host is handed buffers that the GPU draws") }
+    g.screens.clear()
+    if whole { g.screens.push(s.world.outputs[0].id) }
+    s.gpu = .Some(g)
+    if !lost.is_empty() { fail scootkit.wire.Lost { why: lost } }
+    whole
 }
 
 fn Server.resize(mut s: Server, width: i64, height: i64) needs { Machine, std.Unsafe } {
@@ -57,12 +80,30 @@ fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
     if !s.swap.owed { return false }
     let .Some(n) = s.nested.take() else { return false }
     if s.swap.take() is .Some((i, stale)) {
-        n.show(s.painter.frame, i, stale)
+        let why = if n.target(i) is .Some(to) { s.draw_for_host(to, stale) } else { n.put(s.painter.frame, i, stale); "" }
+        if !why.is_empty() {
+            s.nested = .Some(n)
+            if s.gpu.take() is .Some(g) { s.lose_gpu(move g, why) }
+            return false
+        }
+        n.show(i, stale)
         // The host has it, and shows nothing older after this.
         s.world.guard.shown()
     }
+    let waits = n.is_awaited()
     s.nested = .Some(n)
-    true
+    waits
+}
+
+/// Draws in one of the host's buffers what it lacks.
+priv fn Server.draw_for_host(mut s: Server, to: scoot_gl.Target, stale: scoot.world.Damage) -> str needs { Machine } {
+    let .Some(g) = s.gpu.take() else { return "no GPU" }
+    s.painter.face(s.world, 0)
+    let why = g.draw_on(mut s.painter, mut s.world, to, stale, .None)
+    // The host has nowhere to take a fence.
+    if why.is_empty() { let _ = g.glass.send(true) }
+    s.gpu = .Some(g)
+    why
 }
 
 /// Brings the frame up to date.
@@ -87,6 +128,19 @@ fn Server.lose_gpu(mut s: Server, move g: scoot.glass.Gpu, why: str) needs { Mac
 /// The GPU draws no more; the screens go on from memory.
 fn Server.let_gpu_go(mut s: Server, move g: scoot.glass.Gpu) needs { Machine } {
     if s.tty.take() is .Some(t) { t.unpave(); t.tidy(mut g, mut s.world); s.tty = .Some(t) }
+    if s.nested.take() is .Some(n) {
+        if n.is_straight() {
+            n.leave_gpu(mut g)
+            let (width, height) = (n.window.width, n.window.height)
+            let why = try { n.build(width, height)?; "" } catch {
+                std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code })
+                scootkit.wire.Lost { why: said } => said
+            }
+            if !why.is_empty() { s.lose(why) }
+            s.swap = scoot.swap.Swap.new(scoot.nested.BUFFERS, scoot.world.Rect.sized(0, 0, width, height))
+        }
+        s.nested = .Some(n)
+    }
     g.keep_fence(-1)
     g.close()
     if g.card >= 0 { scoot.sys.close(g.card) }

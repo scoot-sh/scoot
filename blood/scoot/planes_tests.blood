@@ -47,6 +47,10 @@ test "a change names every property of its planes once" {
     assert c.keys.len() == 21 * 4 && c.values.len() == 21 * 8
     assert value(c, 0) == 90 && value(c, 1) == 83 && value(c, 2) == 65536 && value(c, 4) == 1024 << 16 && value(c, 10) == 5 && value(c, 11) == 91
     assert value(c, 17) == 0xffff_ffff_ffff_fffd && value(c, 18) == 2
+    // As many as somebody may have left on.
+    for i in 0u32..40 { c.put(i, [(1u32, 0u64), (2u32, 0u64)]) }
+    c.set(big, 83, .None, -1)
+    assert c.n == 43 && c.counts.len() == 43 * 4 && c.values.len() == (21 + 82) * 8
     c.clear()
     c.set(small, 83, .None, -1)
     assert c.n == 1 && word(c.counts, 0) == 2 && c.values == Vec.zeroed_u8(16)
@@ -55,13 +59,36 @@ test "a change names every property of its planes once" {
 @budget(max_heap_allocs: 0)
 priv fn again(mut c: Change) {
     c.clear()
-    for _ in 0..2 { c.set(Keys { plane: 3 }, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1) }
+    for _ in 0..3 { c.set(Keys { plane: 3 }, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1) }
 }
 
 test "a change costs no memory" {
     let c = Change {}
-    c.set(Keys {}, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1)
+    for _ in 0..2 { c.set(Keys {}, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1) }
     c.set(Keys {}, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1)
     for _ in 0..3 { again(mut c) }
-    assert c.n == 2
+    assert c.n == 3
+}
+
+priv fn plane(id: u32, kind: Kind, height: Option<u64>) -> Plane { Plane { keys: Keys { plane: id, of: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }, kind, height } }
+
+test "a window's plane is between the screen's and the pointer's, and nobody else's" {
+    let silent: Vec<Plane> = [plane(33, .Primary, .None), plane(38, .Overlay, .None), plane(43, .Overlay, .None), plane(78, .Cursor, .None)]
+    assert above(silent, 33, 78, []) == .Some(1) && above(silent, 33, 78, [38]) == .Some(2) && above(silent, 33, 78, [38, 43]) == .None
+    let told: Vec<Plane> = [plane(33, .Primary, .Some(2)), plane(38, .Overlay, .Some(1)), plane(43, .Overlay, .Some(9)), plane(48, .Overlay, .Some(3)), plane(78, .Cursor, .Some(7))]
+    assert above(told, 33, 78, []) == .Some(3) && above(told, 33, 0, []) == .Some(2) && above(told, 33, 78, [48]) == .None
+    // One that is silent among others that are not is in doubt.
+    assert above([plane(33, .Primary, .Some(0)), plane(38, .Overlay, .None)], 33, 0, []) == .None
+}
+
+/// Entry `i` of the matrix, as thousandths.
+priv fn part(m: Vec<u8>, i: u64) -> u64 { (std.bytes.load_u64_le(m, i * 8) * 1000 + (1u64 << 31)) >> 32 }
+
+test "a matrix is the straight line through a gamma table" {
+    let ramp: Vec<u8> = []
+    for top in [65_535u32, 39_321, 0] { for i in 0u32..256 { let v = top * i / 255; ramp.push((v & 255).to_u8()); ramp.push((v >> 8).to_u8()) } }
+    let m = matrix(ramp)
+    assert m.len() == 72 && part(m, 0) == 1000 && part(m, 4) == 600 && part(m, 8) == 0 && std.bytes.load_u64_le(m, 0) == 1 << 32
+    for i in [1u64, 2, 3, 5, 6, 7] { assert std.bytes.load_u64_le(m, i * 8) == 0 }
+    assert std.bytes.load_u64_le(matrix([]), 0) == 1 << 32
 }

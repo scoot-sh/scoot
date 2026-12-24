@@ -73,7 +73,11 @@ class Seat:
                 self.last += 1; self.devices[self.last] = (path, fd); path == CARD and self.master(True); self.say(3, struct.pack('=i', self.last), fd)
             elif op == 4:
                 x = self.devices.pop(struct.unpack('=i', body)[0], None)
-                if x: os.close(x[1])
+                if x:
+                    # As seatd does: the program may have a copy that lives on.
+                    try: x[0] == CARD and fcntl.ioctl(x[1], DROP_MASTER)
+                    except OSError: pass
+                    os.close(x[1])
                 self.say(4)
             elif op == 5: self.acked = True; self.say(9)
             elif op == 6: self.say(8)

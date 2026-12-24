@@ -44,7 +44,42 @@ pub const NAMES: [str; 11] = ["FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SR
 
 /// The numbers they have on this card; 0 for one that the plane lacks.
 @derive(Copy, Eq, Show)
-pub struct Keys { pub plane: u32 = 0, pub of: [u32; 11] = [0; 11] }
+pub struct Keys { pub plane: u32 = 0, pub of: [u32; 11] = [0; 11], pub rotation: u32 = 0, pub alpha: u32 = 0 }
+
+/// One plane as the kernel tells of it. `height`: above which others it lies,
+/// where the kernel says so.
+pub struct Plane { pub keys: Keys, pub kind: Kind, pub height: Option<u64> = .None, pub reads: Vec<u8> = [] }
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Overlay, Primary, Cursor }
+
+/// Which of `all` a window can lie on above `big` and below `small`. Where the
+/// kernel is silent about the order, it is that of their kinds.
+pub fn above(all: Vec<Plane>, big: u32, small: u32, taken: [u32]) -> Option<u64> {
+    let (low, high): (Option<u64>, Option<u64>) = (.None, .None)
+    for p in all { if p.keys.plane == big { low = p.height }; if p.keys.plane == small { high = p.height } }
+    for i in 0..all.len() {
+        if all[i].kind != .Overlay || !all[i].keys.is_whole() || taken.any({ t => t == all[i].keys.plane }) { continue }
+        if all[i].height is .Some(z) {
+            if !(low is .Some(l) && l < z) { continue }
+            if small != 0 && !(high is .Some(h) && z < h) { continue }
+        } else if low is .Some(_) { continue }
+        return .Some(i)
+    }
+    .None
+}
+
+/// The color matrix that does what a gamma table does: nine numbers with 32 bits
+/// after the point. A straight table is met exactly, a bent one at both ends.
+pub fn matrix(table: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.zeroed_u8(72)
+    let size = table.len() / 3
+    for k in 0u64..3 {
+        let last = if size < 2 { 65_535 } else { (table[(k + 1) * size - 2]).to_u64() | (table[(k + 1) * size - 1]).to_u64() << 8 }
+        out.put_u64_le(k * 32, ((last << 32) + 32_767) / 65_535)
+    }
+    out
+}
 
 /// Whether all are there without which a plane cannot be set.
 pub fn Keys.is_whole(k: Keys) -> bool {
@@ -56,9 +91,6 @@ pub fn Keys.is_whole(k: Keys) -> bool {
 /// What a plane shows: a part of a framebuffer, at a place of the screen.
 @derive(Copy, Eq, Show)
 pub struct Shown { pub frame: u32, pub x: i64 = 0, pub y: i64 = 0, pub w: i64, pub h: i64, pub to_x: i64 = 0, pub to_y: i64 = 0, pub to_w: i64, pub to_h: i64 }
-
-/// Most planes in one change.
-pub const MOST: u64 = 2
 
 /// One change, in the four lists that the kernel reads.
 pub struct Change {
@@ -80,7 +112,6 @@ pub fn Change.clear(mut c: Change) {
 /// Plane `k` of `controller` shows this, once `fence` is through unless that is
 /// negative; or nothing.
 pub fn Change.set(mut c: Change, k: Keys, controller: u32, what: Option<Shown>, fence: i32) {
-    assert c.n.to_u64() < MOST
     c.planes.push_u32_le(k.plane)
     c.n += 1
     let n: u32 = 0
@@ -95,6 +126,15 @@ pub fn Change.set(mut c: Change, k: Keys, controller: u32, what: Option<Shown>, 
         n = 2
     }
     c.counts.push_u32_le(n)
+}
+
+/// Object `id`, which is no plane, or one of which only this is to change, gets
+/// these values.
+pub fn Change.put(mut c: Change, id: u32, values: [(u32, u64)]) {
+    c.planes.push_u32_le(id)
+    c.counts.push_u32_le(values.len().to_u32())
+    for (key, value) in values { c.keys.push_u32_le(key); c.values.push_u64_le(value) }
+    c.n += 1
 }
 
 /// One value, below 0 as the kernel has it too.

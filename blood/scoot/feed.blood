@@ -1,0 +1,93 @@
+/// How one screen is fed: what the next frame is made of, which parts of our own
+/// buffer must be drawn for it, and whose buffers the screen reads. Without I/O;
+/// `lane` does as it says.
+namespace scoot.feed
+
+@derive(Eq, Hash)
+pub struct Feed {
+    pub route: scoot.route.Route
+    /// Clients' images that the screen reads or is about to, oldest first.
+    priv loans: Vec<u64> = []
+    /// Where our own buffers have a pointer drawn in.
+    priv within: scoot.world.Rect = scoot.world.Rect {}
+    /// Where they may be behind: a client's buffer lies over it.
+    priv under: scoot.world.Rect = scoot.world.Rect {}
+    /// Frames since what lies there last changed.
+    priv calm: u8 = 0
+}
+
+/// A window has its plane to itself for so many frames in which only others
+/// change: moving off it costs one drawing.
+const CALM: u8 = 10
+
+pub fn Feed.new(route: scoot.route.Route) -> Feed { Feed { route } }
+
+/// New buffers of our own, with nothing in them.
+pub fn Feed.anew(mut f: Feed) {
+    f.within = scoot.world.Rect {}
+    f.under = scoot.world.Rect {}
+}
+
+/// Which of `pieces` goes on the plane above ours: one that changes, as only
+/// that saves work. `news`: where the frame differs from the last.
+pub fn Feed.pick(mut f: Feed, pieces: [scoot.world.Piece], locked: bool, news: scoot.world.Damage) -> Option<u64> {
+    if locked { return .None }
+    let (there, fresh): (Option<u64>, Option<u64>) = (.None, .None)
+    let i = pieces.len()
+    while i > 0 {
+        i -= 1
+        if pieces[i].image == 0 || !scoot.route.floats(pieces, i) { continue }
+        let changes = touches(news, pieces[i].seen)
+        if there is .None && pieces[i].seen == f.under { there = .Some(i); f.calm = if changes { 0 } else { f.calm.saturating_add(1) } }
+        if fresh is .None && changes { fresh = .Some(i) }
+    }
+    if there is .Some(_) && (f.calm < CALM || fresh is .None) { return there }
+    f.calm = 0
+    fresh
+}
+
+priv fn touches(d: scoot.world.Damage, r: scoot.world.Rect) -> bool {
+    for i in 0..d.n { if !d.rects[i].both(r).is_empty() { return true } }
+    false
+}
+
+/// Whether a client's window is on that plane, as far as was asked.
+pub fn Feed.is_above(f: Feed) -> bool { !f.under.is_empty() }
+
+/// What to ask of the screen for `give`, with what has to be drawn before. Say
+/// with `took` or `refused` how it went.
+pub fn Feed.next(mut f: Feed, mut m: scoot.monitor.Monitor, give: scoot.route.Give, tip: scoot.world.Rect) -> Option<scoot.monitor.Commit> {
+    let .Drawn { hand, above, .. } = give else { return m.host() }
+    let news = scoot.world.Damage {}
+    // Our buffers have a pointer where it was, or shall have one.
+    let area = if hand is .Within { tip } else { scoot.world.Rect {} }
+    if area != f.within || hand is .Within { news.add(f.within); news.add(area) }
+    f.within = area
+    // Nobody wrote down what went by under the last one.
+    let cover = if above is .Some(a) { a.area() } else { scoot.world.Rect {} }
+    if cover != f.under { news.add(f.under) }
+    f.under = cover
+    m.drew(news)
+    let .Some(c) = m.next() else { return .None }
+    c.lends = above is .Some(_)
+    if c.lends { c.stale = beside(c.stale, cover) }
+    .Some(c)
+}
+
+/// What of `d` is not hidden altogether.
+priv fn beside(d: scoot.world.Damage, cover: scoot.world.Rect) -> scoot.world.Damage {
+    let out = scoot.world.Damage {}
+    for i in 0..d.n { if !cover.covers(d.rects[i]) { out.add(d.rects[i]) } }
+    out
+}
+
+/// The screen took it; `key` is the client's image in it, if there is one.
+pub fn Feed.took(mut f: Feed, c: scoot.monitor.Commit, key: u64) { if c.lends { f.loans.push(key) } }
+
+/// The next image that the screen is done with.
+pub fn Feed.returned(mut f: Feed, m: scoot.monitor.Monitor) -> Option<u64> { if f.loans.len() > m.guests() { f.loans.try_remove(0) } else { .None } }
+
+pub fn Feed.lends(f: Feed, key: u64) -> bool { f.loans.contains(key) }
+
+/// All that is lent, for whoever gives it back later.
+pub fn Feed.end(mut f: Feed) -> Vec<u64> { std.mem.replace(mut f.loans, []) }

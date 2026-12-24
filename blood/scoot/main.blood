@@ -56,18 +56,23 @@ fn display(dir: str) -> Display needs { std.os.Libc, std.sys.Env } fails { serve
     fail server.Refused { why: "wayland-1 to wayland-32 are all taken" }
 }
 
+/// Who was asked to draw.
+fn asked(o: args.Args, settings: options.Options) -> renderer.Request needs { std.sys.Env, std.sys.Stdio } {
+    let (request, warning) = renderer.resolve(o.renderer, std.sys.Env.var("SCOOT_RENDERER"))
+    if !warning.is_empty() { log.warn(warning) }
+    if o.renderer is .None && request is .Auto && settings.at_start(.Backend) is .Some(word) { renderer.Request.of(word) ?? .Auto } else { request }
+}
+
 /// The GPU, if it is to draw. One that was asked for by name and is not there
 /// is a mistake to hear of.
-fn gpu(o: args.Args, settings: options.Options, width: i64, height: i64, mut screen: Option<tty.Tty>) -> Option<glass.Gpu> needs { server.Machine, std.Unsafe, scoot_gl.Loader } fails { server.Refused } {
-    let (request, warning) = renderer.resolve(o.renderer, std.sys.Env.var("SCOOT_RENDERER"))
-    if o.renderer is .None && request is .Auto && settings.at_start(.Backend) is .Some(word) { request = renderer.Request.of(word) ?? .Auto }
-    if !warning.is_empty() { log.warn(warning) }
+fn gpu(o: args.Args, request: renderer.Request, width: i64, height: i64, mut screen: Option<tty.Tty>, host: Option<nested.Nested>) -> Option<glass.Gpu> needs { server.Machine, std.Unsafe, scoot_gl.Loader } fails { server.Refused } {
     let (driver, card): (str, i32) = ("", -1)
     if screen.take() is .Some(t) { driver = t.driver(); card = t.card_file(); screen = .Some(t) }
     let choice = renderer.choose(request, o.what, driver)
     if choice is .Cpu { reason } { chosen(request, reason, false, driver, ""); if card >= 0 { sys.close(card) }; return .None }
     // On the card itself frames need not come back to be shown.
     let (why, found): (str, Option<glass.Gpu>) = ("", .None)
+    if host is .Some(n) { found = on_hosts_card(n) }
     if card >= 0 {
         found = try { .Some(glass.Gpu.open_on(card)?) } catch { scoot_gl.NoGpu { why: said } => { why = said; .None } }
         if found is .None { sys.close(card) }
@@ -83,6 +88,20 @@ fn gpu(o: args.Args, settings: options.Options, width: i64, height: i64, mut scr
     .Some(g)
 }
 
+/// The host's own GPU, if it is to be had and makes what the host takes.
+fn on_hosts_card(n: nested.Nested) -> Option<glass.Gpu> needs { server.Machine, std.Unsafe, scoot_gl.Loader } {
+    for path in n.cards() {
+        // To read and write, and not for who is started from here.
+        let card = std.os.into_raw(std.os.open(path, 0x80002, 0) ?? { continue })
+        let g = try { glass.Gpu.open_on(card)? } catch { scoot_gl.NoGpu { .. } => { sys.close(card); continue } }
+        if n.suits(mut g) { return .Some(g) }
+        g.close()
+        sys.close(card)
+    }
+    log.info("frames go to the host through memory: it names no GPU, or none that is to be had here")
+    .None
+}
+
 /// Says who draws and why, as the Rust compositor does.
 fn chosen(request: renderer.Request, reason: renderer.Reason, gpu: bool, driver: str, name: str) needs { std.sys.Env, std.sys.Stdio } {
     let word = match request {
@@ -94,13 +113,13 @@ fn chosen(request: renderer.Request, reason: renderer.Reason, gpu: bool, driver:
 }
 
 /// A window in the compositor this was started in.
-fn window(o: args.Args, dir: str) -> nested.Nested needs { scootkit.sys.Sys, std.os.Libc, std.sys.Env } fails { server.Refused } {
+fn window(o: args.Args, dir: str, gpu: bool) -> nested.Nested needs { scootkit.sys.Sys, sys.Sys, std.os.Libc, std.sys.Env } fails { server.Refused } {
     let name = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
     let path = if name.starts_with("/") { name.clone() } else { "${dir}/${name}" }
     let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => fail server.Refused { why: "no Wayland compositor at ${path} for --nested" } }
     try {
         let n = nested.start(fd, o.width.to_i64(), o.height.to_i64())?
-        n.meet()?
+        n.meet(gpu)?
         n
     } catch {
         scootkit.wire.Lost { why } => fail server.Refused { why }
@@ -134,8 +153,10 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     }
     if o.what != .Headless && o.outputs != 1 { log.warn("--outputs is only for --headless; ignored") }
     let tap = if o.what == .Headless { server.open_plug()? } else { -1 }
-    let gpu = gpu(o, settings, width, height, mut screen)?
-    let host: Option<nested.Nested> = if o.what == .Nested { .Some(window(o, dir)?) } else { .None }
+    let request = asked(o, settings)
+    // Before the GPU is chosen: the host says which.
+    let host: Option<nested.Nested> = if o.what == .Nested { .Some(window(o, dir, renderer.choose(request, o.what, "") is .Gpu)?) } else { .None }
+    let gpu = gpu(o, request, width, height, mut screen, host)?
     let stop = signal.catch_all()?
     let front = display(dir)?
     let desk = try { desk.Desk.open(socket)? } catch {

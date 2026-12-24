@@ -3,6 +3,9 @@
 // $REFUSE names. vkms-screens.py writes the table while the compositor runs.
 // It also stops the program at a call, before or after it, so that something can
 // happen just there (vkms-storm.py), and hands the card a fence that stays open.
+// TRACE=1 writes every call to stderr. CTM=1 gives every controller a color
+// matrix, and CTM=only takes its gamma table away as well, as on Apple's; what
+// the matrix is set to goes to stderr.
 //   cc -shared -fPIC -O1 -o refuse.so vkms-refuse.c -ldl -lpthread
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -12,6 +15,7 @@
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -62,7 +66,7 @@ static uint32_t no(uint32_t what, const void *arg, uint32_t *also) {
         uint32_t nth = r->seen++;
         if (nth < r->skip || nth - r->skip >= r->times) continue;
         r->hit++;
-        if (r->code < BEFORE) return r->code;
+        if (r->code < BEFORE || r->code > OPEN) return r->code; // GL has its own numbers.
         *also |= 1u << (r->code - BEFORE);
     }
     return 0;
@@ -106,6 +110,61 @@ static void hold(struct atomic *a, int fence) {
     for (uint32_t i = 0, k = 0; i < a->objects; k += counts[i++]) if (counts[i] == 11) { values[k + 10] = fence; return; }
 }
 
+enum { MATRIX = 0x7c7c7c, GET_CONTROLLER = 0xa1, SET_GAMMA = 0xa5, GET_PROPERTY = 0xaa, GET_PROPERTIES = 0xb9, NEW_BLOB = 0xbd };
+struct properties { uint64_t ids, values; uint32_t n, object, type; };
+struct property { uint64_t values, more; uint32_t id, flags; char name[32]; uint32_t n_values, n_more; };
+struct blob { uint64_t data; uint32_t length, id; };
+static struct { uint32_t id; uint64_t m[9]; } blobs[64];
+
+// Takes the matrix out of a change, which the card would not know, and tells it.
+static void unmix(struct atomic *a) {
+    uint32_t *counts = (void *)a->counts, *props = (void *)a->props, n = 0;
+    uint64_t *values = (void *)a->values;
+    for (uint32_t i = 0; i < a->objects; i++) n += counts[i];
+    for (uint32_t i = 0, k = 0; i < a->objects; k += counts[i++]) for (uint32_t j = k; j < k + counts[i]; j++) {
+        if (props[j] != MATRIX) continue;
+        const uint64_t *m = 0;
+        for (int b = 0; b < 64; b++) if (values[j] && blobs[b].id == values[j]) m = blobs[b].m;
+        if (m) dprintf(2, "  matrix %llx %llx %llx, beside it %d\n", (long long)m[0], (long long)m[4], (long long)m[8], !!(m[1] | m[2] | m[3] | m[5] | m[6] | m[7]));
+        else dprintf(2, "  matrix %s\n", values[j] ? "of nobody" : "none");
+        memmove(props + j, props + j + 1, (n - j - 1) * 4); memmove(values + j, values + j + 1, (n - j - 1) * 8);
+        counts[i]--; n--; j--;
+    }
+}
+
+static uint32_t controllers[32];
+static int is_controller(uint32_t id) { for (int i = 0; i < 32; i++) if (id && controllers[i] == id) return 1; return 0; }
+
+static int mixed(int fd, unsigned long request, uint32_t what, void *arg) {
+    const char *how = getenv("CTM");
+    int only = !strcmp(how, "only");
+    if (what == GET_PROPERTY && ((struct property *)arg)->id == MATRIX) {
+        struct property *p = arg;
+        p->flags = 16; p->n_values = p->n_more = 0; memset(p->name, 0, 32); strcpy(p->name, "CTM");
+        return 0;
+    }
+    if (what == SET_GAMMA && only) { errno = EINVAL; return -1; }
+    uint32_t room = what == GET_PROPERTIES ? ((struct properties *)arg)->n : 0;
+    if (what == ATOMIC) unmix(arg);
+    int r = real(fd, request, arg);
+    if (r) return r;
+    struct properties *p = arg;
+    if (what == GET_CONTROLLER) {
+        uint32_t *c = arg;
+        for (int i = 0; i < 32 && !is_controller(c[3]); i++) if (!controllers[i]) controllers[i] = c[3];
+        if (only) c[7] = 0;
+    }
+    if (what == SET_GAMMA) dprintf(2, "  table\n");
+    if (what == GET_PROPERTIES && is_controller(p->object)) {
+        if (room > p->n) { ((uint32_t *)p->ids)[p->n] = MATRIX; ((uint64_t *)p->values)[p->n] = 0; }
+        p->n++;
+    }
+    struct blob *b = arg;
+    static int next;
+    if (what == NEW_BLOB && b->length == 72) { blobs[next % 64].id = b->id; memcpy(blobs[next++ % 64].m, (void *)b->data, 72); }
+    return 0;
+}
+
 int ioctl(int fd, unsigned long request, ...) {
     if (!real) real = dlvsym(RTLD_NEXT, "ioctl", "GLIBC_2.17");
     va_list l; va_start(l, request); void *arg = va_arg(l, void *); va_end(l);
@@ -114,10 +173,11 @@ int ioctl(int fd, unsigned long request, ...) {
     int fence = also >> (OPEN - BEFORE) & 1 ? open_fence() : -1;
     if (fence >= 0) hold(arg, fence);
     if (also & 1) raise(SIGSTOP);
-    int r = real(fd, request, arg), e = errno;
+    int r = what && getenv("CTM") ? mixed(fd, request, what, arg) : real(fd, request, arg), e = errno;
     if (fence >= 0) close(fence);
     if (also >> (AFTER - BEFORE) & 1) raise(SIGSTOP);
     errno = e;
+    if (what && getenv("TRACE")) dprintf(2, "  %x on %d: %d\n", what, fd, r ? e : 0);
     if (!r && what == ADDFB2 && n_made < 4096) made[n_made++] = *(uint32_t *)arg;
     return r;
 }

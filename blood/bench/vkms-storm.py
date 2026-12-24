@@ -9,7 +9,7 @@ real: away and back through the real seatd. SHOW=1 prints the compositor's log.
 After each the card must show the last picture, the same as a screenshot, and
 every client must be there, with all of its buffers but one, and nothing may
 have grown."""
-import importlib.util, itertools, os, random, signal, socket, struct, subprocess, sys, tempfile, time
+import importlib.util, itertools, os, random, re, signal, socket, struct, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 spec = importlib.util.spec_from_file_location('screens', HERE + '/vkms-screens.py'); v = importlib.util.module_from_spec(spec); spec.loader.exec_module(v)
@@ -17,17 +17,26 @@ d = v.d
 SCOOT, WHAT, NAMES = sys.argv[1], (sys.argv[2:] or ['points'])[0], sys.argv[3:]
 W, H, RUST = v.W, v.H, 'rust' in SCOOT
 BEFORE, AFTER, OPEN = 1000, 1001, 1002
-CONFIG = d.QUIET + '[look]\nradius = 0\n' if False else d.QUIET
+CONFIG = d.QUIET
 
 
 class Wrong(Exception): pass
+
+
+def too_long(_, frame):
+    where = []
+    while frame and len(where) < 6: where.append(f'{frame.f_code.co_name}:{frame.f_lineno}'); frame = frame.f_back
+    raise Wrong('it hangs in ' + ' < '.join(where))
+
+
+signal.signal(signal.SIGALRM, too_long)
 
 
 class Stage(v.Screen):
     """A compositor on the card whose seat and plug are ours."""
 
     def __init__(self, how, real=False):
-        self.no = v.Refusals([]); self.where = tempfile.mkdtemp(prefix='blood-dmabuf-seat.', dir='/tmp'); self.seat = None
+        self.kept = []; self.no = v.Refusals([]); self.where = tempfile.mkdtemp(prefix='blood-dmabuf-seat.', dir='/tmp'); self.seat = None
         env = {'LD_PRELOAD': os.environ['REFUSE_SO'], 'REFUSE': self.no.path}
         if not real:
             open(self.where + '/seatd', 'w').write(f"#!/bin/sh\nexec {sys.executable} -I {HERE}/vkms-seat.py {self.where}/control /dev/dri/{v.CARD}\n"); os.chmod(self.where + '/seatd', 0o755); os.environ['SEATD'] = self.where + '/seatd'
@@ -46,7 +55,9 @@ class Stage(v.Screen):
 
     def is_stopped(self): return open(f'/proc/{self.pid}/stat').read().rsplit(')', 1)[1].split()[0] == 'T'
 
-    def go_on(self): os.kill(self.pid, signal.SIGCONT)
+    def go_on(self):
+        try: os.kill(self.pid, signal.SIGCONT)
+        except ProcessLookupError: pass  # `until` says so.
 
     def fence_over(self, yes): self.no.map[4092:4096] = struct.pack('=I', yes)
 
@@ -55,8 +66,10 @@ class Stage(v.Screen):
 
     def ends(self):
         self.go_on(); self.fence_over(1); self.plug(True); self.see.stdin.close(); self.see.wait(); up = self.proc.poll() is None
-        if up: self.ask_to_end()
-        try: code = self.proc.wait(15)
+        try:
+            if up: self.ask_to_end()
+            code = self.proc.wait(15)
+        except ProcessLookupError: up = False; code = self.proc.wait(15)
         except subprocess.TimeoutExpired: os.kill(self.pid, 9); code = 'it would not end'
         said = self.said(); self.err.close(); v.talk.shutil.rmtree(self.dir, ignore_errors=True); subprocess.run(['sudo', '-n', 'rm', '-rf', self.where]); os.unlink(self.no.path)
         return code if up else f'GONE with {code}', said
@@ -154,12 +167,24 @@ HAPPENS = {'nothing': nothing, 'away': away, 'away, nobody else there': lambda w
 LAST = ('reset', 'reset while away')  # The CPU draws after that.
 
 
+def ready(w, ps, by, way):
+    """Until every buffer was used once."""
+    for _ in range(4):
+        for p in [*ps, by]: p.draw()
+        w.still(20)
+    return right(w, ps, by, way)
+
+
 def right(w, ps, by, way):
     """Everything is as if nothing had happened."""
     for p in [*ps, by]: p.draw()
     time.sleep(0.05); end = time.time() + 3
     while True:
-        p, facts = w.screen(); shot = w.pixels(cursor=True); n, most = v.apart(p, shot); seen = [bytes(reversed(x.color)) in p for x in ([*ps] if way == 'client' and ps else [*ps, by])]
+        try: p, facts = w.screen()
+        except ValueError:
+            if time.time() > end: raise Wrong('the screen is dark')
+            time.sleep(0.05); continue
+        shot = w.pixels(cursor=True); n, most = v.apart(p, shot); seen = [bytes(reversed(x.color)) in p for x in ([*ps] if way == 'client' and ps else [*ps, by])]
         if not most and facts['kernel agrees'] and facts['still'] and all(seen): break
         if time.time() > end: raise Wrong(f"the screen is not right: {n} by {most} from the screenshot, the kernel {'agrees' if facts['kernel agrees'] else 'differs'}, still {facts['still']}, the last colors are there: {seen}, planes {[(q['type'], q['FB_ID']) for q in facts['planes']]}")
         time.sleep(0.05)
@@ -177,7 +202,13 @@ def right(w, ps, by, way):
             while len(x.free) < 2 and time.time() < end: time.sleep(0.02); x.hear()
             if len(x.free) != 2: raise Wrong(f'client {x.c.name} has {len(x.free)} of its buffers back')
         else: x.c.got.clear()
-    return len(os.listdir(f'/proc/{w.pid}/fd')), facts['frames']
+    held = [os.readlink(f'/proc/{w.pid}/fd/{n}') for n in os.listdir(f'/proc/{w.pid}/fd')]; w.kept.append(sorted(re.sub(r'\d{3,}', '', h) for h in held)); return len(held), facts['frames']
+
+
+def grown(w, base, after):
+    """What there is more of than when nothing had happened."""
+    if after[0] <= base[0] and after[1] <= base[1]: return ''
+    new = list(w.kept[-1]); [new.remove(x) for x in w.kept[0] if x in new]; return f'descriptors and framebuffers were {base} and are {after}: {new}'
 
 
 def points():
@@ -187,26 +218,26 @@ def points():
         for point, rules in POINTS.items():
             name = f'{way}, {point}, {what}'
             if NAMES and not any(n in name for n in NAMES): continue
-            wrong = ''; tried += 1; same = ''
+            wrong = ''; tried += 1; same = ''; began = time.time(); signal.alarm(60)
             try:
                 if w is None: w = Stage('gpu'); by = Shm(w); p = WAYS[way](w); base = None
                 if p is None: p = WAYS[way](w)
-                before = [right(w, [p], by, way) for _ in range(1 if base else 5)][-1]; base = base or before
+                base = base or ready(w, [p], by, way)
                 w.fence_over(0); w.no.map[:512] = bytes(512); w.no.n = 0
                 for r in rules: w.no.add(*r)
                 if point.startswith('drawn'): by.draw()
                 p.draw()
                 try: w.until('no stop', w.is_stopped, 0.6)
-                except Wrong: same = 'no such point'
+                except Wrong: same = 'no such point'; w.no.map[:512] = bytes(512); time.sleep(0.02); w.go_on()
                 if point.startswith('the answer'): time.sleep(0.04)
                 happens(w, p)
                 if 'leaves' in what: p = None
                 after = right(w, [p] if p else [], by, way if p else 'drawn')
-                if p is None: p = WAYS[way](w); after = right(w, [p], by, way)
-                if what not in LAST and (after[0] > base[0] or after[1] > base[1]): wrong = f'descriptors and framebuffers were {base} and are {after}'
+                if p is None: p = WAYS[way](w); after = ready(w, [p], by, way)
+                if what not in LAST: wrong = grown(w, base, after)
             except (Wrong, OSError, ValueError, RuntimeError, v.talk.Gone) as e: wrong = f'{type(e).__name__}: {e}'
-            bad += bool(wrong); print(f"{name} | {same or 'stopped there'} | {'WRONG: ' + wrong if wrong else 'right'}", flush=True)
-            if wrong or what in LAST or NAMES and os.environ.get('SHOW'): code, said = w.ends(); print(f'     ended with {code}\n' + '\n'.join('     ' + l for l in said.splitlines()[-12:]) if wrong or os.environ.get('SHOW') else '', end=''); w = None
+            signal.alarm(0); bad += bool(wrong); print(f"{name} | {same or 'stopped there'} | {time.time() - began:.1f} s | {'WRONG: ' + wrong if wrong else 'right'}", flush=True)
+            if wrong or what in LAST or NAMES and os.environ.get('SHOW'): code, said = w.ends(); print(f'     ended with {code}\n' + '\n'.join('     ' + l for l in said.splitlines()[-12:]) if wrong or os.environ.get('SHOW') else '', end='\n' if wrong or os.environ.get('SHOW') else ''); w = None
         if w:
             code, said = w.ends()
             if code != 0: bad += 1; print(f'{way}, {what}: ended with {code} WRONG')
@@ -216,7 +247,7 @@ def points():
 
 def storm(seed):
     """All of it in any order and at any time, for eight seconds."""
-    r = random.Random(seed); w = Stage('gpu'); by = Shm(w); ps = {}; done = []; plugged, here = True, True; base = [right(w, [], by, 'drawn') for _ in range(3)][-1]; end = time.time() + 8
+    r = random.Random(seed); w = Stage('gpu'); by = Shm(w); ps = {}; done = []; plugged, here = True, True; base = ready(w, [], by, 'drawn'); end = time.time() + 8
     try:
         while time.time() < end:
             for p in ps.values(): p.hear(); p.free and r.random() < .8 and p.draw()
@@ -234,7 +265,7 @@ def storm(seed):
         if 'client' in ps and 'window' in ps: ps.pop('window').leave()
         right(w, list(ps.values()), by, 'client' if 'client' in ps else 'drawn')
         for p in ps.values(): p.leave()
-        after = right(w, [], by, 'drawn'); wrong = '' if after[0] <= base[0] and after[1] <= base[1] else f'descriptors and framebuffers were {base} and are {after}'
+        after = right(w, [], by, 'drawn'); wrong = grown(w, base, after)
     except (Wrong, OSError, ValueError, RuntimeError, v.talk.Gone) as e: wrong = f'{type(e).__name__}: {e} after {" ".join(done[-12:])}'
     code, said = w.ends(); wrong = wrong or ('' if code == 0 else f'it ended with {code}') or ('it gave up on the GPU' if 'through memory' in said else '')
     print(f"storm {seed} | {len(done)} things | {'WRONG: ' + wrong if wrong else 'right'}", flush=True)
@@ -244,7 +275,7 @@ def storm(seed):
 
 def real():
     """Another client of the real seatd takes its turn, and leaves."""
-    w = Stage('gpu', real=True); by = Shm(w); p = WAYS['client'](w); bad = 0; [right(w, [p], by, 'client') for _ in range(4)]; inside = subprocess.run(['pgrep', '-f', f'^{SCOOT} --tty --socket {w.dir}/s'], capture_output=True, text=True).stdout.split()[0]
+    w = Stage('gpu', real=True); by = Shm(w); p = WAYS['client'](w); bad = 0; ready(w, [p], by, 'client'); inside = subprocess.run(['pgrep', '-f', f'^{SCOOT} --tty --socket {w.dir}/s'], capture_output=True, text=True).stdout.split()[0]
     thief = 'import socket,struct,time,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(struct.pack("=HH",1,0)); n=0\nwhile n<2:\n  b=s.recv(4096)\n  n+=b.count(struct.pack("=HH",0x8006,0))+b.count(struct.pack("=H",0x8001)); print(b,flush=True)\ntime.sleep(.2)'
     try:
         for i in range(8):

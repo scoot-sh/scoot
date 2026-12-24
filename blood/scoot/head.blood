@@ -11,6 +11,8 @@ pub struct Head {
     pub pace: scoot.pace.Pace = scoot.pace.Pace.new()
     /// The pointer as its buffers have it.
     pub hand: scoot.paint.Hand = scoot.paint.Hand.new()
+    /// All of it can be set in one change by these.
+    levers: Option<scoot.drm.Levers> = .None
     /// Its buffers in memory; none while the GPU draws for it, in `lane`.
     buffers: [scoot.drm.Dumb; 2]
     pub lane: Option<Lane> = .None
@@ -21,6 +23,10 @@ pub struct Head {
     spent: Vec<scoot_gl.Target> = []
     /// Read by the screen until it was given a new one.
     old: Vec<scoot.drm.Dumb> = []
+    /// Images in those.
+    lent: Vec<u64> = []
+    /// Where the frame changed since the last that went to the screen.
+    pub news: scoot.world.Damage = scoot.world.Damage {}
     /// When the last flip was asked for.
     since: u64 = 0
     /// What the user wants, whoever has the seat.
@@ -31,6 +37,9 @@ pub struct Head {
     /// How long its controller's gamma table is, and what was put there. Empty
     /// is the card's own.
     pub size_of_table: u32 = scoot.world.GAMMA_SIZE
+    /// Its colors go by the matrix, for want of a table. A card may have both,
+    /// and must not do it twice.
+    mixes: bool = false
     table: Vec<u8> = []
     /// Its controller is another, which has not what the last one had.
     pub plain: bool = false
@@ -89,7 +98,8 @@ fn Head.new(mut card: scoot.drm.Card, name: str, move way: scoot.drm.Way) -> Hea
     let buffers = pair(mut card, way)?
     let switch = card.switch_of(way.connector)
     let size_of_table = card.table_of(way.controller)
-    Head { name: name.clone(), monitor: scoot.monitor.Monitor.new(whole(way)), way, buffers, switch, size_of_table }
+    let levers = card.levers(way)
+    Head { name: name.clone(), monitor: scoot.monitor.Monitor.new(whole(way)), way, buffers, switch, size_of_table, levers }
 }
 
 /// Drives it another way from the next frame on.
@@ -100,7 +110,7 @@ fn Head.turn_to(mut h: Head, mut card: scoot.drm.Card, name: str, move way: scoo
     h.buffers = buffers
     h.unpaved = true
     if way.controller != h.way.controller {
-        card.dark(h.way.controller)
+        h.go_dark(mut card)
         h.size_of_table = card.table_of(way.controller)
         h.table = []
         h.plain = true
@@ -109,6 +119,7 @@ fn Head.turn_to(mut h: Head, mut card: scoot.drm.Card, name: str, move way: scoo
     h.name = name.clone()
     h.monitor = h.monitor.anew(whole(way))
     h.way = way
+    h.levers = card.levers(h.way)
     h.pace = scoot.pace.Pace.new()
     h.hand = scoot.paint.Hand.new()
 }
@@ -116,8 +127,8 @@ fn Head.turn_to(mut h: Head, mut card: scoot.drm.Card, name: str, move way: scoo
 /// Forgets a card that is lost, for the same on another descriptor.
 fn Head.start_over(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     h.buffers = pair(mut card, h.way)?
-    // The GPU's buffers are made on the other descriptor.
-    h.unpaved = false
+    h.levers = card.levers(h.way)
+    h.unpaved = true
     h.monitor = h.monitor.anew(whole(h.way))
     h.pace = scoot.pace.Pace.new()
     h.hand = scoot.paint.Hand.new()
@@ -125,30 +136,59 @@ fn Head.start_over(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kern
 
 fn Head.let_go(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     h.leave_lane()
-    for d in h.old { card.free(d) }
-    h.old.clear()
+    h.drop_old(mut card)
     for d in h.buffers { card.free(d) }
     h.buffers = [scoot.drm.Dumb {}; 2]
 }
 
+/// Lets go of what the screen read before it was given something new.
+fn Head.drop_old(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    for d in h.old { card.free(d) }
+    h.old.clear()
+    for key in h.lent { h.returned.push(key) }
+    h.lent.clear()
+}
+
+/// Its controller drives nothing any more.
+fn Head.go_dark(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } { if !(h.levers is .Some(l) && card.unset(h.way, l)) { card.dark(h.way.controller) } }
+
+/// Sets the screen to show `d`, and waits until it does.
+fn Head.set(mut h: Head, mut card: scoot.drm.Card, d: scoot.drm.Dumb) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    if h.levers is .Some(l) {
+        let code: i32 = try { card.set(h.way, l, d, if h.mixes { h.table.clone() } else { Vec.with_capacity<u8>(0) })?; return } catch { std.os.Errno { code } => code }
+        if !scoot.route.is_about_the_picture(code) { fail std.os.Errno { code } }
+        // Not in one change, then: some cards need another's order.
+        h.levers = .None
+    }
+    card.light(h.way, d)?
+}
+
 /// Lights it, or not: with whatever it is given next, never with what it had.
-fn Head.light_or_not(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+fn Head.light_or_not(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     if h.on { h.monitor.wake(); return }
     h.monitor.sleep()
     h.dark = true
     h.covered = false
-    try { card.switch(h.way.connector, h.switch, false)? } catch { std.os.Errno { .. } => card.dark(h.way.controller) }
+    try { card.switch(h.way.connector, h.switch, false)? } catch { std.os.Errno { .. } => h.go_dark(mut card) }
 }
 
 /// Gives the screen a gamma table, or its own back. False when it takes none,
 /// or is somebody else's now.
-fn Head.tint(mut h: Head, mut card: scoot.drm.Card, table: Vec<u8>, ours: bool) -> bool needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+fn Head.tint(mut h: Head, mut card: scoot.drm.Card, table: Vec<u8>, ours: bool) -> bool needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     if table.is_empty() && h.table.is_empty() { return true }
     h.table = []
     if !ours { return false }
-    try { card.tint(h.way.controller, h.size_of_table, table)? } catch { std.os.Errno { .. } => return false }
+    if !h.color(mut card, table) { return false }
     h.table.append_copy(table)
     true
+}
+
+/// By the controller's table, or by its matrix where it has none.
+priv fn Head.color(mut h: Head, mut card: scoot.drm.Card, table: Vec<u8>) -> bool needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    try { card.tint(h.way.controller, h.size_of_table, table)?; h.mixes = false; return true } catch { std.os.Errno { .. } => {} }
+    let .Some(l) = h.levers else { return false }
+    if l.colors == 0 { return false }
+    try { card.mix(h.way, l, table)?; h.mixes = true; true } catch { std.os.Errno { .. } => false }
 }
 
 pub enum Gave { Nothing, Waits, Shown, Refused { code: i32 } }
@@ -161,7 +201,7 @@ fn Head.show(mut h: Head, mut card: scoot.drm.Card, frame: [u8], now: u64) -> Ga
     h.buffers[c.buffer].fill(frame, h.way.width.to_i64(), c.stale)
     try {
         match c.how {
-            .Light => card.light(h.way, h.buffers[c.buffer])?
+            .Light => h.set(mut card, h.buffers[c.buffer])?
             .Flip { number } => card.flip(h.way, h.buffers[c.buffer], number)?
         }
     } catch { std.os.Errno { code } => {
@@ -180,9 +220,8 @@ fn Head.gave(mut h: Head, mut card: scoot.drm.Card, c: scoot.monitor.Commit, now
     // Setting everything lights it too, but not every driver minds that.
     if std.mem.replace(mut h.dark, false) { card.switch(h.way.connector, h.switch, true) catch { std.os.Errno { .. } => {} } }
     // Whoever had the screen meanwhile may have changed its colors.
-    if c.how is .Light && !h.table.is_empty() { card.tint(h.way.controller, h.size_of_table, h.table) catch { std.os.Errno { .. } => {} } }
+    if c.how is .Light && !h.table.is_empty() && !h.mixes { let _ = h.color(mut card, h.table.clone()) }
     // It reads the new one now.
-    for d in h.old { card.free(d) }
-    h.old.clear()
+    h.drop_old(mut card)
     .Shown
 }

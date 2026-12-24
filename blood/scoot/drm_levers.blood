@@ -1,0 +1,102 @@
+/// Setting a whole screen in one change: size, controller, picture and colors.
+/// What someone else left there goes with the same change. Cards that do not
+/// know it are set as before, by `light`, `dark` and `tint`.
+namespace scoot.drm
+
+const NEW_BLOB: u64 = 0xc010_64bd
+const OLD_BLOB: u64 = 0xc004_64be
+const WHOLE: u32 = 0x400
+
+/// The numbers of what is set on one way to a screen.
+@derive(Copy, Eq, Show)
+pub struct Levers {
+    big: scoot.planes.Keys
+    connector: u32 = 0
+    mode: u32 = 0
+    active: u32 = 0
+    /// The color matrix, on cards that have one; 0 without.
+    pub colors: u32 = 0
+}
+
+/// Those of `w`, if the card sets screens this way.
+pub fn Card.levers(mut c: Card, w: Way) -> Option<Levers> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let .Some(p) = c.pair(w.controller, []) else { return .None }
+    let l = Levers { big: p.big }
+    for x in c.says_of(w.connector) { if x.name == "CRTC_ID" { l.connector = x.id } }
+    for x in c.says_of(w.controller) {
+        match x.name {
+            "MODE_ID" => { l.mode = x.id }
+            "ACTIVE" => { l.active = x.id }
+            "CTM" => { l.colors = x.id }
+            _ => {}
+        }
+    }
+    if l.connector == 0 || l.mode == 0 || l.active == 0 { .None } else { .Some(l) }
+}
+
+/// Turns off every plane that is on the controller, but for `besides`: whoever
+/// had the screen before may have left some.
+priv fn Card.clear(mut c: Card, mut x: scoot.planes.Change, controller: u32, besides: u32) needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    for id in c.planes() {
+        if id == besides || !(c.plane_on(id) is .Some((now, _)) && now == controller) { continue }
+        let k = scoot.planes.Keys { plane: id }
+        for s in c.says_of(id) { for i in 0..2 { if s.name == scoot.planes.NAMES[i] { k.of[i] = s.id } } }
+        x.put(id, [(k.of[0], 0u64), (k.of[1], 0u64)])
+    }
+}
+
+/// Sets everything, and waits until it is so. `table` is the gamma table that
+/// goes with it, where that is done by the matrix.
+pub fn Card.set(mut c: Card, w: Way, l: Levers, d: Dumb, table: [u8]) needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let x = scoot.planes.Change {}
+    c.clear(mut x, w.controller, l.big.plane)
+    let mode = c.new_blob(w.mode)?
+    let matrix = if l.colors == 0 || table.is_empty() { 0 } else { c.new_blob(scoot.planes.matrix(table)) ?? 0 }
+    x.put(w.connector, [(l.connector, w.controller.to_u64())])
+    x.put(w.controller, [(l.mode, mode.to_u64()), (l.active, 1u64)])
+    if l.colors != 0 { x.put(w.controller, [(l.colors, matrix.to_u64())]) }
+    let (width, height) = (w.width.to_i64(), w.height.to_i64())
+    x.set(l.big, w.controller, .Some(scoot.planes.Shown { frame: d.frame, w: width, h: height, to_w: width, to_h: height }), -1)
+    if l.big.rotation != 0 { x.put(l.big.plane, [(l.big.rotation, 1u64)]) }
+    if l.big.alpha != 0 { x.put(l.big.plane, [(l.big.alpha, 0xffffu64)]) }
+    let code: i32 = try { c.submit(x, WHOLE, 0, 0)?; 0 } catch { std.os.Errno { code } => code }
+    // The kernel keeps what it uses.
+    c.old_blob(mode)
+    if matrix != 0 { c.old_blob(matrix) }
+    if code != 0 { fail std.os.Errno { code } }
+}
+
+/// Nothing is driven that way any more. False when the card would not.
+pub fn Card.unset(mut c: Card, w: Way, l: Levers) -> bool needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let x = scoot.planes.Change {}
+    c.clear(mut x, w.controller, 0)
+    x.put(w.connector, [(l.connector, 0u64)])
+    x.put(w.controller, [(l.mode, 0u64), (l.active, 0u64)])
+    try { c.submit(x, WHOLE, 0, 0)?; true } catch { std.os.Errno { .. } => false }
+}
+
+/// Colors by the matrix alone; none for an empty table. It waits for a refresh.
+pub fn Card.mix(mut c: Card, w: Way, l: Levers, table: [u8]) needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let matrix = if table.is_empty() { 0 } else { c.new_blob(scoot.planes.matrix(table))? }
+    let x = scoot.planes.Change {}
+    x.put(w.controller, [(l.colors, matrix.to_u64())])
+    let code: i32 = try { c.submit(x, 0, 0, 0)?; 0 } catch { std.os.Errno { code } => code }
+    if matrix != 0 { c.old_blob(matrix) }
+    if code != 0 { fail std.os.Errno { code } }
+}
+
+/// Turns one plane off, if the card is still ours.
+pub fn Card.rid(mut c: Card, k: scoot.planes.Keys) needs { Kernel, scootkit.sys.Sys } {
+    let x = scoot.planes.Change {}
+    x.set(k, 0, .None, -1)
+    c.submit(x, 0, 0, 0) catch { std.os.Errno { .. } => {} }
+}
+
+priv fn Card.new_blob(mut c: Card, data: [u8]) -> u32 needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    c.page.put(LISTS, data)
+    let a = c.list(0)
+    c.ask(NEW_BLOB, [a.0, a.1, data.len().to_u32(), 0])?
+    c.page.u32(12)
+}
+
+priv fn Card.old_blob(mut c: Card, id: u32) needs { Kernel, scootkit.sys.Sys } { c.ask(OLD_BLOB, [id]) catch { std.os.Errno { .. } => {} } }

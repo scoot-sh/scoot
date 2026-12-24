@@ -32,6 +32,10 @@ pub struct Damage { pub rects: [Rect; 8] = [Rect {}; 8], pub n: u64 = 0 }
 pub fn Damage.add(mut d: Damage, r: Rect) {
     if r.is_empty() { return }
     for i in 0..d.n { if d.rects[i].covers(r) { return } }
+    // What lies in the new one would be drawn twice.
+    let kept: u64 = 0
+    for i in 0..d.n { if !r.covers(d.rects[i]) { d.rects[kept] = d.rects[i]; kept += 1 } }
+    d.n = kept
     if d.n == 8 {
         let all = r
         for i in 0..8 { all = all.around(d.rects[i]) }

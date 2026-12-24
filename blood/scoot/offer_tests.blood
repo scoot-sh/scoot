@@ -1,0 +1,51 @@
+namespace scoot.offer
+
+priv const XR: u32 = 0x3432_5258
+
+priv fn table(rows: [(u32, u64)]) -> Vec<u8> {
+    let t: Vec<u8> = []
+    for r in rows { t.push_u32_le(r.0); t.push_u32_le(0); t.push_u64_le(r.1) }
+    t
+}
+
+priv fn number(d: u64) -> Vec<u8> { let b: Vec<u8> = []; b.push_u64_le(d); b }
+
+priv fn picks(all: [u8]) -> Vec<u8> { let b: Vec<u8> = []; for i in all { b.push(i); b.push(0) }; b }
+
+test "only layouts of our format on the host's own device count, in its order" {
+    let o = Offer {}
+    o.hear(1, table([(1, 5), (XR, 7), (XR, 0), (XR, 9)]), XR)
+    o.hear(2, number(0xe201), XR)
+    // Another device first, as for scanout there.
+    o.hear(4, number(0xe202), XR)
+    o.hear(5, picks([3]), XR)
+    o.hear(3, [], XR)
+    assert o.layouts.is_empty() && !o.done
+    for group in [picks([1, 0]), picks([2, 1, 200])] {
+        o.hear(4, number(0xe201), XR)
+        o.hear(5, group, XR)
+        o.hear(3, [], XR)
+    }
+    o.hear(0, [], XR)
+    assert o.done && o.layouts == [7, 0] && o.device == 0xe201
+}
+
+test "a damaged offer is read without a fault" {
+    let rows = table([(XR, 7), (XR, 0)])
+    verify.property(seed: 5, trials: 3000) { mut t =>
+        let o = Offer {}
+        for _ in 0..12 {
+            let b = if t.pick(2) == 0 { rows.clone() } else { number(1) }
+            for _ in 0..t.pick(4) { b[t.pick(b.len())] = t.pick(256).to_u8() }
+            b.truncate(t.pick(b.len() + 1))
+            o.hear(t.pick(8).to_u32(), b, XR)
+        }
+        o.layouts.len() <= 65_536
+    }
+}
+
+test "a device by its number and its file" {
+    assert spelled(0xe201) == "226:1" && spelled(0xe280) == "226:128" && spelled(0x1_0000_0e2_01) != "226:1"
+    assert node("MAJOR=226\nMINOR=1\nDEVNAME=dri/card1\nDEVTYPE=drm_minor\n") == .Some("/dev/dri/card1")
+    assert node("DEVNAME=sda\n") is .None && node("DEVNAME=dri/../sda\n") is .None && node("") is .None
+}
