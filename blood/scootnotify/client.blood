@@ -66,6 +66,7 @@ priv fn send(r: Request, show: Print) needs { std.sys.Env, std.sys.Stdio, std.os
     match show {
         .Nothing => {}
         .Line => std.sys.Stdio.write_out("${reply}\n")?
+        .Places => std.sys.Stdio.write_out(placed(reply, ask_outputs()))?
         .Cards | .History => {
             let doc = read_doc(reply)?
             std.sys.Stdio.write_out(if show == .Cards { card_lines(doc.root())? } else { entry_lines(doc.root())? })?
@@ -162,7 +163,7 @@ priv fn sorted_line(c: std.json.DocNode) -> str {
 }
 
 /// Writes a value with the members of each object in the order of their names.
-priv fn say_sorted(mut o: Vec<u8>, v: std.json.DocNode) {
+pub fn say_sorted(mut o: Vec<u8>, v: std.json.DocNode) {
     if v.is_array() {
         o.push_byte('[')
         for i in 0..v.len() {

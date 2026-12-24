@@ -1,0 +1,144 @@
+/// Laying many pixels over others at once: what a picture on its way needs for
+/// every frame. The results are those of `laid` and `dimmed`, pixel by pixel.
+/// Pixels are multiplied by their alpha, so no channel is more than it.
+namespace scootui.draw.layer
+
+/// `alpha` of 255 of four pixels.
+@overflow(wrap)
+priv fn dimmed4(p: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
+    let (odd, eight, half, one) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0x80_0080), std.simd.u32x4.splat(0x1_0001))
+    let rb = (p & odd) * alpha + half
+    let ag = (p >> eight & odd) * alpha + half
+    let rb = rb + ((rb - one) >> eight & odd)
+    let ag = ag + ((ag - one) >> eight & odd)
+    rb >> eight & odd | ag & std.simd.u32x4.splat(0xff00_ff00)
+}
+
+/// Lays `count` pixels of `from`, from the byte `s` on, over those from the byte
+/// `d` on, `alpha` of 255 of them.
+@overflow(wrap)
+pub fn Layer.lay_row(mut l: Layer, d: i64, from: [u8], s: i64, count: i64, alpha: u32) {
+    if count <= 0 || alpha == 0 { return }
+    let (d, s, n) = (d.to_u64(), s.to_u64(), count.to_u64() * 4)
+    let i: u64 = 0
+    let (share, full, top) = (std.simd.u32x4.splat(alpha), std.simd.u32x4.splat(255), std.simd.u32x4.splat(24))
+    while i + 16 <= n {
+        let p = std.simd.u32x4.load(from, s + i)
+        if alpha != 255 { p = dimmed4(p, share) }
+        let under = std.simd.u32x4.load(l.pixels, d + i)
+        (p + dimmed4(under, full - (p >> top))).store(mut l.pixels, d + i)
+        i += 16
+    }
+    while i < n {
+        l.over((d + i).to_i64(), std.bytes.load_u32_le(from, s + i), alpha)
+        i += 4
+    }
+}
+
+/// Makes this layer what `from`, as wide, shows from its row `first` on, `alpha`
+/// of 255 of it; nothing where it has no rows.
+pub fn Layer.show(mut l: Layer, from: Layer, first: i64, alpha: u32) {
+    assert l.width == from.width
+    let (across, share) = ((l.width * 4).to_u64(), std.simd.u32x4.splat(alpha))
+    for y in 0..l.height {
+        let (at, row) = (y.to_u64() * across, y + first)
+        if row < 0 || row >= from.height {
+            for i in at..at + across { l.pixels[i] = 0 }
+            continue
+        }
+        let (s, i) = (row.to_u64() * across, 0u64)
+        while i + 16 <= across {
+            dimmed4(std.simd.u32x4.load(from.pixels, s + i), share).store(mut l.pixels, at + i)
+            i += 16
+        }
+        while i < across {
+            l.pixels.put_u32_le(at + i, dimmed(std.bytes.load_u32_le(from.pixels, s + i), alpha))
+            i += 4
+        }
+    }
+}
+
+/// Leaves `alpha` of 255 of the pixels from the byte `at` to `end`.
+pub fn Layer.dim_row(mut l: Layer, at: u64, end: u64, alpha: u32) {
+    let share = std.simd.u32x4.splat(alpha)
+    let at = at
+    while at + 16 <= end {
+        dimmed4(std.simd.u32x4.load(l.pixels, at), share).store(mut l.pixels, at)
+        at += 16
+    }
+    while at + 4 <= end {
+        l.pixels.put_u32_le(at, dimmed(std.bytes.load_u32_le(l.pixels, at), alpha))
+        at += 4
+    }
+}
+
+/// The pixel between four others, `u` and `v` of 256 of the way: two channels at
+/// a time.
+@overflow(wrap)
+priv fn between(a: u32, b: u32, c: u32, d: u32, u: u32, v: u32) -> u32 {
+    let (u, v) = (u.to_u64(), v.to_u64())
+    let (w0, w1, w2, w3) = ((256 - u) * (256 - v), u * (256 - v), (256 - u) * v, u * v)
+    let rb = spread(a) * w0 + spread(b) * w1 + spread(c) * w2 + spread(d) * w3 + 0x8000_0000_8000
+    let ag = spread(a >> 8) * w0 + spread(b >> 8) * w1 + spread(c >> 8) * w2 + spread(d >> 8) * w3 + 0x8000_0000_8000
+    packed(rb) | packed(ag) << 8
+}
+
+/// The first and third byte, each with 32 bits of its own.
+priv fn spread(p: u32) -> u64 { (p & 0xff).to_u64() | (p & 0xff0000).to_u64() << 16 }
+
+priv fn packed(sum: u64) -> u32 { (sum >> 16 & 0xff).to_u32() | (sum >> 48 & 0xff).to_u32() << 16 }
+
+test "many pixels at once are laid as one by one" {
+    let seed: u64 = 7
+    let next: Vec<u8> = []
+    for _ in 0..4096 {
+        seed = std.u64.wrapping_mul(seed ^ seed >> 29, 0xbf58_476d_1ce4_e5b9) ^ 0x94d0
+        next.push((seed >> 40 & 0xff).to_u8())
+    }
+    // Colors are never more than their alpha.
+    let i: u64 = 0
+    while i < next.len() {
+        let a = if i % 28 == 0 { 0u32 } else if i % 36 == 0 { 255 } else { next[i + 3].to_u32() }
+        for k in 0..3u64 { next[i + k] = of(next[i + k].to_u32(), a).to_u8() }
+        next[i + 3] = a.to_u8()
+        i += 4
+    }
+    for alpha: u32 in 0..256 {
+        let (a, b) = (blank(37, 3), blank(37, 3))
+        for k in 0..a.pixels.len() { a.pixels[k] = next[(k + alpha.to_u64() * 4) % 4096] }
+        b.pixels = a.pixels.clone()
+        a.lay_row(8, next, 100, 90, alpha)
+        for k: i64 in 0..90 { if alpha != 0 { b.over(8 + k * 4, std.bytes.load_u32_le(next, (100 + k * 4).to_u64()), alpha) } }
+        assert a.pixels == b.pixels
+        a.dim(alpha)
+        for k in 0..b.pixels.len() / 4 { b.pixels.put_u32_le(k * 4, dimmed(std.bytes.load_u32_le(b.pixels, k * 4), alpha)) }
+        assert a.pixels == b.pixels
+    }
+}
+
+test "between four pixels every channel is by itself" {
+    for u: u32 in 0..256 { for v: u32 in 0..256 {
+        let four: [u32; 4] = [0xff00_17fe, 0x80ff_0301, 0x0001_ffff, 0xffff_ffff]
+        let got = between(four[0], four[1], four[2], four[3], u, v)
+        for k: u32 in 0..4 {
+            let c: [u32; 4] = [0; 4]
+            for i in 0..4 { c[i] = four[i] >> k * 8 & 0xff }
+            let (a, b) = (c[0] * (256 - v) + c[2] * v, c[1] * (256 - v) + c[3] * v)
+            assert got >> k * 8 & 0xff == a * (256 - u) + b * u + 0x8000 >> 16
+        }
+    } }
+}
+
+test "a layer shown in part is one laid on nothing" {
+    let from = blank(7, 9)
+    for k in 0..from.pixels.len() / 4 { from.pixels.put_u32_le(k * 4, dimmed(0xffc0_7f21 ^ (k * 5).to_u32(), (k * 37 % 256).to_u32())) }
+    for alpha: u32 in [1u32, 90, 254, 255] {
+        for first: i64 in -6..11 {
+            let (a, b) = (blank(7, 5), blank(7, 5))
+            for k in 0..a.pixels.len() { a.pixels[k] = 77 }
+            a.show(from, first, alpha)
+            b.lay_rows(from, 0, 9, 0, 0 - first, alpha)
+            assert a.pixels == b.pixels
+        }
+    }
+}

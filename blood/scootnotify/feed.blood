@@ -44,8 +44,9 @@ pub enum Reached {
 @derive(Copy, Eq, Hash, Show)
 priv enum Wire {
     Idle
-    /// It was told the value, the mark or both; the answers still to come.
-    Asking { until: u64, value: bool, mark: bool }
+    /// It was told the value or the mark or asked for its layout; the answers
+    /// still to come, in this order.
+    Asking { until: u64, value: bool, mark: bool, bells: bool }
     Resting(u64)
     /// Until its socket appears, or there is news.
     Waiting
@@ -61,11 +62,18 @@ priv const TRIES: u32 = 4
 pub struct Feed {
     pub icon_unread: str = ""
     pub icon_dnd: str = ""
+    priv receipt: Option<Receipt> = .None
+    /// The number of the last one.
+    priv last: u64 = 0
     priv count: Count = Count {}
     priv mark: Option<Mark> = .None
     priv owes: bool = false
     /// A mark an earlier daemon left behind is taken back.
     priv owes_mark: bool = true
+    /// Where the bells are is to be asked.
+    priv seeks: bool = false
+    /// The answer to that; none once the bar is gone.
+    pub bells: Vec<BellSpot> = []
     priv wire: Wire = .Idle
     /// It was refused a moment ago.
     priv again: bool = false
@@ -84,7 +92,10 @@ pub fn Count.of(d: Desk) -> Count {
 }
 
 /// This is what the bell shows from now on.
-pub fn Feed.show(mut f: Feed, count: Count) {
+pub fn Feed.show(mut f: Feed, now: Count) {
+    if now.unread == 0 { f.receipt = .None }
+    let count = now
+    count.receipt = f.receipt
     if count == f.count { return }
     f.count = count
     f.owes = true
@@ -101,6 +112,16 @@ pub fn Feed.point(mut f: Feed, mark: Option<Mark>) {
     if f.wire is .Waiting { f.wire = .Idle }
 }
 
+/// The center wants to know where the bell is.
+pub fn Feed.seek(mut f: Feed) { f.seeks = true }
+
+/// A card went into the bell.
+pub fn Feed.received(mut f: Feed, hue: u32, seed: u64) {
+    let last = if f.receipt is .Some(r) { std.num.max(r.number, f.last) } else if f.last > 0 { f.last } else { seed }
+    f.last = last + 1
+    f.receipt = .Some(Receipt { number: f.last, hue })
+}
+
 /// Its socket appeared.
 pub fn Feed.appeared(mut f: Feed) { if f.wire is .Waiting { f.wire = .Idle } }
 
@@ -113,26 +134,31 @@ pub fn Feed.due(f: Feed) -> Option<u64> { match f.wire { .Asking { until, .. } =
 /// The lines to call the bar with now, if any.
 pub fn Feed.call(mut f: Feed, at: u64) -> Option<str> {
     if f.wire is .Resting(until) && until <= at { f.wire = .Idle }
-    if f.wire != .Idle || !f.owes && !f.owes_mark { return .None }
+    if f.wire != .Idle || !f.owes && !f.owes_mark && !f.seeks { return .None }
     let o: Vec<u8> = []
     if f.owes { f.say_count(mut o) }
     if f.owes_mark { f.say_mark(mut o) }
-    f.wire = .Asking { until: at + PATIENT, value: f.owes, mark: f.owes_mark }
+    // A bar that just learned something says where its bell went.
+    let bells = f.owes || f.seeks
+    if bells { o.push_str("{\"protocol\":1,\"type\":\"layout\"}\n") }
+    f.wire = .Asking { until: at + PATIENT, value: f.owes, mark: f.owes_mark, bells }
     f.owes = false
     f.owes_mark = false
+    f.seeks = false
     .Some(o.to_str() ?? "")
 }
 
 /// The call went like this. Returns what to log, or nothing.
 pub fn Feed.reached(mut f: Feed, how: Reached, at: u64) -> str {
-    let .Asking { until, value, mark } = f.wire else { return "" }
+    let .Asking { until, value, mark, bells } = f.wire else { return "" }
     match how {
         .Said(line) => {
             if !value {
-                f.wire = .Idle
+                if !mark { f.bells = read_bells(line) ?? [] }
+                f.wire = if mark && bells { .Asking { until, value, mark: false, bells } } else { .Idle }
                 return ""
             }
-            f.wire = if mark { .Asking { until, value: false, mark } } else { .Idle }
+            f.wire = if mark || bells { .Asking { until, value: false, mark, bells } } else { .Idle }
             f.tries = 0
             f.again = false
             f.answer(line)
@@ -167,6 +193,7 @@ pub fn Feed.late(f: Feed, at: u64) -> bool { f.wire is .Asking { until, .. } && 
 
 /// What was sent is owed again; false if that is not worth another call.
 priv fn Feed.fell(mut f: Feed, value: bool, mark: bool, lost: bool) -> bool {
+    f.bells = []
     // A bar that went away forgot all it was told, but starts with nothing to
     // show and nothing marked.
     f.owes = f.owes || value || f.count != (Count {})

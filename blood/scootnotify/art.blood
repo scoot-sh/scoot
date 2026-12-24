@@ -1,0 +1,46 @@
+/// The pictures of a card: its app's, and one the note brings.
+namespace scootnotify
+
+/// A tile is kept larger than it is shown: several scales share it.
+pub fn tile_side(scale: i64) -> i64 { std.num.clamp(Lens { scale }.px(TILE), 72, 180) }
+pub fn image_side(scale: i64) -> i64 { std.num.clamp(Lens { scale }.px(44), 44, 176) }
+
+/// Whether finding its pictures takes the icon themes.
+pub fn by_name(n: Note) -> bool { n.icon is .Name(_) || n.image is .Name(_) || n.entry != "" }
+
+pub fn portray(id: u32, n: Note, themes: scootui.draw.theme.Themes, scale: i64) -> Art needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let side = tile_side(scale)
+    let a = Art { id }
+    a.tile = drawn(n.icon, themes, side)
+    if a.tile is .None && (n.icon is .None || n.icon is .Name(_)) && n.entry != "" { a.tile = of_name(scootui.draw.theme.entry_icon(n.entry) ?? n.entry, themes, side) }
+    a.image = drawn(n.image, themes, image_side(scale))
+    a
+}
+
+priv fn drawn(i: Icon, themes: scootui.draw.theme.Themes, side: i64) -> Option<scootui.draw.layer.Picture> needs { std.sys.Fs, std.os.Libc } {
+    match i {
+        .None | .Gone => .None
+        .Name(name) => of_name(name, themes, side)
+        .Path(path) => scootui.draw.theme.load(path, side)
+        .Data(p) => scootui.draw.theme.fitted(p.rgba, p.width, p.height, side)
+    }
+}
+
+priv fn of_name(name: str, themes: scootui.draw.theme.Themes, side: i64) -> Option<scootui.draw.layer.Picture> needs { std.sys.Fs, std.os.Libc } {
+    if name.contains("/") { return scootui.draw.theme.load(name, side) }
+    let .Some(path) = themes.find(name, side) else { return .None }
+    scootui.draw.theme.load(path, side)
+}
+
+/// The entry whose picture stands for a group: the newest with any.
+pub fn source_of(past: [Entry], g: Group) -> Option<u64> {
+    for i in g.entries { if past[i].note.icon is .Name(_) | .Path(_) || past[i].note.entry.trim() != "" { return .Some(i) } }
+    .None
+}
+
+pub fn emblem(n: Note, themes: scootui.draw.theme.Themes, scale: i64) -> Option<scootui.draw.layer.Picture> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let side = tile_side(scale)
+    let own = drawn(n.icon, themes, side)
+    if own is .Some(_) || n.icon is .Path(_) || n.entry == "" { return own }
+    of_name(scootui.draw.theme.entry_icon(n.entry) ?? n.entry, themes, side)
+}

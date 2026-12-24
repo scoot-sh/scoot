@@ -1,0 +1,11 @@
+radius = 6
+[colors]
+background = "#faf4ed"
+foreground = "#575279"
+surface = "#fffaf3"
+dim = "#6e6a86"
+accent = "#907aa9"
+urgent = "#b4637a"
+border = "#dfdad9"
+[card]
+app-accent = false

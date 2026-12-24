@@ -134,6 +134,12 @@ priv fn Keyboard.catch_up(mut k: Keyboard, keysym: u32) needs { Xkb } {
 
 priv const MULTI_KEY: u32 = 0xff20
 
+/// A keyboard whose keys mean nothing, for an app that goes by their numbers: it
+/// holds no memory.
+pub fn Keyboard.none() -> Keyboard { Keyboard { context: .None } }
+
+pub fn Keyboard.shift(k: Keyboard) -> bool { k.held & k.bits().shift != 0 }
+
 priv fn use_table(mut k: Keyboard, table: Option<std.ffi.Ptr<u8>>) needs { Xkb } {
     let .Some(t) = table else { return }
     if k.compose is .Some(old) { Xkb.drop_compose(old) }

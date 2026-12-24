@@ -1,0 +1,43 @@
+/// Which part of a surface takes the pointer, as rectangles for the compositor.
+namespace scootui.draw.area
+
+/// Adds what a rounded shape covers to `out`: its middle, then the rows of its
+/// corners, equal ones together. A pixel under a corner's edge belongs to it.
+pub fn add(r: scootui.draw.geom.Rect, radius: i64, mut out: Vec<scootui.draw.geom.Rect>) {
+    if r.is_empty() { return }
+    let round = std.num.max(std.num.min(radius, std.num.min(r.w, r.h) / 2), 0)
+    if r.h > 2 * round { out.push(scootui.draw.geom.Rect { x: r.x, y: r.y + round, w: r.w, h: r.h - 2 * round }) }
+    let y: i64 = 0
+    while y < round {
+        let inset = cut(round, y)
+        let rows: i64 = 1
+        while y + rows < round && cut(round, y + rows) == inset { rows += 1 }
+        out.push(scootui.draw.geom.Rect { x: r.x + inset, y: r.y + y, w: r.w - 2 * inset, h: rows })
+        out.push(scootui.draw.geom.Rect { x: r.x + inset, y: r.bottom() - y - rows, w: r.w - 2 * inset, h: rows })
+        y += rows
+    }
+}
+
+/// The columns that the corner leaves out of row `y`.
+priv fn cut(radius: i64, y: i64) -> i64 {
+    let r = radius.to_f64()
+    let down = r - (y.to_f64() + 0.5)
+    let reach = r + 0.5
+    std.num.clamp((r - std.f64.max(reach * reach - down * down, 0.0).sqrt() - 0.5).ceil().to_i64(), 0, radius)
+}
+
+test "a shape's rows cover it once" {
+    let out: Vec<scootui.draw.geom.Rect> = []
+    add(scootui.draw.geom.Rect { x: 3, y: 5, w: 20, h: 30 }, 6, mut out)
+    for y: i64 in 0..40 {
+        let wide: i64 = 0
+        let times: i64 = 0
+        for r in out { if y >= r.y && y < r.bottom() {
+            times += 1
+            wide = r.w
+            assert r.x + r.right() == 26
+        } }
+        assert times == (if y >= 5 && y < 35 { 1 } else { 0 })
+        if y >= 11 && y < 29 { assert wide == 20 }
+    }
+}

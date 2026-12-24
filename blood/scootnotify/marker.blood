@@ -1,0 +1,85 @@
+/// Which window the user points at by its notification: the bar marks it, and
+/// the card shows where among the columns it is. Finding it takes a question to
+/// scoot, and by the time of the answer the pointer may be elsewhere.
+namespace scootnotify
+
+/// A notification that is pointed at.
+@derive(Copy, Eq, Hash, Show)
+pub enum Aimed {
+    Card(u32)
+    Entry(u64)
+}
+
+/// What to do about it.
+@derive(Copy, Eq, Hash, Show)
+pub enum Aim {
+    Nothing
+    /// Nothing is marked any more.
+    Unmark
+    /// Ask scoot where this came from.
+    Find(Aimed)
+}
+
+@derive(Eq, Hash)
+pub struct Marker {
+    priv on: Option<Aimed> = .None
+    priv found: Option<Source> = .None
+    priv asking: Option<Aimed> = .None
+}
+
+/// Now `spot` is pointed at, or nothing.
+pub fn Marker.aim(mut m: Marker, spot: Option<Aimed>) -> Aim {
+    if m.asking is .Some(_) && m.asking != spot { m.asking = .None }
+    let .Some(s) = spot else {
+        let was = m.on is .Some(_)
+        m.on = .None
+        m.found = .None
+        return if was { .Unmark } else { .Nothing }
+    }
+    if m.on == spot || m.asking == spot { return .Nothing }
+    m.asking = .Some(s)
+    .Find(s)
+}
+
+/// What scoot was asked about.
+pub fn Marker.wanted(m: Marker) -> Option<Aimed> { m.asking }
+
+/// Whether an answer is still wanted.
+pub fn Marker.asks(m: Marker) -> bool { m.asking is .Some(_) }
+
+/// This is where it came from.
+pub fn Marker.learn(mut m: Marker, from: Option<Source>) {
+    if m.asking is .None { return }
+    m.on = m.asking
+    m.asking = .None
+    m.found = from
+}
+
+/// The window to mark. The bar keeps its mark while the next one is looked for.
+pub fn Marker.window(m: Marker) -> Option<u64> { if m.found is .Some(f) { .Some(f.window) } else { .None } }
+
+/// The map to draw on a card; none while another is looked for.
+pub fn Marker.map(m: Marker) -> Option<Map> {
+    if m.asking is .Some(_) { return .None }
+    let .Some(.Card(card)) = m.on else { return .None }
+    let .Some(f) = m.found else { return .None }
+    if f.column < 1 || f.column > f.columns { .None } else { .Some(Map { card, column: f.column.to_i64(), columns: f.columns.to_i64() }) }
+}
+
+test "an answer counts only for what is still pointed at" {
+    let m = Marker {}
+    assert m.aim(.Some(.Card(1))) == .Find(.Card(1))
+    assert m.aim(.Some(.Card(1))) == .Nothing
+    assert m.aim(.None) == .Nothing && !m.asks()
+    m.learn(.Some(Source { window: 5, column: 1, columns: 2 }))
+    assert m.window() is .None && m.map() is .None
+    let _ = m.aim(.Some(.Card(2)))
+    m.learn(.Some(Source { window: 5, column: 2, columns: 2 }))
+    assert m.window() == .Some(5) && m.map() == .Some(Map { card: 2, column: 2, columns: 2 })
+    // The bar keeps the mark while the next is looked for, the card does not.
+    assert m.aim(.Some(.Entry(9))) == .Find(.Entry(9))
+    assert m.window() == .Some(5) && m.map() is .None
+    // Back before the answer: nothing to ask.
+    assert m.aim(.Some(.Card(2))) == .Nothing && m.map() is .Some(_)
+    assert m.aim(.None) == .Unmark && m.aim(.None) == .Nothing
+}

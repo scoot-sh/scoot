@@ -132,7 +132,7 @@ pub fn Config.bell_of(c: Config, m: scootbar.module.Module) -> Option<u64> { if 
 priv fn Config.icons(mut c: Config) {
     for d in scootbar.volume.ICONS { let _ = c.arts.add(d) ?? 0 }
     c.bell = c.arts.add(scootbar.bell.BELL) ?? scootbar.view.NO_ART
-    c.moon = c.arts.add(scootbar.bell.MOON) ?? scootbar.view.NO_ART
+    c.moon = c.arts.add(scootkit.art.MOON) ?? scootbar.view.NO_ART
 }
 
 /// What a file that sets nothing gives: a square, opaque bar with a clock.

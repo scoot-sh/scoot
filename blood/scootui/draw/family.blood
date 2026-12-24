@@ -1,0 +1,180 @@
+/// Finds the font a look names, by the names of the files: no font is opened to
+/// ask it. Without one the usual fonts serve.
+namespace scootui.draw.family
+
+/// The font to draw with, and what to say about it.
+pub struct Found {
+    pub path: str
+    pub note: str = ""
+}
+
+/// Where the usual fonts mostly are; no directory is read to find them there.
+priv const KNOWN: [str; 8] = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/run/current-system/sw/share/X11/fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+]
+priv const USUAL: [str; 2] = ["DejaVu Sans", "Noto Sans"]
+priv const DEEP: u32 = 6
+priv const MAX_ENTRIES: u64 = 100_000
+priv const MAX_CONFIG: u64 = 262_144
+priv const MAX_CONFIGS: u64 = 256
+priv const CONFIG_DEEP: u32 = 8
+
+/// The font for a look that names `file`, `family` or neither; none if there
+/// is not one to be found.
+pub fn find(file: str, family: str) -> Option<Found> needs { std.sys.Env, std.sys.Fs } {
+    let note = ""
+    if file != "" {
+        let why = try {
+            let _ = scootui.draw.font.File.read(file)?
+            ""
+        } catch { scootui.draw.font.Unusable { why } => why }
+        if why == "" { return .Some(Found { path: file.clone() }) }
+        note = "the look's font file ${file}: ${why}; looking for `${family}` instead"
+        if family == "" { note = "the look's font file ${file}: ${why}; using the default font" }
+    }
+    let walk = Walk {}
+    if family != "" {
+        if walk.family(family) is .Some(path) { return .Some(Found { path, note }) }
+        note = "the look's font `${family}` has no .ttf or .otf file in the font directories; using the default font"
+    }
+    for path in KNOWN { if std.sys.Fs.exists(path) ?? false { return .Some(Found { path: path.clone(), note }) } }
+    for name in USUAL { if walk.family(name) is .Some(path) { return .Some(Found { path, note }) } }
+    .None
+}
+
+/// The font files there are, listed once when first needed.
+priv struct Walk {
+    read: bool = false
+    files: Vec<str> = []
+    left: u64 = MAX_ENTRIES
+}
+
+/// A family's regular file, else its bold one.
+priv fn Walk.family(mut w: Walk, name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if !w.read {
+        w.read = true
+        for d in places() { w.list(d, 0) }
+        if w.files.len() == 0 { for d in configured() { w.list(d, 0) } }
+    }
+    let want = squashed(std.bytes.of_str(name))
+    if want.len() == 0 { return .None }
+    let bold: Option<str> = .None
+    for path in w.files {
+        let kind = style(std.bytes.of_str(path), want)
+        if kind == .Some(false) { return .Some(path.clone()) }
+        if kind == .Some(true) && bold is .None { bold = .Some(path.clone()) }
+    }
+    bold
+}
+
+/// Whether `path` is a file of the family: .Some(true) for its bold one.
+priv fn style(path: [u8], want: [u8]) -> Option<bool> {
+    let (name, dot): (u64, u64) = (0, path.len())
+    for i in 0..path.len() {
+        if path[i] == '/' { name = i + 1 }
+        if path[i] == '.' { dot = i }
+    }
+    // A variable font tells its axes: Inter[opsz,wght].ttf.
+    for i in name..std.num.max(dot, name) { if path[i] == '[' && i < dot { dot = i } }
+    let stem = squashed(path[name..std.num.max(dot, name)])
+    if !std.bytes.starts_with(stem, want) { return .None }
+    let rest = stem[want.len()..]
+    if rest.len() == 0 || rest.eq("regular") || rest.eq("variable") { return .Some(false) }
+    if rest.eq("bold") { .Some(true) } else { .None }
+}
+
+/// Letters and digits alone, small.
+priv fn squashed(name: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in name {
+        if c >= 'A' && c <= 'Z' { out.push(c + 32) } else if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { out.push(c) }
+    }
+    out
+}
+
+/// Files of a directory by name, then what is in its directories by name.
+priv fn Walk.list(mut w: Walk, dir: str, depth: u32) needs { std.sys.Fs } {
+    if depth > DEEP || w.left == 0 { return }
+    let names: Vec<str> = []
+    let dirs: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? Vec<std.sys.DirEntry>.new() {
+        if w.left == 0 { break }
+        w.left -= 1
+        let path = "${dir}/${e.name}"
+        if e.kind is .Dir { dirs.push(path) } else if path.ends_with(".ttf") || path.ends_with(".otf") || path.ends_with(".TTF") || path.ends_with(".OTF") { names.push(path) }
+        else if !(e.kind is .File) && (std.sys.Fs.exists("${path}/.") ?? false) { dirs.push(path) }
+    }
+    std.slice.sort(mut names)
+    std.slice.sort(mut dirs)
+    for n in names { w.files.push(n.clone()) }
+    for d in dirs { w.list(d, depth + 1) }
+}
+
+priv fn places() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    let home = std.os.env("HOME") ?? ""
+    for d in scootui.draw.theme.data_dirs() {
+        all.push("${d}/fonts")
+        if all.len() == 1 && home != "" { all.push("${home}/.fonts") }
+    }
+    if home != "" { all.push("${home}/.nix-profile/share/fonts") }
+    let user = std.os.env("USER") ?? ""
+    if user != "" { all.push("/etc/profiles/per-user/${user}/share/fonts") }
+    for d in ["/usr/share/fonts", "/usr/local/share/fonts", "/run/current-system/sw/share/X11/fonts", "/run/current-system/sw/share/fonts"] { all.push(d.clone()) }
+    let once: Vec<str> = []
+    for d in all { if !once.contains(d) { once.push(d.clone()) } }
+    once
+}
+
+/// The directories that fontconfig's files name.
+priv fn configured() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let c = Configs {}
+    let own = std.os.env("FONTCONFIG_FILE") ?? ""
+    c.read(if own != "" { own } else { "/etc/fonts/fonts.conf" }, 0)
+    c.dirs
+}
+
+priv struct Configs {
+    dirs: Vec<str> = []
+    seen: Vec<str> = []
+}
+
+priv fn Configs.read(mut c: Configs, path: str, depth: u32) needs { std.sys.Env, std.sys.Fs } {
+    if depth > CONFIG_DEEP || c.seen.len() >= MAX_CONFIGS || c.seen.contains(path) { return }
+    c.seen.push(path.clone())
+    let held = try { std.sys.Fs.read_regular_bounded(path, MAX_CONFIG)?.into_vec() } catch { std.sys.IoError { .. } => {
+        // A directory of them: those that end in .conf, by name.
+        let inner: Vec<str> = []
+        for e in std.sys.Fs.list(path) ?? Vec<std.sys.DirEntry>.new() { if e.name.ends_with(".conf") { inner.push("${path}/${e.name}") } }
+        std.slice.sort(mut inner)
+        for p in inner { c.read(p, depth + 1) }
+        return
+    } }
+    let text: [u8] = held[..]
+    let at: u64 = 0
+    while at < text.len() {
+        let open = text.find_byte(at, text.len(), '<')
+        at = open + 1
+        let rest = text[std.num.min(at, text.len())..]
+        let (is_dir, is_include) = (std.bytes.starts_with(rest, "dir>") || std.bytes.starts_with(rest, "dir "), std.bytes.starts_with(rest, "include>") || std.bytes.starts_with(rest, "include "))
+        if !is_dir && !is_include { continue }
+        let from = text.find_byte(at, text.len(), '>') + 1
+        if from >= text.len() { return }
+        let to = text.find_byte(from, text.len(), '<')
+        let said = std.text.from_utf8_lossy(text[from..to]).trim()
+        let xdg = std.text.from_utf8_lossy(text[at..from]).contains("prefix=\"xdg\"")
+        at = to
+        let home = std.os.env("HOME") ?? ""
+        let whole = if said.starts_with("~") { "${home}${said[1..]}" } else if said.starts_with("/") { said.clone() }
+            else if xdg { "${home}/${if is_dir { ".local/share" } else { ".config" }}/${said}" }
+            else { "${std.path.parent(path) ?? "/"}/${said}" }
+        if is_dir { if !c.dirs.contains(whole) { c.dirs.push(whole) } } else { c.read(whole, depth + 1) }
+    }
+}

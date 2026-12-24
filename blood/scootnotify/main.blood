@@ -12,7 +12,9 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         .Help => print("${HELP}\n")
         .Version => print("scootnotify ${VERSION}\n")
         .Check { config } => check(config ?? default_path())
-        .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys } { serve(Options { config: config.clone(), font: font.clone() }) }
+        .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } {
+            serve(Options { config: config.clone(), font: font.clone() })
+        }
         .Ask { .. } | .Wait { .. } => provide { scootkit.sys.Sys } { ask(errand) }
     }
 }
@@ -26,7 +28,9 @@ priv fn print(text: str) -> u8 needs { std.sys.Stdio } {
 priv fn check(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     let found = try {
         let .Some(bytes) = read_config(path)? else { return print("${path}: no config, built-in defaults apply\n") }
-        let _ = parse_config(bytes)?
+        let d = Dressed { look: Look {} }
+        d.own(parse_config(bytes)?.styled, path)
+        for n in d.notes { std.sys.Stdio.eprintln("scootnotify: ${n}") }
         ""
     } catch { Refused { why } => why }
     if found == "" { return print("${path}: valid\n") }

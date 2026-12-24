@@ -17,12 +17,16 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Scoot, Source, SourceTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
+/// How long scoot may take to name its windows, in nanoseconds.
+priv const SEEK: u64 = 100_000_000
 /// How long the socket rests when no more clients can be taken in.
 priv const REST: u64 = 1000
+/// The margin around the cards when no scoot says its gap.
+priv const USUAL_GAP: i64 = 12
 
 priv struct House {
     link: dbus.Link
@@ -37,13 +41,28 @@ priv struct House {
     /// Goes off when the hours change, or the clock is set.
     wall: i32 = -1
     wall_at: Option<i64> = .None
+    /// The cards on screen; none without a compositor.
+    screen: Vec<Screen> = []
+    /// The settings in force, their file, and where the look is.
+    c: Config
     config: str
+    looks: str
     ids: str = ""
     line: Vec<u8> = []
     said: Vec<u8> = []
+    /// Something may have changed that the center shows.
+    touched: bool = false
+    /// The window of what is pointed at, and the question to scoot about it.
+    marker: Marker = Marker {}
+    seeking: Vec<scootkit.control.Call> = []
+    sought: u64 = 0
+    /// The line on which scoot tells of toasts.
+    told: Vec<scootkit.control.Call> = []
+    /// The compositor said something that is still to be read.
+    listening: bool = false
 }
 
-pub fn serve(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn serve(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } {
     std.sys.Process.ignore_sigpipe()
     scootkit.sys.small_pages()
     let why = try { provide { Zone.Here, Kin.Proc } { run(o)? } } catch { Stopped { code, why } => {
@@ -68,7 +87,7 @@ priv fn settings(path: str) -> Config needs { std.sys.Fs, std.os.Libc } fails { 
     parse_config(bytes)?
 }
 
-priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Zone, Kin } fails { Stopped } {
+priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } fails { Stopped } {
     let path = o.config ?? default_path()
     let refused = ""
     let config = try { settings(path)? } catch { Refused { why } => {
@@ -76,11 +95,14 @@ priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sy
         warn("${why}; running on built-in defaults")
         Config {}
     } }
+    let looks = state_dir()
+    let look = dressed(config, path, looks, true) catch { _ => Dressed { look: Look {} } }
+    for n in look.notes { warn(n) }
     let link = join_bus()?
     let server = try { scootkit.control.Server.claim("scootnotify", scootkit.control.socket_path("scootnotify")?)? } catch {
         scootkit.control.Unusable { why } => return stop(1, why)?
     }
-    let h = House { link, s: Service {}, server, launcher: scootkit.proc.Launcher.new(), config: path.clone(), ids: ids_path() }
+    let h = House { link, s: Service {}, server, launcher: scootkit.proc.Launcher.new(), c: config.clone(), config: path.clone(), looks, ids: ids_path() }
     h.s.machine = machine_id()
     if h.ids != "" {
         h.s.desk.ids = Ids.after(read_ids(std.sys.Fs.read(h.ids) ?? Vec<u8>.new()))
@@ -90,10 +112,14 @@ priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sy
     let start = now()
     h.s.follow(config, start)
     h.icons(config)
-    warn("this build draws no cards: they are kept, told and listed")
+    try {
+        h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP)?)
+        h.s.headless = false
+        h.listen()
+    } catch { Blind { why } => warn(why) }
     if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, start) }
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
-    while h.settle() {
+    while h.settle()? {
         h.expect(mut turn)
         turn.wait(std.perf.now_ns())
         while turn.next() is .Some((who, how)) { h.woke(who, how) }
@@ -111,11 +137,15 @@ priv fn House.icons(mut h: House, c: Config) {
 
 /// Takes in what came and sends what follows from it. False once the bus is
 /// gone.
-priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Zone, Kin } {
+priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } fails { Stopped } {
     let t = now()
     while h.link.conn.next() is .Some(e) { h.s.hear(mut h.link.conn, e, t) }
     h.s.hurry(mut h.link.conn)
     h.s.tick(mut h.link.conn, t)
+    try { h.show(t)? } catch { scootui.shell.Lost { why } => {
+        let _ = why
+        return stop(1, "the compositor went away")?
+    } }
     // On disk before anyone is told of the new numbers.
     if h.s.desk.ids.owed { h.write_ids() }
     if h.s.jobs.len() > 0 {
@@ -132,6 +162,195 @@ priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, sc
     !h.link.finish()
 }
 
+/// Brings the screen up to the desk, and does what the user asked for there.
+priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone } fails { scootui.shell.Lost } {
+    if h.screen.len() == 0 { return }
+    let ns = std.perf.now_ns()
+    if h.listening {
+        h.listening = false
+        h.screen[0].sh.read()?
+    }
+    let wishes: Vec<Wish> = []
+    h.screen[0].hear(ns, mut wishes)?
+    for w in wishes { h.grant(w, t) }
+    if wishes.len() > 0 { h.s.tick(mut h.link.conn, t) }
+    let taken: Vec<u32> = []
+    h.screen[0].presented(mut taken)
+    for id in taken { h.s.desk.presented(id, t) }
+    h.s.desk.pause(h.screen[0].holds(), t.at)
+    if h.feed.bells != h.screen[0].bells { h.screen[0].set_bells(h.feed.bells) }
+    if std.mem.replace(mut h.screen[0].pane.seeks, false) { h.feed.seek() }
+    h.show_center(ns, t)?
+    h.mark(ns)
+    if h.s.moved || h.screen[0].stale || h.screen[0].old(t.wall) {
+        h.s.moved = false
+        let (fresh, gone) = (std.mem.take(mut h.s.fresh), std.mem.take(mut h.s.gone))
+        h.screen[0].refresh(h.s.desk, fresh, gone, ns, t.wall)
+    }
+    h.screen[0].draw(ns)?
+    h.screen[0].draw_toast(ns)?
+    h.screen[0].cool(ns)
+    for id in h.screen[0].moves.landed { if h.s.desk.put_away(id) is .Some(hue) { h.feed.received(hue, t.wall) } }
+    h.screen[0].moves.landed.clear()
+    for line in h.screen[0].warnings { warn(line) }
+    h.screen[0].warnings.clear()
+    h.screen[0].sh.flush()?
+}
+
+/// The same for the center.
+priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } fails { scootui.shell.Lost } {
+    h.screen[0].center_shown()
+    if h.screen[0].pane.looked {
+        h.screen[0].pane.looked = false
+        if h.s.desk.look() { h.touched = true }
+    }
+    if h.touched || h.screen[0].pane.stale || h.screen[0].pane.old(t.wall) { h.screen[0].fill_center(h.s.desk, h.s.quiet.status, h.s.quiet.hours, ns, t.wall) }
+    h.touched = false
+    h.screen[0].draw_center(ns)?
+    for on in h.screen[0].pane.told { if h.s.wanted & CENTER != 0 {
+        let line: Vec<u8> = []
+        say(mut line, "center")
+        say_flag(mut line, "open", on)
+        close(mut line)
+        h.s.heard.push(Heard { kind: CENTER, line })
+    } }
+    h.screen[0].pane.told.clear()
+}
+
+/// Has the bar mark the window that what is pointed at came from.
+priv fn House.mark(mut h: House, ns: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let spot: Option<Aimed> = if h.screen[0].pane.entry() is .Some(key) { .Some(.Entry(key)) } else if h.screen[0].over() is .Some(id) { .Some(.Card(id)) } else { .None }
+    let what = h.marker.aim(spot)
+    if !h.marker.asks() { h.stop_seeking() }
+    match what {
+        .Nothing => {}
+        .Unmark => h.feed.point(.None)
+        .Find(_) => {
+            h.stop_seeking()
+            h.sought = ns + SEEK
+            try {
+                h.seeking.push(scootkit.control.Call.to(scootkit.control.scoot_path() ?? "", "{\"type\":\"windows\"}\n")?)
+            } catch { std.os.Errno { .. } => h.found("") }
+        }
+    }
+    let map = h.marker.map()
+    if map != h.screen[0].map {
+        h.screen[0].map = map
+        h.screen[0].stale = true
+    }
+}
+
+priv fn House.stop_seeking(mut h: House) needs { std.os.Libc } {
+    for c in h.seeking { c.close() }
+    h.seeking.clear()
+}
+
+/// scoot named its windows; it said nothing if `reply` is empty.
+priv fn House.found(mut h: House, reply: str) {
+    let windows = read_windows(reply) ?? []
+    let (from, hue): (Option<Source>, u32) = (.None, scootkit.hue.NONE)
+    match h.marker.wanted() {
+        .Some(.Card(id)) => { if h.s.desk.card(id) is .Some(i) {
+            let c = h.s.desk.cards[i]
+            from = find_source(windows, c.origin, c.note.entry, c.note.app)
+            hue = c.note.hue()
+        } }
+        .Some(.Entry(key)) => { if h.s.desk.entry(key) is .Some(i) {
+            let e = h.s.desk.past[i]
+            from = find_source(windows, e.origin, e.note.entry, e.note.app)
+            hue = e.note.hue()
+        } }
+        .None => {}
+    }
+    h.marker.learn(from)
+    h.feed.point(if from is .Some(f) { .Some(Mark { window: f.window, hue: if hue == scootkit.hue.NONE { .None } else { .Some(hue) } }) } else { .None })
+}
+
+/// Asks scoot to tell of toasts.
+priv fn House.listen(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(path) = scootkit.control.scoot_path() else { return }
+    try { h.told.push(scootkit.control.Call.to(path, LISTEN)?) } catch { std.os.Errno { code } => {
+        if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts are off until a restart") }
+    } }
+}
+
+/// Reads what scoot tells.
+priv fn House.hear_scoot(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    while h.told.len() > 0 {
+        let line = try { h.told[0].next_line(0)? } catch { std.os.Errno { code } => {
+            if code == std.os.ETIMEDOUT { return }
+            Option<str>.None
+        } }
+        let what: Told = if line is .Some(l) { if l.len() > MAX_TOLD { .Refused } else { read_told(l) } } else { .Refused }
+        match what {
+            .Toast(t) => {
+                let why = h.screen[0].pop(t.clone(), std.perf.now_ns())
+                if why != "" { warn(why) }
+            }
+            .Other => {}
+            .Refused => {
+                warn(if line is .Some(_) { "scoot refused the toast subscription; no scoot toasts" } else { "scoot's event subscription is gone; toasts are off until a restart" })
+                h.told[0].close()
+                h.told.clear()
+            }
+        }
+    }
+}
+
+/// Does what a click asked for.
+priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+    match w {
+        .Dismiss(id) => { let _ = h.s.desk.dismiss(id) }
+        .ClearAll => h.s.desk.dismiss_all()
+        .Click { .. } => {}
+        .Past(p) => h.serve_plea(p, t)
+        .Act { id, key, token } => {
+            if key == "" { h.visit(id, token, t) } else { let _ = h.s.desk.act(id, key, token) }
+        }
+    }
+    h.touched = true
+    h.s.tell(mut h.link.conn, t)
+}
+
+/// Does what was asked for in the center. What leads elsewhere closes it.
+priv fn House.serve_plea(mut h: House, p: Plea, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+    let done = false
+    match p {
+        .Visit { key, token } => {
+            let .Some(i) = h.s.desk.entry(key) else { return }
+            let e = h.s.desk.past[i].clone()
+            let there = raise(e.origin, e.note.entry, e.note.app)
+            done = h.s.desk.act_past(key, "default", token) == .Done || there || h.s.desk.restore(.Some(key), t) is .Some(_)
+        }
+        .Act { key, action, token } => {
+            let how = h.s.desk.act_past(key, action, token)
+            done = how == .Done || action == "default" && how != .Unknown && h.s.desk.restore(.Some(key), t) is .Some(_)
+        }
+        .Forget(key) => { let _ = h.s.desk.clear(key) }
+        .ForgetApp(app) => { let _ = h.s.desk.clear_all(.Some(app.clone())) }
+        .ForgetAll => { let _ = h.s.desk.clear_all(.None) }
+        .TurnDnd => h.s.quiet.choose(!h.s.quiet.status.on, (t.wall / 1000).to_i64())
+        .Leave => done = true
+    }
+    if done { h.screen[0].close_center() }
+}
+
+/// Goes to the window something came from, if there is one.
+priv fn raise(origin: [u32], entry: str, app: str) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(from) = find_source(ask_windows(250), origin, entry, app) else { return false }
+    let .Some(path) = scootkit.control.scoot_path() else { return false }
+    let _ = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${from.window}}\n")
+    true
+}
+
+/// Goes to the window that card `id` came from; its app does its own part.
+priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(at) = h.s.desk.card(id) else { return }
+    let c = h.s.desk.cards[at].clone()
+    let _ = raise(c.origin, c.note.entry, c.note.app)
+    h.s.went(id, token, mut h.link.conn, t)
+}
+
 /// Says what the next sleep is to end for.
 priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     turn.clear()
@@ -145,6 +364,17 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
     if h.bar.len() > 0 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
     turn.on(h.watch, scootkit.turn.IN, .BarWatch)
     turn.on(h.wall, scootkit.turn.IN, .Wall)
+    if h.screen.len() > 0 {
+        turn.on(h.screen[0].sh.wire.socket, scootkit.turn.IN, .Screen)
+        if h.screen[0].wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Redraw, ns) } else { turn.still(.Redraw) }
+        if h.screen[0].pane.wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Center, ns) } else { turn.still(.Center) }
+        if h.screen[0].toast_wakes(std.perf.now_ns()) is .Some(ns) { turn.wake(.Toast, ns) } else { turn.still(.Toast) }
+        if h.told.len() > 0 { turn.on(h.told[0].socket(), scootkit.turn.IN, .Scoot) }
+        if h.seeking.len() > 0 {
+            turn.on(h.seeking[0].socket(), scootkit.turn.IN, .Source)
+            turn.wake(.SourceTime, h.sought)
+        } else { turn.still(.SourceTime) }
+    }
     alarm(mut turn, .Card, h.s.desk.due())
     alarm(mut turn, .BarTime, h.feed.due())
     alarm(mut turn, .Hurry, if h.s.waits() { .Some(now().at + 10) } else { .None })
@@ -158,7 +388,9 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
 
 priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if at is .Some(ms) { turn.wake(who, ms * 1_000_000) } else { turn.still(who) } }
 
-priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Zone, Kin } {
+priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } {
+    // Whoever spoke may have changed the history, but for the screen itself.
+    if who != .Screen && who != .Redraw && who != .Center && who != .Toast { h.touched = true }
     match who {
         .Bus => h.link.turn(true, false, false)
         .Door => h.server.accept()
@@ -173,14 +405,28 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.o
         .Bar => h.hear_bar()
         .BarWatch => { if h.appeared() { h.feed.appeared() } }
         // What these are for is done as the turn settles.
-        .BarTime | .Card | .Hurry => {}
+        .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast => {}
+        .Screen => h.listening = true
         .Rest => h.server.rested()
+        .Scoot => h.hear_scoot()
+        .Source => { if h.seeking.len() > 0 {
+            let line = try { h.seeking[0].next_line(0)? ?? "" } catch { std.os.Errno { code } => {
+                if code == std.os.ETIMEDOUT { return }
+                ""
+            } }
+            h.stop_seeking()
+            h.found(line)
+        } }
+        .SourceTime => {
+            h.stop_seeking()
+            h.found("")
+        }
     }
     let _ = how
 }
 
 /// Serves client `i` what it asked.
-priv fn House.client(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
+priv fn House.client(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     if h.server.behind(i) { h.server.flush(i) }
     h.server.receive(i)
     if h.server.subscribed(i) {
@@ -198,7 +444,7 @@ priv fn House.client(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, sc
 }
 
 /// Answers the request in `line`.
-priv fn House.request(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
+priv fn House.request(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     h.said.clear()
     let r = try { read_request(h.line)? } catch { Wrong { why } => {
         say_error(mut h.said, why)
@@ -226,8 +472,21 @@ priv fn House.request(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, s
             } else { say_error(mut h.said, "at most 4 connections may be subscribed at once") }
         }
         .Reload { look } => h.reload(look, t)
-        .Center(_) => say_error(mut h.said, "the notification center needs a compositor: this daemon runs headless")
-        .Stack => say_error(mut h.said, "the card stack needs a compositor: this daemon runs headless")
+        .Center(ask) => {
+            if h.screen.len() == 0 { say_error(mut h.said, "the notification center needs a compositor: this daemon runs headless") } else {
+                let why = match ask.to {
+                    .None => ""
+                    .Some(.On) => h.screen[0].open_center(ask)
+                    .Some(.Off) => {
+                        h.screen[0].close_center()
+                        ""
+                    }
+                    .Some(.Toggle) => h.screen[0].toggle_center(ask, std.perf.now_ns())
+                }
+                if why == "" { h.screen[0].tell_center(mut h.said) } else { say_error(mut h.said, why) }
+            }
+        }
+        .Stack => { if h.screen.len() > 0 { h.screen[0].tell(mut h.said) } else { say_error(mut h.said, "the card stack needs a compositor: this daemon runs headless") } }
         _ => {}
     }
     h.server.reply(i, h.said)
@@ -238,32 +497,35 @@ priv fn House.go(mut h: House, id: Option<u32>, t: Now) needs { std.sys.Host, st
     if id is .None && n == 0 { return say_error(mut h.said, "no notification to go to") }
     let i = if id is .Some(k) { h.s.desk.card(k) } else { Option<u64>.Some(n - 1) }
     let .Some(at) = i else { return say_error(mut h.said, "unknown notification id ${id ?? 0}") }
-    let c = h.s.desk.cards[at].clone()
-    if find_source(ask_windows(250), c.origin, c.note.entry, c.note.app) is .Some(from) {
-        if scootkit.control.scoot_path() is .Some(path) { let _ = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${from.window}}\n") }
-    }
-    h.s.went(c.id, mut h.link.conn, t)
+    h.visit(h.s.desk.cards[at].id, "", t)
     done(mut h.said)
 }
 
 /// scoot's windows; none if it does not say in time.
 priv fn ask_windows(wait: i32) -> Vec<Window> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    let .Some(path) = scootkit.control.scoot_path() else { return [] }
-    let line = try {
-        let call = scootkit.control.Call.to(path, "{\"type\":\"windows\"}\n")?
-        defer call.close()
-        call.next_line(wait)?
-    } catch { std.os.Errno { .. } => .None }
-    let .Some(reply) = line else { return [] }
+    let .Some(reply) = ask_scoot("windows", wait) else { return [] }
     read_windows(reply) ?? []
 }
 
-priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Host, std.os.Libc, Zone } {
-    if look { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
-    let c = try { settings(h.config)? } catch { Refused { why } => return say_error(mut h.said, why) }
-    h.s.follow(c, t)
-    h.icons(c)
+/// Reads the settings and the look again, or the look alone. What is refused
+/// leaves everything as it is.
+priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+    let c = if look { h.c.clone() } else { try { settings(h.config)? } catch { Refused { why } => return say_error(mut h.said, why) } }
+    if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
+    let d = try { dressed(c, h.config, h.looks, false)? } catch { Unread { why } => return say_error(mut h.said, why) }
+    if look && !c.look { d.notes.insert(0, "look = false in the config: the look layer is not applied") ?? () }
+    for n in d.notes { warn("note: ${n}") }
+    if !look {
+        h.s.follow(c, t)
+        h.icons(c)
+        h.c = c.clone()
+    }
+    if h.screen.len() > 0 {
+        let gap = if look { h.screen[0].gap } else { scootkit.control.layout_gap() ?? h.screen[0].gap }
+        h.screen[0].follow(c, .Some(d.look), gap)
+    }
     done(mut h.said)
+    if look { h.said.clear(); h.said.push_str("{\"type\":\"ok\",\"scope\":\"look\"}\n") }
 }
 
 /// Runs what a rule asks for.

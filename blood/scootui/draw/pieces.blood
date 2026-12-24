@@ -1,0 +1,246 @@
+/// What cards and panels are made of beyond plain shapes: graded and washed
+/// fills, a mark along the side, pictures, a cross, a ring that shows a value.
+namespace scootui.draw.layer
+
+/// A color that turns into another from the first row to the last.
+@derive(Copy, Eq)
+pub struct Grade {
+    pub top: scootkit.tile.Color
+    pub bottom: scootkit.tile.Color
+}
+
+pub fn flat(color: scootkit.tile.Color) -> Grade { Grade { top: color, bottom: color } }
+
+/// The color of row `row` of `rows`.
+pub fn Grade.row(g: Grade, row: i64, rows: i64) -> scootkit.tile.Color {
+    if g.top == g.bottom { return g.top }
+    scootui.draw.geom.mix(g.top, g.bottom, std.num.min((row * 2 + 1) * 255 / (rows * 2), 255).to_u32())
+}
+
+pub fn Layer.fill_graded(mut l: Layer, r: Rounded, g: Grade, alpha: u32) {
+    if g.top == g.bottom { return l.fill(r, Ink { color: g.top, alpha }) }
+    for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+        let (bent, ink) = (r.bent(y), Ink { color: g.row(y - r.rect.y, r.rect.h), alpha })
+        l.ends(r, y, bent, ink)
+        l.run(r.rect.x + bent, r.rect.right() - bent, y, ink)
+    }
+}
+
+/// A mark `width` wide down the left side, cut by the shape's corners.
+pub fn Layer.side(mut l: Layer, r: Rounded, width: i64, ink: Ink) {
+    let width = std.num.min(width, r.rect.w)
+    for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+        if r.bent(y) == 0 { l.run(r.rect.x, r.rect.x + width, y, ink) } else {
+            for x in r.rect.x..r.rect.x + width { l.blend(x, y, ink.color, of(ink.alpha, r.cover(x, y))) }
+        }
+    }
+}
+
+/// The light a shape gives off, painted around it but not under it.
+pub fn Layer.halo(mut l: Layer, s: Shadow, r: Rounded, reach: i64, color: scootkit.tile.Color) {
+    let box = r.rect
+    for y in std.num.max(box.y - reach, 0)..std.num.min(box.bottom() + reach, l.height) {
+        let v = std.num.min(y - box.y, box.bottom() - 1 - y)
+        let hole = r.covered(y)
+        for x in std.num.max(box.x - reach, 0)..std.num.min(box.right() + reach, l.width) {
+            if x >= hole.0 && x < hole.1 { continue }
+            let a = s.at(std.num.min(x - box.x, box.right() - 1 - x), v)
+            if a != 0 { l.lay(x, y, of(color.b.to_u32(), a) | of(color.g.to_u32(), a) << 8 | of(color.r.to_u32(), a) << 16 | a << 24) }
+        }
+    }
+}
+
+/// Lays one pixel, already multiplied by its alpha, over another.
+pub fn Layer.lay(mut l: Layer, x: i64, y: i64, pixel: u32) {
+    if x < 0 || y < 0 || x >= l.width || y >= l.height { return }
+    let at = ((y * l.width + x) * 4).to_u64()
+    l.pixels.put_u32_le(at, laid(std.bytes.load_u32_le(l.pixels, at), pixel))
+}
+
+/// `pixel + under * (255 - alpha) / 255`, to the nearest, in every channel.
+priv fn laid(under: u32, pixel: u32) -> u32 {
+    let keep = 255 - (pixel >> 24)
+    if keep == 255 { return under }
+    if keep == 0 { return pixel }
+    let sum: u32 = 0
+    for k: u32 in 0..4 {
+        let c = (pixel >> k * 8 & 0xff) + of(under >> k * 8 & 0xff, keep)
+        sum |= std.num.min(c, 255) << k * 8
+    }
+    sum
+}
+
+/// A square picture, blue first and multiplied by its alpha.
+pub struct Picture {
+    pub side: i64
+    pub pixels: Vec<u8>
+}
+
+/// Puts `p` in the square of `side` at `x`, `y`: each pixel the mean of those
+/// it covers, so thin lines of a larger picture stay.
+pub fn Layer.shrink(mut l: Layer, p: Picture, x: i64, y: i64, side: i64) {
+    if p.side <= 0 || side <= 0 || p.pixels.len() < (p.side * p.side * 4).to_u64() { return }
+    for v in std.num.max(-y, 0)..std.num.min(side, l.height - y) {
+        let (top, bottom) = covers(v, p.side, side)
+        for u in std.num.max(-x, 0)..std.num.min(side, l.width - x) {
+            let (left, right) = covers(u, p.side, side)
+            // Two channels a word: at most 256 rows and columns of 255 fit.
+            let (rb, ag): (u64, u64) = (0, 0)
+            for sy in top..bottom {
+                for sx in left..right {
+                    let c = std.bytes.load_u32_le(p.pixels, ((sy * p.side + sx) * 4).to_u64()).to_u64()
+                    rb += c & 0xff | (c & 0xff0000) << 16
+                    ag += c >> 8 & 0xff | (c & 0xff000000) << 8
+                }
+            }
+            let n = ((bottom - top) * (right - left)).to_u64()
+            let pixel = mean(rb, n) | mean(ag, n) << 8 | mean(rb >> 32, n) << 16 | mean(ag >> 32, n) << 24
+            l.lay(x + u, y + v, pixel)
+        }
+    }
+}
+
+priv fn mean(sum: u64, n: u64) -> u32 { (((sum & 0xffff_ffff) + n / 2) / n).to_u32() }
+
+/// The samples of `from` that pixel `at` of `to` covers, at least one.
+priv fn covers(at: i64, from: i64, to: i64) -> (i64, i64) {
+    let lo = at * from / to
+    (lo, std.num.min(std.num.max((at + 1) * from / to, lo + 1), from))
+}
+
+/// Puts `p` at `x`, `y` in its own size, its corners cut round.
+pub fn Layer.cut_picture(mut l: Layer, p: Picture, x: i64, y: i64, radius: i64) {
+    if p.pixels.len() < (p.side * p.side * 4).to_u64() { return }
+    let r = rounded(scootui.draw.geom.Rect { x, y, w: p.side, h: p.side }, radius)
+    for v in std.num.max(-y, 0)..std.num.min(p.side, l.height - y) {
+        for u in std.num.max(-x, 0)..std.num.min(p.side, l.width - x) {
+            let pixel = std.bytes.load_u32_le(p.pixels, ((v * p.side + u) * 4).to_u64())
+            let share = r.cover(x + u, y + v)
+            l.lay(x + u, y + v, if share == 255 { pixel } else { dimmed(pixel, share) })
+        }
+    }
+}
+
+priv fn dimmed(pixel: u32, share: u32) -> u32 {
+    of(pixel & 0xff, share) | of(pixel >> 8 & 0xff, share) << 8 | of(pixel >> 16 & 0xff, share) << 16 | of(pixel >> 24, share) << 24
+}
+
+/// A cross from corner to corner of `box`, its strokes `width` thick with round
+/// ends.
+pub fn Layer.cross(mut l: Layer, box: scootui.draw.geom.Rect, width: f32, color: scootkit.tile.Color) {
+    let side = std.num.min(box.w, box.h).to_f32()
+    if side <= width { return }
+    let half = std.f32.max(width, 1.0) / 2.0
+    let (lo, hi) = (half, side - half)
+    for v in 0..box.h {
+        for u in 0..box.w {
+            let (x, y) = (u.to_f32() + 0.5, v.to_f32() + 0.5)
+            let far = std.f32.min(from_line(x, y, lo, lo, hi, hi), from_line(x, y, hi, lo, lo, hi))
+            l.blend(box.x + u, box.y + v, color, level(half + 0.5 - far))
+        }
+    }
+}
+
+/// How far `x`, `y` is from the line between two points.
+priv fn from_line(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let (dx, dy) = (bx - ax, by - ay)
+    let t = std.f32.clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0.0, 1.0)
+    let (cx, cy) = (ax + t * dx - x, ay + t * dy - y)
+    (cx * cx + cy * cy).sqrt()
+}
+
+/// A ring just inside `box` that shows `value` of 100, clockwise from the top,
+/// in `ink`, and the rest in `track`.
+pub fn Layer.ring(mut l: Layer, box: scootui.draw.geom.Rect, stroke: i64, value: i64, track: Ink, ink: scootkit.tile.Color) {
+    if box.is_empty() || stroke == 0 { return }
+    let (cx, cy) = (box.x.to_f64() + box.w.to_f64() / 2.0, box.y.to_f64() + box.h.to_f64() / 2.0)
+    let outer = std.num.min(box.w, box.h).to_f64() / 2.0
+    let inner = std.f64.max(outer - stroke.to_f64(), 0.0)
+    let share = std.num.min(value, 100).to_f64() / 100.0
+    for y in box.y..box.bottom() {
+        for x in box.x..box.right() {
+            let (rest, done): (u32, u32) = (0, 0)
+            for i: i64 in 0..4 {
+                let (sx, sy): (f64, f64) = (0.25 + (i & 1).to_f64() / 2.0, 0.25 + (i >> 1).to_f64() / 2.0)
+                let (dx, dy) = (x.to_f64() + sx - cx, y.to_f64() + sy - cy)
+                let far = (dx * dx + dy * dy).sqrt()
+                if far < inner || far > outer { continue }
+                let turn = (std.f64.atan2(dy, dx) + 1.5707963267948966) / 6.283185307179586
+                if turn < 0.0 { turn += 1.0 }
+                if share > 0.0 && (share >= 1.0 || turn <= share) { done += 1 } else { rest += 1 }
+            }
+            l.blend(x, y, track.color, rest * track.alpha / 4)
+            l.blend(x, y, ink, done * 255 / 4)
+        }
+    }
+}
+
+/// Lays a whole layer over this one: its corner at `x`, `y` when `scale` is 1,
+/// else grown or shrunk around its middle; `alpha` of 255 of it.
+pub fn Layer.compose(mut l: Layer, from: Layer, x: i64, y: i64, scale: f32, alpha: u32) {
+    if from.width <= 0 || from.height <= 0 || alpha == 0 || !(scale > 0.0) { return }
+    let plain = (scale - 1.0).abs() < 1.0 / 256.0
+    let (w, h) = if plain { (from.width, from.height) } else { (scaled(from.width, scale), scaled(from.height, scale)) }
+    let (left, top) = (x + (from.width - w >> 1), y + (from.height - h >> 1))
+    let (x0, x1) = (std.num.max(left, 0), std.num.min(left + w, l.width))
+    if plain { return l.lay_rows(from, 0, h, x, y, alpha) }
+    for row in std.num.max(top, 0)..std.num.min(top + h, l.height) {
+        let v = tap((row - top) * ((from.height << 16) / h) + (from.height << 16) / h / 2 - 0x8000, from.height)
+        let step = (from.width << 16) / w
+        for column in x0..x1 {
+            let u = tap((column - left) * step + step / 2 - 0x8000, from.width)
+            let pixel = between(from.pixel(u.at, v.at), from.pixel(u.next, v.at), from.pixel(u.at, v.next), from.pixel(u.next, v.next), u.share, v.share)
+            l.over((row * l.width + column) * 4, pixel, alpha)
+        }
+    }
+}
+
+/// Lays rows `first` to `end` of a layer over this one, its corner at `x`, `y`.
+pub fn Layer.lay_rows(mut l: Layer, from: Layer, first: i64, end: i64, x: i64, y: i64, alpha: u32) {
+    let (x0, x1) = (std.num.max(x, 0), std.num.min(x + from.width, l.width))
+    for row in std.num.max(y + first, 0)..std.num.min(y + end, l.height) {
+        let (s, d) = (((row - y) * from.width + x0 - x) * 4, (row * l.width + x0) * 4)
+        l.lay_row(d, from.pixels, s, x1 - x0, alpha)
+    }
+}
+
+priv fn scaled(side: i64, scale: f32) -> i64 { std.num.clamp((side.to_f64() * scale.to_f64()).round().to_i64(), 1, 8192) }
+
+priv fn Layer.pixel(l: Layer, x: i64, y: i64) -> u32 { std.bytes.load_u32_le(l.pixels, ((y * l.width + x) * 4).to_u64()) }
+
+/// A place between two samples, and the next one's share of 256.
+@derive(Copy)
+priv struct Tap {
+    at: i64
+    next: i64
+    share: u32
+}
+
+priv fn tap(f: i64, len: i64) -> Tap {
+    let f = std.num.max(f, 0)
+    let at = std.num.min(f >> 16, len - 1)
+    let next = std.num.min(at + 1, len - 1)
+    Tap { at, next, share: if at == next { 0 } else { (f >> 8 & 0xff).to_u32() } }
+}
+
+pub fn Layer.over(mut l: Layer, at: i64, pixel: u32, alpha: u32) {
+    let at = at.to_u64()
+    l.pixels.put_u32_le(at, laid(std.bytes.load_u32_le(l.pixels, at), if alpha == 255 { pixel } else { dimmed(pixel, alpha) }))
+}
+
+/// A layer with nothing on it.
+pub fn blank(width: i64, height: i64) -> Layer { Layer { pixels: Vec.zeroed_u8((std.num.max(width, 0) * std.num.max(height, 0) * 4).to_u64()), width, height } }
+
+/// Lets nothing be there.
+pub fn Layer.clear(mut l: Layer) {
+    let length = l.pixels.len()
+    l.pixels.clear()
+    l.pixels.resize_u8(length, 0)
+}
+
+test "an empty layer is as large as before" {
+    let l = blank(3, 2)
+    l.pixels[5] = 9
+    l.clear()
+    assert l.pixels.len() == 24 && l.pixels[5] == 0
+}

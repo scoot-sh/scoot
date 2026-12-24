@@ -24,6 +24,7 @@ priv struct Street {
     broke: str = ""
 }
 
+priv const BELL: str = "{\"type\":\"layout\",\"outputs\":[{\"bar\":{\"x\":0,\"y\":0,\"width\":90,\"height\":9},\"modules\":[{\"id\":\"notifications\",\"x\":5,\"y\":1,\"width\":7,\"height\":7}]}]}"
 priv const HERE: Mark = Mark { window: 7, hue: .Some(20) }
 
 /// The daemon calls whenever the feed asks for it.
@@ -56,9 +57,10 @@ priv fn Street.step(mut w: Street, act: Turnout) {
             // One line, one answer; the last ends the call.
             let end = w.call.find("\n") ?? 0
             let line = w.call[0..end].clone()
-            if line.contains("\"set\"") { w.shown = Count { unread: count_said(line) } } else { w.marked = if line.contains("window\":7") { .Some(HERE) } else { .None } }
+            if line.contains("\"layout\"") {} else if line.contains("\"set\"") { w.shown = Count { unread: count_said(line) } } else { w.marked = if line.contains("window\":7") { .Some(HERE) } else { .None } }
             w.call = w.call[end + 1..w.call.len()].clone()
-            if w.f.reached(.Said("{\"type\":\"ok\"}"), w.at) != "" { w.broke = "a complaint though all is well" }
+            let reply = if line.contains("\"layout\"") { BELL } else { "{\"type\":\"ok\"}" }
+            if w.f.reached(.Said(reply), w.at) != "" { w.broke = "a complaint though all is well" }
         }
         .NoBell => {
             let end = w.call.find("\n") ?? 0
@@ -70,6 +72,7 @@ priv fn Street.step(mut w: Street, act: Turnout) {
             w.call = ""
             w.shown = Count {}
             w.marked = .None
+            // Whether it asked a question or not, it knows of no bell now.
             let _ = w.f.reached(match act { .Refuse => .Refused, .Absent => .Absent("no"), _ => .Lost("gone") }, w.at)
         }
         .Time => {
@@ -104,6 +107,8 @@ priv fn Street.mended(w: Street) -> str {
     if s.calls > before + 2 { return "it calls too often" }
     if s.shown.unread != s.want.unread { return "the bell shows what is no longer true" }
     if s.marked != s.pointed { return "the wrong window is marked" }
+    // It was told something: then the daemon knows where the bell is.
+    if s.shown.unread > 0 && s.f.bells.len() != 1 { return "it does not know where the bell is" }
     ""
 }
 
@@ -155,11 +160,14 @@ test "a bar that stays away is tried a few times, then left alone" {
     assert w.calls - calls == 9 && w.f.due() is .None && w.f.watches()
 }
 
+/// The first line of a call that tells of `c`.
 priv fn told(c: Count) -> str {
-    let f = Feed { icon_unread: "bell", icon_dnd: "bell-off", owes_mark: false }
+    let f = Feed { icon_unread: "bell", icon_dnd: "bell-off", owes_mark: false, receipt: c.receipt }
     f.show(c)
-    f.call(0) ?? ""
+    opening(f.call(0) ?? "")
 }
+
+priv fn opening(call: str) -> str { call[0..(call.find("\n") ?? 0) + 1].clone() }
 
 test "the bell's words" {
     let start = "{\"protocol\":1,\"type\":\"set\",\"id\":\"notifications\",\"value\":{"
@@ -168,7 +176,7 @@ test "the bell's words" {
     assert told(Count { dnd: true, unread: 3, receipt: .Some(Receipt { number: 9, hue: 4 }) }) == "${start}\"class\":\"muted\",\"count\":3,\"dnd\":true,\"icon\":\"bell-off\",\"received\":9,\"received-hue\":4,\"text\":\"DND 3\",\"tooltip\":\"3 notifications held by do-not-disturb -- click to let them through\"}}\n"
     let f = Feed { count: Count { unread: 1 }, owes_mark: false }
     f.show(Count { hue: .Some(3) })
-    assert (f.call(0) ?? "") == "${start}\"count\":0,\"dnd\":false,\"text\":\"\"}}\n"
+    assert opening(f.call(0) ?? "") == "${start}\"count\":0,\"dnd\":false,\"text\":\"\"}}\n"
 }
 
 test "what the bar refuses is told once" {
@@ -183,4 +191,57 @@ test "what the bar refuses is told once" {
     f.show(Count { unread: 3 })
     let _ = f.call(0)
     assert f.reached(.Absent("gone"), 0) == "cannot reach the bar (gone); leaving it"
+}
+
+test "a card in the bell is told once, with a new number each time" {
+    let f = Feed { owes_mark: false }
+    f.show(Count { unread: 1 })
+    let _ = f.call(0)
+    for _ in 0..2 { let _ = f.reached(.Said(BELL), 0) }
+    f.received(40, 1000)
+    f.show(Count { unread: 1 })
+    assert (f.call(0) ?? "").contains("\"received\":1001,\"received-hue\":40")
+    for _ in 0..2 { let _ = f.reached(.Said(BELL), 0) }
+    f.show(Count { unread: 1 })
+    assert f.call(0) is .None
+    // All seen: the next begins without it, but no number comes twice.
+    f.show(Count {})
+    assert !(f.call(0) ?? "").contains("received")
+    for _ in 0..2 { let _ = f.reached(.Said(BELL), 0) }
+    f.show(Count { unread: 1 })
+    assert !(f.call(0) ?? "").contains("received")
+    for _ in 0..2 { let _ = f.reached(.Said(BELL), 0) }
+    f.received(41, 5)
+    f.show(Count { unread: 1 })
+    assert (f.call(0) ?? "").contains("\"received\":1002")
+}
+
+test "the bells in the bar's layout, and nothing from a broken one" {
+    let whole = "{\"type\":\"layout\",\"outputs\":[{\"output\":\"A\",\"origin\":{\"x\":100,\"y\":-5},\"size\":{\"width\":800,\"height\":600},\"bar\":{\"x\":100,\"y\":-5,\"width\":800,\"height\":30},\"modules\":[{\"id\":\"clock\",\"x\":1,\"y\":1,\"width\":1,\"height\":1},{\"id\":\"notifications\",\"x\":500,\"y\":0,\"width\":20,\"height\":20}]},{\"output\":\"B\",\"bar\":null,\"modules\":[]},{\"output\":\"C\",\"bar\":{\"x\":0,\"y\":0,\"width\":9,\"height\":9},\"modules\":[]}]}"
+    let bells = read_bells(whole) ?? []
+    assert bells.len() == 1 && bells[0] == BellSpot { output: .Some("A"), origin: (100, -5), size: .Some((800, 600)), bar: Rect { x: 100, y: -5, w: 800, h: 30 }, bell: Rect { x: 500, y: 0, w: 20, h: 20 } }
+    assert bell_across(bells, .Some("A"), false, .Top) == .Some((410, 800))
+    // Another output, the other edge, or no name while there are several.
+    assert bell_across(bells, .Some("B"), false, .Top) is .None && bell_across(bells, .Some("A"), true, .Bottom) is .None && bell_across(bells, .None, false, .Top) is .None
+    assert (read_bells(whole.replace("\"width\":20", "\"width\":-20")) ?? []).len() == 0
+    assert read_bells("{\"type\":\"ok\"}") is .None && read_bells("") is .None
+    verify.property(seed: 5, trials: 3000) { mut t =>
+        let b = std.bytes.of_str(whole)
+        for _ in 0..1 + t.pick(4) { b[t.pick(b.len())] = t.pick(256).to_u8() }
+        if t.pick(3) == 0 { b.truncate(t.pick(b.len())) }
+        for s in read_bells(std.text.from_utf8_lossy(b)) ?? [] {
+            if s.bell.w < 0 || s.bar.h < 0 { return false }
+            let _ = bell_across([s.clone()], s.output, true, .Top)
+        }
+        true
+    }
+}
+
+test "the center hangs under the bell as far as the screen lets it" {
+    for center: i64 in 0..1000 { for left in [true, false] {
+        let .Some(m) = under(center, 1000, 12, 400, left) else { assert false }
+        let x = if left { m } else { 1000 - 400 - m }
+        assert x >= 12 && x <= 588 && (x == 12 || x == 588 || x == center - 200)
+    } }
+    assert under(5, 420, 12, 400, true) is .None
 }

@@ -1,0 +1,356 @@
+/// The open center: whatever is done to it, everything it aims at is there, and
+/// nothing moves in jumps.
+namespace scootnotify
+
+priv const WORDS: [str; 5] = ["", "a", "some words here", "incomprehensibilities of all kinds\nand sizes", "x\n\ny"]
+priv const GRAY: scootkit.tile.Color = scootkit.tile.Color { r: 9, g: 9, b: 9 }
+priv const TONE: Tone = Tone { accent: GRAY, ink: GRAY, quiet: GRAY, body: GRAY, primary: GRAY, primary_on: GRAY }
+
+priv fn entry_of(key: u64, app: str) -> Entry { Entry { key, id: key.to_u32(), note: Note { app: app.clone(), summary: "s${key}" }, tie: .Open { sender: "", actions: [Action { key: "k", label: "K" }, Action { key: "default", label: "D" }], resident: false }, created: 0, seen: key % 2 == 0 } }
+
+priv fn laid(past: [Entry], mut order: Vec<str>, folded: [str], f: Fit) -> Panel needs { Zone } {
+    let groups = grouped(past, mut order)
+    let tones: Vec<Tone> = []
+    for _ in 0..groups.len() { tones.push(TONE) }
+    panel(past, groups, tones, folded, [], Status {}, .None, f, mut Typed {}, 1000)
+}
+
+/// What is wrong with a panel; empty if nothing.
+priv fn askew(p: Panel) -> str {
+    let y: i64 = 0
+    for r in p.rows {
+        if r.rect.y < y || r.rect.h <= 0 { return "a row is over the one before" }
+        y = r.rect.bottom()
+        if r.rect.x < p.window.x || r.rect.x + r.rect.w > p.window.x + p.window.w { return "a row is wider than the panel" }
+        for i in 1..std.num.max(r.targets.len(), 1) {
+            let t = r.targets[i].1
+            // A cross may reach a little past its row, as in Rust.
+            if !inside(t.moved(4 - r.rect.x, 4 - r.rect.y), r.rect.w + 8, r.rect.h + 8) { return "${r.targets[i].0} sticks out of its row" }
+            for k in 1..i { if !apart(t, r.targets[k].1) { return "${r.targets[i].0} is over ${r.targets[k].0}" } }
+        }
+        if r.kind is .Head(h) { if h.block.y > r.rect.y || !apart(h.clear, h.chevron) { return "a head is out of place" } }
+        if r.kind is .Item(i) { if i.body.lowest() >= r.rect.bottom() || i.time.y >= r.rect.bottom() || i.body.rows.len() > 2 { return "text runs out of a row" } }
+    }
+    if y > p.length { return "rows are longer than they say" }
+    if p.window.bottom() >= p.height || p.window.y < p.header.bottom { return "the window is out of place" }
+    for i in 1..p.tops.len() { if !apart(p.tops[i].1, p.tops[i - 1].1) { return "the header is crowded" } }
+    ""
+}
+
+test "whatever the history holds, its rows are in order and all can be reached" {
+    provide { Zone.Utc } {
+        verify.property(seed: 21, trials: 2500) { mut t =>
+            let past: Vec<Entry> = []
+            for i in 0..t.pick(9) {
+                let actions: Vec<Action> = []
+                for k in 0..t.pick(6) { actions.push(Action { key: if k == 1 { "default" } else { "k${k}" }, label: WORDS[t.pick(5)].clone() }) }
+                let n = Note { app: WORDS[t.pick(4)].clone(), summary: WORDS[t.pick(5)].clone(), body: WORDS[t.pick(5)].repeat(t.pick(9)), urgency: if t.pick(4) == 0 { .Critical } else { .Normal }, value: if t.pick(3) == 0 { .Some(40) } else { Option<u8>.None } }
+                past.push(Entry { key: i + 1, id: 1, note: n, tie: if t.pick(2) == 0 { .Closed } else { .Open { sender: "", actions, resident: false } }, created: t.pick(9_000), seen: t.pick(2) == 0 })
+            }
+            let (order, folded): (Vec<str>, Vec<str>) = ([], [])
+            for w in WORDS { if t.pick(3) == 0 { folded.push(w.clone()) } }
+            let f = Fit { width: 280 + t.pick(500).to_i64(), border: t.pick(4).to_i64(), most: if t.pick(3) == 0 { 0 } else { 100 + t.pick(600).to_i64() }, least: t.pick(300).to_i64() }
+            let p = laid(past, mut order, folded, f)
+            let why = askew(p)
+            if f.most > 0 && p.window.h > 60 && p.height > f.most { why = "it is higher than it may be" }
+            // Every target is found where it says it is, once scrolled to.
+            for r in p.rows { for i in 0..r.targets.len() {
+                let (what, at) = (r.targets[i].0.clone(), r.targets[i].1)
+                let scroll = p.toward(what, 0)
+                if scroll < 0 || scroll > p.reach() { why = "it scrolls too far" }
+                let y = at.y + at.h / 2 + p.window.y - scroll
+                if i == 0 || r.rect.h > p.window.h { continue }
+                let .Some(seat) = p.hit(at.x + at.w / 2, y, scroll) else {
+                    why = "${what} cannot be hit"
+                    continue
+                }
+                if !p.holds(seat, what) && !past.any({ e => e.tie is .Open { actions, .. } && twice(actions) }) { why = "${what} is not what is hit" }
+            } }
+            if why != "" { std.r#test.fail_msg(why) }
+            why == ""
+        }
+    }
+}
+
+priv fn twice(all: [Action]) -> bool {
+    for i in 0..all.len() { for k in 0..i { if all[i].key == all[k].key { return true } } }
+    false
+}
+
+test "groups keep their places while they are looked at, new ones come first" {
+    let order: Vec<str> = []
+    let past = [entry_of(1, "a"), entry_of(2, "b"), entry_of(3, "a")]
+    let names: Vec<str> = []
+    for g in grouped(past, mut order) { names.push(g.app.clone()) }
+    assert names == ["a", "b"]
+    let more = past.to_vec()
+    more.push(entry_of(4, "b"))
+    more.push(entry_of(5, "c"))
+    names.clear()
+    for g in grouped(more, mut order) { names.push(g.app.clone()) }
+    assert names == ["c", "a", "b"]
+    let g = grouped(more, mut order)
+    assert g[2].entries == [3, 1] && g[1].entries == [2, 0]
+}
+
+/// Steps on the keyboard among lines of random lengths.
+test "the keyboard reaches everything and never leaves the lines" {
+    let steps: [Step; 10] = [.Down, .Up, .Left, .Right, .Next, .Back, .First, .Last, .PageDown, .PageUp]
+    verify.property(seed: 3, trials: 3000) { mut t =>
+        let lines: Vec<Vec<Target>> = []
+        let all: Vec<Target> = []
+        for i in 0..t.pick(9) {
+            let line: Vec<Target> = []
+            for k in 0..t.pick(4) { line.push(if k == 0 { .Entry(i) } else { .Action { key: i, action: "${k}" } }) }
+            for x in line { all.push(x.clone()) }
+            lines.push(line)
+        }
+        let n = Nav {}
+        // Next goes through all in order, around and around; Back the other way.
+        if all.len() > 0 {
+            n.set(lines, all[0])
+            for i in 1..2 * all.len() + 1 {
+                let _ = n.go(lines, .Next)
+                if n.at != .Some(all[i % all.len()].clone()) { return false }
+            }
+            for i in 1..2 * all.len() + 1 {
+                let _ = n.go(lines, .Back)
+                if n.at != .Some(all[(2 * all.len() - i) % all.len()].clone()) { return false }
+            }
+        }
+        for _ in 0..20 {
+            let before = n.at.clone()
+            let moved = n.go(lines, steps[t.pick(10)])
+            if moved == (n.at == before) { return false }
+            if n.at is .Some(at) { if !all.any({ x => x == at }) { return false } } else if moved { return false }
+        }
+        // A line goes away: the keyboard is still on something, if there is any.
+        let was = n.at is .Some(_)
+        if lines.len() > 0 { let _ = lines.try_remove(t.pick(lines.len())) }
+        n.keep(lines)
+        if n.at is .Some(at) { if !lines.any({ l => l.any({ x => x == at }) }) { return false } } else if was && lines.len() > 0 && !lines.any({ l => l.len() == 0 }) { return false }
+        true
+    }
+}
+
+test "pages, ends and sides" {
+    let lines: Vec<Vec<Target>> = [[.Dnd]]
+    for i: u64 in 1..12 { lines.push([.Entry(i), .Dismiss(i)]) }
+    let n = Nav {}
+    let go: Vec<(Step, Target)> = [(.Down, .Entry(1)), (.PageDown, .Entry(6)), (.PageDown, .Entry(11)), (.PageDown, .Entry(11)), (.Down, .Entry(11)), (.Right, .Dismiss(11)), (.Right, .Dismiss(11)), (.Up, .Entry(10)), (.PageUp, .Entry(5)), (.PageUp, .Dnd), (.Last, .Entry(11)), (.First, .Dnd), (.Left, .Dnd), (.Back, .Dismiss(11)), (.Next, .Dnd)]
+    for (step, want) in go {
+        let _ = n.go(lines, step)
+        if n.at != .Some(want.clone()) { std.r#test.fail_msg("${step}: not ${want}") }
+    }
+    assert step_of(15, true) == .Some(.Back) && step_of(15, false) == .Some(.Next) && step_of(30, false) is .None
+}
+
+/// The history, the open center, and hands on both.
+@derive(Copy, Eq, Show)
+priv enum Deed { Press(Step), Click { x: i64, y: i64, left: bool }, Point { x: i64, y: i64 }, Away, Wheel(i64), Arrive(bool), Expire }
+
+test "whatever is done to an open center, what it aims at is there" {
+    provide { Zone.Utc } {
+        verify.property(seed: 17, trials: 1500) { mut t =>
+            let past = [entry_of(1, "a"), entry_of(2, "b"), entry_of(3, "a")].to_vec()
+            let (d, next) = (Drawer.new(), 4u64)
+            let f = Fit { most: 180 + t.pick(300).to_i64() }
+            let steps: [Step; 13] = [.Down, .Up, .Left, .Right, .Next, .Back, .First, .Last, .PageDown, .PageUp, .Do, .Clear, .Leave]
+            d.lay(laid(past, mut d.order, d.folded, f))
+            for _ in 0..25 {
+                let (x, y) = (t.pick(420).to_i64() - 10, t.pick(500).to_i64() - 10)
+                let plea: Option<Plea> = .None
+                match t.pick(8) {
+                    0 | 1 | 2 => {
+                        plea = d.key(steps[t.pick(13)])
+                    }
+                    3 => {
+                        d.point(.Some((x, y)))
+                        plea = d.press(t.pick(2) == 0)
+                    }
+                    4 => d.point(.Some((x, y)))
+                    5 => d.point(.None)
+                    6 => d.wheel(t.pick(900).to_i64() - 450)
+                    _ => {
+                        if past.len() < 7 { past.push(entry_of(next, if next % 3 == 0 { "c" } else { "a" })) } else { let _ = past.try_remove(0) }
+                        next += 1
+                    }
+                }
+                match plea {
+                    .Some(.Visit { key, .. }) | .Some(.Forget(key)) => {
+                        let .Some(i) = past.find_index({ e => e.key == key }) else { return false }
+                        let _ = past.try_remove(i)
+                    }
+                    .Some(.Act { key, action, .. }) => { if !past.any({ e => e.key == key }) || action != "k" { return false } }
+                    .Some(.ForgetApp(app)) => {
+                        if !past.any({ e => e.note.app == app }) { return false }
+                        past.retain({ e => e.note.app != app })
+                    }
+                    .Some(.ForgetAll) => past.clear()
+                    .Some(.TurnDnd) | .Some(.Leave) | .None => {}
+                }
+                d.lay(laid(past, mut d.order, d.folded, f))
+                if d.scroll < 0 || d.scroll > d.panel.reach() { return false }
+                let lines = d.panel.lines()
+                if d.nav.at is .Some(n) { if !lines.any({ l => l.any({ o => o == n }) }) { return false } }
+                let seat = if d.at is .Some((px, py)) { d.panel.hit(px, py, d.scroll) } else { Option<Seat>.None }
+                if (seat is .Some(_)) != (d.hover is .Some(_)) { return false }
+                if seat is .Some(s) { if d.hover is .Some(h) { if !d.panel.holds(s, h) { return false } } }
+            }
+            true
+        }
+    }
+}
+
+test "a slow finger scrolls as far as a wheel" {
+    provide { Zone.Utc } {
+        let past: Vec<Entry> = []
+        for i in 1..20 { past.push(entry_of(i, "a")) }
+        let (a, b) = (Drawer.new(), Drawer.new())
+        a.lay(laid(past, mut a.order, [], Fit { most: 300 }))
+        b.lay(laid(past, mut b.order, [], Fit { most: 300 }))
+        a.wheel(1200)
+        for _ in 0..1200 { b.wheel(1) }
+        assert a.scroll == 150 && b.scroll == 150
+        a.wheel(-9999)
+        assert a.scroll == 0
+        a.wheel(999_999)
+        assert a.scroll == a.panel.reach()
+        // The row the keyboard goes to is seen whole.
+        let _ = a.key(.First)
+        for _ in 0..19 {
+            let _ = a.key(.Down)
+            let .Some(at) = a.nav.at else { assert false }
+            let i = a.panel.rows.find_index({ r => r.targets.any({ o => o.0 == at }) }) ?? 0
+            if a.nav.at != .Some(.Dnd) { assert a.panel.rows[i].rect.y >= a.scroll && a.panel.rows[i].rect.bottom() <= a.scroll + a.panel.window.h }
+        }
+    }
+}
+
+test "rows glide from where they were drawn, however often the history changes" {
+    provide { Zone.Utc } {
+        verify.property(seed: 29, trials: 800) { mut t =>
+            let look = Look { curve: if t.pick(2) == 0 { .EaseOut } else { .Spring }, motion_ms: 200 }
+            let g = Glide.new(look)
+            let past = [entry_of(1, "a"), entry_of(2, "b"), entry_of(3, "a"), entry_of(4, "c")].to_vec()
+            let order: Vec<str> = []
+            let (now, next) = (1_000u64, 5u64)
+            let old = laid(past, mut order, [], Fit {}).rows
+            for _ in 0..12 {
+                now += t.pick(250) * 1_000_000
+                let _ = g.settle(now)
+                let gone: Option<u64> = .None
+                if t.pick(2) == 0 && past.len() > 0 {
+                    let i = t.pick(past.len())
+                    gone = .Some(past[i].key)
+                    let _ = past.try_remove(i)
+                } else {
+                    past.push(entry_of(next, if next % 2 == 0 { "a" } else { "d" }))
+                    next += 1
+                }
+                let new = laid(past, mut order, [], Fit {}).rows
+                let (names, places, cleared): (Vec<Name>, Vec<i64>, Vec<bool>) = ([], [], [])
+                for i in 0..old.len() {
+                    names.push(old[i].name())
+                    places.push(old[i].rect.y + g.off(i, now).0)
+                    cleared.push(match old[i].name() { .Item(k) => gone == .Some(k), .Head(a) => !past.any({ e => e.note.app == a }), .None => false })
+                }
+                g.turn(move old, new, cleared, now)
+                for i in 0..new.len() {
+                    if names.find_index({ n => n == new[i].name() }) is .Some(k) { if new[i].rect.y + g.off(i, now).0 != places[k] { return false } }
+                    if g.off(i, now + 400_000_000) != (0, 0) { return false }
+                }
+                if g.ghosts.len() > 8 { return false }
+                old = new
+            }
+            !g.settle(now + 400_000_000) && g.ghosts.len() == 0
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn hands(mut d: Drawer) {
+    for y: i64 in 0..300 {
+        d.point(.Some((200, y % 40 + 100)))
+        d.wheel(y % 3 - 1)
+    }
+}
+
+test "a pointer that moves over the center costs no memory" {
+    provide { Zone.Utc } {
+        let past = [entry_of(1, "a"), entry_of(2, "a"), entry_of(3, "a")]
+        let d = Drawer.new()
+        d.lay(laid(past, mut d.order, [], Fit {}))
+        // On one row all the way.
+        d.point(.Some((200, 120)))
+        for y: i64 in 100..140 { d.point(.Some((200, y))) }
+        hands(mut d)
+    }
+}
+
+test "each thing in the center asks for its own" {
+    provide { Zone.Utc } {
+        let past = [entry_of(1, "a"), entry_of(2, "b")]
+        let d = Drawer.new()
+        d.lay(laid(past, mut d.order, d.folded, Fit {}))
+        let wants: [(Target, bool, Option<Plea>); 12] = [
+            (.Dnd, true, .Some(.TurnDnd)), (.ClearAll, true, .Some(.ForgetAll)), (.GroupClear("a"), true, .Some(.ForgetApp("a"))),
+            (.Entry(1), true, .Some(.Visit { key: 1, token: "" })), (.Action { key: 1, action: "k" }, true, .Some(.Act { key: 1, action: "k", token: "" })), (.Dismiss(2), true, .Some(.Forget(2))),
+            (.Entry(1), false, .Some(.Forget(1))), (.Action { key: 2, action: "k" }, false, .Some(.Forget(2))), (.Group("b"), false, .Some(.ForgetApp("b"))),
+            (.Dnd, false, .None), (.ClearAll, false, .None), (.Group("b"), true, .None),
+        ]
+        for (t, left, want) in wants {
+            let at = Rect { x: 0, y: 0, w: 0, h: 0 }
+            for o in d.panel.tops { if o.0 == t { at = o.1 } }
+            for r in d.panel.rows { for o in r.targets { if o.0 == t { at = o.1.moved(0, d.panel.window.y) } } }
+            d.point(.Some((at.x + at.w / 2, at.y + 2)))
+            let got = d.press(left)
+            if got != want { std.r#test.fail_msg("${t}: ${got}") }
+        }
+        // The last one folded its group; once more opens it.
+        assert d.folded == ["b"]
+        d.lay(laid(past, mut d.order, d.folded, Fit {}))
+        assert d.panel.rows.len() == 3
+        assert d.nav.at == .Some(.Group("b")) && d.key(.Do) is .None && d.folded.len() == 0
+        assert d.key(.Clear) == .Some(.ForgetApp("b")) && d.key(.Leave) == .Some(.Leave)
+    }
+}
+
+test "the keyboard stays in its line when what it was on goes" {
+    let lines: Vec<Vec<Target>> = [[.Dnd]]
+    for i: u64 in 1..6 { lines.push([.Entry(i)]) }
+    let n = Nav {}
+    n.set(lines, .Entry(3))
+    let _ = lines.try_remove(3)
+    n.keep(lines)
+    assert n.at == .Some(.Entry(4))
+    n.set(lines, .Entry(5))
+    let _ = lines.try_remove(4)
+    n.keep(lines)
+    assert n.at == .Some(.Entry(4))
+}
+
+test "the gap closes once what left it is half gone, and few ghosts are kept" {
+    provide { Zone.Utc } {
+        let past: Vec<Entry> = []
+        for i in 1..14 { past.push(entry_of(i, "a")) }
+        let order: Vec<str> = []
+        let g = Glide.new(Look { curve: .EaseOut, motion_ms: 200 })
+        let old = laid(past, mut order, [], Fit {}).rows
+        let left: Vec<Entry> = []
+        for e in past { if e.key % 13 != 0 { left.push(e.clone()) } }
+        let new = laid(left, mut order, [], Fit {}).rows
+        let high = old[1].rect.h
+        g.turn(move old, new, [false, true], 0)
+        assert g.off(1, 0) == (high, 0) && g.off(1, 100_000_000) == (high, 0) && g.off(1, 150_000_000).0 < high && g.off(1, 300_000_000) == (0, 0)
+        // Every other row goes: each leaves alone.
+        let all = laid(past, mut order, [], Fit {}).rows
+        let cleared: Vec<bool> = []
+        for _ in 0..13 { cleared.push(cleared.len() % 2 == 1) }
+        for _ in 0..3 {
+            let same = laid(past, mut order, [], Fit {}).rows
+            g.turn(move same, all, cleared, 0)
+        }
+        assert g.ghosts.len() == 8
+    }
+}
