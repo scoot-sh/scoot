@@ -1,0 +1,143 @@
+/// Which window a notification came from: the one whose process sent it, or
+/// started what sent it, or else one of an app by that name.
+namespace scootnotify
+
+/// How many processes a sender is followed back through.
+priv const MAX_DEPTH: u64 = 8
+
+/// What is known of processes.
+pub service Kin { fn parent(pid: u32) -> Option<u32>; }
+
+pub layer Kin.Proc: Kin needs { std.sys.Fs } {
+    fn parent(pid: u32) -> Option<u32> { parent_in(std.sys.Fs.read("/proc/${pid}/stat") catch { _ => return .None }) }
+}
+
+/// The parent in a `stat` line, whose second field may itself hold anything.
+priv fn parent_in(stat: [u8]) -> Option<u32> {
+    let at = stat.len()
+    while at > 0 && stat[at - 1] != ')' { at -= 1 }
+    // A space, the state, a space.
+    at += 3
+    let from = at
+    let n: u64 = 0
+    while at < stat.len() && stat[at] >= '0' && stat[at] <= '9' && n < 0x1_0000_0000 {
+        n = n * 10 + (stat[at] - '0').to_u64()
+        at += 1
+    }
+    if from < at && n <= 0xffff_ffff { .Some(n.to_u32()) } else { .None }
+}
+
+/// The process and those that started it, nearest first.
+pub fn ancestry(pid: u32) -> Vec<u32> needs { Kin } {
+    let chain: Vec<u32> = []
+    let at = pid
+    while at > 1 && chain.len() < MAX_DEPTH && !chain.contains(at) {
+        chain.push(at)
+        at = Kin.parent(at) ?? 0
+    }
+    chain
+}
+
+pub struct Window {
+    pub id: u64
+    pub pid: Option<u64> = .None
+    pub app: str
+    pub focused: bool = false
+    pub output: u64 = 0
+    pub workspace: u64 = 0
+    pub floating: bool = false
+    pub x: i64 = 0
+}
+
+/// The windows in scoot's answer; none if it is another.
+pub fn read_windows(reply: str) -> Option<Vec<Window>> {
+    let doc = try { std.json.Doc.parse(reply)? } catch { std.json.Bad { .. } => return .None }
+    let root = doc.root()
+    if !(root.get("type") is .Some(t) && t.as_str() == Option<str>.Some("windows")) { return .None }
+    let all: Vec<Window> = []
+    let .Some(list) = root.get("windows") else { return .Some(all) }
+    let next = list.elems()
+    while next.next(list) is .Some(w) {
+        let (id, app) = (count_in(w, "id"), if w.get("app_id") is .Some(v) { v.as_str() } else { Option<str>.None })
+        if id is .None || app is .None { continue }
+        let x = if w.get("rect") is .Some(r) && r.get("x") is .Some(v) { v.as_i64() ?? 0 } else { 0 }
+        all.push(Window { id: id ?? 0, pid: count_in(w, "pid"), app: app ?? "", focused: flag_in(w, "focused"), output: count_in(w, "output") ?? 0, workspace: count_in(w, "workspace") ?? 0, floating: flag_in(w, "floating"), x })
+    }
+    .Some(all)
+}
+
+priv fn count_in(w: std.json.DocNode, name: str) -> Option<u64> {
+    let .Some(v) = w.get(name) else { return .None }
+    v.as_u64()
+}
+
+priv fn flag_in(w: std.json.DocNode, name: str) -> bool {
+    let .Some(v) = w.get(name) else { return false }
+    v.as_bool() ?? false
+}
+
+/// The window a notification from these processes, or an app by one of these
+/// names, came from.
+pub fn find_source(windows: [Window], chain: [u32], entry: str, app: str) -> Option<Source> {
+    for pid in chain {
+        if best(windows, { w => w.pid == .Some(pid.to_u64()) }) is .Some(i) { return .Some(located(windows, i)) }
+    }
+    for i in 0..2 {
+        let name = if i == 0 { entry[..] } else { app[..] }
+        if blank(name) { continue }
+        if best(windows, { w => same_app(w.app, name) }) is .Some(i) { return .Some(located(windows, i)) }
+    }
+    .None
+}
+
+/// Of those that fit the focused one, or else the oldest.
+priv fn best(windows: [Window], fits: Window -> bool) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..windows.len() {
+        if !fits(windows[i]) { continue }
+        let .Some(f) = found else {
+            found = .Some(i)
+            continue
+        }
+        let (a, b) = (windows[i].focused, windows[f].focused)
+        if a && !b || a == b && windows[i].id < windows[f].id { found = .Some(i) }
+    }
+    found
+}
+
+priv fn located(windows: [Window], i: u64) -> Source {
+    let column: u64 = 0
+    if !windows[i].floating {
+        let lefts: Vec<i64> = []
+        for w in windows { if !w.floating && w.output == windows[i].output && w.workspace == windows[i].workspace && w.x <= windows[i].x && !lefts.contains(w.x) { lefts.push(w.x) } }
+        column = lefts.len()
+    }
+    Source { window: windows[i].id, column }
+}
+
+/// Whether two names are one app's, one of them perhaps a reverse domain name.
+priv fn same_app(a: [u8], b: [u8]) -> bool {
+    let (x, y) = (trimmed(a), trimmed(b))
+    x.len() > 0 && (alike(x, y) || alike(tail(x), y) || alike(tail(y), x))
+}
+
+priv fn trimmed(t: [u8]) -> [u8] from { t } {
+    let (from, to): (u64, u64) = (0, t.len())
+    while from < to && blank(t[from..from + 1]) { from += 1 }
+    while to > from && blank(t[to - 1..to]) { to -= 1 }
+    t[from..to]
+}
+
+priv fn tail(t: [u8]) -> [u8] from { t } {
+    let at = t.len()
+    while at > 0 && t[at - 1] != '.' { at -= 1 }
+    t[at..]
+}
+
+priv fn alike(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if lower(a[i]) != lower(b[i]) { return false } }
+    true
+}
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }

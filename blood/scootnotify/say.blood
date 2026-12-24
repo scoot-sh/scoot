@@ -1,0 +1,141 @@
+/// Writes the daemon's answers and events as JSON, straight into a buffer.
+namespace scootnotify
+
+/// Starts a member of the object being written.
+pub fn member(mut o: Vec<u8>, name: str) {
+    if o.len() > 0 && o[o.len() - 1] != '{' { o.push_byte(',') }
+    o.push_byte('"')
+    o.push_str(name)
+    o.push_str("\":")
+}
+
+pub fn say_text(mut o: Vec<u8>, name: str, value: [u8]) {
+    member(mut o, name)
+    scootkit.text.quote(mut o, value)
+}
+
+pub fn say_number(mut o: Vec<u8>, name: str, n: u64) {
+    member(mut o, name)
+    o.push_u64(n)
+}
+
+pub fn say_flag(mut o: Vec<u8>, name: str, on: bool) { say_raw(mut o, name, if on { "true" } else { "false" }) }
+
+pub fn say_raw(mut o: Vec<u8>, name: str, value: str) {
+    member(mut o, name)
+    o.push_str(value)
+}
+
+/// A number or null.
+priv fn say_maybe(mut o: Vec<u8>, name: str, n: Option<u64>) {
+    if n is .Some(x) { say_number(mut o, name, x) } else { say_raw(mut o, name, "null") }
+}
+
+/// Starts an answer or an event; `close` ends it.
+pub fn say(mut o: Vec<u8>, type: str) {
+    o.push_byte('{')
+    say_text(mut o, "type", type)
+}
+
+pub fn close(mut o: Vec<u8>) { o.push_str("}\n") }
+
+pub fn say_error(mut o: Vec<u8>, why: str) {
+    say(mut o, "error")
+    say_text(mut o, "message", why)
+    close(mut o)
+}
+
+/// The window a notification came from, and its place among the columns.
+@derive(Copy, Eq, Show)
+pub struct Source {
+    pub window: u64
+    pub column: u64
+}
+
+/// Writes card `c` as an object of its own; `output` is the one for cards that
+/// name none.
+pub fn say_card(mut o: Vec<u8>, c: Card, now: Now, output: Option<str>, source: Option<Source>) {
+    o.push_byte('{')
+    say_number(mut o, "id", c.id.to_u64())
+    say_words(mut o, c.note)
+    say_actions(mut o, c.actions)
+    say_icon(mut o, c.note)
+    say_number(mut o, "created", c.created)
+    say_maybe(mut o, "shown", c.shown)
+    say_maybe(mut o, "expires", if c.stay is .Until(t) { .Some(now.wall + t - std.num.min(t, now.at)) } else { .None })
+    if c.output is .Some(name) { say_text(mut o, "output", name) } else if output is .Some(name) { say_text(mut o, "output", name) } else { say_raw(mut o, "output", "null") }
+    if source is .Some(s) {
+        member(mut o, "source")
+        o.push_byte('{')
+        say_number(mut o, "window", s.window)
+        say_number(mut o, "column", s.column)
+        o.push_byte('}')
+    }
+    o.push_byte('}')
+}
+
+priv fn say_words(mut o: Vec<u8>, n: Note) {
+    say_text(mut o, "app_name", n.app)
+    say_text(mut o, "desktop_entry", n.entry)
+    say_text(mut o, "summary", n.summary)
+    say_text(mut o, "body", n.body)
+    say_text(mut o, "urgency", n.urgency.name())
+    say_text(mut o, "category", n.category)
+}
+
+priv fn say_icon(mut o: Vec<u8>, n: Note) {
+    let (kind, value) = match n.shown() {
+        .None | .Gone => return
+        .Name(name) => ("name", name.clone())
+        .Path(path) => ("path", path.clone())
+        .Data(p) => ("data", "${p.width}x${p.height}")
+    }
+    member(mut o, "icon")
+    o.push_byte('{')
+    say_text(mut o, "kind", kind)
+    say_text(mut o, "value", value)
+    o.push_byte('}')
+}
+
+priv fn say_actions(mut o: Vec<u8>, actions: [Action]) {
+    member(mut o, "actions")
+    o.push_byte('[')
+    for i in 0..actions.len() {
+        o.push_str(if i > 0 { ",{" } else { "{" })
+        say_text(mut o, "key", actions[i].key)
+        say_text(mut o, "label", actions[i].label)
+        o.push_byte('}')
+    }
+    o.push_byte(']')
+}
+
+pub fn say_entry(mut o: Vec<u8>, e: Entry) {
+    o.push_byte('{')
+    say_number(mut o, "key", e.key)
+    say_number(mut o, "id", e.id.to_u64())
+    say_flag(mut o, "open", e.open())
+    if e.tie is .Open { actions, .. } { say_actions(mut o, actions) } else { say_raw(mut o, "actions", "[]") }
+    say_words(mut o, e.note)
+    say_icon(mut o, e.note)
+    say_number(mut o, "created", e.created)
+    say_flag(mut o, "seen", e.seen)
+    o.push_byte('}')
+}
+
+/// Do-not-disturb: `hours` are part of an answer, not of an event.
+pub fn say_dnd(mut o: Vec<u8>, s: Status) {
+    say(mut o, "dnd")
+    say_text(mut o, "dnd", if s.on { "on" } else { "off" })
+    say_text(mut o, "source", s.because.name())
+    say_maybe(mut o, "until", if s.until is .Some(t) { .Some(std.num.max(t, 0).to_u64() * 1000) } else { .None })
+}
+
+pub fn say_hours(mut o: Vec<u8>, hours: Option<Hours>) {
+    let .Some(h) = hours else { return say_raw(mut o, "schedule", "null") }
+    member(mut o, "schedule")
+    o.push_str("{\"from\":\"")
+    push_minutes(mut o, h.from)
+    o.push_str("\",\"to\":\"")
+    push_minutes(mut o, h.to)
+    o.push_str("\"}")
+}
