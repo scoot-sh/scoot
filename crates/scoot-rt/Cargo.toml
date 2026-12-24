@@ -8,9 +8,9 @@ license.workspace = true
 publish = false
 
 [features]
-# `test_support::write_executable`, for other crates' tests: enabled only
-# as a dev-dependency, never in a shipped binary.
-test-support = ["dep:libc"]
+# `test_support`, for other crates' tests: enabled only as a
+# dev-dependency, never in a shipped binary.
+test-support = ["dep:libc", "rustix/event", "rustix/net"]
 
 [dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
@@ -22,6 +22,7 @@ libc = { version = "0.2", optional = true }
 # Scratch directories for the test-support tests: the version the other
 # crates' tests already resolve.
 tempfile = "3"
-# The same `sockaddr_un` for this crate's own tests, which build
-# `test_support` without the feature.
+# The same `sockaddr_un`, and the `rustix` calls, for this crate's own tests,
+# which build `test_support` without the feature.
 libc = "0.2"
+rustix = { version = "1", default-features = false, features = ["event", "net"] }

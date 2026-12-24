@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -189,7 +189,7 @@ fn replacing_a_stale_socket_never_leaves_the_name_missing() {
     let _umask = Umask::set(0o022);
     let scratch = Scratch::new("stale");
     let paths = scratch.paths();
-    drop(UnixListener::bind(&paths.socket).unwrap());
+    scoot_rt::test_support::stale_socket(&paths.socket);
     let (claim, seen) = watching(&paths.socket, |sightings| {
         // Once the watcher has seen the stale socket, a missing name is a
         // gap in the handover.

@@ -522,8 +522,11 @@ fn the_watch_never_keeps_a_closed_socket_in_another_epoll() {
     )
     .expect("the socket in the stand-in backend's epoll");
     let watch = super::watch_writable(server.as_fd()).expect("a watch");
-    drop(peer);
+    // The server end first. A child another test is spawning holds copies of
+    // both until it execs, and a peer closed ahead of the server end would
+    // make the server end ready while such a copy keeps it in the epoll.
     drop(server);
+    drop(peer);
     let mut events = Vec::with_capacity(4);
     epoll::wait(
         &backend,

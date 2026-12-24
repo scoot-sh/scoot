@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use super::conn::{self, Dial, Event, SetupError};
 use super::proto::{Message, Writer, frame_at};
+use scoot_rt::test_support::hang_up;
 
 /// A dial on one end of a pair, the other end the test's bus.
 fn pair() -> (Dial, UnixStream) {
@@ -110,7 +111,7 @@ fn a_line_split_over_reads_is_read_whole() {
 fn a_bus_that_hangs_up_at_once_or_mid_auth_fails_the_dial() {
     let (mut dial, bus) = pair();
     assert!(!flushed(&mut dial));
-    drop(bus);
+    hang_up(bus);
     assert!(dial.step().is_err());
 
     let (mut dial, mut bus) = pair();
@@ -118,7 +119,7 @@ fn a_bus_that_hangs_up_at_once_or_mid_auth_fails_the_dial() {
     read_until(&mut bus, b"AUTH EXTERNAL\r\n");
     bus.write_all(b"DATA\r\n").unwrap();
     assert!(!flushed(&mut dial));
-    drop(bus);
+    hang_up(bus);
     assert!(dial.step().is_err());
     // And it stays failed: a step after the end is no spin.
     assert!(dial.step().is_err());

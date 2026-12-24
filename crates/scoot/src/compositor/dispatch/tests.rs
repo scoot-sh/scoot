@@ -22,6 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use scoot_core::Config;
+use scoot_rt::test_support::HangUpOnDrop;
 use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::wayland_server::Display;
 use wayland_client::backend::WaylandError;
@@ -196,7 +197,13 @@ fn drive(
     offender: impl FnOnce(UnixStream) -> Result<(), DispatchError> + Send + 'static,
 ) -> Report {
     let (resize, survivor, pools, buffers) = drive_both(|offender_stream, survivor| {
-        (offender(offender_stream), healthy_client(survivor))
+        // The offender is gone before the survivor starts. Hung up here, not
+        // only when the thread ends, so that no copy of its socket (a child
+        // another test is spawning holds one) keeps it connected meanwhile.
+        let hang_up = HangUpOnDrop::new(&offender_stream);
+        let resize = offender(offender_stream);
+        drop(hang_up);
+        (resize, healthy_client(survivor))
     });
     Report {
         resize,
@@ -251,7 +258,11 @@ where
 
     let finished = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&finished);
+    // Both connections end with the client thread, whatever still holds a
+    // copy of them (a child another test is spawning).
+    let hang_ups = [&offender_stream, &survivor].map(HangUpOnDrop::new);
     let clients = thread::spawn(move || {
+        let _hang_ups = hang_ups;
         let outcome = act(offender_stream, survivor);
         flag.store(true, Ordering::Release);
         outcome
