@@ -273,14 +273,14 @@ if !d.waits_for(from) && d.server
 if d.server
 >>>>
 <<<< desk.blood
-quiet_ns: std.num.min(quiet_ms, most) * 1_000_000
+quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1_000_000
 ====
-quiet_ns: std.num.min(quiet_ms, most) * 1000
+quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1000
 >>>>
-<<<< ipc.blood
-\"icon\":${if x.icon.is_empty() { "null" } else { quoted(x.icon) }}
+<<<< report.blood
+icon: if x.icon.is_empty() { .None } else { .Some(text(x.icon)) }
 ====
-\"icon\":null
+icon: .None
 >>>>
 <<<< keys.blood
 for i in 0..c.n { if c.held[i] == key { return } }
@@ -311,4 +311,14 @@ if has { .Shown } else { .Asked }
 if w.popups[i].phase is .Asked | .Shown {
 ====
 if w.popups[i].phase is .Shown {
+>>>>
+<<<< server.blood
+    if argv.len() == 0 { return "an empty command starts nothing" }
+====
+
+>>>>
+<<<< desk.blood
+if d.server.subscribed(i) {
+====
+if false {
 >>>>

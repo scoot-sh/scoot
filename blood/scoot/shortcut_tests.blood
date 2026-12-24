@@ -1,0 +1,72 @@
+/// Registered shortcuts, in every order.
+namespace scoot.shortcut
+
+priv fn key(symbol: u32) -> Option<Grab> { .Some(Grab { mods: 8, symbol, shown: "super+${symbol}" }) }
+
+/// What the book should say, worked out the slow way: who registered what,
+/// and when it last got a key.
+priv struct Expected { there: [bool; 3], owner: [u64; 3], key: [u32; 3], at: [u64; 3], clock: u64 }
+
+priv const NAMES: [str; 3] = ["a", "b", "c"]
+
+test "whatever is registered, bound and left, a key sets off the one that took it last" {
+    verify.property(seed: 5, trials: 600) { mut t =>
+        let b = Book.new()
+        let m = Expected { there: [false; 3], owner: [0; 3], key: [0; 3], at: [0; 3], clock: 0 }
+        let fine = true
+        for _ in 0..1 + t.pick(14) {
+            let i = t.pick(3)
+            m.clock += 1
+            match t.pick(4) {
+                0 => {
+                    let owner = t.pick(2)
+                    try { b.register("app", NAMES[i], .None, .None, owner, .None)? } catch { Refused { .. } => { fine = false } }
+                    if !m.there[i] { m.key[i] = 0 }
+                    m.there[i] = true
+                    m.owner[i] = owner
+                }
+                1 => { if b.unregister("app", NAMES[i]) != m.there[i] { fine = false }; m.there[i] = false }
+                2 => {
+                    let k = t.pick(3).to_u32()
+                    if b.bind("app", NAMES[i], if k == 0 { .None } else { key(k) }) != m.there[i] { fine = false }
+                    if m.there[i] { m.key[i] = k; m.at[i] = m.clock }
+                }
+                _ => {
+                    let gone = t.pick(2)
+                    let any = false
+                    for k in 0..3 { if m.there[k] && m.owner[k] == gone { any = true; m.there[k] = false } }
+                    if b.keep({ o => o != gone }) != any { fine = false }
+                }
+            }
+            for k in 1u32..3 {
+                let best: Option<u64> = .None
+                for x in 0..3 { if m.there[x] && m.key[x] == k && (best is .None || m.at[x] > m.at[best ?? 0]) { best = .Some(x) } }
+                let hit: Option<str> = if b.hit(8, k) is .Some(at) { .Some(b.named(at).1) } else { .None }
+                let want: Option<str> = if best is .Some(x) { .Some(NAMES[x].clone()) } else { .None }
+                if hit != want { fine = false }
+            }
+            let .Shortcuts(all) = b.list({ _, symbol => symbol == 2 }) else { return false }
+            let n: u64 = 0
+            for x in 0..3 { if m.there[x] { n += 1 } }
+            if all.len() != n { fine = false }
+            for s in all {
+                let x: u64 = if s.shortcut_id == "a" { 0 } else if s.shortcut_id == "b" { 1 } else { 2 }
+                let lost = m.key[x] == 2 || m.key[x] == 1 && b.hit(8, 1) is .Some(at) && b.named(at).1 != s.shortcut_id
+                if s.conflicted != lost || s.bound.is_some() != (m.key[x] != 0) { fine = false }
+            }
+        }
+        fine
+    }
+}
+
+test "no one can fill the book" {
+    let b = Book.new()
+    let refused: u64 = 0
+    for owner in 0u64..9 { for i in 0u64..70 { refused += try { b.register("app${owner}", "s${i}", .None, .None, owner, .None)?; 0u64 } catch { Refused { .. } => 1 } } }
+    assert refused == 9 * 70 - 512
+    let long = ""
+    for _ in 0..257 { long.push("x") }
+    let why = try { b.register("app0", "s1", .Some(long), .None, 0, .None)?; "" } catch { Refused { why } => why }
+    assert why.contains("at most 256 bytes (this one has 257)")
+    assert valid("org.x_1-2", "a") && !valid("", "a") && !valid("a", "b c") && !valid("é", "a")
+}

@@ -163,6 +163,7 @@ pub struct World {
     pub width: i64
     pub height: i64
     pub scale: i64 = WHOLE
+    pub powered: bool = true
     pub clients: Vec<Client> = []
     // Each in the order of its ids.
     pub windows: Vec<Window> = []

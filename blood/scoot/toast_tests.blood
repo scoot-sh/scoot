@@ -1,0 +1,35 @@
+/// What the short notes say.
+namespace scoot.toast
+
+priv fn said(source: str, message: Option<str>, value: Option<u32>, max: Option<u32>, muted: bool) -> str {
+    try { (Settings {}).compose(source, message, value, max, muted)?.message.clone() } catch { Refused { why } => "refused: ${why}" }
+}
+
+test "a note says what its source did when it brings no words" {
+    assert said("volume", .None, .Some(1), .Some(2), true) == "Volume 50% (muted)" && said("volume", .None, .None, .Some(2), false) == "Volume"
+    assert said("volume", .None, .Some(4_000_000_000), .Some(1), false) == "Volume 1000%" && said("volume", .None, .Some(3), .Some(0), false) == "Volume"
+    assert said("microphone", .None, .None, .None, true) == "Microphone muted" && said("brightness", .None, .Some(1), .Some(3), false) == "Brightness 33%"
+    assert said("mine", .None, .None, .None, false).contains("needs a message") && said("a b", .Some("x"), .None, .None, false).contains("1 to 32 letters")
+}
+
+test "words become one line of a glance's length" {
+    assert said("x", .Some("  a \n\t b\u{1} c  "), .None, .None, false) == "a b c" && said("x", .Some(" \n "), .None, .None, false).contains("needs a message")
+    let long = ""
+    for _ in 0..200 { long.push("é") }
+    let cut = said("x", .Some(long), .None, .None, false)
+    assert cut.ends_with("é...") && cut.len() == 160 * 2 + 3
+    let exact = ""
+    for _ in 0..160 { exact.push("a") }
+    assert said("x", .Some("${exact} "), .None, .None, false) == exact
+}
+
+test "a source can be turned off, and a bar without a length has no value" {
+    let s = Settings {}
+    s.sources[4] = false
+    assert !s.allows("volume") && s.allows("reload") && s.allows("unheard-of")
+    s.enable = false
+    assert !s.allows("unheard-of")
+    s.duration_ms = 1
+    let t = s.compose("x", .Some("y"), .Some(3), .Some(0), false)?
+    assert t.value is .None && t.max is .None && t.duration_ms == 500
+}

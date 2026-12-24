@@ -1,7 +1,7 @@
 /// The whole server against real sockets: a good client, then bad ones.
 namespace scoot.server
 
-struct House { server: Server, waits: scoot.sys.Waits, ready: i32, dir: str }
+struct House { server: Server, turn: scootkit.turn.Turn<Source>, ready: i32, dir: str }
 
 /// A server without a listener: clients are handed to it.
 priv fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
@@ -9,13 +9,13 @@ priv fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, 
     let desk = scoot.desk.Desk.open("${dir}/ipc")?
     let server = Server.open(-1, move desk, [], 200, 100)?
     // Always readable, so a turn never waits.
-    House { server, waits: scoot.sys.Waits.new(), ready: scoot.sys.sealed(b"x")?, dir }
+    House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.sealed(b"x")?, dir }
 }
 
-priv fn House.run(mut h: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+priv fn House.run(mut h: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     for _ in 0..5 {
         h.server.drawn_ns = 0
-        let _ = h.server.turn(mut h.waits, h.ready)
+        let _ = h.server.turn(mut h.turn, h.ready)
     }
 }
 
@@ -74,7 +74,7 @@ priv fn pool(color: u32) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std
 }
 
 /// A window that is up: the client's socket and its pool.
-priv fn House.guest(mut h: House, color: u32) -> (i32, i32) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn House.guest(mut h: House, color: u32) -> (i32, i32) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { std.os.Errno } {
     let fd = h.call()?
     let file = pool(color)?
     let s = script()
@@ -116,7 +116,7 @@ priv fn heard(fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {
 }
 
 /// Nothing of anyone is left, and the next client is served as ever.
-priv fn House.is_clean(mut h: House, before: u64) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn House.is_clean(mut h: House, before: u64) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs, scootkit.sys.Sys } fails { std.os.Errno } {
     h.run()
     let why = scoot.world.fault(h.server.world)
     if !why.is_empty() { return why }
@@ -276,7 +276,7 @@ test "a client that never reads is cut off, and takes no more than a megabyte or
         let turns: u64 = 0
         while h.server.world.clients[0].live && turns < 5000 {
             tell(mut m, fd, o.bytes, 0, -1)
-            let _ = h.server.turn(mut h.waits, h.ready)
+            let _ = h.server.turn(mut h.turn, h.ready)
             most = std.num.max(most, h.server.world.clients[0].out.bytes.len())
             turns += 1
         }
@@ -334,7 +334,7 @@ test "a client that wants every pool there is leaves some for others" {
             let one = scoot.wire.Out {}
             scoot.ask.wl_shm_create_pool(mut one, 3, 4 + i, 0, 4096)
             tell(mut m, fd, one.bytes, 0, file)
-            let _ = h.server.turn(mut h.waits, h.ready)
+            let _ = h.server.turn(mut h.turn, h.ready)
         }
         assert heard(fd) == .None
         scoot.sys.close(fd)
@@ -345,7 +345,7 @@ test "a client that wants every pool there is leaves some for others" {
 }
 
 /// One line to the control socket, and the answer.
-priv fn House.asks(mut h: House, line: str) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn House.asks(mut h: House, line: str) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { std.os.Errno } {
     let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)
     let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
     let m = scoot.sys.Message.new()
@@ -390,12 +390,30 @@ test "the control socket answers, and refuses in words" {
         assert h.asks("{\"type\":\"screenshot\"}")?.starts_with("{\"type\":\"screenshot\",\"width\":200,\"height\":100,\"png\":\"iVBOR")
         assert h.asks("{\"type\":\"output_scale\",\"output\":1,\"scale\":2}")?.starts_with("{\"type\":\"ok\"") && h.server.world.scale == 240
         assert h.asks("{\"type\":\"wait_idle\",\"quiet_ms\":0,\"timeout_ms\":100}")?.starts_with("{\"type\":\"idle\"")
+        assert h.asks("{\"type\":\"action\",\"action\":\"spawn\",\"command\":[]}")? == "{\"type\":\"ok\",\"locked\":false}\n"
+        assert h.asks("{\"type\":\"subscribe\",\"events\":[\"toast\"]}\n{\"type\":\"version\"}")?.contains("subscribed to events and serves no requests")
         let wrong: Vec<str> = ["x", "[]", "{}", "{\"type\":7}", "{\"type\":\"key\",\"keys\":\"hyper+x\"}", "{\"type\":\"output_scale\",\"output\":\"x\",\"scale\":2}", "{\"type\":\"action\",\"action\":\"dance\"}"]
         let _ = h.asks("{\"type\":\"output_scale\",\"output\":1,\"scale\":null}")?
         for bad in wrong { assert h.asks(bad)?.starts_with("{\"type\":\"error\"") }
         scoot.sys.close(fd)
         scoot.sys.close(file)
         assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "no damage to a request harms the server" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let good = ["{\"type\":\"toast\",\"source\":\"x\",\"message\":\"y\",\"value\":4,\"max\":5}", "{\"type\":\"action\",\"action\":\"resize_floating\",\"id\":1,\"width\":300,\"height\":200}",
+            "{\"type\":\"click\",\"x\":1.5,\"y\":2,\"button\":\"left\"}", "{\"type\":\"key\",\"combo\":{\"modifiers\":[\"super\"],\"key\":\"a\"}}", "{\"type\":\"shortcut_register\",\"app_id\":\"a\",\"shortcut_id\":\"b\"}"]
+        let marks: Vec<u8> = std.bytes.of_str("\"{}[]:,0-9e\\x")
+        verify.property(seed: 11, trials: 600) { mut t =>
+            let line = std.bytes.of_str(good[t.pick(5)])
+            for _ in 0..1 + t.pick(4) { if t.pick(3) == 0 { line.truncate(t.pick(line.len() + 1)); line.push_byte(125) } else { line[t.pick(line.len())] = marks[t.pick(marks.len())] } }
+            let said = h.asks(std.text.from_utf8_lossy(line)) ?? "no answer"
+            said.starts_with("{\"type\":")
+        }
         h.close()
     }
 }

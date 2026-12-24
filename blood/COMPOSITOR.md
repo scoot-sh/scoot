@@ -22,8 +22,8 @@ was busy: loads are given, and times are ranges.
 3. **The layout** is `scoot-core`.
 4. **The control socket**: version, windows, outputs, screenshot, pointer, click,
    scroll, key, text, actions, output scale, wait for idle, subscribe. The words are
-   in `scoot/ipc.blood`, the connections in `scoot/desk.blood`; a ported
-   `scoot-ipc` can replace the first alone.
+   the `scoot-ipc` package's, the connections in `scoot/desk.blood`, what each
+   request does in `scoot/obey.blood`.
 5. **ext-workspace-v1 and foreign-toplevel**, which the bars use.
 
 | Files in `scoot/` | What |

@@ -1,0 +1,164 @@
+/// What the control socket asks for, done.
+namespace scoot.server
+
+/// Answers every request that is in.
+pub fn Server.serve(mut s: Server) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+    while s.desk.next() is .Some(asked) {
+        let from = asked.from
+        let request = try { ipc.decode_request(asked.line)? } catch { ipc.Wrong { why, .. } => {
+            s.desk.answer(from, .Error { message: why })
+            continue
+        } }
+        match s.desk.takes(from, request) {
+            .Later => {}
+            .Now(r) => s.desk.answer(from, r)
+            .No => {
+                let r = try { s.obey(from, request)? } catch { Refused { why } => .Error { message: why } }
+                s.desk.answer(from, r)
+            }
+        }
+    }
+    s.desk.finish(std.perf.now_ns(), s.last_commit_ns)
+    if !s.shortcuts.is_empty() {
+        let book = std.mem.replace(mut s.shortcuts, scoot.shortcut.Book.new())
+        let gone = book.keep({ id => s.desk.has(id) })
+        s.shortcuts = book
+        if gone { s.desk.publish(.GlobalShortcut, .ShortcutsChanged) }
+    }
+}
+
+const MAX_TYPE: u64 = 16_384
+
+priv fn no(why: str) -> Refused { Refused { why: why.clone() } }
+
+priv fn ok() -> ipc.Response { .Ok { locked: false } }
+
+/// Does one request and says how it went.
+priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+    let time = millis(std.perf.now_ns())
+    match r {
+        .Version => { return .Version { version: "0.0.0-blood", protocol: ipc.PROTOCOL_VERSION } }
+        .Outputs => { return scoot.report.outputs(s.world) }
+        .Windows => { return scoot.report.windows(s.world) }
+        .Keyboard => { return .Keyboard(ipc.KeyboardLayout { name: s.keyboard.name.clone(), index: s.world.seat.mods[3] }) }
+        .Locked => { return .Locked { locked: false } }
+        .Action(action) => s.act(action)?
+        .Screenshot { output, cursor } => {
+            if output is .Some(id) && id != 1 { fail no("output ${id} cannot be captured: this session has no such output") }
+            if !s.world.powered { fail no("output 1 cannot be captured: it is powered off (power it on first)") }
+            let png = s.painter.png(mut s.world, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT)
+            return .Screenshot(ipc.Screenshot { width: s.world.width.to_u32(), height: s.world.height.to_u32(), png })
+        }
+        .PointerMove { x, y } => s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
+        .PointerButton { button, pressed } => s.world.button(time, scoot.translate.button(button), pressed)
+        .Click { x, y, button } => {
+            s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
+            s.world.button(time, scoot.translate.button(button), true)
+            s.world.button(time, scoot.translate.button(button), false)
+        }
+        .Scroll { dx, dy } => s.world.scroll(time, scoot.translate.near(dx), scoot.translate.near(dy))
+        .Key(combo) => {
+            let chord = try { s.keyboard.chord(combo)? } catch { scoot.keys.NoSuchKey { why } => fail Refused { why } }
+            s.play(chord)
+        }
+        .Type(text) => s.typed(text)?
+        .OutputScale { output, scale } => s.rescale(output, scale)?
+        .OutputPower { output, powered } => {
+            if output is .Some(id) && id != 1 { fail no("no such output: ${id}") }
+            s.world.powered = powered
+        }
+        .Toast { source, message, value, max, muted } => {
+            let toast = try { s.toasts.compose(source, message, value, max, muted)? } catch { scoot.toast.Refused { why } => fail Refused { why } }
+            if !s.toasts.allows(source) { return ok() }
+            if !s.desk.wanted(.Toast) { return .Warning { message: "no toast subscriber is running; nothing was shown" } }
+            s.desk.publish(.Toast, .Toast(toast.clone()))
+            return .Toast(toast)
+        }
+        .Shortcuts => { return s.shortcuts.list({ _, _ => false }) }
+        .ShortcutRegister { app_id, shortcut_id, preferred_trigger, description } => {
+            if !scoot.shortcut.valid(app_id, shortcut_id) { fail no("refused: app_id and shortcut_id must be non-empty, at most 128 chars, of [a-zA-Z0-9._-]") }
+            try { s.shortcuts.register(app_id, shortcut_id, preferred_trigger, description, from, .None)? } catch { scoot.shortcut.Refused { why } => fail Refused { why } }
+            return s.shortcuts_changed()
+        }
+        .ShortcutUnregister { app_id, shortcut_id } => {
+            if !s.shortcuts.unregister(app_id, shortcut_id) { fail no("no such shortcut: ${app_id}:${shortcut_id}") }
+            return s.shortcuts_changed()
+        }
+        .ShortcutBind { app_id, shortcut_id, combo } => {
+            let grab: Option<scoot.shortcut.Grab> = .None
+            if combo is .Some(c) {
+                grab = scoot.keys.grab(c)
+                if grab is .None { fail no("unknown key or bad combo `${c.show()}`") }
+            }
+            if !s.shortcuts.bind(app_id, shortcut_id, grab) { fail no("no such shortcut: ${app_id}:${shortcut_id}") }
+            return s.shortcuts_changed()
+        }
+        .Reload | .ReloadLook | .ReloadWaitWallpaper | .Switcher | .Binds | .LookApply { .. } | .Looks => fail no("this scoot has no `${ipc.REQUESTS[r.tag()]}` yet")
+        // `Desk.takes` has these.
+        .WaitIdle { .. } | .Subscribe(_) => {}
+    }
+    ok()
+}
+
+priv fn Server.shortcuts_changed(mut s: Server) -> ipc.Response needs { scootkit.sys.Sys } {
+    s.desk.publish(.GlobalShortcut, .ShortcutsChanged)
+    s.shortcuts.list({ _, _ => false })
+}
+
+priv fn Server.act(mut s: Server, action: ipc.Action) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+    let effect: Option<scoot_core.Effect> = match scoot.translate.action(action) {
+        .Ok(a) => s.world.act(a.clone())
+        .Err(.FocusRecent { n }) => {
+            for i in 0..s.world.windows.len() { if s.world.rank(i) == n { let _ = s.world.act(.FocusWindowId { id: scoot_core.WindowId { n: s.world.windows[i].id } }); break } }
+            .None
+        }
+        .Err(_) => fail no("this scoot has no such action yet")
+    }
+    s.world.settle()
+    match effect {
+        .Some(.Spawn { command }) => {
+            let why = s.start(command)
+            if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}") }
+        }
+        .Some(.Quit) => { s.quit = true }
+        _ => {}
+    }
+}
+
+priv fn Server.typed(mut s: Server, text: str) needs { scoot.keys.Xkb } fails { Refused } {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    if n > MAX_TYPE { fail no("refused: `type` carries at most ${MAX_TYPE} characters per request (this one has ${n}), because each character becomes key events typed synchronously on the event-loop thread. Split the text across several `type` requests") }
+    for c in text.chars() {
+        let .Some(chord) = s.keyboard.typing(c) else {
+            let named = ""
+            std.text.push_char(mut named, c)
+            fail no("no key for `${named}` in this layout")
+        }
+        s.play(chord)
+    }
+}
+
+priv fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) fails { Refused } {
+    let wanted = scale ?? 1.0
+    if !(wanted >= 0.5 && wanted <= 4.0) { fail no("refused: scale must be a number from 0.5 to 4 (the compositor's own range), not ${scoot.translate.spelled(wanted)}") }
+    match output {
+        .Id(id) => if id != 1 { fail no("no such output: ${id}") }
+        .Name(name) => if name != "headless" { fail no("no such output: ${name}") }
+    }
+    s.world.set_scale(scoot.world.round(wanted * 120.0))
+    s.world.settle()
+}
+
+/// Presses a key with its modifiers and lets go of them all.
+priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { scoot.keys.Xkb } {
+    for i in 0..c.n { s.press(c.held[i], true) }
+    s.press(c.key, true)
+    s.press(c.key, false)
+    for i in 0..c.n { s.press(c.held[c.n - 1 - i], false) }
+}
+
+pub fn Server.press(mut s: Server, key: u32, down: bool) needs { scoot.keys.Xkb } {
+    s.world.key(millis(std.perf.now_ns()), key, down)
+    s.world.set_mods(s.keyboard.press(key, down))
+}

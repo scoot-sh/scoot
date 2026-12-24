@@ -14,11 +14,26 @@ const MAX_LINE: u64 = 65_536
 /// Requests wait while this much is queued for a client that does not read.
 const SOFT: u64 = 4096
 
+/// How much the clients may have of the app, all together and each.
+pub struct Limits {
+    pub conns: u64 = MAX_CONNS
+    pub subscribers: u64 = MAX_SUBSCRIBERS
+    pub line: u64 = MAX_LINE
+    /// What a subscriber may leave unread before it is dropped.
+    pub behind: u64 = 0
+    /// What one more client than there may be is told. Nothing: the oldest
+    /// that is not subscribed goes instead.
+    pub full: str = ""
+    pub long: str = "request line longer than 65536 bytes"
+}
+
 priv struct Conn {
     /// Never the same for two.
     id: u64 = 0
     fd: i32
     input: Vec<u8> = []
+    /// Looked through for a line's end so far.
+    seen: u64 = 0
     out: Vec<u8> = []
     sent: u64 = 0
     /// The event kinds it subscribed to; it then carries nothing else.
@@ -37,6 +52,7 @@ pub struct Server {
     /// clock's next tick, or poll would spin on it.
     priv tired: bool
     priv met: u64 = 0
+    pub limits: Limits = Limits {}
 }
 
 /// `$XDG_RUNTIME_DIR/APP-DISPLAY.sock`.
@@ -128,8 +144,8 @@ pub fn Server.interest(s: Server, i: u64) -> std.os.PollFd {
 
 /// Takes in whoever is waiting. A full house drops its oldest client that
 /// is not subscribed.
-pub fn Server.accept(mut s: Server) needs { std.os.Libc } {
-    for _ in 0..MAX_CONNS {
+pub fn Server.accept(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
+    for _ in 0..s.limits.conns {
         let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
         let len = std.os.SockLen { len: 128 }
         let fd: i32 = try { std.os.Libc.accept(s.listener, mut from, mut len)? } catch {
@@ -141,7 +157,12 @@ pub fn Server.accept(mut s: Server) needs { std.os.Libc } {
         // F_SETFD, FD_CLOEXEC.
         let _ = std.os.Libc.fcntl(fd, 2, 1) ?? 0
         std.os.fcntl_nonblocking(fd, true) ?? ()
-        if s.conns.len() == MAX_CONNS && (s.conns.find_index { c => c.kinds == 0 }) is .Some(oldest) {
+        if s.conns.len() >= s.limits.conns && !s.limits.full.is_empty() {
+            let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str("{\"type\":\"error\",\"message\":${std.json.encode(s.limits.full)}}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0
+            std.os.close_quiet(std.os.from_raw(fd))
+            continue
+        }
+        if s.conns.len() == s.limits.conns && (s.conns.find_index { c => c.kinds == 0 }) is .Some(oldest) {
             s.conns[oldest].dead = true
             s.reap()
         }
@@ -167,14 +188,18 @@ pub fn Server.next_line(mut s: Server, i: u64, mut line: Vec<u8>) -> bool {
     if s.conns[i].out.len() - s.conns[i].sent >= SOFT { return false }
     // What it sent last counts, even without an end.
     if s.conns[i].ended && s.conns[i].input.len() > 0 && s.conns[i].input[s.conns[i].input.len() - 1] != '\n' { s.conns[i].input.push_byte('\n') }
-    let .Some(end) = s.conns[i].input.find_index({ c => c == '\n' }) else {
-        if s.conns[i].input.len() > MAX_LINE {
+    let .Some(past) = s.conns[i].input.view_range(s.conns[i].seen, s.conns[i].input.len()).find_byte_opt('\n') else {
+        s.conns[i].seen = s.conns[i].input.len()
+        if s.conns[i].input.len() > s.limits.line {
             s.conns[i].input.clear()
+            s.conns[i].seen = 0
             s.conns[i].ended = true
-            s.conns[i].out.push_str("{\"type\":\"error\",\"message\":\"request line longer than 65536 bytes\"}\n")
+            s.conns[i].out.push_str("{\"type\":\"error\",\"message\":${std.json.encode(s.limits.long)}}\n")
         }
         return false
     }
+    let end = s.conns[i].seen + past
+    s.conns[i].seen = 0
     line.clear()
     line.push_bytes(s.conns[i].input.view_range(0, end))
     let rest = s.conns[i].input.len() - end - 1
@@ -189,7 +214,7 @@ pub fn Server.subscribed(s: Server, i: u64) -> bool { s.conns[i].kinds != 0 }
 pub fn Server.subscribe(mut s: Server, i: u64, kinds: u32) -> bool {
     let count: u64 = 0
     for c in s.conns { if c.kinds != 0 { count += 1 } }
-    if count >= MAX_SUBSCRIBERS { return false }
+    if count >= s.limits.subscribers { return false }
     s.conns[i].kinds = kinds
     true
 }
@@ -232,7 +257,7 @@ pub fn Server.publish(mut s: Server, kind: u32, text: [u8]) needs { scootkit.sys
         if s.conns[i].kinds & kind == 0 || s.conns[i].dead { continue }
         s.reply(i, text)
         s.flush(i)
-        if s.conns[i].out.len() > 0 { s.conns[i].dead = true }
+        if s.conns[i].out.len() - s.conns[i].sent > s.limits.behind { s.conns[i].dead = true }
     }
 }
 

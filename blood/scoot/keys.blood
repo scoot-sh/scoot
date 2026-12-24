@@ -15,6 +15,8 @@ pub extern service Xkb {
     fn symbol_of(character: u32) -> u32 = "xkb_utf32_to_keysym"
     fn mods(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_mods"
     fn layout(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_layout"
+    fn layout_name(map: std.ffi.Ptr<u8>, layout: u32) -> std.ffi.CStr = "xkb_keymap_layout_get_name"
+    fn symbol_name(symbol: u32, @ptr mut into: [u8], size: std.ffi.CSize) -> i32 = "xkb_keysym_get_name"
 }
 
 // By their evdev numbers. XKB adds 8.
@@ -28,6 +30,8 @@ const KEYS: u32 = 248
 pub struct Keyboard {
     priv state: std.ffi.Ptr<u8>
     pub text: str
+    /// What the layout in use is called.
+    pub name: str
     /// What each key gives alone, and with shift.
     priv plain: Vec<u32> = []
     priv shifted: Vec<u32> = []
@@ -46,7 +50,7 @@ pub fn Keyboard.open() -> Keyboard needs { Xkb } fails { NoKeymap } {
     let state = Xkb.state(map)
     let scratch = Xkb.state(map)
     if state.is_null() || scratch.is_null() || text.is_empty() { fail NoKeymap {} }
-    let k = Keyboard { state, text }
+    let k = Keyboard { state, text, name: Xkb.layout_name(map, 0).to_str() ?? "" }
     for key in 0..KEYS { k.plain.push(Xkb.symbol(scratch, key + 8)) }
     let _ = Xkb.update_key(scratch, SHIFT + 8, 1)
     for key in 0..KEYS { k.shifted.push(Xkb.symbol(scratch, key + 8)) }
@@ -66,36 +70,60 @@ priv fn Chord.hold(mut c: Chord, key: u32) {
 
 pub struct NoSuchKey { pub why: str }
 
-/// Reads "ctrl+shift+t". The key is named as it is with nothing held.
-pub fn Keyboard.chord(k: Keyboard, keys: str) -> Chord needs { Xkb } fails { NoSuchKey } {
-    let c = Chord {}
-    let parts = keys.split("+")
-    let last = parts.len() - 1
-    for i in 0..last {
-        let name = parts[i].trim()
-        match std.text.ascii_lower_str(name) {
-            "ctrl" | "control" => c.hold(CTRL)
-            "shift" => c.hold(SHIFT)
-            "alt" => c.hold(ALT)
-            "super" | "logo" | "meta" | "cmd" => c.hold(SUPER)
-            _ => fail NoSuchKey { why: "unknown modifier `${name}`" }
-        }
-    }
-    let name = parts[last].trim()
-    if name.is_empty() { fail NoSuchKey { why: "key combination has no key" } }
+/// The symbol of that name, whatever its case; 0 is none.
+pub fn symbol(name: str) -> u32 needs { Xkb } {
     let bytes = std.bytes.of_str(name)
-    if bytes.contains(0) { fail NoSuchKey { why: "a zero byte in a key's name" } }
+    if bytes.contains(0) { return 0 }
     bytes.push(0)
-    let symbol = Xkb.symbol_named(bytes, 0)
-    // Whatever its case.
-    if symbol == 0 { symbol = Xkb.symbol_named(bytes, 1) }
-    if symbol == 0 { fail NoSuchKey { why: "unknown key `${name}`" } }
-    if k.plain.find_index({ s => s == symbol }) is .Some(key) {
+    let exact = Xkb.symbol_named(bytes, 0)
+    if exact != 0 { exact } else { Xkb.symbol_named(bytes, 1) }
+}
+
+/// The key of that name as it is with nothing held, and what is held with it.
+pub fn Keyboard.chord(k: Keyboard, combo: ipc.KeyCombo) -> Chord needs { Xkb } fails { NoSuchKey } {
+    let c = Chord {}
+    for m in combo.modifiers { c.hold(match m { .Ctrl => CTRL, .Shift => SHIFT, .Alt => ALT, .Super => SUPER }) }
+    let wanted = symbol(combo.key)
+    if wanted == 0 { fail NoSuchKey { why: "unknown key `${combo.key}`" } }
+    if k.plain.find_index({ s => s == wanted }) is .Some(key) {
         c.key = key.to_u32()
         return c
     }
-    if k.shifted.contains(symbol) { fail NoSuchKey { why: "`${name}` needs a modifier: name the key it is on and its modifiers (`shift+1`, not `exclam`), or use `type`" } }
-    fail NoSuchKey { why: "no key for `${name}` in this layout" }
+    if k.shifted.contains(wanted) { fail NoSuchKey { why: "`${combo.key}` is not on this layout's unmodified level, and `key` holds only the modifiers you name, so pressing it would type a different character; name the unmodified key and its modifiers instead (`shift+1`, not `exclam`), or use `type`, which works the modifiers out from the layout" } }
+    fail NoSuchKey { why: "no key for `${combo.key}` in this layout" }
+}
+
+/// The modifiers as bits, whichever of the two keys holds them.
+pub const M_SHIFT: u32 = 1
+pub const M_CTRL: u32 = 2
+pub const M_ALT: u32 = 4
+pub const M_SUPER: u32 = 8
+
+pub fn mods_of(all: Vec<ipc.Modifier>) -> u32 {
+    let bits: u32 = 0
+    for m in all { bits |= match m { .Shift => M_SHIFT, .Ctrl => M_CTRL, .Alt => M_ALT, .Super => M_SUPER } }
+    bits
+}
+
+/// What the key is bound by: a letter counts as its small one.
+pub fn grab(combo: ipc.KeyCombo) -> Option<scoot.shortcut.Grab> needs { Xkb } {
+    let found = symbol(if combo.key.len() == 1 { std.text.ascii_lower_str(combo.key) } else { combo.key.clone() })
+    if found == 0 { return .None }
+    let mods = mods_of(combo.modifiers)
+    .Some(scoot.shortcut.Grab { mods, symbol: found, shown: shown(mods, found) })
+}
+
+/// "super+shift+q".
+pub fn shown(mods: u32, symbol: u32) -> str needs { Xkb } {
+    let out = ""
+    if mods & M_SUPER != 0 { out.push("super+") }
+    if mods & M_SHIFT != 0 { out.push("shift+") }
+    if mods & M_CTRL != 0 { out.push("ctrl+") }
+    if mods & M_ALT != 0 { out.push("alt+") }
+    let name: [u8; 64] = [0; 64]
+    let n = Xkb.symbol_name(symbol, mut name, std.ffi.CSize.from_u64(64))
+    if n > 0 { out.push(std.text.from_utf8_lossy(name[0..std.num.min(n.to_u64(), 63)])) }
+    out
 }
 
 /// What types `c`.

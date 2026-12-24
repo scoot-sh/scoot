@@ -7,8 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$1 first=${2:-1} last=${3:-999}
 mkdir -p "$work"
 # Without the build caches: they are half a gigabyte.
-tar -C "$here/.." --exclude=.blood -c workspace.blood package.lock scoot scoot-core scootkit | tar -C "$work" --warning=no-timestamp -x
-sed -i 's/members: .*/members: ["scootkit", "scoot-core", "scoot"] }/' "$work/workspace.blood"
+tar -C "$here/.." --exclude=.blood -c workspace.blood package.lock scoot scoot-core scoot-ipc scootkit | tar -C "$work" --warning=no-timestamp -x
+sed -i 's/members: .*/members: ["scootkit", "scoot-core", "scoot-ipc", "scoot"] }/' "$work/workspace.blood"
 (cd "$work" && blood pkg lock > /dev/null)
 run() {
     said=$(cd "$work/scoot" && timeout 900 blood test . --timeout 30 2>&1)

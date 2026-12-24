@@ -1,0 +1,72 @@
+/// The state of things, in the control protocol's words.
+namespace scoot.report
+
+priv fn small(n: i64) -> i32 { std.num.clamp(n, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32() }
+
+priv fn rect(x: i64, y: i64, w: i64, h: i64) -> ipc.Rect { ipc.Rect { x: small(x), y: small(y), width: small(w), height: small(h) } }
+
+priv fn text(bytes: Vec<u8>) -> str { std.text.from_utf8_lossy(bytes) }
+
+const NAME: str = "headless"
+
+pub fn outputs(w: scoot.world.World) -> ipc.Response {
+    let (all, room) = (w.logical(), w.layout.usable_area(scoot.world.OUTPUT) ?? w.area())
+    let one = ipc.OutputSnapshot {
+        id: 1
+        name: NAME
+        rect: rect(0, 0, all.w, all.h)
+        scale: w.scale.to_f64() / 120.0
+        usable: ipc.Rect { x: room.x, y: room.y, width: room.w, height: room.h }
+        powered: w.powered
+        gap: .Some(w.layout.config().gap.to_u32())
+    }
+    .Outputs([one])
+}
+
+pub fn windows(w: scoot.world.World) -> ipc.Response {
+    let all: Vec<ipc.WindowSnapshot> = []
+    let menu: u64 = if w.menu() is .Some(p) { w.window_above(p) } else { 0 }
+    for p in w.arrangement.placements {
+        let .Some(i) = w.window_at(p.id.n) else { continue }
+        let x: view scoot.world.Window = w.windows[i]
+        // What is drawn and can be clicked, where that is less than its place.
+        let drawn = x.visible && x.geometry.width() > 0 && x.geometry.height() > 0
+        let (width, height) = if drawn { (std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height())) } else { (x.slot.width(), x.slot.height()) }
+        let pid = w.clients[x.client].pid
+        all.push(ipc.WindowSnapshot {
+            id: x.id
+            app_id: text(x.app)
+            title: text(x.title)
+            icon: if x.icon.is_empty() { .None } else { .Some(text(x.icon)) }
+            pid: if pid > 0 { .Some(pid.to_u32()) } else { .None }
+            output: 1
+            workspace: if w.layout.window_workspace(p.id) is .Some(place) { place.1 } else { 0 }
+            rect: rect(x.slot.x0, x.slot.y0, width, height)
+            visible: x.visible
+            focused: w.arrangement.focused == .Some(p.id)
+            popup_grab: menu == x.id
+            fullscreen: x.fullscreen
+            maximized: x.maximized
+            floating: x.floating
+            recent: .Some(w.rank(i))
+        })
+    }
+    .Windows(all)
+}
+
+pub fn columns(w: scoot.world.World) -> Option<ipc.Response> {
+    let list: Vec<scoot_core.StripColumn> = []
+    let .Some(strip) = w.layout.active_strip(scoot.world.OUTPUT, mut list) else { return .None }
+    let all: Vec<ipc.ColumnInfo> = []
+    for c in list {
+        let app_id = if w.window_at(c.window.n) is .Some(k) { text(w.windows[k].app) } else { "" }
+        all.push(ipc.ColumnInfo { x: c.x, width: c.width, windows: c.windows, window: c.window.n, app_id })
+    }
+    .Some(.Columns(ipc.ColumnsSnapshot { output: 1, name: NAME, workspace: strip.workspace, focused: strip.focused, view_x: strip.view_x, view_width: strip.view_width, columns: all }))
+}
+
+pub fn workspaces(w: scoot.world.World) -> Option<ipc.Response> {
+    let counts: Vec<u64> = []
+    let .Some(active) = w.layout.workspace_window_counts(scoot.world.OUTPUT, mut counts) else { return .None }
+    .Some(.Workspaces(ipc.WorkspaceSnapshot { output: 1, name: NAME, active, counts }))
+}

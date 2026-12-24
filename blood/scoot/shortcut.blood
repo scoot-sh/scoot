@@ -1,0 +1,111 @@
+/// Shortcuts that programs register for themselves (the desktop portal's
+/// global shortcuts): who has which, and which one a key sets off.
+namespace scoot.shortcut
+
+const MOST_EACH: u64 = 64
+const MOST: u64 = 512
+const LONGEST_TRIGGER: u64 = 256
+const LONGEST_DESCRIPTION: u64 = 1024
+
+/// A key with its modifiers, and how that is written.
+pub struct Grab { pub mods: u32, pub symbol: u32, pub shown: str }
+
+priv struct Entry {
+    app: str
+    name: str
+    description: Option<str>
+    wish: Option<str>
+    grab: Option<Grab> = .None
+    /// Which connection it goes with.
+    owner: u64
+    /// Of two with one key the later has it.
+    turn: u64 = 0
+}
+
+pub struct Book {
+    priv entries: Vec<Entry> = []
+    priv turns: u64 = 0
+}
+
+pub fn Book.new() -> Book { Book {} }
+
+pub struct Refused { pub why: str }
+
+pub fn valid(app: str, name: str) -> bool { is_id(app) && is_id(name) }
+
+priv fn is_id(s: str) -> bool {
+    if s.is_empty() || s.len() > 128 { return false }
+    for c in std.bytes.of_str(s) { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') { return false } }
+    true
+}
+
+priv fn Book.at(b: Book, app: str, name: str) -> Option<u64> { b.entries.find_index({ e => e.app == app && e.name == name }) }
+
+/// Takes it in, with the key the config gives it; one that is there already
+/// changes hands and keeps its key.
+pub fn Book.register(mut b: Book, app: str, name: str, wish: Option<str>, description: Option<str>, owner: u64, grab: Option<Grab>) fails { Refused } {
+    if wish is .Some(t) && t.len() > LONGEST_TRIGGER { fail Refused { why: "refused: preferred_trigger carries at most ${LONGEST_TRIGGER} bytes (this one has ${t.len()})" } }
+    if description is .Some(t) && t.len() > LONGEST_DESCRIPTION { fail Refused { why: "refused: description carries at most ${LONGEST_DESCRIPTION} bytes (this one has ${t.len()})" } }
+    if b.at(app, name) is .Some(i) {
+        if wish is .Some(_) { b.entries[i].wish = wish.clone() }
+        if description is .Some(_) { b.entries[i].description = description.clone() }
+        b.entries[i].owner = owner
+        return
+    }
+    if b.entries.len() >= MOST { fail Refused { why: "refused: at most ${MOST} global shortcuts at once" } }
+    let own: u64 = 0
+    for e in b.entries { if e.owner == owner { own += 1 } }
+    if own >= MOST_EACH { fail Refused { why: "refused: at most ${MOST_EACH} global shortcuts per connection" } }
+    b.turns += 1
+    b.entries.push(Entry { app: app.clone(), name: name.clone(), description: description.clone(), wish: wish.clone(), grab: grab.clone(), owner, turn: b.turns })
+}
+
+pub fn Book.unregister(mut b: Book, app: str, name: str) -> bool {
+    let .Some(i) = b.at(app, name) else { return false }
+    let _ = b.entries.try_remove(i)
+    true
+}
+
+/// Gives it a key, or none; false when there is no such shortcut.
+pub fn Book.bind(mut b: Book, app: str, name: str, grab: Option<Grab>) -> bool {
+    let .Some(i) = b.at(app, name) else { return false }
+    b.turns += 1
+    b.entries[i].grab = grab.clone()
+    b.entries[i].turn = b.turns
+    true
+}
+
+/// Forgets what belongs to those who are gone; true if that was any.
+pub fn Book.keep(mut b: Book, there: (u64) -> bool) -> bool {
+    let had = b.entries.len()
+    b.entries.retain { e => there(e.owner) }
+    b.entries.len() != had
+}
+
+pub fn Book.is_empty(b: Book) -> bool { b.entries.is_empty() }
+
+/// The one this key sets off.
+pub fn Book.hit(b: Book, mods: u32, symbol: u32) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..b.entries.len() {
+        if !(b.entries[i].grab is .Some(g) && g.mods == mods && g.symbol == symbol) { continue }
+        if best is .None || b.entries[i].turn > b.entries[best ?? 0].turn { best = .Some(i) }
+    }
+    best
+}
+
+/// Its app and name.
+pub fn Book.named(b: Book, i: u64) -> (str, str) { (b.entries[i].app.clone(), b.entries[i].name.clone()) }
+
+/// All of them by name. `taken` says whether scoot itself has a key.
+pub fn Book.list(b: Book, taken: (u32, u32) -> bool) -> ipc.Response {
+    let all: Vec<ipc.ShortcutInfo> = []
+    for i in 0..b.entries.len() {
+        let e: view Entry = b.entries[i]
+        let conflicted = if e.grab is .Some(g) { taken(g.mods, g.symbol) || b.hit(g.mods, g.symbol) != .Some(i) } else { false }
+        let bound: Option<str> = if e.grab is .Some(g) { .Some(g.shown.clone()) } else { .None }
+        all.push(ipc.ShortcutInfo { app_id: e.app.clone(), shortcut_id: e.name.clone(), description: e.description.clone(), preferred_trigger: e.wish.clone(), bound, conflicted })
+    }
+    all.sort_by { x, y => if x.app_id == y.app_id { x.shortcut_id.cmp(y.shortcut_id) } else { x.app_id.cmp(y.app_id) } }
+    .Shortcuts(all)
+}

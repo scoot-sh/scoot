@@ -31,6 +31,8 @@ pub struct Server {
     priv children: Vec<scootkit.proc.Child> = []
     /// What they are told of us.
     priv told: Vec<str> = []
+    pub toasts: scoot.toast.Settings = scoot.toast.Settings {}
+    pub shortcuts: scoot.shortcut.Book = scoot.shortcut.Book.new()
     pub quit: bool = false
 }
 
@@ -57,36 +59,66 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told }
 }
 
-/// Waits for something to happen, for `extra` (-1: none) to be readable, or
-/// for the next frame's time; does it all. True when `extra` can be read.
-pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+/// What wakes the compositor.
+@derive(Copy, Eq)
+pub enum Source {
+    /// It is asked to end.
+    Stop
+    /// A client knocks, or said something.
+    Listener
+    Client(u64)
+    /// The same on the control socket; a caller goes by its number.
+    Door
+    Caller(u64)
+    // Alarms.
+    Frame
+    /// Someone waited long enough for a still screen.
+    Still
+    /// Descriptors ran out: try the listener again.
+    Again
+    /// Commands that end are let go of now and then.
+    Reap
+}
+
+/// Waits for something to happen, for `stop` (-1: none) to be readable, or
+/// for the next frame's time; does it all. True when `stop` can be read.
+pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
     s.desk.tell(s.world)
     let now = std.perf.now_ns()
-    waits.clear()
-    let _ = waits.add(if s.deaf_until > now { -1 } else { s.listener }, 1)
-    let _ = waits.add(extra, 1)
-    let known = s.lines.len()
-    for i in 0..known { let _ = waits.add(s.lines[i].fd, if s.lines[i].stuck { 5 } else { 1 }) }
-    s.desk.wait(mut waits)
-    let until: u64 = std.u64.MAX
-    if s.world.changed || s.world.ticking { until = s.drawn_ns + FRAME_NS }
-    if s.deaf_until > now { until = std.num.min(until, s.deaf_until) }
-    until = std.num.min(until, s.desk.due(now, s.last_commit_ns))
-    // Commands that end are let go of now and then.
-    if s.children.len() > 0 { until = std.num.min(until, now + 1_000_000_000) }
-    let timeout: i32 = if until == std.u64.MAX { -1 } else if until <= now { 0 } else { ((std.num.min(until - now, 60_000_000_000) + 999_999) / 1_000_000).to_i32() }
-    waits.wait(timeout)
-    if waits.ready(0) != 0 { s.accept() }
-    for i in 0..known { if waits.ready(i + 2) & 0x19 != 0 { s.hear(i) } }
+    s.watch(mut turn, stop, now)
+    turn.wait(now)
+    let stopped = false
+    while turn.next() is .Some((who, how)) {
+        match who {
+            .Stop => { stopped = true }
+            .Listener => s.accept()
+            .Client(i) => if how & 0x19 != 0 { s.hear(i) }
+            .Door => s.desk.accept()
+            .Caller(id) => s.desk.hear(id)
+            .Frame | .Still | .Again | .Reap => {}
+        }
+    }
+    while turn.due(std.perf.now_ns()) is .Some(who) { if who is .Reap { reap(mut s.children) } }
     // Requests after what clients said, so an answer is of the newest state.
     s.world.settle()
-    s.serve(waits)
+    s.serve()
     s.tick()
-    if s.children.len() > 0 { reap(mut s.children) }
-    waits.ready(1) != 0
+    stopped
+}
+
+priv fn Server.watch(s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) {
+    turn.clear()
+    turn.on(stop, scootkit.turn.IN, .Stop)
+    if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
+    for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
+    s.desk.watch(mut turn)
+    if s.world.changed || s.world.ticking { turn.wake(.Frame, s.drawn_ns + FRAME_NS) } else { turn.still(.Frame) }
+    if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
+    turn.wake(.Still, s.desk.due(now, s.last_commit_ns))
+    if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
 }
 
 /// Draws when a frame is due.
@@ -114,6 +146,7 @@ priv fn reap(mut children: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootk
 }
 
 pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+    if argv.len() == 0 { return "an empty command starts nothing" }
     if s.children.len() >= MAX_CHILDREN { return "too many commands are running" }
     try {
         s.children.push(scootkit.proc.start(argv, s.told, false)?)
@@ -247,102 +280,4 @@ pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
     scoot.sys.close(s.world.keymap)
     if s.listener >= 0 { scoot.sys.close(s.listener) }
     s.desk.close()
-}
-
-// What the control socket asks for.
-
-/// Hears the control clients and answers them.
-priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
-    s.desk.hear(waits)
-    let out: Vec<u8> = []
-    while s.desk.next() is .Some(asked) {
-        out.clear()
-        let request = try { scoot.ipc.parse(asked.line)? } catch {
-            scoot.ipc.Refused { why } => {
-                scoot.ipc.error(mut out, why)
-                s.desk.answer(asked.from, out)
-                continue
-            }
-        }
-        if s.desk.takes(asked.from, request, mut out) { s.desk.answer(asked.from, out); continue }
-        let why = s.obey(request, mut out)
-        if !why.is_empty() { scoot.ipc.error(mut out, why) } else if out.is_empty() { scoot.ipc.ok(mut out) }
-        s.desk.answer(asked.from, out)
-    }
-    s.desk.finish(std.perf.now_ns(), s.last_commit_ns)
-}
-
-/// Does one request. Returns why not, or nothing; an answer other than "ok"
-/// is in `out`.
-priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
-    let time = millis(std.perf.now_ns())
-    match r {
-        .Version => scoot.ipc.version(mut out)
-        .Outputs => scoot.ipc.outputs(mut out, s.world)
-        .Windows => scoot.ipc.windows(mut out, s.world)
-        .Locked => scoot.ipc.locked(mut out)
-        .Act { action } => {
-            let effect = s.world.act(action.clone())
-            s.world.settle()
-            if effect is .Some(asked) {
-                match asked {
-                    .Spawn { command } => return s.start(command)
-                    .Quit => { s.quit = true }
-                    .Close { .. } | .ShowKeymap => {}
-                }
-            }
-        }
-        .FocusRecent { n } => {
-            let id: u64 = 0
-            for i in 0..s.world.windows.len() { if s.world.rank(i) == n { id = s.world.windows[i].id } }
-            let _ = s.world.act(.FocusWindowId { id: scoot_core.WindowId { n: id } })
-            s.world.settle()
-        }
-        .Screenshot { output, cursor } => {
-            if output is .Some(id) && id != 1 { return "output ${id} cannot be captured: this session has no such output" }
-            let png = s.painter.png(mut s.world, cursor)
-            scoot.ipc.screenshot(mut out, s.world, png)
-        }
-        .PointerMove { x, y } => s.world.point(time, x, y)
-        .PointerButton { button, pressed } => s.world.button(time, button, pressed)
-        .Click { x, y, button } => {
-            s.world.point(time, x, y)
-            s.world.button(time, button, true)
-            s.world.button(time, button, false)
-        }
-        .Scroll { dx, dy } => s.world.scroll(time, dx, dy)
-        .Key { keys } => {
-            let chord = try { s.keyboard.chord(keys)? } catch { scoot.keys.NoSuchKey { why } => return why }
-            s.play(chord)
-        }
-        .Type { text } => for c in text.chars() {
-            let .Some(chord) = s.keyboard.typing(c) else {
-                let named = ""
-                std.text.push_char(mut named, c)
-                return "no key for `${named}` in this layout"
-            }
-            s.play(chord)
-        }
-        .OutputScale { output, scale } => {
-            if output != "1" && output != "headless" { return "no such output: ${output}" }
-            s.world.set_scale(scoot.world.round((scale ?? 1.0) * 120.0))
-            s.world.settle()
-        }
-        // `Desk.takes` has these.
-        .WaitIdle { .. } | .Subscribe { .. } => {}
-    }
-    ""
-}
-
-/// Presses a key with its modifiers and lets go of them all.
-priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { scoot.keys.Xkb } {
-    for i in 0..c.n { s.press(c.held[i], true) }
-    s.press(c.key, true)
-    s.press(c.key, false)
-    for i in 0..c.n { s.press(c.held[c.n - 1 - i], false) }
-}
-
-pub fn Server.press(mut s: Server, key: u32, down: bool) needs { scoot.keys.Xkb } {
-    s.world.key(millis(std.perf.now_ns()), key, down)
-    s.world.set_mods(s.keyboard.press(key, down))
 }

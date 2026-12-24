@@ -115,8 +115,8 @@ fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, std.os
         let why = s.start(o.command)
         if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}") }
     }
-    let waits = sys.Waits.new()
-    while !s.quit { if s.turn(mut waits, stop) { break } }
+    let turn = scootkit.turn.Turn.new<server.Source>()
+    while !s.quit { if s.turn(mut turn, stop) { break } }
     std.os.unlink_quiet(front.path)
     s.close()
     std.os.unlink_quiet("${front.path}.lock")
