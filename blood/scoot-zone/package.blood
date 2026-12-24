@@ -1,0 +1,7 @@
+/// The time zone clocks show, and when it changes. Apart from scootkit, whose
+/// every user would otherwise have to grant files to the package that parses it.
+Package {
+    name: "zone"
+    deps: [Dep { name: "time", source: .Blood, caps: [.Fs] }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

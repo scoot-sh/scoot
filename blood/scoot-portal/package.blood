@@ -1,0 +1,8 @@
+/// scoot's backend for the desktop portal's global shortcuts.
+Package {
+    name: "portal"
+    entry: "portal.main"
+    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "mmap", "munmap", "memcpy", "send", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "connect", "recv"] }
+    deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_dbus", source: .Path { path: "../scoot-dbus" }, allow_ffi: true }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

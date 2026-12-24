@@ -1,0 +1,158 @@
+/// The time zone clocks show: found as the C library finds it, and found again
+/// when it changes, which the C library does not do.
+///
+/// `TZ` unset is `/etc/localtime`. Else it names a file, or is a rule such as
+/// `EST5EDT,M3.2.0,M11.1.0`. What cannot be read is UTC, and `problem` says so.
+namespace zone
+
+const LOCALTIME: str = "/etc/localtime"
+const MAX_FILE: u64 = 65_536
+
+/// Which version of the file was read.
+@derive(Copy, Eq)
+priv struct Seen {
+    device: u64
+    inode: u64
+    modified: i64
+    size: u64
+}
+
+pub struct Zone {
+    /// Where the zone is from; empty when that is no file.
+    priv file: str
+    /// What to take it for if the file will not do; empty for none.
+    priv rule: str
+    priv seen: Option<Seen> = .None
+    priv zone: time.TimeZone
+    pub problem: str = ""
+}
+
+/// The zone this process was told to use.
+pub fn Zone.open() -> Zone needs { std.sys.Env, std.sys.Fs } {
+    let named: Option<str> = try { .Some(std.os.env("TZ")?) } catch { std.NotFound { .. } => .None }
+    let z = resolve(named, std.os.env("TZDIR") ?? "")
+    reread(mut z)
+    z
+}
+
+priv fn resolve(named: Option<str>, dir: str) -> Zone {
+    let utc = time.TimeZone.utc()
+    let .Some(name) = named else { return Zone { file: LOCALTIME, rule: "", zone: utc } }
+    let rule = if name.starts_with(":") { name[1..].clone() } else { name.clone() }
+    let place = if dir == "" { time.DEFAULT_ZONEINFO_DIR } else { dir }
+    let file = if rule == "" || rule.starts_with("/") { rule.clone() } else { "${place}/${rule}" }
+    Zone { file, rule, zone: utc }
+}
+
+priv fn look(file: str) -> Option<Seen> needs { std.sys.Fs } {
+    let s = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file))? } catch { std.sys.IoError { .. } => return .None }
+    .Some(Seen { device: s.dev, inode: s.inode, modified: s.modified.ns, size: s.len })
+}
+
+/// Reads the zone again if its file is another by now: one system call when it
+/// is not. A file that went leaves the zone as it was. True if it was read.
+pub fn Zone.refresh(mut z: Zone) -> bool needs { std.sys.Fs } {
+    if z.file == "" { return false }
+    let now = look(z.file)
+    if now is .None || now == z.seen { return false }
+    reread(mut z)
+    true
+}
+
+priv fn reread(mut z: Zone) needs { std.sys.Fs } {
+    z.problem = ""
+    z.zone = time.TimeZone.utc()
+    if z.file == "" { return }
+    z.seen = look(z.file)
+    let why = ""
+    let read: Option<time.TimeZone> = try {
+        .Some(time.TimeZone.parse(contents(z.file)?)?)
+    } catch {
+        Unreadable { why: said } => {
+            why = said
+            .None
+        }
+        time.TzError { kind, .. } => {
+            why = "it is no zone (${kind})"
+            .None
+        }
+    }
+    if read is .None && z.rule != "" { read = parse_rule(z.rule) }
+    if read is .Some(zone) {
+        z.zone = zone.clone()
+        return
+    }
+    // A machine without zone files still knows what UTC is.
+    if z.seen is .None && (z.rule == "" || is_utc(z.rule)) { return }
+    z.problem = "cannot read the time zone ${z.file}: ${why}; showing UTC"
+}
+
+priv struct Unreadable { why: str }
+
+/// A regular file's bytes: never waits for a pipe, nor reads without end.
+priv fn contents(file: str) -> Vec<u8> needs { std.sys.Fs } fails { Unreadable } {
+    let stat = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file))? } catch { std.sys.IoError { kind, .. } => fail Unreadable { why: "${kind}" } }
+    if stat.kind != .File { fail Unreadable { why: "not a regular file" } }
+    if stat.len > MAX_FILE { fail Unreadable { why: "larger than ${MAX_FILE} bytes" } }
+    try { std.sys.Fs.read(file)? } catch { std.sys.IoError { kind, .. } => fail Unreadable { why: "${kind}" } }
+}
+
+priv fn is_utc(name: str) -> bool {
+    let short = if name.starts_with("Etc/") { name[4..].clone() } else { name.clone() }
+    let names: Vec<str> = ["UTC", "UCT", "GMT", "GMT0", "GMT+0", "GMT-0", "Greenwich", "Universal", "Zulu"]
+    names.contains(short)
+}
+
+/// A zone that is only a rule, read by putting it where a zone file has its own.
+priv fn parse_rule(rule: str) -> Option<time.TimeZone> {
+    for text in [rule.clone(), "${rule},M3.2.0,M11.1.0"] {
+        if text.contains("\n") { return .None }
+        let b: Vec<u8> = []
+        // The old block and the new one, both with a single type: UTC. Version 3 is
+        // the first whose rules may name an hour past midnight.
+        for _ in 0..2 {
+            b.push_bytes(b"TZif3")
+            for _ in 0..15 { b.push_byte(0) }
+            for n in [0u32, 0, 0, 0, 1, 4] { b.push_u32_be(n) }
+            b.push_bytes(b"\0\0\0\0\0\0UTC\0")
+        }
+        b.push_str("\n${text}\n")
+        let read = (try time.TimeZone.parse(b)).ok()
+        if read is .Some(_) { return read }
+    }
+    .None
+}
+
+/// What is in force at Unix second `at`: seconds east of UTC, and the letters.
+pub fn Zone.at(z: Zone, at: i64) -> time.ZoneInfo { z.zone.offset_at(at) }
+
+/// `HH:MM` as minutes after midnight.
+pub fn minutes(text: str) -> Option<u32> {
+    let d: [u8] = text
+    if d.len() != 5 || d[2] != ':' { return .None }
+    for i in [0u64, 1, 3, 4] { if d[i] < '0' || d[i] > '9' { return .None } }
+    let hour = (d[0] - '0').to_u32() * 10 + (d[1] - '0').to_u32()
+    let minute = (d[3] - '0').to_u32() * 10 + (d[4] - '0').to_u32()
+    if hour < 24 && minute < 60 { .Some(hour * 60 + minute) } else { .None }
+}
+
+/// The first moment at which clocks show `minute` of `day` (days since 1970) or
+/// later: once on a night that has it twice, and when the clock jumps over it on
+/// one that has it never.
+pub fn Zone.reach(z: Zone, day: i64, minute: u32) -> i64 {
+    let shown = day * 86_400 + minute.to_i64() * 60
+    match z.zone.resolve_local(shown) {
+        .Unique(only) => shown - only.offset_secs.to_i64()
+        .Ambiguous { earlier, .. } => shown - earlier.offset_secs.to_i64()
+        .Gap { before, after, .. } => {
+            // The jump lies between the two readings of it.
+            let from = shown - after.offset_secs.to_i64()
+            let to = shown - before.offset_secs.to_i64()
+            while from < to {
+                let middle = from + (to - from) / 2
+                if middle + z.at(middle).offset_secs.to_i64() >= shown { to = middle } else { from = middle + 1 }
+            }
+            from
+        }
+    }
+}

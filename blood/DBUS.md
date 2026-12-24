@@ -100,7 +100,8 @@ side, nearly all of it the kernel and the daemon: no difference beyond the noise
 
 ## Left
 
-- The accessibility server (`atspi`), for the login and lock screens.
+- The accessibility server (`a11y*.blood`) is written and compared (`SMALL.md`); no
+  screen uses it yet.
 - Tests for `link` and `once` in the package itself, and a model of the link.
 - Using it: the bar's tray, media, bluetooth and network modules, scootnotify.
   Blood's bar must first become a member of this workspace.

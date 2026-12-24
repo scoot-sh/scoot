@@ -1,0 +1,79 @@
+namespace small_probe
+
+priv fn hex(d: [u8]) -> str {
+    let out: Vec<u8> = []
+    for b in d { for x in [b >> 4, b & 15] { out.push_byte(if x < 10 { x + '0' } else { x - 10 + 'a' }) } }
+    out.to_str() ?? ""
+}
+
+priv fn shown(x: Option<str>) -> str { if x is .Some(s) { hex(s) } else { "-" } }
+
+/// Files one after another, each after its length.
+priv fn entries(d: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at + 4 <= d.len() {
+        let n = std.bytes.load_u32_le(d, at).to_u64()
+        let one = d[at + 4..at + 4 + n]
+        at += 4 + n
+        let e: scootkit.entry.Entry = try { scootkit.entry.Entry.parse(one.to_vec())? } catch {
+            _ => {
+                out.push_str("broken\n")
+                continue
+            }
+        }
+        out.push_str("entry ${e.notes.len()}")
+        for key in ["Name", "Exec", "Icon"] {
+            out.push_str(" ${shown(e.raw("Desktop Entry", key))}")
+            for l in ["de_DE.UTF-8@x", "de", "sr@latin", "C"] { out.push_str(",${shown(e.localized(key, scootkit.entry.Locale.parse(l)))}") }
+        }
+        let list = e.raw("Desktop Entry", "Icon") ?? ""
+        let items = (try scootkit.entry.items(list)).ok()
+        if items is .Some(v) { for i in v { out.push_str(" ${hex(i)}/${hex(scootkit.entry.clean(i))}") } } else { out.push_str(" bad") }
+        out.push_str("\n")
+    }
+}
+
+/// The zone TZ names: what it is at every step from `from` to `to`.
+priv fn zones(from: i64, to: i64, step: i64) needs { std.sys.Host } {
+    let z = zone.Zone.open()
+    let out = std.bytes.Bytes.new()
+    out.push_str(if z.problem == "" { "ok\n" } else { "problem\n" })
+    let last = ""
+    let t = from
+    while t < to {
+        let i = z.at(t)
+        let now = "${i.offset_secs} ${i.is_dst} ${i.abbrev}"
+        if now != last { out.push_str("${t} ${now}\n") }
+        last = now
+        t += step
+    }
+    for day in 0..40 { for m in [0u32, 90, 150, 1439] { out.push_str("${z.reach(from / 86_400 + day.to_i64() * 97, m)} ") } }
+    out.push_str("\n")
+    std.sys.Stdio.write_out(out) ?? ()
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let a = std.os.args()
+    if a.len() == 4 && a[0] == "zone" {
+        zones(std.num.parse_i64(a[1]) ?? 0, std.num.parse_i64(a[2]) ?? 0, std.num.parse_i64(a[3]) ?? 1)
+        return 0
+    }
+    if a.len() == 2 && a[0] == "entries" {
+        let out = std.bytes.Bytes.new()
+        let d = std.sys.Fs.read(a[1]) ?? []
+        entries(d, mut out)
+        std.sys.Stdio.write_out(out) ?? ()
+        return 0
+    }
+    if a.len() == 1 && a[0] == "ease" {
+        let out = std.bytes.Bytes.new()
+        for i in 0..1001 {
+            let t = i.to_f64() / 1000.0
+            for c in [scootkit.ease.Curve.Linear, .EaseIn, .EaseOut, .EaseInOut, .Smooth, .Spring] { out.push_str("${(c.at(t) * 1e6 + 0.5).to_i64()} ") }
+            out.push_str("${(scootkit.ease.bounce(t, 0.37) * 1e6 + 0.5).to_i64()}\n")
+        }
+        std.sys.Stdio.write_out(out) ?? ()
+        return 0
+    }
+    2
+}

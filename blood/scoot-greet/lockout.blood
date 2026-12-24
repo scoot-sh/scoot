@@ -1,0 +1,61 @@
+/// Whether PAM speaks of a locked account. It says so only of accounts there are,
+/// so whoever sees it knows a name. greetd's PAM speaks English today; one module
+/// that sets the locale would have it speak any language PAM has.
+namespace greet
+
+priv const PHRASES: [str; 5] = ["account is locked", "left to unlock", "account locked due to", "account temporary locked", "account temporarily locked"]
+
+pub fn is_lockout(text: [u8]) -> bool {
+    for p in PHRASES { if find(text, 0, p) < text.len() { return true } }
+    let all: [u8] = LOCKOUTS
+    let from: u64 = 0
+    while from < all.len() {
+        let end = all.find_byte(from, all.len(), '\n')
+        if fills(text, LOCKOUTS[from..end]) { return true }
+        from = end + 1
+    }
+    false
+}
+
+/// Whether `text` has all that `template` has between its conversions, in order.
+/// What stands for them is not looked at.
+priv fn fills(text: [u8], words: str) -> bool {
+    let template: [u8] = words
+    let (at, i) = (0u64, 0u64)
+    while i < template.len() {
+        let end = template.find_byte(i, template.len(), '%')
+        // Some languages have a space there that does not break.
+        let piece: [u8] = bare(words[i..end])
+        if piece.len() > 0 {
+            let found = find(text, at, piece)
+            if found == text.len() { return false }
+            at = found + piece.len()
+        }
+        i = after_conversion(template, end)
+    }
+    true
+}
+
+/// Where a conversion that starts at `at` ends: `%%`, `%1$u`, `%.*s`, `%ld`.
+priv fn after_conversion(d: [u8], at: u64) -> u64 {
+    let i = at + 1
+    if i < d.len() && d[i] == '%' { return i + 1 }
+    let marks = std.bytes.of_str("0123456789$-+ #'.*hlLqjzt")
+    while i < d.len() && marks.any({ c => c == d[i] }) { i += 1 }
+    i + 1
+}
+
+/// Where `what` is in `text` from `from` on, small letters or capital; its end if
+/// it is not.
+priv fn find(text: [u8], from: u64, what: [u8]) -> u64 {
+    let at = from
+    while at + what.len() <= text.len() {
+        let i: u64 = 0
+        while i < what.len() && lower(text[at + i]) == lower(what[i]) { i += 1 }
+        if i == what.len() { return at }
+        at += 1
+    }
+    text.len()
+}
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c | 0x20 } else { c } }

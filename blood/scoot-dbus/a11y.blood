@@ -1,0 +1,470 @@
+/// A screen that draws its own pixels, as a screen reader meets it: the way to
+/// the registry of the accessibility bus, who listens, the calls it answers and
+/// what it says of itself. It does no input or output: what comes is handed in
+/// with the time, and what it says is in the connection's `out`.
+///
+/// The app writes its table (`next`) only while it is `wanted`, and `commit`
+/// says what changed. That waits for a key handed on just before, since a
+/// reader speaks of an edit only if it knows the key that made it.
+namespace dbus.a11y
+
+const REGISTRY: str = "org.a11y.atspi.Registry"
+const REGISTRY_PATH: str = "/org/a11y/atspi/registry"
+const KEYS_PATH: str = "/org/a11y/atspi/registry/deviceeventcontroller"
+const OBJECTS: str = "org.a11y.atspi.Event.Object"
+const WINDOWS: str = "org.a11y.atspi.Event.Window"
+const EVENT: str = "siiva{sv}"
+
+const MATCH: u64 = 1
+/// The calls to the registry carry these and `STRIDE` times the number of
+/// registries gone before: the bus still answers for those, later.
+const EMBED: u64 = 2
+const LISTENERS: u64 = 3
+const STRIDE: u64 = 8
+/// A key's token is this and its number.
+const KEYS: u64 = 0x1_0000_0000_0000
+
+/// Keys that wait for an answer at once: half of what a connection may wait
+/// for, so that the registry's own calls always have room.
+pub const MAX_KEYS: u64 = 32
+/// What a key did is said at most this much later, in milliseconds, and a key
+/// is given up on after twice that.
+pub const KEY_WAIT: u64 = 1000
+pub const KEY_GONE: u64 = 2000
+/// Listeners told apart. When there were more, there is thought to be one until
+/// the registry's own list says otherwise.
+pub const MAX_LISTENERS: u64 = 256
+/// Calls put off for a table; more are answered from the last one.
+pub const MAX_HELD: u64 = 64
+pub const MAX_ANNOUNCEMENT: u64 = 1024
+
+@derive(Copy, Eq, Hash)
+pub enum Politeness { Polite, Assertive }
+
+@derive(Eq, Hash)
+priv struct Listener { bus: Vec<u8>, event: Vec<u8> }
+
+@derive(Copy, Eq, Hash)
+priv struct Sent { number: u64, at: u64, gone: bool = false }
+
+/// A call that waits for the next table.
+@derive(Eq, Hash)
+priv struct Held { to: dbus.Caller, call: Vec<u8>, cuts: [u64; 4] }
+
+@derive(Eq, Hash)
+pub struct Screen {
+    /// What the app shows: for the app to write.
+    pub next: Tree
+    /// What was last told, or answered from.
+    pub said: Tree
+    pub app: App
+    /// Why no reader can be served, ever.
+    pub off: str = ""
+    embedded: bool = false
+    /// Registries gone, and whether another has yet to come.
+    joins: u64 = 0
+    lost: bool = false
+    /// All is to be told to one who heard nothing yet.
+    fresh: bool = false
+    /// `said` is what listeners know.
+    told: bool = false
+    listeners: Vec<Listener> = []
+    untracked: bool = false
+    held: Vec<Held> = []
+    keys: Vec<Sent> = []
+    number: u64 = 0
+    /// The registry let a key go unanswered, and has answered none since: it is
+    /// asked still, but not waited for.
+    suspect: bool = false
+    /// The last answer waited for came: what the key did can be said.
+    ready: bool = false
+    down: Down
+    words: Vec<u8> = []
+    speaker: u16 = 0
+    politeness: Politeness = .Polite
+    news: Vec<Change> = []
+    path: Vec<u8> = []
+    room: Vec<u8> = []
+}
+
+pub fn Screen.new(nodes: u64, move app: App) -> Screen { Screen { next: Tree.new(nodes), said: Tree.new(nodes), app, down: Down.new() } }
+
+/// Whether someone listens to what is said.
+pub fn Screen.listening(s: Screen) -> bool { s.listeners.len() > 0 || s.untracked }
+
+/// Whether `next` is to be written, and committed.
+pub fn Screen.wanted(s: Screen) -> bool { s.embedded && (s.listening() || s.held.len() > 0) }
+
+/// Whether it is best done at once: someone waits for it.
+pub fn Screen.awaited(s: Screen, now: u64) -> bool { s.wanted() && (s.fresh || s.ready || s.held.len() > 0) && !(s.told && s.waits(now)) }
+
+/// The bus is gone, and all that was known from it.
+pub fn Screen.cut(mut s: Screen) {
+    s.embedded = false
+    s.joins = 0
+    s.lost = false
+    s.held.clear()
+    s.forget()
+}
+
+/// The registry is gone, and with it who listened and its answers.
+priv fn Screen.forget(mut s: Screen) {
+    s.listeners.clear()
+    s.untracked = false
+    s.keys.clear()
+    s.suspect = false
+    s.fresh = false
+    s.told = false
+    s.words.clear()
+}
+
+pub fn Screen.refused(mut s: Screen, why: str) {
+    s.cut()
+    s.off = why.clone()
+}
+
+/// The bus has let us in.
+pub fn Screen.start(mut s: Screen, mut c: dbus.Conn) {
+    s.cut()
+    // Who listens is asked for after the signals about it are, so that no one is
+    // missed in between. And a registry may leave and another come.
+    let _ = c.add_match("type='signal',sender='org.a11y.atspi.Registry',path='/org/a11y/atspi/registry',interface='org.a11y.atspi.Registry'", .Some(MATCH))
+    let _ = c.add_match("type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.a11y.atspi.Registry'", .Some(MATCH))
+    s.join(mut c)
+}
+
+priv fn Screen.token(s: Screen, base: u64) -> u64 { base + STRIDE * s.joins }
+
+priv fn Screen.join(mut s: Screen, mut c: dbus.Conn) {
+    s.ask_listeners(mut c)
+    c.call(REGISTRY, ROOT_PATH, "org.a11y.atspi.Socket", "Embed", "(so)", .Some(s.token(EMBED)))
+    put_ref(mut c.out, c.name, ROOT_PATH)
+    let _ = c.end()
+}
+
+priv fn Screen.ask_listeners(s: Screen, mut c: dbus.Conn) {
+    c.call(REGISTRY, REGISTRY_PATH, REGISTRY, "GetRegisteredEvents", "", .Some(s.token(LISTENERS)))
+    let _ = c.end()
+}
+
+/// One event of the accessibility bus.
+pub fn Screen.hear(mut s: Screen, mut c: dbus.Conn, e: dbus.Event) {
+    if s.off != "" { return }
+    match e.what {
+        .Ready => s.start(mut c)
+        .Reply => {
+            if e.token >= KEYS { s.answered(e.token) } else if e.token == s.token(EMBED) { s.taken_in(c, e) } else if e.token == s.token(LISTENERS) { s.told_who(c, e) }
+        }
+        .Failed | .Lost => {
+            if e.token >= KEYS { s.answered(e.token) } else if e.token == s.token(EMBED) { s.refused("the registry refused (${std.text.from_utf8_lossy(c.text(e.m.error))})") } else if e.token == s.token(LISTENERS) {
+                // Someone may listen.
+                let before = s.listening()
+                s.untracked = true
+                s.counted(before)
+            }
+        }
+        .LostSome => {}
+        .Signal => s.signalled(mut c, e)
+        .Call => s.called(mut c, e)
+    }
+}
+
+/// The registry took the app in, and names its desktop.
+priv fn Screen.taken_in(mut s: Screen, c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    let r = dbus.Reader.new()
+    r.enter(d)
+    let (bus, path) = (r.text(d), r.text(d))
+    if r.bad || !c.is(e.m.signature, "(so)") {
+        s.refused("the registry answered out of shape")
+        return
+    }
+    set(mut s.app.desktop, bus.of(d))
+    set(mut s.app.desktop_path, path.of(d))
+    s.embedded = true
+    s.fresh = true
+}
+
+/// The registry's list of who listens.
+priv fn Screen.told_who(mut s: Screen, c: dbus.Conn, e: dbus.Event) {
+    let before = s.listening()
+    s.listeners.clear()
+    s.untracked = !c.is(e.m.signature, "a(ss)")
+    if !s.untracked {
+        let d = c.text(e.m.body)
+        let r = dbus.Reader.new()
+        let end = r.array(d, 8)
+        while r.more(end) {
+            r.enter(d)
+            let (bus, event) = (r.text(d), r.text(d))
+            r.leave()
+            if !r.bad { s.add(bus.of(d), event.of(d)) }
+        }
+    }
+    s.counted(before)
+}
+
+priv fn Screen.add(mut s: Screen, bus: [u8], event: [u8]) {
+    if s.listeners.len() < MAX_LISTENERS { s.listeners.push(Listener { bus: bus.to_vec(), event: event.to_vec() }) } else { s.untracked = true }
+}
+
+/// Those who listen changed; before, someone did or not.
+priv fn Screen.counted(mut s: Screen, before: bool) {
+    if s.listening() && !before { s.fresh = true }
+    if !s.listening() { s.told = false }
+}
+
+priv fn Screen.signalled(mut s: Screen, mut c: dbus.Conn, e: dbus.Event) {
+    if c.names(e, dbus.BUS, "NameOwnerChanged") && c.is(e.m.sender, dbus.BUS) {
+        let d = c.text(e.m.body)
+        let .Some(x) = dbus.read_owner_change(d) else { return }
+        if !x.name.of(d).eq(REGISTRY) { return }
+        // The first registry may be one that our own calls start: it has them.
+        let here = x.new.len() > 0
+        if x.old.len() > 0 || here && s.lost { s.rejoin(mut c, here) }
+        return
+    }
+    if !c.is(e.m.path, REGISTRY_PATH) || !c.is(e.m.interface, REGISTRY) { return }
+    let came_ = c.is(e.m.member, "EventListenerRegistered")
+    if !came_ && !c.is(e.m.member, "EventListenerDeregistered") { return }
+    let before = s.listening()
+    let d = c.text(e.m.body)
+    let r = dbus.Reader.new()
+    let (bus, event) = (r.text(d), r.text(d))
+    if r.bad { return }
+    if came_ { s.add(bus.of(d), event.of(d)) } else {
+        // One that left the bus is said to have left "", which is every event.
+        s.listeners.retain({ l => !(l.bus.view_of().eq(bus.of(d)) && is_under(l.event, event.of(d))) })
+        if s.listeners.len() == 0 && s.untracked { s.ask_listeners(mut c) }
+    }
+    s.counted(before)
+}
+
+/// Whether `event` is `of` or one of its kind: `object:state-changed` has
+/// `object:state-changed:focused`, and "" has all.
+priv fn is_under(event: [u8], of: [u8]) -> bool {
+    let n = of.len()
+    if n > 0 && of[n - 1] == ':' { return event.starts_with(of) || event.eq(of[0..n - 1]) }
+    n == 0 || event.starts_with(of) && (event.len() == n || event[n] == ':')
+}
+
+/// The registry that took us in is gone, or, after it, another is there.
+priv fn Screen.rejoin(mut s: Screen, mut c: dbus.Conn, here: bool) {
+    s.answer_held(mut c)
+    s.embedded = false
+    s.forget()
+    if !s.lost { s.joins += 1 }
+    s.lost = !here
+    if here { s.join(mut c) }
+}
+
+/// Someone asks about a node. While no one listens the table is not kept: the
+/// app writes one for this answer.
+priv fn Screen.called(mut s: Screen, mut c: dbus.Conn, e: dbus.Event) {
+    if !s.listening() && s.embedded && s.held.len() < MAX_HELD {
+        let call: Vec<u8> = []
+        let cuts: [u64; 4] = [0; 4]
+        let i: u64 = 0
+        for part in [e.m.path, e.m.interface, e.m.member, e.m.signature] {
+            call.push_bytes(c.text(part))
+            cuts[i] = call.len()
+            i += 1
+        }
+        call.push_bytes(c.text(e.m.body))
+        s.held.push(Held { to: c.caller(e), call, cuts })
+        return
+    }
+    let (id, a) = answer(s.said, c.text(e.m.path), c.text(e.m.interface), c.text(e.m.member), c.text(e.m.signature), c.text(e.m.body))
+    if a is .Refuse(why) {
+        c.refuse(e, why.error(), "")
+        return
+    }
+    if a is .SetId(n) { s.app.id = n }
+    c.answer(e, a.signature())
+    put_answer(mut c.out, s.said, s.app, c.name, id, a, mut s.room)
+    let _ = c.end()
+}
+
+priv fn Screen.answer_held(mut s: Screen, mut c: dbus.Conn) {
+    for h in s.held {
+        let d = h.call.view_of()
+        let (id, a) = answer(s.said, d[0..h.cuts[0]], d[h.cuts[0]..h.cuts[1]], d[h.cuts[1]..h.cuts[2]], d[h.cuts[2]..h.cuts[3]], d[h.cuts[3]..])
+        if a is .SetId(n) { s.app.id = n }
+        if a is .Refuse(why) { c.refuse_later(h.to, why.error(), a.signature()) } else { c.answer_later(h.to, a.signature()) }
+        put_answer(mut c.out, s.said, s.app, c.name, id, a, mut s.room)
+        let _ = c.end()
+    }
+    s.held.clear()
+}
+
+/// Has `text` spoken at the next commit, wherever the focus is. More than one
+/// go out as one, since a reader drops one that comes too soon after another.
+pub fn Screen.announce(mut s: Screen, from: u16, text: [u8], politeness: Politeness) {
+    if !s.embedded || !s.listening() || text.len() == 0 { return }
+    if politeness == .Assertive || s.words.len() == 0 { s.politeness = politeness }
+    if s.words.len() == 0 { s.speaker = from }
+    let gap: u64 = if s.words.len() > 0 { 2 } else { 0 }
+    if s.words.len() + gap + text.len() > MAX_ANNOUNCEMENT { return }
+    if gap > 0 { s.words.push_str(". ") }
+    s.words.push_bytes(text)
+}
+
+/// Hands on a key as the app got it; `secret` when it types into a password.
+/// One pressed while a password has the focus is a password's too.
+pub fn Screen.key(mut s: Screen, mut c: dbus.Conn, key: Key, secret: bool, now: u64) {
+    let focused = if s.told && s.said.focused() is .Some(id) { s.said.nodes[id.to_u64()].role == PASSWORD_TEXT } else { false }
+    // Whether anyone listens or not: its release may come when someone does.
+    let hidden = s.down.secret(key, secret || focused)
+    if !s.embedded || !s.listening() || !s.told { return }
+    let .Some(k) = handed_on(key, hidden) else { return }
+    s.send_key(mut c, k, now)
+    if k.keysym == MASK_KEY && k.pressed { s.send_key(mut c, Key { pressed: false, keysym: k.keysym, code: k.code, modifiers: k.modifiers }, now) }
+}
+
+priv fn Screen.send_key(mut s: Screen, mut c: dbus.Conn, key: Key, now: u64) {
+    s.expire(now)
+    let oldest = now
+    for k in s.keys { if !k.gone { oldest = std.num.min(oldest, k.at) } }
+    // One that has not answered for long holds nothing up any more.
+    let asks = s.keys.len() < MAX_KEYS && (s.suspect || now - oldest < KEY_WAIT)
+    let token = KEYS + s.number
+    c.call(REGISTRY, KEYS_PATH, "org.a11y.atspi.DeviceEventController", "NotifyListenersSync", KEY_SIGNATURE, if asks { .Some(token) } else { .None })
+    put_key(mut c.out, key)
+    if c.end() && asks { s.keys.push(Sent { number: s.number, at: now }) }
+    s.number += 1
+}
+
+/// The reader has the key, or never will.
+priv fn Screen.answered(mut s: Screen, token: u64) {
+    let n = s.keys.len()
+    s.keys.retain({ k => k.number != token - KEYS })
+    if s.keys.len() < n { s.suspect = false }
+    if s.keys.len() == 0 { s.ready = true }
+}
+
+/// Gives up on keys that are not answered; each is still counted until the bus
+/// says what became of it.
+priv fn Screen.expire(mut s: Screen, now: u64) {
+    for i in 0..s.keys.len() {
+        if s.keys[i].gone || now - s.keys[i].at < KEY_GONE { continue }
+        s.keys[i].gone = true
+        s.suspect = true
+    }
+}
+
+/// When what waits for a key is said anyway.
+pub fn Screen.due(s: Screen, now: u64) -> Option<u64> {
+    if s.suspect { return .None }
+    let newest: u64 = 0
+    for k in s.keys {
+        if now - k.at >= KEY_GONE { return .None }
+        newest = std.num.max(newest, k.at + KEY_WAIT)
+    }
+    if newest > now { .Some(newest) } else { .None }
+}
+
+priv fn Screen.waits(s: Screen, now: u64) -> bool { s.due(now) is .Some(_) }
+
+/// Says what changed since the last time, or all to who just came; then answers
+/// the calls that waited for this table.
+pub fn Screen.commit(mut s: Screen, mut c: dbus.Conn, now: u64) {
+    if !s.embedded { return }
+    let heard = s.listening()
+    if heard && s.told && s.waits(now) { return }
+    s.ready = false
+    if heard && s.fresh {
+        s.fresh = false
+        s.said.copy_from(s.next)
+        for i in 0..s.said.nodes.len() {
+            if s.said.nodes[i].role != FRAME || !s.said.is_shown(i.to_u16()) { continue }
+            s.begin(mut c, i.to_u16(), WINDOWS, "Activate", "", 0, 0)
+            c.out.variant("s")
+            c.out.text(s.said.nodes[i].name)
+            finish(mut c)
+        }
+        if s.said.focused() is .Some(id) { s.say(mut c, .State { id, which: 15, on: true }) }
+    } else if heard && s.told {
+        if s.said != s.next {
+            s.news.clear()
+            changes(s.said, s.next, mut s.news)
+            for i in 0..s.news.len() { s.say(mut c, s.news[i]) }
+            s.said.copy_from(s.next)
+        }
+    } else {
+        s.said.copy_from(s.next)
+    }
+    s.told = heard
+    if heard && s.words.len() > 0 {
+        s.begin(mut c, s.speaker, OBJECTS, "Announcement", "", if s.politeness == .Polite { 1 } else { 2 }, 0)
+        c.out.variant("s")
+        c.out.text(s.words)
+        finish(mut c)
+    }
+    s.words.clear()
+    s.answer_held(mut c)
+}
+
+/// Starts an event about node `id`; its value is to follow, and `finish`.
+priv fn Screen.begin(mut s: Screen, mut c: dbus.Conn, id: u16, interface: str, member: str, detail: str, first: i32, second: i32) {
+    put_path(mut s.path, id)
+    c.signal("", s.path, interface, member, EVENT)
+    c.out.text(detail)
+    c.out.i32(first)
+    c.out.i32(second)
+}
+
+priv fn finish(mut c: dbus.Conn) {
+    let none = c.out.array(8)
+    c.out.close(none)
+    let _ = c.end()
+}
+
+priv fn Screen.say(mut s: Screen, mut c: dbus.Conn, change: Change) {
+    match change {
+        .Name(id) => {
+            s.begin(mut c, id, OBJECTS, "PropertyChange", "accessible-name", 0, 0)
+            c.out.variant("s")
+            c.out.text(s.next.nodes[id.to_u64()].name)
+        }
+        .About(id) => {
+            s.begin(mut c, id, OBJECTS, "PropertyChange", "accessible-description", 0, 0)
+            c.out.variant("s")
+            c.out.text(s.next.nodes[id.to_u64()].about)
+        }
+        .State { id, which, on } => {
+            s.begin(mut c, id, OBJECTS, "StateChanged", SIGNALLED[which.to_u64()].1, if on { 1 } else { 0 }, 0)
+            c.out.variant("i")
+            c.out.i32(0)
+        }
+        .Child { parent, index, child, came } => {
+            s.begin(mut c, parent, OBJECTS, "ChildrenChanged", if came { "add" } else { "remove" }, index, 0)
+            c.out.variant("(so)")
+            put_node(mut c.out, c.name, child, mut s.room)
+        }
+        .Caret(id) => {
+            s.begin(mut c, id, OBJECTS, "TextCaretMoved", "", s.next.nodes[id.to_u64()].text.caret.to_i32(), 0)
+            c.out.variant("i")
+            c.out.i32(0)
+        }
+        .Text(id) => {
+            let i = id.to_u64()
+            let e = edit(s.said.nodes[i].text, s.next.nodes[i].text)
+            if e.gone > 0 {
+                s.room.clear()
+                s.said.nodes[i].text.push(mut s.room, e.gone_at, e.gone)
+                s.begin(mut c, id, OBJECTS, "TextChanged", "delete", e.gone_at.to_i32(), e.gone.to_i32())
+                c.out.variant("s")
+                c.out.text(s.room)
+                if e.came > 0 { finish(mut c) }
+            }
+            if e.came > 0 {
+                s.room.clear()
+                s.next.nodes[i].text.push(mut s.room, e.came_at, e.came)
+                s.begin(mut c, id, OBJECTS, "TextChanged", "insert", e.came_at.to_i32(), e.came.to_i32())
+                c.out.variant("s")
+                c.out.text(s.room)
+            }
+        }
+    }
+    finish(mut c)
+}

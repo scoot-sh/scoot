@@ -1,0 +1,239 @@
+/// The whole of `scootgreet login`, from bytes to bytes, in every order: the input
+/// has its lines, or has them late, or bad ones, or none; PAM does as it likes; and
+/// the connection breaks at any time. Each path is run from the start, by the turns
+/// taken on it.
+namespace greet
+
+/// The turns of one run: those given, then the first of each.
+priv struct Turns { given: Vec<u8>, at: u64 = 0, more: Vec<Vec<u8>> = [] }
+
+priv fn Turns.pick(mut t: Turns, n: u8) -> u8 {
+    if t.at < t.given.len() {
+        t.at += 1
+        return t.given[t.at - 1]
+    }
+    for i in 1..n {
+        let other = t.given.clone()
+        other.push(i)
+        t.more.push(other)
+    }
+    t.given.push(0)
+    t.at += 1
+    0
+}
+
+/// The answers: each has something that is nowhere else.
+priv const LINES: [str; 4] = ["hush-1\"\\é", "hush-2", "", "hush-3"]
+
+priv struct Run { status: u8, notes: str, sessions: u64, fault: str = "", steps: u64 = 0, tries: u64 = 0 }
+
+/// One evening of one greeter. `turns` decides for the world.
+priv fn run(mut turns: Turns, most: u32) -> Run {
+    let talk = Talk.new("ann", most)
+    talk.cmd = "scoot --session"
+    talk.env = ["A=\"b\""]
+    let l = Login.new(move talk)
+    let answer = Answer.plain()
+    let g = Greetd {}
+    let out: Vec<u8> = []
+    let (line, now) = (0u64, 0u64)
+    // Some input is a file, some a pipe that has not been written to yet.
+    let pipe = turns.pick(2) == 1
+    let r = Run { status: 99, notes: "", sessions: 0 }
+    let heard = Heard.Start
+    let free: u64 = 0
+    loop {
+        r.steps += 1
+        if r.steps > 60 { r.fault = "goes on for ever"; break }
+        let what = l.next(heard, now)
+        for n in l.notes { r.notes = "${r.notes}${n}\n" }
+        l.notes.clear()
+        if !(what is .SendAnswer) && !l.ready && !answer.is_wiped() { r.fault = "keeps an answer it will not send" }
+        match what {
+            .Look | .Read => {
+                if what == .Look && pipe && turns.pick(2) == 1 { heard = .Found(.Unknown); continue }
+                if !answer.is_wiped() { r.fault = "reads over an answer" }
+                let kind = if line == LINES.len() { 1 } else { turns.pick(3) }
+                if kind == 1 { heard = .Found(.Nothing); continue }
+                let bytes: Vec<u8> = []
+                bytes.push_str(LINES[line])
+                if kind == 2 { bytes.push_byte(0) }
+                line += 1
+                heard = .Found(put_line(mut answer, bytes))
+            }
+            .Rest(until) => {
+                // The clock is a little early at times.
+                now = until - turns.pick(2).to_u64()
+                free = until
+                heard = .Rested
+            }
+            .Exit { status, cancel } => {
+                r.status = status
+                if cancel { g.setup = .Nothing }
+                break
+            }
+            .Send(_) | .SendAnswer => {
+                let bytes: Vec<u8> = []
+                if what is .Send(q) {
+                    if !write(l.talk, q, mut out) { r.fault = "a request too long" }
+                    bytes = out.clone()
+                    g.asked = .Some(q)
+                    if q == .Create {
+                        r.tries += 1
+                        if now < free { r.fault = "tries before the wait is over" }
+                    }
+                } else {
+                    bytes = answer.frame().to_vec()
+                    answer.wipe()
+                    if !answer.is_wiped() { r.fault = "an answer is left in memory" }
+                    g.answer = true
+                    if !whole(bytes, LINES[line - 1]) { r.fault = "sent something else" }
+                }
+                if turns.pick(2) == 1 {
+                    // Gone, before it did it or after.
+                    if turns.pick(2) == 1 { let _ = g.reply(.Passes) }
+                    g.asked = .None
+                    g.answer = false
+                    heard = .Lost("gone")
+                    continue
+                }
+                let can: Vec<Turn> = []
+                for x in [Turn.Passes, .Asks, .Refuses, .Tells, .Breaks, .Puzzles, .Raves] {
+                    let guess = g.clone()
+                    if guess.reply(x) is .Some(_) { can.push(x) }
+                }
+                let turn = can[turns.pick(can.len().to_u8()).to_u64()]
+                let .Some(reply) = g.reply(turn) else { r.fault = "no reply"; break }
+                heard = .Reply(reply)
+            }
+        }
+    }
+    r.sessions = g.due.to_u64()
+    if g.setup != .Nothing && r.fault == "" { r.fault = "greetd is left with something set up" }
+    // One that was not asked for goes here: without this it does not compile.
+    if r.notes.contains("hush") { r.fault = "an answer is in the log" }
+    answer.close()
+    r
+}
+
+priv fn put_line(mut a: Answer, bytes: [u8]) -> Found {
+    a.wipe()
+    for b in bytes {
+        a.room[a.from + a.n] = b
+        if a.took() is .Bad(why) { return .Bad(why) }
+    }
+    match a.end() { .Bad(why) => .Bad(why), _ => .Answer }
+}
+
+/// Whether `frame` is greetd's message with `answer` in it, by std's reader.
+priv fn whole(frame: [u8], answer: str) -> bool {
+    if (length(frame) ?? 0) + HEADER != frame.len() { return false }
+    let c = std.json.Cursor.new(frame[HEADER..])
+    (c.str_or("response", "?") ?? "?") == answer && (c.str_or("type", "") ?? "") == "post_auth_message_response"
+}
+
+/// Turns past this many are always the first of each.
+const DEEP: u64 = 20
+
+test "every way a login can go ends clean" {
+    let front: Vec<Vec<u8>> = [[]]
+    let (n, started, unknown): (u64, u64, u64) = (0, 0, 0)
+    while front.len() > 0 {
+        let turns = Turns { given: front.pop() ?? [] }
+        let r = run(mut turns, 2)
+        n += 1
+        let fault = r.fault.clone()
+        if r.sessions > 1 { fault = "two sessions" }
+        if r.status == STARTED && r.sessions != 1 { fault = "says it started, and it did not" }
+        if (r.status == FAILED || r.status == UNUSABLE) && r.sessions != 0 { fault = "started what it says it did not" }
+        if r.status > 3 && fault == "" { fault = "no exit" }
+        if r.tries > 2 { fault = "too many tries" }
+        if fault != "" { std.r#test.fail_msg("${fault}: ${turns.given.len()} turns\n${r.notes}") }
+        if r.status == STARTED { started += 1 }
+        if r.status == UNKNOWN { unknown += 1 }
+        for more in move turns.more { if more.len() <= DEEP { front.push(more) } }
+    }
+    assert n > 8_000 && started > 100 && unknown > 10
+}
+
+test "after a refusal it tries again only if there may be an answer" {
+    for (found, again) in [(Found.Nothing, false), (.Bad(.Nul), false), (.Unknown, true), (.Answer, true)] {
+        let l = Login.new(Talk.new("ann", 3))
+        assert l.next(.Start, 0) == .Look && l.next(.Found(.Answer), 0) == .Send(.Cancel) && l.next(.Reply(.Success), 0) == .Send(.Create)
+        assert l.next(.Reply(.Ask { echo: false, text: "P" }), 0) == .SendAnswer && l.next(.Reply(.Refused), 0) == .Send(.Cancel)
+        assert l.next(.Reply(.Success), 0) == .Look && l.next(.Found(found), 0) == .Rest(1000)
+        let then = l.next(.Rested, 1000)
+        assert if again { then == .Send(.Cancel) } else { then is .Exit { cancel, .. } && !cancel }
+    }
+}
+
+test "an answer is taken as it was typed, or not at all" {
+    let a = Answer.plain()
+    let long = "x".repeat(MAX_ANSWER)
+    assert put_line(mut a, long) == .Answer && a.frame().len() == HEADER + 51 + MAX_ANSWER
+    assert put_line(mut a, "${long}x") == .Bad(.Long) && a.is_wiped()
+    assert put_line(mut a, "${long}\r") == .Bad(.Long)
+    assert put_line(mut a, [0xffu8]) == .Bad(.NotText) && a.is_wiped()
+    assert put_line(mut a, [0x61u8, 0, 0x62]) == .Bad(.Nul) && a.is_wiped()
+    assert put_line(mut a, "ab\r\r") == .Answer
+    assert whole(a.frame(), "ab\r")
+    // Every byte that JSON writes at length, as many as can be.
+    let worst: Vec<u8> = []
+    for i in 0..MAX_ANSWER { worst.push((1 + i % 9).to_u8()) }
+    assert put_line(mut a, worst) == .Answer && whole(a.frame(), worst.to_str() ?? "")
+    a.wipe()
+    assert a.is_wiped()
+    a.close()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn answer_once(mut a: Answer, line: [u8]) -> u64 {
+    let _ = put_line(mut a, line)
+    let n = a.frame().len()
+    a.wipe()
+    n
+}
+
+test "an answer is never copied to the heap" {
+    let a = Answer.plain()
+    assert answer_once(mut a, "correct horse") == HEADER + 51 + 13
+    a.close()
+}
+
+test "a frame is what greetd says, or nothing" {
+    assert read(r##"{"type":"success"}"##)? == .Success
+    assert read(r##" {"x":[1,{"a":null}],"description":"b","error_type":"auth_error","type":"error"} "##)? == .Refused
+    assert read(r##"{"type":"error","error_type":"new","description":"a\u00e9\n"}"##)? == .Broken("aé\n")
+    assert read(r##"{"type":"auth_message","auth_message_type":"visible","auth_message":"Code"}"##)? == .Ask { echo: true, text: "Code" }
+    assert read(r##"{"type":"auth_message","auth_message_type":"secret","auth_message":""}"##)? == .Ask { echo: false, text: "" }
+    assert read(r##"{"type":"auth_message","auth_message_type":"error","auth_message":"No"}"##)? == .Tell { error: true, text: "No" }
+    for bad in ["", "{}", "[]", "null", r##"{"type":"success"}x"##, r##"{"type":"success"##, r##"{"type":"other"}"##, r##"{"type":"success","type":"error"}"##, r##"{"type":"error","error_type":"error"}"##, r##"{"type":"auth_message","auth_message_type":1,"auth_message":"x"}"##] {
+        assert (try read(bad)).err() is .Some(.Garbled)
+    }
+    assert (try length([1u8, 0, 1, 0])).err() is .Some(.Long(65_537))
+}
+
+test "damaged frames do no harm" {
+    let good = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"Pass\u00e9 \"x\"","n":[1,-2.5e3,true,{}]}"##
+    verify.property(seed: 4, trials: 20_000) { mut t =>
+        let d: Vec<u8> = []
+        d.push_str(good)
+        for _ in 0..1 + t.pick(4) {
+            let at = t.pick(d.len())
+            match t.pick(3) { 0 => d[at] = t.pick(256).to_u8(), 1 => d.truncate(at + 1), _ => { let _ = d.try_remove(at) } }
+            if d.len() == 0 { break }
+        }
+        let _ = try read(d)
+        true
+    }
+}
+
+test "space of any script goes from both ends, and none from between" {
+    for (raw, want) in [("", ""), (" \t ", ""), ("\u{2009}é b\u{a0}\u{3000}", "é b"), ("x", "x")] { assert bare(raw) == want }
+}
+
+test "words for a terminal hold nothing that cannot be seen" {
+    for (raw, want) in [("  Password:\t", "Password:"), ("a\u{1b}[31mb", "a[31mb"), ("\u{202e}abc \u{200b}", "abc"), ("a b\nc", "a bc"), ("", ""), ("x\u{e0041}y", "xy")] { assert seen(raw) == want }
+    assert seen("é".repeat(256)) == "é".repeat(256)
+    assert seen("é".repeat(257)) == "${"é".repeat(256)}…"
+}

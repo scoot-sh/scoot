@@ -405,10 +405,15 @@ pub struct Caller {
 pub fn Conn.caller(c: Conn, e: Event) -> Caller { Caller { name: e.m.sender.of(c.input).to_vec(), serial: e.m.serial } }
 
 /// Starts the answer to a call that was put off.
-pub fn Conn.answer_later(mut c: Conn, to: Caller, signature: [u8]) {
+pub fn Conn.answer_later(mut c: Conn, to: Caller, signature: [u8]) { c.reply_later(to, RETURN, "", signature) }
+
+/// Starts the refusal of a call that was put off, with an error's name.
+pub fn Conn.refuse_later(mut c: Conn, to: Caller, error: [u8], signature: [u8]) { c.reply_later(to, ERROR, error, signature) }
+
+priv fn Conn.reply_later(mut c: Conn, to: Caller, kind: u8, error: [u8], signature: [u8]) {
     c.drop_unended()
     let serial = c.next_serial()
-    c.out.begin(Head { kind: RETURN, serial, path: "", interface: "", member: "", error: "", answers: to.serial, to: to.name, signature })
+    c.out.begin(Head { kind, serial, path: "", interface: "", member: "", error, answers: to.serial, to: to.name, signature })
     if c.stage != .Live { c.out.bad = true }
 }
 

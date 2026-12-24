@@ -1,0 +1,679 @@
+/// A screen, the bus and a registry, all pretended, and what a reader makes of
+/// what it hears.
+namespace dbus.a11y
+
+/// The bus's side of the connection.
+priv struct World {
+    s: Screen
+    c: dbus.Conn
+    now: u64 = 10_000
+    /// Calls of ours not answered yet, by their serials.
+    embeds: Vec<u32> = []
+    lists: Vec<u32> = []
+    keys: Vec<u32> = []
+    /// Signals and answers as they went out, for a reader.
+    said: Vec<Vec<u8>> = []
+}
+
+const NODES: u64 = 9
+const FORM: u16 = 1
+const NAME: u16 = 2
+const SECRET: u16 = 3
+const LIST_: u16 = 4
+
+priv fn app() -> App { App { toolkit: "scoot", version: "1", locale: "C" } }
+
+priv fn World.new() -> World {
+    let w = World { s: Screen.new(NODES, app()), c: dbus.signed_in() }
+    // As if just let in: its first calls are its own.
+    w.s.start(mut w.c)
+    w.sort()
+    w.serve_first()
+    w
+}
+
+/// Reads what the screen sent, as a bus would.
+priv fn World.sort(mut w: World) {
+    let d = std.mem.take(mut w.c.out.out)
+    w.c.out.clear()
+    let at: u64 = 0
+    while at < d.len() {
+        let rest = d.view_range(at, d.len())
+        let n = dbus.message_len(rest).to_u64()
+        let one = rest[0..n]
+        at += n
+        let m = dbus.parse(one, false) ?? dbus.Message { kind: 0, flags: 0, serial: 0 }
+        if m.kind == dbus.CALL {
+            let member = m.member.of(one)
+            if m.flags & dbus.NO_REPLY != 0 { w.said.push(one.to_vec()); continue }
+            if member.eq("Embed") { w.embeds.push(m.serial) } else if member.eq("GetRegisteredEvents") { w.lists.push(m.serial) } else if member.eq("NotifyListenersSync") { w.keys.push(m.serial); w.said.push(one.to_vec()) }
+        } else { w.said.push(one.to_vec()) }
+    }
+}
+
+priv fn World.give(mut w: World, m: dbus.Sent) {
+    let _ = w.c.feed(m.bytes())
+    while w.c.next() is .Some(e) { w.s.hear(mut w.c, e) }
+    w.sort()
+}
+
+priv fn World.serve_first(mut w: World) {
+    // The two matches are the bus's to answer.
+    w.answer_embed(0, true)
+}
+
+priv fn two(a: str, b: str) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.enter()
+    w.text(a)
+    w.text(b)
+    w.leave()
+    w.out
+}
+
+priv fn World.answer_embed(mut w: World, i: u64, good: bool) {
+    let answers = w.embeds[i]
+    let _ = w.embeds.try_remove(i)
+    w.give(if good { dbus.Sent { kind: dbus.RETURN, answers, signature: "(so)", body: two(":1.2", "/org/a11y/atspi/accessible/root") } } else { dbus.Sent { kind: dbus.ERROR, from: dbus.BUS, answers, error: "a.b.NoReply" } })
+}
+
+priv fn World.answer_list(mut w: World, i: u64, who: [str]) {
+    let answers = w.lists[i]
+    let _ = w.lists.try_remove(i)
+    let b = dbus.Writer.new()
+    let all = b.array(8)
+    for x in who {
+        b.enter()
+        b.text(x)
+        b.text("object:")
+        b.leave()
+    }
+    b.close(all)
+    w.give(dbus.Sent { kind: dbus.RETURN, answers, signature: "a(ss)", body: b.out.clone() })
+}
+
+priv fn World.answer_key(mut w: World, i: u64, lost: bool) {
+    let answers = w.keys[i]
+    let _ = w.keys.try_remove(i)
+    w.give(dbus.Sent { kind: if lost { dbus.ERROR } else { dbus.RETURN }, answers, error: if lost { "a.b.NoReply" } else { "" }, signature: if lost { "" } else { "b" }, body: if lost { [] } else { [0, 0, 0, 0] } })
+}
+
+priv fn World.listener(mut w: World, who: str, event: str, comes: bool) {
+    let b = dbus.Writer.new()
+    b.text(who)
+    b.text(event)
+    w.give(dbus.Sent { kind: dbus.SIGNAL, path: REGISTRY_PATH, interface: REGISTRY, member: if comes { "EventListenerRegistered" } else { "EventListenerDeregistered" }, signature: "ss", body: b.out.clone() })
+}
+
+priv fn World.owner(mut w: World, old: str, new: str) {
+    let b = dbus.Writer.new()
+    b.text(REGISTRY)
+    b.text(old)
+    b.text(new)
+    w.give(dbus.Sent { kind: dbus.SIGNAL, from: dbus.BUS, path: dbus.BUS_PATH, interface: dbus.BUS, member: "NameOwnerChanged", signature: "sss", body: b.out.clone() })
+}
+
+priv fn World.ask(mut w: World, serial: u32, path: str, interface: str, member: str, signature: str, move body: Vec<u8>) {
+    w.give(dbus.Sent { kind: dbus.CALL, serial, path: path.clone(), interface: interface.clone(), member: member.clone(), signature: signature.clone(), body })
+}
+
+priv fn World.commit(mut w: World) {
+    w.s.commit(mut w.c, w.now)
+    w.sort()
+}
+
+priv fn World.key(mut w: World, key: Key, secret: bool) {
+    w.s.key(mut w.c, key, secret, w.now)
+    w.sort()
+}
+
+/// A login form, a name of `name` and a password of `dots` characters, the
+/// focus on one of them, and a list that may be open.
+priv fn show(mut t: Tree, name: str, dots: u64, focus: u16, open: bool, chosen: u16) {
+    t.put(0, APPLICATION_ROLE, NO_PARENT, true, 0)
+    t.set_name(0, "login")
+    t.put(FORM, FRAME, 0, true, ACTIVE)
+    t.set_name(FORM, "Sign in")
+    for (id, role) in [(NAME, ENTRY), (SECRET, PASSWORD_TEXT)] { t.put(id, role, FORM, true, USABLE | FOCUSABLE | EDITABLE | SINGLE_LINE | (if focus == id { FOCUSED } else { 0 })) }
+    t.set_text(NAME, name, name.len(), false)
+    t.set_masked(SECRET, dots, dots, false)
+    t.put(LIST_, LIST_BOX, FORM, open, 0)
+    for i in 5u16..9 {
+        t.put(i, LIST_ITEM, LIST_, true, SELECTABLE | (if i == chosen { SELECTED } else { 0 }) | (if focus == i { FOCUSED } else { 0 }))
+        t.set_name(i, if i == 5 { "Sway" } else { "scoot" })
+    }
+}
+
+// One screen in two worlds, where other passwords of the same length are typed,
+// with other hands: Shift, dead keys and how long each key is held differ. If a
+// bus can tell the worlds apart, so could a listener on it.
+test "nothing on the bus depends on a password but its length" {
+    verify.property(seed: 21, trials: 600) { mut t =>
+        let pair: Vec<World> = [World.new(), World.new()]
+        for w in mut pair { w.answer_list(0, [":1.3"]) }
+        let (name, dots, focus, open): (str, u64, u16, bool) = ("", 0, SECRET, false)
+        // Which keys are down in each world, pressed in the password.
+        let held: Vec<Vec<Key>> = [[], []]
+        for step in 0u32..50 {
+            let what = t.pick(12)
+            if what < 5 {
+                // A key that types: into the password, or the name.
+                let secret = focus == SECRET
+                if secret { dots += 1 } else { name = "${name}x" }
+                let shared = Key { pressed: true, keysym: 0x78, code: 53, modifiers: 0 }
+                for i in 0..2 {
+                    let key = if secret { Key { pressed: true, keysym: [0x61u32, 0x41, 0xe9, 0x100_20ac, 0xffb4, 0x7e][t.pick(6)], code: 100 + t.pick(600).to_u32(), modifiers: t.pick(4).to_u32() } } else { shared }
+                    if secret {
+                        // What says how to type it, in this world only.
+                        for _ in 0..t.pick(3) { pair[i].key(Key { pressed: t.pick(2) == 0, keysym: [0xffe1u32, 0xffe5, 0xfe03, 0xff20, 0xfe51, 0xff7e][t.pick(6)], code: 8 + t.pick(8).to_u32(), modifiers: 1 }, true) }
+                        held[i].push(key)
+                    }
+                    pair[i].key(key, secret)
+                }
+            } else if what == 5 {
+                // Fingers leave keys pressed in the password, now or after it.
+                for i in 0..2 {
+                    while held[i].len() > 0 && t.pick(2) == 0 {
+                        let k = held[i][0]
+                        let _ = held[i].try_remove(0)
+                        pair[i].key(Key { pressed: false, keysym: k.keysym, code: k.code, modifiers: k.modifiers }, focus == SECRET)
+                    }
+                }
+            } else if what == 6 {
+                let key = Key { pressed: true, keysym: 0xff08, code: 4, modifiers: 0 }
+                if focus == SECRET { dots = dots.saturating_sub(1) }
+                for w in mut pair { w.key(key, focus == SECRET) }
+            } else if what == 7 {
+                // Keys of the password may still be down when the name is typed.
+                focus = [NAME, SECRET, 6][t.pick(3)]
+                open = focus == 6
+            } else if what == 8 {
+                let far = t.pick(700)
+                for w in mut pair { w.now += far }
+            } else if what == 9 {
+                for w in mut pair { if w.keys.len() > 0 { w.answer_key(0, false) } }
+            } else if what == 10 {
+                let gone = t.pick(2) == 0
+                for w in mut pair { w.listener(":1.3", "object:", !gone) }
+            } else {
+                let args = dbus.Writer.new()
+                args.i32(t.pick(4).to_i32() - 1)
+                args.u32(t.pick(3).to_u32())
+                let member = ["GetText", "GetTextAtOffset", "GetStringAtOffset", "GetTextBeforeOffset", "GetTextAfterOffset"][t.pick(5)]
+                for w in mut pair { w.ask(100 + step, "/org/a11y/atspi/accessible/3", TEXT, member, if member == "GetText" { "ii" } else { "iu" }, args.out.clone()) }
+            }
+            for w in mut pair {
+                show(mut w.s.next, name, dots, focus, open, 5)
+                w.commit()
+            }
+            if pair[0].said != pair[1].said || pair[0].keys != pair[1].keys || pair[0].s.due(pair[0].now) != pair[1].s.due(pair[1].now) { return false }
+            // The table itself has nothing to give away.
+            if pair[0].s.next != pair[1].s.next || pair[0].s.next.nodes[3].text.plain.len() > 0 { return false }
+        }
+        true
+    }
+}
+
+/// What a reader knows of the table by what it was told.
+priv struct Reader_ { t: Tree, texts: Vec<Vec<u8>> }
+
+priv fn Reader_.start(s: Screen) -> Reader_ {
+    let texts: Vec<Vec<u8>> = []
+    for n in s.said.nodes {
+        let d: Vec<u8> = []
+        n.text.push(mut d, 0, n.text.chars)
+        texts.push(d)
+    }
+    let t = s.said.clone()
+    for i in 0..t.nodes.len() { t.nodes[i].states = s.said.states(i.to_u16()) }
+    Reader_ { t, texts }
+}
+
+/// Takes in one event; false if it makes no sense.
+priv fn Reader_.hear(mut r: Reader_, now: Tree, d: [u8]) -> bool {
+    let .Some(m) = dbus.parse(d, false) else { return false }
+    if m.kind != dbus.SIGNAL { return true }
+    let .Some(id) = node_of(m.path.of(d), r.t.nodes.len()) else { return false }
+    let i = id.to_u64()
+    let b = m.body.of(d)
+    let x = dbus.Reader.new()
+    let detail = x.text(b).of(b)
+    let (first, second) = (x.i32(b), x.i32(b))
+    let type = x.signature(b).of(b)
+    let member = m.member.of(d)
+    if type.eq("i") {
+        let _ = x.i32(b)
+        if member.eq("TextCaretMoved") { r.t.nodes[i].text.caret = first.to_u32() }
+        if member.eq("StateChanged") {
+            for (bit, name) in SIGNALLED {
+                if !detail.eq(name) { continue }
+                // A state is said when it changes, and only then.
+                if (r.t.nodes[i].states & bit != 0) == (first == 1) { return false }
+                r.t.nodes[i].states = if first == 1 { r.t.nodes[i].states | bit } else { r.t.nodes[i].states & ~bit }
+            }
+        }
+    } else if type.eq("(so)") {
+        x.enter(b)
+        let (bus, path) = (x.text(b), x.text(b))
+        x.leave()
+        let .Some(child) = node_of(path.of(b), r.t.nodes.len()) else { return false }
+        if !bus.of(b).eq(dbus.US) { return false }
+        // One that moved comes to its new parent before it leaves the old.
+        if detail.eq("add") { r.t.nodes[child.to_u64()].parent = id }
+        // Its place is that in the table of now, whatever else is still to go.
+        if detail.eq("add") && now.index_in_parent(child) != first { return false }
+    } else {
+        let s = x.text(b).of(b)
+        if detail.eq("accessible-name") { set(mut r.t.nodes[i].name, s) }
+        if detail.eq("accessible-description") { set(mut r.t.nodes[i].about, s) }
+        if member.eq("TextChanged") {
+            let old = r.texts[i].clone()
+            let (at, n) = (first.to_u32(), second.to_u32())
+            if count(s) != n.to_u64() { return false }
+            let from = place(old, at)
+            r.texts[i].truncate(from)
+            if detail.eq("insert") {
+                r.texts[i].push_bytes(s)
+                r.texts[i].push_bytes(old.view_range(from, old.len()))
+            } else {
+                let rest = old.view_range(from, old.len())
+                if !rest.starts_with(s) { return false }
+                r.texts[i].push_bytes(rest[s.len()..])
+            }
+        }
+    }
+    let all = x.array(b, 8)
+    x.done(b) && all == b.len()
+}
+
+/// Whether the reader knows all there is, but for how a table hidden whole
+/// hangs together.
+priv fn Reader_.knows(r: Reader_, old: Tree, t: Tree) -> bool {
+    let signalled: u64 = 0
+    for (bit, _) in SIGNALLED { signalled = signalled | bit }
+    for i in 0..t.nodes.len() {
+        let id = i.to_u16()
+        let (mine, real) = (r.t.nodes[i].clone(), t.nodes[i].clone())
+        if mine.name != real.name || mine.about != real.about || mine.states & signalled != t.states(id) & signalled { return false }
+        // Under whom it is, unless that one came just now too.
+        if t.is_shown(id) && real.parent != NO_PARENT && old.is_shown(real.parent) && mine.parent != real.parent { return false }
+        let d: Vec<u8> = []
+        real.text.push(mut d, 0, real.text.chars)
+        // Whether it is a field or not is nothing to be told of later.
+        if r.texts[i] != d || real.text.kind != .None && mine.text.caret != real.text.caret { return false }
+    }
+    true
+}
+
+test "a reader that only listens knows the screen as it is" {
+    verify.property(seed: 8, trials: 1500) { mut t =>
+        let w = World.new()
+        w.answer_list(0, [":1.3"])
+        let r: Option<Reader_> = .None
+        for _ in 0..20 {
+            // Any table at all: parents that make rings, more than one focus.
+            for id in 0u16..NODES.to_u16() {
+                if t.pick(3) > 0 { continue }
+                w.s.next.put(id, [FRAME, ENTRY, LABEL][t.pick(3)], if id == 0 { NO_PARENT } else { [0u16, 1, 2, id, NO_PARENT, 8][t.pick(6)] }, t.pick(4) > 0, if t.pick(5) == 0 { FOCUSED } else { [0u64, ACTIVE | SELECTED, INVALID_ENTRY | HAS_POPUP, USABLE][t.pick(4)] })
+                w.s.next.set_name(id, ["", "é", "name"][t.pick(3)])
+                w.s.next.set_about(id, ["", "about"][t.pick(2)])
+                let text = ["", "a", "éa", "aéa", "aèa", "€", "¬"][t.pick(7)]
+                match t.pick(3) { 0 => w.s.next.set_text(id, text, t.pick(4), t.pick(2) == 0), 1 => w.s.next.set_masked(id, t.pick(5), t.pick(5), t.pick(2) == 0), _ => w.s.next.set_no_text(id) }
+            }
+            w.said.clear()
+            let before = w.s.said.clone()
+            w.commit()
+            if r is .None {
+                r = .Some(Reader_.start(w.s))
+            } else {
+                let known = r ?? Reader_.start(w.s)
+                for d in w.said { if !known.hear(w.s.next, d) { return false } }
+                if !known.knows(before, w.s.next) { return false }
+                // What it is told of the children, once more from the table.
+                known = Reader_.start(w.s)
+                r = .Some(known)
+            }
+        }
+        true
+    }
+}
+
+test "every edit of short texts makes the one into the other" {
+    let letters = ["a", "é", "è", "€", "¬"]
+    let all: Vec<str> = [""]
+    let from: u64 = 0
+    for _ in 0..3 {
+        let end = all.len()
+        for i in from..end { for l in letters { all.push("${all[i]}${l}") } }
+        from = end
+    }
+    assert all.len() == 156
+    for a in all {
+        for b in all {
+            let t = Tree.new(2)
+            t.set_text(0, a, 0, false)
+            t.set_text(1, b, 0, false)
+            let (old, new) = (t.nodes[0].text.clone(), t.nodes[1].text.clone())
+            let e = edit(old, new)
+            let made: Vec<u8> = []
+            old.push(mut made, 0, e.gone_at)
+            new.push(mut made, e.came_at, e.came)
+            old.push(mut made, e.gone_at + e.gone, 0xffff)
+            assert made == new.plain && e.gone_at == e.came_at || a == b
+            assert (e.gone == 0 && e.came == 0) == (a == b)
+        }
+    }
+}
+
+test "a masked text says how much of it came or went, and where" {
+    for (old, new, want) in [
+        (Text { kind: .Masked, chars: 3, caret: 3 }, Text { kind: .Masked, chars: 4, caret: 2 }, Edit { came_at: 1, came: 1 }),
+        (Text { kind: .Masked, chars: 3, caret: 3 }, Text { kind: .Masked, chars: 2, caret: 1 }, Edit { gone_at: 1, gone: 1 }),
+        (Text { kind: .Masked, chars: 3, caret: 3, selected: true }, Text { kind: .Masked, chars: 1, caret: 1 }, Edit { gone: 3, came: 1 }),
+        (Text { kind: .Masked, chars: 3, caret: 3, selected: true }, Text { kind: .Masked, chars: 3, caret: 3 }, Edit {}),
+        (Text {}, Text { kind: .Masked, chars: 2, caret: 2 }, Edit { came: 2 }),
+    ] { assert edit(old, new) == want }
+}
+
+/// A table in every shape of a screen, for the calls and keys that follow.
+priv fn at_work() -> World {
+    let w = World.new()
+    w.answer_list(0, [":1.3"])
+    show(mut w.s.next, "ann", 2, SECRET, false, 5)
+    w.commit()
+    w.said.clear()
+    w
+}
+
+test "who listens is told all at once, in the order to be heard" {
+    let w = World.new()
+    assert !w.s.wanted()
+    w.answer_list(0, [])
+    show(mut w.s.next, "", 0, NAME, false, 5)
+    w.commit()
+    assert w.said.len() == 0 && !w.s.wanted()
+    w.listener(":1.3", "object:state-changed", true)
+    assert w.s.wanted() && w.s.awaited(w.now)
+    w.commit()
+    assert w.said.len() == 2 && w.members() == "Activate StateChanged "
+    w.commit()
+    assert w.said.len() == 2
+    // One that leaves the bus is said to have left everything.
+    w.listener(":1.4", "", false)
+    assert w.s.listening()
+    w.listener(":1.3", "object", false)
+    assert !w.s.listening()
+    // Whoever comes next has to know the screen before the keys.
+    w.listener(":1.5", "object:", true)
+    w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, false)
+    assert w.keys.len() == 0
+    w.commit()
+    w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, false)
+    assert w.keys.len() == 1
+}
+
+priv fn World.members(w: World) -> str {
+    let out = ""
+    for d in w.said { if dbus.parse(d, false) is .Some(m) { out = "${out}${std.text.from_utf8_lossy(m.member.of(d))} " } }
+    out
+}
+
+test "a typed key goes ahead, and what it did waits for it" {
+    let w = at_work()
+    w.key(Key { pressed: true, keysym: 0x41, code: 38, modifiers: SHIFT }, true)
+    assert w.keys.len() == 2 && w.members() == "NotifyListenersSync NotifyListenersSync "
+    show(mut w.s.next, "ann", 3, SECRET, false, 5)
+    w.commit()
+    assert w.said.len() == 2 && w.s.due(w.now) == Option<u64>.Some(w.now + KEY_WAIT)
+    w.answer_key(0, false)
+    w.commit()
+    assert w.said.len() == 2 && !w.s.awaited(w.now)
+    w.answer_key(0, false)
+    assert w.s.awaited(w.now)
+    w.commit()
+    assert w.members() == "NotifyListenersSync NotifyListenersSync TextChanged TextCaretMoved "
+    // Its own release is not told of.
+    w.key(Key { pressed: false, keysym: 0x41, code: 38, modifiers: SHIFT }, true)
+    assert w.said.len() == 4
+}
+
+test "a registry that stops answering holds nothing up for long, and is trusted again" {
+    let w = at_work()
+    let dots: u64 = 2
+    let unsaid: u64 = 0
+    for _ in 0..200 {
+        w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, true)
+        dots += 1
+        show(mut w.s.next, "ann", dots, SECRET, false, 5)
+        w.commit()
+        assert w.keys.len() <= MAX_KEYS
+        if w.s.said == w.s.next { unsaid = 0 } else { unsaid += 100 }
+        assert unsaid <= 2 * KEY_WAIT + 100
+        w.now += 100
+    }
+    assert w.s.suspect
+    // The slots are free again once the bus gives up on them.
+    while w.keys.len() > 0 { w.answer_key(0, true) }
+    assert !w.s.suspect && w.s.keys.len() == 0
+    w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, true)
+    assert w.keys.len() == 2 && w.s.due(w.now) is .Some(_)
+}
+
+test "a key goes as itself, a password's as a dot, and what tells of typing not at all" {
+    let plain = Key { pressed: true, keysym: 0x41, code: 38, modifiers: SHIFT | NUM_LOCK }
+    assert handed_on(plain, false) == Option<Key>.Some(plain)
+    assert handed_on(plain, true) == Option<Key>.Some(Key { pressed: true, keysym: MASK_KEY, code: 0, modifiers: NUM_LOCK })
+    for sym in 0u32..0x1_0000 {
+        let key = Key { pressed: true, keysym: sym, code: 38, modifiers: 0 }
+        let down = handed_on(key, true)
+        let up = handed_on(Key { pressed: false, keysym: sym, code: 38, modifiers: 0 }, true)
+        if down is .Some(k) && k.keysym != MASK_KEY {
+            // As itself, in and out: it must be one that types nothing.
+            assert k == key && up is .Some(_) && sym >= 0xfe00 && sym != 0xff80 && !(sym >= 0xffaa && sym <= 0xffb9) && sym != 0xffbd
+        } else {
+            assert up is .None
+        }
+    }
+}
+
+test "a release goes as its press went" {
+    for (first, second) in [(true, false), (false, true), (true, true), (false, false)] {
+        for code in [0u32, 38, 775] {
+            let d = Down.new()
+            let key = Key { pressed: true, keysym: 0x61, code, modifiers: 0 }
+            let up = Key { pressed: false, keysym: 0x61, code, modifiers: 0 }
+            assert d.secret(key, first) == first && d.secret(up, second) == first
+            // One whose press was not seen goes by where it is let go.
+            assert d.secret(up, second) == second
+        }
+        let far = Key { pressed: false, keysym: 0x61, code: 776, modifiers: 0 }
+        let none = Down.new()
+        assert none.secret(far, second) == second
+    }
+}
+
+test "calls while no one listens are answered from a table made for them" {
+    let w = World.new()
+    w.answer_list(0, [])
+    w.said.clear()
+    let args = dbus.body_text("org.a11y.atspi.Accessible")
+    w.ask(70, "/org/a11y/atspi/accessible/2", ACCESSIBLE, "GetRole", "", [])
+    w.ask(71, "/org/a11y/atspi/accessible/2", dbus.PROPERTIES, "GetAll", "s", args)
+    w.ask(72, "/org/a11y/atspi/accessible/77", ACCESSIBLE, "GetRole", "", [])
+    assert w.said.len() == 0 && w.s.wanted() && w.s.awaited(w.now)
+    show(mut w.s.next, "ann", 2, SECRET, false, 5)
+    w.commit()
+    assert w.said.len() == 3 && !w.s.wanted()
+    let d = w.said[0]
+    let m = dbus.parse(d, false) ?? dbus.Message { kind: 0, flags: 0, serial: 0 }
+    assert m.answers == 70 && m.signature.of(d).eq("u") && std.bytes.load_u32_le(m.body.of(d), 0) == ENTRY
+    let no = w.said[2]
+    let e = dbus.parse(no, false) ?? dbus.Message { kind: 0, flags: 0, serial: 0 }
+    assert e.kind == dbus.ERROR && e.answers == 72 && e.error.of(no).eq(NO_OBJECT)
+}
+
+test "announcements of one turn are one, as urgent as the most urgent" {
+    let w = at_work()
+    w.s.announce(FORM, "Wrong password", .Polite)
+    w.s.announce(NAME, "Caps Lock is on", .Assertive)
+    w.s.announce(NAME, "x".repeat(MAX_ANNOUNCEMENT), .Polite)
+    w.commit()
+    assert w.said.len() == 1
+    let d = w.said[0]
+    let m = dbus.parse(d, false) ?? dbus.Message { kind: 0, flags: 0, serial: 0 }
+    let b = m.body.of(d)
+    let r = dbus.Reader.new()
+    assert r.text(b).len() == 0 && r.i32(b) == 2 && r.i32(b) == 0
+    let _ = r.signature(b)
+    assert r.text(b).of(b).eq("Wrong password. Caps Lock is on") && m.path.of(d).eq("/org/a11y/atspi/accessible/1")
+}
+
+@budget(max_heap_allocs: 0)
+priv fn cheap_turn(mut s: Screen, mut c: dbus.Conn, dots: u64, now: u64) { turn(mut s, mut c, dots, now) }
+
+priv fn turn(mut s: Screen, mut c: dbus.Conn, dots: u64, now: u64) {
+    s.key(mut c, Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, true, now)
+    s.next.set_masked(SECRET, dots, dots, false)
+    s.commit(mut c, now + KEY_WAIT)
+    c.out.clear()
+}
+
+test "a typed key costs no memory once warm" {
+    let w = at_work()
+    for i in 0u64..50 { turn(mut w.s, mut w.c, i, w.now + i * 3000) }
+    w.now += 150_000
+    turn(mut w.s, mut w.c, 0, w.now)
+    for i in 1u64..50 { cheap_turn(mut w.s, mut w.c, i, w.now + i * 3000) }
+    assert w.s.said.nodes[3].text.chars == 49
+}
+
+// The registry comes, goes and comes back in every order, with the answers of
+// those gone still under way.
+@derive(Copy, Eq, Hash)
+priv enum Act { Leaves, Comes, Swaps, List(u8, bool), Embed(u8, bool), Listens, Stops, Asks, Commits }
+
+@derive(Eq, Hash)
+priv struct Life {
+    /// Which registry has the name: 0 for none. Answers from others are the bus's
+    /// errors.
+    here: u8 = 1
+    last: u8 = 1
+    path: Vec<Act> = []
+    embeds: Vec<u8> = [1]
+    lists: Vec<u8> = [1]
+    listens: bool = false
+    asked: u64 = 0
+}
+
+/// Does `path` with a screen, and says what is wrong with it then.
+priv fn fault(path: [Act]) -> (Life, str) {
+    let w = World { s: Screen.new(NODES, app()), c: dbus.signed_in() }
+    w.s.start(mut w.c)
+    w.sort()
+    let l = Life {}
+    let (embedded, listed) = (false, false)
+    for a in path {
+        match a {
+            .Leaves | .Swaps => {
+                w.owner(":1.${l.here}", if a is .Swaps { ":1.${l.last + 1}" } else { "" })
+                l.last += 1
+                l.here = if a is .Swaps { l.last } else { 0 }
+                l.listens = false
+                embedded = false
+                listed = false
+            }
+            .Comes => {
+                w.owner("", ":1.${l.last}")
+                l.here = l.last
+            }
+            .List(i, some) => {
+                let of = l.lists[i.to_u64()]
+                if of == l.here {
+                    if some { l.listens = true }
+                    let who: Vec<str> = []
+                    if l.listens { who.push(":1.3") }
+                    w.answer_list(i.to_u64(), who)
+                    listed = true
+                } else {
+                    let answers = w.lists[i.to_u64()]
+                    let _ = w.lists.try_remove(i.to_u64())
+                    w.give(dbus.Sent { kind: dbus.ERROR, from: dbus.BUS, answers, error: "a.b.NoReply" })
+                }
+                let _ = l.lists.try_remove(i.to_u64())
+            }
+            .Embed(i, good) => {
+                let of = l.embeds[i.to_u64()]
+                w.answer_embed(i.to_u64(), of == l.here && good)
+                if of == l.here && good { embedded = true }
+                if of == l.here && !good { l.here = 99 }
+                let _ = l.embeds.try_remove(i.to_u64())
+            }
+            .Listens => { w.listener(":1.3", "object:", true); l.listens = true }
+            .Stops => { w.listener(":1.3", "", false); l.listens = false }
+            .Asks => { l.asked += 1; w.ask(500 + l.asked.to_u32(), "/org/a11y/atspi/accessible/1", ACCESSIBLE, "GetRole", "", []) }
+            .Commits => {
+                show(mut w.s.next, "ann", 2, NAME, false, 5)
+                if w.s.wanted() { w.commit() }
+            }
+        }
+        // Each call to a registry is that one's.
+        while l.embeds.len() < w.embeds.len() { l.embeds.push(l.here) }
+        while l.lists.len() < w.lists.len() { l.lists.push(l.here) }
+    }
+    l.path = []
+    if l.here == 99 { return (l, if w.s.off == "" { "a refusal went unheard" } else { "" }) }
+    if w.s.off != "" { return (l, "given up for one that is gone") }
+    if w.s.embedded != embedded { return (l, "taken in by none, or not known to be") }
+    if l.embeds.len() != w.embeds.len() || l.embeds.any({ x => x == l.here }) == embedded && l.here > 0 { return (l, "joined twice, or never") }
+    if listed && w.s.listening() != l.listens || !listed && l.here == 0 && w.s.listening() { return (l, "wrong about who listens") }
+    show(mut w.s.next, "ann", 2, NAME, false, 5)
+    if w.s.wanted() { w.commit() }
+    let answers: u64 = 0
+    for d in w.said { if d[1] == dbus.RETURN { answers += 1 } }
+    if answers != l.asked && (w.s.embedded || l.here == 0) { return (l, "a call without an answer") }
+    let heard = w.members().contains("Activate")
+    if embedded && listed && l.listens && !heard { return (l, "a listener was told nothing") }
+    (l, "")
+}
+
+test "the registry may come, go and answer late in any order" {
+    let front: Vec<Vec<Act>> = [[]]
+    let seen: u64 = 0
+    for _ in 0..6 {
+        let next: Vec<Vec<Act>> = []
+        for path in front {
+            let (l, why) = fault(path)
+            seen += 1
+            if why != "" { std.r#test.fail_msg("${why} after ${told(path)}") }
+            if l.here == 99 { continue }
+            let can: Vec<Act> = []
+            if l.here > 0 { can.push(.Leaves); can.push(.Swaps); can.push(if l.listens { .Stops } else { .Listens }) } else { can.push(.Comes) }
+            for i in 0..l.lists.len() {
+                can.push(.List(i.to_u8(), false))
+                if l.lists[i] == l.here { can.push(.List(i.to_u8(), true)) }
+            }
+            for i in 0..l.embeds.len() {
+                can.push(.Embed(i.to_u8(), true))
+                if l.embeds[i] == l.here { can.push(.Embed(i.to_u8(), false)) }
+            }
+            if l.asked < 1 { can.push(.Asks) }
+            can.push(.Commits)
+            for a in can {
+                let p = path.clone()
+                p.push(a)
+                next.push(p)
+            }
+        }
+        front = next
+    }
+    assert seen > 1000
+}
+
+priv fn told(path: [Act]) -> str {
+    let out = ""
+    for a in path {
+        let word = match a { .Leaves => "leaves", .Comes => "comes", .Swaps => "swaps", .List(i, some) => "list${i}${some}", .Embed(i, good) => "embed${i}${good}", .Listens => "listens", .Stops => "stops", .Asks => "asks", .Commits => "commits" }
+        out = "${out}${word} "
+    }
+    out
+}

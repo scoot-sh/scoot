@@ -1,0 +1,245 @@
+/// `screen` is an app: it reads what it shows and which keys it gets from its
+/// input, a line each. `story` is the registry and a reader, and writes those
+/// lines: random screens, keys and calls, the same for the same seed; it prints
+/// all that the app says.
+namespace a11y_probe
+
+const NODES: u16 = 12
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let a = std.os.args()
+    provide { dbus.sys.Sys } {
+        if a.len() == 1 && a[0] == "screen" { return screen() }
+        if a.len() == 4 && a[0] == "story" { return story(a[1], std.num.parse_u64(a[2]) ?? 1, std.num.parse_u64(a[3]) ?? 100) }
+        if a.len() == 3 && a[0] == "type" { return typed(a[1], std.num.parse_u64(a[2]) ?? 100) }
+    }
+    2
+}
+
+priv fn number(w: Vec<str>, i: u64) -> u64 { std.num.parse_u64(w[i]) ?? 0 }
+
+priv fn screen() -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let app = dbus.a11y.App { toolkit: "scoot", version: "9.9", locale: "de_DE.UTF-8" }
+    let b = dbus.a11y.Bridge.open(dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", ""), NODES.to_u64(), app)
+    let shown = dbus.a11y.Tree.new(NODES.to_u64())
+    let have: Vec<u8> = []
+    let chunk: [u8; 4096] = [0; 4096]
+    let fds: Vec<u8> = []
+    let open = true
+    while open {
+        fds.clear()
+        for (fd, events) in [(0i32, dbus.sys.IN), (b.link.socket, b.link.wants()), (b.link.watch, dbus.sys.IN), (b.link.timer, dbus.sys.IN)] {
+            fds.push_u32_le(fd.to_u32())
+            fds.push_u32_le(events.to_u32() & 0xffff)
+        }
+        let now = dbus.sys.now_ms()
+        let wait: i32 = if b.screen.due(now) is .Some(at) { (at - now).to_i32() + 1 } else { -1 }
+        let _ = dbus.sys.Sys.poll(mut fds, std.ffi.CNfds.from_u64(4), wait) ?? 0
+        b.turn(std.bytes.load_u32_le(fds, 12) >> 16 != 0, std.bytes.load_u32_le(fds, 20) >> 16 != 0, std.bytes.load_u32_le(fds, 28) >> 16 != 0)
+        if std.bytes.load_u32_le(fds, 4) >> 16 != 0 {
+            let got = std.os.Libc.read(0, mut chunk) ?? 0
+            if got <= 0 { open = false } else { have.push_bytes(chunk[0..got.to_u64()]) }
+            while have.view_of().find_byte(0, have.len(), '\n') < have.len() {
+                let end = have.view_of().find_byte(0, have.len(), '\n')
+                let w: Vec<str> = []
+                for x in (have.view_range(0, end).to_str() ?? "").split("\t") { w.push(x.clone()) }
+                have.drop_front(end + 1)
+                if w[0] == "key" { b.key(dbus.a11y.Key { pressed: w[1] == "1", keysym: number(w, 2).to_u32(), code: number(w, 3).to_u32(), modifiers: number(w, 4).to_u32() }, w[5] == "1") }
+                if w[0] == "say" { b.screen.announce(number(w, 1).to_u16(), w[3], if w[2] == "1" { .Polite } else { .Assertive }) }
+                if w[0] == "node" {
+                    let id = number(w, 1).to_u16()
+                    shown.put(id, number(w, 2).to_u32(), number(w, 3).to_u16(), w[4] == "1", number(w, 5))
+                    shown.set_name(id, w[6])
+                    shown.set_about(id, w[7])
+                    if w[8] == "plain" { shown.set_text(id, w[9], number(w, 10), w[11] == "1") } else if w[8] == "masked" { shown.set_masked(id, number(w, 9), number(w, 10), w[11] == "1") } else { shown.set_no_text(id) }
+                }
+            }
+        }
+        if b.screen.wanted() {
+            b.screen.next.copy_from(shown)
+            b.commit()
+        }
+        b.finish()
+    }
+    if b.screen.off != "" { std.sys.Stdio.eprintln("off, ${b.screen.off}") }
+    b.close()
+    0
+}
+
+struct Registry { l: dbus.Link, app: Vec<u8>, to: i32, dice: u64, keys: u64, enough: u64, named: u64 }
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${line}\n") ?? () }
+
+/// Answers and prints what comes until the bus is quiet.
+priv fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let end = dbus.sys.now_ms() + ms
+    while dbus.sys.now_ms() < end && r.keys < r.enough {
+        let _ = r.l.finish()
+        dbus.sys.wait(r.l.socket, r.l.wants(), end - dbus.sys.now_ms())
+        r.l.turn(true, false, false)
+        while r.l.conn.next() is .Some(e) {
+            end = dbus.sys.now_ms() + ms
+            if e.what == .Ready {
+                for name in ["org.a11y.Bus", "org.a11y.atspi.Registry"] { let _ = r.l.conn.request_name(name, dbus.NO_QUEUE, 1) }
+                let _ = r.l.conn.add_match("type='signal',interface='org.a11y.atspi.Event.Object'", .Some(1))
+                let _ = r.l.conn.add_match("type='signal',interface='org.a11y.atspi.Event.Window'", .Some(1))
+                continue
+            }
+            if e.what == .Reply && e.token == 1 { r.named += 1 }
+            if (e.what == .Reply || e.what == .Failed) && e.token < 100 || r.l.conn.is(e.m.interface, dbus.BUS) { continue }
+            let what = match e.what { .Reply => "answer ${e.token}", .Failed => "refusal ${e.token}", .Signal => "signal", .Call => "call", _ => "other" }
+            let text = [std.text.from_utf8_lossy(r.l.conn.text(e.m.path)), std.text.from_utf8_lossy(r.l.conn.text(e.m.interface)), std.text.from_utf8_lossy(r.l.conn.text(e.m.member)), std.text.from_utf8_lossy(r.l.conn.text(e.m.error)), std.text.from_utf8_lossy(r.l.conn.text(e.m.signature)), std.enc.hex_str(r.l.conn.text(e.m.body))]
+            if loud { say("${what} ${e.m.flags & 1} ${text[0]} ${text[1]} ${text[2]}${text[3]} ${text[4]} ${text[5]}") }
+            if e.what != .Call { continue }
+            if r.l.conn.is(e.m.member, "GetAddress") {
+                r.l.conn.answer(e, "s")
+                r.l.conn.out.text(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "")
+            } else if r.l.conn.is(e.m.member, "Embed") {
+                r.app = r.l.conn.text(e.m.sender).to_vec()
+                r.l.conn.answer(e, "(so)")
+                r.l.conn.out.enter()
+                r.l.conn.out.text(":1.0")
+                r.l.conn.out.text("/org/a11y/atspi/accessible/root")
+                r.l.conn.out.leave()
+            } else if r.l.conn.is(e.m.member, "GetRegisteredEvents") {
+                r.l.conn.answer(e, "a(ss)")
+                let all = r.l.conn.out.array(8)
+                r.l.conn.out.close(all)
+            } else if r.l.conn.is(e.m.member, "NotifyListenersSync") {
+                r.keys += 1
+                if e.m.flags & 1 != 0 { continue }
+                r.l.conn.answer(e, "b")
+                r.l.conn.out.bool(false)
+            } else {
+                r.l.conn.refuse(e, "a.b.No", "")
+                continue
+            }
+            let _ = r.l.conn.end()
+        }
+    }
+}
+
+priv fn Registry.listener(mut r: Registry, event: str, comes: bool) {
+    r.l.conn.signal("", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry", if comes { "EventListenerRegistered" } else { "EventListenerDeregistered" }, "ss")
+    r.l.conn.out.text(":1.0")
+    r.l.conn.out.text(event)
+    let _ = r.l.conn.end()
+}
+
+priv fn Registry.new(seed: u64) -> Registry needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    Registry { l: dbus.Link.open(dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", ""), 1_048_576), app: [], to: -1, dice: seed, keys: 0, enough: ~0u64, named: 0 }
+}
+
+priv fn Registry.pick(mut r: Registry, n: u64) -> u64 {
+    // C's, whose low bits are poor.
+    r.dice = (r.dice * 1_103_515_245 + 12_345) % 0x8000_0000
+    (r.dice >> 8) % n
+}
+
+priv fn Registry.tell(r: Registry, text: str) needs { std.os.Libc } { let _ = std.os.Libc.write(r.to, std.bytes.of_str(text)) ?? 0 }
+
+priv fn Registry.node(mut r: Registry, id: u64) -> str {
+    let role = [23u64, 79, 40, 29, 98, 32, 1234][r.pick(7)]
+    let parent = if id == 0 { 65535u64 } else { [0u64, 0, 1, 2, id, 65535, 11, 400][r.pick(8)] }
+    let bits = [0u64, 0x1000, 0x1000, 0x180_0102, 0x410_0000_0020, 0xffff_ffff_ffff_ffff][r.pick(6)]
+    let words = ["", "Name", "Größe", "a b  c", "€uro ¬", "two words", "x"]
+    let (name, about, text) = (words[r.pick(7)].clone(), words[r.pick(7)].clone(), words[r.pick(7)].clone())
+    let field = match r.pick(3) { 0 => "plain\t${text}", 1 => "masked\t${[0u64, 1, 5, 9, 5000][r.pick(5)]}", _ => "none\t" }
+    "node\t${id}\t${role}\t${parent}\t${std.num.min(r.pick(4), 1)}\t${bits}\t${name}\t${about}\t${field}\t${r.pick(8)}\t${r.pick(2)}\n"
+}
+
+/// A call, with arguments of the type it says: mostly one there is.
+priv fn Registry.ask(mut r: Registry, token: u64) {
+    let calls = [
+        ("Accessible", "GetChildAtIndex", "i"), ("Accessible", "GetChildren", ""), ("Accessible", "GetIndexInParent", ""), ("Accessible", "GetRelationSet", ""), ("Accessible", "GetRole", ""), ("Accessible", "GetRoleName", ""),
+        ("Accessible", "GetLocalizedRoleName", ""), ("Accessible", "GetState", ""), ("Accessible", "GetAttributes", ""), ("Accessible", "GetApplication", ""), ("Accessible", "GetInterfaces", ""), ("Accessible", "GetRole", "i"),
+        ("Application", "GetLocale", "u"), ("Application", "GetApplicationBusAddress", ""), ("Application", "Other", ""), ("Component", "GetExtents", "u"), ("Component", "GetPosition", "u"), ("Component", "GetSize", ""),
+        ("Component", "Contains", "iiu"), ("Component", "GetAccessibleAtPoint", "iiu"), ("Component", "GetLayer", ""), ("Component", "GetMDIZOrder", ""), ("Component", "GetAlpha", ""), ("Component", "GrabFocus", ""),
+        ("Component", "SetExtents", "iiiiu"), ("Component", "SetPosition", "iiu"), ("Component", "SetSize", "ii"), ("Component", "ScrollTo", "u"), ("Component", "ScrollToPoint", "uii"), ("Component", "GetSize", "u"),
+        ("Text", "GetText", "ii"), ("Text", "GetText", "ii"), ("Text", "GetCharacterAtOffset", "i"), ("Text", "GetStringAtOffset", "iu"), ("Text", "GetTextAtOffset", "iu"), ("Text", "GetTextBeforeOffset", "iu"), ("Text", "GetTextAfterOffset", "iu"),
+        ("Text", "GetNSelections", ""), ("Text", "GetSelection", "i"), ("Text", "GetCharacterExtents", "iu"), ("Text", "GetRangeExtents", "iiu"), ("Text", "GetOffsetAtPoint", "iiu"), ("Text", "GetAttributes", "i"), ("Text", "GetAttributeRun", "ib"),
+        ("Text", "GetDefaultAttributes", ""), ("Text", "GetDefaultAttributeSet", ""), ("Text", "GetAttributeValue", "is"), ("Text", "SetCaretOffset", "i"), ("Text", "SetSelection", "iii"), ("Text", "AddSelection", "ii"), ("Text", "RemoveSelection", "i"),
+        ("Text", "ScrollSubstringTo", "iiu"), ("Text", "ScrollSubstringToPoint", "iiuii"), ("Text", "Nothing", ""),
+        ("Get", "", ""), ("Get", "", ""), ("Get", "", ""), ("GetAll", "", ""), ("GetAll", "", ""), ("Set", "", ""), ("Ping", "", ""), ("Peer", "", ""),
+    ]
+    let (group, member, sig) = calls[r.pick(calls.len())]
+    let id = r.pick(14)
+    let path = if id == 0 { "/org/a11y/atspi/accessible/root" } else if id == 13 { ["/org/a11y/atspi/accessible/0", "/org/a11y/atspi/accessible/01", "/x", "/org/a11y/atspi/accessible/123456"][r.pick(4)] } else { "/org/a11y/atspi/accessible/${id}" }
+    let interfaces = ["org.a11y.atspi.Accessible", "org.a11y.atspi.Application", "org.a11y.atspi.Text", "org.a11y.atspi.Component"]
+    let names = ["Name", "Description", "Parent", "ChildCount", "Locale", "AccessibleId", "HelpText", "ToolkitName", "Version", "ToolkitVersion", "AtspiVersion", "InterfaceVersion", "Id", "CharacterCount", "CaretOffset", "Else"]
+    let which = interfaces[r.pick(4)]
+    let name = names[r.pick(16)]
+    if group == "Get" || group == "GetAll" || group == "Set" {
+        r.l.conn.call(r.app, path, dbus.PROPERTIES, group, if group == "Get" { "ss" } else if group == "Set" { "ssv" } else { "s" }, .Some(token))
+        r.l.conn.out.text(which)
+        if group == "Get" { r.l.conn.out.text(name) }
+        if group == "Set" {
+            r.l.conn.out.text("Id")
+            r.l.conn.out.variant(if id % 3 == 0 { "i" } else { "u" })
+            r.l.conn.out.u32(token.to_u32())
+        }
+    } else if group == "Ping" || group == "Peer" {
+        r.l.conn.call(r.app, path, "org.freedesktop.DBus.Peer", if group == "Ping" { "Ping" } else { "GetMachineId" }, "", .Some(token))
+    } else {
+        r.l.conn.call(r.app, path, "org.a11y.atspi.${group}", member, sig, .Some(token))
+        for c in std.bytes.of_str(sig) {
+            let n = [0u32, 1, 2, 3, 5, 8, 100, 0xffff_ffff, 0xffff_fff0, 0x7fff_ffff, 0x8000_0000][r.pick(11)]
+            if c == 's' { r.l.conn.out.text("x") } else if c == 'b' { r.l.conn.out.bool(true) } else if c == 'u' { r.l.conn.out.u32(r.pick(6).to_u32()) } else { r.l.conn.out.u32(n) }
+        }
+    }
+    let _ = r.l.conn.end()
+}
+
+/// `to` is the app's input.
+priv fn story(to: str, seed: u64, steps: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let r = Registry.new(seed)
+    // Two names and two matches.
+    while r.named < 4 { r.hear(20, false) }
+    say("ready")
+    r.to = std.os.Libc.open(to, 1, 0u32) ?? -1
+    while r.app.len() == 0 { r.hear(50, true) }
+    r.hear(50, true)
+    for step in 0..steps {
+        let what = r.pick(12)
+        say("> ${step} ${what}")
+        if what < 4 {
+            let lines = ""
+            for id in 0..NODES.to_u64() { if r.pick(3) == 0 { lines = "${lines}${r.node(id)}" } }
+            r.tell(lines)
+        } else if what < 6 {
+            let sym = [0x61u64, 0x41, 0xff08, 0xffe1, 0xff0d, 0x100_20ac, 0xffb4, 0xfe03, 0xff7e, 0x1008_ff11][r.pick(10)]
+            r.tell("key\t${r.pick(2)}\t${sym}\t${r.pick(3) * 400}\t${r.pick(128)}\t${r.pick(2)}\n")
+        } else if what == 6 {
+            r.tell("say\t${r.pick(3)}\t${1 + r.pick(2)}\tWrong password\nsay\t2\t${1 + r.pick(2)}\tCaps Lock\n")
+        } else if what == 7 {
+            if step < 5 || r.pick(3) > 0 { r.listener(["object:", "window:activate", "object:text-changed:insert"][r.pick(3)], true) } else { r.listener(["", "object", "window:activate", "object:text-changed"][r.pick(4)], false) }
+        } else {
+            for i in 0..1 + r.pick(3) { r.ask(1000 + step * 10 + i) }
+        }
+        r.hear(12, true)
+    }
+    0
+}
+
+/// Types `n` characters into a password, as fast as they are said.
+priv fn typed(to: str, n: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let r = Registry.new(1)
+    // Two names and two matches.
+    while r.named < 4 { r.hear(20, false) }
+    say("ready")
+    r.to = std.os.Libc.open(to, 1, 0u32) ?? -1
+    while r.app.len() == 0 { r.hear(50, false) }
+    r.listener("object:", true)
+    r.tell("node\t0\t75\t65535\t1\t0\tlogin\t\tnone\t\t0\t0\nnode\t1\t23\t0\t1\t2\tframe\t\tnone\t\t0\t0\nnode\t2\t40\t1\t1\t4096\tPassword\t\tmasked\t0\t0\t0\n")
+    r.hear(200, false)
+    let from = std.perf.now_ns()
+    for i in 1..n + 1 {
+        let dots = i % 40
+        r.tell("node\t2\t40\t1\t1\t4096\tPassword\t\tmasked\t${dots}\t${dots}\t0\nkey\t1\t97\t38\t0\t1\nkey\t0\t97\t38\t0\t1\n")
+        r.enough = i * 2
+        while r.keys < r.enough { r.hear(100, false) }
+    }
+    std.sys.Stdio.eprintln("${(std.perf.now_ns() - from) / n / 1000} us a key")
+    std.sys.Clock.sleep(std.time.millis(300))
+    0
+}

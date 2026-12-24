@@ -1,0 +1,81 @@
+/// The way of an app to a screen reader: the session bus says where the
+/// accessibility bus is, and there the `Screen` is served. All on the app's own
+/// poll, as a `Link` is. What cannot be reached is given up for good, and
+/// `screen.off` says why.
+namespace dbus.a11y
+
+@derive(Copy, Eq)
+priv enum Stage { Before, Asking, Serving, Off }
+
+pub struct Bridge {
+    pub screen: Screen
+    /// What to poll: see `Link`.
+    pub link: dbus.Link
+    priv stage: Stage
+}
+
+/// Asks the session bus at `address`.
+pub fn Bridge.open(move address: dbus.Address, nodes: u64, move app: App) -> Bridge needs { dbus.sys.Sys, std.os.Libc } {
+    let none = address is .Unusable
+    let b = Bridge { screen: Screen.new(nodes, app), link: dbus.Link.open(address, 1_048_576), stage: .Asking }
+    if none { b.stop("no session bus address it can use") }
+    b
+}
+
+pub fn Bridge.close(mut b: Bridge) needs { std.os.Libc } { b.link.close() }
+
+priv fn Bridge.stop(mut b: Bridge, why: str) needs { std.os.Libc } {
+    b.stage = .Off
+    b.screen.refused(why)
+    b.link.close()
+}
+
+/// Acts on what the poll found ready.
+pub fn Bridge.turn(mut b: Bridge, socket: bool, watch: bool, timer: bool) needs { dbus.sys.Sys, std.os.Libc } {
+    if b.stage == .Off { return }
+    b.link.turn(socket, watch, timer)
+    while b.link.conn.next() is .Some(e) {
+        if b.stage == .Serving {
+            b.screen.hear(mut b.link.conn, e)
+            if b.screen.off != "" {
+                b.stop(b.screen.off.clone())
+                return
+            }
+            continue
+        }
+        if e.what == .Ready {
+            // This starts the bus's launcher, if there is one.
+            b.link.conn.call("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "", .Some(1))
+            let _ = b.link.conn.end()
+        } else if e.what == .Failed {
+            b.stop(std.text.from_utf8_lossy(b.link.conn.text(e.m.error)))
+            return
+        } else if e.what == .Lost {
+            b.stop("an answer too large")
+            return
+        } else if e.what == .Reply {
+            let d = b.link.conn.text(e.m.body)
+            let .Some(s) = dbus.read_text(b.link.conn.text(e.m.signature), d) else {
+                b.stop("the session bus answered out of shape")
+                return
+            }
+            let text = s.of(d).to_vec()
+            let address = dbus.session_bus(text, "")
+            if text.len() == 0 || address is .Unusable {
+                b.stop("an accessibility bus address it cannot dial (${std.text.from_utf8_lossy(text)})")
+                return
+            }
+            b.link.close()
+            b.link = dbus.Link.open(address, 1_048_576)
+            b.stage = .Serving
+            return
+        }
+    }
+}
+
+/// Sends what was said. To be called at the end of every turn.
+pub fn Bridge.finish(mut b: Bridge) needs { dbus.sys.Sys, std.os.Libc } { if b.stage != .Off && b.link.finish() { b.screen.cut() } }
+
+pub fn Bridge.commit(mut b: Bridge) { if b.stage == .Serving { b.screen.commit(mut b.link.conn, dbus.sys.now_ms()) } }
+
+pub fn Bridge.key(mut b: Bridge, key: Key, secret: bool) { b.screen.key(mut b.link.conn, key, secret, dbus.sys.now_ms()) }

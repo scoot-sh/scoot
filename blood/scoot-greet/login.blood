@@ -1,0 +1,164 @@
+/// `scootgreet login`: signs in by itself, each prompt answered with the next line
+/// of its input. This is all it decides; `main` does what it says and tells it what
+/// came of that.
+///
+/// PAM counts a try that is given up at a prompt as a wrong answer. So whether
+/// there is an answer at all is looked at before each try, as far as that can be
+/// known without waiting.
+namespace greet
+
+pub enum Heard {
+    Start
+    /// What a look at the input found, and what reading a line did.
+    Found(Found)
+    Reply(Reply)
+    /// The connection to greetd is of no more use, and why.
+    Lost(str)
+    /// The rest is over.
+    Rested
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Found { Answer, Nothing, Unknown, Bad(Fault) }
+
+@derive(Copy, Eq, Show)
+pub enum Do {
+    /// Take the next answer if that needs no waiting.
+    Look
+    /// Take it, however long it is in coming.
+    Read
+    /// Send this, or the answer that was taken, and hear what greetd says.
+    Send(Request)
+    SendAnswer
+    Rest(u64)
+    /// greetd may still be setting a session up: cancel it over a new connection,
+    /// then exit.
+    Exit { status: u8, cancel: bool }
+}
+
+pub const STARTED: u8 = 0
+pub const FAILED: u8 = 1
+/// Nothing was tried, or an answer could not be used.
+pub const UNUSABLE: u8 = 2
+/// The session was asked for, and greetd gone before it said a word.
+pub const UNKNOWN: u8 = 3
+
+pub struct Login {
+    pub talk: Talk
+    /// Lines for the person, to be printed and cleared.
+    pub notes: Vec<str> = []
+    /// An answer is taken, and not sent yet.
+    ready: bool = false
+    /// The first look is over.
+    begun: bool = false
+    lines: u64 = 0
+    unusable: bool = false
+    /// The end of the wait after a refusal that was not spoken of yet.
+    refused: Option<u64> = .None
+}
+
+pub fn Login.new(move talk: Talk) -> Login { Login { talk } }
+
+pub fn Login.next(mut l: Login, heard: Heard, now: u64) -> Do {
+    match heard {
+        .Start => .Look
+        .Found(found) => {
+            if found is .Answer || found is .Bad(_) { l.lines += 1 }
+            l.ready = found == .Answer
+            let why = if found is .Bad(fault) { l.complain(fault) } else { "" }
+            if !l.begun {
+                l.begun = true
+                if found is .Nothing { why = "no answers on input" }
+                if why == "" { return l.does(l.talk.begin(now), "", now) }
+                l.notes.push("${why}; nothing was sent to greetd")
+                return .Exit { status: UNUSABLE, cancel: false }
+            }
+            if l.refused is .Some(until) {
+                if why != "" { l.notes.push(why) }
+                if found is .Nothing || found is .Bad(_) { l.talk.no_more() }
+                return l.rests(until, now)
+            }
+            if l.ready { return l.sends() }
+            l.notes.push(if why == "" { "no answer left for the prompt" } else { why })
+            l.does(l.talk.leave(), "", now)
+        }
+        .Reply(r) => {
+            let text = if r is .Ask { text, .. } { text.clone() } else if r is .Tell { text, .. } { text.clone() } else { "" }
+            l.does(l.talk.reply(r, now), text, now)
+        }
+        .Lost(why) => {
+            l.notes.push(why.clone())
+            l.does(l.talk.lost(), "", now)
+        }
+        .Rested => l.does(l.talk.begin(now), "", now)
+    }
+}
+
+priv fn Login.sends(mut l: Login) -> Do {
+    l.ready = false
+    let _ = l.talk.answered()
+    .SendAnswer
+}
+
+/// The same words and the same wait for every refusal.
+priv fn Login.rests(mut l: Login, until: u64, now: u64) -> Do {
+    l.refused = .None
+    l.notes.push("login incorrect; waiting ${(until.saturating_sub(now) + 999) / 1000} s")
+    .Rest(until)
+}
+
+priv fn Login.does(mut l: Login, step: Step, text: str, now: u64) -> Do {
+    match step {
+        .Send(r) => .Send(r)
+        .Ask { echo } => {
+            l.notes.push("${if echo { "visible" } else { "secret" }} prompt: ${seen(text)}")
+            if l.ready { l.sends() } else { .Read }
+        }
+        .Tell { error } => {
+            l.notes.push("${if error { "error" } else { "info" }}: ${seen(text)}")
+            l.does(l.talk.shown(), "", now)
+        }
+        .Refused { until, again } => {
+            if again && !l.ready {
+                l.refused = .Some(until)
+                return .Look
+            }
+            l.rests(until, now)
+        }
+        .Rest(until) => .Rest(until)
+        .Started => {
+            l.notes.push("session accepted; greetd starts it when this greeter exits")
+            .Exit { status: STARTED, cancel: false }
+        }
+        .Failed { why, clean } => {
+            let word = match why {
+                .Broken => "greetd: ${seen(l.talk.word)}"
+                .NotStarted => "greetd could not start the session: ${seen(l.talk.word)}"
+                .Strange => "greetd protocol error: an unknown auth message type"
+                .Endless => "greetd protocol error: PAM sends messages without end"
+                .AskedLate => "greetd protocol error: a prompt after start_session"
+                .AskedAtCancel => "greetd protocol error: a prompt in answer to cancel_session"
+                .Left => "login abandoned"
+                .Refused => "login failed; no further attempt"
+                .Lost => ""
+                .LostAtStart => "the connection broke after start_session was sent; greetd may or may not start the session"
+            }
+            if word != "" { l.notes.push(word) }
+            let status = if why == .LostAtStart { UNKNOWN } else if l.unusable && (why == .Left || why == .Refused) { UNUSABLE } else { FAILED }
+            .Exit { status, cancel: !clean }
+        }
+        // Only for one who asks at the wrong time: this never does.
+        .Wait => .Exit { status: FAILED, cancel: true }
+    }
+}
+
+/// What is wrong with an answer, by its number.
+priv fn Login.complain(mut l: Login, fault: Fault) -> str {
+    l.unusable = true
+    match fault {
+        .Long => "answer line ${l.lines} is longer than ${MAX_ANSWER} bytes"
+        .NotText => "answer line ${l.lines} is not valid UTF-8"
+        .Nul => "answer line ${l.lines} contains a NUL byte"
+        .Unread(code) => "reading answers: ${worded(std.os.Errno { code })}"
+    }
+}

@@ -19,6 +19,9 @@ After changing a package's dependencies, run `blood pkg lock` in this folder.
 
 ## What the skill does not tell you
 
+- Set `BLOOD_DB` to one folder for all packages of a copy. Without it each package
+  keeps a store of its own, 100 to 280 MB. `blood cache prune --max-gb 1` trims
+  the cache in `~/.cache/blood`, which nothing else does.
 - A package that uses one with FFI needs `allow_ffi: true` in its `Dep`, and the
   same symbols in its own `package.blood`. Without the first, the error speaks
   of a missing capability.

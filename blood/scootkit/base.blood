@@ -1,0 +1,18 @@
+/// What every program here does on its way in and out.
+namespace scootkit.base
+
+/// Prints `text`; the exit status that goes with it. A reader that left early,
+/// as `head` does, is no failure.
+pub fn print(text: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        let _ = std.sys.Stdio.write_out_or_broken_pipe(text)?
+        0
+    } catch { std.sys.IoError { .. } => 1 }
+}
+
+/// Where the session's sockets are, set or not.
+pub fn runtime_dir() -> str needs { std.sys.Env } {
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    if dir != "" { return dir }
+    "/run/user/${std.os.current_euid() ?? 0}"
+}
