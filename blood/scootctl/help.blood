@@ -24,7 +24,7 @@ pub fn help_page(words: [str]) -> str fails { Usage } {
     if spoken<Verb>(word) is .Some(v) { return verb_page(word, v.doc()) }
     let known: Vec<str> = []
     for t in TOPICS { known.push(t.clone()) }
-    for name in names_of<Verb>() { known.push(name) }
+    for name in names_of<Verb>() { known.push(name.clone()) }
     known.push("--json")
     fail hinted("help topic", word, known, "scoot msg help")
 }
@@ -100,12 +100,13 @@ priv fn help_json() -> str {
     ipc.put_text(mut out, "about", "remote-control client for the scoot Wayland compositor")
     ipc.key(mut out, "actions")
     out.push_byte('[')
-    for (i, (deed, name)) in every<Deed>().iter().enumerate() {
-        let d = deed.doc()
+    let deeds = every<Deed>()
+    for i in 0..deeds.len() {
+        let d = deeds[i].0.doc()
         open(mut out, i)
         ipc.put_text(mut out, "args", d.args)
         ipc.put_text(mut out, "description", d.description)
-        ipc.put_text(mut out, "name", name)
+        ipc.put_text(mut out, "name", deeds[i].1)
         out.push_byte('}')
     }
     out.push_byte(']')
@@ -131,12 +132,13 @@ priv fn help_json() -> str {
     out.push_byte(']')
     ipc.key(mut out, "requests")
     out.push_byte('[')
-    for (i, (verb, name)) in every<Verb>().iter().enumerate() {
-        let d = verb.doc()
+    let verbs = every<Verb>()
+    for i in 0..verbs.len() {
+        let d = verbs[i].0.doc()
         open(mut out, i)
         ipc.put_text(mut out, "description", d.description)
         ipc.put_text(mut out, "example", d.example)
-        ipc.put_text(mut out, "name", name)
+        ipc.put_text(mut out, "name", verbs[i].1)
         ipc.put_text(mut out, "reply", d.reply)
         ipc.put_text(mut out, "syntax", d.syntax)
         out.push_byte('}')
