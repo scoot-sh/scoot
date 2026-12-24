@@ -30,6 +30,8 @@ test "the panel that was asked for is filled at whole scales, and its rows are f
                     let middle = (l.part(.Row(i), 10, 9999).0 + l.row_h / 2) * 120 / scale
                     assert l.row_at(scale, middle, 10) == .Some(i.to_u64()) && l.row_at(scale, middle, i.to_u64()) is .None
                 }
+                // Far more room than was asked for is left at the end.
+                assert at(kind, font, 8, scale, tall * 3, 10).field_y() == at(kind, font, 8, scale, 9999, 10).field_y()
                 assert l.row_at(scale, 0, 10) is .None && l.row_at(scale, tall + 100, 10) is .None
             }
         }

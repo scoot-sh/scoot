@@ -1,0 +1,22 @@
+namespace scootui.draw.panel
+
+priv fn c(r: u8, g: u8, b: u8) -> scootkit.tile.Color { scootui.draw.geom.rgb(r, g, b) }
+
+test "a panel painted in pieces is the panel painted whole, and nothing beside it" {
+    let s = Skin { top: c(10, 20, 30), bottom: c(90, 80, 70), opacity: 200, edge: c(250, 0, 0), words: c(1, 1, 1), dim: c(1, 1, 1), accent: c(1, 1, 1), on_accent: c(1, 1, 1), selection: c(1, 1, 1), on_selection: c(1, 1, 1), found: c(1, 1, 1), weight: 400 }
+    verify.property(seed: 2, trials: 1500) { mut t =>
+        let f = Frame { width: t.uint_span(2, 60).to_i64(), height: t.uint_span(2, 50).to_i64(), border: t.pick(5).to_i64(), radius: t.pick(30).to_i64() }
+        let all = scootui.draw.layer.Layer { pixels: Vec.filled(70 * 60 * 4, 7u8), width: 70, height: 60 }
+        ground(mut all, f, 0, s)
+        let (left, top) = (t.pick(40).to_i64(), t.pick(40).to_i64())
+        let part = scootui.draw.layer.Layer { pixels: Vec.filled(30 * 20 * 4, 9u8), width: 30, height: 20 }
+        ground_at(mut part, f, left, top, s)
+        for y in 0..20i64 {
+            for x in 0..30i64 {
+                let (a, b) = (std.bytes.load_u32_le(all.pixels, ((y + top) * 70 + x + left).to_u64() * 4), std.bytes.load_u32_le(part.pixels, (y * 30 + x).to_u64() * 4))
+                if a != b || (x + left >= f.width || y + top >= f.height) && a != 0 { return false }
+            }
+        }
+        true
+    }
+}

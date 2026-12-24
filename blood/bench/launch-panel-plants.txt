@@ -5,7 +5,7 @@ scootlaunch/cards.blood	far * n / columns	far * n / (columns + 1)
 scootlaunch/switcher.blood	a.strip(a.was, size).union(a.strip(a.cards.chosen, size))	a.strip(a.cards.chosen, size)
 scootlaunch/switcher.blood	if a.stale == .Nothing { a.was = was }	a.was = was
 scootlaunch/switcher.blood	width = o.width / o.scale	width = o.width
-scootlaunch/switcher.blood	if feed.ended() { a.hide(mut sh); return sh.flush()? }	
+scootlaunch/switcher.blood	if feed.ended() { a.hide(mut sh); return sh.flush()? }	if feed.ended() { a.hide(mut sh) }
 scootlaunch/switcher.blood	if !alone() { return 0 }	
 scootlaunch/feed.blood	if n <= 0 || !f	if !f
 scootlaunch/feed.blood	fail No { why: "scoot refused the switcher subscription: ${message}" }	fail No { why: message.clone() }

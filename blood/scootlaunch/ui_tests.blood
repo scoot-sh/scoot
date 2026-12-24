@@ -1,12 +1,12 @@
 namespace scootlaunch.ui
 
-priv fn entries(names: [str]) -> Vec<scootlaunch.entry.Entry> {
+priv fn entries(names: [str], more: bool) -> Vec<scootlaunch.entry.Entry> {
     let out: Vec<scootlaunch.entry.Entry> = []
-    for i in 0..names.len() { out.push(scootlaunch.entry.Entry { id: "${i}", name: names[i].clone(), exec: ["x"] }) }
+    for i in 0..names.len() { out.push(scootlaunch.entry.Entry { id: "${i}", name: names[i].clone(), exec: ["x"], actions: if more && i % 2 == 0 { [scootlaunch.entry.Action { id: "new", name: "Fire a new window", exec: ["x"] }] } else { [] } }) }
     out
 }
 
-priv fn ui(names: [str], of: Of) -> Ui { Ui.new(entries(names), scootlaunch.history.History.new(), 0, 4, of, scootui.line.Line.plain(MAX_TYPED)) }
+priv fn ui(names: [str], of: Of) -> Ui { Ui.new(entries(names, of == .Entries), scootlaunch.history.History.new(), 0, 4, of, scootui.line.Line.plain(MAX_TYPED)) }
 
 priv const NAMES: [str; 9] = ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris", "X", "Extra", "Frost"]
 priv const KEYS: [(u32, bool); 14] = [(scootui.keysyms.UP, false), (scootui.keysyms.DOWN, false), (scootui.keysyms.PAGE_DOWN, false), (scootui.keysyms.PAGE_UP, false), (scootui.keysyms.HOME, false), (scootui.keysyms.END, false), (scootui.keysyms.TAB, false), (scootui.keysyms.LEFT_TAB, false), ('n', true), ('p', true), ('u', true), (scootui.keysyms.BACKSPACE, false), (scootui.keysyms.LEFT, false), (scootui.keysyms.DELETE, false)]

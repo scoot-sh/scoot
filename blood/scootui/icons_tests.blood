@@ -32,6 +32,7 @@ test "an icon is looked for in the theme, in those it builds on, and beside them
                 let p = i.get(name, 16)
                 assert p.len() == 16 * 16 * 4 && std.bytes.load_u32_le(p, 8 * 68) == want
             }
+            assert i.folders.len() == 3
             for name in ["e", "", "../A/16/a", ".a", "${d}/A/../A/16/a.svg", "${d}", "${d}/none.png"] { assert i.get(name, 16).len() == 0 }
             assert i.get("${d}/A/16/a.svg", 30).len() == 30 * 30 * 4
         }?
