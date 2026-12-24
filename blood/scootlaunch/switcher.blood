@@ -41,7 +41,7 @@ struct App {
 @derive(Copy, Eq)
 priv enum Stale { Nothing, Choice, All }
 
-pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } {
+pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } {
     if !alone() { return 0 }
     let socket = match ipc.socket_path() {
         .Some(p) => std.text.from_utf8_lossy(p.view_of())
@@ -87,7 +87,7 @@ priv fn alone() -> bool needs { std.sys.Env, std.os.Libc } {
     try { let _ = std.os.into_raw(std.os.lock_file(path)?); true } catch { std.os.Errno { .. } => false }
 }
 
-priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } fails { scootui.shell.Lost } {
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } fails { scootui.shell.Lost } {
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     loop {
         while feed.next() is .Some(m) { if m is .Switcher(s) { a.hear(s, mut sh) } }
@@ -103,7 +103,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch
     }
 }
 
-priv fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     if a.cards.opens(s) { a.know_apps() }
     let (was, range, moved) = (a.cards.chosen, a.range, s.windows is .None)
     match a.cards.take(s, a.apps) {
@@ -118,7 +118,7 @@ priv fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) 
 }
 
 /// Reads the programs again when that was long ago.
-priv fn App.know_apps(mut a: App) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.know_apps(mut a: App) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let now = std.sys.Clock.now()
     if a.read_at is .Some(at) && now - at < FRESH_NS { return }
     a.apps = scootlaunch.files.index(scootlaunch.files.Places.of(a.lenient)).entries.clone()
@@ -152,7 +152,7 @@ priv fn App.gone(mut a: App) {
     a.band = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
 }
 
-priv fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, socket: str) needs { ipc.Wire, std.os.Libc, std.sys.Clock, std.sys.Stdio } {
+priv fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, socket: str) needs { ipc.Wire, std.os.Libc, std.sys.Clock } {
     match news {
         .Sized(id) if id == a.id => { a.waits = false; a.stale = .All }
         .Closed(id) if id == a.id => a.gone()

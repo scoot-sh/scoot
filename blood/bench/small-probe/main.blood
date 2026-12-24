@@ -15,7 +15,7 @@ priv fn entries(d: [u8], mut out: std.bytes.Bytes) {
         let n = std.bytes.load_u32_le(d, at).to_u64()
         let one = d[at + 4..at + 4 + n]
         at += 4 + n
-        let e: scootkit.entry.Entry = try { scootkit.entry.Entry.parse(one.to_vec())? } catch {
+        let e: scootkit.entry.Entry = try { scootkit.entry.Entry.parse(one)? } catch {
             _ => {
                 out.push_str("broken\n")
                 continue
@@ -23,12 +23,12 @@ priv fn entries(d: [u8], mut out: std.bytes.Bytes) {
         }
         out.push_str("entry ${e.notes.len()}")
         for key in ["Name", "Exec", "Icon"] {
-            out.push_str(" ${shown(e.raw("Desktop Entry", key))}")
-            for l in ["de_DE.UTF-8@x", "de", "sr@latin", "C"] { out.push_str(",${shown(e.localized(key, scootkit.entry.Locale.parse(l)))}") }
+            out.push_str(" ${shown(e.raw(std.bytes.of_str(key)))}")
+            for l in ["de_DE.UTF-8@x", "de", "sr@latin", "C"] { out.push_str(",${shown(e.localized(std.bytes.of_str(key), scootkit.entry.Locale.of(l)))}") }
         }
-        let list = e.raw("Desktop Entry", "Icon") ?? ""
-        let items = (try scootkit.entry.items(list)).ok()
-        if items is .Some(v) { for i in v { out.push_str(" ${hex(i)}/${hex(scootkit.entry.clean(i))}") } } else { out.push_str(" bad") }
+        let list = e.raw(b"Icon") ?? ""
+        let items = scootkit.entry.list(std.bytes.of_str(list))
+        if items is .Some(v) { for i in v { out.push_str(" ${hex(i)}/${hex(scootkit.entry.clean(std.bytes.of_str(i)))}") } } else { out.push_str(" bad") }
         out.push_str("\n")
     }
 }

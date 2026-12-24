@@ -10,10 +10,40 @@ pub enum Request { Cpu, Gpu, Auto }
 pub enum Use { Headless, Nested, Tty }
 
 @derive(Copy, Eq, Show)
-pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, NoScanout }
+pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, DisplayOnly, VirtualGpu, NoGpu, SoftwareRenderer, HardwareRenderer }
 
+/// `Try`: if it turns out to be a real one; see `judge`.
 @derive(Copy, Eq, Show)
-pub enum Choice { Cpu { reason: Reason }, Gpu }
+pub enum Choice { Cpu { reason: Reason }, Gpu, Try }
+
+/// As the log has it, in the Rust compositor's words.
+pub fn Reason.word(r: Reason) -> str {
+    match r {
+        .Requested => "requested"
+        .HeadlessReadsBack => "headless-reads-back"
+        .NestedUnmeasured => "nested-unmeasured"
+        .DisplayOnly => "display-only"
+        .VirtualGpu => "virtual-gpu"
+        .NoGpu => "no-gbm"
+        .SoftwareRenderer => "software-renderer"
+        .HardwareRenderer => "hardware-renderer"
+    }
+}
+
+/// Drivers of cards that only show, and those of a virtual machine, where the
+/// host does the work a second time.
+const SHOWING: [str; 14] = ["simpledrm", "efidrm", "vesadrm", "ofdrm", "bochs-drm", "cirrus-qemu", "qxl", "vboxvideo", "hyperv_drm", "vkms", "udl", "gm12u320", "ast", "mgag200"]
+const VIRTUAL: [str; 2] = ["virtio_gpu", "vmwgfx"]
+
+/// Whether a renderer that was only tried is kept: the CPU itself is faster
+/// than a GPU that it pretends to be.
+pub fn judge(gl_renderer: str) -> Reason {
+    let bytes: Vec<u8> = []
+    for b in std.bytes.of_str(gl_renderer) { bytes.push(if b >= 65 && b <= 90 { b + 32 } else { b }) }
+    let name = std.text.from_utf8_lossy(bytes)
+    for word in ["llvmpipe", "softpipe", "swrast", "software rasterizer"] { if name.contains(word) { return .SoftwareRenderer } }
+    .HardwareRenderer
+}
 
 /// `.None` when it is none of the three.
 pub fn Request.of(word: str) -> Option<Request> {
@@ -50,13 +80,17 @@ pub fn resolve(flag: Option<Request>, variable: Option<str>) -> (Request, str) {
     (.Auto, "ignoring SCOOT_RENDERER=${word}: ${why}; using the default instead")
 }
 
-pub fn choose(r: Request, what: Use) -> Choice {
+/// `driver`: of the card that shows the frames, if there is one.
+pub fn choose(r: Request, what: Use, driver: str) -> Choice {
     match (r, what) {
         (.Cpu, _) => .Cpu { reason: .Requested }
         (.Gpu, _) => .Gpu
         (.Auto, .Headless) => .Cpu { reason: .HeadlessReadsBack }
         (.Auto, .Nested) => .Cpu { reason: .NestedUnmeasured }
-        // The GPU's frame would have to come back to memory to be shown.
-        (.Auto, .Tty) => .Cpu { reason: .NoScanout }
+        (.Auto, .Tty) => {
+            for d in SHOWING { if d == driver { return .Cpu { reason: .DisplayOnly } } }
+            for d in VIRTUAL { if d == driver { return .Cpu { reason: .VirtualGpu } } }
+            .Try
+        }
     }
 }

@@ -4,11 +4,13 @@ priv fn parsed(text: str) -> Entry fails { Broken } { Entry.parse(std.bytes.of_s
 
 priv fn broken(text: str) -> Option<Broken> { (try parsed(text)).err() }
 
+priv fn has(e: Entry, group: str, key: str) -> str { if e.group(std.bytes.of_str(group)) is .Some(g) { if e.get(g, std.bytes.of_str(key)) is .Some(p) { return e.words(p) } }; "none" }
+
 test "an entry is read, comments, spaces and line ends aside" {
     let e = parsed("# hi\r\n\n [ Desktop Entry ] \r\n Name = A = b \t\r\nExec=x\\ny\n[Other]\nName=o\n")?
-    assert e.raw("Desktop Entry", "Name") == .Some("A = b") && e.raw("Other", "Name") == .Some("o")
-    assert e.raw("Desktop Entry", "Exec") == .Some("x\\ny") && e.localized("Exec", .None) == .Some("x\ny")
-    assert e.raw("Desktop Entry", "name") is .None && e.raw("Nothing", "Name") is .None && e.notes.len() == 0
+    assert has(e, "Desktop Entry", "Name") == "A = b" && has(e, "Other", "Name") == "o"
+    assert e.raw(b"Exec") == .Some("x\\ny") && e.localized(b"Exec", Locale {}) == .Some("x\ny")
+    assert has(e, "Desktop Entry", "name") == "none" && has(e, "Nothing", "Name") == "none" && e.notes.len() == 0
 }
 
 test "a file without its group first is no entry" {
@@ -25,38 +27,44 @@ test "lines, groups and values have an end" {
     for i in 1..MAX_GROUPS { many.push("[g${i}]\n") }
     assert broken(many) is .None && broken("${many}[g1]\n") == .Some(.ManyGroups)
     let e = parsed("[Desktop Entry]\nA=${"y".repeat(MAX_VALUE)}\nB=x${"é".repeat(MAX_VALUE)}")?
-    assert (e.raw("Desktop Entry", "A") ?? "").len() == MAX_VALUE
-    let b = e.raw("Desktop Entry", "B") ?? ""
+    assert (e.raw(b"A") ?? "").len() == MAX_VALUE
+    let b = e.raw(b"B") ?? ""
     assert b.len() == MAX_VALUE - 1 && b.ends_with("é")
 }
 
 test "a line that says nothing is noted and passed over" {
     let e = parsed("A=1\n[Desktop Entry]\nB=1\nB=2\nno\n=3\nC D=4\nE[]=5\nF[a]b=6\n[Desktop Entry]\nB=7\nG=8\n[\u{1}]\n")?
-    assert e.raw("Desktop Entry", "B") == .Some("1") && e.raw("Desktop Entry", "G") == .Some("8")
+    assert e.raw(b"B") == .Some("1") && e.raw(b"G") == .Some("8")
     let want: Vec<(u64, Oddity)> = [(1, .OutsideGroup), (4, .SecondKey), (5, .NoEquals), (6, .NoEquals), (7, .BadKey), (8, .BadKey), (9, .BadKey), (10, .SecondGroup), (11, .SecondKey), (13, .NoEquals)]
     assert e.notes.len() == want.len()
     for i in 0..want.len() { assert e.notes[i].line == want[i].0 && e.notes[i].what == want[i].1 }
+    let said = ""
+    for i in [0u64, 1, 2, 4, 7] { said.push("${e.told(e.notes[i])}|") }
+    assert said == "line 1: key outside any group, ignored|[Desktop Entry]: duplicate key `B`, the first wins (line 4)|line 5: no `=`, ignored|line 7: bad key name `C D`, ignored|[Desktop Entry]: repeated group, keys merge into the first (line 10)|"
 }
 
 test "escapes" {
-    assert unescape(r"a\sb\tc\\d\r\n")? == "a b\tc\\d\r\n"
-    for bad in [r"\", r"\;", r"a\x"] { assert (try unescape(bad)).ok() is .None }
+    assert (unescape(r"a\sb\tc\\d\r\n") ?? "") == "a b\tc\\d\r\n"
+    for bad in [r"\", r"\;", r"a\x"] { assert unescape(std.bytes.of_str(bad)) is .None }
 }
 
 test "lists" {
     let of = [("", ""), ("a;b;", "a|b"), ("a;b", "a|b"), (";a;;", "|a|"), (r"a\;b;c\s", "a;b|c "), (r"\\;x", "bad"), (r"a;\q", "bad")]
     for (raw, want) in of {
-        let got = (try items(raw)).ok()
+        let got = list(std.bytes.of_str(raw))
         assert (if got is .Some(v) { std.text.join(v, "|") } else { "bad" }) == want
     }
 }
 
 test "words for people carry no control characters" {
     assert clean("a\u{1b}[1mb\u{7f}\u{85}é\n") == "a[1mbé"
-    assert truth("true") == .Some(true) && truth("false") == .Some(false) && truth("True") is .None
+    assert clean(b"a\x01b\x7fc\xc2\x85d\xc2\xa0e") == "abcd\u{a0}e"
+    assert has_control(b"\xc2\x85") && has_control(b"\x1f") && has_control(b"\x7f") && !has_control(b"\xc2\xa0 a")
+    let e = parsed("[Desktop Entry]\nA=true\nB=false\nC=True")?
+    assert e.is(MAIN, b"A") && !e.is(MAIN, b"B") && !e.is(MAIN, b"C") && !e.is(MAIN, b"D")
 }
 
-priv fn names(raw: str) -> str { if Locale.parse(raw) is .Some(l) { std.text.join(l.names(), " ") } else { "none" } }
+priv fn names(raw: str) -> str { let l = Locale.of(raw); if l.forms.len() == 0 { "none" } else { std.text.join(l.forms, " ").replace("[", "").replace("]", "") } }
 
 test "a locale names its keys from the closest on" {
     let of = [
@@ -69,13 +77,13 @@ test "a locale names its keys from the closest on" {
 test "the closest translation that can be read is taken" {
     let e = parsed("[Desktop Entry]\nName=plain\nName[de]=d\nName[de_AT]=bad\\q\nName[fr@x]=f\n")?
     let in_ = [("de_AT.UTF-8", "d"), ("de_CH", "d"), ("fr@x", "f"), ("fr", "plain"), ("C", "plain")]
-    for (raw, want) in in_ { assert (e.localized("Name", Locale.parse(raw)) ?? "") == want }
-    assert e.localized("Comment", .None) is .None
+    for (raw, want) in in_ { assert (e.localized(b"Name", Locale.of(raw)) ?? "") == want }
+    assert e.localized(b"Comment", Locale {}) is .None
 }
 
 test "no damage to a file harms its reader" {
     let seed = "[Desktop Entry]\nName=A\nName[de_DE@x]=B\\s\nIcon=é;ü\\;\n[Desktop Action a]\nExec=foot -e\n#\n"
-    verify.property(seed: 3, trials: 4000) { mut t =>
+    verify.property(seed: 3, trials: 20_000) { mut t =>
         let d = std.bytes.of_str(seed)
         for _ in 0..t.pick(6) + 1 {
             let at = t.pick(d.len())
@@ -84,9 +92,9 @@ test "no damage to a file harms its reader" {
         }
         let read = (try Entry.parse(d)).ok()
         if read is .Some(e) {
-            let _ = e.localized("Name", Locale.parse("de_DE@x"))
-            if e.raw("Desktop Entry", "Icon") is .Some(raw) { let _ = (try items(raw)).ok() }
-            for n in e.notes { if n.line == 0 || n.line > 20 { return false } }
+            let _ = e.localized(b"Name", Locale.of("de_DE@x"))
+            let _ = e.local(MAIN, b"Icon", Locale {}, list)
+            for n in e.notes { let _ = e.told(n); if n.line == 0 || n.line > 20 { return false } }
         }
         true
     }

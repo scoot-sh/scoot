@@ -187,6 +187,11 @@ test "a lock is not shut on a key, and none gets behind it" {
         scoot.ask.zwp_virtual_keyboard_v1_key(mut f.out, K, 1, 30, 1)
         f.say(mut r)
         assert r.house.server.world.guard.is_shut() && r.is_at_rest() && r.heard() == 2
+        // Nor is the wheel it had begun to turn still turned.
+        for c in r.house.server.world.clients { for x in c.fars { if x.what is .Pointer { wheel, .. } {
+            let left = wheel
+            assert left.take() is .None
+        } } }
         // The devices are the locker's own here; that changes nothing.
         f.key(mut r, K, 30, true)
         f.button(mut r, P, true)
@@ -214,6 +219,26 @@ test "what an input method gives back goes down and up with the application alon
             assert r.heard() == 1 && r.house.server.hands.grips.is_empty() && r.house.server.world.ime.passed.is_empty() == !down
         }
         r.house.server.world.ime = scoot.world.Ime {}
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
+test "what an input method gave back is let go of before a lock, and can be typed after it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        let _ = r.heard()
+        r.house.server.world.ime = scoot.world.Ime { client: 1, id: 10, grab: 10 }
+        f.key(mut r, K, X, true)
+        assert r.heard() == 1
+        scoot.ask.wl_registry_bind(mut f.out, 2, 28, b"ext_session_lock_manager_v1", 1, 10)
+        scoot.ask.ext_session_lock_manager_v1_lock(mut f.out, 10, 11)
+        f.say(mut r)
+        // The application hears of the end of it, not the locker.
+        assert r.house.server.world.guard.is_shut() && r.house.server.world.ime.passed.is_empty() && r.heard() == 1
+        f.key(mut r, K, X, false)
+        assert r.heard() == 0
         scoot.sys.close(f.fd)
         r.close()
     } }

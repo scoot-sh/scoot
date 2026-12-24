@@ -1,0 +1,168 @@
+<<<< route.blood
+if over is .Some(shape) && hand != .Within && r.refused
+====
+if over is .Some(shape) && r.refused
+>>>>
+<<<< route.blood
+.Drawn { hand: .Over, .. } => r.rides = false
+====
+.Drawn { hand: .Over, .. } => r.kind += 1
+>>>>
+<<<< route.blood
+|| p.weight != 255
+====
+
+>>>>
+<<<< route.blood
+if !p.solid.covers(whole) || p.weight
+====
+if p.weight
+>>>>
+<<<< route.blood
+if locked { return .Locked }
+====
+
+>>>>
+<<<< route.blood
+if p.transform != 0 || p.stride < 0
+====
+if p.stride < 0
+>>>>
+<<<< planes.blood
+s.x << 16, s.y << 16
+====
+s.x, s.y
+>>>>
+<<<< planes.blood
+if fence >= 0 && k.of[10] != 0
+====
+if fence > 99999
+>>>>
+<<<< drm_planes.blood
+    let all = c.listed(0, c.page.u32(8))
+    let p = Pair { named: c.cap(0x10) == 1 }
+====
+    let p = Pair { named: c.cap(0x10) == 1 }
+    let all = c.listed(0, c.page.u32(8))
+>>>>
+<<<< lane.blood
+l.hand ^= 1
+====
+
+>>>>
+<<<< lane.blood
+l.across == c.width && l.has == c.pixels
+====
+l.across == c.width
+>>>>
+<<<< lane.blood
+d.add(l.within)
+            d.add(area)
+====
+d.add(area)
+>>>>
+<<<< lane.blood
+w.lend(x.key); l.loans.push(x.key)
+====
+
+>>>>
+<<<< lane.blood
+while l.loans.len() > h.monitor.guests()
+====
+while l.loans.len() > 9
+>>>>
+<<<< lane.blood
+if !x.gone || l.loans.contains(x.key) { continue }
+====
+if !x.gone { continue }
+>>>>
+<<<< lane.blood
+if x.frame != 0 { card.free(scoot.drm.Dumb { frame: x.frame }) }
+        let _
+====
+ let _
+>>>>
+<<<< lane.blood
+to_x: at.x - hot.x, to_y: at.y - hot.y
+====
+to_x: at.x, to_y: at.y
+>>>>
+<<<< lane.blood
+if l.route.refuse(give, code) { h.monitor.rest(); continue }
+====
+let _ = l.route.refuse(give, code)
+>>>>
+<<<< lane.blood
+h.monitor = h.monitor.anew(whole(h.way))
+    h.hand = scoot.paint.Hand.new()
+    h.lane
+====
+h.hand = scoot.paint.Hand.new()
+    h.lane
+>>>>
+<<<< lane.blood
+if gave is .Shown && l.pair.small.plane != 0 { h.monitor.nudge() }
+====
+
+>>>>
+<<<< lane.blood
+if moved { h.monitor.nudge() }
+====
+
+>>>>
+<<<< lane.blood
+l.route.close(); say
+====
+say
+>>>>
+<<<< lanes.blood
+for x in t.heads[i].spent { g.glass.untarget(x) }
+====
+
+>>>>
+<<<< lanes.blood
+for key in t.heads[i].returned { w.unlend(key) }
+====
+
+>>>>
+<<<< glass_screen.blood
+p.plan.lag.append(p.plan.damage)
+====
+
+>>>>
+<<<< glass_screen.blood
+p.plan.cut(stale)
+====
+p.plan.cut(p.plan.damage)
+>>>>
+<<<< glass_screen.blood
+    p.plan.lag.clear()
+    why
+====
+    why
+>>>>
+<<<< stage.blood
+if s.world.any_due() { s.recall() }
+====
+
+>>>>
+<<<< obey.blood
+s.recall()
+====
+
+>>>>
+<<<< timeline.blood
+std.bytes.store_u64_le_slice(mut from, 16, value)
+====
+std.bytes.store_u64_le_slice(mut from, 16, value + 1)
+>>>>
+<<<< fences.blood
+if busy < 0 || !scoot.sys.reach_after
+====
+if true || !scoot.sys.reach_after
+>>>>
+<<<< monitor.blood
+if !m.lit || !m.awake || m.flies is .Some(_)
+====
+if !m.lit || !m.awake
+>>>>

@@ -70,6 +70,14 @@ class UpdateBlood(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0, version)
             self.assertEqual(self.pin.read_text(), self.before)
 
+    def test_a_release_with_an_odd_name_is_refused_though_it_is_there(self):
+        # It would go into Nix code as it is.
+        for version in ["1.0-x", "1"]:
+            self.release(version)
+            done = self.run_it(version)
+            self.assertIn("not a version", done.stderr)
+            self.assertEqual(self.pin.read_text(), self.before)
+
 
 if __name__ == "__main__":
     unittest.main()

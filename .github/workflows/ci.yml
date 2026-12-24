@@ -444,6 +444,7 @@ jobs:
       nix-flake: ${{ steps.classify.outputs.nix_flake }}
       workspace-lint: ${{ steps.classify.outputs.workspace_lint }}
       unsafe-gate-tests: ${{ steps.classify.outputs.unsafe_gate_tests }}
+      blood: ${{ steps.classify.outputs.blood }}
     steps:
       # Depth 2: a pull_request run checks out the merge commit, whose first
       # parent is the base branch tip, so `HEAD^1..HEAD` is exactly the PR.
@@ -487,6 +488,7 @@ jobs:
           promo=true
           nix_flake=true
           unsafe_gate_tests=true
+          blood=true
           if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
@@ -508,6 +510,7 @@ jobs:
             promo=false
             nix_flake=false
             unsafe_gate_tests=false
+            blood=false
             # Cargo.lock: the crates whose locked dependency graph holds a
             # changed package or anything it depends on (its new version
             # can ask other features of those; scripts/ci-lock-packages,
@@ -661,7 +664,7 @@ jobs:
                 # The NixOS module files the greeter's VMs import: the same,
                 # and the scootgreet-nixos job (GreeterVmTest in
                 # scripts/test_check_ci_filters.py lists them).
-                nix/modules/nixos.nix | nix/modules/scootgreet-nixos.nix | nix/modules/scootnotify-nixos.nix | nix/modules/scootnotify.nix | nix/modules/desktop.nix | nix/modules/power-charge.nix | nix/modules/notifications-mako.nix | nix/modules/clipboard-cliphist.nix)
+                nix/modules/nixos.nix | nix/modules/blood.nix | nix/modules/scootgreet-nixos.nix | nix/modules/scootnotify-nixos.nix | nix/modules/scootnotify.nix | nix/modules/desktop.nix | nix/modules/power-charge.nix | nix/modules/notifications-mako.nix | nix/modules/clipboard-cliphist.nix)
                   nix_flake=true
                   greeter_vm=true ;;
                 # The greeter's VM test itself: only
@@ -672,7 +675,7 @@ jobs:
                 nix/scootgreet-vm-test.nix)
                   nix_flake=true
                   greeter_vm=true ;;
-                nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-looks/* | nix/test-look-packs/* | nix/test-look-retired/*)
+                nix/tests.nix | nix/*-tests.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-looks/* | nix/test-look-packs/* | nix/test-look-retired/*)
                   nix_flake=true ;;
                 # Any other example file: the shipped looks' records read the
                 # whole docs/examples tree (nix/lib/look-shipped.nix), which
@@ -680,6 +683,19 @@ jobs:
                 docs/examples/*)
                   greeter_vm=true ;;
                 *.md | docs/* | dev/*) ;;
+                # The programs written in Blood: no crate, page or VM of the
+                # Rust ones reads them, so the blood job is all they run.
+                # After `*.md`: their documents run nothing.
+                blood/* | scripts/update-blood | scripts/test_update_blood.py)
+                  blood=true ;;
+                # What builds them, and the font check that both bars pass;
+                # nix-check formats and evaluates these.
+                nix/blood.nix | nix/blood-apps.nix | nix/scootui-nixos-fonts-check.nix)
+                  nix_flake=true
+                  blood=true ;;
+                # Their login VM: run by hand (blood/PACKAGE.md).
+                nix/blood-vm-test.nix)
+                  nix_flake=true ;;
                 # The promo scripts and their tests, and the manual workflow
                 # that shoots in a NixOS VM: the promo job tests and lints
                 # them (shellcheck); nothing CI builds comes from them.
@@ -1363,6 +1379,7 @@ jobs:
                   lab=true
                   lab_gl=true
                   promo=true
+                  blood=true
                   nix_flake=true ;;
               esac
             done <<<"$changed"
@@ -1391,14 +1408,14 @@ jobs:
           # above lowers them: each is a name from the changes job's outputs.
           for v in ${forced:-}; do
             case "$v" in
-              scoot | scoot_goldens | scootbg | scootbar | scootlaunch | scootnotify | scootgreet | greeter_vm | scootlock | portal | look | release_config | docs_site | session | lab | lab_gl | promo | nix_flake | workspace_lint | unsafe_gate_tests)
+              scoot | scoot_goldens | scootbg | scootbar | scootlaunch | scootnotify | scootgreet | greeter_vm | scootlock | portal | look | release_config | docs_site | session | lab | lab_gl | promo | nix_flake | workspace_lint | unsafe_gate_tests | blood)
                 printf -v "$v" true ;;
               *)
                 echo "::error title=ci-workflow-jobs::unknown classify variable $v"
                 exit 1 ;;
             esac
           done
-          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint unsafe_gate_tests=$unsafe_gate_tests"
+          echo "scoot=$scoot scoot_goldens=$scoot_goldens scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet greeter_vm=$greeter_vm scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo nix_flake=$nix_flake workspace_lint=$workspace_lint unsafe_gate_tests=$unsafe_gate_tests blood=$blood"
           {
             echo "scoot=$scoot"
             echo "scoot_goldens=$scoot_goldens"
@@ -1420,6 +1437,7 @@ jobs:
             echo "nix_flake=$nix_flake"
             echo "workspace_lint=$workspace_lint"
             echo "unsafe_gate_tests=$unsafe_gate_tests"
+            echo "blood=$blood"
           } >>"$GITHUB_OUTPUT"
 
       - name: The classify filter's own tests (no silent rot)
@@ -4293,6 +4311,73 @@ jobs:
             target
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  # The programs written in Blood (blood/, blood/PACKAGE.md): checked, tested,
+  # and built as the package that is installed. On an arm64 runner,
+  # because that is where all of blood/ has been proven so far. Runs when
+  # blood/ or what builds it changes, on the catch-all, on main and nightly.
+  # Nothing of Rust is built here, and no Rust job gained a step.
+  blood:
+    name: blood (check, test, package)
+    needs: changes
+    # Fail open, as above.
+    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # The compiler looks for its loader under /lib, which bubblewrap puts
+      # there (nix/blood.nix), in Nix's build sandbox too. Ubuntu 24.04 refuses
+      # that to an unprivileged process; this runner is a throwaway VM.
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      # Blood's own store: what it has compiled, and which tests passed on
+      # which code. It is keyed by content, so an old one is never wrong, only
+      # less useful. Written on main, like the cargo caches.
+      - name: Restore Blood's store
+        id: blood-store
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            blood/.blood
+            ~/.cache/blood/pkgs
+          key: blood-store-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            blood-store-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}-
+
+      - name: scripts/update-blood's and blood/label.sh's tests
+        run: |
+          python3 scripts/test_update_blood.py
+          blood/bench/version.sh
+
+      - name: blood check and test
+        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
+        working-directory: blood
+        run: |
+          blood pkg fetch
+          blood check
+          blood test --timeout 20
+
+      # Built once, looked at (no compiler inside), and each program started.
+      - name: The package
+        run: blood/bench/package.sh --once
+
+      - name: Save Blood's store
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            blood/.blood
+            ~/.cache/blood/pkgs
+          key: ${{ steps.blood-store.outputs.cache-primary-key }}
+
   # The one required check for the merge queue (and for PRs, if a ruleset
   # asks). Requiring each job by name is brittle (two dozen names to keep in
   # step), so this always-run job stands in for them all: it passes only when
@@ -4332,6 +4417,7 @@ jobs:
       - scootgreet-unsafe-gate
       - scootlock
       - portal
+      - blood
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

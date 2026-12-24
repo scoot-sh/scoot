@@ -9,9 +9,10 @@ test "the flag beats the variable, and a bad variable stops nobody" {
     assert refusal("pixman") == "invalid --renderer: `pixman was renamed to cpu; use cpu, gpu or auto`"
 }
 
-test "nobody gets the GPU unasked" {
-    for what in [Use.Headless, Use.Nested, Use.Tty] {
-        assert choose(.Cpu, what) == .Cpu { reason: .Requested } && choose(.Gpu, what) == .Gpu
-        assert choose(.Auto, what) is .Cpu { .. }
-    }
+test "without being asked, only a real GPU behind a real screen draws" {
+    for what in [Use.Headless, Use.Nested, Use.Tty] { assert choose(.Cpu, what, "amdgpu") == .Cpu { reason: .Requested } && choose(.Gpu, what, "vkms") == .Gpu }
+    assert choose(.Auto, .Headless, "") == .Cpu { reason: .HeadlessReadsBack } && choose(.Auto, .Nested, "") == .Cpu { reason: .NestedUnmeasured }
+    assert choose(.Auto, .Tty, "vkms") == .Cpu { reason: .DisplayOnly } && choose(.Auto, .Tty, "virtio_gpu") == .Cpu { reason: .VirtualGpu }
+    for driver in ["i915", "amdgpu", "nouveau", "asahi", ""] { assert choose(.Auto, .Tty, driver) == .Try }
+    assert judge("llvmpipe (LLVM 21.1.7, 128 bits)") == .SoftwareRenderer && judge("Software Rasterizer") == .SoftwareRenderer && judge("Mesa Intel(R) UHD Graphics 620 (KBL GT2)") == .HardwareRenderer
 }

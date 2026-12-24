@@ -108,6 +108,17 @@ LOCK_READERS = {
 # Inputs no Rust scan sees: files read at runtime or by non-crate tooling.
 # (path, the classify variable that must be true for it)
 HAND_PROBES = (
+    # The programs in Blood and what builds them: no crate or cargo command
+    # leads to them.
+    ("blood/scoot/main.blood", "blood"),
+    ("blood/scoot/server_tests.blood", "blood"),
+    ("blood/scootpam/converse.c", "blood"),
+    ("blood/package.lock", "blood"),
+    ("blood/workspace.blood", "blood"),
+    ("nix/blood.nix", "blood"),
+    ("nix/blood-apps.nix", "blood"),
+    ("scripts/update-blood", "blood"),
+    ("scripts/test_update_blood.py", "blood"),
     ("scripts/promo-shots.sh", "promo"),
     ("scripts/test_promo_shots.py", "promo"),
     ("scripts/promo-nixos.sh", "promo"),
@@ -610,12 +621,14 @@ _FLAKE_SRC_OUT = re.compile(r"\./(crates/[\w-]+/fuzz)\b")
 # A path literal in Nix code (./x, ../x).
 _NIX_PATH = re.compile(r"(?<![\w/.-])(\.\.?/[\w./+-]+)")
 # Nix files nix-check only evaluates, never builds: the docs site's package,
-# which the docs-site job builds (`nix build .#docs-site`). Their path
+# which the docs-site job builds (`nix build .#docs-site`), and the programs in
+# Blood, which the blood job builds (`nix build .#scoot-blood-all`). Their path
 # literals include what the bundle leaves out (lab/tests/, lab/scripts/),
 # so they name no read; the lab and site arms own those paths.
 NIX_BUILT_ELSEWHERE = {
     "nix/design-lab.nix": "docs-site",
     "nix/docs-site.nix": "docs-site",
+    "nix/blood-apps.nix": "blood",
 }
 
 

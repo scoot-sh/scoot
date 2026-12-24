@@ -1,0 +1,51 @@
+/// What is behind the cards and the center: which output they are on, and where.
+namespace scootnotify
+
+pub fn Look.glass(l: Look) -> scootui.frost.Style { scootui.frost.Style { frosted: l.frosted, tint: l.frost_tint, blur: l.frost_blur } }
+
+/// The output that surface `id` is on. With only one there is no need to wait
+/// until the compositor says so. 0 if it is not known.
+pub fn Screen.beneath(s: Screen, id: u32) -> u32 {
+    if s.sh.stands_on(id) is .Some(output) { return output }
+    if s.sh.outputs.len() == 1 { s.sh.outputs[0].id } else { 0 }
+}
+
+pub fn Screen.name_of(s: Screen, output: u32) -> str {
+    for o in s.sh.outputs { if o.id == output { return o.name.clone() } }
+    ""
+}
+
+/// Has the cards' fills lie on what is behind the cards when nothing moves.
+pub fn Screen.stand_cards(mut s: Screen) needs { std.os.Libc, std.sys.Fs } {
+    if !s.frost.is_on() { return }
+    let name = s.name_of(s.beneath(s.surface))
+    let room = s.moves.room
+    let rest = Place { width: s.scene.stack.width + room[1] + room[3], height: s.scene.stack.height + room[0] + room[2], margin: s.margins() }
+    s.frost.stand(name, s.cards_wish(rest), s.scale)
+}
+
+/// The same for the center.
+pub fn Screen.stand_center(mut s: Screen) needs { std.os.Libc, std.sys.Fs } {
+    if !s.frost.is_on() { return }
+    let name = s.name_of(s.beneath(s.pane.surface))
+    s.frost.stand(name, s.center_wish(s.pane.view.drawer.panel.width, s.pane.place.height, s.pane.place.margin), s.pane.scale)
+}
+
+/// Everything is to be drawn over what is behind it now.
+pub fn Screen.look_behind(mut s: Screen) {
+    if s.surface != 0 { s.dirty = EVERYTHING }
+    if s.pane.surface != 0 { s.pane.dirty = EVERYTHING }
+}
+
+/// The wallpaper changed, maybe.
+pub fn Screen.see_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } { if s.frost.hear() { s.look_behind() } }
+
+/// The user wants less transparency, or no longer.
+pub fn Screen.reduce(mut s: Screen, on: bool) {
+    if s.frost.reduce == on { return }
+    s.frost.reduce = on
+    s.look_behind()
+}
+
+/// Gives the wallpaper back once there is nothing over it.
+pub fn Screen.thaw(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } { if s.surface == 0 && s.pane.surface == 0 && s.frost.holds() { s.frost.release() } }

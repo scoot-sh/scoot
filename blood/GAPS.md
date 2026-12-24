@@ -17,11 +17,11 @@ Rust places are under `crates/`, Blood's under `blood/`.
 
 | | In worktrees | Nobody has it |
 |---|---|---|
-| Compositor | 2 | 5 |
+| Compositor | 0 | 4 |
 | Bar | 3 | 2 |
-| Launcher, notifications, lock, login, `scoot look` | 4 | 5 |
-| Packaging and checks | 0 | 6 |
-| **Together (27 rows)** | **9** | **18** |
+| Launcher, notifications, lock, login, `scoot look` | 4 | 0 |
+| Packaging and checks | 0 | 2 |
+| **Together (15 rows)** | **7** | **8** |
 
 Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -31,9 +31,6 @@ the config keys of the launcher, notifications, lock and looks, and the D-Bus na
 
 | # | What is missing | Rust | Blood place | Where | Size | What waits for it |
 |---|---|---|---|---|---|---|
-| C4 | **Programs that draw with a GPU** (`zwp_linux_dmabuf_v1` 6) | `scoot/src/compositor/dmabuf.rs:484` | `scoot/globals.blood:4` | `dmabuf` | L | C6, C10, video, games |
-| C6 | **The GPU's frames shown without copying them back**: `auto` never picks the GPU on a real screen, no window goes straight to the screen, no pointer plane | `scoot/src/compositor/tty/scanout.rs:664`, `scoot/src/compositor/render/primary_direct.rs:195`, `scoot/src/compositor/render/cursor_plane.rs:101` | `scoot/renderer.blood:60`, `scoot/drm.blood` | nobody | L | needs C3 and C4, and real hardware to try |
-| C9 | Explicit sync (`linux-drm-syncobj-v1`) is written, but `--tty` does not offer it (from notes) | `scoot/src/compositor/drm_syncobj.rs:230` | `scoot/server.blood` | `dmabuf`, switch open | S | after C3 and C4 |
 | C10 | With two outputs and `--renderer gpu` the CPU draws (from notes) | `scoot/src/compositor/render.rs` | `scoot/glass.blood` | nobody | M | C6 |
 | C16 | Night light and mode setting by atomic commits, which Apple's display driver needs | `scoot/src/compositor/tty/ctm.rs:59` | `scoot/drm.blood` | nobody | M | after C3, needs hardware |
 | C17 | `--nested`: touchpad gestures from the host | `scoot/src/compositor/nested.rs:577` | `scoot/nested.blood` | nobody | S | after C3 |
@@ -63,28 +60,22 @@ version has touch, plans from `wlr-output-management`, or captures of one window
 | A2 | A look's shadow and motion on the launcher | `scootlaunch/src/motion.rs:30` | `scootlaunch/look.blood` | `wear` | M | |
 | A3 | `scoot look watch`, `install`, `target add` | `scootctl/src/look/watch.rs:41`, `scootctl/src/look/install.rs:79`, `scootctl/src/look/target_add.rs:70` | `scootctl/main.blood:50` | `wear` | M | looks with a picture from the web |
 | A4 | `scoot look preview --capture` | `scootctl/src/look/preview.rs:1` | `scootctl/looks/pick.blood:125` | `wear` | S | |
-| A5 | **Frosted notifications and center**: a plain fill instead | `scootui/src/frost.rs:157` | `scootnotify/look.blood:59` | nobody | M | A6; needs scootbg's picture |
-| A6 | Notifications do not follow "reduce transparency". The compositor tells of it; no program listens | `scootnotify/src/daemon.rs:653` | `scootnotify/screen.blood` | nobody | S | after A5 |
-| A7 | **The lock finds no font by its family name**: only a file, else DejaVu. The greeter can (`scootui.draw.family`) | `scootlock/src/lock/mod.rs:339` | `scootlock/lock.blood:144` | nobody | S | looks without a font file |
-| A8 | A look's own font for the big clock (`fonts.display`) on lock and login: the name is read, never used | `scootui/src/auth_screen/look.rs:276` | `scootui/draw/look.blood:176` | nobody | S | |
-| A9 | `scootbg` ends cleanly on TERM, INT and HUP; Blood's catches none of them (by search) | `scootbg-mem/src/stop.rs:73` | `scootbg/daemon.blood` | nobody | S | |
 
-Never tried with the real thing (from notes): PAM, greetd, logind, Orca, xdg-desktop-portal, any
-real GPU driver. Rust's debugging variables (`SCOOTBG_DEBUG_*` and the like) are left out on purpose.
+Done since, in `APPS2.md`: A5 to A9 and shapes 5, 9 and 13 (but for `scootctl`). A9 was wrong: `scootbg` did
+end cleanly on all three; what it did wrong was to end on one it was started to ignore.
+
+Tried with the real PAM, greetd, logind and systemd in one test machine (`PACKAGE.md`). Never tried
+with the real thing (from notes): Orca, xdg-desktop-portal, any real GPU driver. Rust's debugging variables (`SCOOTBG_DEBUG_*` and the like) are left out on purpose.
 
 ## Packaging and checks
 
-No file outside `blood/` builds or installs a Blood program: `nix/blood.nix` holds only the
-compiler. Rust itself has no shell completions and no man pages.
+Nix packages, the switch in the modules, the version and the CI job are there: `PACKAGE.md`.
+Rust itself has no shell completions and no man pages.
 
 | # | What is missing | Rust | Blood place | Size | What waits for it |
 |---|---|---|---|---|---|
-| P1 | **Nix packages** of the nine programs, for the flake, its overlay and its apps | `flake.nix:305`, `nix/scootbar.nix:56`, `nix/scootlock.nix:35`, `nix/scootgreet.nix:30`, `nix/scootlaunch.nix:53`, `nix/scootnotify.nix:54`, `nix/scoot-globalshortcuts-portal.nix:46` | a new `nix/blood-apps.nix` | M | P3, P4 |
-| P2 | A true version: all say `0.0.0` or `0.0.0-blood` | `crates/scoot-version/build_label.rs:58` | `scootkit/version.blood:5` | S | bug reports |
-| P3 | NixOS and home-manager modules with a switch to the Blood packages. They take a package already, so little changes | `nix/modules/nixos.nix:258`, `nix/modules/home.nix` | `nix/modules/` | S | P1 |
-| P4 | Units, D-Bus and session files (`resources/scoot-session`, `resources/systemd/user/scoot.service`, `packaging/arch/scootbar/scootbar.service` and so on) fit as they are if the names stay; to be tried, with PAM's service file for the lock and the login | `resources/`, `nix/modules/nixos.nix` | none | S | P1 |
-| P5 | Debian, Fedora and Arch packages | `packaging/deb/build-deb.sh`, `packaging/rpm/scoot.spec`, `packaging/arch/` | same | M | P1, a build on glibc |
-| P6 | CI: no job checks or tests `blood/`, and `ci.yml` has no path filter for it | `.github/workflows/ci.yml` | same | S | every merge |
+| P5 | Debian, Fedora and Arch packages. A build must happen on the oldest system it is for: Nix's asks for glibc 2.38 | `packaging/deb/build-deb.sh`, `packaging/rpm/scoot.spec`, `packaging/arch/` | same | M | everyone without Nix |
+| P7 | x86-64 was evaluated, never built or run, and the login test (`nix/blood-vm-test.nix`) runs by hand, in no CI job | `.github/workflows/ci.yml` (`greeter_vm`) | same | S | a machine with KVM |
 
 ## Crates
 
@@ -98,32 +89,30 @@ compiler. Rust itself has no shell completions and no man pages.
 | `scoot-dbus` | ported (`scoot-dbus`) |
 | `scoot-globalshortcuts-portal` | ported (`scoot-portal`) |
 | `scoot-rt` | ported as far as used: `scootkit.ease`, `scoot-zone` |
-| `scoot-xdg` | ported, twice (shape 5) |
+| `scoot-xdg` | ported (`scootkit.entry`) |
 | `scootbar` | partly: the B rows |
-| `scootbg` | ported but for A9 |
-| `scootbg-mem` | not needed as a package; A9 is the one part of it that shows |
+| `scootbg` | ported |
+| `scootbg-mem` | not needed as a package |
 | `scootlaunch` | partly here (A1, A2), whole in `wear` |
-| `scootlock` | ported but for A7 and A8 |
-| `scootnotify` | ported but for A5 and A6 |
-| `scootgreet` | ported but for A8 |
-| `scootui` | partly: popups in `popups`, frost nowhere |
-| `scoot-version` | not at all (P2) |
+| `scootlock` | ported |
+| `scootnotify` | ported |
+| `scootgreet` | ported |
+| `scootui` | ported but for what `wear` has |
+| `scoot-version` | ported (`label.sh`, `scootkit/version.blood`) |
 
 ## Still shaped like Rust
 
-Against the guide of Blood 0.0.22. By what it would save, most first.
+Against the guide of Blood 0.0.22. By what it would save, most first. 5, 9 and 13 are done; of 13 the
+16 files of `scootctl` are left, where 50 of 229 `needs` name the whole `Host`.
 
 | # | Place | What | Better |
 |---|---|---|---|
 | 3 | `scoot/request.blood:25` | One function of 352 lines sends every request on, and 318 places in 43 files take the whole `World` to change | A function for each protocol, and parts that own their state, as `guard` and `motion` do. Then a model needs only its part |
 | 4 | `scoot/args.blood:26`, `scootlock/cli.blood:55`, `scootnotify/words.blood:22`, `scoot-greet/cli.blood:109`, `scootbg/cli.blood:39` | Each program reads its flags by hand and holds its help as text beside that. `cli.Command` is used nowhere | `@derive(cli.Command)` where wording is free, else one shared table like `scootlaunch/args.blood:36`. `scoot` has such a table (`scoot/help.blood`), and so has the bar (`scootbar/flags.blood`) |
-| 5 | `scootkit/desktop.blood:4`, `scootkit/entry.blood:5` | Two readers of desktop files with the same limits, 514 lines: the launcher uses one, lock and login the other | Keep `entry`, whose refusals are an enum |
 | 6 | `scootkit/font.blood:80`, `scootui/draw/font.blood:127` | Two font engines. Only the bar draws with the first, and lacks weights and fallbacks for it | `wear` has the bar on `scootui.draw` already. After its merge, take the last users off the old one (`scootkit/art.blood`, `scootkit/metrics.blood`, `scootlock/lock.blood`) and delete it |
 | 7 | `scootctl/look.blood:11`, `scootctl/looks/ask.blood:16` | `scoot look`'s words are checked in one place and read again in another, with a second list of flags that take a value | Reading returns an enum with what each command needs, as `scootctl/request.blood` does. Waits for `wear`, which adds commands |
-| 9 | `scootkit/control.blood:46`, `scootlaunch/toggle.blood:28` | Every daemon's socket, and the launcher's "is one open already", depend on who comes first; neither package has a `pkg/verify` model | A model of claim, takeover and leaving, with `conform` against the real code |
 | 11 | `scootbar/pulse.blood:43` | `want_level`, `send_level`, `level_of` and the same three for mute: wishes that contradict each other can be written down. The Rust bar has a known bug at this very place | `enum Wish { None, Waiting { device, value }, Sent { device, value } }`, one for each |
 | 12 | `scoot/window.blood:4` | `mode` is 0, 1 or 2 by a comment; `fullscreen`, `maximized` and `floating` stand side by side with `visible`, `decided` and `owed` | An enum for who draws the frame; ask the layout for the rest, which has it |
-| 13 | `scootnotify/screen.blood`, `scootnotify/pane.blood`, `scootnotify/daemon.blood`; 16 files of `scootctl` | 44 of 120 `needs` in the notifications and 50 of 219 in `scootctl` name the whole `Host` | The two or three services in use. Then `MemFs`, `Clock.Test` and `Env.Test` can stand in |
 | 14 | `bench/compositor-plant.sh` and the lists beside it | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
 | 15 | `scootbar/module.blood:27`, `scootbar/module.blood:89` | A new module is named in five lists here and in `scootbar/flags.blood`, whose order is that of Rust's help, and the number 45 is written out six times. Waits for `wear`, which adds a module | One `const` table of name, actions and row, and `COUNT` from it |
 

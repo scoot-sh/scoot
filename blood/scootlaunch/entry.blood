@@ -34,26 +34,36 @@ pub const MAX_ACTIONS: u64 = 16
 
 /// What the reader of the files has chosen.
 pub struct Taste {
-    pub locale: scootkit.desktop.Locale = scootkit.desktop.Locale {}
+    pub locale: scootkit.entry.Locale = scootkit.entry.Locale {}
     /// XDG_CURRENT_DESKTOP, in its order.
     pub desktops: Vec<str> = []
     pub lenient: bool = false
 }
 
+/// Why a file is none, in the words of its note.
+pub fn unfit(why: scootkit.entry.Broken) -> str {
+    match why {
+        .NotText => "NotUtf8"
+        .LongLine(n) => "LineTooLong(${n})"
+        .ManyGroups => "TooManyGroups"
+        .NoEntry => "NoDesktopEntry"
+    }
+}
+
 /// Makes the entry of a file, or says in the last note why there is none.
 /// `found` tells whether a `TryExec` program can be run.
-pub fn make(f: scootkit.desktop.File, id: str, path: str, taste: Taste, mut notes: Vec<str>, found: |[u8]| -> bool) -> Option<Entry> {
-    for n in f.notes { notes.push("${path}: ${n}") }
+pub fn make(f: scootkit.entry.Entry, id: str, path: str, taste: Taste, mut notes: Vec<str>, found: |[u8]| -> bool) -> Option<Entry> {
+    for n in f.notes { notes.push("${path}: ${f.told(n)}") }
     let why = ""
     if f.is(0, b"Hidden"[..]) { why = "Hidden=true, masked" }
     else if !says(f, b"Type"[..], b"Application"[..]) { why = "not Type=Application, ignored" }
     if why != "" { notes.push("${path}: ${why}"); return .None }
-    let .Some(raw) = f.local(0, b"Name"[..], taste.locale, scootkit.desktop.unescape) else { notes.push("${path}: no Name, dropped"); return .None }
-    let e = Entry { id: id.clone(), name: scootkit.desktop.clean(std.bytes.of_str(raw)), path: path.clone() }
+    let .Some(raw) = f.local(0, b"Name"[..], taste.locale, scootkit.entry.unescape) else { notes.push("${path}: no Name, dropped"); return .None }
+    let e = Entry { id: id.clone(), name: scootkit.entry.clean(std.bytes.of_str(raw)), path: path.clone() }
     if e.name == "" { notes.push("${path}: empty Name, dropped"); return .None }
     e.generic = shown(f, b"GenericName"[..], taste)
     e.comment = shown(f, b"Comment"[..], taste)
-    e.keywords = f.local(0, b"Keywords"[..], taste.locale, { raw => .Some(scootkit.desktop.list(raw) ?? []) }) ?? []
+    e.keywords = f.local(0, b"Keywords"[..], taste.locale, { raw => .Some(scootkit.entry.list(raw) ?? []) }) ?? []
     if e.keywords.len() > MAX_KEYWORDS {
         e.keywords.truncate(MAX_KEYWORDS)
         notes.push("${path}: more than ${MAX_KEYWORDS} keywords, cut")
@@ -73,22 +83,22 @@ pub fn make(f: scootkit.desktop.File, id: str, path: str, taste: Taste, mut note
 
 priv fn Entry.facts(e: Entry) -> scootlaunch.exec.Facts { scootlaunch.exec.Facts { icon: e.icon.clone(), name: e.name.clone(), path: e.path.clone() } }
 
-priv fn says(f: scootkit.desktop.File, key: [u8], what: [u8]) -> bool { if f.get(0, key) is .Some(s) { f.bytes(s).eq(what) } else { false } }
-priv fn plain(f: scootkit.desktop.File, key: [u8]) -> str { if f.get(0, key) is .Some(s) { f.words(s) } else { "" } }
-priv fn shown(f: scootkit.desktop.File, key: [u8], taste: Taste) -> str { scootkit.desktop.clean(std.bytes.of_str(f.local(0, key, taste.locale, scootkit.desktop.unescape) ?? "")) }
+priv fn says(f: scootkit.entry.Entry, key: [u8], what: [u8]) -> bool { if f.get(0, key) is .Some(s) { f.bytes(s).eq(what) } else { false } }
+priv fn plain(f: scootkit.entry.Entry, key: [u8]) -> str { if f.get(0, key) is .Some(s) { f.words(s) } else { "" } }
+priv fn shown(f: scootkit.entry.Entry, key: [u8], taste: Taste) -> str { scootkit.entry.clean(std.bytes.of_str(f.local(0, key, taste.locale, scootkit.entry.unescape) ?? "")) }
 
 /// The actions `Actions` lists. One that is not whole is left out, never the
 /// entry with it.
-priv fn Entry.collect(mut e: Entry, f: scootkit.desktop.File, taste: Taste, mut notes: Vec<str>) {
+priv fn Entry.collect(mut e: Entry, f: scootkit.entry.Entry, taste: Taste, mut notes: Vec<str>) {
     let .Some(listed) = f.get(0, b"Actions"[..]) else { return }
     let whole: u64 = 0
     // Why a command is refused is told after what is missing.
     let refused: Vec<str> = []
-    for id in scootkit.desktop.list(f.bytes(listed)) ?? [] {
+    for id in scootkit.entry.list(f.bytes(listed)) ?? [] {
         if whole >= MAX_ACTIONS { notes.push("${e.path}: ${e.id}: more than ${MAX_ACTIONS} actions, the rest ignored"); break }
         let .Some(g) = f.group(std.bytes.of_str("Desktop Action ${id}")) else { notes.push("${e.path}: ${e.id}: action `${id}` has no [Desktop Action ${id}] group, ignored"); continue }
-        let .Some(raw) = f.local(g, b"Name"[..], taste.locale, scootkit.desktop.unescape) else { notes.push("${e.path}: ${e.id}: action `${id}` has no Name, ignored"); continue }
-        let name = scootkit.desktop.clean(std.bytes.of_str(raw))
+        let .Some(raw) = f.local(g, b"Name"[..], taste.locale, scootkit.entry.unescape) else { notes.push("${e.path}: ${e.id}: action `${id}` has no Name, ignored"); continue }
+        let name = scootkit.entry.clean(std.bytes.of_str(raw))
         if name == "" { notes.push("${e.path}: ${e.id}: action `${id}` has an empty Name, ignored"); continue }
         let .Some(s) = f.get(g, b"Exec"[..]) else { notes.push("${e.path}: ${e.id}: action `${id}` has no Exec, ignored"); continue }
         whole += 1
@@ -98,7 +108,7 @@ priv fn Entry.collect(mut e: Entry, f: scootkit.desktop.File, taste: Taste, mut 
     for r in refused { notes.push(r.clone()) }
 }
 
-priv fn hides(f: scootkit.desktop.File, taste: Taste, found: |[u8]| -> bool) -> Option<Hidden> {
+priv fn hides(f: scootkit.entry.Entry, taste: Taste, found: |[u8]| -> bool) -> Option<Hidden> {
     if f.is(0, b"NoDisplay"[..]) { return .Some(.NoDisplay) }
     let (only, not) = (listed(f, b"OnlyShowIn"[..]), listed(f, b"NotShowIn"[..]))
     // The first of the reader's desktops that either list names decides.
@@ -112,7 +122,7 @@ priv fn hides(f: scootkit.desktop.File, taste: Taste, found: |[u8]| -> bool) -> 
     .None
 }
 
-priv fn listed(f: scootkit.desktop.File, key: [u8]) -> Vec<str> { if f.get(0, key) is .Some(s) { scootkit.desktop.list(f.bytes(s)) ?? [] } else { [] } }
+priv fn listed(f: scootkit.entry.Entry, key: [u8]) -> Vec<str> { if f.get(0, key) is .Some(s) { scootkit.entry.list(f.bytes(s)) ?? [] } else { [] } }
 
 /// The entry as agents read it, in this order of keys.
 pub fn Entry.json(e: Entry, mut out: Vec<u8>) {

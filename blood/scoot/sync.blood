@@ -1,0 +1,255 @@
+/// Commits whose picture a GPU is still drawing. Each waits for the moment its
+/// client named (linux-drm-syncobj) or for the kernel's word that the buffer
+/// is done, and what the client commits after it to the same window waits
+/// behind it; everything else goes on. The world only says what it waits for:
+/// the server finds out and says `arrived`.
+namespace scoot.world
+
+/// A moment on a client's timeline, by its place among the client's.
+@derive(Copy, Eq, Show)
+pub struct Point { pub timeline: u32, pub value: u64 }
+
+/// Lives until its object and every point on it are gone.
+@derive(Copy, Eq)
+pub struct Timeline {
+    /// What the kernel knows it by here; 0 is a free place.
+    pub handle: u32 = 0
+    pub object: bool = false
+    pub uses: u32 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Until {
+    Reached { handle: u32, value: u64 }
+    Drawn { fd: i32 }
+}
+
+/// Of the server: when is this so? Answered with `World.arrived`.
+@derive(Copy, Eq, Show)
+pub struct Ask { pub key: u64, pub until: Until }
+
+/// A timeline to be taken in.
+@derive(Copy, Eq)
+pub struct Arrival { pub client: u32, pub manager: u32, pub id: u32, pub fd: i32 }
+
+pub struct Held {
+    /// Never the same for two; 0 when it only waits its turn.
+    pub key: u64
+    pub surface: u32
+    pub ready: bool
+    pub change: Change
+    // What else counted when it was committed.
+    shell: u64
+    geometry: Option<Rect>
+    acked: Option<Asked>
+}
+
+/// As the Rust compositor has it.
+pub const MAX_TIMELINES: u64 = 128
+pub const MAX_HELD: u64 = 64
+
+/// The server took a timeline in, or could not: then `handle` is 0.
+pub fn World.timeline_in(mut w: World, a: Arrival, handle: u32) {
+    let c = a.client
+    let i: u64 = 0
+    while i < w.clients[c].timelines.len() && w.clients[c].timelines[i].handle != 0 { i += 1 }
+    if handle == 0 || i == MAX_TIMELINES {
+        if handle != 0 { w.lost_timelines.push(handle) }
+        w.fail(c, a.manager, scoot.wp_linux_drm_syncobj_manager_v1.ERROR_INVALID_TIMELINE, if handle == 0 { "that is no timeline" } else { "too many timelines" })
+        return
+    }
+    w.claim(c, a.id, .WpLinuxDrmSyncobjTimelineV1, 1, i.to_u32())
+    let new = Timeline { handle, object: true }
+    if i == w.clients[c].timelines.len() { w.clients[c].timelines.push(new) } else { w.clients[c].timelines[i] = new }
+}
+
+pub fn World.drop_timeline(mut w: World, c: u32, id: u32, t: u32) {
+    w.retire(c, id)
+    w.clients[c].timelines[t].object = false
+    settle_timeline(mut w, c, t)
+}
+
+priv fn settle_timeline(mut w: World, c: u32, t: u32) {
+    let x = w.clients[c].timelines[t]
+    if x.handle == 0 || x.object || x.uses > 0 { return }
+    w.lost_timelines.push(x.handle)
+    w.clients[c].timelines[t] = Timeline {}
+}
+
+/// Done with a point. `reached`: its client is to know that.
+fn World.spend(mut w: World, c: u32, p: Option<Point>, reached: bool) {
+    let .Some(x) = p else { return }
+    if reached { w.signals.push((w.clients[c].timelines[x.timeline].handle, x.value)) }
+    w.clients[c].timelines[x.timeline].uses -= 1
+    settle_timeline(mut w, c, x.timeline)
+}
+
+pub fn World.get_sync(mut w: World, c: u32, manager: u32, id: u32, s: u32) {
+    if w.clients[c].surfaces[s].explicit != 0 { w.fail(c, manager, scoot.wp_linux_drm_syncobj_manager_v1.ERROR_SURFACE_EXISTS, "it is synchronized already"); return }
+    w.claim(c, id, .WpLinuxDrmSyncobjSurfaceV1, 1, s)
+    w.clients[c].surfaces[s].explicit = id
+}
+
+pub fn World.sync_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp_linux_drm_syncobj_surface_v1.Request) {
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            if s == NONE { return }
+            w.clients[c].surfaces[s].explicit = 0
+            w.drop_points(c, s)
+        }
+        .SetAcquirePoint { timeline, point_hi, point_lo } => {
+            if s == NONE { w.fail(c, id, scoot.wp_linux_drm_syncobj_surface_v1.ERROR_NO_SURFACE, "its surface is gone"); return }
+            let old = w.clients[c].surfaces[s].pending.acquire
+            w.clients[c].timelines[timeline.slot].uses += 1
+            set_acquire(mut w.clients[c].surfaces[s].pending, .Some(Point { timeline: timeline.slot, value: point_hi.to_u64() << 32 | point_lo.to_u64() }))
+            w.spend(c, old, false)
+        }
+        .SetReleasePoint { timeline, point_hi, point_lo } => {
+            if s == NONE { w.fail(c, id, scoot.wp_linux_drm_syncobj_surface_v1.ERROR_NO_SURFACE, "its surface is gone"); return }
+            let old = w.clients[c].surfaces[s].pending.release
+            w.clients[c].timelines[timeline.slot].uses += 1
+            set_release(mut w.clients[c].surfaces[s].pending, .Some(Point { timeline: timeline.slot, value: point_hi.to_u64() << 32 | point_lo.to_u64() }))
+            w.spend(c, old, false)
+        }
+    }
+}
+
+priv fn set_acquire(mut x: Change, p: Option<Point>) { x.acquire = p }
+priv fn set_release(mut x: Change, p: Option<Point>) { x.release = p }
+
+/// Points nobody committed.
+fn World.drop_points(mut w: World, c: u32, s: u32) {
+    let (a, r) = (w.clients[c].surfaces[s].pending.acquire, w.clients[c].surfaces[s].pending.release)
+    set_acquire(mut w.clients[c].surfaces[s].pending, .None)
+    set_release(mut w.clients[c].surfaces[s].pending, .None)
+    w.spend(c, a, false)
+    w.spend(c, r, true)
+}
+
+priv fn points(x: Surface) -> (Option<Point>, Option<Point>, u32) { (x.pending.acquire, x.pending.release, x.pending.brings()) }
+
+/// Do the points about to be committed go together? One without any is taken
+/// as the Rust compositor takes it: as one that is not synchronized.
+fn World.points_allow(mut w: World, c: u32, s: u32) -> bool {
+    let id = w.clients[c].surfaces[s].explicit
+    if id == 0 { return true }
+    let (acquire, release, b) = points(w.clients[c].surfaces[s])
+    let (code, why): (u32, str) = match (acquire, release) {
+        (.None, .None) => (0, "")
+        (.None, .Some(_)) => (scoot.wp_linux_drm_syncobj_surface_v1.ERROR_NO_ACQUIRE_POINT, "a release point without an acquire point")
+        (.Some(_), _) if b == NONE => (scoot.wp_linux_drm_syncobj_surface_v1.ERROR_NO_BUFFER, "an acquire point without a buffer")
+        (.Some(_), .None) => (scoot.wp_linux_drm_syncobj_surface_v1.ERROR_NO_RELEASE_POINT, "an acquire point without a release point")
+        (.Some(a), .Some(r)) => if a.timeline == r.timeline && r.value <= a.value { (scoot.wp_linux_drm_syncobj_surface_v1.ERROR_CONFLICTING_POINTS, "it is released before it is ready") } else if w.clients[c].buffers[b].image == NONE { (scoot.wp_linux_drm_syncobj_surface_v1.ERROR_UNSUPPORTED_BUFFER, "only dma-bufs can be synchronized") } else { (0, "") }
+    }
+    if !why.is_empty() { w.fail(c, id, code, why) }
+    why.is_empty()
+}
+
+/// The surface whose commit brings those of `s` with it: itself, unless it is
+/// synchronized with one above it.
+priv fn World.leader(w: World, c: u32, s: u32) -> u32 {
+    let (at, lead) = (s, s)
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE {
+        let up = w.clients[c].surfaces[at].parent
+        if w.clients[c].surfaces[at].sync { lead = up }
+        at = up
+    }
+    lead
+}
+
+/// Puts a commit in line, if it has to wait for its picture or for one before
+/// it. The buffer it brings is counted as shown already.
+fn World.holds_back(mut w: World, c: u32, s: u32, mut change: Change) -> bool {
+    let b = change.brings()
+    let until: Option<Until> = if change.acquire is .Some(p) { .Some(.Reached { handle: w.clients[c].timelines[p.timeline].handle, value: p.value }) } else if w.watches_images && b != NONE && w.clients[c].buffers[b].image != NONE { .Some(.Drawn { fd: w.clients[c].images[w.clients[c].buffers[b].image].planes[0].fd }) } else { .None }
+    if until is .None && (w.clients[c].line.is_empty() || !w.waits_behind(c, w.clients[c].line.len(), s)) { return false }
+    if w.clients[c].line.len() == MAX_HELD { w.full(c, "commits that wait"); return true }
+    let key: u64 = 0
+    if until is .Some(u) {
+        w.last_wait += 1
+        key = w.last_wait
+        w.asks.push(Ask { key, until: u })
+    }
+    let mine = w.clients[c].spare.pop() ?? Change {}
+    std.mem.swap(mut mine, mut change)
+    let (shell, geometry, acked) = (w.clients[c].surfaces[s].shell, w.clients[c].surfaces[s].next_geometry, w.clients[c].surfaces[s].acked)
+    w.clients[c].line.push(Held { key, surface: s, ready: key == 0, change: move mine, shell, geometry, acked })
+    true
+}
+
+/// Is one of the first `n` in line to take effect before this surface's next?
+fn World.waits_behind(w: World, c: u32, n: u64, s: u32) -> bool {
+    let lead = w.leader(c, s)
+    for i in 0..n { if w.leader(c, w.clients[c].line[i].surface) == lead { return true } }
+    false
+}
+
+/// What was asked for by `key` is so, or will never be known.
+pub fn World.arrived(mut w: World, key: u64) {
+    for c in 0u32..w.clients.len().to_u32() {
+        let .Some(i) = w.clients[c].line.find_index({ h => h.key == key }) else { continue }
+        w.clients[c].line[i].ready = true
+        w.move_up(c)
+        return
+    }
+}
+
+/// Lets take effect whatever may. In the order they came: one can only be in
+/// the way of those after it.
+fn World.move_up(mut w: World, c: u32) {
+    let i: u64 = 0
+    while i < w.clients[c].line.len() && !w.clients[c].failed {
+        if !w.clients[c].line[i].ready || w.waits_behind(c, i, w.clients[c].line[i].surface) { i += 1; continue }
+        let .Some(h) = w.clients[c].line.try_remove(i) else { return }
+        w.take_effect(c, move h)
+    }
+}
+
+priv fn World.take_effect(mut w: World, c: u32, move h: Held) {
+    let s = h.surface
+    if h.change.acquire is .Some(_) { w.spend(c, h.change.acquire, false); h.change.acquire = .None }
+    if w.clients[c].surfaces[s].shell != h.shell { w.drop_change(c, h.change) } else {
+        // As it was when it was committed, for what the shell makes of it.
+        let (geometry, acked) = (w.clients[c].surfaces[s].next_geometry, w.clients[c].surfaces[s].acked)
+        w.clients[c].surfaces[s].next_geometry = h.geometry
+        w.clients[c].surfaces[s].acked = h.acked
+        w.enact(c, s, h.change)
+        if w.clients[c].surfaces[s].next_geometry == h.geometry { w.clients[c].surfaces[s].next_geometry = geometry }
+        if w.clients[c].surfaces[s].acked == h.acked { w.clients[c].surfaces[s].acked = acked }
+    }
+    h.change.reset()
+    if w.clients[c].spare.len() < 4 { w.clients[c].spare.push(h.change) }
+}
+
+/// Nobody will see it: its buffer, callbacks and points are let go of.
+priv fn World.drop_change(mut w: World, c: u32, x: Change) {
+    w.let_go(c, x.brings())
+    for id in x.callbacks { w.retire(c, id) }
+    w.discard(c, x.feedback)
+    w.spend(c, x.acquire, false)
+    w.spend(c, x.release, true)
+}
+
+/// All of a surface that goes.
+fn World.leave_line(mut w: World, c: u32, s: u32) {
+    let i: u64 = 0
+    while i < w.clients[c].line.len() {
+        if w.clients[c].line[i].surface != s { i += 1; continue }
+        let .Some(h) = w.clients[c].line.try_remove(i) else { return }
+        if h.key != 0 && !h.ready { w.called_off.push(h.key) }
+        w.drop_change(c, h.change)
+    }
+}
+
+/// All of a client that goes: whoever draws for it may go on.
+fn World.drop_sync(mut w: World, c: u32) {
+    for h in w.clients[c].line {
+        if h.key != 0 && !h.ready { w.called_off.push(h.key) }
+        w.signal_quietly(c, h.change.release)
+    }
+    for s in w.clients[c].surfaces { for p in [s.release, s.pending.release, s.cached.release] { w.signal_quietly(c, p) } }
+    for t in w.clients[c].timelines { if t.handle != 0 { w.lost_timelines.push(t.handle) } }
+}
+
+priv fn World.signal_quietly(mut w: World, c: u32, p: Option<Point>) { if p is .Some(x) { w.signals.push((w.clients[c].timelines[x.timeline].handle, x.value)) } }

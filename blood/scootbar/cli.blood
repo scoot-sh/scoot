@@ -22,7 +22,7 @@ pub fn read(args: [str]) -> Command fails { scootbar.flags.Usage } {
     match word {
         "--version" | "-V" => {
             if rest.len() > 0 { fail scootbar.flags.extra("--version", rest[0]) }
-            .Say("scootbar ${scootbar.VERSION}\n")
+            .Say("scootbar ${scootkit.version.VERSION}\n")
         }
         "daemon" | "msg" => {
             if rest.len() > 0 && asks_help(rest[0]) {

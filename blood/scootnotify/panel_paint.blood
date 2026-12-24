@@ -33,7 +33,7 @@ pub fn View.rows(v: View, lens: Lens) -> Lens {
 
 /// The panel without its rows: shadow, ring, fill and, above the window, the
 /// header.
-pub fn Brush.chest(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens, header: bool) {
+pub fn Brush.chest(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, v: View, c: Closet, lens: Lens, header: bool) {
     let p = v.drawer.panel
     let l = c.look
     let frame = rounded(lens.rect(Rect { x: 0, y: 0, w: p.width, h: p.height }), lens.px(v.radius))
@@ -43,7 +43,7 @@ pub fn Brush.chest(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, c: C
         let i = b.cast(lens.px(k.blur), lens.px(k.drop), k.alpha, frame.radius)
         on.shadow(b.casts[i].table, frame, solid(if l.shade == .Glow { l.focus } else { scootui.draw.geom.rgb(0, 0, 0) }))
     }
-    let _ = ground(mut on, frame, lens.thick(v.border), l.over(l.hairline, HAIRLINE), c.fill(), scootui.draw.layer.level(l.opacity))
+    let _ = ground(mut on, mut f, frame, lens.thick(v.border), l.over(l.hairline, HAIRLINE), c.fill(), l)
     if header { b.header(mut on, v, l, lens) }
 }
 

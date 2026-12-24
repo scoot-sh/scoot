@@ -24,6 +24,15 @@ priv fn Painter.track(mut p: Painter, w: scoot.world.World, mut shapes: scootcur
     t
 }
 
+/// Where it is on the screen, cut to that; empty when it is not there.
+pub fn Hand.at(h: Hand) -> scoot.world.Rect { h.shown.at }
+
+/// Changes with its picture.
+pub fn Hand.look(h: Hand) -> u64 { h.shown.of }
+
+/// The place of its tip.
+pub fn Painter.tip(p: Painter, w: scoot.world.World) -> Option<scoot.world.Tip> { w.pointer_near(p.output) }
+
 /// Whether it is not where the buffers have it.
 pub fn Painter.hand_moved(mut p: Painter, h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> bool needs { std.sys.Fs } { p.track(w, mut shapes) != h.shown }
 

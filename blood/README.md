@@ -20,6 +20,9 @@ Run tests from inside a package, such as `scootbar/`:
     blood test . --timeout 20
     blood build scootbar.main --release -o /tmp/scootbar
 
+`PACKAGE.md` has the Nix packages, the switch that puts them into NixOS, the
+login test in a machine of its own, and the CI job.
+
 After changing a package's dependencies, run `blood pkg lock` in this folder.
 
 ## What the skill does not tell you
@@ -32,6 +35,9 @@ After changing a package's dependencies, run `blood pkg lock` in this folder.
   of a missing capability.
 - `provide { std.sys.Clock.Test }`, not `std.sys.Clock = std.sys.Clock.Test`: since
   0.0.22 only the first lets a test set the clock.
+- 0.0.22 keeps machine code of all copies in `~/.cache/blood`, and takes that of
+  `g(A, B)` for `g(B, A)` where A and B are constants (`bench/cache-order.sh`).
+  Plant bugs, and build what is to be shipped, with a HOME of its own.
 - Two packages of the workspace cannot define the same name.
 - `copy` is a reserved word. Closures cannot be kept in locals.
 - A pattern cannot bind by `mut`: to change what an `Option` holds, keep it in a

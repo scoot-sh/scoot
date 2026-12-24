@@ -1,0 +1,107 @@
+/// Every order of refusals, by hand and by all there are.
+namespace scoot.route
+
+priv fn shape(n: i64) -> Shape { Shape { code: 1, modifier: 0, w: n, h: 100, across: n, down: 100 } }
+
+@derive(Copy, Eq, Hash, Show)
+priv struct Seen {
+    r: Route
+    over: Option<Shape> = .None
+    pointer: bool = false
+    small: bool = true
+    /// Refused since anything last changed or was shown, one after the other.
+    row: u64 = 0
+    /// What was refused last, for these same circumstances.
+    last: Option<Give> = .None
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Act { Cover { n: i64 }, Uncover, Point, Swell, Shown, Refused, Moment }
+
+priv struct Screens {}
+
+impl verify.Model<Seen, Act> for Screens {
+    fn init(_m: Screens, mut out: Vec<Seen>) { for kinds in 0u8..3 { for rides in [true, false] { out.push(Seen { r: Route.new(kinds, rides) }) } } }
+
+    fn actions(_m: Screens, _s: Seen, mut out: Vec<Act>) { for a in [Act.Cover { n: 1 }, Act.Cover { n: 2 }, Act.Uncover, Act.Point, Act.Swell, Act.Shown, Act.Refused, Act.Moment] { out.push(a) } }
+
+    fn step(_m: Screens, s: Seen, a: Act) -> Option<Seen> {
+        let t = s
+        match a {
+            .Cover { n } => { t.over = .Some(shape(n)); t.row = 0; t.last = .None }
+            .Uncover => { t.over = .None; t.row = 0; t.last = .None }
+            .Point => { t.pointer = !t.pointer; t.row = 0; t.last = .None }
+            .Swell => { t.small = !t.small; t.row = 0; t.last = .None }
+            .Shown => { t.row = 0; t.last = .None }
+            .Moment => {
+                // Busy, or somebody else's: nothing is learned from that.
+                if t.r.refuse(t.r.next(t.over, t.pointer, t.small), std.os.EACCES) || t.r != s.r { return .None }
+            }
+            .Refused => {
+                let g = t.r.next(t.over, t.pointer, t.small)
+                t.last = .Some(g)
+                if t.r.refuse(g, std.os.EINVAL) { t.row += 1 }
+            }
+        }
+        .Some(t)
+    }
+    fn check(_m: Screens, s: Seen, mut broken: Vec<verify.FailureId>) {
+        let g = s.r.next(s.over, s.pointer, s.small)
+        // Another way each time, and five are all there are.
+        if s.last is .Some(l) && l != .Memory && g == l || s.row > 4 { broken.push(verify.FailureId.invariant("the same is tried again", .Custom("again"))) }
+        let right = match g {
+            // Only when it covers all, and never drawn in.
+            .Client { shape: x, hand } => s.over == .Some(x) && hand != .Within && (hand == .Away) != s.pointer
+            .Drawn { hand, .. } => (hand == .Away) != s.pointer && (hand != .Over || s.small)
+            .Memory => !s.r.is_gpu()
+        }
+        if !right { broken.push(verify.FailureId.invariant("the screen would show something else", .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Act> for Screens {
+    fn action_name(_m: Screens, a: Act) -> str { "${a}" }
+}
+
+test "whatever a screen refuses, there is another way, down to memory" {
+    let found = verify.spec<Screens, Seen, Act>(Screens {}).try_explore(name: "route")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    assert found.space.states_len() == 1541
+}
+
+test "the way down" {
+    let r = Route.new(1, true)
+    let over: Option<Shape> = .Some(shape(5))
+    let tried: Vec<Give> = []
+    for _ in 0..4 { let g = r.next(over, true, true); tried.push(g); let _ = r.refuse(g, std.os.EINVAL) }
+    assert tried == [.Client { shape: shape(5), hand: .Over }, .Drawn { hand: .Over, kind: 0 }, .Drawn { hand: .Within, kind: 0 }, .Memory]
+    // Without the pointer, the buffer that was refused with it may do.
+    let q = Route.new(1, true)
+    assert q.refuse(q.next(over, true, true), std.os.EINVAL)
+    assert q.next(over, false, true) == .Client { shape: shape(5), hand: .Away } && q.next(over, true, true) == .Drawn { hand: .Over, kind: 0 }
+}
+
+priv fn window() -> scoot.world.Piece {
+    let all = scoot.world.Rect.sized(0, 0, 100, 50)
+    scoot.world.Piece { key: 1, image: 7, whole: all, seen: all, from: all, solid: all, width: 100, height: 50 }
+}
+
+test "only one whole, solid, straight buffer is shown as it is" {
+    let w = window()
+    let small = scoot.world.Rect.sized(1, 0, 99, 50)
+    let above = scoot.world.Piece { key: 2, whole: scoot.world.Rect.sized(5, 5, 9, 9), seen: scoot.world.Rect.sized(5, 5, 9, 9) }
+    let away = scoot.world.Piece { key: 2, whole: scoot.world.Rect.sized(500, 5, 9, 9), seen: scoot.world.Rect.sized(500, 5, 9, 9) }
+    let cases: Vec<(Vec<scoot.world.Piece>, Cover)> = [
+        ([], .Nothing), ([w], .One { piece: 0 }), ([above, w, away], .One { piece: 1 }), ([w, above], .Mixed)
+        ([scoot.world.Piece { whole: small, ..w }], .Mixed), ([scoot.world.Piece { seen: small, ..w }], .Mixed)
+        ([scoot.world.Piece { solid: small, ..w }], .Seen), ([scoot.world.Piece { weight: 254, ..w }], .Seen)
+        ([scoot.world.Piece { image: 0, ..w }], .Memory), ([scoot.world.Piece { transform: 1, ..w }], .Turned), ([scoot.world.Piece { stride: -400, ..w }], .Turned)
+    ]
+    for (pieces, what) in cases { assert cover(pieces, 100, 50, false) == what && cover(pieces, 100, 50, true) == .Locked }
+}

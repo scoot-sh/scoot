@@ -1,0 +1,24 @@
+/// The large clock in a font of its own, beside the one for words.
+namespace scootui.draw.text
+
+const OPTICAL: u64 = 0x6f70737a
+
+/// Has large letters drawn from the font of `files`, at the weight it has nearest
+/// to `weight` and, where it has one, in its cut for large sizes. Without this
+/// they come from the words' own font.
+pub fn Text.clock_in(mut t: Text, files: Files, weight: i64) needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+    let f = scootui.draw.font.File.read(files.regular)?
+    let (at, varies, large) = (weight, f.axis(WGHT), f.axis(OPTICAL))
+    if varies is .None && large is .None {
+        let (weights, paths) = beside(files)
+        let i = nearest(weight, weights)
+        at = weights[i]
+        if i > 0 { match try scootui.draw.font.File.read(paths[i]) { .Ok(other) => f = other, .Err(_) => at = REGULAR } }
+    }
+    t.faces.retain({ f => !f.display })
+    t.files.push(move f)
+    t.add(t.files.len() - 1, at, varies, large)
+    t.faces[t.faces.len() - 1].display = true
+    // What was looked up may have come from a face that is gone.
+    t.ready()
+}

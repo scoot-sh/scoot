@@ -117,7 +117,7 @@ pub struct Start {
 pub struct Taken { pub why: str }
 
 /// Runs until it is told to stop.
-pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, Taken } {
+pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused, Taken } {
     scootkit.sys.small_pages()
     let at = paths()?
     let server = try { scootkit.control.Server.claim("scootbg", at.socket)? } catch {
@@ -135,7 +135,7 @@ pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys }
     b.words = words
     b.folders.push(Folder.open(.Lock, "${base}.lockscreen", mut b.words))
     b.folders.push(Folder.open(.Frost, "${base}.backdrop", mut b.words))
-    let signals = try { std.sys.Signals.open([.Term, .Int, .Hup])? } catch { _ => {
+    let signals = try { std.sys.Signals.open(scootkit.ends.asked())? } catch { _ => {
         b.server.release()
         fail refuse("cannot listen for signals")
     } }
@@ -170,7 +170,7 @@ pub fn Daemon.say(mut b: Daemon) needs { std.sys.Stdio } {
 /// Rests this long when a client cannot be taken in, in nanoseconds.
 const REST: u64 = 1_000_000_000
 
-pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
+pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
     while !b.stop {
         b.settle()?
@@ -224,7 +224,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc,
 }
 
 /// Answers what client `i` asks, one thing after another.
-pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Random, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let id = b.server.id(i)
     let line: Vec<u8> = []
     b.server.flush(i)

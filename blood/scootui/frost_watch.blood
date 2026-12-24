@@ -1,0 +1,94 @@
+/// Sees when the pictures of the wallpaper change: `scootbg` puts every picture
+/// into its folder and then an index of them, by renaming, and the folder itself
+/// may come and go.
+namespace scootui.frost
+
+pub struct Watch {
+    fd: i32
+    /// The folder's own watch; -1 while there is no folder.
+    inside: i32 = -1
+    runtime: str
+    folder: str
+}
+
+/// What the kernel said, in short.
+@derive(Copy, Eq, Show)
+pub struct Told {
+    /// Other pictures may be there.
+    pub changed: bool = false
+    /// The folder is another, or gone.
+    pub moved: bool = false
+}
+
+priv const CREATE: u32 = 0x100
+priv const DELETE: u32 = 0x200
+priv const MOVED_FROM: u32 = 0x40
+priv const MOVED_TO: u32 = 0x80
+priv const DELETE_SELF: u32 = 0x400
+priv const OVERFLOW: u32 = 0x4000
+priv const IGNORED: u32 = 0x8000
+priv const ONLYDIR: u32 = 0x100_0000
+priv const DONT_FOLLOW: u32 = 0x200_0000
+
+pub fn Watch.of(runtime: str, folder: str) -> Watch needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let w = Watch { fd: scootkit.sys.Sys.inotify_init1(0x80800)?, runtime: runtime.clone(), folder: folder.clone() }
+    let _ = try { w.add(runtime, CREATE | DELETE | MOVED_FROM | MOVED_TO | ONLYDIR)? } catch {
+        std.os.Errno { code } => {
+            w.close()
+            fail std.os.Errno { code }
+        }
+    }
+    w.follow()
+    w
+}
+
+priv fn Watch.add(w: Watch, path: str, mask: u32) -> i32 needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let name = std.bytes.of_str(path)
+    name.push_byte(0)
+    scootkit.sys.Sys.inotify_add_watch(w.fd, name, mask)?
+}
+
+/// Watches the folder there is now.
+priv fn Watch.follow(mut w: Watch) needs { scootkit.sys.Sys } {
+    w.inside = w.add("${w.runtime}/${w.folder}", MOVED_TO | DELETE_SELF | ONLYDIR | DONT_FOLLOW) catch { std.os.Errno { .. } => -1 }
+}
+
+pub fn Watch.close(w: Watch) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(w.fd)) }
+
+/// Takes in all that happened. True if other pictures may be there.
+pub fn Watch.hear(mut w: Watch) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let d: [u8; 4096] = [0; 4096]
+    let all = Told {}
+    loop {
+        let got = std.os.Libc.read(w.fd, mut d) ?? 0
+        if got <= 0 { break }
+        let t = told(d[0..got.to_u64()], w.inside, w.folder)
+        all = Told { changed: all.changed || t.changed, moved: all.moved || t.moved }
+    }
+    if all.moved { w.follow() }
+    all.changed
+}
+
+/// What a block of events says to one who watches `folder`, whose own watch is
+/// `inside`. What cannot be read counts as a change: looking once more is cheap.
+pub fn told(d: [u8], inside: i32, folder: str) -> Told {
+    let out = Told {}
+    let at: u64 = 0
+    while at < d.len() {
+        if d.len() - at < 16 { return Told { changed: true, moved: true } }
+        let from = std.bytes.load_u32_le(d, at)
+        let mask = std.bytes.load_u32_le(d, at + 4)
+        let n = std.bytes.load_u32_le(d, at + 12).to_u64()
+        at += 16
+        if n > d.len() - at { return Told { changed: true, moved: true } }
+        let name = d[at..d.find_byte(at, at + n, 0)]
+        at += n
+        if mask & OVERFLOW != 0 { out = Told { changed: true, moved: true } }
+        else if inside >= 0 && from == inside.to_u32() {
+            // The pictures come before the index that names them.
+            if mask & (DELETE_SELF | IGNORED) != 0 { out = Told { changed: true, moved: true } }
+            else if name.eq(b"index") { out.changed = true }
+        } else if name.eq(std.bytes.of_str(folder)) { out = Told { changed: true, moved: true } }
+    }
+    out
+}

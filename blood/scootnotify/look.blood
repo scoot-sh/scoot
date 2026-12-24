@@ -55,7 +55,7 @@ pub struct Look {
     pub app_accent: bool = true
     pub title_weight: i64 = 600
     pub title_spacing: i64 = 0
-    /// The wallpaper shows through, blurred. This build paints the plain fill.
+    /// The wallpaper shows through, blurred.
     pub frosted: bool = false
     pub frost_tint: u32 = 204
     pub frost_blur: i64 = 30

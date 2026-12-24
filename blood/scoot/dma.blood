@@ -1,0 +1,60 @@
+/// The kernel's side of dma-bufs, without ever waiting for one.
+namespace scoot.sys
+
+/// How much memory a dma-buf has; `.None` when `fd` is something else. The
+/// kernel says so by itself: any other question could go to a file system of
+/// the client's own making, which need not answer.
+pub fn dma_size(fd: i32) -> Option<u64> needs { std.sys.Fs } {
+    let said = std.sys.Fs.read_text("/proc/self/fdinfo/${fd}") ?? ""
+    dma_size_in(said)
+}
+
+/// Only a dma-buf's lines name who made it.
+fn dma_size_in(said: str) -> Option<u64> {
+    if !said.contains("\nexp_name:\t") { return .None }
+    for line in said.split("\n") {
+        if !line.starts_with("size:\t") { continue }
+        return (try std.num.parse_u64(line[6..])).ok()
+    }
+    .None
+}
+
+/// How large a memory file is.
+pub fn file_size(fd: i32) -> Option<u64> needs { std.os.Libc } {
+    let f = std.os.from_raw(fd)
+    let size: Option<u64> = try { Option.Some(std.sys.stat_size(f.fstat()?).to_u64()) } catch { std.os.Errno { .. } => Option.None }
+    let _ = std.os.into_raw(move f)
+    size
+}
+
+/// Whether everything drawn into it is done.
+pub fn is_drawn(fd: i32) -> bool needs { Sys } {
+    let one: [u8; 8] = [0; 8]
+    std.bytes.store_u32_le_slice(mut one, 0, fd.to_u32())
+    one[4] = 1
+    (Sys.poll(mut one, 1, 0) ?? 0) == 1 && one[6] & 1 != 0
+}
+
+/// Told before the CPU reads one and after, so what the GPU wrote is seen.
+/// While a client still draws in it this does not wait: false.
+pub fn start_reading(fd: i32) -> bool needs { Sys } { is_drawn(fd) && sync(fd, 1) }
+
+pub fn stop_reading(fd: i32) needs { Sys } { let _ = sync(fd, 5) }
+
+/// DMA_BUF_IOCTL_SYNC.
+priv fn sync(fd: i32, flags: u64) -> bool needs { Sys } {
+    let word: [u8; 8] = [0; 8]
+    std.bytes.store_u64_le_slice(mut word, 0, flags)
+    let at = address_of(word)
+    let done = (Sys.ioctl(fd, 0x4008_6200, at) ?? -1) == 0
+    // Still there while the kernel read it.
+    done && word.len() == 8
+}
+
+/// The number of a device by its path; 0 when there is none.
+pub fn device_at(folder: str, name: str) -> u64 needs { std.os.Libc } {
+    let dir = try { std.os.DirFd.open_dir(folder)? } catch { std.os.Errno { .. } => return 0 }
+    let n = try { std.sys.stat_rdev(dir.fstatat(name, 0)?) } catch { std.os.Errno { .. } => 0 }
+    std.os.DirFd.close_quiet(move dir)
+    n
+}

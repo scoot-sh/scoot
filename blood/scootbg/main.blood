@@ -1,8 +1,6 @@
 namespace scootbg
 
-pub const VERSION: str = scootkit.version.VERSION
-
-pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+pub fn main() -> u8 needs { std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc } {
     let list: Vec<Vec<u8>> = []
     for a in std.os.args_bytes() { list.push(a.view_of().to_vec()) }
     // Its own helpers, which nobody else starts.
@@ -24,7 +22,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     }
 }
 
-priv fn say(text: [u8]) -> u8 needs { std.sys.Host, std.os.Libc } {
+priv fn say(text: [u8]) -> u8 needs { std.sys.Stdio, std.os.Libc } {
     // A reader that has seen enough is no failure.
     std.os.write_raw_all(1, text) catch {
         std.os.Errno { code } if code == 32 => ()
@@ -36,11 +34,11 @@ priv fn say(text: [u8]) -> u8 needs { std.sys.Host, std.os.Libc } {
     0
 }
 
-priv fn carry_out(c: Command) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn carry_out(c: Command) -> u8 needs { std.sys.Random, std.sys.Signals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     try {
         match c {
             .Help { page } => say(std.bytes.of_str(page.text()))
-            .Version => say(std.bytes.of_str("scootbg ${VERSION} (protocol ${PROTOCOL})\n"))
+            .Version => say(std.bytes.of_str("scootbg ${scootkit.version.VERSION} (protocol ${PROTOCOL})\n"))
             .Check { path } => {
                 let c = check_picture(path)?
                 say(std.bytes.of_str("ok: ${c.format.name()} ${c.picture.size.w}x${c.picture.size.h}, ${c.bytes} bytes\n"))

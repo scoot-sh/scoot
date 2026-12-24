@@ -188,7 +188,8 @@ test "gestures are offered only when the config says so" {
     scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)
     let fds: Vec<i32> = []
     g.send(mut w, mut fds)
-    assert g.hear(mut w) == "" && g.heard.len() == GLOBALS.to_u64() - 3
+    // No GPU, so none of its two; nor virtual devices, if not set.
+    assert g.hear(mut w) == "" && g.heard.len() == GLOBALS.to_u64() - 5
     scoot.ask.wl_registry_bind(mut g.out, REGISTRY, GESTURES, b"zwp_pointer_gestures_v1", 1, REGISTRY + 1)
     g.send(mut w, mut fds)
     assert w.clients[c].failed

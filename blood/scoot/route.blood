@@ -1,0 +1,88 @@
+/// What one screen is given next, and what instead when it refuses that. The
+/// picture is the same whichever it is; only the work differs.
+namespace scoot.route
+
+/// How a client's buffer would lie on the screen: its layout, its size, and
+/// the part of it that is shown.
+@derive(Copy, Eq, Hash, Show)
+pub struct Shape { pub code: u32, pub modifier: u64, pub w: i64, pub h: i64, pub x: i64 = 0, pub y: i64 = 0, pub across: i64, pub down: i64 }
+
+/// The pointer: not there, on a plane of its own, or drawn into the frame.
+@derive(Copy, Eq, Hash, Show)
+pub enum Hand { Away, Over, Within }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Give {
+    /// The client's own buffer.
+    Client { shape: Shape, hand: Hand }
+    /// A buffer that the GPU drew in, of the nth kind that it can make.
+    Drawn { hand: Hand, kind: u8 }
+    /// A copy of the frame in memory.
+    Memory
+}
+
+/// What the screen has refused so far. It only ever learns to do less, until
+/// everything about it is new.
+@derive(Copy, Eq, Hash, Show)
+pub struct Route { priv kinds: u8, priv kind: u8 = 0, priv rides: bool, priv refused: Option<(Shape, Hand)> = .None }
+
+/// `kinds`: how many kinds of buffers the GPU can make for it. `rides`: it has
+/// a plane for the pointer.
+pub fn Route.new(kinds: u8, rides: bool) -> Route { Route { kinds, rides } }
+
+pub fn Route.is_gpu(r: Route) -> bool { r.kind < r.kinds }
+
+/// `over`: one client's buffer is all there is to see. `pointer`: it is on this
+/// screen. `small`: its plane has room for it.
+pub fn Route.next(r: Route, over: Option<Shape>, pointer: bool, small: bool) -> Give {
+    if !r.is_gpu() { return .Memory }
+    let hand: Hand = if !pointer { .Away } else if r.rides && small { .Over } else { .Within }
+    // Nobody may draw in a client's buffer.
+    if over is .Some(shape) && hand != .Within && r.refused != .Some((shape, hand)) { return .Client { shape, hand } }
+    .Drawn { hand, kind: r.kind }
+}
+
+/// The GPU itself is not to be trusted any more.
+pub fn Route.close(mut r: Route) { r.kind = r.kinds }
+
+/// The screen would not have `g`. True when the same frame can be tried in
+/// another way at once.
+pub fn Route.refuse(mut r: Route, g: Give, code: i32) -> bool {
+    if !is_about_the_picture(code) { return false }
+    match g {
+        .Client { shape, hand } => r.refused = .Some((shape, hand))
+        .Drawn { hand: .Over, .. } => r.rides = false
+        .Drawn { .. } => r.kind += 1
+        .Memory => return false
+    }
+    true
+}
+
+/// Whether a refusal says that this cannot be shown, and not that the seat, the
+/// card or the moment is wrong.
+priv fn is_about_the_picture(code: i32) -> bool {
+    // 95: not supported.
+    code == std.os.EINVAL || code == std.os.ENOSPC || code == std.os.ERANGE || code == std.os.ENOMEM || code == std.os.ENOENT || code == 95
+}
+
+/// Why a client's buffer cannot be all that the screen reads.
+@derive(Copy, Eq, Show)
+pub enum Cover { One { piece: u64 }, Locked, Nothing, Mixed, Seen, Turned, Memory }
+
+/// The one piece that is all there is to see on an output of this size.
+pub fn cover(pieces: [scoot.world.Piece], width: i64, height: i64, locked: bool) -> Cover {
+    if locked { return .Locked }
+    let whole = scoot.world.Rect.sized(0, 0, width, height)
+    let i = pieces.len()
+    while i > 0 {
+        i -= 1
+        let p = pieces[i]
+        if p.seen.both(whole).is_empty() { continue }
+        if p.whole != whole || !p.seen.covers(whole) { return .Mixed }
+        // What is below would show.
+        if !p.solid.covers(whole) || p.weight != 255 || p.round.radius > 0 { return .Seen }
+        if p.image == 0 { return .Memory }
+        return if p.transform != 0 || p.stride < 0 { .Turned } else { .One { piece: i } }
+    }
+    .Nothing
+}

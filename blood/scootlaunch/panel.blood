@@ -38,7 +38,7 @@ priv struct App {
     job: Option<scootlaunch.start.Job> = .None
 }
 
-pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } {
+pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } {
     let lines: Vec<str> = []
     let kind = a.command()
     if kind is .Some(.Dmenu) {
@@ -65,7 +65,7 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, s
     1
 }
 
-priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
+priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
     let kind = a.command()
     let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
     if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
@@ -168,7 +168,7 @@ priv fn print(said: [u8], what: str) -> u8 needs { std.os.Libc } {
     0
 }
 
-priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     // Until it has a size this is for the compositor to be slow.
     turn.wake(.Asking, std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000)
@@ -204,7 +204,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
     }
 }
 
-priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     match news {
         .Sized(_) => if sh.size(id) is .Some(s) {
             if a.job is .None { turn.still(.Asking) }
@@ -225,7 +225,7 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.She
     }
 }
 
-priv fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let name = "scootlaunch"
     match did {
         .Nothing | .Changed => return
@@ -256,7 +256,7 @@ priv fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell
 }
 
 /// Starts what was chosen, once; the panel stays to say so when that fails.
-priv fn App.start(mut a: App, token: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn App.start(mut a: App, token: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     turn.still(.Asking)
     if a.job is .None { return }
     let job = std.mem.replace(mut a.job, .None)

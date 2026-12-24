@@ -1,0 +1,297 @@
+/// linux-dmabuf by hand: what is offered, how a buffer is made, and every
+/// refusal with its error.
+namespace scoot.world
+
+/// A request to make a buffer, with one plane unless `planes` says otherwise.
+priv struct Try {
+    planes: Vec<(u32, u32, u32, u64)> = whole_plane()
+    width: i32 = 100
+    height: i32 = 100
+    code: u32 = XRGB
+    flags: u32 = 0
+    version: u32 = 6
+}
+
+priv fn whole_plane() -> Vec<(u32, u32, u32, u64)> { [(0, 0, 400, 0)] }
+
+/// What came of it: 0 none yet, 1 made, 2 refused; or the error on it.
+priv struct Outcome { e: Stage, params: u32, buffer: u32, made: bool, failed: bool, error: (u32, u32) }
+
+priv fn tried(t: Try, now: bool) -> Outcome {
+    let e = stage()
+    let m = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", t.version, m)
+    e.g.say(mut e.w)
+    let x = e.g.fresh()
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, m, x)
+    let fd = 70
+    for p in t.planes {
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, fd, p.0, p.1, p.2, (p.3 >> 32).to_u32(), (p.3 & 0xffff_ffff).to_u32())
+        fd += 1
+    }
+    e.g.say(mut e.w)
+    let b = e.g.fresh()
+    if now { scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut e.g.out, x, b, t.width, t.height, t.code, t.flags) } else { scoot.ask.zwp_linux_buffer_params_v1_create(mut e.g.out, x, t.width, t.height, t.code, t.flags) }
+    let error = e.verdict()
+    if error != (0, 0) { let failed = e.w.clients[e.g.c].failed; return Outcome { e, params: x, buffer: b, made: false, failed, error } }
+    assert e.g.hear(mut e.w) == "" && fault(e.w) == "" && mistaken(e.w, e.g) == ""
+    if !now { for id in e.g.ids(.WlBuffer) { if id >= scoot.wire.SERVER { b = id } } }
+    let (made, failed) = (e.g.times(x, 0) == 1 || now, e.g.times(x, 1) == 1)
+    Outcome { e, params: x, buffer: b, made, failed, error }
+}
+
+test "what a client may hand in, for every version" {
+    let e = stage()
+    for v in 1u32..7 {
+        let m = e.g.fresh()
+        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", v, m)
+        assert e.go() == ""
+        // Three formats, or four layouts of them, or nothing before it asks.
+        assert (e.g.times(m, 0), e.g.times(m, 1)) == (if v < 3 { (3, 0) } else if v == 3 { (0, 4) } else { (0, 0) })
+        if v < 4 { continue }
+        let (a, b) = (e.g.fresh(), e.g.fresh() + 1)
+        scoot.ask.zwp_linux_dmabuf_v1_get_default_feedback(mut e.g.out, m, a)
+        e.g.say(mut e.w)
+        let s = e.surface()
+        b = e.g.fresh()
+        scoot.ask.zwp_linux_dmabuf_v1_get_surface_feedback(mut e.g.out, m, b, s)
+        assert e.go() == ""
+        for id in [a, b] {
+            let order: Vec<u32> = []
+            for h in e.g.heard { if h.0 == id { order.push(h.1) } }
+            assert order == (if v < 6 { [2u32, 1, 4, 6, 5, 3, 0] } else { [1u32, 4, 6, 5, 3, 0] })
+            assert e.g.heard.contains((id, 6, if v < 6 { 0 } else { 2 })) && e.g.heard.contains((id, 5, 8))
+            scoot.ask.zwp_linux_dmabuf_feedback_v1_destroy(mut e.g.out, id)
+        }
+        assert e.go() == ""
+    }
+}
+
+test "the table is sixteen bytes a layout" {
+    let t = table_of([Format { code: XRGB, modifier: LINEAR }, Format { code: 0x01020304, modifier: 0x1122334455667788 }])
+    assert t.len() == 32 && t.view_range(0, 4).eq(b"XR24") && std.bytes.load_u64_le(t, 8) == 0
+    assert std.bytes.load_u32_le(t, 16) == 0x01020304 && std.bytes.load_u32_le(t, 20) == 0 && std.bytes.load_u64_le(t, 24) == 0x1122334455667788
+}
+
+test "a GPU's table: the two known to all first, then its own order" {
+    let (tiled, other): (u64, u32) = (0x0200_0000_0000_0001, 0x3432_4241)
+    let said = [Answer { code: other }, Answer { code: other, modifier: tiled }, Answer { code: other, modifier: LINEAR }, Answer { code: PLANAR }, Answer { code: ARGB }, Answer { code: ARGB, modifier: tiled, outside: true }, Answer { code: XRGB }]
+    // XRGB: no layout was named. PLANAR: none either, and it is a guess.
+    assert table_for(said) == [Format { code: XRGB, modifier: LINEAR }, Format { code: ARGB, modifier: tiled }, Format { code: other, modifier: tiled }, Format { code: other, modifier: LINEAR }]
+    assert table_for([]).is_empty()
+}
+
+test "without formats the protocol is not there" {
+    let e = stage()
+    e.w.menu = Menu {}
+    let r = e.g.fresh()
+    scoot.ask.wl_display_get_registry(mut e.g.out, 1, r)
+    e.g.say(mut e.w)
+    assert e.g.hear(mut e.w) == "" && e.g.times(r, 0) == GLOBALS.to_u64() - 1
+    let m = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", 6, m)
+    assert e.verdict() == (REGISTRY, 0)
+}
+
+test "a buffer is made at once or later, shown, and let go of" {
+    for now in [true, false] {
+        let o = tried(Try { code: ARGB }, now)
+        assert o.made && !o.failed && o.e.w.clients[0].loose == 0 && o.e.w.clients[0].kept == 2
+        let m = o.e.w.clients[0].images[0]
+        assert m.key == 1 && m.planes[0].fd == 70 && m.size == 40_000
+        o.e.w.set_motion(scoot.motion.Settings { on: false })
+        let (s, x, _) = o.e.g.open(mut o.e.w)
+        o.e.g.show(mut o.e.w, s, x, o.buffer)
+        assert o.e.g.hear(mut o.e.w) == "" && fault(o.e.w) == ""
+        let all: Vec<Piece> = []
+        o.e.w.scene(0, mut all)
+        let k = all.find_index({ p => p.image != 0 })
+        assert k is .Some(_)
+        let p = all[k ?? 0]
+        assert "${p.image} ${p.fd} ${p.size} ${p.offset} ${p.stride} ${p.width} ${p.height} ${p.alpha}" == "1 70 40000 0 400 100 100 true"
+        assert (p.offset, p.stride, p.width, p.height) == (0, 400, 100, 100) && p.alpha && p.flat is .None
+        // Destroyed while it shows, its memory stays until something else does.
+        scoot.ask.wl_buffer_destroy(mut o.e.g.out, o.buffer)
+        assert o.e.go() == "" && o.e.w.closing.is_empty() && o.e.w.unused.is_empty()
+        o.e.g.show(mut o.e.w, s, x, BIG)
+        assert o.e.g.hear(mut o.e.w) == "" && fault(o.e.w) == "" && o.e.w.closing == [70] && o.e.w.unused == [1] && o.e.g.released.is_empty()
+        // The next one is another, though its place is the same.
+        assert o.e.w.clients[0].images[0].key == 0
+    }
+}
+
+test "one that is replaced is released, and may be shown again" {
+    let o = tried(Try {}, true)
+    let (s, x, _) = o.e.g.open(mut o.e.w)
+    o.e.g.show(mut o.e.w, s, x, o.buffer)
+    o.e.g.show(mut o.e.w, s, x, SMALL)
+    assert o.e.g.hear(mut o.e.w) == "" && o.e.g.released == [o.buffer] && o.e.w.closing.is_empty()
+    o.e.g.show(mut o.e.w, s, x, o.buffer)
+    assert o.e.g.hear(mut o.e.w) == "" && o.e.g.released == [SMALL] && fault(o.e.w) == ""
+}
+
+test "a picture that is upside down is read from its last row up" {
+    let o = tried(Try { height: 5, planes: [(0, 28, 400, 0)], flags: 1 }, true)
+    let b = o.e.w.clients[0].buffers[slot_of(o.e.w, o.e.g, o.buffer)]
+    assert (b.offset, b.stride) == (28 + 1600, -400) && !b.alpha
+}
+
+test "every refusal has its error" {
+    let bad: Vec<(Try, u32)> = [
+        (Try { code: 0x3432_4241 }, 4), (Try { width: 0 }, 5), (Try { height: 0 }, 5), (Try { width: -1 }, 5), (Try { height: std.i32.MIN }, 5),
+        (Try { planes: [] }, 3), (Try { code: PLANAR, planes: [(1, 0, 400, 0)] }, 3), (Try { code: PLANAR, planes: [(0, 0, 400, 0), (2, 0, 400, 0)] }, 3), (Try { code: PLANAR, planes: [(3, 0, 1, 0)] }, 3),
+        (Try { planes: [(4, 0, 400, 0)] }, 1), (Try { planes: [(std.u32.MAX, 0, 400, 0)] }, 1), (Try { planes: [(0, 0, 400, 0), (0, 0, 400, 0)] }, 2),
+        (Try { planes: [(0, 0, 400, 0), (1, 0, 400, 5)] }, 4),
+        // Beyond the file: where it starts, its first row, its last.
+        (Try { planes: [(0, 48_001, 0, 0)], height: 1 }, 6), (Try { planes: [(0, 47_700, 400, 0)], height: 1 }, 6), (Try { planes: [(0, 8_001, 400, 0)] }, 6), (Try { height: 121 }, 6),
+        // Of the second plane only its first row counts.
+        (Try { code: PLANAR, planes: [(0, 0, 400, 0), (1, 47_601, 400, 0)] }, 6),
+        // Sums that go round, whether or not the size of the file is known.
+        (Try { planes: [(0, 0, std.u32.MAX, 0)], height: 2 }, 6), (Try { planes: [(0, std.u32.MAX, 1, 0)], height: 1 }, 6), (Try { planes: [(0, 3, 0x8000_0000, 0)], height: 2 }, 6), (Try { height: std.i32.MAX }, 6)
+    ]
+    for (t, code) in bad {
+        for now in [true, false] {
+            let o = tried(t, now)
+            assert o.error == (o.params, code)
+            // Nothing stays behind of who was sent off.
+            o.e.w.part(0)
+            assert fault(o.e.w) == "" && o.e.w.pools == 0 && o.e.w.closing.len() == t.planes.len() + 1
+        }
+    }
+    // Before version 5 planes may differ, and the first one's layout counts.
+    let o = tried(Try { code: PLANAR, version: 4, planes: [(0, 0, 400, 0), (1, 0, 400, 5)] }, true)
+    assert o.made && o.error == (0, 0)
+    // Its last byte is the file's.
+    assert tried(Try { planes: [(0, 8_000, 400, 0)] }, true).made
+}
+
+test "what the renderer cannot take is a failure, and only at once the end" {
+    // A layout, a stride and an offset that a CPU can do nothing with.
+    for t in [Try { code: ARGB, planes: [(0, 0, 400, 5)] }, Try { code: PLANAR }, Try { planes: [(0, 0, 402, 0)] }, Try { width: 101, height: 120 }, Try { planes: [(0, 0, 0, 0)], width: 12_001 }] {
+        let o = tried(t, false)
+        assert !o.made && o.failed && o.error == (0, 0) && o.e.w.closing == [70] && o.e.w.clients[0].kept == 1
+        // Its params are spent all the same.
+        scoot.ask.zwp_linux_buffer_params_v1_create(mut o.e.g.out, o.params, 1, 1, XRGB, 0)
+        assert o.e.verdict() == (o.params, 0)
+        let at_once = tried(t, true)
+        assert at_once.error == (at_once.params, 7)
+    }
+}
+
+test "params make one buffer, and a device is eight bytes" {
+    let o = tried(Try {}, true)
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut o.e.g.out, o.params, 90, 1, 0, 1, 0, 0)
+    assert o.e.verdict() == (o.params, 0) && o.e.w.closing == [90]
+    for n in 0u64..4 {
+        let words: Vec<u32> = []
+        for i in 0..n { words.push(i.to_u32()) }
+        let e = stage()
+        let x = e.g.fresh()
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+        scoot.ask.zwp_linux_buffer_params_v1_set_sampling_device(mut e.g.out, x, words)
+        assert e.verdict() == (if n == 2 { (0, 0) } else { (x, 8) })
+    }
+}
+
+test "no client can hoard descriptors" {
+    let e = stage()
+    // Thirty-two planes without a buffer are the most.
+    let ids: Vec<u32> = []
+    for i in 0i32..8 {
+        let x = e.g.fresh()
+        ids.push(x)
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+        for k in 0i32..4 { scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, 100 + i * 4 + k, k.to_u32(), 0, 4, 0, 0) }
+        e.g.say(mut e.w)
+    }
+    assert e.go() == "" && e.w.clients[0].loose == 32
+    // Those of params that are destroyed no longer count.
+    scoot.ask.zwp_linux_buffer_params_v1_destroy(mut e.g.out, ids[0])
+    assert e.go() == "" && e.w.clients[0].loose == 28 && e.w.closing.len() == 4
+    let x = e.g.fresh()
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+    for k in 0i32..4 { scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, 200 + k, k.to_u32(), 0, 4, 0, 0) }
+    assert e.go() == ""
+    let last = e.g.fresh()
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, last)
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, last, 300, 0, 0, 4, 0, 0)
+    assert e.verdict() == (1, 2) && e.w.closing.contains(300)
+}
+
+/// Makes buffers until something is said about it; how many there were.
+priv fn hoard(mut e: Stage, most: u64) -> u64 {
+    let n: u64 = 0
+    while n < most && !e.w.clients[0].failed {
+        let x = e.g.fresh()
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, 1000 + n.to_i32(), 0, 0, 400, 0, 0)
+        e.g.say(mut e.w)
+        scoot.ask.zwp_linux_buffer_params_v1_create(mut e.g.out, x, 10, 10, XRGB, 0)
+        scoot.ask.zwp_linux_buffer_params_v1_destroy(mut e.g.out, x)
+        e.g.say(mut e.w)
+        if e.g.hear(mut e.w) != "" || e.g.times(x, 1) > 0 || e.w.clients[0].failed { break }
+        n += 1
+    }
+    n
+}
+
+test "a client has so many buffers, and fewer when others need room" {
+    let e = stage()
+    e.w.most_pools = 5000
+    // With the two of its pool, and the pool's own descriptor.
+    assert hoard(mut e, 600) == 510 && !e.w.clients[0].failed && e.w.clients[0].kept == 511
+    let few = stage()
+    few.w.most_pools = 300
+    assert hoard(mut few, 600) == 149 && few.w.clients[0].failed && few.w.pools == 150
+    few.w.part(0)
+    assert few.w.pools == 0 && fault(few.w) == ""
+    // A GPU's driver keeps a descriptor too.
+    let gpu = stage()
+    gpu.w.most_pools = 5000
+    gpu.w.menu.weight = 2
+    assert hoard(mut gpu, 600) == 255 && gpu.w.clients[0].kept == 511 && fault(gpu.w) == ""
+}
+
+test "neither an icon nor a capture takes one" {
+    let o = tried(Try {}, true)
+    let i = o.e.g.fresh()
+    scoot.ask.xdg_toplevel_icon_manager_v1_create_icon(mut o.e.g.out, ICONS, i)
+    scoot.ask.xdg_toplevel_icon_v1_add_buffer(mut o.e.g.out, i, o.buffer, 1)
+    assert o.e.verdict() == (i, 1)
+}
+
+test "a dma-buf is known by what the kernel says of it" {
+    assert scoot.sys.dma_size_in("pos:\t0\nflags:\t02\nmnt_id:\t9\nino:\t5\nsize:\t65536\ncount:\t2\nexp_name:\tudmabuf\nname:\tx\nsize:\t1\n") is .Some(n) && n == 65_536
+    assert scoot.sys.dma_size_in("pos:\t0\nflags:\t02\nmnt_id:\t9\nino:\t5\nsize:\t65536\n") is .None
+    assert scoot.sys.dma_size_in("") is .None && scoot.sys.dma_size_in("\nexp_name:\tx\n") is .None
+}
+
+test "a picture that finds no room for its buffer is let go of" {
+    let e = stage()
+    e.w.most_pools = 5000
+    let have = e.w.clients[0].buffers.len().to_u32()
+    for _ in have..MAX_BUFFERS.to_u32() {
+        scoot.ask.wl_shm_pool_create_buffer(mut e.g.out, POOL, e.g.fresh(), 0, 1, 1, 4, 1)
+        e.g.say(mut e.w)
+    }
+    assert !e.w.clients[0].failed
+    let x = e.g.fresh()
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, 70, 0, 0, 400, 0, 0)
+    scoot.ask.zwp_linux_buffer_params_v1_create(mut e.g.out, x, 10, 10, XRGB, 0)
+    assert e.go() == "" && e.g.times(x, 1) == 1 && e.w.unused == [1] && e.w.closing == [70]
+}
+
+test "a plane may have fewer rows than the picture, but not the first" {
+    let p = Plane { there: true, stride: 100, offset: 1000 }
+    assert lies_in(p, 100, false, .Some(6000)) && !lies_in(p, 100, true, .Some(6000)) && lies_in(p, 100, true, .Some(11_000))
+    assert !lies_in(p, 100, false, .Some(1099)) && lies_in(p, 100, false, .Some(1100))
+}
+
+test "old clients are told each format once" {
+    let e = stage()
+    e.w.menu = Menu { formats: [Format { code: XRGB, modifier: 5 }, Format { code: XRGB, modifier: LINEAR }, Format { code: XRGB, modifier: IMPLIED }, Format { code: ARGB, modifier: IMPLIED }] }
+    let m = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", 1, m)
+    assert e.go() == "" && e.g.times(m, 0) == 2
+}

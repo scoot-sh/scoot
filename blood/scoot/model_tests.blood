@@ -5,6 +5,8 @@
 namespace scoot.world
 
 struct Play {
+    /// The images that screens read themselves.
+    lent: Vec<u64> = []
     w: World
     guests: Vec<Guest> = []
     /// Descriptors handed over so far; each has a number of its own.
@@ -123,6 +125,13 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
         (.ZwlrLayerSurfaceV1, 8) => .Some(t.pick(4).to_u32())
         (.ZwlrLayerSurfaceV1, 9) => .Some([0u32, 1, 2, 4, 8][t.pick(5)])
         (.ZxdgToplevelDecorationV1, 1) => .Some(1 + t.pick(2).to_u32())
+        (.WpLinuxDrmSyncobjSurfaceV1, _) => .Some(if at == 1 { 0 } else { opcode + t.pick(3).to_u32() })
+        (.ZwpLinuxBufferParamsV1, 1) => .Some([0u32, t.pick(2).to_u32(), t.pick(3).to_u32() * 5, 400, 0, t.pick(12).to_u32() / 11][at])
+        (.ZwpLinuxBufferParamsV1, k) => {
+            if k == 4 { return .Some(0) }
+            let i = at + 2 - k.to_u64()
+            .Some([10 + small(mut t).to_u32(), 1 + small(mut t).to_u32(), [XRGB, ARGB, ARGB, PLANAR][t.pick(4)], t.pick(2).to_u32()][if i < 4 { i } else { 3 }])
+        }
         (.XdgToplevel, 6) => .Some(t.pick(3).to_u32())
         _ => .None
     }
@@ -138,7 +147,8 @@ priv fn some_screen(g: Guest, mut t: std.Tape) -> u32 {
 priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
     let surfaces = g.ids(.WlSurface)
-    match t.pick(26) {
+    match t.pick(29) {
+        26 | 27 | 28 => if !p.honest { usual_drawing(mut p, mut g, mut t) }
         24 | 25 => usual_locking(mut p, mut g, mut t)
         23 => {
             // Binds an output, or lets go of one, or goes where one is.
@@ -330,10 +340,72 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     p.guests[i] = g
 }
 
+/// Draws with its GPU, and shows that.
+priv fn usual_drawing(mut p: Play, mut g: Guest, mut t: std.Tape) {
+    let x = g.fresh()
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut g.out, IMAGES, x)
+    g.say(mut p.w)
+    let left: Vec<i32> = []
+    let code = [XRGB, ARGB, PLANAR][t.pick(3)]
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut g.out, x, descriptor(mut p), 0, 0, 400, 0, 0)
+    if code == PLANAR { scoot.ask.zwp_linux_buffer_params_v1_add(mut g.out, x, descriptor(mut p), 1, 0, 200, 0, 0) }
+    g.send(mut p.w, mut left)
+    let before = g.ids(.WlBuffer)
+    let b = g.fresh()
+    let (width, height) = (100i32, 1 + small(mut t))
+    if t.bool() { scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut g.out, x, b, width, height, code, t.pick(2).to_u32()) } else { scoot.ask.zwp_linux_buffer_params_v1_create(mut g.out, x, width, height, code, 0) }
+    scoot.ask.zwp_linux_buffer_params_v1_destroy(mut g.out, x)
+    g.send(mut p.w, mut left)
+    for fd in left { p.w.closing.push(fd) }
+    // The server's own id is only known once it is heard.
+    if p.broken.is_empty() { p.broken = g.hear(mut p.w) }
+    let surfaces = g.ids(.WlSurface)
+    for id in g.ids(.WlBuffer) {
+        if before.contains(id) || surfaces.is_empty() || p.w.clients[g.c].failed { continue }
+        let s = surfaces[t.pick(surfaces.len())]
+        if p.w.clients[g.c].surfaces[slot_of(p.w, g, s)].xdg != 0 && p.w.clients[g.c].surfaces[slot_of(p.w, g, s)].acked is .None { continue }
+        if t.bool() { synced(mut p, mut g, s, mut t) }
+        scoot.ask.wl_surface_attach(mut g.out, s, id, 0, 0)
+        if t.pick(3) > 0 { scoot.ask.wl_surface_commit(mut g.out, s) }
+        if t.pick(3) == 0 { scoot.ask.wl_buffer_destroy(mut g.out, id) }
+    }
+}
+
+/// Names when its picture will be there and when it wants it back.
+priv fn synced(mut p: Play, mut g: Guest, s: u32, mut t: std.Tape) {
+    let id = p.w.clients[g.c].surfaces[slot_of(p.w, g, s)].explicit
+    if id == 0 {
+        id = g.fresh()
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut g.out, SYNCS, id, s)
+        g.say(mut p.w)
+    }
+    if g.ids(.WpLinuxDrmSyncobjTimelineV1).len() < 2 {
+        let fd = descriptor(mut p)
+        if fd % 16 == 15 { p.w.closing.push(fd); fd = descriptor(mut p) }
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut g.out, SYNCS, g.fresh(), fd)
+        let left: Vec<i32> = []
+        g.send(mut p.w, mut left)
+        for x in left { p.w.closing.push(x) }
+    }
+    let all = g.ids(.WpLinuxDrmSyncobjTimelineV1)
+    if all.is_empty() { return }
+    let (a, b, n) = (all[t.pick(all.len())], all[t.pick(all.len())], t.pick(50).to_u32())
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut g.out, id, a, 0, n)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_release_point(mut g.out, id, b, 0, n + 1)
+    if t.pick(6) == 0 { scoot.ask.wp_linux_drm_syncobj_timeline_v1_destroy(mut g.out, a) }
+}
+
 /// The user, an agent on the control socket, and the clock.
 priv fn outside(mut p: Play, mut t: std.Tape) {
     p.time += 7
     p.w.idle.now += 7_000_000
+    // A screen takes some client's own buffer, and gives one back.
+    if t.pick(3) == 0 {
+        let all: Vec<u64> = []
+        for k in p.w.clients { for s in k.surfaces { if s.buffer != NONE && k.buffers[s.buffer].image != NONE { all.push(k.images[k.buffers[s.buffer].image].key) } } }
+        if !all.is_empty() && p.lent.len() < 4 { let key = all[t.pick(all.len())]; p.w.lend(key); p.lent.push(key) }
+    }
+    if t.pick(4) == 0 && !p.lent.is_empty() { if p.lent.try_remove(t.pick(p.lent.len())) is .Some(key) { p.w.unlend(key) } }
     // A frame is drawn, now and then.
     if t.pick(3) == 0 { p.w.settle(); expose(mut p.w, t.pick(5) + 1, Extent { w: 8 + t.pick(2).to_i64(), h: 8 }) }
     if p.w.rests() is .Some(at) && at <= p.w.idle.now { p.w.rest() }
@@ -461,6 +533,7 @@ priv fn calm(mut p: Play) -> str {
 priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
     let p = Play { w: World.new(400, 300) }
     p.w.keymap = 7
+    p.w.watches_images = t.bool()
     for i in 0..steps {
         // One has nothing left, or was shown out: another comes.
         for k in 0..p.guests.len() {
@@ -474,6 +547,14 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
             p.guests.push(greet(mut p.w, fd))
         }
         let k = t.pick(p.guests.len())
+        // Some GPU is done, in no order.
+        if !p.guests[k].waits.is_empty() && t.pick(3) == 0 {
+            let at = t.pick(p.guests[k].waits.len())
+            p.w.arrived(p.guests[k].waits[at])
+            let _ = p.guests[k].waits.try_remove(at)
+            // Else it may show anew what it does not know to be released.
+            if p.broken.is_empty() { p.broken = p.guests[k].hear(mut p.w) }
+        }
         let what = t.pick(10)
         if what < 3 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
         let why = judged(mut p)

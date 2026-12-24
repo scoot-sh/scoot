@@ -218,7 +218,21 @@ CASES = {
 
 
 # Jobs a path must NOT run (a narrowing, proven safe in the PR that added it).
+_ALL_BUT_BLOOD = {"scoot", "scoot_goldens", "scootbg", "scootbar", "scootlaunch", "scootnotify",
+                  "scootgreet", "greeter_vm", "scootlock", "portal", "look", "release_config",
+                  "docs_site", "session", "lab", "lab_gl", "promo", "nix_flake", "unsafe_gate_tests"}
 NOT_RUN = {
+    # the programs in Blood: no crate, page or VM of the Rust ones reads them,
+    # and no Rust change reaches them
+    "blood/scoot/main.blood": _ALL_BUT_BLOOD,
+    "blood/package.lock": _ALL_BUT_BLOOD,
+    "scripts/update-blood": _ALL_BUT_BLOOD,
+    "nix/blood-apps.nix": _ALL_BUT_BLOOD - {"nix_flake"},
+    "nix/blood.nix": _ALL_BUT_BLOOD - {"nix_flake"},
+    "nix/blood-vm-test.nix": (_ALL_BUT_BLOOD - {"nix_flake"}) | {"blood"},
+    "blood/PORT.md": _ALL_BUT_BLOOD | {"blood"},
+    "crates/scoot/src/main.rs": {"blood"},
+    "crates/scootbar/src/lib.rs": {"blood"},
     # the greeter's VM test: only the scootgreet-vm attribute calls it
     # (GreeterVmTest), and nix-check formats it; no cargo job, VM or page
     # reads it
@@ -1700,12 +1714,17 @@ class NixFlakeOnlyTest(unittest.TestCase):
     reader is listed with the job it runs; and no other job evaluates
     those flake attributes."""
     FLAKE_ONLY = ("checks", "homeModules", "nixosModules")
+    # The login VM of the programs in Blood: no job builds it.
+    BLOOD_VMS = ("legacyPackages.x86_64-linux.scoot-blood-vm", "legacyPackages.aarch64-linux.scoot-blood-vm",
+                 "legacyPackages.aarch64-linux.scoot-blood-vm-slow")
     # Readers outside nix/ and flake.nix: the output their job needs, or None
     # for code no CI job runs (and the reason that holds is checked below).
     READERS = {
         "lab/scripts/check-nix-export.sh": None,
         "lab/scripts/check-nix-export.nix": None,
         "lab/tests/nix-export.test.ts": None,
+        # plants bugs in them by hand, in a copy
+        "blood/bench/package-plants.py": None,
         # a path planted in a scratch repository, not this repo's file
         "scripts/test_check_repo_rules.py": None,
     }
@@ -1716,7 +1735,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
     @staticmethod
     def narrowed():
         """{tracked file: outputs} for the arms that set only nix_flake
-        (and docs_site), from ci.yml."""
+        (and docs_site), from ci.yml. What the blood job builds as well is
+        not one of them."""
         arms = re.findall(r"(?m)^\s+((?:nix/[^\s|)]+(?: \| )?)+)\)\n((?:\s+\w+=true(?: ;;)?\n)+)",
                           jobs()["changes"])
         files = subprocess.run(["git", "ls-files", "nix"], cwd=ROOT, capture_output=True,
@@ -1724,6 +1744,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
         out = {}
         for patterns, sets in arms:
             outputs = set(re.findall(r"(\w+)=true", sets))
+            if "blood" in outputs:
+                continue
             for f in files:
                 if any(fnmatch.fnmatchcase(f, p) for p in patterns.split(" | ")) and f not in out:
                     out[f] = outputs
@@ -1749,7 +1771,7 @@ class NixFlakeOnlyTest(unittest.TestCase):
 
     def test_flake_nix_names_them_only_where_nix_check_alone_looks(self):
         lines, ranges = self.flake_ranges()
-        inside = {i for name in self.FLAKE_ONLY + (GreeterVmTest.ATTR,) for i in ranges[name]}
+        inside = {i for name in self.FLAKE_ONLY + (GreeterVmTest.ATTR,) + self.BLOOD_VMS for i in ranges[name]}
         narrowed = self.narrowed()
         for i, line in enumerate(lines):
             code = line.split("#", 1)[0]
@@ -1816,6 +1838,9 @@ class NixFlakeOnlyTest(unittest.TestCase):
                 if name == LockVmTest.JOB:
                     # the same, for the lock screen's VM
                     code = code.replace(".#" + LockVmTest.ATTR, "")
+                if name == "blood":
+                    # its package and its shell, neither of them a flake-only one
+                    code = re.sub(r"\.#(scoot-blood-all|blood-ci)\b", "", code)
                 self.assertNotRegex(code, r"\bnix (eval|run|repl)\b")
                 for attr in re.findall(r"(?<![\w])\.#([\w.-]+)", code):
                     self.assertEqual(attr, "docs-site")
@@ -1851,9 +1876,9 @@ class GreeterVmTest(unittest.TestCase):
         for needle in self.ENTRY:
             self.assertIn(needle, text)
         flake = (ROOT / "flake.nix").read_text()
-        self.assertIn("imports = [ ./nix/modules/nixos.nix ];", flake)
+        self.assertRegex(flake, r"imports = \[\s+\./nix/modules/nixos\.nix\s+\./nix/modules/blood\.nix\s+\];")
         self.assertIn("imports = [ ./nix/modules/scootgreet-nixos.nix ];", flake)
-        seen, todo = set(), list(self.ENTRY.values())
+        seen, todo = set(), [*self.ENTRY.values(), "nix/modules/blood.nix"]
         while todo:
             f = todo.pop()
             if f in seen:

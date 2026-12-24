@@ -70,12 +70,26 @@ fn Server.paint(mut s: Server) needs { Machine, std.Unsafe } {
     if s.gpu.take() is .Some(g) {
         let why = g.draw(mut s.painter, mut s.world)
         if why.is_empty() { s.gpu = .Some(g); s.drew(); return }
-        // The CPU can always go on, and starts from nothing.
-        std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")
-        g.close()
+        s.lose_gpu(move g, why)
     }
     s.painter.draw(mut s.world)
     s.drew()
+}
+
+/// The CPU can always go on, and starts from nothing.
+fn Server.lose_gpu(mut s: Server, move g: scoot.glass.Gpu, why: str) needs { Machine } {
+    scoot.log.warn("${why}; the CPU draws from now on")
+    s.let_gpu_go(move g)
+    s.painter.start_over()
+    s.world.changed = true
+}
+
+/// The GPU draws no more; the screens go on from memory.
+fn Server.let_gpu_go(mut s: Server, move g: scoot.glass.Gpu) needs { Machine } {
+    if s.tty.take() is .Some(t) { t.unpave(); t.tidy(mut g, mut s.world); s.tty = .Some(t) }
+    g.keep_fence(-1)
+    g.close()
+    if g.card >= 0 { scoot.sys.close(g.card) }
 }
 
 /// Whoever shows the frame should know what is new in it.

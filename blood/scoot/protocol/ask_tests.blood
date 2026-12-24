@@ -463,6 +463,121 @@ pub fn zwp_input_method_manager_v2_destroy(mut out: scoot.wire.Out, of: u32) {
     out.end()
 }
 
+pub fn zwp_linux_dmabuf_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_linux_dmabuf_v1_create_params(mut out: scoot.wire.Out, of: u32, params_id: u32) {
+    out.begin(of, 1)
+    out.uint(params_id)
+    out.end()
+}
+
+pub fn zwp_linux_dmabuf_v1_get_default_feedback(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 2)
+    out.uint(id)
+    out.end()
+}
+
+pub fn zwp_linux_dmabuf_v1_get_surface_feedback(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 3)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn zwp_linux_buffer_params_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_linux_buffer_params_v1_add(mut out: scoot.wire.Out, of: u32, fd: i32, plane_idx: u32, offset: u32, stride: u32, modifier_hi: u32, modifier_lo: u32) {
+    out.begin(of, 1)
+    out.descriptor(fd)
+    out.uint(plane_idx)
+    out.uint(offset)
+    out.uint(stride)
+    out.uint(modifier_hi)
+    out.uint(modifier_lo)
+    out.end()
+}
+
+pub fn zwp_linux_buffer_params_v1_create(mut out: scoot.wire.Out, of: u32, width: i32, height: i32, format: u32, flags: u32) {
+    out.begin(of, 2)
+    out.int(width)
+    out.int(height)
+    out.uint(format)
+    out.uint(flags)
+    out.end()
+}
+
+pub fn zwp_linux_buffer_params_v1_create_immed(mut out: scoot.wire.Out, of: u32, buffer_id: u32, width: i32, height: i32, format: u32, flags: u32) {
+    out.begin(of, 3)
+    out.uint(buffer_id)
+    out.int(width)
+    out.int(height)
+    out.uint(format)
+    out.uint(flags)
+    out.end()
+}
+
+pub fn zwp_linux_buffer_params_v1_set_sampling_device(mut out: scoot.wire.Out, of: u32, device: [u32]) {
+    out.begin(of, 4)
+    out.words(device)
+    out.end()
+}
+
+pub fn zwp_linux_dmabuf_feedback_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_linux_drm_syncobj_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_linux_drm_syncobj_manager_v1_get_surface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn wp_linux_drm_syncobj_manager_v1_import_timeline(mut out: scoot.wire.Out, of: u32, id: u32, fd: i32) {
+    out.begin(of, 2)
+    out.uint(id)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn wp_linux_drm_syncobj_timeline_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_linux_drm_syncobj_surface_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut out: scoot.wire.Out, of: u32, timeline: u32, point_hi: u32, point_lo: u32) {
+    out.begin(of, 1)
+    out.uint(timeline)
+    out.uint(point_hi)
+    out.uint(point_lo)
+    out.end()
+}
+
+pub fn wp_linux_drm_syncobj_surface_v1_set_release_point(mut out: scoot.wire.Out, of: u32, timeline: u32, point_hi: u32, point_lo: u32) {
+    out.begin(of, 2)
+    out.uint(timeline)
+    out.uint(point_hi)
+    out.uint(point_lo)
+    out.end()
+}
+
 pub fn zwp_pointer_constraints_v1_destroy(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
     out.end()
@@ -2391,6 +2506,41 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwpLinuxDmabufV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpLinuxBufferParamsV1 })
+            2 => .Some(Shape { since: 4, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpLinuxDmabufFeedbackV1 })
+            3 => .Some(Shape { since: 4, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .ZwpLinuxDmabufFeedbackV1 })
+            _ => .None
+        }
+        .ZwpLinuxBufferParamsV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "huuuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "iiuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 2, destroys: false, args: "niiuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlBuffer })
+            4 => .Some(Shape { since: 6, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpLinuxDmabufFeedbackV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WpLinuxDrmSyncobjManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .WpLinuxDrmSyncobjSurfaceV1 })
+            2 => .Some(Shape { since: 1, destroys: false, args: "nh", kinds: [.Nothing, .Nothing, .Nothing], makes: .WpLinuxDrmSyncobjTimelineV1 })
+            _ => .None
+        }
+        .WpLinuxDrmSyncobjTimelineV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WpLinuxDrmSyncobjSurfaceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "ouu", kinds: [.WpLinuxDrmSyncobjTimelineV1, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "ouu", kinds: [.WpLinuxDrmSyncobjTimelineV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ZwpPointerConstraintsV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: false, args: "noo?ou", kinds: [.WlSurface, .WlPointer, .WlRegion], makes: .ZwpLockedPointerV1 })
@@ -3064,6 +3214,26 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             3 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwpLinuxDmabufV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 3, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpLinuxBufferParamsV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlBuffer })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpLinuxDmabufFeedbackV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "hu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ZwpLockedPointerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -3484,6 +3654,12 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .ZwpInputPopupSurfaceV2 => { let _ = scoot.zwp_input_popup_surface_v2.read(opcode, version, body, table, fds, mut n)? }
             .ZwpInputMethodKeyboardGrabV2 => { let _ = scoot.zwp_input_method_keyboard_grab_v2.read(opcode, version, body, table, fds, mut n)? }
             .ZwpInputMethodManagerV2 => { let _ = scoot.zwp_input_method_manager_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpLinuxDmabufV1 => { let _ = scoot.zwp_linux_dmabuf_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpLinuxBufferParamsV1 => { let _ = scoot.zwp_linux_buffer_params_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpLinuxDmabufFeedbackV1 => { let _ = scoot.zwp_linux_dmabuf_feedback_v1.read(opcode, version, body, table, fds, mut n)? }
+            .WpLinuxDrmSyncobjManagerV1 => { let _ = scoot.wp_linux_drm_syncobj_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .WpLinuxDrmSyncobjTimelineV1 => { let _ = scoot.wp_linux_drm_syncobj_timeline_v1.read(opcode, version, body, table, fds, mut n)? }
+            .WpLinuxDrmSyncobjSurfaceV1 => { let _ = scoot.wp_linux_drm_syncobj_surface_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwpPointerConstraintsV1 => { let _ = scoot.zwp_pointer_constraints_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwpLockedPointerV1 => { let _ = scoot.zwp_locked_pointer_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwpConfinedPointerV1 => { let _ = scoot.zwp_confined_pointer_v1.read(opcode, version, body, table, fds, mut n)? }

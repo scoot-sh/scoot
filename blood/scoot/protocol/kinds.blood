@@ -41,6 +41,12 @@ pub enum Kind {
     ZwpInputPopupSurfaceV2
     ZwpInputMethodKeyboardGrabV2
     ZwpInputMethodManagerV2
+    ZwpLinuxDmabufV1
+    ZwpLinuxBufferParamsV1
+    ZwpLinuxDmabufFeedbackV1
+    WpLinuxDrmSyncobjManagerV1
+    WpLinuxDrmSyncobjTimelineV1
+    WpLinuxDrmSyncobjSurfaceV1
     ZwpPointerConstraintsV1
     ZwpLockedPointerV1
     ZwpConfinedPointerV1

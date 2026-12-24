@@ -1,0 +1,156 @@
+/// Which of several programs has a display. One lock and one socket decide it: who
+/// holds the lock may put its socket in place, and who leaves takes it away
+/// before letting go of the lock. A daemon stands back for one that is there; a
+/// panel tells it to close.
+///
+/// What to do next is worked out here and done elsewhere, so that every order in
+/// which programs can meet, end and crash is gone through by a test.
+namespace scootkit.claim
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Way { Daemon, Panel }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Step {
+    /// Take the lock, if nobody has it.
+    Lock
+    /// Ask at the socket whether somebody listens.
+    Ask
+    /// See that nothing but a socket has the name.
+    Look
+    Listen
+    /// Give another time to open.
+    Wait
+}
+
+/// What came of a step.
+@derive(Copy, Eq, Hash, Show)
+pub enum Met { Done, Held, Somebody, Nobody, Other, Late, Failed(i32) }
+
+/// Why it is not to be had.
+@derive(Copy, Eq, Hash, Show)
+pub enum Why {
+    /// Somebody has the lock.
+    Held
+    /// Somebody listens who has no lock.
+    Listened
+    NotSocket
+    /// Somebody has the lock and never came to listen.
+    Silent
+    Failed { step: Step, code: i32 }
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Next {
+    Do(Claim)
+    Mine
+    /// Somebody else's, who has been told.
+    Theirs
+    Refused(Why)
+}
+
+/// On the way to a socket.
+@derive(Copy, Eq, Hash, Show)
+pub struct Claim {
+    pub way: Way
+    pub step: Step
+    pub locked: bool = false
+    priv held: bool = false
+}
+
+/// A daemon asks nobody before it has the lock; a panel is there to ask.
+pub fn Claim.start(way: Way) -> Claim { Claim { way, step: if way == .Daemon { .Lock } else { .Ask } } }
+
+pub fn Claim.after(c: Claim, met: Met) -> Next {
+    match (c.step, met) {
+        (.Lock, .Held) => if c.way == .Daemon { .Refused(.Held) } else { .Do(Claim { step: .Ask, held: true, ..c }) }
+        (.Lock, .Done) => .Do(Claim { step: .Ask, locked: true, ..c })
+        (.Ask, .Somebody) => if c.way == .Daemon { .Refused(.Listened) } else { .Theirs }
+        (.Wait, .Late) => .Refused(.Silent)
+        (.Wait, _) => .Do(Claim { step: .Lock, ..c })
+        (.Look, .Other) => .Refused(.NotSocket)
+        (.Look, _) => .Do(Claim { step: .Listen, ..c })
+        (.Listen, .Done) => .Mine
+        // A daemon that cannot ask finds out when it listens.
+        (step, .Failed(code)) if !(step == .Ask && c.way == .Daemon) => .Refused(.Failed { step, code })
+        _ => .Do(Claim { step: if c.locked { .Look } else if c.held { .Wait } else { .Lock }, ..c })
+    }
+}
+
+/// How one leaves. The other way around, the next one's socket would go.
+pub enum Leave { Unlink, Close, Unlock }
+pub const LEAVE: [Leave; 3] = [.Unlink, .Close, .Unlock]
+
+/// What a program holds of it, -1 for what it does not.
+pub struct Held {
+    pub listener: i32 = -1
+    priv lock: i32 = -1
+    pub path: str
+    /// What somebody who is there is told.
+    priv say: str = ""
+}
+
+pub fn Held.none(path: str, say: str) -> Held { Held { path: path.clone(), say: say.clone() } }
+
+/// The lock beside the socket, whatever that is called.
+pub fn lock_path(path: str) -> str { if path.ends_with(".sock") { "${path[..path.len() - 5]}.lock" } else { "${path}.lock" } }
+
+pub fn Held.act(mut h: Held, step: Step) -> Met needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    match step {
+        .Lock => {
+            h.lock = try { std.os.into_raw(std.os.lock_file(lock_path(h.path))?) } catch { std.os.Errno { code } => return if code == std.os.EAGAIN { .Held } else { .Failed(code) } }
+            .Done
+        }
+        .Ask => {
+            let fd: i32 = try { std.os.into_raw(std.os.unix_connect_nonblocking(h.path)?) } catch { std.os.Errno { code } =>
+                return if code == std.os.ENOENT || code == std.os.ECONNREFUSED { .Nobody } else if code == std.os.EAGAIN || code == std.os.EINPROGRESS { .Somebody } else { .Failed(code) }
+            }
+            if h.say != "" { let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str(h.say), scootkit.sys.MSG_NOSIGNAL) ?? 0 }
+            std.os.close_quiet(std.os.from_raw(fd))
+            .Somebody
+        }
+        .Look => {
+            let other = try { !(std.sys.Fs.stat(h.path)?.kind is .Other) } catch { std.sys.IoError { .. } => false }
+            if other { .Other } else { .Nobody }
+        }
+        .Listen => {
+            h.listener = scootkit.control.listen(h.path) catch { std.os.Errno { code } => return .Failed(code) }
+            .Done
+        }
+        .Wait => .Done
+    }
+}
+
+pub fn Held.leave(mut h: Held, what: Leave) needs { std.os.Libc } {
+    match what {
+        .Unlink => if h.listener >= 0 { std.os.unlink_quiet(h.path) }
+        .Close => h.listener = gone(h.listener)
+        .Unlock => h.lock = gone(h.lock)
+    }
+}
+
+priv fn gone(fd: i32) -> i32 needs { std.os.Libc } {
+    if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) }
+    -1
+}
+
+pub fn Held.release(mut h: Held) needs { std.os.Libc } { for what in LEAVE { h.leave(what) } }
+
+/// Refused for this reason.
+pub struct Refused { pub why: Why }
+
+/// Goes the whole way, to the socket or to somebody else's, who then has been
+/// told. `wait` lets some time go by, and is false when it has been enough.
+pub fn take(way: Way, path: str, say: str, wait: () -> bool) -> Option<Held> needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    let h = Held.none(path, say)
+    let c = Claim.start(way)
+    loop {
+        let met = if c.step == .Wait && !wait() { Met.Late } else { h.act(c.step) }
+        match c.after(met) {
+            .Do(next) => c = next
+            .Mine => return .Some(h)
+            .Theirs => { h.release(); return .None }
+            .Refused(why) => { h.release(); fail Refused { why } }
+        }
+    }
+}

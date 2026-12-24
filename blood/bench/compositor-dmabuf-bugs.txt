@@ -1,0 +1,245 @@
+<<<< dmabuf.blood
+if kept + n <= MAX_KEPT &&
+====
+if
+>>>>
+<<<< dmabuf.blood
+(kept < FAIR || w.pools < w.most_pools / 2)
+====
+true
+>>>>
+<<<< dmabuf.blood
+if f.code == last || f.modifier
+====
+if f.modifier
+>>>>
+<<<< dmabuf.blood
+if old { 0 } else { scoot.zwp
+====
+if !old { 0 } else { scoot.zwp
+>>>>
+<<<< dmabuf.blood
+if device.len != 8 {
+====
+if device.len < 8 {
+>>>>
+<<<< dmabuf.blood
+if first != modifier && w.version(c, id) >= 5
+====
+if first != modifier
+>>>>
+<<<< dmabuf.blood
+if end > std.u32.MAX.to_u64() { return false }
+====
+let _ = end
+>>>>
+<<<< dmabuf.blood
+<= size && (!first || end <= size)
+====
+<= size
+>>>>
+<<<< dmabuf.blood
+<= size && (!first || end <= size)
+====
+<= size && end <= size
+>>>>
+<<<< dmabuf.blood
+ || t.planes[0].stride % 4 != 0 { return 0 }
+====
+ { return 0 }
+>>>>
+<<<< dmabuf.blood
+* (t.height.to_u64() - 1) + t.width.to_u64() * 4
+====
+* (t.height.to_u64() - 1)
+>>>>
+<<<< dmabuf.blood
+if key != 0 { w.unused.push(key) }
+====
+let _ = key
+>>>>
+<<<< dmabuf.blood
+        w.clients[c].loose -= 1
+    }
+    w.clients[c].params[p].planes = [Plane {}; 4]
+    if m ==
+====
+    }
+    w.clients[c].params[p].planes = [Plane {}; 4]
+    if m ==
+>>>>
+<<<< dmabuf.blood
+offset + (t.height - 1) * stride
+====
+offset + t.height * stride
+>>>>
+<<<< dmabuf.blood
+    w.unused.push(image.key)
+
+====
+    
+
+>>>>
+<<<< importer.blood
+if fd >= 0 { holds[i] = scoot.sys.file_size(fd); real = false; continue }
+====
+if fd >= 0 { holds[i] = scoot.sys.file_size(fd); continue }
+>>>>
+<<<< importer.blood
+if reach > (holds[0] ?? 0) { reach = 0 }
+====
+
+>>>>
+<<<< importer.blood
+        for key in s.world.unused { g.forget(key) }
+
+====
+        
+
+>>>>
+<<<< importer.blood
+s.world.menu.weight = 2
+====
+s.world.menu.weight = 1
+>>>>
+<<<< dma.blood
+if !said.contains("\nexp_name:\t") { return .None }
+====
+
+>>>>
+<<<< glass.blood
+    g.glass.renew(g.images[i].texture)
+
+====
+    
+
+>>>>
+<<<< ../scoot-gl/images.blood
+if p.modifier != IMPLIED && g.imports.named
+====
+if false
+>>>>
+<<<< ../scoot-gl/images.blood
+(0x3272 + k * 3, 0x3443
+====
+(0x3272 + k * 2, 0x3443
+>>>>
+<<<< ../scoot-gl/glass.blood
+if (t == 1) p = ivec2(p.y, q.x);
+====
+if (t == 1) p = ivec2(q.y, p.x);
+>>>>
+<<<< ../scoot-gl/glass.blood
+p.y = turn.w - 1 - p.y;
+====
+p.y = turn.w - p.y;
+>>>>
+<<<< ../scoot-gl/glass.blood
+    if t.image != 0 { let _ = Driver.destroy(g.imports.destroy, g.display, t.image) }
+
+====
+    
+
+>>>>
+<<<< sync.blood
+    if x.handle == 0 || x.object || x.uses > 0 { return }
+====
+    if x.handle == 0 || x.object { return }
+>>>>
+<<<< sync.blood
+r.value <= a.value
+====
+r.value < a.value
+>>>>
+<<<< sync.blood
+if w.clients[c].surfaces[at].sync { lead = up }
+====
+if w.clients[c].surfaces[at].sync && lead == at { lead = up }
+>>>>
+<<<< sync.blood
+if until is .None && (w.clients[c].line.is_empty() || !w.waits_behind(c, w.clients[c].line.len(), s)) { return false }
+====
+if until is .None { return false }
+>>>>
+<<<< sync.blood
+if !w.clients[c].line[i].ready || w.waits_behind(c, i, w.clients[c].line[i].surface) {
+====
+if !w.clients[c].line[i].ready {
+>>>>
+<<<< sync.blood
+if w.clients[c].surfaces[s].shell != h.shell { w.drop_change(c, h.change) } else {
+====
+if false { w.drop_change(c, h.change) } else {
+>>>>
+<<<< sync.blood
+        w.clients[c].surfaces[s].next_geometry = h.geometry
+
+====
+        
+
+>>>>
+<<<< sync.blood
+        if h.key != 0 && !h.ready { w.called_off.push(h.key) }
+        w.drop_change(c, h.change)
+====
+        w.drop_change(c, h.change)
+>>>>
+<<<< sync.blood
+if w.clients[c].line.len() == MAX_HELD {
+====
+if w.clients[c].line.len() > MAX_HELD {
+>>>>
+<<<< surface.blood
+    if more.buffer is .Some(_) { x.release = more.release }
+====
+    x.release = more.release
+>>>>
+<<<< surface.blood
+        w.let_go(c, old)
+        w.spend(c, point, true)
+    }
+    if !viewport
+====
+        w.let_go(c, old)
+        w.spend(c, point, false)
+    }
+    if !viewport
+>>>>
+<<<< surface.blood
+    if !w.clients[c].line.is_empty() { w.move_up(c) }
+
+====
+    
+
+>>>>
+<<<< fences.blood
+        scoot.sys.close(a.fd)
+    }
+====
+    }
+>>>>
+<<<< fences.blood
+    if x.ours { scoot.sys.close(x.fd) }
+    true
+====
+    true
+>>>>
+<<<< fences.blood
+    for handle in s.world.lost_timelines { scoot.sys.drop_timeline(s.fences.device, handle) }
+
+====
+    
+
+>>>>
+<<<< timeline.blood
+{ n >= value }
+====
+{ n > value }
+>>>>
+<<<< paint.blood
+        if told { scoot.sys.stop_reading(piece.fd) }
+
+====
+        
+
+>>>>

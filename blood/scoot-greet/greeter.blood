@@ -131,7 +131,7 @@ fn troubled(note: str) -> str { "Settings problem, using the default: ${note}" }
 
 /// The settings, and the look: its own file beside them, then what the settings
 /// say of it.
-priv fn dressed(config: str, mut notes: Vec<str>) -> (Settings, scootui.draw.look.Look) needs { std.sys.Fs, std.os.Libc, std.sys.Env } {
+priv fn dressed(config: str, mut notes: Vec<str>) -> (Settings, scootui.draw.look.Look) needs { std.sys.Fs, std.os.Libc } {
     let end = config.len()
     while end > 1 && std.bytes.of_str(config)[end - 1] != '/' { end -= 1 }
     let loaded = scootui.draw.look.Look.read("${config[..end]}look/greet.toml")
@@ -174,15 +174,11 @@ priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Cl
 }
 
 priv fn Greeter.furnish(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    let look = g.kit.look.clone()
-    match scootui.draw.family.find(look.font_file ?? "", look.font_family) {
-        .Some(found) => {
-            if found.note != "" { g.font_trouble(found.note) }
-            let dark = scootui.draw.geom.Light.new().is_dark(look.background)
-            try { g.kit.text = scootui.draw.text.Text.open(found.path, dark)? } catch { scootui.draw.font.Unusable { why } => warn("no font (${why}); the login screen draws without text") }
-        }
-        .None => warn("no font (no font file found); the login screen draws without text")
-    }
+    try {
+        let (text, note) = g.kit.look.letters("")?
+        g.kit.text = move text
+        if note != "" { g.font_trouble(note) }
+    } catch { scootui.fonts.None { why } => warn("no font (${why}); the login screen draws without text") }
     if g.roster.plan.first is .Some(i) {
         let person = g.roster.people[i].clone()
         let a = scootui.draw.avatar.Avatar.new(person.login, person.name)
@@ -201,7 +197,7 @@ priv fn Greeter.font_trouble(mut g: Greeter, note: str) needs { std.os.Libc, std
 
 /// Reads the clock and has the timer go off with the next minute, or when the
 /// clock is set.
-priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, dbus.sys.Sys } {
+priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let (local, next) = scootui.draw.clock.Local.read()
     scootkit.sys.arm(g.clock_timer, next) ?? ()
     if g.clock.set(local, g.cycle) { for v in mut g.covers { v.owes.clock = true } }
@@ -346,7 +342,7 @@ priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answe
 }
 
 /// Tells the supervisor that this lives, and when to do it again.
-priv fn Greeter.sign(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
+priv fn Greeter.sign(mut g: Greeter) needs { std.sys.Clock, std.os.Libc } {
     if g.alive < 0 { return }
     let _ = std.os.Libc.write(g.alive, HERE) ?? 0
     g.beat = std.sys.Clock.now() + BEAT

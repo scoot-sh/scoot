@@ -142,11 +142,9 @@ longer than a build.
 - **Left out, as Rust has none**: `[input]` settings (tap to click, natural scrolling,
   acceleration), touch screens, lids. Suspend has nothing of its own in either:
   a flip that is lost over it is given up after a second.
-- **No hardware pointer.** Rust uses one only when the GPU shows its frames directly.
-- **No showing without reading back.** It needs GBM buffers as render targets, their
-  dma-bufs as framebuffers (`ADDFB2` with modifiers) and fences. This VM's software GPU
-  makes no such buffer, so not one step could be tried, and nothing was written.
-- **Legacy mode setting only**, no atomic commits and no variable refresh. So gamma goes by
+- **A pointer on a plane, atomic commits and showing without reading back** come only with
+  the GPU, as in Rust (`GPU.md`, "On a screen"). Drawn by the CPU, a screen uses the
+  legacy requests alone, and nothing has a variable refresh. So gamma goes by
   the old request alone; Rust can also use an atomic commit, which Apple's driver needs.
 - **`wlr-output-management` can be read, not changed**, as in Rust, which refuses every
   plan on every backend: where screens are is the config's to say.
