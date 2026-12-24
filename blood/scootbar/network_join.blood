@@ -1,0 +1,37 @@
+/// The network's popup, which lists those in the air, and joining the one picked.
+namespace scootbar.network
+
+/// Fills `out` with the networks seen, and notes them for `connect`.
+pub fn Network.sheet(mut w: Network, s: Settings, mut out: scootbar.sheet.Sheet) {
+    if !s.show_ssid { return }
+    w.picks.clear()
+    for h in w.nets.heard {
+        let name = scootbar.netlink.clean(h.ssid)
+        if name == "" { continue }
+        if out.rows.len() >= scootbar.sheet.MAX_ROWS { return }
+        if s.wifi.len() == 4 && h.signal is .Some(signal) {
+            scootkit.text.push_char(mut out.words, s.wifi[scootbar.nets.bars(signal) - 1])
+            out.words.push_byte(' ')
+        }
+        out.words.push_str(name)
+        out.press(.Connect, .Some(w.picks.len().to_i64()), true, if h.ours { .Chosen } else { .Plain })
+        w.picks.push(h.ssid.clone())
+    }
+}
+
+/// Joins the `n`th network the popup showed. Returns why not.
+pub fn Network.join(mut w: Network, s: Settings, n: i64) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if n < 0 || n >= w.picks.len().to_i64() { return "no such network" }
+    let ssid = w.picks[n.to_u64()].clone()
+    // What is in the air may have moved under the click.
+    if !w.nets.heard.any({ h => h.ssid == ssid }) { return "that network is no longer seen; open the list again" }
+    if s.connect.len() == 0 { return "no connect command configured" }
+    if w.joining.pid != 0 && w.joining.over(false) is .None {
+        std.os.write_stderr(b"scootbar: network: ending the running connect for a new one\n")
+        stop(mut w.joining)
+    }
+    let argv = s.connect.clone()
+    argv.push(scootbar.netlink.clean(ssid))
+    w.joining = scootkit.proc.feed(argv, "") catch { std.os.Errno { .. } => return "cannot start the connect command" }
+    ""
+}

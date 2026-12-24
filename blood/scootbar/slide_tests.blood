@@ -1,0 +1,44 @@
+namespace scootbar.slide
+
+const MS: u64 = 1_000_000
+
+test "a popup slides in from the bar and stops at its place" {
+    for way in [Way.EaseOut, Way.Spring] {
+        for bottom in [false, true] {
+            for scale in [120i64, 180, 240] {
+                let t = Timing { way, ms: 200 }
+                let l = Life.New.at(t, 1000 * MS)
+                assert l == .Coming(1000 * MS) && l.moves()
+                let first = l.offset(t, 1000 * MS, bottom, scale)
+                assert first == (if bottom { 12 } else { -12 }) * scale / 120
+                for ms in 0..200u64 {
+                    let at = l.offset(t, (1000 + ms) * MS, bottom, scale)
+                    // Within the room its surface has.
+                    assert at <= ROOM * scale / 120 && at >= 0 - ROOM * scale / 120
+                    assert l.at(t, (1000 + ms) * MS) == l
+                }
+                let end = l.at(t, 1200 * MS)
+                assert end == .Here && !end.moves() && end.offset(t, 1200 * MS, bottom, scale) == 0
+            }
+        }
+    }
+}
+
+test "one that moves comes, stays and goes, and one that does not is at once there and gone" {
+    let t = Timing { way: .EaseOut, ms: 100 }
+    assert Life.New.leave(t, 0) == .Gone && Life.Here.leave(t, 5) == .Going(5) && Life.Going(5).leave(t, 50) == .Going(5)
+    assert Life.Going(0).at(t, 99 * MS) == .Going(0) && Life.Going(0).at(t, 100 * MS) == .Gone && Life.Gone.at(t, 0) == .Gone
+    assert Life.Going(0).offset(t, 100 * MS, false, 120) == -12 && Life.Going(0).offset(t, 0, false, 120) == 0
+    for still in [STILL, Timing { way: .Spring, ms: 0 }] {
+        assert !still.active() && Life.New.at(still, 7) == .Here && Life.Here.leave(still, 7) == .Gone && Life.Coming(7).at(still, 7) == .Here
+    }
+}
+
+test "the bounce is the spring's alone" {
+    let (most, none): (i64, i64) = (0, 0)
+    for ms in 0..250u64 {
+        most = std.num.max(most, Life.Coming(0).offset(Timing { way: .Spring }, ms * MS, false, 1200))
+        none = std.num.max(none, Life.Coming(0).offset(Timing { way: .Spring, bounce: 0 }, ms * MS, false, 1200))
+    }
+    assert most > 0 && none == 0
+}

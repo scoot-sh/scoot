@@ -272,7 +272,7 @@ pub const ROWS: [Row; 53] = [
     },
     Row {
         key: .SwipeFingers, name: "gestures.swipe_fingers", kind: .Whole { least: I64_MIN, most: I64_MAX, from: 3, to: 4, off: .Usual }, usual: "3", tail: "3 or 4", mild: true,
-        when: .Missing,
+        when: .Now,
         help: """
         Multi-finger touchpad swipes. Exactly `swipe_fingers` fingers (3 or 4) are
         scoot's: a horizontal swipe scrolls the strip under the fingers and focuses
@@ -283,23 +283,23 @@ pub const ROWS: [Row; 53] = [
     },
     Row {
         key: .SwipeHorizontal, name: "gestures.horizontal", kind: .Word { of: "focus-column none" }, usual: "\"focus-column\"", tail: "or \"none\"", mild: true,
-        when: .Missing
+        when: .Now
     },
     Row {
         key: .SwipeVertical, name: "gestures.vertical", kind: .Word { of: "focus-workspace focus-window none" }, usual: "\"focus-workspace\"", tail: "\"focus-window\" or \"none\"", mild: true,
-        when: .Missing
+        when: .Now
     },
     Row {
         key: .SwipeNatural, name: "gestures.natural", kind: .Flag, usual: "true", tail: "content follows the fingers; false reverses both axes", mild: true,
-        when: .Missing
+        when: .Now
     },
     Row {
         key: .SwipeSensitivity, name: "gestures.sensitivity", kind: .Real { from: 0.1, to: 10.0, finite: true }, usual: "1.0", tail: "how far the strip follows the fingers, clamped 0.1..=10", mild: true,
-        when: .Missing
+        when: .Now
     },
     Row {
         key: .ClientGestures, name: "gestures.client_gestures", kind: .Flag, usual: "false", mild: true,
-        when: .Missing,
+        when: .Start { because: "zwp_pointer_gestures_v1 is advertised once at startup" },
         help: """
         Offer clients zwp_pointer_gestures_v1, so a browser or viewer can use the
         pad's pinch, hold and (non-scoot) swipe gestures. Off by default: it

@@ -56,6 +56,9 @@ pub struct Options {
     /// Seconds without input until the session locks; 0 is never.
     pub idle: u64 = 0
     pub reduce_transparency: bool = false
+    pub gestures: scoot.gesture.Rules = scoot.gesture.Rules {}
+    /// Clients are offered what fingers do on a touchpad.
+    pub client_gestures: bool = false
     /// [binds] as it stands; `scoot.bind` reads it.
     pub binds: Vec<toml.Entry> = []
     pub shortcuts: Vec<Shortcut> = []
@@ -192,10 +195,16 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .Autostart => o.begin_with(v.words())
         .FloatingAuto => { o.rules.auto = v.on() }
         .FloatingModifier => { o.haul_with = scoot.world.modifier_bit(v.word()) }
+        .SwipeFingers => { o.gestures.fingers = v.whole().to_u32() }
+        .SwipeHorizontal => { o.gestures.columns = v.word() != "none" }
+        .SwipeVertical => { o.gestures.rows = match v.word() { "none" => .Nothing, "focus-window" => .Window, _ => .Workspace } }
+        .SwipeNatural => { o.gestures.natural = v.on() }
+        .SwipeSensitivity => { o.gestures.speed = v.real() }
+        .ClientGestures => { o.client_gestures = v.on() }
         // Asked for where they are needed.
         .Backend | .Card => {}
         // Not obeyed yet.
-        .Xwayland | .XwaylandFractional | .SwipeFingers | .SwipeHorizontal | .SwipeVertical | .SwipeNatural | .SwipeSensitivity | .ClientGestures | .VirtualInput | .VirtualInputBinds => {}
+        .Xwayland | .XwaylandFractional | .VirtualInput | .VirtualInputBinds => {}
     }
 }
 

@@ -110,8 +110,10 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     for l in o.later { scoot.log.warn("config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { scoot.log.error("the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
+    s.world.gesturing = o.client_gestures
     for x in s.take_options(move o, .None).refused { if x.starts_with("output") || x.starts_with("wallpaper") { scoot.log.warn("config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
+    s.match_screens()
     let middle = s.world.lies(0)
     s.world.seat.x = (middle.x0 + middle.x1).to_f64() / 2.0
     s.world.seat.y = (middle.y0 + middle.y1).to_f64() / 2.0
@@ -143,6 +145,7 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     let _ = r.section(was, mut o, "switcher")
     let _ = r.section(was, mut o, "lock")
     if r.changed.contains(.IdleTimeout) { s.world.lock_after(o.idle) }
+    let _ = r.section(was, mut o, "gestures")
     if o.shortcuts != was.shortcuts || o.bad_shortcuts != was.bad_shortcuts {
         r.applied.push("global_shortcuts")
         for x in o.shortcuts { let _ = s.shortcuts.bind(x.app, x.name, grab_of(x.keys)) }

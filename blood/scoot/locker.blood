@@ -27,7 +27,7 @@ priv fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.
 
 /// Ends what goes on over the session once it locks, before anything else is
 /// typed.
-fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot.drm.Kernel } {
     if s.dark.len() > 0 && !s.world.guard.is_shut() && (std.perf.now_ns() >= s.dark_until || !s.locker_runs()) {
         scoot.log.warn("the session did not lock; its outputs go off without that")
         s.go_dark()
@@ -45,9 +45,9 @@ fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Std
 fn Server.mind_guard(mut s: Server) needs { Machine, std.Unsafe } {
     if !(s.world.guard.state is .Closing) { return }
     s.world.idle.now = std.perf.now_ns()
-    // The screen is someone else's, or takes nothing: drawn now, this is what
-    // it gets first.
-    let asleep = if s.tty is .Some(t) { !t.monitor.awake } else { false }
+    // The screens are someone else's, or off: drawn now, this is what they get
+    // first.
+    let asleep = if s.tty is .Some(t) { !t.heads.any({ h => h.monitor.awake }) } else { false }
     if asleep || s.world.guard.due() is .Some(at) && at <= s.world.idle.now {
         s.world.settle()
         if s.world.changed { s.paint() }
@@ -58,9 +58,9 @@ fn Server.mind_guard(mut s: Server) needs { Machine, std.Unsafe } {
 
 /// Switches an output off or on. If the session locks itself, the last light
 /// goes out only when it did.
-fn Server.power(mut s: Server, id: u64, on: bool) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.power(mut s: Server, id: u64, on: bool) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot.drm.Kernel } {
     if on { s.dark.retain { x => x != id } } else if s.keeps_light(id) { return }
-    s.world.power_output(id, on)
+    s.shine(id, on)
 }
 
 priv fn Server.keeps_light(mut s: Server, id: u64) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
@@ -73,4 +73,4 @@ priv fn Server.keeps_light(mut s: Server, id: u64) -> bool needs { std.os.Libc, 
     true
 }
 
-priv fn Server.go_dark(mut s: Server) { for id in std.mem.replace(mut s.dark, []) { s.world.power_output(id, false) } }
+priv fn Server.go_dark(mut s: Server) needs { scoot.drm.Kernel, scootkit.sys.Sys } { for id in std.mem.replace(mut s.dark, []) { s.shine(id, false) } }

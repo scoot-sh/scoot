@@ -1,0 +1,10 @@
+namespace scootbar.toast
+
+test "a toast names what changed, how much of it there is and whether it is silent" {
+    let s = scootbar.sheet.Sheet {}
+    fill(scootbar.pops.Toast { label: label("volume"), value: 130, most: 150, muted: true }, mut s)
+    assert (s.words.to_str() ?? "") == "Volume  130%  (muted)" && s.rows[1].does == .Slide { value: 130, most: 150 }
+    s.clear()
+    fill(scootbar.pops.Toast { label: label("anything"), value: 0, most: 0, muted: false }, mut s)
+    assert (s.words.to_str() ?? "") == "Value  0%" && s.rows.len() == 2 && s.rows[1].does == .Slide { value: 0, most: 1 }
+}

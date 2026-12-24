@@ -19,6 +19,8 @@ pub struct Output {
     pub powered: bool = true
     /// Counts the pictures of it that differ.
     pub version: u64 = 0
+    /// How many numbers a gamma table has for each color.
+    pub table: u32 = GAMMA_SIZE
 }
 
 /// What an output had when it went, for when it is back.
@@ -43,6 +45,10 @@ fn core_id(id: u64) -> scoot_core.OutputId { scoot_core.OutputId { n: id } }
 /// The place in `outputs` of the one with that id. There is always at least
 /// one output, and place 0 is the first in the user's eyes too.
 pub fn World.output_at(w: World, id: u64) -> Option<u64> { w.outputs.find_index({ o => o.id == id }) }
+
+/// Whether output `o` is drawn: when it is on, and behind a lock also when it
+/// is off, so that it comes on without a glimpse of the session.
+pub fn World.is_drawn(w: World, o: u64) -> bool { w.outputs[o].powered || w.guard.is_shut() }
 
 pub fn World.output_named(w: World, name: str) -> Option<u64> { w.outputs.find_index({ o => o.name == name }) }
 

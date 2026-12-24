@@ -1,0 +1,80 @@
+/// Which connector gets which controller, and what a plug means for all the
+/// screens at once. Decides, and touches nothing.
+namespace scoot.connectors
+
+/// For each connector the place of its controller: as many get one as can, and
+/// none loses its own to one that comes after it. Bit `i` of `reaches` is a
+/// controller that the connector can use, and of `busy` one that others have.
+pub fn route(reaches: [u32], busy: u32) -> Vec<Option<u32>> {
+    let owner: [Option<u64>; 32] = [.None; 32]
+    for k in 0..reaches.len() {
+        let tried = busy
+        let _ = settle(k, reaches, mut owner, mut tried)
+    }
+    let all: Vec<Option<u32>> = []
+    for k in 0..reaches.len() {
+        let mine: Option<u32> = .None
+        for i in 0u32..32 { if owner[i] == .Some(k) { mine = .Some(i) } }
+        all.push(mine)
+    }
+    all
+}
+
+/// Finds connector `k` a controller, moving those that came before if need be.
+priv fn settle(k: u64, reaches: [u32], mut owner: [Option<u64>; 32], mut tried: u32) -> bool {
+    // A free one first: nobody has to move for it.
+    for free in [true, false] {
+        for i in 0u32..32 {
+            let bit = 1u32 << i
+            if reaches[k] & bit == 0 || tried & bit != 0 || (owner[i] is .None) != free { continue }
+            tried |= bit
+            if owner[i] is .Some(holder) && !settle(holder, reaches, mut owner, mut tried) { continue }
+            owner[i] = .Some(k)
+            return true
+        }
+    }
+    false
+}
+
+/// A connector with something plugged in, and the size it would be driven at.
+@derive(Copy, Eq, Show)
+pub struct Plugged { pub connector: u32, pub width: u32, pub height: u32 }
+
+/// What becomes of a screen that is driven.
+@derive(Copy, Eq, Show)
+pub enum Step {
+    Keep
+    /// It was gone and is back as it was: it must be set anew.
+    Relight
+    /// Its connector has another size now.
+    Resize { to: u64 }
+    /// Its connector is empty; it goes on at the one at `to`.
+    Move { to: u64 }
+    /// Nothing is plugged in: the last frame stays until something is.
+    Hold
+    Remove
+}
+
+/// The connectors in `add` get screens of their own.
+@derive(Eq, Show)
+pub struct Plan { pub steps: Vec<Step> = [], pub add: Vec<u64> = [] }
+
+/// What a look at the connectors means. The first screen is held rather than
+/// removed: a session always has one. `held`: it is held now.
+pub fn replan(now: [Plugged], held: bool, found: [Plugged]) -> Plan {
+    let p = Plan {}
+    let (left, any) = (0u64, false)
+    for i in 0..found.len() { if !now.any({ h => h.connector == found[i].connector }) { p.add.push(i) } }
+    for h in now { if found.any({ f => f.connector == h.connector }) { any = true } }
+    for h in now {
+        let first = left == 0
+        left += 1
+        let at = found.find_index({ f => f.connector == h.connector })
+        p.steps.push(if at is .Some(i) {
+            // Timings alone are not worth a black screen.
+            if (found[i].width, found[i].height) != (h.width, h.height) { Step.Resize { to: i } } else if first && held { .Relight } else { .Keep }
+        } else if any || !first { .Remove } else if p.add.is_empty() { .Hold } else { .Move { to: p.add[0] } })
+    }
+    if p.steps.len() > 0 && p.steps[0] is .Move { .. } { let _ = p.add.try_remove(0) }
+    p
+}
