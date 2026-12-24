@@ -1,0 +1,8 @@
+shadow = "soft"
+fill = "gradient"
+[card]
+app-accent = false
+mark = "badge"
+[title]
+weight = 400
+spacing = -1

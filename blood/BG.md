@@ -1,5 +1,8 @@
 # The wallpaper app and the looks
 
+The newer parts of `scoot-look`, `scootctl look` and the numbers after
+transitions were made cheaper are in `LOOKS.md`.
+
 Two packages: `scoot-look` (reads, checks, resolves and renders looks; a
 library for every app, and a command) and `scootbg` (command line, daemon,
 pictures, slideshows, workspaces, transitions, downloads, the copies for the
@@ -26,12 +29,12 @@ differed only by a directory's name and once by an output not yet configured.
 
 | Check | Result |
 |---|---|
-| `look.sh`, seeds 1-4 (not re-run at the end) | 1533 cases same |
+| `look.sh`, seeds 1-4 | 1533 cases same |
 | `bg-cli.pl`, seeds 1-3, 1500 random each | 8238 command lines same |
 | `bg-any.pl`, 5 random runs | 516 screenshots, all same |
 | 8 written step files | 330 screenshots: 322 same, 7 JPEG by 1 or 2 levels, 1 by one level in a stray pixel |
 | `bg-pictures.sh`, 420 whole and damaged files | 302 same, 104 JPEG within 4 levels, 14 judged otherwise, no crash |
-| `bg-ways.sh`, 7600 random transition frames (not re-run at the end) | all same |
+| `bg-ways.sh`, 7600 random transition frames; 6000 more after the drawing was made faster | all same |
 | Tests | scoot-look 27, scootbg 51, scootkit 38 |
 
 `pkg/verify` walks every order of a compositor's events for one screen, and
@@ -52,14 +55,14 @@ VM with other work on it (load 5 to 9), 1920x1080. Ranges are over runs.
 | Memory (PSS), nothing shown | 1.9 MiB | 2.1 MiB |
 | Memory after pictures | 7.0-7.3 MiB, 4.0 of it shared pixels | 2.2 MiB; the 7.9 MiB of pixels are there but not mapped, so not counted |
 | Private memory after pictures | 1.3-1.5 MiB | 0.22 MiB |
-| Memory during a transition | 23.5-24.0 MiB | 26.0-26.3 MiB |
+| Memory during a transition | 22.8-23.4 MiB | 25.4-25.8 MiB |
 | Color set, until shown | 5-10 ms | 5-8 ms |
 | PNG 1000x700 | 62-109 ms | 73-111 ms |
 | JPEG 900x1200 | 65-101 ms | 73-94 ms |
-| PNG 2600x1500 | 130-176 ms | 159-207 ms |
+| PNG 2600x1500 (load 2) | 99-101 ms | 85-91 ms |
 | 200 queries, processes included | 0.8-1.1 s | 0.55-1.9 s |
 | Processor, idle | 0 | 0 |
-| Processor, 2 s fade | 130-160 ms at about 30 frames/s | 600-670 ms at about 56 |
+| Processor, 2 s fade | 110-180 ms at 25-30 frames/s | 160-250 ms at about 58 |
 | Clean build, debug | 50 s | 12 s |
 | Clean build, release | 124 s | 13 s, scoot-look 20 s more |
 | Release rebuild after an edit | 71-73 s | 2.6 s |
@@ -70,9 +73,9 @@ VM with other work on it (load 5 to 9), 1920x1080. Ranges are over runs.
 The Rust builds include the crates they depend on, and Blood's compiler
 cache outside the store was not emptied.
 
-**Where Blood does not win:** large pictures (up to a fifth slower), memory
-while idle before anything is shown and during a transition, and processor
-time for a transition: twice the frames cost four times as much.
+**Where Blood does not win:** memory while idle before anything is shown and
+during a transition, and processor time for a whole transition: twice the
+frames, each as cheap as Rust's or cheaper, cost up to twice as much.
 
 ## What Blood made better
 
@@ -95,9 +98,6 @@ time for a transition: twice the frames cost four times as much.
 
 ## Still missing
 
-- scoot-look: importing base16, a look from a picture's colors, shadow
-  presets, app accents, avatar colors, mixing, catalog extras, sunrise and
-  sunset, and its state file.
 - scootbg: environment overrides that only Rust's debug builds read.
 - Not tested: real hardware, unplugging a real monitor, a real download.
 

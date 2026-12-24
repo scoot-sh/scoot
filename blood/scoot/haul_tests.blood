@@ -1,0 +1,133 @@
+namespace scoot.world
+
+/// A floating window, and the pointer over it with Super held.
+priv fn over(dx: f64, dy: f64) -> Stage {
+    let e = up()
+    let _ = e.w.act(.ToggleFloating)
+    assert e.go() == ""
+    e.g.show(mut e.w, e.s, e.x, BIG)
+    let _ = e.go()
+    e.w.seat.mods = [64, 0, 0, 0]
+    let at = e.w.windows[0].slot
+    e.w.point(1, at.x0.to_f64() + dx, at.y0.to_f64() + dy)
+    let _ = e.go()
+    e
+}
+
+test "with the modifier held any place of a floating window moves it" {
+    let e = over(50.0, 20.0)
+    let at = e.w.windows[0].slot
+    e.w.button(1, FIRST_BUTTON, true)
+    assert e.go() == "" && e.w.seat.haul is .Some(_) && e.g.times(POINTER, 3) == 0 && e.g.times(POINTER, 1) == 1 && e.w.seat.cursor == (Cursor.Shape(16))
+    e.w.point(2, e.w.seat.x + 30.4, e.w.seat.y - 7.6)
+    assert e.go() == "" && unsettled(e.w) == "" && e.w.windows[0].slot == at.moved(30, 0 - 8) && e.g.told.len() == 1
+    // Another button's release changes nothing; its own ends it.
+    e.w.button(3, 0x111, false)
+    e.w.button(3, FIRST_BUTTON, false)
+    assert e.go() == "" && e.w.seat.haul is .None && e.w.seat.pointer.is_some() && e.g.times(POINTER, 0) == 1 && e.g.times(POINTER, 3) == 0
+    e.w.point(4, e.w.seat.x + 5.0, e.w.seat.y)
+    assert e.go() == "" && e.w.windows[0].slot == at.moved(30, 0 - 8)
+}
+
+test "without it, over a tiled one, or with the wheel's button the client hears" {
+    let e = over(50.0, 20.0)
+    e.w.button(1, WHEEL_BUTTON, true)
+    e.w.button(1, WHEEL_BUTTON, false)
+    assert e.go() == "" && e.g.times(POINTER, 3) == 2
+    e.w.seat.mods = [8, 0, 0, 0]
+    e.w.button(1, FIRST_BUTTON, true)
+    e.w.button(1, FIRST_BUTTON, false)
+    assert e.go() == "" && e.g.times(POINTER, 3) == 2
+    e.w.haul_with = modifier_bit("alt")
+    // Locked down counts like held.
+    e.w.seat.mods = [0, 0, 8, 0]
+    e.w.button(1, FIRST_BUTTON, true)
+    e.w.button(1, FIRST_BUTTON, false)
+    assert e.go() == "" && e.g.times(POINTER, 3) == 0
+    let _ = e.w.act(.ToggleFloating)
+    let _ = e.go()
+    let at = e.w.windows[0].slot
+    e.w.point(2, at.x0.to_f64() + 9.0, at.y0.to_f64() + 9.0)
+    e.w.button(2, FIRST_BUTTON, true)
+    assert e.go() == "" && e.w.seat.haul is .None && e.g.times(POINTER, 3) == 1
+    assert modifier_bit("super") == 64 && modifier_bit("ctrl") == 4 && modifier_bit("shift") == 1
+}
+
+test "a window is told one size after the other, and the last when let go" {
+    let e = over(95.0, 95.0)
+    e.w.button(1, 0x111, true)
+    let _ = e.go()
+    assert e.w.seat.cursor == (Cursor.Shape(22))
+    let (x, y) = (e.w.seat.x, e.w.seat.y)
+    e.w.point(2, x + 60.0, y + 70.0)
+    assert e.go() == ""
+    let first = e.w.windows[0].told ?? Told { size: Extent {}, fullscreen: false, maximized: false, tiled: false, active: false }
+    assert first.resizing && first.size.w > 100
+    e.w.point(3, x + 80.0, y + 90.0)
+    assert e.go() == "" && e.w.windows[0].told == .Some(first)
+    // Its answer is what the next waits for, not the pointer.
+    scoot.ask.xdg_surface_ack_configure(mut e.g.out, e.x, last_asked(e.w, e.g, e.s))
+    assert e.go() == "" && e.w.windows[0].told is .Some(t) && t.size.w == first.size.w + 20 && t.resizing
+    e.w.point(4, x + 90.0, y + 90.0)
+    e.w.button(4, 0x111, false)
+    assert e.go() == "" && e.w.windows[0].told is .Some(t) && t.size.w == first.size.w + 30 && !t.resizing
+}
+
+test "a hold ends with its window, its output's size and the lock" {
+    for how in 0u32..4 {
+        let e = over(50.0, 20.0)
+        e.w.button(1, FIRST_BUTTON, true)
+        assert e.w.seat.haul is .Some(_)
+        match how {
+            0 => { let _ = e.w.act(.FocusWorkspace { dir: .Down }) }
+            1 => e.w.resize_output(1, 900, 700)
+            2 => { let _ = e.w.act(.ToggleFloating) }
+            _ => scoot.ask.ext_session_lock_manager_v1_lock(mut e.g.out, LOCKS, e.g.fresh())
+        }
+        assert e.go() == "" && e.w.seat.haul is .None
+        e.w.point(2, e.w.seat.x + 9.0, e.w.seat.y)
+        e.w.button(2, FIRST_BUTTON, false)
+        assert e.go() == ""
+    }
+}
+
+test "pulled at its top left a window grows as the hand goes away from it" {
+    let e = over(5.0, 5.0)
+    let at = e.w.windows[0].slot
+    e.w.button(1, 0x111, true)
+    let _ = e.go()
+    e.w.point(2, e.w.seat.x - 20.0, e.w.seat.y - 30.0)
+    assert e.go() == "" && e.w.windows[0].told is .Some(t) && t.size.w == at.width() + 20 && t.size.h == at.height() + 30
+}
+
+test "a client moves its window by its own press and by nobody else's" {
+    let e = over(50.0, 20.0)
+    e.w.seat.mods = [0, 0, 0, 0]
+    e.w.button(1, FIRST_BUTTON, true)
+    let _ = e.go()
+    let serial = e.w.seat.press
+    e.w.seat.press_client = e.g.c + 1
+    e.w.haul_by_client(e.g.c, 0, serial, .None)
+    assert e.w.seat.haul is .None
+    e.w.seat.press_client = e.g.c
+    e.w.haul_by_client(e.g.c, 0, serial + 1, .None)
+    assert e.w.seat.haul is .None
+    e.w.haul_by_client(e.g.c, 0, serial, .None)
+    assert e.w.seat.haul is .Some(_)
+}
+
+/// As xdg_toplevel numbers them.
+priv fn numbered(e: scoot_core.Edges) -> u32 { (if e.top { 1 } else { 0 }) + (if e.bottom { 2 } else { 0 }) + (if e.left { 4 } else { 0 }) + (if e.right { 8 } else { 0 }) }
+
+priv fn near(x: f64, y: f64) -> u32 { numbered(nearest(scoot_core.Rect { x: 100, y: 200, w: 300, h: 90 }, x, y)) }
+
+test "the edges nearest to the press are the ones that move" {
+    assert near(110.0, 205.0) == 5 && near(390.0, 285.0) == 10 && near(250.0, 205.0) == 1
+    // In the middle the nearer ones, and never none.
+    assert near(240.0, 240.0) == 5 && near(260.0, 250.0) == 10
+    for n in [1u32, 2, 4, 5, 6, 8, 9, 10] {
+        let e = pulled(n) ?? scoot_core.Edges { left: false, right: false, top: false, bottom: false }
+        assert numbered(e) == n
+        assert scootcursor.COUNT > shape_for(.Some(e)) && shape_for(.Some(e)) > 16
+    }
+}

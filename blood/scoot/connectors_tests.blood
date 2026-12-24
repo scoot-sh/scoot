@@ -1,5 +1,5 @@
 /// Every small case, against rules that are slower and plainer than the code.
-namespace scoot.heads
+namespace scoot.connectors
 
 /// The best that can be done, by trying all: bit `k` for each connector that
 /// gets a controller, the first ones worth the most.

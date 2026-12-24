@@ -1,0 +1,47 @@
+/// foot's versions: it had one theme before 1.26, and two since.
+namespace looks
+
+@derive(Copy, Eq)
+pub struct Version { pub major: u64, pub minor: u64, pub patch: u64 }
+
+pub fn Version.old(v: Version) -> bool { v.major < 1 || (v.major == 1 && v.minor < 26) }
+
+/// The first word that reads as two or three numbers.
+pub fn read_version(said: str) -> Option<Version> {
+    for word in std.text.split_views(std.text.replace(said, "\n", " "), " ") {
+        let whole = word.trim()
+        let core = whole[0..scoot_look.find(whole, "-") ?? whole.len()].clone()
+        let parts = core.split(".")
+        if parts.len() < 2 || parts.len() > 3 { continue }
+        if !parts.all({ p => scoot_look.all_digits(p) }) { continue }
+        let n: [u64; 3] = [0; 3]
+        for i in 0..parts.len() { n[i] = std.text.parse_u64(parts[i]) ?? 0 }
+        return .Some(Version { major: n[0], minor: n[1], patch: n[2] })
+    }
+    .None
+}
+
+pub fn foot_version() -> Option<Version> needs { Helpers } {
+    let .Some(tool) = Helpers.find("foot") else { return .None }
+    let ran = try { asked(tool, ["--version"])? } catch { scootctl.Failed { .. } => return .None }
+    if ran.ok { read_version(ran.out) } else { .None }
+}
+
+/// Whether foot refused what only a newer one knows.
+pub fn knows_no_themes(why: str) -> bool {
+    let said = std.text.ascii_lower_str(why)
+    (said.contains("initial-color-theme") || said.contains("colors-dark") || said.contains("colors-light"))
+        && (said.contains("not a valid option") || said.contains("invalid section") || said.contains("not one of"))
+}
+
+/// Whether foot is too old to check a file at all.
+pub fn cannot_check(why: str) -> bool {
+    let said = std.text.ascii_lower_str(why)
+    said.contains("check-config") && (said.contains("unrecognized") || said.contains("unknown option") || said.contains("usage:"))
+}
+
+pub fn old_foot_note(why: str) -> str {
+    let at = scoot_look.rfind(why, ":")
+    let detail = if at is .Some(i) { why[i + 1..].trim() } else { why.trim() }
+    "foot predates the themed fragment (needs 1.26 for initial-color-theme and [colors-dark]/[colors-light]): rendered the legacy [colors] fragment (${cut(detail, 256, "…[truncated]")})"
+}

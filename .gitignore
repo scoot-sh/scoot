@@ -36,3 +36,6 @@ __pycache__/
 # harness writes beside the committed goldens (and CI uploads). The
 # goldens themselves (`look-<name>.png`) are committed.
 crates/scoot/tests/goldens/*.actual.png
+
+# Blood's store, which `blood check` makes beside the workspace.
+.blood/

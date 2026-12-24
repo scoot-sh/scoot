@@ -64,6 +64,10 @@ class Crtc:
         self.active = False
         self.user = 0
         self.seq = 100
+        # What programs may set its colors with, and when its flips were.
+        self.size = 256
+        self.table = None
+        self.times = []
         self.phase = 0.0
         self.sums = {}
 
@@ -549,7 +553,7 @@ class Machine:
 
     def do_getcrtc(self, line, d):
         c = self.of(self.crtcs, struct.unpack_from("<I", d, 12)[0], "controller")
-        struct.pack_into("<5I", d, 16, self.id_of(c.fb), 0, 0, 256, 1 if c.active else 0)
+        struct.pack_into("<5I", d, 16, self.id_of(c.fb), 0, 0, c.size, 1 if c.active else 0)
         d[36:104] = c.mode.packed() if c.mode else bytes(68)
 
     def id_of(self, fb):
@@ -713,7 +717,12 @@ class Machine:
     def do_getgamma(self, line, d):
         raise Refused(E.EINVAL)
 
-    do_setgamma = do_getgamma
+    def do_setgamma(self, line, d):
+        number, size, *at = struct.unpack_from("<IIQQQ", d)
+        c = self.of(self.crtcs, number, "controller")
+        if size != c.size:
+            raise Refused(E.EINVAL, f"a table of {size}")
+        c.table = [struct.unpack(f"<{size}H", self.get(line, a, 2 * size)) for a in at]
 
     def do_getplaneresources(self, line, d):
         at, n = struct.unpack_from("<QI", d)
@@ -815,6 +824,8 @@ class Machine:
         self.shows(c, "flip")
         if c.user is not None and self.events is not None and not self.stuck:
             now = time.monotonic()
+            c.times.append((int(now), int(now % 1 * 1e6) * 1000))
+            del c.times[:-400]
             try:
                 os.write(self.events, struct.pack("<IIQIIII", 2, 32, c.user, int(now), int(now % 1 * 1e6), c.seq, c.id))
             except OSError:

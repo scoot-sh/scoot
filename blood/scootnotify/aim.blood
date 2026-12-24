@@ -1,0 +1,108 @@
+/// Adds to the daemon's answers where things are on the whole desk, for whoever
+/// moves a pointer: only scoot knows where it put a surface.
+namespace scootnotify
+
+/// scoot's answer to a request without arguments; none if it takes too long.
+pub fn ask_scoot(what: str, wait: i32) -> Option<str> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(path) = scootkit.control.scoot_path() else { return .None }
+    try {
+        let call = scootkit.control.Call.to(path, "{\"type\":\"${what}\"}\n")?
+        defer call.close()
+        call.next_line(wait)?
+    } catch { std.os.Errno { .. } => .None }
+}
+
+pub fn ask_outputs() -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } { ask_scoot("outputs", 500) ?? "" }
+
+/// `reply` with its members in order, and a `global` beside each `rect` if
+/// `outputs`, scoot's own answer, tells where the surface is.
+pub fn placed(reply: str, outputs: str) -> str {
+    let doc = try { std.json.Doc.parse(reply)? } catch { std.json.Bad { .. } => return "${reply}\n" }
+    let origin: Option<(i64, i64)> = try {
+        let where_to = std.json.Doc.parse(outputs)?
+        origin_of(doc.root(), where_to.root())
+    } catch { std.json.Bad { .. } => .None }
+    let out: Vec<u8> = []
+    aim(mut out, doc.root(), origin, 0)
+    out.push_byte('\n')
+    out.to_str() ?? reply.clone()
+}
+
+priv fn quad(n: std.json.DocNode) -> Option<[i64; 4]> {
+    if !n.is_array() || n.len() < 4 { return .None }
+    let r: [i64; 4] = [0; 4]
+    for i in 0..4 {
+        let .Some(v) = n.at(i) else { return .None }
+        let .Some(x) = v.as_i64() else { return .None }
+        if x > 1_000_000_000 || x < -1_000_000_000 { return .None }
+        r[i] = x
+    }
+    .Some(r)
+}
+
+/// The room windows get on an output, or all of it.
+priv fn area(output: std.json.DocNode) -> Option<[i64; 4]> {
+    for name in ["usable", "rect"] {
+        let .Some(v) = output.get(name) else { continue }
+        let r: [i64; 4] = [0; 4]
+        let whole = true
+        let i: u64 = 0
+        for side in ["x", "y", "width", "height"] {
+            let n: Option<i64> = if v.get(side) is .Some(s) { s.as_i64() } else { Option<i64>.None }
+            if n is .Some(x) && x.abs() <= 1_000_000_000 { r[i] = x } else { whole = false }
+            i += 1
+        }
+        if whole && (name == "rect" || r[2] > 0 && r[3] > 0) { return .Some(r) }
+    }
+    .None
+}
+
+priv fn origin_of(reply: std.json.DocNode, outputs: std.json.DocNode) -> Option<(i64, i64)> {
+    if !flag_in(reply, "open") || text_in(outputs, "type") != "outputs" { return .None }
+    let .Some(name) = said(reply, "output") else { return .None }
+    let (.Some(size), .Some(m)) = (reply.get("size"), reply.get("margin")) else { return .None }
+    let .Some(margin) = quad(m) else { return .None }
+    let (.Some(w), .Some(h)) = (size.at(0), size.at(1)) else { return .None }
+    let (width, height) = (w.as_i64() ?? 0, h.as_i64() ?? 0)
+    let .Some(all) = outputs.get("outputs") else { return .None }
+    let next = all.elems()
+    while next.next(all) is .Some(o) {
+        if said(o, "name") != .Some(name.clone()) { continue }
+        let .Some(a) = area(o) else { return .None }
+        return .Some((
+            if text_in(reply, "side") == "left" { a[0] + margin[3] } else { a[0] + a[2] - margin[1] - width },
+            if text_in(reply, "edge") == "bottom" { a[1] + a[3] - margin[2] - height } else { a[1] + margin[0] },
+        ))
+    }
+    .None
+}
+
+/// Writes a value; only what is inside of it has places.
+priv fn aim(mut o: Vec<u8>, v: std.json.DocNode, origin: Option<(i64, i64)>, depth: u64) {
+    if v.is_array() {
+        o.push_byte('[')
+        for i in 0..v.len() {
+            if i > 0 { o.push_byte(',') }
+            if v.at(i) is .Some(e) { aim(mut o, e, origin, depth + 1) }
+        }
+        o.push_byte(']')
+        return
+    }
+    if !v.is_object() { return o.push_bytes(v.raw_bytes()) }
+    let names: Vec<str> = []
+    let next = v.fields()
+    while next.next(v) is .Some(f) { names.push(std.text.from_utf8_lossy(f.key())) }
+    let at: Option<[i64; 4]> = if depth > 0 && v.get("rect") is .Some(r) { quad(r) } else { Option<[i64; 4]>.None }
+    if origin is .Some(_) { if depth == 0 { names.push("origin") } else if at is .Some(_) { names.push("global") } }
+    names.sort()
+    o.push_byte('{')
+    for i in 0..names.len() {
+        if i > 0 { o.push_byte(',') }
+        scootkit.text.quote(mut o, names[i])
+        o.push_byte(':')
+        if v.get(names[i]) is .Some(e) { aim(mut o, e, origin, depth + 1) } else if origin is .Some((x, y)) {
+            if at is .Some(r) { o.push_str("[${r[0] + x},${r[1] + y},${r[2]},${r[3]}]") } else { o.push_str("[${x},${y}]") }
+        }
+    }
+    o.push_byte('}')
+}

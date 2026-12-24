@@ -14,6 +14,9 @@ pub fn refused_card(path: str, asked: Option<str>, why: str) -> Arrival {
     Arrival { note: Note { app: "scootnotify", summary: if name == "" { "Config refused" } else { "${name} refused" }, body: text } }
 }
 
+/// Whether the daemon itself says it.
+pub fn is_own(app: str) -> bool { app == "scootnotify" }
+
 priv fn short_error(path: str, why: str) -> str {
     let line = why.replace("config refused: ", "")
     let unread = "cannot read ${path}: "

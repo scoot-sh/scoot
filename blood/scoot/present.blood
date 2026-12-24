@@ -1,0 +1,49 @@
+/// presentation-time: a client hears when a frame of its was on a screen.
+namespace scoot.world
+
+/// The last frame, as clients are told of it.
+@derive(Copy, Eq)
+pub struct Flash {
+    /// Nanoseconds on the monotonic clock.
+    pub at: u64 = 0
+    /// The display itself said so, at a refresh.
+    pub vsync: bool = false
+    /// Nanoseconds from one refresh to the next.
+    pub refresh: u32 = REFRESH_NS
+}
+
+/// Between two frames of an output that nobody's display sets the pace of.
+pub const REFRESH_NS: u32 = 16_666_667
+
+pub fn World.want_feedback(mut w: World, c: u32, id: u32, version: u32, s: u32) {
+    w.claim(c, id, .WpPresentationFeedback, version, NONE)
+    w.clients[c].surfaces[s].pending.feedback.push(id)
+}
+
+/// Something newer took their place before anyone saw them.
+fn World.discard(mut w: World, c: u32, ids: Vec<u32>) {
+    for id in ids {
+        let to = w.to(c, id)
+        scoot.wp_presentation_feedback.send_discarded(mut w.clients[c].out, to)
+        w.retire(c, id)
+    }
+}
+
+/// What surface `s` shows by now was on the output.
+fn World.tell_shown(mut w: World, c: u32, s: u32) {
+    if w.clients[c].surfaces[s].feedback.is_empty() { return }
+    let ids = std.mem.replace(mut w.clients[c].surfaces[s].feedback, [])
+    let entered = w.clients[c].surfaces[s].entered
+    let output = if entered != 0 { entered } else { w.outputs[w.here()].id }
+    let (seconds, rest) = (w.flash.at / 1_000_000_000, (w.flash.at % 1_000_000_000).to_u32())
+    let flags = if w.flash.vsync { scoot.wp_presentation_feedback.KIND_VSYNC } else { 0 }
+    for id in ids {
+        let to = w.to(c, id)
+        for k in 0..w.clients[c].outputs.len() { if w.clients[c].outputs[k].output == output { scoot.wp_presentation_feedback.send_sync_output(mut w.clients[c].out, to, w.clients[c].outputs[k].id) } }
+        scoot.wp_presentation_feedback.send_presented(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), rest, w.flash.refresh, 0, 0, flags)
+        w.retire(c, id)
+    }
+    // Its memory serves the next frame.
+    ids.clear()
+    w.clients[c].surfaces[s].feedback = ids
+}

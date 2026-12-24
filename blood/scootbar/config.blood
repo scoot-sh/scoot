@@ -119,7 +119,7 @@ const NET_ICONS: [str; 4] = [
 priv fn Config.icons(mut c: Config) {
     for d in scootbar.volume.ICONS { let _ = c.arts.add(d) ?? 0 }
     c.bell = c.arts.add(scootbar.bell.BELL) ?? scootbar.view.NO_ART
-    c.moon = c.arts.add(scootbar.bell.MOON) ?? scootbar.view.NO_ART
+    c.moon = c.arts.add(scootkit.art.MOON) ?? scootbar.view.NO_ART
 }
 
 /// The bar with no file: a frosted pill floating a gap from the screen's edge.

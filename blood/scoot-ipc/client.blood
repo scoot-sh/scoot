@@ -83,18 +83,26 @@ pub fn Client.next(mut c: Client) -> Option<Response> needs { std.os.Libc, std.s
 
 /// The same, with a parser that is kept.
 pub fn Client.next_with(mut c: Client, mut doc: std.json.Doc) -> Option<Response> needs { std.os.Libc, std.sys.Clock } fails { Lost } {
-    let ended = false
-    let at = loop {
-        if c.lines.next() is .Some(whole) { break whole }
-        if ended {
-            let .Some(rest) = c.lines.last() else { return .None }
-            break rest
-        }
-        ended = !c.fill()?
-    }
+    let .Some(at) = c.await_line()? else { return .None }
     let line = c.lines.of(at)
     try { std.bytes.validate_utf8(line)? } catch { std.Malformed { .. } => fail Lost { why: "stream did not contain valid UTF-8" } }
     try { .Some(decode_response_with(mut doc, line)?) } catch { Wrong { why, .. } => fail Lost { why } }
+}
+
+/// The next line as it came, from a program that says other things than these
+/// messages.
+pub fn Client.next_line(mut c: Client) -> Option<Vec<u8>> needs { std.os.Libc, std.sys.Clock } fails { Lost } {
+    let .Some(at) = c.await_line()? else { return .None }
+    .Some(c.lines.of(at).to_vec())
+}
+
+priv fn Client.await_line(mut c: Client) -> Option<Span> needs { std.os.Libc, std.sys.Clock } fails { Lost } {
+    let ended = false
+    loop {
+        if c.lines.next() is .Some(whole) { return .Some(whole) }
+        if ended { return c.lines.last() }
+        ended = !c.fill()?
+    }
 }
 
 /// Reads some more; false at the end.

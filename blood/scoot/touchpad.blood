@@ -6,11 +6,6 @@ namespace scoot.world
 /// one's beginning and not of its end.
 struct Pad { id: u32, what: scoot.gesture.What, on: u32 = NONE }
 
-/// The columns of the output's workspace are drawn this far from where they
-/// are, also those that are out of view. Output 0 is none.
-@derive(Copy, Eq)
-struct Pull { output: u64 = 0, by: i64 = 0 }
-
 fn World.idle_ms(w: World) -> u32 { (w.idle.now / 1_000_000 & 0xffff_ffff).to_u32() }
 
 /// The columns the user looks at, and on which output; nothing while a window
@@ -32,30 +27,28 @@ pub fn World.strip(w: World) -> Option<(u64, scoot.gesture.Strip)> {
     .Some((on.n, s))
 }
 
-priv fn World.is_in(w: World, id: scoot_core.WindowId, workspace: u64) -> bool { if w.layout.window_workspace(id) is .Some(at) { at.1 == workspace } else { false } }
+fn World.is_in(w: World, id: scoot_core.WindowId, workspace: u64) -> bool { if w.layout.window_workspace(id) is .Some(at) { at.1 == workspace } else { false } }
 
-/// Draws the columns `by` from where they are. Nothing else knows: clients and
-/// the control socket hear of the end only.
+/// Draws the columns `by` from where they are, also those that are out of view.
+/// Nothing else knows: clients, clicks and the control socket go by their place.
 pub fn World.pull(mut w: World, output: u64, by: i64) {
-    let next = Pull { output, by }
-    if w.pulled == next { return }
-    w.pulled = next
-    restack(mut w)
+    let revealed = w.motion.reveals(output)
+    if !w.motion.hold(output, by) { return }
+    if !revealed { restack(mut w) }
     w.changed = true
 }
 
-pub fn World.unpull(mut w: World) {
-    if w.pulled.output == 0 { return }
-    w.pulled = Pull {}
-    w.moved = true
-}
-
-/// How far from its place the window of placement `p` is drawn, if it is.
-fn World.drawn_at(w: World, p: u64, i: u64) -> Option<i64> {
-    let still: Option<i64> = if w.windows[i].visible { .Some(0) } else { .None }
-    if w.pulled.output == 0 || w.windows[i].output != w.pulled.output || w.windows[i].floating { return still }
-    let .Some(spaces) = w.layout.workspaces(core_id(w.pulled.output)) else { return still }
-    if w.is_in(w.arrangement.placements[p].id, spaces.active) && (w.windows[i].visible || !w.windows[i].fullscreen) { .Some(w.pulled.by) } else { still }
+/// Lets go of the columns, and then does `action`. From where they are drawn
+/// they go to where that leaves them.
+pub fn World.release(mut w: World, action: Option<scoot_core.Action>) {
+    if w.motion.held() is .Some(output) {
+        w.settle()
+        w.freed = .Some((0, 0))
+        for i in 0..w.windows.len() { if w.windows[i].output == output && !w.windows[i].floating && is_drawn(w, i) { w.freed = .Some((w.windows[i].id, w.windows[i].slot.x0)); break } }
+        w.moved = true
+    }
+    if action is .Some(a) { let _ = w.act(a.clone()) }
+    w.settle()
 }
 
 // What clients hear.
@@ -140,11 +133,17 @@ pub fn Server.touchpad(mut s: Server, what: scoot.gesture.What, step: scoot.gest
     match step {
         .Begin { fingers } => {
             if s.swiped is .Theirs { s.world.gesture(time, .Swipe, .End { cancelled: true }) }
-            s.stop_swipe()
+            s.swiped = .Nobodys
+            s.world.settle()
             let rules = s.options.gestures
             if fingers == rules.fingers && rules.does_any() && !s.world.guard.is_shut() && s.world.strip() is .Some((output, strip)) {
-                s.swiped = .Ours { swipe: scoot.gesture.Swipe.new(rules, strip, time), output }
+                // Columns on their way are caught where they are.
+                let by = s.world.motion.pulled(output)
+                if s.world.motion.held() is .Some(other) && other != output { s.world.release(.None) }
+                if by != 0 { s.world.pull(output, by) }
+                s.swiped = .Ours { swipe: scoot.gesture.Swipe.new(rules, strip, time, by.to_f64()), output }
             } else {
+                s.world.release(.None)
                 s.swiped = .Theirs
                 s.world.gesture(time, .Swipe, step)
             }
@@ -164,28 +163,31 @@ pub fn Server.touchpad(mut s: Server, what: scoot.gesture.What, step: scoot.gest
             .Nobodys => {}
             .Theirs => { s.swiped = .Nobodys; s.world.gesture(time, .Swipe, step) }
             .Ours { swipe, output } => {
-                s.stop_swipe()
-                if cancelled || s.world.guard.is_shut() { return }
-                let .Some((now, strip)) = s.world.strip() else { return }
-                if swipe.pulls() && now != output { return }
-                let action: scoot_core.Action = match swipe.end(strip, time) {
-                    .Nothing => return
-                    .Column { index } => .ScrollViewToColumn { index }
-                    .Up => if swipe.rows() is .Window { .FocusWindow { dir: .Up } } else { .FocusWorkspace { dir: .Up } }
-                    .Down => if swipe.rows() is .Window { .FocusWindow { dir: .Down } } else { .FocusWorkspace { dir: .Down } }
-                }
-                let _ = s.world.act(action)
+                s.swiped = .Nobodys
                 s.world.settle()
+                s.world.release(if cancelled { .None } else { s.asked(swipe, output, time) })
             }
         }
     }
 }
 
-/// The columns are where they are again.
+/// What the swipe on `output` that is over asks for.
+priv fn Server.asked(s: Server, swipe: scoot.gesture.Swipe, output: u64, time: u32) -> Option<scoot_core.Action> {
+    if s.world.guard.is_shut() { return .None }
+    let .Some((now, strip)) = s.world.strip() else { return .None }
+    if swipe.pulls() && now != output { return .None }
+    match swipe.end(strip, time) {
+        .Nothing => .None
+        .Column { index } => .Some(.ScrollViewToColumn { index })
+        .Up => .Some(if swipe.rows() is .Window { .FocusWindow { dir: .Up } } else { .FocusWorkspace { dir: .Up } })
+        .Down => .Some(if swipe.rows() is .Window { .FocusWindow { dir: .Down } } else { .FocusWorkspace { dir: .Down } })
+    }
+}
+
+/// Nobody swipes any more; the columns go back.
 pub fn Server.stop_swipe(mut s: Server) {
     s.swiped = .Nobodys
-    s.world.unpull()
-    s.world.settle()
+    s.world.release(.None)
 }
 
 namespace scoot.options

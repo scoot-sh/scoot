@@ -2,7 +2,7 @@
 /// surface, no clock and no pixels; all numbers are device pixels.
 namespace scootnotify
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 pub struct Rect {
     pub x: i64
     pub y: i64
@@ -32,11 +32,13 @@ pub struct Dress {
     /// A dot in the app's color before its name.
     pub dot: bool = false
     pub track: f32 = 0.0
+    /// The weight of the title.
+    pub heavy: i64 = 600
     pub map: Option<Map> = .None
 }
 
 /// Which column of the desk a card's window is in.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Map {
     pub card: u32
     pub column: i64
@@ -44,6 +46,7 @@ pub struct Map {
 }
 
 /// Rows of one text, the first with its letters standing at `y`.
+@derive(Eq)
 pub struct Block {
     pub rows: Vec<Row> = []
     pub x: i64 = 0
@@ -51,6 +54,7 @@ pub struct Block {
     pub pitch: i64 = 0
 }
 
+@derive(Eq)
 pub struct Button {
     pub key: str
     pub label: str
@@ -58,6 +62,7 @@ pub struct Button {
 }
 
 /// The line under a card: who sent it and when, or where a click goes.
+@derive(Eq)
 pub struct Foot {
     pub x: i64
     pub y: i64
@@ -66,6 +71,7 @@ pub struct Foot {
     pub go: str
 }
 
+@derive(Eq)
 pub enum Face {
     /// A value in one line, with a ring that shows it.
     Capsule { ring: Rect, value: u8 }
@@ -73,6 +79,7 @@ pub enum Face {
 }
 
 /// The columns of the desk in small; more to a side is a dot there.
+@derive(Eq)
 pub struct Tether {
     pub cells: Vec<Rect> = []
     pub lit: u64 = 0
@@ -81,6 +88,7 @@ pub struct Tether {
 }
 
 /// A card. Only `rect` is a place in the stack: all else is from its corner.
+@derive(Eq)
 pub struct Shape {
     pub id: u32
     pub critical: bool
@@ -100,12 +108,14 @@ pub struct Shape {
 }
 
 /// Below the cards: how many more there are, and the way to clear all.
+@derive(Eq)
 pub struct Pill {
     pub rect: Rect
     pub more: str
     pub y: i64
 }
 
+@derive(Eq)
 pub struct Stack {
     pub width: i64
     pub height: i64 = 0
@@ -123,7 +133,7 @@ pub const CLEAR_ALL: str = "Clear all"
 
 priv const PAD: i64 = 16
 priv const BETWEEN: i64 = 12
-priv const TILE: i64 = 36
+pub const TILE: i64 = 36
 priv const TILE_GAP: i64 = 14
 priv const CROSS: i64 = 26
 priv const CLOSE_INSET: i64 = 8
@@ -149,8 +159,8 @@ priv const MAX_BUTTONS: u64 = 4
 priv const PILL: i64 = 26
 pub const PILL_PAD: i64 = 12
 priv const PILL_INSET: i64 = 8
-priv const PILL_RADIUS: i64 = 36
-priv const PEEK: i64 = 9
+pub const PILL_RADIUS: i64 = 36
+pub const PEEK: i64 = 9
 priv const SHEET_INSET: i64 = 8
 priv const MAX_SHEETS: i64 = 2
 /// Times that change this close together change at once.
@@ -158,34 +168,34 @@ priv const TOGETHER_MS: u64 = 5000
 
 /// The height of a line of text, and where in it the letters stand.
 @derive(Copy)
-priv struct Line {
+pub struct Line {
     above: i64
     below: i64
     pitch: i64
 }
 
-priv fn line<L: Letters>(l: L, em: f32) -> Line {
+priv fn line<L: Letters>(mut l: L, em: f32) -> Line {
     let above = std.num.max(l.above(em).ceil().to_i64(), 1)
     let below = std.num.max(l.below(em).ceil().to_i64(), 0)
     Line { above, below, pitch: std.num.max((em * 1.18 + 4.0).ceil().to_i64(), above + below) }
 }
 
-priv fn Line.base(m: Line) -> i64 { (m.pitch + m.above - m.below) / 2 }
+pub fn Line.base(m: Line) -> i64 { (m.pitch + m.above - m.below) / 2 }
 
 /// Where letters stand that are centred between `y` and `y + h`.
-priv fn Line.centred(m: Line, y: i64, h: i64) -> i64 { y + (h + m.above - m.below) / 2 }
+pub fn Line.centred(m: Line, y: i64, h: i64) -> i64 { y + (h + m.above - m.below) / 2 }
 
 pub fn foot_size(em: f32) -> f32 { em * 11.0 / 13.0 }
 pub fn label_size(em: f32) -> f32 { em * 12.0 / 13.0 }
 
 /// The stack of `cards`, which are oldest first.
-pub fn stack<L: Letters>(cards: [Card], d: Dress, l: L, now: u64) -> Stack needs { Zone } {
+pub fn stack<L: Letters>(cards: [Card], d: Dress, mut l: L, now: u64) -> Stack needs { Zone } {
     let s = Stack { width: std.num.max(d.width, 10) }
     let times: Vec<u64> = []
     let y: i64 = 0
     for back in 1..=std.num.min(cards.len(), std.num.max(d.visible, 1)) {
         let c = cards[cards.len() - back]
-        let shape = shaped(c, d, s.width, y, l, now)
+        let shape = shaped(c, d, s.width, y, mut l, now)
         if d.relative && shape.face is .Full { .. } { if age(c.created, now, d.twelve).1 is .Some(at) { times.push(at) } }
         y = shape.rect.bottom() + BETWEEN
         s.cards.push(shape)
@@ -203,9 +213,9 @@ pub fn stack<L: Letters>(cards: [Card], d: Dress, l: L, now: u64) -> Stack needs
     let peeks = PEEK * s.sheets.len().to_i64()
     s.height = last.bottom() + peeks
     if cards.len() >= 2 {
-        let m = line(l, foot_size(d.em))
+        let m = line(mut l, foot_size(d.em))
         let more = if s.hidden == 0 { "" } else { "${s.hidden} more · " }
-        let w = std.num.min(measure(l, more, foot_size(d.em)) + measure(l, CLEAR_ALL, foot_size(d.em)) + 2 * PILL_PAD, s.width)
+        let w = std.num.min(measure(mut l, more, foot_size(d.em)) + measure(mut l, CLEAR_ALL, foot_size(d.em)) + 2 * PILL_PAD, s.width)
         let rect = Rect { x: if d.left { 0 } else { s.width - w }, y: s.height + BETWEEN, w, h: PILL }
         s.pill = .Some(Pill { rect, more, y: m.centred(rect.y, PILL) })
         s.height = rect.bottom()
@@ -249,13 +259,13 @@ priv fn Stack.gather(mut s: Stack, d: Dress) {
 }
 
 /// One card, whose top is at `y` in the stack.
-priv fn shaped<L: Letters>(c: Card, d: Dress, width: i64, y: i64, l: L, now: u64) -> Shape needs { Zone } {
+priv fn shaped<L: Letters>(c: Card, d: Dress, width: i64, y: i64, mut l: L, now: u64) -> Shape needs { Zone } {
     let n = c.note
     let critical = n.urgency == .Critical
     // A value is worth a line of its own, unless the card must be read.
     let value: Option<u8> = if critical { .None } else { n.value }
     let slim = value is .Some(_)
-    let m = line(l, d.em)
+    let m = line(mut l, d.em)
     let pad = if slim { LINE_PAD } else { PAD }
     let side = d.border + PAD + (if d.pill { PILL_INSET } else { 0 })
     let right = side + std.num.max(width - 2 * side, 0)
@@ -275,20 +285,20 @@ priv fn shaped<L: Letters>(c: Card, d: Dress, width: i64, y: i64, l: L, now: u64
     let title_room = if slim { std.num.max(ring.x - x - RING_GAP, 0) } else { std.num.max(column - (CROSS - CLOSE_INSET), 0) }
     let title = Block { x, y: top + m.base(), pitch: m.pitch }
     let bold: [Run; 1] = [Run { from: 0, style: Style { bold: true } }]
-    rows(l, summary, bold, Setting { em: d.em, room: std.num.min(title_room, room), most: if slim { 1 } else { 2 }, track: d.track }, mut title.rows)
+    rows(mut l, summary, bold, Setting { em: d.em, room: std.num.min(title_room, room), most: if slim { 1 } else { 2 }, track: d.track, heavy: d.heavy }, mut title.rows)
     let at = if slim { top + LINE_TILE } else { top + title.rows.len().to_i64() * m.pitch }
 
     let body = Block { x, y: at + m.base(), pitch: m.pitch }
     let bar: Option<Rect> = .None
     if !slim {
-        rows(l, n.body, n.runs, Setting { em: d.em, room, most: std.num.max(d.body_lines, 1) }, mut body.rows)
+        rows(mut l, n.body, n.runs, Setting { em: d.em, room, most: std.num.max(d.body_lines, 1) }, mut body.rows)
         at += body.rows.len().to_i64() * m.pitch
         if n.value is .Some(_) {
             bar = .Some(Rect { x, y: at + BAR_ABOVE, w: room, h: BAR })
             at += BAR_ABOVE + BAR
         }
     }
-    let buttons = buttons(c.actions, x, at + BUTTON_ABOVE, if slim { column } else { room }, l, label_size(d.em))
+    let buttons = buttons(c.actions, x, at + BUTTON_ABOVE, if slim { column } else { room }, mut l, label_size(d.em))
     if buttons.len() > 0 { at += BUTTON_ABOVE + BUTTON }
 
     let time = ""
@@ -301,13 +311,13 @@ priv fn shaped<L: Letters>(c: Card, d: Dress, width: i64, y: i64, l: L, now: u64
         }
         at += FOOT_ABOVE
         let em = foot_size(d.em)
-        let f = line(l, em)
+        let f = line(mut l, em)
         let fx = x + (if d.dot { DOT + DOT_GAP } else { 0 })
         let left = std.num.max(right - fx, 0)
         time = if d.relative { age(c.created, now, d.twelve).0 } else { time_of(c.created, now, d.twelve) }
-        let app = cut_to(l, n.app, em, std.num.max(left - measure(l, " · ${time}", em), 0))
+        let app = cut_to(mut l, n.app, em, std.num.max(left - measure(mut l, " · ${time}", em), 0))
         let arrow = if l.has(0x2192) { "→" } else if l.has(0x203a) { "›" } else { ">" }
-        let go = if n.app == "scootnotify" { "" } else { cut_to(l, "Go to ${n.app} ${arrow}", em, left) }
+        let go = if n.app == "scootnotify" { "" } else { cut_to(mut l, "Go to ${n.app} ${arrow}", em, left) }
         let dot: Option<Rect> = if d.dot { .Some(Rect { x, y: at + f.pitch / 2 - DOT / 2, w: DOT, h: DOT }) } else { Option<Rect>.None }
         let badge: Option<Rect> = if critical { .Some(Rect { x: icon.x + tile + BADGE_OVER - BADGE, y: std.num.max(icon.y - BADGE_OVER, 0), w: BADGE, h: BADGE }) } else { Option<Rect>.None }
         let foot = Foot { x: fx, y: at + f.base(), app, go }
@@ -324,12 +334,12 @@ priv fn shaped<L: Letters>(c: Card, d: Dress, width: i64, y: i64, l: L, now: u64
 }
 
 /// A row of the actions that have a button; too wide, all get the same room.
-priv fn buttons<L: Letters>(actions: [Action], x: i64, y: i64, room: i64, l: L, em: f32) -> Vec<Button> {
+priv fn buttons<L: Letters>(actions: [Action], x: i64, y: i64, room: i64, mut l: L, em: f32) -> Vec<Button> {
     let row: Vec<Button> = []
     let total: i64 = -BUTTON_GAP
     for a in actions {
         if a.key == "default" || row.len() == MAX_BUTTONS { continue }
-        let w = measure(l, a.label, em) + 2 * BUTTON_PAD
+        let w = measure(mut l, a.label, em) + 2 * BUTTON_PAD
         row.push(Button { key: a.key.clone(), label: a.label.clone(), rect: Rect { x: 0, y, w, h: BUTTON } })
         total += w + BUTTON_GAP
     }
@@ -339,7 +349,7 @@ priv fn buttons<L: Letters>(actions: [Action], x: i64, y: i64, room: i64, l: L, 
         if total > room { b.rect.w = std.num.max(room - BUTTON_GAP * (n - 1), 0) / n }
         b.rect.w = std.num.max(b.rect.w, 1)
         b.rect.x = at
-        b.label = cut_to(l, b.label, em, std.num.max(b.rect.w - 2 * BUTTON_PAD, 1))
+        b.label = cut_to(mut l, b.label, em, std.num.max(b.rect.w - 2 * BUTTON_PAD, 1))
         at += b.rect.w + BUTTON_GAP
     }
     row

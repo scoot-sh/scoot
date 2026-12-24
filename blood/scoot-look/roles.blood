@@ -1,0 +1,239 @@
+/// A palette and terminal colors that can be read, out of a picture's colors.
+/// Each role starts at a lightness and a chroma that look right and walks away
+/// from the background until its contrast is enough.
+namespace scoot_look
+
+/// Where the accent came from.
+pub enum AccentFrom { Cluster { at: u64 }, Hue { degrees: f64 }, Foreground }
+
+pub struct Roles {
+    pub background: Rgb
+    pub surface: Rgb
+    pub foreground: Rgb
+    pub dim: Rgb
+    pub border: Rgb
+    pub accent: Rgb
+    pub accent_ink: Rgb
+    pub urgent: Rgb
+    pub from: AccentFrom
+}
+
+const WALK_STEP: f64 = 0.01
+const WALK_STEPS: u32 = 100
+/// Less chroma than this is no color to take an accent from.
+const COLORED: f64 = 0.04
+/// What a chroma lowered to fit in sRGB may be over by.
+const PICTURE_SLACK: f64 = 0.000_000_001
+
+pub fn picture_lch(l: f64, a: f64, b: f64) -> Lch {
+    let h = std.f64.atan2(b, a) * 180.0 / std.f64.PI
+    Lch { l, c: (a * a + b * b).sqrt(), h: if h < 0.0 { h + 360.0 } else { h } }
+}
+
+pub fn Cluster.lch(c: Cluster) -> Lch { picture_lch(c.at[0].to_f64() / PARTS, c.at[1].to_f64() / PARTS, c.at[2].to_f64() / PARTS) }
+
+pub fn lch_of(c: Rgb) -> Lch {
+    let v = c.lab()
+    picture_lch(v.l, v.a, v.b)
+}
+
+pub fn Lch.shown(c: Lch) -> Fitted { Lch { l: c.l, c: std.f64.max(c.c, 0.0), h: c.h }.fit(PICTURE_SLACK) }
+
+/// How far apart two colors look.
+pub fn apart(a: Rgb, b: Rgb) -> f64 {
+    let (x, y) = (a.lab(), b.lab())
+    let (l, p, q) = (x.l - y.l, x.a - y.a, x.b - y.b)
+    (l * l + p * p + q * q).sqrt()
+}
+
+/// The first color from `start` on, lighter or darker by steps, that passes;
+/// the last one tried when none does.
+pub fn walk(start: Lch, lighter: bool, mut ok: bool, pass: |Rgb, f64| -> bool) -> Rgb {
+    ok = false
+    let last = start.shown().color
+    for i in 0..=WALK_STEPS {
+        let away = i.to_f64() * WALK_STEP
+        let l = if lighter { start.l + away } else { start.l - away }
+        if !(l >= 0.0 && l <= 1.0) { break }
+        let f = Lch { l, c: start.c, h: start.h }.shown()
+        last = f.color
+        if pass(f.color, f.chroma) {
+            ok = true
+            break
+        }
+    }
+    last
+}
+
+/// The color a whole picture leans to, or its parts about as light as `near`.
+priv fn cast(all: Vec<Cluster>, near: Option<f64>) -> Lch {
+    let (a, b, total): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for c in all {
+        if near is .Some(l) && (c.lch().l - l).abs() > 0.25 { continue }
+        let w = c.weight.to_f64()
+        a += c.at[1].to_f64() * w
+        b += c.at[2].to_f64() * w
+        total += w
+    }
+    if total <= 0.0 { Lch { l: 0.0, c: 0.0, h: 0.0 } } else { picture_lch(0.0, a / total / PARTS, b / total / PARTS) }
+}
+
+/// The darkest color for a dark look, the lightest for a light one, of those
+/// that fill a tenth of the picture.
+priv fn ground(all: Vec<Cluster>, dark: bool) -> Lch {
+    if all.len() == 0 { return Lch { l: 0.5, c: 0.0, h: 0.0 } }
+    let total: i64 = 0
+    for c in all { total += c.weight }
+    let pick: Option<Cluster> = .None
+    for c in all {
+        if c.weight * 10 < total { continue }
+        let better = match pick { .Some(p) => if dark { c.at[0] < p.at[0] } else { c.at[0] > p.at[0] }, .None => true }
+        if better { pick = .Some(c) }
+    }
+    (pick ?? all[0]).lch()
+}
+
+/// The state tints of the defaults: hover, pressed and selected.
+const HOVER: u8 = 20
+const PRESSED: u8 = 56
+const SELECTED: u8 = 46
+
+pub fn roles_of(all: Vec<Cluster>, dark: bool) -> Roles {
+    let base = ground(all, dark)
+    let (tone, near) = (cast(all, .None), cast(all, .Some(base.l)))
+    let (c, h) = if base.c >= 0.02 { (base.c, base.h) } else { (std.f64.max(base.c, near.c * 0.5), near.h) }
+    let back = if dark { Lch { l: std.f64.clamp(base.l, 0.20, 0.30), c: std.f64.min(c, 0.045), h } } else { Lch { l: std.f64.clamp(base.l, 0.93, 0.975), c: std.f64.min(c, 0.025), h } }
+    let background = back.shown().color
+    let surface = Lch { l: std.f64.clamp(back.l + if dark { 0.045 } else { 0.025 }, 0.0, 1.0), c: back.c, h }.shown().color
+    let ok = false
+
+    let foreground = walk(Lch { l: if dark { 0.93 } else { 0.24 }, c: std.f64.min(back.c, 0.015), h }, dark, mut ok) { ink, _ =>
+        contrast(ink, background) >= 7.0 && contrast(ink, blend(background, ink, HOVER)) >= 4.5 && contrast(ink, blend(background, ink, PRESSED)) >= 4.5
+    }
+    let front = lch_of(foreground)
+    let (selected, pressed) = (blend(background, foreground, SELECTED), blend(background, foreground, PRESSED))
+    let dim = walk(Lch { l: back.l + (front.l - back.l) * 0.60, c: std.f64.min(back.c * 1.2, 0.03), h }, dark, mut ok) { ink, _ =>
+        contrast(ink, surface) >= 4.5 && contrast(ink, background) >= 3.0
+    }
+
+    let grounds = [background, selected, pressed]
+    let from = AccentFrom.Foreground
+    let accent = accent_of(all, tone, grounds, dark, mut from) ?? foreground
+    let a = lch_of(accent)
+    let border = walk(Lch { l: back.l + (front.l - back.l) * 0.40, c: std.f64.min(a.c * 0.3, 0.05), h: a.h }, dark, mut ok) { ink, _ => contrast(ink, background) >= 3.0 }
+
+    let red: f64 = 25.0
+    for hue in [25.0f64, 5.0, 45.0, 350.0] {
+        if a.c < COLORED || hue_delta(a.h, hue).abs() >= 30.0 {
+            red = hue
+            break
+        }
+    }
+    let urgent = walk(Lch { l: if dark { 0.70 } else { 0.52 }, c: 0.17, h: red }, dark, mut ok) { ink, _ => contrast(ink, background) >= 3.0 }
+    Roles { background, surface, foreground, dim, border, accent, accent_ink: ink_on(accent, background, dark), urgent, from }
+}
+
+priv fn ink_on(accent: Rgb, background: Rgb, dark: bool) -> Rgb {
+    for ink in if dark { [background, BLACK, WHITE] } else { [background, WHITE, BLACK] } { if contrast(ink, accent) >= 4.5 { return ink } }
+    if contrast(BLACK, accent) >= contrast(WHITE, accent) { BLACK } else { WHITE }
+}
+
+priv struct Lead { at: u64, lch: Lch, pull: f64 }
+
+/// The picture's strongest color that can be read on every ground, else a hue
+/// it leans to, else a plain blue, green or red.
+priv fn accent_of(all: Vec<Cluster>, tone: Lch, grounds: [Rgb; 3], dark: bool, mut from: AccentFrom) -> Option<Rgb> {
+    let ok = false
+    let leads: Vec<Lead> = []
+    for i in 0..all.len() {
+        let lch = all[i].lch()
+        if lch.c >= COLORED { leads.push(Lead { at: i, lch, pull: lch.c * all[i].weight.to_f64() }) }
+    }
+    // Stable, so of two that pull the same the heavier stays first.
+    leads.sort_by { a, b => if a.pull > b.pull { .Less } else if a.pull < b.pull { .Greater } else { .Equal } }
+    for lead in leads {
+        let l = if dark { std.f64.clamp(lead.lch.l, 0.70, 0.88) } else { std.f64.clamp(lead.lch.l, 0.40, 0.58) }
+        let c = walk(Lch { l, c: std.f64.clamp(lead.lch.c, 0.11, 0.22), h: lead.lch.h }, dark, mut ok) { ink, chroma => stands_out(ink, chroma, grounds) }
+        if ok {
+            from = .Cluster { at: lead.at }
+            return .Some(c)
+        }
+    }
+    for h in [tone.h, 250.0, 145.0, 25.0] {
+        if h == tone.h && tone.c < 0.006 { continue }
+        let c = walk(Lch { l: if dark { 0.75 } else { 0.50 }, c: 0.14, h }, dark, mut ok) { ink, chroma => stands_out(ink, chroma, grounds) }
+        if ok {
+            from = .Hue { degrees: h }
+            return .Some(c)
+        }
+    }
+    .None
+}
+
+priv fn stands_out(ink: Rgb, chroma: f64, grounds: [Rgb; 3]) -> bool {
+    chroma >= 0.08 && contrast(ink, grounds[0]) >= 3.0 && contrast(ink, grounds[1]) >= 3.0 && contrast(ink, grounds[2]) >= 3.0
+}
+
+/// Red, green, yellow, blue, magenta and cyan.
+const HUES: [f64; 6] = [25.0, 145.0, 90.0, 255.0, 330.0, 200.0]
+
+/// How far a hue is pulled to the nearest the picture has: at most 15 degrees,
+/// and only by one within 50.
+priv fn pull(base: f64, all: Vec<Cluster>) -> f64 {
+    let (best, weight): (f64, i64) = (std.f64.INFINITY, 0)
+    for c in all {
+        let v = c.lch()
+        if v.c < COLORED { continue }
+        let d = hue_delta(base, v.h)
+        if d.abs() < best.abs() || (d.abs() == best.abs() && c.weight > weight) {
+            best = d
+            weight = c.weight
+        }
+    }
+    if best.abs() <= 50.0 { std.f64.clamp(best, -15.0, 15.0) } else { 0.0 }
+}
+
+priv fn hued(h: f64, bright: bool, dark: bool, background: Rgb) -> Rgb {
+    let l = if dark { if bright { 0.80 } else { 0.72 } } else if bright { 0.46 } else { 0.52 }
+    let ok = false
+    walk(Lch { l, c: if bright { 0.14 } else { 0.13 }, h }, dark, mut ok) { ink, _ => contrast(ink, background) >= 3.0 }
+}
+
+/// The sixteen terminal colors: the usual hues, turned toward the picture's as
+/// long as any two still look apart.
+pub fn terminal_of(all: Vec<Cluster>, r: Roles, dark: bool) -> [Rgb; 16] {
+    let turns: [f64; 6] = [0.0; 6]
+    for i in 0..6u64 { turns[i] = pull(HUES[i], all) }
+    let out: [Rgb; 16] = [BLACK; 16]
+    let round: u64 = 0
+    loop {
+        for i in 0..6u64 {
+            let h = wrap_hue(HUES[i] + turns[i])
+            out[1 + i] = hued(h, false, dark, r.background)
+            out[9 + i] = hued(h, true, dark, r.background)
+        }
+        if round == 8 { break }
+        round += 1
+        let close: [bool; 6] = [false; 6]
+        for i in 0..6u64 { for j in i + 1..6 {
+            if apart(out[1 + i], out[1 + j]) < 0.07 || apart(out[9 + i], out[9 + j]) < 0.07 {
+                close[i] = true
+                close[j] = true
+            }
+        } }
+        let moved = false
+        for i in 0..6u64 {
+            if !close[i] || turns[i] == 0.0 { continue }
+            turns[i] = if turns[i].abs() <= 1.0 { 0.0 } else { turns[i] / 2.0 }
+            moved = true
+        }
+        if !moved { break }
+    }
+    let (back, front) = (lch_of(r.background), lch_of(r.foreground))
+    let ok = false
+    out[0] = Lch { l: std.f64.clamp(if dark { back.l + 0.07 } else { back.l - 0.07 }, 0.0, 1.0), c: back.c, h: back.h }.shown().color
+    out[7] = r.dim
+    out[8] = walk(Lch { l: back.l + (front.l - back.l) * 0.45, c: back.c, h: back.h }, dark, mut ok) { ink, _ => contrast(ink, r.background) >= 3.0 }
+    out[15] = r.foreground
+    out
+}

@@ -1,0 +1,60 @@
+namespace scoot.corner
+
+test "the masks are the Rust compositor's, pixel by pixel" {
+    // bench/corner-curves.sh prints this number from the Rust source.
+    let sum: u64 = 0xcbf2_9ce4_8422_2325
+    for profile in [Profile.Circular, .Continuous] {
+        for radius in [1i64, 2, 3, 7, 12, 18, 31, 64] {
+            for by in [0i64, 1, 3, 8] {
+                let m = Mask.new(radius, by, profile)
+                sum = more(sum, m.radius)
+                for y in 0..m.radius {
+                    sum = more(more(sum, m.any(y)), m.full(y))
+                    if by == 0 { sum = more(sum, m.stair(y)) }
+                    for x in 0..m.radius { sum = more(sum, m.covered(x, y).to_i64()) }
+                }
+            }
+        }
+    }
+    assert sum == 0xb99e48056b8e202d
+}
+
+priv fn more(sum: u64, n: i64) -> u64 { (sum ^ n.to_u64()).wrapping_mul(0x100_0000_01b3) }
+
+/// Drawn pixel by pixel, the runs must come to what the mask says.
+priv fn cuts_right(mut t: std.Tape) -> bool {
+    let clip = scoot.world.Rect.sized(5, 4, 1 + t.pick(40).to_i64(), 1 + t.pick(40).to_i64())
+    let radius = std.num.min(t.pick(20).to_i64(), std.num.min(clip.width(), clip.height()) / 2)
+    let r = Round { clip, radius, profile: if t.bool() { .Circular } else { .Continuous }, edge: [Edge.Stair, .Under, .Mixed][t.pick(3)] }
+    let m = Mask.new(radius, 0, r.profile)
+    let part = scoot.world.Rect.sized(t.pick(20).to_i64(), t.pick(20).to_i64(), 1 + t.pick(50).to_i64(), 1 + t.pick(50).to_i64())
+    let runs: Vec<Run> = []
+    r.runs(m, part, mut runs)
+    for y in 0i64..75 {
+        for x in 0i64..75 {
+            let at = scoot.world.Rect.sized(x, y, 1, 1)
+            let (seen, level): (u64, u32) = (0, 0)
+            for q in runs { if q.part.covers(at) { seen += 1; level = q.level } }
+            if seen > 1 { return false }
+            let want: u32 = if !part.covers(at) { 0 } else if !clip.covers(at) { 64 } else {
+                let (dx, dy) = (std.num.min(x - clip.x0, clip.x1 - 1 - x), std.num.min(y - clip.y0, clip.y1 - 1 - y))
+                match r.edge {
+                    .Under => if dx >= m.any(dy) { 64 } else { 0 }
+                    .Stair => if dx >= m.stair(dy) { 64 } else { 0 }
+                    .Mixed => (m.covered(dx, dy) * 64 + 127) / 255
+                }
+            }
+            if level != want { return false }
+        }
+    }
+    true
+}
+
+test "cutting the corners off leaves each pixel once, as far as it is inside" { verify.property(seed: 4, trials: 300) { mut t => cuts_right(mut t) } }
+
+test "a shape too small for its corners has rounder ones, and one with none is whole" {
+    let runs: Vec<Run> = []
+    let part = scoot.world.Rect.sized(0, 0, 9, 9)
+    Round { clip: part }.runs(Mask.new(0, 0, .Circular), part, mut runs)
+    assert runs == [Run { part }]
+}

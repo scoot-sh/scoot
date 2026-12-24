@@ -1,0 +1,82 @@
+/// The frames around windows on their way from one look's colors to the next's.
+namespace scoot.world
+
+@derive(Copy, Eq)
+priv struct Chrome { own: [u32; 2], tint: f32, glow: f32 }
+
+priv fn Look.chrome(l: Look) -> Chrome { Chrome { own: l.own, tint: l.tint, glow: l.glow } }
+
+priv fn Look.put(mut l: Look, c: Chrome) {
+    l.own = c.own
+    l.active = filled(c.own[0])
+    l.idle = filled(c.own[1])
+    l.tint = c.tint
+    l.glow = c.glow
+}
+
+pub struct Wash {
+    /// The ground, then both colors; none when only the rest changes.
+    priv shift: Option<scoot_look.Shift>
+    priv fade: scootkit.ease.Fade
+    priv since: u64
+    priv from: Chrome
+    priv to: Chrome
+}
+
+priv fn paint(c: u32) -> scoot_look.Paint { scoot_look.Paint { color: scoot_look.Rgb { r: (c >> 16 & 255).to_u8(), g: (c >> 8 & 255).to_u8(), b: (c & 255).to_u8() }, alpha: (c >> 24).to_u8() } }
+
+priv fn unpaint(p: scoot_look.Paint) -> u32 { p.alpha.to_u32() << 24 | p.color.r.to_u32() << 16 | p.color.g.to_u32() << 8 | p.color.b.to_u32() }
+
+/// Puts a look on. The colors of the frames take `over` for it; everything
+/// else is there at once. What is on its way already goes on from where it is.
+pub fn World.wear(mut w: World, look: Look, over: Option<scootkit.ease.Fade>) {
+    let shown = w.look
+    let goal = if w.wash is .Some(h) { h.to } else { shown.chrome() }
+    w.look = look
+    if look.chrome() == goal {
+        w.look.put(shown.chrome())
+    } else {
+        w.wash = .None
+        if over is .Some(fade) && shown.chrome() != look.chrome() {
+            let (from, to) = (shown.chrome(), look.chrome())
+            w.wash = .Some(Wash {
+                shift: scoot_look.Shift.new([paint(shown.background), paint(from.own[0]), paint(from.own[1])], [paint(look.background), paint(to.own[0]), paint(to.own[1])])
+                fade, since: w.idle.now, from, to
+            })
+            w.look.put(from)
+        }
+    }
+    if w.look == shown && w.wash is .None { return }
+    // Shadows and glows lie on the outputs like windows do.
+    w.moved = true
+    w.changed = true
+}
+
+/// It is `now`: the colors go on.
+fn World.wash_on(mut w: World, now: u64) {
+    let .Some(h) = w.wash else { return }
+    let part = h.fade.at(if now > h.since { now - h.since } else { 0 })
+    let c = h.to
+    if part < 1.0 {
+        let k = part.to_f32()
+        c = Chrome { own: h.from.own, tint: h.from.tint + (h.to.tint - h.from.tint) * k, glow: h.from.glow + (h.to.glow - h.from.glow) * k }
+        if h.shift is .Some(s) {
+            let out: [scoot_look.Paint; 3] = [scoot_look.Paint { color: scoot_look.Rgb { r: 0u8, g: 0u8, b: 0u8 } }; 3]
+            s.at(part, mut out)
+            c.own = [unpaint(out[1]), unpaint(out[2])]
+        }
+    }
+    let glows = c.glow != w.look.glow
+    w.look.put(c)
+    if part >= 1.0 { w.wash = .None }
+    w.retint()
+    // A glow reaches further the stronger it is.
+    if glows { w.moved = true }
+    w.changed = true
+}
+
+/// Whether the next frame differs from this one with nobody doing anything.
+pub fn World.animates(w: World) -> bool { w.wash is .Some(_) || !w.motion.is_still() }
+
+/// The same for output `id` alone.
+pub fn World.animates_on(w: World, id: u64) -> bool { w.wash is .Some(_) || w.motion.is_on(id) }

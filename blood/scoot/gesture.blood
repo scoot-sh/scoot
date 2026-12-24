@@ -61,6 +61,8 @@ priv enum Way { Unknown, Along, Across }
 @derive(Copy)
 pub struct Swipe {
     rules: Rules
+    /// How far the columns were pulled already; no motion of these fingers.
+    from: f64
     x: f64 = 0.0
     y: f64 = 0.0
     way: Way = .Unknown
@@ -77,10 +79,11 @@ pub struct Swipe {
 @derive(Copy, Eq, Show)
 pub enum End { Nothing, Column { index: u64 }, Up, Down }
 
-pub fn Swipe.new(rules: Rules, s: Strip, time: u32) -> Swipe {
+/// Fingers came down while the columns were `from` their place.
+pub fn Swipe.new(rules: Rules, s: Strip, time: u32, from: f64) -> Swipe {
     let high = if s.columns.is_empty() { 0 } else { s.left - s.columns[0] }
     let beyond = if s.columns.is_empty() { 0 } else { std.num.max(s.end - s.columns[0] - s.width, 0) }
-    Swipe { rules, low: (high - beyond).to_f64(), high: high.to_f64(), give: PAST * s.width.to_f64(), at: time }
+    Swipe { rules, from, by: from, low: (high - beyond).to_f64(), high: high.to_f64(), give: PAST * s.width.to_f64(), at: time }
 }
 
 /// Past the ends it gives less and less, and never more than `give`.
@@ -102,7 +105,7 @@ pub fn Swipe.pull(mut s: Swipe, dx: f64, dy: f64, time: u32) -> Option<f64> {
     if fresh && std.num.max(s.x.abs(), s.y.abs()) >= LOCK { s.way = if s.x.abs() >= s.y.abs() { .Along } else { .Across } }
     if !s.pulls() { return .None }
     let was = s.by
-    s.by = stretch(s.x, s.low, s.high, s.give)
+    s.by = stretch(s.from + s.x, s.low, s.high, s.give)
     // The first step holds all that was not known to be one yet.
     if fresh { s.speed = 0.0 } else {
         let before = if since > REST_MS { 0.0 } else { s.speed }

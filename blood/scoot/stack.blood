@@ -22,10 +22,15 @@ pub struct Root {
     pub around: Rect = Rect {}
     /// Whether that window draws its own frame.
     pub frames_itself: bool = false
+    /// For a window, whether it is in focus and what of it may be seen.
+    pub active: bool = false
+    pub limit: Rect = Rect {}
+    /// It is no column, and does not go where fingers pull those.
+    pub stays: bool = false
 }
 
 @derive(Copy, Eq, Show)
-pub enum RootKind { Window, Layer, Popup, Ring, ActiveRing, Pane }
+pub enum RootKind { Window, Layer, Popup, Ring, ActiveRing, Shade, Glow, Pane }
 
 /// The bounds of a surface and all under it, in its own coordinates. No
 /// deeper than `MAX_DEPTH`.
@@ -69,8 +74,9 @@ priv fn measure(mut w: World) {
     }
 }
 
-/// Puts down what is on the outputs, bottom to top.
-priv fn restack(mut w: World) {
+/// Puts down what is on the outputs, bottom to top, all of it where it
+/// belongs: how far that is from where it is drawn, `compose` adds.
+fn restack(mut w: World) {
     w.stack.clear()
     if w.guard.is_shut() {
         w.stack_panes()
@@ -79,16 +85,27 @@ priv fn restack(mut w: World) {
     }
     for level in 0u32..2 { stack_layers(mut w, level) }
     // Rings lie under all tiled windows, each floating one's just under it.
-    for p in 0..w.arrangement.placements.len() { if !w.arrangement.placements[p].floating { stack_ring(mut w, p) } }
+    // Under those lie the shadows, the first window's on top, and the glow.
+    if w.look.shadow != .None {
+        let p = w.arrangement.placements.len()
+        while p > 0 { p -= 1; if !w.arrangement.placements[p].floating { stack_frame(mut w, p, .Shade) } }
+    }
+    for p in 0..w.arrangement.placements.len() { if !w.arrangement.placements[p].floating { stack_frame(mut w, p, .Glow) } }
+    for p in 0..w.arrangement.placements.len() { if !w.arrangement.placements[p].floating { stack_frame(mut w, p, .Ring) } }
     for p in 0..w.arrangement.placements.len() {
-        if w.arrangement.placements[p].floating { stack_ring(mut w, p) }
+        if w.arrangement.placements[p].floating { for kind in [RootKind.Shade, .Glow, .Ring] { stack_frame(mut w, p, kind) } }
         let .Some(i) = w.window_at(w.arrangement.placements[p].id.n) else { continue }
         if !(w.windows[i].phase is .Shown) { continue }
-        let .Some(pulled) = w.drawn_at(p, i) else { continue }
+        if !is_drawn(w, i) { continue }
         let x: view Window = w.windows[i]
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, x: x.slot.x0 - x.geometry.x0 + pulled, y: x.slot.y0 - x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, stays: x.floating || x.fullscreen, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+        if !x.fullscreen && w.look.radius > 0 {
+            root.around = framed(x)
+            root.limit = Rect.sized(x.slot.x0, x.slot.y0, x.geometry.width(), x.geometry.height())
+            root.active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: x.id })
+        }
         w.stack.push(root)
-        stack_popups(mut w, root, x.geometry.x0, x.geometry.y0, 0)
+        stack_popups(mut w, Root { around: Rect {}, limit: Rect {}, active: false, ..root }, x.geometry.x0, x.geometry.y0, 0)
     }
     stack_layers(mut w, 2)
     stack_layers(mut w, 3)
@@ -96,14 +113,27 @@ priv fn restack(mut w: World) {
     tell_entered(mut w)
 }
 
-priv fn stack_ring(mut w: World, p: u64) {
+/// What a frame goes around: the window as far as it fills its place.
+priv fn framed(x: Window) -> Rect { Rect.sized(x.slot.x0, x.slot.y0, std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height())) }
+
+/// Whether window `i` has a place in the picture: it can be seen, or could be
+/// while the columns are away from their place.
+priv fn is_drawn(w: World, i: u64) -> bool {
+    let x: view Window = w.windows[i]
+    if x.visible { return true }
+    if x.floating || x.fullscreen || !w.motion.reveals(x.output) { return false }
+    if w.layout.workspaces(core_id(x.output)) is .Some(all) { w.is_in(scoot_core.WindowId { n: x.id }, all.active) } else { false }
+}
+
+priv fn stack_frame(mut w: World, p: u64, kind: RootKind) {
+    if kind is .Shade && w.look.shadow is .None || kind is .Glow && w.look.glow <= 0.0f32 { return }
     let .Some(i) = w.window_at(w.arrangement.placements[p].id.n) else { return }
     let x: view Window = w.windows[i]
-    if !(x.phase is .Shown) || x.fullscreen { return }
-    let .Some(pulled) = w.drawn_at(p, i) else { return }
-    let around = Rect.sized(x.slot.x0 + pulled, x.slot.y0, std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height()))
+    if !is_drawn(w, i) || !(x.phase is .Shown) || x.fullscreen { return }
+    let around = framed(x)
     let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: x.id })
-    w.stack.push(Root { spot: Spot {}, shell: x.id, output: x.output, kind: if active { .ActiveRing } else { .Ring }, x: 0, y: 0, around, frames_itself: x.decoration == 0 })
+    if kind is .Glow && !active { return }
+    w.stack.push(Root { spot: Spot {}, shell: x.id, output: x.output, kind: if active && kind is .Ring { .ActiveRing } else { kind }, x: 0, y: 0, around, stays: x.floating, frames_itself: x.decoration == 0 || !w.look.bare_windows && x.mode != 2 })
 }
 
 priv fn stack_layers(mut w: World, level: u32) {
@@ -242,6 +272,7 @@ pub fn World.settle(mut w: World) {
     let moved = w.moved || w.relayout
     if w.relayout {
         place_windows(mut w)
+        w.check_hold()
         w.owing = true
     }
     w.moved = false
@@ -250,17 +281,22 @@ pub fn World.settle(mut w: World) {
     w.rescaled = false
     if w.owing { configure_windows(mut w) }
     if moved {
+        w.travel()
         restack(mut w)
         w.changed = true
         let owner = keyboard_owner(w)
         focus_keyboard(mut w, owner)
+        // An input method stops with whom it wrote for, and its popup goes.
+        if w.moved { w.moved = false; restack(mut w) }
         w.astray = false
         let _ = refocus_pointer(mut w)
     }
     w.mind_rest()
     if w.relisted || moved {
+        w.retint()
         w.news += 1
         w.tell_lists()
+        w.tell_heads()
     }
     w.relisted = false
 }
@@ -277,7 +313,7 @@ pub fn World.presented_on(mut w: World, time: u32, output: u64) {
         let spot = w.waiting[i]
         let hidden = w.guard.is_shut() && w.clients[spot.client].surfaces[spot.surface].seen != w.stackings
         let on = !hidden && w.is_lit(w.clients[spot.client].surfaces[spot.surface].entered) || w.is_cursor(spot)
-        let elsewhere = on && output != 0 && w.clients[spot.client].surfaces[spot.surface].entered != output && !w.is_cursor(spot)
+        let elsewhere = on && output != 0 && w.shown_on(spot) != output
         if elsewhere { w.ticking = true }
         if !on || elsewhere {
             w.waiting[kept] = spot
@@ -293,16 +329,21 @@ pub fn World.presented_on(mut w: World, time: u32, output: u64) {
         ids.clear()
         w.clients[spot.client].surfaces[spot.surface].callbacks = ids
         w.clients[spot.client].surfaces[spot.surface].waiting = false
+        w.tell_shown(spot.client, spot.surface)
     }
     w.waiting.truncate(kept)
 }
 
 priv fn World.is_cursor(w: World, spot: Spot) -> bool { w.seat.cursor is .Surface { spot: own, .. } && own == spot }
 
+/// The output it is on; the pointer's picture, which never enters one, is where
+/// that is.
+priv fn World.shown_on(w: World, spot: Spot) -> u64 { if w.is_cursor(spot) { w.outputs[w.here()].id } else { w.clients[spot.client].surfaces[spot.surface].entered } }
+
 /// Whether somebody on output `output` waits to hear that a frame is out.
 pub fn World.awaits(w: World, output: u64) -> bool {
     if !w.ticking { return false }
-    for spot in w.waiting { if w.clients[spot.client].surfaces[spot.surface].entered == output || w.is_cursor(spot) { return true } }
+    for spot in w.waiting { if w.shown_on(spot) == output { return true } }
     false
 }
 

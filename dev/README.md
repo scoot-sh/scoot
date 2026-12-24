@@ -43,6 +43,16 @@ workspace on a Mac: rust-analyzer's `check.overrideCommand` (or its
 `cargo.extraArgs`) takes the same `--exclude` flags, and so does
 `cargo doc --workspace`; `cargo metadata` is unaffected.
 
+For `blood/` there is a second shell, the same one with the Blood compiler:
+
+```sh
+nix develop .#blood             # Linux or macOS; then blood check, in blood/
+scripts/update-blood            # move it to the newest release of Blood
+```
+
+`scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
+Blood's packages again and checks the code; give it a version to take that one.
+
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has
 none (a container, a CI runner), sets `LANG=C.UTF-8` when no locale is set at

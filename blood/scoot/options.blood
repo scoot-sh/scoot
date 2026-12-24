@@ -30,6 +30,9 @@ pub struct Options {
     pub layout: scoot_core.Config = scoot_core.Config {}
     pub look: scoot.world.Look = scoot.world.Look {}
     pub pointer: scoot.world.Pointer = scoot.world.Pointer {}
+    pub motion: scoot.motion.Settings = scoot.motion.Settings {}
+    /// The bit of the modifier that moves floating windows.
+    pub haul_with: u32 = 64
     pub scale: i64 = scoot.world.WHOLE
     pub outputs: Vec<Output> = []
     pub rules: scoot.rules.Rules = scoot.rules.Rules {}
@@ -54,6 +57,14 @@ pub struct Options {
     pub bad_shortcuts: Vec<ipc.SkippedBind> = []
     pub later: Vec<Later> = []
     pub notes: Vec<str> = []
+    /// What is set here and by the look that is worn too; of that, the colors
+    /// that are none, where the look's is used after all.
+    pub shadowed: Vec<str> = []
+    pub invalid: Vec<str> = []
+    /// The file they are from.
+    pub text: Vec<u8> = []
+    /// How long the look takes to come.
+    pub fade: Option<scootkit.ease.Fade> = .None
 }
 
 priv fn switcher_command() -> Vec<str> { ["scootlaunch", "--switcher"] }
@@ -114,10 +125,18 @@ priv fn coming() -> Vec<Coming> { [
     Coming { key: "gestures.client_gestures", kind: .Flag, usual: "false", mild: true },
 ] }
 
-pub fn parse(text: [u8]) -> Options fails { Refused } {
+pub fn parse(text: [u8]) -> Options fails { Refused } { parse_over(text, .None)? }
+
+/// The same over the look that is worn.
+pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } {
     let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, col, msg, .. } => fail Refused { why: "line ${line}, column ${col}: ${msg}" } }
     let o = Options {}
-    let .Table { entries } = root else { return o }
+    let .Table { entries: own } = root else { return o }
+    let entries = own.clone()
+    if under is .Some(s) {
+        lay_under(s, mut entries, mut o)
+        o.fade = s.fade
+    }
     for e in entries { o.section(e.key, e.value)? }
     let half = std.num.max(scoot_core.clamp_gap(o.layout.gap), 0) / 2
     o.look.fit(half.to_i64(), mut o.notes)
@@ -164,8 +183,8 @@ priv fn Options.set(mut o: Options, key: str, v: toml.Value) fails { Refused } {
         "layout.default_column_width" => { o.layout.default_column_width = whole(key, v, 0, std.i64.MAX)?.to_u64() }
         "appearance.focus_ring_width" => { o.look.ring = whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())? }
         "appearance.focus_ring_inactive_width" => { o.look.ring_idle = .Some(whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?) }
-        "appearance.focus_ring_active_color" => { o.look.active = o.color(key, v, o.look.active)? }
-        "appearance.focus_ring_inactive_color" => { o.look.idle = o.color(key, v, o.look.idle)? }
+        "appearance.focus_ring_active_color" => { o.look.active = o.color(key, v, o.look.active)?; o.look.own[0] = straight(text(key, v)?) ?? o.look.own[0] }
+        "appearance.focus_ring_inactive_color" => { o.look.idle = o.color(key, v, o.look.idle)?; o.look.own[1] = straight(text(key, v)?) ?? o.look.own[1] }
         "appearance.background_color" => { o.look.background = o.color(key, v, o.look.background)? }
         "appearance.cursor_size" => { o.pointer.size = o.clamped(key, whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?, 4, 256) }
         "appearance.cursor_color" => {
@@ -235,18 +254,21 @@ priv fn Options.set(mut o: Options, key: str, v: toml.Value) fails { Refused } {
 priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Refused } {
     let value = spelled(v)
     let odd = ""
+    let (number, word, yes) = (0.0f64, "", false)
     match c.kind {
-        .Flag => if !(v is .Bool { .. }) { odd = "true or false" }
+        .Flag => if v is .Bool { v: b } { yes = b } else { odd = "true or false" }
         .Text => if !(v is .Str { .. }) { odd = "a string" }
         .Word { of } => if v is .Str { v: said } {
             let words = std.text.split(of, " ")
             if !words.any({ w => w == said }) { o.notes.push("${c.key} `${said}` is not one of ${scootctl.joined(words, ", ")}; using ${c.usual}"); return }
+            word = said.clone()
         } else { odd = "a string" }
         .Whole { from, to, signed, long } => if v is .Int { v: n } {
             if c.mild && (n < from || n > to) { odd = "${from} or ${to}" } else if n < 0 && !signed || signed && !fits(n) || !signed && !long && n > 0xffff_ffff { odd = "a number that fits" } else {
                 let fit = std.num.clamp(n, from, to)
                 if fit != n { o.notes.push("${c.key} ${n} is out of range; clamped to ${fit}") }
                 value = "${fit}"
+                number = fit.to_f64()
             }
         } else { odd = "a whole number" }
         .Real { from, to } => {
@@ -255,6 +277,7 @@ priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Ref
                 let fit = if n.is_nan() { from } else { std.num.clamp(n, from, to) }
                 if fit != n { o.notes.push("${c.key} ${n} is out of range; clamped to ${fit}") }
                 value = "${fit}"
+                number = fit
             }
         }
     }
@@ -264,6 +287,7 @@ priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Ref
         return
     }
     if c.key.starts_with("gestures.") { o.gesture(c.key, v, c.kind); return }
+    if o.style(c.key, number, word, yes) { return }
     if value != c.usual { o.later.push(Later { key: c.key.clone(), value }) }
 }
 
@@ -349,10 +373,7 @@ priv fn Options.color(mut o: Options, key: str, v: toml.Value, usual: u32) -> u3
 /// "#rrggbb" or "#rrggbbaa" as premultiplied ARGB.
 pub fn color(said: str) -> Option<u32> {
     let .Some(c) = straight(said) else { return .None }
-    let out = c & 0xff00_0000
-    // By way of 16 bits and cut off, as the Rust compositor's renderer does.
-    for i in 0u32..3 { out |= ((c >> i * 8 & 255).to_u64() * (c >> 24).to_u64() * 65_535 / 65_025 >> 8).to_u32() << i * 8 }
-    .Some(out)
+    .Some(scoot.world.filled(c))
 }
 
 /// The same as it is.

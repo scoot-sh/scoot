@@ -21,6 +21,14 @@ pub struct Head {
     /// The connector's switch, and whether it is off by us.
     priv switch: u32
     priv dark: bool = false
+    /// How long its controller's gamma table is, and what was put there. Empty
+    /// is the card's own.
+    pub size_of_table: u32 = scoot.world.GAMMA_SIZE
+    priv table: Vec<u8> = []
+    /// Its controller is another, which has not what the last one had.
+    pub plain: bool = false
+    /// When its last frame came to be shown.
+    pub lit_at: u64 = 0
     /// The last frame it was given has nothing of the session, and it shows it.
     pub veiled: bool = false
     pub covered: bool = false
@@ -47,10 +55,14 @@ pub fn Head.due(h: Head, news: bool) -> Option<u64> {
 
 /// The connector's screen has taken flip `number`. Bit `i` is the head whose
 /// last frame that was.
-fn answer(mut heads: Vec<Head>, number: u32, connector: u32) -> u32 {
+fn answer(mut heads: Vec<Head>, l: scoot.drm.Landing) -> u32 {
     let shown: u32 = 0
     // Each counts its own flips, so the number alone could be another's.
-    for i in 0..heads.len() { if heads[i].way.connector == connector && heads[i].monitor.landed(number) { shown |= 1u32 << i.to_u32() } }
+    for i in 0..heads.len() {
+        if heads[i].way.connector != l.connector || !heads[i].monitor.landed(l.number) { continue }
+        shown |= 1u32 << i.to_u32()
+        heads[i].lit_at = l.at
+    }
     shown
 }
 
@@ -69,7 +81,8 @@ priv fn pair(mut card: scoot.drm.Card, way: scoot.drm.Way) -> [scoot.drm.Dumb; 2
 fn Head.new(mut card: scoot.drm.Card, name: str, move way: scoot.drm.Way) -> Head needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     let buffers = pair(mut card, way)?
     let switch = card.switch_of(way.connector)
-    Head { name: name.clone(), monitor: scoot.monitor.Monitor.new(whole(way)), way, buffers, switch }
+    let size_of_table = card.table_of(way.controller)
+    Head { name: name.clone(), monitor: scoot.monitor.Monitor.new(whole(way)), way, buffers, switch, size_of_table }
 }
 
 /// Drives it another way from the next frame on.
@@ -77,7 +90,12 @@ fn Head.turn_to(mut h: Head, mut card: scoot.drm.Card, name: str, move way: scoo
     let buffers = pair(mut card, way)?
     for d in h.buffers { h.old.push(d) }
     h.buffers = buffers
-    if way.controller != h.way.controller { card.dark(h.way.controller) }
+    if way.controller != h.way.controller {
+        card.dark(h.way.controller)
+        h.size_of_table = card.table_of(way.controller)
+        h.table = []
+        h.plain = true
+    }
     if way.connector != h.way.connector { h.switch = card.switch_of(way.connector); h.dark = false }
     h.name = name.clone()
     h.monitor = h.monitor.anew(whole(way))
@@ -110,6 +128,17 @@ fn Head.light_or_not(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Ke
     try { card.switch(h.way.connector, h.switch, false)? } catch { std.os.Errno { .. } => card.dark(h.way.controller) }
 }
 
+/// Gives the screen a gamma table, or its own back. False when it takes none,
+/// or is somebody else's now.
+fn Head.tint(mut h: Head, mut card: scoot.drm.Card, table: Vec<u8>, ours: bool) -> bool needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+    if table.is_empty() && h.table.is_empty() { return true }
+    h.table = []
+    if !ours { return false }
+    try { card.tint(h.way.controller, h.size_of_table, table)? } catch { std.os.Errno { .. } => return false }
+    h.table.append_copy(table)
+    true
+}
+
 pub enum Gave { Nothing, Waits, Shown, Refused { code: i32 } }
 
 /// Gives the screen the frame if it can take one.
@@ -133,6 +162,8 @@ fn Head.show(mut h: Head, mut card: scoot.drm.Card, frame: [u8], now: u64) -> Ga
     if !h.monitor.took(c) { return .Waits }
     // Setting everything lights it too, but not every driver minds that.
     if std.mem.replace(mut h.dark, false) { card.switch(h.way.connector, h.switch, true) catch { std.os.Errno { .. } => {} } }
+    // Whoever had the screen meanwhile may have changed its colors.
+    if c.how is .Light && !h.table.is_empty() { card.tint(h.way.controller, h.size_of_table, h.table) catch { std.os.Errno { .. } => {} } }
     // It reads the new one now.
     for d in h.old { card.free(d) }
     h.old.clear()

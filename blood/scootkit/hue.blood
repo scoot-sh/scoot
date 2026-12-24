@@ -55,6 +55,7 @@ pub fn of(app: [u8]) -> u32 {
     let (lo, hi) = key(app)
     if lo == hi { return NONE }
     for (name, hue) in KNOWN { if alike(app[lo..hi], std.bytes.of_str(name)) { return hue } }
+    while hi > lo && blank(app[hi - 1]) { hi -= 1 }
     let hash: u32 = 0x811c9dc5
     for i in lo..hi { hash = (hash ^ lower(app[i]).to_u32()).wrapping_mul(0x01000193) }
     hash = (hash ^ hash >> 16).wrapping_mul(0x85ebca6b)
@@ -123,7 +124,7 @@ priv fn encoded(v: f64) -> u8 {
     std.f64.clamp((y * 255.0 + 0.5).floor(), 0.0, 255.0).to_u8()
 }
 
-priv fn luminance(c: scootkit.tile.Color) -> f64 {
+pub fn luminance(c: scootkit.tile.Color) -> f64 {
     let weights: [f64; 3] = [0.2126, 0.7152, 0.0722]
     let bytes: [u8; 3] = [c.r, c.g, c.b]
     let sum: f64 = 0.0

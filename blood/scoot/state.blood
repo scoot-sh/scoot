@@ -21,6 +21,8 @@ pub struct Buffer {
     pub height: i64 = 0
     pub stride: i64 = 0
     pub alpha: bool = false
+    /// Without a pool: its one color, red first, in 32 bits each.
+    pub flat: [u32; 4] = [0; 4]
 }
 
 @derive(Copy, Eq, Show)
@@ -43,7 +45,9 @@ pub struct Change {
     /// Damage in buffer pixels.
     pub fine: Damage = Damage {}
     pub callbacks: Vec<u32> = []
+    pub feedback: Vec<u32> = []
     pub opaque: Option<Rect> = .None
+    pub factor: Option<u32> = .None
     /// Whether `everywhere` and `input` count; the region keeps its memory.
     pub reached: bool = false
     pub everywhere: bool = false
@@ -82,7 +86,11 @@ pub struct Surface {
     pub damage: Damage = Damage {}
     pub fine: Damage = Damage {}
     pub callbacks: Vec<u32> = []
+    /// presentation-time's objects for what it shows now.
+    pub feedback: Vec<u32> = []
     pub waiting: bool = false
+    /// How much of it shows, of `WHOLLY`.
+    pub factor: u32 = WHOLLY
     /// The output it was told it is on, 0 for none, and the scale it was told.
     pub entered: u64 = 0
     pub told: i64 = WHOLE
@@ -92,6 +100,8 @@ pub struct Surface {
     // Objects made for it; 0 when there is none.
     pub viewport: u32 = 0
     pub fraction: u32 = 0
+    pub veil: u32 = 0
+    pub content: u32 = 0
     pub xdg: u32 = 0
     /// Its window, popup or layer surface, while that object is there.
     pub shell: u64 = 0
@@ -156,6 +166,12 @@ pub struct Client {
     pub inputs: Vec<TextInput> = []
     pads: Vec<Pad> = []
     slates: Vec<Slate> = []
+    pub wishes: Vec<Draft> = []
+    /// Relative pointers.
+    pub drifts: Vec<u32> = []
+    pub tethers: Vec<Tether> = []
+    pub gammas: Vec<Switch> = []
+    pub chiefs: Vec<Chief> = []
     /// The last input it was sent, which allows it to open a menu.
     pub recent: [u32; 8] = [0; 8]
     pub pid: i32 = 0
@@ -188,6 +204,13 @@ pub struct World {
     /// Outputs that clients want off or on.
     pub flips: Vec<(u64, bool)> = []
     pub look: Look = Look {}
+    /// What is on its way to where the layout has it.
+    pub motion: scoot.motion.Motion = scoot.motion.Motion.new()
+    /// The look's colors, while they are on their way.
+    pub wash: Option<Wash> = .None
+    /// The color of the frame in focus when its app has a say in it.
+    pub tint: Option<u32> = .None
+    pub art: scoot.art.Art = scoot.art.Art.new()
     priv rules: scoot.rules.Rules = scoot.rules.Rules {}
     pub clients: Vec<Client> = []
     // Each in the order of its ids.
@@ -221,7 +244,11 @@ pub struct World {
     last_pen: u64 = 0
     /// Clients are offered gestures.
     pub gesturing: bool = false
-    pulled: Pull = Pull {}
+    /// The columns were let go of: a window among them, and where the layout
+    /// had it before.
+    priv freed: Option<(u64, i64)> = .None
+    /// The modifier that takes hold of floating windows.
+    pub haul_with: u32 = 64
     pub idle: Idle = Idle {}
     pub ime: Ime = Ime {}
     /// Nanoseconds the pointer may rest on a window that covers the output,
@@ -236,6 +263,19 @@ pub struct World {
     pub strokes: u64 = 0
     /// What was copied last, and what was selected last.
     pub picks: [Pick; 2] = [Pick {}; 2]
+    /// Activation tokens that are good, and what makes them hard to guess.
+    pub tokens: Vec<Token> = []
+    pub last_token: u64 = 0
+    pub seal: std.crypto.SipKey = std.crypto.SipKey.from_bytes([0; 16])
+    /// The last keys and buttons, whoever's.
+    pub keyed: [Stroke; 16] = [Stroke {}; 16]
+    pub keyed_next: u64 = 0
+    pub flash: Flash = Flash {}
+    pub ramps: Vec<Ramp> = []
+    /// Outputs whose colors are nobody's any more.
+    pub plain: Vec<u64> = []
+    /// Counts changes of the outputs, for who manages them.
+    pub arrangements: u32 = 1
     /// Surfaces that wait for a frame.
     pub waiting: Vec<Spot> = []
     // What `settle` still has to work out.
@@ -311,6 +351,7 @@ pub fn World.part(mut w: World, c: u32) {
     if !w.clients[c].live { return }
     w.clients[c].failed = true
     w.part_ime(c)
+    w.drop_ramps(c)
     let i = w.windows.len()
     while i > 0 {
         i -= 1

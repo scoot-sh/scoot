@@ -1,0 +1,614 @@
+/// The notification center on the screen: a layer surface that takes the keyboard
+/// while it is there. It opens as high as it may be, to learn how high that is,
+/// and then takes the size its rows need.
+namespace scootnotify
+
+pub struct Pane {
+    pub surface: u32 = 0
+    pub view: View
+    edge: Edge = .Top
+    output: Option<str> = .None
+    /// Where the bell was that it was opened from, until the bar says better.
+    bell: Option<Bell> = .None
+    /// It has not said yet how high it may be.
+    probing: bool = false
+    most: i64 = 0
+    place: Place = Place { width: 0, height: 0, margin: [0; 4] }
+    waits: Option<u64> = .None
+    scale: i64 = 120
+    dirty: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    /// When its picture began to slide in.
+    came: Option<u64> = .None
+    /// It was on screen.
+    seen: bool = false
+    /// Its last picture was not taken yet.
+    showing: bool = false
+    focused: bool = false
+    inside: bool = false
+    /// When a click elsewhere closed it.
+    dropped: Option<u64> = .None
+    /// It stays so high while rows still move.
+    hold: i64 = 0
+    veil: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+    /// All of it, while it comes in: then it only moves.
+    whole: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+    /// When it was laid out, by the clock on the wall.
+    laid: u64 = 0
+    /// Its rows are to be laid out again.
+    pub stale: bool = false
+    /// Opened or closed since it was last asked.
+    pub told: Vec<bool> = []
+    /// What is in it was seen.
+    pub looked: bool = false
+    /// The bar is to be asked where its bell is.
+    pub seeks: bool = false
+}
+
+/// How far the panel slides in.
+priv const SLIDE_IN: f64 = 12.0
+/// The click on the bell that takes the keyboard away also asks to open it.
+priv const GRACE: u64 = 400_000_000
+/// Times are written anew no more often than this.
+priv const RELABEL_EVERY: u64 = 60_000
+
+pub fn Pane.new() -> Pane { Pane { view: View { drawer: Drawer.new() } } }
+
+pub fn Pane.is_open(p: Pane) -> bool { p.surface != 0 }
+
+/// Opens the center; says why it cannot.
+pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Host } {
+    if s.pane.surface != 0 { return "" }
+    try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "notification center: no font (${why})" }
+    s.pane.edge = ask.edge ?? s.c.center.edge
+    s.pane.view.left = s.c.center.left
+    s.pane.output = ask.output.clone()
+    s.pane.bell = ask.bell
+    s.pane.seeks = ask.bell is .None
+    s.pane.seen = false
+    s.pane.came = .None
+    s.pane.hold = 0
+    s.pane.probing = true
+    s.dress_center()
+    let id: u32 = 0
+    if ask.output is .Some(name) { for o in s.sh.outputs { if o.name == name { id = o.id } } }
+    let wish = s.center_wish(s.c.center.width.to_i64(), 0, s.center_margins())
+    wish.anchor |= 3
+    s.pane.surface = s.sh.layer(id, wish)
+    ""
+}
+
+/// What follows from settings and look.
+pub fn Screen.dress_center(mut s: Screen) {
+    s.pane.view.glide = Glide.new(s.closet.look)
+    s.pane.view.border = s.c.border.to_i64()
+    s.pane.view.radius = s.closet.look.card_radius(s.c.radius)
+    s.pane.view.emblems.clear()
+    s.pane.hold = 0
+    s.pane.stale = true
+}
+
+pub fn Screen.close_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    if s.pane.surface == 0 { return }
+    s.sh.close(s.pane.surface)
+    s.gone_center()
+}
+
+priv fn Screen.drop_veil(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+    let old = std.mem.replace(mut s.pane.veil, scootui.draw.layer.blank(0, 0))
+    scootui.draw.release.layer(move old)
+}
+
+priv fn Screen.drop_whole(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+    let old = std.mem.replace(mut s.pane.whole, scootui.draw.layer.blank(0, 0))
+    scootui.draw.release.layer(move old)
+}
+
+/// The surface is gone: gives the memory back.
+priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    s.pane.surface = 0
+    s.pane.view.drawer.shut()
+    s.pane.view.glide.stop()
+    s.pane.view.emblems = []
+    s.drop_veil()
+    s.drop_whole()
+    s.pane.dirty = scootui.draw.geom.NONE
+    s.pane.place = Place { width: 0, height: 0, margin: [0; 4] }
+    s.pane.waits = .None
+    s.pane.showing = false
+    s.pane.focused = false
+    s.pane.inside = false
+    s.pane.bell = .None
+    s.pane.told.push(false)
+    s.rest()
+}
+
+/// Opens it, or closes it. A click on the bell first closes it by taking the
+/// keyboard: then it stays closed.
+pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } {
+    if s.pane.surface != 0 {
+        s.close_center()
+        return ""
+    }
+    let recent = s.pane.dropped is .Some(at) && now < at + GRACE
+    s.pane.dropped = .None
+    if recent { "" } else { s.open_center(ask) }
+}
+
+priv fn Screen.drop_center(mut s: Screen, now: u64) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    s.pane.dropped = .Some(now)
+    s.close_center()
+}
+
+priv fn Screen.center_wish(s: Screen, width: i64, height: i64, margin: [i64; 4]) -> scootui.shell.Layer {
+    scootui.shell.Layer { name: "scootnotify-center", layer: 3, anchor: (if s.pane.edge == .Top { 1 } else { 2 }) | (if s.pane.view.left { 4 } else { 8 }), width: width + s.moves.room[1] + s.moves.room[3], height, margin, keyboard: 1 }
+}
+
+/// Only the sides it hangs on have a margin.
+priv fn Screen.center_margins(s: Screen) -> [i64; 4] {
+    let (m, room) = (s.margin(), s.moves.room)
+    let out: [i64; 4] = [0; 4]
+    let edge: u64 = if s.pane.edge == .Top { 0 } else { 2 }
+    out[edge] = std.num.max(m - room[edge], 0)
+    let side: u64 = if s.pane.view.left { 3 } else { 1 }
+    out[side] = std.num.max((s.under_bell(m) ?? m) - room[side], 0)
+    out
+}
+
+/// The margin that has it hang under the bell, if that is known.
+priv fn Screen.under_bell(s: Screen, margin: i64) -> Option<i64> {
+    let width = if s.pane.view.drawer.panel.width > 0 { s.pane.view.drawer.panel.width } else { s.c.center.width.to_i64() }
+    if s.pane.bell is .Some(b) { return under(b.center.to_i64(), b.width.to_i64(), margin, width, s.pane.view.left) }
+    let name = s.pane.output.clone()
+    if name is .None { name = s.center_output() }
+    let .Some((center, across)) = bell_across(s.bells, name, s.sh.outputs.len() == 1, s.pane.edge) else { return .None }
+    under(center, across, margin, width, s.pane.view.left)
+}
+
+/// The output it is on.
+priv fn Screen.center_output(s: Screen) -> Option<str> {
+    let .Some(id) = s.sh.stands_on(s.pane.surface) else { return .None }
+    for o in s.sh.outputs { if o.id == id { return .Some(o.name.clone()) } }
+    .None
+}
+
+/// The bar told where its bells are.
+pub fn Screen.set_bells(mut s: Screen, bells: [BellSpot]) {
+    if s.bells.len() == bells.len() {
+        let same = true
+        for i in 0..bells.len() { same = same && s.bells[i] == bells[i] }
+        if same { return }
+    }
+    s.bells.clear()
+    for b in bells { s.bells.push(b.clone()) }
+    s.pane.bell = .None
+    s.pane.stale = true
+}
+
+/// Takes in news of the center's surface. True if it is of nobody else's.
+pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    let id = s.pane.surface
+    if id == 0 { return false }
+    match news {
+        .Sized(which) => {
+            if which != id { return false }
+            s.pane.waits = .None
+            s.pane.dirty = EVERYTHING
+            if s.pane.probing {
+                s.pane.probing = false
+                s.pane.most = s.sh.given(id).1
+                s.pane.stale = true
+            }
+            if s.sh.size(id) is .Some(size) && size.scale120 != s.pane.scale {
+                s.pane.scale = size.scale120
+                s.pane.view.emblems.clear()
+                s.pane.stale = true
+            }
+            true
+        }
+        .Closed(which) => {
+            if which != id { return false }
+            s.pane.dropped = .Some(now)
+            s.gone_center()
+            true
+        }
+        .OutputGone(which) => {
+            if s.sh.stands_on(id) == .Some(which) { s.drop_center(now) }
+            false
+        }
+        .Focus(which) => {
+            if which == id { s.pane.focused = true } else if s.pane.focused {
+                s.pane.focused = false
+                if !s.pane.inside { s.drop_center(now) }
+            }
+            true
+        }
+        .Key { keysym, .. } => {
+            let .Some(step) = step_of(keysym, s.sh.keyboard.shift()) else { return true }
+            let was = s.marked()
+            let plea = s.pane.view.drawer.key(step)
+            s.remark(was)
+            s.plead(plea, s.sh.typed(), mut wishes)
+            true
+        }
+        .Pointer { surface, x, y } => {
+            if surface != id { return false }
+            s.pane.inside = true
+            let was = s.marked()
+            s.pane.view.drawer.point(.Some((x.div_floor(256) - s.moves.room[3], y.div_floor(256) - s.moves.room[0])))
+            s.remark(was)
+            false
+        }
+        .PointerLeft => {
+            if !s.pane.inside { return false }
+            s.pane.inside = false
+            let was = s.marked()
+            s.pane.view.drawer.point(.None)
+            s.remark(was)
+            false
+        }
+        .Button { button, down } => {
+            if !s.pane.inside { return false }
+            if !down || button != LEFT && button != RIGHT { return true }
+            let was = s.marked()
+            let plea = s.pane.view.drawer.press(button == LEFT)
+            s.remark(was)
+            s.plead(plea, s.sh.pressed(), mut wishes)
+            true
+        }
+        .Wheel(by) => {
+            if !s.pane.inside { return false }
+            let was = s.marked()
+            s.pane.view.drawer.wheel(by)
+            s.remark(was)
+            true
+        }
+        _ => false
+    }
+}
+
+/// What is marked, and how far it is scrolled.
+priv struct Marked { at: Option<Target>, hover: Option<Target>, scroll: i64 }
+
+priv fn Screen.marked(s: Screen) -> Marked {
+    let d = s.pane.view.drawer
+    Marked { at: d.nav.at.clone(), hover: d.hover.clone(), scroll: d.scroll }
+}
+
+/// Has drawn anew what is marked otherwise than before.
+priv fn Screen.remark(mut s: Screen, was: Marked) {
+    if s.pane.surface == 0 { return }
+    let d = s.pane.view.drawer
+    let lens = s.center_lens()
+    let dirty = s.pane.dirty
+    if d.scroll != was.scroll { dirty = dirty.union(lens.rect(d.panel.window)) }
+    dirty = dirty.union(d.changed(was.at, d.nav.at, lens)).union(d.changed(was.hover, d.hover, lens))
+    s.pane.stale = s.pane.stale || d.refold
+    s.pane.dirty = dirty
+}
+
+/// What looks different when the mark goes from one target to another.
+priv fn Drawer.changed(d: Drawer, was: Option<Target>, is_now: Option<Target>, lens: Lens) -> scootui.draw.geom.Rect {
+    let out = scootui.draw.geom.NONE
+    if was == is_now { return out }
+    if was is .Some(t) { out = lens.rect(d.marks(t)) }
+    if is_now is .Some(t) { out = out.union(lens.rect(d.marks(t))) }
+    // Between two scales a rim may round to one pixel more.
+    scootui.draw.geom.Rect { x: out.x - 1, y: out.y - 1, w: out.w + 2, h: out.h + 2 }
+}
+
+priv fn Screen.center_lens(s: Screen) -> Lens { Lens { scale: s.pane.scale, left: s.moves.room[3], top: s.moves.room[0] } }
+
+/// Passes on what the user asks; what raises a window waits for a token.
+priv fn Screen.plead(mut s: Screen, plea: Option<Plea>, serial: u32, mut wishes: Vec<Wish>) {
+    let .Some(p) = plea else { return }
+    if p is .Visit { .. } | .Act { .. } { s.queue(.Past(p.clone()), s.pane.surface, serial) } else { wishes.push(.Past(p.clone())) }
+}
+
+/// Whether times in it are to be written anew.
+pub fn Pane.old(p: Pane, wall: u64) -> bool { if p.due() is .Some(at) { p.surface != 0 && wall >= at + RELABEL_AFTER } else { false } }
+
+priv fn Pane.due(p: Pane) -> Option<u64> { if p.view.drawer.panel.stale is .Some(at) { .Some(std.num.max(at, p.laid + RELABEL_EVERY)) } else { .None } }
+
+/// When there is something to do though nobody said anything.
+pub fn Pane.wakes(p: Pane, now: u64, wall: u64) -> Option<u64> {
+    if p.surface == 0 || p.probing { return .None }
+    if p.stale { return .Some(now) }
+    if p.waits is .Some(at) { return .Some(at) }
+    let .Some(at) = p.due() else { return .None }
+    .Some(now + std.num.max(at + RELABEL_AFTER - std.num.min(at + RELABEL_AFTER, wall), RELABEL_LEAST) * 1_000_000)
+}
+
+/// Lays the history out in it.
+pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Option<Hours>, now: u64, wall: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
+    if s.pane.surface == 0 || s.pane.probing { return }
+    s.pane.stale = false
+    s.pane.laid = wall
+    s.pane.view.drawer.refold = false
+    let fresh = std.mem.take(mut s.pane.view.drawer.fresh)
+    let kept: Vec<u64> = []
+    for e in desk.past { if !e.seen || fresh.any({ k => k == e.key }) { kept.push(e.key) } }
+    let order = std.mem.take(mut s.pane.view.drawer.order)
+    let groups = grouped(desk.past, mut order)
+    s.pane.view.drawer.order = move order
+    let l = s.closet.look
+    let room = s.moves.room
+    let fit = Fit {
+        width: s.c.center.width.to_i64(), border: s.c.border.to_i64(), most: if s.pane.most > 0 { std.num.max(s.pane.most - room[0] - room[2], 1) } else { 0 }, least: s.pane.hold,
+        em: l.font_size.to_f32(), track: l.title_spacing.to_f32(), heavy: l.title_weight, relative: s.c.relative, twelve: s.c.twelve_hours,
+    }
+    let tones: Vec<Tone> = []
+    for g in groups { tones.push(s.closet.tone(desk.past, g, fit.width - 2 * (fit.border + BETWEEN))) }
+    let next = panel(desk.past, groups, tones, s.pane.view.drawer.folded, kept, status, hours, fit, mut s.brush.text, wall)
+    s.pane.view.drawer.fresh = move kept
+    if s.enrol(desk.past, groups, now) { s.pane.dirty = EVERYTHING }
+    if next == s.pane.view.drawer.panel { return s.size_center() }
+    if s.pane.seen && s.pane.view.glide.on() {
+        let old = std.mem.take(mut s.pane.view.drawer.panel.rows)
+        let cleared: Vec<bool> = []
+        for r in old {
+            cleared.push(match r.name() {
+                .Item(key) => desk.entry(key) is .None
+                .Head(app) => !desk.past.any({ e => e.note.app == app })
+                .None => false
+            })
+        }
+        s.pane.view.glide.turn(move old, next.rows, cleared, now)
+        let high = s.pane.view.drawer.panel.height
+        if s.pane.view.glide.active() && next.height < high {
+            s.pane.hold = high
+            fit.least = high
+            next = panel(desk.past, groups, tones, s.pane.view.drawer.folded, s.pane.view.drawer.fresh, status, hours, fit, mut s.brush.text, wall)
+        }
+    }
+    s.pane.view.drawer.lay(move next)
+    s.pane.dirty = EVERYTHING
+    s.size_center()
+}
+
+/// Loads the pictures of apps that lack them. True if there is a new one.
+priv fn Screen.enrol(mut s: Screen, past: [Entry], groups: [Group], now: u64) -> bool needs { std.sys.Host, std.os.Libc } {
+    let news = false
+    for g in groups {
+        let from = source_of(past, g)
+        let key = if from is .Some(i) { past[i].key } else { 0 }
+        let had = s.pane.view.emblems.find_index({ e => e.app == g.app })
+        if had is .Some(k) { if s.pane.view.emblems[k].from == key { continue } }
+        if had is .Some(k) { let _ = s.pane.view.emblems.try_remove(k) }
+        let e = Emblem { app: g.app.clone(), from: key }
+        if from is .Some(i) {
+            s.read_themes(now)
+            if s.themes is .Some((t, _)) { e.picture = emblem(past[i].note, t, s.pane.scale) }
+        }
+        s.pane.view.emblems.push(move e)
+        news = true
+    }
+    if !s.pane.view.glide.active() {
+        let i = s.pane.view.emblems.len()
+        while i > 0 {
+            i -= 1
+            if !groups.any({ g => g.app == s.pane.view.emblems[i].app }) { let _ = s.pane.view.emblems.try_remove(i) }
+        }
+    }
+    news
+}
+
+/// Asks for the size and place the panel needs.
+priv fn Screen.size_center(mut s: Screen) {
+    let p = s.pane.view.drawer.panel
+    let room = s.moves.room
+    let want = Place { width: p.width + room[1] + room[3], height: p.height + room[0] + room[2], margin: s.center_margins() }
+    if want == s.pane.place { return }
+    let wish = s.center_wish(p.width, want.height, want.margin)
+    s.sh.dress(s.pane.surface, wish)
+    s.pane.place = want
+    s.pane.dirty = EVERYTHING
+    if s.sh.given(s.pane.surface) != (want.width, want.height) { s.pane.waits = .Some(std.perf.now_ns() + SETTLE) }
+}
+
+/// Whether the compositor took the last picture.
+pub fn Screen.center_shown(mut s: Screen) {
+    if !s.pane.showing || s.sh.waits(s.pane.surface) { return }
+    s.pane.showing = false
+    s.pane.looked = true
+    if s.pane.seen { return }
+    s.pane.seen = true
+    s.pane.told.push(true)
+}
+
+/// How far the panel still has to slide in, and how much of it there is.
+priv fn Pane.enters(mut p: Pane, now: u64) -> (i64, u32) {
+    if !p.view.glide.on() || p.came is .None && p.seen { return (0, 255) }
+    let at = p.came ?? now
+    p.came = .Some(at)
+    let left = p.view.glide.left(at, now)
+    if left == 0.0 && now > at {
+        p.came = .None
+        return (0, 255)
+    }
+    let by = (SLIDE_IN * left).round().to_i64()
+    (if p.edge == .Top { 0 - by } else { by }, ((1.0 - std.f64.clamp(left, 0.0, 1.0)) * 255.0).round().to_u32())
+}
+
+/// Draws what is due, if the compositor is ready for it.
+pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+    let id = s.pane.surface
+    if id == 0 || s.pane.probing || s.pane.place.width == 0 { return }
+    if s.pane.waits is .Some(until) { if now < until { return } }
+    if !s.sh.may(id) { return }
+    s.pane.waits = .None
+    let lens = s.center_lens()
+    let window = s.pane.view.drawer.panel.window
+    if s.pane.view.glide.active() {
+        s.pane.dirty = s.pane.dirty.union(lens.rect(window))
+        if !s.pane.view.glide.settle(now) {
+            s.drop_veil()
+            s.pane.stale = true
+            s.pane.hold = 0
+        }
+    }
+    let (by, alpha): (i64, u32) = (0, 255)
+    let news = !s.pane.dirty.is_empty()
+    if s.pane.came is .Some(_) || !s.pane.seen {
+        s.pane.dirty = EVERYTHING
+        let (to, part) = s.pane.enters(now)
+        by = to
+        alpha = part
+    }
+    let comes = s.pane.came is .Some(_)
+    if s.pane.dirty.is_empty() { return }
+    let .Some(owed) = s.sh.open(id, s.pane.dirty, false)? else { return }
+    s.pane.dirty = scootui.draw.geom.NONE
+    let kept = !news && s.pane.whole.width == owed.w && s.pane.whole.height == owed.h
+    if !kept { s.drop_whole() }
+    if comes && !kept {
+        s.pane.whole = scootui.draw.layer.blank(owed.w, owed.h)
+        s.paint_center(owed, lens, now)
+    }
+    if comes || kept { s.show_whole(owed, lens.px(by), alpha) } else { s.paint_center(owed, lens, now) }
+    if !comes { s.drop_whole() }
+    s.sh.show(id)
+    s.pane.showing = true
+}
+
+/// Paints `area` of the surface: on it, or into the picture that is kept.
+priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: Lens, now: u64) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    let window = s.pane.view.drawer.panel.window
+    let edges: [i64; 2] = [lens.row(window.y), lens.row(window.bottom())]
+    let most = std.num.min(BAND, area.h)
+    if s.band.width != area.w || s.band.pixels.len() < (area.w * most * 4).to_u64() {
+        s.drop_band()
+        s.band = scootui.draw.layer.blank(area.w, most)
+    }
+    let y = area.y
+    while y < area.bottom() {
+        let end = std.num.min(y + most, area.bottom())
+        for e in edges { if y < e && e < end { end = e } }
+        s.band.height = end - y
+        s.band.clear()
+        let part = lens
+        part.x -= area.x
+        part.y -= y
+        s.brush.chest(mut s.band, s.pane.view, s.closet, part, y < edges[0])
+        if y >= edges[0] && y < edges[1] {
+            if s.pane.view.glide.ghosts.len() > 0 {
+                if s.pane.veil.width != area.w || s.pane.veil.pixels.len() != s.band.pixels.len() { s.pane.veil = scootui.draw.layer.blank(area.w, s.band.pixels.len().to_i64() / (area.w * 4)) }
+                s.pane.veil.height = s.band.height
+            }
+            s.brush.strips(mut s.band, mut s.pane.veil, s.pane.view, s.closet, part, now)
+        }
+        if s.pane.whole.width > 0 { s.pane.whole.lay_rows(s.band, 0, end - y, 0, y, 255) } else {
+            s.sh.put(s.pane.surface, scootui.draw.geom.Rect { x: area.x, y, w: area.w, h: end - y }, s.band.pixels, 0, (area.w * 4).to_u64())
+        }
+        y = end
+    }
+}
+
+/// Shows the kept picture `by` pixels off its place, `alpha` of 255 of it.
+priv fn Screen.show_whole(mut s: Screen, area: scootui.draw.geom.Rect, by: i64, alpha: u32) needs { scootkit.sys.Sys } {
+    let y = area.y
+    while y < area.bottom() {
+        let rows = std.num.min(BAND, area.bottom() - y)
+        s.band.height = rows
+        s.band.show(s.pane.whole, y - by, alpha)
+        s.sh.put(s.pane.surface, scootui.draw.geom.Rect { x: area.x, y, w: area.w, h: rows }, s.band.pixels, 0, (area.w * 4).to_u64())
+        y += rows
+    }
+}
+
+/// Whether a picture follows this one.
+pub fn Pane.moves(p: Pane) -> bool { p.surface != 0 && (p.came is .Some(_) || p.view.glide.active()) }
+
+/// The entry the keyboard is on.
+pub fn Pane.entry(p: Pane) -> Option<u64> { if p.view.drawer.nav.at is .Some(t) { t.entry() } else { .None } }
+
+/// The center as the control socket shows it.
+pub fn Screen.tell_center(s: Screen, mut o: Vec<u8>) {
+    let p = s.pane
+    let open = p.surface != 0
+    let d = p.view.drawer
+    say(mut o, "center")
+    say_flag(mut o, "open", open)
+    say_flag(mut o, "shown", open && p.seen && p.told.len() == 0)
+    say_flag(mut o, "keyboard", p.focused)
+    say_text(mut o, "edge", (if open { p.edge } else { s.c.center.edge }).name())
+    say_text(mut o, "side", if (if open { p.view.left } else { s.c.center.left }) { "left" } else { "right" })
+    let name = if open { s.center_output() } else { Option<str>.None }
+    if name is .Some(n) { say_text(mut o, "output", n) } else { say_raw(mut o, "output", "null") }
+    let m: [i64; 4] = if open { s.center_margins() } else { [0; 4] }
+    say_raw(mut o, "margin", "[${m[0]},${m[1]},${m[2]},${m[3]}]")
+    let (w, h) = s.sh.given(p.surface)
+    say_raw(mut o, "size", if open && p.place.width > 0 && p.waits is .None { "[${w},${h}]" } else { "null" })
+    say_number(mut o, "scroll", d.scroll.to_u64())
+    member(mut o, "focus")
+    if d.nav.at is .Some(t) {
+        say_target(mut o, t)
+        o.push_byte('}')
+    } else { o.push_str("null") }
+    member(mut o, "rows")
+    o.push_byte('[')
+    if d.panel.width > 0 { d.tell(mut o, s.moves.room) }
+    o.push_byte(']')
+    close(mut o)
+}
+
+/// Opens an object that says what is aimed at.
+priv fn say_target(mut o: Vec<u8>, t: Target) {
+    o.push_byte('{')
+    say_text(mut o, "target", match t { .ClearAll => "clear-all", .Dnd => "dnd", .Group(_) => "group", .GroupClear(_) => "group-clear", .Entry(_) => "entry", .Action { .. } => "action", .Dismiss(_) => "dismiss" })
+    if t.app() is .Some(app) { say_text(mut o, "app", app) }
+    if t.entry() is .Some(key) { say_number(mut o, "entry", key) }
+    if t is .Action { action, .. } { say_text(mut o, "action", action) }
+}
+
+/// The rows, from the surface's corner.
+priv fn Drawer.tell(d: Drawer, mut o: Vec<u8>, room: [i64; 4]) {
+    let p = d.panel
+    o.push_byte('{')
+    say_text(mut o, "kind", "title")
+    say_rect(mut o, "rect", Rect { x: room[3], y: room[0], w: p.width, h: p.header.bottom })
+    say_flag(mut o, "visible", true)
+    say_targets(mut o, p.tops, [], room[3], room[0])
+    o.push_byte('}')
+    let down = room[0] + p.window.y - d.scroll
+    let app = ""
+    for r in p.rows {
+        o.push_str(",{")
+        let at = r.rect.moved(room[3], down)
+        let buttons: [Button] = []
+        match r.kind {
+            .Nothing(_) => say_text(mut o, "kind", "empty")
+            .Head(h) => {
+                app = h.app.clone()
+                say_text(mut o, "kind", "group")
+                say_text(mut o, "app", app)
+                say_number(mut o, "count", h.entries)
+                say_flag(mut o, "collapsed", h.peek is .Some(_))
+            }
+            .Item(i) => {
+                say_text(mut o, "kind", "entry")
+                say_text(mut o, "app", app)
+                say_number(mut o, "entry", i.key)
+                say_text(mut o, "summary", i.summary)
+                say_flag(mut o, "open", i.open)
+                buttons = i.buttons
+            }
+        }
+        say_rect(mut o, "rect", at)
+        say_flag(mut o, "visible", at.y < room[0] + p.window.bottom() && at.bottom() > room[0] + p.window.y)
+        say_targets(mut o, r.targets, buttons, room[3], down)
+        o.push_byte('}')
+    }
+}
+
+priv fn say_targets(mut o: Vec<u8>, all: [(Target, Rect)], buttons: [Button], x: i64, y: i64) {
+    member(mut o, "targets")
+    o.push_byte('[')
+    for i in 0..all.len() {
+        if i > 0 { o.push_byte(',') }
+        say_target(mut o, all[i].0)
+        if all[i].0 is .Action { action, .. } { if buttons.find_index({ b => b.key == action }) is .Some(k) { say_text(mut o, "label", buttons[k].label) } }
+        say_rect(mut o, "rect", all[i].1.moved(x, y))
+        o.push_byte('}')
+    }
+    o.push_byte(']')
+}

@@ -148,7 +148,7 @@ connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
 ## Next, in this order
 
 1. `--tty` on real hardware (`SCREENS.md` says what to try).
-2. The missing protocols (`SESSION.md`), looks and animation.
+2. `linux_dmabuf`; looks, animation and the other protocols are done (`MOTION.md`).
 3. XWayland. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
 
 `spike-compositor` is covered by this package, except for its `pread` way of

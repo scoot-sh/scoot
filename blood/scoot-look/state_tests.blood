@@ -1,0 +1,122 @@
+/// The state folder: a power cut or a failing disk at any step leaves the old
+/// look or the new one, and what is read is what was written.
+namespace scoot_look
+
+priv fn chosen(name: str, n: u64) -> Record {
+    let r = Record { name: name.clone(), rendered: "/cache/${name}-${n}", generation: n }
+    r.wrote.set("font-name", .Some("Inter 11"))
+    r
+}
+
+/// As a change of look does it: the record, then the link.
+priv fn choose(r: Record) needs { std.sys.Fs } fails { Bad } {
+    r.write("/s")?
+    point("/s", LINK, r.rendered)?
+}
+
+/// Whether the folder says `a` or `b` and, once mended, points where it says.
+priv fn is_one_of(a: Record, b: Record) -> bool needs { std.sys.Fs } {
+    let .Present { record } = read_record("/s") else { return false }
+    if record != a && record != b { return false }
+    try { mend_link("/s")? } catch { Bad { .. } => return false }
+    (std.sys.Fs.read_link("/s/look") ?? "") == record.rendered
+}
+
+layer Choosing: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } {
+        std.sys.Fs.make_dir_all("/s")?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/"))?
+        try { choose(chosen("linen", 1))? } catch { Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" } }
+    }
+    fn run() fails { std.sys.IoError } { try { choose(chosen("abyss", 2))? } catch { Bad { .. } => fail std.sys.IoError { kind: .Invalid, path: "/s" } } }
+    fn verify() -> bool fails { std.sys.IoError } { is_one_of(chosen("linen", 1), chosen("abyss", 2)) }
+}
+
+test "the power may go at every step of a change" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, Choosing } {
+        let s = std.sim.sim_fs_cut_sweep()?
+        let (at, before) = s.first_bad()
+        assert "${s.baseline()} ${s.passed()} at ${at} ${before}" == "true true at 0 false"
+        assert s.edges() >= 4
+    }
+}
+
+test "a disk that fails at every step in turn says so and keeps a look" {
+    for at: u64 in 1..14 {
+        for full in [false, true] {
+            provide { std.sim.SimDisk(), std.sys.SimFs } {
+                std.sys.Fs.make_dir_all("/s")?
+                choose(chosen("linen", 1))?
+                std.sim.Disk.faults(if full { std.sim.SimFsFaults { eio_at: 0, space: at * 20 } } else { std.sim.SimFsFaults { eio_at: at, space: std.u64.MAX } })
+                let went = try {
+                    choose(chosen("abyss", 2))?
+                    true
+                } catch { Bad { why, .. } => why == "" }
+                std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: std.u64.MAX })
+                assert is_one_of(chosen("linen", 1), chosen("abyss", 2))
+                if went { assert read_record("/s") is .Present { record } && record == chosen("abyss", 2) }
+            }
+        }
+    }
+}
+
+priv fn some(mut t: std.Tape, of: [str]) -> Option<str> { if t.pick(3) == 0 { .None } else { .Some(of[t.pick(of.len())].clone()) } }
+
+test "a record is read back as it was written" {
+    verify.property(seed: 3, trials: 800) { mut t =>
+        let words: [str; 6] = ["linen", "a-b", "9", "x y", "'prefer-dark'", "caf\u{e9} \u{1f600}"]
+        let r = Record { name: words[t.pick(3)].clone(), rendered: "/c/${words[t.pick(6)]}", generation: t.pick(1 << 40) }
+        r.by = some(mut t, words)
+        r.declared = some(mut t, words[0..3])
+        r.wallpaper = some(mut t, words[0..3])
+        r.toolkit = if t.pick(3) == 0 { .None } else { .Some(t.pick(2) == 0) }
+        for i in 0..6u64 {
+            r.wrote.at[i] = some(mut t, words)
+            r.before.at[i] = some(mut t, words)
+            r.adopted.at[i] = some(mut t, words)
+        }
+        try { read_record_text(std.bytes.of_str(r.json()))? == r } catch { Bad { .. } => false }
+    }
+}
+
+test "only a plain name is written, and a pipe is not waited for" {
+    provide { std.sys.Host } {
+        for name in ["", ".", "..", "a/b", "/etc/x"] { assert (try write_whole("/s", name, b"x")).ok() is .None }
+        let temp = std.test.TempDir.with_prefix("scoot-look")?
+        defer std.test.TempDir.close_quiet(move temp)
+        let dir = temp.path()
+        assert read_record(dir) is .Missing && mend_link(dir)? is .Left { .. }
+        std.sys.Fs.symlink("/etc/hostname", std.path.join(dir, RECORD))?
+        assert read_record(dir) is .Broken { .. }
+        std.sys.Fs.remove(std.path.join(dir, RECORD))?
+        write_whole(dir, RECORD, b"{}")?
+        assert std.sys.Fs.stat(std.path.join(dir, RECORD))?.mode & 0o777 == 0o600
+        let one = hold(dir, 0)?
+        let said = try {
+            let two = hold(dir, 30)?
+            two.release()
+            ""
+        } catch { Bad { why, .. } => why }
+        assert said == HELD
+        one.release()
+        hold(dir, 0)?.release()
+    }
+}
+
+test "a session's settings folders start with the look's own, once" {
+    assert config_dirs("/s", "", "") == .Some(("/s/look/xdg:/etc/xdg", "/s/look/xdg"))
+    assert config_dirs("/s", "/s/look/xdg/::/p:/a", "/p") == .Some(("/s/look/xdg:/a", "/s/look/xdg"))
+    assert config_dirs("/a:b", "", "") is .None
+}
+
+test "the state is where the session says, then where the user keeps it" {
+    provide { std.sim.SimEnvStore(), std.sim.SimSysEnv } {
+        assert state_folder(.None) is .None
+        std.sim.Env.set_var("HOME", "/h")
+        assert state_folder(.None) == .Some("/h/.local/state/scoot") && data_home() == .Some("/h/.local/share")
+        std.sim.Env.set_var("XDG_STATE_HOME", "/x")
+        assert state_folder(.None) == .Some("/x/scoot")
+        std.sim.Env.set_var("SCOOT_LOOK_STATE", "/run/me")
+        assert state_folder(.None) == .Some("/run/me") && state_folder(.Some("/t")) == .Some("/t")
+    }
+}

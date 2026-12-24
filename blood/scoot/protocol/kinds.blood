@@ -6,6 +6,10 @@ namespace scoot.wire
 @derive(Copy, Eq, Hash, Show)
 pub enum Kind {
     Nothing
+    WpAlphaModifierV1
+    WpAlphaModifierSurfaceV1
+    WpContentTypeManagerV1
+    WpContentTypeV1
     WpCursorShapeManagerV1
     WpCursorShapeDeviceV1
     ExtDataControlManagerV1
@@ -37,14 +41,22 @@ pub enum Kind {
     ZwpInputPopupSurfaceV2
     ZwpInputMethodKeyboardGrabV2
     ZwpInputMethodManagerV2
+    ZwpPointerConstraintsV1
+    ZwpLockedPointerV1
+    ZwpConfinedPointerV1
     ZwpPointerGesturesV1
     ZwpPointerGestureSwipeV1
     ZwpPointerGesturePinchV1
     ZwpPointerGestureHoldV1
+    WpPresentation
+    WpPresentationFeedback
     ZwpPrimarySelectionDeviceManagerV1
     ZwpPrimarySelectionDeviceV1
     ZwpPrimarySelectionOfferV1
     ZwpPrimarySelectionSourceV1
+    ZwpRelativePointerManagerV1
+    ZwpRelativePointerV1
+    WpSinglePixelBufferManagerV1
     ZwpTabletManagerV2
     ZwpTabletSeatV2
     ZwpTabletToolV2
@@ -87,12 +99,23 @@ pub enum Kind {
     ZwlrDataControlOfferV1
     ZwlrForeignToplevelManagerV1
     ZwlrForeignToplevelHandleV1
+    ZwlrGammaControlManagerV1
+    ZwlrGammaControlV1
     ZwlrLayerShellV1
     ZwlrLayerSurfaceV1
+    ZwlrOutputManagerV1
+    ZwlrOutputHeadV1
+    ZwlrOutputModeV1
+    ZwlrOutputConfigurationV1
+    ZwlrOutputConfigurationHeadV1
     ZwlrOutputPowerManagerV1
     ZwlrOutputPowerV1
+    XdgActivationV1
+    XdgActivationTokenV1
     ZxdgDecorationManagerV1
     ZxdgToplevelDecorationV1
+    XdgWmDialogV1
+    XdgDialogV1
     ZxdgOutputManagerV1
     ZxdgOutputV1
     XdgWmBase

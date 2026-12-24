@@ -1,0 +1,178 @@
+/// `look new`: a look to begin from, over another or out of a picture.
+namespace looks
+
+/// A look that others may stand on.
+priv fn base_of(c: scoot_look.Catalog, name: str) -> str fails { scootctl.Failed } {
+    if !scoot_look.is_name(name) { fail no("`${name}` is not a look name ([a-z0-9-]{1,32})") }
+    let .Some(at) = c.at(name) else {
+        let all = available(c)
+        fail no(if all == "" { "unknown base look `${name}`: ${NO_LOOKS}" } else { "unknown base look `${name}` (${all})" })
+    }
+    if c.entries[at].origin == .Installed { fail no("`${name}` is an installed look and can be applied but never extended") }
+    name.clone()
+}
+
+pub fn new_look(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    if a.value("--from-image") is .Some(picture) { return draw_look(a, picture)? }
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let base = base_of(c, meant(c, a.value("--from") ?? ""))?
+    let to = new_place(a.name, c)?
+    let text = """
+        schema = 1
+        name = "${a.name}"
+        title = "${a.name}"
+        extends = "${base}"
+
+        # Override any token from ${base} below. Examples:
+        #
+        # [palette]
+        # accent = "#FFA45C"
+        #
+        # [fonts]
+        # size = 11
+
+        """
+    publish(to, [scoot_look.File { name: "look.toml", bytes: std.bytes.of_str(text) }])?
+    let f = check_new(to, c)?
+    if a.json {
+        let o = Object {}
+        o.text("created", to)
+        o.text("name", a.name)
+        o.text("extends", base)
+        o.flag("valid", f.errors.len() == 0)
+        o.list("errors", f.errors)
+        o.list("warnings", f.warnings)
+        o.list("notes", f.notes)
+        show(o.json())?
+    } else {
+        line("created: ${to}")?
+        for w in f.warnings { line("warning: ${a.name}: ${w}")? }
+        tell_notes(f.notes)
+        for e in f.errors { aside("error: ${e}") }
+        how_to_go_on(to)
+    }
+    if f.errors.len() > 0 { fail no("invalid: ${a.name} (the directory stays: fix it and re-run)") }
+}
+
+/// A picture and the ending its kind has.
+priv fn picture_at(path: str) -> (Vec<u8>, str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, MOST_IMAGE)?) } catch { std.sys.IoError { kind, .. } => {
+        if !is_there(path) { fail no("cannot open ${path}: ${kind.message()}") }
+        if !is_file(path) { fail no("${path} is not a regular file") }
+        let long = try { std.sys.Fs.stat(path)?.len > MOST_IMAGE } catch { std.sys.IoError { .. } => false }
+        fail no(if long { "${path} is over the ${MOST_IMAGE} byte cap for a wallpaper: pick a smaller file" } else { "cannot open ${path}: ${kind.message()}" })
+    } }
+    let ending = match image_kind(bytes) {
+        .Some("PNG") => "png"
+        .Some("JPEG") => "jpg"
+        .Some("GIF") => "gif"
+        .Some("WebP") => "webp"
+        _ => fail no("${path} is not an image scootbg shows (PNG, JPEG, GIF or WebP)")
+    }
+    (bytes, ending)
+}
+
+/// A small copy of a picture, as scootbg decodes it.
+priv fn sampled(path: str) -> scoot_look.Picture needs { Helpers } fails { scootctl.Failed } {
+    let .Some(tool) = Helpers.find("scootbg") else { fail no("`--from-image` needs `scootbg` (it decodes the image): install scootbg beside scoot or on PATH") }
+    let (ran, bytes) = match Helpers.fetch(tool, ["sample-image", path.clone()], PATIENCE, scoot_look.PPM_MAX) {
+        .Ok(got) => got
+        .Err(e) => fail no("cannot sample the image: ${e.text(tool, scoot_look.PPM_MAX)}")
+    }
+    if !ran.ok {
+        let first = first_line(ran.err)
+        let why = scootctl.after(first, "scootbg: ") ?? first
+        fail no("scootbg could not read the image${if why == "" { "" } else { ": ${why}" }}")
+    }
+    try { scoot_look.read_ppm(bytes)? } catch { scoot_look.Bad { why, .. } => fail no("scootbg sample-image: ${why}") }
+}
+
+priv fn renamed(of: Vec<str>, from: str, to: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in of { out.push(std.text.replace(s, from, to)) }
+    out
+}
+
+priv fn draw_look(a: Ask, picture: str) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let sources = c.sources()
+    let notes: Vec<str> = []
+    let base: Option<scoot_look.Look> = .None
+    if a.value("--base") is .Some(asked) {
+        let name = asked.clone()
+        if c.instead(asked) is .Some(new) {
+            notes.push(scoot_look.retired_note(asked, new))
+            name = new.clone()
+        }
+        base = .Some(look_under(c, sources, base_of(c, name)?)?)
+    }
+    let (bytes, ending) = picture_at(picture)?
+    let to = new_place(a.name, c)?
+    let staged = staging(to)?
+    defer std.sys.Fs.remove_tree(staged) ?? ()
+    let folder = std.path.join(staged, a.name)
+    let image = "wallpaper.${ending}"
+    let copy = std.path.join(folder, image)
+    write_new(copy, bytes)?
+    let small = try { sampled(copy)? } catch { scootctl.Failed { why } => fail no(std.text.replace(why, copy, picture)) }
+    let dark: Option<bool> = if a.has("--dark") { .Some(true) } else if a.has("--light") { .Some(false) } else { .None }
+    let drawn = small.draw(dark)
+    if base is .None && !a.has("--no-base") {
+        let want = scoot_look.default_base(drawn.dark)
+        let there = if c.at(want) is .Some(at) { c.entries[at].origin != .Installed } else { false }
+        if !there { notes.push("the default base `${want}` is not in the catalog: made a complete look") } else {
+            try { base = .Some(look_under(c, sources, want)?) } catch { scootctl.Failed { why } => notes.push("the default base `${want}` does not resolve (${why}): made a complete look") }
+        }
+    }
+    let source = scoot_look.leaf_of(picture).to_owned()
+    let text = drawn.toml(scoot_look.Making { name: a.name.clone(), image: image.clone(), source, base: base.clone() }, sources)
+    let hard = match scoot_look.proof_read(text, sources) { .Ok(w) => w, .Err(why) => fail no(scoot_look.unfit(base, why)) }
+    write_new(std.path.join(folder, "look.toml"), std.bytes.of_str(text))?
+    let f = try { check_new(folder, c)? } catch { scootctl.Failed { why } => fail no("${std.text.replace(why, folder, to)} (nothing was kept)") }
+    let errors = renamed(f.errors, folder, to)
+    let warnings = renamed(f.warnings, folder, to)
+    notes.append_cloned(renamed(f.notes, folder, to))
+    warnings.append_cloned(hard)
+    let solid = scoot_look.bar_opacity_of(text, sources)
+    if drawn.strip.busy() && solid < 1.0 {
+        warnings.push("the image is busy behind the bar (local lightness spread ${std.text.fmt_f64_fixed(drawn.strip.local, 2)}, calm is under 0.06) and the bar is ${std.text.fmt_f64_fixed(solid * 100.0, 0)} % opaque: crop the image so its top is calmer, or make the bar opaque with `[opacity] bar = 1.0`")
+    }
+    let fine = errors.len() == 0
+    if fine { move_in(staged, to)? }
+    let over: Option<str> = if base is .Some(b) { .Some(b.name.clone()) } else { .None }
+    if a.json {
+        let o = Object {}
+        for (name, value) in drawn.parts() { o.raw(name, value.clone()) }
+        o.maybe("created", if fine { .Some(to.clone()) } else { .None })
+        o.text("name", a.name)
+        o.text("image", image)
+        o.maybe("extends", over)
+        o.text("source", picture)
+        o.flag("valid", fine)
+        o.list("errors", errors)
+        o.list("warnings", warnings)
+        o.list("notes", notes)
+        show(o.json())?
+    } else if fine {
+        line("created: ${to}")?
+        line("polarity: ${if drawn.dark { "dark" } else { "light" }} (${if drawn.chosen { "from the image; --dark or --light to choose" } else { "as asked" }})")?
+        let r = drawn.roles
+        let from = match r.from {
+            .Cluster { .. } => "from the image"
+            .Hue { .. } => "the image has no color vivid enough: a hue chosen for it"
+            .Foreground => "the foreground"
+        }
+        line("palette: background ${r.background.hex()}, foreground ${r.foreground.hex()}, accent ${r.accent.hex()} (${from})")?
+        for w in warnings { line("warning: ${a.name}: ${w}")? }
+        if over is .Some(name) { line("extends: ${name} (its fonts, bar and shape; --base LOOK for another, --no-base for none)")? }
+        tell_notes(notes)
+        how_to_go_on(to)
+    } else {
+        for e in errors { aside("error: ${e}") }
+    }
+    if !fine { fail no("invalid: ${a.name} (nothing was kept: the generated look did not validate)") }
+}
+
+priv fn look_under(c: scoot_look.Catalog, sources: Map<str, scoot_look.Source>, name: str) -> scoot_look.Look fails { scootctl.Failed } {
+    try { scoot_look.resolve(sources, name)? } catch { scoot_look.Bad { at, why } => fail no("cannot resolve base `${name}`: ${at}: ${why}") }
+}

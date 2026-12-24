@@ -21,7 +21,7 @@ priv fn drawing() -> (Stage, u32) {
     (e, seat)
 }
 
-priv fn near(mut e: Stage, tool: scoot.pen.Tool, x: f64, y: f64) { e.w.pen(1, tool, x, y, .Near { tablet: 9, axes: scoot.pen.Axes { which: scoot.pen.PRESSURE, pressure: 0.5 } }) }
+priv fn hover(mut e: Stage, tool: scoot.pen.Tool, x: f64, y: f64) { e.w.pen(1, tool, x, y, .Near { tablet: 9, axes: scoot.pen.Axes { which: scoot.pen.PRESSURE, pressure: 0.5 } }) }
 
 test "a tablet is told of, and once more is the same one" {
     let (e, _) = drawing()
@@ -38,7 +38,7 @@ test "a tablet is told of, and once more is the same one" {
 test "a pen comes, writes, is lifted and goes" {
     let (e, _) = drawing()
     let _ = e.go()
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     // Its kind, serial, number, six things it can, all of it; then in, how
     // hard, where, and that is that.
     assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [0, 1, 2, 3, 3, 3, 3, 3, 3, 4, 6, 11, 10, 18] && heard(e, .WlPointer) == [0, 5]
@@ -57,7 +57,7 @@ test "a pen comes, writes, is lifted and goes" {
 
 test "what is held down goes along, and is let go of when the pen leaves" {
     let (e, _) = drawing()
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     e.w.pen(2, PEN, 0.0, 0.0, .Button { button: 0x14b, down: true })
     e.w.pen(2, PEN, 0.0, 0.0, .Button { button: 0x14b, down: true })
     let _ = e.go()
@@ -71,7 +71,7 @@ test "what is held down goes along, and is let go of when the pen leaves" {
 
 test "who asks late hears of the pen that is on it" {
     let (e, _) = drawing()
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
     let _ = e.go()
     let late = e.g.fresh()
@@ -82,14 +82,14 @@ test "who asks late hears of the pen that is on it" {
     assert e.go() == ""
     e.w.pen(3, PEN, 31.0, 30.0, .Moved { axes: scoot.pen.Axes {} })
     assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [10, 10, 18, 18]
-    near(mut e, RUBBER, 30.0, 30.0)
+    hover(mut e, RUBBER, 30.0, 30.0)
     assert e.go() == "" && heard(e, .ZwpTabletSeatV2) == [1]
 }
 
 test "a tablet pulled out under the pen takes all along" {
     let (e, _) = drawing()
     e.w.add_tablet(scoot.pen.Tablet { id: 10, name: "Other" })
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
     let _ = e.go()
     e.w.remove_tablet(9)
@@ -97,13 +97,13 @@ test "a tablet pulled out under the pen takes all along" {
     e.w.remove_tablet(10)
     assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [5] && e.w.pens.is_empty()
     // Without a tablet a pen is only a pointer.
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty() && e.w.pens.is_empty()
 }
 
 test "a window that closes under a pen, and a client that leaves" {
     let (e, _) = drawing()
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
     let _ = e.go()
     scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
@@ -120,7 +120,7 @@ test "a window that closes under a pen, and a client that leaves" {
 
 test "a pen that is on a window says how the pointer looks, with the right serial" {
     let (e, _) = drawing()
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     let _ = e.go()
     let entered = e.w.pens[0].entered
     assert e.w.may_dress(0, entered) && !e.w.may_dress(0, 99_999) && !e.w.may_dress(1, entered)
@@ -133,7 +133,7 @@ test "old pens make room, not without end" {
     let (e, _) = drawing()
     for i in 0u64..80 {
         let t = scoot.pen.Tool { serial: i }
-        near(mut e, t, 30.0, 30.0)
+        hover(mut e, t, 30.0, 30.0)
         e.w.pen(2, t, 30.0, 30.0, .Away)
         assert e.go() == ""
     }
@@ -194,28 +194,6 @@ test "gestures are offered only when the config says so" {
     assert w.clients[c].failed
 }
 
-test "pulled columns are drawn beside their place, also those out of view, and clients hear of nothing" {
-    let e = up()
-    for _ in 0..3 { let (s, x, _) = e.g.open(mut e.w); let _ = e.g.hear(mut e.w); e.g.show(mut e.w, s, x, BIG); assert e.go() == "" }
-    let count = windows_drawn(e.w)
-    let first = e.w.stack.find_index({ r => r.kind is .Window }) ?? 0
-    let x = e.w.stack[first].x
-    let .Some((on, strip)) = e.w.strip() else { assert false; return }
-    assert on == 1 && strip.columns.len() == 4 && strip.columns[3] < strip.end
-    e.w.pull(1, 40)
-    assert e.w.windows.any({ i => !i.visible }) && windows_drawn(e.w) == 4 && count < 4
-    assert e.w.stack.any({ r => r.kind is .Window && r.x == x + 40 }) && e.w.changed
-    // Where it is, is not where it is drawn: the layout stays.
-    let .Some((_, still)) = e.w.strip() else { assert false; return }
-    assert still.columns == strip.columns
-    e.w.unpull()
-    assert e.go() == "" && windows_drawn(e.w) == count && e.w.stack[first].x == x
-    // One that covers all is not pulled.
-    assert e.gives(.ToggleFullscreen) == "" && e.w.strip() is .None
-}
-
-priv fn windows_drawn(w: World) -> u64 { let n: u64 = 0; for r in w.stack { if r.kind is .Window { n += 1 } }; n }
-
 @budget(max_heap_allocs: 0)
 fn warm_pen(mut w: World, x: f64) {
     w.pen(1, PEN, x, 30.0, .Moved { axes: scoot.pen.Axes { which: scoot.pen.PRESSURE | scoot.pen.TILT, pressure: 0.5 } })
@@ -224,7 +202,7 @@ fn warm_pen(mut w: World, x: f64) {
 
 test "a pen that writes takes no memory" {
     let (e, _) = drawing()
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
     assert e.go() == ""
     // The first ones make the queues as long as they get.
@@ -237,10 +215,10 @@ test "a pen that writes takes no memory" {
 
 test "a pen that is pulled away while it writes comes back in the air" {
     let (e, _) = drawing()
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
     e.w.pen(3, PEN, 30.0, 30.0, .Away)
-    near(mut e, PEN, 30.0, 30.0)
+    hover(mut e, PEN, 30.0, 30.0)
     let _ = e.go()
     // It leaves what it is over, as nothing holds it there.
     e.w.pen(4, PEN, 390.0, 290.0, .Moved { axes: scoot.pen.Axes {} })

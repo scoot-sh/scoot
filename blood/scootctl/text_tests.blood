@@ -1,7 +1,7 @@
 /// What is printed: the tables, the help and JSON for reading.
 namespace scootctl
 
-priv fn laid_out(json: str) -> str { std.bytes.Bytes.into_str_lossy(pretty(std.bytes.of_str(json))) }
+priv fn laid_out(json: str) -> str { std.bytes.Bytes.into_str_lossy(scoot_look.pretty(std.bytes.of_str(json))) }
 
 test "JSON is laid out as serde does it" {
     assert laid_out("{\"a\":[1,{\"b\":[]}],\"c\":{}}") == "{\n  \"a\": [\n    1,\n    {\n      \"b\": []\n    }\n  ],\n  \"c\": {}\n}"

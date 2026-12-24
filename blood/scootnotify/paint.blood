@@ -1,0 +1,415 @@
+/// Paints the cards on a layer: any band of them, at any scale. What is not on
+/// the band is passed over, so a small change costs a small repaint.
+namespace scootnotify
+
+/// From places in the stack to pixels of a layer.
+@derive(Copy, Eq)
+pub struct Lens {
+    /// The scale in 120ths.
+    pub scale: i64 = 120
+    /// Room left of the stack and above it.
+    pub left: i64 = 0
+    pub top: i64 = 0
+    /// Where the layer's corner is not the surface's, in pixels of the output.
+    pub x: i64 = 0
+    pub y: i64 = 0
+}
+
+pub fn Lens.px(l: Lens, v: i64) -> i64 {
+    let n = v * l.scale + 60
+    if n >= 0 { n / 120 } else { 0 - (119 - n) / 120 }
+}
+
+/// A line keeps at least one pixel.
+pub fn Lens.thick(l: Lens, v: i64) -> i64 { if v <= 0 { 0 } else { std.num.max(l.px(v), 1) } }
+
+pub fn Lens.em(l: Lens, em: f32) -> f32 { if l.scale == 120 { em } else { em * (l.scale.to_f64() / 120.0).to_f32() } }
+
+/// The column and the row of the layer for a place in the stack.
+pub fn Lens.column(l: Lens, v: i64) -> i64 { l.x + l.px(l.left + v) }
+pub fn Lens.row(l: Lens, v: i64) -> i64 { l.y + l.px(l.top + v) }
+
+pub fn Lens.rect(l: Lens, r: Rect) -> scootui.draw.geom.Rect {
+    scootui.draw.geom.Rect { x: l.column(r.x), y: l.row(r.y), w: l.thick(r.w), h: l.thick(r.h) }
+}
+
+/// Where a part of the card at `card` is.
+pub fn Lens.on(l: Lens, card: Rect, part: Rect) -> scootui.draw.geom.Rect { l.rect(part.moved(card.x, card.y)) }
+
+pub fn Rect.moved(r: Rect, x: i64, y: i64) -> Rect { Rect { x: r.x + x, y: r.y + y, w: r.w, h: r.h } }
+
+@derive(Copy, Eq, Show)
+pub enum Part { Body, Close, Button(u64) }
+
+@derive(Copy, Eq, Show)
+pub enum Hit {
+    Nothing
+    Card { id: u32, part: Part }
+    Pill
+}
+
+/// The pictures of one card, in the sizes they are shown in.
+pub struct Art {
+    pub id: u32
+    pub tile: Option<scootui.draw.layer.Picture> = .None
+    pub image: Option<scootui.draw.layer.Picture> = .None
+}
+
+/// What a card has to say. Its rows are bytes of this.
+@derive(Eq)
+pub struct Said {
+    pub id: u32
+    pub body: str
+    pub runs: Vec<Run>
+    pub value: i64
+}
+
+/// Everything there is to see.
+pub struct Scene {
+    pub stack: Stack
+    /// One for each card of the stack.
+    pub wear: Vec<Wear> = []
+    /// The ring and the fill of each sheet.
+    pub sheets: Vec<(scootkit.tile.Color, scootkit.tile.Color)> = []
+    pub said: Vec<Said> = []
+    pub art: Vec<Art> = []
+    pub border: i64 = 1
+    pub radius: i64 = 14
+    pub hover: Hit = .Nothing
+    /// A card under a finger or a held button, and how far it was drawn aside.
+    pub drag: Option<(u32, i64)> = .None
+    /// Cards on their way, which are drawn by themselves.
+    pub away: Vec<u32> = []
+    /// Crosses show without a pointer over the card: there is a finger to hit them.
+    pub touch: bool = false
+}
+
+/// A shadow table for one corner radius.
+priv struct Cast { blur: i64, drop: i64, alpha: u32, radius: i64, table: scootui.draw.layer.Shadow }
+
+/// What painting needs and keeps.
+pub struct Brush {
+    pub text: scootui.draw.text.Text
+    priv casts: Vec<Cast> = []
+    priv words: Vec<u8> = []
+    /// The moon is the first.
+    priv arts: scootkit.art.Arts
+}
+
+pub fn Brush.new(move text: scootui.draw.text.Text) -> Brush {
+    let arts = scootkit.art.Arts.new()
+    let _ = arts.add(scootkit.art.MOON) ?? 0
+    Brush { text: move text, arts }
+}
+
+/// Forgets the shadows: another look or scale has others.
+pub fn Brush.fresh(mut b: Brush) { b.casts.clear() }
+
+priv const TILE_RADIUS: i64 = 11
+priv const BUTTON_RADIUS: i64 = 7
+priv const IMAGE_RADIUS: i64 = 8
+priv const CELL_RADIUS: i64 = 4
+priv const GLYPH: i64 = 10
+priv const STROKE: i64 = 2
+priv const STRIPE: i64 = 3
+priv const GLOW: i64 = 16
+priv const GLOW_INSET: i64 = 4
+priv const TRACK: u32 = 56
+
+/// How a shadow lies: blur, how far below, how dark.
+@derive(Copy)
+pub struct Cloud { pub blur: i64, pub drop: i64, pub alpha: u32 }
+
+pub fn Shade.clouds(s: Shade) -> [Cloud; 2] {
+    let none = Cloud { blur: 0, drop: 0, alpha: 0 }
+    let contact = Cloud { blur: 3, drop: 1, alpha: 56 }
+    match s {
+        .None => [none, none]
+        .Soft => [Cloud { blur: 12, drop: 4, alpha: 92 }, contact]
+        .Deep => [Cloud { blur: 28, drop: 10, alpha: 140 }, contact]
+        .Glow => [Cloud { blur: 16, drop: 0, alpha: 130 }, none]
+    }
+}
+
+/// Room that a shadow takes around the cards: top, right, bottom, left.
+pub fn Shade.room(s: Shade) -> [i64; 4] {
+    let r: [i64; 4] = [0; 4]
+    for c in s.clouds() {
+        r[0] = std.num.max(r[0], c.blur - c.drop)
+        r[1] = std.num.max(r[1], c.blur)
+        r[2] = std.num.max(r[2], c.blur + c.drop)
+        r[3] = std.num.max(r[3], c.blur)
+    }
+    r
+}
+
+pub fn Brush.cast(mut b: Brush, blur: i64, drop: i64, alpha: u32, radius: i64) -> u64 {
+    if b.casts.find_index({ c => c.blur == blur && c.drop == drop && c.alpha == alpha && c.radius == radius }) is .Some(i) { return i }
+    b.casts.push(Cast { blur, drop, alpha, radius, table: scootui.draw.layer.Shadow.new(blur, drop, alpha, radius) })
+    b.casts.len() - 1
+}
+
+priv fn rounded(r: scootui.draw.geom.Rect, radius: i64) -> scootui.draw.layer.Rounded { scootui.draw.layer.rounded(r, radius) }
+
+priv fn on_band(on: scootui.draw.layer.Layer, r: scootui.draw.geom.Rect) -> bool { r.bottom() > 0 && r.y < on.height && r.right() > 0 && r.x < on.width }
+
+/// The pixels a card changes: itself and its shadow.
+pub fn Scene.reach(s: Scene, l: Look, box: Rect, lens: Lens) -> scootui.draw.geom.Rect {
+    let r = lens.rect(box)
+    let (up, side, down): (i64, i64, i64) = (0, 0, 0)
+    for c in l.shade.clouds() {
+        let (blur, drop) = (lens.px(c.blur), lens.px(c.drop))
+        up = std.num.max(up, blur - drop)
+        down = std.num.max(down, blur + drop)
+        side = std.num.max(side, blur)
+    }
+    let _ = s
+    scootui.draw.geom.Rect { x: r.x - side, y: r.y - up, w: r.w + 2 * side, h: r.h + up + down }
+}
+
+/// Paints all but the cards on their way.
+pub fn Brush.scene(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, l: Look, lens: Lens, pill_down: i64) {
+    for i in 0..s.stack.cards.len() { if !s.away.contains(s.stack.cards[i].id) { b.shadow(mut on, s, i, l, s.drawn_aside(i, lens)) } }
+    for i in 0..s.stack.sheets.len() { b.sheet(mut on, s, i, l, lens) }
+    let held: Option<u64> = .None
+    for i in 0..s.stack.cards.len() {
+        if s.away.contains(s.stack.cards[i].id) { continue }
+        if s.drag is .Some((id, _)) && id == s.stack.cards[i].id { held = .Some(i) } else { b.card(mut on, s, i, l, lens) }
+    }
+    // What a finger holds is over the others.
+    if held is .Some(i) { b.card(mut on, s, i, l, s.drawn_aside(i, lens)) }
+    b.pill(mut on, s, l, lens, pill_down)
+}
+
+priv fn Scene.drawn_aside(s: Scene, i: u64, lens: Lens) -> Lens {
+    let l = lens
+    if s.drag is .Some((id, by)) && id == s.stack.cards[i].id { l.x += l.px(by) }
+    l
+}
+
+pub fn Brush.shadow(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens) {
+    let box = s.stack.cards[i].rect
+    if l.shade == .None || !on_band(on, s.reach(l, box, lens)) { return }
+    let r = rounded(lens.rect(box), lens.px(s.radius))
+    let color = if l.shade == .Glow { s.wear[i].glow } else { scootui.draw.geom.rgb(0, 0, 0) }
+    for c in l.shade.clouds() {
+        if c.alpha == 0 { continue }
+        let k = b.cast(lens.px(c.blur), lens.px(c.drop), c.alpha, r.radius)
+        on.shadow(b.casts[k].table, r, scootui.draw.layer.solid(color))
+    }
+}
+
+/// The ring, and the fill inside it; says where that is.
+priv fn ground(mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, inset: i64, ring: scootkit.tile.Color, fill: scootui.draw.layer.Grade, alpha: u32) -> scootui.draw.layer.Rounded {
+    if inset > 0 { on.fill(r, scootui.draw.layer.solid(ring)) }
+    let inner = if inset > 0 { r.inset(inset) } else { r }
+    on.fill_graded(inner, fill, alpha)
+    inner
+}
+
+priv fn Brush.sheet(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens) {
+    let r = rounded(lens.rect(s.stack.sheets[i]), lens.px(s.radius))
+    if !on_band(on, r.rect) { return }
+    let _ = ground(mut on, r, lens.thick(s.border), s.sheets[i].0, scootui.draw.layer.flat(s.sheets[i].1), scootui.draw.layer.level(l.opacity))
+    let _ = b
+}
+
+priv fn solid(c: scootkit.tile.Color) -> scootui.draw.layer.Ink { scootui.draw.layer.solid(c) }
+
+priv fn face(em: f32, weight: i64) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight } }
+
+pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens) {
+    let c = s.stack.cards[i]
+    let w = s.wear[i]
+    let whole = lens.rect(c.rect)
+    if !on_band(on, whole) { return }
+    let part: Option<Part> = if s.hover is .Card { id, part } && id == c.id { .Some(part) } else { .None }
+    let hovered = part is .Some(_)
+    let r = rounded(whole, lens.px(std.num.min(s.radius, std.num.min(c.rect.w / 2, c.rect.h / 2))))
+    let corner = std.num.min(s.radius, std.num.min(c.rect.w / 2, c.rect.h / 2))
+    let inset = lens.thick(s.border)
+    let fill = if hovered { w.lifted } else { w.fill }
+    let inner = ground(mut on, r, inset, w.ring, fill, scootui.draw.layer.level(l.opacity))
+    if w.wash { on.fade(inner, scootui.draw.layer.Ink { color: w.accent, alpha: WASH }, wash_reach(inner.rect.w)) }
+    if w.edge > 0 { on.edge_light(inner, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: w.edge }) }
+    if l.mark == .Stripe { on.side(inner, lens.thick(STRIPE), solid(w.accent)) }
+    let badge: Option<Rect> = .None
+    if c.face is .Full { dot, badge: mark, .. } {
+        badge = mark
+        if l.mark == .Dot { if dot is .Some(p) { on.fill(rounded(lens.on(c.rect, p), lens.px(4)), solid(w.accent)) } }
+    }
+    b.tile(mut on, s, i, l, lens, corner, lens.on(c.rect, c.icon))
+    if badge is .Some(p) && s.has_tile(c.id) { b.badge(mut on, s, i, l, lens, p, fill) }
+    if c.face is .Full { image, .. } { if image is .Some(p) { s.image(mut on, c.id, lens.on(c.rect, p), lens.px(std.num.min(IMAGE_RADIUS, corner)), w.hover) } }
+    if c.face is .Full { foot, .. } {
+        let em = lens.em(foot_size(l.font_size.to_f32()))
+        let (x, y) = (lens.column(c.rect.x + foot.x), lens.row(c.rect.y + foot.y))
+        if hovered && foot.go != "" { b.text.draw(mut on, foot.go, face(em, 400), 0.0, x, y, solid(l.foreground), on.all()) }
+        else {
+            let next = x + b.text.measure(foot.app, face(em, 400))
+            b.text.draw(mut on, foot.app, face(em, 400), 0.0, x, y, solid(w.body), on.all())
+            if c.time != "" {
+                b.words.clear()
+                b.words.push_str(" · ")
+                b.words.push_str(c.time)
+                b.text.draw(mut on, b.words, face(em, 400), 0.0, next, y, solid(w.body), on.all())
+            }
+        }
+    }
+    if c.tether is .Some(t) {
+        for k in 0..t.cells.len() { on.fill(rounded(lens.on(c.rect, t.cells[k]), lens.px(CELL_RADIUS)), solid(if k == t.lit { w.accent } else { w.tether })) }
+        for more in [t.left, t.right] { if more is .Some(p) { on.fill(rounded(lens.on(c.rect, p), lens.px(1)), solid(w.tether)) } }
+    }
+    if hovered || s.touch {
+        let over = part == .Some(Part.Close)
+        let box = lens.on(c.rect, c.close)
+        if over { on.fill(rounded(box, lens.px(std.num.min(TILE_RADIUS, corner))), solid(w.hover)) }
+        let side = lens.px(GLYPH)
+        on.cross(scootui.draw.geom.Rect { x: box.x + scootui.draw.geom.less(box.w, side) / 2, y: box.y + scootui.draw.geom.less(box.h, side) / 2, w: side, h: side }, lens.em(1.5), if over { l.foreground } else { l.dim })
+    }
+    let bold: [Run; 1] = [Run { from: 0, style: Style { bold: true } }]
+    b.block(mut on, c.title, c.rect, c.summary, bold, Hand { em: lens.em(l.font_size.to_f32()), heavy: l.title_weight, strikes: l.strikes(), track: lens.em(l.title_spacing.to_f32()), ink: l.foreground }, lens)
+    if s.said.find_index({ k => k.id == c.id }) is .Some(k) {
+        b.block(mut on, c.body, c.rect, s.said[k].body, s.said[k].runs, Hand { em: lens.em(l.font_size.to_f32()), heavy: 700, strikes: 2, track: 0.0, ink: w.body }, lens)
+        if c.face is .Full { bar, .. } { if bar is .Some(p) { progress(mut on, lens.on(c.rect, p), s.said[k].value, l) } }
+    }
+    if c.face is .Capsule { ring, value } { on.ring(lens.on(c.rect, ring), lens.px(STROKE), value.to_i64(), scootui.draw.layer.Ink { color: l.foreground, alpha: TRACK }, l.accent) }
+    for k in 0..c.buttons.len() {
+        let over = part == .Some(Part.Button(k))
+        let box = lens.on(c.rect, c.buttons[k].rect)
+        if k == 0 || over { on.fill(rounded(box, lens.px(std.num.min(BUTTON_RADIUS, corner))), solid(if k > 0 { w.hover } else if over { w.primary_on } else { w.primary })) }
+        let run = face(lens.em(label_size(l.font_size.to_f32())), 400)
+        let wide = b.text.measure(c.buttons[k].label, run)
+        let y = box.y + b.text.baseline(run.em, box.h)
+        b.text.draw(mut on, c.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, y, solid(l.foreground), on.all())
+    }
+}
+
+/// How a block of text is written.
+@derive(Copy)
+priv struct Hand {
+    em: f32
+    /// The weight of bold letters, and how often they are struck where the font
+    /// has none so heavy.
+    heavy: i64
+    strikes: i64
+    track: f32
+    ink: scootkit.tile.Color
+}
+
+pub fn Brush.block(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Block, card: Rect, text: [u8], runs: [Run], h: Hand, lens: Lens) {
+    for i in 0..t.rows.len() {
+        b.row(mut on, t.rows[i], card.x + t.x, card.y + t.y + i.to_i64() * t.pitch, text, runs, h, lens)
+    }
+}
+
+/// One row, from `x` on the line `y`.
+pub fn Brush.row(mut b: Brush, mut on: scootui.draw.layer.Layer, row: Row, x: i64, y: i64, text: [u8], runs: [Run], h: Hand, lens: Lens) {
+    let y = lens.row(y)
+    // Nothing is as high or as deep as twice its size.
+    if y < 0 - (h.em * 2.0).to_i64() || y - (h.em * 2.0).to_i64() > on.height { return }
+    let pen = lens.column(x)
+    let (at, k): (u64, u64) = (row.from, 0)
+    let told = row.dots is .None
+    while at < row.to || !told {
+        let style = if at < row.to { style_at(runs, mut k, at) } else { row.dots ?? Style {} }
+        let to = at
+        while to < row.to && (to == at || style_at(runs, mut k, to) == style) { to = if k < runs.len() { std.num.min(runs[k].from, row.to) } else { row.to } }
+        b.words.clear()
+        for c in text[at..to] { b.words.push_byte(if c == '\t' { ' ' } else { c }) }
+        at = to
+        if at == row.to && !told && (row.dots ?? Style {}) == style {
+            b.words.push_str("…")
+            told = true
+        }
+        pen += b.piece(mut on, style, h, pen, y, lens)
+    }
+}
+
+/// Writes what is in `words` in one style; says how far that goes.
+priv fn Brush.piece(mut b: Brush, mut on: scootui.draw.layer.Layer, style: Style, h: Hand, x: i64, y: i64, lens: Lens) -> i64 {
+    let run = scootui.draw.text.Run { em: h.em, weight: if style.bold { h.heavy } else { 400 }, italic: style.italic }
+    let step = lens.thick(1)
+    let strikes = if style.bold { strikes(b.text, run, h.strikes) } else { 1 }
+    for k in 0..strikes { b.text.draw(mut on, b.words, run, h.track, x + k * step, y, solid(h.ink), on.all()) }
+    let wide = b.text.measure(b.words, run) + (h.track * scootui.draw.text.count(b.words).to_f32()).round().to_i64() + (strikes - 1) * step
+    if style.underline {
+        for row in 0..step { on.run(x, x + wide, y + lens.px(2) + row, solid(h.ink)) }
+    }
+    wide
+}
+
+/// How often to strike letters that should be of `wanted` strikes: the font's own
+/// weight does part of it.
+pub fn strikes(t: scootui.draw.text.Text, run: scootui.draw.text.Run, wanted: i64) -> i64 {
+    let drawn = t.drawn(run)
+    if drawn >= run.weight { 1 } else if drawn > 400 { std.num.max(wanted - 1, 1) } else { std.num.max(wanted, 1) }
+}
+
+priv fn Scene.has_tile(s: Scene, id: u32) -> bool { s.art.any { a => a.id == id && a.tile is .Some(_) } }
+
+priv fn Brush.tile(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens, corner: i64, slot: scootui.draw.geom.Rect) {
+    let c = s.stack.cards[i]
+    let w = s.wear[i]
+    if c.icon.w == TILE { b.glow(mut on, l, lens, corner, slot, w.accent) }
+    for a in s.art { if a.id == c.id { if a.tile is .Some(p) { return on.shrink(p, slot.x, slot.y, slot.w) } } }
+    on.fill(rounded(slot, lens.px(std.num.min(TILE_RADIUS, corner))), solid(w.accent))
+    b.centred(mut on, w.letter, lens.em(l.font_size.to_f32()), slot, w.ink)
+}
+
+/// The light in the app's color around a tile.
+pub fn Brush.glow(mut b: Brush, mut on: scootui.draw.layer.Layer, l: Look, lens: Lens, corner: i64, slot: scootui.draw.geom.Rect, color: scootkit.tile.Color) {
+    let reach = lens.px(GLOW)
+    let inset = std.num.min(lens.px(GLOW_INSET), slot.w / 2)
+    let box = scootui.draw.geom.Rect { x: slot.x + inset, y: slot.y + inset, w: slot.w - 2 * inset, h: slot.h - 2 * inset }
+    let r = rounded(box, scootui.draw.geom.less(lens.px(std.num.min(TILE_RADIUS, corner)), inset))
+    let k = b.cast(reach, 0, if l.is_light() { 120 } else { 191 }, r.radius)
+    on.halo(b.casts[k].table, r, reach, color)
+}
+
+/// A bold letter in the middle of `box`.
+pub fn Brush.centred(mut b: Brush, mut on: scootui.draw.layer.Layer, letter: str, em: f32, box: scootui.draw.geom.Rect, ink: scootkit.tile.Color) {
+    let run = face(em, 700)
+    let wide = b.text.measure(letter, run)
+    let y = box.y + b.text.baseline(em, box.h)
+    b.text.draw(mut on, letter, run, 0.0, box.x + (box.w - wide) / 2, y, solid(ink), on.all())
+}
+
+/// The mark of a critical card on its picture, cut out of it by a rim of the
+/// card's own color there.
+priv fn Brush.badge(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens, p: Rect, fill: scootui.draw.layer.Grade) {
+    let c = s.stack.cards[i]
+    let w = s.wear[i]
+    let down = std.num.min(p.y + p.h / 2, c.rect.h) * 255 / std.num.max(c.rect.h, 1)
+    let rim = scootui.draw.geom.mix(fill.top, fill.bottom, down.to_u32())
+    if w.wash { rim = scootui.draw.geom.mix(rim, w.accent, wash_at(p.x + p.w / 2, c.rect.w)) }
+    let box = lens.rect(p.moved(c.rect.x, c.rect.y))
+    let gap = lens.px(2)
+    let outer = scootui.draw.geom.Rect { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap }
+    on.fill(rounded(outer, outer.w / 2), solid(rim))
+    on.fill(rounded(box, box.w / 2), solid(w.accent))
+    b.centred(mut on, "!", lens.em(l.font_size.to_f32()) * 0.8, box, w.ink)
+}
+
+priv fn Scene.image(s: Scene, mut on: scootui.draw.layer.Layer, id: u32, slot: scootui.draw.geom.Rect, radius: i64, empty: scootkit.tile.Color) {
+    for a in s.art { if a.id == id { if a.image is .Some(p) { if p.side == slot.w { return on.cut_picture(p, slot.x, slot.y, radius) } } } }
+    on.fill(rounded(slot, radius), solid(empty))
+}
+
+priv fn progress(mut on: scootui.draw.layer.Layer, bar: scootui.draw.geom.Rect, value: i64, l: Look) {
+    on.fill(rounded(bar, bar.h / 2), solid(l.track()))
+    let done = bar.w * std.num.min(value, 100) / 100
+    if done > 0 { on.fill(rounded(scootui.draw.geom.Rect { x: bar.x, y: bar.y, w: std.num.max(done, std.num.min(bar.h, bar.w)), h: bar.h }, bar.h / 2), solid(l.accent)) }
+}
+
+priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, l: Look, lens: Lens, down: i64) {
+    let .Some(p) = s.stack.pill else { return }
+    let r = lens.rect(p.rect.moved(0, down))
+    if !on_band(on, r) { return }
+    let fill = if s.hover == .Pill { l.over(l.hover, HOVER) } else { l.surface }
+    let _ = ground(mut on, rounded(r, r.h / 2), lens.thick(std.num.min(s.border, 1)), l.over(l.hairline, HAIRLINE), scootui.draw.layer.flat(fill), scootui.draw.layer.level(l.opacity))
+    let run = face(lens.em(foot_size(l.font_size.to_f32())), 400)
+    let (x, y) = (lens.column(p.rect.x + PILL_PAD), lens.row(p.y + down))
+    b.text.draw(mut on, p.more, run, 0.0, x, y, solid(l.dim), on.all())
+    b.text.draw(mut on, CLEAR_ALL, run, 0.0, x + b.text.measure(p.more, run), y, solid(l.foreground), on.all())
+}

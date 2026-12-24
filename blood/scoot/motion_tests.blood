@@ -1,0 +1,261 @@
+namespace scoot.motion
+
+const MS: u64 = 1_000_000
+
+priv fn moving(easing: Easing) -> Motion { Motion { settings: Settings { on: true, easing } } }
+
+/// One output, on workspace 0, and one window that was at `was`.
+priv fn Motion.lay(mut m: Motion, now: u64, x: i64, was: Option<(i64, i64)>, new: bool) {
+    m.begin(now, true)
+    m.view(1, 0, true, 1000)
+    m.place(Place { id: 7, output: 1, x, y: 0, was, new })
+    m.end()
+}
+
+test "the curves give the Rust compositor's positions" {
+    // bench/motion-curves.sh prints this number from the Rust source.
+    let sum: u64 = 0xcbf2_9ce4_8422_2325
+    for easing in [Easing.EaseOut, .Linear, .Spring] {
+        for length in [1u64, 150, 333, 500] {
+            let clock = Clock { from: 5, length: length * MS, easing }
+            for step in 0..101u64 {
+                for to in [0i64 - 1931, -1, 0, 640, 5120] { sum = (sum ^ (between(100, to, clock.done(5 + length * MS * step / 97)) + 100_000).to_u64()).wrapping_mul(0x100_0000_01b3) }
+            }
+        }
+    }
+    assert sum == 0x805e7ae045033d50
+}
+
+test "a window slides from where it was and stops where it belongs" {
+    let m = moving(.Linear)
+    m.lay(0, 500, .None, false)
+    assert m.is_still() && m.off(7, 1) == (0, 0)
+    m.lay(10 * MS, 200, .Some((500, 0)), false)
+    assert m.off(7, 1) == (300, 0)
+    let _ = m.step(85 * MS)
+    assert m.off(7, 1) == (150, 0) && m.off(8, 1) == (0, 0)
+    // Told of the same place again it goes on; of another, from where it is.
+    m.lay(100 * MS, 200, .Some((200, 0)), false)
+    assert m.off(7, 1) == (120, 0)
+    m.lay(100 * MS, 600, .Some((200, 0)), false)
+    assert m.off(7, 1) == (-280, 0)
+    assert m.step(249 * MS) && m.off(7, 1).0 != 0
+    // The last step says so once: that frame has it in its place.
+    assert m.step(250 * MS) && m.is_still() && !m.step(251 * MS)
+}
+
+test "a window that is told to stay where it just passes has arrived" {
+    let m = moving(.Linear)
+    m.lay(0, 500, .None, false)
+    m.lay(0, 200, .Some((500, 0)), false)
+    m.lay(75 * MS, 350, .Some((200, 0)), false)
+    assert m.is_still() && m.off(7, 1) == (0, 0)
+}
+
+test "a workspace comes from the side it is on, all its windows at once" {
+    let m = moving(.Linear)
+    m.lay(0, 0, .None, false)
+    let go = [(1u64, 1000i64), (0, -1000)]
+    for i in 0u64..2 {
+        let from = (1 + i) * 1000 * MS
+        m.begin(from, true)
+        m.view(1, go[i].0, true, 1000)
+        m.place(Place { id: 9, output: 1, x: 12, y: 0, new: true })
+        m.end()
+        assert m.off(9, 1) == (go[i].1, 0) && m.off(3, 1) == (go[i].1, 0) && m.off(9, 2) == (0, 0)
+        // One that opens meanwhile comes with it.
+        assert m.shows(9) == 1.0f32
+        let _ = m.step(from + 75 * MS)
+        assert m.off(9, 1) == (go[i].1 / 2, 0)
+        assert m.step(from + 150 * MS) && m.is_still()
+    }
+    // To one that has nothing to show there is nothing to do.
+    m.begin(5000 * MS, true)
+    m.view(1, 4, false, 1000)
+    m.end()
+    assert m.is_still()
+}
+
+test "a new window fades in once, and none without being new" {
+    let m = moving(.Linear)
+    m.lay(0, 0, .None, true)
+    assert m.shows(7) == 0.0f32 && m.shows(8) == 1.0f32
+    let _ = m.step(75 * MS)
+    assert m.shows(7) == 0.5f32
+    m.lay(80 * MS, 0, .Some((0, 0)), false)
+    assert m.shows(7) > 0.5f32
+    assert m.step(150 * MS) && m.shows(7) == 1.0f32
+    m.lay(200 * MS, 0, .None, false)
+    assert m.is_still()
+}
+
+test "a spring goes beyond its end but never shows more than all" {
+    let m = moving(.Spring)
+    m.lay(0, 0, .Some((1000, 0)), false)
+    let _ = m.step(75 * MS)
+    assert m.off(7, 1).0 < 0
+    let f = moving(.Spring)
+    f.lay(0, 0, .None, true)
+    let _ = f.step(75 * MS)
+    assert f.shows(7) == 1.0f32 && !f.is_still()
+}
+
+test "nothing moves when it is off, takes no time or is locked" {
+    for how in 0..3u64 {
+        let m = moving(.Linear)
+        m.lay(0, 0, .Some((1000, 0)), false)
+        if how == 0 { m.settings.on = false }
+        if how == 1 { m.settings.length = 0 }
+        m.begin(MS, how != 2)
+        m.view(1, 3, true, 1000)
+        m.place(Place { id: 7, output: 1, x: 50, y: 0, was: .Some((0, 0)), new: true })
+        m.end()
+        assert m.is_still() && m.off(7, 1) == (0, 0) && m.shows(7) == 1.0f32
+        // The workspace was noted: coming back to it is no change.
+        m.settings = Settings { on: true }
+        m.begin(2 * MS, true)
+        m.view(1, 3, true, 1000)
+        m.end()
+        assert m.is_still()
+    }
+}
+
+test "whatever the layout does, no window jumps and all come to rest" {
+    for seed in 0u64..300 {
+        let t = std.tape.fresh(seed)
+        let easings = [Easing.EaseOut, .Linear, .Spring]
+        let m = moving(easings[t.pick(3)])
+        let now: u64 = 0
+        let targets: Vec<Option<(i64, i64)>> = [.None, .None, .None]
+        for _ in 0..30 {
+            now += t.pick(120) * MS
+            let _ = m.step(now)
+            let seen: [(i64, i64); 3] = [(0, 0); 3]
+            for i in 0..3 { if targets[i] is .Some(at) { let off = m.off(i, 1); seen[i] = (at.0 + off.0, at.1 + off.1) } }
+            m.begin(now, true)
+            m.view(1, 0, true, 1000)
+            for i in 0..3 {
+                if t.pick(8) == 0 { targets[i] = .None; continue }
+                let to = (t.pick(5).to_i64() * 300, t.pick(2).to_i64() * 200)
+                let was = targets[i]
+                m.place(Place { id: i, output: 1, x: to.0, y: to.1, was, new: was is .None && t.pick(2) == 0 })
+                targets[i] = .Some(to)
+                if was is .None { seen[i] = to }
+            }
+            m.end()
+            for i in 0..3 { if targets[i] is .Some(at) { let off = m.off(i, 1); assert (at.0 + off.0, at.1 + off.1) == seen[i] } }
+        }
+        let _ = m.step(now + 150 * MS)
+        assert m.is_still()
+    }
+}
+
+/// Where each window is seen: its target, with all that moves it.
+priv fn eyes(m: Motion, targets: [Option<i64>; 3]) -> [i64; 3] {
+    let all: [i64; 3] = [0; 3]
+    for i in 0..3 { if targets[i] is .Some(x) { all[i] = x + m.off(i, 1).0 + m.pulled(1) } }
+    all
+}
+
+test "columns that are held, let go of and caught again never jump, whatever else goes on" {
+    for seed in 0u64..300 {
+        let t = std.tape.fresh(seed)
+        let easings = [Easing.EaseOut, .Linear, .Spring]
+        let m = moving(easings[t.pick(3)])
+        let now: u64 = 0
+        let targets: [Option<i64>; 3] = [.Some(0), .Some(300), .Some(600)]
+        m.begin(0, true)
+        m.view(1, 0, true, 1000)
+        m.end()
+        for _ in 0..40 {
+            now += t.pick(120) * MS
+            let _ = m.step(now)
+            let seen = eyes(m, targets)
+            match t.pick(4) {
+                // Fingers come down on whatever there is, and then move it.
+                0 => {
+                    let by = m.pulled(1)
+                    let _ = m.hold(1, by)
+                    assert eyes(m, targets) == seen && m.settling() == 0
+                    let _ = m.hold(1, by + 37)
+                    for i in 0..3 { assert eyes(m, targets)[i] == seen[i] + 37 }
+                }
+                // They let go, and the layout goes to another column.
+                1 => if m.held() is .Some(_) {
+                    let by = t.pick(7).to_i64() * 100 - 300
+                    let was = targets
+                    m.begin(now, true)
+                    m.free(by)
+                    m.view(1, 0, true, 1000)
+                    for i in 0..3 { if was[i] is .Some(x) {
+                        targets[i] = .Some(x + by)
+                        m.place(Place { id: i, output: 1, x: x + by, y: 0, was: if t.bool() { .Some((x, 0)) } else { .None } })
+                    } }
+                    m.end()
+                    assert m.held() is .None && eyes(m, targets) == seen
+                }
+                // The layout changes under them.
+                _ => {
+                    let i = t.pick(3)
+                    let was = targets
+                    targets[i] = .Some(t.pick(7).to_i64() * 100)
+                    m.begin(now, true)
+                    m.view(1, 0, true, 1000)
+                    for k in 0..3 { if targets[k] is .Some(x) { m.place(Place { id: k, output: 1, x, y: 0, was: if was[k] is .Some(y) { .Some((y, 0)) } else { .None } }) } }
+                    m.end()
+                    assert eyes(m, targets) == seen
+                }
+            }
+        }
+        m.begin(now, true)
+        m.free(0)
+        m.view(1, 0, true, 1000)
+        for k in 0..3 { if targets[k] is .Some(x) { m.place(Place { id: k, output: 1, x, y: 0, was: .Some((x, 0)) }) } }
+        m.end()
+        let _ = m.step(now + 150 * MS)
+        assert m.is_settled() && m.pulled(1) == 0
+    }
+}
+
+test "columns let go of land at once when nothing moves, and with their workspace or output" {
+    let still = Motion {}
+    let _ = still.hold(1, 50)
+    assert still.is_still() && !still.is_settled() && still.reveals(1) && !still.reveals(2)
+    still.begin(0, true)
+    still.free(20)
+    still.end()
+    assert still.is_settled() && still.pulled(1) == 0
+    let m = moving(.Linear)
+    for next in [(1u64, 0u64), (1, 1), (2, 0)] {
+        m.begin(0, true)
+        m.view(1, 0, true, 1000)
+        m.end()
+        let _ = m.hold(1, 50)
+        m.begin(0, true)
+        m.free(0)
+        m.view(1, 0, true, 1000)
+        m.end()
+        assert m.settling() == 1 && m.is_on(1) && !m.is_on(2) && m.pulled(1) == 50
+        m.begin(0, true)
+        m.view(next.0, next.1, false, 1000)
+        m.end()
+        assert m.settling() == if next == (1, 0) { 1 } else { 0 }
+        m.stop()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn glide(mut m: Motion) -> i64 {
+    let sum: i64 = 0
+    for i in 0u64..20 {
+        let _ = m.step(i * 5 * MS)
+        for id in 0u64..4 { sum += m.off(id, 1).0 + std.f32.to_i64(m.shows(id)) }
+    }
+    sum
+}
+
+test "a frame on the way takes no memory" {
+    let m = moving(.Spring)
+    m.lay(0, 0, .Some((1000, 0)), false)
+    assert glide(mut m) != 0
+}

@@ -1,0 +1,178 @@
+/// The step from one look to the next. The record says it first, then the
+/// link; then all who show the look take it up. If one of them refuses, all go
+/// back, so that a desktop never wears two.
+namespace looks
+
+/// What came of a change.
+pub struct Report {
+    pub name: str = ""
+    pub rendered: str = ""
+    pub generation: u64 = 0
+    pub wallpaper: Option<str> = .None
+    pub reloaded: Vec<str> = []
+    pub skipped: Vec<str> = []
+    pub notes: Vec<str> = []
+    pub shadowed: Vec<str> = []
+    pub invalid: Vec<str> = []
+    /// There is no look now.
+    pub removed: bool = false
+    pub pending: Option<Pending> = .None
+}
+
+/// A change that was begun and taken back.
+pub struct Undone {
+    pub why: str
+    /// The look that is back, if it is.
+    pub back_to: Option<str> = .None
+    /// What went wrong on the way back.
+    pub wrong: Vec<str> = []
+}
+
+pub fn Undone.text(u: Undone) -> str {
+    let out = u.why.clone()
+    if u.back_to is .Some(name) { out.push("; rolled back to ${name}") }
+    if u.wrong.len() > 0 { out.push("; ROLLED BACK WITH ERRORS: ${std.text.join(u.wrong, "; ")}") }
+    out
+}
+
+/// Who has to take the look up.
+pub struct Audience { pub socket: Option<str> = .None, pub bars: Vec<Bar> = [] }
+
+/// Those who may show the new look by now.
+struct Changed { compositor: bool = false, bars: Vec<u64> = [] }
+
+/// Has everyone take up what the link points at. The first that will not
+/// ends it, for all have to go back then.
+priv fn show_all(to: Audience, mut r: Report, mut done: Changed) needs { Peers } fails { scootctl.Failed } {
+    let fade: Option<ipc.LookFade> = .None
+    match Peers.compositor(to.socket) {
+        .Took { of } => {
+            done.compositor = true
+            fade = of.fade.clone()
+            r.reloaded.push("compositor")
+            if of.applied.len() > 0 { r.notes.push("compositor applied ${std.text.join(of.applied, ", ")}") }
+            r.shadowed.append_cloned(of.shadowed)
+            r.invalid.append_cloned(of.invalid)
+            if of.refused.len() > 0 { fail no("the compositor refused the look reload: ${std.text.join(of.refused, "; ")}") }
+        }
+        .Nobody { why } => r.skipped.push("compositor: ${why}")
+        .Refused { why } => fail no(why.clone())
+        .Unsure { why } => {
+            done.compositor = true
+            fail no(why.clone())
+        }
+    }
+    for i in 0..to.bars.len() {
+        let name = to.bars[i].display.clone()
+        match Peers.bar(to.bars[i], fade) {
+            .Took { .. } => {
+                done.bars.push(i)
+                r.reloaded.push("bar ${name}")
+            }
+            .Nobody { .. } => r.skipped.push("bar ${name}: nothing listens: skipped")
+            .Refused { why } => fail no("bar ${name}: ${why}")
+            .Unsure { why } => {
+                done.bars.push(i)
+                fail no("bar ${name}: ${why}")
+            }
+        }
+    }
+}
+
+priv fn take_away(folder: str) needs { std.sys.Fs } {
+    forget(folder, scoot_look.RECORD)
+    forget(folder, scoot_look.LINK)
+}
+
+/// Puts the last look back in the folder and on everyone who may have left it.
+priv fn go_back(folder: str, last: Option<scoot_look.Record>, reached: u64, to: Audience, done: Changed, why: str) -> Undone needs { std.sys.Fs, Peers } {
+    let u = Undone { why: why.clone() }
+    let .Some(old) = last else {
+        take_away(folder)
+        let still: Vec<str> = []
+        if done.compositor { still.push("the compositor") }
+        for i in done.bars { still.push("bar ${to.bars[i].display}") }
+        if still.len() > 0 { u.wrong.push("no previous look exists to roll back to: ${std.text.join(still, " and ")} still ${if still.len() == 1 { "shows" } else { "show" }} the new look, while no look is recorded") }
+        return u
+    }
+    let r = old.clone()
+    r.generation = reached + 1
+    r.by = .Some("rollback")
+    try { r.write(folder)? } catch { scoot_look.Bad { at, why } => u.wrong.push("cannot restore the record: ${at}: ${why}") }
+    try { scoot_look.point(folder, scoot_look.LINK, r.rendered)? } catch { scoot_look.Bad { at, why } => u.wrong.push("cannot restore the link: ${at}: ${why}") }
+    if u.wrong.len() > 0 { return u }
+    u.back_to = .Some(r.name.clone())
+    let fade: Option<ipc.LookFade> = .None
+    if done.compositor {
+        match Peers.compositor(to.socket) {
+            .Took { of } => {
+                fade = of.fade.clone()
+                if of.refused.len() > 0 { u.wrong.push("the compositor refused the rollback reload: ${std.text.join(of.refused, "; ")}") }
+            }
+            .Nobody { why } => u.wrong.push("compositor rollback skipped: ${why}")
+            .Refused { why } => u.wrong.push(why.clone())
+            .Unsure { why } => u.wrong.push(why.clone())
+        }
+    }
+    for i in done.bars {
+        let name = to.bars[i].display.clone()
+        match Peers.bar(to.bars[i], fade) {
+            .Took { .. } => {}
+            .Nobody { .. } => {}
+            .Refused { why } => u.wrong.push("bar ${name} rollback: ${why}")
+            .Unsure { why } => u.wrong.push("bar ${name} rollback: ${why}")
+        }
+    }
+    u
+}
+
+/// Goes from `last` to `next`, or wholly back. `after` is done once everyone
+/// has the look; if that fails it is taken back too. Whether the compositor
+/// was there is what comes back.
+pub fn swap(folder: str, last: Option<scoot_look.Record>, next: scoot_look.Record, to: Audience, trial: Option<Pending>, mut r: Report) -> bool needs { std.sys.Fs, std.sys.Random, Peers } fails { Undone, scootctl.Failed } {
+    try { next.write(folder)? } catch { scoot_look.Bad { at, why } => fail no("cannot record the choice: ${at}: ${why}") }
+    try { scoot_look.point(folder, scoot_look.LINK, next.rendered)? } catch { scoot_look.Bad { at, why } => fail no("cannot repoint the look link: ${at}: ${why}") }
+    let done = Changed {}
+    try {
+        show_all(to, mut r, mut done)?
+        if trial is .Some(p) { p.write(folder)? } else if read_pending(folder) is .Present { .. } { forget(folder, scoot_look.PREVIEW) }
+    } catch {
+        scootctl.Failed { why } => fail go_back(folder, last, next.generation, to, done, why)
+        scoot_look.Bad { at, why } => fail go_back(folder, last, next.generation, to, done, "cannot arm the preview: ${at}: ${why}")
+    }
+    done.compositor
+}
+
+/// Goes back to having no look at all, wholly or not.
+pub fn remove(folder: str, last: scoot_look.Record, to: Audience, mut r: Report) needs { std.sys.Fs, Peers } fails { Undone, scootctl.Failed } {
+    let link = std.path.join(folder, scoot_look.LINK)
+    try { std.sys.Fs.remove(link)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => {}
+        std.sys.IoError { kind, .. } => fail no("cannot remove ${link}: ${kind.message()}")
+    }
+    let done = Changed {}
+    try { show_all(to, mut r, mut done)? } catch { scootctl.Failed { why } => fail go_back(folder, .Some(last.clone()), last.generation + 1, to, done, why) }
+}
+
+/// Ends a trial that had no look before it. Nobody is asked to go back, for
+/// there is nothing to go back to; they are told, and say what they think.
+pub fn drop_look(folder: str, to: Audience) needs { std.sys.Fs, Peers } fails { scootctl.Failed } {
+    take_away(folder)
+    let kept: Vec<str> = []
+    let fade: Option<ipc.LookFade> = .None
+    match Peers.compositor(to.socket) {
+        .Took { of } => fade = of.fade.clone()
+        .Nobody { .. } => {}
+        .Refused { why } => kept.push("compositor: ${why}")
+        .Unsure { why } => kept.push("compositor: ${why}")
+    }
+    for b in to.bars {
+        match Peers.bar(b, fade) {
+            .Took { .. } => {}
+            .Nobody { .. } => {}
+            .Refused { why } => kept.push("bar ${b.display}: ${why}")
+            .Unsure { why } => kept.push("bar ${b.display}: ${why}")
+        }
+    }
+    if kept.len() > 0 { fail no("the choice cleared but some apps kept the old layer: ${std.text.join(kept, "; ")}") }
+}

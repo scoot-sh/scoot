@@ -37,7 +37,9 @@ pub fn Page.drop(p: Page) needs { scoot.sys.Sys } { let _ = scoot.sys.Sys.munmap
 // Request numbers: 0xc000_0000 (reads and writes) | size << 16 | 'd' << 8 | n.
 const VERSION: u64 = 0xc040_6400
 const RESOURCES: u64 = 0xc040_64a0
+const GET_CRTC: u64 = 0xc068_64a1
 const SET_CRTC: u64 = 0xc068_64a2
+const SET_GAMMA: u64 = 0xc020_64a5
 const ENCODER: u64 = 0xc014_64a6
 const CONNECTOR: u64 = 0xc050_64a7
 const ADD_FB: u64 = 0xc01c_64ae
@@ -55,6 +57,8 @@ const MODE: u64 = 68
 const LISTS: u64 = 4096
 const ROOM: u64 = 16_384
 const PAGE: u64 = 86_016
+/// Three of them fit in the page.
+const MOST_TABLE: u32 = 4096
 
 /// A connector with something plugged in.
 pub struct Found {
@@ -224,6 +228,33 @@ pub fn Card.light(mut c: Card, s: Way, d: Dumb) needs { Kernel, scootkit.sys.Sys
     c.ask(SET_CRTC, words)?
 }
 
+/// How many numbers for each color a controller's gamma table has.
+pub fn Card.table_of(mut c: Card, controller: u32) -> u32 needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let words: Vec<u32> = [0, 0, 0, controller, 0, 0, 0, 0, 0]
+    for _ in 0..MODE / 4 { words.push(0) }
+    try { c.ask(GET_CRTC, words)? } catch { std.os.Errno { .. } => return scoot.world.GAMMA_SIZE }
+    let n = c.page.u32(28)
+    // Setting one that a card does not have, or not that long, fails.
+    if n < 2 || n > MOST_TABLE { scoot.world.GAMMA_SIZE } else { n }
+}
+
+/// Sets a controller's gamma table: all of red, then green, then blue, 16 bits
+/// each. The table that changes nothing stands for an empty one.
+pub fn Card.tint(mut c: Card, controller: u32, n: u32, table: [u8]) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
+    let size = n.to_u64() * 2
+    if table.is_empty() {
+        let own = Vec.with_capacity<u8>(size)
+        for i in 0..n { let v = i * 65_535 / (n - 1); own.push((v & 255).to_u8()); own.push((v >> 8).to_u8()) }
+        for k in 0u64..3 { c.page.put(LISTS + k * size, own) }
+    } else {
+        assert table.len() == 3 * size && n <= MOST_TABLE
+        c.page.put(LISTS, table)
+    }
+    let words: Vec<u32> = [controller, n]
+    for k in 0u64..3 { let at = c.page.at + LISTS + k * size; words.push((at & 0xffff_ffff).to_u32()); words.push((at >> 32).to_u32()) }
+    c.ask(SET_GAMMA, words)?
+}
+
 /// The controller drives nothing any more.
 pub fn Card.dark(mut c: Card, controller: u32) needs { Kernel, scootkit.sys.Sys } {
     let words: Vec<u32> = [0, 0, 0, controller, 0, 0, 0, 0, 0]
@@ -235,14 +266,32 @@ pub fn Card.dark(mut c: Card, controller: u32) needs { Kernel, scootkit.sys.Sys 
 /// connector.
 pub fn Card.flip(mut c: Card, s: Way, d: Dumb, number: u32) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } { c.ask(FLIP, [s.controller, d.frame, 1, 0, number, s.connector])? }
 
-/// The next flip that was shown, of the events from `at` on: its number and its
-/// connector.
-pub fn next_shown(events: [u8], mut at: u64) -> Option<(u32, u32)> {
+/// Nanoseconds from one refresh to the next, by a mode as the kernel has it.
+pub fn refresh_of(mode: [u8]) -> u32 {
+    if mode.len() < MODE { return scoot.world.REFRESH_NS }
+    let (clock, across, down, flags) = (std.bytes.load_u32_le(mode, 0).to_u64(), (std.bytes.load_u32_le(mode, 8) >> 16).to_u64(), (std.bytes.load_u32_le(mode, 20) & 0xffff).to_u64(), std.bytes.load_u32_le(mode, 28))
+    if clock == 0 { return scoot.world.REFRESH_NS }
+    // Half the lines at a time, or each of them twice.
+    let ns = across * down * 1_000_000 / clock
+    if flags & 16 != 0 { ns /= 2 }
+    if flags & 32 != 0 { ns *= 2 }
+    if ns == 0 || ns > 1_000_000_000 { scoot.world.REFRESH_NS } else { ns.to_u32() }
+}
+
+/// One flip that was shown: when, on the monotonic clock.
+@derive(Copy, Eq, Show)
+pub struct Landing { pub number: u32, pub connector: u32, pub at: u64 }
+
+/// The next flip that was shown, of the events from `at` on.
+pub fn next_shown(events: [u8], mut at: u64) -> Option<Landing> {
     while events.len() - at >= 8 {
         let (from, what, size) = (at, std.bytes.load_u32_le(events, at), std.bytes.load_u32_le(events, at + 4).to_u64())
         if size < 8 || size > events.len() - at { return .None }
         at += size
-        if what == 2 && size >= 32 { return .Some((std.bytes.load_u32_le(events, from + 8), std.bytes.load_u32_le(events, from + 12))) }
+        if what == 2 && size >= 32 {
+            let ns = std.bytes.load_u32_le(events, from + 16).to_u64() * 1_000_000_000 + std.bytes.load_u32_le(events, from + 20).to_u64() * 1000
+            return .Some(Landing { number: std.bytes.load_u32_le(events, from + 8), connector: std.bytes.load_u32_le(events, from + 12), at: ns })
+        }
     }
     .None
 }

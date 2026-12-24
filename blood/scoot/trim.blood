@@ -1,0 +1,205 @@
+/// What the compositor draws around windows: frames, shadows and glows, in
+/// the output's own pixels.
+namespace scoot.world
+
+/// A window's shape on the output while its corners are cut.
+@derive(Copy)
+priv struct Shape { clip: Rect, radius: i64 }
+
+/// As wide as it is long only where the place says so: corner and size are
+/// rounded one by one.
+priv fn World.shape(w: World, o: u64, around: Rect) -> Shape {
+    let a = around.moved(0 - w.outputs[o].x, 0 - w.outputs[o].y)
+    let clip = w.whole_pixels(o, a)
+    if w.look.radius <= 0 { return Shape { clip, radius: 0 } }
+    let radius = round(w.pixels(o, w.look.profile.extent(w.look.radius.to_f64())))
+    Shape { clip, radius: std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) / 2, 0)) }
+}
+
+fn World.whole_pixels(w: World, o: u64, r: Rect) -> Rect { Rect.sized(round(w.pixels(o, r.x0.to_f64())), round(w.pixels(o, r.y0.to_f64())), round(w.pixels(o, r.width().to_f64())), round(w.pixels(o, r.height().to_f64()))) }
+
+/// The color and width of the frame around a window in focus, or another.
+fn World.frame_of(w: World, active: bool) -> (u32, i64) {
+    let color = if active { w.tint ?? w.look.own[0] } else { w.look.own[1] }
+    // One nobody can see keeps no room and cuts no corner.
+    (color, if color >> 24 == 0 { 0 } else if active { w.look.ring } else { w.look.ring_idle ?? w.look.ring })
+}
+
+/// How a window's own pixels are cut, and what they may not reach beyond.
+fn World.round_of(w: World, o: u64, r: Root) -> scoot.corner.Round {
+    if r.around.is_empty() { return scoot.corner.Round {} }
+    let s = w.shape(o, r.around)
+    if s.radius <= 0 { return scoot.corner.Round {} }
+    let (color, wide) = w.frame_of(r.active)
+    scoot.corner.Round { clip: s.clip, radius: s.radius, profile: w.look.profile, edge: if wide <= 0 { .Stair } else if color >> 24 < 255 { .Mixed } else { .Under } }
+}
+
+/// A frame picture larger than this is not worth its memory.
+const WIDEST: i64 = 256
+
+/// The part of the frame that lies over the window's corners.
+fn add_fringe(w: World, o: u64, r: Root, k: scoot.corner.Round, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    if k.radius <= 0 || !(k.edge is .Under) || k.radius > WIDEST { return }
+    let color = painted(w.frame_of(r.active).0)
+    for i in 0u32..4 { add_art(w, o, key_for(r.shell, 40 + i), art.image(.Fringe { radius: k.radius, profile: k.profile }, i, color), corner_at(k.clip, i, k.radius, k.radius), mut out, art) }
+}
+
+/// Where a picture of `w` by `h` lies in corner `i` of `r`.
+priv fn corner_at(r: Rect, i: u32, w: i64, h: i64) -> Rect { Rect.sized(if i & 1 != 0 { r.x1 - w } else { r.x0 }, if i & 2 != 0 { r.y1 - h } else { r.y0 }, w, h) }
+
+/// No surface has such a key.
+priv fn key_for(shell: u64, part: u32) -> u64 { 1 << 63 | shell << 6 | part.to_u64() }
+
+priv fn add_art(w: World, o: u64, key: u64, i: u64, whole: Rect, mut out: Vec<Piece>, art: scoot.art.Art) {
+    let seen = whole.both(w.screen(o))
+    if seen.is_empty() { return }
+    let (id, wide, high) = (art.images[i].id, art.images[i].w, art.images[i].h)
+    out.push(Piece { key, art: id, whole, seen, from: Rect.sized(0, 0, wide, high), width: wide, height: high, stride: wide * 4, alpha: true })
+}
+
+/// One color all over `whole`, which is in the output's pixels.
+priv fn add_color(w: World, o: u64, key: u64, whole: Rect, color: u32, mut out: Vec<Piece>) {
+    let seen = whole.both(w.screen(o))
+    if !seen.is_empty() { out.push(Piece { key, color, whole, seen, solid: if color >> 24 == 255 { seen } else { Rect {} } }) }
+}
+
+fn add_ring(w: World, o: u64, r: Root, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    let (own, ring) = w.frame_of(r.kind is .ActiveRing)
+    if ring <= 0 { return }
+    let s = w.shape(o, r.around)
+    if s.radius > 0 { add_round_ring(w, o, r, s, own, ring, mut out, mut art); return }
+    let a = r.around.moved(0 - w.outputs[o].x, 0 - w.outputs[o].y)
+    let all = w.logical(o)
+    let color = filled(own)
+    // A window that draws its own frame may round its corners: what shows
+    // through there is the ring's color, not the background.
+    if r.frames_itself {
+        let side = std.num.min(CORNER, std.num.min(a.width(), a.height()))
+        for i in 0u32..4 { add_color(w, o, key_for(r.shell, 4 + i), w.whole_pixels(o, corner_at(a, i, side, side)), color, mut out) }
+    }
+    let sides = [
+        Rect.sized(a.x0 - ring, a.y0 - ring, a.width() + 2 * ring, ring),
+        Rect.sized(a.x0 - ring, a.y1, a.width() + 2 * ring, ring),
+        Rect.sized(a.x0 - ring, a.y0, ring, a.height()),
+        Rect.sized(a.x1, a.y0, ring, a.height()),
+    ]
+    for i in 0u32..4 {
+        let side = sides[i.to_u64()].both(Rect.sized(0, 0, all.w, all.h))
+        if !side.is_empty() { add_color(w, o, key_for(r.shell, i), w.whole_pixels(o, side), color, mut out) }
+    }
+}
+
+/// Corners are pictures, the sides between them plain color.
+priv fn add_round_ring(w: World, o: u64, r: Root, s: Shape, own: u32, ring: i64, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    let a = r.around.moved(0 - w.outputs[o].x, 0 - w.outputs[o].y)
+    // Its far edge is rounded with its corner, not with its size.
+    let (left, top) = (w.pixels(o, (a.x0 - ring).to_f64()), w.pixels(o, (a.y0 - ring).to_f64()))
+    let all = Rect { x0: round(left), y0: round(top), x1: round(left + w.pixels(o, (a.width() + 2 * ring).to_f64())), y1: round(top + w.pixels(o, (a.height() + 2 * ring).to_f64())) }
+    let thick = round(w.pixels(o, ring.to_f64()))
+    let least = std.num.min(s.clip.width(), s.clip.height())
+    let fill = if r.frames_itself { std.num.min(std.num.max(round(w.pixels(o, CORNER.to_f64())), s.radius), least) } else { 0 }
+    let into = std.num.max(s.radius, fill)
+    let sizes: [(i64, i64); 4] = [(0, 0); 4]
+    for i in 0u32..4 {
+        let dx = if i & 1 != 0 { all.x1 - s.clip.x1 } else { s.clip.x0 - all.x0 }
+        let dy = if i & 2 != 0 { all.y1 - s.clip.y1 } else { s.clip.y0 - all.y0 }
+        // Two of a small window meet in its middle.
+        let (half_w, half_h) = (all.width() / 2, all.height() / 2)
+        let wide = std.num.min(std.num.max(s.radius + thick, dx + into), if i & 1 != 0 { all.width() - half_w } else { half_w })
+        let high = std.num.min(std.num.max(s.radius + thick, dy + into), if i & 2 != 0 { all.height() - half_h } else { half_h })
+        sizes[i.to_u64()] = (wide, high)
+        if wide <= 0 || high <= 0 { continue }
+        add_art(w, o, key_for(r.shell, i), art.image(.Frame { radius: s.radius, thick, profile: w.look.profile, dx, dy, fill, w: wide, h: high }, i, painted(own)), corner_at(all, i, wide, high), mut out, art)
+    }
+    let color = filled(own)
+    add_color(w, o, key_for(r.shell, 4), Rect { x0: all.x0 + sizes[0].0, y0: all.y0, x1: all.x1 - sizes[1].0, y1: s.clip.y0 }, painted(own), mut out)
+    add_color(w, o, key_for(r.shell, 5), Rect { x0: all.x0 + sizes[2].0, y0: s.clip.y1, x1: all.x1 - sizes[3].0, y1: all.y1 }, painted(own), mut out)
+    add_color(w, o, key_for(r.shell, 6), Rect { x0: all.x0, y0: all.y0 + sizes[0].1, x1: s.clip.x0, y1: all.y1 - sizes[2].1 }, color, mut out)
+    add_color(w, o, key_for(r.shell, 7), Rect { x0: s.clip.x1, y0: all.y0 + sizes[1].1, x1: all.x1, y1: all.y1 - sizes[3].1 }, color, mut out)
+}
+
+/// The shadow under a window.
+fn add_shade(w: World, o: u64, r: Root, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    // What rounds its own corners would show it through them.
+    if w.look.shadow is .None || r.frames_itself && w.look.radius == 0 { return }
+    let s = w.shape(o, r.around)
+    if s.clip.is_empty() || s.radius > WIDEST { return }
+    let color = if w.look.shadow is .Glow { painted(w.look.own[0]) } else { 0xff00_0000 }
+    if color >> 24 == 0 { return }
+    let scale = w.outputs[o].scale
+    let cast = scoot.shade.Cast.new(w.look.shadow, scale, s.radius)
+    let (c, upper, lower) = (s.clip, cast.into(false), cast.into(true))
+    // No room for its corners side by side.
+    if c.width() < 2 * upper.0 || c.height() < upper.1 + lower.1 { return }
+    let all = Rect { x0: c.x0 - cast.beside, y0: c.y0 - cast.above, x1: c.x1 + cast.beside, y1: c.y1 + cast.below }
+    if all.both(w.screen(o)).is_empty() { return }
+    for i in 0u32..4 {
+        let (wide, high) = cast.size(.Corner, i)
+        if wide > 0 && high > 0 { add_art(w, o, key_for(r.shell, 16 + i), art.image(.Shade { radius: s.radius, profile: w.look.profile, scale, style: w.look.shadow, side: .Corner }, i, color), corner_at(all, i, wide, high), mut out, art) }
+    }
+    let (x0, x1, y0, y1) = (c.x0 + upper.0, c.x1 - upper.0, c.y0 + upper.1, c.y1 - lower.1)
+    let sides = [Rect { x0, y0: all.y0, x1, y1: c.y0 }, Rect { x0, y0: c.y1, x1, y1: all.y1 }, Rect { x0: all.x0, y0, x1: c.x0, y1 }, Rect { x0: c.x1, y0, x1: all.x1, y1 }]
+    for i in 0u32..4 {
+        if sides[i.to_u64()].is_empty() { continue }
+        let (side, flip) = side_of(i)
+        add_art(w, o, key_for(r.shell, 20 + i), art.image(.Shade { radius: s.radius, profile: w.look.profile, scale, style: w.look.shadow, side }, flip, color), sides[i.to_u64()], mut out, art)
+    }
+}
+
+/// Top, bottom, left and right.
+priv fn side_of(i: u32) -> (scoot.shade.Side, u32) { match i { 0 => (.Across, 0), 1 => (.Across, 2), 2 => (.Along, 0), _ => (.Along, 1) } }
+
+/// The glow of the frame around the window in focus.
+fn add_glow(w: World, o: u64, r: Root, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    let (own, ring) = w.frame_of(true)
+    if ring <= 0 || w.look.glow <= 0.0f32 { return }
+    let s = w.shape(o, r.around)
+    if s.clip.is_empty() || s.radius > WIDEST { return }
+    let (scale, color, radius) = (w.outputs[o].scale, painted(own), s.radius)
+    let reach = scoot.shade.glow_reach(color, scale, w.look.glow)
+    if reach <= 0 { return }
+    let (c, side) = (s.clip, reach + radius)
+    let all = Rect { x0: c.x0 - reach, y0: c.y0 - reach, x1: c.x1 + reach, y1: c.y1 + reach }
+    let sketch = scoot.art.Sketch.Glow { radius, scale, strength: w.look.glow, reach, side: .Corner }
+    for i in 0u32..4 { add_art(w, o, key_for(r.shell, 24 + i), art.image(sketch, i, color), corner_at(all, i, side, side), mut out, art) }
+    let sides = [Rect { x0: c.x0 + radius, y0: all.y0, x1: c.x1 - radius, y1: c.y0 }, Rect { x0: c.x0 + radius, y0: c.y1, x1: c.x1 - radius, y1: all.y1 }, Rect { x0: all.x0, y0: c.y0 + radius, x1: c.x0, y1: c.y1 - radius }, Rect { x0: c.x1, y0: c.y0 + radius, x1: all.x1, y1: c.y1 - radius }]
+    for i in 0u32..4 {
+        if sides[i.to_u64()].is_empty() { continue }
+        let (which, flip) = side_of(i)
+        add_art(w, o, key_for(r.shell, 28 + i), art.image(.Glow { radius, scale, strength: w.look.glow, reach, side: which }, flip, color), sides[i.to_u64()], mut out, art)
+    }
+}
+
+/// A straight color with its alpha multiplied in, rounded: what pictures are
+/// painted with.
+pub fn painted(c: u32) -> u32 {
+    let (a, out) = (c >> 24, c & 0xff00_0000)
+    for i in 0u32..3 { out |= ((c >> i * 8 & 255) * a * 2 + 255) / 510 << i * 8 }
+    out
+}
+
+/// The same by way of 16 bits and cut off, as pixman does for whole areas.
+pub fn filled(c: u32) -> u32 {
+    let out = c & 0xff00_0000
+    for i in 0u32..3 { out |= ((c >> i * 8 & 255).to_u64() * (c >> 24).to_u64() * 65_536 / 65_025 - (c >> i * 8 & 255).to_u64() * (c >> 24).to_u64() / 65_025 >> 8).to_u32() << i * 8 }
+    out
+}
+
+/// Works out the color of the frame in focus, turned toward the color of its app.
+pub fn World.retint(mut w: World) {
+    let new = w.tinted()
+    if new == w.tint { return }
+    w.tint = new
+    w.changed = true
+}
+
+priv fn World.tinted(w: World) -> Option<u32> {
+    if w.look.tint <= 0.0f32 { return .None }
+    let .Some(f) = w.layout.focused_window() else { return .None }
+    let .Some(i) = w.window_at(f.n) else { return .None }
+    let hue = scootkit.hue.of(w.windows[i].app)
+    if hue == scootkit.hue.NONE { return .None }
+    let c = w.look.own[0]
+    let t = scoot_look.Rgb { r: (c >> 16 & 255).to_u8(), g: (c >> 8 & 255).to_u8(), b: (c & 255).to_u8() }.turned(hue.to_f64(), w.look.tint.to_f64())
+    .Some(c & 0xff00_0000 | t.r.to_u32() << 16 | t.g.to_u32() << 8 | t.b.to_u32())
+}

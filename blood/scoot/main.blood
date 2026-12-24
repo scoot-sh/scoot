@@ -18,6 +18,8 @@ const USAGE: str = """
       --mode WxH    the screen's size, if it has that (default its own choice)
       --config PATH the settings, instead of $$XDG_CONFIG_HOME/scoot/config.toml
       --socket PATH where `scoot msg` finds it
+      --private-look  a look state of its own, as with --headless: a change
+                    of look ends with the session
       --renderer R  cpu, gpu or auto: who draws the frames (default auto, or
                     $$SCOOT_RENDERER)
       -- COMMAND    run once it is up, with WAYLAND_DISPLAY set
@@ -26,6 +28,11 @@ const USAGE: str = """
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let given = std.os.args()
+    // The client halves are in the same program, and a change of look runs one.
+    if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
+        std.sys.Process.ignore_sigpipe()
+        return provide { looks.Programs, ipc.Wire } { scootctl.halves(given) }
+    }
     let asked = try { args.parse(given)? } catch {
         args.Wrong { why } => {
             std.sys.Stdio.eprintln("scoot: ${why}")
@@ -102,11 +109,13 @@ fn window(o: args.Args, dir: str) -> nested.Nested needs { scootkit.sys.Sys, std
     }
 }
 
-fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, scoot_gl.Loader } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
+fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, scoot_gl.Loader, std.sys.Random } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
-    let settings = server.first_options(o.config)?
+    let own_state = o.private_look || o.what == .Headless
+    let (look, worn) = server.first_look(own_state)
+    let settings = server.first_options(o.config, look)?
     let (width, height) = (o.width.to_i64(), o.height.to_i64())
     let screen: Option<tty.Tty> = .None
     if o.what == .Tty {
@@ -140,9 +149,12 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if tap >= 0 { told.push("${server.PLUG}=") }
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
     s.gpu = gpu
+    s.world.seal = std.crypto.SipKey.random()?
     s.tap = tap
     if screen is .Some(t) { s.world.outputs[0].name = t.heads[0].name.clone() }
     s.nested = move host
+    s.worn = worn
+    s.settle_state(own_state, dir, front.name)
     s.tty = move screen
     std.sys.Stdio.eprintln("scoot: WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
     s.begin(move settings, if o.config is .Some(_) { o.config.clone() } else { server.config_path() }, if o.what == .Headless { o.outputs } else { 1 })
@@ -154,6 +166,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     while !s.quit { if s.turn(mut turn, stop) { break } }
     std.os.unlink_quiet(front.path)
     let lost = s.lost.clone()
+    s.leave_state()
     s.close()
     std.os.unlink_quiet("${front.path}.lock")
     sys.close(front.lock)

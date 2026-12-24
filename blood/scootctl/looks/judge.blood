@@ -1,0 +1,148 @@
+/// `look validate` and `look build`: is a look right, and what it renders to.
+namespace looks
+
+pub fn is_path(word: str) -> bool { word.contains("/") || word == "." || word == ".." }
+
+priv fn not_a_folder(target: str, verb: str) -> str needs { std.sys.Fs } {
+    if is_there(target) { return "`${target}` is not a directory: ${verb} takes a directory or a catalog name" }
+    let hint = if target.starts_with("/") { "" } else { " (`./${target}` for a directory in the working directory)" }
+    "`${target}` does not exist: ${verb} takes a directory or a catalog name${hint}"
+}
+
+/// A look read from a folder, as if it were of the catalog.
+pub enum Read { Look { entry: scoot_look.Entry }, Wrong { errors: Vec<str> } }
+
+pub fn read_folder(folder: str, origin: scoot_look.Origin, c: scoot_look.Catalog) -> Read needs { std.sys.Fs, std.sys.Env } fails { scootctl.Failed } {
+    let path = std.path.join(folder, "look.toml")
+    let bytes = try { scoot_look.read_plain(path)? } catch { scoot_look.Bad { at, why } => fail no("${at}: ${why}") }
+    if bytes.len() > scoot_look.MAX_FILE { fail no("refused: ${path} is larger than ${scoot_look.MAX_FILE} bytes") }
+    let t = match scoot_look.read(bytes) {
+        .Ok(t) => t
+        .Err(bad) => fail no(std.text.join(texts(bad), "; "))
+    }
+    let whole = whole_path(folder)?
+    if scoot_look.check_folder(t, own_name(folder, whole, c)) is .Some(b) { fail no(b.text()) }
+    let bad: Vec<scoot_look.Bad> = []
+    scoot_look.check_origin(t, origin, mut bad)
+    if bad.len() == 0 { scoot_look.check_pictures(t, folder, mut bad) }
+    if bad.len() > 0 { return .Wrong { errors: texts(bad) } }
+    let sources = c.sources()
+    let name = (t.text("", "name") ?? "").to_owned()
+    sources.insert(name.clone(), scoot_look.Source { t: t.clone(), origin })
+    try { let _ = scoot_look.resolve(sources, name)? } catch { scoot_look.Bad { at, why } => fail no("cannot resolve `${name}`: ${at}: ${why}") }
+    .Look { entry: scoot_look.Entry { name, folder: whole.clone(), home: whole, origin, t, bytes } }
+}
+
+pub fn texts(bad: Vec<scoot_look.Bad>) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in bad { out.push(b.text()) }
+    out
+}
+
+/// What a folder is called. One that is the working directory may be a link
+/// from the catalog, whose name counts.
+priv fn own_name(folder: str, whole: str, c: scoot_look.Catalog) -> str needs { std.sys.Env } {
+    let said = folder.clone()
+    while said.len() > 1 && (said.ends_with("/") || said.ends_with("/.")) { said = said[0..said.len() - 1].clone() }
+    let last = scoot_look.leaf_of(said).to_owned()
+    if last != "" && last != "." && last != ".." { return last }
+    let here = scoot_look.leaf_of(std.sys.Env.var("PWD") ?? "").to_owned()
+    if here != "" && c.at(here) is .Some(i) && c.entries[i].folder == whole { return here }
+    scoot_look.leaf_of(whole).to_owned()
+}
+
+/// Everything that is wrong with a look, and what is worth knowing.
+pub fn examine(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, targets: Option<str>) -> Findings needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+    let f = Findings {}
+    let d = Draft.of(c, e, trust)?
+    let bad: Vec<scoot_look.Bad> = []
+    scoot_look.check_pictures(e.t, e.home, mut bad)
+    f.errors = texts(bad)
+    if f.errors.len() > 0 { return f }
+    d.retired(c, mut f.notes)
+    let (refused, warned) = d.unread()
+    f.errors = refused
+    f.warnings = warned
+    let before = f.errors.len()
+    d.find_out(true, mut f)
+    if f.errors.len() > before || before > 0 { return f }
+    d.try_each("validated", mut f)
+    try { d.take_ready(mut f.notes)? } catch { scootctl.Failed { why } => f.errors.push(why) }
+    try { let _ = filled(read_targets(targets)?, d.look)? } catch { scootctl.Failed { why } => f.errors.push(why) }
+    f
+}
+
+pub fn validate(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let f = Findings {}
+    let config = scoot_look.config_home()
+    if is_path(a.name) {
+        if !is_folder(a.name) { fail no(not_a_folder(a.name, "validate")) }
+        match read_folder(a.name, a.origin(), c)? {
+            .Wrong { errors } => f.errors = errors.clone()
+            .Look { entry } => f = examine(c, entry, a.has("--trust"), config)?
+        }
+    } else {
+        f = examine(c, entry_of(c, meant(c, a.name))?, a.has("--trust"), config)?
+        if a.origin() != .User { f.notes.push(ORIGIN_IGNORED.clone()) }
+    }
+    let fine = f.errors.len() == 0
+    if a.json {
+        let o = Object {}
+        o.text("target", a.name)
+        o.flag("valid", fine)
+        o.list("errors", f.errors)
+        o.list("warnings", f.warnings)
+        o.list("notes", once_each(f.notes))
+        show(o.json())?
+    } else {
+        if fine { line("valid: ${a.name}")? } else { for e in f.errors { aside("error: ${e}") } }
+        for w in f.warnings { line("warning: ${a.name}: ${w}")? }
+        tell_notes(f.notes)
+    }
+    if !fine { fail no("invalid: ${a.name}") }
+}
+
+const ORIGIN_IGNORED: str = "`--origin` ignored for catalog names: the origin comes from the directory"
+
+pub fn build(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let config = scoot_look.config_home()
+    let out = a.value("--out") ?? ""
+    let f = Findings {}
+    let trust = a.has("--trust")
+    let entry = if is_path(a.name) {
+        if !is_folder(a.name) { fail no(not_a_folder(a.name, "build")) }
+        match read_folder(a.name, a.origin(), c)? {
+            .Wrong { errors } => fail no(std.text.join(errors, "; "))
+            .Look { entry } => {
+                let told = examine(c, entry, trust, config)?
+                if told.errors.len() > 0 { fail no(std.text.join(told.errors, "; ")) }
+                entry.clone()
+            }
+        }
+    } else {
+        if a.origin() != .User { aside("note: ${ORIGIN_IGNORED}") }
+        entry_of(c, meant(c, a.name))?
+    }
+    let d = Draft.of(c, entry, trust)?
+    d.find_out(true, mut f)
+    if f.errors.len() > 0 { fail no(std.text.join(f.errors, "; ")) }
+    let targets = try { read_targets(config)? } catch { scootctl.Failed { why } => fail no("cannot build ${d.name}: ${why}") }
+    d.gather(targets, "build", mut f.notes)?
+    d.try_out("rendered", false, mut f.notes)?
+    put_all(out, d.files(false)?)?
+    f.notes.append_cloned(f.details)
+    if a.json {
+        let o = Object {}
+        o.text("source", a.name)
+        o.text("name", d.name)
+        o.text("out", out)
+        o.list("warnings", f.warnings)
+        o.list("notes", once_each(f.notes))
+        return show(o.json())?
+    }
+    line("built ${a.name} -> ${out}")?
+    for w in f.warnings { line("warning: ${w}")? }
+    tell_notes(f.notes)
+}

@@ -16,8 +16,8 @@ priv fn give(mut h: Head) {
 test "an answer is for the screen it came from, whatever its number" {
     let heads: Vec<Head> = [driven(70), driven(82)]
     for _ in 0..2 { for i in 0..2 { give(mut heads[i]) } }
-    assert answer(mut heads, 1, 82) == 2
-    assert answer(mut heads, 1, 82) == 0
-    assert answer(mut heads, 1, 94) == 0
-    assert answer(mut heads, 1, 70) == 1
+    assert answer(mut heads, scoot.drm.Landing { number: 1, connector: 82, at: 82 }) == 2 && heads[1].lit_at == 82 && heads[0].lit_at == 0
+    assert answer(mut heads, scoot.drm.Landing { number: 1, connector: 82, at: 82 }) == 0
+    assert answer(mut heads, scoot.drm.Landing { number: 1, connector: 94, at: 94 }) == 0
+    assert answer(mut heads, scoot.drm.Landing { number: 1, connector: 70, at: 70 }) == 1
 }

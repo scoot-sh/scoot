@@ -39,7 +39,7 @@ Lines are Rust without tests, comments included (2026-12-23).
 | 1 | scootbar's remaining modules (17 of 18 done) | 49,800 |
 | 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` exist, and so do `scoot-ipc` and the first of `scootui` (surfaces, keyboard, text line, list); rows, fields, icons and font lookup; buttons, menus and looks to do | 71,400 |
 | 3 | scoot-core, the layout: done, byte for byte the Rust one's state (`CORE.md`); the compositor runs on it | 6,600 |
-| 4 | scootlock (done, `UI.md`), scootnotify (all but its drawing), scootlaunch (all but `--looks`, `LAUNCH.md`), scootgreet (all but its screen, `SMALL.md`), scootbg and most of scoot-look (done, `BG.md`), scootctl (`msg` done), portal (done, `SMALL.md`) | 127,100 |
+| 4 | scootlock (done, `UI.md`), scootnotify (done but for frost, `NOTIFY-UI.md`), scootlaunch (all but `--looks`, `LAUNCH.md`), scootgreet (all but its screen, `SMALL.md`), scootbg and scoot-look (done, `BG.md`), scootctl (`msg` done, `look` but for four commands, `LOOKS.md`), portal (done, `SMALL.md`) | 127,100 |
 | 5 | scoot, the compositor: headless runs foot and both bars, pixel for pixel the Rust one (`COMPOSITOR.md`) | 118,900 |
 
 Step 5 has no Smithay to stand on. A small nested compositor
@@ -49,15 +49,16 @@ scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 `--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU. Done
 up to `--tty`, which has only met a pretended machine (`SEAT.md`), and the GPU was only
 tried in software (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
-capture, several outputs and the lock run headless (`SESSION.md`).
+capture, several outputs and the lock run headless (`SESSION.md`), and so do motion,
+looks and ten smaller protocols (`MOTION.md`).
 
-Step 4 so far: scootnotify's daemon, bus service, rules and popup layout are done
-(`NOTIFY.md`); its drawing and the center wait for the shared widgets. The lock
+Step 4 so far: scootnotify is done, cards and center included
+(`NOTIFY.md`, `NOTIFY-UI.md`), but for frosted looks. The lock
 is done but for the screen reader and font lookup (`UI.md`), and its password
 helper has never met real PAM. scootlaunch is done but for `--looks`, shadows and
 motion (`LAUNCH.md`; `UI-TRIAL.md` says how apps are drawn).
-`scootctl msg` is done; `look` waits for
-`scoot-look` (`CTL.md`).
+`scootctl` is done but for four `look` commands (`CTL.md`, `LOOKS.md`). Apps follow
+a look with `scoot_look.Follower` (`LOOKS.md`), which none does yet.
 
 ## scootbar's modules
 
@@ -74,7 +75,7 @@ motion (`LAUNCH.md`; `UI-TRIAL.md` says how apps are drawn).
 | exec, push, button | done |
 | bell | done |
 | power | done, against a pretended logind only; no popup |
-| looks | to do |
+| looks | its data is there (`scoot_look.Picker`, `LOOKS.md`); the module is to do |
 | tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no popups, so no tray menus; no SVG icon |
 
 Also to do: color fades, tooltips, popups, toasts, look layers, font fallback and

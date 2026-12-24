@@ -22,7 +22,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/standin")
 from machine import Connector, modes
-from room import Failed, Room
+from room import Failed, Room, without_x
 
 SCENES, NOT_RUST = {}, {}
 
@@ -54,6 +54,25 @@ def hdmi(text="1024x768* 800x600", plugged=True, reaches=7):
 
 def edp(text="1366x768*", plugged=True, reaches=7):
     return Connector(94, "eDP", 1, reaches, modes(text), plugged)
+
+
+class Talk:
+    """A room, as the clients of compositor-talk.py want it."""
+
+    def __init__(self, r):
+        spec = importlib.util.spec_from_file_location("talk", HERE + "/compositor-talk.py")
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.dir, self.still = r.dir + "/run", r.still
+
+    def client(self, name):
+        return self.module.Client(self, name)
+
+    def outputs(self, c):
+        """The client's outputs by their names."""
+        c.shown = getattr(c, "shown", None) or [c.registry.bind(n, "wl_output", 4) for n in c.outputs]
+        c.sync()
+        return {c.last[o.label, "name"][0]: o for o in c.shown}
 
 
 def names(r):
@@ -602,6 +621,196 @@ def touchpad():
     r.still_pictures()
 
 
+def moving(ms, more=""):
+    return f'[animation]\nenabled = true\nduration_ms = {ms}\neasing = "linear"\n[appearance]\ncorner_radius = 12\nwindow_shadow = "deep"\nfocus_ring_glow = 0.8\n{more}'
+
+
+def column(m, name, y=400):
+    """One row of a screen."""
+    w, h, p = m.picture(name)
+    return p[y * w * 4:(y + 1) * w * 4]
+
+
+@scene
+def moves():
+    """Windows slide and fade on one screen while the other rests, are pulled
+    by fingers meanwhile, and go on from where those left them."""
+    r = Room(SCOOT, config=moving(500), connectors=[dp(), hdmi()])
+    yield r
+    m = r.machine
+    m.point(0.8, 0.5)
+    m.click()
+    r.foot("other")
+    m.point(0.2, 0.5)
+    m.click()
+    for n in ("one", "two"):
+        r.foot(n)
+    time.sleep(0.6)
+    r.still_pictures()
+    # The pointer is on the first, so the other has nothing new to show.
+    a, b = (m.connector(n).crtc for n in ("DP-1", "HDMI-A-1"))
+    m.flips.clear()
+    r.msg("action", "move-column", "left")
+    time.sleep(0.7)
+    on, off = m.flips.get(a.id, 0), m.flips.get(b.id, 0)
+    print(f"     {on} frames where it moves, {off} beside")
+    need(on >= 20 and (RUST or off <= 1), f"{on} and {off} frames")
+    r.still_pictures()
+    r.foot("three")
+    time.sleep(0.6)
+    r.still_pictures()
+    # Pulled in the middle of a slide.
+    r.msg("action", "move-column", "left")
+    m.feel(800, 2, i=(3,))
+    m.feel(801, 2, (150, 0), (3,))
+    time.sleep(0.15)
+    m.feel(801, 2, (50, 0), (3,))
+    time.sleep(0.6)
+    r.still_pictures()
+    held = column(m, "DP-1")
+    m.feel(802, 2, i=(3, 0))
+    seen, end = [held], time.monotonic() + 0.45
+    while time.monotonic() < end:
+        c = column(m, "DP-1")
+        if c != seen[-1]:
+            seen.append(c)
+        time.sleep(0.004)
+    print(f"     {len(seen)} pictures on the way back")
+    need(len(seen) > 8, "it does not ease back")
+    # The first step is a small one: how far the held picture went.
+    def shift(x, y):
+        return min(range(-200, 201), key=lambda s: sum(x[4 * k:4 * k + 3] != y[4 * (k + s):4 * (k + s) + 3] for k in range(300, 900, 3)))
+    need(abs(shift(held, seen[1])) <= 60, f"it jumped by {shift(held, seen[1])}")
+    time.sleep(0.3)
+    r.still_pictures()
+    # Caught on the way, and given up.
+    m.swipe(3, [(200, 0), (100, 0)])
+    m.feel(800, 2, i=(3,))
+    m.feel(801, 2, (-40, 0), (3,))
+    time.sleep(0.3)
+    r.still_pictures()
+    m.feel(802, 2, i=(3, 1))
+    time.sleep(0.6)
+    r.still_pictures()
+    # Away in the middle: back, all is where it belongs.
+    r.msg("action", "move-column", "left")
+    m.away()
+    r.until(lambda: not m.owed, "it lets go")
+    time.sleep(0.6)
+    m.back()
+    r.still_pictures()
+
+
+@scene
+def told():
+    """A program hears when its frame was on the screen it is on, by that screen's clock."""
+    r = Room(SCOOT, connectors=[dp("1280x720@75*"), hdmi("1024x768@30*")])
+    yield r
+    m, t = r.machine, Talk(r)
+    a = t.client("a")
+    present = a.bind("wp_presentation")
+    m.point(0.2, 0.5)
+    left = a.window("left")
+    m.point(0.8, 0.5)
+    m.click()
+    r.still()
+    right = a.window("right", 0xff996633)
+    outputs, frames = t.outputs(a), {}
+    need(len({w["output"] for w in r.windows()}) == 2, "both windows are on one screen")
+    for k in range(12):
+        asked = {}
+        for name, s in (("DP-1", left), ("HDMI-A-1", right)):
+            asked[name] = present.feedback(s)
+            s.attach(a.buffer(300, 200, 0xff000000 | 0x10203 * (k + 1)), 0, 0)
+            s.damage_buffer(0, 0, 300, 200)
+            s.commit()
+        a.sync()
+        end = time.monotonic() + 2
+        while not all((f.label, "presented") in a.last for f in asked.values()) and time.monotonic() < end:
+            a.hear(0.02)
+        for name, f in asked.items():
+            need((f.label, "presented") in a.last, f"{name}: a frame was not told of")
+            need(a.last[f.label, "sync_output"][0] is outputs[name], f"{name}: told of another output")
+            frames.setdefault(name, []).append(a.last[f.label, "presented"])
+    a.sync()
+    for name, refresh in (("DP-1", 1e9 / 75), ("HDMI-A-1", 1e9 / 30)):
+        times = set(m.connector(name).crtc.times)
+        for hi, lo, ns, every, _, _, flags in frames[name]:
+            need(flags & 1, f"{name}: not at a refresh")
+            if not RUST:
+                need((lo, ns) in times, f"{name}: no flip was at {lo}.{ns:09}")
+                need(abs(every - refresh) < refresh / 100, f"{name}: {every} ns from one refresh to the next")
+        print(f"     {name}: {len(frames[name])} frames, {frames[name][0][3]} ns apart")
+
+
+@scene
+def colors():
+    """A program sets the colors of one screen, and the screen keeps them until it goes."""
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    m, t = r.machine, Talk(r)
+    a, b = m.connector("DP-1").crtc, m.connector("HDMI-A-1").crtc
+
+    def table(size, k=1.0):
+        return [tuple(int(i * 65535 / (size - 1) * c * k) for i in range(size)) for c in (1.0, 0.8, 0.5)]
+
+    def sent(control, rows):
+        fd = os.memfd_create("table")
+        os.write(fd, b"".join(array.array("H", x).tobytes() for x in rows))
+        os.lseek(fd, 0, 0)
+        control.set_gamma(fd)
+        os.close(fd)
+        night.sync()
+
+    plain = [tuple(i * 65535 // 255 for i in range(256))] * 3
+    night = t.client("night")
+    manager = night.bind("zwlr_gamma_control_manager_v1")
+    first = manager.get_gamma_control(t.outputs(night)["DP-1"])
+    night.sync()
+    need(night.last[first.label, "gamma_size"] == [256], "the size of the table")
+    sent(first, table(256))
+    r.until(lambda: a.table == table(256), "the screen has the colors")
+    need(b.table is None, "the other screen has them too")
+    r.foot("one")
+    # Another session puts its own there, and ours are back with us.
+    m.away()
+    r.until(lambda: not m.owed, "it lets go")
+    a.table = None
+    m.back()
+    if not RUST:
+        r.until(lambda: a.table == table(256), "the colors are back")
+    # The newest has the screen, and the first hears that it has not.
+    second = manager.get_gamma_control(t.outputs(night)["DP-1"])
+    night.sync()
+    need((first.label, "failed") in night.last and (second.label, "failed") not in night.last, "who has the screen?")
+    sent(second, table(256, 0.5))
+    r.until(lambda: a.table == table(256, 0.5), "the screen has the other colors")
+    first.destroy()
+    night.sync()
+    r.still()
+    need(a.table == table(256, 0.5), "the last one took the colors along")
+    second.destroy()
+    night.sync()
+    r.until(lambda: [[abs(x - y) <= 1 for x, y in zip(*p)] for p in zip(a.table, plain)] == [[True] * 256] * 3, "the screen has its own colors")
+    # A card that says no, a table of the wrong length, and a program that dies.
+    third = manager.get_gamma_control(t.outputs(night)["HDMI-A-1"])
+    night.sync()
+    m.refuse("SETGAMMA", 22, 1)
+    sent(third, table(256))
+    r.until(lambda: night.hear(0.01) or (third.label, "failed") in night.last, "it hears that the card said no")
+    fourth = manager.get_gamma_control(t.outputs(night)["HDMI-A-1"])
+    sent(fourth, table(256))
+    r.until(lambda: b.table == table(256), "the second screen has them")
+    night.sock.close()
+    r.until(lambda: b.table != table(256), "they go with the program")
+    bad = t.client("bad")
+    fifth = bad.bind("zwlr_gamma_control_manager_v1").get_gamma_control(t.outputs(bad)["DP-1"])
+    night = bad
+    sent(fifth, table(200))
+    r.until(lambda: bad.hear(0.01) or bad.gone, "a table that is too short is a mistake")
+    r.still_pictures()
+
+
 def focused(r):
     return next((w["app_id"] for w in r.windows() if w["focused"]), None)
 
@@ -727,7 +936,7 @@ def gpu():
         return
     seen = []
     for renderer in ("cpu", "gpu"):
-        r = Room(SCOOT, args=["--renderer", renderer], config='[[outputs]]\nname = "HDMI-A-1"\nscale = 1.5\n', connectors=[dp(), hdmi("1366x768* 800x600")])
+        r = Room(SCOOT, args=["--renderer", renderer], config="[appearance]\ncorner_radius = 14\nwindow_shadow = \"deep\"\nfocus_ring_glow = 0.7\n[[outputs]]\nname = \"HDMI-A-1\"\nscale = 1.5\n", connectors=[dp(), hdmi("1366x768* 800x600")])
         yield r
         m, shown = r.machine, []
         look = lambda: (r.still_pictures(), shown.append([m.picture(c.name)[2] for c in m.connectors if c.plugged]))

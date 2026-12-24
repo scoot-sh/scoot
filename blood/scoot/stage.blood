@@ -36,6 +36,7 @@ pub fn Server.match_screens(mut s: Server) needs { Machine, std.Unsafe } {
             let (width, height) = t.heads[i].size()
             t.heads[i].output = s.world.add_output(t.heads[i].name, width, height, s.scale_of(t.heads[i].name), s.wish_for(t.heads[i].name))
         }
+        for i in 0..t.heads.len() { s.world.size_table(t.heads[i].output, t.heads[i].size_of_table, std.mem.replace(mut t.heads[i].plain, false)) }
         s.world.changed = true
     }
     s.tty = .Some(t)
@@ -44,7 +45,7 @@ pub fn Server.match_screens(mut s: Server) needs { Machine, std.Unsafe } {
 /// Whether something may be new on head `i`'s screen.
 priv fn Server.has_news(mut s: Server, t: scoot.tty.Tty, i: u64) -> bool needs { std.sys.Fs } {
     if !t.heads[i].monitor.awake { return false }
-    if s.world.changed || s.world.any_due() || s.world.awaits(t.heads[i].output) { return true }
+    if s.world.changed || s.world.any_due() || s.world.awaits(t.heads[i].output) || s.world.animates_on(t.heads[i].output) { return true }
     let .Some(o) = s.world.output_at(t.heads[i].output) else { return false }
     s.painter.face(s.world, o)
     s.painter.hand_moved(t.heads[i].hand, s.world, mut s.shapes)
@@ -69,6 +70,7 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
     }
     if turns == 0 { return }
     s.world.settle()
+    s.world.advance(now)
     if s.world.changed { s.paint() }
     s.painter.shoot(mut s.world, mut s.shapes)
     let .Some(t) = s.tty.take() else { return }
@@ -84,16 +86,23 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
         if !(gave is .Nothing | .Refused { .. }) { t.heads[i].veiled = s.world.is_covered(); if !t.heads[i].veiled { t.heads[i].covered = false } }
         if gave is .Shown { t.heads[i].landed() }
         // Also when it has another still to show.
-        if t.heads[i].pace.sent(now, gave is .Waits || t.heads[i].monitor.queues()) { s.world.presented_on(millis(now), output) }
+        if t.heads[i].pace.sent(now, gave is .Waits || t.heads[i].monitor.queues()) {
+            s.world.flash = scoot.world.Flash { at: now, vsync: gave is .Shown, refresh: scoot.drm.refresh_of(t.heads[i].way.mode) }
+            s.world.presented_on(millis(now), output)
+        }
     }
     if s.world.guard.is_shut() && t.is_covered() { s.world.guard.shown() }
     s.tty = .Some(t)
 }
 
-/// An output's screen shows its last frame now.
-fn Server.lit(mut s: Server, output: u64, time: u32) {
+/// An output's screen shows its last frame since `at`, as the card says.
+fn Server.lit(mut s: Server, output: u64, at: u64, now: u64) {
     let .Some(t) = s.tty.take() else { return }
-    if t.heads.find_index({ h => h.output == output }) is .Some(i) && t.heads[i].pace.shown() { s.world.presented_on(time, output) }
+    if t.heads.find_index({ h => h.output == output }) is .Some(i) && t.heads[i].pace.shown() {
+        // A card with another clock is not believed.
+        s.world.flash = scoot.world.Flash { at: if at <= now && now - at < scoot.monitor.LOST_NS { at } else { now }, vsync: true, refresh: scoot.drm.refresh_of(t.heads[i].way.mode) }
+        s.world.presented_on(millis(now), output)
+    }
     if s.world.guard.is_shut() && t.is_covered() { s.world.guard.shown() }
     s.tty = .Some(t)
 }

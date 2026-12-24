@@ -1,0 +1,189 @@
+/// The curve of a rounded corner, as how much of each pixel in the corner's
+/// square lies inside it.
+namespace scoot.corner
+
+@derive(Copy, Eq, Show)
+pub enum Profile {
+    Circular
+    /// Bends slowly at first, so no eye finds where it begins.
+    Continuous
+}
+
+/// How much farther along the edges the slow curve reaches than a circle
+/// that cuts as much off the corner.
+const REACH: f64 = 1.528
+
+pub fn Profile.extent(p: Profile, radius: f64) -> f64 { match p { .Circular => radius, .Continuous => radius * REACH } }
+
+/// Of the curve x^n + y^n = 1 that passes where the circle does.
+priv fn Profile.power(p: Profile) -> f64 {
+    match p {
+        .Circular => 2.0
+        .Continuous => {
+            let inset = (1.0 - std.f64.sqrt(0.5)) / REACH
+            -1.0 / std.f64.log2(1.0 - inset)
+        }
+    }
+}
+
+/// One row of the square, from the corner inward.
+@derive(Copy, Eq)
+priv struct Row {
+    /// The first pixel whose middle is inside.
+    stair: i64
+    /// The first that is inside at all.
+    any: i64
+    /// The first that is wholly inside.
+    full: i64
+    /// Where the shares of those between the two last begin.
+    at: u64
+}
+
+pub struct Mask {
+    /// The side of the square.
+    pub radius: i64
+    pub profile: Profile
+    /// It runs this far outside another mask's curve, everywhere.
+    pub beyond: i64
+    priv rows: Vec<Row> = []
+    priv shares: Vec<u8> = []
+    pub used: u64 = 0
+}
+
+pub fn Mask.new(radius: i64, beyond: i64, profile: Profile) -> Mask {
+    // Around a circle lies a circle; around the other curve nothing simple.
+    let m = Mask { radius: radius + beyond, profile, beyond: if profile is .Continuous { beyond } else { 0 } }
+    let n = profile.power()
+    let last = m.radius
+    for y in 0..m.radius {
+        let (low, high): (i64, i64) = (0, last)
+        while low < high {
+            let mid = (low + high) / 2
+            if share(m.outside(n, mid, y)) > 0 { high = mid } else { low = mid + 1 }
+        }
+        last = low
+        let stair: Option<i64> = .None
+        let at = m.shares.len()
+        let x = low
+        while x < m.radius {
+            let far = m.outside(n, x, y)
+            if stair is .None && far < 0.0 { stair = .Some(x) }
+            let covered = share(far)
+            if covered == 255 { break }
+            m.shares.push(covered)
+            x += 1
+        }
+        let middle = if profile is .Circular { circle_cut(m.radius, y) } else { stair ?? x }
+        m.rows.push(Row { stair: middle, any: low, full: x, at })
+    }
+    m
+}
+
+priv fn circle_cut(radius: i64, y: i64) -> i64 {
+    let r = radius.to_f64()
+    let dy = r - (y.to_f64() + 0.5)
+    std.f64.to_i64(std.f64.ceil(r - std.f64.sqrt(r * r - dy * dy) - 0.5))
+}
+
+priv fn share(outside: f64) -> u8 { std.f64.round(std.f64.clamp(0.5 - outside, 0.0, 1.0) * 255.0).to_u8() }
+
+/// How far the middle of a pixel is outside the curve; less than 0 inside.
+priv fn Mask.outside(m: Mask, n: f64, x: i64, y: i64) -> f64 {
+    let r = m.radius.to_f64()
+    let (u, v) = (r - (x.to_f64() + 0.5), r - (y.to_f64() + 0.5))
+    if m.beyond > 0 { return to_curve(r - m.beyond.to_f64(), n, u, v) - m.beyond.to_f64() }
+    let (p, q) = (u / r, v / r)
+    if m.profile is .Circular { return r * (std.f64.hypot(p, q) - 1.0) }
+    let rho = std.f64.pow(std.f64.pow(p, n) + std.f64.pow(q, n), 1.0 / n)
+    let slope = std.f64.hypot(std.f64.pow(p, n - 1.0), std.f64.pow(q, n - 1.0)) / std.f64.pow(rho, n - 1.0)
+    r * (rho - 1.0) / slope
+}
+
+/// From (`u`, `v`) to the nearest point of the curve of size `e`; 0 inside.
+priv fn to_curve(e: f64, n: f64, u: f64, v: f64) -> f64 {
+    if e <= 0.0 { return std.f64.hypot(u, v) }
+    if std.f64.pow(u / e, n) + std.f64.pow(v / e, n) <= 1.0 { return 0.0 }
+    // It is its own mirror image: only the flat half has to be searched.
+    let (a, b) = if u >= v { (u, v) } else { (v, u) }
+    let whole = std.f64.pow(e, n)
+    let (low, high) = (0.0f64, e * std.f64.pow(2.0, -1.0 / n))
+    let times = std.f64.to_u64(std.f64.clamp(std.f64.ceil(std.f64.log2(64.0 * high)), 1.0, 60.0))
+    for _ in 0..times {
+        let y = 0.5 * (low + high)
+        let yn = std.f64.pow(y, n)
+        let xn = std.f64.max(whole - yn, 2.2250738585072014e-308)
+        let x = std.f64.pow(xn, 1.0 / n)
+        if (x - a) * (-(yn / xn) * (x / y)) + (y - b) < 0.0 { low = y } else { high = y }
+    }
+    let y = 0.5 * (low + high)
+    let x = std.f64.pow(std.f64.max(whole - std.f64.pow(y, n), 0.0), 1.0 / n)
+    std.f64.hypot(a - x, b - y)
+}
+
+/// Of a pixel's 255 parts, how many are inside. All beyond the square are.
+pub fn Mask.covered(m: Mask, x: i64, y: i64) -> u32 {
+    if x < 0 || y < 0 || x >= m.radius || y >= m.radius { return 255 }
+    let r = m.rows[y.to_u64()]
+    if x < r.any { 0 } else if x >= r.full { 255 } else { m.shares[r.at + (x - r.any).to_u64()].to_u32() }
+}
+
+pub fn Mask.any(m: Mask, y: i64) -> i64 { if y >= 0 && y < m.radius { m.rows[y.to_u64()].any } else { 0 } }
+pub fn Mask.full(m: Mask, y: i64) -> i64 { if y >= 0 && y < m.radius { m.rows[y.to_u64()].full } else { 0 } }
+pub fn Mask.stair(m: Mask, y: i64) -> i64 { if y >= 0 && y < m.radius { m.rows[y.to_u64()].stair } else { 0 } }
+
+/// How the edge of what is cut to the curve is drawn.
+@derive(Copy, Eq, Show)
+pub enum Edge {
+    /// Pixel by pixel: nothing is around it to mix with.
+    Stair
+    /// Whole, as far as the curve reaches; the frame is then laid over it.
+    Under
+    /// Each pixel as far as it is inside.
+    Mixed
+}
+
+/// A shape whose corners are cut to a mask.
+@derive(Copy, Eq)
+pub struct Round {
+    pub clip: scoot.world.Rect = scoot.world.Rect {}
+    /// 0 where nothing is cut.
+    pub radius: i64 = 0
+    pub profile: Profile = .Circular
+    pub edge: Edge = .Stair
+}
+
+/// A part that is drawn alike all over: all of it, or so many 64ths.
+@derive(Copy, Eq)
+pub struct Run { pub part: scoot.world.Rect, pub level: u32 = 64 }
+
+/// Splits `part` into what is drawn of it. `m` is the shape's mask.
+pub fn Round.runs(r: Round, m: Mask, part: scoot.world.Rect, mut out: Vec<Run>) {
+    out.clear()
+    let c = r.clip
+    for y in part.y0..part.y1 {
+        let row = if y < c.y0 || y >= c.y1 { m.radius } else { std.num.min(y - c.y0, c.y1 - 1 - y) }
+        let cut = match r.edge { .Stair => m.stair(row), .Under => m.any(row), .Mixed => m.full(row) }
+        // What a window draws beyond its shape has no corners to lose.
+        if part.x1 > c.x1 && cut > 0 { add(mut out, scoot.world.Rect { x0: std.num.max(part.x0, c.x1), y0: y, x1: part.x1, y1: y + 1 }, 64) }
+        if part.x0 < c.x0 && cut > 0 { add(mut out, scoot.world.Rect { x0: part.x0, y0: y, x1: std.num.min(part.x1, c.x0), y1: y + 1 }, 64) }
+        let whole = if cut == 0 { scoot.world.Rect { y0: y, y1: y + 1, ..part } } else { scoot.world.Rect { x0: std.num.max(part.x0, c.x0 + cut), y0: y, x1: std.num.min(part.x1, c.x1 - cut), y1: y + 1 } }
+        add(mut out, whole, 64)
+        if !(r.edge is .Mixed) || row >= m.radius { continue }
+        for x in m.any(row)..m.full(row) {
+            let level = (m.covered(x, row) * 64 + 127) / 255
+            if level == 0 { continue }
+            for at in [c.x0 + x, c.x1 - 1 - x] { if at >= part.x0 && at < part.x1 { out.push(Run { part: scoot.world.Rect.sized(at, y, 1, 1), level }) } }
+        }
+    }
+}
+
+/// Rows alike become one part.
+priv fn add(mut out: Vec<Run>, r: scoot.world.Rect, level: u32) {
+    if r.is_empty() { return }
+    if out.len() > 0 {
+        let last = out.len() - 1
+        let was = out[last].part
+        if out[last].level == level && was.x0 == r.x0 && was.x1 == r.x1 && was.y1 == r.y0 { out[last].part.y1 = r.y1; return }
+    }
+    out.push(Run { part: r, level })
+}

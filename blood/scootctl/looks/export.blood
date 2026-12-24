@@ -1,0 +1,99 @@
+/// `look export`: a look's own files in one tar file, the same bytes for the
+/// same look.
+namespace looks
+
+const MOST_FILES: u64 = 64
+const MOST_BYTES: u64 = 100_663_296
+const MOST_FONT: u64 = 16_777_216
+const APP_FILES: str = "apps/foot.ini apps/helix.toml apps/btop.theme apps/starship.toml apps/regreet.css apps/nvim.lua"
+
+/// Whether a look uses a file of that name.
+pub fn belongs(rel: str) -> bool {
+    let parts = rel.split("/")
+    if scoot_look.path_problem(rel) is .Some(_) || parts.len() > 2 { return false }
+    if parts.len() == 1 { return scoot_look.is_look_file(rel) && !scoot_look.is_font_file(rel) }
+    if parts[0] == "fonts" { scoot_look.is_font_file(parts[1]) } else { scoot_look.is_word(APP_FILES, rel) }
+}
+
+priv fn cap(rel: str) -> u64 { if rel.starts_with("fonts/") { MOST_FONT } else if scoot_look.is_image(rel) { MOST_IMAGE } else { scoot_look.MAX_FILE } }
+
+/// The files a look uses out of its folder, and a note for each other one.
+pub struct Bundle { pub files: Vec<scoot_look.File> = [], pub notes: Vec<str> = [], priv total: u64 = 0 }
+
+pub fn Bundle.of(root: str) -> Bundle needs { std.sys.Fs } fails { scootctl.Failed } {
+    let b = Bundle {}
+    b.take(root, "")?
+    b.files.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+    b
+}
+
+/// `part` is where in the look's folder this is: "", "apps/" or "fonts/".
+priv fn Bundle.take(mut b: Bundle, root: str, part: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let folder = if part == "" { root.clone() } else { "${root}/${part}" }
+    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") }
+    all.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+    for e in all {
+        let rel = "${part}${e.name}"
+        let path = std.path.join(root, rel)
+        let kind = try { std.sys.Fs.lstat(path)?.kind } catch { std.sys.IoError { kind, .. } => fail no("cannot stat ${path}: ${kind.message()}") }
+        if kind is .Dir && (rel == "fonts" || rel == "apps") {
+            b.take(root, "${rel}/")?
+        } else if kind is .Symlink {
+            b.notes.push("skipping ${rel}: is a symlink")
+        } else if kind is .Dir {
+            b.notes.push("skipping ${rel}/: not a directory a look uses")
+        } else if !belongs(rel) {
+            b.notes.push("skipping ${rel}: not a file a look uses")
+        } else if !(kind is .File) {
+            b.notes.push("skipping ${rel}: not a regular file")
+        } else {
+            b.add(rel, path)
+        }
+    }
+}
+
+priv fn Bundle.add(mut b: Bundle, rel: str, path: str) needs { std.sys.Fs } {
+    let most = cap(rel)
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded_nofollow(path, most)?) } catch { std.sys.IoError { kind, .. } => {
+        let size = try { std.sys.Fs.lstat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+        b.notes.push(if size > most { "skipping ${rel}: refused: ${path} is larger than ${most} bytes" } else { "skipping ${rel}: cannot read ${path}: ${kind.message()}" })
+        return
+    } }
+    if b.files.len() == MOST_FILES {
+        b.notes.push("skipping ${rel}: more than ${MOST_FILES} files")
+    } else if b.total + bytes.len() > MOST_BYTES {
+        b.notes.push("skipping ${rel}: the export is larger than ${MOST_BYTES} bytes in total")
+    } else {
+        b.total += bytes.len()
+        b.files.push(scoot_look.File { name: rel.clone(), bytes })
+    }
+}
+
+pub fn export(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let e = entry_of(c, a.name)?
+    let out = a.value("--out") ?? "${a.name}.tar"
+    let b = Bundle.of(e.home)?
+    if !b.files.any({ f => f.name == "look.toml" }) { fail no("cannot export `${a.name}`: no look.toml beside its manifest") }
+    let packed: Vec<u8> = []
+    let names: Vec<str> = []
+    try {
+        let w = tar.Writer.for_format(.Ustar, tar.Options.standard())
+        for f in b.files {
+            names.push("${a.name}/${f.name}")
+            w.write_entry(tar.Header.file("${a.name}/${f.name}", f.bytes.len()), f.bytes, mut packed)?
+        }
+        w.finish(mut packed)?
+    } catch { _ => fail no("cannot write the tarball: a file name does not fit it") }
+    try { std.sys.Fs.write_atomic(out, packed)? } catch { std.sys.IoError { kind, .. } => fail no("cannot write ${out}: ${kind.message()}") }
+    if a.json {
+        let o = Object {}
+        o.text("exported", a.name)
+        o.text("tarball", out)
+        o.list("files", names)
+        o.list("notes", b.notes)
+        return show(o.json())?
+    }
+    line("exported: ${out}")?
+    tell_notes(b.notes)
+}

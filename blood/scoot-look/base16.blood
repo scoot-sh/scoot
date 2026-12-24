@@ -1,0 +1,217 @@
+/// Turning a base16 scheme into a look.
+namespace scoot_look
+
+pub struct ImportAs { pub name: str = "", pub extends: str = "", pub stem: str = "" }
+
+/// The scheme slots of the sixteen terminal colors.
+const SLOTS: [u64; 16] = [0, 8, 11, 10, 13, 14, 12, 5, 3, 8, 11, 10, 13, 14, 12, 7]
+const HEX: str = "0123456789ABCDEF"
+
+priv struct Scheme {
+    v: std.json.Value
+    colors: Vec<str> = []
+    /// The settings that are right as they stand, by their section and key in a look.
+    kept: Sheet = Sheet {}
+}
+
+/// The words under a key, trimmed; none when there are none.
+priv fn words_at(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(.Str { value }) = v.get_view(key) else { return .None }
+    let s = trimmed(value).to_owned()
+    if s == "" { .None } else { .Some(s) }
+}
+
+priv fn Scheme.word(s: Scheme, keys: [str]) -> Option<str> {
+    for k in keys { if words_at(s.v, k) is .Some(w) { return .Some(w) } }
+    .None
+}
+
+/// A map inside the scheme; an empty one when it is missing or no map.
+priv fn Scheme.part(s: Scheme, key: str) -> std.json.Value {
+    if s.v.get_view(key) is .Some(v) && v.is_object() { return v.to_owned() }
+    std.json.object().finish()
+}
+
+/// A number, written as one or as a string; none when the key is missing.
+priv fn number_at(v: std.json.Value, key: str, at: str) -> Option<f64> fails { Bad } {
+    match v.get_view(key) {
+        .None => .None
+        .Some(.Str { value }) => .Some(try { std.num.parse_f64(trimmed(value).to_owned())? } catch { std.Malformed => fail Bad { at: at.clone(), why: "must be a number" } })
+        .Some(n) => {
+            let .Some(x) = n.as_f64() else { fail Bad { at: at.clone(), why: "must be a number" } }
+            .Some(x)
+        }
+    }
+}
+
+priv fn Scheme.color(s: Scheme, n: u64) -> Option<str> fails { Bad } {
+    let slot = "base${n / 16}${HEX[n % 16..n % 16 + 1]}"
+    let inner = s.part("palette")
+    let raw = match inner.get_view(slot) { .Some(.Str { value }) => trimmed(value).to_owned(), _ => match s.v.get_view(slot) { .Some(.Str { value }) => trimmed(value).to_owned(), _ => return .None } }
+    let hex = if raw.starts_with("#") { raw } else { "#${raw}" }
+    if !is_color(hex) { fail Bad { at: slot, why: "must be six hex digits, with or without a leading `#`" } }
+    .Some(std.text.ascii_lower_str(hex))
+}
+
+priv fn Scheme.families(mut s: Scheme) fails { Bad } {
+    let fonts = s.part("fonts")
+    let slots: [(str, [str; 3]); 3] = [("sans", ["sansSerif", "sans", ""]), ("mono", ["monospace", "mono", ""]), ("ui", ["ui", "sansSerif", "sans"])]
+    for (slot, keys) in slots {
+        for k in keys {
+            if k == "" { continue }
+            let .Some(family) = words_at(fonts, k) else { continue }
+            if !is_family(family) { fail Bad { at: "fonts.${k}", why: FAMILY.clone() } }
+            s.kept.put_text("fonts", slot, family)
+            break
+        }
+    }
+    let sizes = s.part("sizes")
+    for (from, to) in [("desktop", "size"), ("popups", "popup-size"), ("applications", "app-size"), ("terminal", "terminal-size")] {
+        let .Some(v) = number_at(sizes, from, "sizes.${from}")? else { continue }
+        if !(v >= 4.0 && v <= 192.0) { fail Bad { at: "sizes.${from}", why: "must be 4 to 192 points" } }
+        s.kept.put_real("fonts", to, v)
+    }
+}
+
+priv fn Scheme.rest(mut s: Scheme) fails { Bad } {
+    let opacity = s.part("opacity")
+    for k in ["popups", "terminal"] {
+        let .Some(v) = number_at(opacity, k, "opacity.${k}")? else { continue }
+        if !(v >= 0.0 && v <= 1.0) { fail Bad { at: "opacity.${k}", why: "must be 0.0 to 1.0" } }
+        s.kept.put_real("opacity", k, v)
+    }
+    let cursor = s.part("cursor")
+    if words_at(cursor, "name") is .Some(theme) {
+        if !is_family(theme) { fail Bad { at: "cursor.name", why: FAMILY.clone() } }
+        s.kept.put_text("cursor", "theme", theme)
+    }
+    if number_at(cursor, "size", "cursor.size")? is .Some(v) {
+        if v.fract() != 0.0 || !(v >= 4.0 && v <= 256.0) { fail Bad { at: "cursor.size", why: "must be 4 to 256" } }
+        s.kept.put_whole("cursor", "size", v.to_i64())
+    }
+    let image = s.word(["image"])
+    if image is .Some(name) && !is_picture_name(name) { fail Bad { at: "image", why: "must be a file name inside the look directory ending in .png, .jpg, .jpeg, .webp or .gif" } }
+    let mode = s.word(["imageScalingMode", "mode"])
+    if mode is .Some(m) && !is_word(MODES, m) { fail Bad { at: "imageScalingMode", why: "`${m}`: must be fill, fit, stretch, center or tile" } }
+    match (image, mode) {
+        (.Some(i), .Some(m)) => {
+            s.kept.put_text("wallpaper", "image", i)
+            s.kept.put_text("wallpaper", "mode", m)
+        }
+        (.Some(_), .None) => fail Bad { at: "imageScalingMode", why: "needs `imageScalingMode` (or `mode`) beside `image`" }
+        (.None, .Some(_)) => fail Bad { at: "image", why: "needs `image` beside `imageScalingMode` (or `mode`)" }
+        _ => {}
+    }
+    if s.word(["polarity", "variant"]) is .Some(p) && p != "dark" && p != "light" { fail Bad { at: "polarity", why: "`${p}`: must be `dark` or `light`" } }
+}
+
+priv fn is_picture_name(name: str) -> bool {
+    if name.len() > 128 || name.contains("/") || name.contains("\\") || has_control(name) { return false }
+    ends_in(std.text.ascii_lower_str(name), ".png .jpg .jpeg .webp .gif")
+}
+
+/// The scheme as the text of a `look.toml`.
+pub fn import_base16(bytes: [u8], as: ImportAs) -> str fails { Bad } {
+    let s = Scheme { v: read_scheme(bytes)? }
+    for n in 0..16u64 {
+        let .Some(c) = s.color(n)? else {
+            let slot = "base0${HEX[n..n + 1]}"
+            fail Bad { at: slot.clone(), why: "required slot `${slot}` is missing" }
+        }
+        s.colors.push(c)
+    }
+    // The eight more of base24 have no place in a look, but must be colors.
+    for n in 16..24u64 { let _ = s.color(n)? }
+    s.families()?
+    s.rest()?
+    let name = s.name(as)?
+    if as.extends != "" && !is_name(as.extends) { fail Bad { at: "extends", why: "must match [a-z0-9-]{1,32}" } }
+    s.written(name, as.extends)
+}
+
+priv fn Scheme.name(s: Scheme, as: ImportAs) -> str fails { Bad } {
+    if as.name != "" { return if is_name(as.name) { as.name.clone() } else { fail Bad { at: "name", why: "must match [a-z0-9-]{1,32}" } } }
+    for hint in [s.word(["slug"]) ?? "", s.word(["name", "scheme"]) ?? "", as.stem.clone()] {
+        let slug = slug(hint)
+        if slug == "" { continue }
+        if slug.len() > 32 { fail Bad { at: "name", why: "derived name `${slug}` is longer than 32 bytes: pass --name" } }
+        return slug
+    }
+    fail Bad { at: "name", why: "no scheme name found: pass --name" }
+}
+
+/// Small letters and digits, with one dash for everything between them.
+pub fn slug(s: str) -> str {
+    let out = ""
+    // The one letter that becomes two when it is made small: an i and a dot.
+    for c in std.text.lower(s.replace("İ", "i.")).chars() {
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { out.push_scalar(c) }
+        else if out != "" && !out.ends_with("-") { out.push("-") }
+    }
+    if out.ends_with("-") { out = out[0..out.len() - 1].clone() }
+    out
+}
+
+/// Someone's words, cut to `max` bytes and with nothing in them that means
+/// something in a file they end up in, or turns the line around.
+pub fn plain_line(s: str, max: u64) -> str {
+    let out = ""
+    for c in s.chars() {
+        let hidden = is_control(c) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0xfeff || c == 0x061c || c == 0x2028 || c == 0x2029
+        let next = ""
+        if hidden { next = " " } else if c == '=' || c == '[' || c == ']' || c == '"' || c == '\\' { next = "-" } else { next.push_scalar(c) }
+        if out.len() + next.len() > max { break }
+        out.push(next)
+    }
+    trimmed(out).to_owned()
+}
+
+priv fn Scheme.written(s: Scheme, name: str, extends: str) -> str {
+    let shown = s.word(["name", "scheme"])
+    let author = s.word(["author"])
+    let title = plain_line(s.word(["title"]) ?? shown ?? name.clone(), 64)
+    let by = if author is .Some(a) { " by ${a}" } else { "" }
+    let told = s.word(["description"]) ?? (if shown is .Some(n) { "Base16 ${n}${by}, imported as a scoot look." } else if by != "" { "Base16 scheme${by}, imported as a scoot look." } else { "Imported from a base16 scheme." })
+    let c = s.colors
+    let lighter = (rgb(c[0]) ?? BLACK).luminance() > (rgb(c[5]) ?? BLACK).luminance()
+    let kind = s.word(["polarity", "variant"]) ?? (if lighter { "light" } else { "dark" })
+    let out = "schema = 1\nname = \"${name}\"\ntitle = \"${title}\"\ndescription = \"${plain_line(told, 200)}\"\npolarity = \"${kind}\"\n"
+    if extends != "" { out.push("extends = \"${extends}\"\n") }
+    if s.word(["license"]) is .Some(l) { out.push("license = \"${plain_line(l, 200)}\"\n") }
+    if by != "" { out.push("credits = [\"${plain_line("Base16 ${shown ?? name}${by}.", 200)}\"]\n") }
+    out.push("\n[palette]\n")
+    let roles: [(str, u64); 13] = [
+        ("background", 0), ("foreground", 5), ("dim", 3), ("accent", 13), ("urgent", 8), ("surface", 0), ("hover", 13), ("focus", 13), ("border", 3),
+        ("accent-fg", 0), ("selection", 2), ("selection-text", 5), ("match", 10),
+    ]
+    for (role, slot) in roles { out.push("${role} = \"${c[slot]}\"\n") }
+    let whole = extends == ""
+    if whole {
+        out.push("\n[terminal]\ncolors = [")
+        for i in 0..16u64 {
+            if i > 0 { out.push(", ") }
+            out.push("\"${c[SLOTS[i]]}\"")
+        }
+        out.push("]\n")
+    }
+    let k = s.kept
+    let (ui, sans) = (k.text("fonts", "ui"), k.text("fonts", "sans"))
+    if whole || k.has("fonts", "ui") || k.has("fonts", "sans") || k.has("fonts", "mono") || k.has("fonts", "size") {
+        out.push("\n[fonts]\nui = \"${ui ?? sans ?? "DejaVu Sans"}\"\nsans = \"${sans ?? ui ?? "DejaVu Sans"}\"\nmono = \"${k.text("fonts", "mono") ?? "DejaVu Sans Mono"}\"\nsize = ${real_text(k.real("fonts", "size") ?? 10.0)}\n")
+        for key in ["popup-size", "app-size", "terminal-size"] { if k.real("fonts", key) is .Some(v) { out.push("${key} = ${real_text(v)}\n") } }
+    }
+    if k.has("opacity", "popups") || k.has("opacity", "terminal") {
+        out.push("\n[opacity]\n")
+        for key in ["popups", "terminal"] { if k.real("opacity", key) is .Some(v) { out.push("${key} = ${real_text(v)}\n") } }
+    }
+    if whole { out.push("\n[shape]\nring-width = 2\n") }
+    if whole || k.has("cursor", "theme") || k.has("cursor", "size") {
+        out.push("\n[cursor]\n")
+        let theme = k.text("cursor", "theme") ?? (if whole { "Mocu" } else { "" })
+        if theme != "" { out.push("theme = \"${theme}\"\n") }
+        if k.whole("cursor", "size") is .Some(v) { out.push("size = ${v}\n") }
+    }
+    if k.text("wallpaper", "image") is .Some(image) { out.push("\n[wallpaper]\nimage = \"${image}\"\nmode = \"${k.text("wallpaper", "mode") ?? ""}\"\n") }
+    else if whole { out.push("\n[wallpaper]\ncolor = \"${c[0]}\"\n") }
+    out
+}

@@ -132,12 +132,12 @@ m.refusals <= TRIES
 ====
 m.refusals < TRIES
 >>>>
-<<<< heads.blood
+<<<< connectors.blood
 first && held { .Relight } else { .Keep }
 ====
 first && held { .Keep } else { .Keep }
 >>>>
-<<<< heads.blood
+<<<< connectors.blood
 if reaches[k] & bit == 0 || tried
 ====
 if tried

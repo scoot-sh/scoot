@@ -108,6 +108,8 @@ priv fn run(args: Vec<str>) needs { std.sys.Host } fails { Stop } {
         "validate" => validate(a)?
         "build" => if a.out == "" { fail .Usage } else { build(a)? }
         "contrast" => tell_contrast(a)?
+        "import-base16" => import(a)?
+        "from-pixels" => from_pixels(a)?
         _ => fail .Usage
     }
 }
@@ -181,8 +183,6 @@ priv fn validate(a: Asked) needs { std.sys.Host } fails { Stop } {
     say("valid: ${a.from}\n")
 }
 
-priv struct Leaf { name: str, bytes: Vec<u8> }
-
 /// The folders of the look and of all it extends that the catalog holds.
 priv fn chain(t: Sheet, a: Asked) -> Vec<str> needs { std.sys.Host } fails { Stop } {
     let out: Vec<str> = [a.from.clone()]
@@ -203,33 +203,12 @@ priv fn chain(t: Sheet, a: Asked) -> Vec<str> needs { std.sys.Host } fails { Sto
     out
 }
 
-/// The ready-made themes, the nearest folder's of each. A stranger's are left
-/// out unless trusted, and then shown whole.
-priv fn leaves(t: Sheet, a: Asked) -> Vec<Leaf> needs { std.sys.Host } fails { Stop } {
+/// The ready-made themes, and what there is to say about them.
+priv fn leaves(t: Sheet, a: Asked) -> Vec<File> needs { std.sys.Host } fails { Stop } {
     let folders = chain(t, a)?
-    if a.origin == .Installed && !a.trust {
-        let left: Vec<str> = []
-        for name in LEAVES {
-            let there = false
-            for f in folders { if (try { locate(f, name)? is .Some(_) } catch { Bad { .. } => true }) { there = true } }
-            if there { left.push(name.clone()) }
-        }
-        left.sort()
-        if left.len() > 0 { std.sys.Stdio.eprintln("note: dropping ${std.text.join(left, ", ")}: `${t.text("", "name") ?? ""}` is an installed look (pass --trust to keep them)") }
-        return []
-    }
-    let out: Vec<Leaf> = []
-    for name in LEAVES {
-        for f in folders {
-            let found = try { locate(f, name)? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
-            let .Some(path) = found else { continue }
-            let bytes = try { read_plain(path)? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
-            if leaf_problem(name, bytes) is .Some(why) { fail .Failed { say: "error: ${name}: ${why}" } }
-            if a.origin == .Installed { std.sys.Stdio.eprintln("trusted static leaf ${name} (${bytes.len()} bytes):\n${std.text.from_utf8_lossy(bytes)}") }
-            out.push(Leaf { name: name.clone(), bytes })
-            break
-        }
-    }
+    let notes: Vec<str> = []
+    let out = try { ready_made(folders, t.text("", "name") ?? "", a.origin, a.trust, mut notes)? } catch { Bad { at, why } => fail .Failed { say: if LEAVES.any({ l => l == at }) { "error: ${at}: ${why}" } else { "${at}: ${why}" } } }
+    for n in notes { std.sys.Stdio.eprintln(if n.starts_with("dropping") { "note: ${n}" } else { n }) }
     out
 }
 
@@ -314,21 +293,13 @@ priv fn build(a: Asked) needs { std.sys.Host } fails { Stop } {
     let inputs = a.inputs.clone()
     if inputs.wallpaper != "" { inputs.subject = subject_beside(inputs.wallpaper) }
     inputs.scoot_image = scoot_image(a, sources, look)
-    let files: Vec<(str, str)> = [
-        ("scoot.toml", try { look.scoot(inputs)? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }),
-        ("bar.toml", look.bar(inputs)), ("fuzzel.ini", look.fuzzel()), ("swaylock", look.swaylock()), ("greet.toml", look.greet(inputs)),
-        ("launch.toml", look.launch(inputs)), ("notify.toml", look.notify(inputs)), ("render.json", look.record(source_hash(bytes), inputs)),
-        ("gtk/gtk-3.0.css", look.gtk3()), ("gtk/gtk-4.0.css", look.gtk4()), ("qt/scoot-look.conf", look.qt_colors()),
-        ("mako", look.mako()), ("wob.ini", look.wob()), ("fcitx5/theme.conf", look.fcitx()),
-    ]
-    if look.foot() is .Some(text) { files.push(("foot.ini", text)) }
-    if look.night() is .Some(text) { files.push(("nightlight", text)) }
+    let files = try { look.files(inputs, source_hash(bytes))? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
     let ready = leaves(t, a)?
     for folder in ["", "gtk", "qt", "apps", "fcitx5"] {
         let path = std.path.join(a.out, folder)
         let _ = try { std.sys.Fs.make_dir_all(path)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${path}: ${kind.message()}" } }
     }
-    for (file, text) in files { put_file(a.out, file, std.bytes.of_str(text))? }
+    for f in files { put_file(a.out, f.name, f.bytes)? }
     for l in ready { put_file(a.out, l.name, l.bytes)? }
     say("built ${a.from} -> ${a.out}\n")
 }
@@ -352,4 +323,58 @@ priv fn tell_contrast(a: Asked) needs { std.sys.Host } fails { Stop } {
     }
     out.push("]}\n")
     say(out)
+}
+
+/// The file's name without its last ending.
+priv fn stem(path: str) -> str {
+    let leaf: view str = leaf_of(path)
+    let end = rfind(leaf, ".") ?? 0
+    if end == 0 { leaf.to_owned() } else { leaf[0..end].clone() }
+}
+
+/// What a path is called; empty for one that only says here or above.
+priv fn last_name(path: str) -> str {
+    let p = path.clone()
+    while p.len() > 1 && (p.ends_with("/") || p.ends_with("/.")) { p = p[0..p.len() - 1].clone() }
+    let name: view str = leaf_of(p)
+    if name == "." || name == ".." { "" } else { name.to_owned() }
+}
+
+priv fn import(a: Asked) needs { std.sys.Host } fails { Stop } {
+    let bytes = try { read_plain(a.from)? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
+    let text = try { import_base16(bytes, ImportAs { name: a.name.clone(), extends: a.extends.clone(), stem: stem(a.from) })? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
+    let t = match read(std.bytes.of_str(text)) {
+        .Ok(t) => t
+        .Err(bad) => {
+            complain(bad, "")
+            fail .Quiet
+        }
+    }
+    let bad: Vec<Bad> = []
+    check_origin(t, a.origin, mut bad)
+    complain(bad, "")
+    let ok = bad.len() == 0
+    if a.extends == "" && !judge(t, a.origin) { ok = false }
+    if !ok { fail .Quiet }
+    if a.out == "" { return say(text) }
+    let name = (t.text("", "name") ?? "").to_owned()
+    let folder = last_name(a.out)
+    if folder != "" && folder != name { fail .Failed { say: "error: look `${name}` does not match directory `${folder}`: the name check expects them to match" } }
+    let _ = try { std.sys.Fs.make_dir_all(a.out)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${a.out}: ${kind.message()}" } }
+    put_file(a.out, "look.toml", std.bytes.of_str(text))?
+    say("imported ${a.from} -> ${std.path.join(a.out, "look.toml")}\n")
+}
+
+priv fn from_pixels(a: Asked) needs { std.sys.Host } fails { Stop } {
+    let name = if a.name == "" { "from-pixels" } else { a.name.clone() }
+    if !is_name(name) { fail .Failed { say: "error: `${name}` is not a look name ([a-z0-9-]{1,32})" } }
+    let bytes = try { read_plain(a.from)? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
+    if bytes.len() > PPM_MAX { fail .Failed { say: "error: ${a.from} is ${bytes.len()} bytes: a pixel map of at most 256x256 is at most ${PPM_MAX}" } }
+    let drawn = try { read_ppm(bytes)?.draw(a.dark) } catch { Bad { why, .. } => fail .Failed { say: "error: ${why}" } }
+    let none: Map<str, Source> = Map.new()
+    let text = drawn.toml(Making { name, source: leaf_of(a.from).to_owned() }, none)
+    match proof_read(text, none) {
+        .Err(why) => fail .Failed { say: "error: ${unfit(.None, why)}" }
+        .Ok(warnings) => say(if a.toml { text } else { "${drawn.json(warnings)}\n" })
+    }
 }

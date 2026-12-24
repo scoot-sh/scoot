@@ -1,0 +1,136 @@
+/// Reading a base16 scheme, as JSON or as the plain part of YAML that schemes
+/// are written in: maps, strings and comments. Anything cleverer is refused.
+namespace scoot_look
+
+priv fn wrong(move why: str) -> Bad { Bad { at: "scheme", why } }
+
+priv fn wrong_line(line: u64, why: str) -> Bad { Bad { at: "scheme", why: "line ${line}: ${why}" } }
+
+/// The scheme as nested maps of strings and numbers.
+pub fn read_scheme(bytes: [u8]) -> std.json.Value fails { Bad } {
+    if bytes.len() > MAX_FILE { fail wrong("file larger than ${MAX_FILE} bytes") }
+    if !std.bytes.is_valid_utf8(bytes) { fail wrong("file is not valid UTF-8") }
+    let from: u64 = if bytes.len() >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf { 3 } else { 0 }
+    let first: u8 = 0
+    for i in from..bytes.len() {
+        let b = bytes[i]
+        if b == 0 { fail wrong("NUL is refused everywhere") }
+        if first == 0 && !(b == ' ' || (b >= 9 && b <= 13 && b != 11)) { first = b }
+    }
+    if first == 0 { fail wrong("empty scheme file") }
+    if first != '{' { return read_yaml(std.text.from_utf8_lossy(bytes[from..bytes.len()]))? }
+    let v = try { std.json.Value.parse_bytes(bytes[from..bytes.len()])? } catch { std.json.Bad { at, expected, .. } => fail wrong("bad JSON: expected ${expected} at byte ${at}") }
+    only_words(v)?
+    v
+}
+
+priv fn only_words(v: std.json.Value) fails { Bad } {
+    match v {
+        .Str { .. } => {}
+        .Number { .. } => {}
+        .Object { values, .. } => for i in 0..values.len() { only_words(values[i])? }
+        _ => fail wrong("only strings, numbers and maps are accepted")
+    }
+}
+
+/// `key: value`, or only `key:` above a deeper block.
+priv struct Line { indent: u64, key: str, value: Option<str> }
+
+priv fn read_yaml(text: str) -> std.json.Value fails { Bad } {
+    let lines: Vec<Line> = []
+    let n: u64 = 0
+    for raw in std.text.split_views(text, "\n") {
+        n += 1
+        let whole: view str = trimmed(raw)
+        if whole == "" || whole.starts_with("#") || whole == "---" || whole == "..." { continue }
+        let (indent, blank): (u64, u64) = (0, 0)
+        while blank < raw.len() && (raw.byte(blank) == ' ' || raw.byte(blank) == '\t') {
+            if raw.byte(blank) == '\t' { fail wrong_line(n, "tabs never indent YAML") }
+            blank += 1
+        }
+        indent = blank
+        let rest: view str = raw[indent..if raw.ends_with("\r") { raw.len() - 1 } else { raw.len() }]
+        if rest.starts_with("- ") || rest == "-" { fail wrong_line(n, "lists are not accepted") }
+        let .Some(colon) = find(rest, ":") else { fail wrong_line(n, "expected `key: value`") }
+        let key = trimmed(rest[0..colon]).to_owned()
+        if key == "" { fail wrong_line(n, "empty key") }
+        let after: view str = rest[colon + 1..rest.len()]
+        if after != "" && after.byte(0) != ' ' && after.byte(0) != '\t' { fail wrong_line(n, "expected a space after the `:`") }
+        let value = scalar(trimmed(after), n)?
+        lines.push(Line { indent, key: plain_key(key, n)?, value })
+    }
+    if lines.len() == 0 { fail wrong("empty scheme file") }
+    if lines[0].indent != 0 && lines.any({ l => l.indent != lines[0].indent }) { fail wrong("bad top-level indent") }
+    let at: u64 = 0
+    block(lines, mut at, 0)?
+}
+
+priv fn scalar(s: str, line: u64) -> Option<str> fails { Bad } {
+    if s == "" || s.starts_with("#") { return .None }
+    let mark = s.byte(0)
+    if mark == '\'' || mark == '"' {
+        let end: u64 = 1
+        // In single quotes a quote is written twice.
+        while end < s.len() && (s.byte(end) != mark || (mark == '\'' && end + 1 < s.len() && s.byte(end + 1) == mark)) { end += if s.byte(end) == mark || (s.byte(end) == '\\' && mark == '"') { 2 } else { 1 } }
+        if end >= s.len() { fail wrong_line(line, "unterminated quote") }
+        let tail: view str = trimmed(s[end + 1..s.len()])
+        if tail != "" && !tail.starts_with("#") { fail wrong_line(line, "text after the quoted value") }
+        let v = unescaped(s[1..end].clone(), mark, line)?
+        return if v == "" { .None } else { .Some(v) }
+    }
+    let end = s.len()
+    if find(s, " #") is .Some(at) { end = at }
+    else if find(s, "\t") is .Some(at) && at + 1 < s.len() && s.byte(at + 1) == '#' { end = at }
+    let v = trimmed(s[0..end]).to_owned()
+    let first = if v == "" { 0 } else { v.byte(0) }
+    if first == '{' || first == '[' { fail wrong_line(line, "flow collections are not accepted") }
+    if first == '*' { fail wrong_line(line, "aliases are not accepted") }
+    if first == '&' { fail wrong_line(line, "anchors are not accepted") }
+    if first == '!' { fail wrong_line(line, "tags are not accepted") }
+    if (first == '|' || first == '>') && (v.len() == 1 || v.byte(1) == ' ' || v.byte(1) == '+' || v.byte(1) == '-') { fail wrong_line(line, "block scalars are not accepted") }
+    if v == "" { .None } else { .Some(v) }
+}
+
+priv fn plain_key(key: str, line: u64) -> str fails { Bad } {
+    let (first, last) = (key.byte(0), key.byte(key.len() - 1))
+    if key.len() >= 2 && first == last && (first == '"' || first == '\'') { return unescaped(key[1..key.len() - 1].clone(), first, line)? }
+    if key.contains("'") || key.contains("\"") || key.contains("#") { fail wrong_line(line, "bad key `${key}`") }
+    key.clone()
+}
+
+priv fn unescaped(s: str, mark: u8, line: u64) -> str fails { Bad } {
+    if mark == '\'' { return s.replace("''", "'") }
+    let out = ""
+    let escaped = false
+    for c in s.chars() {
+        if escaped {
+            if c == 'n' { out.push("\n") } else if c == 't' { out.push("\t") } else { out.push_scalar(c) }
+            escaped = false
+        } else if c == '\\' { escaped = true } else { out.push_scalar(c) }
+    }
+    if escaped { fail wrong_line(line, "dangling escape") }
+    out
+}
+
+/// The lines as deep as the one at `at`, and the blocks below them.
+priv fn block(lines: Vec<Line>, mut at: u64, depth: u64) -> std.json.Value fails { Bad } {
+    if depth > 8 { fail wrong("nesting deeper than 8") }
+    let indent = lines[at].indent
+    let out = std.json.object()
+    let seen: Set<str> = Set.new()
+    while at < lines.len() && lines[at].indent >= indent {
+        let key = lines[at].key.clone()
+        if lines[at].indent > indent { fail wrong("bad indent before `${key}`") }
+        if seen.contains(key) { fail wrong("duplicate key `${key}`") }
+        seen.insert(key.clone())
+        at += 1
+        if lines[at - 1].value is .Some(v) {
+            out.push(key, .Str { value: v.clone() })
+            continue
+        }
+        if at == lines.len() || lines[at].indent <= indent { fail wrong("`${key}:` names no values") }
+        let below = block(lines, mut at, depth + 1)?
+        out.push(key, below)
+    }
+    out.finish()
+}

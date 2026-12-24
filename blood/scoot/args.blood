@@ -14,6 +14,8 @@ pub struct Args {
     /// The settings, instead of the usual file.
     pub config: Option<str> = .None
     pub renderer: Option<scoot.renderer.Request> = .None
+    /// Look changes stay in this session.
+    pub private_look: bool = false
     pub command: Vec<str> = []
 }
 
@@ -35,6 +37,11 @@ pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
         if flag == "--" {
             for k in i + 1..args.len() { o.command.push(args[k].clone()) }
             return .Some(o)
+        }
+        if flag == "--private-look" {
+            o.private_look = true
+            i += 1
+            continue
         }
         let needs = match flag {
             "--width" | "--height" | "--outputs" => flag.clone()

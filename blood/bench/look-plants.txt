@@ -1,0 +1,70 @@
+# file :: what is there ==> the bug planted in its place. look-plants.pl puts
+# each into a copy and runs the tests of its package.
+scoot-look/state.blood :: f.commit_durable(.Stable)? ==> f.commit()?
+scoot-look/state.blood :: std.sys.AtomicFile.create(std.path.join(folder, name), 0o600) ==> std.sys.AtomicFile.create(std.path.join(folder, name), 0o644)
+scoot-look/state.blood :: let _ = std.sys.Fs.remove(next) ?? ()\n    try ==> try
+scoot-look/state.blood :: if now == r.rendered { return .Right } ==> if now != "" { return .Right }
+scoot-look/state.blood :: if std.sys.Clock.now() >= end { ==> if false {
+scoot-look/state.blood :: (inherited != "" && d == inherited) ==> (inherited != "" && d == ours)
+scoot-look/state.blood :: if env("SCOOT_LOOK_STATE") is .Some(d) { return .Some(d) } ==> 
+scoot-look/state.blood :: put_settings(mut out, "dconf-adopted", r.adopted) ==> put_settings(mut out, "dconf-adopted", r.before)
+scoot-look/sun.blood :: + 4.0 * p.longitude() ==> - 4.0 * p.longitude()
+scoot-look/sun.blood :: while high - low > 1 { ==> while high - low > 2 {
+scoot-look/sun.blood :: if m.month <= 2 { m.year - 1 } ==> if m.month < 2 { m.year - 1 }
+scoot-look/shift.blood :: (own > 0.0) != (ground > 0.0) ==> (own > 0.0) == (ground > 0.0)
+scoot-look/shift.blood :: if new >= old { w.to } ==> if new < old { w.to }
+scoot-look/shift.blood :: if t <= 0.0 || t >= 1.0 { ==> if t < 0.0 || t > 1.0 {
+scoot-look/layer.blood :: return .Absent } ==> return .Dangling }
+scoot-look/layer.blood :: if r == .Bar { return .Broken { why: "${key}: ${why}" } } ==> 
+scoot-look/layer.blood :: || (s.key == "colors.hover" && users("colors.accent")) ==> 
+scoot-look/layer.blood :: if items.len() > 2 { ==> if items.len() > 3 {
+scoot-look/catalog.blood :: if whole == "" || seen.contains(whole) ==> if whole == ""
+scoot-look/catalog.blood :: if c.entries[i].home != home { ==> {
+scoot-look/catalog.blood :: if !e.name.starts_with(".") && ==> if
+scoot-look/catalog.blood :: if check_folder(t, name) is .Some(b) { fail ==> if false { let b = Bad { at: "", why: "" }; fail
+scoot-look/clusters.blood :: if y < share_of(h, 4) { 4 } ==> if y <= share_of(h, 4) { 4 }
+scoot-look/clusters.blood :: while 2 * (below + at[middle]) < total { ==> while 3 * (below + at[middle]) < total {
+scoot-look/roles.blood :: contrast(ink, surface) >= 4.5 && ==> contrast(ink, surface) >= 3.0 &&
+scoot-look/roles.blood :: hue_delta(a.h, hue).abs() >= 30.0 ==> hue_delta(a.h, hue).abs() >= 10.0
+scoot-look/roles.blood :: if best.abs() <= 50.0 { ==> if best.abs() <= 80.0 {
+scoot-look/scheme.blood :: escaped = false\n        } else ==> } else
+scoot-look/base16.blood :: if slug.len() > 32 { ==> if slug.len() > 64 {
+scoot-look/from_picture.blood :: if r.at(name) is .Some(new) && base.color(name) == old { return new } ==> 
+scoot-look/picker.blood :: if p.page >= p.pages { ==> if p.page > p.pages {
+scoot-look/picker.blood :: if p.page + 1 < p.pages { out.push ==> if p.page < p.pages { out.push
+scoot-look/picker.blood :: p.shown.clear()\n ==> \n
+scootctl/looks/toolkit.blood :: if wrote is .None { .WriteOver } else { .Leave } ==> .WriteOver
+scootctl/looks/toolkit.blood :: if is_dark(want) == .Some(dark) { return .Adopt } ==> 
+scootctl/looks/swap.blood :: fade = of.fade.clone()\n            r.reloaded ==> r.reloaded
+scootctl/looks/swap.blood :: .Unsure { why } => {\n            done.compositor = true\n            fail ==> .Unsure { why } => {\n            fail
+scootctl/looks/swap.blood :: done.bars.push(i)\n                fail no( ==> fail no(
+scootctl/looks/swap.blood :: r.generation = reached + 1 ==> r.generation = reached
+scootctl/looks/swap.blood :: .Nobody { why } => u.wrong.push("compositor rollback skipped: ${why}") ==> .Nobody { .. } => {}
+scootctl/looks/swap.blood :: forget(folder, scoot_look.RECORD)\n ==> \n
+scootctl/looks/swap.blood :: if of.refused.len() > 0 { fail no("the compositor refused the look reload: ${std.text.join(of.refused, "; ")}") } ==> 
+scootctl/looks/swap.blood :: else if read_pending(folder) is .Present { .. } { forget(folder, scoot_look.PREVIEW) } ==> 
+scootctl/looks/sync.blood :: if named == .Some(before.clone()) { return false } ==> 
+scootctl/looks/sync.blood :: && old.name != before ==> 
+scootctl/looks/sync.blood :: if c.at(old.name) is .None { ==> if false {
+scootctl/looks/store.blood :: && !keep.contains(path) ==> 
+scootctl/looks/store.blood :: && now - at > DAY ==> 
+scootctl/looks/store.blood :: if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } ==> if a.1 > b.1 { .Greater } else if a.1 < b.1 { .Less }
+scootctl/looks/trial.blood :: if field == "colors" || field == "bar" { return .None } ==> 
+scootctl/looks/trial.blood :: if section == "colors" || section == "bar" { return .None } ==> 
+scootctl/looks/publish.blood :: std.sys.Fs.sync(fd, .Stable)? ==> 
+scootctl/looks/publish.blood :: defer std.sys.Fs.remove_tree(staged) ?? () ==> 
+scootctl/looks/save.blood :: && scoot_look.is_color(c) { k.palette ==> { k.palette
+scootctl/looks/save.blood :: k.palette[i] = (name, color.clone())\n ==> \n
+scootctl/looks/export.blood :: if parts[0] == "fonts" { scoot_look.is_font_file(parts[1]) } ==> if parts[0] == "fonts" { true }
+scootctl/looks/toolkit.blood :: r.adopted.get(key) == .Some(now.clone()) || is_dark(w) ==> is_dark(w)
+scootctl/looks/tell.blood :: while end > 0 && text.byte(end) & 0xc0 == 0x80 { end -= 1 } ==>
+scootctl/looks/units.blood :: (now + day - light) % day < (dark + day - light) % day ==> now >= light && now < dark
+scootctl/looks/units.blood :: hour < 24 && minute < 60 ==> hour <= 24 && minute < 60
+scootctl/looks/units.blood :: .replace("%", "%%").replace("$$", "$$$$") ==> .replace("%", "%%")
+scootctl/looks/units.blood :: if p.on is .Sun { place: at } && ==> if false && p.on is .Sun { place: at } &&
+scootctl/looks/units.blood :: first.starts_with("#") && first.contains(BY_AUTO) ==> unit.contains(BY_AUTO)
+scootctl/looks/pick.blood :: if !scoot_look.is_name(look) { return .None } ==>
+scoot-look/follower.blood :: f.shift = Shift.new(f.now, goal) ==> f.shift = Shift.new(f.plain, goal)
+scoot-look/follower.blood :: let goal = f.plain.clone() ==> let goal = f.now.clone()
+scoot-look/follower.blood :: if part >= 1.0 { f.shift = .None } ==> 
+scoot-look/follower.blood :: for s in under(settings.clone(), users) { ==> for s in settings {

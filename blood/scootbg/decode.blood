@@ -224,6 +224,7 @@ priv fn ends_well(d: [u8]) -> bool {
 
 /// Lays see-through pixels over `fill`.
 @budget(max_heap_allocs: 0)
+@overflow(wrap)
 priv fn flatten(mut px: [u8], fill: Color) {
     let under: [u32; 3] = [fill.r.to_u32(), fill.g.to_u32(), fill.b.to_u32()]
     let at: u64 = 0

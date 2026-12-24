@@ -47,7 +47,7 @@ pub fn World.icon_request(mut w: World, c: u32, id: u32, k: u32, r: scoot.xdg_to
         .SetName { icon_name } => if x.state is .Given { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_IMMUTABLE, "a window has this icon already") } else { let _ = set_name(mut x.name, icon_name.of(body)) }
         .AddBuffer { buffer, .. } => {
             let b = w.clients[c].buffers[buffer.slot]
-            if x.state is .Given { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_IMMUTABLE, "a window has this icon already") } else if b.width != b.height { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_INVALID_BUFFER, "an icon is square") } else if x.pictures.len() >= MAX_PICTURES { w.full(c, "pictures of an icon") } else { x.pictures.push(b.id) }
+            if x.state is .Given { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_IMMUTABLE, "a window has this icon already") } else if b.width != b.height || b.pool == NONE { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_INVALID_BUFFER, "an icon is square") } else if x.pictures.len() >= MAX_PICTURES { w.full(c, "pictures of an icon") } else { x.pictures.push(b.id) }
         }
     }
     w.clients[c].icons[k] = .Some(move x)

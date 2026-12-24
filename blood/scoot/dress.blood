@@ -1,0 +1,202 @@
+/// Where the look that is worn is kept, and what a reload takes from it.
+namespace scoot.server
+
+/// The user's own state, whatever a session around this one says.
+fn own_state() -> Option<str> needs { std.sys.Env } {
+    let state = std.os.env("XDG_STATE_HOME") ?? ""
+    let home = std.os.env("HOME") ?? ""
+    if !state.is_empty() { .Some("${state}/scoot") } else if !home.is_empty() { .Some("${home}/.local/state/scoot") } else { .None }
+}
+
+fn Server.look_state(s: Server) -> str fails { Refused } { s.state.clone() ?? fail no("no look state directory: neither XDG_STATE_HOME nor HOME is set") }
+
+fn Server.worn_now(s: Server) -> scoot.worn.Found needs { std.sys.Fs } { if s.state is .Some(d) { scoot.worn.read(d) } else { .Absent } }
+
+/// Makes the link in the state folder agree with the choice on record.
+priv fn mend(state: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let said = try { scoot_look.mend_link(state)? } catch { scoot_look.Bad { at, why } => { std.sys.Stdio.eprintln("scoot: ${at}: ${why}"); return } }
+    if said is .Healed { say } { std.sys.Stdio.eprintln("scoot: ${say}") }
+}
+
+/// The look a session begins with, laid under the config that is read next.
+/// One that cannot be used is no reason not to start.
+pub fn first_look(private: bool) -> (Option<scoot.worn.Sheet>, Option<scoot.worn.Identity>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let .Some(state) = own_state() else { return (.None, .None) }
+    if !private { mend(state) }
+    match scoot.worn.read(state) {
+        .Absent => (.None, .None)
+        .Broken { why } => {
+            std.sys.Stdio.eprintln("scoot: ${why}; continuing without it")
+            (.None, .None)
+        }
+        .There { layer } => {
+            let who = scoot.worn.Identity { name: layer.who.name.clone(), hash: layer.who.hash.clone() }
+            let sheet = try { scoot.worn.sheet(layer.text)? } catch { scoot.options.Refused { why } => {
+                std.sys.Stdio.eprintln("scoot: the look layer is refused (${why}); starting without it")
+                return (.None, .Some(who))
+            } }
+            (.Some(sheet), .Some(who))
+        }
+    }
+}
+
+/// Settles where the state of this session is: the user's own, or a copy that
+/// ends with it, so that a test never changes the user's desktop. Programs
+/// started here are told.
+pub fn Server.settle_state(mut s: Server, private: bool, runtime: str, display: str) needs { Machine } {
+    let own = own_state()
+    s.state = own.clone()
+    let told = std.os.env("SCOOT_LOOK_STATE") ?? ""
+    if private {
+        let folder = "${runtime}/${scoot_look.PRIVATE}${display}"
+        try {
+            copy_state(own, folder)?
+            s.state = .Some(folder.clone())
+            s.private_state = true
+            mend(folder)
+        } catch { Refused { why } => std.sys.Stdio.eprintln("scoot: ${why}; this session shares the user look state, and its swaps will touch it") }
+    }
+    // Empty is as good as unset, for a session that was started in a private one.
+    if s.private_state { s.told.push("SCOOT_LOOK_STATE=${folder_of(s.state)}") } else if !told.is_empty() { s.told.push("SCOOT_LOOK_STATE=") }
+    let dirs = scoot_look.config_dirs(folder_of(s.state), std.os.env("XDG_CONFIG_DIRS") ?? "", std.os.env("SCOOT_LOOK_XDG") ?? "")
+    if s.state is .Some(_) && dirs is .Some((all, ours)) {
+        s.told.push("XDG_CONFIG_DIRS=${all}")
+        s.told.push("SCOOT_LOOK_XDG=${ours}")
+    }
+}
+
+priv fn folder_of(s: Option<str>) -> str { s.clone() ?? "" }
+
+/// Empties the folder for a session's own state. Only one that is ours by
+/// name and by owner, and never what a link leads to.
+priv fn clear(folder: str) needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    if !scoot_look.leaf_of(folder).starts_with(scoot_look.PRIVATE) { fail no("refusing to remove ${folder}: not a private look dir") }
+    let there = try { std.sys.Fs.lstat(folder)?.kind } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return
+        std.sys.IoError { kind, .. } => fail no("cannot inspect ${folder}: ${kind.message()}")
+    }
+    if !(there is .Dir) { fail no("refusing to seed ${folder}: not a directory") }
+    let owner = try { std.sys.stat_uid(std.os.lstat(folder)?) } catch { std.os.Errno { code } => fail no("cannot inspect ${folder}: ${spoken(code)}") }
+    if std.os.current_euid() != .Some(owner) { fail no("refusing to seed ${folder}: owned by uid ${owner}, not us") }
+    try { std.sys.Fs.remove_tree(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot clear ${folder}: ${kind.message()}") }
+}
+
+/// Gives a session its own state, with the user's choice in it.
+fn copy_state(own: Option<str>, folder: str) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    clear(folder)?
+    let name = std.bytes.of_str(folder)
+    name.push_byte(0)
+    try {
+        std.sys.Fs.create_dir(folder)?
+        scootkit.sys.Sys.chmod(name, 0o700)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail no("cannot create ${folder}: ${kind.message()}")
+        std.os.Errno { code } => fail no("cannot seal ${folder}: ${spoken(code)}")
+    }
+    let .Some(from) = own else { return }
+    try {
+        let record = std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(std.path.join(from, scoot_look.RECORD), scoot_look.MAX_FILE)?)
+        scoot_look.write_whole(folder, scoot_look.RECORD, record)?
+    } catch {
+        // No choice yet.
+        std.sys.IoError { .. } => {}
+        scoot_look.Bad { at, why } => fail no("cannot seed ${folder}: ${at}: ${why}")
+    }
+    let to = try { std.sys.Fs.read_link(std.path.join(from, scoot_look.LINK))? } catch { std.sys.IoError { .. } => return }
+    try { scoot_look.point(folder, scoot_look.LINK, if to.starts_with("/") { to.clone() } else { std.path.join(from, to) })? } catch { scoot_look.Bad { at, why } => fail no("cannot seed ${folder}: ${at}: ${why}") }
+}
+
+/// The session ends, and its own state with it.
+pub fn Server.leave_state(mut s: Server) needs { Machine } {
+    if !s.private_state { return }
+    s.private_state = false
+    try { clear(folder_of(s.state))? } catch { Refused { why } => std.sys.Stdio.eprintln("scoot: ${why}") }
+}
+
+const NO_CONFIG: str = "refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config"
+
+/// Reads the config and the look again. What cannot be used changes nothing.
+fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+    let .Some(path) = s.path.clone() else {
+        s.remark("Reload failed: no config file could be resolved")
+        fail no(NO_CONFIG)
+    }
+    let (under, who): (Option<scoot.worn.Sheet>, Option<scoot.worn.Identity>) = (.None, .None)
+    match s.worn_now() {
+        .Absent => {}
+        .Broken { why } => {
+            s.remark("Reload failed: the look layer is refused (${why}; continuing without it)")
+            fail no("refused: the look layer is refused (${why}; continuing without it); keeping the running config")
+        }
+        .There { layer } => {
+            under = .Some(try { scoot.worn.sheet(layer.text)? } catch { scoot.options.Refused { why } => fail s.unread(path, "the look layer is refused (${why})") })
+            who = .Some(layer.who)
+        }
+    }
+    let o = try { read_options(path, under)? } catch {
+        std.os.Errno { code } => {
+            // With a look to wear there need be no config.
+            if code != std.os.ENOENT || under is .None { fail s.unread(path, spoken(code)) }
+            defaults_over(under)
+        }
+        Refused { why } => fail s.unread(path, why)
+    }
+    for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
+    let r = ipc.Reloaded { shadowed: o.shadowed.clone(), invalid: o.invalid.clone() }
+    let fade: Option<scootkit.ease.Fade> = if who == s.worn { .None } else { o.fade }
+    if fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
+    s.text = o.text.clone()
+    let did = s.take_options(move o, fade)
+    r.applied = did.applied
+    r.refused = did.refused
+    s.world.settle()
+    s.tell_reload(r, who)
+    .Reloaded(r)
+}
+
+/// Takes up the look and nothing else: the config stays as it was last read,
+/// so one with a mistake in it is no obstacle.
+fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
+    if s.path is .None {
+        s.remark("Reload failed: no config file could be resolved")
+        fail no(NO_CONFIG)
+    }
+    let layer = match s.worn_now() {
+        .Absent => {
+            let why = "no look layer is configured, refusing the look-scoped reload"
+            s.remark("Reload failed: ${why}")
+            fail no("refused: ${why}; keeping the running config")
+        }
+        .Broken { why } => {
+            s.remark("Reload failed: the look layer is refused (${why})")
+            fail no("refused: ${why}; keeping the running config")
+        }
+        .There { layer } => layer
+    }
+    let o = try { scoot.options.parse_over(s.text, .Some(scoot.worn.sheet(layer.text)?))? } catch { scoot.options.Refused { why } => {
+        let all = "could not reload the look layer: ${why}; keeping the running config"
+        s.remark("Reload failed: ${all}")
+        fail no(all)
+    } }
+    let r = ipc.Reloaded { shadowed: o.shadowed.clone(), invalid: o.invalid.clone(), look_only: true }
+    if o.fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
+    let did = Report {}
+    s.take_look(o, o.fade, mut did)
+    s.options.look = o.look
+    s.options.pointer = o.pointer.clone()
+    r.applied = did.applied
+    s.world.settle()
+    s.tell_reload(r, .Some(layer.who))
+    .Reloaded(r)
+}
+
+/// Says what went wrong, or that another look is worn, but not both.
+priv fn Server.tell_reload(mut s: Server, r: ipc.Reloaded, who: Option<scoot.worn.Identity>) needs { scootkit.sys.Sys } {
+    if r.refused.len() > 0 { s.remark("Reload: ${r.refused[0]}") } else if r.invalid.len() > 0 { s.remark("Reload: `${r.invalid[0]}` is invalid, using the look's value") }
+    if who == s.worn { return }
+    let (name, hash): (Option<str>, str) = if who is .Some(w) { (w.name.clone(), w.hash.clone()) } else { (.None, "") }
+    if r.refused.is_empty() && r.invalid.is_empty() { s.announce("look", if name is .Some(n) { "Look changed to ${n}" } else { "Look changed" }) }
+    s.worn = .None
+    if who is .Some(w) { s.worn = .Some(scoot.worn.Identity { name: w.name.clone(), hash: w.hash.clone() }) }
+    s.desk.publish(.Look, .LookChanged { name, source_hash: hash })
+}

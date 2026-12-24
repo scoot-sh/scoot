@@ -1,0 +1,99 @@
+/// The sun, by what almanacs say, and the fade from one look to the next.
+namespace scoot_look
+
+test "sunrise and sunset are where an almanac has them" {
+    // Oslo, 2026-06-21: up 01:54 UTC, down 20:44 UTC. Quito, 2026-03-20: up 11:20, down 23:26.
+    let cases: [(f64, f64, i64, i64, i64); 2] = [(59.91, 10.75, 1_782_000_000, 114, 1244), (-0.18, -78.47, 1_773_964_800, 680, 1406)]
+    for (lat, lon, day, up, down) in cases {
+        let .Some(p) = Place.at(lat, lon) else { assert false }
+        let .Some(rise) = p.next_change(day, 86_400) else { assert false }
+        let .Some(set) = p.next_change(rise.at, 86_400) else { assert false }
+        let minute = rise.at % 86_400 / 60
+        assert rise.day && !set.day
+        assert minute >= up - 3 && minute <= up + 3 && set.at % 86_400 / 60 >= down - 3 && set.at % 86_400 / 60 <= down + 3
+    }
+}
+
+test "each change is one, and none comes between" {
+    verify.property(seed: 8, trials: 150) { mut t =>
+        let .Some(p) = Place.at(t.pick(181).to_f64() - 90.0, t.pick(361).to_f64() - 180.0) else { return false }
+        let from = t.pick(3_000_000_000).to_i64()
+        let within: i64 = 86_400 * 3
+        let end = from + within
+        let next = p.next_change(from, within)
+        if next is .Some(c) {
+            if c.at <= from || c.at > end || p.is_day(c.at) != c.day || p.is_day(c.at - 1) == c.day { return false }
+            end = c.at - 1
+        }
+        let at = from
+        while at < end {
+            if p.is_day(at) != p.is_day(from) { return false }
+            at += 1800
+        }
+        true
+    }
+}
+
+test "a day is put together from its parts as it was taken apart" {
+    verify.property(seed: 2, trials: 3000) { mut t =>
+        let unix = t.pick(8_000_000_000).to_i64() - 4_000_000_000
+        let m = Moment.of(unix)
+        m.unix() == unix && m.month >= 1 && m.month <= 12 && m.day >= 1 && m.day <= 31 && m.hour < 24 && m.minute < 60 && m.second < 60
+    }
+    let leap = Moment.of(1_709_164_800)
+    assert leap.year == 2024 && leap.month == 2 && leap.day == 29 && leap.hour == 0
+}
+
+test "a place is two numbers on the earth" {
+    for (lat, lon) in [("90.1", "0"), ("0", "180.5"), ("x", "0"), ("", ""), ("nan", "1")] { assert Place.parse(lat, lon) is .None }
+    let .Some(p) = Place.parse("51.5", "-0.12") else { assert false }
+    assert p.latitude_text() == "51.5" && p.longitude_text() == "-0.12"
+}
+
+priv fn paints(hex: [str]) -> Vec<Paint> {
+    let out: Vec<Paint> = []
+    for h in hex { out.push(Paint { color: rgb(h) ?? BLACK }) }
+    out
+}
+
+test "a fade ends on its colors, and text on it is never lost" {
+    verify.property(seed: 4, trials: 400) { mut t =>
+        let (from, to): (Vec<Paint>, Vec<Paint>) = ([], [])
+        // Ground and ink of a dark look, and of a light one.
+        for base in [0u64, 215] {
+            let c = Rgb { r: (base + t.pick(40)).to_u8(), g: (base + t.pick(40)).to_u8(), b: (base + t.pick(40)).to_u8() }
+            from.push(Paint { color: c })
+        }
+        to.push(from[1])
+        to.push(from[0])
+        let .Some(s) = Shift.new(from, to) else { return false }
+        let now = from.clone()
+        s.at(1.0, mut now)
+        if now != to { return false }
+        s.at(0.0, mut now)
+        if now != from { return false }
+        for i in 0..=40u64 {
+            s.at(i.to_f64() / 40.0, mut now)
+            if contrast(now[0].color, now[1].color) < 3.0 { return false }
+            if now[1] != from[1] && now[1] != to[1] { return false }
+        }
+        true
+    }
+    // Also when the new look is hard to read.
+    let faint = paints(["#101011", "#222222"])
+    let .Some(s) = Shift.new(paints(["#101010", "#eeeeee"]), faint) else { assert false }
+    let now = faint.clone()
+    s.at(1.0, mut now)
+    assert now == faint
+    assert Shift.new(paints(["#101010", "#eeeeee"]), paints(["#101010", "#eeeeee"])) is .None
+}
+
+@budget(max_heap_allocs: 0)
+priv fn steps(s: Shift, mut now: [Paint]) { for i in 0..100u64 { s.at(i.to_f64() / 99.0, mut now) } }
+
+test "a step of a fade takes no memory" {
+    let from = paints(["#1a1b26", "#c0caf5", "#7aa2f7"])
+    let .Some(s) = Shift.new(from, paints(["#fafafa", "#202020", "#2e59b8"])) else { assert false }
+    steps(s, mut from)
+    assert from[2].color.hex() == "#2e59b8"
+}

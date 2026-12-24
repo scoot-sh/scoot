@@ -88,12 +88,12 @@ if h.on { h.monitor.wake(); return }
 ====
 if h.on || h.dark { h.monitor.wake(); return }
 >>>>
-<<<< heads.blood
+<<<< connectors.blood
 if reaches[k] & bit == 0 || tried & bit != 0 || (owner
 ====
 if reaches[k] & bit == 0 || (owner
 >>>>
-<<<< heads.blood
+<<<< connectors.blood
 } else if any || !first { .Remove }
 ====
 } else if !first { .Remove }

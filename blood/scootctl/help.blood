@@ -137,7 +137,7 @@ priv fn help_json() -> str {
     ipc.put_texts(mut out, "usage", ["scoot msg REQUEST", "scoot msg --help [--json]", "scoot msg help [TOPIC|VERB|--json]"])
     out.push_byte('}')
     // No newline at the end: Rust prints none.
-    std.bytes.Bytes.into_str_lossy(pretty(out.view_of()))
+    std.bytes.Bytes.into_str_lossy(scoot_look.pretty(out.view_of()))
 }
 
 priv fn open(mut out: std.bytes.Bytes, i: u64) {

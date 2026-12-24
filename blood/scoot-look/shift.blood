@@ -1,0 +1,79 @@
+/// Colors on their way from one look to the next, mixed as the eye sees them
+/// (Oklab), so the wallpaper, the windows and every bar change as one.
+///
+/// Text on a ground that goes from dark to light would pass through the gray
+/// they meet in and be lost; such an ink is never mixed but flips, once the
+/// other end reads better on the ground so far.
+namespace scoot_look
+
+/// A color and how much of it there is.
+@derive(Copy, Eq)
+pub struct Paint { pub color: Rgb, pub alpha: u8 = 255 }
+
+@derive(Copy)
+priv struct Way { from: Paint, to: Paint, a: Lab, b: Lab, ink: bool }
+
+/// All the colors of one app; the first is the ground the others are on.
+pub struct Shift { priv ways: Vec<Way> }
+
+/// Lightness has to go this far, on both sides, for a color to be an ink.
+const FLIP: f64 = 0.3
+
+priv fn part_of(t: f64) -> f64 { if t.is_nan() { 0.0 } else { std.f64.clamp(t, 0.0, 1.0) } }
+
+/// None when there is nothing to change. `to` is as long as `from`.
+pub fn Shift.new(from: [Paint], to: [Paint]) -> Option<Shift> {
+    assert from.len() == to.len()
+    if from == to { return .None }
+    let ways: Vec<Way> = []
+    for i in 0..from.len() {
+        let (a, b) = (from[i].color.lab(), to[i].color.lab())
+        let ink = i > 0 && {
+            let (own, ground) = (b.l - a.l, ways[0].b.l - ways[0].a.l)
+            std.f64.abs(own) > FLIP && std.f64.abs(ground) > FLIP && (own > 0.0) != (ground > 0.0)
+        }
+        ways.push(Way { from: from[i], to: to[i], a, b, ink })
+    }
+    .Some(Shift { ways })
+}
+
+/// The colors `part` (0 to 1) of the way, in the order they were given. At 1
+/// they are exactly the new ones.
+@budget(max_heap_allocs: 0)
+pub fn Shift.at(s: Shift, part: f64, mut out: [Paint]) {
+    let t = part_of(part)
+    let ground: [f64; 3] = [0.0; 3]
+    for i in 0..s.ways.len() {
+        let w = s.ways[i]
+        if t <= 0.0 || t >= 1.0 {
+            out[i] = if t <= 0.0 { w.from } else { w.to }
+            continue
+        }
+        if w.ink {
+            let (old, new) = (against(shares(w.from.color), ground), against(shares(w.to.color), ground))
+            out[i] = if new >= old { w.to } else { w.from }
+            continue
+        }
+        let v = Lab { l: w.a.l + (w.b.l - w.a.l) * t, a: w.a.a + (w.b.a - w.a.a) * t, b: w.a.b + (w.b.b - w.a.b) * t }.linear()
+        let c: [f64; 3] = [encoded(v[0]), encoded(v[1]), encoded(v[2])]
+        if i == 0 { ground = c }
+        let (low, high) = (w.from.alpha.to_f64() / 255.0, w.to.alpha.to_f64() / 255.0)
+        out[i] = Paint { color: Rgb { r: near(c[0]), g: near(c[1]), b: near(c[2]) }, alpha: near(low + (high - low) * t) }
+    }
+}
+
+priv fn near(v: f64) -> u8 { std.f64.clamp((v * 255.0).round(), 0.0, 255.0).to_u8() }
+
+priv fn shares(c: Rgb) -> [f64; 3] { [c.r.to_f64() / 255.0, c.g.to_f64() / 255.0, c.b.to_f64() / 255.0] }
+
+priv fn encoded(v: f64) -> f64 {
+    let x = part_of(v)
+    if x <= 0.0031308 { 12.92 * x } else { std.f64.clamp(1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055, 0.0, 1.0) }
+}
+
+priv fn against(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (x, y) = (light(a), light(b))
+    (std.f64.max(x, y) + 0.05) / (std.f64.min(x, y) + 0.05)
+}
+
+priv fn light(c: [f64; 3]) -> f64 { 0.2126 * linear_of(c[0]) + 0.7152 * linear_of(c[1]) + 0.0722 * linear_of(c[2]) }

@@ -1,0 +1,246 @@
+/// Paints the center on a band of its surface. A band is either in the window of
+/// the rows or outside of it, so nothing scrolled away shows past its edges.
+namespace scootnotify
+
+/// An app's picture for its group's tile.
+pub struct Emblem {
+    pub app: str
+    /// The entry it is of.
+    pub from: u64 = 0
+    pub picture: Option<scootui.draw.layer.Picture> = .None
+}
+
+/// The center as it is drawn.
+pub struct View {
+    pub drawer: Drawer
+    pub glide: Glide = Glide {}
+    pub emblems: Vec<Emblem> = []
+    pub border: i64 = 1
+    pub radius: i64 = 14
+    /// Rows leave to the left.
+    pub left: bool = false
+}
+
+priv const BLOCK_LEAST: i64 = 8
+priv const ROW_RADIUS: i64 = 8
+
+/// Where row places are on the surface now.
+pub fn View.rows(v: View, lens: Lens) -> Lens {
+    let l = lens
+    l.top += v.drawer.panel.window.y - v.drawer.scroll
+    l
+}
+
+/// The panel without its rows: shadow, ring, fill and, above the window, the
+/// header.
+pub fn Brush.chest(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens, header: bool) {
+    let p = v.drawer.panel
+    let l = c.look
+    let frame = rounded(lens.rect(Rect { x: 0, y: 0, w: p.width, h: p.height }), lens.px(v.radius))
+    if l.shade != .None {
+        // Only the wide one: a panel does not touch what is under it.
+        let k = l.shade.clouds()[0]
+        let i = b.cast(lens.px(k.blur), lens.px(k.drop), k.alpha, frame.radius)
+        on.shadow(b.casts[i].table, frame, solid(if l.shade == .Glow { l.focus } else { scootui.draw.geom.rgb(0, 0, 0) }))
+    }
+    let _ = ground(mut on, frame, lens.thick(v.border), l.over(l.hairline, HAIRLINE), c.fill(), scootui.draw.layer.level(l.opacity))
+    if header { b.header(mut on, v, l, lens) }
+}
+
+priv fn View.mark(v: View, l: Look, t: Target) -> Option<scootkit.tile.Color> {
+    if v.drawer.nav.at is .Some(n) && n == t { .Some(l.over(l.selected, SELECTED)) } else if v.drawer.hover is .Some(h) && h == t { .Some(l.over(l.hover, HOVER)) } else { .None }
+}
+
+priv fn Brush.words(mut b: Brush, mut on: scootui.draw.layer.Layer, w: Words, em: f32, ink: scootkit.tile.Color, lens: Lens) {
+    let y = lens.row(w.y)
+    if y < 0 || y - (em * 2.0).to_i64() > on.height { if y < 0 - (em * 2.0).to_i64() || y > on.height + (em * 2.0).to_i64() { return } }
+    b.text.draw(mut on, w.text, face(em, 400), 0.0, lens.column(w.x), y, solid(ink), on.all())
+}
+
+priv fn Brush.header(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, lens: Lens) {
+    let h = v.drawer.panel.header
+    let em = l.font_size.to_f32()
+    let strong: [Run; 1] = [Run { from: 0, style: Style { bold: true } }]
+    b.row(mut on, Row { from: 0, to: h.title.text.len() }, h.title.x, h.title.y, h.title.text, strong, Hand { em: lens.em(em), heavy: 700, strikes: 2, track: 0.0, ink: l.foreground }, lens)
+    if h.news is .Some(w) { b.words(mut on, w, lens.em(foot_size(em)), l.dim, lens) }
+    if h.clear is .Some((r, w)) {
+        if v.mark(l, .ClearAll) is .Some(fill) { on.fill(rounded(lens.rect(r), std.num.min(lens.px(8), std.num.max(lens.px(std.num.min(TILE_RADIUS, v.radius)), 1))), solid(fill)) }
+        b.words(mut on, w, lens.em(label_size(em)), l.soft(), lens)
+    }
+    let track = lens.rect(h.knob)
+    if v.mark(l, .Dnd) is .Some(fill) {
+        let rim = lens.px(RIM)
+        on.fill(rounded(scootui.draw.geom.Rect { x: track.x - rim, y: track.y - rim, w: track.w + 2 * rim, h: track.h + 2 * rim }, track.h / 2 + rim), solid(fill))
+    }
+    let fill = if h.on { l.accent } else { l.over(l.selected, SELECTED) }
+    let knob = on.switch(track, lens.px(KNOB), h.on, fill, l.knob(h.on))
+    b.crescent(mut on, knob, lens, fill)
+    if h.status is .Some((r, w)) {
+        b.crescent(mut on, lens.rect(r), lens, l.soft())
+        b.words(mut on, w, lens.em(foot_size(em)), l.soft(), lens)
+    }
+}
+
+priv const NOWHERE: Rect = Rect { x: 0, y: 0, w: 0, h: 0 }
+
+/// The moon in the middle of `box`.
+priv fn Brush.crescent(mut b: Brush, mut on: scootui.draw.layer.Layer, box: scootui.draw.geom.Rect, lens: Lens, ink: scootkit.tile.Color) {
+    let side = std.num.clamp(lens.px(MOON_SIDE), 1, 256)
+    on.stamp(b.arts.stencil(0, side), side, box.x + (box.w - side) / 2, box.y + (box.h - side) / 2, solid(ink), on.all())
+}
+
+/// What is the same for every row of one painting.
+@derive(Copy)
+priv struct Light {
+    /// The panel's own fill: where it begins and how high it is.
+    from: i64
+    rows: i64
+    fill: scootui.draw.layer.Grade
+    /// The blocks hide what is under them.
+    solid: bool
+}
+
+/// The rows, on a band inside the window. `veil` is as large as `on` and is
+/// used for rows that fade.
+pub fn Brush.strips(mut b: Brush, mut on: scootui.draw.layer.Layer, mut veil: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens, now: u64) {
+    let p = v.drawer.panel
+    let l = c.look
+    let inset = lens.thick(v.border)
+    let light = Light { from: lens.row(0) + inset, rows: lens.thick(p.height) - 2 * inset, fill: c.fill(), solid: l.opacity >= 1.0 && !l.frosted }
+    let still = v.rows(lens)
+    for i in 0..p.rows.len() {
+        let .Head(h) = p.rows[i].kind else { continue }
+        let (dy, grow) = v.glide.off(i, now)
+        b.backing(mut on, v, l, h, p.rows[i].tone, grow, light, still.down(dy))
+    }
+    for i in 0..p.rows.len() { b.strip(mut on, v, l, p.rows[i], still.down(v.glide.off(i, now).0), true) }
+    for g in v.glide.ghosts {
+        let gone = v.glide.gone(g, now)
+        let alpha = ((1.0 - gone) * 255.0).round().to_u32()
+        let there = still.down(g.dy)
+        if alpha == 0 || !g.rows.any({ r => on_band(on, there.reach(r)) }) { continue }
+        there.x += there.px((SLIDE_OUT * gone).round().to_i64() * if v.left { -1 } else { 1 })
+        veil.clear()
+        for r in g.rows { if r.kind is .Head(h) { b.backing(mut veil, v, l, h, r.tone, 0, light, there) } }
+        for r in g.rows { b.strip(mut veil, v, l, r, there, false) }
+        let inner = lens.rect(p.window)
+        on.lay_part(veil, scootui.draw.geom.Rect { x: inner.x, y: 0, w: inner.w, h: on.height }, alpha)
+    }
+    if p.length > p.window.h && p.window.h > 0 {
+        let high = std.num.min(std.num.max(p.window.h * p.window.h / p.length, 16), p.window.h)
+        let travel = p.window.h - high
+        let at = std.num.min(v.drawer.scroll * travel / std.num.max(p.reach(), 1), travel)
+        let r = lens.rect(Rect { x: p.edge + BETWEEN + 5, y: p.window.y + at, w: 2, h: high })
+        on.fill(rounded(r, r.w / 2), scootui.draw.layer.Ink { color: l.dim, alpha: 160 })
+    }
+}
+
+pub fn Lens.down(l: Lens, by: i64) -> Lens {
+    let d = l
+    d.top += by
+    d
+}
+
+/// The rows of pixels a strip is on, with the block behind a head.
+priv fn Lens.reach(l: Lens, s: Strip) -> scootui.draw.geom.Rect { if s.kind is .Head(h) { l.rect(h.block) } else { l.rect(s.rect) } }
+
+/// The block behind a group, the app's color running into it, and the light
+/// around its tile.
+priv fn Brush.backing(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, h: Head, tone: Tone, grow: i64, light: Light, lens: Lens) {
+    let box = lens.rect(Rect { x: h.block.x, y: h.block.y, w: h.block.w, h: std.num.max(h.block.h + grow, 0) })
+    if box.is_empty() || !on_band(on, box) { return }
+    let r = rounded(box, lens.px(std.num.min(std.num.max(v.radius - BETWEEN / 2, BLOCK_LEAST), v.radius)))
+    let tint = scootui.draw.layer.Ink { color: l.foreground, alpha: l.block() }
+    if light.solid { on.fill_part(r, light.fill, light.from, light.rows, tint) } else { on.fill(r, tint) }
+    if l.app_accent { on.fade(r, scootui.draw.layer.Ink { color: tone.accent, alpha: WASH }, wash_reach(box.w)) }
+    if !l.is_light() { on.edge_light(r, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: EDGE }) }
+    b.glow(mut on, l, lens, v.radius, lens.rect(h.tile), tone.accent)
+}
+
+/// How a target of this row is marked: the share of the foreground laid over it.
+priv fn View.lit(v: View, l: Look, live: bool, t: Target) -> u32 {
+    if !live { return 0 }
+    if v.drawer.nav.at is .Some(n) && n == t { l.pick() } else if v.drawer.hover is .Some(h) && h == t { l.lift() } else { 0 }
+}
+
+/// How the row of entry `key` is marked, whatever on it is meant.
+priv fn View.lit_row(v: View, l: Look, live: bool, key: u64) -> u32 {
+    if !live { return 0 }
+    if v.drawer.nav.at is .Some(n) && n.entry() == .Some(key) { l.pick() } else if v.drawer.hover is .Some(h) && h.entry() == .Some(key) { l.lift() } else { 0 }
+}
+
+priv fn Brush.strip(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, lens: Lens, live: bool) {
+    if !on_band(on, lens.reach(s)) { return }
+    match s.kind {
+        .Nothing(w) => b.words(mut on, w, lens.em(l.font_size.to_f32()), l.dim, lens)
+        .Head(h) => b.head(mut on, v, l, s, h, lens, live)
+        .Item(i) => b.item(mut on, v, l, s, i, lens, live)
+    }
+}
+
+/// A cross in its box, which is lit when the pointer or keyboard is on it.
+priv fn cross_box(mut on: scootui.draw.layer.Layer, l: Look, box: scootui.draw.geom.Rect, lit: u32, quiet: scootkit.tile.Color, corner: i64, lens: Lens) {
+    if lit > 0 { on.fill(rounded(box, corner), scootui.draw.layer.Ink { color: l.foreground, alpha: lit }) }
+    on.cross(centre(box, lens.px(GLYPH)), lens.em(1.5), if lit > 0 { l.foreground } else { quiet })
+}
+
+/// A square of `side` in the middle of `box`.
+priv fn centre(box: scootui.draw.geom.Rect, side: i64) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: box.x + scootui.draw.geom.less(box.w, side) / 2, y: box.y + scootui.draw.geom.less(box.h, side) / 2, w: side, h: side } }
+
+priv fn Brush.head(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, h: Head, lens: Lens, live: bool) {
+    let em = l.font_size.to_f32()
+    let corner = lens.px(std.num.min(TILE_RADIUS, v.radius))
+    let lit = v.lit(l, live, s.targets[0].0)
+    if lit > 0 { on.fill(rounded(lens.rect(s.rect), lens.px(ROW_RADIUS)), scootui.draw.layer.Ink { color: l.foreground, alpha: lit }) }
+    let slot = lens.rect(h.tile)
+    let shown = false
+    for e in v.emblems { if e.app == h.app { if e.picture is .Some(p) {
+        on.shrink(p, slot.x, slot.y, slot.w)
+        shown = true
+    } } }
+    if !shown {
+        on.fill(rounded(slot, corner), solid(s.tone.accent))
+        b.centred(mut on, h.letter, lens.em(em), slot, s.tone.ink)
+    }
+    b.words(mut on, h.name, lens.em(foot_size(em)), l.foreground, lens)
+    if h.entries > 1 { b.words(mut on, h.count, lens.em(foot_size(em)), s.tone.quiet, lens) }
+    let clears = v.lit(l, live, s.targets[1].0)
+    if lit > 0 || clears > 0 { cross_box(mut on, l, lens.rect(h.clear), clears, s.tone.quiet, corner, lens) }
+    if h.entries > 1 || h.peek is .Some(_) { on.chevron(centre(lens.rect(h.chevron), lens.px(GLYPH)), h.peek is .Some(_), s.tone.quiet) }
+    if h.peek is .Some(w) { b.words(mut on, w, lens.em(em), s.tone.body, lens) }
+}
+
+priv fn Brush.item(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, i: Item, lens: Lens, live: bool) {
+    let em = l.font_size.to_f32()
+    let corner = lens.px(std.num.min(TILE_RADIUS, v.radius))
+    let row = rounded(lens.rect(s.rect), lens.px(ROW_RADIUS))
+    if i.critical { on.fill(row, scootui.draw.layer.Ink { color: l.urgent, alpha: URGENT }) }
+    let lit = v.lit_row(l, live, i.key)
+    if lit > 0 { on.fill(row, scootui.draw.layer.Ink { color: l.foreground, alpha: lit }) }
+    let strong: [Run; 1] = [Run { from: 0, style: Style { bold: true } }]
+    b.block(mut on, i.title, NOWHERE, i.summary, strong, Hand { em: lens.em(em), heavy: l.title_weight, strikes: l.strikes(), track: lens.em(l.title_spacing.to_f32()), ink: l.foreground }, lens)
+    b.block(mut on, i.body, NOWHERE, i.words, [], Hand { em: lens.em(em), heavy: 700, strikes: 1, track: 0.0, ink: s.tone.body }, lens)
+    if i.bar is .Some((r, value)) { progress(mut on, lens.rect(r), value, l) }
+    for k in 0..i.buttons.len() {
+        let on_it = v.lit(l, live, s.targets[k + 1].0)
+        let box = lens.rect(i.buttons[k].rect)
+        let shape = rounded(box, std.num.min(lens.px(8), std.num.max(corner, 1)))
+        if k == 0 { on.fill(shape, solid(if on_it > 0 { s.tone.primary_on } else { s.tone.primary })) } else if on_it > 0 { on.fill(shape, scootui.draw.layer.Ink { color: l.foreground, alpha: on_it }) }
+        let run = face(lens.em(label_size(em)), 400)
+        let wide = b.text.measure(i.buttons[k].label, run)
+        b.text.draw(mut on, i.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, box.y + b.text.baseline(run.em, box.h), solid(l.foreground), on.all())
+    }
+    if i.badge is .Some(p) {
+        let (box, rim) = (lens.rect(p), lens.px(2))
+        let outer = scootui.draw.geom.Rect { x: box.x - rim, y: box.y - rim, w: box.w + 2 * rim, h: box.h + 2 * rim }
+        on.fill(rounded(outer, outer.w / 2), solid(scootui.draw.geom.mix(l.surface, l.foreground, l.block())))
+        on.fill(rounded(box, box.w / 2), solid(l.urgent))
+        b.centred(mut on, "!", lens.em(em) * 0.8, box, l.ink_on(l.urgent))
+    }
+    if i.dot is .Some(p) {
+        let box = lens.rect(p)
+        on.fill(rounded(box, box.w / 2), solid(s.tone.accent))
+    }
+    if v.lit(l, live, s.targets[0].0) > 0 { b.words(mut on, i.go, lens.em(foot_size(em)), l.foreground, lens) } else { b.words(mut on, i.time, lens.em(foot_size(em)), s.tone.quiet, lens) }
+    if lit > 0 { cross_box(mut on, l, lens.rect(i.dismiss), v.lit(l, live, s.targets[s.targets.len() - 1].0), s.tone.quiet, corner, lens) }
+}

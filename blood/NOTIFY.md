@@ -1,8 +1,7 @@
 # scootnotify in Blood
 
-`blood/scootnotify` is the notification daemon and its command line, without
-anything on screen yet. The Rust one stays until the cards and the center are
-here too.
+`blood/scootnotify` is the notification daemon and its command line. What it shows,
+and the newer figures, are in `NOTIFY-UI.md`.
 
 ## What is there
 
@@ -70,10 +69,7 @@ half (`bench/notify-cost.sh`), one session for the second (`bench/notify-build.s
 | tests, first run | not measured | 44 s, 29 s CPU |
 | tests after an edit | not measured | 15 to 16 s, 10 s CPU |
 
-The Rust daemon ran without a compositor, so it drew nothing either. But its
-binary and its builds hold the cards and the center, which Blood does not have:
-the build and size rows will move. The Rust tests were not built: the VM's disk
-was nearly full.
+This was before Blood had cards or a center. `NOTIFY-UI.md` has the figures with them.
 
 ## What Blood made better
 
@@ -88,13 +84,6 @@ was nearly full.
 
 ## Missing
 
-- **All drawing**, motion, the pointer, and the **center**, its layout included.
-  Cards are kept, told and listed, never seen; the daemon says so at start.
-- `msg stack` and `msg center` have no places to tell.
-- The look layer (`look/notify.toml`) is not read, so `--check` and `reload` say
-  nothing about it. Its keys in `notify.toml` are checked.
-- One font: bold and italic letters are measured as plain ones.
-- Pausing while the user is away: the desk can, nothing tells it yet.
 - A subscriber that reads too slowly is dropped without the `dropped` line; 12
   control connections at once, not 16.
 

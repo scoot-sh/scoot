@@ -36,7 +36,7 @@ priv const CONTROL: u64 = 128
 
 pub fn Message.new() -> Message { Message { header: Vec.zeroed_u8(56), iov: Vec.zeroed_u8(16), control: Vec.zeroed_u8(CONTROL) } }
 
-priv fn address_of(bytes: [u8]) -> u64 needs { Sys } { Sys.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw() }
+pub fn address_of(bytes: [u8]) -> u64 needs { Sys } { Sys.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw() }
 
 priv fn Message.aim(mut m: Message, data: [u8], control_len: u64) needs { Sys } {
     m.iov.put_u64_le(0, address_of(data))

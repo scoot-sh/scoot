@@ -1,0 +1,367 @@
+/// How the cards move when the stack changes: who slides where, who comes, who
+/// goes, and for how long. Numbers in and numbers out; it knows no pixels, and
+/// says by a number which picture belongs to what. All places are logical
+/// pixels of the stack, and times are nanoseconds.
+namespace scootnotify
+
+/// Where a card is drawn away from its place.
+@derive(Copy, Eq, Show)
+pub struct Pose {
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub alpha: u32 = 255
+    pub scale: f64 = 1.0
+    /// Rows left out above the last `cap`, while a card grows.
+    pub trim: i64 = 0
+    pub cap: i64 = 0
+}
+
+pub const AT_REST: Pose = Pose {}
+
+/// Something at a place, in fractions.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: f64, pub y: f64 }
+
+@derive(Copy, Eq, Show)
+priv enum Origin {
+    Style
+    /// Out of the bell, this far away.
+    Bell(Spot)
+    /// Out of a line that was this high.
+    Line(i64)
+}
+
+@derive(Copy, Eq, Show)
+priv enum Way { Style(Going), Bell(Spot) }
+
+/// A card of the stack on its way to its place.
+@derive(Copy)
+pub struct Mover {
+    pub id: u32
+    pub picture: u64
+    /// Its place, counted from the edge of the screen that the stack hangs on.
+    priv e: i64
+    priv height: i64
+    /// How far off it began, and when.
+    priv off: f64
+    priv at: u64
+    priv from: Option<(u64, Origin)> = .None
+}
+
+/// A card that is gone and still seen.
+@derive(Copy)
+pub struct Leaver {
+    pub id: u32
+    pub picture: u64
+    pub x: i64
+    priv e: i64
+    priv height: i64
+    priv at: u64
+    /// It was still coming: so far away already.
+    priv away: f64
+    priv way: Way
+}
+
+pub struct Moves {
+    priv length: u64 = 0
+    priv spring: bool = false
+    priv bounce: f64 = 0.0
+    priv enter: Going = .Slide
+    priv leave: Going = .Fade
+    priv bottom: bool = false
+    priv left: bool = false
+    priv corner: i64 = 0
+    pub movers: Vec<Mover> = []
+    pub leavers: Vec<Leaver> = []
+    /// Cards that went into the bell, for it to take note of.
+    pub landed: Vec<u32> = []
+    /// The height that everything on its way needs.
+    priv hold: i64 = 0
+    /// The height there is, and the room around the stack; the bell is in the
+    /// same pixels.
+    pub height: i64 = 0
+    pub room: [i64; 4] = [0; 4]
+    pub bell: Option<Spot> = .None
+    priv next: u64 = 1
+}
+
+priv const SLIDE: f64 = 40.0
+priv const DROP: f64 = 24.0
+priv const SMALL: f64 = 0.88
+priv const TINY: f64 = 0.2
+/// How far a spring goes past its end, of the way it came.
+priv const PAST: f64 = 0.11
+pub const MAX_LEAVERS: u64 = 8
+
+pub fn Moves.new(l: Look, at: Corner, corner: i64) -> Moves {
+    Moves {
+        length: if l.curve == .None { 0 } else { std.num.max(l.motion_ms, 0).to_u64() * 1_000_000 },
+        spring: l.curve == .Spring, bounce: l.bounce.to_f64(), enter: l.enter, leave: l.leave,
+        bottom: at.edge == .Bottom, left: at.left, corner,
+    }
+}
+
+pub fn Moves.on(m: Moves) -> bool { m.length > 0 }
+
+pub fn Moves.active(m: Moves) -> bool { m.movers.len() + m.leavers.len() > 0 }
+
+/// The least height of the stack's surface now.
+pub fn Moves.needs(m: Moves) -> i64 { if m.active() { m.hold } else { 0 } }
+
+pub fn Moves.moving(m: Moves, id: u32) -> bool { m.movers.any({ t => t.id == id }) }
+
+/// Everything is where it belongs at once.
+pub fn Moves.stop(mut m: Moves) {
+    m.land()
+    m.movers.clear()
+    m.hold = 0
+}
+
+priv fn Moves.land(mut m: Moves) {
+    for g in m.leavers { if g.way is .Bell(_) { m.landed.push(g.id) } }
+    m.leavers.clear()
+}
+
+priv fn Moves.over(m: Moves, at: u64, now: u64) -> bool { scootkit.ease.progress(now, at, m.length) >= 1.0 }
+
+/// How far something begun at `at` has come: 1 is there.
+priv fn Moves.along(m: Moves, at: u64, now: u64) -> f64 {
+    let done = scootkit.ease.progress(now, at, m.length)
+    if m.spring { scootkit.ease.bounce(done, m.bounce) } else { scootkit.ease.Curve.at(.EaseOut, done) }
+}
+
+/// What is leaving never swings back.
+priv fn Moves.leaving(m: Moves, at: u64, now: u64) -> f64 { scootkit.ease.Curve.at(.EaseOut, scootkit.ease.progress(now, at, m.length)) }
+
+priv fn Moves.off(m: Moves, t: Mover, now: u64) -> f64 { if m.over(t.at, now) { 0.0 } else { t.off * (1.0 - m.along(t.at, now)) } }
+
+priv fn Moves.edge(m: Moves, y: i64, height: i64) -> i64 { if m.bottom { y - height } else { y } }
+
+/// At the bottom a card that grows keeps its lower edge.
+priv fn Moves.held(m: Moves, was: i64, is_now: i64) -> i64 { if m.bottom { was - is_now } else { 0 } }
+
+pub fn Shape.slim(c: Shape) -> bool { c.face is .Capsule { .. } }
+
+priv fn Moves.number(mut m: Moves) -> u64 {
+    m.next += 1
+    m.next
+}
+
+/// The stack changed from `old` to `new`. `why` tells of cards that were closed,
+/// and `bell` is where the bell is from the new stack.
+pub fn Moves.turn(mut m: Moves, old: Stack, new: Stack, now: u64, why: [(u32, Reason)], bell: Option<Spot>) {
+    if !m.on() { return }
+    let before = std.mem.take(mut m.movers)
+    // Lines that open while they still come: so far away they are.
+    let coming: Vec<(u32, f64)> = []
+    for c in new.cards {
+        let e = m.edge(c.rect.y, new.height)
+        let was = old.cards.find_index({ o => o.id == c.id })
+        let line = if was is .Some(i) { old.cards[i].slim() } else { false }
+        let grows: Option<i64> = if was is .Some(i) && line && !c.slim() { .Some(old.cards[i].rect.h) } else { Option<i64>.None }
+        let had = before.find_index({ t => t.id == c.id })
+        if !(was is .None) && !line && c.slim() {
+            // It shrinks to a line at once.
+            m.forget(c.id)
+            if had is .Some(k) { let _ = before.try_remove(k) }
+            continue
+        }
+        if had is .Some(k) {
+            let t = before[k]
+            let _ = before.try_remove(k)
+            let seen = t.e.to_f64() + m.off(t, now)
+            let running: Option<(u64, Origin)> = if t.from is .Some((at, how)) && !m.over(at, now) { .Some((at, how)) } else { Option<(u64, Origin)>.None }
+            let growing = !(grows is .None)
+            if running is .Some((_, how)) && how is .Line(_) { growing = true }
+            let held = if growing { m.held(t.height, c.rect.h) } else { 0 }
+            t.e = e
+            t.off = seen - e.to_f64() + held.to_f64()
+            t.at = now
+            t.height = c.rect.h
+            if grows is .Some(from) {
+                if running is .Some((at, _)) { coming.push((c.id, std.f64.clamp(1.0 - m.along(at, now), 0.0, 1.0))) }
+                t.from = .Some((now, .Line(from)))
+            }
+            m.movers.push(t)
+        } else if was is .Some(i) {
+            let off = m.edge(old.cards[i].rect.y, old.height) - e
+            if grows is .Some(from) {
+                m.movers.push(Mover { id: c.id, picture: m.number(), e, height: c.rect.h, off: (off + m.held(from, c.rect.h)).to_f64(), at: now, from: .Some((now, .Line(from))) })
+            } else if off != 0 { m.movers.push(Mover { id: c.id, picture: m.number(), e, height: c.rect.h, off: off.to_f64(), at: now }) }
+        } else {
+            let from: Origin = if bell is .Some(b) && c.rect.w > 0 && c.rect.h > 0 {
+                let to = m.into(b, c.rect, new.width, new.height)
+                .Bell(Spot { x: to.x - middle(c.rect.x, c.rect.w), y: to.y - middle(c.rect.y, c.rect.h) })
+            } else { Origin.Style }
+            m.movers.push(Mover { id: c.id, picture: m.number(), e, height: c.rect.h, off: 0.0, at: now, from: .Some((now, from)) })
+        }
+    }
+    for c in old.cards {
+        let after = new.cards.find_index({ n => n.id == c.id })
+        let opens = if after is .Some(i) { c.slim() && !new.cards[i].slim() } else { false }
+        if !(after is .None) && !opens { continue }
+        let had = if opens { Option<u64>.None } else { before.find_index({ t => t.id == c.id }) }
+        let g = Leaver { id: c.id, picture: 0, x: c.rect.x, e: m.edge(c.rect.y, old.height), height: c.rect.h, at: now, away: 0.0, way: .Style(.Fade) }
+        if had is .Some(k) {
+            let t = before[k]
+            g.picture = t.picture
+            g.e = (t.e.to_f64() + m.off(t, now)).round().to_i64()
+            if t.from is .Some((at, _)) { g.away = std.f64.clamp(1.0 - m.along(at, now), 0.0, 1.0) }
+        } else {
+            g.picture = m.number()
+            for (id, away) in coming { if opens && id == c.id { g.away = away } }
+        }
+        if !opens { g.way = m.way(c, g.e, old, why) }
+        if m.leavers.len() >= MAX_LEAVERS {
+            if m.leavers[0].way is .Bell(_) { m.landed.push(m.leavers[0].id) }
+            let _ = m.leavers.try_remove(0)
+        }
+        m.leavers.push(g)
+    }
+    m.hold = std.num.max(m.hold, m.reach(old, new))
+    if !m.active() { m.hold = 0 }
+}
+
+/// A card pushed away slides, one whose time is up goes to the bell.
+priv fn Moves.way(m: Moves, c: Shape, e: i64, old: Stack, why: [(u32, Reason)]) -> Way {
+    let reason: Option<Reason> = .None
+    for (id, r) in why { if id == c.id { reason = .Some(r) } }
+    let .Some(r) = reason else { return .Style(m.leave) }
+    match r {
+        .Dismissed => .Style(.Slide)
+        .Closed | .Evicted => .Style(m.leave)
+        .Expired => {
+            let .Some(bell) = m.bell else { return .Style(.Drop) }
+            let height = std.num.max(m.height, old.height)
+            let top = if m.bottom { e + height } else { e }
+            let to = m.into(bell, c.rect, old.width, height)
+            .Bell(Spot { x: to.x - middle(c.rect.x, c.rect.w), y: to.y - middle(top, c.rect.h) })
+        }
+    }
+}
+
+priv fn middle(from: i64, length: i64) -> f64 { from.to_f64() + length.to_f64() / 2.0 }
+
+/// Where a card shrunk into the bell is still whole on the surface.
+priv fn Moves.into(m: Moves, bell: Spot, card: Rect, width: i64, height: i64) -> Spot {
+    Spot {
+        x: held_in(bell.x, card.w.to_f64() * TINY / 2.0, 0 - m.room[3], width + m.room[1]),
+        y: held_in(bell.y, card.h.to_f64() * TINY / 2.0, 0 - m.room[0], height + m.room[2]),
+    }
+}
+
+priv fn held_in(v: f64, half: f64, from: i64, to: i64) -> f64 {
+    let (low, high) = (from.to_f64() + half, to.to_f64() - half)
+    if high < low { (low + high) / 2.0 } else { std.f64.clamp(v, low, high) }
+}
+
+priv fn Moves.forget(mut m: Moves, id: u32) {
+    let i = m.leavers.len()
+    while i > 0 {
+        i -= 1
+        if m.leavers[i].id == id { let _ = m.leavers.try_remove(i) }
+    }
+}
+
+priv fn Moves.reach(m: Moves, old: Stack, new: Stack) -> i64 {
+    let need = std.num.max(old.height, new.height)
+    for t in m.movers {
+        let slack = (t.off.abs() * PAST).round().to_i64()
+        for e in [t.e, (t.e.to_f64() + t.off).round().to_i64()] { need = std.num.max(need, slack + (if m.bottom { 0 - e } else { e + t.height })) }
+    }
+    for g in m.leavers { need = std.num.max(need, if m.bottom { 0 - g.e } else { g.e + g.height }) }
+    need
+}
+
+/// Ends what is over. True if something was.
+pub fn Moves.settle(mut m: Moves, now: u64) -> bool {
+    let was = m.movers.len() + m.leavers.len()
+    let i = was - m.leavers.len()
+    while i > 0 {
+        i -= 1
+        let t = m.movers[i]
+        let coming = if t.from is .Some((at, _)) { !m.over(at, now) } else { false }
+        if !coming && (t.off == 0.0 || m.over(t.at, now)) { let _ = m.movers.try_remove(i) }
+    }
+    i = 0
+    while i < m.leavers.len() {
+        if !m.over(m.leavers[i].at, now) {
+            i += 1
+            continue
+        }
+        if m.leavers[i].way is .Bell(_) { m.landed.push(m.leavers[i].id) }
+        let _ = m.leavers.try_remove(i)
+    }
+    if !m.active() { m.hold = 0 }
+    m.movers.len() + m.leavers.len() != was
+}
+
+priv fn faded(away: f64) -> u32 { ((1.0 - std.f64.clamp(away, 0.0, 1.0)) * 255.0).round().to_u32() }
+
+priv fn Moves.styled(m: Moves, how: Going, away: f64) -> Pose {
+    let p = Pose { alpha: faded(away) }
+    match how {
+        .Fade => {}
+        .Slide => { p.x = ((if m.left { 0.0 - SLIDE } else { SLIDE }) * away).round().to_i64() }
+        .Drop => { p.y = (0.0 - DROP * away).round().to_i64() }
+        .Scale => { p.scale = std.f64.max(1.0 - (1.0 - SMALL) * away, 0.05) }
+    }
+    p
+}
+
+priv fn toward(to: Spot, away: f64) -> Pose {
+    let away = std.f64.clamp(away, 0.0, 1.0)
+    Pose { x: (to.x * away).round().to_i64(), y: (to.y * away).round().to_i64(), alpha: faded(away * away), scale: std.f64.max(1.0 - (1.0 - TINY) * away, 0.05) }
+}
+
+/// How the card `id` is drawn now; none if it is at rest.
+pub fn Moves.pose(m: Moves, id: u32, now: u64) -> Option<Pose> {
+    let .Some(i) = m.movers.find_index({ t => t.id == id }) else { return .None }
+    let t = m.movers[i]
+    let p = AT_REST
+    if t.from is .Some((at, how)) && !m.over(at, now) {
+        let away = 1.0 - m.along(at, now)
+        p = match how {
+            .Style => m.styled(m.enter, away)
+            .Bell(to) => toward(to, away)
+            .Line(from) => {
+                let away = std.f64.clamp(away, 0.0, 1.0)
+                let trim = (std.num.max(t.height - from, 0).to_f64() * away).round().to_i64()
+                Pose { y: if m.bottom { trim } else { 0 }, alpha: faded(away), trim, cap: std.num.min(std.num.max(m.corner, 16), from / 2) }
+            }
+        }
+    }
+    p.y += m.kept(t, m.off(t, now).round().to_i64())
+    .Some(p)
+}
+
+/// A spring may swing a card past the surface: it stops at the edge.
+priv fn Moves.kept(m: Moves, t: Mover, off: i64) -> i64 {
+    if m.height <= 0 { return off }
+    let top = if m.bottom { m.height + t.e } else { t.e }
+    let (low, high) = (0 - top - m.room[0], m.height - top - t.height + m.room[2])
+    if low > high { off } else { std.num.clamp(off, low, high) }
+}
+
+pub fn Moves.pose_away(m: Moves, g: Leaver, now: u64) -> Pose {
+    let away = if m.over(g.at, now) { 1.0 } else { g.away + (1.0 - g.away) * m.leaving(g.at, now) }
+    match g.way { .Style(how) => m.styled(how, away), .Bell(to) => toward(to, away) }
+}
+
+/// The top of something on its way, in a stack `height` high.
+pub fn Moves.top(m: Moves, e: i64, height: i64) -> i64 { if m.bottom { e + height } else { e } }
+pub fn Mover.edge(t: Mover) -> i64 { t.e }
+pub fn Leaver.edge(g: Leaver) -> i64 { g.e }
+
+/// How far down the surface the stack begins.
+pub fn Moves.shift(m: Moves, height: i64) -> i64 { if m.bottom && m.active() { std.num.max(m.height - height, 0) } else { 0 } }
+
+/// A place on the screen as the card `c`, drawn elsewhere now, has it.
+pub fn Moves.back(m: Moves, c: Shape, x: i64, y: i64, now: u64) -> (i64, i64) {
+    let .Some(p) = m.pose(c.id, now) else { return (x, y) }
+    let r = c.rect
+    let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2)
+    let at = (cx + ((x - p.x - cx).to_f64() / p.scale).round().to_i64(), cy + ((y - p.y - cy).to_f64() / p.scale).round().to_i64())
+    if p.trim > 0 && at.1 >= r.y + std.num.max(r.h - p.trim - p.cap, 0) { at.1 += p.trim }
+    at
+}

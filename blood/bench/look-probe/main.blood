@@ -1,0 +1,114 @@
+/// Answers one question a line about the parts of a look, as the Rust half does.
+namespace look_probe
+
+priv fn plain(s: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '%' {
+            out.push_byte((std.num.parse_u64_radix(s[i + 1..i + 3], 16) ?? 0).to_u8())
+            i += 3
+        } else {
+            out.push_byte(s.byte(i))
+            i += 1
+        }
+    }
+    out.to_str() ?? "?"
+}
+
+priv fn color(s: str) -> scoot_look.Rgb { scoot_look.rgb("#${s[0..6]}") ?? scoot_look.BLACK }
+
+priv fn tile(c: scoot_look.Rgb) -> scootkit.tile.Color { scootkit.tile.Color { r: c.r, g: c.g, b: c.b } }
+
+priv fn six(v: f64) -> str { std.text.fmt_f64_fixed(v, 6) }
+
+priv fn paint(s: str) -> scoot_look.Paint { scoot_look.Paint { color: color(s), alpha: (std.num.parse_u64_radix(s[6..8], 16) ?? 0).to_u8() } }
+
+priv fn real(s: str) -> f64 { std.num.parse_f64(s) ?? std.f64.NAN }
+
+priv fn whole(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+
+priv fn answer(a: [str]) -> str needs { std.sys.Fs } {
+    match a[0] {
+        "sun" => {
+            let .Some(p) = scoot_look.Place.at(real(a[1]), real(a[2])) else { return "nowhere" }
+            let next = match p.next_change(whole(a[3]), whole(a[4])) { .Some(c) => "${c.at} ${c.day}", .None => "-" }
+            "${p.latitude_text()} ${p.longitude_text()} ${six(p.sun(whole(a[3])))} ${p.is_day(whole(a[3]))} ${next}"
+        }
+        "degrees" => match scoot_look.degrees(a[1]) { .Some(v) => std.text.fmt_f64_fixed(v, 9), .None => "-" }
+        "place" => match scoot_look.Place.parse(a[1], a[2]) { .Some(p) => "${p.latitude_text()},${p.longitude_text()}", .None => "-" }
+        "app" => {
+            let hue = scootkit.hue.of(std.bytes.of_str(a[1]))
+            if hue == scootkit.hue.NONE { return "-" }
+            let c = scootkit.hue.Palette.new(tile(color(a[2])), tile(color(a[3]))).of(hue)
+            "${hue} ${bare(scoot_look.Rgb { r: c.r, g: c.g, b: c.b })}"
+        }
+        "turn" => bare(color(a[1]).turned(real(a[2]), real(a[3])))
+        "mute" => bare(color(a[1]).muted(real(a[2])))
+        "shadow" => match scoot_look.shadow(a[1]) { .Some(s) => "${s.x} ${s.y} ${s.blur} ${s.alpha}", .None => "-" }
+        "shift" => {
+            let half = (a.len() - 2) / 2
+            let (from, to): (Vec<scoot_look.Paint>, Vec<scoot_look.Paint>) = ([], [])
+            for i in 0..half {
+                from.push(paint(a[2 + i]))
+                to.push(paint(a[2 + half + i]))
+            }
+            let now = from.clone()
+            if scoot_look.Shift.new(from, to) is .Some(s) { s.at(real(a[1]), mut now) }
+            let out = ""
+            for p in now { out.push("${p.color.hex_alpha(p.alpha)[1..9]} ") }
+            out
+        }
+        "dirs" => match scoot_look.config_dirs(a[1], a[2], a[3]) { .Some((list, own)) => "${list} ${own}", .None => "-" }
+        "record" => match scoot_look.read_record(a[1]) {
+            .Missing => "missing"
+            .Broken { why } => "broken ${why}"
+            .Present { record } => {
+                try { record.write(a[2])? } catch { scoot_look.Bad { at, why } => return "${at}: ${why}" }
+                let text = std.sys.Fs.read_text(std.path.join(a[2], "look.json")) ?? "gone"
+                let v = (try std.json.Value.parse(text)).ok()
+                "${text} ${if v is .Some(j) { j.encode() } else { "bad" }}"
+            }
+        }
+        "mend" => try { match scoot_look.mend_link(a[1])? { .Right => "right", .Healed { say } => "healed ${say}", .Left { say } => "left ${say}" } } catch { scoot_look.Bad { at, why } => "no ${at}: ${why}" }
+        "looks" => {
+            let folders: Vec<(str, scoot_look.Origin)> = []
+            let i: u64 = 1
+            while i + 1 < a.len() {
+                folders.push((a[i + 1].clone(), match a[i] { "user" => .User, "installed" => .Installed, "declared" => .Declared, _ => .Shipped }))
+                i += 2
+            }
+            let c = scoot_look.discover(folders)
+            let out = ""
+            for e in c.entries { out.push("${e.name}=${e.folder}=${e.home}=${e.origin.word()}=${e.bytes.len()} ") }
+            for (name, at) in c.shadowed { out.push("hidden:${name}=${at} ") }
+            for name in ["abyss", "ink", "old-one", "linen"] { out.push("${name}>${c.instead(name) ?? "-"} ") }
+            for note in c.notes { out.push("| ${note}") }
+            out
+        }
+        "over" => {
+            let bytes = std.sys.Fs.read_regular_bounded(a[1], 1 << 20) ?? std.bytes.Bytes.new()
+            let sources = scoot_look.discover([(a[4].clone(), .User)]).sources()
+            let base = try { scoot_look.resolve(sources, a[3])? } catch { scoot_look.Bad { at, why } => return "no base ${at}: ${why}" }
+            let dark: Option<bool> = if a[2] == "dark" { .Some(true) } else if a[2] == "light" { .Some(false) } else { .None }
+            let drawn = try { scoot_look.read_ppm(bytes)?.draw(dark) } catch { scoot_look.Bad { why, .. } => return why }
+            let text = drawn.toml(scoot_look.Making { name: "mine", image: a[5].clone(), source: "x.png", base: .Some(base.clone()) }, sources)
+            match scoot_look.proof_read(text, sources) { .Ok(warnings) => "${text} | ${std.text.join(warnings, " | ")}", .Err(why) => scoot_look.unfit(.Some(base), why) }
+        }
+        _ => "what?"
+    }
+}
+
+priv fn bare(c: scoot_look.Rgb) -> str { c.hex()[1..7].clone() }
+
+pub fn main() needs { std.sys.Host } {
+    let out = std.bytes.Bytes.new()
+    let asked = std.sys.Stdio.read_all_bytes(1 << 30) ?? std.bytes.Bytes.new()
+    for line in (asked.to_str() ?? "").lines() {
+        let a: Vec<str> = []
+        for w in line.split(" ") { a.push(plain(w)) }
+        out.push_str(answer(a).replace("\n", " "))
+        out.push_str("\n")
+    }
+    std.sys.Stdio.write_out(out) ?? ()
+}
