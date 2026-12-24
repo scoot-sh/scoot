@@ -5,7 +5,6 @@ namespace scootnotify
 
 pub const NAME: str = "org.freedesktop.Notifications"
 pub const PATH: str = "/org/freedesktop/Notifications"
-pub const VERSION: str = "0.9.0"
 /// The longest call that is read.
 pub const MAX_CALL: u64 = 4_194_304
 priv const PEER: str = "org.freedesktop.DBus.Peer"
@@ -147,7 +146,7 @@ pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) n
     } else if c.is(e.m.member, "GetServerInformation") {
         if !none { return c.refuse(e, INVALID, MISMATCH) }
         c.answer(e, "ssss")
-        for word in ["scootnotify", "scoot", VERSION, "1.3"] { c.out.text(word) }
+        for word in ["scootnotify", "scoot", scootkit.version.VERSION, "1.3"] { c.out.text(word) }
         let _ = c.end()
     } else { c.refuse(e, UNKNOWN, "") }
 }
@@ -360,7 +359,7 @@ pub fn Service.answer(mut s: Service, r: Request, mut c: dbus.Conn, mut o: Vec<u
         .Version => {
             say(mut o, "version")
             say_number(mut o, "protocol", PROTOCOL)
-            say_text(mut o, "version", VERSION)
+            say_text(mut o, "version", scootkit.version.VERSION)
             close(mut o)
         }
         .List | .Go(_) | .Reload { .. } | .Subscribe(_) | .Center(_) | .Stack => return false

@@ -17,7 +17,7 @@ pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> ne
     try {
         match r {
             .Query => return .Some(b.query())
-            .Version => return .Some(std.bytes.of_str("{\"type\":\"version\",\"protocol\":${PROTOCOL},\"version\":\"${VERSION}\"}\n"))
+            .Version => return .Some(std.bytes.of_str("{\"type\":\"version\",\"protocol\":${PROTOCOL},\"version\":\"${scootkit.version.VERSION}\"}\n"))
             .Kill => {
                 b.stop = true
                 return .Some(OK.to_vec())

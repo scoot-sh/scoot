@@ -43,7 +43,7 @@ const SHUT: str = "refused: the session is locked; window-management actions are
 priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let time = millis(std.perf.now_ns())
     match r {
-        .Version => { return .Version { version: "0.0.0-blood", protocol: ipc.PROTOCOL_VERSION } }
+        .Version => { return .Version { version: scootkit.version.VERSION.clone(), protocol: ipc.PROTOCOL_VERSION } }
         .Outputs => { return scoot.report.outputs(s.world) }
         .Windows => { return scoot.report.windows(s.world) }
         .Keyboard => { return .Keyboard(ipc.KeyboardLayout { name: s.keyboard.name.clone(), index: s.world.seat.mods[3] }) }

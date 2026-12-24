@@ -1,7 +1,5 @@
 namespace scootlaunch
 
-const VERSION: str = "0.9.0"
-
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     // Or a reader that has gone would end us with a signal.
     std.sys.Process.ignore_sigpipe()
@@ -15,7 +13,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         scootkit.sys.small_pages()
         match move ask {
             .Help => say(std.bytes.of_str("${help.HELP}\n"))
-            .Version => say(std.bytes.of_str("scootlaunch ${VERSION}\n"))
+            .Version => say(std.bytes.of_str("scootlaunch ${scootkit.version.VERSION}\n"))
             .Do(a) => match a.command() {
                 .Some(.List) => list(a, .None)
                 .Some(.Query) => list(a, a.value(.Query))

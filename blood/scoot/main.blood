@@ -4,6 +4,7 @@ namespace scoot
 const USAGE: str = """
     usage: scoot --headless|--nested [--width N] [--height N] [OPTIONS] [-- COMMAND...]
            scoot --tty [--gpu PATH] [--mode WxH] [OPTIONS] [-- COMMAND...]
+           scoot --version
 
     Runs a Wayland compositor without a screen, as a window in the one that
     $$WAYLAND_DISPLAY names, or on this terminal's screen, which Ctrl+Alt+F1 to
@@ -32,6 +33,10 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
         std.sys.Process.ignore_sigpipe()
         return provide { looks.Programs, ipc.Wire } { scootctl.halves(given) }
+    }
+    if given.len() > 0 && given[0] == "--version" {
+        std.sys.Stdio.write_out("scoot ${scootkit.version.VERSION} (ipc protocol ${ipc.PROTOCOL_VERSION})\n") ?? ()
+        return 0
     }
     let asked = try { args.parse(given)? } catch {
         args.Wrong { why } => {

@@ -119,7 +119,7 @@ priv fn talk(mut call: scootkit.control.Call, at: Paths, s: Section, mut child: 
         lines.push(line.clone())
         if lines.len() == 2 { break }
         match read_reply(line) {
-            .Version { version } => if version != VERSION { std.sys.Stdio.eprintln("scootbg: apply-config: warning: the running daemon is scootbg ${version} and this is ${VERSION}; both speak protocol ${PROTOCOL}, so the section was sent, but it is applied by that build: `scootbg kill` it and run apply-config again to use this one") }
+            .Version { version } => if version != scootkit.version.VERSION { std.sys.Stdio.eprintln("scootbg: apply-config: warning: the running daemon is scootbg ${version} and this is ${scootkit.version.VERSION}; both speak protocol ${PROTOCOL}, so the section was sent, but it is applied by that build: `scootbg kill` it and run apply-config again to use this one") }
             .Error { message } => fail refuse("the running daemon refused this scootbg's protocol ${PROTOCOL}: ${message}; it is from another scootbg build: `scootbg kill` it, then run apply-config again (scoot does on reload)")
             _ => fail refuse("unreadable reply from the daemon: ${scootkit.words.debug(line)}")
         }

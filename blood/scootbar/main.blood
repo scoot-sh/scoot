@@ -1,7 +1,5 @@
 namespace scootbar
 
-pub const VERSION: str = "0.0.0-blood"
-
 const USAGE: str = """
     A bar for Wayland compositors with layer-shell.
 
@@ -42,7 +40,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         return 0
     }
     if command == "--version" || command == "-V" {
-        std.sys.Stdio.write_out("scootbar ${VERSION}\n") ?? ()
+        std.sys.Stdio.write_out("scootbar ${scootkit.version.VERSION}\n") ?? ()
         return 0
     }
     if command == "msg" { return provide { scootkit.sys.Sys } { msg.run(args.view_of()[1..]) } }
