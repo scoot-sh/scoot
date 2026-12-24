@@ -40,6 +40,8 @@ priv struct Locker {
     line: scootui.line.Line
     checker: scootlock.checker.Checker
     notes: scootlock.words.Notes = scootlock.words.Notes.new()
+    /// The dots of what is being checked; the password itself is gone by then.
+    asked: scootui.line.Mask = scootui.line.Mask {}
     /// What the row under the field says, or "" for the state's own words.
     message: str = ""
     card: scootui.draw.card.Card
@@ -373,6 +375,7 @@ priv fn Locker.tell(mut l: Locker, move e: scootlock.core.Event, now: u64) needs
         .Nothing => {}
         .Check => {
             l.message = ""
+            l.asked = l.line.mask()
             l.notes = scootlock.words.Notes.new()
             // One that died is started again, and answers when it is up.
             if l.checker.socket < 0 { let _ = l.checker.start() }
@@ -470,7 +473,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
         .Failed => .Failed
         .Lockout { .. } => .Lockout
     }
-    l.card.mask = l.line.mask()
+    l.card.mask = if l.rules.checking() { l.asked } else { l.line.mask() }
     l.card.caps_lock = l.shell.keyboard.caps()
     l.card.layout = l.shell.keyboard.layout()
     l.card.elapsed_ms = l.rules.elapsed(now).to_u64()
