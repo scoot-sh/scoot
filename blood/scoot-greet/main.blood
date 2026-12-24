@@ -11,7 +11,8 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
                 .Version => scootkit.base.print("scootgreet ${scootkit.version.VERSION}\n")
                 .Login(asked) => log_in(asked)?
                 .Greet(config) => greet(config)?
-                .Session(_) | .Cage(_) | .Reader { .. } => fail Useless { why: "this is not in this build yet" }
+                .Reader { parent, argv } => become_reader(parent, argv)
+                .Session(_) | .Cage(_) => fail Useless { why: "this is not in this build yet" }
             }
         } catch {
             Useless { why } => {

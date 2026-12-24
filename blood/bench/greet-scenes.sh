@@ -81,5 +81,16 @@ logind() { begin; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/bus; answers yes n
   answer Reboot "error org.freedesktop.DBus.Error.NoReply"; press 2; snap failed; answer Reboot number; press 2; snap senseless
   answer Reboot silence; press 2; snap waits; unbus; sleep .5; snap gone; answers yes nothing; bus; sleep 1.5; snap back; press 3; unbus; key Escape; say hush-1; key Return; finish; }
 
-ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind"
+# A bus with a reader that listens, and prints what it hears.
+EARS=${EARS:-/dev/shm/blood-greetui/.blood/a11y-probe}
+listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; $EARS listen > $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
+mark() { echo "-- $1" >> $T/heard; }
+walk() { $EARS walk "$(sed -n "s/^app //p" $T/heard)" 114 | sort -k2,2n -s > $D/$SCENE-$1.walk; }
+unlisten() { sed "s/^/heard: /" $T/heard; kill $EP; wait $EP $HP 2> /dev/null; }
+heard() { begin 1280 1200; many; entry sway Sway; printf '[power]\nsuspend-command = ["/bin/false"]\nreboot-command = ["/bin/true"]\n' >> $T/etc/greet.toml; listens; pam "$P1"; greetd; start; walk rest
+  for step in shift+Tab Return Down e Escape Tab "say hush" BackSpace Home ctrl+a "say no" Return Caps_Lock Caps_Lock Tab Return Down Return Tab Return Tab "wait" Return shift+Tab Escape Escape "say bob" Return; do mark "$step"; case $step in say*) say "${step#say }";; wait) sleep .5;; *) key $step;; esac; sleep .5; done; walk late; sleep 1.5; say hush-1; key Return; ended; unlisten; finish; }
+reads() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/bin/sh", "-c", "echo reader is up in $PWD, greetd ${GREETD_SOCK-not told}; exec sleep 60.%s"]\n' $$ >> $T/etc/greet.toml; pam "$P1"; greetd; start; chord() { m key super+alt+s > /dev/null; sleep .4; }; chord; chord; say s; pgrep -c -f "^sleep 60.$$"; say -1; key Escape; say ann; key Return; sleep .3; say hush-1; key Return; finish; sleep .2; pgrep -c -f "^sleep 60.$$"; }
+noreader() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/no/such/reader"]\n' >> $T/etc/greet.toml; pam "$P1"; greetd; start; m key super+alt+s > /dev/null; sleep .3; say hush-1; key Return; finish; }
+
+ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

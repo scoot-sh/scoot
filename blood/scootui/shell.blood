@@ -35,6 +35,8 @@ pub struct Wants {
     /// `News.Key` has the kernel's number of a key instead of its keysym, and
     /// no keymap is read.
     pub codes: bool = false
+    /// Every key as it was struck (`next_struck`).
+    pub struck: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -169,6 +171,7 @@ pub struct Shell {
     /// Those open now and those that were, in the order they came.
     pub windows: Vec<Window> = []
     priv asks: Asks = Asks {}
+    priv struck: Vec<Struck> = []
 }
 
 /// The compositor the environment names.
@@ -266,6 +269,7 @@ pub fn Shell.wakes(sh: Shell) -> Option<u64> { if sh.repeat.held is .Some(h) { .
 pub fn Shell.due(mut sh: Shell, now: u64) -> Option<News> needs { scootui.keyboard.Xkb } {
     let .Some(code) = sh.repeat.due(now) else { return .None }
     let keysym = sh.keyboard.press(code, true)
+    strike(mut sh, code, keysym, true)
     if keysym == 0 { .None } else { .Some(.Key { keysym, held: true }) }
 }
 

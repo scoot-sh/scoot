@@ -4,7 +4,7 @@ namespace greet
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Alive, Bus(dbus.Part), Errand }
+enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Alive, Bus(dbus.Part), Errand, Ears(dbus.Part) }
 
 /// One output's window and the two parts of it that change.
 struct Cover {
@@ -57,6 +57,8 @@ struct Greeter {
     out: Vec<u8> = []
     powers: Powers
     trim: Trim
+    hears: Hears = Hears {}
+    reader: Reader
     /// Where the pointer is on the window with the card, in device pixels.
     pointer: Option<(i64, i64)> = .None
 }
@@ -97,12 +99,12 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     let locale = scootui.keyboard.locale()
     let shell = try {
         let socket = scootui.shell.connect()?
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true }, scootui.keyboard.Keyboard.new(locale))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.new(locale))?
     } catch { scootui.shell.Lost { why } => fail Useless { why: "no compositor: ${why}" } }
     if !shell.can_window() || !shell.can_draw() { fail Useless { why: "the compositor lacks wl_compositor, wl_subcompositor, wl_shm or xdg_wm_base" } }
     let (powers, trim) = (Powers.new(settings), Trim.of(roster))
     let g = Greeter {
-        powers, trim, settings, roster, shell, turn: scootkit.turn.Turn.new(), flow, path, alive,
+        powers, trim, reader: Reader { command: settings.reader.clone(), starts: settings.reader_starts }, settings, roster, shell, turn: scootkit.turn.Turn.new(), flow, path, alive,
         card: scootui.draw.card.Card { name: "", state: .Idle, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: look.motion == .Still },
         kit: scootui.draw.screen.Kit.new(look, scootui.draw.text.Text.none(), "", ""),
         clock: scootui.draw.clock.Clock.new(),
@@ -117,6 +119,8 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
         FAILED
     } }
     g.powers.close()
+    g.reader.stop()
+    g.hears.close()
     g.flow.empty()
     g.flow.hidden.clear()
     g.shell.keyboard.close()
@@ -223,17 +227,20 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
     if g.flow.retry() is .Some(t) { next = sooner(next, t) }
     if g.controls.wakes() is .Some(t) { next = sooner(next, t) }
     if g.powers.wakes() is .Some(t) { next = sooner(next, t) }
+    if g.hears.wakes() is .Some(t) { next = sooner(next, t) }
     if next is .Some(t) { g.turn.wake(.Rules, t * MILLI) } else { g.turn.still(.Rules) }
     if g.shell.wakes() is .Some(t) { g.turn.wake(.Repeat, t) } else { g.turn.still(.Repeat) }
     if g.beat > 0 { g.turn.wake(.Alive, g.beat) } else { g.turn.still(.Alive) }
     g.paper()
     g.present(now)?
+    g.tell_reader()
     g.shell.flush()?
     g.turn.clear()
     g.turn.on(g.shell.wire.socket, scootkit.turn.IN, .Wire)
     g.turn.on(g.greetd, scootkit.turn.IN, .Greetd)
     g.turn.on(g.clock_timer, scootkit.turn.IN, .Clock)
     if g.powers.link.len() > 0 { for (fd, events, part) in g.powers.link[0].sources() { g.turn.on(fd, events, .Bus(part)) } }
+    if g.hears.way.len() > 0 { for (fd, events, part) in g.hears.way[0].link.sources() { g.turn.on(fd, events, .Ears(part)) } }
     for i: u64 in 0..3 { g.turn.on(g.powers.errand(i), scootkit.turn.IN, .Errand) }
     g.turn.wait(std.sys.Clock.now())
     while g.turn.next() is .Some((who, _)) {
@@ -241,6 +248,7 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
             .Wire => {
                 g.shell.read()?
                 while g.shell.next()? is .Some(news) { g.news(news, mut answer) }
+                g.hand_on(g.flow.field() == .Hidden)
             }
             .Greetd => g.hear(mut answer)
             .Clock => {
@@ -256,6 +264,7 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
                 g.powers.tick(ms())
                 g.powers_changed()
             }
+            .Ears(part) => g.hears.ready(part)
             .Repeat | .Rules | .Paint | .Alive => {}
         }
     }
@@ -274,12 +283,14 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
             }
             .Paint => g.recard()
             .Alive => g.sign()
-            .Wire | .Greetd | .Clock | .Bus(_) | .Errand => {}
+            .Wire | .Greetd | .Clock | .Bus(_) | .Errand | .Ears(_) => {}
         }
     }
 }
 
 priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    // Each key goes by what it was typed into.
+    g.hand_on(g.flow.field() == .Hidden)
     match news {
         .Output(id) => if g.covers.find_index(|v| v.output == id) is .None { g.cover(id) } else { g.recard() }
         .OutputGone(id) => {
@@ -300,6 +311,8 @@ priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answe
             g.covers[i].seen = true
             if g.beat == 0 { g.sign() }
             g.powers.begin()
+            g.hears.begin()
+            g.reader.begin()
         } }
         .Focus(id) => if g.covers.find_index(|v| v.surface == id) is .Some(i) {
             if g.focus != g.covers[i].output {
@@ -411,7 +424,10 @@ fn Greeter.work(mut g: Greeter, mut answer: Answer, now: u64) needs { std.os.Lib
 // Keys.
 
 priv fn Greeter.key(mut g: Greeter, keysym: u32, held: bool, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    if g.shell.keyboard.super_alt() { return }
+    if g.shell.keyboard.super_alt() {
+        if !held && (keysym == 's' || keysym == 'S') { g.reader.toggle() }
+        return
+    }
     let ctrl = g.shell.keyboard.ctrl()
     let clears = ctrl && (keysym == 'u' || keysym == 'U')
     let typed: Vec<u8> = []
