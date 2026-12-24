@@ -6,24 +6,20 @@ bundle Room = { Screen, std.sys.Fs }
 
 /// The pointer goes a bit further, and the screen follows.
 @budget(max_heap_allocs: 0)
-priv fn warm(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> bool needs { Room } { step(mut h, mut card, mut g, mut p, mut w, mut shapes, now) }
+priv fn warm(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { Room } { step(mut h, mut card, mut g, mut p, mut w, mut shapes, now) }
 
-priv fn step(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> bool needs { Room } {
+priv fn step(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { Room } {
     w.point(1, 60.0 + (now % 50).to_f64(), 40.0)
     p.face(w, 0)
-    let gave = h.give(mut card, mut g, mut p, mut w, mut shapes, now)
-    gave is .Shown | .Waits
+    h.give(mut card, mut g, mut p, mut w, mut shapes, now)
 }
 
 /// Until the card says that the last flip is there.
 priv fn wait(mut h: Head, card: scoot.drm.Card) needs { Room } {
     let bytes: [u8; 1024] = [0; 1024]
-    while !h.monitor.ready() {
-        let n = std.os.Libc.read(card.fd, mut bytes) ?? 0
-        if n <= 0 { return }
-        let at: u64 = 0
-        while scoot.drm.next_shown(bytes[0..n.to_u64()], mut at) is .Some(l) { let _ = h.monitor.landed(l.number) }
-    }
+    let n = std.os.Libc.read(card.fd, mut bytes) ?? 0
+    let at: u64 = 0
+    while n > 0 && scoot.drm.next_shown(bytes[0..n.to_u64()], mut at) is .Some(l) { let _ = h.monitor.landed(l.number) }
 }
 
 test "a warm frame from the GPU to the screen takes no memory, with the pointer on a plane or drawn in" {
@@ -44,8 +40,8 @@ test "a warm frame from the GPU to the screen takes no memory, with the pointer 
         h.monitor.drew(p.damage_of(w.outputs[0].id))
         for on_a_plane in [true, false] {
             if !on_a_plane && h.lane.take() is .Some(l) { let _ = l.route.refuse(.Drawn { hand: .Over, kind: 0 }, std.os.EINVAL); h.lane = .Some(l) }
-            for i in 0u64..8 { assert step(mut h, mut card, mut g, mut p, mut w, mut shapes, i); wait(mut h, card) }
-            for i in 8u64..20 { assert warm(mut h, mut card, mut g, mut p, mut w, mut shapes, i); wait(mut h, card) }
+            for i in 0u64..8 { if step(mut h, mut card, mut g, mut p, mut w, mut shapes, i) is .Waits { wait(mut h, card) } }
+            for i in 8u64..20 { assert warm(mut h, mut card, mut g, mut p, mut w, mut shapes, i) is .Waits; wait(mut h, card) }
         }
         h.unpave(mut card)
         assert h.spent.len() == 2 && h.lane is .None

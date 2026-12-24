@@ -90,6 +90,34 @@ framebuffers as another program would and puts them together; the sum that the k
 of what it sends to the screen must agree with that.
 
 SCANOUT_RESULTS
+### What Blood made different
+
+- **The way is a value.** `Give` says client's, drawn or memory, with where the pointer is, and
+  `Route` only ever learns to do less. `pkg/verify` walks all 1541 states: every refusal ends
+  in a picture, and none in a circle. Rust spreads this over a renderer enum, flags for
+  each plane and Smithay's own retries.
+- **One frame, many places.** The plan is made once; a buffer, the memory copy and a new
+  screen each say what they lack and get that part of it. There is no second renderer for
+  reading back, and no copy that nobody asks for.
+- **The two kinds of buffers share one model** of flips (`monitor`, 1159 states): a client's
+  buffer is one more thing the screen may read. A lent buffer cannot be given back early
+  without failing it.
+- **Taking a lane away needs no GPU**: what it had goes on two lists that whoever has the
+  GPU, or the card, empties. That is one way for unplugs, new sizes, faults and the end.
+- **The log speaks when the value changes**; nothing is formatted for a frame, and a warm
+  frame takes no memory (`@budget`, on the card).
+- **Left out**, as nothing here needs it: Smithay's allocator, exporter and swapchain traits,
+  a compile-time feature for the scanout tier, reference counts on framebuffers.
+
+**Still shaped like Rust**: the driver lists and their words, on purpose; framebuffers, planes
+and descriptors are plain numbers, not linear values; `Lane` is one mutable object with the
+buffers of a screen in it.
+
+**Missing**: Rust also puts one window that is not fullscreen on an overlay plane (0.25 ms a frame
+instead of 2.4 on vkms, for a window without round corners), and tells fullscreen clients which
+layouts the plane takes (a feedback tranche), without which a real GPU's client may pick one that
+cannot be shown directly. HDR and 10-bit planes are not used.
+
 ## What this VM cannot tell
 
 - **vkms and Mesa's software driver** know linear buffers only and draw at once. So
