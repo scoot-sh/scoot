@@ -71,7 +71,7 @@ fn card(w: ipc.SwitcherWindow, apps: Vec<scootlaunch.entry.Entry>) -> Card {
     let e = scootlaunch.others.window(title, app, apps)
     let of = scootlaunch.others.find(app, apps)
     let name = if of is .Some(k) && std.text.trim(apps[k].name) != "" { apps[k].name.clone() } else if app != "" { app } else { e.name.clone() }
-    Card { id: w.id, hue: scootkit.hue.of(std.bytes.of_str(e.window)), title: e.name.clone(), name, icon: e.icon.clone(), workspace: w.workspace, column: w.column, columns: w.columns, floating: w.floating, ring: scootui.draw.look.hex(std.bytes.of_str(w.ring)) }
+    Card { id: w.id, hue: scootkit.hue.of(std.bytes.of_str(e.window)), title: e.name.clone(), name, icon: e.icon.clone(), workspace: w.workspace, column: w.column, columns: w.columns, floating: w.floating, ring: if scoot_look.rgb(w.ring) is .Some(c) { .Some(scootui.draw.look.ink(c)) } else { .None } }
 }
 
 /// The cards in sight where `room` fit, the chosen one in their middle.

@@ -138,7 +138,10 @@ priv fn found(path: str, what: scoot_look.Layer) -> Layer fails { Refused } {
     match what {
         .Absent => .Missing { path: path.clone() }
         .Dangling => .Dangling { path: path.clone() }
-        .Broken { why } => fail Refused { why: "look layer ${path}: ${why}" }
+        .Broken { why } => {
+            let twice = "cannot read ${path}: "
+            fail Refused { why: "look layer ${path}: ${if why.starts_with(twice) { why[twice.len()..] } else { why }}" }
+        }
         .Ready { settings, .. } => .Ready { path: path.clone(), settings: settings.clone() }
     }
 }

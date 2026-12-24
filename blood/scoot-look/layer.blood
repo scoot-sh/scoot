@@ -47,55 +47,88 @@ pub fn Reader.follow(r: Reader, state: str) -> Layer needs { std.sys.Fs } {
 pub fn Reader.settings(r: Reader, bytes: [u8]) -> Layer {
     let root = try { parsed(bytes, r.file())? } catch { Bad { why, .. } => return .Broken { why: "does not parse (${why})" } }
     let .Table { entries } = root else { return .Broken { why: "not a TOML table" } }
+    r.entries(entries)
+}
+
+/// The same of what is parsed already. They come in the order of their names,
+/// so that of two that say one thing the same always wins.
+pub fn Reader.entries(r: Reader, entries: [toml.Entry]) -> Layer {
     let settings: Vec<Setting> = []
     let notes: Vec<str> = []
-    for e in entries {
-        if e.value is .Table { entries: inner } {
-            if !is_word("colors icons card title", e.key) && r != .Bar {
-                notes.push("`${e.key}` is not a look key: skipped")
-                continue
-            }
-            for i in inner {
-                let key = "${e.key}.${i.key}"
-                if r.why_not(key, i.value) is .Some(why) {
-                    if r == .Bar { return .Broken { why: "${key}: ${why}" } }
-                    notes.push("`${key}` refused (${why}): value ignored")
-                } else {
-                    settings.push(Setting { key, value: i.value.clone() })
-                }
-            }
+    for e in in_order(entries) {
+        if r == .Login && (e.key == "icons" || e.key == "opacity") { continue }
+        if !is_word(r.tables(), e.key) && r != .Bar || !(e.value is .Table { .. }) {
+            if is_word(r.tables(), e.key) { notes.push("`${e.key}` is not a table: skipped") } else { r.take(e.key, e.value, mut settings, mut notes) }
             continue
         }
-        if r == .Bar { return .Broken { why: "key `${e.key}` is not a look key" } }
-        if r.why_not(e.key, e.value) is .Some(why) {
-            notes.push("`${e.key}` refused (${why}): value ignored")
-        } else {
-            settings.push(Setting { key: e.key.clone(), value: e.value.clone() })
-        }
+        let .Table { entries: inner } = e.value else { continue }
+        for i in in_order(inner) { r.take("${e.key}.${i.key}", i.value, mut settings, mut notes) }
     }
+    if r == .Bar && notes.len() > 0 { return .Broken { why: notes[0].clone() } }
     .Ready { settings, notes }
 }
 
-/// What scoot itself writes into these files and no look can name.
-priv fn Reader.why_not(r: Reader, key: str, v: toml.Value) -> Option<str> {
-    let rule: Option<Rule> = match r {
-        .Bar => {
-            if key == "bar.font" { return file_problem(v) }
-            if key == "bar.fallback-fonts" { return files_problem(v) }
-            if is_word("colors.state-hover colors.state-pressed colors.state-selected colors.hairline colors.highlight", key) { .Some(.Tint) } else { .None }
+priv fn in_order(entries: [toml.Entry]) -> Vec<toml.Entry> {
+    let all: Vec<toml.Entry> = []
+    for e in entries { all.push(e.clone()) }
+    all.sort_by { a, b => std.text.cmp(a.key, b.key) }
+    all
+}
+
+priv fn Reader.take(r: Reader, key: str, v: toml.Value, mut settings: Vec<Setting>, mut notes: Vec<str>) {
+    if r.refusal(key, v) is .Some(why) { notes.push(why) } else { settings.push(Setting { key: key.clone(), value: v.clone() }) }
+}
+
+/// The tables whose keys the app knows; the bar's are too many to tell.
+priv fn Reader.tables(r: Reader) -> str { match r { .Bar => "", .Notifications => "colors icons card title", .Launcher => "colors icons", .Login => "colors" } }
+
+/// Why a setting is left out, in the app's own words.
+pub fn Reader.refusal(r: Reader, key: str, v: toml.Value) -> Option<str> {
+    let own = r.own(key)
+    let known = own is .Some(_) || app_rule(r.app(), key) is .Some(_)
+    if !known && r != .Login {
+        return .Some(match r { .Bar => "key `${key}` is not a look key", .Notifications => "`${key}` is not a notifier look key: skipped", _ => "`${key}` is not a launcher look key: skipped" })
+    }
+    let .Some(why) = (match own { .Some(rule) => rule.problem(v), .None => app_problem(r.app(), key, v) }) else { return .None }
+    let named = if own is .Some(_) { "${key}: ${why}" } else { "apps.${r.app()}[${key}]: ${why}" }
+    .Some(match r {
+        .Bar => match (key, v) {
+            ("bar.font", .Str { v: path }) => "`bar.font` takes an absolute font file path, not `${path}`"
+            ("bar.fallback-fonts", .Array { items }) if items.len() > 2 => "`bar.fallback-fonts` ${why}, not ${items.len()}"
+            _ => named
         }
+        .Notifications if own is .Some(.Tint) => "`${key}` is not a tint, \"#rrggbb\" or \"#rrggbbaa\": value ignored"
+        .Login => "`${key}` refused (${named}): ${if key == "motion" { "no motion" } else { "default kept" }}"
+        _ => "`${key}` refused (${named}): value ignored"
+    })
+}
+
+/// A setting that scoot itself writes into the file and no look can name.
+priv enum Own { Rule(Rule), Tint, File, Files }
+
+priv fn Own.problem(o: Own, v: toml.Value) -> Option<str> {
+    match o {
+        .Rule(r) => r.problem(v)
+        .Tint => Rule.Tint.problem(v)
+        .File => file_problem(v)
+        .Files => files_problem(v)
+    }
+}
+
+priv fn Reader.own(r: Reader, key: str) -> Option<Own> {
+    if key == "font-file" && r != .Bar { return .Some(.File) }
+    match r {
+        .Bar => if key == "bar.font" { .Some(.File) } else if key == "bar.fallback-fonts" { .Some(.Files) } else if is_word("colors.state-hover colors.state-pressed colors.state-selected colors.hairline colors.highlight", key) { .Some(.Tint) } else { .None }
         .Notifications => if is_word("colors.state-hover colors.state-selected colors.hairline", key) { .Some(.Tint) } else { .None }
         .Launcher => .None
-        .Login => {
-            if key == "text-side" { .Some(.OneOf { of: SIDES.clone() }) }
-            else if key == "display-font" { .Some(.Family) }
-            else if key == "motion" { .Some(.OneOf { of: MOTIONS.clone() }) }
-            else if key == "motion-bounce" { .Some(UNIT.clone()) }
-            else { .None }
+        .Login => match key {
+            "text-side" => .Some(.Rule(.OneOf { of: SIDES.clone() }))
+            "display-font" => .Some(.Rule(.Family))
+            "motion" => .Some(.Rule(.OneOf { of: MOTIONS.clone() }))
+            "motion-bounce" => .Some(.Rule(UNIT.clone()))
+            _ => .None
         }
     }
-    if key == "font-file" && r != .Bar { return file_problem(v) }
-    if rule is .Some(own) { own.problem(v) } else { app_problem(r.app(), key, v) }
 }
 
 priv fn file_problem(v: toml.Value) -> Option<str> {

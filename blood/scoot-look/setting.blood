@@ -1,0 +1,14 @@
+/// What a setting holds. It was checked when it was read, so each of these is
+/// asked only of a key that holds such a thing; anything else is a blank.
+namespace scoot_look
+
+pub fn Setting.text(s: Setting) -> str { if s.value is .Str { v } { v.clone() } else { "" } }
+
+pub fn Setting.whole(s: Setting) -> i64 { if s.value is .Int { v } { v } else { 0 } }
+
+/// A share of one, written with a point or without.
+pub fn Setting.share(s: Setting) -> f64 { match s.value { .Float { v } => v, .Int { v } => v.to_f64(), _ => 0.0 } }
+
+pub fn Setting.on(s: Setting) -> bool { if s.value is .Bool { v } { v } else { false } }
+
+pub fn Setting.tint(s: Setting) -> Paint { paint(s.text()) ?? Paint { color: BLACK } }

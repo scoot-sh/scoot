@@ -1,6 +1,5 @@
-/// How the password screen looks: the built-in look, or `look/greet.toml` in
-/// scoot's state directory over it. A value outside the grammar is refused by
-/// itself, with a note, and the rest of the file still counts.
+/// How the password screen looks: the built-in look, or what the look that is
+/// worn says over it.
 namespace scootui.draw.look
 
 @derive(Copy, Eq)
@@ -73,175 +72,60 @@ pub fn Look.contrasted(move look: Look) -> Look {
     look
 }
 
-const MAX_FILE: u64 = 65536
-
-/// Where scoot keeps its state: `$SCOOT_LOOK_STATE`, or the usual place.
-pub fn state_dir() -> Option<str> needs { std.sys.Env } {
-    let given = std.os.env("SCOOT_LOOK_STATE") ?? ""
-    if given != "" { return .Some(given) }
-    let base = std.os.env("XDG_STATE_HOME") ?? ""
-    if base != "" { return .Some("$base/scoot") }
-    let home = std.os.env("HOME") ?? ""
-    if home != "" { .Some("$home/.local/state/scoot") } else { .None }
-}
-
 /// The session's look. A file that is not there is no fault.
 pub fn Look.load() -> Loaded needs { std.sys.Env, std.sys.Fs } {
-    let .Some(dir) = state_dir() else { return Loaded { look: Look.default(), notes: ["no look state dir: built-in look"] } }
-    Look.read("$dir/look/greet.toml")
-}
-
-pub fn Look.read(path: str) -> Loaded needs { std.sys.Fs } {
-    let text = try { std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch {
-        std.sys.IoError { kind: .NotFound, .. } => return Loaded { look: Look.default(), notes: [] },
-        std.sys.IoError { .. } => return Loaded { look: Look.default(), notes: ["cannot read $path: built-in look"] },
-    }
-    let loaded = Look.parse(text)
-    let notes: Vec<str> = []
-    for note in loaded.notes { notes.push("$path: $note") }
-    loaded.notes = notes
+    let .Some(dir) = scoot_look.state_folder(.None) else { return Loaded { look: Look.default(), notes: ["no look state dir: built-in look"] } }
+    let loaded = Look.wear(scoot_look.Reader.Login.follow(dir))
+    for i in 0..loaded.notes.len() { if !loaded.notes[i].starts_with("cannot read ") { loaded.notes[i] = "${scoot_look.Reader.Login.path(dir)}: ${loaded.notes[i]}" } }
     loaded
 }
 
-/// Reads the text of a `greet.toml`. A look that comes from a file moves only
-/// as the file says.
-pub fn Look.parse(text: [u8]) -> Loaded {
-    let look = Look.default()
-    look.motion = .Still
-    let notes: Vec<str> = []
-    let table = try { toml.parse_bytes(text)? } catch {
-        toml.Error { line, col, msg, .. } => {
-            notes.push("does not parse (line $line, column $col: $msg): built-in look")
-            return Loaded { look: move look, notes: move notes }
+/// Reads the text of a look's file for this screen.
+pub fn Look.parse(text: [u8]) -> Loaded { Look.wear(scoot_look.Reader.Login.settings(text)) }
+
+/// The look with these settings. One that comes from a file moves only as the
+/// file says.
+pub fn Look.wear(layer: scoot_look.Layer) -> Loaded {
+    let r = Loaded { look: Look.default(), notes: [] }
+    match layer {
+        .Absent | .Dangling => {}
+        .Broken { why } => {
+            if !why.starts_with("cannot read ") { r.look.motion = .Still }
+            r.notes.push("${why}: built-in look")
+        }
+        .Ready { settings, notes } => {
+            r.notes = notes.clone()
+            r.look.motion = .Still
+            let bounce: f32 = 1.0
+            for s in settings { if s.key == "motion-bounce" { bounce = s.share().to_f32() } else { r.look.set(s) } }
+            if r.look.motion is .Spring(_) { r.look.motion = .Spring(bounce) }
         }
     }
-    let read = Reader { look: move look, notes: move notes, curve: .None, bounce: 1.0 }
-    if table is .Table { entries } { for e in entries { read.entry(e.key, e.value) } }
-    read.look.motion = match read.curve {
-        .Some(.Spring(_)) => .Spring(read.bounce)
-        .Some(m) => m
-        .None => .Still
-    }
-    Loaded { look: read.look.clone(), notes: read.notes.clone() }
+    r
 }
 
-priv struct Reader {
-    look: Look
-    notes: Vec<str>
-    curve: Option<Motion>
-    bounce: f32
-}
+/// A look's color as the painters take it.
+pub fn ink(c: scoot_look.Rgb) -> scootkit.tile.Color { scootkit.tile.Color { r: c.r, g: c.g, b: c.b } }
 
-priv fn Reader.refuse(mut r: Reader, key: str, reason: str) { r.notes.push("`$key` refused ($reason): default kept") }
-
-/// How the look grammar names one of its keys.
-priv fn app_key(key: str, reason: str) -> str { "apps.scootgreet[$key]: $reason" }
-
-pub const NAMES: str = "must be an identifier: ASCII letters, digits, space and -_.+, 1 to 64 bytes, starting with a letter or digit"
-
-priv fn Reader.entry(mut r: Reader, key: str, value: toml.Value) {
-    match key {
-        "colors" => if value is .Table { entries } {
-            for e in entries { r.color(e.key, e.value) }
-        } else {
-            r.notes.push("`colors` is not a table: skipped")
-        }
-        "icons" | "opacity" => ()
-        "font-file" => match path_fault(value) {
-            .Some(reason) => r.refuse(key, "font-file: $reason")
-            .None => if value is .Str(path) { r.look.font_file = .Some(path.clone()) }
-        }
-        "text-side" => match value {
-            .Str("left") => r.look.side = .Left
-            .Str("right") => r.look.side = .Right
-            .Str("center") => r.look.side = .Center
-            _ => r.refuse(key, "text-side: must be one of left, right, center")
-        }
-        "display-font" => if value is .Str(name) && is_name(name) {
-            r.look.display_family = name.clone()
-        } else {
-            r.refuse(key, "display-font: must be a font family name: ASCII letters, digits, space and -_.+, 1 to 64 bytes")
-        }
-        "motion" => match value {
-            .Str("none") => r.curve = .Some(.Still)
-            .Str("ease-out") => r.curve = .Some(.EaseOut)
-            .Str("spring") => r.curve = .Some(.Spring(0.0))
-            _ => r.notes.push("`motion` refused (motion: must be one of none, ease-out, spring): no motion")
-        }
-        "motion-bounce" => match value {
-            .Float(f) if f >= 0.0 && f <= 1.0 => r.bounce = f.to_f32()
-            .Int(0) => r.bounce = 0.0
-            .Int(1) => r.bounce = 1.0
-            _ => r.refuse(key, "motion-bounce: must be a number from 0 to 1")
-        }
-        "font" => match value {
-            .Str(name) if is_name(name) => r.look.font_family = name.clone()
-            .Str(_) => r.refuse(key, app_key(key, NAMES))
-            _ => r.refuse(key, app_key(key, "must be an identifier string"))
-        }
-        "font-size" => match value {
-            .Int(n) if n >= 1 && n <= 256 => r.look.font_size = std.f32.clamp(n.to_f32(), 6.0, 64.0)
-            _ => r.refuse(key, app_key(key, "must be a whole number from 1 to 256"))
-        }
-        "radius" => match value {
-            .Int(n) if n >= 0 && n <= 64 => r.look.radius = n
-            _ => r.refuse(key, app_key(key, "must be a whole number from 0 to 64"))
-        }
-        _ => r.refuse(key, app_key(key, "key `$key` is not in the `scootgreet` look allowlist"))
+priv fn Look.set(mut l: Look, s: scoot_look.Setting) {
+    let color = ink(s.tint().color)
+    match s.key {
+        "colors.background" => l.background = color
+        "colors.foreground" => l.foreground = color
+        "colors.dim" => l.dim = color
+        "colors.accent" => l.accent = color
+        "colors.urgent" => l.urgent = color
+        "colors.surface" => l.surface = color
+        "colors.border" => l.border = color
+        "colors.accent-fg" => l.accent_fg = color
+        "font" => l.font_family = s.text()
+        "font-file" => l.font_file = .Some(s.text())
+        "display-font" => l.display_family = s.text()
+        "font-size" => l.font_size = std.f32.clamp(s.whole().to_f32(), 6.0, 64.0)
+        "radius" => l.radius = s.whole()
+        "text-side" => l.side = match s.text() { "right" => .Right, "center" => .Center, _ => .Left }
+        "motion" => l.motion = match s.text() { "ease-out" => .EaseOut, "spring" => .Spring(0.0), _ => .Still }
+        // Lists elsewhere have more colors; this screen has no use for them.
+        _ => {}
     }
-}
-
-priv fn Reader.color(mut r: Reader, name: str, value: toml.Value) {
-    let dotted = "colors.$name"
-    let known = match name {
-        "background" | "foreground" | "dim" | "accent" | "urgent" | "surface" | "border" | "accent-fg" => true
-        // Scootgreet's lists have these; the password screen has no use for them.
-        "hover" | "focus" | "selection" | "selection-text" | "match" => true
-        _ => false
-    }
-    if !known { return r.refuse(dotted, app_key(dotted, "key `$dotted` is not in the `scootgreet` look allowlist")) }
-    let color: Option<scootkit.tile.Color> = if value is .Str(text) { hex(std.bytes.of_str(text)) } else { .None }
-    let .Some(c) = color else { return r.refuse(dotted, app_key(dotted, "must be exactly #rrggbb")) }
-    match name {
-        "background" => r.look.background = c
-        "foreground" => r.look.foreground = c
-        "dim" => r.look.dim = c
-        "accent" => r.look.accent = c
-        "urgent" => r.look.urgent = c
-        "surface" => r.look.surface = c
-        "border" => r.look.border = c
-        "accent-fg" => r.look.accent_fg = c
-        _ => ()
-    }
-}
-
-pub fn hex(text: [u8]) -> Option<scootkit.tile.Color> {
-    if text.len() != 7 || text[0] != '#' { return .None }
-    let n: u32 = 0
-    for c in text[1..] {
-        let digit = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { return .None }
-        n = n << 4 | digit.to_u32()
-    }
-    .Some(scootui.draw.geom.rgb((n >> 16).to_u8(), (n >> 8).to_u8(), n.to_u8()))
-}
-
-pub fn path_fault(value: toml.Value) -> Option<str> {
-    let .Str(path) = value else { return .Some("must be a path string") }
-    let bytes = std.bytes.of_str(path)
-    if bytes.len() == 0 || bytes.len() > 4096 { return .Some("must be 1 to 4096 bytes") }
-    if bytes[0] != '/' { return .Some("must be an absolute path") }
-    for b in bytes { if b == 0 { return .Some("must not contain NUL") } }
-    .None
-}
-
-pub fn is_name(name: str) -> bool {
-    let bytes = std.bytes.of_str(name)
-    if bytes.len() == 0 || bytes.len() > 64 { return false }
-    for i in 0..bytes.len() {
-        let c = bytes[i]
-        let plain = c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-        let mark = c == ' ' || c == '-' || c == '_' || c == '.' || c == '+'
-        if !plain && (i == 0 || !mark) { return false }
-    }
-    true
 }
