@@ -1,0 +1,358 @@
+/// The shell against a compositor played here, which does things in random
+/// order and minds the rules: it keeps the pictures as a screen would, from
+/// the damaged places only.
+namespace scootui.shell
+
+priv struct Held {
+    id: u32
+    file: i32
+    width: i64
+    height: i64
+    busy: bool = false
+    /// What was in it when it was committed.
+    then: Vec<u8> = []
+}
+
+@derive(Copy)
+priv struct Asked {
+    serial: u32 = 0
+    w: i64 = 0
+    h: i64 = 0
+}
+
+priv struct Seen {
+    id: u32
+    role: u32 = 0
+    /// The buffer to show next: 0 is none at all.
+    attached: Option<u32> = .None
+    damage: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    frames: Vec<u32> = []
+    feedback: u32 = 0
+    scale: i64 = 1
+    width: i64 = 0
+    height: i64 = 0
+    picture: Vec<u8> = []
+    commits: u64 = 0
+    /// What was configured last, and what was acknowledged.
+    asked: Asked = Asked {}
+    agreed: Asked = Asked {}
+}
+
+priv struct Compositor {
+    wire: scootkit.wire.Wire
+    /// Object numbers and what each is.
+    ids: Vec<(u32, str)>
+    globals: [str; 7] = ["", "wl_compositor", "wl_subcompositor", "wl_shm", "ext_session_lock_manager_v1", "wp_presentation", "wl_output"]
+    surfaces: Vec<Seen> = []
+    held: Vec<Held> = []
+    pools: Vec<(u32, i32)> = []
+    /// What the app did that it may not.
+    wrong: str = ""
+    outputs: Vec<u32> = []
+    serial: u32 = 0
+}
+
+priv fn Compositor.what(c: Compositor, id: u32) -> str {
+    for (i, w) in c.ids { if i == id { return w.clone() } }
+    ""
+}
+
+priv fn Compositor.made(mut c: Compositor, id: u32, what: str) {
+    if c.what(id) != "" { c.wrong = "${id} is used twice" }
+    c.ids.push((id, what.clone()))
+}
+
+priv fn Compositor.freed(mut c: Compositor, id: u32) {
+    c.ids.retain(|p| p.0 != id)
+    c.say(1, 1, [id])
+}
+
+priv fn Compositor.say(mut c: Compositor, object: u32, opcode: u32, words: [u32]) {
+    c.wire.begin(object, opcode)
+    for w in words { c.wire.uint(w) }
+    c.wire.end()
+}
+
+priv fn Compositor.offer(mut c: Compositor, number: u32, name: str, version: u32) {
+    c.wire.begin(2, 0)
+    c.wire.uint(number)
+    c.wire.text(std.bytes.of_str(name))
+    c.wire.uint(version)
+    c.wire.end()
+}
+
+priv fn Compositor.seen(c: Compositor, id: u32) -> u64 { c.surfaces.find_index(|s| s.id == id) ?? 0 }
+
+/// Configures the lock surface of number `n`.
+priv fn Compositor.configure(mut c: Compositor, n: u64, w: i64, h: i64) {
+    c.serial += 1
+    let serial = c.serial
+    c.surfaces[n].asked = Asked { serial, w, h }
+    let role = c.surfaces[n].role
+    c.say(role, 0, [serial, w.to_u32(), h.to_u32()])
+}
+
+priv fn Compositor.commit(mut c: Compositor, id: u32) needs { std.os.Libc } {
+    let n = c.seen(id)
+    c.surfaces[n].commits += 1
+    let .Some(b) = c.surfaces[n].attached else { return }
+    c.surfaces[n].attached = .None
+    if b == 0 {
+        c.surfaces[n].width = 0
+        c.surfaces[n].height = 0
+        return
+    }
+    let .Some(k) = c.held.find_index(|h| h.id == b) else { c.wrong = "no such buffer"; return }
+    if c.held[k].busy { c.wrong = "a buffer is shown that was not given back" }
+    let (w, h) = (c.held[k].width, c.held[k].height)
+    let pixels = Vec.zeroed_u8((w * h * 4).to_u64())
+    read_file(c.held[k].file, mut pixels)
+    let fresh = w != c.surfaces[n].width || h != c.surfaces[n].height
+    if fresh { c.surfaces[n].picture = Vec.zeroed_u8((w * h * 4).to_u64()) }
+    let d = c.surfaces[n].damage.meet(scootui.draw.geom.Rect { x: 0, y: 0, w, h })
+    for y in d.y..d.bottom() { for i in ((y * w + d.x) * 4)..((y * w + d.right()) * 4) { c.surfaces[n].picture[i.to_u64()] = pixels[i.to_u64()] } }
+    c.surfaces[n].damage = scootui.draw.geom.NONE
+    c.surfaces[n].width = w
+    c.surfaces[n].height = h
+    c.held[k].busy = true
+    c.held[k].then = pixels
+    if c.what(c.surfaces[n].role) == "lock surface" {
+        let agreed = c.surfaces[n].agreed
+        if agreed.serial == 0 { c.wrong = "a picture before the first size" }
+        if w != agreed.w * c.surfaces[n].scale || h != agreed.h * c.surfaces[n].scale { c.wrong = "a picture of the wrong size" }
+    }
+}
+
+priv fn read_file(file: i32, mut into: [u8]) needs { std.os.Libc } {
+    let f = std.os.from_raw(file)
+    let _ = f.pread(mut into, 0) ?? 0
+    let _ = std.os.into_raw(move f)
+}
+
+/// Gives buffer `k` back. Nothing may have been drawn in it meanwhile.
+priv fn Compositor.release(mut c: Compositor, k: u64) needs { std.os.Libc } {
+    let now = Vec.zeroed_u8(c.held[k].then.len())
+    read_file(c.held[k].file, mut now)
+    if !now.view_of().eq(c.held[k].then) { c.wrong = "a buffer was drawn in while it was shown" }
+    c.held[k].busy = false
+    let id = c.held[k].id
+    if c.what(id) != "" { c.say(id, 0, []) }
+}
+
+priv fn Compositor.frame(mut c: Compositor, n: u64, present: bool) {
+    let frames = c.surfaces[n].frames.clone()
+    c.surfaces[n].frames.clear()
+    for f in frames { c.say(f, 0, [1]); c.freed(f) }
+    let f = c.surfaces[n].feedback
+    if f != 0 {
+        c.surfaces[n].feedback = 0
+        if present { c.say(f, 1, [0, 0, 0, 0, 0, 0, 0]) } else { c.say(f, 2, []) }
+        c.freed(f)
+    }
+}
+
+/// Acts on all that was asked. A read ends where a descriptor came along.
+priv fn Compositor.obey(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } {
+    loop {
+        let ready = std.os.poll_batch(c.wire.socket, 1)
+        let n: i32 = std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 0) ?? 0
+        if n != 1 { return }
+        c.obey_some()
+    }
+}
+
+priv fn Compositor.obey_some(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } {
+    c.wire.fill() catch { scootkit.wire.Lost { why } => std.r#test.fail_msg(why) }
+    loop {
+        let found = c.wire.next() catch { scootkit.wire.Lost { why } => { std.r#test.fail_msg(why); return } }
+        let .Some(e) = found else { return }
+        let words: [u32; 6] = [0; 6]
+        for i: u64 in 0..6 { words[i] = c.wire.word(e, i) }
+        let (a, b, d, f, g) = (words[0], words[1], words[2], words[3], words[4])
+        let id = e.object
+        let what = c.what(id)
+        match (what, e.opcode) {
+            ("display", 0) => { c.made(a, "callback"); c.say(a, 0, [0]); c.freed(a) }
+            ("display", 1) => c.made(a, "registry")
+            ("registry", 0) => {
+                let name = if a >= 6 { "wl_output" } else { c.globals[a.to_u64()].clone() }
+                c.made(c.wire.word(e, c.wire.after(e, 1) + 1), name)
+                if a >= 6 { c.outputs.push(c.wire.word(e, c.wire.after(e, 1) + 1)) }
+            }
+            ("wl_compositor", 0) => { c.made(a, "surface"); c.surfaces.push(Seen { id: a }) }
+            ("wl_compositor", 1) => c.made(a, "region")
+            ("region", 0) => c.freed(id)
+            ("wl_subcompositor", 1) => { c.made(a, "part"); let n = c.seen(b); c.surfaces[n].role = a }
+            ("part", 0) => c.freed(id)
+            ("part", _) => {}
+            ("ext_session_lock_manager_v1", 1) => { c.made(a, "lock"); c.say(a, 0, []) }
+            ("lock", 1) => { c.made(a, "lock surface"); let n = c.seen(b); c.surfaces[n].role = a; c.configure(n, 9, 7) }
+            ("lock", 2) => c.freed(id)
+            ("lock surface", 0) => c.freed(id)
+            ("lock surface", 1) => {
+                let n = c.surfaces.find_index(|s| s.role == id) ?? 0
+                // Only the last one counts, and an older one may still come.
+                if a == c.surfaces[n].asked.serial { c.surfaces[n].agreed = c.surfaces[n].asked } else { c.surfaces[n].agreed = Asked { serial: a } }
+            }
+            ("wl_shm", 0) => {
+                c.made(a, "pool")
+                let fd = c.wire.descriptor()
+                if fd < 0 { c.wrong = "no memory came with a pool" }
+                c.pools.push((a, fd))
+            }
+            ("pool", 0) => {
+                c.made(a, "buffer")
+                let file: i32 = -1
+                for (p, fd) in c.pools { if p == id { file = fd } }
+                if g != d * 4 { c.wrong = "a wrong stride" }
+                c.held.push(Held { id: a, file, width: d.to_i64(), height: f.to_i64() })
+            }
+            ("pool", 1) => c.freed(id)
+            ("buffer", 0) => {
+                if c.held.find_index(|h| h.id == id) is .Some(k) {
+                    std.os.close_quiet(std.os.from_raw(c.held[k].file))
+                    let _ = c.held.try_remove(k)
+                }
+                c.freed(id)
+            }
+            ("wp_presentation", 1) => { c.made(b, "feedback"); let n = c.seen(a); c.surfaces[n].feedback = b }
+            ("surface", 0) => { let n = c.seen(id); let _ = c.surfaces.try_remove(n); c.freed(id) }
+            ("surface", 1) => { let n = c.seen(id); c.surfaces[n].attached = .Some(a) }
+            ("surface", 9) => { let n = c.seen(id); c.surfaces[n].damage = c.surfaces[n].damage.union(scootui.draw.geom.Rect { x: a.to_i64(), y: b.to_i64(), w: d.to_i64(), h: f.to_i64() }) }
+            ("surface", 3) => { c.made(a, "callback"); let n = c.seen(id); c.surfaces[n].frames.push(a) }
+            ("surface", 5) => {}
+            ("surface", 6) => c.commit(id)
+            ("surface", 8) => { let n = c.seen(id); c.surfaces[n].scale = a.to_i64() }
+            ("wl_output", 0) => c.freed(id)
+            _ => { c.wrong = "request ${e.opcode} of ${what} ${id}" }
+        }
+    }
+}
+
+priv fn Compositor.flush(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } { c.wire.flush() catch { scootkit.wire.Lost { why } => std.r#test.fail_msg(why) } }
+
+/// One surface as the app has it: its own picture, and what it did not show.
+priv struct Drawing {
+    id: u32
+    w: i64 = 0
+    h: i64 = 0
+    pixels: Vec<u8> = []
+    dirty: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+}
+
+priv fn Drawing.fit(mut d: Drawing, w: i64, h: i64) {
+    d.w = w
+    d.h = h
+    d.pixels = Vec.zeroed_u8((w * h * 4).to_u64())
+    d.dirty = scootui.draw.geom.Rect { x: 0, y: 0, w, h }
+}
+
+priv fn Drawing.scribble(mut d: Drawing, mut t: std.Tape) {
+    if d.w == 0 { return }
+    let (x, y) = (t.pick(d.w.to_u64()).to_i64(), t.pick(d.h.to_u64()).to_i64())
+    let r = scootui.draw.geom.Rect { x, y, w: 1 + t.pick((d.w - x).to_u64()).to_i64(), h: 1 + t.pick((d.h - y).to_u64()).to_i64() }
+    let ink = (1 + t.pick(255)).to_u8()
+    for y in r.y..r.bottom() { for i in ((y * d.w + r.x) * 4)..((y * d.w + r.right()) * 4) { d.pixels[i.to_u64()] = ink } }
+    d.dirty = d.dirty.union(r)
+}
+
+/// Shows it if it may be; whether it was.
+priv fn Drawing.present(mut d: Drawing, mut sh: Shell) -> bool needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } {
+    if d.dirty.is_empty() { return false }
+    let owed = sh.open(d.id, d.dirty, false) catch { Lost { why } => { std.r#test.fail_msg(why); return false } }
+    let .Some(r) = owed else { return false }
+    sh.put(d.id, r, d.pixels, ((r.y * d.w + r.x) * 4).to_u64(), (d.w * 4).to_u64())
+    sh.show(d.id)
+    d.dirty = scootui.draw.geom.NONE
+    true
+}
+
+priv fn staged(mut t: std.Tape) -> str needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno } {
+    let (mine, theirs) = std.os.unix_pair_nonblocking()?
+    defer std.os.close_quiet(move mine)
+    defer std.os.close_quiet(move theirs)
+    play(mine.borrow().raw_fd(), theirs.borrow().raw_fd(), mut t)
+}
+
+priv fn play(mine: i32, theirs: i32, mut t: std.Tape) -> str needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } {
+    let c = Compositor { wire: scootkit.wire.Wire.new(theirs), ids: [(1, "display")] }
+    c.wire.keep()
+    for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+    // The answer to the first round trip, whose number is known.
+    c.say(3, 0, [0])
+    c.flush()
+    let sh = Shell.new(mine, Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C")) catch { Lost { why } => return why }
+    defer sh.keyboard.close()
+    sh.lock()
+    let main = Drawing { id: sh.cover(sh.outputs[0].id) }
+    let part = Drawing { id: sh.part(main.id) }
+    let shown = false
+    let numbers: u64 = 0
+    let steps: u64 = 40
+    for step in 0..steps + 8 {
+        // The last few let everything settle.
+        let calm = step >= steps
+        if step == steps + 2 { numbers = sh.objects.len() }
+        if step > steps + 2 && step < steps + 6 { main.scribble(mut t) }
+        sh.flush() catch { Lost { why } => return why }
+        c.obey()
+        if c.wrong != "" { return c.wrong.clone() }
+        for (n, d) in [(0u64, 0u64), (1, 1)] {
+            let (view, dirty, w, h) = if d == 0 { (main.pixels.clone(), main.dirty, main.w, main.h) } else { (part.pixels.clone(), part.dirty, part.w, part.h) }
+            if dirty.is_empty() && w > 0 && c.surfaces[n].width == w && c.surfaces[n].height == h && !c.surfaces[n].picture.view_of().eq(view) { return "surface ${n} shows something else" }
+            if calm && step == steps + 7 && (c.surfaces[n].width != w || !dirty.is_empty()) { return "surface ${n} was not drawn" }
+        }
+        for _ in 0..(if calm { 1 } else { t.pick(4) }) {
+            let what = if calm { 9 } else { t.pick(6) }
+            let n = t.pick(2)
+            if what == 9 || what == 0 {
+                for k in 0..c.held.len() { if c.held[k].busy && (calm || t.pick(2) == 0) { c.release(k) } }
+            }
+            if what == 9 || what == 1 {
+                if calm || n == 0 { c.frame(0, calm || t.pick(2) == 0) }
+                if calm || n == 1 { c.frame(1, true) }
+            }
+            if what == 2 { c.configure(0, 1 + t.pick(12).to_i64(), 1 + t.pick(9).to_i64()) }
+            if what == 3 { c.say(c.surfaces[0].id, 2, [1 + t.pick(3).to_u32()]) }
+        }
+        c.flush()
+        sh.read() catch { Lost { why } => return why }
+        loop {
+            let news = sh.next() catch { Lost { why } => return why }
+            let .Some(what) = news else { break }
+            if what is .Sized(id) {
+                if id != main.id { return "a size for a part" }
+                let .Some(size) = sh.size(id) else { return "sized, without a size" }
+                main.fit(size.width, size.height)
+                let scale = size.scale120 / 120
+                let place = if t.pick(5) == 0 { scootui.draw.geom.NONE } else { scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: std.num.min(size.height, scale) } }
+                sh.place(part.id, place, scale)
+                if place.is_empty() { part.fit(0, 0) } else { part.fit(place.w, place.h) }
+            }
+            if what is .Shown(id) { if shown || id != main.id { return "shown twice, or a part" } else { shown = true } }
+        }
+        if !calm { for _ in 0..t.pick(3) { if t.pick(2) == 0 { main.scribble(mut t) } else { part.scribble(mut t) } } }
+        let _ = part.present(mut sh)
+        let _ = main.present(mut sh)
+    }
+    if !shown { return "never shown" }
+    if sh.objects.len() > numbers { return "object numbers are not used again" }
+    sh.close(part.id)
+    sh.close(main.id)
+    sh.unlock()
+    sh.flush() catch { Lost { why } => return why }
+    c.obey()
+    c.flush()
+    if c.held.len() > 0 { return "buffers were left" }
+    c.wrong.clone()
+}
+
+test "whatever the compositor does when, the screen shows what was drawn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        verify.property(seed: 31, trials: 400) { mut t =>
+            let why = staged(mut t) catch { std.os.Errno { .. } => "no sockets" }
+            if why != "" { std.os.write_stderr(std.bytes.of_str("${why}\n")) }
+            why == ""
+        }
+    }
+}

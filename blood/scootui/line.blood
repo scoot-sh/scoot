@@ -74,12 +74,9 @@ priv fn Line.count(l: Line, to: u64) -> u64 {
 /// Whether a character starts at `i`; the end counts as one.
 priv fn Line.starts(l: Line, i: u64) -> bool { i >= l.len || l.bytes[l.at + i] & 0xc0 != 0x80 }
 
-/// Stores zeros the compiler may not leave out.
-pub fn wipe(mut d: [u8]) { std.mem.volatile_zero(mut d) }
-
 /// Forgets the line, every byte it ever held.
 pub fn Line.clear(mut l: Line) {
-    wipe(mut l.bytes.slice_mut(l.at, l.at + l.max))
+    scootkit.sys.wipe(mut l.bytes.slice_mut(l.at, l.at + l.max))
     l.len = 0
     l.caret = 0
     l.all = false
@@ -90,7 +87,7 @@ priv fn Line.cut(mut l: Line, from: u64, to: u64) {
     if to <= from { return }
     let rest = l.len - to
     l.bytes.copy_within(l.at + from, l.at + to, rest)
-    wipe(mut l.bytes.slice_mut(l.at + from + rest, l.at + l.len))
+    scootkit.sys.wipe(mut l.bytes.slice_mut(l.at + from + rest, l.at + l.len))
     l.len = from + rest
     l.caret = from
 }

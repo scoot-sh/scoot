@@ -240,6 +240,6 @@ priv fn Keyboard.put(mut k: Keyboard, c: u32) {
 pub fn Keyboard.typed(k: Keyboard) -> [u8] from { k } { k.text[0..k.typed] }
 
 pub fn Keyboard.forget(mut k: Keyboard) {
-    scootui.line.wipe(mut k.text)
+    scootkit.sys.wipe(mut k.text)
     k.typed = 0
 }

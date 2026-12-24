@@ -92,7 +92,7 @@ pub fn Look.load() -> Loaded needs { std.sys.Env, std.sys.Fs } {
 }
 
 pub fn Look.read(path: str) -> Loaded needs { std.sys.Fs } {
-    let text = try { capped(path)? } catch {
+    let text = try { std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch {
         std.sys.IoError { kind: .NotFound, .. } => return Loaded { look: Look.default(), notes: [] },
         std.sys.IoError { .. } => return Loaded { look: Look.default(), notes: ["cannot read $path: built-in look"] },
     }
@@ -101,23 +101,6 @@ pub fn Look.read(path: str) -> Loaded needs { std.sys.Fs } {
     for note in loaded.notes { notes.push("$path: $note") }
     loaded.notes = notes
     loaded
-}
-
-/// A regular file of at most `MAX_FILE` bytes; a pipe in its place neither
-/// blocks nor is read.
-priv fn capped(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .ReadNonBlock)?
-    let into = std.bytes.Bytes.new()
-    let fault: Option<std.sys.IoError> = try {
-        let size = std.sys.Fs.size(fd)?
-        if size > MAX_FILE { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
-        while into.len() <= MAX_FILE { if std.sys.Fs.read_some(fd, mut into)? == 0 { break } }
-        if into.len() > MAX_FILE { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
-        .None
-    } catch { std.sys.IoError { kind, path } => .Some(std.sys.IoError { kind, path }) }
-    std.sys.Fs.close(move fd)?
-    if move fault is .Some(e) { fail e }
-    into.into_vec()
 }
 
 /// Reads the text of a `greet.toml`. A look that comes from a file moves only

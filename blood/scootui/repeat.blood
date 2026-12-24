@@ -17,6 +17,8 @@ pub struct Repeat {
     pub held: Option<Held> = .None
 }
 
+pub fn Repeat.new() -> Repeat { Repeat {} }
+
 priv const MS: u64 = 1_000_000
 
 /// The compositor's pace: it may also change under a held key.

@@ -1,0 +1,456 @@
+/// Surfaces: a lock's, a layer's, and parts that move on their own. Each is
+/// drawn into shared memory only where it changed, at the output's pace.
+namespace scootui.shell
+
+@derive(Copy)
+priv struct Buffer {
+    id: u32
+    shared: scootkit.sys.Shared
+    /// The compositor may still read it.
+    busy: bool = false
+    /// Of another size or shown only once: ended when it is given back.
+    spent: bool = false
+    /// Where it is behind what the surface shows.
+    owes: scootui.draw.geom.Rect
+}
+
+@derive(Copy, Eq)
+priv enum Role { Lock, Layer, Part }
+
+priv struct Surface {
+    id: u32
+    role: Role
+    /// The role's object.
+    part: u32
+    /// Of the lock or layer; a part has its parent's scale.
+    output: u32
+    viewport: u32 = 0
+    fractional: u32 = 0
+    /// As the compositor gave it, before scaling; 0 until it did.
+    width: i64 = 0
+    height: i64 = 0
+    /// What the compositor would like: whole, and in 120ths.
+    preferred: i64 = 0
+    fraction: i64 = 0
+    scale120: i64 = 120
+    /// In device pixels, for buffers.
+    device: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    buffers: Vec<Buffer> = []
+    /// The buffer being drawn, and what of the surface changes with it.
+    drawing: Option<u64> = .None
+    changes: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    /// A frame callback is out: the last picture was not taken yet.
+    frame: u32 = 0
+    /// The scale is to be said with the next picture.
+    unsaid: bool = true
+    seen: bool = false
+}
+
+/// Buffers a surface is drawn in by turns. A third one only when a slow
+/// compositor holds both.
+const BUFFERS: u64 = 2
+/// Longer than any screen, short of overflow.
+const LONGEST: u32 = 32767
+
+/// How a layer surface sits, in `zwlr_layer_surface_v1`'s own numbers.
+pub struct Layer {
+    pub name: str
+    pub layer: u32
+    pub anchor: u32
+    pub width: i64
+    pub height: i64
+    /// Top, right, bottom, left.
+    pub margin: [i64; 4] = [0; 4]
+    pub exclusive: i64 = 0
+    pub keyboard: u32 = 0
+}
+
+/// A size on screen: device pixels, and how many go to one of the app's.
+@derive(Copy, Eq, Show)
+pub struct Size {
+    pub width: i64
+    pub height: i64
+    pub scale120: i64
+}
+
+/// Asks for the session to be locked: `Locked` or `LockEnded` follows.
+pub fn Shell.lock(mut sh: Shell) {
+    if sh.lock != 0 || sh.have.lock_manager == 0 { return }
+    sh.lock = object(mut sh, .Lock)
+    sh.wire.begin(sh.have.lock_manager, 1)
+    sh.wire.uint(sh.lock)
+    sh.wire.end()
+}
+
+/// Opens a locked session. Its surfaces go with it.
+pub fn Shell.unlock(mut sh: Shell) {
+    end_object(mut sh, sh.lock, 2)
+    sh.lock = 0
+}
+
+priv fn surface(mut sh: Shell, role: Role, output: u32) -> u64 {
+    let id = object(mut sh, .Surface)
+    sh.wire.begin(sh.have.compositor, 0)
+    sh.wire.uint(id)
+    sh.wire.end()
+    sh.surfaces.push(Surface { id, role, part: 0, output })
+    sh.surfaces.len() - 1
+}
+
+/// The lock's surface on `output`. A compositor shows its own cover until
+/// this has a picture.
+pub fn Shell.cover(mut sh: Shell, output: u32) -> u32 {
+    let n = surface(mut sh, .Lock, output)
+    let id = sh.surfaces[n].id
+    let part = object(mut sh, .LockSurface(id))
+    sh.wire.begin(sh.lock, 1)
+    sh.wire.uint(part)
+    sh.wire.uint(id)
+    sh.wire.uint(output)
+    sh.wire.end()
+    sh.surfaces[n].part = part
+    rescale(mut sh, n)
+    id
+}
+
+/// A layer surface on `output`, or with 0 where the compositor likes.
+pub fn Shell.layer(mut sh: Shell, output: u32, wish: Layer) -> u32 {
+    let n = surface(mut sh, .Layer, output)
+    let id = sh.surfaces[n].id
+    if sh.have.viewporter != 0 {
+        let viewport = object(mut sh, .Quiet)
+        sh.wire.begin(sh.have.viewporter, 1)
+        sh.wire.uint(viewport)
+        sh.wire.uint(id)
+        sh.wire.end()
+        sh.surfaces[n].viewport = viewport
+        if sh.have.fractions != 0 {
+            let fractional = object(mut sh, .Fraction(id))
+            sh.wire.begin(sh.have.fractions, 1)
+            sh.wire.uint(fractional)
+            sh.wire.uint(id)
+            sh.wire.end()
+            sh.surfaces[n].fractional = fractional
+        }
+    }
+    let part = object(mut sh, .Layer(id))
+    sh.wire.begin(sh.have.layer_shell, 0)
+    sh.wire.uint(part)
+    sh.wire.uint(id)
+    sh.wire.uint(output)
+    sh.wire.uint(wish.layer)
+    sh.wire.text(std.bytes.of_str(wish.name))
+    sh.wire.end()
+    sh.surfaces[n].part = part
+    rescale(mut sh, n)
+    sh.dress(id, wish)
+    id
+}
+
+/// Asks for another size or place; `Sized` follows if it is granted one.
+pub fn Shell.dress(mut sh: Shell, id: u32, wish: Layer) {
+    let .Some(n) = sh.find(id) else { return }
+    let part = sh.surfaces[n].part
+    sh.wire.begin(part, 0)
+    sh.wire.int(wish.width)
+    sh.wire.int(wish.height)
+    sh.wire.end()
+    sh.wire.begin(part, 1)
+    sh.wire.uint(wish.anchor)
+    sh.wire.end()
+    sh.wire.begin(part, 2)
+    sh.wire.int(wish.exclusive)
+    sh.wire.end()
+    sh.wire.begin(part, 3)
+    for side in wish.margin { sh.wire.int(side) }
+    sh.wire.end()
+    sh.wire.begin(part, 4)
+    sh.wire.uint(wish.keyboard)
+    sh.wire.end()
+    sh.wire.call(id, 6)
+}
+
+/// A part of `parent`, over it, that is drawn by itself. It lets the pointer
+/// through, and shows once it has a picture and its parent the next one.
+pub fn Shell.part(mut sh: Shell, parent: u32) -> u32 {
+    let output = if sh.find(parent) is .Some(p) { sh.surfaces[p].output } else { 0 }
+    let n = surface(mut sh, .Part, output)
+    let id = sh.surfaces[n].id
+    let part = object(mut sh, .Quiet)
+    sh.wire.begin(sh.have.subcompositor, 1)
+    sh.wire.uint(part)
+    sh.wire.uint(id)
+    sh.wire.uint(parent)
+    sh.wire.end()
+    // It does not wait for its parent.
+    sh.wire.call(part, 5)
+    let nothing = object(mut sh, .Quiet)
+    sh.wire.begin(sh.have.compositor, 1)
+    sh.wire.uint(nothing)
+    sh.wire.end()
+    sh.wire.begin(id, 5)
+    sh.wire.uint(nothing)
+    sh.wire.end()
+    end_object(mut sh, nothing, 0)
+    sh.surfaces[n].part = part
+    id
+}
+
+/// Puts part `id` at `place` of its parent, in device pixels that are whole
+/// multiples of `scale`. An empty place hides it.
+pub fn Shell.place(mut sh: Shell, id: u32, place: scootui.draw.geom.Rect, scale: i64) {
+    let .Some(n) = sh.find(id) else { return }
+    sh.surfaces[n].scale120 = scale * 120
+    resize(mut sh, n, place)
+    if place.is_empty() {
+        sh.wire.begin(id, 1)
+        for _ in 0..3 { sh.wire.uint(0) }
+        sh.wire.end()
+        sh.wire.call(id, 6)
+        return
+    }
+    sh.wire.begin(sh.surfaces[n].part, 1)
+    sh.wire.int(place.x / scale)
+    sh.wire.int(place.y / scale)
+    sh.wire.end()
+}
+
+/// Ends a surface. Its parts must have been closed before.
+pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
+    let .Some(n) = sh.find(id) else { return }
+    end_object(mut sh, sh.surfaces[n].fractional, 0)
+    end_object(mut sh, sh.surfaces[n].viewport, 0)
+    end_object(mut sh, sh.surfaces[n].part, if sh.surfaces[n].role == .Layer { 7 } else { 0 })
+    end_object(mut sh, id, 0)
+    for i in 0..sh.surfaces[n].buffers.len() {
+        end_object(mut sh, sh.surfaces[n].buffers[i].id, 0)
+        sh.surfaces[n].buffers[i].shared.unmap()
+    }
+    let _ = sh.surfaces.try_remove(n)
+    if sh.focus == id { sh.focus = 0 }
+    if sh.over == id { sh.over = 0 }
+}
+
+priv fn Shell.find(sh: Shell, id: u32) -> Option<u64> { sh.surfaces.find_index(|s| s.id == id) }
+
+/// The size to draw at; None before the compositor gave one.
+pub fn Shell.size(sh: Shell, id: u32) -> Option<Size> {
+    let .Some(n) = sh.find(id) else { return .None }
+    let device = sh.surfaces[n].device
+    if device.is_empty() { .None } else { .Some(Size { width: device.w, height: device.h, scale120: sh.surfaces[n].scale120 }) }
+}
+
+priv fn configured(mut sh: Shell, id: u32, role: u32, ack: u32, e: scootkit.wire.Event) {
+    let .Some(n) = sh.find(id) else { return }
+    sh.wire.begin(role, ack)
+    sh.wire.uint(sh.wire.word(e, 0))
+    sh.wire.end()
+    sh.surfaces[n].width = std.num.min(sh.wire.word(e, 1), LONGEST).to_i64()
+    sh.surfaces[n].height = std.num.min(sh.wire.word(e, 2), LONGEST).to_i64()
+    let was = sh.surfaces[n].device
+    rescale(mut sh, n)
+    // A picture must answer it, also when nothing changed.
+    if sh.surfaces[n].device == was && !was.is_empty() && sh.surfaces[n].unsaid == false {
+        sh.surfaces[n].frame = 0
+        sh.news.push(.Sized(id))
+    }
+}
+
+priv fn prefer(mut sh: Shell, id: u32, factor: u32) {
+    let .Some(n) = sh.find(id) else { return }
+    if sh.surfaces[n].role == .Part { return }
+    sh.surfaces[n].preferred = std.num.clamp(factor.to_i32(), 1, 8).to_i64()
+    rescale(mut sh, n)
+}
+
+priv fn fraction(mut sh: Shell, id: u32, scale120: u32) {
+    let .Some(n) = sh.find(id) else { return }
+    sh.surfaces[n].fraction = std.num.clamp(scale120, 1, 960).to_i64()
+    rescale(mut sh, n)
+}
+
+/// Works out the size in device pixels again.
+priv fn rescale(mut sh: Shell, n: u64) {
+    if sh.surfaces[n].role == .Part { return }
+    let output = sh.surfaces[n].output
+    let whole: i64 = if sh.surfaces[n].preferred > 0 { sh.surfaces[n].preferred } else if sh.outputs.find_index(|o| o.id == output) is .Some(i) { sh.outputs[i].scale } else { 1 }
+    let scale = if sh.surfaces[n].fraction > 0 { sh.surfaces[n].fraction } else { whole * 120 }
+    let old = sh.surfaces[n].device
+    let changed = scale != sh.surfaces[n].scale120
+    sh.surfaces[n].scale120 = scale
+    let (w, h) = ((sh.surfaces[n].width * scale + 60) / 120, (sh.surfaces[n].height * scale + 60) / 120)
+    if w <= 0 || h <= 0 || w > LONGEST.to_i64() || h > LONGEST.to_i64() {
+        sh.surfaces[n].device = scootui.draw.geom.NONE
+        return
+    }
+    if w == old.w && h == old.h && !changed { return }
+    resize(mut sh, n, scootui.draw.geom.Rect { x: 0, y: 0, w, h })
+    sh.news.push(.Sized(sh.surfaces[n].id))
+}
+
+/// Buffers of another size are of no more use.
+priv fn resize(mut sh: Shell, n: u64, to: scootui.draw.geom.Rect) {
+    let was = sh.surfaces[n].device
+    sh.surfaces[n].device = to
+    sh.surfaces[n].unsaid = true
+    sh.surfaces[n].drawing = .None
+    // The new picture does not wait for the old one to be taken.
+    sh.surfaces[n].frame = 0
+    if was.w == to.w && was.h == to.h { return }
+    for i in 0..sh.surfaces[n].buffers.len() { sh.surfaces[n].buffers[i].spent = true }
+}
+
+/// Starts a picture in which `changed` is new. The answer is all that is to
+/// be put in it, which may be more; None while the compositor has not taken
+/// the one before. A surface drawn `once` keeps no memory for the next.
+pub fn Shell.open(mut sh: Shell, id: u32, changed: scootui.draw.geom.Rect, once: bool) -> Option<scootui.draw.geom.Rect> needs { std.os.Libc, scootkit.sys.Sys } fails { Lost } {
+    let .Some(n) = sh.find(id) else { return .None }
+    let device = sh.surfaces[n].device
+    if device.is_empty() || sh.surfaces[n].frame != 0 { return .None }
+    tidy(mut sh, n)
+    let slot = sh.surfaces[n].buffers.find_index(|b| !b.busy && !b.spent)
+    if slot is .None {
+        let mine: u64 = 0
+        for b in sh.surfaces[n].buffers { if !b.spent { mine += 1 } }
+        if mine >= BUFFERS { return .None }
+        slot = .Some(new_buffer(mut sh, n, once)?)
+    }
+    let i = slot ?? 0
+    let dirty = changed.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h })
+    for k in 0..sh.surfaces[n].buffers.len() { sh.surfaces[n].buffers[k].owes = sh.surfaces[n].buffers[k].owes.union(dirty) }
+    sh.surfaces[n].drawing = .Some(i)
+    sh.surfaces[n].changes = dirty
+    .Some(sh.surfaces[n].buffers[i].owes)
+}
+
+/// Lets go of buffers of no more use that the compositor gave back.
+priv fn tidy(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
+    let i = sh.surfaces[n].buffers.len()
+    while i > 0 {
+        i -= 1
+        let b = sh.surfaces[n].buffers[i]
+        if !b.spent || b.busy { continue }
+        end_object(mut sh, b.id, 0)
+        b.shared.unmap()
+        let _ = sh.surfaces[n].buffers.try_remove(i)
+    }
+}
+
+priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc, scootkit.sys.Sys } fails { Lost } {
+    let device = sh.surfaces[n].device
+    let size = (device.w * device.h * 4).to_u64()
+    let file = try { std.os.into_raw(scootkit.sys.memfd(size)?) } catch {
+        std.os.Errno { code } => fail Lost { why: "no memory to draw in (error ${code})" }
+    }
+    defer std.os.close_quiet(std.os.from_raw(file))
+    let shared = try { scootkit.sys.Shared.map(file, size)? } catch {
+        std.os.Errno { code } => fail Lost { why: "no memory to draw in (error ${code})" }
+    }
+    let pool = object(mut sh, .Quiet)
+    sh.wire.begin(sh.have.shm, 0)
+    sh.wire.uint(pool)
+    sh.wire.int(size.to_i64())
+    try { sh.wire.end_with(file)? } catch { scootkit.wire.Lost { why } => fail Lost { why } }
+    let id = object(mut sh, .Buffer(sh.surfaces[n].id))
+    sh.wire.begin(pool, 0)
+    sh.wire.uint(id)
+    sh.wire.uint(0)
+    sh.wire.int(device.w)
+    sh.wire.int(device.h)
+    sh.wire.int(device.w * 4)
+    // XRGB, or ARGB where what is behind may shine through.
+    sh.wire.uint(if sh.surfaces[n].role == .Layer { 0 } else { 1 })
+    sh.wire.end()
+    end_object(mut sh, pool, 1)
+    sh.surfaces[n].buffers.push(Buffer { id, shared, spent: once, owes: scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h } })
+    sh.surfaces[n].buffers.len() - 1
+}
+
+/// Puts `rows` in the picture at `at`: whole rows of `at.w` pixels, the first
+/// of them `skip` bytes in and each `stride` bytes after the last.
+pub fn Shell.put(mut sh: Shell, id: u32, at: scootui.draw.geom.Rect, rows: [u8], skip: u64, stride: u64) needs { scootkit.sys.Sys } {
+    let .Some(n) = sh.find(id) else { return }
+    let .Some(i) = sh.surfaces[n].drawing else { return }
+    let b = sh.surfaces[n].buffers[i]
+    let across = sh.surfaces[n].device.w
+    if at.is_empty() { return }
+    assert at.x >= 0 && at.y >= 0 && at.right() <= across
+    let length = (at.w * 4).to_u64()
+    for y in 0..at.h {
+        let from = skip + y.to_u64() * stride
+        b.shared.put((((at.y + y) * across + at.x) * 4).to_u64(), rows[from..from + length])
+    }
+}
+
+/// Shows the picture.
+pub fn Shell.show(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
+    let .Some(n) = sh.find(id) else { return }
+    let .Some(i) = sh.surfaces[n].drawing else { return }
+    sh.surfaces[n].drawing = .None
+    sh.surfaces[n].buffers[i].owes = scootui.draw.geom.NONE
+    sh.surfaces[n].buffers[i].busy = true
+    if sh.surfaces[n].buffers[i].spent {
+        // Drawn once: from here on it is the compositor's memory alone.
+        sh.surfaces[n].buffers[i].shared.unmap()
+        sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    }
+    if sh.surfaces[n].unsaid { say_scale(mut sh, n) }
+    sh.wire.begin(id, 1)
+    sh.wire.uint(sh.surfaces[n].buffers[i].id)
+    sh.wire.int(0)
+    sh.wire.int(0)
+    sh.wire.end()
+    let r = sh.surfaces[n].changes
+    sh.wire.begin(id, 9)
+    for x in [r.x, r.y, r.w, r.h] { sh.wire.int(x) }
+    sh.wire.end()
+    let frame = object(mut sh, .Frame(id))
+    sh.wire.begin(id, 3)
+    sh.wire.uint(frame)
+    sh.wire.end()
+    sh.surfaces[n].frame = frame
+    if sh.have.presentation != 0 && !sh.surfaces[n].seen && sh.surfaces[n].role != .Part {
+        let feedback = object(mut sh, .Feedback(id))
+        sh.wire.begin(sh.have.presentation, 1)
+        sh.wire.uint(id)
+        sh.wire.uint(feedback)
+        sh.wire.end()
+    }
+    sh.wire.call(id, 6)
+}
+
+priv fn say_scale(mut sh: Shell, n: u64) {
+    let s120 = sh.surfaces[n].scale120
+    let whole = s120 % 120 == 0
+    let id = sh.surfaces[n].id
+    if sh.surfaces[n].viewport != 0 {
+        sh.wire.begin(sh.surfaces[n].viewport, 2)
+        sh.wire.int(if whole { -1 } else { sh.surfaces[n].width })
+        sh.wire.int(if whole { -1 } else { sh.surfaces[n].height })
+        sh.wire.end()
+    }
+    sh.wire.begin(id, 8)
+    sh.wire.int(if whole { s120 / 120 } else { 1 })
+    sh.wire.end()
+    sh.surfaces[n].unsaid = false
+}
+
+priv fn released(mut sh: Shell, id: u32, buffer: u32) needs { scootkit.sys.Sys } {
+    let .Some(n) = sh.find(id) else { return }
+    for i in 0..sh.surfaces[n].buffers.len() { if sh.surfaces[n].buffers[i].id == buffer { sh.surfaces[n].buffers[i].busy = false } }
+    tidy(mut sh, n)
+}
+
+priv fn frame_done(mut sh: Shell, id: u32, frame: u32) {
+    let .Some(n) = sh.find(id) else { return }
+    if sh.surfaces[n].frame == frame { sh.surfaces[n].frame = 0 }
+    // The best word there is without `wp_presentation`.
+    if sh.have.presentation == 0 { seen(mut sh, id) }
+}
+
+priv fn seen(mut sh: Shell, id: u32) {
+    let .Some(n) = sh.find(id) else { return }
+    if sh.surfaces[n].seen || sh.surfaces[n].role == .Part || !sh.wants.shown { return }
+    sh.surfaces[n].seen = true
+    sh.news.push(.Shown(id))
+}

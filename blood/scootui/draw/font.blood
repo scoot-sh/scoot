@@ -1,0 +1,299 @@
+/// A TrueType file held in memory: which glyph a character has, how wide it
+/// is, and how a variable font's axes move both.
+namespace scootui.draw.font
+
+pub struct Unusable { pub why: str }
+
+/// Where a table is in the file; one that is not there is empty.
+@derive(Copy)
+pub struct Table {
+    pub at: u64
+    pub len: u64
+}
+
+pub struct File {
+    pub data: Vec<u8>
+    pub units: f32
+    pub glyf: Table
+    pub gvar: Table
+    loca: Table
+    long_loca: bool
+    hmtx: Table
+    /// How many glyphs have an advance of their own; the rest have the last's.
+    advances: u64
+    glyphs: u64
+    hvar: Table
+    mvar: Table
+    avar: Table
+    fvar: Table
+    hhea: Table
+    os2: Table
+    /// The character maps, in the file's order.
+    maps: Vec<u64>
+}
+
+/// One of a variable font's axes.
+@derive(Copy)
+pub struct Axis {
+    index: u64
+    pub min: f32
+    pub middle: f32
+    pub max: f32
+}
+
+/// The highest and lowest a font says its letters go, in its own units.
+@derive(Copy)
+pub struct Lines {
+    pub ascent: f32
+    pub descent: f32
+}
+
+const MAX_FILE: u64 = 67_108_864
+const MAX_AXES: u64 = 32
+
+pub fn File.u8(f: File, at: u64) -> u8 { if at < f.data.len() { f.data[at] } else { 0 } }
+
+pub fn File.u16(f: File, at: u64) -> u64 { if at + 2 <= f.data.len() { std.bytes.load_u16_be(f.data, at).to_u64() } else { 0 } }
+
+pub fn File.i16(f: File, at: u64) -> i64 { if at + 2 <= f.data.len() { std.bytes.load_i16_be(f.data, at).to_i64() } else { 0 } }
+
+pub fn File.u32(f: File, at: u64) -> u64 { if at + 4 <= f.data.len() { std.bytes.load_u32_be(f.data, at).to_u64() } else { 0 } }
+
+priv fn File.fixed(f: File, at: u64) -> f32 { f.u32(at).to_u32().to_i32().to_f32() / 65536.0 }
+
+/// Reads the font at `path` whole. A pipe in its place neither blocks nor is
+/// read.
+pub fn File.read(path: str) -> File needs { std.sys.Fs } fails { Unusable } {
+    let data = try { std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch { std.sys.IoError { .. } => fail Unusable { why: "cannot read $path" } }
+    try { File.parse(move data)? } catch { Unusable { why } => fail Unusable { why: "$path: $why" } }
+}
+
+pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } {
+    let none = Table { at: 0, len: 0 }
+    let f = File { data: move data, units: 0.0, glyf: none, gvar: none, loca: none, long_loca: false, hmtx: none, advances: 0, glyphs: 0, hvar: none, mvar: none, avar: none, fvar: none, hhea: none, os2: none, maps: [] }
+    let magic = f.u32(0)
+    if magic != 0x00010000 && magic != 0x74727565 { fail Unusable { why: "not a TrueType font" } }
+    let head = f.table(0x68656164)
+    f.units = f.u16(head.at + 18).to_f32()
+    f.long_loca = f.u16(head.at + 50) != 0
+    f.glyf = f.table(0x676c7966)
+    f.loca = f.table(0x6c6f6361)
+    f.gvar = f.table(0x67766172)
+    f.hmtx = f.table(0x686d7478)
+    f.hhea = f.table(0x68686561)
+    f.advances = f.u16(f.hhea.at + 34)
+    f.glyphs = f.u16(f.table(0x6d617870).at + 4)
+    f.hvar = f.table(0x48564152)
+    f.mvar = f.table(0x4d564152)
+    f.avar = f.table(0x61766172)
+    f.fvar = f.table(0x66766172)
+    f.os2 = f.table(0x4f532f32)
+    if head.len == 0 || f.units < 16.0 || f.loca.len == 0 || f.glyf.len == 0 || f.advances == 0 { fail Unusable { why: "it has no TrueType outlines" } }
+    f.find_maps()
+    if f.maps.len() == 0 { fail Unusable { why: "it has no Unicode character map" } }
+    f
+}
+
+priv fn File.table(f: File, tag: u64) -> Table {
+    for i in 0..f.u16(4) {
+        let at = 12 + i * 16
+        if f.u32(at) == tag {
+            let t = Table { at: f.u32(at + 8), len: f.u32(at + 12) }
+            return if t.at + t.len <= f.data.len() { t } else { Table { at: 0, len: 0 } }
+        }
+    }
+    Table { at: 0, len: 0 }
+}
+
+priv fn File.find_maps(mut f: File) {
+    let cmap = f.table(0x636d6170)
+    for i in 0..f.u16(cmap.at + 2) {
+        let entry = cmap.at + 4 + i * 8
+        let (platform, encoding) = (f.u16(entry), f.u16(entry + 2))
+        let map = cmap.at + f.u32(entry + 4)
+        let format = f.u16(map)
+        let unicode = platform == 0 || platform == 3 && (encoding == 1 || encoding == 10)
+        if unicode && (format == 4 || format == 12) { f.maps.push(map) }
+    }
+}
+
+/// The glyph drawn for `c`; 0 when the font has none.
+pub fn File.glyph(f: File, c: u32) -> u64 {
+    for map in f.maps {
+        let id = if f.u16(map) == 12 { f.grouped(map, c.to_u64()) } else { f.segmented(map, c.to_u64()) }
+        if id != 0 { return id }
+    }
+    0
+}
+
+priv fn File.grouped(f: File, map: u64, c: u64) -> u64 {
+    let (lo, hi): (u64, u64) = (0, f.u32(map + 12))
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let at = map + 16 + mid * 12
+        if c < f.u32(at) { hi = mid } else if c > f.u32(at + 4) { lo = mid + 1 } else { return (f.u32(at + 8) + c - f.u32(at)) & 0xffff }
+    }
+    0
+}
+
+priv fn File.segmented(f: File, map: u64, c: u64) -> u64 {
+    if c > 0xffff { return 0 }
+    let twice = f.u16(map + 6) & 0xfffe
+    let (lo, hi): (u64, u64) = (0, twice / 2)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if f.u16(map + 14 + mid * 2) < c { lo = mid + 1 } else { hi = mid }
+    }
+    if lo * 2 >= twice { return 0 }
+    let at = map + 16 + twice + lo * 2
+    let start = f.u16(at)
+    if start > c { return 0 }
+    let delta = f.u16(at + twice)
+    let slot = at + twice * 2
+    let range = f.u16(slot)
+    if range == 0 { return (c + delta) & 0xffff }
+    let id = f.u16(slot + range + 2 * (c - start))
+    if id == 0 { 0 } else { (id + delta) & 0xffff }
+}
+
+/// Where the outline of glyph `id` is; empty for a blank one.
+pub fn File.outline(f: File, id: u64) -> Table {
+    if id >= f.glyphs { return Table { at: 0, len: 0 } }
+    let (from, to) = if f.long_loca { (f.u32(f.loca.at + id * 4), f.u32(f.loca.at + id * 4 + 4)) } else { (f.u16(f.loca.at + id * 2) * 2, f.u16(f.loca.at + id * 2 + 2) * 2) }
+    if to <= from || to > f.glyf.len { Table { at: 0, len: 0 } } else { Table { at: f.glyf.at + from, len: to - from } }
+}
+
+/// The advance of glyph `id` before its axes move it.
+pub fn File.advance(f: File, id: u64) -> f32 {
+    if id >= f.glyphs { 0.0 } else { f.u16(f.hmtx.at + std.num.min(id, f.advances - 1) * 4).to_f32() }
+}
+
+/// How far the axes move the advance of glyph `id`, where the font lists it.
+pub fn File.advance_delta(f: File, id: u64, coords: [i64]) -> Option<f32> {
+    if f.hvar.len == 0 { return .None }
+    let map = f.u32(f.hvar.at + 8)
+    let (outer, inner): (u64, u64) = if map == 0 { (0, id) } else {
+        let at = f.hvar.at + map
+        let (long, form) = (f.u8(at) != 0, f.u8(at + 1).to_u64())
+        let count = if long { f.u32(at + 2) } else { f.u16(at + 2) }
+        if count == 0 { return .None }
+        let size = (form >> 4 & 3) + 1
+        let entry = at + (if long { 6 } else { 4 }) + std.num.min(id, count - 1) * size
+        let n: u64 = 0
+        for i in 0..size { n = n << 8 | f.u8(entry + i).to_u64() }
+        let bits = (form & 15).to_u32() + 1
+        (n >> bits, n & ((1 << bits) - 1))
+    }
+    .Some(f.delta(f.hvar.at + f.u32(f.hvar.at + 4), outer, inner, coords))
+}
+
+pub fn File.has_advance_deltas(f: File) -> bool { f.hvar.len != 0 }
+
+/// One value of a variation store at `store`, for the axes at `coords`.
+priv fn File.delta(f: File, store: u64, outer: u64, inner: u64, coords: [i64]) -> f32 {
+    if outer >= f.u16(store + 6) { return 0.0 }
+    let regions = store + f.u32(store + 2)
+    let set = store + f.u32(store + 8 + outer * 4)
+    let (items, words, count) = (f.u16(set), f.u16(set + 2), f.u16(set + 4))
+    if inner >= items { return 0.0 }
+    let wide: u64 = if words & 0x8000 != 0 { 2 } else { 1 }
+    let long = words & 0x7fff
+    let at = set + 6 + count * 2 + inner * (long + count) * wide
+    let sum: f32 = 0.0
+    for i in 0..count {
+        let first = i < long
+        let value = if first && wide == 2 { f.u32(at).to_u32().to_i32().to_f32() } else if first || wide == 2 { f.i16(at).to_f32() } else { f.u8(at).to_i8().to_f32() }
+        at += if first { 2 * wide } else { wide }
+        sum += value * f.region(regions, f.u16(set + 6 + i * 2), coords)
+    }
+    sum
+}
+
+/// How much region `index` of a store's list counts at `coords`, 0 to 1.
+priv fn File.region(f: File, regions: u64, index: u64, coords: [i64]) -> f32 {
+    let axes = f.u16(regions)
+    if index >= f.u16(regions + 2) { return 0.0 }
+    let whole: f32 = 1.0
+    for i in 0..coords.len() {
+        let at = regions + 4 + (index * axes + i) * 6
+        let share = tent(coords[i], f.i16(at), f.i16(at + 2), f.i16(at + 4))
+        if share == 0.0 { return 0.0 }
+        whole = whole * share
+    }
+    whole
+}
+
+priv fn tent(v: i64, start: i64, peak: i64, end: i64) -> f32 {
+    if start > peak || peak > end || start < 0 && end > 0 || peak == 0 || v == peak { return 1.0 }
+    if v <= start || v >= end { return 0.0 }
+    if v < peak { (v - start).to_f32() / (peak - start).to_f32() } else { (end - v).to_f32() / (end - peak).to_f32() }
+}
+
+/// The font's line, ascent and descent, with its axes at `coords`.
+pub fn File.lines(f: File, coords: [i64]) -> Lines {
+    Lines {
+        ascent: f.line(coords, f.i16(f.hhea.at + 4), 68, 0x68617363, f.i16(f.os2.at + 74), 0x68636c61),
+        descent: f.line(coords, f.i16(f.hhea.at + 6), 70, 0x68647363, 0 - f.i16(f.os2.at + 76), 0x68636c64),
+    }
+}
+
+/// The measure at `typo` of OS/2 where the font asks for it, else its header's,
+/// else whichever of OS/2's is set.
+priv fn File.line(f: File, coords: [i64], header: i64, typo: u64, typo_tag: u64, windows: i64, windows_tag: u64) -> f32 {
+    if f.os2.len == 0 { return header.to_f32() }
+    let own = f.i16(f.os2.at + typo)
+    let asks = f.u16(f.os2.at) >= 4 && f.u16(f.os2.at + 62) & 128 != 0
+    if asks { return f.metric(coords, own, typo_tag) }
+    if header != 0 { header.to_f32() } else if own != 0 { f.metric(coords, own, typo_tag) } else { f.metric(coords, windows, windows_tag) }
+}
+
+priv fn File.metric(f: File, coords: [i64], value: i64, tag: u64) -> f32 {
+    if f.mvar.len == 0 || coords.len() == 0 { return value.to_f32() }
+    let size = f.u16(f.mvar.at + 6)
+    let store = f.mvar.at + f.u16(f.mvar.at + 10)
+    for i in 0..f.u16(f.mvar.at + 8) {
+        let at = f.mvar.at + 12 + i * size
+        if f.u32(at) == tag { return (value.to_f32() + f.delta(store, f.u16(at + 4), f.u16(at + 6), coords)).trunc() }
+    }
+    value.to_f32()
+}
+
+pub fn File.axes(f: File) -> u64 {
+    if f.fvar.len == 0 { 0 } else { std.num.min(f.u16(f.fvar.at + 8), MAX_AXES) }
+}
+
+pub fn File.axis(f: File, tag: u64) -> Option<Axis> {
+    for index in 0..f.axes() {
+        let at = f.fvar.at + f.u16(f.fvar.at + 4) + index * 20
+        if f.u32(at) == tag {
+            let middle = f.fixed(at + 8)
+            return .Some(Axis { index, min: std.f32.min(f.fixed(at + 4), middle), middle, max: std.f32.max(f.fixed(at + 12), middle) })
+        }
+    }
+    .None
+}
+
+/// Sets one of `coords`, in 16384ths of the way to the axis' end, to `value`.
+pub fn File.turn(f: File, mut coords: Vec<i64>, axis: Axis, value: f32) {
+    let v = std.f32.clamp(value, axis.min, axis.max)
+    let share: f32 = if v == axis.middle { 0.0 } else if v < axis.middle { (v - axis.middle) / (axis.middle - axis.min) } else { (v - axis.middle) / (axis.max - axis.middle) }
+    coords[axis.index] = f.mapped(axis.index, (std.f32.clamp(share, -1.0, 1.0) * 16384.0).to_i64())
+}
+
+/// The coordinate after the font's own table of corrections.
+priv fn File.mapped(f: File, axis: u64, value: i64) -> i64 {
+    if f.avar.len == 0 || f.u16(f.avar.at + 6) != f.axes() { return value }
+    let at = f.avar.at + 8
+    for _ in 0..axis { at += 2 + f.u16(at) * 4 }
+    let count = f.u16(at)
+    if count == 0 { return value }
+    let pairs = at + 2
+    let i: u64 = 0
+    while i + 1 < count && value > f.i16(pairs + i * 4) { i += 1 }
+    let (from, to) = (f.i16(pairs + i * 4), f.i16(pairs + i * 4 + 2))
+    if i == 0 || value >= from { return std.num.clamp(value - from + to, -16384, 16384) }
+    let (old, low) = (f.i16(pairs + i * 4 - 4), f.i16(pairs + i * 4 - 2))
+    if old >= from { return low }
+    let span = from - old
+    std.num.clamp(low + ((to - low) * (value - old) + span / 2) / span, -16384, 16384)
+}
