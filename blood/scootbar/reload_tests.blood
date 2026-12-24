@@ -9,7 +9,7 @@ test "a font that was named is used or refused by name, and a pipe holds nobody 
                 let c = scootbar.config.built_in()
                 c.font = path.clone()
                 assert (try { open_font(c)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the font ${path}: ${why}"
-                c.font = ""
+                c.font = scootui.test_fonts.dejavu()
                 c.behind = [path.clone()]
                 assert (try { open_font(c)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the fallback font ${path}: ${why}"
             }

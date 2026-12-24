@@ -15,6 +15,10 @@ moves the repository to the newest release: it writes the pin, locks the
 packages again and checks the code, which takes under a minute. Then run the tests
 on Linux. On a Mac `blood check` works, and tests that need Linux do not.
 
+The shells `.#blood` and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
+since a socket's path has 107 bytes at most, and `SCOOT_TEST_FONTS`, a folder with the fonts they
+draw with. A test without its font fails and names that variable; `bench/fonts.sh` does the same for scripts.
+
 Run tests from inside a package, such as `scootbar/`:
 
     blood test . --timeout 20

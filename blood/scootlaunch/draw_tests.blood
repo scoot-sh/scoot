@@ -1,14 +1,12 @@
 namespace scootlaunch.draw
 
-const FONT: str = "/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf"
-
-fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> Panel needs { std.sys.Host, std.os.Libc } fails { scootui.draw.font.Unusable } {
+fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> Panel needs { std.sys.Host, std.os.Libc, std.r#test.Asserts } fails { scootui.draw.font.Unusable } {
     let all: Vec<scootlaunch.entry.Entry> = []
     for n in names { all.push(scootlaunch.entry.Entry { id: "${n}.desktop", name: n.clone(), exec: ["x"] }) }
     let look = scootlaunch.look.Look {}
     let ui = scootlaunch.ui.Ui.new(move all, scootlaunch.history.History.new(), 0, 5, of, scootui.line.Line.plain(scootlaunch.ui.MAX_TYPED))
     let (width, tall) = scootlaunch.layout.wanted(kind, look.font_size, look.radius, 30, 5)
-    let p = Panel.new(move ui, move look, scootui.draw.text.Text.lean(FONT, [400])?, kind, 5, width, tall, "Search")
+    let p = Panel.new(move ui, move look, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, kind, 5, width, tall, "Search")
     p.resize(scootui.shell.Size { width, height: tall, scale120: 120 })
     p
 }

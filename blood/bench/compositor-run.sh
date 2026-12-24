@@ -6,9 +6,10 @@
 #
 # CONFIG names a config.toml for it.
 set -u
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 scoot=$1 out=$2 bar=$3
 msg=${MSG:-$HOME/bar-rust-target/release/scoot}
-font=${FONT:-/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf}
+font=$FONT
 rm -rf "$out"; mkdir -p "$out"
 XDG_RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/blood-run.XXXXXX") || exit 1; export XDG_RUNTIME_DIR
 XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/config; export XDG_CONFIG_HOME
