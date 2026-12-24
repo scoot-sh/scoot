@@ -1,0 +1,50 @@
+namespace scootkit.arc
+
+/// The middle of each curve and its end.
+priv fn along(x: f32, y: f32, s: Sweep, to_x: f32, to_y: f32) -> Vec<(f32, f32)> {
+    let curves: Vec<Cubic> = []
+    let points: Vec<(f32, f32)> = []
+    if !cubics(x, y, s, to_x, to_y, mut curves) { return points }
+    let (px, py) = (x, y)
+    for c in curves {
+        points.push(((px + 3.0 * c.ax + 3.0 * c.bx + c.x) / 8.0, (py + 3.0 * c.ay + 3.0 * c.by + c.y) / 8.0))
+        points.push((c.x, c.y))
+        px = c.x
+        py = c.y
+    }
+    points
+}
+
+priv fn far(p: (f32, f32), x: f32, y: f32) -> f32 { ((p.0 - x) * (p.0 - x) + (p.1 - y) * (p.1 - y)).sqrt() }
+
+priv fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.01 }
+
+test "the two flags choose among the four ways around" {
+    // Two circles of 10 go through both ends.
+    for (large, clockwise, x, y, curves) in [(false, true, 0.0f32, 10.0f32, 1u64), (false, false, 10.0, 0.0, 1), (true, true, 10.0, 0.0, 3), (true, false, 0.0, 10.0, 3)] {
+        let p = along(0.0, 0.0, Sweep { rx: 10.0, ry: 10.0, turn: 0.0, large, clockwise }, 10.0, 10.0)
+        assert p.len() == curves * 2
+        for q in p { assert near(far(q, x, y), 10.0) }
+        assert near(far(p[p.len() - 1], 10.0, 10.0), 0.0)
+    }
+}
+
+test "radii too short grow until they reach" {
+    let p = along(0.0, 0.0, Sweep { rx: 1.0, ry: 1.0, turn: 0.0, large: false, clockwise: true }, 10.0, 0.0)
+    assert p.len() == 4
+    for q in p { assert near(far(q, 5.0, 0.0), 5.0) }
+}
+
+test "an ellipse turns by degrees" {
+    // Upright: 10 tall and 5 wide each way.
+    let p = along(0.0, 0.0, Sweep { rx: 10.0, ry: 5.0, turn: 90.0, large: false, clockwise: true }, 0.0, 20.0)
+    assert p.len() == 4 && near(p[1].0, 5.0) && near(p[1].1, 10.0)
+    for q in p { assert near((q.0 / 5.0) * (q.0 / 5.0) + (q.1 - 10.0) / 10.0 * ((q.1 - 10.0) / 10.0), 1.0) }
+}
+
+test "no way to go is nothing, no radius a line" {
+    let flat = Sweep { rx: 0.0, ry: 3.0, turn: 0.0, large: false, clockwise: true }
+    assert along(2.0, 2.0, flat, 2.0, 2.0).len() == 0
+    let p = along(0.0, 0.0, flat, 4.0, 2.0)
+    assert p.len() == 2 && near(p[0].0, 2.0) && near(p[0].1, 1.0)
+}

@@ -44,6 +44,16 @@ test "any section of its own replaces all three" {
     assert names == "clock volume tray battery " && c.placed(.Tray) && !c.placed(.Media)
 }
 
+test "a module two outputs share runs once, and an empty section is still a list" {
+    let c = taken("left = ['clock']\n[output.A]\nright = ['tray']\n[output.B]\nright = ['tray', 'volume']\n[output.C]\nleft = []")
+    let names = ""
+    for p in all_places(c) { names.push("${p.module.name()} ") }
+    assert names == "clock tray volume "
+    let into: Vec<scootbar.config.Place> = []
+    places_on(c, b"C", mut into)
+    assert into.len() == 0
+}
+
 test "the layout gap reaches those that follow it" {
     let c = taken(TWO)
     assert follow_gap(c)

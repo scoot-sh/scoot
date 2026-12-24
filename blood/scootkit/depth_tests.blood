@@ -44,6 +44,16 @@ test "a shadow stays off what its card covers whole" {
     assert t.pixel(10, 10) != 0 && t.pixel(30, 40) >> 24 > t.pixel(30, 8) >> 24
 }
 
+test "beside a straight side every row of a shadow is alike" {
+    let t = blank(80, 90)
+    let c = box(20, 60, 20, 70, 8)
+    let cast = Cast { down: 0, blur: 6, alpha: 200 }
+    shadow(mut t, c, cast, BLACK)
+    for x: i64 in 0..20 {
+        for y: i64 in 30..60 { assert t.pixel(x, y) >> 24 == cast.strength(19.5 - x.to_f64()) }
+    }
+}
+
 test "a slope is lighter at the top of the dark, darker at the bottom of the light" {
     let (dark, light) = (scootkit.tile.Color { r: 30, g: 30, b: 46 }, scootkit.tile.Color { r: 250, g: 240, b: 230 })
     assert slope(dark).bottom == dark && slope(dark).top == scootkit.tile.Color { r: 53, g: 53, b: 67 }

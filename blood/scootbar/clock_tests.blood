@@ -50,6 +50,21 @@ test "every specifier" {
     assert shown(at, -12_600, "%z") == "-0330"
 }
 
+test "a zone is asked about now, and the alarm is for the next minute" {
+    provide { std.sys.Host, scootkit.sys.Sys } {
+        provide { std.sys.Env = std.sys.Env.Test, std.sys.Clock = std.sys.Clock.Test } {
+            std.sys.Env.Test.set("TZ", "EST5EDT,M3.2.0,M11.1.0")
+            let home = zone.Zone.open()
+            // 1 July 2026, 20 seconds past midnight in London.
+            std.sys.Clock.Test.advance(std.time.Duration { ns: 1_782_864_020_000_000_000 })
+            let c = Clock.read(-1, "%H:%M %Z", home)
+            let out: Vec<u8> = []
+            c.write("%H:%M %Z", mut out)
+            assert out.to_str()? == "20:00 EDT" && c.next == 1_782_864_060
+        }
+    }
+}
+
 test "a format is checked when it is read" {
     for bad in ["", "%", "%-", "%Q", "%-R", "a\nb"] { assert wrong(bad) is .Some(_) }
     assert seconds("%T") && seconds("x %-S") && !seconds("%%S %M")

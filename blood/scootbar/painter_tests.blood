@@ -144,6 +144,23 @@ test "a warm bar is placed and painted without memory, whatever its look" {
     }
 }
 
+test "a bar painted strip by strip is the bar" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        for look in LOOKS {
+            let s = stage(look)?
+            whole(mut s)
+            s.painter.paint(s.screen, scootkit.tile.Span { lo: 0, hi: 400 }, s.shared, mut s.mods, s.config)
+            let bar = s.painter.tile.clone()
+            for lo in [0i64, 37, 74, 111, 148, 185, 222, 259, 296, 333, 370] {
+                let span = scootkit.tile.Span { lo, hi: std.num.min(lo + 37, 400) }
+                s.painter.paint(s.screen, span, s.shared, mut s.mods, s.config)
+                for y in 0..28i64 { for x in span.lo..span.hi { assert s.painter.tile.pixel(x, y) == bar.pixel(x, y) } }
+            }
+            s.shared.unmap()
+        }
+    }
+}
+
 test "a module painted alone is what it is in the whole bar" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
         for look in LOOKS {
