@@ -1,0 +1,291 @@
+/// What a wallpaper can be told: colors, and the names there are for how a
+/// picture is placed, scaled and brought in.
+namespace scootbg
+
+@derive(Copy, Eq)
+pub struct Color {
+    pub r: u8 = 0
+    pub g: u8 = 0
+    pub b: u8 = 0
+}
+
+pub const BLACK: Color = Color {}
+
+/// Why a text is no color.
+@derive(Copy, Eq)
+pub enum NoColor { NotAColor, Malformed }
+
+pub fn NoColor.says(e: NoColor) -> str {
+    match e {
+        .NotAColor => "a color starts with '#': \"#rrggbb\" (such as \"#1e1e2e\")"
+        .Malformed => "a color is '#' and six hex digits, \"#rrggbb\" (such as \"#1e1e2e\")"
+    }
+}
+
+/// The value of a hex digit, or 255.
+priv fn hex_value(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { 255 }
+}
+
+/// Reads `#rrggbb`.
+pub fn read_color(text: str) -> Result<Color, NoColor> {
+    let t = std.bytes.of_str(text)
+    if t.len() == 0 || t[0] != '#' { return .Err(.NotAColor) }
+    if t.len() != 7 { return .Err(.Malformed) }
+    for i in 1..7 { if hex_value(t[i]) == 255 { return .Err(.Malformed) } }
+    .Ok(Color {
+        r: hex_value(t[1]) * 16 + hex_value(t[2])
+        g: hex_value(t[3]) * 16 + hex_value(t[4])
+        b: hex_value(t[5]) * 16 + hex_value(t[6])
+    })
+}
+
+/// `bytes` as lowercase hex digits.
+pub fn hex_of(bytes: [u8]) -> str {
+    let digits = b"0123456789abcdef"
+    let out: Vec<u8> = []
+    for b in bytes {
+        out.push_byte(digits[(b >> 4).to_u64()])
+        out.push_byte(digits[(b & 15).to_u64()])
+    }
+    out.to_str() ?? ""
+}
+
+pub fn Color.text(c: Color) -> str { "#${hex_of([c.r, c.g, c.b])}" }
+
+/// The four bytes of a pixel, as `xrgb8888` has them.
+pub fn Color.pixel(c: Color) -> [u8; 4] { [c.b, c.g, c.r, 255] }
+
+/// How a picture meets an output's shape.
+@derive(Copy, Eq)
+pub enum Mode { Fill, Fit, Stretch, Center, Tile }
+
+pub const MODES: [Mode; 5] = [.Fill, .Fit, .Stretch, .Center, .Tile]
+
+pub fn Mode.name(m: Mode) -> str {
+    match m {
+        .Fill => "fill"
+        .Fit => "fit"
+        .Stretch => "stretch"
+        .Center => "center"
+        .Tile => "tile"
+    }
+}
+
+pub fn read_mode(text: str) -> Option<Mode> {
+    for m in MODES { if m.name() == text { return .Some(m) } }
+    .None
+}
+
+/// How new pixels are made of old ones.
+@derive(Copy, Eq)
+pub enum Filter { Lanczos3, CatmullRom, Bilinear, Nearest }
+
+pub const FILTERS: [Filter; 4] = [.Lanczos3, .CatmullRom, .Bilinear, .Nearest]
+
+pub fn Filter.name(f: Filter) -> str {
+    match f {
+        .Lanczos3 => "lanczos3"
+        .CatmullRom => "catmull-rom"
+        .Bilinear => "bilinear"
+        .Nearest => "nearest"
+    }
+}
+
+pub fn read_filter(text: str) -> Option<Filter> {
+    for f in FILTERS { if f.name() == text { return .Some(f) } }
+    .None
+}
+
+/// How a picture is drawn: its place, what fills the rest, its filter.
+@derive(Copy, Eq)
+pub struct Style {
+    pub mode: Mode = .Fill
+    pub fill: Color = BLACK
+    pub filter: Filter = .Lanczos3
+}
+
+/// How a new wallpaper comes in.
+@derive(Copy, Eq)
+pub enum Kind { None, Fade, Wipe, Grow, Bloom, Curtain, Dawn, Dusk }
+
+pub const KINDS: [Kind; 8] = [.None, .Fade, .Wipe, .Grow, .Bloom, .Curtain, .Dawn, .Dusk]
+
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .None => "none"
+        .Fade => "fade"
+        .Wipe => "wipe"
+        .Grow => "grow"
+        .Bloom => "bloom"
+        .Curtain => "curtain"
+        .Dawn => "dawn"
+        .Dusk => "dusk"
+    }
+}
+
+pub fn read_kind(text: str) -> Option<Kind> {
+    for k in KINDS { if k.name() == text { return .Some(k) } }
+    .None
+}
+
+@derive(Copy, Eq)
+pub enum Easing { Linear, EaseIn, EaseOut, EaseInOut, Smooth }
+
+pub const EASINGS: [Easing; 5] = [.Linear, .EaseIn, .EaseOut, .EaseInOut, .Smooth]
+
+pub fn Easing.name(e: Easing) -> str {
+    match e {
+        .Linear => "linear"
+        .EaseIn => "ease-in"
+        .EaseOut => "ease-out"
+        .EaseInOut => "ease-in-out"
+        .Smooth => "smooth"
+    }
+}
+
+pub fn read_easing(text: str) -> Option<Easing> {
+    for e in EASINGS { if e.name() == text { return .Some(e) } }
+    .None
+}
+
+/// A point in fractions of an output's width and height.
+@derive(Copy, Eq)
+pub struct Spot { pub x: f64, pub y: f64 }
+
+pub const MIDDLE: Spot = Spot { x: 0.5, y: 0.5 }
+
+pub const MAX_DURATION: u32 = 60000
+pub const MAX_FEATHER: u32 = 8192
+
+/// A whole transition. A bloom without a `spot` opens where the new picture
+/// is brightest.
+@derive(Copy, Eq)
+pub struct Entrance {
+    pub kind: Kind = .None
+    pub ms: u32 = 500
+    pub easing: Easing = .EaseOut
+    pub angle: f64 = 0.0
+    pub spot: Option<Spot> = .Some(MIDDLE)
+    pub feather: Option<u32> = .None
+    pub glow: Option<Color> = .None
+}
+
+pub const AT_ONCE: Entrance = Entrance {}
+
+pub fn Entrance.instant(e: Entrance) -> bool { e.kind == .None || e.ms == 0 }
+
+/// Digits only, up to `max`.
+pub fn read_digits(text: str, max: u32) -> Option<u32> {
+    let t = std.bytes.of_str(text)
+    if t.len() == 0 { return .None }
+    let n: u64 = 0
+    for c in t {
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+        if n > max.to_u64() { return .None }
+    }
+    .Some(n.to_u32())
+}
+
+/// Finite numbers only.
+priv fn number(text: str) -> Option<f64> {
+    let x: f64 = try { std.num.parse_f64(text)? } catch { _ => return .None }
+    if x - x == 0.0 { .Some(x) } else { .None }
+}
+
+/// Any number of degrees, brought to 0 up to 360.
+pub fn read_angle(text: str) -> Option<f64> {
+    let .Some(x) = number(text) else { return .None }
+    let turned = x % 360.0
+    .Some(if turned < 0.0 { turned + 360.0 } else if turned == 0.0 { 0.0 } else { turned })
+}
+
+/// `X,Y`, each 0 to 1.
+pub fn read_spot(text: str) -> Option<Spot> {
+    let .Some(comma) = scootkit.words.find(text, ",") else { return .None }
+    let .Some(x) = number(text[0..comma]) else { return .None }
+    let .Some(y) = number(text[comma + 1..text.len()]) else { return .None }
+    if x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0 { .None } else { .Some(Spot { x, y }) }
+}
+
+pub const MAX_URL: u64 = 4096
+
+pub fn is_url(text: str) -> bool { text.starts_with("http://") || text.starts_with("https://") }
+
+/// 64 hex digits, made lowercase.
+pub fn read_sha(text: str) -> Option<str> {
+    let t = std.bytes.of_str(text)
+    if t.len() != 64 { return .None }
+    let bytes: Vec<u8> = []
+    for i in 0..32 {
+        let (a, b) = (hex_value(t[i * 2]), hex_value(t[i * 2 + 1]))
+        if a == 255 || b == 255 { return .None }
+        bytes.push_byte(a * 16 + b)
+    }
+    .Some(hex_of(bytes))
+}
+
+pub const DAY: u64 = 86400
+
+/// Why a rotation cannot turn at that pace.
+@derive(Copy, Eq)
+pub enum BadPace { Format, TooShort, Uneven, TooLong }
+
+pub fn BadPace.says(e: BadPace, text: str) -> str {
+    match e {
+        .Format => "bad duration ${scootkit.words.debug(text)}: a number and `s`, `m`, `h` or `d`, such as `30m`"
+        .TooShort => "the rotation is under a minute: at least `1m` (the timer wakes at most once a minute)"
+        .Uneven => "the rotation is not a whole number of minutes: whole minutes only, such as `90s` never, `2m` instead"
+        .TooLong => "the rotation is over a week: at most `7d`"
+    }
+}
+
+/// Seconds of a duration such as `30m`: whole minutes, a minute to a week.
+pub fn read_pace(text: str) -> Result<u64, BadPace> {
+    let t = std.bytes.of_str(text)
+    if t.len() < 2 { return .Err(.Format) }
+    let unit = t[t.len() - 1]
+    let each: u64 = if unit == 's' { 1 } else if unit == 'm' { 60 } else if unit == 'h' { 3600 } else if unit == 'd' { DAY } else { return .Err(.Format) }
+    let n: u64 = 0
+    let whole = true
+    for c in t.view_of()[..t.len() - 1] {
+        if c < '0' || c > '9' { return .Err(.Format) }
+        // Past what a u64 holds the number itself is refused, not its length.
+        if n > (std.u64.MAX - (c - '0').to_u64()) / 10 { whole = false } else { n = n * 10 + (c - '0').to_u64() }
+    }
+    if !whole { return .Err(.Format) }
+    if n > 7 * DAY / each { return .Err(.TooLong) }
+    if n * each < 60 { return .Err(.TooShort) }
+    if n * each % 60 != 0 { .Err(.Uneven) } else { .Ok(n * each) }
+}
+
+pub const MAX_PROFILE: u64 = 64
+
+/// Why `name` names no profile; `None` when it does.
+pub fn profile_problem(name: str) -> Option<str> {
+    let takes = "a profile name is 1 to 64 of A-Z, a-z, 0-9, '.', '_' and '-', not starting with '.' and without '..'"
+    if name == "" { return .Some("the profile name is empty (${takes})") }
+    for c in name.chars() {
+        let n = c.to_u64()
+        let fine = n >= 48 && n <= 57 || n >= 65 && n <= 90 || n >= 97 && n <= 122 || c == '.' || c == '_' || c == '-'
+        if !fine {
+            let one = ""
+            one.push_scalar(c)
+            let shown = scootkit.words.debug(one)
+            // A single letter goes in single marks.
+            let inner = shown[1..shown.len() - 1]
+            let mark = if c == '"' { "\"" } else if c == '\'' { "\\'" } else { inner }
+            return .Some("the profile name has '${mark}' (${takes})")
+        }
+    }
+    if name.len() > MAX_PROFILE { return .Some("the profile name is too long (${takes})") }
+    if name.starts_with(".") || name.contains("..") { return .Some("the profile name has a leading '.' or '..' (${takes})") }
+    .None
+}
+
+pub const MAX_WORKSPACE_NAME: u64 = 256
+/// Workspaces with a wallpaper of their own, at once.
+pub const MAX_WORKSPACES: u64 = 64
+/// Outputs with a wallpaper of their own that are remembered.
+pub const MAX_OUTPUTS: u64 = 256

@@ -1,0 +1,228 @@
+/// Scaling a picture a row at a time, to the bit as the Rust daemon does.
+namespace scootbg
+
+/// For each new pixel, the old ones it is made of and how much of each, in
+/// parts of 32768.
+pub struct Taps {
+    priv first: Vec<u32>
+    priv count: Vec<u32>
+    priv parts: Vec<i32>
+    priv room: u64
+}
+
+priv const PI: f32 = 3.14159265
+
+priv fn sinc(x: f32) -> f32 { if x == 0.0 { 1.0 } else { x.sin() / x } }
+
+/// How much a pixel `x` away counts.
+priv fn Filter.at(f: Filter, x: f32) -> f32 {
+    let x = if x < 0.0 { -x } else { x }
+    let third: f32 = 1.0 / 3.0
+    let sixth: f32 = 1.0 / 6.0
+    match f {
+        .Lanczos3 => {
+            if x >= 3.0 { return 0.0 }
+            let d = PI * x
+            sinc(d) * sinc(d * third)
+        }
+        .CatmullRom => {
+            let (x2, x3) = (x * x, x * x * x)
+            if x < 1.0 { (9.0 * x3 - 15.0 * x2 + 6.0) * sixth } else if x < 2.0 { (-3.0 * x3 + 15.0 * x2 - 24.0 * x + 12.0) * sixth } else { 0.0 }
+        }
+        .Bilinear => if x < 1.0 { 1.0 - x } else { 0.0 }
+        .Nearest => 0.0
+    }
+}
+
+/// The taps to make `to` pixels of `from`.
+priv fn Taps.new(f: Filter, from: u32, to: u32) -> Taps {
+    let t = Taps { first: [], count: [], parts: [], room: 1 }
+    if f == .Nearest {
+        let step = (from.to_u64() << 32) / to.to_u64()
+        for i in 0..to.to_u64() {
+            t.first.push(std.num.min((i * step + step / 2) >> 32, from.to_u64() - 1).to_u32())
+            t.count.push(1)
+            t.parts.push(32768)
+        }
+        return t
+    }
+    let reach: f32 = match f {
+        .Lanczos3 => 3.0
+        .CatmullRom => 2.0
+        _ => 1.0
+    }
+    let (inn, scale): (f32, f32) = (from.to_f32(), from.to_f32() / to.to_f32())
+    let stretch: f32 = if scale > 1.0 { scale } else { 1.0 }
+    let room = std.f32.round(reach * 2.0 * stretch).to_u32()
+    let half: f32 = (room / 2).to_f32()
+    let shrink: f32 = 1.0 / stretch
+    t.room = room.to_u64()
+    let weights: Vec<f32> = []
+    let whole: Vec<i64> = []
+    for i in 0..to {
+        let middle: f32 = (i.to_f32() + 0.5) * scale
+        if middle > inn { middle = inn }
+        let low = std.f32.floor(middle - half)
+        let start = if low > 0.0 { low.to_u32() } else { 0 }
+        let high = std.f32.ceil(middle + half)
+        let end = std.num.min(if high < inn { high.to_u32() } else { from }, start + room)
+        let center: f32 = middle - 0.5
+        weights.clear()
+        let sum: f32 = 0.0
+        for k in start..end {
+            let d: f32 = k.to_f32() - center
+            let w = f.at((if d < 0.0 { -d } else { d }) * shrink)
+            weights.push(w)
+            sum += w
+        }
+        if sum == 0.0 {
+            let one = std.f32.round(center - start.to_f32())
+            let at = if one > 0.0 { std.num.min(one.to_u64(), weights.len() - 1) } else { 0 }
+            for k in 0..weights.len() { weights[k] = if k == at { 1.0 } else { 0.0 } }
+        } else {
+            let part: f32 = 1.0 / sum
+            for k in 0..weights.len() { weights[k] = weights[k] * part }
+        }
+        whole.clear()
+        for w in weights { whole.push(std.num.max(-32768, std.num.min(32767, std.f64.round(w.to_f64() * 32768.0).to_i64()))) }
+        settle(mut whole)
+        t.first.push(start)
+        t.count.push(end - start)
+        for k in 0..t.room { t.parts.push(if k < whole.len() { whole[k].to_i32() } else { 0 }) }
+    }
+    t
+}
+
+/// Gives what rounding took to the largest parts, so that all add up to 32768.
+priv fn settle(mut parts: Vec<i64>) {
+    let left: i64 = 32768
+    for p in parts { left -= p }
+    let below = std.i64.MAX
+    let after: u64 = 0
+    while left != 0 {
+        // The largest part not yet asked; of equals, the first.
+        let best: Option<u64> = .None
+        let most: i64 = -1
+        for k in 0..parts.len() {
+            let size = std.num.max(parts[k], -parts[k])
+            if (size < below || size == below && k >= after) && size > most {
+                most = size
+                best = .Some(k)
+            }
+        }
+        let .Some(k) = best else { return }
+        let d = if left > 0 { std.num.min(left, 32767 - parts[k]) } else { std.num.max(left, -32768 - parts[k]) }
+        below = most
+        after = k + 1
+        parts[k] = parts[k] + d
+        left -= d
+    }
+}
+
+/// Makes the rows of a scaled picture. The pixels are four bytes each, of
+/// which the last is not used.
+pub struct Scaler {
+    priv from: Area
+    priv to: Size
+    priv across: Option<Taps>
+    priv down: Option<Taps>
+    /// One row, scaled down but not yet across.
+    priv middle: Vec<u8>
+}
+
+pub fn Scaler.new(f: Filter, from: Area, to: Size) -> Scaler {
+    Scaler {
+        from
+        to
+        across: if from.w == to.w { .None } else { .Some(Taps.new(f, from.w, to.w)) }
+        down: if from.h == to.h { .None } else { .Some(Taps.new(f, from.h, to.h)) }
+        middle: std.Vec.zeroed_u8(from.w.to_u64() * 4 + 16)
+    }
+}
+
+priv const HALF: i32 = 16384
+
+priv fn byte_of(x: i32) -> u8 {
+    let y = x >> 15
+    if y < 0 { 0 } else if y > 255 { 255 } else { y.to_u8() }
+}
+
+/// Writes row `y` of the scaled picture to `out`, which has 16 bytes to
+/// spare. `px` is the whole picture, `stride` pixels a row.
+@budget(max_heap_allocs: 0)
+pub fn Scaler.row(mut s: Scaler, px: [u8], stride: u32, y: u32, mut out: [u8]) {
+    let skip = stride.to_u64() * 4
+    let left = s.from.x.to_u64() * 4
+    let wide = s.from.w.to_u64() * 4
+    match s.down {
+        .None => {
+            let at = (s.from.y + y).to_u64() * skip + left
+            if s.across is .None {
+                let _ = std.slice.copy_bytes(mut out[0..wide], px[at..at + wide])
+                return
+            }
+            let mid = s.middle.view_of_mut()
+            let _ = std.slice.copy_bytes(mut mid[0..wide], px[at..at + wide])
+        }
+        .Some(t) => {
+            let first = (s.from.y + t.first[y.to_u64()]).to_u64() * skip + left
+            let parts = t.parts.view_of()[y.to_u64() * t.room..y.to_u64() * t.room + t.count[y.to_u64()].to_u64()]
+            if s.across is .None {
+                squash(px, first, skip, parts, wide, mut out)
+                return
+            }
+            squash(px, first, skip, parts, wide, mut s.middle.view_of_mut())
+        }
+    }
+    if s.across is .Some(t) { spread(s.middle.view_of(), t, s.to.w.to_u64(), mut out) }
+}
+
+/// One row of rows: `wide` bytes from `first` on, and as many below each other
+/// as there are parts, `skip` bytes apart.
+priv fn squash(px: [u8], first: u64, skip: u64, parts: [i32], wide: u64, mut out: [u8]) {
+    let x: u64 = 0
+    while x + 16 <= wide {
+        let a = std.simd.i32x8.splat(HALF)
+        let b = std.simd.i32x8.splat(HALF)
+        let at = first + x
+        for k in 0..parts.len() {
+            let p = std.simd.i32x8.splat(parts[k])
+            a = a + image.expand8(px, at) * p
+            b = b + image.expand8(px, at + 8) * p
+            at += skip
+        }
+        store8(a, mut out, x)
+        store8(b, mut out, x + 8)
+        x += 16
+    }
+    while x < wide {
+        let sum = HALF
+        let at = first + x
+        for k in 0..parts.len() {
+            sum += px[at].to_i32() * parts[k]
+            at += skip
+        }
+        out[x] = byte_of(sum)
+        x += 1
+    }
+}
+
+priv fn store8(v: simd<i32, 8>, mut out: [u8], at: u64) {
+    let a = std.simd.i32x8.to_array(std.simd.i32x8.clamp(v >> std.simd.i32x8.splat(15), 0, 255))
+    for i in 0..8 { out[at + i] = a[i].to_u8() }
+}
+
+/// Scales one row across.
+priv fn spread(row: [u8], t: Taps, to: u64, mut out: [u8]) {
+    for x in 0..to {
+        let sum = std.simd.i32x4.splat(HALF)
+        let at = t.first[x].to_u64() * 4
+        let from = x * t.room
+        for k in from..from + t.count[x].to_u64() {
+            sum = sum + image.expand4(row, at) * std.simd.i32x4.splat(t.parts[k])
+            at += 4
+        }
+        let a = std.simd.i32x4.to_array(std.simd.i32x4.clamp(sum >> std.simd.i32x4.splat(15), 0, 255))
+        for i in 0..4 { out[x * 4 + i] = a[i].to_u8() }
+    }
+}

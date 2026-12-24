@@ -1,0 +1,116 @@
+/// Words as the Rust apps put them in their messages.
+namespace scootkit.words
+
+priv fn hidden(c: u64) -> bool {
+    c < 32 || c >= 0x7f && c < 0xa0 || c == 0xad || c >= 0x200b && c <= 0x200f || c >= 0x2028 && c <= 0x202e || c >= 0x2060 && c <= 0x206f || c == 0xfeff || c >= 0xe000 && c <= 0xf8ff
+}
+
+/// `text` in quotes, with whatever would not show spelled out.
+pub fn debug(text: str) -> str {
+    let out = "\""
+    for c in text.chars() {
+        match c {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            '\0' => out.push("\\0")
+            _ if hidden(c.to_u64()) => {
+                let hex = std.text.Builder.new()
+                hex.push_hex(c.to_u64(), 1, .Lower)
+                out.push("\\u{${hex.finish()}}")
+            }
+            _ => out.push_scalar(c)
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// Where `what` first is in `text`.
+pub fn find(text: str, what: str) -> Option<u64> { try { .Some(text.find(what)?) } catch { _ => .None } }
+
+/// Where `what` last is in `text`.
+pub fn rfind(text: str, what: str) -> Option<u64> {
+    let last: Option<u64> = .None
+    let from: u64 = 0
+    while find(text[from..text.len()].clone(), what) is .Some(at) {
+        last = .Some(from + at)
+        from += at + 1
+    }
+    last
+}
+
+/// `x` as short as reads back the same, never with an exponent.
+pub fn plain(x: f64) -> str {
+    let text = "${x}"
+    if text.ends_with(".0") { return text[0..text.len() - 2].clone() }
+    let .Some(e) = find(text, "e") else { return text }
+    let power = std.num.parse_i64(text[e + 1..text.len()]) ?? 0
+    let minus = text.starts_with("-")
+    let digits = ""
+    let point: i64 = 0
+    let seen = false
+    for c in text[0..e].chars() {
+        if c == '.' { seen = true } else if c != '-' {
+            digits.push_scalar(c)
+            if !seen { point += 1 }
+        }
+    }
+    point += power
+    let sign = if minus { "-" } else { "" }
+    if point <= 0 { return "${sign}0.${zeros(-point)}${digits}" }
+    let len = digits.len().to_i64()
+    if point >= len { return "${sign}${digits}${zeros(point - len)}" }
+    "${sign}${digits[0..point.to_u64()]}.${digits[point.to_u64()..digits.len()]}"
+}
+
+priv fn zeros(n: i64) -> str {
+    let out = ""
+    for _ in 0..n { out.push("0") }
+    out
+}
+
+priv fn letters(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+/// How many letters must be changed, added or dropped to make `a` of `b`.
+priv fn distance(a: str, b: str) -> u64 {
+    let to: Vec<u64> = []
+    for c in b.chars() { to.push(c.to_u64()) }
+    let above: Vec<u64> = []
+    for j in 0..to.len() + 1 { above.push(j) }
+    let row: u64 = 0
+    for c in a.chars() {
+        let corner = above[0]
+        row += 1
+        above[0] = row
+        for j in 0..to.len() {
+            let swap = corner + (if to[j] == c.to_u64() { 0 } else { 1 })
+            corner = above[j + 1]
+            above[j + 1] = std.num.min(swap, std.num.min(above[j + 1], above[j]) + 1)
+        }
+    }
+    above[to.len()]
+}
+
+/// The candidate `input` is likely a slip of the pen for.
+pub fn suggest(input: str, candidates: [str]) -> Option<str> {
+    let best: Option<u64> = .None
+    let least = std.u64.MAX
+    for i in 0..candidates.len() {
+        if candidates[i] == input { continue }
+        let d = distance(input, candidates[i])
+        if d < least {
+            least = d
+            best = .Some(i)
+        }
+    }
+    let .Some(i) = best else { return .None }
+    let longest = std.num.max(letters(input), letters(candidates[i]))
+    if least <= std.num.min(longest / 4 + 1, 3) && least < longest { .Some(candidates[i].clone()) } else { .None }
+}

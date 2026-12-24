@@ -1,0 +1,105 @@
+/// Drawing a picture into the pixels of an output.
+namespace scootbg
+
+pub fn fill_with(mut out: [u8], c: Color) {
+    let p = c.pixel()
+    if out.len() < 4 { return }
+    for i in 0..4 { out[i] = p[i] }
+    double(mut out, 4)
+}
+
+/// Repeats the first `done` bytes until `out` is full.
+priv fn double(mut out: [u8], done: u64) {
+    let have = done
+    while have > 0 && have < out.len() {
+        let n = std.num.min(have, out.len() - have)
+        std.slice.copy_within(mut out, have, 0, n)
+        have += n
+    }
+}
+
+/// How many bytes an output's pixels take; nothing for one no picture could
+/// be made for.
+pub fn pixels_of(o: Size) -> Option<u64> {
+    if o.w == 0 || o.h == 0 || o.w > 65535 || o.h > 65535 || o.w.to_u64() * o.h.to_u64() * 4 > std.i32.MAX.to_u64() { .None } else { .Some(o.w.to_u64() * o.h.to_u64() * 4) }
+}
+
+/// Draws `b` into `out`, the pixels of an output of size `o`. False when
+/// there is nothing to draw.
+pub fn draw_picture(b: Bitmap, s: Style, o: Size, mut out: [u8]) -> bool {
+    let .Some(p) = place_picture(s.mode, b.lie.turned(b.size), o) else { return false }
+    if !p.tiled && p.size != o { fill_with(mut out, s.fill) }
+    let from = b.lie.stored(p.crop, b.size)
+    let to = b.lie.turned(p.size)
+    let scaler = Scaler.new(s.filter, from, to)
+    let line = std.Vec.zeroed_u8(to.w.to_u64() * 4 + 16)
+    for y in 0..to.h {
+        scaler.row(b.px, b.size.w, y, mut line.view_of_mut())
+        lay(line, b.lie, to, y, p.at, o, mut out)
+    }
+    if p.tiled { repeat(mut out, p.size, o) }
+    true
+}
+
+/// Lays row `y` of the picture where it goes, blue first.
+@budget(max_heap_allocs: 0)
+priv fn lay(line: [u8], l: Lie, size: Size, y: u32, at: Size, o: Size, mut out: [u8]) {
+    let across = if l.back_y { size.h - 1 - y } else { y }
+    let start = if l.back_x { size.w - 1 } else { 0 }
+    let (x0, y0) = if l.swapped { (across, start) } else { (start, across) }
+    let to = ((y0 + at.h).to_u64() * o.w.to_u64() + (x0 + at.w).to_u64()).to_i64() * 4
+    let step: i64 = if l.swapped { o.w.to_i64() * 4 } else { 4 }
+    if l.back_x { step = -step }
+    let from: u64 = 0
+    for _ in 0..size.w {
+        let t = to.to_u64()
+        out[t] = line[from + 2]
+        out[t + 1] = line[from + 1]
+        out[t + 2] = line[from]
+        out[t + 3] = 255
+        from += 4
+        to += step
+    }
+}
+
+priv fn repeat(mut out: [u8], tile: Size, o: Size) {
+    let (row, have) = (o.w.to_u64() * 4, tile.w.to_u64() * 4)
+    for y in 0..tile.h.to_u64() { double(mut out[y * row..y * row + row], have) }
+    double(mut out[0..row * o.h.to_u64()], row * tile.h.to_u64())
+}
+
+/// The size of a picture brought down to `max` pixels a side.
+pub fn sample_size(s: Size, max: u32) -> Size {
+    let long = std.num.max(s.w, s.h)
+    if long <= max || long == 0 { return s }
+    Size { w: within(share(s.w, max, long), 1, max), h: within(share(s.h, max, long), 1, max) }
+}
+
+/// The picture as it shows, brought down to `max` pixels a side by averages,
+/// as a binary pixel map.
+pub fn sample(b: Bitmap, max: u32) -> Vec<u8> {
+    let shown = b.lie.turned(b.size)
+    let to = sample_size(shown, max)
+    let out = std.bytes.of_str("P6\n${to.w} ${to.h}\n255\n")
+    let (sw, sh, tw, th) = (shown.w.to_u64(), shown.h.to_u64(), to.w.to_u64(), to.h.to_u64())
+    let sums: Vec<u64> = []
+    for ty in 0..th {
+        sums.clear()
+        for _ in 0..tw * 3 { sums.push(0) }
+        let (y0, y1) = (ty * sh / th, (ty + 1) * sh / th)
+        for y in y0..y1 {
+            for tx in 0..tw {
+                for x in tx * sw / tw..(tx + 1) * sw / tw {
+                    let a = b.lie.stored(Area { x: x.to_u32(), y: y.to_u32(), w: 1, h: 1 }, b.size)
+                    let at = (a.y.to_u64() * b.size.w.to_u64() + a.x.to_u64()) * 4
+                    for i in 0..3 { sums[tx * 3 + i] = sums[tx * 3 + i] + b.px[at + i].to_u64() }
+                }
+            }
+        }
+        for tx in 0..tw {
+            let n = std.num.max((y1 - y0) * ((tx + 1) * sw / tw - tx * sw / tw), 1)
+            for i in 0..3 { out.push_byte(((sums[tx * 3 + i] + n / 2) / n).to_u8()) }
+        }
+    }
+    out
+}
