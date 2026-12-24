@@ -1,4 +1,5 @@
 use super::*;
+use scoot_rt::test_support::hang_up;
 
 fn pair() -> (Link, UnixStream) {
     let (ours, theirs) = UnixStream::pair().unwrap();
@@ -46,12 +47,12 @@ fn two_responses_at_once_are_two() {
 #[test]
 fn an_end_a_cut_frame_and_a_frame_over_the_cap_are_errors() {
     let (mut link, greetd) = pair();
-    drop(greetd);
+    hang_up(greetd);
     assert!(matches!(link.recv(), Err(Error::Closed)));
 
     let (mut link, mut greetd) = pair();
     greetd.write_all(&framed(PROMPT)[..9]).unwrap();
-    drop(greetd);
+    hang_up(greetd);
     assert!(matches!(link.recv(), Err(Error::Truncated)));
 
     let (mut link, mut greetd) = pair();

@@ -34,12 +34,12 @@ test "a warm frame from the GPU to the screen takes no memory, with the pointer 
         w.keymap = -1
         let p = scoot.paint.Painter.new(width, height)
         let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc)
-        assert h.pave(mut card, mut g)
+        assert h.pave(mut card, mut g, [])
         g.screens.push(w.outputs[0].id)
         assert g.draw(mut p, mut w) == ""
         h.monitor.drew(p.damage_of(w.outputs[0].id))
         for on_a_plane in [true, false] {
-            if !on_a_plane && h.lane.take() is .Some(l) { let _ = l.route.refuse(.Drawn { hand: .Over, kind: 0 }, std.os.EINVAL); h.lane = .Some(l) }
+            if !on_a_plane && h.lane.take() is .Some(l) { let _ = l.feed.route.refuse(.Drawn { hand: .Over, kind: 0 }, std.os.EINVAL); h.lane = .Some(l) }
             for i in 0u64..8 { if step(mut h, mut card, mut g, mut p, mut w, mut shapes, i) is .Waits { wait(mut h, card) } }
             for i in 8u64..20 { assert warm(mut h, mut card, mut g, mut p, mut w, mut shapes, i) is .Waits; wait(mut h, card) }
         }
@@ -47,7 +47,7 @@ test "a warm frame from the GPU to the screen takes no memory, with the pointer 
         assert p.plan.lag.n > 0 && g.catch_up(mut p, mut w) == "" && p.plan.lag.n == 0
         // New buffers have nothing in them, whatever the screen showed before.
         h.leave_lane()
-        assert h.monitor.is_lit() && h.pave(mut card, mut g) && !h.monitor.is_lit()
+        assert h.monitor.is_lit() && h.pave(mut card, mut g, []) && !h.monitor.is_lit()
         h.unpave(mut card)
         assert h.spent.len() == 4 && h.lane is .None
         for t in h.spent { g.glass.untarget(t) }

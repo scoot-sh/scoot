@@ -12,6 +12,8 @@ pub struct Plan {
     pub ground: u32 = 0
     /// Of what was drawn on a screen alone, the parts that memory lacks.
     pub lag: scoot.world.Damage = scoot.world.Damage {}
+    /// Where clients' pictures changed since the GPU last drew from them.
+    pub news: scoot.world.Damage = scoot.world.Damage {}
     /// What was drawn last.
     pub shown: Vec<scoot.world.Piece> = []
     /// Nothing drawn before counts: the frame is new.

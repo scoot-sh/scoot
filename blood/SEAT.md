@@ -143,9 +143,9 @@ longer than a build.
   acceleration), touch screens, lids. Suspend has nothing of its own in either:
   a flip that is lost over it is given up after a second.
 - **A pointer on a plane, atomic commits and showing without reading back** come only with
-  the GPU, as in Rust (`GPU.md`, "On a screen"). Drawn by the CPU, a screen uses the
-  legacy requests alone, and nothing has a variable refresh. So gamma goes by
-  the old request alone; Rust can also use an atomic commit, which Apple's driver needs.
+  the GPU, as in Rust (`GPU.md`, "On a screen"). Drawn by the CPU, a screen flips by the
+  old request, and nothing has a variable refresh. Setting a mode and night light go by
+  atomic commits with either, where the card has them (`SCREENS2.md`).
 - **`wlr-output-management` can be read, not changed**, as in Rust, which refuses every
   plan on every backend: where screens are is the config's to say.
 - A screen whose switch is refused says so nowhere; Rust tells `wlr-output-power` clients.

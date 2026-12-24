@@ -18,9 +18,9 @@ here says that a GPU makes scoot faster.
   what changed is copied to it.
 - The shader does the CPU's own integer arithmetic, so the pictures can be equal
   and not just alike.
-- Headless and nested, the finished parts are read back into the frame in memory. **On a
-  screen nothing is read back**: the GPU draws in the buffers that the screen shows
-  ("On a screen" below), and memory catches up only when somebody takes a picture.
+- Headless, and nested in a host that takes no dma-bufs, the finished parts are read back into
+  the frame in memory. **On a screen, and in a host on the same GPU, nothing is read back**: the
+  GPU draws in the buffers that are shown ("On a screen" below), and memory catches up only when somebody takes a picture.
 
 ## What was compared
 
@@ -63,12 +63,18 @@ buffer that covers a screen goes there without being drawn.
 
 - Two buffers for each screen, with layouts that both the plane and the driver name, else
   linear, else the driver's own. Each is drawn only where it is behind.
-- The first picture is set as before; then atomic changes with the drawing's fence. The
-  pointer has the cursor plane if it fits.
+- A screen is set and lit by one atomic commit, by the old requests if the card refuses; then
+  come atomic changes with the drawing's fence. The pointer has the cursor plane if it fits, or on
+  a controller without one (Apple's) the highest overlay plane that reads AR24 in rows. There it
+  is drawn in when less than 32 by 32 of that plane would be on the screen, as Apple's driver
+  refuses such a change.
+- **One window that changes by itself** lies on an overlay plane of its own when it is a client's
+  own buffer, solid, straight, unscaled, without round corners and with nothing over it. Any
+  doubt means that it is drawn (`feed`, `route`).
 - **A client's own buffer** is shown when it is all there is to see: not locked, solid,
   whole, unturned, no corners, nothing above but a pointer on its plane. It is given back
   when the screen reads something else.
-- **What is refused** falls one step: the client's buffer to a drawn one, the pointer into
+- **What is refused** falls one step: the client's buffer to a drawn one, a window back into the picture, the pointer into
   the picture, one layout to the next, and at last all of it to memory. `EBUSY` and a lost
   seat teach nothing.
 - **Who gets it** is decided as in Rust (`renderer`, same lists and words): `auto` takes the
@@ -78,7 +84,16 @@ buffer that covers a screen goes there without being drawn.
 
     scoot: renderer chosen requested=auto tier=gpu reason=hardware-renderer driver=i915 gl_renderer=Mesa Intel...
     scoot: eDP-1 shows buffers that the GPU draws, layout 0x0100000000000002, the pointer on its own plane
+    scoot: eDP-1 shows buffers that the GPU draws, layout linear, a window on its own plane, XR24 400x700, the pointer on its own plane
     scoot: eDP-1 shows the client's own buffer, XR24 1920x1080 layout linear, the pointer on its own plane
+
+"the pointer on its own plane, an overlay" is a controller without a cursor plane. When a screen or
+the seat goes, and at the end, the log counts what was shown:
+
+    scoot: eDP-1 was given 5120 frames: 5087 that the GPU drew, 33 clients' own buffers, 0 from memory
+
+For a span of time, and for any compositor, `sudo bench/shown.sh SECONDS PID` counts the frames that
+came to be shown, by the kernel's own word, and the program's ticks meanwhile.
 
 "takes no buffers that the GPU draws" or "through memory from now on" say that it copies.
 
@@ -95,7 +110,7 @@ of what it sends to the screen must agree with that.
 | Six buffers of a fullscreen client, a strip over it | the same; each buffer comes back once the next is read, none before |
 | Rust GPU from Blood | at most 1 of 255 apart at scale 1; up to 28 at 1.25, where it filters otherwise |
 | Scale 1.25, corners, glow, shadows at 1.5 | Blood GPU from Blood CPU: 0 differ; Rust CPU: one pixel beside a pointer in the corner, at 1.25 |
-| 13 kinds of refusal, by a shim under the calls, 25 looks each | the picture stays right, and the log says why |
+| 17 kinds of refusal, by a shim under the calls, 25 looks each | the picture stays right, and the log says why |
 | A screen that is busy, or a client that leaves | the buffer that is read stays until the next is |
 | 8 rounds of clients coming and going | descriptors (29) and framebuffers (5) stay the same; Rust GPU 42 and 4 |
 
@@ -108,8 +123,8 @@ CPU 0 differ on both. That card takes no `udmabuf`, from neither compositor.
 | A client's buffer over all of it | 1.72 | 0.48 | 0.23 | **0.12** |
 | The pointer alone | 0.42 | 0.11 | 0.16 | 0.11 |
 
-The "GPU" that draws the 2.44 ms is the CPU. Rust avoids drawing there: see "Missing". Both
-GPU runs take 110 to 157 MB, most of it Mesa's compiler; Blood CPU 13 MB, Rust CPU 18.
+The "GPU" that drew the 2.44 ms is the CPU. **That and the memory of these runs are of before the
+window had a plane of its own; what it costs now is in `SCREENS2.md`.**
 
 **Planted bugs** (`bench/lane-bugs.txt`): 29 of 32 are noticed, 7 of them only after the scenes
 got a client's pointer, a capture, a client that leaves and a test more. The three that are not: a
@@ -146,18 +161,15 @@ the client its connection, and one that was reset once was used again.
 and descriptors are plain numbers, not linear values; `Lane` is one mutable object with the
 buffers of a screen in it.
 
-**Missing**: Rust also puts one window that is not fullscreen on an overlay plane (0.25 ms a frame
-instead of 2.4 on vkms, for a window without round corners), and tells fullscreen clients which
-layouts the plane takes (a feedback tranche), without which a real GPU's client may pick one that
+**Missing**: Rust also tells fullscreen clients which layouts the plane takes (a feedback tranche), without which a real GPU's client may pick one that
 cannot be shown directly. HDR and 10-bit planes are not used.
 
 ## What this VM cannot tell
 
 - **vkms and Mesa's software driver** know linear buffers only and draw at once. So
-  nothing here shows a tiled layout, a fence that is still open when the frame is flipped, a plane
-  that takes some formats and not others, bandwidth limits, tearing, or that any of this
-  saves power or time. A seat taken away while the GPU feeds the screen was not tried
-  either, only its model.
+  nothing here shows a tiled layout, a plane that takes some formats and not others, bandwidth
+  limits, tearing, or that any of this saves power or time. Open fences were pretended with
+  `vgem`, a seat taken away and a GPU reset with a shim (`SCREENS2.md`).
 
 - Whether any real driver gives the same pixels. The shader needs exact 32-bit
   integers and `texelFetch`, which ES 3 promises, and blends with the fixed

@@ -1,5 +1,7 @@
 //! For tests only (the `test-support` feature, enabled as a
-//! dev-dependency): write a stand-in program that a test then runs.
+//! dev-dependency): socket paths checked against the Unix limit, sockets and
+//! pipes closed for real beside tests that spawn children (`disconnect`),
+//! and, below, a stand-in program that a test then runs.
 //!
 //! Writing a script in the test process and running it right after races
 //! every other test thread in that process. A thread that starts a child
@@ -22,6 +24,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod disconnect;
+pub use disconnect::{HangUpOnDrop, hang_up, stale_socket, wait_for_hang_up};
 mod socket_path;
 pub use socket_path::{SOCKET_PATH_MAX, socket_path};
 

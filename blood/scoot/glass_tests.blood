@@ -56,7 +56,6 @@ test "the GPU draws what the CPU draws" {
                 let worst = draws_alike(seed, mut g)?
                 if worst.0 > 0 { bad.push(worst.1) }
             }
-            dbg(g.copied)
             g.close()
             assert std.text.join(bad, "; ") == ""
         }

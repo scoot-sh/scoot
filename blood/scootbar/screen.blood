@@ -42,6 +42,10 @@ pub struct Screen {
     /// The surface, in its own pixels; 0 until the compositor has said.
     pub width: i64 = 0
     pub height: i64 = 0
+    /// The height and the room at its ends that were last asked for; `waits` until
+    /// the compositor has answered another wish than the one before.
+    pub asked: [i64; 2] = [0, 0]
+    pub waits: bool = false
     pub closed: u64 = 0
     /// What the compositor says of the output itself.
     pub title: Vec<u8> = []
@@ -180,6 +184,12 @@ pub fn Screen.rows(o: Screen) -> i64 { o.room.top + o.device_height + o.room.bot
 
 /// How far the surface reaches beyond the bar in logical pixels.
 pub fn Screen.beyond(o: Screen, look: scootbar.style.Look) -> scootbar.chrome.Room { scootbar.chrome.Room.of(look.shadow.cast(o.stand.bottom), o.stand.bottom, o.stand.margin) }
+
+/// Notes the surface that is asked for.
+pub fn Screen.ask(mut o: Screen, height: i64, ends: i64) {
+    if o.width > 0 && [height, ends] != o.asked { o.waits = true }
+    o.asked = [height, ends]
+}
 
 /// The same in the pixels it is drawn in.
 pub fn Screen.device_room(o: Screen, look: scootbar.style.Look) -> scootbar.chrome.Room {

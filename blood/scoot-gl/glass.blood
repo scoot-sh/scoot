@@ -54,6 +54,8 @@ priv struct Brush { program: u32 = 0, places: [u32; 4] = [0; 4] }
 pub struct Glass {
     calls: Calls
     display: u64
+    /// Of a card, and nobody else's.
+    own: bool = false
     priv context: u64
     /// For our own textures, for external ones if the driver has them, and
     /// whether that one is in use.
@@ -171,9 +173,24 @@ pub fn Glass.open(w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGp
 }
 
 fn Glass.open_on(platform: u32, native: u64, w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
+    // A driver that draws with the processor has a thread for each core, and the
+    // C library gives each its own heap, which stays as large as its shaders
+    // once were. One for all of them (M_ARENA_MAX) saves 20 MB of 130. And whole
+    // pictures go back to the system when they are let go of (M_MMAP_THRESHOLD).
+    let limit = symbol_at(0, c"mallopt")
+    if limit != 0 { Driver.set2(limit, 0xffff_fff8, 1); Driver.set2(limit, 0xffff_fffd, 1 << 20) }
     let calls = Calls.load()?
     let display = Driver.display(calls.get_platform_display, platform, native, 0)
     if display == 0 { fail NoGpu { why: "EGL has no display ${if native == 0 { "without a screen" } else { "for this card" }}" } }
+    try { Glass.begin(calls, display, native != 0, w, h)? } catch { NoGpu { why } => {
+        // It must not outlive the card's: EGL knows it by its address, and
+        // takes the next card that is given the same one for this.
+        if native != 0 { let _ = Driver.terminate(calls.terminate, display) }
+        fail NoGpu { why }
+    } }
+}
+
+priv fn Glass.begin(calls: Calls, display: u64, own: bool, w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
     if Driver.initialize(calls.initialize, display, 0, 0) == 0 { fail NoGpu { why: "EGL would not start (error ${Driver.ask(calls.egl_error)})" } }
     if Driver.ask1(calls.bind_api, 0x30a0) == 0 { fail NoGpu { why: "EGL knows no OpenGL ES" } }
     // Version 3.0, with no configuration: nothing is drawn to a window.
@@ -182,7 +199,7 @@ fn Glass.open_on(platform: u32, native: u64, w: i64, h: i64) -> Glass needs { Lo
     let context = Driver.create_context(calls.create_context, display, 0, 0, wanted)
     if context == 0 { fail NoGpu { why: "no OpenGL ES 3 (error ${Driver.ask(calls.egl_error)})" } }
     if Driver.make_current(calls.make_current, display, 0, 0, context) == 0 { fail NoGpu { why: "the context cannot be used without a window" } }
-    let g = Glass { calls, display, context, name: said(Driver.text(calls.get_string, 0x1f01)) }
+    let g = Glass { calls, display, own, context, name: said(Driver.text(calls.get_string, 0x1f01)) }
     let wrong: str = try {
         g.prepare()?
         g.resize(w, h)?
@@ -382,12 +399,14 @@ pub fn Glass.fault(mut g: Glass) -> str needs { Driver } {
     }
 }
 
-/// The display stays: EGL has one for the whole process.
+/// EGL has one display for the whole process, which stays, and one for each
+/// card, which must go before the card does.
 pub fn Glass.close(mut g: Glass) needs { Driver } {
     g.drop(g.canvas)
     g.canvas = Texture {}
     if g.context == 0 { return }
     let _ = Driver.make_current(g.calls.make_current, g.display, 0, 0, 0)
     let _ = Driver.destroy(g.calls.destroy_context, g.display, g.context)
+    if g.own { let _ = Driver.terminate(g.calls.terminate, g.display) }
     g.context = 0
 }

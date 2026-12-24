@@ -23,10 +23,14 @@ class Screen(talk.World):
     def __init__(self, scoot, *flags, config=os.environ.get('CONFIG', d.QUIET), env={}):
         self.dir = tempfile.mkdtemp(prefix='blood-dmabuf-screen.', dir='/tmp'); os.makedirs(self.dir + '/config/scoot'); open(self.dir + '/config/scoot/config.toml', 'w').write(config)
         env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', RUST_LOG='info', NO_COLOR='1', **env); env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
+        if 'APPLE' in os.environ: env.setdefault('LD_PRELOAD', os.environ['REFUSE_SO'])
         self.err, self.wrong, self.direct = open(self.dir + '/err', 'w'), [], 'gpu' in flags and 'REFUSE' not in env
         self.proc = subprocess.Popen(['bash', HERE + '/vkms-room.sh', scoot, '--tty', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot, self.shots, self.pid = [], [], [], scoot, [], 0
         atexit.register(lambda: self.proc.poll() is None and self.pid and (self.ask_to_end(), self.proc.wait(15)))
+        # Others may have the card for a while.
+        end = time.time() + 1800
+        while 'the room has ' not in open(self.dir + '/err').read() and time.time() < end and self.proc.poll() is None: time.sleep(0.05)
         end = time.time() + 20
         while not (os.path.exists(self.dir + '/s') and os.path.exists(self.dir + '/wayland-1')) and time.time() < end and self.proc.poll() is None: time.sleep(0.02)
         if not os.path.exists(self.dir + '/s'): raise SystemExit(open(self.dir + '/err').read())
@@ -99,13 +103,16 @@ def steps(w):
     for k, color in enumerate((0xffff0000, 0xff00ff00)):
         if k == 0: p.set_cursor(c.value(p.label, 'enter'), hand, 3, 3)
         hand.attach(c.buffer(24, 24, color), 0, 0); hand.damage(0, 0, 24, 24); hand.commit(); c.sync(); yield f'a pointer of the client {k}'
-        if w.direct: frames += [p['FB_ID'] for p in w.screen()[1]['planes'] if p['type'] == 2]
+        if w.direct: frames += [p['FB_ID'] for p in w.screen()[1]['planes'] if p['type'] == (0 if BARE else 2)]
+    if BARE and w.direct and len(frames) != 2: w.wrong.append('the pointer has no plane')
     if len(frames) == 2 and frames[0] == frames[1]: w.wrong.append('the pointer was drawn anew in the buffer that the screen reads')
     # What a client captures, without a screenshot before that would bring memory up to date.
     b.attach(c.buffer(500, 700, 0xff10d0f0), 0, 0); b.damage(0, 0, 9999, 9999); b.commit(); c.sync(); w.still(60); now = captured(w, c); yield 'captured'
     p2 = w.screen()[0]; far = apart(now, p2)
     if far[1] > 3: w.wrong.append(f'a capture is not what the screen shows: {far[0]} by {far[1]}')
     w.act('focus-column-left'); yield 'scrolled'
+    e = c.window('e', 0xff302010, (900, 700)); yield 'a wide one beside it'
+    d._show(s, d._params(c, (d.dmabuf(d.picture(400, 700, 1600, 7))[0], 0, 1600)).create_immed(400, 700, d.XR, 0)); c.sync(); yield 'a window that is cut off changes'
     s.top.destroy(); s.xdg.destroy(); s.destroy(); c.sync(); yield 'a window less'
     w.key('super+f') if False else w.act('fullscreen'); yield 'one over all of it'
 
@@ -155,6 +162,26 @@ def cost(scoot, how, frames=240):
     return out
 
 
+def copies(scoot, name, frames=120):
+    """What goes to the GPU for a window in shared memory, by what changes in it:
+    all of it, as in a terminal that scrolls, or a line after a scroll."""
+    out = []
+    for what, lines in (('scrolls', [(0, 700)]), ('a line, all of it, by turns', [(0, 700), (300, 20)]), ('two lines', [(10, 20), (650, 20)])):
+        w = Screen(scoot, '--renderer', 'gpu', config='[appearance]\ncorner_radius = 12\n[animation]\nenabled = false\n', env={'LD_PRELOAD': os.environ['REFUSE_SO'], 'COUNT': '1'})
+        c = w.client('a'); s = c.window('a', 0xff336699, (500, 700)); other = w.client('b'); other.window('b', 0xffcc8844); bs = [c.buffer(500, 700, 0xff000000 | k * 0x204060) for k in range(1, 4)]; w.still(300); c.got.clear(); w.move(250, 300)
+        spent = lambda: sum(int(open(f'/proc/{w.pid}/task/{t}/schedstat').read().split()[0]) for t in os.listdir(f'/proc/{w.pid}/task')) / 1e6
+        at = spent()
+        for i in range(frames):
+            call = s.frame(); s.attach(bs[i % 3], 0, 0)
+            for y, high in (lines if what == 'two lines' else [lines[i % len(lines)]]): s.damage_buffer(0, y, 500, high)
+            s.commit(); end = time.time() + 1
+            while not any(t is call for t, _, _ in c.got) and time.time() < end: c.hear(0.1)
+            c.got.clear()
+        ms = (spent() - at) / frames; code, said = w.end(); m = re.findall(r'count: (\d+) flushes, (\d+) copies, (\d+) bytes, (\d+) after a drawing, (\d+) drawings', said)
+        n = [int(x) for x in m[-1]] if m else [0] * 5; n = [x / (n[0] or frames) for x in n]
+        print(f'{name} | {what} | {ms:.2f} ms a frame, and for each: {n[1]:.1f} copies, {n[2] / 1024:.0f} KB, {n[3]:.1f} of them after a drawing, {n[4]:.1f} drawings{"" if code in (0, 143) else f" | ended with {code}"}', flush=True)
+
+
 def costs(rust, blood):
     import statistics
     got = {}
@@ -181,7 +208,9 @@ def leaks(scoot, how):
 
 
 SETCRTC, FLIP, DUMB, FRAME, CHANGE, GL = 0xa2, 0xb0, 0xb2, 0xb8, 0xbc, 1
-BIG, SMALL, EVER, EINVAL, EBUSY, ENOMEM = 33, 78, 1 << 31, 22, 16, 12
+# The card has no plane made for the pointer (vkms enable_cursor=0).
+BARE = os.path.exists('/sys/module/vkms/parameters/enable_cursor') and open('/sys/module/vkms/parameters/enable_cursor').read().strip() == 'N'
+BIG, SMALL, EVER, EINVAL, EBUSY, ENOMEM, ERANGE = 33, 78, 1 << 31, 22, 16, 12, 34
 
 
 class Refusals:
@@ -213,7 +242,7 @@ REFUSED = {
     'buffers for the pointer': ([(DUMB, ENOMEM, EVER, 4)], [], 'the pointer drawn in', 'through memory'),
     "the client's buffers": ([(FRAME, EINVAL, EVER, 2)], [], 'the pointer on its own plane', "client's own"),
     "to show the client's": ([(CHANGE, EINVAL, EVER, 0, BIG, 3)], [], 'the pointer on its own plane', "client's own"),
-    'the first light': ([(SETCRTC, EINVAL, 1)], [], 'shows', '#'),
+    'the first light': ([(CHANGE, EINVAL, 1), (SETCRTC, EINVAL, 1)], [], 'shows', '#'),
     'the GPU breaks': ([], [(GL, 0x0505)], 'takes nothing that the GPU drew', '#'),
     'the GPU is reset once': ([], [(GL, 0x0507, 1)], 'the GPU was reset; the CPU draws from now on', '#'),
 }
@@ -234,8 +263,39 @@ def lent(scoot, so):
     print(f"lent: the last one came back while the screen could not take the next: {early}, after that: {late}, it was taken away with its client: {dark}, {hits} times refused{'  WRONG' if bad else ''}"); return bad
 
 
+def ridden(scoot, so):
+    """A window that changes by itself has a plane, which the card then refuses:
+    a few times, for good, and only at some places."""
+    bad = 0
+    for name, code, times in (('busy for a while', EBUSY, 3), ('for good', EINVAL, EVER), ('its size', ERANGE, EVER), ('its buffers', 0, 0)):
+        no = Refusals([] if times else [(FRAME, EINVAL, EVER, 2)]); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; by = w.client('b'); by.window('b', 0xff806040); c = d._client(w); s = d._window(c, 300, 200)
+        apple = 'APPLE' in os.environ; bs = [d._params(c, (d.dmabuf(bytes([50 * k + 40, 90, 200 - 50 * k, 255]) * (300 * 200))[0], 0, 1200)).create_immed(300, 200, d.AR if apple else d.XR, 0) for k in range(4)]; k = 0
+        if apple: r = c.compositor.create_region(); r.add(0, 0, 300, 200); s.set_opaque_region(r)  # Its plane reads nothing without alpha.
+
+        def play(n, what):
+            nonlocal k
+            on = 0
+            for _ in range(n):
+                d._show(s, bs[k % 4]); k += 1; c.sync(); w.still(20); p, facts = w.screen(); n_, most = apart(p, w.pixels(cursor=True)); on += any(q['type'] == 0 for q in facts['planes'])
+                if most > 3 or not facts['kernel agrees'] or not facts['still']: wrong.append(f'{what}: {n_} by {most}, {facts}')
+            return on
+        play(25, 'before'); rides = [q for q in w.screen()[1]['planes'] if q['type'] == 0]
+        if bool(rides) != bool(times): wrong.append(f'planes: {rides}')
+        if times and rides: no.add(CHANGE, code, times, 0, rides[0]['id'])
+        play(4, 'meanwhile'); no.stop() if times else None; after = play(25, 'after'); w.move(500, 300); play(3, 'the pointer'); c.sync()
+        if len({t for t, n_, _ in c.got if n_ == 'release'}) < 4: wrong.append('a buffer did not come back')
+        if name == 'busy for a while' and not after: wrong.append('it has no plane any more')
+        hits = no.hits(); over, said = w.end(); os.unlink(no.path)
+        if not hits or not hits[0]: wrong.append('nothing was refused')
+        if over or 'through memory' in said: wrong.append(f'ended with {over}, or gave the GPU up')
+        print(f"a window's plane is refused: {name} | {hits} times, then on a plane {after} of 25 times | {'as it should' if not wrong else 'WRONG'}", flush=True); bad += bool(wrong)
+        for l in wrong[:6]: print('    ', l)
+        if wrong: print('\n'.join('     ' + l for l in said.splitlines()[-10:]))
+    return bad
+
+
 def refusals(scoot, so):
-    bad = lent(scoot, so)
+    bad = 0 if os.environ.get('CASE', 'none') != 'none' else lent(scoot, so) + ridden(scoot, so)
     for name, (first, later, says, never) in REFUSED.items():
         if os.environ.get('CASE') and name not in os.environ['CASE'].split('|'): continue
         no = Refusals(first); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; looks = 0
@@ -292,6 +352,7 @@ if __name__ == '__main__':
     rust, blood = sys.argv[1:3]; bad = 0
     if sys.argv[3:] == ['several']: sys.exit(several(rust, blood) > 0)
     if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
+    if sys.argv[3:] == ['copies']: [copies(s, n) for s, n in ((rust, 'rust'), (blood, 'blood')) if s != '-']; sys.exit()
     if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) if s != '-' for how in ('gpu', 'cpu')); sys.exit(bad > 0)
     if sys.argv[3:] == ['refusals']: bad = refusals(blood, os.environ['REFUSE_SO']); print(f'{bad} wrong'); sys.exit(bad > 0)
     runs = [('blood cpu', blood, 'cpu'), ('blood gpu', blood, 'gpu'), ('rust gpu', rust, 'gpu'), ('rust cpu', rust, 'cpu')]

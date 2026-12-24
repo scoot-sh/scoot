@@ -11,12 +11,39 @@ pub struct Shape { pub code: u32, pub modifier: u64, pub w: i64, pub h: i64, pub
 @derive(Copy, Eq, Hash, Show)
 pub enum Hand { Away, Over, Within }
 
+/// A client's buffer that covers a part of the screen, and where that begins.
+@derive(Copy, Eq, Hash, Show)
+pub struct Ride { pub shape: Shape, pub x: i64, pub y: i64 }
+
+pub fn Ride.area(r: Ride) -> scoot.world.Rect { scoot.world.Rect.sized(r.x, r.y, r.shape.across, r.shape.down) }
+
+/// Whether both are the same way, whatever is shown on it and wherever.
+pub fn Give.is_like(a: Give, b: Give) -> bool {
+    match (a, b) {
+        (.Drawn { hand: x, kind: k, above: u }, .Drawn { hand: y, kind: l, above: v }) => x == y && k == l && u is .Some(_) == (v is .Some(_))
+        _ => a == b
+    }
+}
+
+/// What there is to show.
+@derive(Copy)
+pub struct Wish {
+    /// One client's buffer is all there is to see.
+    pub over: Option<Shape> = .None
+    /// One has nothing above it where it is.
+    pub above: Option<Ride> = .None
+    /// Where the pointer is on this screen, and whether a plane has room for it.
+    pub tip: scoot.world.Rect = scoot.world.Rect {}
+    pub small: bool = true
+}
+
 @derive(Copy, Eq, Hash, Show)
 pub enum Give {
     /// The client's own buffer.
     Client { shape: Shape, hand: Hand }
-    /// A buffer that the GPU drew in, of the nth kind that it can make.
-    Drawn { hand: Hand, kind: u8 }
+    /// A buffer that the GPU drew in, of the nth kind that it can make; and
+    /// maybe a client's on a plane above it.
+    Drawn { hand: Hand, kind: u8, above: Option<Ride> = .None }
     /// A copy of the frame in memory.
     Memory
 }
@@ -24,23 +51,27 @@ pub enum Give {
 /// What the screen has refused so far. It only ever learns to do less, until
 /// everything about it is new.
 @derive(Copy, Eq, Hash, Show)
-pub struct Route { priv kinds: u8, priv kind: u8 = 0, priv rides: bool, priv refused: Option<(Shape, Hand)> = .None }
+pub struct Route { priv kinds: u8, priv kind: u8 = 0, priv rides: bool, priv refused: Option<(Shape, Hand)> = .None, priv floats: u8 = 0, priv sunk: Option<Shape> = .None }
 
 /// `kinds`: how many kinds of buffers the GPU can make for it. `rides`: it has
-/// a plane for the pointer.
-pub fn Route.new(kinds: u8, rides: bool) -> Route { Route { kinds, rides } }
+/// a plane for the pointer. `floats`: how many refusals of a window on a plane
+/// above ours are borne before none is tried any more; 0 without such a plane.
+pub fn Route.new(kinds: u8, rides: bool, floats: u8 = 0) -> Route { Route { kinds, rides, floats } }
 
 pub fn Route.is_gpu(r: Route) -> bool { r.kind < r.kinds }
 
-/// `over`: one client's buffer is all there is to see. `pointer`: it is on this
-/// screen. `small`: its plane has room for it.
-pub fn Route.next(r: Route, over: Option<Shape>, pointer: bool, small: bool) -> Give {
+pub fn Route.next(r: Route, w: Wish) -> Give {
     if !r.is_gpu() { return .Memory }
-    let hand: Hand = if !pointer { .Away } else if r.rides && small { .Over } else { .Within }
+    let hand: Hand = if w.tip.is_empty() { .Away } else if r.rides && w.small { .Over } else { .Within }
     // Nobody may draw in a client's buffer.
-    if over is .Some(shape) && hand != .Within && r.refused != .Some((shape, hand)) { return .Client { shape, hand } }
-    .Drawn { hand, kind: r.kind }
+    if w.over is .Some(shape) && hand != .Within && r.refused != .Some((shape, hand)) { return .Client { shape, hand } }
+    // What is drawn in would be hidden below it.
+    let above: Option<Ride> = if w.above is .Some(a) && r.floats > 0 && r.sunk != .Some(anywhere(a.shape)) && (hand != .Within || a.area().both(w.tip).is_empty()) { .Some(a) } else { .None }
+    .Drawn { hand, kind: r.kind, above }
 }
+
+/// The same whichever part of the buffer is shown.
+priv fn anywhere(s: Shape) -> Shape { Shape { x: 0, y: 0, ..s } }
 
 /// The GPU itself is not to be trusted any more.
 pub fn Route.close(mut r: Route) { r.kind = r.kinds }
@@ -51,6 +82,7 @@ pub fn Route.refuse(mut r: Route, g: Give, code: i32) -> bool {
     if !is_about_the_picture(code) { return false }
     match g {
         .Client { shape, hand } => r.refused = .Some((shape, hand))
+        .Drawn { above: .Some(a), .. } => { if r.floats > 0 { r.floats -= 1 }; r.sunk = .Some(anywhere(a.shape)) }
         .Drawn { hand: .Over, .. } => r.rides = false
         .Drawn { .. } => r.kind += 1
         .Memory => return false
@@ -60,7 +92,7 @@ pub fn Route.refuse(mut r: Route, g: Give, code: i32) -> bool {
 
 /// Whether a refusal says that this cannot be shown, and not that the seat, the
 /// card or the moment is wrong.
-priv fn is_about_the_picture(code: i32) -> bool {
+fn is_about_the_picture(code: i32) -> bool {
     // 95: not supported.
     code == std.os.EINVAL || code == std.os.ENOSPC || code == std.os.ERANGE || code == std.os.ENOMEM || code == std.os.ENOENT || code == 95
 }
@@ -85,4 +117,14 @@ pub fn cover(pieces: [scoot.world.Piece], width: i64, height: i64, locked: bool)
         return if p.transform != 0 || p.stride < 0 { .Turned } else { .One { piece: i } }
     }
     .Nothing
+}
+
+/// Whether piece `i` can lie on a plane above ours: a client's own buffer,
+/// solid, straight, of the size it is shown at, and nothing over it. Any doubt
+/// means that it is drawn.
+pub fn floats(pieces: [scoot.world.Piece], i: u64) -> bool {
+    let p = pieces[i]
+    if p.image == 0 || p.art != 0 || p.stride < 0 || !p.is_plain() || p.weight != 255 || p.round.radius > 0 || p.seen.is_empty() || !p.solid.covers(p.seen) { return false }
+    for k in i + 1..pieces.len() { if !pieces[k].seen.both(p.seen).is_empty() { return false } }
+    true
 }

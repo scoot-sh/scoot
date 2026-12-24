@@ -26,6 +26,16 @@ def attach(handle):
     a = bytearray(struct.pack('=IIII', handle, 1, 0, 0)); fcntl.ioctl(f, 0xC0106441, a); return struct.unpack('=IIII', a)[2]
 def signal(fence): fcntl.ioctl(f, 0x40086442, struct.pack('=II', fence, 0))
 at = lambda p, x, y: tuple(p[(y*1280+x)*3:(y*1280+x)*3+3])
+def planes(sc):
+    """NV12 whose brightness is there and whose colors are still being drawn."""
+    w = talk.World(sc, d.QUIET, flags); w.scoot = sys.argv[1]; c = d._client(w); s = d._window(c, 300, 200)
+    bright, _ = d.dmabuf(b'\x80' * 1024 * 200); handle, pitch, colors, mm = vgem(256, 100, 0x40c040c0)
+    p = c.dma.create_params(); p.add(bright, 0, 0, 1024, 0, 0); p.add(colors, 1, 0, pitch, 0, 0); p.create(300, 200, d.NV, 0); c.sync()
+    if (p.label, 'created') not in c.last: print('  NV12 is refused here'); w.end(); return True
+    w.still(); before = at(w.pixels(), 50, 50); fence = attach(handle); d._show(s, c.last[p.label, 'created'][0]); c.sync(); time.sleep(0.3)
+    early = at(w.pixels(), 50, 50); signal(fence); w.still(); late = at(w.pixels(), 50, 50); w.end()
+    print('  NV12, colors not drawn yet: before', before, 'then', early, 'once drawn', late); return early == before != late
+wrong = 0
 for sc in sys.argv[1:3]:
     w = talk.World(sc, d.QUIET, flags); w.scoot = sys.argv[1]
     c = d._client(w); h, pitch, fd, mm = vgem(300, 200, 0xff2255aa); s = d._window(c, 300, 200)
@@ -37,3 +47,5 @@ for sc in sys.argv[1:3]:
     try: signal(fence)
     except OSError as e: print('  fence had expired:', e)
     w.still(); p = w.pixels(); print('  once drawn it shows', at(p, 50, 50), round(time.time()-t, 3)); print('  ', w.end()[-1])
+    if '--renderer' in flags and not planes(sc): print('  WRONG: shown half drawn'); wrong += sc == sys.argv[2]
+sys.exit(wrong)

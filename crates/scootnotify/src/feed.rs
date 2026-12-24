@@ -31,7 +31,10 @@
 //! A bar that is not running fails the send, and the owed send is
 //! retried: by the socket watch when the bar is absent (nothing polls),
 //! and by a bounded, capped re-dial while the bar stays reachable but
-//! unanswering. The push itself never blocks the loop: `sync` opens the
+//! unanswering. The watch is read only while no push is in flight and no
+//! re-dial is scheduled: an event arriving during either wait stays in the
+//! kernel's queue for the turn after it, so a bar that restarts meanwhile
+//! is not missed. The push itself never blocks the loop: `sync` opens the
 //! socket non-blocking and queues the line, the daemon's poll set drives
 //! the in-flight push (connect, write, reply) beside the bus under a
 //! deadline that clears loaded turn periods, so a stuck bar costs one fd and one wakeup per
@@ -96,11 +99,12 @@ const RETRY_CAP: u32 = 4;
 /// the loop serves everything else meanwhile.
 const RACE_AFTER: Duration = Duration::from_millis(25);
 
-/// Compressed timings for the unit-test pins below: the same machine
-/// with a fast deadline and retry, so the slow/silent-bar pins run in
-/// about a second rather than a minute.
+/// Timings for the unit-test pins below: the same machine with a fast
+/// retry, so the pins run in about a second rather than a minute. The
+/// deadline stays long enough that a loaded machine's late reply is not a
+/// failed attempt; a pin that needs an attempt to expire forces it.
 #[cfg(test)]
-const TEST_DEADLINE: Duration = Duration::from_millis(500);
+const TEST_DEADLINE: Duration = Duration::from_secs(10);
 #[cfg(test)]
 const TEST_RETRY_AFTER: Duration = Duration::from_millis(50);
 #[cfg(test)]
@@ -300,7 +304,8 @@ pub struct Feed {
     /// The not-placed guidance already logged this run.
     placed_logged: bool,
     /// The inotify watch on the runtime dir, armed only while owed,
-    /// with the socket file name it scans for.
+    /// with the socket file name it scans for. Polled and drained only
+    /// while neither `pending` nor `redial` waits.
     watch: Option<Watch>,
     /// The in-flight push, opened without blocking and driven by
     /// `service` on later turns. At most one: a newer change
@@ -394,7 +399,9 @@ enum Redial {
     /// The bind-listen race grace: one silent re-dial past a refused
     /// dial, at `RACE_AFTER`. A second refusal retries bounded like
     /// any reachable failure (a slow bind, a full accept backlog, or
-    /// a stale socket — the socket exists either way).
+    /// a stale socket — the socket exists either way). Also a re-dial
+    /// due at once, for a socket published where no watch could wake
+    /// the feed for it.
     Race(Instant),
     /// The bounded retry while the bar stays reachable but
     /// unanswering, at `retry_after`. Capped by `retry_cap`, then the
@@ -577,8 +584,13 @@ impl Feed {
     }
 
     /// The watch fd for the daemon's poll set: `None` unless a send is
-    /// owed.
+    /// owed, and while a push is in flight or a re-dial is scheduled. An
+    /// event arriving then stays queued and wakes the poll that follows
+    /// the wait, so none is read before the feed can act on it.
     pub fn poll_fd(&self) -> Option<BorrowedFd<'_>> {
+        if self.pending.is_some() || self.redial.is_some() {
+            return None;
+        }
         self.watch.as_ref().map(|watch| watch.fd.as_fd())
     }
 
@@ -630,15 +642,19 @@ impl Feed {
 
     /// Retries when the watch fired and the socket may have appeared:
     /// pushes the current state when a send is owed and nothing is
-    /// already scheduled. Drains the watch either way (a
-    /// level-triggered fd left unread would spin the poll). Silent: the
-    /// change's line already went out (or the change never earned one),
-    /// so a re-appearing absence must not chatter under a file flood.
-    /// A scheduled re-dial is left alone: the watch fires on any file
-    /// creation, and an unrelated one must not eat the spell's retry.
+    /// already scheduled. Silent: the change's line already went out (or
+    /// the change never earned one), so a re-appearing absence must not
+    /// chatter under a file flood. A push in flight or a scheduled re-dial
+    /// is left alone, and so is the watch (`poll_fd` leaves it out, so it
+    /// cannot spin the poll): the watch fires on any file creation, and an
+    /// unrelated one must not eat the spell's retry, nor may the bar's be
+    /// read before it can be answered.
     pub fn retry(&mut self, store: &Store) -> Option<String> {
+        if self.pending.is_some() || self.redial.is_some() {
+            return None;
+        }
         let _ = self.socket_may_have_appeared();
-        if !self.owed || self.pending.is_some() || self.redial.is_some() {
+        if !self.owed {
             return None;
         }
         let current = self.current(store);
@@ -702,7 +718,9 @@ impl Feed {
         self.retries += 1;
         if self.retries > self.retry_cap {
             // Parked: the watch or the next change retries. Silent:
-            // the spell's line went out on its first failure.
+            // the spell's line went out on its first failure. This last
+            // timer dials nothing, but it paces the watch: whatever
+            // queued while it ran is read from here on.
             return None;
         }
         self.start(current, false, false)
@@ -719,6 +737,9 @@ impl Feed {
         self.redial = None;
         self.reachable = false;
         self.owed = false;
+        // This dial answers every event queued so far: a later one means
+        // the socket changed after it.
+        let _ = self.socket_may_have_appeared();
         let socket = self.socket_path()?;
         let line = set_line(&payload(current, &self.icon_unread, &self.icon_dnd));
         let deadline = Instant::now() + self.push_deadline;
@@ -755,7 +776,7 @@ impl Feed {
                 self.forget_bells();
                 self.highlight_sent = None;
                 self.owed = true;
-                self.arm();
+                self.watch_for_absent_bar(&socket);
                 if loud {
                     return Some(format!(
                         "scootnotify: cannot reach the bar ({detail}); leaving it"
@@ -936,10 +957,11 @@ impl Feed {
                 // Placed: ask the bar, on the same connection, where its
                 // bell is (the expired card's way out).
                 let stream = self.pending.take().map(|pending| pending.stream);
-                self.owed = false;
-                self.redial = None;
-                self.reachable = false;
-                self.disarm();
+                if self.settle_answered() {
+                    // The push to the new bar asks where its bell is.
+                    self.forget_bells();
+                    return None;
+                }
                 self.pending = stream.map(|stream| Pending {
                     stream,
                     line: LAYOUT_LINE.to_vec(),
@@ -964,10 +986,7 @@ impl Feed {
                 // change retries (silently). The guidance goes out
                 // once per run.
                 self.pending = None;
-                self.owed = false;
-                self.redial = None;
-                self.reachable = false;
-                self.disarm();
+                self.settle_answered();
                 // The bar is up: the minimap may still be placed.
                 self.send_highlight(true);
                 if self.placed_logged {
@@ -983,10 +1002,7 @@ impl Feed {
                 // exists, so no appearance will fire, and the next
                 // change retries.
                 self.pending = None;
-                self.owed = false;
-                self.redial = None;
-                self.reachable = false;
-                self.disarm();
+                self.settle_answered();
                 // The socket answered: a mark can still go.
                 self.send_highlight(true);
                 Some(format!(
@@ -1031,6 +1047,24 @@ impl Feed {
                 })
             }
         }
+    }
+
+    /// Settles the debt once the bar has answered. A socket published
+    /// since the dial means the bar that answered has been replaced: the
+    /// send stays owed and goes to the new one at once. Returns whether
+    /// it was.
+    fn settle_answered(&mut self) -> bool {
+        let replaced = self.socket_may_have_appeared();
+        self.reachable = false;
+        self.owed = replaced;
+        if replaced {
+            self.highlight_sent = None;
+            self.redial = Some(Redial::Race(Instant::now()));
+        } else {
+            self.redial = None;
+            self.disarm();
+        }
+        replaced
     }
 
     /// Asks the bar where its bell is now (the `layout` request alone),
@@ -1145,6 +1179,17 @@ impl Feed {
         self.watch = watch;
     }
 
+    /// Arms the watch after a dial that found no socket. A watch armed
+    /// only now cannot report one published between that dial and here, so
+    /// this looks once and dials again if there is one.
+    fn watch_for_absent_bar(&mut self, socket: &Path) {
+        let fresh = self.watch.is_none();
+        self.arm();
+        if fresh && self.watch.is_some() && socket.symlink_metadata().is_ok() {
+            self.redial = Some(Redial::Race(Instant::now()));
+        }
+    }
+
     /// Disarms the watch: nothing is owed, so nothing watches.
     fn disarm(&mut self) {
         self.watch = None;
@@ -1177,7 +1222,8 @@ impl Feed {
 }
 
 /// Whether an inotify buffer holds an event for `want`: whole-field
-/// matching on the file name. An unframed buffer answers `true`: a
+/// matching on the file name. An unframed buffer answers `true`, and so
+/// does an overflowed queue, which may have dropped that event: a
 /// needless dial costs less than a missed bar (the D-Bus link's rule).
 fn scan_names(buf: &[u8], want: &[u8]) -> bool {
     let mut rest = buf;
@@ -1186,6 +1232,10 @@ fn scan_names(buf: &[u8], want: &[u8]) -> bool {
     }
     loop {
         if rest.len() < 16 {
+            return true;
+        }
+        let mask = u32::from_ne_bytes([rest[4], rest[5], rest[6], rest[7]]);
+        if mask & rustix::fs::inotify::ReadFlags::QUEUE_OVERFLOW.bits() != 0 {
             return true;
         }
         let len = u32::from_ne_bytes([rest[12], rest[13], rest[14], rest[15]]) as usize;

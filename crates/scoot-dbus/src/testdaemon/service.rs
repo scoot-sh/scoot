@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::net::{Shutdown, shutdown};
 
 use crate::conn::{self, Conn, Event};
 use crate::proto::{self, Writer};
@@ -243,6 +244,10 @@ fn serve(
         }
         wait(&conn, Duration::from_millis(20));
     }
+    // Closed for the bus too, so the name is free by the time `Service`'s
+    // drop returns. Dropping `conn` alone is not enough under `cargo test`: a
+    // child another test is spawning holds a copy of the fd until it execs.
+    let _ = shutdown(conn.as_fd(), Shutdown::Both);
 }
 
 fn send(conn: &mut Conn, outbox: &Mutex<Vec<Outgoing>>) {

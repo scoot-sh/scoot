@@ -210,7 +210,7 @@ fn a_real_daemon_carries_the_whole_conversation() {
 
     // BlueZ crashing (its connection dying without goodbye) empties the
     // module: the bus releases its names itself.
-    drop(bluez);
+    crash(bluez);
     assert!(settle_no_peer(&mut harness));
     assert_eq!(shown(&harness), "");
 }
@@ -227,6 +227,12 @@ fn settle_for(harness: &mut Harness, peer: &mut Peer, ms: u64) -> bool {
         }
     }
     changed
+}
+
+/// Ends `peer`'s connection, so that the bus sees it at once even while a
+/// child another test is spawning holds a copy of it.
+fn crash(peer: Peer) {
+    scoot_rt::test_support::hang_up(peer.conn.as_fd());
 }
 
 /// Turns of the module with no peer left to serve.
@@ -253,7 +259,7 @@ fn a_restart_reenumerates_from_the_new_owner() {
     let mut bluez = Peer::bluez(&daemon, build::small_world());
     assert!(settle_for(&mut harness, &mut bluez, 150));
     assert_eq!(shown(&harness), "Headset 72%");
-    drop(bluez);
+    crash(bluez);
     assert!(settle_no_peer(&mut harness));
     assert_eq!(shown(&harness), "");
     // Another process takes the name: the set is read again, and the new

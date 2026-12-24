@@ -32,6 +32,10 @@ pub struct Damage { pub rects: [Rect; 8] = [Rect {}; 8], pub n: u64 = 0 }
 pub fn Damage.add(mut d: Damage, r: Rect) {
     if r.is_empty() { return }
     for i in 0..d.n { if d.rects[i].covers(r) { return } }
+    // What lies in the new one would be drawn twice.
+    let kept: u64 = 0
+    for i in 0..d.n { if !r.covers(d.rects[i]) { d.rects[kept] = d.rects[i]; kept += 1 } }
+    d.n = kept
     if d.n == 8 {
         let all = r
         for i in 0..8 { all = all.around(d.rects[i]) }
@@ -44,6 +48,21 @@ pub fn Damage.add(mut d: Damage, r: Rect) {
 }
 
 pub fn Damage.append(mut d: Damage, more: Damage) { for i in 0..more.n { d.add(more.rects[i]) } }
+
+/// Whether `r` has anything of it.
+pub fn Damage.touches(d: Damage, r: Rect) -> bool { for i in 0..d.n { if !d.rects[i].both(r).is_empty() { return true } }; false }
+
+/// Whether what of it is in `r` is surely in `all` too.
+pub fn Damage.within(d: Damage, all: Damage, r: Rect) -> bool {
+    for i in 0..d.n {
+        let part = d.rects[i].both(r)
+        if part.is_empty() { continue }
+        let there = false
+        for k in 0..all.n { there = there || all.rects[k].covers(part) }
+        if !there { return false }
+    }
+    true
+}
 
 pub fn Damage.clear(mut d: Damage) { d.n = 0 }
 

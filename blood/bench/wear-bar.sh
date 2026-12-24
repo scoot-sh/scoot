@@ -5,7 +5,7 @@
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
-RUST=${RUST:-~/bar-rust-target/release/scootbar}; BLOOD=${BLOOD:-/tmp/blood-wear/scootbar}; S=~/bar-rust-target/release/scoot
+RUST=${RUST:-~/rust-now/scootbar}; BLOOD=${BLOOD:-/tmp/blood-wear/scootbar}; S=${SCOOT:-~/rust-now/scoot}
 DEJA=$(dirname "$FONT")
 MONO=$JET
 R=$(mktemp -d /tmp/blood-wear-run.XXXX); export XDG_RUNTIME_DIR=$R/run XDG_CONFIG_HOME=$R/cfg SCOOT_LOOK_STATE=$R/state HOME=$R/home
@@ -14,7 +14,7 @@ $S --headless --width 1280 --height 200 --socket $R/run/ipc.sock > $R/scoot.log 
 sleep 1.5
 export WAYLAND_DISPLAY=$(ls $R/run | grep -E '^wayland-[0-9]+$' | head -1) SCOOT_SOCKET=$R/run/ipc.sock
 wear() { mkdir -p $R/state/looks-$1; cat > $R/state/looks-$1/bar.toml; ln -sfn looks-$1 $R/state/look; }
-shipped() { LOOKS=/home/dev/bar-rust/looks; [ -d $R/made-$1 ] || $S look build $LOOKS/$1 --out $R/made-$1 > /dev/null 2>&1; wear $1 < $R/made-$1/bar.toml; }
+shipped() { LOOKS=${LOOKS:-/home/dev/bar-rust/looks}; [ -d $R/made-$1 ] || $S look build $LOOKS/$1 --out $R/made-$1 > /dev/null 2>&1; wear $1 < $R/made-$1/bar.toml; }
 raw() { perl -MIO::Socket::UNIX -e '$s = IO::Socket::UNIX->new(Peer => $ARGV[0]) or die; print $s "$ARGV[1]\n"; $s->shutdown(1); print while <$s>' $R/run/scootbar-$WAYLAND_DISPLAY.sock "$1"; }
 clean() { sed "s#$R#R#g; s#/tmp/blood-wear-run[^/]*#R#g"; }
 BIG='left = ["workspaces", "one"]

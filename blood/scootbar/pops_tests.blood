@@ -576,3 +576,47 @@ test "what is drawn row by row is what would be drawn whole" {
         }
     }
 }
+
+/// How much there is of the pixel `x`, `y` of the card.
+priv fn much(got: [u8], c: scootbar.sheet_paint.Canvas, x: i64, y: i64) -> i64 { got[(((c.y + y) * c.width + c.x + x) * 4 + 3).to_u64()].to_i64() }
+
+test "a shadow goes on under round corners, and without one they are clear" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for (look, shaded) in [("[bar]\nradius = 14\nshadow = 'deep'", true), ("[bar]\nradius = 14\nopacity = 0.5\nshadow = 'deep'", true), ("[bar]\nradius = 14", false)] {
+            let s = stage(look)?
+            let p = Pops.new(500)
+            s.shown(mut p, 3, 1)?
+            let c = p.all[0].canvas
+            let size = (c.width * c.height * 4).to_u64()
+            let fd = scootkit.sys.memfd(size)?
+            defer std.os.close_quiet(move fd)
+            let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
+            let brush = scootbar.sheet_paint.Brush.new()
+            brush.paint(mut s.text, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+            let got: Vec<u8> = Vec.zeroed_u8(size)
+            assert std.os.Libc.pread(fd.borrow().raw_fd(), mut got, 0)? == size.to_i64()
+            whole.unmap()
+            for x in [0i64, c.plan.width - 1] { for y in [0i64, c.plan.height - 1] {
+                assert (much(got, c, x, y) > 0) == shaded
+                // No step between the corner and what is beside it.
+                if shaded { assert (much(got, c, x, y) - much(got, c, if x == 0 { -1 } else { x + 1 }, y)).abs() < 12 }
+            } }
+            s.close()
+        }
+    }
+}
+
+test "a popup is out of place when the bar moves on its surface, not when its module does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage("")?
+        let (was, o) = (s.order, s.order)
+        o.anchor.x += 30
+        assert !o.shifted(was)
+        o.anchor.y += 5
+        assert o.shifted(was)
+        o = was
+        o.left = 3
+        assert o.shifted(was)
+        s.close()
+    }
+}

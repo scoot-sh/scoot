@@ -4,7 +4,7 @@
 namespace scoot.glass
 
 /// A surface's pixels on the GPU.
-priv struct Skin {
+struct Skin {
     key: u64
     texture: scoot_gl.Texture
     /// Which of its contents, and where the texture surely has them.
@@ -12,6 +12,13 @@ priv struct Skin {
     have: scoot.world.Rect = scoot.world.Rect {}
     /// They are new in this frame.
     news: bool = false
+    /// What is to be copied for this frame: all that is around it, how much
+    /// that is one by one, and whether the texture lacked some before.
+    box: scoot.world.Rect = scoot.world.Rect {}
+    sum: i64 = 0
+    lacks: bool = false
+    /// The client's file ends before its buffer does.
+    short: bool = false
     used: bool = true
 }
 
@@ -34,7 +41,8 @@ pub struct Gpu {
     /// See `keep_fence`.
     pub fence: i32 = -1
     /// The pointer as the last screen had it drawn in.
-    priv hand: scoot_gl.Texture = scoot_gl.Texture.none()
+    hand: scoot_gl.Texture = scoot_gl.Texture.none()
+    has: Vec<u8> = []
     /// Pixels copied to the GPU so far.
     pub copied: u64 = 0
 }
@@ -61,6 +69,8 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
         p.deep = p.plan.deep()
         why = g.dress(p.plan)
         if !why.is_empty() { continue }
+        p.plan.news.append(p.plan.damage)
+        g.fetch(mut p, w.art, p.plan.damage)
         for i in 0..p.plan.parts.len() { g.redraw(mut p, mut w, p.plan.parts[i]) }
         for i in 0..p.plan.damage.n { g.glass.take(area(p.plan.damage.rects[i]), w.outputs[o].width, mut p.frame) }
         why = g.glass.fault()
@@ -197,17 +207,12 @@ fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, 
         }
         let k: u64 = 0
         while k < g.skins.len() && g.skins[k].key != key_of(piece) { k += 1 }
-        if i < (first ?? 0) {
-            // Its news stay in the client's memory, under what covers it.
-            if g.skins[k].news { g.skins[k].have = scoot.world.Rect {} }
-            continue
-        }
+        if i < (first ?? 0) { continue }
         if piece.art != 0 {
-            g.bring_art(w.art, k, piece)
             g.show(p, g.skins[k].texture, piece, part)
             continue
         }
-        if g.bring(mut p, k, piece, source(piece, part)) {
+        if !g.skins[k].short {
             if piece.round.radius > 0 { g.cut(p, w.art, g.skins[k].texture, piece, part) } else { g.show(p, g.skins[k].texture, piece, part) }
             continue
         }
@@ -245,21 +250,101 @@ priv fn Gpu.bring_art(mut g: Gpu, art: scoot.art.Art, k: u64, piece: scoot.world
     g.skins[k].have = all
 }
 
-/// Sees that the texture has `part` of the buffer. False when the client's
-/// file is too short.
-priv fn Gpu.bring(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys, scoot_gl.Driver } {
-    let had = g.skins[k].have.covers(part)
-    if had && !g.skins[k].news { return true }
+/// Copies what the parts of this frame lack, before any of them is drawn: a
+/// GPU that is to draw from a texture first has to end what it was asked for
+/// when that is written to again. `all`: what those are the parts of.
+fn Gpu.fetch(mut g: Gpu, mut p: scoot.paint.Painter, art: scoot.art.Art, all: scoot.world.Damage) needs { scoot.sys.Sys, scoot_gl.Driver } {
+    for i in 0..g.skins.len() { g.skins[i].box = scoot.world.Rect {}; g.skins[i].sum = 0; g.skins[i].lacks = false; g.skins[i].short = false }
+    for i in 0..p.plan.pieces.len() {
+        let piece = p.plan.pieces[i]
+        let .Some(k) = g.skin_for(piece) else { continue }
+        // News that no part shows stay in the client's memory.
+        if g.skins[k].news && !p.plan.news.within(all, piece.seen) { g.skins[k].have = scoot.world.Rect {} }
+    }
+    for n in 0..p.plan.parts.len() {
+        let r = p.plan.parts[n]
+        let first = p.plan.first(r) ?? 0
+        for i in 0..p.plan.pieces.len() {
+            let piece = p.plan.pieces[i]
+            let part = piece.seen.both(r)
+            if part.is_empty() { continue }
+            let .Some(k) = g.skin_for(piece) else { continue }
+            if i < first {
+                if g.skins[k].news && p.plan.news.touches(part) { g.skins[k].have = scoot.world.Rect {} }
+                continue
+            }
+            if piece.art != 0 { g.bring_art(art, k, piece); continue }
+            g.skins[k].want(piece, part, p.plan.news)
+        }
+    }
+    for i in 0..p.plan.pieces.len() {
+        let piece = p.plan.pieces[i]
+        let .Some(k) = g.skin_for(piece) else { continue }
+        if g.skins[k].sum > 0 { g.bring(mut p, k, piece) }
+    }
+    p.plan.news.clear()
+}
+
+/// The texture that `dress` found it, if it is drawn from one of those.
+priv fn Gpu.skin_for(g: Gpu, piece: scoot.world.Piece) -> Option<u64> {
+    if !piece.spot.is_some() && piece.art == 0 || piece.flat is .Some(_) || piece.image != 0 { return .None }
+    let key = key_of(piece)
+    g.skins.find_index({ s => s.key == key })
+}
+
+/// Takes note of what `part` of a piece needs: all that the texture never had,
+/// or else what is new.
+fn Skin.want(mut s: Skin, piece: scoot.world.Piece, part: scoot.world.Rect, news: scoot.world.Damage) {
+    let from = source(piece, part)
+    if !s.have.covers(from) { s.lacks = true; s.add(from); return }
+    if !s.news { return }
+    for i in 0..news.n {
+        let new = news.rects[i].both(part)
+        if !new.is_empty() { s.add(source(piece, new)) }
+    }
+}
+
+priv fn Skin.add(mut s: Skin, r: scoot.world.Rect) {
+    s.box = if s.sum == 0 { r } else { s.box.around(r) }
+    s.sum += r.area()
+}
+
+/// Copies that to the texture, in one piece unless that is much more; every
+/// piece by itself makes the driver start anew.
+priv fn Gpu.bring(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece) needs { scoot.sys.Sys, scoot_gl.Driver } {
+    let (box, sum) = (g.skins[k].box, g.skins[k].sum)
+    // Once, also when the surface is there twice.
+    g.skins[k].sum = 0
+    if box.area() <= sum + sum / 4 {
+        g.carry(mut p, k, piece, box)
+        let have = g.skins[k].have
+        if g.skins[k].lacks && (box.covers(have) || box.area() > have.area()) { g.skins[k].have = box }
+        return
+    }
+    for n in 0..p.plan.parts.len() {
+        let r = p.plan.parts[n]
+        let part = piece.seen.both(r)
+        if part.is_empty() { continue }
+        let from = source(piece, part)
+        if g.skins[k].have.covers(from) {
+            if g.skins[k].news { for i in 0..p.plan.news.n { let new = p.plan.news.rects[i].both(part); if !new.is_empty() { g.carry(mut p, k, piece, source(piece, new)) } } }
+            continue
+        }
+        g.carry(mut p, k, piece, from)
+        // One rectangle is all it remembers: the larger of the two.
+        if from.covers(g.skins[k].have) || from.area() > g.skins[k].have.area() { g.skins[k].have = from }
+    }
+}
+
+priv fn Gpu.carry(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot.sys.Sys, scoot_gl.Driver } {
+    if g.skins[k].short { return }
     let map = p.map_of(piece)
     let first = piece.offset + part.y0 * piece.stride + part.x0 * 4
     let n = (part.height() - 1) * piece.stride + part.width() * 4
-    let .Some(data) = map.place(first.to_u64(), n.to_u64()) else { return false }
+    let .Some(data) = map.place(first.to_u64(), n.to_u64()) else { g.skins[k].short = true; return }
     g.glass.put(g.skins[k].texture, area(part), data, piece.stride)
     g.copied += part.area().to_u64()
-    if !scoot.sys.still_has(piece.fd, (first + n - 1).to_u64()) { return false }
-    // One rectangle is all it remembers: the larger of the two.
-    if !had && (part.covers(g.skins[k].have) || part.area() > g.skins[k].have.area()) { g.skins[k].have = part }
-    true
+    if !scoot.sys.still_has(piece.fd, (first + n - 1).to_u64()) { g.skins[k].short = true }
 }
 
 /// What the driver says it samples.

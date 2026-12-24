@@ -1,0 +1,80 @@
+/// Fingers on the host's touchpad.
+namespace scoot.nested
+
+/// The host's gestures of one pointer.
+@derive(Copy)
+struct Fingers {
+    manager: u32 = 0
+    version: u32 = 0
+    /// For swipes, pinches and fingers that rest; 0 for none.
+    objects: [u32; 3] = [0; 3]
+    open: Open = Open {}
+    /// All that is open is over, though the host did not say so.
+    over: bool = false
+}
+
+/// Which gestures were begun and not ended, and when the last one moved.
+@derive(Copy, Eq, Show)
+struct Open { open: [bool; 3] = [false; 3], time: u32 = 0 }
+
+priv const KINDS: [scoot.gesture.What; 3] = [.Swipe, .Pinch, .Hold]
+
+/// Whether that follows from what was before.
+fn Open.admits(mut o: Open, k: u64, step: scoot.gesture.Step, time: u32) -> bool {
+    if !(step is .Begin { .. }) && !o.open[k] { return false }
+    o.open[k] = !(step is .End { .. })
+    o.time = time
+    true
+}
+
+/// The end of one that is open.
+fn Open.cancel(mut o: Open) -> Option<scoot.input.Input> {
+    for k in 0..3 { if o.open[k] { o.open[k] = false; return .Some(.Fingers { what: KINDS[k], step: .End { cancelled: true }, time: o.time }) } }
+    .None
+}
+
+fn Nested.meet_fingers(mut n: Nested) {
+    if n.gestures.version == 0 { return }
+    n.fingers.version = std.num.min(n.gestures.version, 3)
+    n.fingers.manager = n.fresh()
+    n.bind(n.gestures.name, b"zwp_pointer_gestures_v1", n.fingers.version, n.fingers.manager)
+}
+
+/// The host has a pointer now.
+fn Nested.lay_fingers(mut n: Nested) {
+    if n.fingers.manager == 0 { return }
+    for k in 0..3 {
+        // Resting came with the third version, after the manager's end.
+        if k == 2 && n.fingers.version < 3 { continue }
+        n.fingers.objects[k] = n.fresh()
+        n.wire.begin(n.fingers.manager, if k == 2 { 3 } else { k.to_u32() })
+        n.wire.uint(n.fingers.objects[k])
+        n.wire.uint(n.pointer)
+        n.wire.end()
+    }
+}
+
+/// It has none any more.
+fn Nested.lift_fingers(mut n: Nested) {
+    for k in 0..3 { if n.fingers.objects[k] != 0 { n.wire.call(n.fingers.objects[k], 0) } }
+    n.fingers.objects = [0; 3]
+    n.fingers.over = true
+}
+
+fn Nested.touched(mut n: Nested, k: u64, e: scootkit.wire.Event) -> Option<scoot.input.Input> {
+    let ends: u32 = if k == 2 { 1 } else { 2 }
+    let (time, step): (u32, scoot.gesture.Step) = if e.opcode == 0 { (n.wire.word(e, 1), .Begin { fingers: n.wire.word(e, 3) }) } else if e.opcode == ends { (n.wire.word(e, 1), .End { cancelled: n.wire.word(e, 2) != 0 }) } else {
+        let (scale, turn) = if k == 1 { (pixels(n.wire.word(e, 3)), pixels(n.wire.word(e, 4))) } else { (1.0f64, 0.0f64) }
+        (n.wire.word(e, 0), .Move { dx: pixels(n.wire.word(e, 1)), dy: pixels(n.wire.word(e, 2)), scale, turn })
+    }
+    if n.fingers.open.admits(k, step, time) { .Some(.Fingers { what: KINDS[k], step, time }) } else { .None }
+}
+
+test "a gesture has a beginning, and an end even when the host forgets it" {
+    let o = Open {}
+    let step: scoot.gesture.Step = .Move { dx: 1.0, dy: 0.0, scale: 1.0, turn: 0.0 }
+    assert !o.admits(0, step, 5) && !o.admits(1, .End { cancelled: false }, 5) && o == (Open {})
+    assert o.admits(0, .Begin { fingers: 3 }, 6) && o.admits(0, step, 7) && !o.admits(1, step, 8) && o.admits(2, .Begin { fingers: 2 }, 9)
+    assert o.admits(0, .End { cancelled: false }, 10) && !o.admits(0, step, 11)
+    assert o.cancel() is .Some(.Fingers { what: .Hold, step: .End { cancelled: true }, time: 10 }) && o.cancel() is .None
+}

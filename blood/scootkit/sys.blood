@@ -128,8 +128,9 @@ pub fn Message.send_all(mut m: Message, socket: i32, data: [u8], passed: [i32]) 
     Sys.sendmsg(socket, m.header, MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
 }
 
-/// Keeps descriptors that come from now on, for `Message.descriptor`.
-pub fn Message.keep(mut m: Message) { m.keeps = true }
+/// Keeps descriptors that come from now on, for `Message.descriptor`, or no
+/// longer does.
+pub fn Message.keep(mut m: Message, on: bool = true) { m.keeps = on }
 
 /// The descriptor that came first of those kept, now the caller's; -1 when
 /// there is none.

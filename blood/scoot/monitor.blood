@@ -1,5 +1,5 @@
 /// A real screen, without touching one: which buffer it is given and how, when
-/// x
+/// it is refused and when it is taken away.
 namespace scoot.monitor
 
 /// How to give the screen a buffer.
@@ -14,8 +14,13 @@ pub enum How {
 /// The number of a buffer that is a client's and not in `swap`.
 pub const GUEST: u64 = 255
 
+/// `lends`: the screen reads a buffer of a client's with it.
 @derive(Copy)
-pub struct Commit { pub buffer: u64, pub stale: scoot.world.Damage, pub how: How }
+pub struct Commit { pub buffer: u64, pub stale: scoot.world.Damage, pub how: How, pub lends: bool = false }
+
+/// What the screen reads at one time.
+@derive(Copy, Eq, Hash)
+priv struct Reads { buffer: u64, lends: bool }
 
 /// Tries after a refusal before waiting for something new to show.
 pub const TRIES: u8 = 3
@@ -30,8 +35,8 @@ pub struct Monitor {
     /// The screen shows what we gave it, as far as we know.
     priv lit: bool = false
     /// The buffer it reads, and the one it takes next.
-    priv shows: Option<u64> = .None
-    priv flies: Option<u64> = .None
+    priv shows: Option<Reads> = .None
+    priv flies: Option<Reads> = .None
     /// Counts flips, so that a late answer is not taken for another's.
     priv number: u32 = 0
     priv refusals: u8 = 0
@@ -47,6 +52,9 @@ pub fn Monitor.ready(m: Monitor) -> bool { m.awake && m.flies is .None && m.refu
 
 /// Whether it shows what it was given, as far as we know.
 pub fn Monitor.is_lit(m: Monitor) -> bool { m.lit }
+
+/// Whether an answer is still to come.
+pub fn Monitor.is_asked(m: Monitor) -> bool { m.flies is .Some(_) }
 
 /// Whether a frame waits for the answer to another.
 pub fn Monitor.queues(m: Monitor) -> bool { m.awake && m.flies is .Some(_) && m.swap.owed }
@@ -77,11 +85,11 @@ pub fn Monitor.next(mut m: Monitor) -> Option<Commit> {
 pub fn Monitor.host(mut m: Monitor) -> Option<Commit> {
     if !m.lit || !m.awake || m.flies is .Some(_) || m.refusals > TRIES || !m.swap.owed { return .None }
     m.swap.passed()
-    .Some(Commit { buffer: GUEST, stale: scoot.world.Damage {}, how: .Flip { number: m.number.wrapping_add(1) } })
+    .Some(Commit { buffer: GUEST, stale: scoot.world.Damage {}, how: .Flip { number: m.number.wrapping_add(1) }, lends: true })
 }
 
 /// How many clients' buffers the screen reads or is about to.
-pub fn Monitor.guests(m: Monitor) -> u64 { (if m.shows == .Some(GUEST) { 1 } else { 0 }) + (if m.flies == .Some(GUEST) { 1 } else { 0 }) }
+pub fn Monitor.guests(m: Monitor) -> u64 { (if m.shows is .Some(x) && x.lends { 1 } else { 0 }) + (if m.flies is .Some(x) && x.lends { 1 } else { 0 }) }
 
 /// Something about the screen is new that is not in the frame.
 pub fn Monitor.nudge(mut m: Monitor) { m.swap.again(); m.rest() }
@@ -91,11 +99,11 @@ pub fn Monitor.took(mut m: Monitor, c: Commit) -> bool {
     m.refusals = 0
     if c.how is .Flip { number } {
         m.number = number
-        m.flies = .Some(c.buffer)
+        m.flies = .Some(Reads { buffer: c.buffer, lends: c.lends })
         return false
     }
-    if m.shows is .Some(old) { m.swap.back(old) }
-    m.shows = .Some(c.buffer)
+    if m.shows is .Some(old) { m.swap.back(old.buffer) }
+    m.shows = .Some(Reads { buffer: c.buffer, lends: c.lends })
     m.lit = true
     true
 }
@@ -109,7 +117,7 @@ pub fn Monitor.refused(mut m: Monitor, c: Commit) {
 pub fn Monitor.landed(mut m: Monitor, number: u32) -> bool {
     if number != m.number { return false }
     let .Some(new) = m.flies else { return false }
-    if m.shows is .Some(old) { m.swap.back(old) }
+    if m.shows is .Some(old) { m.swap.back(old.buffer) }
     m.shows = .Some(new)
     m.flies = .None
     true
@@ -120,7 +128,7 @@ pub fn Monitor.overdue(mut m: Monitor) {
     let .Some(new) = m.flies else { return }
     // The kernel took the flip, so after this long that is what it reads. It
     // is set anew all the same, as it may never answer again.
-    if m.shows is .Some(old) { m.swap.back(old) }
+    if m.shows is .Some(old) { m.swap.back(old.buffer) }
     m.shows = .Some(new)
     m.flies = .None
     m.relight()

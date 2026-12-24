@@ -3,7 +3,8 @@ and toasts through the same steps, by pointer, keys and control socket, beside a
 played sound server, logind and tray on buses only this script starts. Compares
 what is seen (pixels), said (msg), logged, and asked of the played programs. The
 Rust bar runs twice, the second time as the control. SCALES and BARS narrow it;
-SCREEN has more options for the compositor, such as "--height 200"."""
+SCREEN has more options for the compositor, such as "--height 200". LOOK=afterglow
+puts a look of the folder LOOKS on both bars, by WEAR, a `scoot` that knows `look`."""
 import atexit, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from fakebus import Conn, Thing
 from popup_odd_scenes import ODD
@@ -73,7 +74,20 @@ class Run:
         self.said.write(self.plain(line) + "\n")
         self.said.flush()
 
+    def wear(self, look):
+        """Puts a look where a config with a `look.layer` of @RUN/worn.toml reads it."""
+        env = dict(self.env, SCOOT_LOOK_STATE=self.dir + "/state", SCOOT_LOOKS_DIR=os.path.abspath(os.environ["LOOKS"]), SCOOT_SOCKET=self.dir + "/none", HOME=self.dir)
+        env.pop("WAYLAND_DISPLAY", None)
+        p = subprocess.run([os.environ["WEAR"], "look", "apply", look, "--no-toolkit"], env=env, capture_output=True, text=True)
+        layer = self.dir + "/state/look/bar.toml"
+        if not os.path.exists(layer):
+            sys.exit(f"no look {look}: {p.stdout}{p.stderr}")
+        shutil.copyfile(layer, self.dir + "/worn.toml")
+
     def config(self, text, reload=False):
+        if os.environ.get("LOOK"):
+            self.wear(os.environ["LOOK"])
+            text += '\n[look]\nlayer = "@RUN/worn.toml"\n'
         open(self.dir + "/cfg/scoot/bar.toml", "w").write(text.replace("@RUN", self.dir))
         if reload:
             self.write(f"- reload: {self.msg('reload')}")

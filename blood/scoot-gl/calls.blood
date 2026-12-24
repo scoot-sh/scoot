@@ -20,6 +20,8 @@ pub extern service Driver {
     @indirect
     fn initialize(fp: u64, display: u64, major: u64, minor: u64) -> u32
     @indirect
+    fn terminate(fp: u64, display: u64) -> u32
+    @indirect
     fn create_context(fp: u64, display: u64, config: u64, share: u64, @ptr attributes: [u8]) -> u64
     @indirect
     fn make_current(fp: u64, display: u64, draw: u64, read: u64, context: u64) -> u32
@@ -122,6 +124,7 @@ struct Calls {
     create_context: u64
     make_current: u64
     destroy_context: u64
+    terminate: u64
     query_string: u64
     egl_error: u64
     proc_address: u64
@@ -195,6 +198,7 @@ fn Calls.load() -> Calls needs { Loader } fails { NoGpu } {
         create_context: find(e, c"eglCreateContext")?
         make_current: find(e, c"eglMakeCurrent")?
         destroy_context: find(e, c"eglDestroyContext")?
+        terminate: find(e, c"eglTerminate")?
         query_string: find(e, c"eglQueryString")?
         egl_error: find(e, c"eglGetError")?
         proc_address: find(e, c"eglGetProcAddress")?
