@@ -16,8 +16,8 @@ pub fn read_look(args: [str]) -> (looks.Ask, looks.Command) fails { Usage } {
         if word == "--json" { ask.json = true }
         else if word == "--state" { ask.state = .Some(all.need("a path after --state")?) }
         else if word == "--socket" { ask.socket = .Some(all.need("a path after --socket")?) }
-        else if after(word, "--state=") is .Some(path) { ask.state = .Some(path) }
-        else if after(word, "--socket=") is .Some(path) { ask.socket = .Some(path) }
+        else if after(word, "--state=") is .Some(path) { ask.state = told(path) }
+        else if after(word, "--socket=") is .Some(path) { ask.socket = told(path) }
         else { own.push(word) }
     }
     let w = Words.of(own)
@@ -110,6 +110,9 @@ priv fn stray(word: str, known: [str]) -> Usage {
     for k in ["--json", "--state", "--socket"] { all.push(k.clone()) }
     hinted("flag", word, all, LOOK_TOPIC)
 }
+
+/// Nothing after an `=` takes back what was told before, as an empty variable does.
+priv fn told(path: str) -> Option<str> { if path == "" { .None } else { .Some(path.clone()) } }
 
 /// Refuses what looks like a flag where a name or a path belongs.
 priv fn no_flag(word: str) fails { Usage } { if word.starts_with("-") { fail unknown(word) } }

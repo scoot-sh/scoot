@@ -49,3 +49,23 @@ test "no words break it" {
         }
     }
 }
+
+test "each flag reaches what it is for, and is wrong in its place" {
+    provide { std.sys.Host, std.os.Libc } {
+        let see = "(try `scootbg set --help`)"
+        let cases: [(str, str); 17] = [
+            ("daemon --no-restore --profile=x", "daemon x false"), ("daemon --profile x --profile y", "no: `--profile` given twice (try `scootbg daemon --help`)")
+            ("daemon --no-restore=x", "no: unexpected `--no-restore=x` for `daemon` (did you mean"), ("daemon --no-restore --help", "no: unexpected argument `--help` for `daemon`")
+            ("daemon --profile", "no: `--profile` needs a value (try `scootbg daemon --help`)"), ("apply-config --serve {} --profile q", "apply q true"), ("apply-config {}", "apply default false")
+            ("apply-config --serv {}", "no: unexpected argument `--serv` for `apply-config`"), ("apply-config {} {}", "no: unexpected argument `{}`")
+            ("clear --output A --workspace 3", "{\"protocol\":1,\"type\":\"clear-workspace\",\"output\":\"A\",\"workspace\":\"3\"}")
+            ("clear --output=", "{\"protocol\":1,\"type\":\"clear\",\"output\":\"\"}"), ("clear 3", "no: unexpected argument `3` for `clear`")
+            ("set --shuffle #112233", "no: `--shuffle` shuffles a slideshow"), ("set #112233 --no-animate", "no: `--no-animate` applies to an image"), ("set #112233 --fill #000 --fill #111", "no: `--fill` given twice ${see}")
+            ("set #112233 --every 5m", "no: `--every` rotates through a directory"), ("set --shufle x", "no: unexpected argument `--shufle` for `set`")
+        ]
+        for (line, means) in cases {
+            let is = asked(line)
+            if !is.starts_with(means) { assert "${line}: ${is}" == means }
+        }
+    }
+}

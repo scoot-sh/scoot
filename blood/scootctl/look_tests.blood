@@ -91,6 +91,13 @@ test "a right command is read as what it asks for, wherever json, state and sock
     assert off == []
 }
 
+test "an empty state or socket after = takes back the one before, as an empty variable does" {
+    let (ask, _) = read_look(["--state=x", "list", "--state=", "--socket=y", "--socket="])?
+    assert ask.state is .None && ask.socket is .None
+    let (ask, _) = read_look(["list", "--state", "", "--socket", ""])?
+    assert ask.state == .Some("") && ask.socket == .Some("")
+}
+
 struct Refusal { given: str, why: str }
 
 const REFUSALS: [Refusal; 152] = [
