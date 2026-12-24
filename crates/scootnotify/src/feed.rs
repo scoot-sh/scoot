@@ -31,10 +31,17 @@
 //! A bar that is not running fails the send, and the owed send is
 //! retried: by the socket watch when the bar is absent (nothing polls),
 //! and by a bounded, capped re-dial while the bar stays reachable but
-//! unanswering. The watch is read only while no push is in flight and no
-//! re-dial is scheduled: an event arriving during either wait stays in the
-//! kernel's queue for the turn after it, so a bar that restarts meanwhile
-//! is not missed. The push itself never blocks the loop: `sync` opens the
+//! unanswering. Only the bar's own socket name counts on the watch.
+//!
+//! A bar restarted while a send is owed is not missed: the watch is read
+//! only while no push is in flight and no re-dial is scheduled, so its
+//! event stays in the kernel's queue through either wait. With nothing owed
+//! there is no watch (it would wake the loop for every file in the runtime
+//! directory), so each reply is checked against the socket file that was
+//! dialed: a bar replaced before it answered leaves the send owed to the
+//! new one. A bar restarted after that hears the next change.
+//!
+//! The push itself never blocks the loop: `sync` opens the
 //! socket non-blocking and queues the line, the daemon's poll set drives
 //! the in-flight push (connect, write, reply) beside the bus under a
 //! deadline that clears loaded turn periods, so a stuck bar costs one fd and one wakeup per
@@ -45,6 +52,7 @@
 
 use std::fmt::Write as _;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -352,8 +360,37 @@ pub struct Feed {
     bells_gen: u64,
 }
 
-/// One armed watch: the inotify fd plus the socket file name whose
-/// appearance retires it.
+/// The socket a push dialed, as the file system had it then: what tells
+/// whether the bar that answers is still the one published there.
+struct Dialed {
+    path: PathBuf,
+    /// Device, inode and change time; `None` when there was nothing to stat.
+    file: Option<(u64, u64, i64, i64)>,
+}
+
+impl Dialed {
+    /// Takes the socket at `path` as it is now: before the dial, so a bar
+    /// published between the two reads as a replacement, never as the same.
+    fn at(path: PathBuf) -> Self {
+        let file = socket_file(&path);
+        Self { path, file }
+    }
+
+    /// Whether the socket has been removed, or another put in its place.
+    fn replaced(&self) -> bool {
+        socket_file(&self.path) != self.file
+    }
+}
+
+/// Which file is at `path`. The change time tells a new socket from an old
+/// one whose inode it reuses.
+fn socket_file(path: &Path) -> Option<(u64, u64, i64, i64)> {
+    std::fs::metadata(path)
+        .ok()
+        .map(|file| (file.dev(), file.ino(), file.ctime(), file.ctime_nsec()))
+}
+
+/// One armed watch: the inotify fd plus the socket file name it listens for.
 struct Watch {
     fd: OwnedFd,
     /// The socket's final component, as bytes.
@@ -365,6 +402,8 @@ struct Watch {
 /// bus is served every turn while this waits.
 struct Pending {
     stream: UnixStream,
+    /// What `stream` was dialed at.
+    dialed: Dialed,
     /// The request bytes and how many went out.
     line: Vec<u8>,
     written: usize,
@@ -400,8 +439,8 @@ enum Redial {
     /// dial, at `RACE_AFTER`. A second refusal retries bounded like
     /// any reachable failure (a slow bind, a full accept backlog, or
     /// a stale socket — the socket exists either way). Also a re-dial
-    /// due at once, for a socket published where no watch could wake
-    /// the feed for it.
+    /// due at once, where no watch event is sure to come: the bar that
+    /// answered has been replaced, or one bound as the watch was armed.
     Race(Instant),
     /// The bounded retry while the bar stays reachable but
     /// unanswering, at `retry_after`. Capped by `retry_cap`, then the
@@ -640,26 +679,31 @@ impl Feed {
         self.start(current, true, false)
     }
 
-    /// Retries when the watch fired and the socket may have appeared:
-    /// pushes the current state when a send is owed and nothing is
-    /// already scheduled. Silent: the change's line already went out (or
-    /// the change never earned one), so a re-appearing absence must not
-    /// chatter under a file flood. A push in flight or a scheduled re-dial
-    /// is left alone, and so is the watch (`poll_fd` leaves it out, so it
-    /// cannot spin the poll): the watch fires on any file creation, and an
-    /// unrelated one must not eat the spell's retry, nor may the bar's be
-    /// read before it can be answered.
+    /// Retries when the watch fired and the bar's socket may have appeared:
+    /// pushes the current state when a send is owed, and puts a wanted mark
+    /// on the bar. The watch fires for every file created in the runtime
+    /// directory; one that is not the bar's dials nothing. Silent: the
+    /// change's line already went out (or the change never earned one), so
+    /// a re-appearing absence must not chatter. A push in flight or a
+    /// scheduled re-dial is left alone, and so is the watch (`poll_fd`
+    /// leaves it out, so it cannot spin the poll): the bar's event must not
+    /// be read before it can be answered.
     pub fn retry(&mut self, store: &Store) -> Option<String> {
         if self.pending.is_some() || self.redial.is_some() {
             return None;
         }
-        let _ = self.socket_may_have_appeared();
-        if !self.owed {
+        if !self.socket_may_have_appeared() {
             return None;
         }
-        let current = self.current(store);
-        self.last = Some(current);
-        self.start(current, false, false)
+        let line = if self.owed {
+            let current = self.current(store);
+            self.last = Some(current);
+            self.start(current, false, false)
+        } else {
+            None
+        };
+        self.send_highlight(false);
+        line
     }
 
     /// Advances the feed one turn: drives the in-flight push, fires a
@@ -668,14 +712,8 @@ impl Feed {
     /// when an attempt finished loudly. Cheap at idle (no pending,
     /// nothing owed): a few branches, no I/O, no allocation.
     pub fn service(&mut self, store: &Store, watch_fired: bool) -> Option<String> {
-        if watch_fired {
-            let line = self.retry(store);
-            // The socket may have appeared: put a wanted mark on it even
-            // when the count push had nothing owed.
-            self.send_highlight(false);
-            if line.is_some() {
-                return line;
-            }
+        if watch_fired && let Some(line) = self.retry(store) {
+            return Some(line);
         }
         if self.pending.is_none() {
             return self.fire_redial(store);
@@ -737,16 +775,14 @@ impl Feed {
         self.redial = None;
         self.reachable = false;
         self.owed = false;
-        // This dial answers every event queued so far: a later one means
-        // the socket changed after it.
-        let _ = self.socket_may_have_appeared();
-        let socket = self.socket_path()?;
+        let dialed = Dialed::at(self.socket_path()?);
         let line = set_line(&payload(current, &self.icon_unread, &self.icon_dnd));
         let deadline = Instant::now() + self.push_deadline;
-        match dial(&socket) {
+        match dial(&dialed.path) {
             Dial::Connected(stream) => {
                 self.pending = Some(Pending {
                     stream,
+                    dialed,
                     line,
                     written: 0,
                     phase: Phase::Write,
@@ -760,6 +796,7 @@ impl Feed {
             Dial::Connecting(stream) => {
                 self.pending = Some(Pending {
                     stream,
+                    dialed,
                     line,
                     written: 0,
                     phase: Phase::Connect,
@@ -776,7 +813,7 @@ impl Feed {
                 self.forget_bells();
                 self.highlight_sent = None;
                 self.owed = true;
-                self.watch_for_absent_bar(&socket);
+                self.watch_for_absent_bar(&dialed.path);
                 if loud {
                     return Some(format!(
                         "scootnotify: cannot reach the bar ({detail}); leaving it"
@@ -935,6 +972,10 @@ impl Feed {
             .as_ref()
             .map(|pending| (pending.loud, pending.race, pending.layout))
             .unwrap_or((false, false, false));
+        let replaced = self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.dialed.replaced());
         if layout {
             // A layout read (behind a placed push, or asked alone): silent
             // whatever ends it, and a push it follows stays placed. Only a
@@ -942,6 +983,11 @@ impl Feed {
             // went away or cannot say) forgets the old answer.
             self.pending = None;
             match outcome {
+                _ if replaced => {
+                    // The bar that had the count is gone.
+                    self.forget_bells();
+                    self.settle_answered(true);
+                }
                 Outcome::Layout(Some(bells)) => self.set_bells(bells),
                 _ => self.forget_bells(),
             }
@@ -956,14 +1002,15 @@ impl Feed {
             Outcome::Sent => {
                 // Placed: ask the bar, on the same connection, where its
                 // bell is (the expired card's way out).
-                let stream = self.pending.take().map(|pending| pending.stream);
-                if self.settle_answered() {
+                let placed = self.pending.take();
+                if self.settle_answered(replaced) {
                     // The push to the new bar asks where its bell is.
                     self.forget_bells();
                     return None;
                 }
-                self.pending = stream.map(|stream| Pending {
-                    stream,
+                self.pending = placed.map(|placed| Pending {
+                    stream: placed.stream,
+                    dialed: placed.dialed,
                     line: LAYOUT_LINE.to_vec(),
                     written: 0,
                     phase: Phase::Write,
@@ -986,7 +1033,7 @@ impl Feed {
                 // change retries (silently). The guidance goes out
                 // once per run.
                 self.pending = None;
-                self.settle_answered();
+                self.settle_answered(replaced);
                 // The bar is up: the minimap may still be placed.
                 self.send_highlight(true);
                 if self.placed_logged {
@@ -1002,7 +1049,7 @@ impl Feed {
                 // exists, so no appearance will fire, and the next
                 // change retries.
                 self.pending = None;
-                self.settle_answered();
+                self.settle_answered(replaced);
                 // The socket answered: a mark can still go.
                 self.send_highlight(true);
                 Some(format!(
@@ -1049,14 +1096,14 @@ impl Feed {
         }
     }
 
-    /// Settles the debt once the bar has answered. A socket published
-    /// since the dial means the bar that answered has been replaced: the
-    /// send stays owed and goes to the new one at once. Returns whether
-    /// it was.
-    fn settle_answered(&mut self) -> bool {
-        let replaced = self.socket_may_have_appeared();
+    /// Settles the debt once the bar has answered. When the bar that
+    /// answered has been replaced, the send stays owed and goes to what is
+    /// published now, at once. Either way the spell is over, and what
+    /// follows has its own re-dials. Returns `replaced`.
+    fn settle_answered(&mut self, replaced: bool) -> bool {
         self.reachable = false;
         self.owed = replaced;
+        self.retries = 0;
         if replaced {
             self.highlight_sent = None;
             self.redial = Some(Redial::Race(Instant::now()));
@@ -1077,7 +1124,8 @@ impl Feed {
     /// change). The started push carries the debt: its watch stays armed,
     /// and its bounded re-dial still covers a bar that goes quiet again.
     /// With nothing owed, no bar to dial just forgets the bells. Best
-    /// effort: a dial failure logs nothing.
+    /// effort: a dial failure logs nothing. A bar replaced before it
+    /// answers leaves the count owed to the new one, as after a push.
     pub fn ask_layout(&mut self, store: &Store) {
         if self.pending.is_some() {
             return;
@@ -1094,7 +1142,8 @@ impl Feed {
             self.forget_bells();
             return;
         };
-        let (stream, phase) = match dial(&socket) {
+        let dialed = Dialed::at(socket);
+        let (stream, phase) = match dial(&dialed.path) {
             Dial::Connected(stream) => (stream, Phase::Write),
             Dial::Connecting(stream) => (stream, Phase::Connect),
             Dial::Absent(_) | Dial::Stale => {
@@ -1104,6 +1153,7 @@ impl Feed {
         };
         self.pending = Some(Pending {
             stream,
+            dialed,
             line: LAYOUT_LINE.to_vec(),
             written: 0,
             phase,
@@ -1197,63 +1247,74 @@ impl Feed {
 
     /// Drains the watch: whether the bar's socket may have appeared
     /// since. An unframed buffer answers `true` (a needless dial costs
-    /// less than a missed bar), like the D-Bus link's scan.
+    /// less than a missed bar), like the D-Bus link's scan. A watch the
+    /// kernel has dropped, its directory removed, is dropped here too, so
+    /// the next dial that fails arms one on the directory as it is then.
     fn socket_may_have_appeared(&mut self) -> bool {
         let Some(watch) = self.watch.as_ref() else {
             return false;
         };
         let mut buf = [0u8; 1024];
         let mut seen = false;
+        let mut dropped = false;
         loop {
             match rustix::io::read(&watch.fd, &mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    if scan_names(&buf[..n], &watch.name) {
-                        seen = true;
-                    }
+                    let scan = scan_names(&buf[..n], &watch.name);
+                    seen |= scan.appeared;
+                    dropped |= scan.dropped;
                     // Level-triggered: keep draining while it speaks.
                     continue;
                 }
                 Err(_) => break,
             }
         }
+        if dropped {
+            self.disarm();
+        }
         seen
     }
 }
 
-/// Whether an inotify buffer holds an event for `want`: whole-field
-/// matching on the file name. An unframed buffer answers `true`, and so
-/// does an overflowed queue, which may have dropped that event: a
-/// needless dial costs less than a missed bar (the D-Bus link's rule).
-fn scan_names(buf: &[u8], want: &[u8]) -> bool {
+/// What one read of the watch says.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Scan {
+    /// The socket may have appeared.
+    appeared: bool,
+    /// The kernel dropped the watch: its directory is gone.
+    dropped: bool,
+}
+
+/// Reads an inotify buffer for events about `want`: whole-field matching on
+/// the file name. An unframed buffer counts as an appearance, and so does an
+/// overflowed queue, which may have dropped that event, and a dropped watch:
+/// a needless dial costs less than a missed bar (the D-Bus link's rule).
+fn scan_names(buf: &[u8], want: &[u8]) -> Scan {
+    use rustix::fs::inotify::ReadFlags;
+    let mut scan = Scan::default();
     let mut rest = buf;
-    if rest.is_empty() {
-        return false;
-    }
-    loop {
+    while !rest.is_empty() {
         if rest.len() < 16 {
-            return true;
+            scan.appeared = true;
+            break;
         }
         let mask = u32::from_ne_bytes([rest[4], rest[5], rest[6], rest[7]]);
-        if mask & rustix::fs::inotify::ReadFlags::QUEUE_OVERFLOW.bits() != 0 {
-            return true;
-        }
         let len = u32::from_ne_bytes([rest[12], rest[13], rest[14], rest[15]]) as usize;
         rest = &rest[16..];
         if rest.len() < len {
-            return true;
+            scan.appeared = true;
+            break;
         }
         let (name, tail) = rest.split_at(len);
         // The name is NUL-padded in the event: compare without it.
         let name = name.split(|byte| *byte == 0).next().unwrap_or(&[]);
-        if name == want {
-            return true;
-        }
+        let dropped = mask & ReadFlags::IGNORED.bits() != 0;
+        scan.dropped |= dropped;
+        scan.appeared |= dropped || mask & ReadFlags::QUEUE_OVERFLOW.bits() != 0 || name == want;
         rest = tail;
-        if rest.is_empty() {
-            return false;
-        }
     }
+    scan
 }
 
 /// What one finished push attempt did.
