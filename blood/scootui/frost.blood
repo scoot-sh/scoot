@@ -1,0 +1,259 @@
+/// The wallpaper behind an app's surfaces: reads what `scootbg` leaves in the
+/// runtime directory, sees when that changes, and knows what is under the next
+/// fill. The pictures are held only while something frosted is shown.
+namespace scootui.frost
+
+/// How a look wants its surfaces.
+@derive(Copy, Eq, Show)
+pub struct Style {
+    pub frosted: bool = false
+    /// How much of 255 of the own fill is over the wallpaper.
+    pub tint: u32 = 204
+    pub blur: i64 = 30
+}
+
+/// An output's picture: not read yet, not to be had, or there.
+priv enum Seen { Unread, Nothing, There(scootui.draw.frost.Picture) }
+
+priv struct Entry { output: str, file: str, seen: Seen }
+
+pub struct Frost {
+    style: Style = Style {}
+    /// The user asked for less transparency: fills are solid.
+    pub reduce: bool = false
+    /// The runtime directory, and the folder's name in it.
+    runtime: str = ""
+    folder: str = ""
+    watch: Vec<Watch> = []
+    entries: Vec<Entry> = []
+    /// The index is to be read before anything else.
+    stale: bool = true
+    /// What bars leave of each output, as scoot last said.
+    areas: Vec<(str, scootui.draw.frost.Area)> = []
+    glass: scootui.draw.frost.Glass
+    /// What the next fills lie on: an entry, and where the surface is.
+    under: Option<(u64, scootui.draw.frost.Place)> = .None
+    /// Where the corner of the layer that is painted is on the surface.
+    corner: (i64, i64)
+}
+
+priv const MAX_INDEX: u64 = 65536
+priv const MAX_OUTPUTS: u64 = 64
+/// How long scoot may take to say where its bars are, in milliseconds.
+priv const PATIENCE: i32 = 100
+
+pub fn Frost.none() -> Frost { Frost { glass: scootui.draw.frost.Glass.new(), corner: (0, 0) } }
+
+/// The frost for this session's `scootbg`; without a runtime directory there is
+/// never a picture.
+pub fn Frost.here() -> Frost needs { std.sys.Env } {
+    let f = Frost.none()
+    let socket = scootkit.control.socket_path("scootbg") catch { scootkit.control.Unusable { .. } => return f }
+    let slash = std.bytes.of_str(socket).view_of().rfind_byte('/') ?? 0
+    f.runtime = socket[0..slash].clone()
+    f.folder = "${socket[slash + 1..socket.len() - 5]}.backdrop"
+    f
+}
+
+/// Takes a new style. Says what went wrong, or "".
+pub fn Frost.wear(mut f: Frost, style: Style) -> str needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+    let other = style != f.style
+    f.style = style
+    if other { f.release() }
+    if !style.frosted {
+        for w in f.watch { w.close() }
+        f.watch.clear()
+        return ""
+    }
+    if f.watch.len() > 0 || f.runtime == "" { return "" }
+    try { f.watch.push(Watch.of(f.runtime, f.folder)?) } catch {
+        std.os.Errno { code } => return "cannot watch ${f.runtime} for frosted backdrops: ${std.os.Errno.message(std.os.Errno { code })}; a wallpaper change reaches the backdrop only on a reload"
+    }
+    ""
+}
+
+/// Whether surfaces are frosted, if there is a picture.
+pub fn Frost.is_on(f: Frost) -> bool { f.style.frosted && !f.reduce && f.runtime != "" }
+
+/// To be waited on; -1 for nothing.
+pub fn Frost.socket(f: Frost) -> i32 { if f.watch.len() > 0 { f.watch[0].fd } else { -1 } }
+
+/// Reads what the watch says. True if the pictures are others now.
+pub fn Frost.hear(mut f: Frost) -> bool needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+    if f.watch.len() == 0 || !f.watch[0].hear() { return false }
+    f.release()
+    true
+}
+
+/// Gives the pictures back: nothing frosted is shown.
+pub fn Frost.release(mut f: Frost) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+    f.under = .None
+    f.stale = true
+    if f.entries.len() == 0 { return }
+    let old = std.mem.take(mut f.entries)
+    for e in move old { if move e.seen is .There(p) { scootui.draw.release.layer(move p.layer) } }
+    f.glass = scootui.draw.frost.Glass.new()
+}
+
+/// Whether a picture is held.
+pub fn Frost.holds(f: Frost) -> bool { f.entries.any({ e => e.seen is .There(_) }) }
+
+/// Asks scoot where its bars are, before a surface shows. Without an answer
+/// what was known stays.
+pub fn Frost.survey(mut f: Frost) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if !f.is_on() { return }
+    let .Some(path) = scootkit.control.scoot_path() else { return }
+    let line = try {
+        let call = scootkit.control.Call.to(path, "{\"type\":\"outputs\"}\n")?
+        defer call.close()
+        call.next_line(PATIENCE)?
+    } catch { std.os.Errno { .. } => .None }
+    if line is .Some(l) { if areas_of(l) is .Some(all) { f.areas = all } }
+}
+
+/// What bars leave of each output, by scoot's answer.
+pub fn areas_of(reply: str) -> Option<Vec<(str, scootui.draw.frost.Area)>> {
+    let doc = std.json.Doc.parse(reply) catch { std.json.Bad { .. } => return .None }
+    let root = doc.root()
+    if root.get("type")?.as_str()? != "outputs" { return .None }
+    let all = root.get("outputs")?
+    let out: Vec<(str, scootui.draw.frost.Area)> = []
+    for i in 0..MAX_OUTPUTS {
+        let .Some(o) = all.at(i) else { break }
+        let .Some(name) = o.get("name") else { continue }
+        let .Some(name) = name.as_str() else { continue }
+        let .Some(whole) = area_in(o, "rect") else { continue }
+        // An older scoot says nothing of bars, in zeros.
+        let free = area_in(o, "usable") ?? whole
+        if free.w <= 0 || free.h <= 0 { free = whole }
+        let a = scootui.draw.frost.Area { x: free.x - whole.x, y: free.y - whole.y, w: free.w, h: free.h }
+        if a.w > 0 && a.h > 0 && fits(a.x) && fits(a.y) && fits(a.w) && fits(a.h) { out.push((name, a)) }
+    }
+    .Some(out)
+}
+
+priv fn fits(n: i64) -> bool { n >= -0x8000_0000 && n <= 0x7fff_ffff }
+
+priv fn area_in(w: std.json.DocNode, name: str) -> Option<scootui.draw.frost.Area> {
+    let r = w.get(name)?
+    let n: [i64; 4] = [0; 4]
+    for i in 0..4 {
+        n[i] = r.get(["x", "y", "width", "height"][i])?.as_i64()?
+        // Far from where taking one from another goes over.
+        if n[i] > 0x4000_0000_0000 || n[i] < -0x4000_0000_0000 { return .None }
+    }
+    .Some(scootui.draw.frost.Area { x: n[0], y: n[1], w: n[2], h: n[3] })
+}
+
+/// Has the next fills lie on what is behind the surface asked for with `wish` on
+/// `output`, and reads that if need be.
+pub fn Frost.stand(mut f: Frost, output: str, wish: scootui.shell.Layer, scale120: i64) needs { std.os.Libc, std.sys.Fs } {
+    f.under = .None
+    f.corner = (0, 0)
+    if !f.is_on() || output == "" { return }
+    if std.mem.replace(mut f.stale, false) { f.entries = entries_in("${f.runtime}/${f.folder}") }
+    let .Some(i) = f.entries.find_index({ e => e.output == output }) else { return }
+    if f.entries[i].seen is .Unread {
+        f.entries[i].seen = if read_picture("${f.runtime}/${f.folder}/${f.entries[i].file}") is .Some(p) {
+            p.soften(f.style.blur)
+            Seen.There(p)
+        } else { Seen.Nothing }
+    }
+    let .There(p) = f.entries[i].seen else { return }
+    let area = scootui.draw.frost.Area { x: 0, y: 0, w: p.logical.0, h: p.logical.1 }
+    for a in f.areas { if a.0 == output {
+        area = a.1
+        break
+    } }
+    f.under = .Some((i, area.place(wish, scale120)))
+}
+
+/// The layer painted next has its corner there on the surface, in pixels.
+pub fn Frost.from(mut f: Frost, x: i64, y: i64) { f.corner = (x, y) }
+
+/// Fills a shape: over the wallpaper, or with `flat` of 255, or solid if there
+/// is to be less transparency.
+pub fn Frost.fill(mut f: Frost, mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, g: scootui.draw.layer.Grade, flat: u32) {
+    if !f.reduce { if f.under is .Some((i, at)) { if f.entries[i].seen is .There(p) { return f.glass.lay(mut on, r, g, f.style.tint, p, at, f.corner) } } }
+    on.fill_graded(r, g, if f.reduce { 255 } else { flat })
+}
+
+/// The outputs an index names, with their files, which are right in the folder.
+pub fn index_of(index: [u8], dir: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let start = std.bytes.of_str("${dir}/output-")
+    let at: u64 = 0
+    while at < index.len() && out.len() < MAX_OUTPUTS {
+        let end = index.find_byte(at, index.len(), '\n')
+        let line = index[at..end]
+        at = end + 1
+        let tab = line.find_byte(0, line.len(), '\t')
+        if tab == 0 || tab == line.len() || !line[0..tab].is_valid_utf8() { continue }
+        let file = line[tab + 1..line.len()]
+        if file.len() < start.len() + 6 || !file[0..start.len()].eq(start) || !file[file.len() - 5..file.len()].eq(b".bgra") { continue }
+        if file[start.len()..file.len() - 5].any({ c => c < '0' || c > '9' }) { continue }
+        out.push((std.text.from_utf8_lossy(line[0..tab]), std.text.from_utf8_lossy(file[start.len() - 7..file.len()])))
+    }
+    out
+}
+
+priv fn entries_in(dir: str) -> Vec<Entry> needs { std.os.Libc, std.sys.Fs } {
+    // No link: another could have put that there.
+    let st = std.os.lstat_bytes(std.bytes.of_str(dir)) catch { std.os.Errno { .. } => return [] }
+    if !is_ours(st, 0x4000) { return [] }
+    let index = file_of("${dir}/index", MAX_INDEX) ?? []
+    let out: Vec<Entry> = []
+    for (output, file) in index_of(index, dir) { out.push(Entry { output: output.clone(), file: file.clone(), seen: .Unread }) }
+    out
+}
+
+/// Whether it is of this kind and nobody else can write to it.
+priv fn is_ours(st: std.sys.CStat, kind: u32) -> bool {
+    let mode = std.sys.stat_mode(st).to_u32()
+    mode & 0xf000 == kind && mode & 0x12 == 0 && std.os.current_euid() == .Some(std.sys.stat_uid(st))
+}
+
+/// Opens a file of ours, and says how large it is. No link is followed and
+/// nothing is waited for: a pipe is no such file.
+priv fn open_ours(path: str) -> Option<(std.os.Fd, u64)> needs { std.os.Libc, std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) catch { std.sys.IoError { .. } => return .None }
+    let size = try {
+        let st = fd.fstat()?
+        if is_ours(st, 0x8000) { std.sys.stat_size(st) } else { -1 }
+    } catch { std.os.Errno { .. } => -1 }
+    if size >= 0 { return .Some((move fd, size.to_u64())) }
+    std.os.close_quiet(move fd)
+    .None
+}
+
+/// `len` bytes from `at`; nothing if there are fewer.
+priv fn part_of(fd: std.os.Fd, at: u64, len: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let into = std.bytes.Bytes.with_capacity(len)
+    while into.len() < len {
+        let got = std.sys.Fs.read_at(fd, at + into.len(), len - into.len(), mut into) catch { std.sys.IoError { .. } => return .None }
+        if got == 0 { return .None }
+    }
+    .Some(into.into_vec())
+}
+
+priv fn file_of(path: str, most: u64) -> Option<Vec<u8>> needs { std.os.Libc, std.sys.Fs } {
+    let (fd, size) = open_ours(path)?
+    let all = if size <= most { part_of(fd, 0, size) } else { .None }
+    std.os.close_quiet(move fd)
+    all
+}
+
+/// A picture's file. Its pixels are read where they stay: there is no second copy.
+pub fn read_picture(path: str) -> Option<scootui.draw.frost.Picture> needs { std.os.Libc, std.sys.Fs } {
+    let (fd, size) = open_ours(path)?
+    let found = pixels_of(fd, size)
+    std.os.close_quiet(move fd)
+    found
+}
+
+priv fn pixels_of(fd: std.os.Fd, size: u64) -> Option<scootui.draw.frost.Picture> needs { std.sys.Fs } {
+    let p = scootui.draw.frost.head(part_of(fd, 0, scootui.draw.frost.HEAD)?)?
+    if size != scootui.draw.frost.HEAD + p.bytes() { return .None }
+    p.layer.pixels = part_of(fd, scootui.draw.frost.HEAD, p.bytes())?
+    .Some(p)
+}

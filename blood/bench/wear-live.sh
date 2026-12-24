@@ -5,7 +5,8 @@
 # shipped look is applied while all of it runs. The pictures are compared;
 # Rust's against its own say what chance is worth.
 #   BLOOD_DIR has Blood's scootctl, scootbar, scootbg, scootlaunch and scootnotify.
-#   SCOOT names the compositor under all three (Rust's).
+#   SCOOT names the compositor under all three (Rust's); RUSTBAR another Rust bar,
+#   such as one with popups, a script if it needs a --font.
 set -u
 RUST=$(realpath "$1") BLOOD=$(realpath "$2") LOOKS=$(realpath "$3") OUT=$4; SCOOT=${SCOOT:-$RUST/scoot}
 rm -rf "$OUT"; mkdir -p "$OUT"
@@ -16,6 +17,7 @@ one() { # NAME DIR
   export DBUS_SESSION_BUS_ADDRESS=unix:path=$d/bus DBUS_SYSTEM_BUS_ADDRESS=unix:path=$d/none
   mkdir -p "$d/bin" "$HOME" "$XDG_CONFIG_HOME/scoot"; unset WAYLAND_DISPLAY DISPLAY
   for p in scootbar scootbg scootlaunch scootnotify; do ln -s "$set/$p" "$d/bin/$p"; done
+  [ "$1" != blood ] && [ -n "${RUSTBAR:-}" ] && ln -sfn "$(realpath "$RUSTBAR")" "$d/bin/scootbar"
   if [ -e "$set/scootctl" ]; then ln -s "$set/scootctl" "$d/bin/scoot"; else ln -s "$set/scoot" "$d/bin/scoot"; fi
   PATH=$d/bin:$PATH
   finish() { for p in "${mine[@]}"; do kill "$p" 2> /dev/null; done; wait 2> /dev/null; rm -rf "$XDG_RUNTIME_DIR"; }
@@ -33,18 +35,26 @@ END
   shot() { say wait-idle --quiet-ms 400 --timeout-ms 5000; say screenshot --no-cursor --out "$out/$1.png"; }
   run scootbg scootbg daemon; run scootbar scootbar daemon; run scootnotify scootnotify daemon; sleep 1.5
   for i in 1 2; do run "foot$i" foot sh -c "ls /; exec cat"; sleep .7; done
-  shot 0-bare
-  local n=0
-  for look in afterglow linen afterglow; do n=$((n + 1))
-    scoot look apply "$look" --no-toolkit > "$out/apply-$n.log" 2>&1 || echo "apply $look: $?" >> "$out/said"
-    # With a private look state, as a headless scoot has, neither tells it.
-    scootnotify msg reload >> "$out/said" 2>&1
-    sleep 1.2; shot "$n-$look-desktop"
-    busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' -- mail 0 "" "A title" "and a body" 2 open Open 0 0 > "$out/notified" 2>&1
-    sleep .6; shot "$n-$look-card"; scootnotify msg dismiss --all >> "$out/said" 2>&1
-    scootlaunch > "$out/launch-$n.log" 2>&1 & p=$!; sleep 1.5; say type fo; shot "$n-$look-launcher"; say key Escape; wait $p
-    scootlaunch --looks > "$out/looks-$n.log" 2>&1 & p=$!; sleep 4; shot "$n-$look-gallery"; say key Escape; wait $p; sleep .5
-  done
+  card() { busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' -- mail 0 "" "A title" "and a body" 2 open Open 0 0 > "$out/notified" 2>&1; sleep .6; }
+  popup() { scootbar msg invoke power popup >> "$out/said" 2>&1; sleep .5; }
+  notes() { scootnotify msg "$@" >> "$out/said" 2>&1; }
+  # Every part of the desktop once, one at a time.
+  each() {
+    card; shot "$1-card"; notes center open; sleep .5; shot "$1-center"; notes center close; notes dismiss --all; sleep .4
+    popup; shot "$1-popup"; popup
+    scootlaunch > "$out/launch-$1.log" 2>&1 & p=$!; sleep 1.5; say type fo; shot "$1-launcher"; say key Escape; wait $p
+    scootlaunch --looks > "$out/looks-$1.log" 2>&1 & p=$!; sleep 4; shot "$1-gallery"; say key Escape; wait $p; sleep .5
+  }
+  # With a private look state, as a headless scoot has, apply does not tell the notifications.
+  wear() { scoot look apply "$1" --no-toolkit >> "$out/apply.log" 2>&1 || echo "apply $1: $?" >> "$out/said"; notes reload; sleep 1.2; }
+  shot 0-bare; each 0-none
+  local n=0 look
+  for look in afterglow linen afterglow; do n=$((n + 1)); wear "$look"; shot "$n-$look-desktop"; each "$n-$look"; done
+  # And while all of it is open.
+  card; popup; scootlaunch --looks > "$out/looks-open.log" 2>&1 & p=$!; mine+=($p); sleep 4
+  for look in linen afterglow linen; do n=$((n + 1)); wear "$look"; shot "$n-$look-open"; done
+  for p in "${mine[@]}"; do [ -r "/proc/$p/smaps_rollup" ] && echo "$(ps -o comm= -p "$p") $(awk '/^Pss:/ { print $2 }' "/proc/$p/smaps_rollup") KB"; done > "$out/memory"
+  say key Escape; sleep .5; popup; notes dismiss --all; sleep 1; unset 'mine[-1]'
   shot 9-end
   for p in "${mine[@]}"; do kill -0 "$p" 2> /dev/null && echo "$(ps -o comm= -p "$p") lives" || echo "$p ended"; done > "$out/lives"
   exit 0
@@ -55,3 +65,4 @@ END
 count() { [ -z "${HIDE:-}" ] || { set -- "$1" "$2" -fill black -draw "rectangle $HIDE"; }; magick "$@" -compose difference -composite -alpha off -separate -evaluate-sequence max -threshold 0 -format '%[fx:round(mean*w*h)]' info:; }
 for f in "$OUT"/rust/*.png; do n=$(basename "$f"); echo "$n differs in pixels: again $(count "$f" "$OUT/again/$n"), blood $(count "$f" "$OUT/blood/$n")"; done
 for w in rust blood; do echo "$w: $(paste -sd' ' "$OUT/$w/lives")"; done
+for w in rust blood; do echo "$w, with all of it open: $(paste -sd, "$OUT/$w/memory")"; done

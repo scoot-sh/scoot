@@ -84,7 +84,7 @@ priv fn push_event(mut out: str, e: Message, opcode: u64) {
     let puts = ""
     for a in e.args {
         let name = safe(a.name)
-        let (kind, put): (str, str) = if a.kind == "string" { ("[u8]", if a.nullable { "maybe_text" } else { "text" }) } else if a.kind == "array" { ("[u32]", "words") } else if a.kind == "fd" { ("i32", "descriptor") } else if a.kind == "int" || a.kind == "fixed" { ("i32", "int") } else { ("u32", "uint") }
+        let (kind, put): (str, str) = if a.kind == "string" { ("[u8]", if a.nullable { "maybe_text" } else { "text" }) } else if a.name == "indices" { ("[u8]", "array") } else if a.kind == "array" { ("[u32]", "words") } else if a.kind == "fd" { ("i32", "descriptor") } else if a.kind == "int" || a.kind == "fixed" { ("i32", "int") } else { ("u32", "uint") }
         params.push(", ${name}: ${kind}")
         puts.push("    out.${put}(${name})\n")
     }
@@ -156,7 +156,7 @@ priv fn push_ask(mut out: str, i: Interface, r: Message, opcode: u64) {
             puts.push("    out.text(interface)\n    out.uint(version)\n    out.uint(${name})\n")
             continue
         }
-        let (kind, put): (str, str) = if a.kind == "string" { ("[u8]", if a.nullable { "maybe_text" } else { "text" }) } else if a.kind == "array" { ("[u32]", "words") } else if a.kind == "fd" { ("i32", "descriptor") } else if a.kind == "int" || a.kind == "fixed" { ("i32", "int") } else { ("u32", "uint") }
+        let (kind, put): (str, str) = if a.kind == "string" { ("[u8]", if a.nullable { "maybe_text" } else { "text" }) } else if a.name == "indices" { ("[u8]", "array") } else if a.kind == "array" { ("[u32]", "words") } else if a.kind == "fd" { ("i32", "descriptor") } else if a.kind == "int" || a.kind == "fixed" { ("i32", "int") } else { ("u32", "uint") }
         params.push(", ${name}: ${kind}")
         puts.push("    out.${put}(${name})\n")
     }

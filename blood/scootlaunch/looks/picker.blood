@@ -50,7 +50,7 @@ priv struct App {
 }
 
 /// Opens it; 0 when a look was kept. A second one closes the first.
-pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
     try {
         let path = scootlaunch.toggle.looks_path()?
         let .Some(server) = claim(path)? else { return scootlaunch.say(b"{\"toggled\":true}\n") }
@@ -83,7 +83,7 @@ priv fn claim(path: str) -> Option<scootkit.control.Server> needs { std.sys.Fs, 
     }
 }
 
-priv fn run(a: scootlaunch.args.Args, mut server: scootkit.control.Server) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost, scootui.fonts.None } {
+priv fn run(a: scootlaunch.args.Args, mut server: scootkit.control.Server) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost, scootui.fonts.None } {
     let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
     if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
     let loaded = scootlaunch.look.load()
@@ -151,7 +151,7 @@ priv fn App.moved(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock } {
     if a.live && a.m.choice() is .Some(c) { a.wish.focus(c, std.sys.Clock.now()) }
 }
 
-priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     turn.wake(.Patience, std.sys.Clock.now() + PATIENCE)
     while a.end == .Not {
@@ -205,7 +205,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: 
     }
 }
 
-priv fn App.sample(mut a: App) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.sample(mut a: App) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let .Some(made) = a.sampler.turn(std.sys.Clock.now()) else { return }
     // One of another size is too late.
     if made.side != a.side { return }
@@ -227,7 +227,7 @@ priv fn App.look_behind(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Env
 }
 
 /// A look was applied, or was not. The gallery wears it too.
-priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let now = std.sys.Clock.now()
     let .Some(e) = a.trials.ended(now) else { return }
     a.dirty = true
@@ -257,7 +257,7 @@ priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Host, std
 }
 
 /// Has the surface as high as the pane is, and paints what changed.
-priv fn App.show(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn App.show(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let on = sh.stands_on(id)
     if on is .Some(o) && a.output != on {
         a.output = .Some(o)
@@ -301,7 +301,7 @@ priv fn App.show(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.s
     a.changed = true
 }
 
-priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     match news {
         .Sized(_) => {
             if a.free.0 == 0 {
@@ -370,7 +370,7 @@ priv fn App.click(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock } {
 }
 
 /// Answers a client.
-priv fn App.serve(mut a: App, client: u64, sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.serve(mut a: App, client: u64, sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let line: Vec<u8> = []
     if server.find(client) is .Some(i) { server.receive(i) }
     while server.find(client) is .Some(i) && server.next_line(i, mut line) {
@@ -420,7 +420,7 @@ priv fn App.tell(mut a: App, sh: scootui.shell.Shell, id: u32, mut server: scoot
 }
 
 /// Applies what is kept for good, or puts back what was there, and says which.
-priv fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     // The last trial lands before anything else.
     if a.trials.wait() is .Some(e) && e.why == "" { a.wish.worn = .Some(e.want) }
     let kept: Option<Choice> = if a.end == .Keep { a.m.choice() } else { .None }
@@ -441,7 +441,7 @@ priv fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs 
     if kept is .Some(_) { 0 } else { 1 }
 }
 
-priv fn App.apply(mut a: App, c: Choice, whole: bool) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn App.apply(mut a: App, c: Choice, whole: bool) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     a.trials.start(c, whole, std.sys.Clock.now()) catch { No { why } => return why }
     if a.trials.wait() is .Some(e) { e.why } else { "the look apply vanished" }
 }

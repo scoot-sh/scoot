@@ -108,5 +108,5 @@ Not tested: a real multi-monitor machine or GPU session; outputs were headless o
 ## Shared files changed
 
 `scootkit/tile.blood` (`covered` is public, `fill`, the faster ground),
-`scootkit/art.blood` (viewboxes, arcs), `scootkit/font.blood` (a shape past the left edge
+`scootkit/art.blood` (viewboxes, arcs), `scootkit/area.blood` (a shape past the left edge
 no longer smears). New there: `depth.blood`, `arc.blood` and their tests.

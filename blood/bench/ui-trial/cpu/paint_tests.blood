@@ -1,13 +1,13 @@
 /// Painting only what changed must look like painting everything.
 namespace cpu
 
-priv struct Drive { scene: ui.Scene<panel.Msg>, state: panel.State, painter: scoot_host.Painter, ruler: scoot_host.Ruler, text: scootkit.font.Text, now: u64 = 1_000_000_000 }
+priv struct Drive { scene: ui.Scene<panel.Msg>, state: panel.State, painter: scoot_host.Painter, ruler: scoot_host.Ruler, text: scoot_host.font.Text, now: u64 = 1_000_000_000 }
 
-priv fn drive() -> Drive needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { scootkit.font.Unusable } {
+priv fn drive() -> Drive needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { scoot_host.font.Unusable } {
     let path = std.sys.Env.var("PANEL_FONT") ?? ""
     let d = Drive {
         scene: ui.Scene.new<panel.Msg>(panel.WIDTH, panel.HEIGHT), state: panel.State.new(), painter: scoot_host.Painter.new(.Dark)
-        ruler: scoot_host.Ruler { font: scootkit.font.Text.open([path.clone()])? }, text: scootkit.font.Text.open([path])?
+        ruler: scoot_host.Ruler { font: scoot_host.font.Text.open([path.clone()])? }, text: scoot_host.font.Text.open([path])?
     }
     for k in 0..items.KINDS { d.state.pictures.push(d.painter.keep(items.picture(k), 32, 32)) }
     d.painter.resize(960, 672, 1.5)

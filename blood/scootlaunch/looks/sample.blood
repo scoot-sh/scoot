@@ -95,7 +95,7 @@ pub fn Sampler.idle(s: Sampler) -> bool { s.now is .None && s.queue.len() == 0 }
 pub fn Sampler.until(s: Sampler) -> Option<u64> { if s.now is .Some(w) { .Some(w.until) } else { .None } }
 
 /// Goes on with the work; what is finished, if anything is.
-pub fn Sampler.turn(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+pub fn Sampler.turn(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if s.now is .Some(_) { return s.gather(now) }
     let (card, path, side) = s.queue.remove(0) catch { std.NotFound => return .None }
     let keep = ""
@@ -113,7 +113,7 @@ pub fn Sampler.turn(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Ho
     .None
 }
 
-priv fn Sampler.gather(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn Sampler.gather(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let .Some(w) = std.mem.replace(mut s.now, .None) else { return .None }
     let ended = drain(w.child.out, mut w.out, cap(w.side))
     if !ended && now < w.until { s.now = .Some(w); return .None }

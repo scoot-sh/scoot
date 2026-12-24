@@ -1,8 +1,6 @@
 namespace scootlaunch
 
-const VERSION: str = "0.9.0"
-
-pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.os.Libc } {
     // Or a reader that has gone would end us with a signal.
     std.sys.Process.ignore_sigpipe()
     let words: Vec<str> = []
@@ -15,7 +13,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         scootkit.sys.small_pages()
         match move ask {
             .Help => say(std.bytes.of_str("${help.HELP}\n"))
-            .Version => say(std.bytes.of_str("scootlaunch ${VERSION}\n"))
+            .Version => say(std.bytes.of_str("scootlaunch ${scootkit.version.VERSION}\n"))
             .Do(a) => match a.command() {
                 .Some(.List) => list(a, .None)
                 .Some(.Query) => list(a, a.value(.Query))
@@ -83,7 +81,7 @@ priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.o
 }
 
 /// Starts what `--run-id` names, and says how that went.
-priv fn run(a: args.Args) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn run(a: args.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let places = files.Places.of(a.has(.Lenient))
     let ix = files.index(places)
     for n in ix.notes { warn(n) }

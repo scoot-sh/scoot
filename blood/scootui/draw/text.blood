@@ -65,6 +65,7 @@ pub struct Text {
 }
 
 const REGULAR: i64 = 400
+const BOLD: i64 = 700
 const WANTED: [i64; 4] = [400, 450, 500, 600]
 /// What a screenful of glyphs may take before it is all let go.
 const MAX_GLYPHS: u64 = 512
@@ -79,9 +80,19 @@ pub fn Text.none() -> Text { Text { files: [], faces: [], pen: scootui.draw.outl
 
 pub fn Text.is_open(t: Text) -> bool { t.faces.len() > 0 }
 
+/// A family's files.
+@derive(Eq)
+pub struct Files {
+    pub regular: str
+    /// Its bold one where that was looked for, which may lie in another folder.
+    pub bold: str = ""
+}
+
 /// Opens the font at `path`. `dark` says what the clock's weight will be.
-pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
-    let t = Text.in_weights(path, WANTED)?
+pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } { Text.screen(Files { regular: path.clone() }, dark)? }
+
+pub fn Text.screen(files: Files, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+    let t = Text.of(files, WANTED)?
     if t.files[0].axis(OPSZ) is .Some(size) {
         t.add(0, time_weight(dark), t.files[0].axis(WGHT), .Some(size))
         t.faces[t.faces.len() - 1].digit = t.widest(t.faces.len() - 1)
@@ -90,10 +101,12 @@ pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs } fails { sco
 }
 
 /// Opens the font at `path` in as many of the weights `wanted` as it has.
-pub fn Text.in_weights(path: str, wanted: [i64]) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+pub fn Text.in_weights(path: str, wanted: [i64]) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } { Text.of(Files { regular: path.clone() }, wanted)? }
+
+pub fn Text.of(files: Files, wanted: [i64]) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
     let t = Text.none()
-    t.files.push(scootui.draw.font.File.read(path)?)
-    if !t.add_weights(wanted) { t.add_siblings(path, wanted) }
+    t.files.push(scootui.draw.font.File.read(files.regular)?)
+    if !t.add_weights(wanted) { t.add_siblings(files, wanted) }
     t.ready()
     t
 }
@@ -148,17 +161,28 @@ pub fn Text.varies(t: Text) -> bool { t.is_open() && t.files[0].axis(WGHT) is .S
 
 /// The file beside `path` that comes nearest to `weight`, by their names.
 pub fn sibling(path: str, weight: i64) -> str needs { std.sys.Fs } {
-    let .Some((base, tail)) = stem(path) else { return path.clone() }
-    let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [path.clone()])
-    for named in NAMES {
-        if weights[weights.len() - 1] == named.0 { continue }
-        let file = "$base-${named.1}$tail"
-        if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
-            weights.push(named.0)
-            paths.push(file)
+    let (weights, paths) = beside(Files { regular: path.clone() })
+    paths[nearest(weight, weights)].clone()
+}
+
+/// The family's upright weights and their files, the regular one first.
+fn beside(files: Files) -> (Vec<i64>, Vec<str>) needs { std.sys.Fs } {
+    let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [files.regular.clone()])
+    if stem(files.regular) is .Some((base, tail)) {
+        for named in NAMES {
+            if weights[weights.len() - 1] == named.0 { continue }
+            let file = "$base-${named.1}$tail"
+            if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
+                weights.push(named.0)
+                paths.push(file)
+            }
         }
     }
-    paths[nearest(weight, weights)].clone()
+    if files.bold != "" && !weights.contains(BOLD) {
+        weights.push(BOLD)
+        paths.push(files.bold.clone())
+    }
+    (weights, paths)
 }
 
 priv fn Text.has(t: Text, weight: i64) -> bool {
@@ -186,17 +210,8 @@ priv const NAMES: [(i64, str); 13] = [
 ]
 
 /// Adds the other weights wanted from files named as this one is.
-priv fn Text.add_siblings(mut t: Text, path: str, wanted: [i64]) needs { std.sys.Fs } {
-    let .Some((base, tail)) = stem(path) else { return }
-    let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [path.clone()])
-    for named in NAMES {
-        if weights[weights.len() - 1] == named.0 { continue }
-        let file = "$base-${named.1}$tail"
-        if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
-            weights.push(named.0)
-            paths.push(file)
-        }
-    }
+priv fn Text.add_siblings(mut t: Text, files: Files, wanted: [i64]) needs { std.sys.Fs } {
+    let (weights, paths) = beside(files)
     for want in wanted {
         let i = nearest(want, weights)
         if t.has(weights[i]) { continue }
@@ -280,7 +295,7 @@ priv fn rank(want: i64, have: i64) -> i64 {
 }
 
 /// Which of `weights` stands in for `want`, the first of equals.
-priv fn nearest(want: i64, weights: [i64]) -> u64 {
+fn nearest(want: i64, weights: [i64]) -> u64 {
     let best: u64 = 0
     for i in 1..weights.len() { if rank(want, weights[i]) < rank(want, weights[best]) { best = i } }
     best

@@ -5,7 +5,6 @@ namespace scootnotify
 
 pub const NAME: str = "org.freedesktop.Notifications"
 pub const PATH: str = "/org/freedesktop/Notifications"
-pub const VERSION: str = "0.9.0"
 /// The longest call that is read.
 pub const MAX_CALL: u64 = 4_194_304
 priv const PEER: str = "org.freedesktop.DBus.Peer"
@@ -98,7 +97,7 @@ pub fn Service.look(mut s: Service, now: Now) needs { Zone } {
 }
 
 /// Answers one call.
-pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) needs { Zone, Kin } {
+pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) needs { Zone } {
     // It says itself that it will not hear an answer.
     let mute = e.m.flags & 1 != 0
     if !c.is(e.m.path, PATH) { return c.refuse(e, NO_OBJECT, "") }
@@ -147,7 +146,7 @@ pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) n
     } else if c.is(e.m.member, "GetServerInformation") {
         if !none { return c.refuse(e, INVALID, MISMATCH) }
         c.answer(e, "ssss")
-        for word in ["scootnotify", "scoot", VERSION, "1.3"] { c.out.text(word) }
+        for word in ["scootnotify", "scoot", scootkit.version.VERSION, "1.3"] { c.out.text(word) }
         let _ = c.end()
     } else { c.refuse(e, UNKNOWN, "") }
 }
@@ -162,7 +161,7 @@ priv fn Service.sender(mut s: Service, name: [u8]) -> u64 {
     s.known.len() - 1
 }
 
-priv fn Service.take_in(mut s: Service, mut c: dbus.Conn, move a: Arrival, move from: dbus.Caller, mute: bool, now: Now) needs { Zone, Kin } {
+priv fn Service.take_in(mut s: Service, mut c: dbus.Conn, move a: Arrival, move from: dbus.Caller, mute: bool, now: Now) needs { Zone } {
     let i = s.sender(from.name)
     s.known[i].app = a.note.app.clone()
     s.look(now)
@@ -360,7 +359,7 @@ pub fn Service.answer(mut s: Service, r: Request, mut c: dbus.Conn, mut o: Vec<u
         .Version => {
             say(mut o, "version")
             say_number(mut o, "protocol", PROTOCOL)
-            say_text(mut o, "version", VERSION)
+            say_text(mut o, "version", scootkit.version.VERSION)
             close(mut o)
         }
         .List | .Go(_) | .Reload { .. } | .Subscribe(_) | .Center(_) | .Stack => return false

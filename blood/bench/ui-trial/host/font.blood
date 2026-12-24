@@ -1,6 +1,7 @@
 /// TrueType text: just the tables a bar needs, read from the file as they
-/// are wanted, and glyphs rasterized once by signed area and kept.
-namespace scootkit.font
+/// are wanted, and glyphs rasterized once by signed area and kept. The apps draw
+/// with `scootui.draw.text`; the trial keeps the engine its numbers were taken with.
+namespace scoot_host.font
 
 pub struct Unusable { pub why: str }
 
@@ -347,63 +348,7 @@ priv fn simple(d: [u8], contours: u64, p: Place, mut out: Vec<Point>) {
     if out.len() > first { out[out.len() - 1].last = true }
 }
 
-/// Signed-area accumulation: each cell holds how coverage changes from the
-/// cell on its left, so a running sum along a row gives the coverage.
-@derive(Copy)
-pub struct Area {
-    pub stride: u64
-    pub height: i64
-}
-
-/// The part of a slope that lies left of `x`, integrated from its start.
-priv fn ramp(x: f32, lo: f32, run: f32) -> f32 {
-    let t = x - lo
-    if t <= 0.0 { 0.0 } else if t >= run { t - run / 2.0 } else { t * t / (2.0 * run) }
-}
-
-pub fn Area.line(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, x1: f32, y1: f32) {
-    if y0 == y1 { return }
-    let down = y0 < y1
-    let (ax, ay, bx, by) = if down { (x0, y0, x1, y1) } else { (x1, y1, x0, y0) }
-    let slope = (bx - ax) / (by - ay)
-    let row = std.num.max(ay.floor().to_i64(), 0)
-    let end = std.num.min(by.ceil().to_i64(), a.height)
-    while row < end {
-        let from = std.f32.max(row.to_f32(), ay)
-        let to = std.f32.min((row + 1).to_f32(), by)
-        let d = if down { to - from } else { from - to }
-        let xa = ax + (from - ay) * slope
-        let xb = ax + (to - ay) * slope
-        // What is beside the square counts as its edge: the winding it adds
-        // still reaches all to its right.
-        let width = (a.stride - 2).to_f32()
-        let lo = std.f32.clamp(std.f32.min(xa, xb), 0.0, width)
-        let run = std.f32.clamp(std.f32.max(xa, xb), 0.0, width) - lo
-        let base = row.to_u64() * a.stride
-        let cell = lo.floor().to_u64()
-        if run < 0.0001 {
-            let share = lo - cell.to_f32()
-            a.add(mut cells, base, cell, d * (1.0 - share))
-            a.add(mut cells, base, cell + 1, d * share)
-        } else {
-            let before: f32 = 0.0
-            let i = cell
-            while before < 1.0 && i < a.stride {
-                let covered = if i.to_f32() >= lo + run { 1.0 } else { ramp((i + 1).to_f32(), lo, run) - ramp(i.to_f32(), lo, run) }
-                a.add(mut cells, base, i, d * (covered - before))
-                before = covered
-                i += 1
-            }
-        }
-        row += 1
-    }
-}
-
-priv fn Area.add(a: Area, mut cells: Vec<f32>, base: u64, cell: u64, x: f32) {
-    if cell < a.stride { cells[base + cell] += x }
-}
-
-priv fn Area.curve(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32) {
+priv fn curve(a: scootkit.area.Area, mut cells: Vec<f32>, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32) {
     let (bx, by) = (x0 - 2.0 * cx + x1, y0 - 2.0 * cy + y1)
     let bend = bx * bx + by * by
     let steps: u64 = if bend < 0.333 { 1 } else { 1 + (3.0 * bend).sqrt().sqrt().floor().to_u64() }
@@ -419,28 +364,8 @@ priv fn Area.curve(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, cx: f32, cy: 
     }
 }
 
-/// A cubic, in as many lines as its bend needs.
-pub fn Area.cubic(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) {
-    let first = bend(x0 - 2.0 * x1 + x2, y0 - 2.0 * y1 + y2)
-    let second = bend(x1 - 2.0 * x2 + x3, y1 - 2.0 * y2 + y3)
-    let steps = std.num.min(std.num.max((30.0 * std.f32.max(first, second)).sqrt().ceil().to_u64(), 1), 48)
-    let (px, py) = (x0, y0)
-    for i in 1..steps + 1 {
-        let t = i.to_f32() / steps.to_f32()
-        let u = 1.0 - t
-        let (k0, k1, k2, k3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
-        let nx = if i == steps { x3 } else { k0 * x0 + k1 * x1 + k2 * x2 + k3 * x3 }
-        let ny = if i == steps { y3 } else { k0 * y0 + k1 * y1 + k2 * y2 + k3 * y3 }
-        a.line(mut cells, px, py, nx, ny)
-        px = nx
-        py = ny
-    }
-}
-
-priv fn bend(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
-
 /// Walks one closed contour, points between two off-curve ones implied.
-priv fn Area.contour(a: Area, mut cells: Vec<f32>, points: [Point], left: f32, top: f32) {
+priv fn contour(a: scootkit.area.Area, mut cells: Vec<f32>, points: [Point], left: f32, top: f32) {
     let n = points.len()
     if n < 2 { return }
     let start = points[0]
@@ -458,7 +383,7 @@ priv fn Area.contour(a: Area, mut cells: Vec<f32>, points: [Point], left: f32, t
         let (x, y) = (p.x - left, p.y - top)
         if pending is .Some(c) {
             let (tx, ty) = if p.on { (x, y) } else { ((c.x + x) / 2.0, (c.y + y) / 2.0) }
-            a.curve(mut cells, px, py, c.x, c.y, tx, ty)
+            curve(a, mut cells, px, py, c.x, c.y, tx, ty)
             px = tx
             py = ty
         } else if p.on {
@@ -468,7 +393,7 @@ priv fn Area.contour(a: Area, mut cells: Vec<f32>, points: [Point], left: f32, t
         }
         pending = if p.on { .None } else { .Some(Point { x, y, on: false, last: false }) }
     }
-    if pending is .Some(c) { a.curve(mut cells, px, py, c.x, c.y, sx, sy) } else { a.line(mut cells, px, py, sx, sy) }
+    if pending is .Some(c) { curve(a, mut cells, px, py, c.x, c.y, sx, sy) } else { a.line(mut cells, px, py, sx, sy) }
 }
 
 /// The glyph `id` at `em` pixels, rasterized on first use. One that cannot
@@ -504,13 +429,13 @@ priv fn Text.raster(mut t: Text, id: u32, em: f32) -> Glyph needs { std.os.Libc 
         t.glyphs.push(blank)
         return blank
     }
-    let area = Area { stride: width.to_u64() + 2, height }
+    let area = scootkit.area.Area { stride: width.to_u64() + 2, height }
     t.area.clear()
     for _ in 0..area.stride * height.to_u64() { t.area.push(0.0) }
     let from: u64 = 0
     for i in 0..t.points.len() {
         if t.points[i].last {
-            area.contour(mut t.area, t.points.view_of()[from..i + 1], left, top)
+            contour(area, mut t.area, t.points.view_of()[from..i + 1], left, top)
             from = i + 1
         }
     }
@@ -599,45 +524,4 @@ pub fn Text.draw(mut t: Text, mut tile: scootkit.tile.Tile, label: [u8], em: f32
         }
         pen += room
     }
-}
-
-test "a square covers exactly its area" {
-    let area = Area { stride: 6, height: 4 }
-    let cells: Vec<f32> = Vec.filled(24, 0.0)
-    let square: [Point; 4] = [
-        Point { x: 0.5, y: 1.0, on: true, last: false },
-        Point { x: 3.0, y: 1.0, on: true, last: false },
-        Point { x: 3.0, y: 2.5, on: true, last: false },
-        Point { x: 0.5, y: 2.5, on: true, last: true },
-    ]
-    area.contour(mut cells, square, 0.0, 0.0)
-    let sum: f32 = 0.0
-    for y in 0..4 {
-        let row: f32 = 0.0
-        for x in 0..4 {
-            row += cells[y * 6 + x]
-            sum += std.f32.abs(row)
-        }
-    }
-    assert std.f32.abs(sum - 3.75) < 0.001
-}
-
-test "a slope across several cells keeps its area" {
-    let area = Area { stride: 8, height: 2 }
-    let cells: Vec<f32> = Vec.filled(16, 0.0)
-    let triangle: [Point; 3] = [
-        Point { x: 0.0, y: 0.0, on: true, last: false },
-        Point { x: 6.0, y: 0.0, on: true, last: false },
-        Point { x: 0.0, y: 2.0, on: true, last: true },
-    ]
-    area.contour(mut cells, triangle, 0.0, 0.0)
-    let sum: f32 = 0.0
-    for y in 0..2 {
-        let row: f32 = 0.0
-        for x in 0..6 {
-            row += cells[y * 8 + x]
-            sum += std.f32.abs(row)
-        }
-    }
-    assert std.f32.abs(sum - 6.0) < 0.001
 }

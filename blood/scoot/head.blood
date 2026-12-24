@@ -11,20 +11,27 @@ pub struct Head {
     pub pace: scoot.pace.Pace = scoot.pace.Pace.new()
     /// The pointer as its buffers have it.
     pub hand: scoot.paint.Hand = scoot.paint.Hand.new()
-    priv buffers: [scoot.drm.Dumb; 2]
+    /// Its buffers in memory; none while the GPU draws for it, in `lane`.
+    buffers: [scoot.drm.Dumb; 2]
+    pub lane: Option<Lane> = .None
+    /// It is to be seen whether it can have one.
+    pub unpaved: bool = true
+    /// Images that the screen no longer reads, and targets nobody draws in.
+    returned: Vec<u64> = []
+    spent: Vec<scoot_gl.Target> = []
     /// Read by the screen until it was given a new one.
-    priv old: Vec<scoot.drm.Dumb> = []
+    old: Vec<scoot.drm.Dumb> = []
     /// When the last flip was asked for.
-    priv since: u64 = 0
+    since: u64 = 0
     /// What the user wants, whoever has the seat.
     pub on: bool = true
     /// The connector's switch, and whether it is off by us.
-    priv switch: u32
-    priv dark: bool = false
+    switch: u32
+    dark: bool = false
     /// How long its controller's gamma table is, and what was put there. Empty
     /// is the card's own.
     pub size_of_table: u32 = scoot.world.GAMMA_SIZE
-    priv table: Vec<u8> = []
+    table: Vec<u8> = []
     /// Its controller is another, which has not what the last one had.
     pub plain: bool = false
     /// When its last frame came to be shown.
@@ -33,14 +40,14 @@ pub struct Head {
     pub veiled: bool = false
     pub covered: bool = false
     /// It refuses everything; the next try is then.
-    priv rests: u64 = 0
-    priv told: bool = false
+    rests: u64 = 0
+    told: bool = false
 }
 
 /// How long a screen that refuses everything is left alone.
-priv const REST_NS: u64 = 1_000_000_000
+const REST_NS: u64 = 1_000_000_000
 
-priv fn whole(way: scoot.drm.Way) -> scoot.world.Rect { scoot.world.Rect.sized(0, 0, way.width.to_i64(), way.height.to_i64()) }
+fn whole(way: scoot.drm.Way) -> scoot.world.Rect { scoot.world.Rect.sized(0, 0, way.width.to_i64(), way.height.to_i64()) }
 
 pub fn Head.size(h: Head) -> (i64, i64) { (h.way.width.to_i64(), h.way.height.to_i64()) }
 
@@ -69,7 +76,7 @@ fn answer(mut heads: Vec<Head>, l: scoot.drm.Landing) -> u32 {
 /// The last frame is on the screen.
 pub fn Head.landed(mut h: Head) { h.covered = h.veiled }
 
-priv fn pair(mut card: scoot.drm.Card, way: scoot.drm.Way) -> [scoot.drm.Dumb; 2] needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+fn pair(mut card: scoot.drm.Card, way: scoot.drm.Way) -> [scoot.drm.Dumb; 2] needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     let a = card.buffer(way.width, way.height)?
     let b = try { card.buffer(way.width, way.height)? } catch { std.os.Errno { code } => {
         card.free(a)
@@ -88,8 +95,10 @@ fn Head.new(mut card: scoot.drm.Card, name: str, move way: scoot.drm.Way) -> Hea
 /// Drives it another way from the next frame on.
 fn Head.turn_to(mut h: Head, mut card: scoot.drm.Card, name: str, move way: scoot.drm.Way) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     let buffers = pair(mut card, way)?
+    h.leave_lane()
     for d in h.buffers { h.old.push(d) }
     h.buffers = buffers
+    h.unpaved = true
     if way.controller != h.way.controller {
         card.dark(h.way.controller)
         h.size_of_table = card.table_of(way.controller)
@@ -107,12 +116,15 @@ fn Head.turn_to(mut h: Head, mut card: scoot.drm.Card, name: str, move way: scoo
 /// Forgets a card that is lost, for the same on another descriptor.
 fn Head.start_over(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     h.buffers = pair(mut card, h.way)?
+    // The GPU's buffers are made on the other descriptor.
+    h.unpaved = false
     h.monitor = h.monitor.anew(whole(h.way))
     h.pace = scoot.pace.Pace.new()
     h.hand = scoot.paint.Hand.new()
 }
 
 fn Head.let_go(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    h.leave_lane()
     for d in h.old { card.free(d) }
     h.old.clear()
     for d in h.buffers { card.free(d) }
@@ -157,6 +169,11 @@ fn Head.show(mut h: Head, mut card: scoot.drm.Card, frame: [u8], now: u64) -> Ga
         h.rests = now + REST_NS
         return .Refused { code }
     } }
+    h.gave(mut card, c, now)
+}
+
+/// The screen took it.
+fn Head.gave(mut h: Head, mut card: scoot.drm.Card, c: scoot.monitor.Commit, now: u64) -> Gave needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     h.since = now
     h.told = false
     if !h.monitor.took(c) { return .Waits }

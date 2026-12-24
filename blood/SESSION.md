@@ -84,8 +84,8 @@ and any build of the Rust compositor, whose folder does not fit on the VM's disk
 
 ## Still shaped like Rust, or missing
 
-- `zwp_linux_dmabuf` and XWayland. The other protocols, looks, animation and moving
-  windows by their own frame came later: `MOTION.md`.
+- XWayland. The other protocols, looks, animation and moving
+  windows by their own frame came later: `MOTION.md`, `DMABUF.md`.
 - Settings without effect yet are the ones the log names.
 - Drag icons are not drawn (nor in Rust).
 - `World` is still one large value that many files may change.

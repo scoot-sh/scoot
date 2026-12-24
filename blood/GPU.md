@@ -1,7 +1,8 @@
 # Drawing on the GPU
 
 `scoot --renderer gpu` draws every frame with OpenGL ES 3 instead of the CPU, to
-the same pixels. The CPU stays the default everywhere and always works. **No real
+the same pixels. The CPU stays the default headless and nested, and on every screen that
+Rust gives to the CPU. **No real
 GPU was ever used**: this VM has only Mesa's software one (llvmpipe), so nothing
 here says that a GPU makes scoot faster.
 
@@ -17,9 +18,9 @@ here says that a GPU makes scoot faster.
   what changed is copied to it.
 - The shader does the CPU's own integer arithmetic, so the pictures can be equal
   and not just alike.
-- The finished parts are read back into the same frame, so screenshots, the nested
-  window and dumb buffers need not know who drew. **That copy is also why this is
-  not yet a renderer worth choosing on a screen.**
+- Headless and nested, the finished parts are read back into the frame in memory. **On a
+  screen nothing is read back**: the GPU draws in the buffers that the screen shows
+  ("On a screen" below), and memory catches up only when somebody takes a picture.
 
 ## What was compared
 
@@ -46,18 +47,125 @@ With a software GPU, asking for the GPU costs Blood 4 to 5 times the CPU time an
 to 15 times the memory. That is expected, and it is the reason that `auto` never
 picks it. Build time: 35 s clean, the same as before the GPU code came.
 
+## On a screen
+
+With `--tty` a frame goes from the GPU to the screen without a copy, and a client's
+buffer that covers a screen goes there without being drawn.
+
+| File in `scoot/` | What | I/O |
+| --- | --- | --- |
+| `route` | which way the next frame goes, and what a refusal takes away | none |
+| `planes` | which layouts both sides know; one change of the planes as the kernel reads it | none |
+| `loans` | clients' buffers that a screen reads: they and their release points wait | none |
+| `scoot-gl/gbm`, `targets` | buffers a card can show, and drawing in them | GBM, GL |
+| `drm_planes`, `glass_screen` | the kernel's planes; drawing what a buffer lacks | ioctls, GL |
+| `lane`, `lanes` | one screen's buffers, clients' frames and pointer; all of them | all of these |
+
+- Two buffers for each screen, with layouts that both the plane and the driver name, else
+  linear, else the driver's own. Each is drawn only where it is behind.
+- The first picture is set as before; then atomic changes with the drawing's fence. The
+  pointer has the cursor plane if it fits.
+- **A client's own buffer** is shown when it is all there is to see: not locked, solid,
+  whole, unturned, no corners, nothing above but a pointer on its plane. It is given back
+  when the screen reads something else.
+- **What is refused** falls one step: the client's buffer to a drawn one, the pointer into
+  the picture, one layout to the next, and at last all of it to memory. `EBUSY` and a lost
+  seat teach nothing.
+- **Who gets it** is decided as in Rust (`renderer`, same lists and words): `auto` takes the
+  CPU on cards that only show, in virtual machines and for software GPUs.
+
+**Which way is in use** is in the log:
+
+    scoot: renderer chosen requested=auto tier=gpu reason=hardware-renderer driver=i915 gl_renderer=Mesa Intel...
+    scoot: eDP-1 shows buffers that the GPU draws, layout 0x0100000000000002, the pointer on its own plane
+    scoot: eDP-1 shows the client's own buffer, XR24 1920x1080 layout linear, the pointer on its own plane
+
+"takes no buffers that the GPU draws" or "through memory from now on" say that it copies.
+
+### How it was tried
+
+`vkms` is a card that only the kernel pretends. `bench/vkms-room.sh` runs a compositor on
+it with a seat of its own, away from the machine's. `bench/vkms-see.py` reads the planes'
+framebuffers as another program would and puts them together; the sum that the kernel makes
+of what it sends to the screen must agree with that.
+
+| On vkms, 1024 by 768 | Result |
+| --- | --- |
+| Moments of windows, a dma-buf, the pointer, a capture, scrolling, fullscreen | kernel, planes and screenshot agree at each; Blood GPU, Blood CPU and Rust CPU: 0 pixels differ |
+| Six buffers of a fullscreen client, a strip over it | the same; each buffer comes back once the next is read, none before |
+| Rust GPU from Blood | at most 1 of 255 apart at scale 1; up to 28 at 1.25, where it filters otherwise |
+| Scale 1.25, corners, glow, shadows at 1.5 | Blood GPU from Blood CPU: 0 differ; Rust CPU: one pixel beside a pointer in the corner, at 1.25 |
+| 13 kinds of refusal, by a shim under the calls, 25 looks each | the picture stays right, and the log says why |
+| A screen that is busy, or a client that leaves | the buffer that is read stays until the next is |
+| 8 rounds of clients coming and going | descriptors (29) and framebuffers (5) stay the same; Rust GPU 42 and 4 |
+
+Two screens (1600x1000 and 1024x768) on the VM's virtio card: 7 steps, Blood GPU from
+CPU 0 differ on both. That card takes no `udmabuf`, from neither compositor.
+
+| Milliseconds of CPU a frame, vkms, medians of 3 at load 17 | Rust CPU | Blood CPU | Rust GPU | Blood GPU |
+| --- | --- | --- | --- | --- |
+| A window that changes | 1.38 | 0.37 | **0.25** | 2.44 |
+| A client's buffer over all of it | 1.72 | 0.48 | 0.23 | **0.12** |
+| The pointer alone | 0.42 | 0.11 | 0.16 | 0.11 |
+
+The "GPU" that draws the 2.44 ms is the CPU. Rust avoids drawing there: see "Missing". Both
+GPU runs take 110 to 157 MB, most of it Mesa's compiler; Blood CPU 13 MB, Rust CPU 18.
+
+**Planted bugs** (`bench/lane-bugs.txt`): 29 of 32 are noticed, 7 of them only after the scenes
+got a client's pointer, a capture, a client that leaves and a test more. The three that are not: a
+refusal that waits a moment before the next way is tried (18; the picture is right), textures
+kept when a screen gets other buffers (23; only the GPU's memory would tell), and release points
+that do not wait for an open drawing (31; a software GPU has none, only the call is tested).
+Refusals found two real bugs on the way: a GPU that broke while a client's buffer was taken in cost
+the client its connection, and one that was reset once was used again.
+
+    CARD=... bash vkms-room.sh ...          # a shell on the card, see its head
+    python3 vkms-screens.py RUST BLOOD [steps full|leaks|cost|refusals|several]
+    REFUSE_SO=... bash lane-plant.sh WORK_DIR
+
+### What Blood made different
+
+- **The way is a value.** `Give` says client's, drawn or memory, with where the pointer is, and
+  `Route` only ever learns to do less. `pkg/verify` walks all 1541 states: every refusal ends
+  in a picture, and none in a circle. Rust spreads this over a renderer enum, flags for
+  each plane and Smithay's own retries.
+- **One frame, many places.** The plan is made once; a buffer, the memory copy and a new
+  screen each say what they lack and get that part of it. There is no second renderer for
+  reading back, and no copy that nobody asks for.
+- **The two kinds of buffers share one model** of flips (`monitor`, 1159 states): a client's
+  buffer is one more thing the screen may read. A lent buffer cannot be given back early
+  without failing it.
+- **Taking a lane away needs no GPU**: what it had goes on two lists that whoever has the
+  GPU, or the card, empties. That is one way for unplugs, new sizes, faults and the end.
+- **The log speaks when the value changes**; nothing is formatted for a frame, and a warm
+  frame takes no memory (`@budget`, on the card).
+- **Left out**, as nothing here needs it: Smithay's allocator, exporter and swapchain traits,
+  a compile-time feature for the scanout tier, reference counts on framebuffers.
+
+**Still shaped like Rust**: the driver lists and their words, on purpose; framebuffers, planes
+and descriptors are plain numbers, not linear values; `Lane` is one mutable object with the
+buffers of a screen in it.
+
+**Missing**: Rust also puts one window that is not fullscreen on an overlay plane (0.25 ms a frame
+instead of 2.4 on vkms, for a window without round corners), and tells fullscreen clients which
+layouts the plane takes (a feedback tranche), without which a real GPU's client may pick one that
+cannot be shown directly. HDR and 10-bit planes are not used.
+
 ## What this VM cannot tell
+
+- **vkms and Mesa's software driver** know linear buffers only and draw at once. So
+  nothing here shows a tiled layout, a fence that is still open when the frame is flipped, a plane
+  that takes some formats and not others, bandwidth limits, tearing, or that any of this
+  saves power or time. A seat taken away while the GPU feeds the screen was not tried
+  either, only its model.
 
 - Whether any real driver gives the same pixels. The shader needs exact 32-bit
   integers and `texelFetch`, which ES 3 promises, and blends with the fixed
   function, which may round differently. Rust's 1 of 255 is that kind of rounding.
 - Speed, power and memory on a GPU, and what reading back costs there.
-- Losing the GPU (reset, suspend). The code falls back to the CPU; only the
-  "too large" and "will not start" ways were tried.
-- **Dma-bufs.** They were not imported: nothing here can make one (`udmabuf` is not
-  permitted, and llvmpipe renders to plain memory), so the code could not have been
-  tried even once. `Driver.create_image` and `image_target`, the two calls it
-  needs, are declared and never called.
+- Really losing the GPU (reset, suspend). OpenGL's words for a reset and for no memory were
+  only pretended; the CPU went on with the right picture.
+- Dma-bufs that a real GPU made. Those of `udmabuf` are imported (`DMABUF.md`).
 
 Mesa opens `/dev/dri/card0` by itself when it finds no real GPU. On a machine
 where somebody's session owns that card, run everything through
@@ -86,7 +194,5 @@ forgotten would not compile. `Glass` could have the second without the first.
 
 1. Try `bench/compositor-compare.sh` with `SCOOT_RENDERER=gpu` on a machine with a
    GPU: pixels, CPU time, memory. If it is not clearly cheaper there, stop.
-2. Import dma-bufs (`linux-dmabuf` with feedback): only that lets a client's
-   GPU buffer be drawn without a copy. Today clients are offered shared memory
-   alone.
-3. Show without reading back: render into GBM buffers and flip those.
+2. Done: a client's dma-buf is drawn without a copy (`DMABUF.md`).
+3. Done: it is shown without reading back ("On a screen").

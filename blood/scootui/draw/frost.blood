@@ -1,0 +1,182 @@
+/// Frosted glass: a shape filled with the blurred wallpaper that is behind it,
+/// and its own color over that, in one pass.
+namespace scootui.draw.frost
+
+/// The wallpaper of one output, small: `scootbg` leaves it for panels.
+pub struct Picture {
+    pub layer: scootui.draw.layer.Layer
+    /// The output it covers, as large as it is on the desktop.
+    pub logical: (i64, i64)
+}
+
+/// Before the pixels of a picture's file: a name, a version, the output's size
+/// and the picture's.
+pub const HEAD: u64 = 24
+priv const MAX_SIDE: u32 = 4096
+priv const MAX_LOGICAL: u32 = 1048576
+priv const MAX_RADIUS: i64 = 128
+
+/// What the head of a file promises; nothing if it is no such file.
+pub fn head(d: [u8]) -> Option<Picture> {
+    if d.len() < HEAD || d[0..4] != b"SCBD" || std.bytes.load_u32_le(d, 4) != 1 { return .None }
+    let n: [u32; 4] = [0; 4]
+    for i in 0u64..4 { n[i] = std.bytes.load_u32_le(d, 8 + i * 4) }
+    for i in 0..4 { if n[i] == 0 || n[i] > (if i < 2 { MAX_LOGICAL } else { MAX_SIDE }) { return .None } }
+    .Some(Picture { layer: scootui.draw.layer.Layer { pixels: [], width: n[2].to_i64(), height: n[3].to_i64() }, logical: (n[0].to_i64(), n[1].to_i64()) })
+}
+
+pub fn Picture.bytes(p: Picture) -> u64 { (p.layer.width * p.layer.height * 4).to_u64() }
+
+/// Blurs it as a round blur of `sigma` pixels of the desktop would.
+pub fn Picture.soften(mut p: Picture, sigma: i64) {
+    let radius = std.num.min(sigma * p.layer.width / p.logical.0, MAX_RADIUS)
+    scootkit.blur.boxes(mut p.layer.pixels, 4, p.layer.width.to_u64(), p.layer.height.to_u64(), radius.to_u64())
+}
+
+/// Where a surface's corner is on its output, on the desktop.
+@derive(Copy, Eq, Show)
+pub struct Place { pub x: f32, pub y: f32, pub scale: f32 }
+
+/// A part of an output, on the desktop.
+@derive(Copy, Eq, Show)
+pub struct Area { pub x: i64, pub y: i64, pub w: i64, pub h: i64 }
+
+/// Where the compositor puts the surface asked for with `wish`, if `a` is what
+/// bars leave of the output. A client is never told.
+pub fn Area.place(a: Area, wish: scootui.shell.Layer, scale120: i64) -> Place {
+    let (top, bottom, left, right) = (wish.anchor & 1 != 0, wish.anchor & 2 != 0, wish.anchor & 4 != 0, wish.anchor & 8 != 0)
+    Place {
+        x: along(a.x, a.w, wish.width, left, right, wish.margin[3], wish.margin[1]).to_f32(),
+        y: along(a.y, a.h, wish.height, top, bottom, wish.margin[0], wish.margin[2]).to_f32(),
+        scale: (scale120.to_f64() / 120.0).to_f32(),
+    }
+}
+
+/// The same for one axis.
+priv fn along(start: i64, room: i64, size: i64, near: bool, far: bool, near_margin: i64, far_margin: i64) -> i64 {
+    if near && !far { start + near_margin } else if far && !near { start + room - size - far_margin } else { start + (room - size) / 2 }
+}
+
+/// Two neighbors in the picture and how much there is of the second, of 256.
+@derive(Copy, Eq)
+priv struct Between { first: i64, second: i64, share: u32 }
+
+/// What is at `at` along a side of `len` pixels, which goes on as it ends.
+priv fn between(at: f32, len: i64) -> Between {
+    let at = std.f32.clamp(at - 0.5, 0.0, (len - 1).to_f32())
+    let first = at.floor()
+    let i = first.to_i64()
+    Between { first: i, second: std.num.min(i + 1, len - 1), share: std.num.min(((at - first) * 256.0).to_u32(), 256) }
+}
+
+/// What painting needs and keeps: a picture's row is as wide as a shape only
+/// once, though several rows of the shape lie between two of the picture.
+pub struct Glass {
+    priv columns: Vec<Between> = []
+    /// Two rows, stretched: blue, green and red one after the other, each times 256.
+    priv rows: Vec<u32> = []
+    priv out: Vec<u8> = []
+}
+
+pub fn Glass.new() -> Glass { Glass {} }
+
+/// Fills `r` with what is behind it and `tint` of 255 of `fill` over that.
+/// `corner` is where the layer's corner is on the surface, in pixels.
+pub fn Glass.lay(mut g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, fill: scootui.draw.layer.Grade, tint: u32, p: Picture, at: Place, corner: (i64, i64)) {
+    let (left, right) = (std.num.max(r.rect.x, 0), std.num.min(r.rect.right(), on.width))
+    let (top, bottom) = (std.num.max(r.rect.y, 0), std.num.min(r.rect.bottom(), on.height))
+    if left >= right || top >= bottom || p.layer.pixels.len() < p.bytes() { return }
+    let (w, h) = (p.layer.width, p.layer.height)
+    // Pixels of the picture for one of the surface.
+    let step = (w.to_f32() / (p.logical.0.to_f32() * at.scale), h.to_f32() / (p.logical.1.to_f32() * at.scale))
+    let start = (at.x * w.to_f32() / p.logical.0.to_f32(), at.y * h.to_f32() / p.logical.1.to_f32())
+    g.columns.clear()
+    for x in left..right { g.columns.push(between(start.0 + ((x + corner.0).to_f32() + 0.5) * step.0, w)) }
+    // Whole steps of four pixels.
+    let room = (g.columns.len() + 3) / 4 * 4
+    while g.rows.len() < room * 6 { g.rows.push(0) }
+    g.out.resize_u8(room * 4, 0)
+    let (upper, lower) = (0u64, room * 3)
+    let (has_upper, has_lower): (i64, i64) = (-1, -1)
+    for y in top..bottom {
+        let b = between(start.1 + ((y + corner.1).to_f32() + 0.5) * step.1, h)
+        if has_upper != b.first {
+            if has_lower == b.first {
+                let free = upper
+                upper = lower
+                lower = free
+                has_lower = -1
+            } else { g.stretch(p, b.first, upper, room) }
+            has_upper = b.first
+        }
+        if has_lower != b.second {
+            g.stretch(p, b.second, lower, room)
+            has_lower = b.second
+        }
+        let color = fill.row(y - r.rect.y, r.rect.h)
+        g.mix(upper, lower, room, b.share, color, tint)
+        g.show(mut on, r, y, left, right)
+    }
+}
+
+/// Makes row `row` of the picture as wide as the shape.
+priv fn Glass.stretch(mut g: Glass, p: Picture, row: i64, to: u64, room: u64) {
+    let from = (row * p.layer.width * 4).to_u64()
+    for i in 0..g.columns.len() {
+        let c = g.columns[i]
+        let a = std.bytes.load_u32_le(p.layer.pixels, from + c.first.to_u64() * 4)
+        let b = std.bytes.load_u32_le(p.layer.pixels, from + c.second.to_u64() * 4)
+        let keep = 256 - c.share
+        g.rows[to + i] = (a & 255) * keep + (b & 255) * c.share
+        g.rows[to + room + i] = (a >> 8 & 255) * keep + (b >> 8 & 255) * c.share
+        g.rows[to + room * 2 + i] = (a >> 16 & 255) * keep + (b >> 16 & 255) * c.share
+    }
+}
+
+/// A channel of the color, times 256 and with the rounding of the last step.
+priv fn ink(c: u8, tint: u32) -> simd<u32, 4> { std.simd.u32x4.splat((c.to_u32() * tint * 256 + 127) / 255 + 128) }
+
+/// Mixes two stretched rows and the color over them into `out`. All that is
+/// added up stays under 2^32: the two weights are never more than 65536.
+pub fn Glass.mix(mut g: Glass, upper: u64, lower: u64, room: u64, share: u32, color: scootkit.tile.Color, tint: u32) {
+    let stay = ((255 - tint) * 65536 + 127) / 255
+    let (above, below) = (std.simd.u32x4.splat((256 - share) * stay >> 8), std.simd.u32x4.splat(share * stay >> 8))
+    let (blue, green, red) = (ink(color.b, tint), ink(color.g, tint), ink(color.r, tint))
+    let (eight, sixteen) = (std.simd.u32x4.splat(8), std.simd.u32x4.splat(16))
+    let i: u64 = 0
+    while i < room {
+        let (a, b) = (upper + i, lower + i)
+        let one = (std.simd.u32x4.load_slice(g.rows, a) * above + std.simd.u32x4.load_slice(g.rows, b) * below >> sixteen) + blue >> eight
+        let two = (std.simd.u32x4.load_slice(g.rows, a + room) * above + std.simd.u32x4.load_slice(g.rows, b + room) * below >> sixteen) + green >> eight
+        let three = (std.simd.u32x4.load_slice(g.rows, a + room * 2) * above + std.simd.u32x4.load_slice(g.rows, b + room * 2) * below >> sixteen) + red >> eight
+        let px = one | two << eight | three << sixteen | std.simd.u32x4.splat(0xff00_0000)
+        px.store(mut g.out, i * 4)
+        i += 4
+    }
+}
+
+/// Lays `out` down as row `y` of the shape, thinner where its corners bend.
+priv fn Glass.show(g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, y: i64, left: i64, right: i64) {
+    let bent = r.bent(y)
+    let (from, to) = (std.num.clamp(r.rect.x + bent, left, right), std.num.clamp(r.rect.right() - bent, left, right))
+    for x in left..from { g.bend(mut on, r, x, y, left) }
+    let (at, end) = (((y * on.width + from) * 4).to_u64(), ((y * on.width + to) * 4).to_u64())
+    let src = ((from - left) * 4).to_u64()
+    while at + 16 <= end {
+        std.simd.u32x4.load(g.out, src).store(mut on.pixels, at)
+        at += 16
+        src += 16
+    }
+    while at < end {
+        on.pixels.put_u32_le(at, std.bytes.load_u32_le(g.out, src))
+        at += 4
+        src += 4
+    }
+    for x in std.num.max(to, from)..right { g.bend(mut on, r, x, y, left) }
+}
+
+priv fn Glass.bend(g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, x: i64, y: i64, left: i64) {
+    let (i, share) = (((x - left) * 4).to_u64(), r.cover(x, y))
+    let (blue, green, red) = (scootui.draw.layer.of(g.out[i].to_u32(), share), scootui.draw.layer.of(g.out[i + 1].to_u32(), share), scootui.draw.layer.of(g.out[i + 2].to_u32(), share))
+    on.lay(x, y, share << 24 | red << 16 | green << 8 | blue)
+}

@@ -1,0 +1,128 @@
+/// Pictures that lie in dma-bufs: textures without a copy.
+namespace scoot_gl
+
+/// The functions for them, which not every driver has; 0 when it lacks them.
+@derive(Copy)
+struct Imports {
+    create: u64 = 0
+    destroy: u64 = 0
+    target: u64 = 0
+    formats: u64 = 0
+    modifiers: u64 = 0
+    /// It takes layouts by name.
+    named: bool = false
+}
+
+/// A layout that the driver samples; `outside`: only as an external texture,
+/// which for one of several planes means that it makes the colors itself.
+@derive(Copy, Eq, Show)
+pub struct Layout { pub code: u32, pub modifier: u64, pub outside: bool }
+
+/// The driver's own choice of layout.
+const IMPLIED: u64 = 0x00ff_ffff_ffff_ffff
+const OUTSIDE: u32 = 0x8d65
+
+pub struct Picture {
+    pub code: u32
+    pub modifier: u64
+    pub w: i64
+    pub h: i64
+    /// Its last row comes first.
+    pub flipped: bool = false
+    /// Of each plane: the descriptor, where it starts, how far rows are apart.
+    pub planes: Vec<(i32, u32, u32)>
+}
+
+fn Glass.find_imports(mut g: Glass, extensions: str, can: str) needs { Loader, Driver } {
+    let words = extensions.split(" ")
+    if !words.contains("EGL_EXT_image_dma_buf_import") || !can.split(" ").contains("GL_OES_EGL_image") { return }
+    let i = Imports {
+        create: Driver.proc_address(g.calls.proc_address, c"eglCreateImageKHR")
+        destroy: Driver.proc_address(g.calls.proc_address, c"eglDestroyImageKHR")
+        target: Driver.proc_address(g.calls.proc_address, c"glEGLImageTargetTexture2DOES")
+    }
+    if i.create == 0 || i.destroy == 0 || i.target == 0 { return }
+    if words.contains("EGL_EXT_image_dma_buf_import_modifiers") {
+        i.formats = Driver.proc_address(g.calls.proc_address, c"eglQueryDmaBufFormatsEXT")
+        i.modifiers = Driver.proc_address(g.calls.proc_address, c"eglQueryDmaBufModifiersEXT")
+        i.named = i.formats != 0 && i.modifiers != 0
+    }
+    g.imports = i
+    // The driver's word on what it samples, asked once.
+    if !i.named { for code in [0x3432_5241u32, 0x3432_5258] { g.layouts.push(Layout { code, modifier: IMPLIED, outside: false }) }; return }
+    let n: [u8; 4] = [0; 4]
+    let codes: Vec<u8> = Vec.zeroed_u8(4 * 1024)
+    if Driver.list_formats(i.formats, g.display, 1024, mut codes, mut n) == 0 { return }
+    let (mods, only): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(8 * 256), Vec.zeroed_u8(4 * 256))
+    for k in 0..count(n, 1024) {
+        let code = std.bytes.load_u32_le(codes, k * 4)
+        g.layouts.push(Layout { code, modifier: IMPLIED, outside: false })
+        std.bytes.store_u32_le_slice(mut n, 0, 0)
+        // Some fail on formats they named themselves.
+        if Driver.list_modifiers(i.modifiers, g.display, code, 256, mut mods, mut only, mut n) == 0 { let _ = Driver.ask(g.calls.egl_error); continue }
+        for j in 0..count(n, 256) { g.layouts.push(Layout { code, modifier: std.bytes.load_u64_le(mods, j * 8), outside: std.bytes.load_u32_le(only, j * 4) != 0 }) }
+    }
+}
+
+priv fn count(n: [u8; 4], most: u64) -> u64 { std.num.clamp(std.bytes.load_u32_le(n, 0).to_i32().to_i64(), 0, most.to_i64()).to_u64() }
+
+/// The render node's name, such as renderD128, when it is a GPU that draws.
+fn Glass.find_node(mut g: Glass, extensions: str) needs { Loader, Driver } {
+    let words = extensions.split(" ")
+    if !words.contains("EGL_EXT_device_query") && !words.contains("EGL_EXT_device_base") { return }
+    let ask = Driver.proc_address(g.calls.proc_address, c"eglQueryDisplayAttribEXT")
+    let name = Driver.proc_address(g.calls.proc_address, c"eglQueryDeviceStringEXT")
+    let device: [u8; 8] = [0; 8]
+    // EGL_DEVICE_EXT, then EGL_DRM_RENDER_NODE_FILE_EXT.
+    if ask != 0 && name != 0 && Driver.describe_more(ask, g.display, 0x322c, mut device) != 0 {
+        let path = said(Driver.describe(name, std.bytes.load_u64_le(device, 0), 0x3377))
+        if path.starts_with("/dev/dri/") { g.node = path.replace("/dev/dri/", "") }
+    }
+    let _ = Driver.ask(g.calls.egl_error)
+}
+
+/// A texture that is the picture itself. The driver keeps the memory as long
+/// as it needs it; the descriptors stay the caller's.
+pub fn Glass.import(mut g: Glass, p: Picture) -> Option<Texture> needs { Driver } {
+    if g.imports.create == 0 || p.w > g.most || p.h > g.most || p.planes.len() > 4 { return .None }
+    let say: Vec<u8> = []
+    for n in [0x3057u32, p.w.to_u32(), 0x3056, p.h.to_u32(), 0x3271, p.code] { say.push_u32_le(n) }
+    for i in 0..p.planes.len() {
+        let k = i.to_u32()
+        // Three names in a row for each of the first three planes, and two for
+        // its layout; the fourth plane's came later.
+        let (at, layout) = if k < 3 { (0x3272 + k * 3, 0x3443 + k * 2) } else { (0x3440u32, 0x3449u32) }
+        for n in [at, p.planes[i].0.to_u32(), at + 1, p.planes[i].1, at + 2, p.planes[i].2] { say.push_u32_le(n) }
+        if p.modifier != IMPLIED && g.imports.named { for n in [layout, (p.modifier & 0xffff_ffff).to_u32(), layout + 1, (p.modifier >> 32).to_u32()] { say.push_u32_le(n) } }
+    }
+    say.push_u32_le(0x3038)
+    let image = Driver.create_image(g.imports.create, g.display, 0, 0x3270, 0, say)
+    if image == 0 { let _ = Driver.ask(g.calls.egl_error); return .None }
+    let outside = !g.layouts.any({ l => l.code == p.code && l.modifier == p.modifier && !l.outside })
+    let name: [u8; 4] = [0; 4]
+    Driver.make(g.calls.make_textures, 1, mut name)
+    let t = Texture { name: std.bytes.load_u32_le(name, 0), w: p.w, h: p.h, outside, flipped: p.flipped, image }
+    let target = t.target()
+    Driver.set2(g.calls.bind_texture, target, t.name)
+    // Colors the driver makes of several planes are mixed between their
+    // pixels; others are taken as they are.
+    let filter: u32 = if outside { 0x2601 } else { 0x2600 }
+    Driver.set3(g.calls.tex_set, target, 0x2801, filter)
+    Driver.set3(g.calls.tex_set, target, 0x2800, filter)
+    Driver.set3(g.calls.tex_set, target, 0x2802, 0x812f)
+    Driver.set3(g.calls.tex_set, target, 0x2803, 0x812f)
+    Driver.image_target(g.imports.target, target, image)
+    let code = Driver.ask(g.calls.get_error)
+    // GL_CONTEXT_LOST is said once and is not about this picture.
+    if code == 0x0507 { g.lost = true }
+    if code != 0 || outside && !g.can_outside() { g.drop(t); return .None }
+    .Some(t)
+}
+
+/// Its client drew in it: have the driver look again.
+pub fn Glass.renew(mut g: Glass, t: Texture) needs { Driver } {
+    Driver.set2(g.calls.bind_texture, t.target(), t.name)
+    Driver.image_target(g.imports.target, t.target(), t.image)
+}
+
+fn Texture.target(t: Texture) -> u32 { if t.outside { OUTSIDE } else { TEXTURE } }

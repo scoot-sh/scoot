@@ -26,9 +26,28 @@ pub struct Wish {
     pub file: str = ""
     pub family: str = ""
     pub weight: i64 = 400
-    /// Bold too, and the whole font: for an app whose words are not known before.
+    /// Bold words too: the family's bold file is of use, wherever in the folder of
+    /// fonts it lies. `open` then reads the whole font, as for words not known before.
     pub bold: bool = false
+    /// The family of a large clock.
+    pub clock: str = ""
+    /// Files that draw what the font lacks, in turn. Only `open` takes them, and
+    /// each must load.
+    pub behind: Vec<str> = []
 }
+
+/// What an app's `load` made of the font that was found.
+pub struct Chosen<T> {
+    pub font: T
+    pub files: scootui.draw.text.Files
+    pub clock: Option<scootui.draw.text.Files> = .None
+    pub notes: Vec<str>
+    /// It is not one that was asked for.
+    pub usual: bool
+}
+
+/// Why it is not the font that was asked for; "" when it is.
+pub fn Chosen.said<T>(c: Chosen<T>) -> str { if c.notes.len() == 0 { "" } else { "${std.text.join(c.notes, "; ")}${if c.usual { "; using the default font" } else { "" }}" } }
 
 /// The font folders, listed when first looked in.
 priv struct Folders {
@@ -36,42 +55,85 @@ priv struct Folders {
     more: Vec<str> = []
     asked: bool = false
     asked_more: bool = false
+    bold: bool = false
 }
 
 /// Opens the font wished for, or another and why.
 pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
-    if w.given != "" { return (load(w.given, w) catch { scootui.draw.font.Unusable { why } => fail None { why: "cannot use the font ${w.given}: ${why}" } }, "") }
-    let folders = Folders {}
-    let notes: Vec<str> = []
-    if w.file != "" {
-        try { return (load(w.file, w)?, "") } catch { scootui.draw.font.Unusable { why } => {
-            let next = if w.family == "" { "" } else { "; looking for `${w.family}` instead" }
-            notes.push("the look's font file ${w.file}: ${why}${next}")
+    let c = choose(w, { files => try load(files, w) })?
+    for b in w.behind {
+        c.font.behind(b) catch { scootui.draw.font.Unusable { why } => {
+            c.font.close()
+            fail None { why: "cannot use the fallback font ${b}: ${why}" }
         } }
     }
+    let said = c.said()
+    (c.font, said)
+}
+
+/// Opens a password screen's font, with the clock's own beside it.
+pub fn screen(w: Wish, dark: bool) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+    let c = choose(w, { files => try scootui.draw.text.Text.screen(files, dark) })?
+    if c.clock.clone() is .Some(files) {
+        c.font.clock_in(files, scootui.draw.text.time_weight(dark)) catch { scootui.draw.font.Unusable { why } => c.notes.push("the look's display font `${w.clock}`: ${files.regular}: ${why}") }
+    }
+    let said = c.said()
+    (c.font, said)
+}
+
+/// Finds the font wished for: the first that `load` can make something of.
+pub fn choose<T>(w: Wish, load: scootui.draw.text.Files -> Result<T, scootui.draw.font.Unusable>) -> Chosen<T> needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+    if w.given != "" {
+        let files = scootui.draw.text.Files { regular: w.given.clone() }
+        match load(files) {
+            .Ok(font) => return Chosen { font, files, notes: [], usual: false }
+            .Err(e) => fail None { why: "cannot use the font ${w.given}: ${e.why}" }
+        }
+    }
+    let folders = Folders { bold: w.bold }
+    let c = first(w, mut folders, load)?
+    if w.clock != "" {
+        c.clock = folders.find(w.clock)
+        if c.clock is .None { c.notes.push("the look's display font `${w.clock}` has no .ttf or .otf file in the font directories; the clock draws `${w.family}`") }
+    }
+    c
+}
+
+priv fn first<T>(w: Wish, mut folders: Folders, load: scootui.draw.text.Files -> Result<T, scootui.draw.font.Unusable>) -> Chosen<T> needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+    let notes: Vec<str> = []
+    if w.file != "" {
+        let files = scootui.draw.text.Files { regular: w.file.clone() }
+        match load(files) {
+            .Ok(font) => return Chosen { font, files, notes, usual: false }
+            .Err(e) => {
+                let next = if w.family == "" { "" } else { "; looking for `${w.family}` instead" }
+                notes.push("the look's font file ${w.file}: ${e.why}${next}")
+            }
+        }
+    }
     if w.family != "" {
-        if folders.find(w.family) is .Some(path) {
-            try {
-                let t = load(path, w)?
-                return (t, std.text.join(notes, "; "))
-            } catch { scootui.draw.font.Unusable { why } => notes.push("the look's font `${w.family}`: ${path}: ${why}") }
+        if folders.find(w.family) is .Some(files) {
+            match load(files) {
+                .Ok(font) => return Chosen { font, files, notes, usual: false }
+                .Err(e) => notes.push("the look's font `${w.family}`: ${files.regular}: ${e.why}")
+            }
         } else { notes.push("the look's font `${w.family}` has no .ttf or .otf file in the font directories") }
     }
     let tried: Vec<str> = []
-    let paths: Vec<str> = []
-    for p in USUAL { if there(p) { paths.push(p.clone()) } }
+    let some: Vec<scootui.draw.text.Files> = []
+    for p in USUAL { if there(p) { some.push(scootui.draw.text.Files { regular: p.clone() }) } }
     for step in 0..5 {
         if step > 0 {
-            paths.clear()
+            some.clear()
             let name = FAMILIES[(step - 1) % 2]
-            let found = if step < 3 { family(name, folders.list()) } else { family(name, folders.rest()) }
-            if found is .Some(p) { paths.push(p) }
+            let found = if step < 3 { family(name, folders.list(), w.bold) } else { family(name, folders.rest(), w.bold) }
+            if found is .Some(files) { some.push(files) }
         }
-        for p in paths {
-            try {
-                let t = load(p, w)?
-                return (t, if notes.len() == 0 { "" } else { "${std.text.join(notes, "; ")}; using the default font" })
-            } catch { scootui.draw.font.Unusable { why } => tried.push("; ${p}: ${why}") }
+        for files in some {
+            match load(files) {
+                .Ok(font) => return Chosen { font, files: files.clone(), notes, usual: true }
+                .Err(e) => tried.push("; ${files.regular}: ${e.why}")
+            }
         }
     }
     let named = if notes.len() == 0 { "" } else { "${std.text.join(notes, "; ")}, and " }
@@ -83,19 +145,20 @@ priv fn there(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_meta
 
 priv fn is_folder(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind == .Dir } catch { std.os.Errno { .. } => false } }
 
-/// The font at `path`, or the file beside it that has the weight.
-priv fn load(path: str, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
-    let weight = w.weight
-    if w.bold { return scootui.draw.text.Text.in_weights(path, [weight, 700])? }
-    let t = scootui.draw.text.Text.lean(path, [weight])?
-    if weight == 400 || t.varies() { return t }
-    let other = scootui.draw.text.sibling(path, weight)
-    if other == path { return t }
-    scootui.draw.text.Text.lean(other, [weight]) catch { scootui.draw.font.Unusable { .. } => t }
+/// The font in `files` for words of the wish's weight, or the file beside it
+/// that has the weight.
+priv fn load(files: scootui.draw.text.Files, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
+    if w.bold { return scootui.draw.text.Text.of(files, [w.weight, 700])? }
+    let t = scootui.draw.text.Text.lean(files.regular, [w.weight])?
+    if w.weight == 400 || t.varies() { return t }
+    let other = scootui.draw.text.sibling(files.regular, w.weight)
+    if other == files.regular { return t }
+    scootui.draw.text.Text.lean(other, [w.weight]) catch { scootui.draw.font.Unusable { .. } => t }
 }
 
-priv fn Folders.find(mut f: Folders, name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
-    if family(name, f.list()) is .Some(p) { .Some(p) } else { family(name, f.rest()) }
+priv fn Folders.find(mut f: Folders, name: str) -> Option<scootui.draw.text.Files> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let bold = f.bold
+    if family(name, f.list(), bold) is .Some(files) { .Some(files) } else { family(name, f.rest(), bold) }
 }
 
 priv fn Folders.list(mut f: Folders) -> [str] from { f } needs { std.sys.Env, std.os.Libc } {
@@ -133,47 +196,68 @@ fn squash(name: [u8]) -> Vec<u8> {
     out
 }
 
-/// Whether a file's name says it is the regular face of the squashed `family`.
-fn is_regular(file: str, family: [u8]) -> bool {
+priv enum Style { Regular, Bold }
+
+/// Which face of the squashed `family` a file's name says that it is.
+fn style(file: str, family: [u8]) -> Option<Style> {
     let b = std.bytes.of_str(file)
-    if b.len() < 5 { return false }
+    if b.len() < 5 { return .None }
     let dot = b.len() - 4
     let end = squash(b[dot..])
-    if b[dot] != '.' || !(end.view_of().eq(b"ttf") || end.view_of().eq(b"otf")) { return false }
+    if b[dot] != '.' || !(end.view_of().eq(b"ttf") || end.view_of().eq(b"otf")) { return .None }
     // What varies is told in brackets.
     if b[dot - 1] == ']' { for i in 0..dot { if b[i] == '[' { dot = i } } }
     let name = squash(b[..dot])
-    if !name.view_of().starts_with(family) { return false }
+    if !name.view_of().starts_with(family) { return .None }
     let rest = name[family.len()..]
-    rest.len() == 0 || rest.eq(b"regular") || rest.eq(b"variable")
+    if rest.len() == 0 || rest.eq(b"regular") || rest.eq(b"variable") { .Some(.Regular) } else if rest.eq(b"bold") { .Some(.Bold) } else { .None }
 }
 
-/// The regular face of `name` in the first of `folders` that has it.
-pub fn family(name: str, folders: [str]) -> Option<str> needs { std.os.Libc } {
-    let wanted = squash(std.bytes.of_str(name))
-    if wanted.len() == 0 { return .None }
-    let left = MAX_ENTRIES
-    for d in folders { if search(d, 0, wanted, mut left) is .Some(p) { return .Some(p) } }
+/// The files of `name` in the first of `folders` that has its regular face, and
+/// its bold one if that is asked for and anywhere in the same folder.
+pub fn family(name: str, folders: [str], bold: bool) -> Option<scootui.draw.text.Files> needs { std.os.Libc } {
+    let s = Search { wanted: squash(std.bytes.of_str(name)), bold }
+    if s.wanted.len() == 0 { return .None }
+    for d in folders {
+        s.found = scootui.draw.text.Files { regular: "" }
+        s.look(d, 0)
+        if s.found.regular != "" { return .Some(s.found.clone()) }
+    }
     .None
 }
 
-priv fn search(folder: str, depth: u64, wanted: [u8], mut left: u64) -> Option<str> needs { std.os.Libc } {
-    let inside = std.os.list_dir(folder) catch { std.os.Errno { .. } => return .None }
-    let best = ""
+priv struct Search {
+    wanted: Vec<u8>
+    bold: bool
+    left: u64 = MAX_ENTRIES
+    found: scootui.draw.text.Files = scootui.draw.text.Files { regular: "" }
+}
+
+priv fn Search.done(s: Search) -> bool { s.found.regular != "" && (s.found.bold != "" || !s.bold) }
+
+priv fn Search.look(mut s: Search, folder: str, depth: u64) needs { std.os.Libc } {
+    let inside = std.os.list_dir(folder) catch { std.os.Errno { .. } => return }
+    // Of several in one folder the first by name.
+    let (regular, bold) = ("", "")
     let deeper: Vec<str> = []
     for e in inside {
-        if left == 0 { break }
-        left -= 1
-        let fits = is_regular(e.name, wanted)
+        if s.left == 0 { break }
+        s.left -= 1
+        let fits = style(e.name, s.wanted)
         let kind = e.kind
-        if kind == .File && !fits { continue }
+        if kind == .File && fits is .None { continue }
         let path = "${folder}/${e.name}"
         if kind == .Symlink { kind = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind } catch { std.os.Errno { .. } => .Other } }
-        if kind == .Dir { if depth < MAX_DEPTH { deeper.push(path) } }
-        else if kind == .File && fits && (best == "" || std.text.cmp(path, best) == .Less) { best = path }
+        if kind == .Dir { if depth < MAX_DEPTH { deeper.push(path) } } else if kind == .File {
+            match fits {
+                .Some(.Regular) => if regular == "" || std.text.cmp(path, regular) == .Less { regular = path }
+                .Some(.Bold) => if bold == "" || std.text.cmp(path, bold) == .Less { bold = path }
+                .None => {}
+            }
+        }
     }
-    if best != "" { return .Some(best) }
+    if s.found.regular == "" { s.found.regular = regular }
+    if s.bold && s.found.bold == "" { s.found.bold = bold }
     deeper.sort_by { a, b => std.text.cmp(a, b) }
-    for d in deeper { if search(d, depth + 1, wanted, mut left) is .Some(p) { return .Some(p) } }
-    .None
+    for d in deeper { if !s.done() { s.look(d, depth + 1) } }
 }

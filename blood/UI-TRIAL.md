@@ -90,7 +90,7 @@ A program that does nothing is 133 KB and builds in about 1 s.
 ## blood/scootlaunch: what is there
 
 Way C needs the core first, and that is done: desktop entries
-(`scootkit.desktop`, for others too), `Exec` lines, ranking, history, config, options,
+(`scootkit.entry`, for others too), `Exec` lines, ranking, history, config, options,
 `--list`, `--query`, `--check`, and finding what `--run-id` names.
 
 Starting programs and the panels came after the trial: see `LAUNCH.md`.

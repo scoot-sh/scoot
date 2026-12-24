@@ -1,0 +1,52 @@
+/// Buffers that a card shows, drawn in by the GPU. Only bench/vkms-room.sh, or a
+/// person with a card to spare, names one in SCOOT_TEST_CARD.
+namespace scoot.server
+
+priv fn dot(map: scoot.sys.Map, stride: u32, x: u64, y: u64) -> u32 needs { scoot.sys.Sys } {
+    let one: [u8; 4] = [0; 4]
+    let _ = map.read(mut one, y * stride.to_u64() + x * 4)
+    std.bytes.load_u32_le(one, 0) & 0xffffff
+}
+
+test "what is drawn in a card's buffer is in its memory, the first row on top" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot_gl.Loader, scoot_gl.Driver } {
+        let .Some(path) = std.sys.Env.var("SCOOT_TEST_CARD") else { return }
+        let card = std.os.into_raw(std.os.open(path, 2, 0)?)
+        let before = open_files()
+        let m = scoot_gl.Maker.open(card)?
+        let g = scoot_gl.Glass.open_for(m, 8, 8)?
+        let made: u64 = 0
+        // By a name it draws in, as the driver likes, and by a name nobody has.
+        for k in 0..3 {
+            let layouts: Vec<u64> = if k == 0 { g.drawable(scoot_gl.SOLID) } else if k == 1 { [] } else { [0x0100_0000_0000_00ff] }
+            let .Some(s) = m.make(64, 32, layouts) else { continue }
+            made += 1
+            let (fd, stride) = (m.descriptor(s), s.parts[0].stride)
+            assert k < 2 && fd >= 0 && s.n == 1 && s.parts[0].handle != 0 && stride >= 256
+            let .Some(t) = g.target(scoot_gl.Picture { code: scoot_gl.SOLID, modifier: s.modifier, w: 64, h: 32, planes: [(fd, s.parts[0].offset, stride)] }) else { std.r#test.fail_msg("no target"); return }
+            g.aim(.Some(t))
+            g.fill(scoot_gl.Area { w: 64, h: 32 }, 0xff141419)
+            g.fill(scoot_gl.Area { x: 60, y: 1, w: 4, h: 2 }, 0xff6ba6fa)
+            g.aim(.None)
+            g.fill(scoot_gl.Area { w: 8, h: 8 }, 0xffffffff)
+            if g.send() is .Under { fence } {
+                let from = std.perf.now_ns()
+                while !scoot.sys.is_drawn(fence) { assert std.perf.now_ns() - from < 5_000_000_000 }
+                scoot.sys.close(fence)
+            }
+            assert g.fault() == ""
+            let map = scoot.sys.Map.of(fd, stride.to_u64() * 32, 0)
+            assert [dot(map, stride, 0, 0), dot(map, stride, 60, 1), dot(map, stride, 63, 2), dot(map, stride, 59, 1), dot(map, stride, 60, 0), dot(map, stride, 60, 3)] == [0x141419, 0x6ba6fa, 0x6ba6fa, 0x141419, 0x141419, 0x141419]
+            map.drop()
+            g.untarget(t)
+            m.free(s)
+            scoot.sys.close(fd)
+        }
+        assert made == 2
+        g.close()
+        m.close()
+        // Mesa keeps a few of its own, however many buffers there were.
+        assert open_files() <= before + 4
+        scoot.sys.close(card)
+    } }
+}

@@ -1,0 +1,67 @@
+namespace scoot.planes
+
+/// A blob with these codes and, for each layout, its first code, mask and name.
+priv fn blob(codes: [u32], kinds: [(u32, u64, u64)]) -> Vec<u8> {
+    let b: Vec<u8> = []
+    for w in [1u32, 0, codes.len().to_u32(), 24, kinds.len().to_u32(), 24 + codes.len().to_u32() * 4] { b.push_u32_le(w) }
+    for c in codes { b.push_u32_le(c) }
+    for k in kinds { b.push_u64_le(k.1); b.push_u32_le(k.0); b.push_u32_le(0); b.push_u64_le(k.2) }
+    b
+}
+
+test "a plane's layouts are those whose mask names the format" {
+    let b = blob([10, 11, 12], [(0, 0b101, 7), (1, 0b10, 8), (0, 0b1000, 9), (2, 1, 7)])
+    assert layouts(b, 10) == [7] && layouts(b, 11) == [] && layouts(b, 12) == [7, 8] && layouts(b, 13) == []
+    // More than 64 formats.
+    let many: Vec<u32> = []
+    for i in 0u32..70 { many.push(i + 100) }
+    assert layouts(blob(many, [(64, 0b100, 5), (0, 1 << 63, 6)]), 166) == [5]
+}
+
+test "a damaged blob is read without a fault" {
+    let good = blob([10, 11, 12], [(0, 7, 7), (1, 3, 8)])
+    verify.property(seed: 7, trials: 3000) { mut t =>
+        let b = good.clone()
+        for _ in 0..1 + t.pick(4) { b[t.pick(b.len())] = t.pick(256).to_u8() }
+        b.truncate(t.pick(b.len() + 1))
+        // Not more than one for each entry that fits.
+        layouts(b, 11).len() <= b.len() / 24
+    }
+}
+
+test "own buffers are tried from the best layout down to the driver's choice" {
+    assert ladder([0, 5, 6], [6, 0, 7]) == [[6, 0], [0], []]
+    assert ladder([0, 5], [0, 7]) == [[0], []]
+    assert ladder([5], [7]) == [[]] && ladder([], [7]) == [[0], []]
+}
+
+priv fn value(c: Change, i: u64) -> u64 { std.bytes.load_u64_le(c.values, i * 8) }
+
+test "a change names every property of its planes once" {
+    let (big, small) = (Keys { plane: 33, of: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }, Keys { plane: 78, of: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0] })
+    assert big.is_whole() && small.is_whole() && !Keys { plane: 0, ..big }.is_whole() && !Keys { plane: 3 }.is_whole()
+    let c = Change {}
+    c.set(big, 83, .Some(Shown { frame: 90, x: 1, w: 1024, h: 768, to_w: 1024, to_h: 768 }), 5)
+    c.set(small, 83, .Some(Shown { frame: 91, w: 64, h: 64, to_x: -3, to_y: 2, to_w: 64, to_h: 64 }), 5)
+    assert c.n == 2 && word(c.planes, 0) == 33 && word(c.planes, 4) == 78 && word(c.counts, 0) == 11 && word(c.counts, 4) == 10
+    assert c.keys.len() == 21 * 4 && c.values.len() == 21 * 8
+    assert value(c, 0) == 90 && value(c, 1) == 83 && value(c, 2) == 65536 && value(c, 4) == 1024 << 16 && value(c, 10) == 5 && value(c, 11) == 91
+    assert value(c, 17) == 0xffff_ffff_ffff_fffd && value(c, 18) == 2
+    c.clear()
+    c.set(small, 83, .None, -1)
+    assert c.n == 1 && word(c.counts, 0) == 2 && c.values == Vec.zeroed_u8(16)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn again(mut c: Change) {
+    c.clear()
+    for _ in 0..2 { c.set(Keys { plane: 3 }, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1) }
+}
+
+test "a change costs no memory" {
+    let c = Change {}
+    c.set(Keys {}, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1)
+    c.set(Keys {}, 1, .Some(Shown { frame: 1, w: 9, h: 9, to_w: 9, to_h: 9 }), 1)
+    for _ in 0..3 { again(mut c) }
+    assert c.n == 2
+}

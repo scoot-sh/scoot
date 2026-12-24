@@ -8,11 +8,16 @@ pub fn fault(w: World) -> str {
     for r in w.ramps { held.push(r.fd) }
     for c in 0..w.clients.len() {
         if !w.clients[c].live { continue }
+        let before = pools
         for p in w.clients[c].pools { if p.fd >= 0 { pools += 1; held.push(p.fd) } }
+        let loose: u32 = 0
+        for p in w.clients[c].params { for x in p.planes { if x.there { loose += 1; pools += w.menu.weight; held.push(scoot.wire.number(x.fd)) } } }
+        for m in w.clients[c].images { for x in m.planes { if x.there { pools += w.menu.weight; held.push(x.fd) } } }
+        if loose != w.clients[c].loose || pools - before != w.clients[c].kept { return "the count of a client's descriptors" }
         for p in w.clients[c].out.passed { if p.given { held.push(p.fd) } }
         // One that is being shown out may be half done.
         if w.clients[c].failed { continue }
-        for why in [memory_fault(w, c), object_fault(w, c), tree_fault(w, c), change_fault(w, c)] { if !why.is_empty() { return why.clone() } }
+        for why in [memory_fault(w, c), object_fault(w, c), tree_fault(w, c), change_fault(w, c), line_fault(w, c.to_u32())] { if !why.is_empty() { return why.clone() } }
     }
     if pools != w.pools { return "the count of pools" }
     let awake: u32 = 0
@@ -34,13 +39,19 @@ pub fn fault(w: World) -> str {
         }
     }
     held.sort()
-    for i in 1..held.len() { if held[i] == held[i - 1] { return "a descriptor with two owners" } }
+    for i in 1..held.len() { if held[i] >= 0 && held[i] == held[i - 1] { return "a descriptor with two owners" } }
     for why in [shell_fault(w), seat_fault(w)] { if !why.is_empty() { return why.clone() } }
     ""
 }
 
 priv fn memory_fault(w: World, c: u64) -> str {
     let k: view Client = w.clients[c]
+    for m in 0..k.images.len() {
+        let n: u32 = 0
+        for b in k.buffers { if (b.object || b.shown > 0) && b.image.to_u64() == m { n += 1 } }
+        if n != (if k.images[m].key == 0 { 0 } else { 1 }) { return "an image of no buffer, or of two" }
+        for other in 0..m { if k.images[m].key != 0 && k.images[other].key == k.images[m].key { return "two images with one key" } }
+    }
     for p in 0..k.pools.len() {
         let n: u32 = 0
         for b in k.buffers { if (b.object || b.shown > 0) && b.pool.to_u64() == p { n += 1 } }
@@ -54,6 +65,8 @@ priv fn memory_fault(w: World, c: u64) -> str {
             if s.cached.brings().to_u64() == b { n += 1 }
             if s.pending.brings().to_u64() == b && !k.buffers[b].object { return "a pending buffer that is gone" }
         }
+        for h in k.line { if h.change.brings().to_u64() == b { n += 1 } }
+        for x in w.loans { if x.client.to_u64() == c && x.buffer.to_u64() == b { n += 1; if k.buffers[b].image == NONE || k.images[k.buffers[b].image].key != x.image { return "a screen reads another image than was lent" } } }
         if n != k.buffers[b].shown { return "a buffer's count of surfaces" }
         if n > 0 && k.buffers[b].pool != NONE && k.pools[k.buffers[b].pool].fd < 0 { return "a shown buffer without memory" }
     }
@@ -103,11 +116,16 @@ priv fn object_fault(w: World, c: u64) -> str {
             .WlCallback => {
                 let n: u64 = 0
                 for s in k.surfaces { n += times_in(s.callbacks, id) + times_in(s.pending.callbacks, id) + times_in(s.cached.callbacks, id) }
+                for h in k.line { n += times_in(h.change.callbacks, id) }
                 n == 1
             }
+            .WpLinuxDrmSyncobjTimelineV1 => k.timelines[o.slot].object && k.timelines[o.slot].handle != 0
+            .WpLinuxDrmSyncobjSurfaceV1 => !on || k.surfaces[o.slot].explicit == id
+            .ZwpLinuxBufferParamsV1 => k.params[o.slot].id == id
             .WpPresentationFeedback => {
                 let n: u64 = 0
                 for s in k.surfaces { n += times_in(s.feedback, id) + times_in(s.pending.feedback, id) + times_in(s.cached.feedback, id) }
+                for h in k.line { n += times_in(h.change.feedback, id) }
                 n == 1
             }
             .WpAlphaModifierSurfaceV1 => !on || k.surfaces[o.slot].veil == id
@@ -126,7 +144,28 @@ priv fn object_fault(w: World, c: u64) -> str {
     }
     for s in k.surfaces {
         if !s.live { continue }
-        for id in [s.id, s.xdg, s.sub, s.viewport, s.fraction, s.veil, s.content] { if id != 0 && k.table.get(id).kind is .Nothing { return "a surface's object ${id} is gone" } }
+        for id in [s.id, s.xdg, s.sub, s.viewport, s.fraction, s.veil, s.content, s.explicit] { if id != 0 && k.table.get(id).kind is .Nothing { return "a surface's object ${id} is gone" } }
+    }
+    ""
+}
+
+/// Commits in line, and every point on every timeline.
+priv fn line_fault(w: World, c: u32) -> str {
+    let k: view Client = w.clients[c]
+    for i in 0..k.line.len() {
+        let h: view Held = k.line[i]
+        if !k.surfaces[h.surface].live { return "a commit in line of a surface that is gone" }
+        if h.key == 0 && !h.ready { return "a commit that waits for nothing" }
+        if h.ready && !w.waits_behind(c, i, h.surface) { return "a commit that is ready and still waits" }
+        for j in 0..i { if h.key != 0 && k.line[j].key == h.key { return "two commits with one key" } }
+    }
+    for t in 0u32..k.timelines.len().to_u32() {
+        let n: u32 = 0
+        for s in k.surfaces { for p in [s.release, s.pending.acquire, s.pending.release, s.cached.acquire, s.cached.release] { if p is .Some(x) && x.timeline == t { n += 1 } } }
+        for h in k.line { for p in [h.change.acquire, h.change.release] { if p is .Some(x) && x.timeline == t { n += 1 } } }
+        for y in w.loans { if y.client.to_u64() == c { for x in y.points { if x.timeline == t { n += 1 } } } }
+        if n != k.timelines[t].uses { return "a timeline's count of points" }
+        if k.timelines[t].handle != 0 && n == 0 && !k.timelines[t].object { return "a timeline nobody needs" }
     }
     ""
 }

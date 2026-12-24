@@ -4,11 +4,11 @@ priv fn made(body: str, desktops: [str], found: bool) -> str {
     let notes: Vec<str> = []
     let out: Vec<u8> = []
     try {
-        let f = scootkit.desktop.read(std.bytes.of_str("[Desktop Entry]\nType=Application\nName=N\nExec=x\n${body}"))?
+        let f = scootkit.entry.Entry.parse(std.bytes.of_str("[Desktop Entry]\nType=Application\nName=N\nExec=x\n${body}"))?
         let taste = Taste {}
         for d in desktops { taste.desktops.push(d.clone()) }
         if make(f, "i", "/p", taste, mut notes, { _ => found }) is .Some(e) { e.line(mut out) }
-    } catch { scootkit.desktop.Unfit { why } => out.push_str(why) }
+    } catch { why => out.push_str(unfit(why)) }
     for n in notes { out.push_str(n) }
     std.text.from_utf8_lossy(out)
 }
@@ -27,7 +27,7 @@ test "what hides an entry, in order" {
 
 test "actions that are not whole are left out, and the entry stays" {
     let notes: Vec<str> = []
-    let f = scootkit.desktop.read(b"[Desktop Entry]\nType=Application\nName=N\nExec=x\nComment=c\"\x01\nActions=a;no;bad;b;\n[Desktop Action a]\nName=A\nExec=y %c\n[Desktop Action bad]\nName=B\nExec='\n[Desktop Action b]\nExec=z\n[Desktop Action c]\nName=C\nExec=z")?
+    let f = scootkit.entry.Entry.parse(b"[Desktop Entry]\nType=Application\nName=N\nExec=x\nComment=c\"\x01\nActions=a;no;bad;b;\n[Desktop Action a]\nName=A\nExec=y %c\n[Desktop Action bad]\nName=B\nExec='\n[Desktop Action b]\nExec=z\n[Desktop Action c]\nName=C\nExec=z")?
     let e = make(f, "i", "/p", Taste {}, mut notes, { _ => true }).get()?
     let out: Vec<u8> = []
     e.json(mut out)
@@ -42,7 +42,7 @@ test "no more than so many actions and keywords" {
     for i in 0..18 { body.push("${i};") }
     for i in 0..18 { body.push("\n[Desktop Action ${i}]\nName=a\nExec=y") }
     let notes: Vec<str> = []
-    let f = scootkit.desktop.read(std.bytes.of_str("[Desktop Entry]\nType=Application\nName=N\nExec=x\n${body}"))?
+    let f = scootkit.entry.Entry.parse(std.bytes.of_str("[Desktop Entry]\nType=Application\nName=N\nExec=x\n${body}"))?
     let e = make(f, "i", "/p", Taste {}, mut notes, { _ => true }).get()?
     assert e.actions.len() == MAX_ACTIONS && notes.len() == 1 && e.keywords.len() == 500
 }

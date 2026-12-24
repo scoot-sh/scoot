@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """wear-plants.py BLOOD_DIR [TEXT]: puts one bug after the other into a COPY of
-blood/ and sees whether the tests of that package notice. Run with blood on PATH."""
-import os, subprocess, sys
+blood/ and sees whether the tests of that package notice. Run with blood on PATH.
+Every bug is built from nothing: Blood 0.0.22 may give back old code when an edit
+only swaps two things, which would hide a bug or keep the one before it."""
+import os, shutil, subprocess, sys, tempfile
 top = os.path.abspath(sys.argv[1]); only = sys.argv[2] if len(sys.argv) > 2 else ''
 C, L, G, B = 'scootctl/looks/', 'scoot-look/', 'scootlaunch/looks/', 'scootbar/'
 PLANTS = [
@@ -49,8 +51,10 @@ for path, old, new, what, *more in PLANTS:
     if was.count(old) < 1: print(f'gone    {path}: {what}'); unfit += 1; continue
     try:
         open(p, 'w').write(was.replace(old, new, 1))
-        r = subprocess.run(['blood', 'test', '.', '--timeout', '30'], cwd=f'{top}/{path.split("/")[0]}', capture_output=True, text=True, timeout=900); said = r.stdout + r.stderr
-    finally: open(p, 'w').write(was)
+        new_home = tempfile.mkdtemp(prefix='plant-', dir=os.path.dirname(top)); clean = dict(os.environ, HOME=new_home, BLOOD_DB=new_home + '/db')
+        subprocess.run(['blood', 'pkg', 'fetch'], cwd=top, env=clean, capture_output=True)
+        r = subprocess.run(['blood', 'test', '.', '--timeout', '30'], cwd=f'{top}/{path.split("/")[0]}', env=clean, capture_output=True, text=True, timeout=900); said = r.stdout + r.stderr
+    finally: open(p, 'w').write(was); shutil.rmtree(new_home, ignore_errors=True)
     lines = said.splitlines(); by = [l.split(' (depth')[0] for l, n in zip(lines, lines[1:]) if n.startswith('  fail')]
     if 'refused=0' not in said and not by: unfit += 1; print(f'unfit   {path}: {what}\n' + '\n'.join(l for l in lines if 'refused' in l)[:400])
     elif by: caught += 1; print(f'caught  {path}: {what} -- {by[0]}')

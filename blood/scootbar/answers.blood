@@ -39,7 +39,7 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
     match request {
         .Query(id) => b.query(id)
         .Layout => b.write_layout()
-        .Version => b.reply.push_str("{\"type\":\"version\",\"protocol\":1,\"version\":\"${scootbar.VERSION}\"}\n")
+        .Version => b.reply.push_str("{\"type\":\"version\",\"protocol\":1,\"version\":\"${scootkit.version.VERSION}\"}\n")
         .Hide => b.set_shown(false)
         .Show => b.set_shown(true)
         .Toggle => b.set_shown(b.hidden)

@@ -30,9 +30,10 @@ mine() {
 }
 
 # lock PROGRAM [ARGUMENT...]: starts a locker; its pid is in L.
+# BARE leaves the choice of the font to it.
 lock() {
   mine || exit 9
-  "$@" --font $FONT > $XDG_RUNTIME_DIR/lock.log 2>&1 &
+  { if [ -n "${BARE:-}" ]; then exec "$@"; else exec "$@" --font $FONT; fi; } > $XDG_RUNTIME_DIR/lock.log 2>&1 &
   L=$!
 }
 

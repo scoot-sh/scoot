@@ -147,7 +147,8 @@ connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
 ## Next, in this order
 
 1. `--tty` on real hardware (`SCREENS.md` says what to try).
-2. `linux_dmabuf`; looks, animation and the other protocols are done (`MOTION.md`).
+2. Dma-bufs (`DMABUF.md`), GPU frames shown without reading them back (`GPU.md`), looks,
+   animation and the other protocols (`MOTION.md`) are done.
 3. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
 
 `spike-compositor` is covered by this package, except for its `pread` way of

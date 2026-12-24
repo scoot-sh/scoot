@@ -72,10 +72,19 @@ pub fn File.u32(f: File, at: u64) -> u64 { if at + 4 <= f.data.len() { std.bytes
 priv fn File.fixed(f: File, at: u64) -> f32 { f.u32(at).to_u32().to_i32().to_f32() / 65536.0 }
 
 /// Reads the font at `path` whole. A pipe in its place neither blocks nor is
-/// read.
+/// read. What it fails with does not name the path.
 pub fn File.read(path: str) -> File needs { std.sys.Fs } fails { Unusable } {
-    let data = try { std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch { std.sys.IoError { .. } => fail Unusable { why: "cannot read $path" } }
-    try { File.parse(move data)? } catch { Unusable { why } => fail Unusable { why: "$path: $why" } }
+    let data = try { std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch {
+        std.sys.IoError { kind, .. } => fail Unusable { why: match kind {
+            .NotFound => "No such file or directory (os error 2)"
+            .Denied => "Permission denied (os error 13)"
+            .IsDir => "not a regular file"
+            .Invalid => "not a regular file of at most $MAX_FILE bytes"
+            _ => kind.message()
+        } }
+    }
+    if data.len() == 0 { fail Unusable { why: "empty" } }
+    File.parse(move data)?
 }
 
 pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } { File.of(move data, .None, .None)? }

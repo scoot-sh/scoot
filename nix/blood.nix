@@ -1,15 +1,28 @@
 # The Blood compiler, from its release archives, pinned by hash;
 # `scripts/update-blood` moves it to another release. The binary must stay
-# byte-identical, because its precompiled std-store refuses any other
-# compiler: so on Linux it runs in an FHS environment rather than patched.
+# byte-identical and be started as itself, because its precompiled std-store
+# refuses any other compiler: so on Linux it is neither patched nor handed to
+# a loader, but runs where /lib holds the loader it asks for.
+#
+# What it calls is clang, on LLVM code, once per batch and once to link. Clang
+# as nixpkgs ships it brings 2 GB (static libraries, gcc, Python, tools), so
+# `cc` below is the driver with its two libraries, gcc's start files and ld.
 {
   lib,
   stdenv,
   fetchurl,
-  buildFHSEnv,
+  runCommand,
+  writeShellScript,
+  runtimeShell,
   makeWrapper,
-  clang,
+  patchelf,
+  removeReferencesTo,
+  bubblewrap,
+  coreutils,
+  llvmPackages,
   zlib,
+  libffi,
+  libxml2,
 }:
 let
   version = "0.0.22";
@@ -58,22 +71,114 @@ let
     '';
     inherit meta;
   };
+  loader = baseNameOf stdenv.cc.bintools.dynamicLinker;
+  # The path written into the compiler.
+  fhsLoader =
+    {
+      aarch64-linux = "/lib/${loader}";
+      x86_64-linux = "/lib64/${loader}";
+    }
+    .${stdenv.hostPlatform.system};
+  gcc = stdenv.cc.cc;
+  libc = stdenv.cc.libc;
+  clang = llvmPackages.clang-unwrapped;
+  llvm = llvmPackages.libllvm;
+
+  cc =
+    runCommand "blood-cc-${clang.version}"
+      {
+        nativeBuildInputs = [
+          patchelf
+          removeReferencesTo
+        ];
+        # Any of these back in would undo the point of this.
+        disallowedReferences = [
+          clang
+          clang.lib
+          llvm
+          llvm.lib
+          gcc
+        ];
+        passthru = { inherit clang; };
+      }
+      ''
+        mkdir -p $out/bin $out/lib/clang $out/gcc $out/libexec
+        major=${lib.versions.major clang.version}
+        cp -L ${clang}/bin/clang-$major $out/libexec/clang
+        for so in $(patchelf --print-needed $out/libexec/clang); do
+          for from in ${clang.lib}/lib ${llvm.lib}/lib; do
+            if [ -e $from/$so ]; then cp -L $from/$so $out/lib/$so; fi
+          done
+        done
+        cp ${gcc}/lib/gcc/*/*/crt*.o ${gcc}/lib/gcc/*/*/libgcc*.a $out/gcc/
+        # For the C that a package brings along (scootpam/converse.c).
+        cp -r ${clang.lib}/lib/clang/$major $out/lib/clang/
+        chmod -R u+w $out
+        for f in $out/libexec/clang $out/lib/*.so*; do
+          patchelf --set-rpath ${
+            lib.makeLibraryPath [
+              (placeholder "out")
+              gcc.lib
+              zlib
+              libffi
+              libxml2
+              libc
+            ]
+          } $f
+          remove-references-to -t ${clang} -t ${clang.lib} -t ${llvm} -t ${llvm.lib} $f
+        done
+        cat > $out/bin/clang <<'END'
+        #!${runtimeShell}
+        for word in "$@"; do
+          if [ "$word" = -c ]; then
+            exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} -idirafter ${lib.getDev libc}/include -Wno-unused-command-line-argument "$@"
+          fi
+        done
+        exec @out@/libexec/clang -B@out@/gcc -B${libc}/lib -L@out@/gcc -L${lib.getLib gcc}/lib -L${libc}/lib \
+          --ld-path=${stdenv.cc.bintools}/bin/ld \
+          -Wl,-dynamic-linker=${stdenv.cc.bintools.dynamicLinker} "$@"
+        END
+        substituteInPlace $out/bin/clang --replace-fail @out@ $out
+        chmod +x $out/bin/clang
+        # Its own headers and glibc's, as a package's C asks for them.
+        printf '#include <stddef.h>\n#include <stdlib.h>\nint main(void) { return 0; }\n' > probe.c
+        $out/bin/clang -c probe.c -o probe.o
+        $out/bin/clang probe.o -o probe && ./probe
+      '';
+
+  # Everything stays where it is but for /lib and /lib64.
+  run = writeShellScript "blood" ''
+    export BLOOD_CC=${"$"}{BLOOD_CC:-${cc}/bin/clang}
+    binds=()
+    for dir in /*; do
+      case $dir in
+        /lib | /lib64 | /proc | /dev) ;;
+        *) if [ -L "$dir" ]; then
+             binds+=(--symlink "$(${coreutils}/bin/readlink "$dir")" "$dir")
+           else
+             binds+=(--bind "$dir" "$dir")
+           fi ;;
+      esac
+    done
+    exec ${bubblewrap}/bin/bwrap "${"$"}{binds[@]}" \
+      --dev-bind /dev /dev --proc /proc \
+      --symlink ${libc}/lib/${loader} ${fhsLoader} \
+      --die-with-parent \
+      ${toolchain}/libexec/blood/blood "$@"
+  '';
 in
 if stdenv.hostPlatform.isDarwin then
   toolchain
 else
-  buildFHSEnv {
-    pname = "blood";
-    inherit version meta;
-    targetPkgs = _: [
-      clang
-      zlib
-      stdenv.cc.cc.lib
-    ];
-    runScript = "${toolchain}/libexec/blood/blood";
-    # The agent skill of this very version.
-    extraInstallCommands = ''
-      mkdir -p $out/share/blood
+  runCommand "blood-${version}"
+    {
+      inherit version meta;
+      pname = "blood";
+      passthru = { inherit cc toolchain; };
+    }
+    ''
+      mkdir -p $out/bin $out/share/blood
+      ln -s ${run} $out/bin/blood
+      # The agent skill of this very version.
       ln -s ${toolchain}/libexec/blood/share/skill $out/share/blood/skill
-    '';
-  }
+    ''

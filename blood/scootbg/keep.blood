@@ -142,15 +142,20 @@ pub fn Keeper.ready(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Env, std
     k.next(mut words)
 }
 
+/// For each file still to be written, and for all together.
 const GRACE: u64 = 2_000_000_000
+const LONGEST: u64 = 4_000_000_000
+
+priv fn grace(files: u64) -> u64 { std.num.min(files * GRACE, LONGEST) }
 
 /// Waits until all is written, but not for ever.
 pub fn Keeper.finish(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    let until = std.sys.Clock.now() + GRACE
+    let room = grace(k.queue.len() + 1)
+    let until = std.sys.Clock.now() + room
     while k.busy() {
         let now = std.sys.Clock.now()
         if now >= until {
-            words.push("the state file was still being written after ${GRACE / 1_000_000_000} s; stopping without waiting for it")
+            words.push("the state file was still being written after ${room / 1_000_000_000} s; stopping without waiting for it")
             return
         }
         let fds = std.os.poll_batch(k.fd(), 1)

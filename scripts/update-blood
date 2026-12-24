@@ -11,7 +11,8 @@
 # archive that has another. Then, unless --pin-only, it fetches and locks
 # Blood's packages (blood/package.lock) with the new compiler and checks all
 # of blood/. What the new release refuses stays for you to fix; the pin and the
-# lock are kept, and `git diff` shows them.
+# lock are kept, and `git diff` shows them. On Linux it also writes the hash of
+# those packages into nix/blood-apps.nix.
 #
 # Tests are not run: `blood test` in blood/, on Linux. BLOOD_RELEASES is
 # another place to take releases from (scripts/test_update_blood.py).
@@ -83,4 +84,20 @@ nix develop .#blood -c sh -euc '
     rm -f "$keep"
     blood check
 '
+# The packages' hash for `nix build` (nix/blood-apps.nix). Nix tells the right
+# one when it is given a wrong one; only Linux can fetch them that way.
+apps=$root/nix/blood-apps.nix
+if [ "$(uname -s)" = Linux ]; then
+    had=$(sed -n 's/^    outputHash = "\(.*\)";$/\1/p' "$apps")
+    [ -n "$had" ] || die "no outputHash in nix/blood-apps.nix"
+    pin_packages() { sed "s|^    outputHash = \".*\";\$|    outputHash = \"$1\";|" "$apps" >"$work/apps" && cat "$work/apps" >"$apps"; }
+    pin_packages sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    told=$(nix build --no-link "$root#scoot-blood-all.packages" 2>&1) || true
+    got=$(printf '%s\n' "$told" | sed -n 's/^ *got: *\(sha256-[A-Za-z0-9+/=]*\)$/\1/p' | head -1)
+    [ -n "$got" ] || { pin_packages "$had"; printf '%s\n' "$told" >&2; die "Nix did not say the packages' hash; nix/blood-apps.nix keeps the old one"; }
+    pin_packages "$got"
+    [ "$got" = "$had" ] || echo "nix/blood-apps.nix: the packages' hash is $got"
+else
+    echo "On Linux, run this again: only there it can write the packages' hash into nix/blood-apps.nix"
+fi
 echo "Checked. Next: the tests, on Linux: cd blood && blood test"

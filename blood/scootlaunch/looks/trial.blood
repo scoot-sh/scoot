@@ -66,7 +66,7 @@ pub fn Trials.socket(t: Trials) -> i32 { if t.now is .Some(r) { r.child.out } el
 pub fn Trials.until(t: Trials) -> Option<u64> { if t.now is .Some(r) { .Some(r.until) } else { .None } }
 
 /// Starts one. Its errors are what it is listened to for.
-pub fn Trials.start(mut t: Trials, c: Choice, whole: bool, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { No } {
+pub fn Trials.start(mut t: Trials, c: Choice, whole: bool, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { No } {
     if t.scoot == "" { fail No { why: "no `scoot` on PATH to apply a look with" } }
     let argv: Vec<str> = ["sh", "-c", "exec \"$$0\" \"$$@\" 2>&1 >/dev/null"]
     for a in command(t.scoot, c, whole, t.generation) { argv.push(a.clone()) }
@@ -75,7 +75,7 @@ pub fn Trials.start(mut t: Trials, c: Choice, whole: bool, now: u64) needs { std
 }
 
 /// How the one that runs ended, once it has.
-pub fn Trials.ended(mut t: Trials, now: u64) -> Option<Ended> needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+pub fn Trials.ended(mut t: Trials, now: u64) -> Option<Ended> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let .Some(r) = std.mem.replace(mut t.now, .None) else { return .None }
     // What it says is read to the end, so that it never waits for us.
     let part: Vec<u8> = []
@@ -106,7 +106,7 @@ fn fault(said: str) -> str {
 }
 
 /// Waits for the one that runs.
-pub fn Trials.wait(mut t: Trials) -> Option<Ended> needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+pub fn Trials.wait(mut t: Trials) -> Option<Ended> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     while t.busy() {
         if t.ended(std.sys.Clock.now()) is .Some(e) { return .Some(e) }
         let fds = std.os.poll_batch(t.socket(), 1)
