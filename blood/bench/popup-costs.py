@@ -5,7 +5,7 @@ do nothing with it open. OLD is the Blood bar from before it had popups. The bar
 take turns, ROUNDS times; the middle of all rounds is told."""
 import os, statistics, time
 import popups
-from popup_scenes import config
+from popup_scenes import SOUND, config
 
 ROUNDS = int(os.environ.get("ROUNDS", 5))
 BARS = {"rust": popups.RUST, "blood": popups.BLOOD, "old": popups.ONLY[0]}
@@ -35,7 +35,8 @@ def one(bar, exe):
     r = popups.Run("rust", "1", "costs")
     r.exe = exe
     try:
-        r.config(config('["volume"]'))
+        # The old one knows no popup to bind.
+        r.config(config('["volume"]', more="\n[volume]\nmax-volume = 150\n" if bar == "old" else SOUND))
         r.play_sound()
         r.start(1.5)
         pid = r.daemon.pid
