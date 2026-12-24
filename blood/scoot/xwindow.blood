@@ -306,12 +306,12 @@ fn World.trim_x(mut w: World, i: u64) {
 fn World.measure_x(mut w: World, i: u64) {
     let id = scoot_core.WindowId { n: w.windows[i].id }
     let floats = w.layout.is_floating(id)
-    let took = if w.windows[i].phase is .Shown { Extent { w: w.windows[i].geometry.width(), h: w.windows[i].geometry.height() } } else {
-        let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
-        let now = k.told ?? k.at
-        let size = x_size(w, now.w, now.h)
-        Extent { w: size.w.to_i64(), h: size.h.to_i64() }
-    }
+    // It has the size it was told, whether or not it has drawn that yet.
+    let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
+    let (now, e) = (k.told ?? k.at, k.facts.extents)
+    let size = x_size(w, now.w, now.h)
+    let took = Extent { w: size.w.to_i64() - w.from_x((e[0] + e[1]).to_i64()), h: size.h.to_i64() - w.from_x((e[2] + e[3]).to_i64()) }
+    if took.w <= 0 || took.h <= 0 { took = Extent { w: size.w.to_i64(), h: size.h.to_i64() } }
     let round: u32 = if floats { 1 } else { 0 }
     if w.windows[i].learned == .Some((round, took)) { return }
     w.windows[i].learned = .Some((round, took))

@@ -14,6 +14,10 @@ fn World.x_scale(w: World) -> i64 {
     most
 }
 
+priv fn told_of(w: World, x: u32) -> Option<xwm.Box4> { if w.x.wm.window(x) is .Some(k) { k.told } else { .None } }
+
+priv fn rescale(n: i64, old: i64, new: i64) -> i32 { narrow(std.num.clamp(n * new / old, 0 - X_FAR - 1, X_FAR)) }
+
 /// Follows a change of the outputs or of the setting. The X server hears that
 /// its outputs have other sizes, X programs that they are to draw larger, and
 /// every X window that it lies elsewhere.
@@ -23,6 +27,11 @@ fn World.fit_x(mut w: World) {
     if new == old { return }
     w.x.scale = new
     w.x.wm.set_scale(new.to_u32())
+    // Each window is as large as it was, in more pixels or in fewer.
+    for i in 0..w.windows.len() {
+        let x = w.windows[i].x
+        if x != 0 && told_of(w, x) is .Some(t) { w.x.wm.configure(x, xwm.Box4 { x: rescale(t.x.to_i64(), old, new), y: rescale(t.y.to_i64(), old, new), w: std.num.max(rescale(t.w.to_i64(), old, new), 1).to_u32(), h: std.num.max(rescale(t.h.to_i64(), old, new), 1).to_u32() }) }
+    }
     let c = w.x.client
     if c == NONE || !w.clients[c].live { return }
     for k in 0..w.clients[c].outputs.len() { w.describe(c, k, true, true, true) }
