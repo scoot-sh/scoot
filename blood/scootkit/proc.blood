@@ -11,6 +11,8 @@ pub struct Child {
     pub out: i32 = -1
 }
 
+pub fn Child.none() -> Child { Child {} }
+
 /// C's array of strings: the bytes, and where each starts.
 struct Words {
     text: Vec<u8> = []
@@ -103,6 +105,10 @@ pub fn converse(argv: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.
     fail std.os.Errno { code: failed }
 }
 
+/// Starts `argv` with `files` open in it, from `FILES` on, and no variable but
+/// those of `env`. It reads and prints nothing.
+pub fn seclude(argv: [str], env: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, env, false, -1, files, .Alone, [])? }
+
 /// Starts `argv` to outlive this process: in a session of its own, at the
 /// root, reading and printing nothing. Its errors go where the app's do.
 pub fn detach(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { detach_without(argv, [])? }
@@ -118,9 +124,10 @@ pub fn attend(argv: [str], names: [str]) -> Child needs { std.sys.Env, std.os.Li
 pub fn stage(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, -1, [], .Apart, [])? }
 
 /// How a command stands to this process: its child, one that `host` starts, its
-/// child at the root and with this one's output, or apart, to outlive it.
+/// child at the root and with this one's output, apart, to outlive it,
+/// or alone, with no variable but the `extra` ones.
 @derive(Copy, Eq)
-priv enum Ties { Child, Host, AtRoot, Apart }
+priv enum Ties { Child, Host, AtRoot, Apart, Alone }
 
 /// `fed` is what it reads from, or -1; `files` it has too.
 priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ties: Ties, without: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
@@ -136,7 +143,7 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     }
     let env = Words {}
     // Of two of a name most programs see the first.
-    for e in std.os.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) && !without.any({ x => same_name(e, std.bytes.of_str("${x}=")) }) { env.add(e) } }
+    if ties != .Alone { for e in std.os.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) && !without.any({ x => same_name(e, std.bytes.of_str("${x}=")) }) { env.add(e) } } }
     for e in extra { env.add(std.bytes.of_str(e)) }
     env.seal()
     let args = words(argv)
@@ -155,7 +162,7 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     if fed >= 0 { let _ = scootkit.sys.Sys.actions_dup(mut actions, fed, 0) } else { let _ = scootkit.sys.Sys.actions_open(mut actions, 0, nowhere, 0, 0) }
     if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && ties != .AtRoot && ties != .Host {
         let _ = scootkit.sys.Sys.actions_open(mut actions, 1, nowhere, 1, 0)
-        if ties == .Child { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
+        if ties == .Child || ties == .Alone { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
     }
     if ties == .AtRoot || ties == .Apart { let _ = scootkit.sys.Sys.actions_folder(mut actions, b"/\x00") }
     if ties == .Host {

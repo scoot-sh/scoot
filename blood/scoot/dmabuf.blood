@@ -94,7 +94,9 @@ pub fn World.offers_images(w: World) -> bool { !w.menu.formats.is_empty() }
 /// Has a client got room for `n` more descriptors? Otherwise it is told so.
 pub fn World.may_keep(mut w: World, c: u32, n: u32) -> bool {
     let kept = w.clients[c].kept
-    if kept + n <= MAX_KEPT && w.pools + n <= w.most_pools && (kept < FAIR || w.pools < w.most_pools / 2) { return true }
+    // The X server holds what all X programs have.
+    let (most, fair) = if w.is_x(c) { (w.pools_for(c).to_u32(), w.most_pools) } else { (MAX_KEPT, FAIR) }
+    if kept + n <= most && w.pools + n <= w.most_pools && (kept < fair || w.pools < w.most_pools / 2) { return true }
     w.full(c, "descriptors")
     false
 }

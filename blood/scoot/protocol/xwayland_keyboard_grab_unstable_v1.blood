@@ -1,0 +1,45 @@
+// Made from xml/xwayland-keyboard-grab-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_xwayland_keyboard_grab_manager_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GrabKeyboard { id: u32, surface: scoot.wire.Ref, seat: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GrabKeyboard { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)?, seat: m.object(body, table, .WlSeat)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwp_xwayland_keyboard_grab_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

@@ -22,6 +22,7 @@ const USAGE: str = """
                     of look ends with the session
       --renderer R  cpu, gpu or auto: who draws the frames (default auto, or
                     $$SCOOT_RENDERER)
+      --xwayland    X11 programs can run too: Xwayland starts with the first
       -- COMMAND    run once it is up, with WAYLAND_DISPLAY set
 
     """
@@ -181,6 +182,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if screen is .Some(t) { s.world.outputs[0].name = t.heads[0].name.clone() }
     s.nested = move host
     s.worn = worn
+    if o.xwayland { settings.xwayland = true }
     s.settle_state(own_state, dir, front.name)
     s.tty = move screen
     std.sys.Stdio.eprintln("scoot: WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")

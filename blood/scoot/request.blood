@@ -411,6 +411,21 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             w.drop_timeline(c, id, s)
         }
         .WpLinuxDrmSyncobjSurfaceV1 => w.sync_request(c, id, s, scoot.wp_linux_drm_syncobj_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .XwaylandShellV1 => match scoot.xwayland_shell_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetXwaylandSurface { id: new, surface } => w.get_x_surface(c, id, new, surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .XwaylandSurfaceV1 => w.x_surface_request(c, id, s, scoot.xwayland_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        // An X client may ask for every key. It is not told that it has them,
+        // for it has not.
+        .ZwpXwaylandKeyboardGrabManagerV1 => match scoot.zwp_xwayland_keyboard_grab_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GrabKeyboard { id: new, .. } => w.claim(c, new, .ZwpXwaylandKeyboardGrabV1, 1, NONE)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpXwaylandKeyboardGrabV1 => {
+            let _ = scoot.zwp_xwayland_keyboard_grab_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.retire(c, id)
+        }
         // Never made: we announce nothing that has them.
         .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }

@@ -1,0 +1,165 @@
+/// Dragging into and out of X, with the X clients played here.
+namespace xwm
+
+const HERE: u32 = 0x400001
+const THERE: u32 = 0x600001
+
+priv fn aware(mut t: Toy, id: u32, version: u32) {
+    t.create(id, Box4 { w: 100, h: 100 })
+    if version > 0 { t.put_words(id, t.atom("XdndAware"), ATOM, [version]) }
+}
+
+/// The oldest message of the drag protocol sent to a window: its name and
+/// data; empty when there is none.
+priv fn heard(mut t: Toy, id: u32) -> (str, Vec<u32>) {
+    let .Some(i) = t.mail.find_index({ m => m.to == id && m.bytes[0] & 0x7f == 33 }) else { return ("", []) }
+    let m = t.mail.try_remove(i) ?? Mail { to: 0, bytes: [] }
+    let data: Vec<u32> = []
+    for k in 3..8 { data.push(u32_at(m.bytes, k * 4)) }
+    (t.atoms[u32_at(m.bytes, 8) - FIRST_ATOM].clone(), data)
+}
+
+priv fn drag_words(mut t: Toy, name: str, data: [u32]) {
+    let veil = t.w.picks.picks[DRAGGED].window
+    t.message(veil, veil, t.atom(name), data)
+    t.run()
+}
+
+/// A Wayland client's drag of these types, over a window.
+priv fn dragged_over(version: u32, types: [str]) -> Toy {
+    let t = toy()
+    aware(mut t, HERE, version)
+    t.w.offer(DRAGGED, types)
+    t.w.drag_over(HERE, 10, 20, .Move)
+    t.run()
+    t
+}
+
+test "a drag over an X window is told of, one place at a time, and dropped" {
+    let t = dragged_over(5, ["text/html"])
+    let veil = t.w.picks.picks[DRAGGED].window
+    let (name, data) = heard(mut t, HERE)
+    assert name == "XdndEnter" && data == [veil, 5 << 24, t.atom("text/html"), 0, 0]
+    let (second, place) = heard(mut t, HERE)
+    assert second == "XdndPosition" && place == [veil, 0, 10 << 16 | 20, 77, t.atom("XdndActionMove")]
+    t.w.drag_over(HERE, 11, 20, .Move)
+    t.w.drag_over(HERE, 12, 20, .Move)
+    t.run()
+    assert heard(mut t, HERE).0 == ""
+    drag_words(mut t, "XdndStatus", [HERE, 1, 0, 0, t.atom("XdndActionMove")])
+    assert heard(mut t, HERE).1[2] == 12 << 16 | 20 && t.news.contains(.Welcome(.Move))
+    // Let go of before the last place was answered: the answer still counts.
+    t.w.drag_drop()
+    t.run()
+    assert heard(mut t, HERE).0 == ""
+    drag_words(mut t, "XdndStatus", [HERE, 1, 0, 0, t.atom("XdndActionCopy")])
+    assert heard(mut t, HERE).0 == "XdndDrop"
+    // It fetches what was dropped, and no keyboard is needed for that.
+    t.convert(HERE, t.atom("XdndSelection"), t.atom("text/html"), t.atom("P"))
+    t.run()
+    assert t.w.picks.outgoing.len() == 1
+    drag_words(mut t, "XdndFinished", [HERE, 1, t.atom("XdndActionCopy"), 0, 0])
+    assert t.news.contains(.Took { good: true, action: .Copy }) && t.w.dnd.over is .None && t.broken == ""
+}
+
+test "a window that wants none of it is left, and one that cannot be dragged to hears nothing" {
+    let t = dragged_over(5, ["a/a", "b/b", "c/c", "d/d"])
+    let (_, data) = heard(mut t, HERE)
+    assert data[1] == 5 << 24 | 1 && t.words(t.w.picks.picks[DRAGGED].window, t.atom("XdndTypeList")).len() == 4
+    let _ = heard(mut t, HERE)
+    drag_words(mut t, "XdndStatus", [HERE, 0, 0, 0, 0])
+    t.w.drag_drop()
+    t.run()
+    assert heard(mut t, HERE).0 == "XdndLeave" && t.news.contains(.Took { good: false, action: .None })
+    for version in [0u32, 1] {
+        let d = dragged_over(version, ["a/a"])
+        d.w.drag_drop()
+        d.run()
+        assert d.mail.is_empty() && d.news.contains(.Took { good: false, action: .None })
+    }
+}
+
+test "a window's proxy is believed when it names itself" {
+    for honest in [true, false] {
+        let t = toy()
+        aware(mut t, HERE, 4)
+        aware(mut t, THERE, 5)
+        t.put_words(HERE, t.atom("XdndProxy"), WINDOW, [THERE])
+        if honest { t.put_words(THERE, t.atom("XdndProxy"), WINDOW, [THERE]) }
+        t.w.offer(DRAGGED, ["a/a"])
+        t.w.drag_over(HERE, 0, 0, .Copy)
+        t.run()
+        let (name, data) = heard(mut t, if honest { THERE } else { HERE })
+        assert name == "XdndEnter" && data[1] >> 24 == if honest { 5 } else { 4 }
+    }
+}
+
+test "a window that goes, or never answers, ends the drop" {
+    let t = dragged_over(5, ["a/a"])
+    t.w.drag_drop()
+    t.destroy(HERE)
+    t.run()
+    assert t.news.contains(.Took { good: false, action: .None })
+    let d = dragged_over(5, ["a/a"])
+    d.w.drag_drop()
+    assert d.w.deadline() == .Some(PATIENCE)
+    d.w.now = PATIENCE
+    d.w.tick()
+    d.run()
+    assert d.news.contains(.Took { good: false, action: .None })
+    // One that is moved off is told so, and the next is asked anew.
+    let m = dragged_over(5, ["a/a"])
+    aware(mut m, THERE, 5)
+    m.mail.clear()
+    m.w.drag_over(THERE, 1, 1, .Copy)
+    m.run()
+    assert heard(mut m, HERE).0 == "XdndLeave" && heard(mut m, THERE).0 == "XdndEnter" && heard(mut m, THERE).0 == "XdndPosition"
+}
+
+test "an X client's drag finds a window where there is none" {
+    let t = toy()
+    aware(mut t, HERE, 5)
+    t.own(t.atom("XdndSelection"), HERE)
+    t.run()
+    assert t.news.contains(.DragBegins(HERE))
+    let veil = t.w.picks.picks[DRAGGED].window
+    // Not before the compositor lets it.
+    drag_words(mut t, "XdndEnter", [HERE, 5 << 24, t.atom("a/a"), 0, 0])
+    assert t.w.dnd.source == 0
+    t.w.let_drag(Box4 { w: 1000, h: 800 })
+    t.w.stand_in(true)
+    t.run()
+    assert t.panes[t.panes.len() - 1].id == veil && t.panes[t.panes.len() - 1].mapped && t.panes[t.panes.len() - 1].at.w == 1000
+    drag_words(mut t, "XdndEnter", [HERE, 5 << 24, t.atom("a/a"), t.atom("UTF8_STRING"), 0])
+    assert t.news.contains(.DragTypes) && types_of(t, DRAGGED) == ["a/a", "text/plain;charset=utf-8"]
+    drag_words(mut t, "XdndPosition", [HERE, 0, 0, 1234, t.atom("XdndActionMove")])
+    assert t.news.contains(.DragOver(.Move)) && heard(mut t, HERE).1 == [veil, 2, 0, 0, 0]
+    t.w.drag_answer(.Copy)
+    t.run()
+    assert heard(mut t, HERE).1 == [veil, 3, 0, 0, t.atom("XdndActionCopy")]
+    // Another client's word means nothing.
+    drag_words(mut t, "XdndDrop", [THERE, 0, 1300, 0, 0])
+    assert !t.news.contains(.DragDrops)
+    drag_words(mut t, "XdndDrop", [HERE, 0, 1300, 0, 0])
+    assert t.news.contains(.DragDrops)
+    let _ = t.w.paste(DRAGGED, "a/a")
+    t.run()
+    assert (request_to(mut t, HERE) ?? [0])[0] == 5
+    t.w.end_drag(true, .Copy)
+    t.run()
+    assert heard(mut t, HERE).1 == [veil, 1, t.atom("XdndActionCopy"), 0, 0] && !t.panes[t.find(veil) ?? 0].mapped && t.broken == ""
+}
+
+test "a drag's types may be a longer list, and its client may die" {
+    let t = toy()
+    aware(mut t, HERE, 5)
+    t.put_words(HERE, t.atom("XdndTypeList"), ATOM, [t.atom("a/a"), t.atom("b/b"), t.atom("c/c"), t.atom("d/d")])
+    t.own(t.atom("XdndSelection"), HERE)
+    t.run()
+    t.w.let_drag(Box4 { w: 1000, h: 800 })
+    drag_words(mut t, "XdndEnter", [HERE, 5 << 24 | 1, t.atom("a/a"), t.atom("b/b"), t.atom("c/c")])
+    assert types_of(t, DRAGGED).len() == 4
+    t.destroy(HERE)
+    t.run()
+    assert t.news.contains(.DragEnds) && !t.w.dnd.dragging && t.broken == ""
+}

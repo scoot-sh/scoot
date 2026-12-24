@@ -144,7 +144,7 @@ pub fn prepare() -> u64 needs { Sys } {
 const ARENA: u64 = 0x2000_0000_0000
 /// The largest pool, `world.MAX_POOL`.
 const PLACE: u64 = 1 << 29
-pub const PLACES: u64 = 1024
+pub const PLACES: u64 = 4608
 
 /// The head of Linux's `siginfo_t` for a memory fault.
 @repr(C) @derive(Copy)
@@ -160,7 +160,7 @@ pub extern service Rescue {
 pub fn on_sigbus(_signal: i32, fault: Fault, _context: u64) needs { Rescue } {
     // Only BUS_ADRERR is a missing page; anything else, or anywhere else, is
     // our own mistake and would come back.
-    if fault.code != 2 || fault.address < 0x2000_0000_0000 || fault.address >= 0x2080_0000_0000 { Rescue.give_up(135) }
+    if fault.code != 2 || fault.address < 0x2000_0000_0000 || fault.address >= 0x2240_0000_0000 { Rescue.give_up(135) }
     // Private, anonymous, in place of what is there; 64 KB, which is whole
     // pages whatever their size.
     let page = Rescue.remap(fault.address & 0xffffffffffff0000, std.ffi.CSize.from_u64(65_536), 3, 0x32, -1, 0)

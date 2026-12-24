@@ -81,6 +81,12 @@ def steps(w):
     w.move(1020, 765); yield 'the pointer in the corner'
     w.move(0, 0); yield 'the pointer at the origin'
     s = d._window(c, 400, 700); fd, m = d.dmabuf(d.picture(400, 700, 1600)); d._show(s, d._params(c, (fd, 0, 1600)).create_immed(400, 700, d.XR, 0)); c.sync(); yield 'a window in a dma-buf'
+    p = c.bind('wl_seat').get_pointer(); w.move(200, 300); c.sync(); hand = c.compositor.create_surface(); frames = []
+    for k, color in enumerate((0xffff0000, 0xff00ff00)):
+        if k == 0: p.set_cursor(c.value(p.label, 'enter'), hand, 3, 3)
+        hand.attach(c.buffer(24, 24, color), 0, 0); hand.damage(0, 0, 24, 24); hand.commit(); c.sync(); yield f'a pointer of the client {k}'
+        if w.direct: frames += [p['FB_ID'] for p in w.screen()[1]['planes'] if p['type'] == 2]
+    if len(frames) == 2 and frames[0] == frames[1]: w.wrong.append('the pointer was drawn anew in the buffer that the screen reads')
     w.act('focus-column-left'); yield 'scrolled'
     s.top.destroy(); s.xdg.destroy(); s.destroy(); c.sync(); yield 'a window less'
     w.key('super+f') if False else w.act('fullscreen'); yield 'one over all of it'
@@ -170,6 +176,9 @@ class Refusals:
     def add(self, what, code, times=EVER, skip=0, plane=0, since=0):
         self.map[self.n * 32:self.n * 32 + 32] = struct.pack('=8I', what, code, skip, times, plane, since, 0, 0); self.n += 1
 
+    def stop(self):
+        for i in range(self.n): self.map[i * 32 + 12:i * 32 + 16] = bytes(4)
+
     def hits(self): return [struct.unpack_from('=I', self.map, i * 32 + 28)[0] for i in range(self.n)]
 
 
@@ -192,14 +201,26 @@ REFUSED = {
 }
 
 
+def lent(scoot, so):
+    """A client's buffer does not come back before the screen reads another."""
+    no = Refusals([]); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); c = d._client(w); s = d._window(c, W, H)
+    s.top.set_fullscreen(None); c.sync(); w.still(); c.sync(); s.xdg.ack_configure(c.value(s.xdg.label, 'configure'))
+    bs = [d._params(c, (d.dmabuf(bytes([60 * k] * 4) * (W * H))[0], 0, W * 4)).create_immed(W, H, d.XR, 0) for k in range(3)]
+    back = lambda b: (time.sleep(0.2), c.sync(), any(t is b and name == 'release' for t, name, _ in c.got))[-1]
+    for b in bs[:2]: d._show(s, b); c.sync(); w.still(); time.sleep(0.1)
+    no.add(CHANGE, EBUSY); d._show(s, bs[2]); early = back(bs[1]); no.stop(); time.sleep(1.5); late = back(bs[1]); hits = no.hits(); code, said = w.end(); os.unlink(no.path)
+    bad = early or not late or not hits[0] or code != 0 or "client's own" not in said
+    print(f"lent: the last one came back while the screen could not take the next: {early}, after that: {late}, {hits} times refused{'  WRONG' if bad else ''}"); return bad
+
+
 def refusals(scoot, so):
-    bad = 0
+    bad = lent(scoot, so)
     for name, (first, later, says, never) in REFUSED.items():
-        if os.environ.get('CASE') and os.environ['CASE'] != name: continue
+        if os.environ.get('CASE') and name not in os.environ['CASE'].split('|'): continue
         no = Refusals(first); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; looks = 0
         try:
             for r in later: no.add(*r)
-            for scene in (steps, full):
+            for scene in (steps, full)[bool(os.environ.get('SHORT')):]:
                 for step in scene(w):
                     p, facts = w.screen(); n, most = apart(p, w.pixels(cursor=True)); looks += 1
                     if most > 3 or not facts['kernel agrees'] or not facts['still']: wrong.append(f'{step}: {n} by {most}, {facts}')

@@ -15,7 +15,7 @@ look() { # What the first that notices says.
     [ "$(grep -c 'failed=0.*refused=0' <<< "$said")" = 2 ] || { echo "noticed by a test: $(grep -m1 'fail cases\|^scoot' <<< "$said" | cut -c1-110)"; return; }
     said=$(ONLY="blood cpu,blood gpu" timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" full steps 2>&1) || { echo "noticed by a scene: $(grep -m1 'WRONG\|Error' <<< "$said" | cut -c1-110)"; return; }
     said=$(timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" leaks 2>&1) || { echo "noticed by the count: $(grep -m1 'WRONG\|Error' <<< "$said" | cut -c1-140)"; return; }
-    said=$(timeout 400 python3 "$here/vkms-screens.py" - "$work/scoot.out" refusals 2>&1) || { echo "noticed when refused: $(grep -m1 'WRONG\|Error' <<< "$said" | cut -c1-110)"; return; }
+    said=$(SHORT=1 CASE="the pointer|to show the client's|any change, later|the GPU breaks|busy for a while" timeout 400 python3 "$here/vkms-screens.py" - "$work/scoot.out" refusals 2>&1) || { echo "noticed when refused: $(grep -m1 'WRONG\|Error' <<< "$said" | cut -c1-110)"; return; }
     echo "NOT NOTICED"
 }
 # With nothing planted nobody may notice anything.

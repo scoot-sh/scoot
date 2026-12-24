@@ -41,6 +41,7 @@ pub struct Server {
     priv told: Vec<str> = []
     /// The pointer's shapes.
     pub shapes: scootcursor.Cursors
+    pub xserver: Xserver = Xserver.none()
     pub toasts: scoot.toast.Settings = scoot.toast.Settings {}
     pub shortcuts: scoot.shortcut.Book = scoot.shortcut.Book.new()
     // From the config.
@@ -78,6 +79,8 @@ pub struct Server {
     priv dark: Vec<u64> = []
     priv dark_until: u64 = 0
     pub quit: bool = false
+    /// The settings now are not the first.
+    priv began: bool = false
     /// The window it is drawn in, when there is one.
     pub nested: Option<scoot.nested.Nested> = .None
     /// Or the real screens.
@@ -131,6 +134,8 @@ pub enum Source {
     Fence(u64)
     /// A test plugs an output in or out.
     Tap
+    /// The X server, or a program that wants one.
+    X(Xpart)
     // Alarms.
     Frame
     /// Someone waited long enough for a still screen.
@@ -182,6 +187,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Hardware(i) => { ready[i] = true }
             .Tap => s.hear_plug()
             .Fence(key) => s.pass(key)
+            .X(part) => s.hear_x(part, how)
             .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap | .Look => {}
         }
     }
@@ -193,7 +199,8 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     if s.tty is .Some(_) { s.touch(ready) }
     while turn.due(std.perf.now_ns()) is .Some(who) {
         match who {
-            .Reap => reap(mut s.children)
+            .Reap => s.bury()
+            .X(part) => s.hear_x(part, 0)
             .Repeat => s.go_on()
             .Cycle => s.ring_cycle()
             .Rest => {
@@ -203,6 +210,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             _ => {}
         }
     }
+    s.mind_x()
     // Requests after what clients said, so an answer is of the newest state.
     s.world.settle()
     s.mind_cycle()
@@ -226,6 +234,7 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
     s.desk.watch(mut turn)
     s.watch_fences(mut turn)
+    s.watch_x(mut turn)
     if s.tap >= 0 { turn.on(s.tap, scootkit.turn.IN, .Tap) }
     if s.nested is .Some(n) { turn.on(n.wire.socket, scootkit.turn.IN, .Host) }
     if s.tty is .Some(t) {
@@ -248,6 +257,8 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
         turn.wake(.Look, c.until_ns)
     } else if s.back is .Some(b) { turn.wake(.Look, b.at) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
+    // An X window that asked with a command's token waits for its end.
+    if s.world.x.awaits_end() { for c in s.children { turn.on(c.ended, scootkit.turn.IN, .Reap) } }
 }
 
 /// Draws when a frame is due.
@@ -281,11 +292,16 @@ priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {
 
 priv fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffff_ffff).to_u32() }
 
-priv fn reap(mut children: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootkit.sys.Sys } {
-    let i = children.len()
+/// Lets go of the commands that ended.
+fn Server.bury(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
+    let i = s.children.len()
     while i > 0 {
         i -= 1
-        if children[i].over(false) is .Some(_) { let _ = children.try_remove(i) }
+        let pid = s.children[i].pid
+        if s.children[i].over(false) is .Some(_) {
+            let _ = s.children.try_remove(i)
+            s.world.child_ended(pid)
+        }
     }
 }
 
@@ -299,7 +315,9 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
-        s.children.push(scootkit.proc.start(argv, told, false)?)
+        let child = scootkit.proc.start(argv, told, false)?
+        s.world.token_is_for(child.pid)
+        s.children.push(child)
         ""
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
 }
@@ -356,7 +374,8 @@ priv fn Server.hear(mut s: Server, i: u64) needs { Machine } {
 }
 
 /// Sends what waits, cuts off who must go, closes what is done with.
-priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, scootkit.sys.Sys, scoot.drm.Kernel, std.os.Libc, scoot_gl.Driver, std.sys.Stdio } {
+priv fn Server.settle(mut s: Server) needs { Machine } {
+    s.flush_x()
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
@@ -423,7 +442,7 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, std.o
     !s.world.clients[i].out.over
 }
 
-priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
+fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
     if s.lines[i].fd < 0 { return }
     scoot.sys.close(s.lines[i].fd)
     for fd in s.lines[i].fds { if fd != -1 { scoot.sys.close(scoot.wire.number(fd)) } }
@@ -436,6 +455,7 @@ pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     if s.nested.take() is .Some(n) { n.close() }
     if s.tty.take() is .Some(t) { t.close() }
     if s.gpu.take() is .Some(g) { s.let_gpu_go(move g) }
+    s.close_x()
     for i in 0..s.lines.len() { s.hang_up(i) }
     s.close_fences()
     for fd in s.world.closing {
