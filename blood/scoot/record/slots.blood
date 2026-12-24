@@ -42,6 +42,10 @@ priv fn slot_of(since: u64) -> u64 {
     if begins(n + 1) <= since { n + 1 } else { n }
 }
 
+/// When a picture that is in by `now` was drawn. The time of another clock
+/// could lie years ahead, and all of them would be written.
+pub fn drawn(stamp: Option<u64>, now: u64) -> u64 { if stamp is .Some(at) && at <= now + SECOND { at } else { now } }
+
 /// A picture drawn at `stamp` came: how often to write the one before it.
 pub fn Slots.arrive(mut s: Slots, stamp: u64) -> u64 {
     let .Some(r) = s.run else {
