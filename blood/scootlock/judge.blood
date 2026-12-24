@@ -1,0 +1,49 @@
+/// The checker's own end of the talk (see `scootlock.checker`): a program that
+/// can tell a right password calls `Judge.next` for each and answers once.
+namespace scootlock.judge
+
+/// The socket is this process's standard input.
+priv const SOCKET: i32 = 0
+
+pub struct Judge { priv line: scootui.line.Line }
+
+/// Goes away with the locker, and hides its memory as the locker does.
+pub fn Judge.new() -> Judge needs { std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages } {
+    scootlock.system.harden()
+    let (line, weak) = scootui.line.Line.secret()
+    if weak != "" { std.os.write_stderr(std.bytes.of_str("scootlock: the checker's password copy ${weak}\n")) }
+    let j = Judge { line }
+    j.say('R', b"")
+    j
+}
+
+/// Waits for the next password; false when the locker is gone.
+pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    loop {
+        let got = j.line.receive(SOCKET)
+        if got > 0 { return true }
+        if got != 0 - std.os.EINTR.to_i64() { return false }
+    }
+}
+
+pub fn Judge.password(j: Judge) -> [u8] from { j } { j.line.view() }
+
+/// Has the locker show something meanwhile.
+pub fn Judge.note(j: Judge, text: [u8]) needs { scootkit.sys.Sys } { j.say('I', text) }
+
+pub fn Judge.accept(mut j: Judge) needs { scootkit.sys.Sys } {
+    j.line.clear()
+    j.say('Y', b"")
+}
+
+/// `wrong`: the password was; else the account was refused.
+pub fn Judge.refuse(mut j: Judge, wrong: bool, why: [u8]) needs { scootkit.sys.Sys } {
+    j.line.clear()
+    j.say(if wrong { 'N' } else { 'X' }, why)
+}
+
+priv fn Judge.say(j: Judge, what: u8, text: [u8]) needs { scootkit.sys.Sys } {
+    let packet: Vec<u8> = [what]
+    packet.push_bytes(text[0..scootkit.text.whole(text, std.num.min(text.len(), 512), text.len())])
+    let _ = scootkit.sys.Sys.send(SOCKET, packet, scootkit.sys.MSG_NOSIGNAL) ?? 0
+}

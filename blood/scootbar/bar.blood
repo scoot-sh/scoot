@@ -5,16 +5,6 @@ namespace scootbar.bar
 /// The bar cannot start, or lost its compositor.
 pub struct Stopped { pub why: str }
 
-/// Where a regular sans face usually is, tried in order.
-const FONTS: [str; 6] = [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-    "/run/current-system/sw/share/X11/fonts/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-]
-
 /// What a client-side object id is.
 @derive(Copy, Eq)
 priv enum Kind {
@@ -255,7 +245,7 @@ priv fn settings(options: Options, start: bool, last: i64) -> scootbar.config.Co
 
 priv fn open_font(path: str) -> scootkit.font.Text needs { std.os.Libc } fails { Stopped } {
     try {
-        if path == "" { scootkit.font.Text.open(FONTS)? } else { scootkit.font.Text.open([path.clone()])? }
+        if path == "" { scootkit.font.Text.open(scootkit.font.USUAL)? } else { scootkit.font.Text.open([path.clone()])? }
     } catch {
         scootkit.font.Unusable { why } => fail Stopped { why }
     }

@@ -1,6 +1,0 @@
-/// The checker's word that the password was right.
-namespace scootlock.checker
-
-/// Only this namespace can make one, out of the checker's own answer, and
-/// nothing else opens the lock.
-pub struct Yes { priv said: bool }

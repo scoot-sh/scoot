@@ -228,5 +228,11 @@ pub fn Line.receive(mut l: Line, socket: i32) -> i64 needs { Pages, scootkit.sys
     got
 }
 
+/// Sends `first` and the line as one packet, straight from its own memory.
+pub fn Line.send(mut l: Line, first: u8, socket: i32) -> bool needs { scootkit.sys.Sys } {
+    l.bytes[l.at - 1] = first
+    try { scootkit.sys.Sys.send(socket, l.bytes.view_range(l.at - 1, l.at + l.len), scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT)? > 0 } catch { std.os.Errno { .. } => false }
+}
+
 /// Every byte the line may use, for tests to look for what should be gone.
 pub fn Line.memory(l: Line) -> [u8] from { l } { l.bytes.view_range(l.at, l.at + l.max) }

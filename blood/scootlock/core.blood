@@ -87,6 +87,8 @@ pub struct Lock {
     priv waited: u64 = 0
 }
 
+pub fn Lock.new() -> Lock { Lock {} }
+
 /// How long the `failures`th wrong answer in a row costs.
 priv fn cost(failures: u32) -> u64 {
     if failures < FREE { return 0 }

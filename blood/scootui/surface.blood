@@ -323,6 +323,18 @@ pub fn Shell.open(mut sh: Shell, id: u32, changed: scootui.draw.geom.Rect, once:
     .Some(sh.surfaces[n].buffers[i].owes)
 }
 
+/// Whether `open` would start a picture now.
+pub fn Shell.may(sh: Shell, id: u32) -> bool {
+    let .Some(n) = sh.find(id) else { return false }
+    if sh.surfaces[n].device.is_empty() || sh.surfaces[n].frame != 0 { return false }
+    let mine: u64 = 0
+    for b in sh.surfaces[n].buffers {
+        if !b.spent && !b.busy { return true }
+        if !b.spent { mine += 1 }
+    }
+    mine < BUFFERS
+}
+
 /// Lets go of buffers of no more use that the compositor gave back.
 priv fn tidy(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
     let i = sh.surfaces[n].buffers.len()

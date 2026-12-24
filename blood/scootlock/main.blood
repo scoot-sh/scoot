@@ -1,3 +1,21 @@
+/// The screen locker.
 namespace scootlock
 
-pub fn main() -> u8 { 1 }
+/// The first word that makes this program the password checker.
+pub const CHECK: str = "__check"
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    match cli.parse(args) {
+        .Help => std.sys.Stdio.write_out(cli.HELP) ?? ()
+        .Version => std.sys.Stdio.write_out("scootlock ${cli.VERSION}\n") ?? ()
+        .Wrong(why) => {
+            std.sys.Stdio.eprintln("scootlock: ${why}")
+            return lock.USAGE
+        }
+        .Lock(options) => return provide { scootkit.sys.Sys, system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+            lock.run(options, ["scootlock-check"])
+        }
+    }
+    0
+}
