@@ -53,6 +53,10 @@ scripts/update-blood            # move it to the newest release of Blood
 `scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
 Blood's packages again and checks the code; give it a version to take that one.
 
+All checkouts share the machine code that Blood compiled, in `~/.cache/blood`; the
+shell cuts that to 1 GB each time it opens. A checkout's own `.blood` folders (about
+0.5 GB) can be deleted at any time: the next build takes seconds.
+
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has
 none (a container, a CI runner), sets `LANG=C.UTF-8` when no locale is set at
