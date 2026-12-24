@@ -131,7 +131,7 @@ let
         #!${runtimeShell}
         for word in "$@"; do
           if [ "$word" = -c ]; then
-            exec @out@/libexec/clang -idirafter ${lib.getDev libc}/include -Wno-unused-command-line-argument "$@"
+            exec @out@/libexec/clang -resource-dir @out@/lib/clang/${lib.versions.major clang.version} -idirafter ${lib.getDev libc}/include -Wno-unused-command-line-argument "$@"
           fi
         done
         exec @out@/libexec/clang -B@out@/gcc -B${libc}/lib -L@out@/gcc -L${lib.getLib gcc}/lib -L${libc}/lib \
@@ -140,7 +140,10 @@ let
         END
         substituteInPlace $out/bin/clang --replace-fail @out@ $out
         chmod +x $out/bin/clang
-        $out/bin/clang --version
+        # Its own headers and glibc's, as a package's C asks for them.
+        printf '#include <stddef.h>\n#include <stdlib.h>\nint main(void) { return 0; }\n' > probe.c
+        $out/bin/clang -c probe.c -o probe.o
+        $out/bin/clang probe.o -o probe && ./probe
       '';
 
   # Everything stays where it is but for /lib and /lib64.

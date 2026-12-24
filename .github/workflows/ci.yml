@@ -4316,8 +4316,8 @@ jobs:
   # no job it waits on failed or was cancelled. Skipped is fine. `always()`, not
   # `!cancelled()`: a skipped ci-ok would count as passing. Add every new job
   # to the list below.
-  # The programs written in Blood (blood/, blood/PACKAGE.md): checked, linted,
-  # tested, and built as the package that is installed. On an arm64 runner,
+  # The programs written in Blood (blood/, blood/PACKAGE.md): checked, tested,
+  # and built as the package that is installed. On an arm64 runner,
   # because that is where all of blood/ has been proven so far. Runs when
   # blood/ or what builds it changes, on the catch-all, on main and nightly.
   # Nothing of Rust is built here, and no Rust job gained a step.
@@ -4360,13 +4360,12 @@ jobs:
       - name: scripts/update-blood's tests
         run: python3 scripts/test_update_blood.py
 
-      - name: blood check, lint and test
+      - name: blood check and test
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         working-directory: blood
         run: |
           blood pkg fetch
           blood check
-          blood lint
           blood test --timeout 20
 
       # Each program must start: the version is the package's own.

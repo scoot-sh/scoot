@@ -56,12 +56,9 @@ pkgs.testers.runNixOSTest {
     };
     virtualisation.memorySize = 2048;
     virtualisation.cores = 2;
-    # On a slow host greetd is quicker than the keyboard, and cage gives up
-    # without one (the text login follows, as it should).
-    systemd.services.greetd = {
-      wants = [ "systemd-udev-settle.service" ];
-      after = [ "systemd-udev-settle.service" ];
-    };
+    # A slow host starts greetd before its keyboard and screen are there, and
+    # cage then ends in the text login, as it should. There the test starts it.
+    systemd.services.greetd.wantedBy = lib.mkIf slow (lib.mkForce [ ]);
     # The screen's own driver from the start: taking card0 over from the
     # firmware's framebuffer while cage opens it ends in the text login too.
     boot.initrd.kernelModules = [
@@ -103,6 +100,10 @@ pkgs.testers.runNixOSTest {
 
     try:
         with subtest("greetd shows Blood's login screen"):
+            if ${if slow then "True" else "False"}:
+                machine.wait_for_unit("multi-user.target", timeout=PATIENCE)
+                machine.succeed("udevadm settle -t 300; test -e /dev/dri/card0")
+                machine.systemctl("start --no-block greetd")
             greeter_up()
             machine.succeed("readlink /proc/$(pgrep -u greeter -f '" + GREET + "' | head -1)/exe | grep scoot-blood")
             machine.screenshot("1-login")
