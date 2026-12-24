@@ -418,3 +418,61 @@ def capture_many(w):
     w.look('64')
     c.camera.create_session(c.source, 0)
     w.look('65')
+
+
+def _typist(w):
+    a = w.client('a'); a.seat = a.bind('wl_seat'); a.kb = a.seat.get_keyboard()
+    a.input = a.bind('zwp_text_input_manager_v3').get_text_input(a.seat); a.win = a.window('a')
+    m = w.client('m'); m.seat = m.bind('wl_seat'); m.manager = m.bind('zwp_input_method_manager_v2')
+    w.fresh()
+    m.method = m.manager.get_input_method(m.seat); m.sync()
+    w.look('there is an input method')
+    return a, m
+
+
+def _type(a, on=True, text='hello', at=5, caret=(10, 20, 2, 16)):
+    if on is not None: getattr(a.input, 'enable' if on else 'disable')()
+    if text: a.input.set_surrounding_text(text, at, at)
+    if caret: a.input.set_cursor_rectangle(*caret)
+    a.input.commit(); a.sync()
+
+
+def typing(w):
+    a, m = _typist(w)
+    a.input.set_content_type(0x201, 4); a.input.set_text_change_cause(1)
+    _type(a); w.look('on')
+    m.method.set_preedit_string('wor', 0, 3); m.method.commit(1); m.sync(); w.look('composing'); w.note('of commit', a.value('zwp_text_input_v3', 'done'))
+    m.method.delete_surrounding_text(2, 1); m.method.commit_string('world'); m.method.commit(1); m.sync(); w.look('written')
+    _type(a, None, 'hello world', 11, None); m.method.commit_string('!'); m.method.commit(1); m.sync(); w.look('an answer to what is no longer so'); w.note('of commit', a.value('zwp_text_input_v3', 'done'))
+    _type(a, False); w.look('off')
+    m.method.commit_string('late'); m.method.commit(3); m.sync(); w.look('nobody listens')
+    _type(a, None); w.look('nothing without being on')
+    second = a.bind('zwp_text_input_manager_v3').get_text_input(a.seat); a.sync(); a.log.clear()
+    _type(a); second.enable(); second.commit(); a.sync(); w.look('one at a time')
+    _type(a, False); second.enable(); second.commit(); a.sync(); w.look('the other')
+
+
+def typing_keys(w):
+    a, m = _typist(w)
+    w.known(r'grab_v21.keymap', 'the keymap is a byte longer')
+    w.known(r'a: wl_keyboard1.modifiers', 'the window hears of the modifiers when the grab ends')
+    w.known(r'unavailable|a: zwp_text_input_v31.enter', 'Rust tells the first input method that it is not one, and the text input that it enters again')
+    grab = m.method.grab_keyboard(); m.sync(); w.look('a grab')
+    w.key('a'); w.key('shift+b'); w.look('keys')
+    grab.release(); m.sync(); w.key('c'); w.look('let go')
+    other = m.manager.get_input_method(m.seat); m.sync(); w.look('a second one')
+
+
+def typing_popup(w):
+    a, m = _typist(w)
+    w.known(r'wl_shm1', 'formats come in any order')
+    w.known(r'text_input_rectangle|^(on|moved): ', 'Rust puts the popup over the line it is for, and tells it a place that is not in its own coordinates')
+    w.known(r'^off: ', 'Rust shows the popup while nobody types')
+    m.compositor = m.bind('wl_compositor'); m.shm = m.bind('wl_shm')
+    s = m.compositor.create_surface(); p = m.method.get_input_popup_surface(s)
+    s.attach(m.buffer(120, 40, 0xffff0000), 0, 0); s.commit(); m.sync(); w.still(); w.shot('off')
+    _type(a); w.look('on'); w.shot('on')
+    _type(a, None, caret=(900, 300, 2, 16)); w.look('moved'); w.shot('moved')
+    _type(a, False); w.look('off again'); w.shot('off again')
+    t = a.bind('wl_compositor').create_surface()
+    p.destroy(); m.method.get_input_popup_surface(s); m.sync(); w.look('a role again')

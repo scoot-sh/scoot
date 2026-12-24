@@ -122,7 +122,8 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
 priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
     let surfaces = g.ids(.WlSurface)
-    match t.pick(20) {
+    match t.pick(23) {
+        20 | 21 | 22 => usual_typing(mut p, mut g, mut t)
         0 | 1 => if surfaces.len() < 12 { let _ = g.open(mut p.w) }
         2 => {
             // A bar.

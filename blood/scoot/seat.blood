@@ -82,7 +82,12 @@ pub fn World.get_keyboard(mut w: World, c: u32, id: u32, version: u32) {
 priv fn enter_keyboard(mut w: World, c: u32, id: u32) {
     let (to, surface) = (w.to(c, id), w.clients[c].surfaces[w.seat.keyboard.surface].id)
     let serial = w.next_serial()
-    scoot.wl_keyboard.send_enter(mut w.clients[c].out, to, serial, surface, w.seat.keys)
+    // Not those the input method has: it hears of their going up too.
+    if w.ime.keys.is_empty() { scoot.wl_keyboard.send_enter(mut w.clients[c].out, to, serial, surface, w.seat.keys) } else {
+        let keys: Vec<u32> = []
+        for k in w.seat.keys { if !w.ime.keys.contains(k) { keys.push(k) } }
+        scoot.wl_keyboard.send_enter(mut w.clients[c].out, to, serial, surface, keys)
+    }
     let m = w.seat.mods
     scoot.wl_keyboard.send_modifiers(mut w.clients[c].out, to, serial, m[0], m[1], m[2], m[3])
     w.sent_input(c, serial)
@@ -93,6 +98,7 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
     let old = w.seat.keyboard
     if old == next { return }
     if w.has_id(old) {
+        w.leave_inputs(old.client, true)
         let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
         for i in 0..w.clients[c].keyboards.len() {
             let to = w.to(c, w.clients[c].keyboards[i])
@@ -108,6 +114,7 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
         w.offer_all(c)
     }
     for i in 0..w.clients[c].keyboards.len() { enter_keyboard(mut w, c, w.clients[c].keyboards[i]) }
+    w.enter_inputs()
 }
 
 /// Who should have the keyboard: a layer surface that insists, an open menu,
@@ -131,6 +138,7 @@ pub fn World.key(mut w: World, time: u32, key: u32, down: bool) {
     let held = w.seat.keys.contains(key)
     if held == down { return }
     if down { w.seat.keys.push(key) } else { w.seat.keys.retain { k => k != key } }
+    if w.grab_key(time, key, down) { return }
     let c = w.seat.keyboard.client
     if c == NONE { return }
     let state = if down { scoot.wl_keyboard.KEY_STATE_PRESSED } else { scoot.wl_keyboard.KEY_STATE_RELEASED }
@@ -146,7 +154,12 @@ pub fn World.key(mut w: World, time: u32, key: u32, down: bool) {
 pub fn World.set_mods(mut w: World, m: [u32; 4]) {
     if m == w.seat.mods { return }
     w.seat.mods = m
-    let c = w.seat.keyboard.client
+    if w.ime.grab != 0 { w.grab_mods(w.ime.client, w.ime.grab) } else { w.say_mods() }
+}
+
+/// Tells the client with the keyboard.
+fn World.say_mods(mut w: World) {
+    let (c, m) = (w.seat.keyboard.client, w.seat.mods)
     if c == NONE { return }
     for i in 0..w.clients[c].keyboards.len() {
         let to = w.to(c, w.clients[c].keyboards[i])

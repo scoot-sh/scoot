@@ -5,12 +5,17 @@ namespace scoot.wire
 /// All that take requests.
 priv fn kinds() -> Vec<Kind> {
     [
-        .ExtForeignToplevelListV1, .ExtForeignToplevelHandleV1, .ExtWorkspaceManagerV1, .ExtWorkspaceGroupHandleV1, .ExtWorkspaceHandleV1,
-        .WpFractionalScaleManagerV1, .WpFractionalScaleV1, .XdgToplevelIconManagerV1, .XdgToplevelIconV1, .WpViewporter, .WpViewport, .WlDisplay, .WlRegistry, .WlCompositor, .WlShmPool, .WlShm,
-        .WlBuffer, .WlDataOffer, .WlDataSource, .WlDataDevice, .WlDataDeviceManager, .WlShell, .WlShellSurface, .WlSurface, .WlSeat, .WlPointer,
-        .WlKeyboard, .WlTouch, .WlOutput, .WlRegion, .WlSubcompositor, .WlSubsurface, .WlFixes, .ZwlrForeignToplevelManagerV1,
-        .ZwlrForeignToplevelHandleV1, .ZwlrLayerShellV1, .ZwlrLayerSurfaceV1, .ZxdgDecorationManagerV1, .ZxdgToplevelDecorationV1,
-        .ZxdgOutputManagerV1, .ZxdgOutputV1, .XdgWmBase, .XdgPositioner, .XdgSurface, .XdgToplevel, .XdgPopup,
+        .WpCursorShapeManagerV1, .WpCursorShapeDeviceV1, .ExtDataControlManagerV1, .ExtDataControlDeviceV1, .ExtDataControlSourceV1, .ExtDataControlOfferV1, .ExtForeignToplevelListV1, .ExtForeignToplevelHandleV1,
+        .ExtIdleNotifierV1, .ExtIdleNotificationV1, .ExtImageCaptureSourceV1, .ExtOutputImageCaptureSourceManagerV1, .ExtForeignToplevelImageCaptureSourceManagerV1, .ExtImageCopyCaptureManagerV1, .ExtImageCopyCaptureSessionV1, .ExtImageCopyCaptureFrameV1,
+        .ExtImageCopyCaptureCursorSessionV1, .ExtWorkspaceManagerV1, .ExtWorkspaceGroupHandleV1, .ExtWorkspaceHandleV1, .WpFractionalScaleManagerV1, .WpFractionalScaleV1, .ZwpIdleInhibitManagerV1, .ZwpIdleInhibitorV1,
+        .ZwpInputMethodV2, .ZwpInputPopupSurfaceV2, .ZwpInputMethodKeyboardGrabV2, .ZwpInputMethodManagerV2, .ZwpPrimarySelectionDeviceManagerV1, .ZwpPrimarySelectionDeviceV1, .ZwpPrimarySelectionOfferV1, .ZwpPrimarySelectionSourceV1,
+        .ZwpTabletManagerV2, .ZwpTabletSeatV2, .ZwpTabletToolV2, .ZwpTabletV2, .ZwpTabletPadRingV2, .ZwpTabletPadStripV2, .ZwpTabletPadGroupV2, .ZwpTabletPadV2,
+        .ZwpTabletPadDialV2, .ZwpTextInputV3, .ZwpTextInputManagerV3, .WpViewporter, .WpViewport, .WlDisplay, .WlRegistry, .WlCompositor,
+        .WlShmPool, .WlShm, .WlBuffer, .WlDataOffer, .WlDataSource, .WlDataDevice, .WlDataDeviceManager, .WlShell,
+        .WlShellSurface, .WlSurface, .WlSeat, .WlPointer, .WlKeyboard, .WlTouch, .WlOutput, .WlRegion,
+        .WlSubcompositor, .WlSubsurface, .WlFixes, .ZwlrDataControlManagerV1, .ZwlrDataControlDeviceV1, .ZwlrDataControlSourceV1, .ZwlrDataControlOfferV1, .ZwlrForeignToplevelManagerV1,
+        .ZwlrForeignToplevelHandleV1, .ZwlrLayerShellV1, .ZwlrLayerSurfaceV1, .ZxdgDecorationManagerV1, .ZxdgToplevelDecorationV1, .ZxdgOutputManagerV1, .ZxdgOutputV1, .XdgWmBase,
+        .XdgPositioner, .XdgSurface, .XdgToplevel, .XdgPopup, .XdgToplevelIconManagerV1, .XdgToplevelIconV1,
     ]
 }
 

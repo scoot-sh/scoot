@@ -1,7 +1,7 @@
 /// What a client finds when it connects: the globals, and the output.
 namespace scoot.world
 
-priv const GLOBALS: u32 = 25
+priv const GLOBALS: u32 = 27
 
 priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
     match i {
@@ -29,7 +29,9 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         22 => ("ext_idle_notifier_v1", 2, .ExtIdleNotifierV1)
         23 => ("zwp_idle_inhibit_manager_v1", 1, .ZwpIdleInhibitManagerV1)
         24 => ("ext_output_image_capture_source_manager_v1", 1, .ExtOutputImageCaptureSourceManagerV1)
-        _ => ("ext_image_copy_capture_manager_v1", 1, .ExtImageCopyCaptureManagerV1)
+        25 => ("ext_image_copy_capture_manager_v1", 1, .ExtImageCopyCaptureManagerV1)
+        26 => ("zwp_text_input_manager_v3", 1, .ZwpTextInputManagerV3)
+        _ => ("zwp_input_method_manager_v2", 1, .ZwpInputMethodManagerV2)
     }
 }
 

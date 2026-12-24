@@ -33,6 +33,9 @@ pub struct Guest {
     near: Vec<u32> = []
     /// Idle notifications that say nobody is there.
     idle: Vec<u32> = []
+    /// Input methods that are on, and the keys down under a grab.
+    typing: Vec<u32> = []
+    held: Vec<u32> = []
     /// Descriptors it was asked to write to.
     asked: Vec<i32> = []
 }
@@ -113,6 +116,8 @@ fn Guest.drop(mut g: Guest, id: u32) {
     for i in 0..g.clips.len() { if g.clips[i].2 == id { g.clips[i].2 = 1 } }
     g.over.retain { x => x != id }
     g.idle.retain { x => x != id }
+    g.typing.retain { x => x != id }
+    if g.kind(id) is .ZwpInputMethodKeyboardGrabV2 | .ZwpInputMethodV2 { g.held.clear() }
     g.shots.retain { x => x != id }
     g.near.retain { x => x != id }
     if id >= scoot.wire.SERVER { g.made[id - scoot.wire.SERVER] = scoot.wire.Object {} } else if id.to_u64() < g.spent.len() { g.spent[id] = true }
@@ -160,7 +165,7 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
         if size < 8 || size % 4 != 0 || at + size > all.bytes.len() { return "a message of a wrong size" }
         let body = all.bytes.view_range(at + 8, at + size)
         g.heard.push((object, head & 0xffff, if body.len() >= 4 { word(body, 0) } else { 0 }))
-        if g.kind(object) is .WlKeyboard && head & 0xffff == 0 { maps += 1 }
+        if g.kind(object) is .WlKeyboard | .ZwpInputMethodKeyboardGrabV2 && head & 0xffff == 0 { maps += 1 }
         if g.kind(object) is .WlDataSource && head & 0xffff == 1 || g.kind(object) is .ZwpPrimarySelectionSourceV1 | .ZwlrDataControlSourceV1 | .ExtDataControlSourceV1 && head & 0xffff == 0 { sends += 1 }
         let why = g.take(object, head & 0xffff, body)
         if !why.is_empty() { return "${why} (${g.kind(object)} ${object}, event ${head & 0xffff})" }
@@ -226,15 +231,28 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             g.spent[x[0]] = false
         }
         (.WlBuffer, 0) => g.released.push(object)
-        (.WlKeyboard, 1) | (.WlPointer, 0) => {
-            let surface = if kind is .WlKeyboard { x[1] } else { x[1] }
+        (.WlKeyboard, 1) | (.WlPointer, 0) | (.ZwpTextInputV3, 0) => {
+            let surface = if kind is .ZwpTextInputV3 { x[0] } else { x[1] }
             if g.inside.any({ k => k.0 == object }) { return "in two surfaces" }
             g.inside.push((object, surface))
         }
-        (.WlKeyboard, 2) | (.WlPointer, 1) => {
-            if !g.inside.contains((object, x[1])) { return "out of where it was not" }
+        (.WlKeyboard, 2) | (.WlPointer, 1) | (.ZwpTextInputV3, 1) => {
+            if !g.inside.contains((object, if kind is .ZwpTextInputV3 { x[0] } else { x[1] })) { return "out of where it was not" }
             g.inside.retain { k => k.0 != object }
         }
+        (.ZwpInputMethodV2, 0) => {
+            // Again for the one that is on already: all is new.
+            if !g.typing.contains(object) { g.typing.push(object) }
+        }
+        (.ZwpInputMethodV2, k) => {
+            if k < 5 && !g.typing.contains(object) { return "text while nobody is typed into" }
+            if k == 1 { g.typing.retain { x => x != object } }
+        }
+        (.ZwpInputMethodKeyboardGrabV2, 1) => {
+            if x[3] == 1 && g.held.contains(x[2]) { return "a key twice down" }
+            if x[3] == 1 { g.held.push(x[2]) } else { g.held.retain { k => k != x[2] } }
+        }
+        (.ZwpTextInputV3, _) => if !g.inside.any({ k => k.0 == object }) { return "text outside of every surface" }
         (.WlKeyboard, 3) | (.WlPointer, 2) | (.WlPointer, 3) | (.WlPointer, 4) => if !g.inside.any({ k => k.0 == object }) { return "input outside of every surface" }
         (.WlDataDevice, 0) | (.ZwpPrimarySelectionDeviceV1, 0) | (.ZwlrDataControlDeviceV1, 0) | (.ExtDataControlDeviceV1, 0) => g.offers.push((x[0], []))
         (.WlDataOffer, 0) | (.ZwpPrimarySelectionOfferV1, 0) | (.ZwlrDataControlOfferV1, 0) | (.ExtDataControlOfferV1, 0) => {
@@ -348,6 +366,8 @@ pub const WATCH: u32 = 24
 pub const AWAKE: u32 = 25
 pub const ALBUM: u32 = 26
 pub const CAMERA: u32 = 27
+pub const TEXTS: u32 = 28
+pub const TYPIST: u32 = 29
 pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
 pub const POINTER: u32 = KEYBOARD + 1
 pub const POOL: u32 = KEYBOARD + 2

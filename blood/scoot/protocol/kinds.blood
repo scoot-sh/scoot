@@ -30,6 +30,10 @@ pub enum Kind {
     WpFractionalScaleV1
     ZwpIdleInhibitManagerV1
     ZwpIdleInhibitorV1
+    ZwpInputMethodV2
+    ZwpInputPopupSurfaceV2
+    ZwpInputMethodKeyboardGrabV2
+    ZwpInputMethodManagerV2
     ZwpPrimarySelectionDeviceManagerV1
     ZwpPrimarySelectionDeviceV1
     ZwpPrimarySelectionOfferV1
@@ -43,6 +47,8 @@ pub enum Kind {
     ZwpTabletPadGroupV2
     ZwpTabletPadV2
     ZwpTabletPadDialV2
+    ZwpTextInputV3
+    ZwpTextInputManagerV3
     WpViewporter
     WpViewport
     WlDisplay

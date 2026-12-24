@@ -95,6 +95,7 @@ priv fn object_fault(w: World, c: u64) -> str {
             .ExtImageCopyCaptureCursorSessionV1 => k.lenses[o.slot].own == id && k.lenses[o.slot].pointer
             .ExtImageCopyCaptureFrameV1 => k.films[o.slot].id == id
             .ExtIdleNotificationV1 => k.watchers.any({ x => x.id == id })
+            .ZwpTextInputV3 => k.inputs.count({ x => x.id == id }) == 1
             .ZwpIdleInhibitorV1 => !on || k.surfaces[o.slot].inhibitors.contains(id)
             .WlCallback => {
                 let n: u64 = 0
@@ -185,6 +186,18 @@ priv fn seat_fault(w: World) -> str {
     }
     for spot in [w.seat.keyboard, w.seat.pointer] { if spot.is_some() && !w.clients[spot.client].failed && !w.has_id(spot) { return "the seat is on a dead surface" } }
     if w.seat.cursor is .Surface { spot, .. } && !w.clients[spot.client].failed && !w.has_id(spot) { return "a dead cursor" }
+    if w.ime.id != 0 && !w.clients[w.ime.client].failed && !(w.clients[w.ime.client].table.get(w.ime.id).kind is .ZwpInputMethodV2) { return "an input method that is gone" }
+    if w.ime.id == 0 && (w.ime.grab != 0 || w.ime.writer != NONE || w.ime.popup.is_some() || !w.ime.keys.is_empty()) { return "something of no input method" }
+    if w.ime.popup.is_some() && !w.clients[w.ime.client].failed && !w.has_id(w.ime.popup) { return "an input popup without its surface" }
+    if w.ime.writer != NONE && !w.clients[w.ime.writer].failed && (w.seat.keyboard.client != w.ime.writer || !w.clients[w.ime.writer].inputs.any({ x => x.id == w.ime.writing && x.inside != 0 })) { return "text goes where the keyboard is not" }
+    for k in w.ime.keys { if !w.seat.keys.contains(k) { return "a key held that is up" } }
+    for c in 0..w.clients.len() {
+        if w.clients[c].failed { continue }
+        for x in w.clients[c].inputs {
+            let there = w.ime.id != 0 && w.seat.keyboard.client.to_u64() == c
+            if x.inside != (if there { w.clients[c].surfaces[w.seat.keyboard.surface].id } else { 0 }) { return "a text input told another surface" }
+        }
+    }
     let all = w.logical()
     if w.seat.x < 0.0 || w.seat.y < 0.0 || w.seat.x > all.w.to_f64() || w.seat.y > all.h.to_f64() { return "the pointer is off the output" }
     if w.seat.clicked != 0 && w.layer_at(w.seat.clicked) is .None { return "a clicked layer surface that is gone" }
@@ -220,7 +233,7 @@ pub fn mistaken(w: World, g: Guest) -> str {
     for i in 0..g.own.len() { if table.get(i.to_u32()).kind != g.own[i].kind { return "id ${i} is ${g.own[i].kind} to the client and ${table.get(i.to_u32()).kind} here" } }
     for i in 0..g.made.len() { if table.get(scoot.wire.SERVER + i.to_u32()).kind != g.made[i].kind { return "the server's id ${i} is ${g.made[i].kind} to the client" } }
     for x in g.inside {
-        let spot = if g.kind(x.0) is .WlKeyboard { w.seat.keyboard } else { w.seat.pointer }
+        let spot = if g.kind(x.0) is .WlKeyboard | .ZwpTextInputV3 { w.seat.keyboard } else { w.seat.pointer }
         if spot.client != g.c || w.clients[g.c].surfaces[spot.surface].id != x.1 { return "it has the input only in its own mind" }
     }
     for id in g.released { if table.get(id).kind is .WlBuffer && w.clients[g.c].buffers[table.get(id).slot].shown > 0 && !g.heard.is_empty() { return "a buffer released while shown" } }

@@ -275,7 +275,11 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     drop_callbacks(mut w, c, gone.pending.callbacks)
     drop_callbacks(mut w, c, gone.cached.callbacks)
     if gone.waiting { w.waiting.retain { k => k != Spot { client: c, surface: s } } }
-    w.seat.forget(Spot { client: c, surface: s })
+    let spot = Spot { client: c, surface: s }
+    // Its client knows that it is gone.
+    if w.seat.keyboard == spot { w.leave_inputs(c, false) }
+    if w.ime.popup == spot { w.ime.popup = Spot {} }
+    w.seat.forget(spot)
     w.moved = true
 }
 

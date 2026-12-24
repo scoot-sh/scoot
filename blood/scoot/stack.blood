@@ -85,6 +85,7 @@ priv fn restack(mut w: World) {
     }
     if !covered { stack_layers(mut w, 2) }
     stack_layers(mut w, 3)
+    w.stack_composer()
     tell_entered(mut w)
 }
 
