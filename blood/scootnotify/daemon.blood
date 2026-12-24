@@ -88,7 +88,7 @@ priv fn settings(path: str) -> Config needs { std.sys.Fs, std.os.Libc } fails { 
     parse_config(bytes)?
 }
 
-priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } fails { Stopped } {
+priv fn run(o: Options) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } fails { Stopped } {
     let path = o.config ?? default_path()
     let refused = ""
     let config = try { settings(path)? } catch { Refused { why } => {
@@ -138,7 +138,7 @@ priv fn House.icons(mut h: House, c: Config) {
 
 /// Takes in what came and sends what follows from it. False once the bus is
 /// gone.
-priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } fails { Stopped } {
+priv fn House.settle(mut h: House) -> bool needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } fails { Stopped } {
     let t = now()
     while h.link.conn.next() is .Some(e) { h.s.hear(mut h.link.conn, e, t) }
     h.s.hurry(mut h.link.conn)
@@ -164,7 +164,7 @@ priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, sc
 }
 
 /// Brings the screen up to the desk, and does what the user asked for there.
-priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone } fails { scootui.shell.Lost } {
+priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone } fails { scootui.shell.Lost } {
     if h.screen.len() == 0 { return }
     let ns = std.perf.now_ns()
     if h.listening {
@@ -200,7 +200,7 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scoo
 }
 
 /// The same for the center.
-priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } fails { scootui.shell.Lost } {
+priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } fails { scootui.shell.Lost } {
     h.screen[0].center_shown()
     if h.screen[0].pane.looked {
         h.screen[0].pane.looked = false
@@ -220,7 +220,7 @@ priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Host, s
 }
 
 /// Has the bar mark the window that what is pointed at came from.
-priv fn House.mark(mut h: House, ns: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.mark(mut h: House, ns: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let spot: Option<Aimed> = if h.screen[0].pane.entry() is .Some(key) { .Some(.Entry(key)) } else if h.screen[0].over() is .Some(id) { .Some(.Card(id)) } else { .None }
     let what = h.marker.aim(spot)
     if !h.marker.asks() { h.stop_seeking() }
@@ -269,7 +269,7 @@ priv fn House.found(mut h: House, reply: str) {
 }
 
 /// Asks scoot to tell of toasts and of less transparency.
-priv fn House.listen(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.listen(mut h: House) needs { std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(path) = scootkit.control.scoot_path() else { return }
     try { h.told.push(scootkit.control.Call.to(path, h.ear.question())?) } catch { std.os.Errno { code } => {
         if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts and reduced transparency are off until a restart") }
@@ -277,7 +277,7 @@ priv fn House.listen(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.s
 }
 
 /// Reads what scoot tells.
-priv fn House.hear_scoot(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.hear_scoot(mut h: House) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     while h.told.len() > 0 {
         let line = try { h.told[0].next_line(0)? } catch { std.os.Errno { code } => {
             if code == std.os.ETIMEDOUT { return }
@@ -305,7 +305,7 @@ priv fn House.hear_scoot(mut h: House) needs { std.sys.Host, std.os.Libc, scootk
 }
 
 /// Does what a click asked for.
-priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     match w {
         .Dismiss(id) => { let _ = h.s.desk.dismiss(id) }
         .ClearAll => h.s.desk.dismiss_all()
@@ -320,7 +320,7 @@ priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Host, std.os.
 }
 
 /// Does what was asked for in the center. What leads elsewhere closes it.
-priv fn House.serve_plea(mut h: House, p: Plea, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+priv fn House.serve_plea(mut h: House, p: Plea, t: Now) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     let done = false
     match p {
         .Visit { key, token } => {
@@ -343,7 +343,7 @@ priv fn House.serve_plea(mut h: House, p: Plea, t: Now) needs { std.sys.Host, st
 }
 
 /// Goes to the window something came from, if there is one.
-priv fn raise(origin: [u32], entry: str, app: str) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn raise(origin: [u32], entry: str, app: str) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(from) = find_source(ask_windows(250), origin, entry, app) else { return false }
     let .Some(path) = scootkit.control.scoot_path() else { return false }
     let _ = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${from.window}}\n")
@@ -351,7 +351,7 @@ priv fn raise(origin: [u32], entry: str, app: str) -> bool needs { std.sys.Host,
 }
 
 /// Goes to the window that card `id` came from; its app does its own part.
-priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let .Some(at) = h.s.desk.card(id) else { return }
     let c = h.s.desk.cards[at].clone()
     let _ = raise(c.origin, c.note.entry, c.note.app)
@@ -359,7 +359,7 @@ priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.H
 }
 
 /// Says what the next sleep is to end for.
-priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     turn.clear()
     turn.on(h.link.socket, h.link.wants(), .Bus)
     turn.on(h.server.listening(), scootkit.turn.IN, .Door)
@@ -396,7 +396,7 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
 
 priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if at is .Some(ms) { turn.wake(who, ms * 1_000_000) } else { turn.still(who) } }
 
-priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } {
+priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } {
     // Whoever spoke may have changed the history, but for the screen itself.
     if who != .Screen && who != .Redraw && who != .Center && who != .Toast { h.touched = true }
     match who {
@@ -435,7 +435,7 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.o
 }
 
 /// Serves client `i` what it asked.
-priv fn House.client(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+priv fn House.client(mut h: House, i: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     if h.server.behind(i) { h.server.flush(i) }
     h.server.receive(i)
     if h.server.subscribed(i) {
@@ -453,7 +453,7 @@ priv fn House.client(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, sc
 }
 
 /// Answers the request in `line`.
-priv fn House.request(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+priv fn House.request(mut h: House, i: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     h.said.clear()
     let r = try { read_request(h.line)? } catch { Wrong { why } => {
         say_error(mut h.said, why)
@@ -501,7 +501,7 @@ priv fn House.request(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, s
     h.server.reply(i, h.said)
 }
 
-priv fn House.go(mut h: House, id: Option<u32>, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.go(mut h: House, id: Option<u32>, t: Now) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let n = h.s.desk.cards.len()
     if id is .None && n == 0 { return say_error(mut h.said, "no notification to go to") }
     let i = if id is .Some(k) { h.s.desk.card(k) } else { Option<u64>.Some(n - 1) }
@@ -518,7 +518,7 @@ priv fn ask_windows(wait: i32) -> Vec<Window> needs { std.sys.Env, std.os.Libc, 
 
 /// Reads the settings and the look again, or the look alone. What is refused
 /// leaves everything as it is.
-priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     let c = if look { h.c.clone() } else { try { settings(h.config)? } catch { Refused { why } => return say_error(mut h.said, why) } }
     if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
     let d = try { dressed(c, h.config, h.looks, false)? } catch { Unread { why } => return say_error(mut h.said, why) }
@@ -538,7 +538,7 @@ priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Host, std
 }
 
 /// Runs what a rule asks for.
-priv fn House.start(mut h: House, j: Job) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.start(mut h: House, j: Job) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if j.argv.len() == 0 { return warn("a rule exec is empty") }
     h.launcher.reap()
     if h.launcher.len() >= MAX_RUNNING { return warn("not running `${j.argv[0]}`: ${MAX_RUNNING} rule children are still running") }
@@ -549,7 +549,7 @@ priv fn House.start(mut h: House, j: Job) needs { std.sys.Host, std.os.Libc, sco
 
 /// Calls the bar if the feed wants that, and gives up a call that takes too
 /// long.
-priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if h.feed.late(at) { h.bar_went(.Lost("no reply within 30 s")) }
     while h.feed.call(at) is .Some(lines) {
         let path = bar_path()
@@ -577,7 +577,7 @@ priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Host, std.os.Libc,
 priv fn bar_path() -> str needs { std.sys.Env } { scootkit.control.socket_path("scootbar") catch { _ => "" } }
 
 /// Reads what the bar answered.
-priv fn House.hear_bar(mut h: House) needs { std.sys.Host, std.os.Libc } {
+priv fn House.hear_bar(mut h: House) needs { std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     while h.bar.len() > 0 {
         let how: Reached = try {
             if h.bar[0].next_line(0)? is .Some(line) { Reached.Said(line) } else { Reached.Lost("the bar closed the connection") }
@@ -589,7 +589,7 @@ priv fn House.hear_bar(mut h: House) needs { std.sys.Host, std.os.Libc } {
     }
 }
 
-priv fn House.bar_went(mut h: House, how: Reached) needs { std.sys.Host, std.os.Libc } {
+priv fn House.bar_went(mut h: House, how: Reached) needs { std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     let line = h.feed.reached(how, now().at)
     if line != "" { warn(line) }
     if h.feed.asking() { return }
@@ -626,7 +626,7 @@ priv fn base_name(path: [u8]) -> [u8] from { path } {
 }
 
 /// Writes the end of the block whole, under another name first.
-priv fn House.write_ids(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.write_ids(mut h: House) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     h.s.desk.ids.owed = false
     if h.ids == "" { return }
     let dir = std.path.parent(h.ids) ?? "/"
@@ -653,7 +653,7 @@ priv fn machine_id() -> str needs { std.sys.Fs } {
 }
 
 /// Connects to the session bus and takes the name; never from another.
-priv fn join_bus() -> dbus.Link needs { std.sys.Host, std.os.Libc, dbus.sys.Sys } fails { Stopped } {
+priv fn join_bus() -> dbus.Link needs { std.sys.Fs, std.sys.Env, std.os.Libc, dbus.sys.Sys } fails { Stopped } {
     let address = dbus.session_bus(std.bytes.of_str(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? ""), std.bytes.of_str(std.os.env("XDG_RUNTIME_DIR") ?? ""))
     if address is .Unusable { return stop(1, "the session bus address names nothing this daemon dials")? }
     let l = dbus.Link.open(move address, MAX_CALL)

@@ -117,7 +117,7 @@ pub struct Start {
 pub struct Taken { pub why: str }
 
 /// Runs until it is told to stop.
-pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, Taken } {
+pub fn serve(start: Start) needs { std.sys.Random, std.sys.Stdio, std.sys.Clock, std.sys.Signals, std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused, Taken } {
     scootkit.sys.small_pages()
     let at = paths()?
     let server = try { scootkit.control.Server.claim("scootbg", at.socket)? } catch {
@@ -170,7 +170,7 @@ pub fn Daemon.say(mut b: Daemon) needs { std.sys.Stdio } {
 /// Rests this long when a client cannot be taken in, in nanoseconds.
 const REST: u64 = 1_000_000_000
 
-pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
+pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
     while !b.stop {
         b.settle()?

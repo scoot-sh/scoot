@@ -3,7 +3,7 @@ namespace greet
 /// How long a last cancel may take: greetd answers no one while PAM thinks.
 priv const PATIENCE: u64 = 5_000
 
-pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } {
     provide { scootkit.sys.Sys, dbus.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb } {
         try {
             match command(std.os.args())? {
@@ -32,7 +32,7 @@ priv fn tell(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scootg
 
 fn now() -> u64 { std.perf.now_ns() / 1_000_000 }
 
-priv fn log_in(asked: Asked) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel } fails { Useless } {
+priv fn log_in(asked: Asked) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Kernel } fails { Useless } {
     let input = answers(asked.answers)?
     try { refuse_dumps()? } catch { std.os.Errno { code } => fail Useless { why: "could not keep this program out of dumps (${worded(std.os.Errno { code })}); refusing to read answers" } }
     let id = if asked.session == "" { DEFAULT.clone() } else { asked.session.clone() }
@@ -82,7 +82,7 @@ priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 
 /// Where answers come from: something that has them, and shows none of them to
 /// who looks at the screen.
-priv fn answers(fd: Option<u32>) -> i32 needs { std.sys.Host, std.os.Libc } fails { Useless } {
+priv fn answers(fd: Option<u32>) -> i32 needs { std.sys.Stdio, std.sys.Fs, std.os.Libc } fails { Useless } {
     let n = (fd ?? 0).to_i32()
     let name = if fd is .Some(_) { "--answers-fd ${n}" } else { "stdin" }
     if fd is .Some(_) {

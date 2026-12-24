@@ -84,7 +84,7 @@ priv const COOLING: u64 = 5_000_000_000
 priv const RELABEL_AFTER: u64 = 100
 priv const RELABEL_LEAST: u64 = 250
 
-pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } fails { Blind } {
+pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } fails { Blind } {
     let sh = try {
         let socket = scootui.shell.connect()?
         scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true, codes: true }, scootui.keyboard.Keyboard.none())?
@@ -104,7 +104,7 @@ pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen ne
 }
 
 /// The font to draw with: the one given, or the look's.
-priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.text.Files needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { Blind } {
+priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.text.Files needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { Blind } {
     let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone(), family: look.font.clone(), bold: true }
     let c = scootui.fonts.choose(wish, { files => try usable(files.regular) }) catch { scootui.fonts.None { why } => fail Blind { why } }
     if c.said() != "" { said.push(c.said()) }
@@ -112,10 +112,10 @@ priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.tex
 }
 
 /// Whether there are letters in it. They are not kept.
-priv fn usable(path: str) needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.draw.font.Unusable } { scootui.draw.release.file(scootui.draw.font.File.read(path)?) }
+priv fn usable(path: str) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.draw.font.Unusable } { scootui.draw.release.file(scootui.draw.font.File.read(path)?) }
 
 /// New settings, or a new look.
-pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
     s.c = c.clone()
     s.gap = gap
     if look is .Some(l) {
@@ -168,12 +168,12 @@ pub fn Screen.is_up(s: Screen) -> bool { s.surface != 0 }
 pub fn Screen.holds(s: Screen) -> bool { s.grip.at is .Some(_) || s.sh.away() }
 
 /// Takes in what the compositor said.
-pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } fails { scootui.shell.Lost } {
     while s.sh.next()? is .Some(news) { s.heard(news, now, mut wishes) }
     s.answer_clicks(now, mut wishes)
 }
 
-priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
     if s.toaster_hears(news) || s.center_hears(news, now, mut wishes) { return }
     match news {
         .Output(_) | .OutputGone(_) => {
@@ -314,7 +314,7 @@ pub fn Screen.old(s: Screen, wall: u64) -> bool { if s.scene.stack.stale is .Som
 
 /// Lays the desk's cards out again. `fresh` are those that came or changed,
 /// `gone` those that went.
-pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
     s.stale = false
     if desk.cards.len() == 0 && s.surface == 0 { return }
     if fresh.len() > 0 { s.refused = false }
@@ -354,12 +354,12 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
 }
 
 /// Reads the font, if that is not done.
-pub fn Screen.letters(mut s: Screen) needs { std.sys.Host } fails { scootui.draw.font.Unusable } {
+pub fn Screen.letters(mut s: Screen) needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
     if !s.brush.text.is_open() { s.brush = Brush.new(scootui.draw.text.Text.of(s.found, [400, s.closet.look.title_weight, 700])?) }
 }
 
 /// Reads the icon themes, if that is not done or long ago.
-pub fn Screen.read_themes(mut s: Screen, now: u64) needs { std.sys.Host } {
+pub fn Screen.read_themes(mut s: Screen, now: u64) needs { std.sys.Fs, std.sys.Env } {
     if s.themes is .Some((_, at)) && now - std.num.min(at, now) > THEMES_LAST { s.themes = .None }
     if s.themes is .None { s.themes = .Some((scootui.draw.theme.Themes.read(s.closet.look.icons), now)) }
 }
@@ -374,7 +374,7 @@ priv fn Screen.worn(s: Screen) -> Dress {
 }
 
 /// Loads the pictures of cards that lack them. True if there is a new one.
-priv fn Screen.portray(mut s: Screen, desk: Desk, stack: Stack, fresh: [u32], now: u64) -> bool needs { std.sys.Host, std.os.Libc } {
+priv fn Screen.portray(mut s: Screen, desk: Desk, stack: Stack, fresh: [u32], now: u64) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
     let old = std.mem.take(mut s.scene.art)
     let news = false
     for c in stack.cards {
@@ -425,7 +425,7 @@ pub fn Screen.margins(s: Screen) -> [i64; 4] {
 }
 
 /// Has the surface be there, as large as the cards need, or not at all.
-priv fn Screen.settle(mut s: Screen) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.settle(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
     let empty = s.scene.stack.cards.len() == 0
     if empty && !s.moves.active() { return s.hide() }
     let room = s.moves.room
@@ -535,7 +535,7 @@ pub fn Screen.presented(mut s: Screen, mut out: Vec<u32>) {
 }
 
 /// Draws what is due, if the compositor is ready for it.
-pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
     if s.surface == 0 { return }
     if s.waits is .Some(until) { if now < until { return } }
     if !s.sh.may(s.surface) { return }
