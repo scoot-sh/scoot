@@ -42,7 +42,7 @@ runs are of builds before that, from stores that were in use, and were not repea
 
 | Script | What | Result |
 |---|---|---|
-| `wear-live.sh` | the whole desktop with no settings and, in Blood, no `--font`: in no look, afterglow, linen, afterglow; in each a card, the center, a popup, launcher and gallery; then three looks applied over an open popup, card and gallery | all programs live to the end. Cards, gallery, bare desktop and end: 0 pixels differ. Center: 1,812 and 1,768, bug 9. Desktop: only the toast, which wears the new look. Launcher: 589 to 972, its SVG icons. Popups have no counterpart here: see "Still shaped" |
+| `wear-live.sh` | the whole desktop with no settings and, in Blood, no `--font`: in no look, afterglow, linen, afterglow; in each a card, the center, a popup, launcher and gallery; then three looks applied over an open popup (which closes: "Still shaped"), card and gallery | all programs live to the end. Cards, gallery, bare desktop and end: 0 pixels differ. Center: 1,812 and 1,768, bug 9. Desktop: only the toast, which wears the new look. Launcher: 589 to 972, its SVG icons. Popups have no counterpart here: see "Still shaped" |
 | `notify-frost-parity.sh` | 12 scenes over a wallpaper in afterglow and linen, scale 1 | 24 pictures, all the same |
 | `wear-bar.sh` | the bar in each shipped look and 14 made up ones, broken ones too | 66 pictures, 6 differ, and in those Rust differs from itself too: the clock's minute. Blood has the power module there as well, which this build of Rust's bar lacks |
 | `launch-looks.py` | the gallery, at scales 1 and 1.5: keys, pointer, requests, trials, damage | 50 cases, 199 pictures: all the same but the words for a missing font. On the last build 8 of the cases again, 38 pictures: the same; a whole run on it was stopped, as the busy host upset it |
@@ -126,9 +126,15 @@ on demand made it cheaper than Rust, for every bar and card.
   and in none. The Rust bar of this VM has no popups; an older one (0.8.1) has, but
   does not wear these looks. Without a look they were compared in `POPUPS.md`. To do
   it: `RUSTBAR=... bench/wear-live.sh` with a bar that has them.
-- **A look that gives the bar another shadow or margin closes its open popup**, as the
-  bar's surface is made anew: seen from afterglow to linen, with it open. Rust closes
-  it as well (its code, and bug 5 in `POPUPS.md`). Opening it again after would be better.
+- **On a machine that lacks a module's hardware, every look closes an open popup of the
+  bar and starts all its modules anew**, even the look that is worn. The usual bar has a
+  battery and a backlight module, so that is any desktop machine. While a module is
+  missing, a reload tries them all again (`Bar.adopt`); Rust has the same rule
+  (`takes_fast_path`), read in its code, not seen. With a bar that lacks nothing the
+  popup stays open and wears the new look: seen for both looks. A reload of the look
+  alone need not try the modules again; that is not done.
+- **A popup in linen has square light corners outside its round ones**, where its shadow
+  is left out. `POPUPS.md`, 7, says that Rust's are cut so too.
 - SVG icons differ a little (`LAUNCH.md`). Messages keep Rust's words.
 - `install` from the real web was never tried: only a server on this machine.
 - Nothing ran on a real screen, with a GPU, or in the user's session.
