@@ -207,6 +207,9 @@ test "the session locks itself once nobody was there for long enough" {
     e.w.rest()
     assert e.w.idle.calls && e.w.rests() is .None
     e.w.idle.calls = false
+    // Nobody locked, and someone came and went: it is tried again.
+    e.w.touch()
+    assert e.w.rests() == .Some(13 * second)
     // Shut, it does not count; open, it starts anew.
     let id = e.g.locks(mut e.w)
     e.w.idle.now = 9 * second

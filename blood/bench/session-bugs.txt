@@ -37,6 +37,12 @@ if !(g.state is .Closed) { return false }
 || w.guard.is_shut() { return false }
 >>>>
 <<<< hands.blood
+{ s.hands.steps.rest(axis); return false }
+    if !s.may_fire(i) { return false }
+====
+{ s.hands.steps.rest(axis); return false }
+>>>>
+<<<< hands.blood
 { left.turns[1 - axis] = scoot.wheel.Turn {} }
 ====
 { }

@@ -20,7 +20,7 @@ priv fn Room.says(mut r: Room, bytes: Vec<u8>) needs { Machine, std.Unsafe } {
 
 test "behind a lock only what may be done is done" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
-        let r = room("[switcher]\ncommand = []\n[binds]\nx = { action = \"cycle-column-width\", repeat = true }\nq = \"focus-window down\"\n")?
+        let r = room("[switcher]\ncommand = []\n[binds]\nx = { action = \"cycle-column-width\", repeat = true }\nq = \"spawn sleep 9\"\n\"scroll-up\" = \"spawn sleep 9\"\na = { action = \"spawn sleep 9\", allow_when_locked = true }\n")?
         // A held key and an open switcher end with the lock.
         r.house.server.press(scoot.keys.ALT, true)
         r.tap(TAB)
@@ -34,7 +34,11 @@ test "behind a lock only what may be done is done" {
         assert said.contains("true")
         assert r.house.asks("{\"type\":\"action\",\"action\":\"toggle_floating\"}")?.contains("refused: the session is locked")
         assert !r.house.asks("{\"type\":\"action\",\"action\":\"lock\"}")?.contains("error")
+        r.tap(Q)
+        r.house.server.spin(click(-1))
         assert r.house.server.children.is_empty()
+        r.tap(30)
+        assert r.house.server.children.len() == 1
         assert r.house.asks("{\"type\":\"key\",\"keys\":\"a\"}")?.contains("true")
         r.says(unlocks())
         assert !r.house.server.world.guard.is_shut() && r.house.asks("{\"type\":\"locked\"}")?.contains("false")

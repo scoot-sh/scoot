@@ -67,6 +67,24 @@ test "a bar is closed with its output, a capture of it ends, and others do not n
     assert e.verdict() == (0, 0) && e.w.stack.is_empty()
 }
 
+test "a power control outlives its output, and does nothing" {
+    let e = stage()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    let screen = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, e.g.plugged[e.g.plugged.len() - 1].1, b"wl_output", 4, screen)
+    scoot.ask.zwlr_output_power_manager_v1_get_output_power(mut e.g.out, LIGHTS, screen + 1, screen)
+    scoot.ask.zwlr_output_power_v1_set_mode(mut e.g.out, screen + 1, 0)
+    assert e.go() == "" && e.w.flips == [(two, false)]
+    e.w.flips.clear()
+    e.w.power_output(two, false)
+    assert e.go() == "" && e.g.lights.contains((screen + 1, 0))
+    assert e.w.remove_output(two) && e.go() == "" && e.g.lights.contains((screen + 1, 9))
+    scoot.ask.zwlr_output_power_v1_set_mode(mut e.g.out, screen + 1, 7)
+    assert e.go() == "" && e.verdict() == (0, 0) && e.w.flips.is_empty()
+    e.w.tidings.clear()
+}
+
 test "outputs lie where the user wants them, the others to the right" {
     let w = World.new(400, 300)
     let a = w.add_output("a", 300, 200, 180, .None)

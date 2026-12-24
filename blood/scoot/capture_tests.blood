@@ -247,3 +247,23 @@ priv fn pictures() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.
     scoot.sys.close(locked)
     painter.close()
 }
+
+test "a buffer too low is refused as one too narrow is" {
+    let e = up()
+    let id = e.camera(0)
+    for (w, h) in [(400i32, 299i32), (399, 300)] {
+        let b = e.sheet(60 + w, w, h, 1)
+        let f = e.shoots(id, b)
+        assert e.go() == "" && e.g.heard.contains((f, 4, MISFIT))
+    }
+}
+
+test "a picture that waits hears it when its output goes" {
+    let e = up()
+    let _ = e.w.add_output("two", 200, 100, WHOLE, .None)
+    let (id, b) = (e.camera(0), e.sheet(60, 400, 300, 1))
+    let f = e.shoots(id, b)
+    assert e.go() == ""
+    assert e.w.remove_output(1) && e.go() == "" && e.g.heard.contains((f, 4, STOPPED)) && e.g.times(id, 5) == 1
+    e.w.tidings.clear()
+}
