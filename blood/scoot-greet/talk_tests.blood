@@ -239,6 +239,13 @@ test "a refusal says how long to wait, and whether another try makes sense" {
     assert t.reply(.Success, 0) == .Refused { until: 908_000, again: false }
 }
 
+test "a session that does not start is cleared away on the spot" {
+    let t = Talk.new("ann", 1)
+    assert t.begin(0) == .Send(.Cancel) && t.reply(.Success, 0) == .Send(.Create) && t.reply(.Success, 0) == .Send(.Start)
+    assert t.reply(.Broken("no"), 0) == .Send(.Cancel) && t.reply(.Success, 0) == .Failed { why: .NotStarted, clean: true }
+    assert t.word == "no"
+}
+
 test "words of a locked account are known in every language PAM speaks" {
     for text in ["The account is locked due to 3 failed logins.", "(10 minutes left to unlock)", "Account Temporary Locked (12 seconds left)", "(POZOSTAłO 7MIN DO ODBLOKOWANIA)", "5 のログイン失敗の理由で アカウントはロックされました"] { assert is_lockout(text) }
     for text in ["", "Password: ", "Place your finger on the reader", "Last login: Tue", "5"] { assert !is_lockout(text) }

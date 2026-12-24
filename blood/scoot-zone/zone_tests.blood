@@ -37,6 +37,13 @@ test "a rule stands where no file does" {
 test "what is no zone is UTC, and says so unless it means UTC" {
     provide { std.sys.Host } {
         for name in ["UTC", "Etc/UTC", "Zulu"] { assert named(name).problem == "" && named(name).at(0).offset_secs == 0 }
+        let dir = std.r#test.TempDir.with_prefix("zone")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let big = "${dir.path()}/z"
+        for (n, why) in [(MAX_FILE, "it is no zone"), (MAX_FILE + 1, "larger than")] {
+            std.sys.Fs.write(big, Vec.filled<u8>(n, 1))?
+            assert named(big).problem.contains(why)
+        }
         for name in ["Mars/Base", "/etc/passwd", "/etc", "/dev/zero", "x\ny"] {
             let z = named(name)
             assert z.problem.starts_with("cannot read the time zone ") && z.problem.ends_with("; showing UTC") && z.at(0).offset_secs == 0
@@ -75,6 +82,7 @@ test "a time of day comes once a day, however the clock jumps" {
         let z = named("EST5EDT,M3.2.0,M11.1.0")
         // 8 March 2026, the clock jumps from 2:00 to 3:00 at 07:00 UTC.
         assert z.reach(20_520, 150) == 1_772_953_200 && z.reach(20_520, 119) == 1_772_953_140 && z.reach(20_520, 180) == 1_772_953_200
+        for m in 120u32..181 { assert z.reach(20_520, m) == 1_772_953_200 }
         // 1 November 2026: 1:30 twice, the first in summer time.
         assert z.reach(20_758, 90) == 1_793_511_000
         // Every reach is the first moment of its day that shows the time or later.

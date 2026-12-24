@@ -145,6 +145,8 @@ test "a login is remembered over what others wrote meanwhile, and over nothing u
         let odd = "${dir.path()}/odd"
         put(dir.path(), "odd/x", "")
         assert (try remember(odd, News { login: "ann", session: "x", listed: true, hidden: false })).err() is .Some(_)
+        // Only a file that is not there remembers nothing.
+        assert (try recall("${path}/x")).err() is .Some(_)
         // Another screen holds the directory and hangs.
         let other = std.os.into_raw(std.os.open(dir.path(), std.os.O_RDONLY, 0)?)
         let _ = std.os.Libc.flock(other, 2)?
@@ -202,6 +204,8 @@ test "a setting that cannot be used is named and left" {
 priv fn word(e: Option<Useless>) -> str { if e is .Some(u) { u.why.clone() } else { "" } }
 
 priv fn why(a: [str]) -> str { word((try command(a)).err()) }
+
+test "a flag counts once" { assert why(["login", "--user=a", "--user=b"]) == "--user given twice" }
 
 test "no secret and no guess of one is repeated from the command line" {
     assert why(["login", "--user", "a", "--password=hush"]).contains("`--password`: answers are never taken")

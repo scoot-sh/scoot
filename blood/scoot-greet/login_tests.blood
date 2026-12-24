@@ -156,6 +156,17 @@ test "every way a login can go ends clean" {
     assert n > 8_000 && started > 100 && unknown > 10
 }
 
+test "after a refusal it tries again only if there may be an answer" {
+    for (found, again) in [(Found.Nothing, false), (.Bad(.Nul), false), (.Unknown, true), (.Answer, true)] {
+        let l = Login.new(Talk.new("ann", 3))
+        assert l.next(.Start, 0) == .Look && l.next(.Found(.Answer), 0) == .Send(.Cancel) && l.next(.Reply(.Success), 0) == .Send(.Create)
+        assert l.next(.Reply(.Ask { echo: false, text: "P" }), 0) == .SendAnswer && l.next(.Reply(.Refused), 0) == .Send(.Cancel)
+        assert l.next(.Reply(.Success), 0) == .Look && l.next(.Found(found), 0) == .Rest(1000)
+        let then = l.next(.Rested, 1000)
+        assert if again { then == .Send(.Cancel) } else { then is .Exit { cancel, .. } && !cancel }
+    }
+}
+
 test "an answer is taken as it was typed, or not at all" {
     let a = Answer.plain()
     let long = "x".repeat(MAX_ANSWER)
