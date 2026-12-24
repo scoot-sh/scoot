@@ -1,0 +1,25 @@
+/// A row painted at once is as painted pixel by pixel, on whatever lies there.
+namespace scootui.draw.layer
+
+test "a run is what its pixels are one by one" {
+    verify.property(seed: 5, trials: 400) { mut t =>
+        let width = 1 + t.pick(60).to_i64()
+        let (a, b) = (blank(width, 2), blank(width, 2))
+        // Stretches of a few colors, some of a single pixel, some almost the same.
+        let one = t.pick(1 << 32).to_u32()
+        let colors = [0u32, one, one ^ 1, one ^ (1 << 31)]
+        let (color, left) = (0u32, 0u64)
+        for k in 0..a.pixels.len() / 4 {
+            if left == 0 { left = [1u64, 4, 5, 20][t.pick(4)]; color = colors[t.pick(4)] }
+            left -= 1
+            a.pixels.put_u32_le(k * 4, color)
+        }
+        b.pixels = a.pixels.clone()
+        let ink = Ink { color: scootui.draw.geom.rgb(t.pick(256).to_u8(), t.pick(256).to_u8(), t.pick(256).to_u8()), alpha: [0u32, 1, 128, 254, 255, t.pick(256).to_u32()][t.pick(6)] }
+        let (from, to) = (t.pick(64).to_i64() - 4, t.pick(70).to_i64())
+        a.run(from, to, 1, ink)
+        for x in from..to { b.blend(x, 1, ink.color, ink.alpha) }
+        assert a.pixels == b.pixels
+        true
+    }
+}
