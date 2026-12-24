@@ -85,6 +85,8 @@ pub struct Wm {
     pub now: u64 = 0
 }
 
+pub fn Wm.new() -> Wm { Wm {} }
+
 /// The first bytes to send.
 pub fn Wm.greet(mut w: Wm) {
     w.out.bytes.push_bytes([0x6cu8, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])

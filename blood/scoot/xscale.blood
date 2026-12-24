@@ -1,0 +1,47 @@
+/// How fine the X screen is. It has one scale for all outputs, so X programs
+/// draw for the finest of them, as far as X can count its pixels.
+namespace scoot.world
+
+/// The scale X programs draw at now that the outputs are what they are.
+fn World.x_scale(w: World) -> i64 {
+    let most: i64 = 1
+    for o in w.outputs {
+        let fine = if w.x.light { std.num.max(o.scale / WHOLE, 1) } else { whole(o.scale).to_i64() }
+        most = std.num.max(most, fine)
+    }
+    let all = w.desktop()
+    while most > 1 && !(all.x0 * most >= 0 - X_FAR - 1 && all.y0 * most >= 0 - X_FAR - 1 && all.x1 * most <= X_FAR && all.y1 * most <= X_FAR) { most -= 1 }
+    most
+}
+
+/// Follows a change of the outputs or of the setting. The X server hears that
+/// its outputs have other sizes, X programs that they are to draw larger, and
+/// every X window that it lies elsewhere.
+fn World.fit_x(mut w: World) {
+    if w.outputs.is_empty() { return }
+    let (new, old) = (w.x_scale(), w.x.scale)
+    if new == old { return }
+    w.x.scale = new
+    w.x.wm.set_scale(new.to_u32())
+    let c = w.x.client
+    if c == NONE || !w.clients[c].live { return }
+    for k in 0..w.clients[c].outputs.len() { w.describe(c, k, true, true, true) }
+    for s in 0..w.clients[c].surfaces.len() {
+        if !w.clients[c].surfaces[s].live { continue }
+        w.clients[c].surfaces[s].scale = w.clients[c].surfaces[s].scale / old * new
+        for i in 0..w.clients[c].surfaces[s].input.steps.len() {
+            let step = w.clients[c].surfaces[s].input.steps[i]
+            let r = Rect { x0: step.rect.x0 * old / new, y0: step.rect.y0 * old / new, x1: step.rect.x1 * old / new, y1: step.rect.y1 * old / new }
+            w.clients[c].surfaces[s].input.steps[i] = Step { rect: r, ..step }
+        }
+    }
+    for i in 0..w.x.loose.len() { let x = w.x.loose[i].x; w.x.loose[i].at = loose_place(w, x) }
+    w.moved = true
+    w.relayout = true
+}
+
+/// Whether X programs draw for the next scale above or below.
+pub fn World.set_light(mut w: World, light: bool) {
+    w.x.light = light
+    w.fit_x()
+}

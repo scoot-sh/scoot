@@ -74,6 +74,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     for l in o.later { if !scoot.options.is_for_start(l.key) { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") } }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
+    if o.xwayland { s.open_x() }
     for x in s.take_options(move o, .None).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
     let middle = s.world.lies(0)
@@ -81,6 +82,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     s.world.seat.y = (middle.y0 + middle.y1).to_f64() / 2.0
     for a in first { s.perform(a, 0) }
     s.options.autostart = first
+    s.began = true
 }
 
 /// Puts the settings to use and says which were not what they are now.
@@ -110,6 +112,11 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     s.toasts = o.toasts
     if r.did(o.step != was.step, "scroll.step") { s.hands.rest() }
     s.artist.forgive()
+    if o.xwayland != was.xwayland && s.began { r.refused.push("xwayland.enabled (takes effect on restart: the X server starts once at startup (and needs the Xwayland binary on PATH))"); o.xwayland = was.xwayland }
+    if o.bad_fractional is .Some(name) && s.began {
+        o.light = was.light
+        r.refused.push("xwayland.fractional (`${name}` is not one of sharp or light; kept ${if was.light { "light" } else { "sharp" }})")
+    } else if r.did(o.light != was.light, "xwayland.fractional") || !s.began { s.world.set_light(o.light) }
     if o.bad_scope is .Some(name) {
         o.scope = was.scope
         r.refused.push("switcher.scope (`${name}` is not one of all, workspace or output; kept ${was.scope.name()})")

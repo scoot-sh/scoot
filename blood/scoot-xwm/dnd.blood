@@ -236,6 +236,7 @@ priv fn dnd_message(mut w: Wm, name: Name, window: u32, data: [u32; 5]) -> bool 
         }
         .DndLeave => if theirs(w, data[0]) {
             w.dnd.placed = false
+            w.dnd.source = 0
             w.news.push(.DragOut)
         }
         .DndDrop => if theirs(w, data[0]) {

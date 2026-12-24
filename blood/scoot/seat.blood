@@ -132,7 +132,7 @@ priv fn keyboard_owner(w: World) -> Spot {
         let hidden = w.layers[i].now.level == 2 && w.is_filled(w.layers[i].output)
         if w.layers[i].phase is .Shown && !hidden { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     }
-    if w.focused() is .Some(i) && !(w.windows[i].phase is .New) { return Spot { client: w.windows[i].client, surface: w.windows[i].surface } }
+    if w.focused() is .Some(i) && !(w.windows[i].phase is .New) && (w.windows[i].x == 0 || w.x_takes_keys(i)) { return Spot { client: w.windows[i].client, surface: w.windows[i].surface } }
     Spot {}
 }
 
@@ -193,7 +193,8 @@ pub fn fixed(x: f64) -> i32 { std.num.clamp(std.f64.to_i64(std.num.clamp(x, -838
 
 priv fn enter_pointer(mut w: World, c: u32, id: u32, serial: u32) {
     let (to, surface) = (w.to(c, id), w.clients[c].surfaces[w.seat.pointer.surface].id)
-    let (x, y) = (fixed(w.seat.x - w.seat.origin_x), fixed(w.seat.y - w.seat.origin_y))
+    let k = w.zoom(c).to_f64()
+    let (x, y) = (fixed((w.seat.x - w.seat.origin_x) * k), fixed((w.seat.y - w.seat.origin_y) * k))
     scoot.wl_pointer.send_enter(mut w.clients[c].out, to, serial, surface, x, y)
     scoot.wl_pointer.send_frame(mut w.clients[c].out, to)
     w.sent_input(c, serial)
@@ -222,12 +223,14 @@ fn leave_pointer(mut w: World) {
     }
 }
 
+/// Whether who has the pointer has it wherever it goes.
+fn World.keeps_pointer(w: World) -> bool { w.seat.drag is .Some(_) || w.seat.haul is .Some(_) || w.seat.buttons.len() > 0 && w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+
 /// Finds what is under the pointer and tells who lost it and who has it.
 /// True when it changed hands.
 priv fn refocus_pointer(mut w: World) -> bool {
     let old = w.seat.pointer
-    if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) || w.seat.buttons.len() > 0 && w.seat.press_client == old.client && w.has_id(old) { return false }
-    if w.reach(w.seat.x, w.seat.y) is .Held { return false }
+    if w.keeps_pointer() || w.reach(w.seat.x, w.seat.y) is .Held { return false }
     let next = aim(mut w)
     if next == old { return false }
     leave_pointer(mut w)
@@ -248,7 +251,7 @@ pub fn World.point(mut w: World, time: u32, x: f64, y: f64) { w.nudge(time, x, y
 /// The same, when a hand moved it by `by`; see `World.tell_drift`.
 pub fn World.nudge(mut w: World, time: u32, x: f64, y: f64, by: [f64; 4]) {
     w.stir()
-    let drifted = w.seat.drag is .None && w.tell_drift(time, by)
+    let drifted = w.seat.drag is .None && !w.leaves_x(x, y) && w.tell_drift(time, by)
     let (x, y) = (x, y)
     match w.reach(x, y) {
         .Free => {}
@@ -259,11 +262,12 @@ pub fn World.nudge(mut w: World, time: u32, x: f64, y: f64, by: [f64; 4]) {
     w.seat.y = y
     w.hold_pointer()
     if w.seat.haul is .Some(h) { w.go_along(h); return }
-    if w.seat.drag is .Some(_) { w.drag_to(time); return }
+    if w.seat.drag is .Some(d) { if d.x { w.x_drag_to(time) } else { w.drag_to(time); return } }
     if refocus_pointer(mut w) { return }
     let at = w.seat.pointer
     if !w.has_id(at) { return }
-    let (px, py) = (fixed(w.seat.x - w.seat.origin_x), fixed(w.seat.y - w.seat.origin_y))
+    let k = w.zoom(at.client).to_f64()
+    let (px, py) = (fixed((w.seat.x - w.seat.origin_x) * k), fixed((w.seat.y - w.seat.origin_y) * k))
     for i in 0..w.clients[at.client].pointers.len() {
         let to = w.to(at.client, w.clients[at.client].pointers[i])
         scoot.wl_pointer.send_motion(mut w.clients[at.client].out, to, time, px, py)
@@ -280,7 +284,10 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }
     if w.seat.haul is .Some(h) { if down || button == h.button { w.end_haul() }; return }
-    if first && w.seize(button) { return }
+    if first {
+        if w.seat.drag is .Some(d) && d.x { w.x_drag_ends() }
+        if w.seize(button) { return }
+    }
     let at = w.seat.pointer
     if w.has_id(at) {
         let serial = w.next_serial()
@@ -292,9 +299,9 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         }
         w.sent_input(at.client, serial)
         w.note_stroke(at.client, serial)
-        if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y }
+        if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y; w.press_x(at) }
     }
-    if w.seat.buttons.is_empty() { w.drop_drag() }
+    if w.seat.buttons.is_empty() { if w.seat.drag is .Some(d) && d.x { w.x_drag_let_go(d) } else { w.drop_drag() } }
     // Let go: whatever is under it now gets it.
     if !down && w.seat.buttons.is_empty() { let _ = refocus_pointer(mut w) }
 }
@@ -311,6 +318,8 @@ priv fn click(mut w: World) {
         hit = w.under(w.seat.x, w.seat.y, .All)
     }
     if hit is .Some(h) {
+        // A menu of an X client's leaves the keyboard where it is.
+        if h.shell == 0 { return }
         if h.on_layer { if w.layer_at(h.shell) is .Some(i) && w.layers[i].now.keyboard != 0 { w.seat.clicked = h.shell } } else {
             w.seat.clicked = 0
             let _ = w.layout.handle_event(.FocusObserved(scoot_core.WindowId { n: h.shell }))
@@ -366,5 +375,6 @@ pub fn World.set_cursor(mut w: World, c: u32, pointer: u32, serial: u32, surface
     if surface.id != 0 { w.clients[c].surfaces[surface.slot].role = .Cursor }
     if !w.may_dress(c, serial) { return }
     if surface.id != 0 { let scale = w.outputs[w.here()].scale; w.tell_scale(c, surface.slot, scale) }
-    w.seat.cursor = if surface.id == 0 { .Hidden } else { .Surface { spot: Spot { client: c, surface: surface.slot }, x: x.to_i64(), y: y.to_i64() } }
+    let k = w.zoom(c)
+    w.seat.cursor = if surface.id == 0 { .Hidden } else { .Surface { spot: Spot { client: c, surface: surface.slot }, x: x.to_i64() / k, y: y.to_i64() / k } }
 }

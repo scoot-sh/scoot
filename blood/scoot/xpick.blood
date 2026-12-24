@@ -1,0 +1,242 @@
+/// The clipboard, the primary selection and drags, between X clients and the
+/// others. What an X client has to give is a `Source` of the X server's that
+/// is no object of the protocol; its bytes go through `xwm`.
+namespace scoot.world
+
+/// A copy out of X under way, and the descriptor it is written to.
+@derive(Copy, Eq)
+pub struct Paste { pub id: u32, pub fd: i32 }
+
+const X_COPY: u32 = scoot.wl_data_device_manager.DND_ACTION_COPY
+const X_MOVE: u32 = scoot.wl_data_device_manager.DND_ACTION_MOVE
+
+/// Whether a source is an X client's.
+fn World.is_x_source(w: World, p: Pick) -> bool { w.has_source(p) && w.is_x(p.client) && w.clients[p.client].sources[p.source].kind is .Nothing }
+
+/// Something X clients have to give: the `k`th of xwm's selections.
+priv fn x_source(mut w: World, k: u64) -> Pick {
+    let c = w.x.client
+    let s: u64 = 0
+    while s < w.clients[c].sources.len() && w.clients[c].sources[s].key != 0 { s += 1 }
+    w.last_key += 1
+    let new = Source { key: w.last_key, object: k.to_u32() }
+    new.actions = X_COPY
+    for t in w.x.wm.picks.picks[k].types { new.types.push(std.bytes.of_str(t.mime)) }
+    if s == w.clients[c].sources.len() { w.clients[c].sources.push(move new) } else { w.clients[c].sources[s] = new }
+    Pick { client: c, source: s.to_u32(), key: w.last_key }
+}
+
+priv fn drop_x_source(mut w: World, p: Pick) {
+    if !w.is_x_source(p) { return }
+    w.clients[p.client].sources[p.source] = Source {}
+    w.miss(p)
+}
+
+/// The owner of a selection in X changed.
+fn World.x_picked(mut w: World, k: u64) {
+    if w.x.client == NONE || k > 1 { return }
+    let old = w.picks[k]
+    let ours = w.is_x_source(old)
+    if w.x.wm.picks.picks[k].owner is .Client(_) && !w.x.wm.picks.picks[k].types.is_empty() {
+        w.cancel(old)
+        w.picks[k] = x_source(mut w, k)
+        w.announce_pick(k)
+    } else if ours && w.x.wm.picks.picks[k].owner is .Nobody { drop_x_source(mut w, old) }
+}
+
+/// Has X clients find what was copied last elsewhere.
+fn World.tell_x_pick(mut w: World, which: u64) {
+    if w.x.client == NONE || !(w.x.wm.phase is .Ready) { return }
+    let p = w.picks[which]
+    if w.is_x_source(p) { return }
+    if w.has_source(p) { let types = types_of(w, p); w.x.wm.offer(which, types) } else if w.x.wm.picks.picks[which].owner is .Ours { w.x.wm.unoffer(which) }
+}
+
+priv fn types_of(w: World, p: Pick) -> Vec<str> {
+    let all: Vec<str> = []
+    for t in w.clients[p.client].sources[p.source].types { all.push(std.text.from_utf8_lossy(t)) }
+    all
+}
+
+/// Someone wants what an X client has, written to `fd`; false: there will be
+/// nothing, and the descriptor is still the caller's.
+fn World.paste_x(mut w: World, p: Pick, mime: [u8], fd: i32) -> bool {
+    let k = w.clients[p.client].sources[p.source].object.to_u64()
+    let id = w.x.wm.paste(k, std.text.from_utf8_lossy(mime))
+    if id == 0 { return false }
+    w.x.pastes.push(Paste { id, fd })
+    true
+}
+
+/// An X client wants what a Wayland client has; that one is to write it to
+/// `fd`. False when nobody will.
+pub fn World.fetch_for_x(mut w: World, id: u32, fd: i32) -> bool {
+    let .Some(i) = w.x.wm.picks.outgoing.find_index({ o => o.id == id }) else { return false }
+    let k = w.x.wm.picks.outgoing[i].pick
+    let mime = std.bytes.of_str(w.x.wm.picks.outgoing[i].mime)
+    let from = if k == xwm.DRAGGED { w.x.carried } else { w.picks[k] }
+    if !w.has_type(from, mime) || w.is_x_source(from) { return false }
+    w.ask_source(from, mime, fd)
+}
+
+/// The X server is gone: what its clients had is too.
+fn World.x_picks_go(mut w: World) {
+    for p in w.x.pastes { w.closing.push(p.fd) }
+    w.x.pastes.clear()
+    for k in 0u64..2 { drop_x_source(mut w, w.picks[k]) }
+    if w.x.carried.key != 0 && w.x.fallen { w.cancel(w.x.carried) }
+}
+
+// What a Wayland client drags, over an X window.
+
+/// The drag is over an X client's surface. It goes by where that lies on the
+/// X screen.
+fn World.drag_over_x(mut w: World, d: Drag, over: Spot, key: u64) {
+    let x = w.x_at(over)
+    if x == 0 || !w.has_source(d.from) { return }
+    if w.x.carried != d.from {
+        w.x.carried = d.from
+        let types = types_of(w, d.from)
+        w.x.wm.offer(xwm.DRAGGED, types)
+    }
+    let actions = w.clients[d.from.client].sources[d.from.source].actions
+    w.seat.drag = .Some(Drag { over, key, offer: NONE, actions, ..d })
+    let k = w.x.scale.to_f64()
+    let wish: xwm.DndAction = if actions & X_COPY != 0 || actions == 0 { .Copy } else { .Move }
+    w.x.wm.drag_over(x, narrow(std.f64.to_i64(w.seat.x * k)), narrow(std.f64.to_i64(w.seat.y * k)), wish)
+}
+
+fn World.drag_leaves_x(mut w: World, d: Drag) {
+    if !w.is_x(d.over.client) { return }
+    w.x.wm.drag_away()
+    if w.x.welcome != 0 { w.x.welcome = 0; tell_action(mut w, d.from, 0) }
+}
+
+priv fn number_of(a: xwm.DndAction) -> u32 { match a { .None => 0, .Copy => X_COPY, .Move => X_MOVE } }
+
+/// The X window under the drag would do this with it.
+fn World.x_welcome(mut w: World, a: xwm.DndAction) {
+    let n = number_of(a)
+    if n == w.x.welcome { return }
+    w.x.welcome = n
+    let p = w.x.carried
+    tell_action(mut w, p, n)
+}
+
+/// The button was let go over an X window.
+fn World.drop_on_x(mut w: World, d: Drag) {
+    if w.x.welcome == 0 || !w.has_source(d.from) {
+        w.drag_leaves_x(d)
+        w.cancel(d.from)
+        return
+    }
+    w.x.fallen = true
+    w.x.wm.drag_drop()
+    w.tell_dropped(d.from)
+}
+
+/// The X client is done with what was dropped on it.
+fn World.x_took(mut w: World, good: bool, a: xwm.DndAction) {
+    if !w.x.fallen { return }
+    w.x.fallen = false
+    let (p, was) = (w.x.carried, w.x.welcome)
+    w.x.welcome = 0
+    if !good { w.cancel(p); return }
+    if number_of(a) != was && number_of(a) != 0 { tell_action(mut w, p, number_of(a)) }
+    w.tell_finished(p)
+}
+
+// What an X client drags. It keeps the pointer all the while, for it finds its
+// way by that; what is not X's hears of the drag as of any other.
+
+fn World.x_drag_begins(mut w: World, owner: u32) {
+    w.x_drag_ends()
+    let why = if w.guard.is_shut() { "the session is locked" } else if w.seat.buttons.is_empty() { "no button is held" } else if w.x.pressed == 0 || !w.is_x(w.seat.press_client) { "the press was on no X window" } else if w.idle.now >= w.x.pressed_at + STROKE_LIFE { "the press was too long ago" } else if !w.x.wm.same_client(w.x.pressed, owner) { "the press was on another X client's window" } else if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) { "something else moves with the pointer" } else { "" }
+    if !why.is_empty() { w.x.said.push("an X client may not drag: ${why}"); return }
+    let all = w.desktop()
+    let k = w.x.scale
+    w.x.wm.let_drag(xwm.Box4 { x: narrow(std.num.clamp(all.x0 * k, 0 - X_FAR - 1, X_FAR)), y: narrow(std.num.clamp(all.y0 * k, 0 - X_FAR - 1, X_FAR)), w: std.num.clamp(all.width() * k, 1, X_FAR).to_u32(), h: std.num.clamp(all.height() * k, 1, X_FAR).to_u32() })
+    let c = w.x.client
+    let from = x_source(mut w, xwm.DRAGGED)
+    w.seat.drag = .Some(Drag { client: c, from, x: true })
+    w.x_drag_to(millis(w.idle.now))
+}
+
+/// The X client said what it drags.
+fn World.x_drag_types(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    if !d.x || !w.is_x_source(d.from) { return }
+    let types: Vec<Vec<u8>> = []
+    for t in w.x.wm.picks.picks[xwm.DRAGGED].types { types.push(std.bytes.of_str(t.mime)) }
+    w.clients[d.from.client].sources[d.from.source].types = types
+    w.x_drag_to(millis(w.idle.now))
+}
+
+/// The pointer moved with an X client's drag.
+fn World.x_drag_to(mut w: World, time: u32) {
+    let .Some(d) = w.seat.drag else { return }
+    if !d.x || d.let_go { return }
+    let (left, top) = (w.seat.origin_x, w.seat.origin_y)
+    let over = aim(mut w)
+    let mine = w.is_x(over.client)
+    w.x.wm.stand_in(!mine)
+    if mine { over = Spot {} }
+    w.drag_onto(time, over)
+    w.seat.origin_x = left
+    w.seat.origin_y = top
+}
+
+fn World.x_drag_over(mut w: World, a: xwm.DndAction) {
+    let .Some(d) = w.seat.drag else { return }
+    if !d.x || !w.is_x_source(d.from) { return }
+    let n = std.num.max(number_of(a), X_COPY)
+    if w.clients[d.from.client].sources[d.from.source].actions == n { return }
+    w.clients[d.from.client].sources[d.from.source].actions = n
+    w.x_drag_to(millis(w.idle.now))
+}
+
+/// It is over an X window again, and none of our business.
+fn World.x_drag_out(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    if !d.x { return }
+    if d.let_go { w.x_drag_ends() } else { w.drag_onto(millis(w.idle.now), Spot {}) }
+}
+
+/// The button is up. What comes of it the X client says; over an X window
+/// that is not for us to hear.
+fn World.x_drag_let_go(mut w: World, d: Drag) {
+    let at = aim(mut w)
+    if w.is_x(at.client) { w.x_drag_ends(); return }
+    w.seat.drag = .Some(Drag { let_go: true, ..d })
+}
+
+fn World.x_drag_drops(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    if !d.x { return }
+    if d.offer == NONE { w.x_drag_ends(); return }
+    w.drop_drag()
+}
+
+/// It is over, wherever it was.
+fn World.x_drag_ends(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    if !d.x { return }
+    w.drag_onto(millis(w.idle.now), Spot {})
+    w.seat.drag = .None
+    w.x.wm.end_drag(false, .None)
+    drop_x_source(mut w, d.from)
+    w.moved = true
+}
+
+/// What the one under an X client's drag would do with it.
+fn World.x_drag_wish(mut w: World, action: u32) { w.x.wm.drag_answer(if action == X_MOVE { .Move } else if action == 0 { .None } else { .Copy }) }
+
+/// What an X client dragged was taken, or not.
+fn World.x_drag_done(mut w: World, p: Pick, good: bool, action: u32) {
+    w.x.wm.end_drag(good, if !good { .None } else if action == X_MOVE { .Move } else { .Copy })
+    if w.is_x_source(p) { w.clients[p.client].sources[p.source] = Source {} }
+    w.moved = true
+}
+
+/// Tells an X client's source that it is no longer wanted.
+fn World.cancel_x(mut w: World, p: Pick) { if w.clients[p.client].sources[p.source].object == xwm.DRAGGED.to_u32() { w.x_drag_done(p, false, 0) } else { w.clients[p.client].sources[p.source] = Source {} } }

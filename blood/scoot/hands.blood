@@ -238,7 +238,7 @@ fn Server.mind_cycle(mut s: Server) needs { scootkit.sys.Sys } {
 fn Server.ring_cycle(mut s: Server) needs { scootkit.sys.Sys } { if s.cycle.ring() { s.say_cycle(false) } else { s.shut_cycle(.None) } }
 
 priv fn Server.call_artist(mut s: Server, now: u64) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
-    reap(mut s.children)
+    s.bury()
     let pid = s.artist.pid
     if s.options.switcher.is_empty() || !s.artist.wanted(s.children.any({ c => c.pid == pid }), now) { return }
     let command = s.options.switcher.clone()

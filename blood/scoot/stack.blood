@@ -28,7 +28,7 @@ pub struct Root {
 }
 
 @derive(Copy, Eq, Show)
-pub enum RootKind { Window, Layer, Popup, Ring, ActiveRing, Shade, Glow, Pane }
+pub enum RootKind { Window, Layer, Popup, Ring, ActiveRing, Shade, Glow, Pane, Loose }
 
 /// The bounds of a surface and all under it, in its own coordinates. No
 /// deeper than `MAX_DEPTH`.
@@ -56,9 +56,10 @@ priv fn geometry_of(w: World, c: u32, s: u32) -> Rect {
 priv fn measure(mut w: World) {
     for i in 0..w.popups.len() { if w.popups[i].phase is .Shown { w.popups[i].geometry = geometry_of(w, w.popups[i].client, w.popups[i].surface) } }
     for i in 0..w.windows.len() {
-        if !(w.windows[i].phase is .Shown) { continue }
+        if !(w.windows[i].phase is .Shown) { if w.windows[i].x != 0 { w.measure_x(i) }; continue }
         let (c, s) = (w.windows[i].client, w.windows[i].surface)
         w.windows[i].geometry = geometry_of(w, c, s)
+        if w.windows[i].x != 0 { w.trim_x(i); w.measure_x(i); continue }
         let .Some(asked) = w.clients[c].surfaces[s].drawn else { continue }
         if !asked.plain { continue }
         // Once for each answer: a window that has not yet answered the next
@@ -103,6 +104,7 @@ priv fn restack(mut w: World) {
         w.stack.push(root)
         stack_popups(mut w, Root { around: Rect {}, limit: Rect {}, active: false, ..root }, x.geometry.x0, x.geometry.y0, 0)
     }
+    w.stack_loose()
     stack_layers(mut w, 2)
     stack_layers(mut w, 3)
     w.stack_composer()
@@ -273,6 +275,7 @@ pub fn World.settle(mut w: World) {
         w.changed = true
         let owner = keyboard_owner(w)
         focus_keyboard(mut w, owner)
+        w.focus_x()
         // An input method stops with whom it wrote for, and its popup goes.
         if w.moved { w.moved = false; restack(mut w) }
         w.astray = false

@@ -11,6 +11,8 @@ pub struct Child {
     pub out: i32 = -1
 }
 
+pub fn Child.none() -> Child { Child {} }
+
 /// C's array of strings: the bytes, and where each starts.
 struct Words {
     text: Vec<u8> = []
@@ -40,7 +42,7 @@ fn words(argv: [str]) -> Words needs { scootkit.sys.Sys } {
 
 /// Starts `argv`, with `extra` ("NAME=value") on top of the environment. It
 /// reads nothing; what it prints goes to `out` if `piped`, else nowhere.
-pub fn start(argv: [str], extra: [str], piped: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, piped, -1, [], false)? }
+pub fn start(argv: [str], extra: [str], piped: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, piped, -1, [], false, false)? }
 
 /// Starts `argv` with `text` to read. It prints where the bar does.
 pub fn feed(argv: [str], text: str) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
@@ -51,12 +53,12 @@ pub fn feed(argv: [str], text: str) -> Child needs { std.sys.Env, std.os.Libc, s
     let _ = scootkit.sys.Sys.send(ours, std.bytes.of_str(text), scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
     defer std.os.close_quiet(std.os.from_raw(theirs))
     defer std.os.close_quiet(std.os.from_raw(ours))
-    spawn(argv, [], false, theirs, [], false)?
+    spawn(argv, [], false, theirs, [], false, false)?
 }
 
 /// Starts `argv` with `socket` as its standard input, to talk over. It prints
 /// where this program does.
-pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, socket, [], false)? }
+pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, socket, [], false, false)? }
 
 priv fn same_name(a: [u8], b: [u8]) -> bool {
     for i in 0..std.num.min(a.len(), b.len()) {
@@ -68,7 +70,7 @@ priv fn same_name(a: [u8], b: [u8]) -> bool {
 
 /// Starts `argv` on a file of this process's own, which it has as what it
 /// reads from. It prints to `out`, and its errors where the app's go.
-pub fn work(argv: [str], file: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, file, [], false)? }
+pub fn work(argv: [str], file: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, file, [], false, false)? }
 
 /// Where a process that was started with files of this one's has the first.
 pub const FILES: i32 = 900
@@ -84,7 +86,7 @@ pub fn converse(argv: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.
     defer std.os.close_quiet(std.os.from_raw(theirs))
     let failed: i32 = try {
         std.os.fcntl_nonblocking(ours, true)?
-        let c = spawn(argv, [], false, theirs, files, false)?
+        let c = spawn(argv, [], false, theirs, files, false, false)?
         c.out = ours
         return c
     } catch { std.os.Errno { code } => code }
@@ -92,12 +94,17 @@ pub fn converse(argv: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.
     fail std.os.Errno { code: failed }
 }
 
+/// Starts `argv` with `files` open in it, from `FILES` on, and no variable but
+/// those of `env`. It reads and prints nothing.
+pub fn seclude(argv: [str], env: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, env, false, -1, files, false, true)? }
+
 /// Starts `argv` to outlive this process: in a session of its own, at the
 /// root, reading and printing nothing. Its errors go where the app's do.
-pub fn detach(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], true)? }
+pub fn detach(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], true, false)? }
 
-/// `fed` is what it reads from, or -1; `files` it has too; `apart` has it outlive this process.
-priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], apart: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+/// `fed` is what it reads from, or -1; `files` it has too; `apart` has it outlive this process;
+/// `alone` gives it no variable but `extra`.
+priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], apart: bool, alone: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     if argv.len() == 0 { fail std.os.Errno { code: std.os.EINVAL } }
     let c = Child {}
     let ends: [u8; 8] = [0; 8]
@@ -110,7 +117,7 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ap
     }
     let env = Words {}
     // Of two of a name most programs see the first.
-    for e in std.os.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) { env.add(e) } }
+    if !alone { for e in std.os.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) { env.add(e) } } }
     for e in extra { env.add(std.bytes.of_str(e)) }
     env.seal()
     let args = words(argv)
@@ -257,7 +264,7 @@ pub fn Launcher.launch(mut l: Launcher, argv: [str], extra: [str], now: u64) -> 
     if argv.len() == 0 { return "an empty command" }
     l.reap()
     if l.running.len() >= MAX_RUNNING { return l.full(argv[0], now) }
-    let child = try { start(argv, extra, false)? } catch {
+    let child = try { start(argv, extra, false, false)? } catch {
         std.os.Errno { code } => return "cannot run `${argv[0]}`: ${std.os.Errno.message(std.os.Errno { code })}"
     }
     l.running.push(Running { child, name: short(argv[0]), since: now })

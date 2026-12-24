@@ -44,7 +44,7 @@ pub fn World.create_surface(mut w: World, c: u32, id: u32, version: u32) {
     if s == MAX_SURFACES { w.full(c, "surfaces"); return }
     w.claim(c, id, .WlSurface, version, s.to_u32())
     w.last_key += 1
-    let new = Surface { live: true, id, key: w.last_key }
+    let new = Surface { live: true, id, key: w.last_key, scale: w.zoom(c) }
     if s == w.clients[c].surfaces.len() { w.clients[c].surfaces.push(move new) } else { w.clients[c].surfaces[s] = new }
     // 1 is what every client takes for granted.
     w.tell_scale(c, s.to_u32(), w.outputs[w.here()].scale)
@@ -65,9 +65,16 @@ pub fn World.region_request(mut w: World, c: u32, id: u32, r: u32, request: scoo
             w.clients[c].regions[r].live = false
             w.clients[c].regions[r].steps.clear()
         }
-        .Add { x, y, width, height } => w.clients[c].regions[r].take(Step { rect: rect_of(x, y, width, height), adds: true })
-        .Subtract { x, y, width, height } => w.clients[c].regions[r].take(Step { rect: rect_of(x, y, width, height), adds: false })
+        .Add { x, y, width, height } => { let rect = w.shrunk(c, rect_of(x, y, width, height)); w.clients[c].regions[r].take(Step { rect, adds: true }) }
+        .Subtract { x, y, width, height } => { let rect = w.shrunk(c, rect_of(x, y, width, height)); w.clients[c].regions[r].take(Step { rect, adds: false }) }
     }
+}
+
+/// A client's rectangle in logical pixels: all it touches.
+fn World.shrunk(w: World, c: u32, r: Rect) -> Rect {
+    let k = w.zoom(c)
+    if k == 1 || r.is_empty() { return r }
+    Rect { x0: std.i64.div_floor(r.x0, k), y0: std.i64.div_floor(r.y0, k), x1: 0 - std.i64.div_floor(0 - r.x1, k), y1: 0 - std.i64.div_floor(0 - r.y1, k) }
 }
 
 /// A rectangle argument; a negative size is an empty one.
@@ -76,7 +83,7 @@ pub fn rect_of(x: i32, y: i32, w: i32, h: i32) -> Rect { Rect.sized(x.to_i64(), 
 pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_surface.Request) {
     match r {
         .Destroy => {
-            if w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].shell != 0 { w.fail(c, id, scoot.wl_surface.ERROR_DEFUNCT_ROLE_OBJECT, "its role object is still there"); return }
+            if w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].shell != 0 && !w.is_x(c) { w.fail(c, id, scoot.wl_surface.ERROR_DEFUNCT_ROLE_OBJECT, "its role object is still there"); return }
             w.retire(c, id)
             drop_surface(mut w, c, s)
         }
@@ -84,7 +91,7 @@ pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_
             if w.version(c, id) >= 5 && (x != 0 || y != 0) { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_OFFSET, "attach takes no offset"); return }
             w.clients[c].surfaces[s].pending.buffer = .Some(buffer.slot)
         }
-        .Damage { x, y, width, height } => w.clients[c].surfaces[s].pending.damage.add(rect_of(x, y, width, height))
+        .Damage { x, y, width, height } => { let r = w.shrunk(c, rect_of(x, y, width, height)); w.clients[c].surfaces[s].pending.damage.add(r) }
         .DamageBuffer { x, y, width, height } => w.clients[c].surfaces[s].pending.fine.add(rect_of(x, y, width, height))
         .Frame { callback } => {
             w.claim(c, callback, .WlCallback, 1, s)
@@ -107,7 +114,7 @@ pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_
         }
         .Commit => commit(mut w, c, s)
         .SetBufferTransform { transform } => if transform < 0 || transform > 7 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_TRANSFORM, "no such transform") } else { w.clients[c].surfaces[s].pending.transform = .Some(transform) }
-        .SetBufferScale { scale } => if scale <= 0 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_SCALE, "no such scale") } else { w.clients[c].surfaces[s].pending.scale = .Some(scale.to_i64()) }
+        .SetBufferScale { scale } => if scale <= 0 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_SCALE, "no such scale") } else { let k = w.zoom(c); w.clients[c].surfaces[s].pending.scale = .Some(scale.to_i64() * k) }
         // Only for surfaces that are placed by where they were.
         .Offset { .. } => {}
         // Not offered: the version we announce has no such request.
@@ -283,9 +290,10 @@ priv fn drop_callbacks(mut w: World, c: u32, ids: Vec<u32>) { for id in ids { w.
 
 priv fn drop_surface(mut w: World, c: u32, s: u32) {
     leave_parent(mut w, c, s)
+    w.drop_x_surface(c, s)
     let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})
     for i in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[i].parent == s { w.clients[c].surfaces[i].parent = NONE } }
-    for id in [gone.sub, gone.viewport, gone.fraction, gone.veil, gone.content] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
+    for id in [gone.sub, gone.viewport, gone.fraction, gone.veil, gone.content, gone.guest] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
     for id in gone.inhibitors { w.clients[c].table.set_slot(id, NONE) }
     w.release_idle(gone.inhibitors.len().to_u32())
     w.let_go(c, gone.buffer)
@@ -432,12 +440,14 @@ pub fn World.viewport_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp
         .SetSource { x, y, width, height } => {
             if x == -256 && y == -256 && width == -256 && height == -256 { set_crop(mut w.clients[c].surfaces[s].pending, .None); return }
             if x < 0 || y < 0 || width <= 0 || height <= 0 { w.fail(c, id, scoot.wp_viewport.ERROR_BAD_VALUE, "no such source"); return }
-            set_crop(mut w.clients[c].surfaces[s].pending, .Some(Crop { x: x.to_i64(), y: y.to_i64(), w: width.to_i64(), h: height.to_i64() }))
+            let k = w.zoom(c)
+            set_crop(mut w.clients[c].surfaces[s].pending, .Some(Crop { x: x.to_i64() / k, y: y.to_i64() / k, w: width.to_i64() / k, h: height.to_i64() / k }))
         }
         .SetDestination { width, height } => {
             if width == -1 && height == -1 { set_size(mut w.clients[c].surfaces[s].pending, .None); return }
             if width <= 0 || height <= 0 { w.fail(c, id, scoot.wp_viewport.ERROR_BAD_VALUE, "no such destination"); return }
-            set_size(mut w.clients[c].surfaces[s].pending, .Some(Extent { w: width.to_i64(), h: height.to_i64() }))
+            let k = w.zoom(c)
+            set_size(mut w.clients[c].surfaces[s].pending, .Some(Extent { w: std.num.max(width.to_i64() / k, 1), h: std.num.max(height.to_i64() / k, 1) }))
         }
     }
 }
