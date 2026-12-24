@@ -108,7 +108,7 @@ pub fn Look.read(path: str) -> Loaded needs { std.sys.Fs } {
 priv fn capped(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open(path, .ReadNonBlock)?
     let into = std.bytes.Bytes.new()
-    let read = try {
+    let fault: Option<std.sys.IoError> = try {
         let size = std.sys.Fs.size(fd)?
         if size > MAX_FILE { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
         while into.len() <= MAX_FILE { if std.sys.Fs.read_some(fd, mut into)? == 0 { break } }
@@ -116,7 +116,7 @@ priv fn capped(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoErro
         .None
     } catch { std.sys.IoError { kind, path } => .Some(std.sys.IoError { kind, path }) }
     std.sys.Fs.close(move fd)?
-    if move read is .Some(e) { fail e }
+    if move fault is .Some(e) { fail e }
     into.into_vec()
 }
 
