@@ -1,6 +1,14 @@
 Lock {
   deps: [
     LockedDep {
+      name: "color"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
+      hash: "blake3:9bdfa05218354a7678a0c1d179a5a21208ca0b5abbf75ca21366c11fa6c0e1cf"
+      path: "pkg/color"
+    }
+    LockedDep {
       name: "image"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -8,6 +16,16 @@ Lock {
       commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
       hash: "blake3:20bb2bd59db3d646a2e7ef3dceff635e780cf79a132696c479fe00e136ead647"
       path: "pkg/image"
+    }
+    LockedDep {
+      name: "svg"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.20"
+      commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
+      hash: "blake3:0957e1b7e21ff4b02e9d01485edd5165c80f0b04afbee4403f34e578e99c644d"
+      path: "pkg/svg"
+      deps: ["color", "xml"]
     }
     LockedDep {
       name: "time"

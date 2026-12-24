@@ -75,7 +75,16 @@ case("dmenu-prompt", D + ("--prompt", "Pick: ", "--placeholder", "what now", "--
 case("dmenu-prompt-only", D + ("--prompt-only", "Name: "), T("me") + K("Left", "ctrl+a", "Return")); case("dmenu-password", D + ("--password",), T("sécret") + K("Left", "BackSpace", "ctrl+a", "Right") + K("Return"), "x\n")
 case("dmenu-click", D, [("pointer", "click", "500", "400")], LINES); case("dmenu-past", D, [("pointer", "click", "500", "430")] + K("Escape"), "one\ntwo\n"); case("dmenu-wheel", D, T("line") + [("pointer", "move", "500", "400")] + [("pointer", "scroll", "0", "15")] * 3, LINES)
 case("dmenu-look", D, T("e"), LINES, look=LIGHT); case("dmenu-colors", D + ("--selection-color=00ff00ff", "--background-color=00000080"), T("e"), LINES)
+case("windows", ("--windows",), K("Down", "Up") + T("no") + K("BackSpace", "BackSpace") + T("tw") + K("Return")); case("windows-escape", ("--windows",)); case("windows-click", ("--windows",), [("pointer", "click", "500", "335")]); case("windows-typed", ("--windows",), T("one") + K("ctrl+Return", "Down"))
+case("windows-app", ("--windows",), T("firefox") + K("Return")); case("windows-rows", ("--windows",), K("End"), config="rows = 2\n")
 if only: C = [c for c in C if c[0] in only]
+C.sort(key=lambda c: c[0].startswith("windows"))
+FOOT = shutil.which("foot"); feet = []
+def windows():
+    """Four windows, of two apps that have an entry, one that has none and one without a title."""
+    for id, title in (("foot", "one"), ("Firefox", "two\tand more"), ("nobody.knows", "three"), ("org.gnome.Nautilus", "")):
+        feet.append(subprocess.Popen([FOOT, "-c", "/dev/null", "-o", "locked-title=yes", "-a", id, "-T", title, SH, "-c", "sleep 3000"], env={**base, "PATH": os.environ["PATH"], "WAYLAND_DISPLAY": display}, stdout=log, stderr=log)); time.sleep(.6)
+def focus(): return [(w.get("app_id"), w.get("title"), w.get("focused")) for w in json.loads(msg("windows").stdout).get("windows", [])]
 
 env = dict(os.environ); env.update(base); sock = top + "/run/ipc.sock"
 log = open(top + "/scoot.log", "w")
@@ -93,11 +102,13 @@ def run(who, prog, c, scale):
     elif os.path.exists(path): os.unlink(path)
     if look is not None: write(top + "/state/scoot/look/launch.toml", look)
     msg("pointer", "move", "5", "5"); time.sleep(.03)
+    if feet: msg("action", "focus-window-id", str(min(w["id"] for w in json.loads(msg("windows").stdout)["windows"]))); time.sleep(.3); shot(top + "/none.png")
+    blank = shot(top + "/none.png")
     e = {**base, "WAYLAND_DISPLAY": display, "SCOOT_SOCKET": sock, **more}
     p = subprocess.Popen([prog] + args, env=e, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if stdin is not None: p.stdin.write(stdin.encode())
     p.stdin.close()
-    pics, blank = [], none
+    pics = []
     end = time.time() + 5
     while time.time() < end and p.poll() is None:
         f = top + "/%s-0.png" % who
@@ -120,7 +131,7 @@ def run(who, prog, c, scale):
     h = top + "/state/scootlaunch/history"
     kept = sorted(re.sub(r"\b1\d{9}\b", "NOW", l) for l in open(h)) if os.path.exists(h) else None
     left = [f for f in os.listdir(top + "/run") if f.startswith("scootlaunch") and f.endswith(".sock")]
-    return dict(code=code, out=p.stdout.read().decode("utf8", "replace"), err=sorted(re.sub(r"^.*(cache).*$", "", p.stderr.read().decode("utf8", "replace")).split("\n")), ran=ran, kept=kept, left=left, pics=pics)
+    return dict(focus=focus() if feet else None, code=code, out=p.stdout.read().decode("utf8", "replace"), err=sorted(re.sub(r"^.*(cache).*$", "", p.stderr.read().decode("utf8", "replace")).split("\n")), ran=ran, kept=kept, left=left, pics=pics)
 def pixels(path): return subprocess.run(["magick", path, "-depth", "8", "rgb:-"], capture_output=True).stdout
 def leftovers(i):
     """Whether Rust's picture i has only old corners more than Blood's."""
@@ -138,6 +149,7 @@ try:
     for scale in SCALES:
         msg("output-scale", "1", scale); time.sleep(.4); msg("pointer", "move", "5", "5"); none = shot(top + "/none.png")
         for c in C:
+            if c[0].startswith("windows") and not feet: windows()
             n += 1; a = run("rust", rust, c, scale); b = run("again", rust, c, scale); d = run("blood", blood, c, scale)
             for who, x in (("again", b), ("blood", d)):
                 diff = [k for k in a if a[k] != x[k]]
@@ -155,5 +167,6 @@ try:
                             for w in ("rust", who):
                                 if os.path.exists(top + "/%s-%d.png" % (w, i)): shutil.copy(top + "/%s-%d.png" % (w, i), KEEP + "/%s-%s-%d-%s.png" % (c[0], scale, i, w))
 finally:
+    for f in feet: f.terminate(); f.wait()
     scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
 print("%d cases; Rust against itself differs in %d, Blood in %d; %d pictures with old corners in Rust's" % (n, bad["again"], bad["blood"], corners))

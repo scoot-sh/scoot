@@ -138,10 +138,13 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch
 }
 
 /// Asks for the panel's place on screen.
-priv fn appear(mut sh: scootui.shell.Shell, width: i64, height: i64) -> u32 needs { std.os.Libc, scootkit.sys.Sys } fails { No, scootui.shell.Lost } {
+priv fn appear(mut sh: scootui.shell.Shell, width: i64, height: i64) -> u32 needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost } {
+    // The seat tells what it has a moment after it is found.
+    if !sh.has_keyboard() { sh.round_trip()? }
     let missing: Vec<str> = []
     if !sh.can_draw() { missing.push("wl_compositor"); missing.push("wl_shm") }
     if !sh.can_layer() { missing.push("layer-shell") }
+    if !sh.has_keyboard() { missing.push("a keyboard") }
     if missing.len() > 0 { fail No { why: "no layer-shell session: ${std.text.join(missing, ", ")}" } }
     if sh.outputs.len() == 0 { fail No { why: "no outputs: nothing to open on" } }
     let id = sh.layer(0, scootui.shell.Layer { name: "scootlaunch", layer: 3, anchor: 0, width, height, keyboard: 1 })
