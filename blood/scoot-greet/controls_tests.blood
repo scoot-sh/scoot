@@ -112,6 +112,7 @@ impl verify.Model<Hand, Move> for Keyboard {
             }
             .Busy(p) => { h.c.busy[p.at()] = !h.c.busy[p.at()] }
         }
+        if h.c.open is .Confirm { sure: true, .. } && !was.c.confirms() { h.broken = "a question begins with a yes" }
         h.settle(now)
         .Some(h)
     }

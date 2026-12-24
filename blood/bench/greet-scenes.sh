@@ -110,6 +110,18 @@ outputs() { begin 1000 700 3; pam "$P1"; greetd; start; for i in 1 2 3; do snap 
   for i in 1 2 3; do m output-power $i off > /dev/null; done; sleep .4; for i in 3 1 2; do m output-power $i on > /dev/null; done; sleep .6; for i in 1 2 3; do snap again$i --output $i; done; say -1; key Return; finish; }
 named() { begin 1000 700 2; set_ 'output = "headless-2"'; pam "$P1"; greetd; start; for i in 1 2; do snap $i --output $i; done; m output-power 2 off > /dev/null; sleep .6; snap away --output 1; say hush-1; key Return; finish; }
 
+# What it costs, see greet-cost.sh: until its first picture is on the screen (its
+# sign of life says when), a key, a wrong password, rest. CPU is the kernel's count.
+cpu() { local t=0 n; for f in /proc/$L/task/*/schedstat; do read -r n _ < $f; t=$((t + n)); done; echo $t; }
+cost() { begin 1920 1080; many; pam "$P1"; greetd; mkfifo $T/signs
+  perl -MTime::HiRes=time -e 'open(my $f, "<", $ARGV[0]); sysread($f, my $x, 1); printf "%.1f\n", 1000 * time' $T/signs > $T/first & local W=$!
+  mine || exit 9; local t0=$(perl -MTime::HiRes=time -e 'printf "%.1f", 1000 * time')
+  SCOOTGREET_ALIVE_FD=7 $P greet --config $T/etc/greet.toml 7> $T/signs 2> $T/log & L=$!; wait $W; sleep 1.5; local a=$(cpu)
+  for x in a b c d e f g h i j k l m n o p q r s t; do m key $x > /dev/null; sleep .02; done; sleep .6; local b=$(cpu)
+  local pss=$(awk '/^Pss:/ { p = $2 } /^Private_Dirty:/ { d = $2 } END { print p, d }' /proc/$L/smaps_rollup); sleep 4; local c=$(cpu); key Return; sleep 1.3; local d=$(cpu)
+  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a -v b=$b -v c=$c -v d=$d -v p="$pss" 'BEGIN { split(p, q, " "); printf "first_ms %.1f start_cpu_ms %.1f key_us %d wrong_ms %.1f idle_us_per_s %d pss_kb %d dirty_kb %d\n", e - s, a / 1e6, (b - a) / 20000, (d - c) / 1e6, (c - b) / 4e3, q[1], q[2] }'
+  close; kill $G; }
+
 # What is left of a password in memory: it is typed, greetd has it and thinks, it
 # was refused, and one that was typed was given up. "WAYLAND" says that it looks well.
 memory() { begin; pam "secret\tPassword:\tmy-hush-4711\nhold\n"; greetd; start; look() { echo "$1: $(perl $HERE/memory-look.pl $L my-hush- hush-47 -4711 WAYLAND_DISPLAY)"; }

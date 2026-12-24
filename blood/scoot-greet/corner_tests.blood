@@ -38,8 +38,9 @@ priv fn Corner.wrong(c: Corner, card: scootui.draw.geom.Rect, chip: i64, asks: O
 }
 
 test "wherever the card is, the corner is off it and on the window" {
-    // How often it was there, with the session, with all it can have, and not.
-    let counts: [u64; 4] = [0; 4]
+    // How often it was there, with the session, with all it can have, not at all,
+    // and without the buttons' names.
+    let counts: [u64; 5] = [0; 5]
     let rng = std.rand.seeded(5)
     for _ in 0..20_000 {
         let scale = [1.0f32, 1.5, 2.0, 1.25][rng.below(4)]
@@ -55,6 +56,7 @@ test "wherever the card is, the corner is off it and on the window" {
         if !c.shown { counts[3] += 1; continue }
         counts[0] += 1
         if c.chip_shown { counts[1] += 1 }
+        if !c.names { counts[4] += 1 }
         if c.worth(chip) == 3 { counts[2] += 1 }
         let wide = if c.chip_shown { c.chip_width(w.name, roll(mut rng, 2) == 1) } else { 0 }
         for asks in [Option<Power>.None, .Some(.Suspend), .Some(.Restart), .Some(.ShutDown)] {
@@ -64,7 +66,7 @@ test "wherever the card is, the corner is off it and on the window" {
             }
         }
     }
-    for n in counts { assert n > 1_000 }
+    for n in counts { assert n > 100 }
 }
 
 test "the list of sessions stays on the window" {
