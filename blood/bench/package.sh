@@ -28,6 +28,12 @@ for link in "$all"/bin/*; do
     # A wrapper's own size says nothing.
     inner=$(dirname "$file")/.$(basename "$file")-wrapped
     [ ! -f "$inner" ] || file=$inner
+    # Also what is opened by name while it runs lies where the program looks.
+    places=$(grep -aoE '/nix/store/[a-z0-9]{32}-[^/:]+/lib' "$file" | sort -u)
+    for library in $(grep -aoE 'lib[A-Za-z0-9_+-]+\.so\.[0-9]+' "$file" | sort -u); do
+        found=; for place in $places; do [ ! -e "$place/$library" ] || found=yes; done
+        [ -n "$found" ] || wrong "$name finds no $library"
+    done
     printf '%-30s %9d bytes, closure %6s MB, %d paths\n' "$name" "$(stat -c %s "$file")" "$size" "$(wc -l <<<"$holds")"
     case $name in scootlock-check | scoot-look) continue ;; esac
     told=$(env -i "$link" --version 2>&1) || wrong "$name --version ends with $?"

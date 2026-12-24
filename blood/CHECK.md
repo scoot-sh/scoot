@@ -34,6 +34,13 @@ This speaks for it and does not prove it.
    `/proc/PID/fdinfo`, and `gdb -p PID -batch -ex "thread apply all bt"`, for the compositor and for
    the waiting `scoot msg`.
 
+## Two folders with one store build the first folder
+
+A copy of the sources that is built with the `BLOOD_DB` of another folder gave the other folder's
+program, without a word (Blood 0.0.22): a planted bug was "not noticed" because it was not in the
+binary. Give each copy a store of its own, as `compositor-plant.sh` and `seat-plant.sh` do, and
+compare the binaries (`cmp`) before you believe that a bug goes unnoticed.
+
 ## Hostile tests need a memory limit
 
 On the same day a settings file that was a link to `/dev/zero` made the Rust compositor read until
