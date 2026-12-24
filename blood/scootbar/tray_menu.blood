@@ -179,3 +179,17 @@ pub fn Menu.lines(m: Menu) -> Vec<Line> {
     }
     out
 }
+
+/// Its popup. An id goes with each row that does something.
+pub fn Menu.sheet(m: Menu, mut out: scootbar.sheet.Sheet) {
+    if !m.open { return }
+    for line in m.lines() {
+        out.words.push_bytes(line.text)
+        match line.does {
+            .Nothing => out.row(.Nothing, .Plain)
+            .Back => out.press(.Back, .None, false, .Plain)
+            .Drill => out.press(.Drill, .Some(line.id.to_i64()), false, .Plain)
+            .Select => out.press(.Select, .Some(line.id.to_i64()), true, .Plain)
+        }
+    }
+}

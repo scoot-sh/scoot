@@ -72,9 +72,9 @@ w.last_far += 1
 w.last_far = w.clients[c].fars.len()
 >>>>
 <<<< far.blood
-fn World.offers(w: World, i: u32) -> bool { w.offers_far ||
+FAR_POINTERS | FAR_KEYBOARDS => w.offers_far
 ====
-fn World.offers(w: World, i: u32) -> bool { true ||
+FAR_POINTERS | FAR_KEYBOARDS => true
 >>>>
 <<<< far.blood
 down: state == 1 }) }

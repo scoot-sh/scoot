@@ -12,8 +12,15 @@ pub enum Input {
     Move { dx: f64, dy: f64, raw_x: f64, raw_y: f64 }
     Button { button: u32, down: bool }
     Wheel { wheel: scoot.wheel.Wheel }
+    /// Fingers on a touchpad, at a time in milliseconds.
+    Fingers { what: scoot.gesture.What, step: scoot.gesture.Step, time: u32 }
+    Tablet { tablet: scoot.pen.Tablet }
+    NoTablet { id: u64 }
+    Pen { tool: scoot.pen.Tool, x: f64, y: f64, how: scoot.pen.Act }
     /// The last frame is on the screen.
     Shown
+    /// The same of one of several screens, since `at`.
+    Lit { output: u64, at: u64 }
     /// The screen no longer reads this buffer.
     Returned { buffer: u64 }
     /// The window was closed.
@@ -44,18 +51,20 @@ fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) need
         .Key { key, down } => if down { s.strike(by, key, key) } else { s.lift(by, key, false) }
         // A letter that is down was typed elsewhere.
         .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { s.strike(by, k, k) } }
-        .LetGo => s.let_go()
+        .LetGo => { s.stop_swipe(); s.let_go() }
         .Point { x, y } => s.world.point(time, x, y)
         .Move { dx, dy, raw_x, raw_y } => s.world.nudge(time, s.world.seat.x + dx, s.world.seat.y + dy, [dx, dy, raw_x, raw_y])
         .Button { button, down } => s.push(by, button, down)
         .Wheel { wheel } => s.spin(by, wheel)
-        .Shown => {
-            if std.mem.replace(mut s.veiled, false) { s.world.guard.shown() }
-            if s.pace.shown() {
-                s.world.flash = scoot.world.Flash { at: now, vsync: s.tty is .Some(_) }
-                s.world.presented(time)
-            }
+        .Fingers { what, step, time: at } => s.touchpad(what, step, at)
+        .Tablet { tablet } => s.world.add_tablet(tablet.clone())
+        .NoTablet { id } => s.world.remove_tablet(id)
+        .Pen { tool, x, y, how } => s.world.pen(time, tool, x, y, how)
+        .Shown => if s.pace.shown() {
+            s.world.flash = scoot.world.Flash { at: now }
+            s.world.presented(time)
         }
+        .Lit { output, at } => s.lit(output, at, now)
         .Returned { buffer } => s.swap.back(buffer)
         .Close => { s.quit = true }
     }

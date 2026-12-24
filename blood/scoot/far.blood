@@ -35,8 +35,14 @@ pub struct Deed { pub device: u64, pub client: u32, pub object: u32, pub does: D
 
 const MAX_FARS: u64 = 64
 
-/// Whether a client finds global `i`: these two only when the settings say so.
-fn World.offers(w: World, i: u32) -> bool { w.offers_far || i != FAR_POINTERS && i != FAR_KEYBOARDS }
+/// Whether a client finds global `i`: some only when the settings say so.
+fn World.offers(w: World, i: u32) -> bool {
+    match i {
+        GESTURES => w.gesturing
+        FAR_POINTERS | FAR_KEYBOARDS => w.offers_far
+        _ => true
+    }
+}
 
 pub fn World.get_far_pointer(mut w: World, c: u32, id: u32, version: u32, output: u64) { w.add_far(c, id, .ZwlrVirtualPointerV1, version, .Pointer { output, wheel: scoot.wheel.Wheel {} }) }
 

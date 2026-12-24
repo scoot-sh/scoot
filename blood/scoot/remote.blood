@@ -25,7 +25,7 @@ fn Server.strike(mut s: Server, by: scoot.grip.Source, at: u32, key: u32) needs 
     // Also a key no client hears of is somebody's.
     s.world.touch()
     if !s.hands.grips.down(by, .Key(at), .Key(key)) { return }
-    let told = s.keyboard.press(key, true)
+    let told = s.turn_key(key, true)
     let ours = may && s.grabbed(by, key, s.keyboard.alone(key), s.keyboard.held(), now)
     s.tell_key(now, key, true, ours, told)
 }
@@ -38,12 +38,20 @@ fn Server.lift(mut s: Server, by: scoot.grip.Source, at: u32, lost: bool) needs 
     let held = s.hands.grips.held_by(by, .Key(at))
     if s.hands.again is .Some(a) && a.by == by && held == .Some(.Key(a.key)) { s.hands.again = .None }
     let .Some(.Key(key)) = s.hands.grips.up(by, .Key(at)) else { return }
-    let told = s.keyboard.press(key, false)
+    let told = s.turn_key(key, false)
     let ours = s.freed(key, now)
     s.tell_key(now, key, false, ours, told)
     if !s.cycle.released(s.keyboard.held()) { return }
     // Who is gone chose nothing, nor who may not.
     if s.may_bind(by) && !lost { s.commit(.None) ?? () } else { s.shut_cycle(.None) }
+}
+
+/// The keyboard as it is with the key down or up, its lamps too; the modifiers
+/// for clients.
+priv fn Server.turn_key(mut s: Server, key: u32, down: bool) -> [u32; 4] needs { Machine, std.Unsafe } {
+    let told = s.keyboard.press(key, down)
+    if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) }
+    told
 }
 
 /// The modifiers come before the key, which clients read with them; an input

@@ -253,3 +253,17 @@ pub fn Volume.value(v: Volume, mut out: Vec<u8>) {
     scootkit.text.quote(mut out, v.talk.device.name)
     out.push_str(",\"volume\":${scootbar.pulse.percent(v.talk.device.level)}}")
 }
+
+/// Its popup: the device, a knob and a button to mute it.
+pub fn Volume.sheet(v: Volume, mut out: scootbar.sheet.Sheet) {
+    if !v.talk.shown { return }
+    let level = scootbar.pulse.percent(v.talk.device.level)
+    out.words.push_bytes(if v.talk.device.description.len() > 0 { v.talk.device.description.view_of() } else { v.talk.device.name.view_of() })
+    out.words.push_str("  ")
+    out.number(level)
+    out.words.push_byte('%')
+    out.row(.Nothing, .Plain)
+    out.slide(level, v.settings.most)
+    out.words.push_str(if v.talk.device.muted { "Unmute" } else { "Mute" })
+    out.press(.ToggleMute, .None, false, .Plain)
+}

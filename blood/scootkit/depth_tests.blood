@@ -107,3 +107,30 @@ test "a warm ground takes no memory" {
     again(mut t, mut rows)
     assert first != 0 && t.pixel(40, 20) == first
 }
+
+test "a card and its line are what each of their pixels says" {
+    verify.property(seed: 33, trials: 400) { mut t =>
+        // On what was there: one color, stripes, or a pixel here and there.
+        let under = scootkit.tile.Tile.new()
+        let left = t.pick(20).to_i64()
+        under.aim(scootkit.tile.Span { lo: left, hi: 70 }, 50)
+        clear(mut under)
+        let (kind, alpha) = (t.pick(3), t.pick(256).to_u32())
+        for y in 0..50i64 { for x in left..70 { if kind == 0 || kind == 1 && x / 7 % 2 == 0 || t.pick(9) == 0 { under.blend(x, y, alpha, scootkit.tile.Color { r: 10, g: 90, b: 200 }) } } }
+        let (lo, top) = (t.pick(50).to_i64() - 5, t.pick(40).to_i64() - 10)
+        let c = box(lo, lo + t.pick(70).to_i64(), top, top + t.pick(50).to_i64(), t.pick(24).to_i64())
+        let strong = [255u32, 219, 20, 0][t.pick(4)]
+        let fill = Fill { top: RED, bottom: if t.pick(2) == 0 { RED } else { BLACK } }
+        let (fast, slow) = (under.clone(), under.clone())
+        lay(mut fast, c, fill, strong)
+        for y in 0..50i64 { for x in left..70 { if y >= c.y.lo && y < c.y.hi && !c.empty() { slow.blend(x, y, share(c.covers(x, y), strong), fill.row(y - c.y.lo, c.y.hi - c.y.lo)) } } }
+        if fast.pixels != slow.pixels { return false }
+        let width = t.uint_span(1, 4).to_i64()
+        outline(mut fast, c, width, WHITE, strong)
+        if !c.empty() {
+            let hole = c.within(std.num.min(width, std.num.min((c.x.hi - c.x.lo + 1) / 2, (c.y.hi - c.y.lo + 1) / 2)))
+            for y in 0..50i64 { for x in left..70 { if c.covers(x, y) > hole.covers(x, y) { slow.blend(x, y, share(c.covers(x, y) - hole.covers(x, y), strong), WHITE) } } }
+        }
+        fast.pixels == slow.pixels
+    }
+}

@@ -10,7 +10,7 @@ const MOST_PARTS: u64 = 64
 
 /// Whoever has one drops it.
 @derive(Copy)
-pub struct Chart { priv state: std.ffi.Ptr<u8> }
+pub struct Chart { priv state: u64 }
 
 /// The keymap in the first `size` bytes of the file; nothing if they are not
 /// all there or are no keymap. It is copied, never mapped: the client may cut
@@ -25,15 +25,15 @@ pub fn Chart.read(fd: i32, size: u32) -> Option<Chart> needs { Xkb, scoot.sys.Sy
 pub fn Chart.of(text: [u8]) -> Option<Chart> needs { Xkb } {
     if text.len() == 0 || parts_named(text) > MOST_PARTS { return .None }
     let context = Xkb.context(0)
-    if context.is_null() { return .None }
+    if context == 0 { return .None }
     // Its opinion of a stranger's keymap is nothing for our log.
     Xkb.log_level(context, 0)
-    let made = Xkb.keymap_of(context, text, std.ffi.CSize.from_u64(text.len()), 1, 0)
+    let map = Xkb.keymap_of(context, text, std.ffi.CSize.from_u64(text.len()), 1, 0)
     Xkb.drop_context(context)
-    let .Some(map) = made else { return .None }
+    if map == 0 { return .None }
     let state = Xkb.state(map)
     Xkb.drop_keymap(map)
-    if state.is_null() { .None } else { .Some(Chart { state }) }
+    if state == 0 { .None } else { .Some(Chart { state }) }
 }
 
 pub fn Chart.drop(c: Chart) needs { Xkb } { Xkb.drop_state(c.state) }
@@ -82,7 +82,7 @@ pub fn Keyboard.key_for(mut k: Keyboard, symbol: u32) -> Option<u32> needs { Xkb
     k.reach.keys.lookup(symbol)
 }
 
-priv fn Reach.of(map: std.ffi.Ptr<u8>, layout: u32) -> Reach needs { Xkb } {
+priv fn Reach.of(map: u64, layout: u32) -> Reach needs { Xkb } {
     let r = Reach { layout: .Some(layout) }
     for key in Xkb.first_key(map)..Xkb.last_key(map) + 1 {
         for level in 0u32..Xkb.levels(map, key, layout) {

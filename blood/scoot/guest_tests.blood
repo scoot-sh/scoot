@@ -468,6 +468,7 @@ pub const NEXT: u32 = SMALL + 1
 
 /// A client that has bound everything and has a pool with two buffers.
 pub fn greet(mut w: World, fd: i32) -> Guest {
+    w.gesturing = true
     let g = Guest { c: w.join(1) }
     w.offers_far = true
     scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)

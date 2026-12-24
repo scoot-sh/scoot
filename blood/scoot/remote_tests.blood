@@ -13,8 +13,8 @@ priv fn Room.far(mut r: Room) -> Far needs { Machine, scoot.sys.Mine, std.Unsafe
     let f = Far { fd: r.house.call()?, out: scoot.wire.Out {}, message: scoot.sys.Message.new() }
     scoot.ask.wl_display_get_registry(mut f.out, 1, 2)
     scoot.ask.wl_registry_bind(mut f.out, 2, 14, b"wl_seat", 9, 3)
-    scoot.ask.wl_registry_bind(mut f.out, 2, 40, b"zwlr_virtual_pointer_manager_v1", 2, 4)
-    scoot.ask.wl_registry_bind(mut f.out, 2, 41, b"zwp_virtual_keyboard_manager_v1", 1, 5)
+    scoot.ask.wl_registry_bind(mut f.out, 2, 41, b"zwlr_virtual_pointer_manager_v1", 2, 4)
+    scoot.ask.wl_registry_bind(mut f.out, 2, 42, b"zwp_virtual_keyboard_manager_v1", 1, 5)
     for id in [6u32, 7] { scoot.ask.zwlr_virtual_pointer_manager_v1_create_virtual_pointer(mut f.out, 4, 3, id) }
     for id in [8u32, 9] { scoot.ask.zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(mut f.out, 5, 3, id) }
     f.say(mut r)

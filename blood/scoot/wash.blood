@@ -77,3 +77,6 @@ fn World.wash_on(mut w: World, now: u64) {
 
 /// Whether the next frame differs from this one with nobody doing anything.
 pub fn World.animates(w: World) -> bool { w.wash is .Some(_) || !w.motion.is_still() }
+
+/// The same for output `id` alone.
+pub fn World.animates_on(w: World, id: u64) -> bool { w.wash is .Some(_) || w.motion.is_on(id) }

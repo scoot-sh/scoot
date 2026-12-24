@@ -76,8 +76,10 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     let first = std.mem.replace(mut o.autostart, [])
     s.remote = o.remote
     s.world.offers_far = o.remote.enabled
+    s.world.gesturing = o.client_gestures
     for x in s.take_options(move o, .None).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
+    s.match_screens()
     let middle = s.world.lies(0)
     s.world.seat.x = (middle.x0 + middle.x1).to_f64() / 2.0
     s.world.seat.y = (middle.y0 + middle.y1).to_f64() / 2.0
@@ -119,6 +121,12 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     let _ = r.did(o.switcher != was.switcher, "switcher.command")
     let _ = r.did(o.lock != was.lock, "lock.command")
     if r.did(o.idle != was.idle, "lock.idle_timeout") { s.world.lock_after(o.idle) }
+    let _ = r.did(o.gestures.fingers != was.gestures.fingers, "gestures.swipe_fingers")
+    let _ = r.did(o.gestures.columns != was.gestures.columns, "gestures.horizontal")
+    let _ = r.did(o.gestures.rows != was.gestures.rows, "gestures.vertical")
+    let _ = r.did(o.gestures.natural != was.gestures.natural, "gestures.natural")
+    let _ = r.did(o.gestures.speed != was.gestures.speed, "gestures.sensitivity")
+    if o.client_gestures != s.world.gesturing { r.refused.push("gestures.client_gestures (takes effect on restart: zwp_pointer_gestures_v1 is advertised once at startup)") }
     if o.shortcuts != was.shortcuts || o.bad_shortcuts != was.bad_shortcuts {
         r.applied.push("global_shortcuts")
         for x in o.shortcuts { let _ = s.shortcuts.bind(x.app, x.name, grab_of(x.keys)) }

@@ -1,5 +1,15 @@
 namespace scoot.drm_tests
 
+priv fn told(events: [u8]) -> Vec<u32> {
+    let all: Vec<u32> = []
+    let at: u64 = 0
+    while scoot.drm.next_shown(events, mut at) is .Some(l) {
+        assert l.connector == 0
+        all.push(l.number)
+    }
+    all
+}
+
 priv fn event(mut b: Vec<u8>, what: u32, size: u32, number: u32) {
     let end = b.len() + size.to_u64()
     b.push_u32_le(what)
@@ -14,16 +24,16 @@ test "flips are told by their numbers, and nothing else is one" {
     // A blank without a flip, then one of a size to come.
     event(mut all, 1, 32, 8)
     event(mut all, 2, 40, 9)
-    assert scoot.drm.shown(all) == [7u32, 9]
+    assert told(all) == [7u32, 9]
 }
 
 test "events cut short or of no size end the list" {
     let whole: Vec<u8> = []
     event(mut whole, 2, 32, 7)
     event(mut whole, 2, 32, 8)
-    for n in 0u64..64 { assert scoot.drm.shown(whole[..n]).len() == n / 32 }
-    assert scoot.drm.shown([2, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0]).is_empty()
-    assert scoot.drm.shown([2, 0, 0, 0, 255, 255, 255, 255, 1, 0, 0, 0]).is_empty()
+    for n in 0u64..64 { assert told(whole[..n]).len() == n / 32 }
+    assert told([2, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0]).is_empty()
+    assert told([2, 0, 0, 0, 255, 255, 255, 255, 1, 0, 0, 0]).is_empty()
 }
 
 test "a kernel event about a card is known by its subsystem" {
@@ -38,4 +48,36 @@ test "the five buttons and their neighbors" {
     let all: Vec<u32> = []
     for b in 0x100u32..0x130 { if scoot.input.is_button(b) { all.push(b) } }
     assert all == [0x110u32, 0x111, 0x112, 0x115, 0x116]
+}
+
+test "two screens may use one number, and each says when it was" {
+    let both: Vec<u8> = []
+    for (who, seconds) in [(52u32, 3u32), (70, 5_000_000)] {
+        event(mut both, 2, 32, 7)
+        both.put_u32_le(both.len() - 20, who)
+        both.put_u32_le(both.len() - 16, seconds)
+        both.put_u32_le(both.len() - 12, 999_999)
+    }
+    let at: u64 = 0
+    assert scoot.drm.next_shown(both, mut at) == .Some(scoot.drm.Landing { number: 7, connector: 52, at: 3_999_999_000 })
+    assert scoot.drm.next_shown(both, mut at) == .Some(scoot.drm.Landing { number: 7, connector: 70, at: 5_000_000_999_999_000 }) && scoot.drm.next_shown(both, mut at) == .None
+}
+
+priv fn mode(clock: u32, across: u32, down: u32, flags: u32) -> Vec<u8> {
+    let m = Vec.zeroed_u8(68)
+    m.put_u32_le(0, clock)
+    m.put_u32_le(8, across << 16)
+    m.put_u32_le(20, down | 0xffff_0000)
+    m.put_u32_le(28, flags)
+    m
+}
+
+test "how long a refresh takes is worked out from the mode" {
+    // 1080p at 60 Hz, at 59.94, and a size at 144.
+    assert scoot.drm.refresh_of(mode(148_500, 2200, 1125, 5)) == 16_666_666
+    assert scoot.drm.refresh_of(mode(148_352, 2200, 1125, 5)) == 16_683_293
+    assert scoot.drm.refresh_of(mode(586_586, 2720, 1497, 5)) == 6_941_590
+    // Interlaced it shows a half each time; low sizes show each line twice.
+    assert scoot.drm.refresh_of(mode(74_250, 2200, 1125, 16)) == 16_666_666 && scoot.drm.refresh_of(mode(25_175, 800, 262, 32)) == 16_651_438
+    for bad in [mode(0, 2200, 1125, 0), mode(1, 65_535, 65_535, 0), mode(1000, 0, 5, 0), []] { assert scoot.drm.refresh_of(bad) == scoot.world.REFRESH_NS }
 }

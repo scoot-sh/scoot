@@ -53,9 +53,9 @@ scripts/update-blood            # move it to the newest release of Blood
 `scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
 Blood's packages again and checks the code; give it a version to take that one.
 
-`scripts/blood-worktree PATH BRANCH` makes a git worktree and copies what Blood
-has compiled and tested here into it, so the first build there is as quick as a
-second one. Blood has no cache of its own between worktrees.
+All checkouts share the machine code that Blood compiled, in `~/.cache/blood`; the
+shell cuts that to 1 GB each time it opens. A checkout's own `.blood` folders (about
+0.5 GB) can be deleted at any time: the next build takes seconds.
 
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has

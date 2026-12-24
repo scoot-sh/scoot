@@ -1,0 +1,58 @@
+/// What a surface is given to show and be touched on, made on the connection.
+namespace scootbar.link
+
+/// Binds the global popups come from, by the `name` it was offered under.
+pub fn Link.bind_shell(mut l: Link, name: u32) -> u32 { l.bind_as(name, b"xdg_wm_base", 1, .Pop(.Shell)) }
+
+/// Has `factory` make an object by request `opcode`, for `about` if that is one.
+pub fn Link.make(mut l: Link, factory: u32, opcode: u32, kind: Kind, owner: u32, about: u32) -> u32 {
+    let id = l.id(kind, owner)
+    l.wire.begin(factory, opcode)
+    l.wire.uint(id)
+    if about != 0 { l.wire.uint(about) }
+    l.wire.end()
+    id
+}
+
+/// Gives `surface` a region by request `opcode`, of `areas`.
+pub fn Link.region(mut l: Link, surface: u32, opcode: u32, areas: [scootbar.region.Area]) {
+    let id = l.make(l.compositor, 1, .Other, 0, 0)
+    for a in areas {
+        l.wire.begin(id, 1)
+        for side in [a.x, a.y, a.width, a.height] { l.wire.int(side) }
+        l.wire.end()
+    }
+    l.wire.begin(surface, opcode)
+    l.wire.uint(id)
+    l.wire.end()
+    l.drop(id, 0)
+}
+
+/// A `wl_buffer` of `width` by `height` pixels and its memory, in `format`: 0 has
+/// an alpha, 1 has none. No object, if there is no memory.
+pub fn Link.canvas(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let size = width * height * 4
+    let file = std.os.into_raw(scootkit.sys.memfd(size.to_u64()) catch { std.os.Errno { .. } => return (0, scootkit.sys.UNSHARED) })
+    let shared = scootkit.sys.Shared.map(file, size.to_u64()) ?? scootkit.sys.UNSHARED
+    if !shared.mapped() {
+        std.os.close_quiet(std.os.from_raw(file))
+        return (0, shared)
+    }
+    let pool = l.id(.Other, 0)
+    l.wire.begin(l.shm, 0)
+    l.wire.uint(pool)
+    l.wire.int(size)
+    l.wire.end_with(file)?
+    std.os.close_quiet(std.os.from_raw(file))
+    let id = l.id(kind, owner)
+    l.wire.begin(pool, 0)
+    l.wire.uint(id)
+    l.wire.uint(0)
+    l.wire.int(width)
+    l.wire.int(height)
+    l.wire.int(width * 4)
+    l.wire.uint(format)
+    l.wire.end()
+    l.drop(pool, 1)
+    (id, shared)
+}
