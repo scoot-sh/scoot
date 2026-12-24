@@ -26,6 +26,8 @@ chomp(my @bugs = <$f>);
 $first //= 1;
 $last = @bugs if !$last || $last > @bugs;
 
+# A busy machine makes a slow test fail, which is no catch: give it longer.
+my $seconds = $ENV{TEST_SECONDS} // 10;
 my $packages = $ENV{TESTS} // 'scoot-ipc scootctl scoot-look';
 
 sub slurp { open(my $f, '<:raw', $_[0]) or die "$_[0]: $!"; local $/; return <$f> }
@@ -44,7 +46,7 @@ sub home {
 
 sub tests {
     my ($name) = @_;
-    my $said = `cd $blood && HOME=$homes/$name BLOOD_DB=$homes/$name/db timeout 300 blood test $packages --timeout 10 2>&1`;
+    my $said = `cd $blood && HOME=$homes/$name BLOOD_DB=$homes/$name/db timeout 300 blood test $packages --timeout $seconds 2>&1`;
     my @failed = $said =~ /^(\S[^\n]*?) \(depth \d+, \w+\) native\n\s+(?:fail|crash|time)/mg;
     return ($?, \@failed, $said);
 }

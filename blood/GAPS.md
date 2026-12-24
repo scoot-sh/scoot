@@ -50,7 +50,7 @@ version has touch, plans from `wlr-output-management`, or captures of one window
 
 Nothing is missing by name: looks, the gallery and the last `scoot look` commands are in `WEAR.md`.
 
-Done since, in `APPS2.md`: A5 to A9 and shapes 5, 9 and 13 (but for `scootctl`). A9 was wrong: `scootbg` did
+Done since, in `APPS2.md`: A5 to A9 and shapes 5, 9 and 13. A9 was wrong: `scootbg` did
 end cleanly on all three; what it did wrong was to end on one it was started to ignore.
 
 Tried with the real PAM, greetd, logind and systemd in one test machine (`PACKAGE.md`). Never tried
@@ -91,18 +91,14 @@ Rust itself has no shell completions and no man pages.
 
 ## Still shaped like Rust
 
-Against the guide of Blood 0.0.22. By what it would save, most first. 5, 6, 9 and 13 are done; of 13 the
-16 files of `scootctl` are left, where 50 of 229 `needs` name the whole `Host`.
+Against the guide of Blood 0.0.22. By what it would save, most first. Only 3 and 14 are left:
+4, 7, 11, 12, 15 and the rest of 13 are done, in `SHAPES.md`, which also says what of 4 and 12 was
+not worth it.
 
 | # | Place | What | Better |
 |---|---|---|---|
 | 3 | `scoot/request.blood:25` | One function of 352 lines sends every request on, and 318 places in 43 files take the whole `World` to change | A function for each protocol, and parts that own their state, as `guard` and `motion` do. Then a model needs only its part |
-| 4 | `scoot/args.blood:26`, `scootlock/cli.blood:55`, `scootnotify/words.blood:22`, `scoot-greet/cli.blood:109`, `scootbg/cli.blood:39` | Each program reads its flags by hand and holds its help as text beside that. `cli.Command` is used nowhere | `@derive(cli.Command)` where wording is free, else one shared table like `scootlaunch/args.blood:36`. `scoot` has such a table (`scoot/help.blood`), and so has the bar (`scootbar/flags.blood`) |
-| 7 | `scootctl/look.blood:11`, `scootctl/looks/ask.blood:16` | `scoot look`'s words are checked in one place and read again in another, with a second list of flags that take a value | Reading returns an enum with what each command needs, as `scootctl/request.blood` does. |
-| 11 | `scootbar/pulse.blood:43` | `want_level`, `send_level`, `level_of` and the same three for mute: wishes that contradict each other can be written down. The Rust bar has a known bug at this very place | `enum Wish { None, Waiting { device, value }, Sent { device, value } }`, one for each |
-| 12 | `scoot/window.blood:4` | `mode` is 0, 1 or 2 by a comment; `fullscreen`, `maximized` and `floating` stand side by side with `visible`, `decided` and `owed` | An enum for who draws the frame; ask the layout for the rest, which has it |
 | 14 | `bench/compositor-plant.sh` and the lists beside it | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
-| 15 | `scootbar/module.blood:27`, `scootbar/module.blood:89` | A new module is named in five lists here and in `scootbar/flags.blood`, whose order is that of Rust's help, and the number 45 is written out six times. | One `const` table of name, actions and row, and `COUNT` from it |
 
 `fixed_gamma` (`scoot/state.blood:266`), a flag from the rim to the core, is gone in `seat`
 already, and there is one reader of looks.

@@ -371,6 +371,19 @@ test "the model notices a wish that is lost, sent twice, sent astray or never en
     }
 }
 
+test "a click counts from the last wish for that device, and from no other's" {
+    let v = Talk { source: false, step: 5, most: 100, shown: true, device: Device { name: b"a".to_vec(), channels: 2, level: 30_000 }, waiting: .Some(.Device) }
+    for muted in [true, false, true] {
+        assert v.act("toggle-mute", .None, 1) == "" && v.mute == .Waiting { of: b"a".to_vec(), to: muted }
+    }
+    for clicks in 1u32..4 {
+        assert v.act("raise", .None, 1) == "" && v.loudness == .Waiting { of: b"a".to_vec(), to: Loudness { level: 30_000 + clicks * raw(5), channels: 2 } }
+    }
+    v.device = Device { name: b"b".to_vec(), channels: 1, level: 20_000, muted: true }
+    assert v.act("raise", .None, 1) == "" && v.loudness == .Waiting { of: b"b".to_vec(), to: Loudness { level: 20_000 + raw(5), channels: 1 } }
+    assert v.act("toggle-mute", .None, 1) == "" && v.mute == .Waiting { of: b"b".to_vec(), to: false }
+}
+
 test "no bytes from a server crash it" {
     verify.property(seed: 7, trials: 3000) { mut t =>
         let v = Talk { source: false, step: 5, most: 100 }

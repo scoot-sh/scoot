@@ -94,7 +94,6 @@ an edit: 5 to 16 s. Scripts: `notify-frost-cost.sh`, `launch-index.sh`.
 ## Still shaped like Rust or missing
 
 - Solid cards give the compositor no opaque region, as Rust does.
-- `scootctl` still has 50 functions that take the whole `Host`.
 - Stopping has no 5 s limit as in Rust. The lock, the login screen and the portal were
   not tried with signals.
 - The launcher reads its index at half of Rust's speed, and a new wallpaper costs more
