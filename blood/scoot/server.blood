@@ -22,7 +22,7 @@ pub struct Server {
     priv lines: Vec<Line> = []
     priv message: scoot.sys.Message
     priv listener: i32
-    priv drawn_ns: u64 = 0
+    priv pace: scoot.pace.Pace = scoot.pace.Pace.new()
     /// Accepting failed: leave the listener alone until then.
     priv deaf_until: u64 = 0
     priv commits: u64 = 0
@@ -38,7 +38,6 @@ pub struct Refused { pub why: str }
 
 /// More than any one message; libwayland's own limit is 4096.
 const INPUT: u64 = 16_384
-const FRAME_NS: u64 = 16_666_667
 /// Descriptors for all but pools: clients, sockets, what the system wants.
 const SPARE_FDS: u64 = 160
 const MAX_CHILDREN: u64 = 64
@@ -72,7 +71,7 @@ pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> boo
     for i in 0..known { let _ = waits.add(s.lines[i].fd, if s.lines[i].stuck { 5 } else { 1 }) }
     s.desk.wait(mut waits)
     let until: u64 = std.u64.MAX
-    if s.world.changed || s.world.ticking { until = s.drawn_ns + FRAME_NS }
+    if s.world.changed || s.world.ticking { until = s.pace.due() }
     if s.deaf_until > now { until = std.num.min(until, s.deaf_until) }
     until = std.num.min(until, s.desk.due(now, s.last_commit_ns))
     // Commands that end are let go of now and then.
@@ -96,11 +95,10 @@ priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys } {
         s.commits = s.world.commits
         s.last_commit_ns = now
     }
-    if !(s.world.changed || s.world.ticking) || s.drawn_ns + FRAME_NS > now { return }
+    if !(s.world.changed || s.world.ticking) || !s.pace.turn(now) { return }
     s.world.settle()
     if s.world.changed { s.painter.draw(mut s.world) }
-    s.world.presented(millis(now))
-    s.drawn_ns = now
+    if s.pace.sent(now, false) { s.world.presented(millis(now)) }
 }
 
 priv fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffff_ffff).to_u32() }

@@ -1,0 +1,58 @@
+/// The few buffers a display reads frames from. While it holds one nobody may
+/// draw in it, so each lags behind the frame by a different part.
+namespace scoot.swap
+
+@derive(Copy, Eq, Hash)
+priv struct Slot { held: bool = false, stale: scoot.world.Damage }
+
+@derive(Eq, Hash)
+pub struct Swap {
+    priv slots: Vec<Slot> = []
+    /// The frame has something no buffer was given yet.
+    pub owed: bool = false
+}
+
+/// `n` buffers with nothing in them, for a frame that fills `whole`.
+pub fn Swap.new(n: u64, whole: scoot.world.Rect) -> Swap {
+    let s = Swap { owed: true }
+    let all = scoot.world.Damage {}
+    all.add(whole)
+    for _ in 0..n { s.slots.push(Slot { stale: all }) }
+    s
+}
+
+/// The frame changed there.
+pub fn Swap.drew(mut s: Swap, damage: scoot.world.Damage) {
+    if damage.n == 0 { return }
+    s.owed = true
+    for i in 0..s.slots.len() { s.slots[i].stale.append(damage) }
+}
+
+/// A buffer to show the frame with, and the parts to copy there first. It is
+/// the display's from now on. `.None` when there is no news or no buffer.
+pub fn Swap.take(mut s: Swap) -> Option<(u64, scoot.world.Damage)> {
+    if !s.owed { return .None }
+    for i in 0..s.slots.len() {
+        if s.slots[i].held { continue }
+        let stale = s.slots[i].stale
+        s.slots[i] = Slot { held: true, stale: scoot.world.Damage {} }
+        s.owed = false
+        return .Some((i, stale))
+    }
+    .None
+}
+
+/// The display is done with it.
+pub fn Swap.back(mut s: Swap, i: u64) { if i < s.slots.len() { s.slots[i].held = false } }
+
+/// The display would not have it. What was copied there is still right.
+pub fn Swap.refused(mut s: Swap, i: u64) {
+    s.back(i)
+    s.owed = true
+}
+
+/// Shows the frame again though nothing changed: the display forgot it.
+pub fn Swap.again(mut s: Swap) { s.owed = true }
+
+/// The display holds none any more, whatever it was told.
+pub fn Swap.all_back(mut s: Swap) { for i in 0..s.slots.len() { s.slots[i].held = false } }

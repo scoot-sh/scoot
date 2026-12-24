@@ -1,0 +1,46 @@
+/// When to draw the next frame, and when clients hear that the last one was
+/// shown.
+namespace scoot.pace
+
+@derive(Copy, Eq, Hash)
+pub struct Pace {
+    /// No frame before this.
+    priv next: u64 = 0
+    /// When the frame was sent that the display has not shown yet.
+    priv coming: Option<u64> = .None
+}
+
+pub fn Pace.new() -> Pace { Pace {} }
+
+/// Nobody's display: sixty frames a second.
+pub const FRAME_NS: u64 = 16_666_667
+/// A display that shows nothing for this long is hidden, or lost the frame.
+/// Clients go on without it, at this pace.
+pub const PATIENCE_NS: u64 = 100_000_000
+
+/// When `turn` has something to do, if anyone wants a frame.
+pub fn Pace.due(p: Pace) -> u64 { if p.coming is .Some(since) { since + PATIENCE_NS } else { p.next } }
+
+/// Whether a frame may be drawn now. A frame that never came is given up.
+pub fn Pace.turn(mut p: Pace, now: u64) -> bool {
+    if now < p.due() { return false }
+    p.coming = .None
+    true
+}
+
+/// A frame was drawn, or there was nothing to draw. `waits`: a display has it
+/// and will say when it shows. True when clients should hear of it at once.
+pub fn Pace.sent(mut p: Pace, now: u64, waits: bool) -> bool {
+    p.next = now + FRAME_NS
+    p.coming = if waits { .Some(now) } else { .None }
+    !waits
+}
+
+/// The display shows the last frame: true when that is news. The next may be
+/// drawn at once, for the next refresh.
+pub fn Pace.shown(mut p: Pace) -> bool {
+    if p.coming is .None { return false }
+    p.coming = .None
+    p.next = 0
+    true
+}

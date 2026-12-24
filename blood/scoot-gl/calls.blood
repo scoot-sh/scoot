@@ -1,0 +1,213 @@
+/// The C side. The driver's functions are called by address, which the loader
+/// finds by name.
+namespace scoot_gl
+
+pub extern service Loader {
+    fn dlopen(name: std.ffi.CStr, flags: i32) -> std.ffi.Ptr<u8> = "dlopen"
+    fn dlsym(library: std.ffi.Ptr<u8>, name: std.ffi.CStr) -> std.ffi.Ptr<u8> = "dlsym"
+    /// Called with a length of 0, for the address it returns.
+    fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
+    fn copy(@ptr mut dst: [u8], src: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn length(text: u64, most: std.ffi.CSize) -> std.ffi.CSize = "strnlen"
+}
+
+/// One operation for each shape of function; `fp` says which it is.
+pub extern service Driver {
+    // EGL.
+    @indirect
+    fn display(fp: u64, platform: u32, native: u64, attributes: u64) -> u64
+    @indirect
+    fn initialize(fp: u64, display: u64, major: u64, minor: u64) -> u32
+    @indirect
+    fn create_context(fp: u64, display: u64, config: u64, share: u64, @ptr attributes: [u8]) -> u64
+    @indirect
+    fn make_current(fp: u64, display: u64, draw: u64, read: u64, context: u64) -> u32
+    /// Of a display and something made on it.
+    @indirect
+    fn destroy(fp: u64, display: u64, what: u64) -> u32
+    @indirect
+    fn describe(fp: u64, display: u64, what: i32) -> u64
+    @indirect
+    fn proc_address(fp: u64, name: std.ffi.CStr) -> u64
+    @indirect
+    fn create_image(fp: u64, display: u64, context: u64, target: u32, buffer: u64, @ptr attributes: [u8]) -> u64
+    // OpenGL ES.
+    @indirect
+    fn set1(fp: u64, a: u32)
+    @indirect
+    fn set2(fp: u64, a: u32, b: u32)
+    @indirect
+    fn set3(fp: u64, a: u32, b: u32, c: u32)
+    @indirect
+    fn set4(fp: u64, a: u32, b: u32, c: u32, d: u32)
+    @indirect
+    fn set5(fp: u64, a: u32, b: u32, c: u32, d: u32, e: u32)
+    @indirect
+    fn ask(fp: u64) -> u32
+    @indirect
+    fn ask1(fp: u64, a: u32) -> u32
+    @indirect
+    fn text(fp: u64, what: u32) -> u64
+    @indirect
+    fn color(fp: u64, r: f32, g: f32, b: f32, a: f32)
+    @indirect
+    fn make(fp: u64, n: i32, @ptr mut names: [u8])
+    @indirect
+    fn unmake(fp: u64, n: i32, @ptr names: [u8])
+    @indirect
+    fn source(fp: u64, shader: u32, n: i32, @ptr strings: [u8], @ptr lengths: [u8])
+    @indirect
+    fn number(fp: u64, what: u32, @ptr mut out: [u8])
+    @indirect
+    fn number_of(fp: u64, object: u32, what: u32, @ptr mut out: [u8])
+    @indirect
+    fn log(fp: u64, object: u32, most: i32, length: u64, @ptr mut out: [u8])
+    @indirect
+    fn place(fp: u64, program: u32, name: std.ffi.CStr) -> i32
+    @indirect
+    fn tex_image(fp: u64, target: u32, level: i32, inside: i32, w: i32, h: i32, border: i32, format: u32, kind: u32, data: u64)
+    @indirect
+    fn tex_part(fp: u64, target: u32, level: i32, x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, data: u64)
+    @indirect
+    fn read(fp: u64, x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, @ptr mut out: [u8])
+    @indirect
+    fn image_target(fp: u64, target: u32, image: u64)
+}
+
+/// Why the GPU cannot be used.
+pub struct NoGpu { pub why: str }
+
+/// Where each function is.
+@derive(Copy)
+struct Calls {
+    get_platform_display: u64
+    initialize: u64
+    bind_api: u64
+    create_context: u64
+    make_current: u64
+    destroy_context: u64
+    query_string: u64
+    egl_error: u64
+    proc_address: u64
+    get_string: u64
+    get_integer: u64
+    get_error: u64
+    create_shader: u64
+    shader_source: u64
+    compile_shader: u64
+    shader_number: u64
+    shader_log: u64
+    create_program: u64
+    attach_shader: u64
+    link_program: u64
+    program_number: u64
+    program_log: u64
+    use_program: u64
+    delete_shader: u64
+    uniform_place: u64
+    uniform1: u64
+    uniform2: u64
+    uniform4: u64
+    make_textures: u64
+    delete_textures: u64
+    bind_texture: u64
+    tex_image: u64
+    tex_part: u64
+    tex_set: u64
+    pixel_store: u64
+    make_framebuffers: u64
+    bind_framebuffer: u64
+    framebuffer_texture: u64
+    framebuffer_status: u64
+    viewport: u64
+    scissor: u64
+    enable: u64
+    disable: u64
+    blend: u64
+    clear_color: u64
+    clear: u64
+    draw_arrays: u64
+    read_pixels: u64
+}
+
+priv fn library(name: std.ffi.CStr, called: str) -> std.ffi.Ptr<u8> needs { Loader } fails { NoGpu } {
+    // RTLD_NOW, RTLD_LOCAL.
+    let l = Loader.dlopen(name, 2)
+    if l.is_null() { fail NoGpu { why: "no ${called}" } }
+    l
+}
+
+priv fn find(l: std.ffi.Ptr<u8>, name: std.ffi.CStr) -> u64 needs { Loader } fails { NoGpu } {
+    let at = Loader.dlsym(l, name).raw()
+    if at == 0 { fail NoGpu { why: "the driver lacks ${name.to_str() ?? "a function"}" } }
+    at
+}
+
+fn Calls.load() -> Calls needs { Loader } fails { NoGpu } {
+    let e = library(c"libEGL.so.1", "libEGL.so.1")?
+    let g = library(c"libGLESv2.so.2", "libGLESv2.so.2")?
+    Calls {
+        get_platform_display: find(e, c"eglGetPlatformDisplay")?
+        initialize: find(e, c"eglInitialize")?
+        bind_api: find(e, c"eglBindAPI")?
+        create_context: find(e, c"eglCreateContext")?
+        make_current: find(e, c"eglMakeCurrent")?
+        destroy_context: find(e, c"eglDestroyContext")?
+        query_string: find(e, c"eglQueryString")?
+        egl_error: find(e, c"eglGetError")?
+        proc_address: find(e, c"eglGetProcAddress")?
+        get_string: find(g, c"glGetString")?
+        get_integer: find(g, c"glGetIntegerv")?
+        get_error: find(g, c"glGetError")?
+        create_shader: find(g, c"glCreateShader")?
+        shader_source: find(g, c"glShaderSource")?
+        compile_shader: find(g, c"glCompileShader")?
+        shader_number: find(g, c"glGetShaderiv")?
+        shader_log: find(g, c"glGetShaderInfoLog")?
+        create_program: find(g, c"glCreateProgram")?
+        attach_shader: find(g, c"glAttachShader")?
+        link_program: find(g, c"glLinkProgram")?
+        program_number: find(g, c"glGetProgramiv")?
+        program_log: find(g, c"glGetProgramInfoLog")?
+        use_program: find(g, c"glUseProgram")?
+        delete_shader: find(g, c"glDeleteShader")?
+        uniform_place: find(g, c"glGetUniformLocation")?
+        uniform1: find(g, c"glUniform1i")?
+        uniform2: find(g, c"glUniform2i")?
+        uniform4: find(g, c"glUniform4i")?
+        make_textures: find(g, c"glGenTextures")?
+        delete_textures: find(g, c"glDeleteTextures")?
+        bind_texture: find(g, c"glBindTexture")?
+        tex_image: find(g, c"glTexImage2D")?
+        tex_part: find(g, c"glTexSubImage2D")?
+        tex_set: find(g, c"glTexParameteri")?
+        pixel_store: find(g, c"glPixelStorei")?
+        make_framebuffers: find(g, c"glGenFramebuffers")?
+        bind_framebuffer: find(g, c"glBindFramebuffer")?
+        framebuffer_texture: find(g, c"glFramebufferTexture2D")?
+        framebuffer_status: find(g, c"glCheckFramebufferStatus")?
+        viewport: find(g, c"glViewport")?
+        scissor: find(g, c"glScissor")?
+        enable: find(g, c"glEnable")?
+        disable: find(g, c"glDisable")?
+        blend: find(g, c"glBlendFunc")?
+        clear_color: find(g, c"glClearColor")?
+        clear: find(g, c"glClear")?
+        draw_arrays: find(g, c"glDrawArrays")?
+        read_pixels: find(g, c"glReadPixels")?
+    }
+}
+
+/// A C string the driver keeps.
+fn said(at: u64) -> str needs { Loader } {
+    if at == 0 { return "" }
+    let n = Loader.length(at, std.ffi.CSize.from_u64(65_536))
+    let text: Vec<u8> = Vec.zeroed_u8(n.to_u64())
+    let _ = Loader.copy(mut text, at, n)
+    std.text.from_utf8_lossy(text)
+}
+
+fn address_of(bytes: [u8]) -> u64 needs { Loader } { Loader.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw() }
+
+/// A signed number as OpenGL's functions take it.
+fn bits(n: i64) -> u32 { (n & 0xffff_ffff).to_u32() }

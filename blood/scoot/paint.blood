@@ -6,15 +6,11 @@ pub struct Painter {
     pub frame: Vec<u8>
     pub width: i64
     pub height: i64
-    priv pieces: Vec<scoot.world.Piece> = []
-    /// What the frame shows.
-    priv shown: Vec<scoot.world.Piece> = []
+    pub plan: scoot.plan.Plan = scoot.plan.Plan.new()
     priv row: Vec<u8> = []
     priv next: Vec<u8> = []
     /// By place in `sys`' range; one of size 0 is free.
     priv maps: Vec<scoot.sys.Map> = []
-    /// How much each client had blended in this frame.
-    priv blended: Vec<i64> = []
     pub frames: u64 = 0
     pub pixels: u64 = 0
     pub spent_ns: u64 = 0
@@ -26,66 +22,30 @@ pub fn Painter.new(width: i64, height: i64) -> Painter {
     p
 }
 
-/// How many screens' worth of see-through surfaces one client may pile up.
-/// Beyond it, it is stalling everyone.
-const MOST_SCREENS: i64 = 64
+/// A frame of another size, all of it still to be drawn.
+pub fn Painter.resize(mut p: Painter, width: i64, height: i64) {
+    p.width = width
+    p.height = height
+    p.frame = Vec.zeroed_u8((width * height * 4).to_u64())
+    p.plan.forget()
+}
 
 /// Brings the frame up to date with `w`. A client whose pixels cannot be read
 /// is told so and will be cut off.
 pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.Sys } {
     let from = std.perf.now_ns()
-    w.changed = false
-    w.scene(mut p.pieces)
-    if !p.affordable(mut w) {
-        // Without whoever that was; the next frame, after it is gone, is
-        // whole again.
-        w.changed = true
-    }
-    let damage = p.changes(mut w)
-    for i in 0..damage.n { p.redraw(mut w, damage.rects[i]) }
-    std.mem.swap(mut p.pieces, mut p.shown)
+    p.plan.next(mut w)
+    for i in 0..p.plan.damage.n { p.redraw(mut w, p.plan.damage.rects[i]) }
+    p.plan.drawn()
     p.frames += 1
     p.spent_ns += std.perf.now_ns() - from
 }
 
-priv fn Painter.affordable(mut p: Painter, mut w: scoot.world.World) -> bool {
-    p.blended.clear()
-    for _ in 0..w.clients.len() { p.blended.push(0) }
-    for piece in p.pieces { if piece.alpha { p.blended[piece.spot.client] += piece.seen.area() } }
-    let fine = true
-    for c in 0..p.blended.len() {
-        if p.blended[c] <= p.width * p.height * MOST_SCREENS { continue }
-        fine = false
-        w.fail(c.to_u32(), 1, scoot.wl_display.ERROR_NO_MEMORY, "too much to draw")
-        p.pieces.retain { piece => piece.spot.client.to_u64() != c }
-    }
-    fine
-}
-
-/// Where the new pieces differ from what is shown.
-priv fn Painter.changes(mut p: Painter, mut w: scoot.world.World) -> scoot.world.Damage {
-    let d = scoot.world.Damage {}
-    let (n, m) = (p.pieces.len(), p.shown.len())
-    // Most of the time nothing came, went or moved: only what lies between
-    // the first and the last difference has to be drawn anew.
-    let head: u64 = 0
-    while head < n && head < m && p.pieces[head].stands(p.shown[head]) { head += 1 }
-    let tail: u64 = 0
-    while tail < n - head && tail < m - head && p.pieces[n - 1 - tail].stands(p.shown[m - 1 - tail]) { tail += 1 }
-    for i in head..m - tail { d.add(p.shown[i].seen) }
-    for i in head..n - tail { d.add(p.pieces[i].seen) }
-    for i in 0..n { if p.pieces[i].spot.is_some() { w.take_damage(p.pieces[i], mut d) } }
-    d
-}
-
 priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys } {
-    // Nothing under a solid piece that covers it all needs drawing.
-    let first: u64 = 0
-    let bare = true
-    for i in 0..p.pieces.len() { if p.pieces[i].solid.covers(r) { first = i; bare = false } }
-    if bare { fill(mut p.frame, p.width, r, scoot.world.BACKGROUND) }
-    for i in first..p.pieces.len() {
-        let piece = p.pieces[i]
+    let first = p.plan.first(r)
+    if first is .None { fill(mut p.frame, p.width, r, scoot.world.BACKGROUND) }
+    for i in (first ?? 0)..p.plan.pieces.len() {
+        let piece = p.plan.pieces[i]
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
         if !piece.spot.is_some() { fill(mut p.frame, p.width, part, piece.color); continue }
@@ -99,7 +59,7 @@ priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.
 }
 
 /// The pool behind `piece`, mapped at least as large as it is now.
-priv fn Painter.map_of(mut p: Painter, piece: scoot.world.Piece) -> scoot.sys.Map needs { scoot.sys.Sys } {
+pub fn Painter.map_of(mut p: Painter, piece: scoot.world.Piece) -> scoot.sys.Map needs { scoot.sys.Sys } {
     let free = p.maps.len()
     let i: u64 = 0
     while i < p.maps.len() {
@@ -182,7 +142,7 @@ priv fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world
 
 /// A step along the buffer for each pixel of the output, and where the first
 /// one starts, in 65,536ths: pixman's own arithmetic, so the pixels are too.
-priv fn walk(from: i64, count: i64, to: i64) -> (i64, i64) {
+pub fn walk(from: i64, count: i64, to: i64) -> (i64, i64) {
     let step = std.f64.to_i64(count.to_f64() / to.to_f64() * 65536.0)
     (step, (step + 1) / 2 + from * 65536 - 32768)
 }

@@ -1,0 +1,141 @@
+/// The GPU's picture against the CPU's. Only bench/no-card.sh lets these run:
+/// see there.
+namespace scoot.world
+
+/// How far apart two frames are at most, in one channel, and where.
+priv fn apart(a: Vec<u8>, b: Vec<u8>, width: u64) -> (u64, str) {
+    let (most, place): (u64, u64) = (0, 0)
+    for i in 0..a.len() {
+        if i % 4 == 3 { continue }
+        let d = if a[i] > b[i] { a[i] - b[i] } else { b[i] - a[i] }
+        if d.to_u64() > most { most = d.to_u64(); place = i }
+    }
+    (most, "${most} at ${place / 4 % width}, ${place / 4 / width}")
+}
+
+priv fn gpu_allowed() -> bool needs { std.sys.Env } { std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) }
+
+/// Clients do as they like; the GPU draws what changed, the CPU everything.
+priv fn draws_alike(seed: u64, mut g: scoot.glass.Gpu) -> (u64, str) needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } fails { std.os.Errno } {
+    let t = std.tape.fresh(seed)
+    let p = Play { w: World.new(400, 300), honest: true }
+    p.w.keymap = -1
+    for i in 0u32..2 { p.guests.push(greet(mut p.w, noise(i)?)) }
+    let painter = scoot.paint.Painter.new(400, 300)
+    painter.plan.forget()
+    let worst: (u64, str) = (0, "")
+    for step in 0..70 {
+        let k = t.pick(2)
+        if p.w.clients[p.guests[k].c].failed { break }
+        if t.pick(4) == 0 { outside(mut p, mut t) } else if t.pick(3) == 0 { let _ = tricks(mut p, k, mut t) } else { usual(mut p, k, mut t) }
+        for i in 0..2 { let _ = p.guests[i].hear(mut p.w) }
+        if t.pick(3) != 0 { continue }
+        p.w.settle()
+        let why = g.draw(mut painter, mut p.w)
+        if !why.is_empty() { worst = (256, why); break }
+        // Both map at the same place.
+        painter.close()
+        let whole = scoot.paint.Painter.new(400, 300)
+        whole.draw(mut p.w)
+        let d = apart(painter.frame, whole.frame, 400)
+        whole.close()
+        if d.0 > worst.0 { worst = (d.0, "seed ${seed}, step ${step}: ${d.1}") }
+    }
+    painter.close()
+    for guest in p.guests { p.w.part(guest.c) }
+    for fd in p.w.closing { scoot.sys.close(fd) }
+    worst
+}
+
+test "the GPU draws what the CPU draws" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        provide { scoot_gl.Loader, scoot_gl.Driver } {
+            if !gpu_allowed() { return }
+            let g = try { scoot.glass.Gpu.open(400, 300)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } }
+            let bad: Vec<str> = []
+            for seed in 0u64..24 {
+                let worst = draws_alike(seed, mut g)?
+                if worst.0 > 0 { bad.push(worst.1) }
+            }
+            dbg(g.copied)
+            g.close()
+            assert std.text.join(bad, "; ") == ""
+        }
+    }
+}
+
+/// Draws on both; where they differ, if they do.
+priv fn both_draw(mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: World) -> str needs { scoot.sys.Sys, scoot_gl.Driver } {
+    w.settle()
+    let why = g.draw(mut p, mut w)
+    if !why.is_empty() { return why }
+    p.close()
+    let whole = scoot.paint.Painter.new(8, 6)
+    whole.draw(mut w)
+    let d = apart(p.frame, whole.frame, 8)
+    whole.close()
+    if d.0 == 0 { "" } else { d.1 }
+}
+
+test "what changed out of sight is new when it comes back" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        provide { scoot_gl.Loader, scoot_gl.Driver } {
+            if !gpu_allowed() { return }
+            let g = try { scoot.glass.Gpu.open(8, 6)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } }
+            let colors: Vec<u32> = []
+            for i in 0u32..144 { colors.push(0xff000000 | (i / 48 + 1) * 0x500000 | i) }
+            let (w, fd) = wall(colors, 8, 0, .None)?
+            let p = scoot.paint.Painter.new(8, 6)
+            p.plan.forget()
+            let guest = Guest { c: 0 }
+            // Three pictures of 8 by 6, and a surface over the wallpaper.
+            let (s, sub, first, second, third) = (NEXT + 3, NEXT + 4, NEXT + 5, NEXT + 6, NEXT + 7)
+            scoot.ask.wl_compositor_create_surface(mut guest.out, COMPOSITOR, s)
+            scoot.ask.wl_subcompositor_get_subsurface(mut guest.out, SUBCOMPOSITOR, sub, s, NEXT)
+            for i in 0u32..3 { scoot.ask.wl_shm_pool_create_buffer(mut guest.out, POOL, first + i, i.to_i32() * 192, 8, 6, 32, 1) }
+            scoot.ask.wl_subsurface_set_desync(mut guest.out, sub)
+            scoot.ask.wl_surface_attach(mut guest.out, NEXT, first, 0, 0)
+            scoot.ask.wl_surface_damage(mut guest.out, NEXT, 0, 0, 8, 6)
+            scoot.ask.wl_surface_commit(mut guest.out, NEXT)
+            guest.say(mut w)
+            assert both_draw(mut g, mut p, mut w) == ""
+            // Covered, the wallpaper changes, and is uncovered.
+            scoot.ask.wl_surface_attach(mut guest.out, s, second, 0, 0)
+            scoot.ask.wl_surface_commit(mut guest.out, s)
+            guest.say(mut w)
+            assert both_draw(mut g, mut p, mut w) == ""
+            scoot.ask.wl_surface_attach(mut guest.out, NEXT, third, 0, 0)
+            scoot.ask.wl_surface_damage(mut guest.out, NEXT, 0, 0, 8, 6)
+            scoot.ask.wl_surface_commit(mut guest.out, NEXT)
+            guest.say(mut w)
+            assert both_draw(mut g, mut p, mut w) == ""
+            // The cover moves half away and changes there, then comes back.
+            scoot.ask.wl_subsurface_set_position(mut guest.out, sub, 5, 0)
+            scoot.ask.wl_surface_commit(mut guest.out, NEXT)
+            guest.say(mut w)
+            assert both_draw(mut g, mut p, mut w) == ""
+            scoot.ask.wl_surface_attach(mut guest.out, s, first, 0, 0)
+            scoot.ask.wl_surface_damage(mut guest.out, s, 0, 0, 8, 6)
+            scoot.ask.wl_surface_commit(mut guest.out, s)
+            guest.say(mut w)
+            assert both_draw(mut g, mut p, mut w) == ""
+            scoot.ask.wl_subsurface_set_position(mut guest.out, sub, 0, 0)
+            scoot.ask.wl_surface_commit(mut guest.out, NEXT)
+            guest.say(mut w)
+            assert both_draw(mut g, mut p, mut w) == ""
+            // Moved without news, nothing is copied that was on show before.
+            scoot.ask.wl_subsurface_set_position(mut guest.out, sub, 1, 1)
+            scoot.ask.wl_surface_commit(mut guest.out, NEXT)
+            guest.say(mut w)
+            assert both_draw(mut g, mut p, mut w) == ""
+            let before = g.copied
+            scoot.ask.wl_subsurface_set_position(mut guest.out, sub, 2, 1)
+            scoot.ask.wl_surface_commit(mut guest.out, NEXT)
+            guest.say(mut w)
+            assert "${both_draw(mut g, mut p, mut w)}${g.copied - before}" == "0"
+            assert !w.clients[0].failed
+            g.close()
+            scoot.sys.close(fd)
+        }
+    }
+}

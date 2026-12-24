@@ -1,0 +1,79 @@
+/// One frame to draw: every piece on the output, and where it differs from what
+/// was drawn last. Both renderers work from this and nothing else.
+namespace scoot.plan
+
+pub struct Plan {
+    /// Bottom first.
+    pub pieces: Vec<scoot.world.Piece> = []
+    pub damage: scoot.world.Damage = scoot.world.Damage {}
+    /// What was drawn last.
+    priv shown: Vec<scoot.world.Piece> = []
+    /// Nothing drawn before counts: the frame is new.
+    priv fresh: bool = false
+    /// How much each client has blended in this frame.
+    priv blended: Vec<i64> = []
+}
+
+pub fn Plan.new() -> Plan { Plan {} }
+
+/// How many screens' worth of see-through surfaces one client may pile up.
+/// Beyond it, it is stalling everyone.
+const MOST_SCREENS: i64 = 64
+
+/// Works out the next frame. Draw it, then say `drawn`.
+pub fn Plan.next(mut p: Plan, mut w: scoot.world.World) {
+    w.changed = false
+    w.scene(mut p.pieces)
+    // Without whoever that was; the next frame, after it is gone, is whole
+    // again.
+    if !p.affordable(mut w) { w.changed = true }
+    p.damage.clear()
+    p.changes(mut w)
+    if p.fresh {
+        p.damage.clear()
+        p.damage.add(scoot.world.Rect.sized(0, 0, w.width, w.height))
+    }
+}
+
+pub fn Plan.drawn(mut p: Plan) {
+    std.mem.swap(mut p.pieces, mut p.shown)
+    p.fresh = false
+}
+
+/// The next frame is drawn from nothing.
+pub fn Plan.forget(mut p: Plan) { p.fresh = true }
+
+/// Where drawing `r` may begin: nothing under a solid piece that covers it all
+/// needs it. `.None` when the background shows.
+pub fn Plan.first(p: Plan, r: scoot.world.Rect) -> Option<u64> {
+    let first: Option<u64> = .None
+    for i in 0..p.pieces.len() { if p.pieces[i].solid.covers(r) { first = .Some(i) } }
+    first
+}
+
+priv fn Plan.affordable(mut p: Plan, mut w: scoot.world.World) -> bool {
+    p.blended.clear()
+    for _ in 0..w.clients.len() { p.blended.push(0) }
+    for piece in p.pieces { if piece.alpha { p.blended[piece.spot.client] += piece.seen.area() } }
+    let fine = true
+    for c in 0..p.blended.len() {
+        if p.blended[c] <= w.width * w.height * MOST_SCREENS { continue }
+        fine = false
+        w.fail(c.to_u32(), 1, scoot.wl_display.ERROR_NO_MEMORY, "too much to draw")
+        p.pieces.retain { piece => piece.spot.client.to_u64() != c }
+    }
+    fine
+}
+
+priv fn Plan.changes(mut p: Plan, mut w: scoot.world.World) {
+    let (n, m) = (p.pieces.len(), p.shown.len())
+    // Most of the time nothing came, went or moved: only what lies between
+    // the first and the last difference has to be drawn anew.
+    let head: u64 = 0
+    while head < n && head < m && p.pieces[head].stands(p.shown[head]) { head += 1 }
+    let tail: u64 = 0
+    while tail < n - head && tail < m - head && p.pieces[n - 1 - tail].stands(p.shown[m - 1 - tail]) { tail += 1 }
+    for i in head..m - tail { p.damage.add(p.shown[i].seen) }
+    for i in head..n - tail { p.damage.add(p.pieces[i].seen) }
+    for i in 0..n { if p.pieces[i].spot.is_some() { w.take_damage(p.pieces[i], mut p.damage) } }
+}

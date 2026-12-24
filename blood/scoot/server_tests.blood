@@ -14,7 +14,7 @@ priv fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, 
 
 priv fn House.run(mut h: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
     for _ in 0..5 {
-        h.server.drawn_ns = 0
+        h.server.pace = scoot.pace.Pace.new()
         let _ = h.server.turn(mut h.waits, h.ready)
     }
 }
