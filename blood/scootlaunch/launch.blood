@@ -1,0 +1,129 @@
+/// What starting something takes, step by step: a call on the bus for a program
+/// that wants one, else its command, then a place among the user's services.
+/// Nothing is done here, only decided.
+namespace scootlaunch.launch
+
+/// What to do next.
+@derive(Copy, Eq, Hash, Show)
+pub enum Do {
+    /// Ask the running program over the bus.
+    Call
+    /// Run the command. With no bus to give it a scope it gets a session of its
+    /// own instead, so as not to end with us.
+    Run { alone: bool }
+    /// Move it into its scope.
+    Scope
+    Finish(End)
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum End { Activated, Scoped, Loose, Alone, Failed }
+
+/// How the last step went.
+@derive(Copy, Eq, Hash, Show)
+pub enum Went { Well, Badly }
+
+/// What is known before the first step.
+@derive(Copy, Eq, Hash, Show)
+pub struct Known { pub by_bus: bool, pub has_command: bool, pub bus: bool }
+
+pub fn first(k: Known) -> Do { if k.by_bus { .Call } else { command(k) } }
+
+priv fn command(k: Known) -> Do { if !k.has_command { .Finish(.Failed) } else { .Run { alone: !k.bus } } }
+
+pub fn after(k: Known, did: Do, went: Went) -> Do {
+    match (did, went) {
+        (.Call, .Well) => .Finish(.Activated)
+        (.Call, .Badly) => command(k)
+        (.Run { alone }, .Well) => if alone { .Finish(.Alone) } else { .Scope }
+        (.Run { .. }, .Badly) => .Finish(.Failed)
+        (.Scope, .Well) => .Finish(.Scoped)
+        // It runs all the same.
+        (.Scope, .Badly) => .Finish(.Loose)
+        (.Finish(e), _) => .Finish(e)
+    }
+}
+
+pub fn End.started(e: End) -> bool { e != .Failed }
+
+/// The program's name on the bus, or "" when its id is none.
+pub fn bus_name(id: str) -> str {
+    let name = app_id(id)
+    if dbus.is_bus_name(std.bytes.of_str(name)) { name } else { "" }
+}
+
+/// An id without `.desktop`.
+pub fn app_id(id: str) -> str { if id.ends_with(".desktop") { std.text.from_utf8_lossy(std.bytes.of_str(id)[..id.len - 8]) } else { id.clone() } }
+
+/// Where on the bus the program is, by the desktop entry specification; "" for
+/// a name that gives no path.
+pub fn bus_path(name: str) -> str {
+    let out: Vec<u8> = []
+    out.push('/')
+    for c in std.bytes.of_str(name) { out.push(if c == '.' { '/' } else if c == '-' { '_' } else { c }) }
+    if out.len() <= 512 && dbus.is_path(out) { std.text.from_utf8_lossy(out) } else { "" }
+}
+
+priv const MAX_UNIT: u64 = 96
+
+priv fn unit(text: str, dash: bool) -> str {
+    let out: Vec<u8> = []
+    let b = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < b.len() && out.len() < MAX_UNIT {
+        let c = scootkit.text.next_char(b, mut at)
+        let plain = c < 0x80 && std.text.is_ascii_alnum(c.to_u8()) || c == '.' || c == '_' || c == '-' && dash
+        out.push(if plain { c.to_u8() } else { '_' })
+    }
+    if out.len() == 0 { out.push('_') }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The scope's name, as systemd asks launchers to make it. `random` keeps two
+/// of one program apart.
+pub fn scope_name(name: str, random: u32) -> str { "app-scootlaunch-${unit(name, true)}-${std.text.fmt_hex_u64(random.to_u64(), 8)}.scope" }
+
+/// What stands for an entry's id when a command was typed: its program's name,
+/// with no dash that would read as the end of it.
+pub fn typed_name(program: str) -> str {
+    let b = std.bytes.of_str(program)
+    let from = b.len()
+    while from > 0 && b[from - 1] != '/' { from -= 1 }
+    unit(if from == b.len() { program.clone() } else { std.text.from_utf8_lossy(b[from..]) }, false)
+}
+
+/// A typed command's words: cut at spaces, no quoting.
+pub fn typed_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in std.text.split(text, " ") { if w != "" { out.push(w.clone()) } }
+    out
+}
+
+/// A program's name for a message, never a whole megabyte of it.
+pub fn short(name: str) -> str {
+    let b = std.bytes.of_str(name)
+    let (at, n) = (0u64, 0u64)
+    while at < b.len() && n < 128 { let _ = scootkit.text.next_char(b, mut at); n += 1 }
+    if at == b.len() { name.clone() } else { "${std.text.from_utf8_lossy(b[..at])}…" }
+}
+
+/// What an activation brings along: the token, if there is one.
+priv fn platform(mut w: dbus.Writer, token: str) {
+    let data = w.array(8)
+    if token != "" { w.text_entry("activation-token", std.bytes.of_str(token)) }
+    w.close(data)
+}
+
+/// The call that activates a program, or one of its actions.
+pub fn call(action: str, token: str) -> (str, str, dbus.Writer) {
+    let w = dbus.Writer.new()
+    if action == "" {
+        platform(mut w, token)
+        return ("Activate", "a{sv}", w)
+    }
+    w.text(std.bytes.of_str(action))
+    let nothing = w.array(1)
+    w.close(nothing)
+    platform(mut w, token)
+    ("ActivateAction", "sava{sv}", w)
+}

@@ -1,0 +1,42 @@
+namespace scootlaunch.launch
+
+/// Every way a start can go: at most one command, never after an activation;
+/// a scope only for what runs and where a bus is; failed only when nothing ran.
+test "nothing is started twice, and only what could not start has failed" {
+    let paths: u64 = 0
+    for bits in 0..8u32 {
+        let k = Known { by_bus: bits & 1 != 0, has_command: bits & 2 != 0, bus: bits & 4 != 0 }
+        for luck in 0..8u32 {
+            let (ran, scoped, activated, left) = (false, false, false, luck)
+            let now = first(k)
+            for step in 0..5u32 {
+                let went: Went = if left & 1 == 0 { .Well } else { .Badly }
+                match now {
+                    .Finish(e) => {
+                        assert e.started() == (ran || activated) && after(k, now, went) == now
+                        assert (e == .Activated) == activated && (e == .Scoped) == scoped && (e == .Alone) == (ran && !k.bus) && (e == .Loose) == (ran && k.bus && !scoped)
+                        paths += 1
+                        break
+                    }
+                    .Call => { assert k.by_bus && step == 0; activated = went == .Well }
+                    .Run { alone } => { assert k.has_command && !ran && !activated && alone == !k.bus; ran = went == .Well }
+                    .Scope => { assert ran && k.bus; scoped = went == .Well }
+                }
+                now = after(k, now, went)
+                left = left >> 1
+                assert step < 4
+            }
+        }
+    }
+    assert paths == 64
+}
+
+test "ids become names on the bus, paths and scopes" {
+    assert bus_name("org.gnome.Text-Editor.desktop") == "org.gnome.Text-Editor" && bus_path("org.gnome.Text-Editor") == "/org/gnome/Text_Editor"
+    assert bus_name("firefox.desktop") == "" && bus_name("") == "" && bus_name("a..b") == ""
+    assert scope_name("org.x.Y-é.desktop", 0xab) == "app-scootlaunch-org.x.Y-_.desktop-000000ab.scope"
+    assert scope_name("", 1) == "app-scootlaunch-_-00000001.scope" && scope_name("a".repeat(200), 1).len == 16 + 96 + 15
+    assert typed_name("/usr/bin/x-term") == "x_term" && typed_name("a/") == "a_" && typed_name("") == "_"
+    assert typed_words("  a  b ") == ["a", "b"] && typed_words("  ").len() == 0
+    assert short("é".repeat(128)) == "é".repeat(128) && short("é".repeat(129)) == "${"é".repeat(128)}…"
+}

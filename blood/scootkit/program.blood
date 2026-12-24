@@ -1,0 +1,52 @@
+/// Programs that outlive the one that starts them: what a launcher runs. They
+/// print where it does, read nothing, and nobody here waits for them.
+namespace scootkit.proc
+
+pub struct Program {
+    pub argv: Vec<str>
+    /// Where it starts; empty is where this program is.
+    pub folder: str = ""
+    /// Names of the environment it must not see.
+    pub without: Vec<str> = []
+    /// "NAME=value", on top of the rest.
+    pub with: Vec<str> = []
+    /// In a session of its own, so that nothing sent to ours reaches it.
+    pub alone: bool = false
+}
+
+priv fn named(pair: [u8], name: str) -> bool { pair.len() > name.len && pair[name.len] == '=' && pair.starts_with(std.bytes.of_str(name)) }
+
+/// Starts it; its process id.
+pub fn Program.start(p: Program) -> i32 needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    if p.argv.len() == 0 { fail std.os.Errno { code: std.os.EINVAL } }
+    for a in p.argv { if a.contains("\0") { fail std.os.Errno { code: std.os.EINVAL } } }
+    let env = Words {}
+    for e in std.os.environ_bytes() { if !p.without.any({ name => named(e, name) }) { env.add(e) } }
+    for e in p.with { env.add(std.bytes.of_str(e)) }
+    env.seal()
+    let args = words(p.argv)
+    let program = std.bytes.of_str(p.argv[0])
+    program.push_byte(0)
+    let folder = std.bytes.of_str(p.folder)
+    folder.push_byte(0)
+    let actions: [u64; 32] = [0; 32]
+    let attrs: [u64; 64] = [0; 64]
+    let none: [u64; 16] = [0; 16]
+    let pipes: [u64; 16] = [0; 16]
+    pipes[0] = 1 << 12
+    let _ = scootkit.sys.Sys.actions_init(mut actions)
+    let _ = scootkit.sys.Sys.attrs_init(mut attrs)
+    let _ = scootkit.sys.Sys.actions_open(mut actions, 0, b"/dev/null\x00", 0, 0)
+    if p.folder != "" { let _ = scootkit.sys.Sys.actions_folder(mut actions, folder) }
+    // SIGPIPE back to its default, no signal blocked.
+    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, if p.alone { 4 | 8 | 0x80 } else { 4 | 8 })
+    let _ = scootkit.sys.Sys.attrs_defaults(mut attrs, pipes)
+    let _ = scootkit.sys.Sys.attrs_mask(mut attrs, none)
+    let pid: [u8; 8] = [0; 8]
+    scootkit.sys.any_pages()
+    let code = scootkit.sys.Sys.posix_spawnp(mut pid, program, actions, attrs, args.raw, env.raw)
+    let _ = scootkit.sys.Sys.actions_destroy(mut actions)
+    let _ = scootkit.sys.Sys.attrs_destroy(mut attrs)
+    if code != 0 { fail std.os.Errno { code } }
+    std.bytes.load_u32_le(pid, 0).to_i32()
+}

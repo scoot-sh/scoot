@@ -1,0 +1,191 @@
+/// Starts programs, as `launch` decides, and remembers that it did.
+namespace scootlaunch.start
+
+/// How long the bus may take over each thing it is asked.
+priv const BUS_MS: u64 = 500
+/// How long another launcher may keep us from the history. The program runs by
+/// then: only a count is at stake.
+priv const HISTORY_MS: u64 = 250
+
+/// What to start.
+pub struct Job {
+    /// What the history knows it by.
+    pub key: str
+    /// What its scope is called after: the entry's id.
+    pub name: str
+    pub argv: Vec<str>
+    pub folder: str = ""
+    pub by_bus: bool = false
+    /// The entry's action, if one was chosen.
+    pub action: str = ""
+}
+
+pub fn Job.entry(e: scootlaunch.entry.Entry, action: Option<u64>) -> Job {
+    let j = Job { key: e.id.clone(), name: e.id.clone(), argv: [], folder: e.workdir.clone(), by_bus: e.bus }
+    if action is .Some(k) {
+        j.action = e.actions[k].id.clone()
+        j.key = "${e.id}#${j.action}"
+        j.argv = e.actions[k].exec.clone()
+    } else { j.argv = e.exec.clone() }
+    j
+}
+
+/// A command as it was typed or found on PATH.
+pub fn Job.command(argv: Vec<str>) -> Job { Job { key: "run:${argv[0]}", name: scootlaunch.launch.typed_name(argv[0]), argv: argv.clone() } }
+
+pub struct Report {
+    pub end: scootlaunch.launch.End
+    pub pid: i32 = 0
+    pub unit: str = ""
+    /// What the history is to count.
+    pub key: str
+}
+
+/// Nothing was started.
+pub struct Failed { pub why: str }
+
+pub fn warn(why: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlaunch: ${why}\n")) }
+
+pub fn Job.start(j: Job, token: str) -> Report needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Failed } {
+    let (bus, why) = find_bus()
+    let known = scootlaunch.launch.Known { by_bus: j.by_bus, has_command: j.argv.len() > 0, bus: bus != .Unusable }
+    let r = Report { end: .Failed, key: j.key.clone() }
+    let step = scootlaunch.launch.first(known)
+    loop {
+        let went: scootlaunch.launch.Went = .Well
+        match step {
+            .Finish(e) => {
+                if !e.started() { fail Failed { why: if why == "" { "nothing to launch: no Exec and no activation" } else { why } } }
+                r.end = e
+                return r
+            }
+            .Call => {
+                why = if known.bus { j.call(bus, token, BUS_MS) } else { why }
+                if why == "" { r.key = j.name.clone() } else {
+                    went = .Badly
+                    if known.has_command { warn("${why}, falling back to Exec") }
+                }
+            }
+            .Run { alone } => {
+                why = ""
+                r.pid = j.run(token, alone) catch { std.os.Errno { code } => {
+                    why = "cannot start ${scootlaunch.launch.short(j.argv[0])}: ${scootlaunch.files.told(code)}"
+                    went = .Badly
+                    0
+                } }
+            }
+            .Scope => {
+                r.unit = scootlaunch.launch.scope_name(j.name, random())
+                dbus.move_to_scope(bus, r.unit, r.pid.to_u32(), "scootlaunch ${j.name}", "app.slice", BUS_MS) catch { dbus.Unanswered { why: refused } => {
+                    warn("${refused}; the app keeps running")
+                    r.unit = ""
+                    went = .Badly
+                } }
+            }
+        }
+        step = scootlaunch.launch.after(known, step, went)
+    }
+}
+
+/// The session bus, if anyone answers there, or why not.
+priv fn find_bus() -> (dbus.Address, str) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys } {
+    let address = dbus.session_bus(std.bytes.of_str(std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? ""), std.bytes.of_str(std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""))
+    if address == .Unusable { return (address, "no session bus: set DBUS_SESSION_BUS_ADDRESS or XDG_RUNTIME_DIR") }
+    let fd = dbus.sys.dial(address) catch { std.os.Errno { code } => {
+        let place = if address is .Path(p) { " at ${std.text.from_utf8_lossy(p)}" } else { "" }
+        return (.Unusable, "cannot reach the session bus${place}: ${scootlaunch.files.told(code)}")
+    } }
+    dbus.sys.close(fd)
+    (address, "")
+}
+
+/// Asks the program over the bus; why it would not, or "".
+priv fn Job.call(j: Job, bus: dbus.Address, token: str, ms: u64) -> str needs { std.os.Libc, dbus.sys.Sys } {
+    let name = scootlaunch.launch.bus_name(j.name)
+    if name == "" { return "cannot activate ${scootlaunch.launch.short(j.name)}: its bus name is not a bus name" }
+    let path = scootlaunch.launch.bus_path(name)
+    if path == "" { return "cannot activate ${scootlaunch.launch.short(j.name)}: its object path is not a path" }
+    let (member, signature, w) = scootlaunch.launch.call(j.action, token)
+    if w.bad { return "cannot activate: the call does not fit" }
+    let a = dbus.call_once(bus, dbus.Request { to: name, path, interface: "org.freedesktop.Application", member, signature, body: w.out }, ms) catch { dbus.Unanswered { why } => return why }
+    if a.signature.len() > 0 { "activation answered out of shape" } else { "" }
+}
+
+priv fn folder(path: str) -> bool needs { std.os.Libc } {
+    path.starts_with("/") && (try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind == .Dir } catch { std.os.Errno { .. } => false })
+}
+
+priv fn Job.run(j: Job, token: str, alone: bool) -> i32 needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    // A token that was ours is spent, and somebody else's focus.
+    let p = scootkit.proc.Program { argv: j.argv.clone(), without: ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"], alone }
+    p.folder = if folder(j.folder) { j.folder.clone() } else if folder(home) { home } else { "" }
+    if token != "" {
+        p.with.push("XDG_ACTIVATION_TOKEN=${token}")
+        // What X programs know.
+        if std.sys.Env.var("DISPLAY") is .Some(_) { p.with.push("DESKTOP_STARTUP_ID=${token}") }
+    }
+    p.start()?
+}
+
+priv fn random() -> u32 needs { std.os.Libc, scootkit.sys.Sys } {
+    let b: [u8; 4] = [0; 4]
+    try {
+        let fd = std.os.open("/dev/urandom", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        if fd.read(mut b)? == 4 { return std.bytes.load_u32_le(b, 0) }
+    } catch { std.os.Errno { .. } => {} }
+    scootkit.sys.Sys.getpid().to_u32() ^ (std.perf.now_ns() & 0xffffffff).to_u32()
+}
+
+/// Counts one more start of `key` in the history below `state`. Launchers take
+/// turns, so none undoes another's count, and the file is replaced whole, so one
+/// that ends half way leaves the old one.
+pub fn remember(state: str, key: str, now: u64) -> bool needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    if state == "" { return false }
+    let dir = scootlaunch.files.join(state, "scootlaunch")
+    std.os.mkdir_all(dir) catch { std.os.Errno { .. } => return false }
+    let lock = wait_for(scootlaunch.files.join(dir, "history.lock")) catch { Busy { .. } => return false }
+    defer std.os.close_quiet(move lock)
+    let path = scootlaunch.files.join(dir, "history")
+    let h = past(state)
+    if !h.started(key, now) { return false }
+    let next = "${path}.new"
+    try {
+        // Always the same name, which only the holder of the lock uses: one
+        // that ends half way leaves no more than this behind.
+        let fd = std.os.open(next, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o644)?
+        defer std.os.close_quiet(move fd)
+        fd.write_all(h.bytes())?
+        std.os.sync_as(fd, .Ordered)?
+        std.os.rename(next, path)?
+        true
+    } catch { std.os.Errno { .. } => false }
+}
+
+pub fn past(state: str) -> scootlaunch.history.History needs { std.sys.Fs } {
+    if state == "" { return scootlaunch.history.History.new() }
+    let bytes = std.sys.Fs.read_regular_bounded(scootlaunch.files.join(state, "scootlaunch/history"), scootlaunch.history.MAX_READ) catch { std.sys.IoError { .. } => return scootlaunch.history.History.new() }
+    scootlaunch.history.read(bytes.view_of())
+}
+
+priv struct Busy {}
+
+priv fn wait_for(path: str) -> std.os.Fd needs { std.sys.Clock, std.os.Libc } fails { Busy } {
+    for _ in 0..HISTORY_MS / 5 {
+        let code: i32 = try { return std.os.lock_file(path)? } catch { std.os.Errno { code } => code }
+        if code != std.os.EAGAIN { fail Busy {} }
+        std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 })
+    }
+    fail Busy {}
+}
+
+/// What `--run-id` prints.
+pub fn Report.json(r: Report) -> str {
+    match r.end {
+        .Activated => "{\"ok\":true,\"activated\":true}\n"
+        .Alone => "{\"ok\":true,\"detached\":true}\n"
+        .Scoped => "{\"ok\":true,\"pid\":${r.pid},\"scope\":\"${r.unit}\"}\n"
+        .Loose | .Failed => "{\"ok\":true,\"pid\":${r.pid}}\n"
+    }
+}
