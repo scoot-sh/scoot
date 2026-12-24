@@ -22,7 +22,7 @@ Rust places are under `crates/`, Blood's under `blood/`.
 | Packaging and checks | 0 | 2 |
 | **Together (2 rows)** | **0** | **2** |
 
-Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
+What is there by name but does otherwise: `PARITY.md`. Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
 the config keys of the launcher, notifications, lock and looks, and the D-Bus names used.
 
