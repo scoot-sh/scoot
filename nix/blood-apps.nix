@@ -238,7 +238,7 @@ in
     inputsFrom = [ all ];
     packages = [
       git
-      curl
+      (lib.getBin curl)
     ];
     LIBRARY_PATH = lib.makeLibraryPath [
       libxkbcommon
