@@ -196,7 +196,7 @@ priv fn Pen.simple(mut p: Pen, f: scootui.draw.font.File, d: scootui.draw.font.T
 }
 
 /// How many bytes a part of a compound glyph takes.
-priv fn part_size(flags: u64) -> u64 {
+fn part_size(flags: u64) -> u64 {
     let scale: u64 = if flags & 8 != 0 { 2 } else if flags & 64 != 0 { 4 } else if flags & 128 != 0 { 8 } else { 0 }
     (if flags & 1 != 0 { 8 } else { 6 }) + scale
 }

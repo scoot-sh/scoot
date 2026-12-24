@@ -1,4 +1,4 @@
-/// The pixels of a band, XRGB, and what the painters do to them.
+/// The pixels of a band, ARGB multiplied by their alpha, and what the painters do to them.
 namespace scootui.draw.layer
 
 pub struct Layer {
@@ -24,15 +24,15 @@ pub fn level(share: f32) -> u32 { (std.f32.clamp(share, 0.0, 1.0) * 255.0).round
 
 pub fn Layer.all(l: Layer) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: 0, y: 0, w: l.width, h: l.height } }
 
-/// A color as two words, red and blue in one and green in the other, so that
-/// one multiplication does two channels.
+/// A color as two words, red and blue in one, alpha and green in the other, so
+/// that one multiplication does two channels.
 @derive(Copy)
 priv struct Halves {
     rb: u32
-    g: u32
+    ag: u32
 }
 
-priv fn halves(c: scootkit.tile.Color) -> Halves { Halves { rb: c.r.to_u32() << 16 | c.b.to_u32(), g: c.g.to_u32() } }
+priv fn halves(c: scootkit.tile.Color) -> Halves { Halves { rb: c.r.to_u32() << 16 | c.b.to_u32(), ag: 0xff_0000 | c.g.to_u32() } }
 
 priv const ODD: u32 = 0xff00ff
 
@@ -42,20 +42,20 @@ priv const ODD: u32 = 0xff00ff
 priv fn Halves.over(h: Halves, under: u32, alpha: u32) -> u32 {
     let keep = 255 - alpha
     let rb = h.rb * alpha + (under & ODD) * keep + 0x80_0080
-    let g = h.g * alpha + (under >> 8 & 0xff) * keep + 0x80
-    0xff000000 | (rb + (rb - 0x1_0001 >> 8 & ODD)) >> 8 & ODD | (g + (g - 1 >> 8)) & 0xff00
+    let ag = h.ag * alpha + (under >> 8 & ODD) * keep + 0x80_0080
+    (rb + (rb - 0x1_0001 >> 8 & ODD)) >> 8 & ODD | (ag + (ag - 0x1_0001 >> 8 & ODD)) & 0xff00_ff00
 }
 
 /// `over` for four pixels.
 @overflow(wrap)
 priv fn Halves.over4(h: Halves, under: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
-    let (odd, eight, low) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0xff))
+    let (odd, eight, half, one) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0x80_0080), std.simd.u32x4.splat(0x1_0001))
     let keep = std.simd.u32x4.splat(255) - alpha
-    let rb = std.simd.u32x4.splat(h.rb) * alpha + (under & odd) * keep + std.simd.u32x4.splat(0x80_0080)
-    let g = std.simd.u32x4.splat(h.g) * alpha + (under >> eight & low) * keep + std.simd.u32x4.splat(0x80)
-    let rb = rb + ((rb - std.simd.u32x4.splat(0x1_0001)) >> eight & odd)
-    let g = g + ((g - std.simd.u32x4.splat(1)) >> eight)
-    std.simd.u32x4.splat(0xff000000) | rb >> eight & odd | g & std.simd.u32x4.splat(0xff00)
+    let rb = std.simd.u32x4.splat(h.rb) * alpha + (under & odd) * keep + half
+    let ag = std.simd.u32x4.splat(h.ag) * alpha + (under >> eight & odd) * keep + half
+    let rb = rb + ((rb - one) >> eight & odd)
+    let ag = ag + ((ag - one) >> eight & odd)
+    rb >> eight & odd | ag & std.simd.u32x4.splat(0xff00_ff00)
 }
 
 pub fn Layer.blend(mut l: Layer, x: i64, y: i64, color: scootkit.tile.Color, alpha: u32) {

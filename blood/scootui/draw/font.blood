@@ -30,7 +30,15 @@ pub struct File {
     os2: Table
     /// The character maps, in the file's order.
     maps: Vec<u64>
+    /// Where outlines are read as they are wanted, for a font opened so; those
+    /// that were lie after everything else in `data`.
+    shelf: Option<Shelf> = .None
+    /// The ones read, by glyph.
+    have: Map<u64, Table> = Map.new()
 }
+
+@derive(Copy)
+struct Shelf { file: i32, glyf: u64 }
 
 /// One of a variable font's axes.
 @derive(Copy)
@@ -68,7 +76,10 @@ pub fn File.read(path: str) -> File needs { std.sys.Fs } fails { Unusable } {
     try { File.parse(move data)? } catch { Unusable { why } => fail Unusable { why: "$path: $why" } }
 }
 
-pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } {
+pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } { File.of(move data, .None)? }
+
+/// `glyf` is where the outlines are, when that is not in `data`.
+priv fn File.of(move data: Vec<u8>, glyf: Option<Table>) -> File fails { Unusable } {
     let none = Table { at: 0, len: 0 }
     let f = File { data: move data, units: 0.0, glyf: none, gvar: none, loca: none, long_loca: false, hmtx: none, advances: 0, glyphs: 0, hvar: none, mvar: none, avar: none, fvar: none, hhea: none, os2: none, maps: [] }
     let magic = f.u32(0)
@@ -76,7 +87,7 @@ pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } {
     let head = f.table(0x68656164)
     f.units = f.u16(head.at + 18).to_f32()
     f.long_loca = f.u16(head.at + 50) != 0
-    f.glyf = f.table(0x676c7966)
+    f.glyf = glyf ?? f.table(GLYF)
     f.loca = f.table(0x6c6f6361)
     f.gvar = f.table(0x67766172)
     f.hmtx = f.table(0x686d7478)
@@ -92,6 +103,87 @@ pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } {
     f.find_maps()
     if f.maps.len() == 0 { fail Unusable { why: "it has no Unicode character map" } }
     f
+}
+
+/// The tables this reads, but for the outlines, which are most of a font.
+priv const WANTED: [u64; 12] = [0x68656164, 0x6c6f6361, 0x67766172, 0x686d7478, 0x68686561, 0x6d617870, 0x48564152, 0x4d564152, 0x61766172, 0x66766172, 0x4f532f32, 0x636d6170]
+
+/// Opens the font at `path` but leaves its outlines there: `fetch` a glyph
+/// before it is drawn. A megabyte of font so costs some tens of kilobytes.
+pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
+    try {
+        let s = std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?)
+        let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?)
+        errdefer std.os.close_quiet(std.os.from_raw(file))
+        if s.kind != .File || s.len > MAX_FILE { fail Unusable { why: "cannot read $path" } }
+        let head: Vec<u8> = []
+        let _ = head.read_at(file, 0, 12)?
+        if head.len() < 12 { fail Unusable { why: "$path: not a TrueType font" } }
+        let count = std.bytes.load_u16_be(head, 4).to_u64()
+        let all: Vec<u8> = []
+        let _ = all.read_at(file, 12, count * 16)?
+        // A font of its own is put together, of what is wanted.
+        let data = Vec.with_capacity<u8>(65536)
+        data.push_bytes(head.view_of())
+        for _ in 0..WANTED.len() * 16 { data.push_byte(0) }
+        let (glyf, n) = (Table { at: 0, len: 0 }, 0u64)
+        for i in 0..all.len() / 16 {
+            let tag = std.bytes.load_u32_be(all, i * 16).to_u64()
+            let t = Table { at: std.bytes.load_u32_be(all, i * 16 + 8).to_u64(), len: std.bytes.load_u32_be(all, i * 16 + 12).to_u64() }
+            if t.at + t.len > s.len { continue }
+            if tag == GLYF && glyf.len == 0 { glyf = t }
+            if n == WANTED.len() || !WANTED.any({ w => w == tag }) { continue }
+            let part: Vec<u8> = []
+            let _ = part.read_at(file, t.at, t.len)?
+            if part.len() != t.len { continue }
+            put_u32(mut data, 12 + n * 16, tag)
+            put_u32(mut data, 20 + n * 16, data.len())
+            put_u32(mut data, 24 + n * 16, t.len)
+            data.push_bytes(part.view_of())
+            n += 1
+        }
+        data[4] = 0
+        data[5] = n.to_u8()
+        let f = File.of(move data, .Some(glyf))?
+        f.shelf = .Some(Shelf { file, glyf: glyf.at })
+        f
+    } catch {
+        std.os.Errno { .. } => fail Unusable { why: "cannot read $path" }
+        Unusable { why } => fail Unusable { why: if why.starts_with("cannot read") || why.starts_with(path) { why } else { "$path: $why" } }
+    }
+}
+
+priv const GLYF: u64 = 0x676c7966
+
+priv fn put_u32(mut into: Vec<u8>, at: u64, v: u64) { for i in 0..4u64 { into[at + i] = (v >> (24 - i.to_u32() * 8) & 0xff).to_u8() } }
+
+/// Whether glyph `id` has an outline that was not fetched yet.
+pub fn File.lacks(f: File, id: u64) -> bool {
+    f.shelf is .Some(_) && f.placed(id).len > 0 && !f.have.contains(id)
+}
+
+/// Gets the outline of glyph `id`, and of what it is made up of, from the file.
+pub fn File.fetch(mut f: File, id: u64) needs { std.os.Libc } {
+    if !f.lacks(id) { return }
+    let place = f.placed(id)
+    let at = f.data.len()
+    if f.shelf is .Some(shelf) {
+        // What cannot be read is drawn as nothing, and not asked for again.
+        let part: Vec<u8> = []
+        let _ = part.read_at(shelf.file, shelf.glyf + place.at, place.len) ?? 0
+        let whole = part.len() == place.len
+        if whole { f.data.push_bytes(part.view_of()) }
+        f.have.insert(id, Table { at, len: if whole { place.len } else { 0 } })
+    }
+    let d = f.outline(id)
+    if d.len == 0 || f.i16(d.at) >= 0 { return }
+    let next = d.at + 10
+    while next + 6 <= d.at + d.len {
+        let flags = f.u16(next)
+        f.fetch(f.u16(next + 2))
+        if flags & 32 == 0 { return }
+        next += scootui.draw.outline.part_size(flags)
+    }
 }
 
 priv fn File.table(f: File, tag: u64) -> Table {
@@ -156,11 +248,18 @@ priv fn File.segmented(f: File, map: u64, c: u64) -> u64 {
     if id == 0 { 0 } else { (id + delta) & 0xffff }
 }
 
-/// Where the outline of glyph `id` is; empty for a blank one.
+/// Where the outline of glyph `id` is in `data`; empty for a blank one.
 pub fn File.outline(f: File, id: u64) -> Table {
+    if f.shelf is .Some(_) { return f.have.get(id) ?? Table { at: 0, len: 0 } }
+    let t = f.placed(id)
+    if t.len == 0 { t } else { Table { at: f.glyf.at + t.at, len: t.len } }
+}
+
+/// The same, from the start of the outlines.
+priv fn File.placed(f: File, id: u64) -> Table {
     if id >= f.glyphs { return Table { at: 0, len: 0 } }
     let (from, to) = if f.long_loca { (f.u32(f.loca.at + id * 4), f.u32(f.loca.at + id * 4 + 4)) } else { (f.u16(f.loca.at + id * 2) * 2, f.u16(f.loca.at + id * 2 + 2) * 2) }
-    if to <= from || to > f.glyf.len { Table { at: 0, len: 0 } } else { Table { at: f.glyf.at + from, len: to - from } }
+    if to <= from || to > f.glyf.len { Table { at: 0, len: 0 } } else { Table { at: from, len: to - from } }
 }
 
 /// The advance of glyph `id` before its axes move it.
