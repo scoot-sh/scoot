@@ -365,6 +365,7 @@ class Machine:
         if path.startswith("/dev/dri/card"):
             if path != "/dev/dri/card0" or self.dead:
                 raise Refused(E.ENOENT, path)
+            self.on_order("OPEN", None)
             # A pipe that has a device's number, as Rust looks for.
             r, w = os.openpty()
             tty.setraw(w)
@@ -474,14 +475,17 @@ class Machine:
                 self.bad(f"{name} while the screen is someone else's")
             raise Refused(E.EACCES, "not the master")
         data = bytearray(self.get(line, at, size))
-        for f in self.faults:
-            if f[0] == name and f[2] > 0 and (f[3] is None or f[3](self, data)):
-                f[2] -= 1
-                raise Refused(f[1], "on order")
+        self.on_order(name, data)
         ret = getattr(self, "do_" + name.lower())(line, data)
         if request >> 30 & 2:
             self.put(line, at, bytes(data))
         return ret or 0
+
+    def on_order(self, name, data):
+        for f in self.faults:
+            if f[0] == name and f[2] > 0 and (f[3] is None or f[3](self, data)):
+                f[2] -= 1
+                raise Refused(f[1], "on order")
 
     def refuse(self, name, code, times=1, when=None):
         with self.lock:

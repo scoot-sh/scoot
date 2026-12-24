@@ -517,6 +517,34 @@ def race_lost():
     r.still_pictures()
 
 
+@blood_only("it gives up on the card, or was not tried")
+def taken_while_taking():
+    """The seat goes just when the card is fetched anew: it gives nothing then, and that is no lost card."""
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    m = r.machine
+    r.foot("one")
+    for leaves in (False, True, True):
+        m.away()
+        r.until(lambda: not m.owed, "it lets go")
+        m.loses_race = True
+        m.refused.clear()
+        m.refuse("OPEN", 1)
+        m.back()
+        m.loses_race = False
+        r.until(lambda: any(f[0] == "OPEN" and f[2] == 0 for f in m.faults), "the card is asked for in vain", 8)
+        m.faults.clear()
+        if leaves:
+            m.away()
+            r.until(lambda: not m.owed, "it lets go again")
+            m.plug("HDMI-A-1", "800x600*")
+            m.back()
+        r.until(lambda: m.master, "it has the card again", 8)
+        r.still_pictures()
+    typed(r, "after")
+    r.still_pictures()
+
+
 @scene
 def seat_gone():
     """The daemon that hands out the seat ends."""
