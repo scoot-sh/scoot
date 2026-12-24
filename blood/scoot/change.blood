@@ -192,7 +192,7 @@ priv fn Server.apply(s: Server, name: str, number: Option<u64>) -> scootkit.proc
     let argv: Vec<str> = [std.sys.Process.self_path() ?? "scoot", "look", "apply", name.clone(), "--from-compositor"]
     if number is .Some(n) { argv.push("--only-if-generation=${n}") }
     argv.push("--json")
-    try { scootkit.proc.start(argv, s.told, true)? } catch { std.os.Errno { code } => fail no("could not start `scoot look apply ${name}`: ${spoken(code)}") }
+    try { scootkit.proc.start_modest(argv, s.told, true, s.first_files)? } catch { std.os.Errno { code } => fail no("could not start `scoot look apply ${name}`: ${spoken(code)}") }
 }
 
 /// Lets the core know, and does what it says. `r` is what the program that

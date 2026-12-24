@@ -24,8 +24,6 @@ pub extern service Sys {
     fn poll(@ptr mut all: [u8], n: u64, ms: i32) -> i32 fails { std.os.Errno } = "poll"
     fn ioctl(fd: i32, request: u64, ...arg: u64) -> i32 fails { std.os.Errno } = "ioctl"
     fn eventfd(from: u32, flags: i32) -> i32 fails { std.os.Errno } = "eventfd"
-    fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
-    fn getrlimit(what: i32, @ptr mut limits: [u8]) -> i32 fails { std.os.Errno } = "getrlimit"
 }
 
 /// Reusable `msghdr`, `iovec` and control buffers (64-bit Linux layouts).
@@ -122,18 +120,17 @@ pub fn sealed_not(size: i64) -> i32 needs { Sys } fails { std.os.Errno } {
     fd
 }
 
+/// More than this gains nothing: it is what the Rust version takes.
+const MOST_FILES: u64 = 65_536
+
 /// Set once at the start: no 2 MB pages for a small heap, and as many
-/// descriptors as we may have. Returns how many that is.
-pub fn prepare() -> u64 needs { Sys } {
+/// descriptors as we may have. Returns how many we had, for what we start,
+/// and have now.
+pub fn prepare() -> (u64, u64) needs { Sys, scootkit.sys.Sys } {
     let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0
-    let limits: [u8; 16] = [0; 16]
-    if (Sys.getrlimit(7, mut limits) ?? -1) == 0 {
-        let most = std.bytes.load_u64_le(limits, 8)
-        std.bytes.store_u64_le_slice(mut limits, 0, most)
-        let _ = Sys.setrlimit(7, limits) ?? 0
-        return most
-    }
-    1024
+    let first = scootkit.sys.have_files(MOST_FILES)
+    let now = scootkit.sys.have_files(MOST_FILES)
+    if first == 0 { (1024, 1024) } else { (first, now) }
 }
 
 // Client memory, mapped. The client can cut the file at any time, and then
