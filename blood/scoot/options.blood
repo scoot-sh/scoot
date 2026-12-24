@@ -1,7 +1,7 @@
-/// `config.toml`: what can be set, with the Rust compositor's limits and
-/// defaults. A wrong key or a wrong kind of value refuses the whole file; a
-/// value out of range is brought into it and noted. What this compositor does
-/// not do yet is checked all the same, and named.
+/// `config.toml` read, over the look that is worn. `scoot.settings` has the
+/// keys; here is what they set. A wrong key or a wrong kind of value refuses
+/// the whole file; a value out of range is brought into it and noted. What this
+/// compositor does not do yet is checked all the same, and named.
 namespace scoot.options
 
 @derive(Copy, Eq, Show)
@@ -22,11 +22,20 @@ pub struct Output {
 @derive(Eq)
 pub struct Shortcut { pub app: str, pub name: str, pub keys: str }
 
+/// A word that a setting which `keeps` does not know.
+pub struct Stray { pub key: scoot.settings.Key, pub word: str }
+
 /// A setting that was read and that nothing here obeys yet.
 @derive(Eq)
 pub struct Later { pub key: str, pub value: str }
 
 pub struct Options {
+    /// By their places in `scoot.settings.ROWS`; most of what follows is made
+    /// from them.
+    pub values: Vec<scoot.settings.Value> = []
+    /// Those the session began with: some count only then.
+    pub begun: Vec<scoot.settings.Value> = []
+    pub strays: Vec<Stray> = []
     pub layout: scoot_core.Config = scoot_core.Config {}
     pub look: scoot.world.Look = scoot.world.Look {}
     pub pointer: scoot.world.Pointer = scoot.world.Pointer {}
@@ -42,9 +51,8 @@ pub struct Options {
     /// How far to scroll for one step, where a device has no steps.
     pub step: f64 = 60.0
     pub scope: Scope = .All
-    pub bad_scope: Option<str> = .None
-    pub switcher: Vec<str> = switcher_command()
-    pub lock: Vec<str> = lock_command()
+    pub switcher: Vec<str> = []
+    pub lock: Vec<str> = []
     /// Seconds without input until the session locks; 0 is never.
     pub idle: u64 = 0
     pub reduce_transparency: bool = false
@@ -55,6 +63,7 @@ pub struct Options {
     pub binds: Vec<toml.Entry> = []
     pub shortcuts: Vec<Shortcut> = []
     pub bad_shortcuts: Vec<ipc.SkippedBind> = []
+    pub wallpaper: Option<scoot.wallpaper.Sheet> = .None
     pub later: Vec<Later> = []
     pub notes: Vec<str> = []
     /// What is set here and by the look that is worn too; of that, the colors
@@ -68,231 +77,191 @@ pub struct Options {
     /// X programs can run; and how they are drawn on a scale between whole ones.
     pub xwayland: bool = false
     pub light: bool = false
-    pub bad_fractional: Option<str> = .None
 }
-
-priv fn switcher_command() -> Vec<str> { ["scootlaunch", "--switcher"] }
-priv fn lock_command() -> Vec<str> { ["scootlock"] }
 
 pub struct Refused { pub why: str }
 
-const LONGEST_IDLE: i64 = 86_400
-
-/// Read once, when the session begins.
-pub fn is_for_start(key: str) -> bool { key == "renderer.backend" || key == "tty.gpu" }
-
-/// What such a setting says, if it is not the usual.
-pub fn Options.at_start(o: Options, key: str) -> Option<str> {
-    let .Some(i) = o.later.find_index({ l => l.key == key }) else { return .None }
-    let value = o.later[i].value.clone()
-    .Some(value[1..value.len() - 1].clone())
-}
-
-priv enum Kind {
-    /// Beyond 32 bits (or any, if `long`) it is wrong; short of that it is
-    /// brought into range. Below 0 is wrong unless `signed`.
-    Whole { from: i64, to: i64, signed: bool = false, long: bool = false }
-    Real { from: f64, to: f64 }
-    Flag
-    Text
-    /// One of these words, else the default.
-    Word { of: str }
-}
-
-/// A setting for something that is not here yet. One that is `mild` falls
-/// back to its default when it is of the wrong kind; the others refuse the
-/// file. So the Rust compositor has it.
-priv struct Coming { key: str, kind: Kind, usual: str, mild: bool = false }
-
-priv fn coming() -> Vec<Coming> { [
-    Coming { key: "appearance.focus_ring_app_tint", kind: .Real { from: 0.0, to: 1.0 }, usual: "0.0" },
-    Coming { key: "appearance.focus_ring_glow", kind: .Real { from: 0.0, to: 1.0 }, usual: "0.0" },
-    Coming { key: "appearance.window_shadow", kind: .Word { of: "none soft deep glow" }, usual: "\"none\"" },
-    Coming { key: "appearance.corner_radius", kind: .Whole { from: 0, to: 0x7fff_ffff, signed: true }, usual: "0" },
-    Coming { key: "appearance.corner_profile", kind: .Word { of: "circular continuous" }, usual: "\"circular\"" },
-    Coming { key: "appearance.prefer_no_csd", kind: .Flag, usual: "true" },
-    Coming { key: "renderer.backend", kind: .Word { of: "cpu auto gpu" }, usual: "\"cpu\"" },
-    Coming { key: "tty.gpu", kind: .Text, usual: "\"\"" },
-    Coming { key: "xwayland.enabled", kind: .Flag, usual: "false" },
-    Coming { key: "xwayland.fractional", kind: .Word { of: "sharp light" }, usual: "\"sharp\"" },
-    Coming { key: "virtual_input.enabled", kind: .Flag, usual: "false" },
-    Coming { key: "virtual_input.binds", kind: .Flag, usual: "false" },
-    Coming { key: "animation.enabled", kind: .Flag, usual: "false" },
-    Coming { key: "animation.duration_ms", kind: .Whole { from: 0, to: 500 }, usual: "150" },
-    Coming { key: "animation.easing", kind: .Word { of: "ease-out linear spring" }, usual: "\"ease-out\"" },
-    Coming { key: "floating.modifier", kind: .Word { of: "super alt ctrl shift" }, usual: "\"super\"" },
-    Coming { key: "gestures.swipe_fingers", kind: .Whole { from: 3, to: 4 }, usual: "3", mild: true },
-    Coming { key: "gestures.horizontal", kind: .Word { of: "focus-column none" }, usual: "\"focus-column\"", mild: true },
-    Coming { key: "gestures.vertical", kind: .Word { of: "focus-workspace focus-window none" }, usual: "\"focus-workspace\"", mild: true },
-    Coming { key: "gestures.natural", kind: .Flag, usual: "true", mild: true },
-    Coming { key: "gestures.sensitivity", kind: .Real { from: 0.1, to: 10.0 }, usual: "1.0", mild: true },
-    Coming { key: "gestures.client_gestures", kind: .Flag, usual: "false", mild: true },
-] }
+/// The defaults.
+pub fn usual() -> Options { parse([]) catch { Refused { .. } => Options {} } }
 
 pub fn parse(text: [u8]) -> Options fails { Refused } { parse_over(text, .None)? }
 
 /// The same over the look that is worn.
 pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } {
-    let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, col, msg, .. } => fail Refused { why: "line ${line}, column ${col}: ${msg}" } }
-    let o = Options {}
-    let .Table { entries: own } = root else { return o }
-    let entries = own.clone()
+    let o = Options { values: [ scoot.settings.Value.Unset for _ in scoot.settings.ROWS ] }
+    for e in entries_of(std.bytes.of_str(scoot.settings.usual()))? { o.section(e.key, e.value)? }
+    let entries = entries_of(text)?
     if under is .Some(s) {
         lay_under(s, mut entries, mut o)
         o.fade = s.fade
     }
     for e in entries { o.section(e.key, e.value)? }
-    let half = std.num.max(scoot_core.clamp_gap(o.layout.gap), 0) / 2
-    o.look.fit(half.to_i64(), mut o.notes)
+    if under is .Some(s) && s.wallpaper is .Some(look) {
+        let mine = o.wallpaper.take() ?? scoot.wallpaper.Sheet {}
+        if mine.says() {
+            if look.says() { o.shadowed.push("wallpaper") }
+            o.wallpaper = .Some(mine)
+        } else { o.wallpaper = .Some(mine.under(look)) }
+    }
+    o.settle()
     o
+}
+
+priv fn entries_of(text: [u8]) -> Vec<toml.Entry> fails { Refused } {
+    let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, col, msg, .. } => fail Refused { why: "line ${line}, column ${col}: ${msg}" } }
+    if root is .Table { entries } { entries.clone() } else { [] }
+}
+
+pub fn Options.value(o: Options, key: scoot.settings.Key) -> view scoot.settings.Value { o.values[scoot.settings.place(key)] }
+
+/// What such a setting says, if the file has it.
+pub fn Options.at_start(o: Options, key: scoot.settings.Key) -> Option<str> { if o.value(key) is .Text { s } { .Some(s.clone()) } else { .None } }
+
+/// What the command line asks for, as if the file had said it.
+pub fn Options.switch_on(mut o: Options, key: scoot.settings.Key) {
+    let v = scoot.settings.Value.Flag { on: true }
+    o.put(key, v)
+    o.values[scoot.settings.place(key)] = v
+}
+
+/// Puts the values to use, once they are all there: some limit each other.
+priv fn Options.settle(mut o: Options) {
+    for i in 0..o.values.len() { o.put(scoot.settings.ROWS[i].key, o.values[i].clone()) }
+    // The layout has the last word on what it can use.
+    let layout = scoot_core.World.new(o.layout.clone())
+    let c = layout.config()
+    o.layout = scoot_core.Config { gap: c.gap, column_widths: c.column_widths.clone(), default_column_width: c.default_column_width }
+    o.look.fit((o.layout.gap / 2).to_i64(), mut o.notes)
+    o.keep(.Gap, .Whole { n: o.layout.gap.to_i64() })
+    o.keep(.ColumnWidths, .Reals { all: o.layout.column_widths.clone() })
+    o.keep(.DefaultColumnWidth, .Whole { n: std.num.min(o.layout.default_column_width, 0xffff).to_i64() })
+    o.keep(.RingWidth, .Whole { n: o.look.ring })
+    if o.look.ring_idle is .Some(n) { o.keep(.RingIdleWidth, .Whole { n }) }
+    for i in 0..o.values.len() {
+        let r: view scoot.settings.Row = scoot.settings.ROWS[i]
+        // What asks for the usual asks for nothing.
+        if r.when is .Missing && !(o.values[i] is .Unset) && o.values[i].spelled() != r.usual { o.later.push(Later { key: r.name.clone(), value: o.values[i].spelled() }) }
+    }
+}
+
+priv fn Options.keep(mut o: Options, key: scoot.settings.Key, move v: scoot.settings.Value) { o.values[scoot.settings.place(key)] = v }
+
+/// Takes the settings of one table from others.
+pub fn Options.take(mut o: Options, from: Options, section: str) {
+    for i in 0..o.values.len() {
+        if !scoot.settings.ROWS[i].of(section) { continue }
+        o.values[i] = from.values[i].clone()
+        o.put(scoot.settings.ROWS[i].key, o.values[i].clone())
+    }
+}
+
+/// Where each setting goes.
+fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value) {
+    match key {
+        .Gap => { o.layout.gap = std.num.clamp(v.whole(), 0, 0x7fff_ffff).to_i32() }
+        .ColumnWidths => { o.layout.column_widths = if v is .Reals { all } { all.clone() } else { [] } }
+        .DefaultColumnWidth => { o.layout.default_column_width = v.whole().to_u64() }
+        .RingWidth => { o.look.ring = v.whole() }
+        .RingIdleWidth => { o.look.ring_idle = if v is .Whole { n } { .Some(n) } else { .None } }
+        .RingColor => {
+            o.look.own[0] = v.straight() ?? scoot.world.Look {}.own[0]
+            o.look.active = scoot.world.filled(o.look.own[0])
+        }
+        .RingIdleColor => {
+            o.look.own[1] = v.straight() ?? scoot.world.Look {}.own[1]
+            o.look.idle = scoot.world.filled(o.look.own[1])
+        }
+        .Background => { o.look.background = if v.straight() is .Some(c) { scoot.world.filled(c) } else { scoot.world.Look {}.background } }
+        .RingTint => { o.look.tint = v.real().to_f32() }
+        .RingGlow => { o.look.glow = v.real().to_f32() }
+        .WindowShadow => { o.look.shadow = match v.word() { "soft" => .Soft, "deep" => .Deep, "glow" => .Glow, _ => .None } }
+        .CornerRadius => { o.look.radius = v.whole() }
+        .CornerProfile => { o.look.profile = if v.word() == "continuous" { .Continuous } else { .Circular } }
+        .PreferNoCsd => { o.look.bare_windows = v.on() }
+        .CursorSize => { o.pointer.size = v.whole() }
+        .CursorColor => { o.pointer.color = v.straight() ?? 0 }
+        .CursorTheme => { o.pointer.theme = o.at_start(.CursorTheme) }
+        .CursorHide => { o.pointer.hide = v.whole().to_u64() }
+        .Scale => { o.scale = scoot.world.round(v.real() * 120.0) }
+        .Animation => { o.motion.on = v.on() }
+        .AnimationLength => { o.motion.length = v.whole().to_u64() * 1_000_000 }
+        .AnimationEasing => { o.motion.easing = match v.word() { "linear" => .Linear, "spring" => .Spring, _ => .EaseOut } }
+        .ReduceTransparency => { o.reduce_transparency = v.on() }
+        .Toast => { o.toasts.enable = v.on() }
+        .ToastDuration => { o.toasts.duration_ms = v.whole().to_u32() }
+        .ToastPosition => { o.toasts.position = ipc.ToastPosition.parse(v.word()) ?? .TopRight }
+        .ToastScreenshot => { o.toasts.sources[0] = v.on() }
+        .ToastClipboard => { o.toasts.sources[1] = v.on() }
+        .ToastReload => { o.toasts.sources[2] = v.on() }
+        .ToastLook => { o.toasts.sources[3] = v.on() }
+        .ToastVolume => { o.toasts.sources[4] = v.on() }
+        .ToastBrightness => { o.toasts.sources[5] = v.on() }
+        .ToastMicrophone => { o.toasts.sources[6] = v.on() }
+        .ScrollStep => { o.step = v.real() }
+        .SwitcherScope => { o.scope = match v.word() { "workspace" => .Workspace, "output" => .Output, _ => .All } }
+        .SwitcherCommand => { o.switcher = v.words() }
+        .LockCommand => { o.lock = v.words() }
+        .IdleTimeout => { o.idle = v.whole().to_u64() }
+        .Autostart => o.begin_with(v.words())
+        .FloatingAuto => { o.rules.auto = v.on() }
+        .FloatingModifier => { o.haul_with = scoot.world.modifier_bit(v.word()) }
+        .SwipeFingers => { o.gestures.fingers = v.whole().to_u32() }
+        .SwipeHorizontal => { o.gestures.columns = v.word() != "none" }
+        .SwipeVertical => { o.gestures.rows = match v.word() { "none" => .Nothing, "focus-window" => .Window, _ => .Workspace } }
+        .SwipeNatural => { o.gestures.natural = v.on() }
+        .SwipeSensitivity => { o.gestures.speed = v.real() }
+        .ClientGestures => { o.client_gestures = v.on() }
+        .Xwayland => { o.xwayland = v.on() }
+        .XwaylandFractional => { o.light = v.word() == "light" }
+        // Asked for where they are needed.
+        .Backend | .Card => {}
+        // Not obeyed yet.
+        .VirtualInput | .VirtualInputBinds => {}
+    }
+}
+
+priv fn Options.begin_with(mut o: Options, lines: [str]) {
+    o.autostart.clear()
+    for line in lines {
+        let a = scoot.bind.action(line) catch { scoot.bind.Refused { why } => { o.notes.push("[autostart] `${line}` is skipped: ${why}"); continue } }
+        if a.as_shell() is .Some(_) { o.notes.push("[autostart] `${line.trim()}` is skipped: it needs a running session and cannot autostart"); continue }
+        o.autostart.push(a)
+    }
 }
 
 priv fn unknown(key: str) -> Refused { Refused { why: "unknown field `${key}`" } }
 
-priv fn wrong(key: str, wants: str, got: toml.Value) -> Refused { Refused { why: "`${key}` takes ${wants}, not ${spelled(got)}" } }
+fn wrong(key: str, wants: str, got: toml.Value) -> Refused { Refused { why: "`${key}` takes ${wants}, not ${spelled(got)}" } }
 
 priv fn Options.section(mut o: Options, name: str, value: toml.Value) fails { Refused } {
-    match name {
-        "outputs" | "window_rule" => {
-            let .Array { items } = value else { fail wrong(name, "tables, each under [[${name}]]", value) }
-            for i in 0..items.len() {
-                let .Table { entries } = items[i] else { fail wrong(name, "tables, each under [[${name}]]", items[i]) }
-                if name == "outputs" { o.output(i + 1, entries)? } else { o.rule(i + 1, entries)? }
-            }
-            return
-        }
-        "layout" | "appearance" | "output" | "renderer" | "tty" | "xwayland" | "virtual_input" | "autostart" | "animation" | "accessibility" | "toast" | "scroll" | "gestures" | "floating" | "switcher" | "lock" | "wallpaper" | "binds" | "global_shortcuts" => {}
-        _ => fail unknown(name)
-    }
-    if name == "wallpaper" && !(value is .Table { .. }) { o.later.push(Later { key: "wallpaper", value: spelled(value) }); return }
-    let .Table { entries } = value else { fail wrong(name, "a table", value) }
-    if name == "binds" { o.binds = entries.clone(); return }
-    if name == "wallpaper" { for e in entries { o.later.push(Later { key: "wallpaper.${e.key}", value: spelled(e.value) }) }; return }
-    if name == "global_shortcuts" { for e in entries { o.shortcut(e.key, text(e.key, e.value)?) }; return }
-    let table = coming()
-    for e in entries {
-        let key = "${name}.${e.key}"
-        if table.find_index({ c => c.key == key }) is .Some(i) { o.note_later(table[i], e.value)? } else { o.set(key, e.value)? }
-    }
-}
-
-priv fn Options.set(mut o: Options, key: str, v: toml.Value) fails { Refused } {
-    match key {
-        "layout.gap" => { o.layout.gap = whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?.to_i32() }
-        "layout.column_widths" => {
-            let .Array { items } = v else { fail wrong(key, "a list of numbers", v) }
-            o.layout.column_widths.clear()
-            for x in items { o.layout.column_widths.push(real(key, x)?) }
-        }
-        "layout.default_column_width" => { o.layout.default_column_width = whole(key, v, 0, std.i64.MAX)?.to_u64() }
-        "appearance.focus_ring_width" => { o.look.ring = whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())? }
-        "appearance.focus_ring_inactive_width" => { o.look.ring_idle = .Some(whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?) }
-        "appearance.focus_ring_active_color" => { o.look.active = o.color(key, v, o.look.active)?; o.look.own[0] = straight(text(key, v)?) ?? o.look.own[0] }
-        "appearance.focus_ring_inactive_color" => { o.look.idle = o.color(key, v, o.look.idle)?; o.look.own[1] = straight(text(key, v)?) ?? o.look.own[1] }
-        "appearance.background_color" => { o.look.background = o.color(key, v, o.look.background)? }
-        "appearance.cursor_size" => { o.pointer.size = o.clamped(key, whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?, 4, 256) }
-        "appearance.cursor_color" => {
-            let said = text(key, v)?
-            if straight(said) is .Some(c) { o.pointer.color = c } else { o.notes.push("${key} `${said}` is no color such as #6ba6fa; using the default") }
-        }
-        "appearance.cursor_theme" => { o.pointer.theme = .Some(text(key, v)?) }
-        "appearance.cursor_hide_after_ms" => { o.pointer.hide = o.clamped(key, whole(key, v, 0, std.i64.MAX)?, 0, 86_400_000).to_u64() }
-        "output.scale" => { o.scale = o.scale_of(key, real(key, v)?) ?? scoot.world.WHOLE }
-        "autostart.commands" => {
-            for line in texts(key, v)? {
-                let a = scoot.bind.action(line) catch { scoot.bind.Refused { why } => { o.notes.push("[autostart] `${line}` is skipped: ${why}"); continue } }
-                if a.as_shell() is .Some(_) { o.notes.push("[autostart] `${line.trim()}` is skipped: it needs a running session and cannot autostart"); continue }
-                o.autostart.push(a)
-            }
-        }
-        "accessibility.reduce-transparency" => { o.reduce_transparency = flag(key, v)? }
-        "floating.auto" => { o.rules.auto = flag(key, v)? }
-        "scroll.step" => {
-            let n: f64 = match v { .Float { v: x } => x, .Int { v: x } => x.to_f64(), _ => std.f64.NAN }
-            if !n.is_finite() { o.notes.push("[scroll] step must be a finite number, not ${spelled(v)}; using the default"); return }
-            o.step = std.num.clamp(n, 1.0, 10_000.0)
-            if o.step != n { o.notes.push("[scroll] step ${n} is outside 1 to 10000; clamped") }
-        }
-        "switcher.scope" => {
-            let name = text(key, v)?
-            match name {
-                "all" => { o.scope = .All }
-                "workspace" => { o.scope = .Workspace }
-                "output" => { o.scope = .Output }
-                _ => { o.bad_scope = .Some(name.clone()); o.notes.push("[switcher] scope `${name}` is not one of all, workspace or output; using all") }
-            }
-        }
-        "switcher.command" => { o.switcher = texts(key, v)? }
-        "lock.command" => {
-            let argv: Vec<str> = []
-            if v is .Str { v: line } { for w in std.text.split_whitespace(line) { argv.push(w.clone()) } } else { argv = texts(key, v)? }
-            if argv.len() == 0 || argv[0].trim().is_empty() { o.notes.push("[lock] command is empty; using `scootlock`") } else { o.lock = argv }
-        }
-        "lock.idle_timeout" => {
-            let .Int { v: n } = v else { o.notes.push("[lock] idle_timeout must be whole seconds, not ${spelled(v)}; idle locking stays off"); return }
-            if n < 0 { o.notes.push("[lock] idle_timeout cannot be negative; idle locking stays off"); return }
-            if n > LONGEST_IDLE { o.notes.push("[lock] idle_timeout is longer than a day; clamped to ${LONGEST_IDLE}") }
-            o.idle = std.num.min(n, LONGEST_IDLE).to_u64()
-        }
-        "toast.enable" => { o.toasts.enable = flag(key, v)? }
-        "toast.duration" => {
-            let n = whole(key, v, std.i64.MIN, std.i64.MAX)?
-            if n < 0 { o.notes.push("[toast] duration must not be negative; using the default"); return }
-            let (least, most) = (ipc.TOAST_DURATION_MIN_MS.to_i64(), ipc.TOAST_DURATION_MAX_MS.to_i64())
-            o.toasts.duration_ms = std.num.clamp(n, least, most).to_u32()
-            if n < least || n > most { o.notes.push("[toast] duration is outside ${least} to ${most} ms; clamped") }
-        }
-        "toast.position" => {
-            let name = text(key, v)?
-            if ipc.ToastPosition.parse(name) is .Some(p) { o.toasts.position = p } else { o.notes.push("[toast] position `${name}` is not one of top-right, top-left, bottom-right or bottom-left; using the default") }
-        }
-        _ => {
-            for i in 0..7 { if key == "toast.${scoot.toast.SOURCES[i]}" { o.toasts.sources[i] = flag(key, v)?; return } }
-            fail unknown(key)
-        }
-    }
-}
-
-/// Checks a setting this compositor has no use for yet, and keeps it if it
-/// asks for something out of the usual.
-priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Refused } {
-    let value = spelled(v)
-    let odd = ""
-    let (number, word, yes) = (0.0f64, "", false)
-    match c.kind {
-        .Flag => if v is .Bool { v: b } { yes = b } else { odd = "true or false" }
-        .Text => if !(v is .Str { .. }) { odd = "a string" }
-        .Word { of } => if v is .Str { v: said } {
-            let words = std.text.split(of, " ")
-            if !words.any({ w => w == said }) { if c.key == "xwayland.fractional" { o.bad_fractional = .Some(said.clone()) }; o.notes.push("${c.key} `${said}` is not one of ${scootctl.joined(words, ", ")}; using ${c.usual}"); return }
-            word = said.clone()
-        } else { odd = "a string" }
-        .Whole { from, to, signed, long } => if v is .Int { v: n } {
-            if c.mild && (n < from || n > to) { odd = "${from} or ${to}" } else if n < 0 && !signed || signed && !fits(n) || !signed && !long && n > 0xffff_ffff { odd = "a number that fits" } else {
-                let fit = std.num.clamp(n, from, to)
-                if fit != n { o.notes.push("${c.key} ${n} is out of range; clamped to ${fit}") }
-                value = "${fit}"
-                number = fit.to_f64()
-            }
-        } else { odd = "a whole number" }
-        .Real { from, to } => {
-            let n: f64 = match v { .Float { v: x } => x, .Int { v: x } => x.to_f64(), _ => std.f64.NAN }
-            if !(v is .Float { .. } | .Int { .. }) || c.mild && !n.is_finite() { odd = "a number" } else {
-                let fit = if n.is_nan() { from } else { std.num.clamp(n, from, to) }
-                if fit != n { o.notes.push("${c.key} ${n} is out of range; clamped to ${fit}") }
-                value = "${fit}"
-                number = fit
-            }
-        }
-    }
-    if !odd.is_empty() {
-        if !c.mild { fail wrong(c.key, odd, v) }
-        o.notes.push("${c.key} takes ${odd}, not ${spelled(v)}; using ${c.usual}")
+    let .Some(k) = scoot.settings.section(name) else { fail unknown(name) }
+    if name == "wallpaper" {
+        o.wallpaper = .Some(scoot.wallpaper.read(value)?)
         return
     }
-    if c.key.starts_with("gestures.") { o.gesture(c.key, v, c.kind); return }
-    if o.style(c.key, number, word, yes) { return }
-    if value != c.usual { o.later.push(Later { key: c.key.clone(), value }) }
+    if scoot.settings.SECTIONS[k].of != "" {
+        let .Array { items } = value else { fail wrong(name, "tables, each under [[${name}]]", value) }
+        for i in 0..items.len() {
+            let .Table { entries } = items[i] else { fail wrong(name, "tables, each under [[${name}]]", items[i]) }
+            if name == "outputs" { o.output(i + 1, entries)? } else { o.rule(i + 1, entries)? }
+        }
+        return
+    }
+    let .Table { entries } = value else { fail wrong(name, "a table", value) }
+    match name {
+        "binds" => { o.binds = entries.clone() }
+        "global_shortcuts" => { for e in entries { o.shortcut(e.key, text(e.key, e.value)?) } }
+        _ => { for e in entries {
+            let key = "${name}.${e.key}"
+            let .Some(i) = scoot.settings.row(key) else { fail unknown(key) }
+            let r: view scoot.settings.Row = scoot.settings.ROWS[i]
+            match r.read(e.value, mut o.notes)? {
+                .Is { value: v } => { o.values[i] = v.clone() }
+                .Usual => {}
+                .Stray { word } => if r.keeps { o.strays.push(Stray { key: r.key, word: word.clone() }) }
+            }
+        } }
+    }
 }
 
 priv fn Options.output(mut o: Options, n: u64, entries: [toml.Entry]) fails { Refused } {
@@ -361,26 +330,7 @@ priv fn Options.scale_of(mut o: Options, key: str, x: f64) -> Option<i64> {
     .Some(scoot.world.round(fit * 120.0))
 }
 
-priv fn Options.clamped(mut o: Options, key: str, n: i64, from: i64, to: i64) -> i64 {
-    let fit = std.num.clamp(n, from, to)
-    if fit != n { o.notes.push("${key} ${n} is out of range; clamped to ${fit}") }
-    fit
-}
-
-priv fn Options.color(mut o: Options, key: str, v: toml.Value, usual: u32) -> u32 fails { Refused } {
-    let said = text(key, v)?
-    if color(said) is .Some(c) { return c }
-    o.notes.push("${key} `${said}` is no color such as #6ba6fa; using the default")
-    usual
-}
-
-/// "#rrggbb" or "#rrggbbaa" as premultiplied ARGB.
-pub fn color(said: str) -> Option<u32> {
-    let .Some(c) = straight(said) else { return .None }
-    .Some(scoot.world.filled(c))
-}
-
-/// The same as it is.
+/// "#rrggbb" or "#rrggbbaa" as ARGB, not premultiplied.
 fn straight(said: str) -> Option<u32> {
     let b = std.bytes.of_str(said)
     if b.len() != 7 && b.len() != 9 || b[0] != '#' { return .None }
@@ -412,23 +362,11 @@ priv fn mode(said: str) -> Option<(i64, i64)> {
     if w == 0 || h == 0 { .None } else { .Some((w.to_i64(), h.to_i64())) }
 }
 
-priv fn whole(key: str, v: toml.Value, from: i64, to: i64) -> i64 fails { Refused } {
-    if v is .Int { v: n } && n >= from && n <= to { return n }
-    fail wrong(key, "a whole number", v)
-}
-
 priv fn real(key: str, v: toml.Value) -> f64 fails { Refused } { match v { .Float { v: x } => x, .Int { v: x } => x.to_f64(), _ => fail wrong(key, "a number", v) } }
 
 priv fn flag(key: str, v: toml.Value) -> bool fails { Refused } { if v is .Bool { v: x } { x } else { fail wrong(key, "true or false", v) } }
 
 priv fn text(key: str, v: toml.Value) -> str fails { Refused } { if v is .Str { v: x } { x.clone() } else { fail wrong(key, "a string", v) } }
-
-priv fn texts(key: str, v: toml.Value) -> Vec<str> fails { Refused } {
-    let .Array { items } = v else { fail wrong(key, "a list of strings", v) }
-    let out: Vec<str> = []
-    for x in items { out.push(text(key, x)?) }
-    out
-}
 
 /// A value as the file could have it.
 pub fn spelled(v: toml.Value) -> str {

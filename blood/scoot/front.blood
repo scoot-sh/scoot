@@ -1,0 +1,61 @@
+/// The first words of the command line, where no compositor is wanted.
+namespace scoot.front
+
+/// What was wrong, and what to exit with.
+pub struct Failed { pub why: str, pub code: u8 }
+
+/// Does it, if it is one of these; false leaves the words to the compositor.
+pub fn asked(words: [str]) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Fs, scoot.keys.Xkb } fails { Failed } {
+    if words.is_empty() { return shown([])? }
+    let rest = words[1..]
+    match words[0] {
+        "--help" | "-h" | "help" => return shown(rest)?
+        "--version" => say(scoot.help.version())?
+        "--print-default-config" => {
+            let odd = [ w.clone() for w in rest ]
+            if rest.len() > 0 && rest[0] == "--write" { let _ = odd.try_remove(0) }
+            if odd.len() > 0 { fail Failed { why: scootctl.hinted("flag", odd[0], ["--write"], "scoot --help").why, code: 2 } }
+            if rest.is_empty() { say(scoot.settings.default_file())? } else { say("wrote ${place_default()?}\n")? }
+        }
+        _ => return false
+    }
+    true
+}
+
+fn shown(words: [str]) -> bool needs { std.os.Libc } fails { Failed } {
+    let page = try { scoot.help.page(words)? } catch { scootctl.Usage { why } => fail Failed { why, code: 2 } }
+    say(page)?
+    true
+}
+
+fn say(text: str) needs { std.os.Libc } fails { Failed } { try { scootctl.say(text)? } catch { scootctl.Failed { why } => fail Failed { why, code: 1 } } }
+
+fn no(why: str) -> Failed { Failed { why: why.clone(), code: 1 } }
+
+/// Writes the default file where the config is looked for, and nowhere that
+/// has something already, be it a link to nothing.
+fn place_default() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs, scoot.keys.Xkb } fails { Failed } {
+    let path = scoot.server.config_path() ?? fail no("could not resolve the default config location: neither XDG_CONFIG_HOME nor HOME is set")
+    let folder = (std.path.parent_view(path) ?? "").to_owned()
+    let text = scoot.settings.default_file()
+    try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => {
+        let why = match kind {
+            // Something on the way there is a file.
+            .Exists | .NotDir => scoot.server.spoken(std.os.ENOTDIR)
+            .Denied => scoot.server.spoken(std.os.EACCES)
+            _ => kind.message().clone()
+        }
+        fail no("could not create the config directory `${folder}`: ${why}")
+    } }
+    // Only for its owner: a config may come to hold what others should not see.
+    let fd = try { std.os.open(path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)? } catch {
+        std.os.Errno { code } => fail no(if code == std.os.EEXIST { "refusing to overwrite the existing config file `${path}`" } else { "could not write the default config to `${path}`: ${scoot.server.spoken(code)}" })
+    }
+    defer std.os.close_quiet(move fd)
+    try { std.os.write_all(fd, std.bytes.of_str(text))? } catch { std.os.Errno { code } => {
+        // Half a config is worse than none.
+        std.os.unlink_quiet(path)
+        fail no("could not write the default config to `${path}`: ${scoot.server.spoken(code)}")
+    } }
+    path
+}

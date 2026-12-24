@@ -30,7 +30,7 @@ pub fn parse(words: [str]) -> Asked fails { scootctl.Usage } {
 /// Records until SIGINT, SIGTERM or the reader's end, then says on the standard
 /// error what was written. Each of those is a good end.
 pub fn run(output: Option<str>) needs { scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc, std.sys.Env, std.sys.Stdio } fails { Refused } {
-    let stop = scoot.sys.stop_signals() catch { std.os.Errno { code } => fail Refused { why: "could not install a signal handler: ${std.os.Errno.message(std.os.Errno { code })}" } }
+    let stop = scoot.signal.catch_all() catch { std.os.Errno { code } => fail Refused { why: "could not install a signal handler: ${std.os.Errno.message(std.os.Errno { code })}" } }
     let c = Camera.new(connect()?)
     let s = try { begin(mut c, output, stop)? } catch { scootkit.wire.Lost { .. } => fail gone(), _ => ? }
     // Stopped before there was a picture.

@@ -1,0 +1,322 @@
+/// `[wallpaper]`: what may be in it, and what the program that shows it is
+/// handed. The compositor draws none itself; it checks names and kinds, finds
+/// the files, and leaves what the words mean to that program.
+namespace scoot.wallpaper
+
+/// A table a key can be in, as a bit.
+priv const TOP: u32 = 1
+priv const OUTPUT: u32 = 2
+priv const WORKSPACE: u32 = 4
+priv const TIMES: u32 = 8
+priv const VARIANT: u32 = 16
+priv const SHOWN: u32 = 7
+
+/// What a key has: words, a file's name, a table of the kind, or tables of
+/// the kind under names of the user's.
+@derive(Copy, Eq)
+priv enum Holds { Words, File, Table(u32), Named(u32) }
+
+priv struct Field { name: str, of: u32, holds: Holds = .Words }
+
+/// All keys, in the order in which they are handed over.
+priv const FIELDS: [Field; 25] = [
+    Field { name: "command", of: TOP }
+    Field { name: "image", of: SHOWN | VARIANT, holds: .File }
+    Field { name: "color", of: SHOWN }
+    Field { name: "mode", of: SHOWN }
+    Field { name: "fill", of: SHOWN }
+    Field { name: "filter", of: SHOWN }
+    Field { name: "sha256", of: SHOWN }
+    Field { name: "transition", of: SHOWN }
+    Field { name: "duration-ms", of: SHOWN }
+    Field { name: "easing", of: SHOWN }
+    Field { name: "angle", of: SHOWN }
+    Field { name: "position", of: SHOWN }
+    Field { name: "feather", of: SHOWN }
+    Field { name: "glow", of: SHOWN }
+    Field { name: "output", of: TOP, holds: .Named(OUTPUT) }
+    Field { name: "workspace", of: TOP | OUTPUT, holds: .Named(WORKSPACE) }
+    Field { name: "scheme", of: TOP | VARIANT }
+    Field { name: "times", of: TOP, holds: .Table(TIMES) }
+    Field { name: "variant", of: TOP, holds: .Named(VARIANT) }
+    Field { name: "aspects", of: TOP }
+    Field { name: "dawn", of: TIMES }
+    Field { name: "day", of: TIMES }
+    Field { name: "dusk", of: TIMES }
+    Field { name: "night", of: TIMES }
+    Field { name: "time", of: VARIANT }
+]
+
+priv const USUAL: str = "image, color, mode, fill, filter, sha256, transition, duration-ms, easing, angle, position, feather"
+
+priv fn expected(table: u32) -> str {
+    match table {
+        TOP => "expected ${USUAL}, glow, scheme, times, variant, aspects, output, workspace or command"
+        OUTPUT => "an output's table takes ${USUAL}, glow and workspace"
+        WORKSPACE => "a workspace's table takes ${USUAL} and glow"
+        TIMES => "expected dawn, day, dusk, night"
+        _ => "expected image, time, scheme"
+    }
+}
+
+priv fn field(table: u32, name: str) -> Option<u64> { FIELDS.find_index({ f => f.of & table != 0 && f.name == name }) }
+
+/// The section as it stands in a file: what of it is right, and what is not.
+pub struct Sheet {
+    pub entries: Vec<toml.Entry> = []
+    /// Any of these and none of it is used.
+    pub problems: Vec<str> = []
+    /// What was left out of a section that is used all the same.
+    pub dropped: Vec<str> = []
+}
+
+/// A value this deep refuses the file.
+priv const DEEPEST: u64 = 16
+
+priv fn depth(v: toml.Value) -> u64 {
+    let most: u64 = 0
+    match v {
+        .Array { items } => { for x in items { most = std.num.max(most, depth(x)) } }
+        .Table { entries } => { for e in entries { most = std.num.max(most, depth(e.value)) } }
+        _ => return 0
+    }
+    most + 1
+}
+
+priv fn kind(v: toml.Value) -> str {
+    match v { .Str { .. } => "a string", .Int { .. } | .Float { .. } => "a number", .Bool { .. } => "a boolean", .DateTime { .. } => "a date/time", .Array { .. } => "an array", .Table { .. } => "a table" }
+}
+
+/// A name of the user's as it is in a key.
+priv fn part(name: str) -> str {
+    for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-') { return std.json.encode(name) } }
+    if name.is_empty() { "\"\"" } else { name.clone() }
+}
+
+pub fn read(v: toml.Value) -> Sheet fails { scoot.options.Refused } {
+    let s = Sheet {}
+    let .Table { entries } = v else {
+        let _ = left(v)?
+        s.problems.push("`wallpaper` must be a table ([wallpaper]), not ${kind(v)}")
+        return s
+    }
+    s.entries = checked(entries, TOP, "wallpaper", mut s.problems)?
+    s.check_times()
+    s
+}
+
+/// What kind of value was found where another belongs.
+priv fn left(v: toml.Value) -> str fails { scoot.options.Refused } {
+    if depth(v) > DEEPEST { fail scoot.options.Refused { why: "a value in [wallpaper] nests more than ${DEEPEST} levels of arrays and tables deep" } }
+    kind(v)
+}
+
+/// By name: that is the order in which problems are told, and tables handed on.
+priv fn sorted(all: [toml.Entry]) -> Vec<toml.Entry> {
+    let out: Vec<toml.Entry> = all.to_vec()
+    out.sort_by_key({ e => e.key.clone() })
+    out
+}
+
+/// The entries of one table that are right.
+priv fn checked(entries: [toml.Entry], table: u32, at: str, mut problems: Vec<str>) -> Vec<toml.Entry> fails { scoot.options.Refused } {
+    let good: Vec<toml.Entry> = []
+    // An output's workspaces are told of after the rest of it.
+    let later: Vec<str> = []
+    for e in sorted(entries) {
+        let .Some(i) = field(table, e.key) else {
+            let _ = left(e.value)?
+            problems.push("unknown key `${at}.${part(e.key)}` (${expected(table)})")
+            continue
+        }
+        let key = "${at}.${e.key}"
+        match FIELDS[i].holds {
+            .Words | .File => if e.value is .Str { .. } { good.push(e.clone()) } else { problems.push("`${key}` must be a string, not ${left(e.value)?}") }
+            .Table(of) => if e.value is .Table { entries: all } { good.push(toml.Entry { key: e.key.clone(), value: .Table { entries: checked(all, of, key, mut problems)? } }) } else { problems.push("`${key}` must be a table, not ${left(e.value)?}") }
+            .Named(of) => {
+                let found: Vec<str> = []
+                if e.value is .Table { entries: all } { good.push(toml.Entry { key: e.key.clone(), value: .Table { entries: named(all, of, key, mut found)? } }) } else { found.push("`${key}` must be a table of tables ([${key}.\"NAME\"]), not ${left(e.value)?}") }
+                for x in found { if table == OUTPUT { later.push(x.clone()) } else { problems.push(x.clone()) } }
+            }
+        }
+    }
+    for x in later { problems.push(x.clone()) }
+    good
+}
+
+priv fn named(all: [toml.Entry], of: u32, at: str, mut problems: Vec<str>) -> Vec<toml.Entry> fails { scoot.options.Refused } {
+    let good: Vec<toml.Entry> = []
+    for e in sorted(all) {
+        let key = "${at}.${part(e.key)}"
+        if e.value is .Table { entries } { good.push(toml.Entry { key: e.key.clone(), value: .Table { entries: checked(entries, of, key, mut problems)? } }) } else { problems.push("`${key}` must be a table, not ${left(e.value)?}") }
+    }
+    good
+}
+
+priv const DAY: [(str, u32); 4] = [("dawn", 360), ("day", 480), ("dusk", 1080), ("night", 1200)]
+
+/// `HH:MM` in minutes.
+priv fn minutes(text: str) -> Option<u32> {
+    let b = std.bytes.of_str(text)
+    if b.len() != 5 || b[2] != ':' { return .None }
+    for i in [0u64, 1, 3, 4] { if b[i] < '0' || b[i] > '9' { return .None } }
+    let (hour, minute) = ((b[0] - '0').to_u32() * 10 + (b[1] - '0').to_u32(), (b[3] - '0').to_u32() * 10 + (b[4] - '0').to_u32())
+    if hour < 24 && minute < 60 { .Some(hour * 60 + minute) } else { .None }
+}
+
+/// A time that is none costs only itself, and an order that is none only the
+/// times.
+priv fn Sheet.check_times(mut s: Sheet) {
+    let .Some(at) = s.entries.find_index({ e => e.key == "times" }) else { return }
+    let given: Vec<toml.Entry> = []
+    if s.entries[at].value is .Table { entries } { given = entries.clone() }
+    let _ = s.entries.try_remove(at)
+    let kept: Vec<toml.Entry> = []
+    let (last, right) = (-1i64, true)
+    for (name, usual) in DAY {
+        let minute = usual
+        for e in given {
+            if e.key != name { continue }
+            let .Str { v } = e.value else { continue }
+            if minutes(v) is .Some(m) {
+                minute = m
+                kept.push(e.clone())
+            } else { s.dropped.push("`wallpaper.times.${name}` is ${scootkit.words.debug(v)}, not a time from 00:00 to 23:59; ${name} starts at its default") }
+        }
+        if minute.to_i64() <= last { right = false }
+        last = minute.to_i64()
+    }
+    if !right { s.dropped.push("`wallpaper.times` are not in the order dawn, day, dusk, night (with the defaults 06:00, 08:00, 18:00, 20:00 for any left out); the default times apply") } else if kept.len() > 0 { s.entries.push(toml.Entry { key: "times", value: .Table { entries: kept } }) }
+}
+
+/// Whether it says anything of a wallpaper. The times of day do not.
+pub fn Sheet.says(s: Sheet) -> bool { s.entries.any({ e => e.key != "times" && (e.key == "variant" || has_words(e.value)) }) }
+
+priv fn has_words(v: toml.Value) -> bool { match v { .Str { .. } => true, .Table { entries } => entries.any({ e => has_words(e.value) }), _ => false } }
+
+/// The look's wallpaper by the user's clock. That is all theirs says, but for
+/// what is wrong in it.
+pub fn Sheet.under(mine: Sheet, look: Sheet) -> Sheet {
+    let s = Sheet { entries: look.entries.clone(), problems: look.problems.clone(), dropped: mine.dropped.clone() }
+    s.entries.retain { e => e.key != "times" }
+    for e in mine.entries { if e.key == "times" { s.entries.push(e.clone()) } }
+    for p in mine.problems { s.dropped.push("${p}; left out, the look's wallpaper shows") }
+    s
+}
+
+/// What the program is started with.
+@derive(Eq, Show)
+pub struct Job {
+    pub command: str
+    pub json: str
+    /// The longest any part of it takes to appear.
+    pub linger_ms: u64 = 0
+}
+
+/// Where names of files are looked up: the config's folder, if there is one,
+/// and the user's home.
+pub struct Places { pub folder: Option<str>, pub home: str }
+
+pub struct Unusable { pub why: str }
+
+/// The program that shows wallpapers.
+pub const SHOWS: str = "scootbg"
+/// More than this it does not take.
+const MOST: u64 = 64_512
+
+pub fn Sheet.job(s: Sheet, p: Places) -> Job fails { Unusable } {
+    if s.problems.len() > 0 { fail Unusable { why: scootctl.joined(s.problems, "; ") } }
+    let command = SHOWS
+    if words(s.entries, "command") is .Some(given) { command = p.program(given)? }
+    let json = ""
+    p.write(mut json, s.entries, TOP, "wallpaper")?
+    if json.len() > MOST { fail Unusable { why: "the [wallpaper] section is ${json.len()} bytes as JSON; scootbg takes at most ${MOST}" } }
+    Job { command, json, linger_ms: linger(s.entries) }
+}
+
+priv fn words(all: [toml.Entry], key: str) -> Option<str> {
+    for e in all { if e.key == key && e.value is .Str { v } { return .Some(v.clone()) } }
+    .None
+}
+
+/// The longest change in a table and those in it.
+priv fn linger(all: [toml.Entry]) -> u64 {
+    let most: u64 = 0
+    if (words(all, "transition") ?? "none") != "none" {
+        let limit = scoot_look.TRANSITION_MAX_MS.to_u64()
+        // Whatever cannot be read may take the longest there is.
+        most = if words(all, "duration-ms") is .Some(text) { std.num.min(if text.starts_with("+") { limit } else { std.num.parse_u64(text) ?? limit }, limit) } else { 500 }
+    }
+    for e in all {
+        if e.key != "output" && e.key != "workspace" { continue }
+        if e.value is .Table { entries } { for x in entries { if x.value is .Table { entries: own } { most = std.num.max(most, linger(own)) } } }
+    }
+    most
+}
+
+priv fn Places.write(p: Places, mut out: str, all: [toml.Entry], table: u32, at: str) fails { Unusable } {
+    out.push("{")
+    let first = true
+    for f in FIELDS {
+        if f.of & table == 0 || f.name == "command" { continue }
+        let .Some(i) = all.find_index({ e => e.key == f.name }) else { continue }
+        out.push(if first { "\"${f.name}\":" } else { ",\"${f.name}\":" })
+        first = false
+        match all[i].value {
+            .Str { v } => out.push(std.json.encode(if f.holds is .File { p.image(v, "${at}.${f.name}")? } else { v.clone() }))
+            .Table { entries } => match f.holds {
+                .Named(of) => {
+                    out.push("{")
+                    for n in 0..entries.len() {
+                        if n > 0 { out.push(",") }
+                        out.push("${std.json.encode(entries[n].key)}:")
+                        if entries[n].value is .Table { entries: own } { p.write(mut out, own, of, "${at}.${f.name}.${part(entries[n].key)}")? }
+                    }
+                    out.push("}")
+                }
+                .Table(of) => p.write(mut out, entries, of, "${at}.${f.name}")?
+                _ => {}
+            }
+            _ => {}
+        }
+    }
+    out.push("}")
+}
+
+priv fn Places.image(p: Places, name: str, key: str) -> str fails { Unusable } {
+    if name.is_empty() { fail Unusable { why: "`${key}` is empty" } }
+    if !name.starts_with("/") && !name.starts_with("~") && name.contains("://") { return name.clone() }
+    p.whole(name, key)?
+}
+
+priv fn Places.program(p: Places, name: str) -> str fails { Unusable } {
+    if name.is_empty() { fail Unusable { why: "`wallpaper.command` is empty" } }
+    if name.contains("\0") { fail Unusable { why: "`wallpaper.command` contains a NUL byte" } }
+    if name != "~" && !name.contains("/") { return name.clone() }
+    p.whole(name, "wallpaper.command")?
+}
+
+priv fn Places.whole(p: Places, name: str, key: str) -> str fails { Unusable } {
+    if name == "~" || name.starts_with("~/") {
+        if p.home.is_empty() { fail Unusable { why: "`${key}` starts with `~` but HOME is not set, so it cannot be expanded" } }
+        return tidy("${p.home}/${name[1..name.len()]}")
+    }
+    if name.starts_with("/") { return tidy(name) }
+    let .Some(folder) = p.folder else { fail Unusable { why: "`${key}` is a relative path, and the config file's directory cannot be made absolute to resolve it against" } }
+    tidy("${folder}/${name}")
+}
+
+/// Without doubled slashes and steps that go nowhere. Steps up stay: behind a
+/// link they lead elsewhere.
+pub fn tidy(path: str) -> str {
+    let kept: Vec<str> = []
+    for x in std.text.split(path, "/") { if x != "" && x != "." { kept.push(x.clone()) } }
+    "${if path.starts_with("/") { "/" } else { "" }}${scootctl.joined(kept, "/")}"
+}
+
+/// The folder a file is in, by its whole name.
+pub fn folder_of(path: str, here: str) -> str {
+    let all = tidy(if path.starts_with("/") { path.clone() } else { "${here}/${path}" })
+    let cut = scootkit.words.rfind(all, "/") ?? 0
+    if cut == 0 { "/" } else { all[0..cut].clone() }
+}

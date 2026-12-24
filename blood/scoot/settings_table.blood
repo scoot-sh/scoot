@@ -1,0 +1,442 @@
+/// Every setting of `config.toml` that is one key with one value, in the order
+/// of the file that `scoot --print-default-config` prints. Reading, what a
+/// reload reports, that file, `scoot help config` and the test that nothing is
+/// left out all go by these rows. A new setting is a `Key`, its row, and a
+/// line in `Options.put`, which the compiler asks for.
+namespace scoot.settings
+
+const I32_MIN: i64 = -0x8000_0000
+const I32_MAX: i64 = 0x7fff_ffff
+const I64_MIN: i64 = std.i64.MIN
+const I64_MAX: i64 = std.i64.MAX
+const TOAST_MIN: i64 = 500
+const TOAST_MAX: i64 = 10_000
+
+@derive(Copy, Eq, Show)
+pub enum Key {
+    Gap, ColumnWidths, DefaultColumnWidth, RingWidth, RingIdleWidth, RingColor, RingIdleColor, RingTint,
+    RingGlow, WindowShadow, Background, CornerRadius, CornerProfile, CursorSize, CursorColor, CursorTheme,
+    CursorHide, PreferNoCsd, Scale, Backend, Card, Xwayland, XwaylandFractional, Animation, AnimationLength,
+    AnimationEasing, ReduceTransparency, Toast, ToastDuration, ToastPosition, ToastScreenshot, ToastClipboard,
+    ToastReload, ToastLook, ToastVolume, ToastBrightness, ToastMicrophone, ScrollStep, SwitcherScope,
+    SwitcherCommand, LockCommand, IdleTimeout, SwipeFingers, SwipeHorizontal, SwipeVertical, SwipeNatural,
+    SwipeSensitivity, ClientGestures, VirtualInput, VirtualInputBinds, Autostart, FloatingAuto,
+    FloatingModifier
+}
+
+pub const ROWS: [Row; 53] = [
+    Row {
+        key: .Gap, name: "layout.gap", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 0, to: 10_000 }, usual: "12",
+        help: """
+        Gap between columns, between windows stacked in a column, and at output edges.
+        """
+    },
+    Row {
+        key: .ColumnWidths, name: "layout.column_widths", kind: .Reals, usual: "[0.3333333333333333, 0.5, 0.6666666666666666]",
+        help: """
+        Column widths as fractions of the output width, in cycle order.
+        """
+    },
+    Row {
+        key: .DefaultColumnWidth, name: "layout.default_column_width", kind: .Whole { least: 0, most: I64_MAX, from: 0, to: I64_MAX }, usual: "1",
+        help: """
+        Index into column_widths for newly created columns.
+        """
+    },
+    Row {
+        key: .RingWidth, name: "appearance.focus_ring_width", kind: .Whole { least: I32_MIN, most: I32_MAX, from: I32_MIN, to: I32_MAX }, usual: "3",
+        help: """
+        Ring thickness; clamped to at most half of gap.
+        """
+    },
+    Row {
+        key: .RingIdleWidth, name: "appearance.focus_ring_inactive_width", kind: .Whole { least: I32_MIN, most: I32_MAX, from: I32_MIN, to: I32_MAX }, usual: "3", open: true,
+        help: """
+        Ring thickness around every window that is not focused; unset means the same
+        as focus_ring_width (shown here with that default; uncommenting it pins the value,
+        so it stops following focus_ring_width). Same clamp; 0 is no ring.
+        """
+    },
+    Row {
+        key: .RingColor, name: "appearance.focus_ring_active_color", kind: .Color, usual: "\"#6ba6fa\"", open: true
+    },
+    Row {
+        key: .RingIdleColor, name: "appearance.focus_ring_inactive_color", kind: .Color, usual: "\"#595961\"", open: true
+    },
+    Row {
+        key: .RingTint, name: "appearance.focus_ring_app_tint", kind: .Real { from: 0.0, to: 1.0 }, usual: "0.0",
+        help: """
+        How far the focused ring's hue turns toward its window's app hue, at
+        the active color's own lightness and chroma: 0.0 is the plain
+        focus_ring_active_color, 1.0 the app's hue.
+        """
+    },
+    Row {
+        key: .RingGlow, name: "appearance.focus_ring_glow", kind: .Real { from: 0.0, to: 1.0 }, usual: "0.0",
+        help: """
+        A soft glow of the ring color around the focused window, in the gaps
+        around it: 0.0 is none, 1.0 the strongest. Drawn only where the focused
+        window has a ring.
+        """
+    },
+    Row {
+        key: .WindowShadow, name: "appearance.window_shadow", kind: .Word { of: "none soft deep glow" }, usual: "\"none\"",
+        help: """
+        The shadow every window casts, the look's [effects] shadow preset the
+        bar and the notification cards cast: "none", "soft", "deep" or
+        "glow" (the focused ring's color).
+        """
+    },
+    Row {
+        key: .Background, name: "appearance.background_color", kind: .Color, usual: "\"#14141a\"", open: true
+    },
+    Row {
+        key: .CornerRadius, name: "appearance.corner_radius", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 0, to: I32_MAX }, usual: "0",
+        help: """
+        Window corner radius in logical pixels; 0 is square. The effective
+        radius is clamped per window to half its smaller dimension.
+        """
+    },
+    Row {
+        key: .CornerProfile, name: "appearance.corner_profile", kind: .Word { of: "circular continuous" }, usual: "\"circular\"",
+        help: """
+        The curve rounded corners follow: "circular", or "continuous" for a
+        superellipse that flows into the straight edge (the macOS/iOS shape).
+        """
+    },
+    Row {
+        key: .CursorSize, name: "appearance.cursor_size", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 4, to: 256 }, usual: "16"
+    },
+    Row {
+        key: .CursorColor, name: "appearance.cursor_color", kind: .Color, usual: "\"#fcfcfc\""
+    },
+    Row {
+        key: .CursorTheme, name: "appearance.cursor_theme", kind: .Text, usual: "\"Adwaita\"", open: true,
+        help: """
+        Unset follows $$XCURSOR_THEME, then "default"; name one here only to override that.
+        """
+    },
+    Row {
+        key: .CursorHide, name: "appearance.cursor_hide_after_ms", kind: .Whole { least: 0, most: I64_MAX, from: 0, to: 86_400_000 }, usual: "0",
+        help: """
+        Hide the pointer after this many milliseconds still over a
+        fullscreen window covering its output; 0 never hides. Lets
+        that window scan out directly on a display with no cursor
+        plane; the next motion, button or scroll shows it again.
+        """
+    },
+    Row {
+        key: .PreferNoCsd, name: "appearance.prefer_no_csd", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .Scale, name: "output.scale", kind: .Real { from: 0.5, to: 4.0, finite: true }, usual: "1.0",
+        help: """
+        Output scale advertised to clients and rendered at.
+        """
+    },
+    Row {
+        key: .Backend, name: "renderer.backend", kind: .Word { of: "cpu gpu auto" }, usual: "\"auto\"", open: true,
+        when: .Start { because: "the live renderer holds client textures", named: true },
+        help: """
+        Which renderer composites each frame: "auto" (the default: the GPU
+        renderer on real hardware, the CPU renderer everywhere else; never fails
+        startup), "cpu" (pixman; needs no graphics device), or "gpu" (GLES;
+        scanout on --tty). --renderer wins over this when both name one, and
+        SCOOT_RENDERER beats this when --renderer is absent.
+        """
+    },
+    Row {
+        key: .Card, name: "tty.gpu", kind: .Text, usual: "\"/dev/dri/card0\"", open: true,
+        when: .Start { because: "the session already drives its device" },
+        help: """
+        Unset means the automatic search picks; --gpu PATH wins over this when both name one.
+        Name the display controller (prefer a stable /dev/dri/by-path/... alias):
+        """
+    },
+    Row {
+        key: .Xwayland, name: "xwayland.enabled", kind: .Flag, usual: "false",
+        when: .Start { because: "the X server starts once at startup (and needs the Xwayland binary on PATH)" },
+        help: """
+        Run an XWayland server inside the session (opt-in X11 support, off
+        by default). --xwayland wins when either names it: the two are OR-ed.
+        Needs a build with the `xwayland` Cargo feature (on by default;
+        only `--no-default-features` minimal builds lack it); without one
+        the knob warns and the session runs Wayland-only. `enabled` takes
+        effect on restart.
+        `fractional` re-applies live on reload: `sharp` draws X at
+        ceil(scale) at a fractional scale (sharp, more memory), `light` at
+        floor(scale) (blurry, about a quarter of the memory); 1 and integer
+        scales draw at themselves either way.
+        """
+    },
+    Row {
+        key: .XwaylandFractional, name: "xwayland.fractional", kind: .Word { of: "sharp light" }, usual: "\"sharp\"", keeps: true,
+        when: .Now
+    },
+    Row {
+        key: .Animation, name: "animation.enabled", kind: .Flag, usual: "false",
+        help: """
+        Slide tiled windows horizontally and vertically to their new place instead of
+        jumping (columns scrolling into view, a column opening/closing/moving,
+        stacked windows shifting when a sibling opens/closes,
+        focus moving the view), and fade new windows in on open (closes snap).
+        Off by default; re-applies live on reload. The slide moves
+        already-committed buffers and the fade only changes their opacity:
+        clients are never asked to re-commit for either.
+        """
+    },
+    Row {
+        key: .AnimationLength, name: "animation.duration_ms", kind: .Whole { least: 0, most: 0xffff_ffff, from: 0, to: 500 }, usual: "150", tail: "0 snaps immediately, clamped 0..=500"
+    },
+    Row {
+        key: .AnimationEasing, name: "animation.easing", kind: .Word { of: "ease-out linear spring" }, usual: "\"ease-out\"", tail: "\"linear\" or \"spring\""
+    },
+    Row {
+        key: .ReduceTransparency, name: "accessibility.reduce-transparency", kind: .Flag, usual: "false",
+        help: """
+        reduce-transparency makes scootnotify's frosted and translucent
+        surfaces (the notification cards, their pill and the center) opaque.
+        It follows the setting over IPC the moment a reload changes it.
+        """
+    },
+    Row {
+        key: .Toast, name: "toast.enable", kind: .Flag, usual: "true",
+        help: """
+        Brief, history-free confirmations for scoot's own actions: a screenshot or
+        clipboard copy (the capture scripts ask over IPC), a reload that failed or
+        found something to report, a look change, and (with no bar) a volume,
+        brightness or microphone level. They never enter the notification center.
+        Every source is on; `enable = false` turns them all off, and each key
+        turns one off. `position` is top-right, top-left, bottom-right or
+        bottom-left; `duration` is milliseconds. Re-applies live on reload.
+        """
+    },
+    Row {
+        key: .ToastDuration, name: "toast.duration", kind: .Whole { least: I64_MIN, most: I64_MAX, from: TOAST_MIN, to: TOAST_MAX, off: .UsualBelowZero }, usual: "2200", tail: "clamped 500..=10000"
+    },
+    Row {
+        key: .ToastPosition, name: "toast.position", kind: .Word { of: "top-right top-left bottom-right bottom-left" }, usual: "\"top-right\""
+    },
+    Row {
+        key: .ToastScreenshot, name: "toast.screenshot", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .ToastClipboard, name: "toast.clipboard", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .ToastReload, name: "toast.reload", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .ToastLook, name: "toast.look", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .ToastVolume, name: "toast.volume", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .ToastBrightness, name: "toast.brightness", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .ToastMicrophone, name: "toast.microphone", kind: .Flag, usual: "true"
+    },
+    Row {
+        key: .ScrollStep, name: "scroll.step", kind: .Real { from: 1.0, to: 10_000.0, finite: true }, usual: "60", tail: "clamped 1..=10000", mild: true,
+        help: """
+        Scroll binds ("super+scroll-down" = "focus-window down" in [binds]) fire once
+        per wheel click, and once per `step` units of continuous scroll (touchpad
+        two-finger scroll; a wheel click is 15 units). Re-applies live on reload.
+        """
+    },
+    Row {
+        key: .SwitcherScope, name: "switcher.scope", kind: .Word { of: "all workspace output" }, usual: "\"all\"", keeps: true,
+        help: """
+        The Alt+Tab / Super+Tab window switcher. `scope` is "all" (every workspace
+        and output), "output" or "workspace"; `command` draws it ([] draws nothing,
+        the keys still switch). Re-applies live on reload, from the next switch.
+        """
+    },
+    Row {
+        key: .SwitcherCommand, name: "switcher.command", kind: .Words, usual: "[\"scootlaunch\", \"--switcher\"]"
+    },
+    Row {
+        key: .LockCommand, name: "lock.command", kind: .Command, usual: "\"scootlock\"",
+        help: """
+        The lock: `command` runs for the `lock` action (Super+Escape), `scoot msg lock`
+        and the idle timeout, with no shell: a string splits on whitespace, an array
+        (`["swaylock", "-f"]`) is the arguments as written. `idle_timeout` locks
+        after that many seconds without input (0 is off; an idle inhibitor holds it
+        off). Re-applies live on reload.
+        """
+    },
+    Row {
+        key: .IdleTimeout, name: "lock.idle_timeout", kind: .Whole { least: I64_MIN, most: I64_MAX, from: 0, to: 86_400, off: .UsualBelowZero }, usual: "0", mild: true
+    },
+    Row {
+        key: .SwipeFingers, name: "gestures.swipe_fingers", kind: .Whole { least: I64_MIN, most: I64_MAX, from: 3, to: 4, off: .Usual }, usual: "3", tail: "3 or 4", mild: true,
+        when: .Now,
+        help: """
+        Multi-finger touchpad swipes. Exactly `swipe_fingers` fingers (3 or 4) are
+        scoot's: a horizontal swipe scrolls the strip under the fingers and focuses
+        the column it settles on, a vertical one steps workspaces or windows.
+        Fewer or more fingers stay the client's. Both axes "none" turns swipes off.
+        Re-applies live on reload; a swipe in progress finishes under the old values.
+        """
+    },
+    Row {
+        key: .SwipeHorizontal, name: "gestures.horizontal", kind: .Word { of: "focus-column none" }, usual: "\"focus-column\"", tail: "or \"none\"", mild: true,
+        when: .Now
+    },
+    Row {
+        key: .SwipeVertical, name: "gestures.vertical", kind: .Word { of: "focus-workspace focus-window none" }, usual: "\"focus-workspace\"", tail: "\"focus-window\" or \"none\"", mild: true,
+        when: .Now
+    },
+    Row {
+        key: .SwipeNatural, name: "gestures.natural", kind: .Flag, usual: "true", tail: "content follows the fingers; false reverses both axes", mild: true,
+        when: .Now
+    },
+    Row {
+        key: .SwipeSensitivity, name: "gestures.sensitivity", kind: .Real { from: 0.1, to: 10.0, finite: true }, usual: "1.0", tail: "how far the strip follows the fingers, clamped 0.1..=10", mild: true,
+        when: .Now
+    },
+    Row {
+        key: .ClientGestures, name: "gestures.client_gestures", kind: .Flag, usual: "false", mild: true,
+        when: .Start { because: "zwp_pointer_gestures_v1 is advertised once at startup" },
+        help: """
+        Offer clients zwp_pointer_gestures_v1, so a browser or viewer can use the
+        pad's pinch, hold and (non-scoot) swipe gestures. Off by default: it
+        changes what some toolkits do with a touchpad. Takes effect on restart.
+        """
+    },
+    Row {
+        key: .VirtualInput, name: "virtual_input.enabled", kind: .Flag, usual: "false",
+        when: .Missing,
+        help: """
+        Offer the virtual-pointer and virtual-keyboard globals a remote-control
+        tool like wayvnc needs to drive the session (off by default: any same-uid
+        client could bind them and type and click as the user). Takes effect on
+        restart. See site/src/content/docs/scoot/remote-desktop.md.
+        """
+    },
+    Row {
+        key: .VirtualInputBinds, name: "virtual_input.binds", kind: .Flag, usual: "false",
+        when: .Missing,
+        help: """
+        Let virtual-keyboard keys run compositor keybindings, by translated
+        seat keysym (off by default: with binds on, a client that can bind
+        the virtual keyboard can also spawn programs through binds -- the
+        same trust boundary as `enabled` above, so keep it off except for
+        a webtop/VNC session the remote user owns). Takes effect on
+        restart. See site/src/content/docs/scoot/remote-desktop.md.
+        """
+    },
+    Row {
+        key: .Autostart, name: "autostart.commands", kind: .Words, usual: "[]",
+        help: """
+        Action strings to run once each, in file order, at session startup.
+        A reload runs entries the session has not seen yet (new spawns only).
+        """
+    },
+    Row {
+        key: .FloatingAuto, name: "floating.auto", kind: .Flag, usual: "true",
+        help: """
+        Float windows that say they are dialogs (xdg-dialog-v1), name a parent,
+        or have a fixed size, when they first map. [[window_rule]]s still apply
+        when this is off.
+        """
+    },
+    Row {
+        key: .FloatingModifier, name: "floating.modifier", kind: .Word { of: "super alt ctrl shift" }, usual: "\"super\"", keeps: true,
+        help: """
+        Held with the left button to move a floating window, and with the
+        right button to resize it from the nearest edge or corner: super,
+        alt, ctrl or shift.
+        """
+    },
+]
+
+/// The tables of the file, in its order.
+pub const SECTIONS: [Section; 21] = [
+    Section { name: "layout" },
+    Section { name: "appearance" },
+    Section { name: "output" },
+    Section { name: "outputs", of: "name scale mode position", says: .Example { text: """
+        Per-output overrides of [output] scale (and of --mode, or --width/--height
+        under --headless), one table per output, matched by the name
+        `scoot msg outputs` lists. Scale, mode and position re-apply on reload.
+        [[outputs]]
+        name = "eDP-1"
+        scale = 2.0
+        mode = "2560x1600"
+        position = [-1920, 0]
+        """ } },
+    Section { name: "renderer" },
+    Section { name: "tty" },
+    Section { name: "xwayland" },
+    Section { name: "animation" },
+    Section { name: "accessibility" },
+    Section { name: "toast", whole: true },
+    Section { name: "scroll" },
+    Section { name: "switcher" },
+    Section { name: "lock" },
+    Section { name: "gestures" },
+    Section { name: "virtual_input" },
+    Section { name: "autostart" },
+    Section { name: "floating" },
+    Section { name: "wallpaper", says: .Example { text: """
+        [wallpaper] -- handed to scootbg, the wallpaper daemon (its own package),
+        at startup and on every reload. Leave the whole table commented out for no
+        wallpaper: an empty [wallpaper] means "clear it". `~/` and relative
+        paths resolve against HOME and this file's directory.
+        [wallpaper]
+        image = "~/Pictures/hills.jpg"   # or: color = "#1e1e2e"
+        mode = "fill"                    # fill | fit | stretch | center | tile
+        command = "scootbg"              # found on PATH unless a path is given
+        [wallpaper.output."DP-2"]        # optional, per output
+        color = "#101014"
+        [wallpaper.workspace."2"]       # optional, while workspace 2 is active
+        image = "~/Pictures/focus.jpg"
+        """ } },
+    Section { name: "window_rule", of: "match_app_id match_title float size", says: .Example { text: """
+        [[window_rule]] -- repeat the table for more rules. Each rule names at
+        least one whole-string glob (* any run, ? one character, case-sensitive)
+        and sets float and/or size (an initial [width, height] in logical px for
+        a floating window). Later matching rules override earlier ones. Rules
+        apply when a window first maps; a reload affects windows mapped after it.
+        [[window_rule]]
+        match_app_id = "org.gnome.Calculator"
+        float = true
+        [[window_rule]]
+        match_title = "*Picture-in-Picture*"
+        float = true
+        size = [640, 360]
+        """ } },
+    Section { name: "binds", says: .Bindings { tail: """
+        Under --tty, Ctrl+Alt+F1..F12 VT-switch bindings are layered on last and
+        always win over a colliding bind here; they have no config spelling.
+        """ } },
+    Section { name: "global_shortcuts", says: .Nothing },
+]
+
+/// The order in which `scoot help config` names them.
+const HELP: str = "layout appearance animation accessibility toast scroll gestures output outputs renderer tty xwayland virtual_input binds global_shortcuts autostart floating window_rule switcher lock wallpaper"
+
+const HEAD: str = """
+    A starting scoot config, generated from the compositor's own built-in
+    defaults (`scoot --print-default-config`). Every key is present and
+    commented out with its default as the value, so this file as-is is
+    exactly the defaults: uncomment a line to set it explicitly, and save
+    it as ~/.config/scoot/config.toml (or pass it with --config PATH).
+
+    The ring/background colors are the nearest "#rrggbb" to built-ins
+    none of whose floats is exactly representable in 8 bits -- leave one
+    commented for the real default (see site/src/content/docs/scoot/configure.md#the-config-file, which these
+    comments summarize, not replace).
+
+    Gap, column widths, the output scale, the ring/background/cursor
+    appearance fields, binds, [floating] and [[window_rule]], new
+    [autostart] spawn entries, [wallpaper], [xwayland] fractional,
+    [scroll], [gestures], [animation] and [lock]
+    re-apply live with `scoot msg reload`; [tty] gpu, [renderer]
+    backend, [xwayland] enabled, [virtual_input] enabled,
+    [virtual_input] binds and [gestures] client_gestures take effect on
+    restart and a reload refuses them with a message.
+    """

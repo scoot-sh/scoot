@@ -53,7 +53,7 @@ test "a change of look leaves the rest of the config as it was last read" {
         // Whatever is in the file now, it is not looked at.
         r.config("[layout\n")?
         r.dress("dusk", "${LOOK}[wallpaper]\ntransition = \"fade\"\nduration-ms = \"300\"\n")?
-        assert r.reload_look() == "appearance.background_color||appearance.focus_ring_width|true|300 ease-out" && r.corner() == 0xffff_0000
+        assert r.reload_look() == "appearance.background_color wallpaper||appearance.focus_ring_width|true|300 ease-out" && r.corner() == 0xffff_0000
         assert r.house.server.world.look.ring == 2 && r.house.server.world.layout_now().gap == 20
         assert r.reload_look() == "||appearance.focus_ring_width|true|300 ease-out"
         r.dress("bad", "[layout]\ngap = 1\n")?
@@ -68,13 +68,13 @@ test "the colors of a new look take their time, and a reload of the same look no
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         let slow = "[appearance]\nfocus_ring_active_color = \"#ff0000\"\n[wallpaper]\ntransition = \"fade\"\nduration-ms = \"60000\"\n"
         r.dress("dusk", slow)?
-        assert r.reload() == "appearance.focus_ring_active_color|" && r.house.server.world.animates() && r.house.server.world.look.own[0] != 0xffff_0000
+        assert r.reload() == "appearance.focus_ring_active_color wallpaper|" && r.house.server.world.animates() && r.house.server.world.look.own[0] != 0xffff_0000
         assert r.house.server.options.look.own[0] == 0xffff_0000
         r.dress("dusk", "${slow}\n")?
         assert r.reload() == "|" && r.house.server.world.animates()
         std.sys.Fs.write("${r.house.dir}/state/dusk/scoot.toml", b"[appearance]\nfocus_ring_active_color = \"#00ff00\"\n[wallpaper]\ntransition = \"fade\"\n")?
         // The same name and mark: at once.
-        assert r.reload() == "appearance.focus_ring_active_color|" && !r.house.server.world.animates() && r.house.server.world.look.own[0] == 0xff00_ff00
+        assert r.reload() == "appearance.focus_ring_active_color wallpaper|" && !r.house.server.world.animates() && r.house.server.world.look.own[0] == 0xff00_ff00
         r.close()
     } }
 }
@@ -111,10 +111,10 @@ test "wrong wishes for another look are refused at once" {
         assert (try { r.house.server.change_look(1, "dusk", .None)?; "" } catch { Refused { why } => why }).starts_with("no look state directory")
         r.dress("dusk", LOOK)?
         assert (try { r.house.server.change_look(1, "dusk", .Some(5))?; "" } catch { Refused { why } => why }).contains("no look is recorded yet")
-        assert r.house.server.change is .None
-        r.house.server.change = .Some(scoot.change.Change { child: scootkit.proc.Child {}, name: "linen", until_ns: std.u64.MAX })
+        assert r.house.server.changes.now is .None
+        r.house.server.changes.now = .Some(scoot.change.Change { name: "linen", until_ns: std.u64.MAX })
         assert (try { r.house.server.change_look(1, "dusk", .None)?; "" } catch { Refused { why } => why }) == "refused: a look swap (`linen`) is already running; retry when it answers"
-        r.house.server.change = .None
+        r.house.server.changes.now = .None
         r.close()
     } }
 }

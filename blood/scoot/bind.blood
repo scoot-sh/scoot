@@ -197,7 +197,7 @@ pub fn Table.apply(mut t: Table, given: [toml.Entry], mut skipped: Vec<ipc.Skipp
 
 // Writing them.
 
-priv fn shown(mods: u32, on: Trigger) -> str needs { scoot.keys.Xkb } {
+fn shown(mods: u32, on: Trigger) -> str needs { scoot.keys.Xkb } {
     match on {
         .Key { symbol } => scoot.keys.shown(mods, symbol)
         .Scroll { toward } => {

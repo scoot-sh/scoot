@@ -1,0 +1,48 @@
+namespace scoot.signal
+
+/// As the kernel writes them.
+priv fn send(fd: i32, signals: [u32]) needs { std.os.Libc } fails { std.os.Errno } {
+    for s in signals {
+        let one: [u8; 128] = [0; 128]
+        std.bytes.store_u32_le_slice(mut one, 0, s)
+        let _ = std.os.Libc.write(fd, one)?
+    }
+}
+
+test "a hangup asks for a reload, and any other signal beside it ends the session" {
+    provide { scoot.sys.Sys, std.os.Libc } {
+        let (ours, theirs) = scoot.sys.pair()?
+        assert asked(ours) == .Nothing
+        let cases: [([u32], Asked)] = [([1], .Reload), ([1, 1, 1], .Reload), ([15], .Stop), ([2], .Stop), ([1, 15], .Stop), ([15, 1], .Stop), ([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2], .Stop)]
+        for c in cases {
+            send(theirs, c.0)?
+            assert asked(ours) == c.1
+            assert asked(ours) == .Nothing
+        }
+        scoot.sys.close(theirs)
+        assert asked(ours) == .Nothing
+        scoot.sys.close(ours)
+    }
+}
+
+namespace scoot.server
+
+test "a hangup reads the settings again, and a broken file keeps the old ones" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        let (ours, theirs) = scoot.sys.pair()?
+        let turn = scootkit.turn.Turn.new<Source>()
+        for text in ["[layout]\ngap = 40\n", "[layout\n"] {
+            r.config(text)?
+            scoot.signal.send(theirs, [1])?
+            assert !r.house.server.turn(mut turn, ours)
+            assert r.house.server.world.layout_now().gap == 40
+        }
+        scoot.signal.send(theirs, [15])?
+        assert r.house.server.turn(mut turn, ours)
+        scoot.sys.close(ours)
+        scoot.sys.close(theirs)
+        r.close()
+    } }
+}

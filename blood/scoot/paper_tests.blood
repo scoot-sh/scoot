@@ -1,0 +1,59 @@
+/// The wallpaper handed to a program that is really there.
+namespace scoot.server
+
+/// What the stand-in was started with, once there are `n` lines of it.
+priv fn Room.handed(mut r: Room, n: u64) -> str needs { Machine, std.Unsafe, std.sys.Clock } {
+    let path = "${r.house.dir}/handed"
+    for _ in 0..500 {
+        r.house.run()
+        let all = std.sys.Fs.read_text(path) ?? ""
+        if std.text.split(all, "\n").len() > n && r.house.server.paper.sent.is_empty() { return all }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    "nothing came"
+}
+
+priv fn Room.stand_in(mut r: Room, does: str) needs { std.sys.Fs, scootkit.sys.Sys } fails { std.sys.IoError, std.os.Errno } {
+    let path = "${r.house.dir}/show"
+    std.sys.Fs.write(path, std.bytes.of_str("#!/bin/sh\necho \"$$*\" >> ${r.house.dir}/handed\n${does}\n"))?
+    let name = std.bytes.of_str(path)
+    name.push_byte(0)
+    scootkit.sys.Sys.chmod(name, 0o700)?
+    r.house.server.path = .Some("${r.house.dir}/config.toml")
+}
+
+test "the wallpaper is handed over at each reload, and taken away with its section" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        r.stand_in("")?
+        r.config("[wallpaper]\ncommand = \"./show\"\ncolor = \"a\"\n")?
+        let first = "apply-config --profile scoot-headless {\"color\":\"a\"}\n"
+        assert r.reload() == "wallpaper|" && r.handed(1) == first
+        // Nothing new, but the program that shows it may have died.
+        assert r.reload() == "|" && r.handed(2) == "${first}${first}"
+        r.config("[wallpaper]\ncommand = \"./show\"\ncolor = 3\n")?
+        assert r.reload() == "|wallpaper (`wallpaper.color` must be a string, not a number; kept the running section)" && r.handed(3) == "${first}${first}${first}"
+        r.config("")?
+        assert r.reload() == "wallpaper|" && r.handed(4).ends_with("scoot-headless {}\n") && r.reload() == "|"
+        r.close()
+    } }
+}
+
+test "who waits for the wallpaper is answered when it is there, or late" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        r.stand_in("sleep 0.2")?
+        r.config("[wallpaper]\ncommand = \"./show\"\ncolor = \"a\"\n")?
+        r.house.server.reload_and_wait(9)?
+        r.house.run()
+        assert r.house.server.paper.owed.len() == 1 && r.house.server.paper.owed[0].r.applied == ["wallpaper"]
+        assert r.handed(1).ends_with("}\n") && r.house.server.paper.owed.is_empty()
+        // With nothing to hand over nobody waits.
+        r.config("[wallpaper]\ncommand = \"./gone\"\n")?
+        r.house.server.reload_and_wait(9)?
+        assert r.house.server.paper.owed.is_empty()
+        r.close()
+    } }
+    let o = Owed { who: 1, r: ipc.Reloaded { applied: [], refused: ["x"] } }
+    assert o.said(false).refused == ["x"] && o.said(true).refused.len() == 2 && o.said(true).refused[1].starts_with("wallpaper (timed out")
+}

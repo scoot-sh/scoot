@@ -1,6 +1,6 @@
 namespace scootbar
 
-pub const VERSION: str = "0.0.0-blood"
+pub const VERSION: str = scootkit.version.VERSION
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let args = std.os.args()
