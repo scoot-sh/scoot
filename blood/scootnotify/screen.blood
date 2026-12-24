@@ -410,6 +410,8 @@ priv fn Screen.settle(mut s: Screen) needs { std.sys.Host, std.os.Libc, scootkit
         s.sh.dress(s.surface, wish)
         if want.width != s.place.width || want.height != s.place.height { s.waits = .Some(std.perf.now_ns() + SETTLE) }
     }
+    // At the bottom it grows upward, away from a pointer that keeps still.
+    if s.surface != 0 && at.edge == .Bottom { s.grip.slide(want.height - s.place.height) }
     s.place = want
     s.dirty = EVERYTHING
 }

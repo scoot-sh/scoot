@@ -81,6 +81,9 @@ pub fn Grip.move_to(mut g: Grip, x: f64, y: f64, time: u32, moving: bool) {
     }
 }
 
+/// The stack has moved up by `by` under it.
+pub fn Grip.slide(mut g: Grip, by: i64) { if g.at is .Some((x, y)) { g.at = .Some((x, y + by)) } }
+
 pub fn Grip.leave(mut g: Grip) {
     g.at = .None
     g.press = .None

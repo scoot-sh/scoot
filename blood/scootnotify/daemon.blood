@@ -302,7 +302,7 @@ priv fn House.request(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, s
         }
         .Reload { look } => h.reload(look, t)
         .Center(_) => say_error(mut h.said, "the notification center needs a compositor: this daemon runs headless")
-        .Stack => say_error(mut h.said, "the card stack needs a compositor: this daemon runs headless")
+        .Stack => { if h.screen.len() > 0 { h.screen[0].tell(mut h.said) } else { say_error(mut h.said, "the card stack needs a compositor: this daemon runs headless") } }
         _ => {}
     }
     h.server.reply(i, h.said)
@@ -319,13 +319,7 @@ priv fn House.go(mut h: House, id: Option<u32>, t: Now) needs { std.sys.Host, st
 
 /// scoot's windows; none if it does not say in time.
 priv fn ask_windows(wait: i32) -> Vec<Window> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    let .Some(path) = scootkit.control.scoot_path() else { return [] }
-    let line = try {
-        let call = scootkit.control.Call.to(path, "{\"type\":\"windows\"}\n")?
-        defer call.close()
-        call.next_line(wait)?
-    } catch { std.os.Errno { .. } => .None }
-    let .Some(reply) = line else { return [] }
+    let .Some(reply) = ask_scoot("windows", wait) else { return [] }
     read_windows(reply) ?? []
 }
 

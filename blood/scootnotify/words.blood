@@ -14,7 +14,7 @@ pub enum Errand {
 
 /// What to print of an answer.
 @derive(Copy, Eq, Show)
-pub enum Print { Nothing, Line, Cards, History, Events }
+pub enum Print { Nothing, Line, Cards, History, Events, Places }
 
 const COMMANDS: str = "list, history, dnd, restore, clear, center, stack, dismiss, go, invoke, reload, subscribe, wait, version"
 const YEAR: u64 = 31_536_000
@@ -101,7 +101,7 @@ priv fn read_msg(args: [str]) -> Errand fails { Wrong } {
     if name == "center" { return read_center(rest)? }
     if name == "stack" {
         if rest.len() > 1 || rest.len() == 1 && rest[0] != "--json" { return wrong("`msg stack` takes no arguments (or --json)")? }
-        return .Ask { request: .Stack, show: .Line }
+        return .Ask { request: .Stack, show: .Places }
     }
     if name == "go" {
         if rest.len() > 1 { return wrong("`msg go` takes at most one notification id")? }
@@ -175,7 +175,7 @@ priv fn read_center(rest: [str]) -> Errand fails { Wrong } {
     while at < rest.len() {
         let w = rest[at][..]
         if w == "--json" {
-            show = .Line
+            show = .Places
             at += 1
         } else if w == "--bell" {
             let v = value(rest, at, "`--bell` needs a value (CENTER,WIDTH in logical pixels)")?
@@ -201,7 +201,7 @@ priv fn read_center(rest: [str]) -> Errand fails { Wrong } {
             at += 1
         } else { return wrong("unknown argument '${w}' for `msg center` (it takes: [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json])")? }
     }
-    if c.to is .None { show = .Line }
+    if c.to is .None { show = .Places }
     .Ask { request: .Center(c), show }
 }
 
