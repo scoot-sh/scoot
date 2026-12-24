@@ -23,7 +23,11 @@ for link in "$all"/bin/*; do
     name=$(basename "$link") file=$(readlink -f "$link"); package=${file%/bin/*}
     holds=$(command nix path-info -r "$package" 2>/dev/null)
     grep -E '/[a-z0-9]{32}-(blood-|clang|llvm-[0-9]|scoot-blood-packages)' <<<"$holds" && wrong "$name brings the compiler along"
+    [ "$name" != scoot ] || grep -q -- '-xwayland-' <<<"$holds" || wrong "scoot does not bring Xwayland"
     size=$(command nix path-info -S "$package" 2>/dev/null | awk '{ printf "%.1f", $2 / 1e6 }')
+    # A wrapper's own size says nothing.
+    inner=$(dirname "$file")/.$(basename "$file")-wrapped
+    [ ! -f "$inner" ] || file=$inner
     printf '%-30s %9d bytes, closure %6s MB, %d paths\n' "$name" "$(stat -c %s "$file")" "$size" "$(wc -l <<<"$holds")"
     case $name in scootlock-check | scoot-look) continue ;; esac
     told=$(env -i "$link" --version 2>&1) || wrong "$name --version ends with $?"

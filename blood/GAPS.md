@@ -19,9 +19,9 @@ Rust places are under `crates/`, Blood's under `blood/`.
 |---|---|---|
 | Compositor | 4 | 6 |
 | Bar | 7 | 4 |
-| Launcher, notifications, lock, login, `scoot look` | 4 | 5 |
-| Packaging and checks | 0 | 6 |
-| **Together (36 rows)** | **15** | **21** |
+| Launcher, notifications, lock, login, `scoot look` | 4 | 4 |
+| Packaging and checks | 0 | 2 |
+| **Together (31 rows)** | **15** | **16** |
 
 Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -68,26 +68,21 @@ version has touch, plans from `wlr-output-management`, or captures of one window
 | A4 | `scoot look preview --capture` | `scootctl/src/look/preview.rs:1` | `scootctl/looks/pick.blood:125` | `wear` | S | |
 | A5 | **Frosted notifications and center**: a plain fill instead | `scootui/src/frost.rs:157` | `scootnotify/look.blood:59` | nobody | M | A6; needs scootbg's picture |
 | A6 | Notifications do not follow "reduce transparency". The compositor tells of it; no program listens | `scootnotify/src/daemon.rs:653` | `scootnotify/screen.blood` | nobody | S | after A5 |
-| A7 | **The lock finds no font by its family name**: only a file, else DejaVu. The greeter can (`scootui.draw.family`) | `scootlock/src/lock/mod.rs:339` | `scootlock/lock.blood:144` | nobody | S | looks without a font file |
 | A8 | A look's own font for the big clock (`fonts.display`) on lock and login: the name is read, never used | `scootui/src/auth_screen/look.rs:276` | `scootui/draw/look.blood:176` | nobody | S | |
 | A9 | `scootbg` ends cleanly on TERM, INT and HUP; Blood's catches none of them (by search) | `scootbg-mem/src/stop.rs:73` | `scootbg/daemon.blood` | nobody | S | |
 
-Never tried with the real thing (from notes): PAM, greetd, logind, Orca, xdg-desktop-portal, any
-real GPU driver. Rust's debugging variables (`SCOOTBG_DEBUG_*` and the like) are left out on purpose.
+Tried with the real PAM, greetd, logind and systemd in one test machine (`PACKAGE.md`). Never tried
+with the real thing (from notes): Orca, xdg-desktop-portal, any real GPU driver. Rust's debugging variables (`SCOOTBG_DEBUG_*` and the like) are left out on purpose.
 
 ## Packaging and checks
 
-No file outside `blood/` builds or installs a Blood program: `nix/blood.nix` holds only the
-compiler. Rust itself has no shell completions and no man pages.
+Nix packages, the switch in the modules, the version and the CI job are there: `PACKAGE.md`.
+Rust itself has no shell completions and no man pages.
 
 | # | What is missing | Rust | Blood place | Size | What waits for it |
 |---|---|---|---|---|---|
-| P1 | **Nix packages** of the nine programs, for the flake, its overlay and its apps | `flake.nix:305`, `nix/scootbar.nix:56`, `nix/scootlock.nix:35`, `nix/scootgreet.nix:30`, `nix/scootlaunch.nix:53`, `nix/scootnotify.nix:54`, `nix/scoot-globalshortcuts-portal.nix:46` | a new `nix/blood-apps.nix` | M | P3, P4 |
-| P2 | A true version: all say `0.0.0` or `0.0.0-blood` | `crates/scoot-version/build_label.rs:58` | `scootkit/version.blood:5` | S | bug reports |
-| P3 | NixOS and home-manager modules with a switch to the Blood packages. They take a package already, so little changes | `nix/modules/nixos.nix:258`, `nix/modules/home.nix` | `nix/modules/` | S | P1 |
-| P4 | Units, D-Bus and session files (`resources/scoot-session`, `resources/systemd/user/scoot.service`, `packaging/arch/scootbar/scootbar.service` and so on) fit as they are if the names stay; to be tried, with PAM's service file for the lock and the login | `resources/`, `nix/modules/nixos.nix` | none | S | P1 |
-| P5 | Debian, Fedora and Arch packages | `packaging/deb/build-deb.sh`, `packaging/rpm/scoot.spec`, `packaging/arch/` | same | M | P1, a build on glibc |
-| P6 | CI: no job checks or tests `blood/`, and `ci.yml` has no path filter for it | `.github/workflows/ci.yml` | same | S | every merge |
+| P5 | Debian, Fedora and Arch packages. A build must happen on the oldest system it is for: Nix's asks for glibc 2.38 | `packaging/deb/build-deb.sh`, `packaging/rpm/scoot.spec`, `packaging/arch/` | same | M | everyone without Nix |
+| P7 | x86-64 was evaluated, never built or run, and the login test (`nix/blood-vm-test.nix`) runs by hand, in no CI job | `.github/workflows/ci.yml` (`greeter_vm`) | same | S | a machine with KVM |
 
 ## Crates
 
@@ -106,11 +101,11 @@ compiler. Rust itself has no shell completions and no man pages.
 | `scootbg` | ported but for A9 |
 | `scootbg-mem` | not needed as a package; A9 is the one part of it that shows |
 | `scootlaunch` | partly here (A1, A2), whole in `wear` |
-| `scootlock` | ported but for A7 and A8 |
+| `scootlock` | ported but for A8 |
 | `scootnotify` | ported but for A5 and A6 |
 | `scootgreet` | ported but for A8 |
 | `scootui` | partly: popups in `popups`, frost nowhere |
-| `scoot-version` | not at all (P2) |
+| `scoot-version` | ported (`label.sh`, `scootkit/version.blood`) |
 
 ## Still shaped like Rust
 
@@ -122,7 +117,7 @@ Against the guide of Blood 0.0.22. By what it would save, most first.
 | 3 | `scoot/request.blood:25` | One function of 352 lines sends every request on, and 318 places in 43 files take the whole `World` to change | A function for each protocol, and parts that own their state, as `guard` and `motion` do. Then a model needs only its part |
 | 4 | `scoot/args.blood:26`, `scootbar/main.blood:52`, `scootlock/cli.blood:55`, `scootnotify/words.blood:22`, `scoot-greet/cli.blood:109`, `scootbg/cli.blood:39` | Each program reads its flags by hand and holds its help as text beside that. `cli.Command` is used nowhere | `@derive(cli.Command)` where wording is free, else one shared table like `scootlaunch/args.blood:36`. Gives B9 and B10. `scoot` has such a table (`scoot/help.blood`) |
 | 5 | `scootkit/desktop.blood:4`, `scootkit/entry.blood:5` | Two readers of desktop files with the same limits, 514 lines: the launcher uses one, lock and login the other | Keep `entry`, whose refusals are an enum |
-| 6 | `scootkit/font.blood:80`, `scootui/draw/font.blood:127` | Two font engines. Only the bar draws with the first, and lacks weights and fallbacks for it | `wear` has the bar on `scootui.draw` already. After its merge, take the last users off the old one (`scootkit/art.blood`, `scootkit/metrics.blood`, `scootlock/lock.blood`) and delete it |
+| 6 | `scootkit/font.blood:80`, `scootui/draw/font.blood:127` | Two font engines. Only the bar draws with the first, and lacks weights and fallbacks for it | `wear` has the bar on `scootui.draw` already. After its merge, take the last users off the old one (`scootkit/art.blood`, `scootkit/metrics.blood`) and delete it |
 | 7 | `scootctl/look.blood:11`, `scootctl/looks/ask.blood:16` | `scoot look`'s words are checked in one place and read again in another, with a second list of flags that take a value | Reading returns an enum with what each command needs, as `scootctl/request.blood` does |
 | 8 | `scootctl/request_docs.blood:6`, `scootctl/action_docs.blood:6`, `scootctl/grammar_text.blood:1` | The 25 requests and 37 actions are listed again for help, and a third time as grammar; tests hold them together | Let the table of 2 carry the help line and the example |
 | 9 | `scootkit/control.blood:46`, `scootlaunch/toggle.blood:28` | Every daemon's socket, and the launcher's "is one open already", depend on who comes first; neither package has a `pkg/verify` model | A model of claim, takeover and leaving, with `conform` against the real code |
