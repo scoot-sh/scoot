@@ -101,7 +101,7 @@ pub fn read(mut c: scootbar.config.Config, value: toml.Value) fails { scootbar.c
     for t in tables {
         let wrong = wrong_name(t.key)
         if wrong != "" { return refuse("'output': `${t.key}`: ${wrong}")? }
-        let .Table { entries } = t.value else { return refuse("'output.${t.key}': takes a table")? }
+        let .Table { entries } = t.value else { return refuse("'output.\"${t.key}\"': takes a table")? }
         let own = Own { name: t.key.clone(), stand: c.stand }
         let places: Vec<scootbar.config.Place> = []
         let listed = false
@@ -109,12 +109,12 @@ pub fn read(mut c: scootbar.config.Config, value: toml.Value) fails { scootbar.c
             for e in entries {
                 if e.key != name { continue }
                 listed = true
-                scootbar.config.place(c, mut places, "output.${t.key}.${name}", section, e.value)?
+                scootbar.config.place(c, mut places, "output.\"${t.key}\".${name}", section, e.value)?
             }
         }
         if listed { own.places = .Some(places) }
         for e in entries {
-            let key = "output.${t.key}.${e.key}"
+            let key = "output.\"${t.key}\".${e.key}"
             if scootbar.config.is_section(e.key) { continue }
             if !own.stand.set(key, e.key, e.value)? { return scootbar.config.unknown(key)? }
         }

@@ -31,8 +31,22 @@ test "any icon path is drawn or refused" {
 }
 
 const CONFIG: str = """
-    right = ["clock", "volume", "battery"]
+    right = ["clock", "|", "volume", "battery"]
+    outputs = ["DP-1", "DP-2"]
+    [effects]
+    shadow = "deep"
+    fill = "gradient"
+    [output."DP-2"]
+    edge = "bottom"
+    margin = "gap"
+    left = ["clock", "|", "battery"]
+    [clock]
+    format = "%Z"
+    icon-viewbox = "0 0 24 24"
+    icon-path = "M4 12A8 8 30 0 1 20 12z"
     [bar]
+    shape = "islands"
+    chrome = "separators"
     height = 40
     margin = "1,2,3"
     opacity = 0.5
@@ -59,8 +73,13 @@ test "any arc in any viewbox is drawn or refused" {
     }
 }
 
+test "a whole config with every new table is taken" {
+    let c = scootbar.config.parse(std.bytes.of_str(CONFIG))?
+    assert c.look.form == .Islands && c.look.slope
+}
+
 test "any config is taken or refused with a reason" {
-    verify.property(seed: 2, trials: 800) { mut t =>
+    verify.property(seed: 2, trials: 2500) { mut t =>
         let d = bent(mut t, CONFIG, "[]\"'=#.,-_0189abemn\n ")
         try {
             let c = scootbar.config.parse(d)?
