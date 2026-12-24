@@ -14,6 +14,7 @@ import socket
 import struct
 import threading
 import time
+import tty
 import zlib
 
 OPEN_SEAT, CLOSE_SEAT, DISABLE, SWITCH, OPEN_DEVICE, CLOSE_DEVICE, IOCTL, MMAP, ASSIGN, WRONG, LED, INPUT_GONE, DELIVERED, UEVENTS, LISTEN = range(1, 16)
@@ -198,8 +199,9 @@ class Machine:
     def ended(self):
         """The program is gone, however that came: its files close."""
         self.note("the program ended")
-        self.exited = dict(seat=self.seat is not None, devices=[d[0] for d in self.opened.values()], console=self.console, buffers=len(self.buffers))
+        left = dict(seat=self.seat is not None, devices=[d[0] for d in self.opened.values()], console=self.console, buffers=len(self.buffers))
         self.leave_seat()
+        self.exited = left
 
     def put(self, line, at, data):
         """copy_to_user."""
@@ -237,6 +239,7 @@ class Machine:
                 raise Refused(E.EBUSY)
             r, self.seat = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
             self.note("the seat is taken")
+            self.exited = None
             self.console = False
             if not getattr(self, "elsewhere", False):
                 self.give_seat()
@@ -295,6 +298,8 @@ class Machine:
             self.put(line, c, text.encode() + b"\0")
             return 0, (r, True)
         if op == INPUT_GONE:
+            if self.input is None:
+                return 0
             os.close(self.input)
             self.input = None
             return 0
@@ -348,7 +353,11 @@ class Machine:
         if path.startswith("/dev/dri/card"):
             if path != "/dev/dri/card0" or self.dead:
                 raise Refused(E.ENOENT, path)
-            r, w = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+            # A pipe that has a device's number, as Rust looks for.
+            r, w = os.openpty()
+            tty.setraw(w)
+            os.set_blocking(r, False)
+            os.set_blocking(w, False)
             self.reset_card()
             self.events = w
             self.master = True
@@ -657,7 +666,7 @@ class Machine:
                         self.note(f"controller {old.id} lost its connector and is off")
                 o.crtc = c
                 o.on = True
-                c.mode = next((m for m in o.modes if m.packed() == bytes(d[36:104])), None)
+                c.mode = next((m for m in [*o.modes, *o.known] if m.packed() == bytes(d[36:104])), None)
                 if c.mode is None:
                     c.mode = Mode(width, height)
                     if o.plugged:

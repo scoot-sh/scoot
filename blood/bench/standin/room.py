@@ -153,11 +153,11 @@ class Room:
             raise Failed("no screenshot: " + r.stderr)
         return png(path)
 
-    def same(self, name, output=None):
+    def same(self, name, output=None, tries=40):
         """The screen on that connector shows what a screenshot has."""
         output = output or next(o["id"] for o in self.outputs() if o["name"] == name)
         why = "?"
-        for _ in range(40):
+        for _ in range(tries):
             shown, shot = self.machine.picture(name), self.shot(output)
             if shown is None:
                 why = "it is dark"
@@ -171,13 +171,26 @@ class Room:
             time.sleep(0.05)
         raise Failed(f"{name}: {why}")
 
-    def still_pictures(self):
+    def still_pictures(self, by_name=True):
         """Every lit screen shows what a screenshot of its output has, though
         what runs there may draw all the time."""
         for p in self.busy():
             os.kill(p, signal.SIGSTOP)
         time.sleep(0.1)
-        for o in self.outputs():
+        if not by_name:
+            free = [c.name for c in self.machine.connectors if c.plugged]
+            for o in self.outputs():
+                why = []
+                for name in free:
+                    try:
+                        self.same(name, o["id"], 10)
+                        break
+                    except Failed as e:
+                        why.append(str(e))
+                else:
+                    raise Failed(f"output {o['id']} is on no screen: {why}")
+                free.remove(name)
+        for o in self.outputs() if by_name else []:
             if o["name"] in [c.name for c in self.machine.connectors if c.plugged]:
                 self.same(o["name"], o["id"])
         for p in self.busy():

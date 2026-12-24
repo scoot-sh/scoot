@@ -111,7 +111,7 @@ priv struct Calls {
     pointer: u64 = 0, dx: u64 = 0, dy: u64 = 0, ax: u64 = 0, ay: u64 = 0, button: u64 = 0, button_state: u64 = 0, has_axis: u64 = 0, scroll: u64 = 0, fine: u64 = 0
 }
 
-pub struct Seat { calls: Calls, page: scoot.drm.Page, seat: u64, input: u64, pub awake: bool = false }
+pub struct Seat { calls: Calls, page: scoot.drm.Page, seat: u64, input: u64, pub awake: bool = false, priv agreed: u64 = 0 }
 
 /// Finds `name` in a library, or says what is missing.
 priv fn find(library: u64, name: std.ffi.CStr) -> u64 needs { scoot_gl.Loader, std.Unsafe } fails { NoSeat } {
@@ -173,7 +173,9 @@ pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoo
 pub fn Seat.changed(mut s: Seat) -> Option<bool> needs { std.Unsafe } {
     let (given, taken) = (load(s.page.at + ENABLED), load(s.page.at + DISABLED))
     let ours = given > taken
-    if ours == s.awake { return .None }
+    // Given and taken before we looked: that must be agreed to all the same.
+    if ours == s.awake && (ours || taken == s.agreed) { return .None }
+    if !ours { s.agreed = taken }
     s.awake = ours
     .Some(ours)
 }

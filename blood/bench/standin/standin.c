@@ -25,6 +25,7 @@
 #include <signal.h>
 #include <stddef.h>
 #include <sys/prctl.h>
+#include <sys/sysmacros.h>
 #include <ucontext.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
@@ -325,7 +326,8 @@ const char *udev_device_get_sysattr_value(struct udev_device *d, const char *k) 
 const char *udev_device_get_property_value(struct udev_device *d, const char *k) { return !strcmp(k, "ACTION") && d->action[0] ? d->action : NULL; }
 const char *udev_device_get_action(struct udev_device *d) { return d->action[0] ? d->action : NULL; }
 struct udev_device *udev_device_get_parent_with_subsystem_devtype(struct udev_device *d, const char *a, const char *b) { (void)d; (void)a; (void)b; return NULL; }
-dev_t udev_device_get_devnum(struct udev_device *d) { struct stat s; return d->node[0] && stat(d->node, &s) == 0 ? s.st_rdev : 0; }
+// What the card's descriptor says it is: see open_device in machine.py.
+dev_t udev_device_get_devnum(struct udev_device *d) { return d->node[0] ? makedev(5, 2) : 0; }
 
 struct udev_monitor { struct udev *udev; int fd; };
 struct udev_monitor *udev_monitor_new_from_netlink(struct udev *u, const char *name) {
