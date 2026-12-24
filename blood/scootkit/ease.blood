@@ -1,0 +1,131 @@
+/// How things move and fade: progress from 0 to 1 in, how far along out. Every
+/// curve ends on 1 exactly, so what is late still lands.
+namespace scootkit.ease
+
+@derive(Copy, Eq, Show)
+pub enum Curve {
+    Linear
+    EaseIn
+    EaseOut
+    EaseInOut
+    Smooth
+    /// Goes 9% too far on the way and settles.
+    Spring
+}
+
+/// The names a window's slide may be given.
+pub fn slide_curve(name: str) -> Option<Curve> {
+    match name.trim() {
+        "ease-out" => .Some(.EaseOut)
+        "linear" => .Some(.Linear)
+        "spring" => .Some(.Spring)
+        _ => .None
+    }
+}
+
+/// The names a look change may be given.
+pub fn fade_curve(name: str) -> Option<Curve> {
+    match name {
+        "linear" => .Some(.Linear)
+        "ease-in" => .Some(.EaseIn)
+        "ease-out" => .Some(.EaseOut)
+        "ease-in-out" => .Some(.EaseInOut)
+        "smooth" => .Some(.Smooth)
+        _ => .None
+    }
+}
+
+pub fn Curve.name(c: Curve) -> str {
+    match c {
+        .Linear => "linear"
+        .EaseIn => "ease-in"
+        .EaseOut => "ease-out"
+        .EaseInOut => "ease-in-out"
+        .Smooth => "smooth"
+        .Spring => "spring"
+    }
+}
+
+/// A spring let go (damping 0.6, frequency 7), read at every 64th of the way.
+const SPRING: [f64; 65] = [
+    0.000000, 0.005722, 0.021877, 0.046999, 0.079705, 0.118695, 0.162760, 0.210781,
+    0.261736, 0.314691, 0.368808, 0.423338, 0.477619, 0.531074, 0.583206, 0.633594,
+    0.681888, 0.727804, 0.771121, 0.811673, 0.849347, 0.884074, 0.915828, 0.944619,
+    0.970489, 0.993507, 1.013767, 1.031380, 1.046476, 1.059194, 1.069685, 1.078105,
+    1.084615, 1.089376, 1.092551, 1.094299, 1.094775, 1.094131, 1.092513, 1.090057,
+    1.086895, 1.083148, 1.078931, 1.074349, 1.069498, 1.064465, 1.059329, 1.054160,
+    1.049020, 1.043964, 1.039037, 1.034279, 1.029722, 1.025393, 1.021312, 1.017495,
+    1.013950, 1.010686, 1.007703, 1.005001, 1.002576, 1.000420, 0.998524, 0.996878,
+    1.000000,
+]
+
+/// `t` within 0 and 1; what is no number is 0.
+priv fn within(t: f64) -> f64 { if t >= 1.0 { 1.0 } else if t > 0.0 { t } else { 0.0 } }
+
+pub fn Curve.at(c: Curve, progress: f64) -> f64 {
+    let t = within(progress)
+    let rest = 1.0 - t
+    match c {
+        .Linear => t
+        .EaseIn => t * t * t
+        .EaseOut => 1.0 - rest * rest * rest
+        .EaseInOut => if t < 0.5 { 4.0 * t * t * t } else { 1.0 - 4.0 * rest * rest * rest }
+        .Smooth => t * t * (3.0 - 2.0 * t)
+        .Spring => {
+            let low = std.num.min((t * 64.0).to_u64(), 63)
+            SPRING[low] + (SPRING[low + 1] - SPRING[low]) * (t * 64.0 - low.to_f64())
+        }
+    }
+}
+
+/// Easing out, with `bounce` (0 to 1) of the spring's overshoot.
+pub fn bounce(progress: f64, bounce: f64) -> f64 {
+    let eased = Curve.at(.EaseOut, progress)
+    eased + within(bounce) * (Curve.at(.Spring, progress) - eased)
+}
+
+/// How much of `length` has passed. A length of 0 is over at once.
+pub fn progress(now: u64, start: u64, length: u64) -> f64 {
+    if length == 0 { return 1.0 }
+    within((now - std.num.min(start, now)).to_f64() / length.to_f64())
+}
+
+/// What a window's slide takes unless told otherwise, and at most.
+pub const SLIDE_MS: u32 = 150
+pub const MAX_SLIDE_MS: u32 = 500
+
+pub const FADE_MS: u32 = 500
+pub const MAX_FADE_MS: u32 = 60_000
+
+/// One change of look: the wallpaper, the windows' borders and the bar all take
+/// this long over it. A change that lands at once has no `Fade`.
+@derive(Copy, Eq, Show)
+pub struct Fade {
+    priv ms: u32
+    pub curve: Curve
+}
+
+pub fn Fade.new(ms: u32, curve: Curve) -> Option<Fade> {
+    if ms == 0 { .None } else { .Some(Fade { ms: std.num.min(ms, MAX_FADE_MS), curve }) }
+}
+
+priv fn digits_only(d: [u8]) -> bool {
+    for c in d { if c < '0' || c > '9' { return false } }
+    d.len() > 0
+}
+
+/// From the keys of a look's `[wallpaper]`. Every transition is a fade here,
+/// whatever shape it has on the wallpaper. What this version does not know is
+/// taken for the default: scootbg is the one that refuses.
+pub fn Fade.of_wallpaper(transition: Option<str>, duration: Option<str>, easing: Option<str>) -> Option<Fade> {
+    let kind = (transition ?? "").trim()
+    if kind == "" || kind == "none" { return .None }
+    let digits = duration ?? ""
+    let ms = if digits_only(digits) { std.num.parse_u64(digits) ?? std.u64.MAX } else { std.u64.MAX }
+    Fade.new(if ms <= MAX_FADE_MS { ms.to_u32() } else { FADE_MS }, fade_curve(easing ?? "") ?? .EaseOut)
+}
+
+pub fn Fade.ms(f: Fade) -> u32 { f.ms }
+
+/// How far along it is `elapsed` nanoseconds in: 1 once it is over.
+pub fn Fade.at(f: Fade, elapsed: u64) -> f64 { f.curve.at(progress(elapsed, 0, f.ms.to_u64() * 1_000_000)) }

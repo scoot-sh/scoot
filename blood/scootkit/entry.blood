@@ -1,0 +1,283 @@
+/// The Desktop Entry format: programs, sessions and icon themes. One file is one
+/// piece of text and the places of its keys in it, so that reading a hundred
+/// files costs a few allocations each. It is anyone's file: lines, groups and
+/// values are bounded, and what breaks a bound is no entry at all.
+namespace scootkit.entry
+
+pub const MAX_LINE: u64 = 4096
+pub const MAX_GROUPS: u64 = 32
+/// A longer value is cut, between letters.
+pub const MAX_VALUE: u64 = 1024
+
+/// Why a file is no entry.
+@derive(Copy, Eq, Show)
+pub enum Broken {
+    NotText
+    LongLine(u64)
+    ManyGroups
+    /// Its first group is not `[Desktop Entry]`, or it has none.
+    NoEntry
+}
+
+/// A line that was passed over, by number, and why.
+@derive(Copy, Eq, Show)
+pub struct Note {
+    pub line: u64
+    pub what: Oddity
+}
+
+@derive(Copy, Eq, Show)
+pub enum Oddity { SecondGroup, OutsideGroup, NoEquals, BadKey, SecondKey }
+
+@derive(Copy)
+priv struct Place {
+    from: u64
+    to: u64
+}
+
+@derive(Copy)
+priv struct Key {
+    group: u64
+    name: Place
+    value: Place
+}
+
+pub struct Entry {
+    priv text: str
+    priv groups: Vec<Place> = []
+    priv keys: Vec<Key> = []
+    pub notes: Vec<Note> = []
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || c == '\t' }
+
+/// `p` without what `drop` names at either end.
+priv fn trimmed(d: [u8], p: Place, drop: u8 -> bool) -> Place {
+    let (from, to) = (p.from, p.to)
+    while from < to && drop(d[from]) { from += 1 }
+    while to > from && drop(d[to - 1]) { to -= 1 }
+    Place { from, to }
+}
+
+/// Whether any letter of `d`, which is UTF-8, is a control character.
+priv fn has_control(d: [u8]) -> bool {
+    for i in 0..d.len() {
+        if d[i] < 0x20 || d[i] == 0x7f || d[i] == 0xc2 && i + 1 < d.len() && d[i + 1] < 0xa0 { return true }
+    }
+    false
+}
+
+/// Letters, digits and dashes, then maybe a locale in brackets.
+priv fn is_key(name: [u8]) -> bool {
+    let end = name.find_byte(0, name.len(), '[')
+    if end == 0 { return false }
+    for c in name[0..end] {
+        let low = c | 0x20
+        if !(low >= 'a' && low <= 'z' || c >= '0' && c <= '9' || c == '-') { return false }
+    }
+    if end == name.len() { return true }
+    if name.len() < end + 3 || name[name.len() - 1] != ']' { return false }
+    let locale = name[end + 1..name.len() - 1]
+    for c in locale { if c == '[' || c == ']' { return false } }
+    !has_control(locale)
+}
+
+pub fn Entry.parse(bytes: Vec<u8>) -> Entry fails { Broken } {
+    let text = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => fail .NotText }
+    let e = Entry { text }
+    let d = bytes.view_of()
+    let group: Option<u64> = .None
+    let (at, line) = (0u64, 0u64)
+    while at < d.len() {
+        let end = d.find_byte(at, d.len(), '\n')
+        let raw = Place { from: at, to: if end > at && end < d.len() && d[end - 1] == '\r' { end - 1 } else { end } }
+        at = end + 1
+        line += 1
+        if raw.to - raw.from > MAX_LINE { fail .LongLine(line) }
+        let p = trimmed(d, raw, { c => blank(c) || c == '\r' })
+        if p.from == p.to || d[p.from] == '#' { continue }
+        if d[p.from] == '[' && d[p.to - 1] == ']' && p.to - p.from >= 2 {
+            let name = trimmed(d, Place { from: p.from + 1, to: p.to - 1 }, { c => blank(c) })
+            if name.from < name.to && !has_control(d[name.from..name.to]) {
+                let old = e.groups.find_index({ g => d[g.from..g.to].eq(d[name.from..name.to]) })
+                if e.groups.len() >= MAX_GROUPS { fail .ManyGroups }
+                if old is .Some(_) { e.notes.push(Note { line, what: .SecondGroup }) } else { e.groups.push(name) }
+                group = .Some(old ?? e.groups.len() - 1)
+                continue
+            }
+        }
+        let .Some(g) = group else {
+            e.notes.push(Note { line, what: .OutsideGroup })
+            continue
+        }
+        let equals = d.find_byte(p.from, p.to, '=')
+        let name = trimmed(d, Place { from: p.from, to: equals }, { c => blank(c) })
+        if equals == p.to || name.from == name.to {
+            e.notes.push(Note { line, what: .NoEquals })
+        } else if !is_key(d[name.from..name.to]) {
+            e.notes.push(Note { line, what: .BadKey })
+        } else if e.find(g, d[name.from..name.to]) is .Some(_) {
+            e.notes.push(Note { line, what: .SecondKey })
+        } else {
+            let value = trimmed(d, Place { from: equals + 1, to: p.to }, { c => blank(c) })
+            if value.to - value.from > MAX_VALUE { value.to = value.from + std.bytes.utf8_safe_prefix_len(d[value.from..value.to], MAX_VALUE) }
+            e.keys.push(Key { group: g, name, value })
+        }
+    }
+    if e.groups.len() == 0 || !d[e.groups[0].from..e.groups[0].to].eq(b"Desktop Entry") { fail .NoEntry }
+    e
+}
+
+priv fn Entry.find(e: Entry, group: u64, name: [u8]) -> Option<Place> {
+    let d: [u8] = e.text
+    for k in e.keys { if k.group == group && d[k.name.from..k.name.to].eq(name) { return .Some(k.value) } }
+    .None
+}
+
+/// A key's value as it is written, its escapes still in it.
+pub fn Entry.raw(e: Entry, group: str, key: str) -> Option<str> {
+    let d: [u8] = e.text
+    let .Some(g) = e.groups.find_index({ p => d[p.from..p.to].eq(group) }) else { return .None }
+    let .Some(v) = e.find(g, key) else { return .None }
+    .Some(e.text[v.from..v.to].clone())
+}
+
+/// A key of the entry itself in the language of `locale`, else as it is for
+/// all. A translation that cannot be read is passed over.
+pub fn Entry.localized(e: Entry, key: str, locale: Option<Locale>) -> Option<str> {
+    if locale is .Some(l) {
+        for name in l.names() {
+            if e.raw("Desktop Entry", "${key}[${name}]") is .Some(raw) {
+                if (try unescape(raw)).ok() is .Some(text) { return .Some(text) }
+            }
+        }
+    }
+    let .Some(raw) = e.raw("Desktop Entry", key) else { return .None }
+    (try unescape(raw)).ok()
+}
+
+/// A backslash before something that is not to be escaped.
+pub struct BadEscape {}
+
+/// `\s`, `\n`, `\t`, `\r` and `\\`; any other spoils the value, for in a
+/// command a backslash that is left would quote.
+pub fn unescape(value: str) -> str fails { BadEscape } {
+    let out: Vec<u8> = []
+    put_unescaped(value, mut out)?
+    out.to_str() ?? ""
+}
+
+priv fn put_unescaped(d: [u8], mut out: Vec<u8>) fails { BadEscape } {
+    let i: u64 = 0
+    while i < d.len() {
+        if d[i] != '\\' {
+            out.push_byte(d[i])
+            i += 1
+            continue
+        }
+        if i + 1 == d.len() { fail BadEscape {} }
+        let c = match d[i + 1] {
+            's' => ' '
+            'n' => '\n'
+            't' => '\t'
+            'r' => '\r'
+            '\\' => '\\'
+            _ => fail BadEscape {}
+        }
+        out.push_byte(c)
+        i += 2
+    }
+}
+
+/// The items of a list: a `;` ends each, may be missing after the last, and is
+/// written `\;` inside one.
+pub fn items(value: str) -> Vec<str> fails { BadEscape } {
+    let all: Vec<str> = []
+    let d: [u8] = value
+    let one: Vec<u8> = []
+    for i in 0..d.len() {
+        if d[i] == ';' && i > 0 && d[i - 1] == '\\' {
+            // Rust's reader takes the `;` after any backslash, an escaped one too.
+            let _ = one.pop() ?? 0
+            one.push_byte(';')
+        } else if d[i] == ';' {
+            all.push(unescape(one.to_str() ?? "")?)
+            one.clear()
+        } else {
+            one.push_byte(d[i])
+        }
+    }
+    if one.len() > 0 { all.push(unescape(one.to_str() ?? "")?) }
+    all
+}
+
+/// `true` or `false`, and nothing else.
+pub fn truth(value: str) -> Option<bool> { if value == "true" { .Some(true) } else if value == "false" { .Some(false) } else { .None } }
+
+/// Text to show: without control characters.
+pub fn clean(value: str) -> str {
+    let out = ""
+    for c in value.chars() { if !(c < 0x20 || c >= 0x7f && c < 0xa0) { std.text.push_char(mut out, c) } }
+    out
+}
+
+@derive(Eq)
+pub struct Locale {
+    pub language: str
+    pub country: str = ""
+    pub modifier: str = ""
+}
+
+/// The part before the first `c` and the one after it, empty without one.
+priv fn halves(s: str, c: u8) -> (str, str) {
+    let d: [u8] = s
+    let at = d.find_byte(0, d.len(), c)
+    (s[..at].clone(), if at == d.len() { "" } else { s[at + 1..].clone() })
+}
+
+/// `de_DE.UTF-8@euro`; `C` and `POSIX` name no language.
+pub fn Locale.parse(raw: str) -> Option<Locale> {
+    let (rest, modifier) = halves(raw, '@')
+    let (name, _) = halves(rest, '.')
+    let (language, country) = halves(name, '_')
+    // Half a pair is no pair: the whole is then the language.
+    if language == "" || country == "" { language = name.clone(); country = "" }
+    if language == "" || language == "C" || language == "POSIX" { return .None }
+    .Some(Locale { language, country, modifier })
+}
+
+/// The one the environment asks for.
+pub fn Locale.of_env() -> Option<Locale> needs { std.sys.Env } {
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        let raw = std.os.env(name) ?? ""
+        if raw != "" { return Locale.parse(raw) }
+    }
+    .None
+}
+
+/// How keys may name it, the closest first.
+pub fn Locale.names(l: Locale) -> Vec<str> {
+    let all: Vec<str> = []
+    if l.country != "" && l.modifier != "" { all.push("${l.language}_${l.country}@${l.modifier}") }
+    if l.country != "" { all.push("${l.language}_${l.country}") }
+    if l.modifier != "" { all.push("${l.language}@${l.modifier}") }
+    all.push(l.language.clone())
+    all
+}
+
+/// Whether `TryExec` names a program that can be run: a path, or a name to find
+/// in one of `path`'s directories. One that names nothing says nothing.
+pub fn runs(try_exec: str, path: [str]) -> bool needs { std.sys.Fs, scootkit.sys.Sys } {
+    let d: [u8] = try_exec
+    let program = try_exec[..std.num.min(d.find_byte(0, d.len(), ' '), d.find_byte(0, d.len(), '\t'))]
+    if program == "" { return true }
+    if program.contains("/") { return is_program(program) }
+    for dir in path { if is_program(if dir == "" { program.clone() } else { "${dir}/${program}" }) { return true } }
+    false
+}
+
+/// A file, no directory, that this process may execute.
+pub fn is_program(path: str) -> bool needs { std.sys.Fs, scootkit.sys.Sys } {
+    let stat = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => return false }
+    stat.kind == .File && (scootkit.sys.Sys.access(std.bytes.of_str("${path}\0"), 1) ?? -1) == 0
+}
