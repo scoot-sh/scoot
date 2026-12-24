@@ -31,7 +31,7 @@ test "the focused window's title is shown on its own output" {
     assert v.hue == 345 && v.mark == 0
     w.state(9, on([2u32, 3]))
     w.show(3, Settings { icon: 0x6d }, mut v)
-    assert v.hue == scootbar.hue.NONE && v.mark == 1 && v.icon == 0x6d
+    assert v.hue == scootkit.hue.NONE && v.mark == 1 && v.icon == 0x6d
     w.left(9, 3)
     assert shows(w, 3, s) == "none"
     w.entered(9, 3)

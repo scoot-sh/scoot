@@ -1,0 +1,186 @@
+/// Whatever the bar does, once it listens it shows what is true, and it is
+/// called no more than it must be.
+namespace scootnotify
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Turnout { News, SameNews, Point, Unpoint, Answer, NoBell, Refuse, Absent, Lose, Time, Appear }
+
+/// The feed, a bar, and the call between them.
+@derive(Eq, Hash)
+priv struct Street {
+    f: Feed = Feed {}
+    at: u64 = 0
+    /// The lines of the call that is open.
+    call: str = ""
+    /// What the bar was told last.
+    shown: Count = Count {}
+    want: Count = Count {}
+    marked: Option<Mark> = .None
+    pointed: Option<Mark> = .None
+    /// What the open call says.
+    says: Count = Count {}
+    calls: u32 = 0
+    steps: u32 = 0
+    broke: str = ""
+}
+
+priv const HERE: Mark = Mark { window: 7, hue: .Some(20) }
+
+/// The daemon calls whenever the feed asks for it.
+priv fn Street.settle(mut w: Street) {
+    if w.call != "" { return }
+    let .Some(lines) = w.f.call(w.at) else { return }
+    if lines == "" { w.broke = "an empty call" }
+    w.call = lines
+    w.calls += 1
+}
+
+priv fn Street.step(mut w: Street, act: Turnout) {
+    w.steps += 1
+    match act {
+        .News => w.want.unread += 1
+        .SameNews | .Point | .Unpoint | .Time | .Appear => {}
+        _ => { if w.call == "" { return } }
+    }
+    match act {
+        .News | .SameNews => w.f.show(w.want)
+        .Point => {
+            w.pointed = .Some(HERE)
+            w.f.point(w.pointed)
+        }
+        .Unpoint => {
+            w.pointed = .None
+            w.f.point(.None)
+        }
+        .Answer => {
+            // One line, one answer; the last ends the call.
+            let end = w.call.find("\n") ?? 0
+            let line = w.call[0..end].clone()
+            if line.contains("\"set\"") { w.shown = Count { unread: count_said(line) } } else { w.marked = if line.contains("window\":7") { .Some(HERE) } else { .None } }
+            w.call = w.call[end + 1..w.call.len()].clone()
+            if w.f.reached(.Said("{\"type\":\"ok\"}"), w.at) != "" { w.broke = "a complaint though all is well" }
+        }
+        .NoBell => {
+            let end = w.call.find("\n") ?? 0
+            w.call = w.call[end + 1..w.call.len()].clone()
+            let _ = w.f.reached(.Said("{\"type\":\"error\",\"message\":\"module notifications is not placed\"}"), w.at)
+        }
+        .Refuse | .Absent | .Lose => {
+            // A bar that went away forgets.
+            w.call = ""
+            w.shown = Count {}
+            w.marked = .None
+            let _ = w.f.reached(match act { .Refuse => .Refused, .Absent => .Absent("no"), _ => .Lost("gone") }, w.at)
+        }
+        .Time => {
+            let .Some(due) = w.f.due() else { return }
+            w.at = due
+            if w.f.late(w.at) {
+                w.call = ""
+                let _ = w.f.reached(.Lost("late"), w.at)
+            }
+        }
+        .Appear => w.f.appeared()
+    }
+    w.settle()
+}
+
+priv fn count_said(line: str) -> u64 {
+    let doc = try { std.json.Doc.parse(line)? } catch { std.json.Bad { .. } => return 999 }
+    let .Some(v) = doc.root().get("value") else { return 999 }
+    let .Some(n) = v.get("count") else { return 999 }
+    n.as_u64() ?? 999
+}
+
+/// From here on the bar is well: is it told everything, in few calls?
+priv fn Street.mended(w: Street) -> str {
+    let s = w.clone()
+    let before = s.calls
+    s.f.appeared()
+    s.settle()
+    for _ in 0..12 { if s.call != "" { s.step(.Answer) } else if s.f.due() is .Some(_) { s.step(.Time) } }
+    if s.broke != "" { return s.broke }
+    if s.call != "" || s.f.watches() { return "it never rests" }
+    if s.calls > before + 2 { return "it calls too often" }
+    if s.shown.unread != s.want.unread { return "the bell shows what is no longer true" }
+    if s.marked != s.pointed { return "the wrong window is marked" }
+    ""
+}
+
+@derive(Copy)
+priv struct Road { depth: u32 }
+
+impl verify.Model<Street, Turnout> for Road {
+    fn init(_m: Road, mut out: Vec<Street>) {
+        let w = Street {}
+        w.settle()
+        out.push(w)
+    }
+    fn actions(m: Road, w: Street, mut out: Vec<Turnout>) {
+        if w.steps >= m.depth || w.broke != "" { return }
+        for a in [Turnout.News, .SameNews, .Point, .Unpoint, .Answer, .Refuse, .Absent, .Lose, .Time, .Appear] { out.push(a) }
+    }
+    fn step(_m: Road, s: Street, a: Turnout) -> Option<Street> {
+        let w = s.clone()
+        w.step(a)
+        // One that waits is woken by something; one at rest owes nothing.
+        if w.call == "" && !w.f.watches() && w.f.due() is .None && (w.f.owes || w.f.owes_mark) { w.broke = "it owes the bar something and forgot" }
+        .Some(w)
+    }
+    fn check(_m: Road, w: Street, mut broken: Vec<verify.FailureId>) {
+        let why = if w.broke != "" { w.broke.clone() } else { w.mended() }
+        if why != "" { broken.push(verify.FailureId.invariant(why, .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Turnout> for Road { fn action_name(_m: Road, a: Turnout) -> str { "${a}" } }
+
+test "whatever the bar does, once it is well the bell shows what is true" {
+    let found = verify.spec<Road, Street, Turnout>(Road { depth: 6 }).try_explore(name: "feed")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path = ""
+        for s in steps { path.push("\n${s}") }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+}
+
+test "a bar that stays away is tried a few times, then left alone" {
+    let w = Street {}
+    w.settle()
+    w.step(.Refuse)
+    w.step(.News)
+    let calls = w.calls
+    for _ in 0..40 { w.step(if w.call != "" { .Refuse } else { .Time }) }
+    assert w.calls - calls == 9 && w.f.due() is .None && w.f.watches()
+}
+
+priv fn told(c: Count) -> str {
+    let f = Feed { icon_unread: "bell", icon_dnd: "bell-off", owes_mark: false }
+    f.show(c)
+    f.call(0) ?? ""
+}
+
+test "the bell's words" {
+    let start = "{\"protocol\":1,\"type\":\"set\",\"id\":\"notifications\",\"value\":{"
+    assert told(Count { unread: 2, critical: true, hue: .Some(30) }) == "${start}\"class\":\"urgent\",\"count\":2,\"dnd\":false,\"icon\":\"bell\",\"latest-hue\":30,\"text\":\"2\",\"tooltip\":\"2 notifications -- click to hold them with do-not-disturb\"}}\n"
+    assert told(Count { dnd: true, hue: .Some(30) }) == "${start}\"class\":\"muted\",\"count\":0,\"dnd\":true,\"icon\":\"bell-off\",\"text\":\"DND\",\"tooltip\":\"do-not-disturb is on -- click to let notifications through\"}}\n"
+    assert told(Count { dnd: true, unread: 3, receipt: .Some(Receipt { number: 9, hue: 4 }) }) == "${start}\"class\":\"muted\",\"count\":3,\"dnd\":true,\"icon\":\"bell-off\",\"received\":9,\"received-hue\":4,\"text\":\"DND 3\",\"tooltip\":\"3 notifications held by do-not-disturb -- click to let them through\"}}\n"
+    let f = Feed { count: Count { unread: 1 }, owes_mark: false }
+    f.show(Count { hue: .Some(3) })
+    assert (f.call(0) ?? "") == "${start}\"count\":0,\"dnd\":false,\"text\":\"\"}}\n"
+}
+
+test "what the bar refuses is told once" {
+    let f = Feed { owes_mark: false }
+    let line = "{\"type\":\"error\",\"message\":\"module notifications is not placed\"}"
+    f.show(Count { unread: 1 })
+    let _ = f.call(0)
+    assert f.reached(.Said(line.clone()), 0).starts_with("the bar shows no notifications module")
+    f.show(Count { unread: 2 })
+    let _ = f.call(0)
+    assert f.reached(.Said(line), 0) == ""
+    f.show(Count { unread: 3 })
+    let _ = f.call(0)
+    assert f.reached(.Absent("gone"), 0) == "cannot reach the bar (gone); leaving it"
+}

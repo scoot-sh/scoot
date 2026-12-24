@@ -1,7 +1,7 @@
 /// One color per app: the same hue wherever the app is shown, light or dark
 /// enough to stand out from the bar's ground. The numbers are the Rust
 /// shell's, so a window's dot here matches its dock tile there.
-namespace scootbar.hue
+namespace scootkit.hue
 
 /// No app to speak of.
 pub const NONE: u32 = 0xffffffff

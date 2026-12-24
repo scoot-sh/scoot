@@ -1,0 +1,52 @@
+/// The command line, in the user's words.
+namespace scootnotify
+
+priv fn read(line: str) -> Option<Errand> {
+    let words: Vec<str> = if line == "" { [] } else { line.split(" ") }
+    try { .Some(read_words(words)?) } catch { Wrong { .. } => .None }
+}
+
+priv fn wrong_with(line: str) -> str {
+    let words: Vec<str> = if line == "" { [] } else { line.split(" ") }
+    try {
+        let _ = read_words(words)?
+        "taken"
+    } catch { Wrong { why } => why }
+}
+
+priv fn asks_for(line: str, move request: Request, show: Print) -> bool { (read(line) ?? .Help) == (Errand.Ask { request, show }) }
+
+test "each command asks for its thing and prints what is wanted" {
+    let cases: Vec<(str, Request, Print)> = [
+        ("msg list", .List, .Cards), ("msg list --json", .List, .Line), ("msg history", .History, .History), ("msg history --json", .History, .Line),
+        ("msg dnd", .Dnd(.None), .Line), ("msg dnd status", .Dnd(.None), .Line), ("msg dnd on", .Dnd(.Some(.On)), .Line),
+        ("msg restore", .Restore(.None), .Nothing), ("msg restore 5", .Restore(.Some(5)), .Nothing),
+        ("msg clear 5", .Clear(5), .Nothing), ("msg clear --app x", .ClearApp("x"), .Nothing), ("msg clear --all", .ClearAll, .Nothing),
+        ("msg dismiss 4294967295", .Dismiss(0xffff_ffff), .Nothing), ("msg dismiss --all", .DismissAll, .Nothing),
+        ("msg go", .Go(.None), .Nothing), ("msg go 0", .Go(.Some(0)), .Nothing), ("msg go +7", .Go(.Some(7)), .Nothing),
+        ("msg invoke 2", .Act { id: 2, action: "default" }, .Nothing), ("msg invoke 2 x", .Act { id: 2, action: "x" }, .Nothing), ("msg invoke --entry 3 x", .ActPast { key: 3, action: "x" }, .Nothing),
+        ("msg reload", .Reload { look: false }, .Line), ("msg reload --look", .Reload { look: true }, .Line),
+        ("msg subscribe", .Subscribe([0, 1, 2, 3, 4]), .Events), ("msg subscribe dnd close dnd", .Subscribe([3, 1]), .Events),
+        ("msg version", .Version, .Line), ("msg stack", .Stack, .Line), ("msg center", .Center(CenterAsk {}), .Line), ("msg center close", .Center(CenterAsk { to: .Some(.Off) }), .Nothing),
+        ("msg center --edge bottom toggle --output HDMI-1 --bell 3,9 --json", .Center(CenterAsk { to: .Some(.Toggle), edge: .Some(.Bottom), output: .Some("HDMI-1"), bell: bell(3, 9) }), .Line),
+    ]
+    for (line, request, show) in cases { if !asks_for(line, request.clone(), show) { std.r#test.fail_msg(line) } }
+}
+
+test "what is not a daemon's or msg's word is told apart" {
+    assert (read("daemon --config a --font b") ?? .Help) == (Errand.Daemon { config: .Some("a"), font: .Some("b") })
+    assert (read("daemon --check --config a") ?? .Help) == (Errand.Check { config: .Some("a") })
+    assert (read("msg dance --help") ?? .Version) == .Help && (read("-V") ?? .Help) == .Version
+    assert (read("msg wait --app a --summary-contains b --timeout 31536000") ?? .Help) == (Errand.Wait { app: .Some("a"), part: .Some("b"), seconds: YEAR })
+    assert (read("msg wait") ?? .Help) == (Errand.Wait { app: .None, part: .None, seconds: 30 })
+}
+
+test "numbers out of bounds, words too many and values left out are refused" {
+    for line in ["msg go 4294967296", "msg dismiss 4294967296", "msg invoke 4294967296", "msg restore 18446744073709551616", "msg clear 0", "msg wait --timeout 31536001", "msg go +", "msg go -1", "msg go 1_0", "msg version x", "msg list x", "msg dnd on off", "msg clear", "msg clear --all x", "msg center --bell 5,4", "msg center --bell 5", "msg center open close", "daemon x"] {
+        if wrong_with(line) == "taken" { std.r#test.fail_msg(line) }
+    }
+    assert wrong_with("msg dismiss 1 --all") == "`msg dismiss` takes an id or `--all`, not both"
+    assert wrong_with("") == "a command is required (they are: daemon, msg)"
+    assert wrong_with("msg wait --timeout 99999999999999999999").starts_with("`--timeout` is at most")
+    assert wrong_with("msg wait --timeout 1x").starts_with("`--timeout` needs a whole number")
+}

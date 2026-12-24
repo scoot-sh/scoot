@@ -1,0 +1,76 @@
+/// The control socket's language: whatever is asked reads back as itself, and
+/// nothing a stranger sends does harm.
+namespace scootnotify
+
+priv fn asks() -> Vec<Request> {
+    let all: Vec<Request> = [.List, .History, .Version, .Stack, .Dismiss(1), .Dismiss(0xffff_ffff), .DismissAll, .Go(.None), .Go(.Some(3)), .Act { id: 2, action: "a \"b\"\n" }, .ActPast { key: 5_000_000_000, action: "default" }, .Reload { look: true }, .Reload { look: false }, .Subscribe([0]), .Subscribe([4, 1, 3]), .Restore(.None), .Restore(.Some(7)), .Clear(8), .ClearApp("müll"), .ClearAll, .Dnd(.None), .Center(CenterAsk {})]
+    for s in [Switch.On, Switch.Off, Switch.Toggle] {
+        all.push(.Dnd(.Some(s)))
+        all.push(.Center(CenterAsk { to: .Some(s), edge: .Some(.Bottom), output: .Some("DP-1"), bell: bell(40, 1280) }))
+    }
+    all
+}
+
+/// What is wrong with a line, or nothing.
+priv fn fault(line: str) -> str {
+    try {
+        let _ = read_request(line)?
+        ""
+    } catch { Wrong { why } => why }
+}
+
+test "each request reads back as itself" {
+    for r in asks() {
+        let line = r.line()
+        assert line[line.len() - 1] == '\n'
+        assert read_request(line.view_range(0, line.len() - 1))? == r
+    }
+}
+
+test "a request that is wrong says why" {
+    let cases: Vec<(str, str)> = [
+        ("{", "malformed request: "),
+        ("[]", "a request is one JSON object"),
+        ("{}", "request has no `protocol` field"),
+        ("{\"protocol\":2,\"type\":\"list\"}", "protocol mismatch: the request speaks 2, this daemon speaks 3"),
+        ("{\"protocol\":3}", "request has no `type` field"),
+        ("{\"protocol\":3,\"type\":\"dance\"}", "unknown request `dance`"),
+        ("{\"protocol\":3,\"type\":\"dismiss\"}", NO_ID),
+        ("{\"protocol\":3,\"type\":\"dismiss\",\"id\":0}", "`id` takes a whole number"),
+        ("{\"protocol\":3,\"type\":\"dismiss\",\"id\":4294967296}", "`id` takes a whole number"),
+        ("{\"protocol\":3,\"type\":\"invoke\",\"id\":1,\"action\":4}", "malformed request: `action`"),
+        ("{\"protocol\":3,\"type\":\"clear\"}", "`clear` takes exactly one of"),
+        ("{\"protocol\":3,\"type\":\"clear\",\"all\":true,\"app\":\"x\"}", "`clear` takes exactly one of"),
+        ("{\"protocol\":3,\"type\":\"clear\",\"app\":\"\"}", "`app` takes 1 to 256 bytes"),
+        ("{\"protocol\":3,\"type\":\"dnd\",\"mode\":\"maybe\"}", "unknown dnd mode `maybe`"),
+        ("{\"protocol\":3,\"type\":\"subscribe\",\"events\":[\"news\"]}", "unknown event kind `news`"),
+        ("{\"protocol\":3,\"type\":\"subscribe\",\"events\":\"notify\"}", "malformed request: `events`"),
+        ("{\"protocol\":3,\"type\":\"reload\",\"scope\":\"all\"}", "unknown reload scope `all`"),
+        ("{\"protocol\":3,\"type\":\"center\",\"op\":\"ajar\"}", "unknown center op `ajar`"),
+        ("{\"protocol\":3,\"type\":\"center\",\"edge\":\"left\"}", "unknown center edge `left`"),
+        ("{\"protocol\":3,\"type\":\"center\",\"bell\":[5,4]}", "`bell` takes [center, width]"),
+    ]
+    for (line, why) in cases { if !fault(line).starts_with(why) { std.r#test.fail_msg("${line}: ${fault(line)}") } }
+}
+
+test "a damaged request is refused or is another request, never a crash" {
+    verify.property(seed: 3, trials: 20_000) { mut t =>
+        let all = asks()
+        let line = all[t.pick(all.len())].line()
+        for _ in 0..1 + t.pick(3) {
+            if line.len() == 0 { break }
+            let at = t.pick(line.len())
+            match t.pick(3) {
+                0 => line[at] = t.pick(256).to_u8()
+                1 => { let _ = line.try_remove(at) }
+                _ => line.truncate(at + 1)
+            }
+        }
+        try {
+            // What was understood can be said again.
+            let r = read_request(line)?
+            let again = r.line()
+            read_request(again.view_range(0, again.len() - 1))? == r
+        } catch { Wrong { why } => why.len() > 0 }
+    }
+}

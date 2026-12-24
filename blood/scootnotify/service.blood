@@ -1,0 +1,394 @@
+/// The daemon between its two sides: calls from the bus and requests from the
+/// control socket go in, answers, signals and events come out. It writes to
+/// buffers only, so the tests hold every conversation without a bus.
+namespace scootnotify
+
+pub const NAME: str = "org.freedesktop.Notifications"
+pub const PATH: str = "/org/freedesktop/Notifications"
+pub const VERSION: str = "0.9.0"
+/// The longest call that is read.
+pub const MAX_CALL: u64 = 4_194_304
+priv const PEER: str = "org.freedesktop.DBus.Peer"
+priv const FAILED: str = "org.freedesktop.DBus.Error.Failed"
+priv const INVALID: str = "org.freedesktop.DBus.Error.InvalidArgs"
+priv const UNKNOWN: str = "org.freedesktop.DBus.Error.UnknownMethod"
+priv const NO_OBJECT: str = "org.freedesktop.DBus.Error.UnknownObject"
+
+/// Calls to the bus say what they were for by their token; from here up they
+/// ask for a sender's process.
+pub const WHOSE: u64 = 1000
+/// How long a sender waits for its answer while the bus is asked for its
+/// process.
+pub const PATIENCE: u64 = 100
+priv const MAX_KNOWN: u64 = 1024
+
+/// What is known of a sender.
+priv struct Known {
+    name: str
+    /// The app it last said it was.
+    app: str = ""
+    kin: Kinship = .Unasked
+}
+
+priv enum Kinship {
+    Unasked
+    /// The bus is asked, with this token.
+    Asked(u64)
+    /// Its processes, nearest first.
+    Told(Vec<u32>)
+}
+
+/// An id some sender waits for. It is told when its process is known: once it
+/// has the answer it may be gone, and its process with it.
+priv struct Owed {
+    to: dbus.Caller
+    id: u32
+    token: u64
+    /// It has its answer; only its process is still to be learned.
+    told: bool = false
+}
+
+/// A line for whoever subscribed to its kind.
+pub struct Heard {
+    pub kind: u32
+    pub line: Vec<u8>
+}
+
+pub struct Service {
+    pub desk: Desk = Desk {}
+    pub quiet: Quiet = Quiet {}
+    /// Of cards that name none.
+    pub output: Option<str> = .None
+    /// The host's id, for whoever asks.
+    pub machine: str = ""
+    /// Nobody will say when a card is on screen: it is when it is there.
+    pub headless: bool = true
+    /// The kinds of events someone wants.
+    pub wanted: u32 = 0
+    pub heard: Vec<Heard> = []
+    pub jobs: Vec<Job> = []
+    priv known: Vec<Known> = []
+    priv owed: Vec<Owed> = []
+    priv asked: u64 = WHOSE
+}
+
+/// Follows new settings.
+pub fn Service.follow(mut s: Service, c: Config, now: Now) needs { Zone } {
+    s.output = c.output.clone()
+    s.desk.settle(c.limits, c.rules.clone())
+    s.quiet.set_hours(c.hours, (now.wall / 1000).to_i64())
+    s.look(now)
+}
+
+/// Brings do-not-disturb up to now.
+pub fn Service.look(mut s: Service, now: Now) needs { Zone } {
+    s.quiet.look((now.wall / 1000).to_i64())
+    if s.quiet.status.on == s.desk.quiet { return }
+    s.desk.quiet = s.quiet.status.on
+    if s.wanted & DND == 0 { return }
+    let line: Vec<u8> = []
+    say_dnd(mut line, s.quiet.status)
+    close(mut line)
+    s.heard.push(Heard { kind: DND, line })
+}
+
+/// Answers one call.
+pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) needs { Zone, Kin } {
+    // It says itself that it will not hear an answer.
+    let mute = e.m.flags & 1 != 0
+    if !c.is(e.m.path, PATH) { return c.refuse(e, NO_OBJECT, "") }
+    let none = e.m.signature.len() == 0
+    if c.is(e.m.interface, PEER) {
+        if c.is(e.m.member, "Ping") && none {
+            c.answer(e, "")
+        } else if c.is(e.m.member, "GetMachineId") && none {
+            if s.machine == "" { return c.refuse(e, INVALID, "no machine id on this host") }
+            c.answer(e, "s")
+            c.out.text(s.machine)
+        } else { return c.refuse(e, UNKNOWN, "") }
+        let _ = c.end()
+        return
+    }
+    if c.names(e, "org.freedesktop.DBus.Introspectable", "Introspect") && none {
+        c.answer(e, "s")
+        c.out.text("${XML}\n")
+        let _ = c.end()
+        return
+    }
+    if !c.is(e.m.interface, NAME) { return c.refuse(e, UNKNOWN, "") }
+    if c.is(e.m.member, "Notify") {
+        if !c.is(e.m.signature, "susssasa{sv}i") { return c.refuse(e, INVALID, MISMATCH) }
+        let .Some(a) = read_notify(c.text(e.m.body)) else { return c.refuse(e, INVALID, "Notify needs (susssasa{sv}i)") }
+        s.take_in(mut c, move a, c.caller(e), mute, now)
+    } else if c.is(e.m.member, "CloseNotification") {
+        if !c.is(e.m.signature, "u") { return c.refuse(e, INVALID, MISMATCH) }
+        let r = dbus.Reader.new()
+        let id = r.u32(c.text(e.m.body))
+        if !r.done(c.text(e.m.body)) { return c.refuse(e, INVALID, "CloseNotification needs (u)") }
+        let i = s.sender(c.text(e.m.sender))
+        if !s.desk.withdraw(id, s.known[i].name, s.known[i].app) { return c.refuse(e, FAILED, "") }
+        if !mute {
+            c.answer(e, "")
+            let _ = c.end()
+        }
+        s.tell(mut c, now)
+    } else if c.is(e.m.member, "GetCapabilities") {
+        if !none { return c.refuse(e, INVALID, MISMATCH) }
+        c.answer(e, "as")
+        let list = c.out.array(4)
+        for can in ["body", "body-markup", "actions", "icon-static"] { c.out.text(can) }
+        c.out.close(list)
+        let _ = c.end()
+    } else if c.is(e.m.member, "GetServerInformation") {
+        if !none { return c.refuse(e, INVALID, MISMATCH) }
+        c.answer(e, "ssss")
+        for word in ["scootnotify", "scoot", VERSION, "1.3"] { c.out.text(word) }
+        let _ = c.end()
+    } else { c.refuse(e, UNKNOWN, "") }
+}
+
+priv const MISMATCH: str = "the arguments do not match the method"
+
+/// Where the sender is in `known`.
+priv fn Service.sender(mut s: Service, name: [u8]) -> u64 {
+    if (s.known.find_index { k => std.bytes.eq(k.name, name) }) is .Some(i) { return i }
+    if s.known.len() >= MAX_KNOWN { let _ = s.known.try_remove(0) }
+    s.known.push(Known { name: std.text.from_utf8_lossy(name) })
+    s.known.len() - 1
+}
+
+priv fn Service.take_in(mut s: Service, mut c: dbus.Conn, move a: Arrival, move from: dbus.Caller, mute: bool, now: Now) needs { Zone, Kin } {
+    let i = s.sender(from.name)
+    s.known[i].app = a.note.app.clone()
+    s.look(now)
+    let id = s.desk.notify(move a, s.known[i].name, now)
+    if s.headless { s.desk.presented(id, now) }
+    if s.known[i].kin is .Unasked {
+        c.call(dbus.BUS, dbus.BUS_PATH, dbus.BUS, "GetConnectionUnixProcessID", "s", .Some(s.asked))
+        c.out.text(from.name)
+        s.known[i].kin = if c.end() { .Asked(s.asked) } else { .Told([]) }
+        s.asked += 1
+    }
+    match s.known[i].kin {
+        .Asked(token) => s.owed.push(Owed { to: from, id, token, told: mute })
+        .Told(chain) => {
+            s.desk.trace(id, chain)
+            if !mute { give(mut c, from, id) }
+        }
+        .Unasked => {}
+    }
+    s.tell(mut c, now)
+}
+
+priv fn give(mut c: dbus.Conn, to: dbus.Caller, id: u32) {
+    c.answer_later(to, "u")
+    c.out.u32(id)
+    let _ = c.end()
+}
+
+/// The bus answered, or never will, whose process `token` was about.
+pub fn Service.learn(mut s: Service, mut c: dbus.Conn, token: u64, pid: u32) needs { Kin } {
+    let chain = ancestry(pid)
+    for o in s.owed {
+        if o.token != token { continue }
+        s.desk.trace(o.id, chain)
+        if !o.told { give(mut c, o.to, o.id) }
+    }
+    s.owed.retain { o => o.token != token }
+    for k in mut s.known { if k.kin is .Asked(t) && t == token { k.kin = .Told(chain.clone()) } }
+}
+
+/// Acts on whatever the bus says.
+pub fn Service.hear(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) needs { Zone, Kin } {
+    if e.what == .Call { return s.call(mut c, e, now) }
+    if e.token < WHOSE { return }
+    let r = dbus.Reader.new()
+    let pid = if e.what == .Reply && c.is(e.m.signature, "u") { r.u32(c.text(e.m.body)) } else { 0 }
+    s.learn(mut c, e.token, pid)
+}
+
+/// Lets no sender wait longer than it should.
+pub fn Service.hurry(mut s: Service, mut c: dbus.Conn) needs { Kin } {
+    while c.give_up(c.now + 1 - std.num.min(c.now + 1, PATIENCE)) is .Some(token) { s.learn(mut c, token, 0) }
+}
+
+/// Puts up a card of the daemon's own.
+pub fn Service.post(mut s: Service, move a: Arrival, mut c: dbus.Conn, now: Now) {
+    let id = s.desk.notify(move a, "", now)
+    if s.headless { s.desk.presented(id, now) }
+    s.tell(mut c, now)
+}
+
+/// Whether a sender waits for the bus to say whose it is.
+pub fn Service.waits(s: Service) -> bool { s.owed.len() > 0 }
+
+/// Tells the bus and the subscribers what happened at the desk.
+pub fn Service.tell(mut s: Service, mut c: dbus.Conn, now: Now) {
+    if s.desk.out.len() == 0 { return }
+    let out = std.mem.take(mut s.desk.out)
+    for o in move out {
+        match move o {
+            .Shown(id) => {
+                let .Some(i) = s.desk.card(id) else { continue }
+                if s.wanted & NOTIFY == 0 { continue }
+                let line: Vec<u8> = []
+                say(mut line, "notify")
+                member(mut line, "notification")
+                say_card(mut line, s.desk.cards[i], now, s.output, .None)
+                close(mut line)
+                s.heard.push(Heard { kind: NOTIFY, line })
+            }
+            .Closed { id, reason } => {
+                s.settle_owed(mut c)
+                c.signal("", PATH, NAME, "NotificationClosed", "uu")
+                c.out.u32(id)
+                c.out.u32(reason.code())
+                let _ = c.end()
+                if s.wanted & CLOSE == 0 { continue }
+                let line: Vec<u8> = []
+                say(mut line, "close")
+                say_number(mut line, "id", id.to_u64())
+                say_text(mut line, "reason", reason.name())
+                close(mut line)
+                s.heard.push(Heard { kind: CLOSE, line })
+            }
+            .Did { id, action, token } => {
+                s.settle_owed(mut c)
+                if token != "" {
+                    c.signal("", PATH, NAME, "ActivationToken", "us")
+                    c.out.u32(id)
+                    c.out.text(token)
+                    let _ = c.end()
+                }
+                c.signal("", PATH, NAME, "ActionInvoked", "us")
+                c.out.u32(id)
+                c.out.text(action)
+                let _ = c.end()
+                if s.wanted & INVOKE == 0 { continue }
+                let line: Vec<u8> = []
+                say(mut line, "invoke")
+                say_number(mut line, "id", id.to_u64())
+                say_text(mut line, "action", action)
+                close(mut line)
+                s.heard.push(Heard { kind: INVOKE, line })
+            }
+            .Run(job) => s.jobs.push(job)
+        }
+    }
+}
+
+/// A sender must know its id before it hears anything about it.
+priv fn Service.settle_owed(mut s: Service, mut c: dbus.Conn) {
+    for o in mut s.owed {
+        if o.told { continue }
+        o.told = true
+        give(mut c, o.to, o.id)
+    }
+}
+
+/// Answers a request from the control socket; false if it takes more than what
+/// is known here.
+pub fn Service.answer(mut s: Service, r: Request, mut c: dbus.Conn, mut o: Vec<u8>, now: Now) -> bool needs { Zone } {
+    match r {
+        .Dismiss(id) => { if s.desk.dismiss(id) { done(mut o) } else { say_error(mut o, "unknown notification id ${id}") } }
+        .DismissAll => {
+            s.desk.dismiss_all()
+            done(mut o)
+        }
+        .Act { id, action } => match s.desk.act(id, action, "") {
+            .Done => done(mut o)
+            .NoAction => say_error(mut o, "notification ${id} has no action `${action}`")
+            .Unknown | .Closed => say_error(mut o, "unknown notification id ${id}")
+        }
+        .ActPast { key, action } => {
+            let id = if s.desk.entry(key) is .Some(i) { s.desk.past[i].id } else { 0 }
+            match s.desk.act_past(key, action, "") {
+                .Done => {
+                    say(mut o, "invoked")
+                    say_number(mut o, "id", id.to_u64())
+                    close(mut o)
+                }
+                .Unknown => say_error(mut o, "unknown history entry ${key}")
+                .Closed => say_error(mut o, "history entry ${key} is closed: its id was invalidated by NotificationClosed, so no action reaches the app (restore it instead)")
+                .NoAction => say_error(mut o, "history entry ${key} has no action `${action}`")
+            }
+        }
+        .Dnd(to) => {
+            if to is .Some(w) { s.quiet.choose(if w == .Toggle { !s.desk.quiet } else { w == .On }, (now.wall / 1000).to_i64()) }
+            s.look(now)
+            say_dnd(mut o, s.quiet.status)
+            say_hours(mut o, s.quiet.hours)
+            close(mut o)
+        }
+        .Restore(key) => {
+            if s.desk.restore(key, now) is .Some(id) {
+                if s.headless { s.desk.presented(id, now) }
+                say(mut o, "restored")
+                say_number(mut o, "id", id.to_u64())
+                close(mut o)
+            } else if key is .Some(k) { say_error(mut o, "unknown history entry ${k}") } else { say_error(mut o, "history is empty: nothing to restore") }
+        }
+        .Clear(key) => { if s.desk.clear(key) { cleared(mut o, 1) } else { say_error(mut o, "unknown history entry ${key}") } }
+        .ClearApp(app) => cleared(mut o, s.desk.clear_all(.Some(app.clone())))
+        .ClearAll => cleared(mut o, s.desk.clear_all(.None))
+        .History => {
+            say(mut o, "history")
+            member(mut o, "history")
+            o.push_byte('[')
+            for i in 0..s.desk.past.len() {
+                if i > 0 { o.push_byte(',') }
+                say_entry(mut o, s.desk.past[i])
+            }
+            o.push_byte(']')
+            close(mut o)
+        }
+        .Version => {
+            say(mut o, "version")
+            say_number(mut o, "protocol", PROTOCOL)
+            say_text(mut o, "version", VERSION)
+            close(mut o)
+        }
+        .List | .Go(_) | .Reload { .. } | .Subscribe(_) | .Center(_) | .Stack => return false
+    }
+    s.tell(mut c, now)
+    true
+}
+
+pub fn done(mut o: Vec<u8>) {
+    say(mut o, "ok")
+    close(mut o)
+}
+
+priv fn cleared(mut o: Vec<u8>, n: u64) {
+    say(mut o, "cleared")
+    say_number(mut o, "count", n)
+    close(mut o)
+}
+
+/// Lists the cards; `windows` says where each came from.
+pub fn Service.list(s: Service, windows: [Window], mut o: Vec<u8>, now: Now) {
+    say(mut o, "notifications")
+    member(mut o, "notifications")
+    o.push_byte('[')
+    for i in 0..s.desk.cards.len() {
+        if i > 0 { o.push_byte(',') }
+        let c = s.desk.cards[i]
+        say_card(mut o, c, now, s.output, find_source(windows, c.origin, c.note.entry, c.note.app))
+    }
+    o.push_byte(']')
+    close(mut o)
+}
+
+/// The user went to where card `id` came from: its own action, or it is done
+/// with.
+pub fn Service.went(mut s: Service, id: u32, mut c: dbus.Conn, now: Now) {
+    if s.desk.act(id, "default", "") != .Done { let _ = s.desk.dismiss(id) }
+    s.tell(mut c, now)
+}
+
+/// Time has passed.
+pub fn Service.tick(mut s: Service, mut c: dbus.Conn, now: Now) needs { Zone } {
+    s.look(now)
+    s.desk.expire(now.at)
+    s.tell(mut c, now)
+}

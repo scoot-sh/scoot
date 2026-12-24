@@ -1,0 +1,234 @@
+/// Every order of what senders, the user and time can do to a few
+/// notifications: none is lost, none is closed twice, and each hears the reason
+/// that is true.
+namespace scootnotify
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Kind { Plain, Low, Critical, Transient, Resident }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Do {
+    /// One of two senders, who may ask to replace the newest or oldest id.
+    Notify { who: u32, kind: Kind, over: Which }
+    Withdraw { who: u32, which: Which }
+    Dismiss(Which)
+    DismissAll
+    Act(Which)
+    ActPast(Which)
+    Restore(Which)
+    Clear(Which)
+    ClearAll
+    /// Do-not-disturb goes on or off.
+    Quiet
+    /// The cards are on screen.
+    Present
+    Pause
+    /// Time goes by.
+    Wait
+    /// The user's file now keeps this many.
+    Keep(u64)
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Which { None, Oldest, Newest }
+
+@derive(Eq, Hash)
+priv struct World {
+    desk: Desk
+    at: u64 = 1
+    steps: u32 = 0
+    /// The rule the last step broke.
+    broke: str = ""
+}
+
+priv const NAMES: [str; 2] = [":1.1", ":1.2"]
+
+priv fn notice(kind: Kind, over: u32, who: u32) -> Arrival {
+    let urgency: Urgency = match kind { .Low => .Low, .Critical => .Critical, _ => .Normal }
+    Arrival { note: Note { app: if who == 0 { "a" } else { "b" }, urgency }, replaces: over, expire: if kind == .Resident { 0 } else { 1000 }, actions: [Action { key: "x", label: "" }], transient: kind == .Transient, resident: kind == .Resident }
+}
+
+priv fn World.id(w: World, which: Which) -> u32 {
+    let ids: Vec<u32> = []
+    for c in w.desk.cards { ids.push(c.id) }
+    for e in w.desk.past { if e.open() { ids.push(e.id) } }
+    ids.sort()
+    if ids.len() == 0 { 0 } else { match which { .None => 0, .Oldest => ids[0], .Newest => ids[ids.len() - 1] } }
+}
+
+priv fn World.key(w: World, which: Which) -> u64 {
+    let n = w.desk.past.len()
+    if n == 0 { 0 } else { match which { .None => 0, .Oldest => w.desk.past[0].key, .Newest => w.desk.past[n - 1].key } }
+}
+
+/// Does one thing, and checks what came of it against what was there before.
+priv fn World.step(mut w: World, act: Do) {
+    let was = w.desk.clone()
+    let now = Now { at: w.at, wall: 5000 + w.at }
+    w.desk.out.clear()
+    w.steps += 1
+    let id: u32 = 0
+    // An id its sender hears nothing more of, by the rules, not by accident.
+    let silent: u32 = 0
+    let reason: Reason = .Evicted
+    match act {
+        .Notify { who, kind, over } => {
+            let old = w.id(over)
+            id = w.desk.notify(notice(kind, old, who), NAMES[who.to_u64()], now)
+            if w.desk.card(id) is .None && w.desk.open(id) is .None && !w.desk.closed(id) { silent = id }
+            // Only one that leaves no trace, or came too fast, may go unseen.
+            if silent != 0 && kind != .Transient && !(w.desk.past.any({ e => e.id == id })) && w.desk.limits.history > 0 { w.broke = "a notification is lost" }
+        }
+        .Withdraw { who, which } => {
+            id = w.id(which)
+            let mine = was.of(id, NAMES[who.to_u64()], if who == 0 { "a" } else { "b" })
+            if w.desk.withdraw(id, NAMES[who.to_u64()], if who == 0 { "a" } else { "b" }) != mine { w.broke = "a stranger may close it, or its sender may not" }
+            reason = .Closed
+        }
+        .Dismiss(which) => {
+            let _ = w.desk.dismiss(w.id(which))
+            reason = .Dismissed
+        }
+        .DismissAll => {
+            w.desk.dismiss_all()
+            reason = .Dismissed
+        }
+        .Act(which) => {
+            let _ = w.desk.act(w.id(which), "x", "")
+            reason = .Dismissed
+        }
+        .ActPast(which) => {
+            let _ = w.desk.act_past(w.key(which), "x", "")
+            reason = .Dismissed
+        }
+        .Restore(which) => { if w.desk.restore(.Some(w.key(which)), now) is .Some(new) { id = new } }
+        .Clear(which) => {
+            let _ = w.desk.clear(w.key(which))
+            reason = .Dismissed
+        }
+        .ClearAll => {
+            if w.desk.clear_all(.None) != was.past.len() { w.broke = "not all were cleared" }
+            reason = .Dismissed
+        }
+        .Quiet => w.desk.quiet = !w.desk.quiet
+        .Present => { for c in was.cards { w.desk.presented(c.id, now) } }
+        .Pause => w.desk.pause(!was.paused, w.at)
+        .Wait => {
+            w.at += 600
+            w.desk.expire(w.at)
+            reason = .Expired
+        }
+        .Keep(n) => w.desk.settle(Limits { history: n, ..was.limits }, [])
+    }
+    w.judge(was, id, silent, reason)
+}
+
+/// Whether `id` is alive and this sender's.
+priv fn Desk.of(d: Desk, id: u32, sender: str, app: str) -> bool {
+    if d.card(id) is .Some(i) { return d.cards[i].sender == sender || d.cards[i].note.app == app }
+    let .Some(i) = d.open(id) else { return false }
+    d.past[i].note.app == app || d.past[i].tie is .Open { sender: s, .. } && s == sender
+}
+
+priv fn Desk.alive(d: Desk, id: u32) -> bool { d.card(id) is .Some(_) || d.open(id) is .Some(_) }
+
+priv fn Desk.closed(d: Desk, id: u32) -> bool { d.out.any { o => o is .Closed { id: other, .. } && other == id } }
+
+priv fn World.judge(mut w: World, was: Desk, id: u32, silent: u32, reason: Reason) {
+    let d = w.desk.clone()
+    let closed: Vec<u32> = []
+    for o in d.out {
+        let .Closed { id: over, reason: why } = o else { continue }
+        if closed.contains(over) { w.broke = "closed twice" }
+        if !was.alive(over) && over != id { w.broke = "closed what was not there" }
+        if d.alive(over) { w.broke = "closed what is still there" }
+        // An open entry may also have had to make way in a full history.
+        if why != reason && !(why == .Evicted && was.open(over) is .Some(_) && d.past.len() == d.limits.history) { w.broke = "closed for the wrong reason" }
+        if why == .Expired { if was.card(over) is .Some(i) && !(was.cards[i].stay is .Until(t) && t <= w.at) { w.broke = "closed before its time" } }
+        closed.push(over)
+    }
+    let before: Vec<u32> = []
+    for c in was.cards { before.push(c.id) }
+    for e in was.past { if e.open() { before.push(e.id) } }
+    for old in before { if !d.alive(old) && !closed.contains(old) && old != silent { w.broke = "gone without a word" } }
+    // A card that closed is in the history, unless it asked not to be or there
+    // was no room.
+    for c in was.cards {
+        if d.card(c.id) is .None && c.keep && c.id != id && d.limits.history >= was.past.len() + was.cards.len() + 1 && !d.past.any({ e => e.id == c.id }) { w.broke = "a closed card left no trace" }
+    }
+    if d.cards.len() > d.limits.live || d.past.len() > d.limits.history { w.broke = "more are kept than may be" }
+    for i in 0..d.cards.len() {
+        if d.card(d.cards[i].id) != .Some(i) || d.open(d.cards[i].id) is .Some(_) { w.broke = "one id in two places" }
+        if d.cards[i].stay is .Until(t) && (d.paused || reason == .Expired && t <= w.at) { w.broke = "a card outstays its time" }
+        if d.cards[i].stay is .Held(_) && !d.paused { w.broke = "a card waits though time goes on" }
+    }
+    for i in 0..d.past.len() {
+        if i > 0 && d.past[i].key <= d.past[i - 1].key { w.broke = "the history is out of order" }
+        if d.past[i].open() && d.open(d.past[i].id) != .Some(i) { w.broke = "one id open twice" }
+    }
+}
+
+@derive(Copy)
+priv struct Small { depth: u32 }
+
+priv fn acts(mut out: Vec<Do>) {
+    for kind in [Kind.Plain, Kind.Low, Kind.Transient, Kind.Resident] { out.push(.Notify { who: 0, kind, over: .None }) }
+    out.push(.Notify { who: 1, kind: .Critical, over: .None })
+    out.push(.Notify { who: 0, kind: .Plain, over: .Newest })
+    out.push(.Notify { who: 1, kind: .Transient, over: .Oldest })
+    out.push(.Withdraw { who: 0, which: .Oldest })
+    out.push(.Withdraw { who: 1, which: .Newest })
+    for which in [Which.Oldest, Which.Newest] {
+        out.push(.Act(which))
+        out.push(.ActPast(which))
+        out.push(.Restore(which))
+        out.push(.Clear(which))
+    }
+    out.push(.Dismiss(.Newest))
+    for act in [Do.DismissAll, Do.ClearAll, Do.Quiet, Do.Present, Do.Pause, Do.Wait, Do.Keep(0)] { out.push(act) }
+}
+
+priv fn small() -> World { World { desk: Desk { limits: Limits { live: 2, history: 2, ..Limits {} } } } }
+
+impl verify.Model<World, Do> for Small {
+    fn init(_m: Small, mut out: Vec<World>) { out.push(small()) }
+    fn actions(m: Small, w: World, mut out: Vec<Do>) { if w.steps < m.depth && w.broke == "" { acts(mut out) } }
+    fn step(_m: Small, s: World, a: Do) -> Option<World> {
+        let w = s.clone()
+        w.step(a)
+        .Some(w)
+    }
+    fn check(_m: Small, w: World, mut broken: Vec<verify.FailureId>) { if w.broke != "" { broken.push(verify.FailureId.invariant(w.broke, .Custom("wrong"))) } }
+}
+
+impl verify.Named<Do> for Small { fn action_name(_m: Small, a: Do) -> str { "${a}" } }
+
+test "in every order of five things that happen, no notification is lost, closed twice or closed for the wrong reason" {
+    let found = verify.spec<Small, World, Do>(Small { depth: 5 }).try_explore(name: "desk")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path = ""
+        for s in steps { path.push("\n${s}") }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    assert found.space.states_len() == 110153
+}
+
+test "nor in long random orders, with more notifications and a sender in a hurry" {
+    verify.property(seed: 21, trials: 3000) { mut t =>
+        let w = small()
+        w.desk.limits.live = 1 + t.pick(5)
+        w.desk.limits.history = t.pick(6)
+        w.desk.limits.burst = 1 + t.pick(8)
+        w.desk.limits.low_waits = t.pick(2) == 1
+        let all: Vec<Do> = []
+        acts(mut all)
+        for n in 1..6 { all.push(.Keep(n * 2)) }
+        for _ in 0..60 {
+            w.step(all[t.pick(all.len())])
+            if w.broke != "" { break }
+        }
+        w.broke == ""
+    }
+}

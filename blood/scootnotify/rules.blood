@@ -1,0 +1,67 @@
+/// The user's rules: what a notification must be like for one to apply, and what
+/// all that apply say together.
+namespace scootnotify
+
+@derive(Eq, Hash)
+pub struct Rule {
+    // A rule applies if everything it names is so.
+    pub app: Option<str> = .None
+    pub entry: Option<str> = .None
+    /// One that ends in a dot stands for all below it, and for itself.
+    pub category: Option<str> = .None
+    pub urgency: Option<Urgency> = .None
+    pub summary: Option<str> = .None
+    // What it then says.
+    pub set_urgency: Option<Urgency> = .None
+    /// Milliseconds on screen, 0 for ever.
+    pub stay: Option<u32> = .None
+    pub hide: bool = false
+    pub history: bool = true
+    pub bypass: bool = false
+    pub output: Option<str> = .None
+    pub command: Option<Vec<str>> = .None
+}
+
+/// What the rules make of one notification.
+@derive(Eq)
+pub struct Verdict {
+    pub urgency: Option<Urgency> = .None
+    pub stay: Option<u32> = .None
+    pub hide: bool = false
+    pub keep: bool = true
+    /// Do-not-disturb does not hold it.
+    pub bypass: bool = false
+    pub output: Option<str> = .None
+    pub commands: Vec<Vec<str>> = []
+}
+
+pub fn Rule.applies(r: Rule, n: Note) -> bool {
+    if r.app is .Some(want) && want != n.app { return false }
+    if r.entry is .Some(want) && want != n.entry { return false }
+    if r.category is .Some(want) && !below(want, n.category) { return false }
+    if r.urgency is .Some(want) && want != n.urgency { return false }
+    if r.summary is .Some(part) && !n.summary.contains(part) { return false }
+    true
+}
+
+priv fn below(want: [u8], got: [u8]) -> bool {
+    let n = want.len()
+    if n > 0 && want[n - 1] == '.' { got.starts_with(want) || got.eq(want[..n - 1]) } else { got.eq(want) }
+}
+
+/// A later rule has the last word, except that nothing brings back what one
+/// hid, kept from the history or let through.
+pub fn judge(rules: [Rule], n: Note) -> Verdict {
+    let v = Verdict {}
+    for r in rules {
+        if !r.applies(n) { continue }
+        if r.set_urgency is .Some(u) { v.urgency = .Some(u) }
+        if r.stay is .Some(ms) { v.stay = .Some(ms) }
+        if r.output is .Some(name) { v.output = .Some(name.clone()) }
+        if r.command is .Some(argv) { v.commands.push(argv.clone()) }
+        v.hide = v.hide || r.hide
+        v.keep = v.keep && r.history
+        v.bypass = v.bypass || r.bypass
+    }
+    v
+}

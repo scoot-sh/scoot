@@ -1,0 +1,234 @@
+desk.blood
+<<<
+d.out.push(.Closed { id: c.id, reason })
+
+>>>
+if c.keep { d.out.push(.Closed { id: c.id, reason }) }
+
+====
+desk.blood
+<<<
+if e.open() { d.out.push(.Closed { id: e.id, reason }) }
+>>>
+d.out.push(.Closed { id: e.id, reason })
+====
+desk.blood
+<<<
+.Expired => 1, .Dismissed => 2
+>>>
+.Expired => 2, .Dismissed => 1
+====
+desk.blood
+<<<
+if open { let _ = d.past.try_remove(i) }
+    let id
+>>>
+let id
+====
+desk.blood
+<<<
+if !d.cards[i].resident { d.close(i, .Dismissed) }
+>>>
+d.close(i, .Dismissed)
+====
+desk.blood
+<<<
+c => c.note.urgency != .Critical
+>>>
+c => c.note.urgency == .Critical
+====
+desk.blood
+<<<
+.Until(t) if on => c.stay = .Held(t - std.num.min(t, at))
+>>>
+.Until(t) if on => c.stay = .Held(t)
+====
+desk.blood
+<<<
+d.busy[i].left -= 1000
+
+>>>
+
+====
+desk.blood
+<<<
+if expire == 0 { return .None }
+>>>
+if expire == 0 { return .Some(1) }
+====
+ids.blood
+<<<
+if i.next == 1 || i.next >= i.end { i.extend() }
+>>>
+if i.next == 1 || i.next > i.end { i.extend() }
+====
+quiet.blood
+<<<
+at <= now { q.choice = .None }
+>>>
+at < now { q.choice = .None }
+====
+arrival.blood
+<<<
+if !r.done(d) { return .None }
+
+>>>
+
+====
+arrival.blood
+<<<
+if a.actions.len() < MAX_ACTIONS {
+>>>
+if a.actions.len() <= MAX_ACTIONS {
+====
+service.blood
+<<<
+if o.told { continue }
+
+>>>
+
+====
+service.blood
+<<<
+s.settle_owed(mut c)
+                c.signal("", PATH, NAME, "NotificationClosed"
+>>>
+c.signal("", PATH, NAME, "NotificationClosed"
+====
+service.blood
+<<<
+if !o.told { give(mut c, o.to, o.id) }
+>>>
+give(mut c, o.to, o.id)
+====
+service.blood
+<<<
+if s.headless { s.desk.presented(id, now) }
+    if s.known
+>>>
+if s.known
+====
+service.blood
+<<<
+if s.wanted & INVOKE == 0
+>>>
+if s.wanted & CLOSE == 0
+====
+request.blood
+<<<
+n == 0 || n > 0xffff_ffff) { return
+>>>
+n > 0xffff_ffff) { return
+====
+request.blood
+<<<
+if all && !entry && app is .None { return .ClearAll }
+>>>
+if all { return .ClearAll }
+====
+feed.blood
+<<<
+f.tries += 1
+
+>>>
+
+====
+feed.blood
+<<<
+f.owes = f.owes || value || f.count != (Count {})
+>>>
+f.owes = f.owes || value
+====
+feed.blood
+<<<
+if f.wire is .Waiting { f.wire = .Idle } }
+
+/// Whether to look
+>>>
+}
+
+/// Whether to look
+====
+origin.blood
+<<<
+lefts.contains(w.x)
+>>>
+lefts.contains(0)
+====
+origin.blood
+<<<
+if a && !b || a == b &&
+>>>
+if a == b &&
+====
+origin.blood
+<<<
+while at > 0 && stat[at - 1] != ')' { at -= 1 }
+>>>
+while at > 0 && stat[at - 1] != '(' { at -= 1 }
+====
+words.blood
+<<<
+n > (most - digit) / 10
+>>>
+n > most / 10
+====
+words.blood
+<<<
+"`msg dismiss` takes an id
+>>>
+"`msg dismiss` takes some id
+====
+say.blood
+<<<
+now.wall + t - std.num.min(t, now.at)
+>>>
+now.wall + t
+====
+rules.blood
+<<<
+v.keep = v.keep && r.history
+>>>
+v.keep = r.history
+====
+rows.blood
+<<<
+if start > 0 { while
+>>>
+if start > 9 { while
+====
+rows.blood
+<<<
+{ return (good ?? (if here == from { at } else { here }), true) }
+>>>
+{ return (good ?? here, true) }
+====
+stack.blood
+<<<
+std.num.max(top + std.num.max(at - top - IMAGE, 0) / 2, close.bottom() + 2)
+>>>
+top + std.num.max(at - top - IMAGE, 0) / 2
+====
+stack.blood
+<<<
+if c.critical { kept.push(c.clone()) } else if front.len() == 0
+>>>
+if front.len() == 0
+====
+stack.blood
+<<<
+if total > room { b.rect.w
+>>>
+if total > room + 99 { b.rect.w
+====
+ages.blood
+<<<
+if minutes >= 60
+>>>
+if minutes > 60
+====
+tether.blood
+<<<
+count >= map.columns { 0 }
+>>>
+count >= map.columns - 1 { 0 }

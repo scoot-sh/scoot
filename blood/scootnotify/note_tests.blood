@@ -1,0 +1,86 @@
+/// Reading what senders write: icons, pictures and markup.
+namespace scootnotify
+
+test "an icon text names a theme icon, a file or nothing" {
+    assert icon_of("") is .None && icon_of("http://x/y") is .None && icon_of("a:b") is .None && icon_of("a/b") is .None && icon_of(".hidden") is .None
+    assert icon_of("mail-unread") == .Name("mail-unread") && icon_of("/a:b") == .Path("/a:b")
+    assert icon_of("file:///a%20b%2Fc") == .Path("/a b/c") && icon_of("file:///a%2") == .Path("/a%2") && icon_of("file:///%zz") == .Path("/%zz")
+    assert icon_of("file://host/a") is .None && icon_of("file:///%ff%fe") is .None && icon_of("file://%2Fx") == .Path("/x")
+    let long: Vec<u8> = Vec.filled<u8>(128, 'a')
+    assert icon_of(long) is .Name(_)
+    long.push('a')
+    assert icon_of(long) is .None
+}
+
+test "a picture's layout is checked before a byte is read" {
+    let px: Vec<u8> = Vec.filled<u8>(64, 7)
+    let good = Layout { width: 4, height: 4, stride: 16, alpha: true, bits: 8, channels: 4 }
+    assert picture(good, px) is .Some(_)
+    for bad in [Layout { width: 0, ..good }, Layout { height: 0, ..good }, Layout { width: -1, ..good }, Layout { stride: 15, ..good }, Layout { stride: 17, ..good },
+        Layout { alpha: false, ..good }, Layout { bits: 16, ..good }, Layout { channels: 3, ..good }, Layout { height: 5, ..good }, Layout { width: 2049, ..good }, Layout { height: 0x7fffffff, stride: 0x7fffffff, ..good }] {
+        assert picture(bad, px) is .None
+    }
+    // The last row may end where its pixels do.
+    let p = picture(Layout { width: 3, height: 4, stride: 17, alpha: true, bits: 8, channels: 4 }, px[0..63]) ?? Picture { width: 0, height: 0, rgba: [] }
+    assert p.width == 3 && p.height == 4 && p.rgba.len() == 48
+}
+
+test "a large picture shrinks to what a card shows, each pixel the mean of its own" {
+    let px: Vec<u8> = []
+    for y in 0..2 { for x in 0..256 { for c in 0..3 { px.push_byte((x / 2 + y * 2 + c).to_u8()) } } }
+    let p = picture(Layout { width: 256, height: 2, stride: 768, alpha: false, bits: 8, channels: 3 }, px) ?? Picture { width: 0, height: 0, rgba: [] }
+    assert p.width == 128 && p.height == 1 && p.rgba.len() == 512
+    for x in 0..128 { assert p.rgba[x * 4] == (x + 1).to_u8() && p.rgba[x * 4 + 2] == (x + 3).to_u8() && p.rgba[x * 4 + 3] == 255 }
+}
+
+priv fn seen(body: str) -> str {
+    let (text, runs) = read_markup(body)
+    let out = ""
+    let at: u64 = 0
+    for r in runs {
+        out.push(text[at..r.from])
+        out.push(if r.style == (Style {}) { "|" } else { "" })
+        if r.style.bold { out.push("*") }
+        if r.style.italic { out.push("/") }
+        if r.style.underline { out.push("_") }
+        at = r.from
+    }
+    out.push(text[at..])
+    out
+}
+
+test "tags become styles and the text keeps only what is read" {
+    for (body, want) in [
+        ("plain", "plain"), ("a <b>b</b> c", "a *b| c"), ("<b><i>x</i></b>", "*/x"), ("<a href=\"u>v\">link</a>.", "_link|."), ("<u>x</u>", "_x"),
+        ("x</b>y", "xy"), ("<b>a<b>b</b>c</b>d", "*abc|d"), ("<B>x</B>", "x"), ("<span a='1' b=2 c>x</span>", "x"),
+        ("<img src='x' alt='a &amp; b' ALT=n/>!", "a & b!"), ("<img src='x'/>!", "!"), ("</img alt='x'>", ""),
+        ("1 < 2 <b>x", "1 < 2 <b>x"), ("<b", "<b"), ("<>", "<>"), ("<b>x<i", "*x<i"), ("<a href='x>y", "<a href='x>y"),
+        ("&lt;b&gt; &quot;&apos;&amp;", "<b> \"'&"), ("&#65;&#x42;&#X43;", "ABC"), ("&nbsp; & &; &x", "&nbsp; & &; &x"),
+        ("&#xd800;&#1114112;&#;&#x;&#1a;", "\u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{fffd}"), ("a&#13;b&#1;c&#10;", "a\nbc\n"), ("<b></b>x", "x"), ("a<b></b>", "a"),
+    ] { assert seen(body) == want }
+}
+
+test "any text at all is read, never grows and keeps its characters whole" {
+    verify.property(seed: 11, trials: 4000) { mut t =>
+        let body: Vec<u8> = []
+        for _ in 0..t.pick(40) {
+            let bits = ["<", ">", "b", "/", "&", ";", "#", "x", "9", "img alt=", "'", "\"", " ", "<b>", "</b>", "<i>", "é", "&lt;", "&#x", "€", "<img alt='", "\n", "=", "u"]
+            body.push_str(bits[t.pick(bits.len())])
+        }
+        let (text, runs) = read_markup(body)
+        let last: u64 = 0
+        let held = text.len() <= body.len() && runs.len() <= MAX_RUNS
+        for i in 0..runs.len() {
+            held = held && (i == 0 || runs[i].from > last && runs[i].style != runs[i - 1].style) && runs[i].from < text.len()
+            last = runs[i].from
+        }
+        held && (runs.len() == 0 || runs[0].style != (Style {}))
+    }
+}
+
+test "styles past the most a body has are not seen" {
+    let body: Vec<u8> = []
+    for _ in 0..100 { body.push_str("<b>x</b>y") }
+    let (text, runs) = read_markup(body)
+    assert text.len() == 200 && runs.len() == MAX_RUNS
+}

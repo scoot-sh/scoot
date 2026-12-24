@@ -395,6 +395,23 @@ pub fn Conn.end(mut c: Conn) -> bool {
 /// Starts the answer to the call `e`.
 pub fn Conn.answer(mut c: Conn, e: Event, signature: [u8]) { c.reply(e, RETURN, "", signature) }
 
+/// Whom to answer once other messages were read, which end the event's spans.
+@derive(Eq, Hash)
+pub struct Caller {
+    pub name: Vec<u8> = []
+    pub serial: u32 = 0
+}
+
+pub fn Conn.caller(c: Conn, e: Event) -> Caller { Caller { name: e.m.sender.of(c.input).to_vec(), serial: e.m.serial } }
+
+/// Starts the answer to a call that was put off.
+pub fn Conn.answer_later(mut c: Conn, to: Caller, signature: [u8]) {
+    c.drop_unended()
+    let serial = c.next_serial()
+    c.out.begin(Head { kind: RETURN, serial, path: "", interface: "", member: "", error: "", answers: to.serial, to: to.name, signature })
+    if c.stage != .Live { c.out.bad = true }
+}
+
 /// Refuses the call `e` with an error's name and, if given, a text for people.
 pub fn Conn.refuse(mut c: Conn, e: Event, error: [u8], text: [u8]) {
     c.reply(e, ERROR, error, if text.len() > 0 { "s" } else { "" })

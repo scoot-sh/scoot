@@ -1,0 +1,63 @@
+/// Pixels inside a notification: checked once, then only as many kept as a card
+/// can show.
+namespace scootnotify
+
+/// The longest side kept.
+pub const PICTURE: u64 = 128
+priv const MAX_SIDE: u64 = 2048
+
+@derive(Eq, Hash)
+pub struct Picture {
+    pub width: u64
+    pub height: u64
+    /// Four bytes a pixel: red, green, blue, alpha, rows without gaps.
+    pub rgba: Vec<u8>
+}
+
+/// How the sender says its pixels lie.
+@derive(Copy, Eq, Show)
+pub struct Layout {
+    pub width: i32
+    pub height: i32
+    pub stride: i32
+    pub alpha: bool
+    pub bits: i32
+    pub channels: i32
+}
+
+/// The picture, or none if the layout is not one of the two in use or goes
+/// past the pixels.
+pub fn picture(l: Layout, pixels: [u8]) -> Option<Picture> {
+    if l.width < 1 || l.height < 1 || l.stride < 1 || l.bits != 8 { return .None }
+    if l.channels != (if l.alpha { 4 } else { 3 }) { return .None }
+    let (w, h, stride, step) = (l.width.to_u64(), l.height.to_u64(), l.stride.to_u64(), l.channels.to_u64())
+    if w > MAX_SIDE || h > MAX_SIDE || stride < w * step || stride * (h - 1) + w * step > pixels.len() { return .None }
+    let longest = std.num.max(w, h)
+    let (width, height) = if longest > PICTURE { (scaled(w, longest), scaled(h, longest)) } else { (w, h) }
+    let rgba: Vec<u8> = Vec.with_capacity(width * height * 4)
+    for y in 0..height {
+        let rows = source(y, h, height)
+        for x in 0..width {
+            let cols = source(x, w, width)
+            let sum: [u64; 4] = [0; 4]
+            for row in rows.0..rows.1 {
+                for col in cols.0..cols.1 {
+                    let at = row * stride + col * step
+                    for c in 0..step { sum[c] += pixels[at + c].to_u64() }
+                }
+            }
+            let n = (rows.1 - rows.0) * (cols.1 - cols.0)
+            for c in 0..step { rgba.push_byte((sum[c] / n).to_u8()) }
+            if step == 3 { rgba.push_byte(255) }
+        }
+    }
+    .Some(Picture { width, height, rgba })
+}
+
+priv fn scaled(side: u64, longest: u64) -> u64 { (side * PICTURE + longest - 1) / longest }
+
+/// Which of `from` pixels make up pixel `i` of `to`; at least one.
+priv fn source(i: u64, from: u64, to: u64) -> (u64, u64) {
+    let start = i * from / to
+    (start, std.num.max((i + 1) * from / to, start + 1))
+}

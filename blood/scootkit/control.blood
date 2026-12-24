@@ -41,8 +41,9 @@ pub fn socket_path(app: str) -> str needs { std.sys.Env } fails { Unusable } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if dir == "" { fail Unusable { why: "XDG_RUNTIME_DIR is not set" } }
     if !dir.starts_with("/") { fail Unusable { why: "XDG_RUNTIME_DIR is not absolute: ${dir}" } }
-    let display = display_name(std.os.env("WAYLAND_DISPLAY") ?? "")
-    if display == "" { fail Unusable { why: "WAYLAND_DISPLAY has no name to derive a socket from" } }
+    let given = std.os.env("WAYLAND_DISPLAY") ?? ""
+    let display = display_name(given)
+    if display == "" { fail Unusable { why: "WAYLAND_DISPLAY `${given}` has no name to derive a socket from" } }
     "${dir}/${app}-${display}.sock"
 }
 
@@ -156,6 +157,8 @@ pub fn Server.receive(mut s: Server, i: u64) needs { std.os.Libc } {
 /// reading its answers.
 pub fn Server.next_line(mut s: Server, i: u64, mut line: Vec<u8>) -> bool {
     if s.conns[i].out.len() - s.conns[i].sent >= SOFT { return false }
+    // What it sent last counts, even without an end.
+    if s.conns[i].ended && s.conns[i].input.len() > 0 && s.conns[i].input[s.conns[i].input.len() - 1] != '\n' { s.conns[i].input.push_byte('\n') }
     let .Some(end) = s.conns[i].input.find_index({ c => c == '\n' }) else {
         if s.conns[i].input.len() > MAX_LINE {
             s.conns[i].input.clear()
@@ -278,6 +281,9 @@ pub fn Call.next_line(mut c: Call, wait: i32) -> Option<str> needs { std.os.Libc
         if got > 0 { c.have.push_bytes(chunk[0..got.to_u64()]) }
     }
 }
+
+/// To wait for its answer with other things; then ask for a line with no wait.
+pub fn Call.socket(c: Call) -> i32 { c.fd }
 
 pub fn Call.cut_short(c: Call) -> bool { c.have.len() > 0 }
 

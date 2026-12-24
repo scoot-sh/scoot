@@ -1,0 +1,273 @@
+/// What `scootnotify msg` asks and the daemon answers: one JSON object a line,
+/// written and read by the same type so that the two cannot drift apart.
+namespace scootnotify
+
+pub const PROTOCOL: u64 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Switch { On, Off, Toggle }
+
+/// The kinds of events, each one bit for the socket's subscribers.
+pub const EVENTS: [str; 5] = ["notify", "close", "invoke", "dnd", "center"]
+pub const NOTIFY: u32 = 1
+pub const CLOSE: u32 = 2
+pub const INVOKE: u32 = 4
+pub const DND: u32 = 8
+pub const CENTER: u32 = 16
+
+/// Where on its output the bell that was clicked is, of how much.
+@derive(Copy, Eq, Show)
+pub struct Bell {
+    pub center: u32
+    pub width: u32
+}
+
+pub fn bell(center: u64, width: u64) -> Option<Bell> {
+    if width == 0 || width > 0xffff_ffff || center > width { return .None }
+    .Some(Bell { center: center.to_u32(), width: width.to_u32() })
+}
+
+@derive(Eq, Show)
+pub struct CenterAsk {
+    /// None only asks how it is.
+    pub to: Option<Switch> = .None
+    pub edge: Option<Edge> = .None
+    pub output: Option<str> = .None
+    pub bell: Option<Bell> = .None
+}
+
+@derive(Eq, Show)
+pub enum Request {
+    List
+    History
+    Version
+    Stack
+    Dismiss(u32)
+    DismissAll
+    /// Goes to the window it came from; without an id, the newest.
+    Go(Option<u32>)
+    Act { id: u32, action: str }
+    ActPast { key: u64, action: str }
+    /// Reads the settings again, or only the look.
+    Reload { look: bool }
+    /// Numbers of `EVENTS`, in the order asked for.
+    Subscribe(Vec<u64>)
+    Dnd(Option<Switch>)
+    Restore(Option<u64>)
+    Clear(u64)
+    ClearApp(str)
+    ClearAll
+    Center(CenterAsk)
+}
+
+pub fn Request.name(r: Request) -> str {
+    match r {
+        .List => "list"
+        .History => "history"
+        .Version => "version"
+        .Stack => "stack"
+        .Dismiss(_) | .DismissAll => "dismiss"
+        .Go(_) => "go"
+        .Act { .. } | .ActPast { .. } => "invoke"
+        .Reload { .. } => "reload"
+        .Subscribe(_) => "subscribe"
+        .Dnd(_) => "dnd"
+        .Restore(_) => "restore"
+        .Clear(_) | .ClearApp(_) | .ClearAll => "clear"
+        .Center(_) => "center"
+    }
+}
+
+/// The line that asks for it.
+pub fn Request.line(r: Request) -> Vec<u8> {
+    let o: Vec<u8> = []
+    o.push_str("{\"protocol\":${PROTOCOL}")
+    say_text(mut o, "type", r.name())
+    match r {
+        .List | .History | .Version | .Stack => {}
+        .Dismiss(id) => say_number(mut o, "id", id.to_u64())
+        .DismissAll | .ClearAll => say_flag(mut o, "all", true)
+        .Go(id) => { if id is .Some(n) { say_number(mut o, "id", n.to_u64()) } }
+        .Act { id, action } => {
+            say_number(mut o, "id", id.to_u64())
+            say_text(mut o, "action", action)
+        }
+        .ActPast { key, action } => {
+            say_number(mut o, "entry", key)
+            say_text(mut o, "action", action)
+        }
+        .Reload { look } => { if look { say_text(mut o, "scope", "look") } }
+        .Subscribe(kinds) => say_events(mut o, kinds)
+        .Dnd(to) => { if to is .Some(s) { say_text(mut o, "mode", mode(s)) } }
+        .Restore(key) => { if key is .Some(k) { say_number(mut o, "entry", k) } }
+        .Clear(key) => say_number(mut o, "entry", key)
+        .ClearApp(app) => say_text(mut o, "app", app)
+        .Center(c) => {
+            if c.to is .Some(s) { say_text(mut o, "op", door(s)) }
+            if c.edge is .Some(e) { say_text(mut o, "edge", e.name()) }
+            if c.output is .Some(name) { say_text(mut o, "output", name) }
+            if c.bell is .Some(b) { say_raw(mut o, "bell", "[${b.center},${b.width}]") }
+        }
+    }
+    o.push_str("}\n")
+    o
+}
+
+pub fn say_events(mut o: Vec<u8>, kinds: Vec<u64>) {
+    member(mut o, "events")
+    o.push_byte('[')
+    for i in 0..kinds.len() {
+        if i > 0 { o.push_byte(',') }
+        scootkit.text.quote(mut o, EVENTS[kinds[i]])
+    }
+    o.push_byte(']')
+}
+
+priv fn mode(s: Switch) -> str { match s { .On => "on", .Off => "off", .Toggle => "toggle" } }
+
+priv fn door(s: Switch) -> str { match s { .On => "open", .Off => "close", .Toggle => "toggle" } }
+
+pub fn switch(name: str, words: fn(Switch) -> str) -> Option<Switch> {
+    for s in [Switch.On, Switch.Off, Switch.Toggle] { if words(s) == name { return .Some(s) } }
+    .None
+}
+
+/// Why a request is not one, in words for who sent it.
+pub struct Wrong { pub why: str }
+
+priv fn wrong<T>(move why: str) -> T fails { Wrong } { fail Wrong { why } }
+
+/// Reads one line.
+pub fn read_request(line: [u8]) -> Request fails { Wrong } {
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch {
+        std.json.Bad { at, .. } => return wrong("malformed request: not JSON at byte ${at}")?
+    }
+    let root = doc.root()
+    if !root.is_object() { return wrong("a request is one JSON object")? }
+    for name in ["type", "app", "op", "edge", "output", "action", "scope", "mode"] {
+        if root.get(name) is .Some(v) && !v.is_null() && !v.is_str() { return wrong("malformed request: `${name}` takes a string")? }
+    }
+    let events = kinds(root)?
+    match given(root, "protocol") {
+        .None => return wrong("request has no `protocol` field")?
+        .Some(v) => {
+            let n = v.as_u64() ?? 0x1_0000_0000
+            if n > 0xffff_ffff { return wrong("malformed request: `protocol` takes a whole number")? }
+            if n != PROTOCOL { return wrong("protocol mismatch: the request speaks ${n}, this daemon speaks ${PROTOCOL}")? }
+        }
+    }
+    let .Some(type) = word(root, "type") else { return wrong("request has no `type` field")? }
+    let all = given(root, "all") is .Some(v) && v.as_bool() == Option<bool>.Some(true)
+    let action = word(root, "action") ?? "default"
+    if type == "list" { return .List }
+    if type == "history" { return .History }
+    if type == "version" { return .Version }
+    if type == "stack" { return .Stack }
+    if type == "dismiss" {
+        if positive(root, "id")? is .Some(id) { return .Dismiss(id.to_u32()) }
+        return if all { .DismissAll } else { wrong(NO_ID.clone())? }
+    }
+    if type == "go" {
+        if positive(root, "id")? is .Some(id) { return .Go(.Some(id.to_u32())) }
+        return .Go(.None)
+    }
+    if type == "invoke" {
+        if positive(root, "id")? is .Some(id) { return .Act { id: id.to_u32(), action } }
+        if positive(root, "entry")? is .Some(key) { return .ActPast { key, action } }
+        return wrong(NO_ID.clone())?
+    }
+    if type == "reload" {
+        let .Some(scope) = word(root, "scope") else { return .Reload { look: false } }
+        if scope == "look" { return .Reload { look: true } }
+        return wrong("unknown reload scope `${escaped(scope)}` (the scopes are: look)")?
+    }
+    if type == "subscribe" {
+        let asked: Vec<u64> = []
+        for name in events {
+            let .Some(i) = EVENTS.find_index({ e => e == name }) else { return wrong("unknown event kind `${escaped(name)}` (they are: notify, close, invoke, dnd, center)")? }
+            if !asked.contains(i) { asked.push(i) }
+        }
+        return .Subscribe(if events.len() == 0 { [0, 1, 2, 3, 4] } else { asked })
+    }
+    if type == "dnd" {
+        let .Some(name) = word(root, "mode") else { return .Dnd(.None) }
+        if switch(name, mode) is .Some(s) { return .Dnd(.Some(s)) }
+        return wrong("unknown dnd mode `${escaped(name)}` (it takes: on, off, toggle, or nothing to read)")?
+    }
+    if type == "restore" { return .Restore(positive(root, "entry")?) }
+    if type == "clear" {
+        let app = word(root, "app")
+        let entry = given(root, "entry") is .Some(_)
+        if entry && app is .None && !all { return .Clear(positive(root, "entry")? ?? 0) }
+        if app is .Some(name) && !entry && !all { return .ClearApp(named("app", name)?) }
+        if all && !entry && app is .None { return .ClearAll }
+        return wrong("`clear` takes exactly one of `entry`, `app` or `\"all\":true`")?
+    }
+    if type == "center" {
+        let c = CenterAsk {}
+        if word(root, "op") is .Some(name) {
+            c.to = switch(name, door)
+            if c.to is .None { return wrong("unknown center op `${escaped(name)}` (it takes: open, close, toggle, or nothing to read)")? }
+        }
+        if word(root, "edge") is .Some(name) {
+            if name != "top" && name != "bottom" { return wrong("unknown center edge `${escaped(name)}` (it takes: top, bottom)")? }
+            c.edge = .Some(if name == "top" { .Top } else { .Bottom })
+        }
+        if word(root, "output") is .Some(name) { c.output = .Some(named("output", name)?) }
+        if given(root, "bell") is .Some(v) {
+            c.bell = read_bell(v)
+            if c.bell is .None { return wrong("`bell` takes [center, width]: whole numbers, the center no further than a width that is not 0")? }
+        }
+        return .Center(c)
+    }
+    wrong("unknown request `${type}`")?
+}
+
+const NO_ID: str = "`dismiss` needs an `id` (or `\"all\":true`), `invoke` needs an `id`"
+
+/// A field that is there and not null.
+priv fn given(root: std.json.DocNode, name: str) -> Option<std.json.DocNode> from { root } {
+    let .Some(v) = root.get(name) else { return .None }
+    if v.is_null() { .None } else { .Some(v) }
+}
+
+priv fn word(root: std.json.DocNode, name: str) -> Option<str> {
+    let .Some(v) = root.get(name) else { return .None }
+    v.as_str()
+}
+
+/// An id or a history key: neither is ever 0.
+priv fn positive(root: std.json.DocNode, name: str) -> Option<u64> fails { Wrong } {
+    let .Some(v) = given(root, name) else { return .None }
+    let n = v.as_u64() ?? 0
+    if name == "id" && (n == 0 || n > 0xffff_ffff) { return wrong("`id` takes a whole number from 1 to 4294967295")? }
+    if n == 0 { return wrong("`entry` takes a history entry key, a whole number from 1")? }
+    .Some(n)
+}
+
+priv fn named(key: str, name: str) -> str fails { Wrong } {
+    if name.len() == 0 || name.len() > 256 { return wrong("`${key}` takes 1 to 256 bytes")? }
+    name.clone()
+}
+
+priv fn read_bell(v: std.json.DocNode) -> Option<Bell> {
+    if !v.is_array() || v.len() != 2 { return .None }
+    let .Some(center) = v.at(0) else { return .None }
+    let .Some(width) = v.at(1) else { return .None }
+    let .Some(c) = center.as_u64() else { return .None }
+    let .Some(w) = width.as_u64() else { return .None }
+    bell(c, w)
+}
+
+/// The names under `events`; none if it is absent.
+priv fn kinds(root: std.json.DocNode) -> Vec<str> fails { Wrong } {
+    let names: Vec<str> = []
+    let .Some(v) = given(root, "events") else { return names }
+    if !v.is_array() { return wrong("malformed request: `events` takes an array of strings")? }
+    for i in 0..v.len() {
+        let .Some(e) = v.at(i) else { break }
+        let .Some(name) = e.as_str() else { return wrong("malformed request: `events` takes an array of strings")? }
+        names.push(name)
+    }
+    names
+}

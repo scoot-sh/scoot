@@ -1,0 +1,113 @@
+/// Quiet hours and do-not-disturb, on ordinary days and on those the clocks
+/// change.
+namespace scootnotify
+
+/// Berlin in 2026: an hour is missing on March 29 and one is there twice on
+/// October 25.
+pub layer Zone.Berlin: Zone { fn offset(at: i64) -> i64 { if at >= 1774746000 && at < 1792890000 { 7200 } else { 3600 } } }
+pub layer Zone.Utc: Zone { fn offset(at: i64) -> i64 { 0 } }
+
+/// Midnight UTC, 2026-03-29 and 2026-10-25.
+priv const SPRING: i64 = 1774742400
+priv const AUTUMN: i64 = 1792886400
+
+test "a time of day is five characters" {
+    assert minutes("00:00") == .Some(0) && minutes("23:59") == .Some(1439) && minutes("07:30") == .Some(450)
+    for bad in ["24:00", "12:60", "7:30", "07:3", "07.30", "ab:cd", "", "07:300", "/0:00", "0::00"] { assert minutes(bad) is .None }
+    let out: Vec<u8> = []
+    push_minutes(mut out, 450)
+    assert out.view_of().eq("07:30")
+}
+
+test "quiet hours begin and end on the minute, over midnight too" {
+    provide { Zone.Utc } {
+        let night = Hours { from: 22 * 60, to: 7 * 60 }
+        let t = SPRING + 22 * 3600
+        assert night.at(t - 1) == (Phase { quiet: false, next: t }) && night.at(t) == (Phase { quiet: true, next: t + 9 * 3600 })
+        assert night.at(t + 9 * 3600) == (Phase { quiet: false, next: t + DAY })
+        let noon = Hours { from: 720, to: 721 }
+        assert noon.at(SPRING + 43200) == (Phase { quiet: true, next: SPRING + 43260 })
+    }
+}
+
+test "a time the clocks skip counts from when they have passed it, one they show twice from the first" {
+    provide { Zone.Berlin } {
+        // 02:30 does not exist; the clocks go from 02:00 to 03:00 at 01:00 UTC.
+        let h = Hours { from: 150, to: 300 }
+        assert h.at(SPRING + 3599) == (Phase { quiet: false, next: SPRING + 3600 }) && h.at(SPRING + 3600) == (Phase { quiet: true, next: SPRING + 3 * 3600 })
+        // 02:30 is there at 00:30 UTC and again an hour later.
+        assert h.at(AUTUMN + 1799).next == AUTUMN + 1800 && h.at(AUTUMN + 1800) == (Phase { quiet: true, next: AUTUMN + 4 * 3600 })
+    }
+}
+
+test "a choice holds until the quiet hours next change" {
+    provide { Zone.Utc } {
+        let q = Quiet {}
+        q.look(0)
+        assert q.status == (Status {}) && q.wake is .None
+        q.choose(true, 5)
+        q.look(5)
+        assert q.status == (Status { on: true, because: .Manual, until: .None })
+        // Hours set later give the choice an end.
+        q.set_hours(.Some(Hours { from: 60, to: 120 }), 10)
+        q.look(10)
+        // On is what the hours then say as well: it lasts to their end.
+        assert q.status == (Status { on: true, because: .Manual, until: .Some(7200) }) && q.wake == .Some(3600)
+        q.look(3600)
+        assert q.status == (Status { on: true, because: .Schedule, until: .Some(7200) })
+        q.choose(false, 4000)
+        q.look(4000)
+        assert q.status == (Status { on: false, because: .Manual, until: .Some(DAY + 3600) }) && q.wake == .Some(7200)
+        q.look(7200)
+        assert q.status == (Status { on: false, because: .Schedule, until: .Some(DAY + 3600) })
+        // A clock set back is believed.
+        q.look(3700)
+        assert q.status.on
+        // Dropping hours does not bring back a choice they ended.
+        q.choose(true, 3700)
+        q.set_hours(.None, 7300)
+        q.look(7300)
+        assert q.status == (Status {})
+    }
+}
+
+test "whatever the user does, do-not-disturb is what a fresh look says" {
+    provide { Zone.Berlin } {
+        verify.property(seed: 3, trials: 300) { mut t =>
+            let q = Quiet {}
+            let now = SPRING - DAY
+            let chosen: Option<(bool, i64)> = .None
+            let held = true
+            for _ in 0..12 {
+                now += t.pick(40_000).to_i64()
+                match t.pick(4) {
+                    0 => {
+                        let from = t.pick(1440).to_i64()
+                        let h: Option<Hours> = if t.pick(3) == 0 { .None } else { .Some(Hours { from, to: (from + 1 + t.pick(1438).to_i64()) % 1440 }) }
+                        q.look(now)
+                        let manual = q.status.because == .Manual
+                        let on = q.status.on
+                        let same = h == q.hours
+                        q.set_hours(h, now)
+                        if !same { chosen = if manual { .Some((on, now)) } else { .None } }
+                    }
+                    1 => {
+                        let on = t.pick(2) == 1
+                        q.choose(on, now)
+                        chosen = .Some((on, now))
+                    }
+                    _ => {}
+                }
+                q.look(now)
+                let want = false
+                if q.hours is .Some(h) {
+                    want = h.at(now).quiet
+                    if chosen is .Some((on, since)) { if h.at(since).next > now { want = on } else { chosen = .None } }
+                    held = held && (q.wake ?? 0) > now && (q.status.until ?? 0) >= (q.wake ?? 0)
+                } else if chosen is .Some((on, _)) { want = on }
+                held = held && q.status.on == want
+            }
+            held
+        }
+    }
+}

@@ -1,0 +1,294 @@
+/// The command line, read whole before anything is done.
+namespace scootnotify
+
+/// What this run is to do.
+@derive(Eq, Show)
+pub enum Errand {
+    Help
+    Version
+    Check { config: Option<str> }
+    Daemon { config: Option<str>, font: Option<str> }
+    Ask { request: Request, show: Print }
+    Wait { app: Option<str>, part: Option<str>, seconds: u64 }
+}
+
+/// What to print of an answer.
+@derive(Copy, Eq, Show)
+pub enum Print { Nothing, Line, Cards, History, Events }
+
+const COMMANDS: str = "list, history, dnd, restore, clear, center, stack, dismiss, go, invoke, reload, subscribe, wait, version"
+const YEAR: u64 = 31_536_000
+
+pub fn read_words(args: [str]) -> Errand fails { Wrong } {
+    if args.any({ a => a == "--help" || a == "-h" }) { return .Help }
+    if args.any({ a => a == "--version" || a == "-V" }) { return .Version }
+    if args.len() == 0 { return wrong("a command is required (they are: daemon, msg)")? }
+    if args[0] == "msg" { return read_msg(args[1..])? }
+    if args[0] != "daemon" { return wrong("unknown command '${args[0]}' (they are: daemon, msg)")? }
+    let check = false
+    let config: Option<str> = .None
+    let font: Option<str> = .None
+    let at: u64 = 1
+    while at < args.len() {
+        if args[at] == "--check" {
+            check = true
+            at += 1
+        } else if args[at] == "--config" {
+            config = .Some(value(args, at, "--config needs a value (the config file to read)")?)
+            at += 2
+        } else if args[at] == "--font" {
+            font = .Some(value(args, at, "--font needs a value (the font file to draw with)")?)
+            at += 2
+        } else { return wrong("unknown flag '${args[at]}' (see --help)")? }
+    }
+    if check { .Check { config } } else { .Daemon { config, font } }
+}
+
+/// The word after the one at `at`.
+priv fn value(args: [str], at: u64, move missing: str) -> str fails { Wrong } {
+    if at + 1 >= args.len() { return wrong(missing)? }
+    args[at + 1].clone()
+}
+
+/// A whole number in `least` to `most`.
+priv fn whole_number(word: str, least: u64, most: u64) -> Option<u64> {
+    let n: u64 = 0
+    let from: u64 = if word.starts_with("+") { 1 } else { 0 }
+    if from == word.len() { return .None }
+    for i in from..word.len() {
+        let c = word.byte(i)
+        if c < '0' || c > '9' { return .None }
+        let digit = (c - '0').to_u64()
+        if digit > most || n > (most - digit) / 10 { return .None }
+        n = n * 10 + digit
+    }
+    if n < least { .None } else { .Some(n) }
+}
+
+priv fn key_of(word: str, command: str) -> u64 fails { Wrong } {
+    let .Some(key) = whole_number(word, 1, std.u64.MAX) else { return wrong("`${command}` takes a history entry key (a whole number from 1), not '${word}'")? }
+    key
+}
+
+/// Whether `flag` is among the words, which may hold nothing else.
+priv fn only(words: [str], flag: str, command: str) -> bool fails { Wrong } {
+    for w in words { if w != flag { return wrong("unknown flag '${w}' for `msg ${command}` (it takes: ${flag})")? } }
+    words.len() > 0
+}
+
+priv fn read_msg(args: [str]) -> Errand fails { Wrong } {
+    if args.len() == 0 { return wrong("a msg command is required (they are: ${COMMANDS})")? }
+    let name = args[0][..]
+    let rest = args[1..]
+    if name == "list" { return .Ask { request: .List, show: if only(rest, "--json", "list")? { .Line } else { .Cards } } }
+    if name == "history" { return .Ask { request: .History, show: if only(rest, "--json", "history")? { .Line } else { .History } } }
+    if name == "reload" { return .Ask { request: .Reload { look: only(rest, "--look", "reload")? }, show: .Line } }
+    if name == "dnd" {
+        if rest.len() > 1 { return wrong("`msg dnd` takes at most one of on, off, toggle or status")? }
+        let to: Option<Switch> = .None
+        if rest.len() == 1 && rest[0] != "status" {
+            to = switch(rest[0], mode)
+            if to is .None { return wrong("`msg dnd` takes on, off, toggle or status (or nothing to read), not '${rest[0]}'")? }
+        }
+        return .Ask { request: .Dnd(to), show: .Line }
+    }
+    if name == "restore" {
+        if rest.len() > 1 { return wrong("`msg restore` takes at most one history entry key")? }
+        if rest.len() == 0 { return .Ask { request: .Restore(.None), show: .Nothing } }
+        return .Ask { request: .Restore(.Some(key_of(rest[0], "msg restore")?)), show: .Nothing }
+    }
+    if name == "clear" { return .Ask { request: read_clear(rest)?, show: .Nothing } }
+    if name == "center" { return read_center(rest)? }
+    if name == "stack" {
+        if rest.len() > 1 || rest.len() == 1 && rest[0] != "--json" { return wrong("`msg stack` takes no arguments (or --json)")? }
+        return .Ask { request: .Stack, show: .Line }
+    }
+    if name == "go" {
+        if rest.len() > 1 { return wrong("`msg go` takes at most one notification id")? }
+        if rest.len() == 0 { return .Ask { request: .Go(.None), show: .Nothing } }
+        let .Some(id) = whole_number(rest[0], 0, 0xffff_ffff) else { return wrong("`msg go` takes a notification id, not '${rest[0]}'")? }
+        return .Ask { request: .Go(.Some(id.to_u32())), show: .Nothing }
+    }
+    if name == "dismiss" { return .Ask { request: read_dismiss(rest)?, show: .Nothing } }
+    if name == "invoke" { return .Ask { request: read_invoke(rest)?, show: .Nothing } }
+    if name == "subscribe" {
+        let events: Vec<u64> = []
+        for w in rest {
+            let .Some(i) = EVENTS.find_index({ e => e == w }) else { return wrong("unknown event kind `${w}` (they are: notify, close, invoke, dnd, center)")? }
+            if !events.contains(i) { events.push(i) }
+        }
+        return .Ask { request: .Subscribe(if events.len() == 0 { [0, 1, 2, 3, 4] } else { events }), show: .Events }
+    }
+    if name == "wait" { return read_wait(rest)? }
+    if name == "version" {
+        if rest.len() > 0 { return wrong("unknown argument '${rest[0]}' for `msg version` (it takes none)")? }
+        return .Ask { request: .Version, show: .Line }
+    }
+    wrong("unknown msg command '${name}' (they are: ${COMMANDS})")?
+}
+
+priv fn read_clear(rest: [str]) -> Request fails { Wrong } {
+    if rest.len() == 1 && rest[0] == "--all" { return .ClearAll }
+    if rest.len() > 0 && rest[0] == "--app" && rest.len() < 3 {
+        let app = value(rest, 0, "`--app` needs a value (the app whose entries to clear)")?
+        if app.len() == 0 || app.len() > 256 { return wrong("`--app` takes an app name of 1 to 256 bytes")? }
+        return .ClearApp(app)
+    }
+    if rest.len() != 1 { return wrong("`msg clear` takes a history entry key, `--app APP` or `--all`")? }
+    .Clear(key_of(rest[0], "msg clear")?)
+}
+
+priv fn read_dismiss(rest: [str]) -> Request fails { Wrong } {
+    let all = false
+    let id: Option<u64> = .None
+    for w in rest {
+        if w == "--all" {
+            all = true
+            continue
+        }
+        let n = if id is .None { whole_number(w, 1, 0xffff_ffff) } else { Option<u64>.None }
+        if n is .None { return wrong("`msg dismiss` takes a notification id or `--all`, not '${w}'")? }
+        id = n
+    }
+    if id is .Some(n) { return if all { wrong("`msg dismiss` takes an id or `--all`, not both")? } else { .Dismiss(n.to_u32()) } }
+    if all { .DismissAll } else { wrong("`msg dismiss` needs a notification id or `--all`")? }
+}
+
+priv fn read_invoke(rest: [str]) -> Request fails { Wrong } {
+    if rest.len() > 0 && rest[0] == "--entry" {
+        let word = value(rest, 0, "`--entry` needs a history entry key (and an action, which defaults to `default`)")?
+        let key = key_of(word, "msg invoke --entry")?
+        if rest.len() > 3 { return wrong("unknown argument '${rest[3]}' for `msg invoke --entry` (it takes: ENTRY [ACTION])")? }
+        return .ActPast { key, action: if rest.len() > 2 { rest[2].clone() } else { "default" } }
+    }
+    if rest.len() == 0 { return wrong("`msg invoke` needs a notification id (and an action, which defaults to `default`)")? }
+    let .Some(id) = whole_number(rest[0], 1, 0xffff_ffff) else { return wrong("`msg invoke` needs a notification id from 1 to 4294967295, not '${rest[0]}'")? }
+    if rest.len() > 2 { return wrong("unknown argument '${rest[2]}' for `msg invoke` (it takes: ID [ACTION])")? }
+    .Act { id: id.to_u32(), action: if rest.len() > 1 { rest[1].clone() } else { "default" } }
+}
+
+priv fn read_center(rest: [str]) -> Errand fails { Wrong } {
+    let c = CenterAsk {}
+    let told = false
+    let show: Print = .Nothing
+    let at: u64 = 0
+    while at < rest.len() {
+        let w = rest[at][..]
+        if w == "--json" {
+            show = .Line
+            at += 1
+        } else if w == "--bell" {
+            let v = value(rest, at, "`--bell` needs a value (CENTER,WIDTH in logical pixels)")?
+            c.bell = bell_words(v)
+            if c.bell is .None { return wrong("`--bell` takes CENTER,WIDTH: whole numbers, the center no further than a width that is not 0, not '${v}'")? }
+            at += 2
+        } else if w == "--edge" {
+            let v = value(rest, at, "`--edge` needs a value (top or bottom)")?
+            if v != "top" && v != "bottom" { return wrong("`--edge` takes top or bottom, not '${v}'")? }
+            c.edge = .Some(if v == "top" { .Top } else { .Bottom })
+            at += 2
+        } else if w == "--output" {
+            let v = value(rest, at, "`--output` needs a value (an output name)")?
+            if v.len() == 0 || v.len() > 256 { return wrong("`--output` takes an output name of 1 to 256 bytes")? }
+            c.output = .Some(v)
+            at += 2
+        } else if !told && !w.starts_with("--") {
+            if w != "status" {
+                c.to = switch(w, door)
+                if c.to is .None { return wrong("`msg center` takes open, close, toggle or status, not '${w}'")? }
+            }
+            told = true
+            at += 1
+        } else { return wrong("unknown argument '${w}' for `msg center` (it takes: [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json])")? }
+    }
+    if c.to is .None { show = .Line }
+    .Ask { request: .Center(c), show }
+}
+
+/// A bell as the bar passes it on: its center, a comma, its output's width.
+pub fn bell_words(v: str) -> Option<Bell> {
+    let comma = v.find(",") catch { _ => return .None }
+    let .Some(center) = whole_number(v[0..comma].trim(), 0, 0xffff_ffff) else { return .None }
+    let .Some(width) = whole_number(v[comma + 1..v.len()].trim(), 0, 0xffff_ffff) else { return .None }
+    bell(center, width)
+}
+
+priv fn read_wait(rest: [str]) -> Errand fails { Wrong } {
+    let app: Option<str> = .None
+    let part: Option<str> = .None
+    let seconds: u64 = 30
+    let at: u64 = 0
+    while at < rest.len() {
+        let w = rest[at][..]
+        if w == "--app" {
+            app = .Some(value(rest, at, "`--app` needs a value (the app name to wait for)")?)
+        } else if w == "--summary-contains" {
+            part = .Some(value(rest, at, "`--summary-contains` needs a value (the summary text to wait for)")?)
+        } else if w == "--timeout" {
+            let v = value(rest, at, "`--timeout` needs a value (seconds to wait)")?
+            if whole_number(v, 0, YEAR) is .Some(n) { seconds = n } else {
+                let digits = v.len() > 0
+                for i in 0..v.len() { if v.byte(i) < '0' || v.byte(i) > '9' { digits = false } }
+                return wrong(if digits { "`--timeout` is at most ${YEAR} seconds (one year), not ${v}" } else { "`--timeout` needs a whole number of seconds, not '${v}'" })?
+            }
+        } else { return wrong("unknown flag '${w}' for `msg wait` (it takes: --app, --summary-contains, --timeout)")? }
+        at += 2
+    }
+    .Wait { app, part, seconds }
+}
+
+pub const HELP: str = """
+    scootnotify: the notification daemon
+
+    Usage:
+    	scootnotify daemon [--check] [--config PATH] [--font PATH]
+    	scootnotify msg list [--json]
+    	scootnotify msg history [--json]
+    	scootnotify msg dnd [on|off|toggle|status]
+    	scootnotify msg restore [ENTRY]
+    	scootnotify msg clear (ENTRY | --app APP | --all)
+    	scootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json]
+    	scootnotify msg stack [--json]
+    	scootnotify msg dismiss [ID | --all]
+    	scootnotify msg go [ID]
+    	scootnotify msg invoke ID [ACTION]
+    	scootnotify msg invoke --entry ENTRY [ACTION]
+    	scootnotify msg reload [--look]
+    	scootnotify msg subscribe [notify] [close] [invoke] [dnd] [center]
+    	scootnotify msg wait [--app APP] [--summary-contains TEXT] [--timeout SECS]
+    	scootnotify msg version
+    	scootnotify --help
+    	scootnotify --version
+
+    Commands:
+    	daemon		own org.freedesktop.Notifications and serve it
+    	msg		ask the running daemon: list, history, dnd, restore, clear,
+    			center, stack, dismiss, go, invoke, reload, subscribe, wait, version
+
+    Flags:
+    	--check		validate the config file and exit (0 valid, 1 refused)
+    	--config PATH	read this config file instead of the default
+    	--font PATH	draw with this font file instead of the first well-known one
+    	--help		print this help and exit
+    	--version	print the version and exit
+
+    `msg wait` blocks until a live or arriving notification matches every
+    filter given (`--app` names its app exactly, `--summary-contains` a
+    substring of its summary), prints its JSON, and exits 0; on `--timeout`
+    (30 s when absent, at most 31536000) it exits 1. `msg subscribe` prints the `subscribed`
+    reply and then one JSON event per line until the daemon closes the
+    connection. `msg dnd` with no argument reads the mode; `msg history`
+    lists the ring with each entry's key, unseen entries marked with a `*`
+    and still-open ones (held, their actions invokable) with `open`.
+    `msg center` with no argument (or `status`) prints the panel's state and
+    the rectangle of every row and button as JSON, output-global under scoot.
+    `msg center open` and `toggle` open under the bell at `--bell CENTER,WIDTH`
+    (logical pixels: the bell's center from the output's left, the output's
+    width), else at $$SCOOTNOTIFY_BELL (the same, set by the bar's bell), else
+    where the bar says its bell is.
+    `msg stack` prints the card stack's placement and the rectangle of every
+    card, its close box and its buttons as JSON, output-global under scoot.
+
+    Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is already owned.
+    The full reference is in the scootnotify section of the docs site.
+    """

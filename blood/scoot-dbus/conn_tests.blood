@@ -195,6 +195,21 @@ test "calls to us are answered" {
     assert parse(c.out.out, false) is .Some(s) && s.kind == SIGNAL && s.destination.len() == 0
 }
 
+test "a call may be answered after others came" {
+    let c = signed_in()
+    let _ = c.feed(Sent { kind: CALL, serial: 40, from: ":1.9", path: "/x", interface: "a.b", member: "Ask" }.bytes())
+    let .Some(e) = c.next() else { std.r#test.fail_msg("no call"); return }
+    let who = c.caller(e)
+    // Its bytes are gone by then.
+    let _ = c.feed(Sent { kind: CALL, serial: 41, from: ":1.10", path: "/x", interface: "a.b", member: "Other" }.bytes())
+    let _ = c.next()
+    c.answer_later(who, "u")
+    c.out.u32(7)
+    assert c.end()
+    let .Some(m) = parse(c.out.out, false) else { std.r#test.fail_msg("no answer"); return }
+    assert m.kind == RETURN && m.answers == 40 && m.destination.of(c.out.out).eq(b":1.9") && m.signature.of(c.out.out).eq(b"u")
+}
+
 test "what cannot be sent is not waited for" {
     let c = signed_in()
     for (to, path, member) in [("", "/a", "M"), (":1.2", "", "M"), (":1.2", "/a", ""), ("bad", "/a", "M"), (":1.2", "a", "M"), (":1.2", "/a", "M.N")] {

@@ -50,7 +50,7 @@ fn some_strip(mut t: std.Tape) -> Strip {
     let x: i64 = if t.pick(4) == 0 { LOW } else { 0 }
     for _ in 0..(if t.pick(6) == 0 { t.pick(300) } else { t.pick(12) }) {
         let width = if t.pick(9) == 0 { HIGH } else { t.uint_span(0, 3000).to_i64() - 3 }
-        s.columns.push(Column { x: std.num.min(x, HIGH), width, windows: t.pick(9).to_i64(), window: t.pick(5), hue: if t.pick(2) == 0 { scootbar.hue.NONE } else { t.pick(400).to_u32() } })
+        s.columns.push(Column { x: std.num.min(x, HIGH), width, windows: t.pick(9).to_i64(), window: t.pick(5), hue: if t.pick(2) == 0 { scootkit.hue.NONE } else { t.pick(400).to_u32() } })
         x += std.num.max(width, 0) + t.pick(20).to_i64()
     }
     if s.columns.len() > 0 && t.pick(5) > 0 { s.focused = t.pick(s.columns.len()).to_i64() }
@@ -84,7 +84,7 @@ test "any strip is drawn at any size, within the capsule" {
         m.mark(t.pick(5), t.pick(400).to_u32())
         let s = Settings { width: t.uint_span(16, 200).to_i64(), stack: t.pick(2) == 0, app_colors: t.pick(2) == 0 }
         let white = scootkit.tile.Color { r: 255, g: 255, b: 255 }
-        let ink = Ink { accent: white, plain: white, dim: white, hues: scootbar.hue.Palette.new(scootkit.tile.Color { r: 0, g: 0, b: 0 }, white) }
+        let ink = Ink { accent: white, plain: white, dim: white, hues: scootkit.hue.Palette.new(scootkit.tile.Color { r: 0, g: 0, b: 0 }, white) }
         let scale = [120i64, 150, 180, 240, 360][t.pick(5)]
         let (width, height) = (m.width(s, b"X", scale), t.uint_span(1, 90).to_i64())
         let tile = scootkit.tile.Tile.new()

@@ -1,0 +1,54 @@
+/// Which window a notification came from.
+namespace scootnotify
+
+/// 40 is the app, 41 to 60 a chain below it, 7 its own parent.
+priv layer Kin.Loop: Kin { fn parent(pid: u32) -> Option<u32> { if pid == 7 { .Some(7) } else if pid > 40 { .Some(pid - 1) } else { .None } } }
+
+test "a process is followed back a few steps, and never around" {
+    provide { Kin.Loop } {
+        assert ancestry(43) == [43, 42, 41, 40] && ancestry(60).len() == MAX_DEPTH
+        assert ancestry(7) == [7] && ancestry(1).len() == 0 && ancestry(0).len() == 0
+    }
+}
+
+test "the parent is read past a name that looks like the rest of the line" {
+    assert parent_in(b"12 (a) R 5 (b) S 34 12 12") == Option<u32>.Some(34)
+    assert parent_in(b"12 (cat) S 1 12") == Option<u32>.Some(1)
+    for bad in ["", "12 (cat)", "12 (cat) S ", "12 (cat) S x", "12 (cat) S 99999999999"] { assert parent_in(std.bytes.of_str(bad)) is .None }
+}
+
+priv const REPLY: str = """
+    {"type":"windows","windows":[
+    {"id":9,"pid":70,"app_id":"org.example.Mail","output":1,"workspace":1,"rect":{"x":800}},
+    {"id":3,"pid":70,"app_id":"mailer","output":1,"workspace":1,"rect":{"x":-400}},
+    {"id":2,"pid":84,"app_id":"term","output":3,"workspace":1,"rect":{"x":0}},
+    {"id":4,"pid":80,"app_id":"term","focused":true,"output":1,"workspace":1,"rect":{"x":10}},
+    {"id":5,"pid":81,"app_id":"term","output":1,"workspace":1,"rect":{"x":10}},
+    {"id":6,"pid":82,"app_id":"term","output":2,"workspace":1,"rect":{"x":0}},
+    {"id":7,"pid":83,"app_id":"pop","floating":true,"output":1,"workspace":1,"rect":{"x":50}},
+    {"id":8,"app_id":3},{"app_id":"none"}]}
+    """
+
+priv fn from(chain: [u32], entry: str, app: str) -> (u64, u64) {
+    let s = find_source(read_windows(REPLY) ?? [], chain, entry, app) ?? Source { window: 0, column: 0 }
+    (s.window, s.column)
+}
+
+test "a window is found by process first, then by name" {
+    assert (read_windows(REPLY) ?? []).len() == 7
+    // Of one process' windows the oldest, unless one has the focus.
+    assert from([99, 70], "term", "") == (3, 1)
+    assert from([], "term", "") == (4, 2)
+    assert from([81], "", "") == (5, 2)
+    // Nearer processes count more than the focus.
+    assert from([82, 80], "", "") == (6, 1)
+    // A floating window has no column.
+    assert from([83], "", "") == (7, 0)
+    assert from([], "", " MAIL ") == (9, 3) && from([], "com.other.Mailer", "") == (3, 1)
+    assert from([], "org.example", "") == (0, 0) && from([], "", "") == (0, 0) && from([5], "nobody", "noone") == (0, 0)
+}
+
+test "another answer has no windows" {
+    for line in ["", "[]", "{\"type\":\"ok\"}", "{\"windows\":[]}"] { assert read_windows(line) is .None }
+    assert (read_windows("{\"type\":\"windows\"}") ?? [Window { id: 1, app: "" }]).len() == 0
+}
