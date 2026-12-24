@@ -157,13 +157,13 @@ let odd = (d >> 8 & 0xff00ff) * left + 0x800080
 ====
 let odd = (d >> 8 & 0xff00ff) * left
 >>>>
-<<<< paint.blood
+<<<< plan.blood
 if p.pieces[i].solid.covers(r) {
 ====
 if p.pieces[i].seen.covers(r) {
 >>>>
-<<<< paint.blood
-    for i in head..m - tail { d.add(p.shown[i].seen) }
+<<<< plan.blood
+    for i in head..m - tail { p.damage.add(p.shown[i].seen) }
 
 ====
 

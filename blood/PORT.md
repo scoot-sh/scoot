@@ -46,7 +46,9 @@ Step 5 has no Smithay to stand on. A small nested compositor
 (`spike-compositor/`, `COMPOSITOR.md`) ran foot, with typing, on the CPU
 alone, so it can be done, in this order: generated protocol code, a headless
 scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
-`--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU.
+`--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU. Done
+up to `--nested`; `--tty` is written and was never run, and the GPU was only tried in
+software (`SCREENS.md`, `GPU.md`).
 
 Step 4 so far: scootnotify's daemon, bus service, rules and popup layout are done
 (`NOTIFY.md`); its drawing and the center wait for the shared widgets. The lock

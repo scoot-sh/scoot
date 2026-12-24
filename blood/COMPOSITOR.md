@@ -1,8 +1,9 @@
 # The compositor in Blood
 
 `blood/scoot` is a headless scoot: foot and both bars (Rust and Blood) run in
-it, and its screenshots equal the Rust compositor's. It draws on the CPU only.
-It has no `--tty` and no `--nested` yet, so it cannot replace a session.
+it, and its screenshots equal the Rust compositor's. Where its
+pictures go, `--nested`, the never-tried `--tty` and the GPU are in `SCREENS.md` and
+`GPU.md`. It cannot replace a session yet.
 
     cd blood/scoot && blood build scoot.main --release -o /tmp/scoot
     /tmp/scoot --headless --width 1600 --height 1000 --socket /tmp/ipc.sock
@@ -140,8 +141,7 @@ the bars and the test clients.
 
 Cursor shapes and themes (a plain arrow is drawn), clipboard contents and primary
 selection, activation, session lock, screen capture, dmabuf, more than one output,
-keybindings, the switcher, settings, looks, output power, text input, idle, XWayland,
-`--nested` and `--tty`. Window icons are checked, and only the name is used. An
+keybindings, the switcher, settings, looks, output power, text input, idle, XWayland. Window icons are checked, and only the name is used. An
 input region of more than 32 steps becomes its bounds. The control socket takes 12
 connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
 
@@ -150,10 +150,9 @@ connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
 1. Settings and keybindings, then clipboard, cursor shapes and capture: what
    computer use needs most.
 2. More than one output.
-3. `--nested`, then `--tty` with dumb buffers: libseat, udev, libinput, KMS.
+3. `--tty` on real hardware (`SCREENS.md` says what to try).
 4. Session lock and input methods, with care.
-5. XWayland. A GPU renderer is wanted too (user, 2026-12-24), beside the CPU one
-   and never instead of it; first a trial of one window (`GPU.md`).
+5. XWayland. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
 
 `spike-compositor` is covered by this package, except for its `pread` way of
 reading buffers. It can go once somebody else has looked at this.
