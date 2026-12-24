@@ -170,11 +170,11 @@ priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card
     if !kit.text.is_open() { return (ALL, .None) }
     let (said, row_wake) = p.message.say(mut kit.text, card.row, card.reduced_motion, now)
     let (typed, field_wake) = p.field.observe(kit.look, card, now)
-    let (share, caps) = (p.message.share(now), scootui.draw.field.says_caps(card))
+    let caps = scootui.draw.field.says_caps(card)
     p.called.clear()
     p.called.push_str(card.name)
-    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || share != p.share || caps != p.caps }
-    p.share = share
+    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || caps != p.caps }
+    p.share = p.message.share(now)
     p.caps = caps
     std.mem.swap(mut p.name, mut p.called)
     let wake: Option<u64> = match (row_wake, field_wake) {
