@@ -7,6 +7,8 @@ pub struct Kit {
     pub look: scootui.draw.look.Look
     pub text: scootui.draw.text.Text
     pub avatar: scootui.draw.avatar.Avatar
+    /// How much the line under the field says at the most.
+    pub says: scootui.draw.bound.Bound = scootui.draw.bound.MESSAGE
 }
 
 pub fn Kit.new(look: scootui.draw.look.Look, move text: scootui.draw.text.Text, login: str, full_name: str) -> Kit {
@@ -69,10 +71,12 @@ priv struct Changes {
 priv const ALL: Changes = Changes { person: true, field: true, row: true }
 
 priv fn Pieces.new(place: scootui.draw.place.Place, kit: Kit, dark: bool, scale: f32) -> Pieces {
+    let message = scootui.draw.message.Message.new(scootui.draw.shape.Shape.new(scale, place.card.compact, false))
+    message.bound = kit.says
     Pieces {
         disc: scootui.draw.avatar.Disc.new(kit.avatar, kit.look, dark, place.card.avatar.w, scale),
         field: scootui.draw.field.Field.new(kit.look, dark, scale, place.card.compact),
-        message: scootui.draw.message.Message.new(scootui.draw.shape.Shape.new(scale, place.card.compact, false)),
+        message: move message,
         name: Vec.with_capacity_u8(256),
         called: Vec.with_capacity_u8(256),
         caps: false,

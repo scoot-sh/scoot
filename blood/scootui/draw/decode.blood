@@ -44,6 +44,56 @@ pub fn backdrop(bytes: [u8]) -> scootui.draw.picture.Picture fails { Refused } {
     scootui.draw.picture.Picture { width: from.w.to_i64(), height: from.h.to_i64(), pixels }
 }
 
+/// The longest side of a picture that is only seen blurred, and how many of the
+/// rows that make one of its are looked at.
+priv const SOFT: u64 = 320
+priv const LOOKED_AT: u64 = 4
+
+/// A PNG's or a JPEG's picture for outputs of each of `sizes`: the middle that
+/// covers one, small and blurred.
+pub fn softened(bytes: [u8], sizes: [(i64, i64)]) -> Vec<scootui.draw.picture.Picture> fails { Refused } {
+    let from = BACKDROP.decode(bytes, true)?
+    let out: Vec<scootui.draw.picture.Picture> = []
+    for (w, h) in sizes { out.push(soft(from, std.num.max(w, 1).to_u64(), std.num.max(h, 1).to_u64())) }
+    out
+}
+
+priv fn soft(from: image.Image, w: u64, h: u64) -> scootui.draw.picture.Picture {
+    let (iw, ih) = (from.w.to_u64(), from.h.to_u64())
+    let (cw, ch) = if iw * h > ih * w { (std.num.max(ih * w / h, 1), ih) } else { (iw, std.num.max(iw * h / w, 1)) }
+    let long = std.num.max(cw, ch)
+    let small = std.num.min(SOFT, long)
+    let (sw, sh) = (std.num.clamp((cw * small + long / 2) / long, 1, cw), std.num.clamp((ch * small + long / 2) / long, 1, ch))
+    let (x0, y0) = ((iw - cw) / 2, (ih - ch) / 2)
+    let rgb: Vec<u8> = Vec.with_capacity_u8(sw * sh * 3)
+    for sy in 0..sh {
+        let (top, bottom) = (y0 + sy * ch / sh, y0 + (sy + 1) * ch / sh)
+        let step = std.num.max((bottom - top) / LOOKED_AT, 1)
+        for sx in 0..sw {
+            let (left, right) = (x0 + sx * cw / sw, x0 + (sx + 1) * cw / sw)
+            let (r, g, b, n): (u64, u64, u64, u64) = (0, 0, 0, 0)
+            let y = top
+            while y < bottom {
+                for x in left..right {
+                    let px = std.bytes.load_u32_le(from.pixels, (y * iw + x) * 4)
+                    let a = px >> 24
+                    r += scootui.draw.layer.of(px & 0xff, a).to_u64()
+                    g += scootui.draw.layer.of(px >> 8 & 0xff, a).to_u64()
+                    b += scootui.draw.layer.of(px >> 16 & 0xff, a).to_u64()
+                }
+                n += right - left
+                y += step
+            }
+            n = std.num.max(n, 1)
+            for sum in [r, g, b] { rgb.push(((sum + n / 2) / n).to_u8()) }
+        }
+    }
+    scootkit.blur.soften(mut rgb, sw, sh)
+    let pixels: Vec<u32> = Vec.with_capacity(sw * sh)
+    for i in 0..sw * sh { pixels.push(0xff000000 | rgb[i * 3].to_u32() << 16 | rgb[i * 3 + 1].to_u32() << 8 | rgb[i * 3 + 2].to_u32()) }
+    scootui.draw.picture.Picture { width: sw.to_i64(), height: sh.to_i64(), pixels }
+}
+
 /// Gives the avatar the picture in a file's bytes.
 pub fn face(bytes: [u8], mut a: scootui.draw.avatar.Avatar) fails { Refused } {
     let from = FACE.decode(bytes, true)?
@@ -60,9 +110,12 @@ pub fn face(bytes: [u8], mut a: scootui.draw.avatar.Avatar) fails { Refused } {
 
 /// Gives the avatar the picture its person set, if any. Returns why there is
 /// none though there is a file, or "".
-pub fn face_of(login: str, mut a: scootui.draw.avatar.Avatar) -> str needs { std.sys.Fs } {
+pub fn face_of(login: str, mut a: scootui.draw.avatar.Avatar) -> str needs { std.sys.Fs } { face_in(FACES, login, mut a) }
+
+/// The same from a folder of pictures, each named as a login.
+pub fn face_in(faces: str, login: str, mut a: scootui.draw.avatar.Avatar) -> str needs { std.sys.Fs } {
     if login == "" || login == "." || login == ".." || login.contains("/") { return "the login is not a plain file name" }
-    let path = "$FACES/$login"
+    let path = "$faces/$login"
     let bytes = try { std.sys.Fs.read_regular_bounded_nofollow(path, MAX_FACE)?.into_vec() } catch {
         std.sys.IoError { kind: .NotFound, .. } => return "",
         std.sys.IoError { .. } => return "$path: not a readable file of at most 4 MiB",

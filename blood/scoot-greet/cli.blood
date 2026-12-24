@@ -89,56 +89,192 @@ pub struct Asked {
 }
 
 @derive(Eq, Show)
-pub enum Command { Help, Version, Login(Asked), Missing(str) }
+pub enum Command {
+    Help, Version
+    Login(Asked)
+    Session(Watched)
+    /// The settings' file.
+    Greet(str)
+    /// What `session` and `greet` start this program as; in no help text.
+    Cage(Hull)
+    Reader { parent: i32, argv: Vec<str> }
+}
 
-priv const ANSWERS: [str; 6] = ["--pass", "--answer", "--secret", "--otp", "--pin", "--token"]
-priv const FLAGS: [str; 4] = ["--user", "--session", "--answers-fd", "--max-attempts"]
+
+priv const NO_COMMAND: str = "unknown command; the commands are `login`, `session` and `greet`"
+priv const LOGIN_TAKES: str = "login takes --user, --session, --answers-fd and --max-attempts"
 
 pub fn command(a: [str]) -> Command fails { Useless } {
     if a.len() == 0 { fail Useless { why: "no command; try `scootgreet --help`" } }
     match a[0] {
-        "-h" | "--help" => return .Help
-        "-V" | "--version" => return .Version
-        "login" => {}
-        "session" | "greet" => return .Missing(a[0].clone())
-        _ => fail Useless { why: "unknown command; the commands are `login`, `session` and `greet`" }
+        "-h" | "--help" => .Help
+        "-V" | "--version" => .Version
+        "login" => login_command(a[1..])?
+        "session" => session_command(a[1..])?
+        "greet" => greet_command(a[1..])?
+        "run-cage" => .Cage(stage(a[1..])?)
+        "run-screen-reader" => {
+            let parent = if a.len() > 2 && a[2] != "" { number(a[1]) ?? 0 } else { 0 }
+            if parent == 0 { fail Useless { why: NO_COMMAND } }
+            .Reader { parent: parent.to_i32(), argv: a[2..].to_vec() }
+        }
+        _ => fail if a[0].starts_with("-") { unknown(a[0], LOGIN_TAKES) } else { Useless { why: NO_COMMAND } }
     }
-    let asked = Asked {}
-    let given: [bool; 4] = [false; 4]
-    let i: u64 = 1
+}
+
+priv fn login_command(a: [str]) -> Command fails { Useless } {
+    let asked = Asked { most: 0 }
+    let i: u64 = 0
+    let given: Vec<str> = []
     while i < a.len() {
-        let d: [u8] = a[i]
-        let end = d.find_byte(0, d.len(), '=')
-        let flag = a[i][..end].clone()
-        if a[i] == "-h" || flag == "--help" { return .Help }
-        if !flag.starts_with("-") { fail Useless { why: "unexpected argument (not shown); scootgreet takes only flags after the command, and answers go on stdin or --answers-fd" } }
-        let .Some(f) = FLAGS.find_index({ x => x == flag }) else {
-            for x in ANSWERS { if flag.starts_with(x) { fail Useless { why: "`${flag}`: answers are never taken on the command line (any local user can read it); give them one per line on stdin or --answers-fd" } } }
-            fail Useless { why: "unknown flag `${flag}`; login takes --user, --session, --answers-fd and --max-attempts" }
-        }
-        let value = if end < d.len() { a[i][end + 1..].clone() } else {
-            i += 1
-            if i == a.len() { fail Useless { why: "${flag} needs a value" } }
-            a[i].clone()
-        }
-        i += 1
-        if given[f] { fail Useless { why: "${flag} given twice" } }
-        given[f] = true
-        match f {
-            0 => asked.user = value
-            1 => asked.session = value
-            2 => {
-                let n = digits(value, 10) ?? 0xffff_ffff
+        let flag = flag_at(a, i)?
+        if is_help(flag) { return .Help }
+        if !(flag is "--user" | "--session" | "--answers-fd" | "--max-attempts") { fail unknown(flag, LOGIN_TAKES) }
+        let value = value_at(a, mut i, flag)?
+        match flag {
+            "--answers-fd" => {
+                let n = number(value) ?? 0xffff_ffff
                 if n > 0x7fff_ffff { fail Useless { why: "--answers-fd `${value}` is not a file descriptor" } }
                 asked.answers = .Some(n)
             }
-            _ => {
-                asked.most = digits(value, 10) ?? 0
+            "--max-attempts" => {
+                asked.most = number(value) ?? 0
                 if asked.most < 1 || asked.most > 100 { fail Useless { why: "--max-attempts `${value}` is not a number from 1 to 100" } }
             }
+            _ => {}
         }
+        once(mut given, flag)?
+        if flag == "--user" { asked.user = value } else if flag == "--session" { asked.session = value }
     }
-    if !given[0] { fail Useless { why: "login needs --user USER" } }
+    if asked.most == 0 { asked.most = 3 }
+    if !given.contains("--user") { fail Useless { why: "login needs --user USER" } }
     if asked.user == "" { fail Useless { why: "--user is empty" } }
     .Login(asked)
 }
+
+/// What `session` watches over. Every path is absolute: the environment greetd
+/// gives is no place to look a program up in.
+@derive(Eq, Show)
+pub struct Watched {
+    pub cage: str = "/usr/bin/cage"
+    /// The login screen; "" is this program.
+    pub greeter: str = ""
+    pub config: str = CONFIG
+    pub log: str = "/var/lib/scootgreet/fallback.log"
+    pub journal: str = "/run/systemd/journal/stdout"
+    /// Whoever must have started this; 0 is anyone.
+    pub parent: i32 = 0
+}
+
+priv const CONFIG: str = "/etc/scoot/greet.toml"
+
+priv fn session_command(a: [str]) -> Command fails { Useless } {
+    let w = Watched {}
+    let i: u64 = 0
+    let given: Vec<str> = []
+    while i < a.len() {
+        let flag = flag_at(a, i)?
+        if is_help(flag) { return .Help }
+        if !(flag is "--cage" | "--greeter" | "--config" | "--log" | "--journal" | "--parent") { fail Useless { why: "unknown flag `${flag}`; session takes --cage, --greeter, --config, --log and --parent" } }
+        let value = value_at(a, mut i, flag)?
+        if flag == "--parent" {
+            let n = number(value) ?? 0
+            if n == 0 || n > 0x7fff_ffff { fail Useless { why: "--parent needs a process id" } }
+            w.parent = n.to_i32()
+        } else { absolute(value, flag)? }
+        once(mut given, flag)?
+        match flag {
+            "--cage" => { w.cage = value }
+            "--greeter" => { w.greeter = value }
+            "--config" => { w.config = value }
+            "--log" => { w.log = value }
+            "--journal" => { w.journal = value }
+            _ => {}
+        }
+    }
+    .Session(w)
+}
+
+priv fn greet_command(a: [str]) -> Command fails { Useless } {
+    let config = CONFIG.clone()
+    let i: u64 = 0
+    let given: Vec<str> = []
+    while i < a.len() {
+        let flag = flag_at(a, i)?
+        if is_help(flag) { return .Help }
+        if flag != "--config" { fail Useless { why: "unknown flag `${flag}`; greet takes --config" } }
+        let value = value_at(a, mut i, flag)?
+        absolute(value, flag)?
+        once(mut given, flag)?
+        config = value
+    }
+    .Greet(config)
+}
+
+/// `run-cage PARENT CAGE GREETER CONFIG`.
+@derive(Eq, Show)
+pub struct Hull {
+    pub parent: i32
+    pub cage: str
+    pub greeter: str
+    pub config: str
+}
+
+priv fn stage(a: [str]) -> Hull fails { Useless } {
+    if a.len() != 4 { fail Useless { why: NO_COMMAND } }
+    let parent = number(a[0]) ?? 0
+    if parent == 0 { fail Useless { why: NO_COMMAND } }
+    absolute(a[1], "--cage")?
+    absolute(a[2], "--greeter")?
+    absolute(a[3], "--config")?
+    Hull { parent: parent.to_i32(), cage: a[1].clone(), greeter: a[2].clone(), config: a[3].clone() }
+}
+
+// One flag after another, each with its value after `=` or as the next word.
+
+/// A number, if `d` is one and nothing else.
+priv fn number(d: [u8]) -> Option<u32> {
+    let n: u64 = 0
+    if d.len() == 0 { return .None }
+    for c in d {
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+        if n > 0xffff_ffff { return .None }
+    }
+    .Some(n.to_u32())
+}
+
+priv fn is_help(flag: str) -> bool { flag == "-h" || flag == "--help" }
+
+priv fn flag_at(a: [str], i: u64) -> str fails { Useless } {
+    if !a[i].starts_with("-") { fail Useless { why: "unexpected argument (not shown); scootgreet takes only flags after the command, and answers go on stdin or --answers-fd" } }
+    let d: [u8] = a[i]
+    let end = if a[i].starts_with("--") { d.find_byte(0, d.len(), '=') } else { d.len() }
+    a[i][..end].clone()
+}
+
+priv fn value_at(a: [str], mut i: u64, flag: str) -> str fails { Useless } {
+    let word = a[i].clone()
+    i += 1
+    if word.len() > flag.len() { return word[flag.len() + 1..].clone() }
+    if i == a.len() { fail Useless { why: "${flag} needs a value" } }
+    i += 1
+    a[i - 1].clone()
+}
+
+priv fn once(mut given: Vec<str>, flag: str) fails { Useless } {
+    if given.contains(flag) { fail Useless { why: "${flag} given twice" } }
+    given.push(flag.clone())
+}
+
+priv fn absolute(path: str, flag: str) fails { Useless } { if !path.starts_with("/") { fail Useless { why: "${flag} needs an absolute path" } } }
+
+/// Nothing after an `=` is repeated: it may be an answer.
+priv fn unknown(word: str, takes: str) -> Useless {
+    let d: [u8] = word
+    let flag = word[..d.find_byte(0, d.len(), '=')].clone()
+    for x in ANSWERS { if flag.starts_with(x) { return Useless { why: "`${flag}`: answers are never taken on the command line (any local user can read it); give them one per line on stdin or --answers-fd" } } }
+    Useless { why: "unknown flag `${flag}`; ${takes}" }
+}
+
+priv const ANSWERS: [str; 6] = ["--pass", "--answer", "--secret", "--otp", "--pin", "--token"]

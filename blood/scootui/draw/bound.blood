@@ -10,6 +10,8 @@ pub struct Bound {
 }
 
 pub const MESSAGE: Bound = Bound { bytes: 480, chars: 120, lines: 2 }
+/// What a login screen gets to say, which may be all that helps.
+pub const LONG: Bound = Bound { bytes: 512, chars: 512, lines: 1 }
 pub const NAME: Bound = Bound { bytes: 128, chars: 128, lines: 1 }
 
 /// Takes no room and shows nothing.

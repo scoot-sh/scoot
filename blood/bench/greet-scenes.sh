@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# greet-scenes.sh PROGRAM DIR [SCENE...]: plays each scene with one login screen
+# in a headless scoot, with a greetd, a logind and people that are made up, and
+# writes what was seen: DIR/SCENE.txt and pictures. greet-parity.sh compares.
+set -u
+cd "$(dirname "$0")"; . ./lock-session.sh; HERE=$PWD
+P=$(realpath $1); D=$2; shift 2; mkdir -p $D; D=$(realpath $D)
+snap() { shot $D/$SCENE-$1.png "${@:2}"; }
+say() { m type "$1" > /dev/null; }
+key() { for k in "$@"; do m key "$k" > /dev/null; done; }
+
+# begin [WIDTH HEIGHT OUTPUTS]: people, sessions, settings and a greetd of its own.
+begin() {
+  session "${1:-1280}" "${2:-800}" "${3:-1}"
+  T=$XDG_RUNTIME_DIR/t; mkdir -p $T/root/etc $T/root/var/lib/scootgreet $T/root/var/lib/AccountsService/icons $T/data/wayland-sessions $T/etc/look
+  printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:Ann Example,,,:/home/ann:/bin/sh\n' > $T/root/etc/passwd
+  entry scoot Scoot; : > $T/etc/greet.toml; [ -z "${LOOK:-}" ] || cp "$LOOK" $T/etc/look/greet.toml
+  printf 'font-file = "%s"\n' $FONT > $T/etc/greet.toml
+  export SCOOTGREET_TEST_ROOT=$T/root XDG_DATA_DIRS=$T/data GREETD_SOCK=$T/greetd.sock
+  # Nothing here may ever reach the machine's own buses.
+  export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/no-system-bus DBUS_SESSION_BUS_ADDRESS=unix:path=$T/no-session-bus
+  : > $T/pam; G=
+}
+entry() { printf '[Desktop Entry]\nName=%s\nExec=start-%s\nDesktopNames=%s;\n' "$2" "$1" "$2" > $T/data/wayland-sessions/$1.desktop; }
+set_() { printf '%s\n' "$1" >> $T/etc/greet.toml; }
+greetd() { perl $HERE/greetd.pl $GREETD_SOCK $T/pam $T/asked & G=$!; until [ -S $GREETD_SOCK ]; do sleep .02; done; }
+pam() { printf "$1" > $T/pam; }
+start() { mine || exit 9; case $DBUS_SYSTEM_BUS_ADDRESS in unix:path=$T/*) ;; *) echo "not a private bus" >&2; exit 9;; esac
+  $P greet --config $T/etc/greet.toml 2> $T/log & L=$!; sleep 1.2; }
+words() { sed "s,$XDG_RUNTIME_DIR,RUN,g" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
+finish() { ended; words; [ -z "$G" ] || { kill $G; wait $G 2> /dev/null; }; close; }
+P1='secret\tPassword:\thush-1\n'
+
+plain() { begin; pam "$P1"; greetd; start; snap rest; say hush; sleep .4; snap typed; say -1; key Return; finish; }
+typed() { begin; printf 'root:x:0:0::/root:/bin/sh\n' > $T/root/etc/passwd; pam "$P1"; greetd; start; snap rest; say "bob"; sleep .4; snap name; key Home; sleep .3; snap home; key ctrl+a; sleep .3; snap all; key End Return; sleep .5; snap asked; say no; key Return; sleep .3; snap wrong; sleep 1.5; snap again; say hush-1; key Return; finish; }
+long() { begin; rm $T/root/etc/passwd; pam "$P1"; greetd; start; say "a-name-that-is-longer-than-the-field-can-ever-show-at-once"; sleep .4; snap end; key Home; sleep .3; snap home; key Escape; sleep .3; snap escape; L=; close; kill $G; }
+otp() { begin; pam 'info\tThe code is on your phone\nvisible\tOne-time code:\t123456\n'; greetd; start; snap asked; say 12345; sleep .3; snap typed; key Left Left; sleep .3; snap middle; key End; say 6; key Return; finish; }
+back() { begin; pam "$P1"; greetd; start; key Escape; sleep .4; snap left; say carl; key Return; sleep .4; snap carl; say hush-1; key Return; finish; }
+gone() { begin; start; snap offline; pam "$P1"; greetd; sleep 2.4; snap back; say hush-1; key Return; finish; }
+none() { begin; rm $T/data/wayland-sessions/*; pam "$P1"; greetd; start; snap closed; key Escape; finish; }
+badset() { begin; set_ 'text-scale = 9'; set_ 'nonsense = 1'; pam "$P1"; greetd; start; snap said; say hush-1; key Return; finish; }
+large() { begin; set_ 'text-scale = 1.6'; pam "$P1"; greetd; start; snap rest; say hush-1; key Return; finish; }
+contrast() { begin; set_ 'high-contrast = true'; pam "$P1"; greetd; start; snap rest; say hu; sleep .3; snap typed; key ctrl+u; say hush-1; key Return; finish; }
+half() { begin 1500 900; m output-scale 1 1.5 > /dev/null; pam "$P1"; greetd; start; snap rest; say hush-1; key Return; finish; }
+double() { begin 1600 1000; m output-scale 1 2 > /dev/null; pam "$P1"; greetd; start; snap rest; say hu; sleep .3; snap typed; say sh-1; key Return; finish; }
+sizes() { for s in "800 600" "480 360" "1920 1080" "300 900" "200 120"; do begin $s; pam "$P1"; greetd; start; snap "${s/ /x}"; say hush-1; key Return; finish; done; }
+wall() { begin 1280 800 2; magick -size 640x400 gradient:'#d08040'-'#203060' PNG24:$T/a.png; printf '[wallpaper]\nimage = "%s"\n' $T/a.png >> $T/etc/greet.toml; pam "$P1"; greetd; start; snap 1 --output 1; snap 2 --output 2; say hush-1; key Return; finish; }
+photo() { begin; magick -size 900x300 plasma:'#d08040'-'#203060' -seed 3 -quality 90 $T/a.jpg; printf '[wallpaper]\nimage = "%s"\n' $T/a.jpg >> $T/etc/greet.toml; pam "$P1"; greetd; start; say hush-1; key Return; finish; }
+badwall() { begin; echo no > $T/a.png; printf '[wallpaper]\nimage = "%s"\n' $T/a.png >> $T/etc/greet.toml; pam "$P1"; greetd; start; snap said; say hush-1; key Return; finish; }
+face() { begin; magick -size 200x120 gradient:'#40d080'-'#602030' PNG24:$T/root/var/lib/AccountsService/icons/ann; pam "$P1"; greetd; start; snap face; say hush-1; key Return; finish; }
+layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; pam "$P1"; greetd; start; unset XKB_DEFAULT_LAYOUT; snap us; key super+space; sleep .4; snap de; sleep 4; snap later; key super+space; say hush-1; key Return; finish; unset XKB_DEFAULT_OPTIONS; }
+lights() { begin; pam "$P1"; greetd; start; key Num_Lock; sleep .4; snap num; key Num_Lock; key Caps_Lock; sleep .4; snap caps; key Caps_Lock; say hush-1; key Return; finish; }
+
+ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights"
+for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

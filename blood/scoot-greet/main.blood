@@ -4,13 +4,14 @@ namespace greet
 priv const PATIENCE: u64 = 5_000
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
-    provide { scootkit.sys.Sys, Kernel } {
+    provide { scootkit.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb } {
         try {
             match command(std.os.args())? {
                 .Help => scootkit.base.print(HELP)
                 .Version => scootkit.base.print("scootgreet ${scootkit.version.VERSION}\n")
                 .Login(asked) => log_in(asked)?
-                .Missing(name) => fail Useless { why: "`${name}` is not in this build yet" }
+                .Greet(config) => greet(config)?
+                .Session(_) | .Cage(_) | .Reader { .. } => fail Useless { why: "this is not in this build yet" }
             }
         } catch {
             Useless { why } => {
@@ -53,7 +54,7 @@ priv fn log_in(asked: Asked) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.s
             .Read => .Found(read_line(input, mut answer))
             .Send(r) => if write(l.talk, r, mut out) { ask(greetd, out) } else { .Lost("request over the ${MAX_FRAME}-byte frame limit") }
             .SendAnswer => {
-                let sent = send(greetd, answer.frame())
+                let sent = send(greetd, answer.frame(), 0)
                 answer.wipe()
                 if sent == "" { hear(greetd, .None) } else { .Lost(sent) }
             }
@@ -134,41 +135,22 @@ priv fn read_line(fd: i32, mut a: Answer) -> Found needs { std.os.Libc, scootkit
     }
 }
 
-/// Sends all of `bytes`; what went wrong, or "".
-priv fn send(fd: i32, bytes: [u8]) -> str needs { scootkit.sys.Sys } {
-    let at: u64 = 0
-    while at < bytes.len() {
-        try { at += scootkit.sys.Sys.send(fd, bytes[at..], scootkit.sys.MSG_NOSIGNAL)?.to_u64() } catch { std.os.Errno { code } => if code != std.os.EINTR { return "greetd socket: ${worded(std.os.Errno { code })}" } }
-    }
-    ""
-}
-
-priv fn ask(fd: i32, out: Vec<u8>) -> Heard needs { scootkit.sys.Sys, std.os.Libc } {
-    let wrong = send(fd, out)
+priv fn ask(fd: i32, out: Vec<u8>) -> Heard needs { scootkit.sys.Sys } {
+    let wrong = send(fd, out, 0)
     if wrong == "" { hear(fd, .None) } else { .Lost(wrong) }
 }
 
 /// Reads one answer, by `end` if there is one.
-priv fn hear(fd: i32, end: Option<u64>) -> Heard needs { scootkit.sys.Sys, std.os.Libc } {
-    let d: Vec<u8> = []
-    let need = HEADER
-    let chunk: [u8; 4096] = [0; 4096]
-    while d.len() < need {
+priv fn hear(fd: i32, end: Option<u64>) -> Heard needs { scootkit.sys.Sys } {
+    let inbox = Inbox {}
+    loop {
         if end is .Some(at) && !wait(fd, at.saturating_sub(now()).to_i32()) { return .Lost("greetd does not answer") }
-        let most = std.num.min(need - d.len(), 4096)
-        let got: i64 = try { std.os.Libc.read(fd, mut chunk[0..most])? } catch {
-            std.os.Errno { code } => {
-                if code == std.os.EINTR { continue }
-                return .Lost("greetd socket: ${worded(std.os.Errno { code })}")
-            }
-        }
-        if got == 0 { return .Lost(if d.len() == 0 { "greetd closed the connection" } else { "greetd's connection ended inside a frame" }) }
-        d.push_bytes(chunk[0..got.to_u64()])
-        if d.len() == HEADER && need == HEADER {
-            need += length(d) ?? { return .Lost("greetd sent a ${std.bytes.load_u32_le(d, 0)}-byte frame, over the ${MAX_FRAME}-byte limit") }
+        match inbox.take(fd, 0) {
+            .More => {}
+            .Reply(r) => return .Reply(r)
+            .Lost(why) => return .Lost(why)
         }
     }
-    .Reply(read(d[HEADER..]) ?? { return .Lost("greetd sent a malformed frame") })
 }
 
 /// Has greetd drop what a broken connection left. Nothing is left to do about it
@@ -177,6 +159,6 @@ priv fn cancel_over(path: str) needs { scootkit.sys.Sys, std.os.Libc } {
     let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => return }
     let out: Vec<u8> = []
     let _ = write(Talk.new("", 1), .Cancel, mut out)
-    if send(fd, out) == "" { let _ = hear(fd, .Some(now() + PATIENCE)) }
+    if send(fd, out, 0) == "" { let _ = hear(fd, .Some(now() + PATIENCE)) }
     std.os.close_quiet(std.os.from_raw(fd))
 }
