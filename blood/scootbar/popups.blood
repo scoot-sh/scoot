@@ -47,13 +47,13 @@ priv fn Bar.order(b: Bar, n: u64, m: Option<scootbar.module.Module>, kind: scoot
 
 /// Opens the popup of `m` on output `n`, by the press `serial` if it was one.
 /// Returns why not.
-pub fn Bar.open_popup(mut b: Bar, n: u64, m: scootbar.module.Module, serial: Option<u32>) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Bar.open_popup(mut b: Bar, n: u64, m: scootbar.module.Module, serial: Option<u32>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let order = b.order(n, .Some(m), .Menu) catch { scootbar.pops.Unshown { why } => return why }
     let sheet = scootbar.sheet.Sheet {}
     b.modules.sheet(m, b.config, mut sheet)
     if sheet.rows.len() == 0 { return "`${b.config.name(m)}` has no popup to show now" }
     b.pops.close_all(mut b.link)
-    b.pops.open(mut b.link, order, move sheet, b.painter.text, serial)
+    b.pops.open(mut b.link, order, move sheet, mut b.painter.text, serial)
     ""
 }
 
@@ -65,7 +65,7 @@ priv fn Bar.popped(b: Bar, n: u64, m: scootbar.module.Module) -> bool {
 
 /// Does what an action of `m` that a client asked for left wished. Returns why
 /// not.
-pub fn Bar.grant(mut b: Bar, n: u64, m: scootbar.module.Module) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Bar.grant(mut b: Bar, n: u64, m: scootbar.module.Module) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let wish = std.mem.replace(mut b.pops.wish, scootbar.pops.Wish.Nothing)
     if wish == .Nothing { return "" }
     if b.popped(n, m) {
@@ -76,7 +76,7 @@ pub fn Bar.grant(mut b: Bar, n: u64, m: scootbar.module.Module) -> str needs { s
 }
 
 /// Shows `t` under the module it is about, or at the bar's end. Returns why not.
-pub fn Bar.toast(mut b: Bar, t: scootbar.request.Toast) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Bar.toast(mut b: Bar, t: scootbar.request.Toast) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let place = b.pointed()
     if place is .None { place = b.screens.find_index({ o => o.layer != 0 }) }
     let .Some(n) = place else { return "the bar is not on screen" }
@@ -93,7 +93,7 @@ priv fn Bar.show_toast(mut b: Bar, n: u64, m: Option<scootbar.module.Module>, un
     b.pops.spare.clear()
     scootbar.toast.fill(toast, mut b.pops.spare)
     if b.pops.at(.Toast) is .Some(i) {
-        if b.pops.all[i].order == order && !(b.pops.all[i].life is .Going(_)) && b.pops.refill(i, b.painter.text) {
+        if b.pops.all[i].order == order && !(b.pops.all[i].life is .Going(_)) && b.pops.refill(i, mut b.painter.text) {
             b.pops.all[i].until = until
             return ""
         }
@@ -102,7 +102,7 @@ priv fn Bar.show_toast(mut b: Bar, n: u64, m: Option<scootbar.module.Module>, un
         b.pops.spare.clear()
         scootbar.toast.fill(toast, mut b.pops.spare)
     }
-    b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), b.painter.text, .None)
+    b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), mut b.painter.text, .None)
     if b.pops.at(.Toast) is .Some(i) { b.pops.all[i].until = until }
     ""
 }
@@ -111,7 +111,7 @@ priv fn Bar.show_toast(mut b: Bar, n: u64, m: Option<scootbar.module.Module>, un
 pub fn Bar.pop_over(mut b: Bar, kind: scootbar.pops.Kind) needs { scootkit.sys.Sys } { if kind == .Menu { b.pops.close_all(mut b.link) } else { b.pops.close(mut b.link, kind) } }
 
 /// Key `key` went down in the popup.
-pub fn Bar.pop_key(mut b: Bar, key: u32) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Bar.pop_key(mut b: Bar, key: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let .Some(i) = b.pops.at(.Menu) else { return }
     let hand = b.pops.all[i].hand
     match key {
@@ -125,7 +125,7 @@ pub fn Bar.pop_key(mut b: Bar, key: u32) needs { std.sys.Clock, std.sys.Env, std
 }
 
 /// Has the popup's module do what its row is for.
-priv fn Bar.use_row(mut b: Bar, used: scootbar.sheet_hand.Used) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.use_row(mut b: Bar, used: scootbar.sheet_hand.Used) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let .Some(i) = b.pops.at(.Menu) else { return }
     let .Some(m) = b.pops.all[i].order.module else { return }
     let .Some(n) = b.find(b.pops.all[i].order.output) else { return }
@@ -137,7 +137,7 @@ priv fn Bar.use_row(mut b: Bar, used: scootbar.sheet_hand.Used) needs { std.sys.
 
 /// The pointer did `e`. True if that was on a popup, and is no concern of the
 /// bar's.
-fn Bar.pop_pointer(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+fn Bar.pop_pointer(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if e.opcode == 3 { b.pops.serial = b.link.wire.word(e, 0) }
     if b.pops.all.len() == 0 { return false }
     if e.opcode == 0 { return b.pop_enter(e) }
@@ -167,7 +167,7 @@ fn Bar.pop_pointer(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sys.C
     true
 }
 
-priv fn Bar.pop_enter(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.pop_enter(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let surface = b.link.wire.word(e, 1)
     if b.pops.at(.Menu) is .Some(i) && b.pops.all[i].surface != surface && b.pops.all[i].pointer is .Some(_) {
         b.pops.all[i].pointer = .None
@@ -194,7 +194,7 @@ priv fn Bar.pop_enter(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sy
 
 /// A button went down on the bar: that closes what is open, or opens a popup if
 /// the config says so of it. It clicks nothing then.
-fn Bar.pressed(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+fn Bar.pressed(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     b.untip()
     if b.pops.at(.Menu) is .Some(_) {
         b.pops.close_all(mut b.link)
@@ -210,14 +210,14 @@ fn Bar.pressed(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scoo
 }
 
 /// What the pointer is on has had its tooltip.
-fn Bar.untip(mut b: Bar) needs { std.sys.Env, scootkit.sys.Sys } {
+fn Bar.untip(mut b: Bar) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
     b.feel()
     b.pops.hover.spend(b.pops.tipped)
     b.pops.close(mut b.link, .Tip)
 }
 
 /// Finds what the pointer is on, and if that has a tooltip.
-priv fn Bar.feel(mut b: Bar) needs { std.sys.Env, scootkit.sys.Sys } {
+priv fn Bar.feel(mut b: Bar) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
     let on: Option<scootbar.tip.Spot> = .None
     if b.under() is .Some(module) && b.pointed() is .Some(n) { on = .Some(scootbar.tip.Spot { output: b.screens[n].id, module }) }
     if on == b.pops.rest && !b.pops.stale { return }
@@ -231,7 +231,7 @@ priv fn Bar.feel(mut b: Bar) needs { std.sys.Env, scootkit.sys.Sys } {
 
 /// Sees to all that is open, once a turn: what it shows, if it is still to be
 /// there, and that it is drawn.
-pub fn Bar.pump(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootkit.wire.Lost } {
+pub fn Bar.pump(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootkit.wire.Lost } {
     if b.pops.all.len() == 0 && b.pointer.over == 0 && b.pops.hover.state == .Away { return }
     let now = std.sys.Clock.now()
     if std.mem.replace(mut b.pops.undressed, false) { b.redress() }
@@ -248,7 +248,7 @@ pub fn Bar.pump(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, sco
     if due is .Some(at) { b.waits.wake(.Pops, at) } else { b.waits.still(.Pops) }
 }
 
-priv fn Bar.keep_menu(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.keep_menu(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let .Some(i) = b.pops.at(.Menu) else { return }
     let (output, serial) = (b.pops.all[i].order.output, b.pops.all[i].serial)
     let .Some(n) = b.find(output) else { return b.pops.close_all(mut b.link) }
@@ -258,11 +258,11 @@ priv fn Bar.keep_menu(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Lib
     let .Some(m) = now.module else { return }
     b.modules.sheet(m, b.config, mut b.pops.spare)
     if b.pops.spare.rows.len() == 0 { return b.pops.close_all(mut b.link) }
-    if b.pops.refill(i, b.painter.text) { return }
+    if b.pops.refill(i, mut b.painter.text) { return }
     if b.open_popup(n, m, serial) != "" { b.pops.close_all(mut b.link) }
 }
 
-priv fn Bar.keep_tip(mut b: Bar, now: u64) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+priv fn Bar.keep_tip(mut b: Bar, now: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     if b.pops.hover.delay_ms == 0 { return }
     if b.pops.hover.shown() && b.pops.at(.Tip) is .None { b.pops.hover.spend(.None) }
     b.feel()
@@ -280,25 +280,25 @@ priv fn Bar.keep_tip(mut b: Bar, now: u64) needs { std.sys.Env, std.sys.Clock, s
     if !moved && !b.pops.stale { return }
     b.wrap_tip(n, order, module)
     if b.pops.spare.rows.len() == 0 { return b.pops.close(mut b.link, .Tip) }
-    if !moved && b.pops.refill(i, b.painter.text) { return }
+    if !moved && b.pops.refill(i, mut b.painter.text) { return }
     b.show_tip(scootbar.tip.Spot { output: was.output, module })
 }
 
 /// Puts the tooltip of `m` into `spare`.
-priv fn Bar.wrap_tip(mut b: Bar, n: u64, order: scootbar.pops.Order, m: scootbar.module.Module) needs { std.sys.Env, scootkit.sys.Sys } {
+priv fn Bar.wrap_tip(mut b: Bar, n: u64, order: scootbar.pops.Order, m: scootbar.module.Module) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
     b.look_at(n, m)
     let room = scootbar.sheet_plan.tip_room(order.em(), b.screens[n].device_width, order.pad(), order.frame())
-    scootbar.tip.wrap(b.modules.view.tip, b.painter.text, order.em(), room, mut b.pops.spare)
+    scootbar.tip.wrap(b.modules.view.tip, mut b.painter.text, order.em(), room, mut b.pops.spare)
 }
 
-priv fn Bar.show_tip(mut b: Bar, spot: scootbar.tip.Spot) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+priv fn Bar.show_tip(mut b: Bar, spot: scootbar.tip.Spot) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     b.pops.close(mut b.link, .Tip)
     let why = ""
     if b.find(spot.output) is .Some(n) {
         try {
             let order = b.order(n, .Some(spot.module), .Tip)?
             b.wrap_tip(n, order, spot.module)
-            if b.pops.spare.rows.len() > 0 { return b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), b.painter.text, .None) }
+            if b.pops.spare.rows.len() > 0 { return b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), mut b.painter.text, .None) }
             why = "it has no text"
         } catch { scootbar.pops.Unshown { why: said } => why = said }
     }
@@ -331,18 +331,18 @@ fn Bar.settle_pops(mut b: Bar, same: bool) needs { scootkit.sys.Sys } {
 }
 
 /// Puts new settings on what is open.
-priv fn Bar.redress(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.redress(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if b.pops.at(.Menu) is .Some(i) && b.find(b.pops.all[i].order.output) is .Some(n) && b.pops.all[i].order.module is .Some(m) {
         let serial = b.pops.all[i].serial
         let order = b.order(n, .Some(m), .Menu) catch { scootbar.pops.Unshown { .. } => return b.pops.close_all(mut b.link) }
         b.modules.sheet(m, b.config, mut b.pops.spare)
         if b.pops.spare.rows.len() == 0 { return b.pops.close_all(mut b.link) }
-        if !b.pops.redress(mut b.link, i, order, b.painter.text) && b.open_popup(n, m, serial) != "" { return b.pops.close_all(mut b.link) }
+        if !b.pops.redress(mut b.link, i, order, mut b.painter.text) && b.open_popup(n, m, serial) != "" { return b.pops.close_all(mut b.link) }
     }
     if b.pops.at(.Tip) is .Some(i) && b.pops.hover.state is .Shown(spot) && b.find(spot.output) is .Some(n) {
         let order = b.order(n, .Some(spot.module), .Tip) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }
         b.wrap_tip(n, order, spot.module)
         // A tooltip goes along with its module; a popup stays where it was opened.
-        if order.anchor != b.pops.all[i].order.anchor || !b.pops.redress(mut b.link, i, order, b.painter.text) { b.show_tip(spot) }
+        if order.anchor != b.pops.all[i].order.anchor || !b.pops.redress(mut b.link, i, order, mut b.painter.text) { b.show_tip(spot) }
     }
 }

@@ -1,0 +1,158 @@
+/// `look watch`: wears a look while it is being made, anew at every save. A
+/// save that is wrong changes nothing, and what is worn stays.
+namespace looks
+
+/// An editor writes a file in several goes; the last is this far behind us.
+const QUIET_MS: i32 = 250
+/// Files looked at, at most; a look has fewer.
+const MOST_SEEN: u64 = 512
+
+/// Every file of the folder and of those in it, with its size and when it
+/// changed: a look is only worn again if this has.
+priv fn seen(folder: str) -> str needs { std.sys.Fs } {
+    let out = ""
+    let n: u64 = 0
+    let folders: Vec<str> = [folder.clone()]
+    while folders.len() > 0 {
+        let at = folders.pop() ?? ""
+        let all = std.sys.Fs.list(at) ?? []
+        all.sort_by({ a, b => std.text.cmp(a.name, b.name) })
+        for e in all {
+            let path = std.path.join(at, e.name)
+            if e.kind is .Dir && at == folder { folders.push(path.clone()) }
+            if !(e.kind is .File) || n == MOST_SEEN { continue }
+            n += 1
+            try {
+                let s = std.sys.Fs.lstat(path)?
+                out.push("${path}\0${s.len} ${s.modified.ns}\n")
+            } catch { std.sys.IoError { .. } => {} }
+        }
+    }
+    out
+}
+
+pub fn watch_look(a: Ask) needs { std.sys.Host, std.os.Libc, Notes, Helpers, Peers } fails { scootctl.Failed } {
+    let state = desk(a)?.state
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let folder = try { whole_path(a.name)? } catch { scootctl.Failed { .. } => {
+        let why = try { let _ = std.sys.Fs.stat(a.name)?; std.sys.IoKind.NotFound.message() } catch { std.sys.IoError { kind, .. } => kind.message() }
+        fail no("cannot watch ${a.name}: ${why}")
+    } }
+    if !is_folder(folder) { fail no("cannot watch ${a.name}: not a directory") }
+    if read_pending(state) is .Present { .. } { forget(state, scoot_look.PREVIEW) }
+    let s = Saves.of(folder) catch { std.os.Errno { code } => fail no("cannot watch ${folder}: ${ipc.os_error(code)}") }
+    let why = try { follow(s, folder, a, c)? } catch {
+        scootctl.Failed { why } => why
+        std.os.Errno { code } => "cannot watch for saves: ${ipc.os_error(code)}"
+    }
+    s.close()
+    fail no(why)
+}
+
+/// Goes on until it cannot, and says why.
+priv fn follow(s: Saves, folder: str, a: Ask, c: scoot_look.Catalog) -> str needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed, std.os.Errno } {
+    let last: Option<str> = .None
+    loop {
+        let now = seen(folder)
+        if last != .Some(now.clone()) {
+            last = .Some(now)
+            tell_save(a, save_worn(a, c, folder))?
+        }
+        // Asleep until something is saved, then until nothing more is.
+        let wait: i32 = -1
+        loop {
+            if !is_folder(folder) { return "cannot watch ${folder}: the directory is gone" }
+            match s.wait(wait)? {
+                .Gone => return "cannot watch ${folder}: the directory is gone"
+                .Saved => wait = QUIET_MS
+                .Nothing => if wait == QUIET_MS { break }
+            }
+        }
+    }
+}
+
+pub fn save_worn(a: Ask, c: scoot_look.Catalog, folder: str) -> Result<Report, str> needs { std.sys.Host, Helpers, Peers } {
+    try {
+        let at = desk(a)?
+        let lock = hold_state(at.state)?
+        let out: Result<Report, str> = try { .Ok(save_held(a, c, folder, at)?) } catch {
+            scootctl.Failed { why } => .Err(why)
+            Undone { why, back_to, wrong } => .Err(Undone { why, back_to, wrong }.text())
+        }
+        lock.release()
+        out
+    } catch {
+        scootctl.Failed { why } => .Err(why)
+        Busy { why } => .Err(why)
+    }
+}
+
+priv fn save_held(a: Ask, c: scoot_look.Catalog, folder: str, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+    let r = Report {}
+    let last = last_change(at.state, "watch", mut r.notes)?
+    let e = saved_look(folder, a.origin(), if last is .Some(l) { l.name.clone() } else { "(no look)" })?
+    let w = Wish { by: "watch", toolkit: !a.has("--no-toolkit") }
+    // It counts as the look of that name, whatever else has it.
+    let d = Draft.of(c, e, false)?
+    try {
+        let (refused, warned) = d.unread()
+        if refused.len() > 0 { fail no("cannot apply `${e.name}`: ${std.text.join(refused, "; ")}") }
+        for x in warned { r.notes.push("contrast: ${x}") }
+        let f = Findings {}
+        finish_finding(mut d, w, true, mut f)?
+        r.notes.append_cloned(f.notes)
+        r.notes.append_cloned(f.details)
+    } catch { scootctl.Failed { why } => fail no("invalid save: ${why}") }
+    let targets = try { read_targets(scoot_look.config_home())? } catch { scootctl.Failed { why } => fail no("cannot render ${d.name}: ${why}") }
+    let said = d.fit(targets, mut r)?
+    let rendered = d.render_save(at.store, if last is .Some(l) { l.rendered.clone() } else { "" }, mut r.notes)?
+    r.notes.append_cloned(said)
+    change(d, w, last, rendered, .None, if last is .Some(l) { l.declared.clone() } else { .None }, owners(false), targets, at, mut r)?
+    r
+}
+
+priv fn saved_look(folder: str, origin: scoot_look.Origin, worn: str) -> scoot_look.Entry needs { std.sys.Fs } fails { scootctl.Failed } {
+    let path = std.path.join(folder, "look.toml")
+    let bytes = try { scoot_look.read_plain(path)? } catch { scoot_look.Bad { at, why } => fail no("${at}: ${why}") }
+    if bytes.len() > scoot_look.MAX_FILE { fail no("refused: ${path} is larger than ${scoot_look.MAX_FILE} bytes") }
+    let t = match scoot_look.read(bytes) {
+        .Ok(t) => t
+        .Err(bad) => fail no("invalid save: ${path}: ${std.text.join(texts(bad), "; ")} (keeping ${worn})")
+    }
+    if scoot_look.check_folder(t, scoot_look.leaf_of(folder).to_owned()) is .Some(b) { fail no("invalid save: ${b.text()} (keeping ${worn})") }
+    let bad: Vec<scoot_look.Bad> = []
+    scoot_look.check_origin(t, origin, mut bad)
+    if bad.len() > 0 { fail no("invalid save: ${std.text.join(texts(bad), "; ")} (keeping ${worn})") }
+    scoot_look.Entry { name: (t.text("", "name") ?? "").to_owned(), folder: folder.clone(), home: folder.clone(), origin, t, bytes }
+}
+
+priv fn tell_save(a: Ask, got: Result<Report, str>) needs { std.sys.Stdio, std.os.Libc } fails { scootctl.Failed } {
+    match got {
+        .Err(why) => {
+            if !a.json { return aside("refused: ${why}") }
+            let o = Object {}
+            o.maybe("applied", .None)
+            o.text("error", why)
+            line(o.json())?
+        }
+        .Ok(r) => {
+            if a.json {
+                let o = Object {}
+                o.text("applied", r.name)
+                o.raw("generation", "${r.generation}")
+                o.text("rendered", r.rendered)
+                o.list("reloaded", r.reloaded)
+                o.list("skipped", r.skipped)
+                o.list("shadowed", r.shadowed)
+                o.list("invalid", r.invalid)
+                o.list("notes", r.notes)
+                return line(o.json())?
+            }
+            line("applied: ${r.name} (generation ${r.generation})")?
+            if r.reloaded.len() > 0 { line("reloaded: ${std.text.join(r.reloaded, ", ")}")? }
+            if r.shadowed.len() > 0 { line("shadowed keys: ${std.text.join(r.shadowed, ", ")}")? }
+            for s in r.skipped { aside("skipped: ${s}") }
+            for n in r.notes { aside("note: ${n}") }
+        }
+    }
+}

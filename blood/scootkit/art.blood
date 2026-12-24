@@ -320,7 +320,7 @@ priv fn Arts.mask(mut a: Arts, art: u32, side: i64) -> u64 {
         a.coverage.clear()
         a.masks.clear()
     }
-    let area = scootkit.font.Area { stride: side.to_u64() + 2, height: side }
+    let area = scootkit.area.Area { stride: side.to_u64() + 2, height: side }
     a.cells.clear()
     for _ in 0..area.stride * side.to_u64() { a.cells.push(0.0) }
     let view = a.views[art.to_u64()]

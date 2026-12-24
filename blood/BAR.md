@@ -84,10 +84,8 @@ edit, faster than Blood here.
 
 Waits for the shared UI choice or `scoot-look`:
 
-- Looks and look layers.
-- **Color fades** are only seen with look layers.- `reload --look` is sent; without looks there is nothing to read again.
-- **Font weight and fallback fonts**: the variable-font code is in
-  `scootui/draw/font.blood`; `scootkit.font` has none, and a second copy is not wanted.
+- Looks, their fades, the `motion` keys, font weight and fallback fonts are in
+  `WEAR.md`.
 
 Missing for no such reason:
 
@@ -110,5 +108,5 @@ Not tested: a real multi-monitor machine or GPU session; outputs were headless o
 ## Shared files changed
 
 `scootkit/tile.blood` (`covered` is public, `fill`, the faster ground),
-`scootkit/art.blood` (viewboxes, arcs), `scootkit/font.blood` (a shape past the left edge
+`scootkit/art.blood` (viewboxes, arcs), `scootkit/area.blood` (a shape past the left edge
 no longer smears). New there: `depth.blood`, `arc.blood` and their tests.

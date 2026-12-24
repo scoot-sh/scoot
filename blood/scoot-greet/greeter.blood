@@ -134,7 +134,7 @@ fn troubled(note: str) -> str { "Settings problem, using the default: ${note}" }
 priv fn dressed(config: str, mut notes: Vec<str>) -> (Settings, scootui.draw.look.Look) needs { std.sys.Fs, std.os.Libc } {
     let end = config.len()
     while end > 1 && std.bytes.of_str(config)[end - 1] != '/' { end -= 1 }
-    let loaded = scootui.draw.look.Look.read("${config[..end]}look/greet.toml")
+    let loaded = scootui.draw.look.Look.of(config[..end].clone())
     for note in loaded.notes { notes.push(note.clone()) }
     let settings = load_settings(config, mut notes)
     let over = loaded.look.over(settings.rest)

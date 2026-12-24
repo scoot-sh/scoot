@@ -62,7 +62,7 @@ pub struct Look {
     pub popup_radius: Option<i64> = .None
     /// How long the pointer rests before a tooltip; 0 for none.
     pub tip_delay: i64 = 500
-    pub timing: scootbar.slide.Timing = scootbar.slide.STILL
+    pub timing: scootkit.timing.Timing = scootkit.timing.Timing {}
 }
 
 /// Whether a bar is no more than its ground in one color.
@@ -111,7 +111,9 @@ pub fn set_bar(mut c: scootbar.config.Config, key: str, option: str, value: toml
             let all: [scootbar.chrome.Dress; 3] = [.Plain, .Chips, .Lines]
             c.look.dress = all[scootbar.config.one_of(key, value, ["none", "chips", "separators"])?]
         }
-        "shadow" | "fill" | "motion" | "motion-duration-ms" | "motion-bounce" => set_effects(mut c.look, key, option, value)?
+        "shadow" | "fill" | "motion" | "motion-duration-ms" | "motion-bounce" => set_effects(mut c, key, option, value)?
+        "font-weight" => c.font_weight = weight(key, value)?
+        "fallback-fonts" => c.behind = behind(key, value)?
         "popup-radius" => c.look.popup_radius = .Some(scootbar.config.whole(key, value, 0, MAX / 2)?)
         "tooltip-delay" => c.look.tip_delay = scootbar.config.whole(key, value, 0, 10_000)?
         _ => return scootbar.config.unknown(key)?
@@ -119,14 +121,16 @@ pub fn set_bar(mut c: scootbar.config.Config, key: str, option: str, value: toml
 }
 
 /// The `[effects]` table, which `[bar]` may say as well.
-pub fn set_effects(mut l: Look, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
+pub fn set_effects(mut c: scootbar.config.Config, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
     match option {
         "shadow" => {
             let all: [scootbar.chrome.Shadow; 4] = [.None, .Soft, .Deep, .Glow]
-            l.shadow = all[scootbar.config.one_of(key, value, ["none", "soft", "deep", "glow"])?]
+            c.look.shadow = all[scootbar.config.one_of(key, value, ["none", "soft", "deep", "glow"])?]
         }
-        "fill" => l.slope = scootbar.config.one_of(key, value, ["solid", "gradient"])? == 1
-        "motion" | "motion-duration-ms" | "motion-bounce" => set_motion(mut l.timing, key, option, value)?
+        "fill" => c.look.slope = scootbar.config.one_of(key, value, ["solid", "gradient"])? == 1
+        "motion" => c.look.timing.kind = scootkit.timing.KINDS[scootbar.config.one_of(key, value, scootkit.timing.NAMES)?]
+        "motion-duration-ms" => c.look.timing.ms = scootbar.config.whole(key, value, 0, scootkit.timing.MAX_MS.to_i64())?.to_u32()
+        "motion-bounce" => c.look.timing.bounce = bounce(key, value)?
         _ => return scootbar.config.unknown(key)?
     }
 }
@@ -165,13 +169,52 @@ pub fn set_workspaces(mut l: Look, key: str, option: str, value: toml.Value) fai
     }
 }
 
-priv fn opacity(key: str, value: toml.Value) -> u32 fails { scootbar.config.Refused } {
+/// A number from 0 to 1.
+priv fn share(value: toml.Value) -> Option<f64> {
     let x: f64 = match value {
         .Float { v } => v
         .Int { v } => v.to_f64()
         _ => -1.0
     }
-    if x >= 0.0 && x <= 1.0 { return (x * 255.0 + 0.5).to_u32() }
+    if x >= 0.0 && x <= 1.0 { .Some(x) } else { .None }
+}
+
+priv fn bounce(key: str, value: toml.Value) -> f64 fails { scootbar.config.Refused } {
+    let .Some(x) = share(value) else { fail scootbar.config.Refused { why: "'${key}': takes a number from 0 to 1" } }
+    x
+}
+
+priv fn weight(key: str, value: toml.Value) -> i64 fails { scootbar.config.Refused } {
+    if value is .Int { v } && v >= 100 && v <= 900 { return v }
+    let said = if value is .Int { v } { ", not `${v}`" } else { "" }
+    fail scootbar.config.Refused { why: "'${key}': takes a weight from 100 to 900 (400 regular, 700 bold)${said}" }
+}
+
+priv fn behind(key: str, value: toml.Value) -> Vec<str> fails { scootbar.config.Refused } {
+    let out: Vec<str> = []
+    let .Array { items } = value else { fail scootbar.config.Refused { why: "'${key}': takes a list of font files" } }
+    if items.len() > scootbar.letters.MAX_BEHIND { fail scootbar.config.Refused { why: "'${key}': takes at most ${scootbar.letters.MAX_BEHIND} font files, not ${items.len()}" } }
+    for i in items { out.push(scootbar.config.text(key, i)?) }
+    out
+}
+
+/// The colors that fade from one look to the next.
+pub fn Look.theme(l: Look) -> scootbar.fade.Theme {
+    scootbar.fade.Theme { background: l.background, foreground: l.foreground, accent: l.accent, hover: l.hover, dim: l.dim, urgent: l.urgent, state: l.state }
+}
+
+pub fn Look.wear(mut l: Look, t: scootbar.fade.Theme) {
+    l.background = t.background
+    l.foreground = t.foreground
+    l.accent = t.accent
+    l.hover = t.hover
+    l.dim = t.dim
+    l.urgent = t.urgent
+    l.state = t.state
+}
+
+priv fn opacity(key: str, value: toml.Value) -> u32 fails { scootbar.config.Refused } {
+    if share(value) is .Some(x) { return (x * 255.0 + 0.5).to_u32() }
     fail scootbar.config.Refused { why: "'${key}': takes a number from 0 (transparent) to 1 (opaque)" }
 }
 

@@ -6,6 +6,8 @@ pub struct Ask {
     pub verb: str = ""
     /// The first word that is no option: a look, or a folder.
     pub name: str = ""
+    /// The one after it: `target add` has its folder here.
+    pub second: str = ""
     pub json: bool = false
     pub state: Option<str> = .None
     pub socket: Option<str> = .None
@@ -40,7 +42,7 @@ pub fn Ask.of(words: [str]) -> Ask {
         let w = own[i].clone()
         i += 1
         if !w.starts_with("--") {
-            if ask.name == "" { ask.name = w }
+            if ask.name == "" { ask.name = w } else if ask.second == "" { ask.second = w }
         } else if scoot_look.find(w, "=") is .Some(at) {
             let name = w[0..at].clone()
             let value = w[at + 1..].clone()

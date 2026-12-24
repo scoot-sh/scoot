@@ -1,28 +1,10 @@
 /// How a popup comes and a toast goes: a short slide away from the bar and back.
-/// The settings are `motion`, `motion-duration-ms` and `motion-bounce`.
+/// `scootkit.timing` says how: the settings `motion`, `motion-duration-ms` and `motion-bounce`.
 namespace scootbar.slide
 
 /// How far it slides, and the room its surface has for that, in logical pixels.
 const WAY: f64 = 12.0
 pub const ROOM: i64 = 16
-
-pub const MAX_MS: i64 = 1000
-
-@derive(Copy, Eq)
-pub enum Way { None, EaseOut, Spring }
-
-@derive(Copy, Eq)
-pub struct Timing {
-    pub way: Way = .None
-    pub ms: i64 = 250
-    /// Of the spring's overshoot, in 65536ths.
-    pub bounce: u32 = 65536
-}
-
-pub const STILL: Timing = Timing {}
-
-/// Whether anything moves at all.
-pub fn Timing.active(t: Timing) -> bool { t.way != .None && t.ms > 0 }
 
 /// Where in its life a popup is.
 @derive(Copy, Eq)
@@ -36,29 +18,24 @@ pub enum Life {
     Gone
 }
 
-priv fn Timing.over(t: Timing, start: u64, now: u64) -> bool { !t.active() || now >= start + t.ms.to_u64() * 1_000_000 }
-
-priv fn Timing.eased(t: Timing, start: u64, now: u64) -> f64 {
-    let along = scootkit.ease.progress(now, start, t.ms.to_u64() * 1_000_000)
-    if t.way == .Spring { scootkit.ease.bounce(along, t.bounce.to_f64() / 65536.0) } else { scootkit.ease.Curve.at(.EaseOut, along) }
-}
+priv fn since(start: u64, now: u64) -> u64 { now - std.num.min(start, now) }
 
 /// It is drawn at `now`: what that makes of its life.
-pub fn Life.at(l: Life, t: Timing, now: u64) -> Life {
+pub fn Life.at(l: Life, t: scootkit.timing.Timing, now: u64) -> Life {
     match l {
-        .New => if t.active() { .Coming(now) } else { .Here }
-        .Coming(start) => if t.over(start, now) { .Here } else { l }
-        .Going(start) => if t.over(start, now) { .Gone } else { l }
+        .New => if t.moves() { .Coming(now) } else { .Here }
+        .Coming(start) => if t.over(since(start, now)) { .Here } else { l }
+        .Going(start) => if t.over(since(start, now)) { .Gone } else { l }
         .Here | .Gone => l
     }
 }
 
 /// Its time is up. One that never slid in does not slide out.
-pub fn Life.leave(l: Life, t: Timing, now: u64) -> Life {
+pub fn Life.leave(l: Life, t: scootkit.timing.Timing, now: u64) -> Life {
     match l {
         .Going(_) | .Gone => l
         .New => .Gone
-        .Coming(_) | .Here => if t.active() { .Going(now) } else { .Gone }
+        .Coming(_) | .Here => if t.moves() { .Going(now) } else { .Gone }
     }
 }
 
@@ -67,11 +44,11 @@ pub fn Life.moves(l: Life) -> bool { l is .Coming(_) | .Going(_) }
 
 /// How many device pixels below its place it is, at `scale` in 120ths; the bar
 /// is at the top or the `bottom`.
-pub fn Life.offset(l: Life, t: Timing, now: u64, bottom: bool, scale: i64) -> i64 {
+pub fn Life.offset(l: Life, t: scootkit.timing.Timing, now: u64, bottom: bool, scale: i64) -> i64 {
     let away = match l {
         .New | .Here => 0.0
-        .Coming(start) => 1.0 - t.eased(start, now)
-        .Going(start) => t.eased(start, now)
+        .Coming(start) => 1.0 - t.at(since(start, now))
+        .Going(start) => t.at(since(start, now))
         .Gone => 1.0
     }
     let down = WAY * away * scale.to_f64() / 120.0

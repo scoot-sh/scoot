@@ -54,7 +54,13 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
             } catch { Stopped { why } => why }
             b.done(refused)
         }
-        .ReloadLook(_) => b.error("no look layer is configured, refusing the look-scoped reload")
+        .ReloadLook(fade) => {
+            let refused = try {
+                b.reload_look(fade)?
+                ""
+            } catch { Stopped { why } => why }
+            if refused == "" { b.reply.push_str("{\"type\":\"ok\",\"scope\":\"look\"}\n") } else { b.error(refused) }
+        }
         .Highlight(window, hue) => {
             b.modules.minimap.mark(window, hue)
             b.modules.news.add(.Minimap)
@@ -124,7 +130,7 @@ priv fn Bar.output_for(b: Bar, m: scootbar.module.Module, id: str, wanted: Optio
 }
 
 /// Runs a module's action, or what a trigger is bound to. Returns why not.
-priv fn Bar.invoke(mut b: Bar, what: scootbar.request.Invoke) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.invoke(mut b: Bar, what: scootbar.request.Invoke) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let (id, action, arg) = (what.id.clone(), what.action.clone(), what.arg)
     let (m, missing) = b.placed(id)
     let .Some(module) = m else { return missing }

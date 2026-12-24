@@ -75,7 +75,7 @@ priv fn wrapped(tip: str, most: u64) -> Vec<str> {
 }
 
 test "a tooltip breaks at spaces, within words that are too long, and ends in dots" {
-    provide { std.os.Libc, scootkit.sys.Sys } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let text = scootbar.painter.square_text()?
         let (cut, broken) = (false, false)
         let t = std.tape.fresh(9)
@@ -85,7 +85,7 @@ test "a tooltip breaks at spaces, within words that are too long, and ends in do
             let most = t.uint_span(2, 20)
             let s = scootbar.sheet.Sheet {}
             // Each letter is six pixels wide.
-            wrap(std.bytes.of_str(tip), text, 10.0, most.to_i64() * 6 + 3, mut s)
+            wrap(std.bytes.of_str(tip), mut text, 10.0, most.to_i64() * 6 + 3, mut s)
             let all = wrapped(tip, most)
             assert s.rows.len() == all.len()
             for i in 0..all.len() {

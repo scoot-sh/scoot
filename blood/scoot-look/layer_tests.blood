@@ -73,3 +73,29 @@ test "looks are found in order, the first of a name winning, and each oddity is 
         assert c.notes.len() == 4 && c.sources().len() == 2
     }
 }
+
+
+test "each app says in its own words what it leaves out" {
+    let cases: [(Reader, str, str); 16] = [
+        (.Bar, "[bar]\nfont = \"a.ttf\"", "`bar.font` takes an absolute font file path, not `a.ttf`"),
+        (.Bar, "[bar]\nfallback-fonts = [\"/a\", \"/b\", \"/c\"]", "`bar.fallback-fonts` takes at most 2 font files, not 3"),
+        (.Bar, "[bar]\nheight = 3", "key `bar.height` is not a look key"),
+        (.Bar, "a = 1", "key `a` is not a look key"),
+        (.Bar, "[colors]\naccent = \"red\"", "apps.scootbar[colors.accent]: must be exactly #rrggbb"),
+        (.Launcher, "radius = 65", "`radius` refused (apps.scootlaunch[radius]: must be a whole number from 0 to 64): value ignored"),
+        (.Launcher, "font-file = \"a\"", "`font-file` refused (font-file: must be an absolute path): value ignored"),
+        (.Launcher, "what = 1", "`what` is not a launcher look key: skipped"),
+        (.Launcher, "[card]\na = 1", "`card` is not a launcher look key: skipped"),
+        (.Launcher, "colors = 1", "`colors` is not a table: skipped"),
+        (.Notifications, "[card]\na = 1", "`card.a` is not a notifier look key: skipped"),
+        (.Notifications, "[colors]\nhairline = 3", "`colors.hairline` is not a tint, \"#rrggbb\" or \"#rrggbbaa\": value ignored"),
+        (.Login, "motion = 3", "`motion` refused (motion: must be one of none, ease-out, spring): no motion"),
+        (.Login, "text-side = \"up\"", "`text-side` refused (text-side: must be one of left, right, center): default kept"),
+        (.Login, "radius = 65", "`radius` refused (apps.scootgreet[radius]: must be a whole number from 0 to 64): default kept"),
+        (.Login, "ink = 1", "`ink` refused (apps.scootgreet[ink]: key `ink` is not in the `scootgreet` look allowlist): default kept"),
+    ]
+    for (reader, text, says) in cases {
+        let got = match reader.settings(std.bytes.of_str(text)) { .Ready { notes, .. } => std.text.join(notes, "|"), .Broken { why } => why, _ => "" }
+        assert got == says
+    }
+}

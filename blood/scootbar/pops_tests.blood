@@ -235,13 +235,13 @@ priv fn Compositor.ask_face(mut c: Compositor, id: u32, op: u32, w: [u32; 8]) {
 priv struct Stage {
     link: scootbar.link.Link
     c: Compositor
-    text: scootkit.font.Text
+    text: scootbar.letters.Letters
     order: Order
 }
 
 const LOOK: str = "[bar]\nshadow = 'soft'\nradius = 9\n"
 
-priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootkit.font.Unusable, std.os.Errno, std.sys.IoError } {
+priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } {
     let both: [u8; 8] = [0; 8]
     let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
     let text = scootbar.painter.square_text()?
@@ -354,11 +354,11 @@ test "whatever is opened, drawn, changed and closed in whatever order, no compos
                     let o = s.order
                     o.kind = kind
                     match t.pick(9) {
-                        0 => if p.at(kind) is .None { p.open(mut s.link, o, some(mut t, t.uint_span(1, 6)), s.text, if kind == .Menu && t.pick(2) == 0 { .Some(5) } else { .None }) }
+                        0 => if p.at(kind) is .None { p.open(mut s.link, o, some(mut t, t.uint_span(1, 6)), mut s.text, if kind == .Menu && t.pick(2) == 0 { .Some(5) } else { .None }) }
                         1 => if t.pick(3) == 0 { p.close(mut s.link, kind) }
                         2 => if p.at(kind) is .Some(i) {
                             p.spare = some(mut t, t.uint_span(1, 6))
-                            if !p.refill(i, s.text) { p.close(mut s.link, kind) }
+                            if !p.refill(i, mut s.text) { p.close(mut s.link, kind) }
                         }
                         3 => if p.at(kind) is .Some(i) {
                             let hand = p.all[i].hand
@@ -369,7 +369,7 @@ test "whatever is opened, drawn, changed and closed in whatever order, no compos
                             o.dress.accent = scootkit.tile.Color { r: 1, g: 2, b: 3 }
                             o.dress.alpha = [255u32, 90][t.pick(2)]
                             p.spare = some(mut t, t.uint_span(1, 6))
-                            if !p.redress(mut s.link, i, o, s.text) { p.close(mut s.link, kind) }
+                            if !p.redress(mut s.link, i, o, mut s.text) { p.close(mut s.link, kind) }
                         }
                         5 => if p.at(.Toast) is .Some(i) {
                             p.all[i].leave(now)
@@ -410,7 +410,7 @@ priv fn Stage.shown(mut s: Stage, mut p: Pops, rows: u64, now: u64) needs { std.
         sheet.words.push_str("button")
         sheet.press(.Drill, .Some(i.to_i64()), false, .Plain)
     }
-    p.open(mut s.link, s.order, move sheet, s.text, .None)
+    p.open(mut s.link, s.order, move sheet, mut s.text, .None)
     s.settle(mut p)?
     let _ = s.say(mut p, s.c.faces[0].role, 0, [1])?
     let _ = p.draw(mut s.link, mut s.text, now)?
@@ -436,7 +436,7 @@ test "closing gives the memory back, and one that grew needs another surface" {
             for (rows, fits) in [(2u64, true), (3, true), (4, false)] {
                 p.spare = scootbar.sheet.Sheet {}
                 for _ in 0..rows { p.spare.press(.Drill, .Some(1), false, .Plain) }
-                assert p.redress(mut s.link, 0, o, s.text) == fits
+                assert p.redress(mut s.link, 0, o, mut s.text) == fits
             }
             p.close_all(mut s.link)
             s.close()
@@ -499,7 +499,7 @@ test "a frame that comes late still ends at its place" {
 }
 
 @budget(max_heap_allocs: 0)
-fn hover(mut p: Pops, mut l: scootbar.link.Link, mut t: scootkit.font.Text, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+fn hover(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     let hand = p.all[0].hand
     hand.step(p.all[0].sheet, p.all[0].canvas.plan, if i % 5 < 3 { .Down } else { .Up })
     p.all[0].handle(hand)

@@ -202,6 +202,9 @@ pub fn File.lacks(f: File, id: u64) -> bool {
     f.shelf is .Some(_) && (f.cff is .Some(_) || f.placed(id).len > 0) && !f.have.contains(id)
 }
 
+/// Lets go of the file the outlines are read from.
+pub fn File.close(f: File) needs { std.os.Libc } { if f.shelf is .Some(s) { std.os.close_quiet(std.os.from_raw(s.file)) } }
+
 /// Gets the outline of glyph `id`, and of what it is made up of, from the file.
 pub fn File.fetch(mut f: File, id: u64) needs { std.os.Libc } {
     if !f.lacks(id) { return }

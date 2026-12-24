@@ -39,7 +39,7 @@ Lines are Rust without tests, comments included (2026-12-23).
 | 1 | scootbar's remaining modules (17 of 18 done) | 49,800 |
 | 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` exist, and so do `scoot-ipc` and the first of `scootui` (surfaces, keyboard, text line, list); rows, fields, icons and font lookup; buttons, menus and looks to do | 71,400 |
 | 3 | scoot-core, the layout: done, byte for byte the Rust one's state (`CORE.md`); the compositor runs on it | 6,600 |
-| 4 | scootlock (done, `UI.md`), scootnotify (done, `NOTIFY-UI.md`, `APPS2.md`), scootlaunch (all but `--looks`, `LAUNCH.md`), scootgreet (done but for touch and a real greetd, `SMALL.md`, `GREET-UI.md`), scootbg and scoot-look (done, `BG.md`), scootctl (`msg` done, `look` but for four commands, `LOOKS.md`), portal (done, `SMALL.md`) | 127,100 |
+| 4 | scootlock (done, `UI.md`), scootnotify (done, `NOTIFY-UI.md`, `APPS2.md`), scootlaunch (done, `LAUNCH.md`, `WEAR.md`), scootgreet (done but for touch and a real greetd, `SMALL.md`, `GREET-UI.md`), scootbg and scoot-look (done, `BG.md`), scootctl (`msg` done, `look` done, `LOOKS.md`, `WEAR.md`), portal (done, `SMALL.md`) | 127,100 |
 | 5 | scoot, the compositor: headless runs foot and both bars, pixel for pixel the Rust one (`COMPOSITOR.md`) | 118,900 |
 
 Step 5 has no Smithay to stand on. A small nested compositor
@@ -55,10 +55,9 @@ looks and ten smaller protocols (`MOTION.md`), and X11 programs (`XWAYLAND.md`).
 Step 4 so far: scootnotify is done, cards and center included
 (`NOTIFY.md`, `NOTIFY-UI.md`, `APPS2.md`). The lock
 is done but for the screen reader (`UI.md`), and its password
-helper has never met real PAM. scootlaunch is done but for `--looks`, shadows and
-motion (`LAUNCH.md`; `UI-TRIAL.md` says how apps are drawn).
-`scootctl` is done but for four `look` commands (`CTL.md`, `LOOKS.md`). Apps follow
-a look with `scoot_look.Follower` (`LOOKS.md`), which none does yet.
+helper has never met real PAM. scootlaunch and `scootctl` are done (`LAUNCH.md`, `CTL.md`, `LOOKS.md`;
+`UI-TRIAL.md` says how apps are drawn). The bar, launcher, lock
+and notifications wear looks (`WEAR.md`).
 
 ## scootbar's modules
 
@@ -75,12 +74,11 @@ a look with `scoot_look.Follower` (`LOOKS.md`), which none does yet.
 | exec, push, button | done |
 | bell | done |
 | power | done, against a pretended logind only |
-| looks | its data is there (`scoot_look.Picker`, `LOOKS.md`); the module is to do |
+| looks | done (`WEAR.md`) |
 | tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no SVG icon |
 
-Popups, tooltips, tray menus and toasts are done (`POPUPS.md`), but for the looks popup.
-Also to do: color fades, look layers, font fallback and
-weight, the `daemon` flags, flake wiring, CI path filter, docs. The bar's shape, what
+Popups, tooltips, tray menus and toasts are done (`POPUPS.md`).
+Also to do: the `daemon` flags, flake wiring, CI path filter, docs. The bar's shape, what
 is proven of it and what it costs: `BAR.md`.
 
 ## Found in the Rust bar on the way

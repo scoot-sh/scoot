@@ -160,7 +160,10 @@ pub fn Look.token(l: Look, target: str, name: str) -> Option<str> {
 
 priv fn untold(move why: str) -> Bad { Bad { at: "template", why } }
 
-pub fn Look.fill(l: Look, target: str, template: str) -> str fails { Bad } {
+pub fn Look.fill(l: Look, target: str, template: str) -> str fails { Bad } { fill_from([l.clone()], target, template)? }
+
+/// Fills a template with what the first of the looks that has a token says.
+pub fn fill_from(looks: Vec<Look>, target: str, template: str) -> str fails { Bad } {
     if template.len() > MAX_FILE { fail untold("template larger than ${MAX_FILE} bytes") }
     if template.contains("\0") { fail untold("NUL is refused everywhere") }
     let out = ""
@@ -169,19 +172,21 @@ pub fn Look.fill(l: Look, target: str, template: str) -> str fails { Bad } {
         out.push(template[at..at + open])
         let from = at + open + 2
         let .Some(close) = find(template[from..template.len()], "}}") else { fail untold("unclosed `{{`: a token needs its closing `}}`") }
-        out.push(l.fill_one(target, template[from..from + close].trim())?)
+        out.push(fill_one(looks, target, template[from..from + close].trim())?)
         at = from + close + 2
     }
     out.push(template[at..template.len()])
     out
 }
 
-priv fn Look.fill_one(l: Look, target: str, inner: str) -> str fails { Bad } {
+priv fn fill_one(looks: Vec<Look>, target: str, inner: str) -> str fails { Bad } {
     if inner == "" { fail untold("empty `{{ }}`: name a token like `{{ palette.background }}`") }
     let bar = find(inner, "|") ?? inner.len()
     let name = inner[0..bar].trim()
     if name == "" { fail untold("empty token: name a token like `{{ palette.background }}`") }
-    let .Some(value) = l.token(target, name) else { fail untold("unknown token `${name}`: no look token spells that") }
+    let found: Option<str> = .None
+    for l in looks { if found is .None { found = l.token(target, name) } }
+    let .Some(value) = found else { fail untold("unknown token `${name}`: no look token spells that") }
     if bar == inner.len() { return value }
     let filter = inner[bar + 1..inner.len()].trim()
     let alpha = ""

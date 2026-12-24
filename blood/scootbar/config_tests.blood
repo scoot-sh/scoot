@@ -274,7 +274,7 @@ test "a bad file names its key" {
         ("[bar]\nmargin = -1", "'bar.margin'"),
         ("[colors]\naccent = \"red\"", "'colors.accent'"),
         ("[clock]\nformat = \"%Q\"", "'clock.format'"),
-        ("left = [\"looks\"]", "'left': no module"),
+        ("left = [\"lookz\"]", "'left': no module"),
         ("left = [\"clock\"]\nright = [\"clock\"]", "'right': `clock` is placed twice"),
         ("[battery]\nstep = 1", "'battery.step'"),
         ("[bar\n", "line 1"),

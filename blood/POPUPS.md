@@ -140,10 +140,7 @@ Writes to the compositor, counted by `bench/writes.py`:
 
 ## Still shaped like Rust, or missing
 
-- **The `looks` popup** waits for the module on `feat/blood-wear`. To join them: a
-  `.Looks` arm in `sheets.blood` that fills the sheet from `Looks.rows`, and let its
-  `popup` action pass. That branch has its own names for the motion, popup radius and
-  tooltip delay settings, so `style.blood` and `config.blood` will conflict.
+- The `looks` popup (`WEAR.md`) was not held against Rust's.
 - `Dress` is filled from the bar's settings; a look can fill it the same way.
 - Placement limits (rows, letters, lines) are numbers taken from Rust.
 - `Pop` has three flags, `ready`, `waits` and `dirty`, where one enum could say which

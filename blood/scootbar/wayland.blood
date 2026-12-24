@@ -2,7 +2,7 @@
 /// and go.
 namespace scootbar.bar
 
-pub fn Bar.event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
+pub fn Bar.event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
     // What the compositor made: a window, a workspace or a group of those.
     if e.object >= 0xff000000 { return if b.windows.has(e.object) { b.window_event(e) } else { b.space_event(e) } }
     let object = b.link.object(e.object)

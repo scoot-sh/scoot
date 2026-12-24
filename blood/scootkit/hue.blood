@@ -9,7 +9,13 @@ const STEPS: u64 = 12
 
 /// A color for each of the twelve hues, for one ground and ink.
 @derive(Copy)
-pub struct Palette { colors: [scootkit.tile.Color; 12] }
+pub struct Palette {
+    ground: scootkit.tile.Color
+    ink: scootkit.tile.Color
+    colors: [scootkit.tile.Color; 12]
+    /// Which of them are worked out, a bit each: it takes time, and few are seen.
+    known: u32
+}
 
 const KNOWN: [(str, u32); 14] = [
     ("foot", 345), ("kitty", 345), ("alacritty", 345), ("wezterm", 345), ("scoot", 285), ("scootnotify", 285), ("claude", 45),
@@ -64,12 +70,27 @@ pub fn of(app: [u8]) -> u32 {
 }
 
 pub fn Palette.new(ground: scootkit.tile.Color, ink: scootkit.tile.Color) -> Palette {
-    let p = Palette { colors: [ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink] }
-    for i in 0..STEPS { p.colors[i] = accent((i * 30 + 15).to_f64(), ground, ink) }
+    let p = Palette.later(ground, ink)
+    for i in 0..STEPS { let _ = p.take(i.to_u32() * 30 + 15) }
     p
 }
 
-pub fn Palette.of(p: Palette, hue: u32) -> scootkit.tile.Color { p.colors[((hue % 360 + 345) % 360 / 30).to_u64()] }
+/// One whose colors are worked out as they are taken.
+pub fn Palette.later(ground: scootkit.tile.Color, ink: scootkit.tile.Color) -> Palette { Palette { ground, ink, colors: [ink; 12], known: 0 } }
+
+priv fn slot(hue: u32) -> u32 { (hue % 360 + 345) % 360 / 30 }
+
+pub fn Palette.of(p: Palette, hue: u32) -> scootkit.tile.Color { let q = p; q.take(hue) }
+
+/// The same, and it is kept for the next time.
+pub fn Palette.take(mut p: Palette, hue: u32) -> scootkit.tile.Color {
+    let i = slot(hue)
+    if p.known >> i & 1 == 0 {
+        p.colors[i.to_u64()] = accent((i * 30 + 15).to_f64(), p.ground, p.ink)
+        p.known |= 1u32 << i
+    }
+    p.colors[i.to_u64()]
+}
 
 /// The lightness nearest the middle at which the color stands out from the
 /// ground and text can be read on it.

@@ -92,3 +92,23 @@ test "the clock is drawn in its own font, the words are not" {
             assert own.measure(b"10:24", LARGE) == alone.measure(b"10:24", LARGE)
     }
 }
+
+test "a font behind draws what the first lacks, and must load" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            std.sys.write_text("${d}/bad.ttf", "no font")?
+            let mono = "${scootui.draw.cff.FONTS}/truetype/JetBrainsMono-Regular.ttf"
+            // A box drawing sign with a bend: the first of the two has it not.
+            let words = scootui.draw.text.Run { em: 20.0, weight: 400 }
+            let (alone, _) = open(Wish { given: HAVE })?
+            let (both, said) = open(Wish { given: HAVE, behind: [mono.clone()] })?
+            let (other, _) = open(Wish { given: mono })?
+            let sign: u32 = 0xe0b0
+            assert said == "" && !alone.knows(sign) && other.knows(sign)
+            assert both.advance(sign, words) == other.advance(sign, words) && both.advance('a', words) == alone.advance('a', words)
+            for t in [alone, both, other] { t.close() }
+            let why = try { let _ = open(Wish { given: HAVE, behind: ["${d}/bad.ttf"] })?; "" } catch { None { why } => why }
+            assert why.starts_with("cannot use the fallback font ${d}/bad.ttf: ")
+        }?
+    }
+}

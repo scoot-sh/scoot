@@ -26,10 +26,14 @@ pub struct Wish {
     pub file: str = ""
     pub family: str = ""
     pub weight: i64 = 400
-    /// The family's bold file is of use, wherever in the folder of fonts it lies.
+    /// Bold words too: the family's bold file is of use, wherever in the folder of
+    /// fonts it lies. `open` then reads the whole font, as for words not known before.
     pub bold: bool = false
     /// The family of a large clock.
     pub clock: str = ""
+    /// Files that draw what the font lacks, in turn. Only `open` takes them, and
+    /// each must load.
+    pub behind: Vec<str> = []
 }
 
 /// What an app's `load` made of the font that was found.
@@ -56,7 +60,13 @@ priv struct Folders {
 
 /// Opens the font wished for, or another and why.
 pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
-    let c = choose(w, { files => try load(files.regular, w.weight) })?
+    let c = choose(w, { files => try load(files, w) })?
+    for b in w.behind {
+        c.font.behind(b) catch { scootui.draw.font.Unusable { why } => {
+            c.font.close()
+            fail None { why: "cannot use the fallback font ${b}: ${why}" }
+        } }
+    }
     let said = c.said()
     (c.font, said)
 }
@@ -135,13 +145,15 @@ priv fn there(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_meta
 
 priv fn is_folder(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind == .Dir } catch { std.os.Errno { .. } => false } }
 
-/// The font at `path`, or the file beside it that has the weight.
-priv fn load(path: str, weight: i64) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
-    let t = scootui.draw.text.Text.lean(path, [weight])?
-    if weight == 400 || t.varies() { return t }
-    let other = scootui.draw.text.sibling(path, weight)
-    if other == path { return t }
-    scootui.draw.text.Text.lean(other, [weight]) catch { scootui.draw.font.Unusable { .. } => t }
+/// The font in `files` for words of the wish's weight, or the file beside it
+/// that has the weight.
+priv fn load(files: scootui.draw.text.Files, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
+    if w.bold { return scootui.draw.text.Text.of(files, [w.weight, 700])? }
+    let t = scootui.draw.text.Text.lean(files.regular, [w.weight])?
+    if w.weight == 400 || t.varies() { return t }
+    let other = scootui.draw.text.sibling(files.regular, w.weight)
+    if other == files.regular { return t }
+    scootui.draw.text.Text.lean(other, [w.weight]) catch { scootui.draw.font.Unusable { .. } => t }
 }
 
 priv fn Folders.find(mut f: Folders, name: str) -> Option<scootui.draw.text.Files> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {

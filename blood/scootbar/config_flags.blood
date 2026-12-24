@@ -1,20 +1,16 @@
 /// Lays the command line's settings over what the config file says.
 namespace scootbar.config
 
-/// Sets on `c`, which was read from its file, what the flags say. What one
-/// output has of its own still goes before them. Fails only for what the file
-/// and a flag say together.
-pub fn over(mut c: Config, given: [scootbar.flags.Given]) fails { scootbar.flags.Usage } {
+/// Sets on `c` what the flags say, over the look too. `file` is the user's own
+/// settings as written, or the built-in bar's: then `from_file` is false. What
+/// one output has of its own still goes before the flags. Fails only for what
+/// the file and a flag say together.
+fn over(mut c: Config, given: [scootbar.flags.Given], file: toml.Value, from_file: bool) fails { scootbar.flags.Usage } {
     if given.len() == 0 { return }
-    // The built-in bar comes from no file, and always has a bell.
-    let from_file = c.source.len() > 0 || c.customs.len() == 0
-    let file: toml.Value = .Table { entries: [] }
     try {
-        if from_file { file = toml.parse_bytes(c.source)? }
         for g in given { if scootkit.words.find(g.key, ".") is .Some(dot) { c.set(g.key[..dot].clone(), g.key[dot + 1..].clone(), g.flag, g.value)? } }
     } catch {
-        // Neither happens: the file was read, and every flag's value looked at.
-        toml.Error { msg, .. } => fail scootbar.flags.Usage { why: msg }
+        // Every flag's value was looked at before.
         Refused { why } => fail scootbar.flags.Usage { why }
     }
     // An output's own table is told apart from the shared settings, so it is

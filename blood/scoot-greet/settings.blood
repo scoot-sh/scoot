@@ -28,7 +28,7 @@ pub struct Settings {
     /// The screen reader, and whether it starts with the screen.
     pub reader: Vec<str>
     pub reader_starts: bool = false
-    pub rest: Vec<scootui.draw.look.Key> = []
+    pub rest: Vec<toml.Entry> = []
 }
 
 pub fn Settings.new() -> Settings { Settings { reader: ["orca"] } }
@@ -97,7 +97,7 @@ priv fn Settings.set(mut s: Settings, key: str, value: toml.Value, mut notes: Ve
                 }
             }
         }
-        _ => s.rest.push(scootui.draw.look.Key { name: key.clone(), value: value.clone() })
+        _ => s.rest.push(toml.Entry { key: key.clone(), value: value.clone() })
     }
 }
 

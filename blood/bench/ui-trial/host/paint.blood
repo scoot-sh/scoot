@@ -150,7 +150,7 @@ priv fn has(marks: Vec<Mark>, near: u64, key: u64) -> bool {
 }
 
 /// Paints what is stale, and tells where that was.
-pub fn Painter.paint(mut p: Painter, mut text: scootkit.font.Text) -> scootui.draw.geom.Rect needs { std.os.Libc } {
+pub fn Painter.paint(mut p: Painter, mut text: scoot_host.font.Text) -> scootui.draw.geom.Rect needs { std.os.Libc } {
     let area = p.stale
     p.stale = scootui.draw.geom.NONE
     if area.is_empty() { return area }
@@ -257,7 +257,7 @@ pub fn Painter.keep(mut p: Painter, rgba: [u8], width: i64, height: i64) -> ui.I
     ui.ImageId { raw: p.pictures.len().to_u32() }
 }
 
-priv fn Painter.words(mut p: Painter, m: Mark, area: scootui.draw.geom.Rect, mut text: scootkit.font.Text) needs { std.os.Libc } {
+priv fn Painter.words(mut p: Painter, m: Mark, area: scootui.draw.geom.Rect, mut text: scoot_host.font.Text) needs { std.os.Libc } {
     let r = p.core.fb.runs[m.at]
     if r.byte_len == 0 || m.fill[3] == 0 { return }
     let bytes = p.text.view_range(r.byte_off.to_u64(), (r.byte_off + r.byte_len).to_u64())
@@ -291,7 +291,7 @@ priv fn Painter.words(mut p: Painter, m: Mark, area: scootui.draw.geom.Rect, mut
 }
 
 /// What pkg/ui asks of a font while it lays out, answered from scootkit's.
-pub struct Ruler { pub font: scootkit.font.Text }
+pub struct Ruler { pub font: scoot_host.font.Text }
 
 priv fn Ruler.metrics(r: Ruler, em: f32, width: f32, lines: f32) -> ui.engine.GlyphMetrics {
     let line = r.font.line(em)

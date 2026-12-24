@@ -24,7 +24,7 @@ pub struct Dress {
     pub padding: i64
     pub cast: scootkit.depth.Cast
     pub shade: scootkit.tile.Color
-    pub timing: scootbar.slide.Timing
+    pub timing: scootkit.timing.Timing
 }
 
 const BLACK: scootkit.tile.Color = scootkit.tile.Color { r: 0, g: 0, b: 0 }
@@ -56,7 +56,7 @@ pub fn Dress.for_tip(d: Dress, background: scootkit.tile.Color) -> Dress {
     t.fill = scootkit.depth.even(background)
     t.alpha = 255
     t.cast = scootkit.depth.Cast { down: 0, blur: 0, alpha: 0 }
-    t.timing = scootbar.slide.STILL
+    t.timing = scootkit.timing.Timing {}
     t
 }
 
@@ -91,7 +91,7 @@ pub struct Brush {
 pub fn Brush.new() -> Brush { Brush {} }
 
 /// Paints `rows` of the surface, the card at `y`, into `shared`.
-pub fn Brush.paint(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
+pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
     let most = std.num.max(BAND / (c.width * 4), 1)
     let lo = rows.lo
     while lo < rows.hi {
@@ -104,7 +104,7 @@ pub fn Brush.paint(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas,
 }
 
 /// One band, its first row at row `from` of the surface.
-priv fn Brush.band(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, from: i64) needs { std.os.Libc } {
+priv fn Brush.band(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, from: i64) needs { std.os.Libc } {
     let p = c.plan
     let across = scootkit.tile.Span { lo: c.x, hi: c.x + p.width }
     let card = scootkit.depth.card(across, scootkit.tile.Span { lo: y - from, hi: y - from + p.height }, c.radius)
@@ -122,7 +122,7 @@ priv fn Brush.band(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas,
     trim(mut b.tile, card, p.frame, scootkit.depth.mix(d.fill.bottom, d.hairline.color, d.hairline.alpha), d.fill.bottom)
 }
 
-priv fn Brush.row(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, i: u64, y: i64, top: i64, from: i64) needs { std.os.Libc } {
+priv fn Brush.row(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, i: u64, y: i64, top: i64, from: i64) needs { std.os.Libc } {
     let (p, row) = (c.plan, s.rows[i])
     let lo = c.x + p.frame + p.pad
     let clip = scootkit.tile.Span { lo, hi: std.num.max(c.x + p.width - p.frame - p.pad, lo) }

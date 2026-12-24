@@ -2,7 +2,7 @@
 namespace looks
 
 /// Runs one whose words were found right; false for one that is not here yet.
-pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Notes, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let a = Ask.of(words)
     match a.verb {
         "list" => list(a)?
@@ -25,6 +25,9 @@ pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers, ipc
         "new" => new_look(a)?
         "save" => save(a)?
         "export" => export(a)?
+        "install" => install(a)?
+        "target" => add_target(a)?
+        "watch" => provide { Sockets } { watch_look(a)? }
         _ => return false
     }
     true

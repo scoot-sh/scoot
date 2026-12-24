@@ -1,0 +1,24 @@
+namespace scootkit.area
+
+/// The coverage of the shape whose corners are `corners`, summed.
+priv fn covered(width: u64, height: u64, corners: [(f32, f32)]) -> f32 {
+    let area = Area { stride: width + 2, height: height.to_i64() }
+    let cells: Vec<f32> = Vec.filled((width + 2) * height, 0.0)
+    for i in 0..corners.len() {
+        let (from, to) = (corners[i], corners[(i + 1) % corners.len()])
+        area.line(mut cells, from.0, from.1, to.0, to.1)
+    }
+    let sum: f32 = 0.0
+    for y in 0..height {
+        let row: f32 = 0.0
+        for x in 0..width {
+            row += cells[y * (width + 2) + x]
+            sum += std.f32.abs(row)
+        }
+    }
+    sum
+}
+
+test "a square covers exactly its area" { assert std.f32.abs(covered(4, 4, [(0.5, 1.0), (3.0, 1.0), (3.0, 2.5), (0.5, 2.5)]) - 3.75) < 0.001 }
+
+test "a slope across several cells keeps its area" { assert std.f32.abs(covered(6, 2, [(0.0, 0.0), (6.0, 0.0), (0.0, 2.0)]) - 6.0) < 0.001 }

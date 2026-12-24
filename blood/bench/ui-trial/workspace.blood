@@ -1,1 +1,1 @@
-Workspace { members: ["kit/scootkit", "kit/scootui", "items", "panel", "host", "cpu", "hand"] }
+Workspace { members: ["kit/scootkit", "kit/scootui", "kit/scoot-look", "items", "panel", "host", "cpu", "hand"] }

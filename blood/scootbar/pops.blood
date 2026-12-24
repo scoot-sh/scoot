@@ -157,7 +157,7 @@ pub fn Pops.at(p: Pops, kind: Kind) -> Option<u64> { p.all.find_index { x => x.o
 /// for the way it slides.
 priv fn Order.room(o: Order) -> scootbar.chrome.Room {
     let cast = scootbar.chrome.scaled(o.dress.cast, o.scale)
-    let way = if o.dress.timing.active() { scootbar.layout.device(scootbar.slide.ROOM, o.scale) } else { 0 }
+    let way = if o.dress.timing.moves() { scootbar.layout.device(scootbar.slide.ROOM, o.scale) } else { 0 }
     if cast.alpha == 0 { return scootbar.chrome.Room { top: way, right: way, bottom: way, left: way } }
     scootbar.chrome.Room { top: std.num.max(cast.blur - cast.down, 0) + way, right: cast.blur + way, bottom: std.num.max(cast.blur + cast.down, 0) + way, left: cast.blur + way }
 }
@@ -169,8 +169,8 @@ pub fn Order.frame(o: Order) -> i64 { scootbar.layout.device(1, o.scale) }
 
 pub fn Order.em(o: Order) -> f32 { (o.letters * o.scale).to_f32() / 120.0 }
 
-pub fn Order.plan(o: Order, s: scootbar.sheet.Sheet, t: scootkit.font.Text) -> scootbar.sheet_plan.Plan {
-    if o.kind == .Tip { scootbar.sheet_plan.of_tip(s, t, o.em(), o.pad(), o.frame()) } else { scootbar.sheet_plan.of(s, t, o.em(), o.pad(), o.frame()) }
+pub fn Order.plan(o: Order, s: scootbar.sheet.Sheet, mut t: scootbar.letters.Letters) -> scootbar.sheet_plan.Plan {
+    if o.kind == .Tip { scootbar.sheet_plan.of_tip(s, mut t, o.em(), o.pad(), o.frame()) } else { scootbar.sheet_plan.of(s, mut t, o.em(), o.pad(), o.frame()) }
 }
 
 /// The surface `plan` needs, in logical pixels.
@@ -193,14 +193,14 @@ priv fn Order.canvas(o: Order, plan: scootbar.sheet_plan.Plan, size: (i64, i64))
 }
 
 /// Whether anything shows through it somewhere.
-fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.active() }
+fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.moves() }
 
 /// Opens one. `serial` is the press that asked for it, by which it gets all
 /// presses and keys until it closes.
-pub fn Pops.open(mut p: Pops, mut l: scootbar.link.Link, o: Order, move sheet: scootbar.sheet.Sheet, t: scootkit.font.Text, serial: Option<u32>) {
+pub fn Pops.open(mut p: Pops, mut l: scootbar.link.Link, o: Order, move sheet: scootbar.sheet.Sheet, mut t: scootbar.letters.Letters, serial: Option<u32>) {
     if p.shell == 0 { p.shell = l.bind_shell(l.shell_name ?? 0) }
     p.nums += 1
-    let plan = o.plan(sheet, t)
+    let plan = o.plan(sheet, mut t)
     let size = o.asks(plan)
     let x = Pop { num: p.nums, order: o, serial, canvas: o.canvas(plan, size), size, told: size, sheet }
     x.surface = l.make(l.compositor, 0, .Pop(.Face), x.num, 0)
@@ -378,9 +378,9 @@ pub fn Pop.handle(mut x: Pop, hand: scootbar.sheet_hand.Hand) {
 
 /// Takes `spare` for what it shows if it fits the surface as it is. False if a new
 /// one is needed.
-pub fn Pops.refill(mut p: Pops, i: u64, t: scootkit.font.Text) -> bool {
+pub fn Pops.refill(mut p: Pops, i: u64, mut t: scootbar.letters.Letters) -> bool {
     if p.spare.same(p.all[i].sheet) { return true }
-    let plan = p.all[i].order.plan(p.spare, t)
+    let plan = p.all[i].order.plan(p.spare, mut t)
     let asks = p.all[i].order.asks(plan)
     let size = p.all[i].size
     // A tooltip may be smaller than its surface; a popup is its surface.
@@ -400,8 +400,8 @@ priv fn Pop.take(mut x: Pop, mut sheet: scootbar.sheet.Sheet, plan: scootbar.she
 }
 
 /// Dresses it as `o` says, with `spare` on it. False if that takes a new surface.
-pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, t: scootkit.font.Text) -> bool needs { scootkit.sys.Sys } {
-    let plan = o.plan(p.spare, t)
+pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, mut t: scootbar.letters.Letters) -> bool needs { scootkit.sys.Sys } {
+    let plan = o.plan(p.spare, mut t)
     let (asks, size, was) = (o.asks(plan), p.all[i].size, p.all[i].order)
     let canvas = o.canvas(plan, size)
     if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
@@ -417,7 +417,7 @@ pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, t:
 
 /// Draws each that would look different, at `now`. Returns the one there is no
 /// memory for.
-pub fn Pops.draw(mut p: Pops, mut l: scootbar.link.Link, mut t: scootkit.font.Text, now: u64) -> Option<Kind> needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+pub fn Pops.draw(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, now: u64) -> Option<Kind> needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     for i in 0..p.all.len() {
         if !p.all[i].dirty || !p.all[i].ready { continue }
         if !p.all[i].draw(mut p.brush, mut p.areas, mut l, mut t, now)? { return .Some(p.all[i].order.kind) }
@@ -426,7 +426,7 @@ pub fn Pops.draw(mut p: Pops, mut l: scootbar.link.Link, mut t: scootkit.font.Te
 }
 
 /// False if there is no memory to draw in.
-priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: Vec<scootbar.region.Area>, mut l: scootbar.link.Link, mut t: scootkit.font.Text, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: Vec<scootbar.region.Area>, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     let timing = x.order.dress.timing
     x.life = x.life.at(timing, now)
     x.now.hand = x.hand

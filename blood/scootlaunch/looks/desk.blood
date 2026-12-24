@@ -1,0 +1,86 @@
+/// A look's desktop in small: its bar, a terminal, a player and a browser, drawn
+/// over its wallpaper in its own colors.
+namespace scootlaunch.looks
+
+priv fn near(v: f64) -> i64 { v.round().to_i64() }
+
+priv fn box(x: i64, y: i64, w: i64, h: i64) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x, y, w, h } }
+
+priv fn lay(mut on: scootui.draw.layer.Layer, r: scootui.draw.geom.Rect, radius: i64, color: scootkit.tile.Color, alpha: u32) { on.fill(scootui.draw.layer.rounded(r, radius), scootui.draw.layer.Ink { color, alpha }) }
+
+/// Lines of text: a color and a share of `room` each, three lines apart.
+priv struct Lines { x: i64, y: i64, room: i64, high: i64, end: i64, alpha: u32 }
+
+priv fn Lines.put(l: Lines, mut on: scootui.draw.layer.Layer, i: i64, color: scootkit.tile.Color, share: f64) {
+    let y = l.y + i * 3 * l.high
+    if y + l.high <= l.end { lay(mut on, box(l.x, y, near(l.room.to_f64() * share), l.high), l.high / 2, color, l.alpha) }
+}
+
+pub fn desk(mut on: scootui.draw.layer.Layer, c: Card) {
+    // A pixel of a usual output, drawn somewhat larger than life.
+    let k = on.width.to_f64() / 1920.0
+    let gap = std.num.max(near(12.0 * 1.6 * k), 2)
+    let bar = box(gap, gap, scootui.draw.geom.less(on.width, 2 * gap), std.num.max(near(34.0 * 1.4 * k), 4))
+    let radius = std.num.max(near(c.radius.to_f64() * 1.4 * k), 1)
+    let ring = std.num.max(near(c.ring.to_f64() * 1.6 * k), 1)
+    let line = std.num.max(near(on.height.to_f64() / 60.0), 2)
+    paint_bar(mut on, c, bar)
+
+    let top = gap + bar.h + gap
+    let body = scootui.draw.geom.less(on.height, top + gap)
+    let span = scootui.draw.geom.less(on.width, 3 * gap).to_f64()
+    let (left, right) = (near(span * 0.27), near(span * 0.33))
+    let upper = near(scootui.draw.geom.less(body, gap).to_f64() * 0.58)
+    let term = box(gap, top, left, upper)
+    let player = box(gap, top + upper + gap, left, scootui.draw.geom.less(body, upper + gap))
+    let web = box(2 * gap + left, top, right, body)
+    let window = scootui.draw.layer.level(std.f64.max(c.terminal, 0.82).to_f32())
+    on.stroke(scootui.draw.layer.rounded(term.grow(ring), radius + ring), ring, scootui.draw.layer.solid(c.focus))
+    lay(mut on, term, radius, c.background, window)
+    lay(mut on, player, radius, c.background, window)
+    lay(mut on, web, radius, c.surface, 255)
+
+    let pad = std.num.max(near(term.w.to_f64() * 0.12), 2)
+    let said = Lines { x: term.x + pad, y: term.y + pad, room: scootui.draw.geom.less(term.w, 2 * pad), high: line, end: term.bottom(), alpha: 230 }
+    said.put(mut on, 0, c.term[2], 0.38)
+    said.put(mut on, 1, c.term[0], 0.64)
+    said.put(mut on, 2, c.term[4], 0.52)
+    said.put(mut on, 3, c.term[1], 0.70)
+    said.put(mut on, 4, c.term[3], 0.30)
+    said.put(mut on, 5, c.dim, 0.46)
+
+    let side = near(player.h.to_f64() * 0.6)
+    let art = box(player.x + pad, player.y + scootui.draw.geom.less(player.h, side) / 2, side, side)
+    on.fill_graded(scootui.draw.layer.rounded(art, std.num.max(radius / 2, 1)), scootui.draw.layer.Grade { top: c.accent, bottom: c.hover }, 255)
+    let from = art.right() + pad
+    let room = scootui.draw.geom.less(player.right(), from + pad).to_f64()
+    let middle = scootui.draw.geom.less(player.y + player.h / 2, 2 * line)
+    lay(mut on, box(from, middle, near(room * 0.70), line), line / 2, c.foreground, 255)
+    lay(mut on, box(from, middle + 2 * line, near(room * 0.45), line), line / 2, c.dim, 255)
+
+    let pad = std.num.max(near(web.w.to_f64() * 0.12), 2)
+    let room = scootui.draw.geom.less(web.w, 2 * pad)
+    let hero = box(web.x + pad, web.y + pad, room, near(web.h.to_f64() * 0.3))
+    lay(mut on, hero, std.num.max(radius / 2, 1), c.accent, 115)
+    let page = Lines { x: hero.x, y: hero.bottom() + pad, room, high: line, end: web.bottom(), alpha: 255 }
+    page.put(mut on, 0, c.foreground, 0.60)
+    page.put(mut on, 1, c.dim, 0.88)
+    page.put(mut on, 2, c.dim, 0.80)
+    page.put(mut on, 3, c.dim, 0.84)
+    page.put(mut on, 4, c.dim, 0.52)
+}
+
+/// Four workspaces, the first the one in use, and a clock.
+priv fn paint_bar(mut on: scootui.draw.layer.Layer, c: Card, bar: scootui.draw.geom.Rect) {
+    lay(mut on, bar, bar.h / 2, c.background, scootui.draw.layer.level(c.bar.to_f32()))
+    let h = bar.h.to_f64()
+    let high = std.num.max(near(h * 0.34), 1)
+    let x = bar.x + near(h * 0.4)
+    for i in 0..4 {
+        let w = if i == 0 { near(h * 0.9) } else { high }
+        lay(mut on, box(x, bar.y + (bar.h - high) / 2, w, high), high / 2, if i == 0 { c.accent } else { c.foreground }, if i == 0 { 255 } else { 89 })
+        x += w + std.num.max(near(h * 0.25), 1)
+    }
+    let (w, high) = (near(h * 1.6), std.num.max(near(h * 0.26), 1))
+    lay(mut on, box(scootui.draw.geom.less(bar.right(), w + near(h * 0.4)), bar.y + (bar.h - high) / 2, w, high), high / 2, c.foreground, 179)
+}

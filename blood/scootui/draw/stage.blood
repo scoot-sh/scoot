@@ -1,0 +1,153 @@
+/// A picture that is painted once and shown many times, a little smaller or
+/// fainter each time, as a panel is while it comes and goes.
+namespace scootui.draw.stage
+
+/// Rows that are worked out at a time.
+pub const ROWS: i64 = 16
+
+pub struct Stage {
+    /// The picture as it is at rest.
+    pub scene: scootui.draw.layer.Layer
+    /// Rows of it as they are to be shown, after `pose`.
+    pub shown: scootui.draw.layer.Layer
+    /// One row between two, a channel in every 16 bits.
+    priv between: Vec<u64>
+}
+
+pub fn Stage.new() -> Stage { Stage { scene: blank(), shown: blank(), between: [] } }
+
+priv fn blank() -> scootui.draw.layer.Layer { scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 } }
+
+/// Makes room for a picture of this size. What was there is lost.
+pub fn Stage.fit(mut s: Stage, width: i64, height: i64) {
+    s.scene.width = width
+    s.scene.height = height
+    s.scene.pixels.resize_u8((width * height * 4).to_u64(), 0)
+    s.shown.width = width
+    s.shown.height = std.num.min(ROWS, height)
+    s.shown.pixels.resize_u8((width * s.shown.height * 4).to_u64(), 0)
+    s.between.clear()
+    for _ in 0..width { s.between.push(0) }
+}
+
+/// Puts `band`, as wide as the picture, into it from row `y` on.
+pub fn Stage.keep(mut s: Stage, band: scootui.draw.layer.Layer, y: i64) {
+    let row = (s.scene.width * 4).to_u64()
+    let rows = std.num.min(band.height, s.scene.height - y)
+    if rows > 0 { s.scene.pixels.copy_from_slice(y.to_u64() * row, band.pixels, 0, rows.to_u64() * row) }
+}
+
+const LANES: u64 = 0x00ff_00ff_00ff_00ff
+const ODD: u64 = 0x0000_ffff_0000_ffff
+
+/// A pixel with each channel in 16 bits of its own, and back.
+priv fn wide(p: u32) -> u64 {
+    let x = p.to_u64()
+    x & 0xff | (x & 0xff00) << 8 | (x & 0xff_0000) << 16 | (x & 0xff00_0000) << 24
+}
+priv fn narrow(w: u64) -> u32 { (w & 0xff | w >> 8 & 0xff00 | w >> 16 & 0xff_0000 | w >> 24 & 0xff00_0000).to_u32() }
+
+/// `alpha` of 255 of every channel, to the nearest.
+@overflow(wrap)
+priv fn faint(w: u64, alpha: u64) -> u64 {
+    let v = w * alpha + 0x0080_0080_0080_0080
+    (v + (v >> 8 & LANES)) >> 8 & LANES
+}
+
+/// `a` and `b`, whose channels are 256 times too large, mixed 256ths of the way.
+@overflow(wrap)
+priv fn across(a: u64, b: u64, way: u64) -> u64 {
+    let (left, half) = (256 - way, 0x0000_8000_0000_8000u64)
+    let low = (a & ODD) * left + (b & ODD) * way + half
+    let high = (a >> 16 & ODD) * left + (b >> 16 & ODD) * way + half
+    low >> 16 & 0x0000_00ff_0000_00ff | high & 0x00ff_0000_00ff_0000
+}
+
+/// The two pixels of `length` around `at`, in 65536ths, and the way between them.
+priv fn around(at: i64, length: i64) -> (i64, i64, u64) {
+    let at = std.num.max(at, 0)
+    let low = std.num.min(at >> 16, length - 1)
+    let high = std.num.min(low + 1, length - 1)
+    (low, high, if low == high { 0 } else { (at >> 8 & 0xff).to_u64() })
+}
+
+/// Works out `rows` rows from `y` on, at most `ROWS`, of the picture at `scale` of
+/// its size about its middle and at `alpha` of 255. They are in `shown` then.
+@budget(max_heap_allocs: 0)
+pub fn Stage.pose(mut s: Stage, y: i64, rows: i64, scale: f32, alpha: u32) {
+    let (w, h) = (s.scene.width, s.scene.height)
+    for i in 0..s.shown.height { s.shown.set(0, w, i, 0) }
+    // Within a 256th it is its own size, and nothing is lost between pixels.
+    let same = (scale - 1.0).abs() < 1.0 / 256.0
+    let (dw, dh) = if same { (w, h) } else { (sized(w, scale), sized(h, scale)) }
+    // Down to the lower number when it is larger, as when it is smaller.
+    let (left, top) = ((w - dw) >> 1, (h - dh) >> 1)
+    let (step_x, step_y) = ((w << 16) / dw, (h << 16) / dh)
+    let a = alpha.to_u64()
+    for i in 0..std.num.min(rows, s.shown.height) {
+        let at = y + i - top
+        if at < 0 || at >= dh || alpha == 0 { continue }
+        let to = (i * w).to_u64()
+        if same {
+            let from = (at * w).to_u64()
+            for x in 0..w.to_u64() {
+                let p = std.bytes.load_u32_le(s.scene.pixels, (from + x) * 4)
+                if p != 0 { s.shown.pixels.put_u32_le((to + x) * 4, if alpha == 255 { p } else { narrow(faint(wide(p), a)) }) }
+            }
+            continue
+        }
+        let (upper, lower, down) = around(at * step_y + step_y / 2 - 0x8000, h)
+        if !s.blend_rows(upper, lower, down) { continue }
+        let (from, end) = (std.num.max(left, 0), std.num.min(left + dw, w))
+        let fx = (from - left) * step_x + step_x / 2 - 0x8000
+        // Most neighbors are alike, and then it does not matter how far between
+        // them this is.
+        let (last, shown): (u64, u32) = (0, 0)
+        for x in from..end {
+            let (l, r, way) = around(fx, w)
+            fx += step_x
+            let (p, q) = (s.between[l.to_u64()], s.between[r.to_u64()])
+            if p | q == 0 { continue }
+            if p != q || p != last {
+                let mixed = across(p, q, way)
+                shown = narrow(if alpha == 255 { mixed } else { faint(mixed, a) })
+                last = if p == q { p } else { 0 }
+            }
+            s.shown.pixels.put_u32_le((to + x.to_u64()) * 4, shown)
+        }
+    }
+}
+
+priv fn sized(length: i64, scale: f32) -> i64 { std.num.clamp((length.to_f64() * scale.to_f64()).round().to_i64(), 1, 8192) }
+
+/// Mixes two rows into `between`; false when both are clear.
+@overflow(wrap)
+priv fn Stage.blend_rows(mut s: Stage, upper: i64, lower: i64, down: u64) -> bool {
+    let w = s.scene.width.to_u64()
+    let (a, b) = (upper.to_u64() * w, lower.to_u64() * w)
+    let any: u64 = 0
+    let (p, q, v): (u32, u32, u64) = (0, 0, 0)
+    for x in 0..w {
+        let (up, low) = (std.bytes.load_u32_le(s.scene.pixels, (a + x) * 4), std.bytes.load_u32_le(s.scene.pixels, (b + x) * 4))
+        if up != p || low != q {
+            p = up
+            q = low
+            v = wide(up) * (256 - down) + wide(low) * down
+            any |= v
+        }
+        s.between[x] = v
+    }
+    any != 0
+}
+
+/// Lays `band` over this one, its left edge at `x`.
+pub fn over(mut on: scootui.draw.layer.Layer, band: scootui.draw.layer.Layer, x: i64) {
+    let wide = std.num.min(band.width, on.width - x)
+    for y in 0..std.num.min(band.height, on.height) {
+        let from = (y * band.width).to_u64()
+        for i in 0..std.num.max(wide, 0) {
+            let p = std.bytes.load_u32_le(band.pixels, (from + i.to_u64()) * 4)
+            if p != 0 { on.lay(x + i, y, p) }
+        }
+    }
+}

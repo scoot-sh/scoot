@@ -141,6 +141,7 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
     s.stale = true
     s.refused = false
     s.dress_center()
+    s.dress_toast()
 }
 
 /// What follows from settings and look together.

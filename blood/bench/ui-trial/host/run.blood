@@ -12,7 +12,7 @@ pub fn run<S, Msg: std.Clone + std.Storable>(
     before: |mut S, mut Painter| -> (),
     draw: |S, mut ui.View<Msg>| -> () from { draw },
     on: |mut S, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { on },
-) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scootkit.font.Unusable } {
+) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scoot_host.font.Unusable } {
     let host = Host.open(panel)?
     let scene = ui.Scene.new<Msg>(panel.width, panel.height)
     before(mut state, mut host.painter)

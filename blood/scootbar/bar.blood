@@ -38,6 +38,9 @@ pub struct Bar {
     waits: scootkit.turn.Turn<scootbar.modules.Source> = scootkit.turn.Turn.new()
     options: Options
     config: scootbar.config.Config
+    /// What the config was made of.
+    basis: scootbar.config.Basis
+    glide: scootbar.fade.Glide = scootbar.fade.Glide.rest()
     server: scootkit.control.Server
     hidden: bool = false
     stop: bool = false
@@ -46,16 +49,17 @@ pub struct Bar {
 pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o => o.id == output } }
 
 /// Runs until it is told to stop, or the compositor goes.
-pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
+pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
-    let config = settings(options, true, scootbar.style.GAP)?
-    let text = open_font(config.font)?
+    let (fresh, text) = beginning(options)?
+    tell(fresh.notes)
+    let config = fresh.config.clone()
     let socket = connect()?
     let timer = std.os.into_raw(scootkit.sys.timer()?)
     let server = try { scootkit.control.Server.claim("scootbar", scootkit.control.socket_path("scootbar")?)? } catch {
         scootkit.control.Unusable { why } => fail Stopped { why }
     }
-    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, server }
+    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server }
     b.open_modules()
     let ended: Option<str> = try {
         b.turn()?
@@ -131,6 +135,7 @@ priv fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std
             // A minute is long enough to try for clients again.
             if part == .Clock { b.server.rested() }
         }
+        .Fade => b.fade()
         .Titles => if b.pace.armed { b.pace.rang() }
         // Nothing but to look, which every turn does.
         .Pops => {}

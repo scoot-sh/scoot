@@ -6,7 +6,7 @@ pub fn Config.set(mut c: Config, table: str, option: str, key: str, value: toml.
     match table {
         "bar" => scootbar.style.set_bar(mut c, key, option, value)?
         "colors" => scootbar.style.set_colors(mut c.look, key, option, value)?
-        "effects" => scootbar.style.set_effects(mut c.look, key, option, value)?
+        "effects" => scootbar.style.set_effects(mut c, key, option, value)?
         _ => {
             let .Some(m) = scootbar.module.Module.of(table) else { return unknown(key)? }
             if m == .Battery && option == "on-low" { c.on_low = low(key, value)? }
@@ -32,6 +32,7 @@ priv fn Config.set_module(mut c: Config, m: scootbar.module.Module, option: str,
         .Bluetooth => scootbar.bus_config.bluetooth(mut c.bluetooth, option, key, value)?
         .Tray => if option == "scroll-convention" { c.tray.qt = one_of(key, value, ["gtk", "qt"])? == 1 } else { return unknown(key)? }
         .Power => power(mut c.power, option, key, value)?
+        .Looks => if option == "icon" { c.looks.icon = glyph(key, value)? } else { return unknown(key)? }
         .Custom(_) => return unknown(key)?
     }
 }

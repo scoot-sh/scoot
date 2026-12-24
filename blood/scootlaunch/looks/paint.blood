@@ -1,0 +1,368 @@
+/// Paints the gallery: the pane, its head, and a column for each look. What is
+/// behind and what never changes is painted once for each size and look; a key
+/// costs the head's two texts and the columns in sight. A desktop in small is
+/// drawn once and copied from then on.
+namespace scootlaunch.looks
+
+/// The gallery's own colors: those of the look that is worn.
+@derive(Copy, Eq)
+pub struct Skin {
+    pub surface: scootkit.tile.Color
+    pub words: scootkit.tile.Color
+    pub dim: scootkit.tile.Color
+    pub accent: scootkit.tile.Color
+    pub radius: i64
+    pub weight: i64
+    pub shadow: Option<scoot_look.Shadow>
+}
+
+pub fn Skin.of(l: scootlaunch.look.Look) -> Skin { Skin { surface: l.surface, words: l.foreground, dim: l.dim, accent: l.accent, radius: std.num.min(l.radius, 24), weight: l.weight, shadow: l.shadow } }
+
+/// Text sizes.
+priv const TITLE: f32 = 17.0
+priv const NAMES: f32 = 14.0
+priv const BODY: f32 = 12.0
+priv const KEYS: f32 = 11.0
+priv const BOLD: i64 = 700
+
+/// A look's pictures: its wallpaper made small, and what was drawn from that.
+priv struct Thumb {
+    sample: Option<Sample> = .None
+    asked: bool = false
+    /// There is no more to come.
+    settled: bool = false
+    own: Option<scootui.draw.layer.Layer> = .None
+    mini: Option<scootui.draw.layer.Layer> = .None
+}
+
+pub struct Painter {
+    pub skin: Skin
+    pub inks: Inks
+    pub text: scootui.draw.text.Text
+    /// Device pixels to one of the app's.
+    pub scale: f64 = 1.0
+    thumbs: Vec<Thumb> = []
+    /// The look in focus in another's wallpaper, and which these are.
+    worn: Option<scootui.draw.layer.Layer> = .None
+    worn_of: (u64, u64)
+    /// The whole surface without what changes, and with it.
+    under: scootui.draw.layer.Layer
+    pub page: scootui.draw.layer.Layer
+    /// The columns, with room for one more at each side: one that is half out of
+    /// sight is cut when this is laid on the page.
+    strip: scootui.draw.layer.Layer
+    line: Vec<u8> = []
+    /// Everything is to be painted, not the changing part alone.
+    pub fresh: bool = true
+    /// What is on the page shows all there is.
+    pub drawn: bool = false
+}
+
+pub fn Painter.new(skin: Skin, move text: scootui.draw.text.Text, looks: u64) -> Painter {
+    let p = Painter { skin, inks: inks(skin.surface, skin.words, skin.dim), text: move text, under: scootui.draw.layer.blank(0, 0), page: scootui.draw.layer.blank(0, 0), strip: scootui.draw.layer.blank(0, 0), worn_of: (0, 0) }
+    for _ in 0..looks { p.thumbs.push(Thumb {}) }
+    p
+}
+
+/// Wears another look.
+pub fn Painter.wear(mut p: Painter, skin: Skin) {
+    if skin == p.skin { return }
+    p.skin = skin
+    p.inks = inks(skin.surface, skin.words, skin.dim)
+    p.fresh = true
+}
+
+pub fn Painter.pending(p: Painter) -> i64 {
+    let n: i64 = 0
+    for t in p.thumbs { if !t.settled { n += 1 } }
+    n
+}
+
+/// Forgets which samples were asked for: they are wanted in another size.
+pub fn Painter.ask_again(mut p: Painter) {
+    for i in 0..p.thumbs.len() { p.thumbs[i].asked = false; p.thumbs[i].settled = false }
+    p.drawn = false
+}
+
+/// The next look, those near `focus` first, whose sample is to be asked for.
+pub fn Painter.unasked(mut p: Painter, focus: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least = std.u64.MAX
+    for i in 0..p.thumbs.len() {
+        let far = if i > focus { i - focus } else { focus - i }
+        if !p.thumbs[i].asked && far < least { best = .Some(i); least = far }
+    }
+    if best is .Some(i) { p.thumbs[i].asked = true }
+    best
+}
+
+pub fn Painter.settle(mut p: Painter, card: u64, move sample: Option<Sample>) {
+    p.thumbs[card] = Thumb { sample, asked: true, settled: true }
+    if p.worn_of.0 == card || p.worn_of.1 == card { p.worn = .None }
+    p.drawn = false
+}
+
+fn Painter.px(p: Painter, v: i64) -> i64 { (v.to_f64() * p.scale).round().to_i64() }
+priv fn Painter.em(p: Painter, v: f32) -> f32 { v * p.scale.to_f32() }
+
+priv fn Painter.box(p: Painter, r: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
+    let (x, y) = (p.px(r.x), p.px(r.y))
+    scootui.draw.geom.Rect { x, y, w: p.px(r.right()) - x, h: p.px(r.bottom()) - y }
+}
+
+priv fn Painter.run(p: Painter, em: f32, bold: bool) -> scootui.draw.text.Run { scootui.draw.text.Run { em: p.em(em), weight: if bold { BOLD } else { p.skin.weight } } }
+
+priv fn sized(mut l: scootui.draw.layer.Layer, width: i64, height: i64) {
+    let size = (width * height * 4).to_u64()
+    if l.pixels.len() != size { l.pixels = Vec.zeroed_u8(size) }
+    l.width = width
+    l.height = height
+}
+
+/// The line of `words` with its middle at row `mid`.
+priv fn say(mut t: scootui.draw.text.Text, mut on: scootui.draw.layer.Layer, words: [u8], run: scootui.draw.text.Run, x: i64, mid: i64, color: scootkit.tile.Color, clip: scootui.draw.geom.Rect) {
+    t.draw(mut on, words, run, 0.0, x, t.baseline(run.em, 0) + mid, scootui.draw.layer.solid(color), clip)
+}
+
+/// The same, cut to `room`.
+priv fn Painter.say_in(mut p: Painter, words: [u8], run: scootui.draw.text.Run, x: i64, mid: i64, color: scootkit.tile.Color, clip: scootui.draw.geom.Rect, room: i64) {
+    if p.text.measure(words, run) <= room { return say(mut p.text, mut p.strip, words, run, x, mid, color, clip) }
+    p.line.clear()
+    p.text.cut(words, run, room, mut p.line)
+    say(mut p.text, mut p.strip, p.line, run, x, mid, color, clip)
+}
+
+/// Paints the page of `width` by `height`; what of it is new.
+pub fn Painter.paint(mut p: Painter, m: Model, g: Place, b: Behind, at: Spot, width: i64, height: i64) -> scootui.draw.geom.Rect {
+    let all = scootui.draw.geom.Rect { x: 0, y: 0, w: width, h: height }
+    if p.page.width != width || p.page.height != height { p.fresh = true }
+    let changes = all
+    if p.fresh {
+        sized(mut p.under, width, height)
+        sized(mut p.page, width, height)
+        p.paint_under(g, b, at)
+    } else { changes = scootui.draw.geom.Rect { x: 0, y: p.px(PAD), w: width, h: p.px(g.top) + p.px(g.tall) - p.px(PAD) } }
+    let row = (width * 4).to_u64()
+    p.page.pixels.copy_from_slice(changes.y.to_u64() * row, p.under.pixels, changes.y.to_u64() * row, changes.h.to_u64() * row)
+    p.paint_head(m, g)
+    p.paint_strip(m, g)
+    p.lay_strip(g)
+    p.fresh = false
+    p.drawn = p.pending() == 0
+    changes
+}
+
+priv fn Painter.head_mid(p: Painter) -> i64 { p.px(PAD) + p.px(HEAD) / 2 }
+
+/// The shadow, the pane on what is behind it, its title and the keys.
+priv fn Painter.paint_under(mut p: Painter, g: Place, b: Behind, at: Spot) {
+    let pane = scootui.draw.layer.blank(p.px(g.width), p.px(g.height))
+    b.paint(mut pane, at, p.skin.surface, p.inks.tint)
+    let edge = scootui.draw.layer.rounded(pane.all(), p.px(p.skin.radius))
+    pane.stroke(edge, std.num.max(p.px(1), 1), scootui.draw.layer.Ink { color: p.skin.words, alpha: HAIR })
+    say(mut p.text, mut pane, b"Looks", p.run(TITLE, true), p.px(PAD + 4), p.head_mid(), p.skin.words, pane.all())
+    p.paint_keys(mut pane, g)
+    p.under.clear()
+    let spot = scootui.draw.layer.Rounded { rect: scootui.draw.geom.Rect { x: p.px(GAP), y: 0, w: pane.width, h: pane.height }, radius: edge.radius }
+    if p.skin.shadow is .Some(s) {
+        let cast = scootui.draw.layer.Shadow.new((s.blur.to_f64() * p.scale).round().to_i64(), (s.y.to_f64() * p.scale).round().to_i64(), s.alpha.to_u32(), edge.radius)
+        p.under.shadow(cast, spot, scootui.draw.layer.solid(scootui.draw.geom.rgb(0, 0, 0)))
+    }
+    copy(mut p.under, pane, spot.rect.x, 0, edge.radius)
+}
+
+priv struct Hint { keys: [str; 2], says: str }
+priv const HINTS: [Hint; 4] = [Hint { keys: ["Esc", ""], says: "Revert" }, Hint { keys: ["Enter", ""], says: "Keep" }, Hint { keys: ["↑", "↓"], says: "Wallpaper" }, Hint { keys: ["←", "→"], says: "Look" }]
+
+/// What the keys do, from the right, as many as there is room for.
+priv fn Painter.paint_keys(mut p: Painter, mut on: scootui.draw.layer.Layer, g: Place) {
+    let (mid, pad, gap, high) = (p.head_mid(), p.px(6), p.px(4), p.px(18))
+    let (small, body) = (p.run(KEYS, false), p.run(BODY, false))
+    let end = on.width - p.px(PAD + 4)
+    let least = p.box(g.field()).right() + p.px(14)
+    for h in HINTS {
+        let width = p.text.measure(std.bytes.of_str(h.says), body) + p.px(5) - gap
+        for k in h.keys { if k != "" { width += p.text.measure(std.bytes.of_str(k), small) + 2 * pad + gap } }
+        if end - width < least { return }
+        let x = end - width
+        for k in h.keys {
+            if k == "" { continue }
+            let w = p.text.measure(std.bytes.of_str(k), small) + 2 * pad
+            on.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x, y: mid - high / 2, w, h: high }, p.px(5)), scootui.draw.layer.solid(p.inks.field))
+            say(mut p.text, mut on, std.bytes.of_str(k), small, x + pad, mid, p.skin.words, on.all())
+            x += w + gap
+        }
+        say(mut p.text, mut on, std.bytes.of_str(h.says), body, x + p.px(5) - gap, mid, p.inks.quiet, on.all())
+        end -= width + p.px(14)
+    }
+}
+
+/// How many there are, and the filter.
+priv fn Painter.paint_head(mut p: Painter, m: Model, g: Place) {
+    let left = p.px(GAP)
+    let mid = p.head_mid()
+    p.line.clear()
+    push_number(mut p.line, if m.shown.len() == 0 { 0 } else { m.focus.to_i64() + 1 })
+    p.line.push_str(" / ")
+    push_number(mut p.line, m.shown.len().to_i64())
+    if m.shown.len() < m.cards.len() { p.line.push_str(" of "); push_number(mut p.line, m.cards.len().to_i64()) }
+    say(mut p.text, mut p.page, p.line, p.run(BODY, false), left + p.px(PAD + 68), mid, p.inks.quiet, p.page.all())
+    let f = p.box(g.field())
+    let field = scootui.draw.geom.Rect { x: f.x + left, y: f.y, w: f.w, h: f.h }
+    p.page.fill(scootui.draw.layer.rounded(field, field.h / 2), scootui.draw.layer.solid(p.inks.field))
+    let run = p.run(BODY + 1.0, false)
+    let x = field.x + p.px(14)
+    let clip = scootui.draw.geom.Rect { x, y: 0, w: scootui.draw.geom.less(field.w, p.px(28)), h: p.page.height }
+    if m.query.len() == 0 { return say(mut p.text, mut p.page, b"Type to filter", run, x, field.y + field.h / 2, p.inks.quiet, clip) }
+    say(mut p.text, mut p.page, m.query, run, x, field.y + field.h / 2, p.skin.words, clip)
+    let (caret, high) = (x + p.text.measure(m.query, run) + p.px(1), p.px(15))
+    if caret < field.right() { p.page.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: caret, y: field.y + (field.h - high) / 2, w: std.num.max(p.px(2), 1), h: high }, 0), scootui.draw.layer.solid(p.skin.accent)) }
+}
+
+priv fn push_number(mut out: Vec<u8>, n: i64) {
+    if n >= 10 { push_number(mut out, n / 10) }
+    out.push_byte('0' + (n % 10).to_u8())
+}
+
+priv fn Painter.paint_strip(mut p: Painter, m: Model, g: Place) {
+    let wide = p.px(g.column)
+    let inner = p.px(g.width) - 2 * p.px(PAD)
+    let size = (p.strip.width, p.strip.height)
+    sized(mut p.strip, inner + 2 * wide, p.px(g.tall))
+    if size == (p.strip.width, p.strip.height) { for y in 0..p.strip.height { p.strip.set(0, p.strip.width, y, 0) } }
+    if m.shown.len() == 0 {
+        p.line.clear()
+        p.line.push_str("No look matches “")
+        p.line.push_bytes(m.query)
+        p.line.push_str("”")
+        let run = p.run(NAMES, false)
+        return say(mut p.text, mut p.strip, p.line, run, p.strip.width / 2 - p.text.measure(p.line, run) / 2, p.strip.height / 3, p.inks.quiet, p.strip.all())
+    }
+    for i in 0..m.shown.len() {
+        let x = p.px(g.column_x(i.to_i64()) - PAD) + wide
+        if x > 0 && x < wide + inner { p.paint_column(m, g, i, x) }
+    }
+}
+
+priv fn Painter.paint_column(mut p: Painter, m: Model, g: Place, i: u64, x: i64) {
+    let card = m.shown[i]
+    let c = m.cards[card]
+    let here = i == m.focus
+    let (wide, inset) = (p.px(g.column), p.px(INSET))
+    let radius = p.px(std.num.max(p.skin.radius - 8, 6))
+    let words = p.skin.words
+    if here {
+        let all = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x, y: 0, w: wide, h: p.strip.height }, radius + p.px(6))
+        p.strip.fill(all, scootui.draw.layer.Ink { color: words, alpha: LIFT })
+        p.strip.stroke(all, std.num.max(p.px(2), 1), scootui.draw.layer.solid(p.skin.accent))
+    }
+    let (w, h) = (p.px(g.thumb_w), p.px(g.thumb_h))
+    p.put_desk(m.cards, card, if here { wearer(card, m.wall) } else { card }, x + inset, inset, w, h, radius)
+    p.strip.stroke(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: x + inset, y: inset, w, h }, radius), std.num.max(p.px(1), 1), scootui.draw.layer.Ink { color: words, alpha: HAIR })
+
+    let (left, room) = (x + p.px(INSET + 4), scootui.draw.geom.less(wide, p.px(2 * INSET + 8)))
+    let clip = scootui.draw.geom.Rect { x: x + inset, y: 0, w: scootui.draw.geom.less(wide, p.px(2 * INSET)), h: p.strip.height }
+    let mid = p.px(g.name_y() - g.top) + p.px(NAME) / 2
+    let run = p.run(NAMES, here)
+    p.say_in(std.bytes.of_str(c.title), run, left, mid, words, clip, room)
+    if m.first is .Some(f) && f.look == c.name {
+        let dot = std.num.max(p.px(6), 2)
+        let small = p.run(KEYS, false)
+        // Its room is reckoned as if the name were not bold.
+        let from = left + std.num.min(p.text.measure(std.bytes.of_str(c.title), p.run(NAMES, false)), room) + p.px(8)
+        let tag = p.text.measure(b"Current", small)
+        if from + dot + p.px(5) + tag <= x + wide {
+            p.strip.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: from, y: mid - dot / 2, w: dot, h: dot }, dot / 2), scootui.draw.layer.solid(p.skin.accent))
+            p.say_in(b"Current", p.run(KEYS, true), from + dot + p.px(5), mid, words, clip, tag)
+        }
+    }
+    p.paint_words(std.bytes.of_str(c.words.trim()), left, p.px(g.words_y() - g.top), clip, room)
+    let first = if here { g.first } else { 0 }
+    for r in 0..g.rows {
+        let k = (first + r).to_u64()
+        if k >= m.cards.len() { return }
+        p.paint_row(m, card, k, here && k == m.wall, scootui.draw.geom.Rect { x: x + inset, y: p.px(g.row_y(r) - g.top), w: clip.w, h: p.px(ROW) }, radius, clip)
+    }
+}
+
+/// What a look says of itself, on two lines.
+priv fn Painter.paint_words(mut p: Painter, words: [u8], x: i64, top: i64, clip: scootui.draw.geom.Rect, room: i64) {
+    let run = p.run(BODY, false)
+    let from: u64 = 0
+    for line in 0..WORD_LINES {
+        while from < words.len() && words[from] == ' ' { from += 1 }
+        if from >= words.len() { return }
+        let end = words.len()
+        let last = line == WORD_LINES - 1
+        if !last && p.text.measure(words[from..], run) > room {
+            for i in from + 1..words.len() {
+                if words[i] != ' ' { continue }
+                if p.text.measure(words[from..i], run) > room { break }
+                end = i
+            }
+        }
+        p.say_in(words[from..end], run, x, top + p.px(line * LINE) + p.px(LINE) / 2, p.inks.quiet, clip, room)
+        from = end
+    }
+}
+
+/// A wallpaper that a look may wear.
+priv fn Painter.paint_row(mut p: Painter, m: Model, card: u64, k: u64, chosen: bool, row: scootui.draw.geom.Rect, radius: i64, clip: scootui.draw.geom.Rect) {
+    if chosen { p.strip.fill(scootui.draw.layer.rounded(row, radius), scootui.draw.layer.solid(p.inks.chosen)) }
+    let of = wearer(card, k)
+    let (w, h, pad) = (p.px(MINI_W), p.px(MINI_H), p.px(4))
+    let stale = if p.thumbs[of].mini is .Some(l) { l.width != w || l.height != h } else { true }
+    if stale {
+        let l = scootui.draw.layer.blank(w, h)
+        cover(mut l, p.thumbs[of].sample, m.cards[of].fill)
+        p.thumbs[of].mini = .Some(move l)
+    }
+    if p.thumbs[of].mini is .Some(l) { copy(mut p.strip, l, row.x + pad, row.y + scootui.draw.geom.less(row.h, h) / 2, p.px(5)) }
+    let x = row.x + pad + w + p.px(10)
+    p.say_in(if k == 0 { std.bytes.of_str("Own wallpaper") } else { std.bytes.of_str(m.cards[of].title) }, p.run(BODY + 1.0, chosen), x, row.y + row.h / 2, if chosen { p.skin.words } else { p.inks.quiet }, clip, scootui.draw.geom.less(row.right(), x + p.px(8)))
+}
+
+/// Puts a look's desktop, in the wallpaper of card `of`, at a place of the strip.
+priv fn Painter.put_desk(mut p: Painter, cards: [Card], card: u64, of: u64, x: i64, y: i64, w: i64, h: i64, radius: i64) {
+    if card == of {
+        let stale = if p.thumbs[card].own is .Some(l) { l.width != w || l.height != h } else { true }
+        if stale { p.thumbs[card].own = .Some(small(cards[card], p.thumbs[of].sample, cards[of].fill, w, h)) }
+        if p.thumbs[card].own is .Some(l) { copy(mut p.strip, l, x, y, radius) }
+        return
+    }
+    let stale = if p.worn is .Some(l) { p.worn_of != (card, of) || l.width != w || l.height != h } else { true }
+    if stale { p.worn = .Some(small(cards[card], p.thumbs[of].sample, cards[of].fill, w, h)); p.worn_of = (card, of) }
+    if p.worn is .Some(l) { copy(mut p.strip, l, x, y, radius) }
+}
+
+priv fn small(c: Card, sample: Option<Sample>, fill: scootkit.tile.Color, w: i64, h: i64) -> scootui.draw.layer.Layer {
+    let l = scootui.draw.layer.blank(w, h)
+    cover(mut l, sample, fill)
+    desk(mut l, c)
+    l
+}
+
+/// Lays a picture on a layer, its corners cut round.
+priv fn copy(mut on: scootui.draw.layer.Layer, from: scootui.draw.layer.Layer, x: i64, y: i64, radius: i64) {
+    let shape = scootui.draw.layer.rounded(from.all(), radius)
+    let (first, last) = (std.num.max(0 - x, 0), std.num.min(from.width, on.width - x))
+    if last <= first { return }
+    for row in 0..std.num.min(from.height, on.height - y) {
+        let (a, b) = (std.num.max(shape.bent(row), first), std.num.min(from.width - shape.bent(row), last))
+        for i in first..a { on.over(((y + row) * on.width + x + i) * 4, std.bytes.load_u32_le(from.pixels, ((row * from.width + i) * 4).to_u64()), shape.cover(i, row)) }
+        if b > a { on.pixels.copy_from_slice((((y + row) * on.width + x + a) * 4).to_u64(), from.pixels, ((row * from.width + a) * 4).to_u64(), ((b - a) * 4).to_u64()) }
+        for i in std.num.max(b, a)..last { on.over(((y + row) * on.width + x + i) * 4, std.bytes.load_u32_le(from.pixels, ((row * from.width + i) * 4).to_u64()), shape.cover(i, row)) }
+    }
+}
+
+/// Lays the part of the strip that is in sight on the page.
+priv fn Painter.lay_strip(mut p: Painter, g: Place) {
+    let (skip, left, top) = (p.px(g.column), p.px(GAP) + p.px(PAD), p.px(g.top))
+    for y in 0..std.num.min(p.strip.height, p.page.height - top) {
+        let (from, to) = ((y * p.strip.width + skip) * 4, ((top + y) * p.page.width + left) * 4)
+        for i in 0..p.strip.width - 2 * skip {
+            let pixel = std.bytes.load_u32_le(p.strip.pixels, (from + i * 4).to_u64())
+            if pixel != 0 { p.page.over(to + i * 4, pixel, 255) }
+        }
+    }
+}

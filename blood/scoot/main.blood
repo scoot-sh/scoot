@@ -8,7 +8,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     std.sys.Process.ignore_sigpipe()
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
-        return provide { looks.Programs, ipc.Wire } { scootctl.halves(given) }
+        return provide { looks.Programs, looks.Notes, ipc.Wire } { scootctl.halves(given) }
     }
     if given.len() > 0 && given[0] == "record" { return provide { sys.Sys, scootkit.sys.Sys } { recorded(given.view_of()[1..]) } }
     try { if provide { keys.Xkb } { front.asked(given)? } { return 0 } } catch { front.Failed { why, code } => {

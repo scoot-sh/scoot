@@ -90,7 +90,7 @@ test "any strip is drawn at any size, within the capsule" {
         let tile = scootkit.tile.Tile.new()
         tile.aim(scootkit.tile.Span { lo: 0, hi: width + 20 }, height)
         let y = scootkit.tile.Span { lo: height / 4, hi: height - height / 4 }
-        m.draw(s, b"X", mut tile, 10, y, scale, ink)
+        m.draw(s, b"X", mut tile, 10, y, scale, mut ink)
         for x: i64 in 0..width + 20 {
             for row: i64 in 0..height { if (x < 10 || x >= width + 10 || row < y.lo || row >= y.hi) && tile.pixel(x, row) != 0 { return false } }
         }

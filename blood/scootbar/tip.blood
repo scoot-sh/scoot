@@ -83,7 +83,7 @@ priv fn past_blanks(text: [u8], at: u64, to: u64) -> u64 {
 
 /// Where the line that starts at `from` ends, at most `room` wide: before the
 /// last space that fits, or within a word that does not fit at all.
-priv fn line_end(t: scootkit.font.Text, em: f32, text: [u8], from: u64, to: u64, room: i64) -> u64 {
+priv fn line_end(mut t: scootbar.letters.Letters, em: f32, text: [u8], from: u64, to: u64, room: i64) -> u64 {
     let (at, space, fits) = (from, from, from)
     let wide: f32 = 0.0
     while at < to {
@@ -99,7 +99,7 @@ priv fn line_end(t: scootkit.font.Text, em: f32, text: [u8], from: u64, to: u64,
 
 /// Fills `into` with `tip`, in lines at most `room` wide. What is too much ends
 /// in dots.
-pub fn wrap(tip: [u8], t: scootkit.font.Text, em: f32, room: i64, mut into: scootbar.sheet.Sheet) {
+pub fn wrap(tip: [u8], mut t: scootbar.letters.Letters, em: f32, room: i64, mut into: scootbar.sheet.Sheet) {
     into.clear()
     let start: u64 = 0
     while start < tip.len() {
@@ -110,8 +110,8 @@ pub fn wrap(tip: [u8], t: scootkit.font.Text, em: f32, room: i64, mut into: scoo
         let ahead = at
         while ahead < end { if !blank(scootkit.text.next_char(tip, mut ahead)) { last = std.num.min(ahead, end) } }
         while at < last {
-            if into.rows.len() >= MAX_LINES || into.words.len() >= scootbar.sheet.MAX_WORDS { return dots(t, em, room, mut into) }
-            let to = line_end(t, em, tip, at, last, room)
+            if into.rows.len() >= MAX_LINES || into.words.len() >= scootbar.sheet.MAX_WORDS { return dots(mut t, em, room, mut into) }
+            let to = line_end(mut t, em, tip, at, last, room)
             scootkit.text.push_clean(mut into.words, tip[at..to], scootbar.sheet.MAX_WORDS)
             into.row(.Nothing, .Plain)
             at = past_blanks(tip, to, last)
@@ -121,7 +121,7 @@ pub fn wrap(tip: [u8], t: scootkit.font.Text, em: f32, room: i64, mut into: scoo
 }
 
 /// Ends the last line in dots, shortened until they fit.
-priv fn dots(t: scootkit.font.Text, em: f32, room: i64, mut into: scootbar.sheet.Sheet) {
+priv fn dots(mut t: scootbar.letters.Letters, em: f32, room: i64, mut into: scootbar.sheet.Sheet) {
     let n = into.rows.len() - 1
     let row = into.rows[n]
     let end = row.to

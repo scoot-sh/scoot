@@ -192,7 +192,7 @@ test "a setting that cannot be used is named and left" {
     let notes: Vec<str> = []
     let s = Settings.read(std.bytes.of_str("startup-timeout = 'x'\noutput = 'DP-1'\nsession = 'sway'\nfallback-session = ' run '\ntext-scale = 1.5\nuser-list = false\naccent = 'red'\n[wallpaper]\nimage = '/x'\n[power]\nreboot-command = ['/r', '-f']\n[screen-reader]\nstart = true\n"), mut notes)
     assert notes.len() == 0 && s.output == "DP-1" && s.session == "sway" && s.fallback == "run" && s.text_scale == 1.5 && !s.user_list && s.wallpaper == "/x"
-    assert s.reboot.len() == 2 && s.reader_starts && s.reader[0] == "orca" && s.rest.len() == 1 && s.rest[0].name == "accent"
+    assert s.reboot.len() == 2 && s.reader_starts && s.reader[0] == "orca" && s.rest.len() == 1 && s.rest[0].key == "accent"
     let bad = Settings.read(std.bytes.of_str("output = ''\nsession = '../x'\nfallback-session = ' '\ntext-scale = 3\nuser-list = 1\nhigh-contrast = 'x'\n[wallpaper]\nimage = 'x'\n\"a\\tb\" = 1\n[power]\nsuspend-command = []\npoweroff-command = ['', 'x']\nz = 1\n[screen-reader]\ncommand = 'orca'\n"), mut notes)
     assert bad.user_list && bad.text_scale == 1.0 && notes.len() == 12
     assert notes[7] == "unknown setting `wallpaper.a\\tb`" && notes[8] == "`power.suspend-command` must be a list of words, the program first, like [\"/sbin/poweroff\"]"

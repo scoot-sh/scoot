@@ -20,7 +20,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
                 .Some(.Query) => list(a, a.value(.Query))
                 .Some(.Check) => check(a.value(.Config))
                 .Some(.RunId) => run(a)
-                .Some(.Looks) | .Some(.LooksMsg) => { warn("--looks is not in this program yet: use the Rust scootlaunch"); 1 }
+                .Some(.Looks) => looks.open(a)
+                .Some(.LooksMsg) => looks.send(a.value(.LooksMsg) ?? "")
                 .Some(.Switcher) => switcher.open(a)
                 _ => panel.open(a)
             }
@@ -31,7 +32,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
 priv fn warn(why: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("scootlaunch: ${why}\n")) ?? () }
 
 /// Writes all at once. A reader that has gone is no fault of ours.
-priv fn say(text: [u8]) -> u8 needs { std.os.Libc } {
+fn say(text: [u8]) -> u8 needs { std.os.Libc } {
     let at: u64 = 0
     while at < text.len() {
         let n: i64 = std.os.Libc.write(1, text[at..]) catch { std.os.Errno { code } => {

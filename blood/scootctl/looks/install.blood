@@ -1,0 +1,100 @@
+/// `look install`: takes in a look that somebody else made. All about it is
+/// checked beside the place it will have, and it lands there whole or not at all.
+namespace looks
+
+priv struct Landed { name: str, folder: str, dropped: Vec<str> = [], kept: Vec<str> = [], fetched: Option<str> = .None, notes: Vec<str> = [] }
+
+pub fn install(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let .Some(data) = scoot_look.data_home() else { fail no("no home resolves: set XDG_DATA_HOME or HOME") }
+    let home = std.path.join(data, "scoot/installed-looks")
+    let p = match source_of(a.name)? {
+        .Repository { url } => {
+            let .Some(git) = Helpers.on_path("git") else { fail no("cannot install from a git URL: no `git` on PATH (install git, or clone the repository yourself and run `scoot look install DIRECTORY`)") }
+            aside("cloning ${shown_url(url)} (depth 1)")
+            try { cloned(git, url)? } catch { scootctl.Failed { why } => fail no("${shown_url(url)}: ${why}") }
+        }
+        .Path => {
+            let kind = try { std.sys.Fs.lstat(a.name)?.kind } catch { std.sys.IoError { kind, .. } => fail no("cannot stat ${a.name}: ${kind.message()}") }
+            if kind is .Dir { Parcel.of_folder(a.name)? } else { Parcel.of_tar(a.name)? }
+        }
+    }
+    let done = land(p, home, c, a.has("--trust"))?
+    if a.json {
+        let o = Object {}
+        o.text("installed", done.name)
+        o.text("dir", done.folder)
+        o.list("dropped", done.dropped)
+        o.list("kept", done.kept)
+        o.maybe("fetched", done.fetched)
+        o.list("notes", done.notes)
+        return show(o.json())?
+    }
+    for k in done.kept { line("trusted: ${k}")? }
+    line("installed: ${done.name}")?
+    if done.dropped.len() > 0 { line("dropped without --trust: ${std.text.join(done.dropped, ", ")}")? }
+    if done.fetched is .Some(path) { line("cached wallpaper: ${path}")? }
+    tell_notes(done.notes)
+}
+
+priv fn land(p: Parcel, home: str, c: scoot_look.Catalog, trust: bool) -> Landed needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let .Some(at) = p.files.find_index({ f => f.name == "look.toml" }) else { fail no("refused: no look.toml: not a look") }
+    let t = match scoot_look.read(p.files[at].bytes) {
+        .Ok(t) => t
+        .Err(bad) => fail no("refused: look.toml: ${std.text.join(texts(bad), "; ")}")
+    }
+    let name = (t.text("", "name") ?? "").to_owned()
+    let folder = std.path.join(home, name)
+    if c.at(name) is .Some(i) {
+        let from = c.entries[i].origin
+        fail no(if from is .Installed { "refused: `${name}` is already installed: remove ${folder} first" } else { "refused: `${name}` is already a ${from.word()} look: an installed look may not take the name of a shipped, declared or user-authored look" })
+    }
+    if is_there(folder) { fail no("refused: ${folder} already exists: remove it first") }
+    let bad: Vec<scoot_look.Bad> = []
+    scoot_look.check_origin(t, .Installed, mut bad)
+    if bad.len() > 0 { fail no("refused: ${std.text.join(texts(bad), "; ")}") }
+    let done = Landed { name: name.clone(), folder }
+    // Some of these can run code, so only a trusted look brings them.
+    for f in p.files { if f.name.starts_with("apps/") { if trust { done.kept.push(f.name.clone()) } else { done.dropped.push(f.name.clone()) } } }
+    let files: Vec<scoot_look.File> = []
+    for f in p.files { if trust || !f.name.starts_with("apps/") { files.push(f.clone()) } }
+    for need in named_files(t) { if !files.any({ f => f.name == need }) { fail no("refused: look.toml references `${need}`, which is not among the installed files") } }
+
+    let stage = std.path.join(home, ".install-${name}-${std.sys.Process.pid()}")
+    if is_there(stage) { fail no("cannot stage the install: ${stage} already exists") }
+    let wrong: Option<str> = try {
+        settle_in(files, t, stage, c, trust, mut done)?
+        .None
+    } catch { scootctl.Failed { why } => .Some(why) }
+    let _ = std.sys.Fs.remove_tree(stage) ?? ()
+    if wrong is .Some(why) { fail no(why.clone()) }
+    done
+}
+
+/// The files that `look.toml` cannot do without.
+priv fn named_files(t: scoot_look.Sheet) -> Vec<str> {
+    let out: Vec<str> = []
+    if t.text("wallpaper", "image") is .Some(image) && !image.starts_with("https://") { out.push(image.to_owned()) }
+    if t.text("", "preview") is .Some(picture) { out.push(picture.to_owned()) }
+    for r in t.rows { if r.section == "fonts" && r.key.starts_with("files.") && t.text("fonts", r.key) is .Some(font) { out.push(font.to_owned()) } }
+    out
+}
+
+/// Has the look whole in `stage`, checks it as it will be, and moves it home.
+priv fn settle_in(files: Vec<scoot_look.File>, t: scoot_look.Sheet, stage: str, c: scoot_look.Catalog, trust: bool, mut done: Landed) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let folder = std.path.join(stage, done.name)
+    try { for part in ["fonts", "apps"] { std.sys.Fs.make_dir_all(std.path.join(folder, part))? } } catch { std.sys.IoError { kind, .. } => fail no("cannot stage the install: ${kind.message()}") }
+    for f in files { try { std.sys.Fs.write(std.path.join(folder, f.name), f.bytes.clone())? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${f.name}: ${kind.message()}") } }
+    // Now, so that wearing it never waits for the web.
+    if t.text("wallpaper", "image") is .Some(image) && image.starts_with("https://") {
+        done.fetched = .Some(try { fetched(image, t.text("wallpaper", "sha256") ?? "")? } catch { scootctl.Failed { why } => fail no("refused: wallpaper ${image}: ${why}") })
+    }
+    let f = match read_folder(folder, .Installed, c)? {
+        .Wrong { errors } => Findings { errors: errors.clone() }
+        .Look { entry } => examine(c, entry, trust, .None)?
+    }
+    if f.errors.len() > 0 { fail no("refused: ${std.text.join(f.errors, "; ")}") }
+    try { std.sys.Fs.rename(folder, done.folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot install ${done.folder}: ${kind.message()}") }
+    done.notes = f.notes.clone()
+    for w in f.warnings { done.notes.push("warning: ${w}") }
+}
