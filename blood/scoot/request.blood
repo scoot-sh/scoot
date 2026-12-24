@@ -28,7 +28,9 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .Nothing => fail scoot.wire.Bad.NoSuchObject
         .WlDisplay => match scoot.wl_display.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
             .Sync { callback } => {
-                // Answered at once: requests are done in order.
+                // What was asked before it has its answers first: a program
+                // waits for this one to know that a configure is not coming.
+                if w.moved || w.relayout || w.owing { w.settle() }
                 scoot.wl_callback.send_done(mut w.clients[c].out, scoot.wire.To { id: callback, version: 1 }, 0)
                 w.claim(c, callback, .WlCallback, 1, NONE)
                 w.retire(c, callback)
