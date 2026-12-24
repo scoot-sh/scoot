@@ -204,3 +204,22 @@ def upside_down(w):
     s = _window(c, 300, 200); _show(s, _params(c, (dmabuf(turned)[0], 0, 1200)).create_immed(300, 200, XR, 0)); w.fresh(); before = w.pixels()
     _show(s, _params(c, (dmabuf(data)[0], 0, 1200)).create_immed(300, 200, XR, 1)); w.look('upside down'); w.note('it is upside down', w.pixels() == before)
 upside_down.config = QUIET
+
+
+def kinds(w):
+    """Every format that a GPU samples and Rust offers too, with the same bytes."""
+    c = _client(w); f = c.dma.get_default_feedback(); c.sync()
+    fd, size = c.last[f.label, 'format_table']; table = mmap.mmap(fd, size, mmap.MAP_PRIVATE, mmap.PROT_READ)[:]
+    codes = {struct.unpack_from('=I', table, i)[0] for i in range(0, size, 16)} & {struct.unpack('=I', n)[0] for n in (
+        b'XR24', b'AR24', b'XB24', b'AB24', b'RX24', b'RA24', b'BX24', b'BA24', b'XR30', b'AR30', b'XB30', b'AB30', b'RG16', b'AR15', b'XR15', b'AR12', b'R8  ', b'GR88', b'RG88', b'NV12', b'NV21', b'YU12', b'YV12', b'YUYV', b'UYVY', b'P010')}
+    # Smooth, for where colors lie between samples is each driver's own; the
+    # planes far enough apart that one taken for another shows.
+    data = bytes((60, 90, 170, 200)[y // 100] + (x // 16 + y // 8) % 24 for y in range(400) for x in range(1024)); fd, _ = dmabuf(data)
+    for code in sorted(codes):
+        name = struct.pack('=I', code).decode(); p = c.dma.create_params(); p.add(fd, 0, 0, 1024, 0, 0)
+        if name in ('NV12', 'NV21', 'P010'): p.add(fd, 1, 102400, 1024, 0, 0)
+        if name in ('YU12', 'YV12'): p.add(fd, 1, 102400, 512, 0, 0); p.add(fd, 2, 204800, 512, 0, 0)
+        p.create(100, 80, code, 0); c.sync()
+        if (p.label, 'created') not in c.last: w.note(name, 'refused'); continue
+        s = _window(c, 100, 80); _show(s, c.last[p.label, 'created'][0]); w.fresh(); w.shot(name); s.top.destroy(); s.xdg.destroy(); s.destroy(); w.fresh()
+kinds.config = QUIET

@@ -132,7 +132,7 @@ class Client:
             x, = struct.unpack_from('=i' if kind in ('int', 'fixed') else '=I', body, at); at += 4
             if kind in ('string', 'array'):
                 raw = body[at:at + x]; at += (x + 3) // 4 * 4
-                x = sorted(struct.unpack(f'={len(raw) // 4}I', raw)) if a in ('states', 'capabilities') else (raw[:-1].decode('utf8', 'replace') if x else None) if kind == 'string' else list(struct.unpack(f'={len(raw) // 4}I', raw)) if len(raw) % 4 == 0 else raw
+                x = sorted(struct.unpack(f'={len(raw) // 4}I', raw)) if a in ('states', 'capabilities') else (raw[:-1].decode('utf8', 'replace') if x else None) if kind == 'string' else list(struct.unpack(f'={len(raw) // 4}I', raw)) if len(raw) % 4 == 0 else list(raw)
                 shown.append(json.dumps(x) if a not in ('identifier', 'name') or kind == 'array' else json.dumps(x) if not x or len(x) < 20 else 'id')
             elif kind == 'new_id':
                 x = self.thing(iface, x, thing.version); shown.append(x.label)
@@ -327,6 +327,7 @@ def main():
         if APART:
             far = furthest(pa, pb)
             print(f'      {len(pa)} pictures, at most {far} apart')
+            if far > int(APART): print('      ' + ', '.join(f'{p[0]} {d}' for p, q in zip(pa, pb) if (d := furthest([p], [q])) > int(APART)))
             ok = ok and far <= int(APART)
         bad += not ok
         print(f'{"same" if ok else "DIFFERENT"}  {n}: {len(a)} lines{"" if a == c else " (Rust differs from itself)"}')
