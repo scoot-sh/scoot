@@ -53,6 +53,80 @@ pub fn Picture.at(p: Picture, c: Cover, row: Between, x: i64) -> u32 {
     0xff000000 | scootui.draw.picture.lerp(top, bottom, row.share)
 }
 
+/// Rows of an output made from a picture. A picture that is enlarged gives the
+/// same two rows again and again, so each is stretched once.
+pub struct Rows {
+    cover: Cover
+    columns: Vec<Between>
+    above: Vec<u32>
+    below: Vec<u32>
+    /// Which rows of the picture those two are; none yet.
+    held: Option<(u64, u64)>
+    share: u32
+}
+
+/// For columns `x` to `x + count` of an output of `width` by `height`.
+pub fn Picture.rows(p: Picture, width: i64, height: i64, x: i64, count: i64) -> Rows {
+    let cover = p.cover(width, height)
+    let columns: Vec<Between> = Vec.with_capacity(count.to_u64())
+    for i in x..x + count { columns.push(between(cover.left, cover.step, i, cover.width)) }
+    Rows { cover, columns, above: Vec.filled(count.to_u64(), 0), below: Vec.filled(count.to_u64(), 0), held: .None, share: 0 }
+}
+
+/// Makes ready the output's row `y`.
+pub fn Rows.turn_to(mut r: Rows, p: Picture, y: i64) {
+    let row = r.cover.row(y)
+    r.share = row.share
+    let (above, below) = r.held ?? (std.u64.MAX, std.u64.MAX)
+    if row.at == above && row.next == below { return }
+    if row.at == below { std.mem.swap(mut r.above, mut r.below) } else if row.at != above { stretch(p, r.columns, row.at, mut r.above) }
+    stretch(p, r.columns, row.next, mut r.below)
+    r.held = .Some((row.at, row.next))
+}
+
+priv fn stretch(p: Picture, columns: [Between], row: u64, mut into: Vec<u32>) {
+    let from = p.pixels.view_of()[row * p.width.to_u64()..(row + 1) * p.width.to_u64()]
+    let done = columns.len() / 4 * 4
+    for k in 0..done / 4 {
+        let i = k * 4
+        let (a, b, c, d) = (columns[i], columns[i + 1], columns[i + 2], columns[i + 3])
+        let left = std.simd.u32x4.from_array([from[a.at], from[b.at], from[c.at], from[d.at]])
+        let right = std.simd.u32x4.from_array([from[a.next], from[b.next], from[c.next], from[d.next]])
+        lerp4(left, right, std.simd.u32x4.from_array([a.share, b.share, c.share, d.share])).store_slice(mut into, i)
+    }
+    for i in done..columns.len() {
+        let c = columns[i]
+        into[i] = lerp(from[c.at], from[c.next], c.share)
+    }
+}
+
+/// Puts the row at `at` in `out`, each pixel moved toward `paper` by its
+/// weight of 256.
+pub fn Rows.lay(r: Rows, paper: u32, weights: [u32], mut out: Vec<u8>, at: u64) {
+    let n = r.columns.len()
+    let i: u64 = 0
+    let (share, over) = (std.simd.u32x4.splat(r.share), std.simd.u32x4.splat(paper))
+    while i + 4 <= n {
+        let c = lerp4(std.simd.u32x4.load_slice(r.above, i), std.simd.u32x4.load_slice(r.below, i), share)
+        let laid = lerp4(c, over, std.simd.u32x4.load_slice(weights, i)) | std.simd.u32x4.splat(0xff000000)
+        laid.store(mut out, at + i * 4)
+        i += 4
+    }
+    while i < n {
+        out.put_u32_le(at + i * 4, 0xff000000 | lerp(lerp(r.above[i], r.below[i], r.share), paper, weights[i]))
+        i += 1
+    }
+}
+
+/// `lerp` for four pixels.
+priv fn lerp4(a: simd<u32, 4>, b: simd<u32, 4>, t: simd<u32, 4>) -> simd<u32, 4> {
+    let (odd, low, eight) = (std.simd.u32x4.splat(0xff00ff), std.simd.u32x4.splat(0xff), std.simd.u32x4.splat(8))
+    let keep = std.simd.u32x4.splat(256) - t
+    let rb = ((a & odd) * keep + (b & odd) * t) >> eight & odd
+    let g = ((a >> eight & low) * keep + (b >> eight & low) * t) & std.simd.u32x4.splat(0xff00)
+    rb | g
+}
+
 /// `t` of 256 of the way from `a` to `b`, red and blue in one sum.
 pub fn lerp(a: u32, b: u32, t: u32) -> u32 {
     let rb = ((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8 & 0xff00ff

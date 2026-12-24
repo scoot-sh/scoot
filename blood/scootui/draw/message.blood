@@ -39,6 +39,8 @@ pub struct Message {
     width: i64
     line: i64
     em: f32
+    /// Whether the last look was one of a change.
+    moved: bool
 }
 
 const IN_MS: u64 = 150
@@ -50,7 +52,7 @@ const ROOM: u64 = 4096
 const HINT: u32 = 219
 
 pub fn Message.new(shape: scootui.draw.shape.Shape) -> Message {
-    Message { shown: Slot.new(), leaving: Slot.new(), next: Vec.with_capacity_u8(ROOM), width: shape.width, line: shape.px(20), em: shape.px(14).to_f32() }
+    Message { shown: Slot.new(), leaving: Slot.new(), next: Vec.with_capacity_u8(ROOM), width: shape.width, line: shape.px(20), em: shape.px(14).to_f32(), moved: false }
 }
 
 /// Forgets what was shown.
@@ -59,9 +61,9 @@ pub fn Message.forget(mut m: Message) {
     m.leaving.voice = .None
 }
 
-/// Shows `row` from `now` on. Returns in how many milliseconds it will look
-/// different by itself.
-pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootui.draw.card.Row, still: bool, now: u64) -> Option<u64> {
+/// Shows `row` from `now` on. Returns whether it looks different now, and in
+/// how many milliseconds it will by itself.
+pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootui.draw.card.Row, still: bool, now: u64) -> (bool, Option<u64>) {
     // With reduced motion it comes no slower than the last one goes.
     let ms = if still { OUT_MS } else { IN_MS }
     m.next.clear()
@@ -84,7 +86,9 @@ pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootu
             m.show(mut text, .Locked, ms, now)
         }
     }
-    if m.shown.moving(now) || m.leaving.moving(now) { .Some(0) } else { wake }
+    let before = m.moved
+    m.moved = m.shown.moving(now) || m.leaving.moving(now)
+    if m.moved { (true, .Some(0)) } else { (before, wake) }
 }
 
 priv fn count_down(left_ms: u64, mut out: Vec<u8>) {

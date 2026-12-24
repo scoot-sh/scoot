@@ -1,5 +1,6 @@
 /// Draws the password screen as a script says and writes every frame, for
-/// bench/lock-pixels-rust to compare with its own.
+/// bench/lock-pixels-rust to compare with its own. A number after the script
+/// times each bake and paint that many times instead.
 namespace pixels
 
 struct Stage {
@@ -22,12 +23,49 @@ fn Stage.open_font(mut s: Stage) needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-fn Stage.paint(mut s: Stage, now: u64, owes: scootui.draw.screen.Owes) needs { std.sys.Stdio } fails { std.sys.IoError } {
+/// Times a line `rounds` times and prints the shortest: a bake with every row
+/// of the frame, or a paint. False for the lines that only set something.
+fn Stage.timed(mut s: Stage, w: Vec<str>, rounds: i64) -> bool needs { std.sys.Clock, std.sys.Stdio } {
+    if w[0] != "fit" && w[0] != "paint" { return false }
+    let best = std.u64.MAX
+    for _ in 0..rounds {
+        let start = std.sys.Clock.now()
+        if w[0] == "fit" {
+            s.fit(w)
+            s.strips()
+        } else {
+            for which: u64 in 0..2 { let _ = s.band(which, w) }
+        }
+        best = std.num.min(best, std.sys.Clock.now() - start)
+    }
+    std.sys.Stdio.eprintln("${w[0]} ${w[1]} ${w[2]} ${w[3]}: ${best / 1000} us")
+    true
+}
+
+fn Stage.fit(mut s: Stage, w: Vec<str>) {
+    s.screens.clear()
+    s.screens.push(scootui.draw.screen.Screen.fit(number(w[1]), number(w[2]), number(w[3]), mut s.kit, s.picture))
+}
+
+fn Stage.strips(mut s: Stage) {
+    let height = s.screens[0].place.height
+    let y: i64 = 0
+    while y < height {
+        s.screens[0].strip(s.picture, y, std.num.min(y + 64, height), mut s.out)
+        y += 64
+    }
+}
+
+fn Stage.band(mut s: Stage, which: u64, w: Vec<str>) -> scootui.draw.screen.Painted {
+    let card: Option<view scootui.draw.card.Card> = if s.has_card { .Some(s.card) } else { .None }
+    s.screens[0].paint(which, scootui.draw.screen.Owes { clock: w[2] == "1", card: w[3] == "1" }, mut s.kit, s.clock, card, number(w[1]).to_u64())
+}
+
+fn Stage.paint(mut s: Stage, w: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
     if s.screens.len() == 0 { return }
     for which: u64 in 0..2 {
         if s.screens[0].bands[which].rect.is_empty() { continue }
-        let card: Option<view scootui.draw.card.Card> = if s.has_card { .Some(s.card) } else { .None }
-        let painted = s.screens[0].paint(which, owes, mut s.kit, s.clock, card, now)
+        let painted = s.band(which, w)
         head(mut s.out, s.screens[0].bands[which].rect, painted.damage, if painted.wake is .Some(ms) { ms.to_i64() } else { -1 })
         give(s.out)?
         give(s.screens[0].bands[which].layer.pixels)?
@@ -80,7 +118,7 @@ fn head(mut out: Vec<u8>, r: scootui.draw.geom.Rect, d: scootui.draw.geom.Rect, 
 
 fn give(bytes: Vec<u8>) needs { std.sys.Stdio } fails { std.sys.IoError } { let _ = std.sys.Stdio.write_out_or_broken_pipe(bytes)? }
 
-fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn Stage.line(mut s: Stage, w: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     match w[0] {
         "look" => {
             s.kit.look = if w[1] == "-" { scootui.draw.look.Look.default() } else { scootui.draw.look.Look.parse(std.sys.Fs.read(w[1])?).look }
@@ -114,13 +152,10 @@ fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sy
         "caps" => s.card.caps_lock = w[1] == "1"
         "layout" => s.card.layout = if w[1] == "-" { "" } else { w[1].clone() }
         "row" => s.card.row = row(w)
-        "paint" => s.paint(number(w[1]).to_u64(), scootui.draw.screen.Owes { clock: w[2] == "1", card: w[3] == "1" })?
+        "paint" => s.paint(w)?
         "noise" => s.picture = .Some(noise(number(w[1]).to_u32(), number(w[2]).to_u32(), number(w[3]).to_u32()))
         "picture" => s.picture = if w[1] == "-" { .None } else { backdrop(std.sys.Fs.read(w[1])?) }
-        "fit" => {
-            s.screens.clear()
-            s.screens.push(scootui.draw.screen.Screen.fit(number(w[1]), number(w[2]), number(w[3]), mut s.kit, s.picture))
-        }
+        "fit" => s.fit(w)
         "strip" => {
             if s.screens.len() == 0 { return }
             let (width, height) = (s.screens[0].place.width, s.screens[0].place.height)
@@ -144,9 +179,9 @@ pub fn main() -> u8 needs { std.sys.Host } {
     if ok { 0 } else { 1 }
 }
 
-fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn run(args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let script = std.sys.Fs.read(args[0])?
-    let rounds: i64 = if args.len() > 1 { number(args[1]) } else { 1 }
+    let rounds: i64 = if args.len() > 1 { number(args[1]) } else { 0 }
     let s = Stage {
         kit: scootui.draw.screen.Kit { look: scootui.draw.look.Look.default(), text: scootui.draw.text.Text.none(), avatar: scootui.draw.avatar.Avatar.new("steve", "") },
         font: "-",
@@ -159,6 +194,7 @@ fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoErr
     }
     for line in std.text.lines(std.text.from_utf8_lossy(script)) {
         let words = std.text.split(line, "\t")
-        s.line(words, rounds)?
+        if rounds > 0 && s.timed(words, rounds) { continue }
+        s.line(words)?
     }
 }

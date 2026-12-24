@@ -17,12 +17,25 @@ priv struct Batch {
     at: u64
 }
 
+/// All that the field's looks depend on, besides what is in motion.
+@derive(Copy, Eq)
+priv struct Seen {
+    state: scootui.draw.card.State
+    mask: scootui.line.Mask
+    end: End
+    shake: i64
+    still: bool
+}
+
 pub struct Field {
     shape: scootui.draw.shape.Shape
     badged: scootui.draw.shape.Shape
     fill: scootkit.tile.Color
     shadow: scootui.draw.layer.Shadow
-    seen: bool
+    seen: Option<Seen>
+    /// Whether the last look was one of a change.
+    moved: bool
+    layout: Vec<u8>
     lit: scootui.draw.ease.Flip
     ring: scootui.draw.ease.Flip
     blank: scootui.draw.ease.Flip
@@ -59,7 +72,9 @@ pub fn Field.new(look: scootui.draw.look.Look, dark: bool, scale: f32, compact: 
         badged: scootui.draw.shape.Shape.new(scale, compact, true),
         fill: scootui.draw.geom.mix(look.surface, look.foreground, 15),
         shadow: scootui.draw.layer.Shadow.new(shape.px(8), shape.px(2), if dark { 64 } else { 20 }, shape.height / 2),
-        seen: false,
+        seen: .None,
+        moved: false,
+        layout: Vec.with_capacity_u8(256),
         lit: scootui.draw.ease.Flip.still(false),
         ring: scootui.draw.ease.Flip.still(false),
         blank: scootui.draw.ease.Flip.still(true),
@@ -75,7 +90,7 @@ pub fn Field.new(look: scootui.draw.look.Look, dark: bool, scale: f32, compact: 
 }
 
 /// Forgets the state shown: the next one stands at once.
-pub fn Field.forget(mut f: Field) { f.seen = false }
+pub fn Field.forget(mut f: Field) { f.seen = .None }
 
 /// A field that takes no keys shows no dots either.
 priv fn quiet(card: scootui.draw.card.Card) -> bool { card.state == .Lockout || card.state == .Disabled }
@@ -115,12 +130,30 @@ priv fn color(tone: Tone, look: scootui.draw.look.Look) -> scootkit.tile.Color {
 
 priv fn dim(look: scootui.draw.look.Look) -> scootkit.tile.Color { if look.high_contrast { look.foreground } else { look.dim } }
 
-/// Takes in the card's state. Returns in how many milliseconds it will look
-/// different by itself.
-pub fn Field.observe(mut f: Field, look: scootui.draw.look.Look, card: scootui.draw.card.Card, now: u64) -> Option<u64> {
+/// Takes in the card's state. Returns whether the field looks different now,
+/// and in how many milliseconds it will by itself.
+pub fn Field.observe(mut f: Field, look: scootui.draw.look.Look, card: scootui.draw.card.Card, now: u64) -> (bool, Option<u64>) {
+    let seen = Seen { state: card.state, mask: card.mask, end: end_of(card), shake: shake(card, f.shape.scale), still: card.reduced_motion }
+    let changed = f.moved || f.seen != .Some(seen) || !f.layout.view_of().eq(std.bytes.of_str(card.layout))
+    f.layout.clear()
+    f.layout.push_str(card.layout)
+    f.follow(look, card, now)
+    f.seen = .Some(seen)
+    f.moved = f.lit.moving(now) || f.ring.moving(now) || f.toning.moving(now) || f.blank.moving(now) || f.caps.moving(now) || f.off.moving(now) || f.dots.len() > 0
+    let wake: Option<u64> = if f.moved { .Some(0) } else {
+        match card.state {
+            .Failed if !card.reduced_motion && card.elapsed_ms < SHAKE_MS => .Some(0)
+            .Checking if !card.reduced_motion => next_frame(card.elapsed_ms)
+            _ => .None
+        }
+    }
+    (changed || f.moved, wake)
+}
+
+/// Turns the switches that the state asks for.
+priv fn Field.follow(mut f: Field, look: scootui.draw.look.Look, card: scootui.draw.card.Card, now: u64) {
     let (lit, chars, caps, still) = (is_lit(card), dots_of(card), end_of(card) == .Caps, card.reduced_motion)
-    if !f.seen {
-        f.seen = true
+    if f.seen is .None {
         f.lit = scootui.draw.ease.Flip.still(lit)
         f.ring = f.lit
         f.blank = scootui.draw.ease.Flip.still(chars == 0)
@@ -149,12 +182,6 @@ pub fn Field.observe(mut f: Field, look: scootui.draw.look.Look, card: scootui.d
     f.caps.turn(caps, now, if caps { 0 } else { CAPS_OUT_MS }, false, motion)
     f.off.turn(card.state == .Disabled, now, within(REST_MS, still), false, motion)
     f.count(chars, now, still)
-    if f.lit.moving(now) || f.ring.moving(now) || f.toning.moving(now) || f.blank.moving(now) || f.caps.moving(now) || f.off.moving(now) || f.dots.len() > 0 { return .Some(0) }
-    match card.state {
-        .Failed if !still && card.elapsed_ms < SHAKE_MS => .Some(0)
-        .Checking if !still => next_frame(card.elapsed_ms)
-        _ => .None
-    }
 }
 
 priv fn within(ms: u64, still: bool) -> u64 { if still { std.num.min(ms, REDUCED_MS) } else { ms } }
@@ -216,10 +243,13 @@ priv fn shake(card: scootui.draw.card.Card, scale: f32) -> i64 {
     (swing * std.f32.sin(std.f32.TAU * 3.0 * p) * scale).round().to_i64()
 }
 
+/// Whether the caps-lock line shows.
+pub fn says_caps(card: scootui.draw.card.Card) -> bool { card.caps_lock && !quiet(card) }
+
 /// Where the message's lines go, over and under the caps-lock line.
 pub fn Field.rows(f: Field, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, y: i64) -> (i64, i64) {
     let own = f.own_row(share, y)
-    (f.shape.row_top(y), if card.caps_lock && !quiet(card) { own + f.shape.px(20) } else { own })
+    (f.shape.row_top(y), if says_caps(card) { own + f.shape.px(20) } else { own })
 }
 
 priv fn Field.own_row(f: Field, share: scootui.draw.shape.Share, y: i64) -> i64 {
@@ -227,7 +257,7 @@ priv fn Field.own_row(f: Field, share: scootui.draw.shape.Share, y: i64) -> i64 
 }
 
 /// Paints the field with its corner at `x`, `y`, as it was last observed.
-pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64, now: u64) {
+pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, card: scootui.draw.card.Card, x: i64, y: i64, now: u64) {
     let shape = if card.layout == "" { f.shape } else { f.badged }
     let chars = dots_of(card)
     let lit = f.lit.level(now, look.motion)
@@ -246,10 +276,6 @@ pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: sco
     }
     let end = f.paint_end(mut on, look, card, shape, left, middle, now)
     if card.layout != "" { f.badge(mut on, mut text, look, card.layout, shape, left + shape.right, end, middle) }
-    if card.caps_lock && !quiet(card) {
-        let row = scootui.draw.geom.Rect { x, y: f.own_row(share, y), w: shape.width, h: shape.px(20) }
-        f.line(mut on, mut text, look, row, shape.px(14).to_f32())
-    }
 }
 
 priv fn Field.capsule(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, dark: bool, body: scootui.draw.layer.Rounded, lit: f32, now: u64) {
@@ -378,12 +404,16 @@ priv fn characters(words: [u8], from: u64, to: u64) -> u64 {
     n
 }
 
-priv fn Field.line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, row: scootui.draw.geom.Rect, em: f32) {
-    let run = scootui.draw.text.Run { em, weight: 500 }
+/// Paints the line that says caps lock is on, when it is, for a field at `x`,
+/// `y`.
+pub fn Field.caps_line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64) {
+    if !says_caps(card) { return }
+    let row = scootui.draw.geom.Rect { x, y: f.own_row(share, y), w: f.shape.width, h: f.shape.px(20) }
+    let run = scootui.draw.text.Run { em: f.shape.px(14).to_f32(), weight: 500 }
     let words = std.bytes.of_str("Caps Lock is on")
     f.label.clear()
     if text.measure(words, run) <= row.w { f.label.push_str("Caps Lock is on") } else { text.cut(words, run, row.w, mut f.label) }
-    text.draw(mut on, f.label, run, 0.0, row.x, row.y + text.baseline(em, row.h), scootui.draw.layer.solid(look.foreground), row)
+    text.draw(mut on, f.label, run, 0.0, row.x, row.y + text.baseline(run.em, row.h), scootui.draw.layer.solid(look.foreground), row)
 }
 
 /// The field without a font: a plain capsule, its ring in the state's color,

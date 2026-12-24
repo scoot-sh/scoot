@@ -102,8 +102,9 @@ pub fn Bake.new(place: scootui.draw.place.Place, look: scootui.draw.look.Look, p
     let s = if dark { Scrim { text: 140, subject: 64 } } else { Scrim { text: 77, subject: 26 } }
     if look.high_contrast { s.text = STRONGEST }
     if place.side == .Center || look.high_contrast { s.subject = s.text }
-    let table: Vec<f32> = Vec.with_capacity(STEPS)
+    let table: Vec<f32> = Vec.with_capacity(STEPS + 1)
     for i in 0..STEPS { table.push(falloff((i.to_f32() / STEPS.to_f32()).sqrt())) }
+    table.push(0.0)
     let b = Bake {
         width,
         height,
@@ -177,9 +178,11 @@ priv fn Bake.lit(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64) ->
     if t >= 1.0 { return c }
     let a = b.strength * b.falloff[(t * STEPS.to_f32()).to_u64()]
     if a <= 0.0 { return c }
-    let dither = BAYER[((y & 3) * 4 + (x & 3)).to_u64()].to_f32() / 16.0 - 0.5
-    lift(c >> 16 & 0xff, b.accent.r, a, dither) << 16 | lift(c >> 8 & 0xff, b.accent.g, a, dither) << 8 | lift(c & 0xff, b.accent.b, a, dither)
+    let d = dither(x, y)
+    lift(c >> 16 & 0xff, b.accent.r, a, d) << 16 | lift(c >> 8 & 0xff, b.accent.g, a, d) << 8 | lift(c & 0xff, b.accent.b, a, d)
 }
+
+priv fn dither(x: i64, y: i64) -> f32 { BAYER[((y & 3) * 4 + (x & 3)).to_u64()].to_f32() / 16.0 - 0.5 }
 
 priv fn lift(under: u32, ink: u8, a: f32, dither: f32) -> u32 {
     std.f32.clamp((under.to_f32() * (1.0 - a) + ink.to_f32() * a + dither).round(), 0.0, 255.0).to_u32()
@@ -188,29 +191,58 @@ priv fn lift(under: u32, ink: u8, a: f32, dither: f32) -> u32 {
 /// Puts the pixels of `rect` into `out`, XRGB, rows end to end.
 pub fn Bake.fill(b: Bake, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect, mut out: Vec<u8>) {
     out.resize_u8((rect.w * rect.h * 4).to_u64(), 0)
-    let at: u64 = 0
-    for y in rect.y..rect.bottom() {
-        let from = at
-        if picture is .Some(p) {
-            let c = p.cover(b.width, b.height)
-            let row = c.row(y)
-            for x in rect.x..rect.right() {
-                out.put_u32_le(at, 0xff000000 | scootui.draw.picture.lerp(p.at(c, row, x), b.paper, b.weights[x.to_u64()]))
-                at += 4
-            }
-        } else {
-            for _ in 0..rect.w {
-                out.put_u32_le(at, 0xff000000 | b.paper)
-                at += 4
-            }
+    if rect.is_empty() { return }
+    let bar = (rect.w * 4).to_u64()
+    if picture is .Some(p) {
+        let rows = p.rows(b.width, b.height, rect.x, rect.w)
+        for y in rect.y..rect.bottom() {
+            rows.turn_to(p, y)
+            rows.lay(b.paper, b.weights.view_of()[rect.x.to_u64()..], mut out, (y - rect.y).to_u64() * bar)
         }
-        let .Some(g) = b.glow else { continue }
-        let (r, dy) = (g.radius.to_f64(), (y - g.y).to_f64())
-        if r * r <= dy * dy { continue }
-        let half = (r * r - dy * dy).sqrt().ceil().to_i64() + 1
-        for x in std.num.max(g.x - half, rect.x)..std.num.min(g.x + half, rect.right()) {
-            let i = from + ((x - rect.x) * 4).to_u64()
-            out.put_u32_le(i, 0xff000000 | b.lit(g, std.bytes.load_u32_le(out, i) & 0xffffff, x, y))
-        }
+    } else {
+        for i in 0..(rect.w * rect.h).to_u64() { out.put_u32_le(i * 4, 0xff000000 | b.paper) }
     }
+    if b.glow is .Some(g) { for y in rect.y..rect.bottom() { b.light(g, rect, y, mut out, (y - rect.y).to_u64() * bar) } }
+}
+
+/// Lights row `y` of `rect`, whose pixels start at `from`, as `lit` does each.
+priv fn Bake.light(b: Bake, g: scootui.draw.place.Glow, rect: scootui.draw.geom.Rect, y: i64, mut out: Vec<u8>, from: u64) {
+    let (r, dy) = (g.radius.to_f64(), (y - g.y).to_f64())
+    if r * r <= dy * dy { return }
+    let half = (r * r - dy * dy).sqrt().ceil().to_i64() + 1
+    let (x, end) = (std.num.max(g.x - half, rect.x), std.num.min(g.x + half, rect.right()))
+    let (down, whole) = (std.simd.f32x4.splat(dy.to_f32() * dy.to_f32()), std.simd.f32x4.splat(g.radius.to_f32() * g.radius.to_f32()))
+    let steps = std.simd.f32x4.splat(STEPS.to_f32())
+    let inks = (std.simd.f32x4.splat(b.accent.r.to_f32()), std.simd.f32x4.splat(b.accent.g.to_f32()), std.simd.f32x4.splat(b.accent.b.to_f32()))
+    let bayer = std.simd.f32x4.from_array([dither(x, y), dither(x + 1, y), dither(x + 2, y), dither(x + 3, y)])
+    let ramp = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    while x + 4 <= end {
+        let dx = std.simd.f32x4.splat((x - g.x).to_f32()).add(ramp)
+        // Past the glow's edge its strength is 0, which changes nothing.
+        let at = dx.mul(dx).add(down).div(whole).mul(steps).to_u32().min(std.simd.u32x4.splat(STEPS.to_u32())).to_array()
+        let a = std.simd.f32x4.from_array([b.falloff[at[0]], b.falloff[at[1]], b.falloff[at[2]], b.falloff[at[3]]]).mul(std.simd.f32x4.splat(b.strength))
+        let i = from + ((x - rect.x) * 4).to_u64()
+        let c = std.simd.u32x4.load(out, i)
+        let keep = std.simd.f32x4.splat(1.0).sub(a)
+        let low = std.simd.u32x4.splat(0xff)
+        let red = lift4(c >> std.simd.u32x4.splat(16) & low, keep, inks.0.mul(a), bayer)
+        let green = lift4(c >> std.simd.u32x4.splat(8) & low, keep, inks.1.mul(a), bayer)
+        let blue = lift4(c & low, keep, inks.2.mul(a), bayer)
+        let lit = std.simd.u32x4.splat(0xff000000) | red << std.simd.u32x4.splat(16) | green << std.simd.u32x4.splat(8) | blue
+        lit.store(mut out, i)
+        x += 4
+    }
+    while x < end {
+        let i = from + ((x - rect.x) * 4).to_u64()
+        out.put_u32_le(i, 0xff000000 | b.lit(g, std.bytes.load_u32_le(out, i) & 0xffffff, x, y))
+        x += 1
+    }
+}
+
+/// `lift` for four pixels: rounds half up, which for these is the same.
+priv fn lift4(under: simd<u32, 4>, keep: simd<f32, 4>, ink: simd<f32, 4>, bayer: simd<f32, 4>) -> simd<u32, 4> {
+    let v = under.to_f32().mul(keep).add(ink).add(bayer).clamp(0.0, 255.0)
+    let low = v.to_u32()
+    let up = v.sub(low.to_f32()) >= std.simd.f32x4.splat(0.5)
+    low + std.simd.u32x4.select(up, std.simd.u32x4.splat(1), std.simd.u32x4.splat(0))
 }

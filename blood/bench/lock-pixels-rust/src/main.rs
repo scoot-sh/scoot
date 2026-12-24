@@ -4,9 +4,10 @@
 //! `lock-pixels SCRIPT compare < blood.out`, `lock-pixels SCRIPT write > out`
 //! or `lock-pixels SCRIPT time ROUNDS`.
 
+use std::collections::HashMap;
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use scootui::auth_screen::band::{self, Band, Owed, Repaint, Scene};
 use scootui::auth_screen::clock::ClockText;
@@ -242,6 +243,7 @@ struct Totals {
     differing: u64,
     largest: u8,
     other: u32,
+    last: HashMap<[u32; 4], Vec<u8>>,
 }
 
 fn compare(line: usize, words: &str, frame: &Frame<'_>, input: &mut impl Read, t: &mut Totals) {
@@ -260,7 +262,23 @@ fn compare(line: usize, words: &str, frame: &Frame<'_>, input: &mut impl Read, t
         t.differing_frames += 1;
         return;
     }
-    let same_rest = (0..4).all(|i| word(4 + i) == frame.damage[i] as i32) && word(8) == frame.wake;
+    // Blood paints less anew than Rust, but every change must be told.
+    let told: [i32; 4] = std::array::from_fn(|i| word(4 + i));
+    let last = t.last.insert(frame.rect, theirs.clone()).filter(|_| words.starts_with("paint"));
+    let untold = last.is_some_and(|last| {
+        let at = |i: usize| ((i as u32 % frame.rect[2]) as i32, (i as u32 / frame.rect[2]) as i32);
+        last.chunks_exact(4).zip(theirs.chunks_exact(4)).enumerate().any(|(i, (a, b))| {
+            let (x, y) = at(i);
+            a != b && !(x >= told[0] && x < told[0] + told[2] && y >= told[1] && y < told[1] + told[3])
+        })
+    });
+    let d = frame.damage.map(|v| v as i32);
+    let within = told[2] == 0
+        || told[0] >= d[0] && told[1] >= d[1] && told[0] + told[2] <= d[0] + d[2] && told[1] + told[3] <= d[1] + d[3];
+    if untold {
+        println!("{line}: {words}: changed outside of {told:?}");
+    }
+    let same_rest = !untold && within && word(8) == frame.wake;
     if !same_rest {
         println!(
             "{line}: {words}: damage {:?} wake {}, Blood {:?} wake {}",
@@ -283,6 +301,17 @@ fn compare(line: usize, words: &str, frame: &Frame<'_>, input: &mut impl Read, t
         t.differing_frames += 1;
         println!("{line}: {words}: rect {:?}: {n} pixels differ, by {largest} at most, first {first:?}", frame.rect);
     }
+}
+
+fn shortest(rounds: u32, mut what: impl FnMut()) -> Duration {
+    (0..rounds)
+        .map(|_| {
+            let start = Instant::now();
+            what();
+            start.elapsed()
+        })
+        .min()
+        .unwrap_or_default()
 }
 
 fn main() {
@@ -351,13 +380,13 @@ fn main() {
             "picture" => s.picture = (w[1] != "-").then(|| picture::load_picture(Path::new(w[1])).expect("a picture")),
             "noise" => s.picture = Some(noise(num(1), num(2), num(3))),
             "fit" => {
-                let start = Instant::now();
-                for _ in 0..rounds {
+                totals.last.clear();
+                let best = shortest(rounds, || {
                     s.screen = None;
                     s.screen = Some(fit(&s, num(1), num(2), num(3)));
-                }
+                });
                 if mode == "time" {
-                    println!("{words}: {:?}", start.elapsed() / rounds);
+                    println!("{words}: {best:?}");
                 }
             }
             "strip" => {
@@ -420,12 +449,9 @@ fn main() {
                 }
             }
             "paint" => {
-                let start = Instant::now();
-                for _ in 0..rounds {
-                    paint(&mut s, num(1), w[2] == "1", w[3] == "1", &mut emit);
-                }
+                let best = shortest(rounds, || paint(&mut s, num(1), w[2] == "1", w[3] == "1", &mut emit));
                 if mode == "time" {
-                    println!("{words}: {:?}", start.elapsed() / rounds);
+                    println!("{words}: {best:?}");
                 }
             }
             "" | "#" => {}

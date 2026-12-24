@@ -17,6 +17,10 @@ pub struct Line {
 @derive(Copy, Eq)
 pub struct CardPlace {
     pub rect: scootui.draw.geom.Rect
+    /// Its three parts, which never overlap: the avatar and the name, all that
+    /// the field may touch, and the message's rows.
+    pub person: scootui.draw.geom.Rect
+    pub reach: scootui.draw.geom.Rect
     pub avatar: scootui.draw.geom.Rect
     pub name: Line
     pub field: scootui.draw.geom.Rect
@@ -120,6 +124,8 @@ pub fn Place.within(p: Place, band: scootui.draw.geom.Rect) -> Place {
     q.date.rect = p.date.rect.within(band)
     q.column = p.column.within(band)
     q.card.rect = p.card.rect.within(band)
+    q.card.person = p.card.person.within(band)
+    q.card.reach = p.card.reach.within(band)
     q.card.avatar = p.card.avatar.within(band)
     q.card.name.rect = p.card.name.rect.within(band)
     q.card.field = p.card.field.within(band)
@@ -201,8 +207,12 @@ priv fn card(avatar: scootui.draw.geom.Rect, name: Line, field: scootui.draw.geo
     let compact = lh < 900.0
     let shape = scootui.draw.shape.Shape.new(s, compact, true)
     let row = scootui.draw.geom.Rect { x: field.x, y: shape.row_top(field.y), w: field.w, h: dev(20.0, s) * 5 }
+    let person = avatar.grow(dev(10.0, s)).union(name.rect)
+    let reach = shape.reach(field.x, field.y)
     CardPlace {
-        rect: avatar.grow(dev(10.0, s)).union(name.rect).union(shape.reach(field.x, field.y)).union(row),
+        rect: person.union(reach).union(row),
+        person,
+        reach,
         avatar,
         name,
         field,

@@ -46,8 +46,8 @@ pub fn Shape.lift(s: Shape) -> i64 { (s.px(4).to_f32() * 1.1).ceil().to_i64() }
 /// Where the message row starts under a field at `y`.
 pub fn Shape.row_top(s: Shape, y: i64) -> i64 { y + s.height + s.px(12) }
 
-/// All that any state of a field at `x`, `y` may touch: ring, halo, shadow,
-/// shake and four lines of text under it.
+/// All that any state of a field at `x`, `y` may touch: ring, halo, shadow
+/// and shake.
 pub fn Shape.reach(s: Shape, x: i64, y: i64) -> scootui.draw.geom.Rect {
     let ring = s.px(6)
     let side = std.num.max(ring, s.px(8)) + s.px(10)
@@ -55,7 +55,6 @@ pub fn Shape.reach(s: Shape, x: i64, y: i64) -> scootui.draw.geom.Rect {
     let bottom = std.num.max(ring, s.px(10))
     let (left, up) = (scootui.draw.geom.less(x, side), scootui.draw.geom.less(y, top))
     scootui.draw.geom.Rect { x: left, y: up, w: s.width + 2 * side, h: s.height + top + bottom }
-        .union(scootui.draw.geom.Rect { x, y: s.row_top(y), w: s.width, h: s.px(20) * 4 })
 }
 
 /// The dots shown for `chars` characters: how many, where the first stands,
