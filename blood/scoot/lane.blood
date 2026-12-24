@@ -30,7 +30,7 @@ pub struct Lane {
     priv change: scoot.planes.Change = scoot.planes.Change {}
     priv sheet: Vec<u8> = []
     /// What was said of it last, and when.
-    priv said: str = ""
+    priv said: Option<scoot.route.Give> = .None
     priv said_at: u64 = 0
 }
 
@@ -289,6 +289,10 @@ priv fn Head.commit(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, c: scoot
 
 /// Says which way the frames go when that changes, though not all the time.
 priv fn Lane.tell(mut l: Lane, name: str, give: scoot.route.Give, now: u64) needs { std.sys.Stdio } {
+    // The way is compared and not the words, as this is asked with each frame.
+    if l.said is .Some(last) && (last == give || now - l.said_at < 1_000_000_000) { return }
+    l.said = .Some(give)
+    l.said_at = now
     let kind = match give {
         .Client { shape, .. } => "the client's own buffer, ${spelled_code(shape.code)} ${shape.w}x${shape.h} layout ${layout_name(shape.modifier)}"
         .Drawn { .. } => "buffers that the GPU draws, layout ${layout_name(l.plates[0].modifier)}"
@@ -299,11 +303,7 @@ priv fn Lane.tell(mut l: Lane, name: str, give: scoot.route.Give, now: u64) need
         .Drawn { hand: .Within, .. } => ", the pointer drawn in"
         _ => ""
     }
-    let what = "${kind}${hand}"
-    if what == l.said || now - l.said_at < 1_000_000_000 && !l.said.is_empty() { return }
-    l.said = what.clone()
-    l.said_at = now
-    say("${name} shows ${what}")
+    say("${name} shows ${kind}${hand}")
 }
 
 priv fn spelled_code(code: u32) -> str { let four: [u8; 4] = [0; 4]; std.bytes.store_u32_le_slice(mut four, 0, code); std.text.from_utf8_lossy(four) }

@@ -211,7 +211,8 @@ def refusals(scoot, so):
 
 def several(rust, blood):
     """Screens of different sizes on one card, each with its own windows; needs
-    a card that has them (CARD=card0, see vkms-room.sh)."""
+    a card that has them (CARD=card0, see vkms-room.sh). In shared memory, as
+    virtio's driver takes no udmabufs, neither for Blood nor for Rust."""
     bad, first = 0, None
     for run, scoot, how in (('blood cpu', blood, 'cpu'), ('blood gpu', blood, 'gpu'), ('rust gpu', rust, 'gpu')):
         w = Screen(scoot, '--renderer', how); seen = []; names = [o['id'] for o in w.ask(type='outputs')['outputs']]
@@ -223,10 +224,10 @@ def several(rust, blood):
                 shot = min(shots, key=lambda s: apart(p, s)[0] if len(s) == len(p) else 1 << 40); n, most = apart(p, shot); seen.append((step, i, p)); os.environ.get('KEEP') and open(f"{os.environ['KEEP']}/{run[-3:]}{len(seen)}.ppm", 'wb').write(b'P6 %d %d 255\n' % (facts['w'], facts['h']) + p); wrong = most > 3 or not facts['still'] or len(got) != len(names)
                 print(f"{run} | {step} | {facts['w']}x{facts['h']} | {len(facts['planes'])} planes | from the screenshot {n} by {most}{'  WRONG' if wrong else ''}", flush=True); bad += wrong
         look('nothing'); c = d._client(w); c.window('a', 0xff336699); look('a window on the first')
-        w.act('focus-output-right'); s = d._window(c, 400, 300); fd, m = d.dmabuf(d.picture(400, 300, 1600)); d._show(s, d._params(c, (fd, 0, 1600)).create_immed(400, 300, d.XR, 0)); c.sync(); look('a dma-buf on the second')
+        w.act('focus-output-right'); s = c.window('b', 0xffcc8844); look('a window on the second')
         w.move(100, 100); look('the pointer on the first'); w.move(1700, 200); look('the pointer on the second')
-        w.act('fullscreen'); c.sync(); wide, high = c.last[s.top.label, 'configure'][:2]; s.xdg.ack_configure(c.value(s.xdg.label, 'configure'))
-        fd, m = d.dmabuf(d.picture(wide, high, wide * 4)); d._show(s, d._params(c, (fd, 0, wide * 4)).create_immed(wide, high, d.XR, 0)); c.sync(); look(f'one over all of a screen, {wide}x{high}')
+        s.top.set_fullscreen(None); c.sync(); w.still(); c.sync(); wide, high = c.last[s.top.label, 'configure'][:2]; s.xdg.ack_configure(c.value(s.xdg.label, 'configure'))
+        s.attach(c.buffer(wide, high, 0xff20c040), 0, 0); s.commit(); c.sync(); look('one over all of a screen')
         print(f'{run} | the client', 'was cut off: ' + str(c.last.get(('wl_display', 'error'))) if c.gone else 'is well'); c.sock.close(); look('the client left')
         code, said = w.end(); print(f'{run} | ended with {code}'); print('\n'.join('     ' + l[-200:] for l in said.splitlines() if l.startswith('scoot:'))); bad += code not in (0, 143)
         if first is None: first = seen; continue
