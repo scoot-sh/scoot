@@ -28,11 +28,14 @@ pub fn file_size(fd: i32) -> Option<u64> needs { std.os.Libc } {
 }
 
 /// Whether everything drawn into it is done.
-pub fn is_drawn(fd: i32) -> bool needs { Sys } {
+pub fn is_drawn(fd: i32) -> bool needs { Sys } { is_readable_within(fd, 0) }
+
+/// Waits for so many milliseconds at most.
+fn is_readable_within(fd: i32, ms: i32) -> bool needs { Sys } {
     let one: [u8; 8] = [0; 8]
     std.bytes.store_u32_le_slice(mut one, 0, fd.to_u32())
     one[4] = 1
-    (Sys.poll(mut one, 1, 0) ?? 0) == 1 && one[6] & 1 != 0
+    (Sys.poll(mut one, 1, ms) ?? 0) == 1 && one[6] & 1 != 0
 }
 
 /// Told before the CPU reads one and after, so what the GPU wrote is seen.

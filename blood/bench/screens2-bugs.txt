@@ -1,0 +1,181 @@
+<<<< feed.blood
+if cover != f.under { news.add(f.under) }
+====
+if cover.is_empty() { news.add(f.under) }
+>>>>
+<<<< feed.blood
+if f.loans.len() > m.guests()
+====
+if f.loans.len() >= m.guests()
+>>>>
+<<<< feed.blood
+    f.within = area
+====
+
+>>>>
+<<<< feed.blood
+if !cover.covers(d.rects[i]) { out.add
+====
+if cover.both(d.rects[i]).is_empty() { out.add
+>>>>
+<<<< feed.blood
+(f.calm < CALM || fresh is .None)
+====
+fresh is .None
+>>>>
+<<<< feed.blood
+    if locked { return .None }
+====
+
+>>>>
+<<<< tty.blood
+if !t.heads[i].clear_the_way(mut t.card) { t.lingers = true }
+====
+
+>>>>
+<<<< lane.blood
+for key in l.feed.end() { h.returned.push(key) }
+====
+let _ = l.feed.end()
+>>>>
+<<<< lane.blood
+if !x.gone || l.feed.lends(x.key) { continue }
+====
+if !x.gone { continue }
+>>>>
+<<<< lane.blood
+l.change.set(l.pair.mid, h.way.controller, on, -1)
+====
+if on is .Some(_) { l.change.set(l.pair.mid, h.way.controller, on, -1) }
+>>>>
+<<<< lane.blood
+x.from.x0 + place.x0 - x.whole.x0
+====
+x.from.x0
+>>>>
+<<<< planes.blood
+if small != 0 && !(high is .Some(h) && z < h) { continue }
+====
+
+>>>>
+<<<< planes.blood
+((last << 32) + 32_767) / 65_535
+====
+(last << 32) / 65_536
+>>>>
+<<<< drm_levers.blood
+if matrix != 0 { c.old_blob(matrix) }
+    if code != 0 { fail std.os.Errno { code } }
+}
+
+/// Nothing
+====
+if code != 0 { fail std.os.Errno { code } }
+}
+
+/// Nothing
+>>>>
+<<<< drm_levers.blood
+    c.clear(mut x, w.controller, l.big.plane)
+====
+
+>>>>
+<<<< head.blood
+if h.mixes { h.table.clone() }
+====
+if true { h.table.clone() }
+>>>>
+<<<< head.blood
+        h.levers = .None
+    }
+    card.light
+====
+        fail std.os.Errno { code }
+    }
+    card.light
+>>>>
+<<<< tty.blood
+    t.card.apart = true
+====
+
+>>>>
+<<<< nested_gpu.blood
+if e.opcode == 0 { n.wire.call(n.wire.word(e, 0), 0) }
+====
+
+>>>>
+<<<< nested_gpu.blood
+if e.opcode == 0 { n.buffers[i] = n.wire.word(e, 0); news = .Some(.Returned { buffer: i }) } else { s.refused = true }
+====
+if e.opcode == 0 { n.buffers[i] = n.wire.word(e, 0); news = .Some(.Returned { buffer: i }) }
+>>>>
+<<<< nested_gpu.blood
+    n.wire.keep(false)
+====
+
+>>>>
+<<<< nested_fingers.blood
+if !(step is .Begin { .. }) && !o.open[k] { return false }
+====
+
+>>>>
+<<<< nested_fingers.blood
+if k == 2 && n.fingers.version < 3 { continue }
+====
+
+>>>>
+<<<< offer.blood
+if o.target == o.device && o.device != 0 { o.take(code) }
+====
+o.take(code)
+>>>>
+<<<< screen.blood
+if straight { s.swap.hold() }
+====
+
+>>>>
+<<<< glass_screen.blood
+for o in 0..w.outputs.len() { p.face(w, o); p.let_go() }
+====
+for o in 0..w.outputs.len() { p.face(w, o); p.frame = Vec.zeroed_u8((p.width * p.height * 4).to_u64()) }
+>>>>
+<<<< dmabuf.blood
+    for i in 0..PLANES { if m.planes[i].there { out[i] = m.planes[i].fd } }
+====
+    out[0] = m.planes[0].fd
+>>>>
+<<<< fences.blood
+if until is .Drawn { .. } { s.world.asks.push(scoot.world.Ask { key, until }) } else { s.world.arrived(key) }
+====
+s.world.arrived(key)
+>>>>
+<<<< tty.blood
+clear_the_way(mut t.card) { t.lingers = true }
+====
+clear_the_way(mut t.card) {}
+>>>>
+<<<< planes.blood
+is .Some(h) && h >= z
+====
+is .Some(h) && h < z
+>>>>
+<<<< lane.blood
+(!l.pair.borrowed || is_enough(at, p.card.hot, side, width, height)) && 
+====
+
+>>>>
+<<<< lane.blood
+let hand = l.pair.borrowed && !l.hands.is_empty()
+====
+let hand = false
+>>>>
+<<<< planes.blood
+if p.kind is .Overlay && high is .None { return .None }
+====
+
+>>>>
+<<<< lane.blood
+{ code = picture.code }
+====
+{}
+>>>>

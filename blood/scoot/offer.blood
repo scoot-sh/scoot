@@ -1,0 +1,59 @@
+/// What a host says it takes from a GPU, in pieces: linux-dmabuf's feedback.
+/// Without I/O.
+namespace scoot.offer
+
+pub struct Offer {
+    /// The device it shows pictures with, as the kernel numbers it.
+    pub device: u64 = 0
+    /// The layouts it takes there for the format asked for, best first.
+    pub layouts: Vec<u64> = []
+    pub done: bool = false
+    /// Sixteen bytes for each format and layout.
+    priv table: Vec<u8> = []
+    // Of the group that is being told.
+    priv target: u64 = 0
+    priv picks: Vec<u8> = []
+}
+
+pub fn Offer.new() -> Offer { Offer {} }
+
+/// No table is larger: all that 16 bits can name.
+pub const MOST: u64 = 65_536 * 16
+
+/// One event by its number, with what it brings; `table` is a file's content.
+pub fn Offer.hear(mut o: Offer, event: u32, bytes: [u8], code: u32) {
+    match event {
+        0 => { o.done = true }
+        1 => { o.table.clear(); o.table.push_bytes(bytes) }
+        2 => { o.device = device(bytes) }
+        3 => {
+            // Buffers for another device than the one it shows with cost a copy.
+            if o.target == o.device && o.device != 0 { o.take(code) }
+            o.target = 0
+            o.picks.clear()
+        }
+        4 => { o.target = device(bytes) }
+        5 => { o.picks.push_bytes(bytes[..bytes.len() / 2 * 2]) }
+        _ => {}
+    }
+}
+
+priv fn Offer.take(mut o: Offer, code: u32) {
+    for i in 0..o.picks.len() / 2 {
+        let at = (std.bytes.load_u16_le(o.picks, i * 2)).to_u64() * 16
+        if at + 16 > o.table.len() || std.bytes.load_u32_le(o.table, at) != code { continue }
+        let layout = std.bytes.load_u64_le(o.table, at + 8)
+        if !o.layouts.contains(layout) { o.layouts.push(layout) }
+    }
+}
+
+priv fn device(bytes: [u8]) -> u64 { if bytes.len() == 8 { std.bytes.load_u64_le(bytes, 0) } else { 0 } }
+
+/// `226:1`, as the kernel's folders have it.
+pub fn spelled(device: u64) -> str { "${device >> 8 & 0xfff | device >> 32 & 0xffff_f000}:${device & 255 | device >> 12 & 0xffff_ff00}" }
+
+/// The file of a device, from the text that the kernel has of it.
+pub fn node(uevent: str) -> Option<str> {
+    for line in uevent.split("\n") { if line.starts_with("DEVNAME=dri/") && !line.contains("..") { return .Some("/dev/${line[8..]}") } }
+    .None
+}

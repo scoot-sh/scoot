@@ -77,6 +77,15 @@ IS(LIBINPUT_TABLET_TOOL_PROXIMITY_STATE_IN, 1); IS(LIBINPUT_TABLET_TOOL_TIP_DOWN
 IS(LIBINPUT_TABLET_TOOL_TYPE_PEN, 1); IS(LIBINPUT_TABLET_TOOL_TYPE_ERASER, 2); IS(LIBINPUT_TABLET_TOOL_TYPE_BRUSH, 3);
 IS(LIBINPUT_TABLET_TOOL_TYPE_PENCIL, 4); IS(LIBINPUT_TABLET_TOOL_TYPE_AIRBRUSH, 5); IS(LIBINPUT_TABLET_TOOL_TYPE_MOUSE, 6); IS(LIBINPUT_TABLET_TOOL_TYPE_LENS, 7);
 IS(BTN_LEFT, 0x110); IS(BTN_MIDDLE, 0x112); IS(BTN_FORWARD, 0x115); IS(BTN_BACK, 0x116);
+IS(DRM_IOCTL_MODE_CREATEPROPBLOB, 0xc01064bd); IS(DRM_IOCTL_MODE_DESTROYPROPBLOB, 0xc00464be); IS(DRM_IOCTL_MODE_GETPROPBLOB, 0xc01064ac);
+AT(drm_mode_create_blob, length, 8); AT(drm_mode_create_blob, blob_id, 12);
+IS(DRM_IOCTL_PRIME_FD_TO_HANDLE, 0xc00c642e); AT(drm_prime_handle, fd, 8);
+IS(DRM_IOCTL_GEM_CLOSE, 0x40086409); IS(DRM_IOCTL_MODE_GETPLANE, 0xc02064b6); IS(DRM_IOCTL_MODE_GETPLANERESOURCES, 0xc01064b5);
+IS(DRM_IOCTL_MODE_OBJ_GETPROPERTIES, 0xc02064b9); IS(DRM_IOCTL_MODE_ATOMIC, 0xc03864bc); IS(DRM_IOCTL_MODE_ADDFB2, 0xc06864b8);
+AT(drm_mode_get_plane, crtc_id, 4); AT(drm_mode_get_plane, fb_id, 8); AT(drm_mode_get_plane, possible_crtcs, 12);
+AT(drm_mode_obj_get_properties, count_props, 16); AT(drm_mode_obj_get_properties, obj_id, 20);
+IS(DRM_MODE_ATOMIC_ALLOW_MODESET, 0x400); IS(DRM_MODE_ATOMIC_NONBLOCK, 0x200); IS(DRM_MODE_ATOMIC_TEST_ONLY, 0x100);
+IS(sizeof(struct drm_color_ctm), 72); IS(DRM_MODE_ROTATE_0, 1);
 // The functions called by address have to keep these shapes.
 void *(*context)(const struct libinput_interface *, void *, struct udev *) = (void *(*)(const struct libinput_interface *, void *, struct udev *))libinput_udev_create_context;
 struct libseat *(*open_seat)(const struct libseat_seat_listener *, void *) = libseat_open_seat;

@@ -7,6 +7,7 @@ priv fn shape(n: i64) -> Shape { Shape { code: 1, modifier: 0, w: n, h: 100, acr
 priv struct Seen {
     r: Route
     over: Option<Shape> = .None
+    above: Option<Ride> = .None
     pointer: bool = false
     small: bool = true
     /// Refused since anything last changed or was shown, one after the other.
@@ -16,29 +17,36 @@ priv struct Seen {
 }
 
 @derive(Copy, Eq, Hash, Show)
-priv enum Act { Cover { n: i64 }, Uncover, Point, Swell, Shown, Refused, Moment }
+priv enum Act { Cover { n: i64 }, Uncover, Float { n: i64 }, Sink, Point, Swell, Shown, Refused, Moment }
 
 priv struct Screens {}
 
-impl verify.Model<Seen, Act> for Screens {
-    fn init(_m: Screens, mut out: Vec<Seen>) { for kinds in 0u8..3 { for rides in [true, false] { out.push(Seen { r: Route.new(kinds, rides) }) } } }
+/// The pointer is over whatever there is.
+priv const TIP: scoot.world.Rect = scoot.world.Rect { x1: 1, y1: 1 }
 
-    fn actions(_m: Screens, _s: Seen, mut out: Vec<Act>) { for a in [Act.Cover { n: 1 }, Act.Cover { n: 2 }, Act.Uncover, Act.Point, Act.Swell, Act.Shown, Act.Refused, Act.Moment] { out.push(a) } }
+priv fn Seen.wish(s: Seen) -> Wish { Wish { over: s.over, above: s.above, tip: if s.pointer { TIP } else { scoot.world.Rect {} }, small: s.small } }
+
+impl verify.Model<Seen, Act> for Screens {
+    fn init(_m: Screens, mut out: Vec<Seen>) { for kinds in 0u8..3 { for rides in [true, false] { for floats in [0u8, 2] { out.push(Seen { r: Route.new(kinds, rides, floats) }) } } } }
+
+    fn actions(_m: Screens, _s: Seen, mut out: Vec<Act>) { for a in [Act.Cover { n: 1 }, Act.Cover { n: 2 }, Act.Uncover, Act.Float { n: 1 }, Act.Float { n: 2 }, Act.Sink, Act.Point, Act.Swell, Act.Shown, Act.Refused, Act.Moment] { out.push(a) } }
 
     fn step(_m: Screens, s: Seen, a: Act) -> Option<Seen> {
         let t = s
         match a {
             .Cover { n } => { t.over = .Some(shape(n)); t.row = 0; t.last = .None }
             .Uncover => { t.over = .None; t.row = 0; t.last = .None }
+            .Float { n } => { t.above = .Some(Ride { shape: shape(n), x: 0, y: 0 }); t.row = 0; t.last = .None }
+            .Sink => { t.above = .None; t.row = 0; t.last = .None }
             .Point => { t.pointer = !t.pointer; t.row = 0; t.last = .None }
             .Swell => { t.small = !t.small; t.row = 0; t.last = .None }
             .Shown => { t.row = 0; t.last = .None }
             .Moment => {
                 // Busy, or somebody else's: nothing is learned from that.
-                if t.r.refuse(t.r.next(t.over, t.pointer, t.small), std.os.EACCES) || t.r != s.r { return .None }
+                if t.r.refuse(t.r.next(t.wish()), std.os.EACCES) || t.r != s.r { return .None }
             }
             .Refused => {
-                let g = t.r.next(t.over, t.pointer, t.small)
+                let g = t.r.next(t.wish())
                 t.last = .Some(g)
                 if t.r.refuse(g, std.os.EINVAL) { t.row += 1 }
             }
@@ -46,13 +54,13 @@ impl verify.Model<Seen, Act> for Screens {
         .Some(t)
     }
     fn check(_m: Screens, s: Seen, mut broken: Vec<verify.FailureId>) {
-        let g = s.r.next(s.over, s.pointer, s.small)
-        // Another way each time, and five are all there are.
-        if s.last is .Some(l) && l != .Memory && g == l || s.row > 4 { broken.push(verify.FailureId.invariant("the same is tried again", .Custom("again"))) }
+        let g = s.r.next(s.wish())
+        // Another way each time, and six are all there are.
+        if s.last is .Some(l) && l != .Memory && g == l || s.row > 5 { broken.push(verify.FailureId.invariant("the same is tried again", .Custom("again"))) }
         let right = match g {
             // Only when it covers all, and never drawn in.
             .Client { shape: x, hand } => s.over == .Some(x) && hand != .Within && (hand == .Away) != s.pointer
-            .Drawn { hand, .. } => (hand == .Away) != s.pointer && (hand != .Over || s.small)
+            .Drawn { hand, above, .. } => (hand == .Away) != s.pointer && (hand != .Over || s.small) && (above is .None || above == s.above && hand != .Within)
             .Memory => !s.r.is_gpu()
         }
         if !right { broken.push(verify.FailureId.invariant("the screen would show something else", .Custom("wrong"))) }
@@ -72,19 +80,19 @@ test "whatever a screen refuses, there is another way, down to memory" {
     }
     found.verdict.assert_proved()
     // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == 1541
+    assert found.space.states_len() == 27254
 }
 
 test "the way down" {
     let r = Route.new(1, true)
     let over: Option<Shape> = .Some(shape(5))
     let tried: Vec<Give> = []
-    for _ in 0..4 { let g = r.next(over, true, true); tried.push(g); let _ = r.refuse(g, std.os.EINVAL) }
+    for _ in 0..4 { let g = r.next(Wish { over, tip: TIP }); tried.push(g); let _ = r.refuse(g, std.os.EINVAL) }
     assert tried == [.Client { shape: shape(5), hand: .Over }, .Drawn { hand: .Over, kind: 0 }, .Drawn { hand: .Within, kind: 0 }, .Memory]
     // Without the pointer, the buffer that was refused with it may do.
     let q = Route.new(1, true)
-    assert q.refuse(q.next(over, true, true), std.os.EINVAL)
-    assert q.next(over, false, true) == .Client { shape: shape(5), hand: .Away } && q.next(over, true, true) == .Drawn { hand: .Over, kind: 0 }
+    assert q.refuse(q.next(Wish { over, tip: TIP }), std.os.EINVAL)
+    assert q.next(Wish { over }) == .Client { shape: shape(5), hand: .Away } && q.next(Wish { over, tip: TIP }) == .Drawn { hand: .Over, kind: 0 }
 }
 
 priv fn window() -> scoot.world.Piece {
@@ -104,4 +112,29 @@ test "only one whole, solid, straight buffer is shown as it is" {
         ([scoot.world.Piece { image: 0, ..w }], .Memory), ([scoot.world.Piece { transform: 1, ..w }], .Turned), ([scoot.world.Piece { stride: -400, ..w }], .Turned)
     ]
     for (pieces, what) in cases { assert cover(pieces, 100, 50, false) == what && cover(pieces, 100, 50, true) == .Locked }
+}
+
+priv fn ride(n: i64, x: i64) -> Ride { Ride { shape: Shape { x, ..shape(n) }, x, y: 0 } }
+
+test "a window that is refused a plane is drawn, others are tried until it is enough" {
+    let r = Route.new(1, true, 2)
+    let g = r.next(Wish { above: .Some(ride(5, 0)) })
+    assert g == .Drawn { hand: .Away, kind: 0, above: .Some(ride(5, 0)) } && r.refuse(g, std.os.EINVAL)
+    // Nor another part of it, elsewhere.
+    assert r.next(Wish { above: .Some(ride(5, 3)) }) == .Drawn { hand: .Away, kind: 0 }
+    let h = r.next(Wish { above: .Some(ride(6, 0)) })
+    assert h is .Drawn { above: .Some(_), .. } && r.refuse(h, std.os.EINVAL) && r.next(Wish { above: .Some(ride(7, 0)) }) == .Drawn { hand: .Away, kind: 0 }
+    // A pointer that is drawn in keeps a window under it, and no other.
+    let q = Route.new(1, false, 2)
+    assert q.next(Wish { above: .Some(ride(5, 0)), tip: TIP }) == .Drawn { hand: .Within, kind: 0 }
+    assert q.next(Wish { above: .Some(ride(5, 9)), tip: TIP }) is .Drawn { hand: .Within, above: .Some(_), .. }
+}
+
+test "only what hides all below it and has nothing above goes on a plane" {
+    let w = window()
+    let over = scoot.world.Piece { key: 2, whole: scoot.world.Rect.sized(5, 5, 9, 9), seen: scoot.world.Rect.sized(5, 5, 9, 9) }
+    let beside = scoot.world.Piece { key: 2, whole: scoot.world.Rect.sized(100, 5, 9, 9), seen: scoot.world.Rect.sized(100, 5, 9, 9) }
+    let small = scoot.world.Rect.sized(1, 0, 99, 50)
+    assert floats([w], 0) && floats([over, w, beside], 1) && !floats([w, over], 0) && floats([scoot.world.Piece { seen: small, ..w }], 0)
+    for x in [scoot.world.Piece { solid: small, ..w }, scoot.world.Piece { weight: 254, ..w }, scoot.world.Piece { image: 0, ..w }, scoot.world.Piece { transform: 1, ..w }, scoot.world.Piece { stride: -400, ..w }, scoot.world.Piece { from: small, ..w }, scoot.world.Piece { art: 3, ..w }, scoot.world.Piece { round: scoot.corner.Round { radius: 3 }, ..w }, scoot.world.Piece { seen: scoot.world.Rect {}, ..w }] { assert !floats([x], 0) }
 }

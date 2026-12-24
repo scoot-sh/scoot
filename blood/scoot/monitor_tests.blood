@@ -84,7 +84,7 @@ impl verify.Model<Room, Act> for Cable {
             }
             .Read => {
                 let .Some(n) = s.k.answers.try_remove(0) else { return .None }
-                if s.m.landed(n) && s.k.ours && s.m.shows != .Some(s.k.reads) { s.wrong = "took one answer for another" }
+                if s.m.landed(n) && s.k.ours && !(s.m.shows is .Some(x) && x.buffer == s.k.reads) { s.wrong = "took one answer for another" }
             }
             .Drop => { if s.k.answers.try_remove(0) is .None { return .None } }
             .Leave => {
@@ -122,6 +122,11 @@ impl verify.Model<Room, Act> for Cable {
 impl verify.Named<Act> for Cable {
     fn action_name(_m: Cable, a: Act) -> str { "${a}" }
 }
+
+/// Counts flips from `by` less, so that a model with this in it has an end.
+pub fn Monitor.recount(mut m: Monitor, by: u32) { m.number -= by }
+
+pub fn Monitor.count(m: Monitor) -> u32 { m.number }
 
 test "a screen is only asked what it can do, whatever it answers and whoever takes it" {
     let found = verify.spec<Cable, Room, Act>(Cable { most: 3 }).try_explore(name: "monitor", max_states: .Some(400_000))

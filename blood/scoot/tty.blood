@@ -19,6 +19,8 @@ pub struct Tty {
     held: bool = false
     /// The card was pulled out, or cannot be had again.
     pub gone: bool = false
+    /// The seat is someone else's, and a window of ours may still be on a plane.
+    lingers: bool = false
     /// The seat is ours and yet the card obeys someone else; it is taken anew
     /// then, a few times.
     astray: Option<u64> = .None
@@ -95,7 +97,7 @@ pub fn Tty.open(named: str, move wishes: scoot.monitor.Wishes) -> Tty needs { sc
 pub fn Tty.descriptors(t: Tty) -> [i32; 4] needs { scoot.seatd.Libs } {
     let (seat, input) = t.seat.descriptors()
     // The card's belongs to someone else while the seat does.
-    [seat, input, if t.is_awake() { t.card.fd } else { -1 }, t.uevents]
+    [seat, input, if t.is_awake() || t.lingers { t.card.fd } else { -1 }, t.uevents]
 }
 
 /// Whether the screens may be asked for anything.
@@ -121,6 +123,7 @@ pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Lib
         if t.seat.changed() is .Some(ours) {
             t.astray = .None
             t.tries = 0
+            t.lingers = false
             if ours {
                 t.seat.settle()
                 // Taken away while the card was fetched anew: that is first now.
@@ -130,8 +133,12 @@ pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Lib
                     t.look()
                 }
             } else {
-                // Before the seat hears that it may have the screens.
-                for i in 0..t.heads.len() { t.heads[i].monitor.sleep() }
+                // Before the seat hears that others may have the screens.
+                for i in 0..t.heads.len() {
+                    if !t.heads[i].clear_the_way(mut t.card) { t.lingers = true }
+                    t.heads[i].monitor.sleep()
+                    t.heads[i].reckon()
+                }
                 t.seat.settle()
                 return .Some(.LetGo)
             }
@@ -142,6 +149,12 @@ pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Lib
         t.seat.read()
     }
     if t.seat.next(t.desk) is .Some(i) { return .Some(i) }
+    if t.ready[2] && t.lingers {
+        // The answer itself is for later, with all that follows from it.
+        t.ready[2] = false
+        t.lingers = false
+        for i in 0..t.heads.len() { let _ = t.heads[i].clear_the_way(mut t.card) }
+    }
     if t.ready[2] {
         t.ready[2] = false
         let news: [u8; 1024] = [0; 1024]
@@ -236,7 +249,8 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
             .Remove => {
                 let .Some(h) = t.heads.try_remove(i) else { continue }
                 say("${h.name} is unplugged")
-                t.card.dark(h.way.controller)
+                h.reckon()
+                h.go_dark(mut t.card)
                 h.let_go(mut t.card)
                 for x in h.spent { t.spent.push(x) }
                 for key in h.returned { t.returned.push(key) }
@@ -287,7 +301,7 @@ pub fn Tty.wish(mut t: Tty, move own: Vec<(str, (u32, u32))>) needs { scoot.drm.
 }
 
 /// Gives output `id`'s screen a gamma table; an empty one is its own.
-pub fn Tty.tint(mut t: Tty, id: u64, table: Vec<u8>) -> bool needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+pub fn Tty.tint(mut t: Tty, id: u64, table: Vec<u8>) -> bool needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let .Some(i) = t.heads.find_index({ h => h.output == id }) else { return false }
     let ours = t.is_awake()
     t.heads[i].tint(mut t.card, table, ours)
@@ -356,6 +370,8 @@ pub fn Tty.mend(mut t: Tty, now: u64) needs { scoot.seatd.Libs, scoot.seatd.Clos
         if t.tries < TRIES { t.astray = .Some(now + ASTRAY_NS) } else { t.give_up() }
         return
     }
+    // What the GPU makes is still made on the first.
+    t.card.apart = true
     for i in 0..t.heads.len() {
         try { t.heads[i].start_over(mut t.card)? } catch { std.os.Errno { .. } => { t.give_up(); return } }
         t.heads[i].light_or_not(mut t.card)
@@ -365,7 +381,7 @@ pub fn Tty.mend(mut t: Tty, now: u64) needs { scoot.seatd.Libs, scoot.seatd.Clos
 
 /// Lights an output's screen or puts it out; one that is not lit by us now
 /// follows when the seat is back.
-pub fn Tty.power(mut t: Tty, output: u64, on: bool) needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+pub fn Tty.power(mut t: Tty, output: u64, on: bool) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let .Some(i) = t.heads.find_index({ h => h.output == output }) else { return }
     if t.heads[i].on == on { return }
     t.heads[i].on = on
@@ -390,8 +406,8 @@ pub fn Tty.switch_to(mut t: Tty, vt: u32) -> scoot.monitor.Switch needs { scoot.
 }
 
 /// Lets go of the screens. The kernel then shows its console again.
-pub fn Tty.close(mut t: Tty) needs { scoot.drm.Kernel, scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
-    for i in 0..t.heads.len() { t.heads[i].let_go(mut t.card) }
+pub fn Tty.close(mut t: Tty) needs { std.sys.Stdio, scoot.drm.Kernel, scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
+    for i in 0..t.heads.len() { t.heads[i].reckon(); t.heads[i].let_go(mut t.card) }
     let fd = t.card.fd
     t.card.close()
     if fd >= 0 { t.seat.give(fd) }

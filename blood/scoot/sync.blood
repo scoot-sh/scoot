@@ -21,7 +21,8 @@ pub struct Timeline {
 @derive(Copy, Eq, Show)
 pub enum Until {
     Reached { handle: u32, value: u64 }
-    Drawn { fd: i32 }
+    /// By all who draw in these files; negative ones are none.
+    Drawn { fds: [i32; 4] }
 }
 
 /// Of the server: when is this so? Answered with `World.arrived`.
@@ -162,7 +163,7 @@ priv fn World.leader(w: World, c: u32, s: u32) -> u32 {
 /// it. The buffer it brings is counted as shown already.
 fn World.holds_back(mut w: World, c: u32, s: u32, mut change: Change) -> bool {
     let b = change.brings()
-    let until: Option<Until> = if change.acquire is .Some(p) { .Some(.Reached { handle: w.clients[c].timelines[p.timeline].handle, value: p.value }) } else if w.watches_images && b != NONE && w.clients[c].buffers[b].image != NONE { .Some(.Drawn { fd: w.clients[c].images[w.clients[c].buffers[b].image].planes[0].fd }) } else { .None }
+    let until: Option<Until> = if change.acquire is .Some(p) { .Some(.Reached { handle: w.clients[c].timelines[p.timeline].handle, value: p.value }) } else if w.watches_images && b != NONE && w.clients[c].buffers[b].image != NONE { .Some(.Drawn { fds: w.clients[c].images[w.clients[c].buffers[b].image].files() }) } else { .None }
     if until is .None && (w.clients[c].line.is_empty() || !w.waits_behind(c, w.clients[c].line.len(), s)) { return false }
     if w.clients[c].line.len() == MAX_HELD { w.full(c, "commits that wait"); return true }
     let key: u64 = 0

@@ -12,7 +12,9 @@ pub fn Tty.pave(mut t: Tty, mut g: scoot.glass.Gpu) needs { Screen } {
     if g.maker is .None || !t.is_awake() { return }
     for i in 0..t.heads.len() {
         if !std.mem.replace(mut t.heads[i].unpaved, false) || t.heads[i].lane is .Some(_) { continue }
-        if !t.heads[i].pave(mut t.card, mut g) { say("${t.heads[i].name} takes no buffers that the GPU draws; its frames go through memory") }
+        let taken: Vec<u32> = []
+        for h in t.heads { if h.lane is .Some(l) { taken.push(l.pair.mid.plane); if l.pair.borrowed { taken.push(l.pair.small.plane) } } }
+        if !t.heads[i].pave(mut t.card, mut g, taken) { say("${t.heads[i].name} takes no buffers that the GPU draws; its frames go through memory") }
     }
     g.screens.clear()
     for h in t.heads { if h.lane is .Some(_) { g.screens.push(h.output) } }

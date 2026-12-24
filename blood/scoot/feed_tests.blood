@@ -1,0 +1,305 @@
+/// The rules for feeding a screen against a pretended kernel, GPU and world: a
+/// screen of two halves, a window on the left one or on both, and a pointer.
+/// Between drawing, fence, flip and its answer anything may happen.
+namespace scoot.feed
+
+priv const LEFT: scoot.world.Rect = scoot.world.Rect { x1: 2, y1: 4 }
+priv const RIGHT: scoot.world.Rect = scoot.world.Rect { x0: 2, x1: 4, y1: 4 }
+priv const ALL: scoot.world.Rect = scoot.world.Rect { x1: 4, y1: 4 }
+priv const NOBODY: u8 = 9
+
+/// One of our buffers: whether each half is as the frame has it, and in which
+/// half a pointer is drawn (2: in none).
+@derive(Copy, Eq, Hash)
+priv struct Plate { right: [bool; 2] = [false; 2], tip: u8 = 2 }
+
+/// What the kernel is given: our buffer, or a client's, and one above it.
+@derive(Copy, Eq, Hash)
+priv struct Picture { plate: u8 = NOBODY, guest: u8 = NOBODY, above: u8 = NOBODY }
+
+@derive(Copy, Eq, Hash)
+priv struct Waits { picture: Picture, number: u32, fence: bool }
+
+/// Where the window is.
+@derive(Copy, Eq, Hash)
+priv enum Window { None, Half, Full }
+
+@derive(Eq, Hash)
+priv struct Room {
+    f: Feed
+    m: scoot.monitor.Monitor
+    plates: [Plate; 2] = [Plate {}; 2]
+    window: Window = .None
+    /// Which of its three buffers the client shows.
+    key: u8 = 0
+    tip: u8 = 2
+    reads: Picture = Picture {}
+    waits: Option<Waits> = .None
+    answers: Vec<u32> = []
+    ours: bool = true
+    /// Someone else has set the screen since we did.
+    strange: bool = true
+    /// Refused since it last took one: how often is `monitor`'s to test.
+    no: bool = false
+    wrong: str = ""
+}
+
+@derive(Copy, std.Show)
+priv enum Act { Change, Beside, Fill, Shrink, Part, Point, Give, Refuse, Busy, Fence, Refresh, Read, Drop, Leave, Return, Replug, Wait, Lose }
+
+/// What is done wrong on purpose, to see that it is found.
+@derive(Copy, Eq)
+priv enum Slip { None, Lag, Early, Under, Loan }
+
+@derive(Copy)
+priv struct Cable {
+    /// Whether the pointer has a plane, over which half it comes and goes (2: neither), and
+    /// whether the window fills all at times, or goes at times.
+    rides: bool = true
+    over: u8 = 0
+    fills: bool = false
+    slip: Slip = .None
+}
+
+priv fn half(i: u8) -> scoot.world.Rect { if i == 0 { LEFT } else if i == 1 { RIGHT } else { scoot.world.Rect {} } }
+
+priv fn Room.new_in(mut s: Room, which: scoot.world.Rect) {
+    for p in 0..2 { for i in 0u8..2 { if !which.both(half(i)).is_empty() { s.plates[p].right[i] = false } } }
+    let d = scoot.world.Damage {}
+    d.add(which)
+    s.m.drew(d)
+}
+
+priv fn Room.wish(s: Room) -> scoot.route.Wish {
+    let shape = scoot.route.Shape { code: 1, modifier: 0, w: 4, h: 4, across: if s.window == .Full { 4 } else { 2 }, down: 4 }
+    let lit = s.m.is_lit()
+    scoot.route.Wish { over: if lit && s.window == .Full { .Some(shape) } else { .None }, above: if lit && s.window == .Half { .Some(scoot.route.Ride { shape, x: 0, y: 0 }) } else { .None }, tip: half(s.tip) }
+}
+
+/// A buffer nobody reads, as an honest client takes; else none.
+priv fn Room.free(s: Room) -> Option<u8> { for k in 0u8..3 { if k != s.key && !s.f.lends(k.to_u64()) { return .Some(k) } }; .None }
+
+priv fn Room.settle(mut s: Room) { while s.f.returned(s.m) is .Some(_) {} }
+
+/// The client's buffers are as good as each other: they are named by when the
+/// screen lets go of them, after the one the client shows.
+priv fn Room.rename(mut s: Room) {
+    // 8 is one that was given back.
+    let to: [u8; 10] = [8; 10]
+    to[NOBODY] = NOBODY
+    to[s.key] = 0
+    let n: u8 = 1
+    for k in s.f.loans { if to[k] == 8 { to[k] = n; n += 1 } }
+    s.key = 0
+    for i in 0..s.f.loans.len() { s.f.loans[i] = to[s.f.loans[i]].to_u64() }
+    s.reads = s.reads.named(to)
+    if s.waits is .Some(w) { s.waits = .Some(Waits { picture: w.picture.named(to), ..w }) }
+}
+
+priv fn Picture.named(p: Picture, to: [u8; 10]) -> Picture { Picture { guest: to[p.guest], above: to[p.above], ..p } }
+
+/// Only how the numbers of flips differ counts.
+priv fn Room.recount(mut s: Room) {
+    s.rename()
+    let least = s.m.count()
+    if s.waits is .Some(w) { least = std.num.min(least, w.number) }
+    for n in s.answers { least = std.num.min(least, n) }
+    s.m.recount(least)
+    if s.waits is .Some(w) { s.waits = .Some(Waits { number: w.number - least, ..w }) }
+    for i in 0..s.answers.len() { s.answers[i] -= least }
+}
+
+/// Draws what is said to be behind, and says what is wrong with the picture.
+priv fn Room.draw(mut s: Room, c: scoot.monitor.Commit, hand: scoot.route.Hand, above: bool) -> str {
+    let i = c.buffer
+    let free = s.reads.plate.to_u64() != i && !(s.waits is .Some(w) && w.picture.plate.to_u64() == i)
+    if c.stale.n > 0 && !free && !s.strange { return "drew in a buffer that the screen reads or the GPU draws in" }
+    for h in 0u8..2 {
+        for k in 0..c.stale.n {
+            if c.stale.rects[k].both(half(h)).is_empty() { continue }
+            s.plates[i].right[h] = true
+            if s.plates[i].tip == h { s.plates[i].tip = 2 }
+            if hand is .Within && s.tip == h { s.plates[i].tip = h }
+        }
+        // What lies under a window is not to be seen.
+        if above && h == 0 { continue }
+        if !s.plates[i].right[h] { return "shows an old picture" }
+        if (s.plates[i].tip == h) != (hand is .Within && s.tip == h) { return "a pointer too many or too few" }
+    }
+    if above && hand is .Within && s.tip == 0 { return "the pointer is under a window" }
+    ""
+}
+
+impl verify.Model<Room, Act> for Cable {
+    fn init(m: Cable, mut out: Vec<Room>) { out.push(Room { f: Feed.new(scoot.route.Route.new(1, m.rides, 1)), m: scoot.monitor.Monitor.new(ALL), window: .Half }) }
+
+    fn actions(_m: Cable, _s: Room, mut out: Vec<Act>) { for a in [Act.Change, Act.Beside, Act.Fill, Act.Shrink, Act.Part, Act.Point, Act.Give, Act.Refuse, Act.Busy, Act.Fence, Act.Refresh, Act.Read, Act.Drop, Act.Leave, Act.Return, Act.Replug, Act.Wait, Act.Lose] { out.push(a) } }
+
+    fn step(m: Cable, from: Room, a: Act) -> Option<Room> {
+        let s = from.clone()
+        match a {
+            .Change => {
+                if s.window == .None { return .None }
+                s.key = s.free()?
+                s.new_in(if s.window == .Full { ALL } else { LEFT })
+            }
+            .Beside => s.new_in(RIGHT)
+            .Fill | .Shrink | .Part => {
+                let to: Window = if a is .Fill { .Full } else if a is .Shrink { .Half } else { .None }
+                if s.window == to || to == (if m.fills { Window.None } else { Window.Full }) { return .None }
+                s.window = to
+                s.new_in(ALL)
+            }
+            .Point => { if m.over == 2 { return .None }; s.tip = if s.tip == 2 { m.over } else { 2 }; s.m.nudge() }
+            .Give | .Refuse | .Busy => return s.given(m, a)
+            .Fence => { let .Some(w) = s.waits else { return .None }; if !w.fence { return .None }; s.waits = .Some(Waits { fence: false, ..w }) }
+            .Refresh => {
+                let .Some(w) = s.waits else { return .None }
+                if w.fence || s.answers.len() == 1 { return .None }
+                if !s.strange { s.reads = w.picture }
+                s.waits = .None
+                s.answers.push(w.number)
+            }
+            .Read => { let n = s.answers.try_remove(0)?; let _ = s.m.landed(n); if m.slip == .Loan { let _ = s.f.end() }; s.settle() }
+            .Drop => { let _ = s.answers.try_remove(0)? }
+            .Leave => { if !s.ours || s.m.count() > 1 { return .None }; s.ours = false; s.strange = true; s.reads = Picture {}; s.m.sleep(); s.settle() }
+            .Return => { if s.ours { return .None }; s.ours = true; s.m.wake(); s.settle() }
+            .Replug => { if s.ours { s.m.relight() } else { return .None } }
+            .Wait => { if s.waits is .Some(_) || s.m.guests() == 0 && s.m.ready() || !s.answers.is_empty() { return .None }; s.m.overdue(); s.settle() }
+            // The GPU is lost: memory goes on, with nothing lent.
+            .Lose => { s.f.route.close(); if s.f.route.next(s.wish()) != .Memory { s.wrong = "goes on without a GPU" }; if s.wrong.is_empty() { return .None } }
+        }
+        s.recount()
+        .Some(s)
+    }
+
+    fn check(_m: Cable, s: Room, mut broken: Vec<verify.FailureId>) {
+        if !s.wrong.is_empty() { broken.push(verify.FailureId.invariant(s.wrong, .Custom("feed"))) }
+        if !s.ours || s.strange { return }
+        // A client has its buffer back only when nobody reads it.
+        for k in [s.reads.guest, s.reads.above, if s.waits is .Some(w) { w.picture.guest } else { NOBODY }, if s.waits is .Some(w) { w.picture.above } else { NOBODY }] { if k != NOBODY && !s.f.lends(k.to_u64()) { broken.push(verify.FailureId.invariant("a buffer on the screen is given back", .Custom("loan"))) } }
+        let still = s.waits is .None && s.answers.is_empty() && !s.m.queues()
+        if still && s.reads == (Picture {}) { broken.push(verify.FailureId.invariant("the screen is dark", .Custom("dark"))) }
+    }
+}
+
+/// One frame is given to the screen, which takes it or not.
+priv fn Room.given(s: Room, m: Cable, a: Act) -> Option<Room> {
+    let s = s.clone()
+    if !s.m.ready() || s.no && !(a is .Give) { return .None }
+    let wish = s.wish()
+    let give = s.f.route.next(wish)
+    let (hand, above): (scoot.route.Hand, bool) = match give {
+        .Client { hand, .. } => (hand, false)
+        .Drawn { hand, above, .. } => (hand, above is .Some(_))
+        .Memory => return .None
+    }
+    let held = s.f.under
+    let c = s.f.next(mut s.m, give, wish.tip)?
+    if m.slip == .Lag { c.stale = scoot.world.Damage {} }
+    if m.slip == .Under { s.f.under = held }
+    if !s.ours { s.wrong = "asked while the seat is someone else's" }
+    let picture = Picture {}
+    if give is .Client { .. } { picture.guest = s.key } else {
+        picture.plate = c.buffer.to_u8()
+        s.wrong = s.draw(c, hand, above)
+        if above { picture.above = s.key }
+    }
+    if a is .Busy || a is .Refuse {
+        s.no = true
+        s.m.refused(c)
+        let code = if a is .Busy { std.os.EACCES } else { std.os.EINVAL }
+        if s.f.route.refuse(give, code) { s.m.rest() }
+        return .Some(s)
+    }
+    match c.how {
+        .Light => {
+            if picture.plate == NOBODY || above { s.wrong = "set a screen to a client's buffer" }
+            s.reads = picture
+            s.waits = .None
+            s.strange = false
+        }
+        .Flip { number } => {
+            if s.waits is .Some(_) { s.wrong = "two flips at once" }
+            if s.strange { s.wrong = "flipped a screen that someone else had set" }
+            s.waits = .Some(Waits { picture, number, fence: c.stale.n > 0 })
+        }
+    }
+    s.no = false
+    s.f.took(c, s.key.to_u64())
+    let _ = s.m.took(c)
+    if m.slip == .Early { s.m.swap.all_back() }
+    s.settle()
+    s.recount()
+    .Some(s)
+}
+
+impl verify.Named<Act> for Cable {
+    fn action_name(_m: Cable, a: Act) -> str { "${a}" }
+}
+
+priv fn explore(m: Cable) -> (verify.Proof<Act>, u64) {
+    let found = verify.spec<Cable, Room, Act>(m).try_explore(name: "feed", max_states: .Some(800_000))
+    (found.verdict, found.space.states_len())
+}
+
+/// How many states there are, once all is proved.
+priv fn proved(m: Cable) -> u64 needs { std.test.Asserts } {
+    let (proof, states) = explore(m)
+    if proof is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    proof.assert_proved()
+    states
+}
+
+// Fewer states would mean that a test lost some of its orders.
+test "whatever happens between drawing and showing, the screen has the frame and clients their buffers" { assert proved(Cable {}) == 351278 }
+
+test "the same with a pointer that is drawn in, over the window" { assert proved(Cable { rides: false }) == 286696 }
+
+test "the same with one drawn in beside it" { assert proved(Cable { rides: false, over: 1 }) == 266647 }
+
+test "the same with a window that fills the screen at times" { assert proved(Cable { fills: true, over: 2 }) == 70214 }
+
+test "each slip is found" { for slip in [Slip.Lag, Slip.Early, Slip.Under, Slip.Loan] { assert explore(Cable { rides: false, slip }).0 is .Violated { .. } } }
+
+priv fn window(x: i64, w: i64) -> scoot.world.Piece {
+    let (seen, from) = (scoot.world.Rect.sized(x, 0, w, 50), scoot.world.Rect.sized(0, 0, w, 50))
+    scoot.world.Piece { key: x.to_u64() + 1, image: x.to_u64() + 7, whole: seen, seen, from, solid: seen, width: w, height: 50 }
+}
+
+test "the window that changes has the plane, and one change elsewhere does not take it" {
+    let f = Feed.new(scoot.route.Route.new(1, true, 4))
+    let all = [window(0, 40), window(50, 40)]
+    let (left, right) = (scoot.world.Damage {}, scoot.world.Damage {})
+    left.add(scoot.world.Rect.sized(3, 3, 2, 2))
+    right.add(scoot.world.Rect.sized(60, 3, 2, 2))
+    assert f.pick(all, false, scoot.world.Damage {}) is .None && f.pick(all, false, left) == .Some(0) && f.pick(all, true, left) is .None
+    f.under = all[0].seen
+    assert f.pick(all, false, scoot.world.Damage {}) == .Some(0) && f.pick(all, false, right) == .Some(0)
+    for _ in 0..CALM - 3 { assert f.pick(all, false, right) == .Some(0) }
+    assert f.pick(all, false, right) == .Some(1)
+}
+
+/// Shows a frame with `above` on the plane, and says what was drawn for it.
+priv fn shown(mut f: Feed, mut m: scoot.monitor.Monitor, above: Option<scoot.route.Ride>) -> scoot.world.Damage {
+    m.nudge()
+    let .Some(c) = f.next(mut m, .Drawn { hand: .Away, kind: 0, above }, scoot.world.Rect {}) else { return scoot.world.Damage {} }
+    f.took(c, 1)
+    let _ = m.took(c)
+    if c.how is .Flip { number } { let _ = m.landed(number) }
+    c.stale
+}
+
+test "when another window gets the plane, the one that had it is drawn anew" {
+    let shape = scoot.route.Shape { code: 1, modifier: 0, w: 40, h: 50, across: 40, down: 50 }
+    let (f, m) = (Feed.new(scoot.route.Route.new(1, true, 4)), scoot.monitor.Monitor.new(scoot.world.Rect.sized(0, 0, 100, 50)))
+    for _ in 0..3 { let _ = shown(mut f, mut m, .None) }
+    let left: Option<scoot.route.Ride> = .Some(scoot.route.Ride { shape, x: 0, y: 0 })
+    for _ in 0..3 { assert shown(mut f, mut m, left).n == 0 }
+    // Both of our buffers are behind there.
+    for _ in 0..2 { assert touches(shown(mut f, mut m, .Some(scoot.route.Ride { shape, x: 50, y: 0 })), scoot.world.Rect.sized(0, 0, 40, 50)) }
+}

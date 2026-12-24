@@ -84,7 +84,9 @@ pub fn Found.has(f: Found, k: u64, mode: [u8]) -> bool { f.raw[k * MODE..k * MOD
 @derive(Copy)
 pub struct Dumb { pub frame: u32 = 0, handle: u32 = 0, pub pitch: u32 = 0, at: u64 = 0, size: u64 = 0 }
 
-pub struct Card { pub fd: i32, page: Page, pub controllers: Vec<u32> = [] }
+/// `apart`: the GPU's buffers are made on another file than `fd`, where the
+/// same numbers mean other buffers.
+pub struct Card { pub fd: i32, page: Page, pub controllers: Vec<u32> = [], pub apart: bool = false }
 
 pub fn Card.new(fd: i32) -> Card needs { scoot.sys.Sys } fails { std.os.Errno } { Card { fd, page: Page.new(PAGE)? } }
 
