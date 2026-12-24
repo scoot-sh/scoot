@@ -64,7 +64,7 @@ priv fn frames(line: str) needs { std.sys.Stdio, std.os.Libc, scootkit.sys.Sys }
         } else { for y in 0..size.h {
             let from = y.to_u64() * skip
             let (o, n) = (old.px.view_of()[from..from + skip], new.px.view_of()[from..from + skip])
-            if kind == .Fade { scootbg.fade_row(at, o, n, mut line.view_of_mut()) } else { scootbg.cut_row(e.edge(at, size), y, o, n, mut line.view_of_mut()) }
+            if kind == .Fade { scootkit.mix.row(std.f64.round(at * 65536.0).to_u32(), o, n, mut line.view_of_mut()) } else { scootbg.cut_row(e.edge(at, size), y, o, n, mut line.view_of_mut()) }
             out.put(from, line)
         } }
         let (sum, all): (u64, u64) = (0xcbf29ce484222325, 0)
@@ -102,7 +102,7 @@ priv fn timed(line: str) -> u64 needs { std.sys.Clock, std.os.Libc, scootkit.sys
             field.draw(front, since, a, b, mut line.view_of_mut(), out)
             since = .Some(front)
         } else { for y in 0..size.h.to_u64() {
-            scootbg.fade_row(at, a.row(y, 0, skip), b.row(y, 0, skip), mut line.view_of_mut())
+            scootkit.mix.row(scootbg.fade_part(at), a.row(y, 0, skip), b.row(y, 0, skip), mut line.view_of_mut())
             out.put(y * skip, line)
         } }
     }

@@ -1,0 +1,45 @@
+/// Two rows of pixels mixed into one, as a fade does.
+namespace scootkit.mix
+
+/// All of the new one, for `row`.
+pub const WHOLE: u32 = 65536
+
+/// Writes to `out` the bytes that lie `part` of 65536 on the way from `old`
+/// to `new`, each to the nearest. Parts that are a whole number of 256ths cost
+/// a third less; no more than those can be told apart in bytes.
+@overflow(wrap)
+pub fn row(part: u32, old: [u8], new: [u8], mut out: [u8]) {
+    let n = out.len()
+    assert old.len() >= n && new.len() >= n && part <= WHOLE
+    let rest = WHOLE - part
+    // A part times a byte does not fit 16 bits, so it goes in two halves, and
+    // the bytes at even and at odd places go apart: nothing has to be spread
+    // out and packed again.
+    let (new_high, new_low) = (std.simd.u16x16.splat((part >> 8).to_u16()), std.simd.u16x16.splat((part & 255).to_u16()))
+    let (old_high, old_low) = (std.simd.u16x16.splat((rest >> 8).to_u16()), std.simd.u16x16.splat((rest & 255).to_u16()))
+    let (low, high) = (std.simd.u16x16.splat(255), std.simd.u16x16.splat(65280))
+    let (half, by) = (std.simd.u16x16.splat(128), std.simd.u16x16.splat(8))
+    let x: u64 = 0
+    if part & 255 == 0 {
+        while x + 32 <= n {
+            let (a, b) = (std.simd.u16x16.load(old, x), std.simd.u16x16.load(new, x))
+            let even = ((a & low) * old_high + (b & low) * new_high + half) >> by
+            let odd = ((a >> by) * old_high + (b >> by) * new_high + half) & high
+            std.simd.u16x16.store(even | odd, mut out, x)
+            x += 32
+        }
+    } else {
+        while x + 32 <= n {
+            let (a, b) = (std.simd.u16x16.load(old, x), std.simd.u16x16.load(new, x))
+            let (a0, a1, b0, b1) = (a & low, a >> by, b & low, b >> by)
+            let even = (a0 * old_high + b0 * new_high + ((a0 * old_low + b0 * new_low) >> by) + half) >> by
+            let odd = (a1 * old_high + b1 * new_high + ((a1 * old_low + b1 * new_low) >> by) + half) & high
+            std.simd.u16x16.store(even | odd, mut out, x)
+            x += 32
+        }
+    }
+    while x < n {
+        out[x] = ((old[x].to_u32() * rest + new[x].to_u32() * part + 32768) >> 16).to_u8()
+        x += 1
+    }
+}

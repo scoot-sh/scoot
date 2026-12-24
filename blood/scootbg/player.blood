@@ -98,18 +98,30 @@ priv fn Player.play(mut p: Player, old: Rows, new: Rows, out: scootkit.sys.Share
         if step >= p.e.steps() { return }
         let at = p.e.at(ms)
         if at >= 1.0 { return }
-        let until: u64 = if step <= p.step { p.start + (p.step + 1) * FRAME * 1_000_000 } else if p.waits != 0 && now < p.waits + UNSHOWN { p.waits + UNSHOWN } else if !p.free[0] && !p.free[1] { p.start + p.e.steps() * FRAME * 1_000_000 } else { 0 }
-        if until == 0 {
-            p.draw(at, old, new, out)
-            p.step = step + (if std.sys.Clock.now() - now > SLOW { 1 } else { 0 })
-            if p.changed.len() > 0 && !p.say(now, mut packet) { return }
-            continue
-        }
+        if p.e.kind == .Fade { at = fade_part(at).to_f64() / 65536.0 }
+        // Like the frame before: nothing to show for this step.
+        if at == p.last && step > p.step { p.step = step }
+        // What has been said is heard first: it may free a frame.
         waits.clear()
         let _ = waits.add(0, 1)
-        waits.wait(((until - std.num.min(now, until)) / 1_000_000 + 1).to_i32())
-        if waits.ready(0) != 0 && !p.hear() { return }
+        let until = p.idle_until(step, now)
+        waits.wait(if until > now { ((until - now) / 1_000_000 + 1).to_i32() } else { 0 })
+        if waits.ready(0) != 0 {
+            if !p.hear() { return }
+            continue
+        }
+        if until > now { continue }
+        p.draw(at, old, new, out)
+        p.step = step + (if std.sys.Clock.now() - now > SLOW { 1 } else { 0 })
+        if p.changed.len() > 0 && !p.say(now, mut packet) { return }
     }
+}
+
+/// Until when there is nothing to draw, unless the daemon says something.
+priv fn Player.idle_until(p: Player, step: u64, now: u64) -> u64 {
+    if step <= p.step { return p.start + (p.step + 1) * FRAME * 1_000_000 }
+    if p.waits != 0 && now < p.waits + UNSHOWN { return p.waits + UNSHOWN }
+    if p.free[0] || p.free[1] { 0 } else { p.start + p.e.steps() * FRAME * 1_000_000 }
 }
 
 /// Takes in what the daemon says. False once it is gone.
@@ -155,7 +167,7 @@ priv fn Player.draw(mut p: Player, at: f64, old: Rows, new: Rows, all: scootkit.
         let edge = p.e.edge(at, p.size)
         for y in 0..p.size.h {
             let (a, b) = (old.row(y.to_u64(), 0, wide), new.row(y.to_u64(), 0, wide))
-            if p.e.kind == .Fade { fade_row(at, a, b, mut p.line.view_of_mut()) } else { cut_row(edge, y, a, b, mut p.line.view_of_mut()) }
+            if p.e.kind == .Fade { scootkit.mix.row(fade_part(at), a, b, mut p.line.view_of_mut()) } else { cut_row(edge, y, a, b, mut p.line.view_of_mut()) }
             out.put(y.to_u64() * wide, p.line)
         }
         p.changed.clear()
