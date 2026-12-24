@@ -138,7 +138,7 @@ class Client:
                 x = self.things.get(x) if x else None; shown.append(x.label if x else 'null')
             elif kind == 'fixed': x /= 256; shown.append(f'{x:g}')
             elif 'serial' in a or thing.iface == 'wl_registry' and a == 'name': shown.append('#')
-            elif a in ('time', 'tv_nsec', 'tv_sec_lo', 'tv_sec_hi', 'seq_lo'): shown.append('t')
+            elif a in ('time', 'tv_nsec', 'tv_sec_lo', 'tv_sec_hi', 'seq_lo', 'utime_hi', 'utime_lo'): shown.append('t')
             else: shown.append(str(x))
             values.append(x)
         self.last[thing.label, name] = self.last[thing.iface, name] = values
@@ -304,9 +304,9 @@ def run(scoot, scene):
 
 
 def main():
-    import difflib, compositor_scenes
+    import difflib, compositor_scenes, compositor_motion_scenes
     rust, blood = sys.argv[1:3]
-    scenes = {n: f for n, f in vars(compositor_scenes).items() if callable(f) and getattr(f, '__module__', '') == 'compositor_scenes' and not n.startswith('_')}
+    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_')}
     bad = 0
     for n in sys.argv[3:] or scenes:
         (a, _, _), (b, said, knows), (c, _, _) = run(rust, scenes[n]), run(blood, scenes[n]), run(rust, scenes[n])

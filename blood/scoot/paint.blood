@@ -88,7 +88,7 @@ priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
         if piece.art != 0 { if w.art.find(piece.art) is .Some(k) { p.lay_art(w.art.images[k], piece, part) }; continue }
-        if !piece.spot.is_some() { if piece.color >> 24 == 255 { fill(mut p.frame, p.width, part, piece.color) } else { tint(mut p.frame, p.width, part, piece.color) }; continue }
+        if !piece.spot.is_some() { p.wash(part, piece.color); continue }
         if if piece.round.radius > 0 { p.cut(w.art, piece, part) } else { p.show(piece, part) } { continue }
         fill(mut p.frame, p.width, part, p.plan.ground)
         let c = piece.spot.client
@@ -152,6 +152,9 @@ priv fn fill(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
         }
     }
 }
+
+/// Lays one color over the part.
+fn Painter.wash(mut p: Painter, part: scoot.world.Rect, color: u32) { if color >> 24 == 255 { fill(mut p.frame, p.width, part, color) } else { tint(mut p.frame, p.width, part, color) } }
 
 /// Makes the part solid: a client's buffer without alpha may have anything
 /// there.

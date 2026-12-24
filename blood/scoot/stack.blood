@@ -282,6 +282,7 @@ pub fn World.settle(mut w: World) {
         w.retint()
         w.news += 1
         w.tell_lists()
+        w.tell_heads()
     }
     w.relisted = false
 }
@@ -309,6 +310,7 @@ pub fn World.presented(mut w: World, time: u32) {
         ids.clear()
         w.clients[spot.client].surfaces[spot.surface].callbacks = ids
         w.clients[spot.client].surfaces[spot.surface].waiting = false
+        w.tell_shown(spot.client, spot.surface)
     }
     w.waiting.truncate(kept)
 }

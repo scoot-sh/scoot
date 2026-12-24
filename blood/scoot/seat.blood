@@ -148,6 +148,7 @@ pub fn World.key(mut w: World, time: u32, key: u32, down: bool) {
         let serial = w.next_serial()
         scoot.wl_keyboard.send_key(mut w.clients[c].out, to, serial, time, key, state)
         w.sent_input(c, serial)
+        w.note_stroke(c, serial)
     }
 }
 
@@ -206,6 +207,7 @@ priv fn aim(mut w: World) -> Spot {
 priv fn leave_pointer(mut w: World) {
     let old = w.seat.pointer
     if !w.has_id(old) { return }
+    w.free_pointer(old)
     let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
     let serial = w.next_serial()
     for i in 0..w.clients[c].pointers.len() {
@@ -220,6 +222,7 @@ priv fn leave_pointer(mut w: World) {
 priv fn refocus_pointer(mut w: World) -> bool {
     let old = w.seat.pointer
     if w.seat.drag is .Some(_) || w.seat.buttons.len() > 0 && w.has_id(old) { return false }
+    if w.reach(w.seat.x, w.seat.y) is .Held { return false }
     let next = aim(mut w)
     if next == old { return false }
     leave_pointer(mut w)
@@ -229,13 +232,24 @@ priv fn refocus_pointer(mut w: World) -> bool {
         let serial = w.next_serial()
         w.seat.entered = serial
         for i in 0..w.clients[next.client].pointers.len() { enter_pointer(mut w, next.client, w.clients[next.client].pointers[i], serial) }
+        w.catch_pointer()
     }
     true
 }
 
 /// Puts the pointer at a place, in logical pixels.
-pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
+pub fn World.point(mut w: World, time: u32, x: f64, y: f64) { w.nudge(time, x, y, [x - w.seat.x, y - w.seat.y, x - w.seat.x, y - w.seat.y]) }
+
+/// The same, when a hand moved it by `by`; see `World.tell_drift`.
+pub fn World.nudge(mut w: World, time: u32, x: f64, y: f64, by: [f64; 4]) {
     w.stir()
+    let drifted = w.seat.drag is .None && w.tell_drift(time, by)
+    let (x, y) = (x, y)
+    match w.reach(x, y) {
+        .Free => {}
+        .Held => { if drifted { w.end_drift() }; return }
+        .To { x: near_x, y: near_y } => { x = near_x; y = near_y }
+    }
     w.seat.x = x
     w.seat.y = y
     w.hold_pointer()
@@ -269,6 +283,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
             scoot.wl_pointer.send_frame(mut w.clients[at.client].out, to)
         }
         w.sent_input(at.client, serial)
+        w.note_stroke(at.client, serial)
         if first { w.seat.press = serial; w.seat.press_client = at.client }
     }
     if w.seat.buttons.is_empty() { w.drop_drag() }

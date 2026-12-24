@@ -9,6 +9,7 @@ pub fn Piece.is_worn(p: Piece) -> bool { p.weight < 255 }
 /// Nothing where none is.
 pub fn Piece.at_level(p: Piece, level: u32) -> Option<Piece> {
     if level == 64 { return .Some(p) }
+    if p.flat is .Some(all) { return if level == 0 { .None } else { .Some(Piece { color: flat_color(all, p.shows * (level.to_f32() / 64.0f32)), ..p }) } }
     // As pixman has it: what has no alpha is there or is not.
     if p.bare { return if level >= 32 { .Some(p) } else { .None } }
     let weight = weight_of(p.shows * (level.to_f32() / 64.0f32))
@@ -18,6 +19,7 @@ pub fn Piece.at_level(p: Piece, level: u32) -> Option<Piece> {
 namespace scoot.paint
 
 fn Painter.show(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+    if piece.flat is .Some(_) { p.wash(part, piece.color); return true }
     if !p.blit(piece, part) { return false }
     if p.deep && !piece.alpha { p.thicken(part) }
     true

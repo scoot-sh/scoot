@@ -60,7 +60,7 @@ priv fn decide(mut w: World, i: u64) {
     w.windows[i].decided = true
     let x: view Window = w.windows[i]
     let fixed = x.min.w > 0 && x.min.h > 0 && x.min == x.max
-    let (float, size) = w.rules.decide(x.app, x.title, x.parent != 0 || fixed)
+    let (float, size) = w.rules.decide(x.app, x.title, x.parent != 0 || x.modal || fixed)
     if !float { return }
     let id = scoot_core.WindowId { n: x.id }
     let _ = w.layout.handle_event(.FloatingRequested { id, floating: true, size })

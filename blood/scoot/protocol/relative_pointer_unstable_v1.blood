@@ -1,0 +1,56 @@
+// Made from xml/relative-pointer-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_relative_pointer_manager_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetRelativePointer { id: u32, pointer: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetRelativePointer { id: m.fresh(body, table)?, pointer: m.object(body, table, .WlPointer)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwp_relative_pointer_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_relative_motion(mut out: scoot.wire.Out, to: scoot.wire.To, utime_hi: u32, utime_lo: u32, dx: i32, dy: i32, dx_unaccel: i32, dy_unaccel: i32) {
+    out.begin(to.id, 0)
+    out.uint(utime_hi)
+    out.uint(utime_lo)
+    out.int(dx)
+    out.int(dy)
+    out.int(dx_unaccel)
+    out.int(dy_unaccel)
+    out.end()
+}

@@ -1,0 +1,45 @@
+/// alpha-modifier and content-type: a client says how much of a surface shows,
+/// and what kind of thing is on it.
+namespace scoot.world
+
+/// A surface nobody has said anything of shows whole.
+const WHOLLY: u32 = 0xffff_ffff
+
+pub fn World.get_veil(mut w: World, c: u32, manager: u32, id: u32, s: u32) {
+    if w.clients[c].surfaces[s].veil != 0 { w.fail(c, manager, scoot.wp_alpha_modifier_v1.ERROR_ALREADY_CONSTRUCTED, "it has an alpha modifier"); return }
+    w.claim(c, id, .WpAlphaModifierSurfaceV1, 1, s)
+    w.clients[c].surfaces[s].veil = id
+}
+
+pub fn World.veil_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp_alpha_modifier_surface_v1.Request) {
+    if s == NONE { w.fail(c, id, scoot.wp_alpha_modifier_surface_v1.ERROR_NO_SURFACE, "its surface is gone"); return }
+    match r {
+        .SetMultiplier { factor } => w.clients[c].surfaces[s].pending.factor = .Some(factor)
+        .Destroy => {
+            w.clients[c].surfaces[s].pending.factor = .Some(WHOLLY)
+            w.clients[c].surfaces[s].veil = 0
+            w.retire(c, id)
+        }
+    }
+}
+
+/// How much of a surface its client lets show, from 0 to 1.
+fn World.lets_show(w: World, c: u32, s: u32) -> f32 {
+    let factor = w.clients[c].surfaces[s].factor
+    if factor == WHOLLY { 1.0f32 } else { std.f64.to_f32(factor.to_f64() / 4_294_967_295.0) }
+}
+
+/// What is on a surface makes no difference here: every display we drive
+/// shows films and games as it shows text.
+pub fn World.get_content(mut w: World, c: u32, manager: u32, id: u32, s: u32) {
+    if w.clients[c].surfaces[s].content != 0 { w.fail(c, manager, scoot.wp_content_type_manager_v1.ERROR_ALREADY_CONSTRUCTED, "it has a content type"); return }
+    w.claim(c, id, .WpContentTypeV1, 1, s)
+    w.clients[c].surfaces[s].content = id
+}
+
+pub fn World.content_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp_content_type_v1.Request) {
+    if r is .Destroy {
+        if s != NONE { w.clients[c].surfaces[s].content = 0 }
+        w.retire(c, id)
+    }
+}

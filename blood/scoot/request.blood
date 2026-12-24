@@ -300,8 +300,78 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZwlrOutputPowerV1 => w.switch_request(c, id, scoot.zwlr_output_power_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtSessionLockV1 => w.lock_request(c, id, scoot.ext_session_lock_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtSessionLockSurfaceV1 => w.pane_request(c, id, s, scoot.ext_session_lock_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .WpPresentation => match scoot.wp_presentation.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Feedback { surface, callback } => w.want_feedback(c, callback, v, surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .WpSinglePixelBufferManagerV1 => match scoot.wp_single_pixel_buffer_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateU32RgbaBuffer { id: new, r, g, b, a } => w.create_flat(c, new, r, g, b, a)
+            .Destroy => w.retire(c, id)
+        }
+        .XdgActivationV1 => match scoot.xdg_activation_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetActivationToken { id: new } => w.get_token(c, new, v)
+            .Activate { token, surface } => w.activate(c, token.of(body), surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .XdgActivationTokenV1 => w.token_request(c, id, scoot.xdg_activation_token_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .WpAlphaModifierV1 => match scoot.wp_alpha_modifier_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetSurface { id: new, surface } => w.get_veil(c, id, new, surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .WpAlphaModifierSurfaceV1 => w.veil_request(c, id, s, scoot.wp_alpha_modifier_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwpRelativePointerManagerV1 => match scoot.zwp_relative_pointer_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetRelativePointer { id: new, .. } => w.get_drift(c, new, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpRelativePointerV1 => {
+            let _ = scoot.zwp_relative_pointer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            forget(mut w.clients[c].drifts, id)
+            w.retire(c, id)
+        }
+        .ZwpPointerConstraintsV1 => match scoot.zwp_pointer_constraints_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .LockPointer { id: new, surface, region_, lifetime, .. } => w.get_tether(c, id, new, surface.slot, region_, lifetime, true)
+            .ConfinePointer { id: new, surface, region_, lifetime, .. } => w.get_tether(c, id, new, surface.slot, region_, lifetime, false)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpLockedPointerV1 => match scoot.zwp_locked_pointer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetRegion { region_ } => w.set_tether(c, id, region_)
+            // The pointer stays where it was locked, so it need not be told.
+            .SetCursorPositionHint { .. } => {}
+            .Destroy => w.drop_tether(c, id)
+        }
+        .ZwpConfinedPointerV1 => match scoot.zwp_confined_pointer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetRegion { region_ } => w.set_tether(c, id, region_)
+            .Destroy => w.drop_tether(c, id)
+        }
+        .XdgWmDialogV1 => match scoot.xdg_wm_dialog_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetXdgDialog { id: new, toplevel } => w.get_dialog(c, id, new, toplevel.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .XdgDialogV1 => w.dialog_request(c, id, s, scoot.xdg_dialog_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .WpContentTypeManagerV1 => match scoot.wp_content_type_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetSurfaceContentType { id: new, surface } => w.get_content(c, id, new, surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .WpContentTypeV1 => w.content_request(c, id, s, scoot.wp_content_type_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwlrGammaControlManagerV1 => match scoot.zwlr_gamma_control_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetGammaControl { id: new, output } => w.get_gamma(c, new, v, output.slot.to_u64())
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrGammaControlV1 => w.gamma_request(c, id, scoot.zwlr_gamma_control_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwlrOutputManagerV1 => w.chief_request(c, id, v, scoot.zwlr_output_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwlrOutputHeadV1 => {
+            let _ = scoot.zwlr_output_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.release_head(c, id)
+        }
+        .ZwlrOutputModeV1 => {
+            let _ = scoot.zwlr_output_mode_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.release_head(c, id)
+        }
+        .ZwlrOutputConfigurationV1 => w.configuration_request(c, id, s != 0, scoot.zwlr_output_configuration_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        // The whole of it is refused, so no part is looked at.
+        .ZwlrOutputConfigurationHeadV1 => { let _ = scoot.zwlr_output_configuration_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? }
         // Never made: we announce nothing that has them.
-        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
+        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 

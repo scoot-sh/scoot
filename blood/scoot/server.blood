@@ -171,6 +171,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap => {}
         }
     }
+    s.mind_ramps()
     s.mind_lock()
     if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }
     if hosted { s.hear_host() }
@@ -236,7 +237,10 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     if s.world.changed { s.paint() }
     s.painter.shoot(mut s.world, mut s.shapes)
     let waits = s.show(now)
-    if s.pace.sent(now, waits) && tells { s.world.presented(millis(now)) }
+    if s.pace.sent(now, waits) && tells {
+        s.world.flash = scoot.world.Flash { at: now }
+        s.world.presented(millis(now))
+    }
 }
 
 /// Whether a frame has a reason and somewhere to go.
@@ -261,7 +265,13 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
     if argv.len() == 0 { return "an empty command starts nothing" }
     if s.children.len() >= MAX_CHILDREN { return "too many commands are running" }
     try {
-        s.children.push(scootkit.proc.start(argv, s.told, false)?)
+        // It may bring its own window to the front.
+        let told = s.told.clone()
+        if s.world.token_for_child() is .Some(token) {
+            told.push("XDG_ACTIVATION_TOKEN=${token}")
+            told.push("DESKTOP_STARTUP_ID=${token}")
+        }
+        s.children.push(scootkit.proc.start(argv, told, false)?)
         ""
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
 }

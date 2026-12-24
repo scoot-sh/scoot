@@ -66,7 +66,7 @@ pub fn Gpu.back(mut g: Gpu, mut p: scoot.paint.Painter, w: scoot.world.World) ->
 priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Driver } {
     for i in 0..g.skins.len() { g.skins[i].used = false }
     for piece in plan.pieces {
-        if !piece.spot.is_some() && piece.art == 0 { continue }
+        if !piece.spot.is_some() && piece.art == 0 || piece.flat is .Some(_) { continue }
         if piece.width > g.glass.most || piece.height > g.glass.most { return "a window is larger than the GPU can draw" }
         let k = g.skin_of(piece)
         g.skins[k].used = true
@@ -156,7 +156,11 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
         if !piece.spot.is_some() && piece.art == 0 {
-            if i >= (first ?? 0) { if piece.color >> 24 == 255 { g.glass.fill(area(part), piece.color) } else { g.glass.tint(area(part), piece.color) } }
+            if i >= (first ?? 0) { g.wash(part, piece.color) }
+            continue
+        }
+        if piece.flat is .Some(_) {
+            if i >= (first ?? 0) { if piece.round.radius > 0 { g.cut(p, w.art, 0, piece, part) } else { g.wash(part, piece.color) } }
             continue
         }
         let k: u64 = 0
@@ -182,7 +186,10 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
     p.pixels += r.area().to_u64()
 }
 
+priv fn Gpu.wash(mut g: Gpu, part: scoot.world.Rect, color: u32) needs { scoot_gl.Driver } { if color >> 24 == 255 { g.glass.fill(area(part), color) } else { g.glass.tint(area(part), color) } }
+
 priv fn Gpu.show(mut g: Gpu, p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
+    if piece.flat is .Some(_) { g.wash(part, piece.color); return }
     g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha || piece.is_worn() && piece.bare, ..look(piece) })
 }
 

@@ -1,0 +1,62 @@
+// Made from xml/xdg-activation-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.xdg_activation_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetActivationToken { id: u32 }
+    Activate { token: scoot.wire.Span, surface: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetActivationToken { id: m.fresh(body, table)? }
+        2 => .Activate { token: m.text(body)?, surface: m.object(body, table, .WlSurface)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.xdg_activation_token_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_ALREADY_USED: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetSerial { serial: u32, seat: scoot.wire.Ref }
+    SetAppId { app_id: scoot.wire.Span }
+    SetSurface { surface: scoot.wire.Ref }
+    Commit
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .SetSerial { serial: m.uint(body)?, seat: m.object(body, table, .WlSeat)? }
+        1 => .SetAppId { app_id: m.text(body)? }
+        2 => .SetSurface { surface: m.object(body, table, .WlSurface)? }
+        3 => .Commit
+        4 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To, token: [u8]) {
+    out.begin(to.id, 0)
+    out.text(token)
+    out.end()
+}

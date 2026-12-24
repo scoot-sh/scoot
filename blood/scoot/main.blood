@@ -102,7 +102,7 @@ fn window(o: args.Args, dir: str) -> nested.Nested needs { scootkit.sys.Sys, std
     }
 }
 
-fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, scoot_gl.Loader } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
+fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, scoot_gl.Loader, std.sys.Random } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
@@ -140,6 +140,10 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if tap >= 0 { told.push("${server.PLUG}=") }
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
     s.gpu = gpu
+    s.world.seal = std.crypto.SipKey.random()?
+    // Setting it on a real screen is still to be written, and who asks for it
+    // is told so.
+    s.world.fixed_gamma = screen is .Some(_)
     s.tap = tap
     if screen is .Some(t) { s.world.outputs[0].name = t.name() }
     s.nested = move host

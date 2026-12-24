@@ -162,6 +162,7 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
     for i in 0..w.layers.len() { if w.layers[i].output == id { w.close_layer(i) } }
     w.stop_lenses(id)
     w.fail_switches(id)
+    w.fail_gamma(id)
     let had: Vec<(u64, u64)> = []
     for x in w.outputs { had.push((x.id, w.active_on(.Some(core_id(x.id))) ?? 0)) }
     let record = w.layout.evict_output(core_id(id))
@@ -301,7 +302,7 @@ priv fn World.tell_registries(mut w: World, id: u64, comes: bool) {
     }
 }
 
-priv fn about(name: str) -> Vec<u8> {
+fn about(name: str) -> Vec<u8> {
     let text: Vec<u8> = []
     text.push_bytes(b"scoot - ")
     text.push_str(name)

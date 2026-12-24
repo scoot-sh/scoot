@@ -9,6 +9,9 @@ pub struct Window {
     pub surface: u32
     pub toplevel: u32
     pub decoration: u32 = 0
+    /// xdg-dialog's object for it, and whether it holds up its parent.
+    pub dialog: u32 = 0
+    pub modal: bool = false
     /// Who draws its frame: 0 is not settled, 1 the client, 2 we do.
     pub mode: u32 = 0
     pub title: Vec<u8> = []
@@ -144,6 +147,7 @@ priv fn open_window(mut w: World, c: u32, xdg: u32, id: u32, s: u32) {
 
 priv fn close_window(mut w: World, i: u64) {
     let (id, c, s) = (w.windows[i].id, w.windows[i].client, w.windows[i].surface)
+    if w.windows[i].dialog != 0 && w.clients[c].live { w.clients[c].table.set_slot(w.windows[i].dialog, NONE) }
     let _ = w.windows.try_remove(i)
     if w.clients[c].live { w.clients[c].surfaces[s].shell = 0 }
     let _ = w.layout.handle_event(.WindowClosed(scoot_core.WindowId { n: id }))

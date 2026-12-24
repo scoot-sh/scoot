@@ -5,6 +5,7 @@ namespace scoot.world
 pub fn fault(w: World) -> str {
     let pools: u32 = 0
     let held: Vec<i32> = w.closing.clone()
+    for r in w.ramps { held.push(r.fd) }
     for c in 0..w.clients.len() {
         if !w.clients[c].live { continue }
         for p in w.clients[c].pools { if p.fd >= 0 { pools += 1; held.push(p.fd) } }
@@ -54,7 +55,7 @@ priv fn memory_fault(w: World, c: u64) -> str {
             if s.pending.brings().to_u64() == b && !k.buffers[b].object { return "a pending buffer that is gone" }
         }
         if n != k.buffers[b].shown { return "a buffer's count of surfaces" }
-        if n > 0 && k.pools[k.buffers[b].pool].fd < 0 { return "a shown buffer without memory" }
+        if n > 0 && k.buffers[b].pool != NONE && k.pools[k.buffers[b].pool].fd < 0 { return "a shown buffer without memory" }
     }
     ""
 }
@@ -104,13 +105,27 @@ priv fn object_fault(w: World, c: u64) -> str {
                 for s in k.surfaces { n += times_in(s.callbacks, id) + times_in(s.pending.callbacks, id) + times_in(s.cached.callbacks, id) }
                 n == 1
             }
+            .WpPresentationFeedback => {
+                let n: u64 = 0
+                for s in k.surfaces { n += times_in(s.feedback, id) + times_in(s.pending.feedback, id) + times_in(s.cached.feedback, id) }
+                n == 1
+            }
+            .WpAlphaModifierSurfaceV1 => !on || k.surfaces[o.slot].veil == id
+            .WpContentTypeV1 => !on || k.surfaces[o.slot].content == id
+            .XdgActivationTokenV1 => k.wishes.count({ x => x.id == id }) == 1
+            .ZwpRelativePointerV1 => times_in(k.drifts, id) == 1
+            .ZwpLockedPointerV1 => k.tethers.count({ x => x.id == id && x.locked }) == 1
+            .ZwpConfinedPointerV1 => k.tethers.count({ x => x.id == id && !x.locked }) == 1
+            .XdgDialogV1 => if w.window_of(c.to_u32(), o.slot) is .Some(i) { w.windows[i].dialog == id } else { true }
+            .ZwlrGammaControlV1 => k.gammas.count({ x => x.id == id }) == 1
+            .ZwlrOutputManagerV1 => k.chiefs.count({ x => x.id == id }) == 1
             _ => true
         }
         if !right { return "${o.kind} ${id} and what it stands for" }
     }
     for s in k.surfaces {
         if !s.live { continue }
-        for id in [s.id, s.xdg, s.sub, s.viewport, s.fraction] { if id != 0 && k.table.get(id).kind is .Nothing { return "a surface's object ${id} is gone" } }
+        for id in [s.id, s.xdg, s.sub, s.viewport, s.fraction, s.veil, s.content] { if id != 0 && k.table.get(id).kind is .Nothing { return "a surface's object ${id} is gone" } }
     }
     ""
 }
@@ -141,8 +156,8 @@ priv fn change_fault(w: World, c: u64) -> str {
         let x: view Surface = w.clients[c].surfaces[s]
         let n = w.waiting.count { k => k == Spot { client: c.to_u32(), surface: s.to_u32() } }
         if n != (if x.waiting { 1 } else { 0 }) { return "the list of those who wait" }
-        if x.waiting && x.callbacks.is_empty() || !x.waiting && !x.callbacks.is_empty() { return "waiting for nothing" }
-        if !x.held && (x.cached.buffer is .Some(_) || !x.cached.callbacks.is_empty()) { return "a forgotten commit" }
+        if x.waiting != (!x.callbacks.is_empty() || !x.feedback.is_empty()) { return "waiting for nothing" }
+        if !x.held && (x.cached.buffer is .Some(_) || !x.cached.callbacks.is_empty() || !x.cached.feedback.is_empty()) { return "a forgotten commit" }
         if x.role is .Cursor && x.shell != 0 { return "a cursor that is a window" }
     }
     ""
@@ -188,6 +203,24 @@ priv fn shell_fault(w: World) -> str {
 }
 
 priv fn seat_fault(w: World) -> str {
+    for c in 0..w.clients.len() {
+        if w.clients[c].failed { continue }
+        let k: view Client = w.clients[c]
+        for i in 0..k.tethers.len() {
+            let t: view Tether = k.tethers[i]
+            if t.surface != NONE && !k.surfaces[t.surface].live { return "the pointer held by a dead surface" }
+            if t.active && w.seat.pointer != (Spot { client: c.to_u32(), surface: t.surface }) { return "the pointer held where it is not" }
+            for j in 0..i { if t.surface != NONE && k.tethers[j].surface == t.surface { return "the pointer held twice" } }
+        }
+        for x in k.gammas { if x.output != 0 {
+            if w.output_at(x.output) is .None { return "the colors of an output that is gone" }
+            let n: u64 = 0
+            for other in w.clients { if !other.failed { n += other.gammas.count { y => y.output == x.output } } }
+            if n != 1 { return "two who set an output's colors" }
+        } }
+        for x in k.chiefs { for h in x.heads { if h.id != 0 && !(k.table.get(h.id).kind is .ZwlrOutputHeadV1) { return "an output's head that is gone" } } }
+    }
+    if w.tokens.len() > MAX_TOKENS { return "too many tokens" }
     for p in w.picks { if p != (Pick {}) && !w.has_source(p) { return "a clipboard nobody can read" } }
     if w.seat.drag is .Some(d) {
         if d.client != NONE && !w.clients[d.client].live { return "a drag of nobody" }
