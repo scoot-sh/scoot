@@ -123,7 +123,7 @@ pub fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process
     let root = std.sys.temp_dir()
     sweep_scratch(root)
     let (pid, n) = std.sys.Fs.temp_seed(tag)
-    let path = std.path.join(root, "scoot-look-${tag}.${pid}-${n}")
+    let path = std.path.join(root, "scoot-look-${tag}.${pid}-${n % 1_000_000_000}")
     try { std.sys.Fs.create_dir_mode(path, 0o700)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${path}: ${kind.message()}") }
     path
 }

@@ -36,7 +36,7 @@ priv fn pictured(a: Ask, name: str, folder: str, origin: scoot_look.Origin, root
     let f = Findings {}
     build_into(c, entry, false, .None, rendered, mut f)?
     let state = std.path.join(root, "state/scoot")
-    let run = std.path.join(root, "run")
+    let run = std.path.join(root, "r")
     try {
         for part in ["state/scoot", "config", "cache", "home"] { std.sys.Fs.make_dir_all(std.path.join(root, part))? }
         std.sys.Fs.create_dir_mode(run, 0o700)?
@@ -54,13 +54,13 @@ priv fn session(a: Ask, root: str, run: str) -> ipc.Screenshot needs { std.sys.H
     let me = std.sys.Process.self_path() ?? ""
     let found: Option<str> = if scoot_look.leaf_of(me) == "scoot" { .Some(me) } else { Helpers.find("scoot") }
     let .Some(scoot) = found else { fail no("cannot start a headless session: no `scoot` beside this program or on PATH") }
-    let socket = std.path.join(run, "scoot.sock")
+    let socket = std.path.join(run, "scoot")
     let log = std.path.join(root, "headless.log")
     let c = std.sys.command(scoot)
     let width = "${a.number("--width") ?? 1600}"
     let height = "${a.number("--height") ?? 1000}"
     for word in ["--headless", "--outputs", "1", "--width", width, "--height", height, "--socket", socket.clone(), "--", "sleep", "120"] { std.sys.arg(mut c, word) }
-    let own: Vec<(str, str)> = [("XDG_STATE_HOME", "state"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "run"), ("HOME", "home")]
+    let own: Vec<(str, str)> = [("XDG_STATE_HOME", "state"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "r"), ("HOME", "home")]
     let env: Vec<str> = ["DBUS_SESSION_BUS_ADDRESS=disabled:"]
     for (key, value) in std.sys.Env.vars() {
         if own.any({ o => o.0 == key }) || scoot_look.is_word("DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY SCOOT_SOCKET SCOOT_LOOK_STATE SCOOT_LOOKS_DIR", key) { continue }

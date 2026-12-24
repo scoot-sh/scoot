@@ -95,6 +95,7 @@ pub fn Parcel.unpack(bytes: [u8], path: str) -> Parcel fails { scootctl.Failed }
     if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b { fail no("refused: ${path} is gzip-compressed: `export` writes plain .tar, install takes plain .tar") }
     if bytes.len() < 262 || bytes[257..262] != b"ustar" { fail no("refused: ${path} is not a tarball: install takes a look directory or a plain .tar (`export` writes one)") }
     let members: Vec<Member> = []
+    let inside = false
     let r = tar.Reader.with_options(tar.Options.raw())
     r.push(bytes)
     r.finish()
@@ -102,6 +103,7 @@ pub fn Parcel.unpack(bytes: [u8], path: str) -> Parcel fails { scootctl.Failed }
         loop {
             match r.next()? {
                 .Entry { header } => {
+                    inside = true
                     // Room for the folders too; past that it is no look.
                     if members.len() > 4 * MOST_FILES { fail no("refused: more than ${MOST_FILES} files: ${header.path} does not fit") }
                     members.push(Member { name: header.path.replace("\\", "/"), kind: header.kind })
@@ -111,12 +113,14 @@ pub fn Parcel.unpack(bytes: [u8], path: str) -> Parcel fails { scootctl.Failed }
                     let last = members.len() - 1
                     if members[last].kind is .Regular { members[last].bytes.push_bytes(r.buffer()[at..at + len]) }
                 }
-                .EntryEnd => {}
+                .EntryEnd => inside = false
                 .End => break
                 .NeedMore => fail no("cannot read the tarball: it ends too soon")
             }
         }
     } catch {
+        // Some leave out the empty blocks that end a tar file.
+        tar.Error.Truncated { .. } => if inside || bytes.len() % 512 != 0 { fail no("cannot read the tarball: it ends too soon") }
         tar.Error.UnsupportedType { at, .. } => fail no("refused: ${name_at(bytes, at)} is not a regular file: ${ONLY}")
         _ => fail no("cannot read the tarball: it is damaged")
     }

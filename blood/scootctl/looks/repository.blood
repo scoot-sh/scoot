@@ -161,14 +161,19 @@ pub fn cloned(bin: str, url: str) -> Parcel needs { std.sys.Host, std.os.Libc } 
 
 const TOO_MUCH: str = "git printed too much"
 
-/// Runs git until it ends, its time is up, or it has filled its room.
-priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs { std.sys.Host } fails { scootctl.Failed } {
-    let c = std.sys.command(g.bin)
+/// Two ways to get there and no more, and nothing is run on the way.
+priv fn guard(mut c: std.sys.Command) {
     std.sys.arg(mut c, "--no-replace-objects")
     for s in ["protocol.allow=never", "core.hooksPath=/dev/null", "core.fsmonitor=false", "core.askPass=", "credential.helper=", "transfer.fsckObjects=true", "http.followRedirects=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=30", "submodule.recurse=false", "gc.auto=0", "protocol.https.allow=always", "protocol.ssh.allow=always"] {
         std.sys.arg(mut c, "-c")
         std.sys.arg(mut c, s)
     }
+}
+
+/// Runs git until it ends, its time is up, or it has filled its room.
+priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs { std.sys.Host } fails { scootctl.Failed } {
+    let c = std.sys.command(g.bin)
+    if args[0] != "--version" { guard(mut c) }
     for a in args { std.sys.arg(mut c, a) }
     std.sys.in_dir(mut c, g.room)
     c.env = .Some(g.env.clone())

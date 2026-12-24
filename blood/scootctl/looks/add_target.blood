@@ -84,7 +84,7 @@ priv fn read_offered(folder: str, name: str, home: str, looks: Vec<scoot_look.Lo
     }
     let template = read_template(folder, def)?
     spend(mut room, template.len(), name)?
-    if looks.len() > 0 { try { let _ = scoot_look.fill_from(looks, "", template)? } catch { scoot_look.Bad { why, .. } => fail no("target `${name}`: template refuses: ${why}") } }
+    if looks.len() > 0 { try { let _ = scoot_look.fill_from(looks, "", template)? } catch { scoot_look.Bad { at, why } => fail no("target `${name}`: template refuses: ${at}: ${why}") } }
     Offered { def, manifest, template }
 }
 

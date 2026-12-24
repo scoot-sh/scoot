@@ -62,7 +62,7 @@ pub fn read_def(folder: str, name: str) -> (scoot_look.Target, Vec<u8>) needs { 
             fail no("target `${name}`: invalid target.toml: ${std.text.join(all, "; ")}")
         }
     }
-    if def.name != name { fail no("target `${name}`: invalid target.toml: name: target `${def.name}` does not match its directory `${name}`") }
+    if def.name != name { fail no("target `${name}`: invalid target.toml: name: must match the target directory name `${name}`") }
     (def, bytes)
 }
 
