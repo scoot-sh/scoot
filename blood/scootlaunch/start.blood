@@ -5,7 +5,7 @@ namespace scootlaunch.start
 priv const BUS_MS: u64 = 500
 /// How long another launcher may keep us from the history. The program runs by
 /// then: only a count is at stake.
-priv const HISTORY_MS: u64 = 250
+priv const HISTORY_MS: u64 = 1000
 
 /// What to start.
 pub struct Job {
@@ -156,7 +156,7 @@ pub fn remember(state: str, key: str, now: u64) -> bool needs { std.sys.Fs, std.
         // that ends half way leaves no more than this behind.
         let fd = std.os.open(next, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o644)?
         defer std.os.close_quiet(move fd)
-        fd.write_all(h.bytes())?
+        std.os.write_all(fd, h.bytes())?
         std.os.sync_as(fd, .Ordered)?
         std.os.rename(next, path)?
         true
