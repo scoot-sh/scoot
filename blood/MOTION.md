@@ -90,7 +90,6 @@ work was allowed. So "builds faster than Rust" is not shown here.
 
 ## Still shaped like Rust, or missing
 
-- **`linux_dmabuf` is not there**: clients that draw with a GPU need it.
 - **The compositor does not start the wallpaper daemon** or hand it a look's
   `[wallpaper]`. It checks the section and uses its fade; `look_apply` does not list
   "wallpaper" as Rust does.

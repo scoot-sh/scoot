@@ -1,0 +1,104 @@
+/// What a screen's planes can read, and one change to them as the kernel wants
+/// it. Bytes in and bytes out; `drm` does the asking.
+namespace scoot.planes
+
+/// An `IN_FORMATS` blob: which layouts of `code` the plane reads. Nothing that
+/// does not fit in the blob is believed.
+pub fn layouts(blob: [u8], code: u32) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if blob.len() < 24 || word(blob, 0) != 1 { return out }
+    let (codes, codes_at) = (word(blob, 8).to_u64(), word(blob, 12).to_u64())
+    let (kinds, kinds_at) = (word(blob, 16).to_u64(), word(blob, 20).to_u64())
+    if codes > 4096 || kinds > 4096 || codes_at + codes * 4 > blob.len() || kinds_at + kinds * 24 > blob.len() { return out }
+    for k in 0..kinds {
+        let at = kinds_at + k * 24
+        let (mask, first, modifier) = (std.bytes.load_u64_le(blob, at), word(blob, at + 8).to_u64(), std.bytes.load_u64_le(blob, at + 16))
+        for bit in 0u64..64 {
+            if mask >> bit & 1 != 0 && first + bit < codes && word(blob, codes_at + (first + bit) * 4) == code {
+                if !out.contains(modifier) { out.push(modifier) }
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn word(b: [u8], at: u64) -> u32 { std.bytes.load_u32_le(b, at) }
+
+/// What a buffer of our own may look like, best first: the layouts that the
+/// plane reads and the GPU draws in, then rows one after the other, then
+/// whatever the driver likes.
+pub fn ladder(reads: Vec<u64>, draws: Vec<u64>) -> Vec<Vec<u64>> {
+    let both: Vec<u64> = [m for m in draws if reads.contains(m)]
+    let out: Vec<Vec<u64>> = []
+    if !both.is_empty() && both != [LINEAR] { out.push(both) }
+    if reads.is_empty() || reads.contains(LINEAR) { out.push([LINEAR]) }
+    out.push([])
+    out
+}
+
+pub const LINEAR: u64 = 0
+
+/// The names a plane's properties have, in the order of `Keys`.
+pub const NAMES: [str; 11] = ["FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "IN_FENCE_FD"]
+
+/// The numbers they have on this card; 0 for one that the plane lacks.
+@derive(Copy, Eq, Show)
+pub struct Keys { pub plane: u32 = 0, pub of: [u32; 11] = [0; 11] }
+
+/// Whether all are there without which a plane cannot be set.
+pub fn Keys.is_whole(k: Keys) -> bool {
+    if k.plane == 0 { return false }
+    for i in 0..10 { if k.of[i] == 0 { return false } }
+    true
+}
+
+/// What a plane shows: a part of a framebuffer, at a place of the screen.
+@derive(Copy, Eq, Show)
+pub struct Shown { pub frame: u32, pub x: i64 = 0, pub y: i64 = 0, pub w: i64, pub h: i64, pub to_x: i64 = 0, pub to_y: i64 = 0, pub to_w: i64, pub to_h: i64 }
+
+/// Most planes in one change.
+pub const MOST: u64 = 2
+
+/// One change, in the four lists that the kernel reads.
+pub struct Change {
+    pub planes: Vec<u8> = []
+    pub counts: Vec<u8> = []
+    pub keys: Vec<u8> = []
+    pub values: Vec<u8> = []
+    pub n: u32 = 0
+}
+
+pub fn Change.clear(mut c: Change) {
+    c.planes.clear()
+    c.counts.clear()
+    c.keys.clear()
+    c.values.clear()
+    c.n = 0
+}
+
+/// Plane `k` of `controller` shows this, once `fence` is through unless that is
+/// negative; or nothing.
+pub fn Change.set(mut c: Change, k: Keys, controller: u32, what: Option<Shown>, fence: i32) {
+    assert c.n.to_u64() < MOST
+    c.planes.push_u32_le(k.plane)
+    c.n += 1
+    let n: u32 = 0
+    if what is .Some(s) {
+        // The part of the picture is in 65536ths, and a place may be negative.
+        let all = [s.frame.to_i64(), controller.to_i64(), s.x << 16, s.y << 16, s.w << 16, s.h << 16, s.to_x, s.to_y, s.to_w, s.to_h]
+        for i in 0..10 { c.keys.push_u32_le(k.of[i]); c.push(all[i]) }
+        n = 10
+        if fence >= 0 && k.of[10] != 0 { c.keys.push_u32_le(k.of[10]); c.values.push_u64_le(fence.to_u64()); n = 11 }
+    } else {
+        for i in 0..2 { c.keys.push_u32_le(k.of[i]); c.values.push_u64_le(0) }
+        n = 2
+    }
+    c.counts.push_u32_le(n)
+}
+
+/// One value, below 0 as the kernel has it too.
+priv fn Change.push(mut c: Change, v: i64) {
+    c.values.push_u32_le((v & 0xffff_ffff).to_u32())
+    c.values.push_u32_le((v >> 32 & 0xffff_ffff).to_u32())
+}

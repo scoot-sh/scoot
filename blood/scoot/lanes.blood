@@ -1,0 +1,54 @@
+/// The heads' lanes, all together.
+namespace scoot.tty
+
+/// The card, for who makes buffers on it: a descriptor of its own, as the
+/// seat's goes when the card is taken anew. Negative when there is none.
+pub fn Tty.card_file(t: Tty) -> i32 needs { scoot.sys.Sys } { scoot.sys.Sys.fcntl(t.card.fd, 1030, 3) ?? -1 }
+
+pub fn Tty.driver(mut t: Tty) -> str needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } { t.card.driver() }
+
+/// Gives those a lane that can have one, and tells the GPU which they are.
+pub fn Tty.pave(mut t: Tty, mut g: scoot.glass.Gpu) needs { Screen } {
+    if g.maker is .None || !t.is_awake() { return }
+    for i in 0..t.heads.len() {
+        if !std.mem.replace(mut t.heads[i].unpaved, false) || t.heads[i].lane is .Some(_) { continue }
+        if !t.heads[i].pave(mut t.card, mut g) { say("${t.heads[i].name} takes no buffers that the GPU draws; its frames go through memory") }
+    }
+    g.screens.clear()
+    for h in t.heads { if h.lane is .Some(_) { g.screens.push(h.output) } }
+}
+
+/// Gives head `i` what is new, straight from the GPU. When that is over for
+/// good its lane is gone, and nothing was given.
+pub fn Tty.give(mut t: Tty, i: u64, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, now: u64) -> Gave needs { Screen, std.sys.Fs } {
+    let gave = t.heads[i].give(mut t.card, mut g, mut p, mut w, mut shapes, now)
+    if t.heads[i].lane is .None { g.screens.retain { id => id != t.heads[i].output } }
+    t.weigh(i, gave, now)
+}
+
+/// Every screen is fed from memory from now on: the GPU goes.
+pub fn Tty.unpave(mut t: Tty) needs { Screen } { for i in 0..t.heads.len() { t.heads[i].unpave(mut t.card) } }
+
+/// Gives back what the screens are done with.
+pub fn Tty.tidy(mut t: Tty, mut g: scoot.glass.Gpu, mut w: scoot.world.World) needs { Screen } {
+    for i in 0..t.heads.len() {
+        t.heads[i].settle_loans(mut t.card)
+        for x in t.heads[i].spent { g.glass.untarget(x) }
+        t.heads[i].spent.clear()
+        for key in t.heads[i].returned { w.unlend(key) }
+        t.heads[i].returned.clear()
+    }
+    for x in t.spent { g.glass.untarget(x) }
+    t.spent.clear()
+    for key in t.returned { w.unlend(key) }
+    t.returned.clear()
+}
+
+/// Image `key` is gone.
+pub fn Tty.forget(mut t: Tty, key: u64) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    for i in 0..t.heads.len() {
+        let .Some(l) = t.heads[i].lane.take() else { continue }
+        l.forget(mut t.card, key)
+        t.heads[i].lane = .Some(l)
+    }
+}

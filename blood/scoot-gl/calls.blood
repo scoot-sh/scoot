@@ -32,6 +32,12 @@ pub extern service Driver {
     fn proc_address(fp: u64, name: std.ffi.CStr) -> u64
     @indirect
     fn create_image(fp: u64, display: u64, context: u64, target: u32, buffer: u64, @ptr attributes: [u8]) -> u64
+    @indirect
+    fn list_formats(fp: u64, display: u64, most: i32, @ptr mut out: [u8], @ptr mut n: [u8]) -> u32
+    @indirect
+    fn list_modifiers(fp: u64, display: u64, format: u32, most: i32, @ptr mut out: [u8], @ptr mut outside: [u8], @ptr mut n: [u8]) -> u32
+    @indirect
+    fn describe_more(fp: u64, display: u64, what: i32, @ptr mut out: [u8]) -> u32
     // OpenGL ES.
     @indirect
     fn set1(fp: u64, a: u32)
@@ -73,6 +79,35 @@ pub extern service Driver {
     fn read(fp: u64, x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, @ptr mut out: [u8])
     @indirect
     fn image_target(fp: u64, target: u32, image: u64)
+    @indirect
+    fn run(fp: u64)
+    // Fences.
+    @indirect
+    fn fence(fp: u64, display: u64, kind: u32, attributes: u64) -> u64
+    @indirect
+    fn fence_descriptor(fp: u64, display: u64, sync: u64) -> i32
+    // GBM.
+    @indirect
+    fn gbm_open(fp: u64, card: i32) -> u64
+    @indirect
+    fn gbm_make(fp: u64, device: u64, w: u32, h: u32, format: u32, flags: u32) -> u64
+    @indirect
+    fn gbm_make_with(fp: u64, device: u64, w: u32, h: u32, format: u32, @ptr layouts: [u8], n: u32, flags: u32) -> u64
+    @indirect
+    fn gbm_adopt(fp: u64, device: u64, kind: u32, @ptr what: [u8], flags: u32) -> u64
+    /// Of a device or a buffer: it is given back.
+    @indirect
+    fn gbm_done(fp: u64, what: u64)
+    @indirect
+    fn gbm_layout(fp: u64, buffer: u64) -> u64
+    @indirect
+    fn gbm_number(fp: u64, buffer: u64) -> i32
+    @indirect
+    fn gbm_part(fp: u64, buffer: u64, plane: i32) -> u32
+    @indirect
+    fn gbm_handle(fp: u64, buffer: u64, plane: i32) -> u64
+    @indirect
+    fn gbm_descriptor(fp: u64, buffer: u64) -> i32
 }
 
 /// Why the GPU cannot be used.

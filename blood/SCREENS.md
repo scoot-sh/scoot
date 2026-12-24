@@ -134,6 +134,19 @@ file to send. No key that was pressed is in it.
 | 7 | `kill -9` it over `ssh` | the text console is back | `sudo chvt 1` |
 | 8 | 3600 seconds with a moving window | `grows` in the file does not grow | nothing is lost |
 
+**With the GPU**, on Intel, AMD, NVIDIA or Apple, once step 1 is right. The log in the file
+says which way frames go (`GPU.md`, "On a screen"); without the line "shows buffers that the
+GPU draws" the rest tells nothing.
+
+| | Do | It is right when | If not |
+| --- | --- | --- | --- |
+| 9 | Step 1 with `--renderer gpu` before `--` | the same picture; the log names the driver, a layout and the pointer's plane | the way back; send the file, `--renderer cpu` works as before |
+| 10 | Move the pointer over windows and to all edges, over a text field | it is never doubled, cut off or behind | wait for the end |
+| 11 | A video or game over the whole screen (`mpv --fs --vo=gpu-next`), then the pointer over it, a popup, back to a window | the log says "the client's own buffer", then "buffers that the GPU draws"; no flash, no old picture | leave fullscreen |
+| 12 | Steps 3, 4, 5 and 6 again with `--renderer gpu` | as with the CPU | the way back |
+| 13 | `scoot msg screenshot` during 11 | the picture has the video | nothing is lost |
+| 14 | Compare `grows` and the battery's rate (`/sys/class/power_supply/BAT*/power_now`) for `--renderer cpu` and `gpu`, each with a moving window | the GPU costs less; if not, `cpu` is the better default there | |
+
 Worth most, in this order: Intel or AMD with two screens of different refresh, then
 `simpledrm` or virtio, then a machine without a first card (`boot_vga`), such as a
 Raspberry Pi or an Apple one, then NVIDIA. Legacy mode setting, which this uses, is what

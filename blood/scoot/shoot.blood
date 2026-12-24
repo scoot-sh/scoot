@@ -5,12 +5,13 @@ namespace scoot.paint
 const CARD: i64 = 512
 
 /// The pointer alone.
-struct Card {
+pub struct Card {
     /// ARGB, premultiplied.
-    pixels: Vec<u8> = []
-    width: i64 = 0
-    height: i64 = 0
-    hot: scoot.world.Tip = scoot.world.Tip {}
+    pub pixels: Vec<u8> = []
+    pub width: i64 = 0
+    pub height: i64 = 0
+    /// Where its tip is.
+    pub hot: scoot.world.Tip = scoot.world.Tip {}
 }
 
 /// Gives every session that is owed something what it is owed.
@@ -125,7 +126,7 @@ fn Painter.pointer_box(mut p: Painter, w: scoot.world.World, mut shapes: scootcu
 }
 
 /// Draws the pointer alone.
-fn Painter.deal(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } {
+pub fn Painter.deal(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } {
     let at = w.pointer_home(p.at(w))
     let box = p.pointer_box(w, mut shapes, at.x, at.y)
     p.card.pixels.clear()

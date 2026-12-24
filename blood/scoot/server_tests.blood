@@ -101,7 +101,7 @@ priv fn say(fd: i32, o: scoot.wire.Out) needs { scoot.sys.Sys } {
     tell(mut m, fd, o.bytes, 0, -1)
 }
 
-priv fn House.pixel(h: House, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(h.server.painter.frame, (y * 200 + x) * 4) & 0xffffff }
+fn House.pixel(h: House, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(h.server.painter.frame, (y * 200 + x) * 4) & 0xffffff }
 
 /// What the client hears; `.None` once it was cut off.
 priv fn heard(fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {

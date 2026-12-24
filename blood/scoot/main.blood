@@ -58,14 +58,39 @@ fn display(dir: str) -> Display needs { std.os.Libc, std.sys.Env } fails { serve
 
 /// The GPU, if it is to draw. One that was asked for by name and is not there
 /// is a mistake to hear of.
-fn gpu(o: args.Args, settings: options.Options, width: i64, height: i64) -> Option<glass.Gpu> needs { std.sys.Env, std.sys.Stdio, scoot_gl.Loader, scoot_gl.Driver } fails { server.Refused } {
+fn gpu(o: args.Args, settings: options.Options, width: i64, height: i64, mut screen: Option<tty.Tty>) -> Option<glass.Gpu> needs { server.Machine, std.Unsafe, scoot_gl.Loader } fails { server.Refused } {
     let (request, warning) = renderer.resolve(o.renderer, std.sys.Env.var("SCOOT_RENDERER"))
     if o.renderer is .None && request is .Auto && settings.at_start(.Backend) is .Some(word) { request = renderer.Request.of(word) ?? .Auto }
-    if !warning.is_empty() { log.warn("${warning}") }
-    if renderer.choose(request, o.what) is .Cpu { .. } { return .None }
-    let g = try { glass.Gpu.open(width, height)? } catch { scoot_gl.NoGpu { why } => fail server.Refused { why: "${why}; --renderer cpu needs no GPU at all" } }
-    log.info("the GPU draws: ${g.glass.name}")
+    if !warning.is_empty() { log.warn(warning) }
+    let (driver, card): (str, i32) = ("", -1)
+    if screen.take() is .Some(t) { driver = t.driver(); card = t.card_file(); screen = .Some(t) }
+    let choice = renderer.choose(request, o.what, driver)
+    if choice is .Cpu { reason } { chosen(request, reason, false, driver, ""); if card >= 0 { sys.close(card) }; return .None }
+    // On the card itself frames need not come back to be shown.
+    let (why, found): (str, Option<glass.Gpu>) = ("", .None)
+    if card >= 0 {
+        found = try { .Some(glass.Gpu.open_on(card)?) } catch { scoot_gl.NoGpu { why: said } => { why = said; .None } }
+        if found is .None { sys.close(card) }
+    }
+    if found is .None && request is .Gpu {
+        if !why.is_empty() { log.warn("${why}; what the GPU draws goes through memory") }
+        found = try { .Some(glass.Gpu.open(width, height)?) } catch { scoot_gl.NoGpu { why: said } => fail server.Refused { why: "${said}; --renderer cpu needs no GPU at all" } }
+    }
+    let .Some(g) = found else { log.warn(why); chosen(request, .NoGpu, false, driver, ""); return .None }
+    let reason: renderer.Reason = if request is .Gpu { .Requested } else { renderer.judge(g.glass.name) }
+    chosen(request, reason, !(reason is .SoftwareRenderer), driver, g.glass.name)
+    if reason is .SoftwareRenderer { g.close(); if g.card >= 0 { sys.close(g.card) }; return .None }
     .Some(g)
+}
+
+/// Says who draws and why, as the Rust compositor does.
+fn chosen(request: renderer.Request, reason: renderer.Reason, gpu: bool, driver: str, name: str) needs { std.sys.Env, std.sys.Stdio } {
+    let word = match request {
+        .Cpu => "cpu"
+        .Gpu => "gpu"
+        .Auto => "auto"
+    }
+    log.info("renderer chosen requested=${word} tier=${if gpu { "gpu" } else { "cpu" }} reason=${reason.word()} driver=${if driver.is_empty() { "none" } else { driver }} gl_renderer=${if name.is_empty() { "none" } else { name }}")
 }
 
 /// A window in the compositor this was started in.
@@ -109,7 +134,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     }
     if o.what != .Headless && o.outputs != 1 { log.warn("--outputs is only for --headless; ignored") }
     let tap = if o.what == .Headless { server.open_plug()? } else { -1 }
-    let gpu = gpu(o, settings, width, height)?
+    let gpu = gpu(o, settings, width, height, mut screen)?
     let host: Option<nested.Nested> = if o.what == .Nested { .Some(window(o, dir)?) } else { .None }
     let stop = signal.catch_all()?
     let front = display(dir)?
@@ -124,6 +149,8 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if tap >= 0 { told.push("${server.PLUG}=") }
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
     s.gpu = gpu
+    s.offer_images()
+    s.offer_card_points()
     s.world.seal = std.crypto.SipKey.random()?
     s.tap = tap
     if screen is .Some(t) { s.world.outputs[0].name = t.heads[0].name.clone() }

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Runs a command as this user on the kernel's pretended card (vkms) with a seat
+# of its own. In the room there is no other card that shows anything, no input
+# device and no terminal, and the system is read-only, so the machine's own
+# screen and seat cannot be reached, by mistake either.
+#   sudo modprobe vkms enable_cursor=1 enable_overlay=1 enable_writeback=1
+#   vkms-room.sh COMMAND...
+# CARD names another card (such as card0), which nobody else may be using.
+# SEATD names seatd. Needs sudo, for the room and the seat; COMMAND has no more
+# rights than this user.
+set -u
+card=${CARD:-}
+[ -n "$card" ] || for c in /sys/class/drm/card[0-9]; do [ "$(basename "$(readlink -f "$c/device/driver" 2> /dev/null)")" = vkms ] || [ -e /sys/devices/faux/vkms/drm/"$(basename "$c")" ] && card=$(basename "$c"); done
+[ -n "$card" ] || { echo "vkms is not loaded" >&2; exit 1; }
+seatd=${SEATD:-$(command -v seatd || ls /nix/store/*-seatd-*/bin/seatd 2> /dev/null | head -1)}
+[ -x "$seatd" ] || { echo "there is no seatd" >&2; exit 1; }
+bwrap=$(command -v bwrap || ls /nix/store/*bubblewrap*/bin/bwrap | head -1)
+room=$(mktemp -d /tmp/blood-vkms.XXXXXX); chmod 755 "$room"
+trap 'rm -rf "$room"' EXIT
+seat=$(stat -c '%i %U' /run/seatd.sock 2> /dev/null)
+export -p | grep -v ' SUDO' > "$room/env"
+printf '%q ' "$@" > "$room/command"
+cat > "$room/inside" << 'E'
+room=$1 seatd=$2 uid=$3 gid=$4 where=$5
+# seatd always listens at /run/seatd.sock, and first removes what is there. It
+# must never see the machine's.
+if [ -e /run/seatd.sock ] || [ -w /etc ]; then echo "the room is not closed" >&2; exit 1; fi
+SEATD_VTBOUND=0 "$seatd" -u "$(id -nu "$uid")" > "$room/seatd.log" 2>&1 & s=$!
+for _ in $(seq 60); do [ -S /run/seatd.sock ] && break; sleep .05; done
+[ -S /run/seatd.sock ] || { echo "seatd did not start" >&2; cat "$room/seatd.log" >&2; exit 1; }
+setpriv --reuid "$uid" --regid "$gid" --init-groups --inh-caps=-all bash -c '. "$1/env"; cd "$2"; unset SEATD_SOCK; export LIBSEAT_BACKEND=seatd; eval "$(cat "$1/command")"' inside "$room" "$where"
+e=$?
+kill $s; wait $s 2> /dev/null
+exit $e
+E
+sudo -n "$bwrap" --die-with-parent --unshare-pid --ro-bind / / --dev /dev --perms 0755 --dir /dev/dri --proc /proc \
+    --tmpfs /run --ro-bind /run/current-system /run/current-system --ro-bind-try /run/opengl-driver /run/opengl-driver \
+    --bind /tmp /tmp --bind "$HOME" "$HOME" \
+    --dev-bind "/dev/dri/$card" "/dev/dri/$card" --dev-bind-try /dev/udmabuf /dev/udmabuf --dev-bind-try /dev/dri/renderD128 /dev/dri/renderD128 \
+    -- bash "$room/inside" "$room" "$seatd" "$(id -u)" "$(id -g)" "$PWD"
+e=$?
+# The machine's own seat must be as it was.
+[ "$seat" = "$(stat -c '%i %U' /run/seatd.sock 2> /dev/null)" ] || { echo "/run/seatd.sock IS NOT WHAT IT WAS" >&2; exit 99; }
+exit $e

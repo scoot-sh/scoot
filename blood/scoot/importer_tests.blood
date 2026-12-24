@@ -1,0 +1,352 @@
+/// Clients that draw with a GPU against the whole server, with real dma-bufs
+/// and with whatever else has a descriptor.
+namespace scoot.server
+
+/// Binds what a window needs: the compositor is 3, the shell 4 and dma-bufs 5.
+priv fn opening() -> scoot.wire.Out {
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_display_get_registry(mut o, 1, 2)
+    scoot.ask.wl_registry_bind(mut o, 2, 1, b"wl_compositor", 6, 3)
+    scoot.ask.wl_registry_bind(mut o, 2, 3, b"xdg_wm_base", 7, 4)
+    scoot.ask.wl_registry_bind(mut o, 2, 43, b"zwp_linux_dmabuf_v1", 6, 5)
+    o
+}
+
+/// Params `x` with `file` as their first plane.
+priv fn plane(mut m: scoot.sys.Message, fd: i32, x: u32, file: i32, offset: u32, stride: u32) needs { scoot.sys.Sys } {
+    let o = scoot.wire.Out {}
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut o, 5, x)
+    let at = o.bytes.len()
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut o, x, 0, 0, offset, stride, 0, 0)
+    tell(mut m, fd, o.bytes, at, file)
+}
+
+/// The codes of all that object `id` said, and of errors, which are 100 more.
+priv fn codes(all: Vec<u8>, id: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let at: u64 = 0
+    while at + 8 <= all.len() {
+        let (who, head) = (std.bytes.load_u32_le(all, at), std.bytes.load_u32_le(all, at + 4))
+        if who == id { out.push(head & 0xffff) }
+        if who == 1 && head & 0xffff == 0 && std.bytes.load_u32_le(all, at + 8) == id { out.push(100 + std.bytes.load_u32_le(all, at + 12)) }
+        at += (head >> 16).to_u64()
+    }
+    out
+}
+
+/// As `is_clean`. A GPU's driver keeps the picture it drew last until it draws
+/// again, so for one that is asked after the next client's window.
+fn House.lets_go(mut h: House, before: u64) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    if h.server.gpu is .Some(_) {
+        h.run()
+        if open_files() > before + 1 { return "${open_files()} descriptors, and there were ${before}" }
+        let (fd, file) = h.guest(0xff336699)?
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        h.run()
+    }
+    h.is_clean(before)?
+}
+
+/// A window with 100 by 100 pixels of a dma-buf, which it keeps drawing in.
+priv fn shows(gpu: bool) -> str needs { Machine, scoot.sys.Mine, scoot_gl.Loader, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let h = house()?
+    if gpu { h.server.gpu = .Some(try { scoot.glass.Gpu.open(200, 100)? } catch { scoot_gl.NoGpu { why } => return why }) }
+    h.server.offer_images()
+    let before = open_files()
+    let pixels: Vec<u8> = []
+    for _ in 0..10_000 { pixels.push_u32_le(0xff123456) }
+    let (file, memory) = scoot.sys.shared(pixels)?
+    if file < 0 { return "there is no /dev/udmabuf" }
+    let fd = h.call()?
+    let m = scoot.sys.Message.new()
+    tell(mut m, fd, opening().bytes, 0, -1)
+    plane(mut m, fd, 6, file, 0, 400)
+    let o = scoot.wire.Out {}
+    scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, 6, 7, 100, 100, scoot.world.XRGB, 0)
+    scoot.ask.wl_compositor_create_surface(mut o, 3, 8)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut o, 4, 9, 8)
+    scoot.ask.xdg_surface_get_toplevel(mut o, 9, 10)
+    scoot.ask.wl_surface_commit(mut o, 8)
+    say(fd, o)
+    h.run()
+    if h.server.world.windows.len() != 1 { return "no window: ${codes(heard(fd) ?? [], 6)}" }
+    let next = scoot.wire.Out {}
+    scoot.ask.xdg_surface_ack_configure(mut next, 9, h.server.world.clients[0].surfaces[0].asked[0].serial)
+    scoot.ask.wl_surface_attach(mut next, 8, 7, 0, 0)
+    scoot.ask.wl_surface_commit(mut next, 8)
+    say(fd, next)
+    h.run()
+    if h.pixel(12, 12) != 0x123456 || h.pixel(5, 5) != 0x141419 { return "it is ${h.pixel(12, 12)}" }
+    // It draws again, and its client no longer has a descriptor of its own.
+    scoot.sys.close(file)
+    for i in 0..10_000 { pixels.put_u32_le(i * 4, 0xff654321) }
+    let _ = scoot.sys.write_at(memory, pixels, 0)
+    scoot.sys.close(memory)
+    let again = scoot.wire.Out {}
+    scoot.ask.wl_surface_attach(mut again, 8, 7, 0, 0)
+    scoot.ask.wl_surface_damage(mut again, 8, 0, 0, 100, 100)
+    scoot.ask.wl_surface_commit(mut again, 8)
+    scoot.ask.wl_buffer_destroy(mut again, 7)
+    say(fd, again)
+    h.run()
+    if h.pixel(12, 12) != 0x654321 { return "what is new is not shown: ${h.pixel(12, 12)}" }
+    if heard(fd) is .None { return "cut off" }
+    scoot.sys.close(fd)
+    let left = h.lets_go(before)?
+    h.close()
+    left
+}
+
+test "a dma-buf's pixels are on the frame, and nothing of it stays" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        assert shows(false)? == ""
+        if std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) { assert shows(true)? == "" }
+    } }
+}
+
+/// Everything else that has a descriptor, by turns.
+priv fn stranger(k: u64) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    match k {
+        0 => scoot.sys.sealed_not(0)?
+        1 => scoot.sys.sealed_not(65_536)?
+        2 => std.os.into_raw(std.os.open("/dev/null", 2, 0)?)
+        3 => std.os.into_raw(std.os.open("/dev/zero", 2, 0)?)
+        4 => std.os.into_raw(std.os.open("/", 0, 0)?)
+        5 => std.os.into_raw(std.os.open("/proc/self/maps", 0, 0)?)
+        6 => std.os.into_raw(std.os.open("/dev/udmabuf", 2, 0)?)
+        _ => { let (a, b) = scoot.sys.pair()?; scoot.sys.close(b); a }
+    }
+}
+
+priv const STRANGERS: u64 = 8
+
+priv fn refuses(mut h: House) needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let before = open_files()
+    let m = scoot.sys.Message.new()
+    for k in 0..STRANGERS {
+        for now in [false, true] {
+            let file = stranger(k)?
+            let fd = h.call()?
+            tell(mut m, fd, opening().bytes, 0, -1)
+            plane(mut m, fd, 6, file, 0, 400)
+            scoot.sys.close(file)
+            let o = scoot.wire.Out {}
+            if now { scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, 6, 7, 100, 100, scoot.world.XRGB, 0) } else { scoot.ask.zwp_linux_buffer_params_v1_create(mut o, 6, 100, 100, scoot.world.XRGB, 0) }
+            say(fd, o)
+            let from = std.perf.now_ns()
+            h.run()
+            assert std.perf.now_ns() - from < 1_000_000_000
+            // One that is empty is said to be too short; all others fail.
+            assert codes(raw_heard(fd), 6) == (if k == 0 { [106u32] } else if now { [107u32] } else { [1u32] })
+            scoot.sys.close(fd)
+        }
+    }
+    assert h.is_clean(before)? == ""
+}
+
+/// As `heard`, but also what came before the end.
+priv fn raw_heard(fd: i32) -> Vec<u8> needs { std.os.Libc } {
+    let all: Vec<u8> = []
+    let chunk: [u8; 4096] = [0; 4096]
+    while true {
+        let got = std.os.Libc.read(fd, mut chunk) ?? 0
+        if got <= 0 { return all }
+        all.push_bytes(chunk[..got.to_u64()])
+    }
+    all
+}
+
+test "what is no dma-buf is refused at once" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        h.server.offer_images()
+        refuses(mut h)?
+        if std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) {
+            h.server.gpu = .Some(scoot.glass.Gpu.open(200, 100)?)
+            h.server.offer_images()
+            refuses(mut h)?
+        }
+        h.close()
+    } }
+}
+
+/// Clients that lie at random about real dma-bufs and strangers, and go when
+/// they like.
+priv fn lies(mut h: House, seeds: u64) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let before = open_files()
+    let files: Vec<i32> = []
+    for n in [10_000u64, 1, 1024] {
+        let pixels: Vec<u8> = []
+        for i in 0..n { pixels.push_u32_le(0xff00_0000 | i.to_u32()) }
+        let (file, memory) = scoot.sys.shared(pixels)?
+        scoot.sys.close(memory)
+        if file >= 0 { files.push(file) }
+    }
+    for k in 0..STRANGERS { files.push(stranger(k)?) }
+    let m = scoot.sys.Message.new()
+    let odd: [u32; 10] = [0, 1, 4, 400, 402, 4096, 40_960, 40_961, 0x8000_0000, 0xffff_ffff]
+    let made: u64 = 0
+    for seed in 0..seeds {
+        let t = std.tape.fresh(seed)
+        let fd = h.call()?
+        tell(mut m, fd, opening().bytes, 0, -1)
+        let start = scoot.wire.Out {}
+        scoot.ask.wl_compositor_create_surface(mut start, 3, 6)
+        scoot.ask.xdg_wm_base_get_xdg_surface(mut start, 4, 7, 6)
+        scoot.ask.xdg_surface_get_toplevel(mut start, 7, 8)
+        scoot.ask.wl_surface_commit(mut start, 6)
+        say(fd, start)
+        h.run()
+        let id: u32 = 9
+        for step in 0..1 + t.pick(6) {
+            let o = scoot.wire.Out {}
+            scoot.ask.zwp_linux_dmabuf_v1_create_params(mut o, 5, id)
+            say(fd, o)
+            let honest = t.pick(3) > 0
+            for k in 0..if honest { 1 } else { t.pick(5) } {
+                let p = scoot.wire.Out {}
+                let i = if t.pick(8) == 0 { t.pick(6) } else { k }
+                scoot.ask.zwp_linux_buffer_params_v1_add(mut p, id, 0, i.to_u32(), if honest { 0 } else { odd[t.pick(10)] }, if honest { 400 } else { odd[t.pick(10)] }, 0, if t.pick(9) == 0 { 3 } else { 0 })
+                tell(mut m, fd, p.bytes, 0, if honest { files[0] } else { files[t.pick(files.len())] })
+            }
+            let last = scoot.wire.Out {}
+            let (width, height) = if honest { (100i32, 1 + t.pick(100).to_i32()) } else { (odd[t.pick(10)].to_i32(), odd[t.pick(10)].to_i32()) }
+            let code = if t.pick(8) == 0 { 0x3231_564eu32 } else { scoot.world.XRGB }
+            scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut last, id, id + 1, width, height, code, t.pick(3).to_u32())
+            if t.bool() { scoot.ask.zwp_linux_buffer_params_v1_destroy(mut last, id) }
+            if step == 0 && h.server.world.clients[0].live && h.server.world.clients[0].surfaces.len() > 0 && h.server.world.clients[0].surfaces[0].asked.len() > 0 { scoot.ask.xdg_surface_ack_configure(mut last, 7, h.server.world.clients[0].surfaces[0].asked[0].serial) }
+            scoot.ask.wl_surface_attach(mut last, 6, id + 1, 0, 0)
+            scoot.ask.wl_surface_damage(mut last, 6, 0, 0, 500, 500)
+            scoot.ask.wl_surface_commit(mut last, 6)
+            if t.pick(3) == 0 { scoot.ask.wl_buffer_destroy(mut last, id + 1) }
+            // Now and then a byte is not what it was.
+            if t.pick(6) == 0 { let at = t.pick(last.bytes.len()); last.bytes[at] = last.bytes[at] ^ (1u32 << t.pick(8).to_u32()).to_u8() }
+            say(fd, last)
+            if t.bool() { h.run() }
+            id += 2
+            let why = scoot.world.fault(h.server.world)
+            if !why.is_empty() { return "seed ${seed}: ${why}" }
+        }
+        h.run()
+        if h.server.world.clients[0].live { for x in h.server.world.clients[0].images { if x.key != 0 { made += 1 } } }
+        scoot.sys.close(fd)
+        h.run()
+    }
+    for file in files { scoot.sys.close(file) }
+    if made < seeds / 8 { return "only ${made} buffers were real" }
+    h.lets_go(before)?
+}
+
+test "no lie about a dma-buf harms anyone, or leaves a descriptor" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        h.server.offer_images()
+        assert lies(mut h, 400)? == ""
+        if std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) {
+            h.server.gpu = .Some(scoot.glass.Gpu.open(200, 100)?)
+            h.server.offer_images()
+            assert lies(mut h, 150)? == ""
+        }
+        h.close()
+    } }
+}
+
+/// Thousands of buffers, one after the other and then all at once.
+priv fn thousands(mut h: House, weight: u64) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let before = open_files()
+    let (file, memory) = scoot.sys.shared([0])?
+    scoot.sys.close(memory)
+    let fd = h.call()?
+    let m = scoot.sys.Message.new()
+    tell(mut m, fd, opening().bytes, 0, -1)
+    let mid: u64 = 0
+    for i in 0u32..2000 {
+        plane(mut m, fd, 6, file, 0, 40)
+        let o = scoot.wire.Out {}
+        scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, 6, 7, 10, 10, scoot.world.XRGB, 0)
+        scoot.ask.wl_buffer_destroy(mut o, 7)
+        scoot.ask.zwp_linux_buffer_params_v1_destroy(mut o, 6)
+        say(fd, o)
+        let _ = h.server.turn(mut h.turn, h.ready)
+        if i == 100 { h.run(); mid = open_files() }
+        if heard(fd) is .None { return "cut off after ${i}" }
+    }
+    h.run()
+    if open_files() != mid { return "${open_files()} descriptors after 2000 buffers, ${mid} after 100" }
+    let empty = open_files()
+    let n: u32 = 0
+    while n < 2000 && h.server.world.clients[0].live {
+        plane(mut m, fd, 8 + n * 2, file, 0, 40)
+        let o = scoot.wire.Out {}
+        scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, 8 + n * 2, 9 + n * 2, 10, 10, scoot.world.XRGB, 0)
+        say(fd, o)
+        // What one buffer costs is what is counted for it.
+        if n == 100 { h.run(); if open_files() - empty != 100 * weight && open_files() - empty != 101 * weight { return "100 buffers cost ${open_files() - empty}" } }
+        let _ = h.server.turn(mut h.turn, h.ready)
+        n += 1
+    }
+    if n.to_u64() * weight > 530 { return "it got ${n}" }
+    scoot.sys.close(fd)
+    scoot.sys.close(file)
+    h.is_clean(before)?
+}
+
+test "thousands of buffers cost no more than the last few" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        h.server.offer_images()
+        assert thousands(mut h, 1)? == ""
+        if std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) {
+            h.server.gpu = .Some(scoot.glass.Gpu.open(200, 100)?)
+            h.server.offer_images()
+            assert thousands(mut h, 2)? == ""
+        }
+        h.close()
+    } }
+}
+
+/// Blue as video has it: how bright each dot is, and the color of each four.
+priv fn video() -> str needs { Machine, scoot.sys.Mine, scoot_gl.Loader, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError, scoot_gl.NoGpu } {
+    let h = house()?
+    h.server.gpu = .Some(scoot.glass.Gpu.open(200, 100)?)
+    h.server.offer_images()
+    let all: Vec<u8> = []
+    for _ in 0..4096 { all.push_u32_le(0x2929_2929) }
+    for _ in 0..2048 { all.push_u32_le(0x6ef0_6ef0) }
+    let (file, memory) = scoot.sys.shared(all)?
+    scoot.sys.close(memory)
+    let fd = h.call()?
+    let m = scoot.sys.Message.new()
+    tell(mut m, fd, opening().bytes, 0, -1)
+    plane(mut m, fd, 6, file, 0, 128)
+    let more = scoot.wire.Out {}
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut more, 6, 0, 1, 16_384, 128, 0, 0)
+    tell(mut m, fd, more.bytes, 0, file)
+    scoot.sys.close(file)
+    let o = scoot.wire.Out {}
+    scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, 6, 7, 128, 128, 0x3231_564e, 0)
+    scoot.ask.wl_compositor_create_surface(mut o, 3, 8)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut o, 4, 9, 8)
+    scoot.ask.xdg_surface_get_toplevel(mut o, 9, 10)
+    scoot.ask.wl_surface_commit(mut o, 8)
+    say(fd, o)
+    h.run()
+    if h.server.world.windows.len() != 1 { return "no window: ${codes(heard(fd) ?? [], 6)}" }
+    let next = scoot.wire.Out {}
+    scoot.ask.xdg_surface_ack_configure(mut next, 9, h.server.world.clients[0].surfaces[0].asked[0].serial)
+    scoot.ask.wl_surface_attach(mut next, 8, 7, 0, 0)
+    scoot.ask.wl_surface_commit(mut next, 8)
+    say(fd, next)
+    h.run()
+    let is = h.pixel(12, 12)
+    scoot.sys.close(fd)
+    h.close()
+    if is & 0xff > 200 && (is >> 8) & 0xff < 40 && (is >> 16) & 0xff < 40 { "" } else { "it is ${is}" }
+}
+
+test "video comes with its color in a second plane" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        if std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) { assert video()? == "" }
+    } }
+}

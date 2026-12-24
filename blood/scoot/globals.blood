@@ -1,11 +1,13 @@
 /// What a client finds when it connects.
 namespace scoot.world
 
-const GLOBALS: u32 = 42
+const GLOBALS: u32 = 44
 const GESTURES: u32 = 40
 /// See `World.offers`.
 const FAR_POINTERS: u32 = 41
 const FAR_KEYBOARDS: u32 = 42
+const GPU_IMAGES: u32 = 43
+const GPU_POINTS: u32 = 44
 /// The first of the two that only the X server is told of.
 const FOR_X: u32 = 0x7fff_0000
 /// The first output's number; others come after all else.
@@ -55,6 +57,8 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         40 => ("zwp_pointer_gestures_v1", 3, .ZwpPointerGesturesV1)
         41 => ("zwlr_virtual_pointer_manager_v1", 2, .ZwlrVirtualPointerManagerV1)
         42 => ("zwp_virtual_keyboard_manager_v1", 1, .ZwpVirtualKeyboardManagerV1)
+        43 => ("zwp_linux_dmabuf_v1", 6, .ZwpLinuxDmabufV1)
+        44 => ("wp_linux_drm_syncobj_manager_v1", 1, .WpLinuxDrmSyncobjManagerV1)
         FOR_X => ("xwayland_shell_v1", 1, .XwaylandShellV1)
         _ => ("zwp_xwayland_keyboard_grab_manager_v1", 1, .ZwpXwaylandKeyboardGrabManagerV1)
     }
@@ -93,6 +97,7 @@ pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8
             scoot.wl_seat.send_capabilities(mut w.clients[c].out, to, scoot.wl_seat.CAPABILITY_POINTER | scoot.wl_seat.CAPABILITY_KEYBOARD)
         }
         .WlOutput => w.bind_output(c, id, output)
+        .ZwpLinuxDmabufV1 => w.tell_formats(c, id)
         // Any size of icon will do.
         .XdgToplevelIconManagerV1 => scoot.xdg_toplevel_icon_manager_v1.send_done(mut w.clients[c].out, to)
         // CLOCK_MONOTONIC

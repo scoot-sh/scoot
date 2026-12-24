@@ -1,0 +1,154 @@
+/// Pictures that lie in dma-bufs: as the CPU draws them from plain memory, so
+/// must both renderers, however they are turned, cut and stretched.
+namespace scoot.world
+
+/// A picture as the wallpaper, in a dma-buf (then 1 is its image's key) or in
+/// a pool.
+priv fn hung(file: i32, in_pool: bool, turn: i32, upside_down: bool, size: Option<(i32, i32)>, cut: bool, code: u32) -> World {
+    let w = World.new(24, 18)
+    w.keymap = -1
+    let g = greet(mut w, file)
+    let (s, l) = (g.fresh(), g.fresh() + 1)
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut g.out, LAYERS, l, s, 0, 0, b"wall")
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut g.out, l, 24, 18)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+    let x = g.fresh()
+    let b = x + 1
+    if in_pool {
+        // Upside down it is another picture already.
+        scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, x, 16, 12, 9, 56, if code == ARGB { 0 } else { 1 })
+        b = x
+    } else {
+        scoot.ask.zwp_linux_dmabuf_v1_create_params(mut g.out, IMAGES, x)
+        scoot.ask.zwp_linux_buffer_params_v1_add(mut g.out, x, file, 0, 16, 56, 0, 0)
+        scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut g.out, x, b, 12, 9, code, if upside_down { 1 } else { 0 })
+    }
+    g.say(mut w)
+    w.settle()
+    scoot.ask.zwlr_layer_surface_v1_ack_configure(mut g.out, l, last_asked(w, g, s))
+    scoot.ask.wl_surface_attach(mut g.out, s, b, 0, 0)
+    scoot.ask.wl_surface_set_buffer_transform(mut g.out, s, turn)
+    let v = g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, s)
+    if cut { scoot.ask.wp_viewport_set_source(mut g.out, v, 512, 256, 6 * 256, 5 * 256) }
+    if size is .Some(e) { scoot.ask.wp_viewport_set_destination(mut g.out, v, e.0, e.1) } else if cut { scoot.ask.wp_viewport_set_destination(mut g.out, v, 6, 5) }
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+    w.settle()
+    w
+}
+
+/// 12 by 9 pixels from byte 16 on, in rows of 14; its rows from the last one
+/// up when it is upside down.
+priv fn image_of(upside_down: bool) -> Vec<u8> {
+    let out: Vec<u8> = Vec.zeroed_u8(4096)
+    for y in 0u32..9 {
+        for x in 0u32..12 {
+            let a = 255 - (x * y) * 2
+            let row = if upside_down { 8 - y } else { y }
+            out.put_u32_le((16 + row * 56 + x * 4).to_u64(), a << 24 | (x * 20 * a / 255) << 16 | (y * 28 * a / 255) << 8 | (x + y) * a / 255)
+        }
+    }
+    out
+}
+
+priv fn all_ways(mut g: Option<scoot.glass.Gpu>) -> str needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } fails { std.os.Errno } {
+    let (file, memory) = scoot.sys.shared(image_of(false))?
+    let (turned, beneath) = scoot.sys.shared(image_of(true))?
+    if file < 0 { return "" }
+    let plain = scoot.sys.sealed(image_of(false))?
+    let why = ""
+    for code in [XRGB, ARGB] {
+        for turn in 0i32..8 {
+            let sizes: [Option<(i32, i32)>; 3] = [.None, .Some((24, 18)), .Some((7, 5))]
+            for size in sizes {
+                for k in 0..4 {
+                    let (down, cut) = (k % 2 == 1, k / 2 == 1)
+                    let real = hung(plain, true, turn, false, size, cut, code)
+                    if real.clients[0].failed { return "refused: ${std.text.from_utf8_lossy(real.clients[0].out.bytes)}" }
+                    let whole = scoot.paint.Painter.new(24, 18)
+                    whole.draw(mut real)
+                    whole.close()
+                    let w = hung(if down { turned } else { file }, false, turn, down, size, cut, code)
+                    let p = scoot.paint.Painter.new(24, 18)
+                    if g.take() is .Some(gpu) {
+                        let planes: [Plane; 4] = [Plane {}; 4]
+                        planes[0] = Plane { there: true, fd: if down { turned } else { file }, offset: 16, stride: 56 }
+                        let taken = gpu.take_in(1, Trial { client: 0, params: 0, code, modifier: LINEAR, width: 12, height: 9, flipped: down, planes })
+                        p.plan.forget()
+                        let said = gpu.draw(mut p, mut w)
+                        gpu.forget(1)
+                        g = .Some(gpu)
+                        if !taken || !said.is_empty() { why = "the GPU will not: ${said}" }
+                    } else { p.draw(mut w) }
+                    p.close()
+                    // What a picture without alpha has there means nothing.
+                    if code == XRGB { for i in 0u64..432 { p.frame[i * 4 + 3] = 255; whole.frame[i * 4 + 3] = 255 } }
+                    let d = apart(p.frame, whole.frame, 24)
+                    if d.0 > 0 && why.is_empty() { why = "turn ${turn}, way ${k}: ${d.1}" }
+                }
+            }
+        }
+    }
+    for fd in [file, memory, turned, beneath, plain] { scoot.sys.close(fd) }
+    why
+}
+
+test "a dma-buf is drawn as plain memory is" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        provide { scoot_gl.Loader, scoot_gl.Driver } {
+            let none: Option<scoot.glass.Gpu> = .None
+            assert all_ways(mut none)? == ""
+            if !gpu_allowed() { return }
+            let g: Option<scoot.glass.Gpu> = .Some(try { scoot.glass.Gpu.open(24, 18)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } })
+            assert all_ways(mut g)? == ""
+            if g is .Some(x) { x.close() }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn warm_image(mut w: World, mut p: scoot.paint.Painter, s: u32, bodies: Vec<Vec<u8>>, mut fds: Vec<i32>, turn: u64) needs { scoot.sys.Sys } { image_frame(mut w, mut p, s, bodies, mut fds, turn) }
+
+fn image_frame(mut w: World, mut p: scoot.paint.Painter, s: u32, bodies: Vec<Vec<u8>>, mut fds: Vec<i32>, turn: u64) needs { scoot.sys.Sys } {
+    w.request(0, s, 1, bodies[turn % 2], mut fds)
+    w.request(0, s, 9, bodies[2], mut fds)
+    w.request(0, s, 6, [], mut fds)
+    w.settle()
+    p.draw(mut w)
+    w.presented(7)
+    w.clients[0].out.bytes.clear()
+}
+
+test "a warm frame of dma-bufs takes no memory" {
+    provide { std.os.Libc, scoot.sys.Sys, std.sys.Host } {
+        let (file, memory) = scoot.sys.shared(Vec.zeroed_u8(40_000))?
+        if file < 0 { return }
+        let w = World.new(400, 300)
+        w.keymap = -1
+        let g = greet(mut w, file)
+        let (s, x, _) = g.open(mut w)
+        let bodies: Vec<Vec<u8>> = [[], [], []]
+        for i in 0..2 {
+            let q = g.fresh()
+            scoot.ask.zwp_linux_dmabuf_v1_create_params(mut g.out, IMAGES, q)
+            scoot.ask.zwp_linux_buffer_params_v1_add(mut g.out, q, file, 0, 0, 400, 0, 0)
+            scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut g.out, q, q + 1, 100, 100, XRGB, 0)
+            g.say(mut w)
+            for n in [q + 1, 0, 0] { bodies[i].push_u32_le(n) }
+            g.show(mut w, s, x, q + 1)
+        }
+        for n in [0u32, 0, 100, 100] { bodies[2].push_u32_le(n) }
+        let p = scoot.paint.Painter.new(400, 300)
+        let fds: Vec<i32> = []
+        p.draw(mut w)
+        for i in 0u64..4 { image_frame(mut w, mut p, s, bodies, mut fds, i) }
+        for i in 0u64..6 { warm_image(mut w, mut p, s, bodies, mut fds, i) }
+        assert !w.clients[0].failed && p.frames >= 6
+        p.close()
+        scoot.sys.close(file)
+        scoot.sys.close(memory)
+    }
+}

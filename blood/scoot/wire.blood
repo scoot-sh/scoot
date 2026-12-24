@@ -217,6 +217,12 @@ pub fn Out.words(mut o: Out, xs: [u32]) {
     for x in xs { o.bytes.push_u32_le(x) }
 }
 
+pub fn Out.array(mut o: Out, xs: [u8]) {
+    o.bytes.push_u32_le(xs.len().to_u32())
+    o.bytes.push_bytes(xs)
+    while (o.bytes.len() - o.start) % 4 != 0 { o.bytes.push_byte(0) }
+}
+
 pub fn Out.descriptor(mut o: Out, fd: i32) { o.passed.push(Passed { at: o.start, fd }) }
 
 /// The descriptor just put in is given away. When the event was dropped it is

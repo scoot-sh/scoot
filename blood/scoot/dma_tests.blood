@@ -1,0 +1,39 @@
+/// Real dma-bufs for tests: /dev/udmabuf makes them of plain memory.
+namespace scoot.sys
+
+/// A dma-buf of `pixels`, rounded up to pages, and the memory it lies in; a
+/// negative number when this machine makes none.
+pub fn shared(pixels: [u8]) -> (i32, i32) needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    let size = (std.num.max(pixels.len(), 1) + 4095) / 4096 * 4096
+    let memory = Sys.memfd_create(c"udmabuf", 3)?
+    let _ = Sys.ftruncate(memory, size.to_i64())?
+    let _ = write_at(memory, pixels, 0)
+    // F_ADD_SEALS: it may not shrink.
+    let _ = Sys.fcntl(memory, 1033, 2)?
+    let device = try { std.os.into_raw(std.os.open("/dev/udmabuf", 2, 0)?) } catch { std.os.Errno { .. } => return (-1, memory) }
+    let ask: [u8; 24] = [0; 24]
+    std.bytes.store_u32_le_slice(mut ask, 0, memory.to_u32())
+    std.bytes.store_u32_le_slice(mut ask, 4, 1)
+    std.bytes.store_u64_le_slice(mut ask, 16, size)
+    // UDMABUF_CREATE.
+    let fd = Sys.ioctl(device, 0x4018_7542, address_of(ask)) ?? -1
+    close(device)
+    // Still there while the kernel read it.
+    (if ask.len() == 24 { fd } else { -1 }, memory)
+}
+
+test "a dma-buf says how large it is, and nothing else is one" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (fd, memory) = shared([1, 2, 3])?
+        if fd < 0 { return }
+        assert dma_size(fd) is .Some(n) && n == 4096
+        assert is_drawn(fd) && start_reading(fd)
+        stop_reading(fd)
+        // What it lies in cannot be cut short.
+        assert (try { Sys.ftruncate(memory, 0)? } catch { std.os.Errno { .. } => -1 }) == -1
+        assert dma_size(memory) is .None && !start_reading(memory)
+        close(fd)
+        close(memory)
+        assert dma_size(fd) is .None && dma_size(-1) is .None && !is_drawn(-1)
+    }
+}

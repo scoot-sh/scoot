@@ -35,11 +35,13 @@ pub struct Deed { pub device: u64, pub client: u32, pub object: u32, pub does: D
 
 const MAX_FARS: u64 = 64
 
-/// Whether a client finds global `i`: some only when the settings say so.
+/// Whether a client finds global `i`: some only when the settings or the GPU say so.
 fn World.offers(w: World, i: u32) -> bool {
     match i {
         GESTURES => w.gesturing
         FAR_POINTERS | FAR_KEYBOARDS => w.offers_far
+        GPU_IMAGES => w.offers_images()
+        GPU_POINTS => w.explicit
         _ => true
     }
 }
