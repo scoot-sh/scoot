@@ -1,0 +1,50 @@
+/// The card that says a config file was not taken: without it only the log would.
+namespace scootnotify
+
+/// How much of the error the card shows; the command shows the rest.
+priv const MAX_ERROR: u64 = 80
+
+/// The card for `why`, about the file at `path`, which `asked` named if anyone
+/// did.
+pub fn refused_card(path: str, asked: Option<str>, why: str) -> Arrival {
+    let name = flat(std.text.from_utf8_lossy(base_name(path)))
+    let check = "scootnotify daemon --check"
+    if asked is .Some(p) { check.push(" --config ${shell_word(flat(p))}") }
+    let text = "Check: ${check}; using built-in defaults. ${short_error(path, why)}"
+    Arrival { note: Note { app: "scootnotify", summary: if name == "" { "Config refused" } else { "${name} refused" }, body: text } }
+}
+
+priv fn short_error(path: str, why: str) -> str {
+    let line = why.replace("config refused: ", "")
+    let unread = "cannot read ${path}: "
+    if line.starts_with(unread) { line = "Cannot read it: ${line[unread.len()..line.len()]}" }
+    if line.starts_with("line ") { line = "Line ${line[5..line.len()]}" }
+    line = flat(line)
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < line.len() {
+        if n == MAX_ERROR { return "${line[0..at]}…" }
+        let _ = scootkit.text.next_char(line, mut at)
+        n += 1
+    }
+    line
+}
+
+priv fn flat(text: str) -> str { one_line(text, text.len()).trim().replace("\n", " ").replace("\t", " ") }
+
+/// `path` as one word of a shell, quoted only when it must be.
+priv fn shell_word(path: str) -> str {
+    let plain = path.len() > 0
+    for c in std.bytes.of_str(path) { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80 || c == '/' || c == '.' || c == '_' || c == '-' || c == '+') { plain = false } }
+    if plain { path.clone() } else { "'${path.replace("'", "'\\''")}'" }
+}
+
+test "the card names the file, the check and a short reason" {
+    let a = refused_card("/home/u/notify.toml", .None, "config refused: line 3: what <is> this")
+    assert a.note.summary == "notify.toml refused" && a.note.app == "scootnotify"
+    assert a.note.body == "Check: scootnotify daemon --check; using built-in defaults. Line 3: what <is> this"
+    let long = "config refused: "
+    for _ in 0..90 { long.push("é") }
+    let b = refused_card("/a b/it's.toml", .Some("/a b/it's.toml"), long)
+    assert b.note.body.contains(" --config '/a b/it'\\''s.toml'; using") && b.note.body.ends_with("é…")
+}

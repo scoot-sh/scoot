@@ -212,6 +212,13 @@ pub fn Service.hurry(mut s: Service, mut c: dbus.Conn) needs { Kin } {
     while c.give_up(c.now + 1 - std.num.min(c.now + 1, PATIENCE)) is .Some(token) { s.learn(mut c, token, 0) }
 }
 
+/// Puts up a card of the daemon's own.
+pub fn Service.post(mut s: Service, move a: Arrival, mut c: dbus.Conn, now: Now) {
+    let id = s.desk.notify(move a, "", now)
+    if s.headless { s.desk.presented(id, now) }
+    s.tell(mut c, now)
+}
+
 /// Whether a sender waits for the bus to say whose it is.
 pub fn Service.waits(s: Service) -> bool { s.owed.len() > 0 }
 

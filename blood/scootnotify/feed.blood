@@ -1,0 +1,241 @@
+/// What the bar's bell is told: only what is new, on one short call at a time,
+/// and again while the bar cannot be reached. No socket in here: the daemon
+/// makes the calls and says how each went.
+namespace scootnotify
+
+/// What the bell shows.
+@derive(Copy, Eq, Hash, Show)
+pub struct Count {
+    pub dnd: bool = false
+    /// Cards on screen, and what is new in the history.
+    pub unread: u64 = 0
+    pub critical: bool = false
+    /// The app that came last.
+    pub hue: Option<u32> = .None
+    pub receipt: Option<Receipt> = .None
+}
+
+/// A card just came on screen: the bell takes note of each number once.
+@derive(Copy, Eq, Hash, Show)
+pub struct Receipt {
+    pub number: u64
+    pub hue: u32
+}
+
+/// The window a pointed-at notification came from, for the bar to mark.
+@derive(Copy, Eq, Hash, Show)
+pub struct Mark {
+    pub window: u64
+    pub hue: Option<u32> = .None
+}
+
+/// How a call to the bar went.
+@derive(Eq, Hash, Show)
+pub enum Reached {
+    /// Its socket is there and nobody listens: it may be starting.
+    Refused
+    /// There is no socket.
+    Absent(str)
+    /// It took the call, and then nothing.
+    Lost(str)
+    Said(str)
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Wire {
+    Idle
+    /// It was told the value, the mark or both; the answers still to come.
+    Asking { until: u64, value: bool, mark: bool }
+    Resting(u64)
+    /// Until its socket appears, or there is news.
+    Waiting
+}
+
+/// All in milliseconds.
+priv const PATIENT: u64 = 30_000
+priv const SOON: u64 = 25
+priv const LATER: u64 = 1000
+priv const TRIES: u32 = 4
+
+@derive(Eq, Hash)
+pub struct Feed {
+    pub icon_unread: str = ""
+    pub icon_dnd: str = ""
+    priv count: Count = Count {}
+    priv mark: Option<Mark> = .None
+    priv owes: bool = false
+    /// A mark an earlier daemon left behind is taken back.
+    priv owes_mark: bool = true
+    priv wire: Wire = .Idle
+    /// It was refused a moment ago.
+    priv again: bool = false
+    priv tries: u32 = 0
+    /// The first failure after news is told.
+    priv loud: bool = false
+    /// That the bar has no bell is told once.
+    priv told: bool = false
+}
+
+pub fn Count.of(d: Desk) -> Count {
+    let c = Count { dnd: d.quiet, unread: d.cards.len() + d.unseen() }
+    c.critical = d.cards.any({ k => k.note.urgency == .Critical }) || d.past.any({ e => !e.seen && e.note.urgency == .Critical })
+    if d.hue != scootkit.hue.NONE { c.hue = .Some(d.hue) }
+    c
+}
+
+/// This is what the bell shows from now on.
+pub fn Feed.show(mut f: Feed, count: Count) {
+    if count == f.count { return }
+    f.count = count
+    f.owes = true
+    f.loud = true
+    f.tries = 0
+    f.again = false
+    if !(f.wire is .Asking { .. }) { f.wire = .Idle }
+}
+
+pub fn Feed.point(mut f: Feed, mark: Option<Mark>) {
+    if mark == f.mark { return }
+    f.mark = mark
+    f.owes_mark = true
+    if f.wire is .Waiting { f.wire = .Idle }
+}
+
+/// Its socket appeared.
+pub fn Feed.appeared(mut f: Feed) { if f.wire is .Waiting { f.wire = .Idle } }
+
+/// Whether to look out for its socket.
+pub fn Feed.watches(f: Feed) -> bool { f.wire is .Waiting || f.wire is .Resting(_) }
+
+/// When to come back.
+pub fn Feed.due(f: Feed) -> Option<u64> { match f.wire { .Asking { until, .. } => .Some(until), .Resting(until) => .Some(until), _ => .None } }
+
+/// The lines to call the bar with now, if any.
+pub fn Feed.call(mut f: Feed, at: u64) -> Option<str> {
+    if f.wire is .Resting(until) && until <= at { f.wire = .Idle }
+    if f.wire != .Idle || !f.owes && !f.owes_mark { return .None }
+    let o: Vec<u8> = []
+    if f.owes { f.say_count(mut o) }
+    if f.owes_mark { f.say_mark(mut o) }
+    f.wire = .Asking { until: at + PATIENT, value: f.owes, mark: f.owes_mark }
+    f.owes = false
+    f.owes_mark = false
+    .Some(o.to_str() ?? "")
+}
+
+/// The call went like this. Returns what to log, or nothing.
+pub fn Feed.reached(mut f: Feed, how: Reached, at: u64) -> str {
+    let .Asking { until, value, mark } = f.wire else { return "" }
+    match how {
+        .Said(line) => {
+            if !value {
+                f.wire = .Idle
+                return ""
+            }
+            f.wire = if mark { .Asking { until, value: false, mark } } else { .Idle }
+            f.tries = 0
+            f.again = false
+            f.answer(line)
+        }
+        .Refused => {
+            if !f.fell(value, mark, false) { return "" }
+            if !f.again {
+                f.again = true
+                f.wire = .Resting(at + SOON)
+                return ""
+            }
+            f.rest(at)
+            f.complain("connection refused); retrying while owed")
+        }
+        .Absent(why) => {
+            if !f.fell(value, mark, false) { return "" }
+            f.complain("${why}); leaving it")
+        }
+        .Lost(why) => {
+            if !f.fell(value, mark, true) { return "" }
+            f.rest(at)
+            f.complain("${why}); retrying while owed")
+        }
+    }
+}
+
+/// Whether an answer is still to come.
+pub fn Feed.asking(f: Feed) -> bool { f.wire is .Asking { .. } }
+
+/// It answers no more: past its time.
+pub fn Feed.late(f: Feed, at: u64) -> bool { f.wire is .Asking { until, .. } && until <= at }
+
+/// What was sent is owed again; false if that is not worth another call.
+priv fn Feed.fell(mut f: Feed, value: bool, mark: bool, lost: bool) -> bool {
+    // A bar that went away forgot all it was told, but starts with nothing to
+    // show and nothing marked.
+    f.owes = f.owes || value || f.count != (Count {})
+    f.owes_mark = f.owes_mark || f.mark is .Some(_) || lost && mark
+    f.wire = if f.owes || f.owes_mark { .Waiting } else { .Idle }
+    f.wire is .Waiting
+}
+
+priv fn Feed.rest(mut f: Feed, at: u64) {
+    f.again = false
+    f.tries += 1
+    if f.tries <= TRIES { f.wire = .Resting(at + LATER) }
+}
+
+priv fn Feed.complain(mut f: Feed, why: str) -> str {
+    if !f.loud { return "" }
+    f.loud = false
+    "cannot reach the bar (${why}"
+}
+
+/// Reads the answer to a new count.
+priv fn Feed.answer(mut f: Feed, line: str) -> str {
+    let (type, message) = try {
+        let doc = std.json.Doc.parse(line)?
+        (text_in(doc.root(), "type"), text_in(doc.root(), "message"))
+    } catch { std.json.Bad { .. } => ("", "") }
+    if type == "ok" { return "" }
+    if type != "error" { return "cannot reach the bar (unreadable reply from the bar); leaving it" }
+    if !message.contains("is not placed") { return "cannot reach the bar (${message}); leaving it" }
+    if f.told { return "" }
+    f.told = true
+    "the bar shows no notifications module (add \"notifications\" to a bar list in programs.scootbar.settings); leaving it"
+}
+
+priv fn text_in(w: std.json.DocNode, name: str) -> str {
+    let .Some(v) = w.get(name) else { return "" }
+    v.as_str() ?? ""
+}
+
+priv fn Feed.say_mark(f: Feed, mut o: Vec<u8>) {
+    o.push_str("{\"protocol\":1,\"type\":\"highlight-window\"")
+    if f.mark is .Some(m) {
+        say_number(mut o, "window", m.window)
+        if m.hue is .Some(h) { say_number(mut o, "hue", h.to_u64()) }
+    }
+    close(mut o)
+}
+
+/// The members of the value are in the order of their names.
+priv fn Feed.say_count(f: Feed, mut o: Vec<u8>) {
+    let c = f.count
+    let n = c.unread
+    o.push_str("{\"protocol\":1,\"type\":\"set\",\"id\":\"notifications\",\"value\":{")
+    if c.dnd || n > 0 { say_text(mut o, "class", if c.dnd { "muted" } else if c.critical { "urgent" } else { "normal" }) }
+    say_number(mut o, "count", n)
+    say_flag(mut o, "dnd", c.dnd)
+    if c.dnd && f.icon_dnd != "" { say_text(mut o, "icon", f.icon_dnd) }
+    if !c.dnd && n > 0 && f.icon_unread != "" { say_text(mut o, "icon", f.icon_unread) }
+    if n > 0 {
+        if c.hue is .Some(h) { say_number(mut o, "latest-hue", h.to_u64()) }
+        if c.receipt is .Some(r) {
+            say_number(mut o, "received", r.number)
+            say_number(mut o, "received-hue", r.hue.to_u64())
+        }
+    }
+    say_text(mut o, "text", if c.dnd { if n > 0 { "DND ${n}" } else { "DND" } } else if n > 0 { "${n}" } else { "" })
+    if c.dnd {
+        say_text(mut o, "tooltip", if n > 0 { "${n} notifications held by do-not-disturb -- click to let them through" } else { "do-not-disturb is on -- click to let notifications through" })
+    } else if n > 0 { say_text(mut o, "tooltip", "${n} notifications -- click to hold them with do-not-disturb") }
+    o.push_byte('}')
+    close(mut o)
+}

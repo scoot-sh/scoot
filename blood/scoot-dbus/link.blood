@@ -122,11 +122,11 @@ priv fn Link.look(mut l: Link) -> bool needs { std.os.Libc } {
 }
 
 @derive(Copy, Eq, Show)
-priv enum Seen { Nothing, Appeared, Gone }
+pub enum Seen { Nothing, Appeared, Gone }
 
 /// Looks for `name` in inotify's events. What does not parse, or an overflow,
 /// may have been it: one call too many costs little.
-priv fn scan(d: [u8], name: [u8]) -> Seen {
+pub fn scan(d: [u8], name: [u8]) -> Seen {
     let at: u64 = 0
     let seen: Seen = .Nothing
     while at < d.len() {

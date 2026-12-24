@@ -1,0 +1,197 @@
+/// `scootnotify msg`: one request to the running daemon, and its answer.
+namespace scootnotify
+
+/// Why there is no answer to print, in words.
+priv struct Unanswered { why: str }
+
+priv fn sorry<T>(move why: str) -> T fails { Unanswered } { fail Unanswered { why } }
+
+/// How long the daemon may take, in milliseconds.
+priv const ANSWER: i32 = 30_000
+priv const GAP: str = "events may have been missed: subscribe again, then query"
+
+pub fn ask(errand: Errand) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+    try {
+        match errand {
+            .Ask { request, show } => send(request, show)?
+            .Wait { app, part, seconds } => await_card(app, part, seconds)?
+            _ => {}
+        }
+        0
+    } catch {
+        Unanswered { why } => {
+            std.sys.Stdio.eprintln("scootnotify: ${why}")
+            1
+        }
+        // Whoever read this has gone.
+        std.sys.IoError { .. } => 1
+    }
+}
+
+/// Sends a request and returns the connection with its first line.
+priv fn request(r: Request) -> (scootkit.control.Call, str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Unanswered } {
+    let path = scootkit.control.socket_path("scootnotify") catch { scootkit.control.Unusable { why } => return sorry(why)? }
+    let line = r.line().to_str() ?? ""
+    let call = scootkit.control.Call.to(path, line) catch { std.os.Errno { code } => {
+        if code == std.os.ENOENT || code == std.os.ECONNREFUSED {
+            let name = std.text.from_utf8_lossy(base_name(path))
+            return sorry("no scootnotify daemon is running for ${name["scootnotify-".len()..name.len() - ".sock".len()]} (nothing listens on ${path}); start one with `scootnotify daemon`")?
+        }
+        return sorry("${path}: ${errno(code)}")?
+    } }
+    let first = call.next_line(ANSWER) catch { std.os.Errno { code } => return sorry("${path}: ${errno(code)}")? }
+    let .Some(reply) = first else { return sorry("the daemon closed the connection without replying")? }
+    let doc = read_doc(reply)?
+    if text_in(doc.root(), "type") == "error" {
+        let message = text_in(doc.root(), "message")
+        return sorry("daemon: ${if message == "" { "(no message)" } else { message }}")?
+    }
+    (call, reply)
+}
+
+priv fn read_doc(reply: str) -> std.json.Doc fails { Unanswered } {
+    std.json.Doc.parse(reply) catch { std.json.Bad { at, .. } => return sorry("unreadable reply from the daemon: not JSON at byte ${at}")? }
+}
+
+priv fn send(r: Request, show: Print) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } fails { Unanswered, std.sys.IoError } {
+    let ask = r.clone()
+    // The bar says where its bell is, for the center to open under.
+    if ask is .Center(c) && c.bell is .None && (c.to == .Some(.On) || c.to == .Some(.Toggle)) {
+        let with = c.clone()
+        with.bell = bell_words(std.os.env("SCOOTNOTIFY_BELL") ?? "")
+        ask = .Center(with)
+    }
+    let (call, reply) = request(ask)?
+    defer call.close()
+    match show {
+        .Nothing => {}
+        .Line => std.sys.Stdio.write_out("${reply}\n")?
+        .Cards | .History => {
+            let doc = read_doc(reply)?
+            std.sys.Stdio.write_out(if show == .Cards { card_lines(doc.root())? } else { entry_lines(doc.root())? })?
+        }
+        .Events => {
+            loop {
+                let line = call.next_line(-1) catch { std.os.Errno { code } => return sorry(errno(code))? }
+                let .Some(event) = line else { break }
+                std.sys.Stdio.write_out("${event}\n")?
+                if event == DROPPED { return sorry("the daemon dropped this subscription: ${GAP}")? }
+            }
+            if call.cut_short() { return sorry("the connection ended in the middle of a line, which was discarded (the daemon drops a subscriber that does not read fast enough): ${GAP}")? }
+        }
+    }
+}
+
+/// What the Rust daemon sends one that it lets go.
+priv const DROPPED: str = "{\"type\":\"dropped\"}"
+
+/// A card a line, for people.
+priv fn card_lines(root: std.json.DocNode) -> str fails { Unanswered } {
+    let out = ""
+    let .Some(cards) = root.get("notifications") else { return sorry("unreadable reply from the daemon: no `notifications`")? }
+    let next = cards.elems()
+    while next.next(cards) is .Some(c) {
+        let (id, urgency, app, summary) = (count_in(c, "id"), said(c, "urgency"), said(c, "app_name"), said(c, "summary"))
+        if id is .None || urgency is .None || app is .None || summary is .None { return sorry("unreadable reply from the daemon: a card is misshapen")? }
+        out.push("${id ?? 0} [${urgency ?? ""}] ${app ?? ""}: ${summary ?? ""}\n")
+    }
+    out
+}
+
+priv fn entry_lines(root: std.json.DocNode) -> str fails { Unanswered } {
+    let out = ""
+    let .Some(entries) = root.get("history") else { return sorry("unreadable reply from the daemon: no `history`")? }
+    let next = entries.elems()
+    while next.next(entries) is .Some(e) {
+        let (key, urgency, app, summary) = (count_in(e, "key"), said(e, "urgency"), said(e, "app_name"), said(e, "summary"))
+        if key is .None || urgency is .None || app is .None || summary is .None || e.get("seen") is .None || e.get("open") is .None { return sorry("unreadable reply from the daemon: an entry is misshapen")? }
+        out.push("${if flag_in(e, "seen") { " " } else { "*" }} ${key ?? 0} [${urgency ?? ""}${if flag_in(e, "open") { " open" } else { "" }}] ${app ?? ""}: ${summary ?? ""}\n")
+    }
+    out
+}
+
+priv fn said(w: std.json.DocNode, name: str) -> Option<str> {
+    let .Some(v) = w.get(name) else { return .None }
+    v.as_str()
+}
+
+/// Waits for a card that fits, one that is up already or one to come.
+priv fn await_card(app: Option<str>, part: Option<str>, seconds: u64) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } fails { Unanswered, std.sys.IoError } {
+    // First the subscription, so that none slips in between.
+    let (news, _) = request(.Subscribe([0]))?
+    defer news.close()
+    let (list, there) = request(.List)?
+    list.close()
+    if first_match(there, app, part) is .Some(card) { return std.sys.Stdio.write_out(card)? }
+    let until = std.perf.now_ns() / 1_000_000 + seconds * 1000
+    let late = "timed out after ${seconds}s with no matching notification"
+    loop {
+        let at = std.perf.now_ns() / 1_000_000
+        if at >= until { return sorry(late)? }
+        let line = news.next_line(std.num.min(until - at, 0x7fff_ffff).to_i32()) catch { std.os.Errno { code } => {
+            if code == std.os.ETIMEDOUT { continue }
+            return sorry(errno(code))?
+        } }
+        let .Some(event) = line else { return sorry("the daemon closed the subscription before anything matched")? }
+        if event == DROPPED { return sorry("the daemon dropped this subscription: events may have been missed: subscribe again, then list")? }
+        if first_match(event, app, part) is .Some(card) { return std.sys.Stdio.write_out(card)? }
+    }
+}
+
+/// The first card in a list or an event that fits, as a line of its own.
+priv fn first_match(reply: str, app: Option<str>, part: Option<str>) -> Option<str> {
+    let doc = try { std.json.Doc.parse(reply)? } catch { std.json.Bad { .. } => return .None }
+    if doc.root().get("notification") is .Some(c) { return if fits(c, app, part) { .Some(sorted_line(c)) } else { .None } }
+    let .Some(cards) = doc.root().get("notifications") else { return .None }
+    let next = cards.elems()
+    while next.next(cards) is .Some(c) { if fits(c, app, part) { return .Some(sorted_line(c)) } }
+    .None
+}
+
+priv fn fits(c: std.json.DocNode, app: Option<str>, part: Option<str>) -> bool {
+    if app is .Some(name) && said(c, "app_name") != .Some(name.clone()) { return false }
+    if part is .Some(text) { return said(c, "summary") is .Some(s) && s.contains(text) }
+    true
+}
+
+priv fn sorted_line(c: std.json.DocNode) -> str {
+    let out: Vec<u8> = []
+    say_sorted(mut out, c)
+    out.push_byte('\n')
+    out.to_str() ?? ""
+}
+
+/// Writes a value with the members of each object in the order of their names.
+priv fn say_sorted(mut o: Vec<u8>, v: std.json.DocNode) {
+    if v.is_array() {
+        o.push_byte('[')
+        for i in 0..v.len() {
+            if i > 0 { o.push_byte(',') }
+            if v.at(i) is .Some(e) { say_sorted(mut o, e) }
+        }
+        o.push_byte(']')
+    } else if v.is_object() {
+        let names: Vec<str> = []
+        let next = v.fields()
+        while next.next(v) is .Some(f) { names.push(std.text.from_utf8_lossy(f.key())) }
+        names.sort()
+        o.push_byte('{')
+        for i in 0..names.len() {
+            if i > 0 { o.push_byte(',') }
+            scootkit.text.quote(mut o, names[i])
+            o.push_byte(':')
+            if v.get(names[i]) is .Some(e) { say_sorted(mut o, e) }
+        }
+        o.push_byte('}')
+    } else { o.push_bytes(v.raw_bytes()) }
+}
+
+test "a card is printed with its members in order" {
+    let line = "{\"type\":\"notify\",\"notification\":{\"id\":4,\"app_name\":\"a\",\"summary\":\"x\\ny\",\"actions\":[{\"label\":\"L\",\"key\":\"k\"}],\"shown\":null}}"
+    let want = "{\"actions\":[{\"key\":\"k\",\"label\":\"L\"}],\"app_name\":\"a\",\"id\":4,\"shown\":null,\"summary\":\"x\\ny\"}\n"
+    assert (first_match(line, .None, .None) ?? "") == want
+    assert (first_match(line, .Some("a"), .Some("x\ny")) ?? "") == want
+    assert first_match(line, .Some("b"), .None) is .None && first_match(line, .None, .Some("z")) is .None
+    let list = "{\"type\":\"notifications\",\"notifications\":[{\"app_name\":\"q\"},{\"app_name\":\"b\"}]}"
+    assert first_match(list, .Some("b"), .None) == .Some("{\"app_name\":\"b\"}\n") && first_match(list, .None, .Some("")) is .None
+}
