@@ -38,7 +38,7 @@ pub fn pick(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { 
     let choice = first_line(r.out)
     if choice == "" { return if a.json { say_pick(.None, "cancelled")? } }
     if !r.ok { fail no("the look menu failed while choosing") }
-    apply(a.to_apply(choice))?
+    apply(a, choice, Wish {}, false)?
 }
 
 priv fn gallery(a: Ask, launcher: str) needs { std.os.Libc, Helpers } fails { scootctl.Failed } {
@@ -90,22 +90,23 @@ priv fn display_answers() -> bool needs { std.sys.Env, std.os.Libc } {
 }
 
 /// The folder of a look that is named, lies somewhere, or is worn.
-pub fn previewed(a: Ask) -> (str, str, scoot_look.Origin) needs { std.sys.Host } fails { scootctl.Failed } {
-    if is_path(a.name) {
-        if !is_folder(a.name) {
-            let missing = !is_there(a.name)
-            let from_here = if missing && !a.name.starts_with("/") { " (`./${a.name}` for a directory in the working directory)" } else { "" }
-            fail no("`${a.name}` ${if missing { "does not exist" } else { "is not a directory" }}: preview takes a directory or a catalog name${from_here}")
+pub fn previewed(a: Ask, target: Option<str>, origin: scoot_look.Origin) -> (str, str, scoot_look.Origin) needs { std.sys.Host } fails { scootctl.Failed } {
+    let named = target ?? ""
+    if is_path(named) {
+        if !is_folder(named) {
+            let missing = !is_there(named)
+            let from_here = if missing && !named.starts_with("/") { " (`./${named}` for a directory in the working directory)" } else { "" }
+            fail no("`${named}` ${if missing { "does not exist" } else { "is not a directory" }}: preview takes a directory or a catalog name${from_here}")
         }
-        let folder = whole_path(a.name)?
-        let bytes = try { scoot_look.read_plain(std.path.join(folder, "look.toml"))? } catch { scoot_look.Bad { at, why } => fail no("cannot preview `${a.name}`: ${at}: ${why}") }
+        let folder = whole_path(named)?
+        let bytes = try { scoot_look.read_plain(std.path.join(folder, "look.toml"))? } catch { scoot_look.Bad { at, why } => fail no("cannot preview `${named}`: ${at}: ${why}") }
         return match scoot_look.read(bytes) {
-            .Ok(t) => ((t.text("", "name") ?? "").to_owned(), folder, a.origin())
+            .Ok(t) => ((t.text("", "name") ?? "").to_owned(), folder, origin)
             .Err(bad) => fail no(std.text.join(texts(bad), "; "))
         }
     }
     let c = scoot_look.discover(scoot_look.look_folders())
-    let name = a.name.clone()
+    let name = named.clone()
     if name == "" {
         match scoot_look.read_record(state_of(a)?) {
             .Missing => fail no("no look applied yet: name one (`scoot look preview NAME --capture`)")
@@ -121,9 +122,9 @@ pub fn previewed(a: Ask) -> (str, str, scoot_look.Origin) needs { std.sys.Host }
     (e.name, e.folder, e.origin)
 }
 
-pub fn preview(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
-    let (name, folder, origin) = previewed(a)?
-    if a.has("--capture") { return capture(a, name, folder, origin)? }
+pub fn preview(a: Ask, target: Option<str>, from: scoot_look.Origin, shot: Option<Shot>) needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+    let (name, folder, origin) = previewed(a, target, from)?
+    if shot is .Some(want) { return capture(a, name, folder, origin, want)? }
     let picture = std.path.join(folder, "preview.png")
     let there = is_file(picture)
     if a.json {

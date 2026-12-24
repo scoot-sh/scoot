@@ -5,11 +5,11 @@ pub fn title(t: scoot_look.Sheet) -> str { (t.text("", "title") ?? "").to_owned(
 
 pub fn mood(t: scoot_look.Sheet) -> str { (t.text("", "polarity") ?? "dark").to_owned() }
 
-pub fn list(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn list(a: Ask, names_only: bool) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let names: Vec<str> = []
     for e in c.entries { names.push(e.name.clone()) }
-    if a.has("--names") {
+    if names_only {
         if a.json {
             let o = Object {}
             o.list("names", names)
@@ -155,9 +155,9 @@ priv fn wallpaper_json(t: scoot_look.Sheet) -> str {
     "${flat[0..flat.len() - 1]},\"variant\":${variants}}"
 }
 
-pub fn describe(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn describe(a: Ask, name: str) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
-    let e = entry_of(c, meant(c, a.name))?
+    let e = entry_of(c, meant(c, name))?
     let d = try { Draft.of(c, e, false)? } catch { scootctl.Failed { why } => fail no(if why.starts_with("cannot resolve") { why } else { "cannot resolve `${e.name}`: extends: ${why}" }) }
     let t = d.look.t.clone()
     let (refused, warned) = d.unread()

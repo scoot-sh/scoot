@@ -8,9 +8,11 @@ pub struct Overtaken { pub why: str }
 /// Another change is under way.
 pub struct Busy { pub why: str }
 
+@derive(Eq)
 pub enum Paper { Keep, Own, From { name: str } }
 
 /// How a change is wanted.
+@derive(Eq)
 pub struct Wish {
     /// Who asks, for the record; and what it is called when refused.
     pub by: str = "apply"
@@ -20,7 +22,8 @@ pub struct Wish {
     pub toolkit: bool = true
     pub daemons: bool = true
     pub spared: Vec<str> = []
-    pub trial: bool = false
+    /// How long to wear it before going back, if it is only tried.
+    pub seconds: Option<u64> = .None
     /// Only while this change is the last.
     pub since: Option<u64> = .None
 }
@@ -172,7 +175,7 @@ pub fn change(d: Draft, w: Wish, last: Option<scoot_look.Record>, rendered: str,
         next.before = l.before.clone()
         next.adopted = l.adopted.clone()
     }
-    if w.trial { trial = .Some(Pending { back_to: if last is .Some(l) { .Some(l.name.clone()) } else { .None }, wallpaper: if last is .Some(l) { l.wallpaper.clone() } else { .None }, since: next.generation }) }
+    if w.seconds is .Some(_) { trial = .Some(Pending { back_to: if last is .Some(l) { .Some(l.name.clone()) } else { .None }, wallpaper: if last is .Some(l) { l.wallpaper.clone() } else { .None }, since: next.generation }) }
     let compositor = swap(at.state, last, next, at.to, trial, mut r)?
     // From here on the look is worn; what does not follow is only told.
     if !w.toolkit { r.notes.push("toolkit step off for this ${if w.by == "sync" || w.by == "watch" { "swap" } else { "apply" }} (--no-toolkit)") } else {

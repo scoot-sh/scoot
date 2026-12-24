@@ -12,15 +12,14 @@ priv fn base_of(c: scoot_look.Catalog, name: str) -> str fails { scootctl.Failed
     name.clone()
 }
 
-pub fn new_look(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
-    if a.value("--from-image") is .Some(picture) { return draw_look(a, picture)? }
+pub fn new_look(a: Ask, name: str, from: str) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
-    let base = base_of(c, meant(c, a.value("--from") ?? ""))?
-    let to = new_place(a.name, c)?
+    let base = base_of(c, meant(c, from))?
+    let to = new_place(name, c)?
     let text = """
         schema = 1
-        name = "${a.name}"
-        title = "${a.name}"
+        name = "${name}"
+        title = "${name}"
         extends = "${base}"
 
         # Override any token from ${base} below. Examples:
@@ -37,7 +36,7 @@ pub fn new_look(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { sco
     if a.json {
         let o = Object {}
         o.text("created", to)
-        o.text("name", a.name)
+        o.text("name", name)
         o.text("extends", base)
         o.flag("valid", f.errors.len() == 0)
         o.list("errors", f.errors)
@@ -46,12 +45,12 @@ pub fn new_look(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { sco
         show(o.json())?
     } else {
         line("created: ${to}")?
-        for w in f.warnings { line("warning: ${a.name}: ${w}")? }
+        for w in f.warnings { line("warning: ${name}: ${w}")? }
         tell_notes(f.notes)
         for e in f.errors { aside("error: ${e}") }
         how_to_go_on(to)
     }
-    if f.errors.len() > 0 { fail no("invalid: ${a.name} (the directory stays: fix it and re-run)") }
+    if f.errors.len() > 0 { fail no("invalid: ${name} (the directory stays: fix it and re-run)") }
 }
 
 /// A picture and the ending its kind has.
@@ -93,12 +92,12 @@ priv fn renamed(of: Vec<str>, from: str, to: str) -> Vec<str> {
     out
 }
 
-priv fn draw_look(a: Ask, picture: str) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn draw_look(a: Ask, d: Drawing) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let sources = c.sources()
     let notes: Vec<str> = []
     let base: Option<scoot_look.Look> = .None
-    if a.value("--base") is .Some(asked) {
+    if d.base is .Named(asked) {
         let name = asked.clone()
         if c.instead(asked) is .Some(new) {
             notes.push(scoot_look.retired_note(asked, new))
@@ -106,26 +105,25 @@ priv fn draw_look(a: Ask, picture: str) needs { std.sys.Host, std.os.Libc, Helpe
         }
         base = .Some(look_under(c, sources, base_of(c, name)?)?)
     }
-    let (bytes, ending) = picture_at(picture)?
-    let to = new_place(a.name, c)?
+    let (bytes, ending) = picture_at(d.picture)?
+    let to = new_place(d.name, c)?
     let staged = staging(to)?
     defer std.sys.Fs.remove_tree(staged) ?? ()
-    let folder = std.path.join(staged, a.name)
+    let folder = std.path.join(staged, d.name)
     let image = "wallpaper.${ending}"
     let copy = std.path.join(folder, image)
     write_new(copy, bytes)?
-    let small = try { sampled(copy)? } catch { scootctl.Failed { why } => fail no(std.text.replace(why, copy, picture)) }
-    let dark: Option<bool> = if a.has("--dark") { .Some(true) } else if a.has("--light") { .Some(false) } else { .None }
-    let drawn = small.draw(dark)
-    if base is .None && !a.has("--no-base") {
+    let small = try { sampled(copy)? } catch { scootctl.Failed { why } => fail no(std.text.replace(why, copy, d.picture)) }
+    let drawn = small.draw(d.dark)
+    if d.base is .Usual {
         let want = scoot_look.default_base(drawn.dark)
         let there = if c.at(want) is .Some(at) { c.entries[at].origin != .Installed } else { false }
         if !there { notes.push("the default base `${want}` is not in the catalog: made a complete look") } else {
             try { base = .Some(look_under(c, sources, want)?) } catch { scootctl.Failed { why } => notes.push("the default base `${want}` does not resolve (${why}): made a complete look") }
         }
     }
-    let source = scoot_look.leaf_of(picture).to_owned()
-    let text = drawn.toml(scoot_look.Making { name: a.name.clone(), image: image.clone(), source, base: base.clone() }, sources)
+    let source = scoot_look.leaf_of(d.picture).to_owned()
+    let text = drawn.toml(scoot_look.Making { name: d.name.clone(), image: image.clone(), source, base: base.clone() }, sources)
     let hard = match scoot_look.proof_read(text, sources) { .Ok(w) => w, .Err(why) => fail no(scoot_look.unfit(base, why)) }
     write_new(std.path.join(folder, "look.toml"), std.bytes.of_str(text))?
     let f = try { check_new(folder, c)? } catch { scootctl.Failed { why } => fail no("${std.text.replace(why, folder, to)} (nothing was kept)") }
@@ -144,10 +142,10 @@ priv fn draw_look(a: Ask, picture: str) needs { std.sys.Host, std.os.Libc, Helpe
         let o = Object {}
         for (name, value) in drawn.parts() { o.raw(name, value.clone()) }
         o.maybe("created", if fine { .Some(to.clone()) } else { .None })
-        o.text("name", a.name)
+        o.text("name", d.name)
         o.text("image", image)
         o.maybe("extends", over)
-        o.text("source", picture)
+        o.text("source", d.picture)
         o.flag("valid", fine)
         o.list("errors", errors)
         o.list("warnings", warnings)
@@ -163,14 +161,14 @@ priv fn draw_look(a: Ask, picture: str) needs { std.sys.Host, std.os.Libc, Helpe
             .Foreground => "the foreground"
         }
         line("palette: background ${r.background.hex()}, foreground ${r.foreground.hex()}, accent ${r.accent.hex()} (${from})")?
-        for w in warnings { line("warning: ${a.name}: ${w}")? }
+        for w in warnings { line("warning: ${d.name}: ${w}")? }
         if over is .Some(name) { line("extends: ${name} (its fonts, bar and shape; --base LOOK for another, --no-base for none)")? }
         tell_notes(notes)
         how_to_go_on(to)
     } else {
         for e in errors { aside("error: ${e}") }
     }
-    if !fine { fail no("invalid: ${a.name} (nothing was kept: the generated look did not validate)") }
+    if !fine { fail no("invalid: ${d.name} (nothing was kept: the generated look did not validate)") }
 }
 
 priv fn look_under(c: scoot_look.Catalog, sources: Map<str, scoot_look.Source>, name: str) -> scoot_look.Look fails { scootctl.Failed } {

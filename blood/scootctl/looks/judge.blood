@@ -72,35 +72,35 @@ pub fn examine(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, targets:
     f
 }
 
-pub fn validate(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn validate(a: Ask, of: Judged) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let f = Findings {}
     let config = scoot_look.config_home()
-    if is_path(a.name) {
-        if !is_folder(a.name) { fail no(not_a_folder(a.name, "validate")) }
-        match read_folder(a.name, a.origin(), c)? {
+    if is_path(of.target) {
+        if !is_folder(of.target) { fail no(not_a_folder(of.target, "validate")) }
+        match read_folder(of.target, of.origin, c)? {
             .Wrong { errors } => f.errors = errors.clone()
-            .Look { entry } => f = examine(c, entry, a.has("--trust"), config)?
+            .Look { entry } => f = examine(c, entry, of.trust, config)?
         }
     } else {
-        f = examine(c, entry_of(c, meant(c, a.name))?, a.has("--trust"), config)?
-        if a.origin() != .User { f.notes.push(ORIGIN_IGNORED.clone()) }
+        f = examine(c, entry_of(c, meant(c, of.target))?, of.trust, config)?
+        if of.origin != .User { f.notes.push(ORIGIN_IGNORED.clone()) }
     }
     let fine = f.errors.len() == 0
     if a.json {
         let o = Object {}
-        o.text("target", a.name)
+        o.text("target", of.target)
         o.flag("valid", fine)
         o.list("errors", f.errors)
         o.list("warnings", f.warnings)
         o.list("notes", once_each(f.notes))
         show(o.json())?
     } else {
-        if fine { line("valid: ${a.name}")? } else { for e in f.errors { aside("error: ${e}") } }
-        for w in f.warnings { line("warning: ${a.name}: ${w}")? }
+        if fine { line("valid: ${of.target}")? } else { for e in f.errors { aside("error: ${e}") } }
+        for w in f.warnings { line("warning: ${of.target}: ${w}")? }
         tell_notes(f.notes)
     }
-    if !fine { fail no("invalid: ${a.name}") }
+    if !fine { fail no("invalid: ${of.target}") }
 }
 
 const ORIGIN_IGNORED: str = "`--origin` ignored for catalog names: the origin comes from the directory"
@@ -117,37 +117,35 @@ pub fn build_into(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, confi
     f.notes.append_cloned(f.details)
 }
 
-pub fn build(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn build(a: Ask, of: Judged, out: str) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let config = scoot_look.config_home()
-    let out = a.value("--out") ?? ""
     let f = Findings {}
-    let trust = a.has("--trust")
-    let entry = if is_path(a.name) {
-        if !is_folder(a.name) { fail no(not_a_folder(a.name, "build")) }
-        match read_folder(a.name, a.origin(), c)? {
+    let entry = if is_path(of.target) {
+        if !is_folder(of.target) { fail no(not_a_folder(of.target, "build")) }
+        match read_folder(of.target, of.origin, c)? {
             .Wrong { errors } => fail no(std.text.join(errors, "; "))
             .Look { entry } => {
-                let told = examine(c, entry, trust, config)?
+                let told = examine(c, entry, of.trust, config)?
                 if told.errors.len() > 0 { fail no(std.text.join(told.errors, "; ")) }
                 entry.clone()
             }
         }
     } else {
-        if a.origin() != .User { aside("note: ${ORIGIN_IGNORED}") }
-        entry_of(c, meant(c, a.name))?
+        if of.origin != .User { aside("note: ${ORIGIN_IGNORED}") }
+        entry_of(c, meant(c, of.target))?
     }
-    build_into(c, entry, trust, config, out, mut f)?
+    build_into(c, entry, of.trust, config, out, mut f)?
     if a.json {
         let o = Object {}
-        o.text("source", a.name)
+        o.text("source", of.target)
         o.text("name", entry.name)
         o.text("out", out)
         o.list("warnings", f.warnings)
         o.list("notes", once_each(f.notes))
         return show(o.json())?
     }
-    line("built ${a.name} -> ${out}")?
+    line("built ${of.target} -> ${out}")?
     for w in f.warnings { line("warning: ${w}")? }
     tell_notes(f.notes)
 }

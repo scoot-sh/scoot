@@ -46,16 +46,12 @@ priv fn undone_object(target: str, u: Undone) -> str {
     o.json()
 }
 
-pub fn apply(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
-    if a.name == "" { return keep(a)? }
+pub fn apply(a: Ask, name: str, w: Wish, keep: bool) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let at = desk(a)?
     let was_trial = read_pending(at.state) is .Present { .. }
-    let w = Wish { by: if a.has("--from-compositor") { "compositor" } else { "apply" }, trust: a.has("--trust"), toolkit: !a.has("--no-toolkit"), daemons: !a.has("--no-leaves"), trial: a.has("--for"), since: a.number("--only-if-generation") }
-    for app in ["helix", "btop"] { if a.has("--no-${app}") { w.spared.push(app.clone()) } }
-    if a.value("--wallpaper") is .Some(from) { w.paper = if from == "own" { .Own } else { .From { name: from } } }
     let bad: Option<Undone> = .None
-    let r = try { apply_look(c, a.name, w, at)? } catch {
+    let r = try { apply_look(c, name, w, at)? } catch {
         Undone { why, back_to, wrong } => {
             bad = .Some(Undone { why, back_to, wrong })
             Report {}
@@ -74,11 +70,11 @@ pub fn apply(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails {
         }
     }
     if bad is .Some(u) {
-        if a.json { show(undone_object(a.name, u))? }
-        announce("look: ${a.name} failed", cut(u.why, MOST_WHY, "…"))
+        if a.json { show(undone_object(name, u))? }
+        announce("look: ${name} failed", cut(u.why, MOST_WHY, "…"))
         fail no(u.text())
     }
-    let seconds = a.number("--for") ?? 0
+    let seconds = w.seconds ?? 0
     let notes = at.notes.clone()
     notes.append_cloned(r.notes)
     if a.json {
@@ -101,7 +97,7 @@ pub fn apply(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails {
     if r.skipped.any({ s => s.contains("(") }) || notes.any({ n => n.contains("is not installed") || n.contains("fallback") || n.contains("instead") }) {
         announce("look: applied ${r.name}", body_of(r.skipped, once_each(notes)))
     }
-    if a.has("--keep") && was_trial { aside("note: kept ${a.name}: the pending preview is cancelled") }
+    if keep && was_trial { aside("note: kept ${name}: the pending preview is cancelled") }
     if r.pending is .Some(on) { start_timer(a, at.state, on.since, seconds)? }
 }
 
@@ -123,7 +119,7 @@ priv fn start_timer(a: Ask, state: str, since: u64, seconds: u64) needs { std.sy
 }
 
 /// Keeps a look that was on trial.
-priv fn keep(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn keep(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
     let state = state_of(a)?
     let lock = try { hold_state(state)? } catch { Busy { why } => fail no("cannot lock the state dir: ${why}"), _ => ? }
     let kept: Result<str, str> = try { .Ok(keep_held(state)?) } catch { scootctl.Failed { why } => .Err(why) }
@@ -158,22 +154,22 @@ priv fn keep_held(state: str) -> str needs { std.sys.Fs } fails { scootctl.Faile
 }
 
 /// The looks to try, in turn, for `next`, `prev` and `random`.
-pub fn in_turn(names: Vec<str>, now: Option<str>, step: str, chance: u64) -> Vec<str> {
+pub fn in_turn(names: Vec<str>, now: Option<str>, step: Step, chance: u64) -> Vec<str> {
     let n = names.len()
     if n < 2 { return names.clone() }
     let at: Option<u64> = .None
     if now is .Some(name) { for i in 0..n { if names[i] == name { at = .Some(i) } } }
-    if step == "random" {
+    if step == .Random {
         let .Some(i) = at else { return [names[chance % n].clone()] }
         return [names[(i + 1 + chance % (n - 1)) % n].clone()]
     }
     let out: Vec<str> = []
-    let (first, count): (u64, u64) = if at is .Some(i) { (i, n - 1) } else if step == "next" { (n - 1, n) } else { (0, n) }
-    for k in 1..count + 1 { out.push(names[(if step == "next" { first + k } else { first + n - k }) % n].clone()) }
+    let (first, count): (u64, u64) = if at is .Some(i) { (i, n - 1) } else if step == .Next { (n - 1, n) } else { (0, n) }
+    for k in 1..count + 1 { out.push(names[(if step == .Next { first + k } else { first + n - k }) % n].clone()) }
     out
 }
 
-pub fn cycle(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+pub fn cycle(a: Ask, step: Step) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let now = chosen(state_of(a)?)?
     let names: Vec<str> = []
@@ -181,7 +177,7 @@ pub fn cycle(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails {
     let chance = std.sys.Clock.now()
     let bytes: Vec<u8> = try { std.sys.Random.bytes(4)? } catch { std.os.Errno { .. } => [] }
     for b in bytes { chance = (chance % 0x100_0000) * 256 + b.to_u64() }
-    let turn = in_turn(names, if now is .Some(r) { .Some(r.name) } else { .None }, a.verb, chance)
+    let turn = in_turn(names, if now is .Some(r) { .Some(r.name) } else { .None }, step, chance)
     if turn.len() == 0 { fail no(NO_LOOKS.clone()) }
     let at = desk(a)?
     let skipped: Vec<str> = []
@@ -215,12 +211,12 @@ pub fn cycle(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails {
 }
 
 /// `look toolkit`: whether the desktop settings follow the look.
-pub fn toolkit(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn toolkit(a: Ask, to: Option<bool>) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let state = state_of(a)?
     let r = toolkit_record(state)?
-    if a.name != "" {
+    if to is .Some(on) {
         let lock = try { hold_state(state)? } catch { Busy { why } => fail no("cannot lock the state dir: ${why}"), _ => ? }
-        let got: Result<scoot_look.Record, str> = try { .Ok(switch_toolkit(state, a.name == "on")?) } catch { scootctl.Failed { why } => .Err(why) }
+        let got: Result<scoot_look.Record, str> = try { .Ok(switch_toolkit(state, on)?) } catch { scootctl.Failed { why } => .Err(why) }
         lock.release()
         r = match got { .Ok(x) => x.clone(), .Err(why) => fail no(why.clone()) }
     }

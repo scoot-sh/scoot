@@ -126,20 +126,6 @@ priv fn arm(folder: str, place: scoot_look.Place, now: i64) -> Option<scoot_look
     .Some(c)
 }
 
-priv fn asked_plan(a: Ask) -> Plan fails { scootctl.Failed } {
-    let place: Option<(str, str)> = .None
-    if a.has("--sun") { place = .Some((a.value("--latitude") ?? "", a.value("--longitude") ?? "")) }
-    let .Some(p) = Plan.of(a.value("--light") ?? "", a.value("--dark") ?? "", a.value("--schedule"), place) else { fail no("these are no two looks and times") }
-    p
-}
-
-pub fn auto(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
-    if a.has("--off") { turn_off(a)? } else if a.has("--light") { turn_on(a, asked_plan(a)?)? } else { tell_auto(a)? }
-}
-
-/// What a unit runs: brings the look that is due.
-pub fn fire(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } { bring(a, asked_plan(a)?)? }
-
 /// Prints what was done, as lines or as an object, and what is worth knowing.
 priv fn answer(a: Ask, mut o: Object, lines: Vec<str>, notes: Vec<str>) needs { std.os.Libc, std.sys.Stdio } fails { scootctl.Failed } {
     if a.json {
@@ -242,7 +228,8 @@ priv fn check_looks(p: Plan) needs { std.sys.Host, Helpers } fails { scootctl.Fa
     if Helpers.on_path("dconf") is .None { fail no("no `dconf` on PATH: --follow-portal reads the desktop's setting with it") }
 }
 
-priv fn turn_on(a: Ask, move p: Plan) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+pub fn turn_on(a: Ask, plan: Plan) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    let p = plan.clone()
     check_looks(p)?
     let running: Option<str> = try { .Some(running_units()?) } catch { scootctl.Failed { why } => {
         if p.on is .Sun { .. } { fail no(why) }
@@ -286,7 +273,7 @@ priv fn turn_on(a: Ask, move p: Plan) needs { std.sys.Host, std.os.Libc, Helpers
     if wrong is .Some(why) { fail no(why) }
 }
 
-priv fn turn_off(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn turn_off(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let folder = unit_folder()?
     let running = try { running_units()? } catch { scootctl.Failed { .. } => "" }
     let stopped = running != "" && retire(running)?
@@ -339,7 +326,8 @@ priv fn local_time() -> u64 needs { Helpers } fails { scootctl.Failed } {
     m
 }
 
-priv fn bring(a: Ask, p: Plan) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+/// What a unit runs: brings the look that is due.
+pub fn bring(a: Ask, p: Plan) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     match p.on {
         .Hours { light, dark } => {
             let day = is_light(light, dark, local_time()?)
@@ -355,7 +343,7 @@ priv fn wear(a: Ask, name: str) needs { std.sys.Host, std.os.Libc, Helpers, Peer
     let c = scoot_look.discover(scoot_look.look_folders())
     let due = present(c, name)
     let (now, trial) = worn_now(a.state)
-    if trial || now != .Some(due.clone()) { apply(a.to_apply(due))? }
+    if trial || now != .Some(due.clone()) { apply(a, due, Wish {}, false)? }
 }
 
 priv fn with_sun(a: Ask, p: Plan, place: scoot_look.Place) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
@@ -404,7 +392,7 @@ priv fn with_desktop(a: Ask, p: Plan) needs { std.sys.Host, std.os.Libc, Helpers
         if is != shade(dark) {
             return aside("follow-portal: color-scheme asks for ${shade(dark)}, but `${target}` is ${if is == "" { "not a look that resolves" } else { is }}: left alone (run `scoot look auto` again)")
         }
-        apply(a.to_apply(target))?
+        apply(a, target, Wish {}, false)?
         said = "color-scheme asks for ${shade(dark)}: applied ${target}"
     }
     aside("follow-portal: ${said} (the setting kept changing: stopped re-reading)")
@@ -413,7 +401,7 @@ priv fn with_desktop(a: Ask, p: Plan) needs { std.sys.Host, std.os.Libc, Helpers
 /// Light or dark, or nothing for a look that cannot be read.
 priv fn shade_of(c: scoot_look.Catalog, name: str) -> str { try { shade(is_dark_look(c, name)?) } catch { scootctl.Failed { .. } => "" } }
 
-priv fn tell_auto(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn tell_auto(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let folder = unit_folder()?
     let service = look_at(std.path.join(folder, SERVICE))?
     let timer = look_at(std.path.join(folder, TIMER))?

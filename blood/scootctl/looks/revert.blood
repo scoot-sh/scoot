@@ -75,9 +75,8 @@ priv fn end_look(at: Desk) -> str needs { std.sys.Host, Helpers, Peers } {
     } catch { scootctl.Failed { why } => why }
 }
 
-pub fn revert(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
-    let since = a.number("--from") ?? 0
-    std.sys.Clock.sleep(std.time.seconds((a.number("--after") ?? 0).to_i64()))
+pub fn revert(a: Ask, since: u64, seconds: u64) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    std.sys.Clock.sleep(std.time.seconds(std.num.min(seconds, FOREVER).to_i64()))
     let c = scoot_look.discover(scoot_look.look_folders())
     let at = try { desk(a)? } catch { scootctl.Failed { why } => {
         announce(UNDONE_TITLE, cut(why, MOST_WHY, "…"))

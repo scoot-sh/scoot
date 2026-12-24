@@ -1,34 +1,34 @@
-/// Every look command, by its name.
+/// Every look command.
 namespace looks
 
-/// Runs one whose words were found right; false for one that is not here yet.
-pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Notes, Helpers, ipc.Wire } fails { scootctl.Failed } {
-    let a = Ask.of(words)
-    match a.verb {
-        "list" => list(a)?
-        "current" => current(a)?
-        "show" => describe(a)?
-        "validate" => validate(a)?
-        "build" => build(a)?
-        "wiring" => tell_wiring(a)?
-        "apply" => provide { Sockets } { apply(a)? }
-        "next" => provide { Sockets } { cycle(a)? }
-        "prev" => provide { Sockets } { cycle(a)? }
-        "random" => provide { Sockets } { cycle(a)? }
-        "sync" => provide { Sockets } { sync(a)? }
-        "_preview-revert" => provide { Sockets } { revert(a)? }
-        "auto" => provide { Sockets } { auto(a)? }
-        "_auto-fire" => provide { Sockets } { fire(a)? }
-        "pick" => provide { Sockets } { pick(a)? }
-        "preview" => preview(a)?
-        "toolkit" => toolkit(a)?
-        "new" => new_look(a)?
-        "save" => save(a)?
-        "export" => export(a)?
-        "install" => install(a)?
-        "target" => add_target(a)?
-        "watch" => provide { Sockets } { watch_look(a)? }
-        _ => return false
+pub fn run(a: Ask, c: Command) needs { std.sys.Host, std.os.Libc, Notes, Helpers, ipc.Wire } fails { scootctl.Failed } {
+    provide { Sockets } {
+        match c {
+            .List { names_only } => list(a, names_only)?
+            .Current => current(a)?
+            .Show { name } => describe(a, name)?
+            .Validate(of) => validate(a, of)?
+            .Build { of, out } => build(a, of, out)?
+            .Apply { name, how, keep } => apply(a, name, how, keep)?
+            .Keep => keep(a)?
+            .Cycle(step) => cycle(a, step)?
+            .Pick => pick(a)?
+            .Sync { toolkit: on } => sync(a, on)?
+            .Toolkit { to } => toolkit(a, to)?
+            .New { name, base } => new_look(a, name, base)?
+            .Draw(d) => draw_look(a, d)?
+            .Watch { folder, origin, toolkit: on } => watch_look(a, folder, origin, on)?
+            .Preview { target, origin, shot } => preview(a, target, origin, shot)?
+            .Install { from, trust } => install(a, from, trust)?
+            .AddTarget { from, trust } => add_target(a, from, trust)?
+            .Export { name, out } => export(a, name, out)?
+            .Save { name } => save(a, name)?
+            .Wiring => tell_wiring(a)?
+            .Auto(.Tell) => tell_auto(a)?
+            .Auto(.Off) => turn_off(a)?
+            .Auto(.On { plan }) => turn_on(a, plan)?
+            .Fire { plan } => bring(a, plan)?
+            .Revert { since, seconds } => revert(a, since, seconds)?
+        }
     }
-    true
 }
