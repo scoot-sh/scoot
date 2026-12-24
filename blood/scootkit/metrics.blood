@@ -1,0 +1,11 @@
+/// How far a font's letters reach from the line they stand on.
+namespace scootkit.font
+
+/// Above the line, in pixels at `em`.
+pub fn Text.ascent(t: Text, em: f32) -> f32 { t.font.ascent * em / t.font.units }
+
+/// Below it; not negative for any ordinary font.
+pub fn Text.descent(t: Text, em: f32) -> f32 { 0.0 - t.font.descent * em / t.font.units }
+
+/// Whether the font has a shape of its own for `character`.
+pub fn Text.has(t: Text, character: u32) -> bool { t.font.glyph(character) != 0 }

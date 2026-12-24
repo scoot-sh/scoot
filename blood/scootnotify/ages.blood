@@ -1,0 +1,45 @@
+/// When a notification came, in the few words a card has room for.
+namespace scootnotify
+
+priv const MINUTE_MS: u64 = 60_000
+
+/// How long ago `created` was, and when that will read differently. After an
+/// hour it is the time.
+pub fn age(created: u64, now: u64, twelve: bool) -> (str, Option<u64>) needs { Zone } {
+    let minutes = (now - std.num.min(created, now)) / MINUTE_MS
+    if minutes >= 60 { return (time_of(created, now, twelve), Option<u64>.None) }
+    let said = if minutes == 0 { "now" } else { "${minutes}m" }
+    (said, Option<u64>.Some(created + (minutes + 1) * MINUTE_MS))
+}
+
+/// The time of day, or the date if that was not today.
+pub fn time_of(at: u64, now: u64, twelve: bool) -> str needs { Zone } {
+    let (then, today) = (on_the_wall(at), on_the_wall(now))
+    if then.div_floor(DAY) != today.div_floor(DAY) { return date_of(then.div_floor(DAY)) }
+    let minute = (then - then.div_floor(DAY) * DAY) / 60
+    if !twelve {
+        let out: Vec<u8> = []
+        push_minutes(mut out, minute)
+        return std.text.from_utf8_lossy(out)
+    }
+    let (hour, rest) = (minute / 60, minute % 60)
+    let zero = if rest < 10 { "0" } else { "" }
+    "${(hour + 11) % 12 + 1}:${zero}${rest} ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+priv fn on_the_wall(ms: u64) -> i64 needs { Zone } {
+    let s = (ms / 1000).to_i64()
+    s + Zone.offset(s)
+}
+
+/// Month and day of a day counted from 1970.
+priv fn date_of(day: i64) -> str {
+    // Years that begin in March have their odd day last.
+    let d = day + 719_468
+    let of_era = d - d.div_floor(146_097) * 146_097
+    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365
+    let of_year = of_era - (365 * year + year / 4 - year / 100)
+    let month = (5 * of_year + 2) / 153
+    let names: [str; 12] = ["Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"]
+    "${names[month.to_u64()]} ${of_year - (153 * month + 2) / 5 + 1}"
+}

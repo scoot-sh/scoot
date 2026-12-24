@@ -1,0 +1,151 @@
+/// The places on the cards, with letters that are all as wide.
+namespace scootnotify
+
+struct Typed {}
+
+impl Letters for Typed {
+    fn step(_l: Typed, c: u32, em: f32, style: Style) -> f32 { if c == 0x2026 { em } else if style.bold { em * 0.75 } else { em / 2.0 } }
+    fn above(_l: Typed, em: f32) -> f32 { em }
+    fn below(_l: Typed, em: f32) -> f32 { em / 4.0 }
+    fn has(_l: Typed, _c: u32) -> bool { true }
+}
+
+/// What the rows show, with | after each.
+priv fn broken(text: str, room: i64, most: u64) -> str {
+    let out: Vec<Row> = []
+    rows(Typed {}, text, [], Setting { em: 10.0, room, most }, mut out)
+    let all = ""
+    for r in out {
+        all.push(text[r.from..r.to])
+        if r.dots is .Some(_) { all.push("…") }
+        all.push("|")
+    }
+    all
+}
+
+test "rows break at spaces, in words too long, and where the sender did" {
+    let cases: Vec<(str, i64, u64, str)> = [
+        ("one two three", 40, 9, "one two|three|"),
+        ("one two three", 40, 1, "one tw…|"),
+        ("incomprehensible", 40, 9, "incompre|hensible|"),
+        ("a \n\n  b\tc\n", 40, 9, "a|b\tc|"),
+        ("  a", 40, 9, "  a|"),
+        ("a\nb", 40, 1, "a…|"),
+        ("漢字仮名漢字仮名漢", 40, 9, "漢字仮名漢字仮名|漢|"),
+        // As in Rust, a word that just fits goes to the next row if a space follows.
+        ("one two   ", 35, 9, "one|two   |"),
+        ("abc", 5, 1, "|"), ("abc", 0, 2, "a||"), ("", 40, 2, ""), (" \n ", 40, 2, ""),
+    ]
+    for (text, room, most, want) in cases {
+        let got = broken(text, room, most)
+        if got != want { std.r#test.fail_msg("${text}: ${got}, not ${want}") }
+    }
+    assert cut_to(Typed {}, "one two", 10.0, 35) == "one two" && cut_to(Typed {}, "one two", 10.0, 34) == "one …" && cut_to(Typed {}, "one", 10.0, 9) == ""
+}
+
+test "an age turns into a time after an hour, and that into a date the next day" {
+    provide { Zone.Berlin } {
+        // Noon in winter.
+        let t: u64 = 1_767_265_200_000
+        assert age(t, t + 59_999, false) == ("now", Option<u64>.Some(t + 60_000)) && age(t, t - 5, false).0 == "now"
+        assert age(t, t + 3_599_999, false) == ("59m", Option<u64>.Some(t + 3_600_000))
+        assert age(t, t + 3_600_000, false) == ("12:00", Option<u64>.None) && time_of(t, t, true) == "12:00 PM" && time_of(t - 39_600_000, t, true) == "1:00 AM"
+        assert time_of(t, t + 43_200_000, false) == "Jan 1" && time_of(t - 43_200_001, t, false) == "Dec 31" && time_of(t + 58 * 86_400_000, t, false) == "Feb 28"
+        assert time_of(951_825_600_000, t, false) == "Feb 29"
+    }
+}
+
+priv fn inside(a: Rect, w: i64, h: i64) -> bool { a.x >= 0 && a.y >= 0 && a.w >= 0 && a.h >= 0 && a.x + a.w <= w && a.bottom() <= h }
+
+priv fn apart(a: Rect, b: Rect) -> bool { a.x + a.w <= b.x || b.x + b.w <= a.x || a.bottom() <= b.y || b.bottom() <= a.y }
+
+priv fn Block.lowest(b: Block) -> i64 { if b.rows.len() == 0 { 0 } else { b.y + (b.rows.len() - 1).to_i64() * b.pitch } }
+
+/// What is wrong with a stack; empty if nothing.
+priv fn faults(s: Stack, cards: [Card], d: Dress) -> str {
+    let y: i64 = 0
+    let ids: Vec<u32> = []
+    for c in s.cards {
+        if c.rect.y != y || c.rect.x != 0 || c.rect.w != s.width { return "a card is out of place" }
+        y = c.rect.bottom() + 12
+        if ids.contains(c.id) { return "a card is there twice" }
+        ids.push(c.id)
+        let (w, h) = (c.rect.w, c.rect.h)
+        let parts: Vec<Rect> = [c.icon, c.close]
+        for b in c.buttons { parts.push(b.rect) }
+        if c.face is .Capsule { ring, .. } { parts.push(ring) }
+        if c.face is .Full { image, bar, foot, .. } {
+            if image is .Some(r) { parts.push(r) }
+            if bar is .Some(r) { parts.push(r) }
+            if foot.y > h { return "the foot is below the card" }
+        }
+        for i in 0..parts.len() {
+            if !inside(parts[i], w, h) { return "something sticks out of a card" }
+            // As in Rust, the buttons of a card that says nothing run under the cross.
+            let mute = c.title.rows.len() + c.body.rows.len() == 0
+            for k in 0..i { if !apart(parts[i], parts[k]) && !(mute && k == 1) { return "in one place: ${i} ${parts[i]}, ${k} ${parts[k]}, ${c.buttons.len()} buttons, ${d.width}" } }
+        }
+        if c.title.lowest() >= h || c.body.lowest() >= h { return "text runs out of a card" }
+        if c.body.rows.len() > d.body_lines { return "too many rows" }
+    }
+    if s.hidden + ids.len() != cards.len() { return "cards are not counted" }
+    if cards.len() > 0 && ids.len() == 0 { return "no card is shown" }
+    if s.pill is .Some(p) { if p.rect.bottom() != s.height || s.cards.len() > 0 && p.rect.y < y { return "the pill is out of place" } }
+    if (s.pill is .Some(_)) != (cards.len() >= 2) { return "a pill for one card, or none for more" }
+    ""
+}
+
+test "whatever is on the cards, nothing overlaps, sticks out or is forgotten" {
+    provide { Zone.Utc } {
+        verify.property(seed: 11, trials: 3000) { mut t =>
+            let cards: Vec<Card> = []
+            let words = ["", "a", "some words here", "incomprehensibilities of all kinds\nand sizes", "x\n\ny"]
+            for i in 0..t.pick(6) {
+                let actions: Vec<Action> = []
+                for k in 0..t.pick(6) { actions.push(Action { key: if k == 1 { "default" } else { "k" }, label: words[t.pick(5)].clone() }) }
+                let n = Note {
+                    app: words[t.pick(3)].clone(), summary: words[t.pick(5)].clone(), body: words[t.pick(5)].repeat(t.pick(9)),
+                    urgency: if t.pick(4) == 0 { .Critical } else { .Normal },
+                    value: if t.pick(3) == 0 { .Some(40) } else { Option<u8>.None },
+                    image: if t.pick(2) == 0 { .Name("x") } else { .None },
+                }
+                cards.push(Card { id: i.to_u32() + 1, note: n, sender: "", actions, ms: .None, created: t.pick(9_000_000) })
+            }
+            let d = Dress { width: 300 + t.pick(500).to_i64(), border: t.pick(4).to_i64(), visible: 1 + t.pick(5), body_lines: 1 + t.pick(6), deck: t.pick(2) == 0, pill: t.pick(3) == 0, dot: t.pick(2) == 0, left: t.pick(2) == 0 }
+            let why = faults(stack(cards, d, Typed {}, 9_000_000), cards, d)
+            if why != "" { std.r#test.fail_msg(why) }
+            why == ""
+        }
+    }
+}
+
+test "a deck keeps every critical card in sight and the newest other one" {
+    provide { Zone.Utc } {
+        let cards: Vec<Card> = []
+        for (id, urgency) in [(1u32, Urgency.Critical), (2, .Normal), (3, .Normal), (4, .Critical), (5, .Normal)] { cards.push(Card { id, note: Note { app: "a", urgency }, sender: "", ms: .None, created: 0 }) }
+        let s = stack(cards, Dress { deck: true, visible: 9 }, Typed {}, 0)
+        let ids: Vec<u32> = []
+        for c in s.cards { ids.push(c.id) }
+        assert ids == [4, 1, 5] && s.hidden == 2 && s.sheets.len() == 2
+        // Only the first says when it came: all came at once.
+        assert s.cards[0].time == "now" && s.cards[1].time == "" && s.cards[2].time == "" && s.stale == Option<u64>.Some(60_000)
+        assert s.sheets[1].bottom() == s.cards[2].rect.bottom() + 9 && s.sheets[0].bottom() == s.cards[2].rect.bottom() + 18
+    }
+}
+
+test "the map shows the window's column, or none" {
+    for columns: i64 in 1..60 {
+        for column in 1..=columns {
+            for room in [10i64, 60, 300] {
+                let .Some(t) = tethered(Map { card: 1, column, columns }, 5, 0, room) else {
+                    assert room == 10
+                    continue
+                }
+                let (last, n) = (t.cells[t.cells.len() - 1], t.cells.len().to_i64())
+                assert t.lit < t.cells.len() && last.x + last.w <= 5 + room
+                assert (t.left is .Some(_)) == (column - 1 > t.lit.to_i64()) && (t.right is .Some(_)) == (columns - column > n - 1 - t.lit.to_i64())
+            }
+        }
+    }
+    assert tethered(Map { card: 1, column: 0, columns: 3 }, 0, 0, 100) is .None && tethered(Map { card: 1, column: 4, columns: 3 }, 0, 0, 100) is .None
+}

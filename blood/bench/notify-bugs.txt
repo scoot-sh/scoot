@@ -190,3 +190,45 @@ rules.blood
 v.keep = v.keep && r.history
 >>>
 v.keep = r.history
+====
+rows.blood
+<<<
+if start > 0 { while
+>>>
+if start > 9 { while
+====
+rows.blood
+<<<
+{ return (good ?? (if here == from { at } else { here }), true) }
+>>>
+{ return (good ?? here, true) }
+====
+stack.blood
+<<<
+std.num.max(top + std.num.max(at - top - IMAGE, 0) / 2, close.bottom() + 2)
+>>>
+top + std.num.max(at - top - IMAGE, 0) / 2
+====
+stack.blood
+<<<
+if c.critical { kept.push(c.clone()) } else if front.len() == 0
+>>>
+if front.len() == 0
+====
+stack.blood
+<<<
+if total > room { b.rect.w
+>>>
+if total > room + 99 { b.rect.w
+====
+ages.blood
+<<<
+if minutes >= 60
+>>>
+if minutes > 60
+====
+tether.blood
+<<<
+count >= map.columns { 0 }
+>>>
+count >= map.columns - 1 { 0 }

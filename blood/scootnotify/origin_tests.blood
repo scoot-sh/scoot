@@ -21,8 +21,9 @@ priv const REPLY: str = """
     {"type":"windows","windows":[
     {"id":9,"pid":70,"app_id":"org.example.Mail","output":1,"workspace":1,"rect":{"x":800}},
     {"id":3,"pid":70,"app_id":"mailer","output":1,"workspace":1,"rect":{"x":-400}},
-    {"id":4,"pid":80,"app_id":"term","focused":true,"output":1,"workspace":1,"rect":{"x":0}},
-    {"id":5,"pid":81,"app_id":"term","output":1,"workspace":1,"rect":{"x":0}},
+    {"id":2,"pid":84,"app_id":"term","output":3,"workspace":1,"rect":{"x":0}},
+    {"id":4,"pid":80,"app_id":"term","focused":true,"output":1,"workspace":1,"rect":{"x":10}},
+    {"id":5,"pid":81,"app_id":"term","output":1,"workspace":1,"rect":{"x":10}},
     {"id":6,"pid":82,"app_id":"term","output":2,"workspace":1,"rect":{"x":0}},
     {"id":7,"pid":83,"app_id":"pop","floating":true,"output":1,"workspace":1,"rect":{"x":50}},
     {"id":8,"app_id":3},{"app_id":"none"}]}
@@ -34,7 +35,7 @@ priv fn from(chain: [u32], entry: str, app: str) -> (u64, u64) {
 }
 
 test "a window is found by process first, then by name" {
-    assert (read_windows(REPLY) ?? []).len() == 6
+    assert (read_windows(REPLY) ?? []).len() == 7
     // Of one process' windows the oldest, unless one has the focus.
     assert from([99, 70], "term", "") == (3, 1)
     assert from([], "term", "") == (4, 2)

@@ -110,6 +110,19 @@ test "subscribers hear of what they asked for, in words that parse" {
     }
 }
 
+test "a subscriber of one thing hears of nothing else" {
+    provide { Zone.Utc, Kin.Line } {
+        for kind in [NOTIFY, CLOSE, INVOKE, DND] {
+            let t = talk()
+            t.s.wanted = kind
+            let _ = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "one", 5000, 2), true, START)
+            let _ = asked(mut t, .Dnd(.Some(.Toggle)), START)
+            let _ = asked(mut t, .Act { id: 1, action: "x" }, START)
+            assert t.s.heard.len() == 1 && t.s.heard[0].kind == kind
+        }
+    }
+}
+
 test "a request that names nothing says what is missing" {
     provide { Zone.Utc, Kin.Line } {
         let t = talk()
