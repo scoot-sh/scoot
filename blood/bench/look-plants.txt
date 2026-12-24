@@ -63,4 +63,8 @@ scootctl/looks/units.blood :: hour < 24 && minute < 60 ==> hour <= 24 && minute 
 scootctl/looks/units.blood :: .replace("%", "%%").replace("$$", "$$$$") ==> .replace("%", "%%")
 scootctl/looks/units.blood :: if p.on is .Sun { place: at } && ==> if false && p.on is .Sun { place: at } &&
 scootctl/looks/units.blood :: first.starts_with("#") && first.contains(BY_AUTO) ==> unit.contains(BY_AUTO)
-scootctl/looks/pick.blood :: if !scoot_look.is_name(look) { return .None } ==> 
+scootctl/looks/pick.blood :: if !scoot_look.is_name(look) { return .None } ==>
+scoot-look/follower.blood :: f.shift = Shift.new(f.now, goal) ==> f.shift = Shift.new(f.plain, goal)
+scoot-look/follower.blood :: let goal = f.plain.clone() ==> let goal = f.now.clone()
+scoot-look/follower.blood :: if part >= 1.0 { f.shift = .None } ==> 
+scoot-look/follower.blood :: for s in under(settings.clone(), users) { ==> for s in settings {

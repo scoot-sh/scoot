@@ -103,7 +103,7 @@ sub play {
   my $s = IO::Select->new(values %l); my %of = map { $l{$_} => $_ } keys %l; my %from; my %buf;
   while (1) { for my $h ($s->can_read) {
       if (my $n = $of{$h}) { my $c = $h->accept or next; $from{$c} = $n; $buf{$c} = ''; $s->add($c); next }
-      my $got = sysread $h, my $b, 65536; if (!$got) { $s->remove($h); close $h; next }
+      my $b; my $got = sysread $h, $b, 65536; if (!$got) { $s->remove($h); close $h; next }
       $buf{$h} .= $b;
       while ($buf{$h} =~ s/^(.*)\n//) { open my $f, '>>', "$dir/log"; print $f "$from{$h} < $1\n"; close $f; my $r = $peers->{$from{$h}}; $r = @$r > 1 ? shift @$r : $r->[0] if ref $r; if ($r eq 'hangup') { $s->remove($h); close $h; last } $r = $1 =~ /"hello"/i ? '' : $r; syswrite $h, "$r\n" if $r ne '' }
   } } }

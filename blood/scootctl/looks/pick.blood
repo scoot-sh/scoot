@@ -98,7 +98,7 @@ priv fn previewed(a: Ask) -> (str, str) needs { std.sys.Host } fails { scootctl.
             fail no("`${a.name}` ${if missing { "does not exist" } else { "is not a directory" }}: preview takes a directory or a catalog name${from_here}")
         }
         let folder = whole_path(a.name)?
-        let bytes = try { scoot_look.read_plain(std.path.join(folder, "look.toml"))? } catch { scoot_look.Bad { at, why } => fail no("cannot preview `${a.name}`: ${if is_there(at) { "" } else { "cannot stat ${at}: " }}${why}") }
+        let bytes = try { scoot_look.read_plain(std.path.join(folder, "look.toml"))? } catch { scoot_look.Bad { at, why } => fail no("cannot preview `${a.name}`: ${at}: ${why}") }
         return match scoot_look.read(bytes) {
             .Ok(t) => ((t.text("", "name") ?? "").to_owned(), folder)
             .Err(bad) => fail no(std.text.join(texts(bad), "; "))
