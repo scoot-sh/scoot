@@ -259,6 +259,7 @@ pub fn World.settle(mut w: World) {
     let moved = w.moved || w.relayout
     if w.relayout {
         place_windows(mut w)
+        w.check_hold()
         w.owing = true
     }
     w.moved = false

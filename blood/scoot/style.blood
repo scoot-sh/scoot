@@ -15,6 +15,7 @@ fn Options.style(mut o: Options, key: str, number: f64, word: str, yes: bool) ->
         "appearance.corner_radius" => { o.look.radius = std.f64.to_i64(number) }
         "appearance.corner_profile" => { o.look.profile = if word == "continuous" { .Continuous } else { .Circular } }
         "appearance.prefer_no_csd" => { o.look.bare_windows = yes }
+        "floating.modifier" => { o.haul_with = scoot.world.modifier_bit(word) }
         _ => return false
     }
     true
@@ -32,5 +33,7 @@ fn Server.take_style(mut s: Server, was: scoot.options.Options, o: scoot.options
     let _ = r.did(o.motion.on != was.motion.on, "animation.enabled")
     let _ = r.did(o.motion.length != was.motion.length, "animation.duration_ms")
     let _ = r.did(o.motion.easing != was.motion.easing, "animation.easing")
+    let _ = r.did(o.haul_with != was.haul_with, "floating.modifier")
     s.world.set_motion(o.motion)
+    s.world.haul_with = o.haul_with
 }

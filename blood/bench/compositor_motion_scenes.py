@@ -184,6 +184,41 @@ def dialog_errors(w):
     for f in (twice, again): _attempt(w, f.__name__, f, 'xdg_wm_dialog_v1')
 
 
+def hauling(w):
+    """Floating windows moved and resized by their own frame."""
+    a, b = _hand(w), _hand(w, 'b'); sb = b.window('b'); sa = a.window('a', size=(300, 200)); w.act('toggle-floating'); w.fresh()
+    w.known(r'^a: wl_pointer1.(enter|leave|frame|motion)|^b: wl_pointer1.(enter|frame)', 'Rust notices only when the pointer moves again what is under it after a hold')
+    def answer(size=None):
+        a.sync(); n = a.last.get((sa.top.label, 'configure'), [300, 200]); x, y = size or n[:2]
+        sa.xdg.ack_configure(a.value(sa.xdg.label, 'configure')); _fill(a, sa, x or 300, y or 200); sa.commit(); w.still(); a.sync()
+    def where(what): w.note(what, ''); w.tell('windows', 'title', 'rect', 'floating', type='windows')
+    answer(); w.fresh(); where('floats')
+    r = next(x for x in w.ask(type='windows')['windows'] if x['title'] == 'a')['rect']; x, y = r['x'] + 20, r['y'] + 10
+    def press(dx=0, dy=0): w.move(x + dx, y + dy); w.button(True); a.sync(); return a.value('wl_pointer', 'button')
+    n = press(); w.fresh(); sa.top.move(a.seat, n); w.look('taken'); w.move(x + 50, y + 30.6); w.look('moved'); where('moved'); w.shot('moved', cursor=True); w.move(x - 2000, y); w.look('far'); where('far')
+    w.button(True, 'right'); w.look('another button ends it'); w.move(x, y); w.look('no more'); where('stays'); w.button(False, 'right'); w.button(False); w.look('up')
+    r = next(x for x in w.ask(type='windows')['windows'] if x['title'] == 'a')['rect']; x, y = r['x'] + r['width'] - 5, r['y'] + 10
+    n = press(); w.fresh(); sa.top.resize(a.seat, n, 10); w.look('by its corner'); w.move(x + 40, y + 60); w.look('grows'); w.move(x + 60, y + 70); w.look('not told yet'); answer(); w.move(x + 61, y + 71); w.look('told the next'); answer(); where('sized'); w.shot('sized', cursor=True)
+    w.button(False); w.look('let go'); answer(); where('in the end'); w.shot('in the end')
+    for e, name in ((4, 'left'), (1, 'top'), (5, 'top left'), (9, 'top right'), (6, 'bottom left'), (2, 'bottom'), (8, 'right')):
+        r = next(x for x in w.ask(type='windows')['windows'] if x['title'] == 'a')['rect']; x, y = r['x'] + 100, r['y'] + 60
+        n = press(); w.fresh(); sa.top.resize(a.seat, n, e); w.move(x + 13, y + 7); w.look(name); w.shot(name, cursor=True); answer(); w.button(False); w.look(name + ', let go'); answer(); where(name)
+
+
+def haul_wishes(w):
+    """What asks for a hold that is not to be had."""
+    w.known(r'^a: (wl_keyboard1.leave|wl_pointer1.(enter|leave|frame))', 'Rust also tells a surface that is gone')
+    a, b = _hand(w), _hand(w, 'b'); sb = b.window('b'); sa = a.window('a', size=(300, 200)); w.act('toggle-floating'); a.sync(); sa.xdg.ack_configure(a.value(sa.xdg.label, 'configure')); sa.commit(); w.fresh()
+    def where(what): w.look(what); w.tell('windows', 'title', 'rect', type='windows')
+    r = next(x for x in w.ask(type='windows')['windows'] if x['title'] == 'a')['rect']; x, y = r['x'] + 20, r['y'] + 20
+    w.move(x, y); w.fresh(); sa.top.move(a.seat, 1); w.move(x + 9, y); where('nothing is pressed'); w.move(x, y)
+    w.button(True); a.sync(); n = a.value('wl_pointer', 'button'); sa.top.move(a.seat, n + 1000); w.move(x + 9, y); where('no such press'); w.button(False); sa.top.move(a.seat, n); w.move(x, y); where('it is over')
+    w.button(True); a.sync(); n = a.value('wl_pointer', 'button'); sb.top.move(b.seat, n); w.move(x + 9, y); where("another's press"); sa.top.resize(a.seat, n, 0); w.move(x + 11, y); where('no edge'); w.button(False)
+    w.move(100, 100); w.button(True); b.sync(); n = b.value('wl_pointer', 'button'); sb.top.move(b.seat, n); w.move(140, 100); where('one that does not float'); w.button(False)
+    w.move(x, y); w.button(True); a.sync(); n = a.value('wl_pointer', 'button'); w.fresh(); sa.top.move(a.seat, n); w.move(x + 5, y + 5); w.fresh(); w.act('focus-workspace', 'down'); w.look('its workspace is left'); w.move(x + 90, y); w.act('focus-workspace', 'up'); where('and come back to'); w.button(False); w.look('up')
+    w.move(x + 30, y); w.button(True); a.sync(); n = a.value('wl_pointer', 'button'); w.fresh(); sa.top.move(a.seat, n); w.move(x + 35, y + 5); w.fresh(); sa.top.destroy(); sa.xdg.destroy(); sa.destroy(); w.look('it closes'); w.move(x + 90, y); w.button(False); w.look('up')
+
+
 def _table(n=1536, pipe=False):
     data = b'\x11' * n
     if pipe: r, wr = os.pipe(); os.write(wr, data); os.close(wr); return r

@@ -37,6 +37,7 @@ pub fn World.lock(mut w: World, c: u32, id: u32, version: u32) {
     if news { w.tidings.push(.LockChanged { locked: true }) }
     // Nothing that was going on goes on behind the lock.
     w.end_drag()
+    w.end_haul()
     w.dismiss_menus()
     w.seat.clicked = 0
     w.seat.buttons.clear()

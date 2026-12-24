@@ -31,6 +31,8 @@ pub struct Options {
     pub look: scoot.world.Look = scoot.world.Look {}
     pub pointer: scoot.world.Pointer = scoot.world.Pointer {}
     pub motion: scoot.motion.Settings = scoot.motion.Settings {}
+    /// The bit of the modifier that moves floating windows.
+    pub haul_with: u32 = 64
     pub scale: i64 = scoot.world.WHOLE
     pub outputs: Vec<Output> = []
     pub rules: scoot.rules.Rules = scoot.rules.Rules {}

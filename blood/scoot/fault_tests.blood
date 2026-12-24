@@ -203,6 +203,7 @@ priv fn shell_fault(w: World) -> str {
 }
 
 priv fn seat_fault(w: World) -> str {
+    if w.seat.haul is .Some(h) && (w.seat.pointer.is_some() || w.seat.drag is .Some(_) || !w.seat.buttons.contains(h.button) || w.guard.is_shut()) { return "a window held by nobody" }
     for c in 0..w.clients.len() {
         if w.clients[c].failed { continue }
         let k: view Client = w.clients[c]
@@ -260,6 +261,7 @@ priv fn seat_fault(w: World) -> str {
 
 /// What must also hold once the world has settled.
 pub fn unsettled(w: World) -> str {
+    if w.seat.haul is .Some(h) && (w.window_at(h.window) is .None || w.layout.floating_geometry(scoot_core.WindowId { n: h.window }) is .None) { return "a hold on nothing" }
     if w.moved || w.relayout || w.owing || w.relisted { return "still something to settle" }
     if w.seat.keyboard != keyboard_owner(w) { return "the keyboard is elsewhere" }
     if w.guard.is_shut() {

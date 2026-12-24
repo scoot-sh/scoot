@@ -11,7 +11,8 @@ pub struct Seat {
     /// Where the pointer's surface begins.
     pub origin_x: f64 = 0.0
     pub origin_y: f64 = 0.0
-    /// Buttons held down. While any is, the pointer stays with its surface.
+    /// Buttons held down. While any is, the pointer stays with the surface that
+    /// was told of it.
     pub buttons: Vec<u32> = []
     pub keys: Vec<u32> = []
     pub mods: [u32; 4] = [0; 4]
@@ -23,6 +24,10 @@ pub struct Seat {
     pub drag: Option<Drag> = .None
     /// The press that began while no button was down, and whom it went to.
     pub press: u32 = 0
+    pub press_x: f64 = 0.0
+    pub press_y: f64 = 0.0
+    /// A window that goes where the pointer goes.
+    pub haul: Option<Haul> = .None
     pub press_client: u32 = NONE
 }
 
@@ -204,7 +209,7 @@ priv fn aim(mut w: World) -> Spot {
     h.spot
 }
 
-priv fn leave_pointer(mut w: World) {
+fn leave_pointer(mut w: World) {
     let old = w.seat.pointer
     if !w.has_id(old) { return }
     w.free_pointer(old)
@@ -221,7 +226,7 @@ priv fn leave_pointer(mut w: World) {
 /// True when it changed hands.
 priv fn refocus_pointer(mut w: World) -> bool {
     let old = w.seat.pointer
-    if w.seat.drag is .Some(_) || w.seat.buttons.len() > 0 && w.has_id(old) { return false }
+    if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) || w.seat.buttons.len() > 0 && w.seat.press_client == old.client && w.has_id(old) { return false }
     if w.reach(w.seat.x, w.seat.y) is .Held { return false }
     let next = aim(mut w)
     if next == old { return false }
@@ -253,6 +258,7 @@ pub fn World.nudge(mut w: World, time: u32, x: f64, y: f64, by: [f64; 4]) {
     w.seat.x = x
     w.seat.y = y
     w.hold_pointer()
+    if w.seat.haul is .Some(h) { w.go_along(h); return }
     if w.seat.drag is .Some(_) { w.drag_to(time); return }
     if refocus_pointer(mut w) { return }
     let at = w.seat.pointer
@@ -273,6 +279,8 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         if first { click(mut w); w.seat.press_client = NONE }
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }
+    if w.seat.haul is .Some(h) { if down || button == h.button { w.end_haul() }; return }
+    if first && w.seize(button) { return }
     let at = w.seat.pointer
     if w.has_id(at) {
         let serial = w.next_serial()
@@ -284,7 +292,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         }
         w.sent_input(at.client, serial)
         w.note_stroke(at.client, serial)
-        if first { w.seat.press = serial; w.seat.press_client = at.client }
+        if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y }
     }
     if w.seat.buttons.is_empty() { w.drop_drag() }
     // Let go: whatever is under it now gets it.

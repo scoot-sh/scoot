@@ -56,7 +56,7 @@ pub struct Window {
 
 /// What a window was last told of its size and state.
 @derive(Copy, Eq)
-pub struct Told { pub size: Extent, pub fullscreen: bool, pub maximized: bool, pub tiled: bool, pub active: bool }
+pub struct Told { pub size: Extent, pub fullscreen: bool, pub maximized: bool, pub tiled: bool, pub active: bool, pub resizing: bool = false }
 
 pub const MAX_WINDOWS: u64 = 128
 /// Of a title or an app id, in bytes. Every bar is told every title.
@@ -120,6 +120,8 @@ pub fn World.acknowledge(mut w: World, c: u32, s: u32, serial: u32) -> bool {
     let .Some(at) = w.clients[c].surfaces[s].asked.find_index({ a => a.serial == serial }) else { return false }
     w.clients[c].surfaces[s].acked = .Some(w.clients[c].surfaces[s].asked[at])
     w.clients[c].surfaces[s].asked.drop_front(at + 1)
+    // The next size may wait for this.
+    if w.seat.haul is .Some(_) { w.owing = true }
     true
 }
 
@@ -195,9 +197,10 @@ pub fn World.toplevel_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xd
             w.cover(i, .FullscreenRequested { id: window, fullscreen: true })
         }
         .UnsetFullscreen => { w.cover(i, .FullscreenRequested { id: window, fullscreen: false }) }
-        .Resize { edges, .. } => if edges > 10 || edges == 3 || edges == 7 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_RESIZE_EDGE, "no such edge") }
-        // There is no one to drag it, no menu to show, nowhere to minimize to.
-        .Move { .. } | .ShowWindowMenu { .. } | .SetMinimized => {}
+        .Resize { edges, serial, .. } => if edges > 10 || edges == 3 || edges == 7 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_RESIZE_EDGE, "no such edge") } else if edges != 0 { w.haul_by_client(c, i, serial, pulled(edges)) }
+        .Move { serial, .. } => w.haul_by_client(c, i, serial, .None)
+        // There is no menu to show, nowhere to minimize to.
+        .ShowWindowMenu { .. } | .SetMinimized => {}
     }
 }
 
@@ -237,7 +240,7 @@ pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
 }
 
 /// The size limits and parent the layout should know.
-priv fn tell_layout(mut w: World, i: u64) {
+fn tell_layout(mut w: World, i: u64) {
     let room = w.usable(w.output_at(w.windows[i].output) ?? w.here()).inset(w.layout.config().gap)
     let x: view Window = w.windows[i]
     let info = scoot_core.WindowInfo {
@@ -331,7 +334,7 @@ priv fn configure_windows(mut w: World) {
     for i in 0..w.windows.len() {
         if w.windows[i].phase is .New { continue }
         let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: w.windows[i].id })
-        let now = to_tell(w.windows[i], active)
+        let now = w.paced(i, to_tell(w.windows[i], active))
         if w.windows[i].told != .Some(now) || w.windows[i].owed { configure(mut w, i, now) }
     }
     w.owing = false
@@ -349,6 +352,7 @@ priv fn configure(mut w: World, i: u64, now: Told) {
     let n: u64 = 0
     if now.maximized { states[n] = scoot.xdg_toplevel.STATE_MAXIMIZED; n += 1 }
     if now.fullscreen { states[n] = scoot.xdg_toplevel.STATE_FULLSCREEN; n += 1 }
+    if now.resizing { states[n] = scoot.xdg_toplevel.STATE_RESIZING; n += 1 }
     if now.active { states[n] = scoot.xdg_toplevel.STATE_ACTIVATED; n += 1 }
     // Tiled on every side, so it draws no edges of its own.
     if now.tiled && to.version >= 2 { for state in [5u32, 6, 7, 8] { states[n] = state; n += 1 } }

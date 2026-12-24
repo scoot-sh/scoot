@@ -235,6 +235,8 @@ pub struct World {
     priv last_shell: u64 = 0
     priv last_window: u64 = 0
     pub seat: Seat = Seat {}
+    /// The modifier that takes hold of floating windows.
+    pub haul_with: u32 = 64
     pub idle: Idle = Idle {}
     pub ime: Ime = Ime {}
     /// Nanoseconds the pointer may rest on a window that covers the output,
