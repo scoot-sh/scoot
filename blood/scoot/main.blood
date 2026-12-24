@@ -2,7 +2,8 @@
 namespace scoot
 
 const USAGE: str = """
-    usage: scoot --headless [--width N] [--height N] [--socket PATH] [-- COMMAND...]
+    usage: scoot --headless [--width N] [--height N] [--socket PATH]
+           [--renderer cpu|gpu|auto] [-- COMMAND...]
 
     Runs a Wayland compositor without a screen. Clients find it at
     $$XDG_RUNTIME_DIR/wayland-N, the first N that is free; `scoot msg` talks to it at
@@ -10,11 +11,13 @@ const USAGE: str = """
 
       --width N     1 to 65535 pixels (default 1600)
       --height N    1 to 65535 pixels (default 1000)
+      --renderer R  cpu, gpu or auto: who draws the frames (default auto, or
+                    $$SCOOT_RENDERER)
       -- COMMAND    run once it is up, with WAYLAND_DISPLAY set
 
     """
 
-struct Options { width: u64 = 1600, height: u64 = 1000, socket: str = "", command: Vec<str> = [] }
+struct Options { width: u64 = 1600, height: u64 = 1000, socket: str = "", renderer: Option<renderer.Request> = .None, command: Vec<str> = [] }
 
 struct Wrong { why: str }
 
@@ -27,6 +30,7 @@ fn options(args: [str]) -> Options fails { Wrong } {
             for k in i + 1..args.len() { o.command.push(args[k].clone()) }
             return o
         }
+        if i + 1 == args.len() && args[i] == "--renderer" { fail Wrong { why: "missing cpu, gpu or auto after --renderer" } }
         if i + 1 == args.len() { fail Wrong { why: "${args[i]} needs a value, or is unknown" } }
         let value = args[i + 1].clone()
         match args[i] {
@@ -35,6 +39,10 @@ fn options(args: [str]) -> Options fails { Wrong } {
             "--socket" => {
                 if value.is_empty() { fail Wrong { why: "--socket needs a path" } }
                 o.socket = value
+            }
+            "--renderer" => {
+                o.renderer = renderer.Request.of(value)
+                if o.renderer is .None { fail Wrong { why: renderer.refusal(value) } }
             }
             _ => fail Wrong { why: "unknown option ${args[i]}" }
         }
@@ -58,7 +66,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         }
     }
     let failed: str = try {
-        provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys } { run(o)? }
+        provide { std.Unsafe } { provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver } { run(o)? } }
         ""
     } catch {
         server.Refused { why } => why
@@ -96,10 +104,33 @@ fn display(dir: str) -> Display needs { std.os.Libc, std.sys.Env } fails { serve
     fail server.Refused { why: "wayland-1 to wayland-32 are all taken" }
 }
 
-fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
+/// The GPU, if it is to draw. One that was asked for by name and is not there
+/// is a mistake to hear of.
+fn gpu(o: Options, what: renderer.Use, driver: str) -> Option<glass.Gpu> needs { std.sys.Env, std.sys.Stdio, scoot_gl.Loader, scoot_gl.Driver } fails { server.Refused } {
+    let (request, warning) = renderer.resolve(o.renderer, std.sys.Env.var("SCOOT_RENDERER"))
+    if !warning.is_empty() { std.sys.Stdio.eprintln("scoot: ${warning}") }
+    let .Try { hardware } = renderer.choose(request, what, driver) else { return .None }
+    let g = try { glass.Gpu.open(o.width.to_i64(), o.height.to_i64())? } catch {
+        scoot_gl.NoGpu { why } => {
+            if !hardware { fail server.Refused { why: "${why}; --renderer cpu needs no GPU at all" } }
+            std.sys.Stdio.eprintln("scoot: the CPU draws: ${why}")
+            return .None
+        }
+    }
+    if hardware && renderer.is_software(g.glass.name) {
+        std.sys.Stdio.eprintln("scoot: the CPU draws: ${g.glass.name} is no GPU")
+        g.close()
+        return .None
+    }
+    std.sys.Stdio.eprintln("scoot: the GPU draws: ${g.glass.name}")
+    .Some(g)
+}
+
+fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scoot_gl.Loader, scoot_gl.Driver, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
+    let gpu = gpu(o, .Headless, "")?
     let stop = sys.stop_signals()?
     let front = display(dir)?
     let desk = try { desk.Desk.open(socket)? } catch {
@@ -110,6 +141,7 @@ fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, std.os
     }
     let told: Vec<str> = ["WAYLAND_DISPLAY=${front.name}", "SCOOT_SOCKET=${socket}"]
     let s = server.Server.open(front.listener, move desk, move told, o.width.to_i64(), o.height.to_i64())?
+    s.gpu = gpu
     std.sys.Stdio.eprintln("scoot: WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
     if o.command.len() > 0 {
         let why = s.start(o.command)

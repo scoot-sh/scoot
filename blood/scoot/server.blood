@@ -16,7 +16,10 @@ struct Line {
 
 pub struct Server {
     pub world: scoot.world.World
+    /// Keeps the frame, whoever draws it.
     pub painter: scoot.paint.Painter
+    /// Draws in the CPU's place while it is there.
+    pub gpu: Option<scoot.glass.Gpu> = .None
     pub desk: scoot.desk.Desk
     priv keyboard: scoot.keys.Keyboard
     priv lines: Vec<Line> = []
@@ -58,7 +61,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
 
 /// Waits for something to happen, for `extra` (-1: none) to be readable, or
 /// for the next frame's time; does it all. True when `extra` can be read.
-pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver } {
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
@@ -89,7 +92,7 @@ pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> boo
 }
 
 /// Draws when a frame is due.
-priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys } {
+priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
     let now = std.perf.now_ns()
     if s.world.commits != s.commits {
         s.commits = s.world.commits
@@ -97,8 +100,20 @@ priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys } {
     }
     if !(s.world.changed || s.world.ticking) || !s.pace.turn(now) { return }
     s.world.settle()
-    if s.world.changed { s.painter.draw(mut s.world) }
+    if s.world.changed { s.paint() }
     if s.pace.sent(now, false) { s.world.presented(millis(now)) }
+}
+
+/// Brings the frame up to date.
+priv fn Server.paint(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
+    if s.gpu.take() is .Some(g) {
+        let why = g.draw(mut s.painter, mut s.world)
+        if why.is_empty() { s.gpu = .Some(g); return }
+        // The CPU can always go on, and starts from nothing.
+        std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")
+        g.close()
+    }
+    s.painter.draw(mut s.world)
 }
 
 priv fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffff_ffff).to_u32() }
@@ -234,7 +249,8 @@ priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
 }
 
 /// Sees everyone off and lets go of every descriptor.
-pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver } {
+    if s.gpu.take() is .Some(g) { g.close() }
     for i in 0..s.lines.len() { s.hang_up(i) }
     for fd in s.world.closing {
         s.painter.forget(fd)
@@ -250,7 +266,7 @@ pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
 // What the control socket asks for.
 
 /// Hears the control clients and answers them.
-priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver } {
     s.desk.hear(waits)
     let out: Vec<u8> = []
     while s.desk.next() is .Some(asked) {
@@ -272,7 +288,7 @@ priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { scoot.sys.Sy
 
 /// Does one request. Returns why not, or nothing; an answer other than "ok"
 /// is in `out`.
-priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver } {
     let time = millis(std.perf.now_ns())
     match r {
         .Version => scoot.ipc.version(mut out)
@@ -298,6 +314,7 @@ priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> st
         }
         .Screenshot { output, cursor } => {
             if output is .Some(id) && id != 1 { return "output ${id} cannot be captured: this session has no such output" }
+            if s.world.changed { s.paint() }
             let png = s.painter.png(mut s.world, cursor)
             scoot.ipc.screenshot(mut out, s.world, png)
         }
