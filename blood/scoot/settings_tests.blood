@@ -1,0 +1,93 @@
+/// The table of settings: whole, and every row of it at work.
+namespace scoot.settings
+
+/// Another value than the default, as a file would have it.
+priv fn other(r: Row) -> str {
+    match r.kind {
+        .Whole { .. } => "${(std.num.parse_i64(r.usual) ?? 0) + 1}"
+        .Real { to, .. } => if r.usual == "${to}" { "0.5" } else { "${to}" }
+        .Flag => if r.usual == "true" { "false" } else { "true" }
+        .Text => "\"other\""
+        .Color => "\"#010203\""
+        .Word { of } => {
+            let words = std.text.split(of, " ")
+            "\"${if r.usual == "\"${words[0]}\"" { words[1] } else { words[0] }}\""
+        }
+        .Reals => "[0.25, 0.5]"
+        .Words | .Command => "[\"spawn\", \"/none\"]"
+    }
+}
+
+test "every key has one row, in a table of the file, and a default that is one" {
+    let notes: Vec<str> = []
+    for i in 0..ROWS.len() {
+        let r: view Row = ROWS[i]
+        assert place(r.key) == i && row(r.name) == .Some(i)
+        assert SECTIONS.any({ s => r.of(s.name) && s.says is .Rows })
+        let root = toml.parse_bytes(std.bytes.of_str("v = ${r.usual}"))?
+        let .Table { entries } = root else { assert false; return }
+        let .Is { value } = r.read(entries[0].value, mut notes)? else { assert false; return }
+        if !(r.kind is .Real { .. } | .Command) { assert "${r.name} ${value.spelled()}" == "${r.name} ${r.usual}" }
+        // What is said of the range is the range.
+        let (from, to) = match r.kind { .Whole { from, to, .. } => ("${from}", "${to}"), .Real { from, to, .. } => ("${from}", "${to}"), _ => ("", "") }
+        if r.tail.contains("clamped") { assert r.tail[r.tail.find("clamped") ?? 0..] == std.text.replace("clamped ${from}..=${to}", ".0", "") }
+    }
+    assert notes.is_empty()
+}
+
+test "help names every table once" {
+    let named = titles()
+    assert named.len() == SECTIONS.len()
+    for s in SECTIONS { assert named.contains(if s.of == "" { "[${s.name}]" } else { "[[${s.name}]]" }) }
+}
+
+test "the printed file is the defaults, and with every line of it taken up still is" {
+    provide { scoot.keys.Xkb } {
+        let text = default_file()
+        let plain = scoot.options.parse(std.bytes.of_str(text))?
+        assert plain.values == scoot.options.usual().values && plain.notes.is_empty()
+        // The rest is prose and examples.
+        let (taken, table) = ("", "")
+        for l in std.text.lines(text) {
+            if l == "" { table = "" }
+            if l.starts_with("[") {
+                table = l[1..l.len() - 1].clone()
+                taken.push("${l}\n")
+                continue
+            }
+            let bare = scootctl.after(l, "# ") ?? ""
+            let key = bare[..bare.find(" = ") ?? 0]
+            if row("${table}.${key}") is .Some(_) || table == "binds" && bare.starts_with("\"") { taken.push("${bare}\n") }
+        }
+        let o = scoot.options.parse(std.bytes.of_str(taken)) catch { scoot.options.Refused { why } => { assert why == ""; return } }
+        assert o.notes.is_empty() && o.later.is_empty()
+        for i in 0..ROWS.len() { assert ROWS[i].open || o.values[i] == plain.values[i] }
+        let t = scoot.bind.Table.built_in()?
+        let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
+        let same = scoot.bind.Table.built_in()?
+        same.apply(o.binds, mut skipped, mut notes)
+        assert o.binds.len() == t.len() && skipped.is_empty() && notes.is_empty() && same.same(t)
+    }
+}
+
+namespace scoot.server
+
+test "every key is read, and a reload names it and no other" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("")?
+        assert r.reload() == "|"
+        for row in scoot.settings.ROWS {
+            let cut = row.name.find(".") ?? 0
+            r.config("[${row.name[..cut]}]\n${row.name[cut + 1..]} = ${scoot.settings.other(row)}\n")?
+            let says = r.reload()
+            let name = if scoot.settings.whole(row.name[..cut]) { row.name[..cut].clone() } else { row.name.clone() }
+            if row.when is .Start { because, .. } { assert says == "|${name} (takes effect on restart: ${because})" } else if row.when is .Missing { assert says == "|${name} (this scoot cannot do it yet)" } else if row.key is .Autostart { assert says.starts_with("|autostart.commands (spawn ") || says == "|" } else { assert says == "${name}|" }
+            r.config("")?
+            let back = r.reload()
+            assert back == (if row.when is .Start { .. } || row.key is .Autostart { "|" } else { "${name}|" })
+        }
+        r.close()
+    } }
+}

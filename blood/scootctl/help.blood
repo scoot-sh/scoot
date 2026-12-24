@@ -1,9 +1,11 @@
 /// The help pages of `msg`, made from the tables.
 namespace scootctl
 
-const EXIT_CODES: [str; 3] = ["success: the reply is on stdout (help and --version count)",
+pub const EXIT_CODES: [str; 3] = ["success: the reply is on stdout (help and --version count)",
     "the request failed: no daemon, a refused request, a failed write",
     "usage error: an unknown verb, flag or value (the error names it)"]
+
+pub const SCHEMA: u64 = 1
 
 struct Named { name: str, about: str }
 
@@ -20,13 +22,29 @@ pub fn help_page(words: [str]) -> str fails { Usage } {
     if words.len() > 1 { fail unknown(words[1]) }
     let word = words[0]
     if word == "--json" { return help_json() }
-    if topic(word) is .Some(page) { return page }
-    if REQUESTS.find_index({ d => d.verb == word }) is .Some(i) { return verb_page(i) }
-    let known: Vec<str> = []
-    for t in TOPICS { known.push(t.clone()) }
-    for d in REQUESTS { known.push(d.verb.clone()) }
+    if page_of(word) is .Some(page) { return page }
+    let known = known_pages()
     known.push("--json")
     fail hinted("help topic", word, known, "scoot msg help")
+}
+
+/// The page of a topic or a request.
+pub fn page_of(word: str) -> Option<str> {
+    if topic(word) is .Some(page) { return .Some(page) }
+    let i = REQUESTS.find_index({ d => d.verb == word }) ?? return .None
+    .Some(verb_page(i))
+}
+
+/// What a request does, in a line.
+pub fn about(verb: str) -> Option<str> {
+    let i = REQUESTS.find_index({ d => d.verb == verb }) ?? return .None
+    .Some(REQUESTS[i].description.clone())
+}
+
+pub fn known_pages() -> Vec<str> {
+    let known = [ t.clone() for t in TOPICS ]
+    for d in REQUESTS { known.push(d.verb.clone()) }
+    known
 }
 
 pub fn usage() -> str {
@@ -84,9 +102,15 @@ priv fn verb_page(i: u64) -> str {
     "${d.verb}:\n    ${d.syntax}\n    ${d.description} -- e.g. `${d.example}`\n    Reply: ${d.reply}\n"
 }
 
-/// The same for a program. The members are in the order of their names.
 priv fn help_json() -> str {
     let out = std.bytes.Bytes.new()
+    put_help(mut out)
+    // No newline at the end: Rust prints none.
+    std.bytes.Bytes.into_str_lossy(scoot_look.pretty(out.view_of()))
+}
+
+/// The same for a program. The members are in the order of their names.
+pub fn put_help(mut out: std.bytes.Bytes) {
     out.push_byte('{')
     ipc.put_text(mut out, "about", "remote-control client for the scoot Wayland compositor")
     ipc.key(mut out, "actions")
@@ -132,15 +156,14 @@ priv fn help_json() -> str {
     }
     out.push_byte(']')
     // Of this document: a script can refuse one it does not know.
-    ipc.put_whole(mut out, "schema_version", 1)
+    ipc.put_whole(mut out, "schema_version", SCHEMA)
     ipc.put_texts(mut out, "topics", ["requests", "actions", "exit-codes", "environment"])
     ipc.put_texts(mut out, "usage", ["scoot msg REQUEST", "scoot msg --help [--json]", "scoot msg help [TOPIC|VERB|--json]"])
     out.push_byte('}')
-    // No newline at the end: Rust prints none.
-    std.bytes.Bytes.into_str_lossy(scoot_look.pretty(out.view_of()))
 }
 
-priv fn open(mut out: std.bytes.Bytes, i: u64) {
+/// Begins an object in a list.
+pub fn open(mut out: std.bytes.Bytes, i: u64) {
     if i > 0 { out.push_byte(',') }
     out.push_byte('{')
 }

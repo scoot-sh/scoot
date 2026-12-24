@@ -1,54 +1,22 @@
 /// scoot, the Wayland compositor.
 namespace scoot
 
-const USAGE: str = """
-    usage: scoot --headless|--nested [--width N] [--height N] [OPTIONS] [-- COMMAND...]
-           scoot --tty [--gpu PATH] [--mode WxH] [OPTIONS] [-- COMMAND...]
-           scoot --version
-
-    Runs a Wayland compositor without a screen, as a window in the one that
-    $$WAYLAND_DISPLAY names, or on this terminal's screen, which Ctrl+Alt+F1 to
-    F12 leave. Clients find it at
-    $$XDG_RUNTIME_DIR/wayland-N, the first N that is free; `scoot msg` talks to it at
-    PATH ($$SCOOT_SOCKET, or $$XDG_RUNTIME_DIR/scoot.sock).
-
-      --width N     1 to 65535 pixels (default 1600)
-      --height N    1 to 65535 pixels (default 1000)
-      --outputs N   1 to 8 of them, from left to right, with --headless
-      --gpu PATH    the card to drive, such as /dev/dri/card1
-      --mode WxH    the screen's size, if it has that (default its own choice)
-      --config PATH the settings, instead of $$XDG_CONFIG_HOME/scoot/config.toml
-      --socket PATH where `scoot msg` finds it
-      --private-look  a look state of its own, as with --headless: a change
-                    of look ends with the session
-      --renderer R  cpu, gpu or auto: who draws the frames (default auto, or
-                    $$SCOOT_RENDERER)
-      --xwayland    X11 programs can run too: Xwayland starts with the first
-      -- COMMAND    run once it is up, with WAYLAND_DISPLAY set
-
-    """
-
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let given = std.os.args()
+    // A reader that has had enough is no reason to die.
+    std.sys.Process.ignore_sigpipe()
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
-        std.sys.Process.ignore_sigpipe()
         return provide { looks.Programs, ipc.Wire } { scootctl.halves(given) }
     }
-    if given.len() > 0 && given[0] == "--version" {
-        std.sys.Stdio.write_out("scoot ${scootkit.version.VERSION} (ipc protocol ${ipc.PROTOCOL_VERSION})\n") ?? ()
-        return 0
-    }
-    let asked = try { args.parse(given)? } catch {
-        args.Wrong { why } => {
-            std.sys.Stdio.eprintln("scoot: ${why}")
-            return 2
-        }
-    }
-    let .Some(o) = asked else {
-        std.sys.Stdio.write_out(USAGE) ?? ()
-        return 0
-    }
+    try { if provide { keys.Xkb } { front.asked(given)? } { return 0 } } catch { front.Failed { why, code } => {
+        std.sys.Stdio.eprintln("scoot: ${why}")
+        return code
+    } }
+    let o = try { args.parse(given)? } catch { args.Wrong { why } => {
+        std.sys.Stdio.eprintln("scoot: ${why}")
+        return 2
+    } }
     let failed: str = try {
         provide { std.Unsafe } { provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, seatd.Libs, seatd.Mine, seatd.Close, drm.Kernel } { run(o)? } }
         ""
@@ -92,11 +60,11 @@ fn display(dir: str) -> Display needs { std.os.Libc, std.sys.Env } fails { serve
 /// is a mistake to hear of.
 fn gpu(o: args.Args, settings: options.Options, width: i64, height: i64) -> Option<glass.Gpu> needs { std.sys.Env, std.sys.Stdio, scoot_gl.Loader, scoot_gl.Driver } fails { server.Refused } {
     let (request, warning) = renderer.resolve(o.renderer, std.sys.Env.var("SCOOT_RENDERER"))
-    if o.renderer is .None && request is .Auto && settings.at_start("renderer.backend") is .Some(word) { request = renderer.Request.of(word) ?? .Auto }
-    if !warning.is_empty() { std.sys.Stdio.eprintln("scoot: ${warning}") }
+    if o.renderer is .None && request is .Auto && settings.at_start(.Backend) is .Some(word) { request = renderer.Request.of(word) ?? .Auto }
+    if !warning.is_empty() { log.warn("${warning}") }
     if renderer.choose(request, o.what) is .Cpu { .. } { return .None }
     let g = try { glass.Gpu.open(width, height)? } catch { scoot_gl.NoGpu { why } => fail server.Refused { why: "${why}; --renderer cpu needs no GPU at all" } }
-    std.sys.Stdio.eprintln("scoot: the GPU draws: ${g.glass.name}")
+    log.info("the GPU draws: ${g.glass.name}")
     .Some(g)
 }
 
@@ -125,7 +93,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let (width, height) = (o.width.to_i64(), o.height.to_i64())
     let screen: Option<tty.Tty> = .None
     if o.what == .Tty {
-        let t = try { tty.Tty.open(if o.card.is_empty() { settings.at_start("tty.gpu") ?? "" } else { o.card.clone() }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
+        let t = try { tty.Tty.open(if o.card.is_empty() { settings.at_start(.Card) ?? "" } else { o.card.clone() }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
             tty.NoScreen { why } => fail server.Refused { why }
             _ => ?
         }
@@ -136,14 +104,14 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
         screen = .Some(t)
     }
     if o.what != .Tty {
-        if !o.card.is_empty() { std.sys.Stdio.eprintln("scoot: --gpu is only for --tty; ignored") }
-        if o.mode is .Some(_) { std.sys.Stdio.eprintln("scoot: --mode is only for --tty; ignored") }
+        if !o.card.is_empty() { log.warn("--gpu is only for --tty; ignored") }
+        if o.mode is .Some(_) { log.warn("--mode is only for --tty; ignored") }
     }
-    if o.what != .Headless && o.outputs != 1 { std.sys.Stdio.eprintln("scoot: --outputs is only for --headless; ignored") }
+    if o.what != .Headless && o.outputs != 1 { log.warn("--outputs is only for --headless; ignored") }
     let tap = if o.what == .Headless { server.open_plug()? } else { -1 }
     let gpu = gpu(o, settings, width, height)?
     let host: Option<nested.Nested> = if o.what == .Nested { .Some(window(o, dir)?) } else { .None }
-    let stop = sys.stop_signals()?
+    let stop = signal.catch_all()?
     let front = display(dir)?
     let desk = try { desk.Desk.open(socket)? } catch {
         scootkit.control.Unusable { why } => {
@@ -152,6 +120,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
         }
     }
     let told: Vec<str> = ["WAYLAND_DISPLAY=${front.name}", "SCOOT_SOCKET=${socket}"]
+    for x in session.told(std.os.env("XDG_SESSION_TYPE") ?? "", std.os.env("XDG_SESSION_DESKTOP") ?? "") { told.push(x.clone()) }
     if tap >= 0 { told.push("${server.PLUG}=") }
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
     s.gpu = gpu
@@ -160,14 +129,14 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if screen is .Some(t) { s.world.outputs[0].name = t.heads[0].name.clone() }
     s.nested = move host
     s.worn = worn
-    if o.xwayland { settings.xwayland = true }
+    if o.xwayland { settings.switch_on(.Xwayland) }
     s.settle_state(own_state, dir, front.name)
     s.tty = move screen
-    std.sys.Stdio.eprintln("scoot: WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
+    log.info("WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
     s.begin(move settings, if o.config is .Some(_) { o.config.clone() } else { server.config_path() }, if o.what == .Headless { o.outputs } else { 1 })
     if o.command.len() > 0 {
         let why = s.start(o.command)
-        if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}") }
+        if !why.is_empty() { log.warn("${why}") }
     }
     let turn = scootkit.turn.Turn.new<server.Source>()
     while !s.quit { if s.turn(mut turn, stop) { break } }

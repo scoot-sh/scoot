@@ -1,54 +1,16 @@
-/// Settings of the looks and of motion that `scoot.options` has checked and
-/// brought into range, put where they belong.
-namespace scoot.options
-
-/// Takes a checked setting, of which one of the three says it. False when
-/// nothing here obeys it.
-fn Options.style(mut o: Options, key: str, number: f64, word: str, yes: bool) -> bool {
-    match key {
-        "animation.enabled" => { o.motion.on = yes }
-        "animation.duration_ms" => { o.motion.length = std.f64.to_u64(number) * 1_000_000 }
-        "animation.easing" => { o.motion.easing = match word { "linear" => .Linear, "spring" => .Spring, _ => .EaseOut } }
-        "appearance.focus_ring_app_tint" => { o.look.tint = number.to_f32() }
-        "appearance.focus_ring_glow" => { o.look.glow = number.to_f32() }
-        "appearance.window_shadow" => { o.look.shadow = match word { "soft" => .Soft, "deep" => .Deep, "glow" => .Glow, _ => .None } }
-        "appearance.corner_radius" => { o.look.radius = std.f64.to_i64(number) }
-        "appearance.corner_profile" => { o.look.profile = if word == "continuous" { .Continuous } else { .Circular } }
-        "appearance.prefer_no_csd" => { o.look.bare_windows = yes }
-        "xwayland.enabled" => { o.xwayland = yes }
-        "xwayland.fractional" => { o.light = word == "light" }
-        "floating.modifier" => { o.haul_with = scoot.world.modifier_bit(word) }
-        _ => return false
-    }
-    true
-}
-
+/// What a look sets, and motion, put to use.
 namespace scoot.server
 
 /// How windows, the ground and the pointer look: all that a look sets.
-fn Server.take_look(mut s: Server, o: scoot.options.Options, fade: Option<scootkit.ease.Fade>, mut r: Report) needs { std.sys.Env, std.sys.Fs } {
-    let was = s.options.look
-    let _ = r.did(o.look.ring != was.ring, "appearance.focus_ring_width")
-    let _ = r.did(o.look.ring_idle != was.ring_idle, "appearance.focus_ring_inactive_width")
-    let _ = r.did(o.look.active != was.active, "appearance.focus_ring_active_color")
-    let _ = r.did(o.look.idle != was.idle, "appearance.focus_ring_inactive_color")
-    let _ = r.did(o.look.tint != was.tint, "appearance.focus_ring_app_tint")
-    let _ = r.did(o.look.glow != was.glow, "appearance.focus_ring_glow")
-    let _ = r.did(o.look.shadow != was.shadow, "appearance.window_shadow")
-    let _ = r.did(o.look.background != was.background, "appearance.background_color")
-    let _ = r.did(o.look.radius != was.radius, "appearance.corner_radius")
-    let _ = r.did(o.look.profile != was.profile, "appearance.corner_profile")
-    let _ = r.did(o.look.bare_windows != was.bare_windows, "appearance.prefer_no_csd")
+fn Server.take_look(mut s: Server, mut o: scoot.options.Options, fade: Option<scootkit.ease.Fade>, mut r: Report) needs { std.sys.Env, std.sys.Fs } {
+    let _ = r.section(s.options, mut o, "appearance")
     s.world.wear(o.look, fade)
-    let pointer = s.options.pointer.clone()
-    s.take_pointer(pointer, o, mut r)
+    s.take_pointer(o)
 }
 
-fn Server.take_motion(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) {
-    let _ = r.did(o.motion.on != was.motion.on, "animation.enabled")
-    let _ = r.did(o.motion.length != was.motion.length, "animation.duration_ms")
-    let _ = r.did(o.motion.easing != was.motion.easing, "animation.easing")
-    let _ = r.did(o.haul_with != was.haul_with, "floating.modifier")
+fn Server.take_motion(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) {
+    let _ = r.section(was, mut o, "animation")
+    let _ = r.section(was, mut o, "floating")
     s.world.set_motion(o.motion)
     s.world.haul_with = o.haul_with
 }
