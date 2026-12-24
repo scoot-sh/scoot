@@ -22,8 +22,21 @@ screen = struct.pack('<IIIIIHHHHHHIBBBB', 100, 32, 0, 0, 0, 1280, 800, 300, 200,
 body = struct.pack('<IIIIHHBBBBBBBBI', 1, 0x200000, 0x1fffff, 256, 0, 65535, 1, 1, 0, 0, 32, 32, 8, 255, 0) + struct.pack('<BBBBI', 24, 32, 32, 0, 0) + screen
 wm.sendall(struct.pack('<BBHHH', 1, 0, 11, 0, len(body) // 4) + body)
 if mode[0] == 'stops': time.sleep(1000)
-wm.setblocking(False)
 seq = 0
+if mode[0] == 'liar':
+    # Knows names and extensions, then says what it likes about the rest.
+    buffer = b''; names = {}; end = time.time() + 5
+    while time.time() < end:
+        while len(buffer) < 4 or len(buffer) < struct.unpack('<H', buffer[2:4])[0] * 4: buffer += wm.recv(65536)
+        n = struct.unpack('<H', buffer[2:4])[0] * 4; q, buffer = buffer[:n], buffer[n:]; seq += 1
+        def reply(detail, *words): wm.sendall(struct.pack('<BBHI', 1, detail, seq & 0xffff, 0) + struct.pack('<6I', *(words + (0,) * 6)[:6]))
+        if q[0] == 16: reply(0, names.setdefault(q[8:], 100 + len(names)))
+        elif q[0] == 98: reply(0, 1 | (140 + r.randrange(3)) << 8 | 87 << 16)
+        elif q[0] in (3, 14, 15, 17, 20, 23, 43): reply(r.choice([0, 8, 32]), *(r.randrange(1 << 32) if r.random() < .3 else r.randrange(300) for _ in range(6)))
+        elif q[0] >= 128 and q[1] in (0, 4): reply(0, 5, 5)
+        elif r.random() < .3:
+            for _ in range(r.randrange(4)): wm.sendall(struct.pack('<BBH', r.choice([16, 17, 18, 19, 20, 21, 22, 23, 28, 30, 31, 33, 87]), r.randrange(256), seq & 0xffff) + struct.pack('<7I', *(r.choice([0, 1, 256, 0x400001, 0x400002, 0x600001, r.randrange(1 << 32), 100 + r.randrange(90)]) for _ in range(7))))
+wm.setblocking(False)
 while True:
     # Answers and events that nobody asked for, with lengths that are wrong.
     try: seq += len(wm.recv(65536)) // 8

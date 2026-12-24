@@ -70,7 +70,7 @@ esac
 kill -0 $way && echo "the terminal lives"
 awk '/^Pss:/ {s+=$2} END {print "Pss " s " kB"}' /proc/$pid/smaps
 END
-[ $# = 0 ] && set -- missing kill kill-in-drag leaves frozen crowd many flood mute-owner exits silent deaf refuses stops noise "nonsense 1" "nonsense 2" "nonsense 3" "nonsense 4" "nonsense 5" "nonsense 6"
+[ $# = 0 ] && set -- missing kill kill-in-drag leaves frozen crowd many flood mute-owner exits silent deaf refuses stops noise "nonsense 1" "nonsense 2" "liar 1" "liar 2" "liar 3" "liar 4" "liar 5" "liar 6"
 for c in "$@"; do
     echo "--- $c"
     bin=$out/bin; rm -rf "$bin"; mkdir -p "$bin"
