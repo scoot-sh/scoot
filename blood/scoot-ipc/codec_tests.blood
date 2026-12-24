@@ -1,0 +1,139 @@
+/// The codec against what Rust answers, and against damage.
+namespace ipc
+
+/// As the comparison's probes say it: `=` and the message again, or `!` and why
+/// not.
+priv fn outcome(given: str) -> str {
+    let line = std.bytes.of_str(given)
+    try {
+        if line[0] == 'Q' { "=${encode_request(decode_request(line[1..])?).trim()}" } else { "=${encode_response(decode_response(line[1..])?).trim()}" }
+    } catch { Wrong { why, .. } => "!${why}" }
+}
+
+priv fn differing(cases: [Case]) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in cases { if outcome(c.given) != c.answer { out.push("${c.given} gave ${outcome(c.given)}") } }
+    out
+}
+
+test "every message comes back as Rust writes it" { assert differing(TAKEN) == [] }
+
+test "an array is taken where serde takes one" { assert differing(ARRAYS) == [] }
+
+test "what Rust refuses is refused in its words" { assert differing(REFUSED) == [] }
+
+/// Answers of the Rust codec that the generated tables have no example of.
+const HARD: [Case; 9] = [
+    Case { given: "Q[\"pointer_move\",1,2,3]", answer: "!invalid length 3, expected 2 elements in sequence" },
+    Case { given: "Q{\"type\":\"subscribe\",\"events\":[{\"lock\":{}}]}", answer: "={\"type\":\"subscribe\",\"events\":[\"lock\"]}" },
+    Case { given: "Q{\"type\":\"subscribe\",\"events\":[{\"lock\":[]}]}", answer: "!invalid type: sequence, expected unit" },
+    Case { given: "Q{\"type\":\"subscribe\",\"events\":[{\"lock\":{\"a\":1}}]}", answer: "!invalid type: map, expected unit" },
+    Case { given: "Q{\"type\":\"pointer_move\",\"x\":\"\\u0010\\u001f\\u0001\\u007f\",\"y\":1}", answer: "!invalid type: string \"\\u{10}\\u{1f}\\u{1}\\u{7f}\", expected f64" },
+    Case { given: "Q{\"type\":\"action\",\"action\":0,\"direction\":\"left\"}", answer: "={\"type\":\"action\",\"action\":\"focus_column\",\"direction\":\"left\"}" },
+    Case { given: "Q{\"type\":\"action\",\"action\":36}", answer: "!invalid value: integer `36`, expected variant index 0 <= i < 36" },
+    Case { given: "Q{\"type\":\"version\",\"type\"  :\"version\"}", answer: "!duplicate field `type` at line 1 column 26" },
+    Case { given: "Q{\"type\":\"version\",\"n\":1,\"type\"\t : \"version\"}", answer: "!duplicate field `type` at line 1 column 32" }
+]
+
+test "the rarer refusals are Rust's too" { assert differing(HARD) == [] }
+
+test "white space around a message is fine, and any kind after it" {
+    assert outcome("Q \t{\"type\":\"version\"}\r\n") == "={\"type\":\"version\"}"
+    assert outcome("Q{\"type\":\"version\"}\u{a0}\u{2003} \n") == "={\"type\":\"version\"}"
+    assert outcome("Q\u{a0}{\"type\":\"version\"}").starts_with("!not a message")
+    assert outcome("Q").starts_with("!not a message") && outcome("Q\n \n").starts_with("!not a message")
+}
+
+test "nesting has a bottom" {
+    // serde stops at 128 levels, the message's own among them.
+    let deep = "[".repeat(126)
+    let ends = "]".repeat(126)
+    assert outcome("Q{\"type\":\"version\",\"n\":${deep}${ends}}") == "={\"type\":\"version\"}"
+    assert outcome("Q{\"type\":\"version\",\"n\":[${deep}${ends}]}").starts_with("!not a message")
+    assert outcome("Q${"[".repeat(200_000)}").starts_with("!not a message")
+}
+
+test "half a surrogate pair, a bare control character and wrong bytes are damage" {
+    assert outcome("R{\"type\":\"error\",\"message\":\"\\ud834\\udd1e\"}") == "={\"type\":\"error\",\"message\":\"\u{1d11e}\"}"
+    assert outcome("R{\"type\":\"error\",\"message\":\"\\ud834\"}").starts_with("!not a message")
+    assert outcome("R{\"type\":\"error\",\"message\":\"\t\"}").starts_with("!not a message")
+    let refused = try {
+        let _ = decode_response(b"{\"type\":\"error\",\"message\":\"\xff\"}")?
+        false
+    } catch { Wrong { .. } => true }
+    assert refused
+}
+
+test "a picture is base64, whole and strict" {
+    let shot = "R{\"type\":\"screenshot\",\"width\":1,\"height\":2,\"png\":\"PNG\"}"
+    for good in ["", "QUI=", "QUJD", "QQ=="] { assert outcome(shot.replace("PNG", good)) == shot.replace("PNG", good).replace("R{", "={") }
+    for bad in ["QUI", "QUJ=", "Q", "====", "QU I=", "QUI=QUI="] { assert outcome(shot.replace("PNG", bad)) == "!the image is not base64" }
+}
+
+test "numbers without an end are refused where they are read" {
+    assert outcome("Q{\"type\":\"scroll\",\"dx\":1e999,\"dy\":0}") == "!number out of range"
+    assert outcome("Q{\"type\":\"scroll\",\"dx\":1e-999,\"dy\":-0}") == "={\"type\":\"scroll\",\"dx\":0.0,\"dy\":-0.0}"
+    assert encode_request(.Scroll { dx: f64.NAN, dy: -f64.INFINITY }) == "{\"type\":\"scroll\",\"dx\":null,\"dy\":null}\n"
+}
+
+/// `good` with some of its bytes changed, dropped, doubled or cut off.
+priv fn spoilt(mut t: std.Tape, good: str) -> Vec<u8> {
+    let d = std.bytes.of_str(good)
+    let letters = b"{}[]\",:\\0.-eu \x00\xff\xc3"
+    for _ in 0..t.uint_span(1, 5) {
+        if d.len() == 0 { break }
+        let at = t.pick(d.len())
+        match t.pick(4) {
+            0 => d[at] = letters[t.pick(letters.len())]
+            1 => { let _ = d.try_remove(at) }
+            2 => d.push_byte(letters[t.pick(letters.len())])
+            _ => d.truncate(at)
+        }
+    }
+    d
+}
+
+test "damage is refused with a reason or reads as a message" {
+    let doc = std.json.Doc.new()
+    verify.property(seed: 12, trials: 30_000) { mut t =>
+        let good = TAKEN[t.pick(TAKEN.len())].given
+        let d = spoilt(mut t, good[1..])
+        try {
+            // Whatever is taken is a whole message: it survives the way back.
+            if good.starts_with("Q") {
+                let once = encode_request(decode_request_with(mut doc, d)?)
+                encode_request(decode_request_with(mut doc, std.bytes.of_str(once))?) == once
+            } else {
+                let once = encode_response(decode_response_with(mut doc, d)?)
+                encode_response(decode_response_with(mut doc, std.bytes.of_str(once))?) == once
+            }
+        } catch { Wrong { why, .. } => why.len() > 0 }
+    }
+}
+
+/// What the compositor does for each change it tells of.
+@budget(max_heap_allocs: 0)
+fn answer(mut out: std.bytes.Bytes, r: Response, q: Request) {
+    encode_response_into(mut out, r)
+    encode_request_into(mut out, q)
+}
+
+test "a warm encoder takes no memory" {
+    let out = std.bytes.Bytes.new()
+    let columns = decode_response(std.bytes.of_str("{\"type\":\"columns\",\"output\":1,\"name\":\"HEADLESS-1\",\"workspace\":0,\"focused\":1,\"view_x\":0,\"view_width\":1600,\"columns\":[{\"x\":0,\"width\":800,\"windows\":1,\"window\":7,\"app_id\":\"a longer name than fits in place\"}]}"))?
+    let click: Request = .Click { x: 1.5, y: 2.25, button: .Left }
+    encode_response_into(mut out, columns)
+    answer(mut out, columns, click)
+    assert out.len() > 0
+}
+
+/// What the compositor does for each pointer request of an agent.
+@budget(max_heap_allocs: 0)
+fn hear(mut doc: std.json.Doc, line: [u8]) -> bool fails { Wrong } { decode_request_with(mut doc, line)? is .PointerMove { .. } }
+
+test "a warm decoder takes no memory for a request without texts" {
+    let doc = std.json.Doc.new()
+    let line = b"{\"type\":\"pointer_move\",\"x\":812.5,\"y\":44}\n"
+    let _ = decode_request_with(mut doc, line)?
+    let _ = hear(mut doc, line)?
+}

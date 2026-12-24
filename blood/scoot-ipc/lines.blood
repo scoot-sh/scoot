@@ -1,0 +1,55 @@
+/// Bytes in as they come, whole lines out. It knows of no socket, so its tests
+/// can cut a stream anywhere.
+namespace ipc
+
+/// More than the picture of any screen takes.
+pub const MAX_LINE: u64 = 1 << 30
+
+pub struct Lines {
+    /// Handed out up to `from`, and looked through for a line's end up to `seen`.
+    priv have: Vec<u8> = []
+    priv from: u64 = 0
+    priv seen: u64 = 0
+}
+
+/// Where a line lies: valid until more is fed.
+@derive(Copy, Eq)
+pub struct Span { priv from: u64, priv to: u64 }
+
+/// The next line that is whole, without its end.
+pub fn Lines.next(mut l: Lines) -> Option<Span> {
+    let .Some(n) = l.have.view_range(l.seen, l.have.len()).find_byte_opt('\n') else {
+        l.seen = l.have.len()
+        return .None
+    }
+    let line = Span { from: l.from, to: l.seen + n }
+    l.from = line.to + 1
+    l.seen = l.from
+    .Some(line)
+}
+
+/// What is left once nothing more will come: a last line may lack its end.
+pub fn Lines.last(mut l: Lines) -> Option<Span> {
+    if l.from == l.have.len() { return .None }
+    let line = Span { from: l.from, to: l.have.len() }
+    l.from = line.to
+    l.seen = line.to
+    .Some(line)
+}
+
+pub fn Lines.of(l: Lines, at: Span) -> [u8] from { l } { l.have[at.from..at.to] }
+
+/// Takes more in; false once a line has grown past all reason.
+pub fn Lines.feed(mut l: Lines, bytes: [u8]) -> bool {
+    let rest = l.have.len() - l.from
+    if rest + bytes.len() > MAX_LINE { return false }
+    // Never moves more than was handed out since.
+    if l.from > 0 && l.from >= rest {
+        l.have.copy_within(0, l.from, rest)
+        l.have.truncate(rest)
+        l.seen -= l.from
+        l.from = 0
+    }
+    l.have.push_bytes(bytes)
+    true
+}

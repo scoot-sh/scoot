@@ -1,0 +1,44 @@
+/// Every action, for the help pages and the guesses at a typo.
+namespace scootctl
+
+pub struct ActionDoc { pub name: str, pub args: str, pub description: str }
+
+pub const ACTIONS: [ActionDoc; 37] = [
+    ActionDoc { name: "focus-column", args: "left|right", description: "focus the neighbouring column" },
+    ActionDoc { name: "move-column", args: "left|right", description: "move the focused column sideways" },
+    ActionDoc { name: "consume-or-expel", args: "left|right", description: "consume into or expel from the neighbouring column" },
+    ActionDoc { name: "focus-window", args: "up|down", description: "focus the window above or below" },
+    ActionDoc { name: "move-window", args: "up|down", description: "move the focused window up or down" },
+    ActionDoc { name: "focus-workspace", args: "up|down", description: "switch to the workspace above or below" },
+    ActionDoc { name: "move-window-to-workspace", args: "up|down", description: "send the focused window to the workspace above or below" },
+    ActionDoc { name: "focus-window-id", args: "ID", description: "focus a window by id (see `windows`)" },
+    ActionDoc { name: "focus-recent", args: "N", description: "focus the window at rank N of the focus history (1 is the previous window)" },
+    ActionDoc { name: "switcher", args: "next|prev|cancel | commit [ID]", description: "drive the window switcher (Alt+Tab): open or step, focus the selection, or close" },
+    ActionDoc { name: "focus-workspace-index", args: "N [--output ID]", description: "switch to workspace N (0-based) on the focused or named output" },
+    ActionDoc { name: "move-window-to-workspace-index", args: "N", description: "send the focused window to workspace N (0-based)" },
+    ActionDoc { name: "focus-output", args: "ID", description: "focus an output by id (see `outputs`)" },
+    ActionDoc { name: "move-window-to-output", args: "ID", description: "send the focused window to an output by id" },
+    ActionDoc { name: "focus-output-index", args: "N", description: "focus the Nth output (0-based, creation order)" },
+    ActionDoc { name: "move-window-to-output-index", args: "N", description: "send the focused window to the Nth output" },
+    ActionDoc { name: "focus-output-left", args: "(none)", description: "focus the output to the left" },
+    ActionDoc { name: "focus-output-right", args: "(none)", description: "focus the output to the right" },
+    ActionDoc { name: "move-window-to-output-left", args: "(none)", description: "send the focused window to the output on the left" },
+    ActionDoc { name: "move-window-to-output-right", args: "(none)", description: "send the focused window to the output on the right" },
+    ActionDoc { name: "cycle-column-width", args: "(none)", description: "step the focused column through its widths" },
+    ActionDoc { name: "set-column-width", args: "N", description: "set the focused column's width preset by index" },
+    ActionDoc { name: "scroll-view-to-column", args: "N", description: "focus column N (0-based, strip order) and scroll it to the usable edge" },
+    ActionDoc { name: "toggle-fullscreen", args: "(none)", description: "toggle fullscreen on the focused window" },
+    ActionDoc { name: "set-fullscreen", args: "ID on|off", description: "set fullscreen on a window by id" },
+    ActionDoc { name: "toggle-maximize", args: "(none)", description: "toggle maximize on the focused window" },
+    ActionDoc { name: "set-maximized", args: "ID on|off", description: "set maximize on a window by id" },
+    ActionDoc { name: "toggle-floating", args: "(none)", description: "toggle floating on the focused window" },
+    ActionDoc { name: "set-floating", args: "ID on|off", description: "set floating on a window by id" },
+    ActionDoc { name: "toggle-floating-focus", args: "(none)", description: "toggle focus between floating and tiled windows" },
+    ActionDoc { name: "move-floating", args: "ID X Y", description: "move a floating window to logical coordinates" },
+    ActionDoc { name: "resize-floating", args: "ID WIDTH HEIGHT", description: "resize a floating window" },
+    ActionDoc { name: "close", args: "(none)", description: "close the focused window" },
+    ActionDoc { name: "spawn", args: "COMMAND...", description: "run a program (the rest of the line is the command)" },
+    ActionDoc { name: "show-keymap", args: "(none)", description: "open the live keymap in a terminal (a pager; follows Super+Return)" },
+    ActionDoc { name: "lock", args: "(none)", description: "lock the session (the [lock] command); a no-op while locked" },
+    ActionDoc { name: "quit", args: "(none)", description: "quit the compositor" }
+]

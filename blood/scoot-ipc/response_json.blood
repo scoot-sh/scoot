@@ -1,0 +1,275 @@
+/// Answers and events as JSON.
+namespace ipc
+
+pub const RESPONSES: [str; 31] = [
+    "ok", "version", "outputs", "windows", "screenshot", "idle", "warning", "reloaded", "subscribed", "output_removed",
+    "output_restored", "output_changed", "output_added", "keyboard", "keyboard_changed", "workspaces", "columns",
+    "switcher", "accessibility", "locked", "lock_changed", "look_changed", "binds", "look_applied", "looks",
+    "shortcuts", "shortcut_activated", "shortcut_deactivated", "shortcuts_changed", "toast", "error",
+]
+
+/// Its place in `RESPONSES`.
+pub fn Response.tag(r: Response) -> u64 {
+    match r {
+        .Ok { .. } => 0
+        .Version { .. } => 1
+        .Outputs(_) => 2
+        .Windows(_) => 3
+        .Screenshot(_) => 4
+        .Idle { .. } => 5
+        .Warning { .. } => 6
+        .Reloaded(_) => 7
+        .Subscribed(_) => 8
+        .OutputRemoved(_) => 9
+        .OutputRestored { .. } => 10
+        .OutputChanged(_) => 11
+        .OutputAdded(_) => 12
+        .Keyboard(_) => 13
+        .KeyboardChanged(_) => 14
+        .Workspaces(_) => 15
+        .Columns(_) => 16
+        .Switcher(_) => 17
+        .Accessibility { .. } => 18
+        .Locked { .. } => 19
+        .LockChanged { .. } => 20
+        .LookChanged { .. } => 21
+        .Binds { .. } => 22
+        .LookApplied { .. } => 23
+        .Looks { .. } => 24
+        .Shortcuts(_) => 25
+        .ShortcutActivated(_) => 26
+        .ShortcutDeactivated(_) => 27
+        .ShortcutsChanged => 28
+        .Toast(_) => 29
+        .Error { .. } => 30
+    }
+}
+
+/// Appends the message as one object.
+pub fn Response.put(r: Response, mut out: std.bytes.Bytes) {
+    out.push_byte('{')
+    put_text(mut out, "type", RESPONSES[r.tag()])
+    match r {
+        .Ok { locked } => put_bool(mut out, "locked", locked)
+        .Version { version, protocol } => {
+            put_text(mut out, "version", version)
+            put_whole(mut out, "protocol", protocol.to_u64())
+        }
+        .Outputs(all) => put_output_snapshots(mut out, "outputs", all)
+        .Windows(all) => put_window_snapshots(mut out, "windows", all)
+        .Screenshot(v) => v.put(mut out)
+        .Idle { waited_ms } => put_whole(mut out, "waited_ms", waited_ms)
+        .Warning { message } => put_text(mut out, "message", message)
+        .Reloaded(v) => v.put(mut out)
+        .Subscribed(events) => put_events(mut out, events)
+        .OutputRemoved(v) => v.put(mut out)
+        .OutputRestored { was, moved } => {
+            was.put(mut out)
+            put_whole(mut out, "moved", moved)
+        }
+        .OutputChanged(v) => v.put(mut out)
+        .OutputAdded(v) => v.put(mut out)
+        .Keyboard(v) => v.put(mut out)
+        .KeyboardChanged(v) => v.put(mut out)
+        .Workspaces(v) => v.put(mut out)
+        .Columns(v) => v.put(mut out)
+        .Switcher(v) => v.put(mut out)
+        .Accessibility { reduce_transparency } => put_bool(mut out, "reduce_transparency", reduce_transparency)
+        .Locked { locked } => put_bool(mut out, "locked", locked)
+        .LockChanged { locked } => put_bool(mut out, "locked", locked)
+        .LookChanged { name, source_hash } => {
+            put_text_or_null(mut out, "name", name)
+            put_text(mut out, "source_hash", source_hash)
+        }
+        .Binds { bindings, skipped } => {
+            put_bind_rows(mut out, "bindings", bindings)
+            put_skipped_binds(mut out, "skipped", skipped)
+        }
+        .LookApplied { name, applied, refused, shadowed } => {
+            put_text(mut out, "name", name)
+            put_texts(mut out, "applied", applied)
+            put_texts(mut out, "refused", refused)
+            put_texts(mut out, "shadowed", shadowed)
+        }
+        .Looks { looks, active, state_dir } => {
+            put_look_entrys(mut out, "looks", looks)
+            put_text_or_null(mut out, "active", active)
+            put_text(mut out, "state_dir", state_dir)
+        }
+        .Shortcuts(all) => put_shortcut_infos(mut out, "shortcuts", all)
+        .ShortcutActivated(v) => v.put(mut out)
+        .ShortcutDeactivated(v) => v.put(mut out)
+        .ShortcutsChanged => {}
+        .Toast(v) => v.put(mut out)
+        .Error { message } => put_text(mut out, "message", message)
+    }
+    out.push_byte('}')
+}
+
+pub fn Response.read(node: std.json.DocNode) -> Response fails { Wrong } {
+    match tagged(node, 0, "type", RESPONSES, "Response", false)? {
+        0 => {
+            let w = Walk.over(node, 1, "struct variant Response::Ok", ["locked"], "~")?
+            let locked: bool = false
+            while w.next()? is .Some(h) { locked = truth(h.value)? }
+            w.finish()?
+            .Ok { locked }
+        }
+        1 => {
+            let w = Walk.over(node, 1, "struct variant Response::Version", ["version", "protocol"], "!!")?
+            let version: str = ""
+            let protocol: u32 = 0
+            while w.next()? is .Some(h) {
+                match h.at {
+                    0 => version = text(h.value)?
+                    _ => protocol = small(h.value)?
+                }
+            }
+            w.finish()?
+            .Version { version, protocol }
+        }
+        2 => {
+            let w = Walk.over(node, 1, "struct variant Response::Outputs", ["outputs"], "!")?
+            let all: Vec<OutputSnapshot> = []
+            while w.next()? is .Some(h) { all = read_output_snapshots(h.value)? }
+            w.finish()?
+            .Outputs(all)
+        }
+        3 => {
+            let w = Walk.over(node, 1, "struct variant Response::Windows", ["windows"], "!")?
+            let all: Vec<WindowSnapshot> = []
+            while w.next()? is .Some(h) { all = read_window_snapshots(h.value)? }
+            w.finish()?
+            .Windows(all)
+        }
+        4 => .Screenshot(Screenshot.read(node)?)
+        5 => {
+            let w = Walk.over(node, 1, "struct variant Response::Idle", ["waited_ms"], "!")?
+            let waited_ms: u64 = 0
+            while w.next()? is .Some(h) { waited_ms = whole(h.value)? }
+            w.finish()?
+            .Idle { waited_ms }
+        }
+        6 => {
+            let w = Walk.over(node, 1, "struct variant Response::Warning", ["message"], "!")?
+            let message: str = ""
+            while w.next()? is .Some(h) { message = text(h.value)? }
+            w.finish()?
+            .Warning { message }
+        }
+        7 => .Reloaded(Reloaded.read(node)?)
+        8 => .Subscribed(read_events(node, "struct variant Response::Subscribed")?)
+        9 => .OutputRemoved(OutputGone.read(node, false)?.0)
+        10 => {
+            let (was, moved) = OutputGone.read(node, true)?
+            .OutputRestored { was, moved }
+        }
+        11 => .OutputChanged(OutputShape.read(node, "struct OutputChanged")?)
+        12 => .OutputAdded(OutputShape.read(node, "struct OutputAdded")?)
+        13 => .Keyboard(KeyboardLayout.read(node)?)
+        14 => .KeyboardChanged(KeyboardLayout.read(node)?)
+        15 => .Workspaces(WorkspaceSnapshot.read(node)?)
+        16 => .Columns(ColumnsSnapshot.read(node)?)
+        17 => .Switcher(SwitcherState.read(node)?)
+        18 => {
+            let w = Walk.over(node, 1, "struct variant Response::Accessibility", ["reduce_transparency"], "~")?
+            let reduce_transparency: bool = false
+            while w.next()? is .Some(h) { reduce_transparency = truth(h.value)? }
+            w.finish()?
+            .Accessibility { reduce_transparency }
+        }
+        19 => {
+            let w = Walk.over(node, 1, "struct variant Response::Locked", ["locked"], "!")?
+            let locked: bool = false
+            while w.next()? is .Some(h) { locked = truth(h.value)? }
+            w.finish()?
+            .Locked { locked }
+        }
+        20 => {
+            let w = Walk.over(node, 1, "struct variant Response::LockChanged", ["locked"], "!")?
+            let locked: bool = false
+            while w.next()? is .Some(h) { locked = truth(h.value)? }
+            w.finish()?
+            .LockChanged { locked }
+        }
+        21 => {
+            let w = Walk.over(node, 1, "struct variant Response::LookChanged", ["name", "source_hash"], "?!")?
+            let name: Option<str> = .None
+            let source_hash: str = ""
+            while w.next()? is .Some(h) {
+                match h.at {
+                    0 => name = maybe_text(h.value)?
+                    _ => source_hash = text(h.value)?
+                }
+            }
+            w.finish()?
+            .LookChanged { name, source_hash }
+        }
+        22 => {
+            let w = Walk.over(node, 1, "struct variant Response::Binds", ["bindings", "skipped"], "!!")?
+            let bindings: Vec<BindRow> = []
+            let skipped: Vec<SkippedBind> = []
+            while w.next()? is .Some(h) {
+                match h.at {
+                    0 => bindings = read_bind_rows(h.value)?
+                    _ => skipped = read_skipped_binds(h.value)?
+                }
+            }
+            w.finish()?
+            .Binds { bindings, skipped }
+        }
+        23 => {
+            let w = Walk.over(node, 1, "struct variant Response::LookApplied", ["name", "applied", "refused", "shadowed"], "!!!!")?
+            let name: str = ""
+            let applied: Vec<str> = []
+            let refused: Vec<str> = []
+            let shadowed: Vec<str> = []
+            while w.next()? is .Some(h) {
+                match h.at {
+                    0 => name = text(h.value)?
+                    1 => applied = texts(h.value)?
+                    2 => refused = texts(h.value)?
+                    _ => shadowed = texts(h.value)?
+                }
+            }
+            w.finish()?
+            .LookApplied { name, applied, refused, shadowed }
+        }
+        24 => {
+            let w = Walk.over(node, 1, "struct variant Response::Looks", ["looks", "active", "state_dir"], "!?!")?
+            let looks: Vec<LookEntry> = []
+            let active: Option<str> = .None
+            let state_dir: str = ""
+            while w.next()? is .Some(h) {
+                match h.at {
+                    0 => looks = read_look_entrys(h.value)?
+                    1 => active = maybe_text(h.value)?
+                    _ => state_dir = text(h.value)?
+                }
+            }
+            w.finish()?
+            .Looks { looks, active, state_dir }
+        }
+        25 => {
+            let w = Walk.over(node, 1, "struct variant Response::Shortcuts", ["shortcuts"], "!")?
+            let all: Vec<ShortcutInfo> = []
+            while w.next()? is .Some(h) { all = read_shortcut_infos(h.value)? }
+            w.finish()?
+            .Shortcuts(all)
+        }
+        26 => .ShortcutActivated(ShortcutEvent.read(node, "struct variant Response::ShortcutActivated")?)
+        27 => .ShortcutDeactivated(ShortcutEvent.read(node, "struct variant Response::ShortcutDeactivated")?)
+        28 => {
+            no_more(node, 1)?
+            .ShortcutsChanged
+        }
+        29 => .Toast(Toast.read(node)?)
+        _ => {
+            let w = Walk.over(node, 1, "struct variant Response::Error", ["message"], "!")?
+            let message: str = ""
+            while w.next()? is .Some(h) { message = text(h.value)? }
+            w.finish()?
+            .Error { message }
+        }
+    }
+}

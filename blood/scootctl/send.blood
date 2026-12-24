@@ -1,0 +1,88 @@
+/// One request, one reply: what `msg` does once it knows what to ask.
+namespace scootctl
+
+/// The request ran and did not end well.
+pub struct Failed { pub why: str }
+
+pub fn run(job: Job) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Failed } {
+    match job {
+        .LockAndWait => lock_and_wait()?
+        .Follow(events) => follow(events)?
+        .Show(q) => tell(ask(q)?, .None, true)?
+        .Raw(q) => tell(ask(q)?, .None, false)?
+        .Save { request, path } => tell(ask(request)?, .Some(path.clone()), true)?
+    }
+}
+
+/// Prints an answer by what it is, not by what was asked.
+priv fn tell(reply: ipc.Response, file: Option<str>, table: bool) needs { std.sys.Stdio, std.os.Libc } fails { Failed } {
+    match reply {
+        .Error { message } => fail Failed { why: message.clone() }
+        .Screenshot(shot) => picture(shot, file)?
+        .Binds { bindings, skipped } if table => say("${binds_table(bindings, skipped)}\n")?
+        _ => {
+            // Also for a reader who only looks at the JSON.
+            if reply is .Warning { message } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("warning: ${message}\n")) ?? () }
+            say(shown(reply))?
+        }
+    }
+}
+
+priv fn ask(q: ipc.Request) -> ipc.Response needs { std.sys.Env, std.sys.Clock, std.os.Libc, ipc.Wire } fails { Failed } {
+    try {
+        let c = ipc.Client.connect_default()?
+        defer c.close()
+        c.request(q)?
+    } catch { ipc.Lost { why, .. } => fail Failed { why } }
+}
+
+/// Prints each event on a line, until the compositor ends it.
+priv fn follow(events: [ipc.EventKind]) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Failed } {
+    let kinds: Vec<ipc.EventKind> = []
+    for k in events { kinds.push(k) }
+    let line = std.bytes.Bytes.new()
+    let doc = std.json.Doc.new()
+    try {
+        let c = ipc.Client.connect_default()?
+        defer c.close()
+        let first = c.request(.Subscribe(kinds))?
+        if first is .Error { message } { fail Failed { why: message.clone() } }
+        if !(first is .Subscribed(_)) { fail Failed { why: unfit("a subscription answer", first) } }
+        ipc.encode_response_into(mut line, first)
+        write(line.view_of())?
+        while c.next_with(mut doc)? is .Some(event) {
+            ipc.encode_response_into(mut line, event)
+            write(line.view_of())?
+        }
+    } catch {
+        ipc.Lost { why, .. } => fail Failed { why }
+        Failed { why } => fail Failed { why }
+    }
+}
+
+priv fn picture(shot: ipc.Screenshot, out: Option<str>) needs { std.os.Libc } fails { Failed } {
+    let .Some(path) = out else { return write(shot.png)? }
+    try {
+        let f = std.os.open(path, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o666)?
+        defer std.os.close_quiet(f)
+        std.os.write_all(f, shot.png)?
+    } catch { std.os.Errno { code } => fail Failed { why: ipc.os_error(code) } }
+    say("${shot.width}x${shot.height}, ${shot.png.len()} bytes -> ${path}\n")?
+}
+
+/// A reply for reading, with its line's end.
+pub fn shown(r: ipc.Response) -> str {
+    let line = std.bytes.Bytes.new()
+    ipc.encode_response_into(mut line, r)
+    std.bytes.Bytes.into_str_lossy(pretty(line.view_of()))
+}
+
+pub fn say(text: str) needs { std.os.Libc } fails { Failed } { write(std.bytes.of_str(text))? }
+
+/// A reader that has gone has what it wanted: `| head -1` is no failure. Nor is
+/// an output that was closed from the start.
+pub fn write(bytes: [u8]) needs { std.os.Libc } fails { Failed } {
+    try { std.os.write_raw_all(1, bytes)? } catch {
+        std.os.Errno { code } => { if code != std.os.EPIPE && code != std.os.EBADF { fail Failed { why: ipc.os_error(code) } } }
+    }
+}

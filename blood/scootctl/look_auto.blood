@@ -1,0 +1,108 @@
+/// The words after `look auto`: two looks, and what changes between them.
+namespace scootctl
+
+struct Auto {
+    light: Option<str> = .None
+    dark: Option<str> = .None
+    schedule: Option<str> = .None
+    latitude: Option<str> = .None
+    longitude: Option<str> = .None
+    portal: bool = false
+    sun: bool = false
+    off: bool = false
+}
+
+/// `fire` is what the installed unit runs: it cannot be asked to remove itself.
+priv fn auto(mut w: Words, fire: bool) fails { Usage } {
+    let missing_value = "a value after --light, --dark, --schedule, --latitude or --longitude"
+    let a = Auto {}
+    let given = ""
+    while w.next() is .Some(word) {
+        if !given.is_empty() { given.push(" ") }
+        given.push(word)
+        if word == "--off" && !fire {
+            a.off = true
+        } else if word == "--follow-portal" {
+            if a.portal { fail unknown(word) }
+            a.portal = true
+        } else if word == "--sun" {
+            if a.sun { fail unknown(word) }
+            a.sun = true
+        } else {
+            // Here a value may be empty after `=`.
+            let flag = word.split("=")[0]
+            if !["--light", "--dark", "--schedule", "--latitude", "--longitude"].any({ f => f == flag }) { fail unknown(word) }
+            let value = match after(word, "${flag}=") {
+                .Some(v) => v
+                .None => {
+                    let v = w.need(missing_value)?
+                    given.push(" ${v}")
+                    v
+                }
+            }
+            match flag {
+                "--light" => once(mut a.light, value, word)?
+                "--dark" => once(mut a.dark, value, word)?
+                "--schedule" => once(mut a.schedule, value, word)?
+                "--latitude" => once(mut a.latitude, value, word)?
+                _ => once(mut a.longitude, value, word)?
+            }
+        }
+    }
+    a.check(given, fire)?
+}
+
+priv fn Auto.check(a: Auto, given: str, fire: bool) fails { Usage } {
+    let place = a.latitude is .Some(_) || a.longitude is .Some(_)
+    let timed = a.schedule is .Some(_)
+    let any = a.light is .Some(_) || a.dark is .Some(_) || timed || a.portal || a.sun || place
+    if a.off && any { fail invalid("--off (it takes no other flag)", given) }
+    if a.off || !any && !fire { return }
+    let .Some(light) = a.light else { fail missing("--light NAME") }
+    let .Some(dark) = a.dark else { fail missing("--dark NAME") }
+    if timed && a.portal || timed && a.sun || a.portal && a.sun { fail invalid("--schedule, --sun and --follow-portal (one trigger at a time)", given) }
+    if place && !a.sun { fail invalid("--latitude and --longitude (they belong to --sun)", given) }
+    if !timed && !a.portal && !a.sun { fail missing("--schedule LIGHT_FROM/DARK_FROM, --sun --latitude N --longitude E or --follow-portal") }
+    if a.sun {
+        if a.latitude is .None { fail missing("--latitude DEGREES (with --sun)") }
+        if a.longitude is .None { fail missing("--longitude DEGREES (with --sun)") }
+    }
+    check_name(light)?
+    check_name(dark)?
+    if light == dark { fail invalid("--light and --dark (the two looks must differ)", light) }
+    if a.schedule is .Some(s) { schedule(s)? }
+    if a.sun {
+        degrees(a.latitude ?? "", 90.0, "--latitude (want decimal degrees from -90 to 90, like 51.5074)")?
+        degrees(a.longitude ?? "", 180.0, "--longitude (want decimal degrees from -180 to 180, like -0.1278)")?
+    }
+}
+
+/// `07:00/19:00`.
+priv fn schedule(text: str) fails { Usage } {
+    let cut = text.find("/") catch { std.NotFound {} => fail invalid("--schedule (want LIGHT_FROM/DARK_FROM, like 07:00/19:00)", text) }
+    let light = clock(text[0..cut])?
+    let dark = clock(text[cut + 1..])?
+    if light == dark { fail invalid("--schedule (the two times must differ)", text) }
+}
+
+/// The minute of the day.
+priv fn clock(text: str) -> u64 fails { Usage } {
+    let b = std.bytes.of_str(text)
+    let right = b.len() == 5 && b[2] == ':'
+    for i in [0u64, 1, 3, 4] { right = right && std.text.is_ascii_digit(b[i]) }
+    if right {
+        let hour = (b[0] - '0').to_u64() * 10 + (b[1] - '0').to_u64()
+        let minute = (b[3] - '0').to_u64() * 10 + (b[4] - '0').to_u64()
+        if hour < 24 && minute < 60 { return hour * 60 + minute }
+    }
+    fail invalid("--schedule time (want HH:MM, 00:00 to 23:59, two digits each)", text)
+}
+
+/// Decimal degrees, no more than `limit` from zero: digits, and digits again
+/// if there is a point.
+priv fn degrees(text: str, limit: f64, what: str) fails { Usage } {
+    let digits = after(text, "-") ?? text
+    let right = digits.len() <= 20 && digits.split(".").len() <= 2
+    for part in digits.split(".") { right = right && !part.is_empty() && std.bytes.of_str(part).all({ c => std.text.is_ascii_digit(c) }) }
+    if !right || !(real_of(digits) is .Some(x) && x <= limit) { fail invalid(what, text) }
+}

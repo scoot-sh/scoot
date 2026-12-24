@@ -1,0 +1,46 @@
+/// The two client halves of `scoot`. The compositor itself, `record` and the
+/// top help page are not here.
+namespace scootctl
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    // Or a reader that has gone would end us with a signal.
+    std.sys.Process.ignore_sigpipe()
+    let args: Vec<str> = []
+    for a in std.os.args_bytes() {
+        let word = try { std.text.from_utf8_slice(a.view_of())? } catch { std.Malformed { .. } => return refuse("an argument is not UTF-8", 2) }
+        args.push(word)
+    }
+    if args.len() == 0 { return refuse("missing `msg` or `look` (the rest of scoot is not in this program)", 2) }
+    let rest = args.view_of()[1..]
+    try {
+        match args[0] {
+            "msg" => provide { ipc.Wire } { message(rest)? }
+            "look" => look(rest)?
+            _ => return refuse("`${args[0]}` is not in this program, only `msg` and `look`", 2)
+        }
+        0
+    } catch {
+        Usage { why } => refuse(why, 2)
+        Failed { why } => refuse(why, 1)
+    }
+}
+
+priv fn refuse(why: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str("scoot: ${why}\n")) ?? ()
+    code
+}
+
+priv fn asks_help(word: str) -> bool { word == "--help" || word == "-h" || word == "help" }
+
+priv fn message(args: [str]) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Usage, Failed } {
+    if args.len() > 0 && asks_help(args[0]) { return say(help_page(args[1..])?)? }
+    run(Job.parse(args)?)?
+}
+
+/// Every command is read, so that a wrong one is refused as such; none can
+/// run before the looks themselves are ported.
+priv fn look(args: [str]) needs { std.os.Libc } fails { Usage, Failed } {
+    if args.len() == 0 || asks_help(args[0]) { return say("${LOOK_HELP}\n")? }
+    let command = look_command(args)?
+    fail Failed { why: "`look ${command}` needs scoot-look, which is not ported to Blood yet: use the Rust scoot" }
+}

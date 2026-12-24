@@ -1,0 +1,51 @@
+/// What every scoot command says when it is lost.
+namespace ipc
+
+pub const DOCS_URL: str = "https://www.scoot.sh"
+
+/// The end of a help page.
+pub fn docs_tail(page: str) -> str { "    docs: ${DOCS_URL}/${page}\n    agents start at ${DOCS_URL}/llms.txt\n" }
+
+/// The candidate a mistyped word most likely meant: the first of the nearest,
+/// if it is near for its length.
+pub fn suggest(input: str, candidates: [str]) -> Option<str> {
+    let best: u64 = 0
+    let least: Option<u64> = .None
+    for i in 0..candidates.len() {
+        if candidates[i] == input { continue }
+        let d = distance(input, candidates[i])
+        if !(least is .Some(l) && l <= d) {
+            best = i
+            least = .Some(d)
+        }
+    }
+    let .Some(d) = least else { return .None }
+    let longest = std.num.max(letters(input).len(), letters(candidates[best]).len())
+    let allowance = std.num.min(longest / 4 + 1, 3)
+    if d <= allowance && d < longest { .Some(candidates[best].clone()) } else { .None }
+}
+
+priv fn letters(s: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in s.chars() { out.push(c) }
+    out
+}
+
+/// How many characters must be put in, left out or changed.
+priv fn distance(from: str, to: str) -> u64 {
+    let a = letters(from)
+    let b = letters(to)
+    // One row of the table: `row[j]` is the distance to the first `j` of `b`.
+    let row: Vec<u64> = []
+    for j in 0..=b.len() { row.push(j) }
+    for i in 0..a.len() {
+        let corner = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let changed = corner + (if a[i] == b[j] { 0 } else { 1 })
+            corner = row[j + 1]
+            row[j + 1] = std.num.min(std.num.min(corner, row[j]) + 1, changed)
+        }
+    }
+    row[b.len()]
+}

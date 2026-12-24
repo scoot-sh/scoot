@@ -1,0 +1,7 @@
+/// scoot's own protocol, one JSON object per line each way: what a program can
+/// ask the compositor, what it answers, and the socket they meet on.
+Package {
+    name: "scoot_ipc"
+    ffi: Ffi { symbols: ["send"] }
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

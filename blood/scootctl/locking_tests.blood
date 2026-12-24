@@ -1,0 +1,121 @@
+/// A small session and a client that waits for it to lock, in every order.
+namespace scootctl
+
+@derive(Copy, Eq, Hash)
+priv enum End { Running, Locked, Failed }
+
+@derive(Eq, Hash)
+priv struct World {
+    stage: u8 = 0
+    end: End = .Running
+    locked: bool = false
+    /// Whether it has been locked since the client subscribed.
+    held: bool = false
+    subscribed: bool = false
+    /// Changes told and not yet heard.
+    told: Vec<bool> = []
+    changes: u64 = 0
+}
+
+@derive(Copy, std.Show)
+priv enum Act { Answer, Refuse, Change, Hear, HearOther, Close }
+
+@derive(Copy)
+priv struct Session { changes: u64 }
+
+const STAGES: [Locking; 4] = [.Subscribing, .Commanding, .Probing, .Watching]
+
+priv fn World.hear(mut w: World, r: Option<ipc.Response>) {
+    match STAGES[w.stage.to_u64()].hear(r) {
+        .Go(next) => { for i in 0..4u8 { if STAGES[i.to_u64()] == next { w.stage = i } } }
+        .Locked => { w.end = .Locked }
+        .Failed(_) => { w.end = .Failed }
+    }
+}
+
+impl verify.Model<World, Act> for Session {
+    fn init(_m: Session, mut out: Vec<World>) {
+        out.push(World {})
+        out.push(World { locked: true })
+    }
+
+    fn actions(m: Session, w: World, mut out: Vec<Act>) {
+        if w.end != .Running { return }
+        if w.changes < m.changes { out.push(.Change) }
+        out.push(.Close)
+        if w.stage < 3 {
+            out.push(.Answer)
+            out.push(.Refuse)
+        } else if w.told.len() > 0 {
+            out.push(.Hear)
+        } else {
+            out.push(.HearOther)
+        }
+    }
+
+    fn step(_m: Session, s: World, a: Act) -> Option<World> {
+        let w = s.clone()
+        match a {
+            .Change => {
+                w.changes += 1
+                w.locked = !w.locked
+                w.held = w.held || w.locked && w.subscribed
+                if w.subscribed { w.told.push(w.locked) }
+            }
+            .Close => w.hear(.None)
+            .Refuse => w.hear(.Some(.Error { message: "no" }))
+            .Hear => {
+                let .Some(now) = w.told.try_remove(0) else { return .None }
+                w.hear(.Some(.LockChanged { locked: now }))
+            }
+            .HearOther => w.hear(.Some(.ShortcutsChanged))
+            .Answer => match STAGES[w.stage.to_u64()] {
+                .Subscribing => {
+                    w.subscribed = true
+                    w.held = w.locked
+                    w.hear(.Some(.Subscribed([.Lock])))
+                }
+                .Commanding => w.hear(.Some(.Ok { locked: w.locked }))
+                _ => w.hear(.Some(.Locked { locked: w.locked }))
+            }
+        }
+        .Some(w)
+    }
+
+    fn check(_m: Session, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.end == .Locked && !w.held { broken.push(verify.FailureId.invariant("it says locked only of a session that was", .Custom("wrong"))) }
+        // Or it would wait beside a locked session until the time is up.
+        if w.end == .Running && w.stage == 3 && w.told.len() == 0 && w.locked { broken.push(verify.FailureId.invariant("no lock is missed", .Custom("missed"))) }
+    }
+}
+
+impl verify.Named<Act> for Session {
+    fn action_name(_m: Session, a: Act) -> str { "${a}" }
+}
+
+test "no order of locking, unlocking and answering misses a lock or makes one up" {
+    let found = verify.spec<Session, World, Act>(Session { changes: 4 }).try_explore(name: "lock --wait")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    assert found.space.states_len() == 223
+}
+
+priv fn verdict(l: Locking, r: Option<ipc.Response>) -> str {
+    match l.hear(r) {
+        .Go(next) => "${next}"
+        .Locked => "locked"
+        .Failed(why) => why.clone()
+    }
+}
+
+test "what does not fit is said, and by whom it was closed" {
+    assert verdict(.Subscribing, .Some(.Ok { locked: false })) == "expected a subscription answer, got {\"type\":\"ok\",\"locked\":false}"
+    assert verdict(.Probing, .Some(.Error { message: "x" })) == "expected a lock state, got {\"type\":\"error\",\"message\":\"x\"}"
+    assert verdict(.Subscribing, .Some(.Error { message: "x" })) == "x" && verdict(.Commanding, .Some(.Error { message: "y" })) == "y"
+    assert verdict(.Probing, .None) == "server closed the connection" && verdict(.Watching, .None) == "the compositor closed the connection before the session locked"
+}

@@ -1,0 +1,49 @@
+/// JSON for reading.
+namespace scootctl
+
+/// `json`, which has no spaces, over many lines, two spaces a level. What is
+/// empty stays on its line.
+pub fn pretty(json: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let depth: u64 = 0
+    let quoted = false
+    let i: u64 = 0
+    while i < json.len() {
+        let c = json[i]
+        i += 1
+        if quoted {
+            out.push_byte(c)
+            if c == '\\' && i < json.len() {
+                out.push_byte(json[i])
+                i += 1
+            }
+            quoted = c != '"'
+            continue
+        }
+        if c == '{' || c == '[' {
+            out.push_byte(c)
+            if i < json.len() && (json[i] == '}' || json[i] == ']') {
+                out.push_byte(json[i])
+                i += 1
+                continue
+            }
+            depth += 1
+            line(mut out, depth)
+        } else if c == '}' || c == ']' {
+            if depth > 0 { depth -= 1 }
+            line(mut out, depth)
+            out.push_byte(c)
+        } else {
+            out.push_byte(c)
+            quoted = c == '"'
+            if c == ',' { line(mut out, depth) }
+            if c == ':' { out.push_byte(' ') }
+        }
+    }
+    out
+}
+
+priv fn line(mut out: std.bytes.Bytes, depth: u64) {
+    out.push_byte('\n')
+    for _ in 0..depth { out.push_str("  ") }
+}

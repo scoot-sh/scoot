@@ -1,0 +1,135 @@
+/// The asking side of the socket: enough for a script, or for an app that
+/// waits for its answer.
+namespace ipc
+
+/// The one call here that `std.os` has no safe form of.
+pub extern service Wire {
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+}
+
+/// A write to a compositor that is gone is an error, not a signal; and no
+/// write waits here, but in `poll`, which knows the deadline.
+const MSG_NOSIGNAL: i32 = 0x4000
+const MSG_DONTWAIT: i32 = 0x40
+
+/// Why there is no answer.
+pub struct Lost { pub why: str, pub late: bool = false }
+
+/// The descriptor is linear: a client that is not closed does not compile.
+pub struct Client {
+    priv fd: std.os.Fd
+    priv lines: Lines
+    /// Nothing waits past this moment, on the clock that only goes forward.
+    priv deadline: Option<u64>
+}
+
+/// What the C library calls the error, as Rust's std puts it.
+pub fn os_error(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
+
+pub fn Client.connect(path: [u8], deadline: Option<u64>) -> Client needs { std.os.Libc } fails { Lost } {
+    // The room a socket's address has, with the NUL at its end.
+    if path.len() >= 108 { fail Lost { why: "path must be shorter than SUN_LEN" } }
+    let name = try { std.text.from_utf8_slice(path)? } catch { std.Malformed { .. } => fail Lost { why: "the socket's path is not UTF-8" } }
+    let fd = try { std.os.unix_connect(name)? } catch { std.os.Errno { code } => fail Lost { why: os_error(code) } }
+    Client { fd, lines: Lines {}, deadline }
+}
+
+/// Connects to the socket this process is told of.
+pub fn Client.connect_default() -> Client needs { std.sys.Env, std.os.Libc } fails { Lost } {
+    let .Some(path) = socket_path() else { fail Lost { why: "neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set" } }
+    Client.connect(path.view_of(), .None)?
+}
+
+pub fn Client.close(move c: Client) needs { std.os.Libc } {
+    let Client { fd, .. } = move c
+    std.os.close_quiet(move fd)
+}
+
+/// Sends `q` and waits for one answer.
+pub fn Client.request(mut c: Client, q: Request) -> Response needs { Wire, std.os.Libc, std.sys.Clock } fails { Lost } {
+    c.send(q)?
+    let .Some(r) = c.next()? else { fail Lost { why: "server closed the connection" } }
+    r
+}
+
+pub fn Client.send(mut c: Client, q: Request) needs { Wire, std.os.Libc, std.sys.Clock } fails { Lost } {
+    let line = std.bytes.Bytes.new()
+    encode_request_into(mut line, q)
+    c.send_bytes(line.view_of())?
+}
+
+/// Sends a line as it is.
+pub fn Client.send_bytes(mut c: Client, line: [u8]) needs { Wire, std.os.Libc, std.sys.Clock } fails { Lost } {
+    let at: u64 = 0
+    while at < line.len() {
+        let code: i32 = try {
+            at += Wire.send(c.fd.borrow().raw_fd(), line[at..], MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
+            0
+        } catch { std.os.Errno { code } => code }
+        if code == std.os.EAGAIN {
+            c.wait(4)?
+        } else if code != 0 && code != std.os.EINTR {
+            fail Lost { why: os_error(code) }
+        }
+    }
+}
+
+/// The next message: an answer, or on a subscribed connection an event.
+/// `.None` once the other side closed.
+pub fn Client.next(mut c: Client) -> Option<Response> needs { std.os.Libc, std.sys.Clock } fails { Lost } {
+    let doc = std.json.Doc.new()
+    c.next_with(mut doc)?
+}
+
+/// The same, with a parser that is kept.
+pub fn Client.next_with(mut c: Client, mut doc: std.json.Doc) -> Option<Response> needs { std.os.Libc, std.sys.Clock } fails { Lost } {
+    let ended = false
+    let at = loop {
+        if c.lines.next() is .Some(whole) { break whole }
+        if ended {
+            let .Some(rest) = c.lines.last() else { return .None }
+            break rest
+        }
+        ended = !c.fill()?
+    }
+    let line = c.lines.of(at)
+    try { std.bytes.validate_utf8(line)? } catch { std.Malformed { .. } => fail Lost { why: "stream did not contain valid UTF-8" } }
+    try { .Some(decode_response_with(mut doc, line)?) } catch { Wrong { why, .. } => fail Lost { why } }
+}
+
+/// Reads some more; false at the end.
+priv fn Client.fill(mut c: Client) -> bool needs { std.os.Libc, std.sys.Clock } fails { Lost } {
+    let chunk: [u8; 65_536] = [0; 65_536]
+    loop {
+        if c.deadline is .Some(_) { c.wait(1)? }
+        let got: u64 = try { c.fd.read(mut chunk)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR || code == std.os.EAGAIN { continue }
+                fail Lost { why: os_error(code) }
+            }
+        }
+        if !c.lines.feed(chunk[0..got]) { fail Lost { why: "the compositor sent a line of more than ${MAX_LINE} bytes" } }
+        return got > 0
+    }
+}
+
+/// Waits until the socket can be read (1) or written (4).
+priv fn Client.wait(c: Client, events: i16) needs { std.os.Libc, std.sys.Clock } fails { Lost } {
+    loop {
+        let left: i32 = -1
+        if c.deadline is .Some(until) {
+            let now = std.sys.Clock.now()
+            if now >= until { fail Lost { why: os_error(std.os.EAGAIN), late: true } }
+            // Rounded up, or the last millisecond would be spent asking.
+            left = std.num.min((until - now + 999_999) / 1_000_000, 3_600_000).to_i32()
+        }
+        let fds = std.os.poll_batch_fd(c.fd.borrow(), events)
+        let ready: i32 = try { std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), left)? } catch {
+            std.os.Errno { code } => {
+                if code != std.os.EINTR { fail Lost { why: os_error(code) } }
+                0
+            }
+        }
+        if ready > 0 { return }
+    }
+}

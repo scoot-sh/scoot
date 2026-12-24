@@ -1,0 +1,86 @@
+/// The words of a command line, taken one by one.
+namespace scootctl
+
+pub struct Words { priv all: Vec<str>, priv at: u64 = 0 }
+
+pub fn Words.of(all: [str]) -> Words {
+    let copy: Vec<str> = []
+    for w in all { copy.push(w.clone()) }
+    Words { all: copy }
+}
+
+pub fn Words.next(mut w: Words) -> Option<str> {
+    if w.at == w.all.len() { return .None }
+    w.at += 1
+    .Some(w.all[w.at - 1].clone())
+}
+
+/// The next word, which has to be there: `what` says what it is.
+pub fn Words.need(mut w: Words, what: str) -> str fails { Usage } {
+    let .Some(word) = w.next() else { fail missing(what) }
+    word
+}
+
+/// Refuses a word too many.
+pub fn Words.done(mut w: Words) fails { Usage } { if w.next() is .Some(extra) { fail unknown(extra) } }
+
+/// Words as they would be typed, `between` them.
+pub fn joined(words: [str], between: str) -> str {
+    let out = ""
+    for i in 0..words.len() {
+        if i > 0 { out.push(between) }
+        out.push(words[i])
+    }
+    out
+}
+
+/// All that is left.
+pub fn Words.rest(mut w: Words) -> Vec<str> {
+    let out: Vec<str> = []
+    while w.next() is .Some(word) { out.push(word) }
+    out
+}
+
+/// The value of `flag`, if `word` is that flag: the next word, or what
+/// follows `=`, which must not be empty.
+pub fn Words.value(mut w: Words, word: str, flag: str, what: str) -> Option<str> fails { Usage } {
+    if word == flag { return .Some(w.need(what)?) }
+    let .Some(value) = after(word, "${flag}=") else { return .None }
+    if value.is_empty() { fail missing(what) }
+    .Some(value)
+}
+
+/// What follows `prefix` in `word`.
+pub fn after(word: str, prefix: str) -> Option<str> {
+    try { .Some(word.strip_prefix(prefix)?) } catch { std.NotFound {} => .None }
+}
+
+pub fn Words.whole(mut w: Words, what: str) -> u64 fails { Usage } { whole_word(w.need(what)?, what)? }
+
+pub fn whole_word(word: str, what: str) -> u64 fails { Usage } {
+    let .Some(n) = whole_of(word, 18_446_744_073_709_551_615) else { fail invalid(what, word) }
+    n
+}
+
+pub fn Words.small(mut w: Words, what: str) -> u32 fails { Usage } {
+    let word = w.need(what)?
+    let .Some(n) = whole_of(word, 4_294_967_295) else { fail invalid(what, word) }
+    n.to_u32()
+}
+
+pub fn Words.int(mut w: Words, what: str) -> i32 fails { Usage } {
+    let word = w.need(what)?
+    let .Some(n) = int_of(word) else { fail invalid(what, word) }
+    n
+}
+
+pub fn Words.real(mut w: Words, what: str) -> f64 fails { Usage } {
+    let word = w.need(what)?
+    let .Some(x) = real_of(word) else { fail invalid(what, word) }
+    x
+}
+
+pub fn Words.on_off(mut w: Words, what: str) -> bool fails { Usage } {
+    let word = w.need("on or off")?
+    match word { "on" => true, "off" => false, _ => fail invalid(what, word) }
+}

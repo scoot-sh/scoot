@@ -1,0 +1,41 @@
+namespace ipc
+
+test "however a stream is cut, its lines are the same" {
+    let pieces = ["\n", "a", "bc", "\n\n", "longer than one read\n", ""]
+    verify.property(seed: 2, trials: 20_000) { mut t =>
+        let stream: Vec<u8> = []
+        for _ in 0..t.pick(9) { stream.push_str(pieces[t.pick(pieces.len())]) }
+        let whole = std.text.from_utf8_lossy(stream)
+        let l = Lines {}
+        let got = ""
+        let at: u64 = 0
+        while at < stream.len() {
+            let n = std.num.min(t.uint_span(1, 7), stream.len() - at)
+            if !l.feed(stream.view_range(at, at + n)) { return false }
+            at += n
+            // Asked now or later, all of them or some.
+            for _ in 0..t.pick(4) { if l.next() is .Some(s) { got.push("${std.text.from_utf8_lossy(l.of(s))}\n") } }
+        }
+        while l.next() is .Some(s) { got.push("${std.text.from_utf8_lossy(l.of(s))}\n") }
+        if l.last() is .Some(s) { got.push(std.text.from_utf8_lossy(l.of(s))) }
+        got == whole && l.last() is .None && l.next() is .None
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn pass(mut l: Lines, bytes: [u8]) -> u64 {
+    let n: u64 = 0
+    if l.feed(bytes) { while l.next() is .Some(s) { n += l.of(s).len() } }
+    n
+}
+
+test "warm lines take no memory" {
+    let l = Lines {}
+    let line = b"{\"type\":\"workspaces\",\"output\":1,\"name\":\"DP-1\",\"active\":0,\"counts\":[1]}\nand a half"
+    // Until it holds a line and the half before it.
+    for _ in 0..3 {
+        assert l.feed(line)
+        while l.next() is .Some(_) {}
+    }
+    assert pass(mut l, line) == line.len() - 1
+}

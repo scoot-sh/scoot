@@ -1,0 +1,49 @@
+/// What a program can ask for, one request per line. Coordinates are global
+/// logical pixels, as window rectangles are.
+namespace ipc
+
+/// What a request that says nothing about the pointer gets in a screenshot:
+/// the pointer drawn in, whatever the backend.
+pub const SCREENSHOT_CURSOR_DEFAULT: bool = true
+
+/// An output by its id, or by its connector's name, which outlives a replug.
+@derive(Eq)
+pub enum OutputTarget { Id(u64), Name(str) }
+
+pub enum Request {
+    Version
+    Outputs
+    Windows
+    Action(Action)
+    Screenshot { output: Option<u64>, cursor: Option<bool> }
+    PointerMove { x: f64, y: f64 }
+    PointerButton { button: PointerButton, pressed: bool }
+    /// Move, press and release in one step.
+    Click { x: f64, y: f64, button: PointerButton }
+    Scroll { dx: f64, dy: f64 }
+    Key(KeyCombo)
+    Type(str)
+    WaitIdle { quiet_ms: u64, timeout_ms: u64 }
+    /// Three tags, not one with options: an older server would ignore an
+    /// option and reload what it was told to leave alone.
+    Reload
+    ReloadLook
+    ReloadWaitWallpaper
+    Subscribe(Vec<EventKind>)
+    /// `output` is `.None` for all of them.
+    OutputPower { output: Option<u64>, powered: bool }
+    /// `scale` is `.None` to go back to the config's.
+    OutputScale { output: OutputTarget, scale: Option<f64> }
+    Keyboard
+    Locked
+    Switcher
+    Binds
+    LookApply { name: str, for_ms: Option<u64> }
+    Looks
+    ShortcutRegister { app_id: str, shortcut_id: str, preferred_trigger: Option<str>, description: Option<str> }
+    ShortcutUnregister { app_id: str, shortcut_id: str }
+    Shortcuts
+    /// `combo` is `.None` to unbind.
+    ShortcutBind { app_id: str, shortcut_id: str, combo: Option<KeyCombo> }
+    Toast { source: str, message: Option<str>, value: Option<u32>, max: Option<u32>, muted: bool }
+}

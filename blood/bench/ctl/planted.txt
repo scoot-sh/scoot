@@ -1,0 +1,67 @@
+scoot-ipc/read.blood	if w.seen & bit(i) != 0 {	if false {
+scoot-ipc/read.blood	if w.kinds.byte(i) == '!' && w.seen	if w.kinds.byte(i) == '?' && w.seen
+scoot-ipc/read.blood	if w.kinds.byte(i) != '~' {	if w.kinds.byte(i) == '!' {
+scoot-ipc/read.blood	if extra > 0 {	if extra > 1 {
+scoot-ipc/read.blood	for _ in 0..skip {	for _ in 1..skip {
+scoot-ipc/read.blood	if n > (std.u64.MAX - d) / 10 {	if n >= (std.u64.MAX - d) / 10 {
+scoot-ipc/read.blood	if whole && n > 0 && n <=	if whole && n <=
+scoot-ipc/read.blood	node.as_f64() ?? f64.INFINITY	node.as_f64() ?? 0.0
+scoot-ipc/read.blood	if n >= -0x8000_0000 {	if n > -0x8000_0000 {
+scoot-ipc/read.blood	if n <= 0x7fff_ffff {	if n <= 0x7fff_fffe {
+scoot-ipc/read.blood	under(node, 0xffff_ffff, "u32")	under(node, 0xffff_fffe, "u32")
+scoot-ipc/read.blood	f.value.is_null() || f.value.is_object() && f.value.len() == 0	f.value.is_null()
+scoot-ipc/read.blood	if names.len() == 2 {	if names.len() == 3 {
+scoot-ipc/read.blood	if c >= 16 { out.push_byte('0' + c / 16) }	if c > 16 { out.push_byte('0' + c / 16) }
+scoot-ipc/tag.blood	if at.is_some() { fail	if false { fail
+scoot-ipc/tag.blood	if n < names.len() { return n }	if n <= names.len() { return n }
+scoot-ipc/tag.blood	if whole { p.offset() } else { p.offset() - n }	p.offset()
+scoot-ipc/tag.blood	while end < at && line[end] != ':' { end += 1 }	
+scoot-ipc/write.blood	!= '{' { out.push_byte(',') }	!= '[' { out.push_byte(',') }
+scoot-ipc/key.blood	"super" | "logo" | "meta" | "cmd"	"super" | "logo" | "meta"
+scoot-ipc/key.blood	let name = parts[i].trim()	let name = parts[i].clone()
+scoot-ipc/codec.blood	max_depth: 127	max_depth: 128
+scoot-ipc/codec.blood	max_depth: 127	max_depth: 126
+scoot-ipc/codec.blood	while from > 0 && line[from] & 0xc0 == 0x80 { from -= 1 }	
+scoot-ipc/codec.blood	surrogates: .Reject	surrogates: .Replace
+scoot-ipc/help.blood	if !(least is .Some(l) && l <= d) {	if !(least is .Some(l) && l < d) {
+scoot-ipc/help.blood	longest / 4 + 1, 3)	longest / 3 + 1, 3)
+scoot-ipc/help.blood	d < longest { .Some	true { .Some
+scoot-ipc/lines.blood	        l.seen -= l.from\n	
+scoot-ipc/lines.blood	    l.seen = l.from\n    .Some(line)	    .Some(line)
+scoot-ipc/lines.blood	if l.from == l.have.len() { return .None }	
+scoot-ipc/client.blood	path.len() >= 108	path.len() >= 107
+scoot-ipc/client.blood	MSG_NOSIGNAL | MSG_DONTWAIT	MSG_DONTWAIT
+scoot-ipc/client.blood	MSG_NOSIGNAL | MSG_DONTWAIT	MSG_NOSIGNAL
+scoot-ipc/client.blood	if c.deadline is .Some(_) { c.wait(1)? }	
+scoot-ipc/client.blood	at += Wire.send(	at = Wire.send(
+scoot-ipc/client.blood	try { std.bytes.validate_utf8(line)? } catch { std.Malformed { .. } => fail Lost { why: "stream did not contain valid UTF-8" } }	
+scootctl/number.blood	if n > (most - digit) / 10 { return .None }	if n > most / 10 { return .None }
+scootctl/number.blood	if digits.starts_with("+") { return .None }	
+scootctl/number.blood	if whole.is_empty() && part.is_empty() {	if whole.is_empty() {
+scootctl/number.blood	if n.is_empty() { return .None }	
+scootctl/pretty.blood	if depth > 0 { depth -= 1 }	if depth > 1 { depth -= 1 }
+scootctl/pretty.blood	if c == '\\\\' && i < json.len() {	if false {
+scootctl/binds.blood	const WIDEST: u64 = 28	const WIDEST: u64 = 29
+scootctl/binds.blood	names[i]) == .Greater	names[i]) != .Less
+scootctl/binds.blood	if !unbound(b) { width	if true { width
+scootctl/binds.blood	| "set-maximized"	
+scootctl/request.blood	if on[0] { .LockAndWait } else { .Show(.Action(.Lock)) }	.Show(.Action(.Lock))
+scootctl/request.blood	b.len() <= 32	b.len() <= 33
+scootctl/request.blood	cursor = .Some(false)	cursor = .Some(true)
+scootctl/request.blood	&& x.is_finite())	&& !x.is_nan())
+scootctl/request.blood	if json { .Raw(request) }	if !json { .Raw(request) }
+scootctl/look.blood	if timed && keep {	if false {
+scootctl/look.blood	> 65_535 {	> 65_536 {
+scootctl/look.blood	once(mut out, value, word)?\n        } else if w.value(word, "--width"	out = .Some(value)\n        } else if w.value(word, "--width"
+scootctl/look_auto.blood	hour < 24	hour <= 24
+scootctl/look_auto.blood	if light == dark { fail invalid("--schedule	if false { fail invalid("--schedule
+scootctl/look_auto.blood	x <= limit	x < limit
+scootctl/help.blood	for t in TOPICS { known.push(t.clone()) }	
+scootctl/help.blood	put_whole(mut out, "schema_version", 1)	put_whole(mut out, "schema_version", 2)
+scootctl/locking.blood	if locked { .Locked } else { .Go(.Watching) }\n            _	.Go(.Watching)\n            _
+scootctl/locking.blood	.Subscribed(_) => .Go(.Commanding)	.Subscribed(_) => .Go(.Watching)
+scootctl/locking.blood	&& locked { .Locked }	{ .Locked }
+scootctl/request_docs.blood	screenshot	screenshoot
+scootctl/action_docs.blood	column	colum
+scootctl/look_text.blood	--trust	--trst
+scoot-ipc/lines.blood	if rest + bytes.len() > MAX_LINE	if rest + bytes.len() > 100_000

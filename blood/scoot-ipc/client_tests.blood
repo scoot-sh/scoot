@@ -1,0 +1,172 @@
+/// The client against a socket of our own.
+namespace ipc
+
+/// A client and the other end of its connection, whose listener has gone.
+struct Pair { client: Client, peer: i32 }
+
+priv fn pair(ms: Option<u64>) -> Pair needs { std.sys.Host, std.os.Libc } fails { std.os.Errno, Lost } {
+    let path = "/tmp/scoot-ipc-test-${std.sys.Clock.wall().ns}.sock"
+    let listener = std.os.unix_listen(path, 4)?
+    defer std.os.unlink_quiet(path)
+    defer std.os.close_quiet(move listener)
+    let deadline: Option<u64> = if ms is .Some(n) { .Some(std.sys.Clock.now() + n * 1_000_000) } else { .None }
+    // The kernel completes a connection before anyone accepts it.
+    let client = Client.connect(std.bytes.of_str(path), deadline)?
+    let peer: i32 = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
+    Pair { client, peer }
+}
+
+priv fn shut(fd: i32) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(fd)) }
+
+priv fn Pair.end(move p: Pair) needs { std.os.Libc } {
+    let Pair { client, peer } = move p
+    client.close()
+    shut(peer)
+}
+
+/// The next message, or what is wrong.
+priv fn heard(mut c: Client) -> str needs { std.os.Libc, std.sys.Clock } {
+    try { if c.next()? is .Some(r) { encode_response(r).trim() } else { "end" } } catch { Lost { why, late } => if late { "late" } else { why } }
+}
+
+test "a request goes out as a line and the answer comes back, however it is cut" {
+    provide { std.sys.Host, std.os.Libc, Wire } {
+        let p = pair(.Some(5000))?
+        defer p.end()
+        std.os.write_raw_all(p.peer, b"{\"type\":\"locked\",\"locked\":true}\n{\"type\":\"o")?
+        assert p.client.request(.Locked)? is .Locked { locked: true }
+        let got: [u8; 64] = [0; 64]
+        let n = std.os.Libc.read(p.peer, mut got)?.to_u64()
+        assert got[0..n].eq(b"{\"type\":\"locked\"}\n")
+        std.os.write_raw_all(p.peer, b"k\"}\n{\"type\":\"idle\",\"waited_ms\":3}\n{\"type\":\"shortcuts_changed\"}")?
+        assert heard(mut p.client) == "{\"type\":\"ok\",\"locked\":false}" && heard(mut p.client) == "{\"type\":\"idle\",\"waited_ms\":3}"
+        // The last line may lack its end; then there is nothing.
+        std.os.Libc.shutdown(p.peer, 1)?
+        assert heard(mut p.client) == "{\"type\":\"shortcuts_changed\"}" && heard(mut p.client) == "end" && heard(mut p.client) == "end"
+    }
+}
+
+test "a wrong line is refused and the next one read" {
+    provide { std.sys.Host, std.os.Libc, Wire } {
+        let p = pair(.Some(5000))?
+        defer p.end()
+        std.os.write_raw_all(p.peer, b"\n\xff\n{\"type\":\"nothing\"}\n{\"type\":\"ok\"}\n")?
+        assert heard(mut p.client).starts_with("not a message")
+        assert heard(mut p.client) == "stream did not contain valid UTF-8"
+        assert heard(mut p.client).starts_with("unknown variant `nothing`")
+        assert heard(mut p.client) == "{\"type\":\"ok\",\"locked\":false}"
+    }
+}
+
+test "a long line comes whole" {
+    provide { std.sys.Host, std.os.Libc, Wire } {
+        let p = pair(.Some(5000))?
+        defer p.end()
+        std.os.write_raw_all(p.peer, std.bytes.of_str("{\"type\":\"error\",\"message\":\"${"x".repeat(150_000)}\"}\n"))?
+        assert heard(mut p.client).len() == 150_000 + 29
+    }
+}
+
+test "a compositor that says nothing is given up on in time" {
+    provide { std.sys.Host, std.os.Libc, Wire } {
+        let p = pair(.Some(60))?
+        defer p.end()
+        let from = std.sys.Clock.now()
+        assert heard(mut p.client) == "late"
+        let ms = (std.sys.Clock.now() - from) / 1_000_000
+        assert ms >= 40 && ms < 3000
+    }
+}
+
+test "a compositor that reads nothing is given up on in time, and what it got is in order" {
+    provide { std.sys.Host, std.os.Libc, Wire } {
+        let p = pair(.Some(100))?
+        defer p.end()
+        let words = ""
+        for i in 0..200_000u64 { words.push("${i} ") }
+        let request: Request = .Type(words)
+        let gave_up = try {
+            p.client.send(request)?
+            false
+        } catch { Lost { late, .. } => late }
+        assert gave_up
+        std.os.Libc.shutdown(std.os.BorrowedFd.raw_fd(p.client.fd.borrow()), 1)?
+        let line = encode_request(request)
+        let room: [u8; 65_536] = [0; 65_536]
+        let at: u64 = 0
+        loop {
+            let n = std.os.Libc.read(p.peer, mut room)?.to_u64()
+            if n == 0 { break }
+            assert std.bytes.of_str(line).view_range(at, at + n).eq(room[0..n])
+            at += n
+        }
+        assert at > 0 && at < line.len()
+    }
+}
+
+/// Reads as much as `want` is long: how many of the bytes were others.
+priv fn differ(fd: i32, want: [u8]) -> u64 needs { std.os.Libc } {
+    let room: [u8; 65_536] = [0; 65_536]
+    let at: u64 = 0
+    let wrong: u64 = 0
+    while at < want.len() {
+        let n: u64 = try { std.os.Libc.read(fd, mut room)?.to_u64() } catch { std.os.Errno { .. } => 0 }
+        if n == 0 { return wrong + want.len() - at }
+        if at + n > want.len() || !want[at..at + n].eq(room[0..n]) { wrong += n }
+        at += n
+    }
+    wrong
+}
+
+test "a long request arrives whole at a compositor that reads slowly" {
+    provide { std.sys.Host, std.os.Libc, Wire, std.tasks.PoolTasks } {
+        let p = pair(.Some(5000))?
+        defer p.end()
+        let words = ""
+        for i in 0..200_000u64 { words.push("${i} ") }
+        let request: Request = .Type(words)
+        let line = encode_request(request)
+        let peer = p.peer
+        let wrong: u64 = 99
+        scope {
+            let reader = fork { differ(peer, std.bytes.of_str(line)) }
+            let sent = try {
+                p.client.send(request)?
+                true
+            } catch { Lost { .. } => false }
+            // Or the reader would wait for the rest.
+            if !sent { let _ = std.os.Libc.shutdown(peer, 2) ?? 0 }
+            wrong = std.tasks.Task.join_ok(move reader)
+        }
+        assert wrong == 0
+    }
+}
+
+test "a compositor that has gone is an error, not a signal" {
+    provide { std.sys.Host, std.os.Libc, Wire } {
+        let p = pair(.None)?
+        let Pair { client, peer } = move p
+        shut(peer)
+        let said = try {
+            let _ = client.request(.Version)?
+            ""
+        } catch { Lost { why, .. } => why }
+        assert said == "Broken pipe (os error 32)"
+        client.close()
+    }
+}
+
+priv fn connecting(path: str) -> str needs { std.os.Libc } {
+    try {
+        Client.connect(std.bytes.of_str(path), .None)?.close()
+        "connected"
+    } catch { Lost { why, .. } => why }
+}
+
+test "a socket that is not there says so as Rust does" {
+    provide { std.os.Libc } {
+        assert connecting("/none/of/this") == "No such file or directory (os error 2)"
+        assert connecting("/${"a".repeat(107)}") == "path must be shorter than SUN_LEN"
+        assert connecting("/${"a".repeat(106)}") == "No such file or directory (os error 2)"
+    }
+}
