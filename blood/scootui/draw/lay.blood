@@ -35,6 +35,29 @@ pub fn Layer.lay_row(mut l: Layer, d: i64, from: [u8], s: i64, count: i64, alpha
     }
 }
 
+/// Makes this layer what `from`, as wide, shows from its row `first` on, `alpha`
+/// of 255 of it; nothing where it has no rows.
+pub fn Layer.show(mut l: Layer, from: Layer, first: i64, alpha: u32) {
+    assert l.width == from.width
+    let (across, share) = ((l.width * 4).to_u64(), std.simd.u32x4.splat(alpha))
+    for y in 0..l.height {
+        let (at, row) = (y.to_u64() * across, y + first)
+        if row < 0 || row >= from.height {
+            for i in at..at + across { l.pixels[i] = 0 }
+            continue
+        }
+        let (s, i) = (row.to_u64() * across, 0u64)
+        while i + 16 <= across {
+            dimmed4(std.simd.u32x4.load(from.pixels, s + i), share).store(mut l.pixels, at + i)
+            i += 16
+        }
+        while i < across {
+            l.pixels.put_u32_le(at + i, dimmed(std.bytes.load_u32_le(from.pixels, s + i), alpha))
+            i += 4
+        }
+    }
+}
+
 /// Leaves `alpha` of 255 of the pixels from the byte `at` to `end`.
 pub fn Layer.dim_row(mut l: Layer, at: u64, end: u64, alpha: u32) {
     let share = std.simd.u32x4.splat(alpha)
@@ -104,4 +127,18 @@ test "between four pixels every channel is by itself" {
             assert got >> k * 8 & 0xff == a * (256 - u) + b * u + 0x8000 >> 16
         }
     } }
+}
+
+test "a layer shown in part is one laid on nothing" {
+    let from = blank(7, 9)
+    for k in 0..from.pixels.len() / 4 { from.pixels.put_u32_le(k * 4, dimmed(0xffc0_7f21 ^ (k * 5).to_u32(), (k * 37 % 256).to_u32())) }
+    for alpha: u32 in [1u32, 90, 254, 255] {
+        for first: i64 in -6..11 {
+            let (a, b) = (blank(7, 5), blank(7, 5))
+            for k in 0..a.pixels.len() { a.pixels[k] = 77 }
+            a.show(from, first, alpha)
+            b.lay_rows(from, 0, 9, 0, 0 - first, alpha)
+            assert a.pixels == b.pixels
+        }
+    }
 }

@@ -509,8 +509,7 @@ priv fn Screen.show_whole(mut s: Screen, area: scootui.draw.geom.Rect, by: i64, 
     while y < area.bottom() {
         let rows = std.num.min(BAND, area.bottom() - y)
         s.band.height = rows
-        s.band.clear()
-        s.band.lay_rows(s.pane.whole, 0, s.pane.whole.height, 0, by - y, alpha)
+        s.band.show(s.pane.whole, y - by, alpha)
         s.sh.put(s.pane.surface, scootui.draw.geom.Rect { x: area.x, y, w: area.w, h: rows }, s.band.pixels, 0, (area.w * 4).to_u64())
         y += rows
     }
