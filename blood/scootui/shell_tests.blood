@@ -356,3 +356,46 @@ test "whatever the compositor does when, the screen shows what was drawn" {
         }
     }
 }
+
+@budget(max_heap_allocs: 0)
+priv fn frame(mut sh: Shell, mut d: Drawing, mut fine: bool) needs { std.os.Libc, scootkit.sys.Sys } {
+    let r = scootui.draw.geom.Rect { x: 1, y: 2, w: 3, h: 4 }
+    let owed: Option<scootui.draw.geom.Rect> = sh.open(d.id, r, false) ?? .None
+    if owed is .Some(r) {
+        sh.put(d.id, r, d.pixels, ((r.y * d.w + r.x) * 4).to_u64(), (d.w * 4).to_u64())
+        sh.show(d.id)
+        sh.flush() ?? ()
+        fine = true
+    }
+}
+
+test "a warm frame allocates nothing" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let c = Compositor { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()), ids: [(1, "display")] }
+        c.wire.keep()
+        for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+        c.say(3, 0, [0])
+        c.flush()
+        let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+        defer sh.keyboard.close()
+        sh.lock()
+        let d = Drawing { id: sh.cover(sh.outputs[0].id) }
+        for step: u64 in 0..20 {
+            sh.flush()?
+            c.obey()
+            for k in 0..c.held.len() { if c.held[k].busy { c.release(k) } }
+            c.frame(0, true)
+            c.flush()
+            sh.read()?
+            while sh.next()? is .Some(what) { if what is .Sized(id) { if sh.size(id) is .Some(s) { d.fit(s.width, s.height) } } }
+            if d.w == 0 { continue }
+            let fine = false
+            if step < 8 { d.dirty = scootui.draw.geom.Rect { x: 0, y: 0, w: d.w, h: d.h }; fine = d.present(mut sh) } else { frame(mut sh, mut d, mut fine) }
+            assert fine
+            assert c.wrong == ""
+        }
+    }
+}
