@@ -17,11 +17,11 @@ Rust places are under `crates/`, Blood's under `blood/`.
 
 | | In worktrees | Nobody has it |
 |---|---|---|
-| Compositor | 4 | 15 |
+| Compositor | 4 | 14 |
 | Bar | 7 | 4 |
 | Launcher, notifications, lock, login, `scoot look` | 4 | 5 |
 | Packaging and checks | 0 | 6 |
-| **Together (45 rows)** | **15** | **30** |
+| **Together (44 rows)** | **15** | **29** |
 
 Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -37,7 +37,6 @@ the config keys of the launcher, notifications, lock and looks, and the D-Bus na
 | C4 | **Programs that draw with a GPU** (`zwp_linux_dmabuf_v1` 6) | `scoot/src/compositor/dmabuf.rs:484` | `scoot/globals.blood:4` | `dmabuf` | L | C6, C10, video, games |
 | C5 | **X11 programs**: `--xwayland`, `[xwayland] enabled`, `fractional`, two protocols | `scoot/src/cli.rs:288` | `scoot/args.blood:51` | `xwayland` | L | |
 | C6 | **The GPU's frames shown without copying them back**: `auto` never picks the GPU on a real screen, no window goes straight to the screen, no pointer plane | `scoot/src/compositor/tty/scanout.rs:664`, `scoot/src/compositor/render/primary_direct.rs:195`, `scoot/src/compositor/render/cursor_plane.rs:101` | `scoot/renderer.blood:60`, `scoot/drm.blood` | nobody | L | needs C3 and C4, and real hardware to try |
-| C7 | **Remote control (VNC)**: `zwlr_virtual_pointer_manager_v1` 2, `zwp_virtual_keyboard_manager_v1` 1, `[virtual_input] enabled`, `binds` | `scoot/src/compositor/virtual_input.rs:228` | `scoot/globals.blood:4`, `scoot/hands.blood` | nobody | M | wayvnc, webtops, agents |
 | C8 | **A hangup signal should read the settings again.** Only TERM and INT are caught, so by the code SIGHUP ends the session, with all windows in it (not run) | `scoot/src/compositor/sighup.rs:121` | `scoot/sys.blood:245` | nobody | S | |
 | C9 | Explicit sync (`linux-drm-syncobj-v1`) is written, but `--tty` does not offer it (from notes) | `scoot/src/compositor/drm_syncobj.rs:230` | `scoot/server.blood` | `dmabuf`, switch open | S | after C3 and C4 |
 | C10 | With two outputs and `--renderer gpu` the CPU draws (from notes) | `scoot/src/compositor/render.rs` | `scoot/glass.blood` | nobody | M | C6 |
@@ -50,6 +49,8 @@ the config keys of the launcher, notifications, lock and looks, and the D-Bus na
 | C17 | `--nested`: touchpad gestures from the host | `scoot/src/compositor/nested.rs:577` | `scoot/nested.blood` | nobody | S | after C3 |
 | C18 | `--nested`: GPU frames handed to the host as dma-bufs | `scoot/src/compositor/nested.rs:713` | `scoot/nested.blood` | nobody | M | after C4 |
 | C19 | `RUST_LOG` picks how much is logged; Blood has no levels | `scoot/src/compositor/mod.rs:827` | `scoot/main.blood` | nobody | S | |
+
+Remote control (C7) is done: `VINPUT.md`.
 
 Not gaps, though older notes say so: moving windows by their own frame (`scoot/window.blood:201`),
 `--private-look`, 64 control connections and lines of 1 MiB (`scoot/desk.blood:36`). Neither
