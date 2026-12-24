@@ -97,4 +97,5 @@ for line in sys.stdin:
         before = planes(); data, fine = together(before); crc = told()
         if planes() == before: same = True; break
     open(out, 'wb').write(data)
-    print(json.dumps({'still': same, 'kernel agrees': crc == checksum(data, fine), 'planes': [{k: p[k] for k in ('id', 'type', 'FB_ID', 'CRTC_X', 'CRTC_Y', 'CRTC_W', 'CRTC_H')} for p in before]}), flush=True)
+    held = open(f'/sys/kernel/debug/dri/{NUMBER}/framebuffer').read().count('framebuffer[')
+    print(json.dumps({'still': same, 'frames': held, 'kernel agrees': crc == checksum(data, fine), 'planes': [{k: p[k] for k in ('id', 'type', 'FB_ID', 'CRTC_X', 'CRTC_Y', 'CRTC_W', 'CRTC_H')} for p in before]}), flush=True)

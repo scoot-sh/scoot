@@ -22,6 +22,21 @@ pub fn Server.offer_points(mut s: Server, devices: [i32]) needs { Machine } {
     }
 }
 
+/// The same for a desktop whose frames go to screens as the GPU drew them; only
+/// there does a client gain by it. The card itself is first, then whoever draws.
+pub fn Server.offer_card_points(mut s: Server) needs { Machine } {
+    let .Some(g) = s.gpu.take() else { return }
+    let card = if g.maker is .Some(_) { g.card } else { -1 }
+    s.gpu = .Some(g)
+    if card < 0 { return }
+    s.offer_points([scoot.sys.Sys.fcntl(card, 1030, 3) ?? -1])
+    for n in 128..192 {
+        if s.fences.device >= 0 { break }
+        s.offer_points([try { std.os.into_raw(std.os.open("/dev/dri/renderD${n}", 0x80002, 0)?) } catch { std.os.Errno { .. } => continue }])
+    }
+    std.sys.Stdio.eprintln(if s.fences.device >= 0 { "scoot: drm: explicit sync offered" } else { "scoot: drm: no device here can wait for points in time; explicit sync is not offered" })
+}
+
 /// Answers what the world asks. Nothing here waits.
 fn Server.mind_fences(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, std.sys.Stdio } {
     if s.world.arrival.take() is .Some(a) {

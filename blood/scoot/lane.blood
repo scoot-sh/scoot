@@ -166,7 +166,7 @@ fn Head.settle_loans(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Ke
 priv fn Lane.dress_hand(mut l: Lane, mut card: scoot.drm.Card, c: scoot.paint.Card) -> bool needs { Screen } {
     if !l.hands.is_empty() && l.across == c.width && l.has == c.pixels { return true }
     while l.hands.len() < 2 {
-        let .Some(d) = (try { Option.Some(card.buffer(l.pair.side, l.pair.side, 32)?) } catch { std.os.Errno { .. } => .None }) else { return false }
+        let .Some(d) = (try { Option.Some(card.buffer(l.pair.side, l.pair.side, 32)?) } catch { std.os.Errno { .. } => .None }) else { l.pair.side = 0; return false }
         l.hands.push(d)
     }
     let side = l.pair.side.to_i64()

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs a command as this user on the kernel's pretended card (vkms) with a seat
-# of its own. In the room there is no other card, no input device and no
-# terminal, and the system is read-only, so the machine's own screen and seat
-# cannot be reached, by mistake either.
+# of its own. In the room there is no other card that shows anything, no input
+# device and no terminal, and the system is read-only, so the machine's own
+# screen and seat cannot be reached, by mistake either.
 #   sudo modprobe vkms enable_cursor=1 enable_overlay=1 enable_writeback=1
 #   vkms-room.sh COMMAND...
 # SEATD names seatd. Needs sudo, for the room and the seat; COMMAND has no more
@@ -35,7 +35,7 @@ E
 sudo -n "$bwrap" --die-with-parent --unshare-pid --ro-bind / / --dev /dev --perms 0755 --dir /dev/dri --proc /proc \
     --tmpfs /run --ro-bind /run/current-system /run/current-system --ro-bind-try /run/opengl-driver /run/opengl-driver \
     --bind /tmp /tmp --bind "$HOME" "$HOME" \
-    --dev-bind "/dev/dri/$card" "/dev/dri/$card" --dev-bind-try /dev/udmabuf /dev/udmabuf \
+    --dev-bind "/dev/dri/$card" "/dev/dri/$card" --dev-bind-try /dev/udmabuf /dev/udmabuf --dev-bind-try /dev/dri/renderD128 /dev/dri/renderD128 \
     -- bash "$room/inside" "$room" "$seatd" "$(id -u)" "$(id -g)" "$PWD"
 e=$?
 # The machine's own seat must be as it was.

@@ -3,6 +3,8 @@
 and by the Rust compositor: what the card shows is read by another program
 (vkms-see.py) and must be the same picture, and the same as a screenshot.
     vkms-screens.py RUST_SCOOT BLOOD_SCOOT [SCENE...]
+    REFUSE_SO=refuse.so vkms-screens.py RUST_SCOOT BLOOD_SCOOT refusals
+The second lets the card and the GPU say no (vkms-refuse.c).
 Needs sudo, vkms, and SEATD as vkms-room.sh does."""
 import importlib.util, json, os, re, struct, subprocess, sys, tempfile, time
 
@@ -18,7 +20,7 @@ W, H = 1024, 768
 class Screen(talk.World):
     """A compositor on the card, in the closed room, and the reader beside it."""
 
-    def __init__(self, scoot, *flags, config=d.QUIET, env={}):
+    def __init__(self, scoot, *flags, config=os.environ.get('CONFIG', d.QUIET), env={}):
         self.dir = tempfile.mkdtemp(prefix='blood-dmabuf-screen.', dir='/tmp'); os.makedirs(self.dir + '/config/scoot'); open(self.dir + '/config/scoot/config.toml', 'w').write(config)
         env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', RUST_LOG='info', NO_COLOR='1', **env); env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
         self.err = open(self.dir + '/err', 'w')
@@ -95,10 +97,121 @@ def full(w):
     c.sock.close(); yield 'the client left'
 
 
+def cost(scoot, how, frames=240):
+    """Processor milliseconds a frame, and frames a second, for a window that is
+    drawn anew, for one over the whole screen, and for the pointer alone."""
+    w = Screen(scoot, '--renderer', how); c = d._client(w); out = []
+    spent = lambda: sum(int(open(f'/proc/{w.pid}/task/{t}/schedstat').read().split()[0]) for t in os.listdir(f'/proc/{w.pid}/task')) / 1e6
+
+    def play(s, bs, wide, high):
+        w.still(300); c.sync(); c.got.clear(); at, clock = spent(), time.time()
+        for i in range(frames):
+            call = s.frame(); s.attach(bs[i % 3], 0, 0); s.damage_buffer(0, 0, wide, high); s.commit(); end = time.time() + 1
+            while not any(t is call for t, _, _ in c.got) and time.time() < end: c.hear(0.1)
+            c.got.clear()
+        out.append(((spent() - at) / frames, frames / (time.time() - clock)))
+
+    make = lambda wide, high: [d._params(c, (d.dmabuf(bytes(((x * (k + 1)) & 255) for x in range(wide * 4)) * high)[0], 0, wide * 4)).create_immed(wide, high, d.XR, 0) for k in range(3)]
+    s = d._window(c, 500, 700); bs = make(500, 700); d._show(s, bs[0]); play(s, bs, 500, 700)
+    s.top.set_fullscreen(None); c.sync(); w.still(); c.sync(); s.xdg.ack_configure(c.value(s.xdg.label, 'configure')); bs = make(W, H); d._show(s, bs[0]); play(s, bs, W, H)
+    w.still(300); at, clock = spent(), time.time()
+    for i in range(frames): w.move(100 + i, 100 + i); time.sleep(max(0, clock + (i + 1) / 60 - time.time()))
+    out.append(((spent() - at) / frames, frames / (time.time() - clock)))
+    assert w.end()[0] in (0, 143)
+    return out
+
+
+def costs(rust, blood):
+    import statistics
+    got = {}
+    for _ in range(int(os.environ.get('ROUNDS', 3))):
+        for how in ('gpu', 'cpu'):
+            for n, s in (('rust', rust), ('blood', blood)): got.setdefault((how, n), []).append(cost(s, how))
+    print('load', open('/proc/loadavg').read().split()[0])
+    for (how, n), rounds in got.items():
+        print(f'{how} {n}: ' + ', '.join(f'{what} {statistics.median(r[i][0] for r in rounds):.2f} ms at {statistics.median(r[i][1] for r in rounds):.0f} a second' for i, what in enumerate(('a window', 'the whole screen', 'the pointer'))))
+
+
+def leaks(scoot, how):
+    """What stays behind when clients come, fill the screen and go."""
+    w = Screen(scoot, '--renderer', how); all = []
+    for turn in range(8):
+        for scene in (full, steps):
+            for step in scene(w): w.still(5)
+            for c in w.clients: c.sock.close()
+            w.clients.clear(); w.still(80)
+        _, facts = w.screen(); pss = next(int(l.split()[1]) for l in open(f'/proc/{w.pid}/smaps_rollup') if l.startswith('Pss:'))
+        all.append((len(os.listdir(f'/proc/{w.pid}/fd')), facts['frames'], pss))
+    code, _ = w.end(); bad = code not in (0, 143) or all[-1][0] > all[2][0] or all[-1][1] > all[2][1] or all[-1][2] > all[2][2] * 1.05
+    print(f"{how}: descriptors, framebuffers, PSS in kB after each round: {all}{'  WRONG' if bad else ''}"); return bad
+
+
+SETCRTC, FLIP, DUMB, FRAME, CHANGE, GL = 0xa2, 0xb0, 0xb2, 0xb8, 0xbc, 1
+BIG, SMALL, EVER, EINVAL, EBUSY, ENOMEM = 33, 78, 1 << 31, 22, 16, 12
+
+
+class Refusals:
+    """The table that vkms-refuse.c looks at."""
+
+    def __init__(self, rules):
+        fd, self.path = tempfile.mkstemp(prefix='blood-dmabuf-refuse.', dir='/tmp'); os.ftruncate(fd, 4096); self.map = d.mmap.mmap(fd, 4096); os.close(fd); self.n = 0
+        for r in rules: self.add(*r)
+
+    def add(self, what, code, times=EVER, skip=0, plane=0, since=0):
+        self.map[self.n * 32:self.n * 32 + 32] = struct.pack('=8I', what, code, skip, times, plane, since, 0, 0); self.n += 1
+
+    def hits(self): return [struct.unpack_from('=I', self.map, i * 32 + 28)[0] for i in range(self.n)]
+
+
+# What says no from the start, what says no once all is well, and what the log
+# must and must not say then. The picture has to stay right throughout.
+REFUSED = {
+    'any buffer': ([(FRAME, EINVAL)], [], 'takes no buffers that the GPU draws', 'shows buffers'),
+    'no memory for one of two': ([(FRAME, ENOMEM, 1, 1)], [], 'shows', '#'),
+    'any change of planes': ([(CHANGE, EINVAL)], [], 'through memory from now on', '#'),
+    'any change, later': ([], [(CHANGE, EINVAL)], 'through memory from now on', '#'),
+    'busy for a while': ([], [(CHANGE, EBUSY, 3)], 'pointer on its own plane', 'through memory'),
+    'the pointer': ([(CHANGE, EINVAL, EVER, 0, SMALL)], [], 'the pointer drawn in', 'through memory'),
+    'the pointer, later': ([], [(CHANGE, EINVAL, EVER, 0, SMALL)], 'the pointer drawn in', 'through memory'),
+    'buffers for the pointer': ([(DUMB, ENOMEM, EVER, 4)], [], 'the pointer drawn in', 'through memory'),
+    "the client's buffers": ([(FRAME, EINVAL, EVER, 2)], [], 'the pointer on its own plane', "client's own"),
+    "to show the client's": ([(CHANGE, EINVAL, EVER, 0, BIG, 3)], [], 'the pointer on its own plane', "client's own"),
+    'the first light': ([(SETCRTC, EINVAL, 1)], [], 'shows', '#'),
+    'the GPU breaks': ([], [(GL, 0x0505)], 'the GPU failed', '#'),
+    'the GPU is reset once': ([], [(GL, 0x0507, 1)], 'the GPU was reset', '#'),
+}
+
+
+def refusals(scoot, so):
+    bad = 0
+    for name, (first, later, says, never) in REFUSED.items():
+        if os.environ.get('CASE') and os.environ['CASE'] != name: continue
+        no = Refusals(first); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; looks = 0
+        try:
+            for r in later: no.add(*r)
+            for scene in (steps, full):
+                for step in scene(w):
+                    p, facts = w.screen(); n, most = apart(p, w.pixels(cursor=True)); looks += 1
+                    if most > 3 or not facts['kernel agrees'] or not facts['still']: wrong.append(f'{step}: {n} by {most}, {facts}')
+        finally: code, said = w.end()
+        if says not in said: wrong.append('it did not say: ' + says)
+        if never in said: wrong.append('it said: ' + never)
+        if code: wrong.append(f'ended with {code}')
+        if not all(no.hits()): wrong.append('nothing was refused')
+        os.unlink(no.path); bad += bool(wrong)
+        print(f"refused: {name} | {no.hits()} times, {looks} looks | {'as it should' if not wrong else 'WRONG'}", flush=True)
+        for l in wrong: print('    ', l)
+        if wrong or os.environ.get('CASE'): print('\n'.join('     ' + l for l in said.splitlines()[-14:]))
+    return bad
+
+
 SCENES = {'steps': steps, 'full': full}
 
 if __name__ == '__main__':
     rust, blood = sys.argv[1:3]; bad = 0
+    if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
+    if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) for how in ('gpu', 'cpu')); sys.exit(bad > 0)
+    if sys.argv[3:] == ['refusals']: bad = refusals(blood, os.environ['REFUSE_SO']); print(f'{bad} wrong'); sys.exit(bad > 0)
     runs = [('blood cpu', blood, 'cpu'), ('blood gpu', blood, 'gpu'), ('rust gpu', rust, 'gpu'), ('rust cpu', rust, 'cpu')]
     if os.environ.get('ONLY'): runs = [r for r in runs if r[0] in os.environ['ONLY'].split(',')]
     for name in sys.argv[3:] or SCENES:
@@ -114,9 +227,9 @@ if __name__ == '__main__':
                     if os.environ.get('KEEP') and most > 3: open(f"{os.environ['KEEP']}/{run}-{step}.screen".replace(' ', '_'), 'wb').write(p); open(f"{os.environ['KEEP']}/{run}-{step}.shot".replace(' ', '_'), 'wb').write(shot)
             finally:
                 code, said = w.end()
-            print(f'{name} | {run} | ended with {code}'); bad += code != 0
+            print(f'{name} | {run} | ended with {code}'); bad += code not in (0, 143)
             for l in said.splitlines():
-                if re.search('renderer chosen|shows|scanout|direct|plane|refused|fail|warn|error', l, re.I): print('    ', l[-230:])
+                if (l.startswith('scoot:') or re.search('renderer chosen|driving this', l)): print('    ', l[-230:])
         first = runs[0][0]
         for run in list(seen)[1:]:
             for (step, a), (_, b) in zip(seen[first], seen[run]):

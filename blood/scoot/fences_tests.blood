@@ -130,3 +130,38 @@ priv fn waits_not(mut h: House) -> Vec<u32> needs { Machine, std.Unsafe } fails 
     scoot.sys.close(fd)
     said
 }
+
+/// Asks `device`, and gives back the words as they were answered.
+priv fn asked(device: i32, request: u64, words: [u32]) -> Vec<u32> needs { scoot.sys.Sys } {
+    let bytes: [u8; 32] = [0; 32]
+    for i in 0..words.len() { std.bytes.store_u32_le_slice(mut bytes, i * 4, words[i]) }
+    assert (scoot.sys.Sys.ioctl(device, request, scoot.sys.address_of(bytes)) ?? -1) == 0
+    let out: Vec<u32> = []
+    for i in 0..words.len() { out.push(std.bytes.load_u32_le(bytes, i * 4)) }
+    out
+}
+
+test "a point is not reached before the drawing that it waits for" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        // vgem has fences that a test may signal ("sudo modprobe vgem").
+        let .Some(path) = std.sys.Env.var("SCOOT_TEST_VGEM") else { return }
+        let vgem = std.os.into_raw(std.os.open(path, 0x80002, 0)?)
+        let (device, before) = (node(), open_files())
+        let made = asked(vgem, 0xc020_64b2, [16, 16, 32, 0, 0, 0, 0, 0])
+        let fence = asked(vgem, 0xc010_6441, [made[4], 1, 0, 0])[2]
+        let buffer = asked(vgem, 0xc00c_642d, [made[4], 0x80002, 0])[2].to_i32()
+        let file = asked(buffer, 0xc008_6202, [3, 0])[1].to_i32()
+        let (handle, fd) = timeline(device)
+        assert !scoot.sys.is_drawn(file) && scoot.sys.reach_after(device, handle, 5, file)
+        assert !scoot.sys.has_reached(device, handle, 5)
+        let _ = asked(vgem, 0x4008_6442, [fence, 0])
+        assert scoot.sys.is_drawn(file) && scoot.sys.has_reached(device, handle, 5) && !scoot.sys.has_reached(device, handle, 6)
+        // No fence at all is told, for the caller to do it another way.
+        assert !scoot.sys.reach_after(device, handle, 7, buffer)
+        for x in [buffer, file, fd] { scoot.sys.close(x) }
+        scoot.sys.drop_timeline(device, handle)
+        assert open_files() == before
+        scoot.sys.close(device)
+        scoot.sys.close(vgem)
+    } }
+}
