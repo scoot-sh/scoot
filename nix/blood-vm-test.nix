@@ -10,21 +10,22 @@
 {
   pkgs,
   lib,
-  nixosModule,
-  scootbar,
-  scootlock,
+  # The flake's own.
+  nixosModules,
+  packages,
   slow ? false,
 }:
 
 let
   patience = if slow then 900 else 90;
   password = "correct-horse-7";
+  inherit (packages.${pkgs.stdenv.hostPlatform.system}) scootbar-blood scootlock-blood;
 in
 pkgs.testers.runNixOSTest {
   name = "scoot-blood";
   globalTimeout = if slow then 7200 else 1200;
   nodes.machine = {
-    imports = [ nixosModule ];
+    imports = [ nixosModules.scoot ];
     programs.scoot = {
       enable = true;
       blood.enable = true;
@@ -39,8 +40,8 @@ pkgs.testers.runNixOSTest {
     };
     environment.systemPackages = [
       pkgs.foot
-      scootbar
-      scootlock
+      scootbar-blood
+      scootlock-blood
     ];
     # What home-manager would write.
     systemd.tmpfiles.settings."20-alice" = {

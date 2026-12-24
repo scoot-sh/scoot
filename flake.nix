@@ -61,22 +61,6 @@
         pkgs.callPackage ./nix/blood-apps.nix {
           version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
         };
-      bloodVm =
-        system:
-        let
-          test =
-            slow:
-            nixpkgs.legacyPackages.${system}.callPackage ./nix/blood-vm-test.nix {
-              nixosModule = self.nixosModules.scoot;
-              scootbar = self.packages.${system}.scootbar-blood;
-              scootlock = self.packages.${system}.scootlock-blood;
-              inherit slow;
-            };
-        in
-        {
-          scoot-blood-vm = test false;
-          scoot-blood-vm-slow = test true;
-        };
       # What the module wrappers below fill the `package` options from: this
       # flake's Rust builds, and with `programs.scoot.blood.enable` Blood's in
       # the place of each that has one.
@@ -858,6 +842,18 @@
             program = pkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           };
         }
+        # `nix run .#scoot-blood -- --headless -- foot`: each program in Blood.
+        //
+          nixpkgs.lib.mapAttrs
+            (_: p: {
+              type = "app";
+              program = pkgs.lib.getExe p;
+            })
+            (
+              nixpkgs.lib.filterAttrs (
+                name: _: nixpkgs.lib.hasSuffix "-blood" name
+              ) self.packages.${pkgs.stdenv.hostPlatform.system}
+            )
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           scootbar = {
             type = "app";
@@ -962,6 +958,11 @@
             nativeBuildInputs = [ (pkgs.callPackage ./nix/blood.nix { }) ];
           };
         }
+        # Only what Blood's programs and their tests take, for CI's blood job:
+        # a tenth of the shell above.
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          blood-ci = (bloodApps pkgs).shell;
+        }
       );
 
       # Look packs: a directory whose subdirectories are source looks,
@@ -1002,6 +1003,9 @@
           "scootgreet"
           "scoot-globalshortcuts-portal"
         ]) built
+        # `pkgs.scoot-blood` and so on: the same programs written in Blood,
+        # which take the place of none of the above (blood/PACKAGE.md).
+        // nixpkgs.lib.filterAttrs (name: _: nixpkgs.lib.hasSuffix "-blood" name) built
         # The add-on looks (addons/looks/, nix/look-addon.nix): looks whose
         # wallpaper is not free, outside scoot's own catalog. Built from the
         # consumer's package set, so their `allowUnfree` decides; never in
@@ -1301,6 +1305,12 @@
             homeModule = self.homeModules.scootbar;
             nixosModule = self.nixosModules.scootbar;
           };
+          # The switch to the programs in Blood (nix/blood-tests.nix), evaluated.
+          blood-switch = pkgs.callPackage ./nix/blood-tests.nix {
+            packages = self.packages.${pkgs.stdenv.hostPlatform.system};
+            nixosModule = self.nixosModules.scoot;
+            homeModule = self.homeModules.scoot;
+          };
           # A stock NixOS's fonts, found with no `--font` and no look
           # (nix/scootui-nixos-fonts-check.nix): the real bar's font check
           # against the /etc/fonts a NixOS evaluation builds.
@@ -1382,8 +1392,18 @@
       # (nix/blood-vm-test.nix): greetd, PAM, logind, the session, the lock.
       # The `-slow` one is for a host without KVM. Run it with
       # `nix build -L .#legacyPackages.x86_64-linux.scoot-blood-vm`.
-      legacyPackages.aarch64-linux = bloodVm "aarch64-linux";
-      legacyPackages.x86_64-linux.scoot-blood-vm = (bloodVm "x86_64-linux").scoot-blood-vm;
+      legacyPackages.x86_64-linux.scoot-blood-vm =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-vm-test.nix
+          { inherit (self) nixosModules packages; };
+      legacyPackages.aarch64-linux.scoot-blood-vm =
+        nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-vm-test.nix
+          { inherit (self) nixosModules packages; };
+      legacyPackages.aarch64-linux.scoot-blood-vm-slow =
+        nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-vm-test.nix
+          {
+            inherit (self) nixosModules packages;
+            slow = true;
+          };
 
       formatter = forEach (pkgs: pkgs.nixfmt);
     };

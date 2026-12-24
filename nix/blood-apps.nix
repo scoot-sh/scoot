@@ -11,6 +11,7 @@
   cacert,
   git,
   makeBinaryWrapper,
+  mkShell,
   curl,
   libglvnd,
   libinput,
@@ -232,6 +233,18 @@ let
 in
 {
   inherit all;
+  # To check, test and build blood/ by hand or in CI.
+  shell = mkShell {
+    inputsFrom = [ all ];
+    packages = [
+      git
+      curl
+    ];
+    LIBRARY_PATH = lib.makeLibraryPath [
+      libxkbcommon
+      linux-pam
+    ];
+  };
   # Under the names of the Rust packages, whose place each can take.
   packages = lib.mapAttrs' (output: p: lib.nameValuePair (binaryOf output) (one output p)) programs;
 }
