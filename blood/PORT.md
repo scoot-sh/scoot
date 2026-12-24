@@ -1,0 +1,130 @@
+# scoot in Blood: where the port is
+
+The goal (user, 2026-12-23): all of scoot and its apps in Blood, fast, each
+proven to work. Until a Blood piece matches its Rust one, the Rust one stays.
+
+## What "proven" means here
+
+1. Side by side with the Rust program: same input, same pixels, same replies,
+   same requests to other programs.
+2. Cores that react to events (protocols, layout, focus) do no I/O of their
+   own, so `pkg/verify` can walk every order of a small world, or throw
+   thousands of random ones at them.
+3. Parsers take random damage without crashing; warm redraws allocate nothing.
+4. A test counts once breaking the code makes it fail.
+
+## Order
+
+Lines are Rust without tests, comments included (2026-12-23).
+
+| Step | What | Lines |
+|---|---|---|
+| 1 | scootbar's remaining modules (12 of 18 done) | 49,800 |
+| 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` (no atspi yet) exist; widgets, looks and IPC to do | 71,400 |
+| 3 | scoot-core, the layout: done, byte for byte the Rust one's state (`CORE.md`); nothing calls it yet | 6,600 |
+| 4 | scootlock, scootnotify, scootlaunch, scootgreet, scootbg, scootctl, portal | 127,100 |
+| 5 | scoot, the compositor | 118,900 |
+
+Step 5 has no Smithay to stand on. A small nested compositor
+(`spike-compositor/`, `COMPOSITOR.md`) ran foot, with typing, on the CPU
+alone, so it can be done, in this order: generated protocol code, a headless
+scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
+`--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU.
+
+## scootbar's modules
+
+| Module | State |
+|---|---|
+| workspaces | done; no `dots` display |
+| clock | done; no `%Z` |
+| volume, microphone | done; no popup or image icon |
+| battery | done, tested on fake files only; no image icon |
+| window-title | done; no image icon |
+| minimap | done |
+| brightness | done, tested on made-up files only |
+| network | done; WiFi tested on made-up kernel messages only; no popup |
+| exec, push, button | done; no image icon |
+| power, bell, looks | to do |
+| tray, media, bluetooth | to do; `scoot-dbus` is there for them |
+
+Also to do: color fades, tooltips, popups, toasts,
+look layers, per-output settings, islands, separators, chips and shadows,
+state colors, font fallback and weight, the `toast` and
+`reload` scope requests, the Rust bar's whole default
+bar, flake wiring, CI path filter, docs.
+
+## Found in the Rust bar on the way
+
+Read in the code, not reproduced. Not to be fixed for now (user, 2026-12-23).
+
+1. **A volume change can go to the wrong device.**
+   `crates/scootbar/src/modules/volume/mod.rs`: `Queued::SetVolume(target)` and
+   `Queued::SetMute(target)` hold no device; `set_volume` and `set_mute` read
+   `device.name` when the queued change is sent. If the default sink changes
+   while it waits, the level worked out for the old device goes to the new one.
+2. **A mute can replace a waiting volume change, or the reverse.** Same file:
+   `queued` is one slot, so with a request on its way only the last of the two
+   is sent.
+
+The Blood client had the first of these two as well. The model in
+`scootbar/pulse_tests.blood` found it and now covers both.
+
+Reproduced on real kernel links (`bench/network.sh`), in the network module:
+
+3. **With two default routes it shows the one listed last**, not the one the
+   traffic takes.
+4. **When another default route goes away** (a VPN's, a worse one) it says
+   "offline" while online.
+5. **When one of two addresses is removed** it says "offline".
+
+In `scoot-dbus`:
+
+6. **`Link` never tries again** if the bus's socket exists before anyone listens
+   on it (reproduced).
+7. **`reply_return` drops an answer over 1 MiB** without a word (read in the
+   code).
+
+## Known differences from the Rust bar
+
+- One glyph pixel, and the bar's corner after a partial redraw, can be off by 1
+  of 255 (3 of 37 screenshots in `bench/windows.sh`; the Rust bar against
+  itself shows none).
+- Wording: config errors, start-up notes, JSON errors.
+- A reload that changes only colors or sizes tells subscribers of every module
+  again; the Rust bar does not.
+- An `exec` whose icon alone changed keeps its command through a reload; the Rust
+  bar starts it again.
+- Scrolls act at once; the Rust bar gathers them for 16 ms.
+
+## Checks
+
+- `bench/windows.sh`: minimap, title and brightness over real windows, with the
+  Rust bar against itself as the control. `bench/eight.sh`: eight modules' times.
+
+- `bench/custom.sh`: bindings, hover, buttons, pushes and commands, and 65
+  configs that both bars must take or refuse alike.
+- `bench/profiles.sh`: release builds: Rust as it ships, a `fast-release` profile
+  (asked for by the user), and Blood. Needs an idle machine.
+- `bench/parity.sh`, `bench/sound.sh`: both bars side by side.
+- `bench/five.sh`: compile and test times with the same five modules.
+- `bench/network.sh`: the network module on links of a private namespace.
+- `bench/calls.sh`: system calls a workspace switch costs each bar.
+- `bench/core-replay/`: replays one script in both layouts; `bench/dbus*.sh`:
+  the D-Bus client on a real bus; `bench/compositor/`: foot in the trial.
+
+## Measured (2026-12-23, 6-core aarch64 VM, twelve modules, medians)
+
+| | Rust `fast-release` | Blood |
+|---|---|---|
+| Release build from nothing | 64 s | 12 s |
+| After an edit to a module | 2.6 s | 2.3 s |
+| After an edit to the config | 2.9 s | 3.8 s |
+| After an edit to shared code | 12.7 s | 3.9 s |
+
+| | Rust, as shipped | Blood |
+|---|---|---|
+| CPU for a workspace switch | 106 µs | 65 µs |
+| Memory (PSS) | 3.3 MB | 1.7 MB |
+
+Not measured again with twelve modules: Rust's shipped `release` profile (132 s
+from nothing and 80 to 89 s after an edit, with eleven).

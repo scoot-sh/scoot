@@ -1,0 +1,411 @@
+/// The network module: the kernel's sockets, what the bar shows of them, and
+/// the menu of networks to pick from.
+namespace scootbar.network
+
+/// A state's icon: a character of the font, or a drawing.
+@derive(Copy, Eq)
+pub struct Icon {
+    pub glyph: u32 = 0
+    pub art: u32 = 0xffffffff
+}
+
+priv fn Icon.none(i: Icon) -> bool { i.glyph == 0 && i.art == scootbar.view.NO_ART }
+
+@derive(Eq)
+pub struct Settings {
+    /// The interface to show; empty is the one the traffic takes.
+    pub interface: str = ""
+    pub show_ssid: bool = true
+    pub show_text: bool = true
+    /// What lets one pick a network: it reads their names, a line each.
+    pub menu: Vec<str> = []
+    /// What joins the one picked.
+    pub connect: Vec<str> = []
+    pub icon: Icon = Icon {}
+    pub wired: Icon = Icon {}
+    pub tunnel: Icon = Icon {}
+    pub offline: Icon = Icon {}
+    /// None, one, or four from weak to strong.
+    pub wifi: Vec<u32> = []
+}
+
+/// What a change of makes a module event: strengths that show alike do not.
+@derive(Eq)
+priv struct Print {
+    state: scootbar.nets.State = .Offline
+    name: str = ""
+    ssid: str = ""
+    bars: u64 = 0
+    tunnel: bool = false
+    settled: bool = false
+}
+
+pub struct Network {
+    nets: scootbar.nets.Nets
+    pub main: i32
+    pub wifi: i32
+    /// Rings for the next look at the signal, or the next try.
+    pub timer: i32
+    set: bool
+    pub menu: scootkit.proc.Child
+    print: Print
+    /// How often what it shows changed.
+    turn: u32
+    /// Read into, and written from.
+    room: Vec<u8>
+    out: Vec<u8>
+}
+
+/// How long until the signal is read again, and until a lost socket is.
+const SIGNAL_NS: u64 = 10_000_000_000
+const RETRY_NS: u64 = 5_000_000_000
+/// What the kernel puts in one message at most when it lists.
+const ROOM: u64 = 32_768
+/// Messages read in one turn: more wait for the next.
+const BATCH: u64 = 32
+/// How long a menu has to end when told to.
+const GRACE_MS: i32 = 100
+
+pub fn Network.off() -> Network {
+    Network { nets: scootbar.nets.Nets {}, main: -1, wifi: -1, timer: -1, set: false, menu: scootkit.proc.Child {}, print: Print {}, turn: 0, room: [], out: [] }
+}
+
+/// Opens the sockets and learns the links. Fails with why there is nothing to
+/// show.
+pub fn Network.open(s: Settings) -> Network needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let w = Network.off()
+    w.nets.pinned = s.interface.clone()
+    for _ in 0..ROOM { w.room.push(0) }
+    w.timer = scootkit.sys.alarm() catch { std.os.Errno { .. } => fail scootkit.wire.Lost { why: "no timer" } }
+    let why = w.connect()
+    if why == "" && w.nets.faces.len() == 0 { why = "no network interfaces" }
+    if why != "" {
+        w.close()
+        fail scootkit.wire.Lost { why }
+    }
+    if w.wifi < 0 { std.os.write_stderr(b"scootbar: network: no nl80211, WiFi state is unavailable\n") }
+    w.pump()
+    w
+}
+
+priv fn said(what: str, code: i32) -> str { "${what}: ${std.os.Errno.message(std.os.Errno { code })}" }
+
+/// Opens both sockets anew and asks for everything; what is known is kept
+/// until the answers are in. Returns why not.
+priv fn Network.connect(mut w: Network) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    w.hang_up()
+    let pinned = w.nets.pinned.clone()
+    w.nets = scootbar.nets.Nets { pinned }
+    // Links, and IPv4's and IPv6's addresses and routes.
+    w.main = scootkit.sys.netlink(0, 0x1 | 0x10 | 0x40 | 0x100 | 0x400) catch { std.os.Errno { code } => return said("cannot open the rtnetlink socket", code) }
+    w.wifi = w.find_wifi()
+    w.nets.start()
+    // The links first: WiFi's answers are about them. The kernel answers
+    // while it is asked, so nothing here waits.
+    let _ = w.ask()
+    let _ = w.hear_main()
+    if w.nets.family != 0 { w.nets.wifi.add(scootbar.nets.Ask { what: .Interfaces }) }
+    ""
+}
+
+priv fn Network.hang_up(mut w: Network) needs { std.os.Libc } {
+    for fd in [w.main, w.wifi] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+    w.main = -1
+    w.wifi = -1
+}
+
+/// A socket to nl80211, joined to the group that tells of connections.
+priv fn Network.find_wifi(mut w: Network) -> i32 needs { std.os.Libc, scootkit.sys.Sys } {
+    let fd = scootkit.sys.netlink(16, 0) ?? -1
+    if fd < 0 { return -1 }
+    scootbar.netlink.ask_family(mut w.out, 1)
+    let _ = scootkit.sys.Sys.send(fd, w.out, scootkit.sys.MSG_NOSIGNAL) ?? 0
+    let group: u32 = 0
+    for _ in 0..4 {
+        let n = std.os.Libc.read(fd, mut w.room) ?? 0
+        if n <= 0 { break }
+        let got = w.room[0..n.to_u64()]
+        let at: u64 = 0
+        while scootbar.netlink.next_message(got, mut at) is .Some(m) {
+            if m.kind == scootbar.netlink.CONTROL && m.seq == 1 {
+                let (id, mlme) = scootbar.netlink.read_family(got, m)
+                w.nets.family = id
+                group = mlme
+            }
+        }
+    }
+    if w.nets.family == 0 {
+        std.os.close_quiet(std.os.from_raw(fd))
+        return -1
+    }
+    if group != 0 { let _ = std.os.Libc.setsockopt(fd, 270, 1, std.os.SockOpt { value: group.to_i32() }, 4) ?? 0 }
+    fd
+}
+
+pub fn Network.close(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } {
+    w.hang_up()
+    if w.timer >= 0 { std.os.close_quiet(std.os.from_raw(w.timer)) }
+    w.timer = -1
+    w.end_menu()
+}
+
+/// Sends the next questions. False if a socket does not take them.
+priv fn Network.ask(mut w: Network) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if w.main >= 0 && w.nets.ask(mut w.out) && !sent(w.main, w.out) { return false }
+    if w.wifi >= 0 && w.nets.ask_wifi(mut w.out) && !sent(w.wifi, w.out) { return false }
+    true
+}
+
+priv fn sent(fd: i32, out: [u8]) -> bool needs { scootkit.sys.Sys } { (scootkit.sys.Sys.send(fd, out, scootkit.sys.MSG_NOSIGNAL) ?? -1) == out.len().to_i64() }
+
+/// Reads what the kernel said. False if some of it was lost.
+priv fn Network.hear_main(mut w: Network) -> bool needs { std.os.Libc } {
+    for _ in 0..BATCH {
+        let n = heard(w.main, mut w.room)
+        if n == 0 { return true }
+        if n < 0 { return false }
+        w.nets.told(w.room[0..n.to_u64()])
+    }
+    true
+}
+
+priv fn Network.hear_wifi(mut w: Network) -> bool needs { std.os.Libc } {
+    for _ in 0..BATCH {
+        let n = heard(w.wifi, mut w.room)
+        if n == 0 { return true }
+        if n < 0 { return false }
+        w.nets.told_wifi(w.room[0..n.to_u64()])
+    }
+    true
+}
+
+/// How much was read: 0 for nothing yet, -1 for a loss.
+priv fn heard(fd: i32, mut room: Vec<u8>) -> i64 needs { std.os.Libc } {
+    try {
+        let n = std.os.Libc.read(fd, mut room)?
+        if n > 0 { n } else { -1 }
+    } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { 0 } else { -1 } }
+}
+
+/// Asks on, and sees to the timer.
+priv fn Network.pump(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } {
+    let well = w.main >= 0 && w.ask()
+    if !well {
+        w.hang_up()
+        w.ring(RETRY_NS)
+    } else if !w.set && w.nets.state() == .Wifi { w.ring(SIGNAL_NS) }
+}
+
+priv fn Network.ring(mut w: Network, ns: u64) needs { scootkit.sys.Sys } {
+    w.set = true
+    scootkit.sys.ring(w.timer, ns) ?? ()
+}
+
+/// Something is ready on the sockets or the timer. True if what it shows
+/// changed enough to tell.
+pub fn Network.ready(mut w: Network, main: bool, wifi: bool, timer: bool) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let well = true
+    if main && w.main >= 0 && !w.hear_main() { well = false }
+    if wifi && well && w.wifi >= 0 && !w.hear_wifi() { well = false }
+    if timer {
+        let spent: [u8; 8] = [0; 8]
+        let _ = std.os.Libc.read(w.timer, mut spent) ?? 0
+        w.set = false
+        if w.main < 0 { well = false } else { w.nets.tick() }
+    }
+    // Lost words cannot be made up for one by one.
+    if !well { let _ = w.connect() }
+    w.pump()
+    w.changed()
+}
+
+priv fn Network.changed(mut w: Network) -> bool {
+    // While it learns everything anew, what it knew stands.
+    if !w.nets.settled { return false }
+    let p = Print { state: w.nets.state(), settled: true }
+    if w.nets.shown() is .Some(i) {
+        p.name = w.nets.faces[i].link.name.clone()
+        p.ssid = w.nets.faces[i].ssid.clone()
+        if w.nets.faces[i].signal is .Some(s) { p.bars = scootbar.nets.bars(s) }
+        p.tunnel = w.nets.tunnelled(i)
+    }
+    if p == w.print { return false }
+    w.print = p
+    w.turn += 1
+    true
+}
+
+pub fn Network.show(w: Network, s: Settings, mut v: scootbar.view.View) {
+    v.clear()
+    v.mark = w.turn
+    if !w.print.settled { return }
+    let state = w.print.state
+    let own = match state { .Offline => s.offline, .Wired => s.wired, .Tunnel => s.tunnel, .Wifi => Icon {} }
+    if state == .Wifi && s.wifi.len() > 0 { own.glyph = if s.wifi.len() == 1 { s.wifi[0] } else { s.wifi[std.num.max(w.print.bars, 1) - 1] } }
+    if own.none() { own = s.icon }
+    v.icon = own.glyph
+    v.art = own.art
+    let name = w.print.name.clone()
+    let text = match state {
+        .Offline => "offline"
+        .Wired => name.clone()
+        .Tunnel => "VPN"
+        .Wifi => if s.show_ssid { w.print.ssid.clone() } else { "WiFi" }
+    }
+    let tip = match state {
+        .Offline => if s.show_text { "No network" } else { "offline · No network" }
+        .Wired => name.clone()
+        .Tunnel => "VPN on ${name}"
+        .Wifi => "${text} · ${w.strength()} on ${name}"
+    }
+    if state == .Offline { v.class = .Warn }
+    let beside = if w.print.tunnel { " · VPN" } else { "" }
+    if s.show_text { v.text.push_str("${text}${beside}") } else { tip.push(beside) }
+    v.tip.push_str(tip)
+}
+
+priv fn Network.strength(w: Network) -> str {
+    if w.nets.shown() is .Some(i) && w.nets.faces[i].signal is .Some(s) { "${s} dBm" } else { "no signal" }
+}
+
+pub fn Network.value(w: Network, s: Settings, mut out: Vec<u8>) {
+    if !w.print.settled { return }
+    out.push_str(",\"value\":{")
+    let p = w.print
+    if p.state == .Offline {
+        out.push_str("\"state\":\"disconnected\"}")
+        return
+    }
+    let signal: Option<i64> = .None
+    if p.state == .Wifi && w.nets.shown() is .Some(i) { signal = w.nets.faces[i].signal }
+    if signal is .Some(x) { out.push_str("\"bars\":${scootbar.nets.bars(x)},") }
+    out.push_str("\"interface\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(p.name))
+    if signal is .Some(x) { out.push_str(",\"signal\":${x}") }
+    if p.state == .Wifi && s.show_ssid {
+        out.push_str(",\"ssid\":")
+        scootkit.text.quote(mut out, std.bytes.of_str(p.ssid))
+    }
+    let state = match p.state { .Wifi => "wifi", .Tunnel => "vpn", _ => "ethernet" }
+    out.push_str(",\"state\":\"${state}\",\"vpn\":${p.tunnel || p.state == .Tunnel}}")
+}
+
+/// Runs an action. Returns why not.
+pub fn Network.act(mut w: Network, s: Settings, action: str, arg: Option<i64>) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if action == "connect" { return if arg is .None { "takes a whole number" } else { "no such network" } }
+    if action != "menu" { return "no such action" }
+    if arg is .Some(_) { return "takes no number" }
+    if !s.show_ssid {
+        std.os.write_stderr(b"scootbar: network: the picker stays closed while show-ssid is false\n")
+        return "ssid hidden: the picker stays closed while show-ssid is false"
+    }
+    if s.menu.len() == 0 { return "no menu command configured" }
+    let list = w.nets.list()
+    if list == "" { return "no networks seen yet" }
+    if w.menu.pid != 0 && w.menu.over(false) is .None {
+        std.os.write_stderr(b"scootbar: network: ending the running menu for a new one\n")
+        w.end_menu()
+    }
+    w.menu = scootkit.proc.feed(s.menu, list) catch { std.os.Errno { .. } => return "cannot start the menu command" }
+    // What it shows next time is what is there then.
+    w.nets.look_again()
+    w.pump()
+    ""
+}
+
+/// The menu ended: lets go of it.
+pub fn Network.menu_over(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } { let _ = w.menu.over(false) }
+
+/// Tells a running menu to end, and ends it if it does not soon.
+priv fn Network.end_menu(mut w: Network) needs { std.os.Libc, scootkit.sys.Sys } {
+    if w.menu.pid == 0 { return }
+    let _ = scootkit.sys.Sys.kill(0 - w.menu.pid, 15) ?? 0
+    if w.menu.ended >= 0 {
+        let fds = std.os.poll_batch(w.menu.ended, 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), GRACE_MS) ?? 0
+    }
+    w.menu.kill()
+}
+
+priv fn on_wifi(signal: Option<i64>, tunnel: bool) -> Network {
+    let w = Network.off()
+    let link = scootbar.netlink.Link { index: 2, name: "wlan0", flags: 1, oper: 6 }
+    w.nets.faces.push(scootbar.nets.Face { link, wireless: true, ssid: "Home", signal })
+    w.nets.addresses.push(scootbar.netlink.Address { index: 2, family: 2, bytes: [0; 16] })
+    w.nets.pinned = "wlan0"
+    w.print = Print { state: .Wifi, name: "wlan0", ssid: "Home", bars: if signal is .Some(s) { scootbar.nets.bars(s) } else { 0 }, tunnel, settled: true }
+    w
+}
+
+priv fn looks(w: Network, s: Settings) -> str {
+    let v = scootbar.view.View {}
+    w.show(s, mut v)
+    let value: Vec<u8> = []
+    w.value(s, mut value)
+    "${std.text.from_utf8_lossy(v.text)}|${std.text.from_utf8_lossy(v.tip)}|${v.icon}|${std.text.from_utf8_lossy(value).replace("\"", "")}"
+}
+
+test "WiFi is shown by name, strength and level" {
+    let s = Settings { wifi: [11, 12, 13, 14], icon: Icon { glyph: 9 } }
+    assert looks(on_wifi(.Some(-60), false), s) == "Home|Home · -60 dBm on wlan0|13|,value:{bars:3,interface:wlan0,signal:-60,ssid:Home,state:wifi,vpn:false}"
+    assert looks(on_wifi(.None, true), s) == "Home · VPN|Home · no signal on wlan0|11|,value:{interface:wlan0,ssid:Home,state:wifi,vpn:true}"
+    s.wifi = [7]
+    s.show_ssid = false
+    assert looks(on_wifi(.Some(-90), false), s) == "WiFi|WiFi · -90 dBm on wlan0|7|,value:{bars:1,interface:wlan0,signal:-90,state:wifi,vpn:false}"
+    s.wifi = []
+    s.show_text = false
+    assert looks(on_wifi(.Some(-50), true), s) == "|WiFi · -50 dBm on wlan0 · VPN|9|,value:{bars:4,interface:wlan0,signal:-50,state:wifi,vpn:true}"
+    // Nothing at all until something is known.
+    let w = on_wifi(.None, false)
+    w.print.settled = false
+    assert looks(w, s) == "||0|"
+}
+
+test "a signal that wavers is no change until it shows" {
+    let w = on_wifi(.Some(-60), false)
+    w.nets.settled = true
+    assert !w.changed()
+    w.nets.faces[0].signal = .Some(-66)
+    assert !w.changed()
+    w.nets.faces[0].signal = .Some(-68)
+    assert w.changed() && !w.changed() && w.print.bars == 2
+    // Learning everything anew, it keeps what it showed.
+    w.nets = scootbar.nets.Nets {}
+    assert !w.changed() && w.print.ssid == "Home"
+}
+
+test "the menu reads the names, and a second one ends the first" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("menu") { dir =>
+            let w = on_wifi(.Some(-60), false)
+            let s = Settings {}
+            assert w.act(s, "menu", .None) == "no menu command configured" && w.act(s, "menu", .Some(1)) == "takes no number" && w.act(s, "scan", .None) == "no such action"
+            assert w.act(s, "connect", .None) == "takes a whole number" && w.act(s, "connect", .Some(0)) == "no such network"
+            s.menu = ["sh", "-c", "cat > ${dir}/names; exec sleep 100"]
+            assert w.act(s, "menu", .None) == "no networks seen yet"
+            for ssid in ["One", "", "Two"] {
+                let raw = std.bytes.of_str(ssid)
+                w.nets.heard.push(scootbar.netlink.Heard { ssid: raw, signal: .None, ours: false })
+            }
+            s.show_ssid = false
+            assert w.act(s, "menu", .None).starts_with("ssid hidden")
+            s.show_ssid = true
+            assert w.act(s, "menu", .None) == ""
+            let first = w.menu.pid
+            let names = ""
+            for _ in 0..400 {
+                names = std.sys.Fs.read_text("${dir}/names") ?? ""
+                if names != "" { break }
+                std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 })
+            }
+            assert names == "One\nTwo\n" && first > 0
+            s.menu = ["true"]
+            assert w.act(s, "menu", .None) == "" && w.menu.pid != first
+            assert (scootkit.sys.Sys.kill(first, 0) ?? -1) == -1
+            w.close()
+            assert w.menu.pid == 0
+            s.menu = ["/no/such/program"]
+            assert w.act(s, "menu", .None) == "cannot start the menu command"
+        }?
+    }
+}

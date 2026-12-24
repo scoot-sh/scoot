@@ -1,0 +1,181 @@
+/// The whole of scoot's window state. Events and actions go in, an arrangement comes out; no window is ever touched.
+namespace scoot_core
+
+pub struct World {
+    priv config: Config
+    priv windows: Map<WindowId, Window> = Map.new()
+    priv outputs: Vec<Output> = []
+    /// The place in `outputs` of the focused one.
+    priv focused: u64 = 0
+    /// Windows with no output to be on.
+    priv unplaced: Vec<WindowId> = []
+    /// The window that opened last as a column, and the scroll before it did.
+    priv last_open: Option<(WindowId, i32)> = .None
+    priv scratch: Scratch = Scratch {}
+    priv next_origin: u64 = 0
+    priv revision: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub struct Workspaces { pub count: u64, pub active: u64 }
+
+@derive(Copy, Eq)
+priv struct Location { output: u64, workspace: u64, slot: Slot }
+
+pub fn World.new(move config: Config) -> World { World { config: validated(move config) } }
+
+pub fn World.config(w: World) -> view Config { w.config }
+
+/// For a config reload: windows stay, and columns past the last width get the last.
+pub fn World.set_config(mut w: World, move config: Config) {
+    w.config = validated(move config)
+    let last = w.config.column_widths.len() - 1
+    for o in mut w.outputs { for ws in mut o.workspaces { for c in mut ws.columns { c.preset = std.num.min(c.preset, last) } } }
+    fix_all_views(mut w)
+}
+
+pub fn World.focused_window(w: World) -> Option<WindowId> {
+    if w.focused >= w.outputs.len() { return .None }
+    ws_focused(w.outputs[w.focused].workspaces[w.outputs[w.focused].active])
+}
+
+pub fn World.focused_output(w: World) -> Option<OutputId> { w.output_at(w.focused) }
+
+/// By age, oldest first.
+pub fn World.output_at(w: World, index: u64) -> Option<OutputId> { if index < w.outputs.len() { .Some(w.outputs[index].id) } else { .None } }
+
+pub fn World.window_info(w: World, id: WindowId) -> Option<view WindowInfo> {
+    match w.windows.get_view(id) {
+        .Some(win) => .Some(win.info)
+        .None => .None
+    }
+}
+
+/// Every window, by id.
+pub fn World.windows(w: World) -> Vec<WindowId> {
+    let all = w.windows.keys()
+    all.sort_unstable()
+    all
+}
+
+pub fn World.outputs(w: World) -> Vec<(OutputId, Rect)> { w.outputs.map { o => (o.id, o.area) } }
+
+pub fn World.usable_area(w: World, id: OutputId) -> Option<Rect> { if output_index(w, id) is .Some(o) { .Some(w.outputs[o].usable) } else { .None } }
+
+pub fn World.workspaces(w: World, id: OutputId) -> Option<Workspaces> {
+    let .Some(o) = output_index(w, id) else { return .None }
+    .Some(Workspaces { count: w.outputs[o].workspaces.len(), active: w.outputs[o].active })
+}
+
+/// Per workspace, which removed output it came from.
+pub fn World.workspace_origins(w: World, id: OutputId) -> Option<Vec<Option<u64>>> {
+    let .Some(o) = output_index(w, id) else { return .None }
+    .Some(w.outputs[o].workspaces.map { ws => ws.origin })
+}
+
+/// Its output, its workspace there, and that one's origin.
+pub fn World.window_workspace(w: World, id: WindowId) -> Option<(OutputId, u64, Option<u64>)> {
+    let .Some(at) = locate(w, id) else { return .None }
+    .Some((w.outputs[at.output].id, at.workspace, w.outputs[at.output].workspaces[at.workspace].origin))
+}
+
+/// Its column (none when it floats), and how many its workspace has.
+pub fn World.window_column(w: World, id: WindowId) -> Option<(Option<u64>, u64)> {
+    let .Some(at) = locate(w, id) else { return .None }
+    let column: Option<u64> = if at.slot is .Tiled { column, .. } { .Some(column) } else { .None }
+    .Some((column, w.outputs[at.output].workspaces[at.workspace].columns.len()))
+}
+
+/// How many windows each workspace has, into `counts`; answers the active one.
+pub fn World.workspace_window_counts(w: World, id: OutputId, mut counts: Vec<u64>) -> Option<u64> {
+    counts.clear()
+    let .Some(o) = output_index(w, id) else { return .None }
+    for ws in w.outputs[o].workspaces {
+        let n = ws.floating.len()
+        for c in ws.columns { n += c.windows.len() }
+        counts.push(n)
+    }
+    .Some(w.outputs[o].active)
+}
+
+/// Changes whenever a workspace's origin may have.
+pub fn World.origin_revision(w: World) -> u64 { w.revision }
+
+priv fn output_index(w: World, id: OutputId) -> Option<u64> {
+    for o in 0..w.outputs.len() { if w.outputs[o].id == id { return .Some(o) } }
+    .None
+}
+
+priv fn locate(w: World, id: WindowId) -> Option<Location> {
+    for output in 0..w.outputs.len() {
+        for workspace in 0..w.outputs[output].workspaces.len() {
+            if slot_of(w.outputs[output].workspaces[workspace], id) is .Some(slot) { return .Some(Location { output, workspace, slot }) }
+        }
+    }
+    .None
+}
+
+/// Puts a window that has no place on output `o`'s active workspace.
+priv fn place_window(mut w: World, id: WindowId, o: u64, focus: bool) {
+    let floats = floating_in(w.windows, id)
+    let a = w.outputs[o].active
+    if floats {
+        push_floating(mut w.outputs[o].workspaces[a], id, focus)
+    } else {
+        w.last_open = .Some((id, w.outputs[o].workspaces[a].view_x))
+        insert_column(mut w.outputs[o].workspaces[a], id, w.config.default_column_width, focus)
+    }
+    normalize(mut w.outputs[o])
+    if focus { w.focused = o }
+    fix_view(mut w, o)
+    if floats { recentre(mut w, [id]) }
+}
+
+priv fn focus_location(mut w: World, at: Location) {
+    let o = at.output
+    w.outputs[o].active = at.workspace
+    match at.slot {
+        .Tiled { column, index } => focus_tiled(mut w.outputs[o].workspaces[at.workspace], column, index)
+        .Floating(index) => focus_floating(mut w.outputs[o].workspaces[at.workspace], index)
+    }
+    normalize(mut w.outputs[o])
+    w.focused = o
+    fix_view(mut w, o)
+}
+
+/// Takes the focused window to output `to`'s active workspace, and follows it.
+priv fn move_to_output(mut w: World, to: u64) {
+    let .Some(id) = w.focused_window() else { return }
+    let .Some(at) = locate(w, id) else { return }
+    if at.output == to { return }
+    drop_cover(mut w.windows, id, .Fullscreen)
+    drop_cover(mut w.windows, id, .Maximized)
+    let a = w.outputs[to].active
+    if at.slot is .Tiled { column, .. } {
+        let preset = w.outputs[at.output].workspaces[at.workspace].columns[column].preset
+        remove_window(mut w, at)
+        insert_column(mut w.outputs[to].workspaces[a], id, preset, true)
+    } else {
+        remove_window(mut w, at)
+        // Its old place means nothing there: centred.
+        set_anchor(mut w.windows, id, .None)
+        push_floating(mut w.outputs[to].workspaces[a], id, true)
+    }
+    normalize(mut w.outputs[to])
+    w.focused = to
+    fix_view(mut w, to)
+}
+
+priv fn focus_output(mut w: World, o: u64) {
+    w.focused = o
+    fix_view(mut w, o)
+}
+
+priv fn remove_window(mut w: World, at: Location) {
+    match at.slot {
+        .Tiled { column, index } => take_tiled(mut w.outputs[at.output].workspaces[at.workspace], column, index)
+        .Floating(index) => take_floating(mut w.outputs[at.output].workspaces[at.workspace], index)
+    }
+    normalize(mut w.outputs[at.output])
+    fix_view(mut w, at.output)
+}

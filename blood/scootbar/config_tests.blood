@@ -1,0 +1,155 @@
+namespace scootbar.config
+
+priv fn why_not(text: str) -> str { try {
+    let _ = parse(std.bytes.of_str(text))?
+    ""
+} catch { Refused { why } => why } }
+
+const OWN: str = """
+    left = ["menu", "clock", "said"]
+    right = ["load"]
+    [clock]
+    on-click = { scoot = "quit" }
+    [workspaces]
+    on-scroll-up = " activate  2 "
+    on-middle-click = "next"
+    [button.menu]
+    text = "m"
+    margin = 7
+    on-right-click = { exec = ["foot", "-e", "a b"] }
+    [push.said]
+    show-text = false
+    icon = "x"
+    [exec.load]
+    command = ["sh", "-c", "x"]
+    format = "json"
+    [battery]
+    on-low = { exec = ["low"] }
+    """
+
+test "a file defines modules, places them and binds what they do" {
+    let c = parse(std.bytes.of_str(OWN))?
+    let names = ""
+    for p in c.places { names.push("${c.name(p.module)} ") }
+    assert names == "menu clock said load "
+    assert c.look.around[BUILT] == 7 && !c.customs[1].show_text && c.customs[2].json && c.customs[2].command.len() == 3 && c.on_low[0] == "low"
+    let quit = c.bound(TIME, CLICK) ?? 99
+    assert c.binds[quit].does == .Quit && c.bound(TIME, RIGHT) is .None && c.tinted(TIME) && !c.tinted(POWER)
+    let up = c.bound(SPACES, UP) ?? 99
+    assert c.binds[up].does == .Act && c.binds[up].action == "activate" && c.binds[up].arg is .Some(2)
+    let next = c.bound(SPACES, MIDDLE) ?? 99
+    assert c.binds[next].action == "next" && c.binds[next].arg is .None && c.bound(SPACES, DOWN) is .None
+    let run = c.bound(BUILT, RIGHT) ?? 99
+    assert c.binds[run].does == .Run && c.binds[run].argv.len() == 3 && c.binds[run].argv[2] == "a b"
+}
+
+test "what cannot be is refused by its key" {
+    let cases: [(str, str); 13] = [
+        ("[workspaces]\non-click = 'activate 2 3'", "workspaces.on-click"),
+        ("[button.clock]", "button.clock"), ("[button.a]\n[push.a]", "push.a"), ("[exec.a]", "exec.a.command"), ("[push.a]\ntext = 'x'", "push.a.text"),
+        ("[clock]\non-click = 'next'", "clock.on-click"), ("[workspaces]\non-click = 'activate'", "workspaces.on-click"), ("[workspaces]\non-click = 'next 1'", "workspaces.on-click"),
+        ("[window-title]\non-middle-click = 'close'", "window-title.on-middle-click"), ("[clock]\non-click = { exec = [] }", "clock.on-click"), ("[clock]\non-click = { exec = ['a'], scoot = 'quit' }", "clock.on-click"),
+        ("[battery]\non-low = { scoot = 'quit' }", "battery.on-low"), ("[button.a]\nicon = 'x'\nicon-path = 'M0 0H4V4z'", "button.a.icon-path"),
+    ]
+    for (text, key) in cases { assert why_not(text).starts_with("'${key}'") }
+    let many = "left = ['a0','a1','a2','a3','a4','a5','a6','a7','a8']\n"
+    for i in 0..9u64 { many.push("[exec.a${i}]\ncommand = ['x']\n") }
+    assert why_not(many).starts_with("'exec'")
+    let tables = ""
+    for i in 0..scootbar.custom.MAX { tables.push("[button.b${i}]\n") }
+    assert why_not(tables) == "" && why_not("${tables}[button.more]\n").starts_with("'button.more'")
+}
+
+test "the network's icons, commands and interface" {
+    let c = parse(std.bytes.of_str("""
+        right = ["network"]
+        [network]
+        interface = "wlan0"
+        show-ssid = false
+        show-text = false
+        menu-command = ["fuzzel", "-d"]
+        connect-command = []
+        icon = "a"
+        icon-ethernet = "b"
+        icon-vpn-path = "M0 0H1V1z"
+        icon-offline = "d"
+        icon-wifi = ["1", "2", "3", "4"]
+        margin = 3
+        on-click = "connect 2"
+        """))?
+    let n = c.network
+    assert n.interface == "wlan0" && !n.show_ssid && !n.show_text && n.menu.len() == 2 && n.connect.len() == 0 && c.look.around[NET] == 3
+    assert n.icon.glyph == 0x61 && n.wired.glyph == 0x62 && n.tunnel.art == 6 && n.offline.glyph == 0x64 && n.wifi[3] == 0x34
+    let cases: [(str, str); 8] = [
+        ("interface = ''", "interface"), ("interface = 'sixteen-letters-'", "interface"), ("menu-command = ['a', '']", "menu-command"), ("connect-command = 'a'", "connect-command"),
+        ("icon-wifi = ['a']", "icon-wifi"), ("icon-vpn = 'a'\nicon-vpn-path = 'M0 0H1V1z'", "icon-vpn-path"), ("icon-wifi-path = 'M0 0H1V1z'", "icon-wifi-path"), ("on-click = 'menu 1'", "on-click"),
+    ]
+    for (text, key) in cases { assert why_not("[network]\n${text}").starts_with("'network.${key}'") }
+}
+
+test "each module's actions are its own" {
+    assert takes(SPACES, "activate") is .Some(true) && takes(SPACES, "next") is .Some(false) && takes(SPACES, "raise") is .None
+    assert takes(TIME, "") is .None && takes(BUILT, "next") is .None && takes(VOLUME, "set#") is .None && actions(LIGHT) == "raise lower set"
+}
+
+test "any file of modules and bindings is taken or refused with a reason" {
+    verify.property(seed: 31, trials: 600) { mut t =>
+        let d = scootbar.noise_tests.bent(mut t, OWN, "[]{}\"'=#.,-_0189abenox\n ")
+        try {
+            let c = parse(d)?
+            c.places.len() <= COUNT && c.customs.len() <= scootbar.custom.MAX && !c.binds.any({ b => b.does == .Run && b.argv.len() == 0 || b.module >= BUILT + c.customs.len() })
+        } catch { Refused { why } => why.len() > 0 }
+    }
+}
+
+test "a bell takes a margin and bindings, and nothing it would show" {
+    let c = parse(std.bytes.of_str("left = ['b']\n[bell.b]\nmargin = 2\non-click = { exec = ['true'] }"))?
+    assert c.customs.len() == 1 && c.customs[0].kind is .Bell && c.look.around[BUILT] == 2 && c.bound(BUILT, CLICK) is .Some(_) && c.bound(BUILT, RIGHT) is .None
+    assert c.bell != c.moon && c.bell != scootbar.view.NO_ART && c.moon != scootbar.view.NO_ART
+    for key in ["text", "icon", "icon-path", "show-text", "placeholder", "command", "format"] {
+        let refused = try {
+            let _ = parse(std.bytes.of_str("[bell.b]\n${key} = 'x'"))?
+            false
+        } catch { Refused { why } => why.contains("bell.b.${key}") }
+        assert refused
+    }
+    let own = built_in()
+    assert own.customs[0].name == "notifications" && own.places.any({ p => p.module == BUILT && p.section == .Right })
+}
+
+/// The config; a refused one says why where its font goes.
+priv fn taken(text: str) -> Config {
+    let why = ""
+    let c = try { parse(std.bytes.of_str(text))? } catch { Refused { why: said } => {
+        why = said
+        built_in()
+    } }
+    if why != "" { c.font = why }
+    c
+}
+
+test "what only changes how the bar looks starts no module again" {
+    let base = "left = ['network', 'b']\nright = ['clock']\n[exec.b]\ncommand = ['true']\nicon-path = 'M0 0H9V9z'\n[bar]\nradius = 3\n[colors]\naccent = '#010203'\n[clock]\nformat = 'x'\n[network]\nicon = 'n'\n"
+    let c = taken(base)
+    assert c.only_style(taken(base))
+    let looks: [(str, str); 6] = [("radius = 3", "radius = 4"), ("radius = 3", "opacity = 0.5"), ("radius = 3", "padding = 9\nspacing = 7\nfont-size = 20"), ("#010203", "#010204"), ("format = 'x'", "format = 'x'\nmargin = 4"), ("radius = 3", "font = '/other.ttf'")]
+    for (old, new) in looks {
+        let d = taken(base.replace(old, new))
+        assert d.font == "" || d.font == "/other.ttf"
+        assert c.only_style(d)
+    }
+    let works: [(str, str); 12] = [
+        ("['clock']", "['clock', 'volume']"), ("'network', 'b'", "'b', 'network'"), ("['true']", "['false']"), ("H9V9z", "H9V8z"), ("radius = 3", "height = 41"), ("radius = 3", "margin = 5"),
+        ("radius = 3", "edge = 'bottom'"), ("radius = 3", "exclusive = false"), ("format = 'x'", "format = 'y'"), ("icon = 'n'", "icon = 'm'"), ("format = 'x'", "format = 'x'\non-click = { scoot = 'quit' }"), ("[colors]", "[battery]\nurgent-below = 3\n[colors]"),
+    ]
+    for (old, new) in works {
+        let d = taken(base.replace(old, new))
+        assert d.font == ""
+        assert !c.only_style(d)
+    }
+    for more in ["[volume]\nstep = 9", "[microphone]\nstep = 9", "[brightness]\nstep = 9", "[window-title]\nmax-width = 9", "[minimap]\nmax-width = 90", "[workspaces]\ndisc = false", "[workspaces]\nitem-gap = 7", "[workspaces]\npill-inset = 9", "[workspaces]\npill-radius = 9", "[workspaces]\npill-shape = 'circle'", "[bell.c]"] {
+        let d = taken("${base}${more}")
+        assert d.font == ""
+        assert !c.only_style(d)
+    }
+}

@@ -1,0 +1,336 @@
+/// The batteries' charge and state, read from sysfs when the kernel says a
+/// power supply changed, and once a minute while discharging: some drivers
+/// step the charge in silence.
+namespace scootbar.battery
+
+@derive(Copy, Eq)
+pub enum State {
+    Charging
+    Discharging
+    Full
+    NotCharging
+    Unknown
+}
+
+@derive(Copy, Eq)
+pub struct Level {
+    pub percent: u32
+    pub state: State
+    /// How many batteries it speaks for.
+    pub count: u32
+}
+
+@derive(Eq)
+pub struct Settings {
+    pub warn: i64 = 20
+    pub urgent: i64 = 10
+    /// The first battery by name, not all of them together.
+    pub first: bool = false
+    /// No icon, one for every level, or five from empty to full.
+    pub icons: Vec<u32> = []
+    pub charging: u32 = 0
+    pub full: u32 = 0
+    pub art: u32 = 0xffffffff
+    pub show_text: bool = true
+}
+
+pub struct Battery {
+    priv root: str
+    priv first: bool
+    pub events: i32
+    /// The minute timer; -1 unless discharging.
+    pub tick: i32
+    pub level: Option<Level>
+}
+
+pub const ROOT: str = "/sys/class/power_supply"
+const POLL_SECONDS: u64 = 60
+const MAX_BATTERIES: u64 = 32
+const MAX_EVENTS: u64 = 64
+
+/// No battery, listening to nothing.
+pub fn Battery.off() -> Battery { Battery { root: "", first: false, events: -1, tick: -1, level: .None } }
+
+/// The batteries under `root`, with the kernel's events on `events`. `None`
+/// where there is no battery: `events` is then closed.
+pub fn Battery.open(root: str, first: bool, events: i32) -> Option<Battery> needs { std.os.Libc, scootkit.sys.Sys } {
+    let b = Battery { root: root.clone(), first, events, tick: -1, level: read_level(root, first) }
+    if b.level is .None {
+        b.close()
+        return .None
+    }
+    b.time()
+    .Some(b)
+}
+
+pub fn Battery.close(mut b: Battery) needs { std.os.Libc } {
+    if b.events >= 0 { std.os.close_quiet(std.os.from_raw(b.events)) }
+    if b.tick >= 0 { std.os.close_quiet(std.os.from_raw(b.tick)) }
+    b.events = -1
+    b.tick = -1
+}
+
+/// Runs the timer only while discharging.
+priv fn Battery.time(mut b: Battery) needs { std.os.Libc, scootkit.sys.Sys } {
+    let discharging = b.level is .Some(l) && l.state == .Discharging
+    if discharging && b.tick < 0 { b.tick = scootkit.sys.every(POLL_SECONDS) ?? -1 }
+    if !discharging && b.tick >= 0 {
+        std.os.close_quiet(std.os.from_raw(b.tick))
+        b.tick = -1
+    }
+}
+
+/// Takes in the kernel's events, however many; true if the level changed.
+pub fn Battery.heard(mut b: Battery) -> bool needs { std.os.Libc, scootkit.sys.Sys } { heard_of(b.events, b"SUBSYSTEM=power_supply") && b.refresh() }
+
+/// Reads every event waiting on `events`; true if one has the whole field
+/// `want`.
+pub fn heard_of(events: i32, want: [u8]) -> bool needs { std.os.Libc } {
+    let found = false
+    let datagram: [u8; 8192] = [0; 8192]
+    for _ in 0..MAX_EVENTS {
+        let got: i64 = try { std.os.Libc.read(events, mut datagram)? } catch {
+            // Anything but "no more" means events were lost.
+            std.os.Errno { code } => {
+                if code != std.os.EAGAIN { found = true }
+                break
+            }
+        }
+        if has(datagram[0..std.num.max(got, 0).to_u64()], want) { found = true }
+    }
+    found
+}
+
+/// A minute passed; true if the level changed.
+pub fn Battery.ticked(mut b: Battery) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let spent: [u8; 8] = [0; 8]
+    let _ = std.os.Libc.read(b.tick, mut spent) ?? 0
+    b.refresh()
+}
+
+priv fn Battery.refresh(mut b: Battery) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let level = read_level(b.root, b.first)
+    if level == b.level { return false }
+    b.level = level
+    b.time()
+    true
+}
+
+priv fn has(datagram: [u8], want: [u8]) -> bool {
+    let from: u64 = 0
+    for i in 0..datagram.len() + 1 {
+        if i == datagram.len() || datagram[i] == 0 {
+            if datagram[from..i].eq(want) { return true }
+            from = i + 1
+        }
+    }
+    false
+}
+
+priv fn read_level(root: str, first: bool) -> Option<Level> needs { std.os.Libc } {
+    let names: Vec<str> = []
+    let entries = std.os.list_dir(root) catch { _ => return .None }
+    for e in entries { names.push(e.name.clone()) }
+    names.sort()
+    let sum: u32 = 0
+    let count: u32 = 0
+    let state: State = .Unknown
+    for i in 0..std.num.min(names.len(), MAX_BATTERIES) {
+        let .Some(one) = read_one("${root}/${names[i]}") else { continue }
+        if first { return .Some(one) }
+        sum += one.percent
+        count += 1
+        state = merge(state, one.state)
+    }
+    if count == 0 { .None } else { .Some(Level { percent: sum / count, state, count }) }
+}
+
+/// Of two batteries' states, the one that matters more: losing power first.
+priv fn merge(a: State, b: State) -> State {
+    let order: [State; 4] = [.Discharging, .Charging, .NotCharging, .Full]
+    for s in order { if a == s || b == s { return s } }
+    .Unknown
+}
+
+priv fn read_one(dir: str) -> Option<Level> needs { std.os.Libc } {
+    if !(small("${dir}/type") is .Some(kind) && kind == "Battery") { return .None }
+    if small("${dir}/present") is .Some(present) && present != "1" { return .None }
+    let .Some(capacity) = small("${dir}/capacity") else { return .None }
+    let .Some(percent) = percent_of(capacity) else { return .None }
+    let state = if small("${dir}/status") is .Some(status) { state_of(status) } else { State.Unknown }
+    .Some(Level { percent: std.num.min(percent, 100), state, count: 1 })
+}
+
+priv fn percent_of(text: str) -> Option<u32> {
+    if text.len() == 0 || text.len() > 9 { return .None }
+    let n: u32 = 0
+    for c in std.bytes.of_str(text) {
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u32()
+    }
+    .Some(n)
+}
+
+priv fn state_of(text: str) -> State {
+    if text == "Charging" { .Charging }
+    else if text == "Discharging" { .Discharging }
+    else if text == "Full" { .Full }
+    else if text == "Not charging" { .NotCharging }
+    else { .Unknown }
+}
+
+/// A sysfs file's text without its blanks; one over 64 bytes is not ours.
+pub fn small(path: str) -> Option<str> needs { std.os.Libc } {
+    let fd = std.os.open(path, 0x80800, 0) catch { _ => return .None }
+    defer std.os.close_quiet(move fd)
+    let bytes: [u8; 65] = [0; 65]
+    let n = std.os.read(fd, mut bytes) catch { _ => return .None }
+    if n > 64 { return .None }
+    let text = std.text.from_utf8_slice(bytes[0..n]) catch { _ => return .None }
+    .Some(text.trim())
+}
+
+pub fn State.name(s: State) -> str {
+    match s { .Charging => "charging", .Discharging => "discharging", .Full => "full", .NotCharging => "not-charging", .Unknown => "unknown" }
+}
+
+priv fn State.word(s: State) -> str {
+    match s { .Charging => "Charging", .Discharging => "Discharging", .Full => "Full", .NotCharging => "Not charging", .Unknown => "Unknown" }
+}
+
+pub fn Battery.show(b: Battery, s: Settings, mut v: scootbar.view.View) {
+    v.clear()
+    let .Some(level) = b.level else { return }
+    let percent = level.percent
+    if s.show_text {
+        v.text.push_str("${percent}%")
+        v.tabular = true
+    }
+    v.tip.push_str("${level.state.word()} ${percent}%")
+    v.class = if percent.to_i64() <= s.urgent { .Urgent } else if percent.to_i64() <= s.warn { .Warn } else { .Normal }
+    if level.state == .Full && s.full != 0 {
+        v.icon = s.full
+    } else if level.state == .Charging && s.charging != 0 {
+        v.icon = s.charging
+    } else if s.icons.len() == 5 {
+        v.icon = s.icons[std.num.min(percent / 20, 4).to_u64()]
+    } else if s.icons.len() == 1 {
+        v.icon = s.icons[0]
+    } else {
+        v.art = s.art
+    }
+}
+
+/// The value `query` reports, or nothing.
+pub fn Battery.value(b: Battery, mut out: Vec<u8>) {
+    if b.level is .Some(l) { out.push_str(",\"value\":{\"batteries\":${l.count},\"percent\":${l.percent},\"state\":\"${l.state.name()}\"}") }
+}
+
+priv fn put(root: str, name: str, kind: str, capacity: str, status: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${root}/${name}")?
+    for (file, text) in [("type", kind.clone()), ("capacity", capacity.clone()), ("status", status.clone())] {
+        if text != "-" { std.sys.Fs.write("${root}/${name}/${file}", std.bytes.of_str("${text}\n"))? }
+    }
+}
+
+priv fn percent(root: str) -> i64 needs { std.os.Libc } { if read_level(root, false) is .Some(l) { l.percent.to_i64() } else { -1 } }
+
+test "a battery shows its charge, state and class" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("bat") { root =>
+            let cases: [(str, str, scootbar.view.Class); 7] = [
+                ("72", "Discharging", .Normal), ("21", "Charging", .Normal), ("20", "Discharging", .Warn), ("11", "Full", .Warn),
+                ("10", "Discharging", .Urgent), ("0", "Not charging", .Urgent), ("104", "Full", .Normal),
+            ]
+            for (capacity, status, class) in cases {
+                put(root, "BAT0", "Battery", capacity, status)?
+                let .Some(b) = Battery.open(root, false, -1) else { std.r#test.fail_msg("no battery"); return }
+                let v = scootbar.view.View {}
+                b.show(Settings {}, mut v)
+                let want = if capacity == "104" { "100" } else { capacity }
+                assert v.text.view_of().eq(std.bytes.of_str("${want}%")) && v.class == class && v.tabular
+                assert v.tip.view_of().eq(std.bytes.of_str("${status} ${want}%"))
+                assert (b.tick >= 0) == (status == "Discharging")
+                b.close()
+            }
+        }?
+    }
+}
+
+test "what is no usable battery is passed over" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("bat") { root =>
+            assert percent("${root}/none") == -1 && percent(root) == -1
+            put(root, "AC", "Mains", "50", "Full")?
+            put(root, "BAT0", "Battery", "-", "Full")?
+            put(root, "BAT1", "Battery", "+5", "Full")?
+            put(root, "BAT2", "Battery", "", "Full")?
+            put(root, "BAT3", "Battery", "44", "Full")?
+            std.sys.Fs.write("${root}/BAT3/present", std.bytes.of_str("0\n"))?
+            assert percent(root) == -1
+            assert Battery.open(root, false, -1) is .None
+            put(root, "BAT4", "Battery", "44", "Odd words")?
+            let .Some(l) = read_level(root, false) else { std.r#test.fail_msg("no level"); return }
+            assert l.percent == 44 && l.state == .Unknown && l.count == 1
+        }?
+    }
+}
+
+test "two batteries are averaged, or the first is taken" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("bat") { root =>
+            put(root, "BAT1", "Battery", "40", "Discharging")?
+            put(root, "BAT0", "Battery", "81", "Full")?
+            assert read_level(root, false) == .Some(Level { percent: 60, state: .Discharging, count: 2 })
+            assert read_level(root, true) == .Some(Level { percent: 81, state: .Full, count: 1 })
+        }?
+    }
+}
+
+test "states merge toward what matters" {
+    assert merge(.Full, .Discharging) == .Discharging && merge(.Discharging, .Charging) == .Discharging
+    assert merge(.Charging, .NotCharging) == .Charging && merge(.NotCharging, .Full) == .NotCharging
+    assert merge(.Unknown, .Full) == .Full && merge(.Unknown, .Unknown) == .Unknown
+}
+
+test "only a power event reads the batteries again, once for a storm" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("bat") { root =>
+            put(root, "BAT0", "Battery", "50", "Discharging")?
+            let (ours, theirs) = scootkit.sys.pair()?
+            let .Some(b) = Battery.open(root, false, ours) else { std.r#test.fail_msg("no battery"); return }
+            put(root, "BAT0", "Battery", "49", "Charging")?
+            let _ = std.os.Libc.write(theirs, b"change@/x\x00SUBSYSTEM=usb\x00XSUBSYSTEM=power_supply\x00")?
+            assert !b.heard() && b.tick >= 0
+            for _ in 0..5 { let _ = std.os.Libc.write(theirs, b"change@/x\x00SUBSYSTEM=power_supply\x00")? }
+            assert b.heard() && b.tick == -1 && !b.heard()
+            // Gone, the module hides and still listens; back, it shows.
+            std.sys.Fs.write("${root}/BAT0/present", std.bytes.of_str("0"))?
+            let _ = std.os.Libc.write(theirs, b"SUBSYSTEM=power_supply")?
+            assert b.heard() && b.level is .None
+            let v = scootbar.view.View {}
+            b.show(Settings {}, mut v)
+            assert v.empty()
+            std.sys.Fs.write("${root}/BAT0/present", std.bytes.of_str("1"))?
+            let _ = std.os.Libc.write(theirs, b"SUBSYSTEM=power_supply")?
+            assert b.heard() && b.level is .Some(_)
+            b.close()
+            std.os.close_quiet(std.os.from_raw(theirs))
+        }?
+    }
+}
+
+test "the icon follows the level, and full and charging win" {
+    let icons: Vec<u32> = [1, 2, 3, 4, 5]
+    let s = Settings { icons, full: 8, charging: 9 }
+    let cases: [(u32, State, u32); 8] = [
+        (0, .Unknown, 1), (19, .Discharging, 1), (20, .Discharging, 2), (59, .NotCharging, 3), (79, .Discharging, 4), (100, .Discharging, 5),
+        (100, .Full, 8), (50, .Charging, 9),
+    ]
+    let v = scootbar.view.View {}
+    for (percent, state, want) in cases {
+        let b = Battery { root: "", first: false, events: -1, tick: -1, level: .Some(Level { percent, state, count: 1 }) }
+        b.show(s, mut v)
+        assert v.icon == want
+    }
+}

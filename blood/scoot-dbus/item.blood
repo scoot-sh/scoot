@@ -1,0 +1,96 @@
+/// What a tray icon says of itself: `org.kde.StatusNotifierItem`'s properties.
+/// Spans are into the body read; what an item does not send, or sends as
+/// another type, stays empty.
+namespace dbus.item
+
+/// Icons larger than this on a side are passed over.
+pub const MAX_SIDE: u32 = 256
+pub const MAX_PIXMAPS: u64 = 64
+/// A real item has a dozen properties; more than this is refused.
+pub const MAX_PROPERTIES: u64 = 128
+
+/// One size of an icon: rows of ARGB, 4 bytes a pixel, big-endian.
+@derive(Copy, Eq)
+pub struct Pixmap {
+    pub width: u32
+    pub height: u32
+    pub pixels: dbus.Span
+}
+
+@derive(Eq)
+pub struct Item {
+    pub status: Option<dbus.Span> = .None
+    pub title: Option<dbus.Span> = .None
+    /// The object that has its menu.
+    pub menu: Option<dbus.Span> = .None
+    pub is_menu: Option<bool> = .None
+    /// The tooltip's title and text.
+    pub tooltip: Option<(dbus.Span, dbus.Span)> = .None
+    pub icon: Option<dbus.Span> = .None
+    pub icon_dir: Option<dbus.Span> = .None
+    pub attention_icon: Option<dbus.Span> = .None
+    pub overlay_icon: Option<dbus.Span> = .None
+    /// Whether it sent `IconPixmap` at all.
+    pub has_pixmaps: bool = false
+    pub pixmaps: Vec<Pixmap> = []
+}
+
+/// Reads `GetAll`'s answer into `into`, keeping its memory. False if it is
+/// malformed, and `into` then means nothing.
+pub fn read(d: [u8], mut into: Item) -> bool {
+    let kept = std.mem.take(mut into.pixmaps)
+    kept.clear()
+    into = Item { pixmaps: kept }
+    let r = dbus.Reader.new()
+    let end = r.array(d, 8)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        if seen > MAX_PROPERTIES { return false }
+        let (key, type) = r.entry(d)
+        let k = key.of(d)
+        let t = type.of(d)
+        if t.eq(b"s") {
+            let s: Option<dbus.Span> = .Some(r.text(d))
+            if k.eq(b"Status") { into.status = s }
+            else if k.eq(b"Title") { into.title = s }
+            else if k.eq(b"IconName") { into.icon = s }
+            else if k.eq(b"IconThemePath") { into.icon_dir = s }
+            else if k.eq(b"AttentionIconName") { into.attention_icon = s }
+            else if k.eq(b"OverlayIconName") { into.overlay_icon = s }
+        } else if t.eq(b"o") && k.eq(b"Menu") {
+            into.menu = .Some(r.text(d))
+        } else if t.eq(b"b") && k.eq(b"ItemIsMenu") {
+            into.is_menu = .Some(r.bool(d))
+        } else if t.eq(b"a(iiay)") && k.eq(b"IconPixmap") {
+            into.pixmaps.clear()
+            into.has_pixmaps = true
+            read_pixmaps(mut r, d, mut into.pixmaps)
+        } else if t.eq(b"(sa(iiay)ss)") && k.eq(b"ToolTip") {
+            r.enter(d)
+            let _ = r.text(d)
+            let unused: Vec<Pixmap> = []
+            read_pixmaps(mut r, d, mut unused)
+            let title = r.text(d)
+            into.tooltip = .Some((title, r.text(d)))
+            r.leave()
+        } else {
+            r.skip(d, t)
+        }
+        r.leave()
+    }
+    r.done(d)
+}
+
+/// One of a wrong size, or with bytes missing, is passed over.
+priv fn read_pixmaps(mut r: dbus.Reader, d: [u8], mut into: Vec<Pixmap>) {
+    let end = r.array(d, 8)
+    while r.more(end) {
+        r.enter(d)
+        let p = Pixmap { width: r.u32(d), height: r.u32(d), pixels: r.bytes(d) }
+        r.leave()
+        if r.bad || p.width == 0 || p.height == 0 || p.width > MAX_SIDE || p.height > MAX_SIDE { continue }
+        if p.pixels.len() != p.width.to_u64() * p.height.to_u64() * 4 { continue }
+        if into.len() == MAX_PIXMAPS { r.bad = true } else { into.push(p) }
+    }
+}

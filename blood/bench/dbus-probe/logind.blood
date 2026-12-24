@@ -1,0 +1,36 @@
+/// A pretended logind that does nothing but write down what it is asked. The
+/// answer to each method is in a file of its name in `dir`: a word to answer
+/// with, "nothing", "silence", "number", or "error NAME".
+namespace probe.logind
+
+pub fn run(socket: str, dir: str) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let l = dbus.Link.open(.Path(std.bytes.of_str(socket)), 65_536)
+    while l.socket >= 0 {
+        dbus.sys.wait(l.socket, l.wants(), 600_000)
+        l.turn(true, false, false)
+        while l.conn.next() is .Some(e) {
+            if e.what == .Ready { let _ = l.conn.request_name("org.freedesktop.login1", dbus.NO_QUEUE, 1) }
+            if e.what == .Reply { probe.say("serving ${l.conn.granted(e)}") }
+            if e.what != .Call { continue }
+            let member = l.conn.text(e.m.member).to_str() ?? ""
+            let path = l.conn.text(e.m.path).to_str() ?? ""
+            let interface = l.conn.text(e.m.interface).to_str() ?? ""
+            let signature = l.conn.text(e.m.signature).to_str() ?? ""
+            let body = probe.hex(l.conn.text(e.m.body))
+            probe.say("${path} ${interface} ${member} (${signature}) ${body}")
+            let said = (try std.sys.Fs.read_text("${dir}/${member}")).ok() ?? ""
+            let word = said.trim()
+            if word == "silence" { continue }
+            if word.starts_with("error ") {
+                l.conn.refuse(e, word.replace("error ", ""), "no")
+                continue
+            }
+            l.conn.answer(e, if word == "nothing" { "" } else if word == "number" { "u" } else { "s" })
+            if word == "number" { l.conn.out.u32(1) } else if word != "nothing" { l.conn.out.text(word) }
+            let _ = l.conn.end()
+        }
+        let _ = l.finish()
+    }
+    l.close()
+    0
+}

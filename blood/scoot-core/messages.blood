@@ -1,0 +1,79 @@
+/// What the layout can be told, and what it asks of the platform.
+namespace scoot_core
+
+/// Something the platform saw.
+pub enum Event {
+    OutputAdded { id: OutputId, area: Rect }
+    OutputChanged { id: OutputId, area: Rect }
+    /// What bars leave of an output.
+    OutputUsableAreaChanged { id: OutputId, area: Rect }
+    OutputRemoved { id: OutputId }
+    /// On `output`, or the focused one.
+    WindowOpened { id: WindowId, info: WindowInfo, output: Option<OutputId>, focus: bool }
+    WindowChanged { id: WindowId, info: WindowInfo }
+    WindowClosed { id: WindowId }
+    /// The size a window took after it was asked for `requested`.
+    FrameObserved { id: WindowId, requested: Size, actual: Size }
+    FocusObserved { id: WindowId }
+    FullscreenRequested { id: WindowId, fullscreen: bool }
+    MaximizeRequested { id: WindowId, maximized: bool }
+    FloatingRequested { id: WindowId, floating: bool, size: Option<Size> }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Horizontal { Left, Right }
+
+@derive(Copy, Eq, Show)
+pub enum Vertical { Up, Down }
+
+/// Which edges a resize drags.
+@derive(Copy, Eq, Show)
+pub struct Edges { pub left: bool = false, pub right: bool = false, pub top: bool = false, pub bottom: bool = false }
+
+/// Something a user or an agent asked for. An id or index that names nothing changes nothing.
+pub enum Action {
+    FocusColumn { dir: Horizontal }
+    /// Focuses a column and scrolls its left edge to the view's.
+    ScrollViewToColumn { index: u64 }
+    FocusWindow { dir: Vertical }
+    FocusWindowId { id: WindowId }
+    MoveColumn { dir: Horizontal }
+    MoveWindow { dir: Vertical }
+    /// Out of its stack into a column of its own, or into the neighbour's stack.
+    ConsumeOrExpel { dir: Horizontal }
+    CycleColumnWidth
+    SetColumnWidth { index: u64 }
+    FocusWorkspace { dir: Vertical }
+    FocusWorkspaceIndex { index: u64 }
+    FocusOutputWorkspaceIndex { output: OutputId, index: u64 }
+    MoveWindowToWorkspace { dir: Vertical }
+    MoveWindowToWorkspaceIndex { index: u64 }
+    MoveFocusedWindowToOutput { output: OutputId }
+    FocusOutput { output: OutputId }
+    FocusOutputDirection { dir: Horizontal }
+    MoveWindowToOutputDirection { dir: Horizontal }
+    FocusOutputIndex { index: u64 }
+    MoveFocusedWindowToOutputIndex { index: u64 }
+    ToggleFullscreen
+    SetFullscreen { id: WindowId, fullscreen: bool }
+    ToggleMaximize
+    SetMaximized { id: WindowId, maximized: bool }
+    ToggleFloating
+    SetFloating { id: WindowId, floating: bool }
+    ToggleFloatingFocus
+    MoveFloating { id: WindowId, x: i32, y: i32 }
+    ResizeFloating { id: WindowId, size: Size, edges: Edges }
+    CloseFocused
+    Spawn { command: Vec<str> }
+    ShowKeymap
+    Quit
+}
+
+/// What the platform is to do.
+@derive(Eq)
+pub enum Effect {
+    Close { id: WindowId }
+    Spawn { command: Vec<str> }
+    ShowKeymap
+    Quit
+}

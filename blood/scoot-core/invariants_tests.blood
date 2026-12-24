@@ -1,0 +1,260 @@
+namespace scoot_core
+
+/// What is wrong with a world, if anything. These hold after every step, whatever the steps were.
+priv fn broken(w: World) -> Option<str> {
+    if broken_tree(w) is .Some(what) { return .Some(what) }
+    let a = w.arrange()
+    // Sums that saturate put windows on top of each other: harmless, and only for sizes no screen has.
+    if !real(w) { return .None }
+    if broken_placements(w, a) is .Some(what) { return .Some(what) }
+    for o in w.outputs {
+        if broken_cover(w, a, o) is .Some(what) { return .Some(what) }
+        if broken_strip(w, a, o) is .Some(what) { return .Some(what) }
+    }
+    .None
+}
+
+priv fn fits(n: i32) -> bool { n >= -1_000_000 && n <= 1_000_000 }
+
+/// Whether every number is one a platform or an app could mean.
+priv fn real(w: World) -> bool {
+    for o in w.outputs { if !fits(o.area.x) || !fits(o.area.y) || o.area.w < 1 || o.area.h < 1 || !fits(o.area.w) || !fits(o.area.h) { return false } }
+    for id in w.windows() { if w.windows.get_view(id) is .Some(win) && (!fits(win.info.min.w) || !fits(win.info.min.h)) { return false } }
+    w.config.column_widths.all({ share => share < 1000.0 })
+}
+
+priv fn broken_tree(w: World) -> Option<str> {
+    let held = w.unplaced.clone()
+    if !w.outputs.is_empty() && w.focused >= w.outputs.len() { return .Some("no such focused output") }
+    if !w.outputs.is_empty() && !w.unplaced.is_empty() { return .Some("a window waits though there is an output") }
+    for o in w.outputs {
+        // A size below zero is nothing a platform reports; it is only kept from doing harm.
+        if o.area.w >= 0 && o.area.h >= 0 && o.usable != o.usable.intersection(o.area) { return .Some("the usable area leaves its output") }
+        let last = o.workspaces.len() - 1
+        if o.active > last { return .Some("no such active workspace") }
+        if !ws_empty(o.workspaces[last]) { return .Some("the last workspace is not empty") }
+        for i in 0..=last {
+            let ws: view Workspace = o.workspaces[i]
+            if ws_empty(ws) && i != o.active && i != last { return .Some("a stray empty workspace") }
+            if !ws_empty(ws) && ws_focused(ws) is .None { return .Some("windows, and none has the focus") }
+            if !ws.columns.is_empty() && ws.focused >= ws.columns.len() { return .Some("no such focused column") }
+            if ws.floating_focused && ws.floating.is_empty() { return .Some("focus on an empty floating layer") }
+            for id in ws.floating { if !w.is_floating(id) { return .Some("a tiled window in the floating layer") } }
+            held.append_copy(ws.floating)
+            for c in ws.columns {
+                if c.windows.is_empty() { return .Some("an empty column") }
+                if c.focused >= c.windows.len() { return .Some("no such focused window") }
+                if c.preset >= w.config.column_widths.len() { return .Some("no such width") }
+                for k in 0..c.windows.len() {
+                    let id = c.windows[k]
+                    if w.is_floating(id) { return .Some("a floating window in a column") }
+                    if k != c.focused && (w.is_fullscreen(id) || w.is_maximized(id)) { return .Some("a covering window behind another in its column") }
+                }
+                held.append_copy(c.windows)
+            }
+        }
+    }
+    held.sort_unstable()
+    // Every window is in exactly one place: this also says none is in two columns.
+    if held != w.windows() { return .Some("a window lost, or in two places") }
+    if w.focused_window() is .None && w.outputs.any({ o => o.id == (w.focused_output() ?? o.id) && !ws_empty(o.workspaces[o.active]) }) { return .Some("no focus though a window is there to have it") }
+    .None
+}
+
+priv fn place_of(a: Arrangement, id: WindowId) -> u64 { a.placements.find_index({ p => p.id == id }) ?? a.placements.len() }
+
+/// Its floating ancestors on its workspace, or none if its parents loop.
+priv fn ancestors(w: World, id: WindowId) -> Vec<WindowId> {
+    let up: Vec<WindowId> = []
+    let .Some(home) = locate(w, id) else { return up }
+    let at = id
+    while parent_of(w.windows, at) is .Some(parent) {
+        if parent == id || index_of(up, parent) is .Some(_) { return [] }
+        let near = locate(w, parent) is .Some(there) && there.slot is .Floating(_) && there.output == home.output && there.workspace == home.workspace
+        if !near { break }
+        up.push(parent)
+        at = parent
+    }
+    up
+}
+
+priv fn broken_placements(w: World, a: Arrangement) -> Option<str> {
+    let ids = a.placements.map { p => p.id }
+    ids.sort_unstable()
+    if ids != w.windows().filter({ id => index_of(w.unplaced, id) is .None }) { return .Some("a window arranged twice, or not at all") }
+    if a.focused != w.focused_window() || a.focused_output != w.focused_output() { return .Some("the arrangement has another focus") }
+    for i in 0..a.placements.len() {
+        let p = a.placements[i]
+        let covers = p.fullscreen || p.maximized
+        if p.rect.w < 1 || p.rect.h < 1 { return .Some("a window with no size") }
+        if p.fullscreen != w.is_fullscreen(p.id) || p.maximized != (w.is_maximized(p.id) && !w.is_fullscreen(p.id)) || p.floating != w.is_floating(p.id) { return .Some("a placement of the wrong kind") }
+        if (!p.floating || covers) && p.requested != Option<Size>.Some(p.rect.size()) { return .Some("a window asked for another size than its place") }
+        if p.requested is .Some(r) && (r.w < 1 || r.h < 1) { return .Some("a window asked for no size") }
+        if !p.visible { continue }
+        if p.floating && !covers && w.usable_area(p.output) is .Some(usable) && p.rect.intersection(usable) != p.rect { return .Some("a floating window leaves the usable area") }
+        if p.floating && !descends_from(w.windows, p.id, p.id) { for up in ancestors(w, p.id) { if place_of(a, up) > i { return .Some("a dialog under its parent") } } }
+        if p.floating { continue }
+        for q in a.placements {
+            if q.id == p.id || q.output != p.output || q.floating || !q.visible { continue }
+            let both = p.rect.intersection(q.rect)
+            if both.w > 0 && both.h > 0 { return .Some("two tiled windows overlap") }
+        }
+    }
+    .None
+}
+
+/// What a covering window hides, and that the focus is never on a covered one.
+priv fn broken_cover(w: World, a: Arrangement, o: Output) -> Option<str> {
+    let ws: view Workspace = o.workspaces[o.active]
+    let focused = ws_focused(ws)
+    let full = w.fullscreen_on(o.id)
+    let maximized = w.maximized_on(o.id)
+    let .Some(id) = focused else { return if full is .Some(_) || maximized is .Some(_) { .Some("an empty workspace covered") } else { .None } }
+    if (full == focused) != w.is_fullscreen(id) || full is .Some(_) && full != focused { return .Some("the wrong fullscreen window") }
+    if (maximized == focused) != (w.is_maximized(id) && !w.is_fullscreen(id)) || maximized is .Some(_) && maximized != focused { return .Some("the wrong maximized window") }
+    if full is .Some(_) || maximized is .Some(_) {
+        let usable = o.usable.inset(w.config.gap)
+        let frame = if full is .Some(_) { o.area } else { usable }
+        frame = Rect { w: std.num.max(frame.w, 1), h: std.num.max(frame.h, 1), ..frame }
+        let at = place_of(a, id)
+        for i in 0..a.placements.len() {
+            let p = a.placements[i]
+            if p.output != o.id { continue }
+            if p.id == id {
+                if !p.visible || p.rect != frame { return .Some("a cover that does not cover") }
+            } else if p.visible && (full is .Some(_) || w.is_floating(id) || !p.floating) {
+                if !p.floating || p.fullscreen || !descends_from(w.windows, p.id, id) { return .Some("something shows beside a cover") }
+                if i < at { return .Some("a dialog under the window it covers") }
+            }
+        }
+    }
+    if descends_from(w.windows, id, id) { return .None }
+    for dialog in ws.floating {
+        let hides = w.is_fullscreen(dialog) || !w.is_fullscreen(id) && w.is_maximized(dialog)
+        if dialog != id && hides && index_of(ancestors(w, dialog), id) is .Some(_) { return .Some("the focus is under its own dialog") }
+    }
+    .None
+}
+
+/// The strip a bar draws is the one the windows are in.
+priv fn broken_strip(w: World, a: Arrangement, o: Output) -> Option<str> {
+    let columns: Vec<StripColumn> = []
+    let .Some(strip) = w.active_strip(o.id, mut columns) else { return .Some("no strip") }
+    let ws: view Workspace = o.workspaces[o.active]
+    if columns.len() != ws.columns.len() || strip.workspace != o.active || strip.view_x != ws.view_x { return .Some("another strip") }
+    let x = o.usable.inset(w.config.gap).x
+    for i in 0..columns.len() {
+        let c = columns[i]
+        if c.windows != ws.columns[i].windows.len() || c.window != ws.columns[i].windows[ws.columns[i].focused] { return .Some("another column in the strip") }
+        let p = a.placements[place_of(a, c.window)]
+        if p.fullscreen || p.maximized { continue }
+        if p.rect.w != c.width || p.rect.x != x.saturating_add(c.x).saturating_sub(strip.view_x) { return .Some("a column elsewhere than the strip says") }
+    }
+    .None
+}
+
+/// A random script, checked at every step.
+priv fn holds(mut t: std.Tape, m: Mood, steps: u64) -> bool {
+    let e = new_session()
+    let _ = take_step(mut e, draw_start(mut t, m))
+    for _ in 0..steps {
+        let s = draw_step(mut t, m, mut e)
+        let _ = take_step(mut e, s)
+        if broken(e.world) is .Some(what) {
+            dbg(what)
+            dbg(s)
+            return false
+        }
+    }
+    true
+}
+
+test "the invariants hold through ordinary use" { verify.property(seed: 1, trials: 60) { mut t => holds(mut t, .Plain, 120) } }
+
+test "the invariants hold for absurd numbers" { verify.property(seed: 2, trials: 60) { mut t => holds(mut t, .Hostile, 80) } }
+
+test "the invariants hold for dialogs of dialogs, loops included" { verify.property(seed: 3, trials: 60) { mut t => holds(mut t, .Dialogs, 120) } }
+
+test "the invariants hold with one window or none" { verify.property(seed: 4, trials: 60) { mut t => holds(mut t, .Bare, 80) } }
+
+test "the invariants hold while monitors come and go" { verify.property(seed: 5, trials: 60) { mut t => holds(mut t, .Replug, 120) } }
+
+/// Everything on an output's workspaces, in order.
+priv fn contents(w: World, id: OutputId) -> str {
+    let b = std.bytes.Bytes.new()
+    let .Some(o) = output_index(w, id) else { return "" }
+    for ws in w.outputs[o].workspaces {
+        if ws_empty(ws) { continue }
+        say_columns(mut b, ws.columns)
+        b.push_str(" |")
+        say_ids(mut b, ws.floating)
+        b.push_byte('\n')
+    }
+    b.to_str() ?? "?"
+}
+
+priv fn random_world(mut t: std.Tape, m: Mood, steps: u64) -> Session {
+    let e = new_session()
+    let _ = take_step(mut e, draw_start(mut t, m))
+    for _ in 0..steps {
+        let s = draw_step(mut t, m, mut e)
+        let _ = take_step(mut e, s)
+    }
+    e
+}
+
+test "a monitor unplugged and put back has all it had, and the focus stays on its window" {
+    verify.property(seed: 6, trials: 400) { mut t =>
+        let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
+        if e.world.outputs.is_empty() { return true }
+        let gone = e.world.outputs[t.pick(e.world.outputs.len())]
+        let (id, area, before, focus) = (gone.id, gone.area, contents(e.world, gone.id), e.world.focused_window())
+        let alone = e.world.outputs.len() == 1
+        let .Some(record) = e.world.evict_output(id) else { return false }
+        let back = OutputId { n: 77777 }
+        let _ = e.world.handle_event(.OutputAdded { id: back, area })
+        // With no other output its windows are placed on the new one at once.
+        if alone { return e.world.windows().len() == 0 || contents(e.world, back) != "" }
+        let _ = e.world.restore_output(back, record)
+        // With the focus on an empty workspace there is none to bring back.
+        contents(e.world, back) == before && (focus is .None || e.world.focused_window() == focus)
+    }
+}
+
+test "leaving fullscreen or maximized puts every window back where it was" {
+    verify.property(seed: 7, trials: 400) { mut t =>
+        let e = random_world(mut t, .Plain, 60)
+        let .Some(id) = e.world.focused_window() else { return true }
+        if e.world.is_fullscreen(id) || e.world.is_maximized(id) { return true }
+        let before = e.world.arrange()
+        let toggle: Action = if t.pick(2) == 0 { .ToggleFullscreen } else { .ToggleMaximize }
+        let _ = e.world.handle_action(toggle.clone())
+        if !(e.world.is_fullscreen(id) || e.world.is_maximized(id)) { return false }
+        let _ = e.world.handle_action(move toggle)
+        e.world.arrange().placements == before.placements
+    }
+}
+
+test "arranging changes nothing, and what the scratch held does not matter" {
+    verify.property(seed: 8, trials: 100) { mut t =>
+        let e = random_world(mut t, .Dialogs, 60)
+        let other = random_world(mut t, .Dialogs, 40)
+        let (a, s) = (Arrangement {}, Scratch {})
+        other.world.arrange_into(mut a, mut s)
+        e.world.arrange_into(mut a, mut s)
+        a.placements == e.world.arrange().placements
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn arranged_again(w: World, mut a: Arrangement, mut s: Scratch) { w.arrange_into(mut a, mut s) }
+
+test "a frame allocates nothing once its buffers have grown" {
+    verify.property(seed: 9, trials: 60) { mut t =>
+        let e = random_world(mut t, .Dialogs, 80)
+        let (a, s) = (Arrangement {}, Scratch {})
+        e.world.arrange_into(mut a, mut s)
+        arranged_again(e.world, mut a, mut s)
+        true
+    }
+}

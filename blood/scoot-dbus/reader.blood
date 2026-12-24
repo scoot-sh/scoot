@@ -1,0 +1,227 @@
+/// Reads D-Bus values in place: a cursor over bytes the caller holds, which
+/// start where a message or its body does, so that offsets in them align as the
+/// sender's did. The first thing that is not what was asked for spoils the
+/// cursor: it then answers zeros and empty spans, and `bad` says so once at
+/// the end. It allocates nothing and cannot run off the end.
+namespace dbus
+
+/// Bytes `from..to` of a body or a connection's input.
+@derive(Copy, Eq, Hash)
+pub struct Span {
+    pub from: u64 = 0
+    pub to: u64 = 0
+}
+
+pub fn Span.len(s: Span) -> u64 { s.to - s.from }
+
+/// The bytes of `d` the span names; none if it does not fit.
+pub fn Span.of(s: Span, d: [u8]) -> [u8] from { d } {
+    if s.from <= s.to && s.to <= d.len() { d[s.from..s.to] } else { d[0..0] }
+}
+
+pub struct Reader {
+    pub at: u64 = 0
+    pub bad: bool = false
+    priv depth: u64 = 0
+}
+
+pub fn Reader.new() -> Reader { Reader {} }
+
+/// Everything was read, and all of it made sense.
+pub fn Reader.done(r: Reader, d: [u8]) -> bool { !r.bad && r.at == d.len() }
+
+/// Steps over `n` bytes and says where they start; 0 once spoiled.
+priv fn Reader.take(mut r: Reader, d: [u8], n: u64) -> u64 {
+    if r.bad || r.at > d.len() || n > d.len() - r.at {
+        r.bad = true
+        return 0
+    }
+    let from = r.at
+    r.at += n
+    from
+}
+
+/// Steps to a multiple of `n`, a power of two.
+priv fn Reader.align(mut r: Reader, d: [u8], n: u64) {
+    let _ = r.take(d, (n - r.at % n) % n)
+}
+
+pub fn Reader.u8(mut r: Reader, d: [u8]) -> u8 {
+    let at = r.take(d, 1)
+    if r.bad { 0 } else { d[at] }
+}
+
+pub fn Reader.u16(mut r: Reader, d: [u8]) -> u16 {
+    r.align(d, 2)
+    let at = r.take(d, 2)
+    if r.bad { 0 } else { std.bytes.load_u16_le(d, at) }
+}
+
+pub fn Reader.i16(mut r: Reader, d: [u8]) -> i16 { r.u16(d).to_i16() }
+
+pub fn Reader.u32(mut r: Reader, d: [u8]) -> u32 {
+    r.align(d, 4)
+    let at = r.take(d, 4)
+    if r.bad { 0 } else { std.bytes.load_u32_le(d, at) }
+}
+
+pub fn Reader.i32(mut r: Reader, d: [u8]) -> i32 { r.u32(d).to_i32() }
+
+pub fn Reader.u64(mut r: Reader, d: [u8]) -> u64 {
+    r.align(d, 8)
+    let at = r.take(d, 8)
+    if r.bad { 0 } else { std.bytes.load_u64_le(d, at) }
+}
+
+pub fn Reader.i64(mut r: Reader, d: [u8]) -> i64 { r.u64(d).to_i64() }
+
+pub fn Reader.f64(mut r: Reader, d: [u8]) -> f64 { std.f64.from_bits(r.u64(d)) }
+
+pub fn Reader.bool(mut r: Reader, d: [u8]) -> bool {
+    let x = r.u32(d)
+    if x > 1 { r.bad = true }
+    x == 1
+}
+
+/// A string or an object path, valid UTF-8 and of any length: whoever keeps it
+/// cuts it.
+pub fn Reader.text(mut r: Reader, d: [u8]) -> Span {
+    let n = r.u32(d).to_u64()
+    r.closed(d, n)
+}
+
+/// A signature as it came, which may name no type or several.
+pub fn Reader.any_signature(mut r: Reader, d: [u8]) -> Span {
+    let n = r.u8(d).to_u64()
+    r.closed(d, n)
+}
+
+/// One complete type.
+pub fn Reader.signature(mut r: Reader, d: [u8]) -> Span {
+    let s = r.any_signature(d)
+    if !is_type(s.of(d)) { r.bad = true }
+    s
+}
+
+/// `n` bytes of UTF-8 and a NUL.
+priv fn Reader.closed(mut r: Reader, d: [u8], n: u64) -> Span {
+    let from = r.take(d, n)
+    let nul = r.take(d, 1)
+    if r.bad || d[nul] != 0 || !std.bytes.is_valid_utf8(d[from..nul]) {
+        r.bad = true
+        return Span {}
+    }
+    Span { from, to: nul }
+}
+
+/// Enters an array whose elements align to `align`, and says where it ends:
+/// read elements while `more`.
+pub fn Reader.array(mut r: Reader, d: [u8], align: u64) -> u64 {
+    let n = r.u32(d).to_u64()
+    r.align(d, align)
+    if r.bad || n > d.len() - r.at {
+        r.bad = true
+        return 0
+    }
+    r.at + n
+}
+
+/// Whether the array ending at `end` has another element. An element that
+/// ran past the end spoils the cursor here.
+pub fn Reader.more(mut r: Reader, end: u64) -> bool {
+    if r.at > end { r.bad = true }
+    !r.bad && r.at < end
+}
+
+/// An array of bytes.
+pub fn Reader.bytes(mut r: Reader, d: [u8]) -> Span {
+    let to = r.array(d, 1)
+    if r.bad { return Span {} }
+    let from = r.at
+    r.at = to
+    Span { from, to }
+}
+
+/// Enters a struct or a dictionary's entry; pairs with `leave`.
+pub fn Reader.enter(mut r: Reader, d: [u8]) {
+    r.align(d, 8)
+    if r.depth >= MAX_DEPTH { r.bad = true }
+    r.depth += 1
+}
+
+pub fn Reader.leave(mut r: Reader) { if r.depth > 0 { r.depth -= 1 } }
+
+/// Steps over values of the types `sig` names, each checked.
+pub fn Reader.skip(mut r: Reader, d: [u8], sig: [u8]) {
+    if !is_signature(sig) { r.bad = true }
+    let at: u64 = 0
+    while !r.bad && at < sig.len() { at = r.skip_one(d, sig, at, r.depth) }
+}
+
+/// Steps over one value of the type at `sig[at]`, and says where that type ends.
+priv fn Reader.skip_one(mut r: Reader, d: [u8], sig: [u8], at: u64, depth: u64) -> u64 {
+    if r.bad || at >= sig.len() || depth > MAX_DEPTH {
+        r.bad = true
+        return sig.len()
+    }
+    let c = sig[at]
+    if c == 'b' {
+        let _ = r.bool(d)
+        return at + 1
+    }
+    let size = fixed_size(c)
+    if size > 0 {
+        r.align(d, size)
+        let _ = r.take(d, size)
+        return at + 1
+    }
+    match c {
+        's' | 'o' => { let _ = r.text(d) }
+        'g' => { let _ = r.signature(d) }
+        'v' => {
+            let inner = r.signature(d)
+            if !r.bad { let _ = r.skip_one(d, inner.of(d), 0, depth + 1) }
+        }
+        'a' => return r.skip_array(d, sig, at + 1, depth + 1)
+        _ => {
+            r.enter(d)
+            let next = at + 1
+            while !r.bad && next < sig.len() && sig[next] != ')' && sig[next] != '}' {
+                next = r.skip_one(d, sig, next, depth + 1)
+            }
+            r.leave()
+            return next + 1
+        }
+    }
+    at + 1
+}
+
+priv fn Reader.skip_array(mut r: Reader, d: [u8], sig: [u8], at: u64, depth: u64) -> u64 {
+    let after = type_end(sig, at, depth)
+    if after == 0 {
+        r.bad = true
+        return sig.len()
+    }
+    let end = r.array(d, alignment(sig[at]))
+    let size = fixed_size(sig[at])
+    if size > 0 && sig[at] != 'b' && !r.bad {
+        // Numbers of one size need no look at each.
+        if (end - r.at) % size != 0 { r.bad = true } else { r.at = end }
+    }
+    while r.more(end) { let _ = r.skip_one(d, sig, at, depth) }
+    after
+}
+
+/// Steps over the variant at the cursor.
+pub fn Reader.skip_variant(mut r: Reader, d: [u8]) {
+    let sig = r.signature(d)
+    if !r.bad { let _ = r.skip_one(d, sig.of(d), 0, r.depth) }
+}
+
+/// The name of the next entry of a `{sv}` dictionary and its value's type;
+/// read or `skip` the value, then `leave`.
+pub fn Reader.entry(mut r: Reader, d: [u8]) -> (Span, Span) {
+    r.enter(d)
+    let key = r.text(d)
+    (key, r.signature(d))
+}

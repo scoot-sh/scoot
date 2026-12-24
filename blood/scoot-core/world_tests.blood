@@ -1,0 +1,105 @@
+/// What using it is like: a few stories in full numbers. Every other case the
+/// Rust tests name is a script in fixtures/.
+namespace scoot_core
+
+/// 1000x600 with a gap of 10: half a column is 485 wide, a full one 980.
+priv fn desk() -> World {
+    let w = World.new(Config { gap: 10, column_widths: [0.5, 1.0], default_column_width: 0 })
+    let _ = w.handle_event(.OutputAdded { id: OutputId { n: 1 }, area: rect(0, 0, 1000, 600) })
+    w
+}
+
+priv fn open(mut w: World, n: u64) { let _ = w.handle_event(.WindowOpened { id: WindowId { n }, info: WindowInfo {}, output: .None, focus: true }) }
+
+priv fn at(w: World, n: u64) -> Rect { if w.arrange().get(WindowId { n }) is .Some(p) { p.rect } else { Rect {} } }
+
+priv fn seen(w: World) -> Vec<u64> { w.arrange().placements.filter({ p => p.visible }).map({ p => p.id.n }) }
+
+test "windows open to the right, take the focus and scroll into view" {
+    let w = desk()
+    for n in 1..=3 { open(mut w, n) }
+    assert w.focused_window() == Option<WindowId>.Some(WindowId { n: 3 })
+    assert at(w, 2) == rect(10, 10, 485, 580)
+    assert at(w, 3) == rect(505, 10, 485, 580)
+    assert seen(w) == [2u64, 3]
+    let _ = w.handle_action(.FocusColumn(.Left))
+    let _ = w.handle_action(.FocusColumn(.Left))
+    assert seen(w) == [1u64, 2]
+}
+
+test "a window joins the column beside it, and leaves it again" {
+    let w = desk()
+    for n in 1..=2 { open(mut w, n) }
+    let _ = w.handle_action(.ConsumeOrExpel(.Left))
+    assert at(w, 1) == rect(10, 10, 485, 285)
+    assert at(w, 2) == rect(10, 305, 485, 285)
+    let _ = w.handle_action(.ConsumeOrExpel(.Right))
+    assert at(w, 2) == rect(505, 10, 485, 580)
+}
+
+test "a window that will not shrink widens its column, once" {
+    let w = desk()
+    open(mut w, 1)
+    let frame: Event = .FrameObserved { id: WindowId { n: 1 }, requested: Size { w: 485, h: 580 }, actual: Size { w: 600, h: 580 } }
+    assert w.handle_event(frame.clone())
+    assert at(w, 1).w == 600
+    assert !w.handle_event(move frame)
+    // Two pixels over is a terminal's rounding.
+    open(mut w, 2)
+    assert !w.handle_event(.FrameObserved { id: WindowId { n: 2 }, requested: Size { w: 485, h: 580 }, actual: Size { w: 487, h: 582 } })
+}
+
+test "a dialog floats over the middle of its parent and gives the focus back" {
+    let w = desk()
+    for n in 1..=2 { open(mut w, n) }
+    let (id, size) = (WindowId { n: 9 }, Size { w: 200, h: 100 })
+    let _ = w.handle_event(.WindowOpened { id, info: WindowInfo { parent: .Some(WindowId { n: 1 }) }, output: .None, focus: true })
+    let _ = w.handle_event(.FloatingRequested { id, floating: true, size: .Some(size) })
+    let _ = w.handle_event(.FrameObserved { id, requested: size, actual: size })
+    assert at(w, 9) == rect(152, 250, 200, 100)
+    assert at(w, 2) == rect(505, 10, 485, 580)
+    let _ = w.handle_event(.WindowClosed(id))
+    assert w.focused_window() == Option<WindowId>.Some(WindowId { n: 1 })
+}
+
+test "going right walks the outputs by corner, left first and then top, and round again" {
+    let w = desk()
+    // Added out of order: 2 is under 1, 3 above both, 4 left of all.
+    for (n, x, y) in [(2u64, 0i32, 600i32), (3, 0, -600), (4, -1000, 0)] { let _ = w.handle_event(.OutputAdded { id: OutputId { n }, area: rect(x, y, 1000, 600) }) }
+    for (dir, order) in [(Horizontal.Right, [2u64, 4, 3, 1]), (.Left, [3, 4, 2, 1])] {
+        for n in order {
+            let _ = w.handle_action(.FocusOutputDirection(dir))
+            assert w.focused_output() == Option<OutputId>.Some(OutputId { n })
+        }
+    }
+}
+
+test "dialogs of dialogs are followed sixteen deep, and no further" {
+    let w = desk()
+    open(mut w, 1)
+    for n in 2..=20 { let _ = w.handle_event(.WindowOpened { id: WindowId { n }, info: WindowInfo { parent: .Some(WindowId { n: n - 1 }) }, output: .None, focus: true }) }
+    assert descends_from(w.windows, WindowId { n: 20 }, WindowId { n: 4 })
+    assert !descends_from(w.windows, WindowId { n: 20 }, WindowId { n: 3 })
+}
+
+test "closing, spawning, the keymap and quitting are left to the platform" {
+    let w = desk()
+    assert w.handle_action(.CloseFocused) is .None
+    open(mut w, 1)
+    assert w.handle_action(.CloseFocused) == Option<Effect>.Some(.Close(WindowId { n: 1 }))
+    assert w.windows().len() == 1
+    assert w.handle_action(.Spawn(["foot"])) == Option<Effect>.Some(.Spawn(["foot"]))
+    assert w.handle_action(.ShowKeymap) == Option<Effect>.Some(.ShowKeymap)
+    assert w.handle_action(.Quit) == Option<Effect>.Some(.Quit)
+}
+
+test "what a window says of itself is kept, and read back" {
+    let w = desk()
+    open(mut w, 1)
+    let _ = w.handle_event(.WindowChanged { id: WindowId { n: 1 }, info: WindowInfo { app_id: "foot", title: "~" } })
+    assert w.window_info(WindowId { n: 1 }) is .Some(info) && info.app_id == "foot" && info.title == "~"
+    assert w.window_info(WindowId { n: 2 }) is .None
+    assert w.outputs() == [(OutputId { n: 1 }, rect(0, 0, 1000, 600))]
+    assert w.workspace_origins(OutputId { n: 1 }) == Option<Vec<Option<u64>>>.Some([.None, .None])
+    assert w.config().gap == 10
+}

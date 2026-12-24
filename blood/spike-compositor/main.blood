@@ -1,0 +1,93 @@
+/// A headless Wayland server, as small as it can be and still run a terminal.
+namespace spike
+
+const USAGE: str = """
+    usage: spike [--socket NAME] [--width N] [--height N]
+
+    Listens on $$XDG_RUNTIME_DIR/NAME (default blood-0) and takes commands, one
+    a line, on its standard input:
+
+      type TEXT     press the keys for TEXT (\\n is Return)
+      shot PATH     write the screen to a PNG file
+      stats         print what was drawn, and who is here
+      quit
+
+    """
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    let (name, width, height): (str, u64, u64) = ("blood-0", 1600, 1000)
+    let i: u64 = 0
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        let number = std.num.parse_u64(value) ?? 0
+        if args[i] == "--socket" && !value.is_empty() { name = value } else if args[i] == "--width" && number > 0 && number < 65_536 { width = number } else if args[i] == "--height" && number > 0 && number < 65_536 { height = number } else {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+        i += 2
+    }
+    let path = "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/${name}"
+    let failed: str = try {
+        provide { sys.Sys, sys.Mine, keys.Xkb } { run(path, width.to_i64(), height.to_i64())? }
+        ""
+    } catch {
+        server.Refused { why } => why
+        std.os.Errno { code } => "system error ${code}"
+    }
+    if failed.is_empty() { return 0 }
+    std.sys.Stdio.eprintln("spike: ${failed}")
+    1
+}
+
+priv fn run(path: str, width: i64, height: i64) needs { sys.Sys, sys.Mine, keys.Xkb, std.os.Libc, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { server.Refused, std.os.Errno } {
+    let s = server.Server.open(path, width, height)?
+    // For measurements only.
+    s.painter.reads = std.sys.Env.var("SPIKE_PREAD") is .Some(_)
+    std.sys.Stdio.write_out("listening on ${path}\n") ?? ()
+    let waits = sys.Waits.new()
+    let typed: Vec<u8> = []
+    let stdin = 0
+    let chunk: [u8; 4096] = [0; 4096]
+    while true {
+        if !s.turn(mut waits, stdin) { continue }
+        let got = std.os.Libc.read(0, mut chunk) ?? 0
+        // No more commands; the clients stay.
+        if got <= 0 { stdin = -1; continue }
+        typed.push_bytes(chunk[..got.to_u64()])
+        let end = typed.view_of().find_byte(0, typed.len(), '\n')
+        while end < typed.len() {
+            let line = std.text.from_utf8_lossy(typed.view_range(0, end))
+            typed.copy_within(0, end + 1, typed.len() - end - 1)
+            typed.truncate(typed.len() - end - 1)
+            if line == "quit" {
+                s.close()
+                std.sys.Fs.remove(path) ?? ()
+                return
+            }
+            obey(mut s, line)
+            end = typed.view_of().find_byte(0, typed.len(), '\n')
+        }
+    }
+}
+
+priv fn obey(mut s: server.Server, line: str) needs { sys.Sys, keys.Xkb, std.sys.Fs, std.sys.Stdio } {
+    let said = if line.starts_with("type ") {
+        let text: str = line[5..].clone()
+        if s.type_text(text.replace("\\n", "\n")) { "typed" } else { "some characters have no key" }
+    } else if line.starts_with("shot ") {
+        if s.world.damage.n > 0 { s.painter.draw(mut s.world) }
+        try {
+            std.sys.Fs.write(line[5..], s.painter.png()?)?
+            "written"
+        } catch {
+            std.sys.IoError { .. } => "cannot write it"
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => "cannot encode it"
+        }
+    } else if line == "stats" {
+        let live: u64 = 0
+        for k in s.world.clients { if k.live { live += 1 } }
+        "frames ${s.painter.frames} pixels ${s.painter.pixels} paint_ns ${s.painter.spent_ns} clients ${live} windows ${s.world.windows.len()} pools ${s.world.pools} errors ${s.errors}"
+    } else { "no such command" }
+    std.sys.Stdio.write_out("${said}\n") ?? ()
+}

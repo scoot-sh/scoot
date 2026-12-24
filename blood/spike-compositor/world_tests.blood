@@ -1,0 +1,598 @@
+/// The protocol core: by hand, by every order of a small world, by noise.
+namespace spike.world
+
+/// Appends one word.
+priv fn w32(mut to: Vec<u8>, x: i64) { to.push_u32_le(x.to_u32()) }
+
+priv fn words(xs: [i64]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in xs { w32(mut out, x) }
+    out
+}
+
+/// Client `c` asks; no descriptors.
+priv fn ask(mut w: World, c: u32, object: u32, opcode: u32, xs: [i64]) {
+    let none: Vec<i32> = []
+    w.request(c, object, opcode, words(xs), mut none)
+}
+
+priv fn bind_body(name: u32, interface: str, version: u32, id: u32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_u32_le(name)
+    out.push_u32_le(interface.len().to_u32() + 1)
+    out.push_str(interface)
+    out.push_byte(0)
+    while out.len() % 4 != 0 { out.push_byte(0) }
+    out.push_u32_le(version)
+    out.push_u32_le(id)
+    out
+}
+
+// The ids every test client has after `greet`.
+priv const COMPOSITOR: u32 = 3
+priv const SUBCOMPOSITOR: u32 = 4
+priv const SHM: u32 = 5
+priv const SEAT: u32 = 6
+priv const OUTPUT: u32 = 7
+priv const SHELL: u32 = 8
+priv const DECORATIONS: u32 = 9
+priv const KEYBOARD: u32 = 11
+priv const A: u32 = 12
+priv const B: u32 = 13
+priv const POOL: u32 = 14
+priv const X: u32 = 15
+priv const Y: u32 = 16
+priv const XDG: u32 = 17
+priv const TOP: u32 = 18
+priv const SUB: u32 = 19
+
+/// A client that has bound everything, with two surfaces, a pool on
+/// descriptor `fd` and two buffers in it.
+priv fn greet(mut w: World, fd: i32) -> u32 {
+    let c = w.join()
+    ask(mut w, c, 1, 1, [2])
+    let none: Vec<i32> = []
+    let id: u32 = 3
+    for i in 1u32..GLOBALS + 1 {
+        let (name, version, _) = global(i)
+        w.request(c, 2, 0, bind_body(i, name, version, id), mut none)
+        id += 1
+    }
+    ask(mut w, c, SEAT, 1, [KEYBOARD.to_i64()])
+    ask(mut w, c, COMPOSITOR, 0, [A.to_i64()])
+    ask(mut w, c, COMPOSITOR, 0, [B.to_i64()])
+    let fds: Vec<i32> = [fd]
+    w.request(c, SHM, 0, words([POOL.to_i64(), 80_000]), mut fds)
+    ask(mut w, c, POOL, 0, [X.to_i64(), 0, 100, 100, 400, 1])
+    ask(mut w, c, POOL, 0, [Y.to_i64(), 40_000, 100, 100, 400, 0])
+    c
+}
+
+/// Makes A a window, up to its first configure.
+priv fn window(mut w: World, c: u32) {
+    ask(mut w, c, SHELL, 2, [XDG.to_i64(), A.to_i64()])
+    ask(mut w, c, XDG, 1, [TOP.to_i64()])
+    ask(mut w, c, A, 6, [])
+}
+
+priv fn ack(mut w: World, c: u32) {
+    let n = w.clients[c].surfaces[0].asked.len()
+    if n > 0 { ask(mut w, c, XDG, 4, [w.clients[c].surfaces[0].asked[n - 1].to_i64()]) }
+}
+
+priv fn show(mut w: World, c: u32, surface: u32, buffer: u32) {
+    ask(mut w, c, surface, 1, [buffer.to_i64(), 0, 0])
+    ask(mut w, c, surface, 6, [])
+}
+
+/// Each event waiting for `c`: its object, opcode and first word.
+priv fn said(w: World, c: u32) -> Vec<(u32, u32, u32)> {
+    let out: Vec<(u32, u32, u32)> = []
+    let at: u64 = 0
+    while at + 8 <= w.clients[c].out.len() {
+        let head = std.bytes.load_u32_le(w.clients[c].out, at + 4)
+        let size = (head >> 16).to_u64()
+        if size < 8 || size % 4 != 0 || at + size > w.clients[c].out.len() { return [(0, 0, 0)] }
+        out.push((std.bytes.load_u32_le(w.clients[c].out, at), head & 0xffff, if size > 8 { std.bytes.load_u32_le(w.clients[c].out, at + 8) } else { 0 }))
+        at += size
+    }
+    out
+}
+
+priv fn times(w: World, c: u32, object: u32, opcode: u32) -> u64 {
+    let n: u64 = 0
+    for e in said(w, c) { if e.0 == object && e.1 == opcode { n += 1 } }
+    n
+}
+
+/// What is wrong with `w`; empty when all is well.
+priv fn fault(w: World) -> str {
+    let pools: u32 = 0
+    let holders: Vec<i32> = w.closing.clone()
+    for c in 0..w.clients.len() {
+        let why = client_fault(w, c.to_u32())
+        if !why.is_empty() { return why }
+        for p in w.clients[c].pools { if p.fd >= 0 { pools += 1; holders.push(p.fd) } }
+    }
+    if pools != w.pools { return "the count of pools" }
+    for i in 0..holders.len() { for j in 0..i { if holders[i] == holders[j] { return "a descriptor with two owners" } } }
+    for window in w.windows {
+        if !w.clients[window.client].live { return "a window of nobody" }
+        if w.clients[window.client].surfaces[window.surface].buffer == NONE || w.clients[window.client].surfaces[window.surface].toplevel == 0 { return "a window without content" }
+    }
+    let n = w.windows.len()
+    if w.focus != (if n > 0 { w.windows[n - 1] } else { Window {} }) { return "the keyboard is not the newest window's" }
+    for i in 0..w.damage.n { if !Rect.sized(0, 0, w.width, w.height).covers(w.damage.rects[i]) { return "damage off the output" } }
+    ""
+}
+
+priv fn client_fault(w: World, c: u32) -> str {
+    let k = w.clients[c].clone()
+    for p in 0..k.pools.len() {
+        let n: u32 = 0
+        for b in k.buffers { if (b.object || b.shown > 0) && b.pool.to_u64() == p { n += 1 } }
+        if n != k.pools[p].buffers { return "a pool's count of buffers" }
+        if k.pools[p].fd >= 0 && n == 0 && !k.pools[p].object { return "a pool nobody needs" }
+    }
+    for b in 0..k.buffers.len() {
+        let n: u32 = 0
+        for s in k.surfaces {
+            if s.buffer.to_u64() == b { n += 1 }
+            if s.cached.buffer.to_u64() == b { n += 1 }
+            if s.pending.buffer.to_u64() == b && !k.buffers[b].object { return "a pending buffer that is gone" }
+        }
+        if n != k.buffers[b].shown { return "a buffer's count of surfaces" }
+        if n > 0 && k.pools[k.buffers[b].pool].fd < 0 { return "a shown buffer without memory" }
+    }
+    for id in 0..k.objects.len() {
+        let o = k.objects[id]
+        let n = id.to_u32()
+        let right = match o.kind {
+            .Surface => k.surfaces[o.slot].live && k.surfaces[o.slot].id == n
+            .XdgSurface => k.surfaces[o.slot].live && k.surfaces[o.slot].xdg == n
+            .Toplevel => k.surfaces[o.slot].live && k.surfaces[o.slot].toplevel == n
+            .Popup => k.surfaces[o.slot].live && k.surfaces[o.slot].popup == n
+            .Decoration => k.surfaces[o.slot].live && k.surfaces[o.slot].decoration == n
+            .Subsurface => o.slot == NONE || k.surfaces[o.slot].live && k.surfaces[o.slot].sub == n
+            .Buffer => k.buffers[o.slot].object && k.buffers[o.slot].id == n
+            .Pool => k.pools[o.slot].object
+            .Callback => {
+                let held = false
+                for s in k.surfaces { if s.callbacks.contains(n) || s.pending.callbacks.contains(n) || s.cached.callbacks.contains(n) { held = true } }
+                held
+            }
+            _ => true
+        }
+        if !right { return "object ${id} and what it stands for" }
+    }
+    for s in 0..k.surfaces.len() {
+        if k.surfaces[s].below > k.surfaces[s].children.len() { return "more below than there are" }
+        for child in k.surfaces[s].children { if k.surfaces[child].parent.to_u64() != s { return "a child of another" } }
+        let at = k.surfaces[s].parent
+        if at != NONE && !k.surfaces[at].children.contains(s.to_u32()) { return "a parent that does not know" }
+        let depth: u64 = 0
+        while at != NONE && depth < 99 { at = k.surfaces[at].parent; depth += 1 }
+        if depth > MAX_DEPTH { return "a tree too deep" }
+    }
+    ""
+}
+
+/// Whether the events since `before` fit it: each id given up is given back
+/// once, and nothing is said to an object that never was.
+priv fn talk_fault(before: World, w: World, c: u32) -> str {
+    if w.clients[c].failed || !w.clients[c].live { return "" }
+    let back: Vec<u32> = []
+    for e in said(w, c) {
+        if e.0 == 0 { return "a malformed event" }
+        if e.0 == 1 && e.1 == 1 { if back.contains(e.2) { return "an id given back twice" }; back.push(e.2) }
+        if w.find(c, e.0, .Buffer) is .Some(b) && w.clients[c].buffers[b].shown > 0 { return "a buffer released while shown" }
+        let was = e.0.to_u64() < before.clients[c].objects.len() && !(before.clients[c].objects[e.0].kind is .Nothing)
+        let is_there = e.0.to_u64() < w.clients[c].objects.len() && !(w.clients[c].objects[e.0].kind is .Nothing)
+        if !was && !is_there && !back.contains(e.0) && times(w, c, 1, 1) == 0 { return "an event to nothing" }
+    }
+    for id in 0..before.clients[c].objects.len() {
+        let gone = !(before.clients[c].objects[id].kind is .Nothing) && w.clients[c].objects[id].kind is .Nothing
+        if gone && !back.contains(id.to_u32()) { return "id ${id} was not given back" }
+    }
+    ""
+}
+
+test "a window is configured, shown, focused and released" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    assert times(w, c, 2, 0) == GLOBALS.to_u64()
+    assert w.clients[c].passed.len() == 1
+    window(mut w, c)
+    assert times(w, c, TOP, 0) == 1 && times(w, c, XDG, 0) == 1 && w.windows.len() == 0
+    ack(mut w, c)
+    ask(mut w, c, A, 3, [19])
+    show(mut w, c, A, X)
+    assert w.windows.len() == 1 && times(w, c, KEYBOARD, 1) == 1 && times(w, c, KEYBOARD, 4) == 1
+    w.clients[c].out.clear()
+    w.presented(77)
+    assert said(w, c) == [(19, 0, 77), (1, 1, 19)]
+    show(mut w, c, A, Y)
+    assert times(w, c, X, 0) == 1 && times(w, c, Y, 0) == 0
+    w.key(5, 30, true)
+    assert times(w, c, KEYBOARD, 3) == 1
+    assert fault(w) == "" && !w.clients[c].failed
+}
+
+test "damage is what changed, where it is" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    window(mut w, c)
+    ack(mut w, c)
+    show(mut w, c, A, X)
+    w.damage.clear()
+    ask(mut w, c, A, 2, [10, 20, 5, 6])
+    ask(mut w, c, A, 9, [90, 90, 500, 500])
+    ask(mut w, c, A, 2, [-50, -50, 10, 10])
+    show(mut w, c, A, Y)
+    assert w.damage.n == 2
+    assert w.damage.rects[0] == Rect.sized(10, 20, 5, 6) && w.damage.rects[1] == Rect.sized(90, 90, 10, 10)
+    // A second window halves the first and moves nothing of it off its half.
+    let d = greet(mut w, 51)
+    window(mut w, d)
+    ack(mut w, d)
+    show(mut w, d, A, X)
+    w.damage.clear()
+    ask(mut w, d, A, 2, [0, 0, 1000, 1000])
+    ask(mut w, d, A, 6, [])
+    assert w.damage.n == 1 && w.damage.rects[0] == Rect.sized(150, 0, 100, 100)
+    assert w.focus.client == d && times(w, c, KEYBOARD, 2) == 1
+    w.part(d)
+    assert w.focus.client == c && times(w, c, KEYBOARD, 1) == 2 && w.closing == [51]
+}
+
+test "a synchronised subsurface waits for its parent" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    window(mut w, c)
+    ack(mut w, c)
+    show(mut w, c, A, X)
+    ask(mut w, c, SUBCOMPOSITOR, 1, [SUB.to_i64(), B.to_i64(), A.to_i64()])
+    ask(mut w, c, SUB, 1, [30, 40])
+    w.damage.clear()
+    show(mut w, c, B, Y)
+    assert w.damage.n == 0 && w.clients[c].surfaces[1].buffer == NONE
+    ask(mut w, c, A, 6, [])
+    assert w.clients[c].surfaces[1].buffer == 1 && w.damage.rects[0] == Rect.sized(30, 40, 100, 100)
+    // Gone with its parent, though the client keeps it.
+    ask(mut w, c, TOP, 0, [])
+    ask(mut w, c, XDG, 0, [])
+    ask(mut w, c, A, 0, [])
+    assert w.clients[c].surfaces[1].parent == NONE && fault(w) == ""
+}
+
+test "subsurfaces stack as asked" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    ask(mut w, c, COMPOSITOR, 0, [17])
+    ask(mut w, c, COMPOSITOR, 0, [18])
+    for (id, s) in [(19i64, 13i64), (20, 17), (21, 18)] { ask(mut w, c, SUBCOMPOSITOR, 1, [id, s, A.to_i64()]) }
+    assert w.clients[c].surfaces[0].children == [1, 2, 3]
+    ask(mut w, c, 21, 3, [13])
+    assert w.clients[c].surfaces[0].children == [3, 1, 2] && w.clients[c].surfaces[0].below == 0
+    ask(mut w, c, 20, 3, [A.to_i64()])
+    assert w.clients[c].surfaces[0].children == [2, 3, 1] && w.clients[c].surfaces[0].below == 1
+    ask(mut w, c, 19, 2, [17])
+    assert w.clients[c].surfaces[0].children == [2, 1, 3] && w.clients[c].surfaces[0].below == 2
+    ask(mut w, c, 20, 2, [A.to_i64()])
+    assert w.clients[c].surfaces[0].children == [1, 2, 3] && w.clients[c].surfaces[0].below == 1
+}
+
+/// Runs one bad request and gives the error's object and code.
+priv fn error_of(object: u32, opcode: u32, xs: [i64], windowed: bool) -> (u32, u32) {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    if windowed { window(mut w, c) }
+    w.clients[c].out.clear()
+    ask(mut w, c, object, opcode, xs)
+    if !w.clients[c].failed { return (0, 0) }
+    (std.bytes.load_u32_le(w.clients[c].out, 8), std.bytes.load_u32_le(w.clients[c].out, 12))
+}
+
+test "each broken rule has its error" {
+    assert error_of(99, 0, [], false) == (1, 0)
+    assert error_of(A, 11, [], false) == (A, 1)
+    assert error_of(A, 1, [], false) == (1, 1)
+    assert error_of(COMPOSITOR, 0, [12], false) == (1, 0)
+    assert error_of(COMPOSITOR, 0, [0xfffffff], false) == (1, 0)
+    assert error_of(SHM, 0, [17, 100], false) == (1, 1)
+    assert error_of(POOL, 0, [17, 0, 100, 100, 400, 9], false) == (POOL, 0)
+    assert error_of(POOL, 0, [17, 1, 100, 200, 400, 1], false) == (POOL, 1)
+    assert error_of(POOL, 0, [17, 0, 0x7fffffff, 0x7fffffff, 0x7ffffffc, 1], false) == (POOL, 1)
+    assert error_of(POOL, 0, [17, 0, 101, 10, 400, 1], false) == (POOL, 1)
+    assert error_of(POOL, 0, [17, -4, 10, 10, 400, 1], false) == (POOL, 1)
+    assert error_of(POOL, 2, [79_999], false) == (POOL, 1)
+    assert error_of(A, 1, [X.to_i64(), 1, 0], false) == (A, 3)
+    assert error_of(A, 1, [A.to_i64(), 0, 0], false) == (1, 0)
+    assert error_of(A, 8, [0], false) == (A, 0)
+    assert error_of(SEAT, 0, [17], false) == (SEAT, 0)
+    assert error_of(SUBCOMPOSITOR, 1, [17, 12, 12], false) == (SUBCOMPOSITOR, 1)
+    assert error_of(XDG, 4, [12345], true) == (XDG, 4)
+    assert error_of(XDG, 3, [0, 0, 0, 5], true) == (XDG, 5)
+    assert error_of(XDG, 0, [], true) == (XDG, 6)
+    assert error_of(A, 0, [], true) == (A, 4)
+    assert error_of(XDG, 1, [19], true) == (XDG, 2)
+    assert error_of(SHELL, 2, [19, 12], true) == (SHELL, 0)
+}
+
+test "a buffer before the handshake is refused, a file that is no memory too" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    window(mut w, c)
+    show(mut w, c, A, X)
+    assert w.clients[c].failed && w.windows.len() == 0
+    let d = greet(mut w, 51)
+    let fds: Vec<i32> = [-1]
+    w.request(d, SHM, 0, words([17, 100]), mut fds)
+    assert w.clients[d].failed && fds.len() == 0
+    // One that fails for another reason gives its descriptor back.
+    let e = greet(mut w, 52)
+    let more: Vec<i32> = [53]
+    w.request(e, SHM, 0, words([17, 0]), mut more)
+    assert w.clients[e].failed && w.closing == [53]
+}
+
+test "a chain of subsurfaces ends somewhere, and is no ring" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    // Surfaces 17, 19, ..., each on the one before.
+    let last = A.to_i64()
+    for i in 0i64..20 {
+        ask(mut w, c, COMPOSITOR, 0, [17 + i * 2])
+        ask(mut w, c, SUBCOMPOSITOR, 1, [18 + i * 2, 17 + i * 2, last])
+        last = 17 + i * 2
+    }
+    assert w.clients[c].failed && fault(w) == ""
+    let d = greet(mut w, 51)
+    ask(mut w, d, SUBCOMPOSITOR, 1, [17, B.to_i64(), A.to_i64()])
+    ask(mut w, d, SUBCOMPOSITOR, 1, [18, A.to_i64(), B.to_i64()])
+    assert w.clients[d].failed && fault(w) == ""
+    // Two chains, each allowed, are too deep one on the other.
+    let e = greet(mut w, 52)
+    for (root, first) in [(12i64, 17i64), (13, 37)] {
+        let on = root
+        for i in 0i64..10 {
+            ask(mut w, e, COMPOSITOR, 0, [first + i * 2])
+            ask(mut w, e, SUBCOMPOSITOR, 1, [first + 1 + i * 2, first + i * 2, on])
+            on = first + i * 2
+        }
+    }
+    assert !w.clients[e].failed
+    ask(mut w, e, SUBCOMPOSITOR, 1, [57, B.to_i64(), 35])
+    assert w.clients[e].failed
+}
+
+test "what a surface held goes with it" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    ask(mut w, c, SUBCOMPOSITOR, 1, [17, B.to_i64(), A.to_i64()])
+    // Under its parent, waiting with a buffer and a frame callback.
+    ask(mut w, c, 17, 3, [A.to_i64()])
+    ask(mut w, c, B, 3, [18])
+    show(mut w, c, B, X)
+    assert w.clients[c].surfaces[0].below == 1 && w.clients[c].buffers[0].shown == 1
+    ask(mut w, c, B, 0, [])
+    assert times(w, c, X, 0) == 1 && fault(w) == "" && w.clients[c].objects[18].kind is .Nothing
+    // A window's content goes when it stops being one.
+    let d = greet(mut w, 51)
+    window(mut w, d)
+    ack(mut w, d)
+    show(mut w, d, A, X)
+    ask(mut w, d, TOP, 0, [])
+    assert times(w, d, X, 0) == 1 && w.windows.len() == 0 && fault(w) == ""
+    // Each configure is answered once.
+    let e = greet(mut w, 52)
+    window(mut w, e)
+    ack(mut w, e)
+    assert !w.clients[e].failed
+    ask(mut w, e, XDG, 4, [w.serial.to_i64()])
+    assert w.clients[e].failed
+}
+
+test "an opaque region counts from the commit on, when it is one rectangle" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    ask(mut w, c, COMPOSITOR, 1, [17])
+    ask(mut w, c, 17, 1, [1, 2, 30, 40])
+    ask(mut w, c, A, 4, [17])
+    assert w.clients[c].surfaces[0].opaque.is_empty()
+    ask(mut w, c, A, 6, [])
+    assert w.clients[c].surfaces[0].opaque == Rect.sized(1, 2, 30, 40)
+    // Less a part, it promises nothing.
+    ask(mut w, c, 17, 2, [5, 5, 1, 1])
+    ask(mut w, c, A, 4, [17])
+    ask(mut w, c, A, 6, [])
+    assert w.clients[c].surfaces[0].opaque.is_empty()
+    ask(mut w, c, 17, 0, [])
+    assert !w.clients[c].failed
+    ask(mut w, c, A, 4, [17])
+    assert w.clients[c].failed
+}
+
+test "a synchronised subsurface's opaque region waits for the parent" {
+    let w = World.new(300, 200)
+    let c = greet(mut w, 50)
+    ask(mut w, c, SUBCOMPOSITOR, 1, [17, B.to_i64(), A.to_i64()])
+    ask(mut w, c, COMPOSITOR, 1, [18])
+    ask(mut w, c, 18, 1, [0, 0, 9, 9])
+    ask(mut w, c, B, 4, [18])
+    ask(mut w, c, B, 6, [])
+    assert w.clients[c].surfaces[1].opaque.is_empty()
+    ask(mut w, c, A, 6, [])
+    assert w.clients[c].surfaces[1].opaque == Rect.sized(0, 0, 9, 9)
+}
+
+test "too many damaged places become one that has them all" {
+    let d = Damage {}
+    for i in 0i64..9 { d.add(Rect.sized(i * 10, 100 - i, 5, 5)) }
+    assert d.n == 1 && d.rects[0] == Rect { x0: 0, y0: 92, x1: 85, y1: 105 }
+}
+
+test "a global is bound as what it is, at a version it has" {
+    for (interface, version) in [("wl_shm", 1u32), ("wl_compositor", 6), ("wl_compositor", 0)] {
+        let w = World.new(300, 200)
+        let c = greet(mut w, 50)
+        let none: Vec<i32> = []
+        w.request(c, 2, 0, bind_body(1, interface, version, 17), mut none)
+        assert w.clients[c].failed
+    }
+}
+
+// Every order of a small world.
+
+@derive(Copy, Eq, Show)
+enum Act { Put { on: u32, what: u32 }, Commit { on: u32 }, Callback { on: u32 }, Drop { id: u32 }, Buffer { id: u32 }, Ack, Join, Desync, Present }
+
+/// One client's window and its subsurface over two buffers.
+@derive(Copy)
+struct Small { sub: bool = false, buffers: u64 = 2, callbacks: bool = false, deep: bool = false }
+
+/// Forgets what tells alike states apart.
+priv fn settle(mut w: World) {
+    for c in 0..w.clients.len() {
+        w.clients[c].out.clear()
+        w.clients[c].passed.clear()
+        w.clients[c].start = 0
+        for s in 0..w.clients[c].surfaces.len() {
+            // Only the newest configure is ever answered here.
+            let n = w.clients[c].surfaces[s].asked.len()
+            w.clients[c].surfaces[s].asked.clear()
+            if n > 0 { w.clients[c].surfaces[s].asked.push(1) }
+            w.clients[c].surfaces[s].pending.damage.clear()
+        }
+    }
+    w.serial = 1
+    w.damage = Damage {}
+    w.closing.clear()
+}
+
+impl verify.Model<World, Act> for Small {
+    fn init(m: Small, mut out: Vec<World>) {
+        let w = World.new(300, 200)
+        let c = greet(mut w, 50)
+        window(mut w, c)
+        ask(mut w, c, SUBCOMPOSITOR, 1, [SUB.to_i64(), B.to_i64(), A.to_i64()])
+        if !m.sub { ask(mut w, c, SUB, 0, []) }
+        if m.buffers < 2 { ask(mut w, c, Y, 0, []) }
+        settle(mut w)
+        out.push(w)
+    }
+
+    fn actions(m: Small, w: World, mut out: Vec<Act>) {
+        if !w.clients[0].live || w.clients[0].failed { return }
+        for on in [A, B] {
+            if w.find(0, on, .Surface) is .None || on == B && !m.sub { continue }
+            for what in [0u32, X, Y] { if what == 0 || w.find(0, what, .Buffer) is .Some(_) { out.push(.Put { on, what }) } }
+            out.push(.Commit(on))
+            if m.callbacks && w.clients[0].objects.len() <= 20 || m.callbacks && w.clients[0].objects[20].kind is .Nothing { out.push(.Callback(on)) }
+        }
+        for id in [A, B, POOL, X, Y, XDG, TOP, SUB] {
+            if (id != B || m.sub) && (id != POOL && id != X || !m.sub || m.deep) && !(w.clients[0].objects[id].kind is .Nothing) { out.push(.Drop(id)) }
+        }
+        if w.find(0, POOL, .Pool) is .Some(_) { for id in [X, Y] { if (id == X || m.buffers > 1) && w.clients[0].objects[id].kind is .Nothing { out.push(.Buffer(id)) } } }
+        if w.clients[0].surfaces[0].asked.len() > 0 { out.push(.Ack) }
+        if w.find(0, SUB, .Subsurface) is .Some(_) { out.push(.Desync) } else if m.sub && w.find(0, A, .Surface) is .Some(_) && w.find(0, B, .Surface) is .Some(_) { out.push(.Join) }
+        if w.waiting { out.push(.Present) }
+    }
+
+    fn step(_m: Small, s: World, a: Act) -> Option<World> {
+        let w = s.clone()
+        match a {
+            .Put { on, what } => ask(mut w, 0, on, 1, [what.to_i64(), 0, 0])
+            .Commit(on) => ask(mut w, 0, on, 6, [])
+            .Callback(on) => ask(mut w, 0, on, 3, [20])
+            .Drop(id) => ask(mut w, 0, id, if id == POOL { 1 } else { 0 }, [])
+            .Buffer(id) => ask(mut w, 0, POOL, 0, [id.to_i64(), 0, 100, 100, 400, 1])
+            .Ack => ask(mut w, 0, XDG, 4, [1])
+            .Join => ask(mut w, 0, SUBCOMPOSITOR, 1, [SUB.to_i64(), B.to_i64(), A.to_i64()])
+            .Desync => ask(mut w, 0, SUB, 5, [])
+            .Present => w.presented(9)
+        }
+        let why = talk_fault(s, w, 0)
+        // A step cannot fail, so `check` is given something to find.
+        if !why.is_empty() { w.pools = 999 }
+        settle(mut w)
+        .Some(w)
+    }
+
+    fn check(_m: Small, s: World, mut broken: Vec<verify.FailureId>) {
+        let why = fault(s)
+        if !why.is_empty() { broken.push(verify.FailureId.invariant(why, .Custom("fault"))) }
+        // Whatever it has done, its leaving leaves nothing.
+        let w = s.clone()
+        let held = w.pools
+        w.part(0)
+        if w.pools != 0 || w.closing.len() != held.to_u64() || w.windows.len() != 0 || w.focus.client != NONE { broken.push(verify.FailureId.invariant("nothing is left behind", .Custom("left"))) }
+    }
+}
+
+impl verify.Named<Act> for Small {
+    fn action_name(_m: Small, a: Act) -> str { "${a}" }
+}
+
+priv fn assert_always(m: Small) needs { std.r#test.Asserts } {
+    let found = verify.spec<Small, World, Act>(m).try_explore(name: "world", max_states: .Some(150_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+}
+
+test "every order of a window's two buffers keeps its books straight" { assert_always(Small {}) }
+
+test "every order of a window's frame callbacks keeps its books straight" { assert_always(Small { buffers: 1, callbacks: true }) }
+
+test "every order of a window and its subsurface keeps its books straight" { assert_always(Small { sub: true, buffers: 1 }) }
+
+// Noise.
+
+/// One request, likely to make sense: a live object, one of its opcodes, and
+/// arguments that are ids, small numbers or absurd ones.
+priv fn noise(mut t: std.Tape, mut w: World, c: u32, mut next_fd: i32) {
+    let n = w.clients[c].objects.len()
+    let object = if t.pick(4) == 0 { t.pick(n + 1) } else { t.uint_span(std.num.min(3, n - 1), n - 1) }
+    let kind: Kind = if object < n { w.clients[c].objects[object].kind } else { .Nothing }
+    let opcode = t.pick(if kind is .Toplevel { 14 } else { 11 }).to_u32()
+    let shape = shape_of(kind, opcode)
+    let count = if t.pick(40) == 0 { t.pick(8) } else if shape % 100 == TEXT { 2 } else { (shape % 100).to_u64() }
+    let body: Vec<u8> = []
+    for i in 0..count {
+        let r = t.pick(10)
+        let x: i64 = if shape % 100 == TEXT && i == 0 { 4 } else if r < 4 && i == 0 { n.to_i64() } else if r < 7 { t.pick(n).to_i64() } else if r < 9 { t.pick(200).to_i64() - 40 } else { t.pick(0x100000000).to_i64() }
+        w32(mut body, x)
+    }
+    let fds: Vec<i32> = []
+    if kind is .Shm && t.pick(10) > 0 { fds.push(if t.pick(10) == 0 { -1 } else { next_fd }); next_fd += 1 }
+    w.request(c, object.to_u32(), opcode, body, mut fds)
+}
+
+test "no requests, however wrong, unsettle the books" {
+    verify.property(seed: 11, trials: 1500) { mut t =>
+        let w = World.new(300, 200)
+        let next_fd: i32 = 100
+        for i in 0u32..2 {
+            let c = greet(mut w, 50 + i.to_i32())
+            if t.pick(4) > 0 { window(mut w, c) }
+            if t.pick(2) > 0 { ack(mut w, c); show(mut w, c, A, X) }
+        }
+        let good = true
+        for _ in 0..t.uint_span(1, 40) {
+            let c = t.pick(2).to_u32()
+            while !w.clients[c].live { let _ = greet(mut w, next_fd); next_fd += 1 }
+            for i in 0..2 { w.clients[i].out.clear() }
+            let before = w.clone()
+            let r = t.pick(20)
+            if r == 0 { w.part(c) } else if r == 1 { w.presented(3) } else if r == 2 { w.key(1, 30, true) } else if r == 3 { ack(mut w, c) } else { noise(mut t, mut w, c, mut next_fd) }
+            if fault(w) != "" || talk_fault(before, w, c) != "" { good = false; break }
+            if w.clients[c].failed { w.part(c) }
+        }
+        for c in 0u32..2 { w.part(c) }
+        good && w.pools == 0 && w.windows.len() == 0
+    }
+}

@@ -1,0 +1,499 @@
+namespace scootbar.nets
+
+priv fn attr(mut out: Vec<u8>, kind: u32, body: [u8]) {
+    scootbar.netlink.push_half(mut out, body.len().to_u32() + 4)
+    scootbar.netlink.push_half(mut out, kind)
+    out.push_bytes(body)
+    while out.len() % 4 != 0 { out.push_byte(0) }
+}
+
+priv fn attr_word(mut out: Vec<u8>, kind: u32, x: u32) {
+    let body: Vec<u8> = []
+    body.push_u32_le(x)
+    attr(mut out, kind, body)
+}
+
+/// Appends a message, padded as the kernel pads.
+priv fn message(mut out: Vec<u8>, kind: u32, flags: u32, seq: u32, body: [u8]) {
+    out.push_u32_le(body.len().to_u32() + 16)
+    scootbar.netlink.push_half(mut out, kind)
+    scootbar.netlink.push_half(mut out, flags)
+    out.push_u32_le(seq)
+    out.push_u32_le(0)
+    out.push_bytes(body)
+    while out.len() % 4 != 0 { out.push_byte(0) }
+}
+
+priv fn link_body(index: u32, name: str, flags: u32, oper: u8, hardware: u32, kind: str) -> Vec<u8> {
+    let b: Vec<u8> = []
+    b.push_u32_le(hardware << 16)
+    b.push_u32_le(index)
+    b.push_u32_le(flags)
+    b.push_u32_le(0)
+    let named = std.bytes.of_str(name)
+    named.push_byte(0)
+    attr(mut b, 3, named)
+    attr(mut b, 16, [oper])
+    let inner: Vec<u8> = []
+    attr(mut inner, 1, std.bytes.of_str(kind))
+    if kind != "" { attr(mut b, 18 | 0x8000, inner) }
+    b
+}
+
+priv fn address_body(index: u32, family: u8, last: u8) -> Vec<u8> {
+    let b: Vec<u8> = [family, 24, 0, 0]
+    b.push_u32_le(index)
+    attr(mut b, 1, [10, 0, 0, last])
+    b
+}
+
+priv fn route_body(index: u32, family: u8, metric: u32, table: u8) -> Vec<u8> {
+    let b: Vec<u8> = [family, 0, 0, 0, table, 0, 0, 0, 0, 0, 0, 0]
+    attr_word(mut b, 4, index)
+    if metric != 0 { attr_word(mut b, 6, metric) }
+    b
+}
+
+priv fn wifi_body(command: u8, index: u32) -> Vec<u8> {
+    let b: Vec<u8> = [command, 1, 0, 0]
+    attr_word(mut b, 3, index)
+    b
+}
+
+priv fn Nets.hears(mut n: Nets, kind: u32, body: [u8]) {
+    let m: Vec<u8> = []
+    message(mut m, kind, 0, 0, body)
+    n.told(m)
+}
+
+/// Ends whatever the main socket was asked, all of it.
+priv fn Nets.answer_main(mut n: Nets) {
+    let out: Vec<u8> = []
+    while n.ask(mut out) {
+        let m: Vec<u8> = []
+        message(mut m, scootbar.netlink.DONE, 2, n.main.seq, [0, 0, 0, 0])
+        n.told(m)
+    }
+}
+
+priv fn wired() -> Nets {
+    let n = Nets {}
+    n.start()
+    n.hears(16, link_body(1, "lo", 9, 0, 772, ""))
+    n.hears(16, link_body(2, "eth0", 1, 6, 1, ""))
+    n.hears(16, link_body(3, "eth1", 1, 6, 1, ""))
+    for i in [2u32, 3] { n.hears(20, address_body(i, 2, i.to_u8())) }
+    n.answer_main()
+    n
+}
+
+priv fn name(n: Nets) -> str { if n.shown() is .Some(i) { n.faces[i].link.name.clone() } else { "-" } }
+
+test "the best route decides, and the next one takes over" {
+    let n = wired()
+    assert n.settled && n.faces.len() == 2 && n.state() == .Offline && name(n) == "-"
+    n.hears(24, route_body(3, 2, 100, 254))
+    n.hears(24, route_body(2, 2, 600, 254))
+    assert name(n) == "eth1" && n.state() == .Wired
+    // Listed again, in the kernel's order: nothing changes.
+    n.hears(24, route_body(3, 2, 100, 254))
+    n.hears(24, route_body(2, 2, 600, 254))
+    assert name(n) == "eth1" && n.routes.len() == 2
+    n.hears(16, link_body(3, "eth1", 1, 2, 1, ""))
+    assert name(n) == "eth0"
+    n.hears(16, link_body(3, "eth1", 1, 6, 1, ""))
+    assert name(n) == "eth1"
+    n.hears(25, route_body(3, 2, 100, 254))
+    assert name(n) == "eth0"
+    // Of two as good, the newer; IPv6 only without IPv4.
+    n.hears(24, route_body(3, 10, 1, 254))
+    assert name(n) == "eth0"
+    n.hears(24, route_body(3, 2, 600, 52))
+    assert name(n) == "eth1"
+    n.hears(17, link_body(3, "eth1", 1, 6, 1, ""))
+    assert name(n) == "eth0" && n.addresses.len() == 1 && n.routes.len() == 1
+}
+
+test "a replaced route goes, and a link switched off loses its own" {
+    let n = wired()
+    n.hears(24, route_body(2, 2, 0, 254))
+    let m: Vec<u8> = []
+    message(mut m, 24, scootbar.netlink.REPLACE, 0, route_body(3, 2, 0, 254))
+    n.told(m)
+    assert name(n) == "eth1" && n.routes.len() == 1
+    n.hears(16, link_body(3, "eth1", 0, 2, 1, ""))
+    n.hears(16, link_body(3, "eth1", 1, 6, 1, ""))
+    assert name(n) == "-" && n.state() == .Offline
+}
+
+test "one address of two may go" {
+    let n = wired()
+    n.hears(24, route_body(2, 2, 0, 254))
+    n.hears(20, address_body(2, 2, 9))
+    n.hears(20, address_body(2, 2, 9))
+    n.hears(21, address_body(2, 2, 2))
+    assert n.state() == .Wired
+    n.hears(21, address_body(2, 2, 9))
+    assert n.state() == .Offline && name(n) == "eth0"
+}
+
+test "a tunnel is one by its kind or its hardware, alone or beside" {
+    let n = wired()
+    n.hears(24, route_body(2, 2, 5, 254))
+    for (hardware, kind) in [(0xfffeu32, ""), (512, ""), (776, ""), (1, "wireguard")] {
+        n.hears(16, link_body(7, "vpn", 1, 0, hardware, kind))
+        let at = n.shown() ?? 99
+        assert !n.tunnelled(at)
+        n.hears(20, address_body(7, 2, 7))
+        assert n.tunnelled(at) && n.state() == .Wired
+        n.hears(24, route_body(7, 2, 1, 51))
+        assert n.state() == .Tunnel && !n.tunnelled(n.shown() ?? 99)
+        n.hears(17, link_body(7, "vpn", 1, 0, hardware, kind))
+    }
+    n.hears(16, link_body(7, "veth", 1, 6, 1, "veth"))
+    n.hears(20, address_body(7, 2, 7))
+    assert !n.tunnelled(n.shown() ?? 99)
+}
+
+test "a pinned interface is shown whatever the routes say" {
+    let n = wired()
+    n.hears(24, route_body(3, 2, 0, 254))
+    n.pinned = "eth0"
+    assert name(n) == "eth0" && n.state() == .Wired
+    n.pinned = "none"
+    assert name(n) == "-" && n.state() == .Offline
+}
+
+/// One network of a scan.
+priv fn heard_body(ssid: str, dbm: i32, ours: bool) -> Vec<u8> {
+    let b = wifi_body(34, 2)
+    let said: Vec<u8> = [1, 1, 0x82, 0, ssid.len().to_u8()]
+    said.push_bytes(std.bytes.of_str(ssid))
+    let inner: Vec<u8> = []
+    attr(mut inner, 6, said)
+    attr_word(mut inner, 7, (dbm * 100).to_u32())
+    if ours { attr_word(mut inner, 9, 1) }
+    attr(mut b, 47 | 0x8000, inner)
+    b
+}
+
+priv fn station_body(dbm: i32) -> Vec<u8> {
+    let b = wifi_body(19, 2)
+    let inner: Vec<u8> = []
+    attr(mut inner, 7, [(dbm & 0xff).to_u8()])
+    attr(mut b, 21 | 0x8000, inner)
+    b
+}
+
+priv fn face_body(index: u32, kind: u32, ssid: str) -> Vec<u8> {
+    let b = wifi_body(7, index)
+    attr_word(mut b, 5, kind)
+    if ssid != "" { attr(mut b, 52, std.bytes.of_str(ssid)) }
+    b
+}
+
+/// The answer to what WiFi was asked last: `bodies`, then `code`.
+priv fn Nets.answer(mut n: Nets, bodies: [Vec<u8>], code: i32) -> What {
+    let out: Vec<u8> = []
+    if !n.ask_wifi(mut out) { return .Links }
+    let what = if n.wifi.busy is .Some(a) { a.what } else { What.Links }
+    let m: Vec<u8> = []
+    for b in bodies { message(mut m, 28, 2, n.wifi.seq, b) }
+    let end: Vec<u8> = []
+    end.push_u32_le(code.to_u32())
+    message(mut m, if code == 0 { 3 } else { 2 }, 2, n.wifi.seq, end)
+    n.told_wifi(m)
+    what
+}
+
+priv fn wifi() -> Nets {
+    let n = Nets { family: 28 }
+    n.start()
+    n.hears(16, link_body(2, "wlan0", 1, 6, 1, ""))
+    n.hears(20, address_body(2, 2, 2))
+    n.hears(24, route_body(2, 2, 600, 254))
+    n.answer_main()
+    n
+}
+
+test "WiFi is asked what it is, what is in the air and how strong" {
+    let n = wifi()
+    assert !n.settled && n.answer([face_body(2, 2, "Home")], 0) == .Interfaces
+    assert n.state() == .Wifi && !n.settled
+    assert n.answer([heard_body("Next door", -80, false), heard_body("Home", -54, true), heard_body("", -90, false)], 0) == .Scan
+    assert n.faces[0].signal is .Some(-54) && n.list() == "Next door\nHome\n" && !n.settled
+    assert n.answer([station_body(-61)], 0) == .Station
+    assert n.settled && n.faces[0].signal is .Some(-61) && n.answer([], 0) == .Links
+    // The timer asks for the signal only, and once.
+    n.tick()
+    n.tick()
+    assert n.answer([station_body(-70)], 0) == .Station && n.answer([], 0) == .Links && n.faces[0].signal is .Some(-70)
+    // A new scan takes the old one's place; one that found nothing, too.
+    n.look_again()
+    assert n.answer([heard_body("New", -40, false)], 0) == .Scan && n.list() == "New\n" && n.answer([], 0) == .Station
+    n.look_again()
+    assert n.answer([], 0) == .Scan && n.list() == ""
+}
+
+test "leaving a network and joining another" {
+    let n = wifi()
+    let _ = n.answer([face_body(2, 2, "Home")], 0)
+    while n.answer([], 0) != .Links {}
+    for command in [39u8, 40, 48] {
+        n.faces[0].ssid = "Home"
+        let m: Vec<u8> = []
+        message(mut m, 28, 0, 0, wifi_body(command, 2))
+        n.told_wifi(m)
+        assert n.state() == .Offline && n.faces[0].signal is .None
+    }
+    for command in [38u8, 46, 47] {
+        n.faces[0].ssid = ""
+        let m: Vec<u8> = []
+        message(mut m, 28, 0, 0, wifi_body(command, 2))
+        n.told_wifi(m)
+        assert n.answer([face_body(2, 2, "Work")], 0) == .Interfaces && n.faces[0].ssid == "Work"
+        assert n.answer([], 0) == .Scan && n.answer([], 0) == .Station && n.answer([], 0) == .Links
+    }
+}
+
+test "a refused question is asked again, but not for ever" {
+    let n = wifi()
+    // No WiFi after all: asked once.
+    assert n.answer([], -19) == .Interfaces && n.settled && n.state() == .Wired
+    n.hears(16, link_body(4, "wlan1", 1, 6, 1, ""))
+    assert n.answer([face_body(4, 2, "")], 0) == .Interfaces
+    while n.answer([], 0) != .Links {}
+    n.look_again()
+    let asked: u64 = 0
+    while asked < 20 && n.answer([], -16) != .Links { asked += 1 }
+    // The scan once with the signal still to come, then each to its limit.
+    assert n.wifi.idle() && asked >= 3 && asked <= 6
+    // An answer to an older question ends nothing.
+    n.main.add(Ask { what: .Links })
+    let out: Vec<u8> = []
+    assert n.ask(mut out)
+    let old: Vec<u8> = []
+    message(mut old, scootbar.netlink.DONE, 2, n.main.seq - 1, [0, 0, 0, 0])
+    n.told(old)
+    assert n.main.busy is .Some(_)
+    // May not: not asked again.
+    n.look_again()
+    assert n.answer([], -1) == .Scan && n.answer([], -1) == .Station && n.wifi.idle()
+}
+
+test "IPv4 goes before IPv6, whichever came first" {
+    let n = wired()
+    n.hears(24, route_body(3, 10, 1, 254))
+    assert name(n) == "eth1"
+    n.hears(24, route_body(2, 2, 600, 254))
+    assert name(n) == "eth0"
+}
+
+test "routes to somewhere, and to tables above 255, are told apart" {
+    let n = wired()
+    let lan = route_body(2, 2, 0, 254)
+    lan[1] = 24
+    n.hears(24, lan)
+    assert name(n) == "-"
+    // The same route in two tables: one gone leaves the other.
+    let own = route_body(2, 2, 0, 252)
+    attr_word(mut own, 15, 51820)
+    n.hears(24, own)
+    n.hears(24, route_body(2, 2, 0, 252))
+    n.hears(25, own)
+    assert name(n) == "eth0"
+    n.hears(25, route_body(2, 2, 0, 252))
+    assert name(n) == "-"
+}
+
+test "a point-to-point link's own address tells two apart" {
+    let n = wired()
+    n.hears(24, route_body(2, 2, 0, 254))
+    n.hears(21, address_body(2, 2, 2))
+    // The peer's (1) is one, this end's (2) differ, in either order.
+    let a = address_body(2, 2, 8)
+    attr(mut a, 2, [10, 0, 0, 1])
+    let b: Vec<u8> = [2, 32, 0, 0]
+    b.push_u32_le(2)
+    let c = b.clone()
+    attr(mut b, 2, [10, 0, 0, 2])
+    attr(mut b, 1, [10, 0, 0, 8])
+    attr(mut c, 2, [10, 0, 0, 3])
+    attr(mut c, 1, [10, 0, 0, 8])
+    n.hears(20, c)
+    n.hears(20, b)
+    n.hears(21, c)
+    assert n.state() == .Wired
+    n.hears(21, b)
+    n.hears(20, a)
+    n.hears(20, b)
+    n.hears(21, a)
+    assert n.state() == .Wired
+    n.hears(21, b)
+    assert n.state() == .Offline
+}
+
+test "of two radios, the list is of the one in use" {
+    let n = Nets { family: 28 }
+    n.start()
+    n.hears(16, link_body(2, "wlan0", 1, 6, 1, ""))
+    n.hears(16, link_body(3, "wlan1", 1, 6, 1, ""))
+    n.answer_main()
+    assert n.answer([face_body(2, 2, "")], 0) == .Interfaces && n.target == 2
+    // While it is being scanned, the other one connects.
+    let out: Vec<u8> = []
+    n.wifi.waiting.retain { a => a.what != .Interfaces }
+    assert n.ask_wifi(mut out) && n.wifi.busy is .Some(a) && a.what == .Scan && a.index == 2
+    let seq = n.wifi.seq
+    let m: Vec<u8> = []
+    message(mut m, 28, 0, 0, face_body(3, 2, "Home"))
+    n.told_wifi(m)
+    // What waited for the first is dropped, and its late results are not listed.
+    assert n.target == 3 && !n.wifi.waiting.any { a => a.index == 2 }
+    m.clear()
+    message(mut m, 28, 2, seq, heard_body("Old", -50, false))
+    // A strength in answer to another question is not this one's.
+    message(mut m, 28, 2, seq, station_body(-33))
+    message(mut m, 28, 2, seq + 1, station_body(-34))
+    message(mut m, 3, 2, seq, [0, 0, 0, 0])
+    n.told_wifi(m)
+    assert n.list() == "" && n.faces[0].signal is .None
+    assert n.answer([], 0) == .Scan
+    assert n.ask_wifi(mut out) && n.wifi.busy is .Some(s) && s.what == .Station
+    m.clear()
+    message(mut m, 28, 2, n.wifi.seq - 1, station_body(-34))
+    n.told_wifi(m)
+    assert n.faces[1].signal is .None
+}
+
+test "off the network, the list stays with the radio last connected" {
+    let n = Nets { family: 28 }
+    n.hears(16, link_body(2, "wlan0", 1, 6, 1, ""))
+    n.hears(16, link_body(3, "ap0", 1, 6, 1, ""))
+    assert n.answer([face_body(2, 2, "Home")], 0) == .Interfaces && n.last == 2
+    let m: Vec<u8> = []
+    message(mut m, 28, 0, 0, face_body(3, 3, "Mine"))
+    n.told_wifi(m)
+    assert n.last == 2 && n.target == 2
+}
+
+test "an access point is not a station" {
+    let n = wifi()
+    for kind in [3u32, 4, 9] {
+        n.wifi.add(Ask { what: .Interfaces, index: 2 })
+        let _ = n.answer([face_body(2, kind, "Mine")], 0)
+        assert n.faces[0].serves && n.target == 0 && n.wifi.idle() && n.state() == .Wifi
+    }
+}
+
+test "what cannot be read changes nothing, and what can is bounded" {
+    let n = wired()
+    for i in 10..200u32 {
+        n.hears(16, link_body(i, "x${i}", 1, 6, 1, ""))
+        n.hears(24, route_body(i, 2, i, 254))
+        for j in 0..4u8 { n.hears(20, address_body(i, 2, j)) }
+    }
+    assert n.faces.len() == MAX_FACES && n.routes.len() == MAX_ROUTES && n.addresses.len() == MAX_ADDRESSES
+    n.hears(16, [0, 0])
+    n.hears(20, [0, 0])
+    n.hears(24, [2, 0])
+    n.told([1, 2, 3])
+}
+
+/// A link in the test's own kernel.
+@derive(Copy)
+priv struct Real {
+    here: bool = false
+    up: bool = false
+    addresses: u32 = 0
+    metric: u32 = 0
+}
+
+/// What the module must say of `r`, worked out the plain way.
+priv fn truth(r: [Real]) -> str {
+    let best: Option<u64> = .None
+    for i in 0..r.len() {
+        if !r[i].here || !r[i].up || r[i].addresses == 0 || r[i].metric == 0 { continue }
+        if best is .Some(b) && r[b].metric <= r[i].metric { continue }
+        best = .Some(i)
+    }
+    if best is .Some(b) { "l${b}" } else { "" }
+}
+
+test "whatever happens to links, it says what is so" {
+    verify.property(seed: 41, trials: 1500) { mut t =>
+        let real: [Real; 3] = [Real {}; 3]
+        let n = Nets {}
+        for _ in 0..t.uint_span(1, 30) {
+            let i = t.pick(3)
+            let index = i.to_u32() + 2
+            let flags: u32 = if real[i].up { 1 } else { 0 }
+            match t.pick(5) {
+                0 => {
+                    real[i] = if real[i].here { Real {} } else { Real { here: true } }
+                    n.hears(if real[i].here { 16 } else { 17 }, link_body(index, "l${i}", 0, 2, 1, ""))
+                }
+                1 => if real[i].here {
+                    real[i].up = !real[i].up
+                    // Its routes go with it, unsaid.
+                    if !real[i].up { real[i].metric = 0 }
+                    n.hears(16, link_body(index, "l${i}", 1 - flags, if real[i].up { 6 } else { 2 }, 1, ""))
+                }
+                2 => if real[i].here {
+                    let bit = 1u32 << t.pick(3).to_u32()
+                    real[i].addresses = real[i].addresses ^ bit
+                    n.hears(if real[i].addresses & bit != 0 { 20 } else { 21 }, address_body(index, 2, bit.to_u8()))
+                }
+                3 => if real[i].up {
+                    // Metrics of different links differ, so that one is best.
+                    let metric = (t.pick(3) * 3 + i + 1).to_u32()
+                    if real[i].metric != 0 { n.hears(25, route_body(index, 2, real[i].metric, 254)) }
+                    real[i].metric = metric
+                    n.hears(24, route_body(index, 2, metric, 254))
+                }
+                _ => if real[i].metric != 0 {
+                    n.hears(25, route_body(index, 2, real[i].metric, 254))
+                    real[i].metric = 0
+                }
+            }
+            let says = if n.state() == .Wired { name(n) } else { "" }
+            if says != truth(real) { return false }
+        }
+        true
+    }
+}
+
+test "a flood of damaged messages is taken in without harm" {
+    verify.property(seed: 43, trials: 3000) { mut t =>
+        let n = wifi()
+        let out: Vec<u8> = []
+        for _ in 0..t.uint_span(1, 12) {
+            let m: Vec<u8> = []
+            for _ in 0..t.uint_span(1, 4) {
+                let bodies: [(u32, Vec<u8>); 9] = [
+                    (16, link_body(2, "wlan0", 1, 6, 1, "wireguard")), (17, link_body(2, "wlan0", 1, 6, 1, "")), (20, address_body(2, 10, 1)), (24, route_body(2, 2, 7, 254)),
+                    (28, face_body(2, 2, "Home")), (28, heard_body("Home", -50, true)), (28, station_body(-50)), (28, wifi_body(46, 2)), (3, [0, 0, 0, 0]),
+                ]
+                let (kind, body) = bodies[t.pick(9)].clone()
+                message(mut m, kind, 0, if t.pick(2) == 0 { n.wifi.seq } else { n.main.seq }, body)
+            }
+            for _ in 0..t.pick(4) { m[t.pick(m.len())] = t.pick(256).to_u8() }
+            if t.pick(4) == 0 { m.truncate(t.pick(m.len())) }
+            if t.pick(2) == 0 { n.told(m) } else { n.told_wifi(m) }
+            let _ = n.ask(mut out)
+            let _ = n.ask_wifi(mut out)
+            if n.shown() is .Some(i) && i >= n.faces.len() { return false }
+        }
+        n.faces.len() <= MAX_FACES && n.heard.len() <= MAX_HEARD && n.wifi.waiting.len() <= MAX_FACES * 3 + 1
+    }
+}
+
+test "questions are those the kernel understands" {
+    let out: Vec<u8> = []
+    scootbar.netlink.ask_all(mut out, scootbar.netlink.GET_ROUTE, 7, 10)
+    assert out.view_of().eq([28, 0, 0, 0, 26, 0, 1, 3, 7, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    scootbar.netlink.ask_wifi(mut out, 28, scootbar.netlink.GET_SCAN, 8, 3)
+    assert out.view_of().eq([28, 0, 0, 0, 28, 0, 1, 3, 8, 0, 0, 0, 0, 0, 0, 0, 32, 1, 0, 0, 8, 0, 3, 0, 3, 0, 0, 0])
+    scootbar.netlink.ask_wifi(mut out, 28, scootbar.netlink.GET_INTERFACE, 9, 3)
+    assert out[6] == 5 && out[7] == 0
+}

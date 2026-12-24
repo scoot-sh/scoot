@@ -1,0 +1,263 @@
+/// Everything the server knows, and nothing it does: no socket, file or clock
+/// is touched here, so tests can walk it freely. Descriptors are numbers;
+/// those to close are left in `closing`.
+namespace spike.world
+
+pub const NONE: u32 = 0xffffffff
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Kind {
+    Nothing, Display, Registry, Callback, Compositor, Region, Surface, Subcompositor, Subsurface, Shm, Pool, Buffer
+    Seat, Keyboard, Output, WmBase, Positioner, XdgSurface, Toplevel, Popup, Decorations, Decoration
+    DataManager, DataDevice, DataSource
+}
+
+/// One entry of a client's object table. `slot` is the pool, buffer or
+/// surface it stands for.
+@derive(Copy, Eq, Hash)
+pub struct Object { pub kind: Kind = .Nothing, pub slot: u32 = NONE, pub version: u32 = 1 }
+
+/// A region. Kept only as the one rectangle it nearly always is; `many` when
+/// it is more, and then it promises nothing.
+@derive(Copy, Eq, Hash)
+pub struct Area { pub object: bool = false, pub rect: Rect = Rect {}, pub many: bool = false }
+
+/// Lives until its object and every buffer made from it are gone.
+@derive(Copy, Eq, Hash)
+pub struct Pool { pub fd: i32 = -1, pub size: i64 = 0, pub object: bool = false, pub buffers: u32 = 0 }
+
+/// Lives until its object is gone and no surface shows it.
+@derive(Copy, Eq, Hash)
+pub struct Buffer {
+    pub id: u32 = 0
+    pub object: bool = false
+    pub shown: u32 = 0
+    pub pool: u32 = 0
+    pub offset: i64 = 0
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub stride: i64 = 0
+    pub alpha: bool = false
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Role { Bare, Toplevel, Popup, Subsurface }
+
+/// What a commit changes.
+@derive(Eq, Hash)
+pub struct Change {
+    pub attached: bool = false
+    pub buffer: u32 = NONE
+    pub scale: i64 = 0
+    pub damage: Damage = Damage {}
+    /// Damage in buffer pixels.
+    pub fine: Damage = Damage {}
+    pub callbacks: Vec<u32> = []
+    pub opaque: Option<Rect> = .None
+}
+
+pub fn Change.reset(mut x: Change) {
+    x.attached = false
+    x.buffer = NONE
+    x.scale = 0
+    x.damage.clear()
+    x.fine.clear()
+    x.callbacks.clear()
+    x.opaque = .None
+}
+
+@derive(Eq, Hash)
+pub struct Surface {
+    pub live: bool = false
+    pub id: u32 = 0
+    pub role: Role = .Bare
+    pub pending: Change = Change {}
+    /// A synchronised subsurface's commits, until its parent's.
+    pub cached: Change = Change {}
+    pub buffer: u32 = NONE
+    pub scale: i64 = 1
+    /// Where the client promises solid pixels.
+    pub opaque: Rect = Rect {}
+    pub callbacks: Vec<u32> = []
+    // The shell's objects for it; 0 when there is none.
+    pub xdg: u32 = 0
+    pub toplevel: u32 = 0
+    pub popup: u32 = 0
+    pub decoration: u32 = 0
+    /// Configures sent and not yet acknowledged.
+    pub asked: Vec<u32> = []
+    pub started: bool = false
+    pub acked: bool = false
+    pub geometry: Rect = Rect {}
+    pub next_geometry: Rect = Rect {}
+    // As a subsurface.
+    pub sub: u32 = 0
+    pub parent: u32 = NONE
+    pub sync: bool = true
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub next_x: i64 = 0
+    pub next_y: i64 = 0
+    /// Subsurfaces from bottom to top, `below` of them under this surface.
+    pub children: Vec<u32> = []
+    pub below: u64 = 0
+}
+
+/// A descriptor that travels with the byte at `at`.
+@derive(Copy, Eq, Hash)
+pub struct Passed { pub at: u64, pub fd: i32 }
+
+@derive(Eq, Hash)
+pub struct Client {
+    pub live: bool = false
+    /// Told of its error, and to be cut off once that is sent.
+    pub failed: bool = false
+    pub objects: Vec<Object> = []
+    pub pools: Vec<Pool> = []
+    pub buffers: Vec<Buffer> = []
+    pub surfaces: Vec<Surface> = []
+    pub keyboards: Vec<u32> = []
+    pub regions: Vec<Area> = []
+    pub outputs: Vec<u32> = []
+    pub out: Vec<u8> = []
+    pub passed: Vec<Passed> = []
+    priv start: u64 = 0
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Window { pub client: u32 = NONE, pub surface: u32 = NONE }
+
+@derive(Eq, Hash)
+pub struct World {
+    pub width: i64
+    pub height: i64
+    pub clients: Vec<Client> = []
+    /// Mapped toplevels, left to right.
+    pub windows: Vec<Window> = []
+    pub focus: Window = Window {}
+    pub closing: Vec<i32> = []
+    pub keymap: i32 = -1
+    pub keymap_size: u32 = 0
+    pub mods: [u32; 4] = [0; 4]
+    pub serial: u32 = 0
+    pub damage: Damage = Damage {}
+    /// Some client waits for a frame callback.
+    pub waiting: bool = false
+    pub pools: u32 = 0
+}
+
+// What one client may hold, and all of them together. Every pool is an open
+// descriptor.
+pub const MAX_CLIENTS: u64 = 64
+pub const MAX_OBJECTS: u64 = 65_536
+pub const MAX_SURFACES: u64 = 1024
+pub const MAX_BUFFERS: u64 = 4096
+pub const MAX_POOLS: u32 = 512
+pub const MAX_DEPTH: u64 = 16
+
+pub fn World.new(width: i64, height: i64) -> World {
+    let w = World { width, height }
+    w.damage.add(Rect.sized(0, 0, width, height))
+    w
+}
+
+pub fn World.next_serial(mut w: World) -> u32 {
+    w.serial = w.serial.wrapping_add(1)
+    w.serial
+}
+
+/// Takes in a client; `NONE` when the house is full.
+pub fn World.join(mut w: World) -> u32 {
+    let c: u64 = 0
+    while c < w.clients.len() && w.clients[c].live { c += 1 }
+    if c == MAX_CLIENTS { return NONE }
+    let new = Client { live: true }
+    new.objects.push(Object {})
+    new.objects.push(Object { kind: .Display })
+    if c == w.clients.len() { w.clients.push(move new) } else { w.clients[c] = new }
+    c.to_u32()
+}
+
+/// Forgets a client and all it had.
+pub fn World.part(mut w: World, c: u32) {
+    if !w.clients[c].live { return }
+    let had = w.windows.len()
+    w.windows.retain { window => window.client != c }
+    for p in w.clients[c].pools { if p.fd >= 0 { w.closing.push(p.fd) } }
+    for p in w.clients[c].pools { if p.fd >= 0 { w.pools -= 1 } }
+    w.clients[c] = Client {}
+    if w.focus.client == c { w.focus = Window {} }
+    if w.windows.len() < had { w.arrange() }
+}
+
+// Events. Written into the client's buffer; the socket is someone else's job.
+
+pub fn Client.begin(mut k: Client, object: u32, opcode: u32) {
+    k.start = k.out.len()
+    k.out.push_u32_le(object)
+    k.out.push_u32_le(opcode)
+}
+
+pub fn Client.uint(mut k: Client, x: u32) { k.out.push_u32_le(x) }
+
+pub fn Client.int(mut k: Client, x: i64) { k.out.push_u32_le(x.to_u32()) }
+
+pub fn Client.text(mut k: Client, s: str) {
+    k.out.push_u32_le(s.len().to_u32() + 1)
+    k.out.push_str(s)
+    k.out.push_byte(0)
+    while k.out.len() % 4 != 0 { k.out.push_byte(0) }
+}
+
+pub fn Client.end(mut k: Client) {
+    let size = (k.out.len() - k.start).to_u32()
+    let opcode = std.bytes.load_u32_le(k.out, k.start + 4)
+    k.out.put_u32_le(k.start + 4, size << 16 | opcode)
+}
+
+/// An event with one number.
+pub fn Client.tell(mut k: Client, object: u32, opcode: u32, x: u32) {
+    k.begin(object, opcode)
+    k.uint(x)
+    k.end()
+}
+
+/// Ends the client's session with a reason, as the protocol asks.
+pub fn World.fail(mut w: World, c: u32, object: u32, code: u32, why: str) {
+    if w.clients[c].failed { return }
+    w.clients[c].begin(1, 0)
+    w.clients[c].uint(object)
+    w.clients[c].uint(code)
+    w.clients[c].text(why)
+    w.clients[c].end()
+    w.clients[c].failed = true
+}
+
+/// Puts a client's new object in its table. Ids are dense, as libwayland
+/// wants them, so an id of four billion costs nothing.
+pub fn World.claim(mut w: World, c: u32, id: u32, object: Object) -> bool {
+    let n = w.clients[c].objects.len()
+    if n >= MAX_OBJECTS && id.to_u64() >= n {
+        w.fail(c, 1, 2, "too many objects")
+        return false
+    }
+    if id == 0 || id.to_u64() > n || id.to_u64() < n && !(w.clients[c].objects[id].kind is .Nothing) {
+        w.fail(c, 1, 0, "invalid new id")
+        return false
+    }
+    if id.to_u64() == n { w.clients[c].objects.push(object) } else { w.clients[c].objects[id] = object }
+    true
+}
+
+/// Takes an object out of the table and gives its id back.
+pub fn World.retire(mut w: World, c: u32, id: u32) {
+    w.clients[c].objects[id] = Object {}
+    w.clients[c].tell(1, 1, id)
+}
+
+/// What `id` stands for if it is a `kind`; else `.None`.
+pub fn World.find(w: World, c: u32, id: u32, kind: Kind) -> Option<u32> {
+    if id.to_u64() >= w.clients[c].objects.len() { return .None }
+    let o = w.clients[c].objects[id]
+    if o.kind == kind { .Some(o.slot) } else { .None }
+}

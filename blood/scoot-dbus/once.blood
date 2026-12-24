@@ -1,0 +1,103 @@
+/// One call on a bus of its own connection, with a deadline: for a program that
+/// may wait a moment but must never hang. One that has a poll uses `Link`.
+namespace dbus
+
+pub struct Answer {
+    pub signature: Vec<u8>
+    pub body: Vec<u8>
+}
+
+/// No answer, or a failure: `why` is the error's name, or words.
+pub struct Unanswered { pub why: str }
+
+/// What to call.
+pub struct Request {
+    pub to: [u8]
+    pub path: [u8]
+    pub interface: [u8]
+    pub member: [u8]
+    pub signature: [u8]
+    pub body: [u8]
+}
+
+/// Connects, calls, and waits for the answer, for up to `ms` in all.
+pub fn call_once(address: Address, q: Request, ms: u64) -> Answer needs { sys.Sys, std.os.Libc } fails { Unanswered } {
+    let end = sys.now_ms() + ms
+    let fd: i32 = try { sys.dial(address)? } catch {
+        std.os.Errno { code } => fail Unanswered { why: "cannot reach the bus (error ${code})" }
+    }
+    let c = Conn.new()
+    let got: Result<Answer, Unanswered> = try c.ask_once(fd, q, end)
+    sys.close(fd)
+    match move got {
+        .Ok(a) => a
+        .Err(e) => fail e
+    }
+}
+
+priv fn Conn.ask_once(mut c: Conn, fd: i32, q: Request, end: u64) -> Answer needs { sys.Sys } fails { Unanswered } {
+    while true {
+        while c.next() is .Some(e) {
+            if e.what == .Ready {
+                c.call(q.to, q.path, q.interface, q.member, q.signature, .Some(1))
+                c.out.raw(q.body)
+                if !c.end() { fail Unanswered { why: "the call is malformed or too long" } }
+            } else if e.what == .Reply {
+                return Answer { signature: c.text(e.m.signature).to_vec(), body: c.text(e.m.body).to_vec() }
+            } else if e.what == .Failed {
+                fail Unanswered { why: std.text.from_utf8_lossy(c.text(e.m.error)) }
+            } else if e.what == .Lost || e.what == .LostSome {
+                fail Unanswered { why: "the answer is too long" }
+            }
+        }
+        sys.flush(fd, mut c)
+        if c.stage == .Dead { fail Unanswered { why: c.why.clone() } }
+        let now = sys.now_ms()
+        if now >= end { fail Unanswered { why: "the bus did not answer in time" } }
+        sys.wait(fd, if c.out.out.len() > 0 { sys.IN | sys.OUT } else { sys.IN }, end - now)
+        sys.fill(fd, mut c)
+    }
+    fail Unanswered { why: "" }
+}
+
+/// Moves process `pid` into a systemd scope of its own, so that it does not
+/// end with whatever started it.
+pub fn move_to_scope(address: Address, scope: str, pid: u32, description: str, slice: str, ms: u64) needs { sys.Sys, std.os.Libc } fails { Unanswered } {
+    let w = Writer {}
+    scope_body(mut w, scope, pid, description, slice)
+    if w.bad { fail Unanswered { why: "the call is malformed or too long" } }
+    let a = call_once(address, Request {
+        to: "org.freedesktop.systemd1", path: "/org/freedesktop/systemd1", interface: "org.freedesktop.systemd1.Manager",
+        member: "StartTransientUnit", signature: SCOPE_SIGNATURE, body: w.out,
+    }, ms)?
+    let r = Reader {}
+    let _ = r.text(a.body)
+    if !a.signature.view_of().eq(b"o") || !r.done(a.body) { fail Unanswered { why: "systemd answered out of shape" } }
+}
+
+pub const SCOPE_SIGNATURE: str = "ssa(sv)a(sa(sv))"
+
+/// What `StartTransientUnit` takes: name, mode, properties, other units.
+pub fn scope_body(mut w: Writer, scope: [u8], pid: u32, description: [u8], slice: [u8]) {
+    w.text(scope)
+    w.text("fail")
+    let properties = w.array(8)
+    w.text_entry("Slice", slice)
+    w.entry("PIDs", "au")
+    let pids = w.array(4)
+    w.u32(pid)
+    w.close(pids)
+    w.leave()
+    w.text_entry("CollectMode", "inactive-or-failed")
+    w.text_entry("Description", description)
+    w.close(properties)
+    let others = w.array(8)
+    w.close(others)
+}
+
+/// A whole `{sv}` entry whose value is a string.
+pub fn Writer.text_entry(mut w: Writer, key: [u8], value: [u8]) {
+    w.entry(key, "s")
+    w.text(value)
+    w.leave()
+}

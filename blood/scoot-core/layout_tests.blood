@@ -1,0 +1,125 @@
+namespace scoot_core
+
+priv fn split(total: i32, mins: Vec<i32>) -> Vec<i32> {
+    let out: Vec<i32> = []
+    scoot_core.layout.distribute(total, mins, mut out)
+    out
+}
+
+test "columns whose shares add up to one fill the output" {
+    let half = scoot_core.layout.column_width(980, 10, 0.5, 0)
+    assert half + 10 + half == 980
+    assert scoot_core.layout.column_width(980, 10, 0.5, 600) == 600
+}
+
+test "heights are shared evenly, minimums first, none below one" {
+    assert split(100, [0, 0, 0]) == [34i32, 33, 33]
+    assert split(100, [60, 0]) == [60i32, 40]
+    assert split(100, [0, 70, 0]) == [15i32, 70, 15]
+    assert split(100, [80, 80]) == [80i32, 80]
+    assert split(570, [580, 0]) == [569i32, 1]
+    assert split(2, [0, 0, 0]) == [1i32, 1, 1]
+    assert split(5, []) == []
+}
+
+/// As the Rust crate first had it: fix what is over the even share, and share out the rest again.
+priv fn split_slowly(total: i32, asked: Vec<i32>) -> Vec<i32> {
+    let n = asked.len()
+    let cap = std.num.max(total.saturating_sub(n.to_i32().saturating_sub(1)), 1)
+    let mins = asked.map { m => std.num.clamp(m, 1, cap) }
+    let fixed: Vec<bool> = mins.map { _ => false }
+    while true {
+        let (taken, free): (i64, i64) = (0, 0)
+        for i in 0..n { if fixed[i] { taken += mins[i].to_i64() } else { free += 1 } }
+        if free == 0 { return mins }
+        let available = std.num.max(total.to_i64() - taken, 0)
+        let share = available / free
+        let again = false
+        for i in 0..n {
+            if !fixed[i] && mins[i].to_i64() > share {
+                fixed[i] = true
+                again = true
+            }
+        }
+        if again { continue }
+        let spare = available - share * free
+        for i in 0..n {
+            if fixed[i] { continue }
+            mins[i] = (share + (if spare > 0 { 1 } else { 0 })).to_i32()
+            spare -= 1
+        }
+        return mins
+    }
+    mins
+}
+
+test "the split is the one repeated sharing arrives at" {
+    verify.property(seed: 11, trials: 20000) { mut t =>
+        let odd = [std.i32.MIN, std.i32.MAX, -1, 0, 1, 2]
+        let k = t.pick(12)
+        let total = if k < 6 { odd[k] } else { t.int_span(0, 3000).to_i32() }
+        let mins: Vec<i32> = []
+        for _ in 0..t.pick(if t.pick(20) == 0 { 200 } else { 8 }) {
+            let j = t.pick(12)
+            mins.push(if j < 6 { odd[j] } else { t.int_span(0, 900).to_i32() })
+        }
+        split(total, mins) == split_slowly(total, mins)
+    }
+}
+
+test "scrolling moves the least needed, and never past the strip" {
+    assert scoot_core.layout.scroll_into_view(0, 100, 10, 50, 300) == 0
+    assert scoot_core.layout.scroll_into_view(0, 100, 150, 50, 300) == 100
+    assert scoot_core.layout.scroll_into_view(100, 100, 20, 50, 300) == 20
+    assert scoot_core.layout.scroll_into_view(250, 100, 0, 50, 80) == 0
+    let far = std.i32.MAX
+    assert scoot_core.layout.scroll_into_view(far - 60, 200, far - 50, 150, far) == far - 200
+}
+
+test "sizes at the ends of i32 saturate" {
+    assert scoot_core.layout.column_width(std.i32.MAX, 1, 0.5, 0) >= 1
+    assert scoot_core.layout.column_width(0, std.i32.MIN, 0.5, 0) >= 1
+    assert scoot_core.layout.column_width(std.i32.MIN, std.i32.MAX, 0.0 / 0.0, 0) == 1
+    assert split(std.i32.MAX, [std.i32.MAX, std.i32.MAX, 1]).all({ h => h >= 1 })
+    assert scoot_core.layout.gap_total(MAX_GAP, std.u64.MAX) == std.i32.MAX
+    assert scoot_core.layout.gap_total(10, 0) == 0
+    assert scoot_core.layout.gap_total(10, 3) == 20
+}
+
+priv fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect { Rect { x, y, w, h } }
+
+test "rectangles intersect where they overlap, and to nothing elsewhere" {
+    assert rect(0, 0, 100, 100).intersection(rect(50, 25, 100, 100)) == rect(50, 25, 50, 75)
+    assert rect(0, 30, 1600, 970).intersection(rect(0, 0, 1600, 1000)) == rect(0, 30, 1600, 970)
+    assert rect(0, 0, 10, 10).intersection(rect(100, 100, 10, 10)).size() == Size {}
+    assert rect(10, 10, -100, -100).intersection(rect(0, 0, 800, 600)).size() == Size {}
+    // Far edges past i32's end.
+    let (low, high) = (std.i32.MIN, std.i32.MAX)
+    assert rect(high - 1, high - 1, high, high).intersection(rect(0, 0, 1600, 1000)).size() == Size {}
+    assert rect(1_500_000_000, 0, 1_000_000_000, 10).intersection(rect(2_000_000_000, 0, 100, 10)) == rect(2_000_000_000, 0, 100, 10)
+    assert rect(low, low, high, high).intersection(rect(low, low, high, high)) == rect(low, low, high, high)
+}
+
+test "a rectangle's far edges and insets saturate" {
+    let (low, high) = (std.i32.MIN, std.i32.MAX)
+    let r = rect(high - 100, low + 100, 200, 200)
+    assert r.right() == high
+    assert r.contains(Point { x: high - 1, y: low + 299 })
+    assert !r.contains(Point { x: high, y: low + 299 })
+    assert !r.contains(Point { x: high - 1, y: low + 300 })
+    assert rect(high - 1, high - 1, 10, 10).inset(10) == rect(high, high, 0, 0)
+    assert rect(0, 0, 1600, 1000).inset(high) == rect(high, high, 0, 0)
+    assert rect(10, 10, 100, 100).inset(-5) == rect(5, 5, 110, 110)
+}
+
+test "an unusable config is repaired, a usable one kept" {
+    let c = validated(Config { gap: -4, column_widths: [0.0, 0.0 / 0.0, 1.0 / 0.0, -1.0], default_column_width: 9 })
+    assert c.gap == 0
+    assert c.column_widths == default_widths()
+    assert c.default_column_width == 2
+    for (asked, given) in [(MAX_GAP - 1, MAX_GAP - 1), (MAX_GAP, MAX_GAP), (MAX_GAP + 1, MAX_GAP), (std.i32.MAX, MAX_GAP)] { assert validated(Config { gap: asked }).gap == given }
+    let kept = validated(Config { gap: 8, column_widths: [0.5, 1.0], default_column_width: 1 })
+    assert kept.gap == 8
+    assert kept.column_widths == [0.5f64, 1.0]
+    assert kept.default_column_width == 1
+}

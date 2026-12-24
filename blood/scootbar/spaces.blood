@@ -1,0 +1,173 @@
+/// The workspaces of each output, as `ext-workspace-v1` tells them: events
+/// are staged and shown only at `done`.
+namespace scootbar.spaces
+
+@derive(Copy)
+pub struct Space {
+    pub handle: u32
+    group: u32
+    number: u32
+    order: u32
+    pub active: bool
+    gone: bool
+}
+
+@derive(Copy)
+priv struct Group {
+    handle: u32
+    output: u32
+}
+
+pub struct Spaces {
+    priv groups: Vec<Group>
+    priv staged: Vec<Space>
+    priv shown: Vec<Space>
+}
+
+/// Bounds on what is kept and shown.
+const MAX_SPACES: u64 = 512
+pub const MAX_SHOWN: u64 = 32
+
+pub fn Spaces.new() -> Spaces { Spaces { groups: [], staged: [], shown: [] } }
+
+pub fn Spaces.group(mut s: Spaces, handle: u32) {
+    s.groups.push(Group { handle, output: 0 })
+}
+
+pub fn Spaces.group_removed(mut s: Spaces, handle: u32) { s.groups.retain { g => g.handle != handle } }
+
+pub fn Spaces.is_group(s: Spaces, handle: u32) -> bool { s.groups.any { g => g.handle == handle } }
+
+pub fn Spaces.group_output(mut s: Spaces, handle: u32, output: u32) {
+    for g in mut s.groups { if g.handle == handle { g.output = output } }
+}
+
+pub fn Spaces.output_removed(mut s: Spaces, output: u32) {
+    for g in mut s.groups { if g.output == output { g.output = 0 } }
+}
+
+pub fn Spaces.space(mut s: Spaces, handle: u32) {
+    if s.staged.len() < MAX_SPACES {
+        s.staged.push(Space { handle, group: 0, number: 0, order: 0, active: false, gone: false })
+    }
+}
+
+pub fn Spaces.space_group(mut s: Spaces, handle: u32, group: u32) {
+    for w in mut s.staged { if w.handle == handle { w.group = group } }
+}
+
+/// The digits a name starts with are the number shown.
+pub fn Spaces.name(mut s: Spaces, handle: u32, name: [u8]) {
+    let number: u32 = 0
+    let digits: u64 = 0
+    while digits < name.len() && digits < 9 && name[digits] >= '0' && name[digits] <= '9' {
+        number = number * 10 + (name[digits] - '0').to_u32()
+        digits += 1
+    }
+    for w in mut s.staged { if w.handle == handle { w.number = number } }
+}
+
+pub fn Spaces.order(mut s: Spaces, handle: u32, coordinates: [u8]) {
+    let order = if coordinates.len() >= 4 { std.bytes.load_u32_le(coordinates, 0) } else { 0 }
+    for w in mut s.staged { if w.handle == handle { w.order = order } }
+}
+
+pub fn Spaces.state(mut s: Spaces, handle: u32, state: u32) {
+    for w in mut s.staged { if w.handle == handle { w.active = state & 1 != 0 } }
+}
+
+/// Whether the compositor still has the workspace: one removed is shown
+/// until `done`, but may no longer be asked for.
+pub fn Spaces.alive(s: Spaces, handle: u32) -> bool { s.staged.any { w => w.handle == handle } }
+
+pub fn Spaces.removed(mut s: Spaces, handle: u32) { s.staged.retain { w => w.handle != handle } }
+
+/// Shows what was staged, in the compositor's order.
+pub fn Spaces.done(mut s: Spaces) {
+    s.shown.clear()
+    s.shown.append_copy(s.staged)
+    s.shown.sort_by { a, b => a.order.cmp(b.order) }
+}
+
+/// Writes `output`'s numbers into `label`, `gap` blanks between them, and
+/// their handles into `handles`. Returns the active one's position.
+pub fn Spaces.write(s: Spaces, output: u32, gap: i64, mut label: Vec<u8>, mut handles: Vec<u32>) -> Option<u64> {
+    label.clear()
+    handles.clear()
+    let active: Option<u64> = .None
+    let group: u32 = 0
+    for g in s.groups { if g.output == output && group == 0 { group = g.handle } }
+    if group == 0 { return .None }
+    for w in s.shown {
+        if w.group != group || handles.len() == MAX_SHOWN { continue }
+        if handles.len() > 0 { for _ in 0..gap { label.push_byte(' ') } }
+        if w.active && active is .None { active = .Some(handles.len()) }
+        handles.push(w.handle)
+        label.push_u64(if w.number == 0 { handles.len() } else { w.number.to_u64() })
+    }
+    active
+}
+
+/// The pixels the `want`th number covers, its label's pen starting at `x`.
+pub fn item(text: scootkit.font.Text, label: [u8], em: f32, x: i64, want: u64) -> Option<scootkit.tile.Span> {
+    let pen = x.to_f32()
+    let start = pen
+    let index: u64 = 0
+    let gap = false
+    for c in label {
+        if c == ' ' {
+            if !gap {
+                if index == want { return .Some(scootkit.tile.Span { lo: start.round().to_i64(), hi: pen.round().to_i64() }) }
+                index += 1
+                gap = true
+            }
+            pen += text.advance(32, em)
+            start = pen
+        } else {
+            gap = false
+            pen += text.advance(c.to_u32(), em)
+        }
+    }
+    if index == want && label.len() > 0 { .Some(scootkit.tile.Span { lo: start.round().to_i64(), hi: pen.round().to_i64() }) } else { .None }
+}
+
+test "nothing shows before done, then in the compositor's order" {
+    let s = Spaces.new()
+    s.group(90)
+    s.group_output(90, 5)
+    let given: [(u32, str, u32); 3] = [(91, "2: mail", 1), (92, "1", 0), (93, "10", 2)]
+    for (handle, name, order) in given {
+        s.space(handle)
+        s.space_group(handle, 90)
+        s.name(handle, name)
+        let at: Vec<u8> = []
+        at.push_u32_le(order)
+        s.order(handle, at)
+    }
+    s.state(91, 1)
+    let label: Vec<u8> = []
+    let handles: Vec<u32> = []
+    assert s.write(5, 3, mut label, mut handles) is .None && label.len() == 0
+    s.done()
+    assert s.write(5, 3, mut label, mut handles) is .Some(1)
+    assert label.to_str()? == "1   2   10"
+    assert handles[0] == 92 && handles[2] == 93
+    assert s.write(6, 3, mut label, mut handles) is .None && handles.len() == 0
+}
+
+test "a removed workspace leaves at done" {
+    let s = Spaces.new()
+    s.group(90)
+    s.group_output(90, 5)
+    s.space(91)
+    s.space_group(91, 90)
+    s.done()
+    s.removed(91)
+    let label: Vec<u8> = []
+    let handles: Vec<u32> = []
+    let _ = s.write(5, 3, mut label, mut handles)
+    assert label.to_str()? == "1"
+    s.done()
+    let _ = s.write(5, 3, mut label, mut handles)
+    assert label.len() == 0
+}

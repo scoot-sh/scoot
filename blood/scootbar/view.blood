@@ -1,0 +1,87 @@
+/// What a module shows, whatever it is: the bar draws and reports a view and
+/// knows nothing of where it came from.
+namespace scootbar.view
+
+@derive(Copy, Eq)
+pub enum Class {
+    Normal
+    Warn
+    Urgent
+    Muted
+}
+
+pub fn Class.name(c: Class) -> str {
+    match c { .Normal => "normal", .Warn => "warn", .Urgent => "urgent", .Muted => "muted" }
+}
+
+/// No picture.
+pub const NO_ART: u32 = 0xffffffff
+
+pub struct View {
+    pub text: Vec<u8> = []
+    pub tip: Vec<u8> = []
+    /// A character of the font drawn before the text; 0 for none.
+    pub icon: u32 = 0
+    /// A path icon drawn before the text, by its number in `art`.
+    pub art: u32 = 0xffffffff
+    pub class: Class = .Normal
+    /// Digits keep one width, so a changing number moves nothing.
+    pub tabular: bool = false
+    /// The hue of a dot drawn before the text.
+    pub hue: u32 = 0xffffffff
+    /// What only `query` tells, so that a change of it is a change.
+    pub mark: u32 = 0
+}
+
+pub fn View.clear(mut v: View) {
+    v.text.clear()
+    v.tip.clear()
+    v.icon = 0
+    v.art = NO_ART
+    v.class = .Normal
+    v.tabular = false
+    v.hue = scootbar.hue.NONE
+    v.mark = 0
+}
+
+/// Whether both draw and report the same.
+pub fn View.same(v: View, w: View) -> bool {
+    v.icon == w.icon && v.art == w.art && v.class == w.class && v.tabular == w.tabular && v.hue == w.hue && v.mark == w.mark && v.text.view_of().eq(w.text) && v.tip.view_of().eq(w.tip)
+}
+
+/// Becomes `w`, in the memory it has.
+pub fn View.become(mut v: View, w: View) {
+    v.clear()
+    v.text.push_bytes(w.text)
+    v.tip.push_bytes(w.tip)
+    v.icon = w.icon
+    v.art = w.art
+    v.class = w.class
+    v.tabular = w.tabular
+    v.hue = w.hue
+    v.mark = w.mark
+}
+
+pub fn View.empty(v: View) -> bool { v.text.len() == 0 && v.icon == 0 && v.art == NO_ART }
+
+/// What is set in type: the icon and a space, then the text.
+pub fn View.line(v: View, mut out: Vec<u8>) {
+    out.clear()
+    if v.icon != 0 {
+        scootkit.text.push_char(mut out, v.icon)
+        if v.text.len() > 0 { out.push_byte(' ') }
+    }
+    out.push_bytes(v.text)
+}
+
+test "an icon stands before the text with a space between" {
+    let v = View {}
+    assert v.empty()
+    v.icon = 0xe050
+    let line: Vec<u8> = []
+    v.line(mut line)
+    assert !v.empty() && line.len() == 3
+    v.text.push_str("49%")
+    v.line(mut line)
+    assert line.view_of().eq(std.bytes.of_str("${std.text.from_utf8_lossy(line.view_range(0, 3))} 49%"))
+}

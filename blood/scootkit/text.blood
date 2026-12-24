@@ -1,0 +1,108 @@
+/// Text on its way to the screen or a socket: characters, cuts and quotes.
+namespace scootkit.text
+
+/// The character at `at` in UTF-8 `label`, stepping past it. A stray byte
+/// reads as U+FFFD.
+pub fn next_char(label: [u8], mut at: u64) -> u32 {
+    let first = label[at].to_u32()
+    at += 1
+    if first < 0x80 { return first }
+    let more: u64 = if first >= 0xf0 { 3 } else if first >= 0xe0 { 2 } else if first >= 0xc0 { 1 } else { return 0xfffd }
+    if at + more > label.len() { return 0xfffd }
+    let c = first & (0x3f >> more.to_u32())
+    for _ in 0..more {
+        c = c << 6 | label[at].to_u32() & 0x3f
+        at += 1
+    }
+    c
+}
+
+/// The most bytes of a text that is shown.
+pub const MAX_TEXT: u64 = 256
+
+/// The longest start of `text[0..to]` within `at` bytes that cuts no
+/// character in two.
+pub fn whole(text: [u8], at: u64, to: u64) -> u64 {
+    let n = at
+    if n < to { while n > 0 && text[n] & 0xc0 == 0x80 { n -= 1 } }
+    n
+}
+
+/// Appends `text` without its control characters, up to `max` bytes in all.
+pub fn push_clean(mut out: Vec<u8>, text: [u8], max: u64) {
+    let at: u64 = 0
+    while at < text.len() {
+        let c = scootkit.text.next_char(text, mut at)
+        if c < 0x20 || c >= 0x7f && c < 0xa0 { continue }
+        if out.len() + (if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }) > max { return }
+        push_char(mut out, c)
+    }
+}
+
+/// Appends character `c` as UTF-8.
+pub fn push_char(mut out: Vec<u8>, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xc0 | c >> 6).to_u8())
+        out.push_byte((0x80 | c & 0x3f).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xe0 | c >> 12).to_u8())
+        out.push_byte((0x80 | c >> 6 & 0x3f).to_u8())
+        out.push_byte((0x80 | c & 0x3f).to_u8())
+    } else {
+        out.push_byte((0xf0 | c >> 18).to_u8())
+        out.push_byte((0x80 | c >> 12 & 0x3f).to_u8())
+        out.push_byte((0x80 | c >> 6 & 0x3f).to_u8())
+        out.push_byte((0x80 | c & 0x3f).to_u8())
+    }
+}
+
+/// The letter JSON has for a control character.
+priv fn short(c: u8) -> Option<u8> {
+    if c == 10 { .Some('n') } else if c == 9 { .Some('t') } else if c == 13 { .Some('r') } else if c == 8 { .Some('b') } else if c == 12 { .Some('f') } else { .None }
+}
+
+/// Appends `text` as a JSON string.
+pub fn quote(mut out: Vec<u8>, text: [u8]) {
+    out.push_byte('"')
+    for c in text {
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else if short(c) is .Some(letter) {
+            out.push_byte('\\')
+            out.push_byte(letter)
+        } else if c < 32 {
+            out.push_byte('\\')
+            out.push_str("u00")
+            out.push_byte('0' + c / 16)
+            out.push_byte(if c % 16 < 10 { '0' + c % 16 } else { 'a' + c % 16 - 10 })
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}
+
+test "a label is read as UTF-8" {
+    let label = std.bytes.of_str("aé€𝄞")
+    label.push_byte(0xe2)
+    let at: u64 = 0
+    let want: [u32; 5] = [0x61, 0xe9, 0x20ac, 0x1d11e, 0xfffd]
+    for c in want { assert next_char(label, mut at) == c }
+    assert at == label.len()
+}
+
+test "control characters are written the shortest way" {
+    let out: Vec<u8> = []
+    quote(mut out, b"\n\t\r\x08\x0c\x01\x1f\x7f")
+    assert out.view_of().eq(b"\"\\n\\t\\r\\b\\f\\u0001\\u001f\x7f\"")
+}
+
+test "a string quoted for JSON reads back" {
+    let out: Vec<u8> = []
+    quote(mut out, b"a\"b\\c\n\x1f")
+    let back: str = std.json.decode(out.to_str()?)?
+    assert std.bytes.of_str(back).view_of().eq(b"a\"b\\c\n\x1f")
+}

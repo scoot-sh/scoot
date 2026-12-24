@@ -1,0 +1,137 @@
+namespace scootbar.minimap
+
+const HELLO: str = "{\"type\":\"columns\",\"name\":\"DP-1\",\"workspace\":2,\"focused\":1,\"view_x\":0,\"view_width\":1000,\"columns\":[{\"x\":0,\"width\":500,\"windows\":1,\"window\":7,\"app_id\":\"foot\"},{\"x\":500,\"width\":500,\"windows\":3,\"window\":18446744073709551615}]}"
+
+fn told(mut m: Minimap, line: str) -> bool needs { std.os.Libc } {
+    m.buf.push_str(line)
+    m.buf.push_byte('\n')
+    m.lines()
+}
+
+test "a line of columns is kept, and only a change is news" {
+    provide { std.os.Libc } {
+        let m = Minimap.off()
+        assert told(mut m, "{\"type\":\"subscribed\"}") && m.stamp(b"DP-1") == 0
+        assert told(mut m, HELLO)
+        let first = m.stamp(b"DP-1")
+        assert first > 0 && m.stamp(b"DP-2") == 0 && m.stamp(b"") == 0
+        assert told(mut m, HELLO) && m.stamp(b"DP-1") == first
+        assert told(mut m, HELLO.replace("\"focused\":1", "\"focused\":null")) && m.stamp(b"DP-1") > first
+        assert m.target(b"DP-1", "next", .None, 1).0 == "no columns on this output"
+        // What it lacks or has wrong changes nothing.
+        let now = m.stamp(b"DP-1")
+        for (from, to) in [("\"view_x\":0,", ""), ("\"windows\":3", "\"windows\":-3"), ("\"x\":500", "\"x\":5000000000"), ("\"DP-1\"", "4"), ("columns\":[", "columns\":4,\"c\":["), ("}]}", "}]")] {
+            assert told(mut m, HELLO.replace(from, to)) && m.stamp(b"DP-1") == now
+        }
+        assert !told(mut m, "{\"type\":\"error\",\"message\":\"no\"}") && m.name.view_of().eq(b"no")
+    }
+}
+
+test "an action names the window to focus" {
+    provide { std.os.Libc } {
+        let m = Minimap.off()
+        assert told(mut m, HELLO)
+        assert m.target(b"DP-1", "focus", .Some(1), 1) == ("", 7) && m.target(b"DP-1", "focus", .Some(2), 1).1 == 18446744073709551615
+        assert m.target(b"DP-1", "previous", .None, 9).1 == 7 && m.target(b"DP-1", "next", .None, 9).1 == 18446744073709551615
+        for n: i64 in [0i64, 3, -1] { assert m.target(b"DP-1", "focus", .Some(n), 1).0 == "no such column on this output" }
+        assert m.target(b"DP-1", "focus", .None, 1).0 == "takes a whole number" && m.target(b"DP-1", "next", .Some(1), 1).0 == "takes no number"
+        assert m.target(b"DP-1", "spin", .None, 1).0 == "no such action" && m.target(b"DP-9", "next", .None, 1).0 == "no columns known for this output"
+        // The first block is hit from its left edge, the second to its right.
+        let s = Settings {}
+        assert m.hit(s, b"DP-1", 2, 120) == 0 && m.hit(s, b"DP-1", 3, 120) == 1 && m.hit(s, b"DP-1", 50, 120) == 2 && m.hit(s, b"DP-1", 900, 120) == 2
+        let out: Vec<u8> = []
+        m.value(b"DP-1", mut out)
+        assert std.text.from_utf8_lossy(out).contains("\"focused\":1,\"truncated\":false")
+    }
+}
+
+fn some_strip(mut t: std.Tape) -> Strip {
+    let s = Strip { view_x: t.uint_span(0, 9000).to_i64() - 3000, view_width: t.uint_span(0, 5000).to_i64() - 5, truncated: t.pick(8) == 0 }
+    let x: i64 = if t.pick(4) == 0 { LOW } else { 0 }
+    for _ in 0..(if t.pick(6) == 0 { t.pick(300) } else { t.pick(12) }) {
+        let width = if t.pick(9) == 0 { HIGH } else { t.uint_span(0, 3000).to_i64() - 3 }
+        s.columns.push(Column { x: std.num.min(x, HIGH), width, windows: t.pick(9).to_i64(), window: t.pick(5), hue: if t.pick(2) == 0 { scootbar.hue.NONE } else { t.pick(400).to_u32() } })
+        x += std.num.max(width, 0) + t.pick(20).to_i64()
+    }
+    if s.columns.len() > 0 && t.pick(5) > 0 { s.focused = t.pick(s.columns.len()).to_i64() }
+    s
+}
+
+test "any strip fits its capsule: blocks in order, apart, the focused one among them" {
+    verify.property(seed: 3, trials: 4000) { mut t =>
+        let s = some_strip(mut t)
+        let r = room(t.uint_span(16, 512).to_i64(), t.uint_span(120, 1920).to_i64())
+        let p = Plan {}
+        plan(s, r, mut p)
+        let end: i64 = 0
+        let found = s.focused < 0
+        for i in 0..p.blocks.len() {
+            let b = p.blocks[i]
+            if b.width < 1 || b.x < end || b.x + b.width > r.inner { return false }
+            if i > 0 && (b.x != end + r.gap || b.column != p.blocks[i - 1].column + 1) { return false }
+            end = b.x + b.width
+            if b.column.to_i64() == s.focused { found = true }
+            if p.hit(b.x) != Option<u64>.Some(b.column) { return false }
+        }
+        found && (s.columns.len() == 0) == (p.blocks.len() == 0) && p.from >= 0 && p.to >= p.from && p.to <= r.inner
+    }
+}
+
+test "any strip is drawn at any size, within the capsule" {
+    verify.property(seed: 4, trials: 600) { mut t =>
+        let m = Minimap.off()
+        m.outputs.push(Entry { name: b"X".to_vec(), strip: some_strip(mut t), stamp: 1, used: 1 })
+        m.mark(t.pick(5), t.pick(400).to_u32())
+        let s = Settings { width: t.uint_span(16, 200).to_i64(), stack: t.pick(2) == 0, app_colors: t.pick(2) == 0 }
+        let white = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+        let ink = Ink { accent: white, plain: white, dim: white, hues: scootbar.hue.Palette.new(scootkit.tile.Color { r: 0, g: 0, b: 0 }, white) }
+        let scale = [120i64, 150, 180, 240, 360][t.pick(5)]
+        let (width, height) = (m.width(s, b"X", scale), t.uint_span(1, 90).to_i64())
+        let tile = scootkit.tile.Tile.new()
+        tile.aim(scootkit.tile.Span { lo: 0, hi: width + 20 }, height)
+        let y = scootkit.tile.Span { lo: height / 4, hi: height - height / 4 }
+        m.draw(s, b"X", mut tile, 10, y, scale, ink)
+        for x: i64 in 0..width + 20 {
+            for row: i64 in 0..height { if (x < 10 || x >= width + 10 || row < y.lo || row >= y.hi) && tile.pixel(x, row) != 0 { return false } }
+        }
+        true
+    }
+}
+
+test "no bytes from the compositor crash it" {
+    provide { std.os.Libc } {
+        verify.property(seed: 5, trials: 1500) { mut t =>
+            let m = Minimap.off()
+            let line = std.bytes.of_str(HELLO)
+            for _ in 0..t.uint_span(1, 5) {
+                let at = t.pick(line.len())
+                if t.pick(3) == 0 { let _ = line.try_remove(at) } else { line[at] = std.bytes.of_str("0-9\",:{}[]en\\u ")[t.pick(15)] }
+            }
+            m.buf.push_bytes(line)
+            m.buf.push_byte('\n')
+            let _ = m.lines()
+            m.outputs.len() <= 1 && m.buf.len() == 0
+        }
+    }
+}
+
+test "a compositor that keeps hanging up is asked at most twice a second, and never given up" {
+    verify.property(seed: 6, trials: 500) { mut t =>
+        let r = Retry {}
+        let now: u64 = 0
+        let times: Vec<u64> = []
+        for _ in 0..40 {
+            // Connected at `now`: it may say something, and later goes.
+            times.push(now)
+            if t.pick(3) > 0 { r.heard() }
+            now += t.pick(3) * t.pick(700_000_000)
+            if !r.lost(now) || t.pick(3) == 0 {
+                let wait = r.later()
+                if wait < SECOND || wait > 60 * SECOND { return false }
+                now += wait
+            }
+        }
+        for i in 2..times.len() { if times[i] - times[i - 2] < SECOND { return false } }
+        true
+    }
+}

@@ -1,0 +1,199 @@
+/// The open windows, as `wlr-foreign-toplevel-management-v1` tells them, and
+/// the title of the focused one.
+namespace scootbar.windows
+
+@derive(Eq)
+pub struct Settings {
+    pub show_app: bool = false
+    pub max_width: i64 = 480
+    pub placeholder: str = ""
+    pub close: bool = false
+    pub icon: u32 = 0
+    pub art: u32 = 0xffffffff
+    pub show_text: bool = true
+    /// A dot in the app's color before the title.
+    pub dot: bool = true
+}
+
+priv struct Window {
+    handle: u32
+    title: Vec<u8> = []
+    app: Vec<u8> = []
+    hue: u32 = scootbar.hue.NONE
+    /// Up to four it is on; 0 is none.
+    outputs: [u32; 4] = [0, 0, 0, 0]
+    active: bool = false
+    fullscreen: bool = false
+}
+
+pub struct Windows { priv list: Vec<Window> }
+
+const MAX_WINDOWS: u64 = 64
+const MAX_APP: u64 = 64
+
+pub fn Windows.new() -> Windows { Windows { list: [] } }
+
+priv fn Windows.at(w: Windows, handle: u32) -> Option<u64> { w.list.find_index { x => x.handle == handle } }
+
+pub fn Windows.has(w: Windows, handle: u32) -> bool { w.at(handle) is .Some(_) }
+
+/// Takes a new window in; false past the bound, for the caller to let it go.
+pub fn Windows.opened(mut w: Windows, handle: u32) -> bool {
+    if w.list.len() == MAX_WINDOWS { return false }
+    w.list.push(Window { handle })
+    true
+}
+
+pub fn Windows.closed(mut w: Windows, handle: u32) { w.list.retain { x => x.handle != handle } }
+
+/// Any handle left, for the caller to destroy.
+pub fn Windows.take(mut w: Windows) -> Option<u32> {
+    let .Some(last) = w.list.try_pop() else { return .None }
+    .Some(last.handle)
+}
+
+/// A string of the protocol, without its NUL and what is past `max`.
+priv fn keep(mut into: Vec<u8>, text: [u8], max: u64) {
+    let n = std.num.max(text.len(), 1) - 1
+    into.clear()
+    into.push_bytes(text[0..scootkit.text.whole(text, std.num.min(n, max), n)])
+}
+
+pub fn Windows.title(mut w: Windows, handle: u32, text: [u8]) {
+    for x in mut w.list { if x.handle == handle { keep(mut x.title, text, scootkit.text.MAX_TEXT) } }
+}
+
+pub fn Windows.app(mut w: Windows, handle: u32, text: [u8]) {
+    for x in mut w.list {
+        if x.handle == handle {
+            keep(mut x.app, text, MAX_APP)
+            x.hue = scootbar.hue.of(text[0..std.num.max(text.len(), 1) - 1])
+        }
+    }
+}
+
+pub fn Windows.entered(mut w: Windows, handle: u32, output: u32) {
+    for x in mut w.list { if x.handle == handle && !x.on(output) { x.swap(0, output) } }
+}
+
+priv fn Window.on(x: Window, output: u32) -> bool {
+    for o in x.outputs { if o == output { return true } }
+    false
+}
+
+priv fn Window.swap(mut x: Window, from: u32, to: u32) {
+    for i in 0..4 {
+        if x.outputs[i] == from {
+            x.outputs[i] = to
+            return
+        }
+    }
+}
+
+pub fn Windows.left(mut w: Windows, handle: u32, output: u32) {
+    for x in mut w.list { if x.handle == handle { x.swap(output, 0) } }
+}
+
+pub fn Windows.output_gone(mut w: Windows, output: u32) { for x in mut w.list { x.swap(output, 0) } }
+
+/// `states` is an array of 32-bit numbers.
+pub fn Windows.state(mut w: Windows, handle: u32, states: [u8]) {
+    for x in mut w.list {
+        if x.handle == handle {
+            x.active = false
+            x.fullscreen = false
+            for i in 0..states.len() / 4 {
+                let state = std.bytes.load_u32_le(states, i * 4)
+                if state == 2 { x.active = true }
+                if state == 3 { x.fullscreen = true }
+            }
+        }
+    }
+}
+
+priv fn Windows.focused(w: Windows, output: u32) -> Option<u64> { w.list.find_index { x => x.active && x.on(output) } }
+
+/// The focused window on `output`; 0 for none.
+pub fn Windows.focus(w: Windows, output: u32) -> u32 { if w.focused(output) is .Some(i) { w.list[i].handle } else { 0 } }
+
+priv fn Window.name(x: Window, with_app: bool, mut out: Vec<u8>, max: u64) {
+    if x.title.len() == 0 { return scootkit.text.push_clean(mut out, x.app, max) }
+    scootkit.text.push_clean(mut out, x.title, max)
+    if with_app && x.app.len() > 0 {
+        scootkit.text.push_clean(mut out, b" - ", max)
+        scootkit.text.push_clean(mut out, x.app, max)
+    }
+}
+
+pub fn Windows.show(w: Windows, output: u32, s: Settings, mut v: scootbar.view.View) {
+    v.clear()
+    let .Some(i) = w.focused(output) else {
+        if s.show_text { scootkit.text.push_clean(mut v.text, std.bytes.of_str(s.placeholder), scootkit.text.MAX_TEXT) }
+        return
+    }
+    if s.show_text { w.list[i].name(s.show_app, mut v.text, scootkit.text.MAX_TEXT) }
+    w.list[i].name(s.show_app, mut v.tip, scootkit.text.MAX_TEXT)
+    v.icon = s.icon
+    v.art = s.art
+    v.mark = if w.list[i].fullscreen { 1 } else { 0 }
+    if s.dot && s.show_text && s.icon == 0 && s.art == scootbar.view.NO_ART { v.hue = w.list[i].hue }
+}
+
+pub fn Windows.value(w: Windows, output: u32, mut out: Vec<u8>, mut scratch: Vec<u8>) {
+    let .Some(i) = w.focused(output) else { return }
+    out.push_str(",\"value\":{\"app_id\":")
+    scratch.clear()
+    scootkit.text.push_clean(mut scratch, w.list[i].app, scootkit.text.MAX_TEXT)
+    scootkit.text.quote(mut out, scratch)
+    out.push_str(if w.list[i].fullscreen { ",\"fullscreen\":true,\"title\":" } else { ",\"fullscreen\":false,\"title\":" })
+    scratch.clear()
+    scootkit.text.push_clean(mut scratch, w.list[i].title, scootkit.text.MAX_TEXT)
+    scootkit.text.quote(mut out, scratch)
+    out.push_byte('}')
+}
+
+/// How often titles are redrawn. One that changes faster, a progress bar in
+/// a terminal's title say, is shown ten times a second; a change of focus is
+/// shown at once.
+@derive(Copy, Eq)
+pub struct Pace {
+    pub stale: bool = false
+    priv urgent: bool = false
+    priv last: Option<u64> = .None
+    /// A timer is to call `rang`.
+    pub armed: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Turn {
+    Rest
+    Show
+    /// Set the timer for this many nanoseconds.
+    Arm(u64)
+}
+
+const EVERY: u64 = 100_000_000
+
+pub fn Pace.changed(mut p: Pace, focus: bool) {
+    p.stale = true
+    if focus { p.urgent = true }
+}
+
+pub fn Pace.rang(mut p: Pace) {
+    p.armed = false
+    p.urgent = p.stale
+}
+
+pub fn Pace.new() -> Pace { Pace {} }
+
+/// What to do at `now`, in nanoseconds.
+pub fn Pace.turn(mut p: Pace, now: u64) -> Turn {
+    if !p.stale { return .Rest }
+    if !p.urgent && p.last is .Some(last) && now < last + EVERY {
+        if p.armed { return .Rest }
+        p.armed = true
+        return .Arm(last + EVERY - now)
+    }
+    p = Pace { last: .Some(now) }
+    .Show
+}

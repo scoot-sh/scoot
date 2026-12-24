@@ -1,0 +1,218 @@
+/// Writes D-Bus messages one after another into one buffer, each value aligned
+/// from its message's start. A message that breaks a rule is never sent in
+/// part: the rest of it is not written and `end` takes it back.
+namespace dbus
+
+@derive(Eq, Hash)
+pub struct Writer {
+    pub out: Vec<u8> = []
+    /// Longer messages are refused.
+    pub most: u64 = 1_048_576
+    priv start: u64 = 0
+    priv body: u64 = 0
+    priv depth: u64 = 0
+    pub bad: bool = false
+}
+
+/// An array being written; `close` takes it.
+@derive(Copy)
+pub struct Open {
+    priv len_at: u64
+    priv from: u64
+}
+
+/// What a message's header says; what is empty or 0 is left out.
+pub struct Head {
+    pub kind: u8
+    pub flags: u8 = 0
+    pub serial: u32
+    pub path: [u8]
+    pub interface: [u8]
+    pub member: [u8]
+    pub error: [u8]
+    pub answers: u32 = 0
+    pub to: [u8]
+    pub signature: [u8]
+}
+
+pub fn Writer.new() -> Writer { Writer {} }
+
+/// Whether `n` more bytes fit.
+priv fn Writer.fits(mut w: Writer, n: u64) -> bool {
+    if w.out.len() - w.start + n > w.most { w.bad = true }
+    !w.bad
+}
+
+priv fn Writer.align(mut w: Writer, n: u64) {
+    let gap = (n - (w.out.len() - w.start) % n) % n
+    if !w.fits(gap) { return }
+    for _ in 0..gap { w.out.push_byte(0) }
+}
+
+pub fn Writer.u8(mut w: Writer, x: u8) { if w.fits(1) { w.out.push_byte(x) } }
+
+pub fn Writer.u16(mut w: Writer, x: u16) {
+    w.align(2)
+    if w.fits(2) { w.out.push_u16_le(x) }
+}
+
+pub fn Writer.i16(mut w: Writer, x: i16) { w.u16(x.to_u16()) }
+
+pub fn Writer.u32(mut w: Writer, x: u32) {
+    w.align(4)
+    if w.fits(4) { w.out.push_u32_le(x) }
+}
+
+pub fn Writer.i32(mut w: Writer, x: i32) { w.u32(x.to_u32()) }
+
+pub fn Writer.u64(mut w: Writer, x: u64) {
+    w.align(8)
+    if w.fits(8) { w.out.push_u64_le(x) }
+}
+
+pub fn Writer.i64(mut w: Writer, x: i64) { w.u64(x.to_u64()) }
+
+pub fn Writer.f64(mut w: Writer, x: f64) { w.u64(x.to_bits()) }
+
+pub fn Writer.bool(mut w: Writer, x: bool) { w.u32(if x { 1 } else { 0 }) }
+
+/// A string or an object path. A bus drops whoever sends one that is not
+/// UTF-8 or has a NUL in it, so such a one is refused here.
+pub fn Writer.text(mut w: Writer, s: [u8]) {
+    if !std.bytes.is_valid_utf8(s) || s.find_byte(0, s.len(), 0) < s.len() { w.bad = true }
+    w.align(4)
+    if !w.fits(s.len() + 5) { return }
+    w.out.push_u32_le(s.len().to_u32())
+    w.out.push_bytes(s)
+    w.out.push_byte(0)
+}
+
+/// Any number of types.
+pub fn Writer.signature(mut w: Writer, sig: [u8]) {
+    if !is_signature(sig) { w.bad = true }
+    if !w.fits(sig.len() + 2) { return }
+    w.out.push_byte(sig.len().to_u8())
+    w.out.push_bytes(sig)
+    w.out.push_byte(0)
+}
+
+/// A variant's type; its value is written next.
+pub fn Writer.variant(mut w: Writer, sig: [u8]) {
+    if !is_type(sig) { w.bad = true }
+    w.signature(sig)
+}
+
+/// Opens an array of elements that align to `align`.
+pub fn Writer.array(mut w: Writer, align: u64) -> Open {
+    w.deeper()
+    w.u32(0)
+    let len_at = w.out.len() - std.num.min(w.out.len(), 4)
+    w.align(align)
+    Open { len_at, from: w.out.len() }
+}
+
+pub fn Writer.close(mut w: Writer, a: Open) {
+    w.leave()
+    // The gap before the first element is not counted.
+    if !w.bad { w.out.put_u32_le(a.len_at, (w.out.len() - a.from).to_u32()) }
+}
+
+pub fn Writer.bytes(mut w: Writer, d: [u8]) {
+    let a = w.array(1)
+    w.raw(d)
+    w.close(a)
+}
+
+/// Opens a struct or a dictionary's entry; pairs with `leave`.
+pub fn Writer.enter(mut w: Writer) {
+    w.align(8)
+    w.deeper()
+}
+
+pub fn Writer.leave(mut w: Writer) { if w.depth > 0 { w.depth -= 1 } }
+
+priv fn Writer.deeper(mut w: Writer) {
+    if w.depth >= MAX_DEPTH { w.bad = true }
+    w.depth += 1
+}
+
+/// An entry of a `{sv}` dictionary, up to its value; pairs with `leave`.
+pub fn Writer.entry(mut w: Writer, key: [u8], sig: [u8]) {
+    w.enter()
+    w.text(key)
+    w.variant(sig)
+}
+
+/// Values already written elsewhere, from a multiple of 8.
+pub fn Writer.raw(mut w: Writer, d: [u8]) { if w.fits(d.len()) { w.out.push_bytes(d) } }
+
+/// Starts a message; its body is written next, then `end`. One already begun
+/// and not ended is dropped.
+pub fn Writer.begin(mut w: Writer, h: Head) {
+    if w.body > 0 { w.out.truncate(w.start) }
+    w.start = w.out.len()
+    w.depth = 0
+    w.bad = !(h.path.len() == 0 || is_path(h.path))
+        || !(h.interface.len() == 0 || is_interface(h.interface))
+        || !(h.member.len() == 0 || is_member(h.member))
+        || !(h.error.len() == 0 || is_interface(h.error))
+        || !(h.to.len() == 0 || is_bus_name(h.to))
+    w.u8('l')
+    w.u8(h.kind)
+    w.u8(h.flags)
+    w.u8(1)
+    w.u32(0)
+    w.u32(h.serial)
+    let fields = w.array(8)
+    w.name(4, "s", h.error)
+    w.name(1, "o", h.path)
+    w.name(2, "s", h.interface)
+    w.name(3, "s", h.member)
+    if h.answers > 0 {
+        w.field(5, "u")
+        w.u32(h.answers)
+    }
+    w.name(6, "s", h.to)
+    w.field(8, "g")
+    w.signature(h.signature)
+    w.close(fields)
+    w.align(8)
+    w.body = std.num.max(w.out.len(), 1)
+}
+
+priv fn Writer.field(mut w: Writer, code: u8, sig: [u8]) {
+    w.align(8)
+    w.u8(code)
+    w.signature(sig)
+}
+
+priv fn Writer.name(mut w: Writer, code: u8, sig: [u8], value: [u8]) {
+    if value.len() == 0 { return }
+    w.field(code, sig)
+    w.text(value)
+}
+
+/// Ends the message begun; false if it was refused, and nothing of it is left.
+pub fn Writer.end(mut w: Writer) -> bool {
+    let good = !w.bad && w.body > 0 && w.depth == 0
+    if good { w.out.put_u32_le(w.start + 4, (w.out.len() - w.body).to_u32()) } else { w.out.truncate(w.start) }
+    w.start = w.out.len()
+    w.body = 0
+    good
+}
+
+/// Empties it, keeping its memory.
+pub fn Writer.clear(mut w: Writer) {
+    w.out.clear()
+    w.start = 0
+    w.body = 0
+    w.depth = 0
+    w.bad = false
+}
+
+/// Drops the first `n` bytes, which were sent. Not between `begin` and `end`.
+pub fn Writer.sent(mut w: Writer, n: u64) {
+    if w.body > 0 { return }
+    w.out.consume(n)
+    w.start = w.out.len()
+}

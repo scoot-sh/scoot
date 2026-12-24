@@ -1,0 +1,83 @@
+/// Rectangles, ids and settings: what the layout is told and answers in.
+namespace scoot_core
+
+/// The platform's own number for a window; never interpreted here.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct WindowId { pub n: u64 }
+
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct OutputId { pub n: u64 }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Point { pub x: i32 = 0, pub y: i32 = 0 }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Size { pub w: i32 = 0, pub h: i32 = 0 }
+
+/// Edge sums saturate: some of these numbers come from clients.
+@derive(Copy, Eq, Hash, Show)
+pub struct Rect { pub x: i32 = 0, pub y: i32 = 0, pub w: i32 = 0, pub h: i32 = 0 }
+
+pub fn Rect.size(r: Rect) -> Size { Size { w: r.w, h: r.h } }
+pub fn Rect.right(r: Rect) -> i32 { r.x.saturating_add(r.w) }
+pub fn Rect.bottom(r: Rect) -> i32 { r.y.saturating_add(r.h) }
+
+pub fn Rect.contains(r: Rect, p: Point) -> bool { p.x >= r.x && p.x < r.right() && p.y >= r.y && p.y < r.bottom() }
+
+/// Shrunk by `by` on every side, never below an empty size.
+pub fn Rect.inset(r: Rect, by: i32) -> Rect {
+    let both = by.saturating_mul(2)
+    Rect { x: r.x.saturating_add(by), y: r.y.saturating_add(by), w: std.num.max(r.w.saturating_sub(both), 0), h: std.num.max(r.h.saturating_sub(both), 0) }
+}
+
+/// The overlap; without one, an empty size at the later corner.
+pub fn Rect.intersection(r: Rect, o: Rect) -> Rect {
+    let (x, w) = overlap(r.x, r.w, o.x, o.w)
+    let (y, h) = overlap(r.y, r.h, o.y, o.h)
+    Rect { x, y, w, h }
+}
+
+priv fn overlap(a: i32, a_len: i32, b: i32, b_len: i32) -> (i32, i32) {
+    let start = std.num.max(a, b)
+    let end = std.num.min(a.to_i64() + a_len.to_i64(), b.to_i64() + b_len.to_i64())
+    (start, std.num.clamp(end - start.to_i64(), 0, std.i32.MAX.to_i64()).to_i32())
+}
+
+/// What a window says of itself.
+@derive(Eq)
+pub struct WindowInfo {
+    /// A Wayland app_id, or a macOS bundle identifier.
+    pub app_id: str = ""
+    pub title: str = ""
+    /// Size limits it asks for; zero on an axis is none.
+    pub min: Size = Size {}
+    /// Read only when a floating window is resized; `min` wins over it.
+    pub max: Size = Size {}
+    /// The window this one is a dialog of. An unknown id is ignored.
+    pub parent: Option<WindowId> = .None
+}
+
+pub struct Config {
+    /// Between columns, between windows in a column, and at output edges.
+    pub gap: i32 = 12
+    /// Column widths as shares of the output, in the order they cycle.
+    pub column_widths: Vec<f64> = default_widths()
+    /// Which of them a new column gets.
+    pub default_column_width: u64 = 1
+}
+
+priv fn default_widths() -> Vec<f64> { [1.0f64 / 3.0, 0.5, 2.0 / 3.0] }
+
+/// Past the long edge of an 8K display, and far enough from i32's end that sums with one gap cannot overflow.
+pub const MAX_GAP: i32 = 10_000
+
+pub fn clamp_gap(gap: i32) -> i32 { std.num.clamp(gap, 0, MAX_GAP) }
+
+/// Drops unusable widths, and brings the default and the gap into range.
+priv fn validated(move c: Config) -> Config {
+    c.column_widths.retain { p => p.is_finite() && p > 0.0 }
+    if c.column_widths.is_empty() { c.column_widths = default_widths() }
+    c.default_column_width = std.num.min(c.default_column_width, c.column_widths.len() - 1)
+    c.gap = clamp_gap(c.gap)
+    c
+}

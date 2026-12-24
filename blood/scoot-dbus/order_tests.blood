@@ -1,0 +1,248 @@
+/// Every order in which calls, answers, signals and a slow or false peer can
+/// meet: a bus of a few message kinds, and a list of what each must come to.
+namespace dbus
+
+/// Whom a call goes to.
+@derive(Copy, Eq, Hash, Show)
+priv enum Callee { Unique, Named, Bus }
+
+@derive(Copy, Eq, Hash)
+priv struct Owed {
+    serial: u32
+    token: u64
+    callee: Callee
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Packet {
+    Reply(u32)
+    Fails(u32)
+    /// An answer that is too long.
+    Long(u32)
+    /// One from someone else than was asked, or from the bus.
+    Other(u32)
+    FromBus(u32)
+    Signal
+    LongSignal
+    Call
+    LongCall
+}
+
+@derive(Eq, Hash)
+priv struct World {
+    c: Conn
+    owed: Vec<Owed> = []
+    wire: Vec<Packet> = []
+    /// Half of the first message was read already.
+    half: bool = false
+    asked: u64 = 0
+    good: bool = true
+}
+
+@derive(Copy, Show)
+priv enum Act {
+    Ask(Callee)
+    Leave
+    Send(Packet)
+    Half
+    Deliver
+    DeliverAll
+    GiveUp
+    Cut
+}
+
+priv fn Packet.bytes(p: Packet) -> Vec<u8> {
+    let long = Vec.filled<u8>(300, 0)
+    match p {
+        .Reply(n) => Sent { kind: RETURN, answers: n }.bytes()
+        .Fails(n) => Sent { kind: ERROR, answers: n, error: "a.b.No" }.bytes()
+        .Long(n) => Sent { kind: RETURN, answers: n, signature: "ay", body: long }.bytes()
+        .Other(n) => Sent { kind: RETURN, from: ":1.66", answers: n }.bytes()
+        .FromBus(n) => Sent { kind: ERROR, from: BUS, answers: n, error: "a.b.Gone" }.bytes()
+        .Signal => Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "C" }.bytes()
+        .LongSignal => Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "C", signature: "ay", body: long }.bytes()
+        .Call => Sent { kind: CALL, serial: 50, path: "/a", interface: "a.b", member: "C" }.bytes()
+        .LongCall => Sent { kind: CALL, serial: 51, path: "/a", interface: "a.b", member: "C", signature: "ay", body: long }.bytes()
+    }
+}
+
+/// What must come of `p`, given what is owed.
+priv fn World.due(mut w: World, p: Packet) -> Option<(What, u64)> {
+    match p {
+        .Signal => return .Some((.Signal, 0))
+        .Call => return .Some((.Call, 0))
+        .LongSignal | .LongCall => return .None
+        .Reply(n) | .Fails(n) | .Long(n) | .Other(n) | .FromBus(n) => {
+            for i in 0..w.owed.len() {
+                let o = w.owed[i]
+                if o.serial != n { continue }
+                let bus = p is .FromBus(_)
+                let other = p is .Other(_)
+                if !bus && (o.callee == .Bus || other && o.callee == .Unique) { return .None }
+                w.owed.retain(|x| x.token != o.token)
+                return .Some((if p is .Long(_) { .Lost } else if bus || p is .Fails(_) { .Failed } else { .Reply }, o.token))
+            }
+        }
+    }
+    .None
+}
+
+/// Takes in the first `n` messages, and compares what comes of them.
+priv fn World.deliver(mut w: World, n: u64) {
+    let d: Vec<u8> = []
+    let due: Vec<(What, u64)> = []
+    // What the bus must hear: our answers, in order.
+    let answers: Vec<(u8, u32)> = []
+    for i in 0..n {
+        let p = w.wire[i]
+        let bytes = p.bytes()
+        d.push_bytes(bytes.view_range(if i == 0 && w.half { bytes.len() / 2 } else { 0 }, bytes.len()))
+        if w.due(p) is .Some(x) { due.push(x) }
+        if p == .Call { answers.push((RETURN, 50)) }
+        if p == .LongCall { answers.push((ERROR, 51)) }
+    }
+    w.wire.drop_front(n)
+    w.half = false
+    if !w.c.feed(d) { w.good = false }
+    let seen: u64 = 0
+    while w.c.next() is .Some(e) {
+        if seen == due.len() || due[seen].0 != e.what || due[seen].1 != e.token { w.good = false; return }
+        seen += 1
+        if e.what == .Call {
+            w.c.answer(e, "")
+            if !w.c.end() { w.good = false }
+        }
+    }
+    if seen != due.len() { w.good = false }
+    let at: u64 = 0
+    for (kind, serial) in answers {
+        let rest = w.c.out.out.view_range(at, w.c.out.out.len())
+        let .Some(m) = parse(rest, false) else { w.good = false; return }
+        if m.kind != kind || m.answers != serial { w.good = false }
+        at += message_len(rest).to_u64()
+    }
+    if at != w.c.out.out.len() { w.good = false }
+    w.c.out.clear()
+}
+
+/// Names the same state the same: the serials start over once nothing of the
+/// old ones is left, and what the buffer held is forgotten.
+priv fn World.settle(mut w: World) {
+    let _ = w.c.room()
+    w.c.input.truncate(w.c.have)
+    w.c.skipped = 0
+    w.c.forged = 0
+    // Our answers take serials too.
+    w.c.serial = 10 + w.asked.to_u32()
+    for i in 0..w.c.waiting.len() { if w.c.waiting[i].serial == 0 { w.c.waiting[i] = Waiting {} } }
+    if w.owed.len() == 0 && w.wire.len() == 0 {
+        w.c.serial = 10
+        w.asked = 0
+        w.c.waiting.clear()
+    }
+}
+
+priv struct Peers {
+    calls: u64
+    wire: u64
+}
+
+impl verify.Model<World, Act> for Peers {
+    fn init(_m: Peers, mut out: Vec<World>) {
+        let w = World { c: signed_in() }
+        w.c.most = 256
+        w.settle()
+        out.push(w)
+    }
+
+    fn actions(m: Peers, w: World, mut out: Vec<Act>) {
+        if w.c.stage == .Dead { return }
+        if w.asked < m.calls {
+            for k in [Callee.Unique, .Named, .Bus] { out.push(.Ask(k)) }
+            out.push(.Leave)
+        }
+        if w.wire.len() < m.wire {
+            for p in [Packet.Signal, .LongSignal, .Call, .LongCall] { out.push(.Send(p)) }
+            // To every call made, answered before or given up or not.
+            for i in 0..w.asked {
+                let n = 11 + i.to_u32()
+                for p in [Packet.Reply(n), .Fails(n), .Long(n), .Other(n), .FromBus(n)] { out.push(.Send(p)) }
+            }
+        }
+        if w.wire.len() > 0 {
+            if !w.half { out.push(.Half) }
+            out.push(.Deliver)
+            if w.wire.len() > 1 { out.push(.DeliverAll) }
+            out.push(.Cut)
+        }
+        if w.owed.len() > 0 { out.push(.GiveUp) }
+    }
+
+    fn step(_m: Peers, s: World, a: Act) -> Option<World> {
+        let w = s.clone()
+        match a {
+            .Ask(callee) => {
+                w.asked += 1
+                let to = match callee { .Unique => ":1.9", .Named => "org.x.Y", .Bus => BUS }
+                w.c.call(to, "/a", "a.b", "C", "", .Some(w.asked))
+                if !w.c.end() { w.good = false }
+                w.owed.push(Owed { serial: w.c.serial, token: w.asked, callee })
+                w.c.out.clear()
+            }
+            .Leave => {
+                w.asked += 1
+                w.c.call(":1.9", "/a", "a.b", "C", "", .Some(99))
+                // The next message drops it.
+                w.c.signal("", "/a", "a.b", "C", "")
+                w.c.out.clear()
+            }
+            .Send(p) => w.wire.push(p)
+            .Half => {
+                w.half = true
+                let d = w.wire[0].bytes()
+                if !w.c.feed(d.view_range(0, d.len() / 2)) { w.good = false }
+                // Of a too long one enough may be there to tell.
+                if w.wire[0].bytes().len() <= 256 && w.c.next() is .Some(_) { w.good = false }
+            }
+            .Deliver => w.deliver(1)
+            .DeliverAll => w.deliver(w.wire.len())
+            .GiveUp => {
+                let .Some(token) = w.c.give_up(1) else { w.good = false; return .Some(w) }
+                let i = w.owed.find_index(|o| o.token == token) ?? 99
+                if i == 99 { w.good = false } else { w.owed.retain(|o| o.token != token) }
+            }
+            .Cut => {
+                w.c.fail("gone")
+                if w.c.next() is .Some(_) || w.c.list_names(1) { w.good = false }
+            }
+        }
+        w.settle()
+        .Some(w)
+    }
+
+    fn check(_m: Peers, w: World, mut broken: Vec<verify.FailureId>) {
+        // Each call is answered once, by who was asked, and nothing is made up.
+        if !w.good { broken.push(verify.FailureId.invariant("what comes is what is due", .Custom("wrong"))) }
+        if w.c.stage != .Dead && w.c.waiting_calls() != w.owed.len() { broken.push(verify.FailureId.invariant("what waits is what is owed", .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Act> for Peers {
+    fn action_name(_m: Peers, a: Act) -> str { "${a}" }
+}
+
+priv fn assert_right(m: Peers, states: u64) needs { std.r#test.Asserts } {
+    let found = verify.spec<Peers, World, Act>(m.clone()).try_explore(name: "peers")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    assert found.space.states_len() == states
+}
+
+test "every order of two calls and a message" { assert_right(Peers { calls: 2, wire: 1 }, 1302) }
+
+test "every order of a call and two messages" { assert_right(Peers { calls: 1, wire: 2 }, 1524) }

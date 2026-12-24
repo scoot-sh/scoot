@@ -1,0 +1,128 @@
+/// What each reader makes of each item of a corpus: length, then bytes.
+namespace probe.judge
+
+/// A string's length and FNV-1a hash, so that any byte can be compared.
+priv fn mark(d: [u8]) -> str {
+    let h: u64 = 0xcbf29ce484222325
+    for b in d { h = (h ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    "${d.len()}:${h}"
+}
+
+priv fn some(d: [u8], s: Option<dbus.Span>) -> str { if s is .Some(x) { mark(x.of(d)) } else { "-" } }
+
+priv fn flag(b: Option<bool>) -> str { if b is .Some(x) { if x { "y" } else { "n" } } else { "-" } }
+
+pub fn file(path: str) -> u8 needs { std.sys.Host } {
+    let d: Vec<u8> = (try std.sys.Fs.read_os(std.path.OsPath.from_str(path))).ok() ?? []
+    let at: u64 = 0
+    let n: u64 = 0
+    let quiet = std.sys.Env.var("QUIET") is .Some(_)
+    let sum: u64 = 0
+    let start = std.perf.now_ns()
+    while at + 4 <= d.len() {
+        let len = std.bytes.load_u32_le(d, at).to_u64()
+        at += 4
+        let line = one(d.view_range(at, at + len), quiet)
+        sum += line.len()
+        if !quiet { probe.say("${n} ${line}") }
+        at += len
+        n += 1
+    }
+    if quiet { probe.say("${n} items, ${(std.perf.now_ns() - start) / 1000} us, ${sum}") }
+    0
+}
+
+priv fn one(d: [u8], quiet: bool) -> str {
+    let s = ""
+    let len = dbus.message_len(d)
+    s.push(if len < 0 { "len=bad" } else if len == 0 { "len=?" } else { "len=${len}" })
+    if dbus.parse(d, false) is .Some(m) {
+        s.push(" ${m.kind} ${m.serial} ${m.answers}")
+        for x in [m.path, m.interface, m.member, m.error, m.sender, m.destination, m.signature, m.body] { s.push(" ${mark(x.of(d))}") }
+        let b = m.body.of(d)
+        let r = dbus.Reader.new()
+        r.skip(b, m.signature.of(d))
+        s.push(if r.done(b) { " whole" } else { " broken" })
+        shapes(b, mut s)
+    } else {
+        s.push(" refused")
+    }
+    shapes(d, mut s)
+    let _ = quiet
+    s
+}
+
+priv fn shapes(d: [u8], mut s: str) {
+    for types in ["a{sv}", "a(iiay)", "as", "v", "a{oa{sa{sv}}}", "(sa(iiay)ss)", "s", "g", "ad"] {
+        let r = dbus.Reader.new()
+        r.skip(d, types)
+        s.push(if r.bad { " x" } else { " ${r.at}" })
+    }
+    let i = dbus.item.Item {}
+    if dbus.item.read(d, mut i) {
+        s.push(" item")
+        for x in [i.status, i.title, i.menu, i.icon, i.icon_dir, i.attention_icon, i.overlay_icon] { s.push(" ${some(d, x)}") }
+        s.push(" ${flag(i.is_menu)}")
+        if i.tooltip is .Some((a, b)) { s.push(" ${mark(a.of(d))} ${mark(b.of(d))}") }
+        if i.has_pixmaps {
+            s.push(" pixmaps")
+            for p in i.pixmaps { s.push(" ${p.width}x${p.height} ${mark(p.pixels.of(d))}") }
+        }
+    }
+    let p = dbus.mpris.Player {}
+    if dbus.mpris.read(d, mut p) {
+        s.push(" player")
+        player(d, p, mut s)
+    }
+    match dbus.mpris.read_change(d, mut p) {
+        .Malformed => {}
+        .Other => s.push(" other")
+        .Player => {
+            s.push(" change ${p.stale}")
+            player(d, p, mut s)
+        }
+    }
+    let v: Vec<dbus.bluez.Object> = []
+    if dbus.bluez.read_objects(d, mut v) {
+        s.push(" objects")
+        for o in v { object(d, o, mut s) }
+    }
+    if dbus.bluez.read_added(d) is .Some(o) {
+        s.push(" added")
+        object(d, o, mut s)
+    }
+    if dbus.bluez.read_removed(d) is .Some(o) { s.push(" removed ${mark(o.path.of(d))} ${o.adapter}${o.device}${o.battery}") }
+    if dbus.bluez.read_all(d, .Device) is .Some(o) { s.push(" device ${flag(o.connected)} ${some(d, o.name)} ${some(d, o.alias)}") }
+    if dbus.bluez.read_change(d) is .Some(c) {
+        let kind = match c.kind { .Adapter => "adapter", .Device => "device", .Battery => "battery", .Other => "none" }
+        s.push(" changed ${kind} ${c.stale} ${flag(c.object.powered)} ${flag(c.object.connected)} ${some(d, c.object.name)} ${some(d, c.object.alias)} ${number(c.object.percentage)}")
+    }
+    let rows: Vec<dbus.menu.Row> = []
+    if dbus.menu.read(dbus.menu.SIGNATURE, d, mut rows) is .Some(revision) {
+        s.push(" menu ${revision}")
+        for r in rows {
+            // Row 0 is the menu itself, which the Rust reader leaves out.
+            if r.level == 0 { continue }
+            let mark_name = match r.mark { .None => "-", .Check => "c", .Radio => "r" }
+            s.push(" ${r.level}/${r.id} ${some(d, r.label)} ${r.enabled}${r.visible}${r.separator}${r.submenu} ${mark_name}${r.state}")
+        }
+    }
+    if dbus.menu.read_updated("ui", d) is .Some(x) { s.push(" updated ${x}") }
+}
+
+priv fn number(x: Option<u8>) -> str { if x is .Some(n) { "${n}" } else { "-" } }
+
+priv fn player(d: [u8], p: dbus.mpris.Player, mut s: str) {
+    s.push(" ${some(d, p.status)} ${flag(p.can_next)}${flag(p.can_previous)}${flag(p.can_control)}")
+    if p.has_track {
+        s.push(" track ${some(d, p.title)}")
+        for a in p.artists { s.push(" ${mark(a.of(d))}") }
+    }
+}
+
+priv fn object(d: [u8], o: dbus.bluez.Object, mut s: str) {
+    s.push(" ${mark(o.path.of(d))}")
+    if o.adapter { s.push(" adapter ${flag(o.powered)}") }
+    if o.device { s.push(" device ${flag(o.connected)} ${some(d, o.name)} ${some(d, o.alias)}") }
+    if o.battery { s.push(" battery ${number(o.percentage)}") }
+}

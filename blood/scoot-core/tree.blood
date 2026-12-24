@@ -1,0 +1,311 @@
+/// The tree under each output: workspaces of columns of windows, and a floating stack.
+namespace scoot_core
+
+/// What is known of one window, wherever it is.
+priv struct Window {
+    info: WindowInfo
+    /// The least size it was seen to take, whatever it declares.
+    learned: Size = Size {}
+    /// Set while it is fullscreen: the scroll to go back to.
+    fullscreen: Option<i32> = .None
+    maximized: Option<i32> = .None
+    floating: Option<Floating> = .None
+    /// The last size it drew at; zero before the first.
+    drawn: Size = Size {}
+}
+
+@derive(Copy, Eq)
+priv struct Floating {
+    /// Where it sits; centred on the usable area without one.
+    anchor: Option<Anchor> = .None
+    /// The size it is asked for; its own choice without one.
+    request: Option<Size> = .None
+    /// The width of the column it left.
+    preset: Option<u64> = .None
+}
+
+/// A point, from the output's corner, and which part of the window stays on it when the size changes.
+@derive(Copy, Eq)
+priv struct Anchor { point: Point, x: Align = .Middle, y: Align = .Middle }
+
+@derive(Copy, Eq)
+priv enum Align { Start, Middle, End }
+
+priv fn align_offset(a: Align, extent: i32) -> i32 {
+    match a {
+        .Start => 0
+        .Middle => extent / 2
+        .End => extent
+    }
+}
+
+priv fn least(w: Window) -> Size { Size { w: std.num.max(w.info.min.w, w.learned.w), h: std.num.max(w.info.min.h, w.learned.h) } }
+
+pub struct Column {
+    /// Never empty in a workspace.
+    pub windows: Vec<WindowId>
+    pub focused: u64 = 0
+    /// Its place in the config's widths.
+    pub preset: u64 = 0
+}
+
+priv fn column_remove(mut c: Column, index: u64) {
+    let _ = c.windows.try_remove(index)
+    if c.focused > index || c.focused >= c.windows.len() { c.focused = c.focused.saturating_sub(1) }
+}
+
+@derive(Copy, Eq)
+priv enum Slot {
+    Tiled { column: u64, index: u64 }
+    Floating { index: u64 }
+}
+
+/// Which removed output a workspace came from, and its place there.
+@derive(Copy, Eq)
+priv struct Adoption { origin: u64, index: u64 }
+
+priv struct Workspace {
+    columns: Vec<Column> = []
+    focused: u64 = 0
+    /// The first output it was ever taken in from.
+    origin: Option<u64> = .None
+    adoption: Option<Adoption> = .None
+    /// Marks what an adopter showed before it took workspaces in.
+    view_mark: Option<u64> = .None
+    view_x: i32 = 0
+    /// Bottom first. Focusing one raises it.
+    floating: Vec<WindowId> = []
+    floating_focused: bool = false
+}
+
+/// `v.insert` that cannot lose `x`: past the end is the end.
+priv fn put<T>(mut v: Vec<T>, i: u64, move x: T) {
+    v.push(move x)
+    let at = v.len() - 1
+    while at > i {
+        v.swap(at, at - 1)
+        at -= 1
+    }
+}
+
+priv fn index_of(ids: Vec<WindowId>, id: WindowId) -> Option<u64> {
+    for i in 0..ids.len() { if ids[i] == id { return .Some(i) } }
+    .None
+}
+
+/// One step through `0..len`, stopping at the ends.
+priv fn step(at: u64, len: u64, forward: bool) -> u64 {
+    if len == 0 { 0 } else if forward { std.num.min(at + 1, len - 1) } else { at.saturating_sub(1) }
+}
+
+priv fn ws_empty(ws: Workspace) -> bool { ws.columns.is_empty() && ws.floating.is_empty() }
+
+priv fn floats_focused(ws: Workspace) -> bool { !ws.floating.is_empty() && (ws.floating_focused || ws.columns.is_empty()) }
+
+priv fn ws_focused(ws: Workspace) -> Option<WindowId> { if floats_focused(ws) { .Some(ws.floating[ws.floating.len() - 1]) } else { strip_focused(ws) } }
+
+priv fn strip_focused(ws: Workspace) -> Option<WindowId> {
+    if ws.focused >= ws.columns.len() { return .None }
+    ws.columns[ws.focused].windows.get_cloned(ws.columns[ws.focused].focused)
+}
+
+priv fn slot_of(ws: Workspace, id: WindowId) -> Option<Slot> {
+    if index_of(ws.floating, id) is .Some(index) { return .Some(.Floating(index)) }
+    for column in 0..ws.columns.len() { if index_of(ws.columns[column].windows, id) is .Some(index) { return .Some(.Tiled { column, index }) } }
+    .None
+}
+
+/// A new column right of the focused one.
+priv fn insert_column(mut ws: Workspace, id: WindowId, preset: u64, focus: bool) {
+    let floated = floats_focused(ws)
+    let at = if ws.columns.is_empty() { 0 } else { ws.focused + 1 }
+    put(mut ws.columns, at, Column { windows: [id], preset })
+    if focus { ws.focused = at }
+    ws.floating_focused = !focus && floated
+}
+
+priv fn take_tiled(mut ws: Workspace, column: u64, index: u64) {
+    column_remove(mut ws.columns[column], index)
+    if !ws.columns[column].windows.is_empty() { return }
+    let _ = ws.columns.try_remove(column)
+    if ws.focused > column || ws.focused >= ws.columns.len() { ws.focused = ws.focused.saturating_sub(1) }
+}
+
+/// As `take_tiled`, but a focused column that goes hands focus left: to where the user was when the window opened.
+priv fn take_for_float(mut ws: Workspace, column: u64, index: u64) {
+    let emptied = column == ws.focused && ws.columns[column].windows.len() == 1
+    take_tiled(mut ws, column, index)
+    if emptied && column > 0 { ws.focused = column - 1 }
+}
+
+/// On top, or just under a focused top it must not take the focus from.
+priv fn push_floating(mut ws: Workspace, id: WindowId, focus: bool) {
+    if focus || !floats_focused(ws) { ws.floating.push(id) } else { put(mut ws.floating, ws.floating.len() - 1, id) }
+    if focus { ws.floating_focused = true }
+}
+
+priv fn take_floating(mut ws: Workspace, index: u64) {
+    let _ = ws.floating.try_remove(index)
+    if ws.floating.is_empty() { ws.floating_focused = false }
+}
+
+priv fn focus_floating(mut ws: Workspace, index: u64) {
+    if ws.floating.try_remove(index) is .Some(id) { ws.floating.push(id) }
+    ws.floating_focused = true
+}
+
+priv fn cycle_floating(mut ws: Workspace, dir: Vertical) {
+    let n = ws.floating.len()
+    if n < 2 { return }
+    match dir {
+        .Down => { if ws.floating.try_remove(0) is .Some(id) { ws.floating.push(id) } }
+        .Up => { if ws.floating.try_pop() is .Some(id) { put(mut ws.floating, 0, id) } }
+    }
+}
+
+priv fn focus_tiled(mut ws: Workspace, column: u64, index: u64) {
+    ws.focused = column
+    ws.columns[column].focused = index
+    ws.floating_focused = false
+}
+
+priv fn focus_column(mut ws: Workspace, dir: Horizontal) { ws.focused = step(ws.focused, ws.columns.len(), dir is .Right) }
+
+priv fn move_column(mut ws: Workspace, dir: Horizontal) {
+    if ws.columns.is_empty() { return }
+    let to = step(ws.focused, ws.columns.len(), dir is .Right)
+    ws.columns.swap(ws.focused, to)
+    ws.focused = to
+}
+
+priv fn focus_stacked(mut ws: Workspace, dir: Vertical) {
+    let c = ws.focused
+    if c < ws.columns.len() { ws.columns[c].focused = step(ws.columns[c].focused, ws.columns[c].windows.len(), dir is .Down) }
+}
+
+priv fn move_stacked(mut ws: Workspace, dir: Vertical) {
+    let c = ws.focused
+    if c >= ws.columns.len() { return }
+    let from = ws.columns[c].focused
+    let to = step(from, ws.columns[c].windows.len(), dir is .Down)
+    ws.columns[c].windows.swap(from, to)
+    ws.columns[c].focused = to
+}
+
+/// Whether anything moved.
+priv fn consume_or_expel(mut ws: Workspace, dir: Horizontal) -> bool {
+    let c = ws.focused
+    if c >= ws.columns.len() { return false }
+    let right = dir is .Right
+    let at = ws.columns[c].focused
+    let id = ws.columns[c].windows[at]
+    if ws.columns[c].windows.len() > 1 {
+        let preset = ws.columns[c].preset
+        column_remove(mut ws.columns[c], at)
+        let to = if right { c + 1 } else { c }
+        put(mut ws.columns, to, Column { windows: [id], preset })
+        ws.focused = to
+        return true
+    }
+    if (if right { c + 1 >= ws.columns.len() } else { c == 0 }) { return false }
+    let _ = ws.columns.try_remove(c)
+    let to = if right { c } else { c - 1 }
+    ws.columns[to].windows.push(id)
+    ws.columns[to].focused = ws.columns[to].windows.len() - 1
+    ws.focused = to
+    true
+}
+
+priv struct Output {
+    id: OutputId
+    /// The whole output, in global coordinates. No window but a fullscreen one is placed from it.
+    area: Rect
+    /// What bars leave of it, always within `area`: where windows go.
+    usable: Rect
+    /// The last one is always empty.
+    workspaces: Vec<Workspace>
+    active: u64 = 0
+}
+
+priv fn new_output(id: OutputId, area: Rect) -> Output { Output { id, area, usable: area, workspaces: [Workspace {}] } }
+
+/// An empty overlap is pinned to the output's corner: its place is a client's
+/// number, and could overflow the layout.
+priv fn clamp_usable(usable: Rect, area: Rect) -> Rect {
+    let c = usable.intersection(area)
+    Rect { x: if c.w == 0 { area.x } else { c.x }, y: if c.h == 0 { area.y } else { c.y }, w: c.w, h: c.h }
+}
+
+/// Keeps what still fits of a reservation until the platform tells the new one.
+priv fn set_area(mut o: Output, area: Rect) {
+    o.usable = clamp_usable(o.usable, area)
+    o.area = area
+}
+
+/// Activates workspace `index`. A stale index is ignored: the last one instead would be a switch nobody asked for.
+priv fn show_workspace(mut o: Output, index: u64) {
+    if index >= o.workspaces.len() { return }
+    o.active = index
+    normalize(mut o)
+}
+
+/// Takes the focused window to workspace `to` and follows it. Which window, if one moved.
+priv fn carry_to(mut o: Output, to: u64) -> Option<WindowId> {
+    if to >= o.workspaces.len() || to == o.active { return .None }
+    let from = o.active
+    let .Some(id) = ws_focused(o.workspaces[from]) else { return .None }
+    if floats_focused(o.workspaces[from]) {
+        take_floating(mut o.workspaces[from], o.workspaces[from].floating.len() - 1)
+        push_floating(mut o.workspaces[to], id, true)
+    } else {
+        let c = o.workspaces[from].focused
+        let preset = o.workspaces[from].columns[c].preset
+        take_tiled(mut o.workspaces[from], c, o.workspaces[from].columns[c].focused)
+        insert_column(mut o.workspaces[to], id, preset, true)
+    }
+    o.active = to
+    normalize(mut o)
+    .Some(id)
+}
+
+/// Puts workspaces before the last, empty one.
+priv fn splice(mut o: Output, move more: Vec<Workspace>) {
+    let last = o.workspaces.try_pop()
+    o.workspaces.append_move(move more)
+    if move last is .Some(ws) { o.workspaces.push(move ws) }
+}
+
+/// Takes in another output's workspaces, tagged with where they came from. Focus stays.
+priv fn adopt(mut o: Output, move more: Vec<Workspace>, origin: u64) {
+    more.retain { ws => !ws_empty(ws) }
+    let index: u64 = 0
+    for ws in mut more {
+        // An adopter that is unplugged itself keeps the first origin.
+        if ws.origin is .None { ws.origin = .Some(origin) }
+        ws.adoption = .Some(Adoption { origin, index })
+        index += 1
+    }
+    if o.active >= o.workspaces.len() - 1 { o.active += index }
+    splice(mut o, move more)
+    normalize(mut o)
+}
+
+/// Forgets one adoption, once its output is back.
+priv fn clear_origin(mut o: Output, origin: u64) {
+    for ws in mut o.workspaces {
+        if ws.origin == Option<u64>.Some(origin) { ws.origin = .None }
+        if ws.adoption is .Some(tag) && tag.origin == origin { ws.adoption = .None }
+    }
+}
+
+/// Drops empty workspaces but the active one, and ends in exactly one empty one.
+priv fn normalize(mut o: Output) {
+    let i = o.workspaces.len()
+    while i > 0 {
+        i -= 1
+        if i == o.active || !ws_empty(o.workspaces[i]) { continue }
+        let _ = o.workspaces.try_remove(i)
+        if i < o.active { o.active -= 1 }
+    }
+    if o.workspaces.is_empty() || !ws_empty(o.workspaces[o.workspaces.len() - 1]) { o.workspaces.push(Workspace {}) }
+}

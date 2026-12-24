@@ -1,0 +1,121 @@
+/// Which names, paths and type signatures D-Bus allows. A bus drops a client
+/// that sends a wrong one, so both directions are checked.
+namespace dbus
+
+pub const MAX_NAME: u64 = 255
+/// The spec sets no limit for paths; real ones are a few dozen bytes.
+pub const MAX_PATH: u64 = 1024
+pub const MAX_SIGNATURE: u64 = 255
+/// How deep arrays, structs and variants may nest.
+pub const MAX_DEPTH: u64 = 32
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn is_word(c: u8) -> bool {
+    let low = c | 0x20
+    low >= 'a' && low <= 'z' || c == '_' || is_digit(c)
+}
+
+/// Two or more words joined by dots, none empty or starting with a digit.
+priv fn is_dotted(name: [u8], dash: bool) -> bool {
+    if name.len() == 0 || name.len() > MAX_NAME { return false }
+    let dots: u64 = 0
+    let first = true
+    for c in name {
+        if c == '.' {
+            if first { return false }
+            dots += 1
+            first = true
+        } else {
+            if !is_word(c) && !(dash && c == '-') || first && is_digit(c) { return false }
+            first = false
+        }
+    }
+    !first && dots > 0
+}
+
+/// A bus name: `:1.42`, or a dotted one, which may hold dashes.
+pub fn is_bus_name(name: [u8]) -> bool {
+    if name.len() == 0 || name[0] != ':' { return is_dotted(name, true) }
+    if name.len() == 1 || name.len() > MAX_NAME { return false }
+    for c in name[1..] { if !is_word(c) && c != '.' { return false } }
+    true
+}
+
+/// An interface or an error's name.
+pub fn is_interface(name: [u8]) -> bool { is_dotted(name, false) }
+
+/// A method's or signal's name.
+pub fn is_member(name: [u8]) -> bool {
+    if name.len() == 0 || name.len() > MAX_NAME || is_digit(name[0]) { return false }
+    for c in name { if !is_word(c) { return false } }
+    true
+}
+
+pub fn is_path(path: [u8]) -> bool {
+    if path.len() == 0 || path.len() > MAX_PATH || path[0] != '/' { return false }
+    if path.len() == 1 { return true }
+    let last: u8 = '/'
+    for c in path[1..] {
+        if c == '/' && last == '/' || c != '/' && !is_word(c) { return false }
+        last = c
+    }
+    last != '/'
+}
+
+/// The bytes a value of type `c` always takes, which is also its alignment;
+/// 0 for types whose length varies.
+priv fn fixed_size(c: u8) -> u64 {
+    match c {
+        'y' => 1
+        'n' | 'q' => 2
+        'b' | 'i' | 'u' | 'h' => 4
+        'x' | 't' | 'd' => 8
+        _ => 0
+    }
+}
+
+/// How a value of type `c` is aligned.
+priv fn alignment(c: u8) -> u64 {
+    match c {
+        's' | 'o' | 'a' => 4
+        '(' | '{' => 8
+        'v' | 'g' => 1
+        _ => fixed_size(c)
+    }
+}
+
+/// Where the one complete type at `at` ends; 0 if there is none.
+priv fn type_end(sig: [u8], at: u64, depth: u64) -> u64 {
+    if at >= sig.len() || depth > MAX_DEPTH { return 0 }
+    let c = sig[at]
+    if fixed_size(c) > 0 || c == 's' || c == 'o' || c == 'g' || c == 'v' { return at + 1 }
+    if c == 'a' { return type_end(sig, at + 1, depth + 1) }
+    if c == '(' {
+        let next = type_end(sig, at + 1, depth + 1)
+        while next > 0 && next < sig.len() && sig[next] != ')' { next = type_end(sig, next, depth + 1) }
+        return if next > 0 && next < sig.len() { next + 1 } else { 0 }
+    }
+    if c != '{' { return 0 }
+    // A dictionary's key is a basic type.
+    let key = type_end(sig, at + 1, depth + 1)
+    if key != at + 2 || sig[at + 1] == 'v' { return 0 }
+    let value = type_end(sig, key, depth + 1)
+    if value > 0 && value < sig.len() && sig[value] == '}' { value + 1 } else { 0 }
+}
+
+/// One complete type: what a variant holds.
+pub fn is_type(sig: [u8]) -> bool {
+    sig.len() > 0 && sig.len() <= MAX_SIGNATURE && type_end(sig, 0, 0) == sig.len()
+}
+
+/// Any number of complete types: what a message holds.
+pub fn is_signature(sig: [u8]) -> bool {
+    if sig.len() > MAX_SIGNATURE { return false }
+    let at: u64 = 0
+    while at < sig.len() {
+        at = type_end(sig, at, 0)
+        if at == 0 { return false }
+    }
+    true
+}

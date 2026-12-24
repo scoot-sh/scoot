@@ -1,0 +1,303 @@
+/// Floating windows: in and out of the strip, where they sit, and moving and resizing them.
+namespace scoot_core
+
+priv fn floating_in(all: Map<WindowId, Window>, id: WindowId) -> bool { all.get_view(id) is .Some(win) && win.floating is .Some(_) }
+
+pub fn World.is_floating(w: World, id: WindowId) -> bool { floating_in(w.windows, id) }
+
+/// What it drew at, and what it is asked for.
+pub fn World.floating_size(w: World, id: WindowId) -> Option<(Size, Option<Size>)> {
+    if w.windows.get_view(id) is .Some(win) && win.floating is .Some(f) { .Some((win.drawn, f.request)) } else { .None }
+}
+
+priv fn set_floating_state(mut all: Map<WindowId, Window>, id: WindowId, to: Option<Floating>) { let _ = all.modify(id) { mut win => win.floating = to } }
+
+priv fn set_anchor(mut all: Map<WindowId, Window>, id: WindowId, to: Option<Anchor>) {
+    let _ = all.modify(id) { mut win => if win.floating is .Some(f) { win.floating = .Some(Floating { anchor: to, ..f }) } }
+}
+
+/// `size`, when it is a real one, is what to ask the window for.
+priv fn set_floating(mut w: World, id: WindowId, on: bool, size: Option<Size>) {
+    if !w.windows.contains(id) || floating_in(w.windows, id) == on { return }
+    drop_cover(mut w.windows, id, .Fullscreen)
+    drop_cover(mut w.windows, id, .Maximized)
+    let request: Option<Size> = if size is .Some(s) && s.w > 0 && s.h > 0 { size } else { .None }
+    if locate(w, id) is .Some(at) {
+        if on { float(mut w, id, at, request) } else { unfloat(mut w, id, at) }
+    } else {
+        set_floating_state(mut w.windows, id, if on { .Some(Floating { request }) } else { .None })
+    }
+}
+
+priv fn float(mut w: World, id: WindowId, at: Location, request: Option<Size>) {
+    let .Tiled { column, index } = at.slot else { return }
+    let (o, i) = (at.output, at.workspace)
+    // One that floats before it draws was never meant to be a column: the
+    // strip goes back to where it was scrolled before it opened.
+    let fresh = w.windows.get_view(id) is .Some(win) && win.drawn == Size {}
+    let focused = ws_focused(w.outputs[o].workspaces[i]) == Option<WindowId>.Some(id)
+    let preset = w.outputs[o].workspaces[i].columns[column].preset
+    take_for_float(mut w.outputs[o].workspaces[i], column, index)
+    if fresh && w.last_open is .Some(opened) && opened.0 == id {
+        w.outputs[o].workspaces[i].view_x = opened.1
+        w.last_open = .None
+    }
+    push_floating(mut w.outputs[o].workspaces[i], id, focused)
+    set_floating_state(mut w.windows, id, .Some(Floating { request, preset: if fresh { .None } else { .Some(preset) } }))
+    fix_view(mut w, o)
+    set_anchor(mut w.windows, id, parent_anchor(w, id, at))
+}
+
+/// Into a column again, as wide as the one it left.
+priv fn unfloat(mut w: World, id: WindowId, at: Location) {
+    let .Floating(index) = at.slot else { return }
+    let (o, i) = (at.output, at.workspace)
+    let preset = w.config.default_column_width
+    // The widths may be fewer by now.
+    if w.windows.get_view(id) is .Some(win) && win.floating is .Some(f) && f.preset is .Some(p) { preset = std.num.min(p, w.config.column_widths.len() - 1) }
+    set_floating_state(mut w.windows, id, .None)
+    let focused = ws_focused(w.outputs[o].workspaces[i]) == Option<WindowId>.Some(id)
+    take_floating(mut w.outputs[o].workspaces[i], index)
+    insert_column(mut w.outputs[o].workspaces[i], id, preset, focused)
+    fix_view(mut w, o)
+}
+
+/// The middle of what shows of its parent, when that is on the same workspace.
+priv fn parent_anchor(w: World, id: WindowId, at: Location) -> Option<Anchor> {
+    let .Some(parent) = parent_of(w.windows, id) else { return .None }
+    if parent == id { return .None }
+    let .Some(there) = locate(w, parent) else { return .None }
+    if there.output != at.output || there.workspace != at.workspace { return .None }
+    let o: view Output = w.outputs[at.output]
+    let shown = window_rect(w, o, parent, there).intersection(o.usable)
+    if shown.w <= 0 || shown.h <= 0 { return .None }
+    let x = shown.x.saturating_add(shown.w / 2).saturating_sub(o.area.x)
+    let y = shown.y.saturating_add(shown.h / 2).saturating_sub(o.area.y)
+    .Some(Anchor { point: Point { x, y } })
+}
+
+/// Where `arrange` puts one window, without arranging the rest.
+priv fn window_rect(w: World, o: Output, id: WindowId, at: Location) -> Rect {
+    let ws: view Workspace = o.workspaces[at.workspace]
+    let .Tiled { column, index } = at.slot else {
+        if fullscreen_in(w.windows, id) { return cover_frame(w, o, .Fullscreen) }
+        if maximized_in(w.windows, id) { return cover_frame(w, o, .Maximized) }
+        return if w.windows.get_view(id) is .Some(win) { float_frame(win, o).rect } else { Rect {} }
+    }
+    let usable = o.usable.inset(w.config.gap)
+    let (start, span, _) = measure(w, o, ws, column)
+    let x = usable.x.saturating_add(start).saturating_sub(ws.view_x)
+    if span.cover is .Some(cover) {
+        let frame = cover_frame(w, o, cover)
+        return if column == ws.focused { frame } else { Rect { x, ..frame } }
+    }
+    let (mins, heights): (Vec<i32>, Vec<i32>) = ([], [])
+    column_heights(w, ws.columns[column], usable.h, mut mins, mut heights)
+    let y = usable.y
+    for i in 0..index { y = y.wrapping_add(heights[i].wrapping_add(w.config.gap)) }
+    Rect { x, y, w: span.width, h: heights[index] }
+}
+
+/// Centres floating windows on their parents again, after what they sat on changed.
+priv fn recentre(mut w: World, ids: Vec<WindowId>) {
+    // All worked out before any is moved: a parent may be among them.
+    let to: Vec<(WindowId, Option<Anchor>)> = []
+    for id in ids { if locate(w, id) is .Some(at) && at.slot is .Floating(_) { to.push((id, parent_anchor(w, id, at))) } }
+    for (id, anchor) in to { set_anchor(mut w.windows, id, anchor) }
+}
+
+priv fn recentre_on(mut w: World, o: u64, ids: Vec<WindowId>) {
+    for i in 0..w.outputs[o].workspaces.len() { fix_workspace_view(mut w, o, i) }
+    recentre(mut w, ids)
+}
+
+priv fn floating_on(o: Output) -> Vec<WindowId> {
+    let ids: Vec<WindowId> = []
+    for ws in o.workspaces { ids.append_copy(ws.floating) }
+    ids
+}
+
+priv fn toggle_floating_focus(mut w: World) {
+    let o = w.focused
+    if o >= w.outputs.len() { return }
+    let a = w.outputs[o].active
+    if floats_focused(w.outputs[o].workspaces[a]) {
+        if !w.outputs[o].workspaces[a].columns.is_empty() { w.outputs[o].workspaces[a].floating_focused = false }
+    } else if !w.outputs[o].workspaces[a].floating.is_empty() {
+        w.outputs[o].workspaces[a].floating_focused = true
+    }
+    fix_view(mut w, o)
+}
+
+/// A window that drew itself too big for its output is asked to fit.
+priv fn floating_frame(mut w: World, id: WindowId, actual: Size) {
+    let .Some(at) = locate(w, id) else { return }
+    let usable = w.outputs[at.output].usable
+    if !has_room(usable) || actual.w <= usable.w && actual.h <= usable.h { return }
+    let fit = Size { w: std.num.min(actual.w, usable.w), h: std.num.min(actual.h, usable.h) }
+    let _ = w.windows.modify(id) { mut win => if win.floating is .Some(f) { win.floating = .Some(Floating { request: .Some(fit), ..f }) } }
+}
+
+/// The parent that gets the focus when the floating window at `at` closes: one
+/// on its workspace, unless something covers it.
+priv fn refocus_target(w: World, at: Location, parent: Option<WindowId>) -> Option<WindowId> {
+    let .Some(to) = parent else { return .None }
+    let .Floating(place) = at.slot else { return .None }
+    let ws: view Workspace = w.outputs[at.output].workspaces[at.workspace]
+    let closing = ws.floating[place]
+    if ws_focused(ws) != Option<WindowId>.Some(closing) || to == closing { return .None }
+    let .Some(slot) = slot_of(ws, to) else { return .None }
+    if slot is .Tiled { column, index } {
+        let front = ws.columns[column].windows[ws.columns[column].focused]
+        if ws.columns[column].focused != index && (fullscreen_in(w.windows, front) || maximized_in(w.windows, front)) { return .None }
+    }
+    .Some(to)
+}
+
+/// `i` is where the workspace was before the window went; if it went too, nothing is there to focus.
+priv fn refocus(mut w: World, o: u64, i: u64, parent: WindowId) {
+    if i >= w.outputs[o].workspaces.len() { return }
+    let .Some(slot) = slot_of(w.outputs[o].workspaces[i], parent) else { return }
+    match slot {
+        .Tiled { column, index } => focus_tiled(mut w.outputs[o].workspaces[i], column, index)
+        .Floating(index) => focus_floating(mut w.outputs[o].workspaces[i], index)
+    }
+    fix_view(mut w, o)
+}
+
+@derive(Copy, Eq, Show)
+pub struct FloatingGeometry {
+    pub output: OutputId
+    pub rect: Rect
+    pub requested: Option<Size>
+}
+
+/// Where a floating window is, unless it is fullscreen or maximized.
+pub fn World.floating_geometry(w: World, id: WindowId) -> Option<FloatingGeometry> {
+    let .Some(at) = plain_floating(w, id) else { return .None }
+    let .Some(win) = w.windows.get_view(id) else { return .None }
+    let p = float_frame(win, w.outputs[at.output])
+    .Some(FloatingGeometry { output: w.outputs[at.output].id, rect: p.rect, requested: p.requested })
+}
+
+priv fn plain_floating(w: World, id: WindowId) -> Option<Location> {
+    if fullscreen_in(w.windows, id) || maximized_in(w.windows, id) { return .None }
+    let .Some(at) = locate(w, id) else { return .None }
+    if at.slot is .Floating(_) { .Some(at) } else { .None }
+}
+
+priv fn has_room(usable: Rect) -> bool { usable.w > 0 && usable.h > 0 }
+
+@derive(Copy)
+priv struct FloatFrame {
+    rect: Rect
+    requested: Option<Size>
+    /// Whether there is a size to show it at.
+    sized: bool
+    fits: bool
+}
+
+/// The anchor in global coordinates.
+priv fn global_anchor(win: Window, o: Output) -> Anchor {
+    if win.floating is .Some(f) && f.anchor is .Some(a) {
+        return Anchor { point: Point { x: o.area.x.saturating_add(a.point.x), y: o.area.y.saturating_add(a.point.y) }, ..a }
+    }
+    Anchor { point: Point { x: o.usable.x.saturating_add(o.usable.w / 2), y: o.usable.y.saturating_add(o.usable.h / 2) } }
+}
+
+priv fn fit(s: Size, usable: Rect) -> Size { Size { w: std.num.max(std.num.min(s.w, usable.w), 1), h: std.num.max(std.num.min(s.h, usable.h), 1) } }
+
+/// `at` moved as little as keeps `len` pixels inside, its start first.
+priv fn keep_in(at: i32, len: i32, start: i32, end: i32) -> i32 { std.num.max(std.num.min(at, end.saturating_sub(len)), start) }
+
+/// At the size it drew, else the one it is asked for, within the usable area.
+priv fn float_frame(win: Window, o: Output) -> FloatFrame {
+    let (usable, fits) = (o.usable, has_room(o.usable))
+    let requested: Option<Size> = if win.floating is .Some(f) && f.request is .Some(r) && fits { .Some(fit(r, usable)) } else { .None }
+    let natural: Option<Size> = if win.drawn.w > 0 && win.drawn.h > 0 { .Some(win.drawn) } else { requested }
+    let size = if natural is .Some(s) { fit(s, usable) } else { Size { w: 1, h: 1 } }
+    let a = global_anchor(win, o)
+    let x = keep_in(a.point.x.saturating_sub(align_offset(a.x, size.w)), size.w, usable.x, usable.right())
+    let y = keep_in(a.point.y.saturating_sub(align_offset(a.y, size.h)), size.h, usable.y, usable.bottom())
+    FloatFrame { rect: Rect { x, y, w: size.w, h: size.h }, requested, sized: natural is .Some(_), fits }
+}
+
+/// Puts its corner at a point, on the output its middle is then over.
+priv fn move_floating(mut w: World, id: WindowId, x: i32, y: i32) {
+    let .Some(at) = plain_floating(w, id) else { return }
+    if !has_room(w.outputs[at.output].usable) { return }
+    let size = Size {}
+    if w.windows.get_view(id) is .Some(win) { size = float_frame(win, w.outputs[at.output]).rect.size() }
+    let middle = Point { x: x.saturating_add(size.w / 2), y: y.saturating_add(size.h / 2) }
+    let to = at.output
+    for o in 0..w.outputs.len() {
+        if w.outputs[o].area.contains(middle) && has_room(w.outputs[o].usable) {
+            to = o
+            break
+        }
+    }
+    if to != at.output { transfer(mut w, id, at, to) }
+    let (usable, area) = (w.outputs[to].usable, w.outputs[to].area)
+    let anchor = Anchor { point: Point {} }
+    if w.windows.get_view(id) is .Some(win) {
+        size = float_frame(win, w.outputs[to]).rect.size()
+        if win.floating is .Some(f) && f.anchor is .Some(a) { anchor = a }
+    }
+    let left = keep_in(x, size.w, usable.x, usable.right())
+    let top = keep_in(y, size.h, usable.y, usable.bottom())
+    anchor.point = Point { x: left.saturating_add(align_offset(anchor.x, size.w)).saturating_sub(area.x), y: top.saturating_add(align_offset(anchor.y, size.h)).saturating_sub(area.y) }
+    set_anchor(mut w.windows, id, .Some(anchor))
+}
+
+/// Focus goes with it only if it had it.
+priv fn transfer(mut w: World, id: WindowId, at: Location, to: u64) {
+    let .Floating(index) = at.slot else { return }
+    let from = at.output
+    let follows = w.focused == from && w.focused_window() == Option<WindowId>.Some(id)
+    take_floating(mut w.outputs[from].workspaces[at.workspace], index)
+    normalize(mut w.outputs[from])
+    push_floating(mut w.outputs[to].workspaces[w.outputs[to].active], id, follows)
+    normalize(mut w.outputs[to])
+    if follows { w.focused = to }
+    fix_view(mut w, from)
+    fix_view(mut w, to)
+}
+
+/// One axis of a window being resized.
+@derive(Copy)
+priv struct Axis {
+    start: i32
+    extent: i32
+    /// The point that stays, and which end of the window is on it.
+    pin: i32
+    align: Align
+    room_start: i32
+    room_end: i32
+}
+
+/// Asks for a new size, keeping the edges opposite the dragged ones where they are.
+priv fn resize_floating(mut w: World, id: WindowId, size: Size, edges: Edges) {
+    let .Some(at) = plain_floating(w, id) else { return }
+    let (usable, area) = (w.outputs[at.output].usable, w.outputs[at.output].area)
+    if !has_room(usable) { return }
+    let .Some(win) = w.windows.get_view(id) else { return }
+    let now = float_frame(win, w.outputs[at.output]).rect
+    let a = global_anchor(win, w.outputs[at.output])
+    let (x, align_x, wide) = resize_axis(Axis { start: now.x, extent: now.w, pin: a.point.x, align: a.x, room_start: usable.x, room_end: usable.right() }, edges.left, edges.right, size.w, win.info.min.w, win.info.max.w)
+    let (y, align_y, high) = resize_axis(Axis { start: now.y, extent: now.h, pin: a.point.y, align: a.y, room_start: usable.y, room_end: usable.bottom() }, edges.top, edges.bottom, size.h, win.info.min.h, win.info.max.h)
+    let anchor = Anchor { point: Point { x: x.saturating_sub(area.x), y: y.saturating_sub(area.y) }, x: align_x, y: align_y }
+    let _ = w.windows.modify(id) { mut each => if each.floating is .Some(f) { each.floating = .Some(Floating { anchor: .Some(anchor), request: .Some(Size { w: wide, h: high }), ..f }) } }
+}
+
+priv fn resize_axis(s: Axis, near: bool, far: bool, asked: i32, min: i32, max: i32) -> (i32, Align, i32) {
+    if !near && !far { return (s.pin, s.align, s.extent) }
+    let align: Align = if far { .Start } else { .End }
+    // The pin of the drag so far, not the drawn edge: the window answers late,
+    // and pinning to where it is now would let the edge creep.
+    let pin = if s.align == align && s.pin >= s.room_start && s.pin <= s.room_end { s.pin } else if far { s.start } else { s.start.saturating_add(s.extent) }
+    let extent = asked
+    if max > 0 { extent = std.num.min(extent, max) }
+    if min > 0 { extent = std.num.max(extent, min) }
+    let room = if far { s.room_end.saturating_sub(pin) } else { pin.saturating_sub(s.room_start) }
+    (pin, align, std.num.max(std.num.min(extent, room), 1))
+}

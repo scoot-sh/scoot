@@ -1,0 +1,92 @@
+namespace scootbar.exec
+
+test "lines come out the same however they are cut into chunks" {
+    verify.property(seed: 21, trials: 2000) { mut t =>
+        // Mostly short lines; now and then one near the bound.
+        let all: Vec<u8> = []
+        let want: Vec<u8> = []
+        let dropped: u64 = 0
+        for _ in 0..t.pick(6) {
+            let n = if t.pick(4) == 0 { scootbar.payload.MAX - 2 + t.pick(5) } else { t.pick(20) }
+            for i in 0..n { all.push_byte('a' + (i % 26).to_u8()) }
+            if n > scootbar.payload.MAX { dropped += 1 } else {
+                want.push_bytes(all.view_range(all.len() - n, all.len()))
+                want.push_byte('|')
+            }
+            all.push_byte('\n')
+        }
+        let tail = t.pick(9)
+        for _ in 0..tail { all.push_byte('z') }
+        let l = Lines.new()
+        let got: Vec<u8> = []
+        let line: Vec<u8> = []
+        let from: u64 = 0
+        while from < all.len() {
+            let to = std.num.min(from + 1 + t.pick(3000), all.len())
+            let at: u64 = 0
+            while l.next(all.view_range(from, to), mut at, mut line) {
+                got.push_bytes(line)
+                got.push_byte('|')
+            }
+            from = to
+        }
+        let more = l.last(mut line)
+        got.view_of().eq(want) && l.dropped == dropped && more == (tail > 0) && line.len() == tail
+    }
+}
+
+test "each early end doubles the wait to a minute, and a long run resets it" {
+    let b = Backoff.new()
+    for want in [1u64, 2, 4, 8, 16, 32, 60, 60] { assert b.after(STABLE - 1) == want * SECOND }
+    assert b.after(STABLE) == SECOND && b.after(0) == 2 * SECOND
+}
+
+/// Runs a script's module until it shows `want`, for at most two seconds.
+priv fn Exec.until(mut e: Exec, want: str) -> bool needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let waits = scootkit.sys.Waits.new()
+    for _ in 0..400 {
+        if std.text.from_utf8_lossy(e.shown.text) == want { return true }
+        let (a, b) = e.fds()
+        waits.clear()
+        let _ = waits.add(a, 1)
+        let _ = waits.add(b, 1)
+        waits.wait(5)
+        if waits.ready(0) | waits.ready(1) != 0 { let _ = e.ready(std.sys.Clock.now()) }
+    }
+    false
+}
+
+priv fn script(text: str, json: bool) -> Exec needs { scootkit.sys.Sys } { Exec.open("t", "-", ["sh", "-c", text.clone()], json, false) }
+
+test "a command's lines are shown, its last without a newline too" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = script("echo one; sleep 0.05; printf two", false)
+        assert e.until("-") && e.until("one") && e.until("two")
+        // It ended: what is waited for is the timer alone.
+        for _ in 0..100 { if e.child.pid != 0 { let _ = e.until("never") } }
+        assert e.child.pid == 0 && e.child.out == -1 && e.fds() == (e.timer, -1)
+        e.close()
+    }
+}
+
+test "one that writes without pause is read once a frame and killed when closed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = script("yes", false)
+        assert e.until("y")
+        assert e.next_read >= e.started + FRAME
+        let now = e.next_read - 1
+        assert !e.ready(now) && e.held && e.fds() == (e.timer, e.child.ended)
+        let pid = e.child.pid
+        e.close()
+        assert !std.sys.Fs.exists("/proc/${pid}")?
+    }
+}
+
+test "one that cannot start is tried again later" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let e = Exec.open("t", "", ["/no/such/program"], false, false)
+        assert !e.ready(1000) && e.child.pid == 0 && e.due == 1000 + SECOND
+        assert !e.ready(e.due) && e.due == 1000 + 3 * SECOND
+        e.close()
+    }
+}

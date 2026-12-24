@@ -1,0 +1,26 @@
+/// A link kept for some seconds, telling when it is made and lost.
+namespace probe.follow
+
+pub fn run(socket: str, seconds: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let l = dbus.Link.open(.Path(std.bytes.of_str(socket)), 1_048_576)
+    let start = dbus.sys.now_ms()
+    let wakes: u64 = 0
+    if l.socket < 0 { probe.say("absent: ${l.why}") }
+    while dbus.sys.now_ms() < start + seconds * 1000 {
+        let fds: [u8; 24] = [0; 24]
+        for i in 0..3u64 {
+            let fd = if i == 0 { l.socket } else if i == 1 { l.watch } else { l.timer }
+            std.bytes.store_u32_le_slice(mut fds, i * 8, fd.to_u32())
+            std.bytes.store_u32_le_slice(mut fds, i * 8 + 4, if i == 0 { l.wants().to_u32() } else { 1 })
+        }
+        let left = start + seconds * 1000 - std.num.min(dbus.sys.now_ms(), start + seconds * 1000)
+        let _ = dbus.sys.Sys.poll(mut fds, std.ffi.CNfds.from_u64(3), left.to_i32()) ?? 0
+        wakes += 1
+        l.turn(fds[6] != 0, fds[14] != 0, fds[22] != 0)
+        while l.conn.next() is .Some(e) { if e.what == .Ready { probe.say("made") } }
+        if l.finish() { probe.say("lost: ${l.why}") }
+    }
+    std.sys.Stdio.eprintln("${wakes} wakes")
+    l.close()
+    0
+}

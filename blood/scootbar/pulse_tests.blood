@@ -1,0 +1,332 @@
+/// The protocol against recorded replies, noise, and every order of events.
+namespace scootbar.pulse
+
+pub fn unhex(hex: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let high: u8 = 0
+    let half = false
+    for c in std.bytes.of_str(hex) {
+        if c == ' ' { continue }
+        let n = if c >= 'a' { c - 'a' + 10 } else { c - '0' }
+        if half { out.push_byte(high * 16 + n) }
+        high = n
+        half = !half
+    }
+    out
+}
+
+pub const SERVER_HEX: str = "7450756c7365417564696f20286f6e20506970655769726520312e362e382900 7431352e302e300074677565737400746e69786f7300 6105020000bb80 74617564696f5f6566666563742e6a3431332d636f6e766f6c76657200 746566666563745f6f75747075742e6a3431332d6d696300 4c2a6f556d6d020102"
+pub const DEVICE_HEX: str = "4c0000004a 74617564696f5f6566666563742e6a3431332d636f6e766f6c76657200 744d6163426f6f6b20416972204a34313320537065616b65727300 6105020000bb80 6d020102 4cffffffff 760200007d7100007d71 30"
+pub const SINK: str = "audio_effect.j413-convolver"
+pub const LEVEL: u32 = 32_113
+
+test "percents round as the server's do" {
+    let cases: [(u32, i64); 4] = [(0, 0), (32_113, 49), (65_536, 100), (98_304, 150)]
+    for (r, p) in cases { assert percent(r) == p }
+    // Whatever percent is asked for is the percent then shown.
+    for p in 0..151 { assert percent(raw(p.to_i64())) == p.to_i64() }
+}
+
+test "the recorded replies read" {
+    let r = Reader {}
+    let (sink, source): (Vec<u8>, Vec<u8>) = ([], [])
+    assert server_info(unhex(SERVER_HEX), mut r, mut sink, mut source)
+    assert sink.view_of().eq(std.bytes.of_str(SINK)) && source.view_of().eq(b"effect_output.j413-mic")
+    let r2 = Reader {}
+    let .Some(d) = device_info(unhex(DEVICE_HEX), mut r2) else { std.r#test.fail_msg("no device"); return }
+    assert d.index == 74 && d.level == LEVEL && !d.muted && d.channels == 2
+    assert d.description.view_of().eq(b"MacBook Air J413 Speakers")
+}
+
+test "a reply cut anywhere is malformed" {
+    let whole = unhex(DEVICE_HEX)
+    for end in 0..whole.len() {
+        let r = Reader {}
+        assert device_info(whole.view_range(0, end), mut r) is .None
+    }
+    let info = unhex(SERVER_HEX)
+    for end in 0..info.len() - 4 {
+        let r = Reader {}
+        let (sink, source): (Vec<u8>, Vec<u8>) = ([], [])
+        assert !server_info(info.view_range(0, end), mut r, mut sink, mut source)
+    }
+}
+
+test "frames wait for their end and bad ones are refused" {
+    let f: Vec<u8> = []
+    put_frame(mut f, 35, 7, b"L\x00\x00\x00\x01")
+    for end in 0..f.len() { assert frame_len(f.view_range(0, end)) == 0 }
+    assert frame_len(f) == f.len().to_i64()
+    f[20] = 'w'
+    assert frame_len(f) == -1
+    f[20] = 'L'
+    f.put_u32_be(0, 9)
+    assert frame_len(f) == -1
+    f.put_u32_be(0, 65_537)
+    assert frame_len(f) == -1
+}
+
+test "a long name is cut at a character" {
+    let d: Vec<u8> = [116, 97]
+    for _ in 0..200 { d.push_str("é") }
+    d.push_byte(0)
+    let into: Vec<u8> = []
+    let r = Reader {}
+    assert r.text(d, mut into) && into.len() == 127 && r.at == d.len()
+}
+
+
+/// A sound server and one user, as small as they can be and still go wrong.
+@derive(Eq, Hash)
+struct World {
+    talk: Talk
+    /// The device: there or not, its level, its mute.
+    there: bool = true
+    /// Which of two devices is the default, and what each is set to.
+    other: bool = false
+    level: u32
+    spare: u32 = 0
+    spare_muted: bool = false
+    muted: bool = false
+    /// Frames on their way to the bar, in order.
+    wire: Vec<Vec<u8>> = []
+    /// What the user last asked for, unless someone else changed it since.
+    level_wish: Option<u32> = .None
+    mute_wish: Option<bool> = .None
+    dropped: bool = false
+}
+
+@derive(Copy, Eq, Show)
+enum Act { Raise, Lower, Toggle, Serve, Deliver, Quieter, Unmute, Unplug, Plug, Switch }
+
+/// What can happen in this model, besides clicks on the level.
+struct Desk {
+    mutes: bool = false
+    moves: bool = false
+    /// How many frames may be on their way at once.
+    wire: u64 = 2
+}
+
+const FULL: u32 = 65_536
+
+fn World.tell(mut w: World, event: u32) {
+    let body: Vec<u8> = []
+    put_u32(mut body, event)
+    put_u32(mut body, if w.other { 75 } else { 74 })
+    let f: Vec<u8> = []
+    put_frame(mut f, EVENT, NONE, body)
+    w.wire.push(f)
+}
+
+/// The server does what the request on the way asks.
+fn World.serve(mut w: World) {
+    let command = std.bytes.load_u32_be(w.talk.out, 21)
+    let last = w.talk.out.len()
+    let body: Vec<u8> = []
+    let answer = REPLY
+    let told: Option<u32> = .None
+    if command == 8 {
+        put_u32(mut body, 35)
+    } else if command == 9 {
+        put_u32(mut body, 7)
+    } else if command == 20 {
+        for _ in 0..4 { body.push_byte('N') }
+        body.push_bytes(b"a\x05\x02\x00\x00\xbb\x80")
+        if w.there { put_text(mut body, if w.other { b"o" } else { b"s" }) } else { body.push_byte('N') }
+        body.push_byte('N')
+        put_u32(mut body, 1)
+    } else if command != 35 && !w.there {
+        answer = ERROR
+        put_u32(mut body, 5)
+    } else if command == 21 {
+        // The device asked for, by name, whichever is the default by now.
+        let named = w.talk.out[last - 2] == 'o'
+        put_u32(mut body, if named { 75 } else { 74 })
+        put_text(mut body, if named { b"o" } else { b"s" })
+        body.push_bytes(b"Na\x05\x02\x00\x00\xbb\x80m\x01\x01")
+        put_u32(mut body, NONE)
+        body.push_bytes(b"v\x01")
+        body.push_u32_be(if named { w.spare } else { w.level })
+        body.push_byte(if (if named { w.spare_muted } else { w.muted }) { '1' } else { '0' })
+    } else if command == 36 {
+        let level = std.bytes.load_u32_be(w.talk.out, last - 4)
+        // Frame, command and tag, then the invalid index, then `t`.
+        let named = w.talk.out[36] == 'o'
+        if named { w.spare = level } else { w.level = level }
+        if named == w.other { told = .Some(0x10) }
+    } else if command == 39 {
+        let named = w.talk.out[36] == 'o'
+        if named { w.spare_muted = w.talk.out[last - 1] == '1' } else { w.muted = w.talk.out[last - 1] == '1' }
+        if named == w.other { told = .Some(0x10) }
+    }
+    let f: Vec<u8> = []
+    put_frame(mut f, answer, std.bytes.load_u32_be(w.talk.out, 26), body)
+    w.wire.push(f)
+    if told is .Some(event) { w.tell(event) }
+    w.talk.out.clear()
+}
+
+fn World.deliver(mut w: World) {
+    let f = w.wire[0].clone()
+    let _ = w.wire.try_remove(0)
+    if !w.talk.feed(f) { w.dropped = true }
+}
+
+fn World.hushed(w: World) -> bool { if w.other { w.spare_muted } else { w.muted } }
+
+fn World.now(w: World) -> u32 { if w.other { w.spare } else { w.level } }
+
+/// Whether the device the user sees is the default one: a click goes to the
+/// device shown, so on one just gone or replaced it is owed nothing.
+fn World.current(w: World) -> bool { w.there && w.talk.device.index == (if w.other { 75 } else { 74 }) && !w.wire.any { f => f.len() == 40 && std.bytes.load_u32_be(f, 21) == EVENT && std.bytes.load_u32_be(f, 31) != 0x10 } }
+
+/// Forgets what tells two alike states apart: the running tag and the
+/// buffers' leftovers.
+fn World.settle(mut w: World) {
+    let old = w.talk.tag - 1
+    if w.talk.out.len() >= 30 { w.talk.out.put_u32_be(26, 0) }
+    for i in 0..w.wire.len() {
+        if std.bytes.load_u32_be(w.wire[i], 26) == old { w.wire[i].put_u32_be(26, 0) }
+    }
+    w.talk.tag = 1
+    w.talk.frame.clear()
+    w.talk.body.clear()
+    w.talk.changed = false
+}
+
+impl verify.Model<World, Act> for Desk {
+    fn init(_m: Desk, mut out: Vec<World>) {
+        for level in [0u32, FULL] {
+            let w = World { talk: Talk { source: false, step: 100, most: 100 }, level }
+            w.talk.start(Vec.filled<u8>(256, 0))
+            w.settle()
+            out.push(w)
+        }
+    }
+
+    fn actions(m: Desk, w: World, mut out: Vec<Act>) {
+        if w.talk.shown {
+            out.push(.Raise)
+            out.push(.Lower)
+            if m.mutes { out.push(.Toggle) }
+        }
+        // A reply and the event it causes both need room.
+        if w.talk.out.len() > 0 && w.wire.len() + 2 <= m.wire { out.push(.Serve) }
+        if w.wire.len() > 0 { out.push(.Deliver) }
+        if w.wire.len() < m.wire {
+            if !w.other && w.level != 0 { out.push(.Quieter) }
+            if w.there && w.muted && !w.other { out.push(.Unmute) }
+            if m.moves {
+                out.push(if w.there { .Unplug } else { .Plug })
+                if w.there { out.push(.Switch) }
+            }
+        }
+    }
+
+    fn step(_m: Desk, s: World, a: Act) -> Option<World> {
+        let w = s.clone()
+        match a {
+            .Raise | .Lower => {
+                let _ = w.talk.act(if a == .Raise { "raise" } else { "lower" }, .None, 1)
+                // At a limit nothing is asked for, so nothing is owed. A click
+                // takes the place of an earlier one of its kind.
+                if w.talk != s.talk { w.level_wish = if w.current() { w.talk.want_level } else { .None } }
+            }
+            .Toggle => {
+                let _ = w.talk.act("toggle-mute", .None, 1)
+                w.mute_wish = if w.current() { w.talk.want_mute } else { .None }
+            }
+            .Serve => w.serve()
+            .Deliver => w.deliver()
+            .Quieter => {
+                w.level = 0
+                w.level_wish = .None
+                w.tell(0x10)
+            }
+            .Unmute => {
+                w.muted = false
+                w.mute_wish = .None
+                w.tell(0x10)
+            }
+            .Unplug => {
+                w.there = false
+                w.level_wish = .None
+                w.mute_wish = .None
+                w.tell(0x20)
+            }
+            .Plug => {
+                w.there = true
+                w.tell(0x17)
+            }
+            .Switch => {
+                w.other = !w.other
+                w.level_wish = .None
+                w.mute_wish = .None
+                w.tell(0x17)
+            }
+        }
+        w.settle()
+        .Some(w)
+    }
+
+    fn check(_m: Desk, s: World, mut broken: Vec<verify.FailureId>) {
+        if s.dropped { broken.push(verify.FailureId.invariant("the connection is kept", .Custom("dropped"))) }
+        if s.talk.out.len() > 0 && frame_len(s.talk.out) != s.talk.out.len().to_i64() {
+            broken.push(verify.FailureId.invariant("one request at a time", .Custom("overlap")))
+        }
+        // Left alone from here, it comes to rest showing what is so.
+        let w = s.clone()
+        let turns: u64 = 0
+        while turns < 40 && (w.wire.len() > 0 || w.talk.out.len() > 0) {
+            if w.wire.len() > 0 { w.deliver() } else { w.serve() }
+            turns += 1
+        }
+        if turns == 40 || w.talk.waiting is .Some(_) { broken.push(verify.FailureId.invariant("it comes to rest", .Custom("restless"))) }
+        if w.talk.shown != w.there || w.there && (w.talk.device.level != w.now() || w.talk.device.index != (if w.other { 75 } else { 74 }) || w.talk.device.muted != w.hushed()) {
+            broken.push(verify.FailureId.invariant("what is shown is so", .Custom("wrong")))
+        }
+        if w.there && (w.level_wish is .Some(l) && l != w.now() || w.mute_wish is .Some(m) && m != w.hushed()) {
+            broken.push(verify.FailureId.invariant("the last wish is granted", .Custom("lost")))
+        }
+    }
+}
+
+impl verify.Named<Act> for Desk {
+    fn action_name(_m: Desk, a: Act) -> str { "${a}" }
+}
+
+/// Walks every state `m` can reach.
+fn assert_always(m: Desk) needs { std.r#test.Asserts } {
+    let found = verify.spec<Desk, World, Act>(m.clone()).try_explore(name: "volume")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+}
+
+test "every order of clicks, replies and others' changes ends right" { assert_always(Desk { mutes: true }) }
+
+test "every order of clicks, unplugging and switching devices ends right" { assert_always(Desk { moves: true }) }
+
+test "no bytes from a server crash it" {
+    verify.property(seed: 7, trials: 3000) { mut t =>
+        let v = Talk { source: false, step: 5, most: 100 }
+        v.start(Vec.filled<u8>(256, 0))
+        for _ in 0..t.uint_span(1, 8) {
+            let pick = t.pick(4)
+            let body = if pick == 0 { t.bytes(80) } else if pick == 1 { unhex(DEVICE_HEX) } else if pick == 2 { unhex(SERVER_HEX) } else { b"L\x00\x00\x00\x23".to_vec() }
+            if body.len() > 0 && t.pick(2) == 0 { body[t.pick(body.len())] = t.pick(256).to_u8() }
+            let f: Vec<u8> = []
+            let event = t.pick(6) == 0
+            put_frame(mut f, if event { EVENT } else { REPLY }, if event { NONE } else { v.tag - 1 }, body)
+            if t.pick(8) == 0 { f[t.pick(f.len())] = t.pick(256).to_u8() }
+            // In two reads, cut anywhere.
+            let cut = t.pick(f.len() + 1)
+            if !v.feed(f.view_range(0, cut)) || !v.feed(f.view_range(cut, f.len())) { break }
+            let _ = v.act("raise", .None, 1)
+        }
+        v.device.channels <= 32 && v.device.name.len() <= 128 && v.device.description.len() <= 128
+    }
+}

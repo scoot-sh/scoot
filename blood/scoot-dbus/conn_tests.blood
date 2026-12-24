@@ -1,0 +1,413 @@
+/// A connection, against a bus played by the test.
+namespace dbus
+
+/// One line per event, to compare with.
+priv fn Conn.tale(mut c: Conn) -> str {
+    let s = ""
+    while c.next() is .Some(e) {
+        let what = match e.what {
+            .Ready => "ready"
+            .Reply => "reply"
+            .Failed => "failed"
+            .Lost => "lost"
+            .LostSome => "lost some"
+            .Signal => "signal"
+            .Call => "call"
+        }
+        s.push("${what} ${e.token} ${std.text.from_utf8_lossy(c.text(e.m.member))}${std.text.from_utf8_lossy(c.text(e.m.error))};")
+    }
+    s
+}
+
+/// Whether the one message in `out` calls `member` with a body of just
+/// `types` that holds the text `has`.
+priv fn Conn.asks(c: Conn, member: str, types: str, has: str) -> bool {
+    let out = c.out.out.view_of()
+    let .Some(m) = parse(out, false) else { return false }
+    let body = m.body.of(out)
+    let r = Reader.new()
+    r.skip(body, types)
+    message_len(out) == out.len().to_i64() && m.member.of(out).eq(member) && m.signature.of(out).eq(types) && r.done(body) && body.find(0, body.len(), has) < body.len()
+}
+
+test "each call of the bus has the body its signature says" {
+    let c = signed_in()
+    assert c.add_match("type='signal'", .None) && c.asks("AddMatch", "s", "type='signal'")
+    c.out.clear()
+    assert c.remove_match("type='signal'", .None) && c.asks("RemoveMatch", "s", "type='signal'")
+    c.out.clear()
+    assert c.find_owner("org.x.Y", 1) && c.asks("GetNameOwner", "s", "org.x.Y")
+    c.out.clear()
+    assert c.get_all(":1.9", "/a", "org.x.Y", 2) && c.asks("GetAll", "s", "org.x.Y")
+    c.out.clear()
+    assert c.request_name("org.x.Y", 4, 3) && c.asks("RequestName", "su", "org.x.Y\0\x04\0\0\0")
+}
+
+test "an answer that does not say who sent it is taken" {
+    let c = signed_in()
+    let _ = c.get_all(":1.5", "/a", "a.b", 1)
+    let _ = c.feed(Sent { kind: RETURN, from: "", answers: 2 }.bytes())
+    assert c.tale() == "reply 1 ;" && c.forged == 0
+}
+
+test "names past the most are left out" {
+    let w = Writer.new()
+    let a = w.array(4)
+    for _ in 0..4100u64 { w.text(":1.1") }
+    w.close(a)
+    let n: u64 = 0
+    assert each_name("as", w.out, |_x| n += 1) && n == 4096
+}
+
+test "signing in" {
+    let c = Conn.new()
+    assert c.out.out.view_of().eq(b"\0AUTH EXTERNAL\r\n")
+    c.sent(c.out.out.len())
+    assert c.out.out.len() == 0
+    assert c.feed(b"DATA\r") && c.next() is .None && c.out.out.len() == 0
+    assert c.feed(b"\n") && c.next() is .None && c.out.out.view_of().eq(b"DATA\r\n")
+    c.sent(6)
+    assert c.feed(b"OK 1234deadbeef\r\n") && c.next() is .None
+    assert c.out.out.view_of().starts_with(b"BEGIN\r\n")
+    c.sent(7)
+    let .Some(m) = parse(c.out.out, false) else { std.r#test.fail_msg("no hello"); return }
+    assert m.kind == CALL && m.member.of(c.out.out).eq(b"Hello") && m.destination.of(c.out.out).eq(BUS) && m.serial == 1
+    assert !c.live()
+    // Nothing can be asked before the bus lets us in.
+    assert !c.list_names(5)
+    assert c.feed(Sent { kind: RETURN, from: BUS, answers: 1, signature: "s", body: body_text(US) }.bytes())
+    assert c.tale() == "ready 0 ;" && c.live() && c.name.view_of().eq(US) && c.waiting_calls() == 0
+}
+
+/// What a bus may say while we sign in.
+priv fn said(i: u64) -> Vec<u8> {
+    match i {
+        0 => b"DATA\r\n".to_vec()
+        1 => b"OK 12\r\n".to_vec()
+        2 => Sent { kind: RETURN, from: BUS, answers: 1, signature: "s", body: body_text(US) }.bytes()
+        3 => b"DATA 00\r\n".to_vec()
+        4 => b"REJECTED EXTERNAL\r\n".to_vec()
+        5 => b"DATAX\r\n".to_vec()
+        6 => Sent { kind: ERROR, from: BUS, answers: 1, error: "a.b.No" }.bytes()
+        7 => Sent { kind: RETURN, from: BUS, answers: 1, signature: "s", body: body_text("no name") }.bytes()
+        8 => Sent { kind: SIGNAL, from: BUS, path: "/a", interface: "a.b", member: "C" }.bytes()
+        9 => Sent { kind: RETURN, from: BUS, answers: 2, signature: "s", body: body_text(US) }.bytes()
+        _ => b"OK\r\n".to_vec()
+    }
+}
+
+test "every order of up to four answers while signing in" {
+    let lets_in: u64 = 0
+    for n in 0..11u64 * 11 * 11 * 11 {
+        let c = Conn.new()
+        let left = n
+        // Where the bus is: 0 greeted, 1 data, 2 ok, 3 in, 9 lost.
+        let at: u64 = 0
+        for _ in 0..4 {
+            let i = left % 11
+            left /= 11
+            let _ = c.feed(said(i))
+            let tale = c.tale()
+            let was = at
+            if at == 0 { at = if i == 0 || i == 3 { 1 } else { 9 } }
+            else if at == 1 { at = if i == 1 { 2 } else { 9 } }
+            else if at == 2 { at = if i == 2 { 3 } else if i == 8 || i == 9 { 2 } else { 9 } }
+            else if at == 3 { at = if i == 2 || i >= 6 && i <= 9 { 3 } else { 9 } }
+            // A line is no message and a message no line, but these are too
+            // short to tell at once.
+            let line = i < 2 || i > 2 && i < 6 || i == 10
+            if at == 9 && c.stage != .Dead { assert line == (was >= 2) }
+            if at == 9 { break }
+            assert c.live() == (at == 3) && c.stage != .Dead
+            assert tale == (if at == 3 && was == 2 { "ready 0 ;" } else if was >= 2 && i == 8 { "signal 0 C;" } else { "" })
+        }
+        if c.live() { lets_in += 1 }
+    }
+    // Counted by hand: 14 that end well, 10 whose last is a short line.
+    assert lets_in == 24
+}
+
+test "a line with no end is not kept for ever" {
+    let c = Conn.new()
+    assert c.feed(Vec.filled<u8>(512, 'x')) && c.next() is .None && c.stage != .Dead
+    assert c.feed(b"x") && c.next() is .None && c.stage == .Dead && c.why.len() > 0
+}
+
+test "calls are answered by serial, in any order" {
+    let c = signed_in()
+    c.call(":1.9", "/a", "a.b", "One", "s", .Some(10))
+    c.out.text("x")
+    assert c.end()
+    let first = c.out.out.clone()
+    assert parse(first, false) is .Some(m) && m.serial == 2 && m.flags == 0 && m.signature.of(first).eq(b"s")
+    c.call("org.x.Y", "/a", "a.b", "Two", "", .Some(20))
+    assert c.end()
+    // One no one waits for.
+    c.out.clear()
+    c.call("org.x.Y", "/a", "a.b", "Three", "", .None)
+    assert c.end() && c.waiting_calls() == 2
+    assert parse(c.out.out, false) is .Some(m) && m.serial == 4 && m.flags == NO_REPLY
+    let _ = c.feed(Sent { kind: ERROR, answers: 3, error: "a.b.No" }.bytes())
+    let _ = c.feed(Sent { kind: RETURN, answers: 3 }.bytes())
+    let _ = c.feed(Sent { kind: RETURN, answers: 4 }.bytes())
+    let _ = c.feed(Sent { kind: RETURN, answers: 2 }.bytes())
+    assert c.tale() == "failed 20 a.b.No;reply 10 ;" && c.waiting_calls() == 0
+}
+
+test "only who was asked may answer" {
+    let c = signed_in()
+    let _ = c.get_all(":1.5", "/a", "a.b", 1)
+    let _ = c.get_all("org.x.Y", "/a", "a.b", 2)
+    let _ = c.list_names(3)
+    let _ = c.feed(Sent { kind: RETURN, answers: 2 }.bytes())
+    let _ = c.feed(Sent { kind: RETURN, answers: 4 }.bytes())
+    assert c.tale() == "" && c.forged == 2
+    // Whoever holds a well-known name, and the bus for anyone.
+    let _ = c.feed(Sent { kind: RETURN, answers: 3 }.bytes())
+    let _ = c.feed(Sent { kind: ERROR, from: BUS, answers: 2, error: "a.b.Gone" }.bytes())
+    let _ = c.feed(Sent { kind: RETURN, from: BUS, answers: 4 }.bytes())
+    assert c.tale() == "reply 2 ;failed 1 a.b.Gone;reply 3 ;" && c.forged == 2
+}
+
+test "calls to us are answered" {
+    let c = signed_in()
+    let _ = c.feed(Sent { kind: CALL, serial: 77, path: "/a", interface: "a.b", member: "Do", signature: "s", body: body_text("in") }.bytes())
+    let .Some(e) = c.next() else { std.r#test.fail_msg("no call"); return }
+    assert e.what == .Call && c.names(e, "a.b", "Do") && !c.names(e, "a.b", "Dont") && !c.names(e, "a.c", "Do")
+    assert read_text(c.text(e.m.signature), c.text(e.m.body)) is .Some(s) && s.of(c.text(e.m.body)).eq(b"in")
+    c.answer(e, "u")
+    c.out.u32(9)
+    assert c.end()
+    let out = c.out.out.clone()
+    let .Some(a) = parse(out, false) else { std.r#test.fail_msg("no answer"); return }
+    assert a.kind == RETURN && a.answers == 77 && a.destination.of(out).eq(b":1.9") && a.body.len() == 4
+    c.out.clear()
+    c.refuse(e, "a.b.No", "because")
+    let bad = c.out.out.clone()
+    let .Some(b) = parse(bad, false) else { std.r#test.fail_msg("no error"); return }
+    assert b.kind == ERROR && b.answers == 77 && b.error.of(bad).eq(b"a.b.No") && b.body.of(bad).eq(body_text("because"))
+    c.out.clear()
+    c.refuse(e, "a.b.No", "")
+    assert parse(c.out.out, false) is .Some(n) && n.signature.len() == 0 && n.body.len() == 0
+    c.out.clear()
+    c.signal("", "/a", "a.b", "Did", "")
+    assert c.end()
+    assert parse(c.out.out, false) is .Some(s) && s.kind == SIGNAL && s.destination.len() == 0
+}
+
+test "what cannot be sent is not waited for" {
+    let c = signed_in()
+    for (to, path, member) in [("", "/a", "M"), (":1.2", "", "M"), (":1.2", "/a", ""), ("bad", "/a", "M"), (":1.2", "a", "M"), (":1.2", "/a", "M.N")] {
+        c.call(to, path, "a.b", member, "", .Some(1))
+        assert !c.end() && c.out.out.len() == 0 && c.waiting_calls() == 0
+    }
+    // One begun and left.
+    c.call(":1.2", "/a", "a.b", "Left", "s", .Some(1))
+    assert c.list_names(2) && c.waiting_calls() == 1
+    assert parse(c.out.out, false) is .Some(m) && m.member.of(c.out.out).eq(b"ListNames")
+    for (path, interface, member) in [("", "a.b", "M"), ("/a", "", "M"), ("/a", "a.b", "")] {
+        c.signal("", path, interface, member, "")
+        assert !c.end()
+    }
+}
+
+test "64 calls wait at once, and no more" {
+    let c = signed_in()
+    for i in 0..64u64 { assert c.list_names(i) }
+    assert !c.list_names(64) && c.waiting_calls() == 64
+    // One without an answer still goes.
+    assert c.add_match("type='signal'", .None)
+    let _ = c.feed(Sent { kind: RETURN, from: BUS, answers: 12 }.bytes())
+    assert c.tale() == "reply 10 ;"
+    assert c.list_names(64) && c.waiting_calls() == 64
+}
+
+test "a call never answered is given up by its age" {
+    let c = signed_in()
+    c.now = 100
+    let _ = c.list_names(1)
+    c.now = 200
+    let _ = c.list_names(2)
+    assert c.give_up(100) is .None && c.give_up(101) == .Some(1) && c.give_up(200) is .None
+    let _ = c.feed(Sent { kind: RETURN, from: BUS, answers: 2 }.bytes())
+    assert c.tale() == "" && c.give_up(201) == .Some(2) && c.waiting_calls() == 0
+}
+
+test "serials go round without using 0" {
+    let c = signed_in()
+    c.serial = std.u32.MAX - 1
+    let _ = c.list_names(1)
+    let _ = c.list_names(2)
+    assert c.serial == 1
+    let _ = c.feed(Sent { kind: RETURN, from: BUS, answers: 1 }.bytes())
+    assert c.tale() == "reply 2 ;"
+}
+
+test "too long messages are stepped over, and who waits is told" {
+    let long = Vec.filled<u8>(1_048_576, 0)
+    let c = signed_in()
+    let _ = c.list_names(1)
+    let _ = c.list_names(2)
+    c.out.clear()
+    let room: u64 = 0
+    let d = Sent { kind: RETURN, from: BUS, answers: 2, signature: "ay", body: long.clone() }.bytes()
+    let tale = ""
+    // As it comes: in pieces, taking what is there after each.
+    let at: u64 = 0
+    while at < d.len() {
+        let n = std.num.min(d.len() - at, 10_000)
+        assert c.feed(d.view_range(at, at + n))
+        at += n
+        tale.push(c.tale())
+        room = std.num.max(room, c.input.len())
+    }
+    assert tale == "lost 1 ;" && c.skipped == 1 && room < 100_000
+    let _ = c.feed(Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "Long", signature: "ay", body: long.clone() }.bytes().view_range(0, 40_000))
+    assert c.tale() == "" && c.skipped == 2 && c.out.out.len() == 0
+    let c2 = signed_in()
+    let call = Sent { kind: CALL, serial: 55, path: "/a", interface: "a.b", member: "Long", signature: "ay", body: long }.bytes()
+    let from: u64 = 0
+    while from < call.len() {
+        let n = std.num.min(call.len() - from, 65_000)
+        assert c2.feed(call.view_range(from, from + n)) && c2.tale() == ""
+        from += n
+    }
+    let .Some(m) = parse(c2.out.out, false) else { std.r#test.fail_msg("not refused"); return }
+    assert m.kind == ERROR && m.answers == 55 && m.error.of(c2.out.out).eq(TOO_LONG)
+    // And it goes on.
+    let _ = c2.feed(Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "Next" }.bytes())
+    assert c2.tale() == "signal 0 Next;"
+}
+
+test "of a too long answer with unreadable fields only that one was is told" {
+    let c = signed_in()
+    let head: Vec<u8> = b"l\x02\0\x01\0\0\x10\0\x01\0\0\0\0\0\x02\0".to_vec()
+    let _ = c.feed(head)
+    assert c.tale() == ""
+    let d = signed_in()
+    let _ = d.list_names(1)
+    let _ = d.feed(head)
+    assert d.tale() == "lost some 0 ;"
+}
+
+test "room is made for what will be read, not for what is announced" {
+    // 100 MB, by its first bytes.
+    let c = signed_in()
+    let _ = c.feed(b"l\x04\0\x01\0\0\0\x06\x01\0\0\0\x10\0\0\0")
+    assert c.next() is .None && c.room().len() < 100_000
+    // One that will be read gets it at once; a line that looks like it, none.
+    let d = signed_in()
+    let _ = d.feed(b"l\x04\0\x01\0\0\x08\0\x01\0\0\0\x10\0\0\0")
+    assert d.next() is .None && d.room().len() >= 524_288
+    let e = Conn.new()
+    let _ = e.feed(b"l\x04\0\x01\0\0\x08\0\x01\0\0\0\x10\0\0\0")
+    assert e.room().len() < 100_000
+}
+
+test "larger messages are taken when asked for" {
+    let c = signed_in()
+    c.allow(4_000_000)
+    let _ = c.list_names(1)
+    let _ = c.feed(Sent { kind: RETURN, from: BUS, answers: 2, signature: "ay", body: Vec.filled<u8>(3_000_000, 0) }.bytes())
+    assert c.tale() == "reply 1 ;" && c.input.len() > 3_000_000
+    // Sent too.
+    c.signal("", "/a", "a.b", "C", "ay")
+    c.out.bytes(Vec.filled<u8>(3_000_000, 0))
+    assert c.end()
+    // And the room they took is given back.
+    let _ = c.room()
+    assert c.input.len() < 100_000
+}
+
+test "a bus that does not read is left" {
+    let c = signed_in()
+    c.allow(65_536)
+    while c.stage != .Dead && c.out.out.len() < 1_000_000 {
+        let _ = c.add_match("type='signal'", .None)
+        c.blocked()
+    }
+    assert c.stage == .Dead && c.out.out.len() < 140_000
+}
+
+test "garbage ends the connection, once" {
+    let c = signed_in()
+    let _ = c.feed(Vec.filled<u8>(16, 'x'))
+    assert c.next() is .None && c.stage == .Dead
+    let why = c.why.clone()
+    c.fail("other")
+    assert c.why == why && !c.list_names(1) && c.next() is .None
+}
+
+test "what the bus says" {
+    let c = signed_in()
+    let _ = c.request_name("org.x.Y", REPLACE | NO_QUEUE, 1)
+    let out = c.out.out.clone()
+    let .Some(m) = parse(out, false) else { std.r#test.fail_msg("malformed"); return }
+    let r = Reader.new()
+    let body = m.body.of(out)
+    assert r.text(body).of(body).eq(b"org.x.Y") && r.u32(body) == 6 && r.done(body)
+    for (x, ours) in [(1u32, true), (2, false), (3, false), (4, true)] {
+        let w = Writer.new()
+        w.u32(x)
+        let d = signed_in()
+        let _ = d.list_names(1)
+        let _ = d.feed(Sent { kind: RETURN, from: BUS, answers: 2, signature: "u", body: w.out }.bytes())
+        let .Some(e) = d.next() else { std.r#test.fail_msg("no answer"); return }
+        assert d.granted(e) == ours
+    }
+    let w = Writer.new()
+    let a = w.array(4)
+    for s in ["org.a.B", "not a name", ":1.4"] { w.text(s) }
+    w.close(a)
+    let names = ""
+    assert each_name("as", w.out, |n| names.push(std.text.from_utf8_lossy(n)))
+    assert names == "org.a.B:1.4" && !each_name("s", w.out, |_n| {}) && !each_name("as", w.out.view_range(0, w.out.len() - 1), |_n| {})
+    assert read_owner("s", body_text(":1.4")) is .Some(_) && read_owner("s", body_text("4")) is .None && read_owner("u", body_text(":1.4")) is .None
+    for (name, old, new, good) in [("a.b", "", ":1.4", true), ("a.b", ":1.4", "", true), ("", "", ":1.4", false), ("a.b", "x", "", false), ("a.b", "", "x", false)] {
+        let o = Writer.new()
+        o.text(name)
+        o.text(old)
+        o.text(new)
+        assert (read_owner_change(o.out) is .Some(_)) == good
+        assert read_owner_change(o.out.view_range(0, o.out.len() - 1)) is .None
+    }
+    // Set: the value goes in a variant.
+    c.out.clear()
+    c.set(":1.4", "/a", "a.b", "P", "b", .None)
+    c.out.bool(true)
+    assert c.end()
+    let set = c.out.out.clone()
+    let .Some(s) = parse(set, false) else { std.r#test.fail_msg("malformed"); return }
+    let v = Reader.new()
+    v.skip(s.body.of(set), s.signature.of(set))
+    assert v.done(s.body.of(set)) && s.signature.of(set).eq(b"ssv") && s.body.of(set).ends_with(b"\x01b\0\0\0\0\x01\0\0\0")
+}
+
+@budget(max_heap_allocs: 0)
+priv fn round(mut c: Conn, reply: [u8], signal: [u8]) -> bool {
+    let sent = c.get_all(":1.9", "/a", "a.b", 7)
+    c.serial = 2
+    c.sent(c.out.out.len())
+    let got: u64 = 0
+    if !c.feed(reply) || !c.feed(signal) { return false }
+    while c.next() is .Some(e) {
+        if e.what == .Reply && e.token == 7 { got += 1 }
+        if e.what == .Signal && c.names(e, "a.b", "C") { got += 1 }
+    }
+    // The next round's serial is the same again.
+    c.serial = 1
+    sent && got == 2
+}
+
+test "a warm round trip allocates nothing" {
+    let c = signed_in()
+    let reply = Sent { kind: RETURN, answers: 2, signature: "s", body: body_text("value") }.bytes()
+    let signal = Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "C" }.bytes()
+    // The first makes the room, outside the budget.
+    let _ = c.get_all(":1.9", "/a", "a.b", 7)
+    let _ = c.feed(reply)
+    assert c.tale() == "reply 7 ;"
+    c.out.clear()
+    c.serial = 1
+    for _ in 0..100 { assert round(mut c, reply, signal) }
+}

@@ -1,0 +1,184 @@
+/// The order floating windows are drawn in, and which of them show.
+///
+/// It is the stack's, but a window's own floating dialogs are drawn above it
+/// whatever the stack says: a dialog hidden under the window it blocks looks
+/// like a hang. Each window gets a level, the higher of its own place and its
+/// parent's level, and a depth, its parent's plus one. Drawn by (level, depth,
+/// place), every window comes after its parent, however long the chain.
+namespace scoot_core
+
+/// Working space of `drawing_order`, by place in the stack.
+@derive(Default)
+priv struct Order {
+    by_id: Vec<(WindowId, u64)> = []
+    parent: Vec<Option<u64>> = []
+    level: Vec<u64> = []
+    depth: Vec<u64> = []
+    /// Whether it descends from the covering window.
+    dialog: Vec<bool> = []
+    visit: Vec<Visit> = []
+    path: Vec<u64> = []
+    /// (level, depth, place), sorted: the drawing order.
+    keys: Vec<(u64, u64, u64)> = []
+}
+
+@derive(Copy, Eq)
+priv enum Visit { New, Open, Done }
+
+/// How far dialogs of dialogs are followed: far more than any app nests, and an end for links that loop.
+const MAX_PARENT_WALK: u64 = 16
+
+/// What hides parts of a workspace.
+@derive(Copy)
+priv struct Veil {
+    /// The focused window, when it covers.
+    under: Option<WindowId> = .None
+    /// The place of the topmost covering window under a floating focus: it and what is above it show.
+    shown: Option<u64> = .None
+}
+
+priv fn veil_of(all: Map<WindowId, Window>, ws: Workspace) -> Veil {
+    let v = Veil {}
+    let .Some(id) = ws_focused(ws) else { return v }
+    if fullscreen_in(all, id) || maximized_in(all, id) { v.under = .Some(id) }
+    if !floats_focused(ws) || fullscreen_in(all, id) { return v }
+    let i = ws.floating.len()
+    while i > 0 {
+        i -= 1
+        if fullscreen_in(all, ws.floating[i]) || maximized_in(all, ws.floating[i]) {
+            v.shown = .Some(i)
+            break
+        }
+    }
+    v
+}
+
+priv fn shows(all: Map<WindowId, Window>, v: Veil, id: WindowId, place: u64, dialog: bool, above: bool) -> bool {
+    if v.under is .Some(cover) {
+        // A maximized dialog shows, above its parent. A fullscreen one would
+        // have the focus; one left here is in a loop of parents, and waits.
+        return id == cover || dialog && !fullscreen_in(all, id)
+    }
+    if above || v.shown == Option<u64>.Some(place) { return true }
+    v.shown is .None && !fullscreen_in(all, id) && !maximized_in(all, id)
+}
+
+priv fn place_floating(w: World, o: Output, ws: Workspace, active: bool, v: Veil, mut s: Order, mut out: Vec<Placement>) {
+    if !lifts_any(w.windows, ws, v.under) {
+        for i in 0..ws.floating.len() {
+            let id = ws.floating[i]
+            let dialog = v.under is .Some(cover) && descends_from(w.windows, id, cover)
+            let above = v.shown is .Some(at) && i > at
+            place_float(w, o, id, active && shows(w.windows, v, id, i, dialog, above), mut out)
+        }
+        return
+    }
+    drawing_order(w.windows, ws, v.under, mut s)
+    let above = false
+    for k in s.keys {
+        let i = k.2
+        let id = ws.floating[i]
+        place_float(w, o, id, active && shows(w.windows, v, id, i, s.dialog[i], above), mut out)
+        if v.shown == Option<u64>.Some(i) { above = true }
+    }
+}
+
+/// Whether `id` is a dialog of `ancestor`, or a dialog of a dialog of it.
+priv fn descends_from(all: Map<WindowId, Window>, id: WindowId, ancestor: WindowId) -> bool {
+    let at = id
+    for _ in 0..MAX_PARENT_WALK {
+        let .Some(parent) = parent_of(all, at) else { return false }
+        if parent == ancestor { return true }
+        at = parent
+    }
+    false
+}
+
+priv fn parent_of(all: Map<WindowId, Window>, id: WindowId) -> Option<WindowId> { if all.get_view(id) is .Some(win) { win.info.parent } else { .None } }
+
+/// Whether the drawing order can differ from the stack: some parent floats, or a
+/// dialog of the covering window is below it (through a tiled window, perhaps).
+priv fn lifts_any(all: Map<WindowId, Window>, ws: Workspace, under: Option<WindowId>) -> bool {
+    if ws.floating.len() <= 1 { return false }
+    for id in ws.floating { if parent_of(all, id) is .Some(parent) && parent != id && floating_in(all, parent) { return true } }
+    let .Some(cover) = under else { return false }
+    let .Some(c) = index_of(ws.floating, cover) else { return false }
+    for i in 0..c { if descends_from(all, ws.floating[i], cover) { return true } }
+    false
+}
+
+priv fn place_in(by_id: Vec<(WindowId, u64)>, id: WindowId) -> Option<u64> {
+    let (lo, hi): (u64, u64) = (0, by_id.len())
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if by_id[mid].0.n < id.n { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < by_id.len() && by_id[lo].0 == id { .Some(by_id[lo].1) } else { .None }
+}
+
+/// Every place exactly once, whatever the parents say: a link that closes a loop is dropped.
+priv fn drawing_order(all: Map<WindowId, Window>, ws: Workspace, under: Option<WindowId>, mut s: Order) {
+    let n = ws.floating.len()
+    s.by_id.clear()
+    s.parent.clear()
+    s.level.clear()
+    s.depth.clear()
+    s.dialog.clear()
+    s.visit.clear()
+    s.keys.clear()
+    for i in 0..n { s.by_id.push((ws.floating[i], i)) }
+    s.by_id.sort_unstable()
+    for i in 0..n {
+        let parent: Option<u64> = if parent_of(all, ws.floating[i]) is .Some(id) { place_in(s.by_id, id) } else { .None }
+        s.parent.push(if parent == Option<u64>.Some(i) { .None } else { parent })
+        s.level.push(0)
+        s.depth.push(0)
+        s.dialog.push(false)
+        s.visit.push(.New)
+    }
+    for start in 0..n {
+        // Up to the first window already done or without a parent, then back down.
+        s.path.clear()
+        let at = start
+        while s.visit[at] is .New {
+            s.visit[at] = .Open
+            s.path.push(at)
+            let .Some(parent) = s.parent[at] else { break }
+            if s.visit[parent] is .Open {
+                s.parent[at] = .None
+                break
+            }
+            at = parent
+        }
+        while s.path.try_pop() is .Some(i) {
+            if s.parent[i] is .Some(p) {
+                s.level[i] = std.num.max(i, s.level[p])
+                s.depth[i] = s.depth[p] + 1
+                s.dialog[i] = under is .Some(cover) && (ws.floating[p] == cover || s.dialog[p])
+            } else {
+                s.level[i] = i
+                s.dialog[i] = under is .Some(cover) && descends_from(all, ws.floating[i], cover)
+            }
+            s.visit[i] = .Done
+        }
+    }
+    // A dialog that descends from the covering window through a tiled one has no level from it.
+    if under is .Some(cover) && index_of(ws.floating, cover) is .Some(c) {
+        let above = s.level[c] + 1
+        for i in 0..n { if i != c && s.dialog[i] { s.level[i] = std.num.max(s.level[i], above) } }
+    }
+    for i in 0..n { s.keys.push((s.level[i], s.depth[i], i)) }
+    s.keys.sort_unstable()
+}
+
+priv fn place_float(w: World, o: Output, id: WindowId, shown: bool, mut out: Vec<Placement>) {
+    let .Some(win) = w.windows.get_view(id) else { return }
+    if win.fullscreen is .Some(_) || win.maximized is .Some(_) {
+        let full = win.fullscreen is .Some(_)
+        let rect = cover_frame(w, o, if full { .Fullscreen } else { .Maximized })
+        out.push(Placement { id, output: o.id, rect, visible: shown, fullscreen: full, maximized: !full, floating: true, requested: .Some(rect.size()) })
+        return
+    }
+    let p = float_frame(win, o)
+    out.push(Placement { id, output: o.id, rect: p.rect, visible: shown && p.sized && p.fits, floating: true, requested: p.requested })
+}

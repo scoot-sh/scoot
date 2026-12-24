@@ -1,0 +1,88 @@
+/// Focus and dialogs: a window its own fullscreen or maximized dialog covers cannot be used, so the dialog has the focus.
+namespace scoot_core
+
+/// The place of the topmost dialog of `focused` that covers it.
+priv fn covering_dialog(all: Map<WindowId, Window>, ws: Workspace, focused: WindowId, mut s: Order) -> Option<u64> {
+    let full = fullscreen_in(all, focused)
+    let any = false
+    for id in ws.floating { if covers(all, id, focused, full) { any = true } }
+    if !any { return .None }
+    drawing_order(all, ws, .Some(focused), mut s)
+    let k = s.keys.len()
+    while k > 0 {
+        k -= 1
+        let i = s.keys[k].2
+        if s.dialog[i] && covers(all, ws.floating[i], focused, full) { return .Some(i) }
+    }
+    .None
+}
+
+/// A maximized window does not cover a fullscreen one.
+priv fn covers(all: Map<WindowId, Window>, id: WindowId, focused: WindowId, full: bool) -> bool {
+    id != focused && (fullscreen_in(all, id) || !full && maximized_in(all, id))
+}
+
+/// Gives the focus on to covering dialogs, on every output.
+priv fn settle_dialogs(mut w: World) {
+    for o in 0..w.outputs.len() {
+        let a = w.outputs[o].active
+        for _ in 0..MAX_PARENT_WALK {
+            let .Some(focused) = ws_focused(w.outputs[o].workspaces[a]) else { break }
+            let .Some(i) = covering_dialog(w.windows, w.outputs[o].workspaces[a], focused, mut w.scratch.order) else { break }
+            focus_floating(mut w.outputs[o].workspaces[a], i)
+        }
+    }
+}
+
+priv fn floating_has_focus(w: World) -> bool { w.focused < w.outputs.len() && floats_focused(w.outputs[w.focused].workspaces[w.outputs[w.focused].active]) }
+
+/// To the next floating window that no dialog of its own covers.
+priv fn cycle_floating_focus(mut w: World, dir: Vertical) {
+    let o = w.focused
+    if o >= w.outputs.len() { return }
+    let a = w.outputs[o].active
+    for _ in 0..MAX_PARENT_WALK {
+        cycle_floating(mut w.outputs[o].workspaces[a], dir)
+        let n = w.outputs[o].workspaces[a].floating.len()
+        if n == 0 { break }
+        let top = w.outputs[o].workspaces[a].floating[n - 1]
+        if covering_dialog(w.windows, w.outputs[o].workspaces[a], top, mut w.scratch.order) is .None { break }
+    }
+    fix_view(mut w, o)
+}
+
+/// Whether the focused floating window is a dialog that covers the strip's
+/// focused window: leaving it for that window would only bring the focus back.
+priv fn covers_strip(mut w: World) -> bool {
+    if !floating_has_focus(w) { return false }
+    let o = w.focused
+    let a = w.outputs[o].active
+    let .Some(strip) = strip_focused(w.outputs[o].workspaces[a]) else { return false }
+    covering_dialog(w.windows, w.outputs[o].workspaces[a], strip, mut w.scratch.order) == Option<u64>.Some(w.outputs[o].workspaces[a].floating.len() - 1)
+}
+
+/// Left or right from a floating window: back to the strip, past the window it covers.
+priv fn leave_floating(mut w: World, dir: Horizontal) {
+    let covered = covers_strip(mut w)
+    toggle_floating_focus(mut w)
+    if !covered { return }
+    let o = w.focused
+    focus_column(mut w.outputs[o].workspaces[w.outputs[o].active], dir)
+    fix_view(mut w, o)
+}
+
+/// Up or down from a floating window: to the next one, or along the stack of the window it covers.
+priv fn vertical_from_floating(mut w: World, dir: Vertical) {
+    if covers_strip(mut w) {
+        let o = w.focused
+        let a = w.outputs[o].active
+        let c = w.outputs[o].workspaces[a].focused
+        let at = w.outputs[o].workspaces[a].columns[c].focused
+        if step(at, w.outputs[o].workspaces[a].columns[c].windows.len(), dir is .Down) != at {
+            w.outputs[o].workspaces[a].floating_focused = false
+            focus_stacked(mut w.outputs[o].workspaces[a], dir)
+            return
+        }
+    }
+    cycle_floating_focus(mut w, dir)
+}

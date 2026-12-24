@@ -1,0 +1,82 @@
+/// A tray icon's menu: `com.canonical.dbusmenu`'s `GetLayout`.
+namespace dbus.menu
+
+/// Deeper or longer menus are refused, not cut.
+pub const MAX_LEVELS: u64 = 8
+pub const MAX_ROWS: u64 = 64
+pub const SIGNATURE: str = "u(ia{sv}av)"
+
+@derive(Copy, Eq, Show)
+pub enum Mark { None, Check, Radio }
+
+@derive(Copy, Eq)
+pub struct Row {
+    pub id: i32
+    /// 0 for the menu itself, 1 for its rows, 2 for a submenu's.
+    pub level: u64
+    pub label: Option<dbus.Span> = .None
+    pub enabled: bool = true
+    pub visible: bool = true
+    pub separator: bool = false
+    pub mark: Mark = .None
+    /// 1 is on, 0 off, anything else undecided.
+    pub state: i32 = 0
+    /// It opens a submenu, whose rows may be left out until asked for.
+    pub submenu: bool = false
+}
+
+/// Reads the menu into `rows`, each followed by its submenu's, and returns its
+/// revision; nothing if it is malformed. Row 0 is the menu itself.
+pub fn read(signature: [u8], d: [u8], mut rows: Vec<Row>) -> Option<u32> {
+    rows.clear()
+    if !signature.eq(SIGNATURE) { return .None }
+    let r = dbus.Reader.new()
+    let revision = r.u32(d)
+    read_row(mut r, d, 0, mut rows)
+    if r.done(d) { .Some(revision) } else { .None }
+}
+
+priv fn read_row(mut r: dbus.Reader, d: [u8], level: u64, mut rows: Vec<Row>) {
+    if level > MAX_LEVELS || rows.len() == MAX_ROWS { r.bad = true }
+    if r.bad { return }
+    r.enter(d)
+    let row = Row { id: r.i32(d), level }
+    let end = r.array(d, 8)
+    while r.more(end) {
+        let (key, type) = r.entry(d)
+        let k = key.of(d)
+        let t = type.of(d)
+        if t.eq(b"s") {
+            let s = r.text(d)
+            let v = s.of(d)
+            if k.eq(b"label") { row.label = .Some(s) }
+            else if k.eq(b"type") { row.separator = v.eq(b"separator") }
+            else if k.eq(b"toggle-type") { row.mark = if v.eq(b"checkmark") { .Check } else if v.eq(b"radio") { .Radio } else { .None } }
+            else if k.eq(b"children-display") { row.submenu = v.eq(b"submenu") }
+        } else if t.eq(b"b") {
+            let x = r.bool(d)
+            if k.eq(b"enabled") { row.enabled = x } else if k.eq(b"visible") { row.visible = x }
+        } else if t.eq(b"i") && k.eq(b"toggle-state") {
+            row.state = r.i32(d)
+        } else {
+            r.skip(d, t)
+        }
+        r.leave()
+    }
+    if r.bad { return }
+    rows.push(row)
+    let last = r.array(d, 1)
+    while r.more(last) {
+        if !r.signature(d).of(d).eq(b"(ia{sv}av)") { r.bad = true }
+        read_row(mut r, d, level + 1, mut rows)
+    }
+    r.leave()
+}
+
+/// The revision in a `LayoutUpdated` signal.
+pub fn read_updated(signature: [u8], d: [u8]) -> Option<u32> {
+    let r = dbus.Reader.new()
+    let revision = r.u32(d)
+    if signature.eq(b"ui") { let _ = r.i32(d) } else if !signature.eq(b"u") { return .None }
+    if r.done(d) { .Some(revision) } else { .None }
+}

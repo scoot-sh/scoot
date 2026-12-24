@@ -1,0 +1,429 @@
+/// One connection to a bus: what to send for what came. It does no input or
+/// output of its own, so the tests can put it through every order of events.
+///
+/// Whoever holds it sends `out`, reads into `room`, and takes each `next`
+/// event before reading again: an event's spans are into `input`, and hold only
+/// until then. Once warm nothing here allocates.
+namespace dbus
+
+pub const BUS: str = "org.freedesktop.DBus"
+pub const BUS_PATH: str = "/org/freedesktop/DBus"
+pub const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+/// The answer to a call too long to be read, so its caller need not wait.
+pub const TOO_LONG: str = "org.freedesktop.DBus.Error.LimitsExceeded"
+
+/// Calls that may wait for their answers at once.
+pub const MAX_WAITING: u64 = 64
+/// How much is made room for at once, and the least there is to read into.
+const READ: u64 = 16_384
+const LEAST: u64 = 4096
+/// A buffer a large message left behind is given back past this.
+const KEEP: u64 = 65_536
+/// Header fields longer than this are not read to see what a too long message
+/// answers.
+const MAX_FIELDS: u64 = 65_536
+const MAX_LINE: u64 = 512
+
+@derive(Copy, Eq, Hash)
+pub enum Stage {
+    /// Signing in: `AUTH` was sent, then `DATA`, then `Hello`.
+    Auth
+    Data
+    Hello
+    Live
+    Dead
+}
+
+@derive(Copy, Eq, Show)
+pub enum What {
+    /// The bus has let us in; calls can be made.
+    Ready
+    /// The answer to our call `token`, or its failure, named by `error`.
+    Reply
+    Failed
+    /// Our call `token` was answered with more than is read here.
+    Lost
+    /// So was a call of ours, but which one is not known.
+    LostSome
+    Signal
+    /// Someone calls us: answer with `answer` or `refuse`.
+    Call
+}
+
+@derive(Copy)
+pub struct Event {
+    pub what: What
+    pub token: u64 = 0
+    pub m: Message = Message { kind: 0, flags: 0, serial: 0 }
+}
+
+/// A call not answered yet; the slot is free when `serial` is 0.
+@derive(Eq, Hash)
+priv struct Waiting {
+    serial: u32 = 0
+    token: u64 = 0
+    since: u64 = 0
+    /// Who alone may answer, when that is known.
+    callee: Vec<u8> = []
+}
+
+@derive(Eq, Hash)
+pub struct Conn {
+    pub stage: Stage = .Auth
+    /// Why it is dead.
+    pub why: str = ""
+    /// To be sent, in order; tell `sent` how much went.
+    pub out: Writer = Writer {}
+    pub input: Vec<u8> = []
+    /// What came and is not taken is `input[at..have]`.
+    priv at: u64 = 0
+    priv have: u64 = 0
+    /// Longer messages are stepped over.
+    pub most: u64 = 1_048_576
+    /// How much of such a message is still to come or be dropped.
+    priv discard: u64 = 0
+    priv serial: u32 = 0
+    priv waiting: Vec<Waiting> = []
+    /// The slot of the call being written.
+    priv writing: Option<u64> = .None
+    /// Our own name on the bus.
+    pub name: Vec<u8> = []
+    /// The time, in any unit, as the holder last set it.
+    pub now: u64 = 0
+    /// Messages too long to read, and answers from someone we did not ask.
+    pub skipped: u64 = 0
+    pub forged: u64 = 0
+}
+
+/// A connection just opened, with the greeting ready to send.
+pub fn Conn.new() -> Conn {
+    let c = Conn {}
+    c.out.out.push_bytes(b"\x00AUTH EXTERNAL\r\n")
+    c
+}
+
+/// Takes messages of up to `most` bytes, not the usual 1 MiB.
+pub fn Conn.allow(mut c: Conn, most: u64) {
+    c.most = std.num.clamp(most, 65_536, MAX_WIRE)
+    c.out.most = c.most
+}
+
+pub fn Conn.live(c: Conn) -> bool { c.stage == .Live }
+
+pub fn Conn.fail(mut c: Conn, why: str) {
+    if c.stage == .Dead { return }
+    c.stage = .Dead
+    c.why = why.clone()
+}
+
+/// The bytes a span of an event names.
+pub fn Conn.text(c: Conn, s: Span) -> [u8] from { c } { s.of(c.input) }
+
+/// Whether `s` is exactly `text`.
+pub fn Conn.is(c: Conn, s: Span, text: [u8]) -> bool { s.of(c.input).eq(text) }
+
+/// Whether the event is `interface`'s `member`.
+pub fn Conn.names(c: Conn, e: Event, interface: [u8], member: [u8]) -> bool {
+    c.is(e.m.member, member) && c.is(e.m.interface, interface)
+}
+
+/// Where to read more into, once every event was taken; then say `arrived`.
+/// Empty when they were not and no more will be held.
+pub fn Conn.room(mut c: Conn) -> Span {
+    if c.at > 0 {
+        c.input.copy_within(0, c.at, c.have - c.at)
+        c.have -= c.at
+        c.at = 0
+    }
+    if c.have >= c.most + READ { return Span {} }
+    if c.have == 0 && c.input.len() > KEEP { c.input = [] }
+    let whole = message_len(c.input.view_range(0, c.have))
+    let known = whole > 0 && whole.to_u64() <= c.most && c.stage != .Auth && c.stage != .Data
+    let want = std.num.max(if known { whole.to_u64() } else { 0 }, c.have + LEAST)
+    if c.input.len() < want { c.input.resize_u8(std.num.max(want, c.have + READ), 0) }
+    Span { from: c.have, to: c.input.len() }
+}
+
+/// `n` bytes were read into `room`.
+pub fn Conn.arrived(mut c: Conn, n: u64) { c.have = std.num.min(c.have + n, c.input.len()) }
+
+/// Takes in bytes read elsewhere; false when they are more than is held.
+pub fn Conn.feed(mut c: Conn, d: [u8]) -> bool {
+    let from: u64 = 0
+    while from < d.len() {
+        let room = c.room()
+        let n = std.num.min(room.len(), d.len() - from)
+        if n == 0 { return false }
+        c.input.copy_from_slice(room.from, d, from, n)
+        c.arrived(n)
+        from += n
+    }
+    true
+}
+
+/// `n` bytes of `out` were sent.
+pub fn Conn.sent(mut c: Conn, n: u64) { c.out.sent(n) }
+
+/// The bus takes no more for now. One that never reads must not have us pile
+/// up answers for it.
+pub fn Conn.blocked(mut c: Conn) {
+    if c.out.out.len() > 2 * c.most { c.fail("the bus stopped reading") }
+}
+
+/// What happened next; `None` when more must be read first.
+pub fn Conn.next(mut c: Conn) -> Option<Event> {
+    while c.stage != .Dead {
+        if c.stage == .Auth || c.stage == .Data {
+            if !c.sign_in() { return .None }
+            continue
+        }
+        if c.discard > 0 {
+            let n = std.num.min(c.discard, c.have - c.at)
+            c.at += n
+            c.discard -= n
+            if c.discard > 0 { return .None }
+        }
+        let len = message_len(c.input.view_range(c.at, c.have))
+        if len < 0 {
+            c.fail("the bus sent something that is no message")
+            return .None
+        }
+        let whole = len.to_u64()
+        if whole == 0 { return .None }
+        if whole > c.most {
+            if !c.too_long_known() { return .None }
+            let e = c.too_long()
+            c.discard = whole
+            c.skipped += 1
+            if e is .Some(_) {
+                if c.stage == .Hello { c.fail("the bus refused us") } else { return e }
+            }
+            continue
+        }
+        if c.have - c.at < whole { return .None }
+        let from = c.at
+        c.at += whole
+        let e = c.take(from)
+        if e is .Some(_) { return e }
+    }
+    .None
+}
+
+/// Acts on the bus's next line; false if it is not all there.
+priv fn Conn.sign_in(mut c: Conn) -> bool {
+    let end = c.input.view_of().find(c.at, c.have, b"\r\n")
+    if end == c.have {
+        if c.have - c.at > MAX_LINE { c.fail("the bus sent too long a line") }
+        return false
+    }
+    // It has nothing more to say until answered.
+    if end + 2 != c.have {
+        c.fail("the bus answered out of turn")
+        return false
+    }
+    let line = Span { from: c.at, to: end }
+    c.at = c.have
+    if c.stage == .Auth {
+        if !c.is(line, "DATA") && !c.text(line).starts_with(b"DATA ") {
+            c.fail(if c.text(line).starts_with(b"REJECTED") { "the bus does not know this user" } else { "the bus answered out of turn" })
+            return false
+        }
+        c.out.out.push_bytes(b"DATA\r\n")
+        c.stage = .Data
+        return true
+    }
+    if !c.text(line).starts_with(b"OK ") {
+        c.fail("the bus does not know this user")
+        return false
+    }
+    c.out.out.push_bytes(b"BEGIN\r\n")
+    c.stage = .Hello
+    c.start_call(BUS, BUS_PATH, BUS, "Hello", "", .Some(0))
+    let _ = c.end()
+    true
+}
+
+/// The slot of the call that `m`, at `from`, answers. Only whoever was called
+/// may answer, or the bus for one that went away.
+priv fn Conn.answered(mut c: Conn, m: Message, from: u64) -> Option<u64> {
+    if m.answers == 0 { return .None }
+    for i in 0..c.waiting.len() {
+        if c.waiting[i].serial != m.answers { continue }
+        let sender = Span { from: from + m.sender.from, to: from + m.sender.to }
+        if sender.len() > 0 && c.waiting[i].callee.len() > 0 && !c.is(sender, c.waiting[i].callee) && !c.is(sender, BUS) {
+            c.forged += 1
+            return .None
+        }
+        c.waiting[i].serial = 0
+        return .Some(i)
+    }
+    .None
+}
+
+/// Whether enough of a too long message is here to see what it answers.
+priv fn Conn.too_long_known(c: Conn) -> bool {
+    let fields = fields_end(c.input.view_range(c.at, c.have))
+    fields > MAX_FIELDS || c.have - c.at >= fields
+}
+
+/// Tells who waits for it that a message is too long: us, or its sender.
+priv fn Conn.too_long(mut c: Conn) -> Option<Event> {
+    let from = c.at
+    let kind = c.input[from + 1]
+    let fields = fields_end(c.input.view_range(from, c.have))
+    let read: Option<Message> = if fields > MAX_FIELDS { .None } else { parse(c.input.view_range(from, from + fields), true) }
+    let .Some(m) = read else {
+        let ours = (kind == RETURN || kind == ERROR) && c.waiting_calls() > 0
+        return if ours { .Some(Event { what: .LostSome }) } else { .None }
+    }
+    if m.kind == CALL && m.sender.len() > 0 && m.flags & NO_REPLY == 0 {
+        c.refuse(Event { what: .Call, m: m.at(from) }, TOO_LONG, "")
+    }
+    if m.kind != RETURN && m.kind != ERROR { return .None }
+    let .Some(i) = c.answered(m, from) else { return .None }
+    .Some(Event { what: .Lost, token: c.waiting[i].token })
+}
+
+/// Every span, moved `by`.
+priv fn Message.at(m: Message, by: u64) -> Message {
+    Message {
+        path: m.path.moved(by), interface: m.interface.moved(by), member: m.member.moved(by), error: m.error.moved(by),
+        destination: m.destination.moved(by), sender: m.sender.moved(by), signature: m.signature.moved(by), body: m.body.moved(by),
+        ..m
+    }
+}
+
+priv fn Span.moved(s: Span, by: u64) -> Span { Span { from: s.from + by, to: s.to + by } }
+
+/// Sorts the whole message at `from`, up to `at`.
+priv fn Conn.take(mut c: Conn, from: u64) -> Option<Event> {
+    let .Some(m) = parse(c.input.view_range(from, c.at), false) else { return .None }
+    let what: What = .Signal
+    let token: u64 = 0
+    if m.kind == CALL {
+        what = .Call
+    } else if m.kind != SIGNAL {
+        let .Some(i) = c.answered(m, from) else { return .None }
+        token = c.waiting[i].token
+        what = if m.kind == ERROR { .Failed } else { .Reply }
+    }
+    let e = Event { what, token, m: m.at(from) }
+    if c.stage == .Hello && (what == .Reply || what == .Failed) { return c.welcome(e) }
+    .Some(e)
+}
+
+/// `Hello` was answered: with our name, if all is well.
+priv fn Conn.welcome(mut c: Conn, e: Event) -> Option<Event> {
+    let r = Reader {}
+    let body = c.text(e.m.body)
+    let name = r.text(body)
+    let good = e.what == .Reply && c.is(e.m.signature, "s") && !r.bad && is_bus_name(name.of(body))
+    if !good {
+        c.fail("the bus refused us")
+        return .None
+    }
+    c.name.clear()
+    c.name.push_bytes(c.input.view_range(e.m.body.from + name.from, e.m.body.from + name.to))
+    c.stage = .Live
+    .Some(Event { what: .Ready })
+}
+
+priv fn Conn.next_serial(mut c: Conn) -> u32 {
+    c.serial = if c.serial == std.u32.MAX { 1 } else { c.serial + 1 }
+    c.serial
+}
+
+/// How many calls wait for an answer.
+pub fn Conn.waiting_calls(c: Conn) -> u64 {
+    let n: u64 = 0
+    for w in c.waiting { if w.serial != 0 { n += 1 } }
+    n
+}
+
+/// Starts a call: write its body to `out`, then `end`. Its answer comes with
+/// `token`; without one, none is asked for.
+pub fn Conn.call(mut c: Conn, to: [u8], path: [u8], interface: [u8], member: [u8], signature: [u8], token: Option<u64>) {
+    c.drop_unended()
+    c.start_call(to, path, interface, member, signature, token)
+    if c.stage != .Live { c.out.bad = true }
+}
+
+priv fn Conn.start_call(mut c: Conn, to: [u8], path: [u8], interface: [u8], member: [u8], signature: [u8], token: Option<u64>) {
+    let serial = c.next_serial()
+    c.out.begin(Head { kind: CALL, flags: if token is .None { NO_REPLY } else { 0 }, serial, path, interface, member, error: "", to, signature })
+    // A call needs all of these, and the bus drops a client that leaves one out.
+    if path.len() == 0 || member.len() == 0 || to.len() == 0 { c.out.bad = true }
+    let .Some(t) = token else { return }
+    let slot = c.free_slot()
+    if slot == MAX_WAITING {
+        c.out.bad = true
+        return
+    }
+    c.writing = .Some(slot)
+    c.waiting[slot].serial = serial
+    c.waiting[slot].token = t
+    c.waiting[slot].since = c.now
+    c.waiting[slot].callee.clear()
+    // Who holds a well-known name is the bus's business.
+    if to.eq(BUS) || to.len() > 0 && to[0] == ':' { c.waiting[slot].callee.push_bytes(to) }
+}
+
+priv fn Conn.free_slot(mut c: Conn) -> u64 {
+    for i in 0..c.waiting.len() { if c.waiting[i].serial == 0 { return i } }
+    if c.waiting.len() < MAX_WAITING {
+        c.waiting.push(Waiting {})
+        return c.waiting.len() - 1
+    }
+    MAX_WAITING
+}
+
+/// A call begun and never ended waits for nothing.
+priv fn Conn.drop_unended(mut c: Conn) {
+    if c.writing is .Some(i) { c.waiting[i].serial = 0 }
+    c.writing = .None
+}
+
+/// Ends the message being written. False if nothing will be sent: it is
+/// malformed or too long, there is no connection, or `MAX_WAITING` calls wait.
+pub fn Conn.end(mut c: Conn) -> bool {
+    let good = c.out.end()
+    if !good { c.drop_unended() }
+    c.writing = .None
+    good
+}
+
+/// Starts the answer to the call `e`.
+pub fn Conn.answer(mut c: Conn, e: Event, signature: [u8]) { c.reply(e, RETURN, "", signature) }
+
+/// Refuses the call `e` with an error's name and, if given, a text for people.
+pub fn Conn.refuse(mut c: Conn, e: Event, error: [u8], text: [u8]) {
+    c.reply(e, ERROR, error, if text.len() > 0 { "s" } else { "" })
+    if text.len() > 0 { c.out.text(text) }
+    let _ = c.end()
+}
+
+priv fn Conn.reply(mut c: Conn, e: Event, kind: u8, error: [u8], signature: [u8]) {
+    c.drop_unended()
+    let serial = c.next_serial()
+    c.out.begin(Head { kind, serial, path: "", interface: "", member: "", error, answers: e.m.serial, to: e.m.sender.of(c.input), signature })
+    if c.stage != .Live && c.stage != .Hello { c.out.bad = true }
+}
+
+/// Starts a signal, to everyone who asked for it or, given `to`, to one.
+pub fn Conn.signal(mut c: Conn, to: [u8], path: [u8], interface: [u8], member: [u8], signature: [u8]) {
+    c.drop_unended()
+    let serial = c.next_serial()
+    c.out.begin(Head { kind: SIGNAL, serial, path, interface, member, error: "", to, signature })
+    if c.stage != .Live || path.len() == 0 || interface.len() == 0 || member.len() == 0 { c.out.bad = true }
+}
+
+/// Stops waiting for one call made before `time`, and says which. Whoever is
+/// called may never answer, and no bus does it for them.
+pub fn Conn.give_up(mut c: Conn, time: u64) -> Option<u64> {
+    for i in 0..c.waiting.len() {
+        if c.waiting[i].serial == 0 || c.waiting[i].since >= time { continue }
+        c.waiting[i].serial = 0
+        return .Some(c.waiting[i].token)
+    }
+    .None
+}

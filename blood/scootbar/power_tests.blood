@@ -1,0 +1,130 @@
+namespace scootbar.power_tests
+
+priv fn tip(m: scootbar.power.Menu, s: scootbar.power.Settings, scoot: bool) -> str {
+    let v = scootbar.view.View {}
+    m.show(s, scoot, mut v)
+    v.tip.to_str() ?? ""
+}
+
+priv fn value(m: scootbar.power.Menu, s: scootbar.power.Settings, scoot: bool) -> str {
+    let out: Vec<u8> = []
+    m.value(s, scoot, mut out)
+    out.to_str() ?? ""
+}
+
+/// The body of an answer that is one string.
+priv fn said(word: str) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(word)
+    w.out.clone()
+}
+
+test "a row is there when something would do it" {
+    let m = scootbar.power.Menu.new()
+    let s = scootbar.power.Settings {}
+    assert m.refused(s, 0, true) == "no lock command configured (power.lock-command)"
+    assert m.refused(s, 1, true) == "" && m.refused(s, 1, false) == "no logout command configured and scoot is not reachable"
+    assert tip(m, s, true) == "Power: Log out, Suspend, Restart, Shut down"
+    assert value(m, s, false) == ",\"value\":{\"rows\":[\"suspend\",\"reboot\",\"poweroff\"]}"
+    m.can = [scootbar.power.Can.No, scootbar.power.Can.No, scootbar.power.Can.No]
+    assert m.refused(s, 2, true) == "logind reports suspend is unavailable (CanSuspend is no)"
+    assert m.refused(s, 3, true) == "logind reports restart is unavailable (CanReboot is no)"
+    assert m.refused(s, 4, true) == "logind reports shut down is unavailable (CanPowerOff is no)"
+    assert tip(m, s, false) == "Power" && value(m, s, false) == ",\"value\":{\"rows\":[]}"
+    // A command of one's own needs neither scoot nor logind.
+    s.commands = [["a"], ["b"], ["c"], ["d"], ["e"]]
+    for r in 0..5 { assert m.refused(s, r, false) == "" }
+    assert tip(m, s, false) == "Power: Lock, Log out, Suspend, Restart, Shut down"
+    s.hidden[4] = true
+    assert m.refused(s, 4, true) == "that row is hidden by power.rows"
+}
+
+test "all but the lock are asked for twice" {
+    let m = scootbar.power.Menu.new()
+    let s = scootbar.power.Settings {}
+    assert m.press(s, 1) == .Arm && m.press(s, 1) == .Quit && m.armed is .None
+    assert m.press(s, 4) == .Arm && m.press(s, 4) == .Ask && m.press(s, 4) == .Arm
+    // Another row asks anew, and the lock calls it off.
+    assert m.press(s, 3) == .Arm && value(m, s, false) == ",\"value\":{\"armed\":\"reboot\",\"rows\":[\"suspend\",\"reboot\",\"poweroff\"]}"
+    s.commands[0] = ["lock"]
+    assert m.press(s, 0) == .Run && m.armed is .None && m.press(s, 3) == .Arm
+    s.commands[3] = ["again"]
+    assert m.press(s, 3) == .Run
+}
+
+test "nothing is done that was not pressed twice in a row" {
+    verify.property(seed: 11, trials: 3000) { mut t =>
+        let m = scootbar.power.Menu.new()
+        let s = scootbar.power.Settings { commands: [["lock"], [], [], [], []] }
+        let last: u64 = 9
+        let good = true
+        for _ in 0..12 {
+            if t.pick(5) == 0 {
+                // The five seconds are over.
+                m.armed = .None
+                last = 9
+                continue
+            }
+            let r = t.pick(5)
+            let what = m.press(s, r)
+            if (what == .Arm) != (r != 0 && last != r) { good = false }
+            last = if what == .Arm { r } else { 9 }
+        }
+        good
+    }
+}
+
+test "logind's yes and no count, and nothing else does" {
+    let m = scootbar.power.Menu.new()
+    let odd = false
+    assert m.answered(0, "s", said("na"), mut odd) && !odd && m.can[0] == .No
+    assert m.answered(0, "s", said("challenge"), mut odd) && m.can[0] == .Yes
+    assert !m.answered(0, "s", said("yes"), mut odd) && !odd
+    assert m.answered(2, "s", said("no"), mut odd) && m.can[2] == .No && m.can[1] == .Unknown
+    assert !m.answered(2, "s", said("maybe"), mut odd) && odd && m.can[2] == .No
+    assert !m.answered(2, "u", [1, 0, 0, 0], mut odd) && odd && m.can[2] == .No
+    assert !m.answered(2, "s", [9, 0, 0, 0], mut odd) && odd
+    // Neither may a deed answer with anything.
+    assert !m.answered(4, "s", said("yes"), mut odd) && odd
+    assert !m.answered(4, "", [], mut odd) && !odd
+}
+
+test "a refusal shows until something is done" {
+    let m = scootbar.power.Menu.new()
+    let s = scootbar.power.Settings {}
+    let odd = false
+    assert !m.failed(1, .Some("org.x.No")) && m.error == ""
+    assert m.failed(4, .Some("org.x.No")) && tip(m, s, false) == "Power: Suspend, Restart, Shut down; logind refused restart: org.x.No"
+    assert value(m, s, false) == ",\"value\":{\"error\":\"logind refused restart: org.x.No\",\"rows\":[\"suspend\",\"reboot\",\"poweroff\"]}"
+    m.can = [scootbar.power.Can.No, scootbar.power.Can.No, scootbar.power.Can.No]
+    assert tip(m, s, false) == "Power: logind refused restart: org.x.No"
+    assert m.answered(3, "", [], mut odd) && m.error == ""
+    assert m.failed(5, .None) && m.error == "logind gave no usable answer to shut down (its reply was too large to read)"
+    assert m.failed(3, .Some("e".repeat(400))) && m.error.len() == 256
+    m.lost()
+    assert m.error == "" && m.can[0] == .Unknown
+}
+
+test "a question is asked once, and again when its answer is old" {
+    let m = scootbar.power.Menu.new()
+    let odd = false
+    assert m.ask(1000) == [true, true, true] && m.ask(1001) == [false, false, false]
+    let _ = m.answered(0, "s", said("yes"), mut odd)
+    let _ = m.answered(1, "s", said("what"), mut odd)
+    // Only the one that got no sense of an answer, not the one still open.
+    assert m.ask(2000) == [false, true, false]
+    assert m.ask(61_000) == [false, false, false] && m.ask(61_001) == [true, false, false]
+    m.unanswered(2)
+    assert m.ask(61_002) == [false, false, true]
+    m.lost()
+    assert m.ask(61_003) == [true, true, true]
+}
+
+test "logind is needed for what has no command and is not hidden" {
+    let s = scootbar.power.Settings { hidden: [true, true, false, true, true] }
+    assert scootbar.power.needs_logind(s)
+    s.commands[2] = ["zzz"]
+    assert !scootbar.power.needs_logind(s)
+    s.hidden = [true, true, true, true, false]
+    assert scootbar.power.needs_logind(s)
+}

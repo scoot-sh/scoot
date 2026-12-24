@@ -1,0 +1,78 @@
+/// Modules the config defines: a button, one others push text to, and one a
+/// command writes. What they show is a payload; how, their table says.
+namespace scootbar.custom
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Button
+    Push
+    Bell
+    Exec
+}
+
+pub fn Kind.name(k: Kind) -> str { match k { .Button => "button", .Push => "push", .Bell => "bell", .Exec => "exec" } }
+
+@derive(Eq)
+pub struct Custom {
+    pub name: str
+    pub kind: Kind
+    /// What it shows before anything is said; a button's text.
+    pub text: str = ""
+    pub icon: u32 = 0
+    pub art: u32 = 0xffffffff
+    pub show_text: bool = true
+    pub command: Vec<str> = []
+    pub json: bool = false
+}
+
+/// How many tables may define one, and how many commands may run.
+pub const MAX: u64 = 32
+pub const MAX_EXEC: u64 = 8
+const MAX_NAME: u64 = 32
+
+/// Why `name` cannot name a module, or nothing.
+pub fn wrong_name(name: str) -> str {
+    let bytes = std.bytes.of_str(name)
+    if bytes.len() == 0 || bytes.len() > MAX_NAME { return "takes 1 to ${MAX_NAME} characters" }
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+        if !plain && (i == 0 || c != '-' && c != '_') { return "takes letters, digits, `-` and `_`, starting with a letter or digit" }
+    }
+    ""
+}
+
+/// What `said` looks like on the bar.
+pub fn Custom.show(c: Custom, said: scootbar.view.View, mut v: scootbar.view.View) {
+    v.clear()
+    if c.show_text { v.text.push_bytes(said.text) }
+    // Text kept off the bar is still told.
+    v.tip.push_bytes(if said.tip.len() == 0 && !c.show_text { said.text.view_of() } else { said.tip.view_of() })
+    v.class = said.class
+    if said.icon != 0 { v.icon = said.icon } else {
+        v.icon = c.icon
+        v.art = c.art
+    }
+}
+
+test "a name is a plain word" {
+    for good in ["a", "9", "a-b_C"] { assert wrong_name(good) == "" }
+    for bad in ["", "-a", "_", "a b", "a.b", "é", "123456789012345678901234567890123"] { assert wrong_name(bad) != "" }
+}
+
+test "text kept off the bar is told instead, and a sent icon wins" {
+    let c = Custom { name: "x", kind: .Push, icon: 5, show_text: false }
+    let said = scootbar.view.View {}
+    said.text.push_str("words")
+    let v = scootbar.view.View {}
+    c.show(said, mut v)
+    assert v.text.len() == 0 && v.tip.view_of().eq(b"words") && v.icon == 5
+    c.show_text = true
+    c.show(said, mut v)
+    assert v.text.view_of().eq(b"words") && v.tip.len() == 0
+    c.show_text = false
+    said.icon = 7
+    said.tip.push_str("tip")
+    c.show(said, mut v)
+    assert v.tip.view_of().eq(b"tip") && v.icon == 7
+}

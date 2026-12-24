@@ -1,0 +1,140 @@
+namespace dbus.mpris
+
+priv fn put_bool(mut w: dbus.Writer, key: str, x: bool) {
+    w.entry(key, "b")
+    w.bool(x)
+    w.leave()
+}
+
+priv fn props(mut w: dbus.Writer, f: |mut dbus.Writer|) {
+    let a = w.array(8)
+    f(mut w)
+    w.close(a)
+}
+
+priv fn with(f: |mut dbus.Writer|) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    props(mut w, f)
+    // Empty reads as malformed.
+    if w.bad { [] } else { w.out.clone() }
+}
+
+priv fn track(mut w: dbus.Writer, f: |mut dbus.Writer|) {
+    w.entry("Metadata", "a{sv}")
+    props(mut w, f)
+    w.leave()
+}
+
+test "sd-bus's player is read" {
+    let d = dbus.unhex(dbus.PLAYER_HEX)
+    let .Some(m) = dbus.parse(d, false) else { std.r#test.fail_msg("refused"); return }
+    let b = m.body.of(d)
+    let p = Player {}
+    assert read(b, mut p)
+    assert p.status is .Some(s) && s.of(b).eq(b"Playing") && p.has_track && p.title is .Some(t) && t.of(b).eq(b"S\xc3\xb8n\xc4\xa1 \xe2\x99\xaa")
+    assert p.artists.len() == 2 && p.artists[0].of(b).eq(b"Ada") && p.artists[1].of(b).eq(b"Bo")
+    assert p.can_next == .Some(true) && p.can_previous == .Some(false) && p.can_control == .Some(true)
+    for end in 0..b.len() { assert !read(b[0..end], mut p) }
+}
+
+test "sd-bus's change is read" {
+    let d = dbus.unhex(dbus.PLAYER_CHANGE_HEX)
+    let .Some(m) = dbus.parse(d, false) else { std.r#test.fail_msg("refused"); return }
+    let b = m.body.of(d)
+    let p = Player {}
+    assert read_change(b, mut p) == .Player && p.stale
+    assert p.status is .Some(s) && s.of(b).eq(b"Paused") && p.title is .Some(t) && t.of(b).eq(b"Second")
+    assert p.artists.len() == 1 && p.artists[0].of(b).eq(b"Cy") && p.can_next is .None
+    for end in 0..b.len() { assert read_change(b[0..end], mut p) == .Malformed }
+}
+
+priv fn change(interface: str, gone: str, n: u64) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(interface)
+    props(mut w, |mut _w| {})
+    let a = w.array(4)
+    for _ in 0..n { w.text(gone) }
+    w.close(a)
+    w.out.clone()
+}
+
+test "what became stale" {
+    let p = Player {}
+    for k in ["PlaybackStatus", "Metadata", "CanGoNext", "CanGoPrevious", "CanControl"] { assert read_change(change(PLAYER, k, 1), mut p) == .Player && p.stale }
+    assert read_change(change(PLAYER, "Volume", 128), mut p) == .Player && !p.stale
+    assert read_change(change(PLAYER, "Volume", 129), mut p) == .Malformed
+    assert read_change(change("org.mpris.MediaPlayer2", "Metadata", 1), mut p) == .Other
+}
+
+test "no track, and one artist" {
+    let p = Player {}
+    let none = with { mut w => track(mut w, |mut _w| {}) }
+    assert read(none, mut p) && p.has_track && p.title is .None && p.artists.len() == 0 && p.status is .None
+    let one = with { mut w => track(mut w) { mut w => w.text_entry("xesam:artist", "Solo") } }
+    assert read(one, mut p) && p.artists.len() == 1 && p.artists[0].of(one).eq(b"Solo")
+    assert read(with(|mut _w| {}), mut p) && !p.has_track && p.artists.len() == 0
+}
+
+test "a track sent twice is the later one" {
+    let d = with { mut w =>
+        track(mut w) { mut w =>
+            w.text_entry("xesam:title", "Old")
+            w.text_entry("xesam:artist", "Old")
+        }
+        track(mut w, |mut _w| {})
+    }
+    let p = Player {}
+    assert read(d, mut p) && p.has_track && p.title is .None && p.artists.len() == 0
+}
+
+test "artists sent twice are the later ones" {
+    let d = with { mut w =>
+        track(mut w) { mut w =>
+            for name in ["Old", "New"] {
+                w.entry("xesam:artist", "as")
+                let a = w.array(4)
+                w.text(name)
+                w.close(a)
+                w.leave()
+            }
+        }
+    }
+    let p = Player {}
+    assert read(d, mut p) && p.artists.len() == 1 && p.artists[0].of(d).eq(b"New")
+}
+
+test "a wrong type loses itself and nothing else" {
+    let d = with { mut w =>
+        w.entry("PlaybackStatus", "i")
+        w.i32(7)
+        w.leave()
+        w.text_entry("CanGoNext", "yes")
+        track(mut w) { mut w =>
+            w.entry("xesam:title", "i")
+            w.i32(9)
+            w.leave()
+            w.text_entry("xesam:album", "left out")
+        }
+        put_bool(mut w, "CanControl", false)
+    }
+    let p = Player {}
+    assert read(d, mut p) && p.status is .None && p.can_next is .None && p.can_control == .Some(false) && p.has_track && p.title is .None
+}
+
+test "counts are bounded" {
+    let p = Player {}
+    for n in [128u64, 129] {
+        assert read(with { mut w => for _ in 0..n { put_bool(mut w, "X", true) } }, mut p) == (n == 128)
+        assert read(with { mut w => track(mut w) { mut w => for _ in 0..n { put_bool(mut w, "X", true) } } }, mut p) == (n == 128)
+    }
+    let d = with { mut w =>
+        track(mut w) { mut w =>
+            w.entry("xesam:artist", "as")
+            let a = w.array(4)
+            for _ in 0..20u64 { w.text("a") }
+            w.close(a)
+            w.leave()
+        }
+    }
+    assert read(d, mut p) && p.artists.len() == 16
+}

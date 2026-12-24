@@ -1,0 +1,169 @@
+/// The riskiest C calls a real compositor needs, tried without a device.
+namespace ffi_probe
+
+pub extern service C {
+    fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
+    fn copy(@ptr mut dst: [u8], src: std.ffi.Ptr<u8>, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn memfd_create(name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "memfd_create"
+    fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
+    fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
+    fn sigaction(signal: i32, @ptr act: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "sigaction"
+    fn pipe(@ptr mut both: [u8]) -> i32 fails { std.os.Errno } = "pipe"
+    fn ioctl(fd: i32, request: u64, ...arg: std.ffi.Ptr<u8>) -> i32 fails { std.os.Errno } = "ioctl"
+}
+
+/// Callable from a signal handler: only the mapping call.
+pub extern service Remap {
+    fn remap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
+}
+
+@repr(C) @derive(Copy)
+pub struct Listener {
+    pub enable: std.ffi.CFn<fn(u64, u64) -> ()>
+    pub disable: std.ffi.CFn<fn(u64, u64) -> ()>
+}
+
+@repr(C) @derive(Copy)
+pub struct Interface {
+    pub open: std.ffi.CFn<fn(std.ffi.CStr, i32, u64) -> i32>
+    pub close: std.ffi.CFn<fn(i32, u64) -> ()>
+}
+
+/// The addresses of this program's own callbacks, to put in C structs.
+pub extern service Mine {
+    @c_symbol("probe_enabled")
+    fn enabled() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("probe_open")
+    fn open() -> std.ffi.CFn<fn(std.ffi.CStr, i32, u64) -> i32>
+    @c_symbol("probe_close")
+    fn close() -> std.ffi.CFn<fn(i32, u64) -> ()>
+    @c_symbol("probe_sigbus")
+    fn on_sigbus() -> std.ffi.CFn<fn(i32, SigInfo, u64) -> ()>
+}
+
+pub extern service Seat {
+    fn open_seat(listener: Listener, data: u64) -> std.ffi.MutPtr<u8> = "libseat_open_seat"
+    fn dispatch(seat: std.ffi.MutPtr<u8>, timeout: i32) -> i32 fails { std.os.Errno } = "libseat_dispatch"
+    fn seat_name(seat: std.ffi.MutPtr<u8>) -> std.ffi.CStr = "libseat_seat_name"
+    fn close_seat(seat: std.ffi.MutPtr<u8>) -> i32 = "libseat_close_seat"
+}
+
+pub extern service Input {
+    fn context(interface: Interface, data: u64, udev: u64) -> std.ffi.MutPtr<u8> = "libinput_udev_create_context"
+    fn path_context(interface: Interface, data: u64) -> std.ffi.MutPtr<u8> = "libinput_path_create_context"
+    fn add(li: std.ffi.MutPtr<u8>, path: std.ffi.CStr) -> u64 = "libinput_path_add_device"
+    fn unref(li: std.ffi.MutPtr<u8>) -> u64 = "libinput_unref"
+}
+
+/// What a callback was told, reached through its user data pointer.
+@repr(C) @derive(Copy)
+pub struct Told { pub calls: u64, pub last: u64 }
+
+@c_fn("probe_enabled")
+pub fn enabled(seat: u64, data: u64) {
+    provide { std.Unsafe } {
+        let p = std.ffi.MutPtr.from_raw<Told>(data)
+        let was = p.read()
+        p.write(Told { calls: was.calls + 1, last: seat })
+    }
+}
+
+@c_fn("probe_open")
+pub fn open_restricted(path: std.ffi.CStr, flags: i32, data: u64) -> i32 {
+    provide { std.Unsafe } {
+        let p = std.ffi.MutPtr.from_raw<Told>(data)
+        p.write(Told { calls: p.read().calls + 1, last: path.len() })
+    }
+    // Refuses every device: nothing is opened.
+    -13
+}
+
+@c_fn("probe_close")
+pub fn close_restricted(_fd: i32, _data: u64) {}
+
+/// The head of Linux's `siginfo_t` for a memory fault.
+@repr(C) @derive(Copy)
+pub struct SigInfo { pub signal: i32, pub errno: i32, pub code: i32, pub pad: i32, pub address: u64 }
+
+/// Puts a zero page where the client took its memory away.
+@c_fn("probe_sigbus", signal_safe: true)
+pub fn on_sigbus(_signal: i32, info: SigInfo, _context: u64) needs { Remap } {
+    let _ = Remap.remap(info.address & 0xfffffffffffff000, std.ffi.CSize.from_u64(4096), 3, 0x32, -1, 0)
+}
+
+pub fn address_of(b: [u8]) -> u64 needs { C } { C.address(b, b, std.ffi.CSize.from_u64(0)).raw() }
+
+priv fn say(line: str) needs { std.sys.Host } { std.sys.Stdio.write_out("${line}\n") ?? () }
+
+/// One 1600x1000 window's pixels, 200 times: read, or copied from a mapping.
+priv fn race() needs { C, std.Unsafe, std.sys.Host, std.os.Libc } {
+    let size: u64 = 6_400_000
+    let fd = C.memfd_create(c"race", 1) ?? -1
+    let _ = std.os.Libc.write(fd, Vec.filled<u8>(size, 9)) ?? 0
+    let frame: Vec<u8> = Vec.zeroed_u8(size)
+    let map = C.mmap(0, std.ffi.CSize.from_u64(size), 1, 1, fd, 0)
+    for round in 0u64..3 {
+        for (name, step) in [("whole", size), ("by rows", 6400u64)] {
+            let t0 = std.perf.now_ns()
+            for _ in 0u64..200 {
+                let at: u64 = 0
+                while at < size { let _ = std.os.Libc.pread(fd, mut frame.slice_mut(at, at + step), at.to_i64()) ?? 0; at += step }
+            }
+            let t1 = std.perf.now_ns()
+            for _ in 0u64..200 {
+                let at: u64 = 0
+                while at < size { let _ = C.copy(mut frame.slice_mut(at, at + step), std.ffi.Ptr.from_raw<u8>(map.raw() + at), std.ffi.CSize.from_u64(step)); at += step }
+            }
+            let t2 = std.perf.now_ns()
+            say("${name}: pread ${(t1 - t0) / 200_000} us, mapping ${(t2 - t1) / 200_000} us a frame")
+        }
+    }
+    say("${frame[77]}")
+}
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { C, Seat, Input, Mine, std.Unsafe } {
+        // 1. A variadic ioctl.
+        let both: [u8; 8] = [0; 8]
+        let _ = C.pipe(mut both) ?? 0
+        let (r, w) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+        let _ = std.os.Libc.write(w, b"12345") ?? 0
+        let waiting: [u8; 8] = [0; 8]
+        let rc = C.ioctl(r, 0x541b, std.ffi.Ptr.from_raw<u8>(address_of(waiting))) ?? -1
+        say("ioctl FIONREAD rc ${rc} says ${std.bytes.load_u32_le(waiting, 0)} (want 5)")
+
+        // 2. A struct of function pointers, called back with user data.
+        let told: [u8; 16] = [0; 16]
+        let listener = Listener { enable: Mine.enabled(), disable: Mine.enabled() }
+        let seat = Seat.open_seat(listener, address_of(told))
+        if seat.is_null() { say("libseat: no seat") } else {
+            let n = Seat.dispatch(seat, 0) ?? -1
+            say("libseat dispatch ${n}, enable_seat called ${std.bytes.load_u64_le(told, 0)} times, same seat ${std.bytes.load_u64_le(told, 8) == seat.raw()}, name ${Seat.seat_name(seat).to_str() ?? "?"}")
+            let _ = Seat.close_seat(seat)
+        }
+
+        // 3. libinput asks this program to open a device; it refuses.
+        let asked: [u8; 16] = [0; 16]
+        let interface = Interface { open: Mine.open(), close: Mine.close() }
+        let li = Input.path_context(interface, address_of(asked))
+        let device = Input.add(li, c"/dev/null")
+        say("libinput context ${!li.is_null()}, open_restricted called ${std.bytes.load_u64_le(asked, 0)} times with a path of ${std.bytes.load_u64_le(asked, 8)} bytes, device ${device}")
+        let _ = Input.unref(li)
+
+        // 4. A client truncates a mapped pool.
+        let handler = Mine.on_sigbus()
+        let act: [u8; 152] = [0; 152]
+        std.bytes.store_u64_le_slice(mut act, 0, handler.raw())
+        std.bytes.store_u32_le_slice(mut act, 136, 4)
+        let _ = C.sigaction(7, act, .None) ?? -1
+        let fd = C.memfd_create(c"ffi_probe", 1) ?? -1
+        let _ = C.ftruncate(fd, 8192) ?? -1
+        let pool = C.mmap(0, std.ffi.CSize.from_u64(8192), 3, 1, fd, 0)
+        pool.write_at(5000, 7)
+        if std.os.args().len() > 0 { race(); return 0 }
+        say("pool says ${pool.read_at(5000)} (want 7)")
+        let _ = C.ftruncate(fd, 0) ?? -1
+        say("after the truncation it says ${pool.read_at(5000)} (want 0), and we are alive")
+    }
+    0
+}

@@ -1,0 +1,339 @@
+/// The few Linux calls Blood's std does not wrap: fd passing over a Unix
+/// socket, sealed-free memfds and the realtime timer. Everything else goes
+/// through `std.os`.
+namespace scootkit.sys
+
+pub extern service Sys {
+    /// Called with a length of 0, for the address it returns: the one way to
+    /// put a buffer's address in a `msghdr` without C of our own.
+    fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
+    fn sendmsg(fd: i32, @ptr header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg"
+    fn recvmsg(fd: i32, @ptr mut header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recvmsg"
+    fn memfd_create(name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "memfd_create"
+    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create"
+    fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "timerfd_settime"
+    fn pwrite(fd: i32, data: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
+    fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
+    fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn memcpy(to: u64, data: [u8]) -> u64 = "memcpy"
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
+    fn bind(fd: i32, @ptr address: [u8], n: u32) -> i32 fails { std.os.Errno } = "bind"
+    fn socketpair(domain: i32, kind: i32, protocol: i32, @ptr mut pair: [u8]) -> i32 fails { std.os.Errno } = "socketpair"
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
+    /// `path` ends in a NUL.
+    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "inotify_add_watch"
+    /// `path` ends in a NUL.
+    fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod"
+    /// `path` ends in a NUL.
+    fn access(@ptr path: [u8], mode: i32) -> i32 fails { std.os.Errno } = "access"
+    // These return the error itself.
+    fn actions_init(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_init"
+    fn actions_open(@ptr mut actions: [u64], fd: i32, @ptr path: [u8], flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen"
+    fn actions_dup(@ptr mut actions: [u64], from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2"
+    fn actions_destroy(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_destroy"
+    fn attrs_init(@ptr mut attrs: [u64]) -> i32 = "posix_spawnattr_init"
+    fn attrs_flags(@ptr mut attrs: [u64], flags: i16) -> i32 = "posix_spawnattr_setflags"
+    fn attrs_defaults(@ptr mut attrs: [u64], @ptr signals: [u64]) -> i32 = "posix_spawnattr_setsigdefault"
+    fn attrs_mask(@ptr mut attrs: [u64], @ptr signals: [u64]) -> i32 = "posix_spawnattr_setsigmask"
+    fn attrs_destroy(@ptr mut attrs: [u64]) -> i32 = "posix_spawnattr_destroy"
+    fn posix_spawnp(@ptr mut pid: [u8], @ptr path: [u8], @ptr actions: [u64], @ptr attrs: [u64], @ptr argv: [u8], @ptr env: [u8]) -> i32 = "posix_spawnp"
+    fn execvp(@ptr path: [u8], @ptr argv: [u8]) -> i32 fails { std.os.Errno } = "execvp"
+    fn waitpid(pid: i32, @ptr mut status: [u8], options: i32) -> i32 fails { std.os.Errno } = "waitpid"
+    fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
+    fn getpid() -> i32 = "getpid"
+    fn getppid() -> i32 = "getppid"
+    fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
+    fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "pipe2"
+}
+
+pub const MSG_NOSIGNAL: i32 = 0x4000
+pub const MSG_DONTWAIT: i32 = 0x40
+pub const MSG_CMSG_CLOEXEC: i32 = 0x40000000
+
+/// Reusable `msghdr`, `iovec` and control buffers (64-bit Linux layouts), so
+/// a flush allocates nothing.
+pub struct Message {
+    priv header: Vec<u8>
+    priv iov: Vec<u8>
+    priv control: Vec<u8>
+}
+
+pub fn Message.new() -> Message {
+    Message { header: zeros(56), iov: zeros(16), control: zeros(CONTROL) }
+}
+
+/// Room for 28 received descriptors, libwayland's own bound for one message.
+priv const CONTROL: u64 = 128
+
+priv fn zeros(n: u64) -> Vec<u8> {
+    let v = Vec.with_capacity<u8>(n)
+    for _ in 0..n { v.push(0) }
+    v
+}
+
+pub fn address_of(bytes: [u8]) -> u64 needs { Sys } {
+    Sys.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw()
+}
+
+priv fn Message.aim(mut m: Message, data: [u8], control_len: u64) needs { Sys } {
+    m.iov.put_u64_le(0, address_of(data))
+    m.iov.put_u64_le(8, data.len())
+    let iov = address_of(m.iov)
+    let control = if control_len > 0 { address_of(m.control) } else { 0 }
+    m.header.put_u64_le(0, 0)
+    m.header.put_u64_le(8, 0)
+    m.header.put_u64_le(16, iov)
+    m.header.put_u64_le(24, 1)
+    m.header.put_u64_le(32, control)
+    m.header.put_u64_le(40, control_len)
+    m.header.put_u64_le(48, 0)
+}
+
+/// Sends `data`, with `passed` attached when it is a descriptor (>= 0).
+/// Returns the bytes taken.
+pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64 needs { Sys } fails { std.os.Errno } {
+    let control_len: u64 = if passed >= 0 { 24 } else { 0 }
+    if passed >= 0 {
+        // struct cmsghdr { size_t len = 20; int level = SOL_SOCKET; int type = SCM_RIGHTS }
+        m.control.put_u64_le(0, 20)
+        m.control.put_u32_le(8, 1)
+        m.control.put_u32_le(12, 1)
+        m.control.put_u32_le(16, passed.to_u32())
+        m.control.put_u32_le(20, 0)
+    }
+    m.aim(data, control_len)
+    Sys.sendmsg(socket, m.header, MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
+}
+
+/// Reads into `data`. Descriptors that came along are closed: this client
+/// binds no interface whose events carry one it wants.
+pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8]) -> u64 needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    m.aim(data, CONTROL)
+    let got = Sys.recvmsg(socket, mut m.header, MSG_DONTWAIT | MSG_CMSG_CLOEXEC)?
+    let filled = std.bytes.load_u64_le(m.header, 40)
+    if filled >= 20 && filled <= CONTROL && std.bytes.load_u32_le(m.control, 8) == 1 && std.bytes.load_u32_le(m.control, 12) == 1 {
+        let len = std.bytes.load_u64_le(m.control, 0)
+        let at: u64 = 16
+        while at + 4 <= len && at + 4 <= CONTROL {
+            std.os.close_quiet(std.os.from_raw(std.bytes.load_u32_le(m.control, at).to_i32()))
+            at += 4
+        }
+    }
+    got.to_u64()
+}
+
+/// A close-on-exec memfd `size` bytes long.
+pub fn memfd(size: u64) -> std.os.Fd needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    let raw = Sys.memfd_create(c"scoot", 1)?
+    let fd = std.os.from_raw(raw)
+    let failed: Option<i32> = try {
+        std.os.ftruncate(mut fd, size)?
+        .None
+    } catch { std.os.Errno { code } => .Some(code) }
+    if failed is .Some(code) {
+        std.os.close_quiet(move fd)
+        fail std.os.Errno { code }
+    }
+    fd
+}
+
+/// Memory shared with the compositor. Only `put` writes to it, and only
+/// inside it.
+@derive(Copy)
+pub struct Shared {
+    priv at: u64 = 0
+    priv size: u64 = 0
+}
+
+/// No memory at all.
+pub const UNSHARED: Shared = Shared {}
+
+/// Maps the first `size` bytes of `file`, which has them; the descriptor may
+/// be closed afterwards.
+pub fn Shared.map(file: i32, size: u64) -> Shared needs { Sys } fails { std.os.Errno } {
+    let at = Sys.mmap(0, std.ffi.CSize.from_u64(size), 3, 1, file, 0).raw()
+    // MAP_FAILED is -1.
+    if at == 0 || at == 0xffff_ffff_ffff_ffff { fail std.os.Errno { code: std.os.ENOMEM } }
+    Shared { at, size }
+}
+
+pub fn Shared.mapped(s: Shared) -> bool { s.size > 0 }
+
+priv fn Shared.fits(s: Shared, at: u64, length: u64) -> bool { at <= s.size && length <= s.size - at }
+
+pub fn Shared.put(s: Shared, at: u64, data: [u8]) needs { Sys } {
+    assert s.fits(at, data.len())
+    let _ = Sys.memcpy(s.at + at, data)
+}
+
+/// Gives the memory back. Nothing may be put in any copy of `s` after this.
+pub fn Shared.unmap(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.munmap(s.at, std.ffi.CSize.from_u64(s.size)) } }
+
+/// Whether there is something at `path`.
+pub fn exists(path: str) -> bool needs { Sys } {
+    let name = std.bytes.of_str("${path}\0")
+    try { Sys.access(name, 0)? == 0 } catch { std.os.Errno { .. } => false }
+}
+
+/// A non-blocking realtime timer.
+pub fn timer() -> std.os.Fd needs { Sys } fails { std.os.Errno } {
+    std.os.from_raw(Sys.timerfd_create(0, 0x80800)?)
+}
+
+/// Arms `timer` (a raw descriptor) for the Unix second `at`: absolute, and cancelled (readable,
+/// `ECANCELED`) when the wall clock is set.
+pub fn arm(timer: i32, at: i64) needs { Sys } fails { std.os.Errno } {
+    // struct itimerspec: no interval, then the seconds and nanoseconds.
+    let spec: [u8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    // A zero time would disarm it.
+    std.bytes.store_u64_le_slice(mut spec, 16, std.num.max(at, 1).to_u64())
+    let _ = Sys.timerfd_settime(timer, 3, spec, .None)?
+}
+
+/// A set of descriptors to poll, rebuilt each turn in the same memory.
+pub struct Waits { priv raw: Vec<u8> }
+
+pub fn Waits.new() -> Waits { Waits { raw: [] } }
+
+pub fn Waits.clear(mut w: Waits) { w.raw.clear() }
+
+/// Adds `fd` (-1 waits for nothing) and returns its place.
+pub fn Waits.add(mut w: Waits, fd: i32, events: i16) -> u64 {
+    w.raw.push_u32_le(fd.to_u32())
+    w.raw.push_u32_le(events.to_u32())
+    w.raw.len() / 8 - 1
+}
+
+/// Sleeps until one is ready, or `timeout` milliseconds pass (-1: never).
+pub fn Waits.wait(mut w: Waits, timeout: i32) needs { Sys } {
+    let n = w.raw.len() / 8
+    // Interrupted: nothing is ready, and the next turn asks again.
+    let failed = try { Sys.poll(mut w.raw, std.ffi.CNfds.from_u64(n), timeout)? < 0 } catch { std.os.Errno { .. } => true }
+    if failed { for i in 0..n { w.raw.put_u32_le(i * 8 + 4, std.bytes.load_u32_le(w.raw, i * 8 + 4) & 0xffff) } }
+}
+
+/// What place `i` is ready for.
+pub fn Waits.ready(w: Waits, i: u64) -> u32 { std.bytes.load_u32_le(w.raw, i * 8 + 4) >> 16 }
+
+/// Keeps the kernel from backing a few kilobytes of heap with a 2 MB page.
+pub fn small_pages() needs { Sys } { let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0 }
+
+/// What a command started from here should have: the kernel's own ways.
+pub fn any_pages() needs { Sys } { let _ = Sys.prctl(41, 0, 0, 0, 0) ?? 0 }
+
+/// A monotonic timer that fires every `seconds`.
+pub fn every(seconds: u64) -> i32 needs { Sys } fails { std.os.Errno } {
+    let timer = Sys.timerfd_create(1, 0x80800)?
+    let spec: [u8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    std.bytes.store_u64_le_slice(mut spec, 0, seconds)
+    std.bytes.store_u64_le_slice(mut spec, 16, seconds)
+    let _ = Sys.timerfd_settime(timer, 0, spec, .None)?
+    timer
+}
+
+/// A monotonic timer, not set.
+pub fn alarm() -> i32 needs { Sys } fails { std.os.Errno } { Sys.timerfd_create(1, 0x80800)? }
+
+/// Has `timer` go off once, `ns` nanoseconds from now.
+pub fn ring(timer: i32, ns: u64) needs { Sys } fails { std.os.Errno } {
+    let spec: [u8; 32] = [0; 32]
+    std.bytes.store_u64_le_slice(mut spec, 16, ns / 1_000_000_000)
+    // All zero would disarm it.
+    std.bytes.store_u64_le_slice(mut spec, 24, std.num.max(ns % 1_000_000_000, 1))
+    let _ = Sys.timerfd_settime(timer, 0, spec, .None)?
+}
+
+/// The kernel's device events: a netlink socket on its broadcast group.
+pub fn uevents() -> i32 needs { std.os.Libc, Sys } fails { std.os.Errno } {
+    let fd = std.os.Libc.socket(16, 2 | 0x80800, 15)?
+    let address: [u8; 12] = [16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
+    let bound = try { Sys.bind(fd, address, 12)? } catch {
+        std.os.Errno { code } => {
+            std.os.close_quiet(std.os.from_raw(fd))
+            fail std.os.Errno { code }
+        }
+    }
+    let _ = bound
+    fd
+}
+
+/// A netlink socket that does not block: `protocol` 0 is routes, 16 generic;
+/// `groups` those to join, a bit each.
+pub fn netlink(protocol: i32, groups: u32) -> i32 needs { std.os.Libc, Sys } fails { std.os.Errno } {
+    let fd = std.os.Libc.socket(16, 3 | 0x80800, protocol)?
+    let address: [u8; 12] = [16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    std.bytes.store_u32_le_slice(mut address, 8, groups)
+    let _ = try { Sys.bind(fd, address, 12)? } catch {
+        std.os.Errno { code } => {
+            std.os.close_quiet(std.os.from_raw(fd))
+            fail std.os.Errno { code }
+        }
+    }
+    fd
+}
+
+/// Two connected datagram sockets, for tests.
+pub fn pair() -> (i32, i32) needs { Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let _ = Sys.socketpair(1, 2 | 0x80800, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}
+
+/// Tells when something appears in `dir`, or `dir` itself goes.
+pub fn watch(dir: str) -> i32 needs { std.os.Libc, Sys } fails { std.os.Errno } {
+    let fd = Sys.inotify_init1(0x80800)?
+    let name = std.bytes.of_str(dir)
+    name.push_byte(0)
+    let added = try { Sys.inotify_add_watch(fd, name, 0x100 | 0x80 | 0x400 | 0x800)? } catch {
+        std.os.Errno { code } => {
+            std.os.close_quiet(std.os.from_raw(fd))
+            fail std.os.Errno { code }
+        }
+    }
+    let _ = added
+    fd
+}
+
+/// Writes `data` at `offset` of the raw descriptor `file`.
+pub fn pwrite(file: i32, data: [u8], offset: u64) -> u64 needs { Sys } fails { std.os.Errno } {
+    Sys.pwrite(file, data, offset.to_i64())?.to_u64()
+}
+
+test "a timer armed in the past fires, one in the future waits" {
+    provide { std.os.Libc, Sys } {
+        let fd = timer()?
+        defer std.os.close_quiet(move fd)
+        let raw = fd.borrow().raw_fd()
+        arm(raw, 1)?
+        let fds = std.os.poll_batch(raw, 1)
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 1000)? == 1
+        arm(raw, 4_000_000_000)?
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0)? == 0
+    }
+}
+
+test "what is put in shared memory is in the file, and nothing goes outside it" {
+    provide { std.os.Libc, Sys } {
+        let file = memfd(8)?
+        let raw = std.os.into_raw(move file)
+        let s = Shared.map(raw, 8)?
+        defer s.unmap()
+        s.put(3, b"abc")
+        s.put(8, b"")
+        s.put(7, b"z")
+        let back: [u8; 9] = [9; 9]
+        let file = std.os.from_raw(raw)
+        let got = file.pread(mut back, 0) ?? 0
+        std.os.close_quiet(move file)
+        assert got == 8
+        assert back[0..8].eq(b"\0\0\0abc\0z")
+    }
+}
+
+test "only what lies inside shared memory fits it" {
+    let s = Shared { at: 4096, size: 8 }
+    assert s.fits(0, 8) && s.fits(8, 0) && s.fits(5, 3)
+    assert !s.fits(0, 9) && !s.fits(6, 3) && !s.fits(9, 0) && !s.fits(0xffff_ffff_ffff_ffff, 1)
+}

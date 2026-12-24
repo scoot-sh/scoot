@@ -1,0 +1,331 @@
+/// What the machine's network is, from the kernel's messages: which link
+/// carries the traffic, and what WiFi says of it. It does no I/O: messages
+/// come in, and what to ask next goes out.
+namespace scootbar.nets
+
+@derive(Copy, Eq)
+pub enum State {
+    Offline
+    Wired
+    Wifi
+    Tunnel
+}
+
+@derive(Copy, Eq)
+pub enum What {
+    Links
+    Addresses
+    Routes
+    /// Every WiFi interface, or the one at `index`.
+    Interfaces
+    Scan
+    Station
+}
+
+/// A question to the kernel. `index` is a link, or for addresses and routes
+/// their family.
+@derive(Copy, Eq)
+pub struct Ask {
+    pub what: What
+    pub index: u32 = 0
+}
+
+/// One socket's questions: asked one at a time, since the kernel lists one
+/// thing at a time.
+pub struct Line {
+    pub waiting: Vec<Ask> = []
+    pub busy: Option<Ask> = .None
+    pub seq: u32 = 0
+    tries: u32 = 0
+}
+
+const TRIES: u32 = 3
+
+pub fn Line.add(mut l: Line, a: Ask) { if !l.waiting.any({ w => w == a }) { l.waiting.push(a) } }
+
+/// The next question, now asked; `None` while one is, or when none is left.
+pub fn Line.next(mut l: Line) -> Option<Ask> {
+    if l.busy is .Some(_) { return .None }
+    let .Some(a) = l.waiting.try_remove(0) else { return .None }
+    l.seq = if l.seq == 0xffffffff { 1 } else { l.seq + 1 }
+    l.busy = .Some(a)
+    .Some(a)
+}
+
+pub fn Line.idle(l: Line) -> bool { l.busy is .None && l.waiting.len() == 0 }
+
+/// The answer to `seq` ended, badly or well.
+priv fn Line.over(mut l: Line, seq: u32, again: bool) {
+    let .Some(a) = l.busy else { return }
+    if seq != l.seq { return }
+    l.busy = .None
+    l.tries = if again { l.tries + 1 } else { 0 }
+    if again && l.tries < TRIES { l.add(a) } else { l.tries = 0 }
+}
+
+pub struct Face {
+    pub link: scootbar.netlink.Link
+    pub wireless: bool = false
+    /// It serves a network rather than using one.
+    pub serves: bool = false
+    pub ssid: str = ""
+    pub signal: Option<i64> = .None
+}
+
+pub struct Nets {
+    pub faces: Vec<Face> = []
+    addresses: Vec<scootbar.netlink.Address> = []
+    /// The best first.
+    routes: Vec<scootbar.netlink.Route> = []
+    pub main: Line = Line {}
+    pub wifi: Line = Line {}
+    /// nl80211's number; 0 without WiFi.
+    pub family: u32 = 0
+    /// The interface to show, whatever carries the traffic; empty is that.
+    pub pinned: str = ""
+    /// The networks in the air, as the last scan of `target` found them.
+    pub heard: Vec<scootbar.netlink.Heard> = []
+    target: u32 = 0
+    /// The next result is a new scan's first.
+    stale: bool = false
+    /// The WiFi interface last heard of.
+    last: u32 = 0
+    /// All was answered once: before that it is only partly known.
+    pub settled: bool = false
+}
+
+pub const MAX_FACES: u64 = 32
+pub const MAX_HEARD: u64 = 32
+const MAX_ROUTES: u64 = 64
+const MAX_ADDRESSES: u64 = 512
+const V4: u32 = 2
+const V6: u32 = 10
+
+/// Starts over: asks for everything.
+pub fn Nets.start(mut n: Nets) {
+    n.main.add(Ask { what: .Links })
+    for family in [V4, V6] { n.main.add(Ask { what: .Addresses, index: family }) }
+    for family in [V4, V6] { n.main.add(Ask { what: .Routes, index: family }) }
+}
+
+priv fn Nets.at(n: Nets, index: u32) -> Option<u64> { n.faces.find_index { f => f.link.index == index } }
+
+priv fn Nets.usable(n: Nets, i: u64) -> bool {
+    let index = n.faces[i].link.index
+    n.faces[i].link.up() && !n.faces[i].link.loopback() && n.addresses.any { a => a.index == index }
+}
+
+/// The interface shown: the pinned one, or that of the best route in use.
+pub fn Nets.shown(n: Nets) -> Option<u64> {
+    if n.pinned != "" { return n.faces.find_index { f => f.link.name == n.pinned } }
+    let first: Option<u64> = .None
+    for r in n.routes {
+        let .Some(i) = n.at(r.index) else { continue }
+        if n.usable(i) { return .Some(i) }
+        if first is .None { first = .Some(i) }
+    }
+    first
+}
+
+pub fn Nets.state(n: Nets) -> State {
+    let .Some(i) = n.shown() else { return .Offline }
+    if !n.usable(i) { return .Offline }
+    if n.faces[i].wireless { return if n.faces[i].ssid == "" { .Offline } else { .Wifi } }
+    if n.faces[i].link.tunnel() { .Tunnel } else { .Wired }
+}
+
+/// Whether a tunnel is up beside the interface shown.
+pub fn Nets.tunnelled(n: Nets, shown: u64) -> bool {
+    for i in 0..n.faces.len() { if i != shown && n.faces[i].link.tunnel() && n.usable(i) { return true } }
+    false
+}
+
+/// One to four, as strong as `signal` (in dBm) is.
+pub fn bars(signal: i64) -> u64 { if signal >= -55 { 4 } else if signal >= -67 { 3 } else if signal >= -77 { 2 } else { 1 } }
+
+/// Takes in what the main socket said.
+pub fn Nets.told(mut n: Nets, b: [u8]) {
+    let at: u64 = 0
+    while scootbar.netlink.next_message(b, mut at) is .Some(m) {
+        let kind = m.kind
+        if kind == scootbar.netlink.DONE { n.main.over(m.seq, m.flags & scootbar.netlink.INTERRUPTED != 0) }
+        else if kind == scootbar.netlink.ERROR { n.main.over(m.seq, m.error(b) != 0) }
+        else if kind == scootbar.netlink.NEW_LINK || kind == scootbar.netlink.GONE_LINK { n.link(scootbar.netlink.read_link(b, m), kind == scootbar.netlink.NEW_LINK) }
+        else if kind == scootbar.netlink.NEW_ADDRESS || kind == scootbar.netlink.GONE_ADDRESS {
+            if scootbar.netlink.read_address(b, m) is .Some(a) { n.address(a, kind == scootbar.netlink.NEW_ADDRESS) }
+        } else if kind == scootbar.netlink.NEW_ROUTE || kind == scootbar.netlink.GONE_ROUTE {
+            if scootbar.netlink.read_route(b, m) is .Some(r) { n.route(r, kind == scootbar.netlink.NEW_ROUTE, m.flags & scootbar.netlink.REPLACE != 0) }
+        }
+    }
+    n.aim()
+}
+
+priv fn Nets.link(mut n: Nets, move l: scootbar.netlink.Link, here: bool) {
+    let index = l.index
+    if index == 0 { return }
+    if !here {
+        n.faces.retain { f => f.link.index != index }
+        n.addresses.retain { a => a.index != index }
+        n.routes.retain { r => r.index != index }
+        return
+    }
+    if l.name == "" || l.loopback() { return }
+    // The kernel drops these without a word when a link is switched off.
+    if l.flags & 1 == 0 { n.routes.retain { r => r.index != index || r.family != V4 } }
+    if n.at(index) is .Some(i) {
+        n.faces[i].link = l
+        return
+    }
+    if n.faces.len() >= MAX_FACES { return }
+    n.faces.push(Face { link: l })
+    if n.family != 0 { n.wifi.add(Ask { what: .Interfaces, index }) }
+}
+
+priv fn Nets.address(mut n: Nets, a: scootbar.netlink.Address, here: bool) {
+    let known = n.addresses.find_index { x => x == a }
+    if here && known is .None && n.addresses.len() < MAX_ADDRESSES { n.addresses.push(a) }
+    if !here && known is .Some(i) { let _ = n.addresses.try_remove(i) }
+}
+
+priv fn Nets.route(mut n: Nets, r: scootbar.netlink.Route, here: bool, instead: bool) {
+    if r.family != V4 && r.family != V6 { return }
+    if instead { n.routes.retain { x => x.family != r.family || x.table != r.table || x.metric != r.metric } } else { n.routes.retain { x => x != r } }
+    if !here || n.routes.len() >= MAX_ROUTES { return }
+    // IPv4 first, then the lower metric, then the newer.
+    let at = n.routes.find_index({ x => x.family > r.family || x.family == r.family && x.metric >= r.metric }) ?? n.routes.len()
+    n.routes.insert_copy(at, r) ?? ()
+}
+
+/// Takes in what the WiFi socket said.
+pub fn Nets.told_wifi(mut n: Nets, b: [u8]) {
+    let at: u64 = 0
+    while scootbar.netlink.next_message(b, mut at) is .Some(m) {
+        if m.kind == scootbar.netlink.DONE || m.kind == scootbar.netlink.ERROR { n.wifi_over(m, b) }
+        else if n.family != 0 && m.kind == n.family { n.wifi_message(m, b) }
+    }
+    n.aim()
+}
+
+priv fn Nets.wifi_over(mut n: Nets, m: scootbar.netlink.Message, b: [u8]) {
+    let .Some(a) = n.wifi.busy else { return }
+    if m.seq != n.wifi.seq { return }
+    let code = if m.kind == scootbar.netlink.ERROR { m.error(b) } else { 0 }
+    // A scan that found nothing.
+    if code == 0 && a.what == .Scan && n.stale { n.heard.clear() }
+    n.stale = false
+    // Asked of a link that is no WiFi, or by someone who may not ask.
+    n.wifi.over(m.seq, code != 0 && code != -1 && a.what != .Interfaces)
+}
+
+priv fn Nets.wifi_message(mut n: Nets, m: scootbar.netlink.Message, b: [u8]) {
+    let command = m.command(b)
+    if command == scootbar.netlink.NEW_INTERFACE || command == scootbar.netlink.GONE_INTERFACE {
+        let w = scootbar.netlink.read_wireless(b, m)
+        let .Some(i) = n.at(w.index) else { return }
+        if command == scootbar.netlink.GONE_INTERFACE {
+            n.faces[i] = Face { link: n.faces[i].link.clone() }
+            return
+        }
+        if !n.faces[i].wireless && !w.serves { n.last = w.index }
+        n.faces[i].wireless = true
+        n.faces[i].serves = w.serves
+        if w.ssid != "" { n.faces[i].ssid = w.ssid }
+    } else if command == scootbar.netlink.NEW_STATION {
+        if n.wifi.busy is .Some(a) && a.what == .Station && m.seq == n.wifi.seq && scootbar.netlink.read_station(b, m) is .Some(signal) && n.at(a.index) is .Some(i) { n.faces[i].signal = .Some(signal) }
+    } else if command == scootbar.netlink.NEW_SCAN {
+        if n.wifi.busy is .Some(a) && a.what == .Scan && m.seq == n.wifi.seq && scootbar.netlink.read_heard(b, m) is .Some(h) { n.hear(a.index, h.clone()) }
+    } else if command == 38 || command == 46 || command == 47 {
+        // Associated, connected or roamed.
+        let index = scootbar.netlink.wireless_index(b, m)
+        if n.at(index) is .None { return }
+        n.last = index
+        n.wifi.add(Ask { what: .Interfaces, index })
+        n.look(index)
+    } else if command == 39 || command == 40 || command == 48 {
+        // Left, was sent away, or disconnected.
+        if n.at(scootbar.netlink.wireless_index(b, m)) is .Some(i) {
+            n.faces[i].ssid = ""
+            n.faces[i].signal = .None
+        }
+    }
+}
+
+priv fn Nets.hear(mut n: Nets, index: u32, move h: scootbar.netlink.Heard) {
+    if n.stale { n.heard.clear() }
+    n.stale = false
+    if h.ours && h.ssid.len() > 0 && n.at(index) is .Some(i) {
+        n.faces[i].ssid = scootbar.netlink.clean(h.ssid)
+        if h.signal is .Some(_) { n.faces[i].signal = h.signal }
+    }
+    if index == n.target && n.heard.len() < MAX_HEARD { n.heard.push(h) }
+}
+
+/// Asks what is in the air around `index`, and how well it hears.
+priv fn Nets.look(mut n: Nets, index: u32) {
+    if index != 0 && index == n.target { n.wifi.add(Ask { what: .Scan, index }) }
+    n.wifi.add(Ask { what: .Station, index })
+}
+
+/// Asks again for the interface the list of networks is of.
+pub fn Nets.look_again(mut n: Nets) { if n.target != 0 { n.look(n.target) } }
+
+/// The signal is due to be read again.
+pub fn Nets.tick(mut n: Nets) {
+    if n.state() == .Wifi && n.shown() is .Some(i) { n.wifi.add(Ask { what: .Station, index: n.faces[i].link.index }) }
+}
+
+priv fn Nets.station(n: Nets, i: u64) -> bool { n.faces[i].wireless && !n.faces[i].serves }
+
+/// Whose networks to list: the interface shown if it is WiFi, else the one
+/// last heard of while connected, else any connected, else any.
+priv fn Nets.wanted(n: Nets) -> u32 {
+    if n.shown() is .Some(i) && n.station(i) { return n.faces[i].link.index }
+    if n.at(n.last) is .Some(i) && n.station(i) && n.faces[i].ssid != "" { return n.last }
+    let any: u32 = 0
+    for i in 0..n.faces.len() {
+        if !n.station(i) { continue }
+        if n.faces[i].ssid != "" { return n.faces[i].link.index }
+        if any == 0 { any = n.faces[i].link.index }
+    }
+    any
+}
+
+/// Follows a change of what is wanted.
+priv fn Nets.aim(mut n: Nets) {
+    let want = n.wanted()
+    if want != n.target {
+        n.target = want
+        n.heard.clear()
+        n.wifi.waiting.retain { a => a.what == .Interfaces || a.index == want }
+        if want != 0 { n.look(want) }
+    }
+    if n.main.idle() && n.wifi.idle() { n.settled = true }
+}
+
+/// The next question for the main socket, written to `out`.
+pub fn Nets.ask(mut n: Nets, mut out: Vec<u8>) -> bool {
+    let .Some(a) = n.main.next() else { return false }
+    let kind = match a.what { .Links => scootbar.netlink.GET_LINK, .Addresses => scootbar.netlink.GET_ADDRESS, _ => scootbar.netlink.GET_ROUTE }
+    scootbar.netlink.ask_all(mut out, kind, n.main.seq, a.index)
+    true
+}
+
+pub fn Nets.ask_wifi(mut n: Nets, mut out: Vec<u8>) -> bool {
+    if n.family == 0 { return false }
+    let .Some(a) = n.wifi.next() else { return false }
+    if a.what == .Scan { n.stale = true }
+    let command = match a.what { .Scan => scootbar.netlink.GET_SCAN, .Station => scootbar.netlink.GET_STATION, _ => scootbar.netlink.GET_INTERFACE }
+    scootbar.netlink.ask_wifi(mut out, n.family, command, n.wifi.seq, a.index)
+    true
+}
+
+/// The names in the air, a line each, for a menu.
+pub fn Nets.list(n: Nets) -> str {
+    let all = ""
+    for h in n.heard {
+        if h.ssid.len() == 0 || all.len() >= 2048 { continue }
+        all.push(scootbar.netlink.clean(h.ssid))
+        all.push("\n")
+    }
+    all
+}

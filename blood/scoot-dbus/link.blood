@@ -1,0 +1,150 @@
+/// A connection kept across the bus coming and going, on the holder's poll.
+///
+/// Each turn: poll `socket` for `wants`, `watch` and `timer` for reading (-1 is
+/// none); `turn`; take `conn.next` until there is none; `finish`. Everything
+/// known from a connection is void once `finish` says it was lost, and it all
+/// starts again with the next `Ready`. With no bus there it sleeps.
+namespace dbus
+
+pub struct Link {
+    pub conn: Conn
+    pub socket: i32 = -1
+    pub watch: i32 = -1
+    pub timer: i32 = -1
+    /// Why the last call or connection failed.
+    pub why: str = ""
+    priv address: Address
+    priv most: u64
+    priv plan: Plan = Plan { watched: false }
+    priv since: u64 = 0
+}
+
+/// Calls the bus at `address`. Messages of more than `most` bytes are stepped
+/// over.
+pub fn Link.open(move address: Address, most: u64) -> Link needs { sys.Sys, std.os.Libc } {
+    let l = Link { conn: Conn.new(), address, most }
+    l.conn.fail("not connected")
+    l.timer = sys.timer()
+    l.dial()
+    l
+}
+
+pub fn Link.close(mut l: Link) needs { std.os.Libc } {
+    sys.close(l.socket)
+    sys.close(l.watch)
+    sys.close(l.timer)
+    l.socket = -1
+    l.watch = -1
+    l.timer = -1
+    l.conn.fail("closed")
+}
+
+/// What to poll `socket` for.
+pub fn Link.wants(l: Link) -> i16 { if l.conn.out.out.len() > 0 { sys.IN | sys.OUT } else { sys.IN } }
+
+priv fn Link.dial(mut l: Link) needs { sys.Sys, std.os.Libc } {
+    // First the watch: a bus that appears in between is not missed.
+    if l.watch < 0 { if l.address is .Path(path) { l.watch = sys.watch(directory(path)) } }
+    l.plan.watched = l.watch >= 0
+    if l.address is .Unusable {
+        l.why = "its address names no Unix socket"
+        return
+    }
+    let failed: i32 = try {
+        l.socket = sys.dial(l.address)?
+        0
+    } catch { std.os.Errno { code } => code }
+    if failed == 0 {
+        l.conn = Conn.new()
+        l.conn.allow(l.most)
+        l.since = sys.now_ms()
+        l.conn.now = l.since
+        sys.ring(l.timer, .None)
+        sys.flush(l.socket, mut l.conn)
+        return
+    }
+    l.why = if failed == std.os.EAGAIN { "it is busy" } else { "no one listens there" }
+    // A name in the abstract namespace is refused when it is absent.
+    let absent = failed != std.os.ECONNREFUSED || l.address is .Abstract(_)
+    sys.ring(l.timer, l.plan.failed(if failed == std.os.EAGAIN { .Busy } else if absent { .Absent } else { .Refused }))
+}
+
+/// Acts on what the poll found ready.
+pub fn Link.turn(mut l: Link, socket: bool, watch: bool, timer: bool) needs { sys.Sys, std.os.Libc } {
+    l.conn.now = sys.now_ms()
+    if watch && l.watch >= 0 && l.look() && l.socket < 0 {
+        l.plan.appeared()
+        l.dial()
+    }
+    if timer && l.timer >= 0 {
+        let spent: [u8; 8] = [0; 8]
+        let _ = std.os.Libc.read(l.timer, mut spent) ?? 0
+        if l.socket < 0 { l.dial() }
+    }
+    if socket && l.socket >= 0 { sys.fill(l.socket, mut l.conn) }
+}
+
+/// Sends what was written. True if the connection was lost.
+pub fn Link.finish(mut l: Link) -> bool needs { sys.Sys, std.os.Libc } {
+    if l.socket < 0 { return false }
+    sys.flush(l.socket, mut l.conn)
+    if l.conn.stage != .Dead { return false }
+    sys.close(l.socket)
+    l.socket = -1
+    l.why = l.conn.why.clone()
+    let wait = l.plan.ended(sys.now_ms() - l.since)
+    if wait == 0 { l.dial() } else { sys.ring(l.timer, .Some(wait)) }
+    true
+}
+
+/// Reads the watch; whether the socket appeared, or may have.
+priv fn Link.look(mut l: Link) -> bool needs { std.os.Libc } {
+    let .Path(path) = l.address else { return false }
+    let base = path.view_of()[directory(path).len()..]
+    let name = if base.starts_with(b"/") { base[1..] } else { base }
+    let d: Vec<u8> = Vec.zeroed_u8(4096)
+    let found = false
+    while true {
+        let got = std.os.Libc.read(l.watch, mut d) ?? 0
+        if got <= 0 { break }
+        match scan(d.view_range(0, got.to_u64()), name) {
+            .Nothing => {}
+            .Appeared => found = true
+            .Gone => {
+                // The directory itself went: watch anew.
+                sys.close(l.watch)
+                l.watch = -1
+                return true
+            }
+        }
+    }
+    found
+}
+
+@derive(Copy, Eq, Show)
+priv enum Seen { Nothing, Appeared, Gone }
+
+/// Looks for `name` in inotify's events. What does not parse, or an overflow,
+/// may have been it: one call too many costs little.
+priv fn scan(d: [u8], name: [u8]) -> Seen {
+    let at: u64 = 0
+    let seen: Seen = .Nothing
+    while at < d.len() {
+        if d.len() - at < 16 { return .Appeared }
+        let mask = std.bytes.load_u32_le(d, at + 4)
+        let n = std.bytes.load_u32_le(d, at + 12).to_u64()
+        at += 16
+        if n > d.len() - at { return .Appeared }
+        // DELETE_SELF, MOVE_SELF, UNMOUNT and IGNORED.
+        if mask & (0x400 | 0x800 | 0x2000 | 0x8000) != 0 { return .Gone }
+        let end = d.find_byte(at, at + n, 0)
+        if mask & 0x4000 != 0 || d[at..end].eq(name) { seen = .Appeared }
+        at += n
+    }
+    seen
+}
+
+priv fn directory(path: [u8]) -> [u8] from { path } {
+    let .Some(slash) = path.rfind_byte('/') else { return path[0..0] }
+    path[0..std.num.max(slash, 1)]
+}

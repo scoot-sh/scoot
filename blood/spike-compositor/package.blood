@@ -1,0 +1,10 @@
+Package {
+    name: "spike"
+    entry: "spike.main"
+    ffi: Ffi {
+        symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "ftruncate", "fcntl", "pread", "poll", "prctl", "setrlimit", "getrlimit", "mmap", "munmap", "memcpy", "sigaction", "_exit", "spike_sigbus", "xkb_*"]
+        linux: Link { libs: ["xkbcommon"] }
+    }
+    deps: [Dep { name: "image", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

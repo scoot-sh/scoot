@@ -1,0 +1,127 @@
+/// What a media player says of itself: `org.mpris.MediaPlayer2.Player`. Spans
+/// are into the body read; what a player does not send, or sends as another
+/// type, stays empty.
+namespace dbus.mpris
+
+pub const PLAYER: str = "org.mpris.MediaPlayer2.Player"
+/// Every player's bus name starts with it.
+pub const NAME_PREFIX: str = "org.mpris.MediaPlayer2."
+pub const PATH: str = "/org/mpris/MediaPlayer2"
+
+pub const MAX_ENTRIES: u64 = 128
+/// More artists are left out.
+pub const MAX_ARTISTS: u64 = 16
+
+@derive(Eq)
+pub struct Player {
+    /// `Playing`, `Paused` or `Stopped`.
+    pub status: Option<dbus.Span> = .None
+    /// Whether it sent `Metadata`: with no title or artists, it has no track.
+    pub has_track: bool = false
+    pub title: Option<dbus.Span> = .None
+    pub artists: Vec<dbus.Span> = []
+    pub can_next: Option<bool> = .None
+    pub can_previous: Option<bool> = .None
+    pub can_control: Option<bool> = .None
+    /// Something here changed without the player saying to what: ask it.
+    pub stale: bool = false
+}
+
+priv fn Player.reset(mut p: Player) {
+    let kept = std.mem.take(mut p.artists)
+    kept.clear()
+    p = Player { artists: kept }
+}
+
+/// Reads `GetAll`'s answer into `p`; false if it is malformed, and `p` then
+/// means nothing.
+pub fn read(d: [u8], mut p: Player) -> bool {
+    p.reset()
+    let r = dbus.Reader.new()
+    p.walk(mut r, d)
+    r.done(d)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Change {
+    Malformed
+    /// Of another of its interfaces.
+    Other
+    Player
+}
+
+/// Reads a `PropertiesChanged` signal into `p`: only what changed is set.
+pub fn read_change(d: [u8], mut p: Player) -> Change {
+    p.reset()
+    let r = dbus.Reader.new()
+    let interface = r.text(d)
+    if r.bad { return .Malformed }
+    if !interface.of(d).eq(PLAYER) { return .Other }
+    p.walk(mut r, d)
+    let end = r.array(d, 4)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        if seen > MAX_ENTRIES { return .Malformed }
+        let k = r.text(d).of(d)
+        if k.eq(b"PlaybackStatus") || k.eq(b"Metadata") || k.eq(b"CanGoNext") || k.eq(b"CanGoPrevious") || k.eq(b"CanControl") { p.stale = true }
+    }
+    if r.done(d) { .Player } else { .Malformed }
+}
+
+priv fn Player.walk(mut p: Player, mut r: dbus.Reader, d: [u8]) {
+    let end = r.array(d, 8)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        if seen > MAX_ENTRIES { r.bad = true; return }
+        let (key, type) = r.entry(d)
+        let k = key.of(d)
+        let t = type.of(d)
+        if t.eq(b"b") {
+            let x: Option<bool> = .Some(r.bool(d))
+            if k.eq(b"CanGoNext") { p.can_next = x }
+            else if k.eq(b"CanGoPrevious") { p.can_previous = x }
+            else if k.eq(b"CanControl") { p.can_control = x }
+        } else if t.eq(b"s") && k.eq(b"PlaybackStatus") {
+            p.status = .Some(r.text(d))
+        } else if t.eq(b"a{sv}") && k.eq(b"Metadata") {
+            p.track(mut r, d)
+        } else {
+            r.skip(d, t)
+        }
+        r.leave()
+    }
+}
+
+priv fn Player.track(mut p: Player, mut r: dbus.Reader, d: [u8]) {
+    p.has_track = true
+    p.title = .None
+    p.artists.clear()
+    let end = r.array(d, 8)
+    let seen: u64 = 0
+    while r.more(end) {
+        seen += 1
+        if seen > MAX_ENTRIES { r.bad = true; return }
+        let (key, type) = r.entry(d)
+        let k = key.of(d)
+        let t = type.of(d)
+        if t.eq(b"s") && k.eq(b"xesam:title") {
+            p.title = .Some(r.text(d))
+        } else if t.eq(b"s") && k.eq(b"xesam:artist") {
+            // Some players send one string, not a list.
+            p.artists.clear()
+            p.artists.push(r.text(d))
+        } else if t.eq(b"as") && k.eq(b"xesam:artist") {
+            p.artists.clear()
+            let last = r.array(d, 4)
+            while r.more(last) {
+                let s = r.text(d)
+                if p.artists.len() < MAX_ARTISTS { p.artists.push(s) }
+            }
+        } else {
+            r.skip(d, t)
+        }
+        r.leave()
+    }
+}

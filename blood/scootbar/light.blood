@@ -1,0 +1,193 @@
+/// The panel's brightness, read from sysfs when the kernel says a backlight
+/// changed.
+namespace scootbar.light
+
+@derive(Eq)
+pub struct Level {
+    pub percent: u32
+    priv device: str
+    priv raw: u64
+    priv max: u64
+}
+
+@derive(Eq)
+pub struct Settings {
+    /// The backlight to show; empty is the first by name.
+    pub device: str = ""
+    pub step: i64 = 5
+    /// No icon, one for every level, or four from dim to bright.
+    pub icons: Vec<u32> = []
+    pub art: u32 = 0xffffffff
+    pub show_text: bool = true
+}
+
+pub struct Light {
+    priv root: str
+    priv device: str
+    pub events: i32
+    pub level: Option<Level>
+}
+
+pub const ROOT: str = "/sys/class/backlight"
+const MAX_DEVICES: u64 = 32
+
+pub fn Light.off() -> Light { Light { root: "", device: "", events: -1, level: .None } }
+
+/// The backlight `device` under `root`, with the kernel's events on
+/// `events`. `None` where there is none: `events` is then closed.
+pub fn Light.open(root: str, device: str, events: i32) -> Option<Light> needs { std.os.Libc } {
+    let l = Light { root: root.clone(), device: device.clone(), events, level: .None }
+    if device != "" { l.level = read_one(root, device) } else {
+        let names: Vec<str> = []
+        let entries = std.os.list_dir(root) catch { _ => [] }
+        for e in entries { names.push(e.name.clone()) }
+        names.sort()
+        for i in 0..std.num.min(names.len(), MAX_DEVICES) {
+            l.level = read_one(root, names[i])
+            if l.level is .Some(_) { break }
+        }
+    }
+    let .Some(level) = l.level.clone() else {
+        l.close()
+        return .None
+    }
+    // From here on it is this one, whatever else is plugged in.
+    l.device = level.device.clone()
+    .Some(l)
+}
+
+pub fn Light.close(mut l: Light) needs { std.os.Libc } {
+    if l.events >= 0 { std.os.close_quiet(std.os.from_raw(l.events)) }
+    l.events = -1
+}
+
+/// Takes in the kernel's events; true if the level changed.
+pub fn Light.heard(mut l: Light) -> bool needs { std.os.Libc } {
+    scootbar.battery.heard_of(l.events, b"SUBSYSTEM=backlight") && l.refresh()
+}
+
+priv fn Light.refresh(mut l: Light) -> bool needs { std.os.Libc } {
+    let level = read_one(l.root, l.device)
+    if level == l.level { return false }
+    if level is .None { std.os.write_stderr(std.bytes.of_str("scootbar: brightness: no backlight `${l.device}` under ${l.root} any more; waiting for one\n")) }
+    l.level = level
+    true
+}
+
+priv fn read_one(root: str, name: str) -> Option<Level> needs { std.os.Libc } {
+    let .Some(now) = scootbar.battery.small("${root}/${name}/brightness") else { return .None }
+    let .Some(top) = scootbar.battery.small("${root}/${name}/max_brightness") else { return .None }
+    let (raw, max) = (number(now), number(top))
+    if raw < 0 || max <= 0 { return .None }
+    let (r, m) = (std.num.min(raw, max).to_u64(), max.to_u64())
+    .Some(Level { percent: ((r * 100 + m / 2) / m).to_u32(), device: name.clone(), raw: r, max: m })
+}
+
+/// The number `text` is, up to 32 bits, or -1.
+priv fn number(text: str) -> i64 {
+    if text.len() == 0 || text.len() > 10 { return -1 }
+    let n: i64 = 0
+    for c in std.bytes.of_str(text) {
+        if c < '0' || c > '9' { return -1 }
+        n = n * 10 + (c - '0').to_i64()
+    }
+    if n > 0xffffffff { -1 } else { n }
+}
+
+/// What to write for `percent`. Never 0: that turns some panels off.
+priv fn raw_of(percent: i64, max: u64) -> u64 { std.num.min(std.num.max((percent.to_u64() * max + 50) / 100, 1), max) }
+
+/// Runs an action. Returns why not.
+pub fn Light.act(mut l: Light, s: Settings, action: str, arg: Option<i64>, steps: i64) -> str needs { std.os.Libc } {
+    let set = action == "set"
+    if !set && action != "raise" && action != "lower" { return "no such action" }
+    if set && arg is .None { return "takes a whole number" }
+    if !set && arg is .Some(_) { return "takes no number" }
+    let .Some(level) = l.level.clone() else { return "no backlight to change" }
+    let now = level.percent.to_i64()
+    let by = std.num.min(steps, 100) * s.step
+    let to = std.num.max(std.num.min(if set { arg ?? 0 } else if action == "raise" { now + by } else { now - by }, 100), 0)
+    if to == now { return "" }
+    let wrote = try {
+        let fd = std.os.open("${l.root}/${l.device}/brightness", std.os.O_WRONLY | std.os.O_TRUNC | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        let _ = std.os.Libc.write(fd.borrow().raw_fd(), std.bytes.of_str("${raw_of(to, level.max)}"))?
+        true
+    } catch { std.os.Errno { .. } => false }
+    if !wrote { return "the backlight is not writable (a udev rule for the backlight class or the video group grants writes)" }
+    let _ = l.refresh()
+    ""
+}
+
+pub fn Light.show(l: Light, s: Settings, mut v: scootbar.view.View) {
+    v.clear()
+    let .Some(level) = l.level else { return }
+    if s.show_text {
+        v.text.push_str("${level.percent}%")
+        v.tabular = true
+    }
+    v.tip.push_str("${level.device}: ${level.percent}%")
+    if s.icons.len() == 4 {
+        v.icon = s.icons[std.num.min(level.percent / 25, 3).to_u64()]
+    } else if s.icons.len() == 1 {
+        v.icon = s.icons[0]
+    } else {
+        v.art = s.art
+    }
+}
+
+pub fn Light.value(l: Light, mut out: Vec<u8>) {
+    let .Some(level) = l.level else { return }
+    out.push_str(",\"value\":{\"device\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(level.device))
+    out.push_str(",\"percent\":${level.percent}}")
+}
+
+priv fn put(root: str, name: str, now: str, max: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${root}/${name}")?
+    std.sys.Fs.write("${root}/${name}/brightness", std.bytes.of_str("${now}\n"))?
+    std.sys.Fs.write("${root}/${name}/max_brightness", std.bytes.of_str("${max}\n"))?
+}
+
+test "the first good backlight is shown, stepped and set" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("light") { root =>
+            put(root, "a-broken", "7", "0")?
+            put(root, "b-panel", "251", "509")?
+            put(root, "c-other", "1", "10")?
+            let (ours, theirs) = scootkit.sys.pair()?
+            let .Some(l) = Light.open(root, "", ours) else { std.r#test.fail_msg("no backlight"); return }
+            let s = Settings {}
+            let v = scootbar.view.View {}
+            l.show(s, mut v)
+            assert v.text.view_of().eq(b"49%") && v.tip.view_of().eq(b"b-panel: 49%") && v.tabular
+            assert l.act(s, "raise", .None, 2) == "" && l.level is .Some(up) && up.percent == 59
+            assert l.act(s, "set", .Some(-4), 1) == "" && scootbar.battery.small("${root}/b-panel/brightness") == Option<str>.Some("1")
+            assert l.act(s, "set", .Some(900), 1) == "" && scootbar.battery.small("${root}/b-panel/brightness") == Option<str>.Some("509")
+            assert l.act(s, "raise", .None, 1) == "" && l.act(s, "raise", .Some(1), 1) == "takes no number"
+            assert l.act(s, "set", .None, 1) == "takes a whole number" && l.act(s, "glow", .None, 1) == "no such action"
+            // Somebody else's change is seen when the kernel tells of it.
+            put(root, "b-panel", "0", "509")?
+            let _ = std.os.Libc.write(theirs, b"change@/x\x00SUBSYSTEM=power_supply\x00")?
+            assert !l.heard()
+            let _ = std.os.Libc.write(theirs, b"change@/x\x00SUBSYSTEM=backlight\x00")?
+            assert l.heard() && l.level is .Some(dark) && dark.percent == 0
+            std.sys.Fs.remove("${root}/b-panel/brightness")?
+            let _ = std.os.Libc.write(theirs, b"SUBSYSTEM=backlight\x00")?
+            assert l.heard() && l.act(s, "raise", .None, 1) == "no backlight to change"
+            l.close()
+            std.os.close_quiet(std.os.from_raw(theirs))
+            assert Light.open(root, "nope", -1) is .None
+        }?
+    }
+}
+
+test "every percent written reads back as itself on a fine panel" {
+    for max: u64 in [100u64, 255, 509, 65535, 4294967295] {
+        for p: i64 in 1..101 {
+            let raw = raw_of(p, max)
+            assert raw >= 1 && raw <= max && (raw * 100 + max / 2) / max == p.to_u64()
+        }
+    }
+    assert raw_of(0, 7) == 1 && raw_of(1, 7) == 1 && raw_of(100, 1) == 1
+}

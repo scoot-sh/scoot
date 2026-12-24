@@ -1,0 +1,118 @@
+namespace dbus.menu
+
+/// Opens a row; close with `done` what it returns.
+priv fn row(mut w: dbus.Writer, id: i32, f: |mut dbus.Writer|) -> dbus.Open {
+    w.enter()
+    w.i32(id)
+    let a = w.array(8)
+    f(mut w)
+    w.close(a)
+    w.array(1)
+}
+
+priv fn done(mut w: dbus.Writer, move o: dbus.Open) {
+    w.close(o)
+    w.leave()
+}
+
+priv fn put_bool(mut w: dbus.Writer, key: str, x: bool) {
+    w.entry(key, "b")
+    w.bool(x)
+    w.leave()
+}
+
+pub fn sample() -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(7)
+    let top = row(mut w, 0, |mut _w| {})
+    w.variant("(ia{sv}av)")
+    let a = row(mut w, 1) { mut w =>
+        w.text_entry("label", "_Open")
+        put_bool(mut w, "enabled", false)
+        w.text_entry("toggle-type", "checkmark")
+        w.entry("toggle-state", "i")
+        w.i32(1)
+        w.leave()
+    }
+    done(mut w, a)
+    w.variant("(ia{sv}av)")
+    let b = row(mut w, 2) { mut w => w.text_entry("children-display", "submenu") }
+    w.variant("(ia{sv}av)")
+    let c = row(mut w, 3) { mut w =>
+        w.text_entry("type", "separator")
+        w.text_entry("toggle-type", "radio")
+        put_bool(mut w, "visible", false)
+        w.entry("icon-data", "ay")
+        w.bytes(b"png")
+        w.leave()
+    }
+    done(mut w, c)
+    done(mut w, b)
+    done(mut w, top)
+    w.out.clone()
+}
+
+test "a menu and its submenu are read in order" {
+    let d = sample()
+    let rows: Vec<Row> = []
+    assert read(SIGNATURE, d, mut rows) == .Some(7) && rows.len() == 4
+    assert rows[0].id == 0 && rows[0].level == 0 && rows[0].enabled && rows[0].visible && !rows[0].separator
+    assert rows[1].id == 1 && rows[1].level == 1 && rows[1].label is .Some(s) && s.of(d).eq(b"_Open") && !rows[1].enabled && rows[1].mark == .Check && rows[1].state == 1 && !rows[1].submenu
+    assert rows[2].id == 2 && rows[2].level == 1 && rows[2].submenu && rows[2].label is .None && rows[2].mark == .None
+    assert rows[3].id == 3 && rows[3].level == 2 && rows[3].separator && rows[3].mark == .Radio && !rows[3].visible && rows[3].enabled
+    assert read("u", d, mut rows) is .None
+    for end in 0..d.len() { assert read(SIGNATURE, d.view_range(0, end), mut rows) is .None }
+}
+
+priv fn deep(n: u64) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(1)
+    let opens: Vec<dbus.Open> = []
+    opens.push(row(mut w, 0, |mut _w| {}))
+    for i in 0..n {
+        w.variant("(ia{sv}av)")
+        opens.push(row(mut w, i.to_i32(), |mut _w| {}))
+    }
+    while (try opens.pop()).ok() is .Some(o) { done(mut w, o) }
+    w.out.clone()
+}
+
+priv fn wide(n: u64) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(1)
+    let top = row(mut w, 0, |mut _w| {})
+    for i in 0..n {
+        w.variant("(ia{sv}av)")
+        let o = row(mut w, i.to_i32(), |mut _w| {})
+        done(mut w, o)
+    }
+    done(mut w, top)
+    w.out.clone()
+}
+
+test "a menu too deep or too long is refused" {
+    let rows: Vec<Row> = []
+    assert read(SIGNATURE, deep(8), mut rows) is .Some(_) && rows.len() == 9
+    assert read(SIGNATURE, deep(9), mut rows) is .None
+    assert read(SIGNATURE, wide(63), mut rows) is .Some(_) && rows.len() == 64
+    assert read(SIGNATURE, wide(64), mut rows) is .None
+}
+
+test "a row of another type is refused" {
+    let w = dbus.Writer.new()
+    w.u32(1)
+    let top = row(mut w, 0, |mut _w| {})
+    w.variant("s")
+    w.text("row")
+    done(mut w, top)
+    let rows: Vec<Row> = []
+    assert read(SIGNATURE, w.out, mut rows) is .None
+}
+
+test "an update" {
+    let w = dbus.Writer.new()
+    w.u32(5)
+    assert read_updated("u", w.out) == .Some(5) && read_updated("ui", w.out) is .None
+    w.i32(-1)
+    assert read_updated("ui", w.out) == .Some(5) && read_updated("u", w.out) is .None && read_updated("uu", w.out) is .None
+}

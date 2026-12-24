@@ -1,0 +1,164 @@
+/// One color per app: the same hue wherever the app is shown, light or dark
+/// enough to stand out from the bar's ground. The numbers are the Rust
+/// shell's, so a window's dot here matches its dock tile there.
+namespace scootbar.hue
+
+/// No app to speak of.
+pub const NONE: u32 = 0xffffffff
+const STEPS: u64 = 12
+
+/// A color for each of the twelve hues, for one ground and ink.
+@derive(Copy)
+pub struct Palette { colors: [scootkit.tile.Color; 12] }
+
+const KNOWN: [(str, u32); 14] = [
+    ("foot", 345), ("kitty", 345), ("alacritty", 345), ("wezterm", 345), ("scoot", 285), ("scootnotify", 285), ("claude", 45),
+    ("firefox", 15), ("thunderbird", 255), ("slack", 315), ("discord", 225), ("spotify", 135), ("upower", 75), ("code", 165),
+]
+
+priv fn blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn alike(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if lower(a[i]) != lower(b[i]) { return false } }
+    true
+}
+
+/// Where the name that stands for `app` is in it: no `.desktop`, and of a
+/// reverse domain name only the last part.
+priv fn key(app: [u8]) -> (u64, u64) {
+    let lo: u64 = 0
+    let hi = app.len()
+    while lo < hi && blank(app[lo]) { lo += 1 }
+    while hi > lo && blank(app[hi - 1]) { hi -= 1 }
+    if hi - lo > 8 && alike(app[hi - 8..hi], b".desktop") { hi -= 8 }
+    let parts: u64 = 1
+    let domain = hi > lo
+    let last = lo
+    for i in lo..hi {
+        if blank(app[i]) { domain = false }
+        if app[i] == '.' {
+            if i == last { domain = false }
+            parts += 1
+            last = i + 1
+        }
+    }
+    if !domain || parts < 3 || last == hi { return (lo, hi) }
+    let c = lower(app[last])
+    if c >= 'a' && c <= 'z' { (last, hi) } else { (lo, hi) }
+}
+
+/// The app's hue in degrees; `NONE` for a blank name.
+pub fn of(app: [u8]) -> u32 {
+    let (lo, hi) = key(app)
+    if lo == hi { return NONE }
+    for (name, hue) in KNOWN { if alike(app[lo..hi], std.bytes.of_str(name)) { return hue } }
+    let hash: u32 = 0x811c9dc5
+    for i in lo..hi { hash = (hash ^ lower(app[i]).to_u32()).wrapping_mul(0x01000193) }
+    hash = (hash ^ hash >> 16).wrapping_mul(0x85ebca6b)
+    hash = (hash ^ hash >> 13).wrapping_mul(0xc2b2ae35)
+    (hash ^ hash >> 16) % 12 * 30 + 15
+}
+
+pub fn Palette.new(ground: scootkit.tile.Color, ink: scootkit.tile.Color) -> Palette {
+    let p = Palette { colors: [ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink] }
+    for i in 0..STEPS { p.colors[i] = accent((i * 30 + 15).to_f64(), ground, ink) }
+    p
+}
+
+pub fn Palette.of(p: Palette, hue: u32) -> scootkit.tile.Color { p.colors[((hue % 360 + 345) % 360 / 30).to_u64()] }
+
+/// The lightness nearest the middle at which the color stands out from the
+/// ground and text can be read on it.
+priv fn accent(hue: f64, ground: scootkit.tile.Color, ink: scootkit.tile.Color) -> scootkit.tile.Color {
+    let first: Option<scootkit.tile.Color> = .None
+    for step: i64 in 0..61 {
+        let light = 60 + (step + 1) / 2 * (if step % 2 == 1 { -1 } else { 1 })
+        if light < 30 || light > 85 { continue }
+        let fill = oklch(light.to_f64() / 100.0, 0.14, hue)
+        if first is .None { first = .Some(fill) }
+        if contrast(fill, ground) >= 3.0 && std.f64.max(contrast(ink, fill), contrast(ground, fill)) >= 4.5 { return fill }
+    }
+    first ?? ink
+}
+
+/// The color in sRGB, its chroma lowered until it fits.
+priv fn oklch(l: f64, chroma: f64, hue: f64) -> scootkit.tile.Color {
+    let turn = hue * 3.141592653589793 / 180.0
+    let (a, b) = (turn.cos(), turn.sin())
+    let rgb = linear(l, chroma * a, chroma * b)
+    if !fits(rgb) {
+        let (lo, hi): (f64, f64) = (0.0, chroma)
+        for _ in 0..24 {
+            let mid = (lo + hi) / 2.0
+            if fits(linear(l, mid * a, mid * b)) { lo = mid } else { hi = mid }
+        }
+        rgb = linear(l, lo * a, lo * b)
+    }
+    scootkit.tile.Color { r: encoded(rgb[0]), g: encoded(rgb[1]), b: encoded(rgb[2]) }
+}
+
+priv fn fits(rgb: [f64; 3]) -> bool {
+    for v in rgb { if v < -0.0001 || v > 1.0001 { return false } }
+    true
+}
+
+priv fn linear(l: f64, a: f64, b: f64) -> [f64; 3] {
+    let x = l + 0.3963377774 * a + 0.2158037573 * b
+    let y = l - 0.1055613458 * a - 0.0638541728 * b
+    let z = l - 0.0894841775 * a - 1.291485548 * b
+    let (x3, y3, z3) = (x * x * x, y * y * y, z * z * z)
+    [
+        4.0767416621 * x3 - 3.3077115913 * y3 + 0.2309699292 * z3,
+        -1.2684380046 * x3 + 2.6097574011 * y3 - 0.3413193965 * z3,
+        -0.0041960863 * x3 - 0.7034186147 * y3 + 1.707614701 * z3,
+    ]
+}
+
+priv fn encoded(v: f64) -> u8 {
+    let x = std.f64.clamp(v, 0.0, 1.0)
+    let y = if x <= 0.0031308 { 12.92 * x } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+    std.f64.clamp((y * 255.0 + 0.5).floor(), 0.0, 255.0).to_u8()
+}
+
+priv fn luminance(c: scootkit.tile.Color) -> f64 {
+    let weights: [f64; 3] = [0.2126, 0.7152, 0.0722]
+    let bytes: [u8; 3] = [c.r, c.g, c.b]
+    let sum: f64 = 0.0
+    for i in 0..3 {
+        let v = bytes[i].to_f64() / 255.0
+        sum += weights[i] * (if v <= 0.03928 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) })
+    }
+    sum
+}
+
+pub fn contrast(a: scootkit.tile.Color, b: scootkit.tile.Color) -> f64 {
+    let (x, y) = (luminance(a), luminance(b))
+    (std.f64.max(x, y) + 0.05) / (std.f64.min(x, y) + 0.05)
+}
+
+test "an app is known by its short name" {
+    let foot = of(b"foot")
+    assert foot == 345 && of(b" Foot.desktop ") == 345 && of(b"org.codeberg.FOOT") == 345 && of(b"org.x.foot.Desktop") == 345
+    assert of(b"") == NONE && of(b"  ") == NONE && of(b".desktop") != NONE
+    // Not reverse domain names.
+    assert of(b"a.foot") != 345 && of(b"a..foot") != 345 && of(b"my app.b.foot") != 345
+    assert of(b"org.gnome.Nautilus") == of(b"nautilus") && of(b"x") % 30 == 15
+}
+
+// Worked out apart from this code, from the same definition.
+test "the twelve colors are the Rust shell's, on a dark ground and a light one" {
+    let dark: [u32; 12] = [0xd36470, 0xd06d3d, 0xb77b00, 0x938a00, 0x5c9537, 0x009b70, 0x009696, 0x0094bb, 0x498bdc, 0x827bda, 0xac70c6, 0xc6669f]
+    let light: [u32; 12] = [0xd36470, 0xd06d3d, 0xb77b00, 0x938a00, 0x5c9537, 0x009b70, 0x009696, 0x0094bb, 0x498bdc, 0x857edd, 0xac70c6, 0xc6669f]
+    let a = Palette.new(scootkit.tile.Color { r: 0x1e, g: 0x1e, b: 0x2e }, scootkit.tile.Color { r: 0xcd, g: 0xd6, b: 0xf4 })
+    let b = Palette.new(scootkit.tile.Color { r: 0xfa, g: 0xf0, b: 0xe6 }, scootkit.tile.Color { r: 0x20, g: 0x20, b: 0x20 })
+    for i in 0..12 {
+        for (p, want) in [(a, dark[i]), (b, light[i])] {
+            let c = p.of((i * 30 + 15).to_u32())
+            assert c.r.to_u32() << 16 | c.g.to_u32() << 8 | c.b.to_u32() == want
+        }
+    }
+    assert a.of(0) == a.of(345) && a.of(359) == a.of(345) && a.of(44) == a.of(15)
+}

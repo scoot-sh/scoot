@@ -1,0 +1,561 @@
+/// The columns of the workspace on each output, as scoot's `columns` event
+/// tells them, drawn as blocks in a capsule with the part on screen outlined.
+namespace scootbar.minimap
+
+@derive(Eq)
+pub struct Settings {
+    pub width: i64 = 56
+    pub show_empty: bool = true
+    /// Stacked windows are drawn as segments.
+    pub stack: bool = true
+    pub active: Option<scootkit.tile.Color> = .None
+    /// Clear rows above and below; -1 is as the workspaces' pill has it.
+    pub inset: i64 = -1
+    pub app_colors: bool = true
+}
+
+@derive(Copy, Eq)
+pub struct Column {
+    x: i64
+    width: i64
+    windows: i64
+    window: u64
+    hue: u32
+}
+
+pub struct Strip {
+    workspace: u64 = 0
+    /// Its column, or -1.
+    focused: i64 = -1
+    view_x: i64 = 0
+    view_width: i64 = 0
+    columns: Vec<Column> = []
+    truncated: bool = false
+}
+
+const MAX_COLUMNS: u64 = 512
+const MAX_OUTPUTS: u64 = 16
+const MAX_LINE: u64 = 65_536
+const MAX_SEGMENTS: i64 = 4
+
+priv fn Strip.same(s: Strip, o: Strip) -> bool {
+    if s.workspace != o.workspace || s.focused != o.focused || s.view_x != o.view_x || s.view_width != o.view_width || s.truncated != o.truncated { return false }
+    if s.columns.len() != o.columns.len() { return false }
+    for i in 0..s.columns.len() { if s.columns[i] != o.columns[i] { return false } }
+    true
+}
+
+priv fn Strip.become(mut s: Strip, o: Strip) {
+    s.workspace = o.workspace
+    s.focused = o.focused
+    s.view_x = o.view_x
+    s.view_width = o.view_width
+    s.truncated = o.truncated
+    s.columns.clear()
+    s.columns.append_copy(o.columns)
+}
+
+@derive(Copy, Eq)
+priv enum Line {
+    Columns
+    Refused
+    /// Nothing for us: a newer scoot's event, say.
+    Other
+    Bad
+}
+
+priv fn int(root: std.json.DocNode, key: str, lo: i64, hi: i64) -> Option<i64> {
+    let .Some(node) = root.get(key) else { return .None }
+    let .Some(n) = node.as_i64() else { return .None }
+    if n >= lo && n <= hi { .Some(n) } else { .None }
+}
+
+const LOW: i64 = -2147483648
+const HIGH: i64 = 2147483647
+
+/// Reads one line of scoot's into `strip` and its output's `name`, or why it
+/// was refused into `name`.
+priv fn read(root: std.json.DocNode, mut strip: Strip, mut name: Vec<u8>) -> Line {
+    if !root.is_object() { return .Bad }
+    let .Some(kind) = root.get("type") else { return .Other }
+    let .Some(said) = kind.as_str_bytes() else { return .Bad }
+    let refused = said.eq(b"error")
+    if !refused && !said.eq(b"columns") { return .Other }
+    name.clear()
+    let .Some(node) = root.get(if refused { "message" } else { "name" }) else { return if refused { .Refused } else { .Other } }
+    let .Some(text) = node.as_str_bytes() else { return .Bad }
+    name.push_bytes(text[0..scootkit.text.whole(text, std.num.min(text.len(), if refused { 256 } else { 64 }), text.len())])
+    if refused { return .Refused }
+    let (.Some(workspace), .Some(focused), .Some(columns)) = (root.get("workspace"), root.get("focused"), root.get("columns")) else { return .Other }
+    if root.get("view_x") is .None || root.get("view_width") is .None { return .Other }
+    let .Some(number) = workspace.as_u64() else { return .Bad }
+    let .Some(view_x) = int(root, "view_x", LOW, HIGH) else { return .Bad }
+    let .Some(view_width) = int(root, "view_width", LOW, HIGH) else { return .Bad }
+    if !columns.is_array() || !focused.is_null() && focused.as_u64() is .None { return .Bad }
+    strip.workspace = number
+    strip.view_x = view_x
+    strip.view_width = view_width
+    strip.truncated = false
+    strip.columns.clear()
+    let each = columns.elems()
+    while each.next(columns) is .Some(c) {
+        let .Some(x) = int(c, "x", LOW, HIGH) else { return .Bad }
+        let .Some(width) = int(c, "width", LOW, HIGH) else { return .Bad }
+        let .Some(windows) = int(c, "windows", 0, 4294967295) else { return .Bad }
+        let .Some(id) = c.get("window") else { return .Bad }
+        let .Some(window) = id.as_u64() else { return .Bad }
+        let hue = scootbar.hue.NONE
+        if c.get("app_id") is .Some(app) && !app.is_null() {
+            let .Some(named) = app.as_str_bytes() else { return .Bad }
+            hue = scootbar.hue.of(named)
+        }
+        if strip.columns.len() < MAX_COLUMNS { strip.columns.push(Column { x, width, windows, window, hue }) } else { strip.truncated = true }
+    }
+    let at = focused.as_u64() ?? MAX_COLUMNS
+    strip.focused = if at < strip.columns.len() { at.to_i64() } else { -1 }
+    .Columns
+}
+
+priv fn read_line(mut doc: std.json.Doc, buf: Vec<u8>, from: u64, to: u64, mut strip: Strip, mut name: Vec<u8>) -> Line fails { std.json.Bad } {
+    doc.parse_bytes_into(buf.view_range(from, to))?
+    read(doc.root(), mut strip, mut name)
+}
+
+@derive(Copy)
+pub struct Block {
+    x: i64
+    width: i64
+    column: u64
+}
+
+/// Where each block goes, from the capsule's inner edge.
+pub struct Plan {
+    blocks: Vec<Block> = []
+    /// The part on screen.
+    from: i64 = 0
+    to: i64 = 0
+    more_left: bool = false
+    more_right: bool = false
+}
+
+@derive(Copy)
+priv struct Room {
+    inner: i64
+    gap: i64
+    least: i64
+}
+
+const MAX_BLOCKS: i64 = 128
+
+priv fn wide(c: Column) -> i64 { std.num.max(c.width, 1) }
+
+/// Lays `s` out: every column when each can have `least` pixels, else those
+/// around the focused one with a dot where more are left out. What is over is
+/// shared by width, so a full screen of columns fills the capsule.
+fn plan(s: Strip, r: Room, mut p: Plan) {
+    p.blocks.clear()
+    p.from = 0
+    p.to = r.inner
+    p.more_left = false
+    p.more_right = s.truncated
+    let n = s.columns.len().to_i64()
+    if n == 0 || r.inner <= 0 { return }
+    let hint = r.least + r.gap
+    let per = r.least + r.gap
+    let first: i64 = 0
+    let last = n
+    if s.truncated || n > std.num.min((r.inner + r.gap) / per, MAX_BLOCKS) {
+        let room = std.num.max(r.inner - 2 * hint, r.least)
+        let shown = std.num.min(std.num.max(std.num.min((room + r.gap) / per, MAX_BLOCKS), 1), n)
+        first = std.num.min(std.num.max(std.num.max(s.focused, 0) - shown / 2, 0), n - shown)
+        last = first + shown
+    }
+    p.more_left = first > 0
+    p.more_right = last < n || s.truncated
+    let lo = if p.more_left { hint } else { 0 }
+    let hi = if p.more_right { r.inner - hint } else { r.inner }
+    let count = last - first
+    let all = std.num.max(hi - lo - r.gap * (count - 1), count * r.least)
+    let sum: i64 = 0
+    for i in first..last { sum += wide(s.columns[i.to_u64()]) }
+    if !p.more_left && !p.more_right {
+        // Columns that leave part of the screen empty leave it here too.
+        let end = s.columns[(n - 1).to_u64()]
+        let gaps = std.num.max(end.x + wide(end) - s.columns[0].x - sum, 0)
+        all = std.num.max(all * sum / std.num.max(s.view_width - gaps, sum), count * r.least)
+    }
+    let extra = all - count * r.least
+    let (x, before, seen): (i64, i64, i64) = (lo, 0, 0)
+    for i in first..last {
+        seen += wide(s.columns[i.to_u64()])
+        let edge = extra * seen / sum
+        let width = r.least + edge - before
+        before = edge
+        if x >= r.inner { break }
+        p.blocks.push(Block { x: std.num.max(x, 0), width: std.num.min(width, r.inner - x), column: i.to_u64() })
+        x += width + r.gap
+    }
+    p.from = std.num.max(p.spot(s, s.view_x, r.inner), 0)
+    p.to = std.num.max(p.spot(s, s.view_x + std.num.max(s.view_width, 0), r.inner), p.from)
+}
+
+/// Where the strip's position `at` is in the capsule.
+priv fn Plan.spot(p: Plan, s: Strip, at: i64, inner: i64) -> i64 {
+    if p.blocks.len() == 0 { return 0 }
+    if p.more_left && at < s.columns[p.blocks[0].column].x { return 0 }
+    for b in p.blocks {
+        let c = s.columns[b.column]
+        if at <= c.x { return b.x }
+        if at < c.x + wide(c) { return b.x + (at - c.x) * b.width / wide(c) }
+    }
+    inner
+}
+
+/// The column nearest `x`.
+pub fn Plan.hit(p: Plan, x: i64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least = HIGH
+    for b in p.blocks {
+        let far = if x < b.x { b.x - x } else { std.num.max(x - b.x - b.width + 1, 0) }
+        if far < least {
+            least = far
+            best = .Some(b.column)
+        }
+    }
+    best
+}
+
+/// When to subscribe again after the connection goes: at once if it had
+/// worked and this is not happening over and over, else after a wait that
+/// doubles up to a minute.
+@derive(Copy)
+pub struct Retry {
+    priv wait: u64 = 1
+    priv worked: bool = false
+    priv last: Option<u64> = .None
+}
+
+const SECOND: u64 = 1_000_000_000
+
+pub fn Retry.heard(mut r: Retry) {
+    r.worked = true
+    r.wait = 1
+}
+
+/// Whether to connect now; if not, or if that fails, `later` says when.
+pub fn Retry.lost(mut r: Retry, now: u64) -> bool {
+    let again = r.worked && !(r.last is .Some(last) && now < last + SECOND)
+    r.worked = false
+    if again { r.last = .Some(now) }
+    again
+}
+
+/// Nanoseconds to wait.
+pub fn Retry.later(mut r: Retry) -> u64 {
+    let wait = r.wait
+    r.wait = std.num.min(wait * 2, 60)
+    wait * SECOND
+}
+
+priv struct Entry {
+    name: Vec<u8>
+    strip: Strip
+    /// Of its last change, and of its last event.
+    stamp: u64
+    used: u64
+}
+
+pub struct Minimap {
+    priv path: str
+    pub fd: i32
+    /// The timer to connect again; waited for only without a connection.
+    pub timer: i32
+    priv buf: Vec<u8> = []
+    priv scratch: Strip = Strip {}
+    priv name: Vec<u8> = []
+    priv outputs: Vec<Entry> = []
+    priv count: u64 = 0
+    priv plan: Plan = Plan {}
+    priv retry: Retry = Retry {}
+    /// A window to point out, and its app's hue if that was said.
+    priv marked: u64 = 0
+    priv marked_hue: u32 = 0xffffffff
+}
+
+pub fn Minimap.off() -> Minimap { Minimap { path: "", fd: -1, timer: -1 } }
+
+/// Subscribes to scoot at `path`; `fd` is -1 when that fails.
+pub fn Minimap.open(path: str) -> Minimap needs { std.os.Libc, scootkit.sys.Sys } {
+    let m = Minimap { path: path.clone(), fd: -1, timer: scootkit.sys.alarm() ?? -1 }
+    let _ = m.connect()
+    m
+}
+
+pub fn Minimap.close(mut m: Minimap) needs { std.os.Libc } {
+    if m.fd >= 0 { std.os.close_quiet(std.os.from_raw(m.fd)) }
+    if m.timer >= 0 { std.os.close_quiet(std.os.from_raw(m.timer)) }
+    m.fd = -1
+    m.timer = -1
+}
+
+priv fn Minimap.connect(mut m: Minimap) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let ask = b"{\"type\":\"subscribe\",\"events\":[\"columns\"]}\n"
+    m.fd = try { std.os.into_raw(std.os.unix_connect_nonblocking(m.path)?) } catch { std.os.Errno { .. } => -1 }
+    if m.fd < 0 { return false }
+    if (scootkit.sys.Sys.send(m.fd, ask, scootkit.sys.MSG_NOSIGNAL) ?? 0) == ask.len().to_i64() { return true }
+    std.os.close_quiet(std.os.from_raw(m.fd))
+    m.fd = -1
+    false
+}
+
+priv fn say(what: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: minimap: ${what}\n")) }
+
+priv fn Minimap.forget(mut m: Minimap) needs { std.os.Libc } {
+    if m.fd >= 0 { std.os.close_quiet(std.os.from_raw(m.fd)) }
+    m.fd = -1
+    m.buf.clear()
+    m.outputs.clear()
+    m.marked = 0
+}
+
+priv fn Minimap.lose(mut m: Minimap, why: str, now: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    m.forget()
+    say("${why}; subscribing again")
+    if !m.retry.lost(now) || !m.connect() { m.wait() }
+}
+
+priv fn Minimap.wait(mut m: Minimap) needs { scootkit.sys.Sys } { scootkit.sys.ring(m.timer, m.retry.later()) catch { std.os.Errno { .. } => {} } }
+
+/// The timer went off.
+pub fn Minimap.rang(mut m: Minimap) needs { std.os.Libc, scootkit.sys.Sys } {
+    let spent: [u8; 8] = [0; 8]
+    let _ = std.os.Libc.read(m.timer, mut spent) ?? 0
+    if m.fd < 0 && !m.connect() { m.wait() }
+}
+
+/// Reads what scoot said.
+pub fn Minimap.ready(mut m: Minimap, now: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let chunk: [u8; 4096] = [0; 4096]
+    let failed: i32 = 0
+    // Bounded: what is left wakes the bar again.
+    for _ in 0..64 {
+        let got: i64 = try { std.os.Libc.read(m.fd, mut chunk)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN || code == std.os.EINTR { return }
+                failed = code
+                break
+            }
+        }
+        if got == 0 { return m.lose("scoot closed the columns subscription", now) }
+        m.buf.push_bytes(chunk[0..got.to_u64()])
+        if !m.lines() {
+            // An older scoot: it would refuse again.
+            let why = std.text.from_utf8_lossy(m.name)
+            m.forget()
+            return say("scoot refused the columns subscription (${why}); the minimap needs a scoot with the columns event")
+        }
+        if m.buf.len() > MAX_LINE { return m.lose("a line from scoot past 64 KiB; dropped the subscription", now) }
+    }
+    if failed != 0 { m.lose(std.os.Errno.message(std.os.Errno { code: failed }), now) }
+}
+
+/// Takes the whole lines in; false if scoot refused the subscription.
+fn Minimap.lines(mut m: Minimap) -> bool needs { std.os.Libc } {
+    // Not kept in `m`: a `Doc` in a struct has the compiler refuse unrelated
+    // borrows of whatever holds it (Blood 0.0.20).
+    let doc = std.json.Doc.new()
+    let from: u64 = 0
+    for i in 0..m.buf.len() {
+        if m.buf[i] != '\n' { continue }
+        let line: Line = try {
+            read_line(mut doc, m.buf, from, i, mut m.scratch, mut m.name)?
+        } catch { std.json.Bad { .. } => .Bad }
+        if line == .Bad && i > from { say("skipped a line from scoot it could not read") }
+        from = i + 1
+        if line == .Refused { return false }
+        if line == .Columns {
+            m.retry.heard()
+            m.keep()
+        }
+    }
+    let left = m.buf.len() - from
+    if from > 0 {
+        m.buf.copy_within(0, from, left)
+        m.buf.truncate(left)
+    }
+    true
+}
+
+/// Keeps the strip just read, over the output not heard of for longest when
+/// there are too many.
+priv fn Minimap.keep(mut m: Minimap) {
+    m.count += 1
+    let at = m.slot()
+    take(mut m.outputs, at, m.name, m.scratch, m.count)
+}
+
+/// Where the output just named goes: its own place, a new one, or the one
+/// longest unheard of.
+priv fn Minimap.slot(mut m: Minimap) -> u64 {
+    for i in 0..m.outputs.len() { if m.outputs[i].name.view_of().eq(m.name) { return i } }
+    if m.outputs.len() < MAX_OUTPUTS { m.outputs.push(Entry { name: [], strip: Strip {}, stamp: 0, used: 0 }) }
+    m.oldest()
+}
+
+/// One just made has never been used.
+priv fn Minimap.oldest(m: Minimap) -> u64 {
+    let at: u64 = 0
+    for i in 1..m.outputs.len() { if m.outputs[i].used < m.outputs[at].used { at = i } }
+    at
+}
+
+priv fn take(mut all: Vec<Entry>, at: u64, name: Vec<u8>, strip: Strip, count: u64) {
+    all[at].used = count
+    if all[at].stamp > 0 && all[at].name.view_of().eq(name) && all[at].strip.same(strip) { return }
+    all[at].name.clear()
+    all[at].name.push_bytes(name)
+    all[at].strip.become(strip)
+    all[at].stamp = count
+}
+
+priv fn Minimap.at(m: Minimap, output: [u8]) -> Option<u64> { if output.len() == 0 { .None } else { m.outputs.find_index { e => e.name.view_of().eq(output) } } }
+
+/// Changes whenever what `output` shows does; 0 while nothing is known.
+pub fn Minimap.stamp(m: Minimap, output: [u8]) -> u64 { if m.at(output) is .Some(i) { m.outputs[i].stamp } else { 0 } }
+
+/// Points out the column of `window`, or none for 0.
+pub fn Minimap.mark(mut m: Minimap, window: u64, hue: u32) {
+    if m.marked == window && m.marked_hue == hue { return }
+    m.marked = window
+    m.marked_hue = hue
+    for i in 0..m.outputs.len() {
+        m.count += 1
+        m.outputs[i].stamp = m.count
+    }
+}
+
+/// How wide it is on `output`, in device pixels; 0 shows nothing.
+pub fn Minimap.width(m: Minimap, s: Settings, output: [u8], scale: i64) -> i64 {
+    let .Some(i) = m.at(output) else { return 0 }
+    if m.outputs[i].strip.columns.len() == 0 && !s.show_empty { 0 } else { scootbar.layout.device(s.width, scale) }
+}
+
+priv fn pad_of(scale: i64) -> i64 { scootbar.layout.device(3, scale) }
+
+priv fn Minimap.lay(mut m: Minimap, s: Settings, i: u64, scale: i64) {
+    plan(m.outputs[i].strip, room(s.width, scale), mut m.plan)
+}
+
+fn room(width: i64, scale: i64) -> Room {
+    Room {
+        inner: scootbar.layout.device(width, scale) - 2 * pad_of(scale),
+        gap: scootbar.layout.device(2, scale),
+        least: std.num.max(scootbar.layout.device(3, scale), 2),
+    }
+}
+
+/// What `draw` needs of the bar.
+@derive(Copy)
+pub struct Ink {
+    pub accent: scootkit.tile.Color
+    pub plain: scootkit.tile.Color
+    pub dim: scootkit.tile.Color
+    pub hues: scootbar.hue.Palette
+}
+
+/// Draws the capsule of `output` from `x`, between the rows `y`.
+pub fn Minimap.draw(mut m: Minimap, s: Settings, output: [u8], mut tile: scootkit.tile.Tile, x: i64, y: scootkit.tile.Span, scale: i64, ink: Ink) {
+    let .Some(at) = m.at(output) else { return }
+    let height = y.hi - y.lo
+    if height <= 0 { return }
+    m.lay(s, at, scale)
+    let pad = pad_of(scale)
+    let width = scootbar.layout.device(s.width, scale)
+    let radius = std.num.min(scootbar.layout.device(5, scale), height / 2)
+    let (left, top, tall) = (x + pad, y.lo + pad, std.num.max(height - 2 * pad, 0))
+    if m.outputs[at].strip.columns.len() > 0 {
+        let wide = std.num.min(m.plan.to - m.plan.from + 2 * pad, width)
+        tile.ring(scootkit.tile.Span { lo: x + m.plan.from, hi: x + m.plan.from + wide }, y, radius, scootbar.layout.device(1, scale), ink.dim)
+    }
+    let gap = scootbar.layout.device(1, scale)
+    for b in m.plan.blocks {
+        let column = m.outputs[at].strip.columns[b.column]
+        let focused = m.outputs[at].strip.focused == b.column.to_i64()
+        let app = if s.app_colors && column.hue != scootbar.hue.NONE { Option<scootkit.tile.Color>.Some(ink.hues.of(column.hue)) } else { Option<scootkit.tile.Color>.None }
+        let color = app ?? ink.plain
+        let alpha: u32 = if app is .None { 56 } else { 128 }
+        if focused {
+            color = s.active ?? (app ?? ink.accent)
+            alpha = 255
+        } else if m.marked != 0 && m.marked == column.window {
+            color = if !s.app_colors { ink.accent } else if m.marked_hue != scootbar.hue.NONE { ink.hues.of(m.marked_hue) } else { app ?? ink.accent }
+            alpha = 255
+        }
+        let segments = if s.stack { std.num.max(std.num.min(column.windows, MAX_SEGMENTS), 1) } else { 1 }
+        segments = std.num.max(std.num.min(segments, (tall + gap) / (2 + gap)), 1)
+        let each = std.num.max(tall - gap * (segments - 1), 0) / segments
+        for i in 0..segments {
+            let from = top + i * (each + gap)
+            let to = if i + 1 == segments { top + tall } else { from + each }
+            tile.round(scootkit.tile.Span { lo: left + b.x, hi: left + b.x + b.width }, scootkit.tile.Span { lo: from, hi: to }, std.num.max(radius - pad, 1), color, alpha)
+        }
+    }
+    let dot = std.num.min(std.num.max(scootbar.layout.device(3, scale), 2), tall)
+    let row = scootkit.tile.Span { lo: top + (tall - dot) / 2, hi: top + (tall - dot) / 2 + dot }
+    if m.plan.more_left { tile.pill(scootkit.tile.Span { lo: left, hi: left + dot }, row, dot / 2, ink.dim) }
+    let right = left + width - 2 * pad
+    if m.plan.more_right { tile.pill(scootkit.tile.Span { lo: right - dot, hi: right }, row, dot / 2, ink.dim) }
+}
+
+/// The column under `x`, from the capsule's left, counted from 1; 0 for none.
+pub fn Minimap.hit(mut m: Minimap, s: Settings, output: [u8], x: i64, scale: i64) -> i64 {
+    let .Some(i) = m.at(output) else { return 0 }
+    if x < pad_of(scale) { return 0 }
+    m.lay(s, i, scale)
+    let .Some(column) = m.plan.hit(x - pad_of(scale)) else { return 0 }
+    column.to_i64() + 1
+}
+
+/// Runs an action on `output`. Returns why not.
+pub fn Minimap.act(m: Minimap, output: [u8], action: str, arg: Option<i64>, steps: i64) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    let (why, window) = m.target(output, action, arg, steps)
+    if why != "" { return why }
+    let said = scootkit.control.tell_scoot(m.path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${window}}\n")
+    if said == "" { return "" }
+    say("scoot refused focus-window-id: ${said}")
+    "scoot did not take the focus request"
+}
+
+/// The window to focus for an action.
+fn Minimap.target(m: Minimap, output: [u8], action: str, arg: Option<i64>, steps: i64) -> (str, u64) {
+    let .Some(i) = m.at(output) else { return ("no columns known for this output", 0) }
+    let count = m.outputs[i].strip.columns.len().to_i64()
+    let focused = m.outputs[i].strip.focused
+    let to: i64 = 0
+    if action == "focus" {
+        let .Some(n) = arg else { return ("takes a whole number", 0) }
+        if n < 1 || n > count { return ("no such column on this output", 0) }
+        to = n - 1
+    } else if action == "previous" || action == "next" {
+        if arg is .Some(_) { return ("takes no number", 0) }
+        if focused < 0 { return ("no columns on this output", 0) }
+        to = if action == "next" { std.num.min(focused + steps, count - 1) } else { std.num.max(focused - steps, 0) }
+    } else {
+        return ("no such action", 0)
+    }
+    ("", m.outputs[i].strip.columns[to.to_u64()].window)
+}
+
+pub fn Minimap.value(m: Minimap, output: [u8], mut out: Vec<u8>) {
+    let .Some(i) = m.at(output) else { return }
+    out.push_str(",\"value\":{\"columns\":[")
+    for k in 0..m.outputs[i].strip.columns.len() {
+        let c = m.outputs[i].strip.columns[k]
+        if k > 0 { out.push_byte(',') }
+        out.push_str("{\"width\":${c.width},\"window\":${c.window},\"windows\":${c.windows},\"x\":${c.x}}")
+    }
+    let focused = m.outputs[i].strip.focused
+    out.push_str("],\"focused\":")
+    if focused < 0 { out.push_str("null") } else { out.push_i64(focused) }
+    out.push_str(",\"truncated\":${m.outputs[i].strip.truncated},\"view_width\":${m.outputs[i].strip.view_width},\"view_x\":${m.outputs[i].strip.view_x},\"workspace\":${m.outputs[i].strip.workspace}}")
+}

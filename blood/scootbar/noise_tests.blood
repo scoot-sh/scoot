@@ -1,0 +1,87 @@
+/// Text and bytes from outside, however wrong, never stop the bar.
+namespace scootbar.noise_tests
+
+/// `good` with a few of its bytes changed, dropped or doubled.
+fn bent(mut t: std.Tape, good: str, alphabet: str) -> Vec<u8> {
+    let d = std.bytes.of_str(good)
+    let letters = std.bytes.of_str(alphabet)
+    for _ in 0..t.uint_span(1, 6) {
+        if d.len() == 0 { break }
+        let at = t.pick(d.len())
+        match t.pick(3) {
+            0 => d[at] = letters[t.pick(letters.len())]
+            1 => { let _ = d.try_remove(at) }
+            _ => d.push_byte(letters[t.pick(letters.len())])
+        }
+    }
+    d
+}
+
+test "any icon path is drawn or refused" {
+    verify.property(seed: 1, trials: 1500) { mut t =>
+        let arts = scootkit.art.Arts.new()
+        let d = std.text.from_utf8_lossy(bent(mut t, scootbar.volume.ICONS[t.pick(4)], "MmLlHhVvCcSsQqTtAaZz0189.,-+eE \x00"))
+        let art = try { arts.add(d)? } catch { scootkit.art.Bad { at, .. } => return at <= d.len() }
+        let tile = scootkit.tile.Tile.new()
+        let span = scootkit.tile.Span { lo: 0, hi: 40 }
+        tile.aim(span, 28)
+        arts.draw(mut tile, art, t.uint_span(1, 40).to_i64(), t.pick(60).to_i64() - 20, 28, scootkit.tile.Color { r: 255, g: 255, b: 255 }, span)
+        true
+    }
+}
+
+const CONFIG: str = """
+    right = ["clock", "volume", "battery"]
+    [bar]
+    height = 40
+    margin = "1,2,3"
+    opacity = 0.5
+    [colors]
+    accent = "#ffffff"
+    [battery]
+    warn-below = 30
+    icon = ["a", "b", "c", "d", "e"]
+    [volume]
+    icon-path = "M0 0H1V1z"
+    """
+
+test "any config is taken or refused with a reason" {
+    verify.property(seed: 2, trials: 800) { mut t =>
+        let d = bent(mut t, CONFIG, "[]\"'=#.,-_0189abemn\n ")
+        try {
+            let c = scootbar.config.parse(d)?
+            c.look.height >= 1 && c.look.height <= 1024 && c.places.len() <= scootbar.config.COUNT && c.battery.warn >= c.battery.urgent
+        } catch { scootbar.config.Refused { why } => why.len() > 0 }
+    }
+}
+
+/// Everything a changed level does to its strip of the bar, once warm.
+@budget(max_heap_allocs: 0)
+fn redraw(mut arts: scootkit.art.Arts, mut tile: scootkit.tile.Tile, mut v: scootbar.view.View, w: scootbar.view.View, mut line: Vec<u8>) {
+    let span = scootkit.tile.Span { lo: 0, hi: 60 }
+    if !v.same(w) { v.become(w) }
+    v.line(mut line)
+    tile.aim(span, 28)
+    tile.background(scootkit.tile.Ground { width: 300, radius: 14, color: scootkit.tile.Color { r: 30, g: 30, b: 46 }, alpha: 219 })
+    arts.draw(mut tile, v.art, 14, 8, 28, scootkit.tile.Color { r: 205, g: 214, b: 244 }, span)
+}
+
+test "a warm redraw takes no memory" {
+    let arts = scootkit.art.Arts.new()
+    for d in scootbar.volume.ICONS { let _ = arts.add(d)? }
+    let tile = scootkit.tile.Tile.new()
+    let line: Vec<u8> = []
+    let views: [scootbar.view.View; 2] = [scootbar.view.View { art: 1 }, scootbar.view.View { art: 2 }]
+    views[0].text.push_str("a level longer than fits in place: 49%")
+    views[1].text.push_str("a level longer than fits in place: 50%")
+    let v = scootbar.view.View {}
+    let span = scootkit.tile.Span { lo: 0, hi: 60 }
+    for w in views {
+        v.become(w)
+        v.line(mut line)
+        tile.aim(span, 28)
+        arts.draw(mut tile, w.art, 14, 8, 28, scootkit.tile.Color { r: 0, g: 0, b: 0 }, span)
+    }
+    for w in views { redraw(mut arts, mut tile, mut v, w, mut line) }
+    assert line.len() > 23
+}

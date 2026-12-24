@@ -1,0 +1,189 @@
+/// Bytes no bus should send: whatever comes, nothing crashes, and how it was
+/// cut into reads makes no difference.
+namespace dbus
+
+/// Writes one value of a random type, and its signature.
+priv fn put_any(mut t: std.Tape, mut w: Writer, mut types: Vec<u8>, depth: u64) {
+    let pick = t.pick(if depth > 3 { 13 } else { 17 })
+    match pick {
+        0 => { types.push_byte('y'); w.u8(t.pick(256).to_u8()) }
+        1 => { types.push_byte('n'); w.i16(-5) }
+        2 => { types.push_byte('q'); w.u16(5) }
+        3 => { types.push_byte('i'); w.i32(-5) }
+        4 => { types.push_byte('u'); w.u32(5) }
+        5 => { types.push_byte('x'); w.i64(-5) }
+        6 => { types.push_byte('t'); w.u64(5) }
+        7 => { types.push_byte('d'); w.f64(0.5) }
+        8 => { types.push_byte('b'); w.bool(t.pick(2) == 1) }
+        9 | 10 => { types.push_byte('s'); w.text(b"abcdefgh"[0..t.pick(9)]) }
+        11 => { types.push_byte('g'); w.signature("a{sv}") }
+        12 => { types.push_byte('o'); w.text("/a/b") }
+        13 => {
+            let inner: Vec<u8> = []
+            let body = Writer.new()
+            put_any(mut t, mut body, mut inner, 9)
+            types.push_byte('v')
+            w.variant(inner)
+            // Written again in its place, where the gaps are others.
+            put_simple(mut w, inner)
+        }
+        14 => {
+            types.push_byte('(')
+            w.enter()
+            for _ in 0..t.uint_span(1, 3) { put_any(mut t, mut w, mut types, depth + 1) }
+            types.push_byte(')')
+            w.leave()
+        }
+        15 => {
+            types.push_str("a{sv}")
+            let a = w.array(8)
+            for _ in 0..t.pick(4) {
+                w.entry("key", "u")
+                w.u32(1)
+                w.leave()
+            }
+            w.close(a)
+        }
+        _ => {
+            let kind = t.pick(3)
+            types.push_str(if kind == 0 { "ay" } else if kind == 1 { "as" } else { "at" })
+            let a = w.array(if kind == 0 { 1 } else if kind == 1 { 4 } else { 8 })
+            for _ in 0..t.pick(5) { if kind == 0 { w.u8(1) } else if kind == 1 { w.text("x") } else { w.u64(1) } }
+            w.close(a)
+        }
+    }
+}
+
+/// A value of a type that has no others inside.
+priv fn put_simple(mut w: Writer, type: Vec<u8>) {
+    match type[0] {
+        'y' => w.u8(1)
+        'n' | 'q' => w.u16(1)
+        'i' | 'u' | 'b' => w.u32(1)
+        'x' | 't' | 'd' => w.u64(1)
+        'g' => w.signature("s")
+        _ => w.text("/x")
+    }
+}
+
+test "any value is stepped over by its signature, to the byte" {
+    verify.property(seed: 3, trials: 3000) { mut t =>
+        let w = Writer.new()
+        let types: Vec<u8> = []
+        for _ in 0..t.uint_span(1, 5) { put_any(mut t, mut w, mut types, 0) }
+        let r = Reader.new()
+        r.skip(w.out, types)
+        // One byte less is not enough, and one more is noticed.
+        let cut = Reader.new()
+        cut.skip(w.out.view_range(0, w.out.len() - 1), types)
+        let good = is_signature(types) && !w.bad && r.done(w.out) && !cut.done(w.out.view_range(0, w.out.len() - 1))
+        w.u8(0)
+        good && !r.done(w.out)
+    }
+}
+
+test "no signature, however wrong, is walked for ever or steps back" {
+    let letters: [u8; 20] = b"ybnqiuxtdsogav(){}z\0"
+    verify.property(seed: 9, trials: 20_000) { mut t =>
+        let sig: Vec<u8> = []
+        for _ in 0..t.pick(40) { sig.push_byte(letters[t.pick(20)]) }
+        let end = type_end(sig, 0, 0)
+        let d: [u8; 64] = [0; 64]
+        let r = Reader.new()
+        r.skip(d, sig)
+        end <= sig.len() && is_type(sig) == (end > 0 && end == sig.len()) && (is_signature(sig) || r.bad)
+    }
+}
+
+/// Real messages, one of them spoiled now and then.
+priv fn stream(mut t: std.Tape, spoil: bool) -> Vec<u8> {
+    let d: Vec<u8> = []
+    for _ in 0..t.uint_span(1, 5) {
+        let from = d.len()
+        match t.pick(7) {
+            0 => d.push_bytes(unhex(TRAY_HEX))
+            1 => d.push_bytes(unhex(PLAYER_HEX))
+            2 => d.push_bytes(unhex(PLAYER_CHANGE_HEX))
+            3 => d.push_bytes(Sent { kind: RETURN, answers: t.pick(5).to_u32(), signature: "s", body: body_text("x") }.bytes())
+            4 => d.push_bytes(Sent { kind: ERROR, from: BUS, answers: t.pick(5).to_u32(), error: "a.b.No" }.bytes())
+            5 => d.push_bytes(Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "C", signature: "ay", body: Vec.filled<u8>(t.pick(3000), 0) }.bytes())
+            _ => d.push_bytes(Sent { kind: CALL, path: "/a", interface: "a.b", member: "C", signature: "ay", body: Vec.filled<u8>(t.pick(3000), 0) }.bytes())
+        }
+        if spoil {
+            for _ in 0..t.pick(4) { d[from + t.pick(std.num.min(d.len() - from, 200))] = if t.pick(2) == 0 { t.pick(8).to_u8() } else { t.pick(256).to_u8() } }
+        }
+    }
+    d
+}
+
+/// Everything that comes of `d`, read in pieces of up to `most`.
+priv fn tell(d: Vec<u8>, mut t: std.Tape, most: u64) -> (str, Vec<u8>) {
+    let c = signed_in()
+    c.most = 1000
+    for i in 0..3u64 { let _ = c.list_names(i) }
+    c.out.clear()
+    let s = ""
+    let at: u64 = 0
+    while at < d.len() && c.stage != .Dead {
+        let n = std.num.min(d.len() - at, if most == 0 { d.len() } else { t.uint_span(1, most) })
+        if !c.feed(d.view_range(at, at + n)) { s.push("full") }
+        at += n
+        while c.next() is .Some(e) {
+            if !inside(c, e) { return ("outside", []) }
+            s.push("${e.what} ${e.token} ${e.m.serial} ${e.m.body.len()};")
+            let body = c.text(e.m.body).to_vec()
+            let types = c.text(e.m.signature).to_vec()
+            let r = Reader.new()
+            r.skip(body, types)
+            s.push(if r.done(body) { "+" } else { "-" })
+            if e.what == .Call { c.refuse(e, "a.b.No", "no") }
+        }
+    }
+    s.push("${c.stage == .Dead} ${c.skipped} ${c.forged} ${c.waiting_calls()}")
+    (s, c.out.out.clone())
+}
+
+priv fn inside(c: Conn, e: Event) -> bool {
+    for s in [e.m.path, e.m.interface, e.m.member, e.m.error, e.m.sender, e.m.destination, e.m.signature, e.m.body] {
+        if s.from > s.to || s.to > c.at || s.to > c.have { return false }
+    }
+    true
+}
+
+test "how messages are cut into reads changes nothing, spoiled or not" {
+    verify.property(seed: 11, trials: 1500) { mut t =>
+        let d = stream(mut t, t.pick(2) == 0)
+        let whole = tell(d, mut t, 0)
+        let most: u64 = if t.pick(2) == 0 { 7 } else { 700 }
+        let cut = tell(d, mut t, most)
+        whole.0 != "outside" && whole.0 == cut.0 && whole.1 == cut.1
+    }
+}
+
+test "no bytes crash a reader of shapes" {
+    let players = [unhex(PLAYER_HEX), unhex(PLAYER_CHANGE_HEX), unhex(TRAY_HEX)]
+    let bodies: Vec<Vec<u8>> = []
+    for d in players { if parse(d, false) is .Some(m) { bodies.push(m.body.of(d).to_vec()) } }
+    bodies.push(bluez.small_world())
+    bodies.push(menu.sample())
+    let item_into = item.Item {}
+    let player = mpris.Player {}
+    let objects: Vec<bluez.Object> = []
+    let rows: Vec<menu.Row> = []
+    verify.property(seed: 5, trials: 3000) { mut t =>
+        let d = bodies[t.pick(bodies.len())].clone()
+        for _ in 0..t.pick(5) { d[t.pick(d.len())] = if t.pick(2) == 0 { t.pick(9).to_u8() } else { t.pick(256).to_u8() } }
+        d.truncate(if t.pick(3) == 0 { t.pick(d.len() + 1) } else { d.len() })
+        let _ = item.read(d, mut item_into)
+        let _ = mpris.read(d, mut player)
+        let _ = mpris.read_change(d, mut player)
+        let _ = bluez.read_objects(d, mut objects)
+        let _ = bluez.read_added(d)
+        let _ = bluez.read_removed(d)
+        let _ = bluez.read_all(d, .Device)
+        let _ = bluez.read_change(d)
+        let _ = menu.read(menu.SIGNATURE, d, mut rows)
+        let _ = menu.read_updated("ui", d)
+        item_into.pixmaps.len() <= item.MAX_PIXMAPS && player.artists.len() <= mpris.MAX_ARTISTS && rows.len() <= menu.MAX_ROWS
+    }
+}

@@ -1,0 +1,394 @@
+/// An app's control socket: one JSON object per line each way, in the Rust
+/// apps' protocol, so either one's `msg` talks to either daemon. Everything a
+/// client can make this hold is bounded, and no client is ever waited for.
+namespace scootkit.control
+
+/// The socket cannot be had, or the daemon cannot be reached.
+pub struct Unusable { pub why: str }
+
+/// Connections at once: with the compositor, the clock and the listener they
+/// fit one poll.
+pub const MAX_CONNS: u64 = 12
+const MAX_SUBSCRIBERS: u64 = 4
+const MAX_LINE: u64 = 65_536
+/// Requests wait while this much is queued for a client that does not read.
+const SOFT: u64 = 4096
+
+priv struct Conn {
+    fd: i32
+    input: Vec<u8> = []
+    out: Vec<u8> = []
+    sent: u64 = 0
+    /// The event kinds it subscribed to; it then carries nothing else.
+    kinds: u32 = 0
+    /// Nothing more will be read: close once the answers are out.
+    ended: bool = false
+    dead: bool = false
+}
+
+pub struct Server {
+    pub listener: i32
+    priv path: str
+    priv lock: i32
+    priv conns: Vec<Conn>
+    /// Accepting failed for want of descriptors: not asked again until the
+    /// clock's next tick, or poll would spin on it.
+    priv tired: bool
+}
+
+/// `$XDG_RUNTIME_DIR/APP-DISPLAY.sock`.
+pub fn socket_path(app: str) -> str needs { std.sys.Env } fails { Unusable } {
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    if dir == "" { fail Unusable { why: "XDG_RUNTIME_DIR is not set" } }
+    if !dir.starts_with("/") { fail Unusable { why: "XDG_RUNTIME_DIR is not absolute: ${dir}" } }
+    let display = display_name(std.os.env("WAYLAND_DISPLAY") ?? "")
+    if display == "" { fail Unusable { why: "WAYLAND_DISPLAY has no name to derive a socket from" } }
+    "${dir}/${app}-${display}.sock"
+}
+
+/// The last part of `WAYLAND_DISPLAY`, safe in a file name.
+priv fn display_name(value: str) -> str {
+    if value == "" { return "wayland-0" }
+    let name: Vec<u8> = []
+    for c in std.bytes.of_str(value) {
+        if c == '/' {
+            name.clear()
+        } else {
+            let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
+            name.push_byte(if plain { c } else { '_' })
+        }
+    }
+    name.to_str() ?? ""
+}
+
+/// Takes the socket at `path` for this process. The lock beside it settles
+/// who is running; a dead daemon's socket is replaced, a live one's or
+/// anything that is no socket never is.
+pub fn Server.claim(app: str, path: str) -> Server needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
+    let lock_path = path.replace(".sock", ".lock")
+    let lock = try { std.os.into_raw(std.os.lock_file(lock_path)?) } catch {
+        std.os.Errno { code } => {
+            if code == std.os.EAGAIN { fail Unusable { why: "a ${app} is already running for this display (it holds ${lock_path})" } }
+            fail Unusable { why: "cannot lock ${lock_path}: ${std.os.Errno.message(std.os.Errno { code })}" }
+        }
+    }
+    let other = try { !(std.sys.Fs.stat(path)?.kind is .Other) } catch { std.sys.IoError { .. } => false }
+    if other { fail Unusable { why: "${path} exists and is not a socket" } }
+    let answers = try {
+        std.os.close_quiet(std.os.unix_connect_nonblocking(path)?)
+        true
+    } catch { std.os.Errno { code } => code == std.os.EAGAIN || code == std.os.EINPROGRESS }
+    if answers { fail Unusable { why: "something already listens on ${path}" } }
+    // Made private under another name, then moved into place whole.
+    let staged = "${path}.new"
+    let listener = try {
+        std.os.unlink_quiet(staged)
+        let raw = std.os.into_raw(std.os.unix_listen(staged, 16)?)
+        let name = std.bytes.of_str(staged)
+        name.push_byte(0)
+        let _ = scootkit.sys.Sys.chmod(name, 0o600)?
+        std.os.fcntl_nonblocking(raw, true)?
+        let _ = std.os.Libc.rename(staged, path)?
+        raw
+    } catch {
+        std.os.Errno { code } => fail Unusable { why: "cannot listen on ${path}: ${std.os.Errno.message(std.os.Errno { code })}" }
+    }
+    Server { listener, path: path.clone(), lock, conns: [], tired: false }
+}
+
+/// Stops listening: the socket file goes first, while the lock still keeps
+/// another daemon from having bound the name, and the clients last.
+pub fn Server.release(mut s: Server) needs { std.os.Libc } {
+    std.os.unlink_quiet(s.path)
+    std.os.close_quiet(std.os.from_raw(s.listener))
+    std.os.close_quiet(std.os.from_raw(s.lock))
+    for c in mut s.conns { c.dead = true }
+    s.reap()
+}
+
+pub fn Server.len(s: Server) -> u64 { s.conns.len() }
+
+pub fn Server.rested(mut s: Server) { s.tired = false }
+
+/// The descriptor to poll for the listener; -1 while tired.
+pub fn Server.listening(s: Server) -> i32 { if s.tired { -1 } else { s.listener } }
+
+pub fn Server.interest(s: Server, i: u64) -> std.os.PollFd {
+    let waiting = s.conns[i].sent < s.conns[i].out.len()
+    std.os.PollFd { fd: s.conns[i].fd, events: if waiting { 4 } else { 1 }, revents: 0 }
+}
+
+/// Takes in whoever is waiting. A full house drops its oldest client that
+/// is not subscribed.
+pub fn Server.accept(mut s: Server) needs { std.os.Libc } {
+    for _ in 0..MAX_CONNS {
+        let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
+        let len = std.os.SockLen { len: 128 }
+        let fd: i32 = try { std.os.Libc.accept(s.listener, mut from, mut len)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.ENOMEM || code == std.os.ENOBUFS { s.tired = true }
+                return
+            }
+        }
+        // F_SETFD, FD_CLOEXEC.
+        let _ = std.os.Libc.fcntl(fd, 2, 1) ?? 0
+        std.os.fcntl_nonblocking(fd, true) ?? ()
+        if s.conns.len() == MAX_CONNS && (s.conns.find_index { c => c.kinds == 0 }) is .Some(oldest) {
+            s.conns[oldest].dead = true
+            s.reap()
+        }
+        s.conns.push(Conn { fd })
+    }
+}
+
+/// Reads what client `i` sent, unless it has answers still to take.
+pub fn Server.receive(mut s: Server, i: u64) needs { std.os.Libc } {
+    if s.conns[i].sent < s.conns[i].out.len() || s.conns[i].ended { return }
+    let chunk: [u8; 4096] = [0; 4096]
+    let got: i64 = try { std.os.Libc.read(s.conns[i].fd, mut chunk)? } catch {
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { -1 } else { 0 }
+    }
+    if got > 0 { s.conns[i].input.push_bytes(chunk[0..got.to_u64()]) }
+    if got == 0 { s.conns[i].ended = true }
+}
+
+/// Takes client `i`'s next whole line into `line`, unless it is behind on
+/// reading its answers.
+pub fn Server.next_line(mut s: Server, i: u64, mut line: Vec<u8>) -> bool {
+    if s.conns[i].out.len() - s.conns[i].sent >= SOFT { return false }
+    let .Some(end) = s.conns[i].input.find_index({ c => c == '\n' }) else {
+        if s.conns[i].input.len() > MAX_LINE {
+            s.conns[i].input.clear()
+            s.conns[i].ended = true
+            s.conns[i].out.push_str("{\"type\":\"error\",\"message\":\"request line longer than 65536 bytes\"}\n")
+        }
+        return false
+    }
+    line.clear()
+    line.push_bytes(s.conns[i].input.view_range(0, end))
+    let rest = s.conns[i].input.len() - end - 1
+    s.conns[i].input.copy_within(0, end + 1, rest)
+    s.conns[i].input.truncate(rest)
+    true
+}
+
+pub fn Server.subscribed(s: Server, i: u64) -> bool { s.conns[i].kinds != 0 }
+
+/// Dedicates client `i` to events of `kinds`; false when enough are.
+pub fn Server.subscribe(mut s: Server, i: u64, kinds: u32) -> bool {
+    let count: u64 = 0
+    for c in s.conns { if c.kinds != 0 { count += 1 } }
+    if count >= MAX_SUBSCRIBERS { return false }
+    s.conns[i].kinds = kinds
+    true
+}
+
+/// Queues `text`, a whole line, for client `i`.
+pub fn Server.reply(mut s: Server, i: u64, text: [u8]) { s.conns[i].out.push_bytes(text) }
+
+/// Sends what client `i` will take now.
+pub fn Server.flush(mut s: Server, i: u64) needs { scootkit.sys.Sys } {
+    while s.conns[i].sent < s.conns[i].out.len() {
+        let sent: i64 = try {
+            scootkit.sys.Sys.send(s.conns[i].fd, s.conns[i].out.view_range(s.conns[i].sent, s.conns[i].out.len()), scootkit.sys.MSG_NOSIGNAL)?
+        } catch { std.os.Errno { code } => 0 - code.to_i64() }
+        if sent > 0 {
+            s.conns[i].sent += sent.to_u64()
+        } else if sent == 0 - std.os.EAGAIN.to_i64() {
+            return
+        } else if sent != 0 - std.os.EINTR.to_i64() {
+            s.conns[i].dead = true
+            return
+        }
+    }
+    s.conns[i].out.clear()
+    s.conns[i].sent = 0
+}
+
+/// Whether client `i` still has answers to take.
+pub fn Server.behind(s: Server, i: u64) -> bool { s.conns[i].sent < s.conns[i].out.len() }
+
+/// Ends client `i` once it has sent and been sent everything.
+pub fn Server.settle(mut s: Server, i: u64) { if s.conns[i].ended && !s.behind(i) { s.conns[i].dead = true } }
+
+/// Whether anyone subscribed to `kind`.
+pub fn Server.wanted(s: Server, kind: u32) -> bool { s.conns.any { c => c.kinds & kind != 0 } }
+
+/// Sends `text` to every subscriber of `kind`. Nothing is kept for one that
+/// does not read: it is dropped, and knows to ask again.
+pub fn Server.publish(mut s: Server, kind: u32, text: [u8]) needs { scootkit.sys.Sys } {
+    for i in 0..s.conns.len() {
+        if s.conns[i].kinds & kind == 0 || s.conns[i].dead { continue }
+        s.reply(i, text)
+        s.flush(i)
+        if s.conns[i].out.len() > 0 { s.conns[i].dead = true }
+    }
+}
+
+/// Closes the finished.
+pub fn Server.reap(mut s: Server) needs { std.os.Libc } {
+    let i = s.conns.len()
+    while i > 0 {
+        i -= 1
+        if s.conns[i].dead {
+            std.os.close_quiet(std.os.from_raw(s.conns[i].fd))
+            let _ = s.conns.try_remove(i)
+        }
+    }
+}
+
+/// A connection to a daemon, this bar's or the compositor's.
+pub struct Call {
+    priv fd: i32
+    priv have: Vec<u8>
+}
+
+pub fn Call.to(path: str, line: str) -> Call needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(path)?)
+    let c = Call { fd, have: [] }
+    let at: u64 = 0
+    let bytes = std.bytes.of_str(line)
+    // A request is far smaller than a socket's room.
+    while at < bytes.len() { at += scootkit.sys.Sys.send(fd, bytes.view_range(at, bytes.len()), scootkit.sys.MSG_NOSIGNAL)?.to_u64() }
+    c
+}
+
+/// The next line, waiting up to `wait` milliseconds between bytes (-1: for
+/// ever). `None` once the other side closed; a line cut short is not one.
+pub fn Call.next_line(mut c: Call, wait: i32) -> Option<str> needs { std.os.Libc } fails { std.os.Errno } {
+    let chunk: [u8; 4096] = [0; 4096]
+    loop {
+        if (c.have.find_index { b => b == '\n' }) is .Some(end) {
+            let line = c.have.view_range(0, end).to_str() ?? ""
+            let rest = c.have.len() - end - 1
+            c.have.copy_within(0, end + 1, rest)
+            c.have.truncate(rest)
+            return .Some(line)
+        }
+        if c.have.len() > 16_777_216 { fail std.os.Errno { code: std.os.EMSGSIZE } }
+        let fds = std.os.poll_batch(c.fd, 1)
+        if std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), wait)? == 0 { fail std.os.Errno { code: std.os.ETIMEDOUT } }
+        let got: i64 = try { std.os.Libc.read(c.fd, mut chunk)? } catch {
+            std.os.Errno { code } => {
+                if code != std.os.ECONNRESET && code != std.os.EAGAIN && code != std.os.EINTR { fail std.os.Errno { code } }
+                if code == std.os.ECONNRESET { 0 } else { -1 }
+            }
+        }
+        if got == 0 { return .None }
+        if got > 0 { c.have.push_bytes(chunk[0..got.to_u64()]) }
+    }
+}
+
+pub fn Call.cut_short(c: Call) -> bool { c.have.len() > 0 }
+
+pub fn Call.close(c: Call) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(c.fd)) }
+
+/// Where scoot listens.
+pub fn scoot_path() -> Option<str> needs { std.sys.Env } {
+    let path = std.os.env("SCOOT_SOCKET") ?? ""
+    if path != "" { return .Some(path) }
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    if dir == "" { .None } else { .Some("${dir}/scoot.sock") }
+}
+
+/// Sends scoot one request. Returns why it did not take it.
+pub fn tell_scoot(path: str, line: str) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    let reply = try {
+        let call = Call.to(path, line)?
+        defer call.close()
+        call.next_line(250)?
+    } catch { std.os.Errno { code } => return std.os.Errno.message(std.os.Errno { code }) }
+    let .Some(said) = reply else { return "" }
+    let doc = try { std.json.Doc.parse(said)? } catch { std.json.Bad { .. } => return "" }
+    if !(doc.root().get("type") is .Some(kind) && kind.as_str() == Option<str>.Some("error")) { return "" }
+    let .Some(why) = doc.root().get("message") else { return "no reason given" }
+    why.as_str() ?? "no reason given"
+}
+
+/// The compositor's layout gap, when it is a scoot that answers in time.
+pub fn layout_gap() -> Option<i64> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(path) = scoot_path() else { return .None }
+    let line = try {
+        let call = Call.to(path, "{\"type\":\"outputs\"}\n")?
+        defer call.close()
+        call.next_line(250)?
+    } catch { std.os.Errno { .. } => .None }
+    let .Some(reply) = line else { return .None }
+    gap_of(reply)
+}
+
+priv fn gap_of(reply: str) -> Option<i64> {
+    let doc = try { std.json.Doc.parse(reply)? } catch { std.json.Bad { .. } => return .None }
+    let .Some(outputs) = doc.root().get("outputs") else { return .None }
+    let .Some(first) = outputs.at(0) else { return .None }
+    let .Some(gap) = first.get("gap") else { return .None }
+    let .Some(n) = gap.as_u64() else { return .None }
+    .Some(std.num.min(n, 1024).to_i64())
+}
+
+test "the display names the socket, whatever it holds" {
+    assert display_name("") == "wayland-0" && display_name("/run/x/wayland-7") == "wayland-7"
+    assert display_name("a b/c d") == "c_d" && display_name("/run/") == ""
+}
+
+test "the gap is the first output's" {
+    assert gap_of("{\"type\":\"outputs\",\"outputs\":[{\"gap\":9},{\"gap\":3}]}") is .Some(9)
+    assert gap_of("{\"outputs\":[]}") is .None && gap_of("nonsense") is .None && gap_of("[]") is .None
+    assert gap_of("{\"outputs\":[{\"gap\":-2}]}") is .None
+}
+
+test "a claimed socket answers, refuses a second daemon, and is gone after" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
+        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let s = Server.claim("test", path)?
+        let again = try {
+            let _ = Server.claim("test", path)?
+            false
+        } catch { Unusable { .. } => true }
+        assert again
+        let call = Call.to(path, "one\ntwo\nthr")?
+        s.accept()
+        assert s.len() == 1
+        s.receive(0)
+        let line: Vec<u8> = []
+        assert s.next_line(0, mut line) && line.view_of().eq(b"one")
+        s.reply(0, b"yes\n")
+        assert s.next_line(0, mut line) && line.view_of().eq(b"two")
+        assert !s.next_line(0, mut line)
+        s.flush(0)
+        assert call.next_line(1000)? == Option<str>.Some("yes")
+        assert s.subscribe(0, 1) && s.wanted(1) && !s.wanted(2)
+        s.publish(2, b"no\n")
+        s.publish(1, b"event\n")
+        assert call.next_line(1000)? == Option<str>.Some("event")
+        // A subscriber that never reads is dropped, not waited for.
+        let big: Vec<u8> = Vec.zeroed_u8(1_000_000)
+        for _ in 0..8 { s.publish(1, big) }
+        s.reap()
+        assert s.len() == 0
+        call.close()
+        s.release()
+        assert !std.sys.Fs.exists(path)?
+    }
+}
+
+test "a full house drops its oldest client that is not subscribed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
+        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let s = Server.claim("test", path)?
+        let first = Call.to(path, "")?
+        let second = Call.to(path, "")?
+        s.accept()
+        assert s.subscribe(0, 1)
+        for _ in 0..MAX_CONNS - 1 {
+            let _ = Call.to(path, "")?
+            s.accept()
+        }
+        assert s.len() == MAX_CONNS && s.subscribed(0)
+        assert second.next_line(1000)? is .None
+        first.close()
+        s.release()
+    }
+}

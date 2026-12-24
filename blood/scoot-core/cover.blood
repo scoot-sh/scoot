@@ -1,0 +1,93 @@
+/// Fullscreen and maximized: a window over its whole output, or over the usable part of it.
+namespace scoot_core
+
+@derive(Copy, Eq)
+priv enum Cover { Fullscreen, Maximized }
+
+priv fn fullscreen_in(all: Map<WindowId, Window>, id: WindowId) -> bool { all.get_view(id) is .Some(win) && win.fullscreen is .Some(_) }
+
+priv fn maximized_in(all: Map<WindowId, Window>, id: WindowId) -> bool { all.get_view(id) is .Some(win) && win.maximized is .Some(_) }
+
+priv fn has_cover(all: Map<WindowId, Window>, id: WindowId, kind: Cover) -> bool { if kind is .Fullscreen { fullscreen_in(all, id) } else { maximized_in(all, id) } }
+
+pub fn World.is_fullscreen(w: World, id: WindowId) -> bool { fullscreen_in(w.windows, id) }
+
+pub fn World.is_maximized(w: World, id: WindowId) -> bool { maximized_in(w.windows, id) }
+
+/// The fullscreen window that covers `output`.
+pub fn World.fullscreen_on(w: World, output: OutputId) -> Option<WindowId> {
+    let .Some(id) = focused_on(w, output) else { return .None }
+    if fullscreen_in(w.windows, id) { .Some(id) } else { .None }
+}
+
+/// The maximized window that fills `output`, unless it is fullscreen too.
+pub fn World.maximized_on(w: World, output: OutputId) -> Option<WindowId> {
+    let .Some(id) = focused_on(w, output) else { return .None }
+    if maximized_in(w.windows, id) && !fullscreen_in(w.windows, id) { .Some(id) } else { .None }
+}
+
+priv fn focused_on(w: World, output: OutputId) -> Option<WindowId> {
+    let .Some(o) = output_index(w, output) else { return .None }
+    ws_focused(w.outputs[o].workspaces[w.outputs[o].active])
+}
+
+/// What was there before, once `to` is.
+priv fn swap_cover(mut all: Map<WindowId, Window>, id: WindowId, kind: Cover, to: Option<i32>) -> Option<i32> {
+    let .Some(i) = all.index_of_opt(id) else { return .None }
+    let wins = all.values_view_mut()
+    if kind is .Fullscreen {
+        let was = wins[i].fullscreen
+        wins[i].fullscreen = to
+        return was
+    }
+    let was = wins[i].maximized
+    wins[i].maximized = to
+    was
+}
+
+/// Without going back to the scroll before it: the window is about to move.
+priv fn drop_cover(mut all: Map<WindowId, Window>, id: WindowId, kind: Cover) { let _ = swap_cover(mut all, id, kind, .None) }
+
+priv fn toggle_cover(mut w: World, kind: Cover) {
+    if w.focused_window() is .Some(id) { set_cover(mut w, id, kind, !has_cover(w.windows, id, kind)) }
+}
+
+priv fn set_cover(mut w: World, id: WindowId, kind: Cover, on: bool) {
+    if !w.windows.contains(id) || has_cover(w.windows, id, kind) == on { return }
+    let at = locate(w, id)
+    if on {
+        let view_x: i32 = 0
+        if at is .Some(l) {
+            // Hidden in a stack, it would cover nothing.
+            if l.slot is .Tiled { column, index } && w.outputs[l.output].workspaces[l.workspace].columns[column].focused != index { return }
+            view_x = w.outputs[l.output].workspaces[l.workspace].view_x
+        }
+        let _ = swap_cover(mut w.windows, id, kind, .Some(view_x))
+    } else {
+        let entered = swap_cover(mut w.windows, id, kind, .None)
+        if at is .Some(l) && l.slot is .Tiled { .. } && entered is .Some(view_x) { w.outputs[l.output].workspaces[l.workspace].view_x = view_x }
+    }
+    if at is .Some(l) { fix_view(mut w, l.output) }
+}
+
+/// Ends what a window behind the focused one of the focused column covers with.
+priv fn settle_covers(mut w: World) {
+    let o = w.focused
+    if o >= w.outputs.len() { return }
+    let a = w.outputs[o].active
+    let c = w.outputs[o].workspaces[a].focused
+    if c >= w.outputs[o].workspaces[a].columns.len() { return }
+    for i in 0..w.outputs[o].workspaces[a].columns[c].windows.len() {
+        if i == w.outputs[o].workspaces[a].columns[c].focused { continue }
+        let id = w.outputs[o].workspaces[a].columns[c].windows[i]
+        drop_cover(mut w.windows, id, .Fullscreen)
+        drop_cover(mut w.windows, id, .Maximized)
+    }
+}
+
+/// A window that left its place covers nothing in the new one.
+priv fn uncover_moved(mut w: World, id: WindowId) {
+    for kind in [Cover.Fullscreen, .Maximized] {
+        if swap_cover(mut w.windows, id, kind, .None) is .Some(_) && locate(w, id) is .Some(at) { fix_view(mut w, at.output) }
+    }
+}

@@ -1,0 +1,320 @@
+/// Commands the bar starts: a module's own, and what a click or a hook runs.
+/// Each leads a process group, inherits no descriptor of the bar's, and is
+/// watched by descriptor, so nothing waits for one.
+namespace scootkit.proc
+
+pub struct Child {
+    pub pid: i32 = 0
+    /// Readable once it has ended; -1 where the kernel has none to give.
+    pub ended: i32 = -1
+    /// What it prints, when that was asked for.
+    pub out: i32 = -1
+}
+
+/// C's array of strings: the bytes, and where each starts.
+priv struct Words {
+    text: Vec<u8> = []
+    starts: Vec<u64> = []
+    raw: Vec<u8> = []
+}
+
+priv fn Words.add(mut w: Words, word: [u8]) {
+    w.starts.push(w.text.len())
+    w.text.push_bytes(word)
+    w.text.push_byte(0)
+}
+
+/// Writes the addresses, now that the bytes stay where they are.
+priv fn Words.seal(mut w: Words) needs { scootkit.sys.Sys } {
+    let base = scootkit.sys.address_of(w.text)
+    for at in w.starts { w.raw.push_u64_le(base + at) }
+    w.raw.push_u64_le(0)
+}
+
+priv fn words(argv: [str]) -> Words needs { scootkit.sys.Sys } {
+    let w = Words {}
+    for a in argv { w.add(std.bytes.of_str(a)) }
+    w.seal()
+    w
+}
+
+/// Starts `argv`, with `extra` ("NAME=value") on top of the environment. It
+/// reads nothing; what it prints goes to `out` if `piped`, else nowhere.
+pub fn start(argv: [str], extra: [str], piped: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, piped, -1)? }
+
+/// Starts `argv` with `text` to read. It prints where the bar does.
+pub fn feed(argv: [str], text: str) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    // A socket, whose buffer outlasts this end and takes any list whole.
+    let ends: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80000, 0, mut ends)?
+    let (theirs, ours) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+    let _ = scootkit.sys.Sys.send(ours, std.bytes.of_str(text), scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
+    defer std.os.close_quiet(std.os.from_raw(theirs))
+    defer std.os.close_quiet(std.os.from_raw(ours))
+    spawn(argv, [], false, theirs)?
+}
+
+/// `fed` is what it reads from, or -1.
+priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    if argv.len() == 0 { fail std.os.Errno { code: std.os.EINVAL } }
+    let c = Child {}
+    let ends: [u8; 8] = [0; 8]
+    let theirs: i32 = -1
+    if piped {
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+        c.out = std.bytes.load_u32_le(ends, 0).to_i32()
+        theirs = std.bytes.load_u32_le(ends, 4).to_i32()
+        std.os.fcntl_nonblocking(c.out, true) ?? ()
+    }
+    let env = Words {}
+    for e in std.os.environ_bytes() { env.add(e) }
+    for e in extra { env.add(std.bytes.of_str(e)) }
+    env.seal()
+    let args = words(argv)
+    let program = std.bytes.of_str(argv[0])
+    program.push_byte(0)
+    // Larger than any libc's own types.
+    let actions: [u64; 32] = [0; 32]
+    let attrs: [u64; 64] = [0; 64]
+    let none: [u64; 16] = [0; 16]
+    // SIGPIPE, which the bar itself may ignore.
+    let pipes: [u64; 16] = [0; 16]
+    pipes[0] = 1 << 12
+    let nowhere: [u8] = b"/dev/null\x00"
+    let _ = scootkit.sys.Sys.actions_init(mut actions)
+    let _ = scootkit.sys.Sys.attrs_init(mut attrs)
+    if fed >= 0 { let _ = scootkit.sys.Sys.actions_dup(mut actions, fed, 0) } else { let _ = scootkit.sys.Sys.actions_open(mut actions, 0, nowhere, 0, 0) }
+    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 {
+        let _ = scootkit.sys.Sys.actions_open(mut actions, 1, nowhere, 1, 0)
+        let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0)
+    }
+    // Its own group, these signals back to their defaults, none blocked.
+    let _ = scootkit.sys.Sys.attrs_flags(mut attrs, 2 | 4 | 8)
+    let _ = scootkit.sys.Sys.attrs_defaults(mut attrs, pipes)
+    let _ = scootkit.sys.Sys.attrs_mask(mut attrs, none)
+    let pid: [u8; 8] = [0; 8]
+    scootkit.sys.any_pages()
+    let code = scootkit.sys.Sys.posix_spawnp(mut pid, program, actions, attrs, args.raw, env.raw)
+    scootkit.sys.small_pages()
+    let _ = scootkit.sys.Sys.actions_destroy(mut actions)
+    let _ = scootkit.sys.Sys.attrs_destroy(mut attrs)
+    if theirs >= 0 { std.os.close_quiet(std.os.from_raw(theirs)) }
+    if code != 0 {
+        if c.out >= 0 { std.os.close_quiet(std.os.from_raw(c.out)) }
+        fail std.os.Errno { code }
+    }
+    c.pid = std.bytes.load_u32_le(pid, 0).to_i32()
+    c.ended = scootkit.sys.Sys.pidfd_open(c.pid, 0) ?? -1
+    c
+}
+
+/// How it ended, once it has; `wait` waits for that. The descriptors are
+/// then closed but for `out`, which may still hold its last words.
+pub fn Child.over(mut c: Child, wait: bool) -> Option<i32> needs { std.os.Libc, scootkit.sys.Sys } {
+    if c.pid == 0 { return .None }
+    let status: [u8; 4] = [0; 4]
+    let got: i32 = loop {
+        let code: i32 = try { break scootkit.sys.Sys.waitpid(c.pid, mut status, if wait { 0 } else { 1 })? } catch { std.os.Errno { code } => code }
+        if code != std.os.EINTR { break c.pid }
+    }
+    if got == 0 { return .None }
+    if c.ended >= 0 { std.os.close_quiet(std.os.from_raw(c.ended)) }
+    c.ended = -1
+    c.pid = 0
+    .Some(std.bytes.load_u32_le(status, 0).to_i32())
+}
+
+/// Ends the command and all it started that stayed in its group.
+pub fn Child.kill(mut c: Child) needs { std.os.Libc, scootkit.sys.Sys } {
+    if c.pid > 0 {
+        let _ = scootkit.sys.Sys.kill(0 - c.pid, 9) ?? 0
+        let _ = c.over(true)
+    }
+    c.shut()
+}
+
+pub fn Child.shut(mut c: Child) needs { std.os.Libc } {
+    if c.out >= 0 { std.os.close_quiet(std.os.from_raw(c.out)) }
+    c.out = -1
+}
+
+const SIGNALS: [str; 32] = ["", "SIGHUP", "SIGINT", "SIGQUIT", "SIGILL", "SIGTRAP", "SIGABRT", "SIGBUS", "SIGFPE", "SIGKILL", "SIGUSR1", "SIGSEGV", "SIGUSR2", "SIGPIPE", "SIGALRM", "SIGTERM", "SIGSTKFLT", "SIGCHLD", "SIGCONT", "SIGSTOP", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGURG", "SIGXCPU", "SIGXFSZ", "SIGVTALRM", "SIGPROF", "SIGWINCH", "SIGIO", "SIGPWR", "SIGSYS"]
+
+/// How a command ended, in words.
+pub fn how(status: i32) -> str {
+    let signal = status & 127
+    if signal == 0 { return "exit status: ${status >> 8 & 255}" }
+    let name = if signal < 32 { " (${SIGNALS[signal.to_u64()]})" } else { "" }
+    let core = if status & 128 != 0 { " (core dumped)" } else { "" }
+    "signal: ${signal}${name}${core}"
+}
+
+/// The first word of a command the guard runs.
+pub const GUARD: str = "__exec-guard"
+
+/// What the guard's own statuses say.
+pub fn meaning(status: i32) -> str {
+    if status & 127 != 0 { return "" }
+    let code = status >> 8 & 255
+    if code == 127 { ", command not found" } else if code == 126 { ", not executable" } else if code == 125 { ", the command's own or the guard's: any line above says why" } else { "" }
+}
+
+/// The guard: this program, started in a command's stead, asks to die with
+/// the bar and becomes the command. The bar cannot ask that for it.
+pub fn guard(args: [str]) -> u8 needs { std.os.Libc, scootkit.sys.Sys } {
+    let bar = if args.len() < 2 { 0 } else { std.num.parse_i64(args[0]) ?? 0 }
+    if bar <= 0 {
+        std.os.write_stderr(std.bytes.of_str("scoot: ${GUARD}: a pid and a program\n"))
+        return 125
+    }
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+    // It may have gone before that was asked.
+    if scootkit.sys.Sys.getppid().to_i64() != bar { return 1 }
+    scootkit.sys.any_pages()
+    let argv = words(args[1..])
+    let program = std.bytes.of_str(args[1])
+    program.push_byte(0)
+    let code = try { scootkit.sys.Sys.execvp(program, argv.raw)? } catch { std.os.Errno { code } => code }
+    if code == std.os.ENOENT { return 127 }
+    if code == std.os.EACCES { return 126 }
+    std.os.write_stderr(std.bytes.of_str("scoot: cannot run `${args[1]}`: ${std.os.Errno.message(std.os.Errno { code })}\n"))
+    125
+}
+
+/// Commands running at once from clicks and hooks.
+pub const MAX_RUNNING: u64 = 8
+
+priv struct Running {
+    child: Child
+    name: str
+    since: u64
+}
+
+/// What clicks and hooks started.
+pub struct Launcher { priv running: Vec<Running> }
+
+pub fn Launcher.new() -> Launcher { Launcher { running: [] } }
+
+pub fn Launcher.len(l: Launcher) -> u64 { l.running.len() }
+
+pub fn Launcher.fd(l: Launcher, i: u64) -> i32 { l.running[i].child.ended }
+
+/// Lets go of those that ended.
+pub fn Launcher.reap(mut l: Launcher) needs { std.os.Libc, scootkit.sys.Sys } {
+    let i = l.running.len()
+    while i > 0 {
+        i -= 1
+        if l.running[i].child.over(false) is .Some(_) { let _ = l.running.try_remove(i) }
+    }
+}
+
+/// Runs `argv` and lets it be. Returns why not.
+pub fn Launcher.launch(mut l: Launcher, argv: [str], extra: [str], now: u64) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if argv.len() == 0 { return "an empty command" }
+    l.reap()
+    if l.running.len() >= MAX_RUNNING { return l.full(argv[0], now) }
+    let child = try { start(argv, extra, false)? } catch {
+        std.os.Errno { code } => return "cannot run `${argv[0]}`: ${std.os.Errno.message(std.os.Errno { code })}"
+    }
+    l.running.push(Running { child, name: short(argv[0]), since: now })
+    ""
+}
+
+priv fn Launcher.full(l: Launcher, program: str, now: u64) -> str {
+    let all = "not running `${short(program)}`: ${l.running.len()} launched commands are still running (stop one by hand to free a slot):"
+    for i in 0..l.running.len() {
+        if i > 0 { all.push(",") }
+        let seconds = (now - std.num.min(l.running[i].since, now)) / 1_000_000_000
+        all.push(" `${l.running[i].name}` pid ${l.running[i].child.pid} for ${age(seconds)}")
+    }
+    all
+}
+
+priv fn age(seconds: u64) -> str {
+    if seconds < 60 { return "${seconds}s" }
+    let (big, small, a, b) = if seconds < 3600 { (seconds / 60, seconds % 60, "m", "s") } else { (seconds / 3600, seconds % 3600 / 60, "h", "m") }
+    let zero = if small < 10 { "0" } else { "" }
+    "${big}${a} ${zero}${small}${b}"
+}
+
+/// A program's name without its directory, cut to what a line can bear.
+priv fn short(program: str) -> str {
+    let bytes = std.bytes.of_str(program)
+    let from: u64 = 0
+    for i in 0..bytes.len() { if bytes[i] == '/' { from = i + 1 } }
+    let name: Vec<u8> = []
+    let cut = false
+    while from < bytes.len() {
+        let before = from
+        let c = scootkit.text.next_char(bytes, mut from)
+        if name.len() + from - before > 24 {
+            cut = true
+            break
+        }
+        scootkit.text.push_char(mut name, if c < 0x20 || c >= 0x7f && c < 0xa0 { 0x3f } else { c })
+    }
+    if cut { scootkit.text.push_char(mut name, 0x2026) }
+    if name.len() == 0 { "?" } else { name.to_str() ?? "?" }
+}
+
+priv fn ended(argv: [str], extra: [str]) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let c = start(argv, extra, true) catch { std.os.Errno { code } => return "error ${code}" }
+    let status = c.over(true) ?? -1
+    let said: [u8; 256] = [0; 256]
+    let n = std.os.Libc.read(c.out, mut said) ?? 0
+    c.shut()
+    "${std.text.from_utf8_lossy(said[0..std.num.max(n, 0).to_u64()])}${how(status)}"
+}
+
+test "a command's words, status and environment come through" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        assert ended(["sh", "-c", r"IFS=; printf '%s,' $1 $2 $3 $EXTRA $#; exit 3", "sh", "a b", "", "é"], ["EXTRA=yes"]) == "a b,é,yes,3,exit status: 3"
+        assert ended(["sh", "-c", r"kill -9 $$"], []) == "signal: 9 (SIGKILL)"
+        assert ended(["/no/such/program"], []) == "error 2" && ended([], []) == "error 22"
+        // Nothing of the bar's is open in it: the listing itself is 3.
+        assert ended(["sh", "-c", r"echo $(ls /proc/self/fd)"], []) == "0 1 2 3\nexit status: 0"
+        // It leads its group, and SIGPIPE ends it, whatever the bar does.
+        std.sys.Process.ignore_sigpipe()
+        assert ended(["sh", "-c", r"read -r a b c d e f < /proc/$$/stat; [ $a = $e ] && kill -13 $$"], []) == "signal: 13 (SIGPIPE)"
+    }
+}
+
+test "a killed command takes its group along" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = start(["sh", "-c", r"sleep 100 & echo $!; wait"], [], true)?
+        let fds = std.os.poll_batch(c.out, 1)
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 5000)? == 1
+        let said: [u8; 32] = [0; 32]
+        let n = std.os.Libc.read(c.out, mut said)?.to_u64()
+        let child = std.num.parse_i64(std.text.from_utf8_lossy(said[0..n - 1]))?
+        c.kill()
+        // Whoever adopts it reaps it soon.
+        let gone = false
+        for _ in 0..200 {
+            let state = std.sys.Fs.read_text("/proc/${child}/stat") ?? ""
+            if state == "" || state.contains(") Z") {
+                gone = true
+                break
+            }
+            std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 })
+        }
+        assert gone && c.out == -1 && c.pid == 0
+    }
+}
+
+test "eight commands run at once, and a ninth is told of them" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let l = Launcher.new()
+        for _ in 0..MAX_RUNNING { assert l.launch(["sleep", "100"], [], 1_000_000_000) == "" }
+        let why = l.launch(["/bin/some-thing-with-a-rather-long-name"], [], 72_000_000_000)
+        assert why.starts_with("not running `some-thing-with-a-rather…`: 8 launched commands are still running") && why.contains("`sleep` pid ") && why.contains(" for 1m 11s,")
+        for r in mut l.running { r.child.kill() }
+        l.running.clear()
+        assert l.launch(["/no/such/program"], [], 0) == "cannot run `/no/such/program`: No such file or directory"
+    }
+}
+
+test "times and names are short" {
+    assert age(59) == "59s" && age(60) == "1m 00s" && age(3661) == "1h 01m"
+    assert short("/usr/bin/foot") == "foot" && short("") == "?" && short("a/") == "?" && short("a\nb") == "a?b"
+}

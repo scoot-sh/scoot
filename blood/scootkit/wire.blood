@@ -1,0 +1,202 @@
+/// The Wayland wire format: requests are packed into one buffer and flushed
+/// together, events are read in place. Neither direction allocates once its
+/// buffer has grown.
+namespace scootkit.wire
+
+/// The connection cannot go on.
+pub struct Lost { pub why: str }
+
+pub struct Wire {
+    pub socket: i32
+    priv out: Vec<u8>
+    priv start: u64
+    priv input: Vec<u8>
+    priv have: u64
+    priv at: u64
+    priv message: scootkit.sys.Message
+}
+
+/// One event: `body` runs from `from` to `to` in the input buffer.
+@derive(Copy)
+pub struct Event {
+    pub object: u32
+    pub opcode: u32
+    pub from: u64
+    pub to: u64
+}
+
+/// Larger than any message a compositor sends (libwayland stops at 4096).
+const INPUT: u64 = 16384
+/// Requests are flushed once this many bytes wait.
+const FLUSH_AT: u64 = 4096
+
+pub fn Wire.new(socket: i32) -> Wire {
+    Wire {
+        socket,
+        out: Vec.with_capacity_u8(FLUSH_AT + 512),
+        start: 0,
+        input: Vec.zeroed_u8(INPUT),
+        have: 0,
+        at: 0,
+        message: scootkit.sys.Message.new(),
+    }
+}
+
+/// Starts a request; its arguments follow, then `end`.
+pub fn Wire.begin(mut w: Wire, object: u32, opcode: u32) {
+    w.start = w.out.len()
+    w.out.push_u32_le(object)
+    w.out.push_u32_le(opcode)
+}
+
+pub fn Wire.uint(mut w: Wire, x: u32) { w.out.push_u32_le(x) }
+
+pub fn Wire.int(mut w: Wire, x: i64) { w.out.push_u32_le(x.to_u32()) }
+
+pub fn Wire.text(mut w: Wire, s: [u8]) {
+    w.out.push_u32_le(s.len().to_u32() + 1)
+    w.out.push_bytes(s)
+    w.out.push_byte(0)
+    while w.out.len() % 4 != 0 { w.out.push_byte(0) }
+}
+
+pub fn Wire.end(mut w: Wire) {
+    let size = (w.out.len() - w.start).to_u32()
+    let opcode = std.bytes.load_u32_le(w.out, w.start + 4)
+    w.out.put_u32_le(w.start + 4, size << 16 | opcode)
+}
+
+/// A request with no arguments.
+pub fn Wire.call(mut w: Wire, object: u32, opcode: u32) {
+    w.begin(object, opcode)
+    w.end()
+}
+
+/// Ends the request with `fd` attached. What waited goes first, so the
+/// descriptor travels with its own request.
+pub fn Wire.end_with(mut w: Wire, fd: i32) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+    w.end()
+    w.write_out(0, w.start, -1)?
+    w.write_out(w.start, w.out.len(), fd)?
+    w.out.clear()
+}
+
+pub fn Wire.flush(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+    w.write_out(0, w.out.len(), -1)?
+    w.out.clear()
+}
+
+/// Sends `out[from..to]`, waiting for room when the socket is full.
+priv fn Wire.write_out(mut w: Wire, from: u64, to: u64, fd: i32) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+    let at = from
+    let passed = fd
+    while at < to {
+        let sent: i64 = try {
+            w.message.send(w.socket, w.out.view_range(at, to), passed)?.to_i64()
+        } catch {
+            std.os.Errno { code } => 0 - code.to_i64()
+        }
+        if sent > 0 {
+            at += sent.to_u64()
+            passed = -1
+        } else if sent == 0 - std.os.EAGAIN.to_i64() {
+            let fds = std.os.poll_batch(w.socket, 4)
+            let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), -1) ?? 0
+        } else if sent != 0 - std.os.EINTR.to_i64() {
+            fail Lost { why: "the compositor closed the connection" }
+        }
+    }
+}
+
+/// Reads what the socket holds. Call when it is readable, with every whole
+/// event taken.
+pub fn Wire.fill(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+    if w.at > 0 {
+        w.input.copy_within(0, w.at, w.have - w.at)
+        w.have -= w.at
+        w.at = 0
+    }
+    if w.have == INPUT { fail Lost { why: "an event is larger than the protocol allows" } }
+    let got: i64 = try {
+        w.message.receive(w.socket, mut w.input.slice_mut(w.have, INPUT))?.to_i64()
+    } catch {
+        std.os.Errno { code } => 0 - code.to_i64()
+    }
+    if got > 0 {
+        w.have += got.to_u64()
+    } else if got != 0 - std.os.EAGAIN.to_i64() && got != 0 - std.os.EINTR.to_i64() {
+        fail Lost { why: "the compositor closed the connection" }
+    }
+}
+
+/// The next whole event, if one is in.
+pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Lost } {
+    if w.have - w.at < 8 { return .None }
+    let head = std.bytes.load_u32_le(w.input, w.at + 4)
+    let size = (head >> 16).to_u64()
+    if size < 8 || size % 4 != 0 { fail Lost { why: "an event has an impossible size" } }
+    if w.have - w.at < size { return .None }
+    let event = Event {
+        object: std.bytes.load_u32_le(w.input, w.at),
+        opcode: head & 0xffff,
+        from: w.at + 8,
+        to: w.at + size,
+    }
+    w.at += size
+    .Some(event)
+}
+
+/// The event's 32-bit word `n`; 0 past its end.
+pub fn Wire.word(w: Wire, e: Event, n: u64) -> u32 {
+    let at = e.from + n * 4
+    if at + 4 <= e.to { std.bytes.load_u32_le(w.input, at) } else { 0 }
+}
+
+/// The string or array whose length is word `n`, a string's NUL included.
+pub fn Wire.bytes(w: Wire, e: Event, n: u64) -> [u8] from { w } {
+    let from = e.from + n * 4 + 4
+    let to = from + w.word(e, n).to_u64()
+    if to <= e.to { w.input.view_range(from, to) } else { w.input.view_range(0, 0) }
+}
+
+/// The word after the string or array at word `n`.
+pub fn Wire.after(w: Wire, e: Event, n: u64) -> u64 {
+    n + 1 + (w.word(e, n).to_u64() + 3) / 4
+}
+
+test "a request is packed with its size, padded" {
+    let w = Wire.new(-1)
+    w.begin(3, 2)
+    w.uint(7)
+    w.text(b"wl_shm")
+    w.end()
+    assert w.out.len() == 24
+    assert std.bytes.load_u32_le(w.out, 4) == 24 << 16 | 2
+    assert std.bytes.load_u32_le(w.out, 12) == 7
+    assert w.out[16 + 5] == 'm' && w.out[23] == 0
+}
+
+test "an event split across reads is taken whole" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = std.os.unix_pair()?
+        defer std.os.close_quiet(move a)
+        defer std.os.close_quiet(move b)
+        let tx = Wire.new(a.borrow().raw_fd())
+        let rx = Wire.new(b.borrow().raw_fd())
+        tx.begin(9, 1)
+        tx.text(b"DP-1")
+        tx.uint(42)
+        tx.end()
+        tx.write_out(0, 10, -1)?
+        rx.fill()?
+        assert rx.next()? is .None
+        tx.write_out(10, tx.out.len(), -1)?
+        rx.fill()?
+        let .Some(e) = rx.next()? else { return }
+        assert e.object == 9 && e.opcode == 1
+        assert rx.bytes(e, 0).eq(b"DP-1\x00")
+        assert rx.word(e, rx.after(e, 0)) == 42
+        assert rx.word(e, 99) == 0
+        assert rx.next()? is .None
+    }
+}

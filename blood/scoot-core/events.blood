@@ -1,0 +1,106 @@
+/// What the platform saw.
+namespace scoot_core
+
+/// How far over what it was asked for a window may be before that is taken for its minimum: terminals round to cells.
+const FRAME_TOLERANCE: i32 = 2
+
+/// Whether a frame changed the arrangement; other events answer false and are taken to.
+pub fn World.handle_event(mut w: World, move event: Event) -> bool {
+    match move event {
+        // These two change no focus and no cover.
+        .FrameObserved { id, requested, actual } => { return learn(mut w, id, requested, actual) }
+        .OutputUsableAreaChanged { id, area } => {
+            let .Some(o) = output_index(w, id) else { return false }
+            let usable = clamp_usable(area, w.outputs[o].area)
+            // A bar repeats its zone on each of its frames.
+            if usable != w.outputs[o].usable {
+                w.outputs[o].usable = usable
+                fix_view(mut w, o)
+            }
+            return false
+        }
+        .OutputAdded { id, area } => upsert_output(mut w, id, area)
+        .OutputChanged { id, area } => upsert_output(mut w, id, area)
+        .OutputRemoved(id) => { let _ = remove_output(mut w, id) }
+        .WindowOpened { id, info, output, focus } => open_window(mut w, id, move info, output, focus)
+        .WindowChanged { id, info } => {
+            if w.windows.index_of_opt(id) is .Some(i) {
+                let wins = w.windows.values_view_mut()
+                wins[i].info = move info
+                fix_all_views(mut w)
+            }
+        }
+        .WindowClosed(id) => close_window(mut w, id)
+        .FocusObserved(id) => {
+            if locate(w, id) is .Some(at) {
+                focus_location(mut w, at)
+                settle_covers(mut w)
+            }
+        }
+        .FullscreenRequested { id, fullscreen } => set_cover(mut w, id, .Fullscreen, fullscreen)
+        .MaximizeRequested { id, maximized } => set_cover(mut w, id, .Maximized, maximized)
+        .FloatingRequested { id, floating, size } => set_floating(mut w, id, floating, size)
+    }
+    settle_dialogs(mut w)
+    false
+}
+
+priv fn open_window(mut w: World, id: WindowId, move info: WindowInfo, output: Option<OutputId>, focus: bool) {
+    if w.windows.contains(id) { return }
+    w.windows.insert(id, Window { info: move info })
+    let asked: Option<u64> = if output is .Some(o) { output_index(w, o) } else { .None }
+    if w.outputs.is_empty() { w.unplaced.push(id) } else { place_window(mut w, id, asked ?? w.focused, focus) }
+}
+
+priv fn close_window(mut w: World, id: WindowId) {
+    let parent = parent_of(w.windows, id)
+    if w.windows.remove(id) is .None { return }
+    w.unplaced.retain { each => each != id }
+    if w.last_open is .Some(opened) && opened.0 == id { w.last_open = .None }
+    let .Some(at) = locate(w, id) else { return }
+    let to = refocus_target(w, at, parent)
+    remove_window(mut w, at)
+    if to is .Some(window) { refocus(mut w, at.output, at.workspace, window) }
+}
+
+priv fn upsert_output(mut w: World, id: OutputId, area: Rect) {
+    if output_index(w, id) is .Some(o) {
+        let changed = w.outputs[o].area != area
+        set_area(mut w.outputs[o], area)
+        fix_view(mut w, o)
+        if changed { recentre_on(mut w, o, floating_on(w.outputs[o])) }
+        return
+    }
+    w.outputs.push(new_output(id, area))
+    let waiting = std.mem.take(mut w.unplaced)
+    for window in waiting { place_window(mut w, window, w.outputs.len() - 1, false) }
+}
+
+/// Takes a window's refusal to be smaller for its minimum. A bigger size than
+/// asked for is one; a late answer to an older request is not.
+priv fn learn(mut w: World, id: WindowId, requested: Size, actual: Size) -> bool {
+    let .Some(i) = w.windows.index_of_opt(id) else { return false }
+    let before = w.floating_size(id)
+    let covers = fullscreen_in(w.windows, id) || maximized_in(w.windows, id)
+    let wins = w.windows.values_view_mut()
+    wins[i].drawn = Size { w: std.num.max(actual.w, 0), h: std.num.max(actual.h, 0) }
+    if before is .Some(_) {
+        if !covers { floating_frame(mut w, id, actual) }
+        return w.floating_size(id) != before
+    }
+    if covers { return false }
+    let .Some(at) = locate(w, id) else { return false }
+    let limit = w.outputs[at.output].usable.inset(w.config.gap)
+    let seen = w.windows.values_view_mut()
+    let was = seen[i].learned
+    let now = Size { w: refused(requested.w, actual.w, was.w, limit.w), h: refused(requested.h, actual.h, was.h, limit.h) }
+    if now == was { return false }
+    seen[i].learned = now
+    fix_all_views(mut w)
+    true
+}
+
+priv fn refused(requested: i32, actual: i32, known: i32, limit: i32) -> i32 {
+    // Wraps at i32's end, as the Rust one does in release builds.
+    if actual > requested.wrapping_add(FRAME_TOLERANCE) { std.num.max(std.num.min(actual, limit), known) } else { known }
+}

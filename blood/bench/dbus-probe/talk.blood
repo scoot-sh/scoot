@@ -1,0 +1,76 @@
+/// A client that makes every kind of call once, then times many.
+namespace probe.talk
+
+const PATH: str = "/probe"
+const INTERFACE: str = "org.scoot.Probe"
+
+/// Waits for the answer to `token`, telling of everything before it.
+priv fn await_answer(mut l: dbus.Link, token: u64, tell: bool) -> bool needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let end = dbus.sys.now_ms() + 5000
+    while dbus.sys.now_ms() < end {
+        if l.finish() { probe.say("lost: ${l.why}"); return false }
+        dbus.sys.wait(l.socket, l.wants(), 5000)
+        l.turn(true, false, false)
+        let there = false
+        while l.conn.next() is .Some(e) {
+            if tell {
+                let what = match e.what { .Reply => "reply", .Failed => "failed", .Lost | .LostSome => "too long", .Signal => "signal", .Ready => "ready", .Call => "call" }
+                let body = l.conn.text(e.m.body)
+                // Their order is the bus's own business, and names in them are not ours.
+                let shown = if e.what == .Failed || e.what == .Reply && token > 1 && token < 4 || l.conn.is(e.m.member, "NameAcquired") { "" } else { probe.hex(body) }
+                let name = std.text.from_utf8_lossy(l.conn.text(e.m.error))
+                let member = std.text.from_utf8_lossy(l.conn.text(e.m.member))
+                probe.say("${what} ${e.token} ${member}${name} ${if e.what == .Failed { "" } else { std.text.from_utf8_lossy(l.conn.text(e.m.signature)) }} ${shown}")
+            }
+            if e.what == .Ready && token == 0 || e.what != .Ready && e.what != .Signal && e.token == token { there = true }
+        }
+        if there { return true }
+    }
+    probe.say("no answer")
+    false
+}
+
+pub fn run(socket: str, name: str, rounds: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let l = dbus.Link.open(.Path(std.bytes.of_str(socket)), 1_048_576)
+    if !await_answer(mut l, 0, true) { return 1 }
+    let _ = l.conn.add_match("type='signal',interface='org.scoot.Probe'", .Some(1))
+    if !await_answer(mut l, 1, true) { return 1 }
+    let _ = l.conn.list_names(2)
+    if !await_answer(mut l, 2, true) { return 1 }
+    let _ = l.conn.find_owner(name, 3)
+    if !await_answer(mut l, 3, true) { return 1 }
+    let _ = l.conn.find_owner("org.scoot.Nobody", 4)
+    if !await_answer(mut l, 4, true) { return 1 }
+    for (token, member) in [(5u64, "Emit"), (6, "Fail"), (7, "Big")] {
+        l.conn.call(name, PATH, INTERFACE, member, "", .Some(token))
+        let _ = l.conn.end()
+        if !await_answer(mut l, token, true) { return 1 }
+    }
+    let _ = l.conn.get_all(name, PATH, INTERFACE, 8)
+    if !await_answer(mut l, 8, true) { return 1 }
+    // One no one answers for, then one that shows that it did no harm.
+    l.conn.call(name, PATH, INTERFACE, "Echo", "s", .None)
+    l.conn.out.text("no answer wanted")
+    let _ = l.conn.end()
+    let _ = l.conn.request_name("org.scoot.Probe.Talk", dbus.NO_QUEUE, 9)
+    if !await_answer(mut l, 9, true) { return 1 }
+    let times: Vec<u64> = Vec.with_capacity(rounds)
+    let before: u64 = 0
+    for i in 0..rounds {
+        // The first few make their room.
+        if i == 100 { before = std.perf.heap_allocs() }
+        let start = std.perf.now_ns()
+        l.conn.call(name, PATH, INTERFACE, "Echo", "s", .Some(10))
+        l.conn.out.text("round and round")
+        let _ = l.conn.end()
+        if !await_answer(mut l, 10, false) { return 1 }
+        times.push(std.perf.now_ns() - start)
+    }
+    let made = std.perf.heap_allocs() - before
+    if rounds > 100 {
+        times.sort()
+        std.sys.Stdio.eprintln("round trips: median ${times[rounds / 2]} ns, 99% ${times[rounds * 99 / 100]} ns, ${made} allocations after the first 100")
+    }
+    l.close()
+    0
+}

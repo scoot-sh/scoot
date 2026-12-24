@@ -1,0 +1,37 @@
+namespace scoot_core
+
+/// FNV-1a, as the Rust side that wrote the fixtures has it.
+priv fn digest(h: u64, bytes: [u8]) -> u64 {
+    let sum = h
+    for b in bytes { sum = (sum ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    sum
+}
+
+/// fixtures/scripts.txt: every world the Rust crate's own tests build, by test,
+/// then 96 random ones and one by hand; each with a digest of the state the Rust crate printed
+/// after every step. What those tests assert of a world so holds here too.
+test "every recorded script leaves the state the Rust crate left" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("fixtures/scripts.txt")?
+        let (wrong, seen): (Vec<str>, u64) = ([], 0)
+        let (a, scratch) = (Arrangement {}, Scratch {})
+        for part in text.split("# ") {
+            if part.is_empty() { continue }
+            let end = part.find("\n")?
+            let title: str = part[0..end].clone()
+            let head = title.split(" ")
+            let steps = part[end + 1..part.len()]
+            let (e, at, s, h): (Session, u64, Vec<u64>, u64) = (new_session(), 0, [], 0xcbf29ce484222325)
+            while read_step(steps, mut at, mut s) {
+                let b = std.bytes.Bytes.new()
+                say_said(mut b, take_step(mut e, s))
+                say_world(mut b, e.world, mut a, mut scratch)
+                h = digest(h, b.view_of())
+            }
+            seen += 1
+            if std.num.parse_u64(head[1])? != h { wrong.push(head[0].clone()) }
+        }
+        assert seen == 425
+        assert wrong == []
+    }
+}

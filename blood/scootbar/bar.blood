@@ -1,0 +1,2052 @@
+/// The bar itself: one layer surface on each output, redrawn only where a
+/// module changed, asleep between events.
+namespace scootbar.bar
+
+/// The bar cannot start, or lost its compositor.
+pub struct Stopped { pub why: str }
+
+/// Where a regular sans face usually is, tried in order.
+const FONTS: [str; 6] = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/run/current-system/sw/share/X11/fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+]
+
+/// What a client-side object id is.
+@derive(Copy, Eq)
+priv enum Kind {
+    Free
+    Dead
+    Display
+    Registry
+    Started
+    Retry
+    Output
+    Surface
+    Layer
+    Fraction
+    Buffer
+    Seat
+    Pointer
+    Manager
+    Windows
+    /// The window list, once told to stop: until it says so, it still tells.
+    Leaving
+    Other
+}
+
+@derive(Copy)
+priv struct Object {
+    kind: Kind
+    owner: u32 = 0
+}
+
+const SPACES: u64 = scootbar.config.SPACES
+const TIME: u64 = scootbar.config.TIME
+const POWER: u64 = scootbar.config.POWER
+const VOLUME: u64 = scootbar.config.VOLUME
+const MICROPHONE: u64 = scootbar.config.MICROPHONE
+const LIGHT: u64 = scootbar.config.LIGHT
+const TITLE: u64 = scootbar.config.TITLE
+const MAP: u64 = scootbar.config.MAP
+const NET: u64 = scootbar.config.NET
+const EXIT: u64 = scootbar.config.EXIT
+
+/// The kinds of events there are to subscribe to.
+const MODULE: u32 = 1
+const OUTPUT: u32 = 2
+
+/// What a surface or buffer shows: the arrangement and each module's
+/// revision.
+@derive(Copy)
+priv struct Shown {
+    layout: u64 = 0
+    revisions: [u64; 40] = [0; 40]
+    /// The module tinted under the pointer; -1 for none.
+    lit: i64 = -1
+}
+
+/// Whether module `m` looks different in `t`.
+priv fn Shown.differs(s: Shown, t: Shown, m: u64) -> bool { s.revisions[m] != t.revisions[m] || s.lit != t.lit && (s.lit == m.to_i64() || t.lit == m.to_i64()) }
+
+@derive(Copy)
+priv struct Buffer {
+    id: u32 = 0
+    shared: scootkit.sys.Shared = scootkit.sys.UNSHARED
+    busy: bool = false
+    shown: Shown = Shown {}
+}
+
+const NOWHERE: [scootbar.layout.Item; 40] = [scootbar.layout.Item { section: .Left, width: 0 }; 40]
+
+priv struct Output {
+    id: u32
+    name: u32
+    version: u32
+    scale: u32 = 1
+    preferred: u32 = 0
+    fraction: u32 = 0
+    surface: u32 = 0
+    layer: u32 = 0
+    viewport: u32 = 0
+    fractional: u32 = 0
+    width: i64 = 0
+    height: i64 = 0
+    closed: u64 = 0
+    /// What the compositor says of the output itself.
+    title: Vec<u8> = []
+    x: i64 = 0
+    y: i64 = 0
+    mode: [i64; 2] = [0, 0]
+    turned: bool = false
+    announced: bool = false
+    /// Something may have changed since the last commit.
+    dirty: bool = false
+    /// Device pixels, for the current buffers.
+    device_width: i64 = 0
+    device_height: i64 = 0
+    device_scale: i64 = 0
+    buffers: [Buffer; 2] = [Buffer {}, Buffer {}]
+    /// The placed modules, as `Config.places` lists them.
+    items: [scootbar.layout.Item; 40] = NOWHERE
+    /// What the modules say now; what the screen shows.
+    now: Shown = Shown { layout: 1, revisions: [1; 40] }
+    seen: Shown = Shown {}
+    /// The revisions subscribers know of.
+    told: [u64; 40] = [0; 40]
+    label: Vec<u8> = []
+    handles: Vec<u32> = []
+    active: Option<u64> = .None
+    /// The focused window's title here, and which of the minimap's changes
+    /// is shown.
+    headline: scootbar.view.View = scootbar.view.View {}
+    strip: u64 = 0
+}
+
+/// Lengths in device pixels at this output's scale, in 120ths.
+priv fn Output.scale120(o: Output) -> i64 {
+    let whole = std.num.max(o.scale, 1)
+    if o.fraction > 0 && (o.fraction + 119) / 120 >= whole { return std.num.min(o.fraction, 1920).to_i64() }
+    std.num.min(std.num.max(whole, o.preferred), 16).to_i64() * 120
+}
+
+priv fn device(length: i64, scale: i64) -> i64 { scootbar.layout.device(length, scale) }
+
+priv struct Bar {
+    wire: scootkit.wire.Wire
+    objects: Vec<Object>
+    free: Vec<u32>
+    outputs: Vec<Output>
+    spaces: scootbar.spaces.Spaces
+    text: scootkit.font.Text
+    tile: scootkit.tile.Tile
+    clock: Vec<u8>
+    fresh: Vec<u8>
+    handles: Vec<u32>
+    compositor: u32 = 0
+    compositor_version: u32 = 0
+    shm: u32 = 0
+    layers: u32 = 0
+    viewporter: u32 = 0
+    fractions: u32 = 0
+    seat: u32 = 0
+    pointer: u32 = 0
+    manager: u32 = 0
+    registry: u32 = 0
+    /// The window list, and the global it is bound from when it is wanted.
+    toplevels: u32 = 0
+    offered: u32 = 0
+    offered_version: u32 = 0
+    started: bool = false
+    /// The surface the pointer is on, and where, in surface pixels.
+    over: u32 = 0
+    at: i64 = 0
+    pressed: Option<u64> = .None
+    /// The buttons held, a bit each.
+    down: u32 = 0
+    button: u32 = 0
+    /// How far the wheel went in this frame, in 120ths of a notch, down
+    /// positive, as a wheel and as a touchpad say it; and what is left over.
+    notches: i64 = 0
+    slide: i64 = 0
+    rolled: i64 = 0
+    /// What each module shows that says the same on every output.
+    views: Vec<scootbar.view.View> = []
+    view: scootbar.view.View = scootbar.view.View {}
+    battery: scootbar.battery.Battery = scootbar.battery.Battery.off()
+    volume: scootbar.volume.Volume = scootbar.volume.Volume.off()
+    microphone: scootbar.volume.Volume = scootbar.volume.Volume.off()
+    light: scootbar.light.Light = scootbar.light.Light.off()
+    network: scootbar.network.Network = scootbar.network.Network.off()
+    power: scootbar.power.Power = scootbar.power.Power.off()
+    windows: scootbar.windows.Windows = scootbar.windows.Windows.new()
+    pace: scootbar.windows.Pace = scootbar.windows.Pace.new()
+    /// Goes off when a title held back is due.
+    due: i32 = -1
+    minimap: scootbar.minimap.Minimap = scootbar.minimap.Minimap.off()
+    hues: scootbar.hue.Palette
+    /// What the config's own modules say, and the commands behind them, in
+    /// its order; and those a reload may leave running.
+    scripts: Vec<scootbar.exec.Exec> = []
+    kept: Vec<scootbar.exec.Exec> = []
+    /// A placed module could not start.
+    left_out: bool = false
+    /// One for each of the config's own modules; only the bells' are used.
+    bells: Vec<scootbar.bell.Bell> = []
+    /// Rings when a bell's flash ends.
+    flash: i32 = -1
+    launcher: scootkit.proc.Launcher = scootkit.proc.Launcher.new()
+    /// When an action's failure was last told of, and how many since.
+    grumbled: Option<u64> = .None
+    unsaid: u64 = 0
+    /// The battery has not been low since it last was not.
+    fine: bool = true
+    waits: scootkit.sys.Waits = scootkit.sys.Waits.new()
+    options: Options
+    config: scootbar.config.Config
+    server: scootkit.control.Server
+    timer: i32
+    line: Vec<u8>
+    reply: Vec<u8>
+    hidden: bool = false
+    stop: bool = false
+}
+
+priv fn Bar.id(mut b: Bar, kind: Kind, owner: u32) -> u32 {
+    if b.free.try_pop() is .Some(id) {
+        b.objects[id.to_u64()] = Object { kind, owner }
+        return id
+    }
+    b.objects.push(Object { kind, owner })
+    (b.objects.len() - 1).to_u32()
+}
+
+/// Ends an object's life here; its id is reused once the compositor says so.
+priv fn Bar.drop_object(mut b: Bar, id: u32, opcode: u32) {
+    if id == 0 { return }
+    b.wire.call(id, opcode)
+    b.objects[id.to_u64()] = Object { kind: .Dead }
+}
+
+priv fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.outputs.find_index { o => o.id == output } }
+
+/// What the command line says; empty is unsaid.
+pub struct Options {
+    pub font: str = ""
+    pub config: str = ""
+}
+
+/// Loads the config as the command line amends it. `last` is the gap to
+/// keep when the compositor does not say; `start` is false for a reload.
+priv fn settings(options: Options, start: bool, last: i64) -> scootbar.config.Config needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
+    let config = try { scootbar.config.load(options.config, start)? } catch {
+        scootbar.config.Refused { why } => fail Stopped { why }
+    }
+    if options.font != "" { config.font = options.font.clone() }
+    if config.look.follow_gap {
+        let gap = scootkit.control.layout_gap() ?? last
+        config.look.margin = [gap, gap, gap, gap]
+    }
+    config
+}
+
+priv fn open_font(path: str) -> scootkit.font.Text needs { std.os.Libc } fails { Stopped } {
+    try {
+        if path == "" { scootkit.font.Text.open(FONTS)? } else { scootkit.font.Text.open([path.clone()])? }
+    } catch {
+        scootkit.font.Unusable { why } => fail Stopped { why }
+    }
+}
+
+/// Runs until it is told to stop, or the compositor goes.
+pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, std.os.Errno } {
+    scootkit.sys.small_pages()
+    let config = settings(options, true, scootbar.config.GAP)?
+    let text = open_font(config.font)?
+    let socket = connect()?
+    let timer = std.os.into_raw(scootkit.sys.timer()?)
+    let server = try { scootkit.control.Server.claim("scootbar", scootkit.control.socket_path("scootbar")?)? } catch {
+        scootkit.control.Unusable { why } => fail Stopped { why }
+    }
+    let hues = scootbar.hue.Palette.new(config.look.background, config.look.foreground)
+    let b = Bar {
+        hues,
+        wire: scootkit.wire.Wire.new(socket),
+        objects: [Object { kind: .Free }, Object { kind: .Display }],
+        free: [],
+        outputs: [],
+        spaces: scootbar.spaces.Spaces.new(),
+        text,
+        tile: scootkit.tile.Tile.new(),
+        clock: [],
+        fresh: [],
+        handles: [],
+        options,
+        config,
+        server,
+        timer,
+        line: [],
+        reply: [],
+    }
+    for _ in 0..scootbar.config.COUNT { b.views.push(scootbar.view.View {}) }
+    b.open_modules()
+    let ended: Option<str> = try {
+        b.turn()?
+        .None
+    } catch {
+        scootkit.wire.Lost { why } => .Some(why)
+        Stopped { why } => .Some(why)
+    }
+    b.server.release()
+    b.close_modules()
+    if ended is .Some(why) { fail Stopped { why: why.clone() } }
+}
+
+priv fn connect() -> i32 needs { std.sys.Env, std.os.Libc } fails { Stopped } {
+    let display = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
+    let path = if display.starts_with("/") {
+        display.clone()
+    } else {
+        let runtime = try { std.os.env("XDG_RUNTIME_DIR")? } catch {
+            std.NotFound { .. } => fail Stopped { why: "XDG_RUNTIME_DIR is not set" }
+        }
+        "${runtime}/${display}"
+    }
+    try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
+        std.os.Errno { .. } => fail Stopped { why: "no Wayland compositor at ${path}" }
+    }
+}
+
+/// The loop: asleep in `poll` but for the compositor, the clock and clients.
+priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let registry = b.id(.Registry, 0)
+    b.registry = registry
+    b.wire.begin(1, 1)
+    b.wire.uint(registry)
+    b.wire.end()
+    b.sync(.Started, 0)
+    b.tick()
+    let expired: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    while !b.stop {
+        b.wire.flush()?
+        let clients = b.server.len()
+        b.waits.clear()
+        let _ = b.waits.add(b.wire.socket, 1)
+        let _ = b.waits.add(b.timer, 1)
+        let _ = b.waits.add(b.server.listening(), 1)
+        let _ = b.waits.add(b.battery.events, 1)
+        let _ = b.waits.add(b.battery.tick, 1)
+        let _ = b.waits.add(b.volume.source_fd(), b.volume.events())
+        let _ = b.waits.add(b.microphone.source_fd(), b.microphone.events())
+        let _ = b.waits.add(b.light.events, 1)
+        let _ = b.waits.add(b.minimap.fd, 1)
+        let _ = b.waits.add(if b.minimap.fd < 0 { b.minimap.timer } else { -1 }, 1)
+        let _ = b.waits.add(if b.pace.armed { b.due } else { -1 }, 1)
+        for fd in [b.network.main, b.network.wifi, b.network.timer, b.network.menu.ended, b.flash] { let _ = b.waits.add(fd, 1) }
+        for (fd, events) in b.power.waits() { let _ = b.waits.add(fd, events) }
+        let _ = b.waits.add(b.power.late, 1)
+        for e in b.scripts {
+            let (words, end) = e.fds()
+            let _ = b.waits.add(words, 1)
+            let _ = b.waits.add(end, 1)
+        }
+        let scripts = b.scripts.len()
+        let launched = b.launcher.len()
+        for i in 0..launched { let _ = b.waits.add(b.launcher.fd(i), 1) }
+        let first = OWN + scripts * 2 + launched
+        for i in 0..clients {
+            let want = b.server.interest(i)
+            let _ = b.waits.add(want.fd, want.events)
+        }
+        b.waits.wait(-1)
+        if b.waits.ready(1) != 0 {
+            // Stale by now, or cancelled by a clock step: read again either way.
+            let _ = std.os.Libc.read(b.timer, mut expired) ?? 0
+            b.tick()
+            b.server.rested()
+        }
+        if b.waits.ready(0) != 0 {
+            b.wire.fill()?
+            while b.wire.next()? is .Some(e) { b.event(e)? }
+        }
+        // Before the modules: these may be gone after a request.
+        let some = false
+        for i in 0..scripts { if b.waits.ready(OWN + i * 2) | b.waits.ready(OWN + i * 2 + 1) != 0 && b.scripts[i].ready(std.sys.Clock.now()) { some = true } }
+        if some { b.look_at_scripts() }
+        for i in 0..launched { if b.waits.ready(OWN + scripts * 2 + i) != 0 {
+            b.launcher.reap()
+            break
+        } }
+        b.modules_ready()
+        for i in 0..clients { if b.waits.ready(first + i) != 0 { b.serve(i) } }
+        if b.waits.ready(2) != 0 { b.server.accept() }
+        b.headlines()
+        if b.started && !b.stop { b.draw_all()? }
+        b.server.reap()
+    }
+}
+
+priv fn Bar.sync(mut b: Bar, kind: Kind, owner: u32) {
+    let id = b.id(kind, owner)
+    b.wire.begin(1, 0)
+    b.wire.uint(id)
+    b.wire.end()
+}
+
+/// How many of what is waited for are always there; the config's modules,
+/// launched commands and clients follow.
+const OWN: u64 = 20
+
+/// Starts what each placed module listens to. A module that cannot be is
+/// left out of the bar, with a word on why.
+priv fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let wanted = b.config.places.len()
+    if b.slot(POWER) is .Some(slot) {
+        if scootbar.battery.Battery.open(scootbar.battery.ROOT, b.config.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { b.battery = found.clone() } else {
+            std.os.write_stderr(std.bytes.of_str("scootbar: battery: no battery in ${scootbar.battery.ROOT}\n"))
+            let _ = b.config.places.try_remove(slot)
+        }
+    }
+    if b.slot(LIGHT) is .Some(slot) {
+        let name = b.config.light.device.clone()
+        if scootbar.light.Light.open(scootbar.light.ROOT, name, scootkit.sys.uevents() ?? -1) is .Some(found) { b.light = found.clone() } else {
+            let which = if name == "" { "" } else { " `${name}`" }
+            std.os.write_stderr(std.bytes.of_str("scootbar: brightness: no backlight${which} in ${scootbar.light.ROOT}\n"))
+            let _ = b.config.places.try_remove(slot)
+        }
+    }
+    if b.slot(NET) is .Some(slot) {
+        let why = try {
+            b.network = scootbar.network.Network.open(b.config.network)?
+            ""
+        } catch { scootkit.wire.Lost { why } => why }
+        if why != "" {
+            std.os.write_stderr(std.bytes.of_str("scootbar: network: ${why}\n"))
+            let _ = b.config.places.try_remove(slot)
+        }
+    }
+    if b.slot(MAP) is .Some(slot) {
+        let path = scootkit.control.scoot_path() ?? ""
+        b.minimap = scootbar.minimap.Minimap.open(path)
+        if b.minimap.fd < 0 {
+            std.os.write_stderr(std.bytes.of_str("scootbar: minimap: cannot subscribe to scoot's columns at ${path}\n"))
+            b.minimap.close()
+            let _ = b.config.places.try_remove(slot)
+        }
+    }
+    b.left_out = b.config.places.len() < wanted
+    if b.slot(TITLE) is .Some(_) || b.slot(MAP) is .Some(_) || b.config.customs.any({ c => c.kind == .Bell }) { b.hues = scootbar.hue.Palette.new(b.config.look.background, b.config.look.foreground) }
+    b.follow_windows()
+    b.pace.changed(true)
+    let path = scootbar.volume.socket_path()
+    if b.slot(VOLUME) is .Some(_) { b.volume = scootbar.volume.Volume.open(false, b.config.volume.clone(), path) }
+    if b.slot(MICROPHONE) is .Some(_) { b.microphone = scootbar.volume.Volume.open(true, b.config.microphone.clone(), path) }
+    if b.slot(VOLUME) is .Some(_) && b.volume.fd < 0 || b.slot(MICROPHONE) is .Some(_) && b.microphone.fd < 0 {
+        std.os.write_stderr(std.bytes.of_str("scootbar: no sound server at ${path}: waiting for one\n"))
+    }
+    for i in 0..b.config.customs.len() {
+        let c = b.config.customs[i].clone()
+        b.bells.push(scootbar.bell.Bell.new())
+        let runs = c.kind == .Exec && b.slot(scootbar.config.BUILT + i) is .Some(_)
+        if !runs { b.scripts.push(scootbar.exec.Exec.idle(c.name, c.text)) }
+        else if b.kept.find_index({ e => e.keeps(c.name, c.text, c.command, c.json) }) is .Some(k) { if b.kept.try_remove(k) is .Some(e) { b.scripts.push(e) } }
+        else { b.scripts.push(scootbar.exec.Exec.open(c.name, c.text, c.command, c.json, true)) }
+    }
+    for e in mut b.kept { e.close() }
+    b.kept.clear()
+    b.look_again()
+    b.look_at_power()
+    b.look_at_scripts()
+    b.watch_charge()
+}
+
+/// Has the timer go off when the first flash ends.
+priv fn Bar.time_flashes(mut b: Bar) needs { std.sys.Clock, scootkit.sys.Sys } {
+    let first: Option<u64> = .None
+    for bell in b.bells { if bell.flash != scootbar.hue.NONE && bell.until < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(bell.until) } }
+    let .Some(at) = first else { return }
+    if b.flash < 0 { b.flash = scootkit.sys.alarm() ?? -1 }
+    let now = std.sys.Clock.now()
+    let _ = scootkit.sys.ring(b.flash, if at > now { at - now } else { 0 }) ?? ()
+}
+
+/// Marks what the config's own modules show anew.
+priv fn Bar.look_at_scripts(mut b: Bar) {
+    for i in 0..b.config.customs.len() {
+        if b.config.customs[i].kind == .Bell {
+            let m = scootbar.config.BUILT + i
+            b.bells[i].show(b.config.bell, b.config.moon, b.config.bound(m, scootbar.config.CLICK) is .None, b.config.bound(m, scootbar.config.RIGHT) is .None, mut b.view)
+        } else { b.config.customs[i].show(b.scripts[i].shown, mut b.view) }
+        b.showing(scootbar.config.BUILT + i)
+    }
+}
+
+/// `view` is what module `m` shows: marks every output if it is new.
+priv fn Bar.showing(mut b: Bar, m: u64) {
+    if b.view.same(b.views[m]) { return }
+    b.views[m].become(b.view)
+    for o in mut b.outputs {
+        o.now.revisions[m] += 1
+        o.dirty = true
+    }
+}
+
+/// Runs the config's command each time the battery gets low.
+priv fn Bar.watch_charge(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if b.config.on_low.len() == 0 { return }
+    let .Some(level) = b.battery.level else { return }
+    let low = level.percent.to_i64() <= b.config.battery.urgent
+    if low && b.fine {
+        let why = b.launcher.launch(b.config.on_low, [], std.sys.Clock.now())
+        if why != "" { std.os.write_stderr(std.bytes.of_str("scootbar: battery on-low: ${why}\n")) }
+    }
+    b.fine = !low
+}
+
+priv fn Bar.close_modules(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
+    for e in mut b.scripts { e.close() }
+    b.scripts.clear()
+    b.bells.clear()
+    b.battery.close()
+    b.volume.close()
+    b.microphone.close()
+    b.light.close()
+    b.network.close()
+    b.network = scootbar.network.Network.off()
+    b.power.close()
+    b.power = scootbar.power.Power.off()
+    b.minimap.close()
+    b.light = scootbar.light.Light.off()
+    b.minimap = scootbar.minimap.Minimap.off()
+    for o in mut b.outputs { o.strip = 0 }
+    b.battery = scootbar.battery.Battery.off()
+    b.volume = scootbar.volume.Volume.off()
+    b.microphone = scootbar.volume.Volume.off()
+}
+
+/// Binds the window list if the title is placed, and leaves it if not.
+priv fn Bar.follow_windows(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
+    let wanted = b.slot(TITLE) is .Some(_)
+    if wanted && b.due < 0 { b.due = scootkit.sys.alarm() ?? -1 }
+    if wanted && b.toplevels == 0 && b.offered != 0 {
+        b.toplevels = b.bind_as(b.offered, b"zwlr_foreign_toplevel_manager_v1", std.num.min(b.offered_version, 3), .Windows)
+    } else if !wanted && b.toplevels != 0 {
+        b.wire.call(b.toplevels, 0)
+        b.objects[b.toplevels.to_u64()] = Object { kind: .Leaving }
+        b.toplevels = 0
+        while b.windows.take() is .Some(handle) { b.wire.call(handle, 7) }
+    }
+}
+
+/// An event on a window: its title, app, outputs, state or end.
+priv fn Bar.window_event(mut b: Bar, e: scootkit.wire.Event) {
+    if e.opcode == 0 { b.windows.title(e.object, b.wire.bytes(e, 0)) }
+    else if e.opcode == 1 { b.windows.app(e.object, b.wire.bytes(e, 0)) }
+    else if e.opcode == 2 { b.windows.entered(e.object, b.wire.word(e, 0)) }
+    else if e.opcode == 3 { b.windows.left(e.object, b.wire.word(e, 0)) }
+    else if e.opcode == 4 { b.windows.state(e.object, b.wire.bytes(e, 0)) }
+    else if e.opcode == 6 {
+        b.windows.closed(e.object)
+        b.wire.call(e.object, 7)
+    } else { return }
+    b.pace.changed(e.opcode > 1)
+}
+
+/// Shows the titles that changed, if it is time.
+priv fn Bar.headlines(mut b: Bar) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    if !b.pace.stale { return }
+    match b.pace.turn(std.sys.Clock.now()) {
+        .Rest => {}
+        .Arm(ns) => {
+            let set = try {
+                scootkit.sys.ring(b.due, ns)?
+                true
+            } catch { std.os.Errno { .. } => false }
+            // Without a timer, late is worse than often.
+            if !set {
+                b.pace.rang()
+                b.look_at_windows()
+            }
+        }
+        .Show => b.look_at_windows()
+    }
+}
+
+priv fn Bar.look_at_windows(mut b: Bar) {
+    if b.slot(TITLE) is .None { return }
+    for o in mut b.outputs {
+        b.windows.show(o.id, b.config.title, mut b.view)
+        if b.view.same(o.headline) { continue }
+        o.headline.become(b.view)
+        o.now.revisions[TITLE] += 1
+        o.dirty = true
+    }
+}
+
+/// Marks each output whose columns changed.
+priv fn Bar.look_at_columns(mut b: Bar) {
+    for o in mut b.outputs {
+        let stamp = b.minimap.stamp(o.title)
+        if stamp == o.strip { continue }
+        o.strip = stamp
+        o.now.revisions[MAP] += 1
+        o.dirty = true
+    }
+}
+
+/// Hears each module whose descriptor is ready.
+priv fn Bar.modules_ready(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if b.waits.ready(10) != 0 {
+        let spent: [u8; 8] = [0; 8]
+        let _ = std.os.Libc.read(b.due, mut spent) ?? 0
+        b.pace.rang()
+    }
+    let (columns, again) = (b.waits.ready(8), b.waits.ready(9))
+    if columns != 0 && b.minimap.fd >= 0 { b.minimap.ready(std.sys.Clock.now()) }
+    if again != 0 && b.minimap.timer >= 0 { b.minimap.rang() }
+    if columns | again != 0 { b.look_at_columns() }
+    if b.waits.ready(15) != 0 {
+        let spent: [u8; 8] = [0; 8]
+        let _ = std.os.Libc.read(b.flash, mut spent) ?? 0
+        let now = std.sys.Clock.now()
+        for bell in mut b.bells { let _ = bell.over(now) }
+        b.time_flashes()
+        b.look_at_scripts()
+    }
+    if b.waits.ready(14) != 0 { b.network.menu_over() }
+    let (bus, seen, later) = (b.waits.ready(16) != 0, b.waits.ready(17) != 0, b.waits.ready(18) != 0)
+    if bus || seen || later {
+        if b.power.ready(bus, seen, later) { b.look_at_power() }
+    }
+    if b.waits.ready(19) != 0 && b.power.too_late() { b.look_at_power() }
+    if b.waits.ready(11) | b.waits.ready(12) | b.waits.ready(13) != 0 {
+        if b.network.ready(b.waits.ready(11) != 0, b.waits.ready(12) != 0, b.waits.ready(13) != 0) { b.look_at_network() }
+    }
+    let (events, tick, volume, microphone, light) = (b.waits.ready(3), b.waits.ready(4), b.waits.ready(5), b.waits.ready(6), b.waits.ready(7))
+    if events | tick | volume | microphone | light == 0 { return }
+    let changed = false
+    if events != 0 && b.battery.heard() { changed = true }
+    if tick != 0 && b.battery.tick >= 0 && b.battery.ticked() { changed = true }
+    if volume != 0 && b.volume.ready(volume) { changed = true }
+    if microphone != 0 && b.microphone.ready(microphone) { changed = true }
+    if light != 0 && b.light.events >= 0 && b.light.heard() { changed = true }
+    if changed {
+        b.look_again()
+        b.watch_charge()
+    }
+}
+
+priv fn Bar.look_at_network(mut b: Bar) {
+    b.network.show(b.config.network, mut b.view)
+    b.showing(NET)
+}
+
+priv fn Bar.look_at_power(mut b: Bar) needs { std.sys.Env, scootkit.sys.Sys } {
+    if b.slot(EXIT) is .None { return }
+    b.power.look()
+    b.power.menu.show(b.config.power, b.power.scoot, mut b.view)
+    b.showing(EXIT)
+}
+
+/// Asks the modules what they show, and marks those that show something new.
+priv fn Bar.look_again(mut b: Bar) {
+    for m in POWER..LIGHT + 1 {
+        b.view.clear()
+        if m == POWER { b.battery.show(b.config.battery, mut b.view) }
+        if m == VOLUME { b.volume.show(0, mut b.view) }
+        if m == MICROPHONE { b.microphone.show(0, mut b.view) }
+        if m == LIGHT { b.light.show(b.config.light, mut b.view) }
+        b.showing(m)
+    }
+}
+
+/// Reads the clock; a changed text marks every output.
+priv fn Bar.tick(mut b: Bar) needs { std.sys.Clock, scootkit.sys.Sys } {
+    b.fresh.clear()
+    scootbar.clock.Clock.read(b.timer, b.config.format).write(b.config.format, mut b.fresh)
+    if b.fresh.view_of().eq(b.clock) { return }
+    b.clock.clear()
+    b.clock.push_bytes(b.fresh)
+    for o in mut b.outputs {
+        o.now.revisions[TIME] += 1
+        o.dirty = true
+    }
+}
+
+priv fn Bar.event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
+    if e.object >= 0xff000000 { return if b.windows.has(e.object) { b.window_event(e) } else { b.space_event(e) } }
+    if e.object.to_u64() >= b.objects.len() { return }
+    let object = b.objects[e.object.to_u64()]
+    match object.kind {
+        .Display => {
+            if e.opcode == 0 {
+                let said = std.text.from_utf8_lossy(b.wire.bytes(e, 2))
+                fail Stopped { why: "the compositor refused a request: ${said}" }
+            }
+            let id = b.wire.word(e, 0)
+            if e.opcode == 1 && id.to_u64() < b.objects.len() {
+                b.objects[id.to_u64()] = Object { kind: .Free }
+                b.free.push(id)
+            }
+        }
+        .Registry => if e.opcode == 0 { b.global(e.object, e) } else { b.global_gone(b.wire.word(e, 0)) }
+        .Started => b.start()?
+        .Retry => if b.find(object.owner) is .Some(n) { b.surface(n) }
+        .Output => if b.find(object.owner) is .Some(n) {
+            if e.opcode == 3 {
+                b.outputs[n].scale = b.wire.word(e, 0)
+                b.outputs[n].dirty = true
+            } else if e.opcode == 2 {
+                if b.started { b.surface(n) }
+                b.announce(n)
+            } else if e.opcode == 0 {
+                b.outputs[n].x = b.wire.word(e, 0).to_i32().to_i64()
+                b.outputs[n].y = b.wire.word(e, 1).to_i32().to_i64()
+                b.outputs[n].turned = b.wire.word(e, b.wire.after(e, b.wire.after(e, 5))) & 1 != 0
+            } else if e.opcode == 1 && b.wire.word(e, 0) & 1 != 0 {
+                b.outputs[n].mode = [b.wire.word(e, 1).to_i64(), b.wire.word(e, 2).to_i64()]
+            } else if e.opcode == 4 {
+                let title = b.wire.bytes(e, 0).to_vec()
+                b.outputs[n].title.clear()
+                b.outputs[n].title.push_bytes(title.view_range(0, std.num.max(title.len(), 1) - 1))
+            }
+        }
+        .Surface => if b.find(object.owner) is .Some(n) && e.opcode == 2 {
+            b.outputs[n].preferred = b.wire.word(e, 0)
+            b.outputs[n].dirty = true
+        }
+        .Fraction => if b.find(object.owner) is .Some(n) {
+            b.outputs[n].fraction = b.wire.word(e, 0)
+            b.outputs[n].dirty = true
+        }
+        .Layer => if b.find(object.owner) is .Some(n) {
+            if e.opcode == 0 {
+                b.wire.begin(e.object, 6)
+                b.wire.uint(b.wire.word(e, 0))
+                b.wire.end()
+                b.outputs[n].width = std.num.min(b.wire.word(e, 1), 65_535).to_i64()
+                b.outputs[n].height = std.num.min(b.wire.word(e, 2), 1024).to_i64()
+                b.outputs[n].seen = Shown {}
+                b.outputs[n].dirty = true
+            } else {
+                // Closed: gone with its output, or to be made again.
+                b.unsurface(n)
+                b.outputs[n].closed += 1
+                if b.outputs[n].closed < 8 { b.sync(.Retry, object.owner) }
+            }
+        }
+        .Buffer => if b.find(object.owner) is .Some(n) {
+            for buffer in mut b.outputs[n].buffers { if buffer.id == e.object { buffer.busy = false } }
+        }
+        .Seat => if e.opcode == 0 { b.seat_has(b.wire.word(e, 0)) }
+        .Pointer => b.pointer_event(e)
+        .Manager => b.manager_event(e)
+        .Windows | .Leaving => if e.opcode == 0 {
+            // Bounded: one too many is let go at once.
+            if object.kind == .Leaving || !b.windows.opened(b.wire.word(e, 0)) { b.wire.call(b.wire.word(e, 0), 7) }
+        } else {
+            b.objects[e.object.to_u64()] = Object { kind: .Dead }
+            if object.kind == .Windows { b.toplevels = 0 }
+        }
+        .Free | .Dead | .Other => {}
+    }
+}
+
+priv fn Bar.bind(mut b: Bar, registry: u32, e: scootkit.wire.Event, kind: Kind, version: u32) -> u32 {
+    let offered = b.wire.word(e, b.wire.after(e, 1))
+    // The interface is echoed as it was offered, its NUL left to `text`.
+    let interface = b.wire.bytes(e, 1).to_vec()
+    b.bind_as(b.wire.word(e, 0), interface.view_range(0, std.num.max(interface.len(), 1) - 1), std.num.min(offered, version), kind)
+}
+
+priv fn Bar.bind_as(mut b: Bar, name: u32, interface: [u8], version: u32, kind: Kind) -> u32 {
+    let id = b.id(kind, 0)
+    b.wire.begin(b.registry, 0)
+    b.wire.uint(name)
+    b.wire.text(interface)
+    b.wire.uint(version)
+    b.wire.uint(id)
+    b.wire.end()
+    id
+}
+
+priv fn Bar.global(mut b: Bar, registry: u32, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
+    let interface = b.wire.bytes(e, 1).to_vec()
+    let offered = b.wire.word(e, b.wire.after(e, 1))
+    if interface.view_of().eq(b"wl_compositor\x00") && b.compositor == 0 && offered >= 4 {
+        b.compositor = b.bind(registry, e, .Other, 6)
+    } else if interface.view_of().eq(b"wl_shm\x00") && b.shm == 0 {
+        b.shm = b.bind(registry, e, .Other, 1)
+    } else if interface.view_of().eq(b"zwlr_layer_shell_v1\x00") && b.layers == 0 {
+        b.layers = b.bind(registry, e, .Other, 4)
+    } else if interface.view_of().eq(b"wp_viewporter\x00") && b.viewporter == 0 {
+        b.viewporter = b.bind(registry, e, .Other, 1)
+    } else if interface.view_of().eq(b"wp_fractional_scale_manager_v1\x00") && b.fractions == 0 {
+        b.fractions = b.bind(registry, e, .Other, 1)
+    } else if interface.view_of().eq(b"ext_workspace_manager_v1\x00") && b.manager == 0 {
+        b.manager = b.bind(registry, e, .Manager, 1)
+    } else if interface.view_of().eq(b"zwlr_foreign_toplevel_manager_v1\x00") && b.offered == 0 {
+        b.offered = b.wire.word(e, 0)
+        b.offered_version = offered
+        b.follow_windows()
+    } else if interface.view_of().eq(b"wl_seat\x00") && b.seat == 0 {
+        b.seat = b.bind(registry, e, .Seat, 8)
+    } else if interface.view_of().eq(b"wl_output\x00") {
+        let id = b.bind(registry, e, .Output, 4)
+        b.objects[id.to_u64()].owner = id
+        b.outputs.push(Output { id, name: b.wire.word(e, 0), version: std.num.min(offered, 4) })
+        // Version 1 has no `done` to wait for.
+        if b.started && offered < 2 { b.sync(.Retry, id) }
+    }
+}
+
+/// Tells subscribers of a new output, once it has said its name.
+priv fn Bar.announce(mut b: Bar, n: u64) needs { scootkit.sys.Sys } {
+    if b.outputs[n].announced { return }
+    b.outputs[n].announced = true
+    b.look_at_columns()
+    b.pace.changed(true)
+    b.tell_output(n, "added")
+}
+
+priv fn Bar.tell_output(mut b: Bar, n: u64, change: str) needs { scootkit.sys.Sys } {
+    if !b.server.wanted(OUTPUT) { return }
+    b.reply.clear()
+    b.reply.push_str("{\"type\":\"output\",\"change\":\"${change}\",\"name\":")
+    b.write_title(n)
+    b.reply.push_str("}\n")
+    b.server.publish(OUTPUT, b.reply)
+}
+
+priv fn Bar.global_gone(mut b: Bar, name: u32) needs { std.os.Libc, scootkit.sys.Sys } {
+    if (b.outputs.find_index { o => o.name == name }) is .Some(n) {
+        b.unsurface(n)
+        b.tell_output(n, "removed")
+        let (id, version) = (b.outputs[n].id, b.outputs[n].version)
+        b.spaces.output_removed(id)
+        b.windows.output_gone(id)
+        if version >= 3 { b.drop_object(id, 0) } else { b.objects[id.to_u64()] = Object { kind: .Dead } }
+        let _ = b.outputs.try_remove(n)
+    }
+}
+
+/// Every global is in: check what is needed, then put a bar on each output.
+priv fn Bar.start(mut b: Bar) fails { Stopped } {
+    if b.compositor == 0 { fail Stopped { why: "the compositor has no wl_compositor version 4" } }
+    if b.shm == 0 { fail Stopped { why: "the compositor has no wl_shm" } }
+    if b.layers == 0 { fail Stopped { why: "the compositor has no zwlr_layer_shell_v1, which a bar is drawn on" } }
+    b.started = true
+    // The outputs' own events answer after this.
+    for n in 0..b.outputs.len() { b.sync(.Retry, b.outputs[n].id) }
+}
+
+priv fn Bar.surface(mut b: Bar, n: u64) {
+    if b.outputs[n].surface != 0 || b.hidden { return }
+    let output = b.outputs[n].id
+    let surface = b.id(.Surface, output)
+    b.wire.begin(b.compositor, 0)
+    b.wire.uint(surface)
+    b.wire.end()
+    b.outputs[n].surface = surface
+    if b.viewporter != 0 {
+        let viewport = b.id(.Other, 0)
+        b.wire.begin(b.viewporter, 1)
+        b.wire.uint(viewport)
+        b.wire.uint(surface)
+        b.wire.end()
+        b.outputs[n].viewport = viewport
+        if b.fractions != 0 {
+            let fraction = b.id(.Fraction, output)
+            b.wire.begin(b.fractions, 1)
+            b.wire.uint(fraction)
+            b.wire.uint(surface)
+            b.wire.end()
+            b.outputs[n].fractional = fraction
+        }
+    }
+    let layer = b.id(.Layer, output)
+    b.wire.begin(b.layers, 0)
+    b.wire.uint(layer)
+    b.wire.uint(surface)
+    b.wire.uint(output)
+    b.wire.uint(b.config.look.layer)
+    b.wire.text(b"scootbar")
+    b.wire.end()
+    b.outputs[n].layer = layer
+    b.dress(n)
+}
+
+/// Asks for the bar's size and place on its edge.
+priv fn Bar.dress(mut b: Bar, n: u64) {
+    let look = b.config.look
+    let layer = b.outputs[n].layer
+    // Its edge, left and right.
+    b.wire.begin(layer, 1)
+    b.wire.uint((if look.bottom { 2 } else { 1 }) | 4 | 8)
+    b.wire.end()
+    b.wire.begin(layer, 0)
+    b.wire.uint(0)
+    b.wire.int(look.height)
+    b.wire.end()
+    b.wire.begin(layer, 3)
+    for side in look.margin { b.wire.int(side) }
+    b.wire.end()
+    b.wire.begin(layer, 2)
+    // -1 floats: it reserves nothing and heeds no other bar.
+    b.wire.int(if look.exclusive { look.height } else { -1 })
+    b.wire.end()
+    b.wire.call(b.outputs[n].surface, 6)
+}
+
+priv fn Bar.unsurface(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    if b.outputs[n].surface == 0 { return }
+    if b.over == b.outputs[n].surface { b.over = 0 }
+    b.drop_object(b.outputs[n].fractional, 0)
+    b.drop_object(b.outputs[n].viewport, 0)
+    b.drop_object(b.outputs[n].layer, 7)
+    b.drop_object(b.outputs[n].surface, 0)
+    b.unbuffer(n)
+    b.outputs[n].fractional = 0
+    b.outputs[n].viewport = 0
+    b.outputs[n].layer = 0
+    b.outputs[n].surface = 0
+    b.outputs[n].fraction = 0
+    b.outputs[n].preferred = 0
+    b.outputs[n].width = 0
+    b.outputs[n].seen = Shown {}
+}
+
+priv fn Bar.unbuffer(mut b: Bar, n: u64) needs { scootkit.sys.Sys } {
+    for i in 0..2 {
+        let buffer = b.outputs[n].buffers[i]
+        if buffer.id != 0 {
+            b.drop_object(buffer.id, 0)
+            buffer.shared.unmap()
+        }
+        b.outputs[n].buffers[i] = Buffer {}
+    }
+}
+
+priv fn Bar.manager_event(mut b: Bar, e: scootkit.wire.Event) {
+    if e.opcode == 0 {
+        b.spaces.group(b.wire.word(e, 0))
+    } else if e.opcode == 1 {
+        b.spaces.space(b.wire.word(e, 0))
+    } else if e.opcode == 2 {
+        b.spaces.done()
+        for n in 0..b.outputs.len() { b.spaces_changed(n) }
+    } else if e.opcode == 3 {
+        b.objects[e.object.to_u64()] = Object { kind: .Dead }
+        b.manager = 0
+    }
+}
+
+/// Marks output `n` if its workspaces read differently now.
+priv fn Bar.spaces_changed(mut b: Bar, n: u64) {
+    let active = b.spaces.write(b.outputs[n].id, b.config.look.item_gap, mut b.fresh, mut b.handles)
+    b.outputs[n].handles.clear()
+    b.outputs[n].handles.append_copy(b.handles)
+    if active == b.outputs[n].active && b.fresh.view_of().eq(b.outputs[n].label) { return }
+    b.outputs[n].active = active
+    b.outputs[n].label.clear()
+    b.outputs[n].label.push_bytes(b.fresh)
+    b.outputs[n].now.revisions[SPACES] += 1
+    b.outputs[n].dirty = true
+}
+
+/// An event on an object the compositor made: a workspace or its group.
+priv fn Bar.space_event(mut b: Bar, e: scootkit.wire.Event) {
+    if b.spaces.is_group(e.object) {
+        if e.opcode == 1 {
+            b.spaces.group_output(e.object, b.wire.word(e, 0))
+        } else if e.opcode == 2 {
+            b.spaces.group_output(e.object, 0)
+        } else if e.opcode == 3 {
+            b.spaces.space_group(b.wire.word(e, 0), e.object)
+        } else if e.opcode == 4 {
+            b.spaces.space_group(b.wire.word(e, 0), 0)
+        } else if e.opcode == 5 {
+            b.spaces.group_removed(e.object)
+            b.wire.call(e.object, 1)
+        }
+    } else if e.opcode == 1 {
+        b.spaces.name(e.object, b.wire.bytes(e, 0))
+    } else if e.opcode == 2 {
+        b.spaces.order(e.object, b.wire.bytes(e, 0))
+    } else if e.opcode == 3 {
+        b.spaces.state(e.object, b.wire.word(e, 0))
+    } else if e.opcode == 5 {
+        b.spaces.removed(e.object)
+        b.wire.call(e.object, 0)
+    }
+}
+
+priv fn Bar.seat_has(mut b: Bar, capabilities: u32) {
+    if capabilities & 1 != 0 && b.pointer == 0 {
+        let pointer = b.id(.Pointer, 0)
+        b.wire.begin(b.seat, 0)
+        b.wire.uint(pointer)
+        b.wire.end()
+        b.pointer = pointer
+    } else if capabilities & 1 == 0 && b.pointer != 0 {
+        b.drop_object(b.pointer, 1)
+        b.pointer = 0
+        b.over = 0
+    }
+}
+
+priv fn fixed(word: u32) -> i64 { word.to_i32().to_i64() >> 8 }
+
+/// A wheel's notch in `wl_pointer.axis`'s own length.
+const NOTCH: i64 = 15
+const LEFT: u32 = 0x110
+
+priv fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if e.opcode == 0 {
+        b.unpress()
+        b.over = b.wire.word(e, 1)
+        b.at = fixed(b.wire.word(e, 2))
+    } else if e.opcode == 1 {
+        b.unpress()
+        b.over = 0
+    } else if e.opcode == 2 {
+        b.at = fixed(b.wire.word(e, 1))
+    } else if e.opcode == 3 {
+        let button = b.wire.word(e, 2)
+        if button < LEFT || button > LEFT + 2 { return }
+        // Left, right, middle: the triggers in their order.
+        let trigger = (button - LEFT).to_u64()
+        let bit: u32 = 1 << (button - LEFT)
+        if b.wire.word(e, 3) == 1 {
+            // Two buttons at once click nothing.
+            b.pressed = if b.down != 0 { .None } else { b.under() }
+            b.down = b.down | bit
+            b.button = button
+        } else {
+            b.down = b.down & (7 ^ bit)
+            if button != b.button { return }
+            let pressed = b.pressed
+            b.pressed = .None
+            if pressed is .Some(m) && b.under() == pressed { b.fire(m, trigger, 1) }
+        }
+    } else if e.opcode == 4 && b.wire.word(e, 1) == 0 {
+        b.slide += b.wire.word(e, 2).to_i32().to_i64() * 120 / (NOTCH * 256)
+    } else if e.opcode == 8 && b.wire.word(e, 0) == 0 {
+        b.notches += b.wire.word(e, 1).to_i32().to_i64() * 120
+    } else if e.opcode == 9 && b.wire.word(e, 0) == 0 {
+        b.notches += b.wire.word(e, 1).to_i32().to_i64()
+    } else if e.opcode == 7 {
+        b.rolled = 0
+    } else if e.opcode == 5 {
+        b.roll()
+    }
+    if e.opcode < 3 { for n in 0..b.outputs.len() { b.light_up(n) } }
+}
+
+/// Tints what the pointer is on, if the config binds something to it.
+priv fn Bar.light_up(mut b: Bar, n: u64) {
+    let lit: i64 = -1
+    if b.pointed() == Option<u64>.Some(n) && b.under() is .Some(m) && b.config.tinted(m) { lit = m.to_i64() }
+    if lit == b.outputs[n].now.lit { return }
+    b.outputs[n].now.lit = lit
+    b.outputs[n].dirty = true
+}
+
+/// Module `m`'s color on output `n`, its class's but under the pointer.
+priv fn Bar.ink(b: Bar, n: u64, m: u64, class: scootbar.view.Class) -> scootkit.tile.Color {
+    if b.outputs[n].now.lit == m.to_i64() { b.config.look.hover ?? b.config.look.accent } else { b.config.look.ink(class) }
+}
+
+/// Forgets what the pointer was in the middle of.
+priv fn Bar.unpress(mut b: Bar) {
+    b.pressed = .None
+    b.down = 0
+    b.rolled = 0
+    b.notches = 0
+    b.slide = 0
+}
+
+/// The most notches one frame's scroll counts for.
+const MAX_STEPS: i64 = 32
+
+/// A pointer frame ends: whole notches scroll what is under the pointer.
+priv fn Bar.roll(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let by = if b.notches != 0 { b.notches } else { b.slide }
+    b.notches = 0
+    b.slide = 0
+    if by == 0 { return }
+    // Turning back starts afresh.
+    if by > 0 && b.rolled < 0 || by < 0 && b.rolled > 0 { b.rolled = 0 }
+    b.rolled += std.num.max(std.num.min(by, 1_000_000), -1_000_000)
+    let steps = b.rolled / 120
+    b.rolled -= steps * 120
+    if steps == 0 { return }
+    if b.under() is .Some(m) { b.fire(m, if steps < 0 { scootbar.config.UP } else { scootbar.config.DOWN }, std.num.min(if steps < 0 { 0 - steps } else { steps }, MAX_STEPS)) }
+}
+
+/// The pointer did `trigger` to module `m`: what the config says, or what
+/// the module does by itself.
+priv fn Bar.fire(mut b: Bar, m: u64, trigger: u64, steps: i64) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let n = b.pointed() ?? 0
+    let why = if b.config.bound(m, trigger) is .Some(i) { b.perform(n, i, steps) } else { b.by_itself(n, m, trigger, steps) }
+    if why == "" { return }
+    let now = std.sys.Clock.now()
+    if b.grumbled is .Some(last) && now < last + 1_000_000_000 {
+        b.unsaid += 1
+        return
+    }
+    let more = if b.unsaid > 0 { " (${b.unsaid} more since)" } else { "" }
+    b.grumbled = .Some(now)
+    b.unsaid = 0
+    std.os.write_stderr(std.bytes.of_str("scootbar: on-${scootbar.config.TRIGGERS[trigger]} on the ${b.config.name(m)} module: ${why}${more}\n"))
+}
+
+/// Does what binding `i` says, on output `n`. Returns why not.
+priv fn Bar.perform(mut b: Bar, n: u64, i: u64, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let bind = b.config.binds[i].clone()
+    match bind.does {
+        .Act => b.act(n, bind.module, bind.action, bind.arg, steps)
+        .Run => b.launcher.launch(bind.argv, [], std.sys.Clock.now())
+        .Quit => quit_scoot()
+    }
+}
+
+/// Ends the scoot session. Returns why not.
+priv fn quit_scoot() -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(path) = scootkit.control.scoot_path() else { return "cannot reach scoot: neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set" }
+    let why = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"quit\"}\n")
+    if why == "" { "" } else { "scoot refused quit: ${why}" }
+}
+
+/// Has the notification center open or close, under bell `m`.
+priv fn Bar.open_center(mut b: Bar, n: u64, m: u64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let argv: Vec<str> = ["scootnotify", "msg", "center", "toggle", "--edge", if b.config.look.bottom { "bottom" } else { "top" }]
+    if b.outputs[n].title.len() > 0 {
+        argv.push("--output")
+        argv.push(b.outputs[n].title.to_str() ?? "")
+    }
+    let extra: Vec<str> = []
+    if b.slot(m) is .Some(i) {
+        let (from, to) = b.logical(n, i)
+        let (wide, _) = b.extent(n)
+        let middle = b.config.look.margin[3] + from + (to - from) / 2
+        if middle <= wide { extra.push("SCOOTNOTIFY_BELL=${middle},${wide}") }
+    }
+    b.launcher.launch(argv, extra, std.sys.Clock.now())
+}
+
+/// Where slot `i` lies on output `n`'s bar in logical pixels: its start
+/// rounds down and its end up.
+priv fn Bar.logical(b: Bar, n: u64, i: u64) -> (i64, i64) {
+    let (scale, width, span) = (b.outputs[n].scale120(), b.outputs[n].width, b.outputs[n].items[i].span)
+    (std.num.min(span.lo * 120 / scale, width), std.num.min((span.hi * 120 + scale - 1) / scale, width))
+}
+
+/// Output `n`'s size in logical pixels; zeros before its first mode.
+priv fn Bar.extent(b: Bar, n: u64) -> (i64, i64) {
+    let (scale, mode) = (b.outputs[n].scale120(), b.outputs[n].mode)
+    let up = if b.outputs[n].fraction > 0 { scale - 1 } else { 0 }
+    let (x, y) = ((mode[0] * 120 + up) / scale, (mode[1] * 120 + up) / scale)
+    if b.outputs[n].turned { (y, x) } else { (x, y) }
+}
+
+priv fn Bar.by_itself(mut b: Bar, n: u64, m: u64, trigger: u64, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let click = trigger == scootbar.config.CLICK
+    if b.bell(m) is .Some(_) {
+        if click { return b.open_center(n, m) }
+        if trigger == scootbar.config.RIGHT { return b.launcher.launch(["scootnotify", "msg", "dnd", "toggle"], [], std.sys.Clock.now()) }
+        return ""
+    }
+    if trigger == scootbar.config.UP || trigger == scootbar.config.DOWN {
+        let up = trigger == scootbar.config.UP
+        if m == MAP { return b.act(n, m, if up { "previous" } else { "next" }, .None, steps) }
+        if m == VOLUME || m == MICROPHONE || m == LIGHT { return b.act(n, m, if up { "raise" } else { "lower" }, .None, steps) }
+    } else if trigger == scootbar.config.MIDDLE {
+        if m == TITLE && b.config.title.close { return b.act(n, TITLE, "close", .None, 1) }
+    } else if click && m == SPACES {
+        if b.space_under() is .Some(space) { b.activate(space) }
+    } else if click && m == TITLE {
+        return b.act(n, TITLE, "activate", .None, 1)
+    } else if click && m == MAP {
+        if b.slot(MAP) is .Some(slot) {
+            let scale = b.outputs[n].device_scale
+            let x = b.at * scale / 120 - b.outputs[n].items[slot].span.lo - device(b.config.look.padding, scale)
+            let column = b.minimap.hit(b.config.map, b.outputs[n].title, x, scale)
+            if column > 0 { return b.act(n, MAP, "focus", .Some(column), 1) }
+        }
+    } else if click && m == NET {
+        return b.act(n, NET, "menu", .None, 1)
+    } else if click && (m == VOLUME || m == MICROPHONE) {
+        return b.act(n, m, "toggle-mute", .None, 1)
+    }
+    ""
+}
+
+/// Runs an action of module `m` on output `n`. Returns why not.
+priv fn Bar.act(mut b: Bar, n: u64, m: u64, action: str, arg: Option<i64>, steps: i64) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, std.sys.Clock, dbus.sys.Sys } {
+    if m == VOLUME { return b.volume.act(action, arg, steps) }
+    if m == MICROPHONE { return b.microphone.act(action, arg, steps) }
+    if m == MAP { return b.minimap.act(b.outputs[n].title, action, arg, steps) }
+    if m == TITLE { return b.act_on_window(n, action, arg) }
+    if m == SPACES { return b.act_on_space(n, action, arg, steps) }
+    if m == NET { return b.network.act(b.config.network, action, arg) }
+    if m == EXIT { return b.act_on_power(action) }
+    if m != LIGHT { return "no such action" }
+    let why = b.light.act(b.config.light, action, arg, steps)
+    b.look_again()
+    why
+}
+
+priv fn Bar.act_on_power(mut b: Bar, action: str) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let .Some(row) = scootbar.power.ROWS.find_index({ r => r == action }) else { return "this bar has no popups yet" }
+    let (what, why) = b.power.press(b.config.power, row)
+    b.look_at_power()
+    if why != "" { return why }
+    match what {
+        .Run => {
+            let failed = b.launcher.launch(b.config.power.commands[row], [], std.sys.Clock.now())
+            if failed != "" { std.os.write_stderr(std.bytes.of_str("scootbar: staged action on the power module: ${failed}\n")) }
+        }
+        .Quit => {
+            let failed = quit_scoot()
+            if failed != "" { std.os.write_stderr(std.bytes.of_str("scootbar: staged action on the power module: ${failed}\n")) }
+        }
+        _ => {}
+    }
+    ""
+}
+
+priv fn Bar.act_on_space(mut b: Bar, n: u64, action: str, arg: Option<i64>, steps: i64) -> str {
+    let count = b.outputs[n].handles.len()
+    let to: u64 = 0
+    if action == "activate" || action == "activate-position" {
+        let .Some(number) = arg else { return "takes a whole number" }
+        let want = if action == "activate" { b.number_at(n, number) } else { number - 1 }
+        if want < 0 || want >= count.to_i64() { return if action == "activate" { "no workspace has that number here" } else { "no workspace is at that position here" } }
+        to = want.to_u64()
+    } else if action == "previous" || action == "next" {
+        if arg is .Some(_) { return "takes no number" }
+        let .Some(active) = b.outputs[n].active else { return "" }
+        let by = std.num.max(steps, 1).to_u64()
+        to = if action == "next" { std.num.min(active + by, count - 1) } else { active - std.num.min(by, active) }
+    } else { return "no such action" }
+    if b.outputs[n].active != Option<u64>.Some(to) { b.activate(b.outputs[n].handles[to]) }
+    ""
+}
+
+priv fn Bar.act_on_window(mut b: Bar, n: u64, action: str, arg: Option<i64>) -> str {
+    let close = action == "close"
+    if !close && action != "activate" { return "no such action" }
+    if arg is .Some(_) { return "takes no number" }
+    if close && !b.config.title.close { return "closing is off: set window-title.allow-close = true" }
+    let window = b.windows.focus(b.outputs[n].id)
+    if window == 0 { return "no focused window on this output" }
+    if !close && b.seat == 0 { return "no seat to activate on" }
+    // The list has ended: its windows take no more requests.
+    if b.toplevels == 0 { return "" }
+    b.wire.begin(window, if close { 5 } else { 4 })
+    if !close { b.wire.uint(b.seat) }
+    b.wire.end()
+    ""
+}
+
+/// The output the pointer is on.
+priv fn Bar.pointed(b: Bar) -> Option<u64> {
+    let over = b.over
+    if over == 0 { .None } else { b.outputs.find_index { o => o.surface == over } }
+}
+
+/// The module the pointer is on.
+priv fn Bar.under(b: Bar) -> Option<u64> {
+    let .Some(n) = b.pointed() else { return .None }
+    let x = b.at * b.outputs[n].device_scale / 120
+    for i in 0..b.config.places.len() {
+        let span = b.outputs[n].items[i].span
+        if x >= span.lo && x < span.hi { return .Some(b.config.places[i].module) }
+    }
+    .None
+}
+
+/// The workspace under the pointer, unless it is the active one.
+priv fn Bar.space_under(b: Bar) -> Option<u32> {
+    let over = b.over
+    if over == 0 { return .None }
+    let .Some(n) = b.outputs.find_index({ o => o.surface == over }) else { return .None }
+    let .Some(slot) = b.slot(SPACES) else { return .None }
+    let look = b.config.look
+    let scale = b.outputs[n].device_scale
+    let span = b.outputs[n].items[slot].span
+    let x = b.at * scale / 120 - span.lo
+    if x < 0 || x >= span.hi - span.lo { return .None }
+    // The active one's pill may reach past its number.
+    if b.pill(n, span.hi - span.lo) is .Some(pill) && x >= pill.x.lo && x < pill.x.hi { return .None }
+    let side = device(look.padding, scale) / 2
+    let active = b.outputs[n].active
+    for i in 0..b.outputs[n].handles.len() {
+        if scootbar.spaces.item(b.text, b.outputs[n].label, b.em(scale), device(look.padding, scale), i) is .Some(at) && x >= at.lo - side && x < at.hi + side {
+            return if active == Option<u64>.Some(i) { .None } else { .Some(b.outputs[n].handles[i]) }
+        }
+    }
+    .None
+}
+
+/// Where `module` is in the placement, if it is placed.
+priv fn Bar.slot(b: Bar, module: u64) -> Option<u64> { b.config.places.find_index { p => p.module == module } }
+
+@derive(Copy)
+priv struct Pill {
+    x: scootkit.tile.Span
+    y: scootkit.tile.Span
+}
+
+/// The active workspace's pill on output `n`, from the left of a module
+/// `width` wide. A circle or square is at least as wide as it is tall, but
+/// never covers a neighbour's number.
+priv fn Bar.pill(b: Bar, n: u64, width: i64) -> Option<Pill> {
+    let .Some(active) = b.outputs[n].active else { return .None }
+    let look = b.config.look
+    let scale = b.outputs[n].device_scale
+    let height = b.outputs[n].device_height
+    let size = b.em(scale)
+    let pad = device(look.padding, scale)
+    let .Some(at) = scootbar.spaces.item(b.text, b.outputs[n].label, size, pad, active) else { return .None }
+    let lo = std.num.max(at.lo - pad / 2, 0)
+    let hi = std.num.min(at.hi + pad / 2, width)
+    if hi <= lo { return .None }
+    let y = b.pill_rows(height, scale)
+    if look.pill == .Circle || look.pill == .Square {
+        let left: i64 = 0
+        if active > 0 && scootbar.spaces.item(b.text, b.outputs[n].label, size, pad, active - 1) is .Some(before) { left = before.hi }
+        let right = width
+        if scootbar.spaces.item(b.text, b.outputs[n].label, size, pad, active + 1) is .Some(after) { right = std.num.min(after.lo, width) }
+        left = std.num.min(lo, left)
+        right = std.num.max(hi, right)
+        let want = std.num.min(std.num.max(hi - lo, y.hi - y.lo), right - left)
+        if want > hi - lo {
+            let from = std.num.max(left, std.num.min((lo + hi) / 2 - want / 2, right - want))
+            return .Some(Pill { x: scootkit.tile.Span { lo: from, hi: from + want }, y })
+        }
+    }
+    .Some(Pill { x: scootkit.tile.Span { lo, hi }, y })
+}
+
+/// The pill's rows: inset from the bar's edges, but as tall as the text.
+priv fn Bar.pill_rows(b: Bar, height: i64, scale: i64) -> scootkit.tile.Span {
+    let inset = std.num.min(device(b.config.look.pill_inset, scale), std.num.max(height - b.text.line(b.em(scale)), 0) / 2)
+    scootkit.tile.Span { lo: inset, hi: height - inset }
+}
+
+/// How much wider than its text the workspaces module is, so a circle or
+/// square pill fits in it.
+priv fn Bar.pill_room(b: Bar, n: u64, height: i64, scale: i64) -> i64 {
+    let look = b.config.look
+    if !look.disc || !(look.pill == .Circle || look.pill == .Square) { return 0 }
+    let .Some(active) = b.outputs[n].active else { return 0 }
+    let .Some(at) = scootbar.spaces.item(b.text, b.outputs[n].label, b.em(scale), 0, active) else { return 0 }
+    let rows = b.pill_rows(height, scale)
+    std.num.max(rows.hi - rows.lo - (at.hi - at.lo), 0)
+}
+
+priv fn Bar.em(b: Bar, scale: i64) -> f32 { b.config.look.font_size.to_f32() * scale.to_f32() / 120.0 }
+
+/// Redraws each output that changed and has a buffer free. One without
+/// stays marked, and its buffer's release brings the loop back here.
+priv fn Bar.draw_all(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    for n in 0..b.outputs.len() {
+        if b.outputs[n].dirty && b.outputs[n].width > 0 { b.draw(n)? }
+    }
+}
+
+/// Measures the modules and places them; a change of any place is a new
+/// layout.
+priv fn Bar.place(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let scale = b.outputs[n].scale120()
+    let width = device(b.outputs[n].width, scale)
+    let height = device(b.outputs[n].height, scale)
+    if scale != b.outputs[n].device_scale || width != b.outputs[n].device_width || height != b.outputs[n].device_height {
+        b.unbuffer(n)
+        b.outputs[n].device_scale = scale
+        b.outputs[n].device_width = width
+        b.outputs[n].device_height = height
+        b.outputs[n].now.layout += 1
+    }
+    let look = b.config.look
+    let items = NOWHERE
+    let count = b.config.places.len()
+    for i in 0..count {
+        let place = b.config.places[i]
+        items[i].section = place.section
+        items[i].around = device(look.around[place.module], scale)
+        items[i].width = b.natural(n, place.module, height, scale)
+    }
+    let radius = std.num.min(device(look.radius, scale), std.num.min(width / 2, height / 2))
+    scootbar.layout.arrange(mut items, device(look.spacing, scale), std.num.max(radius - device(look.padding, scale) / 2, 0), width)
+    for i in 0..count {
+        if items[i].span != b.outputs[n].items[i].span {
+            b.outputs[n].now.layout += 1
+            break
+        }
+    }
+    b.outputs[n].items = items
+}
+
+/// How wide module `m` wants to be on output `n`, its padding included; 0
+/// when it shows nothing.
+priv fn Bar.natural(mut b: Bar, n: u64, m: u64, height: i64, scale: i64) -> i64 needs { std.os.Libc } {
+    let em = b.em(scale)
+    let content = if m == SPACES { b.text.measure(b.outputs[n].label, em, false) }
+        else if m == TIME { b.text.measure(b.clock, em, true) }
+        else if m == MAP { b.minimap.width(b.config.map, b.outputs[n].title, scale) }
+        else {
+            b.load(n, m)
+            b.view.line(mut b.line)
+            b.text.measure(b.line, em, b.view.tabular) + b.art_room(em)
+        }
+    if content == 0 { return 0 }
+    if m == TITLE { content = std.num.min(content, device(b.config.title.max_width, scale)) + dot_room(b.view.hue, em) }
+    if m == SPACES { content += b.pill_room(n, height, scale) }
+    if b.bell(m) is .Some(i) && b.badge(i, em, height) is .Some(g) { content += g.room(scootkit.art.side(em)) }
+    content + device(b.config.look.padding, scale) * 2
+}
+
+/// Takes what module `m` shows on output `n` into `view`.
+priv fn Bar.load(mut b: Bar, n: u64, m: u64) { if m == TITLE { b.view.become(b.outputs[n].headline) } else { b.view.become(b.views[m]) } }
+
+/// The room a path icon takes, with a space after it if text follows.
+priv fn Bar.art_room(b: Bar, em: f32) -> i64 {
+    if b.view.art == scootbar.view.NO_ART { return 0 }
+    let gap = if b.view.text.len() > 0 { b.text.advance(0x20, em).round().to_i64() } else { 0 }
+    scootkit.art.side(em) + gap
+}
+
+priv fn dot_side(em: f32) -> i64 { std.num.max((em * 0.5).round().to_i64(), 2) }
+
+priv fn dot_room(hue: u32, em: f32) -> i64 { if hue == scootbar.hue.NONE { 0 } else { dot_side(em) + (em * 0.45).round().to_i64() } }
+
+priv fn Bar.paint_view(mut b: Bar, n: u64, m: u64, place: scootkit.tile.Span, size: f32, pad: i64, baseline: i64) needs { std.os.Libc } {
+    b.load(n, m)
+    let ink = b.ink(n, m, b.view.class)
+    let height = b.tile.height
+    let x = place.lo + pad
+    b.view.line(mut b.line)
+    if m == TITLE && b.view.text.len() > 0 {
+        let room = dot_room(b.view.hue, size)
+        let whole = b.text.measure(b.view.text, size, false)
+        let available = std.num.max(place.hi - place.lo - pad * 2 - room, 0)
+        // Cut, it is all title: an icon would leave less of it still.
+        if whole > available {
+            b.text.cut(b.view.text, size, available, mut b.line)
+            if b.line.len() == 0 { return }
+        }
+        if room > 0 {
+            let side = dot_side(size)
+            let top = std.num.max(height - side, 0) / 2
+            b.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, b.hues.of(b.view.hue))
+        }
+        if room > 0 || whole > available { return b.text.draw(mut b.tile, b.line, size, x + room, baseline, false, ink, place) }
+    }
+    if b.view.art != scootbar.view.NO_ART { b.config.arts.draw(mut b.tile, b.view.art, scootkit.art.side(size), x, height, ink, place) }
+    b.text.draw(mut b.tile, b.line, size, x + b.art_room(size), baseline, b.view.tabular, ink, place)
+}
+
+/// The minimap's capsule, in rows inset as the workspaces' pill is.
+priv fn Bar.paint_map(mut b: Bar, n: u64, x: i64) needs { std.os.Libc } {
+    let look = b.config.look
+    let scale = b.outputs[n].device_scale
+    let height = b.tile.height
+    let wanted = if b.config.map.inset < 0 { look.pill_inset } else { b.config.map.inset }
+    let inset = std.num.min(device(wanted, scale), std.num.max(height - b.text.line(b.em(scale)), 0) / 2)
+    let ink = scootbar.minimap.Ink { accent: look.accent, plain: look.foreground, dim: look.dim, hues: b.hues }
+    b.minimap.draw(b.config.map, b.outputs[n].title, mut b.tile, x, scootkit.tile.Span { lo: inset, hi: height - inset }, scale, ink)
+}
+
+priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    b.place(n)
+    b.light_up(n)
+    let now = b.outputs[n].now
+    let seen = b.outputs[n].seen
+    let whole = now.layout != seen.layout
+    let changed = whole
+    for p in b.config.places { if now.differs(seen, p.module) { changed = true } }
+    if !changed {
+        b.outputs[n].dirty = false
+        return
+    }
+    let slot: u64 = if !b.outputs[n].buffers[0].busy { 0 } else if !b.outputs[n].buffers[1].busy { 1 } else { return }
+    if b.outputs[n].buffers[slot].id == 0 { b.buffer(n, slot)? }
+    let buffer = b.outputs[n].buffers[slot]
+    let width = b.outputs[n].device_width
+    let height = b.outputs[n].device_height
+    if buffer.shown.layout != now.layout {
+        let lo: i64 = 0
+        while lo < width {
+            let hi = std.num.min(lo + STRIP, width)
+            b.paint(n, scootkit.tile.Span { lo, hi }, buffer.shared)
+            lo = hi
+        }
+    } else {
+        for i in 0..b.config.places.len() {
+            let m = b.config.places[i].module
+            if buffer.shown.differs(now, m) { b.paint(n, b.outputs[n].items[i].span, buffer.shared) }
+        }
+    }
+    let surface = b.outputs[n].surface
+    if whole {
+        let viewport = b.outputs[n].viewport
+        let fraction = b.outputs[n].device_scale % 120 != 0
+        if viewport != 0 {
+            b.wire.begin(viewport, 2)
+            b.wire.int(if fraction { b.outputs[n].width } else { -1 })
+            b.wire.int(if fraction { b.outputs[n].height } else { -1 })
+            b.wire.end()
+        }
+        b.wire.begin(surface, 8)
+        b.wire.int(if fraction { 1 } else { b.outputs[n].device_scale / 120 })
+        b.wire.end()
+    }
+    b.wire.begin(surface, 1)
+    b.wire.uint(buffer.id)
+    b.wire.uint(0)
+    b.wire.uint(0)
+    b.wire.end()
+    if whole {
+        b.damage(surface, scootkit.tile.Span { lo: 0, hi: width }, height)
+    } else {
+        for i in 0..b.config.places.len() {
+            let m = b.config.places[i].module
+            if seen.differs(now, m) { b.damage(surface, b.outputs[n].items[i].span, height) }
+        }
+    }
+    b.wire.call(surface, 6)
+    b.outputs[n].buffers[slot].busy = true
+    b.outputs[n].buffers[slot].shown = now
+    b.outputs[n].seen = now
+    b.outputs[n].dirty = false
+    b.tell(n)
+}
+
+/// The width of the strips a whole bar is painted in.
+const STRIP: i64 = 256
+
+priv fn Bar.damage(mut b: Bar, surface: u32, span: scootkit.tile.Span, height: i64) {
+    b.wire.begin(surface, 9)
+    b.wire.int(span.lo)
+    b.wire.int(0)
+    b.wire.int(span.hi - span.lo)
+    b.wire.int(height)
+    b.wire.end()
+}
+
+/// Makes the shared file and `wl_buffer` for `slot`.
+priv fn Bar.buffer(mut b: Bar, n: u64, slot: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let width = b.outputs[n].device_width
+    let height = b.outputs[n].device_height
+    let size = width * height * 4
+    let file = try { std.os.into_raw(scootkit.sys.memfd(size.to_u64())?) } catch {
+        std.os.Errno { code } => fail Stopped { why: "no memory to draw in (error ${code})" }
+    }
+    let pool = b.id(.Other, 0)
+    b.wire.begin(b.shm, 0)
+    b.wire.uint(pool)
+    b.wire.int(size)
+    let shared = scootkit.sys.Shared.map(file, size.to_u64()) ?? scootkit.sys.UNSHARED
+    b.wire.end_with(file)?
+    std.os.close_quiet(std.os.from_raw(file))
+    if !shared.mapped() { fail Stopped { why: "no memory to draw in" } }
+    let id = b.id(.Buffer, b.outputs[n].id)
+    b.wire.begin(pool, 0)
+    b.wire.uint(id)
+    b.wire.uint(0)
+    b.wire.int(width)
+    b.wire.int(height)
+    b.wire.int(width * 4)
+    b.wire.uint(0)
+    b.wire.end()
+    b.drop_object(pool, 1)
+    b.outputs[n].buffers[slot] = Buffer { id, shared }
+}
+
+priv fn Bar.ground(b: Bar, n: u64) -> scootkit.tile.Ground {
+    let (width, look) = (b.outputs[n].device_width, b.config.look)
+    let radius = std.num.min(device(look.radius, b.outputs[n].device_scale), std.num.min(width / 2, b.outputs[n].device_height / 2))
+    scootkit.tile.Ground { width, radius, color: look.background, alpha: look.alpha }
+}
+
+/// Which of the config's own modules `m` is, if a bell.
+priv fn Bar.bell(b: Bar, m: u64) -> Option<u64> {
+    if m >= scootbar.config.BUILT && b.config.customs[m - scootbar.config.BUILT].kind == .Bell { .Some(m - scootbar.config.BUILT) } else { .None }
+}
+
+/// The badge of bell `i` for text of size `em`; its number is left in `line`.
+priv fn Bar.badge(mut b: Bar, i: u64, em: f32, height: i64) -> Option<scootbar.bell.Badge> {
+    b.bells[i].badge(mut b.line)
+    if b.line.len() == 0 { return .None }
+    let side = scootkit.art.side(em)
+    let (_, small) = scootbar.bell.badge_size(side)
+    .Some(scootbar.bell.Badge.over(side, b.text.measure(b.line, small, false), height))
+}
+
+/// A bell and its badge, which cuts a gap out of it.
+priv fn Bar.paint_bell(mut b: Bar, n: u64, m: u64, i: u64, place: scootkit.tile.Span, em: f32, x: i64) needs { std.os.Libc } {
+    b.load(n, m)
+    let look = b.config.look
+    b.config.arts.draw(mut b.tile, b.view.art, scootkit.art.side(em), x, b.tile.height, b.ink(n, m, b.view.class), place)
+    let .Some(g) = b.badge(i, em, b.tile.height) else { return }
+    let state = b.bells[i].state
+    let fill = if state.dnd { look.dim } else if state.critical { look.urgent } else if b.bells[i].flash != scootbar.hue.NONE { b.hues.of(b.bells[i].flash) } else { look.accent }
+    let on = if scootbar.hue.contrast(look.foreground, fill) >= scootbar.hue.contrast(look.background, fill) { look.foreground } else { look.background }
+    let left = x + g.left
+    let (across, down) = (scootkit.tile.Span { lo: left, hi: left + g.width }, scootkit.tile.Span { lo: g.top, hi: g.top + g.height })
+    let cut = scootkit.tile.Span { lo: std.num.max(left - g.ring, 0), hi: std.num.max(left - g.ring, 0) + g.width + 2 * g.ring }
+    b.tile.uncover(cut, scootkit.tile.Span { lo: std.num.max(g.top - g.ring, 0), hi: down.hi + g.ring }, (g.height + 2 * g.ring) / 2, b.ground(n))
+    b.tile.pill(across, down, g.height / 2, fill)
+    let wide = b.text.measure(b.line, g.em, false)
+    b.text.draw(mut b.tile, b.line, g.em, left + (g.width - wide) / 2, g.top + b.text.baseline(g.height, g.em), false, on, scootkit.tile.Span { lo: 0, hi: b.outputs[n].device_width })
+}
+
+/// Paints `span` of output `n` from nothing and copies it to `shared`.
+priv fn Bar.paint(mut b: Bar, n: u64, span: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
+    if span.hi <= span.lo { return }
+    let width = b.outputs[n].device_width
+    let height = b.outputs[n].device_height
+    let scale = b.outputs[n].device_scale
+    b.tile.aim(span, height)
+    let look = b.config.look
+    b.tile.background(b.ground(n))
+    let size = b.em(scale)
+    let pad = device(look.padding, scale)
+    let baseline = b.text.baseline(height, size)
+    for i in 0..b.config.places.len() {
+        let place = b.outputs[n].items[i].span
+        if place.hi <= span.lo || place.lo >= span.hi { continue }
+        let m = b.config.places[i].module
+        if m == SPACES {
+            b.paint_spaces(n, place, size, pad, baseline)
+        } else if m == MAP {
+            b.paint_map(n, place.lo + pad)
+        } else if m == TIME {
+            b.text.draw(mut b.tile, b.clock, size, place.lo + pad, baseline, true, b.ink(n, TIME, .Normal), place)
+        } else if b.bell(m) is .Some(i) {
+            b.paint_bell(n, m, i, place, size, place.lo + pad)
+        } else {
+            b.paint_view(n, m, place, size, pad, baseline)
+        }
+    }
+    let row = ((span.hi - span.lo) * 4).to_u64()
+    for y in 0..height.to_u64() {
+        let at = y * width.to_u64() * 4 + span.lo.to_u64() * 4
+        shared.put(at, b.tile.pixels.view_range(y * row, y * row + row))
+    }
+}
+
+/// The numbers, with a pill behind the active one and its number cut out
+/// of the pill in the bar's own color.
+priv fn Bar.paint_spaces(mut b: Bar, n: u64, place: scootkit.tile.Span, size: f32, pad: i64, baseline: i64) needs { std.os.Libc } {
+    let look = b.config.look
+    let x = place.lo + pad
+    let lit = b.ink(n, SPACES, .Normal)
+    let plain = look.foreground
+    let cut = scootkit.tile.Span { lo: place.hi, hi: place.hi }
+    if b.pill(n, place.hi - place.lo) is .Some(pill) {
+        cut = scootkit.tile.Span { lo: place.lo + pill.x.lo, hi: place.lo + pill.x.hi }
+        let round = look.pill == .Pill || look.pill == .Circle
+        b.tile.pill(cut, pill.y, if round { b.outputs[n].device_height } else { device(look.pill_radius, b.outputs[n].device_scale) }, if b.outputs[n].now.lit == SPACES.to_i64() { lit } else { look.accent })
+        b.text.draw(mut b.tile, b.outputs[n].label, size, x, baseline, false, look.background, cut)
+    } else { plain = lit }
+    b.text.draw(mut b.tile, b.outputs[n].label, size, x, baseline, false, plain, scootkit.tile.Span { lo: place.lo, hi: cut.lo })
+    b.text.draw(mut b.tile, b.outputs[n].label, size, x, baseline, false, plain, scootkit.tile.Span { lo: cut.hi, hi: place.hi })
+}
+
+// The control socket's half: what each request does and says.
+
+/// Answers what client `i` asked, as far as it reads the answers.
+priv fn Bar.serve(mut b: Bar, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    b.server.receive(i)
+    while true {
+        let answered = false
+        while !b.stop && b.server.next_line(i, mut b.line) {
+            answered = true
+            b.reply.clear()
+            b.answer(i)
+            b.server.reply(i, b.reply)
+        }
+        b.server.flush(i)
+        if !answered || b.stop || b.server.behind(i) { break }
+    }
+    b.server.settle(i)
+}
+
+priv fn Bar.error(mut b: Bar, why: str) {
+    b.reply.push_str("{\"type\":\"error\",\"message\":")
+    scootkit.text.quote(mut b.reply, std.bytes.of_str(why))
+    b.reply.push_str("}\n")
+}
+
+priv fn word(root: std.json.DocNode, key: str) -> Option<str> {
+    let .Some(node) = root.get(key) else { return .None }
+    node.as_str()
+}
+
+priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if b.server.subscribed(client) {
+        return b.error("a subscribed connection serves no further requests: it carries events only (open another connection for requests)")
+    }
+    let doc = try { std.json.Doc.parse_bytes(b.line)? } catch {
+        std.json.Bad { at, .. } => return b.error("malformed request: not JSON at byte ${at}")
+    }
+    let root = doc.root()
+    if !root.is_object() { return b.error("a request is one JSON object") }
+    let .Some(spoken) = root.get("protocol") else { return b.error("request has no `protocol` field") }
+    if !(spoken.as_u64() is .Some(1)) { return b.error("protocol mismatch: this daemon speaks 1") }
+    let .Some(kind) = word(root, "type") else { return b.error("request has no `type` field") }
+    let id = word(root, "id")
+    if kind == "query" {
+        b.query(id)
+    } else if kind == "layout" {
+        b.write_layout()
+    } else if kind == "version" {
+        b.reply.push_str("{\"type\":\"version\",\"protocol\":1,\"version\":\"${scootbar.VERSION}\"}\n")
+    } else if kind == "hide" || kind == "show" || kind == "toggle" {
+        b.show(kind == "show" || kind == "toggle" && b.hidden)
+        b.reply.push_str(if b.hidden { "{\"type\":\"bar\",\"visible\":false}\n" } else { "{\"type\":\"bar\",\"visible\":true}\n" })
+    } else if kind == "kill" {
+        b.stop = true
+        b.ok()
+    } else if kind == "reload" {
+        if root.get("scope") is .Some(_) { return b.error("this bar has no look layer to reload yet") }
+        let refused: Option<str> = try {
+            b.reload()?
+            .None
+        } catch { Stopped { why } => .Some(why) }
+        if refused is .Some(why) { b.error(why) } else { b.ok() }
+    } else if kind == "highlight-window" {
+        let window: u64 = 0
+        let hue = scootbar.hue.NONE
+        if root.get("window") is .Some(given) && !given.is_null() {
+            let .Some(id) = given.as_u64() else { return b.error("`highlight-window`'s `window` takes a whole window id") }
+            window = id
+        }
+        if root.get("hue") is .Some(given) && !given.is_null() {
+            let .Some(degrees) = given.as_u64() else { return b.error("`highlight-window`'s `hue` takes a whole number of degrees") }
+            if degrees > 0xffffffff { return b.error("`highlight-window`'s `hue` takes a whole number of degrees") }
+            hue = (degrees % 360).to_u32()
+        }
+        b.minimap.mark(window, hue)
+        b.look_at_columns()
+        b.ok()
+    } else if kind == "subscribe" {
+        b.subscribe(client, root)
+    } else if kind == "set" {
+        let .Some(module) = id else { return b.error("`set` and `invoke` need an `id` (a module id, as `query` lists them)") }
+        let .Some(value) = root.get("value") else { return b.error("`set` needs a `value`") }
+        let (slot, why) = b.placed(module)
+        if why != "" { return b.error(why) }
+        let m = b.config.places[slot].module
+        let bell = b.bell(m)
+        if m < scootbar.config.BUILT || bell is .None && b.config.customs[m - scootbar.config.BUILT].kind != .Push { return b.error("`${module}`: takes no set value") }
+        let i = m - scootbar.config.BUILT
+        if bell is .Some(_) { b.view.become(b.scripts[i].shown) }
+        let wrong = scootbar.payload.read_node(value, mut b.scripts[i].shown)
+        if wrong != "" { return b.error("`${module}`: ${wrong}") }
+        if bell is .Some(_) {
+            let _ = b.bells[i].hear(scootbar.bell.read(value, b.scripts[i].shown), b.view.same(b.scripts[i].shown), std.sys.Clock.now())
+            b.time_flashes()
+        }
+        b.look_at_scripts()
+        b.ok()
+    } else if kind == "invoke" {
+        let .Some(module) = id else { return b.error("`set` and `invoke` need an `id` (a module id, as `query` lists them)") }
+        let .Some(action) = word(root, "action") else { return b.error("`invoke` needs an `action`") }
+        let arg: Option<i64> = .None
+        if root.get("arg") is .Some(given) && !given.is_null() {
+            arg = given.as_i64()
+            if arg is .None { return b.error("`arg` takes a whole number") }
+        }
+        if b.invoke(module, action, arg, word(root, "output")) is .Some(why) { b.error(why) } else { b.ok() }
+    } else {
+        b.error("unknown request `${kind}`")
+    }
+}
+
+priv fn Bar.ok(mut b: Bar) { b.reply.push_str("{\"type\":\"ok\"}\n") }
+
+priv fn Bar.subscribe(mut b: Bar, client: u64, root: std.json.DocNode) {
+    let kinds: u32 = 0
+    if root.get("events") is .Some(events) {
+        for i in 0..events.len() {
+            let .Some(event) = events.at(i) else { break }
+            let name = event.as_str() ?? "?"
+            if name == "module" { kinds = kinds | MODULE }
+            else if name == "output" { kinds = kinds | OUTPUT }
+            else { return b.error("unknown event kind `${name}` (they are: module, output)") }
+        }
+    }
+    if kinds == 0 { kinds = MODULE | OUTPUT }
+    if !b.server.subscribe(client, kinds) { return b.error("at most 4 connections may be subscribed at once") }
+    b.reply.push_str("{\"type\":\"subscribed\",\"events\":[")
+    if kinds & MODULE != 0 { b.reply.push_str("\"module\"") }
+    if kinds == (MODULE | OUTPUT) { b.reply.push_byte(',') }
+    if kinds & OUTPUT != 0 { b.reply.push_str("\"output\"") }
+    b.reply.push_str("]}\n")
+}
+
+/// The placement slot of module `id`, or why there is none.
+priv fn Bar.placed(b: Bar, id: str) -> (u64, str) {
+    let shows = ""
+    for i in 0..b.config.places.len() {
+        let name = b.config.name(b.config.places[i].module)
+        if name == id { return (i, "") }
+        shows.push(" ")
+        shows.push(name)
+    }
+    (0, if shows == "" { "`${id}` is not placed: this bar shows nothing" } else { "`${id}` is not placed in this bar (it shows:${shows})" })
+}
+
+priv fn Bar.query(mut b: Bar, id: Option<str>) {
+    let only: Option<u64> = .None
+    if id is .Some(name) {
+        let (slot, why) = b.placed(name)
+        if why != "" { return b.error(why) }
+        only = .Some(slot)
+    }
+    b.reply.push_str("{\"type\":\"modules\",\"modules\":[")
+    let first = true
+    for i in 0..b.config.places.len() {
+        if only is .Some(slot) && slot != i { continue }
+        for n in 0..b.outputs.len() {
+            if !first { b.reply.push_byte(',') }
+            first = false
+            b.reply.push_byte('{')
+            b.write_module(n, i)
+        }
+    }
+    b.reply.push_str("]}\n")
+}
+
+priv fn section_name(section: scootbar.layout.Section) -> str {
+    match section { .Left => "left", .Center => "center", .Right => "right" }
+}
+
+/// The output's name, or `null` where the compositor never gave one.
+priv fn Bar.write_title(mut b: Bar, n: u64) {
+    if b.outputs[n].title.len() == 0 { b.reply.push_str("null") } else { scootkit.text.quote(mut b.reply, b.outputs[n].title) }
+}
+
+/// The fields of slot `i`'s view on output `n`, and the closing brace.
+priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) {
+    let place = b.config.places[i]
+    b.reply.push_str("\"id\":\"${b.config.name(place.module)}\",\"section\":\"${section_name(place.section)}\",\"output\":")
+    b.write_title(n)
+    b.reply.push_str(",\"text\":")
+    if place.module == TIME { scootkit.text.quote(mut b.reply, b.clock) } else if place.module == SPACES { scootkit.text.quote(mut b.reply, b.outputs[n].label) } else {
+        b.load(n, place.module)
+        scootkit.text.quote(mut b.reply, b.view.text)
+    }
+    if place.module == TIME || place.module == SPACES || place.module == MAP { b.view.clear() }
+    // The signal wavers without that being a change.
+    if place.module == NET { b.network.show(b.config.network, mut b.view) }
+    b.reply.push_str(",\"class\":\"${b.view.class.name()}\"")
+    if b.view.icon != 0 {
+        b.reply.push_str(",\"icon\":")
+        b.line.clear()
+        scootkit.text.push_char(mut b.line, b.view.icon)
+        scootkit.text.quote(mut b.reply, b.line)
+    }
+    if b.view.tip.len() > 0 {
+        b.reply.push_str(",\"tooltip\":")
+        scootkit.text.quote(mut b.reply, b.view.tip)
+    }
+    if b.bell(place.module) is .Some(i) { b.bells[i].value(mut b.reply) }
+    if place.module == LIGHT { b.light.value(mut b.reply) }
+    if place.module == NET { b.network.value(b.config.network, mut b.reply) }
+    if place.module == EXIT { b.power.menu.value(b.config.power, b.power.scoot, mut b.reply) }
+    if place.module == TITLE { b.windows.value(b.outputs[n].id, mut b.reply, mut b.line) }
+    if place.module == MAP { b.minimap.value(b.outputs[n].title, mut b.reply) }
+    if place.module == POWER { b.battery.value(mut b.reply) }
+    if place.module == VOLUME { b.volume.value(mut b.reply) }
+    if place.module == MICROPHONE { b.microphone.value(mut b.reply) }
+    if place.module == SPACES && b.outputs[n].label.len() > 0 {
+        b.reply.push_str(",\"value\":{\"active\":")
+        let list: Vec<u8> = []
+        let active: Vec<u8> = []
+        let index: u64 = 0
+        let gap = false
+        for c in b.outputs[n].label {
+            if c == ' ' {
+                if !gap {
+                    list.push_byte(',')
+                    index += 1
+                }
+                gap = true
+            } else {
+                gap = false
+                list.push_byte(c)
+                if b.outputs[n].active == Option<u64>.Some(index) { active.push_byte(c) }
+            }
+        }
+        if active.len() == 0 { b.reply.push_str("null") } else { b.reply.push_bytes(active) }
+        b.reply.push_str(",\"workspaces\":[")
+        b.reply.push_bytes(list)
+        b.reply.push_str("]}")
+    }
+    b.reply.push_byte('}')
+}
+
+/// Each output's bar and modules as last drawn, in the compositor's own
+/// logical pixels: a span's start rounds down and its end up.
+priv fn Bar.write_layout(mut b: Bar) {
+    b.reply.push_str("{\"type\":\"layout\",\"outputs\":[")
+    let look = b.config.look
+    for n in 0..b.outputs.len() {
+        if n > 0 { b.reply.push_byte(',') }
+        b.reply.push_str("{\"output\":")
+        b.write_title(n)
+        let scale = b.outputs[n].scale120()
+        let mode = b.outputs[n].mode
+        let (wide, tall) = b.extent(n)
+        let (x, y) = (b.outputs[n].x, b.outputs[n].y)
+        let factor = scale.to_f64() / 120.0
+        b.reply.push_str(",\"origin\":{\"x\":${x},\"y\":${y}},\"size\":")
+        b.reply.push_str(if mode[0] == 0 { "null" } else { "{\"width\":${wide},\"height\":${tall}}" })
+        b.reply.push_str(",\"scale\":${factor},\"bar\":")
+        let width = b.outputs[n].width
+        let height = b.outputs[n].height
+        if width == 0 || mode[0] == 0 {
+            b.reply.push_str("null,\"modules\":[]}")
+            continue
+        }
+        let left = x + look.margin[3]
+        let top = if look.bottom { y + tall - look.margin[2] - height } else { y + look.margin[0] }
+        b.reply.push_str("{\"x\":${left},\"y\":${top},\"width\":${width},\"height\":${height}},\"modules\":[")
+        let first = true
+        for i in 0..b.config.places.len() {
+            let span = b.outputs[n].items[i].span
+            if span.hi <= span.lo { continue }
+            let (from, to) = b.logical(n, i)
+            if !first { b.reply.push_byte(',') }
+            first = false
+            let place = b.config.places[i]
+            b.reply.push_str("{\"id\":\"${b.config.name(place.module)}\",\"section\":\"${section_name(place.section)}\",\"x\":${left + from},\"y\":${top},\"width\":${to - from},\"height\":${height}}")
+        }
+        b.reply.push_str("]}")
+    }
+    b.reply.push_str("]}\n")
+}
+
+/// Runs a module's action on `output`, or on the first. Returns why not.
+priv fn Bar.invoke(mut b: Bar, id: str, action: str, arg: Option<i64>, output: Option<str>) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let (slot, why) = b.placed(id)
+    if why != "" { return .Some(why) }
+    let n: u64 = 0
+    if output is .Some(name) {
+        let .Some(found) = b.outputs.find_index({ o => o.title.view_of().eq(std.bytes.of_str(name)) }) else { return .Some("no output `${name}` shows `${id}`") }
+        n = found
+    }
+    if n >= b.outputs.len() { return .Some("no output shows `${id}`") }
+    let m = b.config.places[slot].module
+    let why = ""
+    if scootbar.config.TRIGGERS.find_index({ t => t == action }) is .Some(trigger) {
+        let .Some(i) = b.config.bound(m, trigger) else { return .Some("`${id}` has no on-${action} binding (`scootbar msg invoke ${id} ACTION` runs one of its own actions instead)") }
+        let scrolls = trigger == scootbar.config.UP || trigger == scootbar.config.DOWN
+        if arg is .Some(_) && !scrolls { return .Some("`${action}` takes no number") }
+        let steps = arg ?? 1
+        if steps < 1 || steps > MAX_STEPS { return .Some("`${action}` takes a number of steps from 1 to ${MAX_STEPS}") }
+        why = b.perform(n, i, steps)
+    } else {
+        let .Some(number) = scootbar.config.takes(m, action) else {
+            let has = scootbar.config.actions(m)
+            let triggers = "click right-click middle-click scroll-up scroll-down"
+            return .Some("`${id}` has no action `${action}` (it has: ${if has == "" { "" } else { "${has} " }}${triggers})")
+        }
+        if number && arg is .None { return .Some("`${id}` `${action}` takes a whole number") }
+        if !number && arg is .Some(_) { return .Some("`${id}` `${action}` takes no number") }
+        why = b.act(n, m, action, arg, 1)
+    }
+    if why == "" { .None } else { .Some("`${id}` ${action}: ${why}") }
+}
+
+/// The position of the workspace showing `number` on output `n`, or -1.
+priv fn Bar.number_at(b: Bar, n: u64, number: i64) -> i64 {
+    let at: i64 = 0
+    let value: i64 = -1
+    for c in b.outputs[n].label {
+        if c == ' ' {
+            if value == number { return at }
+            if value >= 0 { at += 1 }
+            value = -1
+        } else {
+            value = std.num.max(value, 0) * 10 + (c - '0').to_i64()
+        }
+    }
+    if value == number && value >= 0 { at } else { -1 }
+}
+
+/// Switches to a workspace, unless the compositor took it or its manager away.
+priv fn Bar.activate(mut b: Bar, handle: u32) {
+    if b.manager == 0 || !b.spaces.alive(handle) { return }
+    b.wire.call(handle, 1)
+    b.wire.call(b.manager, 0)
+}
+
+/// Shows or takes away every bar: hidden, it holds no surface or buffer.
+priv fn Bar.show(mut b: Bar, shown: bool) needs { std.os.Libc, scootkit.sys.Sys } {
+    if b.hidden != shown { return }
+    b.hidden = !shown
+    for n in 0..b.outputs.len() { if b.hidden { b.unsurface(n) } else if b.started { b.surface(n) } }
+}
+
+/// Reads the config again and lives by it. Refused, nothing changes.
+priv fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
+    let old = b.config.look
+    let config = settings(b.options, false, if old.follow_gap { old.margin[0] } else { scootbar.config.GAP })?
+    if config.font != b.config.font {
+        let text = open_font(config.font)?
+        b.text.close()
+        b.text = text
+    }
+    // A module left out may be there by now.
+    let same = !b.left_out && config.only_style(b.config)
+    b.config = config
+    let look = b.config.look
+    if same { b.hues = scootbar.hue.Palette.new(look.background, look.foreground) } else {
+        b.kept = std.mem.take(mut b.scripts)
+        b.close_modules()
+        b.open_modules()
+        b.tick()
+    }
+    for n in 0..b.outputs.len() {
+        b.spaces_changed(n)
+        // Subscribers hear of every module again.
+        if !same { for p in b.config.places { b.outputs[n].now.revisions[p.module] += 1 } }
+        b.outputs[n].now.layout += 1
+        b.outputs[n].dirty = true
+        if b.outputs[n].surface == 0 { continue }
+        if look.layer != old.layer || look.bottom != old.bottom {
+            b.unsurface(n)
+            b.surface(n)
+        } else {
+            b.dress(n)
+        }
+    }
+}
+
+/// Tells subscribers which modules changed in the frame just drawn. Nobody
+/// is told of a module's first appearance: that is what `query` is for.
+priv fn Bar.tell(mut b: Bar, n: u64) needs { scootkit.sys.Sys } {
+    let told = b.outputs[n].told
+    let now = b.outputs[n].now.revisions
+    b.outputs[n].told = now
+    if !b.server.wanted(MODULE) { return }
+    for i in 0..b.config.places.len() {
+        let m = b.config.places[i].module
+        if told[m] == 0 || told[m] == now[m] { continue }
+        b.reply.clear()
+        b.reply.push_str("{\"type\":\"module\",")
+        b.write_module(n, i)
+        b.reply.push_byte('\n')
+        b.server.publish(MODULE, b.reply)
+    }
+}

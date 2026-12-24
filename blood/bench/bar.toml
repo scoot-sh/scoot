@@ -1,0 +1,21 @@
+left = ["workspaces"]
+right = ["clock"]
+
+[bar]
+height = 32
+margin = "gap"
+radius = 12
+opacity = 0.9
+padding = 10
+spacing = 2
+
+[colors]
+background = "#1e1e2e"
+foreground = "#cdd6f4"
+accent = "#f9e2af"
+
+[clock]
+format = "%a %-d %b  %H:%M"
+
+[workspaces]
+pill-shape = "pill"

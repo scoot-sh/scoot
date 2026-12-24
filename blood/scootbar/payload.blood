@@ -1,0 +1,108 @@
+/// What a script says a module shows: a line of text, or one JSON object.
+/// Whatever it sends, a module's text stays short and holds no control.
+namespace scootbar.payload
+
+/// The most bytes one line, or one string, may have.
+pub const MAX: u64 = 4096
+/// How deep a line's JSON may nest.
+const MAX_DEPTH: u64 = 8
+/// The newest version of the object this bar knows.
+const VERSION: u64 = 1
+
+/// Takes `line` into `v`. Returns why not, and then leaves `v` alone.
+pub fn read_line(line: [u8], json: bool, mut v: scootbar.view.View) -> str {
+    if line.len() > MAX { return "longer than ${MAX} bytes" }
+    if !json {
+        v.clear()
+        set_text(mut v.text, std.bytes.of_str(std.text.from_utf8_lossy(line)))
+        return ""
+    }
+    if too_deep(line) { return "not valid JSON: nested more than ${MAX_DEPTH} deep" }
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { at, .. } => return "not valid JSON: at byte ${at}" }
+    if !doc.root().is_object() { return "takes a JSON object (or a string for the text alone)" }
+    read_node(doc.root(), mut v)
+}
+
+/// The same for a value already read: null clears, a string is the text.
+pub fn read_node(node: std.json.DocNode, mut v: scootbar.view.View) -> str {
+    if node.is_null() {
+        v.clear()
+        return ""
+    }
+    if node.as_str() is .Some(text) {
+        if text.len() > MAX { return "longer than ${MAX} bytes" }
+        v.clear()
+        set_text(mut v.text, std.bytes.of_str(text))
+        return ""
+    }
+    if !node.is_object() { return "takes a JSON object (or a string for the text alone)" }
+    // All is checked before anything is shown.
+    if node.get("version") is .Some(version) && !(version.as_u64() is .Some(n) && n <= VERSION) { return "`version` ${version.as_u64() ?? 0} is not one this bar speaks (it speaks up to ${VERSION})" }
+    for key in ["text", "tooltip", "class", "icon"] {
+        if node.get(key) is .Some(given) && given.as_str() is .None { return "`${key}` takes a string" }
+    }
+    let class: scootbar.view.Class = .Normal
+    if node.get("class") is .Some(given) {
+        let name = given.as_str() ?? ""
+        class = if name == "normal" { .Normal } else if name == "warn" { .Warn } else if name == "urgent" { .Urgent } else if name == "muted" { .Muted } else {
+            return "`class` takes normal, warn, urgent or muted, not `${name}`"
+        }
+    }
+    let icon: u32 = 0
+    if node.get("icon") is .Some(given) {
+        let name = given.as_str() ?? ""
+        let bytes = std.bytes.of_str(name)
+        let at: u64 = 0
+        if bytes.len() > 0 { icon = scootkit.text.next_char(bytes, mut at) }
+        if bytes.len() == 0 || at != bytes.len() || control(icon) { return "`icon` takes exactly one character (a glyph from a symbol font), not `${name}`" }
+    }
+    v.clear()
+    if node.get("text") is .Some(given) { set_text(mut v.text, std.bytes.of_str(given.as_str() ?? "")) }
+    if node.get("tooltip") is .Some(given) { set_text(mut v.tip, std.bytes.of_str(given.as_str() ?? "")) }
+    v.class = class
+    v.icon = icon
+    ""
+}
+
+priv fn too_deep(line: [u8]) -> bool {
+    let depth: u64 = 0
+    let (quoted, escaped) = (false, false)
+    for c in line {
+        if quoted {
+            if escaped { escaped = false } else if c == '\\' { escaped = true } else if c == '"' { quoted = false }
+        } else if c == '"' {
+            quoted = true
+        } else if c == '{' || c == '[' {
+            depth += 1
+            if depth > MAX_DEPTH { return true }
+        } else if (c == '}' || c == ']') && depth > 0 {
+            depth -= 1
+        }
+    }
+    false
+}
+
+priv fn control(c: u32) -> bool { c < 0x20 || c >= 0x7f && c < 0xa0 }
+
+priv fn blank(c: u32) -> bool {
+    c == 0x20 || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+/// Becomes `text` with a space for each control, cut to what a module may
+/// show, and nothing blank at either end.
+pub fn set_text(mut out: Vec<u8>, text: [u8]) {
+    out.clear()
+    let (at, room, kept): (u64, u64, u64) = (0, 0, 0)
+    while at < text.len() {
+        let before = at
+        let c = scootkit.text.next_char(text, mut at)
+        room += at - before
+        // The blanks cut from the front had their share of the room.
+        if room > scootkit.text.MAX_TEXT { break }
+        let gap = control(c) || blank(c)
+        if gap && out.len() == 0 { continue }
+        scootkit.text.push_char(mut out, if control(c) { 0x20 } else { c })
+        if !gap { kept = out.len() }
+    }
+    out.truncate(kept)
+}

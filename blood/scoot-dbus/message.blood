@@ -1,0 +1,105 @@
+/// One message's frame and header. Little-endian only, as every bus on this
+/// machine is: a big-endian message is stepped over whole.
+namespace dbus
+
+/// The most bytes a message may have; more is no message, and ends the
+/// connection.
+pub const MAX_WIRE: u64 = 134_217_728
+
+pub const CALL: u8 = 1
+pub const RETURN: u8 = 2
+pub const ERROR: u8 = 3
+pub const SIGNAL: u8 = 4
+
+/// A call that wants no answer.
+pub const NO_REPLY: u8 = 1
+
+/// Spans are into the bytes that were parsed; what the message lacks is empty.
+@derive(Copy)
+pub struct Message {
+    pub kind: u8
+    pub flags: u8
+    pub serial: u32
+    /// What this answers; 0 for nothing.
+    pub answers: u32 = 0
+    pub path: Span = Span {}
+    pub interface: Span = Span {}
+    pub member: Span = Span {}
+    pub error: Span = Span {}
+    pub destination: Span = Span {}
+    pub sender: Span = Span {}
+    pub signature: Span = Span {}
+    pub body: Span = Span {}
+}
+
+/// Where the header's fields end and the body starts, by the first 16 bytes.
+priv fn fields_end(d: [u8]) -> u64 {
+    let n = if d[0] == 'l' { std.bytes.load_u32_le(d, 12) } else { std.bytes.load_u32_be(d, 12) }
+    (16 + n.to_u64() + 7) / 8 * 8
+}
+
+/// The length of the message `d` starts with: 0 while that is not known yet,
+/// -1 if it is no message.
+pub fn message_len(d: [u8]) -> i64 {
+    if d.len() < 16 { return 0 }
+    if d[0] != 'l' && d[0] != 'B' || d[1] < CALL || d[1] > SIGNAL || d[3] != 1 { return -1 }
+    let body = if d[0] == 'l' { std.bytes.load_u32_le(d, 4) } else { std.bytes.load_u32_be(d, 4) }
+    let fields = fields_end(d)
+    // The fields alone may take half of it.
+    if fields - 16 > MAX_WIRE / 2 || fields + body.to_u64() > MAX_WIRE { return -1 }
+    (fields + body.to_u64()).to_i64()
+}
+
+/// Reads the header of the message that `d` is. With `headless` its body has
+/// not been read and is left empty.
+pub fn parse(d: [u8], headless: bool) -> Option<Message> {
+    if d.len() < 16 || d[0] != 'l' || d[1] < CALL || d[1] > SIGNAL || d[3] != 1 { return .None }
+    let m = Message { kind: d[1], flags: d[2], serial: std.bytes.load_u32_le(d, 8) }
+    if m.serial == 0 { return .None }
+    let r = Reader { at: 12 }
+    let end = r.array(d, 8)
+    while r.more(end) {
+        r.enter(d)
+        let code = r.u8(d)
+        let sig = r.signature(d)
+        if r.bad { break }
+        let type = d[sig.from]
+        let short = sig.len() == 1
+        if code == 5 {
+            if !short || type != 'u' && type != 'i' && type != 'b' { r.bad = true }
+            m.answers = r.u32(d)
+        } else if code == 8 {
+            if !short || type != 'g' { r.bad = true }
+            m.signature = r.any_signature(d)
+            if !is_signature(m.signature.of(d)) { r.bad = true }
+        } else if code >= 1 && code <= 7 {
+            if !short || type != 's' && type != 'o' { r.bad = true }
+            let s = r.text(d)
+            let name = s.of(d)
+            let fits = match code {
+                1 => is_path(name)
+                2 | 4 => is_interface(name)
+                3 => is_member(name)
+                _ => is_bus_name(name)
+            }
+            if !fits { r.bad = true }
+            match code {
+                1 => m.path = s
+                2 => m.interface = s
+                3 => m.member = s
+                4 => m.error = s
+                6 => m.destination = s
+                _ => m.sender = s
+            }
+        } else {
+            // A field of a later D-Bus.
+            r.skip(d, sig.of(d))
+        }
+        r.leave()
+    }
+    if r.bad { return .None }
+    if headless { return .Some(m) }
+    m.body.from = fields_end(d)
+    m.body.to = m.body.from + std.bytes.load_u32_le(d, 4).to_u64()
+    if m.body.to > d.len() { .None } else { .Some(m) }
+}

@@ -1,0 +1,53 @@
+namespace scootbar.payload
+
+priv fn said(line: str, json: bool) -> str {
+    let v = scootbar.view.View {}
+    v.text.push_str("before")
+    let why = read_line(std.bytes.of_str(line), json, mut v)
+    let text = std.text.from_utf8_lossy(v.text)
+    let tip = std.text.from_utf8_lossy(v.tip)
+    if why != "" {
+        assert text == "before"
+        return "no"
+    }
+    "${text}|${tip}|${v.class.name()}|${v.icon}"
+}
+
+priv fn valid(text: [u8]) -> bool {
+    try {
+        std.bytes.validate_utf8(text)?
+        true
+    } catch { std.Malformed { .. } => false }
+}
+
+test "a line of text is trimmed, and its controls are spaces" {
+    assert said("  a\tb  ", false) == "a b||normal|0"
+    assert said("", false) == "||normal|0" && said("\t ", false) == "||normal|0"
+}
+
+test "an object says text, tooltip, class and icon" {
+    assert said("{\"text\":\" hi \",\"tooltip\":\"t\",\"class\":\"warn\",\"icon\":\"x\",\"more\":[1]}", true) == "hi|t|warn|120"
+    assert said("{}", true) == "||normal|0" && said("{\"version\":1}", true) == "||normal|0"
+}
+
+test "what is wrong changes nothing" {
+    for line in ["", "hi", "[]", "\"hi\"", "null", "{\"text\":3}", "{\"tooltip\":null}", "{\"class\":\"loud\"}", "{\"icon\":\"ab\"}", "{\"icon\":\"\"}", "{\"version\":2}", "{\"version\":-1}", "{\"a\":[[[[[[[[1]]]]]]]]}", "{\"text\":\"a\"} x"] {
+        assert said(line, true) == "no"
+    }
+    // Brackets in a string nest nothing, after a quote in it either.
+    assert said("{\"text\":\"\\\"[[[[[[[[[\"}", true) == "\"[[[[[[[[[||normal|0"
+    assert said("{\"text\":\"[[[[[[[[[[\"}", true) == "[[[[[[[[[[||normal|0"
+}
+
+test "whatever comes in, what is shown is short, clean and whole" {
+    verify.property(seed: 11, trials: 3000) { mut t =>
+        let line = t.bytes(600)
+        if t.pick(2) == 0 { for i in 0..line.len() { line[i] = if line[i] < 128 { ' ' } else { 'e' } } }
+        let v = scootbar.view.View {}
+        let json = t.pick(4) == 0
+        let why = read_line(line, json, mut v)
+        let n = v.text.len()
+        let clean = !v.text.any({ c => c < 32 || c == 127 }) && (n == 0 || v.text[0] != ' ' && v.text[n - 1] != ' ')
+        n <= scootkit.text.MAX_TEXT && clean && valid(v.text) && (json || why == "")
+    }
+}

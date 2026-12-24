@@ -1,0 +1,236 @@
+/// One request in, checked against its shape, then done.
+namespace spike.world
+
+/// Argument `n` of a request whose length has been checked.
+pub fn word_at(body: [u8], n: u64) -> u32 { std.bytes.load_u32_le(body, n * 4) }
+
+pub fn int_at(body: [u8], n: u64) -> i64 { word_at(body, n).to_i32().to_i64() }
+
+/// The words of each request, by opcode. `TEXT` ends in one string; 100 is
+/// added for each version it is newer than the first.
+priv const TEXT: u32 = 99
+
+priv const NO_SUCH: u32 = 10_000
+
+priv fn pick(shapes: [u32], opcode: u32) -> u32 { if opcode.to_u64() < shapes.len() { shapes[opcode] } else { NO_SUCH } }
+
+priv fn shape_of(kind: Kind, opcode: u32) -> u32 {
+    match kind {
+        .Display => pick([1u32, 1], opcode)
+        .Compositor => pick([1u32, 1], opcode)
+        .Region => pick([0u32, 4, 4], opcode)
+        .Surface => pick([0u32, 3, 4, 1, 1, 1, 0, 101, 201, 304, 402], opcode)
+        .Subcompositor => pick([0u32, 3], opcode)
+        .Subsurface => pick([0u32, 2, 1, 1, 0, 0], opcode)
+        .Shm => pick([2u32], opcode)
+        .Pool => pick([6u32, 0, 1], opcode)
+        .Buffer => pick([0u32], opcode)
+        .Seat => pick([1u32, 1, 1, 400], opcode)
+        .Keyboard => pick([200u32], opcode)
+        .Output => pick([200u32], opcode)
+        .WmBase => pick([0u32, 1, 2, 1], opcode)
+        .Positioner => pick([0u32, 2, 4, 1, 1, 1, 2, 200, 202, 201], opcode)
+        .XdgSurface => pick([0u32, 1, 3, 4, 1], opcode)
+        .Toplevel => pick([0u32, 1, TEXT, TEXT, 4, 2, 3, 2, 2, 0, 0, 1, 0, 0], opcode)
+        .Popup => pick([0u32, 2, 202], opcode)
+        .Decorations => pick([0u32, 2], opcode)
+        .DataManager => pick([1u32, 2], opcode)
+        .DataDevice => pick([4u32, 2, 100], opcode)
+        .DataSource => pick([TEXT, 0, 201], opcode)
+        .Decoration => pick([0u32, 1, 0], opcode)
+        .Nothing | .Callback | .Registry => NO_SUCH
+    }
+}
+
+priv fn is_text(body: [u8], n: u64) -> bool {
+    let at = n * 4 + 4
+    if body.len() < at { return false }
+    let len = word_at(body, n).to_u64()
+    len > 0 && at + (len + 3) / 4 * 4 == body.len() && body[at + len - 1] == 0
+}
+
+priv fn forget(mut ids: Vec<u32>, id: u32) { ids.retain { k => k != id } }
+
+/// Does what client `c` asks. `fds` are the descriptors that came with its
+/// messages and no request has taken yet; -1 is one we would not touch.
+pub fn World.request(mut w: World, c: u32, object: u32, opcode: u32, body: [u8], mut fds: Vec<i32>) {
+    if !w.clients[c].live || w.clients[c].failed { return }
+    if object.to_u64() >= w.clients[c].objects.len() || w.clients[c].objects[object].kind is .Nothing { w.fail(c, 1, 0, "no such object"); return }
+    let o = w.clients[c].objects[object]
+    if o.kind is .Registry {
+        if opcode == 0 { w.bind(c, object, body) } else { w.fail(c, object, 1, "no such request") }
+        return
+    }
+    let shape = shape_of(o.kind, opcode)
+    if shape / 100 >= o.version { w.fail(c, object, 1, "no such request"); return }
+    let words = shape % 100
+    let fits = if words == TEXT { is_text(body, 0) } else { body.len() == words.to_u64() * 4 }
+    if !fits { w.fail(c, 1, 1, "malformed request"); return }
+    let s = o.slot
+    match o.kind {
+        .Display => if opcode == 0 { w.sync(c, word_at(body, 0)) } else { w.announce(c, word_at(body, 0)) }
+        .Compositor => if opcode == 0 { w.create_surface(c, word_at(body, 0), o.version) } else { w.create_region(c, word_at(body, 0)) }
+        .Surface => w.surface_request(c, object, s, opcode, body)
+        .Subcompositor => if opcode == 0 { w.retire(c, object) } else { w.get_subsurface(c, object, word_at(body, 0), word_at(body, 1), word_at(body, 2)) }
+        .Subsurface => w.subsurface_request(c, object, s, opcode, body)
+        .Shm => {
+            if fds.len() == 0 { w.fail(c, 1, 1, "no descriptor came along"); return }
+            let fd = fds[0]
+            let _ = fds.try_remove(0)
+            w.create_pool(c, object, word_at(body, 0), fd, int_at(body, 1))
+        }
+        .Pool => w.pool_request(c, object, s, opcode, body)
+        .Buffer => w.destroy_buffer(c, object, s)
+        .Seat => {
+            if opcode == 1 { w.get_keyboard(c, word_at(body, 0), o.version) } else if opcode == 3 { w.retire(c, object) } else { w.fail(c, object, 0, "the seat has only a keyboard") }
+        }
+        .Keyboard => {
+            forget(mut w.clients[c].keyboards, object)
+            w.retire(c, object)
+        }
+        .Output => {
+            forget(mut w.clients[c].outputs, object)
+            w.retire(c, object)
+        }
+        .WmBase => {
+            if opcode == 0 { w.retire(c, object) } else if opcode == 1 { let _ = w.claim(c, word_at(body, 0), Object { kind: .Positioner, version: o.version }) } else if opcode == 2 { w.get_xdg_surface(c, object, word_at(body, 0), word_at(body, 1), o.version) }
+        }
+        .XdgSurface => w.xdg_surface_request(c, object, s, opcode, body)
+        .Toplevel => w.toplevel_request(c, object, s, opcode, body)
+        .Popup => w.popup_request(c, object, s, opcode, body)
+        .Decorations => if opcode == 0 { w.retire(c, object) } else { w.get_decoration(c, object, word_at(body, 0), word_at(body, 1)) }
+        .Decoration => w.decoration_request(c, object, s, opcode, body)
+        // foot will not start without a clipboard. This one takes what it is
+        // given and never offers anything.
+        .DataManager => { let _ = w.claim(c, word_at(body, 0), Object { kind: if opcode == 0 { .DataSource } else { .DataDevice }, version: o.version }) }
+        .DataDevice => if opcode == 2 { w.retire(c, object) }
+        .DataSource => if opcode == 1 { w.retire(c, object) }
+        .Region => w.region_request(c, object, s, opcode, body)
+        .Positioner => if opcode == 0 { w.retire(c, object) }
+        .Nothing | .Callback | .Registry => {}
+    }
+}
+
+/// Answered at once: requests are done in order.
+priv fn World.sync(mut w: World, c: u32, id: u32) {
+    if !w.claim(c, id, Object { kind: .Callback }) { return }
+    let serial = w.serial
+    w.clients[c].tell(id, 0, serial)
+    w.retire(c, id)
+}
+
+priv const GLOBALS: u32 = 8
+
+priv fn global(i: u32) -> (str, u32, Kind) {
+    match i {
+        1 => ("wl_compositor", 5, .Compositor)
+        2 => ("wl_subcompositor", 1, .Subcompositor)
+        3 => ("wl_shm", 1, .Shm)
+        4 => ("wl_seat", 7, .Seat)
+        5 => ("wl_output", 4, .Output)
+        6 => ("xdg_wm_base", 3, .WmBase)
+        7 => ("zxdg_decoration_manager_v1", 1, .Decorations)
+        _ => ("wl_data_device_manager", 3, .DataManager)
+    }
+}
+
+priv fn World.announce(mut w: World, c: u32, id: u32) {
+    if !w.claim(c, id, Object { kind: .Registry }) { return }
+    for i in 1u32..GLOBALS + 1 {
+        let (name, version, _) = global(i)
+        w.clients[c].begin(id, 0)
+        w.clients[c].uint(i)
+        w.clients[c].text(name)
+        w.clients[c].uint(version)
+        w.clients[c].end()
+    }
+}
+
+/// `name`, then the interface and version it takes it for, then the id.
+priv fn World.bind(mut w: World, c: u32, registry: u32, body: [u8]) {
+    if body.len() < 20 || !is_text(body[..body.len() - 8], 1) { w.fail(c, 1, 1, "malformed request"); return }
+    let name = word_at(body, 0)
+    let last = body.len() / 4
+    let (version, id) = (word_at(body, last - 2), word_at(body, last - 1))
+    if name == 0 || name > GLOBALS { w.fail(c, registry, 0, "no such global"); return }
+    let (interface, most, kind) = global(name)
+    let asked = body[8..8 + word_at(body, 1).to_u64() - 1]
+    if !asked.eq(interface) || version == 0 || version > most { w.fail(c, registry, 0, "not what the global is"); return }
+    if !w.claim(c, id, Object { kind, version }) { return }
+    if kind is .Shm {
+        w.clients[c].tell(id, 0, 0)
+        w.clients[c].tell(id, 0, 1)
+    } else if kind is .Seat {
+        w.clients[c].tell(id, 0, 2)
+        if version >= 2 {
+            w.clients[c].begin(id, 1)
+            w.clients[c].text("seat0")
+            w.clients[c].end()
+        }
+    } else if kind is .Output { w.describe_output(c, id, version) }
+}
+
+priv fn World.describe_output(mut w: World, c: u32, id: u32, version: u32) {
+    let (width, height) = (w.width, w.height)
+    w.clients[c].outputs.push(id)
+    w.clients[c].begin(id, 0)
+    for _ in 0..5 { w.clients[c].uint(0) }
+    w.clients[c].text("scoot")
+    w.clients[c].text("headless")
+    w.clients[c].uint(0)
+    w.clients[c].end()
+    w.clients[c].begin(id, 1)
+    w.clients[c].uint(3)
+    w.clients[c].int(width)
+    w.clients[c].int(height)
+    w.clients[c].int(60_000)
+    w.clients[c].end()
+    if version >= 2 { w.clients[c].tell(id, 3, 1) }
+    if version >= 4 {
+        w.clients[c].begin(id, 4)
+        w.clients[c].text("headless-1")
+        w.clients[c].end()
+    }
+    if version >= 2 {
+        w.clients[c].begin(id, 2)
+        w.clients[c].end()
+    }
+}
+
+priv fn World.get_keyboard(mut w: World, c: u32, id: u32, version: u32) {
+    if !w.claim(c, id, Object { kind: .Keyboard, version }) { return }
+    let (fd, size) = (w.keymap, w.keymap_size)
+    let at = w.clients[c].out.len()
+    w.clients[c].passed.push(Passed { at, fd })
+    w.clients[c].begin(id, 0)
+    w.clients[c].uint(1)
+    w.clients[c].uint(size)
+    w.clients[c].end()
+    if version >= 4 {
+        w.clients[c].begin(id, 5)
+        w.clients[c].int(25)
+        w.clients[c].int(600)
+        w.clients[c].end()
+    }
+    w.clients[c].keyboards.push(id)
+    if w.focus.client == c { w.enter(c, id) }
+}
+
+/// A frame is out: everyone who asked may draw the next.
+pub fn World.presented(mut w: World, time: u32) {
+    if !w.waiting { return }
+    w.waiting = false
+    for c in 0..w.clients.len() {
+        for s in 0..w.clients[c].surfaces.len() {
+            if w.clients[c].surfaces[s].callbacks.len() == 0 { continue }
+            let ids = std.mem.replace(mut w.clients[c].surfaces[s].callbacks, [])
+            for id in ids {
+                w.clients[c].tell(id, 0, time)
+                w.retire(c.to_u32(), id)
+            }
+            // Its memory serves the next frame.
+            ids.clear()
+            w.clients[c].surfaces[s].callbacks = ids
+        }
+    }
+}

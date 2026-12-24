@@ -1,0 +1,405 @@
+/// Pools, buffers and surfaces: what is shown, who holds it, what to redraw.
+namespace spike.world
+
+/// A pool nothing uses any more gives its descriptor back.
+priv fn settle_pool(mut w: World, c: u32, p: u32) {
+    let pool = w.clients[c].pools[p]
+    if pool.object || pool.buffers > 0 || pool.fd < 0 { return }
+    w.closing.push(pool.fd)
+    w.clients[c].pools[p] = Pool {}
+    w.pools -= 1
+}
+
+priv fn settle_buffer(mut w: World, c: u32, b: u32) {
+    let buffer = w.clients[c].buffers[b]
+    if buffer.object || buffer.shown > 0 { return }
+    w.clients[c].buffers[b] = Buffer {}
+    w.clients[c].pools[buffer.pool].buffers -= 1
+    settle_pool(mut w, c, buffer.pool)
+}
+
+/// One surface less shows `b`: the client may draw in it again.
+priv fn let_go(mut w: World, c: u32, b: u32) {
+    if b == NONE { return }
+    w.clients[c].buffers[b].shown -= 1
+    let buffer = w.clients[c].buffers[b]
+    if buffer.shown == 0 && buffer.object {
+        w.clients[c].begin(buffer.id, 0)
+        w.clients[c].end()
+    }
+    settle_buffer(mut w, c, b)
+}
+
+pub fn World.pool_request(mut w: World, c: u32, id: u32, p: u32, opcode: u32, body: [u8]) {
+    if opcode == 1 {
+        w.retire(c, id)
+        w.clients[c].pools[p].object = false
+        settle_pool(mut w, c, p)
+    } else if opcode == 2 {
+        let size = int_at(body, 0)
+        if size < w.clients[c].pools[p].size { w.fail(c, id, 1, "a pool cannot shrink") } else { w.clients[c].pools[p].size = size }
+    } else { create_buffer(mut w, c, id, p, body) }
+}
+
+pub fn World.create_pool(mut w: World, c: u32, shm: u32, id: u32, fd: i32, size: i64) {
+    // The reader of the socket turns a file that could stall us into -1.
+    if fd < 0 { w.fail(c, shm, 2, "not shared memory"); return }
+    let p: u64 = 0
+    while p < w.clients[c].pools.len() && w.clients[c].pools[p].fd >= 0 { p += 1 }
+    let good = if size <= 0 {
+        w.fail(c, shm, 1, "a pool needs a size")
+        false
+    } else if w.pools >= MAX_POOLS {
+        w.fail(c, 1, 2, "too many pools")
+        false
+    } else { w.claim(c, id, Object { kind: .Pool, slot: p.to_u32() }) }
+    if !good { w.closing.push(fd); return }
+    let pool = Pool { fd, size, object: true }
+    if p == w.clients[c].pools.len() { w.clients[c].pools.push(pool) } else { w.clients[c].pools[p] = pool }
+    w.pools += 1
+}
+
+priv fn create_buffer(mut w: World, c: u32, pool: u32, p: u32, body: [u8]) {
+    let (offset, width, height, stride) = (int_at(body, 1), int_at(body, 2), int_at(body, 3), int_at(body, 4))
+    let format = word_at(body, 5)
+    if format > 1 { w.fail(c, pool, 0, "only argb8888 and xrgb8888"); return }
+    if offset < 0 || width <= 0 || height <= 0 || stride < width * 4 || stride % 4 != 0 || offset + stride * height > w.clients[c].pools[p].size {
+        w.fail(c, pool, 1, "the buffer does not fit its pool")
+        return
+    }
+    let b: u64 = 0
+    while b < w.clients[c].buffers.len() && (w.clients[c].buffers[b].object || w.clients[c].buffers[b].shown > 0) { b += 1 }
+    if b == MAX_BUFFERS { w.fail(c, 1, 2, "too many buffers"); return }
+    let id = word_at(body, 0)
+    if !w.claim(c, id, Object { kind: .Buffer, slot: b.to_u32() }) { return }
+    let buffer = Buffer { id, object: true, pool: p, offset, width, height, stride, alpha: format == 0 }
+    if b == w.clients[c].buffers.len() { w.clients[c].buffers.push(buffer) } else { w.clients[c].buffers[b] = buffer }
+    w.clients[c].pools[p].buffers += 1
+}
+
+pub fn World.destroy_buffer(mut w: World, c: u32, id: u32, b: u32) {
+    w.retire(c, id)
+    // An attach not yet committed is forgotten with it.
+    for s in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[s].pending.buffer == b { w.clients[c].surfaces[s].pending.buffer = NONE } }
+    w.clients[c].buffers[b].object = false
+    settle_buffer(mut w, c, b)
+}
+
+pub fn World.create_surface(mut w: World, c: u32, id: u32, version: u32) {
+    let s: u64 = 0
+    while s < w.clients[c].surfaces.len() && w.clients[c].surfaces[s].live { s += 1 }
+    if s == MAX_SURFACES { w.fail(c, 1, 2, "too many surfaces"); return }
+    if !w.claim(c, id, Object { kind: .Surface, slot: s.to_u32(), version }) { return }
+    let new = Surface { live: true, id }
+    if s == w.clients[c].surfaces.len() { w.clients[c].surfaces.push(move new) } else { w.clients[c].surfaces[s] = new }
+}
+
+pub fn World.create_region(mut w: World, c: u32, id: u32) {
+    let r: u64 = 0
+    while r < w.clients[c].regions.len() && w.clients[c].regions[r].object { r += 1 }
+    if r == MAX_SURFACES { w.fail(c, 1, 2, "too many regions"); return }
+    if !w.claim(c, id, Object { kind: .Region, slot: r.to_u32() }) { return }
+    let new = Area { object: true }
+    if r == w.clients[c].regions.len() { w.clients[c].regions.push(new) } else { w.clients[c].regions[r] = new }
+}
+
+pub fn World.region_request(mut w: World, c: u32, id: u32, r: u32, opcode: u32, body: [u8]) {
+    if opcode == 0 {
+        w.retire(c, id)
+        w.clients[c].regions[r] = Area {}
+    } else if opcode == 1 && w.clients[c].regions[r].rect.is_empty() { w.clients[c].regions[r].rect = rect_at(body, 0) } else { w.clients[c].regions[r].many = true }
+}
+
+pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, opcode: u32, body: [u8]) {
+    if opcode == 0 {
+        if w.clients[c].surfaces[s].xdg != 0 { w.fail(c, id, 4, "its role object is still there"); return }
+        w.retire(c, id)
+        drop_surface(mut w, c, s)
+    } else if opcode == 1 {
+        let buffer = word_at(body, 0)
+        let b = NONE
+        if buffer != 0 {
+            let .Some(found) = w.find(c, buffer, .Buffer) else { w.fail(c, 1, 0, "no such buffer"); return }
+            b = found
+        }
+        if w.clients[c].objects[id].version >= 5 && (int_at(body, 1) != 0 || int_at(body, 2) != 0) { w.fail(c, id, 3, "attach takes no offset"); return }
+        w.clients[c].surfaces[s].pending.attached = true
+        w.clients[c].surfaces[s].pending.buffer = b
+    } else if opcode == 2 {
+        w.clients[c].surfaces[s].pending.damage.add(rect_at(body, 0))
+    } else if opcode == 3 {
+        let callback = word_at(body, 0)
+        if w.claim(c, callback, Object { kind: .Callback, slot: s }) { w.clients[c].surfaces[s].pending.callbacks.push(callback) }
+    } else if opcode == 4 || opcode == 5 {
+        let area = word_at(body, 0)
+        let solid = Rect {}
+        if area != 0 {
+            let .Some(r) = w.find(c, area, .Region) else { w.fail(c, 1, 0, "no such region"); return }
+            if !w.clients[c].regions[r].many { solid = w.clients[c].regions[r].rect }
+        }
+        if opcode == 4 { w.clients[c].surfaces[s].pending.opaque = .Some(solid) }
+    } else if opcode == 6 {
+        commit(mut w, c, s)
+    } else if opcode == 7 {
+        // Turned buffers are not drawn turned: we never advertise a transform.
+        if word_at(body, 0) > 7 { w.fail(c, id, 1, "no such transform") }
+    } else if opcode == 8 {
+        let scale = int_at(body, 0)
+        if scale <= 0 || scale > 64 { w.fail(c, id, 0, "no such scale") } else { w.clients[c].surfaces[s].pending.scale = scale }
+    } else if opcode == 9 {
+        w.clients[c].surfaces[s].pending.fine.add(rect_at(body, 0))
+    }
+}
+
+/// A rectangle argument; a negative size is an empty one.
+priv fn rect_at(body: [u8], n: u64) -> Rect { Rect.sized(int_at(body, n), int_at(body, n + 1), int_at(body, n + 2), int_at(body, n + 3)) }
+
+pub fn World.is_synced(w: World, c: u32, s: u32) -> bool {
+    let at = s
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE {
+        if w.clients[c].surfaces[at].sync { return true }
+        at = w.clients[c].surfaces[at].parent
+    }
+    false
+}
+
+// Blood 0.0.20 refuses some reads two fields deep in an indexed place
+// ("BorrowedDef"); through a function they pass.
+priv fn cached_buffer(x: Surface) -> u32 { x.cached.buffer }
+
+priv fn commit(mut w: World, c: u32, s: u32) {
+    if w.clients[c].surfaces[s].xdg != 0 && !w.shell_allows(c, s) { return }
+    let change = std.mem.replace(mut w.clients[c].surfaces[s].pending, Change {})
+    // The content held here, or in the cache, keeps its buffer from reuse.
+    if change.attached && change.buffer != NONE { w.clients[c].buffers[change.buffer].shown += 1 }
+    if w.is_synced(c, s) {
+        if change.attached {
+            let old = cached_buffer(w.clients[c].surfaces[s])
+            w.clients[c].surfaces[s].cached.attached = true
+            w.clients[c].surfaces[s].cached.buffer = change.buffer
+            let_go(mut w, c, old)
+        }
+        if change.scale != 0 { w.clients[c].surfaces[s].cached.scale = change.scale }
+        if change.opaque is .Some(r) { w.clients[c].surfaces[s].cached.opaque = .Some(r) }
+        w.clients[c].surfaces[s].cached.damage.append(change.damage)
+        w.clients[c].surfaces[s].cached.fine.append(change.fine)
+        for callback in change.callbacks { w.clients[c].surfaces[s].cached.callbacks.push(callback) }
+    } else { apply(mut w, c, s, change) }
+    // Its memory serves the next commit.
+    change.reset()
+    w.clients[c].surfaces[s].pending = change
+}
+
+/// Where a surface's top left corner is on the output, and the column it can
+/// be seen in.
+@derive(Copy)
+pub struct Place { pub x: i64, pub y: i64, pub clip: Rect }
+
+/// Where `s` is, if it is on the output.
+pub fn World.origin(w: World, c: u32, s: u32) -> Option<Place> {
+    let (x, y): (i64, i64) = (0, 0)
+    let at = s
+    while w.clients[c].surfaces[at].role is .Subsurface {
+        if w.clients[c].surfaces[at].buffer == NONE || w.clients[c].surfaces[at].parent == NONE { return .None }
+        x += w.clients[c].surfaces[at].x
+        y += w.clients[c].surfaces[at].y
+        at = w.clients[c].surfaces[at].parent
+    }
+    let .Some(i) = w.window_of(c, at) else { return .None }
+    let column = w.column(i)
+    let geometry = w.clients[c].surfaces[at].geometry
+    .Some(Place { x: column.x0 + x - geometry.x0, y: column.y0 + y - geometry.y0, clip: column })
+}
+
+/// The surface's size in its own coordinates.
+pub fn World.size(w: World, c: u32, s: u32) -> (i64, i64) {
+    let b = w.clients[c].surfaces[s].buffer
+    if b == NONE { return (0, 0) }
+    let scale = w.clients[c].surfaces[s].scale
+    (w.clients[c].buffers[b].width / scale, w.clients[c].buffers[b].height / scale)
+}
+
+/// Marks `r`, in the surface's coordinates, for redrawing.
+priv fn spoil(mut w: World, c: u32, s: u32, r: Rect) {
+    let .Some(at) = w.origin(c, s) else { return }
+    let (width, height) = w.size(c, s)
+    w.damage.add(r.both(Rect.sized(0, 0, width, height)).moved(at.x, at.y).both(at.clip))
+}
+
+const EVERYTHING: Rect = Rect { x0: -0x100000000, y0: -0x100000000, x1: 0x100000000, y1: 0x100000000 }
+
+priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
+    let before = w.size(c, s)
+    let had = w.clients[c].surfaces[s].buffer != NONE
+    let old = w.clients[c].surfaces[s].buffer
+    let geometry = w.clients[c].surfaces[s].next_geometry
+    let moved = geometry != w.clients[c].surfaces[s].geometry
+    if (change.attached && change.buffer == NONE) || moved { spoil(mut w, c, s, EVERYTHING) }
+    w.clients[c].surfaces[s].geometry = geometry
+    if change.scale != 0 { w.clients[c].surfaces[s].scale = change.scale }
+    if change.opaque is .Some(r) { w.clients[c].surfaces[s].opaque = r }
+    if change.attached {
+        w.clients[c].surfaces[s].buffer = change.buffer
+        // Smaller now: what it leaves bare shows the background.
+        let after = w.size(c, s)
+        if had && change.buffer != NONE && (after.0 < before.0 || after.1 < before.1) && w.origin(c, s) is .Some(at) {
+            w.damage.add(at.clip)
+        }
+        let_go(mut w, c, old)
+    }
+    if change.callbacks.len() > 0 { w.waiting = true }
+    for callback in change.callbacks { w.clients[c].surfaces[s].callbacks.push(callback) }
+    if w.clients[c].surfaces[s].xdg != 0 { w.shell_commit(c, s) }
+    if before != w.size(c, s) || moved { spoil(mut w, c, s, EVERYTHING) } else {
+        let scale = w.clients[c].surfaces[s].scale
+        for i in 0..change.damage.n { spoil(mut w, c, s, change.damage.rects[i]) }
+        for i in 0..change.fine.n {
+            let r = change.fine.rects[i]
+            spoil(mut w, c, s, Rect { x0: std.num.max(r.x0, 0) / scale, y0: std.num.max(r.y0, 0) / scale, x1: (r.x1 + scale - 1) / scale, y1: (r.y1 + scale - 1) / scale })
+        }
+    }
+    // Its synchronised subsurfaces' commits count from now.
+    for i in 0..w.clients[c].surfaces[s].children.len() {
+        let child = w.clients[c].surfaces[s].children[i]
+        let k = (w.clients[c].surfaces[child].next_x, w.clients[c].surfaces[child].next_y)
+        if k.0 != w.clients[c].surfaces[child].x || k.1 != w.clients[c].surfaces[child].y {
+            spoil_tree(mut w, c, child)
+            w.clients[c].surfaces[child].x = k.0
+            w.clients[c].surfaces[child].y = k.1
+            spoil_tree(mut w, c, child)
+        }
+        if w.is_synced(c, child) {
+            let held = std.mem.replace(mut w.clients[c].surfaces[child].cached, Change {})
+            apply(mut w, c, child, held)
+        }
+    }
+}
+
+/// `s` and all its subsurfaces, wherever they reach. No deeper than
+/// `MAX_DEPTH`.
+priv fn spoil_tree(mut w: World, c: u32, s: u32) {
+    spoil(mut w, c, s, EVERYTHING)
+    for i in 0..w.clients[c].surfaces[s].children.len() { spoil_tree(mut w, c, w.clients[c].surfaces[s].children[i]) }
+}
+
+/// Shows nothing from now on, without a commit.
+pub fn World.release_content(mut w: World, c: u32, s: u32) {
+    let old = w.clients[c].surfaces[s].buffer
+    w.clients[c].surfaces[s].buffer = NONE
+    let_go(mut w, c, old)
+}
+
+priv fn drop_callbacks(mut w: World, c: u32, ids: Vec<u32>) { for id in ids { w.retire(c, id) } }
+
+priv fn drop_surface(mut w: World, c: u32, s: u32) {
+    leave_parent(mut w, c, s)
+    let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})
+    for child in gone.children { w.clients[c].surfaces[child].parent = NONE }
+    if gone.sub != 0 { w.clients[c].objects[gone.sub].slot = NONE }
+    let_go(mut w, c, gone.buffer)
+    let_go(mut w, c, gone.cached.buffer)
+    drop_callbacks(mut w, c, gone.callbacks)
+    drop_callbacks(mut w, c, gone.pending.callbacks)
+    drop_callbacks(mut w, c, gone.cached.callbacks)
+}
+
+// Subsurfaces.
+
+priv fn leave_parent(mut w: World, c: u32, s: u32) {
+    let parent = w.clients[c].surfaces[s].parent
+    if parent == NONE { return }
+    spoil_tree(mut w, c, s)
+    let at = place_in(w, c, parent, s)
+    if at < w.clients[c].surfaces[parent].below { w.clients[c].surfaces[parent].below -= 1 }
+    let _ = w.clients[c].surfaces[parent].children.try_remove(at)
+    w.clients[c].surfaces[s].parent = NONE
+}
+
+priv fn place_in(w: World, c: u32, parent: u32, s: u32) -> u64 {
+    let at: u64 = 0
+    while at < w.clients[c].surfaces[parent].children.len() && w.clients[c].surfaces[parent].children[at] != s { at += 1 }
+    at
+}
+
+/// How many levels of subsurfaces hang under `s`.
+priv fn height_of(w: World, c: u32, s: u32) -> u64 {
+    let most: u64 = 0
+    for child in w.clients[c].surfaces[s].children { most = std.num.max(most, height_of(w, c, child) + 1) }
+    most
+}
+
+pub fn World.get_subsurface(mut w: World, c: u32, factory: u32, id: u32, surface: u32, over: u32) {
+    let .Some(s) = w.find(c, surface, .Surface) else { w.fail(c, 1, 0, "no such surface"); return }
+    let .Some(parent) = w.find(c, over, .Surface) else { w.fail(c, 1, 0, "no such surface"); return }
+    let role = w.clients[c].surfaces[s].role
+    if !(role is .Bare | .Subsurface) || w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].sub != 0 {
+        w.fail(c, factory, 0, "the surface has a role")
+        return
+    }
+    let depth: u64 = 1
+    let at = parent
+    while at != NONE {
+        if at == s { w.fail(c, factory, 1, "a surface cannot be its own parent"); return }
+        depth += 1
+        at = w.clients[c].surfaces[at].parent
+    }
+    if depth + height_of(w, c, s) > MAX_DEPTH { w.fail(c, 1, 2, "subsurfaces too deep"); return }
+    if !w.claim(c, id, Object { kind: .Subsurface, slot: s }) { return }
+    w.clients[c].surfaces[s].role = .Subsurface
+    w.clients[c].surfaces[s].sub = id
+    w.clients[c].surfaces[s].parent = parent
+    w.clients[c].surfaces[s].sync = true
+    w.clients[c].surfaces[parent].children.push(s)
+}
+
+pub fn World.subsurface_request(mut w: World, c: u32, id: u32, s: u32, opcode: u32, body: [u8]) {
+    if opcode == 0 {
+        w.retire(c, id)
+        if s != NONE {
+            leave_parent(mut w, c, s)
+            w.clients[c].surfaces[s].sub = 0
+        }
+        return
+    }
+    // Its surface is gone: nothing left to ask of it.
+    if s == NONE { return }
+    if opcode == 1 {
+        w.clients[c].surfaces[s].next_x = int_at(body, 0)
+        w.clients[c].surfaces[s].next_y = int_at(body, 1)
+    } else if opcode == 4 {
+        w.clients[c].surfaces[s].sync = true
+    } else if opcode == 5 {
+        w.clients[c].surfaces[s].sync = false
+        if !w.is_synced(c, s) {
+            let held = std.mem.replace(mut w.clients[c].surfaces[s].cached, Change {})
+            apply(mut w, c, s, held)
+        }
+    } else { restack(mut w, c, id, s, word_at(body, 0), opcode == 2) }
+}
+
+/// Puts `s` just above or below a sibling or its parent. Takes effect at
+/// once, not at the parent's commit.
+priv fn restack(mut w: World, c: u32, id: u32, s: u32, by: u32, above: bool) {
+    let parent = w.clients[c].surfaces[s].parent
+    let .Some(other) = w.find(c, by, .Surface) else { w.fail(c, 1, 0, "no such surface"); return }
+    if parent == NONE { return }
+    let is_sibling = other != s && w.clients[c].surfaces[other].parent == parent
+    if other != parent && !is_sibling { w.fail(c, id, 0, "not a sibling"); return }
+    let at = place_in(w, c, parent, s)
+    if at < w.clients[c].surfaces[parent].below { w.clients[c].surfaces[parent].below -= 1 }
+    let _ = w.clients[c].surfaces[parent].children.try_remove(at)
+    let below = w.clients[c].surfaces[parent].below
+    let to = if other == parent { below } else { place_in(w, c, parent, other) + (if above { 1 } else { 0 }) }
+    // Beside a sibling under the parent, or just under the parent itself.
+    let under = if other == parent { !above } else { place_in(w, c, parent, other) < below }
+    w.clients[c].surfaces[parent].children.push(s)
+    let i = w.clients[c].surfaces[parent].children.len() - 1
+    while i > to {
+        let moved = w.clients[c].surfaces[parent].children[i - 1]
+        w.clients[c].surfaces[parent].children[i] = moved
+        i -= 1
+    }
+    w.clients[c].surfaces[parent].children[to] = s
+    if under { w.clients[c].surfaces[parent].below += 1 }
+    spoil_tree(mut w, c, s)
+}

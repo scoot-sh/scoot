@@ -1,0 +1,82 @@
+/// Where each module goes along the bar, in device pixels.
+namespace scootbar.layout
+
+@derive(Copy, Eq)
+pub enum Section {
+    Left
+    Center
+    Right
+}
+
+@derive(Copy)
+pub struct Item {
+    pub section: Section
+    pub width: i64
+    /// Clear room on each side, no part of the module.
+    pub around: i64 = 0
+    pub span: scootkit.tile.Span = scootkit.tile.Span { lo: 0, hi: 0 }
+}
+
+/// A logical length in device pixels, `scale` in 120ths; one that is not
+/// zero stays at least a pixel.
+pub fn device(length: i64, scale: i64) -> i64 { if length == 0 { 0 } else { std.num.max((length * scale + 60) / 120, 1) } }
+
+priv fn total(items: [Item], section: Section, spacing: i64) -> i64 {
+    let sum: i64 = 0
+    for item in items {
+        if item.section == section && item.width > 0 { sum += item.width + 2 * item.around + if sum > 0 { spacing } else { 0 } }
+    }
+    sum
+}
+
+priv fn clamp(x: i64, lo: i64, hi: i64) -> i64 { std.num.max(lo, std.num.min(x, std.num.max(lo, hi))) }
+
+/// Places every item in a bar `width` wide, `edge` clear at each end. The
+/// left section wins over the right, and both over the centre; what does not
+/// fit is cut at its section's bound. An item of width 0 takes no room.
+pub fn arrange(mut items: [Item], spacing: i64, edge: i64, width: i64) {
+    let clear = std.num.min(edge, width / 2)
+    let bar = width - 2 * clear
+    let left = std.num.min(total(items, .Left, spacing), bar)
+    let center = total(items, .Center, spacing)
+    let right = std.num.max(bar - total(items, .Right, spacing), left)
+    let middle = std.num.max(std.num.min((bar - center) / 2, right - center), left)
+    let pens: [i64; 3] = [0, middle, right]
+    for item in mut items {
+        let (n, lo, hi): (u64, i64, i64) = match item.section {
+            .Left => (0, 0, left)
+            .Center => (1, left, right)
+            .Right => (2, right, bar)
+        }
+        let from = clamp(pens[n] + item.around, lo, hi)
+        let to = clamp(pens[n] + item.around + item.width, from, hi)
+        if item.width > 0 { pens[n] += item.width + 2 * item.around + spacing }
+        item.span = scootkit.tile.Span { lo: from + clear, hi: to + clear }
+    }
+}
+
+test "sections sit at the ends and in the middle" {
+    let items: [Item; 4] = [
+        Item { section: .Left, width: 30 },
+        Item { section: .Center, width: 20 },
+        Item { section: .Right, width: 10, around: 3 },
+        Item { section: .Right, width: 15 },
+    ]
+    arrange(mut items, 2, 5, 210)
+    assert items[0].span.lo == 5 && items[0].span.hi == 35
+    assert items[1].span.lo == 95 && items[1].span.hi == 115
+    assert items[2].span.lo == 175 && items[2].span.hi == 185
+    assert items[3].span.lo == 190 && items[3].span.hi == 205
+}
+
+test "a crowded bar cuts the right, never overlaps" {
+    let items: [Item; 3] = [
+        Item { section: .Left, width: 80 },
+        Item { section: .Center, width: 50 },
+        Item { section: .Right, width: 60 },
+    ]
+    arrange(mut items, 0, 0, 100)
+    assert items[0].span.hi == 80
+    assert items[1].span.lo == 80 && items[1].span.hi == 80
+    assert items[2].span.lo == 80 && items[2].span.hi == 100
+}

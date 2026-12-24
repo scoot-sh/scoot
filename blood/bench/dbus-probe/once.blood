@@ -1,0 +1,15 @@
+/// One call with a deadline, at an address as the environment gives it.
+namespace probe.once
+
+pub fn run(address: str, name: str, ms: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let start = dbus.sys.now_ms()
+    let body = dbus.Writer.new()
+    body.text("once")
+    let said: str = try {
+        let a = dbus.call_once(dbus.session_bus(address, ""), dbus.Request { to: name, path: "/probe", interface: "org.scoot.Probe", member: "Echo", signature: "s", body: body.out }, ms)?
+        "answer ${std.text.from_utf8_lossy(a.signature)} ${probe.hex(a.body)}"
+    } catch { dbus.Unanswered { why } => "none: ${why}" }
+    let took = dbus.sys.now_ms() - start
+    probe.say("${said}${if took + 20 >= ms { ", after the whole wait" } else { "" }}")
+    0
+}

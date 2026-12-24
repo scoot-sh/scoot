@@ -1,0 +1,353 @@
+/// Names, addresses, and values written and read back.
+namespace dbus
+
+test "names" {
+    for s in [":1.7", "org.kde.StatusNotifierWatcher", "org.freedesktop.StatusNotifierItem-4077-1", "a-b.c-d", "-a.b", "org.example.-lead", ":1", "_a.b9"] { assert is_bus_name(s) }
+    for s in ["", ":", ":1-2", "no-dots", ".leading", "trailing.", "has space.x", "9lives.lead-digit", "a.9b", "org..x", "a.b@c", "a.b/c", "a.b[c", "a.`b"] { assert !is_bus_name(s) }
+    for s in ["org.kde.StatusNotifierItem", "a.b", "A.Z", "_._"] { assert is_interface(s) }
+    for s in ["", "nodots", "org.has-dash", ":1.7", "org.9lives", "org..x"] { assert !is_interface(s) }
+    for s in ["Hello", "a9", "_"] { assert is_member(s) }
+    for s in ["", "has.dot", "has-dash", "9lives"] { assert !is_member(s) }
+    for s in ["/", "/a", "/org/freedesktop/DBus", "/_/9"] { assert is_path(s) }
+    for s in ["", "relative", "//double", "/a//b", "/trailing/", "/has space", "/has-dash"] { assert !is_path(s) }
+}
+
+test "names are cut off at the spec's length" {
+    let s: Vec<u8> = b"org.".to_vec()
+    while s.len() < 255 { s.push_byte('x') }
+    assert is_bus_name(s) && is_interface(s) && is_member(s.view_range(4, 255))
+    s.push_byte('x')
+    assert !is_bus_name(s) && !is_interface(s)
+    let unique: Vec<u8> = Vec.filled<u8>(256, '1')
+    unique[0] = ':'
+    assert !is_bus_name(unique) && is_bus_name(unique.view_range(0, 255))
+    let member = Vec.filled<u8>(256, 'x')
+    assert !is_member(member) && is_member(member.view_range(0, 255))
+    let path = Vec.filled<u8>(1025, 'x')
+    path[0] = '/'
+    assert !is_path(path) && is_path(path.view_range(0, 1024))
+}
+
+test "signatures" {
+    for s in ["s", "u", "v", "as", "a{sv}", "a(iiay)", "(sa(iiay)ss)", "a{oa{sa{sv}}}", "aaay", "h"] { assert is_type(s) }
+    for s in ["", "{}", "()", "a", "{ss", "(s", "a{ssv}", "xs", "su", "a{vs}", "a{s}", "a{(s)s}", "a{ass}", "r", "a{sv)", "(s}"] { assert !is_type(s) }
+    for s in ["", "s", "su", "sss", "a{sv}", "sa{sv}as", "u(ia{sv}av)"] { assert is_signature(s) }
+    for s in ["{}", "a", "sa", "s)"] { assert !is_signature(s) }
+    // 32 deep and no more, 255 long and no more.
+    let deep = Vec.filled<u8>(33, 'a')
+    deep[32] = 'y'
+    assert is_type(deep)
+    deep[32] = 'a'
+    deep.push_byte('y')
+    assert !is_type(deep)
+    let long = Vec.filled<u8>(256, 'y')
+    assert !is_signature(long) && is_signature(long.view_range(0, 255))
+}
+
+test "addresses" {
+    let run: [u8; 4] = b"/run"
+    assert session_bus("unix:path=/run/user/1000/bus", run) == .Path(std.bytes.of_str("/run/user/1000/bus"))
+    assert session_bus("unix:path=/sock,guid=abc;unix:path=/other", run) == .Path(std.bytes.of_str("/sock"))
+    assert session_bus("unix:guid=abc,path=/sock", run) == .Path(std.bytes.of_str("/sock"))
+    assert session_bus("unix:path=/tmp/a%20b%2Fc", run) == .Path(std.bytes.of_str("/tmp/a b/c"))
+    assert session_bus("unix:path=/tmp/%5a%2A%3f", run) == .Path(std.bytes.of_str("/tmp/Z*?"))
+    assert session_bus("unix:path=/tmp/%g0%0g%2", run) == .Path(std.bytes.of_str("/tmp/%g0%0g%2"))
+    assert session_bus("unix:path=/tmp/100%", run) == .Path(std.bytes.of_str("/tmp/100%"))
+    assert session_bus("unix:path=/tmp/%zz%4", run) == .Path(std.bytes.of_str("/tmp/%zz%4"))
+    assert session_bus("unix:abstract=/tmp/x;unix:path=/second", run) == .Path(std.bytes.of_str("/second"))
+    assert session_bus("unix:abstract=/tmp/a%2fb,guid=1", run) == .Abstract(std.bytes.of_str("/tmp/a/b"))
+    assert session_bus("unix:abstract=one;unix:abstract=two", run) == .Abstract(std.bytes.of_str("one"))
+    for s in ["autolaunch:", "tcp:host=localhost,port=1", "unix:path=", "unix:abstract=", "unix:abstract=a%00b", "garbage", ";"] { assert session_bus(s, run) == .Unusable }
+    assert session_bus("", run) == .Path(std.bytes.of_str("/run/bus"))
+    assert system_bus("unix:path=/sock") == .Path(std.bytes.of_str("/sock"))
+    for s in ["", "unix:abstract=x", "tcp:host=x"] { assert system_bus(s) == .Path(std.bytes.of_str(SYSTEM_BUS)) }
+}
+
+test "every type reads back as written, wherever it falls" {
+    for lead in 0..9 {
+        let w = Writer.new()
+        for i in 0..lead { w.u8(i.to_u8()) }
+        w.u8(200)
+        w.i16(-300)
+        w.u16(65_000)
+        w.i32(-70_000)
+        w.u32(4_000_000_000)
+        w.i64(-5_000_000_000)
+        w.u64(std.u64.MAX)
+        w.f64(-1.5)
+        w.bool(true)
+        w.text("smörgås")
+        w.signature("a{sv}")
+        w.bytes(b"\x01\x02\x03")
+        w.variant("(yx)")
+        w.enter()
+        w.u8(7)
+        w.i64(8)
+        w.leave()
+        assert !w.bad
+        let d = w.out
+        let r = Reader.new()
+        for i in 0..lead { assert r.u8(d) == i.to_u8() }
+        assert r.u8(d) == 200 && r.i16(d) == -300 && r.u16(d) == 65_000
+        assert r.i32(d) == -70_000 && r.u32(d) == 4_000_000_000
+        assert r.i64(d) == -5_000_000_000 && r.u64(d) == std.u64.MAX && r.f64(d) == -1.5
+        assert r.bool(d) && r.text(d).of(d).eq("smörgås") && r.signature(d).of(d).eq(b"a{sv}")
+        assert r.bytes(d).of(d).eq(b"\x01\x02\x03")
+        assert r.signature(d).of(d).eq(b"(yx)")
+        r.enter(d)
+        assert r.u8(d) == 7 && r.i64(d) == 8
+        r.leave()
+        assert r.done(d)
+        // And its signature alone steps over it.
+        let types = Vec.filled<u8>(lead, 'y')
+        types.push_str("ynqiuxtdbsgayv")
+        let s = Reader.new()
+        s.skip(d, types)
+        assert s.done(d)
+        // Cut anywhere, it is malformed.
+        for end in 0..d.len() {
+            let cut = Reader.new()
+            cut.skip(d.view_range(0, end), types)
+            assert cut.bad
+        }
+    }
+}
+
+test "arrays: the gap before the first element is not in the length" {
+    let w = Writer.new()
+    let a = w.array(8)
+    w.entry("k", "u")
+    w.u32(5)
+    w.leave()
+    w.close(a)
+    let b = w.array(8)
+    w.close(b)
+    let d = w.out
+    // {sv} entry: 8 bytes of gap-aligned start, then "k", its type, 5.
+    assert std.bytes.load_u32_le(d, 0) == 16 && d.len() == 32
+    let r = Reader.new()
+    let end = r.array(d, 8)
+    assert r.more(end)
+    let (k, t) = r.entry(d)
+    assert k.of(d).eq(b"k") && t.of(d).eq(b"u") && r.u32(d) == 5
+    r.leave()
+    assert !r.more(end)
+    assert !r.more(r.array(d, 8)) && r.done(d)
+}
+
+test "an element that runs past its array is malformed" {
+    let w = Writer.new()
+    let a = w.array(4)
+    w.u32(1)
+    w.u32(2)
+    w.close(a)
+    w.u32(3)
+    w.out.put_u32_le(0, 6)
+    let r = Reader.new()
+    r.skip(w.out, b"auu")
+    assert r.bad
+    let s = Reader.new()
+    let end = s.array(w.out, 4)
+    while s.more(end) { let _ = s.u32(w.out) }
+    assert s.bad
+    // The same where each element is looked at.
+    let t = Reader.new()
+    t.skip(w.out, b"abu")
+    assert t.bad
+}
+
+test "wrong values are malformed" {
+    let cases: [(str, str); 7] = [
+        ("b", "02000000"), ("s", "0100000041"), ("s", "010000004141"), ("s", "010000008000"), ("g", "017a00"), ("v", "02757500"), ("v", "0000"),
+    ]
+    for (sig, hex) in cases {
+        let r = Reader.new()
+        r.skip(unhex(hex), sig)
+        assert r.bad
+    }
+}
+
+test "variants and structs nest 32 deep and no more" {
+    for n in [31u64, 32, 33, 40] {
+        let w = Writer.new()
+        for _ in 0..n { w.variant("v") }
+        w.variant("y")
+        w.u8(1)
+        let r = Reader.new()
+        r.skip(w.out, b"v")
+        assert r.bad == (n >= 32)
+    }
+    let r = Reader.new()
+    let d: [u8; 8] = [0; 8]
+    for i in 0..33 {
+        assert r.bad == false || i > 32
+        r.enter(d)
+    }
+    assert r.bad
+}
+
+test "what the writer refuses is not sent, and the next message is" {
+    let w = Writer.new()
+    let bads: [str; 8] = ["text", "utf8", "variant", "signature", "open", "path", "depth", "long"]
+    for bad in bads {
+        w.begin(Head { kind: CALL, serial: 1, path: if bad == "path" { "/a/" } else { "/a" }, interface: "a.b", member: "C", error: "", to: ":1.2", signature: "s" })
+        w.text("before")
+        if bad == "text" { w.text("nul\0inside") }
+        if bad == "utf8" { w.text(b"\xff") }
+        if bad == "variant" { w.variant("ss") }
+        if bad == "signature" { w.signature("(") }
+        if bad == "open" { w.enter() }
+        if bad == "depth" {
+            let opens: Vec<Open> = []
+            for _ in 0..33 { opens.push(w.array(4)) }
+            while (try opens.pop()).ok() is .Some(o) { w.close(o) }
+        }
+        if bad == "long" { w.raw(Vec.filled<u8>(1_048_576, 1)) }
+        w.text("after")
+        assert !w.end() && w.out.len() == 0
+    }
+    w.begin(Head { kind: CALL, serial: 1, path: "/a", interface: "a.b", member: "C", error: "", to: ":1.2", signature: "" })
+    assert w.end() && w.out.len() > 0 && w.out.len() % 8 == 0
+    let first = w.out.clone()
+    // One begun and not ended is dropped when the next begins.
+    w.begin(Head { kind: CALL, serial: 1, path: "/a", interface: "a.b", member: "Dropped", error: "", to: ":1.2", signature: "s" })
+    w.text("odd length")
+    w.begin(Head { kind: CALL, serial: 1, path: "/a", interface: "a.b", member: "C", error: "", to: ":1.2", signature: "" })
+    assert w.end() && w.out.len() == 2 * first.len()
+    assert w.out.view_range(first.len(), w.out.len()).eq(first)
+}
+
+test "a message of exactly the most bytes goes, one more does not" {
+    for extra in [0u64, 1] {
+        let w = Writer.new()
+        w.begin(Head { kind: SIGNAL, serial: 1, path: "/a", interface: "a.b", member: "C", error: "", to: "", signature: "ay" })
+        w.bytes(Vec.filled<u8>(1_048_576 - w.out.len() - 4 + extra, 1))
+        assert w.end() == (extra == 0)
+    }
+}
+
+test "headers" {
+    let whole = Sent { kind: ERROR, serial: 7, answers: 9, error: "a.b.C", signature: "s", body: body_text("why") }.bytes()
+    let .Some(m) = parse(whole, false) else { std.r#test.fail_msg("refused"); return }
+    assert m.kind == ERROR && m.serial == 7 && m.answers == 9 && m.error.of(whole).eq(b"a.b.C") && m.sender.of(whole).eq(b":1.9")
+    assert m.signature.of(whole).eq(b"s") && m.body.of(whole).eq(body_text("why")) && m.path.len() == 0
+    assert message_len(whole) == whole.len().to_i64()
+    for end in 0..whole.len() {
+        assert message_len(whole.view_range(0, end)) == (if end < 16 { 0 } else { whole.len().to_i64() })
+        assert parse(whole.view_range(0, end), false) is .None
+    }
+    // Without its body, once its fields are there.
+    let fields = fields_end(whole)
+    assert parse(whole.view_range(0, fields), true) is .Some(_) && parse(whole.view_range(0, fields - 8), true) is .None
+    let cases: [(u64, u8); 6] = [(0, 'B'), (0, 'x'), (1, 0), (1, 5), (3, 2), (8, 0)]
+    for (at, x) in cases {
+        let d = whole.clone()
+        d[at] = x
+        assert parse(d, false) is .None
+        // Only the unnumbered one has a length: the big-endian one's is absurd.
+        assert (message_len(d) == -1) == (at != 8)
+    }
+    // Fields 48 bytes long in all here: exactly the most, and 1 more.
+    let room = (134_217_728 - fields_end(whole)).to_u32()
+    let bounds: [(u64, u32, bool); 6] = [(4, room, true), (4, room + 1, false), (12, 67_108_864, true), (12, 67_108_865, false), (4, 134_217_600, true), (4, 134_217_728, false)]
+    for (at, n, good) in bounds {
+        let d = whole.clone()
+        d.put_u32_le(at, n)
+        assert (message_len(d) > 0) == good
+    }
+}
+
+test "a header's wrong names and types are refused" {
+    let good = Sent { kind: CALL, path: "/a", interface: "a.b", member: "C", signature: "s", body: body_text("x") }
+    assert parse(good.bytes(), false) is .Some(_)
+    // Written past the writer's own checks: each name, spoiled in place.
+    for (find, to) in [("/a\0", "/-\0"), ("a.b\0", "a.9\0"), ("C\0", "9\0"), (":1.9\0", ":-.9\0"), ("\x01g\0\x01s", "\x01g\0\x01("), ("\x01\x01o", "\x01\x01s"), ("\x03\x01s", "\x03\x01u")] {
+        let d = good.bytes()
+        let at = d.view_of().find(0, d.len(), find)
+        assert at < d.len()
+        d.copy_from_str(at, to, 0, to.len())
+        // A path may come as a string.
+        assert (parse(d, false) is .Some(_)) == (to == "\x01\x01s")
+    }
+    // A field no one knows yet is stepped over.
+    let d = good.bytes()
+    let at = d.view_of().find(0, d.len(), b"\x07\x01s")
+    d[at] = 99
+    let .Some(m) = parse(d, false) else { std.r#test.fail_msg("refused"); return }
+    assert m.sender.len() == 0 && m.member.of(d).eq(b"C")
+}
+
+test "sd-bus's own messages read to the end" {
+    for hex in [TRAY_HEX, PLAYER_CHANGE_HEX, PLAYER_HEX] {
+        let d = unhex(hex)
+        assert message_len(d) == d.len().to_i64()
+        let .Some(m) = parse(d, false) else { std.r#test.fail_msg("refused"); return }
+        let body = m.body.of(d)
+        let r = Reader.new()
+        r.skip(body, m.signature.of(d))
+        assert r.done(body)
+    }
+}
+
+test "big-endian messages have a length, and are not read" {
+    let d = Vec.zeroed_u8(200)
+    d.copy_from_slice(0, b"B\x04\0\x01\0\0\0\x05\0\0\0\x01\0\0\0\x09", 0, 16)
+    assert message_len(d) == 37 && parse(d, false) is .None
+}
+
+test "a field of another type is refused, but for whole numbers" {
+    let good = Sent { kind: RETURN, answers: 1, signature: "s", body: body_text("x") }.bytes()
+    for (find, to, taken) in [("\x05\x01u", "\x05\x01i", true), ("\x05\x01u", "\x05\x01b", true), ("\x05\x01u", "\x05\x01y", false), ("\x08\x01g", "\x08\x01y", false), ("\x07\x01s", "\x07\x01g", false)] {
+        let d = good.clone()
+        let at = d.view_of().find(0, d.len(), find)
+        assert at < d.len()
+        d.copy_from_str(at, to, 0, to.len())
+        assert (parse(d, false) is .Some(_)) == taken
+    }
+}
+
+test "only what is asked for is written" {
+    let w = Writer.new()
+    w.begin(Head { kind: CALL, serial: 1, path: "/a", interface: "", member: "C", error: "", to: "", signature: "" })
+    assert w.end() && w.out.view_of().eq(b"l\x01\0\x01\0\0\0\0\x01\0\0\0\x26\0\0\0\x01\x01o\0\x02\0\0\0/a\0\0\0\0\0\0\x03\x01s\0\x01\0\0\0C\0\0\0\0\0\0\0\x08\x01g\0\0\0\0\0")
+}
+
+test "an array or text longer than what is there is malformed at once" {
+    // A byte first, so that the end is not where the length says.
+    let d: [u8; 16] = [0; 16]
+    for (n, good) in [(8u32, true), (9, false), (12, false), (20, false), (std.u32.MAX, false)] {
+        std.bytes.store_u32_le_slice(mut d, 4, n)
+        for how in 0..3u64 {
+            let r = Reader { at: 1 }
+            if how == 0 { let _ = r.bytes(d) } else if how == 1 { let _ = r.array(d, 1) } else { let _ = r.text(d) }
+            // A text needs its NUL as well.
+            assert r.bad == (!good || how == 2)
+        }
+    }
+}
+
+test "wrong signatures step over nothing" {
+    let d: [u8; 16] = [0; 16]
+    for s in ["z", "(y", "y)", "{yy", "a"] {
+        let r = Reader.new()
+        r.skip(d, s)
+        assert r.bad
+    }
+}
+
+test "a writer used again starts anew" {
+    let w = Writer.new()
+    w.enter()
+    w.text(b"\xff")
+    w.clear()
+    assert !w.bad && w.depth == 0 && w.out.len() == 0
+    w.enter()
+    w.begin(Head { kind: SIGNAL, serial: 1, path: "/a", interface: "a.b", member: "C", error: "", to: "", signature: "" })
+    assert w.end()
+    // A text that fills it to the last byte.
+    for (most, fits) in [(9u64, true), (8, false)] {
+        let small = Writer { most }
+        small.text("four")
+        assert small.bad == !fits
+    }
+}

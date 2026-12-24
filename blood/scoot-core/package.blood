@@ -1,0 +1,6 @@
+/// scoot's window management: workspaces, scrolling columns, focus and sizes, with no I/O of its own.
+Package {
+    name: "scoot_core"
+    entry: "scoot_core.main"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

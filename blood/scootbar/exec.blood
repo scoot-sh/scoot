@@ -1,0 +1,261 @@
+/// A command that writes what a module shows, a line at a time. It is started
+/// again when it ends, later each time it ends early, and never outlives the
+/// bar. A command that writes without pause is read once a frame: its pipe
+/// fills, and it waits.
+namespace scootbar.exec
+
+const SECOND: u64 = 1_000_000_000
+const FRAME: u64 = 16_000_000
+const FIRST: u64 = SECOND
+const LONGEST: u64 = 60 * SECOND
+/// Lasting this long, the next wait is the first again.
+const STABLE: u64 = 30 * SECOND
+/// The most read once a command has ended.
+const MAX_LAST: u64 = 65_536
+
+/// Lines out of chunks. One that is too long is dropped whole.
+pub struct Lines {
+    priv held: Vec<u8> = []
+    priv skipping: bool = false
+    pub dropped: u64 = 0
+}
+
+pub fn Lines.new() -> Lines { Lines { held: [] } }
+
+/// Takes in `chunk` from `at` on, up to its first newline: true once
+/// `line` is a whole one.
+pub fn Lines.next(mut l: Lines, chunk: [u8], mut at: u64, mut line: Vec<u8>) -> bool {
+    while at < chunk.len() {
+        let from = at
+        while at < chunk.len() && chunk[at] != '\n' { at += 1 }
+        if !l.skipping {
+            if l.held.len() + at - from > scootbar.payload.MAX {
+                l.skipping = true
+                l.dropped += 1
+                l.held.clear()
+            } else { l.held.push_bytes(chunk[from..at]) }
+        }
+        if at == chunk.len() { return false }
+        at += 1
+        if l.skipping { l.skipping = false } else {
+            l.take(mut line)
+            return true
+        }
+    }
+    false
+}
+
+/// What came after the last newline; true if anything did.
+pub fn Lines.last(mut l: Lines, mut line: Vec<u8>) -> bool {
+    let any = !l.skipping && l.held.len() > 0
+    l.skipping = false
+    l.take(mut line)
+    any
+}
+
+priv fn Lines.take(mut l: Lines, mut line: Vec<u8>) {
+    line.clear()
+    line.push_bytes(l.held)
+    l.held.clear()
+}
+
+/// How long to wait before starting again.
+pub struct Backoff { priv wait: u64 }
+
+pub fn Backoff.new() -> Backoff { Backoff { wait: FIRST } }
+
+pub fn Backoff.after(mut b: Backoff, lasted: u64) -> u64 {
+    if lasted >= STABLE { b.wait = FIRST }
+    let wait = b.wait
+    b.wait = std.num.min(b.wait * 2, LONGEST)
+    wait
+}
+
+pub struct Exec {
+    pub name: str = ""
+    /// What it last said.
+    pub shown: scootbar.view.View = scootbar.view.View {}
+    priv fresh: scootbar.view.View = scootbar.view.View {}
+    priv command: Vec<str> = []
+    priv json: bool = false
+    priv text: str = ""
+    /// Started through the guard, so it dies with the bar.
+    priv guarded: bool = false
+    priv child: scootkit.proc.Child = scootkit.proc.Child {}
+    priv timer: i32 = -1
+    priv lines: Lines = Lines.new()
+    priv line: Vec<u8> = []
+    priv ended: bool = false
+    /// Not read until the next frame.
+    priv held: bool = false
+    priv next_read: u64 = 0
+    priv started: u64 = 0
+    priv due: u64 = 0
+    priv backoff: Backoff = Backoff.new()
+    priv said: Option<u64> = .None
+}
+
+/// One that only shows `text`, for the modules without a command.
+pub fn Exec.idle(name: str, text: str) -> Exec {
+    let e = Exec { name: name.clone(), text: text.clone() }
+    scootbar.payload.set_text(mut e.shown.text, std.bytes.of_str(text))
+    e
+}
+
+/// Starts the command at the next turn.
+pub fn Exec.open(name: str, text: str, command: Vec<str>, json: bool, guarded: bool) -> Exec needs { scootkit.sys.Sys } {
+    let e = Exec.idle(name, text)
+    e.command = command.clone()
+    e.json = json
+    e.guarded = guarded
+    e.timer = scootkit.sys.alarm() ?? -1
+    e.arm(0)
+    e
+}
+
+/// Whether it runs just what is asked for, and may be left to.
+pub fn Exec.keeps(e: Exec, name: str, text: str, command: Vec<str>, json: bool) -> bool {
+    if e.name != name || e.text != text || e.json != json || e.command.len() != command.len() { return false }
+    for i in 0..command.len() { if e.command[i] != command[i] { return false } }
+    command.len() > 0
+}
+
+pub fn Exec.close(mut e: Exec) needs { std.os.Libc, scootkit.sys.Sys } {
+    e.child.kill()
+    if e.timer >= 0 { std.os.close_quiet(std.os.from_raw(e.timer)) }
+    e.timer = -1
+    e.command.clear()
+}
+
+priv fn Exec.arm(mut e: Exec, ns: u64) -> bool needs { scootkit.sys.Sys } {
+    try {
+        scootkit.sys.ring(e.timer, ns)?
+        true
+    } catch { std.os.Errno { .. } => false }
+}
+
+/// What to wait for: its words or the timer, and its end.
+pub fn Exec.fds(e: Exec) -> (i32, i32) {
+    if e.child.pid == 0 || e.held { return (e.timer, e.child.ended) }
+    (if e.ended { -1 } else { e.child.out }, e.child.ended)
+}
+
+priv fn Exec.warn(e: Exec, why: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: exec module `${e.name}`: ${why}\n")) }
+
+/// Once a second at most, however often it goes wrong.
+priv fn Exec.may_say(mut e: Exec, now: u64) -> bool {
+    if e.said is .Some(last) && now < last + SECOND { return false }
+    e.said = .Some(now)
+    true
+}
+
+/// Something it waits for is there; true if it shows something new.
+pub fn Exec.ready(mut e: Exec, now: u64) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if e.command.len() == 0 { return false }
+    let spent: [u8; 8] = [0; 8]
+    if e.timer >= 0 { let _ = std.os.Libc.read(e.timer, mut spent) ?? 0 }
+    if e.child.pid == 0 {
+        if now < e.due {
+            // Unarmed, it would never wake: go at once instead.
+            if e.arm(e.due - now) { return false }
+        }
+        e.start(now)
+    }
+    let changed = e.read(now)
+    if e.child.pid != 0 && e.finish(now) { changed = true }
+    changed
+}
+
+priv fn Exec.start(mut e: Exec, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let argv: Vec<str> = []
+    if e.guarded { argv = ["/proc/self/exe", scootkit.proc.GUARD.clone(), "${scootkit.sys.Sys.getpid()}"] }
+    for word in e.command { argv.push(word.clone()) }
+    let failed: Option<i32> = try {
+        e.child = scootkit.proc.start(argv, [], true)?
+        .None
+    } catch { std.os.Errno { code } => .Some(code) }
+    if failed is .Some(code) {
+        let wait = e.backoff.after(0)
+        let hint = if e.guarded { "cannot start `/proc/self/exe` to run" } else { "cannot run" }
+        e.warn("${hint} `${e.command[0]}`: ${std.os.Errno.message(std.os.Errno { code })}; trying again in ${human(wait)}")
+        e.rest(now, wait)
+        return
+    }
+    e.started = now
+    e.next_read = now
+    e.ended = false
+    e.held = false
+}
+
+priv fn Exec.rest(mut e: Exec, now: u64, wait: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    e.due = now + wait
+    if !e.arm(wait) { e.warn("cannot arm its timer") }
+}
+
+priv fn human(ns: u64) -> str { if ns >= SECOND { "${ns / SECOND}s" } else { "${ns / 1_000_000}ms" } }
+
+priv fn Exec.read(mut e: Exec, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    e.held = false
+    if e.child.pid == 0 || e.ended { return false }
+    if now < e.next_read {
+        e.held = e.arm(e.next_read - now)
+        return false
+    }
+    let chunk: [u8; 4096] = [0; 4096]
+    let got: i64 = try { std.os.Libc.read(e.child.out, mut chunk)? } catch {
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { -1 } else { 0 }
+    }
+    if got == 0 { e.ended = true }
+    if got <= 0 { return false }
+    e.next_read = now + FRAME
+    e.hear(chunk[0..got.to_u64()], now)
+}
+
+/// Takes in what it wrote. Of several lines the last one is shown.
+priv fn Exec.hear(mut e: Exec, chunk: [u8], now: u64) -> bool needs { std.os.Libc } {
+    let at: u64 = 0
+    let any = false
+    let wrong = ""
+    while e.lines.next(chunk, mut at, mut e.line) {
+        let why = scootbar.payload.read_line(e.line, e.json, mut e.fresh)
+        if why == "" { any = true } else { wrong = why }
+    }
+    let dropped = e.lines.dropped
+    e.lines.dropped = 0
+    if dropped > 0 && e.may_say(now) { e.warn("dropped ${dropped} line(s) longer than ${scootbar.payload.MAX} bytes") }
+    if wrong != "" && e.may_say(now) { e.warn("ignored a line: ${wrong}") }
+    any && e.take()
+}
+
+priv fn Exec.take(mut e: Exec) -> bool {
+    if e.fresh.same(e.shown) { return false }
+    e.shown.become(e.fresh)
+    true
+}
+
+/// If it has ended: its last words, then the wait for the next start.
+priv fn Exec.finish(mut e: Exec, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let over = e.child.over(false)
+    if over is .None && e.ended && e.child.ended < 0 {
+        // Nothing would tell of its end: it has nothing more to say.
+        let _ = scootkit.sys.Sys.kill(0 - e.child.pid, 9) ?? 0
+        over = e.child.over(true)
+    }
+    let .Some(status) = over else { return false }
+    let changed = false
+    let chunk: [u8; 4096] = [0; 4096]
+    let drained: u64 = 0
+    while drained < MAX_LAST {
+        let got = std.os.Libc.read(e.child.out, mut chunk) ?? 0
+        if got <= 0 { break }
+        drained += got.to_u64()
+        if e.hear(chunk[0..got.to_u64()], now) { changed = true }
+    }
+    e.child.shut()
+    if e.lines.last(mut e.line) && scootbar.payload.read_line(e.line, e.json, mut e.fresh) == "" && e.take() { changed = true }
+    let wait = e.backoff.after(now - std.num.min(e.started, now))
+    if e.may_say(now) { e.warn("the command ended (${scootkit.proc.how(status)}${scootkit.proc.meaning(status)}); starting it again in ${human(wait)}") }
+    e.held = false
+    e.rest(now, wait)
+    changed
+}

@@ -1,0 +1,34 @@
+left = ["launch", "workspaces", "said"]
+center = ["bare", "count"]
+right = ["json", "quiet", "window-title", "clock"]
+[clock]
+format = "x"
+on-click = { exec = ["sh", "-c", "echo clock >> @W/ran"] }
+[workspaces]
+on-scroll-up = "previous"
+on-scroll-down = "next"
+on-right-click = "activate 1"
+[window-title]
+on-middle-click = { exec = ["/no/such/program"] }
+[button.launch]
+text = "  Menu\t"
+icon = "w"
+margin = 7
+on-click = { exec = ["sh", "-c", "echo \"click $*\" >> @W/ran", "sh", "a b", ""] }
+on-right-click = { exec = ["sh", "-c", "echo right >> @W/ran"] }
+on-middle-click = { exec = ["sh", "-c", "echo middle >> @W/ran"] }
+on-scroll-up = { exec = ["sh", "-c", "echo up >> @W/ran"] }
+[button.bare]
+icon-path = "M4 4H20V20H4z"
+[push.said]
+placeholder = "-"
+[push.quiet]
+icon = "q"
+show-text = false
+[exec.count]
+command = ["sh", "-c", "echo start >> @W/starts; echo one; sleep 0.3; echo two; echo ' @LAST '; exec sleep 1000"]
+[exec.json]
+command = ["sh", "-c", "echo '{\"text\":\"j\",\"class\":\"warn\",\"icon\":\"z\",\"tooltip\":\"tip\"}'; echo 'not json'; exec sleep 1000"]
+format = "json"
+[colors]
+hover = "#40e0a0"

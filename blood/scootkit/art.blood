@@ -1,0 +1,341 @@
+/// Path icons: SVG path data on a 24 by 24 square, filled, rasterized once
+/// for each size it is drawn at.
+namespace scootkit.art
+
+pub struct Bad { pub at: u64, pub why: str }
+
+@derive(Copy, Eq)
+priv enum Step { Move, Line, Cubic, Close }
+
+@derive(Copy, Eq)
+priv struct Seg {
+    step: Step
+    ax: f32 = 0.0
+    ay: f32 = 0.0
+    bx: f32 = 0.0
+    by: f32 = 0.0
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+@derive(Copy)
+priv struct Mask {
+    art: u32
+    side: i64
+    at: u64
+}
+
+pub struct Arts {
+    priv segs: Vec<Seg>
+    /// Where each icon's segments end.
+    priv ends: Vec<u64>
+    priv masks: Vec<Mask>
+    priv coverage: Vec<u8>
+    priv cells: Vec<f32>
+}
+
+const VIEW: f32 = 24.0
+const MAX_BYTES: u64 = 16_384
+const MAX_SEGS: u64 = 4096
+const MAX_SIDE: i64 = 512
+const MAX_COVERAGE: u64 = 1_048_576
+
+pub fn Arts.new() -> Arts { Arts { segs: [], ends: [], masks: [], coverage: [], cells: [] } }
+
+/// Forgets every icon.
+/// Whether both hold the same icons in the same order.
+pub fn Arts.same(a: Arts, b: Arts) -> bool { a.ends == b.ends && a.segs == b.segs }
+
+pub fn Arts.clear(mut a: Arts) {
+    a.segs.clear()
+    a.ends.clear()
+    a.masks.clear()
+    a.coverage.clear()
+}
+
+/// Reads `d` and returns the icon's number.
+pub fn Arts.add(mut a: Arts, d: str) -> u32 fails { Bad } {
+    let start = a.segs.len()
+    let bytes = std.bytes.of_str(d)
+    if bytes.len() > MAX_BYTES { fail Bad { at: MAX_BYTES, why: "path data too long (at most ${MAX_BYTES} bytes)" } }
+    let scan = Scan {}
+    let failed: Option<Bad> = try {
+        scan.path(bytes, mut a.segs, start)?
+        .None
+    } catch { Bad { at, why } => .Some(Bad { at, why }) }
+    if move failed is .Some(bad) {
+        a.segs.truncate(start)
+        fail bad
+    }
+    a.ends.push(a.segs.len())
+    (a.ends.len() - 1).to_u32()
+}
+
+priv struct Scan {
+    at: u64 = 0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    start_x: f32 = 0.0
+    start_y: f32 = 0.0
+    /// The last curve's second control point, which S and T mirror.
+    hand_x: f32 = 0.0
+    hand_y: f32 = 0.0
+    /// The command the hand belongs to: C or Q, else 0.
+    hand: u8 = 0
+}
+
+priv fn space(c: u8) -> bool { c == ' ' || c == 9 || c == 10 || c == 12 || c == 13 }
+
+priv fn digit(d: [u8], at: u64) -> bool { at < d.len() && d[at] >= '0' && d[at] <= '9' }
+
+/// Passes blanks, and one comma where `comma`.
+priv fn Scan.blanks(mut s: Scan, d: [u8], comma: bool) {
+    while s.at < d.len() && space(d[s.at]) { s.at += 1 }
+    if comma && s.at < d.len() && d[s.at] == ',' {
+        s.at += 1
+        while s.at < d.len() && space(d[s.at]) { s.at += 1 }
+    }
+}
+
+priv fn Scan.number(mut s: Scan, d: [u8]) -> f32 fails { Bad } {
+    let from = s.at
+    if s.at < d.len() && (d[s.at] == '-' || d[s.at] == '+') { s.at += 1 }
+    let digits: u64 = 0
+    while digit(d, s.at) {
+        s.at += 1
+        digits += 1
+    }
+    if s.at < d.len() && d[s.at] == '.' {
+        s.at += 1
+        while digit(d, s.at) {
+            s.at += 1
+            digits += 1
+        }
+    }
+    if digits == 0 { fail Bad { at: from, why: "expected a number" } }
+    if s.at < d.len() && (d[s.at] == 'e' || d[s.at] == 'E') {
+        s.at += 1
+        if s.at < d.len() && (d[s.at] == '-' || d[s.at] == '+') { s.at += 1 }
+        if !digit(d, s.at) { fail Bad { at: s.at, why: "an exponent needs digits" } }
+        while digit(d, s.at) { s.at += 1 }
+    }
+    let skip: u64 = if d[from] == '+' { 1 } else { 0 }
+    let text = std.text.from_utf8_lossy(d[from + skip..s.at])
+    let value = std.num.parse_f64(text) catch { _ => fail Bad { at: from, why: "expected a number" } }
+    if !(value >= -1000000.0 && value <= 1000000.0) { fail Bad { at: from, why: "a number out of range (at most 1000000)" } }
+    value.to_f32()
+}
+
+priv fn Scan.pair(mut s: Scan, d: [u8], ox: f32, oy: f32, comma: bool) -> (f32, f32) fails { Bad } {
+    s.blanks(d, comma)
+    let x = s.number(d)? + ox
+    s.blanks(d, true)
+    let y = s.number(d)? + oy
+    (x, y)
+}
+
+priv fn Scan.path(mut s: Scan, d: [u8], mut out: Vec<Seg>, start: u64) fails { Bad } {
+    s.blanks(d, false)
+    if s.at >= d.len() || d[s.at] != 'M' && d[s.at] != 'm' { fail Bad { at: s.at, why: "path data starts with M or m" } }
+    let draws = false
+    while true {
+        s.blanks(d, false)
+        if s.at >= d.len() { break }
+        let letter = d[s.at]
+        s.at += 1
+        if letter == 'Z' || letter == 'z' {
+            out.push(Seg { step: .Close })
+            out.push(Seg { step: .Move, x: s.start_x, y: s.start_y })
+            s.x = s.start_x
+            s.y = s.start_y
+            s.hand = 0
+            continue
+        }
+        while true {
+            if out.len() - start >= MAX_SEGS { fail Bad { at: s.at, why: "too many segments (at most ${MAX_SEGS})" } }
+            s.command(d, letter, mut out)?
+            if letter != 'M' && letter != 'm' { draws = true }
+            // More numbers repeat the command; after a move they are lines.
+            let back = s.at
+            s.blanks(d, true)
+            let more = digit(d, s.at) || s.at < d.len() && (d[s.at] == '.' || d[s.at] == '-' || d[s.at] == '+')
+            if !more {
+                s.at = back
+                break
+            }
+            if letter == 'M' { letter = 'L' }
+            if letter == 'm' { letter = 'l' }
+        }
+    }
+    if !draws { fail Bad { at: d.len(), why: "the path draws nothing" } }
+}
+
+priv fn Scan.command(mut s: Scan, d: [u8], letter: u8, mut out: Vec<Seg>) fails { Bad } {
+    let relative = letter >= 'a'
+    let upper = if relative { letter - 32 } else { letter }
+    let ox = if relative { s.x } else { 0.0 }
+    let oy = if relative { s.y } else { 0.0 }
+    let hand: u8 = 0
+    if upper == 'M' || upper == 'L' || upper == 'H' || upper == 'V' {
+        if upper == 'H' {
+            s.blanks(d, false)
+            s.x = s.number(d)? + ox
+        } else if upper == 'V' {
+            s.blanks(d, false)
+            s.y = s.number(d)? + oy
+        } else {
+            let (x, y) = s.pair(d, ox, oy, false)?
+            s.x = x
+            s.y = y
+        }
+        if upper == 'M' {
+            s.start_x = s.x
+            s.start_y = s.y
+        }
+        out.push(Seg { step: if upper == 'M' { .Move } else { .Line }, x: s.x, y: s.y })
+    } else if upper == 'C' || upper == 'S' {
+        let first = if upper == 'C' { s.pair(d, ox, oy, false)? } else if s.hand == 'C' { (2.0 * s.x - s.hand_x, 2.0 * s.y - s.hand_y) } else { (s.x, s.y) }
+        let (ax, ay) = first
+        let (bx, by) = s.pair(d, ox, oy, upper == 'C')?
+        let (x, y) = s.pair(d, ox, oy, true)?
+        out.push(Seg { step: .Cubic, ax, ay, bx, by, x, y })
+        s.hand_x = bx
+        s.hand_y = by
+        s.x = x
+        s.y = y
+        hand = 'C'
+    } else if upper == 'Q' || upper == 'T' {
+        let control = if upper == 'Q' { s.pair(d, ox, oy, false)? } else if s.hand == 'Q' { (2.0 * s.x - s.hand_x, 2.0 * s.y - s.hand_y) } else { (s.x, s.y) }
+        let (qx, qy) = control
+        let (x, y) = s.pair(d, ox, oy, upper == 'Q')?
+        let two: f32 = 2.0 / 3.0
+        out.push(Seg { step: .Cubic, ax: s.x + two * (qx - s.x), ay: s.y + two * (qy - s.y), bx: x + two * (qx - x), by: y + two * (qy - y), x, y })
+        s.hand_x = qx
+        s.hand_y = qy
+        s.x = x
+        s.y = y
+        hand = 'Q'
+    } else {
+        fail Bad { at: s.at - 1, why: if upper == 'A' { "arcs are not drawn yet" } else { "not a path command" } }
+    }
+    s.hand = hand
+}
+
+/// The side of an icon beside text at `em` pixels.
+pub fn side(em: f32) -> i64 { std.num.max(em.round().to_i64(), 1) }
+
+/// Draws icon `art`, `side` square with its left edge at `x`, centred in
+/// `height`; only what falls in `clip`.
+pub fn Arts.draw(mut a: Arts, mut tile: scootkit.tile.Tile, art: u32, side: i64, x: i64, height: i64, color: scootkit.tile.Color, clip: scootkit.tile.Span) {
+    if art.to_u64() >= a.ends.len() || side <= 0 || side > MAX_SIDE { return }
+    let at = a.mask(art, side)
+    let top = (height - side) / 2
+    let lo = std.num.max(clip.lo, tile.span.lo)
+    let hi = std.num.min(clip.hi, tile.span.hi)
+    for y in 0..side {
+        if top + y < 0 || top + y >= height { continue }
+        for gx in 0..side {
+            let px = x + gx
+            if px >= lo && px < hi { tile.blend(px, top + y, a.coverage[at + (y * side + gx).to_u64()].to_u32(), color) }
+        }
+    }
+}
+
+/// Where the coverage of `art` at `side` starts.
+priv fn Arts.mask(mut a: Arts, art: u32, side: i64) -> u64 {
+    for m in a.masks { if m.art == art && m.side == side { return m.at } }
+    if a.coverage.len() > MAX_COVERAGE {
+        a.coverage.clear()
+        a.masks.clear()
+    }
+    let area = scootkit.font.Area { stride: side.to_u64() + 2, height: side }
+    a.cells.clear()
+    for _ in 0..area.stride * side.to_u64() { a.cells.push(0.0) }
+    let k = side.to_f32() / VIEW
+    let (x, y): (f32, f32) = (0.0, 0.0)
+    let (sx, sy): (f32, f32) = (0.0, 0.0)
+    let from: u64 = if art == 0 { 0 } else { a.ends[art.to_u64() - 1] }
+    for i in from..a.ends[art.to_u64()] {
+        let s = a.segs[i]
+        match s.step {
+            .Move => {
+                area.line(mut a.cells, x, y, sx, sy)
+                x = s.x * k
+                y = s.y * k
+                sx = x
+                sy = y
+            }
+            .Line => {
+                area.line(mut a.cells, x, y, s.x * k, s.y * k)
+                x = s.x * k
+                y = s.y * k
+            }
+            .Cubic => {
+                area.cubic(mut a.cells, x, y, s.ax * k, s.ay * k, s.bx * k, s.by * k, s.x * k, s.y * k)
+                x = s.x * k
+                y = s.y * k
+            }
+            .Close => {
+                area.line(mut a.cells, x, y, sx, sy)
+                x = sx
+                y = sy
+            }
+        }
+    }
+    area.line(mut a.cells, x, y, sx, sy)
+    let at = a.coverage.len()
+    for row in 0..side.to_u64() {
+        let sum: f32 = 0.0
+        for col in 0..side.to_u64() {
+            sum += a.cells[row * area.stride + col]
+            a.coverage.push((std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8())
+        }
+    }
+    a.masks.push(Mask { art, side, at })
+    at
+}
+
+priv fn why(d: str) -> str {
+    let a = Arts.new()
+    try { let _ = a.add(d)?; "" } catch { Bad { why, .. } => why }
+}
+
+/// The covered pixels, in whole pixels, of `d` drawn 24 wide.
+priv fn covered(d: str) -> f32 fails { Bad } {
+    let a = Arts.new()
+    let art = a.add(d)?
+    let at = a.mask(art, 24)
+    let sum: f32 = 0.0
+    for i in 0..576 { sum += a.coverage[at + i].to_f32() / 255.0 }
+    sum
+}
+
+test "a square is its area, however it is written" {
+    for d in ["M2 3H12V13H2Z", "m2,3 10,0 0,10 -10,0z", "M2 3L12 3 12 13 2 13", "M2 3h10v10h-10z"] {
+        let got = covered(d)?
+        assert got > 99.9 && got < 100.1
+    }
+}
+
+test "a hole drawn the other way is not filled" {
+    let got = covered("M0 0H20V20H0zM5 5V15H15V5z")?
+    assert got > 299.9 && got < 300.1
+}
+
+test "curves close to their area" {
+    // A circle of radius 8 from four cubics; the same by S.
+    let round = covered("M12 4C16.42 4 20 7.58 20 12C20 16.42 16.42 20 12 20C7.58 20 4 16.42 4 12C4 7.58 7.58 4 12 4z")?
+    assert round > 200.0 && round < 202.0
+    let short = covered("M12 4C16.42 4 20 7.58 20 12S16.42 20 12 20S4 16.42 4 12S7.58 4 12 4z")?
+    assert std.f32.abs(round - short) < 0.5
+    let hill = covered("M0 20Q12 0 24 20z")?
+    assert hill > 158.0 && hill < 162.0
+}
+
+test "bad path data says what is wrong" {
+    let cases: [(str, str); 6] = [
+        ("", "path data starts"), ("L1 1", "path data starts"), ("M1", "expected a number"),
+        ("M1 1", "the path draws nothing"), ("M1 1 X", "not a path command"), ("M1 1L1e 2", "an exponent"),
+    ]
+    for (d, want) in cases { assert why(d).starts_with(want) }
+}

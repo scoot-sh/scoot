@@ -1,0 +1,200 @@
+/// A strip of the bar being painted: premultiplied BGRA, in private memory,
+/// so a stopped or hostile compositor cannot fault it. A strip holds only
+/// what is being redrawn; its pixels go to the shared file with `pwrite`.
+namespace scootkit.tile
+
+@derive(Copy, Eq)
+pub struct Color {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+}
+
+/// Device pixels, `lo..hi`.
+@derive(Copy, Eq)
+pub struct Span {
+    pub lo: i64
+    pub hi: i64
+}
+
+pub struct Tile {
+    pub pixels: Vec<u8>
+    pub span: Span
+    pub height: i64
+}
+
+pub fn Tile.new() -> Tile { Tile { pixels: [], span: Span { lo: 0, hi: 0 }, height: 0 } }
+
+/// Aims the tile at `span`. Its pixels are stale until `background`.
+pub fn Tile.aim(mut t: Tile, span: Span, height: i64) {
+    t.span = span
+    t.height = height
+    t.pixels.resize_u8(((span.hi - span.lo) * height * 4).to_u64(), 0)
+}
+
+priv fn div255(x: u32) -> u32 { (x + 127) / 255 }
+
+/// How much of a pixel a quarter circle covers, 0 to 255: `dx` and `dy` run
+/// from the circle's centre to the pixel's.
+pub fn corner(radius: i64, dx: f64, dy: f64) -> u32 {
+    let inside = radius.to_f64() + 0.5 - (dx * dx + dy * dy).sqrt()
+    if inside <= 0.0 { 0 } else if inside >= 1.0 { 255 } else { (inside * 255.0 + 0.5).to_u32() }
+}
+
+/// The distance from the corner circle's centre along one axis, or a
+/// negative number between the corners.
+priv fn reach(at: i64, length: i64, radius: i64) -> f64 {
+    if at < radius {
+        radius.to_f64() - (at.to_f64() + 0.5)
+    } else if at >= length - radius {
+        at.to_f64() + 0.5 - (length - radius).to_f64()
+    } else {
+        -1.0
+    }
+}
+
+/// The bar's own ground: a rounded rectangle `width` wide at `alpha`, and
+/// nothing outside its corners.
+@derive(Copy)
+pub struct Ground {
+    pub width: i64
+    pub radius: i64
+    pub color: Color
+    pub alpha: u32
+}
+
+priv fn Ground.pixel(g: Ground, x: i64, y: i64, height: i64) -> u32 {
+    let dy = reach(y, height, g.radius)
+    if dy >= 0.0 && (x < g.radius || x >= g.width - g.radius) {
+        let c = corner(g.radius, reach(x, g.width, g.radius), dy)
+        if c < 255 { return shade(g.color, div255(g.alpha * c)) }
+    }
+    shade(g.color, g.alpha)
+}
+
+/// Lays the ground under everything.
+pub fn Tile.background(mut t: Tile, g: Ground) {
+    let whole = shade(g.color, g.alpha)
+    let at: u64 = 0
+    for y in 0..t.height {
+        let turns = reach(y, t.height, g.radius) >= 0.0
+        for x in t.span.lo..t.span.hi {
+            t.pixels.put_u32_le(at, if turns && (x < g.radius || x >= g.width - g.radius) { g.pixel(x, y, t.height) } else { whole })
+            at += 4
+        }
+    }
+}
+
+/// Puts the ground back in a rounded shape, over what was drawn there. Each
+/// row takes the ground at the shape's middle.
+pub fn Tile.uncover(mut t: Tile, x: Span, y: Span, radius: i64, g: Ground) {
+    let r = round_by(x, y, radius)
+    for py in std.num.max(y.lo, 0)..std.num.min(y.hi, t.height) {
+        let pixel = g.pixel(x.lo + (x.hi - x.lo) / 2, py, t.height)
+        for px in std.num.max(x.lo, t.span.lo)..std.num.min(x.hi, t.span.hi) {
+            let c = covered(px, py, x, y, r)
+            let at = ((py * (t.span.hi - t.span.lo) + px - t.span.lo) * 4).to_u64()
+            for i: u64 in 0..4 {
+                let (new, old) = (pixel >> (i * 8).to_u32() & 0xff, t.pixels[at + i].to_u32())
+                t.pixels[at + i] = div255(new * c + old * (255 - c)).to_u8()
+            }
+        }
+    }
+}
+
+priv fn shade(c: Color, alpha: u32) -> u32 {
+    div255(c.b.to_u32() * alpha) | div255(c.g.to_u32() * alpha) << 8 | div255(c.r.to_u32() * alpha) << 16 | alpha << 24
+}
+
+/// Mixes `color` over the pixel at `x`, `y`; outside the tile, nothing.
+pub fn Tile.blend(mut t: Tile, x: i64, y: i64, coverage: u32, color: Color) {
+    if coverage == 0 || x < t.span.lo || x >= t.span.hi || y < 0 || y >= t.height { return }
+    let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
+    let under = std.bytes.load_u32_le(t.pixels, at)
+    let keep = 255 - coverage
+    let b = div255(color.b.to_u32() * coverage + (under & 0xff) * keep)
+    let g = div255(color.g.to_u32() * coverage + (under >> 8 & 0xff) * keep)
+    let r = div255(color.r.to_u32() * coverage + (under >> 16 & 0xff) * keep)
+    let a = div255(255 * coverage + (under >> 24) * keep)
+    t.pixels.put_u32_le(at, b | g << 8 | r << 16 | a << 24)
+}
+
+/// A filled shape `x` by `y`, its corners rounded by up to `radius`.
+pub fn Tile.pill(mut t: Tile, x: Span, y: Span, radius: i64, color: Color) { t.round(x, y, radius, color, 255) }
+
+priv fn round_by(x: Span, y: Span, radius: i64) -> i64 { std.num.max(std.num.min(radius, std.num.min((x.hi - x.lo) / 2, (y.hi - y.lo) / 2)), 0) }
+
+/// How much of pixel `px`, `py` a rounded shape covers.
+priv fn covered(px: i64, py: i64, x: Span, y: Span, r: i64) -> u32 {
+    if px < x.lo || px >= x.hi || py < y.lo || py >= y.hi { return 0 }
+    if r == 0 { return 255 }
+    let (dx, dy) = (reach(px - x.lo, x.hi - x.lo, r), reach(py - y.lo, y.hi - y.lo, r))
+    if dx >= 0.0 && dy >= 0.0 { corner(r, dx, dy) } else { 255 }
+}
+
+/// The same at `alpha` of 255.
+pub fn Tile.round(mut t: Tile, x: Span, y: Span, radius: i64, color: Color, alpha: u32) {
+    let r = round_by(x, y, radius)
+    for py in y.lo..y.hi {
+        for px in std.num.max(x.lo, t.span.lo)..std.num.min(x.hi, t.span.hi) { t.blend(px, py, div255(covered(px, py, x, y, r) * alpha), color) }
+    }
+}
+
+/// The outline of such a shape, `width` wide and inside it.
+pub fn Tile.ring(mut t: Tile, x: Span, y: Span, radius: i64, width: i64, color: Color) {
+    let r = round_by(x, y, radius)
+    let wide = std.num.min(width, std.num.min((x.hi - x.lo + 1) / 2, (y.hi - y.lo + 1) / 2))
+    let (ix, iy) = (Span { lo: x.lo + wide, hi: x.hi - wide }, Span { lo: y.lo + wide, hi: y.hi - wide })
+    let ir = round_by(ix, iy, r - wide)
+    for py in y.lo..y.hi {
+        for px in std.num.max(x.lo, t.span.lo)..std.num.min(x.hi, t.span.hi) {
+            let (all, hole) = (covered(px, py, x, y, r), covered(px, py, ix, iy, ir))
+            if all > hole { t.blend(px, py, all - hole, color) }
+        }
+    }
+}
+
+pub fn Tile.pixel(t: Tile, x: i64, y: i64) -> u32 {
+    std.bytes.load_u32_le(t.pixels, ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64())
+}
+
+test "the ground is premultiplied and its corners are clear" {
+    let t = Tile.new()
+    t.aim(Span { lo: 0, hi: 100 }, 28)
+    t.background(Ground { width: 100, radius: 14, color: Color { r: 0x1e, g: 0x1e, b: 0x2e }, alpha: 219 })
+    assert t.pixel(0, 0) == 0 && t.pixel(99, 27) == 0
+    assert t.pixel(50, 0) >> 24 == 219
+    assert t.pixel(50, 14) & 0xff == 40
+}
+
+test "a strip paints what the whole bar would have there" {
+    let whole = Tile.new()
+    whole.aim(Span { lo: 0, hi: 60 }, 20)
+    let part = Tile.new()
+    part.aim(Span { lo: 7, hi: 31 }, 20)
+    let ink = Color { r: 249, g: 226, b: 175 }
+    whole.background(Ground { width: 60, radius: 9, color: Color { r: 30, g: 30, b: 46 }, alpha: 219 })
+    part.background(Ground { width: 60, radius: 9, color: Color { r: 30, g: 30, b: 46 }, alpha: 219 })
+    whole.pill(Span { lo: 3, hi: 25 }, Span { lo: 4, hi: 16 }, 99, ink)
+    part.pill(Span { lo: 3, hi: 25 }, Span { lo: 4, hi: 16 }, 99, ink)
+    let same = true
+    for y: i64 in 0..20 {
+        for x: i64 in 7..31 { if whole.pixel(x, y) != part.pixel(x, y) { same = false } }
+    }
+    assert same
+}
+
+test "a ring is its shape less a smaller one" {
+    let t = Tile.new()
+    t.aim(Span { lo: 0, hi: 30 }, 20)
+    t.ring(Span { lo: 5, hi: 25 }, Span { lo: 2, hi: 18 }, 5, 2, Color { r: 255, g: 255, b: 255 })
+    assert t.pixel(5, 2) == 0 && t.pixel(15, 2) == 0xffffffff && t.pixel(15, 3) == 0xffffffff && t.pixel(15, 4) == 0
+    assert t.pixel(5, 10) == 0xffffffff && t.pixel(7, 10) == 0 && t.pixel(24, 10) == 0xffffffff && t.pixel(25, 10) == 0
+    // The hole's own corner is as smooth as the outside.
+    assert t.pixel(8, 4) >> 24 > 90 && t.pixel(8, 4) >> 24 < 120
+    // Thicker than it is tall: filled, and no hole turned inside out.
+    t.aim(Span { lo: 0, hi: 30 }, 20)
+    for x: i64 in 0..30 { for y: i64 in 0..20 { t.pixels.put_u32_le(((y * 30 + x) * 4).to_u64(), 0) } }
+    t.ring(Span { lo: 5, hi: 25 }, Span { lo: 2, hi: 5 }, 0, 9, Color { r: 255, g: 255, b: 255 })
+    assert t.pixel(5, 2) == 0xffffffff && t.pixel(15, 3) == 0xffffffff && t.pixel(15, 5) == 0
+}

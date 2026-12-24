@@ -1,0 +1,813 @@
+/// `bar.toml`: what the bar shows and how it looks. The keys, their limits
+/// and their defaults are the Rust bar's. A key this bar does not know yet is
+/// refused by name, never ignored.
+namespace scootbar.config
+
+/// The modules, in the order of their ids here.
+pub const SPACES: u64 = 0
+pub const TIME: u64 = 1
+pub const POWER: u64 = 2
+pub const VOLUME: u64 = 3
+pub const MICROPHONE: u64 = 4
+pub const LIGHT: u64 = 5
+pub const TITLE: u64 = 6
+pub const MAP: u64 = 7
+pub const NET: u64 = 8
+/// The power menu; `POWER` is the battery.
+pub const EXIT: u64 = 9
+/// From here on, the config's own.
+pub const BUILT: u64 = 10
+pub const COUNT: u64 = 40
+/// Each module's own actions; `#` marks one that takes a number.
+const ACTIONS: [str; 10] = ["activate# activate-position# previous next", "", "", "raise lower toggle-mute set#", "raise lower toggle-mute set#", "raise lower set#", "activate close", "focus# previous next", "menu connect#", "lock logout suspend reboot poweroff popup"]
+
+/// What the pointer can do to a module.
+pub const TRIGGERS: [str; 5] = ["click", "right-click", "middle-click", "scroll-up", "scroll-down"]
+pub const CLICK: u64 = 0
+pub const RIGHT: u64 = 1
+pub const MIDDLE: u64 = 2
+pub const UP: u64 = 3
+pub const DOWN: u64 = 4
+
+@derive(Copy, Eq)
+pub enum Does {
+    /// An action of the module.
+    Act
+    /// Starts a command.
+    Run
+    /// Ends the scoot session.
+    Quit
+}
+
+@derive(Eq)
+pub struct Bind {
+    pub module: u64
+    pub trigger: u64
+    pub does: Does
+    pub action: str = ""
+    pub arg: Option<i64> = .None
+    pub argv: Vec<str> = []
+}
+
+/// The actions of module `m`, as a list that names them.
+pub fn actions(m: u64) -> str { if m >= BUILT { "" } else { ACTIONS[m].replace("#", "") } }
+
+/// Whether module `m` has `action`, and then whether that takes a number.
+pub fn takes(m: u64, action: str) -> Option<bool> {
+    // The mark is this list's own, no part of a name.
+    if m >= BUILT || action == "" || action.contains("#") { return .None }
+    for a in std.text.split(ACTIONS[m], " ") {
+        if a == action { return .Some(false) }
+        if a == "${action}#" { return .Some(true) }
+    }
+    .None
+}
+pub const NAMES: [str; 10] = ["workspaces", "clock", "battery", "volume", "microphone", "brightness", "window-title", "minimap", "network", "power"]
+
+@derive(Copy, Eq)
+pub enum Shape {
+    Rect
+    Pill
+    Circle
+    Square
+}
+
+@derive(Copy)
+pub struct Look {
+    pub bottom: bool = false
+    pub layer: u32 = 2
+    pub exclusive: bool = true
+    pub height: i64 = 28
+    /// Top, right, bottom, left.
+    pub margin: [i64; 4] = [0, 0, 0, 0]
+    /// The margin follows the compositor's layout gap.
+    pub follow_gap: bool = false
+    pub radius: i64 = 0
+    pub alpha: u32 = 255
+    pub padding: i64 = 8
+    pub spacing: i64 = 0
+    pub font_size: i64 = 14
+    pub background: scootkit.tile.Color = scootkit.tile.Color { r: 0x1e, g: 0x1e, b: 0x2e }
+    pub foreground: scootkit.tile.Color = scootkit.tile.Color { r: 0xcd, g: 0xd6, b: 0xf4 }
+    pub accent: scootkit.tile.Color = scootkit.tile.Color { r: 0xf9, g: 0xe2, b: 0xaf }
+    /// A module that can be clicked, under the pointer; unsaid, the accent.
+    pub hover: Option<scootkit.tile.Color> = .None
+    pub urgent: scootkit.tile.Color = scootkit.tile.Color { r: 0xf3, g: 0x8b, b: 0xa8 }
+    pub dim: scootkit.tile.Color = scootkit.tile.Color { r: 0x6c, g: 0x70, b: 0x86 }
+    /// Extra room on each side of each module.
+    pub around: [i64; 40] = [0; 40]
+    pub pill: Shape = .Square
+    pub pill_radius: i64 = 3
+    pub pill_inset: i64 = 6
+    pub item_gap: i64 = 3
+    pub disc: bool = true
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    pub module: u64
+    pub section: scootbar.layout.Section
+}
+
+pub struct Config {
+    pub look: Look
+    pub places: Vec<Place>
+    /// The font file; empty looks in the usual places.
+    pub font: str
+    pub format: str
+    pub battery: scootbar.battery.Settings = scootbar.battery.Settings {}
+    pub volume: scootbar.volume.Settings = scootbar.volume.Settings {}
+    pub microphone: scootbar.volume.Settings = scootbar.volume.Settings {}
+    pub light: scootbar.light.Settings = scootbar.light.Settings {}
+    pub title: scootbar.windows.Settings = scootbar.windows.Settings {}
+    pub map: scootbar.minimap.Settings = scootbar.minimap.Settings {}
+    pub network: scootbar.network.Settings = scootbar.network.Settings {}
+    pub power: scootbar.power.Settings = scootbar.power.Settings {}
+    pub customs: Vec<scootbar.custom.Custom> = []
+    pub binds: Vec<Bind> = []
+    /// What to run when the battery gets low.
+    pub on_low: Vec<str> = []
+    /// The file it came from, to tell a reload that changes nothing.
+    pub source: Vec<u8> = []
+    /// Every path icon the bar draws; the first four are the speakers.
+    pub arts: scootkit.art.Arts = scootkit.art.Arts.new()
+    pub bell: u32 = 0xffffffff
+    pub moon: u32 = 0xffffffff
+}
+
+/// Whether both ask the same of every module and of the bar's place on the
+/// screen, so that only colors, sizes and letters may differ. A new setting
+/// that is no such thing belongs in here.
+pub fn Config.only_style(c: Config, d: Config) -> bool {
+    let (l, m) = (c.look, d.look)
+    l.bottom == m.bottom && l.layer == m.layer && l.exclusive == m.exclusive && l.height == m.height && l.margin == m.margin
+        && l.pill == m.pill && l.pill_radius == m.pill_radius && l.pill_inset == m.pill_inset && l.item_gap == m.item_gap && l.disc == m.disc
+        && c.places == d.places && c.format == d.format && c.battery == d.battery && c.volume == d.volume && c.microphone == d.microphone
+        && c.light == d.light && c.title == d.title && c.map == d.map && c.network == d.network && c.power == d.power && c.customs == d.customs
+        && c.binds == d.binds && c.on_low == d.on_low && c.arts.same(d.arts)
+}
+
+pub fn Config.name(c: Config, m: u64) -> str { if m < BUILT { NAMES[m].clone() } else { c.customs[m - BUILT].name.clone() } }
+
+priv fn Config.find(c: Config, name: str) -> Option<u64> {
+    if NAMES.find_index({ n => n == name }) is .Some(m) { return .Some(m) }
+    let .Some(i) = c.customs.find_index({ u => u.name == name }) else { return .None }
+    .Some(BUILT + i)
+}
+
+pub fn Config.bound(c: Config, m: u64, trigger: u64) -> Option<u64> { c.binds.find_index { b => b.module == m && b.trigger == trigger } }
+
+/// Whether the config binds anything to module `m`.
+pub fn Config.tinted(c: Config, m: u64) -> bool { m != MAP && c.binds.any { b => b.module == m } }
+
+/// A color by what a view says of itself.
+pub fn Look.ink(l: Look, class: scootbar.view.Class) -> scootkit.tile.Color {
+    match class { .Normal => l.foreground, .Warn => l.accent, .Urgent => l.urgent, .Muted => l.dim }
+}
+
+const BATTERY_ICON: str = "M4 7C2.9 7 2 7.9 2 9L2 15C2 16.1 2.9 17 4 17L18 17C19.1 17 20 16.1 20 15L20 9C20 7.9 19.1 7 18 7zM4.5 9L17.5 9C17.8 9 18 9.2 18 9.5L18 14.5C18 14.8 17.8 15 17.5 15L4.5 15C4.2 15 4 14.8 4 14.5L4 9.5C4 9.2 4.2 9 4.5 9zM5.5 10.5L12.5 10.5 12.5 13.5 5.5 13.5zM21 10L22 10C22.6 10 23 10.4 23 11L23 13C23 13.6 22.6 14 22 14L21 14z"
+
+const SUN_ICON: str = "M12 8C9.8 8 8 9.8 8 12C8 14.2 9.8 16 12 16C14.2 16 16 14.2 16 12C16 9.8 14.2 8 12 8zM11 1L13 1 13 5 11 5zM11 19L13 19 13 23 11 23zM1 11L5 11 5 13 1 13zM19 11L23 11 23 13 19 13zM3.5 4.9L4.9 3.5 7.8 6.4 6.4 7.8zM16.2 17.6L17.6 16.2 20.5 19.1 19.1 20.5zM3.5 19.1L6.4 16.2 7.8 17.6 4.9 20.5zM16.2 6.4L19.1 3.5 20.5 4.9 17.6 7.8z"
+
+/// The network's: any, wired, a tunnel, none.
+const NET_ICONS: [str; 4] = [
+    "M12 4C7.6 4 3.7 5.8 1 8.8L3 10.8C5.2 8.4 8.4 7 12 7C15.6 7 18.8 8.4 21 10.8L23 8.8C20.3 5.8 16.4 4 12 4zM12 10C9.6 10 7.4 11 5.8 12.6L7.9 14.7C8.9 13.6 10.4 13 12 13C13.6 13 15.1 13.6 16.1 14.7L18.2 12.6C16.6 11 14.4 10 12 10zM12 16C10.9 16 10 16.9 10 18C10 19.1 10.9 20 12 20C13.1 20 14 19.1 14 18C14 16.9 13.1 16 12 16z",
+    "M10 3L14 3C14.6 3 15 3.4 15 4L15 6 17 6C17.6 6 18 6.4 18 7L18 10C18 10.6 17.6 11 17 11L13 11 13 14 19 14C19.6 14 20 14.4 20 15L20 17 21 17C21.6 17 22 17.4 22 18L22 20C22 20.6 21.6 21 21 21L17 21C16.4 21 16 20.6 16 20L16 18C16 17.4 16.4 17 17 17L18 17 18 16 6 16 6 17 7 17C7.6 17 8 17.4 8 18L8 20C8 20.6 7.6 21 7 21L3 21C2.4 21 2 20.6 2 20L2 18C2 17.4 2.4 17 3 17L4 17 4 15C4 14.4 4.4 14 5 14L11 14 11 11 7 11C6.4 11 6 10.6 6 10L6 7C6 6.4 6.4 6 7 6L9 6 9 4C9 3.4 9.4 3 10 3z",
+    "M12 2L20 5 20 11C20 16 16.6 20.4 12 22C7.4 20.4 4 16 4 11L4 5zM12 7C10.9 7 10 7.9 10 9L10 10C9.4 10 9 10.4 9 11L9 15C9 15.6 9.4 16 10 16L14 16C14.6 16 15 15.6 15 15L15 11C15 10.4 14.6 10 14 10L14 9C14 7.9 13.1 7 12 7zM12 8.5C12.3 8.5 12.5 8.7 12.5 9L12.5 10 11.5 10 11.5 9C11.5 8.7 11.7 8.5 12 8.5z",
+    "M3.3 2L22 20.7 20.7 22 15.6 16.9C14.6 16.3 13.3 16 12 16C10.4 16 9 16.6 7.9 17.7L5.8 15.6C7.1 14.3 8.8 13.4 10.6 13.1L8.1 10.6C6.3 11.1 4.6 12.1 3.3 13.4L1.2 11.3C2.5 10 4.1 8.9 5.8 8.3L2 4.5zM12 4C16.4 4 20.3 5.8 23 8.8L21 10.8C18.8 8.4 15.6 7 12 7C11.3 7 10.6 7.1 9.9 7.2L7.4 4.7C8.9 4.3 10.4 4 12 4zM16.4 11.4C17.1 11.7 17.6 12.1 18.2 12.6L16.4 14.4 14.1 12.1C14.9 11.8 15.7 11.5 16.4 11.4zM12 17C13.1 17 14 17.9 14 19C14 20.1 13.1 21 12 21C10.9 21 10 20.1 10 19C10 17.9 10.9 17 12 17z",
+]
+
+/// The speakers come first, so a level is a number.
+priv fn Config.icons(mut c: Config) {
+    for d in scootbar.volume.ICONS { let _ = c.arts.add(d) ?? 0 }
+    c.bell = c.arts.add(scootbar.bell.BELL) ?? scootbar.view.NO_ART
+    c.moon = c.arts.add(scootbar.bell.MOON) ?? scootbar.view.NO_ART
+}
+
+/// Why a file is refused, naming it and the key.
+pub struct Refused { pub why: str }
+
+/// The compositor's layout gap when nobody answers.
+pub const GAP: i64 = 12
+const MAX: i64 = 1024
+const MAX_FILE: u64 = 65_536
+
+/// The bar with no file: a frosted pill floating a gap from the screen's edge.
+pub fn built_in() -> Config {
+    let c = Config {
+        look: Look { margin: [GAP, GAP, GAP, GAP], follow_gap: true, radius: 14, alpha: 219, padding: 10, spacing: 2, pill: .Pill },
+        places: [
+            Place { module: SPACES, section: .Left }, Place { module: MAP, section: .Left }, Place { module: TITLE, section: .Left },
+            Place { module: NET, section: .Right }, Place { module: VOLUME, section: .Right },
+            Place { module: POWER, section: .Right }, Place { module: LIGHT, section: .Right },
+            Place { module: BUILT, section: .Right }, Place { module: TIME, section: .Right },
+            Place { module: EXIT, section: .Right },
+        ],
+        font: "",
+        format: scootbar.clock.DEFAULT.clone(),
+        customs: [scootbar.custom.Custom { name: "notifications", kind: .Bell }],
+    }
+    c.icons()
+    c.battery.art = c.arts.add(BATTERY_ICON) ?? scootbar.view.NO_ART
+    c.light.art = c.arts.add(SUN_ICON) ?? scootbar.view.NO_ART
+    c.title.max_width = 360
+    c.network.icon.art = c.arts.add(NET_ICONS[0]) ?? scootbar.view.NO_ART
+    c.network.wired.art = c.arts.add(NET_ICONS[1]) ?? scootbar.view.NO_ART
+    c.network.tunnel.art = c.arts.add(NET_ICONS[2]) ?? scootbar.view.NO_ART
+    c.network.offline.art = c.arts.add(NET_ICONS[3]) ?? scootbar.view.NO_ART
+    c.network.show_text = false
+    c.power.art = c.arts.add(scootbar.power.ICON) ?? scootbar.view.NO_ART
+    c.binds.push(Bind { module: EXIT, trigger: CLICK, does: .Act, action: "popup" })
+    c
+}
+
+/// What a file that sets nothing gives: a square, opaque bar with a clock.
+priv fn plain() -> Config {
+    let c = Config { look: Look {}, places: [Place { module: TIME, section: .Center }], font: "", format: scootbar.clock.DEFAULT.clone() }
+    c.icons()
+    c
+}
+
+/// `$XDG_CONFIG_HOME/scoot/bar.toml`, or under `~/.config`.
+pub fn default_path() -> Option<str> needs { std.sys.Env } {
+    let base = std.os.env("XDG_CONFIG_HOME") ?? ""
+    if base != "" { return .Some("${base}/scoot/bar.toml") }
+    let home = std.os.env("HOME") ?? ""
+    if home == "" { .None } else { .Some("${home}/.config/scoot/bar.toml") }
+}
+
+/// Reads `given`, or the default file. Only at the `start` may that one be
+/// absent: a reload that lost its file keeps the bar as it is.
+pub fn load(given: str, start: bool) -> Config needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let path = given.clone()
+    if path == "" {
+        let .Some(found) = default_path() else { return built_in() }
+        path = found
+    }
+    let bytes = try { read(path)? } catch {
+        std.os.Errno { code } => {
+            if start && given == "" && code == std.os.ENOENT { return built_in() }
+            let said = std.os.Errno.message(std.os.Errno { code })
+            fail Refused { why: "${path}: ${said}" }
+        }
+        Refused { why } => fail Refused { why: "${path}: ${why}" }
+    }
+    let c = try { parse(bytes)? } catch { Refused { why } => fail Refused { why: "${path}: ${why}" } }
+    c.source = bytes
+    c
+}
+
+/// The whole of a regular file, bounded. Opened without blocking, so a FIFO
+/// cannot hold the bar.
+priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+    defer std.os.close_quiet(move fd)
+    let regular = try { std.sys.Fs.stat_fd(fd)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    if !regular { fail Refused { why: "not a regular file: refusing to read it" } }
+    let bytes: Vec<u8> = []
+    while bytes.read_from_fd_upto(fd, 8192)? > 0 {
+        if bytes.len() > MAX_FILE { fail Refused { why: "larger than the ${MAX_FILE} bytes a config file may be, refusing" } }
+    }
+    bytes
+}
+
+pub fn parse(bytes: [u8]) -> Config fails { Refused } {
+    let root = try { toml.parse_bytes(bytes)? } catch {
+        toml.Error { line, msg, .. } => fail Refused { why: "line ${line}: ${msg}" }
+    }
+    let c = plain()
+    let .Table { entries } = root else { return c }
+    // What the file defines, before anything places it.
+    let kinds: [(str, scootbar.custom.Kind); 4] = [("button", .Button), ("push", .Push), ("bell", .Bell), ("exec", .Exec)]
+    for (name, kind) in kinds {
+        for e in entries {
+            if e.key != name { continue }
+            let .Table { entries: tables } = e.value else { fail Refused { why: "'${name}': takes tables, such as [${name}.NAME]" } }
+            for t in tables {
+                let .Table { entries: inner } = t.value else { fail Refused { why: "'${name}.${t.key}': takes a table" } }
+                let m = c.define(kind, t.key)?
+                for i in inner { c.set_custom(m, "${name}.${t.key}.${i.key}", i.key, i.value)? }
+                let custom = c.customs[m - BUILT].clone()
+                if custom.icon != 0 && custom.art != scootbar.view.NO_ART { fail Refused { why: "'${name}.${t.key}.icon-path': it shows one icon: it cannot be set with ${name}.${t.key}.icon" } }
+                if kind == .Exec && custom.command.len() == 0 { fail Refused { why: "'exec.${t.key}.command': is required: the command and its arguments, such as [\"sh\", \"-c\", \"...\"]" } }
+            }
+        }
+    }
+    let placed = false
+    for e in entries { if e.key == "left" || e.key == "center" || e.key == "right" { placed = true } }
+    if placed { c.places.clear() }
+    // Section by section, whatever order the file has them in.
+    let sections: [(str, scootbar.layout.Section); 3] = [("left", .Left), ("center", .Center), ("right", .Right)]
+    for (name, section) in sections {
+        for e in entries { if e.key == name { c.place(name, section, e.value)? } }
+    }
+    for e in entries {
+        if e.key == "left" || e.key == "center" || e.key == "right" || e.key == "button" || e.key == "push" || e.key == "bell" || e.key == "exec" { continue }
+        if e.value is .Table { entries: inner } {
+            for i in inner { c.set("${e.key}.${i.key}", i.value)? }
+        } else {
+            return unknown(e.key)?
+        }
+    }
+    if !c.title.close && c.binds.find_index({ b => b.module == TITLE && b.action == "close" }) is .Some(i) {
+        fail Refused { why: "'window-title.on-${TRIGGERS[c.binds[i].trigger]}': `close` needs window-title.allow-close = true (closing a window by an accidental click loses work)" }
+    }
+    let running: u64 = 0
+    for p in c.places { if p.module >= BUILT && c.customs[p.module - BUILT].kind == .Exec { running += 1 } }
+    if running > scootbar.custom.MAX_EXEC { fail Refused { why: "'exec': at most ${scootbar.custom.MAX_EXEC} exec modules may be placed, not ${running}" } }
+    if c.battery.warn < c.battery.urgent {
+        fail Refused { why: "'battery.warn-below': takes at least urgent-below (${c.battery.urgent}), not `${c.battery.warn}` (below it warn is unreachable)" }
+    }
+    if c.battery.icons.len() > 0 && c.battery.art != scootbar.view.NO_ART {
+        fail Refused { why: "'battery.icon-path': a battery shows one icon: it cannot be set with battery.icon" }
+    }
+    if c.light.icons.len() > 0 && c.light.art != scootbar.view.NO_ART {
+        fail Refused { why: "'brightness.icon-path': a backlight shows one icon: it cannot be set with brightness.icon" }
+    }
+    let n = c.network.clone()
+    let doubled: [(str, scootbar.network.Icon); 4] = [("icon", n.icon), ("icon-ethernet", n.wired), ("icon-vpn", n.tunnel), ("icon-offline", n.offline)]
+    for (key, icon) in doubled {
+        if icon.glyph != 0 && icon.art != scootbar.view.NO_ART { fail Refused { why: "'network.${key}-path': a network shows one icon: it cannot be set with network.${key}" } }
+    }
+    if c.title.icon != 0 && c.title.art != scootbar.view.NO_ART {
+        fail Refused { why: "'window-title.icon-path': a window shows one icon: it cannot be set with window-title.icon" }
+    }
+    if c.power.icon != 0 && c.power.art != scootbar.view.NO_ART {
+        fail Refused { why: "'power.icon-path': a power menu shows one icon: it cannot be set with power.icon" }
+    }
+    if c.power.icon == 0 && c.power.art == scootbar.view.NO_ART && c.places.any({ p => p.module == EXIT }) { c.power.art = c.arts.add(scootbar.power.ICON) ?? scootbar.view.NO_ART }
+    if c.look.radius > c.look.height / 2 {
+        fail Refused { why: "'bar.radius': takes a whole number of logical pixels from 0 to half the height (${c.look.height / 2}), not `${c.look.radius}`" }
+    }
+    c
+}
+
+priv fn unknown<T>(key: str) -> T fails { Refused } { fail Refused { why: "'${key}': this bar has no such setting (yet)" } }
+
+priv fn Config.place(mut c: Config, key: str, section: scootbar.layout.Section, value: toml.Value) fails { Refused } {
+    let .Array { items } = value else { fail Refused { why: "'${key}': takes a list of modules" } }
+    for item in items {
+        let .Str { v: name } = item else { fail Refused { why: "'${key}': takes a list of modules" } }
+        let .Some(module) = c.find(name) else {
+            fail Refused { why: "'${key}': no module `${name}` in this build (it has: ${list(NAMES, " ")})" }
+        }
+        if c.places.any({ p => p.module == module }) {
+            fail Refused { why: "'${key}': `${name}` is placed twice; a module goes in one place" }
+        }
+        c.places.push(Place { module, section })
+    }
+}
+
+/// Adds a module of the config's own, and returns its number.
+priv fn Config.define(mut c: Config, kind: scootbar.custom.Kind, name: str) -> u64 fails { Refused } {
+    let key = "${kind.name()}.${name}"
+    if c.customs.len() >= scootbar.custom.MAX { fail Refused { why: "'${key}': is one table too many: at most ${scootbar.custom.MAX} modules are defined" } }
+    let wrong = scootbar.custom.wrong_name(name)
+    if wrong != "" { fail Refused { why: "'${key}': the module name ${wrong}" } }
+    if NAMES.find_index({ n => n == name }) is .Some(_) { fail Refused { why: "'${key}': the module name is the name of a built-in module" } }
+    if c.customs.find_index({ u => u.name == name }) is .Some(i) { fail Refused { why: "'${key}': is already defined as a ${c.customs[i].kind.name()} module; a name is one module's" } }
+    c.customs.push(scootbar.custom.Custom { name: name.clone(), kind })
+    BUILT + c.customs.len() - 1
+}
+
+priv fn Config.set_custom(mut c: Config, m: u64, key: str, option: str, value: toml.Value) fails { Refused } {
+    let i = m - BUILT
+    let kind = c.customs[i].kind
+    if option.starts_with("on-") { c.bind(m, key, value)? }
+    else if option == "margin" { c.look.around[m] = whole(key, value, 0, MAX)? }
+    // All else a bell shows, scootnotify says.
+    else if kind == .Bell { return unknown(key)? }
+    else if option == "icon" { c.customs[i].icon = glyph(key, value)? }
+    else if option == "icon-path" { c.customs[i].art = c.art(key, value)? }
+    else if kind == .Button && option == "text" || kind != .Button && option == "placeholder" {
+        c.customs[i].text = text(key, value)?
+        if c.customs[i].text.len() > scootbar.payload.MAX { fail Refused { why: "'${key}': is too long" } }
+    }
+    else if kind != .Button && option == "show-text" { c.customs[i].show_text = flag(key, value)? }
+    else if kind == .Exec && option == "command" { c.customs[i].command = command(key, value)? }
+    else if kind == .Exec && option == "format" { c.customs[i].json = one_of(key, value, ["text", "json"])? == 1 }
+    else { return unknown(key)? }
+}
+
+/// A command and its arguments; nothing runs it through a shell.
+priv fn command(key: str, value: toml.Value) -> Vec<str> fails { Refused } {
+    let .Array { items } = value else { fail Refused { why: "'${key}': takes an array of the command and its arguments, such as [\"foot\", \"-e\", \"btop\"]; nothing runs it through a shell, so write [\"sh\", \"-c\", \"...\"] to use one" } }
+    if items.len() == 0 || items.len() > 32 { fail Refused { why: "'${key}': takes a command and up to 31 arguments" } }
+    let argv: Vec<str> = []
+    for item in items {
+        let .Str { v } = item else { fail Refused { why: "'${key}': takes strings only" } }
+        if v.len() > 4096 || v.contains("\0") { fail Refused { why: "'${key}': arguments are at most 4096 bytes and hold no NUL" } }
+        argv.push(v.clone())
+    }
+    if argv[0] == "" { fail Refused { why: "'${key}': needs a command, not an empty string" } }
+    argv
+}
+
+/// What a trigger of module `m` does; `key` ends in the trigger's.
+priv fn Config.bind(mut c: Config, m: u64, key: str, value: toml.Value) fails { Refused } {
+    let .Some(trigger) = TRIGGERS.find_index({ t => key.ends_with(".on-${t}") }) else { return unknown(key)? }
+    let shape = "takes a module action (a string such as \"next\"), `{ exec = [\"command\", \"arg\"] }` or `{ scoot = \"quit\" }`"
+    if value is .Table { entries } {
+        if entries.len() != 1 { fail Refused { why: "'${key}': ${shape}, with one key" } }
+        if entries[0].key == "exec" {
+            c.binds.push(Bind { module: m, trigger, does: .Run, argv: command(key, entries[0].value)? })
+        } else if entries[0].key == "scoot" {
+            if !(entries[0].value is .Str { v } && v == "quit") { fail Refused { why: "'${key}': `scoot` takes \"quit\" (what `scoot msg action quit` does)" } }
+            c.binds.push(Bind { module: m, trigger, does: .Quit })
+        } else { fail Refused { why: "'${key}': has no `${entries[0].key}` action kind: ${shape}" } }
+        return
+    }
+    let .Str { v } = value else { fail Refused { why: "'${key}': ${shape}" } }
+    let words = std.text.split_whitespace(v)
+    if words.len() == 0 { fail Refused { why: "'${key}': is empty: ${shape}" } }
+    if words.len() > 2 { fail Refused { why: "'${key}': `${v}` is an action and at most one number; to run a command write `{ exec = [...] }`" } }
+    let action = words[0].clone()
+    let .Some(number) = takes(m, action) else {
+        let has = actions(m)
+        if has == "" { fail Refused { why: "'${key}': the ${c.name(m)} module has no actions of its own (bind a command with `{ exec = [...] }`)" } }
+        fail Refused { why: "'${key}': the ${c.name(m)} module has no action `${action}` (it has: ${has})" }
+    }
+    if !number && words.len() == 2 { fail Refused { why: "'${key}': `${action}` takes no number" } }
+    if number && words.len() == 1 { fail Refused { why: "'${key}': `${action}` takes a whole number, as \"${action} 3\"" } }
+    let arg: Option<i64> = .None
+    if number {
+        let n = std.num.parse_i64(words[1]) catch { _ => fail Refused { why: "'${key}': `${action}` takes a whole number, not `${words[1]}`" } }
+        if n < -2_147_483_648 || n > 2_147_483_647 { fail Refused { why: "'${key}': `${action}` takes a whole number, not `${words[1]}`" } }
+        arg = .Some(n)
+    }
+    c.binds.push(Bind { module: m, trigger, does: .Act, action, arg })
+}
+
+priv fn Config.set(mut c: Config, key: str, value: toml.Value) fails { Refused } {
+    if key == "battery.on-low" {
+        if !(value is .Table { entries } && entries.len() == 1 && entries[0].key == "exec") { fail Refused { why: "'${key}': takes `{ exec = [\"command\", \"arg\"] }`, run once per downward crossing of battery.urgent-below" } }
+        if value is .Table { entries } { c.on_low = command(key, entries[0].value)? }
+    }
+    else if NAMES.find_index({ n => key.starts_with("${n}.on-") }) is .Some(m) { c.bind(m, key, value)? }
+    else if key == "bar.edge" { c.look.bottom = one_of(key, value, ["top", "bottom"])? == 1 }
+    else if key == "bar.layer" { c.look.layer = one_of(key, value, ["bottom", "top", "overlay"])?.to_u32() + 1 }
+    else if key == "bar.exclusive" { c.look.exclusive = flag(key, value)? }
+    else if key == "bar.height" { c.look.height = whole(key, value, 1, MAX)? }
+    else if key == "bar.margin" {
+        c.look.follow_gap = value is .Str { v } && v == "gap"
+        c.look.margin = if c.look.follow_gap { [GAP, GAP, GAP, GAP] } else { margin(key, value)? }
+    }
+    else if key == "bar.radius" { c.look.radius = whole(key, value, 0, MAX / 2)? }
+    else if key == "bar.opacity" { c.look.alpha = opacity(key, value)? }
+    else if key == "bar.font" { c.font = text(key, value)? }
+    else if key == "bar.font-size" { c.look.font_size = whole(key, value, 1, 256)? }
+    else if key == "bar.padding" { c.look.padding = whole(key, value, 0, MAX)? }
+    else if key == "bar.spacing" { c.look.spacing = whole(key, value, 0, MAX)? }
+    else if key == "colors.background" { c.look.background = color(key, value)? }
+    else if key == "colors.foreground" { c.look.foreground = color(key, value)? }
+    else if key == "colors.accent" { c.look.accent = color(key, value)? }
+    else if key == "colors.hover" { c.look.hover = .Some(color(key, value)?) }
+    else if key == "colors.urgent" { c.look.urgent = color(key, value)? }
+    else if key == "colors.dim" { c.look.dim = color(key, value)? }
+    else if key.ends_with(".margin") && (NAMES.find_index({ n => key == "${n}.margin" })) is .Some(module) { c.look.around[module] = whole(key, value, 0, MAX)? }
+    else if key == "battery.warn-below" { c.battery.warn = whole(key, value, 0, 100)? }
+    else if key == "battery.urgent-below" { c.battery.urgent = whole(key, value, 0, 100)? }
+    else if key == "battery.batteries" { c.battery.first = one_of(key, value, ["combine", "first"])? == 1 }
+    else if key == "battery.icon" { c.battery.icons = levels(key, value, 5, "five from empty to full")? }
+    else if key == "battery.icon-charging" { c.battery.charging = glyph(key, value)? }
+    else if key == "battery.icon-full" { c.battery.full = glyph(key, value)? }
+    else if key == "battery.icon-path" { c.battery.art = c.art(key, value)? }
+    else if key == "battery.show-text" { c.battery.show_text = flag(key, value)? }
+    else if key == "brightness.device" {
+        c.light.device = text(key, value)?
+        if c.light.device == "" || c.light.device.contains("/") || c.light.device.contains("\0") { fail Refused { why: "'${key}': takes a backlight name, not `${c.light.device}`" } }
+    }
+    else if key == "brightness.step" { c.light.step = whole(key, value, 1, 50)? }
+    else if key == "brightness.icon" { c.light.icons = levels(key, value, 4, "four from dim to bright")? }
+    else if key == "brightness.icon-path" { c.light.art = c.art(key, value)? }
+    else if key == "brightness.show-text" { c.light.show_text = flag(key, value)? }
+    else if key == "window-title.show-app-id" { c.title.show_app = flag(key, value)? }
+    else if key == "window-title.app-dot" { c.title.dot = flag(key, value)? }
+    else if key == "window-title.icon" { c.title.icon = glyph(key, value)? }
+    else if key == "window-title.icon-path" { c.title.art = c.art(key, value)? }
+    else if key == "window-title.show-text" { c.title.show_text = flag(key, value)? }
+    else if key == "window-title.max-width" { c.title.max_width = whole(key, value, 1, 4096)? }
+    else if key == "window-title.allow-close" { c.title.close = flag(key, value)? }
+    else if key == "window-title.placeholder" {
+        c.title.placeholder = text(key, value)?
+        if c.title.placeholder.len() > scootkit.text.MAX_TEXT { fail Refused { why: "'${key}': takes at most ${scootkit.text.MAX_TEXT} bytes, not ${c.title.placeholder.len()}" } }
+    }
+    else if key == "minimap.max-width" { c.map.width = whole(key, value, 16, 512)? }
+    else if key == "minimap.show-empty" { c.map.show_empty = flag(key, value)? }
+    else if key == "minimap.stack" { c.map.stack = flag(key, value)? }
+    else if key == "minimap.active-color" { c.map.active = .Some(color(key, value)?) }
+    else if key == "minimap.pill-inset" { c.map.inset = whole(key, value, 0, MAX)? }
+    else if key == "minimap.app-colors" { c.map.app_colors = flag(key, value)? }
+    else if key.starts_with("network.") {
+        let s = c.network.clone()
+        connection(mut c, mut s, key, key.replace("network.", ""), value)?
+        c.network = s
+    }
+    else if key.starts_with("power.") {
+        let s = c.power.clone()
+        menu(mut c, mut s, key, key.replace("power.", ""), value)?
+        c.power = s
+    }
+    else if key.starts_with("volume.") {
+        let s = c.volume.clone()
+        sound(mut c, mut s, key, key.replace("volume.", ""), value)?
+        c.volume = s
+    }
+    else if key.starts_with("microphone.") {
+        let s = c.microphone.clone()
+        sound(mut c, mut s, key, key.replace("microphone.", ""), value)?
+        c.microphone = s
+    }
+    else if key == "clock.format" {
+        let format = text(key, value)?
+        if scootbar.clock.wrong(format) is .Some(why) { fail Refused { why: "'${key}': ${why}" } }
+        c.format = format
+    }
+    else if key == "workspaces.pill-shape" {
+        let shapes: [Shape; 4] = [.Rect, .Pill, .Circle, .Square]
+        c.look.pill = shapes[one_of(key, value, ["rect", "pill", "circle", "square"])?]
+    }
+    else if key == "workspaces.pill-radius" { c.look.pill_radius = whole(key, value, 0, MAX / 2)? }
+    else if key == "workspaces.pill-inset" { c.look.pill_inset = whole(key, value, 0, MAX)? }
+    else if key == "workspaces.item-gap" { c.look.item_gap = whole(key, value, 1, 8)? }
+    else if key == "workspaces.disc" { c.look.disc = flag(key, value)? }
+    else { return unknown(key)? }
+}
+
+priv fn text(key: str, value: toml.Value) -> str fails { Refused } {
+    let .Str { v } = value else { fail Refused { why: "'${key}': takes a string" } }
+    v.clone()
+}
+
+priv fn flag(key: str, value: toml.Value) -> bool fails { Refused } {
+    let .Bool { v } = value else { fail Refused { why: "'${key}': takes true or false" } }
+    v
+}
+
+priv fn whole(key: str, value: toml.Value, lo: i64, hi: i64) -> i64 fails { Refused } {
+    if value is .Int { v } && v >= lo && v <= hi { return v }
+    fail Refused { why: "'${key}': takes a whole number from ${lo} to ${hi}" }
+}
+
+/// The value's position in `names`.
+priv fn one_of(key: str, value: toml.Value, names: [str]) -> u64 fails { Refused } {
+    if value is .Str { v } {
+        for i in 0..names.len() { if names[i] == v { return i } }
+    }
+    fail Refused { why: "'${key}': takes one of: ${list(names, ", ")}" }
+}
+
+priv fn list(names: [str], between: str) -> str {
+    let all = ""
+    for i in 0..names.len() {
+        if i > 0 { all.push(between) }
+        all.push(names[i])
+    }
+    all
+}
+
+/// One character of the font.
+priv fn glyph(key: str, value: toml.Value) -> u32 fails { Refused } {
+    if value is .Str { v } {
+        let bytes = std.bytes.of_str(v)
+        if bytes.len() > 0 {
+            let at: u64 = 0
+            let c = scootkit.text.next_char(bytes, mut at)
+            if at == bytes.len() && c >= 32 { return c }
+        }
+    }
+    fail Refused { why: "'${key}': takes one character, a glyph of the bar's font" }
+}
+
+priv fn Config.art(mut c: Config, key: str, value: toml.Value) -> u32 fails { Refused } {
+    let d = text(key, value)?
+    try { c.arts.add(d)? } catch { scootkit.art.Bad { at, why } => fail Refused { why: "'${key}': ${why}, at byte ${at}" } }
+}
+
+/// One glyph for every level, or `count` of them.
+priv fn levels(key: str, value: toml.Value, count: u64, said: str) -> Vec<u32> fails { Refused } {
+    let .Array { items } = value else { return [glyph(key, value)?] }
+    if items.len() != count { fail Refused { why: "'${key}': takes one glyph, or ${said}" } }
+    let all: Vec<u32> = []
+    for item in items { all.push(glyph(key, item)?) }
+    all
+}
+
+priv fn connection(mut c: Config, mut s: scootbar.network.Settings, key: str, option: str, value: toml.Value) fails { Refused } {
+    if option == "interface" {
+        s.interface = text(key, value)?
+        if s.interface == "" || s.interface.len() > 15 { fail Refused { why: "'${key}': takes an interface name of 1 to 15 bytes, not `${s.interface}`" } }
+    }
+    else if option == "show-ssid" { s.show_ssid = flag(key, value)? }
+    else if option == "show-text" { s.show_text = flag(key, value)? }
+    else if option == "menu-command" { s.menu = arguments(key, value)? }
+    else if option == "connect-command" { s.connect = arguments(key, value)? }
+    else if option == "icon-wifi" { s.wifi = levels(key, value, 4, "four from weak to strong")? }
+    else if option == "icon" { s.icon.glyph = glyph(key, value)? }
+    else if option == "icon-path" { s.icon.art = c.art(key, value)? }
+    else if option == "icon-ethernet" { s.wired.glyph = glyph(key, value)? }
+    else if option == "icon-ethernet-path" { s.wired.art = c.art(key, value)? }
+    else if option == "icon-vpn" { s.tunnel.glyph = glyph(key, value)? }
+    else if option == "icon-vpn-path" { s.tunnel.art = c.art(key, value)? }
+    else if option == "icon-offline" { s.offline.glyph = glyph(key, value)? }
+    else if option == "icon-offline-path" { s.offline.art = c.art(key, value)? }
+    else { return unknown(key)? }
+}
+
+/// A command that may be left out: an empty array.
+priv fn arguments(key: str, value: toml.Value) -> Vec<str> fails { Refused } {
+    let .Array { items } = value else { fail Refused { why: "'${key}': takes an array of the command and its arguments" } }
+    let argv: Vec<str> = []
+    for item in items {
+        let .Str { v } = item else { fail Refused { why: "'${key}': takes strings only" } }
+        if v == "" { fail Refused { why: "'${key}': takes no empty argument" } }
+        argv.push(v.clone())
+    }
+    argv
+}
+
+priv fn menu(mut c: Config, mut s: scootbar.power.Settings, key: str, option: str, value: toml.Value) fails { Refused } {
+    if option == "icon" { s.icon = glyph(key, value)? }
+    else if option == "icon-path" { s.art = c.art(key, value)? }
+    else if option == "rows" {
+        let .Array { items } = value else { fail Refused { why: "'${key}': takes a list of rows" } }
+        s.hidden = [true; 5]
+        for item in items { s.hidden[one_of(key, item, scootbar.power.ROWS)?] = false }
+    }
+    else if scootbar.power.ROWS.find_index({ r => option == "icon-${r}" }) is .Some(r) { s.icons[r] = glyph(key, value)? }
+    else if scootbar.power.ROWS.find_index({ r => option == "${r}-command" }) is .Some(r) { s.commands[r] = command(key, value)? }
+    else { return unknown(key)? }
+}
+
+priv fn sound(mut c: Config, mut s: scootbar.volume.Settings, key: str, option: str, value: toml.Value) fails { Refused } {
+    if option == "step" { s.step = whole(key, value, 1, 50)? }
+    else if option == "max-volume" { s.most = whole(key, value, 100, 150)? }
+    else if option == "icon" { s.icon = glyph(key, value)? }
+    else if option == "icon-path" { s.art = c.art(key, value)? }
+    else { return unknown(key)? }
+}
+
+priv fn opacity(key: str, value: toml.Value) -> u32 fails { Refused } {
+    let x: f64 = match value {
+        .Float { v } => v
+        .Int { v } => v.to_f64()
+        _ => -1.0
+    }
+    if x >= 0.0 && x <= 1.0 { return (x * 255.0 + 0.5).to_u32() }
+    fail Refused { why: "'${key}': takes a number from 0 (transparent) to 1 (opaque)" }
+}
+
+/// One number, or one to four with commas between them, as in CSS.
+priv fn margin(key: str, value: toml.Value) -> [i64; 4] fails { Refused } {
+    let sides: Vec<i64> = []
+    if value is .Int { v } { sides.push(v) }
+    if value is .Str { v } {
+        for part in v.split(",") {
+            let digits = part.len() > 0
+            for c in std.bytes.of_str(part) { if c < '0' || c > '9' { digits = false } }
+            sides.push(if digits { std.num.parse_i64(part) ?? -1 } else { -1 })
+        }
+    }
+    let good = sides.len() >= 1 && sides.len() <= 4
+    for s in sides { if s < 0 || s > MAX { good = false } }
+    if !good { fail Refused { why: "'${key}': takes one to four whole numbers up to ${MAX} separated by commas, one number alone, or \"gap\"" } }
+    let n = sides.len()
+    let top = sides[0]
+    let right = if n > 1 { sides[1] } else { top }
+    [top, right, if n > 2 { sides[2] } else { top }, if n > 3 { sides[3] } else { right }]
+}
+
+priv fn nibble(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+priv fn color(key: str, value: toml.Value) -> scootkit.tile.Color fails { Refused } {
+    if value is .Str { v } && v.len() == 7 && v.byte(0) == '#' {
+        let n: [u8; 6] = [0, 0, 0, 0, 0, 0]
+        let good = true
+        for i in 0..6 { if nibble(v.byte(i + 1)) is .Some(x) { n[i] = x } else { good = false } }
+        if good { return scootkit.tile.Color { r: n[0] * 16 + n[1], g: n[2] * 16 + n[3], b: n[4] * 16 + n[5] } }
+    }
+    fail Refused { why: "'${key}': takes a color as #rrggbb" }
+}
+
+priv fn why(text: str) -> str {
+    try { let _ = parse(std.bytes.of_str(text))?; "" } catch { Refused { why } => why }
+}
+
+test "an empty file is the plain bar, not the built-in one" {
+    let c = parse(b"")?
+    assert c.look.alpha == 255 && c.look.radius == 0 && c.look.margin[0] == 0 && c.look.pill == .Square
+    assert c.places.len() == 1 && c.places[0] == Place { module: TIME, section: .Center }
+    assert built_in().look.follow_gap
+}
+
+test "every key lands where it should" {
+    let c = parse(std.bytes.of_str("""
+        right = ["clock", "workspaces"]
+        [bar]
+        edge = "bottom"
+        layer = "overlay"
+        exclusive = false
+        height = 40
+        margin = "1,2,3"
+        radius = 20
+        opacity = 0.5
+        font = "/f.ttf"
+        font-size = 16
+        padding = 4
+        spacing = 5
+        [colors]
+        background = "#010203"
+        foreground = "#aAbBcC"
+        accent = "#ffffff"
+        [clock]
+        format = "%H:%M:%S"
+        margin = 6
+        [battery]
+        warn-below = 30
+        urgent-below = 5
+        batteries = "first"
+        icon = ["a", "b", "c", "d", "é"]
+        show-text = false
+        [volume]
+        step = 2
+        max-volume = 150
+        icon-path = "M0 0H1V1z"
+        [microphone]
+        icon = "m"
+        [brightness]
+        device = "panel"
+        step = 7
+        icon = ["a", "b", "c", "d"]
+        show-text = false
+        [window-title]
+        show-app-id = true
+        app-dot = false
+        icon = "w"
+        show-text = false
+        max-width = 99
+        placeholder = "-"
+        allow-close = true
+        [minimap]
+        max-width = 80
+        show-empty = false
+        stack = false
+        active-color = "#040506"
+        pill-inset = 3
+        app-colors = false
+        [workspaces]
+        pill-shape = "circle"
+        pill-radius = 7
+        pill-inset = 8
+        item-gap = 2
+        disc = false
+        """))?
+    let l = c.look
+    assert l.bottom && l.layer == 3 && !l.exclusive && l.height == 40 && l.radius == 20 && l.alpha == 128
+    assert l.margin[0] == 1 && l.margin[1] == 2 && l.margin[2] == 3 && l.margin[3] == 2
+    assert l.font_size == 16 && l.padding == 4 && l.spacing == 5
+    assert l.background.b == 3 && l.foreground.r == 0xaa && l.accent.g == 255
+    assert l.pill == .Circle && l.pill_radius == 7 && l.pill_inset == 8 && l.item_gap == 2 && !l.disc
+    assert c.battery.warn == 30 && c.battery.urgent == 5 && c.battery.first && c.battery.icons[4] == 0xe9 && !c.battery.show_text
+    assert c.volume.step == 2 && c.volume.most == 150 && c.volume.art == 6 && c.microphone.icon == 0x6d && c.look.around[TIME] == 6
+    assert c.light.device == "panel" && c.light.step == 7 && c.light.icons.len() == 4 && !c.light.show_text
+    assert c.title.show_app && !c.title.dot && c.title.icon == 0x77 && !c.title.show_text && c.title.max_width == 99 && c.title.placeholder == "-" && c.title.close
+    assert c.map.width == 80 && !c.map.show_empty && !c.map.stack && c.map.active is .Some(own) && own.b == 6 && c.map.inset == 3 && !c.map.app_colors
+    assert c.font == "/f.ttf" && c.format == "%H:%M:%S"
+    assert c.places.len() == 2 && c.places[0].module == TIME && c.places[1].section == .Right
+}
+
+test "a bad file names its key" {
+    let cases: [(str, str); 25] = [
+        ("[brightness]\ndevice = \"a/b\"", "'brightness.device': takes a backlight name"),
+        ("[brightness]\nicon = \"a\"\nicon-path = \"M0 0H1V1z\"", "'brightness.icon-path'"),
+        ("[brightness]\nicon = [\"a\"]", "'brightness.icon': takes one glyph, or four"),
+        ("[window-title]\nmax-width = 0", "'window-title.max-width'"),
+        ("[minimap]\nmax-width = 15", "'minimap.max-width'"),
+        ("[minimap]\nactive-color = 3", "'minimap.active-color'"),
+        ("[battery]\nwarn-below = 5", "'battery.warn-below': takes at least urgent-below (10)"),
+        ("[battery]\nicon = [\"a\"]", "'battery.icon'"),
+        ("[battery]\nicon = \"a\"\nicon-path = \"M0 0H1V1z\"", "'battery.icon-path': a battery shows one icon"),
+        ("[volume]\nmax-volume = 99", "'volume.max-volume'"),
+        ("[microphone]\nicon-path = \"L\"", "'microphone.icon-path': path data starts with M or m, at byte 0"),
+        ("[bar]\nheigth = 3", "'bar.heigth'"),
+        ("[bar]\nheight = 0", "'bar.height'"),
+        ("[bar]\nheight = \"3\"", "'bar.height'"),
+        ("[bar]\nradius = 15", "'bar.radius'"),
+        ("[bar]\nopacity = 1.1", "'bar.opacity'"),
+        ("[bar]\nopacity = nan", "'bar.opacity'"),
+        ("[bar]\nmargin = \"1,2,3,4,5\"", "'bar.margin'"),
+        ("[bar]\nmargin = -1", "'bar.margin'"),
+        ("[colors]\naccent = \"red\"", "'colors.accent'"),
+        ("[clock]\nformat = \"%Q\"", "'clock.format'"),
+        ("left = [\"tray\"]", "'left': no module"),
+        ("left = [\"clock\"]\nright = [\"clock\"]", "'right': `clock` is placed twice"),
+        ("[battery]\nstep = 1", "'battery.step'"),
+        ("[bar\n", "line 1"),
+    ]
+    for (text, want) in cases { assert why(text).starts_with(want) }
+}

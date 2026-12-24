@@ -1,0 +1,165 @@
+/// The notification center's bell: scootnotify tells it how many wait, as to a
+/// push module, and it shows an icon with a badge.
+namespace scootbar.bell
+
+/// How long the badge wears the color of the app that just sent something.
+pub const FLASH: u64 = 2_000_000_000
+const MOST: u64 = 99
+pub const BELL: str = "M12 3C8.9 3 6.5 5.4 6.5 8.6L6.5 13.5 4.6 16.4C4.3 16.9 4.6 17.5 5.2 17.5L18.8 17.5C19.4 17.5 19.7 16.9 19.4 16.4L17.5 13.5 17.5 8.6C17.5 5.4 15.1 3 12 3ZM9.8 18.8L14.2 18.8C14 20 13.1 20.9 12 20.9 10.9 20.9 10 20 9.8 18.8Z"
+pub const MOON: str = "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z"
+
+@derive(Copy, Eq)
+pub struct State {
+    pub count: u64 = 0
+    /// Do not disturb.
+    pub dnd: bool = false
+    pub critical: bool = false
+}
+
+/// The number and the hue of the last thing that came, however it was handled.
+@derive(Copy, Eq)
+pub struct Receipt {
+    number: u64
+    hue: u32
+}
+
+/// What was said of the bell, beside its text.
+@derive(Copy)
+pub struct Said {
+    pub state: State
+    /// The hue of the newest one that waits.
+    pub newest: Option<u32> = .None
+    pub receipt: Option<Receipt> = .None
+}
+
+pub struct Bell {
+    pub state: State = State {}
+    /// The badge's hue for now; NONE for its usual color.
+    pub flash: u32 = 0xffffffff
+    /// When the flash ends.
+    pub until: u64 = 0
+    /// Counts what was said that is news.
+    pub turn: u32 = 0
+    priv receipt: Option<Receipt> = .None
+    priv told: bool = false
+}
+
+/// Reads what was sent, once a payload has made `shown` of it. What the object
+/// leaves out is in the text: `3`, `DND` or `DND 3`.
+pub fn read(node: std.json.DocNode, shown: scootbar.view.View) -> Said {
+    let (dnd, count) = read_text(shown.text)
+    let s = Said { state: State { count, dnd, critical: shown.class == .Urgent } }
+    if !node.is_object() { return s }
+    s.state.count = number(node, "count") ?? count
+    if node.get("dnd") is .Some(given) && given.as_bool() is .Some(on) { s.state.dnd = on }
+    if number(node, "latest-hue") is .Some(hue) { s.newest = .Some((hue % 360).to_u32()) }
+    if number(node, "received") is .Some(n) && number(node, "received-hue") is .Some(hue) { s.receipt = .Some(Receipt { number: n, hue: (hue % 360).to_u32() }) }
+    s
+}
+
+priv fn number(node: std.json.DocNode, key: str) -> Option<u64> { if node.get(key) is .Some(given) { given.as_u64() } else { .None } }
+
+priv fn read_text(text: [u8]) -> (bool, u64) {
+    let dnd = text.len() >= 3 && text[0..3].eq(b"DND")
+    let at: u64 = if dnd { 3 } else { 0 }
+    while at < text.len() && text[at] == ' ' { at += 1 }
+    (dnd, whole(text[at..text.len()]))
+}
+
+/// The number `text` is; 0 if it is none, or too great.
+priv fn whole(text: [u8]) -> u64 {
+    let digits = if text.len() > 1 && text[0] == '+' { text[1..text.len()] } else { text }
+    let n: u64 = 0
+    for c in digits {
+        if c < '0' || c > '9' { return 0 }
+        let digit = (c - '0').to_u64()
+        if n > (0xffff_ffff_ffff_ffff - digit) / 10 { return 0 }
+        n = n * 10 + digit
+    }
+    n
+}
+
+pub fn Bell.new() -> Bell { Bell {} }
+
+/// Takes in what was said at `now`; `same` if its text and class are those shown
+/// before. True if it is news.
+pub fn Bell.hear(mut b: Bell, said: Said, same: bool, now: u64) -> bool {
+    let next = said.state
+    let arrived = next.count > b.state.count && !next.dnd
+    let moved = said.receipt is .Some(_) && said.receipt != b.receipt
+    if b.told && same && next == b.state && !moved { return false }
+    let first = !b.told
+    b.told = true
+    b.state = next
+    if next.count == 0 || next.dnd { b.flash = scootbar.hue.NONE }
+    else if arrived && said.newest is .Some(hue) { b.start(hue, now) }
+    // The first word only says how things stand.
+    else if moved && !first && said.receipt is .Some(r) { b.start(r.hue, now) }
+    if said.receipt is .Some(_) { b.receipt = said.receipt }
+    b.turn = b.turn.wrapping_add(1)
+    true
+}
+
+priv fn Bell.start(mut b: Bell, hue: u32, now: u64) {
+    b.flash = hue
+    b.until = now + FLASH
+}
+
+/// Ends a flash whose time is up; true if there was one.
+pub fn Bell.over(mut b: Bell, now: u64) -> bool {
+    if b.flash == scootbar.hue.NONE || now < b.until { return false }
+    b.flash = scootbar.hue.NONE
+    b.turn = b.turn.wrapping_add(1)
+    true
+}
+
+/// `opens` and `hushes`: the clicks still do what they do by themselves.
+pub fn Bell.show(b: Bell, bell: u32, moon: u32, opens: bool, hushes: bool, mut v: scootbar.view.View) {
+    v.clear()
+    v.art = if b.state.dnd { moon } else { bell }
+    v.class = if b.state.dnd { .Muted } else { .Normal }
+    v.mark = b.turn
+    let n = b.state.count
+    let s = if n == 1 { "" } else { "s" }
+    v.tip.push_str(if b.state.dnd {
+        if n == 0 { "Do not disturb is on" } else { "Do not disturb is on: ${n} notification${s} held" }
+    } else if n == 0 { "No unread notifications" } else { "${n} unread notification${s}" })
+    if opens { v.tip.push_str("\nClick: open the notification center") }
+    if hushes { v.tip.push_str(if b.state.dnd { "\nRight-click: turn do not disturb off" } else { "\nRight-click: turn do not disturb on" }) }
+}
+
+pub fn Bell.value(b: Bell, mut out: Vec<u8>) { out.push_str(",\"value\":{\"count\":${b.state.count},\"critical\":${b.state.critical},\"dnd\":${b.state.dnd}}") }
+
+/// What the badge says; nothing when nothing waits.
+pub fn Bell.badge(b: Bell, mut out: Vec<u8>) {
+    out.clear()
+    if b.state.count > MOST { out.push_str("99+") } else if b.state.count > 0 { out.push_str("${b.state.count}") }
+}
+
+/// Where a badge lies, in device pixels from the icon's left edge and the
+/// bar's top, for an icon `side` square.
+@derive(Copy)
+pub struct Badge {
+    pub left: i64
+    pub top: i64
+    pub width: i64
+    pub height: i64
+    /// The gap cut around it.
+    pub ring: i64
+    pub em: f32
+}
+
+/// How tall a badge is, and how large its number.
+pub fn badge_size(side: i64) -> (i64, f32) {
+    let height = std.num.max(side * 7 / 10, 9)
+    (height, height.to_f32() * 0.8)
+}
+
+/// `label` is how wide its number is, and `rows` how tall the bar.
+pub fn Badge.over(side: i64, label: i64, rows: i64) -> Badge {
+    let (height, em) = badge_size(side)
+    Badge { left: side * 3 / 4, top: std.num.max((rows - side) / 2 - height / 3, 0), width: std.num.max(label + height / 2, height), height, ring: std.num.max(height / 8, 1), em }
+}
+
+/// The room it takes past the icon's own.
+pub fn Badge.room(g: Badge, side: i64) -> i64 { std.num.max(g.left + g.width - side, 0) }

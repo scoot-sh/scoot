@@ -1,0 +1,74 @@
+/// Every order of a few steps with a few windows, instead of random ones.
+namespace scoot_core
+
+/// The steps there are, as scripts write them.
+priv struct Desk { steps: Vec<Vec<u64>>, unplugs: u64 = 0 }
+
+/// States are the same when all they print is.
+priv struct Known { e: Session, print: Vec<u8> }
+
+impl std.Eq for Known { fn eq(a: Known, b: Known) -> bool { a.print == b.print } }
+
+impl std.Hash for Known { fn hash(v: Known) -> u64 { digest(0xcbf29ce484222325, v.print) } }
+
+priv fn known(move e: Session) -> Known {
+    // It only counts, and nothing in the world reads it.
+    e.world.revision = 0
+    let b = std.bytes.Bytes.new()
+    let (a, s) = (Arrangement {}, Scratch {})
+    say_world(mut b, e.world, mut a, mut s)
+    Known { e: move e, print: b.into_vec() }
+}
+
+impl verify.Model<Known, u64> for Desk {
+    fn init(m: Desk, mut out: Vec<Known>) {
+        let e = new_session()
+        let _ = take_step(mut e, [0u64, 0, 10, 0, 2, 0.5f64.to_bits(), 1.0f64.to_bits()])
+        let _ = take_step(mut e, [1u64, 1, 0, 0, 1000, 600])
+        if m.unplugs > 0 { let _ = take_step(mut e, [1u64, 2, 1000, 0, 800, 600]) }
+        out.push(known(move e))
+    }
+
+    fn actions(m: Desk, s: Known, mut out: Vec<u64>) {
+        for i in 0..m.steps.len() {
+            let op = m.steps[i][0]
+            if op == 13 && s.e.gone.len() >= m.unplugs { continue }
+            out.push(i)
+        }
+    }
+
+    fn step(m: Desk, s: Known, a: u64) -> Option<Known> {
+        let e = s.e.clone()
+        let _ = take_step(mut e, m.steps[a])
+        .Some(known(move e))
+    }
+
+    fn check(_m: Desk, s: Known, mut out: Vec<verify.FailureId>) {
+        if broken(s.e.world) is .Some(what) { out.push(verify.FailureId.invariant("the world is whole", .Custom(what))) }
+    }
+}
+
+/// Walks every state `m` can reach, and answers how many there are.
+priv fn walk(m: Desk) -> u64 needs { std.r#test.Asserts } {
+    let found = verify.spec<Desk, Known, u64>(m.clone()).try_explore(name: "desk")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "$path ${m.steps[a]}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    found.space.states_len()
+}
+
+/// Opens window `n`, a dialog of `parent`.
+priv fn opens(n: u64, parent: u64) -> Vec<u64> { [5u64, n, 0, 0, 1, 0, 0, 0, 0, 0, parent, parent] }
+
+test "a window and its dialog, in every order of opening, covering, floating and closing" {
+    let steps: Vec<Vec<u64>> = [opens(1, 0), opens(2, 1), [7u64, 1], [7u64, 2], [8u64, 2, 300, 200, 300, 200], [40u64], [42u64], [44u64], [46u64]]
+    assert walk(Desk { steps }) == 3727
+}
+
+test "a monitor unplugged and put back, whatever its windows did meanwhile" {
+    let steps: Vec<Vec<u64>> = [opens(1, 0), opens(2, 0), [7u64, 1], [34u64, 1], [34u64, 2], [44u64], [40u64], [13u64, 2], [1u64, 2, 1000, 0, 800, 600], [14u64, 0, 2]]
+    assert walk(Desk { steps, unplugs: 1 }) == 2358
+}

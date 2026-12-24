@@ -1,0 +1,154 @@
+namespace dbus.bluez
+
+priv fn put_bool(mut w: dbus.Writer, key: str, x: bool) {
+    w.entry(key, "b")
+    w.bool(x)
+    w.leave()
+}
+
+priv fn dict(mut w: dbus.Writer, f: |mut dbus.Writer|) {
+    let a = w.array(8)
+    f(mut w)
+    w.close(a)
+}
+
+priv fn interface(mut w: dbus.Writer, name: str, f: |mut dbus.Writer|) {
+    w.enter()
+    w.text(name)
+    dict(mut w, f)
+    w.leave()
+}
+
+priv fn device(mut w: dbus.Writer) {
+    w.text("/org/bluez/hci0/dev_11_22")
+    dict(mut w) { mut w =>
+        interface(mut w, "org.freedesktop.DBus.Introspectable", |mut _w| {})
+        interface(mut w, DEVICE) { mut w =>
+            put_bool(mut w, "Connected", true)
+            put_bool(mut w, "Paired", false)
+            w.text_entry("Name", "WH-1000")
+            w.text_entry("Alias", "Headset")
+            w.entry("RSSI", "n")
+            w.i16(-60)
+            w.leave()
+        }
+        interface(mut w, BATTERY) { mut w =>
+            w.entry("Percentage", "y")
+            w.u8(72)
+            w.leave()
+        }
+    }
+}
+
+pub fn small_world() -> Vec<u8> {
+    let w = dbus.Writer.new()
+    dict(mut w) { mut w =>
+        w.enter()
+        w.text("/org/bluez/hci0")
+        dict(mut w) { mut w => interface(mut w, ADAPTER) { mut w => put_bool(mut w, "Powered", true) } }
+        w.leave()
+        w.enter()
+        device(mut w)
+        w.leave()
+    }
+    w.out.clone()
+}
+
+test "adapters, devices and batteries are read" {
+    let d = small_world()
+    let v: Vec<Object> = []
+    assert read_objects(d, mut v) && v.len() == 2
+    assert v[0].path.of(d).eq(b"/org/bluez/hci0") && v[0].adapter && v[0].powered == .Some(true) && !v[0].device && !v[0].battery
+    assert v[1].device && v[1].battery && !v[1].adapter && v[1].connected == .Some(true) && v[1].percentage == .Some(72) && v[1].powered is .None
+    assert v[1].name is .Some(n) && n.of(d).eq(b"WH-1000") && v[1].alias is .Some(a) && a.of(d).eq(b"Headset")
+    assert read_objects(d, mut v) && v.len() == 2
+    for end in 0..d.len() { assert !read_objects(d.view_range(0, end), mut v) }
+}
+
+test "what came and what went" {
+    let w = dbus.Writer.new()
+    device(mut w)
+    assert read_added(w.out) is .Some(o) && o.device && o.battery && o.connected == .Some(true)
+    assert read_added(w.out.view_range(0, w.out.len() - 1)) is .None
+    for (path, name, n, good) in [("/a", DEVICE, 1u64, true), ("a", DEVICE, 1, false), ("/a", "", 1, false), ("/a", "x.y", 128, true), ("/a", "x.y", 129, false)] {
+        let r = dbus.Writer.new()
+        r.text(path)
+        let a = r.array(4)
+        for _ in 0..n { r.text(name) }
+        r.close(a)
+        let got = read_removed(r.out)
+        assert (got is .Some(_)) == good
+        if got is .Some(o) { assert o.device == (name == DEVICE) && !o.adapter && !o.battery }
+    }
+}
+
+priv fn change(interface: str, key: str, n: u64) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(interface)
+    dict(mut w) { mut w =>
+        put_bool(mut w, "Connected", false)
+        put_bool(mut w, "Powered", false)
+    }
+    let a = w.array(4)
+    for _ in 0..n { w.text(key) }
+    w.close(a)
+    w.out.clone()
+}
+
+test "a change is of one interface" {
+    assert read_change(change(DEVICE, "RSSI", 1)) is .Some(c) && c.kind == .Device && !c.stale && c.object.connected == .Some(false) && c.object.powered is .None
+    assert read_change(change(ADAPTER, "RSSI", 1)) is .Some(c) && c.kind == .Adapter && !c.stale && c.object.powered == .Some(false) && c.object.connected is .None
+    assert read_change(change("a.b", "RSSI", 1)) is .Some(c) && c.kind == .Other
+    for (interface, key) in [(ADAPTER, "Powered"), (DEVICE, "Connected"), (DEVICE, "Name"), (DEVICE, "Alias"), (BATTERY, "Percentage")] {
+        assert read_change(change(interface, key, 1)) is .Some(c) && c.stale
+    }
+    assert read_change(change(BATTERY, "Powered", 128)) is .Some(c) && !c.stale
+    assert read_change(change(BATTERY, "Powered", 129)) is .None
+}
+
+test "a property of a wrong type or another interface is left out" {
+    let w = dbus.Writer.new()
+    dict(mut w) { mut w =>
+        for key in ["Alias", "Name", "Connected", "Powered", "Percentage"] {
+            w.entry(key, "i")
+            w.i32(1)
+            w.leave()
+        }
+    }
+    for kind in [Kind.Adapter, .Device, .Battery] { assert read_all(w.out, kind) == .Some(Object {}) }
+    let v = dbus.Writer.new()
+    dict(mut v) { mut w => w.text_entry("Alias", "a") }
+    assert read_all(v.out, .Adapter) == .Some(Object {}) && read_all(v.out, .Device) != .Some(Object {})
+}
+
+test "a name of the most bytes went too" {
+    for n in [255u64, 256] {
+        let r = dbus.Writer.new()
+        r.text("/a")
+        let a = r.array(4)
+        r.text(Vec.filled<u8>(n, 'x'))
+        r.close(a)
+        assert (read_removed(r.out) is .Some(_)) == (n == 255)
+    }
+}
+
+test "one interface's properties, bounded" {
+    let w = dbus.Writer.new()
+    dict(mut w) { mut w =>
+        for _ in 0..127u64 { put_bool(mut w, "X", true) }
+        w.entry("Percentage", "y")
+        w.u8(5)
+        w.leave()
+    }
+    assert read_all(w.out, .Battery) is .Some(o) && o.percentage == .Some(5)
+    assert read_all(w.out, .Device) is .Some(o) && o.percentage is .None
+    let more = dbus.Writer.new()
+    dict(mut more) { mut w => for _ in 0..129u64 { put_bool(mut w, "X", true) } }
+    assert read_all(more.out, .Battery) is .None
+    for n in [32u64, 33] {
+        let many = dbus.Writer.new()
+        many.text("/a")
+        dict(mut many) { mut w => for _ in 0..n { interface(mut w, "a.b", |mut _w| {}) } }
+        assert (read_added(many.out) is .Some(_)) == (n == 32)
+    }
+}

@@ -1,0 +1,78 @@
+/// Where a bus listens, from the address its environment variable holds.
+namespace dbus
+
+@derive(Eq)
+pub enum Address {
+    Path(Vec<u8>)
+    /// A name in Linux's abstract namespace, without the NUL before it.
+    Abstract(Vec<u8>)
+    /// Something else, such as TCP. It is not swapped for another bus that
+    /// happens to run.
+    Unusable
+}
+
+pub const SYSTEM_BUS: str = "/run/dbus/system_bus_socket"
+
+/// `address` is `DBUS_SESSION_BUS_ADDRESS`; without one the bus is in the
+/// runtime directory.
+pub fn session_bus(address: [u8], runtime_dir: [u8]) -> Address {
+    if address.len() > 0 { return find_unix(address) }
+    let path = runtime_dir.to_vec()
+    path.push_str("/bus")
+    .Path(path)
+}
+
+/// `address` is `DBUS_SYSTEM_BUS_ADDRESS`. This bus has one place, so an
+/// address that is no path means that place.
+pub fn system_bus(address: [u8]) -> Address {
+    let found = find_unix(address)
+    if found is .Path(_) { found } else { .Path(std.bytes.of_str(SYSTEM_BUS)) }
+}
+
+/// The first path among the `;`-separated addresses, else the first abstract
+/// name.
+priv fn find_unix(address: [u8]) -> Address {
+    let name: Vec<u8> = []
+    let at: u64 = 0
+    while at < address.len() {
+        let end = address.find_byte(at, address.len(), ';')
+        let one = address[at..end]
+        at = end + 1
+        if !one.starts_with(b"unix:") { continue }
+        let from: u64 = 5
+        while from < one.len() {
+            let to = one.find_byte(from, one.len(), ',')
+            let pair = one[from..to]
+            from = to + 1
+            if pair.starts_with(b"path=") {
+                let path = unescape(pair[5..])
+                if path.len() > 0 { return .Path(path) }
+            } else if pair.starts_with(b"abstract=") && name.len() == 0 {
+                name = unescape(pair[9..])
+                if name.view_of().find_byte(0, name.len(), 0) < name.len() { name.clear() }
+            }
+        }
+    }
+    if name.len() > 0 { .Abstract(name) } else { .Unusable }
+}
+
+priv fn hex(c: u8) -> u8 {
+    let low = c | 0x20
+    if is_digit(c) { c - '0' } else if low >= 'a' && low <= 'f' { low - 'a' + 10 } else { 16 }
+}
+
+/// Decodes `%xx`; a wrong escape stays as it is.
+priv fn unescape(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < d.len() {
+        if d[at] == '%' && at + 2 < d.len() && hex(d[at + 1]) < 16 && hex(d[at + 2]) < 16 {
+            out.push_byte(hex(d[at + 1]) * 16 + hex(d[at + 2]))
+            at += 3
+        } else {
+            out.push_byte(d[at])
+            at += 1
+        }
+    }
+    out
+}

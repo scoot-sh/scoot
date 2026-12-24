@@ -1,0 +1,10 @@
+Package {
+    name: "ffi_probe"
+    entry: "ffi_probe.main"
+    ffi: Ffi {
+        symbols: ["memmove", "memcpy", "sigaction", "mmap", "munmap", "memfd_create", "ftruncate", "ioctl", "pipe", "abort", "libseat_*", "libinput_*", "udev_*", "xkb_*", "probe_*"]
+        linux: Link {
+            libs: ["seat", "input", "udev", "xkbcommon"]
+        }
+    }
+}

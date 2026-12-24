@@ -1,0 +1,125 @@
+namespace dbus.item
+
+priv fn put_pixmap(mut w: dbus.Writer, width: i32, height: i32, bytes: u64) {
+    w.enter()
+    w.i32(width)
+    w.i32(height)
+    w.bytes(Vec.filled<u8>(bytes, 9))
+    w.leave()
+}
+
+priv fn with(f: |mut dbus.Writer|) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    let a = w.array(8)
+    f(mut w)
+    w.close(a)
+    // Empty reads as malformed.
+    if w.bad { [] } else { w.out.clone() }
+}
+
+test "sd-bus's tray icon is read" {
+    let d = dbus.unhex(dbus.TRAY_HEX)
+    let .Some(m) = dbus.parse(d, false) else { std.r#test.fail_msg("refused"); return }
+    let b = m.body.of(d)
+    let i = Item {}
+    assert read(b, mut i)
+    assert i.title is .Some(t) && t.of(b).eq(b"hello") && i.status is .Some(s) && s.of(b).eq(b"Active")
+    assert i.menu is .Some(p) && p.of(b).eq(b"/MenuBar") && i.is_menu == .Some(true)
+    assert i.tooltip is .Some((a, c)) && a.of(b).eq(b"ttitle") && c.of(b).eq(b"ttext")
+    assert i.icon is .None && i.icon_dir is .None && i.attention_icon is .None && i.overlay_icon is .None
+    assert i.has_pixmaps && i.pixmaps.len() == 2
+    assert i.pixmaps[0].width == 2 && i.pixmaps[0].height == 2 && i.pixmaps[0].pixels.of(b).starts_with(b"\x01\x02\x03\x04") && i.pixmaps[0].pixels.len() == 16
+    assert i.pixmaps[1].width == 1 && i.pixmaps[1].height == 1 && i.pixmaps[1].pixels.of(b).eq(b"\xc8\x64\x32\x19")
+    // Cut anywhere, it is malformed.
+    for end in 0..b.len() { assert !read(b[0..end], mut i) }
+    // The next one read keeps nothing of it.
+    assert read(with(|mut _w| {}), mut i) && i.title is .None && !i.has_pixmaps && i.pixmaps.len() == 0
+}
+
+test "icon names" {
+    let d = with { mut w =>
+        w.text_entry("IconName", "a")
+        w.text_entry("IconThemePath", "b")
+        w.text_entry("AttentionIconName", "c")
+        w.text_entry("OverlayIconName", "d")
+        w.entry("Title", "i")
+        w.i32(1)
+        w.leave()
+        w.entry("Other", "b")
+        w.bool(true)
+        w.leave()
+        w.entry("Menu", "s")
+        w.text("/no")
+        w.leave()
+    }
+    let i = Item {}
+    assert read(d, mut i)
+    for (got, want) in [(i.icon, "a"), (i.icon_dir, "b"), (i.attention_icon, "c"), (i.overlay_icon, "d")] { assert got is .Some(s) && s.of(d).eq(want) }
+    assert i.title is .None && i.menu is .None && i.is_menu is .None
+}
+
+test "any number of tooltips is no deeper than one" {
+    let d = with { mut w =>
+        for _ in 0..40u64 {
+            w.entry("ToolTip", "(sa(iiay)ss)")
+            w.enter()
+            w.text("icon")
+            let a = w.array(8)
+            put_pixmap(mut w, 1, 1, 4)
+            w.close(a)
+            w.text("title")
+            w.text("text")
+            w.leave()
+            w.leave()
+        }
+    }
+    let i = Item {}
+    assert read(d, mut i) && i.tooltip is .Some((a, b)) && a.of(d).eq(b"title") && b.of(d).eq(b"text") && !i.has_pixmaps
+}
+
+test "pixmaps of a wrong size are passed over, and too many refused" {
+    let d = with { mut w =>
+        w.entry("IconPixmap", "a(iiay)")
+        let a = w.array(8)
+        put_pixmap(mut w, 1, 1, 4)
+        put_pixmap(mut w, 1, 1, 3)
+        put_pixmap(mut w, 1, 1, 5)
+        put_pixmap(mut w, 0, 1, 0)
+        put_pixmap(mut w, 1, 0, 0)
+        put_pixmap(mut w, -1, 1, 4)
+        put_pixmap(mut w, 257, 1, 1028)
+        put_pixmap(mut w, 1, 257, 1028)
+        put_pixmap(mut w, 256, 1, 1024)
+        put_pixmap(mut w, 1, 256, 1024)
+        w.close(a)
+        w.leave()
+    }
+    let i = Item {}
+    assert read(d, mut i) && i.pixmaps.len() == 3
+    // Sent twice, the later one counts.
+    let twice = with { mut w =>
+        for n in 1..3u64 {
+            w.entry("IconPixmap", "a(iiay)")
+            let a = w.array(8)
+            for _ in 0..n { put_pixmap(mut w, 1, 1, 4) }
+            w.close(a)
+            w.leave()
+        }
+    }
+    let j = Item {}
+    assert read(twice, mut j) && j.pixmaps.len() == 2
+    assert i.pixmaps.len() == 3 && i.pixmaps[1].width == 256 && i.pixmaps[2].height == 256
+    for n in [64u64, 65] {
+        let many = with { mut w =>
+            w.entry("IconPixmap", "a(iiay)")
+            let a = w.array(8)
+            for _ in 0..n { put_pixmap(mut w, 1, 1, 4) }
+            w.close(a)
+            w.leave()
+        }
+        assert read(many, mut i) == (n == 64)
+    }
+    for n in [128u64, 129] {
+        assert read(with { mut w => for _ in 0..n { w.text_entry("X", "y") } }, mut i) == (n == 128)
+    }
+}

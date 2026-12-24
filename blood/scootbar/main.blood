@@ -1,0 +1,88 @@
+namespace scootbar
+
+pub const VERSION: str = "0.0.0-blood"
+
+const USAGE: str = """
+    A bar for Wayland compositors with layer-shell.
+
+    usage: scootbar daemon [--config PATH] [--font PATH]
+           scootbar msg COMMAND
+
+      daemon          run the bar
+        --config PATH   the config file (default: ~/.config/scoot/bar.toml)
+        --font PATH     the TrueType font to draw with (default: DejaVu Sans)
+
+      msg             ask the running bar
+        query [ID]      what each module shows, as JSON
+        layout          where the bar and its modules are, as JSON
+        invoke ID ACTION [NUMBER] [--output NAME]
+                        run a module's action (workspaces: activate N,
+                        activate-position N, previous, next)
+        set ID JSON     what a push module shows: an object with text, tooltip,
+                        class and icon, or a string
+        subscribe [module] [output]
+                        print a line of JSON for each change
+        reload          read the config file again
+        hide, show, toggle
+        version, kill
+
+      --version       print the version
+      --help          print this
+    """
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    let command = if args.len() > 0 { args[0].clone() } else { "--help" }
+    if command == scootkit.proc.GUARD { return provide { scootkit.sys.Sys } { scootkit.proc.guard(args.view_of()[1..]) } }
+    if command == "--help" || command == "-h" || command == "help" {
+        std.sys.Stdio.write_out(USAGE) ?? ()
+        return 0
+    }
+    if command == "--version" || command == "-V" {
+        std.sys.Stdio.write_out("scootbar ${VERSION}\n") ?? ()
+        return 0
+    }
+    if command == "msg" { return provide { scootkit.sys.Sys } { msg.run(args.view_of()[1..]) } }
+    if command != "daemon" {
+        std.sys.Stdio.eprintln("scootbar: unknown command `${command}` (see scootbar --help)")
+        return 2
+    }
+    let options = bar.Options {}
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--font" && i + 1 < args.len() {
+            options.font = args[i + 1].clone()
+        } else if args[i] == "--config" && i + 1 < args.len() {
+            options.config = args[i + 1].clone()
+        } else {
+            std.sys.Stdio.eprintln("scootbar: unknown argument `${args[i]}`")
+            return 2
+        }
+        i += 2
+    }
+    let ran: Option<str> = try {
+        provide { scootkit.sys.Sys, dbus.sys.Sys } { bar.run(move options)? }
+        .None
+    } catch {
+        bar.Stopped { why } => .Some(why)
+        std.os.Errno { code } => .Some("system error ${code}")
+    }
+    let .Some(why) = ran else { return 0 }
+    std.sys.Stdio.eprintln("scootbar: ${why}")
+    1
+}
+
+test "a descriptor crosses a socket pair" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = std.os.unix_pair()?
+        defer std.os.close_quiet(move a)
+        defer std.os.close_quiet(move b)
+        let fd = scootkit.sys.memfd(4096)?
+        defer std.os.close_quiet(move fd)
+        let m = scootkit.sys.Message.new()
+        assert m.send(a.borrow().raw_fd(), b"hello", fd.borrow().raw_fd())? == 5
+        let into: Vec<u8> = [0, 0, 0, 0, 0, 0, 0, 0]
+        assert m.receive(b.borrow().raw_fd(), mut into.view_of_mut())? == 5
+        assert into[0] == 'h' && into[4] == 'o'
+    }
+}

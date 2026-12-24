@@ -1,0 +1,223 @@
+/// The volume module against a sound server played by hand.
+namespace scootbar.volume
+
+priv fn record(name: str) -> Vec<u8> {
+    let r: Vec<u8> = Vec.filled(12, 0)
+    r.push_u32_le(16)
+    r.push_str(name)
+    while r.len() < 32 { r.push_byte(0) }
+    r
+}
+
+test "inotify's records are matched by whole names" {
+    assert names(record("native"), b"native") && !names(record("native2"), b"native") && !names(record("nativ"), b"native")
+    assert names(record("other").view_range(0, 20), b"native") && !names(b"", b"native")
+}
+
+test "socket paths come from PULSE_SERVER or the runtime directory" {
+    assert path_of("", "/run/u") == "/run/u/pulse/native"
+    assert path_of("unix:/a/b", "/run/u") == "/a/b" && path_of("/a/b", "/run/u") == "/a/b"
+}
+
+/// A sound server the test plays by hand.
+priv struct Fake {
+    listener: i32
+    fd: i32 = -1
+    have: Vec<u8> = []
+    level: u32 = 32_113
+    muted: bool = false
+    index: u32 = 74
+}
+
+/// Waits for the bar's next request; returns its command and leaves its
+/// body in `have`.
+priv fn Fake.next(mut f: Fake, mut v: Volume) -> u32 needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    if f.fd < 0 {
+        let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
+        let len = std.os.SockLen { len: 128 }
+        f.fd = std.os.Libc.accept(f.listener, mut from, mut len)?
+        std.os.fcntl_nonblocking(f.fd, true)?
+    }
+    f.have.clear()
+    let chunk: [u8; 1024] = [0; 1024]
+    for _ in 0..200 {
+        let got: i64 = std.os.Libc.read(f.fd, mut chunk) ?? 0
+        if got > 0 { f.have.push_bytes(chunk[0..got.to_u64()]) }
+        if scootbar.pulse.frame_len(f.have) > 0 { return std.bytes.load_u32_be(f.have, 21) }
+        let _ = v
+    }
+    scootbar.pulse.NONE
+}
+
+/// Answers the request in `have` and lets the bar read it.
+priv fn Fake.answer(mut f: Fake, mut v: Volume, body: [u8]) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    f.push(mut v, scootbar.pulse.REPLY, std.bytes.load_u32_be(f.have, 26), body)?
+}
+
+priv fn Fake.push(mut f: Fake, mut v: Volume, command: u32, tag: u32, body: [u8]) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let out: Vec<u8> = []
+    scootbar.pulse.put_frame(mut out, command, tag, body)
+    let _ = std.os.Libc.write(f.fd, out)?
+    v.ready(1)
+}
+
+priv fn Fake.tell(mut f: Fake, mut v: Volume, event: u32, index: u32) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let body: Vec<u8> = []
+    scootbar.pulse.put_u32(mut body, event)
+    scootbar.pulse.put_u32(mut body, index)
+    f.push(mut v, scootbar.pulse.EVENT, scootbar.pulse.NONE, body)?
+}
+
+priv fn Fake.device(f: Fake) -> Vec<u8> {
+    let d = scootbar.pulse.unhex(scootbar.pulse.DEVICE_HEX)
+    d.put_u32_be(1, f.index)
+    let n = d.len()
+    d.put_u32_be(n - 9, f.level)
+    d.put_u32_be(n - 5, f.level)
+    d[n - 1] = if f.muted { '1' } else { '0' }
+    d
+}
+
+/// The two reads that follow every change.
+priv fn Fake.reread(mut f: Fake, mut v: Volume) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    if f.next(mut v)? != scootbar.pulse.SERVER_INFO { return false }
+    let _ = f.answer(mut v, scootbar.pulse.unhex(scootbar.pulse.SERVER_HEX))?
+    let asked = f.next(mut v)?
+    if asked != scootbar.pulse.SINK_INFO && asked != scootbar.pulse.SOURCE_INFO { return false }
+    f.answer(mut v, f.device())?
+}
+
+priv fn Fake.greet(mut f: Fake, mut v: Volume) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    if f.next(mut v)? != scootbar.pulse.AUTH || f.have.len() != 20 + 10 + 5 + 5 + 256 { return false }
+    let _ = f.answer(mut v, b"L\x00\x00\x00\x23")?
+    if f.next(mut v)? != scootbar.pulse.SET_NAME { return false }
+    let _ = f.answer(mut v, b"L\x00\x00\x00\x07")?
+    if f.next(mut v)? != scootbar.pulse.SERVER_INFO { return false }
+    let _ = f.answer(mut v, scootbar.pulse.unhex(scootbar.pulse.SERVER_HEX))?
+    if f.next(mut v)? != scootbar.pulse.SUBSCRIBE { return false }
+    let _ = f.answer(mut v, b"")?
+    let _ = f.next(mut v)?
+    f.answer(mut v, f.device())?
+}
+
+priv fn listen(path: str) -> Fake needs { std.os.Libc } fails { std.os.Errno } { Fake { listener: std.os.into_raw(std.os.unix_listen(path, 4)?) } }
+
+priv fn Fake.stop(mut f: Fake) needs { std.os.Libc } {
+    std.os.close_quiet(std.os.from_raw(f.listener))
+    if f.fd >= 0 { std.os.close_quiet(std.os.from_raw(f.fd)) }
+}
+
+priv fn says(v: Volume, want: str) -> bool {
+    let view = scootbar.view.View {}
+    v.show(0, mut view)
+    view.text.view_of().eq(std.bytes.of_str(want))
+}
+
+/// The level in the `set` request in `have`.
+priv fn Fake.asked(f: Fake) -> u32 { std.bytes.load_u32_be(f.have, f.have.len() - 4) }
+
+test "the level shows, and changes elsewhere are followed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let f = listen("${dir}/native")?
+            let v = Volume.open(false, Settings {}, "${dir}/native")
+            assert says(v, "") && f.greet(mut v)? && says(v, "49%")
+            let view = scootbar.view.View {}
+            v.show(10, mut view)
+            assert view.art == 12 && view.class == .Normal && view.tip.view_of().eq(b"MacBook Air J413 Speakers: 49%")
+            f.level = 65_536
+            f.muted = true
+            assert !f.tell(mut v, 0x10, 74)? && f.reread(mut v)? && says(v, "100%")
+            v.show(10, mut view)
+            assert view.art == 10 && view.class == .Muted && view.tip.view_of().eq(b"MacBook Air J413 Speakers: 100% (muted)")
+            // Another sink's change asks for nothing.
+            assert !f.tell(mut v, 0x10, 75)? && f.next(mut v)? == scootbar.pulse.NONE
+            // Removed, it goes at once.
+            assert f.tell(mut v, 0x20, 74)? && says(v, "")
+            v.close()
+            f.stop()
+        }?
+    }
+}
+
+test "a microphone follows the default source" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let f = listen("${dir}/native")?
+            let v = Volume.open(true, Settings {}, "${dir}/native")
+            assert f.greet(mut v)? && std.bytes.load_u32_be(f.have, 21) == scootbar.pulse.SOURCE_INFO
+            assert v.act("toggle-mute", .None, 1) == "" && f.next(mut v)? == scootbar.pulse.SOURCE_MUTE
+            v.close()
+            f.stop()
+        }?
+    }
+}
+
+test "changes are absolute, held to the limits, and one at a time" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let f = listen("${dir}/native")?
+            let v = Volume.open(false, Settings {}, "${dir}/native")
+            assert v.act("raise", .None, 1) == "no default sink to change"
+            assert f.greet(mut v)?
+            assert v.act("raise", .None, 1) == "" && f.next(mut v)? == scootbar.pulse.SINK_VOLUME && f.asked() == scootbar.pulse.LEVEL + 3277
+            // A flood while that is on its way is one more request: the latest.
+            for _ in 0..50 { assert v.act("raise", .None, 1) == "" }
+            assert v.act("lower", .None, 2) == ""
+            let _ = f.answer(mut v, b"")?
+            assert f.next(mut v)? == scootbar.pulse.SINK_VOLUME && f.asked() == 65_536 - 2 * 3277
+            f.level = f.asked()
+            let _ = f.answer(mut v, b"")?
+            assert f.reread(mut v)? && says(v, "90%")
+            assert v.act("set", .Some(400), 1) == "" && f.next(mut v)? == scootbar.pulse.SINK_VOLUME && f.asked() == 65_536
+            f.level = 65_536
+            let _ = f.answer(mut v, b"")?
+            assert f.reread(mut v)?
+            // Already there: nothing is sent.
+            assert v.act("raise", .None, 1) == "" && f.next(mut v)? == scootbar.pulse.NONE
+            assert v.act("set", .Some(-5), 1) == "" && f.next(mut v)? == scootbar.pulse.SINK_VOLUME && f.asked() == 0
+            assert v.act("set", .None, 1) == "takes a whole number" && v.act("raise", .Some(1), 1) == "takes no number" && v.act("jump", .None, 1) == "no such action"
+            v.close()
+            f.stop()
+        }?
+    }
+}
+
+test "a refused change reads the level again" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let f = listen("${dir}/native")?
+            let v = Volume.open(false, Settings {}, "${dir}/native")
+            assert f.greet(mut v)?
+            assert v.act("toggle-mute", .None, 1) == "" && f.next(mut v)? == scootbar.pulse.SINK_MUTE
+            let _ = f.push(mut v, scootbar.pulse.ERROR, std.bytes.load_u32_be(f.have, 26), b"L\x00\x00\x00\x01")?
+            assert !f.reread(mut v)? && says(v, "49%")
+            v.close()
+            f.stop()
+        }?
+    }
+}
+
+test "a server that fails is left, and one that comes is found" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let path = "${dir}/native"
+            let v = Volume.open(false, Settings {}, path)
+            assert v.fd == -1 && v.notify >= 0 && v.act("raise", .None, 1) == "no sound server is running"
+            let f = listen(path)?
+            assert !v.ready(1) && v.fd >= 0 && f.greet(mut v)?
+            // Nonsense drops it; it had worked, so it is tried again at once.
+            let _ = std.os.Libc.write(f.fd, Vec.filled<u8>(40, 255))?
+            assert v.ready(1) && says(v, "") && v.fd >= 0
+            std.os.close_quiet(std.os.from_raw(f.fd))
+            f.fd = -1
+            // One that hangs up on the greeting is not asked again and again.
+            assert f.next(mut v)? == scootbar.pulse.AUTH
+            std.os.close_quiet(std.os.from_raw(f.fd))
+            f.fd = -1
+            assert !v.ready(0x11) && v.fd == -1 && v.notify >= 0
+            v.close()
+            f.stop()
+        }?
+    }
+}

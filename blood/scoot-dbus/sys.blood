@@ -1,0 +1,118 @@
+/// The few Linux calls the bus needs. Descriptors are raw numbers, -1 for none.
+namespace dbus.sys
+
+pub extern service Sys {
+    fn connect(fd: i32, @ptr address: [u8], n: u32) -> i32 fails { std.os.Errno } = "connect"
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
+    fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create"
+    fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "timerfd_settime"
+    fn inotify_init1(flags: i32) -> i32 fails { std.os.Errno } = "inotify_init1"
+    /// `path` ends in a NUL.
+    fn inotify_add_watch(fd: i32, @ptr path: [u8], mask: u32) -> i32 fails { std.os.Errno } = "inotify_add_watch"
+}
+
+pub const IN: i16 = 1
+pub const OUT: i16 = 4
+
+/// CLOEXEC and NONBLOCK, the same for sockets, timers and watches.
+const FLAGS: i32 = 0x80800
+
+pub fn now_ms() -> u64 { std.perf.now_ns() / 1_000_000 }
+
+pub fn close(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+
+/// Connects to a Unix socket by its path or abstract name, without waiting:
+/// `EAGAIN` says that its queue is full.
+pub fn dial(address: dbus.Address) -> i32 needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    let name: Vec<u8> = [1, 0]
+    match address {
+        .Path(path) => {
+            name.push_bytes(path)
+            name.push_byte(0)
+            if path.view_of().find_byte(0, path.len(), 0) < path.len() { fail std.os.Errno { code: std.os.EINVAL } }
+        }
+        .Abstract(text) => {
+            name.push_byte(0)
+            name.push_bytes(text)
+        }
+        .Unusable => fail std.os.Errno { code: std.os.EINVAL }
+    }
+    // struct sockaddr_un
+    if name.len() > 110 { fail std.os.Errno { code: std.os.EINVAL } }
+    let fd = std.os.Libc.socket(1, 1 | FLAGS, 0)?
+    let failed: i32 = try {
+        let _ = Sys.connect(fd, name, name.len().to_u32())?
+        0
+    } catch { std.os.Errno { code } => code }
+    if failed != 0 {
+        close(fd)
+        fail std.os.Errno { code: failed }
+    }
+    fd
+}
+
+/// Sends what `c` has to say, as far as the socket takes it.
+pub fn flush(fd: i32, mut c: dbus.Conn) needs { Sys } {
+    while c.out.out.len() > 0 && c.stage != .Dead {
+        // NOSIGNAL and DONTWAIT.
+        let sent: i64 = try { Sys.send(fd, c.out.out, 0x4040)? } catch { std.os.Errno { code } => 0 - code.to_i64() }
+        if sent > 0 {
+            c.sent(sent.to_u64())
+        } else if sent == 0 - std.os.EAGAIN.to_i64() {
+            c.blocked()
+            return
+        } else if sent != 0 - std.os.EINTR.to_i64() {
+            c.fail("the bus closed the connection")
+        }
+    }
+}
+
+/// Reads once: what is left has the next poll return at once.
+pub fn fill(fd: i32, mut c: dbus.Conn) needs { Sys } {
+    let room = c.room()
+    if room.len() == 0 || c.stage == .Dead { return }
+    let got: i64 = try { Sys.recv(fd, mut c.input.slice_mut(room.from, room.to), 0x40)? } catch { std.os.Errno { code } => 0 - code.to_i64() }
+    if got > 0 {
+        c.arrived(got.to_u64())
+    } else if got != 0 - std.os.EAGAIN.to_i64() && got != 0 - std.os.EINTR.to_i64() {
+        c.fail("the bus went away")
+    }
+}
+
+/// Waits up to `ms` for `fd` to be ready for any of `events`.
+pub fn wait(fd: i32, events: i16, ms: u64) needs { Sys } {
+    let fds: [u8; 8] = [0; 8]
+    std.bytes.store_u32_le_slice(mut fds, 0, fd.to_u32())
+    std.bytes.store_u32_le_slice(mut fds, 4, events.to_u32())
+    let _ = Sys.poll(mut fds, std.ffi.CNfds.from_u64(1), std.num.min(ms, 0x7fffffff).to_i32()) ?? 0
+}
+
+/// A timer not set yet, or -1.
+pub fn timer() -> i32 needs { Sys } { Sys.timerfd_create(1, FLAGS) ?? -1 }
+
+/// Has `timer` go off once in `ms`, or never.
+pub fn ring(timer: i32, ms: Option<u64>) needs { Sys } {
+    if timer < 0 { return }
+    let spec: [u8; 32] = [0; 32]
+    if ms is .Some(n) {
+        std.bytes.store_u64_le_slice(mut spec, 16, n / 1000)
+        // All zero would mean never.
+        std.bytes.store_u64_le_slice(mut spec, 24, std.num.max(n % 1000 * 1_000_000, 1))
+    }
+    let _ = Sys.timerfd_settime(timer, 0, spec, .None) ?? 0
+}
+
+/// Tells when something appears in `dir`; -1 if that cannot be told.
+pub fn watch(dir: [u8]) -> i32 needs { Sys, std.os.Libc } {
+    let fd = Sys.inotify_init1(FLAGS) ?? -1
+    if fd < 0 { return -1 }
+    let name = dir.to_vec()
+    name.push_byte(0)
+    // CREATE, MOVED_TO, DELETE_SELF and MOVE_SELF.
+    let added = Sys.inotify_add_watch(fd, name, 0x100 | 0x80 | 0x400 | 0x800) ?? -1
+    if added >= 0 { return fd }
+    close(fd)
+    -1
+}

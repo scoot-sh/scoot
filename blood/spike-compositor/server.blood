@@ -1,0 +1,217 @@
+/// The socket, the clock and the command line around the world.
+namespace spike.server
+
+/// A client's end of the socket.
+struct Line {
+    fd: i32 = -1
+    input: Vec<u8> = []
+    have: u64 = 0
+    fds: Vec<i32> = []
+    sent: u64 = 0
+    /// The socket is full: wait until the client has read some.
+    stuck: bool = false
+}
+
+pub struct Server {
+    pub world: spike.world.World
+    pub painter: spike.paint.Painter
+    priv keyboard: spike.keys.Keyboard
+    priv lines: Vec<Line> = []
+    priv message: spike.sys.Message
+    priv listener: i32
+    priv drawn_ns: u64 = 0
+    /// Accepting failed: leave the listener alone until then.
+    priv deaf_until: u64 = 0
+    pub errors: u64 = 0
+}
+
+pub struct Refused { pub why: str }
+
+/// More than any one message; libwayland's own limit is 4096.
+const INPUT: u64 = 16_384
+/// A client this far behind with its events is cut off.
+const BEHIND: u64 = 1 << 20
+const FRAME_NS: u64 = 16_666_667
+
+pub fn Server.open(path: str, width: i64, height: i64) -> Server needs { spike.sys.Sys, spike.sys.Mine, spike.keys.Xkb, std.os.Libc } fails { Refused, std.os.Errno } {
+    spike.sys.prepare()
+    spike.sys.survive_sigbus()?
+    let keyboard = try { spike.keys.Keyboard.open()? } catch { spike.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
+    let text = std.bytes.of_str(keyboard.text)
+    text.push_byte(0)
+    let world = spike.world.World.new(width, height)
+    world.keymap = spike.sys.sealed(text)?
+    world.keymap_size = text.len().to_u32()
+    let listener = std.os.into_raw(std.os.unix_listen(path, 16)?)
+    Server { world, painter: spike.paint.Painter.new(width, height), keyboard, message: spike.sys.Message.new(), listener }
+}
+
+/// Waits for something to happen, for `extra` (-1: none) to be readable, or
+/// for the next frame's time; does it all. True when `extra` can be read.
+pub fn Server.turn(mut s: Server, mut waits: spike.sys.Waits, extra: i32) -> bool needs { spike.sys.Sys, std.os.Libc } {
+    // First, so what the last turn or a typed key has to say goes out now.
+    s.settle()
+    let now = std.perf.now_ns()
+    waits.clear()
+    let _ = waits.add(if s.deaf_until > now { -1 } else { s.listener }, 1)
+    let _ = waits.add(extra, 1)
+    let known = s.lines.len()
+    for i in 0..known { let _ = waits.add(s.lines[i].fd, if s.lines[i].stuck { 5 } else { 1 }) }
+    let wants = s.world.damage.n > 0 || s.world.waiting
+    let timeout: i32 = if wants {
+        let due = s.drawn_ns + FRAME_NS
+        if due <= now { 0 } else { ((due - now + 999_999) / 1_000_000).to_i32() }
+    } else if s.deaf_until > now { 100 } else { -1 }
+    waits.wait(timeout)
+    if waits.ready(0) != 0 { s.accept() }
+    for i in 0..known { if waits.ready(i + 2) & 0x19 != 0 { s.hear(i) } }
+    let after = std.perf.now_ns()
+    if (s.world.damage.n > 0 || s.world.waiting) && s.drawn_ns + FRAME_NS <= after {
+        if s.world.damage.n > 0 { s.painter.draw(mut s.world) }
+        s.world.presented((after / 1_000_000).to_u32())
+        s.drawn_ns = after
+    }
+    waits.ready(1) != 0
+}
+
+priv fn Server.accept(mut s: Server) needs { std.os.Libc } {
+    let listener = std.os.from_raw(s.listener)
+    let fd = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
+    let _ = std.os.into_raw(move listener)
+    if fd < 0 {
+        // Out of descriptors, likely: asking again at once would spin.
+        s.deaf_until = std.perf.now_ns() + 100_000_000
+        return
+    }
+    let c = s.world.join()
+    if c == spike.world.NONE { spike.sys.close(fd); return }
+    while s.lines.len() <= c.to_u64() { s.lines.push(Line {}) }
+    s.lines[c] = Line { fd, input: Vec.zeroed_u8(INPUT) }
+}
+
+/// Reads once from client `c` and does every whole request that is in.
+priv fn Server.hear(mut s: Server, i: u64) needs { spike.sys.Sys, std.os.Libc } {
+    let c = i.to_u32()
+    let have = s.lines[i].have
+    let fd = s.lines[i].fd
+    let got: i64 = try {
+        s.message.receive(fd, mut s.lines[i].input.slice_mut(have, INPUT), mut s.lines[i].fds)?.to_i64()
+    } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+    if got <= 0 { s.hang_up(i); return }
+    have += got.to_u64()
+    let at: u64 = 0
+    while have - at >= 8 {
+        let head = std.bytes.load_u32_le(s.lines[i].input, at + 4)
+        let size = (head >> 16).to_u64()
+        if size < 8 || size % 4 != 0 || size > INPUT { s.world.fail(c, 1, 1, "a message has an impossible size"); break }
+        if have - at < size { break }
+        let object = std.bytes.load_u32_le(s.lines[i].input, at)
+        s.world.request(c, object, head & 0xffff, s.lines[i].input.view_range(at + 8, at + size), mut s.lines[i].fds)
+        if s.world.clients[c].failed { break }
+        at += size
+    }
+    s.lines[i].input.copy_within(0, at, have - at)
+    s.lines[i].have = have - at
+    if s.lines[i].fds.len() > 28 { s.world.fail(c, 1, 1, "descriptors nobody asked for") }
+}
+
+/// Sends what waits, cuts off who must go, closes what is done with.
+priv fn Server.settle(mut s: Server) needs { spike.sys.Sys, std.os.Libc } {
+    for i in 0..s.lines.len() {
+        if s.lines[i].fd < 0 || s.world.clients[i].out.len() == 0 { continue }
+        let gone = !s.flush(i)
+        if gone || s.world.clients[i].failed {
+            if s.world.clients[i].failed { s.errors += 1 }
+            s.hang_up(i)
+        }
+    }
+    for fd in s.world.closing {
+        s.painter.forget(fd)
+        spike.sys.close(fd)
+    }
+    s.world.closing.clear()
+}
+
+/// False when the client is gone or hopelessly behind.
+priv fn Server.flush(mut s: Server, i: u64) -> bool needs { spike.sys.Sys } {
+    let at = s.lines[i].sent
+    let end = s.world.clients[i].out.len()
+    let next: u64 = 0
+    // Descriptors already on their way.
+    while next < s.world.clients[i].passed.len() && s.world.clients[i].passed[next].at < at { next += 1 }
+    while at < end {
+        let to = end
+        let fd = -1
+        if next < s.world.clients[i].passed.len() {
+            let p = s.world.clients[i].passed[next]
+            if p.at == at {
+                fd = p.fd
+                if next + 1 < s.world.clients[i].passed.len() { to = s.world.clients[i].passed[next + 1].at }
+            } else { to = p.at }
+        }
+        let sent: i64 = try {
+            s.message.send(s.lines[i].fd, s.world.clients[i].out.view_range(at, to), fd)?.to_i64()
+        } catch { std.os.Errno { code } => if code == std.os.EINTR { continue } else if code == std.os.EAGAIN { 0 } else { return false } }
+        if sent == 0 { break }
+        if fd >= 0 { next += 1 }
+        at += sent.to_u64()
+    }
+    s.lines[i].stuck = at < end
+    if at == end {
+        s.world.clients[i].out.clear()
+        s.world.clients[i].passed.clear()
+        s.lines[i].sent = 0
+        return true
+    }
+    s.lines[i].sent = at
+    if at >= 65_536 {
+        s.world.clients[i].out.copy_within(0, at, end - at)
+        s.world.clients[i].out.truncate(end - at)
+        let kept: Vec<spike.world.Passed> = []
+        for p in s.world.clients[i].passed { if p.at >= at { kept.push(spike.world.Passed { at: p.at - at, fd: p.fd }) } }
+        s.world.clients[i].passed = kept
+        s.lines[i].sent = 0
+    }
+    end - at <= BEHIND
+}
+
+priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
+    if s.lines[i].fd < 0 { return }
+    spike.sys.close(s.lines[i].fd)
+    for fd in s.lines[i].fds { if fd >= 0 { spike.sys.close(fd) } }
+    s.lines[i] = Line {}
+    s.world.part(i.to_u32())
+}
+
+/// Sees everyone off and lets go of every descriptor.
+pub fn Server.close(mut s: Server) needs { spike.sys.Sys, std.os.Libc } {
+    for i in 0..s.lines.len() { s.hang_up(i) }
+    for fd in s.world.closing {
+        s.painter.forget(fd)
+        spike.sys.close(fd)
+    }
+    s.world.closing.clear()
+    spike.sys.close(s.world.keymap)
+    spike.sys.close(s.listener)
+}
+
+// The synthetic keyboard.
+
+pub fn Server.press(mut s: Server, key: u32, down: bool) needs { spike.keys.Xkb } {
+    s.world.key((std.perf.now_ns() / 1_000_000).to_u32(), key, down)
+    s.world.set_mods(s.keyboard.press(key, down))
+}
+
+/// Types ASCII text. False when some character has no key.
+pub fn Server.type_text(mut s: Server, text: [u8]) -> bool needs { spike.keys.Xkb } {
+    let all = true
+    for c in text {
+        let .Some(found) = s.keyboard.find(c) else { all = false; continue }
+        let (key, shift) = found
+        if shift { s.press(spike.keys.SHIFT, true) }
+        s.press(key, true)
+        s.press(key, false)
+        if shift { s.press(spike.keys.SHIFT, false) }
+    }
+    all
+}

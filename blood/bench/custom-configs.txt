@@ -1,0 +1,79 @@
+left = ["a"]\n[button.a]\ntext = "x"
+left = ["a"]\n[button.a]
+left = ["a"]
+[button.a]\nicon = "xy"
+[button.a]\nicon = "x"\nicon-path = "M0 0H4V4z"
+[button.a]\nplaceholder = "x"
+[button.a]\nshow-text = false
+[button.a]\nmargin = 1025
+[button.a]\nmargin = 1024
+[button.clock]\ntext = "x"
+[button."a b"]\ntext = "x"
+[button.-a]\ntext = "x"
+[button.a-b_9]\ntext = "x"
+[button.abcdefghijabcdefghijabcdefghijabc]
+[button]\na = 3
+button = 3
+[button.a]\n[push.a]
+[push.a]\ntext = "x"
+[push.a]\nformat = "json"
+[push.a]\ncommand = ["x"]
+left = ["a", "a"]\n[push.a]\nplaceholder = " x "
+left = ["a"]\n[push.a]\nplaceholder = " x "
+[exec.a]
+[exec.a]\ncommand = "ls"
+[exec.a]\ncommand = []
+[exec.a]\ncommand = [3]
+[exec.a]\ncommand = [""]
+[exec.a]\ncommand = ["ls"]\nformat = "xml"
+[exec.a]\ncommand = ["ls"]\nformat = "json"
+left = ["a","b","c","d","e","f","g","h","i"]\n[exec]\na.command=["x"]\nb.command=["x"]\nc.command=["x"]\nd.command=["x"]\ne.command=["x"]\nf.command=["x"]\ng.command=["x"]\nh.command=["x"]\ni.command=["x"]
+[clock]\non-click = "next"
+[clock]\non-click = ""
+[clock]\non-click = 3
+[clock]\non-click = { exec = ["a"], scoot = "quit" }
+[clock]\non-click = {}
+[clock]\non-click = { scoot = "quit" }
+[clock]\non-click = { scoot = "stop" }
+[clock]\non-click = { shell = "ls" }
+[clock]\non-hover = "x"
+[clock]\non-click = { exec = "ls" }
+[workspaces]\non-click = "next"
+[workspaces]\non-click = "next 2"
+[workspaces]\non-click = "activate"
+[workspaces]\non-click = "activate 2"
+[workspaces]\non-click = " activate   2 "
+[workspaces]\non-click = "activate +2"
+[workspaces]\non-click = "activate two"
+[workspaces]\non-click = "activate 2 3"
+[workspaces]\non-click = "activate 99999999999"
+[workspaces]\non-click = "activate -1"
+[workspaces]\non-click = "Next"
+[window-title]\non-click = "close"
+[minimap]\non-click = "focus 2"
+[volume]\non-click = "set 5"
+[volume]\non-click = "raise 5"
+[brightness]\non-click = "toggle-mute"
+[battery]\non-low = { exec = ["a"] }
+[battery]\non-low = "a"
+[battery]\non-low = { scoot = "quit" }
+[battery]\non-low = { exec = [] }
+[battery]\non-click = { exec = ["a"] }
+[exec.a]\ncommand = ["a\\u0000"]
+[window-title]\nallow-close = true\non-click = "close"
+[colors]\nhover = "#123456"
+[colors]\nhover = "x"
+left = ["b"]\n[bell.b]
+[bell.b]\nmargin = 3
+[bell.b]\nmargin = -1
+[bell.b]\ntext = "x"
+[bell.b]\nicon = "x"
+[bell.b]\non-click = "raise"
+[bell.b]\non-click = { scoot = "quit" }
+[bell.b]\non-scroll-up = { exec = ["true"] }
+[bell.clock]
+[bell.b]\n[push.b]
+left = ["notifications"]
+bell = 3
+[bell]\nb = 3
+[bell."a b"]

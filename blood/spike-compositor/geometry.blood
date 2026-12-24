@@ -1,0 +1,48 @@
+/// Rectangles and the short lists of them that say what to redraw.
+namespace spike.world
+
+/// Half open: `x1` and `y1` are just outside. 64 bits, so no sum of two
+/// protocol numbers overflows.
+@derive(Copy, Eq, Hash)
+pub struct Rect { pub x0: i64 = 0, pub y0: i64 = 0, pub x1: i64 = 0, pub y1: i64 = 0 }
+
+pub fn Rect.sized(x: i64, y: i64, w: i64, h: i64) -> Rect { Rect { x0: x, y0: y, x1: x + w, y1: y + h } }
+
+pub fn Rect.is_empty(r: Rect) -> bool { r.x1 <= r.x0 || r.y1 <= r.y0 }
+
+pub fn Rect.moved(r: Rect, x: i64, y: i64) -> Rect { Rect { x0: r.x0 + x, y0: r.y0 + y, x1: r.x1 + x, y1: r.y1 + y } }
+
+pub fn Rect.both(a: Rect, b: Rect) -> Rect {
+    Rect { x0: std.num.max(a.x0, b.x0), y0: std.num.max(a.y0, b.y0), x1: std.num.min(a.x1, b.x1), y1: std.num.min(a.y1, b.y1) }
+}
+
+pub fn Rect.around(a: Rect, b: Rect) -> Rect {
+    if a.is_empty() { return b }
+    if b.is_empty() { return a }
+    Rect { x0: std.num.min(a.x0, b.x0), y0: std.num.min(a.y0, b.y0), x1: std.num.max(a.x1, b.x1), y1: std.num.max(a.y1, b.y1) }
+}
+
+pub fn Rect.covers(a: Rect, b: Rect) -> bool { a.x0 <= b.x0 && a.y0 <= b.y0 && a.x1 >= b.x1 && a.y1 >= b.y1 }
+
+/// Up to eight rectangles; one more joins them all into their bounds, so a
+/// client that names thousands costs no memory.
+@derive(Copy, Eq, Hash)
+pub struct Damage { pub rects: [Rect; 8] = [Rect {}; 8], pub n: u64 = 0 }
+
+pub fn Damage.add(mut d: Damage, r: Rect) {
+    if r.is_empty() { return }
+    for i in 0..d.n { if d.rects[i].covers(r) { return } }
+    if d.n == 8 {
+        let all = r
+        for i in 0..8 { all = all.around(d.rects[i]) }
+        d.rects[0] = all
+        d.n = 1
+        return
+    }
+    d.rects[d.n] = r
+    d.n += 1
+}
+
+pub fn Damage.append(mut d: Damage, more: Damage) { for i in 0..more.n { d.add(more.rects[i]) } }
+
+pub fn Damage.clear(mut d: Damage) { d.n = 0 }

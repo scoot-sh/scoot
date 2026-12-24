@@ -1,0 +1,385 @@
+/// The whole server against real sockets: a good client, then bad ones.
+namespace spike.server
+
+/// A client made of nothing but bytes.
+struct Guest { fd: i32, message: spike.sys.Message, out: Vec<u8> = [], start: u64 = 0 }
+
+struct House { server: Server, waits: spike.sys.Waits, ready: i32, dir: str }
+
+fn House.open() -> House needs { spike.sys.Sys, spike.sys.Mine, spike.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs } fails { Refused, std.os.Errno, std.sys.IoError } {
+    let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("blood-compositor")?)
+    let server = Server.open("${dir}/wl", 64, 48)?
+    // Always readable, so a turn never waits.
+    let ready = spike.sys.sealed(b"x")?
+    House { server, waits: spike.sys.Waits.new(), ready, dir }
+}
+
+/// Lets the server do all it has to.
+fn House.run(mut h: House) needs { spike.sys.Sys, std.os.Libc } { for _ in 0..6 { let _ = h.server.turn(mut h.waits, h.ready) } }
+
+fn House.close(move h: House) needs { spike.sys.Sys, std.os.Libc, std.sys.Fs } {
+    h.server.close()
+    spike.sys.close(h.ready)
+    std.sys.Fs.remove_tree(h.dir) ?? ()
+}
+
+fn House.guest(mut h: House) -> Guest needs { spike.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/wl")?)
+    h.run()
+    Guest { fd, message: spike.sys.Message.new() }
+}
+
+fn Guest.ask(mut g: Guest, object: u32, opcode: u32, xs: [i64]) {
+    g.out.push_u32_le(object)
+    g.out.push_u32_le((xs.len().to_u32() * 4 + 8) << 16 | opcode)
+    for x in xs { g.out.push_u32_le(x.to_u32()) }
+}
+
+fn Guest.bind(mut g: Guest, name: u32, interface: str, version: u32, id: u32) {
+    let text = (interface.len() + 4) / 4 * 4
+    g.out.push_u32_le(2)
+    g.out.push_u32_le((text.to_u32() + 24) << 16)
+    g.out.push_u32_le(name)
+    g.out.push_u32_le(interface.len().to_u32() + 1)
+    g.out.push_str(interface)
+    for _ in interface.len()..text { g.out.push_byte(0) }
+    g.out.push_u32_le(version)
+    g.out.push_u32_le(id)
+}
+
+fn Guest.send(mut g: Guest, fd: i32) needs { spike.sys.Sys } fails { std.os.Errno } {
+    let _ = g.message.send(g.fd, g.out, fd)?
+    g.out.clear()
+}
+
+/// What the server said, or `.None` once it hung up.
+fn Guest.heard(g: Guest) -> Option<Vec<u8>> needs { std.os.Libc, spike.sys.Sys } {
+    let all: Vec<u8> = []
+    let chunk: [u8; 4096] = [0; 4096]
+    let _ = spike.sys.Sys.fcntl(g.fd, 4, 0x800) ?? 0
+    while true {
+        let got = std.os.Libc.read(g.fd, mut chunk) ?? -1
+        if got < 0 { return .Some(all) }
+        if got == 0 { return .None }
+        all.push_bytes(chunk[..got.to_u64()])
+    }
+    .None
+}
+
+/// A 64 x 48 pool of `color`, and a window showing it.
+fn Guest.show(mut g: Guest, mut h: House, color: u32) -> i32 needs { spike.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let pool = spike.sys.Sys.memfd_create(c"guest", 1)?
+    let pixels: Vec<u8> = []
+    for _ in 0u64..64 * 48 { pixels.push_u32_le(color) }
+    let _ = std.os.Libc.write(pool, pixels)?
+    g.ask(1, 1, [2])
+    g.bind(1, "wl_compositor", 5, 3)
+    g.bind(3, "wl_shm", 1, 4)
+    g.bind(6, "xdg_wm_base", 3, 5)
+    g.ask(3, 0, [6])
+    g.ask(5, 2, [7, 6])
+    g.ask(7, 1, [8])
+    g.ask(6, 6, [])
+    g.ask(4, 0, [9, 64 * 48 * 4])
+    g.ask(9, 0, [10, 0, 64, 48, 256, 1])
+    g.send(pool)?
+    h.run()
+    for k in h.server.world.clients { for s in k.surfaces { if !s.acked && s.asked.len() > 0 { g.ask(7, 4, [s.asked[0].to_i64()]) } } }
+    g.ask(6, 1, [10, 0, 0])
+    g.ask(6, 6, [])
+    g.send(-1)?
+    h.server.drawn_ns = 0
+    h.run()
+    pool
+}
+
+fn House.pixel(h: House, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(h.server.painter.frame, (y * 64 + x) * 4) & 0xffffff }
+
+/// How many descriptors this process has.
+fn open_files() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/proc/self/fd")?.len() } catch { std.sys.IoError { .. } => 0 } }
+
+test "a window's pixels are on the frame and typed keys reach it" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys, spike.sys.Mine, spike.keys.Xkb } {
+        let h = House.open()?
+        let g = h.guest()?
+        let pool = g.show(mut h, 0x123456)?
+        assert h.server.world.windows.len() == 1 && h.pixel(0, 0) == 0x123456 && h.pixel(63, 47) == 0x123456
+        // The pool grows, and the new part has the next picture.
+        let more: Vec<u8> = []
+        for _ in 0u64..64 * 48 { more.push_u32_le(0x654321) }
+        let _ = std.os.Libc.write(pool, more)?
+        g.ask(9, 2, [24_576])
+        g.ask(9, 0, [11, 12_288, 64, 48, 256, 1])
+        g.ask(6, 1, [11, 0, 0])
+        g.ask(6, 2, [0, 0, 64, 48])
+        g.ask(6, 6, [])
+        g.send(-1)?
+        h.server.drawn_ns = 0
+        h.run()
+        assert h.pixel(0, 0) == 0x654321 && h.pixel(63, 47) == 0x654321
+        g.bind(4, "wl_seat", 7, 12)
+        g.ask(12, 1, [13])
+        g.send(-1)?
+        h.run()
+        let _ = g.heard()
+        assert h.server.type_text(b"aB")
+        h.run()
+        let .Some(heard) = g.heard() else { std.r#test.fail_msg("cut off"); return }
+        // a; shift, its modifiers, b, shift up again.
+        let keys: Vec<u32> = []
+        let at: u64 = 0
+        while at < heard.len() {
+            let head = std.bytes.load_u32_le(heard, at + 4)
+            if std.bytes.load_u32_le(heard, at) == 13 && head & 0xffff == 3 { keys.push(std.bytes.load_u32_le(heard, at + 16)) }
+            at += (head >> 16).to_u64()
+        }
+        assert keys == [30, 30, 42, 48, 48, 42]
+        spike.sys.close(pool)
+        spike.sys.close(g.fd)
+        h.close()
+    }
+}
+
+test "a client that cuts its pool short is told, and the server lives" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys, spike.sys.Mine, spike.keys.Xkb } {
+        let h = House.open()?
+        let g = h.guest()?
+        let pool = g.show(mut h, 0x123456)?
+        let _ = spike.sys.Sys.ftruncate(pool, 4096)?
+        g.ask(6, 2, [0, 0, 64, 48])
+        g.ask(6, 6, [])
+        g.send(-1)?
+        h.server.drawn_ns = 0
+        h.run()
+        assert h.server.errors == 1 && h.server.world.windows.len() == 0
+        h.server.drawn_ns = 0
+        h.run()
+        assert h.pixel(0, 0) == 0x1e1e2e
+        // The next client is served as ever.
+        let next = h.guest()?
+        let other = next.show(mut h, 0xabcdef)?
+        assert h.pixel(5, 5) == 0xabcdef
+        spike.sys.close(pool)
+        spike.sys.close(other)
+        spike.sys.close(g.fd)
+        spike.sys.close(next.fd)
+        h.close()
+    }
+}
+
+test "pipes and odd files are no pools" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys, spike.sys.Mine, spike.keys.Xkb } {
+        let h = House.open()?
+        let (one, two) = std.os.unix_pair()?
+        let (a, b) = (std.os.into_raw(move one), std.os.into_raw(move two))
+        let g = h.guest()?
+        g.ask(1, 1, [2])
+        g.bind(3, "wl_shm", 1, 3)
+        g.ask(3, 0, [4, 4096])
+        g.send(a)?
+        h.run()
+        assert h.server.errors == 1 && h.server.world.pools == 0
+        spike.sys.close(a)
+        spike.sys.close(b)
+        spike.sys.close(g.fd)
+        h.close()
+    }
+}
+
+test "garbage, floods and sudden deaths leave nothing behind" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys, spike.sys.Mine, spike.keys.Xkb } {
+        let h = House.open()?
+        let before = open_files()
+        for kind in 0u64..6 {
+            let g = h.guest()?
+            // A new client's descriptors have the numbers of the last one's.
+            let color = 0x445566 + kind.to_u32()
+            let pool = g.show(mut h, color)?
+            assert h.pixel(3, 3) == color
+            if kind == 0 { for i in 0u64..4000 { g.out.push_byte((i * 151 % 251).to_u8()) } }
+            // A message that never ends, one too small, one half sent.
+            if kind == 1 { g.ask(6, 6, []); g.out.put_u32_le(4, 0xfffc0006) }
+            if kind == 2 { g.ask(6, 6, []); g.out.put_u32_le(4, 0x40006) }
+            if kind == 3 { g.ask(6, 2, [0, 0, 64, 48]); g.out.truncate(13) }
+            // Descriptors no request asks for.
+            if kind == 4 { for _ in 0..40 { g.ask(6, 2, [0, 0, 1, 1]); g.send(pool) ?? (); h.run() }; assert h.server.world.windows.len() == 0 }
+            // Asks and asks, and never reads an answer.
+            if kind == 5 {
+                let _ = spike.sys.Sys.fcntl(g.fd, 4, 0x800)?
+                for _ in 0..3000 {
+                    for _ in 0..80 { g.ask(1, 0, [11]) }
+                    g.send(-1) ?? ()
+                    g.out.clear()
+                    let _ = h.server.turn(mut h.waits, h.ready)
+                    if h.server.world.windows.len() == 0 { break }
+                }
+                assert h.server.world.windows.len() == 0
+            }
+            g.send(-1) ?? ()
+            h.run()
+            spike.sys.close(g.fd)
+            spike.sys.close(pool)
+            h.run()
+            assert h.server.world.windows.len() == 0 && h.server.world.pools == 0
+            assert open_files() == before
+        }
+        assert h.server.errors >= 3
+        h.close()
+    }
+}
+
+test "a house full of clients turns the next away" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys, spike.sys.Mine, spike.keys.Xkb } {
+        let h = House.open()?
+        let guests: Vec<i32> = []
+        for _ in 0..70 { guests.push(h.guest()?.fd) }
+        assert h.server.world.clients.len() == spike.world.MAX_CLIENTS
+        for fd in guests { spike.sys.close(fd) }
+        h.run()
+        let g = h.guest()?
+        let pool = g.show(mut h, 0x778899)?
+        assert h.pixel(1, 1) == 0x778899
+        spike.sys.close(pool)
+        spike.sys.close(g.fd)
+        h.close()
+    }
+}
+
+/// Everything on the frame drawn anew must be what was there already.
+test "redrawing only the damage gives the whole picture" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys } {
+        let pool = spike.sys.Sys.memfd_create(c"scene", 1)?
+        let pixels: Vec<u8> = []
+        // Premultiplied noise, some of it clear and some solid.
+        for i in 0u32..12_000 {
+            let a = if i % 5 == 0 { 255 } else if i % 7 == 0 { 0 } else { i * 37 % 256 }
+            let g = if a == 0 { 0 } else { i * 91 % (a + 1) }
+            pixels.push_u32_le(a << 24 | g << 16 | (a - g) << 8 | g / 2)
+        }
+        let _ = std.os.Libc.write(pool, pixels)?
+        let bad: u64 = 0
+        for seed in 0u64..150 {
+            if !scene_holds(seed, pool) { bad += 1 }
+        }
+        spike.sys.close(pool)
+        assert bad == 0
+    }
+}
+
+/// A terminal's frame, from its requests to the picture.
+@budget(max_heap_allocs: 0)
+fn frame(mut w: spike.world.World, mut p: spike.paint.Painter, bodies: Vec<Vec<u8>>, mut fds: Vec<i32>, turn: u64) needs { spike.sys.Sys } {
+    w.key(1, 30, true)
+    w.request(0, 5, 3, bodies[2], mut fds)
+    w.request(0, 5, 1, bodies[turn % 2], mut fds)
+    w.request(0, 5, 9, bodies[3], mut fds)
+    w.request(0, 5, 6, [], mut fds)
+    p.draw(mut w)
+    w.presented(7)
+    w.clients[0].out.clear()
+}
+
+test "a warm frame takes no memory" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys } {
+        let pool = spike.sys.sealed(Vec.zeroed_u8(24_576))?
+        let w = spike.world.World.new(64, 48)
+        let c = w.join()
+        for o in [spike.world.Object { kind: .Compositor }, spike.world.Object { kind: .Shm }, spike.world.Object { kind: .Keyboard }] { w.clients[c].objects.push(o) }
+        w.clients[c].keyboards.push(4)
+        w.clients[c].objects.push(spike.world.Object { kind: .Surface, slot: 0, version: 4 })
+        for b in 0u32..2 {
+            w.clients[c].objects.push(spike.world.Object { kind: .Buffer, slot: b })
+            w.clients[c].buffers.push(spike.world.Buffer { id: 6 + b, object: true, shown: 1 - b, offset: b.to_i64() * 12_288, width: 64, height: 48, stride: 256, alpha: b == 1 })
+        }
+        w.clients[c].pools.push(spike.world.Pool { fd: pool, size: 24_576, object: true, buffers: 2 })
+        w.clients[c].surfaces.push(spike.world.Surface { live: true, id: 5, role: .Toplevel, buffer: 0 })
+        w.windows.push(spike.world.Window { client: c, surface: 0 })
+        w.focus = w.windows[0]
+        let p = spike.paint.Painter.new(64, 48)
+        let bodies: Vec<Vec<u8>> = [[], [], [], []]
+        for (i, xs) in [(0u64, [7u32, 0, 0, 0]), (1, [6, 0, 0, 0]), (2, [8, 0, 0, 0]), (3, [3, 4, 20, 20])] {
+            for k in 0u64..(if i == 2 { 1 } else if i == 3 { 4 } else { 3 }) { bodies[i].push_u32_le(xs[k]) }
+        }
+        let fds: Vec<i32> = []
+        // Two by hand, so every buffer has grown.
+        for turn in 0u64..4 {
+            w.request(0, 5, 3, bodies[2], mut fds)
+            w.request(0, 5, 1, bodies[turn % 2], mut fds)
+            w.request(0, 5, 9, bodies[3], mut fds)
+            w.request(0, 5, 6, [], mut fds)
+            for _ in 0..4 { w.key(1, 30, true) }
+            p.draw(mut w)
+            w.presented(7)
+            w.clients[0].out.clear()
+        }
+        let before = p.frames
+        for turn in 0u64..6 { frame(mut w, mut p, bodies, mut fds, turn) }
+        spike.sys.close(pool)
+        assert p.frames == before + 6 && !w.clients[0].failed && w.clients[0].buffers[0].shown == 1
+    }
+}
+
+/// The next of a run of unlike numbers below `n`.
+fn next(mut state: u64, n: u64) -> u64 {
+    state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    (state >> 33) % n
+}
+
+fn scene_holds(seed: u64, pool: i32) -> bool needs { spike.sys.Sys } {
+    let state = seed
+    let w = spike.world.World.new(64, 48)
+    let p = spike.paint.Painter.new(64, 48)
+    for i in 0u32..2 {
+        let c = w.join()
+        w.clients[c].pools.push(spike.world.Pool { fd: pool, size: 48_000, object: true, buffers: 3 })
+        for s in 0u32..3 {
+            let scale = if next(mut state, 4) == 0 { 2 } else { 1 }
+            let (width, height) = (next(mut state, 60).to_i64() + 4, next(mut state, 40).to_i64() + 4)
+            w.clients[c].buffers.push(spike.world.Buffer { id: 9, object: true, shown: 1, pool: 0, offset: next(mut state, 100).to_i64() * 4, width, height, stride: width * 4 + next(mut state, 3).to_i64() * 4, alpha: next(mut state, 3) > 0 })
+            w.clients[c].surfaces.push(spike.world.Surface { live: true, buffer: s, scale, id: 5 + s, role: if s == 0 { .Toplevel } else { .Subsurface }, parent: if s == 0 { spike.world.NONE } else { 0 }, x: next(mut state, 40).to_i64() - 10, y: next(mut state, 40).to_i64() - 10 })
+        }
+        w.clients[c].surfaces[0].children = [1, 2]
+        w.clients[c].surfaces[0].below = next(mut state, 3)
+        w.windows.push(spike.world.Window { client: i, surface: 0 })
+    }
+    p.draw(mut w)
+    let whole = p.frame.clone()
+    for _ in 0..4 {
+        let (x, y) = (next(mut state, 64).to_i64(), next(mut state, 48).to_i64())
+        let r = spike.world.Rect { x0: x, y0: y, x1: x + 1 + next(mut state, (64 - x).to_u64()).to_i64(), y1: y + 1 + next(mut state, (48 - y).to_u64()).to_i64() }
+        // Spoil it first, so that what is not redrawn shows.
+        for row in r.y0..r.y1 { for i in (row * 64 + r.x0) * 4..(row * 64 + r.x1) * 4 { p.frame[i.to_u64()] = 7 } }
+        w.damage.add(r)
+        p.draw(mut w)
+    }
+    p.frame == whole && !w.clients[0].failed && !w.clients[1].failed
+}
+
+test "one pixel over another is what the eye expects" {
+    provide { std.sys.Host, std.os.Libc, spike.sys.Sys } {
+        let pool = spike.sys.Sys.memfd_create(c"scene", 1)?
+        // Solid, clear, half red, a color above its alpha.
+        let colors: [u32; 4] = [0xff102030, 0x00000000, 0x80800000, 0x10ffffff]
+        let pixels: Vec<u8> = []
+        for c in colors { pixels.push_u32_le(c) }
+        let _ = std.os.Libc.write(pool, pixels)?
+        let w = spike.world.World.new(4, 1)
+        let c = w.join()
+        w.clients[c].pools.push(spike.world.Pool { fd: pool, size: 16, object: true, buffers: 1 })
+        w.clients[c].buffers.push(spike.world.Buffer { id: 9, object: true, shown: 1, width: 4, height: 1, stride: 16, alpha: true })
+        w.clients[c].surfaces.push(spike.world.Surface { live: true, buffer: 0, role: .Toplevel })
+        w.windows.push(spike.world.Window { client: 0, surface: 0 })
+        let p = spike.paint.Painter.new(4, 1)
+        p.draw(mut w)
+        // The background is 1e1e2e: half of it is 0f0f17.
+        for (i, want) in [(0u64, 0x102030u32), (1, 0x1e1e2e), (2, 0x8f0f17), (3, 0xffffff)] { assert std.bytes.load_u32_le(p.frame, i * 4) & 0xffffff == want }
+        // Said to be solid, it is taken as it is; but only when all of it is.
+        for (width, second) in [(3i64, 0x1e1e2eu32), (4, 0)] {
+            w.clients[c].surfaces[0].opaque = spike.world.Rect.sized(0, 0, width, 1)
+            w.damage.add(spike.world.Rect.sized(0, 0, 4, 1))
+            p.draw(mut w)
+            assert std.bytes.load_u32_le(p.frame, 4) & 0xffffff == second
+        }
+        spike.sys.close(pool)
+    }
+}
