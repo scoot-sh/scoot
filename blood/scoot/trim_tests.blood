@@ -95,6 +95,37 @@ test "a frame drawn again takes no memory, whatever is around the windows" {
 @budget(max_heap_allocs: 0)
 priv fn warm(mut plan: scoot.plan.Plan, mut w: World) { plan.next(mut w, 0); plan.drawn() }
 
+@budget(max_heap_allocs: 0)
+priv fn go_over(mut plan: scoot.plan.Plan, mut w: World, from: u64) {
+    for i in 1u64..30 {
+        w.advance(from + i * 16_000_000)
+        w.settle()
+        plan.next(mut w, 0)
+        plan.drawn()
+        w.clients[0].out.bytes.clear()
+    }
+}
+
+test "frames whose colors are on their way take no memory" {
+    let e = up()
+    let cold = Look { own: [0xff10_2030, 0xff40_4040], radius: 12, shadow: .Soft, glow: 0.5f32, background: 0xff00_0000 }
+    let hot = Look { own: [0xffff_c080, 0xff80_a0c0], ..cold }
+    e.w.set_look(cold)
+    assert e.go() == ""
+    let plan = scoot.plan.Plan.new()
+    let fade = scootkit.ease.Fade.new(480, .Linear)
+    // Enough frames that the pictures of frames make room for each other.
+    for i in 1u64..5 {
+        e.w.advance(i * 1_000_000_000)
+        e.w.wear(if i % 2 == 1 { hot } else { cold }, fade)
+        assert e.w.animates()
+        for k in 1u64..31 { e.w.advance(i * 1_000_000_000 + k * 16_000_000); e.w.settle(); plan.next(mut e.w, 0); plan.drawn(); e.w.clients[0].out.bytes.clear() }
+    }
+    e.w.wear(hot, fade)
+    go_over(mut plan, mut e.w, 4_480_000_000)
+    assert e.w.animates()
+}
+
 test "pictures of old looks make room for new ones" {
     let e = up()
     for i in 1i64..60 {

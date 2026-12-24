@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What it costs each compositor to move things: processor time in milliseconds,
-# from the scheduler's own count, of 40 focus changes that scroll the columns,
+# from the scheduler's own count, and wakeups, of 40 focus changes that scroll the columns,
 # 20 changes of workspace, 10 new looks whose colors take a second, and of rest.
 #   motion-cpu.sh BLOOD_SCOOT RUST_SCOOT DIR [ROUNDS]
 set -u
@@ -20,7 +20,10 @@ one() { # name binary
     local last line=$1 mine=()
     for i in 1 2 3; do foot sh -c "ls /; exec cat" > /dev/null 2>&1 & mine+=($!); sleep .5; done
     sleep 1; last=$(spent)
-    mark() { local d=$(($(spent) - last)); line="$line $1=$((d / 1000)).$((d % 1000 / 100))"; last=$(spent); }
+    # How often it woke says that nobody saves by drawing fewer frames.
+    woke() { awk '/^voluntary/ {print $2}' /proc/$pid/status; }
+    local slept; slept=$(woke)
+    mark() { local d=$(($(spent) - last)); line="$line $1=$((d / 1000)).$((d % 1000 / 100))/$(($(woke) - slept))"; last=$(spent); slept=$(woke); }
     for i in $(seq 40); do "$msg" msg action focus-column $([ $((i / 2 % 2)) = 0 ] && echo left || echo right) > /dev/null; sleep .25; done; mark 40-scrolls
     for i in $(seq 20); do "$msg" msg action focus-workspace $([ $((i % 2)) = 1 ] && echo down || echo up) > /dev/null; sleep .25; done; mark 20-workspaces
     ln -s "$dir/look" "$dir"/scoot-look-wayland-1/look
