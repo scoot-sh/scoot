@@ -7,7 +7,11 @@ pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.
     scootkit.base.keep_std()
     provide { scootkit.sys.Sys, dbus.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb } {
         try {
-            match command(std.os.args())? {
+            let args: Vec<str> = []
+            for a in std.os.args_bytes() {
+                args.push(try { std.text.from_utf8_slice(a.view_of())? } catch { std.Malformed { .. } => fail Useless { why: "an argument is not valid UTF-8 (not shown)" } })
+            }
+            match command(args)? {
                 .Help => scootkit.base.print(HELP)
                 .Version => scootkit.base.print("scootgreet ${scootkit.version.VERSION}\n")
                 .Login(asked) => log_in(asked)?

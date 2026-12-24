@@ -185,6 +185,9 @@ test "nobody's session tells who there is when the list is hidden" {
     assert plan([ann.clone()], places([]), m, s, mut notes) == Plan { offer: .Nothing("No session installed in /a or /b. Press Escape for a text login.") }
     s.fallback = "run me"
     assert plan([ann.clone()], places([]), m, s, mut notes) == Plan { offer: .Command("run me"), first: .Some(0) }
+    let t = Talk.new("ann", 1)
+    Roster { people: [], plan: Plan { offer: .Command("run me") }, root: "" }.equip(mut t, s)
+    assert t.cmd == "run me" && t.env == ["XDG_SESSION_TYPE=wayland"]
     assert notes[0] == "no session installed; looked in /a/wayland-sessions and /b/wayland-sessions" && notes[1] == "no session installed; starting fallback-session"
 }
 
