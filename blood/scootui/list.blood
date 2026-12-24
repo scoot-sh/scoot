@@ -33,6 +33,12 @@ pub fn List.choose(mut l: List, i: u64) {
     if l.chosen >= l.first + l.rows { l.first = l.chosen + 1 - l.rows }
 }
 
+/// Moves the window by `by` rows and leaves the choice where it is.
+pub fn List.roll(mut l: List, by: i64) {
+    let last = l.count - std.num.min(l.rows, l.count)
+    l.first = std.num.clamp(l.first.to_i64() + by, 0, last.to_i64()).to_u64()
+}
+
 /// Acts on a key; false when it is none of the list's.
 pub fn List.key(mut l: List, keysym: u32, ctrl: bool) -> bool {
     if l.count == 0 { return false }

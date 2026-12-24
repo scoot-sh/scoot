@@ -1,0 +1,199 @@
+/// A list to choose from by typing: what is typed, what it finds and which of
+/// that is chosen. Keys go in and what to do comes out.
+namespace scootlaunch.ui
+
+pub const MAX_TYPED: u64 = 512
+
+@derive(Copy, Eq, Show)
+pub enum Did {
+    Nothing
+    Changed
+    /// The chosen one is to be started.
+    Take
+    /// What is typed is to be started as it is.
+    TakeTyped
+    Cancel
+}
+
+/// Letters of row `row` that were found.
+@derive(Copy)
+priv struct Found { row: u64, from: u64, to: u64 }
+
+/// What is chosen from.
+@derive(Copy, Eq, Show)
+pub enum Of {
+    Entries
+    /// Plain lines, in their own order until something is typed; what is typed
+    /// is an answer too, but where only a line will do.
+    Lines { only: bool }
+    /// No list: what is typed is the answer.
+    Nothing { only: bool }
+}
+
+pub struct Ui {
+    priv of: Of
+    pub entries: Vec<scootlaunch.entry.Entry>
+    pub line: scootui.line.Line
+    pub list: scootui.list.List = scootui.list.List {}
+    priv table: scootlaunch.rank.Table
+    priv finder: scootlaunch.rank.Finder = scootlaunch.rank.Finder.new()
+    /// What is found, best first: rows of the table, each entry once.
+    priv order: Vec<u64> = []
+    priv seen: Vec<bool> = []
+    priv typed: Vec<u32> = []
+    priv folded: Vec<u32> = []
+    priv marks: Vec<(u64, u64)> = []
+    /// The name in hand.
+    priv name: Vec<u8> = []
+    priv found: Vec<Found> = []
+    /// The hue of each entry's app, once it was wanted.
+    priv hues: Vec<Option<u32>> = []
+}
+
+pub fn Ui.new(move entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history.History, now: u64, rows: i64, of: Of, move line: scootui.line.Line) -> Ui {
+    let table = scootlaunch.rank.Table.of(entries, past, now)
+    let u = Ui { of, entries: move entries, table: move table, line: move line }
+    u.list.rows = rows.to_u64()
+    for _ in 0..u.entries.len() { u.seen.push(false); u.hues.push(.None) }
+    u.search()
+    u
+}
+
+/// The entry at `row` of the list, and its action if it was that that matched.
+pub fn Ui.at(u: Ui, row: u64) -> (u64, Option<u64>) {
+    let r = u.table.rows[u.order[row]]
+    (r.entry, r.action)
+}
+
+pub fn Ui.chosen(u: Ui) -> Option<(u64, Option<u64>)> { if u.list.at() is .Some(i) { .Some(u.at(i)) } else { .None } }
+
+priv fn Ui.search(mut u: Ui) {
+    if u.of is .Nothing { .. } { return }
+    u.order.clear()
+    if u.of is .Lines { .. } && u.line.is_empty() { for i in 0..u.table.rows.len() { u.order.push(i) } } else { u.find() }
+    u.list.fit(u.order.len(), u.list.rows)
+    u.list.choose(0)
+    u.typed.clear()
+    scootlaunch.rank.fold(u.line.view(), mut u.typed)
+    u.look()
+}
+
+/// Marks what was found of the rows in sight.
+priv fn Ui.look(mut u: Ui) {
+    u.found.clear()
+    if u.typed.len() > 0 { for row in u.list.first..u.list.end() { u.mark(row) } }
+}
+
+priv fn Ui.find(mut u: Ui) {
+    u.finder.find(u.line.view(), u.table)
+    for i in 0..u.seen.len() { u.seen[i] = false }
+    for r in u.finder.found {
+        let e = u.table.rows[r].entry
+        if u.seen[e] || u.entries[e].hidden is .Some(_) { continue }
+        u.seen[e] = true
+        u.order.push(r)
+    }
+}
+
+const MAX_MARKS: u64 = 8
+
+/// Notes which letters of the name at `row` the search found: the first that
+/// come in order.
+priv fn Ui.mark(mut u: Ui, row: u64) {
+    let e = u.at(row).0
+    u.name.clear()
+    u.name.push_str(u.entries[e].name)
+    marks(u.name, u.typed, mut u.folded, mut u.marks)
+    for m in u.marks { u.found.push(Found { row, from: m.0, to: m.1 }) }
+}
+
+/// Which bytes of `name` the letters `typed` are, in runs; none when they are
+/// not all there. A run that starts or ends inside a letter that folds to
+/// several is left out.
+fn marks(name: [u8], typed: [u32], mut folded: Vec<u32>, mut out: Vec<(u64, u64)>) {
+    out.clear()
+    let (at, want) = (0u64, 0u64)
+    // Where the run in hand starts, and whether a letter's first or last fold
+    // is where it starts or ends.
+    let run: Option<u64> = .None
+    let whole = true
+    while at < name.len() {
+        let from = at
+        let _ = scootkit.text.next_char(name, mut at)
+        folded.clear()
+        scootlaunch.rank.fold(name[from..at], mut folded)
+        for k in 0..folded.len() {
+            if want < typed.len() && folded[k] == typed[want] {
+                want += 1
+                if run is .None { run = .Some(from); whole = k == 0 }
+            } else if run is .Some(start) {
+                if whole && k == 0 { out.push((start, from)) }
+                run = .None
+            }
+        }
+    }
+    if run is .Some(start) && whole { out.push((start, name.len())) }
+    if want < typed.len() { out.clear() }
+    out.truncate(MAX_MARKS)
+}
+
+/// The found letters of the name at `row`.
+pub fn Ui.marks(u: Ui, row: u64, mut out: Vec<(u64, u64)>) {
+    out.clear()
+    for f in u.found { if f.row == row { out.push((f.from, f.to)) } }
+}
+
+pub fn Ui.hue(mut u: Ui, e: u64) -> u32 {
+    if u.hues[e] is .Some(h) { return h }
+    let h = app_hue(u.entries[e])
+    u.hues[e] = .Some(h)
+    h
+}
+
+/// The hue of the app an entry stands for.
+priv fn app_hue(e: scootlaunch.entry.Entry) -> u32 {
+    if e.id.starts_with("win:") { return scootkit.hue.of(std.bytes.of_str(e.window)) }
+    if e.id == "" || e.id.starts_with("run:") { return scootkit.hue.of(std.bytes.of_str(e.name)) }
+    let id = std.bytes.of_str(e.id)
+    scootkit.hue.of(id[..if e.id.ends_with(".desktop") { id.len() - 8 } else { id.len() }])
+}
+
+pub fn Ui.key(mut u: Ui, keysym: u32, ctrl: bool, text: [u8]) -> Did {
+    let first = u.list.first
+    let did = u.act(keysym, ctrl, text)
+    if u.list.first != first && u.of != .Entries { u.look() }
+    did
+}
+
+/// The wheel turned by a row.
+pub fn Ui.roll(mut u: Ui, by: i64) {
+    u.list.roll(by)
+    // Of entries, whoever scrolls on is reading names.
+    if u.of != .Entries { u.look() }
+}
+
+priv fn Ui.act(mut u: Ui, keysym: u32, ctrl: bool, text: [u8]) -> Did {
+    match keysym {
+        scootui.keysyms.ESCAPE => return .Cancel
+        scootui.keysyms.RETURN => {
+            if ctrl { return if u.line.is_empty() { .Nothing } else { .TakeTyped } }
+            if u.list.at() is .Some(_) { return .Take }
+            return if !u.line.is_empty() && (u.of == .Lines { only: false } || u.of == .Nothing { only: false }) { .TakeTyped } else { .Nothing }
+        }
+        scootui.keysyms.TAB => { let _ = u.list.key(scootui.keysyms.DOWN, false); return .Changed }
+        scootui.keysyms.LEFT_TAB => { let _ = u.list.key(scootui.keysyms.UP, false); return .Changed }
+        _ => {}
+    }
+    // Those move the caret.
+    let lines = !ctrl && (keysym == scootui.keysyms.HOME || keysym == scootui.keysyms.END)
+    if !lines && u.list.key(keysym, ctrl) { return .Changed }
+    if !u.line.key(keysym, ctrl, text) { return .Nothing }
+    u.search()
+    .Changed
+}
+
+pub fn Ui.click(mut u: Ui, row: u64) -> Did {
+    if row >= u.list.count { return .Nothing }
+    u.list.choose(row)
+    .Take
+}

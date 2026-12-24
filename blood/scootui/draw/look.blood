@@ -76,7 +76,7 @@ pub fn Look.contrasted(move look: Look) -> Look {
 const MAX_FILE: u64 = 65536
 
 /// Where scoot keeps its state: `$SCOOT_LOOK_STATE`, or the usual place.
-priv fn state_dir() -> Option<str> needs { std.sys.Env } {
+pub fn state_dir() -> Option<str> needs { std.sys.Env } {
     let given = std.os.env("SCOOT_LOOK_STATE") ?? ""
     if given != "" { return .Some(given) }
     let base = std.os.env("XDG_STATE_HOME") ?? ""
@@ -137,7 +137,7 @@ priv fn Reader.refuse(mut r: Reader, key: str, reason: str) { r.notes.push("`$ke
 /// How the look grammar names one of its keys.
 priv fn app_key(key: str, reason: str) -> str { "apps.scootgreet[$key]: $reason" }
 
-priv const NAMES: str = "must be an identifier: ASCII letters, digits, space and -_.+, 1 to 64 bytes, starting with a letter or digit"
+pub const NAMES: str = "must be an identifier: ASCII letters, digits, space and -_.+, 1 to 64 bytes, starting with a letter or digit"
 
 priv fn Reader.entry(mut r: Reader, key: str, value: toml.Value) {
     match key {
@@ -215,7 +215,7 @@ priv fn Reader.color(mut r: Reader, name: str, value: toml.Value) {
     }
 }
 
-priv fn hex(text: [u8]) -> Option<scootkit.tile.Color> {
+pub fn hex(text: [u8]) -> Option<scootkit.tile.Color> {
     if text.len() != 7 || text[0] != '#' { return .None }
     let n: u32 = 0
     for c in text[1..] {
@@ -225,7 +225,7 @@ priv fn hex(text: [u8]) -> Option<scootkit.tile.Color> {
     .Some(scootui.draw.geom.rgb((n >> 16).to_u8(), (n >> 8).to_u8(), n.to_u8()))
 }
 
-priv fn path_fault(value: toml.Value) -> Option<str> {
+pub fn path_fault(value: toml.Value) -> Option<str> {
     let .Str(path) = value else { return .Some("must be a path string") }
     let bytes = std.bytes.of_str(path)
     if bytes.len() == 0 || bytes.len() > 4096 { return .Some("must be 1 to 4096 bytes") }
@@ -234,7 +234,7 @@ priv fn path_fault(value: toml.Value) -> Option<str> {
     .None
 }
 
-priv fn is_name(name: str) -> bool {
+pub fn is_name(name: str) -> bool {
     let bytes = std.bytes.of_str(name)
     if bytes.len() == 0 || bytes.len() > 64 { return false }
     for i in 0..bytes.len() {

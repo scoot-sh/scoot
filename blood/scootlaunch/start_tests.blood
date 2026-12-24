@@ -1,0 +1,36 @@
+namespace scootlaunch.start
+
+priv fn count(state: str, key: str) -> str needs { std.sys.Fs } {
+    for l in std.text.split(std.sys.Fs.read_text("${state}/scootlaunch/history") ?? "", "\n") { if l.starts_with("${key}\t") { return l.clone() } }
+    ""
+}
+
+test "each start is counted, in turn, and a held history is left alone" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let state = "/tmp/blood-start-${scootkit.sys.Sys.getpid()}/state"
+        assert past(state).weight("a", 0) == 0
+        assert remember(state, "a.desktop", 5) && remember(state, "b", 6) && remember(state, "a.desktop", 7)
+        assert count(state, "a.desktop") == "a.desktop\t2\t7" && count(state, "b") == "b\t1\t6"
+        let dir = "${state}/scootlaunch"
+        // One that ended half way left this; it is written over.
+        std.sys.Fs.write_atomic("${dir}/history.new", b"half a li")?
+        assert remember(state, "b", 8) && count(state, "b") == "b\t2\t8"
+        let names: Vec<str> = []
+        for i in std.os.list_dir(dir)? { names.push(i.name.clone()) }
+        names.sort_by { a, b => std.text.cmp(a, b) }
+        assert names == ["history", "history.lock"]
+        let held = std.os.lock_file("${dir}/history.lock")?
+        assert !remember(state, "b", 9)
+        std.os.close_quiet(move held)
+        assert remember(state, "b", 9) && count(state, "b") == "b\t3\t9"
+        assert !remember("", "b", 9) && !remember("/proc/nope", "b", 9) && !remember(state, "a\nb", 9)
+        for n in names { std.os.unlink_quiet("${dir}/${n}") }
+        let _ = scootkit.proc.Program { argv: ["rmdir", "-p", "--ignore-fail-on-non-empty", dir.clone()] }.start()?
+    }
+}
+
+test "what was started is told as agents read it" {
+    assert Report { end: .Scoped, pid: 7, unit: "u.scope", key: "" }.json() == "{\"ok\":true,\"pid\":7,\"scope\":\"u.scope\"}\n"
+    assert Report { end: .Loose, pid: 7, key: "" }.json() == "{\"ok\":true,\"pid\":7}\n"
+    assert Report { end: .Alone, pid: 7, key: "" }.json() == "{\"ok\":true,\"detached\":true}\n" && Report { end: .Activated, key: "" }.json() == "{\"ok\":true,\"activated\":true}\n"
+}

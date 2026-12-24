@@ -1,0 +1,29 @@
+namespace scootkit.proc
+
+/// What it wrote to `path`, once it has ended.
+priv fn wrote(p: Program, path: str) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let c = Child { pid: p.start() catch { std.os.Errno { code } => return "error ${code}" } }
+    let _ = c.over(true)
+    let said = std.sys.Fs.read_text(path) ?? "nothing"
+    std.os.unlink_quiet(path)
+    said
+}
+
+test "a program starts in its folder, without what it must not see" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/blood-program-${scootkit.sys.Sys.getpid()}"
+        let line = r"read -r a b c d e f g < /proc/$$/stat; read -r x; echo $(pwd) [$HOME] [$NEW] [$x] $([ $a = $f ] && echo alone; ls /proc/self/fd | wc -l) > "
+        let p = Program { argv: ["sh", "-c", "${line}${path}"], folder: "/usr", without: ["HOME", "HOM"], with: ["NEW=a b"] }
+        assert wrote(p, path) == "/usr [] [a b] [] 4\n"
+        p.alone = true
+        p.folder = "/"
+        assert wrote(p, path) == "/ [] [a b] [] alone 4\n"
+        // The name is a whole one, not the start of another.
+        p.without = ["NE"]
+        p.with = ["NEWS=x", "NEW=y"]
+        assert wrote(p, path).contains("[y]")
+        assert wrote(Program { argv: ["/no/such"] }, path) == "error 2" && wrote(Program { argv: [] }, path) == "error 22"
+        assert wrote(Program { argv: ["sh", "a\0b"] }, path) == "error 22"
+        assert wrote(Program { argv: ["sh"], folder: "/no/such" }, path) == "error 2"
+    }
+}

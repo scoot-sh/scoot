@@ -1,0 +1,286 @@
+/// Shows scoot's window switcher while it is open: a program that stays, and
+/// takes no memory for pictures in between.
+namespace scootlaunch.switcher
+
+@derive(Copy, Eq)
+priv enum Source { Wire, Feed }
+
+priv const LEFT: u32 = 272
+/// How long the list of programs is believed.
+priv const FRESH_NS: u64 = 60_000_000_000
+
+struct App {
+    look: scootlaunch.look.Look
+    skin: scootui.draw.panel.Skin
+    text: scootui.draw.text.Text
+    pictures: scootlaunch.picture.Pictures
+    cards: scootlaunch.cards.Cards
+    range: scootlaunch.cards.Range = scootlaunch.cards.Range { from: 0, to: 0 }
+    apps: Vec<scootlaunch.entry.Entry> = []
+    read_at: Option<u64> = .None
+    lenient: bool
+    /// The surface while it is open, else 0, and its size as asked for.
+    id: u32 = 0
+    width: i64 = 0
+    height: i64 = 0
+    /// Another size was asked for and is not here yet.
+    waits: bool = false
+    /// What is to be painted: all of it, or the card chosen before and the
+    /// one chosen now.
+    stale: Stale = .Nothing
+    was: u64 = 0
+    /// The words in hand, and those that had to be cut.
+    words: Vec<u8> = []
+    cut: Vec<u8> = []
+    /// One card at a time is painted here, with the ground around it.
+    band: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+    x: i64 = -1
+    y: i64 = -1
+}
+
+@derive(Copy, Eq)
+priv enum Stale { Nothing, Choice, All }
+
+pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } {
+    if !alone() { return 0 }
+    let socket = match ipc.socket_path() {
+        .Some(p) => std.text.from_utf8_lossy(p.view_of())
+        .None => { scootlaunch.start.warn("--switcher needs scoot's socket (SCOOT_SOCKET or XDG_RUNTIME_DIR)"); return 1 }
+    }
+    try {
+        let feed = scootlaunch.feed.follow(socket) catch { scootlaunch.feed.No { why } => { scootlaunch.start.warn("cannot follow scoot's switcher at ${socket}: ${why}"); return 1 } }
+        let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => {
+            if a.has(.Config) { scootlaunch.start.warn(why); return 1 }
+            // It has no window to complain in, and must be there all the same.
+            (scootlaunch.config.Config {}, scootlaunch.files.settings_path(.None), false)
+        } }
+        if a.has(.Config) && !there { scootlaunch.start.warn("cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}"); return 1 }
+        let loaded = scootlaunch.look.load()
+        loaded.effects(config.effects, path)
+        for n in loaded.notes { scootlaunch.start.warn(n) }
+        let look = loaded.look.clone()
+        let (text, note) = scootui.fonts.open(scootui.fonts.Wish { given: a.value(.Font) ?? config.font, file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
+        if note != "" { scootlaunch.start.warn(note) }
+        let wire = scootui.shell.connect() catch { scootui.shell.Lost { why } => { scootlaunch.start.warn("cannot reach the Wayland display: ${why}"); return 1 } }
+        let sh = scootui.shell.Shell.new(wire, scootui.shell.Wants { layers: true, pointer: true }, scootui.keyboard.Keyboard.sparing("C", false))?
+        if !sh.can_draw() || !sh.can_layer() { scootlaunch.start.warn("--switcher needs wl_compositor, wl_shm and zwlr_layer_shell_v1"); return 1 }
+        let app = App.new(move look, move text, a.has(.Lenient))
+        app.drive(mut sh, mut feed, socket)?
+        return 0
+    } catch {
+        scootui.shell.Lost { why } => scootlaunch.start.warn(why)
+        scootui.fonts.None { why } => scootlaunch.start.warn(why)
+    }
+    1
+}
+
+fn App.new(move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, lenient: bool) -> App needs { std.sys.Env } {
+    App { cards: scootlaunch.cards.Cards.new(), skin: look.skin(), pictures: scootlaunch.picture.Pictures.new(look.icon_theme), look: move look, text: move text, lenient }
+}
+
+/// One of these is enough for a display. The lock is held to the end.
+priv fn alone() -> bool needs { std.sys.Env, std.os.Libc } {
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    let name: Vec<u8> = []
+    for c in std.bytes.of_str(std.os.env("WAYLAND_DISPLAY") ?? "wayland-0") { name.push(if std.text.is_ascii_alnum(c) { c } else { '-' }) }
+    let path = scootlaunch.files.join(if dir == "" { "/tmp" } else { dir }, "scootlaunch-switcher-${std.text.from_utf8_lossy(name)}.lock")
+    try { let _ = std.os.into_raw(std.os.lock_file(path)?); true } catch { std.os.Errno { .. } => false }
+}
+
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } fails { scootui.shell.Lost } {
+    let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+    loop {
+        while feed.next() is .Some(m) { if m is .Switcher(s) { a.hear(s, mut sh) } }
+        while sh.next()? is .Some(news) { a.see(news, mut sh, socket) }
+        if feed.ended() { a.hide(mut sh); return sh.flush()? }
+        a.show(mut sh)?
+        sh.flush()?
+        turn.clear()
+        turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+        turn.on(feed.socket, scootkit.turn.IN, .Feed)
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some((who, _)) { match who { .Wire => sh.read()?, .Feed => feed.read() } }
+    }
+}
+
+priv fn App.hear(mut a: App, s: ipc.SwitcherState, mut sh: scootui.shell.Shell) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    if a.cards.opens(s) { a.know_apps() }
+    let (was, range, moved) = (a.cards.chosen, a.range, s.windows is .None)
+    match a.cards.take(s, a.apps) {
+        .Nothing => {}
+        .Hide => a.hide(mut sh)
+        .Show => {
+            a.place(mut sh)
+            if a.stale == .Nothing { a.was = was }
+            a.stale = if moved && a.range == range && a.stale != .All && a.id != 0 { .Choice } else { .All }
+        }
+    }
+}
+
+/// Reads the programs again when that was long ago.
+priv fn App.know_apps(mut a: App) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let now = std.sys.Clock.now()
+    if a.read_at is .Some(at) && now - at < FRESH_NS { return }
+    a.apps = scootlaunch.files.index(scootlaunch.files.Places.of(a.lenient)).entries.clone()
+    a.read_at = .Some(now)
+}
+
+/// Sees to a surface that has room for the cards.
+priv fn App.place(mut a: App, mut sh: scootui.shell.Shell) {
+    let (output, width) = (0u32, 32767i64)
+    for o in sh.outputs { if a.cards.output != "" && o.name == a.cards.output { output = o.id; if o.width > 0 { width = o.width / o.scale } } }
+    a.range = a.cards.range(scootlaunch.cards.room(width))
+    let size = scootlaunch.cards.size(a.range.to - a.range.from)
+    if a.id != 0 && size == (a.width, a.height) { return }
+    let wish = scootui.shell.Layer { name: "scootlaunch-switcher", layer: 3, anchor: 0, width: size.0, height: size.1, keyboard: 0 }
+    if a.id == 0 { a.id = sh.layer(output, wish) } else { sh.dress(a.id, wish) }
+    a.width = size.0
+    a.height = size.1
+    a.waits = true
+}
+
+priv fn App.hide(mut a: App, mut sh: scootui.shell.Shell) needs { scootkit.sys.Sys } {
+    if a.id != 0 { sh.close(a.id) }
+    a.gone()
+}
+
+/// The surface is no more: its memory is let go.
+priv fn App.gone(mut a: App) {
+    a.id = 0
+    a.stale = .Nothing
+    a.x = -1
+    a.band = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+}
+
+priv fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, socket: str) needs { ipc.Wire, std.os.Libc, std.sys.Clock, std.sys.Stdio } {
+    match news {
+        .Sized(id) if id == a.id => { a.waits = false; a.stale = .All }
+        .Closed(id) if id == a.id => a.gone()
+        .Pointer { surface, x, y } if surface == a.id => { a.x = x / 256; a.y = y / 256 }
+        .PointerLeft => { a.x = -1 }
+        .Button { button: LEFT, down: true } => if a.x >= 0 && scootlaunch.cards.at(a.x, a.y, a.range.to - a.range.from) is .Some(i) && a.range.from + i < a.cards.all.len() {
+            scootlaunch.feed.commit(socket, a.cards.all[a.range.from + i].id) catch { scootlaunch.feed.No { why } => scootlaunch.start.warn("the switcher click failed: ${why}") }
+        }
+        _ => {}
+    }
+}
+
+/// Paints what is to be painted, once the compositor is ready for it.
+priv fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    if a.id == 0 || a.stale == .Nothing || a.waits || !sh.may(a.id) { return }
+    let .Some(size) = sh.size(a.id) else { return }
+    let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
+    let changed = if a.stale == .All { all } else { a.strip(a.was, size).union(a.strip(a.cards.chosen, size)) }
+    let .Some(owed) = sh.open(a.id, changed, false)? else { return }
+    for i in a.range.from..a.range.to {
+        // Of what lies between the two cards nothing changed.
+        let at = a.strip(i, size)
+        if at.meet(owed).is_empty() { continue }
+        a.paint(i, at, size)
+        sh.put(a.id, at, a.band.pixels, 0, (at.w * 4).to_u64())
+    }
+    sh.show(a.id)
+    a.stale = .Nothing
+}
+
+priv fn px(n: i64, scale120: i64) -> i64 { scootlaunch.layout.scaled(n, scale120) }
+
+/// Card `i` of all, across the panel; nowhere when it is not in sight.
+priv fn App.card(a: App, i: u64, scale120: i64) -> scootui.draw.geom.Rect {
+    if i < a.range.from || i >= a.range.to { return scootui.draw.geom.NONE }
+    let side = px(scootlaunch.cards.SIDE, scale120)
+    let x = scootlaunch.cards.PAD + (i - a.range.from).to_i64() * (scootlaunch.cards.SIDE + scootlaunch.cards.GAP)
+    scootui.draw.geom.Rect { x: px(x, scale120), y: px(scootlaunch.cards.PAD, scale120), w: side, h: side }
+}
+
+/// The panel's columns from card `i` to the next, or to its ends.
+fn App.strip(a: App, i: u64, size: scootui.shell.Size) -> scootui.draw.geom.Rect {
+    let card = a.card(i, size.scale120)
+    if card.is_empty() { return card }
+    let from = if i == a.range.from { 0 } else { card.x }
+    let to = if i + 1 == a.range.to { size.width } else { a.card(i + 1, size.scale120).x }
+    scootui.draw.geom.Rect { x: from, y: 0, w: to - from, h: size.height }.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height })
+}
+
+fn App.paint(mut a: App, i: u64, at: scootui.draw.geom.Rect, size: scootui.shell.Size) needs { std.sys.Fs, std.os.Libc } {
+    let bytes = (at.w * at.h * 4).to_u64()
+    if a.band.pixels.len() < bytes { a.band.pixels = Vec.zeroed_u8(bytes) }
+    a.band.width = at.w
+    a.band.height = at.h
+    let frame = scootui.draw.panel.Frame { width: size.width, height: size.height, border: px(scootlaunch.layout.BORDER, size.scale120), radius: px(a.look.radius, size.scale120) }
+    scootui.draw.panel.ground_at(mut a.band, frame, at.x, 0, a.skin)
+    if i >= a.cards.all.len() { return }
+    // The chosen card stands out a little from the ground.
+    let lifted = a.skin.clone()
+    lifted.selection = scootui.draw.geom.mix(a.look.surface, a.look.foreground, 20)
+    lifted.on_selection = a.look.foreground
+    let card = a.card(i, size.scale120)
+    card.x -= at.x
+    a.paint_card(i, card, size.scale120, lifted)
+}
+
+priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120: i64, lifted: scootui.draw.panel.Skin) needs { std.sys.Fs, std.os.Libc } {
+    let own = a.pictures.color(a.look, a.cards.all[i].hue)
+    let inset = px(10, scale120)
+    if i == a.cards.chosen {
+        let shape = scootui.draw.layer.rounded(at, px(8, scale120))
+        a.band.fill(shape, scootui.draw.layer.solid(lifted.selection))
+        if own is .Some(c) {
+            let alpha = scootui.draw.panel.wash(lifted, c, at.w, inset)
+            if alpha > 0 { a.band.fade(shape, scootui.draw.layer.Ink { color: c, alpha }, scootui.draw.panel.wash_reach(at.w)) }
+        }
+        a.band.stroke(shape, px(2, scale120), scootui.draw.layer.solid(a.cards.all[i].ring ?? a.look.focus))
+    }
+    let side = px(56, scale120)
+    let picture = scootui.draw.geom.Rect { x: at.x + scootui.draw.geom.less(at.w, side) / 2, y: at.y + px(18, scale120), w: side, h: side }
+    a.words.clear()
+    a.words.push_str(a.cards.all[i].name)
+    a.pictures.put(mut a.band, mut a.text, a.look, picture, a.cards.all[i].icon, a.words, own, (a.look.accent, a.skin.on_accent))
+
+    let factor = std.f64.max(scale120.to_f64() / 120.0, 0.25).to_f32()
+    let run = scootui.draw.text.Run { em: std.f32.clamp(a.look.font_size * factor, 1.0, 512.0), weight: a.look.weight }
+    let room = scootui.draw.geom.Rect { x: at.x + inset, y: 0, w: scootui.draw.geom.less(at.w, 2 * inset), h: a.band.height }
+    let line = (run.em * 1.5).round().to_i64()
+    let top = picture.bottom() + px(10, scale120)
+    a.words.clear()
+    a.words.push_str(a.cards.all[i].title)
+    a.text.learn(a.words, a.look.weight)
+    a.text.learn(b"\xe2\x80\xa6", a.look.weight)
+    let long = a.text.measure(a.words, run) > room.w
+    if long {
+        a.cut.clear()
+        a.text.cut(a.words, run, room.w, mut a.cut)
+    }
+    let title: [u8] = if long { a.cut } else { a.words }
+    let x = room.x + scootui.draw.geom.less(room.w, a.text.measure(title, run)) / 2
+    a.text.draw(mut a.band, title, run, 0.0, x, top + a.text.baseline(run.em, line), scootui.draw.layer.solid(a.look.foreground), room)
+    a.paint_place(i, at, top + line + px(6, scale120), scale120, own ?? a.look.focus)
+}
+
+/// The workspace's number, and a bar for each of its columns.
+priv fn App.paint_place(mut a: App, i: u64, at: scootui.draw.geom.Rect, top: i64, scale120: i64, color: scootkit.tile.Color) needs { std.os.Libc } {
+    let (n, lit) = scootlaunch.cards.bars(a.cards.all[i].column, a.cards.all[i].columns)
+    let (w, h, between, gap) = (px(8, scale120), px(4, scale120), px(3, scale120), px(6, scale120))
+    let factor = std.f64.max(scale120.to_f64() / 120.0, 0.25).to_f32()
+    let run = scootui.draw.text.Run { em: std.f32.clamp(a.look.font_size * 0.85 * factor, 1.0, 512.0), weight: a.look.weight }
+    a.words.clear()
+    a.words.push_u64(a.cards.all[i].workspace + 1)
+    let number: [u8] = a.words
+    a.text.learn(number, a.look.weight)
+    let number_w = a.text.measure(number, run)
+    let bars_w = n.to_i64() * w + (n.to_i64() - 1) * between
+    let left = at.x + scootui.draw.geom.less(at.w, number_w + gap + bars_w) / 2
+    let line = (run.em * 1.4).round().to_i64()
+    a.text.draw(mut a.band, number, run, 0.0, left, top + a.text.baseline(run.em, line), scootui.draw.layer.solid(a.look.dim), scootui.draw.geom.Rect { x: at.x, y: 0, w: at.w, h: a.band.height })
+    let quiet = scootui.draw.geom.mix(a.look.surface, a.look.dim, 140)
+    let y = top + scootui.draw.geom.less(line, h) / 2
+    let x = left + number_w + gap
+    for k in 0..n {
+        let bar = scootui.draw.geom.Rect { x: x + k.to_i64() * (w + between), y, w, h }
+        a.band.fill(scootui.draw.layer.rounded(bar, h / 2), scootui.draw.layer.solid(if lit == .Some(k) { color } else { quiet }))
+    }
+    if a.cards.all[i].floating {
+        let dot = scootui.draw.geom.Rect { x: x + bars_w / 2 - h / 2, y: scootui.draw.geom.less(y, h + px(2, scale120)), w: h, h }
+        a.band.fill(scootui.draw.layer.rounded(dot, h / 2), scootui.draw.layer.solid(color))
+    }
+}

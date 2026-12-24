@@ -60,6 +60,11 @@ pub fn Line.secret() -> (Line, str) needs { Pages, scootkit.sys.Sys } {
 
 pub fn Line.view(l: Line) -> [u8] from { l } { l.bytes.view_range(l.at, l.at + l.len) }
 
+/// What is before the caret.
+pub fn Line.head(l: Line) -> [u8] from { l } { l.bytes.view_range(l.at, l.at + l.caret) }
+
+pub fn Line.is_secret(l: Line) -> bool { l.kind == .Secret }
+
 pub fn Line.is_empty(l: Line) -> bool { l.len == 0 }
 
 pub fn Line.mask(l: Line) -> Mask { Mask { chars: l.count(l.len), caret: l.count(l.caret), all: l.all } }

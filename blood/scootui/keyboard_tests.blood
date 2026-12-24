@@ -137,3 +137,33 @@ test "a keystroke allocates nothing" {
         assert !k.caps()
     }
 }
+
+test "a sparing keyboard takes its keymap late and its dead keys later" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        let k = Keyboard.sparing("en_US.UTF-8", false)
+        defer k.close()
+        // The modifiers came before anyone read the keymap.
+        let _ = k.modifiers(0, 0, LOCK, 1)
+        assert k.press(30, false) == 0 && k.typed().len() == 0
+        assert k.learn_late(1, std.bytes.of_str(keymap("us,us", ",intl"))) is .None
+        assert k.caps()
+        // Plain letters and the keys of the other hand need no dead keys.
+        let _ = k.press(18, false)
+        assert k.typed().eq(b"E") && k.later != .Done
+        let _ = k.press(28, false)
+        assert k.later != .Done
+        // Not read before a dead key; from then on it is.
+        assert k.press(40, false) == 0xfe51 && k.later == .Done && k.typed().len() == 0
+    }
+}
+
+test "one with a table of the user's own reads it at the first key" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        for (locale, own) in [("en_US.UTF-8", true), ("am_ET.UTF-8", false)] {
+            let k = Keyboard.sparing(locale, own)
+            defer k.close()
+            let _ = k.learn_late(1, std.bytes.of_str(keymap("us", "")))
+            assert k.later != .Done && k.press(30, false) == 0x61 && k.later == .Done
+        }
+    }
+}

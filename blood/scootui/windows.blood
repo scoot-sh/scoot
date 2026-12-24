@@ -1,0 +1,48 @@
+/// The windows of all apps, by `zwlr_foreign_toplevel_manager_v1`.
+namespace scootui.shell
+
+/// Object numbers from here on are the compositor's.
+const MADE_THERE: u32 = 0xff000000
+priv const MAX_WINDOWS: u64 = 1024
+
+pub struct Window {
+    priv id: u32
+    pub title: str = ""
+    pub app: str = ""
+    pub open: bool = true
+}
+
+pub fn Shell.can_list(sh: Shell) -> bool { sh.have.windows != 0 }
+
+/// The event's first text.
+priv fn said(sh: Shell, e: scootkit.wire.Event) -> str {
+    let b = sh.wire.bytes(e, 0)
+    std.text.from_utf8_lossy(b[..std.num.max(b.len(), 1) - 1])
+}
+
+priv fn window_made(mut sh: Shell, e: scootkit.wire.Event) {
+    if e.opcode == 1 { for i in 0..sh.windows.len() { sh.windows[i].open = false }; return }
+    if e.opcode != 0 { return }
+    let id = sh.wire.word(e, 0)
+    if sh.windows.len() >= MAX_WINDOWS { sh.wire.call(id, 7) } else { sh.windows.push(Window { id }) }
+}
+
+priv fn window_event(mut sh: Shell, e: scootkit.wire.Event) {
+    // Numbers are used again: the newest is meant.
+    let i = sh.windows.len()
+    while i > 0 && sh.windows[i - 1].id != e.object { i -= 1 }
+    if i == 0 { return }
+    match e.opcode {
+        0 => { sh.windows[i - 1].title = said(sh, e) }
+        1 => { sh.windows[i - 1].app = said(sh, e) }
+        6 => { sh.windows[i - 1].open = false }
+        _ => {}
+    }
+}
+
+/// Goes to window `i` of `windows`.
+pub fn Shell.go_to(mut sh: Shell, i: u64) {
+    sh.wire.begin(sh.windows[i].id, 4)
+    sh.wire.uint(sh.have.seat)
+    sh.wire.end()
+}

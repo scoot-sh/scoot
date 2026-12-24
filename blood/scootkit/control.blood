@@ -84,21 +84,25 @@ pub fn Server.claim(app: str, path: str) -> Server needs { std.sys.Fs, std.os.Li
         true
     } catch { std.os.Errno { code } => code == std.os.EAGAIN || code == std.os.EINPROGRESS }
     if answers { fail Unusable { why: "something already listens on ${path}" } }
-    // Made private under another name, then moved into place whole.
-    let staged = "${path}.new"
-    let listener = try {
-        std.os.unlink_quiet(staged)
-        let raw = std.os.into_raw(std.os.unix_listen(staged, 16)?)
-        let name = std.bytes.of_str(staged)
-        name.push_byte(0)
-        let _ = scootkit.sys.Sys.chmod(name, 0o600)?
-        std.os.fcntl_nonblocking(raw, true)?
-        let _ = std.os.Libc.rename(staged, path)?
-        raw
-    } catch {
+    let listener = try { listen(path)? } catch {
         std.os.Errno { code } => fail Unusable { why: "cannot listen on ${path}: ${std.os.Errno.message(std.os.Errno { code })}" }
     }
     Server { listener, path: path.clone(), lock, conns: [], tired: false }
+}
+
+/// Listens at `path`, for this user alone. Made private under another name,
+/// then moved into place whole.
+pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let staged = "${path}.new"
+    std.os.unlink_quiet(staged)
+    let raw = std.os.into_raw(std.os.unix_listen(staged, 16)?)
+    errdefer std.os.close_quiet(std.os.from_raw(raw))
+    let name = std.bytes.of_str(staged)
+    name.push_byte(0)
+    let _ = scootkit.sys.Sys.chmod(name, 0o600)?
+    std.os.fcntl_nonblocking(raw, true)?
+    let _ = std.os.Libc.rename(staged, path)?
+    raw
 }
 
 /// Stops listening: the socket file goes first, while the lock still keeps

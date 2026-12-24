@@ -72,7 +72,7 @@ pub fn move_to_scope(address: Address, scope: str, pid: u32, description: str, s
     }, ms)?
     let r = Reader {}
     let _ = r.text(a.body)
-    if !a.signature.view_of().eq(b"o") || !r.done(a.body) { fail Unanswered { why: "systemd answered out of shape" } }
+    if !a.signature.view_of().eq(b"o") || !r.done(a.body) { fail Unanswered { why: "the scope move answered out of shape" } }
 }
 
 pub const SCOPE_SIGNATURE: str = "ssa(sv)a(sa(sv))"

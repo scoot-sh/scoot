@@ -93,9 +93,7 @@ Way C needs the core first, and that is done: desktop entries
 (`scootkit.desktop`, for others too), `Exec` lines, ranking, history, config, options,
 `--list`, `--query`, `--check`, and finding what `--run-id` names.
 
-**Missing:** starting programs (`--run-id` says `launch-failed`), writing the
-history, and every panel: launcher, `--dmenu`, `--run`, `--windows`, `--switcher`,
-`--looks`. They exit 1 and say so. The Rust launcher stays the one to use.
+Starting programs and the panels came after the trial: see `LAUNCH.md`.
 
 ### Proven
 

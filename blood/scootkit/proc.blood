@@ -12,26 +12,26 @@ pub struct Child {
 }
 
 /// C's array of strings: the bytes, and where each starts.
-priv struct Words {
+struct Words {
     text: Vec<u8> = []
     starts: Vec<u64> = []
     raw: Vec<u8> = []
 }
 
-priv fn Words.add(mut w: Words, word: [u8]) {
+fn Words.add(mut w: Words, word: [u8]) {
     w.starts.push(w.text.len())
     w.text.push_bytes(word)
     w.text.push_byte(0)
 }
 
 /// Writes the addresses, now that the bytes stay where they are.
-priv fn Words.seal(mut w: Words) needs { scootkit.sys.Sys } {
+fn Words.seal(mut w: Words) needs { scootkit.sys.Sys } {
     let base = scootkit.sys.address_of(w.text)
     for at in w.starts { w.raw.push_u64_le(base + at) }
     w.raw.push_u64_le(0)
 }
 
-priv fn words(argv: [str]) -> Words needs { scootkit.sys.Sys } {
+fn words(argv: [str]) -> Words needs { scootkit.sys.Sys } {
     let w = Words {}
     for a in argv { w.add(std.bytes.of_str(a)) }
     w.seal()
@@ -120,7 +120,7 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ap
     if fed >= 0 { let _ = scootkit.sys.Sys.actions_dup(mut actions, fed, 0) } else { let _ = scootkit.sys.Sys.actions_open(mut actions, 0, nowhere, 0, 0) }
     if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 {
         let _ = scootkit.sys.Sys.actions_open(mut actions, 1, nowhere, 1, 0)
-        if apart { let _ = scootkit.sys.Sys.actions_dir(mut actions, b"/\x00") } else { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
+        if apart { let _ = scootkit.sys.Sys.actions_folder(mut actions, b"/\x00") } else { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
     }
     for i in 0..files.len() { let _ = scootkit.sys.Sys.actions_dup(mut actions, files[i], FILES + i.to_i32()) }
     // Its own group, these signals back to their defaults, none blocked.

@@ -1,8 +1,8 @@
 # The toolkit for apps with a surface, and the lock
 
 `scootui` is what an app needs to put something on the screen. `scootlock` is
-its first user, and matches the Rust locker from outside. The login screen, the
-launcher and the notification popups come next, on the same package.
+its first user, and matches the Rust locker from outside. The launcher is its
+second (`LAUNCH.md`). The login screen and the notification popups come next.
 
 ## What is there
 

@@ -17,12 +17,16 @@ priv struct Dot {
     told: bool
 }
 
-/// From `a` to `b`, straight, or bent toward `c`.
+/// How a curve bends: not, toward a point, or toward two.
+@derive(Copy)
+priv enum Bend { Straight, One(f32, f32), Two(f32, f32, f32, f32) }
+
+/// From `a` to `b`.
 @derive(Copy)
 priv struct Curve {
     ax: f32
     ay: f32
-    bend: Option<(f32, f32)>
+    bend: Bend
     bx: f32
     by: f32
 }
@@ -62,9 +66,12 @@ pub struct Pen {
     priv ly: f32
     priv hx: f32
     priv hy: f32
+    /// Where the contour in hand began, and where the pen is.
+    priv from: (f32, f32)
+    priv at: (f32, f32)
 }
 
-pub fn Pen.new() -> Pen { Pen { dots: [], curves: [], marks: [], cells: [], lx: 0.0, ly: 0.0, hx: 0.0, hy: 0.0 } }
+pub fn Pen.new() -> Pen { Pen { dots: [], curves: [], marks: [], cells: [], lx: 0.0, ly: 0.0, hx: 0.0, hy: 0.0, from: (0.0, 0.0), at: (0.0, 0.0) } }
 
 /// Where a glyph's coverage goes: its corner from the pen, and its size.
 @derive(Copy)
@@ -83,13 +90,26 @@ const MAX_CELLS: i64 = 4_194_304
 /// Reads glyph `id` with the font's axes at `coords`. A blank one, or one that
 /// cannot be drawn, is `.None`. `across` and `down` take font units to pixels.
 pub fn Pen.read(mut p: Pen, f: scootui.draw.font.File, id: u64, coords: [i64], across: f32, down: f32) -> Option<Bounds> {
+    p.empty()
+    if f.cff is .Some(c) {
+        let d = f.outline(id)
+        if d.len == 0 || !c.draw(id, f.data[d.at..d.at + d.len], mut p) { return .None }
+    } else { p.glyph(f, id, coords, PLAIN, 0) }
+    p.bounds(across, down)
+}
+
+/// Forgets what was read.
+fn Pen.empty(mut p: Pen) {
     p.dots.clear()
     p.curves.clear()
     p.lx = std.f32.MAX
     p.ly = std.f32.MAX
     p.hx = std.f32.MIN
     p.hy = std.f32.MIN
-    p.glyph(f, id, coords, PLAIN, 0)
+}
+
+/// Where what was read goes.
+fn Pen.bounds(p: Pen, across: f32, down: f32) -> Option<Bounds> {
     if p.curves.len() == 0 { return .None }
     // The reference draws from whole font units, so a box may cut a hair off.
     let (lx, ly, hx, hy) = (p.lx.trunc(), p.ly.trunc(), p.hx.trunc(), p.hy.trunc())
@@ -196,7 +216,7 @@ priv fn Pen.simple(mut p: Pen, f: scootui.draw.font.File, d: scootui.draw.font.T
 }
 
 /// How many bytes a part of a compound glyph takes.
-priv fn part_size(flags: u64) -> u64 {
+fn part_size(flags: u64) -> u64 {
     let scale: u64 = if flags & 8 != 0 { 2 } else if flags & 64 != 0 { 4 } else if flags & 128 != 0 { 8 } else { 0 }
     (if flags & 1 != 0 { 8 } else { 6 }) + scale
 }
@@ -517,16 +537,46 @@ priv fn Pen.start(mut p: Pen, mut t: Trail, x: f32, y: f32) {
 
 priv fn Pen.go(mut p: Pen, mut t: Trail, bend: Option<(f32, f32)>, x: f32, y: f32) {
     let to = t.turn.of(x, y)
-    let turned: Option<(f32, f32)> = .None
+    let turned = Bend.Straight
     if bend is .Some(b) {
         let c = t.turn.of(b.0, b.1)
         p.reach(c.0, c.1)
-        turned = .Some(c)
+        turned = .One(c.0, c.1)
     }
     p.reach(to.0, to.1)
     p.curves.push(Curve { ax: t.x, ay: t.y, bend: turned, bx: to.0, by: to.1 })
     t.x = to.0
     t.y = to.1
+}
+
+/// The same for outlines that say so themselves: where a contour starts, its
+/// lines and curves, and that it is closed.
+fn Pen.move_to(mut p: Pen, x: f32, y: f32) {
+    p.from = (x, y)
+    p.at = (x, y)
+    p.reach(x, y)
+}
+
+/// Whether this is more than any glyph has.
+fn Pen.is_full(p: Pen) -> bool { p.curves.len() > MAX_DOTS }
+
+fn Pen.line_to(mut p: Pen, x: f32, y: f32) { p.to(.Straight, x, y) }
+
+fn Pen.cubic_to(mut p: Pen, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+    p.reach(ax, ay)
+    p.reach(bx, by)
+    p.to(.Two(ax, ay, bx, by), x, y)
+}
+
+fn Pen.close(mut p: Pen) {
+    let (x, y) = p.from
+    if p.at != p.from { p.to(.Straight, x, y) }
+}
+
+priv fn Pen.to(mut p: Pen, bend: Bend, x: f32, y: f32) {
+    p.reach(x, y)
+    p.curves.push(Curve { ax: p.at.0, ay: p.at.1, bend, bx: x, by: y })
+    p.at = (x, y)
 }
 
 /// Appends the coverage of the glyph just read, `b.width` by `b.height` bytes.
@@ -541,8 +591,9 @@ pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>)
         let c = p.curves[i]
         let (ax, ay, bx, by) = (c.ax * across + left, c.ay * up + top, c.bx * across + left, c.by * up + top)
         match c.bend {
-            .None => area.line(mut p.cells, ax, ay, bx, by)
-            .Some(b) => area.curve(mut p.cells, ax, ay, b.0 * across + left, b.1 * up + top, bx, by)
+            .Straight => area.line(mut p.cells, ax, ay, bx, by)
+            .One(x, y) => area.curve(mut p.cells, ax, ay, x * across + left, y * up + top, bx, by)
+            .Two(x, y, u, v) => area.cubic(mut p.cells, [ax, ay, x * across + left, y * up + top, u * across + left, v * up + top, bx, by], 0)
         }
     }
     out.reserve(size)
@@ -628,3 +679,19 @@ priv fn Area.curve(a: Area, mut cells: Vec<f32>, ax: f32, ay: f32, bx: f32, by: 
     }
     a.line(mut cells, px, py, cx, cy)
 }
+
+priv const MAX_HALVES: u64 = 16
+
+/// Halves the curve until each piece is as good as straight.
+priv fn Area.cubic(a: Area, mut cells: Vec<f32>, p: [f32; 8], halved: u64) {
+    let around = apart(p[0], p[1], p[2], p[3]) + apart(p[2], p[3], p[4], p[5]) + apart(p[4], p[5], p[6], p[7])
+    let across = apart(p[0], p[1], p[6], p[7])
+    if halved == MAX_HALVES || !(around * around - across * across > 0.35f32 * 0.35f32) { return a.line(mut cells, p[0], p[1], p[6], p[7]) }
+    let (ab, bc, cd) = (halfway(p[0], p[1], p[2], p[3]), halfway(p[2], p[3], p[4], p[5]), halfway(p[4], p[5], p[6], p[7]))
+    let (l, r) = (halfway(ab.0, ab.1, bc.0, bc.1), halfway(bc.0, bc.1, cd.0, cd.1))
+    let m = halfway(l.0, l.1, r.0, r.1)
+    a.cubic(mut cells, [p[0], p[1], ab.0, ab.1, l.0, l.1, m.0, m.1], halved + 1)
+    a.cubic(mut cells, [m.0, m.1, r.0, r.1, cd.0, cd.1, p[6], p[7]], halved + 1)
+}
+
+priv fn apart(ax: f32, ay: f32, bx: f32, by: f32) -> f32 { ((bx - ax) * (bx - ax) + (by - ay) * (by - ay)).sqrt() }

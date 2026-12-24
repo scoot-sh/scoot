@@ -1,0 +1,206 @@
+/// The pieces of a panel in a look's colors: its frame, a field to type in,
+/// rows of words, and tiles with a letter. A piece is painted into a band of
+/// the panel, so that a change costs only the rows it is in.
+namespace scootui.draw.panel
+
+pub struct Skin {
+    /// The ground, from the top down.
+    pub top: scootkit.tile.Color
+    pub bottom: scootkit.tile.Color
+    pub opacity: u32
+    pub edge: scootkit.tile.Color
+    pub words: scootkit.tile.Color
+    pub dim: scootkit.tile.Color
+    pub accent: scootkit.tile.Color
+    /// What is written on the accent.
+    pub on_accent: scootkit.tile.Color
+    pub selection: scootkit.tile.Color
+    pub on_selection: scootkit.tile.Color
+    /// The letters that were found.
+    pub found: scootkit.tile.Color
+    pub weight: i64
+}
+
+/// How found letters are told apart on the selection.
+@derive(Copy, Eq)
+priv enum Marked { Ink(scootkit.tile.Color), Boxed }
+
+/// The first of these that can be read there.
+priv fn Skin.marked(s: Skin) -> Marked {
+    let least = 3.0
+    if scootkit.hue.contrast(s.found, s.selection) >= least { return .Ink(s.found) }
+    if scootkit.hue.contrast(s.on_selection, s.selection) >= least { return .Boxed }
+    let (white, black) = (scootui.draw.geom.rgb(255, 255, 255), scootui.draw.geom.rgb(0, 0, 0))
+    .Ink(if scootkit.hue.contrast(white, s.selection) >= scootkit.hue.contrast(black, s.selection) { white } else { black })
+}
+
+/// A color at `alpha` as a pixel.
+priv fn pixel(c: scootkit.tile.Color, alpha: u32) -> u32 {
+    alpha << 24 | scootui.draw.layer.of(c.r.to_u32(), alpha) << 16 | scootui.draw.layer.of(c.g.to_u32(), alpha) << 8 | scootui.draw.layer.of(c.b.to_u32(), alpha)
+}
+
+/// The panel's outline.
+@derive(Copy, Eq)
+pub struct Frame { pub width: i64, pub height: i64, pub border: i64, pub radius: i64 }
+
+/// Makes `on` the ground and edge of the panel's rows from `top` on; past its
+/// end there is nothing.
+pub fn ground(mut on: scootui.draw.layer.Layer, f: Frame, top: i64, s: Skin) { ground_at(mut on, f, 0, top, s) }
+
+/// The same for a piece whose corner is `left` and `top` of the panel's.
+pub fn ground_at(mut on: scootui.draw.layer.Layer, f: Frame, left: i64, top: i64, s: Skin) {
+    let radius = std.num.min(f.radius, std.num.min(f.width / 2, f.height / 2))
+    // What is not in a corner's columns is the same all along a row.
+    let side = std.num.min(std.num.max(radius, f.border) + 1, f.width / 2)
+    let edge = pixel(s.edge, 255)
+    for y in 0..on.height {
+        let at = top + y
+        if at >= f.height { on.set(0, on.width, y, 0); continue }
+        let toward = std.num.min((at * 2 + 1) * 255 / (f.height * 2), 255).to_u32()
+        let plain = pixel(if s.top == s.bottom { s.top } else { scootui.draw.geom.mix(s.top, s.bottom, toward) }, s.opacity)
+        on.set(side - left, f.width - side - left, y, seen(where_is(f, radius, f.width / 2, at), edge, plain))
+        if at >= side && at < f.height - side {
+            on.set(0 - left, f.border - left, y, edge)
+            on.set(f.border - left, side - left, y, plain)
+            on.set(f.width - side - left, f.width - f.border - left, y, plain)
+            on.set(f.width - f.border - left, f.width - left, y, edge)
+        } else {
+            for x in 0..side {
+                let far = f.width - 1 - x
+                on.set(x - left, x + 1 - left, y, seen(where_is(f, radius, x, at), edge, plain))
+                on.set(far - left, far + 1 - left, y, seen(where_is(f, radius, far, at), edge, plain))
+            }
+        }
+        on.set(f.width - left, on.width, y, 0)
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Where { Out, Edge, In }
+
+priv fn seen(w: Where, edge: u32, plain: u32) -> u32 { match w { .Out => 0, .Edge => edge, .In => plain } }
+
+/// By the distance of the pixel's middle from the outline.
+priv fn where_is(f: Frame, radius: i64, x: i64, y: i64) -> Where {
+    let r = radius.to_f32()
+    let (w, h) = (f.width.to_f32() / 2.0, f.height.to_f32() / 2.0)
+    let dx = (x.to_f32() + 0.5 - w).abs() - (w - r)
+    let dy = (y.to_f32() + 0.5 - h).abs() - (h - r)
+    let far = if dx > 0.0 || dy > 0.0 {
+        let (a, b) = (std.f32.max(dx, 0.0), std.f32.max(dy, 0.0))
+        (a * a + b * b).sqrt() - r
+    } else { std.f32.max(dx, dy) - r }
+    if far > 0.0 { .Out } else if far > 0.0 - f.border.to_f32() { .Edge } else { .In }
+}
+
+/// Where words go in a box, and how large.
+@derive(Copy, Eq)
+pub struct Slot { pub rect: scootui.draw.geom.Rect, pub em: f32, pub radius: i64 }
+
+/// How far words keep from the box's sides.
+pub fn inset(em: f32) -> i64 { std.num.clamp((em * 0.5).round().to_i64(), 0, 64) }
+
+priv fn Slot.room(b: Slot) -> scootui.draw.geom.Rect {
+    let by = inset(b.em)
+    scootui.draw.geom.Rect { x: b.rect.x + by, y: b.rect.y, w: scootui.draw.geom.less(b.rect.w, 2 * by), h: b.rect.h }
+}
+
+/// Words in the box in one color.
+pub fn words(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, said: [u8], color: scootkit.tile.Color, weight: i64) {
+    let room = b.room()
+    say(mut on, mut text, b, room.x, said, color, weight)
+}
+
+priv fn say(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, x: i64, said: [u8], color: scootkit.tile.Color, weight: i64) {
+    let baseline = b.rect.y + text.baseline(b.em, b.rect.h)
+    // Tall letters may reach out of the box, but not out at its sides.
+    let room = b.room()
+    let clip = scootui.draw.geom.Rect { x: room.x, y: 0, w: room.w, h: on.height }
+    text.draw(mut on, said, scootui.draw.text.Run { em: b.em, weight }, 0.0, x, baseline, scootui.draw.layer.solid(color), clip)
+}
+
+/// A box behind words, no rounder than leaves them room.
+priv fn behind(mut on: scootui.draw.layer.Layer, text: scootui.draw.text.Text, b: Slot, x: i64, width: i64, color: scootkit.tile.Color) {
+    let spare = std.f32.max(((b.rect.h.to_f32() - text.line(b.em)) / 2.0).floor(), 0.0).to_i64()
+    let r = scootui.draw.geom.Rect { x, y: b.rect.y, w: width, h: b.rect.h }.meet(b.room())
+    if !r.is_empty() { on.fill(scootui.draw.layer.rounded(r, std.num.min(b.radius, spare)), scootui.draw.layer.solid(color)) }
+}
+
+/// The field with what is typed in it, and the ring that says so; `hint`
+/// while that is nothing.
+pub fn field(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, line: scootui.line.Line, hint: [u8], s: Skin) {
+    let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
+    let x = b.room().x
+    if line.is_empty() { words(mut on, mut text, b, hint, s.dim, s.weight) } else if line.mask().all {
+        behind(mut on, text, b, x, text.measure(line.view(), run), s.accent)
+        words(mut on, mut text, b, line.view(), s.on_accent, s.weight)
+    } else {
+        words(mut on, mut text, b, line.view(), s.words, s.weight)
+        let caret = scootui.draw.geom.Rect { x: x + text.measure(line.head(), run), y: b.rect.y + 1, w: 2, h: scootui.draw.geom.less(b.rect.h, 2) }
+        on.fill(scootui.draw.layer.rounded(caret, 0), scootui.draw.layer.solid(s.accent))
+    }
+    on.stroke(scootui.draw.layer.rounded(b.rect, b.radius), 2, scootui.draw.layer.solid(s.accent))
+}
+
+/// The field with a password in it, of which only the length is shown.
+pub fn secret(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, m: scootui.line.Mask, s: Skin) {
+    let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
+    let (x, step) = (b.room().x, text.advance('*', run))
+    if m.all { behind(mut on, text, b, x, (m.chars.to_f32() * step).ceil().to_i64(), s.accent) }
+    let pen = x.to_f32()
+    let caret = pen
+    for i in 0..m.chars {
+        if i < m.caret { caret += step }
+        if pen < b.room().right().to_f32() { say(mut on, mut text, b, pen.round().to_i64(), b"*", if m.all { s.on_accent } else { s.words }, s.weight) }
+        pen += step
+    }
+    if !m.all { on.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: caret.round().to_i64(), y: b.rect.y + 1, w: 2, h: scootui.draw.geom.less(b.rect.h, 2) }, 0), scootui.draw.layer.solid(s.accent)) }
+    on.stroke(scootui.draw.layer.rounded(b.rect, b.radius), 2, scootui.draw.layer.solid(s.accent))
+}
+
+/// A row's words, with the letters that were found, given by where they start
+/// and end in it.
+pub fn row(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, said: [u8], found: [(u64, u64)], chosen: bool, s: Skin) {
+    let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
+    words(mut on, mut text, b, said, if chosen { s.on_selection } else { s.words }, s.weight)
+    if found.len() == 0 { return }
+    let marked: Marked = if chosen { s.marked() } else { .Ink(s.found) }
+    for (from, to) in found {
+        let x = b.room().x + text.measure(said[..from], run)
+        let color = match marked {
+            .Ink(c) => c
+            .Boxed => {
+                behind(mut on, text, b, x, text.measure(said[from..to], run), s.on_selection)
+                s.selection
+            }
+        }
+        say(mut on, mut text, b, x, said[from..to], color, s.weight)
+    }
+}
+
+/// How far a wash of an app's color reaches into a row, and its strength.
+pub fn wash_reach(width: i64) -> i64 { width * 58 / 100 }
+pub const WASH: u32 = 56
+
+/// The wash's strength at which words from `before` on can still be read; 0
+/// when at none.
+pub fn wash(s: Skin, color: scootkit.tile.Color, width: i64, before: i64) -> u32 {
+    let reach = std.num.max(wash_reach(width), 1)
+    let left = scootui.draw.geom.less(reach, before)
+    let alpha = WASH
+    while alpha > 0 {
+        let there = scootui.draw.geom.mix(s.selection, color, (alpha.to_i64() * left / reach).to_u32())
+        if scootkit.hue.contrast(s.on_selection, there) >= 4.5 { return alpha }
+        alpha -= std.num.min(alpha, 8)
+    }
+    0
+}
+
+/// A tile with a letter, for what has no picture.
+pub fn tile(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, at: scootui.draw.geom.Rect, letter: [u8], fill: scootkit.tile.Color, ink: scootkit.tile.Color, weight: i64) {
+    on.fill(scootui.draw.layer.rounded(at, at.w / 5), scootui.draw.layer.solid(fill))
+    let run = scootui.draw.text.Run { em: std.f32.clamp(at.w.to_f32() * 0.72, 1.0, 512.0), weight }
+    let x = at.x + scootui.draw.geom.less(at.w, text.measure(letter, run)) / 2
+    let clip = scootui.draw.geom.Rect { x: at.x, y: 0, w: at.w, h: on.height }
+    text.draw(mut on, letter, run, 0.0, x, at.y + text.baseline(run.em, at.h), scootui.draw.layer.solid(ink), clip)
+}

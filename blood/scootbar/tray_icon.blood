@@ -67,80 +67,10 @@ pub fn best(icons: [Icon], side: u32) -> Option<u64> {
 /// The pixels between two icons drawn `side` wide.
 pub fn gap(side: i64) -> i64 { std.num.max(side / 8, 1) }
 
-/// Which samples make up each pixel along one side, and how much of each.
-priv struct Taps {
-    /// Where its samples start, and where its weights start in `weights`; the
-    /// next one's end them.
-    from: Vec<u64> = []
-    at: Vec<u64> = [0]
-    weights: Vec<f32> = []
-}
-
-priv fn taps(from: u64, to: u64) -> Taps {
-    let t = Taps {}
-    let ratio = from.to_f32() / to.to_f32()
-    // Wider than a sample when shrinking: every one counts.
-    let radius: f32 = if ratio > 1.0 { ratio } else { 1.0 }
-    for x in 0..to {
-        let center: f32 = (x.to_f32() + 0.5) * ratio - 0.5
-        let lo = sample((center - radius).floor() + 1.0, from)
-        let hi = std.num.max(sample((center + radius).ceil() - 1.0, from), lo)
-        let start = t.weights.len()
-        let total: f32 = 0.0
-        for i in lo..hi + 1 {
-            let w: f32 = 1.0 - (i.to_f32() - center).abs() / radius
-            if w < 0.0 { w = 0.0 }
-            t.weights.push(w)
-            total += w
-        }
-        for i in start..t.weights.len() { t.weights[i] = t.weights[i] / total }
-        t.from.push(lo)
-        t.at.push(t.weights.len())
-    }
-    t
-}
-
-priv fn sample(x: f32, n: u64) -> u64 { if x <= 0.0 { 0 } else { std.num.min(x.to_u64(), n - 1) } }
-
 /// The icon fitted into the middle of a square of `side`.
 pub fn Icon.fit(icon: Icon, side: u32) -> Icon {
-    let n = side.to_u64()
-    let (w, h) = (icon.width.to_u64(), icon.height.to_u64())
-    let out = Icon { width: side, height: side, pixels: Vec.zeroed_u8(n * n * 4) }
-    if n == 0 || w == 0 || h == 0 { return out }
-    let (dw, dh) = if w >= h { (n, shorter(w, h, n)) } else { (shorter(h, w, n), n) }
-    let columns = taps(w, dw)
-    let rows = taps(h, dh)
-    // Across, then down.
-    let across: Vec<f32> = Vec.filled(dw * h * 4, 0.0f32)
-    for y in 0..h {
-        for x in 0..dw {
-            for c in 0..4u64 {
-                let sum: f32 = 0.0
-                for i in columns.at[x]..columns.at[x + 1] {
-                    let s = (y * w + columns.from[x] + i - columns.at[x]) * 4 + c
-                    sum += columns.weights[i] * icon.pixels[s].to_f32()
-                }
-                across[(y * dw + x) * 4 + c] = sum
-            }
-        }
-    }
-    let (left, top) = ((n - dw) / 2, (n - dh) / 2)
-    for y in 0..dh {
-        for x in 0..dw {
-            for c in 0..4u64 {
-                let sum: f32 = 0.0
-                for i in rows.at[y]..rows.at[y + 1] { sum += rows.weights[i] * across[((rows.from[y] + i - rows.at[y]) * dw + x) * 4 + c] }
-                let v = sum + 0.5
-                out.pixels[((top + y) * n + left + x) * 4 + c] = if v >= 255.0 { 255 } else { v.to_u8() }
-            }
-        }
-    }
-    out
+    Icon { width: side, height: side, pixels: scootkit.shrink.fit(icon.pixels, icon.width.to_u64(), icon.height.to_u64(), side.to_u64()) }
 }
-
-/// The shorter side of an image `long` by `other`, drawn `side` long.
-priv fn shorter(long: u64, other: u64, side: u64) -> u64 { std.num.max(std.num.min((other * side + long / 2) / long, side), 1) }
 
 /// Mixes the icon over the tile at `x`, `y`, and only within `clip`.
 pub fn Icon.draw(icon: Icon, mut t: scootkit.tile.Tile, x: i64, y: i64, clip: scootkit.tile.Span) {

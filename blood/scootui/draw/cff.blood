@@ -1,0 +1,399 @@
+/// The outlines of an OpenType font that has them as CFF, "Type 2 charstrings":
+/// small programs that draw, with routines they share. What they share is kept
+/// here; each glyph's own program is read when it is wanted.
+namespace scootui.draw.cff
+
+/// A list in the font: where each of its parts starts, then the parts.
+@derive(Copy)
+priv struct List {
+    /// Of the first start.
+    at: u64
+    count: u64
+    /// Bytes to a start.
+    size: u64
+    /// What the starts are counted from.
+    body: u64
+    end: u64
+}
+
+priv const NO_LIST: List = List { at: 0, count: 0, size: 0, body: 0, end: 0 }
+
+pub struct Cff {
+    /// The shared routines and which of them a glyph uses.
+    priv data: Vec<u8> = []
+    /// The glyphs' programs, by where they are in the table.
+    priv glyphs: List
+    priv global: List
+    /// The routines of each part of the font; only fonts put together of
+    /// several have more than one.
+    priv local: Vec<List> = []
+    /// Where in `data` it says which part a glyph is of.
+    priv parts: Option<u64> = .None
+}
+
+/// What a font may share: far more than any has.
+const MAX_SHARED: u64 = 4_194_304
+const MAX_PARTS: u64 = 256
+const MAX_DEPTH: u64 = 10
+const MAX_STACK: u64 = 48
+const MAX_STEPS: u64 = 100_000
+
+priv fn number(b: [u8]) -> u64 {
+    let n: u64 = 0
+    for c in b { n = n << 8 | c.to_u64() }
+    n
+}
+
+/// Reads the list at `at`; `read` gives a piece of the table, less at its end.
+priv fn list(at: u64, read: |u64, u64| -> Vec<u8>) -> List {
+    let head = read(at, 3)
+    if head.len() < 2 { return NO_LIST }
+    let count = number(head[..2])
+    if count == 0 || head.len() < 3 || head[2] == 0 || head[2] > 4 { return List { at, count: 0, size: 0, body: 0, end: at + 2 } }
+    let size = head[2].to_u64()
+    let body = at + 2 + (count + 1) * size
+    List { at: at + 3, count, size, body, end: body + number(read(at + 3 + count * size, size)) }
+}
+
+/// The numbers before operator `wanted` of a dictionary, whole.
+priv fn said(dict: [u8], wanted: u64) -> Option<(i64, i64)> {
+    let (last, before): (i64, i64) = (0, 0)
+    let at: u64 = 0
+    while at < dict.len() {
+        let c = dict[at].to_u64()
+        at += 1
+        if c <= 21 {
+            let operator = c
+            if c == 12 {
+                if at >= dict.len() { return .None }
+                operator = 1200 + dict[at].to_u64()
+                at += 1
+            }
+            if operator == wanted { return .Some((before, last)) }
+            last = 0
+            before = 0
+            continue
+        }
+        before = last
+        last = 0
+        if c == 30 {
+            // A broken number, which no place is.
+            while at < dict.len() && dict[at] & 15 != 15 && dict[at] >> 4 != 15 { at += 1 }
+            at += 1
+        } else if c == 28 || c == 29 {
+            let size: u64 = if c == 28 { 2 } else { 4 }
+            if at + size > dict.len() { return .None }
+            let n = number(dict[at..at + size]).to_i64()
+            last = if c == 28 { if n >= 32768 { n - 65536 } else { n } } else if n >= 2147483648 { n - 4294967296 } else { n }
+            at += size
+        } else if c >= 32 && c <= 246 {
+            last = c.to_i64() - 139
+        } else if c >= 247 && c <= 254 {
+            if at >= dict.len() { return .None }
+            let low = dict[at].to_i64()
+            last = if c <= 250 { (c.to_i64() - 247) * 256 + low + 108 } else { 0 - (c.to_i64() - 251) * 256 - low - 108 }
+            at += 1
+        }
+    }
+    .None
+}
+
+/// A place in the table.
+priv fn place(n: i64) -> Option<u64> { if n > 0 { .Some(n.to_u64()) } else { .None } }
+
+/// Reads what the glyphs share. None when there are no glyphs to be had.
+pub fn open(read: |u64, u64| -> Vec<u8>) -> Option<Cff> {
+    let head = read(0, 4)
+    if head.len() < 4 || head[0] != 1 { return .None }
+    let names = list(head[2].to_u64(), read)
+    let top = list(names.end, read)
+    if top.count == 0 || top.end - top.body > 65536 { return .None }
+    let global = list(list(top.end, read).end, read)
+    let first = number(read(top.at, top.size))
+    let second = number(read(top.at + top.size, top.size))
+    if first == 0 || second < first || second > 65536 { return .None }
+    let dict = read(top.body + first, second - first)
+    let .Some((_, programs)) = said(dict, 17) else { return .None }
+    let .Some(at) = place(programs) else { return .None }
+    let c = Cff { glyphs: list(at, read), global: NO_LIST }
+    if c.glyphs.count == 0 { return .None }
+    c.global = c.keep(global, read)
+    if said(dict, 1230) is .Some(_) {
+        let .Some((_, array)) = said(dict, 1236) else { return .None }
+        let .Some((_, select)) = said(dict, 1237) else { return .None }
+        let (Option.Some(array), Option.Some(select)) = (place(array), place(select)) else { return .None }
+        let fonts = list(array, read)
+        for i in 0..std.num.min(fonts.count, MAX_PARTS) {
+            let starts = read(fonts.at + i * fonts.size, fonts.size * 2)
+            if starts.len() < fonts.size * 2 { return .None }
+            let (from, to) = (number(starts[..fonts.size]), number(starts[fonts.size..]))
+            c.local.push(if to > from && to - from <= 65536 { c.routines(read(fonts.body + from, to - from), read) } else { NO_LIST })
+        }
+        let form = read(select, 3)
+        if form.len() < 3 { return .None }
+        let size = if form[0] == 0 { 1 + c.glyphs.count } else if form[0] == 3 { 5 + number(form[1..3]) * 3 } else { return .None }
+        c.parts = .Some(c.data.len())
+        c.data.push_bytes(read(select, size))
+    } else {
+        c.local.push(c.routines(dict, read))
+    }
+    .Some(c)
+}
+
+/// The routines that the dictionary `of` a part of the font leads to.
+priv fn Cff.routines(mut c: Cff, of: [u8], read: |u64, u64| -> Vec<u8>) -> List {
+    let .Some((size, start)) = said(of, 18) else { return NO_LIST }
+    let .Some(at) = place(start) else { return NO_LIST }
+    if size <= 0 || size > 65536 { return NO_LIST }
+    let .Some((_, from)) = said(read(at, size.to_u64()), 19) else { return NO_LIST }
+    let .Some(from) = place(from) else { return NO_LIST }
+    c.keep(list(at + from, read), read)
+}
+
+/// Takes a list into `data`.
+priv fn Cff.keep(mut c: Cff, l: List, read: |u64, u64| -> Vec<u8>) -> List {
+    if l.count == 0 || l.end < l.at || l.end - l.at > MAX_SHARED || c.data.len() > MAX_SHARED { return NO_LIST }
+    let at = c.data.len()
+    c.data.push_bytes(read(l.at, l.end - l.at))
+    List { at, count: l.count, size: l.size, body: at + (l.body - l.at), end: at + (l.end - l.at) }
+}
+
+/// Where in the table it says where glyph `id`'s program is, and what `span`
+/// makes of it.
+pub fn Cff.where_of(c: Cff, id: u64) -> Option<(u64, u64)> { if id < c.glyphs.count { .Some((c.glyphs.at + id * c.glyphs.size, c.glyphs.size * 2)) } else { .None } }
+
+/// The program's place in the table and its length, from the bytes there.
+pub fn Cff.span(c: Cff, told: [u8]) -> (u64, u64) {
+    if told.len() < c.glyphs.size * 2 { return (0, 0) }
+    let (from, to) = (number(told[..c.glyphs.size]), number(told[c.glyphs.size..]))
+    // The longest a program may be.
+    if from == 0 || to <= from || to - from > 65535 { (0, 0) } else { (c.glyphs.body + from, to - from) }
+}
+
+/// The routines glyph `id` uses besides the font's own.
+priv fn Cff.part(c: Cff, id: u64) -> List {
+    let .Some(at) = c.parts else { return if c.local.len() > 0 { c.local[0] } else { NO_LIST } }
+    let d: [u8] = c.data[at..]
+    let part: u64 = 0
+    if d.len() < 5 { return NO_LIST }
+    if d[0] == 0 { if 1 + id < d.len() { part = d[1 + id].to_u64() } } else {
+        // Ranges in order, each up to where the next starts.
+        let (lo, hi) = (0u64, number(d[1..3]))
+        while lo + 1 < hi {
+            let mid = (lo + hi) / 2
+            let from = 3 + mid * 3
+            if from + 3 <= d.len() && number(d[from..from + 2]) <= id { lo = mid } else { hi = mid }
+        }
+        if 5 + lo * 3 < d.len() { part = d[5 + lo * 3].to_u64() }
+    }
+    if part < c.local.len() { c.local[part] } else { NO_LIST }
+}
+
+/// A program being run.
+priv struct Run {
+    stack: [f32; 48] = [0.0; 48]
+    n: u64 = 0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    stems: u64 = 0
+    /// The glyph's width, which may come first, has been passed.
+    begun: bool = false
+    open: bool = false
+    over: bool = false
+    steps: u64 = 0
+}
+
+/// Draws glyph `id` by its program; false, with something drawn, when that is
+/// not whole.
+pub fn Cff.draw(c: Cff, id: u64, program: [u8], mut pen: scootui.draw.outline.Pen) -> bool {
+    let r = Run {}
+    c.run(program, c.part(id), 0, mut r, mut pen) && r.over
+}
+
+/// Takes off the width where it may stand before `own` numbers.
+priv fn Run.first(mut r: Run, own: u64) -> Option<u64> {
+    let extra: u64 = if r.n == own + 1 && !r.begun { 1 } else { 0 }
+    r.begun = true
+    if r.n == own + extra { .Some(extra) } else { .None }
+}
+
+priv fn Run.stem(mut r: Run) {
+    r.begun = true
+    r.stems += r.n / 2
+    r.n = 0
+}
+
+priv fn Run.go(mut r: Run, mut pen: scootui.draw.outline.Pen, dx: f32, dy: f32) {
+    if r.open { pen.close() }
+    r.open = true
+    r.x += dx
+    r.y += dy
+    pen.move_to(r.x, r.y)
+    r.n = 0
+}
+
+priv fn Run.line(mut r: Run, mut pen: scootui.draw.outline.Pen, dx: f32, dy: f32) {
+    r.x += dx
+    r.y += dy
+    pen.line_to(r.x, r.y)
+}
+
+/// A curve by steps from point to point.
+priv fn Run.curve(mut r: Run, mut pen: scootui.draw.outline.Pen, d: [f32; 6]) {
+    let (ax, ay) = (r.x + d[0], r.y + d[1])
+    let (bx, by) = (ax + d[2], ay + d[3])
+    r.x = bx + d[4]
+    r.y = by + d[5]
+    pen.cubic_to(ax, ay, bx, by, r.x, r.y)
+}
+
+priv fn Run.curves(mut r: Run, mut pen: scootui.draw.outline.Pen, from: u64, to: u64) {
+    let i = from
+    while i + 6 <= to {
+        let s = r.stack
+        r.curve(mut pen, [s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5]])
+        i += 6
+    }
+}
+
+priv fn Run.lines(mut r: Run, mut pen: scootui.draw.outline.Pen, from: u64, to: u64) {
+    let i = from
+    while i + 2 <= to {
+        let (dx, dy) = (r.stack[i], r.stack[i + 1])
+        r.line(mut pen, dx, dy)
+        i += 2
+    }
+}
+
+/// Curves that start level or upright and end the other way, by turns.
+priv fn Run.turning(mut r: Run, mut pen: scootui.draw.outline.Pen, level: bool) -> bool {
+    let (i, flat, s) = (0u64, level, r.stack)
+    if r.n < 4 { return false }
+    while i < r.n {
+        if r.n - i < 4 { return false }
+        let last: f32 = if r.n - i == 5 { s[i + 4] } else { 0.0 }
+        r.curve(mut pen, if flat { [s[i], 0.0, s[i + 1], s[i + 2], last, s[i + 3]] } else { [0.0, s[i], s[i + 1], s[i + 2], s[i + 3], last] })
+        i += if r.n - i == 5 { 5 } else { 4 }
+        flat = !flat
+    }
+    true
+}
+
+/// Curves that start and end level, or upright.
+priv fn Run.even(mut r: Run, mut pen: scootui.draw.outline.Pen, level: bool) -> bool {
+    let s = r.stack
+    let i = r.n % 2
+    if (r.n - i) % 4 != 0 { return false }
+    if i == 1 { if level { r.y += s[0] } else { r.x += s[0] } }
+    while i < r.n {
+        r.curve(mut pen, if level { [s[i], 0.0, s[i + 1], s[i + 2], s[i + 3], 0.0] } else { [0.0, s[i], s[i + 1], s[i + 2], 0.0, s[i + 3]] })
+        i += 4
+    }
+    true
+}
+
+/// Two curves that are nearly a line.
+priv fn Run.flex(mut r: Run, mut pen: scootui.draw.outline.Pen, kind: u8) -> bool {
+    let s = r.stack
+    let y = r.y
+    match kind {
+        34 if r.n == 7 => {
+            r.curve(mut pen, [s[0], 0.0, s[1], s[2], s[3], 0.0])
+            // Back to exactly where it began.
+            let (ax, ay) = (r.x + s[4], r.y)
+            let bx = ax + s[5]
+            r.x = bx + s[6]
+            r.y = y
+            pen.cubic_to(ax, ay, bx, y, r.x, r.y)
+        }
+        35 if r.n == 13 => r.curves(mut pen, 0, 12)
+        36 if r.n == 9 => {
+            r.curve(mut pen, [s[0], s[1], s[2], s[3], s[4], 0.0])
+            let (ax, ay) = (r.x + s[5], r.y)
+            let (bx, by) = (ax + s[6], ay + s[7])
+            r.x = bx + s[8]
+            r.y = y
+            pen.cubic_to(ax, ay, bx, by, r.x, r.y)
+        }
+        37 if r.n == 11 => {
+            let x = r.x
+            r.curve(mut pen, [s[0], s[1], s[2], s[3], s[4], s[5]])
+            let (ax, ay) = (r.x + s[6], r.y + s[7])
+            let (bx, by) = (ax + s[8], ay + s[9])
+            // The last step goes on the way that is further; the other returns.
+            let level = (bx - x).abs() > (by - y).abs()
+            r.x = if level { bx + s[10] } else { x }
+            r.y = if level { y } else { by + s[10] }
+            pen.cubic_to(ax, ay, bx, by, r.x, r.y)
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn Cff.run(c: Cff, code: [u8], local: List, depth: u64, mut r: Run, mut pen: scootui.draw.outline.Pen) -> bool {
+    let at: u64 = 0
+    while at < code.len() && !r.over {
+        r.steps += 1
+        if r.steps > MAX_STEPS || pen.is_full() { return false }
+        let op = code[at]
+        at += 1
+        if op >= 32 || op == 28 {
+            let more: u64 = if op == 28 { 2 } else if op == 255 { 4 } else if op >= 247 { 1 } else { 0 }
+            if at + more > code.len() || r.n == MAX_STACK { return false }
+            let low = number(code[at..at + more]).to_i64()
+            r.stack[r.n] = if op == 28 { (if low >= 32768 { low - 65536 } else { low }).to_f32() } else if op == 255 { (if low >= 2147483648 { low - 4294967296 } else { low }).to_f32() / 65536.0 } else if op <= 246 { (op.to_i64() - 139).to_f32() } else if op <= 250 { ((op.to_i64() - 247) * 256 + low + 108).to_f32() } else { (0 - (op.to_i64() - 251) * 256 - low - 108).to_f32() }
+            r.n += 1
+            at += more
+            continue
+        }
+        // Nothing is drawn before the pen is put down.
+        if (op >= 5 && op <= 8 || op >= 24 && op <= 27 || op == 30 || op == 31 || op == 12) && !r.open { return false }
+        match op {
+            1 | 3 | 18 | 23 => r.stem()
+            19 | 20 => { r.stem(); at += (r.stems + 7) / 8 }
+            21 => { let .Some(i) = r.first(2) else { return false }; let (dx, dy) = (r.stack[i], r.stack[i + 1]); r.go(mut pen, dx, dy) }
+            22 => { let .Some(i) = r.first(1) else { return false }; let dx = r.stack[i]; r.go(mut pen, dx, 0.0) }
+            4 => { let .Some(i) = r.first(1) else { return false }; let dy = r.stack[i]; r.go(mut pen, 0.0, dy) }
+            5 => { if r.n % 2 != 0 { return false }; let n = r.n; r.lines(mut pen, 0, n) }
+            6 | 7 => for i in 0..r.n { let d = r.stack[i]; if (i % 2 == 0) == (op == 6) { r.line(mut pen, d, 0.0) } else { r.line(mut pen, 0.0, d) } }
+            8 => { if r.n % 6 != 0 { return false }; let n = r.n; r.curves(mut pen, 0, n) }
+            24 => { if r.n < 8 || (r.n - 2) % 6 != 0 { return false }; let n = r.n; r.curves(mut pen, 0, n - 2); r.lines(mut pen, n - 2, n) }
+            25 => { if r.n < 8 || r.n % 2 != 0 { return false }; let n = r.n; r.lines(mut pen, 0, n - 6); r.curves(mut pen, n - 6, n) }
+            26 | 27 => if !r.even(mut pen, op == 27) { return false }
+            30 | 31 => if !r.turning(mut pen, op == 31) { return false }
+            12 => {
+                if at >= code.len() || !r.flex(mut pen, code[at]) { return false }
+                at += 1
+            }
+            10 | 29 => {
+                if r.n == 0 || depth == MAX_DEPTH { return false }
+                r.n -= 1
+                let all = if op == 10 { local } else { c.global }
+                let base: i64 = if all.count < 1240 { 107 } else if all.count < 33900 { 1131 } else { 32768 }
+                let .Some(routine) = c.routine(all, r.stack[r.n].to_i64() + base) else { return false }
+                if !c.run(routine, local, depth + 1, mut r, mut pen) { return false }
+                continue
+            }
+            11 => return true
+            14 => {
+                // Four numbers would make it of two letters, as only old fonts do.
+                if r.n > 1 { return false }
+                if r.open { pen.close() }
+                r.over = true
+            }
+            _ => return false
+        }
+        r.n = 0
+    }
+    true
+}
+
+priv fn Cff.routine(c: Cff, l: List, index: i64) -> Option<[u8]> from { c } {
+    if index < 0 || index.to_u64() >= l.count { return .None }
+    let at = l.at + index.to_u64() * l.size
+    if at + l.size * 2 > c.data.len() { return .None }
+    let (from, to) = (number(c.data[at..at + l.size]), number(c.data[at + l.size..at + l.size * 2]))
+    if from == 0 || to < from || l.body + to > c.data.len() { return .None }
+    .Some(c.data[l.body + from..l.body + to])
+}

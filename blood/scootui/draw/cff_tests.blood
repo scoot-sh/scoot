@@ -1,0 +1,83 @@
+namespace scootui.draw.cff
+
+const FONTS: str = "/nix/store/jr5nxaizb6lgcfjp8v6324p82nvjyxxm-jetbrains-mono-2.304/share/fonts"
+priv const RUN: scootui.draw.text.Run = scootui.draw.text.Run { em: 40.0, weight: 400 }
+
+fn picture(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> {
+    let l = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(600 * 60 * 4), width: 600, height: 60 }
+    t.draw(mut l, std.bytes.of_str(words), RUN, 0.0, 4, 45, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
+    move l.pixels
+}
+
+/// The same letters as drawn from the font's other kind of outlines: they
+/// differ by a hair where one kind of curve stands for the other.
+test "letters look as they do from TrueType outlines" {
+    provide { std.sys.Host, std.os.Libc } {
+        for words in ["Hamburgefonstiv", "0123456789 @&%#", "\u{e9}\u{fc}\u{df}\u{416}\u{3a9}\u{2026}"] {
+            let a = scootui.draw.text.Text.open("${FONTS}/truetype/JetBrainsMono-Regular.ttf", true)?
+            let b = scootui.draw.text.Text.lean("${FONTS}/opentype/JetBrainsMono-Regular.otf", [400])?
+            b.learn(std.bytes.of_str(words), 400)
+            let (p, q) = (picture(mut a, words), picture(mut b, words))
+            let (ink, off, most) = (0u64, 0u64, 0u64)
+            for i in 0..p.len() / 4 {
+                let (x, y) = (p[i * 4].to_u64(), q[i * 4].to_u64())
+                let d = if x > y { x - y } else { y - x }
+                ink += x
+                off += d
+                most = std.num.max(most, d)
+            }
+            assert ink > 100_000 && off * 50 < ink && most < 80
+            // Read whole, it is the same as read bit by bit.
+            let c = scootui.draw.text.Text.open("${FONTS}/opentype/JetBrainsMono-Regular.otf", true)?
+            assert picture(mut c, words).view_of().eq(q.view_of())
+        }
+    }
+}
+
+test "a damaged font draws something or nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        let good = std.sys.Fs.read_regular_bounded("${FONTS}/opentype/JetBrainsMono-Regular.otf", 1 << 24)?
+        let whole = scootui.draw.font.File.parse(good.view_of().to_vec())?
+        let (from, to) = (whole.glyf.at, whole.glyf.at + whole.glyf.len)
+        let pen = scootui.draw.outline.Pen.new()
+        verify.property(seed: 19, trials: 250) { mut t =>
+            let b = good.view_of().to_vec()
+            // Near the start, where all is told, or anywhere.
+            for _ in 0..t.pick(20) + 1 { b[from + t.pick(if t.pick(2) == 0 { 3000 } else { to - from })] = t.pick(256).to_u8() }
+            let f = scootui.draw.font.File.parse(move b) catch { scootui.draw.font.Unusable { .. } => return true }
+            for id in 0..200u64 { let _ = pen.read(f, id * 5, [], 0.02, 0.02) }
+            true
+        }
+    }
+}
+
+/// Draws a program that has no routines.
+fn drawn(program: [u8]) -> Option<scootui.draw.outline.Bounds> {
+    let c = Cff { glyphs: NO_LIST, global: NO_LIST }
+    let pen = scootui.draw.outline.Pen.new()
+    pen.empty()
+    if c.draw(0, program, mut pen) { pen.bounds(1.0, 1.0) } else { .None }
+}
+
+test "every way to say a number, a line and a curve" {
+    // 100 0 rmoveto, then what is told, then endchar.
+    for (program, size) in [
+        ([239u8, 139, 21, 239, 6, 239, 7, 14].to_vec(), (100i64, 100i64)),
+        // Three stems, and the byte that says which count.
+        ([139u8, 139, 1, 139, 139, 139, 139, 19, 2, 239, 139, 21, 239, 6, 239, 7, 14].to_vec(), (100, 100)),
+        ([139u8, 239, 139, 21, 239, 139, 139, 239, 5, 14].to_vec(), (100, 100)),
+        ([239u8, 139, 21, 28, 1, 244, 28, 255, 156, 5, 14].to_vec(), (500, 100)),
+        ([239u8, 139, 21, 247, 0, 251, 0, 5, 14].to_vec(), (108, 108)),
+        ([239u8, 139, 21, 255, 0, 100, 0, 0, 255, 255, 156, 0, 0, 5, 14].to_vec(), (100, 100)),
+        ([239u8, 139, 21, 239, 239, 139, 239, 27, 14].to_vec(), (300, 1)),
+        ([239u8, 139, 21, 149, 149, 149, 149, 149, 149, 8, 14].to_vec(), (30, 30)),
+        ([239u8, 139, 21, 149, 149, 149, 149, 31, 14].to_vec(), (20, 20)),
+        ([239u8, 139, 21, 149, 149, 149, 149, 149, 30, 14].to_vec(), (20, 30)),
+        ([239u8, 139, 21, 149, 149, 149, 149, 149, 149, 149, 12, 34, 14].to_vec(), (60, 10)),
+        ([239u8, 139, 21, 149, 149, 149, 149, 149, 149, 149, 149, 149, 12, 36, 14].to_vec(), (60, 30)),
+    ] {
+        let got = drawn(program)
+        assert got is .Some(b) && (b.width, b.height) == size || size.1 == 1 && got is .None
+    }
+    for program in [[14u8].to_vec(), [239u8, 139, 21, 239, 6].to_vec(), [239u8, 6, 14].to_vec(), [239u8, 139, 21, 2, 14].to_vec(), [139u8, 10, 14].to_vec(), [28u8, 1].to_vec(), [139u8, 139, 139, 139, 14].to_vec()] { assert drawn(program) is .None }
+}

@@ -1,0 +1,40 @@
+namespace scootui.fontconfig
+
+priv fn From.name(f: From) -> str { match f { .Nothing => "Nothing", .Xdg => "Xdg", .Relative => "Relative" } }
+
+priv fn all(text: str) -> str {
+    let out = ""
+    for t in told(std.bytes.of_str(text)) { out.push("${if t.include { "include" } else { "dir" }} ${t.from.name()} ${t.path}|") }
+    out
+}
+
+test "folders and files are told in order, with their prefix" {
+    assert all("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:x\"><fontconfig><description>x</description><dir>/a</dir>\n<dir prefix=\"xdg\">fonts</dir><dir prefix = 'relative' > b </dir><include ignore_missing=\"yes\" prefix=\"xdg\">c</include></fontconfig>") == "dir Nothing /a|dir Xdg fonts|dir Relative b|include Xdg c|"
+    assert all("<!-- <dir>/no</dir> --><dir>/a&amp;b&#233;&#x20ac;&nope;</dir><directory>/no</directory><dir/><dir>/z</dir>") == "dir Nothing /a&b\u{e9}\u{20ac}&nope;|dir Nothing /z|"
+    assert all("<![CDATA[<dir>/no</dir>]]><dir salt=\">\">/a</dir><dir>/b") != "" && all("<dir>/b") == "" && all("<dir") == "" && all("<") == "" && all("<!--") == ""
+}
+
+test "damage is read without harm" {
+    let good = std.bytes.of_str("<?xml?><!-- a --><dir prefix=\"xdg\">/a&#233;</dir><include ignore_missing='yes'>~/b</include><![CDATA[x]]>")
+    verify.property(seed: 14, trials: 40_000) { mut t =>
+        let b: Vec<u8> = []
+        b.push_bytes(good)
+        for _ in 0..t.pick(5) { let at = t.pick(b.len()); b[at] = if t.pick(2) == 0 { b"<>&;#/'\"!-="[t.pick(11)] } else { t.pick(256).to_u8() } }
+        told(b[..t.pick(b.len() + 1)]).len() <= 2
+    }
+}
+
+test "files are read once, in order, from where they say" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fontconfig") { d =>
+            std.sys.Fs.create_dir("${d}/conf.d")?
+            let put: str = "<fontconfig><dir>/first</dir><include>${d}/conf.d</include><include>${d}/main</include><dir prefix=\"relative\">own</dir><dir prefix=\"xdg\">fonts</dir><dir>~/.fonts</dir><dir>bare</dir></fontconfig>"
+            std.sys.Fs.write_atomic("${d}/main", std.bytes.of_str(put))?
+            for (name, dir) in [("20-b.conf", "/twenty"), ("10-a.conf", "/ten"), ("x.conf", "/no"), ("30-c", "/no")] { std.sys.Fs.write_atomic("${d}/conf.d/${name}", std.bytes.of_str("<dir>${dir}</dir><dir>/first</dir>"))? }
+            let s = Scan { home: "/h", data: "/data", config: "/config", path: [] }
+            s.file("${d}/main", 0)
+            assert s.read.len() == 3
+            assert s.folders == ["/first", "/ten", "/twenty", "${d}/own", "/data/fonts", "/h/.fonts"]
+        }?
+    }
+}

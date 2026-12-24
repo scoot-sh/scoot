@@ -77,24 +77,73 @@ pub fn Text.is_open(t: Text) -> bool { t.faces.len() > 0 }
 pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
     let t = Text.none()
     t.files.push(scootui.draw.font.File.read(path)?)
-    if t.files[0].axis(WGHT) is .Some(axis) {
-        for want in WANTED {
-            let at = std.f32.clamp(want.to_f32(), axis.min, axis.max).round().to_i64()
-            if t.has(at) { continue }
-            t.add(0, at, .Some(axis), .None)
-        }
-    } else {
-        t.add(0, REGULAR, .None, .None)
-        t.add_siblings(path)
-    }
+    if !t.add_weights(WANTED) { t.add_siblings(path) }
     if t.files[0].axis(OPSZ) is .Some(size) { t.add(0, time_weight(dark), t.files[0].axis(WGHT), .Some(size)) }
-    for i in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, face: 0, letter: Letter { face: 0, id: 0 }, advance: 0.0 }) }
-    for i in 0..t.faces.len() { t.faces[i].digit = t.widest(i) }
+    t.ready()
     t
+}
+
+/// Opens only the font at `path`, in the weights `wanted` if it has them, and
+/// leaves its outlines in the file: `learn` the words before drawing them.
+pub fn Text.lean(path: str, wanted: [i64]) -> Text needs { std.os.Libc } fails { scootui.draw.font.Unusable } {
+    let t = Text.none()
+    t.files.push(scootui.draw.font.File.lean(path)?)
+    let _ = t.add_weights(wanted)
+    t.ready()
+    t
+}
+
+/// Fetches the outlines that `words` need. Nothing the second time.
+pub fn Text.learn(mut t: Text, words: [u8], weight: i64) needs { std.os.Libc } {
+    if !t.is_open() { return }
+    let face = t.pick(Run { em: 1.0, weight })
+    let at: u64 = 0
+    while at < words.len() {
+        let c = scootkit.text.next_char(words, mut at)
+        if is_control(c) { continue }
+        let letter = t.find(c, face).letter
+        t.files[t.faces[letter.face].file].fetch(letter.id)
+    }
+}
+
+/// Adds the first file at each weight; false for one that has just its own.
+priv fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
+    let .Some(axis) = t.files[0].axis(WGHT) else {
+        t.add(0, REGULAR, .None, .None)
+        return false
+    }
+    for want in wanted {
+        let at = std.f32.clamp(want.to_f32(), axis.min, axis.max).round().to_i64()
+        if !t.has(at) { t.add(0, at, .Some(axis), .None) }
+    }
+    true
+}
+
+priv fn Text.ready(mut t: Text) {
+    for _ in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, face: 0, letter: Letter { face: 0, id: 0 }, advance: 0.0 }) }
+    for i in 0..t.faces.len() { t.faces[i].digit = t.widest(i) }
 }
 
 /// The clock is thin on a dark ground, where light letters look heavier.
 pub fn time_weight(dark: bool) -> i64 { if dark { 300 } else { 400 } }
+
+/// Whether the font has its weights in one file.
+pub fn Text.varies(t: Text) -> bool { t.is_open() && t.files[0].axis(WGHT) is .Some(_) }
+
+/// The file beside `path` that comes nearest to `weight`, by their names.
+pub fn sibling(path: str, weight: i64) -> str needs { std.sys.Fs } {
+    let .Some((base, tail)) = stem(path) else { return path.clone() }
+    let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [path.clone()])
+    for named in NAMES {
+        if weights[weights.len() - 1] == named.0 { continue }
+        let file = "$base-${named.1}$tail"
+        if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
+            weights.push(named.0)
+            paths.push(file)
+        }
+    }
+    paths[nearest(weight, weights)].clone()
+}
 
 priv fn Text.has(t: Text, weight: i64) -> bool {
     for f in t.faces { if f.weight == weight { return true } }
@@ -368,6 +417,7 @@ priv fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> {
     for g in t.glyphs { if g.letter == letter && g.em == em { return if g.bounds.width == 0 { .None } else { .Some(g) } } }
     let factor = t.factor(letter.face, em)
     let file = t.faces[letter.face].file
+    if t.files[file].lacks(letter.id) { return .None }
     let read = t.pen.read(t.files[file], letter.id, t.faces[letter.face].coords, factor, factor)
     let bounds = read ?? scootui.draw.outline.Bounds { left: 0, top: 0, width: 0, height: 0 }
     if t.glyphs.len() >= MAX_GLYPHS || t.coverage.len() + (bounds.width * bounds.height).to_u64() > MAX_COVERAGE {

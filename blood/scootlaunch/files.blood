@@ -167,3 +167,25 @@ priv fn runnable(path: str) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     c.push_byte(0)
     try { let _ = scootkit.sys.Sys.access(c, 1)?; true } catch { std.os.Errno { .. } => false }
 }
+
+pub fn settings_path(given: Option<str>) -> str needs { std.sys.Env } {
+    if given is .Some(p) { return p.clone() }
+    let folder = if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(d) { d } else if std.sys.Env.var("HOME") is .Some(h) { join(h, ".config") } else { ".config" }
+    join(folder, "scoot/launch.toml")
+}
+
+/// The settings, where they are, and whether they are there at all.
+pub fn settings(given: Option<str>) -> (scootlaunch.config.Config, str, bool) needs { std.sys.Env, std.os.Libc } fails { Unread } {
+    let path = settings_path(given)
+    let bytes: Vec<u8> = []
+    try {
+        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        while bytes.len() <= scootlaunch.config.MAX && bytes.read_from_fd(fd, 4096)? > 0 {}
+    } catch { std.os.Errno { code } => {
+        if code == std.os.ENOENT { return (scootlaunch.config.Config {}, path, false) }
+        fail Unread { why: "cannot read ${path}: ${told(code)}" }
+    } }
+    let c = scootlaunch.config.read(bytes) catch { scootlaunch.config.Refused { why } => fail Unread { why } }
+    (c, path, true)
+}

@@ -1,0 +1,81 @@
+/// What scoot tells of its window switcher, by its own socket.
+namespace scootlaunch.feed
+
+pub struct No { pub why: str }
+
+pub struct Feed {
+    pub socket: i32
+    priv lines: ipc.Lines
+    priv doc: std.json.Doc
+    priv over: bool = false
+}
+
+/// How long scoot may take to agree, and over a click.
+priv const AGREE_NS: u64 = 5_000_000_000
+priv const CLICK_NS: u64 = 500_000_000
+
+/// Asks for all news of the switcher.
+pub fn follow(path: str) -> Feed needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys } fails { No } {
+    let f = Feed { lines: ipc.Lines.new(), doc: std.json.Doc.new(), socket: std.os.into_raw(std.os.unix_connect(path) catch { std.os.Errno { code } => fail No { why: ipc.os_error(code) } }) }
+    errdefer std.os.close_quiet(std.os.from_raw(f.socket))
+    f.ask(std.sys.Clock.now() + AGREE_NS)?
+    f
+}
+
+/// Asks, and waits until `end` for the answer.
+fn Feed.ask(mut f: Feed, end: u64) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys } fails { No } {
+    let ask = std.bytes.of_str(ipc.encode_request(.Subscribe([.Switcher])))
+    // An empty socket takes that much at once.
+    let _: i64 = scootkit.sys.Sys.send(f.socket, ask, scootkit.sys.MSG_NOSIGNAL) catch { std.os.Errno { code } => fail No { why: ipc.os_error(code) } }
+    loop {
+        if f.next() is .Some(answer) {
+            match answer {
+                .Subscribed(_) => return
+                .Error { message } => fail No { why: "scoot refused the switcher subscription: ${message}" }
+                _ => fail No { why: "scoot answered the switcher subscription with something else" }
+            }
+        }
+        if f.over { fail No { why: "scoot answered the switcher subscription with something else" } }
+        let now = std.sys.Clock.now()
+        if now >= end { fail No { why: ipc.os_error(std.os.EAGAIN) } }
+        let ready = std.os.poll_batch(f.socket, 1)
+        let _: i32 = std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), ((end - now) / 1_000_000 + 1).to_i32()) catch { std.os.Errno { .. } => 0 }
+        f.read()
+    }
+}
+
+/// Takes in what there is; call it when the socket is readable.
+pub fn Feed.read(mut f: Feed) needs { scootkit.sys.Sys } {
+    let chunk: [u8; 16384] = [0; 16384]
+    let n: i64 = scootkit.sys.Sys.recv(f.socket, mut chunk, scootkit.sys.MSG_DONTWAIT) catch { std.os.Errno { code } => {
+        if code != std.os.EAGAIN && code != std.os.EINTR { f.over = true }
+        return
+    } }
+    if n <= 0 || !f.lines.feed(chunk[0..n.to_u64()]) { f.over = true }
+}
+
+/// The next message that can be read; one that cannot is passed over.
+pub fn Feed.next(mut f: Feed) -> Option<ipc.Response> {
+    while f.lines.next() is .Some(at) {
+        let line = f.lines.of(at).to_vec()
+        let read: Option<ipc.Response> = try { std.bytes.validate_utf8(line)?; .Some(ipc.decode_response_with(mut f.doc, line)?) } catch {
+            std.Malformed { .. } => .None
+            ipc.Wrong { .. } => .None
+        }
+        if read is .Some(_) { return read }
+    }
+    .None
+}
+
+/// Whether scoot has gone.
+pub fn Feed.ended(f: Feed) -> bool { f.over }
+
+/// Goes to a window, as letting go of the keys would.
+pub fn commit(path: str, window: u64) needs { ipc.Wire, std.os.Libc, std.sys.Clock } fails { No } {
+    let c = ipc.Client.connect(std.bytes.of_str(path), .Some(std.sys.Clock.now() + CLICK_NS)) catch { ipc.Lost { why, .. } => fail No { why } }
+    defer c.close()
+    match c.request(.Action(.Switcher { step: .Commit, window: .Some(window) })) catch { ipc.Lost { why, .. } => fail No { why } } {
+        .Error { message } => fail No { why: message.clone() }
+        _ => {}
+    }
+}

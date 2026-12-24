@@ -1,0 +1,202 @@
+/// The font folders named in fontconfig's configuration. Only `dir` and
+/// `include` are read of it.
+namespace scootui.fontconfig
+
+const MAX_FILES: u64 = 256
+const MAX_BYTES: u64 = 256 * 1024
+const MAX_DEPTH: u64 = 8
+const MAX_FOLDERS: u64 = 256
+const MAX_LISTED: u64 = 4096
+
+@derive(Copy, Eq, Show)
+pub enum From { Nothing, Xdg, Relative }
+
+@derive(Eq, Show)
+pub struct Told {
+    /// A file or folder to read too, rather than a folder of fonts.
+    pub include: bool
+    pub from: From
+    pub path: str
+}
+
+struct Scan {
+    home: str
+    data: str
+    config: str
+    /// Where a bare name is looked for.
+    path: Vec<str>
+    read: Vec<str> = []
+    folders: Vec<str> = []
+}
+
+priv fn whole(name: str) -> str needs { std.sys.Env } {
+    let v = std.os.env(name) ?? ""
+    if v.starts_with("/") { v } else { "" }
+}
+
+pub fn folders() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let home = whole("HOME")
+    let s = Scan { home: home.clone(), data: whole("XDG_DATA_HOME"), config: whole("XDG_CONFIG_HOME"), path: [] }
+    if s.data == "" && home != "" { s.data = "${home}/.local/share" }
+    if s.config == "" && home != "" { s.config = "${home}/.config" }
+    for d in std.text.split(std.os.env("FONTCONFIG_PATH") ?? "", ":") { if d.starts_with("/") { s.path.push(d.clone()) } }
+    s.path.push("/etc/fonts")
+    let name = std.os.env("FONTCONFIG_FILE") ?? ""
+    let main = s.place(true, .Nothing, if name == "" { "fonts.conf" } else { name }, "/")
+    if main != "" { s.file(main, 0) }
+    s.folders
+}
+
+/// Where a path of the configuration leads; empty is nowhere.
+priv fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str) -> str needs { std.os.Libc } {
+    if path == "" { return "" }
+    if path.starts_with("~") {
+        let at: u64 = 1
+        while at < path.len() && std.bytes.of_str(path)[at] == '/' { at += 1 }
+        return if s.home == "" { "" } else { "${s.home}/${path[at..]}" }
+    }
+    if path.starts_with("/") { return path.clone() }
+    match from {
+        .Xdg => { let base = if include { s.config } else { s.data }; if base == "" { "" } else { "${base}/${path}" } }
+        .Relative if !include => "${here}/${path}"
+        _ => {
+            if include { for d in s.path { if kind("${d}/${path}") is .Some(_) { return "${d}/${path}" } } }
+            ""
+        }
+    }
+}
+
+priv fn kind(path: str) -> Option<std.sys.FileKind> needs { std.os.Libc } { try { .Some(std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind) } catch { std.os.Errno { .. } => .None } }
+
+fn Scan.file(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc } {
+    if s.read.len() >= MAX_FILES || s.read.contains(path) { return }
+    s.read.push(path.clone())
+    let bytes = std.sys.Fs.read_regular_bounded(path, MAX_BYTES) catch { std.sys.IoError { .. } => return }
+    let end = path.len()
+    let b = std.bytes.of_str(path)
+    while end > 1 && b[end - 1] != '/' { end -= 1 }
+    let here = path[..std.num.max(end, 2) - 1].clone()
+    for t in told(bytes.view_of()) {
+        let at = s.place(t.include, t.from, t.path, here)
+        if at == "" { continue }
+        if t.include { s.include(at, depth + 1) } else if s.folders.len() < MAX_FOLDERS && !s.folders.contains(at) { s.folders.push(at) }
+    }
+}
+
+priv fn Scan.include(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc } {
+    if depth > MAX_DEPTH { return }
+    if kind(path) != .Some(.Dir) { return s.file(path, depth) }
+    let inside = std.os.list_dir(path) catch { std.os.Errno { .. } => return }
+    inside.truncate(MAX_LISTED)
+    let files: Vec<str> = []
+    for e in inside { if e.name.ends_with(".conf") && std.text.is_ascii_digit(std.bytes.of_str(e.name)[0]) { files.push("${path}/${e.name}") } }
+    files.sort_by { a, b => std.text.cmp(a, b) }
+    files.truncate(MAX_FILES)
+    for f in files { s.file(f, depth) }
+}
+
+/// Where `what` is in `b` from `at` on; the end when it is not.
+priv fn find(b: [u8], at: u64, what: [u8]) -> u64 {
+    let i = at
+    while i + what.len() <= b.len() {
+        i = b.find_byte(i, b.len(), what[0])
+        if i + what.len() > b.len() { break }
+        if b[i..i + what.len()].eq(what) { return i }
+        i += 1
+    }
+    b.len()
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
+
+/// The folders and files a configuration tells of, in its order.
+pub fn told(b: [u8]) -> Vec<Told> {
+    let out: Vec<Told> = []
+    let at: u64 = 0
+    while at < b.len() {
+        at = b.find_byte(at, b.len(), '<')
+        if at + 1 >= b.len() { break }
+        // Most of it is about something else.
+        let next = b[at + 1]
+        if next != '!' && next != '?' && next != 'd' && next != 'i' { at += 1; continue }
+        let past = at
+        for (open, close) in [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")] {
+            if past == at && b[at..].starts_with(std.bytes.of_str(open)) { past = std.num.min(find(b, at + open.len(), std.bytes.of_str(close)) + close.len(), b.len()) }
+        }
+        if past != at { at = past; continue }
+        let close = b.find_byte(at, b.len(), '>')
+        if close >= b.len() { break }
+        let end = at + 1
+        while end < close && !blank(b[end]) && b[end] != '/' { end += 1 }
+        let (name, tag) = (b[at + 1..end], b[end..close])
+        at = close + 1
+        let include = name.eq(b"include")
+        if !include && !name.eq(b"dir") || tag.ends_with(b"/") { continue }
+        let stop = find(b, at, std.bytes.of_str(if include { "</include>" } else { "</dir>" }))
+        if stop >= b.len() { break }
+        let (from, to) = (at, stop)
+        while from < to && blank(b[from]) { from += 1 }
+        while to > from && blank(b[to - 1]) { to -= 1 }
+        at = stop + name.len() + 3
+        let path = std.text.from_utf8_slice(plain(b[from..to])) catch { std.Malformed { .. } => continue }
+        out.push(Told { include, from: prefix(tag), path })
+    }
+    out
+}
+
+/// What the tag's `prefix` says.
+priv fn prefix(tag: [u8]) -> From {
+    let at: u64 = 0
+    while at < tag.len() {
+        let eq = tag.find_byte(at, tag.len(), '=')
+        if eq >= tag.len() { break }
+        let (from, to) = (at, eq)
+        while to > from && blank(tag[to - 1]) { to -= 1 }
+        for i in from..to { if blank(tag[i]) { from = i + 1 } }
+        let q = eq + 1
+        while q < tag.len() && blank(tag[q]) { q += 1 }
+        if q >= tag.len() || tag[q] != '"' && tag[q] != '\'' { break }
+        let end = tag.find_byte(q + 1, tag.len(), tag[q])
+        if end >= tag.len() { break }
+        if tag[from..to].eq(b"prefix") {
+            let v = tag[q + 1..end]
+            return if v.eq(b"xdg") { .Xdg } else if v.eq(b"relative") { .Relative } else { .Nothing }
+        }
+        at = end + 1
+    }
+    .Nothing
+}
+
+/// Text with its `&...;` read.
+priv fn plain(b: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while at < b.len() {
+        if b[at] == '&' {
+            let end = b.find_byte(at, b.len(), ';')
+            if end < b.len() && entity(b[at + 1..end]) is .Some(c) { scootkit.text.push_char(mut out, c); at = end + 1; continue }
+        }
+        out.push(b[at])
+        at += 1
+    }
+    out
+}
+
+/// The character an entity stands for.
+priv fn entity(name: [u8]) -> Option<u32> {
+    if name.eq(b"amp") { return .Some('&') }
+    if name.eq(b"lt") { return .Some('<') }
+    if name.eq(b"gt") { return .Some('>') }
+    if name.eq(b"quot") { return .Some('"') }
+    if name.eq(b"apos") { return .Some('\'') }
+    if name.len() < 2 || name.len() > 9 || name[0] != '#' { return .None }
+    let hex = name[1] == 'x'
+    let digits = if hex { name[2..] } else { name[1..] }
+    if digits.len() == 0 { return .None }
+    let n: u32 = 0
+    for d in digits {
+        let v: u32 = if d >= '0' && d <= '9' { d.to_u32() - '0' } else if hex && (d | 32) >= 'a' && (d | 32) <= 'f' { (d | 32).to_u32() - 'a' + 10 } else { return .None }
+        n = n * (if hex { 16 } else { 10 }) + v
+    }
+    if std.text.Char.check(n) is .Some(_) { .Some(n) } else { .None }
+}
