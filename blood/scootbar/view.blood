@@ -40,7 +40,7 @@ pub fn View.clear(mut v: View) {
     v.art = NO_ART
     v.class = .Normal
     v.tabular = false
-    v.hue = scootbar.hue.NONE
+    v.hue = scootkit.hue.NONE
     v.mark = 0
 }
 

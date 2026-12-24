@@ -49,23 +49,23 @@ test "a new one lights the badge in its color for two seconds" {
     let h = Heard.new()
     assert h.hear("{\"count\":1,\"latest-hue\":400}", 10 * S)? && h.bell.flash == 40 && h.bell.until == 12 * S
     assert !h.bell.over(12 * S - 1) && h.bell.flash == 40
-    assert h.bell.over(12 * S) && h.bell.flash == scootbar.hue.NONE && !h.bell.over(99 * S)
+    assert h.bell.over(12 * S) && h.bell.flash == scootkit.hue.NONE && !h.bell.over(99 * S)
     // Fewer than before, or as many, is nothing new.
     assert h.hear("{\"count\":1,\"latest-hue\":50}", 20 * S)? == false
     assert h.hear("{\"count\":3,\"latest-hue\":50}", 20 * S)? && h.bell.flash == 50
     assert h.hear("{\"count\":2,\"latest-hue\":70}", 21 * S)? && h.bell.flash == 50 && h.bell.until == 22 * S
     // Read or hushed, it goes out at once.
-    assert h.hear("{\"count\":0}", 21 * S)? && h.bell.flash == scootbar.hue.NONE
+    assert h.hear("{\"count\":0}", 21 * S)? && h.bell.flash == scootkit.hue.NONE
     assert h.hear("{\"count\":4,\"latest-hue\":50}", 22 * S)? && h.bell.flash == 50
-    assert h.hear("{\"count\":5,\"latest-hue\":50,\"dnd\":true}", 22 * S)? && h.bell.flash == scootbar.hue.NONE
+    assert h.hear("{\"count\":5,\"latest-hue\":50,\"dnd\":true}", 22 * S)? && h.bell.flash == scootkit.hue.NONE
     // More, but nobody said in which color.
-    assert h.hear("{\"count\":6}", 23 * S)? && h.bell.flash == scootbar.hue.NONE
+    assert h.hear("{\"count\":6}", 23 * S)? && h.bell.flash == scootkit.hue.NONE
 }
 
 test "one that replaced another lights it too, but not the first word" {
     let h = Heard.new()
-    assert h.hear("{\"count\":0,\"received\":4,\"received-hue\":100}", S)? && h.bell.flash == scootbar.hue.NONE
-    assert h.hear("{\"count\":1,\"received\":4,\"received-hue\":100}", S)? && h.bell.flash == scootbar.hue.NONE
+    assert h.hear("{\"count\":0,\"received\":4,\"received-hue\":100}", S)? && h.bell.flash == scootkit.hue.NONE
+    assert h.hear("{\"count\":1,\"received\":4,\"received-hue\":100}", S)? && h.bell.flash == scootkit.hue.NONE
     assert !h.hear("{\"count\":1,\"received\":4,\"received-hue\":100}", S)?
     assert h.hear("{\"count\":1,\"received\":5,\"received-hue\":460}", S)? && h.bell.flash == 100
     // One without a number leaves the last known.
@@ -73,7 +73,7 @@ test "one that replaced another lights it too, but not the first word" {
     assert !h.hear("{\"count\":1,\"received\":5,\"received-hue\":100}", 9 * S)?
     assert h.hear("{\"count\":1,\"received\":5,\"received-hue\":101}", 9 * S)? && h.bell.flash == 101
     let first = Heard.new()
-    assert first.hear("{\"count\":1,\"received\":9,\"received-hue\":10}", S)? && first.bell.flash == scootbar.hue.NONE
+    assert first.hear("{\"count\":1,\"received\":9,\"received-hue\":10}", S)? && first.bell.flash == scootkit.hue.NONE
 }
 
 test "the first word is news whatever it says, and the same again is not" {
@@ -128,8 +128,8 @@ test "whatever is said in whatever order, a flash is news, ends, and never outla
             let before = b.state
             let was = b.flash
             if t.pick(4) == 0 {
-                let due = was != scootbar.hue.NONE && now >= b.until
-                held = held && b.over(now) == due && (b.flash == scootbar.hue.NONE) == (due || was == scootbar.hue.NONE)
+                let due = was != scootkit.hue.NONE && now >= b.until
+                held = held && b.over(now) == due && (b.flash == scootkit.hue.NONE) == (due || was == scootkit.hue.NONE)
                 continue
             }
             let said = scootbar.bell.Said { state: scootbar.bell.State { count: t.pick(3), dnd: t.pick(4) == 0, critical: t.pick(4) == 0 } }
@@ -139,7 +139,7 @@ test "whatever is said in whatever order, a flash is news, ends, and never outla
             held = held && b.state == said.state && (b.turn != turn) == news && (step == 0 || news == (before != said.state) || news)
             // Said again, it is old.
             held = held && !quiet(mut b, said, now)
-            if said.state.count == 0 || said.state.dnd { held = held && b.flash == scootbar.hue.NONE }
+            if said.state.count == 0 || said.state.dnd { held = held && b.flash == scootkit.hue.NONE }
             else if said.state.count > before.count && said.newest is .Some(hue) { held = held && b.flash == hue && b.until == now + scootbar.bell.FLASH }
             else { held = held && b.flash == was }
         }

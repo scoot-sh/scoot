@@ -1,0 +1,80 @@
+/// Quiet hours: from one time of day to another, by the clock on the wall. Days
+/// on which the clocks change are longer or shorter, or miss an hour.
+namespace scootnotify
+
+/// How far the wall clock is ahead of UTC, in seconds.
+pub service Zone { fn offset(at: i64) -> i64; }
+
+priv const DAY: i64 = 86_400
+/// No place is further from UTC.
+priv const MAX_OFFSET: i64 = 15 * 3600
+
+/// Minutes after midnight, never the same.
+@derive(Copy, Eq, Hash, Show)
+pub struct Hours {
+    pub from: i64
+    pub to: i64
+}
+
+/// Whether it is quiet, and when that changes.
+@derive(Copy, Eq, Show)
+pub struct Phase {
+    pub quiet: bool
+    pub next: i64
+}
+
+/// Reads HH:MM into minutes.
+pub fn minutes(text: [u8]) -> Option<i64> {
+    if text.len() != 5 || text[2] != ':' { return .None }
+    for i in 0..text.len() { if i != 2 && (text[i] < '0' || text[i] > '9') { return .None } }
+    let hour = (text[0] - '0').to_i64() * 10 + (text[1] - '0').to_i64()
+    let minute = (text[3] - '0').to_i64() * 10 + (text[4] - '0').to_i64()
+    if hour < 24 && minute < 60 { .Some(hour * 60 + minute) } else { .None }
+}
+
+/// Writes minutes as HH:MM.
+pub fn push_minutes(mut out: Vec<u8>, m: i64) {
+    for (n, after) in [(m / 60, true), (m % 60, false)] {
+        out.push_byte('0' + (n / 10).to_u8())
+        out.push_byte('0' + (n % 10).to_u8())
+        if after { out.push_byte(':') }
+    }
+}
+
+pub fn Hours.at(h: Hours, now: i64) -> Phase needs { Zone } {
+    let today = (now + Zone.offset(now)).div_floor(DAY)
+    let last: i64 = -0x7fffffffffffffff
+    let next: i64 = 0x7fffffffffffffff
+    let quiet = false
+    for day in today - 2..today + 3 {
+        for (minute, on) in [(h.from, true), (h.to, false)] {
+            let at = first(day * DAY + minute * 60)
+            if at > now { next = std.num.min(next, at) } else if at >= last {
+                last = at
+                quiet = on
+            }
+        }
+    }
+    Phase { quiet, next }
+}
+
+/// The first moment the clock on the wall shows `wall`, or, if it skips that,
+/// the first at which it shows more.
+priv fn first(wall: i64) -> i64 needs { Zone } {
+    let found: Option<i64> = .None
+    let before: Option<i64> = .None
+    for hour: i64 in -15..16 {
+        let offset = Zone.offset(wall + hour * 3600)
+        if before == .Some(offset) { continue }
+        before = .Some(offset)
+        let at = wall - offset
+        if at + Zone.offset(at) == wall && (found is .None || at < (found ?? at)) { found = .Some(at) }
+    }
+    if found is .Some(at) { return at }
+    let (low, high): (i64, i64) = (wall - MAX_OFFSET, wall + MAX_OFFSET)
+    while low < high {
+        let mid = low + (high - low) / 2
+        if mid + Zone.offset(mid) >= wall { high = mid } else { low = mid + 1 }
+    }
+    low
+}

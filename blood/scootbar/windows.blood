@@ -19,7 +19,7 @@ priv struct Window {
     handle: u32
     title: Vec<u8> = []
     app: Vec<u8> = []
-    hue: u32 = scootbar.hue.NONE
+    hue: u32 = scootkit.hue.NONE
     /// Up to four it is on; 0 is none.
     outputs: [u32; 4] = [0, 0, 0, 0]
     active: bool = false
@@ -67,7 +67,7 @@ pub fn Windows.app(mut w: Windows, handle: u32, text: [u8]) {
     for x in mut w.list {
         if x.handle == handle {
             keep(mut x.app, text, MAX_APP)
-            x.hue = scootbar.hue.of(text[0..std.num.max(text.len(), 1) - 1])
+            x.hue = scootkit.hue.of(text[0..std.num.max(text.len(), 1) - 1])
         }
     }
 }

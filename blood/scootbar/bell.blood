@@ -91,7 +91,7 @@ pub fn Bell.hear(mut b: Bell, said: Said, same: bool, now: u64) -> bool {
     let first = !b.told
     b.told = true
     b.state = next
-    if next.count == 0 || next.dnd { b.flash = scootbar.hue.NONE }
+    if next.count == 0 || next.dnd { b.flash = scootkit.hue.NONE }
     else if arrived && said.newest is .Some(hue) { b.start(hue, now) }
     // The first word only says how things stand.
     else if moved && !first && said.receipt is .Some(r) { b.start(r.hue, now) }
@@ -107,8 +107,8 @@ priv fn Bell.start(mut b: Bell, hue: u32, now: u64) {
 
 /// Ends a flash whose time is up; true if there was one.
 pub fn Bell.over(mut b: Bell, now: u64) -> bool {
-    if b.flash == scootbar.hue.NONE || now < b.until { return false }
-    b.flash = scootbar.hue.NONE
+    if b.flash == scootkit.hue.NONE || now < b.until { return false }
+    b.flash = scootkit.hue.NONE
     b.turn = b.turn.wrapping_add(1)
     true
 }

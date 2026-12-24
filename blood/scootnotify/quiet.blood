@@ -1,0 +1,81 @@
+/// Do-not-disturb: what the user chose, or else what the quiet hours say. With
+/// quiet hours set, a choice holds until they next begin or end.
+namespace scootnotify
+
+/// Why it is on or off.
+@derive(Copy, Eq, Hash, Show)
+pub enum Because { Default, Manual, Schedule }
+
+pub fn Because.name(b: Because) -> str {
+    match b { .Default => "default", .Manual => "manual", .Schedule => "schedule" }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Status {
+    pub on: bool = false
+    pub because: Because = .Default
+    /// When this changes by itself, in seconds.
+    pub until: Option<i64> = .None
+}
+
+/// What the user chose, and when that is over.
+@derive(Copy, Eq)
+priv struct Choice {
+    on: bool
+    lapse: Option<i64>
+}
+
+pub struct Quiet {
+    pub hours: Option<Hours> = .None
+    pub status: Status = Status {}
+    /// When `status` must be looked at again.
+    pub wake: Option<i64> = .None
+    priv choice: Option<Choice> = .None
+    /// When `status` was last worked out: a clock set back is seen by it.
+    priv seen: Option<i64> = .None
+}
+
+/// Takes other quiet hours. A choice stands, until the new ones next change.
+pub fn Quiet.set_hours(mut q: Quiet, hours: Option<Hours>, now: i64) needs { Zone } {
+    if hours == q.hours { return }
+    q.hours = hours
+    q.seen = .None
+    let .Some(c) = q.choice else { return }
+    let over = c.lapse is .Some(at) && at <= now
+    q.choice = if over { .None } else { .Some(Choice { on: c.on, lapse: q.change(now) }) }
+}
+
+pub fn Quiet.choose(mut q: Quiet, on: bool, now: i64) needs { Zone } {
+    q.choice = .Some(Choice { on, lapse: q.change(now) })
+    q.seen = .None
+}
+
+/// When the quiet hours next begin or end.
+priv fn Quiet.change(q: Quiet, now: i64) -> Option<i64> needs { Zone } {
+    if q.hours is .Some(h) { .Some(h.at(now).next) } else { .None }
+}
+
+/// Brings `status` up to `now`.
+pub fn Quiet.look(mut q: Quiet, now: i64) needs { Zone } {
+    if q.seen is .Some(at) && at <= now && (q.wake is .None || now < (q.wake ?? now)) { return }
+    q.seen = .Some(now)
+    if q.choice is .Some(c) && c.lapse is .Some(at) && at <= now { q.choice = .None }
+    if q.choice is .Some(c) {
+        q.wake = c.lapse
+        q.status = Status { on: c.on, because: .Manual, until: c.lapse }
+        // The hours may then go on with what was chosen.
+        if c.lapse is .Some(at) && q.hours is .Some(h) {
+            let then = h.at(at)
+            if then.quiet == c.on { q.status.until = .Some(then.next) }
+        }
+        return
+    }
+    if q.hours is .Some(h) {
+        let now_is = h.at(now)
+        q.status = Status { on: now_is.quiet, because: .Schedule, until: .Some(now_is.next) }
+    } else { q.status = Status {} }
+    q.wake = q.status.until
+}
+
+/// The zone changed.
+pub fn Quiet.moved(mut q: Quiet) { q.seen = .None }

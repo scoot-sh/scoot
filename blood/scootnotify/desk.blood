@@ -1,0 +1,457 @@
+/// What the daemon knows: the cards that are up, the history behind them, and
+/// what becomes of each notification. No clock, socket or file: a call says what
+/// happened and when, and `out` says, in order, what the world must hear of it.
+///
+/// Every id handed out is in one place: on a card, open in the history, or done.
+/// Leaving the first two is the only way to say `Closed`, so nothing is closed
+/// twice, or never.
+namespace scootnotify
+
+/// Why a notification is over; the protocol's number for it.
+@derive(Copy, Eq, Hash, Show)
+pub enum Reason { Expired, Dismissed, Closed, Evicted }
+
+pub fn Reason.code(r: Reason) -> u32 { match r { .Expired => 1, .Dismissed => 2, .Closed => 3, .Evicted => 4 } }
+
+pub fn Reason.name(r: Reason) -> str {
+    match r { .Expired => "expired", .Dismissed => "dismissed", .Closed => "closed", .Evicted => "evicted" }
+}
+
+/// Where a card's time on screen stands; all in milliseconds.
+@derive(Copy, Eq, Hash, Show)
+pub enum Stay {
+    /// No one has seen it yet.
+    Waiting
+    Ever
+    Until(u64)
+    /// Time does not pass for it; this much is left.
+    Held(u64)
+}
+
+/// A notification with a place on the screen.
+@derive(Eq, Hash)
+pub struct Card {
+    pub id: u32
+    pub note: Note
+    /// Who hears of its actions; empty for one that came back closed.
+    pub sender: str
+    pub actions: Vec<Action> = []
+    pub resident: bool = false
+    /// Goes to the history when it closes.
+    pub keep: bool = true
+    pub output: Option<str> = .None
+    /// How long it stays once seen.
+    pub ms: Option<u32>
+    pub stay: Stay = .Waiting
+    /// Wall clock milliseconds.
+    pub created: u64
+    pub shown: Option<u64> = .None
+    /// The processes it came from, nearest first.
+    pub origin: Vec<u32> = []
+}
+
+/// Whether the sender still counts on an entry's id.
+@derive(Eq, Hash)
+pub enum Tie {
+    Open { sender: str, actions: Vec<Action>, resident: bool }
+    Closed
+}
+
+/// A notification in the history.
+@derive(Eq, Hash)
+pub struct Entry {
+    pub key: u64
+    pub id: u32
+    pub note: Note
+    pub tie: Tie
+    pub created: u64
+    pub seen: bool
+    pub origin: Vec<u32> = []
+}
+
+pub fn Entry.open(e: Entry) -> bool { e.tie is .Open { .. } }
+
+/// Something the world must hear, in this order.
+@derive(Eq, Hash)
+pub enum Out {
+    /// There is a new or changed card with this id.
+    Shown(u32)
+    Closed { id: u32, reason: Reason }
+    /// The user chose an action; the token lets the app raise its window.
+    Did { id: u32, action: str, token: str }
+    Run(Job)
+}
+
+/// A command a rule asks for, and what it is told.
+@derive(Eq, Hash)
+pub struct Job {
+    pub argv: Vec<str>
+    pub id: u32
+    pub app: str
+    pub entry: str
+    pub category: str
+    pub summary: str
+    pub body: str
+    pub urgency: Urgency
+}
+
+/// How many notifications a sender may still show at once, in thousandths.
+@derive(Eq, Hash)
+priv struct Allowance {
+    sender: str
+    left: u64
+    at: u64
+}
+
+/// The most senders whose allowance is kept while they are busy.
+priv const MAX_SENDERS: u64 = 1024
+/// The most processes a notification is traced to.
+priv const MAX_ORIGIN: u64 = 16
+
+@derive(Eq, Hash)
+pub struct Desk {
+    pub limits: Limits = Limits {}
+    pub rules: Vec<Rule> = []
+    /// Do-not-disturb holds what arrives.
+    pub quiet: bool = false
+    /// In the order they came, the oldest first.
+    pub cards: Vec<Card> = []
+    pub past: Vec<Entry> = []
+    pub ids: Ids = Ids {}
+    /// The app of what arrived last.
+    pub hue: u32 = scootkit.hue.NONE
+    pub out: Vec<Out> = []
+    /// Time stands still for all cards.
+    pub paused: bool = false
+    priv next_key: u64 = 1
+    priv busy: Vec<Allowance> = []
+}
+
+/// Milliseconds of a clock that never jumps, and of the one on the wall.
+@derive(Copy)
+pub struct Now {
+    pub at: u64
+    pub wall: u64
+}
+
+/// What becomes of an arrival.
+priv enum Fate { Card, Past, Nothing }
+
+pub fn Desk.card(d: Desk, id: u32) -> Option<u64> { d.cards.find_index { c => c.id == id } }
+
+/// Where the open entry with this id is.
+pub fn Desk.open(d: Desk, id: u32) -> Option<u64> { d.past.find_index { e => e.id == id && e.open() } }
+
+pub fn Desk.entry(d: Desk, key: u64) -> Option<u64> { d.past.find_index { e => e.key == key } }
+
+/// Takes in what a sender said and returns its id.
+pub fn Desk.notify(mut d: Desk, move a: Arrival, sender: str, now: Now) -> u32 {
+    d.hue = a.note.hue()
+    let v = judge(d.rules, a.note)
+    if v.urgency is .Some(u) { a.note.urgency = u }
+    let ms = if v.stay is .Some(ms) { if ms == 0 { Option<u32>.None } else { Option<u32>.Some(ms) } } else { d.limits.stay(a.expire, a.note.urgency) }
+    let keep = v.keep && !a.transient
+    if a.replaces != 0 {
+        if d.card(a.replaces) is .Some(i) && (d.cards[i].sender == sender || d.cards[i].note.app == a.note.app) {
+            // In place: it keeps its age, its place and its time on screen anew.
+            d.cards[i].note = a.note
+            d.cards[i].sender = sender.clone()
+            d.cards[i].actions = a.actions
+            d.cards[i].resident = a.resident
+            d.cards[i].keep = keep
+            d.cards[i].output = v.output
+            d.cards[i].ms = ms
+            let stay = d.cards[i].stay
+            if stay != .Waiting { d.cards[i].stay = started(ms, stay is .Held(_) || d.paused, now.at) }
+            d.out.push(.Shown(a.replaces))
+            return a.replaces
+        }
+    }
+    let held = v.hide || d.holds(a.note.urgency, v.bypass) || d.limits.low_waits && a.note.urgency == .Low && !v.bypass && keep && d.limits.history > 0
+    let old = d.replaced(a, sender)
+    if old is .Some(i) {
+        let id = a.replaces
+        if held && keep {
+            let key = d.past[i].key
+            a.note.settle()
+            d.past[i] = Entry { key, id, note: a.note, tie: .Open { sender: sender.clone(), actions: a.actions, resident: a.resident }, created: now.wall, seen: false }
+        } else {
+            let _ = d.past.try_remove(i)
+            if !held {
+                d.out.push(.Shown(id))
+                d.make_room()
+                d.show(id, move a, sender, keep, v.output, ms, now)
+            }
+        }
+        return id
+    }
+    let shown = !held && d.allow(sender, now.at)
+    let id = d.new_id()
+    if shown { d.out.push(.Shown(id)) }
+    if shown || held { for argv in v.commands { d.out.push(.Run(a.job(argv, id))) } }
+    if shown {
+        d.make_room()
+        d.show(id, move a, sender, keep, v.output, ms, now)
+    } else if keep {
+        a.note.settle()
+        // One that came too fast is over at once: its sender is told nothing more.
+        let tie: Tie = if held { .Open { sender: sender.clone(), actions: a.actions, resident: a.resident } } else { .Closed }
+        d.remember(Entry { key: 0, id, note: a.note, tie, created: now.wall, seen: false })
+    }
+    id
+}
+
+/// The open entry this arrival takes the place of.
+priv fn Desk.replaced(d: Desk, a: Arrival, sender: str) -> Option<u64> {
+    if a.replaces == 0 { return .None }
+    d.past.find_index { e => e.id == a.replaces && (e.tie is .Open { sender: s, .. } && (s == sender || e.note.app == a.note.app)) }
+}
+
+priv fn Arrival.job(a: Arrival, argv: Vec<str>, id: u32) -> Job {
+    Job { argv: argv.clone(), id, app: a.note.app.clone(), entry: a.note.entry.clone(), category: a.note.category.clone(), summary: a.note.summary.clone(), body: a.note.body.clone(), urgency: a.note.urgency }
+}
+
+priv fn Desk.show(mut d: Desk, id: u32, move a: Arrival, sender: str, keep: bool, move output: Option<str>, ms: Option<u32>, now: Now) {
+    d.cards.push(Card { id, note: a.note, sender: sender.clone(), actions: a.actions, resident: a.resident, keep, output, ms, created: now.wall })
+}
+
+priv fn Desk.holds(d: Desk, u: Urgency, bypass: bool) -> bool { d.quiet && !bypass && !(u == .Critical && d.limits.critical_passes) }
+
+/// How long a notification stays that asks for `expire`; none is for ever.
+pub fn Limits.stay(l: Limits, expire: i32, u: Urgency) -> Option<u32> {
+    if expire == 0 { return .None }
+    if expire > 0 { return .Some(std.num.min(expire.to_u32(), l.stay_max)) }
+    match u { .Low => .Some(l.stay_low), .Normal => .Some(l.stay_normal), .Critical => .None }
+}
+
+priv fn started(ms: Option<u32>, held: bool, at: u64) -> Stay {
+    let .Some(n) = ms else { return .Ever }
+    if held { .Held(n.to_u64()) } else { .Until(at + n.to_u64()) }
+}
+
+/// Whether the sender may show another; it earns `rate` a second.
+priv fn Desk.allow(mut d: Desk, sender: str, at: u64) -> bool {
+    let most = d.limits.burst * 1000
+    if d.busy.len() > MAX_SENDERS { d.busy.retain { b => at - std.num.min(b.at, at) < 60_000 } }
+    let i = d.busy.find_index({ b => b.sender == sender }) ?? d.busy.len()
+    if i == d.busy.len() { d.busy.push(Allowance { sender: sender.clone(), left: most, at }) }
+    let earned = std.num.min(at - std.num.min(d.busy[i].at, at), 3_600_000) * d.limits.rate
+    d.busy[i].left = std.num.min(d.busy[i].left + earned, most)
+    d.busy[i].at = at
+    if d.busy[i].left < 1000 { return false }
+    d.busy[i].left -= 1000
+    true
+}
+
+/// Closes a card if there is no place for another: the oldest that is not
+/// critical.
+priv fn Desk.make_room(mut d: Desk) {
+    if d.cards.len() < d.limits.live { return }
+    let i = d.cards.find_index({ c => c.note.urgency != .Critical }) ?? 0
+    d.close(i, .Evicted)
+}
+
+priv fn Desk.new_id(mut d: Desk) -> u32 {
+    loop {
+        let id = d.ids.take()
+        if d.card(id) is .None && d.open(id) is .None { break id }
+    }
+}
+
+/// Closes card `i`, which goes to the history unless it asked not to.
+pub fn Desk.close(mut d: Desk, i: u64, reason: Reason) {
+    let .Some(c) = d.cards.try_remove(i) else { return }
+    d.out.push(.Closed { id: c.id, reason })
+    if !c.keep { return }
+    let note = c.note
+    note.settle()
+    d.remember(Entry { key: 0, id: c.id, note, tie: .Closed, created: c.created, seen: reason != .Expired && c.stay != .Waiting, origin: c.origin })
+}
+
+/// Puts an entry at the new end of the history, and drops what no longer fits.
+priv fn Desk.remember(mut d: Desk, move e: Entry) {
+    e.key = d.next_key
+    d.next_key += 1
+    d.past.push(e)
+    d.trim()
+}
+
+priv fn Desk.trim(mut d: Desk) { while d.past.len() > d.limits.history { d.forget(0, .Evicted) } }
+
+/// Drops entry `i`; its sender hears of it if it still counted on it.
+priv fn Desk.forget(mut d: Desk, i: u64, reason: Reason) {
+    let .Some(e) = d.past.try_remove(i) else { return }
+    if e.open() { d.out.push(.Closed { id: e.id, reason }) }
+}
+
+/// Follows new limits and rules; what is there keeps what it was given.
+pub fn Desk.settle(mut d: Desk, limits: Limits, move rules: Vec<Rule>) {
+    d.limits = limits
+    d.rules = rules
+    d.trim()
+}
+
+/// A sender takes back what it said. False if it has no such notification.
+pub fn Desk.withdraw(mut d: Desk, id: u32, sender: str, app: str) -> bool {
+    if d.card(id) is .Some(i) && (d.cards[i].sender == sender || d.cards[i].note.app == app) {
+        d.close(i, .Closed)
+        return true
+    }
+    let .Some(i) = d.open(id) else { return false }
+    if !(d.past[i].tie is .Open { sender: s, .. } && s == sender) && d.past[i].note.app != app { return false }
+    d.past[i].tie = .Closed
+    d.out.push(.Closed { id, reason: .Closed })
+    true
+}
+
+/// The user puts a card away.
+pub fn Desk.dismiss(mut d: Desk, id: u32) -> bool {
+    let .Some(i) = d.card(id) else { return false }
+    d.close(i, .Dismissed)
+    true
+}
+
+pub fn Desk.dismiss_all(mut d: Desk) { while d.cards.len() > 0 { d.close(0, .Dismissed) } }
+
+@derive(Copy, Eq, Show)
+pub enum Did { Done, Unknown, Closed, NoAction }
+
+/// The user chose an action of a card.
+pub fn Desk.act(mut d: Desk, id: u32, action: str, token: str) -> Did {
+    let .Some(i) = d.card(id) else { return .Unknown }
+    if !d.cards[i].actions.any({ a => a.key == action }) { return .NoAction }
+    d.out.push(.Did { id, action: action.clone(), token: token.clone() })
+    if !d.cards[i].resident { d.close(i, .Dismissed) }
+    .Done
+}
+
+/// The user chose an action of an entry of the history.
+pub fn Desk.act_past(mut d: Desk, key: u64, action: str, token: str) -> Did {
+    let .Some(i) = d.entry(key) else { return .Unknown }
+    let id = d.past[i].id
+    let resident = false
+    match d.past[i].tie {
+        .Closed => return .Closed
+        .Open { actions, resident: stays, .. } => {
+            if !actions.any({ a => a.key == action }) { return .NoAction }
+            resident = stays
+        }
+    }
+    d.past[i].seen = true
+    d.out.push(.Did { id, action: action.clone(), token: token.clone() })
+    if !resident {
+        d.past[i].tie = .Closed
+        d.out.push(.Closed { id, reason: .Dismissed })
+    }
+    .Done
+}
+
+/// Puts an entry, or the newest, back on screen, and returns its id: its own if
+/// its sender still counts on that, or else a new one no sender knows.
+pub fn Desk.restore(mut d: Desk, key: Option<u64>, now: Now) -> Option<u32> {
+    if d.past.len() == 0 { return .None }
+    let .Some(i) = (if key is .Some(k) { d.entry(k) } else { Option<u64>.Some(d.past.len() - 1) }) else { return .None }
+    let open = d.past[i].open()
+    d.past[i].seen = true
+    let e = d.past[i].clone()
+    // First out, then room: the card that makes way must not push it out.
+    if open { let _ = d.past.try_remove(i) }
+    let id = if open { e.id } else { d.new_id() }
+    d.out.push(.Shown(id))
+    d.make_room()
+    if e.note.icon is .Gone { e.note.icon = .None }
+    if e.note.image is .Gone { e.note.image = .None }
+    let c = Card { id, note: e.note, sender: "", ms: d.limits.stay(-1, e.note.urgency), created: now.wall, origin: e.origin }
+    if e.tie is .Open { sender, actions, resident } {
+        c.sender = sender
+        c.actions = actions
+        c.resident = resident
+    }
+    d.cards.push(c)
+    .Some(id)
+}
+
+pub fn Desk.clear(mut d: Desk, key: u64) -> bool {
+    let .Some(i) = d.entry(key) else { return false }
+    d.forget(i, .Dismissed)
+    true
+}
+
+/// Clears one app's entries, or all; returns how many.
+pub fn Desk.clear_all(mut d: Desk, app: Option<str>) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < d.past.len() {
+        if app is .Some(name) && name != d.past[i].note.app { i += 1 } else {
+            d.forget(i, .Dismissed)
+            n += 1
+        }
+    }
+    n
+}
+
+/// A card is on screen for the first time: its time begins.
+pub fn Desk.presented(mut d: Desk, id: u32, now: Now) {
+    let .Some(i) = d.card(id) else { return }
+    if d.cards[i].stay != .Waiting { return }
+    d.cards[i].stay = started(d.cards[i].ms, d.paused, now.at)
+    d.cards[i].shown = .Some(now.wall)
+}
+
+/// Closes the cards whose time is over, the first due first.
+pub fn Desk.expire(mut d: Desk, at: u64) {
+    loop {
+        let first: Option<u64> = .None
+        let due = at
+        for i in 0..d.cards.len() {
+            if d.cards[i].stay is .Until(t) && (t < due || t == due && first is .None) {
+                due = t
+                first = .Some(i)
+            }
+        }
+        let .Some(i) = first else { return }
+        d.close(i, .Expired)
+    }
+}
+
+/// When the next card's time is over.
+pub fn Desk.due(d: Desk) -> Option<u64> {
+    let first: Option<u64> = .None
+    for c in d.cards { if c.stay is .Until(t) && t < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(t) } }
+    first
+}
+
+/// Stops the time of every card, or lets it go on.
+pub fn Desk.pause(mut d: Desk, on: bool, at: u64) {
+    if d.paused == on { return }
+    d.paused = on
+    for c in mut d.cards {
+        match c.stay {
+            .Until(t) if on => c.stay = .Held(t - std.num.min(t, at))
+            .Held(left) if !on => c.stay = .Until(at + left)
+            _ => {}
+        }
+    }
+}
+
+/// The user looked at the history. True if something there was new.
+pub fn Desk.look(mut d: Desk) -> bool {
+    let news = d.unseen() > 0
+    if news { for e in mut d.past { e.seen = true } }
+    news
+}
+
+pub fn Desk.unseen(d: Desk) -> u64 { d.past.count { e => !e.seen } }
+
+/// Learns which processes a notification came from; those of an earlier say
+/// come after.
+pub fn Desk.trace(mut d: Desk, id: u32, chain: [u32]) {
+    if d.card(id) is .Some(i) { merge(mut d.cards[i].origin, chain) } else if d.open(id) is .Some(i) { merge(mut d.past[i].origin, chain) }
+}
+
+priv fn merge(mut origin: Vec<u32>, chain: [u32]) {
+    let all: Vec<u32> = []
+    for pid in chain { if all.len() < MAX_ORIGIN { all.push(pid) } }
+    for pid in origin { if all.len() < MAX_ORIGIN && !all.contains(pid) { all.push(pid) } }
+    origin = all
+}

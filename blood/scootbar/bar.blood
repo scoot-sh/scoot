@@ -187,7 +187,7 @@ priv struct Bar {
     /// Goes off when a title held back is due.
     due: i32 = -1
     minimap: scootbar.minimap.Minimap = scootbar.minimap.Minimap.off()
-    hues: scootbar.hue.Palette
+    hues: scootkit.hue.Palette
     /// What the config's own modules say, and the commands behind them, in
     /// its order; and those a reload may leave running.
     scripts: Vec<scootbar.exec.Exec> = []
@@ -271,7 +271,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let server = try { scootkit.control.Server.claim("scootbar", scootkit.control.socket_path("scootbar")?)? } catch {
         scootkit.control.Unusable { why } => fail Stopped { why }
     }
-    let hues = scootbar.hue.Palette.new(config.look.background, config.look.foreground)
+    let hues = scootkit.hue.Palette.new(config.look.background, config.look.foreground)
     let b = Bar {
         hues,
         wire: scootkit.wire.Wire.new(socket),
@@ -438,7 +438,7 @@ priv fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys
         }
     }
     b.left_out = b.config.places.len() < wanted
-    if b.slot(TITLE) is .Some(_) || b.slot(MAP) is .Some(_) || b.config.customs.any({ c => c.kind == .Bell }) { b.hues = scootbar.hue.Palette.new(b.config.look.background, b.config.look.foreground) }
+    if b.slot(TITLE) is .Some(_) || b.slot(MAP) is .Some(_) || b.config.customs.any({ c => c.kind == .Bell }) { b.hues = scootkit.hue.Palette.new(b.config.look.background, b.config.look.foreground) }
     b.follow_windows()
     b.pace.changed(true)
     let path = scootbar.volume.socket_path()
@@ -466,7 +466,7 @@ priv fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys
 /// Has the timer go off when the first flash ends.
 priv fn Bar.time_flashes(mut b: Bar) needs { std.sys.Clock, scootkit.sys.Sys } {
     let first: Option<u64> = .None
-    for bell in b.bells { if bell.flash != scootbar.hue.NONE && bell.until < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(bell.until) } }
+    for bell in b.bells { if bell.flash != scootkit.hue.NONE && bell.until < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(bell.until) } }
     let .Some(at) = first else { return }
     if b.flash < 0 { b.flash = scootkit.sys.alarm() ?? -1 }
     let now = std.sys.Clock.now()
@@ -1424,7 +1424,7 @@ priv fn Bar.art_room(b: Bar, em: f32) -> i64 {
 
 priv fn dot_side(em: f32) -> i64 { std.num.max((em * 0.5).round().to_i64(), 2) }
 
-priv fn dot_room(hue: u32, em: f32) -> i64 { if hue == scootbar.hue.NONE { 0 } else { dot_side(em) + (em * 0.45).round().to_i64() } }
+priv fn dot_room(hue: u32, em: f32) -> i64 { if hue == scootkit.hue.NONE { 0 } else { dot_side(em) + (em * 0.45).round().to_i64() } }
 
 priv fn Bar.paint_view(mut b: Bar, n: u64, m: u64, place: scootkit.tile.Span, size: f32, pad: i64, baseline: i64) needs { std.os.Libc } {
     b.load(n, m)
@@ -1596,8 +1596,8 @@ priv fn Bar.paint_bell(mut b: Bar, n: u64, m: u64, i: u64, place: scootkit.tile.
     b.config.arts.draw(mut b.tile, b.view.art, scootkit.art.side(em), x, b.tile.height, b.ink(n, m, b.view.class), place)
     let .Some(g) = b.badge(i, em, b.tile.height) else { return }
     let state = b.bells[i].state
-    let fill = if state.dnd { look.dim } else if state.critical { look.urgent } else if b.bells[i].flash != scootbar.hue.NONE { b.hues.of(b.bells[i].flash) } else { look.accent }
-    let on = if scootbar.hue.contrast(look.foreground, fill) >= scootbar.hue.contrast(look.background, fill) { look.foreground } else { look.background }
+    let fill = if state.dnd { look.dim } else if state.critical { look.urgent } else if b.bells[i].flash != scootkit.hue.NONE { b.hues.of(b.bells[i].flash) } else { look.accent }
+    let on = if scootkit.hue.contrast(look.foreground, fill) >= scootkit.hue.contrast(look.background, fill) { look.foreground } else { look.background }
     let left = x + g.left
     let (across, down) = (scootkit.tile.Span { lo: left, hi: left + g.width }, scootkit.tile.Span { lo: g.top, hi: g.top + g.height })
     let cut = scootkit.tile.Span { lo: std.num.max(left - g.ring, 0), hi: std.num.max(left - g.ring, 0) + g.width + 2 * g.ring }
@@ -1724,7 +1724,7 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
         if refused is .Some(why) { b.error(why) } else { b.ok() }
     } else if kind == "highlight-window" {
         let window: u64 = 0
-        let hue = scootbar.hue.NONE
+        let hue = scootkit.hue.NONE
         if root.get("window") is .Some(given) && !given.is_null() {
             let .Some(id) = given.as_u64() else { return b.error("`highlight-window`'s `window` takes a whole window id") }
             window = id
@@ -2012,7 +2012,7 @@ priv fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
     let same = !b.left_out && config.only_style(b.config)
     b.config = config
     let look = b.config.look
-    if same { b.hues = scootbar.hue.Palette.new(look.background, look.foreground) } else {
+    if same { b.hues = scootkit.hue.Palette.new(look.background, look.foreground) } else {
         b.kept = std.mem.take(mut b.scripts)
         b.close_modules()
         b.open_modules()

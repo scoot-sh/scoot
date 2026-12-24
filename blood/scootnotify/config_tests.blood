@@ -1,0 +1,91 @@
+/// The settings file, right and wrong.
+namespace scootnotify
+
+priv fn why(text: str) -> str {
+    try {
+        let _ = parse_config(text)?
+        "fine"
+    } catch { Refused { why } => why }
+}
+
+test "a full file is read as written" {
+    let c = parse_config("""
+        timeout_low_ms = 1
+        max_live = 7
+        low_urgency = "popup"
+        dnd_from = "22:00"
+        dnd_to = "07:00"
+        anchor = "bottom-left"
+        margin_px = 4
+        time_format = "12h"
+        [center]
+        edge = "bottom"
+        side = "left"
+        [effects]
+        shadow = "none"
+        [[rule]]
+        app_name = "a"
+        urgency = "critical"
+        exec = ["x", "y"]
+        timeout_ms = 0
+        [[rule]]
+        history = false
+        """)?
+    assert c.limits.stay_low == 1 && c.limits.live == 7 && !c.limits.low_waits && c.hours == .Some(Hours { from: 1320, to: 420 })
+    assert c.corner == (Corner { edge: .Bottom, left: true }) && c.margin == .Some(4) && c.twelve_hours && c.center == (Center { edge: .Bottom, left: true })
+    assert c.styled.len() == 1 && c.rules.len() == 2 && c.rules[0].urgency == .Some(.Critical) && c.rules[0].stay == .Some(0) && !c.rules[1].history
+    assert c.rules[0].command == .Some(["x", "y"])
+}
+
+test "what is wrong is said by name, as the Rust daemon says it" {
+    let cases: [(str, str); 30] = [
+        ("max_live = 0", "max_live is 0 (1 to 1024)"), ("max_live = 1025", "max_live is 1025 (1 to 1024)"), ("rate_per_sec = 0", "rate_per_sec is 0 (1 to 1000)"),
+        ("rate_burst = 1001", "rate_burst is 1001 (1 to 1000)"), ("history_max = 257", "history_max is 257 (0 to 256)"), ("timeout_max_ms = 86400001", "timeout_max_ms is 86400001 (1 to 86400000)"),
+        ("timeout_max_ms = 9", "timeout_low_ms is 5000 (past timeout_max_ms 9)"), ("timeout_max_ms = 5000", "timeout_normal_ms is 10000 (past timeout_max_ms 5000)"),
+        ("width_px = 9", "width_px is 9 (10 to 1024)"), ("max_visible = 17", "max_visible is 17 (1 to 16)"), ("margin_px = 129", "margin_px is 129 (0 to 128)"),
+        ("output = ''", "output is not a usable output name (1 to 256 printable bytes)"), ("body_lines = 0", "body_lines is 0 (1 to 16)"), ("border_px = 9", "border_px is 9 (0 to 8)"),
+        ("radius = 65", "radius is 65 (0 to 64)"), ("center.width_px = 279", "[center] width_px is 279 (280 to 720)"), ("dnd_from = '10:00'", "dnd_from needs dnd_to (quiet hours take both)"),
+        ("dnd_to = '10:00'", "dnd_to needs dnd_from (quiet hours take both)"), ("dnd_from = '10:00'\ndnd_to = '10:00'", "dnd_from and dnd_to are both 10:00: a quiet-hours window needs two different times"),
+        ("dnd_from = \"1'\\n\"\ndnd_to = '10:00'", "dnd_from is `1\\'\\n`: it takes a 24-hour time, HH:MM (00:00 to 23:59)"), ("pause_when_idle_secs = 3601", "pause_when_idle_secs is 3601 (0 to 3600)"),
+        ("bar_icon_unread = 'ab'", "bar_icon_unread is not exactly one character (empty or one glyph)"), ("bar_icon_dnd = \"\\t\"", "bar_icon_dnd carries a control character"),
+        ("effects.glow = 1", "[effects] has no key `glow`"), ("[[rule]]\napp_name = ''", "rule 1 app_name is 0 bytes (1 to 128)"), ("[[rule]]\n[[rule]]\ncategory = \"a\\n\"", "rule 2 category carries a control character"),
+        ("[[rule]]\ntimeout_ms = 86400001", "rule 1 timeout_ms is 86400001 (0 to 86400000)"), ("[[rule]]\nexec = []", "rule 1 exec carries 0 words (1 to 16)"),
+        ("[[rule]]\nexec = ['']", "rule 1 exec carries a 0-byte word (1 to 4096)"), ("[[rule]]\noutput = ''", "rule 1 output is not a usable output name (1 to 256 printable bytes)"),
+    ]
+    for (text, want) in cases { assert why(text) == "config refused: ${want}" }
+    assert why("x = 1") == "config refused: there is no setting `x`" && why("[[rule]]\nx = 1") == "config refused: there is no setting `rule.x`"
+    assert why("max_live = 'a'") == "config refused: `max_live` takes a whole number from 0 to 4294967295" && why("stack = 'x'") == "config refused: `stack` takes one of: list, deck"
+    assert why("x = ").starts_with("config refused: line 1: ")
+    assert why("") == "fine" && why("bar_icon_dnd = 'é'") == "fine" && why("center.width_px = 720") == "fine"
+}
+
+test "a file too large or no text is refused before it is read" {
+    let big: Vec<u8> = Vec.filled<u8>(65_537, '#')
+    for (bytes, want) in [(big, "config larger than 64 KiB is refused"), ([0xff], "config is not UTF-8")] {
+        let said = try {
+            let _ = parse_config(bytes)?
+            ""
+        } catch { Refused { why } => why }
+        assert said == want
+    }
+}
+
+test "no bytes make the reader fall over" {
+    verify.property(seed: 5, trials: 3000) { mut t =>
+        let bits = ["[[rule]]\n", "[center]\n", "max_live", "width_px", " = ", "1", "-1", "99999999999", "\"", "x", "\n", "[", "]", "exec", "'a'", "{", "}", "true", ".", "1.5", "output", "card", ","]
+        let text = ""
+        for _ in 0..t.pick(24) { text.push(bits[t.pick(bits.len())]) }
+        let said = why(text)
+        said == "fine" || said.starts_with("config refused: ")
+    }
+}
+
+test "rules say together what applies" {
+    let n = Note { app: "mail", category: "email.arrived", summary: "New mail", urgency: .Low }
+    assert (Rule {}).applies(n) && (Rule { category: .Some("email.") }).applies(n) && (Rule { category: .Some("email.arrived") }).applies(n)
+    assert (Rule { category: .Some("im.") }).applies(Note { category: "im" }) && !(Rule { category: .Some("email") }).applies(n) && !(Rule { category: .Some("im.") }).applies(Note { category: "imx" })
+    assert !(Rule { app: .Some("x") }).applies(n) && !(Rule { entry: .Some("x") }).applies(n) && !(Rule { urgency: .Some(.Normal) }).applies(n)
+    assert (Rule { summary: .Some("w m") }).applies(n) && !(Rule { summary: .Some("mailx") }).applies(n)
+    let v = judge([Rule { hide: true, history: false, bypass: true, stay: .Some(5), output: .Some("a"), command: .Some(["1"]) }, Rule { app: .Some("other"), stay: .Some(9) }, Rule { set_urgency: .Some(.Critical), stay: .Some(0), command: .Some(["2"]) }], n)
+    assert v == (Verdict { urgency: .Some(.Critical), stay: .Some(0), hide: true, keep: false, bypass: true, output: .Some("a"), commands: [["1"], ["2"]] })
+}
