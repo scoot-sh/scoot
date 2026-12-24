@@ -33,7 +33,7 @@ test "every option lands where it belongs" {
     assert c.media.paused == 'P' && c.bluetooth.icon.art != scootbar.view.NO_ART && c.bluetooth.off == 'd' && c.bluetooth.on == 'e' && c.bluetooth.connected == 'f' && c.tray.qt
     // Its own two drawings come after the file's, so no number moves.
     assert c.media.own == [c.bluetooth.icon.art + 1, c.bluetooth.icon.art + 2]
-    assert c.bound(scootbar.config.MEDIA, scootbar.config.CLICK) is .Some(_) && c.bound(scootbar.config.BLUETOOTH, scootbar.config.RIGHT) is .Some(_)
+    assert c.bound(.Media, .Click) is .Some(_) && c.bound(.Bluetooth, .RightClick) is .Some(_)
 }
 
 test "what the file leaves out" {
@@ -57,18 +57,18 @@ test "what cannot be is refused by its key" {
 
 test "the bar without a file has all three" {
     let c = scootbar.config.built_in()
-    for m in [scootbar.config.MEDIA, scootbar.config.BLUETOOTH, scootbar.config.TRAY] { assert c.places.any({ p => p.module == m }) }
+    for m in [scootbar.module.Module.Media, .Bluetooth, .Tray] { assert c.placed(m) }
     assert c.media.max_width == 240 && !c.bluetooth.show_text && c.bluetooth.connected_only && c.media.icon.art != scootbar.view.NO_ART && c.bluetooth.icon.art != c.media.icon.art
 }
 
 test "every module there is fits beside all of one's own" {
     let all: Vec<str> = []
     let tables = ""
-    for n in scootbar.config.NAMES { all.push("'${n}'") }
+    for m in scootbar.module.BUILT_IN { all.push("'${m.name()}'") }
     for i in 0..scootbar.custom.MAX {
         all.push("'b${i}'")
         tables.push("[button.b${i}]\ntext = 'x'\n")
     }
     let c = scootbar.config.parse(std.bytes.of_str("left = [${std.text.join(all, ", ")}]\n${tables}"))?
-    assert c.places.len() == scootbar.config.BUILT + scootbar.custom.MAX
+    assert c.places.len() == scootbar.module.COUNT
 }

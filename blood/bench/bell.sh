@@ -4,7 +4,7 @@
 set -u
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
 FONT=/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf
-RUST=~/bar-rust-target/release/scootbar-twelve; BLOOD=/tmp/scootbar-blood; S=~/bar-rust-target/release/scoot
+RUST=~/bar-rust-target/release/scootbar-twelve; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=~/bar-rust-target/release/scoot
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot $XDG_RUNTIME_DIR/bin; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_CONFIG_HOME/scoot/bar.toml
 export RAN=$XDG_RUNTIME_DIR/ran

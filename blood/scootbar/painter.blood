@@ -1,0 +1,213 @@
+/// Measures and paints a screen's modules. It reads the config, the screen and
+/// the modules, and writes only its own strip of pixels.
+namespace scootbar.painter
+
+pub struct Painter {
+    pub text: scootkit.font.Text
+    priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
+    priv hues: scootkit.hue.Palette
+    /// The config's drawings, each kept as last drawn.
+    priv arts: scootkit.art.Arts
+    priv line: Vec<u8> = []
+}
+
+/// All that a module is drawn from.
+priv struct Where {
+    place: scootkit.tile.Span
+    em: f32
+    pad: i64
+    baseline: i64
+}
+
+pub fn Painter.new(move text: scootkit.font.Text, c: scootbar.config.Config) -> Painter { Painter { text, hues: scootkit.hue.Palette.new(c.look.background, c.look.foreground), arts: c.arts.clone() } }
+
+/// Draws as `c` has it from now on.
+pub fn Painter.follow(mut p: Painter, c: scootbar.config.Config) {
+    p.hues = scootkit.hue.Palette.new(c.look.background, c.look.foreground)
+    p.arts = c.arts.clone()
+}
+
+/// How wide `m` wants to be on `o`, its padding included; 0 when it shows
+/// nothing.
+pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.module.Module, mut mods: scootbar.modules.Modules, c: scootbar.config.Config) -> i64 {
+    let em = o.em()
+    let content = match m {
+        .Workspaces => {
+            let bare = p.text.measure(o.label, em, false)
+            if bare > 0 && c.look.disc { bare + scootbar.pill.Row.of(o, c.look).room(p.text, o.label, o.active) } else { bare }
+        }
+        .Clock => p.text.measure(mods.clock, em, true)
+        .Minimap => mods.minimap.width(c.map, o.title, o.device_scale)
+        .Tray => mods.buses.tray.width(scootkit.art.side(em))
+        .Title => {
+            let bare = p.view_width(o.headline, em)
+            if bare > 0 { std.num.min(bare, o.device(c.title.max_width)) + dot_room(o.headline.hue, em) } else { 0 }
+        }
+        .Media => {
+            mods.load(m)
+            std.num.min(p.view_width(mods.view, em), o.device(c.media.max_width))
+        }
+        .Custom(i) => {
+            mods.load(m)
+            let bare = p.view_width(mods.view, em)
+            if bare > 0 && c.customs[i].kind == .Bell && p.badge(mods.bells[i], em, o.device_height) is .Some(g) { bare + g.room(scootkit.art.side(em)) } else { bare }
+        }
+        .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
+            mods.load(m)
+            p.view_width(mods.view, em)
+        }
+    }
+    if content == 0 { 0 } else { content + o.device(c.look.padding) * 2 }
+}
+
+priv fn Painter.view_width(mut p: Painter, v: scootbar.view.View, em: f32) -> i64 {
+    v.line(mut p.line)
+    p.text.measure(p.line, em, v.tabular) + p.art_room(v, em)
+}
+
+/// The room a path icon takes, with a space after it if text follows.
+priv fn Painter.art_room(p: Painter, v: scootbar.view.View, em: f32) -> i64 {
+    if v.art == scootbar.view.NO_ART { return 0 }
+    let gap = if v.text.len() > 0 { p.text.advance(0x20, em).round().to_i64() } else { 0 }
+    scootkit.art.side(em) + gap
+}
+
+priv fn dot_side(em: f32) -> i64 { std.num.max((em * 0.5).round().to_i64(), 2) }
+
+priv fn dot_room(hue: u32, em: f32) -> i64 { if hue == scootkit.hue.NONE { 0 } else { dot_side(em) + (em * 0.45).round().to_i64() } }
+
+priv fn ground(o: scootbar.screen.Screen, look: scootbar.style.Look) -> scootkit.tile.Ground {
+    let radius = std.num.min(o.device(look.radius), std.num.min(o.device_width / 2, o.device_height / 2))
+    scootkit.tile.Ground { width: o.device_width, radius, color: look.background, alpha: look.alpha }
+}
+
+/// The color of `m`: its class's, but under the pointer.
+priv fn ink(o: scootbar.screen.Screen, m: scootbar.module.Module, class: scootbar.view.Class, look: scootbar.style.Look) -> scootkit.tile.Color {
+    if o.now.lit == Option<scootbar.module.Module>.Some(m) { look.hover ?? look.accent } else { look.ink(class) }
+}
+
+/// Paints `span` of `o` from nothing and copies it to `shared`.
+pub fn Painter.paint(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, shared: scootkit.sys.Shared, mut mods: scootbar.modules.Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
+    if span.hi <= span.lo { return }
+    let height = o.device_height
+    p.tile.aim(span, height)
+    p.tile.background(ground(o, c.look))
+    let em = o.em()
+    let at = Where { place: span, em, pad: o.device(c.look.padding), baseline: p.text.baseline(height, em) }
+    for i in 0..o.places.len() {
+        at.place = o.items[i].span
+        if at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
+        p.paint_module(o, o.places[i].module, at, mut mods, c)
+    }
+    let row = ((span.hi - span.lo) * 4).to_u64()
+    for y in 0..height.to_u64() {
+        let start = y * o.device_width.to_u64() * 4 + span.lo.to_u64() * 4
+        shared.put(start, p.tile.pixels.view_range(y * row, y * row + row))
+    }
+}
+
+priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.module.Module, at: Where, mut mods: scootbar.modules.Modules, c: scootbar.config.Config) needs { std.os.Libc } {
+    let x = at.place.lo + at.pad
+    match m {
+        .Workspaces => p.paint_spaces(o, at, c.look)
+        .Clock => p.text.draw(mut p.tile, mods.clock, at.em, x, at.baseline, true, ink(o, m, .Normal, c.look), at.place)
+        .Minimap => {
+            let look = c.look
+            let rows = scootbar.pill.rows(p.text, at.em, o.device(if c.map.inset < 0 { look.pill_inset } else { c.map.inset }), o.device_height)
+            let ink = scootbar.minimap.Ink { accent: look.accent, plain: look.foreground, dim: look.dim, hues: p.hues }
+            mods.minimap.draw(c.map, o.title, mut p.tile, x, rows, o.device_scale, ink)
+        }
+        .Tray => mods.buses.tray.draw(mut p.tile, x, scootkit.art.side(at.em), at.place)
+        .Title => p.paint_title(o.headline, at, ink(o, m, o.headline.class, c.look))
+        .Media => {
+            mods.load(m)
+            // Cut to its width; a glyph before it goes first.
+            let room = std.num.max(at.place.hi - x - at.pad - p.art_room(mods.view, at.em), 0)
+            let cut = mods.view.text.len() > 0 && p.text.measure(mods.view.text, at.em, false) > room
+            mods.view.line(mut p.line)
+            if cut { p.text.cut(mods.view.text, at.em, room, mut p.line) }
+            p.paint_line(mods.view, at, ink(o, m, mods.view.class, c.look))
+        }
+        .Custom(i) => {
+            mods.load(m)
+            let color = ink(o, m, mods.view.class, c.look)
+            if c.customs[i].kind == .Bell { return p.paint_bell(mods.view, mods.bells[i], at, color, o, c.look) }
+            mods.view.line(mut p.line)
+            p.paint_line(mods.view, at, color)
+        }
+        .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
+            mods.load(m)
+            mods.view.line(mut p.line)
+            p.paint_line(mods.view, at, ink(o, m, mods.view.class, c.look))
+        }
+    }
+}
+
+/// The view's drawing, then `line`.
+priv fn Painter.paint_line(mut p: Painter, v: scootbar.view.View, at: Where, color: scootkit.tile.Color) needs { std.os.Libc } {
+    let x = at.place.lo + at.pad
+    if v.art != scootbar.view.NO_ART { p.arts.draw(mut p.tile, v.art, scootkit.art.side(at.em), x, p.tile.height, color, at.place) }
+    p.text.draw(mut p.tile, p.line, at.em, x + p.art_room(v, at.em), at.baseline, v.tabular, color, at.place)
+}
+
+priv fn Painter.paint_title(mut p: Painter, v: scootbar.view.View, at: Where, color: scootkit.tile.Color) needs { std.os.Libc } {
+    let x = at.place.lo + at.pad
+    v.line(mut p.line)
+    if v.text.len() == 0 { return p.paint_line(v, at, color) }
+    let room = dot_room(v.hue, at.em)
+    let whole = p.text.measure(v.text, at.em, false)
+    let available = std.num.max(at.place.hi - x - at.pad - room, 0)
+    // Cut, it is all title: an icon would leave less of it still.
+    if whole > available {
+        p.text.cut(v.text, at.em, available, mut p.line)
+        if p.line.len() == 0 { return }
+    }
+    if room > 0 {
+        let side = dot_side(at.em)
+        let top = std.num.max(p.tile.height - side, 0) / 2
+        p.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, p.hues.of(v.hue))
+    }
+    if room > 0 || whole > available { p.text.draw(mut p.tile, p.line, at.em, x + room, at.baseline, false, color, at.place) } else { p.paint_line(v, at, color) }
+}
+
+/// The badge of `bell` for text of size `em`; its number is left in `line`.
+priv fn Painter.badge(mut p: Painter, bell: scootbar.bell.Bell, em: f32, height: i64) -> Option<scootbar.bell.Badge> {
+    bell.badge(mut p.line)
+    if p.line.len() == 0 { return .None }
+    let side = scootkit.art.side(em)
+    let (_, small) = scootbar.bell.badge_size(side)
+    .Some(scootbar.bell.Badge.over(side, p.text.measure(p.line, small, false), height))
+}
+
+/// A bell and its badge, which cuts a gap out of it.
+priv fn Painter.paint_bell(mut p: Painter, v: scootbar.view.View, bell: scootbar.bell.Bell, at: Where, color: scootkit.tile.Color, o: scootbar.screen.Screen, look: scootbar.style.Look) needs { std.os.Libc } {
+    let x = at.place.lo + at.pad
+    p.arts.draw(mut p.tile, v.art, scootkit.art.side(at.em), x, p.tile.height, color, at.place)
+    let .Some(g) = p.badge(bell, at.em, p.tile.height) else { return }
+    let fill = if bell.state.dnd { look.dim } else if bell.state.critical { look.urgent } else if bell.flash != scootkit.hue.NONE { p.hues.of(bell.flash) } else { look.accent }
+    let on = if scootkit.hue.contrast(look.foreground, fill) >= scootkit.hue.contrast(look.background, fill) { look.foreground } else { look.background }
+    let left = x + g.left
+    let (across, down) = (scootkit.tile.Span { lo: left, hi: left + g.width }, scootkit.tile.Span { lo: g.top, hi: g.top + g.height })
+    let from = std.num.max(left - g.ring, 0)
+    p.tile.uncover(scootkit.tile.Span { lo: from, hi: from + g.width + 2 * g.ring }, scootkit.tile.Span { lo: std.num.max(g.top - g.ring, 0), hi: down.hi + g.ring }, (g.height + 2 * g.ring) / 2, ground(o, look))
+    p.tile.pill(across, down, g.height / 2, fill)
+    let wide = p.text.measure(p.line, g.em, false)
+    p.text.draw(mut p.tile, p.line, g.em, left + (g.width - wide) / 2, g.top + p.text.baseline(g.height, g.em), false, on, scootkit.tile.Span { lo: 0, hi: o.device_width })
+}
+
+/// The numbers, with a pill behind the active one and its number cut out of
+/// the pill in the bar's own color.
+priv fn Painter.paint_spaces(mut p: Painter, o: scootbar.screen.Screen, at: Where, look: scootbar.style.Look) needs { std.os.Libc } {
+    let (place, x) = (at.place, at.place.lo + at.pad)
+    let lit = ink(o, .Workspaces, .Normal, look)
+    let plain = look.foreground
+    let cut = scootkit.tile.Span { lo: place.hi, hi: place.hi }
+    if scootbar.pill.Row.of(o, look).pill(p.text, o.label, o.active, place.hi - place.lo) is .Some(pill) {
+        cut = scootkit.tile.Span { lo: place.lo + pill.x.lo, hi: place.lo + pill.x.hi }
+        let radius = match look.pill { .Pill | .Circle => o.device_height, .Rect | .Square => o.device(look.pill_radius) }
+        p.tile.pill(cut, pill.y, radius, if o.now.lit == Option<scootbar.module.Module>.Some(.Workspaces) { lit } else { look.accent })
+        p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, look.background, cut)
+    } else { plain = lit }
+    p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, plain, scootkit.tile.Span { lo: place.lo, hi: cut.lo })
+    p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, plain, scootkit.tile.Span { lo: cut.hi, hi: place.hi })
+}

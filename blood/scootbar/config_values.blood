@@ -1,0 +1,88 @@
+/// The kinds of values there are in the config file, each refused by its key.
+namespace scootbar.config
+
+pub fn text(key: str, value: toml.Value) -> str fails { Refused } {
+    let .Str { v } = value else { fail Refused { why: "'${key}': takes a string" } }
+    v.clone()
+}
+
+pub fn flag(key: str, value: toml.Value) -> bool fails { Refused } {
+    let .Bool { v } = value else { fail Refused { why: "'${key}': takes true or false" } }
+    v
+}
+
+pub fn whole(key: str, value: toml.Value, lo: i64, hi: i64) -> i64 fails { Refused } {
+    if value is .Int { v } && v >= lo && v <= hi { return v }
+    fail Refused { why: "'${key}': takes a whole number from ${lo} to ${hi}" }
+}
+
+/// The value's position in `names`.
+pub fn one_of(key: str, value: toml.Value, names: [str]) -> u64 fails { Refused } {
+    if value is .Str { v } {
+        for i in 0..names.len() { if names[i] == v { return i } }
+    }
+    fail Refused { why: "'${key}': takes one of: ${list(names, ", ")}" }
+}
+
+priv fn list(names: [str], between: str) -> str {
+    let all = ""
+    for i in 0..names.len() {
+        if i > 0 { all.push(between) }
+        all.push(names[i])
+    }
+    all
+}
+
+/// One character of the font.
+pub fn glyph(key: str, value: toml.Value) -> u32 fails { Refused } {
+    if value is .Str { v } {
+        let bytes = std.bytes.of_str(v)
+        if bytes.len() > 0 {
+            let at: u64 = 0
+            let c = scootkit.text.next_char(bytes, mut at)
+            if at == bytes.len() && c >= 32 { return c }
+        }
+    }
+    fail Refused { why: "'${key}': takes one character, a glyph of the bar's font" }
+}
+
+/// A drawing, by its number in `arts`.
+pub fn art(mut arts: scootkit.art.Arts, key: str, value: toml.Value) -> u32 fails { Refused } {
+    let d = text(key, value)?
+    try { arts.add(d)? } catch { scootkit.art.Bad { at, why } => fail Refused { why: "'${key}': ${why}, at byte ${at}" } }
+}
+
+/// One glyph for every level, or `count` of them.
+pub fn levels(key: str, value: toml.Value, count: u64, said: str) -> Vec<u32> fails { Refused } {
+    let .Array { items } = value else { return [glyph(key, value)?] }
+    if items.len() != count { fail Refused { why: "'${key}': takes one glyph, or ${said}" } }
+    let all: Vec<u32> = []
+    for item in items { all.push(glyph(key, item)?) }
+    all
+}
+
+/// A command and its arguments; nothing runs it through a shell.
+pub fn command(key: str, value: toml.Value) -> Vec<str> fails { Refused } {
+    let .Array { items } = value else { fail Refused { why: "'${key}': takes an array of the command and its arguments, such as [\"foot\", \"-e\", \"btop\"]; nothing runs it through a shell, so write [\"sh\", \"-c\", \"...\"] to use one" } }
+    if items.len() == 0 || items.len() > 32 { fail Refused { why: "'${key}': takes a command and up to 31 arguments" } }
+    let argv: Vec<str> = []
+    for item in items {
+        let .Str { v } = item else { fail Refused { why: "'${key}': takes strings only" } }
+        if v.len() > 4096 || v.contains("\0") { fail Refused { why: "'${key}': arguments are at most 4096 bytes and hold no NUL" } }
+        argv.push(v.clone())
+    }
+    if argv[0] == "" { fail Refused { why: "'${key}': needs a command, not an empty string" } }
+    argv
+}
+
+/// A command that may be left out: an empty array.
+pub fn arguments(key: str, value: toml.Value) -> Vec<str> fails { Refused } {
+    let .Array { items } = value else { fail Refused { why: "'${key}': takes an array of the command and its arguments" } }
+    let argv: Vec<str> = []
+    for item in items {
+        let .Str { v } = item else { fail Refused { why: "'${key}': takes strings only" } }
+        if v == "" { fail Refused { why: "'${key}': takes no empty argument" } }
+        argv.push(v.clone())
+    }
+    argv
+}

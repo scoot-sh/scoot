@@ -8,6 +8,8 @@ pub enum Section {
     Right
 }
 
+pub fn Section.name(s: Section) -> str { match s { .Left => "left", .Center => "center", .Right => "right" } }
+
 @derive(Copy)
 pub struct Item {
     pub section: Section

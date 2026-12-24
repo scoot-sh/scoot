@@ -1,0 +1,222 @@
+/// What the compositor's events do: outputs, workspaces and windows come, change
+/// and go.
+namespace scootbar.bar
+
+pub fn Bar.event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
+    // What the compositor made: a window, a workspace or a group of those.
+    if e.object >= 0xff000000 { return if b.windows.has(e.object) { b.window_event(e) } else { b.space_event(e) } }
+    let object = b.link.object(e.object)
+    match object.kind {
+        .Display => {
+            if e.opcode == 0 { fail Stopped { why: "the compositor refused a request: ${std.text.from_utf8_lossy(b.link.wire.bytes(e, 2))}" } }
+            if e.opcode == 1 { b.link.freed(b.link.wire.word(e, 0)) }
+        }
+        .Registry => if e.opcode == 0 { b.global(e) } else { b.global_gone(b.link.wire.word(e, 0)) }
+        .Started => b.start()?
+        .Retry => if b.find(object.owner) is .Some(n) { b.arrive(n) }
+        .Output => if b.find(object.owner) is .Some(n) { b.output_event(n, e) }
+        .Surface => if b.find(object.owner) is .Some(n) && e.opcode == 2 {
+            b.screens[n].preferred = b.link.wire.word(e, 0)
+            b.screens[n].dirty = true
+        }
+        .Fraction => if b.find(object.owner) is .Some(n) {
+            b.screens[n].fraction = b.link.wire.word(e, 0)
+            b.screens[n].dirty = true
+        }
+        .Layer => if b.find(object.owner) is .Some(n) { b.layer_event(n, e) }
+        .Buffer => if b.find(object.owner) is .Some(n) {
+            for buffer in mut b.screens[n].buffers { if buffer.id == e.object { buffer.busy = false } }
+        }
+        .Seat => if e.opcode == 0 { b.seat_has(b.link.wire.word(e, 0)) }
+        .Pointer => b.pointer_event(e)
+        .Manager => b.manager_event(e)
+        .Windows | .Leaving => if e.opcode == 0 {
+            // Bounded: one too many is let go at once.
+            if object.kind == .Leaving || !b.windows.opened(b.link.wire.word(e, 0)) { b.link.wire.call(b.link.wire.word(e, 0), 7) }
+        } else {
+            b.link.turn(e.object, .Dead)
+            if object.kind == .Windows { b.link.toplevels = 0 }
+        }
+        .Free | .Dead | .Other => {}
+    }
+}
+
+priv fn Bar.output_event(mut b: Bar, n: u64, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
+    if e.opcode == 3 {
+        b.screens[n].scale = b.link.wire.word(e, 0)
+        b.screens[n].dirty = true
+    } else if e.opcode == 2 {
+        b.arrive(n)
+        b.announce(n)
+    } else if e.opcode == 0 {
+        b.screens[n].x = b.link.wire.word(e, 0).to_i32().to_i64()
+        b.screens[n].y = b.link.wire.word(e, 1).to_i32().to_i64()
+        b.screens[n].turned = b.link.wire.word(e, b.link.wire.after(e, b.link.wire.after(e, 5))) & 1 != 0
+    } else if e.opcode == 1 && b.link.wire.word(e, 0) & 1 != 0 {
+        b.screens[n].mode = [b.link.wire.word(e, 1).to_i64(), b.link.wire.word(e, 2).to_i64()]
+    } else if e.opcode == 4 {
+        let title = b.link.wire.bytes(e, 0).to_vec()
+        b.screens[n].title.clear()
+        b.screens[n].title.push_bytes(title.view_range(0, std.num.max(title.len(), 1) - 1))
+        // Another name may have another table; what is placed anew is measured.
+        b.screens[n].settle(b.config, b.modules.missing)
+        b.screens[n].now.layout += 1
+        b.screens[n].dirty = true
+    }
+}
+
+/// The compositor has said all it will of output `n` for now: it may have its
+/// bar.
+priv fn Bar.arrive(mut b: Bar, n: u64) {
+    if !b.started || b.screens[n].surface != 0 { return }
+    b.screens[n].settle(b.config, b.modules.missing)
+    b.surface(n)
+}
+
+priv fn Bar.layer_event(mut b: Bar, n: u64, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
+    if e.opcode == 0 {
+        b.link.wire.begin(e.object, 6)
+        b.link.wire.uint(b.link.wire.word(e, 0))
+        b.link.wire.end()
+        b.screens[n].width = std.num.min(b.link.wire.word(e, 1), 65_535).to_i64()
+        b.screens[n].height = std.num.min(b.link.wire.word(e, 2), 1024).to_i64()
+        b.screens[n].seen = scootbar.screen.Shown {}
+        b.screens[n].dirty = true
+        return
+    }
+    // Closed: gone with its output, or to be made again.
+    b.unsurface(n)
+    b.screens[n].closed += 1
+    if b.screens[n].closed < 8 { b.link.sync(.Retry, b.screens[n].id) }
+}
+
+priv fn Bar.global(mut b: Bar, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
+    let interface = b.link.wire.bytes(e, 1).to_vec()
+    let offered = b.link.wire.word(e, b.link.wire.after(e, 1))
+    let name = interface.view_of()
+    if name.eq(b"wl_compositor\x00") && b.link.compositor == 0 && offered >= 4 {
+        b.link.compositor = b.link.bind(e, .Other, 6)
+    } else if name.eq(b"wl_shm\x00") && b.link.shm == 0 {
+        b.link.shm = b.link.bind(e, .Other, 1)
+    } else if name.eq(b"zwlr_layer_shell_v1\x00") && b.link.layers == 0 {
+        b.link.layers = b.link.bind(e, .Other, 4)
+    } else if name.eq(b"wp_viewporter\x00") && b.link.viewporter == 0 {
+        b.link.viewporter = b.link.bind(e, .Other, 1)
+    } else if name.eq(b"wp_fractional_scale_manager_v1\x00") && b.link.fractions == 0 {
+        b.link.fractions = b.link.bind(e, .Other, 1)
+    } else if name.eq(b"ext_workspace_manager_v1\x00") && b.link.manager == 0 {
+        b.link.manager = b.link.bind(e, .Manager, 1)
+    } else if name.eq(b"zwlr_foreign_toplevel_manager_v1\x00") && b.link.offered == 0 {
+        b.link.offered = b.link.wire.word(e, 0)
+        b.link.offered_version = offered
+        let _ = b.link.follow_windows(b.config.placed(.Title))
+    } else if name.eq(b"wl_seat\x00") && b.link.seat == 0 {
+        b.link.seat = b.link.bind(e, .Seat, 8)
+    } else if name.eq(b"wl_output\x00") {
+        let id = b.link.bind(e, .Output, 4)
+        b.screens.push(scootbar.screen.Screen.new(id, b.link.wire.word(e, 0), std.num.min(offered, 4)))
+        // Version 1 has no `done` to wait for.
+        if b.started && offered < 2 { b.link.sync(.Retry, id) }
+    }
+}
+
+priv fn Bar.global_gone(mut b: Bar, name: u32) needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some(n) = b.screens.find_index({ o => o.name == name }) else { return }
+    b.unsurface(n)
+    b.tell_output(n, "removed")
+    let (id, version) = (b.screens[n].id, b.screens[n].version)
+    b.spaces.output_removed(id)
+    b.windows.output_gone(id)
+    if version >= 3 { b.link.drop(id, 0) } else { b.link.turn(id, .Dead) }
+    let _ = b.screens.try_remove(n)
+}
+
+/// Every global is in: check what is needed, then put a bar on each output.
+priv fn Bar.start(mut b: Bar) fails { Stopped } {
+    if b.link.compositor == 0 { fail Stopped { why: "the compositor has no wl_compositor version 4" } }
+    if b.link.shm == 0 { fail Stopped { why: "the compositor has no wl_shm" } }
+    if b.link.layers == 0 { fail Stopped { why: "the compositor has no zwlr_layer_shell_v1, which a bar is drawn on" } }
+    b.started = true
+    // The outputs' own events answer after this.
+    for n in 0..b.screens.len() { b.link.sync(.Retry, b.screens[n].id) }
+}
+
+priv fn Bar.manager_event(mut b: Bar, e: scootkit.wire.Event) {
+    if e.opcode == 0 {
+        b.spaces.group(b.link.wire.word(e, 0))
+    } else if e.opcode == 1 {
+        b.spaces.space(b.link.wire.word(e, 0))
+    } else if e.opcode == 2 {
+        b.spaces.done()
+        for n in 0..b.screens.len() { b.spaces_changed(n) }
+    } else if e.opcode == 3 {
+        b.link.turn(e.object, .Dead)
+        b.link.manager = 0
+    }
+}
+
+/// Marks output `n` if its workspaces read differently now.
+pub fn Bar.spaces_changed(mut b: Bar, n: u64) {
+    let active = b.spaces.write(b.screens[n].id, b.config.look.item_gap, mut b.fresh, mut b.handles)
+    b.screens[n].handles.clear()
+    b.screens[n].handles.append_copy(b.handles)
+    if active == b.screens[n].active && b.fresh.view_of().eq(b.screens[n].label) { return }
+    b.screens[n].active = active
+    b.screens[n].label.clear()
+    b.screens[n].label.push_bytes(b.fresh)
+    b.screens[n].changed(.Workspaces)
+}
+
+/// An event on a workspace or a group of them.
+priv fn Bar.space_event(mut b: Bar, e: scootkit.wire.Event) {
+    if b.spaces.is_group(e.object) {
+        if e.opcode == 1 {
+            b.spaces.group_output(e.object, b.link.wire.word(e, 0))
+        } else if e.opcode == 2 {
+            b.spaces.group_output(e.object, 0)
+        } else if e.opcode == 3 {
+            b.spaces.space_group(b.link.wire.word(e, 0), e.object)
+        } else if e.opcode == 4 {
+            b.spaces.space_group(b.link.wire.word(e, 0), 0)
+        } else if e.opcode == 5 {
+            b.spaces.group_removed(e.object)
+            b.link.wire.call(e.object, 1)
+        }
+    } else if e.opcode == 1 {
+        b.spaces.name(e.object, b.link.wire.bytes(e, 0))
+    } else if e.opcode == 2 {
+        b.spaces.order(e.object, b.link.wire.bytes(e, 0))
+    } else if e.opcode == 3 {
+        b.spaces.state(e.object, b.link.wire.word(e, 0))
+    } else if e.opcode == 5 {
+        b.spaces.removed(e.object)
+        b.link.wire.call(e.object, 0)
+    }
+}
+
+/// An event on a window: its title, app, outputs, state or end.
+priv fn Bar.window_event(mut b: Bar, e: scootkit.wire.Event) {
+    if e.opcode == 0 { b.windows.title(e.object, b.link.wire.bytes(e, 0)) }
+    else if e.opcode == 1 { b.windows.app(e.object, b.link.wire.bytes(e, 0)) }
+    else if e.opcode == 2 { b.windows.entered(e.object, b.link.wire.word(e, 0)) }
+    else if e.opcode == 3 { b.windows.left(e.object, b.link.wire.word(e, 0)) }
+    else if e.opcode == 4 { b.windows.state(e.object, b.link.wire.bytes(e, 0)) }
+    else if e.opcode == 6 {
+        b.windows.closed(e.object)
+        b.link.wire.call(e.object, 7)
+    } else { return }
+    b.pace.changed(e.opcode > 1)
+}
+
+priv fn Bar.seat_has(mut b: Bar, capabilities: u32) {
+    if capabilities & 1 != 0 && b.pointer_id == 0 {
+        b.pointer_id = b.link.id(.Pointer, 0)
+        b.link.wire.begin(b.link.seat, 0)
+        b.link.wire.uint(b.pointer_id)
+        b.link.wire.end()
+    } else if capabilities & 1 == 0 && b.pointer_id != 0 {
+        b.link.drop(b.pointer_id, 1)
+        b.pointer_id = 0
+        b.pointer.over = 0
+    }
+}

@@ -1,0 +1,362 @@
+/// The modules themselves: what each listens to, says and does. Nothing here
+/// knows of outputs or drawing; what changed is put down in `news`. The
+/// workspaces and the window title are Wayland's, and so the bar's own.
+namespace scootbar.modules
+
+/// What wakes a module.
+@derive(Copy, Eq)
+pub enum Part {
+    Clock
+    /// One of the config's own commands said something or ended.
+    Script(u64)
+    /// Something the bar launched ended.
+    Launched
+    /// A bell's flash is over.
+    Flash
+    Columns
+    ColumnsAgain
+    NetworkMenu
+    Network(scootbar.network.Source)
+    Power(scootbar.power.Source)
+    Bus(scootbar.buses.Source)
+    Battery
+    BatteryTick
+    Volume
+    Microphone
+    Light
+}
+
+/// Who wakes the bar.
+@derive(Copy, Eq)
+pub enum Source {
+    Wire
+    Module(Part)
+    /// It is time to show the titles that were held back.
+    Titles
+    Client(u64)
+    /// Somebody wants to become a client.
+    Door
+}
+
+pub struct Modules {
+    /// Those that show something new.
+    pub news: scootbar.module.Set = scootbar.module.Set.none()
+    /// Those that are placed and could not start.
+    pub missing: scootbar.module.Set = scootbar.module.Set.none()
+    /// All that run, each once, whichever output they are on.
+    pub placed: Vec<scootbar.config.Place> = []
+    priv timer: i32
+    pub clock: Vec<u8> = []
+    priv fresh: Vec<u8> = []
+    /// What each says, by its row; the same on every output.
+    priv views: Vec<scootbar.view.View> = []
+    pub view: scootbar.view.View = scootbar.view.View {}
+    pub battery: scootbar.battery.Battery = scootbar.battery.Battery.off()
+    pub volume: scootbar.volume.Volume = scootbar.volume.Volume.off()
+    pub microphone: scootbar.volume.Volume = scootbar.volume.Volume.off()
+    pub light: scootbar.light.Light = scootbar.light.Light.off()
+    pub network: scootbar.network.Network = scootbar.network.Network.off()
+    pub power: scootbar.power.Power = scootbar.power.Power.off()
+    pub buses: scootbar.buses.Buses = scootbar.buses.Buses.off()
+    pub minimap: scootbar.minimap.Minimap = scootbar.minimap.Minimap.off()
+    /// What the config's own modules say, and the commands behind them, in
+    /// its order; and those a reload may leave running.
+    pub scripts: Vec<scootbar.exec.Exec> = []
+    priv kept: Vec<scootbar.exec.Exec> = []
+    /// One for each of the config's own modules; only the bells' are used.
+    pub bells: Vec<scootbar.bell.Bell> = []
+    /// When the first bell's flash ends, if that is not known to the loop.
+    priv flash: Option<u64> = .None
+    pub launcher: scootkit.proc.Launcher = scootkit.proc.Launcher.new()
+    /// The battery has not been low since it last was not.
+    priv fine: bool = true
+}
+
+pub fn Modules.new(timer: i32) -> Modules {
+    let m = Modules { timer }
+    for _ in 0..scootbar.module.COUNT { m.views.push(scootbar.view.View {}) }
+    m
+}
+
+priv fn say(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: ${text}\n")) }
+
+/// Starts what each placed module listens to. One that cannot be is left out,
+/// with a word on why.
+pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    m.missing = scootbar.module.Set.none()
+    if c.placed(.Battery) {
+        if scootbar.battery.Battery.open(scootbar.battery.ROOT, c.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { m.battery = found.clone() } else {
+            m.leave_out(.Battery, "battery: no battery in ${scootbar.battery.ROOT}")
+        }
+    }
+    if c.placed(.Brightness) {
+        let name = c.light.device.clone()
+        if scootbar.light.Light.open(scootbar.light.ROOT, name, scootkit.sys.uevents() ?? -1) is .Some(found) { m.light = found.clone() } else {
+            let which = if name == "" { "" } else { " `${name}`" }
+            m.leave_out(.Brightness, "brightness: no backlight${which} in ${scootbar.light.ROOT}")
+        }
+    }
+    if c.placed(.Network) {
+        let why = try {
+            m.network = scootbar.network.Network.open(c.network)?
+            ""
+        } catch { scootkit.wire.Lost { why } => why }
+        if why != "" { m.leave_out(.Network, "network: ${why}") }
+    }
+    m.buses = scootbar.buses.Buses.open(c)
+    if c.placed(.Minimap) {
+        let path = scootkit.control.scoot_path() ?? ""
+        m.minimap = scootbar.minimap.Minimap.open(path)
+        if m.minimap.fd < 0 {
+            m.leave_out(.Minimap, "minimap: cannot subscribe to scoot's columns at ${path}")
+            m.minimap.close()
+        }
+    }
+    let path = scootbar.volume.socket_path()
+    if c.placed(.Volume) { m.volume = scootbar.volume.Volume.open(false, c.volume.clone(), path) }
+    if c.placed(.Microphone) { m.microphone = scootbar.volume.Volume.open(true, c.microphone.clone(), path) }
+    if c.placed(.Volume) && m.volume.fd < 0 || c.placed(.Microphone) && m.microphone.fd < 0 { say("no sound server at ${path}: waiting for one") }
+    m.open_scripts(c)
+    m.placed = scootbar.outputs.all_places(c)
+    let missing = m.missing
+    m.placed.retain { p => !missing.has(p.module) }
+    m.look_at_levels(c)
+    if c.placed(.Power) { m.look_at_power(c) }
+    m.look_at_scripts(c)
+}
+
+priv fn Modules.leave_out(mut m: Modules, who: scootbar.module.Module, why: str) needs { std.os.Libc } {
+    m.missing.add(who)
+    say(why)
+}
+
+/// Starts the commands of the config's own modules, but for those still
+/// running since before a reload.
+priv fn Modules.open_scripts(mut m: Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
+    for i in 0..c.customs.len() {
+        let own = c.customs[i].clone()
+        m.bells.push(scootbar.bell.Bell.new())
+        if own.kind != .Exec || !c.placed(.Custom(i)) { m.scripts.push(scootbar.exec.Exec.idle(own.name, own.text)) }
+        else if m.kept.find_index({ e => e.keeps(own.name, own.text, own.command, own.json) }) is .Some(k) { if m.kept.try_remove(k) is .Some(e) { m.scripts.push(e) } }
+        else { m.scripts.push(scootbar.exec.Exec.open(own.name, own.text, own.command, own.json, true)) }
+    }
+    for e in mut m.kept { e.close() }
+    m.kept.clear()
+}
+
+/// Starts them again as `c` has them. Commands that stay the same run on.
+pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    m.kept = std.mem.take(mut m.scripts)
+    m.close()
+    let gone: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
+    for w in gone { m.look_at_bus(w, c) }
+    m.open(c)
+}
+
+pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    for e in mut m.scripts { e.close() }
+    m.scripts.clear()
+    m.bells.clear()
+    m.battery.close()
+    m.battery = scootbar.battery.Battery.off()
+    m.volume.close()
+    m.volume = scootbar.volume.Volume.off()
+    m.microphone.close()
+    m.microphone = scootbar.volume.Volume.off()
+    m.light.close()
+    m.light = scootbar.light.Light.off()
+    m.network.close()
+    m.network = scootbar.network.Network.off()
+    m.power.close()
+    m.power = scootbar.power.Power.off()
+    m.buses.close()
+    m.minimap.close()
+    m.minimap = scootbar.minimap.Minimap.off()
+}
+
+/// Names all the modules wait for, in the order it is heard when several are
+/// ready.
+pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
+    let read = scootkit.turn.IN
+    if std.mem.take(mut m.flash) is .Some(at) { waits.wake(.Module(.Flash), at) }
+    waits.on(m.timer, read, .Module(.Clock))
+    for i in 0..m.scripts.len() {
+        let (words, end) = m.scripts[i].fds()
+        waits.on(words, read, .Module(.Script(i)))
+        waits.on(end, read, .Module(.Script(i)))
+    }
+    for i in 0..m.launcher.len() { waits.on(m.launcher.fd(i), read, .Module(.Launched)) }
+    waits.on(m.minimap.fd, read, .Module(.Columns))
+    if m.minimap.fd < 0 { waits.on(m.minimap.timer, read, .Module(.ColumnsAgain)) }
+    waits.on(m.network.menu.ended, read, .Module(.NetworkMenu))
+    waits.on(m.network.main, read, .Module(.Network(.Main)))
+    waits.on(m.network.wifi, read, .Module(.Network(.Wifi)))
+    waits.on(m.network.timer, read, .Module(.Network(.Timer)))
+    for (fd, events, part) in m.power.sources() { waits.on(fd, events, .Module(.Power(part))) }
+    for i in 0..scootbar.buses.SOURCES {
+        let (fd, events, part) = m.buses.source(i)
+        waits.on(fd, events, .Module(.Bus(part)))
+    }
+    waits.on(m.battery.events, read, .Module(.Battery))
+    waits.on(m.battery.tick, read, .Module(.BatteryTick))
+    waits.on(m.volume.source_fd(), m.volume.events(), .Module(.Volume))
+    waits.on(m.microphone.source_fd(), m.microphone.events(), .Module(.Microphone))
+    waits.on(m.light.events, read, .Module(.Light))
+}
+
+/// Acts on what `part` has to say; `how` is what `poll` found.
+pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    match part {
+        .Clock => {
+            // Stale by now, or cancelled by a clock step: read again either way.
+            let expired: [u8; 8] = [0; 8]
+            let _ = std.os.Libc.read(m.timer, mut expired) ?? 0
+            m.tick(c)
+        }
+        .Script(i) => if m.scripts[i].ready(std.sys.Clock.now()) { m.look_at_scripts(c) }
+        .Launched => m.launcher.reap()
+        .Flash => {
+            let now = std.sys.Clock.now()
+            for bell in mut m.bells { let _ = bell.over(now) }
+            m.time_flashes()
+            m.look_at_scripts(c)
+        }
+        .Columns => {
+            m.minimap.ready(std.sys.Clock.now())
+            m.news.add(.Minimap)
+        }
+        .ColumnsAgain => {
+            m.minimap.rang()
+            m.news.add(.Minimap)
+        }
+        .NetworkMenu => m.network.menu_over()
+        .Network(from) => if m.network.ready(from) { m.look_at_network(c) }
+        .Power(from) => if m.power.ready(from) { m.look_at_power(c) }
+        .Bus(from) => {
+            let new = m.buses.ready(from)
+            let all: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
+            for w in all { if new.has(w.module()) { m.look_at_bus(w, c) } }
+        }
+        .Battery => if m.battery.heard() { m.look_at_levels(c) }
+        .BatteryTick => if m.battery.ticked() { m.look_at_levels(c) }
+        .Volume => if m.volume.ready(how) { m.look_at_levels(c) }
+        .Microphone => if m.microphone.ready(how) { m.look_at_levels(c) }
+        .Light => if m.light.heard() { m.look_at_levels(c) }
+    }
+}
+
+/// Reads the clock.
+pub fn Modules.tick(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, scootkit.sys.Sys } {
+    m.fresh.clear()
+    scootbar.clock.Clock.read(m.timer, c.format).write(c.format, mut m.fresh)
+    if m.fresh.view_of().eq(m.clock) { return }
+    m.clock.clear()
+    m.clock.push_bytes(m.fresh)
+    m.news.add(.Clock)
+}
+
+/// `view` is what `who` shows: news, unless it did before.
+priv fn Modules.showing(mut m: Modules, who: scootbar.module.Module) {
+    let row = who.row()
+    if m.view.same(m.views[row]) { return }
+    m.views[row].become(m.view)
+    m.news.add(who)
+}
+
+/// Asks battery, sounds and backlight what they show.
+pub fn Modules.look_at_levels(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    m.view.clear()
+    m.battery.show(c.battery, mut m.view)
+    m.showing(.Battery)
+    m.view.clear()
+    m.volume.show(0, mut m.view)
+    m.showing(.Volume)
+    m.view.clear()
+    m.microphone.show(0, mut m.view)
+    m.showing(.Microphone)
+    m.look_at_light(c)
+    m.watch_charge(c)
+}
+
+pub fn Modules.look_at_light(mut m: Modules, c: scootbar.config.Config) {
+    m.view.clear()
+    m.light.show(c.light, mut m.view)
+    m.showing(.Brightness)
+}
+
+/// Runs the config's command each time the battery gets low.
+priv fn Modules.watch_charge(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if c.on_low.len() == 0 { return }
+    let .Some(level) = m.battery.level else { return }
+    let low = level.percent.to_i64() <= c.battery.urgent
+    if low && m.fine {
+        let why = m.launcher.launch(c.on_low, [], std.sys.Clock.now())
+        if why != "" { say("battery on-low: ${why}") }
+    }
+    m.fine = !low
+}
+
+priv fn Modules.look_at_bus(mut m: Modules, w: scootbar.buses.Who, c: scootbar.config.Config) {
+    m.buses.show(w, c, mut m.view)
+    m.showing(w.module())
+}
+
+priv fn Modules.look_at_network(mut m: Modules, c: scootbar.config.Config) {
+    m.network.show(c.network, mut m.view)
+    m.showing(.Network)
+}
+
+pub fn Modules.look_at_power(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Env, scootkit.sys.Sys } {
+    m.power.look()
+    m.power.menu.show(c.power, m.power.scoot, mut m.view)
+    m.showing(.Power)
+}
+
+/// Asks the config's own modules what they show.
+priv fn Modules.look_at_scripts(mut m: Modules, c: scootbar.config.Config) {
+    for i in 0..c.customs.len() {
+        if c.customs[i].kind == .Bell { m.bells[i].show(c.bell, c.moon, c.bound(.Custom(i), .Click) is .None, c.bound(.Custom(i), .RightClick) is .None, mut m.view) }
+        else { c.customs[i].show(m.scripts[i].shown, mut m.view) }
+        m.showing(.Custom(i))
+    }
+}
+
+/// Has the bar wake when the first flash ends.
+priv fn Modules.time_flashes(mut m: Modules) {
+    for bell in m.bells { if bell.flash != scootkit.hue.NONE && bell.until < (m.flash ?? 0xffff_ffff_ffff_ffff) { m.flash = .Some(bell.until) } }
+}
+
+/// Takes what somebody sent for the config's own module `i`. Returns why not.
+pub fn Modules.set(mut m: Modules, i: u64, value: std.json.DocNode, c: scootbar.config.Config) -> str needs { std.sys.Clock } {
+    let bell = c.customs[i].kind == .Bell
+    if bell { m.view.become(m.scripts[i].shown) }
+    let wrong = scootbar.payload.read_node(value, mut m.scripts[i].shown)
+    if wrong != "" { return wrong }
+    if bell {
+        let _ = m.bells[i].hear(scootbar.bell.read(value, m.scripts[i].shown), m.view.same(m.scripts[i].shown), std.sys.Clock.now())
+        m.time_flashes()
+    }
+    m.look_at_scripts(c)
+    ""
+}
+
+/// Takes what `who` last said into `view`.
+pub fn Modules.load(mut m: Modules, who: scootbar.module.Module) { m.view.become(m.views[who.row()]) }
+
+/// Tells what `who` knows beyond its view, as the `value` of a reply.
+pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.config.Config, mut out: Vec<u8>) {
+    match who {
+        .Battery => m.battery.value(mut out)
+        .Volume => m.volume.value(mut out)
+        .Microphone => m.microphone.value(mut out)
+        .Brightness => m.light.value(mut out)
+        .Network => m.network.value(c.network, mut out)
+        .Media => m.buses.value(.Media, mut out)
+        .Bluetooth => m.buses.value(.Bluetooth, mut out)
+        .Tray => m.buses.value(.Tray, mut out)
+        .Power => m.power.menu.value(c.power, m.power.scoot, mut out)
+        .Custom(i) => if c.customs[i].kind == .Bell { m.bells[i].value(mut out) }
+        // The screens know these.
+        .Workspaces | .Title | .Minimap | .Clock => {}
+    }
+}

@@ -1,0 +1,146 @@
+/// The control socket: who asks, what is done about it and what is said back.
+namespace scootbar.bar
+
+/// Answers what client `i` asked, as far as it reads the answers.
+pub fn Bar.serve(mut b: Bar, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    b.server.receive(i)
+    while true {
+        let answered = false
+        while !b.stop && b.server.next_line(i, mut b.line) {
+            answered = true
+            b.reply.clear()
+            b.answer(i)
+            b.server.reply(i, b.reply)
+        }
+        b.server.flush(i)
+        if !answered || b.stop || b.server.behind(i) { break }
+    }
+    b.server.settle(i)
+}
+
+priv fn Bar.error(mut b: Bar, why: str) {
+    b.reply.push_str("{\"type\":\"error\",\"message\":")
+    scootkit.text.quote(mut b.reply, std.bytes.of_str(why))
+    b.reply.push_str("}\n")
+}
+
+/// Says that it is done, or why it is not.
+priv fn Bar.done(mut b: Bar, why: str) { if why == "" { b.reply.push_str("{\"type\":\"ok\"}\n") } else { b.error(why) } }
+
+priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if b.server.subscribed(client) {
+        return b.error("a subscribed connection serves no further requests: it carries events only (open another connection for requests)")
+    }
+    let doc = try { std.json.Doc.parse_bytes(b.line)? } catch {
+        std.json.Bad { at, .. } => return b.error("malformed request: not JSON at byte ${at}")
+    }
+    let request = try { scootbar.request.read(doc.root())? } catch { scootbar.request.Wrong { why } => return b.error(why) }
+    match request {
+        .Query(id) => b.query(id)
+        .Layout => b.write_layout()
+        .Version => b.reply.push_str("{\"type\":\"version\",\"protocol\":1,\"version\":\"${scootbar.VERSION}\"}\n")
+        .Hide => b.set_shown(false)
+        .Show => b.set_shown(true)
+        .Toggle => b.set_shown(b.hidden)
+        .Kill => {
+            b.stop = true
+            b.done("")
+        }
+        .Reload => {
+            let refused = try {
+                b.reload()?
+                ""
+            } catch { Stopped { why } => why }
+            b.done(refused)
+        }
+        .ReloadLook(_) => b.error("no look layer is configured, refusing the look-scoped reload")
+        .Highlight(window, hue) => {
+            b.modules.minimap.mark(window, hue)
+            b.modules.news.add(.Minimap)
+            b.done("")
+        }
+        .Subscribe(kinds) => b.subscribe(client, kinds)
+        .Set(id) => {
+            let (m, why) = b.placed(id)
+            let .Some(module) = m else { return b.error(why) }
+            if !(module is .Custom(i) && (b.config.customs[i].kind == .Push || b.config.customs[i].kind == .Bell)) { return b.error("`${id}`: takes no set value") }
+            let .Custom(i) = module else { return }
+            let .Some(value) = doc.root().get("value") else { return }
+            let wrong = b.modules.set(i, value, b.config)
+            b.done(if wrong == "" { "" } else { "`${id}`: ${wrong}" })
+        }
+        .Invoke(what) => {
+            let why = b.invoke(what)
+            b.done(why)
+        }
+        // It is a popup of its own, under the module it is about.
+        .Toast(_) => b.error(if b.screens.any({ o => o.layer != 0 }) { "this bar has no popups yet" } else { "the bar is not on screen" })
+    }
+}
+
+priv fn Bar.set_shown(mut b: Bar, shown: bool) needs { std.os.Libc, scootkit.sys.Sys } {
+    b.show(shown)
+    b.reply.push_str(if shown { "{\"type\":\"bar\",\"visible\":true}\n" } else { "{\"type\":\"bar\",\"visible\":false}\n" })
+}
+
+priv fn Bar.subscribe(mut b: Bar, client: u64, kinds: u32) {
+    if !b.server.subscribe(client, kinds) { return b.error("at most 4 connections may be subscribed at once") }
+    b.reply.push_str("{\"type\":\"subscribed\",\"events\":[")
+    if kinds & MODULE != 0 { b.reply.push_str("\"module\"") }
+    if kinds == (MODULE | OUTPUT) { b.reply.push_byte(',') }
+    if kinds & OUTPUT != 0 { b.reply.push_str("\"output\"") }
+    b.reply.push_str("]}\n")
+}
+
+/// The placed module `id` names, or why there is none.
+pub fn Bar.placed(b: Bar, id: str) -> (Option<scootbar.module.Module>, str) {
+    let shows = ""
+    for p in b.modules.placed {
+        let name = b.config.name(p.module)
+        if name == id { return (.Some(p.module), "") }
+        shows.push(" ")
+        shows.push(name)
+    }
+    (.None, if shows == "" { "`${id}` is not placed: this bar shows nothing" } else { "`${id}` is not placed in this bar (it shows:${shows})" })
+}
+
+/// The output an action of `m` is for: the one named, or the first that shows
+/// it.
+priv fn Bar.output_for(b: Bar, m: scootbar.module.Module, id: str, wanted: Option<str>) -> (u64, str) {
+    let on = ""
+    for n in 0..b.screens.len() {
+        if !b.screens[n].chosen || b.screens[n].slot(m) is .None { continue }
+        let .Some(name) = wanted else { return (n, "") }
+        if b.screens[n].title.view_of().eq(std.bytes.of_str(name)) { return (n, "") }
+        on.push(" ")
+        on.push(b.screens[n].title.to_str() ?? "")
+    }
+    if on == "" { return (0, "`${id}` is not shown on any output") }
+    (0, "`${id}` is not shown on output `${wanted ?? ""}` (it is shown on:${on})")
+}
+
+/// Runs a module's action, or what a trigger is bound to. Returns why not.
+priv fn Bar.invoke(mut b: Bar, what: scootbar.request.Invoke) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let (id, action, arg) = (what.id.clone(), what.action.clone(), what.arg)
+    let (m, missing) = b.placed(id)
+    let .Some(module) = m else { return missing }
+    let (n, nowhere) = b.output_for(module, id, what.output)
+    if nowhere != "" { return nowhere }
+    let why = ""
+    if scootbar.module.Trigger.of(action) is .Some(trigger) {
+        let .Some(i) = b.config.bound(module, trigger) else { return "`${id}` has no on-${action} binding (`scootbar msg invoke ${id} ACTION` runs one of its own actions instead)" }
+        if arg is .Some(_) && !trigger.scrolls() { return "`${action}` takes no number" }
+        let steps = arg ?? 1
+        if steps < 1 || steps > scootbar.pointer.MAX_STEPS { return "`${action}` takes a number of steps from 1 to ${scootbar.pointer.MAX_STEPS}" }
+        why = b.perform(n, i, steps)
+    } else {
+        let .Some(number) = module.takes(action) else {
+            let has = module.actions()
+            return "`${id}` has no action `${action}` (it has: ${if has == "" { "" } else { "${has} " }}click right-click middle-click scroll-up scroll-down)"
+        }
+        if number && arg is .None { return "`${id}` `${action}` takes a whole number" }
+        if !number && arg is .Some(_) { return "`${id}` `${action}` takes no number" }
+        why = b.act(n, module, action, arg, 1)
+    }
+    if why == "" { "" } else { "`${id}` ${action}: ${why}" }
+}

@@ -1,0 +1,232 @@
+/// What the pointer and requests make the modules do.
+namespace scootbar.bar
+
+priv fn fixed(word: u32) -> i64 { word.to_i32().to_i64() >> 8 }
+
+pub fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    match e.opcode {
+        0 => b.pointer.enter(b.link.wire.word(e, 1), fixed(b.link.wire.word(e, 2)))
+        1 => b.pointer.enter(0, b.pointer.at)
+        2 => b.pointer.at = fixed(b.link.wire.word(e, 1))
+        3 => {
+            let (button, down) = (b.link.wire.word(e, 2), b.link.wire.word(e, 3) == 1)
+            if down { b.pointer.press(button, b.under()) } else if b.pointer.release(button, b.under()) is .Some((m, trigger)) { b.fire(m, trigger, 1) }
+        }
+        // Axis 0 is the vertical one.
+        4 => if b.link.wire.word(e, 1) == 0 { b.pointer.slid(b.link.wire.word(e, 2).to_i32()) }
+        8 => if b.link.wire.word(e, 0) == 0 { b.pointer.turned(b.link.wire.word(e, 1).to_i32().to_i64() * 120) }
+        9 => if b.link.wire.word(e, 0) == 0 { b.pointer.turned(b.link.wire.word(e, 1).to_i32().to_i64()) }
+        7 => b.pointer.lifted()
+        5 => {
+            let steps = b.pointer.scrolled()
+            if steps != 0 && b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
+        }
+        _ => {}
+    }
+    if e.opcode < 3 { for n in 0..b.screens.len() { b.light_up(n) } }
+}
+
+/// The output the pointer is on.
+priv fn Bar.pointed(b: Bar) -> Option<u64> {
+    let over = b.pointer.over
+    if over == 0 { .None } else { b.screens.find_index { o => o.surface == over } }
+}
+
+/// The module the pointer is on.
+priv fn Bar.under(b: Bar) -> Option<scootbar.module.Module> { if b.pointed() is .Some(n) { b.screens[n].under(b.pointer.at) } else { .None } }
+
+/// Tints what the pointer is on, if the config binds something to it.
+pub fn Bar.light_up(mut b: Bar, n: u64) {
+    let lit: Option<scootbar.module.Module> = .None
+    if b.pointed() == Option<u64>.Some(n) && b.under() is .Some(m) && b.config.tinted(m) { lit = .Some(m) }
+    if lit == b.screens[n].now.lit { return }
+    b.screens[n].now.lit = lit
+    b.screens[n].dirty = true
+}
+
+/// The pointer did `trigger` to `m`: what the config says, or what the module
+/// does by itself.
+priv fn Bar.fire(mut b: Bar, m: scootbar.module.Module, trigger: scootbar.module.Trigger, steps: i64) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let .Some(n) = b.pointed() else { return }
+    let why = if b.config.bound(m, trigger) is .Some(i) { b.perform(n, i, steps) } else { b.by_itself(n, m, trigger, steps) }
+    if why == "" { return }
+    let now = std.sys.Clock.now()
+    if b.grumbled is .Some(last) && now < last + 1_000_000_000 {
+        b.unsaid += 1
+        return
+    }
+    let more = if b.unsaid > 0 { " (${b.unsaid} more since)" } else { "" }
+    b.grumbled = .Some(now)
+    b.unsaid = 0
+    std.os.write_stderr(std.bytes.of_str("scootbar: on-${trigger.name()} on the ${b.config.name(m)} module: ${why}${more}\n"))
+}
+
+/// Does what binding `i` says, on output `n`. Returns why not.
+pub fn Bar.perform(mut b: Bar, n: u64, i: u64, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let m = b.config.binds[i].module
+    match b.config.binds[i].does {
+        .Act(action, arg) => b.act(n, m, action, arg, steps)
+        .Run(argv) => b.modules.launcher.launch(argv, [], std.sys.Clock.now())
+        .Quit => quit_scoot()
+    }
+}
+
+/// Ends the scoot session. Returns why not.
+priv fn quit_scoot() -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(path) = scootkit.control.scoot_path() else { return "cannot reach scoot: neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set" }
+    let why = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"quit\"}\n")
+    if why == "" { "" } else { "scoot refused quit: ${why}" }
+}
+
+/// Has the notification center open or close, under bell `m`.
+priv fn Bar.open_center(mut b: Bar, n: u64, m: scootbar.module.Module) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let argv: Vec<str> = ["scootnotify", "msg", "center", "toggle", "--edge", if b.screens[n].stand.bottom { "bottom" } else { "top" }]
+    if b.screens[n].title.len() > 0 {
+        argv.push("--output")
+        argv.push(b.screens[n].title.to_str() ?? "")
+    }
+    let extra: Vec<str> = []
+    if b.screens[n].slot(m) is .Some(i) {
+        let (from, to) = b.screens[n].logical(i)
+        let (wide, _) = b.screens[n].extent()
+        let middle = b.screens[n].stand.margin[3] + from + (to - from) / 2
+        if middle <= wide { extra.push("SCOOTNOTIFY_BELL=${middle},${wide}") }
+    }
+    b.modules.launcher.launch(argv, extra, std.sys.Clock.now())
+}
+
+/// Where the pointer is in `m` on output `n`, from what it shows on, in device
+/// pixels.
+priv fn Bar.inside(b: Bar, n: u64, m: scootbar.module.Module) -> i64 {
+    let .Some(slot) = b.screens[n].slot(m) else { return -1 }
+    b.screens[n].device_at(b.pointer.at) - b.screens[n].items[slot].span.lo - b.screens[n].device(b.config.look.padding)
+}
+
+/// What `trigger` does to `m` when the config says nothing. Returns why not.
+priv fn Bar.by_itself(mut b: Bar, n: u64, m: scootbar.module.Module, trigger: scootbar.module.Trigger, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    match m {
+        .Workspaces => {
+            if trigger == .Click && b.space_under(n) is .Some(space) { b.activate(space) }
+            ""
+        }
+        .Title => match trigger {
+            .Click => b.act(n, m, "activate", .None, 1)
+            .MiddleClick => if b.config.title.close { b.act(n, m, "close", .None, 1) } else { "" }
+            .RightClick | .ScrollUp | .ScrollDown => ""
+        }
+        .Minimap => match trigger {
+            .Click => {
+                let column = b.modules.minimap.hit(b.config.map, b.screens[n].title, b.inside(n, m), b.screens[n].device_scale)
+                if column > 0 { b.act(n, m, "focus", .Some(column), 1) } else { "" }
+            }
+            .ScrollUp => b.act(n, m, "previous", .None, steps)
+            .ScrollDown => b.act(n, m, "next", .None, steps)
+            .RightClick | .MiddleClick => ""
+        }
+        .Volume | .Microphone => match trigger {
+            .Click => b.act(n, m, "toggle-mute", .None, 1)
+            .ScrollUp => b.act(n, m, "raise", .None, steps)
+            .ScrollDown => b.act(n, m, "lower", .None, steps)
+            .RightClick | .MiddleClick => ""
+        }
+        .Brightness => match trigger {
+            .ScrollUp => b.act(n, m, "raise", .None, steps)
+            .ScrollDown => b.act(n, m, "lower", .None, steps)
+            .Click | .RightClick | .MiddleClick => ""
+        }
+        .Network => if trigger == .Click { b.act(n, m, "menu", .None, 1) } else { "" }
+        .Media => b.by_bus(n, .Media, trigger, steps)
+        .Bluetooth => b.by_bus(n, .Bluetooth, trigger, steps)
+        .Tray => b.by_bus(n, .Tray, trigger, steps)
+        .Custom(i) => {
+            if b.config.customs[i].kind != .Bell { return "" }
+            match trigger {
+                .Click => b.open_center(n, m)
+                .RightClick => b.modules.launcher.launch(["scootnotify", "msg", "dnd", "toggle"], [], std.sys.Clock.now())
+                .MiddleClick | .ScrollUp | .ScrollDown => ""
+            }
+        }
+        .Clock | .Battery | .Power => ""
+    }
+}
+
+priv fn Bar.by_bus(mut b: Bar, n: u64, w: scootbar.buses.Who, trigger: scootbar.module.Trigger, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let (action, arg) = b.modules.buses.by_itself(w, trigger, b.inside(n, w.module()), scootkit.art.side(b.screens[n].em()))
+    if action == "" { "" } else { b.act(n, w.module(), action, arg, steps) }
+}
+
+/// Runs an action of `m` on output `n`. Returns why not.
+pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: Option<i64>, steps: i64) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, std.sys.Clock, dbus.sys.Sys } {
+    match m {
+        .Workspaces => {
+            let (to, why) = b.screens[n].space(action, arg, steps)
+            if to is .Some(space) { b.activate(space) }
+            why
+        }
+        .Title => b.act_on_window(n, action, arg)
+        .Minimap => b.modules.minimap.act(b.screens[n].title, action, arg, steps)
+        .Volume => b.modules.volume.act(action, arg, steps)
+        .Microphone => b.modules.microphone.act(action, arg, steps)
+        .Brightness => {
+            let why = b.modules.light.act(b.config.light, action, arg, steps)
+            b.modules.look_at_light(b.config)
+            why
+        }
+        .Network => b.modules.network.act(b.config.network, action, arg)
+        .Media => b.modules.buses.act(.Media, action, arg, steps, b.config)
+        .Bluetooth => b.modules.buses.act(.Bluetooth, action, arg, steps, b.config)
+        .Tray => b.modules.buses.act(.Tray, action, arg, steps, b.config)
+        .Power => b.act_on_power(action)
+        .Clock | .Battery | .Custom(_) => "no such action"
+    }
+}
+
+priv fn Bar.act_on_power(mut b: Bar, action: str) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let .Some(row) = scootbar.power.ROWS.find_index({ r => r == action }) else { return "this bar has no popups yet" }
+    let (what, why) = b.modules.power.press(b.config.power, row)
+    b.modules.look_at_power(b.config)
+    if why != "" { return why }
+    let failed = match what {
+        .Run => b.modules.launcher.launch(b.config.power.commands[row], [], std.sys.Clock.now())
+        .Quit => quit_scoot()
+        _ => ""
+    }
+    if failed != "" { std.os.write_stderr(std.bytes.of_str("scootbar: staged action on the power module: ${failed}\n")) }
+    ""
+}
+
+priv fn Bar.act_on_window(mut b: Bar, n: u64, action: str, arg: Option<i64>) -> str {
+    let close = action == "close"
+    if !close && action != "activate" { return "no such action" }
+    if arg is .Some(_) { return "takes no number" }
+    if close && !b.config.title.close { return "closing is off: set window-title.allow-close = true" }
+    let window = b.windows.focus(b.screens[n].id)
+    if window == 0 { return "no focused window on this output" }
+    if !close && b.link.seat == 0 { return "no seat to activate on" }
+    // The list has ended: its windows take no more requests.
+    if b.link.toplevels == 0 { return "" }
+    b.link.wire.begin(window, if close { 5 } else { 4 })
+    if !close { b.link.wire.uint(b.link.seat) }
+    b.link.wire.end()
+    ""
+}
+
+/// The workspace under the pointer on output `n`, unless it is the active one.
+priv fn Bar.space_under(b: Bar, n: u64) -> Option<u32> {
+    let .Some(slot) = b.screens[n].slot(.Workspaces) else { return .None }
+    let span = b.screens[n].items[slot].span
+    let x = b.screens[n].device_at(b.pointer.at) - span.lo
+    if x < 0 || x >= span.hi - span.lo { return .None }
+    let row = scootbar.pill.Row.of(b.screens[n], b.config.look)
+    // The active one's pill may reach past its number.
+    if row.pill(b.painter.text, b.screens[n].label, b.screens[n].active, span.hi - span.lo) is .Some(pill) && x >= pill.x.lo && x < pill.x.hi { return .None }
+    let .Some(i) = row.hit(b.painter.text, b.screens[n].label, b.screens[n].handles.len(), x) else { return .None }
+    if b.screens[n].active == Option<u64>.Some(i) { .None } else { .Some(b.screens[n].handles[i]) }
+}
+
+/// Switches to a workspace, unless the compositor took it or its manager away.
+priv fn Bar.activate(mut b: Bar, handle: u32) {
+    if b.link.manager == 0 || !b.spaces.alive(handle) { return }
+    b.link.wire.call(handle, 1)
+    b.link.wire.call(b.link.manager, 0)
+}

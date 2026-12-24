@@ -13,48 +13,36 @@ pub fn built_in(mut c: scootbar.config.Config) {
     c.bluetooth.connected_only = true
 }
 
-pub fn is_mine(key: str) -> bool { key.starts_with("media.") || key.starts_with("bluetooth.") || key.starts_with("tray.") }
-
-pub fn set(mut c: scootbar.config.Config, key: str, value: toml.Value) fails { scootbar.config.Refused } {
-    if key == "tray.scroll-convention" {
-        c.tray.qt = scootbar.config.one_of(key, value, ["gtk", "qt"])? == 1
-    } else if key.starts_with("media.") {
-        let s = std.mem.take(mut c.media)
-        media(mut c, mut s, key, key.replace("media.", ""), value)?
-        c.media = s
-    } else if key.starts_with("bluetooth.") {
-        let s = std.mem.take(mut c.bluetooth)
-        bluetooth(mut c, mut s, key, key.replace("bluetooth.", ""), value)?
-        c.bluetooth = s
-    } else { return scootbar.config.unknown(key)? }
-}
-
-priv fn media(mut c: scootbar.config.Config, mut s: scootbar.media.Settings, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
-    if option == "player" {
-        s.player = scootbar.config.text(key, value)?
-        let good = s.player != "" && s.player.len() <= 200
-        for b in std.bytes.of_str(s.player) { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == '.') { good = false } }
-        if !good { fail scootbar.config.Refused { why: "'${key}': takes a player's name as on the bus (`spotify` for org.mpris.MediaPlayer2.spotify), letters, digits, `_`, `-` and `.`, not `${s.player}`" } }
+pub fn media(mut s: scootbar.media.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { scootbar.config.Refused } {
+    match option {
+        "player" => {
+            s.player = scootbar.config.text(key, value)?
+            let good = s.player != "" && s.player.len() <= 200
+            for b in std.bytes.of_str(s.player) { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == '.') { good = false } }
+            if !good { fail scootbar.config.Refused { why: "'${key}': takes a player's name as on the bus (`spotify` for org.mpris.MediaPlayer2.spotify), letters, digits, `_`, `-` and `.`, not `${s.player}`" } }
+        }
+        "max-width" => s.max_width = scootbar.config.whole(key, value, 1, 4096)?
+        "show-text" => s.show_text = scootbar.config.flag(key, value)?
+        "icon" => s.icon.glyph = scootbar.config.glyph(key, value)?
+        "icon-path" => s.icon.art = scootbar.config.art(mut arts, key, value)?
+        "icon-playing" => s.playing = scootbar.config.glyph(key, value)?
+        "icon-paused" => s.paused = scootbar.config.glyph(key, value)?
+        _ => return scootbar.config.unknown(key)?
     }
-    else if option == "max-width" { s.max_width = scootbar.config.whole(key, value, 1, 4096)? }
-    else if option == "show-text" { s.show_text = scootbar.config.flag(key, value)? }
-    else if option == "icon" { s.icon.glyph = scootbar.config.glyph(key, value)? }
-    else if option == "icon-path" { s.icon.art = c.art(key, value)? }
-    else if option == "icon-playing" { s.playing = scootbar.config.glyph(key, value)? }
-    else if option == "icon-paused" { s.paused = scootbar.config.glyph(key, value)? }
-    else { return scootbar.config.unknown(key)? }
 }
 
-priv fn bluetooth(mut c: scootbar.config.Config, mut s: scootbar.bluetooth.Settings, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
-    if option == "menu-command" { s.menu = scootbar.config.arguments(key, value)? }
-    else if option == "show-text" { s.show_text = scootbar.config.flag(key, value)? }
-    else if option == "connected-only" { s.connected_only = scootbar.config.flag(key, value)? }
-    else if option == "icon" { s.icon.glyph = scootbar.config.glyph(key, value)? }
-    else if option == "icon-path" { s.icon.art = c.art(key, value)? }
-    else if option == "icon-off" { s.off = scootbar.config.glyph(key, value)? }
-    else if option == "icon-on" { s.on = scootbar.config.glyph(key, value)? }
-    else if option == "icon-connected" { s.connected = scootbar.config.glyph(key, value)? }
-    else { return scootbar.config.unknown(key)? }
+pub fn bluetooth(mut s: scootbar.bluetooth.Settings, mut arts: scootkit.art.Arts, option: str, key: str, value: toml.Value) fails { scootbar.config.Refused } {
+    match option {
+        "menu-command" => s.menu = scootbar.config.arguments(key, value)?
+        "show-text" => s.show_text = scootbar.config.flag(key, value)?
+        "connected-only" => s.connected_only = scootbar.config.flag(key, value)?
+        "icon" => s.icon.glyph = scootbar.config.glyph(key, value)?
+        "icon-path" => s.icon.art = scootbar.config.art(mut arts, key, value)?
+        "icon-off" => s.off = scootbar.config.glyph(key, value)?
+        "icon-on" => s.on = scootbar.config.glyph(key, value)?
+        "icon-connected" => s.connected = scootbar.config.glyph(key, value)?
+        _ => return scootbar.config.unknown(key)?
+    }
 }
 
 /// Once all is read: refuses two icons for one thing, and gives media its own
@@ -62,8 +50,8 @@ priv fn bluetooth(mut c: scootbar.config.Config, mut s: scootbar.bluetooth.Setti
 /// moves.
 pub fn check(mut c: scootbar.config.Config) fails { scootbar.config.Refused } {
     for (key, what, icon) in [("media.icon", "a player", c.media.icon), ("bluetooth.icon", "bluetooth", c.bluetooth.icon)] {
-        if icon.glyph != 0 && icon.art != scootbar.view.NO_ART { fail scootbar.config.Refused { why: "'${key}-path': ${what} shows one icon: it cannot be set with ${key}" } }
+        scootbar.config.one_icon(key, what, icon.glyph != 0, icon.art)?
     }
-    if !c.places.any({ p => p.module == scootbar.config.MEDIA }) { return }
+    if !c.placed(.Media) { return }
     c.media.own = [c.arts.add(scootbar.media.PLAY) ?? scootbar.view.NO_ART, c.arts.add(scootbar.media.PAUSE) ?? scootbar.view.NO_ART]
 }

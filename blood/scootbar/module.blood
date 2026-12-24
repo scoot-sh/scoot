@@ -1,0 +1,175 @@
+/// The modules there are: what each is called and what it can be told to do. A
+/// new one is a variant here, and `match` then names every place that must say
+/// what it means there.
+namespace scootbar.module
+
+@derive(Copy, Eq)
+pub enum Module {
+    Workspaces
+    Clock
+    Battery
+    Volume
+    Microphone
+    Brightness
+    Title
+    Minimap
+    Network
+    Media
+    Bluetooth
+    Tray
+    /// The power menu, not the battery.
+    Power
+    /// One the config defines, by its place among those.
+    Custom(u64)
+}
+
+/// All but the config's own, as error messages list them.
+pub const BUILT_IN: [Module; 13] = [
+    Module.Workspaces, Module.Clock, Module.Battery, Module.Volume, Module.Microphone, Module.Brightness, Module.Title,
+    Module.Minimap, Module.Network, Module.Media, Module.Bluetooth, Module.Tray, Module.Power
+]
+
+/// What the config calls it. The config's own are named there.
+pub fn Module.name(m: Module) -> str {
+    match m {
+        .Workspaces => "workspaces"
+        .Clock => "clock"
+        .Battery => "battery"
+        .Volume => "volume"
+        .Microphone => "microphone"
+        .Brightness => "brightness"
+        .Title => "window-title"
+        .Minimap => "minimap"
+        .Network => "network"
+        .Media => "media"
+        .Bluetooth => "bluetooth"
+        .Tray => "tray"
+        .Power => "power"
+        .Custom(_) => ""
+    }
+}
+
+pub fn Module.of(name: str) -> Option<Module> {
+    for m in BUILT_IN { if m.name() == name { return .Some(m) } }
+    .None
+}
+
+/// Its own actions; `#` marks one that takes a number.
+priv fn marked(m: Module) -> str {
+    match m {
+        .Workspaces => "activate# activate-position# previous next"
+        .Volume | .Microphone => "raise lower toggle-mute set#"
+        .Brightness => "raise lower set#"
+        .Title => "activate close"
+        .Minimap => "focus# previous next"
+        .Network => "menu connect#"
+        .Media => "play-pause next previous"
+        .Bluetooth => "toggle menu"
+        .Tray => "activate# secondary# wheel-up# wheel-down# menu# menu-select# menu-drill# menu-back"
+        .Power => "lock logout suspend reboot poweroff popup"
+        .Clock | .Battery | .Custom(_) => ""
+    }
+}
+
+/// Its actions, as a list for people.
+pub fn Module.actions(m: Module) -> str { marked(m).replace("#", "") }
+
+/// Whether it has `action`, and then whether that takes a number.
+pub fn Module.takes(m: Module, action: str) -> Option<bool> {
+    // The mark is this list's own, no part of a name.
+    if action == "" || action.contains("#") { return .None }
+    for a in std.text.split(marked(m), " ") {
+        if a == action { return .Some(false) }
+        if a == "${action}#" { return .Some(true) }
+    }
+    .None
+}
+
+/// How many there can be: `custom.MAX` more than are built in.
+pub const COUNT: u64 = 45
+
+/// Its row in a table of all, which only the tables here and in `modules` use.
+pub fn Module.row(m: Module) -> u64 {
+    match m {
+        .Workspaces => 0
+        .Clock => 1
+        .Battery => 2
+        .Volume => 3
+        .Microphone => 4
+        .Brightness => 5
+        .Title => 6
+        .Minimap => 7
+        .Network => 8
+        .Media => 9
+        .Bluetooth => 10
+        .Tray => 11
+        .Power => 12
+        .Custom(i) => 13 + i
+    }
+}
+
+/// A count for each module.
+@derive(Copy)
+pub struct Marks { priv of: [u64; 45] = [0; 45] }
+
+pub fn Marks.none() -> Marks { Marks {} }
+
+/// All at one, which nothing that was never drawn is.
+pub fn Marks.fresh() -> Marks { Marks { of: [1; 45] } }
+
+pub fn Marks.at(k: Marks, m: Module) -> u64 { k.of[m.row()] }
+
+pub fn Marks.bump(mut k: Marks, m: Module) { k.of[m.row()] += 1 }
+
+/// A length for each module.
+@derive(Copy, Eq)
+pub struct Rooms { priv of: [i64; 45] = [0; 45] }
+
+pub fn Rooms.none() -> Rooms { Rooms {} }
+
+pub fn Rooms.at(r: Rooms, m: Module) -> i64 { r.of[m.row()] }
+
+pub fn Rooms.set(mut r: Rooms, m: Module, to: i64) { r.of[m.row()] = to }
+
+/// Some of the modules.
+@derive(Copy, Eq)
+pub struct Set { priv bits: u64 = 0 }
+
+pub fn Set.none() -> Set { Set {} }
+
+pub fn Set.has(s: Set, m: Module) -> bool { s.bits >> m.row() & 1 != 0 }
+
+pub fn Set.add(mut s: Set, m: Module) { s.bits |= 1 << m.row() }
+
+pub fn Set.drop(mut s: Set, m: Module) { if s.has(m) { s.bits ^= 1 << m.row() } }
+
+pub fn Set.empty(s: Set) -> bool { s.bits == 0 }
+
+/// What the pointer can do to a module.
+@derive(Copy, Eq)
+pub enum Trigger {
+    Click
+    RightClick
+    MiddleClick
+    ScrollUp
+    ScrollDown
+}
+
+pub const TRIGGERS: [Trigger; 5] = [Trigger.Click, Trigger.RightClick, Trigger.MiddleClick, Trigger.ScrollUp, Trigger.ScrollDown]
+
+pub fn Trigger.name(t: Trigger) -> str {
+    match t {
+        .Click => "click"
+        .RightClick => "right-click"
+        .MiddleClick => "middle-click"
+        .ScrollUp => "scroll-up"
+        .ScrollDown => "scroll-down"
+    }
+}
+
+pub fn Trigger.of(name: str) -> Option<Trigger> {
+    for t in TRIGGERS { if t.name() == name { return .Some(t) } }
+    .None
+}
+
+pub fn Trigger.scrolls(t: Trigger) -> bool { t is .ScrollUp | .ScrollDown }

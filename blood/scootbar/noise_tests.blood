@@ -50,7 +50,7 @@ test "any config is taken or refused with a reason" {
         let d = bent(mut t, CONFIG, "[]\"'=#.,-_0189abemn\n ")
         try {
             let c = scootbar.config.parse(d)?
-            c.look.height >= 1 && c.look.height <= 1024 && c.places.len() <= scootbar.config.COUNT && c.battery.warn >= c.battery.urgent
+            c.stand.height >= 1 && c.stand.height <= 1024 && c.places.len() <= scootbar.module.COUNT && c.battery.warn >= c.battery.urgent
         } catch { scootbar.config.Refused { why } => why.len() > 0 }
     }
 }

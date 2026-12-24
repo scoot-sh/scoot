@@ -1,0 +1,159 @@
+/// How the bar looks and where it stands: the `[bar]`, `[colors]` and
+/// `[workspaces]` tables.
+namespace scootbar.style
+
+@derive(Copy, Eq)
+pub enum Shape {
+    Rect
+    Pill
+    Circle
+    Square
+}
+
+/// Whether the active workspace's pill has to be as wide as it is tall.
+pub fn Shape.wide(s: Shape) -> bool { s is .Circle | .Square }
+
+/// Where a bar stands on its output, and how large it is.
+@derive(Copy, Eq)
+pub struct Stand {
+    pub bottom: bool = false
+    pub layer: u32 = 2
+    pub exclusive: bool = true
+    pub height: i64 = 28
+    /// Top, right, bottom, left.
+    pub margin: [i64; 4] = [0, 0, 0, 0]
+    /// The margin follows the compositor's layout gap.
+    pub follow_gap: bool = false
+    pub font_size: i64 = 14
+}
+
+@derive(Eq)
+pub struct Look {
+    pub radius: i64 = 0
+    pub alpha: u32 = 255
+    pub padding: i64 = 8
+    pub spacing: i64 = 0
+    pub background: scootkit.tile.Color = scootkit.tile.Color { r: 0x1e, g: 0x1e, b: 0x2e }
+    pub foreground: scootkit.tile.Color = scootkit.tile.Color { r: 0xcd, g: 0xd6, b: 0xf4 }
+    pub accent: scootkit.tile.Color = scootkit.tile.Color { r: 0xf9, g: 0xe2, b: 0xaf }
+    /// A module that can be clicked, under the pointer; unsaid, the accent.
+    pub hover: Option<scootkit.tile.Color> = .None
+    pub urgent: scootkit.tile.Color = scootkit.tile.Color { r: 0xf3, g: 0x8b, b: 0xa8 }
+    pub dim: scootkit.tile.Color = scootkit.tile.Color { r: 0x6c, g: 0x70, b: 0x86 }
+    pub pill: Shape = .Square
+    pub pill_radius: i64 = 3
+    pub pill_inset: i64 = 6
+    pub item_gap: i64 = 3
+    pub disc: bool = true
+}
+
+/// A color by what a view says of itself.
+pub fn Look.ink(l: Look, class: scootbar.view.Class) -> scootkit.tile.Color {
+    match class { .Normal => l.foreground, .Warn => l.accent, .Urgent => l.urgent, .Muted => l.dim }
+}
+
+pub const MAX: i64 = 1024
+/// The compositor's layout gap when nobody answers.
+pub const GAP: i64 = 12
+
+/// The keys an output may have its own of. False if `option` is none of them.
+pub fn Stand.set(mut s: Stand, key: str, option: str, value: toml.Value) -> bool fails { scootbar.config.Refused } {
+    match option {
+        "edge" => s.bottom = scootbar.config.one_of(key, value, ["top", "bottom"])? == 1
+        "layer" => s.layer = scootbar.config.one_of(key, value, ["bottom", "top", "overlay"])?.to_u32() + 1
+        "exclusive" => s.exclusive = scootbar.config.flag(key, value)?
+        "height" => s.height = scootbar.config.whole(key, value, 1, MAX)?
+        "font-size" => s.font_size = scootbar.config.whole(key, value, 1, 256)?
+        "margin" => {
+            s.follow_gap = value is .Str { v } && v == "gap"
+            s.margin = if s.follow_gap { [GAP, GAP, GAP, GAP] } else { margin(key, value)? }
+        }
+        _ => return false
+    }
+    true
+}
+
+pub fn set_bar(mut c: scootbar.config.Config, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
+    if c.stand.set(key, option, value)? { return }
+    match option {
+        "radius" => c.look.radius = scootbar.config.whole(key, value, 0, MAX / 2)?
+        "opacity" => c.look.alpha = opacity(key, value)?
+        "font" => c.font = scootbar.config.text(key, value)?
+        "padding" => c.look.padding = scootbar.config.whole(key, value, 0, MAX)?
+        "spacing" => c.look.spacing = scootbar.config.whole(key, value, 0, MAX)?
+        _ => return scootbar.config.unknown(key)?
+    }
+}
+
+pub fn set_colors(mut l: Look, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
+    match option {
+        "background" => l.background = color(key, value)?
+        "foreground" => l.foreground = color(key, value)?
+        "accent" => l.accent = color(key, value)?
+        "hover" => l.hover = .Some(color(key, value)?)
+        "urgent" => l.urgent = color(key, value)?
+        "dim" => l.dim = color(key, value)?
+        _ => return scootbar.config.unknown(key)?
+    }
+}
+
+pub fn set_workspaces(mut l: Look, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
+    match option {
+        "pill-shape" => {
+            let shapes: [Shape; 4] = [.Rect, .Pill, .Circle, .Square]
+            l.pill = shapes[scootbar.config.one_of(key, value, ["rect", "pill", "circle", "square"])?]
+        }
+        "pill-radius" => l.pill_radius = scootbar.config.whole(key, value, 0, MAX / 2)?
+        "pill-inset" => l.pill_inset = scootbar.config.whole(key, value, 0, MAX)?
+        "item-gap" => l.item_gap = scootbar.config.whole(key, value, 1, 8)?
+        "disc" => l.disc = scootbar.config.flag(key, value)?
+        _ => return scootbar.config.unknown(key)?
+    }
+}
+
+priv fn opacity(key: str, value: toml.Value) -> u32 fails { scootbar.config.Refused } {
+    let x: f64 = match value {
+        .Float { v } => v
+        .Int { v } => v.to_f64()
+        _ => -1.0
+    }
+    if x >= 0.0 && x <= 1.0 { return (x * 255.0 + 0.5).to_u32() }
+    fail scootbar.config.Refused { why: "'${key}': takes a number from 0 (transparent) to 1 (opaque)" }
+}
+
+/// One number, or one to four with commas between them, as in CSS.
+priv fn margin(key: str, value: toml.Value) -> [i64; 4] fails { scootbar.config.Refused } {
+    let sides: Vec<i64> = []
+    if value is .Int { v } { sides.push(v) }
+    if value is .Str { v } {
+        for part in v.split(",") {
+            let digits = part.len() > 0
+            for c in std.bytes.of_str(part) { if c < '0' || c > '9' { digits = false } }
+            sides.push(if digits { std.num.parse_i64(part) ?? -1 } else { -1 })
+        }
+    }
+    let good = sides.len() >= 1 && sides.len() <= 4
+    for s in sides { if s < 0 || s > MAX { good = false } }
+    if !good { fail scootbar.config.Refused { why: "'${key}': takes one to four whole numbers up to ${MAX} separated by commas, one number alone, or \"gap\"" } }
+    let n = sides.len()
+    let top = sides[0]
+    let right = if n > 1 { sides[1] } else { top }
+    [top, right, if n > 2 { sides[2] } else { top }, if n > 3 { sides[3] } else { right }]
+}
+
+priv fn nibble(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}
+
+pub fn color(key: str, value: toml.Value) -> scootkit.tile.Color fails { scootbar.config.Refused } {
+    if value is .Str { v } && v.len() == 7 && v.byte(0) == '#' {
+        let n: [u8; 6] = [0, 0, 0, 0, 0, 0]
+        let good = true
+        for i in 0..6 { if nibble(v.byte(i + 1)) is .Some(x) { n[i] = x } else { good = false } }
+        if good { return scootkit.tile.Color { r: n[0] * 16 + n[1], g: n[2] * 16 + n[3], b: n[4] * 16 + n[5] } }
+    }
+    fail scootbar.config.Refused { why: "'${key}': takes a color as #rrggbb" }
+}
