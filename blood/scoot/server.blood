@@ -102,7 +102,6 @@ pub struct Refused { pub why: str }
 const INPUT: u64 = 16_384
 /// Descriptors for all but pools: clients, sockets, what the system wants.
 const SPARE_FDS: u64 = 160
-const MAX_CHILDREN: u64 = 64
 
 pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs } fails { Refused, std.os.Errno } {
     let files = scoot.sys.prepare()
@@ -310,7 +309,6 @@ fn Server.bury(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
 
 pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
     if argv.len() == 0 { return "an empty command starts nothing" }
-    if s.children.len() >= MAX_CHILDREN { return "too many commands are running" }
     try {
         // It may bring its own window to the front.
         let told = s.told.clone()
@@ -318,9 +316,12 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
-        let child = scootkit.proc.start(argv, told, false)?
-        s.world.token_is_for(child.pid)
-        s.children.push(child)
+        let c = scootkit.proc.aloud(argv, told)?
+        // They are looked after by the clock. A session may start hundreds, and
+        // the locker must always start.
+        if c.ended >= 0 { scoot.sys.close(std.mem.replace(mut c.ended, -1)) }
+        s.world.token_is_for(c.pid)
+        s.children.push(c)
         ""
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
 }
