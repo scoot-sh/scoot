@@ -73,6 +73,22 @@ test "love decides between likes, never over a better match" {
     assert order(Table.of(entries(["B", "a", "C"]), scootlaunch.history.History.new(), 0), "") == "102"
 }
 
+test "love is bounded, a poor match is still one, and likes keep their order" {
+    // 25 against 18, and love gives a quarter of the best at most.
+    let past = scootlaunch.history.read(b"x a\t99999\t1000")
+    assert order(Table.of(entries(["ab", "x a"]), past, 1000), "a") == "01"
+    assert scored("xxxxxa", "a") == 0 && order(Table.of(entries(["xxxxxa", "b"]), scootlaunch.history.History.new(), 0), "a") == "0"
+    let names: Vec<str> = []
+    for i in 0..200 { names.push(if i % 3 == 0 { "same" } else if i % 3 == 1 { "a same" } else { "asame" }) }
+    let f = Finder.new()
+    let t = Table.of(entries(names.view_of()), scootlaunch.history.History.new(), 0)
+    for q in ["s", ""] {
+        f.find(std.bytes.of_str(q), t)
+        assert f.found.len() == 200
+        for i in 1..200 { if f.found[i] % 3 == f.found[i - 1] % 3 { assert f.found[i] > f.found[i - 1] } }
+    }
+}
+
 test "an action is found by its own name and its entry comes once" {
     let e = scootlaunch.entry.Entry { id: "f", name: "Fox", generic: "Web", keywords: ["net", "www"], exec: ["foot", "/bin/run"], terminal: true, actions: [scootlaunch.entry.Action { id: "p", name: "Private", exec: [] }] }
     let t = Table.of([e], scootlaunch.history.History.new(), 0)

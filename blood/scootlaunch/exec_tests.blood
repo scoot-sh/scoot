@@ -7,7 +7,7 @@ priv fn told(raw: str, terminal: bool, lenient: bool) -> str {
 
 test "commands as the specification has them" {
     for (raw, want) in [
-        ("foo  a\tb ", "<foo><a><b>"), ("foo %U %f%F", "<foo>"), ("foo a%Ub", "<foo><ab>"), ("foo %i", "<foo><--icon><ic on>"), ("foo a%i", "<foo><aic on>")
+        ("foo  a\tb ", "<foo><a><b>"), ("foo %U %f%F", "<foo>"), ("foo a%Ub", "<foo><ab>"), ("foo %i", "<foo><--icon><ic on>"), ("foo a%i", "<foo><aic on>"), (r#"foo %i"x""#, "<foo><ic onx>")
         ("foo %c %k %%", "<foo><N %f></p><%>"), (r#""a b"c d"#, "<a bc><d>"), (r#"foo "" "%%""#, "<foo><><%>"), (r#"foo "\\\\ \\$ \\""x"#, r#"<foo><\ $ "x>"#)
         (r"foo\sbar", "<foo><bar>"), ("é %d%D%n%N%v%m", "<é>")
         ("", "Exec has no arguments"), (" %f %U", "Exec has no arguments"), ("a=b", "executable contains `=` in Exec"), ("%f a=b", "executable contains `=` in Exec")

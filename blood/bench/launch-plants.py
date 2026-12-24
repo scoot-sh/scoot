@@ -21,6 +21,7 @@ def tests():
     for d, more in (("scootlaunch", []), ("scootkit", ["-k", "desktop"])):
         r = sh(["blood", "test", "."] + more + ["--timeout", "60"], d)
         said = (r.stdout + r.stderr).splitlines()
+        if any("timed out" in l for l in said): return ["hangs, and is stopped"]
         if not any("refused=0" in l for l in said): return "unfit: " + "\n".join(said)[:600]
         out += [l.split("(")[0].strip() for l, n in zip(said, said[1:]) if n.startswith("  fail")]
         if r.returncode and not out: return "unfit: " + "\n".join(said)[:600]

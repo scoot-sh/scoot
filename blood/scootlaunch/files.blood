@@ -132,7 +132,7 @@ pub struct Unread { pub why: str }
 
 /// Reads a whole file into `bytes`; how long it is. One that is a pipe by now
 /// must not hold us up.
-priv fn load(path: str, mut bytes: Vec<u8>) -> u64 needs { std.os.Libc } fails { Unread } {
+fn load(path: str, mut bytes: Vec<u8>) -> u64 needs { std.os.Libc } fails { Unread } {
     let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { code } => fail Unread { why: "cannot open: ${told(code)}" } }
     let (n, why) = (0u64, "")
     try {

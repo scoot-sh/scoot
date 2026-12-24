@@ -1,0 +1,77 @@
+namespace scootlaunch.files
+
+priv fn put(path: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(path, std.bytes.of_str("[Desktop Entry]\nType=Application\nName=${name}\nExec=x\n"))?
+}
+
+/// What was found and said, without the folder it was in.
+priv fn told_of(d: str, p: Places) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    let ix = index(p)
+    let out = ""
+    for e in ix.entries { out.push("${e.id}=${e.name} ") }
+    for n in ix.notes { out.push("|${n.replace(d, "")}") }
+    out
+}
+
+test "folders name their files, the first of an id wins, and links are followed once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            for f in ["one", "one/applications", "one/applications/kde", "two", "two/applications", "away"] { std.sys.Fs.create_dir("${d}/${f}")? }
+            put("${d}/one/applications/a.desktop", "A")?
+            put("${d}/one/applications/kde/b.desktop", "B")?
+            put("${d}/one/applications/.desktop", "no")?
+            put("${d}/one/applications/a.txt", "no")?
+            put("${d}/two/applications/a.desktop", "late")?
+            put("${d}/two/applications/kde-b.desktop", "late")?
+            put("${d}/away/c.desktop", "C")?
+            std.sys.Fs.symlink("${d}/away/c.desktop", "${d}/two/applications/c.desktop")?
+            std.sys.Fs.symlink("${d}/away", "${d}/two/applications/in")?
+            std.sys.Fs.symlink("..", "${d}/one/applications/kde/up")?
+            std.sys.Fs.symlink("..", "${d}/one/applications/top")?
+            std.sys.Fs.symlink("/nowhere", "${d}/one/applications/gone.desktop")?
+            let p = Places { data: ["${d}/one", "${d}/./one/", "${d}/none", "${d}/two"] }
+            assert told_of(d, p) == "a.desktop=A c.desktop=C in-c.desktop=C kde-b.desktop=B |/one/applications/gone.desktop: dangling symlink, skipped|/one/applications/top/applications: symlink loop (already visited), skipped|/one/applications/kde/up: symlink loop (already visited), skipped|/two/applications/a.desktop: id `a.desktop` already indexed, the first wins|/two/applications/kde-b.desktop: id `kde-b.desktop` already indexed, the first wins"
+        }?
+    }
+}
+
+test "only so deep" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            let at = "${d}/applications"
+            std.sys.Fs.create_dir(at)?
+            for i in 0..=MAX_DEPTH {
+                at.push("/${i}")
+                std.sys.Fs.create_dir(at)?
+                put("${at}/a.desktop", "${i}")?
+            }
+            assert told_of(d, Places { data: [d.clone()] }) == "0-1-2-3-4-5-6-7-a.desktop=7 0-1-2-3-4-5-6-a.desktop=6 0-1-2-3-4-5-a.desktop=5 0-1-2-3-4-a.desktop=4 0-1-2-3-a.desktop=3 0-1-2-a.desktop=2 0-1-a.desktop=1 0-a.desktop=0 |/applications/0/1/2/3/4/5/6/7/8: deeper than 8, skipped"
+        }?
+    }
+}
+
+test "a pipe holds nobody up, and a file has a bound" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            let _ = std.sys.run_argvs([["mkfifo", "${d}/pipe"]], 1)?
+            let bytes = Vec.zeroed_u8(MAX_FILE + 1)
+            assert (try { let _ = load("${d}/pipe", mut bytes)?; "" } catch { Unread { why } => why }) == "not a regular file"
+            std.sys.Fs.write_atomic("${d}/most", Vec.zeroed_u8(MAX_FILE))?
+            std.sys.Fs.write_atomic("${d}/more", Vec.zeroed_u8(MAX_FILE + 1))?
+            assert load("${d}/most", mut bytes)? == MAX_FILE
+            assert (try { let _ = load("${d}/more", mut bytes)?; "" } catch { Unread { why } => why }) == "larger than 64 KiB"
+        }?
+    }
+}
+
+test "what a TryExec names must be a file that may be run" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            std.sys.Fs.create_dir("${d}/folder")?
+            put("${d}/plain", "")?
+            let _ = std.sys.run_argvs([["install", "-m755", "${d}/plain", "${d}/tool"]], 1)?
+            let path: Vec<str> = ["/none", d.clone()]
+            for (name, want) in [("tool", true), ("tool -x", true), ("plain", false), ("folder", false), ("none", false), ("", true), ("${d}/tool", true), ("${d}/folder", false)] { assert runs(std.bytes.of_str(name), path) == want }
+        }?
+    }
+}
