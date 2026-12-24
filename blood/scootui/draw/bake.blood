@@ -1,0 +1,216 @@
+/// What lies under the words: a picture or the look's own color, a scrim that
+/// is as dark as the words need to be read, and a glow behind the clock.
+/// Nothing of it is stored but how to make it, row by row.
+namespace scootui.draw.bake
+
+/// How much of the scrim there is under the text and at the far side, of 255.
+@derive(Copy)
+priv struct Scrim {
+    text: u32
+    subject: u32
+}
+
+/// The scrim that is laid when nothing weaker lets the words be read.
+priv const STRONGEST: u32 = 217
+
+pub struct Bake {
+    pub width: i64
+    pub height: i64
+    paper: u32
+    accent: scootkit.tile.Color
+    /// The scrim over each column, of 256.
+    weights: Vec<u32>
+    glow: Option<scootui.draw.place.Glow>
+    strength: f32
+    falloff: Vec<f32>
+}
+
+/// The inks the words over it take.
+@derive(Copy, Eq)
+pub struct Inks {
+    pub dark: bool
+    pub colon: scootkit.tile.Color
+}
+
+priv fn word(c: scootkit.tile.Color) -> u32 { c.r.to_u32() << 16 | c.g.to_u32() << 8 | c.b.to_u32() }
+
+priv fn color(c: u32) -> scootkit.tile.Color { scootui.draw.geom.rgb((c >> 16).to_u8(), (c >> 8).to_u8(), c.to_u8()) }
+
+/// The scrim's weight over column `x`: whole under the text, less from 36%
+/// of the way across, least from 72%.
+priv fn weight(x: i64, width: i64, side: scootui.draw.look.Side, s: Scrim) -> u32 {
+    let (text, subject) = (s.text.to_f32(), s.subject.to_f32())
+    let across = (x.to_f32() + 0.5) / width.to_f32()
+    let from = match side {
+        .Left => across * 1000.0
+        .Right => (1.0 - across) * 1000.0
+        .Center => 0.0
+    }
+    let alpha = if from <= 360.0 { text } else if from >= 720.0 { subject } else { text + (subject - text) * (from - 360.0) / (720.0 - 360.0) }
+    (std.f32.clamp(alpha, 0.0, 255.0) / 255.0 * 256.0).round().to_u32()
+}
+
+/// How strong the glow is at `distance` of its radius.
+priv fn falloff(distance: f32) -> f32 {
+    let t = distance * 1000.0
+    if t <= 0.0 { 1.0 } else if t <= 350.0 { ramp(t, 0.0, 350.0, 1.0, 0.7) } else if t <= 700.0 { ramp(t, 350.0, 700.0, 0.7, 0.22) } else if t < 1000.0 { ramp(t, 700.0, 1000.0, 0.22, 0.0) } else { 0.0 }
+}
+
+priv fn ramp(t: f32, from: f32, to: f32, a: f32, b: f32) -> f32 { a + (b - a) * (t - from) / (to - from) }
+
+priv const STEPS: u64 = 4096
+
+/// One pixel that words may stand on.
+@derive(Copy)
+priv struct Sample {
+    x: i64
+    y: i64
+    under: u32
+}
+
+/// Every eighth pixel of `rect`; with `edges`, its last row and column too.
+priv fn sample(rect: scootui.draw.geom.Rect, edges: bool, look: scootui.draw.look.Look, picture: Option<scootui.draw.picture.Picture>, width: i64, height: i64, mut into: Vec<Sample>) {
+    if rect.is_empty() { return }
+    let y = rect.y
+    while y < rect.bottom() {
+        let x = rect.x
+        while x < rect.right() {
+            into.push(Sample { x, y, under: under(look, picture, width, height, x, y) })
+            x = step(x, rect.x, rect.right(), edges)
+        }
+        y = step(y, rect.y, rect.bottom(), edges)
+    }
+}
+
+priv fn step(at: i64, from: i64, to: i64, edges: bool) -> i64 { if edges && at + 8 >= to && at < to - 1 { to - 1 } else { at + 8 } }
+
+priv fn under(look: scootui.draw.look.Look, picture: Option<scootui.draw.picture.Picture>, width: i64, height: i64, x: i64, y: i64) -> u32 {
+    if picture is .Some(p) {
+        let c = p.cover(width, height)
+        p.at(c, c.row(y), x)
+    } else {
+        word(look.background)
+    }
+}
+
+/// Plans the ground for `place`: the weakest scrim that keeps the words at
+/// 4.5 to 1 against it, and the clock's paler colon at 3 to 1.
+pub fn Bake.new(place: scootui.draw.place.Place, look: scootui.draw.look.Look, picture: Option<scootui.draw.picture.Picture>) -> (Bake, Inks) {
+    let light = scootui.draw.geom.Light.new()
+    let dark = light.is_dark(look.background)
+    let (width, height) = (place.width, place.height)
+    let s = if dark { Scrim { text: 140, subject: 64 } } else { Scrim { text: 77, subject: 26 } }
+    if look.high_contrast { s.text = STRONGEST }
+    if place.side == .Center || look.high_contrast { s.subject = s.text }
+    let table: Vec<f32> = Vec.with_capacity(STEPS)
+    for i in 0..STEPS { table.push(falloff((i.to_f32() / STEPS.to_f32()).sqrt())) }
+    let b = Bake {
+        width,
+        height,
+        paper: word(look.background),
+        accent: look.accent,
+        weights: Vec.with_capacity(width.to_u64()),
+        glow: if look.high_contrast { .None } else { place.glow() },
+        strength: (if dark { 51.0 } else { 28.0 }) / 255.0,
+        falloff: table,
+    }
+    b.weigh(place.side, s)
+    let clock: Vec<Sample> = []
+    sample(place.clock, false, look, picture, width, height, mut clock)
+    let words: Vec<Sample> = []
+    sample(place.column, true, look, picture, width, height, mut words)
+    sample(place.time_ink(), true, look, picture, width, height, mut words)
+    if b.glow is .Some(g) && place.column.holds(g.x, g.y) { words.push(Sample { x: g.x, y: g.y, under: under(look, picture, width, height, g.x, g.y) }) }
+    if !look.high_contrast {
+        while !b.reads(place.time_ink(), look, light, clock, words) {
+            if s.text == STRONGEST { break }
+            s.text = if s.text >= 204 { STRONGEST } else { std.num.min(s.text + 13, 204) }
+            // In the middle the scrim is even, but the far side of an uneven
+            // one keeps what it has.
+            b.weigh(place.side, s)
+        }
+    }
+    let colon = b.colon(look, clock)
+    (b, Inks { dark, colon })
+}
+
+priv fn Bake.weigh(mut b: Bake, side: scootui.draw.look.Side, s: Scrim) {
+    b.weights.clear()
+    for x in 0..b.width { b.weights.push(weight(x, b.width, side, s)) }
+}
+
+/// The colon is the text's color at 70% over what is under the clock.
+priv fn Bake.colon(b: Bake, look: scootui.draw.look.Look, clock: Vec<Sample>) -> scootkit.tile.Color {
+    let (r, g, blue) = (0u64, 0u64, 0u64)
+    for s in clock {
+        let c = b.over(s.under, s.x, s.y)
+        r += (c >> 16 & 0xff).to_u64()
+        g += (c >> 8 & 0xff).to_u64()
+        blue += (c & 0xff).to_u64()
+    }
+    let n = std.num.max(clock.len(), 1)
+    scootui.draw.geom.over(scootui.draw.geom.rgb((r / n).to_u8(), (g / n).to_u8(), (blue / n).to_u8()), look.foreground, 0.7)
+}
+
+priv fn Bake.reads(b: Bake, digits: scootui.draw.geom.Rect, look: scootui.draw.look.Look, light: scootui.draw.geom.Light, clock: Vec<Sample>, words: Vec<Sample>) -> bool {
+    let (ink, colon) = (light.of(look.foreground), light.of(b.colon(look, clock)))
+    for s in words {
+        let ground = light.of(color(b.over(s.under, s.x, s.y)))
+        if scootui.draw.geom.contrast(ink, ground) < 4.5 + 0.05 { return false }
+        if digits.holds(s.x, s.y) && scootui.draw.geom.contrast(colon, ground) < 3.0 + 0.05 { return false }
+    }
+    true
+}
+
+/// The baked pixel at `x`, `y` over `under`.
+priv fn Bake.over(b: Bake, under: u32, x: i64, y: i64) -> u32 {
+    let scrimmed = scootui.draw.picture.lerp(under, b.paper, b.weights[x.to_u64()])
+    if b.glow is .Some(g) { b.lit(g, scrimmed, x, y) } else { scrimmed }
+}
+
+priv const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+/// The glow over `c`, dithered so that its slow fall shows no steps.
+priv fn Bake.lit(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64) -> u32 {
+    let (dx, dy, r) = (x.to_f32() - g.x.to_f32(), y.to_f32() - g.y.to_f32(), g.radius.to_f32())
+    let t = (dx * dx + dy * dy) / (r * r)
+    if t >= 1.0 { return c }
+    let a = b.strength * b.falloff[(t * STEPS.to_f32()).to_u64()]
+    if a <= 0.0 { return c }
+    let dither = BAYER[((y & 3) * 4 + (x & 3)).to_u64()].to_f32() / 16.0 - 0.5
+    lift(c >> 16 & 0xff, b.accent.r, a, dither) << 16 | lift(c >> 8 & 0xff, b.accent.g, a, dither) << 8 | lift(c & 0xff, b.accent.b, a, dither)
+}
+
+priv fn lift(under: u32, ink: u8, a: f32, dither: f32) -> u32 {
+    std.f32.clamp((under.to_f32() * (1.0 - a) + ink.to_f32() * a + dither).round(), 0.0, 255.0).to_u32()
+}
+
+/// Puts the pixels of `rect` into `out`, XRGB, rows end to end.
+pub fn Bake.fill(b: Bake, picture: Option<scootui.draw.picture.Picture>, rect: scootui.draw.geom.Rect, mut out: Vec<u8>) {
+    out.resize_u8((rect.w * rect.h * 4).to_u64(), 0)
+    let at: u64 = 0
+    for y in rect.y..rect.bottom() {
+        let from = at
+        if picture is .Some(p) {
+            let c = p.cover(b.width, b.height)
+            let row = c.row(y)
+            for x in rect.x..rect.right() {
+                out.put_u32_le(at, 0xff000000 | scootui.draw.picture.lerp(p.at(c, row, x), b.paper, b.weights[x.to_u64()]))
+                at += 4
+            }
+        } else {
+            for _ in 0..rect.w {
+                out.put_u32_le(at, 0xff000000 | b.paper)
+                at += 4
+            }
+        }
+        let .Some(g) = b.glow else { continue }
+        let (r, dy) = (g.radius.to_f64(), (y - g.y).to_f64())
+        if r * r <= dy * dy { continue }
+        let half = (r * r - dy * dy).sqrt().ceil().to_i64() + 1
+        for x in std.num.max(g.x - half, rect.x)..std.num.min(g.x + half, rect.right()) {
+            let i = from + ((x - rect.x) * 4).to_u64()
+            out.put_u32_le(i, 0xff000000 | b.lit(g, std.bytes.load_u32_le(out, i) & 0xffffff, x, y))
+        }
+    }
+}

@@ -1,0 +1,101 @@
+/// One output's password screen. It keeps what the two bands need, the clock's
+/// and the card's; the rest of the frame is made in strips when asked for.
+namespace scootui.draw.screen
+
+/// What every output's screen shares.
+pub struct Kit {
+    pub look: scootui.draw.look.Look
+    pub text: scootui.draw.text.Text
+}
+
+/// What a band has to paint anew.
+@derive(Copy, Eq)
+pub struct Owes {
+    pub clock: bool
+    pub card: bool
+}
+
+/// A part of the frame that changes after it was shown. `pixels` are XRGB and
+/// always whole; `rect` is empty when the two parts share the other band.
+pub struct Band {
+    pub rect: scootui.draw.geom.Rect
+    pub holds: Owes
+    pub pixels: Vec<u8>
+    ground: Vec<u8>
+    place: scootui.draw.place.Place
+}
+
+pub struct Screen {
+    pub bands: Vec<Band>
+    pub inks: scootui.draw.bake.Inks
+    pub place: scootui.draw.place.Place
+    bake: scootui.draw.bake.Bake
+}
+
+/// What a paint changed, counted from the band's corner, and in how many
+/// milliseconds it wants to be called again: 0 is the next frame.
+@derive(Copy, Eq)
+pub struct Painted {
+    pub damage: scootui.draw.geom.Rect
+    pub wake: Option<u64>
+}
+
+/// Lays an output out, `width` by `height` device pixels, both at least 1.
+pub fn Screen.fit(width: i64, height: i64, scale: i64, mut kit: Kit, picture: Option<scootui.draw.picture.Picture>) -> Screen {
+    let place = scootui.draw.place.Place.new(width, height, scale, kit.look.side)
+    let (bake, inks) = scootui.draw.bake.Bake.new(place, kit.look, picture)
+    let bands: Vec<Band> = []
+    let clock = place.clock.aligned(scale, width, height)
+    let card = place.card.rect.aligned(scale, width, height)
+    if !clock.meet(card).is_empty() {
+        bands.push(Band.new(place, clock.union(card), Owes { clock: true, card: true }, bake, picture))
+        bands.push(Band.new(place, scootui.draw.geom.NONE, Owes { clock: false, card: false }, bake, picture))
+    } else {
+        bands.push(Band.new(place, clock, Owes { clock: true, card: false }, bake, picture))
+        bands.push(Band.new(place, card, Owes { clock: false, card: true }, bake, picture))
+    }
+    Screen { bands, inks, place, bake }
+}
+
+priv fn Band.new(place: scootui.draw.place.Place, rect: scootui.draw.geom.Rect, holds: Owes, bake: scootui.draw.bake.Bake, picture: Option<scootui.draw.picture.Picture>) -> Band {
+    let ground: Vec<u8> = []
+    bake.fill(picture, rect, mut ground)
+    Band { rect, holds, pixels: ground.clone(), ground, place: place.within(rect) }
+}
+
+/// Rows `from..to` of the frame under the bands, XRGB, into `out`.
+pub fn Screen.strip(s: Screen, picture: Option<scootui.draw.picture.Picture>, from: i64, to: i64, mut out: Vec<u8>) {
+    s.bake.fill(picture, scootui.draw.geom.Rect { x: 0, y: from, w: s.place.width, h: to - from }, mut out)
+}
+
+/// Puts the ground back in `rect`.
+priv fn Band.uncover(mut b: Band, rect: scootui.draw.geom.Rect) {
+    let r = rect.clip(b.rect.w, b.rect.h)
+    if r.is_empty() { return }
+    for y in r.y..r.bottom() {
+        let at = ((y * b.rect.w + r.x) * 4).to_u64()
+        b.pixels.copy_from_slice(at, b.ground, at, (r.w * 4).to_u64())
+    }
+}
+
+/// Paints what `owes` names in band `which`, 0 or 1. Without a `card` its
+/// place shows the ground.
+pub fn Screen.paint(mut s: Screen, which: u64, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now_ms: u64) -> Painted {
+    s.bands[which].paint(s.inks, owes, mut kit, clock, card, now_ms)
+}
+
+priv fn Band.paint(mut b: Band, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now_ms: u64) -> Painted {
+    let todo = Owes { clock: owes.clock && b.holds.clock, card: owes.card && b.holds.card }
+    // Where the two overlap, neither can be painted without the other.
+    if (todo.clock || todo.card) && !b.place.clock.meet(b.place.card.rect).is_empty() { todo = b.holds }
+    let damage = scootui.draw.geom.NONE
+    if todo.clock {
+        b.uncover(b.place.clock)
+        damage = damage.union(b.place.clock)
+    }
+    if todo.card {
+        b.uncover(b.place.card.rect)
+        damage = damage.union(b.place.card.rect)
+    }
+    Painted { damage: damage.clip(b.rect.w, b.rect.h), wake: .None }
+}

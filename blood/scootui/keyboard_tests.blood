@@ -1,0 +1,139 @@
+namespace scootui.keyboard
+
+/// Keymaps come from the compositor; these from libxkbcommon's own names.
+priv extern service Names {
+    fn from_names(c: std.ffi.Ptr<u8>, @ptr names: [u64], flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_keymap_new_from_names"
+    fn text(m: std.ffi.Ptr<u8>, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
+}
+
+/// The keymap of `layouts`, as text.
+priv fn keymap(layouts: str, variant: str) -> str needs { Xkb, Names, scootkit.sys.Sys } {
+    // One buffer, so that no address moves.
+    let names = std.bytes.of_str("evdev\0pc105\0${layouts}\0${variant}\0\0")
+    let at = scootkit.sys.address_of(names)
+    let starts: [u64; 5] = [0, 6, 12, 13 + layouts.len(), 14 + layouts.len() + variant.len()]
+    for i in 0..5 { starts[i] += at }
+    let .Some(c) = Xkb.context(0) else { return "" }
+    let .Some(m) = Names.from_names(c, starts, 0) else { return "" }
+    // The addresses above are this buffer's.
+    assert names.len() > 0
+    let text = Names.text(m, 1).to_str() ?? ""
+    Xkb.drop_keymap(m)
+    Xkb.drop_context(c)
+    text
+}
+
+priv fn with(layouts: str, variant: str) -> Keyboard needs { Xkb, Names, scootkit.sys.Sys, std.test.Asserts } {
+    let k = Keyboard.new("C\0nothing")
+    let refused = k.learn(1, std.bytes.of_str(keymap(layouts, variant)))
+    if refused is .Some(_) { std.r#test.fail_msg("no keymap for ${layouts}") }
+    k
+}
+
+priv const SHIFT: u32 = 1
+priv const LOCK: u32 = 2
+priv const DEAD: [u8] = b"<dead_acute> <e> : \"\xc3\xa9\" U00E9\n<dead_acute> <dead_acute> : \"\xc2\xb4\" U00B4\n"
+
+test "keys mean what the layout says" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        // Layout, variant, modifiers, group, evdev code, keysym (0: not looked at), text.
+        let cases: [(str, str, u32, u32, u32, u32, str); 17] = [
+            ("us", "", 0, 0, 30, 0x61, "a"), ("us", "", SHIFT, 0, 30, 0x41, "A"), ("us", "", 0, 0, 2, 0, "1"), ("us", "", SHIFT, 0, 2, 0, "!"),
+            ("us", "", 0, 0, 28, 0xff0d, "\r"), ("us", "", 0, 0, 14, 0xff08, "\x08"), ("us", "", 4, 0, 22, 0x75, "\x15"), ("us", "", 0, 0, 42, 0xffe1, ""),
+            ("de", "", 0, 0, 44, 0, "y"), ("de", "", 0, 0, 12, 0, "ß"), ("de", "", SHIFT, 0, 3, 0, "\""),
+            ("fr", "", 0, 0, 30, 0, "q"), ("fr", "", 0, 0, 2, 0, "&"),
+            ("us", "dvorak", 0, 0, 31, 0, "o"),
+            ("us,ru", "", 0, 1, 30, 0, "ф"), ("us,ru", "", SHIFT, 1, 30, 0, "Ф"), ("us,ru", "", 0, 0, 30, 0, "a"),
+        ]
+        for (layouts, variant, held, group, code, keysym, text) in cases {
+            let k = with(layouts, variant)
+            defer k.close()
+            let _ = k.modifiers(held, 0, 0, group)
+            let got = k.press(code, false)
+            assert keysym == 0 || got == keysym
+            assert k.typed().eq(std.bytes.of_str(text))
+            k.forget()
+            assert k.typed().len() == 0 && k.text[0] == 0
+        }
+    }
+}
+
+test "caps, the chords and the layout are told" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        let k = with("us,ru", "")
+        defer k.close()
+        assert !k.caps() && k.layout() == "English (US)"
+        assert k.modifiers(0, 0, LOCK, 0) && k.caps() && !k.num()
+        assert k.press(30, false) == 0x41
+        assert !k.modifiers(SHIFT, 0, LOCK, 0)
+        assert k.modifiers(0, 0, 0, 1) && !k.caps() && k.layout() == "Russian"
+        assert k.modifiers(0, 0, 16, 1) && k.num()
+        let _ = k.modifiers(64, 0, 0, 0)
+        assert !k.super_alt() && !k.ctrl()
+        let _ = k.modifiers(64 | 8, 0, 0, 0)
+        assert k.super_alt()
+        let _ = k.modifiers(4, 0, 0, 0)
+        assert k.ctrl()
+        k.leave()
+        assert !k.ctrl()
+        assert k.repeats(30) && !k.repeats(42) && !k.repeats(0xffff_ffff) && k.press(0xffff_ffff, false) == 0
+        let one = with("us", "")
+        defer one.close()
+        assert one.layout() == "" && !one.modifiers(0, 0, 0, 1)
+    }
+}
+
+test "a dead key waits for its letter" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        let k = with("us", "intl")
+        defer k.close()
+        let .Some(context) = k.context else { return }
+        use_table(mut k, Xkb.compose_text(context, DEAD, b"C\0", 1, 0))
+        assert k.press(40, false) == 0xfe51 && k.typed().len() == 0
+        let _ = k.press(18, false)
+        assert k.typed().eq(b"\xc3\xa9")
+        // Called off by another letter, which is typed itself.
+        let _ = k.press(40, false)
+        let _ = k.press(16, false)
+        assert k.typed().eq(b"q")
+        // And by the keyboard going away.
+        let _ = k.press(40, false)
+        k.leave()
+        let _ = k.press(18, false)
+        assert k.typed().eq(b"e")
+        // A held letter is typed as it is.
+        let _ = k.press(40, false)
+        let _ = k.press(18, true)
+        assert k.typed().eq(b"e")
+    }
+}
+
+test "a bad keymap leaves the one there was" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        let k = with("us", "")
+        defer k.close()
+        let whole = std.bytes.of_str(keymap("us", ""))
+        assert k.learn(0, whole) == .Some(.Format) && k.learn(1, b"") == .Some(.Size) && k.learn(1, b"\0\0") == .Some(.Size)
+        assert k.learn(1, b"not a keymap") == .Some(.Text) && k.learn(1, whole.view_range(0, whole.len() / 2)) == .Some(.Text)
+        assert k.learn(1, Vec.filled<u8>(MAX_KEYMAP + 1, 'x')) == .Some(.Size)
+        assert k.press(30, false) == 0x61 && k.typed().eq(b"a")
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn strokes(mut k: Keyboard) needs { Xkb } {
+    let _ = k.modifiers(1, 0, 2, 0)
+    let _ = k.press(30, false)
+    let _ = k.press(30, true)
+    k.forget()
+    let _ = k.modifiers(0, 0, 0, 0)
+}
+
+test "a keystroke allocates nothing" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        let k = with("us", "")
+        defer k.close()
+        strokes(mut k)
+        assert !k.caps()
+    }
+}

@@ -1,0 +1,46 @@
+namespace scootui.repeat
+
+test "a held key is typed after the delay, then at the pace" {
+    let r = Repeat {}
+    r.press(30, true, 0)
+    assert r.held is .None
+    r.pace(25, 200, 0)
+    r.press(30, true, 0)
+    assert r.due(199 * MS) is .None
+    assert r.due(200 * MS) == .Some(30) && r.due(239 * MS) is .None && r.due(240 * MS) == .Some(30)
+    // Late: once, and then in step again.
+    assert r.due(1003 * MS) == .Some(30) && r.due(1003 * MS) is .None && r.due(1040 * MS) == .Some(30)
+}
+
+test "only the key held last is typed, and only while it is held" {
+    verify.property(seed: 21, trials: 4000) { mut t =>
+        let r = Repeat {}
+        r.pace(30, 100, 0)
+        let now: u64 = 0
+        // The keys that repeat and are down, the last pressed last: a key let go gives no other its turn.
+        let last: Option<u32> = .None
+        let rate: u32 = 30
+        for _ in 0..30 {
+            now += t.pick(80) * MS
+            let code = t.pick(3).to_u32()
+            match t.pick(6) {
+                0 => {
+                    r.press(code, code != 2, now)
+                    if code != 2 { last = if rate == 0 { .None } else { .Some(code) } }
+                }
+                1 => { r.release(code); if last == .Some(code) { last = .None } }
+                2 => { r.stop(); last = .None }
+                3 => {
+                    rate = [0u32, 1, 30, 5000][t.pick(4)]
+                    r.pace(rate.to_i32(), 50, now)
+                    if rate == 0 { last = .None }
+                }
+                4 => r.pace(-1, 50, now)
+                _ => if r.due(now) is .Some(k) { if last != .Some(k) { return false } }
+            }
+            let held: Option<u32> = if r.held is .Some(h) { .Some(h.code) } else { .None }
+            if held != last { return false }
+        }
+        true
+    }
+}

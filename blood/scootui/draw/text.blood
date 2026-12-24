@@ -1,0 +1,7 @@
+/// Words from one font file.
+namespace scootui.draw.text
+
+pub struct Text { priv open: bool }
+
+/// No font at all: the screen then draws without words.
+pub fn Text.none() -> Text { Text { open: false } }

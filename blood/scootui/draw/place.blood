@@ -1,0 +1,213 @@
+/// Where everything stands on one output. Wide screens put clock and card in
+/// a column at one side; narrow ones, and a look that asks, stack them in the
+/// middle.
+namespace scootui.draw.place
+
+@derive(Copy, Eq)
+pub enum Align { Start, End, Center }
+
+/// One line of text: its box, its size, and its place in the box.
+@derive(Copy, Eq)
+pub struct Line {
+    pub rect: scootui.draw.geom.Rect
+    pub em: f32
+    pub align: Align
+}
+
+@derive(Copy, Eq)
+pub struct CardPlace {
+    pub rect: scootui.draw.geom.Rect
+    pub avatar: scootui.draw.geom.Rect
+    pub name: Line
+    pub field: scootui.draw.geom.Rect
+    pub compact: bool
+    pub message: Line
+    /// One logical pixel.
+    pub px: i64
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    pub width: i64
+    pub height: i64
+    pub side: scootui.draw.look.Side
+    pub clock: scootui.draw.geom.Rect
+    pub time: Line
+    pub date: Line
+    pub column: scootui.draw.geom.Rect
+    /// How wide the time may be, and so how wide its glow is.
+    pub ink: i64
+    pub card: CardPlace
+}
+
+@derive(Copy, Eq)
+pub struct Glow {
+    pub x: i64
+    pub y: i64
+    pub radius: i64
+}
+
+priv fn dev(value: f32, scale: f32) -> i64 { std.f32.clamp((value * scale).round(), 0.0, 1000000.0).to_i64() }
+
+/// Lays logical pixels out in device pixels.
+@derive(Copy)
+priv struct Grid { s: f32 }
+
+priv fn Grid.rect(g: Grid, x: f32, y: f32, w: f32, h: f32) -> scootui.draw.geom.Rect {
+    scootui.draw.geom.Rect { x: dev(x, g.s), y: dev(y, g.s), w: dev(w, g.s), h: dev(h, g.s) }
+}
+
+priv fn clock_px(h: f32) -> f32 { std.f32.clamp((h * 0.15 / 8.0).round() * 8.0, 72.0, 200.0) }
+
+/// The width of four digits and a colon in a font of common proportions.
+priv fn clock_ink(clock: f32) -> f32 {
+    let ems: f32 = 0.62 * 4.0 + 0.32
+    clock * ems
+}
+
+pub fn Place.new(width: i64, height: i64, scale: i64, side: scootui.draw.look.Side) -> Place {
+    let s = std.num.clamp(scale, 1, 16).to_f32()
+    let (w, h) = (width.to_f32() / s, height.to_f32() / s)
+    let p = if side != .Center && h > 0.0 && w / h >= 1.25 { beside(w, h, s, side) } else { stacked(w, h, s) }
+    p.width = width
+    p.height = height
+    p.clock = p.clock.clip(width, height)
+    p.column = p.column.clip(width, height)
+    p.card.rect = p.card.rect.clip(width, height)
+    p
+}
+
+/// Four digits and a colon can be wider than thought in this font: makes room.
+pub fn Place.fit_clock(mut p: Place, ink: i64) {
+    p.ink = ink
+    let t = p.time.rect
+    if ink <= t.w { return }
+    let x = match p.time.align {
+        .Start => t.x
+        .End => scootui.draw.geom.less(t.x, ink - t.w)
+        .Center => scootui.draw.geom.less(t.x, (ink - t.w) / 2)
+    }
+    p.time.rect = scootui.draw.geom.Rect { x, y: t.y, w: ink, h: t.h }.clip(p.width, p.height)
+    p.clock = p.clock.union(p.time.rect).clip(p.width, p.height)
+    p.column = p.column.union(p.time.rect).clip(p.width, p.height)
+}
+
+/// Where the digits themselves are.
+pub fn Place.time_ink(p: Place) -> scootui.draw.geom.Rect {
+    let t = p.time.rect.clip(p.width, p.height)
+    let ink = std.num.min(p.ink, t.w)
+    let x = match p.time.align {
+        .Start => t.x
+        .End => t.right() - ink
+        .Center => t.x + (t.w - ink) / 2
+    }
+    scootui.draw.geom.Rect { x, y: t.y, w: ink, h: t.h }
+}
+
+pub fn Place.glow(p: Place) -> Option<Glow> {
+    let ink = p.time_ink()
+    let radius = (p.ink * 130 + 50) / 100
+    if ink.is_empty() || radius <= 0 { .None } else { .Some(Glow { x: ink.x + ink.w / 2, y: ink.y + (ink.h * 40 + 50) / 100, radius }) }
+}
+
+/// The same places counted from the corner of `band`.
+pub fn Place.within(p: Place, band: scootui.draw.geom.Rect) -> Place {
+    let q = p
+    q.width = band.w
+    q.height = band.h
+    q.clock = p.clock.within(band)
+    q.time.rect = p.time.rect.within(band)
+    q.date.rect = p.date.rect.within(band)
+    q.column = p.column.within(band)
+    q.card.rect = p.card.rect.within(band)
+    q.card.avatar = p.card.avatar.within(band)
+    q.card.name.rect = p.card.name.rect.within(band)
+    q.card.field = p.card.field.within(band)
+    q.card.message.rect = p.card.message.rect.within(band)
+    q
+}
+
+priv fn field_size(h: f32) -> (f32, f32) { if h < 900.0 { (320.0, 44.0) } else { (360.0, 48.0) } }
+
+priv fn beside(lw: f32, lh: f32, s: f32, side: scootui.draw.look.Side) -> Place {
+    let g = Grid { s }
+    let right = side == .Right
+    let clock = clock_px(lh)
+    let x = std.f32.min((lw * 0.08 / 8.0).round() * 8.0, 240.0)
+    let kicker_top = (lh * 0.46).round()
+    let clock_top = kicker_top + 16.0 + (clock * 0.12).round()
+    let user_top = clock_top + clock + (clock * 0.4).round()
+    let (field_w, field_h) = field_size(lh)
+    let field_top = user_top + 40.0 + 24.0
+    let message_top = field_top + field_h + 12.0
+    let ink = clock_ink(clock)
+    let column_w = std.f32.max(field_w, ink)
+    let column_x = if right { std.f32.max(lw - x - column_w, 0.0) } else { x }
+    let field_x = if right { std.f32.max(lw - x - field_w, 0.0) } else { x }
+    let align: Align = if right { .End } else { .Start }
+    let date = Line { rect: g.rect(column_x, kicker_top, column_w, 16.0), em: 13.0 * s, align }
+    let time = Line { rect: g.rect(column_x, clock_top, column_w, clock), em: clock * s, align }
+    let avatar_x = if right { lw - x - 40.0 } else { x }
+    let name_w = std.f32.max(column_w - 52.0, 0.0)
+    let name_x = if right { std.f32.max(avatar_x - 12.0 - name_w, 0.0) } else { x + 52.0 }
+    let name = Line { rect: g.rect(name_x, user_top + 8.0, name_w, 24.0), em: 20.0 * s, align }
+    Place {
+        width: 0,
+        height: 0,
+        side,
+        clock: date.rect.union(time.rect),
+        time,
+        date,
+        column: g.rect(column_x, kicker_top, column_w, message_top + 20.0 - kicker_top),
+        ink: dev(ink, s),
+        card: card(g.rect(avatar_x, user_top, 40.0, 40.0), name, g.rect(field_x, field_top, field_w, field_h), lh, align, s),
+    }
+}
+
+priv fn stacked(lw: f32, lh: f32, s: f32) -> Place {
+    let g = Grid { s }
+    let clock = clock_px(lh)
+    let clock_top = (lh * 0.26).round()
+    let date_px = (clock * 0.14).round()
+    let date_line = (date_px * 1.3).round()
+    let (field_w, field_h) = field_size(lh)
+    let avatar: f32 = if lh < 900.0 { 56.0 } else { 64.0 }
+    let user_top = (lh * 0.6).round()
+    let name_top = user_top + avatar + 12.0
+    let field_top = name_top + 24.0 + 16.0
+    let message_top = field_top + field_h + 12.0
+    let ink = clock_ink(clock)
+    let column_w = std.f32.max(field_w, ink)
+    let column_x = middle(lw, column_w)
+    let time = Line { rect: g.rect(column_x, clock_top, column_w, clock), em: clock * s, align: .Center }
+    let date = Line { rect: g.rect(column_x, clock_top + clock + 8.0, column_w, date_line), em: date_px * s, align: .Center }
+    let name = Line { rect: g.rect(column_x, name_top, column_w, 24.0), em: 20.0 * s, align: .Center }
+    Place {
+        width: 0,
+        height: 0,
+        side: .Center,
+        clock: time.rect.union(date.rect),
+        time,
+        date,
+        column: g.rect(column_x, clock_top, column_w, message_top + 20.0 - clock_top),
+        ink: dev(ink, s),
+        card: card(g.rect(middle(lw, avatar), user_top, avatar, avatar), name, g.rect(middle(lw, field_w), field_top, field_w, field_h), lh, .Center, s),
+    }
+}
+
+priv fn middle(lw: f32, w: f32) -> f32 { std.f32.max((lw - w) / 2.0, 0.0) }
+
+priv fn card(avatar: scootui.draw.geom.Rect, name: Line, field: scootui.draw.geom.Rect, lh: f32, align: Align, s: f32) -> CardPlace {
+    let compact = lh < 900.0
+    let shape = scootui.draw.shape.Shape.new(s, compact, true)
+    let row = scootui.draw.geom.Rect { x: field.x, y: shape.row_top(field.y), w: field.w, h: dev(20.0, s) * 5 }
+    CardPlace {
+        rect: avatar.grow(dev(10.0, s)).union(name.rect).union(shape.reach(field.x, field.y)).union(row),
+        avatar,
+        name,
+        field,
+        compact,
+        message: Line { rect: row, em: 14.0 * s, align },
+        px: std.num.max(dev(1.0, s), 1),
+    }
+}

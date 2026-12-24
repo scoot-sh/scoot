@@ -1,0 +1,61 @@
+/// A picture from a file, and how it covers an output: as large as it must
+/// be, centred, what stands over cut off.
+namespace scootui.draw.picture
+
+/// Pixels are XRGB words, rows top to bottom.
+pub struct Picture {
+    pub width: i64
+    pub height: i64
+    pub pixels: Vec<u32>
+}
+
+/// Where a picture's pixels fall on an output, in 1/65536 of its own.
+@derive(Copy)
+pub struct Cover {
+    step: i64
+    left: i64
+    top: i64
+    width: i64
+    height: i64
+}
+
+pub fn Picture.cover(p: Picture, width: i64, height: i64) -> Cover {
+    let step = std.num.max(std.num.min((p.width << 16) / width, (p.height << 16) / height), 1)
+    let left = ((p.width - (step * width >> 16)) << 16) / 2
+    let top = ((p.height - (step * height >> 16)) << 16) / 2
+    Cover { step, left, top, width: p.width, height: p.height }
+}
+
+/// A place between two pixels: the first of them, the next, and how much of
+/// the next in 256.
+@derive(Copy)
+pub struct Between {
+    at: u64
+    next: u64
+    share: u32
+}
+
+priv fn between(from: i64, step: i64, i: i64, size: i64) -> Between {
+    let f = std.num.max(from + step * i + step / 2 - 32768, 0)
+    let at = std.num.min(f >> 16, size - 1)
+    Between { at: at.to_u64(), next: std.num.min(at + 1, size - 1).to_u64(), share: ((f & 0xffff) >> 8).to_u32() }
+}
+
+pub fn Cover.row(c: Cover, y: i64) -> Between { between(c.top, c.step, y, c.height) }
+
+/// The color at column `x` of a row.
+pub fn Picture.at(p: Picture, c: Cover, row: Between, x: i64) -> u32 {
+    let b = between(c.left, c.step, x, c.width)
+    let w = c.width.to_u64()
+    let (above, below) = (row.at * w, row.next * w)
+    let top = scootui.draw.picture.lerp(p.pixels[above + b.at], p.pixels[above + b.next], b.share)
+    let bottom = scootui.draw.picture.lerp(p.pixels[below + b.at], p.pixels[below + b.next], b.share)
+    0xff000000 | scootui.draw.picture.lerp(top, bottom, row.share)
+}
+
+/// `t` of 256 of the way from `a` to `b`, red and blue in one sum.
+pub fn lerp(a: u32, b: u32, t: u32) -> u32 {
+    let rb = ((a & 0xff00ff) * (256 - t) + (b & 0xff00ff) * t) >> 8 & 0xff00ff
+    let g = ((a >> 8 & 0xff) * (256 - t) + (b >> 8 & 0xff) * t) & 0xff00
+    rb | g
+}

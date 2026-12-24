@@ -1,0 +1,48 @@
+/// Typing a held key over and over, at the compositor's pace. Times are in
+/// nanoseconds.
+namespace scootui.repeat
+
+@derive(Copy, Eq, Hash)
+pub struct Held {
+    pub code: u32
+    /// When it is typed next.
+    pub at: u64
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Repeat {
+    /// Times a second; 0 is never.
+    priv rate: u32 = 0
+    priv delay: u64 = 0
+    pub held: Option<Held> = .None
+}
+
+priv const MS: u64 = 1_000_000
+
+/// The compositor's pace: it may also change under a held key.
+pub fn Repeat.pace(mut r: Repeat, rate: i32, delay: i32, now: u64) {
+    if rate < 0 || delay < 0 { return }
+    r.rate = std.num.min(rate, 1000).to_u32()
+    r.delay = delay.to_u64() * MS
+    if r.held is .Some(h) { r.press(h.code, true, now) }
+}
+
+/// A key went down. One that does not repeat (Shift) leaves the held one be.
+pub fn Repeat.press(mut r: Repeat, code: u32, repeats: bool, now: u64) {
+    if !repeats { return }
+    r.held = if r.rate == 0 { .None } else { .Some(Held { code, at: now + std.num.max(r.delay, MS) }) }
+}
+
+pub fn Repeat.release(mut r: Repeat, code: u32) { if r.held is .Some(h) { if h.code == code { r.held = .None } } }
+
+pub fn Repeat.stop(mut r: Repeat) { r.held = .None }
+
+/// The key to type now, if its time has come. After a pause it is typed
+/// once, not once for each time missed.
+pub fn Repeat.due(mut r: Repeat, now: u64) -> Option<u32> {
+    let .Some(h) = r.held else { return .None }
+    if now < h.at || r.rate == 0 { return .None }
+    let step = 1000 / r.rate.to_u64() * MS
+    r.held = .Some(Held { code: h.code, at: h.at + ((now - h.at) / step + 1) * step })
+    .Some(h.code)
+}

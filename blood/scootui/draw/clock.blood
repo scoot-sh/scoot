@@ -1,0 +1,57 @@
+/// The clock's words: "9:05" and "Tuesday, March 4".
+namespace scootui.draw.clock
+
+@derive(Copy, Eq)
+pub enum Cycle { H24, H12 }
+
+/// A moment as the wall clock shows it. `weekday` counts from Sunday at 0,
+/// `month` from January at 1.
+@derive(Copy, Eq)
+pub struct Local {
+    pub hour: u8
+    pub minute: u8
+    pub weekday: u8
+    pub month: u8
+    pub day: u8
+}
+
+pub struct Clock {
+    pub time: Vec<u8>
+    pub date: Vec<u8>
+    priv shown: Option<(Local, Cycle)>
+}
+
+priv const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+pub fn Clock.new() -> Clock { Clock { time: Vec.with_capacity_u8(8), date: Vec.with_capacity_u8(40), shown: .None } }
+
+/// Writes the words for `now`; false when they stay as they are.
+pub fn Clock.set(mut c: Clock, now: Local, cycle: Cycle) -> bool {
+    if c.shown is .Some(old) && old.0 == now && old.1 == cycle { return false }
+    c.shown = .Some((now, cycle))
+    let hour = match cycle {
+        .H24 => now.hour
+        .H12 => if now.hour % 12 == 0 { 12 } else { now.hour % 12 }
+    }
+    c.time.clear()
+    c.time.push_u64(hour.to_u64())
+    c.time.push_byte(':')
+    c.time.push_byte('0' + now.minute / 10)
+    c.time.push_byte('0' + now.minute % 10)
+    c.date.clear()
+    c.date.push_str(DAYS[now.weekday % 7])
+    c.date.push_str(", ")
+    c.date.push_str(MONTHS[(now.month + 11) % 12])
+    c.date.push_byte(' ')
+    c.date.push_u64(now.day.to_u64())
+    true
+}
+
+/// Whether the locale the session runs in counts hours to twelve.
+pub fn Cycle.of(locale: str) -> Cycle {
+    match locale[..std.num.min(locale.len(), 5)] {
+        "en_US" | "en_CA" | "en_AU" | "en_NZ" | "en_PH" | "en_IN" => if locale.len() == 5 || locale[5..].starts_with(".") || locale[5..].starts_with("@") { .H12 } else { .H24 }
+        _ => .H24
+    }
+}
