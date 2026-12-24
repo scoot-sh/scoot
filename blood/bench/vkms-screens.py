@@ -184,7 +184,7 @@ def leaks(scoot, how):
 
 
 SETCRTC, FLIP, DUMB, FRAME, CHANGE, GL = 0xa2, 0xb0, 0xb2, 0xb8, 0xbc, 1
-BIG, SMALL, EVER, EINVAL, EBUSY, ENOMEM = 33, 78, 1 << 31, 22, 16, 12
+BIG, SMALL, EVER, EINVAL, EBUSY, ENOMEM, ERANGE = 33, 78, 1 << 31, 22, 16, 12, 34
 
 
 class Refusals:
@@ -216,7 +216,7 @@ REFUSED = {
     'buffers for the pointer': ([(DUMB, ENOMEM, EVER, 4)], [], 'the pointer drawn in', 'through memory'),
     "the client's buffers": ([(FRAME, EINVAL, EVER, 2)], [], 'the pointer on its own plane', "client's own"),
     "to show the client's": ([(CHANGE, EINVAL, EVER, 0, BIG, 3)], [], 'the pointer on its own plane', "client's own"),
-    'the first light': ([(SETCRTC, EINVAL, 1)], [], 'shows', '#'),
+    'the first light': ([(CHANGE, EINVAL, 1), (SETCRTC, EINVAL, 1)], [], 'shows', '#'),
     'the GPU breaks': ([], [(GL, 0x0505)], 'takes nothing that the GPU drew', '#'),
     'the GPU is reset once': ([], [(GL, 0x0507, 1)], 'the GPU was reset; the CPU draws from now on', '#'),
 }
@@ -237,8 +237,38 @@ def lent(scoot, so):
     print(f"lent: the last one came back while the screen could not take the next: {early}, after that: {late}, it was taken away with its client: {dark}, {hits} times refused{'  WRONG' if bad else ''}"); return bad
 
 
+def ridden(scoot, so):
+    """A window that changes by itself has a plane, which the card then refuses:
+    a few times, for good, and only at some places."""
+    bad = 0
+    for name, code, times in (('busy for a while', EBUSY, 3), ('for good', EINVAL, EVER), ('its size', ERANGE, EVER), ('its buffers', 0, 0)):
+        no = Refusals([] if times else [(FRAME, EINVAL, EVER, 2)]); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; by = w.client('b'); by.window('b', 0xff806040); c = d._client(w); s = d._window(c, 300, 200)
+        bs = [d._params(c, (d.dmabuf(bytes([50 * k + 40, 90, 200 - 50 * k, 255]) * (300 * 200))[0], 0, 1200)).create_immed(300, 200, d.XR, 0) for k in range(4)]; k = 0
+
+        def play(n, what):
+            nonlocal k
+            on = 0
+            for _ in range(n):
+                d._show(s, bs[k % 4]); k += 1; c.sync(); w.still(20); p, facts = w.screen(); n_, most = apart(p, w.pixels(cursor=True)); on += any(q['type'] == 0 for q in facts['planes'])
+                if most > 3 or not facts['kernel agrees'] or not facts['still']: wrong.append(f'{what}: {n_} by {most}, {facts}')
+            return on
+        play(25, 'before'); rides = [q for q in w.screen()[1]['planes'] if q['type'] == 0]
+        if bool(rides) != bool(times): wrong.append(f'planes: {rides}')
+        if times and rides: no.add(CHANGE, code, times, 0, rides[0]['id'])
+        play(4, 'meanwhile'); no.stop() if times else None; after = play(25, 'after'); w.move(500, 300); play(3, 'the pointer'); c.sync()
+        if len({t for t, n_, _ in c.got if n_ == 'release'}) < 4: wrong.append('a buffer did not come back')
+        if name == 'busy for a while' and not after: wrong.append('it has no plane any more')
+        hits = no.hits(); over, said = w.end(); os.unlink(no.path)
+        if not hits or not hits[0]: wrong.append('nothing was refused')
+        if over or 'through memory' in said: wrong.append(f'ended with {over}, or gave the GPU up')
+        print(f"a window's plane is refused: {name} | {hits} times, then on a plane {after} of 25 times | {'as it should' if not wrong else 'WRONG'}", flush=True); bad += bool(wrong)
+        for l in wrong[:6]: print('    ', l)
+        if wrong: print('\n'.join('     ' + l for l in said.splitlines()[-10:]))
+    return bad
+
+
 def refusals(scoot, so):
-    bad = lent(scoot, so)
+    bad = lent(scoot, so) + ridden(scoot, so)
     for name, (first, later, says, never) in REFUSED.items():
         if os.environ.get('CASE') and name not in os.environ['CASE'].split('|'): continue
         no = Refusals(first); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; looks = 0

@@ -173,6 +173,12 @@ pub fn Glass.open(w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGp
 }
 
 fn Glass.open_on(platform: u32, native: u64, w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
+    // A driver that draws with the processor has a thread for each core, and the
+    // C library gives each its own heap, which stays as large as its shaders
+    // once were. One for all of them (M_ARENA_MAX) saves 20 MB of 130. And whole
+    // pictures go back to the system when they are let go of (M_MMAP_THRESHOLD).
+    let limit = symbol_at(0, c"mallopt")
+    if limit != 0 { Driver.set2(limit, 0xffff_fff8, 1); Driver.set2(limit, 0xffff_fffd, 1 << 20) }
     let calls = Calls.load()?
     let display = Driver.display(calls.get_platform_display, platform, native, 0)
     if display == 0 { fail NoGpu { why: "EGL has no display ${if native == 0 { "without a screen" } else { "for this card" }}" } }

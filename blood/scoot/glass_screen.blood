@@ -70,6 +70,17 @@ pub fn Gpu.catch_up(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.W
     why
 }
 
+/// Gives back what was only there for who asked to see the frames: copies in
+/// memory, and the canvas they came from.
+pub fn Gpu.let_go(mut g: Gpu, mut p: scoot.paint.Painter, w: scoot.world.World) needs { scoot_gl.Driver } {
+    for o in 0..w.outputs.len() {
+        // The others live in memory.
+        if !g.screens.contains(w.outputs[o].id) { return }
+    }
+    for o in 0..w.outputs.len() { p.face(w, o); p.let_go() }
+    let _ = try { g.resize(1, 1)?; true } catch { scoot_gl.NoGpu { .. } => false }
+}
+
 /// Keeps what says when the last drawing is done, until the next; ours to
 /// close, or negative.
 pub fn Gpu.keep_fence(mut g: Gpu, fence: i32) needs { std.os.Libc } {
