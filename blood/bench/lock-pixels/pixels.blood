@@ -69,6 +69,10 @@ fn noise(width: u32, height: u32, seed: u32) -> scootui.draw.picture.Picture {
     scootui.draw.picture.Picture { width: width.to_i64(), height: height.to_i64(), pixels }
 }
 
+fn backdrop(bytes: [u8]) -> Option<scootui.draw.picture.Picture> needs { std.sys.Stdio } {
+    try { .Some(scootui.draw.decode.backdrop(bytes)?) } catch { scootui.draw.decode.Refused { why } => { std.sys.Stdio.eprintln(why); .None } }
+}
+
 fn head(mut out: Vec<u8>, r: scootui.draw.geom.Rect, d: scootui.draw.geom.Rect, wake: i64) {
     out.clear()
     for v in [r.x, r.y, r.w, r.h, d.x, d.y, d.w, d.h, wake] { out.push_u32_le(v.to_u32()) }
@@ -96,6 +100,10 @@ fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sy
         "who" => {
             s.card.name = w[1].clone()
             s.kit.avatar = scootui.draw.avatar.Avatar.new(w[2], w[3])
+            if w[4] != "-" {
+                let bytes = std.sys.Fs.read(w[4])?
+                try { scootui.draw.decode.face(bytes, mut s.kit.avatar)? } catch { scootui.draw.decode.Refused { why } => std.sys.Stdio.eprintln(why) }
+            }
         }
         "card" => s.has_card = w[1] == "1"
         "state" => {
@@ -108,7 +116,7 @@ fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sy
         "row" => s.card.row = row(w)
         "paint" => s.paint(number(w[1]).to_u64(), scootui.draw.screen.Owes { clock: w[2] == "1", card: w[3] == "1" })?
         "noise" => s.picture = .Some(noise(number(w[1]).to_u32(), number(w[2]).to_u32(), number(w[3]).to_u32()))
-        "picture" => s.picture = .None
+        "picture" => s.picture = if w[1] == "-" { .None } else { backdrop(std.sys.Fs.read(w[1])?) }
         "fit" => {
             s.screens.clear()
             s.screens.push(scootui.draw.screen.Screen.fit(number(w[1]), number(w[2]), number(w[3]), mut s.kit, s.picture))
