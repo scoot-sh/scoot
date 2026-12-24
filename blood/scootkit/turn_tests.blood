@@ -17,6 +17,13 @@ test "each source answers to its name, wherever it stands" {
     assert t.next() == Option<(Who, u32)>.Some((Who.Client(4), 4)) && t.next() is .None
 }
 
+test "a name in a row is told once, with all that came for it" {
+    let t: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+    for who in [Who.Wire, .Client(1), .Client(1), .Client(1), .Client(2), .Client(1)] { t.on(3, scootkit.turn.IN, who) }
+    for (i, how) in [(2u64, 1u32), (3, 8), (5, 4)] { t.came(i, how) }
+    assert t.next() == Option<(Who, u32)>.Some((Who.Client(1), 9)) && t.next() == Option<(Who, u32)>.Some((Who.Client(1), 4)) && t.next() is .None
+}
+
 test "it sleeps until the first alarm and not a moment less" {
     let t: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
     assert t.timeout(5) == -1

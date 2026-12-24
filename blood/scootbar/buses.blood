@@ -4,7 +4,7 @@
 namespace scootbar.buses
 
 /// How many descriptors there are to wait for.
-pub const FDS: u64 = 8
+pub const SOURCES: u64 = 8
 /// No message these modules can use is longer; one that is, is stepped over.
 const MOST: u64 = 1_048_576
 /// How long an answer may take before its call is forgotten, in milliseconds.
@@ -81,50 +81,52 @@ pub fn Buses.close(mut b: Buses) needs { std.os.Libc, scootkit.sys.Sys } {
 
 priv fn say(who: str, what: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: ${who}: ${what}\n")) }
 
-/// The `i`th descriptor to wait for, and for what; -1 for none.
-pub fn Buses.fd(b: Buses, i: u64) -> (i32, i16) {
-    if i == 6 { return (b.alarm, 1) }
-    if i == 7 { return (b.menu.ended, 1) }
-    if i / 3 >= b.buses.len() { return (-1, 1) }
-    let l = b.buses[i / 3].link
-    if i % 3 == 0 { (l.socket, l.wants()) } else if i % 3 == 1 { (l.watch, 1) } else { (l.timer, 1) }
+/// What can wake them: a bus, one of their own timers, or the end of the
+/// program that lets one pick a device.
+@derive(Copy, Eq)
+pub enum Source { Bus(u64, dbus.Part), Timer, Menu }
+
+/// The `i`th of SOURCES to wait for; -1 for one that is not open.
+pub fn Buses.source(b: Buses, i: u64) -> (i32, i16, Source) {
+    if i == 6 { return (b.alarm, scootkit.turn.IN, .Timer) }
+    if i == 7 { return (b.menu.ended, scootkit.turn.IN, .Menu) }
+    if i / 3 >= b.buses.len() { return (-1, 0, .Timer) }
+    let (fd, events, part) = b.buses[i / 3].link.sources()[i % 3]
+    (fd, events, .Bus(i / 3, part))
 }
 
-/// Acts on what is ready of the descriptors that start at `at`. Returns which
-/// modules are to be drawn: media, bluetooth, tray.
-pub fn Buses.turn(mut b: Buses, waits: scootkit.sys.Waits, at: u64) -> [bool; 3] needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    for i in 0..FDS { if waits.ready(at + i) != 0 { return b.awake(waits, at) } }
-    [false; 3]
-}
-
-priv fn Buses.awake(mut b: Buses, waits: scootkit.sys.Waits, at: u64) -> [bool; 3] needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+/// Acts on `source`, which is ready. Returns which modules are to be drawn:
+/// media, bluetooth, tray.
+pub fn Buses.ready(mut b: Buses, source: Source) -> [bool; 3] needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let new: [bool; 3] = [false; 3]
-    if waits.ready(at + 7) != 0 { let _ = b.menu.over(false) }
-    let rang = waits.ready(at + 6) != 0
-    if rang {
-        let spent: [u8; 8] = [0; 8]
-        let _ = std.os.Libc.read(b.alarm, mut spent) ?? 0
-        b.set = .None
-    }
-    for i in 0..b.buses.len() {
-        let from = at + i * 3
-        let (socket, watch, timer) = (waits.ready(from) != 0, waits.ready(from + 1) != 0, waits.ready(from + 2) != 0)
-        if !socket && !watch && !timer && !rang { continue }
-        b.buses[i].link.turn(socket, watch, timer)
-        let lost = b.hear(i)
-        if lost || socket || timer { b.miss(i) }
-        let now = b.buses[i].link.conn.now
-        if b.buses[i].system {
-            if b.bluetooth.settle(now, lost) { new[1] = true }
-        } else {
-            if b.placed[0] && b.media.settle(now, lost) { new[0] = true }
-            // An empty tray looks the same without a bus.
-            if b.placed[2] && b.tray.settle(now, lost) { new[2] = true }
+    match source {
+        .Menu => { let _ = b.menu.over(false) }
+        .Bus(i, part) => b.turn(i, .Some(part), mut new)
+        .Timer => {
+            let spent: [u8; 8] = [0; 8]
+            let _ = std.os.Libc.read(b.alarm, mut spent) ?? 0
+            b.set = .None
+            for i in 0..b.buses.len() { b.turn(i, .None, mut new) }
         }
     }
     b.speak()
     b.arm()
     new
+}
+
+/// Hears bus `i`, for `part` of its link or because it is time.
+priv fn Buses.turn(mut b: Buses, i: u64, part: Option<dbus.Part>, mut new: [bool; 3]) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    b.buses[i].link.ready(part)
+    let lost = b.hear(i)
+    if lost || part == Option<dbus.Part>.Some(.Socket) || part == Option<dbus.Part>.Some(.Timer) { b.miss(i) }
+    let now = b.buses[i].link.conn.now
+    if b.buses[i].system {
+        if b.bluetooth.settle(now, lost) { new[1] = true }
+        return
+    }
+    if b.placed[0] && b.media.settle(now, lost) { new[0] = true }
+    // An empty tray looks the same without a bus.
+    if b.placed[2] && b.tray.settle(now, lost) { new[2] = true }
 }
 
 /// Takes in all there is on bus `i`, and sends what comes of it. True if the

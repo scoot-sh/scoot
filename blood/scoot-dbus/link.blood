@@ -69,6 +69,18 @@ priv fn Link.dial(mut l: Link) needs { sys.Sys, std.os.Libc } {
     sys.ring(l.timer, l.plan.failed(if failed == std.os.EAGAIN { .Busy } else if absent { .Absent } else { .Refused }))
 }
 
+/// What there is to wait for: the bus, a bus appearing, the time to try again.
+@derive(Copy, Eq)
+pub enum Part { Socket, Watch, Timer }
+
+/// Each descriptor, for what, and its name; -1 for one that is not open.
+pub fn Link.sources(l: Link) -> [(i32, i16, Part); 3] { [(l.socket, l.wants(), .Socket), (l.watch, sys.IN, .Watch), (l.timer, sys.IN, .Timer)] }
+
+/// Acts on `part`, which is ready, or on the time alone.
+pub fn Link.ready(mut l: Link, part: Option<Part>) needs { sys.Sys, std.os.Libc } {
+    l.turn(part == Option<Part>.Some(.Socket), part == Option<Part>.Some(.Watch), part == Option<Part>.Some(.Timer))
+}
+
 /// Acts on what the poll found ready.
 pub fn Link.turn(mut l: Link, socket: bool, watch: bool, timer: bool) needs { sys.Sys, std.os.Libc } {
     l.conn.now = sys.now_ms()

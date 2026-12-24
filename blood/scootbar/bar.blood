@@ -137,6 +137,35 @@ priv fn Output.scale120(o: Output) -> i64 {
 
 priv fn device(length: i64, scale: i64) -> i64 { scootbar.layout.device(length, scale) }
 
+/// Who can wake the bar.
+@derive(Copy, Eq)
+pub enum Source {
+    Clock
+    Wire
+    /// One of the config's own commands said something or ended.
+    Script(u64)
+    /// Something the bar launched ended.
+    Launched
+    /// It is time to show the titles that were held back.
+    Titles
+    /// A bell's flash is over.
+    Flash
+    Columns
+    ColumnsAgain
+    NetworkMenu
+    Network(scootbar.network.Source)
+    Power(scootbar.power.Source)
+    Bus(scootbar.buses.Source)
+    Battery
+    BatteryTick
+    Volume
+    Microphone
+    Light
+    Client(u64)
+    /// Somebody wants to become a client.
+    Door
+}
+
 priv struct Bar {
     wire: scootkit.wire.Wire
     objects: Vec<Object>
@@ -188,8 +217,6 @@ priv struct Bar {
     buses: scootbar.buses.Buses = scootbar.buses.Buses.off()
     windows: scootbar.windows.Windows = scootbar.windows.Windows.new()
     pace: scootbar.windows.Pace = scootbar.windows.Pace.new()
-    /// Goes off when a title held back is due.
-    due: i32 = -1
     minimap: scootbar.minimap.Minimap = scootbar.minimap.Minimap.off()
     hues: scootkit.hue.Palette
     /// What the config's own modules say, and the commands behind them, in
@@ -200,15 +227,13 @@ priv struct Bar {
     left_out: bool = false
     /// One for each of the config's own modules; only the bells' are used.
     bells: Vec<scootbar.bell.Bell> = []
-    /// Rings when a bell's flash ends.
-    flash: i32 = -1
     launcher: scootkit.proc.Launcher = scootkit.proc.Launcher.new()
     /// When an action's failure was last told of, and how many since.
     grumbled: Option<u64> = .None
     unsaid: u64 = 0
     /// The battery has not been low since it last was not.
     fine: bool = true
-    waits: scootkit.sys.Waits = scootkit.sys.Waits.new()
+    waits: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     options: Options
     config: scootbar.config.Config
     server: scootkit.control.Server
@@ -333,68 +358,103 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
     b.wire.end()
     b.sync(.Started, 0)
     b.tick()
-    let expired: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
     while !b.stop {
         b.wire.flush()?
-        let clients = b.server.len()
-        b.waits.clear()
-        let _ = b.waits.add(b.wire.socket, 1)
-        let _ = b.waits.add(b.timer, 1)
-        let _ = b.waits.add(b.server.listening(), 1)
-        let _ = b.waits.add(b.battery.events, 1)
-        let _ = b.waits.add(b.battery.tick, 1)
-        let _ = b.waits.add(b.volume.source_fd(), b.volume.events())
-        let _ = b.waits.add(b.microphone.source_fd(), b.microphone.events())
-        let _ = b.waits.add(b.light.events, 1)
-        let _ = b.waits.add(b.minimap.fd, 1)
-        let _ = b.waits.add(if b.minimap.fd < 0 { b.minimap.timer } else { -1 }, 1)
-        let _ = b.waits.add(if b.pace.armed { b.due } else { -1 }, 1)
-        for fd in [b.network.main, b.network.wifi, b.network.timer, b.network.menu.ended, b.flash] { let _ = b.waits.add(fd, 1) }
-        for (fd, events) in b.power.waits() { let _ = b.waits.add(fd, events) }
-        let _ = b.waits.add(b.power.late, 1)
-        for i in 0..scootbar.buses.FDS {
-            let (fd, events) = b.buses.fd(i)
-            let _ = b.waits.add(fd, events)
-        }
-        for e in b.scripts {
-            let (words, end) = e.fds()
-            let _ = b.waits.add(words, 1)
-            let _ = b.waits.add(end, 1)
-        }
-        let scripts = b.scripts.len()
-        let launched = b.launcher.len()
-        for i in 0..launched { let _ = b.waits.add(b.launcher.fd(i), 1) }
-        let first = OWN + scripts * 2 + launched
-        for i in 0..clients {
-            let want = b.server.interest(i)
-            let _ = b.waits.add(want.fd, want.events)
-        }
-        b.waits.wait(-1)
-        if b.waits.ready(1) != 0 {
-            // Stale by now, or cancelled by a clock step: read again either way.
-            let _ = std.os.Libc.read(b.timer, mut expired) ?? 0
-            b.tick()
-            b.server.rested()
-        }
-        if b.waits.ready(0) != 0 {
-            b.wire.fill()?
-            while b.wire.next()? is .Some(e) { b.event(e)? }
-        }
-        // Before the modules: these may be gone after a request.
-        let some = false
-        for i in 0..scripts { if b.waits.ready(OWN + i * 2) | b.waits.ready(OWN + i * 2 + 1) != 0 && b.scripts[i].ready(std.sys.Clock.now()) { some = true } }
-        if some { b.look_at_scripts() }
-        for i in 0..launched { if b.waits.ready(OWN + scripts * 2 + i) != 0 {
-            b.launcher.reap()
-            break
-        } }
-        b.modules_ready()
-        for i in 0..clients { if b.waits.ready(first + i) != 0 { b.serve(i) } }
-        if b.waits.ready(2) != 0 { b.server.accept() }
+        b.listen()
+        b.waits.wait(std.sys.Clock.now())
+        while b.waits.due(std.sys.Clock.now()) is .Some(who) { b.hear(who, 0)? }
+        while b.waits.next() is .Some((who, how)) { b.hear(who, how)? }
         b.headlines()
         if b.started && !b.stop { b.draw_all()? }
         b.server.reap()
     }
+}
+
+/// Names all there is to wait for, in the order it is heard when several are
+/// ready. Clients come after the modules: a request may reload the config, and
+/// with it replace them.
+priv fn Bar.listen(mut b: Bar) {
+    let read = scootkit.turn.IN
+    b.waits.clear()
+    b.waits.on(b.timer, read, .Clock)
+    b.waits.on(b.wire.socket, read, .Wire)
+    for i in 0..b.scripts.len() {
+        let (words, end) = b.scripts[i].fds()
+        b.waits.on(words, read, .Script(i))
+        b.waits.on(end, read, .Script(i))
+    }
+    for i in 0..b.launcher.len() { b.waits.on(b.launcher.fd(i), read, .Launched) }
+    b.waits.on(b.minimap.fd, read, .Columns)
+    if b.minimap.fd < 0 { b.waits.on(b.minimap.timer, read, .ColumnsAgain) }
+    b.waits.on(b.network.menu.ended, read, .NetworkMenu)
+    b.waits.on(b.network.main, read, .Network(.Main))
+    b.waits.on(b.network.wifi, read, .Network(.Wifi))
+    b.waits.on(b.network.timer, read, .Network(.Timer))
+    for (fd, events, part) in b.power.sources() { b.waits.on(fd, events, .Power(part)) }
+    for i in 0..scootbar.buses.SOURCES {
+        let (fd, events, part) = b.buses.source(i)
+        b.waits.on(fd, events, .Bus(part))
+    }
+    b.waits.on(b.battery.events, read, .Battery)
+    b.waits.on(b.battery.tick, read, .BatteryTick)
+    b.waits.on(b.volume.source_fd(), b.volume.events(), .Volume)
+    b.waits.on(b.microphone.source_fd(), b.microphone.events(), .Microphone)
+    b.waits.on(b.light.events, read, .Light)
+    for i in 0..b.server.len() {
+        let want = b.server.interest(i)
+        b.waits.on(want.fd, want.events, .Client(i))
+    }
+    b.waits.on(b.server.listening(), read, .Door)
+}
+
+/// Acts on what `who` has to say; `how` is what `poll` found.
+priv fn Bar.hear(mut b: Bar, who: Source, how: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    match who {
+        .Clock => {
+            // Stale by now, or cancelled by a clock step: read again either way.
+            let expired: [u8; 8] = [0; 8]
+            let _ = std.os.Libc.read(b.timer, mut expired) ?? 0
+            b.tick()
+            b.server.rested()
+        }
+        .Wire => {
+            b.wire.fill()?
+            while b.wire.next()? is .Some(e) { b.event(e)? }
+        }
+        .Script(i) => if b.scripts[i].ready(std.sys.Clock.now()) { b.look_at_scripts() }
+        .Launched => b.launcher.reap()
+        .Titles => if b.pace.armed { b.pace.rang() }
+        .Flash => {
+            let now = std.sys.Clock.now()
+            for bell in mut b.bells { let _ = bell.over(now) }
+            b.time_flashes()
+            b.look_at_scripts()
+        }
+        .Columns => {
+            b.minimap.ready(std.sys.Clock.now())
+            b.look_at_columns()
+        }
+        .ColumnsAgain => {
+            b.minimap.rang()
+            b.look_at_columns()
+        }
+        .NetworkMenu => b.network.menu_over()
+        .Network(part) => if b.network.ready(part) { b.look_at_network() }
+        .Power(part) => if b.power.ready(part) { b.look_at_power() }
+        .Bus(part) => b.look_at_buses(b.buses.ready(part))
+        .Battery => if b.battery.heard() { b.look_at_levels() }
+        .BatteryTick => if b.battery.ticked() { b.look_at_levels() }
+        .Volume => if b.volume.ready(how) { b.look_at_levels() }
+        .Microphone => if b.microphone.ready(how) { b.look_at_levels() }
+        .Light => if b.light.heard() { b.look_at_levels() }
+        .Client(i) => b.serve(i)
+        .Door => b.server.accept()
+    }
+}
+
+priv fn Bar.look_at_levels(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    b.look_again()
+    b.watch_charge()
 }
 
 priv fn Bar.sync(mut b: Bar, kind: Kind, owner: u32) {
@@ -403,11 +463,6 @@ priv fn Bar.sync(mut b: Bar, kind: Kind, owner: u32) {
     b.wire.uint(id)
     b.wire.end()
 }
-
-/// How many of what is waited for are always there; the config's modules,
-/// launched commands and clients follow.
-const OWN: u64 = BUSES + scootbar.buses.FDS
-const BUSES: u64 = 20
 
 /// Starts what each placed module listens to. A module that cannot be is
 /// left out of the bar, with a word on why.
@@ -473,14 +528,12 @@ priv fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys
     b.watch_charge()
 }
 
-/// Has the timer go off when the first flash ends.
-priv fn Bar.time_flashes(mut b: Bar) needs { std.sys.Clock, scootkit.sys.Sys } {
+/// Has the bar wake when the first flash ends.
+priv fn Bar.time_flashes(mut b: Bar) {
     let first: Option<u64> = .None
     for bell in b.bells { if bell.flash != scootkit.hue.NONE && bell.until < (first ?? 0xffff_ffff_ffff_ffff) { first = .Some(bell.until) } }
     let .Some(at) = first else { return }
-    if b.flash < 0 { b.flash = scootkit.sys.alarm() ?? -1 }
-    let now = std.sys.Clock.now()
-    let _ = scootkit.sys.ring(b.flash, if at > now { at - now } else { 0 }) ?? ()
+    b.waits.wake(.Flash, at)
 }
 
 /// Marks what the config's own modules show anew.
@@ -542,7 +595,6 @@ priv fn Bar.close_modules(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys, dbu
 /// Binds the window list if the title is placed, and leaves it if not.
 priv fn Bar.follow_windows(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
     let wanted = b.slot(TITLE) is .Some(_)
-    if wanted && b.due < 0 { b.due = scootkit.sys.alarm() ?? -1 }
     if wanted && b.toplevels == 0 && b.offered != 0 {
         b.toplevels = b.bind_as(b.offered, b"zwlr_foreign_toplevel_manager_v1", std.num.min(b.offered_version, 3), .Windows)
     } else if !wanted && b.toplevels != 0 {
@@ -572,17 +624,7 @@ priv fn Bar.headlines(mut b: Bar) needs { std.sys.Clock, std.os.Libc, scootkit.s
     if !b.pace.stale { return }
     match b.pace.turn(std.sys.Clock.now()) {
         .Rest => {}
-        .Arm(ns) => {
-            let set = try {
-                scootkit.sys.ring(b.due, ns)?
-                true
-            } catch { std.os.Errno { .. } => false }
-            // Without a timer, late is worse than often.
-            if !set {
-                b.pace.rang()
-                b.look_at_windows()
-            }
-        }
+        .Arm(ns) => b.waits.wake(.Titles, std.sys.Clock.now() + ns)
         .Show => b.look_at_windows()
     }
 }
@@ -606,49 +648,6 @@ priv fn Bar.look_at_columns(mut b: Bar) {
         o.strip = stamp
         o.now.revisions[MAP] += 1
         o.dirty = true
-    }
-}
-
-/// Hears each module whose descriptor is ready.
-priv fn Bar.modules_ready(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    if b.waits.ready(10) != 0 {
-        let spent: [u8; 8] = [0; 8]
-        let _ = std.os.Libc.read(b.due, mut spent) ?? 0
-        b.pace.rang()
-    }
-    let (columns, again) = (b.waits.ready(8), b.waits.ready(9))
-    if columns != 0 && b.minimap.fd >= 0 { b.minimap.ready(std.sys.Clock.now()) }
-    if again != 0 && b.minimap.timer >= 0 { b.minimap.rang() }
-    if columns | again != 0 { b.look_at_columns() }
-    if b.waits.ready(15) != 0 {
-        let spent: [u8; 8] = [0; 8]
-        let _ = std.os.Libc.read(b.flash, mut spent) ?? 0
-        let now = std.sys.Clock.now()
-        for bell in mut b.bells { let _ = bell.over(now) }
-        b.time_flashes()
-        b.look_at_scripts()
-    }
-    if b.waits.ready(14) != 0 { b.network.menu_over() }
-    let (bus, seen, later) = (b.waits.ready(16) != 0, b.waits.ready(17) != 0, b.waits.ready(18) != 0)
-    if bus || seen || later {
-        if b.power.ready(bus, seen, later) { b.look_at_power() }
-    }
-    if b.waits.ready(19) != 0 && b.power.too_late() { b.look_at_power() }
-    b.look_at_buses(b.buses.turn(b.waits, BUSES))
-    if b.waits.ready(11) | b.waits.ready(12) | b.waits.ready(13) != 0 {
-        if b.network.ready(b.waits.ready(11) != 0, b.waits.ready(12) != 0, b.waits.ready(13) != 0) { b.look_at_network() }
-    }
-    let (events, tick, volume, microphone, light) = (b.waits.ready(3), b.waits.ready(4), b.waits.ready(5), b.waits.ready(6), b.waits.ready(7))
-    if events | tick | volume | microphone | light == 0 { return }
-    let changed = false
-    if events != 0 && b.battery.heard() { changed = true }
-    if tick != 0 && b.battery.tick >= 0 && b.battery.ticked() { changed = true }
-    if volume != 0 && b.volume.ready(volume) { changed = true }
-    if microphone != 0 && b.microphone.ready(microphone) { changed = true }
-    if light != 0 && b.light.events >= 0 && b.light.heard() { changed = true }
-    if changed {
-        b.look_again()
-        b.watch_charge()
     }
 }
 

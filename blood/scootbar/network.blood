@@ -201,17 +201,22 @@ priv fn Network.ring(mut w: Network, ns: u64) needs { scootkit.sys.Sys } {
     scootkit.sys.ring(w.timer, ns) ?? ()
 }
 
-/// Something is ready on the sockets or the timer. True if what it shows
-/// changed enough to tell.
-pub fn Network.ready(mut w: Network, main: bool, wifi: bool, timer: bool) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    let well = true
-    if main && w.main >= 0 && !w.hear_main() { well = false }
-    if wifi && well && w.wifi >= 0 && !w.hear_wifi() { well = false }
-    if timer {
-        let spent: [u8; 8] = [0; 8]
-        let _ = std.os.Libc.read(w.timer, mut spent) ?? 0
-        w.set = false
-        if w.main < 0 { well = false } else { w.nets.tick() }
+/// What can wake it: a socket for links and routes, one for WiFi, its timer.
+@derive(Copy, Eq)
+pub enum Source { Main, Wifi, Timer }
+
+/// `part` is ready. True if what is shown changed enough to tell.
+pub fn Network.ready(mut w: Network, part: Source) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let well = match part {
+        .Main => w.main < 0 || w.hear_main()
+        .Wifi => w.wifi < 0 || w.hear_wifi()
+        .Timer => {
+            let spent: [u8; 8] = [0; 8]
+            let _ = std.os.Libc.read(w.timer, mut spent) ?? 0
+            w.set = false
+            if w.main >= 0 { w.nets.tick() }
+            w.main >= 0
+        }
     }
     // Lost words cannot be made up for one by one.
     if !well { let _ = w.connect() }
