@@ -40,7 +40,7 @@ pub fn World.create_pool(mut w: World, c: u32, shm: u32, id: u32, fd: i32, size:
     }
     let p: u64 = 0
     while p < w.clients[c].pools.len() && w.clients[c].pools[p].fd >= 0 { p += 1 }
-    if size <= 0 || size > MAX_POOL { w.fail(c, shm, scoot.wl_shm.ERROR_INVALID_STRIDE, "no pool can have that size") } else if p == MAX_POOLS || w.pools >= w.most_pools { w.full(c, "pools") }
+    if size <= 0 || size > MAX_POOL { w.fail(c, shm, scoot.wl_shm.ERROR_INVALID_STRIDE, "no pool can have that size") } else if p >= w.pools_for(c) || w.pools >= w.most_pools { w.full(c, "pools") }
     if w.clients[c].failed { w.closing.push(fd); return }
     let version = w.version(c, shm)
     w.claim(c, id, .WlShmPool, version, p.to_u32())
@@ -65,11 +65,20 @@ pub fn World.pool_request(mut w: World, c: u32, id: u32, p: u32, r: scoot.wl_shm
     }
 }
 
+/// How many pools a client may hold. The X server has those of all X programs,
+/// and to cut it off would end them all: it may take all but what is kept for
+/// the others.
+priv fn World.pools_for(w: World, c: u32) -> u64 {
+    if !w.is_x(c) { return MAX_POOLS }
+    let all = w.most_pools.to_u64()
+    std.num.max(all.saturating_sub(512), all / 2)
+}
+
 /// A free place for one; without it the client is told so.
 fn World.free_buffer(mut w: World, c: u32) -> Option<u32> {
     let i: u64 = 0
     while i < w.clients[c].buffers.len() && (w.clients[c].buffers[i].object || w.clients[c].buffers[i].shown > 0) { i += 1 }
-    if i < MAX_BUFFERS { return .Some(i.to_u32()) }
+    if i < (if w.is_x(c) { MAX_X_BUFFERS } else { MAX_BUFFERS }) { return .Some(i.to_u32()) }
     w.full(c, "buffers")
     .None
 }

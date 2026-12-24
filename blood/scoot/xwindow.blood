@@ -165,6 +165,7 @@ pub fn World.lose_x(mut w: World) {
 
 priv fn open_x(mut w: World, x: u32) needs { Kin } {
     if w.x.client == NONE || w.window_of_x(x) is .Some(_) { w.x.wm.refuse(x); return }
+    if w.x.wm.window(x) is .None { return }
     if !is_sane(w, x) {
         w.x.said.push("an X window is not shown: no window can have the shadow it says it has (${x})")
         w.x.wm.refuse(x)

@@ -113,8 +113,9 @@ fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
     if of.kind is .WlRegistry {
         let name = word(body, 0)
         // Who has not heard yet may ask for what has just gone.
-        if name == 0 || w.output_called(name) == 0 && name > GLOBALS { return }
-        let (_, _, kind) = global(if name > GLOBALS { FIRST_OUTPUT } else { name })
+        let for_x = w.is_x(g.c) && name >= FOR_X && name < FOR_X + 2
+        if name == 0 || w.output_called(name) == 0 && name > GLOBALS && !for_x { return }
+        let (_, _, kind) = global(if name > GLOBALS && !for_x { FIRST_OUTPUT } else { name })
         if kind is .WlOutput { g.screens.push(Screen { id: word(body, body.len() - 4) }) }
         g.make(word(body, body.len() - 4), kind, word(body, body.len() - 8))
         return
