@@ -1,0 +1,27 @@
+apply-config '{"color":"#112233","output":{"headless-2":{"image":"'$PICS'/d.png","mode":"fit"}}}'
+@state
+apply-config '{"color":"#112233","output":{"headless-2":{"image":"'$PICS'/d.png","mode":"fit"}}}'
+set '#445566'
+apply-config '{"color":"#112233","output":{"headless-2":{"image":"'$PICS'/d.png","mode":"fit"}}}'
+apply-config '{"image":"/tmp/blood-bg-p2/late.png","workspace":{"2":{"color":"#ff00ff"},"1":{"image":"/nope.png"}}}'
+@run cp $PICS/a8.png $PICS/late.png
+apply-config '{"image":"/tmp/blood-bg-p2/late.png","workspace":{"2":{"color":"#ff00ff"},"1":{"image":"/nope.png"}}}'
+@run rm $PICS/late.png
+@restart
+apply-config --profile other '{"color":"#778899"}'
+apply-config '{}'
+@state
+apply-config --profile other '{"color":"#778899"}'
+@restart --profile third
+set '#010203'
+@restart --profile other
+@restart --profile third
+apply-config '{"colour":"#778899"}'
+apply-config '{"image":"'$PICS'/a8.png","mode":"center","command":"x"}'
+kill
+apply-config '{}' --profile fourth
+@state
+apply-config '{"color":"#00ffff"}' --profile fifth
+@state
+kill
+apply-config '{"image":"'$PICS'/a8.png"}'

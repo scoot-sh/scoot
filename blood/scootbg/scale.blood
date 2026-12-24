@@ -7,12 +7,29 @@ pub struct Taps {
     priv first: Vec<u32>
     priv count: Vec<u32>
     priv parts: Vec<i32>
+    /// The parts again, laid out as `spread` takes them.
+    priv fours: Vec<i16>
     priv room: u64
+}
+
+/// Lays the parts out for four pixels at a time: the first two parts for each
+/// of the four channels, then the last two.
+priv fn Taps.by_fours(mut t: Taps) {
+    for x in 0..t.first.len() {
+        for block in 0..(t.room + 3) / 4 {
+            for i in 0..16u64 {
+                let k = block * 4 + i / 8 * 2 + i % 2
+                // Only a lone tap is a whole, and one less of 32768 is never
+                // seen after rounding.
+                t.fours.push(if k < t.room { std.num.min(t.parts[x * t.room + k], 32767).to_i16() } else { 0 })
+            }
+        }
+    }
 }
 
 priv const PI: f32 = 3.14159265
 
-priv fn sinc(x: f32) -> f32 { if x == 0.0 { 1.0 } else { x.sin() / x } }
+priv fn sinc(x: f32) -> f32 { if x == 0.0 { 1.0 } else { x.to_f64().sin().to_f32() / x } }
 
 /// How much a pixel `x` away counts.
 priv fn Filter.at(f: Filter, x: f32) -> f32 {
@@ -36,7 +53,7 @@ priv fn Filter.at(f: Filter, x: f32) -> f32 {
 
 /// The taps to make `to` pixels of `from`.
 priv fn Taps.new(f: Filter, from: u32, to: u32) -> Taps {
-    let t = Taps { first: [], count: [], parts: [], room: 1 }
+    let t = Taps { first: [], count: [], parts: [], fours: [], room: 1 }
     if f == .Nearest {
         let step = (from.to_u64() << 32) / to.to_u64()
         for i in 0..to.to_u64() {
@@ -128,14 +145,24 @@ pub struct Scaler {
     priv down: Option<Taps>
     /// One row, scaled down but not yet across.
     priv middle: Vec<u8>
+    /// The parts of the rows it is made of, laid out as `squash` takes them.
+    priv twos: Vec<i16>
 }
 
 pub fn Scaler.new(f: Filter, from: Area, to: Size) -> Scaler {
+    let down: Option<Taps> = if from.h == to.h { .None } else { .Some(Taps.new(f, from.h, to.h)) }
+    let twos: Vec<i16> = []
+    if down is .Some(t) { for _ in 0..(t.room + 1) * 8 { twos.push(0) } }
     Scaler {
+        twos
         from
         to
-        across: if from.w == to.w { .None } else { .Some(Taps.new(f, from.w, to.w)) }
-        down: if from.h == to.h { .None } else { .Some(Taps.new(f, from.h, to.h)) }
+        across: if from.w == to.w { .None } else {
+            let t = Taps.new(f, from.w, to.w)
+            t.by_fours()
+            .Some(t)
+        }
+        down
         middle: std.Vec.zeroed_u8(from.w.to_u64() * 4 + 16)
     }
 }
@@ -168,31 +195,53 @@ pub fn Scaler.row(mut s: Scaler, px: [u8], stride: u32, y: u32, mut out: [u8]) {
             let first = (s.from.y + t.first[y.to_u64()]).to_u64() * skip + left
             let parts = t.parts.view_of()[y.to_u64() * t.room..y.to_u64() * t.room + t.count[y.to_u64()].to_u64()]
             if s.across is .None {
-                squash(px, first, skip, parts, wide, mut out)
+                squash(px, first, skip, parts, mut s.twos, wide, mut out)
                 return
             }
-            squash(px, first, skip, parts, wide, mut s.middle.view_of_mut())
+            squash(px, first, skip, parts, mut s.twos, wide, mut s.middle.view_of_mut())
         }
     }
     if s.across is .Some(t) { spread(s.middle.view_of(), t, s.to.w.to_u64(), mut out) }
 }
 
+/// The first or last eight of 16 bytes, with room for another row's between
+/// them.
+priv const LOW: [u8; 16] = [0, 128, 1, 128, 2, 128, 3, 128, 4, 128, 5, 128, 6, 128, 7, 128]
+priv const LOW_BETWEEN: [u8; 16] = [128, 0, 128, 1, 128, 2, 128, 3, 128, 4, 128, 5, 128, 6, 128, 7]
+priv const HIGH: [u8; 16] = [8, 128, 9, 128, 10, 128, 11, 128, 12, 128, 13, 128, 14, 128, 15, 128]
+priv const HIGH_BETWEEN: [u8; 16] = [128, 8, 128, 9, 128, 10, 128, 11, 128, 12, 128, 13, 128, 14, 128, 15]
+
 /// One row of rows: `wide` bytes from `first` on, and as many below each other
 /// as there are parts, `skip` bytes apart.
-priv fn squash(px: [u8], first: u64, skip: u64, parts: [i32], wide: u64, mut out: [u8]) {
+priv fn squash(px: [u8], first: u64, skip: u64, parts: [i32], mut twos: Vec<i16>, wide: u64, mut out: [u8]) {
+    for k in 0..parts.len() {
+        for i in 0..8u64 { twos[k / 2 * 16 + i * 2 + k % 2] = std.num.min(parts[k], 32767).to_i16() }
+    }
+    if parts.len() % 2 == 1 { for i in 0..8u64 { twos[parts.len() / 2 * 16 + i * 2 + 1] = 0 } }
+    let (low0, low1) = (std.simd.u8x16.from_array(LOW), std.simd.u8x16.from_array(LOW_BETWEEN))
+    let (high0, high1) = (std.simd.u8x16.from_array(HIGH), std.simd.u8x16.from_array(HIGH_BETWEEN))
     let x: u64 = 0
     while x + 16 <= wide {
         let a = std.simd.i32x8.splat(HALF)
         let b = std.simd.i32x8.splat(HALF)
         let at = first + x
-        for k in 0..parts.len() {
-            let p = std.simd.i32x8.splat(parts[k])
-            a = a + image.expand8(px, at) * p
-            b = b + image.expand8(px, at + 8) * p
-            at += skip
+        let k: u64 = 0
+        // Two rows at a time, their bytes side by side.
+        while k < parts.len() {
+            let upper = std.simd.u8x16.load(px, at)
+            let lower = std.simd.u8x16.splat(0)
+            if k + 1 < parts.len() {
+                lower = std.simd.u8x16.load(px, at + skip)
+            }
+            let p = std.simd.i16x16.load_slice(twos, k * 8)
+            a = a + std.simd.i16x16.madd(std.simd.i16x16.widen_u8(std.simd.u8x16.swizzle(upper, low0) | std.simd.u8x16.swizzle(lower, low1)), p)
+            b = b + std.simd.i16x16.madd(std.simd.i16x16.widen_u8(std.simd.u8x16.swizzle(upper, high0) | std.simd.u8x16.swizzle(lower, high1)), p)
+            at += skip * 2
+            k += 2
         }
-        store8(a, mut out, x)
-        store8(b, mut out, x + 8)
+        let (a0, a1) = halves(a)
+        let (b0, b1) = halves(b)
+        std.simd.u8x16.store(bytes_of(a0, 0) | bytes_of(a1, 1) | bytes_of(b0, 2) | bytes_of(b1, 3), mut out, x)
         x += 16
     }
     while x < wide {
@@ -207,22 +256,46 @@ priv fn squash(px: [u8], first: u64, skip: u64, parts: [i32], wide: u64, mut out
     }
 }
 
-priv fn store8(v: simd<i32, 8>, mut out: [u8], at: u64) {
-    let a = std.simd.i32x8.to_array(std.simd.i32x8.clamp(v >> std.simd.i32x8.splat(15), 0, 255))
-    for i in 0..8 { out[at + i] = a[i].to_u8() }
+priv fn halves(v: simd<i32, 8>) -> (simd<i32, 4>, simd<i32, 4>) {
+    let t: [u8; 32] = [0; 32]
+    std.simd.i32x8.store(v, mut t, 0)
+    (std.simd.i32x4.load(t, 0), std.simd.i32x4.load(t, 16))
 }
 
-/// Scales one row across.
+/// Which bytes of four sums to take, to have them as part `n` of 16 bytes.
+priv const TAKE: [[u8; 16]; 4] = [
+    [0, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128],
+    [128, 128, 128, 128, 0, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128],
+    [128, 128, 128, 128, 128, 128, 128, 128, 0, 4, 8, 12, 128, 128, 128, 128],
+    [128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 0, 4, 8, 12],
+]
+
+/// Four sums as four bytes, the `n`th four of 16.
+priv fn bytes_of(sum: simd<i32, 4>, n: u64) -> simd<u8, 16> {
+    let t: [u8; 16] = [0; 16]
+    std.simd.i32x4.store(std.simd.i32x4.clamp(sum >> std.simd.i32x4.splat(15), 0, 255), mut t, 0)
+    std.simd.u8x16.swizzle(std.simd.u8x16.load(t, 0), std.simd.u8x16.from_array(TAKE[n]))
+}
+
+/// From four pixels: the reds of the first two side by side, their greens,
+/// blues and fourths, then the same of the last two.
+priv const PAIRS: [u8; 16] = [0, 4, 1, 5, 2, 6, 3, 7, 8, 12, 9, 13, 10, 14, 11, 15]
+
+/// Scales one row across, taking the old pixels four at a time.
 priv fn spread(row: [u8], t: Taps, to: u64, mut out: [u8]) {
+    let pairs = std.simd.u8x16.from_array(PAIRS)
+    let block = (t.room + 3) / 4 * 16
     for x in 0..to {
-        let sum = std.simd.i32x4.splat(HALF)
+        let sum = std.simd.i32x8.splat(0)
         let at = t.first[x].to_u64() * 4
-        let from = x * t.room
-        for k in from..from + t.count[x].to_u64() {
-            sum = sum + image.expand4(row, at) * std.simd.i32x4.splat(t.parts[k])
-            at += 4
+        let from = x * block
+        for _ in 0..(t.count[x].to_u64() + 3) / 4 {
+            let four = std.simd.i16x16.widen_u8(std.simd.u8x16.swizzle(std.simd.u8x16.load(row, at), pairs))
+            sum = sum + std.simd.i16x16.madd(four, std.simd.i16x16.load_slice(t.fours, from))
+            at += 16
+            from += 16
         }
-        let a = std.simd.i32x4.to_array(std.simd.i32x4.clamp(sum >> std.simd.i32x4.splat(15), 0, 255))
-        for i in 0..4 { out[x * 4 + i] = a[i].to_u8() }
+        let (a, b) = halves(sum)
+        std.simd.u8x16.store(bytes_of(a + b + std.simd.i32x4.splat(HALF), 0), mut out, x * 4)
     }
 }

@@ -41,6 +41,9 @@ pub fn draw_picture(b: Bitmap, s: Style, o: Size, mut out: [u8]) -> bool {
     true
 }
 
+priv const BLUE_FIRST: [u8; 16] = [2, 1, 0, 128, 6, 5, 4, 128, 10, 9, 8, 128, 14, 13, 12, 128]
+priv const OPAQUE: [u8; 16] = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
+
 /// Lays row `y` of the picture where it goes, blue first.
 @budget(max_heap_allocs: 0)
 priv fn lay(line: [u8], l: Lie, size: Size, y: u32, at: Size, o: Size, mut out: [u8]) {
@@ -51,7 +54,17 @@ priv fn lay(line: [u8], l: Lie, size: Size, y: u32, at: Size, o: Size, mut out: 
     let step: i64 = if l.swapped { o.w.to_i64() * 4 } else { 4 }
     if l.back_x { step = -step }
     let from: u64 = 0
-    for _ in 0..size.w {
+    let left = size.w
+    if step == 4 {
+        let (order, opaque) = (std.simd.u8x16.from_array(BLUE_FIRST), std.simd.u8x16.from_array(OPAQUE))
+        while left >= 4 {
+            std.simd.u8x16.store(std.simd.u8x16.swizzle(std.simd.u8x16.load(line, from), order) | opaque, mut out, to.to_u64())
+            from += 16
+            to += 16
+            left -= 4
+        }
+    }
+    for _ in 0..left {
         let t = to.to_u64()
         out[t] = line[from + 2]
         out[t + 1] = line[from + 1]
