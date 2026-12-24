@@ -430,6 +430,17 @@ fn two_writers_serialize_and_a_waiter_past_its_bound_refuses() {
 }
 
 #[test]
+fn a_dropped_lock_is_free_while_a_copy_of_its_fd_is_open() {
+    let _scratch = scratch("lock-copied");
+    let dir = _scratch.path().to_path_buf();
+    let held = acquire_lock(&dir, Duration::ZERO).expect("free");
+    // What a child being spawned holds from its fork to its exec.
+    let _copy = held.file.try_clone().expect("a second handle");
+    drop(held);
+    acquire_lock(&dir, Duration::ZERO).expect("free again");
+}
+
+#[test]
 fn a_waiter_inside_its_bound_blocks_until_release() {
     let _scratch = scratch("lock-wait");
     let dir = _scratch.path().to_path_buf();

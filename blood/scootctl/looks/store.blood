@@ -90,6 +90,27 @@ pub fn Draft.render(d: Draft, store: str, mut notes: Vec<str>) -> str needs { st
     target
 }
 
+/// A saved look's folder: one of two, the one that is not worn, so that saves do
+/// not pile up and nobody ever finds half a look or none where theirs was.
+pub fn Draft.render_save(d: Draft, store: str, worn: str, mut notes: Vec<str>) -> str needs { std.sys.Fs } fails { scootctl.Failed } {
+    let files = d.files(true)?
+    let target = std.path.join(store, "${d.name}-watch")
+    if target == worn { target = "${target}-2" }
+    let (pid, n) = std.sys.Fs.temp_seed(d.name)
+    let next = std.path.join(store, ".${d.name}.tmp.${pid}-${n}")
+    try {
+        std.sys.Fs.make_dir_all(next)?
+        write_files(next, files)?
+        if is_folder(target) { std.sys.Fs.remove_tree(target)? }
+        std.sys.Fs.rename(next, target)?
+    } catch { std.sys.IoError { kind, .. } => {
+        let _ = std.sys.Fs.remove_tree(next) ?? ()
+        fail no("cannot render into ${target}: ${kind.message()}")
+    } }
+    notes.push("rendered watched save into ${target}")
+    target
+}
+
 /// Every file on the disk before anything points at the folder.
 priv fn write_files(folder: str, files: Vec<scoot_look.File>) needs { std.sys.Fs } fails { std.sys.IoError } {
     let made: Vec<str> = [folder.clone()]

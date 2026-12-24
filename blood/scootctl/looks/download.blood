@@ -1,0 +1,105 @@
+/// The one thing scoot itself has fetched from the web: a wallpaper that a look
+/// gives by its address and its hash, when the look is installed. It must come
+/// from a public address, and from the very address that was found to be one.
+namespace looks
+
+/// Where the wallpaper of `url` is once it is there, in the cache scootbg reads.
+pub fn cached_path(url: str) -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    let .Some(cache) = scoot_look.cache_home() else { fail no("no home resolves: set XDG_CACHE_HOME or HOME") }
+    std.path.join(cache, "scootbg/${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(url)))}")
+}
+
+pub fn fetched(url: str, pin: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Dns, Helpers } fails { scootctl.Failed } {
+    let .Some(curl) = Helpers.find("curl") else { fail no("cannot download: no `curl` beside the binary or on PATH") }
+    if !scoot_look.is_sha256(pin) { fail no("a URL wallpaper requires a sha256 pin of exactly 64 hex digits") }
+    let want = std.text.ascii_lower_str(pin)
+    let host = host_of(url)?
+    let path = cached_path(url)?
+    let folder = path[..scoot_look.rfind(path, "/") ?? 0].clone()
+    try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${folder}: ${kind.message()}") }
+    if is_file(path) {
+        let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${kind.message()}") }
+        if hash_of(bytes) == want { return path }
+        let _ = std.sys.Fs.remove(path) ?? ()
+    }
+    let from = checked_address(host)?
+    let (pid, n) = std.sys.Fs.temp_seed(host)
+    let part = "${path}.part-${pid}-${n}"
+    let wrong: Option<str> = try {
+        download(curl, url, host, from, part)?
+        judge(part, want)?
+        try { std.sys.Fs.rename(part, path)? } catch { std.sys.IoError { kind, .. } => fail no("cannot cache the download: ${kind.message()}") }
+        .None
+    } catch { scootctl.Failed { why } => .Some(why) }
+    if wrong is .Some(why) {
+        let _ = std.sys.Fs.remove(part) ?? ()
+        fail no(why.clone())
+    }
+    path
+}
+
+priv fn hash_of(bytes: [u8]) -> str { std.enc.hex_str(std.crypto.sha256(bytes)) }
+
+/// An address of the host. One that is not public refuses them all: whoever
+/// answers for the name must not send us into the user's own network.
+priv fn checked_address(host: str) -> str needs { std.sys.Dns } fails { scootctl.Failed } {
+    let all = std.sys.Dns.resolve(host) catch { _ => fail no("nothing resolves ${host}") }
+    if all.len() == 0 { fail no("nothing resolves ${host}") }
+    all.sort()
+    for a in all { if !is_public(a) { fail no("${host} resolves to ${a}, which is not a public address: refusing it") } }
+    all[0].clone()
+}
+
+priv fn download(curl: str, url: str, host: str, from: str, part: str) needs { Helpers } fails { scootctl.Failed } {
+    let r = asked(curl, ["--fail", "--silent", "--max-redirs", "0", "--proto", "https", "--connect-timeout", "10", "--max-time", "25", "--max-filesize", "${MOST_IMAGE}", "--resolve", "${host}:443:${from}", "--output", part.clone(), "--", url.clone()])?
+    if r.ok { return }
+    let end = r.end.replace("exit status: ", "")
+    if end == "63" { fail no("the download is over the ${MOST_IMAGE} byte cap") }
+    let said = first_line(r.err)
+    fail no("cannot download ${url}: curl exited ${if end.starts_with("signal") { "?" } else { end }}${if said == "" { "" } else { ": ${said}" }}")
+}
+
+priv fn judge(part: str, want: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let size = try { std.sys.Fs.stat(part)?.len } catch { std.sys.IoError { kind, .. } => fail no("cannot read the download: ${kind.message()}") }
+    if size > MOST_IMAGE { fail no("the download is ${size} bytes (over the ${MOST_IMAGE} byte cap)") }
+    let bytes = try { std.sys.Fs.read(part)? } catch { std.sys.IoError { kind, .. } => fail no("cannot read the download: ${kind.message()}") }
+    let is = hash_of(bytes)
+    if is != want { fail no("the download's sha256 is ${is}, not the pinned ${want}") }
+    if image_kind(bytes) is .None { fail no("the download is not a PNG, JPEG, GIF or WebP image") }
+}
+
+priv fn host_of(url: str) -> str fails { scootctl.Failed } {
+    let .Some(rest) = scootctl.after(url, "https://") else { fail no("wallpaper URL must start with `https://`") }
+    let host = rest.split("/")[0].clone()
+    if host == "" { fail no("wallpaper URL has no host") }
+    if host.contains("@") { fail no("wallpaper URL must not contain userinfo") }
+    if host.contains(":") { fail no("wallpaper URL must not name a port") }
+    let number = try { let _ = std.sys.IpAddr.parse(host)?; true } catch { std.Malformed { .. } => false }
+    if number { fail no("wallpaper URL must name a DNS host, not an IP literal") }
+    std.text.ascii_lower_str(host)
+}
+
+/// Whether an address is one of the open web: of no home, office or machine, no
+/// example, and none that stands for another.
+pub fn is_public(address: str) -> bool {
+    let ip = std.sys.IpAddr.parse(address) catch { std.Malformed { .. } => return false }
+    match ip {
+        .V4(v) => public_four(v.octets())
+        .V6(v) => {
+            let o = v.octets()
+            if o[..10].all({ b => b == 0 }) && o[10] == 0xff && o[11] == 0xff { return public_four([o[12], o[13], o[14], o[15]]) }
+            // Only 2000::/3 is given out; in it, some embed or hide the real one.
+            let (a, b) = (o[0].to_u32() << 8 | o[1].to_u32(), o[2].to_u32() << 8 | o[3].to_u32())
+            a & 0xe000 == 0x2000 && a != 0x2002 && !(a == 0x2001 && (b == 0 || b == 0x0db8))
+        }
+    }
+}
+
+priv fn public_four(o: [u8; 4]) -> bool {
+    let (a, b) = (o[0], o[1])
+    // This network, home and office networks, the machine itself, and what lies
+    // past the last network: groups, reserved, everybody.
+    if a == 0 || a == 10 || a == 127 || a >= 224 { return false }
+    if a == 172 && b & 0xf0 == 16 || a == 192 && b == 168 || a == 169 && b == 254 || a == 100 && b & 0xc0 == 64 { return false }
+    !(a == 192 && b == 0 || a == 198 && (b == 51 || b == 18 || b == 19) || a == 203 && b == 0)
+}

@@ -1,0 +1,192 @@
+/// Wallpapers made small. `scootbg` reads them, as it reads those it shows, one
+/// after the other while the gallery is up; what it made is kept for the next
+/// time in files that the Rust launcher uses too.
+namespace scootlaunch.looks
+
+/// Red, green and blue, row by row.
+@derive(Eq)
+pub struct Sample {
+    pub w: i64
+    pub h: i64
+    pub rgb: Vec<u8>
+}
+
+/// The longest side `scootbg` makes.
+pub const MAX_SIDE: i64 = 1024
+priv const SAMPLE_NS: u64 = 8_000_000_000
+priv const KEPT: u64 = 96
+
+priv fn blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 && c != 11 }
+
+/// Reads a binary pixel map with no side longer than `most`.
+pub fn read(bytes: [u8], most: i64) -> Option<Sample> {
+    if bytes.len() < 2 || bytes[0] != 'P' || bytes[1] != '6' { return .None }
+    let at: u64 = 2
+    let said: [i64; 3] = [0; 3]
+    for i in 0..3u64 {
+        while at < bytes.len() && blank(bytes[at]) { at += 1 }
+        let from = at
+        while at < bytes.len() && bytes[at] >= '0' && bytes[at] <= '9' {
+            if said[i] > 1_000_000 { return .None }
+            said[i] = said[i] * 10 + (bytes[at] - '0').to_i64()
+            at += 1
+        }
+        if at == from { return .None }
+    }
+    let (w, h) = (said[0], said[1])
+    if at >= bytes.len() || !blank(bytes[at]) || w == 0 || h == 0 || w > most || h > most || said[2] != 255 { return .None }
+    let (from, len) = (at + 1, (w * h * 3).to_u64())
+    if bytes.len() - from < len { return .None }
+    .Some(Sample { w, h, rgb: bytes[from..from + len].to_vec() })
+}
+
+/// What a pixel map of that side may take.
+priv fn cap(side: i64) -> u64 { (side * side * 3 + 64).to_u64() }
+
+@overflow(wrap)
+priv fn feed(hash: u64, bytes: [u8]) -> u64 {
+    let h = hash
+    for b in bytes { h = (h ^ b.to_u64()) * 0x100000001b3 }
+    (h ^ 0xff) * 0x100000001b3
+}
+
+priv fn eight(v: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..8u32 { out.push_byte((v >> i * 8 & 0xff).to_u8()) }
+    out
+}
+
+/// The name a file's sample is kept under: another when the file changes.
+fn key(path: str, len: u64, ns: i64, inode: u64, side: i64) -> str {
+    let h = feed(0xcbf29ce484222325, std.bytes.of_str(path))
+    for v in [len, (ns / 1_000_000_000).to_u64(), (ns % 1_000_000_000).to_u64(), inode] { h = feed(h, eight(v)) }
+    h = feed(h, eight(side.to_u64())[..4])
+    let out: Vec<u8> = []
+    for i in 0..16u32 { out.push_byte(std.enc.hex_digit_lower(h >> (15 - i) * 4 & 15)) }
+    "${std.text.from_utf8_lossy(out)}.ppm"
+}
+
+priv struct Work {
+    card: u64
+    side: i64
+    keep: str
+    child: scootkit.proc.Child
+    out: Vec<u8> = []
+    until: u64
+}
+
+/// Makes samples, one at a time.
+pub struct Sampler {
+    /// `scootbg`; empty where there is none.
+    pub program: str
+    /// Where samples are kept; empty is nowhere.
+    pub folder: str
+    queue: Vec<(u64, str, i64)> = []
+    now: Option<Work> = .None
+}
+
+pub struct Made { pub card: u64, pub side: i64, pub sample: Option<Sample> }
+
+pub fn Sampler.ask(mut s: Sampler, card: u64, path: str, side: i64) { s.queue.push((card, path.clone(), std.num.clamp(side, 1, MAX_SIDE))) }
+
+/// What to wait for: the descriptor, or none when there is something to do now.
+pub fn Sampler.socket(s: Sampler) -> i32 { if s.now is .Some(w) { w.child.out } else { -1 } }
+pub fn Sampler.idle(s: Sampler) -> bool { s.now is .None && s.queue.len() == 0 }
+pub fn Sampler.until(s: Sampler) -> Option<u64> { if s.now is .Some(w) { .Some(w.until) } else { .None } }
+
+/// Goes on with the work; what is finished, if anything is.
+pub fn Sampler.turn(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if s.now is .Some(_) { return s.gather(now) }
+    let (card, path, side) = s.queue.remove(0) catch { std.NotFound => return .None }
+    let keep = ""
+    if s.folder != "" { try {
+        let st = std.sys.Fs.stat(path)?
+        keep = scootlaunch.files.join(s.folder, key(path, st.len, st.modified.ns, st.inode, side))
+    } catch { std.sys.IoError { .. } => {} } }
+    if keep != "" {
+        let kept = try { read(std.sys.Fs.read_regular_bounded(keep, cap(side))?.view_of(), side) } catch { std.sys.IoError { .. } => .None }
+        if kept is .Some(_) { return .Some(Made { card, side, sample: kept }) }
+    }
+    if s.program == "" { return .Some(Made { card, side, sample: .None }) }
+    let child = scootkit.proc.start([s.program.clone(), "sample-image", path, "--max", "${side}"], [], true) catch { std.os.Errno { .. } => return .Some(Made { card, side, sample: .None }) }
+    s.now = .Some(Work { card, side, keep, child, until: now + SAMPLE_NS })
+    .None
+}
+
+priv fn Sampler.gather(mut s: Sampler, now: u64) -> Option<Made> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(w) = std.mem.replace(mut s.now, .None) else { return .None }
+    let ended = drain(w.child.out, mut w.out, cap(w.side))
+    if !ended && now < w.until { s.now = .Some(w); return .None }
+    let good = ended && w.out.len() < cap(w.side) + 1
+    if !good { w.child.kill() }
+    let status = if good { w.child.over(true) ?? 1 } else { 1 }
+    w.child.shut()
+    let sample: Option<Sample> = if status == 0 { read(w.out, w.side) } else { .None }
+    if sample is .Some(_) && w.keep != "" { store(s.folder, w.keep, w.out) }
+    .Some(Made { card: w.card, side: w.side, sample })
+}
+
+/// Takes what there is to read; true at the end, or when it is more than `most`.
+pub fn drain(fd: i32, mut into: Vec<u8>, most: u64) -> bool needs { std.os.Libc } {
+    let chunk: [u8; 16384] = [0; 16384]
+    while into.len() <= most {
+        let got: i64 = std.os.Libc.read(fd, mut chunk) catch { std.os.Errno { code } => if code == std.os.EINTR { continue } else if code == std.os.EAGAIN { return false } else { 0 } }
+        if got <= 0 { return true }
+        into.push_bytes(chunk[..got.to_u64()])
+    }
+    true
+}
+
+pub fn Sampler.stop(mut s: Sampler) needs { std.os.Libc, scootkit.sys.Sys } { if s.now is .Some(w) { let c = w.child; c.kill() }; s.now = .None }
+
+/// Puts a sample away whole, and the oldest of too many out.
+priv fn store(folder: str, path: str, bytes: [u8]) needs { std.sys.Fs, std.os.Libc } {
+    try {
+        std.os.mkdir_all(folder)?
+        let f = std.sys.AtomicFile.create(path, 0o644)?
+        try { f.write_all(bytes)? } catch { std.sys.IoError { .. } => { f.abort(); return } }
+        f.commit()?
+        let all: Vec<(i64, str)> = []
+        for e in std.sys.Fs.list(folder)? {
+            if !e.name.ends_with(".ppm") { continue }
+            let at = scootlaunch.files.join(folder, e.name)
+            all.push((std.sys.Fs.stat(at)?.modified.ns, at))
+        }
+        if all.len() <= KEPT { return }
+        all.sort_by { a, b => a.0.cmp(b.0) }
+        for i in 0..all.len() - KEPT { std.sys.Fs.remove(all[i].1)? }
+    } catch { std.sys.IoError { .. } => {}, std.os.Errno { .. } => {} }
+}
+
+/// Covers a layer with a sample, its middle where it does not fit; without one,
+/// with `fill`.
+pub fn cover(mut on: scootui.draw.layer.Layer, s: Option<Sample>, fill: scootkit.tile.Color) {
+    let .Some(from) = s else {
+        for y in 0..on.height { on.set(0, on.width, y, 0xff000000 | fill.r.to_u32() << 16 | fill.g.to_u32() << 8 | fill.b.to_u32()) }
+        return
+    }
+    let (sw, sh) = (from.w.to_f64(), from.h.to_f64())
+    let scale = std.f64.max(on.width.to_f64() / sw, on.height.to_f64() / sh)
+    let (left, top) = ((sw * scale - on.width.to_f64()) / 2.0, (sh * scale - on.height.to_f64()) / 2.0)
+    for y in 0..on.height {
+        let (a, b, down) = between((y.to_f64() + 0.5 + top) / scale - 0.5, from.h)
+        for x in 0..on.width {
+            let (l, r, along) = between((x.to_f64() + 0.5 + left) / scale - 0.5, from.w)
+            let pixel: u32 = 0xff
+            for k in 0..3u64 {
+                let (tl, tr) = (from.rgb[((a * from.w + l) * 3).to_u64() + k].to_f64(), from.rgb[((a * from.w + r) * 3).to_u64() + k].to_f64())
+                let (bl, br) = (from.rgb[((b * from.w + l) * 3).to_u64() + k].to_f64(), from.rgb[((b * from.w + r) * 3).to_u64() + k].to_f64())
+                let (up, low) = (tl + (tr - tl) * along, bl + (br - bl) * along)
+                pixel = pixel << 8 | std.f64.clamp((up + (low - up) * down).round(), 0.0, 255.0).to_u32()
+            }
+            on.pixels.put_u32_le(((y * on.width + x) * 4).to_u64(), pixel)
+        }
+    }
+}
+
+/// The two pixels a place is between, and how far it is to the second.
+priv fn between(at: f64, count: i64) -> (i64, i64, f64) {
+    let f = std.f64.clamp(at, 0.0, (count - 1).to_f64())
+    let whole = f.floor().to_i64()
+    (whole, std.num.min(whole + 1, count - 1), f - f.floor())
+}

@@ -235,13 +235,13 @@ priv fn Compositor.ask_face(mut c: Compositor, id: u32, op: u32, w: [u32; 8]) {
 priv struct Stage {
     link: scootbar.link.Link
     c: Compositor
-    text: scootkit.font.Text
+    text: scootbar.letters.Letters
     order: Order
 }
 
 const LOOK: str = "[bar]\nshadow = 'soft'\nradius = 9\n"
 
-priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootkit.font.Unusable, std.os.Errno, std.sys.IoError } {
+priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } {
     let both: [u8; 8] = [0; 8]
     let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
     let text = scootbar.painter.square_text()?
@@ -354,11 +354,11 @@ test "whatever is opened, drawn, changed and closed in whatever order, no compos
                     let o = s.order
                     o.kind = kind
                     match t.pick(9) {
-                        0 => if p.at(kind) is .None { p.open(mut s.link, o, some(mut t, t.uint_span(1, 6)), s.text, if kind == .Menu && t.pick(2) == 0 { .Some(5) } else { .None }) }
+                        0 => if p.at(kind) is .None { p.open(mut s.link, o, some(mut t, t.uint_span(1, 6)), mut s.text, if kind == .Menu && t.pick(2) == 0 { .Some(5) } else { .None }) }
                         1 => if t.pick(3) == 0 { p.close(mut s.link, kind) }
                         2 => if p.at(kind) is .Some(i) {
                             p.spare = some(mut t, t.uint_span(1, 6))
-                            if !p.refill(i, s.text) { p.close(mut s.link, kind) }
+                            if !p.refill(i, mut s.text) { p.close(mut s.link, kind) }
                         }
                         3 => if p.at(kind) is .Some(i) {
                             let hand = p.all[i].hand
@@ -369,7 +369,7 @@ test "whatever is opened, drawn, changed and closed in whatever order, no compos
                             o.dress.accent = scootkit.tile.Color { r: 1, g: 2, b: 3 }
                             o.dress.alpha = [255u32, 90][t.pick(2)]
                             p.spare = some(mut t, t.uint_span(1, 6))
-                            if !p.redress(mut s.link, i, o, s.text) { p.close(mut s.link, kind) }
+                            if !p.redress(mut s.link, i, o, mut s.text) { p.close(mut s.link, kind) }
                         }
                         5 => if p.at(.Toast) is .Some(i) {
                             p.all[i].leave(now)
@@ -410,7 +410,7 @@ priv fn Stage.shown(mut s: Stage, mut p: Pops, rows: u64, now: u64) needs { std.
         sheet.words.push_str("button")
         sheet.press(.Drill, .Some(i.to_i64()), false, .Plain)
     }
-    p.open(mut s.link, s.order, move sheet, s.text, .None)
+    p.open(mut s.link, s.order, move sheet, mut s.text, .None)
     s.settle(mut p)?
     let _ = s.say(mut p, s.c.faces[0].role, 0, [1])?
     let _ = p.draw(mut s.link, mut s.text, now)?
@@ -436,7 +436,7 @@ test "closing gives the memory back, and one that grew needs another surface" {
             for (rows, fits) in [(2u64, true), (3, true), (4, false)] {
                 p.spare = scootbar.sheet.Sheet {}
                 for _ in 0..rows { p.spare.press(.Drill, .Some(1), false, .Plain) }
-                assert p.redress(mut s.link, 0, o, s.text) == fits
+                assert p.redress(mut s.link, 0, o, mut s.text) == fits
             }
             p.close_all(mut s.link)
             s.close()
@@ -499,7 +499,7 @@ test "a frame that comes late still ends at its place" {
 }
 
 @budget(max_heap_allocs: 0)
-fn hover(mut p: Pops, mut l: scootbar.link.Link, mut t: scootkit.font.Text, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+fn hover(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     let hand = p.all[0].hand
     hand.step(p.all[0].sheet, p.all[0].canvas.plan, if i % 5 < 3 { .Down } else { .Up })
     p.all[0].handle(hand)
@@ -574,5 +574,49 @@ test "what is drawn row by row is what would be drawn whole" {
             assert compared > 10
             s.close()
         }
+    }
+}
+
+/// How much there is of the pixel `x`, `y` of the card.
+priv fn much(got: [u8], c: scootbar.sheet_paint.Canvas, x: i64, y: i64) -> i64 { got[(((c.y + y) * c.width + c.x + x) * 4 + 3).to_u64()].to_i64() }
+
+test "a shadow goes on under round corners, and without one they are clear" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for (look, shaded) in [("[bar]\nradius = 14\nshadow = 'deep'", true), ("[bar]\nradius = 14\nopacity = 0.5\nshadow = 'deep'", true), ("[bar]\nradius = 14", false)] {
+            let s = stage(look)?
+            let p = Pops.new(500)
+            s.shown(mut p, 3, 1)?
+            let c = p.all[0].canvas
+            let size = (c.width * c.height * 4).to_u64()
+            let fd = scootkit.sys.memfd(size)?
+            defer std.os.close_quiet(move fd)
+            let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
+            let brush = scootbar.sheet_paint.Brush.new()
+            brush.paint(mut s.text, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+            let got: Vec<u8> = Vec.zeroed_u8(size)
+            assert std.os.Libc.pread(fd.borrow().raw_fd(), mut got, 0)? == size.to_i64()
+            whole.unmap()
+            for x in [0i64, c.plan.width - 1] { for y in [0i64, c.plan.height - 1] {
+                assert (much(got, c, x, y) > 0) == shaded
+                // No step between the corner and what is beside it.
+                if shaded { assert (much(got, c, x, y) - much(got, c, if x == 0 { -1 } else { x + 1 }, y)).abs() < 12 }
+            } }
+            s.close()
+        }
+    }
+}
+
+test "a popup is out of place when the bar moves on its surface, not when its module does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage("")?
+        let (was, o) = (s.order, s.order)
+        o.anchor.x += 30
+        assert !o.shifted(was)
+        o.anchor.y += 5
+        assert o.shifted(was)
+        o = was
+        o.left = 3
+        assert o.shifted(was)
+        s.close()
     }
 }

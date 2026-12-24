@@ -2,7 +2,6 @@
 /// picture, and painting again costs no memory.
 namespace scootnotify
 
-priv const FONT: str = "/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf"
 
 priv fn show_of(l: Look, mut b: Brush) -> (Scene, Closet) needs { Zone } {
     let cards: Vec<Card> = []
@@ -38,20 +37,21 @@ test "any part of the cards and of the center is as it is in the whole" {
             let shades = [Shade.Soft, .Deep, .Glow, .None]
             let look = Look { shade: shades[t.pick(4)] }
             look.settle()
-            let text = scootui.draw.text.Text.open(FONT, true) ?? scootui.draw.text.Text.none()
+            let text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true) ?? scootui.draw.text.Text.none()
             assert text.is_open()
             let b = Brush.new(move text)
+            let f = scootui.frost.Frost.none()
             let (scene, closet) = show_of(look, mut b)
             let scale = [120i64, 150, 180, 240][t.pick(4)]
             let lens = Lens { scale, left: 30, top: 30 }
             let (w, h) = (lens.px(460), lens.px(scene.stack.height + 70))
             let whole = scootui.draw.layer.blank(w, h)
-            b.scene(mut whole, scene, look, lens, 0)
+            b.scene(mut whole, mut f, scene, look, lens, 0)
             for _ in 0..8 {
                 let (pw, ph) = (1 + t.pick(200).to_i64(), 1 + t.pick(96).to_i64())
                 let (x, y) = (t.pick((w - pw).to_u64()).to_i64(), t.pick((h - ph).to_u64()).to_i64())
                 let part = scootui.draw.layer.blank(pw, ph)
-                b.scene(mut part, scene, look, Lens { scale, left: 30, top: 30, x: 0 - x, y: 0 - y }, 0)
+                b.scene(mut part, mut f, scene, look, Lens { scale, left: 30, top: 30, x: 0 - x, y: 0 - y }, 0)
                 if !is_cut(part, whole, x, y) { std.r#test.fail_msg("cards at ${scale}, shade ${look.shade}: ${pw} by ${ph} from ${x}, ${y}") }
             }
             // The center's rows.
@@ -62,14 +62,14 @@ test "any part of the cards and of the center is as it is in the whole" {
             let _ = v.drawer.key(.Down)
             let tall = lens.px(v.drawer.panel.height + 60)
             let (all, veil) = (scootui.draw.layer.blank(w, tall), scootui.draw.layer.blank(w, tall))
-            b.chest(mut all, v, closet, lens, true)
+            b.chest(mut all, mut f, v, closet, lens, true)
             b.strips(mut all, mut veil, v, closet, lens, 0)
             for _ in 0..8 {
                 let (pw, ph) = (1 + t.pick(200).to_i64(), 1 + t.pick(96).to_i64())
                 let (x, y) = (t.pick((w - pw).to_u64()).to_i64(), t.pick((tall - ph).to_u64()).to_i64())
                 let (part, veil) = (scootui.draw.layer.blank(pw, ph), scootui.draw.layer.blank(pw, ph))
                 let there = Lens { scale, left: 30, top: 30, x: 0 - x, y: 0 - y }
-                b.chest(mut part, v, closet, there, true)
+                b.chest(mut part, mut f, v, closet, there, true)
                 b.strips(mut part, mut veil, v, closet, there, 0)
                 if !is_cut(part, all, x, y) { std.r#test.fail_msg("center at ${scale}, shade ${look.shade}: ${pw} by ${ph} from ${x}, ${y}") }
             }
@@ -79,11 +79,11 @@ test "any part of the cards and of the center is as it is in the whole" {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn again(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, l: Look, lens: Lens) { b.scene(mut on, s, l, lens, 0) }
+priv fn again(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens) { b.scene(mut on, mut f, s, l, lens, 0) }
 
 @budget(max_heap_allocs: 0)
-priv fn again_center(mut b: Brush, mut on: scootui.draw.layer.Layer, mut veil: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens) {
-    b.chest(mut on, v, c, lens, true)
+priv fn again_center(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, mut veil: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens) {
+    b.chest(mut on, mut f, v, c, lens, true)
     b.strips(mut on, mut veil, v, c, lens, 0)
 }
 
@@ -91,18 +91,19 @@ test "painting again costs no memory" {
     provide { std.sys.Host, Zone.Utc } {
         let look = Look { shade: .Deep }
         look.settle()
-        let b = Brush.new(scootui.draw.text.Text.open(FONT, true) ?? scootui.draw.text.Text.none())
+        let b = Brush.new(scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true) ?? scootui.draw.text.Text.none())
         assert b.text.is_open()
+        let f = scootui.frost.Frost.none()
         let (scene, closet) = show_of(look, mut b)
         let lens = Lens { scale: 180, left: 30, top: 30 }
         let on = scootui.draw.layer.blank(700, 900)
-        b.scene(mut on, scene, look, lens, 0)
-        again(mut b, mut on, scene, look, lens)
+        b.scene(mut on, mut f, scene, look, lens, 0)
+        again(mut b, mut on, mut f, scene, look, lens)
         let v = View { drawer: Drawer.new() }
         v.drawer.lay(laid([entry_of(1, "a"), entry_of(2, "b")], mut v.drawer.order, [], Fit {}))
         let veil = scootui.draw.layer.blank(700, 900)
-        b.chest(mut on, v, closet, lens, true)
+        b.chest(mut on, mut f, v, closet, lens, true)
         b.strips(mut on, mut veil, v, closet, lens, 0)
-        again_center(mut b, mut on, mut veil, v, closet, lens)
+        again_center(mut b, mut on, mut f, mut veil, v, closet, lens)
     }
 }

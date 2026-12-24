@@ -13,7 +13,7 @@ priv const STARTUP: u64 = 15_000
 const DIARY: str = "write-log"
 const HULL: str = "run-cage"
 
-fn supervise(w: Watched) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Kernel } {
+fn supervise(w: Watched) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Kernel } {
     std.sys.Process.ignore_sigpipe()
     // There is no secret here. What counts is that cage and the screen take over
     // that they leave no core.
@@ -95,7 +95,7 @@ fn startup_of(text: [u8]) -> std.Result<u64, str> {
 
 /// Runs cage and the login screen in it until someone signed in or it has failed:
 /// why, or "". Nothing of it still runs then. `stream` is closed.
-priv fn Watched.screen(w: Watched, stream: i32, startup: u64) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Watched.screen(w: Watched, stream: i32, startup: u64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     defer dbus.sys.close(stream)
     let greeter = if w.greeter != "" { w.greeter.clone() } else {
         std.sys.Fs.read_link("/proc/self/exe") catch { std.sys.IoError { .. } => return "the login screen did not start: this program's own file is not known" }
@@ -193,7 +193,7 @@ priv fn Vigil.hear(mut v: Vigil, signs: i32) -> bool needs { std.os.Libc } {
 
 /// Becomes cage, which ends when the supervisor does. Returns only when it cannot:
 /// the exit status.
-fn become_cage(h: Hull) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+fn become_cage(h: Hull) -> u8 needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let why = try {
         let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0)?
         if scootkit.sys.Sys.getppid() != h.parent { "the supervisor is gone" } else {

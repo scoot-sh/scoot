@@ -17,7 +17,7 @@ pub struct Plan {
 }
 
 /// The plan that shows all of `s`.
-pub fn of(s: scootbar.sheet.Sheet, t: scootkit.font.Text, em: f32, pad: i64, frame: i64) -> Plan {
+pub fn of(s: scootbar.sheet.Sheet, mut t: scootbar.letters.Letters, em: f32, pad: i64, frame: i64) -> Plan {
     let widest = (em * 13.0).ceil().to_i64()
     let most = (em * LABEL).to_i64()
     for i in 0..s.rows.len() {
@@ -28,7 +28,7 @@ pub fn of(s: scootbar.sheet.Sheet, t: scootkit.font.Text, em: f32, pad: i64, fra
 }
 
 /// The same for a tooltip, whose lines stand closer.
-pub fn of_tip(s: scootbar.sheet.Sheet, t: scootkit.font.Text, em: f32, pad: i64, frame: i64) -> Plan {
+pub fn of_tip(s: scootbar.sheet.Sheet, mut t: scootbar.letters.Letters, em: f32, pad: i64, frame: i64) -> Plan {
     let widest: i64 = 0
     for i in 0..s.rows.len() { widest = std.num.max(widest, t.measure(s.text(i), em, false)) }
     sized(Plan { width: widest + 2 * (pad + frame), frame, pad, tall: std.num.max((em * 1.4).ceil().to_i64(), 1), rows: s.rows.len().to_i64() })

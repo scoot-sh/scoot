@@ -8,7 +8,7 @@ priv enum Source { Wire, Repeat, Frame, Timer }
 pub struct Host {
     shell: scootui.shell.Shell
     id: u32
-    text: scootkit.font.Text
+    text: scoot_host.font.Text
     pub ruler: Ruler
     pub painter: Painter
     pub inputs: Vec<ui.Input> = []
@@ -22,13 +22,13 @@ pub struct Host {
     ticked: u64 = 0
 }
 
-pub fn Host.open(panel: Panel) -> Host needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scootkit.font.Unusable } {
-    let path = std.sys.Env.var("PANEL_FONT") ?? scootkit.font.usual() ?? ""
+pub fn Host.open(panel: Panel) -> Host needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scoot_host.font.Unusable } {
+    let path = std.sys.Env.var("PANEL_FONT") ?? scoot_host.font.usual() ?? ""
     let sh = scootui.shell.Shell.new(scootui.shell.connect()?, scootui.shell.Wants { layers: true, pointer: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
     // Overlay, in the middle, all the keys.
     let id = sh.layer(0, scootui.shell.Layer { name: panel.name.clone(), layer: 3, anchor: 0, width: panel.width.to_i64(), height: panel.height.to_i64(), keyboard: 1 })
     sh.flush()?
-    let (text, ruler) = (scootkit.font.Text.open([path.clone()])?, scootkit.font.Text.open([path])?)
+    let (text, ruler) = (scoot_host.font.Text.open([path.clone()])?, scoot_host.font.Text.open([path])?)
     Host { shell: sh, id, text, ruler: Ruler { font: ruler }, painter: Painter.new(panel.theme), turn: scootkit.turn.Turn.new(), width: panel.width, height: panel.height }
 }
 

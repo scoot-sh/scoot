@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # run.sh: interleaved A/B of the Rust and Blood bars. One line per run: metric bar values.
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml
 # BAR_TOML: a config file for both bars; without one both use their built-in look.
@@ -11,7 +12,7 @@ foot -e sleep 3000 >/dev/null 2>&1 & F=$!
 sleep 1
 # BARS: which to run; any other name than rust and blood is a Rust build at /tmp/sb-NAME.
 BARS=${BARS:-rust blood}
-start() { if [ $1 != rust ] && [ $1 != blood ]; then /tmp/sb-$1 daemon --font /nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf >/dev/null 2>&1 & elif [ $1 = rust ]; then ~/bar-rust-target/release/scootbar daemon --font /nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf >/dev/null 2>&1 & else /tmp/scootbar-blood daemon --font /nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf >/dev/null 2>&1 & fi; B=$!; }
+start() { if [ $1 != rust ] && [ $1 != blood ]; then /tmp/sb-$1 daemon --font $FONT >/dev/null 2>&1 & elif [ $1 = rust ]; then ~/bar-rust-target/release/scootbar daemon --font $FONT >/dev/null 2>&1 & else /tmp/scootbar-blood daemon --font $FONT >/dev/null 2>&1 & fi; B=$!; }
 cpu() { cat /proc/$B/task/*/schedstat | awk '{s+=$1} END {print s}'; }
 sw() { cat /proc/$B/task/*/status | awk '/^(non)?voluntary/{s+=$2} END {print s}'; }
 mem() { awk '/^(Rss|Pss|Pss_Anon|AnonHugePages):/{print $2}' /proc/$B/smaps_rollup | tr '\n' ' '; }

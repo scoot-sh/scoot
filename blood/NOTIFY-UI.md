@@ -79,10 +79,7 @@ The two sides of the build rows were not timed at the same load, so the ratio is
 
 ## Still shaped like Rust or missing
 
-- A frosted look gets a plain fill. `reduce transparency` from the desktop is not followed.
 - A refused toast is only warned about in the journal.
-- `look.blood` reads the look by itself. `scoot_look.Follower` (`LOOKS.md`) was not on this
-  branch; it should take its place, and brings fades between looks.
 - Not tested: a real session or GPU screen, a screen reader, hot-plugged outputs, the
   configured output's name, and the idle pause against a real compositor.
 - The entrance's frames in between are not compared with Rust, only how it ends.

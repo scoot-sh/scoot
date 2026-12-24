@@ -1,0 +1,99 @@
+/// How the panel moves when a look asks for it: it grows a little and fades in,
+/// fades out again, and what marks the chosen row slides from one to the next.
+/// The clock is the caller's.
+namespace scootlaunch.motion
+
+const IN: f32 = 0.96
+const OUT: f32 = 0.97
+/// The most a spring may overshoot.
+const MOST: f32 = 1.08
+
+@derive(Copy, Eq, Show)
+pub struct Pose {
+    pub scale: f32 = 1.0
+    /// Of 255.
+    pub alpha: u32 = 255
+}
+
+/// Where the mark is: so many pixels below the first row, and the row it is
+/// nearest to.
+@derive(Copy, Eq, Show)
+pub struct Mark { pub at: i64, pub row: i64 }
+
+pub struct Motion {
+    pub timing: scootkit.timing.Timing
+    priv came: Option<u64> = .None
+    /// Since when it goes, and from what pose.
+    priv went: Option<(u64, Pose)> = .None
+    priv goal: Option<i64> = .None
+    /// How far from the goal the mark set out, and when.
+    priv behind: f32 = 0.0
+    priv set_out: u64 = 0
+}
+
+pub fn Motion.new(timing: scootkit.timing.Timing) -> Motion { Motion { timing } }
+
+priv fn since(at: u64, now: u64) -> u64 { now - std.num.min(at, now) }
+
+/// Nothing goes out with a bounce.
+priv fn Motion.leaves(m: Motion) -> scootkit.timing.Timing {
+    let t = m.timing
+    if t.kind == .Spring { t.kind = .EaseOut }
+    t
+}
+
+/// The panel is there; only the first time counts.
+pub fn Motion.come(mut m: Motion, now: u64) { if m.came is .None { m.came = .Some(now) } }
+
+/// The panel is to go; false when it does so at once.
+pub fn Motion.go(mut m: Motion, now: u64) -> bool {
+    if !m.timing.moves() { return false }
+    if m.went is .None { m.went = .Some((now, m.pose(now))) }
+    true
+}
+
+pub fn Motion.going(m: Motion) -> bool { m.went is .Some(_) }
+
+pub fn Motion.gone(m: Motion, now: u64) -> bool { if m.went is .Some((at, _)) { m.leaves().over(since(at, now)) } else { false } }
+
+pub fn Motion.pose(m: Motion, now: u64) -> Pose {
+    if m.went is .Some((at, from)) {
+        let part = std.f32.clamp(m.leaves().at(since(at, now)).to_f32(), 0.0, 1.0)
+        return Pose { scale: from.scale + (OUT - from.scale) * part, alpha: (from.alpha.to_f32() * (1.0 - part)).round().to_u32() }
+    }
+    let .Some(at) = m.came else { return Pose {} }
+    if m.timing.over(since(at, now)) { return Pose {} }
+    let part = m.timing.at(since(at, now)).to_f32()
+    Pose { scale: std.f32.clamp(IN + (1.0 - IN) * part, 0.5, MOST), alpha: (std.f32.clamp(part, 0.0, 1.0) * 255.0).round().to_u32() }
+}
+
+/// Whether the next frame may differ from the one at `now`.
+pub fn Motion.moving(m: Motion, now: u64) -> bool {
+    if m.went is .Some((at, _)) { return !m.leaves().over(since(at, now)) }
+    if m.came is .Some(at) && !m.timing.over(since(at, now)) { return true }
+    m.behind != 0.0 && !m.timing.over(since(m.set_out, now))
+}
+
+priv fn Motion.lag(m: Motion, now: u64) -> f32 {
+    let t = since(m.set_out, now)
+    if m.behind == 0.0 || m.timing.over(t) { 0.0 } else { m.behind * (1.0 - m.timing.at(t).to_f32()) }
+}
+
+/// Sends the mark to row `chosen` of the `rows` in sight, each `high` pixels, and
+/// says where it is. `along` is false when the rows are others than before: then
+/// it is there at once. None when nothing is marked or nothing ever slides.
+pub fn Motion.mark(mut m: Motion, chosen: Option<i64>, rows: i64, high: i64, along: bool, now: u64) -> Option<Mark> {
+    if !m.timing.moves() { return .None }
+    let goal: Option<i64> = if chosen is .Some(row) && row < rows { .Some(row * high) } else { .None }
+    if goal != m.goal {
+        let from: Option<f32> = if m.goal is .Some(old) { .Some(old.to_f32() + m.lag(now)) } else { .None }
+        m.behind = if from is .Some(f) && goal is .Some(to) && along { f - to.to_f32() } else { 0.0 }
+        m.set_out = now
+        m.goal = goal
+    }
+    let .Some(to) = goal else { return .None }
+    // A spring would go past the last row.
+    let at = std.f32.clamp(to.to_f32() + m.lag(now), 0.0, ((rows - 1) * high).to_f32())
+    let tall = std.num.max(high, 1).to_f32()
+    .Some(Mark { at: at.round().to_i64(), row: std.num.min(((at + tall / 2.0) / tall).to_i64(), rows - 1) })
+}

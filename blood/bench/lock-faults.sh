@@ -4,6 +4,7 @@
 # pretended checker (bench/lock-probe, bench/lock-check).
 set -u
 cd "$(dirname "$0")"; . ./lock-session.sh
+there "$1" "${2:?the shipped locker, alone in a folder}"
 P=$1; bad=0
 ok() { if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "BAD  $3: $1, not $2"; bad=1; fi; }
 is() { locked | grep -o 'true\|false'; }

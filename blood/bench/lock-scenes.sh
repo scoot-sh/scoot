@@ -62,6 +62,16 @@ motion = 3
 nonsense = 1
 [colors]
 accent = "#zzz"'; }
+# The look's own font and the clock's, in folders with names of our own.
+lettered() { local name=$1; shift; begin ${SIZE:-1280 800}; [ -z "${SCALE:-}" ] || m output-scale 1 $SCALE > /dev/null; local F=$XDG_CONFIG_HOME/data/fonts; mkdir -p $F/a $F/b
+  cp $FONT $F/a/Words.ttf; cp $JET/JetBrainsMono-Regular.ttf $F/b/Big-Regular.ttf; cp $JET/JetBrainsMono-Light.ttf $F/b/Big-Light.ttf; cp "$JET/JetBrainsMono[wght].ttf" "$F/b/Vary[wght].ttf"; cp $JET/JetBrainsMono-Regular.ttf $F/a/Part-Regular.ttf; cp $JET/JetBrainsMono-Bold.ttf $F/b/Part-Bold.ttf; echo no > $F/a/Broken.ttf
+  for l in "$@"; do printf '%s\n' "${l//@/$F}"; done > $XDG_STATE_HOME/scoot/look/greet.toml
+  export FONTCONFIG_FILE=$F/none XDG_DATA_HOME=$F/none XDG_DATA_DIRS=$XDG_CONFIG_HOME/data BARE=1; start; unset FONTCONFIG_FILE XDG_DATA_HOME XDG_DATA_DIRS BARE; snap $name; try right; finish; }
+letters() { lettered plain 'font = "Words"'; lettered static 'font = "Words"' 'display-font = "Big"'; lettered vary 'font = "Words"' 'display-font = "Vary"'; lettered part 'font = "Part"' 'display-font = "Words"'
+  lettered nowhere 'font = "Words"' 'display-font = "Nowhere"'; lettered broken 'font = "Words"' 'display-font = "Broken"'; lettered lost 'font = "Lost"' 'display-font = "Big"'
+  lettered badfile 'font-file = "@/a/Broken.ttf"' 'font = "Words"' 'display-font = "Big"'; lettered both 'font-file = "@/b/Big-Regular.ttf"' 'font = "Words"' 'display-font = "Vary"'
+  lettered day 'font = "Words"' 'display-font = "Vary"' '[colors]' 'background = "#f4efe6"' 'foreground = "#2b2a27"'
+  SIZE="1500 900" SCALE=1.5 lettered half 'font = "Words"' 'display-font = "Vary"'; SIZE="1600 1000" SCALE=2 lettered double 'font = "Words"' 'display-font = "Big"'; }
 tornlook() { look 'font-size = = 3'; }
 picture() { begin 1280 800 2; F=$XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.lockscreen; mkdir -p $F; magick -size 640x400 gradient:'#d08040'-'#203060' PNG24:$F/a.png; head -c 900 $F/a.png > $F/b.png
   printf 'headless\t%s\nheadless-2\t%s\n' $F/a.png $F/b.png > $F/index
@@ -69,8 +79,10 @@ picture() { begin 1280 800 2; F=$XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.locksc
 layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS; start; snap us; key super+space; sleep .4; snap de; say z; key BackSpace; try right; finish; }
 
 # A bus of its own with a reader that listens, and the keys that start one.
-EARS=${EARS:-./a11y-probe}
-ears() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $XDG_RUNTIME_DIR/ears ]; do sleep .02; done; $EARS listen > $XDG_RUNTIME_DIR/heard & HP=$!; until grep -qs ready $XDG_RUNTIME_DIR/heard; do sleep .02; done; }
+# The one who listens, built when it is missing, one at a time: lock-parity.sh
+# plays three of these at once.
+probe() { mkdir -p ../.blood; [ -x ../.blood/a11y-probe ] || (flock 9; [ -x ../.blood/a11y-probe ] || { (cd a11y-probe && blood build --release -o ../../.blood/a11y-probe.$$) > /dev/null && mv ../.blood/a11y-probe.$$ ../.blood/a11y-probe; }) 9> ../.blood/helpers.lock; realpath ../.blood/a11y-probe; }
+ears() { EARS=${EARS:-$(probe)}; [ -x "$EARS" ] || { echo "no one to listen: not going on" >&2; exit 9; }; export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $XDG_RUNTIME_DIR/ears ]; do sleep .02; done; $EARS listen > $XDG_RUNTIME_DIR/heard & HP=$!; for _ in $(seq 250); do grep -qs ready $XDG_RUNTIME_DIR/heard && return; sleep .02; done; echo "the listener does not start: not going on" >&2; exit 9; }
 walk() { $EARS walk "$(sed -n "s/^app //p" $XDG_RUNTIME_DIR/heard)" 8 | sort -k2,2n -s; }
 heard() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS; ears; start; walk
   for step in "say wro" BackSpace Home ctrl+a "say no" Return "wait" Caps_Lock Caps_Lock super+space super+space super+alt+s "say noted" Return "wait" "wait" "say a" Return "wait" "say b" Return "wait"; do echo "-- $step" >> $XDG_RUNTIME_DIR/heard; case $step in say*) say "${step#say }";; wait) sleep 1;; *) key $step;; esac; sleep .4; done; walk; sleep 4; try right; ended; sed "s/^/heard: /" $XDG_RUNTIME_DIR/heard; kill $EP; wait $EP $HP 2> /dev/null; words; kill $SP; wait $SP 2> /dev/null; rm -rf $XDG_RUNTIME_DIR $XDG_CONFIG_HOME; }
@@ -79,5 +91,5 @@ faults() { sed "s/^[^:]*: //" $XDG_RUNTIME_DIR/lock.log | grep "screen reader\|l
 reader() { for how in '' 'command = ["/bin/sh", "-c", "echo here in $PWD $0 $1 >&2; exec sleep 50.%s", "one", "two words"]' 'command = ["/bin/sh", "-c", "trap : TERM; while :; do sleep .1; done", "deaf%s"]' 'command = ["no-such-reader"]' 'command = ["no-such-reader"]\nkey = true' 'key = false' 'key = 3' 'command = []' 'nonsense = 1' '= ='; do
     begin; [ -z "$how" ] || printf "[screen-reader]\n$(echo "$how" | sed "s/%s/$$/")\n" > $XDG_CONFIG_HOME/scoot/lock.toml; start; chord .6; snap said$((N=${N:-0}+1)); echo "running $(pgrep -c -f "^sleep 50.$$|deaf$$")"; chord .5; chord .1; chord .1; chord 2.6; echo "running $(pgrep -c -f "^sleep 50.$$|deaf$$")"; try right; ended; echo "outlives $(pgrep -c -f "^sleep 50.$$|deaf$$")"; pkill -9 -f "^sleep 50.$$|deaf$$"; faults; L=; close; done; }
 
-ALL="basic edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone light still badlook tornlook picture layouts heard reader"
+ALL="basic edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone light still badlook tornlook letters picture layouts heard reader"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

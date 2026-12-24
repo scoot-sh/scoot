@@ -1,0 +1,88 @@
+/// The module that names the look that is worn and lists those there are. It
+/// waits for nothing: the bar is told of a new look by who applies one, and it
+/// reads the name anew whenever somebody asks.
+namespace scootbar.looks
+
+@derive(Copy, Eq)
+pub struct Settings {
+    pub icon: u32 = 0
+    pub art: u32 = 0xffffffff
+}
+
+pub struct Looks {
+    /// Where the look that is worn is written down; empty when there is no home.
+    priv state: str = ""
+    /// The program that applies one, as found when the bar started.
+    priv scoot: Option<str> = .None
+    priv folders: Vec<(str, scoot_look.Origin)> = []
+    pub picker: scoot_look.Picker = scoot_look.Picker {}
+}
+
+pub fn Looks.new() -> Looks needs { std.sys.Env, std.sys.Process, std.os.Libc } {
+    Looks { state: scoot_look.state_folder(.None) ?? "", scoot: on_path("scoot"), folders: scoot_look.look_folders() }
+}
+
+/// The first program called `name` on PATH.
+priv fn on_path(name: str) -> Option<str> needs { std.sys.Env, std.os.Libc } {
+    for folder in std.text.split(std.os.env("PATH") ?? "", ":") {
+        let path = std.path.join(folder, name)
+        let s = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?) } catch { std.os.Errno { .. } => continue }
+        if s.kind == .File && s.mode & 0o111 != 0 { return .Some(path) }
+    }
+    .None
+}
+
+priv fn Looks.worn(l: Looks) -> Option<str> needs { std.sys.Fs } { if l.state == "" { .None } else { scoot_look.worn(l.state) } }
+
+pub fn Looks.show(l: Looks, s: Settings, mut v: scootbar.view.View) needs { std.sys.Fs } {
+    v.clear()
+    let (text, tip) = scoot_look.worn_text(l.worn())
+    v.text.push_str(text)
+    v.tip.push_str(tip)
+    v.icon = s.icon
+    v.art = s.art
+}
+
+/// The page of looks to choose from as it is now. What it says is what
+/// `apply` then goes by.
+pub fn Looks.rows(mut l: Looks, s: Settings) -> Vec<scoot_look.PickRow> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in scoot_look.discover(l.folders).entries { names.push(e.name.clone()) }
+    let mark: Vec<u8> = []
+    if s.icon != 0 { scootkit.text.push_char(mut mark, s.icon) }
+    l.picker.rows(names, l.worn(), if s.icon != 0 { mark.to_str() ?? scoot_look.MARKER } else { scoot_look.MARKER })
+}
+
+/// What an action comes to: a command to start, or a reason why not. Both
+/// empty is done.
+pub fn Looks.act(mut l: Looks, s: Settings, action: str, arg: i64) -> (Vec<str>, str) needs { std.sys.Fs } {
+    match action {
+        "apply" => match l.picker.command(arg, l.scoot) {
+            .Ok(argv) => (argv.clone(), "")
+            .Err(why) => ([], why.clone())
+        }
+        "page" => match l.picker.turn(arg) {
+            .Ok(_) => ([], "")
+            .Err(why) => ([], why.clone())
+        }
+        _ => ([], "no such action")
+    }
+}
+
+/// Its popup. One chosen closes it, turning the page does not.
+pub fn Looks.sheet(mut l: Looks, s: Settings, mut out: scootbar.sheet.Sheet) needs { std.sys.Fs } { lay(l.rows(s), mut out) }
+
+fn lay(rows: [scoot_look.PickRow], mut out: scootbar.sheet.Sheet) {
+    for r in rows {
+        out.words.push_str(r.text)
+        match r.press {
+            .Apply { row } => out.press(.Apply, .Some(row.to_i64()), true, if r.worn { .Chosen } else { .Plain })
+            .Page { to } => out.press(.Page, .Some(to.to_i64()), false, .Plain)
+        }
+    }
+}
+
+pub fn Looks.value(l: Looks, mut out: Vec<u8>) needs { std.sys.Fs } {
+    out.push_str(",\"value\":")
+    out.push_str(l.picker.json(l.worn()))
+}

@@ -8,8 +8,7 @@ Blood's source, tests left out, here and in the five worktrees beside this one. 
 that the code is not there. That a thing is *not* listed says only that its name was found, not
 that it behaves the same. Rows marked **(from notes)** rest on a worktree's own notes.
 
-**Where** says who has it: `wear`, `popups`, `seat`, `dmabuf` or `xwayland` (each
-`scoot-wt-blood-NAME`, not merged here), or **nobody**.
+**Where** says who has it: everything the worktrees had is merged, so **nobody**.
 **Size**: S is under a day of an agent's hours, M a few days, L more.
 Rust places are under `crates/`, Blood's under `blood/`.
 
@@ -17,11 +16,11 @@ Rust places are under `crates/`, Blood's under `blood/`.
 
 | | In worktrees | Nobody has it |
 |---|---|---|
-| Compositor | 0 | 1 |
-| Bar | 7 | 4 |
-| Launcher, notifications, lock, login, `scoot look` | 4 | 4 |
+| Compositor | 0 | 0 |
+| Bar | 0 | 0 |
+| Launcher, notifications, lock, login, `scoot look` | 0 | 0 |
 | Packaging and checks | 0 | 2 |
-| **Together (22 rows)** | **11** | **11** |
+| **Together (2 rows)** | **0** | **2** |
 
 Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -31,7 +30,6 @@ the config keys of the launcher, notifications, lock and looks, and the D-Bus na
 
 | # | What is missing | Rust | Blood place | Where | Size | What waits for it |
 |---|---|---|---|---|---|---|
-| C12 | **`scoot record`** | `scoot/src/cli.rs:863`, `scoot/src/record.rs` | `scoot/main.blood:32` | nobody | M | promo clips, agents |
 
 Remote control (C7) is done: `VINPUT.md`. So are night light and mode setting by atomic commits,
 gestures and GPU frames under `--nested` (`SCREENS2.md`). That the CPU draws when the GPU has two
@@ -45,26 +43,13 @@ version has touch, plans from `wlr-output-management`, or captures of one window
 
 | # | What is missing | Rust | Blood place | Where | Size | What waits for it |
 |---|---|---|---|---|---|---|
-| B5 | **Looks**: the `[look]` layer, fades between two | `scootbar/src/look.rs:57`, `scootbar/src/daemon/fade.rs:56` | `scootbar/style.blood` | `wear` | L | B7 |
-| B6 | The `looks` module; naming it refuses the file here | `scootbar/src/modules/looks/mod.rs:62` | `scootbar/module.blood:27` | `wear` | M | B7 |
-| B7 | **The picker of the `looks` module** (from notes) | `scootbar/src/modules/looks/mod.rs:377` | `scootbar/sheets.blood` in `popups` | nobody | S | both merged |
-| B8 | `bar.font-weight`, `bar.fallback-fonts` | `scootbar/src/config.rs:76`, `scootbar/src/config.rs:104` | `scootbar/style.blood` | `wear` | M | icon fonts |
-| B9 | **Settings on the command line**: 15 flags of `daemon` (`--left`, `--center`, `--right`, `--outputs`, `--layer`, `--edge`, `--exclusive`, `--height`, `--margin`, colors, `--font-size`, `--padding`, `--spacing`, `--clock-format`) | `scootbar/src/cli.rs:977` | `scootbar/main.blood:66` | nobody | S | shape 4 |
-| B10 | `help daemon`, `help msg`, `--help --json` | `scootbar/src/help.rs:19` | `scootbar/main.blood:40` | nobody | S | with B9 |
-| B11 | `bar.motion`, `motion-bounce`, `motion-duration-ms`: read by `wear` and by `popups`, each its own way, so the merge must choose | `scootbar/src/config.rs:30` | `scootbar/style.blood` | nobody has both | S | B1 with B5 |
 
 ## The other programs
 
-| # | What is missing | Rust | Blood place | Where | Size | What waits for it |
-|---|---|---|---|---|---|---|
-| A1 | **`scootlaunch --looks`**, the gallery, and `--looks-msg` | `scootlaunch/src/looks.rs:23` | `scootlaunch/main.blood:24` | `wear` | L | Super+Shift+P opens it |
-| A2 | A look's shadow and motion on the launcher | `scootlaunch/src/motion.rs:30` | `scootlaunch/look.blood` | `wear` | M | |
-| A3 | `scoot look watch`, `install`, `target add` | `scootctl/src/look/watch.rs:41`, `scootctl/src/look/install.rs:79`, `scootctl/src/look/target_add.rs:70` | `scootctl/main.blood:50` | `wear` | M | looks with a picture from the web |
-| A4 | `scoot look preview --capture` | `scootctl/src/look/preview.rs:1` | `scootctl/looks/pick.blood:125` | `wear` | S | |
-| A5 | **Frosted notifications and center**: a plain fill instead | `scootui/src/frost.rs:157` | `scootnotify/look.blood:59` | nobody | M | A6; needs scootbg's picture |
-| A6 | Notifications do not follow "reduce transparency". The compositor tells of it; no program listens | `scootnotify/src/daemon.rs:653` | `scootnotify/screen.blood` | nobody | S | after A5 |
-| A8 | A look's own font for the big clock (`fonts.display`) on lock and login: the name is read, never used | `scootui/src/auth_screen/look.rs:276` | `scootui/draw/look.blood:176` | nobody | S | |
-| A9 | `scootbg` ends cleanly on TERM, INT and HUP; Blood's catches none of them (by search) | `scootbg-mem/src/stop.rs:73` | `scootbg/daemon.blood` | nobody | S | |
+Nothing is missing by name: looks, the gallery and the last `scoot look` commands are in `WEAR.md`.
+
+Done since, in `APPS2.md`: A5 to A9 and shapes 5, 9 and 13 (but for `scootctl`). A9 was wrong: `scootbg` did
+end cleanly on all three; what it did wrong was to end on one it was started to ignore.
 
 Tried with the real PAM, greetd, logind and systemd in one test machine (`PACKAGE.md`). Never tried
 with the real thing (from notes): Orca, xdg-desktop-portal, any real GPU driver. Rust's debugging variables (`SCOOTBG_DEBUG_*` and the like) are left out on purpose.
@@ -86,41 +71,36 @@ Rust itself has no shell completions and no man pages.
 | `scoot` | partly: the C rows |
 | `scoot-core` | ported (`scoot-core`) |
 | `scoot-ipc` | ported (`scoot-ipc`) |
-| `scootctl` | partly here (A3, A4), whole in `wear` |
+| `scootctl` | ported (`scootctl`) |
 | `scoot-look` | ported (`scoot-look`) |
 | `scoot-dbus` | ported (`scoot-dbus`) |
 | `scoot-globalshortcuts-portal` | ported (`scoot-portal`) |
 | `scoot-rt` | ported as far as used: `scootkit.ease`, `scoot-zone` |
-| `scoot-xdg` | ported, twice (shape 5) |
+| `scoot-xdg` | ported (`scootkit.entry`) |
 | `scootbar` | partly: the B rows |
-| `scootbg` | ported but for A9 |
-| `scootbg-mem` | not needed as a package; A9 is the one part of it that shows |
-| `scootlaunch` | partly here (A1, A2), whole in `wear` |
-| `scootlock` | ported but for A8 |
-| `scootnotify` | ported but for A5 and A6 |
-| `scootgreet` | ported but for A8 |
-| `scootui` | partly: popups in `popups`, frost nowhere |
+| `scootbg` | ported |
+| `scootbg-mem` | not needed as a package |
+| `scootlaunch` | ported |
+| `scootlock` | ported |
+| `scootnotify` | ported |
+| `scootgreet` | ported |
+| `scootui` | ported |
 | `scoot-version` | ported (`label.sh`, `scootkit/version.blood`) |
 
 ## Still shaped like Rust
 
-Against the guide of Blood 0.0.22. By what it would save, most first.
+Against the guide of Blood 0.0.22. By what it would save, most first. 5, 6, 9 and 13 are done; of 13 the
+16 files of `scootctl` are left, where 50 of 229 `needs` name the whole `Host`.
 
 | # | Place | What | Better |
 |---|---|---|---|
-| 2 | `scoot-ipc/request_json.blood:47`, `scoot-ipc/request_json.blood:128`, `scoot-ipc/response_json.blood:49`, `scoot-ipc/event_json.blood:5`, `scoot-ipc/action_json.blood:58` | Every message is written by hand twice, out and in: 1,581 lines, one reader of 216. Which fields must be there is a string of marks (`"!!~"`) beside the names | One table of fields for each message that both ways walk. Try `@derive(std.Json)` on the plain records first; whether it can give Rust's tags and refusals was not tried |
 | 3 | `scoot/request.blood:25` | One function of 352 lines sends every request on, and 318 places in 43 files take the whole `World` to change | A function for each protocol, and parts that own their state, as `guard` and `motion` do. Then a model needs only its part |
-| 4 | `scoot/args.blood:26`, `scootbar/main.blood:52`, `scootlock/cli.blood:55`, `scootnotify/words.blood:22`, `scoot-greet/cli.blood:109`, `scootbg/cli.blood:39` | Each program reads its flags by hand and holds its help as text beside that. `cli.Command` is used nowhere | `@derive(cli.Command)` where wording is free, else one shared table like `scootlaunch/args.blood:36`. Gives B9 and B10. `scoot` has such a table (`scoot/help.blood`) |
-| 5 | `scootkit/desktop.blood:4`, `scootkit/entry.blood:5` | Two readers of desktop files with the same limits, 514 lines: the launcher uses one, lock and login the other | Keep `entry`, whose refusals are an enum |
-| 6 | `scootkit/font.blood:80`, `scootui/draw/font.blood:127` | Two font engines. Only the bar draws with the first, and lacks weights and fallbacks for it | `wear` has the bar on `scootui.draw` already. After its merge, take the last users off the old one (`scootkit/art.blood`, `scootkit/metrics.blood`) and delete it |
-| 7 | `scootctl/look.blood:11`, `scootctl/looks/ask.blood:16` | `scoot look`'s words are checked in one place and read again in another, with a second list of flags that take a value | Reading returns an enum with what each command needs, as `scootctl/request.blood` does |
-| 8 | `scootctl/request_docs.blood:6`, `scootctl/action_docs.blood:6`, `scootctl/grammar_text.blood:1` | The 25 requests and 37 actions are listed again for help, and a third time as grammar; tests hold them together | Let the table of 2 carry the help line and the example |
-| 9 | `scootkit/control.blood:46`, `scootlaunch/toggle.blood:28` | Every daemon's socket, and the launcher's "is one open already", depend on who comes first; neither package has a `pkg/verify` model | A model of claim, takeover and leaving, with `conform` against the real code |
+| 4 | `scoot/args.blood:26`, `scootlock/cli.blood:55`, `scootnotify/words.blood:22`, `scoot-greet/cli.blood:109`, `scootbg/cli.blood:39` | Each program reads its flags by hand and holds its help as text beside that. `cli.Command` is used nowhere | `@derive(cli.Command)` where wording is free, else one shared table like `scootlaunch/args.blood:36`. `scoot` has such a table (`scoot/help.blood`), and so has the bar (`scootbar/flags.blood`) |
+| 7 | `scootctl/look.blood:11`, `scootctl/looks/ask.blood:16` | `scoot look`'s words are checked in one place and read again in another, with a second list of flags that take a value | Reading returns an enum with what each command needs, as `scootctl/request.blood` does. |
 | 11 | `scootbar/pulse.blood:43` | `want_level`, `send_level`, `level_of` and the same three for mute: wishes that contradict each other can be written down. The Rust bar has a known bug at this very place | `enum Wish { None, Waiting { device, value }, Sent { device, value } }`, one for each |
 | 12 | `scoot/window.blood:4` | `mode` is 0, 1 or 2 by a comment; `fullscreen`, `maximized` and `floating` stand side by side with `visible`, `decided` and `owed` | An enum for who draws the frame; ask the layout for the rest, which has it |
-| 13 | `scootnotify/screen.blood`, `scootnotify/pane.blood`, `scootnotify/daemon.blood`; 16 files of `scootctl` | 44 of 120 `needs` in the notifications and 50 of 219 in `scootctl` name the whole `Host` | The two or three services in use. Then `MemFs`, `Clock.Test` and `Env.Test` can stand in |
 | 14 | `bench/compositor-plant.sh` and the lists beside it | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
-| 15 | `scootbar/module.blood:27`, `scootbar/module.blood:89` | A new module is named in five lists here, and the number 45 is written out six times | One `const` table of name, actions and row, and `COUNT` from it |
+| 15 | `scootbar/module.blood:27`, `scootbar/module.blood:89` | A new module is named in five lists here and in `scootbar/flags.blood`, whose order is that of Rust's help, and the number 45 is written out six times. | One `const` table of name, actions and row, and `COUNT` from it |
 
 `fixed_gamma` (`scoot/state.blood:266`), a flag from the rim to the core, is gone in `seat`
-already, and `wear` has one reader of looks where there are three here.
+already, and there is one reader of looks.

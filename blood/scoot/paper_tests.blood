@@ -39,6 +39,22 @@ test "the wallpaper is handed over at each reload, and taken away with its secti
     } }
 }
 
+test "a picture that could not be taken away is taken away at the next reload" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        r.stand_in("exit 3")?
+        r.config("[wallpaper]\ncommand = \"./show\"\ncolor = \"a\"\n")?
+        assert r.reload() == "wallpaper|" && r.handed(1).ends_with("}\n")
+        r.config("")?
+        assert r.reload() == "wallpaper|" && r.handed(2).ends_with("scoot-headless {}\n")
+        r.stand_in("")?
+        assert r.reload() == "|" && r.handed(3).ends_with("{}\napply-config --profile scoot-headless {}\n")
+        // Now it is gone.
+        assert r.reload() == "|" && r.house.server.paper.sent.is_empty()
+        r.close()
+    } }
+}
+
 test "who waits for the wallpaper is answered when it is there, or late" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("")?
@@ -54,6 +70,6 @@ test "who waits for the wallpaper is answered when it is there, or late" {
         assert r.house.server.paper.owed.is_empty()
         r.close()
     } }
-    let o = Owed { who: 1, r: ipc.Reloaded { refused: ["x"] } }
+    let o = Owed { who: 1, r: ipc.Reloaded { applied: [], refused: ["x"] } }
     assert o.said(false).refused == ["x"] && o.said(true).refused.len() == 2 && o.said(true).refused[1].starts_with("wallpaper (timed out")
 }

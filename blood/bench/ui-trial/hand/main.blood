@@ -30,11 +30,15 @@ priv struct App {
     over: bool = false
 }
 
+priv fn font() -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    try { scootui.fonts.choose(scootui.fonts.Wish { given: std.sys.Env.var("PANEL_FONT") ?? "" }, { files => try scootui.draw.text.Text.open(files.regular, true) })?.files.regular.clone() } catch { scootui.fonts.None { .. } => "" }
+}
+
 priv fn run() needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scootui.draw.font.Unusable } {
     let sh = scootui.shell.Shell.new(scootui.shell.connect()?, scootui.shell.Wants { layers: true, pointer: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
     let id = sh.layer(0, scootui.shell.Layer { name: "panel", layer: 3, anchor: 0, width: WIDTH, height: HEIGHT, keyboard: 1 })
     sh.flush()?
-    let app = App { items: items.Items.new(), line: scootui.line.Line.plain(256), look: Look.new(std.sys.Env.var("PANEL_FONT") ?? scootkit.font.usual() ?? "")?, canvas: scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }, stale: scootui.draw.geom.NONE }
+    let app = App { items: items.Items.new(), line: scootui.line.Line.plain(256), look: Look.new(font())?, canvas: scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }, stale: scootui.draw.geom.NONE }
     let out: Vec<u8> = []
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     while !app.over {

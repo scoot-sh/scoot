@@ -16,11 +16,10 @@ a client for the socket. `blood/scootctl` is the program behind `scoot msg` and
 | 2 | `help`, `help TOPIC`, `help VERB`, `help --json` | nothing | done |
 | 3 | `look`: its command line and help | nothing | done |
 | 4 | `look`: `list current show validate build wiring apply next prev random sync toolkit new save export auto pick preview` | `scoot-look`, files, systemd | done, `LOOKS.md` |
-| 4 | `look watch`, `install`, `target add`, `preview --capture` | downloads, a compositor | **refused** |
+| 4 | `look watch`, `install`, `target add`, `preview --capture` | downloads, a compositor | done, `WEAR.md` |
 | 5 | `scoot` itself: help page, version, `record`, the compositor | much more | not here |
 
-A `look` command that is not here ends with `` `look X` is not ported to Blood
-yet: use the Rust scoot `` and exit 1; wrong ones are refused as Rust refuses them. Turning messages into `scoot-core` types (Rust's `core`
+Wrong `look` commands are refused as Rust refuses them. Turning messages into `scoot-core` types (Rust's `core`
 feature) is not done either: the compositor will need it.
 
 ## Proven
@@ -105,9 +104,6 @@ what that reaches; `blood test scoot-ipc` does not.
 
 ## Still shaped like Rust
 
-- The JSON is written out by hand, a function to write and one to read for each
-  message, and the readers match on the position of a name in a table. One
-  description of each message, from which both are made, would be half the code.
 - The readers copy serde's wording, column numbers included. That is worth it
   only while both programs live.
 - `look`'s command line is read and thrown away; it should give a value to run.
@@ -145,7 +141,6 @@ In `blood/`, with `blood` on the PATH; `RUST` is a release `scoot`, and
     sh codec.sh 8 40000
     $PROBE_RUST gen 9 3000 | grep -a '^R' > /tmp/blood-ctl/replies
     CTL_REPLIES=/tmp/blood-ctl/replies perl cli.pl --seed 11 --count 1500 $RUST $BLOOD
-    perl cli.pl --look --count 3000 "$PROBE_RUST look" "$BLOOD look"
     perl live.pl $RUST $BLOOD $(command -v foot)
     bash edges.sh $RUST $BLOOD
     perl planted.pl COPY_OF_BLOOD

@@ -3,7 +3,7 @@
 namespace scootbar.painter
 
 pub struct Painter {
-    pub text: scootkit.font.Text
+    pub text: scootbar.letters.Letters
     priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
     priv hues: scootkit.hue.Palette
     /// The config's drawings, each kept as last drawn.
@@ -21,13 +21,16 @@ priv struct Where {
     baseline: i64
 }
 
-pub fn Painter.new(move text: scootkit.font.Text, c: scootbar.config.Config) -> Painter { Painter { text, hues: scootkit.hue.Palette.new(c.look.background, c.look.foreground), arts: c.arts.clone() } }
+pub fn Painter.new(move text: scootbar.letters.Letters, c: scootbar.config.Config) -> Painter { Painter { text, hues: scootkit.hue.Palette.new(c.look.background, c.look.foreground), arts: c.arts.clone() } }
 
 /// Draws as `c` has it from now on.
 pub fn Painter.follow(mut p: Painter, c: scootbar.config.Config) {
-    p.hues = scootkit.hue.Palette.new(c.look.background, c.look.foreground)
+    p.hues = scootkit.hue.Palette.later(c.look.background, c.look.foreground)
     p.arts = c.arts.clone()
 }
+
+/// Only the colors are others.
+pub fn Painter.recolor(mut p: Painter, look: scootbar.style.Look) { p.hues = scootkit.hue.Palette.later(look.background, look.foreground) }
 
 /// How wide `m` wants to be on `o`, its padding included; 0 when it shows
 /// nothing.
@@ -36,7 +39,7 @@ pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.mo
     let content = match m {
         .Workspaces => {
             let bare = p.text.measure(o.label, em, false)
-            if bare > 0 && !c.look.dots && (c.look.disc ?? true) { bare + scootbar.pill.Row.of(o, c.look).room(p.text, o.label, o.active) } else { bare }
+            if bare > 0 && !c.look.dots && (c.look.disc ?? true) { bare + scootbar.pill.Row.of(o, c.look).room(mut p.text, o.label, o.active) } else { bare }
         }
         .Minimap => mods.minimap.width(c.map, o.title, o.device_scale)
         .Tray => mods.buses.tray.width(scootkit.art.side(em))
@@ -53,7 +56,7 @@ pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.mo
             let bare = p.view_width(mods.view, em)
             if bare > 0 && c.customs[i].kind == .Bell && p.badge(mods.bells[i], em, o.device_height) is .Some(g) { bare + g.room(scootkit.art.side(em)) } else { bare }
         }
-        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
+        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power | .Looks => {
             mods.load(m)
             p.view_width(mods.view, em)
         }
@@ -67,7 +70,7 @@ priv fn Painter.view_width(mut p: Painter, v: scootbar.view.View, em: f32) -> i6
 }
 
 /// The room a path icon takes, with a space after it if text follows.
-priv fn Painter.art_room(p: Painter, v: scootbar.view.View, em: f32) -> i64 {
+priv fn Painter.art_room(mut p: Painter, v: scootbar.view.View, em: f32) -> i64 {
     if v.art == scootbar.view.NO_ART { return 0 }
     let gap = if v.text.len() > 0 { p.text.advance(0x20, em).round().to_i64() } else { 0 }
     scootkit.art.side(em) + gap
@@ -161,7 +164,8 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
             let look = c.look
             let rows = scootbar.pill.rows(p.text, at.em, o.device(if c.map.inset < 0 { look.pill_inset } else { c.map.inset }), o.device_height)
             let ink = scootbar.minimap.Ink { accent: look.accent, plain: look.foreground, dim: look.dim, hues: p.hues }
-            mods.minimap.draw(c.map, o.title, mut p.tile, x, rows, o.device_scale, ink)
+            mods.minimap.draw(c.map, o.title, mut p.tile, x, rows, o.device_scale, mut ink)
+            p.hues = ink.hues
         }
         .Tray => mods.buses.tray.draw(mut p.tile, x, scootkit.art.side(at.em), at.place)
         .Title => p.paint_title(o.headline, at, ink(o, m, o.headline.class, c.look))
@@ -181,7 +185,7 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
             mods.view.line(mut p.line)
             p.paint_line(mods.view, at, color)
         }
-        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power => {
+        .Clock | .Battery | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Power | .Looks => {
             mods.load(m)
             mods.view.line(mut p.line)
             p.paint_line(mods.view, at, ink(o, m, mods.view.class, c.look))
@@ -211,7 +215,7 @@ priv fn Painter.paint_title(mut p: Painter, v: scootbar.view.View, at: Where, co
     if room > 0 {
         let side = dot_side(at.em)
         let top = std.num.max(p.tile.height - side, 0) / 2
-        p.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, p.hues.of(v.hue))
+        p.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, p.hues.take(v.hue))
     }
     if room > 0 || whole > available { p.text.draw(mut p.tile, p.line, at.em, x + room, at.baseline, false, color, at.place) } else { p.paint_line(v, at, color) }
 }
@@ -239,7 +243,7 @@ priv fn Painter.paint_bell(mut p: Painter, v: scootbar.view.View, bell: scootbar
     }
     p.arts.draw(mut p.tile, v.art, scootkit.art.side(at.em), x, p.tile.height, color, at.place)
     let .Some(g) = badge else { return }
-    let fill = if bell.state.dnd { look.dim } else if bell.state.critical { look.urgent } else if bell.flash != scootkit.hue.NONE { p.hues.of(bell.flash) } else { look.accent }
+    let fill = if bell.state.dnd { look.dim } else if bell.state.critical { look.urgent } else if bell.flash != scootkit.hue.NONE { p.hues.take(bell.flash) } else { look.accent }
     let on = if scootkit.hue.contrast(look.foreground, fill) >= scootkit.hue.contrast(look.background, fill) { look.foreground } else { look.background }
     let left = x + g.left
     let (across, down) = (scootkit.tile.Span { lo: left, hi: left + g.width }, scootkit.tile.Span { lo: g.top, hi: g.top + g.height })
@@ -258,7 +262,7 @@ priv fn Painter.paint_spaces(mut p: Painter, o: scootbar.screen.Screen, at: Wher
 priv fn Painter.paint_numbers(mut p: Painter, o: scootbar.screen.Screen, at: Where, look: scootbar.style.Look) needs { std.os.Libc } {
     let (place, x) = (at.place, at.place.lo + at.pad)
     let row = scootbar.pill.Row.of(o, look)
-    let .Some(pill) = row.pill(p.text, o.label, o.active, place.hi - place.lo) else {
+    let .Some(pill) = row.pill(mut p.text, o.label, o.active, place.hi - place.lo) else {
         return p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, ink(o, .Workspaces, .Normal, look), place)
     }
     let mark = scootkit.tile.Span { lo: place.lo + pill.x.lo, hi: place.lo + pill.x.hi }
@@ -269,7 +273,7 @@ priv fn Painter.paint_numbers(mut p: Painter, o: scootbar.screen.Screen, at: Whe
         .Rect | .Square => p.tile.pill(mark, pill.y, o.device(look.pill_radius ?? 3), fill)
         .Underline => {
             inside = look.foreground
-            let line = row.underline(p.text, o.label, o.active ?? 0, place.hi - place.lo, o.device(2))
+            let line = row.underline(mut p.text, o.label, o.active ?? 0, place.hi - place.lo, o.device(2))
             p.tile.pill(scootkit.tile.Span { lo: place.lo + line.x.lo, hi: place.lo + line.x.hi }, line.y, 0, fill)
         }
     }
@@ -288,7 +292,7 @@ priv fn Painter.paint_dots(mut p: Painter, o: scootbar.screen.Screen, at: Where,
     let row = scootbar.pill.Row.of(o, look)
     let gap = (p.text.advance(0x20, at.em) * look.item_gap.to_f32()).round().to_i64()
     for i in 0..o.spaces.len() {
-        let .Some(dot) = row.dot(p.text, o.label, i, gap) else { continue }
+        let .Some(dot) = row.dot(mut p.text, o.label, i, gap) else { continue }
         let color = if o.active == Option<u64>.Some(i) { marked(o, look) } else { look.inactive ?? look.dim }
         p.tile.pill(scootkit.tile.Span { lo: at.place.lo + dot.x.lo, hi: at.place.lo + dot.x.hi }, dot.y, o.device_height, color)
     }

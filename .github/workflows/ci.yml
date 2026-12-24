@@ -4338,19 +4338,15 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
-      # Blood's own store: what it has compiled, and which tests passed on
-      # which code. It is keyed by content, so an old one is never wrong, only
-      # less useful. Written on main, like the cargo caches.
-      - name: Restore Blood's store
-        id: blood-store
+      # Only what it downloads. Never what it compiled or which tests passed:
+      # Blood 0.0.22 takes old code for new after some edits, and then says that
+      # a test passed which should fail (blood/bench/cache-order.sh).
+      - name: Restore Blood's downloads
+        id: blood-pkgs
         uses: actions/cache/restore@v6
         with:
-          path: |
-            blood/.blood
-            ~/.cache/blood/pkgs
-          key: blood-store-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            blood-store-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}-
+          path: ~/.cache/blood/pkgs
+          key: blood-pkgs-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
 
       - name: scripts/update-blood's and blood/label.sh's tests
         run: |
@@ -4369,14 +4365,12 @@ jobs:
       - name: The package
         run: blood/bench/package.sh --once
 
-      - name: Save Blood's store
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
+      - name: Save Blood's downloads
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.blood-pkgs.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
-          path: |
-            blood/.blood
-            ~/.cache/blood/pkgs
-          key: ${{ steps.blood-store.outputs.cache-primary-key }}
+          path: ~/.cache/blood/pkgs
+          key: ${{ steps.blood-pkgs.outputs.cache-primary-key }}
 
   # The one required check for the merge queue (and for PRs, if a ruleset
   # asks). Requiring each job by name is brittle (two dozen names to keep in

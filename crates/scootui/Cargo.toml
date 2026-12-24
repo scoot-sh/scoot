@@ -150,6 +150,9 @@ scoot-ipc.workspace = true
 # The pin that `surface::GAP` is scoot-core's default layout gap: one pure
 # crate (no Wayland, no I/O), test-only, never in a shipped binary.
 scoot-core.workspace = true
+# Sockets closed for real in the unit tests (`test_support::stale_socket`,
+# `hang_up`), which build without this crate's `test-support` feature.
+scoot-rt = { workspace = true, features = ["test-support"] }
 # `umask` in the control claim's publication tests.
 rustix = { version = "1", default-features = false, features = ["process"] }
 # The headless keyboard test's mapped surface (`xdg_shell`) and its held

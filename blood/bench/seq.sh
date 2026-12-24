@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # seq.sh: both bars through the same switches, a click and a minute tick; compares every frame.
 set -u
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml
 cd ~; S=~/bar-rust-target/release/scoot
@@ -14,7 +15,7 @@ sleep 1
 shot() { $S msg screenshot --no-cursor --out /tmp/seq-$1-$2.png >/dev/null; }
 for bar in rust blood; do
   $S msg action focus-workspace up >/dev/null 2>&1; $S msg pointer move 600 150 >/dev/null; sleep .5
-  if [ $bar = rust ]; then ~/bar-rust-target/release/scootbar daemon --font /nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf > /tmp/seq-$bar.log 2>&1 & else /tmp/scootbar-blood daemon --font /nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf > /tmp/seq-$bar.log 2>&1 & fi
+  if [ $bar = rust ]; then ~/bar-rust-target/release/scootbar daemon --font $FONT > /tmp/seq-$bar.log 2>&1 & else /tmp/scootbar-blood daemon --font $FONT > /tmp/seq-$bar.log 2>&1 & fi
   B=$!
   # start just after a minute so the shots before the tick agree
   sleep 1; shot $bar 0

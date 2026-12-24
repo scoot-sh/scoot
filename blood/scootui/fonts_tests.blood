@@ -1,0 +1,113 @@
+/// Which font is found, in folders made for it.
+namespace scootui.fonts
+
+const LARGE: scootui.draw.text.Run = scootui.draw.text.Run { em: 96.0, weight: 300, display: true }
+
+/// Copies of a font that is there, under names of our own.
+priv fn fonts(dir: str, names: [str]) needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { std.sys.IoError } {
+    let font = std.sys.Fs.read(scootui.test_fonts.dejavu())?
+    for n in names {
+        let path = "${dir}/${n}"
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? dir)?
+        std.sys.Fs.write(path, font.clone())?
+    }
+}
+
+test "a file's name says which face it is" {
+    for (name, face) in [("Inter-Regular.ttf", "r"), ("inter.OTF", "r"), ("Inter[opsz,wght].ttf", "r"), ("InterVariable.ttf", "r"), ("Inter-Bold.otf", "b"), ("Inter Bold.ttf", "b"), ("Inter-Italic.ttf", ""), ("InterDisplay.ttf", ""), ("Inter.ttc", ""), ("ttf", ""), ("Not.ttf", "")] {
+        let got = match style(name, b"inter") { .Some(.Regular) => "r", .Some(.Bold) => "b", .None => "" }
+        assert "${name}: ${got}" == "${name}: ${face}"
+    }
+}
+
+test "a family is taken whole from the first folder that has it" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            fonts(d, ["one/x/Fam-Bold.ttf", "two/b/z/Fam-Bold.ttf", "two/b/Fam-Regular.ttf", "two/a/Other.ttf", "three/Fam.ttf"])?
+            let folders = ["${d}/none", "${d}/one", "${d}/two", "${d}/three"]
+            // The bold one of a folder without the regular one is no use.
+            assert family("Fam", folders, true) == .Some(scootui.draw.text.Files { regular: "${d}/two/b/Fam-Regular.ttf", bold: "${d}/two/b/z/Fam-Bold.ttf" })
+            assert family("f a-m", folders, false) == .Some(scootui.draw.text.Files { regular: "${d}/two/b/Fam-Regular.ttf" })
+            assert family("Fam", folders[3..], true) == .Some(scootui.draw.text.Files { regular: "${d}/three/Fam.ttf" })
+            assert family("Nowhere", folders, true) is .None && family("", folders, true) is .None
+        }?
+    }
+}
+
+/// What is found and said by a session with only the folder `home` to look in.
+priv fn chosen(home: str, w: Wish) -> str needs { std.sys.Fs, std.os.Libc } {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", home)
+        std.sys.Env.Test.set("XDG_DATA_DIRS", home)
+        std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+        try {
+            let c = choose(w, { files => try scootui.draw.text.Text.of(files, [400]) })?
+            let clock = if c.clock.clone() is .Some(f) { f.regular } else { "" }
+            "${c.files.regular}|${clock}|${c.said()}".replace(home, "~")
+        } catch { None { why } => why.replace(home, "~") }
+    }
+}
+
+test "the one given, the look's file, its family, a usual one: and why not" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            fonts("${d}/fonts", ["Fam.ttf", "Big.ttf"])?
+            std.sys.write_text("${d}/bad.ttf", "no font")?
+            let bad = "${d}/bad.ttf"
+            let good = "${d}/fonts/Fam.ttf"
+            assert chosen(d, Wish { given: good.clone(), file: bad.clone(), family: "Fam", clock: "Big" }) == "~/fonts/Fam.ttf||"
+            assert chosen(d, Wish { given: bad.clone(), family: "Fam" }).starts_with("cannot use the font ~/bad.ttf: ")
+            assert chosen(d, Wish { file: good.clone(), family: "No", clock: "Big" }) == "~/fonts/Fam.ttf|~/fonts/Big.ttf|"
+            let said = chosen(d, Wish { file: bad.clone(), family: "Fam", clock: "Huge" })
+            assert said.starts_with("~/fonts/Fam.ttf||the look's font file ~/bad.ttf: ") && said.ends_with("; looking for `Fam` instead; the look's display font `Huge` has no .ttf or .otf file in the font directories; the clock draws `Fam`")
+        }?
+    }
+}
+
+test "without a wish and without fontconfig the user's own folder will do" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            fonts("${d}/.local/share/fonts", ["DejaVuSans.ttf"])?
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                // This machine's own fonts are not what is meant.
+                let c = choose(Wish {}, { files => if files.regular.starts_with(d) { .Ok(files.regular.clone()) } else { .Err(scootui.draw.font.Unusable { why: "not here" }) } })?
+                assert c.font == "${d}/.local/share/fonts/DejaVuSans.ttf" && c.usual
+            }
+        }?
+    }
+}
+
+test "the clock is drawn in its own font, the words are not" {
+    provide { std.sys.Host, std.os.Libc } {
+            let (own, _) = screen(Wish { given: scootui.test_fonts.dejavu() }, true)?
+            let words = scootui.draw.text.Run { em: 15.0, weight: 400 }
+            let before = (own.measure(b"Hello 10:24", words), own.measure(b"10:24", LARGE))
+            let other = scootui.test_fonts.mono()
+            own.clock_in(scootui.draw.text.Files { regular: other.clone() }, 300)?
+            assert own.measure(b"Hello 10:24", words) == before.0 && own.measure(b"10:24", LARGE) != before.1
+            let (alone, _) = screen(Wish { given: other }, true)?
+            assert own.measure(b"10:24", LARGE) == alone.measure(b"10:24", LARGE)
+    }
+}
+
+test "a font behind draws what the first lacks, and must load" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            std.sys.write_text("${d}/bad.ttf", "no font")?
+            let mono = scootui.test_fonts.mono()
+            // A box drawing sign with a bend: the first of the two has it not.
+            let words = scootui.draw.text.Run { em: 20.0, weight: 400 }
+            let (alone, _) = open(Wish { given: scootui.test_fonts.dejavu() })?
+            let (both, said) = open(Wish { given: scootui.test_fonts.dejavu(), behind: [mono.clone()] })?
+            let (other, _) = open(Wish { given: mono })?
+            let sign: u32 = 0xe0b0
+            assert said == "" && !alone.knows(sign) && other.knows(sign)
+            assert both.advance(sign, words) == other.advance(sign, words) && both.advance('a', words) == alone.advance('a', words)
+            for t in [alone, both, other] { t.close() }
+            let why = try { let _ = open(Wish { given: scootui.test_fonts.dejavu(), behind: ["${d}/bad.ttf"] })?; "" } catch { None { why } => why }
+            assert why.starts_with("cannot use the fallback font ${d}/bad.ttf: ")
+        }?
+    }
+}

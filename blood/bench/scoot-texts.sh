@@ -33,7 +33,7 @@ for a in --help -h help "help help" "help --json" "help config" "help look" --ve
 topics=$("$rust" help --json | sed -n '/^  "client"/,/^  }/s/^ *"\(name\|topics\)": "\([a-z-]*\)".*/\2/p' | sort -u)
 [ "$(echo "$topics" | wc -l)" -gt 20 ] || { echo "no topics found in Rust's help"; exit 1; }
 for t in requests actions exit-codes environment $topics; do same help "$t"; same msg help "$t"; done
-for a in "help conifg" "help a b" "--help x y" "--print-default-config --wrte" "--print-default-config --write x" "--print-default-config x --write" foo --headles "" "msg" "msg help x" \
+for a in "record --help" "record --output" "record --outptu x" "record x" "help conifg" "help a b" "--help x y" "--print-default-config --wrte" "--print-default-config --write x" "--print-default-config x --write" foo --headles "" "msg" "msg help x" \
     "--headless --wdth 3" "--headless --width" "--headless --width 0" "--headless --width x" "--headless --renderer pixman" "--tty --mode 3" "--tty --gpu" "--nested --outputs 9" "--headless --bogus"; do same $a; done
 # The file: made with its folders, private, and never over anything.
 mode() { stat -c %a "$dir/$1/config/scoot/config.toml"; }

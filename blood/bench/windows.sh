@@ -3,8 +3,8 @@
 # brightness, over real windows: one, several with a stack, a crowd, none.
 # Run it as `unshare -rm`: it puts a made-up backlight over /sys/class.
 set -u
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -f $DIR/*
-FONT=/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf
 RUST=${RUST:-~/bar-rust-target/release/scootbar-eight}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=~/bar-rust-target/release/scoot
 SYS=$(mktemp -d /tmp/ab-sys.XXXX); mkdir -p $SYS/backlight/panel $SYS/power_supply; L=$SYS/backlight/panel
 echo 509 > $L/max_brightness; mount --bind $SYS /sys/class || exit 1

@@ -1,0 +1,99 @@
+/// The user's settings, the built-in bar's and the look's, laid together.
+namespace scootbar.config
+
+priv fn set(key: str, value: str) -> scoot_look.Setting { scoot_look.Setting { key: key.clone(), value: .Str { v: value.clone() } } }
+
+priv fn read_back(root: toml.Value) -> Config { of_table(root) ?? Config { places: [], format: "refused" } }
+
+test "the user's setting stands, the look's fills what they left open" {
+    let mine = tree(b"[colors]\naccent = '#010203'\n[bar]\nshape = 'island'")?
+    let c = read_back(lay(mine, [set("colors.accent", "#0a0a0a"), set("colors.hover", "#0b0b0b"), set("colors.dim", "#0c0c0c"), set("bar.shape", "islands"), set("bar.chrome", "chips"), set("effects.shadow", "deep")], false))
+    assert c.format != "refused" && c.look.accent.r == 1 && c.look.dim.r == 12 && c.look.form == .Island && c.look.dress == .Chips && c.look.shadow == .Deep
+    // The hover color goes with the accent it was chosen for.
+    assert c.look.hover is .None
+    let own = tree(b"[colors]\nhover = '#010203'\naccent = '#010203'")?
+    assert read_back(lay(own, [set("colors.hover", "#0b0b0b")], false)).look.hover is .Some(h) && h.r == 1
+    let none = tree(b"")?
+    assert read_back(lay(none, [set("colors.hover", "#0b0b0b")], false)).look.hover is .Some(h) && h.r == 11
+}
+
+test "over the built-in bar the look has the last word" {
+    let own = tree(std.bytes.of_str(OURS))?
+    let settings = [set("workspaces.pill-shape", "circle"), set("network.icon", "n"), scoot_look.Setting { key: "bar.opacity", value: .Float { v: 1.0 } }]
+    let c = read_back(lay(own, settings, true))
+    assert c.look.pill == .Circle && c.look.alpha == 255 && c.look.radius == 14 && c.places == built_in().places
+    // Its glyph stands in for the bar's own drawing.
+    assert c.network.icon.glyph == 0x6e && c.network.icon.art == scootbar.view.NO_ART && c.network.wired.art != scootbar.view.NO_ART
+    let d = read_back(lay(own, settings, false))
+    assert d.look.pill == .Pill && d.look.alpha == 219
+}
+
+test "the built-in bar is a file like any other" {
+    let c = parse(std.bytes.of_str(OURS))?
+    assert c.places.len() == 13 && c.look == scootbar.style.Look { radius: 14, alpha: 219, padding: 10, spacing: 2, pill: .Pill } && c.stand.follow_gap
+    assert c.title.max_width == 360 && c.media.max_width == 240 && !c.network.show_text && !c.bluetooth.show_text && c.bluetooth.connected_only
+    assert c.binds.len() == 1 && c.binds[0].does == .Act("popup", .None)
+    let mark = [c.network.icon.art, c.network.wired.art, c.network.tunnel.art, c.network.offline.art, c.battery.art, c.bluetooth.icon.art, c.media.icon.art, c.light.art, c.power.art]
+    for i in 0..mark.len() { for k in 0..i { assert mark[i] != mark[k] && mark[i] != scootbar.view.NO_ART } }
+}
+
+test "only layer is said of a look" {
+    assert why_said("[look]\nlayer = 'x'") == "" && why_said("[look]\nname = 'x'").contains("look.name")
+}
+
+priv fn why_said(text: str) -> str { try {
+    let _ = parse(std.bytes.of_str(text))?
+    ""
+} catch { Refused { why } => why } }
+
+/// A folder of the test's own, with a config and a look that is worn.
+priv struct Home { folder: str }
+
+priv fn home() -> Home needs { std.sys.Host } fails { std.sys.IoError } {
+    let folder = "/tmp/blood-wear-bar-${std.sys.Clock.now()}"
+    std.sys.Fs.create_dir_mode(folder, 0o700)?
+    std.sys.Fs.create_dir_mode("${folder}/worn", 0o700)?
+    Home { folder }
+}
+
+test "a fixed layer is read from beside the config, and what is amiss says so" {
+    provide { std.sys.Host, std.os.Libc } {
+        let h = home()?
+        defer { std.sys.Fs.remove_tree(h.folder) ?? () }
+        let config = "${h.folder}/bar.toml"
+        std.sys.Fs.write(config, b"[look]\nlayer = 'worn/bar.toml'\n[colors]\ndim = '#010101'")?
+        // An empty path is one that names no file, not the usual one.
+        assert (try { let _ = start(.Some(""))?; "" } catch { Refused { why } => why }) == ": No such file or directory"
+        // A bar starts without a look that cannot be read, and says so.
+        let f = start(.Some(config.clone()))?
+        assert f.notes.len() == 1 && f.notes[0].contains("worn/bar.toml") && !f.basis.worn
+        assert bad_look(f.basis).contains("worn/bar.toml") 
+        std.sys.Fs.write("${h.folder}/worn/bar.toml", b"[colors]\ndim = '#020202'\nurgent = '#030303'\n[bar]\nfont = '/none.ttf'")?
+        let g = relook(f.basis)?
+        assert g.config.look.dim.r == 1 && g.config.look.urgent.r == 3 && g.basis.worn && g.lent_font() && g.config.font == "/none.ttf"
+        let plain = g.without_font("gone")?
+        assert plain.config.font == "" && plain.config.look.urgent.r == 3 && plain.notes[0].contains("(gone)") && !plain.lent_font()
+        // What the user wrote since waits for a whole reload.
+        std.sys.Fs.write(config, b"[look]\nlayer = 'worn/bar.toml'\n[colors]\ndim = '#050505'")?
+        assert relook(g.basis)?.config.look.dim.r == 1 && again(.Some(config.clone()), g.basis)?.config.look.dim.r == 5
+        for bad in ["left = ['clock']", "[bar]\nheight = 3", "[colors]\ndim = 'red'", "[clock]\nformat = 'x'", "x ="] {
+            std.sys.Fs.write("${h.folder}/worn/bar.toml", std.bytes.of_str(bad))?
+            assert bad_look(g.basis).starts_with("look layer") && bad_again(config, g.basis).starts_with("look layer")
+        }
+        // Good keys that do not go together are refused as well.
+        std.sys.Fs.write("${h.folder}/worn/bar.toml", b"[bar]\nseparator = 3")?
+        assert bad_look(g.basis).contains("bar.separator")
+        std.sys.Fs.write(config, b"[look]\nlayer = ''")?
+        assert bad_again(config, g.basis).contains("look.layer")
+    }
+}
+
+priv fn bad_look(b: Basis) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } { try {
+    let _ = relook(b)?
+    ""
+} catch { Refused { why } => why } }
+
+priv fn bad_again(config: str, b: Basis) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } { try {
+    let _ = again(.Some(config.clone()), b)?
+    ""
+} catch { Refused { why } => why } }

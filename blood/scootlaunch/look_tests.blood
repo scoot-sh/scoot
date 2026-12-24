@@ -6,7 +6,7 @@ test "each key sets its own" {
     let l = parse(b"font = \"Inter\"\nfont-size = 16\nfont-weight = 600\nradius = 3\nopacity = 0.5\nshadow = \"deep\"\nfill = \"gradient\"\nmotion = \"spring\"\nmotion-duration-ms = 90\nmotion-bounce = 1\napp-accent = false\n[icons]\ntheme = \"Papirus\"\n[colors]\nbackground = \"#010101\"\nforeground = \"#020202\"\ndim = \"#030303\"\naccent = \"#040404\"\nurgent = \"#050505\"\nsurface = \"#060606\"\nfocus = \"#070707\"\nmatch = \"#080808\"\naccent-fg = \"#090909\"\nselection = \"#0a0a0a\"\nborder = \"#0b0b0b\"\n")
     assert l.notes.len() == 0
     let k = l.look
-    assert k.font_family == "Inter" && k.font_size == 16.0 && k.weight == 600 && k.radius == 3 && k.opacity == 0.5 && k.shadow == .Deep && k.gradient && k.motion == .Spring && k.motion_ms == 90 && k.bounce == 1.0 && !k.app_accent && k.icon_theme == "Papirus"
+    assert k.font_family == "Inter" && k.font_size == 16.0 && k.weight == 600 && k.radius == 3 && k.opacity == 0.5 && k.shadow == scoot_look.shadow("deep") && k.gradient && k.motion == scootkit.timing.Timing { kind: .Spring, ms: 90, bounce: 1.0 } && !k.app_accent && k.icon_theme == "Papirus"
     let gray: fn(u8) -> scootkit.tile.Color = |n| scootui.draw.geom.rgb(n, n, n)
     assert k.background == gray(1) && k.foreground == gray(2) && k.dim == gray(3) && k.accent == gray(4) && k.urgent == gray(5) && k.surface == gray(6) && k.focus == gray(7) && k.found == gray(8) && k.accent_fg == .Some(gray(9)) && k.selection == .Some(gray(10))
 }

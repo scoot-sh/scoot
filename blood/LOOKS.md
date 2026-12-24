@@ -139,9 +139,8 @@ of its shared memory is in use, 24.3 against 20.3 MB), and the size of
 
 ## Still shaped like Rust or missing
 
-- **Missing commands**: `look watch`, `look install`, `look target add`,
-  `look preview --capture`. They say so and exit 1. Without `install`, a look
-  whose wallpaper is a URL can be worn only if Rust's scoot has fetched it.
+- `look watch`, `look install`, `look target add` and `look preview --capture`
+  are in `WEAR.md`.
 - The words of all messages are Rust's, oddities included, and so are the names
   of rendered folders, so that both programs can share a cache.
 - The command line is still checked in one place (`look.blood`) and read again

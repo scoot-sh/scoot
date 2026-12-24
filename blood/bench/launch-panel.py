@@ -80,7 +80,19 @@ case("dmenu-click", D, [("pointer", "click", "500", "400")], LINES); case("dmenu
 case("dmenu-look", D, T("e"), LINES, look=LIGHT); case("dmenu-colors", D + ("--selection-color=00ff00ff", "--background-color=00000080"), T("e"), LINES)
 case("windows", ("--windows",), K("Down", "Up") + T("no") + K("BackSpace", "BackSpace") + T("tw") + K("Return")); case("windows-below", ("--windows",), T("no") + [("pointer", "click", "500", "450")]); case("windows-escape", ("--windows",)); case("windows-click", ("--windows",), [("pointer", "click", "500", "335")]); case("windows-typed", ("--windows",), T("one") + K("ctrl+Return", "Down"))
 case("windows-app", ("--windows",), T("firefox") + K("Return")); case("windows-rows", ("--windows",), K("End"), config="rows = 2\n")
-if only: C = [c for c in C if c[0] in only]
+DEEP = 'shadow = "%s"\nradius = 20\nopacity = %s\nfill = "gradient"\n[colors]\nfocus = "#40ff80"\n'
+MOVE = 'motion = "%s"\nmotion-duration-ms = %d\nmotion-bounce = 0.6\n'
+for s in ("soft", "deep", "glow"): case("shadow-" + s, (), K("Down") + T("e"), look=DEEP % (s, "1"))
+case("shadow-clear", (), T("foot"), look=DEEP % ("deep", "0.5")); case("shadow-round", (), T("foot"), look='shadow = "soft"\nradius = 64\nfont-size = 11\n'); case("shadow-square", (), T("foot"), look='shadow = "deep"\nradius = 0\n')
+case("shadow-tight", (), T("e"), look=DEEP % ("deep", "1"), config="rows = 20\nwidth_em = 74\n"); case("shadow-click", (), T("viewer") + [("pointer", "click", "500", "310")], look=DEEP % ("deep", "1"))
+case("shadow-past", (), [("pointer", "click", "225", "300")], look=DEEP % ("deep", "1")); case("shadow-below", (), T("foot") + [("pointer", "click", "500", "460")], look=DEEP % ("deep", "1")); case("shadow-dmenu", D, T("e") + K("Return"), LINES, look=DEEP % ("deep", "1"))
+for m in ("ease-out", "spring"): case("move-" + m, (), K("Down", "Down", "Page_Down", "Up") + T("e") + K("Down"), look=MOVE % (m, 60))
+case("move-start", (), T("foot") + K("Return"), look=MOVE % ("spring", 200)); case("move-shadow", (), K("Down") + T("foot"), look=MOVE % ("spring", 60) + DEEP % ("soft", "0.9")); case("move-dmenu", D, K("Down", "Return"), LINES, look=MOVE % ("ease-out", 80)); case("move-none", (), K("Down"), look=MOVE % ("ease-out", 0))
+case("windows-move", ("--windows",), K("Down", "Return"), look=MOVE % ("spring", 80)); case("move-user", (), K("Down"), config='[effects]\nshadow = "deep"\nmotion = "ease-out"\nmotion-duration-ms = 50\n')
+for f in os.environ.get("LOOKS", "").split(":"):
+    if f:
+        case("wears-" + f.split("/")[-2], (), K("Down") + T("e") + K("Down"), look=open(f).read()); case("wears-dmenu-" + f.split("/")[-2], D, T("e") + K("Down"), LINES, look=open(f).read())
+if only: C = [c for c in C if any(c[0] == o or o.endswith("*") and c[0].startswith(o[:-1]) for o in only)]
 C.sort(key=lambda c: c[0].startswith("windows"))
 FOOT = shutil.which("foot"); feet = []
 def windows():

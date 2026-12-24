@@ -34,6 +34,8 @@ pub enum Source {
     Module(Part)
     /// It is time to show the titles that were held back.
     Titles
+    /// The next colors of a change of look are due.
+    Fade
     /// A tooltip is due, or a toast's time is up.
     Pops
     Client(u64)
@@ -62,6 +64,7 @@ pub struct Modules {
     pub power: scootbar.power.Power = scootbar.power.Power.off()
     pub buses: scootbar.buses.Buses = scootbar.buses.Buses.off()
     pub minimap: scootbar.minimap.Minimap = scootbar.minimap.Minimap.off()
+    pub looks: scootbar.looks.Looks
     /// What the config's own modules say, and the commands behind them, in
     /// its order; and those a reload may leave running.
     pub scripts: Vec<scootbar.exec.Exec> = []
@@ -75,8 +78,8 @@ pub struct Modules {
     priv fine: bool = true
 }
 
-pub fn Modules.new(timer: i32) -> Modules needs { std.sys.Env, std.sys.Fs } {
-    let m = Modules { timer, home: zone.Zone.open() }
+pub fn Modules.new(timer: i32) -> Modules needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
+    let m = Modules { timer, looks: scootbar.looks.Looks.new(), home: zone.Zone.open() }
     for _ in 0..scootbar.module.COUNT { m.views.push(scootbar.view.View {}) }
     m
 }
@@ -126,6 +129,7 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.C
     m.placed.retain { p => !missing.has(p.module) }
     m.look_at_levels(c)
     if c.placed(.Power) { m.look_at_power(c) }
+    m.look_at_looks(c)
     m.look_at_scripts(c)
 }
 
@@ -157,6 +161,23 @@ pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config) needs { std.sys
     for w in gone { m.look_at_bus(w, c) }
     m.open(c)
 }
+
+/// Shows what each knows in the clothes `c` has for it. Nothing is started, asked or
+/// left: a look says only how things look, and its reader refuses all else.
+pub fn Modules.wear(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    m.volume.settings = c.volume.clone()
+    m.microphone.settings = c.microphone.clone()
+    m.tick(c)
+    m.look_at_levels(c)
+    if m.runs(.Network) { m.look_at_network(c) }
+    let all: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
+    for w in all { if m.runs(w.module()) { m.look_at_bus(w, c) } }
+    if m.runs(.Power) { m.look_at_power(c) }
+    m.look_at_looks(c)
+    m.look_at_scripts(c)
+}
+
+priv fn Modules.runs(m: Modules, who: scootbar.module.Module) -> bool { m.placed.any { p => p.module == who } }
 
 pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     for e in mut m.scripts { e.close() }
@@ -320,6 +341,13 @@ pub fn Modules.look_at_power(mut m: Modules, c: scootbar.config.Config) needs { 
     m.showing(.Power)
 }
 
+/// Reads which look is worn, if that is shown.
+pub fn Modules.look_at_looks(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Fs } {
+    if !c.placed(.Looks) { return }
+    m.looks.show(c.looks, mut m.view)
+    m.showing(.Looks)
+}
+
 /// Asks the config's own modules what they show.
 priv fn Modules.look_at_scripts(mut m: Modules, c: scootbar.config.Config) {
     for i in 0..c.customs.len() {
@@ -352,7 +380,7 @@ pub fn Modules.set(mut m: Modules, i: u64, value: std.json.DocNode, c: scootbar.
 pub fn Modules.load(mut m: Modules, who: scootbar.module.Module) { m.view.become(m.views[who.row()]) }
 
 /// Tells what `who` knows beyond its view, as the `value` of a reply.
-pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.config.Config, mut out: Vec<u8>) {
+pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.config.Config, mut out: Vec<u8>) needs { std.sys.Fs } {
     match who {
         .Battery => m.battery.value(mut out)
         .Volume => m.volume.value(mut out)
@@ -363,6 +391,7 @@ pub fn Modules.value(mut m: Modules, who: scootbar.module.Module, c: scootbar.co
         .Bluetooth => m.buses.value(.Bluetooth, mut out)
         .Tray => m.buses.value(.Tray, mut out)
         .Power => m.power.menu.value(c.power, m.power.scoot, mut out)
+        .Looks => m.looks.value(mut out)
         .Custom(i) => if c.customs[i].kind == .Bell { m.bells[i].value(mut out) }
         // The screens know these.
         .Workspaces | .Title | .Minimap | .Clock => {}

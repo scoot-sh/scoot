@@ -1,0 +1,14 @@
+set '#c02020'
+@run bash -c "$P set '#2020c0' --transition wipe --duration-ms 8000 & sleep 1; $P set '#c02020'; wait"
+@run bash -c "$P set '#2020c0' --transition wipe --duration-ms 8000 & sleep 1; $P set '#c02020' --transition fade --duration-ms 1; wait"
+@run bash -c "$P set '#2020c0' --transition bloom --duration-ms 8000 & sleep 1; $P set '#208020'; $P set '#c02020'; wait"
+apply-config --profile p2 '{"color":"#c02020"}'
+@sleep 1
+apply-config --profile p1 '{"color":"#c02020"}'
+@sleep 1
+@run bash -c "$P set '#2020c0' --transition wipe --duration-ms 8000 & sleep 1; $P apply-config --profile p2 '{\"color\":\"#c02020\"}'; wait"
+set '#1e5c2e'
+set $PICS/a8.png --workspace 1
+set $PICS/d.png --workspace 2 --transition wipe --duration-ms 8000
+@run bash -c "$S msg action focus-workspace-index 2 --output 1; sleep 1; $S msg action focus-workspace-index 1 --output 1; sleep .5"
+@run bash -c "$S msg action focus-workspace-index 2 --output 1; sleep 1; $S msg action focus-workspace-index 1 --output 1; $S msg action focus-workspace-index 2 --output 1; sleep .2; $P set '#445566'; $P set '#445566' --workspace 2"

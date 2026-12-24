@@ -1,0 +1,289 @@
+/// The recorder's side of ext-image-copy-capture: one session on one output,
+/// and two buffers in turn, so that the compositor has one to fill while the
+/// other is read.
+namespace scoot.record
+
+const DISPLAY: u32 = 1
+const REGISTRY: u32 = 2
+const FIRST_FREE: u32 = 3
+
+/// Pixels as they are in memory: blue, green, red, and alpha or nothing.
+const ARGB: u32 = 0
+const XRGB: u32 = 1
+
+@derive(Copy, Eq)
+pub struct Shape { pub width: u32, pub height: u32, pub format: u32 }
+
+pub fn Shape.bytes(s: Shape) -> u64 { s.width.to_u64() * s.height.to_u64() * 4 }
+
+/// What all the compositor said about buffers means for the recording.
+@derive(Copy, Eq)
+pub enum Terms {
+    First(Shape)
+    Same
+    /// A smaller output would still fill our buffers, in a corner: so this ends
+    /// the recording, and not the picture that fails.
+    Resized
+    /// The next picture will fail, and this is why.
+    FormatGone
+    Unusable
+}
+
+pub fn terms(size: Option<(u32, u32)>, formats: [u32], recording: Option<Shape>) -> Terms {
+    if recording is .Some(r) {
+        if size is .Some((width, height)) && (width != r.width || height != r.height) { return .Resized }
+        // Silence about formats says nothing about them.
+        return if formats.len() > 0 && !formats.any({ f => f == r.format }) { .FormatGone } else { .Same }
+    }
+    let .Some((width, height)) = size else { return .Unusable }
+    if width == 0 || height == 0 { return .Unusable }
+    // The one without alpha is solid, as a film is.
+    if formats.any({ f => f == XRGB }) { return .First(Shape { width, height, format: XRGB }) }
+    if formats.any({ f => f == ARGB }) { return .First(Shape { width, height, format: ARGB }) }
+    .Unusable
+}
+
+pub struct Refused { pub why: str }
+
+/// What became of the picture asked for.
+@derive(Copy, Eq)
+pub enum Shot {
+    Ready { stamp: Option<u64> }
+    /// It did not work out this time.
+    Again
+}
+
+@derive(Copy)
+priv struct Global { name: u32 = 0, id: u32 = 0 }
+
+priv struct Output { id: u32, name: Option<str> = .None }
+
+pub struct Camera {
+    pub wire: scootkit.wire.Wire
+    pub shape: Option<Shape> = .None
+    /// How many answers of the compositor's to `wl_display.sync` are in.
+    priv answered: u32 = 0
+    priv sync: u32 = 0
+    priv shm: Global = Global {}
+    priv sources: Global = Global {}
+    priv manager: Global = Global {}
+    priv outputs: Vec<Output> = []
+    priv session: u32 = 0
+    priv buffers: [u32; 2] = [0; 2]
+    priv frame: u32 = 0
+    priv stamp: Option<u64> = .None
+    priv size: Option<(u32, u32)> = .None
+    priv formats: Vec<u32> = []
+    priv format_gone: bool = false
+    priv next_id: u32 = FIRST_FREE
+    /// Numbers the compositor is done with.
+    priv free: Vec<u32> = []
+}
+
+pub fn Camera.new(socket: i32) -> Camera { Camera { wire: scootkit.wire.Wire.new(socket) } }
+
+priv fn Camera.fresh(mut c: Camera) -> u32 {
+    if c.free.len() > 0 { return c.free.pop() ?? 0 }
+    c.next_id += 1
+    c.next_id - 1
+}
+
+/// Asks for a word once all so far is done.
+priv fn Camera.ask(mut c: Camera) {
+    c.sync = c.fresh()
+    c.wire.begin(DISPLAY, 0)
+    c.wire.uint(c.sync)
+    c.wire.end()
+}
+
+/// Asks what there is.
+pub fn Camera.greet(mut c: Camera) {
+    c.wire.begin(DISPLAY, 1)
+    c.wire.uint(REGISTRY)
+    c.wire.end()
+    c.ask()
+}
+
+/// Takes what is in. After `greet`, whether the first answer is whole; after
+/// `meet`, the second.
+pub fn Camera.met(mut c: Camera, times: u32) -> bool fails { Refused, scootkit.wire.Lost } {
+    while c.answered < times { if c.wire.next()? is .Some(e) { let _ = c.hear(e)? } else { return false } }
+    true
+}
+
+/// Takes hold of what a recording needs, and asks the outputs for their names.
+pub fn Camera.meet(mut c: Camera) fails { Refused } {
+    if c.shm.name == 0 { fail Refused { why: "the compositor offers no wl_shm" } }
+    if c.sources.name == 0 { fail Refused { why: "the compositor offers no ext-output-image-capture-source-manager-v1" } }
+    if c.manager.name == 0 { fail Refused { why: "the compositor offers no ext-image-copy-capture-v1" } }
+    c.shm.id = c.bind(c.shm.name, b"wl_shm", 1)
+    c.sources.id = c.bind(c.sources.name, b"ext_output_image_capture_source_manager_v1", 1)
+    c.manager.id = c.bind(c.manager.name, b"ext_image_copy_capture_manager_v1", 1)
+    // Until now an output's place held its name in the registry.
+    for i in 0..c.outputs.len() { c.outputs[i].id = c.bind(c.outputs[i].id, b"wl_output", 4) }
+    c.ask()
+}
+
+priv fn Camera.bind(mut c: Camera, name: u32, interface: [u8], version: u32) -> u32 {
+    let id = c.fresh()
+    c.wire.begin(REGISTRY, 0)
+    c.wire.uint(name)
+    c.wire.text(interface)
+    c.wire.uint(version)
+    c.wire.uint(id)
+    c.wire.end()
+    id
+}
+
+/// Aims at the output called `wanted`, or at the first.
+pub fn Camera.aim(mut c: Camera, wanted: Option<str>) fails { Refused } {
+    let output: u32 = 0
+    if wanted is .Some(name) {
+        for o in c.outputs { if output == 0 && o.name == wanted { output = o.id } }
+        if output == 0 {
+            let names: Vec<str> = []
+            for o in c.outputs { if o.name is .Some(n) { names.push(n.clone()) } }
+            fail Refused { why: "no output named '${name}' (outputs: ${scootctl.joined(names, ", ")})" }
+        }
+    } else {
+        if c.outputs.len() == 0 { fail Refused { why: "the compositor has no outputs" } }
+        output = c.outputs[0].id
+    }
+    let source = c.fresh()
+    c.wire.begin(c.sources.id, 0)
+    c.wire.uint(source)
+    c.wire.uint(output)
+    c.wire.end()
+    c.session = c.fresh()
+    c.wire.begin(c.manager.id, 0)
+    c.wire.uint(c.session)
+    c.wire.uint(source)
+    // Without the pointer.
+    c.wire.uint(0)
+    c.wire.end()
+    c.wire.call(source, 0)
+}
+
+/// Makes both buffers in `memory`, one after the other.
+pub fn Camera.load(mut c: Camera, s: Shape, memory: i32) needs { scootkit.sys.Sys, std.os.Libc } fails { scootkit.wire.Lost } {
+    let pool = c.fresh()
+    c.wire.begin(c.shm.id, 0)
+    c.wire.uint(pool)
+    c.wire.int(s.bytes().to_i64() * 2)
+    c.wire.end_with(memory)?
+    for i in 0..2u64 {
+        c.buffers[i] = c.fresh()
+        c.wire.begin(pool, 0)
+        c.wire.uint(c.buffers[i])
+        c.wire.int((i * s.bytes()).to_i64())
+        c.wire.uint(s.width)
+        c.wire.uint(s.height)
+        c.wire.uint(s.width * 4)
+        c.wire.uint(s.format)
+        c.wire.end()
+    }
+    c.wire.call(pool, 1)
+}
+
+/// Asks for the next picture that differs from the last, in buffer `i`.
+pub fn Camera.shoot(mut c: Camera, i: u64, s: Shape) {
+    if c.frame != 0 { c.wire.call(c.frame, 0) }
+    c.stamp = .None
+    c.frame = c.fresh()
+    c.wire.begin(c.session, 0)
+    c.wire.uint(c.frame)
+    c.wire.end()
+    c.wire.begin(c.frame, 1)
+    c.wire.uint(c.buffers[i])
+    c.wire.end()
+    c.wire.begin(c.frame, 2)
+    c.wire.uint(0)
+    c.wire.uint(0)
+    c.wire.uint(s.width)
+    c.wire.uint(s.height)
+    c.wire.end()
+    c.wire.call(c.frame, 3)
+}
+
+/// What became of the picture, once that is in.
+pub fn Camera.next(mut c: Camera) -> Option<Shot> fails { Refused, scootkit.wire.Lost } {
+    while c.wire.next()? is .Some(e) { if c.hear(e)? is .Some(shot) { return .Some(shot) } }
+    .None
+}
+
+/// Of the time a picture was drawn, no more than fits: some three hundred years.
+priv fn moment(high: u32, low: u32, nanos: u32) -> u64 {
+    let seconds = std.num.min(high.to_u64() << 32 | low.to_u64(), 10_000_000_000)
+    seconds * 1_000_000_000 + std.num.min(nanos, 999_999_999).to_u64()
+}
+
+priv fn Camera.hear(mut c: Camera, e: scootkit.wire.Event) -> Option<Shot> fails { Refused } {
+    let (a, b) = (c.wire.word(e, 0), c.wire.word(e, 1))
+    if e.object == 0 { return .None }
+    if e.object == DISPLAY {
+        if e.opcode == 0 { fail Refused { why: "the compositor went away: Protocol error ${b} on object ${a}: ${plain(c.wire.bytes(e, 2))}" } }
+        if a >= FIRST_FREE && a < c.next_id { c.free.push(a) }
+        return .None
+    }
+    if e.object == c.sync { c.sync = 0; c.answered += 1; return .None }
+    if e.object == REGISTRY {
+        if e.opcode != 0 || c.answered > 0 { return .None }
+        match plain(c.wire.bytes(e, 1)) {
+            "wl_shm" => { c.shm.name = a }
+            "ext_output_image_capture_source_manager_v1" => { c.sources.name = a }
+            "ext_image_copy_capture_manager_v1" => { c.manager.name = a }
+            "wl_output" => c.outputs.push(Output { id: a })
+            _ => {}
+        }
+        return .None
+    }
+    if e.object == c.session {
+        match e.opcode {
+            0 => { c.size = .Some((a, b)) }
+            1 => c.formats.push(a)
+            4 => c.agree()?
+            5 => fail Refused { why: if c.shape is .None { "the compositor stopped the capture session before its first frame" } else { "the compositor stopped the capture session" } }
+            _ => {}
+        }
+        return .None
+    }
+    if e.object == c.frame { return c.developed(e)? }
+    if e.opcode == 4 { for i in 0..c.outputs.len() { if c.outputs[i].id == e.object { c.outputs[i].name = .Some(plain(c.wire.bytes(e, 0))) } } }
+    .None
+}
+
+/// All about buffers is said.
+priv fn Camera.agree(mut c: Camera) fails { Refused } {
+    let t = terms(c.size, c.formats, c.shape)
+    c.formats.clear()
+    match t {
+        .First(s) => { c.shape = .Some(s) }
+        .Same => { c.format_gone = false }
+        .FormatGone => { c.format_gone = true }
+        .Resized => fail Refused { why: "the output changed size; recording stopped" }
+        .Unusable => fail Refused { why: "the compositor stopped the capture session before its first frame" }
+    }
+}
+
+priv fn Camera.developed(mut c: Camera, e: scootkit.wire.Event) -> Option<Shot> fails { Refused } {
+    match e.opcode {
+        2 => { c.stamp = .Some(moment(c.wire.word(e, 0), c.wire.word(e, 1), c.wire.word(e, 2))) }
+        3 => return .Some(.Ready { stamp: c.stamp })
+        4 => match c.wire.word(e, 0) {
+            0 => return .Some(.Again)
+            1 => fail Refused { why: if c.format_gone { "the compositor no longer accepts the recording's pixel format (${if c.shape is .Some(s) && s.format == ARGB { "Argb8888" } else { "Xrgb8888" }}); recording stopped" } else { "the compositor rejected the capture buffer; recording stopped" } }
+            _ => fail Refused { why: "the compositor stopped the capture session" }
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// Lets go of the session. The compositor would by itself.
+pub fn Camera.close(mut c: Camera) {
+    if c.frame != 0 { c.wire.call(c.frame, 0) }
+    if c.session != 0 { c.wire.call(c.session, 1) }
+}
+
+/// A string of the compositor's, without the NUL it ends with.
+priv fn plain(s: [u8]) -> str { std.text.from_utf8_lossy(if s.len() > 0 { s[..s.len() - 1] } else { s }) }

@@ -56,7 +56,7 @@ priv fn lists(root: str) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.
     for a in people { out.push("person ${a.login} ${a.uid} ${a.name} ${a.shell}\n") }
     let programs: Vec<str> = []
     for p in (std.os.env("PATH") ?? "").split(":") { programs.push(p.clone()) }
-    let s = greet.list_sessions(greet.data_dirs("${root}/a:${root}/b:${root}/none"), scootkit.entry.Locale.parse(std.os.env("LANG") ?? ""), programs, mut notes)
+    let s = greet.list_sessions(greet.data_dirs("${root}/a:${root}/b:${root}/none"), scootkit.entry.Locale.of(std.os.env("LANG") ?? ""), programs, mut notes)
     for x in s.all { out.push("session ${x.id} ${x.name} ${x.cmd} ${std.text.join(x.env, " ")}\n") }
     let (m, note) = greet.recall("${root}/state") ?? (greet.Memory {}, "unreadable")
     if note != "" { notes.push(note) }

@@ -1,0 +1,69 @@
+namespace scootui.draw.stage
+
+priv fn picture(width: i64, height: i64, of: |i64, i64| -> u32) -> Stage {
+    let s = Stage.new()
+    s.fit(width, height)
+    for y in 0..height { for x in 0..width { s.scene.pixels.put_u32_le(((y * width + x) * 4).to_u64(), of(x, y)) } }
+    s
+}
+
+priv fn all(mut s: Stage, scale: f32, alpha: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let y: i64 = 0
+    while y < s.scene.height {
+        let rows = std.num.min(ROWS, s.scene.height - y)
+        s.pose(y, rows, scale, alpha)
+        for i in 0..(rows * s.scene.width).to_u64() { out.push(std.bytes.load_u32_le(s.shown.pixels, i * 4)) }
+        y += rows
+    }
+    out
+}
+
+/// A channel between four pixels, in one step and not as the stage does it.
+priv fn between(a: u32, b: u32, c: u32, d: u32, wx: u32, wy: u32) -> u32 { ((a * (256 - wx) + b * wx) * (256 - wy) + (c * (256 - wx) + d * wx) * wy + 0x8000) >> 16 }
+
+test "at its size it is itself, and fainter by as much as is asked" {
+    let s = picture(7, 20, |x, y| 0xff00_0000 | (x * 30).to_u32() << 16 | (y * 9).to_u32())
+    let plain = all(mut s, 1.0, 255)
+    assert plain[7 * 19 + 6] == 0xffb4_00ab
+    let faint = all(mut s, 1.003, 100)
+    for i in 0..plain.len() { for k: u32 in 0..4 { assert (faint[i] >> k * 8 & 255) == ((plain[i] >> k * 8 & 255) * 100 + 127) / 255 } }
+    for p in all(mut s, 0.9, 0) { assert p == 0 }
+}
+
+test "smaller or larger, each pixel is what lies between four of the picture" {
+    verify.property(seed: 9, trials: 60) { mut t =>
+        let (w, h) = (t.pick(40).to_i64() + 1, t.pick(40).to_i64() + 1)
+        let s = picture(w, h, |x, y| (x * 7919 + y * 104729 + 13).to_u32().wrapping_mul(2654435761) | 0xff00_0000)
+        let scale = 0.9 + t.pick(200).to_f32() / 1000.0
+        if (scale - 1.0).abs() < 1.0 / 256.0 { return true }
+        let got = all(mut s, scale, 255)
+        let (dw, dh) = (sized(w, scale), sized(h, scale))
+        for y in 0..h { for x in 0..w {
+            let (u, v) = (x - ((w - dw) >> 1), y - ((h - dh) >> 1))
+            let p = got[(y * w + x).to_u64()]
+            if u < 0 || v < 0 || u >= dw || v >= dh { if p != 0 { return false }; continue }
+            let (l, r, wx) = around(u * ((w << 16) / dw) + (w << 16) / dw / 2 - 0x8000, w)
+            let (a, b, wy) = around(v * ((h << 16) / dh) + (h << 16) / dh / 2 - 0x8000, h)
+            for k: u32 in 0..4 {
+                let c: Vec<u32> = []
+                for (px, py) in [(l, a), (r, a), (l, b), (r, b)] { c.push(std.bytes.load_u32_le(s.scene.pixels, ((py * w + px) * 4).to_u64()) >> k * 8 & 255) }
+                if (p >> k * 8 & 255) != between(c[0], c[1], c[2], c[3], wx.to_u32(), wy.to_u32()) { return false }
+            }
+        } }
+        true
+    }
+}
+
+test "a band is kept where it belongs and cut at the end" {
+    let s = picture(4, 6, |_, _| 0)
+    let band = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(4 * 4 * 4), width: 4, height: 4 }
+    for y: i64 in 0..4 { band.set(0, 4, y, 0xff00_0000 | y.to_u32() + 1) }
+    s.keep(band, 3)
+    let got = all(mut s, 1.0, 255)
+    assert got[4 * 2] == 0 && got[4 * 3] == 0xff00_0001 && got[4 * 5 + 3] == 0xff00_0003
+    s.keep(band, 6)
+    let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(6 * 2 * 4), width: 6, height: 2 }
+    over(mut on, band, 4)
+    assert std.bytes.load_u32_le(on.pixels, 3 * 4) == 0 && std.bytes.load_u32_le(on.pixels, 4 * 4) == 0xff00_0001 && std.bytes.load_u32_le(on.pixels, 11 * 4) == 0xff00_0002
+}

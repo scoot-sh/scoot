@@ -1,0 +1,65 @@
+/// Shapes are painted by runs of pixels. Here each is held against the same
+/// painted pixel by pixel, on any ground.
+namespace scootkit.tile
+
+priv fn random_span(mut t: std.Tape, most: u64) -> Span {
+    let lo = t.pick(most).to_i64() - 6
+    Span { lo, hi: lo + t.pick(most).to_i64() }
+}
+
+priv fn random_color(mut t: std.Tape) -> Color { Color { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() } }
+
+/// Some colors in stripes, so that what is under a run changes.
+priv fn ground(mut t: std.Tape, span: Span, height: i64) -> Tile {
+    let on = Tile.new()
+    on.aim(span, height)
+    on.fill(0)
+    for _i in 0..t.pick(4) {
+        let (at, wide, color, much) = (t.pick(60).to_i64(), 1 + t.pick(9).to_i64(), random_color(mut t), t.pick(256).to_u32())
+        for y in 0..height { for x in at..at + wide { on.blend(x, y, much, color) } }
+    }
+    on
+}
+
+priv fn same(a: Tile, b: Tile) -> bool { std.bytes.eq(a.pixels, b.pixels) }
+
+test "a fill and a ring are what each pixel alone would be" {
+    verify.property(seed: 31, trials: 1200) { mut t =>
+        let (lo, height) = (t.pick(12).to_i64(), 1 + t.pick(30).to_i64())
+        let span = Span { lo, hi: lo + 1 + t.pick(50).to_i64() }
+        let (x, y, radius, color) = (random_span(mut t, 60), random_span(mut t, 40), t.pick(24).to_i64(), random_color(mut t))
+        let alpha = [255u32, 0, 1, 128, 254][t.pick(5)]
+        let a = ground(mut t, span, height)
+        let b = a.clone()
+        let r = round_by(x, y, radius)
+        if t.pick(2) == 0 {
+            a.round(x, y, radius, color, alpha)
+            for py in y.lo..y.hi { for px in x.lo..x.hi { b.blend(px, py, div255(covered(px, py, x, y, r) * alpha), color) } }
+        } else {
+            let width = 1 + t.pick(5).to_i64()
+            a.ring(x, y, radius, width, color)
+            let wide = std.num.min(width, std.num.min((x.hi - x.lo + 1) / 2, (y.hi - y.lo + 1) / 2))
+            let (ix, iy) = (Span { lo: x.lo + wide, hi: x.hi - wide }, Span { lo: y.lo + wide, hi: y.hi - wide })
+            for py in y.lo..y.hi { for px in x.lo..x.hi {
+                let (all, hole) = (covered(px, py, x, y, r), covered(px, py, ix, iy, round_by(ix, iy, r - wide)))
+                if all > hole { b.blend(px, py, all - hole, color) }
+            } }
+        }
+        same(a, b)
+    }
+}
+
+test "what a shape covers whole is whole, and all but its corners is" {
+    verify.property(seed: 32, trials: 1500) { mut t =>
+        let (x, y) = (Span { lo: 3, hi: 4 + t.pick(60).to_i64() }, Span { lo: 2, hi: 3 + t.pick(50).to_i64() })
+        let r = round_by(x, y, t.pick(30).to_i64())
+        for py in 0..60i64 {
+            let run = whole(py, x, y, r)
+            if run.lo > run.hi { return false }
+            for px in 0..70i64 {
+                if px >= run.lo && px < run.hi { if covered(px, py, x, y, r) != 255 { return false } } else if px >= x.lo + r && px < x.hi - r && py >= y.lo && py < y.hi { return false }
+            }
+        }
+        true
+    }
+}

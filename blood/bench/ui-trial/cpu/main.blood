@@ -10,7 +10,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
             0
         } catch {
             scootui.shell.Lost { why } => { std.sys.Stdio.eprintln("lost: ${why}"); 1 }
-            scootkit.font.Unusable { why } => { std.sys.Stdio.eprintln(why); 1 }
+            scoot_host.font.Unusable { why } => { std.sys.Stdio.eprintln(why); 1 }
         }
     }
 }

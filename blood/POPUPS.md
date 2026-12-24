@@ -59,7 +59,9 @@ the script now removes radios in another order, which is untested.
 - **Rust bugs** 1 to 5 below: the volume and power scenes at 1.5, one tray step, and
   popups redone by a reload.
 - **A new shadow or margin while a popup is open**: Rust makes the bar's surface again
-  and closes the popup. Blood keeps the bar, so its module stays lit.
+  and closes the popup. Blood keeps the bar and moves the popup with it.
+- **Round corners with a shadow or seen through**: Rust leaves the shadow out in their
+  squares, which shows on a light ground. Blood draws it on (`trim` in `sheet_paint`).
 - **The log and an error**: no "no sound server" line, and the list of modules in the
   error for an unknown one has another order and no `looks`.
 
@@ -140,11 +142,7 @@ Writes to the compositor, counted by `bench/writes.py`:
 
 ## Still shaped like Rust, or missing
 
-- **The `looks` popup** waits for the module on `feat/blood-wear`. To join them: a
-  `.Looks` arm in `sheets.blood` that fills the sheet from `Looks.rows`, and let its
-  `popup` action pass. That branch has its own names for the motion, popup radius and
-  tooltip delay settings, so `style.blood` and `config.blood` will conflict.
-- `Dress` is filled from the bar's settings; a look can fill it the same way.
+- The `looks` popup (`WEAR.md`) was not held against Rust's.
 - Placement limits (rows, letters, lines) are numbers taken from Rust.
 - `Pop` has three flags, `ready`, `waits` and `dirty`, where one enum could say which
   of them can be true together. The played compositor covers their orders.
@@ -166,9 +164,10 @@ Seen in the scenes:
    from itself in this.
 5. **A reload that changes the shadow closes the popup.**
 
+6. **The popup's input region is given in device pixels.** At scale 2 in a look with a
+   shadow the first row does not light up, and a click on it closes the popup.
+7. **The corners of a popup with a shadow or opacity are cut to an opaque frame.**
+
 Read in the code only:
 
-6. The popup's input region is given in device pixels.
-7. The corners of a popup with a shadow or opacity are cut to an opaque frame. The
-   pixels are kept in Blood.
 8. A size the compositor chose is taken without the room for the shadow.

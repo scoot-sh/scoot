@@ -55,7 +55,7 @@ pub struct Look {
     pub app_accent: bool = true
     pub title_weight: i64 = 600
     pub title_spacing: i64 = 0
-    /// The wallpaper shows through, blurred. This build paints the plain fill.
+    /// The wallpaper shows through, blurred.
     pub frosted: bool = false
     pub frost_tint: u32 = 204
     pub frost_blur: i64 = 30
@@ -64,7 +64,6 @@ pub struct Look {
 priv fn hue(rgb: u32) -> scootkit.tile.Color { scootui.draw.geom.rgb((rgb >> 16).to_u8(), (rgb >> 8 & 255).to_u8(), (rgb & 255).to_u8()) }
 
 priv const READS: f64 = 4.5
-priv const MAX_LOOK: u64 = 65_536
 
 pub fn Look.card_radius(l: Look, own: Option<u64>) -> i64 { if l.pill { PILL_RADIUS } else if own is .Some(r) { r.to_i64() } else { l.radius } }
 
@@ -115,30 +114,22 @@ pub struct Dressed {
 pub struct Unread { pub why: str }
 
 /// Where scoot keeps its state.
-pub fn state_dir() -> str needs { std.sys.Env } {
-    let given = std.os.env("SCOOT_LOOK_STATE") ?? ""
-    if given != "" { return given }
-    let base = std.os.env("XDG_STATE_HOME") ?? ""
-    if base != "" { return "${base}/scoot" }
-    let home = std.os.env("HOME") ?? ""
-    if home == "" { "" } else { "${home}/.local/state/scoot" }
-}
+pub fn state_dir() -> str needs { std.sys.Env } { scoot_look.state_folder(.None) ?? "" }
 
 /// The session's look; none if there is no file for it.
 pub fn read_look(dir: str) -> Option<Dressed> needs { std.sys.Fs } fails { Unread } {
     if dir == "" { return .None }
-    let path = "${dir}/look/notify.toml"
-    let text = try { std.sys.Fs.read_regular_bounded(path, MAX_LOOK)?.into_vec() } catch {
-        std.sys.IoError { kind: .NotFound, .. } => return .None,
-        std.sys.IoError { .. } => fail Unread { why: "cannot read ${path}" },
+    let path = scoot_look.Reader.Notifications.path(dir)
+    match scoot_look.Reader.Notifications.follow(dir) {
+        .Absent | .Dangling => .None
+        .Broken { why } => fail Unread { why: if why.starts_with("cannot read ") { why.clone() } else { "${path} ${why}" } }
+        .Ready { settings, notes } => {
+            let d = Dressed { look: Look {} }
+            for n in notes { d.notes.push("${path}: ${n}") }
+            for s in settings { d.look.set(s) }
+            .Some(d)
+        }
     }
-    let root = try { toml.parse_bytes(text)? } catch {
-        toml.Error { line, msg, .. } => fail Unread { why: "${path} does not parse (line ${line}: ${msg})" }
-    }
-    let d = Dressed { look: Look {} }
-    if root is .Table { entries } { d.take(entries, "") }
-    for n in mut d.notes { n = "${path}: ${n}" }
-    .Some(d)
 }
 
 /// The look that settings ask for, the user's own keys at `path` over it. At the
@@ -162,193 +153,54 @@ pub fn dressed(c: Config, path: str, dir: str, start: bool) -> Dressed needs { s
 
 /// The keys that a user may set in `notify.toml`, over the session's look.
 pub fn Dressed.own(mut d: Dressed, styled: [Styled], path: str) {
-    let told = d.notes.len()
-    for s in styled { d.set(if s.table == "effects" { s.key.clone() } else { "${s.table}.${s.key}" }, s.value) }
-    for i in told..d.notes.len() { d.notes[i] = "${path}: ${d.notes[i]}" }
+    for s in styled {
+        let key = if s.table == "effects" { s.key.clone() } else { "${s.table}.${s.key}" }
+        if scoot_look.Reader.Notifications.refusal(key, s.value) is .Some(why) { d.notes.push("${path}: ${why}") } else { d.look.set(scoot_look.Setting { key, value: s.value.clone() }) }
+    }
     d.look.settle()
 }
 
-priv fn by_key(a: toml.Entry, b: toml.Entry) -> std.Ordering { a.key.cmp(b.key) }
-
-/// By name, so that of two keys for one color the same one always wins.
-priv fn Dressed.take(mut d: Dressed, entries: [toml.Entry], under: str) {
-    let order: Vec<toml.Entry> = []
-    for e in entries { order.push(e.clone()) }
-    std.slice.sort_by(mut order, by_key)
-    for e in order {
-        if under == "" && (e.key == "colors" || e.key == "icons" || e.key == "card" || e.key == "title") {
-            if e.value is .Table { entries: inner } { d.take(inner, "${e.key}.") } else { d.notes.push("`${e.key}` is not a table: skipped") }
-        } else { d.set("${under}${e.key}", e.value) }
+/// Takes one setting, by its whole name.
+priv fn Look.set(mut l: Look, s: scoot_look.Setting) {
+    let paint = s.tint()
+    let color = scootui.draw.look.ink(paint.color)
+    let tint = Tint { color, alpha: paint.alpha.to_u32() }
+    match s.key {
+        "colors.background" | "colors.selection-text" => l.background = color
+        "colors.foreground" => l.foreground = color
+        "colors.dim" => l.dim = color
+        "colors.accent" => l.accent = color
+        "colors.urgent" => l.urgent = color
+        "colors.surface" => l.surface = color
+        "colors.focus" => l.focus = color
+        "colors.border" => l.border = color
+        "colors.hairline" => l.hairline = .Some(tint)
+        "colors.state-hover" => l.hover = .Some(tint)
+        "colors.state-selected" => l.selected = .Some(tint)
+        "font" => l.font = s.text()
+        "icons.theme" => l.icons = s.text()
+        "font-file" => l.font_file = s.text()
+        "font-size" => l.font_size = s.whole()
+        "radius" => l.radius = s.whole()
+        "opacity" => l.opacity = s.share().to_f32()
+        "motion-duration-ms" => l.motion_ms = s.whole()
+        "motion-bounce" => l.bounce = s.share().to_f32()
+        "backdrop-tint" => l.frost_tint = scootui.draw.layer.level(s.share().to_f32())
+        "backdrop-blur" => l.frost_blur = s.whole()
+        "title.weight" => l.title_weight = s.whole()
+        "title.spacing" => l.title_spacing = s.whole()
+        "card.app-accent" => l.app_accent = s.on()
+        "shadow" => l.shade = match s.text() { "soft" => .Soft, "deep" => .Deep, "glow" => .Glow, _ => .None }
+        "fill" => l.gradient = s.text() == "gradient"
+        "motion" => l.curve = match s.text() { "ease-out" => .EaseOut, "spring" => .Spring, _ => .None }
+        "backdrop" => l.frosted = s.text() == "frosted"
+        "card.enter" => l.enter = going(s.text())
+        "card.exit" => l.leave = going(s.text())
+        "card.mark" => l.mark = match s.text() { "stripe" => .Stripe, "dot" => .Dot, "badge" => .Badge, _ => .None }
+        "card.shape" => l.pill = s.text() == "pill"
+        // Lists elsewhere have more colors; no card does.
+        _ => {}
     }
 }
 
-priv const NAME_RULE: str = "must be an identifier: ASCII letters, digits, space and -_.+, 1 to 64 bytes, starting with a letter or digit"
-
-/// Takes one key, by its whole name.
-priv fn Dressed.set(mut d: Dressed, key: str, v: toml.Value) {
-    let why: str = match key {
-        "colors.background" | "colors.selection-text" => shade_in(v, mut d.look.background)
-        "colors.foreground" => shade_in(v, mut d.look.foreground)
-        "colors.dim" => shade_in(v, mut d.look.dim)
-        "colors.accent" => shade_in(v, mut d.look.accent)
-        "colors.urgent" => shade_in(v, mut d.look.urgent)
-        "colors.surface" => shade_in(v, mut d.look.surface)
-        "colors.focus" => shade_in(v, mut d.look.focus)
-        "colors.border" => shade_in(v, mut d.look.border)
-        // Lists elsewhere use these; no card does.
-        "colors.hover" | "colors.match" | "colors.accent-fg" | "colors.selection" => {
-            let unused = d.look.dim
-            shade_in(v, mut unused)
-        }
-        "colors.hairline" => return d.tint(key, v),
-        "colors.state-hover" => return d.tint(key, v),
-        "colors.state-selected" => return d.tint(key, v),
-        "font" => name_in(v, mut d.look.font)
-        "icons.theme" => name_in(v, mut d.look.icons)
-        "font-file" => path_in(v, mut d.look.font_file)
-        "font-size" => whole_in(v, 1, 256, mut d.look.font_size)
-        "radius" => whole_in(v, 0, 64, mut d.look.radius)
-        "opacity" => share_in(v, "must be a number from 0 (transparent) to 1 (opaque)", mut d.look.opacity)
-        "motion-duration-ms" => whole_in(v, 0, 1000, mut d.look.motion_ms)
-        "motion-bounce" => share_in(v, "must be a number from 0 to 1", mut d.look.bounce)
-        "backdrop-tint" => {
-            let share: f32 = d.look.frost_tint.to_f32() / 255.0
-            let said = share_in(v, "must be a number from 0 (transparent) to 1 (opaque)", mut share)
-            if said == "" { d.look.frost_tint = scootui.draw.layer.level(share) }
-            said
-        }
-        "backdrop-blur" => whole_in(v, 0, 64, mut d.look.frost_blur)
-        "title.weight" => whole_in(v, 100, 900, mut d.look.title_weight)
-        "title.spacing" => whole_in(v, -2, 8, mut d.look.title_spacing)
-        "card.app-accent" => if v is .Bool { v: on } {
-            d.look.app_accent = on
-            ""
-        } else { "must be a boolean" }
-        "shadow" => match one_of(v, ["none", "soft", "deep", "glow"]) {
-            .Ok(i) => {
-                d.look.shade = [Shade.None, .Soft, .Deep, .Glow][i]
-                ""
-            }
-            .Err(e) => e
-        }
-        "fill" => match one_of(v, ["solid", "gradient"]) {
-            .Ok(i) => {
-                d.look.gradient = i == 1
-                ""
-            }
-            .Err(e) => e
-        }
-        "motion" => match one_of(v, ["none", "ease-out", "spring"]) {
-            .Ok(i) => {
-                d.look.curve = [Curve.None, .EaseOut, .Spring][i]
-                ""
-            }
-            .Err(e) => e
-        }
-        "backdrop" => match one_of(v, ["none", "frosted"]) {
-            .Ok(i) => {
-                d.look.frosted = i == 1
-                ""
-            }
-            .Err(e) => e
-        }
-        "card.enter" | "card.exit" => match one_of(v, ["slide", "fade", "scale", "drop"]) {
-            .Ok(i) => {
-                let way = [Going.Slide, .Fade, .Scale, .Drop][i]
-                if key == "card.enter" { d.look.enter = way } else { d.look.leave = way }
-                ""
-            }
-            .Err(e) => e
-        }
-        "card.mark" => match one_of(v, ["none", "stripe", "dot", "badge"]) {
-            .Ok(i) => {
-                d.look.mark = [Sign.None, .Stripe, .Dot, .Badge][i]
-                ""
-            }
-            .Err(e) => e
-        }
-        "card.shape" => match one_of(v, ["rounded", "pill"]) {
-            .Ok(i) => {
-                d.look.pill = i == 1
-                ""
-            }
-            .Err(e) => e
-        }
-        _ => return d.notes.push("`${key}` is not a notifier look key: skipped"),
-    }
-    if why != "" { d.notes.push("`${key}` refused (${if key == "font-file" { key } else { "apps.scootnotify[${key}]" }}: ${why}): value ignored") }
-}
-
-priv fn Dressed.tint(mut d: Dressed, key: str, v: toml.Value) {
-    let found = if v is .Str { v: text } { tint_of(std.bytes.of_str(text)) } else { Option<Tint>.None }
-    if found is .None { return d.notes.push("`${key}` is not a tint, \"#rrggbb\" or \"#rrggbbaa\": value ignored") }
-    if key == "colors.hairline" { d.look.hairline = found } else if key == "colors.state-hover" { d.look.hover = found } else { d.look.selected = found }
-}
-
-priv fn tint_of(t: [u8]) -> Option<Tint> {
-    if t.len() != 7 && t.len() != 9 || t[0] != '#' { return .None }
-    let n: u32 = 0
-    for c in t[1..] {
-        let .Some(d) = digit(c, 16) else { return .None }
-        n = n << 4 | d
-    }
-    .Some(if t.len() == 7 { Tint { color: hue(n), alpha: 255 } } else { Tint { color: hue(n >> 8), alpha: n & 255 } })
-}
-
-// What each kind of value takes: the reason it is refused, or nothing.
-
-priv fn shade_in(v: toml.Value, mut to: scootkit.tile.Color) -> str {
-    if v is .Str { v: text } && text.len() == 7 && tint_of(std.bytes.of_str(text)) is .Some(t) {
-        to = t.color
-        return ""
-    }
-    "must be exactly #rrggbb"
-}
-
-priv fn whole_in(v: toml.Value, low: i64, high: i64, mut to: i64) -> str {
-    if v is .Int { v: n } && n >= low && n <= high {
-        to = n
-        return ""
-    }
-    "must be a whole number from ${low} to ${high}"
-}
-
-priv fn share_in(v: toml.Value, else_: str, mut to: f32) -> str {
-    let n: f64 = match v { .Int { v: n } => n.to_f64(), .Float { v: f } => f, _ => -1.0 }
-    if !(n >= 0.0 && n <= 1.0) { return else_.clone() }
-    to = n.to_f32()
-    ""
-}
-
-priv fn name_in(v: toml.Value, mut to: str) -> str {
-    let .Str { v: name } = v else { return "must be an identifier string" }
-    let b = std.bytes.of_str(name)
-    let fits = b.len() > 0 && b.len() <= 64
-    for i in 0..b.len() {
-        let c = b[i]
-        let plain = c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-        if !plain && (i == 0 || !(c == ' ' || c == '-' || c == '_' || c == '.' || c == '+')) { fits = false }
-    }
-    if !fits { return NAME_RULE }
-    to = name.clone()
-    ""
-}
-
-priv fn path_in(v: toml.Value, mut to: str) -> str {
-    let .Str { v: path } = v else { return "must be a path string" }
-    if path.len() == 0 || path.len() > 4096 { return "must be 1 to 4096 bytes" }
-    if !path.starts_with("/") { return "must be an absolute path" }
-    if path.contains("\0") { return "must not contain NUL" }
-    to = path.clone()
-    ""
-}
-
-priv fn one_of(v: toml.Value, names: [str]) -> Result<u64, str> {
-    let all = ""
-    for i in 0..names.len() {
-        if v is .Str { v: s } && s == names[i] { return .Ok(i) }
-        all.push(if i == 0 { "" } else { ", " })
-        all.push(names[i])
-    }
-    .Err("must be one of ${all}")
-}
+priv fn going(name: str) -> Going { match name { "fade" => .Fade, "scale" => .Scale, "drop" => .Drop, _ => .Slide } }

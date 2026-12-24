@@ -1,0 +1,189 @@
+/// `look target add`: takes in targets that somebody else made. A target writes
+/// into the user's settings and may run a program at every change of look, so all
+/// of it is shown first, and nothing is added until it is said to be trusted.
+namespace looks
+
+const MOST_TARGETS: u64 = 32
+const MOST_PACK: u64 = 4_194_304
+
+pub struct Offered { pub def: scoot_look.Target, pub manifest: Vec<u8>, pub template: str }
+
+pub fn add_target(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    let .Some(home) = scoot_look.config_home() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
+    let looks = every_look()
+    let all = try { read_pack(a.second, home, looks)? } catch { scootctl.Failed { why } => fail no(one_line(why)) }
+    let trust = a.has("--trust")
+    if is_folder(home) { check_free(all, home)? }
+    let notes: Vec<str> = []
+    if looks.len() == 0 { notes.push("token names were not checked: no looks in the catalog") }
+    if a.json {
+        if trust { put_targets(all, home)? }
+        show(pack_json(all, trust, notes))?
+        if trust { return }
+    } else {
+        for t in all { scootctl.say(t.review())? }
+        tell_notes(notes)
+    }
+    if !trust { fail no("nothing added: these templates render into your desktop's config and any reload runs on every swap; read the review above and rerun with --trust to add them") }
+    put_targets(all, home)?
+    let names: Vec<str> = []
+    for t in all { names.push(t.def.name.clone()) }
+    line("added: ${std.text.join(names, ", ")} to ${std.path.join(home, "scoot/look-targets")}")?
+}
+
+/// Every look there is: what any of them says, a template may ask for.
+priv fn every_look() -> Vec<scoot_look.Look> needs { std.sys.Host } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let sources = c.sources()
+    let names: Vec<str> = []
+    for e in c.entries { names.push(e.name.clone()) }
+    names.sort()
+    let out: Vec<scoot_look.Look> = []
+    for n in names { try { out.push(scoot_look.resolve(sources, n)?) } catch { scoot_look.Bad { .. } => {} } }
+    out
+}
+
+pub fn read_pack(from: str, home: str, looks: Vec<scoot_look.Look>) -> Vec<Offered> needs { std.sys.Fs } fails { scootctl.Failed } {
+    let kind = try { std.sys.Fs.lstat(from)?.kind } catch { std.sys.IoError { kind, .. } => fail no("cannot stat ${from}: ${kind.message()}") }
+    if !(kind is .Dir) { fail no("refused: ${from} is not a plain directory (a symlink or a file)") }
+    if is_there(std.path.join(from, "look.toml")) { fail no("refused: ${from} is a look, not a target pack: use `scoot look install` for looks") }
+    let out: Vec<Offered> = []
+    let room = MOST_PACK
+    if is_there(std.path.join(from, "target.toml")) {
+        out.push(read_offered(from, scoot_look.leaf_of(whole_path(from)?).to_owned(), home, looks, mut room)?)
+    } else {
+        let all = try { std.sys.Fs.list(from)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${from}: ${kind.message()}") }
+        all.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+        for e in all {
+            let path = std.path.join(from, e.name)
+            if e.kind is .Dir {
+                if out.len() >= MOST_TARGETS { fail no("refused: the pack carries more than ${MOST_TARGETS} targets") }
+                out.push(read_offered(path, e.name, home, looks, mut room)?)
+            } else if !(e.kind is .File && (e.name.starts_with("README") || e.name.starts_with("LICENSE") || e.name.starts_with("COPYING"))) {
+                fail no("refused: ${path} is not a target directory (a pack holds target directories, and optionally README or LICENSE files)")
+            }
+        }
+    }
+    if out.len() == 0 { fail no("refused: ${from} holds no targets (a target directory has a target.toml)") }
+    for i in 0..out.len() {
+        for j in 0..i {
+            let .Some(how) = clash(out[j].def.output, out[i].def.output) else { continue }
+            fail no("refused: target `${out[i].def.name}` ${how} in the pack: `${out[i].def.output}` against `${out[j].def.output}` (target `${out[j].def.name}`)")
+        }
+    }
+    out
+}
+
+priv fn read_offered(folder: str, name: str, home: str, looks: Vec<scoot_look.Look>, mut room: u64) -> Offered needs { std.sys.Fs } fails { scootctl.Failed } {
+    let (def, manifest) = read_def(folder, name)?
+    spend(mut room, manifest.len(), name)?
+    if def.template.contains("/") { fail no("target `${name}`: template `${def.template}` must be a plain file name in the target directory") }
+    if is_folder(home) { check_place(def, home)? }
+    for e in try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot list ${folder}: ${kind.message()}") } {
+        if e.name != "target.toml" && e.name != def.template { fail no("target `${name}`: unexpected file `${e.name}` (a target is target.toml plus its template)") }
+    }
+    let template = read_template(folder, def)?
+    spend(mut room, template.len(), name)?
+    if looks.len() > 0 { try { let _ = scoot_look.fill_from(looks, "", template)? } catch { scoot_look.Bad { at, why } => fail no("target `${name}`: template refuses: ${at}: ${why}") } }
+    Offered { def, manifest, template }
+}
+
+priv fn spend(mut room: u64, n: u64, name: str) fails { scootctl.Failed } {
+    if n > room { fail no("refused: the pack is larger than ${MOST_PACK} bytes (at target `${name}`)") }
+    room -= n
+}
+
+/// Whether a terminal shows it as what it is. All else is spelled out, for a
+/// template must not be able to hide what it does from who reads it here.
+priv fn is_plain(c: u32) -> bool {
+    if c < 0x80 { return c == '\n' || c == '\t' || c >= 0x20 && c < 0x7f }
+    if c == 0x115f || c == 0x1160 || c == 0x3164 || c == 0xffa0 { return false }
+    if c >= 0xa1 && c <= 0xbf && c != 0xad || c == 0xd7 || c == 0xf7 { return true }
+    if c >= 0x2010 && c <= 0x2027 || c >= 0x2030 && c <= 0x205e || c >= 0x20a0 && c <= 0x20bf { return true }
+    if c >= 0x2190 && c <= 0x23ff || c >= 0x2500 && c <= 0x27bf || c >= 0x3001 && c <= 0x303f { return true }
+    std.text.is_alphanumeric(std.text.Char(c))
+}
+
+pub fn spelled(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if is_plain(c) { out.push_scalar(c) } else { out.push(escaped(c)) } }
+    out
+}
+
+pub fn one_line(text: str) -> str { spelled(text).replace("\n", escaped('\n')).replace("\t", escaped('\t')) }
+
+priv fn quoted_word(word: str) -> str {
+    if word != "" && std.bytes.of_str(word).all({ b => std.text.is_ascii_alnum(b) || "_./:=@%+,-".contains(std.text.from_utf8_lossy([b])) }) { return word.clone() }
+    "\"${one_line(word.replace("\\", "\\\\").replace("\"", "\\\""))}\""
+}
+
+pub fn Offered.review(t: Offered) -> str {
+    let words: Vec<str> = []
+    for w in t.def.reload { words.push(quoted_word(w)) }
+    let out = "target ${t.def.name}\n  writes:   targets/${t.def.output} in the active look on every swap\n"
+    if words.len() == 0 { out.push("  reload:   none\n") } else { out.push("  RELOAD:   ${std.text.join(words, " ")} (runs after every swap, up to ${t.def.wait}s)\n") }
+    out.push("  template: ${spelled(t.def.template)} (${t.template.len()} bytes)\n  ----\n")
+    for l in std.text.lines(spelled(t.template)) { out.push("  | ${l}\n") }
+    out.push("  ----\n")
+    out
+}
+
+priv fn pack_json(all: Vec<Offered>, added: bool, notes: Vec<str>) -> str {
+    let each: Vec<str> = []
+    for t in all {
+        let o = Object {}
+        o.text("name", t.def.name)
+        o.text("output", t.def.output)
+        if t.def.reload.len() == 0 { o.maybe("reload", .None) } else {
+            let r = Object {}
+            r.list("argv", t.def.reload)
+            r.raw("timeout_secs", "${t.def.wait}")
+            o.raw("reload", r.json())
+        }
+        o.text("template_file", t.def.template)
+        o.text("template", t.template)
+        each.push(o.json())
+    }
+    let o = Object {}
+    o.flag("added", added)
+    o.raw("targets", array(each))
+    o.list("notes", notes)
+    o.json()
+}
+
+/// Refuses what would replace, or write over, a target that is there.
+pub fn check_free(all: Vec<Offered>, home: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let have = try { read_targets(.Some(home.clone()))? } catch { scootctl.Failed { why } => fail no("the existing look-targets do not load, fix them first: ${why}") }
+    let root = std.path.join(home, "scoot/look-targets")
+    for t in all {
+        if is_there(std.path.join(root, t.def.name)) { fail no("refused: a target named `${t.def.name}` already exists in ${root}: remove it first, nothing was added") }
+        for h in have {
+            let .Some(how) = clash(h.def.output, t.def.output) else { continue }
+            fail no("refused: target `${t.def.name}` ${how} already there: `${t.def.output}` against `${h.def.output}` (target `${h.def.name}`): nothing was added")
+        }
+    }
+}
+
+/// Puts them all there, or none.
+pub fn put_targets(all: Vec<Offered>, home: str) needs { std.sys.Fs, std.sys.Process } fails { scootctl.Failed } {
+    let root = std.path.join(home, "scoot/look-targets")
+    try { std.sys.Fs.make_dir_all(root)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${root}: ${kind.message()}") }
+    for t in all { check_place(t.def, home)? }
+    check_free(all, home)?
+    let stage = std.path.join(home, "scoot/.look-targets-add-${std.sys.Process.pid()}")
+    let _ = std.sys.Fs.remove_tree(stage) ?? ()
+    defer { let _ = std.sys.Fs.remove_tree(stage) ?? () }
+    for t in all {
+        let folder = std.path.join(stage, t.def.name)
+        try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage target `${t.def.name}`: ${kind.message()}") }
+        write_new(std.path.join(folder, "target.toml"), t.manifest)?
+        write_new(std.path.join(folder, t.def.template), std.bytes.of_str(t.template))?
+    }
+    for i in 0..all.len() {
+        let name = all[i].def.name
+        try { std.sys.Fs.rename(std.path.join(stage, name), std.path.join(root, name))? } catch { std.sys.IoError { kind, .. } => {
+            for j in 0..i { let _ = std.sys.Fs.remove_tree(std.path.join(root, all[j].def.name)) ?? () }
+            fail no("cannot add target `${name}`: ${kind.message()}: nothing was added")
+        } }
+    }
+}

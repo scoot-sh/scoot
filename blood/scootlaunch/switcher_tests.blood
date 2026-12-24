@@ -9,9 +9,9 @@ fn step(mut a: App, i: u64, size: scootui.shell.Size) needs { std.sys.Fs, std.os
 test "going through the cards takes no memory, and they cover the panel once" {
     provide { std.sys.Host, std.os.Libc } {
         for scale in [120i64, 180, 240] {
-            let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootlaunch.draw.FONT, [400])?, false)
+            let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false)
             let windows: Vec<ipc.SwitcherWindow> = []
-            for i in 0..4u64 { windows.push(ipc.SwitcherWindow { id: i, app_id: "app${i}", title: "Window number ${i} with a long title", workspace: i, column: .Some(i), columns: 5, floating: i == 2 }) }
+            for i in 0..4u64 { windows.push(ipc.SwitcherWindow { id: i, app_id: "app${i}", title: "Window number ${i} with a long title", output: 0, workspace: i, column: .Some(i), columns: 5, floating: i == 2 }) }
             let _ = a.cards.take(ipc.SwitcherState { cycle: 1, open: true, visible: true, windows: .Some(windows) }, [])
             a.range = a.cards.range(9)
             let (w, h) = scootlaunch.cards.size(4)

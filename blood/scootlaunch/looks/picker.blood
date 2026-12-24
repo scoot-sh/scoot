@@ -1,0 +1,447 @@
+/// The gallery on screen: a pane that hangs from the top of the desktop, tries
+/// the look in focus on it, and keeps it or puts back what was there. At rest it
+/// waits for what may come and has no clock.
+namespace scootlaunch.looks
+
+@derive(Copy, Eq)
+priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience }
+
+@derive(Copy, Eq)
+priv enum End { Not, Keep, Cancel, Failed }
+
+priv const PATIENCE: u64 = 2_000_000_000
+/// When to look for the new wallpaper's picture after a look was applied:
+/// `scootbg` writes it once the wallpaper is up.
+priv const LOOK_AGAIN: [u64; 4] = [150_000_000, 600_000_000, 1_500_000_000, 3_000_000_000]
+priv const WATCH: u32 = 1
+priv const LEFT: u32 = 272
+priv const NOTCH: i64 = 120
+
+priv struct App {
+    m: Model
+    p: Painter
+    /// What the reader asked for, which lies over every look.
+    config: scootlaunch.config.Config
+    config_path: str
+    font: scootui.fonts.Wish
+    sampler: Sampler
+    trials: Trials
+    wish: Wish
+    behind: Behind = Behind {}
+    place: Option<Place> = .None
+    /// The room on the output, first; then what the surface has.
+    free: (i64, i64)
+    asked: i64 = 0
+    output: Option<u32> = .None
+    /// The part that takes clicks.
+    told_place: Option<(i64, i64)> = .None
+    side: i64 = 0
+    live: bool
+    error: Option<str> = .None
+    again: Vec<u64> = []
+    x: i64 = 0
+    y: i64 = 0
+    inside: bool = false
+    wheel: i64 = 0
+    dirty: bool = true
+    shown: bool = false
+    changed: bool = false
+    end: End = .Not
+}
+
+/// Opens it; 0 when a look was kept. A second one closes the first.
+pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    try {
+        let path = scootlaunch.toggle.looks_path()?
+        let .Some(server) = claim(path)? else { return scootlaunch.say(b"{\"toggled\":true}\n") }
+        let server = server
+        let code = try { run(a, mut server)? } catch {
+            No { why } => { scootlaunch.start.warn(why); 1 }
+            scootui.shell.Lost { why } => { scootlaunch.start.warn(why); 1 }
+            scootui.fonts.None { why } => { scootlaunch.start.warn(why); 1 }
+        }
+        server.release()
+        return code
+    } catch { scootlaunch.toggle.No { why } => scootlaunch.start.warn(why), No { why } => scootlaunch.start.warn(why) }
+    1
+}
+
+/// Takes the display for this gallery, or tells the one that has it to close.
+priv fn claim(path: str) -> Option<scootkit.control.Server> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { No } {
+    let end = std.sys.Clock.now() + PATIENCE
+    loop {
+        let told = try { let c = scootkit.control.Call.to(path, "close\n")?; let _ = c.next_line(1000) ?? .None; c.close(); true } catch { std.os.Errno { .. } => false }
+        if told { return .None }
+        let why = try {
+            let s = scootkit.control.Server.claim("look picker", path)?
+            s.limits = scootkit.control.Limits { subscribers: 8, behind: 1 << 20 }
+            return .Some(s)
+        } catch { scootkit.control.Unusable { why } => why }
+        // Another is just opening: it is told once it listens.
+        if std.sys.Clock.now() >= end { fail No { why } }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+}
+
+priv fn run(a: scootlaunch.args.Args, mut server: scootkit.control.Server) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { No, scootui.shell.Lost, scootui.fonts.None } {
+    let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
+    if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
+    let loaded = scootlaunch.look.load()
+    loaded.effects(config.effects, path)
+    let notes = loaded.notes.clone()
+    let all = cards(discover(), mut notes)
+    for n in notes { scootlaunch.start.warn(n) }
+    if all.len() == 0 { fail No { why: "no looks in the catalog (`scoot look list` shows where it looks)" } }
+    let was = record()
+    let first: Option<Choice> = if was is .Some(r) { .Some(Choice { look: r.name.clone(), paper: r.wallpaper.clone() }) } else { .None }
+    let font = wish(a.value(.Font) ?? config.font, loaded.look)
+    let (text, note) = scootui.fonts.open(font)?
+    if note != "" { scootlaunch.start.warn(note) }
+    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 2000 }, scootui.keyboard.Keyboard.sparing(scootui.keyboard.locale(), scootui.keyboard.has_own_table()))?
+    if !sh.can_layer() || !sh.can_draw() { fail No { why: "the compositor offers no layer-shell: the picker needs one" } }
+    let count = all.len()
+    let scoot = on_path("scoot") ?? ""
+    let kept = scoot_look.cache_home() ?? ""
+    let app = App {
+        m: Model.new(move all, first), p: Painter.new(Skin.of(loaded.look), move text, count), config: move config, config_path: path, font,
+        sampler: Sampler { program: on_path("scootbg") ?? "", folder: if kept == "" { "" } else { scootlaunch.files.join(kept, "scootlaunch/thumbs") } },
+        trials: Trials { scoot: scoot.clone(), generation: if was is .Some(r) { .Some(r.generation) } else { .None } }, wish: Wish { worn: first.clone() }, free: (0, 0), live: scoot != "" && was is .Some(_),
+    }
+    // Over all of the desktop at first, which tells how much of it is free.
+    let id = sh.layer(0, layer(0, 15))
+    app.drive(mut sh, id, mut server) catch { scootui.shell.Lost { why } => { scootlaunch.start.warn(why); app.end = .Failed } }
+    app.sampler.stop()
+    if app.end != .Failed { sh.close(id); sh.flush() catch { scootui.shell.Lost { .. } => () } }
+    std.os.close_quiet(std.os.from_raw(sh.wire.socket))
+    app.finish(mut server)
+}
+
+priv fn wish(given: str, l: scootlaunch.look.Look) -> scootui.fonts.Wish { scootui.fonts.Wish { given: given.clone(), file: l.font_file.clone(), family: l.font_family.clone(), weight: l.weight, bold: true } }
+
+/// It takes the keyboard; `anchor` 13 is the top with both sides, 15 all of it.
+priv fn layer(height: i64, anchor: u32) -> scootui.shell.Layer { scootui.shell.Layer { name: "scootlaunch", layer: 3, anchor, width: 0, height, margin: if anchor == 13 { [GAP, 0, 0, 0] } else { [0; 4] }, keyboard: 1 } }
+
+priv fn App.out(a: App, sh: scootui.shell.Shell) -> Option<u64> {
+    let o = a.output ?? (if sh.outputs.len() == 1 { sh.outputs[0].id } else { 0 })
+    sh.outputs.find_index({ x => x.id == o })
+}
+
+priv fn App.shape(a: App, sh: scootui.shell.Shell) -> (i64, i64) {
+    if a.out(sh) is .Some(i) && sh.outputs[i].width > 0 && sh.outputs[i].height > 0 {
+        let o = sh.outputs[i]
+        return if o.turned { (o.height, o.width) } else { (o.width, o.height) }
+    }
+    (16, 9)
+}
+
+/// Lays it out anew.
+priv fn App.settle(mut a: App, sh: scootui.shell.Shell) {
+    if a.free.0 == 0 { return }
+    let (wide, high) = a.shape(sh)
+    a.place = .Some(Place.new(Room { width: a.free.0 - 2 * GAP, wide, high, most: a.free.1 - 2 * GAP, shown: a.m.shown.len().to_i64(), focus: a.m.focus.to_i64(), walls: a.m.walls().to_i64(), wall: a.m.wall.to_i64() }))
+}
+
+priv fn App.height(a: App) -> i64 { (if a.place is .Some(p) { p.height } else { 1 }) + (if a.p.skin.shadow is .Some(s) { s.blur.to_i64() + s.y.to_i64() } else { 0 }) }
+
+/// The focus is on something else.
+priv fn App.moved(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock } {
+    a.dirty = true
+    a.changed = true
+    a.settle(sh)
+    if a.live && a.m.choice() is .Some(c) { a.wish.focus(c, std.sys.Clock.now()) }
+}
+
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+    turn.wake(.Patience, std.sys.Clock.now() + PATIENCE)
+    while a.end == .Not {
+        a.show(mut sh, id)?
+        a.tell(sh, id, mut server)
+        sh.flush()?
+        turn.clear()
+        turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+        turn.on(server.listener, scootkit.turn.IN, .Listen)
+        for i in 0..server.len() { turn.on(server.interest(i).fd, server.interest(i).events, .Client(server.id(i))) }
+        if a.sampler.socket() >= 0 { turn.on(a.sampler.socket(), scootkit.turn.IN, .Sample) }
+        if a.trials.socket() >= 0 { turn.on(a.trials.socket(), scootkit.turn.IN, .Trial) }
+        for (who, at) in [(Source.Repeat, sh.wakes()), (.Sample, if a.sampler.socket() < 0 && !a.sampler.idle() { .Some(0) } else { a.sampler.until() }), (.Trial, a.trials.until()), (.Settle, if a.trials.busy() { .None } else { a.wish.at() }), (.Again, if a.again.len() > 0 { .Some(a.again[0]) } else { .None })] {
+            turn.still(who)
+            if at is .Some(t) { turn.wake(who, t) }
+        }
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some((who, _)) {
+            match who {
+                .Wire => sh.read()?
+                .Listen => server.accept()
+                .Client(n) => a.serve(n, sh, id, mut server)
+                .Sample => a.sample()
+                .Trial => a.tried(sh)
+                _ => {}
+            }
+        }
+        server.reap()
+        while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id) }
+        let now = std.sys.Clock.now()
+        while a.end == .Not && turn.due(now) is .Some(who) {
+            match who {
+                .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id) }
+                .Sample => a.sample()
+                .Trial => a.tried(sh)
+                .Settle => if !a.trials.busy() && a.wish.due(now) is .Some(c) {
+                    a.trials.start(c, false, now) catch { No { why } => { a.error = .Some(why) } }
+                    a.changed = true
+                }
+                .Again => {
+                    let _ = a.again.remove(0) ?? 0
+                    a.look_behind(sh)
+                }
+                .Patience => if a.free.0 == 0 {
+                    scootlaunch.start.warn("the compositor never configured the picker")
+                    a.end = .Failed
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+priv fn App.sample(mut a: App) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(made) = a.sampler.turn(std.sys.Clock.now()) else { return }
+    // One of another size is too late.
+    if made.side != a.side { return }
+    a.p.settle(made.card, made.sample)
+    a.dirty = true
+}
+
+/// Asks for the small wallpapers, when they are wanted in a new size.
+priv fn App.ask_samples(mut a: App, g: Place) {
+    let side = std.num.clamp(a.p.px(std.num.max(g.thumb_w, g.thumb_h)), 16, MAX_SIDE)
+    if side != a.side { a.side = side; a.p.ask_again() }
+    while a.p.unasked(a.m.focused() ?? 0) is .Some(i) {
+        if a.m.cards[i].paper == "" { a.p.settle(i, .None) } else { a.sampler.ask(i, a.m.cards[i].paper, side) }
+    }
+}
+
+priv fn App.look_behind(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Env, std.sys.Fs } {
+    if a.behind.look(if a.out(sh) is .Some(i) { sh.outputs[i].name } else { "" }) { a.p.fresh = true; a.dirty = true }
+}
+
+/// A look was applied, or was not. The gallery wears it too.
+priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let now = std.sys.Clock.now()
+    let .Some(e) = a.trials.ended(now) else { return }
+    a.dirty = true
+    a.changed = true
+    if e.why != "" {
+        scootlaunch.start.warn("previewing `${e.want.look}` failed: ${e.why}")
+        a.error = .Some(e.why)
+        return
+    }
+    a.wish.worn = .Some(e.want.clone())
+    a.error = .None
+    let loaded = scootlaunch.look.load()
+    loaded.effects(a.config.effects, a.config_path)
+    a.p.wear(Skin.of(loaded.look))
+    a.settle(sh)
+    a.again.clear()
+    for d in LOOK_AGAIN { a.again.push(now + d) }
+    let font = wish(a.font.given, loaded.look)
+    if font.weight == a.font.weight && (font.given != "" || font.family == a.font.family && font.file == a.font.file) { return }
+    try {
+        let (text, note) = scootui.fonts.open(font)?
+        if note != "" { scootlaunch.start.warn(note) }
+        a.p.text = move text
+        a.p.fresh = true
+    } catch { scootui.fonts.None { why } => scootlaunch.start.warn("keeping the font: ${why}") }
+    a.font = font
+}
+
+/// Has the surface as high as the pane is, and paints what changed.
+priv fn App.show(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let on = sh.stands_on(id)
+    if on is .Some(o) && a.output != on {
+        a.output = .Some(o)
+        a.settle(sh)
+        a.look_behind(sh)
+        a.p.fresh = true
+        a.dirty = true
+        a.changed = true
+    }
+    if a.free.0 == 0 { return }
+    let high = a.height()
+    if high != a.asked {
+        a.asked = high
+        sh.dress(id, layer(high, 13))
+        sh.wire.call(id, 6)
+        return
+    }
+    if !a.dirty || sh.given(id).1 != high || !sh.may(id) { return }
+    let (.Some(size), .Some(g)) = (sh.size(id), a.place) else { return }
+    if size.scale120.to_f64() / 120.0 != a.p.scale { a.p.scale = size.scale120.to_f64() / 120.0; a.p.fresh = true }
+    a.ask_samples(g)
+    if !a.shown { a.look_behind(sh) }
+    let (wide, tall) = a.shape(sh)
+    let width = sh.given(id).0
+    let out = width.to_f64() * tall.to_f64() / wide.to_f64()
+    let top = std.f64.max(out - a.free.1.to_f64(), 0.0) + GAP.to_f64()
+    let was: Option<(i64, i64)> = if a.p.fresh { .None } else { a.told_place }
+    let spot = Spot { wide: width.to_f64() * a.p.scale, high: out * a.p.scale, x: GAP.to_f64() * a.p.scale, y: top * a.p.scale }
+    let new = a.p.paint(a.m, g, a.behind, spot, size.width, size.height)
+    let .Some(owed) = sh.open(id, new, false)? else { return }
+    let row = (size.width * 4).to_u64()
+    sh.put(id, owed, a.p.page.pixels, owed.y.to_u64() * row + (owed.x * 4).to_u64(), row)
+    // Clicks beside it are not ours.
+    if was != .Some((g.width, g.height)) {
+        a.told_place = .Some((g.width, g.height))
+        sh.touchable(id, .Some(scootui.draw.geom.Rect { x: GAP, y: 0, w: g.width, h: g.height }))
+    }
+    sh.show(id)
+    a.dirty = false
+    a.shown = true
+    a.changed = true
+}
+
+priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    match news {
+        .Sized(_) => {
+            if a.free.0 == 0 {
+                a.free = sh.given(id)
+                a.settle(sh)
+            }
+            a.p.fresh = true
+            a.dirty = true
+            a.changed = true
+        }
+        .Closed(_) => { a.end = .Cancel }
+        .Focus(n) => {
+            a.changed = true
+            // Somebody clicked elsewhere.
+            if n == 0 && !a.inside { a.end = .Cancel }
+        }
+        .Pointer { x, y, .. } => { a.x = x / 256; a.y = y / 256; a.inside = true }
+        .PointerLeft => { a.inside = false }
+        .Button { button: LEFT, down: true } => a.click(sh)
+        .Wheel(by) => {
+            a.wheel += by
+            while a.wheel >= NOTCH || a.wheel <= 0 - NOTCH {
+                let step: i64 = if a.wheel > 0 { 1 } else { -1 }
+                a.wheel -= step * NOTCH
+                if a.m.aside(step) { a.moved(sh) }
+            }
+        }
+        .Key { keysym, .. } => if a.key(keysym, sh.keyboard) { a.moved(sh) }
+        _ => {}
+    }
+}
+
+/// What a key does; whether the focus or the filter is another now.
+priv fn App.key(mut a: App, keysym: u32, k: scootui.keyboard.Keyboard) -> bool {
+    match keysym {
+        scootui.keysyms.LEFT => return a.m.aside(-1)
+        scootui.keysyms.RIGHT => return a.m.aside(1)
+        scootui.keysyms.UP | scootui.keysyms.LEFT_TAB => return a.m.down(-1)
+        scootui.keysyms.DOWN => return a.m.down(1)
+        scootui.keysyms.TAB => return a.m.down(if k.shift() { -1 } else { 1 })
+        scootui.keysyms.BACKSPACE => return a.m.erase()
+        scootui.keysyms.RETURN | scootui.keysyms.KP_ENTER => { if a.m.choice() is .Some(_) { a.end = .Keep }; return false }
+        scootui.keysyms.ESCAPE => {
+            if a.m.query.len() == 0 { a.end = .Cancel; return false }
+            a.m.ask("")
+            return true
+        }
+        _ => {}
+    }
+    if k.ctrl() {
+        // Super has these letters for the desktop's own windows.
+        return match keysym | 0x20 { 'h' => a.m.aside(-1), 'l' => a.m.aside(1), 'j' => a.m.down(1), 'k' => a.m.down(-1), _ => false }
+    }
+    !k.chord() && a.m.typed(k.typed())
+}
+
+/// A click puts the focus where it is, or keeps what already has it.
+priv fn App.click(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock } {
+    let .Some(g) = a.place else { return }
+    let focus = a.m.focus.to_i64()
+    let .Some((column, row)) = g.hit(a.x - GAP, a.y, a.m.shown.len().to_i64(), focus) else { return }
+    if column == focus && (row is .None || row == .Some(a.m.wall.to_i64())) { a.end = .Keep; return }
+    let _ = a.m.aside(column - focus)
+    if row is .Some(k) { let _ = a.m.down(k - a.m.wall.to_i64()) }
+    a.moved(sh)
+}
+
+/// Answers a client.
+priv fn App.serve(mut a: App, client: u64, sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let line: Vec<u8> = []
+    if server.find(client) is .Some(i) { server.receive(i) }
+    while server.find(client) is .Some(i) && server.next_line(i, mut line) {
+        let answer = try {
+            if line.len() > MAX_ASK || !std.bytes.is_valid_utf8(line) { fail No { why: "no request line" } }
+            let ask = read_ask(line.to_str() ?? "")?
+            if ask == .Watch && !server.subscribe(i, WATCH) { fail No { why: "too many watchers" } }
+            a.act(ask, sh)?
+            a.state(sh, id)
+        } catch { No { why } => refusal(why) }
+        server.reply(i, std.bytes.of_str(answer))
+    }
+    if server.find(client) is .Some(i) { server.flush(i); server.settle(i) }
+}
+
+priv fn App.act(mut a: App, ask: Ask, sh: scootui.shell.Shell) needs { std.sys.Clock } fails { No } {
+    match ask {
+        .State | .Watch => return
+        .Cancel => { a.end = .Cancel; return }
+        .Keep => {
+            if a.m.choice() is .None { fail No { why: "no look is focused" } }
+            a.end = .Keep
+            return
+        }
+        .Focus(name) => a.m.focus_on(name)?
+        .Wallpaper(name) => a.m.wear(name)?
+        .Query(text) => a.m.ask(text)
+        .Aside(by) => { let _ = a.m.aside(by) }
+        .Down(by) => { let _ = a.m.down(by) }
+    }
+    a.moved(sh)
+}
+
+priv fn App.state(a: App, sh: scootui.shell.Shell, id: u32) -> str {
+    let size = sh.given(id)
+    state(a.m, a.place, Told {
+        open: a.end == .Not, shown: a.shown, keyboard: sh.has_keyboard(), output: if a.out(sh) is .Some(i) && sh.outputs[i].name != "" { .Some(sh.outputs[i].name.clone()) } else { .None },
+        size: if size.0 > 0 { .Some(size) } else { .None }, live: a.live, worn: a.wish.worn.clone(), trying: a.wish.at() is .Some(_) || a.trials.busy(), error: a.error.clone(),
+        pending: a.p.pending(), drawn: a.shown && !a.dirty && a.p.drawn,
+    })
+}
+
+/// Tells those who watch, once for all that changed.
+priv fn App.tell(mut a: App, sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server) needs { scootkit.sys.Sys } {
+    if a.changed && server.wanted(WATCH) { server.publish(WATCH, std.bytes.of_str(a.state(sh, id))) }
+    a.changed = false
+}
+
+/// Applies what is kept for good, or puts back what was there, and says which.
+priv fn App.finish(mut a: App, mut server: scootkit.control.Server) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    // The last trial lands before anything else.
+    if a.trials.wait() is .Some(e) && e.why == "" { a.wish.worn = .Some(e.want) }
+    let kept: Option<Choice> = if a.end == .Keep { a.m.choice() } else { .None }
+    if kept is .Some(c) {
+        let why = a.apply(c, true)
+        if why != "" {
+            scootlaunch.start.warn("cannot apply `${c.look}`: ${why}")
+            kept = .None
+        }
+    }
+    if kept is .None && a.live && a.m.first is .Some(c) && a.wish.worn != .Some(c.clone()) {
+        let why = a.apply(c, false)
+        if why != "" { scootlaunch.start.warn("cannot put back `${c.look}`: ${why}") }
+    }
+    server.publish(WATCH, std.bytes.of_str(closing(kept)))
+    let line = if kept is .Some(c) { "{\"kept\":${c.json()}}\n" } else if a.end == .Failed { "{\"cancelled\":true,\"failed\":true}\n" } else { "{\"cancelled\":true}\n" }
+    let _ = scootlaunch.say(std.bytes.of_str(line))
+    if kept is .Some(_) { 0 } else { 1 }
+}
+
+priv fn App.apply(mut a: App, c: Choice, whole: bool) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    a.trials.start(c, whole, std.sys.Clock.now()) catch { No { why } => return why }
+    if a.trials.wait() is .Some(e) { e.why } else { "the look apply vanished" }
+}

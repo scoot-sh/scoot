@@ -1,6 +1,6 @@
 # The Rust half of the scoot-core comparison
 
-`scoot-core.patch` adds a program, `replay`, to `crates/scoot-core`: apply it in a
+`../rust-now.sh` builds it. `scoot-core.patch` adds a program, `replay`, to `crates/scoot-core`: apply it in a
 scratch copy of the repository, never here. It reads a script of steps on its
 standard input.
 

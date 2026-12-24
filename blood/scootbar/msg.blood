@@ -1,109 +1,158 @@
 /// `scootbar msg`: one request to the running daemon, and its answer.
 namespace scootbar.msg
 
-pub struct Wrong { pub why: str }
+pub struct Verb { pub name: str, pub usage: str, pub about: str }
+
+/// What can be asked, as the help lists it.
+pub const VERBS: [Verb; 12] = [
+    Verb { name: "query", usage: "query [ID]", about: "each placed module's state as JSON (or only module ID's)" },
+    Verb { name: "layout", usage: "layout", about: "each output's bar and each module's rectangle, in logical pixels" },
+    Verb { name: "invoke", usage: "invoke ID ACTION [NUMBER] [--output NAME]", about: "run module ID's ACTION as a click would" },
+    Verb { name: "toast", usage: "toast SOURCE VALUE [--max N] [--muted]", about: "show a value as a short popup emerging from module SOURCE" },
+    Verb { name: "subscribe", usage: "subscribe [module] [output]", about: "stay connected and print one JSON line per event" },
+    Verb { name: "reload", usage: "reload", about: "re-read the config file and live-apply it" },
+    Verb { name: "hide", usage: "hide", about: "take the bars away, releasing their space to windows" },
+    Verb { name: "show", usage: "show", about: "make the bars again" },
+    Verb { name: "toggle", usage: "toggle", about: "hide if shown, show if hidden" },
+    Verb { name: "version", usage: "version", about: "the daemon's version and protocol, as JSON" },
+    Verb { name: "kill", usage: "kill", about: "stop the daemon, once its reply is sent" },
+    Verb { name: "set", usage: "set ID JSON", about: "a JSON value for the `push` module ID" }
+]
+const EVENTS: [str; 2] = ["module", "output"]
+
+priv fn wrong(why: str) -> scootbar.flags.Usage { scootbar.flags.Usage { why: why.clone() } }
+
+priv fn lacks(what: str) -> scootbar.flags.Usage { wrong("${what} (try `scootbar msg --help`)") }
+
+priv fn twice(flag: str) -> scootbar.flags.Usage { wrong("`${flag}` given twice (try `scootbar daemon --help`)") }
+
+/// The words after the verb, taken one by one.
+priv struct Rest { all: Vec<str>, at: u64 = 0 }
+
+priv fn Rest.next(mut r: Rest) -> Option<str> {
+    if r.at == r.all.len() { return .None }
+    r.at += 1
+    .Some(r.all[r.at - 1].clone())
+}
+
+/// A module's name, or `none` if there is no word left.
+priv fn Rest.module(mut r: Rest, none: str) -> str fails { scootbar.flags.Usage } {
+    let .Some(id) = r.next() else { fail lacks(none) }
+    named(id)?
+}
+
+priv fn named(id: str) -> str fails { scootbar.flags.Usage } {
+    if scootbar.custom.wrong_name(id) != "" { fail wrong("`${scootkit.words.escaped(id)}` is not a module id (1 to ${scootbar.custom.MAX_NAME} letters, digits, `-` and `_`)") }
+    id.clone()
+}
 
 /// The request line for the words after `msg`.
-pub fn request(args: [str]) -> str fails { Wrong } {
-    if args.len() == 0 { fail Wrong { why: "msg: a command is needed (see scootbar --help)" } }
-    let name = args[0].clone()
+pub fn request(args: [str]) -> str fails { scootbar.flags.Usage } {
+    if args.len() == 0 { fail lacks("missing msg command") }
+    let name = args[0]
+    if !VERBS.any({ v => v.name == name }) {
+        fail scootbar.flags.hinted("msg", name, [v.name.clone() for v in VERBS], "scootbar msg --help", lacks("unknown msg command `${name}`"))
+    }
+    let r = Rest { all: [a.clone() for a in args[1..]] }
     let out: Vec<u8> = []
     out.push_str("{\"protocol\":1,\"type\":")
     scootkit.text.quote(mut out, std.bytes.of_str(name))
-    let used: u64 = 1
-    if args.len() > 1 && names_module(name) && scootbar.custom.wrong_name(args[1]) != "" {
-        fail Wrong { why: "`${args[1]}` is not a module id (1 to ${scootbar.custom.MAX_NAME} letters, digits, `-` and `_`)" }
-    }
     match name {
-        "layout" | "version" | "hide" | "show" | "toggle" | "kill" => {}
-        "query" => if args.len() > 1 {
-            member(mut out, "id", args[1])
-            used = 2
-        }
-        "subscribe" => {
-            out.push_str(",\"events\":[")
-            for i in 1..args.len() {
-                if i > 1 { out.push_byte(',') }
-                scootkit.text.quote(mut out, std.bytes.of_str(args[i]))
-            }
-            out.push_byte(']')
-            used = args.len()
-        }
+        "query" => if r.next() is .Some(id) { member(mut out, "id", named(id)?) }
+        "subscribe" => subscribe(mut r, mut out)?
         // Its own verb: a daemon that does not know it must not read the whole
         // file instead.
         "reload" => if args.len() > 1 && args[1] == "--look" {
+            r.at = 1
             out.clear()
             out.push_str("{\"protocol\":1,\"type\":\"reload-look\"")
-            used = 2
         }
-        "set" => {
-            if args.len() < 3 { fail Wrong { why: "msg set: takes a module and a JSON value" } }
-            // One value and no more: it goes into the request as it is.
-            let _ = try { std.json.Doc.parse(args[2])? } catch { std.json.Bad { at, .. } => fail Wrong { why: "the value is not JSON: at byte ${at}" } }
-            member(mut out, "id", args[1])
-            out.push_str(",\"value\":")
-            for c in std.bytes.of_str(args[2]) { out.push_byte(if c == '\n' || c == '\r' { ' ' } else { c }) }
-            used = 3
-        }
-        "invoke" => used = invoke(args, mut out)?
-        "toast" => used = toast(args, mut out)?
-        _ => fail Wrong { why: "msg: unknown command `${name}` (see scootbar --help)" }
+        "set" => set(mut r, mut out)?
+        "invoke" => invoke(mut r, mut out)?
+        "toast" => toast(mut r, mut out)?
+        _ => {}
     }
-    if used < args.len() { fail Wrong { why: "msg ${name}: unexpected argument `${args[used]}`" } }
+    if r.next() is .Some(extra) { fail scootbar.flags.extra("msg", extra) }
     out.push_str("}\n")
     out.to_str() ?? ""
 }
 
-/// Whether the word after `verb` is a module.
-priv fn names_module(verb: str) -> bool { match verb { "query" | "invoke" | "toast" | "set" => true, _ => false } }
+priv fn subscribe(mut r: Rest, mut out: Vec<u8>) fails { scootbar.flags.Usage } {
+    let kinds: Vec<str> = []
+    while r.next() is .Some(kind) {
+        if !EVENTS.any({ e => e == kind }) { fail scootbar.flags.hinted("msg", kind, EVENTS, "scootbar msg --help", wrong("unknown event kind `${scootkit.words.escaped(kind)}` (they are: module, output)")) }
+        if !kinds.contains(kind) { kinds.push(kind) }
+    }
+    if kinds.len() == 0 { kinds = [e.clone() for e in EVENTS] }
+    out.push_str(",\"events\":[")
+    for i in 0..kinds.len() {
+        if i > 0 { out.push_byte(',') }
+        scootkit.text.quote(mut out, std.bytes.of_str(kinds[i]))
+    }
+    out.push_byte(']')
+}
 
-/// Writes the rest of an `invoke`; says how many words it took.
-priv fn invoke(args: [str], mut out: Vec<u8>) -> u64 fails { Wrong } {
-    if args.len() < 3 { fail Wrong { why: "msg invoke: takes a module and an action" } }
-    member(mut out, "id", args[1])
-    member(mut out, "action", args[2])
-    let (arg, output): (Option<i64>, bool) = (.None, false)
-    let used: u64 = 3
-    while used < args.len() {
-        if args[used] == "--output" && !output && used + 1 < args.len() {
-            member(mut out, "output", args[used + 1])
+priv const NO_ID: str = "`scootbar msg set` needs a module id and a JSON value"
+
+priv fn set(mut r: Rest, mut out: Vec<u8>) fails { scootbar.flags.Usage } {
+    let .Some(id) = r.next() else { fail lacks(NO_ID) }
+    let .Some(value) = r.next() else { fail lacks("`scootbar msg set ID` needs a JSON value") }
+    if r.next() is .Some(extra) { fail scootbar.flags.extra("msg", extra) }
+    member(mut out, "id", named(id)?)
+    // One value and no more: it goes into the request as it is.
+    let _ = try { std.json.Doc.parse(value)? } catch { std.json.Bad { at, .. } => fail wrong("the value is not JSON: at byte ${at}") }
+    out.push_str(",\"value\":")
+    for c in std.bytes.of_str(value) { out.push_byte(if c == '\n' || c == '\r' { ' ' } else { c }) }
+}
+
+priv fn invoke(mut r: Rest, mut out: Vec<u8>) fails { scootbar.flags.Usage } {
+    member(mut out, "id", r.module(NO_ID)?)
+    let .Some(action) = r.next() else { fail lacks("`scootbar msg invoke ID` needs an action") }
+    member(mut out, "action", action)
+    let (output, numbered) = (false, false)
+    while r.next() is .Some(word) {
+        if word == "--output" {
+            let .Some(name) = r.next() else { fail wrong("`--output` needs an output name") }
+            if output { fail twice(word) }
             output = true
-            used += 2
-        } else {
-            if arg is .None { arg = number(args[used], -2_147_483_648, 2_147_483_647) } else { arg = .None }
-            let .Some(n) = arg else { fail Wrong { why: "msg invoke: unexpected argument `${args[used]}`" } }
+            member(mut out, "output", name)
+        } else if !numbered {
+            let .Some(n) = number(word, -2_147_483_648, 2_147_483_647) else { fail wrong("`${scootkit.words.escaped(word)}` is not a whole number (`scootbar msg invoke ID ACTION [NUMBER]`)") }
+            numbered = true
             out.push_str(",\"arg\":${n}")
-            used += 1
-        }
+        } else { fail scootbar.flags.extra("msg", word) }
     }
-    used
 }
 
-/// The same for a `toast`.
-priv fn toast(args: [str], mut out: Vec<u8>) -> u64 fails { Wrong } {
-    if args.len() < 2 { fail Wrong { why: "`scootbar msg toast` needs a source module id (see scootbar --help)" } }
-    if args.len() < 3 { fail Wrong { why: "`scootbar msg toast SOURCE` needs a whole-number value (see scootbar --help)" } }
-    let value = number(args[2], 0, 0xffff_ffff) ?? -1
-    if value < 0 { fail Wrong { why: "`${args[2]}` is not a whole-number toast value (`scootbar msg toast SOURCE VALUE`)" } }
+priv fn toast(mut r: Rest, mut out: Vec<u8>) fails { scootbar.flags.Usage } {
+    let source = r.module("`scootbar msg toast` needs a source module id")?
+    let .Some(shown) = r.next() else { fail lacks("`scootbar msg toast SOURCE` needs a whole-number value") }
+    let .Some(value) = number(shown, 0, 0xffff_ffff) else { fail wrong("`${scootkit.words.escaped(shown)}` is not a whole-number toast value (`scootbar msg toast SOURCE VALUE`)") }
     let (max, muted): (Option<i64>, bool) = (.None, false)
-    let used: u64 = 3
-    while used < args.len() {
-        if args[used] == "--muted" && !muted {
+    while r.next() is .Some(word) {
+        if word == "--muted" {
+            if muted { fail twice(word) }
             muted = true
-            used += 1
-        } else if args[used] == "--max" && max is .None && used + 1 < args.len() {
-            max = number(args[used + 1], 1, scootbar.request.MOST_TOAST.to_i64())
-            if max is .None { fail Wrong { why: "`--max` takes a whole number from 1 to ${scootbar.request.MOST_TOAST}, not `${args[used + 1]}`" } }
-            used += 2
-        } else { fail Wrong { why: "msg toast: unexpected argument `${args[used]}`" } }
+        } else if word == "--max" {
+            let .Some(said) = r.next() else { fail wrong("`--max` needs a whole number") }
+            let .Some(most) = number(said, 1, scootbar.request.MOST_TOAST.to_i64()) else { fail wrong("`${scootkit.words.escaped(said)}` is not a toast max (1 to ${scootbar.request.MOST_TOAST})") }
+            if max is .Some(_) { fail twice(word) }
+            max = .Some(most)
+        } else { fail scootbar.flags.extra("msg", word) }
     }
-    member(mut out, "source", args[1])
+    member(mut out, "source", source)
     out.push_str(",\"value\":${value},\"max\":${max ?? 100},\"muted\":${muted}")
-    used
 }
 
+/// A whole number as Rust reads one: a sign (a minus only if it can be below
+/// zero) and digits.
 priv fn number(said: str, lo: i64, hi: i64) -> Option<i64> {
-    let n = std.num.parse_i64(said) catch { _ => return .None }
+    let digits = if said.starts_with("+") || lo < 0 && said.starts_with("-") { said[1..].clone() } else { said.clone() }
+    if digits == "" { return .None }
+    for c in std.bytes.of_str(digits) { if c < '0' || c > '9' { return .None } }
+    // What does not fit there is out of every range here.
+    let n = std.num.parse_i64(digits) ?? std.i64.MAX
+    if said.starts_with("-") { n = -n }
     if n >= lo && n <= hi { .Some(n) } else { .None }
 }
 
@@ -112,16 +161,10 @@ priv fn member(mut out: Vec<u8>, key: str, value: str) {
     scootkit.text.quote(mut out, std.bytes.of_str(value))
 }
 
-/// Runs `msg` and returns the exit status.
-pub fn run(args: [str]) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
-    let line = try { request(args)? } catch {
-        Wrong { why } => {
-            std.sys.Stdio.eprintln("scootbar: ${why}")
-            return 2
-        }
-    }
+/// Asks `line`, whose verb is `name`, and returns the exit status.
+pub fn run(name: str, line: str) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     let failed: Option<str> = try {
-        talk(args[0], line)?
+        talk(name, line)?
         .None
     } catch {
         scootkit.control.Unusable { why } => .Some(why)
@@ -167,7 +210,7 @@ priv fn refusal(reply: str) -> Option<str> {
     message.as_str()
 }
 
-priv fn asked(args: [str]) -> str { try { request(args)? } catch { Wrong { .. } => "refused" } }
+priv fn asked(args: [str]) -> str { try { request(args)? } catch { scootbar.flags.Usage { .. } => "refused" } }
 
 test "the words become the protocol's line" {
     assert asked(["query"]) == "{\"protocol\":1,\"type\":\"query\"}\n"

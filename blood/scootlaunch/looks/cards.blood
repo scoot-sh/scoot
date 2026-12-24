@@ -1,0 +1,102 @@
+/// The looks the gallery offers, each with what its card shows. One that does
+/// not come out right is left out and told of: it must not cost the others.
+namespace scootlaunch.looks
+
+/// A look, as its card shows it.
+pub struct Card {
+    pub name: str
+    pub title: str = ""
+    pub words: str = ""
+    pub dark: bool = true
+    pub background: scootkit.tile.Color
+    pub surface: scootkit.tile.Color
+    pub foreground: scootkit.tile.Color
+    pub dim: scootkit.tile.Color
+    pub accent: scootkit.tile.Color
+    pub hover: scootkit.tile.Color
+    pub focus: scootkit.tile.Color
+    /// What its terminal writes in: green, yellow, blue, cyan and white.
+    pub term: [scootkit.tile.Color; 5]
+    pub radius: i64 = 0
+    pub ring: i64 = 0
+    pub terminal: f64 = 1.0
+    pub bar: f64 = 1.0
+    /// The picture's file; empty is none that is here.
+    pub paper: str = ""
+    /// Behind the picture, or in its place.
+    pub fill: scootkit.tile.Color
+}
+
+/// All looks as `scoot look list` finds them, and those beside the `scoot` that
+/// would apply one: the launcher is often installed apart from it.
+pub fn discover() -> scoot_look.Catalog needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let folders = scoot_look.look_folders()
+    if on_path("scoot") is .Some(p) {
+        let real = std.path.resolve(p) ?? ""
+        if scoot_look.rfind(real, "/") is .Some(bin) && scoot_look.rfind(real[..bin], "/") is .Some(top) { folders.push(("${real[..top]}/share/scoot/looks", scoot_look.Origin.Shipped)) }
+    }
+    scoot_look.discover(folders)
+}
+
+/// The program of that name, from a whole folder of PATH.
+pub fn on_path(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for d in std.text.split(std.sys.Env.var("PATH") ?? "", ":") {
+        if !d.starts_with("/") { continue }
+        let at = scootlaunch.files.join(d, name)
+        if try { let s = std.sys.Fs.stat(std.path.resolve(at)?)?; s.kind is .File && s.mode & 0o111 != 0 } catch { std.sys.IoError { .. } => false } { return .Some(at) }
+    }
+    .None
+}
+
+pub fn cards(c: scoot_look.Catalog, mut notes: Vec<str>) -> Vec<Card> needs { std.sys.Fs } {
+    let sources = c.sources()
+    let out: Vec<Card> = []
+    for e in c.entries {
+        try {
+            let k = card(e.name, scoot_look.resolve(sources, e.name)?)
+            k.paper = paper(c, e.name)
+            out.push(k)
+        } catch { scoot_look.Bad { at, why } => notes.push("look `${e.name}` left out: ${if at == "" { "" } else { "${at}: " }}${why}") }
+    }
+    out
+}
+
+fn card(name: str, l: scoot_look.Look) -> Card {
+    let ink: fn(scoot_look.Rgb) -> scootkit.tile.Color = |c| scootui.draw.look.ink(c)
+    let term: [scootkit.tile.Color; 5] = [ink(l.color("foreground")); 5]
+    if l.t.get("terminal", "colors") is .Some(.Array { items }) {
+        for (i, at) in [(0u64, 2u64), (1u64, 3u64), (2u64, 4u64), (3u64, 6u64), (4u64, 7u64)] {
+            if at < items.len() && items[at] is .Str { v } && scoot_look.rgb(v) is .Some(c) { term[i] = ink(c) }
+        }
+    }
+    // A picture's margins, or the whole of a plain wallpaper.
+    let fill = if l.t.has("wallpaper", "image") { l.text("wallpaper", "fill") } else { l.t.text("wallpaper", "color") ?? l.text("wallpaper", "fill") }
+    let title = l.text("", "title").clone()
+    Card {
+        name: name.clone(), title: if title == "" { name.clone() } else { title.to_owned() }, words: l.text("", "description").to_owned(), dark: l.dark(),
+        background: ink(l.color("background")), surface: ink(l.color("surface")), foreground: ink(l.color("foreground")), dim: ink(l.color("dim")),
+        accent: ink(l.color("accent")), hover: ink(l.color("hover")), focus: ink(l.color("focus")), term,
+        radius: std.num.clamp(l.t.whole("shape", "radius") ?? 0, 0, 64), ring: std.num.clamp(l.t.whole("shape", "ring-width") ?? 0, 0, 16),
+        terminal: std.f64.clamp(l.real("opacity", "terminal"), 0.0, 1.0), bar: std.f64.clamp(l.bar_opacity(), 0.0, 1.0),
+        fill: ink(scoot_look.rgb(fill) ?? l.color("background")),
+    }
+}
+
+/// The file of the picture a look has, its own or that of one it extends. None
+/// for one on the web, and none that is not inside the folder of its look.
+fn paper(c: scoot_look.Catalog, name: str) -> str needs { std.sys.Fs } {
+    let at = name.clone()
+    for _ in 0..scoot_look.MAX_DEPTH {
+        let .Some(i) = c.at(at) else { return "" }
+        if c.entries[i].t.text("wallpaper", "image") is .Some(image) {
+            if image.starts_with("https://") || image.starts_with("/") { return "" }
+            let home = std.path.resolve(c.entries[i].home) ?? ""
+            let file = std.path.resolve(scootlaunch.files.join(home, image)) ?? ""
+            let plain = try { std.sys.Fs.stat(file)?.kind is .File } catch { std.sys.IoError { .. } => false }
+            return if home != "" && plain && file.starts_with("${home}/") { file } else { "" }
+        }
+        let .Some(base) = c.entries[i].t.text("", "extends") else { return "" }
+        at = base.to_owned()
+    }
+    ""
+}

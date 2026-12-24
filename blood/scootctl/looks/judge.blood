@@ -105,6 +105,18 @@ pub fn validate(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { sco
 
 const ORIGIN_IGNORED: str = "`--origin` ignored for catalog names: the origin comes from the directory"
 
+/// Renders a look, as sound as it is, into the folder `out`.
+pub fn build_into(c: scoot_look.Catalog, e: scoot_look.Entry, trust: bool, config: Option<str>, out: str, mut f: Findings) needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+    let d = Draft.of(c, e, trust)?
+    d.find_out(true, mut f)
+    if f.errors.len() > 0 { fail no(std.text.join(f.errors, "; ")) }
+    let targets = try { read_targets(config)? } catch { scootctl.Failed { why } => fail no("cannot build ${d.name}: ${why}") }
+    d.gather(targets, "build", mut f.notes)?
+    d.try_out("rendered", false, mut f.notes)?
+    put_all(out, d.files(false)?)?
+    f.notes.append_cloned(f.details)
+}
+
 pub fn build(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let config = scoot_look.config_home()
@@ -125,18 +137,11 @@ pub fn build(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootc
         if a.origin() != .User { aside("note: ${ORIGIN_IGNORED}") }
         entry_of(c, meant(c, a.name))?
     }
-    let d = Draft.of(c, entry, trust)?
-    d.find_out(true, mut f)
-    if f.errors.len() > 0 { fail no(std.text.join(f.errors, "; ")) }
-    let targets = try { read_targets(config)? } catch { scootctl.Failed { why } => fail no("cannot build ${d.name}: ${why}") }
-    d.gather(targets, "build", mut f.notes)?
-    d.try_out("rendered", false, mut f.notes)?
-    put_all(out, d.files(false)?)?
-    f.notes.append_cloned(f.details)
+    build_into(c, entry, trust, config, out, mut f)?
     if a.json {
         let o = Object {}
         o.text("source", a.name)
-        o.text("name", d.name)
+        o.text("name", entry.name)
         o.text("out", out)
         o.list("warnings", f.warnings)
         o.list("notes", once_each(f.notes))

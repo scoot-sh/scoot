@@ -218,3 +218,11 @@ priv fn touch_event(mut sh: Shell, e: scootkit.wire.Event) {
     }
 }
 pub fn Shell.has_keyboard(sh: Shell) -> bool { sh.keys != 0 }
+
+/// Gives the keyboard back with the next picture of layer `id`.
+pub fn Shell.ungrab(mut sh: Shell, id: u32) {
+    let .Some(n) = sh.find(id) else { return }
+    sh.wire.begin(sh.surfaces[n].part, 4)
+    sh.wire.uint(0)
+    sh.wire.end()
+}

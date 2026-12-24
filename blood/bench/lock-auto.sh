@@ -4,6 +4,7 @@
 # again over a locker that died; which bindings work behind the lock. The two
 # must say the same.
 cd "$(dirname "$0")"
+. ./lock-session.sh; there "$1" "$2" "$3"
 P=$1; W=$(mktemp -d /tmp/blood-session-auto.XXXX)
 play() {
   . ./lock-session.sh
@@ -32,5 +33,6 @@ EOF
 }
 for one in rust:$2 again:$2 blood:$3; do (SCOOT=${one#*:} play > $W/${one%%:*} 2>&1) & done; wait
 cat $W/rust; bad=0
+grep -q '"locked":true' $W/rust || { echo "nothing was ever locked: proves nothing"; bad=1; }
 for o in again blood; do diff $W/rust $W/$o > $W/d && echo "$o: same" || { echo "$o: DIFFERENT"; cat $W/d; bad=1; }; done
 rm -rf $W; exit $bad

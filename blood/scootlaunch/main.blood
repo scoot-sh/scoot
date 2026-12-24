@@ -1,6 +1,7 @@
 namespace scootlaunch
 
-pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process, std.os.Libc } {
+    scootkit.base.keep_std()
     // Or a reader that has gone would end us with a signal.
     std.sys.Process.ignore_sigpipe()
     let words: Vec<str> = []
@@ -19,7 +20,8 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
                 .Some(.Query) => list(a, a.value(.Query))
                 .Some(.Check) => check(a.value(.Config))
                 .Some(.RunId) => run(a)
-                .Some(.Looks) | .Some(.LooksMsg) => { warn("--looks is not in this program yet: use the Rust scootlaunch"); 1 }
+                .Some(.Looks) => looks.open(a)
+                .Some(.LooksMsg) => looks.send(a.value(.LooksMsg) ?? "")
                 .Some(.Switcher) => switcher.open(a)
                 _ => panel.open(a)
             }
@@ -30,7 +32,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
 priv fn warn(why: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes(std.bytes.of_str("scootlaunch: ${why}\n")) ?? () }
 
 /// Writes all at once. A reader that has gone is no fault of ours.
-priv fn say(text: [u8]) -> u8 needs { std.os.Libc } {
+fn say(text: [u8]) -> u8 needs { std.os.Libc } {
     let at: u64 = 0
     while at < text.len() {
         let n: i64 = std.os.Libc.write(1, text[at..]) catch { std.os.Errno { code } => {
@@ -80,7 +82,7 @@ priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.o
 }
 
 /// Starts what `--run-id` names, and says how that went.
-priv fn run(a: args.Args) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn run(a: args.Args) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let places = files.Places.of(a.has(.Lenient))
     let ix = files.index(places)
     for n in ix.notes { warn(n) }

@@ -1,0 +1,212 @@
+/// The gallery's rules: what is in focus, where things are, what is tried when,
+/// and that nothing read from outside gets past them. The pictures are held
+/// against Rust's by bench/launch-looks.py.
+namespace scootlaunch.looks
+
+priv fn sheet(name: str, title: str) -> Card {
+    let c = scootkit.tile.Color { r: 9, g: 9, b: 9 }
+    Card { name: name.clone(), title: title.clone(), background: c, surface: c, foreground: c, dim: c, accent: c, hover: c, focus: c, term: [c; 5], fill: c }
+}
+
+priv fn some_cards() -> Vec<Card> { [sheet("afterglow", "Afterglow"), sheet("linen", "Linen"), sheet("night", "Été Night"), sheet("nine", "K\"9")] }
+
+test "whatever is typed, pressed and asked, the focus is on what is shown" {
+    verify.property(seed: 21, trials: 600) { mut t =>
+        let m = Model.new(some_cards(), .Some(Choice { look: "linen", paper: .Some("night") }))
+        if m.choice() != Option.Some(Choice { look: "linen", paper: .Some("night") }) { return false }
+        for _i in 0..t.pick(40) {
+            let had = m.choice()
+            let moved = match t.pick(7) {
+                0 => m.typed(std.bytes.of_str(["n", "N", "é", " ", "ni", "q", "\t", "\n"][t.pick(8)]))
+                1 => m.erase()
+                2 => m.aside([-1i64, 1, -100, 100][t.pick(4)])
+                3 => m.down([-1i64, 1, -100, 100][t.pick(4)])
+                4 => { m.ask(["", "lin", "zzz", "9"][t.pick(4)]); true }
+                5 => { m.focus_on(["night", "linen", "gone"][t.pick(3)]) catch { No { .. } => () }; true }
+                _ => { m.wear(["own", "nine", "gone"][t.pick(3)]) catch { No { .. } => () }; true }
+            }
+            // What says that it changed nothing has changed nothing.
+            if !moved && m.choice() != had { return false }
+            if m.shown.len() == 0 { if m.choice() is .Some(_) || m.walls() != 0 { return false }; continue }
+            if m.focus >= m.shown.len() || m.wall >= m.walls() { return false }
+            let .Some(c) = m.choice() else { return false }
+            if c.paper is .Some(p) && p == c.look { return false }
+            // The same letters by a plainer road: no letter may be skipped back to.
+            let wanted = std.text.lower(std.text.from_utf8_lossy(m.query)).trim().clone()
+            for i in 0..m.cards.len() {
+                let there = in_order(std.text.lower(m.cards[i].name), wanted) || in_order(std.text.lower(m.cards[i].title), wanted)
+                if there != m.shown.any({ k => k == i }) { return false }
+            }
+        }
+        true
+    }
+}
+
+priv fn in_order(text: str, wanted: str) -> bool {
+    let rest = text.clone()
+    for c in wanted.chars() {
+        let one = ""
+        one.push_scalar(c)
+        let at = rest.find(one) catch { std.NotFound => return false }
+        rest = rest[at + one.len()..].clone()
+    }
+    true
+}
+
+test "the filter holds sixty-four characters and gives them back one by one" {
+    let m = Model.new(some_cards(), .None)
+    for _i in 0..40 { let _ = m.typed(std.bytes.of_str("éa")) }
+    assert m.query.len() == 96
+    assert !m.typed(b"x")
+    assert m.erase() && m.query.len() == 95
+    assert m.erase() && m.query.len() == 93
+}
+
+test "the next look comes in its own wallpaper" {
+    let m = Model.new(some_cards(), .None)
+    assert m.down(2) && m.wall == 2 && m.aside(1) && m.wall == 0
+}
+
+test "every look wears its own wallpaper first, then each other's once" {
+    for card in 0..5u64 {
+        let seen: Vec<u64> = []
+        for k in 0..5u64 { seen.push(wearer(card, k)) }
+        assert seen[0] == card
+        seen.sort()
+        assert seen == [0u64, 1, 2, 3, 4]
+    }
+}
+
+test "nothing is laid out past the pane and a click finds what is under it" {
+    verify.property(seed: 22, trials: 4000) { mut t =>
+        let shown = t.pick(12).to_i64()
+        let walls = if shown == 0 { 0 } else { shown + t.pick(3).to_i64() }
+        let r = Room { width: t.pick(4000).to_i64(), wide: t.pick(5000).to_i64(), high: t.pick(5000).to_i64(), most: t.pick(1200).to_i64(), shown, focus: if shown == 0 { 0 } else { t.pick(shown.to_u64()).to_i64() }, walls, wall: if walls == 0 { 0 } else { t.pick(walls.to_u64()).to_i64() } }
+        let p = Place.new(r)
+        if p.rows < std.num.min(walls, 1) || p.rows > ROWS || p.first < 0 || p.first + p.rows > std.num.max(walls, 0) { return false }
+        if p.height > r.most && p.rows > 1 { return false }
+        for i in 0..shown {
+            let c = p.card(i)
+            if c.is_empty() { continue }
+            if c.x < PAD || c.x + c.w > p.width - PAD || c.y + c.h > p.height - PAD { return false }
+            if !(p.hit(c.x, c.y, shown, r.focus) is .Some((j, _)) && j == i) { return false }
+        }
+        if shown == 0 { return p.hit(20, 60, 0, 0) is .None }
+        // The others show their first wallpapers, however far down the one in focus is.
+        for i in 0..shown {
+            let other = p.row(i, 0, 0)
+            if i != r.focus && !other.is_empty() && p.hit(other.x, other.y, shown, r.focus) != Option.Some((i, Option.Some(0i64))) { return false }
+        }
+        // The one in focus and its wallpaper are to be seen, whole.
+        if p.card(r.focus).w != p.column { return false }
+        let row = p.row(r.focus, p.first, r.wall)
+        if row.is_empty() { return false }
+        p.hit(row.x + row.w - 1, row.y + row.h - 1, shown, r.focus) == Option.Some((r.focus, Option.Some(r.wall)))
+    }
+}
+
+priv fn asked(line: str) -> str { try { let _ = read_ask(line)?; "" } catch { No { why } => why } }
+
+test "a request is one the gallery knows, or is refused with a reason" {
+    assert read_ask("state\r")? == .State && read_ask("close")? == .Cancel && read_ask("cancel")? == .Cancel
+    assert read_ask("query  a b ")? == .Query(" a b ") && read_ask("query")? == .Query("")
+    assert read_ask("focus  linen ")? == .Focus("linen")
+    assert read_ask("wallpaper own")? == .Wallpaper("own") && read_ask("move up")? == .Down(-1) && read_ask("move right")? == .Aside(1)
+    for bad in ["", " ", "State", "state x", "keep ", "focus", "focus ../x", "focus A", "wallpaper", "move", "move back", "\x00"] { assert asked(bad) != "" }
+}
+
+test "whatever the names say, what an agent is told is JSON" {
+    let cards: Vec<Card> = [sheet("a", "\"\\\n\u{1}é"), sheet("b", "")]
+    let m = Model.new(move cards, .None)
+    let _ = m.typed(b"\"\\")
+    let t = Told { open: true, shown: true, keyboard: false, output: .Some("\"x\n"), size: .None, live: true, worn: .None, trying: false, error: .Some("a\tb\"c"), pending: 0, drawn: true }
+    let places: Vec<Option<Place>> = [.None, .Some(Place.new(Room { width: 900, most: 700, shown: 1, focus: 0, walls: 2, wall: 1 }))]
+    for p in places {
+        let said = state(m, p, t)
+        assert said.ends_with("}\n") && !said[..said.len() - 1].contains("\n")
+        assert std.json.decode_value_bytes(std.bytes.of_str(said), 16)? is .Object { .. }
+    }
+    let _ = std.json.decode_value_bytes(std.bytes.of_str(refusal("\"\n")), 16)?
+    let _ = std.json.decode_value_bytes(std.bytes.of_str(closing(.Some(Choice { look: "a", paper: .Some("b") }))), 16)?
+    let _ = std.json.decode_value_bytes(std.bytes.of_str(closing(.None)), 16)?
+}
+
+test "only the newest look is tried, once, and not while it changes" {
+    verify.property(seed: 23, trials: 2000) { mut t =>
+        let w = Wish {}
+        let now: u64 = 1_000_000_000
+        // What it should do, said plainly: when the last change came, and to what.
+        let last: Option<Choice> = .None
+        let at: u64 = 0
+        for _i in 0..30 {
+            now += t.pick(100_000_000)
+            if t.pick(3) == 0 {
+                let c = Choice { look: ["a", "b"][t.pick(2)].clone() }
+                if last != Option.Some(c.clone()) { last = .Some(c.clone()); at = now }
+                w.focus(c, now)
+                continue
+            }
+            let should = last is .Some(_) && now >= at + SETTLE_NS
+            let wanted: Option<Choice> = if should && last != w.worn { last.clone() } else { .None }
+            let got = w.due(now)
+            if got != wanted { return false }
+            if should { last = .None }
+            if got is .Some(_) { w.worn = got.clone() }
+            if (w.at() is .None) != (last is .None) { return false }
+        }
+        true
+    }
+}
+
+test "a trial leaves the rest of the desktop alone, what is kept does not" {
+    let c = Choice { look: "a", paper: .Some("b") }
+    assert std.text.join(command("scoot", c, true, .Some(4)), " ") == "scoot look apply a --wallpaper b"
+    assert std.text.join(command("scoot", Choice { look: "a" }, false, .Some(4)), " ") == "scoot look apply a --wallpaper own --no-toolkit --no-helix --no-btop --no-leaves --only-if-generation 4"
+}
+
+test "why a trial failed is its line about an error, cut between characters" {
+    assert fault("a\n error: no\nnote: b\n\n") == "error: no"
+    assert fault("a\n b \n \n") == "b"
+    assert fault(" \n") == "the look apply failed"
+    let long = "x"
+    for _i in 0..300 { long.push("é") }
+    assert fault(long).len() == 511
+}
+
+test "a damaged pixel map is refused or has all its pixels" {
+    let good: Vec<u8> = b"P6\n3 2\n255\n".to_vec()
+    for i in 0..18u8 { good.push(i) }
+    let .Some(s) = read(good, 8) else { assert false; return }
+    assert s.w == 3 && s.h == 2 && s.rgb.len() == 18 && s.rgb[17] == 17
+    assert read(good, 2) is .None
+    for n in 0..good.len() { assert read(good[..n], 8) is .None }
+    verify.property(seed: 24, trials: 5000) { mut t =>
+        let b = good.clone()
+        for _i in 0..1 + t.pick(3) { b[t.pick(12)] = std.bytes.of_str("09 \n-\t P1")[t.pick(9)] }
+        if read(b, 1024) is .Some(m) { m.w > 0 && m.h > 0 && m.w <= 1024 && m.h <= 1024 && m.rgb.len().to_i64() == m.w * m.h * 3 } else { true }
+    }
+}
+
+test "the picture behind is one the wallpaper program listed for that output" {
+    let index = "DP-1\t/r/a.png\nDP-2\t/r/b.png\n\t/r/c.png\nDP-3\t/r/../etc/x\nDP-4\t/etc/passwd\nDP-5\t/r/..\n"
+    assert listed(index, "/r", "DP-2") == "/r/b.png"
+    for o in ["DP-3", "DP-4", "DP-5", "DP-9", ""] { assert listed(index, "/r", o) == "" }
+    assert listed("DP-1\t/r/a.png\n", "/r", "") == "/r/a.png"
+}
+
+test "a pane whose words are only just clear lets less through" {
+    let (gray, white) = (scootkit.tile.Color { r: 108, g: 108, b: 108 }, scootkit.tile.Color { r: 255, g: 255, b: 255 })
+    let i = inks(gray, white, gray)
+    assert i.tint > 204 && scoot_look.worst_over(rgb(white), rgb(gray), i.tint.to_u8()).ratio >= 4.5
+}
+
+test "small print can be read on any look and over any wallpaper" {
+    verify.property(seed: 25, trials: 150) { mut t =>
+        let shade = scootkit.tile.Color { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() }
+        let dark = scoot_look.contrast(rgb(shade), scoot_look.Rgb { r: 255, g: 255, b: 255 }) > 9.0
+        let words = if dark { scootkit.tile.Color { r: 255, g: 255, b: 255 } } else { scootkit.tile.Color { r: 0, g: 0, b: 0 } }
+        if scoot_look.contrast(rgb(shade), rgb(words)) < 9.0 { return true }
+        let i = inks(shade, words, scootui.draw.geom.mix(shade, words, t.pick(200).to_u32()))
+        i.tint >= 204 && i.tint <= 255 && reads(i.quiet, shade, words, i.field, i.tint) && scoot_look.worst_over(rgb(words), rgb(shade), i.tint.to_u8()).ratio >= 4.5
+    }
+}

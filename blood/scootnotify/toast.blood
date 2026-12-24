@@ -17,11 +17,30 @@ pub struct Toast {
 @derive(Eq)
 pub enum Told {
     Toast(Toast)
+    /// The user wants less transparency, or no longer.
+    Reduce(bool)
     Refused
     Other
 }
 
-pub const LISTEN: str = "{\"type\":\"subscribe\",\"events\":[\"toast\"]}\n"
+/// What the daemon wants to hear from scoot. An older scoot knows no toasts and
+/// refuses the question as a whole.
+@derive(Copy, Eq, Show)
+pub enum Hearing { Both, Setting, Deaf }
+
+pub fn Hearing.question(e: Hearing) -> str {
+    match e {
+        .Both => "{\"type\":\"subscribe\",\"events\":[\"accessibility\",\"toast\"]}\n"
+        .Setting => "{\"type\":\"subscribe\",\"events\":[\"accessibility\"]}\n"
+        .Deaf => ""
+    }
+}
+
+/// What is left to listen to when scoot refused, or went; and what to say of it.
+pub fn Hearing.lost(e: Hearing, refused: bool) -> (Hearing, str) {
+    if refused && e == .Both { return (.Setting, "scoot refused the toast subscription; no scoot toasts") }
+    (.Deaf, "scoot's event subscription ${if refused { "was refused" } else { "is gone" }}; toasts and reduced transparency are off until a restart")
+}
 /// No longer line than this is taken from scoot.
 pub const MAX_TOLD: u64 = 16384
 priv const LEAST_MS: u64 = 500
@@ -32,6 +51,7 @@ pub fn read_told(line: str) -> Told {
     let w = doc.root()
     let kind = text_in(w, "type")
     if kind == "error" { return .Refused }
+    if kind == "accessibility" { if w.get("reduce_transparency") is .Some(v) { if v.as_bool() is .Some(on) { return .Reduce(on) } } }
     if kind == "toast" { if read_toast(w) is .Some(t) { return .Toast(t) } }
     .Other
 }
@@ -112,7 +132,9 @@ pub fn Brush.toast(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Toast, p: 
         let i = b.cast(lens.px(k.blur), lens.px(k.drop), k.alpha, frame.radius)
         on.shadow(b.casts[i].table, frame, solid(if l.shade == .Glow { ring } else { scootui.draw.geom.rgb(0, 0, 0) }))
     }
-    let inner = ground(mut on, frame, if l.pill { 0 } else { lens.thick(1) }, ring, c.fill(), scootui.draw.layer.level(l.opacity))
+    if !l.pill { on.fill(frame, solid(ring)) }
+    let inner = if l.pill { frame } else { frame.inset(lens.thick(1)) }
+    on.fill_graded(inner, c.fill(), scootui.draw.layer.level(l.opacity))
     if l.app_accent { on.fade(inner, scootui.draw.layer.Ink { color: accent, alpha: WASH }, wash_reach(inner.rect.w)) }
     if !l.is_light() { on.edge_light(inner, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: EDGE }) }
     let dot = lens.rect(p.dot)

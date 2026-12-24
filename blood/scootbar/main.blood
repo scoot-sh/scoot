@@ -1,83 +1,34 @@
 namespace scootbar
 
-const USAGE: str = """
-    A bar for Wayland compositors with layer-shell.
-
-    usage: scootbar daemon [--config PATH] [--font PATH] [--check]
-           scootbar msg COMMAND
-
-      daemon          run the bar
-        --config PATH   the config file (default: ~/.config/scoot/bar.toml)
-        --font PATH     the TrueType font to draw with (default: DejaVu Sans)
-        --check         read the config and the font, say "ok" and exit
-
-      msg             ask the running bar
-        query [ID]      what each module shows, as JSON
-        layout          where the bar and its modules are, as JSON
-        invoke ID ACTION [NUMBER] [--output NAME]
-                        run a module's action (workspaces: activate N,
-                        activate-position N, previous, next)
-        set ID JSON     what a push module shows: an object with text, tooltip,
-                        class and icon, or a string
-        subscribe [module] [output]
-                        print a line of JSON for each change
-        reload [--look] read the config file again (--look: the look only)
-        toast SOURCE VALUE [--max N] [--muted]
-                        show a value beside a module
-        hide, show, toggle
-        version, kill
-
-      --version       print the version
-      --help          print this
-    """
-
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    scootkit.base.keep_std()
     let args = std.os.args()
-    let command = if args.len() > 0 { args[0].clone() } else { "--help" }
-    if command == scootkit.proc.GUARD { return provide { scootkit.sys.Sys } { scootkit.proc.guard(args.view_of()[1..]) } }
-    if command == "--help" || command == "-h" || command == "help" {
-        std.sys.Stdio.write_out(USAGE) ?? ()
-        return 0
-    }
-    if command == "--version" || command == "-V" {
-        std.sys.Stdio.write_out("scootbar ${scootkit.version.VERSION}\n") ?? ()
-        return 0
-    }
-    if command == "msg" { return provide { scootkit.sys.Sys } { msg.run(args.view_of()[1..]) } }
-    if command != "daemon" {
-        std.sys.Stdio.eprintln("scootbar: unknown command `${command}` (see scootbar --help)")
-        return 2
-    }
-    let options = bar.Options {}
-    let check = false
-    let i: u64 = 1
-    while i < args.len() {
-        if args[i] == "--font" && i + 1 < args.len() {
-            options.font = args[i + 1].clone()
-        } else if args[i] == "--config" && i + 1 < args.len() {
-            options.config = args[i + 1].clone()
-        } else if args[i] == "--check" && !check {
-            check = true
-            i += 1
-            continue
-        } else {
-            std.sys.Stdio.eprintln("scootbar: unknown argument `${args[i]}`")
-            return 2
-        }
-        i += 2
-    }
-    let ran: Option<str> = try {
+    if args.len() > 0 && args[0] == scootkit.proc.GUARD { return provide { scootkit.sys.Sys } { scootkit.proc.guard(args.view_of()[1..]) } }
+    let command = try { cli.read(args)? } catch { flags.Usage { why } => return ended(why, 2) }
+    try {
         provide { scootkit.sys.Sys, dbus.sys.Sys } {
-            if check { bar.check(options)? } else { bar.run(move options)? }
+            match command {
+                .Say(text) => std.sys.Stdio.write_out(text)?
+                .Msg(name, line) => return msg.run(name, line)
+                .Daemon(d) => {
+                    let options = bar.Options { config: d.config.clone(), given: d.given.clone() }
+                    if d.check { bar.check(options)? } else { bar.run(move options)? }
+                }
+            }
         }
-        .None
     } catch {
-        bar.Stopped { why } => .Some(why)
-        std.os.Errno { code } => .Some("system error ${code}")
+        // The file and a flag cannot both be had: the command line is at fault.
+        flags.Usage { why } => return ended(why, 2)
+        bar.Stopped { why } => return ended(why, 1)
+        std.os.Errno { code } => return ended("system error ${code}", 1)
+        std.sys.IoError { .. } => return ended("cannot write the answer", 1)
     }
-    let .Some(why) = ran else { return 0 }
+    0
+}
+
+priv fn ended(why: str, status: u8) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("scootbar: ${why}")
-    1
+    status
 }
 
 test "a descriptor crosses a socket pair" {

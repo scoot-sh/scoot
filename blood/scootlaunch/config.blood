@@ -53,7 +53,7 @@ pub fn read(bytes: [u8]) -> Config fails { Refused } {
     if c.width_em < 10 || c.width_em > 200 { fail refuse("width_em is ${c.width_em} (10 to 200)") }
     if c.rows < 1 || c.rows > 64 { fail refuse("rows is ${c.rows} (1 to 64)") }
     if font && (c.font == "" || c.font.len > 4096) { fail refuse("font is a path of 1 to 4096 bytes") }
-    if scootkit.desktop.has_control(std.bytes.of_str(c.font)) { fail refuse("font must not contain control characters") }
+    if scootkit.entry.has_control(std.bytes.of_str(c.font)) { fail refuse("font must not contain control characters") }
     for e in c.effects { if EFFECTS.find_index({ k => k == e.key }) is .None { fail refuse("[effects] has no key `${e.key}`") } }
     c
 }

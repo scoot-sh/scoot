@@ -1,0 +1,241 @@
+/// A look in somebody's git repository. The clone is bare, shallow and out of
+/// sight, no hook, helper or setting of anybody's has a say in it, and only
+/// what the listing shows to be plain files of a look is ever read out.
+namespace looks
+
+pub enum Source { Path, Repository { url: str } }
+
+const CLONE: u64 = 120
+const READ: u64 = 30
+const MOST_CLONED: u64 = 268_435_456
+const MOST_ENTRIES: u64 = 50_000
+const MOST_LISTING: u64 = 1_048_576
+const LINK_WAY: str = "ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no"
+const PASSED: str = "PATH HOME USER LOGNAME TMPDIR LANG LC_ALL LC_CTYPE SSH_AUTH_SOCK http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY SSL_CERT_FILE SSL_CERT_DIR NIX_SSL_CERT_FILE CURL_CA_BUNDLE"
+
+/// What a word given to `install` means, by its text alone.
+pub fn source_of(word: str) -> Source fails { scootctl.Failed } {
+    if word.starts_with("-") { fail no("refused: `${plain(word, 40)}` looks like an option: spell a path starting with `-` as ./${plain(word, 40)}") }
+    if word.starts_with("/") || word.starts_with("./") || word.starts_with("../") { return .Path }
+    if scoot_look.find(word, "://") is .Some(at) {
+        check_url(word, word[..at].clone(), word[at + 3..].clone())?
+        return .Repository { url: word.clone() }
+    }
+    let colon = scoot_look.find(word, ":") ?? word.len()
+    if colon < (scoot_look.find(word, "/") ?? word.len()) { fail no("refused: `${plain(word[..colon], 40)}` is a git remote shorthand (host:path or a transport helper such as ext::): only https:// and ssh:// URLs install from git; spell a local path ./a:b") }
+    .Path
+}
+
+priv fn bad_url(why: str) -> scootctl.Failed { no("refused: git URL: ${why}") }
+
+priv fn is_host_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '.' || b == '-' }
+
+priv fn check_url(word: str, scheme: str, rest: str) fails { scootctl.Failed } {
+    if scheme != "https" && scheme != "ssh" { fail no("refused: `${plain(scheme, 20)}://` is not installable: only https:// and ssh:// URLs install from git (a local path starts with /, ./ or ../)") }
+    if word.len() > 2048 { fail bad_url("longer than 2048 bytes") }
+    for c in word.chars() {
+        if c > 0x20 && c < 0x7f && c != '\\' { continue }
+        let shown = if c >= 0x80 { "a non-ASCII character" } else if c == '\\' { "'\\\\'" } else if c == '\n' { "'\\n'" } else if c == '\t' { "'\\t'" } else if c == '\r' { "'\\r'" } else if c == ' ' { "' '" } else if c == 0 { "'\\0'" } else { "'${escaped(c)}'" }
+        fail bad_url("contains ${shown}: URLs are ASCII with no spaces, control characters or backslashes (an international host spells in punycode)")
+    }
+    if rest.contains("?") || rest.contains("#") { fail bad_url("carries a query or fragment") }
+    let cut_at = scoot_look.find(rest, "/") ?? rest.len()
+    if std.bytes.of_str(rest[cut_at..]).all({ b => b == '/' }) { fail bad_url("names no repository path") }
+    let host = rest[..cut_at].clone()
+    if scoot_look.rfind(host, "@") is .Some(at) {
+        let user = host[..at].clone()
+        host = host[at + 1..].clone()
+        if scheme == "https" { fail bad_url("https:// takes no user name: scoot never handles credentials (a private repository installs over ssh://)") }
+        if user.contains(":") { fail bad_url("carries a password: scoot never handles credentials") }
+        if user == "" || user.starts_with("-") || !std.bytes.of_str(user).all({ b => is_host_byte(b) || b == '_' }) { fail bad_url("the ssh user name is empty, starts with `-` or holds characters outside a-z 0-9 . _ -") }
+    }
+    let port: Option<str> = .None
+    if scoot_look.rfind(host, ":") is .Some(at) {
+        port = .Some(host[at + 1..].clone())
+        host = host[..at].clone()
+    }
+    if host.starts_with("[") { fail bad_url("a bracketed IPv6 host is not supported: use a host name") }
+    if host == "" || host.len() > 253 || host.starts_with("-") || host.starts_with(".") || !std.bytes.of_str(host).all({ b => is_host_byte(b) }) { fail bad_url("the host `${plain(host, 60)}` is empty, starts with `-` or `.`, or holds characters outside a-z 0-9 . -") }
+    let .Some(p) = port else { return }
+    let n = if scoot_look.all_digits(p) && p.len() <= 5 { std.text.parse_u64(p) ?? 0 } else { 0 }
+    if n == 0 || n > 65_535 { fail bad_url("`${plain(p, 10)}` is not a port (1 to 65535)") }
+}
+
+/// An address without the name of who asks.
+pub fn shown_url(url: str) -> str {
+    let from = (scoot_look.find(url, "://") ?? 0) + 3
+    let rest = url[from..].clone()
+    let end = scoot_look.find(rest, "/") ?? rest.len()
+    let host = if scoot_look.rfind(rest[..end], "@") is .Some(at) { rest[at + 1..end].clone() } else { rest[..end].clone() }
+    "${url[..from]}${host}${rest[end..]}"
+}
+
+/// What could make a terminal show something else than is there.
+priv fn is_sly(c: u32) -> bool {
+    c < 0x20 || c >= 0x7f && c < 0xa0 || c == 0xad || c == 0x61c || c == 0x180e || c >= 0x200b && c <= 0x200f || c >= 0x202a && c <= 0x202e || c >= 0x2060 && c <= 0x206f || c == 0xfeff || c >= 0xfff9 && c <= 0xfffb || c >= 0xe0000 && c <= 0xe007f
+}
+
+/// A letter by its number.
+pub fn escaped(c: u32) -> str {
+    let out = ""
+    let left = c
+    loop {
+        out = "${std.text.from_utf8_lossy([std.enc.hex_digit_lower((left & 15).to_u64())])}${out}"
+        left = left >> 4
+        if left == 0 { break }
+    }
+    "\\u{${out}}"
+}
+
+priv fn plain(text: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        n += 1
+        if n > most { return "${out}..." }
+        if c == '\n' { out.push("\\n") } else if c == '\t' { out.push("\\t") } else if c == '\r' { out.push("\\r") } else if is_sly(c) { out.push(escaped(c)) } else { out.push_scalar(c) }
+    }
+    out
+}
+
+pub struct Listed { pub rel: str, pub id: str, pub size: u64 }
+
+/// The files of a repository, if a look may have them all.
+pub fn read_listing(bytes: [u8]) -> Vec<Listed> fails { scootctl.Failed } {
+    let out: Vec<Listed> = []
+    let unreadable = "git printed an unreadable tree listing"
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = at + (bytes[at..].find_index({ b => b == 0 }) ?? bytes.len() - at)
+        let one = bytes[at..end]
+        at = end + 1
+        if one.len() == 0 { continue }
+        let .Some(tab) = one.find_index({ b => b == '\t' }) else { fail no(unreadable.clone()) }
+        let rel = try { std.text.from_utf8_slice(one[tab + 1..])? } catch { std.Malformed { .. } => fail no("refused: a path in the repository is not valid UTF-8") }
+        for c in rel.chars() { if is_sly(c) { fail no("refused: a path in the repository holds ${if c < 0x20 || c >= 0x7f && c < 0xa0 { "a control character" } else { "a bidi or format character" }}: ${plain(rel, 80)}") } }
+        let shown = plain(rel, 120)
+        let words: Vec<str> = []
+        for w in std.text.from_utf8_lossy(one[..tab]).split(" ") { if w != "" { words.push(w.clone()) } }
+        if words.len() < 4 { fail no(unreadable.clone()) }
+        let what = if words[0] == "100644" || words[0] == "100755" { if words[1] == "blob" { "" } else { "not a regular file" } } else if words[0] == "120000" { "a symlink" } else if words[0] == "160000" || words[1] == "commit" { "a submodule" } else { "not a regular file" }
+        if what != "" { fail no("refused: ${shown} is ${what}: ${ONLY}") }
+        if scoot_look.path_problem(rel) is .Some(why) { fail no("refused: ${shown}: file: ${why}") }
+        if !belongs(rel) { fail unused(shown) }
+        let id = words[2].clone()
+        if !scoot_look.all_digits(words[3]) || id.len() != 40 && id.len() != 64 || !std.bytes.of_str(id).all({ b => std.text.is_ascii_hexdigit(b) }) { fail no(unreadable.clone()) }
+        let size: u64 = std.text.parse_u64(words[3]) catch { _ => fail no(unreadable.clone()) }
+        out.push(Listed { rel, id, size })
+        if out.len() > MOST_FILES { fail no("refused: more than ${MOST_FILES} files: ${shown} does not fit") }
+    }
+    out
+}
+
+/// Version 2.32 is the first that lets us leave the user's own settings out.
+priv fn check_version(said: str) fails { scootctl.Failed } {
+    let words = (scootctl.after(said.trim(), "git version ") ?? "").split(".")
+    let (a, b): (u64, u64) = try { (std.text.parse_u64(words[0])?, std.text.parse_u64(if words.len() > 1 { words[1] } else { "" })?) } catch { _ => fail no("cannot tell which git this is (`git --version` said `${plain(said.trim(), 60)}`): needs git 2.32 or later") }
+    if a < 2 || a == 2 && b < 32 { fail no("git ${a}.${b} is too old: `scoot look install GIT-URL` needs git 2.32 or later (or clone the repository yourself and install the directory)") }
+}
+
+priv struct Git { bin: str, room: str, env: Vec<str> }
+
+pub fn cloned(bin: str, url: str) -> Parcel needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    let room = scratch("clone")?
+    defer { let _ = std.sys.Fs.remove_tree(room) ?? () }
+    let env: Vec<str> = ["GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_SSH_COMMAND=${LINK_WAY}"]
+    for name in PASSED.split(" ") { if std.sys.Env.var(name) is .Some(value) { env.push("${name}=${value}") } }
+    let g = Git { bin: bin.clone(), room: room.clone(), env }
+    check_version(std.text.from_utf8_lossy(g.run(["--version"], READ, 4096)?))?
+    let repo = std.path.join(room, "repo")
+    let _ = g.run(["clone", "--quiet", "--bare", "--depth", "1", "--single-branch", "--no-tags", "--no-recurse-submodules", "--template=", "--", url.clone(), repo.clone()], CLONE, 4096)?
+    let at = "--git-dir=${repo}"
+    let listing = try { g.run([at.clone(), "ls-tree", "-r", "-z", "-l", "--full-tree", "HEAD"], READ, MOST_LISTING)? } catch { scootctl.Failed { why } => fail no(if why == TOO_MUCH { "refused: more than ${MOST_FILES} files: a look is look.toml plus a few images, fonts and apps/ leaves" } else if why.contains("Not a valid object name") { "${why} (an empty repository has no look to install)" } else { why }) }
+    let p = Parcel {}
+    for f in read_listing(listing)? {
+        p.admit(f.rel, f.size)?
+        p.take(f.rel, g.run([at.clone(), "cat-file", "blob", f.id.clone()], READ, cap(f.rel) + 1)?)?
+    }
+    p.files.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+    p
+}
+
+const TOO_MUCH: str = "git printed too much"
+
+/// Two ways to get there and no more, and nothing is run on the way.
+priv fn guard(mut c: std.sys.Command) {
+    std.sys.arg(mut c, "--no-replace-objects")
+    for s in ["protocol.allow=never", "core.hooksPath=/dev/null", "core.fsmonitor=false", "core.askPass=", "credential.helper=", "transfer.fsckObjects=true", "http.followRedirects=false", "http.lowSpeedLimit=1000", "http.lowSpeedTime=30", "submodule.recurse=false", "gc.auto=0", "protocol.https.allow=always", "protocol.ssh.allow=always"] {
+        std.sys.arg(mut c, "-c")
+        std.sys.arg(mut c, s)
+    }
+}
+
+/// Runs git until it ends, its time is up, or it has filled its room.
+priv fn Git.run(g: Git, args: Vec<str>, seconds: u64, most: u64) -> Vec<u8> needs { std.sys.Host } fails { scootctl.Failed } {
+    let c = std.sys.command(g.bin)
+    if args[0] != "--version" { guard(mut c) }
+    for a in args { std.sys.arg(mut c, a) }
+    std.sys.in_dir(mut c, g.room)
+    c.env = .Some(g.env.clone())
+    let said = std.path.join(g.room, "stderr")
+    let how = std.sys.SpawnOptions.piped()
+    how.stdin = .Null
+    how.stderr = .File { path: said.clone() }
+    // Its own helpers go with it.
+    how.own_group = true
+    let git = try { std.sys.spawn_io(c, how)? } catch { std.sys.IoError { kind, .. } => fail no("cannot run `${g.bin}`: ${kind.message()}") }
+    let until = std.sys.Clock.now() + seconds * 1_000_000_000
+    let out = std.bytes.Bytes.new()
+    let wrong = ""
+    loop {
+        // Nothing for a while is no end: only a closed pipe is.
+        let more = try { git.read_stdout_within(mut out, 50_000_000)? > 0 } catch { std.sys.IoError { kind, .. } => kind is .TimedOut }
+        if out.len() > most { wrong = TOO_MUCH.clone() }
+        else if std.sys.Clock.now() >= until { wrong = "git did not finish in ${seconds}s and was stopped" }
+        else if too_large(g.room) { wrong = "refused: the repository is larger than ${MOST_CLONED} bytes and was stopped" }
+        if wrong != "" {
+            git.abort()
+            fail no(wrong)
+        }
+        if !more { break }
+    }
+    let status = try { git.wait()? } catch { std.sys.IoError { kind, .. } => fail no("cannot wait on git: ${kind.message()}") }
+    let (ok, end) = ended(status)
+    if ok { return out.view_of().to_vec() }
+    let why = git_said(std.sys.Fs.read(said) ?? [])
+    fail no("git failed (${end})${if why == "" { "" } else { ": ${why}" }}")
+}
+
+priv fn too_large(room: str) -> bool needs { std.sys.Fs } {
+    let folders: Vec<str> = [room.clone()]
+    let (total, entries): (u64, u64) = (0, 0)
+    while folders.len() > 0 {
+        let folder = folders.pop() ?? ""
+        for e in std.sys.Fs.list(folder) ?? [] {
+            entries += 1
+            let path = std.path.join(folder, e.name)
+            if e.kind is .Dir { folders.push(path) } else { total += try { std.sys.Fs.lstat(path)?.len } catch { std.sys.IoError { .. } => 0 } }
+            if entries > MOST_ENTRIES || total > MOST_CLONED { return true }
+        }
+    }
+    false
+}
+
+/// How it began and how it ended, on one line.
+pub fn git_said(bytes: [u8]) -> str {
+    let all: Vec<str> = []
+    for l in std.text.lines(std.text.from_utf8_lossy(bytes)) {
+        let safe = ""
+        let n: u64 = 0
+        for c in l.chars() {
+            n += 1
+            if n > 200 { break }
+            if is_sly(c) { safe.push("?") } else { safe.push_scalar(c) }
+        }
+        if safe.trim() != "" { all.push(safe) }
+    }
+    if all.len() <= HEAD_LINES + TAIL_LINES { return std.text.join(all, "; ") }
+    "${std.text.join(all[..HEAD_LINES].to_vec(), "; ")}; ...; ${std.text.join(all[all.len() - TAIL_LINES..].to_vec(), "; ")}"
+}
+const HEAD_LINES: u64 = 3
+const TAIL_LINES: u64 = 3

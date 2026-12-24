@@ -46,3 +46,12 @@ test "a toast is as wide as its words, within limits" {
     look.pill = true
     assert short.lay(look, mut Typed {}).radius == wide.h / 2
 }
+
+test "scoot tells of less transparency, and what is lost is known" {
+    assert read_told("{\"type\":\"accessibility\",\"reduce_transparency\":true}") == .Reduce(true) && read_told("{\"type\":\"accessibility\",\"reduce_transparency\":false}") == .Reduce(false)
+    for bad in ["{\"type\":\"accessibility\"}", "{\"type\":\"accessibility\",\"reduce_transparency\":1}", "{\"type\":\"accessibility\",\"reduce_transparency\":null}"] { assert read_told(bad) == .Other }
+    // An older scoot knows no toasts: once more without them, and then no more.
+    let (left, _) = Hearing.Both.lost(true)
+    assert left == .Setting && left.question().contains("accessibility") && !left.question().contains("toast")
+    assert left.lost(true).0 == .Deaf && left.lost(false).0 == .Deaf && Hearing.Both.lost(false).0 == .Deaf
+}

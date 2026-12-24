@@ -6,7 +6,7 @@ const POPUP: str = "popup"
 
 priv fn fixed(word: u32) -> i64 { word.to_i32().to_i64() >> 8 }
 
-pub fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if b.pop_pointer(e) { return }
     match e.opcode {
         0 => b.pointer.enter(b.link.wire.word(e, 1), fixed(b.link.wire.word(e, 2)))
@@ -62,7 +62,7 @@ pub fn Bar.light_up(mut b: Bar, n: u64) {
 
 /// The pointer did `trigger` to `m`: what the config says, or what the module
 /// does by itself.
-priv fn Bar.fire(mut b: Bar, m: scootbar.module.Module, trigger: scootbar.module.Trigger, steps: i64) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.fire(mut b: Bar, m: scootbar.module.Module, trigger: scootbar.module.Trigger, steps: i64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let .Some(n) = b.pointed() else { return }
     let why = if b.config.bound(m, trigger) is .Some(i) { b.perform(n, i, steps) } else { b.by_itself(n, m, trigger, steps) }
     b.pops.stale = true
@@ -72,20 +72,11 @@ priv fn Bar.fire(mut b: Bar, m: scootbar.module.Module, trigger: scootbar.module
         if unshown != "" { b.grumble(.Open, "popup: ${unshown}") }
     }
     if wish == .Popup { why = "a popup opens from a click, not from a scroll" }
-    if why == "" { return }
-    let now = std.sys.Clock.now()
-    if b.grumbled is .Some(last) && now < last + 1_000_000_000 {
-        b.unsaid += 1
-        return
-    }
-    let more = if b.unsaid > 0 { " (${b.unsaid} more since)" } else { "" }
-    b.grumbled = .Some(now)
-    b.unsaid = 0
-    std.os.write_stderr(std.bytes.of_str("scootbar: on-${trigger.name()} on the ${b.config.name(m)} module: ${why}${more}\n"))
+    if why != "" { b.grumble(.Action, "on-${trigger.name()} on the ${b.config.name(m)} module: ${why}") }
 }
 
 /// Does what binding `i` says, on output `n`. Returns why not.
-pub fn Bar.perform(mut b: Bar, n: u64, i: u64, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Bar.perform(mut b: Bar, n: u64, i: u64, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let m = b.config.binds[i].module
     match b.config.binds[i].does {
         .Act(action, arg) => b.act(n, m, action, arg, steps)
@@ -126,7 +117,7 @@ priv fn Bar.inside(b: Bar, n: u64, m: scootbar.module.Module) -> i64 {
 }
 
 /// What `trigger` does to `m` when the config says nothing. Returns why not.
-priv fn Bar.by_itself(mut b: Bar, n: u64, m: scootbar.module.Module, trigger: scootbar.module.Trigger, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.by_itself(mut b: Bar, n: u64, m: scootbar.module.Module, trigger: scootbar.module.Trigger, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     match m {
         .Workspaces => {
             if trigger == .Click && b.space_under(n) is .Some(space) { b.activate(space) }
@@ -169,17 +160,19 @@ priv fn Bar.by_itself(mut b: Bar, n: u64, m: scootbar.module.Module, trigger: sc
                 .MiddleClick | .ScrollUp | .ScrollDown => ""
             }
         }
+        // Its list opens on a click, bound or not.
+        .Looks => if trigger == .Click { b.act(n, m, "popup", .None, 1) } else { "" }
         .Clock | .Battery | .Power => ""
     }
 }
 
-priv fn Bar.by_bus(mut b: Bar, n: u64, w: scootbar.buses.Who, trigger: scootbar.module.Trigger, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.by_bus(mut b: Bar, n: u64, w: scootbar.buses.Who, trigger: scootbar.module.Trigger, steps: i64) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let (action, arg) = b.modules.buses.by_itself(w, trigger, b.inside(n, w.module()), scootkit.art.side(b.screens[n].em()))
     if action == "" { "" } else { b.act(n, w.module(), action, arg, steps) }
 }
 
 /// Runs an action of `m` on output `n`. Returns why not.
-pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: Option<i64>, steps: i64) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, std.sys.Clock, dbus.sys.Sys } {
+pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: Option<i64>, steps: i64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Clock, dbus.sys.Sys } {
     if action == POPUP {
         b.pops.wish = .Popup
         return ""
@@ -208,11 +201,15 @@ pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: 
             why
         }
         .Power => b.act_on_power(action)
+        .Looks => {
+            let (argv, why) = b.modules.looks.act(b.config.looks, action, arg ?? 0)
+            if argv.len() > 0 { b.modules.launcher.launch(argv, [], std.sys.Clock.now()) } else { why }
+        }
         .Clock | .Battery | .Custom(_) => "no such action"
     }
 }
 
-priv fn Bar.act_on_power(mut b: Bar, action: str) -> str needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Bar.act_on_power(mut b: Bar, action: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let .Some(row) = scootbar.power.ROWS.find_index({ r => r == action }) else { return "no such action" }
     let (what, why) = b.modules.power.press(b.config.power, row)
     b.modules.look_at_power(b.config)
@@ -243,15 +240,15 @@ priv fn Bar.act_on_window(mut b: Bar, n: u64, action: str, arg: Option<i64>) -> 
 }
 
 /// The workspace under the pointer on output `n`, unless it is the active one.
-priv fn Bar.space_under(b: Bar, n: u64) -> Option<u32> {
+priv fn Bar.space_under(mut b: Bar, n: u64) -> Option<u32> {
     let .Some(slot) = b.screens[n].slot(.Workspaces) else { return .None }
     let span = b.screens[n].items[slot].span
     let x = b.screens[n].device_at(b.pointer.at) - span.lo
     if x < 0 || x >= span.hi - span.lo { return .None }
     let row = scootbar.pill.Row.of(b.screens[n], b.config.look)
     // The active one's pill may reach past its number.
-    if !b.config.look.dots && row.pill(b.painter.text, b.screens[n].label, b.screens[n].active, span.hi - span.lo) is .Some(pill) && x >= pill.x.lo && x < pill.x.hi { return .None }
-    let .Some(i) = row.hit(b.painter.text, b.screens[n].label, b.screens[n].spaces.len(), x) else { return .None }
+    if !b.config.look.dots && row.pill(mut b.painter.text, b.screens[n].label, b.screens[n].active, span.hi - span.lo) is .Some(pill) && x >= pill.x.lo && x < pill.x.hi { return .None }
+    let .Some(i) = row.hit(mut b.painter.text, b.screens[n].label, b.screens[n].spaces.len(), x) else { return .None }
     if b.screens[n].active == Option<u64>.Some(i) { .None } else { .Some(b.screens[n].spaces[i].handle) }
 }
 

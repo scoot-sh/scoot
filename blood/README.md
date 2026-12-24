@@ -15,6 +15,10 @@ moves the repository to the newest release: it writes the pin, locks the
 packages again and checks the code, which takes under a minute. Then run the tests
 on Linux. On a Mac `blood check` works, and tests that need Linux do not.
 
+The shells `.#blood` and `.#blood-ci` (Linux, smaller) also set what tests need: `TMPDIR=/tmp`,
+since a socket's path has 107 bytes at most, and `SCOOT_TEST_FONTS`, a folder with the fonts they
+draw with. A test without its font fails and names that variable; `bench/fonts.sh` does the same for scripts.
+
 Run tests from inside a package, such as `scootbar/`:
 
     blood test . --timeout 20
@@ -24,6 +28,17 @@ Run tests from inside a package, such as `scootbar/`:
 login test in a machine of its own, and the CI job.
 
 After changing a package's dependencies, run `blood pkg lock` in this folder.
+
+## Comparing with the Rust programs
+
+    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now              # all, about 12 minutes
+    bench/rust-now.sh CHECKOUT COMMIT ~/rust-now scootbar     # one of them
+
+It builds them, and the probes' Rust halves, from a copy of `CHECKOUT`, one at a
+time with their default features, and writes the commit into `~/rust-now/COMMIT`.
+A comparison names the commit of both sides, and builds both. A file's date does not
+say what it was built from, and neither does its name: one `scootbar` that was
+compared with had no popups. Rust against itself is the control in each comparison.
 
 ## What the skill does not tell you
 
@@ -35,6 +50,11 @@ After changing a package's dependencies, run `blood pkg lock` in this folder.
   of a missing capability.
 - `provide { std.sys.Clock.Test }`, not `std.sys.Clock = std.sys.Clock.Test`: since
   0.0.22 only the first lets a test set the clock.
+- **0.0.22 can run old code after an edit** that only swaps two things of a kind:
+  `g(A, B)` and `g(B, A)`, the two sides of an `if`, two called functions. Both
+  `.blood` and `~/.cache/blood` do it, and `blood test` then reports a pass that
+  should be a failure (`bench/cache-order.sh`). Work as usual, but run what you
+  rely on or ship from nothing: `scripts/blood-fresh blood test`, about two minutes.
 - Two packages of the workspace cannot define the same name.
 - `copy` is a reserved word. Closures cannot be kept in locals.
 - A pattern cannot bind by `mut`: to change what an `Option` holds, keep it in a

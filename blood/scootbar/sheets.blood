@@ -2,7 +2,7 @@
 namespace scootbar.modules
 
 /// Fills `out` with the popup of `who` as of now. No rows: there is none.
-pub fn Modules.sheet(mut m: Modules, who: scootbar.module.Module, c: scootbar.config.Config, mut out: scootbar.sheet.Sheet) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn Modules.sheet(mut m: Modules, who: scootbar.module.Module, c: scootbar.config.Config, mut out: scootbar.sheet.Sheet) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     out.clear()
     match who {
         .Volume => m.volume.sheet(mut out)
@@ -13,6 +13,7 @@ pub fn Modules.sheet(mut m: Modules, who: scootbar.module.Module, c: scootbar.co
             m.power.menu.sheet(c.power, m.power.scoot, mut out)
         }
         .Tray => m.buses.tray.menu.sheet(mut out)
+        .Looks => m.looks.sheet(c.looks, mut out)
         .Workspaces | .Clock | .Battery | .Brightness | .Title | .Minimap | .Media | .Bluetooth | .Custom(_) => {}
     }
 }

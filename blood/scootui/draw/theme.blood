@@ -248,9 +248,9 @@ pub fn entry_icon(id: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
             let path = "${d}/applications/${name}"
             if !(std.sys.Fs.exists(path) ?? false) { continue }
             let .Some(text) = bytes_of(path, MAX_ENTRY) else { return .None }
-            let f = scootkit.desktop.read(text) catch { scootkit.desktop.Unfit { .. } => return .None }
+            let f = scootkit.entry.Entry.parse(text) catch { _ => return .None }
             let .Some(icon) = f.get(0, b"Icon") else { return .None }
-            let .Some(said) = scootkit.desktop.unescape(f.bytes(icon)) else { return .None }
+            let .Some(said) = scootkit.entry.unescape(f.bytes(icon)) else { return .None }
             return if said == "" { .None } else { .Some(said) }
         }
     }

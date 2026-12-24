@@ -3,12 +3,6 @@
 /// value that is refused is told of and the rest still counts.
 namespace scootlaunch.look
 
-@derive(Copy, Eq, Show)
-pub enum Shadow { None, Soft, Deep, Glow }
-
-@derive(Copy, Eq, Show)
-pub enum Motion { Still, EaseOut, Spring }
-
 pub struct Look {
     pub background: scootkit.tile.Color = scootui.draw.geom.rgb(0x1e, 0x1e, 0x2e)
     pub foreground: scootkit.tile.Color = scootui.draw.geom.rgb(0xcd, 0xd6, 0xf4)
@@ -27,11 +21,12 @@ pub struct Look {
     pub font_family: str = ""
     pub font_file: str = ""
     pub icon_theme: str = "Adwaita"
-    pub shadow: Shadow = .None
+    /// In the app's own pixels.
+    pub shadow: Option<scoot_look.Shadow> = .None
+    /// It is a light in the color of the edge.
+    pub glows: bool = false
     pub gradient: bool = false
-    pub motion: Motion = .Still
-    pub motion_ms: i64 = 160
-    pub bounce: f32 = 0.15
+    pub motion: scootkit.timing.Timing = scootkit.timing.Timing { kind: .None, ms: 160, bounce: 1.0 }
     pub app_accent: bool = true
 }
 
@@ -50,145 +45,77 @@ pub fn Look.skin(l: Look) -> scootui.draw.panel.Skin {
 
 pub struct Loaded { pub look: Look, pub notes: Vec<str> = [] }
 
-const MAX_FILE: u64 = 65536
-
+/// The look that is worn. The panel is up for a moment, so it is read when that
+/// opens and not followed after.
 pub fn load() -> Loaded needs { std.sys.Env, std.sys.Fs } {
-    let r = Loaded { look: Look {} }
-    let .Some(dir) = scootui.draw.look.state_dir() else { r.notes.push("no look state dir: no look layer"); return r }
-    let path = "${dir}/look/launch.toml"
-    let text = std.sys.Fs.read_regular_bounded_nofollow(path, MAX_FILE) catch {
-        std.sys.IoError { kind: .NotFound, .. } => { r.notes.push("no ${path}: no look layer"); return r }
-        std.sys.IoError { .. } => { r.notes.push("cannot read ${path}: no look layer"); return r }
+    let reader = scoot_look.Reader.Launcher
+    let .Some(dir) = scoot_look.state_folder(.None) else { return Loaded { look: Look {}, notes: ["no look state dir: no look layer"] } }
+    let path = reader.path(dir)
+    match reader.follow(dir) {
+        .Absent | .Dangling => Loaded { look: Look {}, notes: ["no ${path}: no look layer"] }
+        .Broken { why } if why.starts_with("cannot read ") => Loaded { look: Look {}, notes: ["${why}: no look layer"] }
+        layer => {
+            let r = wear(layer)
+            for i in 0..r.notes.len() { r.notes[i] = "${path}: ${r.notes[i]}" }
+            r
+        }
     }
-    let read = parse(text.view_of())
-    for n in read.notes { r.notes.push("${path}: ${n}") }
-    r.look = read.look.clone()
-    r
 }
 
-/// Its keys in their own order, whatever the file's is.
-priv fn sorted(entries: Vec<toml.Entry>) -> Vec<toml.Entry> {
-    let all = entries.clone()
-    all.sort_by { a, b => std.text.cmp(a.key, b.key) }
-    all
-}
+pub fn parse(text: [u8]) -> Loaded { wear(scoot_look.Reader.Launcher.settings(text)) }
 
-pub fn parse(text: [u8]) -> Loaded {
+priv fn wear(layer: scoot_look.Layer) -> Loaded {
     let r = Loaded { look: Look {} }
-    let table = toml.parse_bytes(text) catch { toml.Error { line, col, msg, .. } => {
-        r.notes.push("does not parse (line ${line}, column ${col}: ${msg}): built-in defaults apply")
-        return r
-    } }
-    let .Table { entries } = table else { return r }
-    for e in sorted(entries) {
-        if e.key != "colors" && e.key != "icons" { r.key(e.key, e.value); continue }
-        let .Table { entries: inside } = e.value else { r.notes.push("`${e.key}` is not a table: skipped"); continue }
-        for i in sorted(inside) { r.key("${e.key}.${i.key}", i.value) }
+    match layer {
+        .Ready { settings, notes } => { r.notes = notes.clone(); r.lay(settings) }
+        .Broken { why } => r.notes.push("${why}: built-in defaults apply")
+        .Absent | .Dangling => {}
     }
     r
 }
 
 /// The reader's own effects, which are the last word on them.
-pub fn Loaded.effects(mut r: Loaded, effects: Vec<toml.Entry>, path: str) {
-    let from = r.notes.len()
-    for e in sorted(effects) { r.key(e.key, e.value) }
-    for i in from..r.notes.len() { r.notes[i] = "${path}: ${r.notes[i]}" }
-}
-
-priv fn Loaded.refuse(mut r: Loaded, key: str, why: str) { r.notes.push("`${key}` refused (apps.scootlaunch[${key}]: ${why}): value ignored") }
-
-priv fn whole(v: toml.Value, from: i64, to: i64) -> Option<i64> { if v is .Int(n) && n >= from && n <= to { .Some(n) } else { .None } }
-
-/// A share of one, written with a point or without.
-priv fn part(v: toml.Value) -> Option<f32> {
-    match v {
-        .Float(f) if f >= 0.0 && f <= 1.0 => .Some(f.to_f32())
-        .Int(0) => .Some(0.0)
-        .Int(1) => .Some(1.0)
-        _ => .None
+pub fn Loaded.effects(mut r: Loaded, effects: [toml.Entry], path: str) {
+    if scoot_look.Reader.Launcher.entries(effects) is .Ready { settings, notes } {
+        for n in notes { r.notes.push("${path}: ${n}") }
+        r.lay(settings)
     }
 }
 
-priv fn Loaded.number(mut r: Loaded, key: str, v: toml.Value, from: i64, to: i64) -> Option<i64> {
-    let n = whole(v, from, to)
-    if n is .None { r.refuse(key, "must be a whole number from ${from} to ${to}") }
-    n
-}
-
-/// The name in `v`, when it is one.
-priv fn Loaded.name(mut r: Loaded, key: str, v: toml.Value) -> str {
-    match v {
-        .Str(s) if scootui.draw.look.is_name(s) => return s.clone()
-        .Str(_) => r.refuse(key, scootui.draw.look.NAMES)
-        _ => r.refuse(key, "must be an identifier string")
-    }
-    ""
-}
-
-priv fn Loaded.key(mut r: Loaded, key: str, v: toml.Value) {
-    if key.starts_with("colors.") { return r.color(key, v) }
-    match key {
-        "font" => { let n = r.name(key, v); if n != "" { r.look.font_family = n } }
-        "icons.theme" => {
-            let n = r.name(key, v)
-            if n == "" { return }
-            if n.contains(" ") { return r.notes.push("`icons.theme` is not an icon theme: value ignored") }
-            r.look.icon_theme = n
-        }
-        "font-file" => match scootui.draw.look.path_fault(v) {
-            .Some(why) => r.notes.push("`font-file` refused (font-file: ${why}): value ignored")
-            .None => if v is .Str(path) { r.look.font_file = path.clone() }
-        }
-        "font-size" => if r.number(key, v, 1, 256) is .Some(n) { r.look.font_size = n.to_f32() }
-        "font-weight" => if r.number(key, v, 100, 900) is .Some(n) { r.look.weight = n }
-        "radius" => if r.number(key, v, 0, 64) is .Some(n) { r.look.radius = n }
-        "motion-duration-ms" => if r.number(key, v, 0, 1000) is .Some(n) { r.look.motion_ms = n }
-        "opacity" => if part(v) is .Some(p) { r.look.opacity = p } else { r.refuse(key, "must be a number from 0 (transparent) to 1 (opaque)") }
-        "motion-bounce" => if part(v) is .Some(p) { r.look.bounce = p } else { r.refuse(key, "must be a number from 0 to 1") }
-        "shadow" => match v {
-            .Str("none") => r.look.shadow = .None
-            .Str("soft") => r.look.shadow = .Soft
-            .Str("deep") => r.look.shadow = .Deep
-            .Str("glow") => r.look.shadow = .Glow
-            _ => r.refuse(key, "must be one of none, soft, deep, glow")
-        }
-        "fill" => match v {
-            .Str("solid") => r.look.gradient = false
-            .Str("gradient") => r.look.gradient = true
-            _ => r.refuse(key, "must be one of solid, gradient")
-        }
-        "motion" => match v {
-            .Str("none") => r.look.motion = .Still
-            .Str("ease-out") => r.look.motion = .EaseOut
-            .Str("spring") => r.look.motion = .Spring
-            _ => r.refuse(key, "must be one of none, ease-out, spring")
-        }
-        "app-accent" => if v is .Bool(b) { r.look.app_accent = b } else { r.refuse(key, "must be a boolean") }
-        _ => r.notes.push("`${key}` is not a launcher look key: skipped")
+priv fn Loaded.lay(mut r: Loaded, settings: [scoot_look.Setting]) {
+    for s in settings {
+        if s.key == "icons.theme" && s.text().contains(" ") { r.notes.push("`icons.theme` is not an icon theme: value ignored") } else { r.look.set(s) }
     }
 }
 
-priv fn Loaded.color(mut r: Loaded, key: str, v: toml.Value) {
-    let known = match key {
-        "colors.background" | "colors.foreground" | "colors.dim" | "colors.accent" | "colors.urgent" | "colors.surface" | "colors.hover" | "colors.focus" | "colors.border" | "colors.accent-fg" | "colors.selection" | "colors.selection-text" | "colors.match" => true
-        _ => false
-    }
-    if !known { return r.notes.push("`${key}` is not a launcher look key: skipped") }
-    let color: Option<scootkit.tile.Color> = if v is .Str(text) { scootui.draw.look.hex(std.bytes.of_str(text)) } else { .None }
-    let .Some(c) = color else { return r.refuse(key, "must be exactly #rrggbb") }
-    match key {
-        "colors.background" | "colors.selection-text" => r.look.background = c
-        "colors.foreground" => r.look.foreground = c
-        "colors.dim" => r.look.dim = c
-        "colors.accent" => r.look.accent = c
-        "colors.urgent" => r.look.urgent = c
-        "colors.surface" => r.look.surface = c
-        "colors.hover" | "colors.match" => r.look.found = c
-        "colors.focus" => r.look.focus = c
-        "colors.accent-fg" => r.look.accent_fg = .Some(c)
-        "colors.selection" => r.look.selection = .Some(c)
+priv fn Look.set(mut l: Look, s: scoot_look.Setting) {
+    let color = scootui.draw.look.ink(s.tint().color)
+    match s.key {
+        "colors.background" | "colors.selection-text" => l.background = color
+        "colors.foreground" => l.foreground = color
+        "colors.dim" => l.dim = color
+        "colors.accent" => l.accent = color
+        "colors.urgent" => l.urgent = color
+        "colors.surface" => l.surface = color
+        "colors.hover" | "colors.match" => l.found = color
+        "colors.focus" => l.focus = color
+        "colors.accent-fg" => l.accent_fg = .Some(color)
+        "colors.selection" => l.selection = .Some(color)
+        "font" => l.font_family = s.text()
+        "font-file" => l.font_file = s.text()
+        "font-size" => l.font_size = s.whole().to_f32()
+        "font-weight" => l.weight = s.whole()
+        "icons.theme" => l.icon_theme = s.text()
+        "opacity" => l.opacity = s.share().to_f32()
+        "radius" => l.radius = s.whole()
+        "shadow" => { l.shadow = scoot_look.shadow(s.text()); l.glows = s.text() == "glow" }
+        "fill" => l.gradient = s.text() == "gradient"
+        "motion" => l.motion.kind = match s.text() { "ease-out" => .EaseOut, "spring" => .Spring, _ => .None }
+        "motion-duration-ms" => l.motion.ms = s.whole().to_u32()
+        "motion-bounce" => l.motion.bounce = s.share()
+        "app-accent" => l.app_accent = s.on()
         // The panel's border is the focus color.
-        _ => ()
+        _ => {}
     }
 }
 
@@ -205,7 +132,6 @@ pub fn Look.options(mut l: Look, a: scootlaunch.args.Args) {
 /// An option's color and alpha. `args` let only these forms through.
 pub fn color(a: scootlaunch.args.Args, f: scootlaunch.args.Flag) -> Option<(scootkit.tile.Color, u32)> {
     let .Some(said) = a.value(f) else { return .None }
-    let .Some(c) = scootui.draw.look.hex(std.bytes.of_str("#${said[..6]}")) else { return .None }
-    let .Some(alpha) = scootui.draw.look.hex(std.bytes.of_str("#0000${said[6..]}")) else { return .None }
-    .Some((c, alpha.b.to_u32()))
+    let .Some(p) = scoot_look.paint("#${said}") else { return .None }
+    .Some((scootui.draw.look.ink(p.color), p.alpha.to_u32()))
 }

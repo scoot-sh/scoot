@@ -1,4 +1,5 @@
 use super::*;
+use scoot_rt::test_support::{hang_up, wait_for_hang_up};
 
 fn all(input: &[u8]) -> Vec<Result<String, String>> {
     let mut answers = Answers::new(input);
@@ -232,6 +233,7 @@ fn a_file_is_exhausted_at_its_end_and_a_pipe_at_hangup() {
 
     let (reader, mut writer) = std::io::pipe().expect("pipe");
     writer.write_all(b"x\n").expect("writes");
+    let probe = reader.try_clone().expect("a second handle");
     let mut answers = Answers::new(File::from(std::os::fd::OwnedFd::from(reader)));
     answers.next_answer().expect("x");
     assert!(
@@ -239,6 +241,7 @@ fn a_file_is_exhausted_at_its_end_and_a_pipe_at_hangup() {
         "the writer is open: unknown, not exhausted"
     );
     drop(writer);
+    wait_for_hang_up(&probe);
     assert!(answers.exhausted(), "hung up with nothing left");
 }
 
@@ -251,7 +254,7 @@ fn a_socket_is_exhausted_once_its_peer_closes_or_shuts_down() {
     ours.write_all(b"x\ny\n").expect("writes");
     let mut answers = Answers::new(File::from(std::os::fd::OwnedFd::from(theirs)));
     answers.next_answer().expect("x");
-    drop(ours);
+    hang_up(ours);
     assert!(!answers.exhausted(), "a line is still unread");
     answers.next_answer().expect("y");
     assert!(answers.exhausted(), "closed with nothing unread");
@@ -290,9 +293,11 @@ fn prefetch_finds_an_unusable_answer_before_any_prompt() {
 #[test]
 fn prefetch_never_waits_on_an_open_empty_pipe() {
     let (reader, writer) = std::io::pipe().expect("pipe");
+    let probe = reader.try_clone().expect("a second handle");
     let mut answers = Answers::new(File::from(std::os::fd::OwnedFd::from(reader)));
     assert_eq!(answers.prefetch().expect("no wait"), Prefetch::Unknown);
     drop(writer);
+    wait_for_hang_up(&probe);
     assert_eq!(answers.prefetch().expect("hung up"), Prefetch::Exhausted);
 }
 

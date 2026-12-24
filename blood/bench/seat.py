@@ -9,7 +9,6 @@ With --rust the scenes that Rust is known to do in another way are left out.
 KEEP=1 keeps the folders with the logs.
 """
 import array
-import glob
 import importlib.util
 import os
 import random
@@ -370,6 +369,14 @@ def stubborn_card():
     r.machine.move(50, 60)
     time.sleep(3)
     r.same("DP-1")
+    # One that says no for good is asked again now and then, not all the time.
+    r.machine.refused.clear()
+    r.machine.refuse("PAGE_FLIP", 16, 10**6)
+    r.machine.move(20, 10)
+    time.sleep(3)
+    asked = len(r.machine.refused)
+    print("     asked", asked, "times in three seconds")
+    need(2 <= asked <= 20, f"a card that says no was asked {asked} times in three seconds")
 
 
 @blood_only("Rust waits for the answer for ever")
@@ -1064,7 +1071,8 @@ def desktop():
     with open(at + "/config/scoot/bar.toml", "w") as f:
         f.write('left = ["workspaces"]\ncenter = ["window-title"]\nright = []\n')
     # Fonts are found by way of /run on NixOS, which the box has not.
-    font = ["--font", glob.glob("/nix/store/*/share/fonts/truetype/DejaVuSans.ttf")[0]]
+    font = ["--font", os.environ.get("SCOOT_TEST_FONTS", "") + "/dejavu/DejaVuSans.ttf"]
+    need(os.path.isfile(font[1]), "no " + font[1] + ": `nix develop .#blood-ci` sets SCOOT_TEST_FONTS")
     run("scootbar", apps + "/scootbar", "daemon", *font)
     r.until(lambda: usable("DP-1") < 720, "the bar is there")
     r.foot("one")

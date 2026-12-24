@@ -956,8 +956,12 @@
           blood = pkgs.mkShell {
             inputsFrom = [ default ];
             nativeBuildInputs = [ (pkgs.callPackage ./nix/blood.nix { }) ];
+            SCOOT_TEST_FONTS = (bloodApps pkgs).testFonts;
+            # /tmp, as a socket's path has 107 bytes at most: nix develop's own
+            # folder is too long for the tests'.
             # Blood never empties the cache that all checkouts share.
             shellHook = ''
+              export TMPDIR=/tmp
               blood cache prune --max-gb 1 > /dev/null 2>&1 || true
             '';
           };

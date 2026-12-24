@@ -1,8 +1,8 @@
 # Sourced by the lock's scripts: a headless scoot of their own, in folders of
 # their own. Nothing here may reach the session of who runs it.
 # SCOOT names another compositor than the Rust one, which is still who asks.
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 S=${SCOOT:-$HOME/bar-rust-target/release/scoot}
-FONT=${FONT:-/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf}
 
 # session WIDTH HEIGHT OUTPUTS
 session() {
@@ -22,6 +22,9 @@ session() {
   mine || exit 9
 }
 
+# there PROGRAM...: two that cannot start look the same, and prove nothing.
+there() { local p; for p in "$@"; do [ -x "$p" ] || { echo "no program $p: not run" >&2; exit 9; }; done; }
+
 # Asked before every start of a locker: is this the private session?
 mine() {
   case "$XDG_RUNTIME_DIR" in /tmp/blood-ui-run.*) ;; *) echo "not a private session: not locking" >&2; return 1;; esac
@@ -30,9 +33,10 @@ mine() {
 }
 
 # lock PROGRAM [ARGUMENT...]: starts a locker; its pid is in L.
+# BARE leaves the choice of the font to it.
 lock() {
   mine || exit 9
-  "$@" --font $FONT > $XDG_RUNTIME_DIR/lock.log 2>&1 &
+  { if [ -n "${BARE:-}" ]; then exec "$@"; else exec "$@" --font $FONT; fi; } > $XDG_RUNTIME_DIR/lock.log 2>&1 &
   L=$!
 }
 

@@ -1,0 +1,204 @@
+/// What the bar goes by: the user's own settings, or the built-in bar's, and
+/// under them those of the look that is worn. Both are laid together as written
+/// and then read as one file, so no setting has a second way in.
+namespace scootbar.config
+
+/// What was last read and is lived by. A change of look alone lays the new one
+/// under this and reads no file of the user's: their edits wait for a reload.
+pub struct Basis {
+    priv root: toml.Value
+    /// The config file; empty when there is no place for one.
+    priv path: str
+    /// There was no file. Over the built-in bar a look has the last word, over
+    /// the user's file never.
+    priv built_in: bool
+    /// Whether a look was found.
+    priv worn: bool = false
+}
+
+pub struct Fresh {
+    pub config: Config
+    pub basis: Basis
+    /// What to tell the user about the look.
+    pub notes: Vec<str> = []
+    priv settings: Vec<scoot_look.Setting> = []
+    priv from: str = ""
+}
+
+/// Where a look's settings were sought and what was there.
+priv enum Layer {
+    /// There is no place to look.
+    Nowhere
+    Missing { path: str }
+    Dangling { path: str }
+    Ready { path: str, settings: Vec<scoot_look.Setting> }
+}
+
+/// Reads what a bar starts with. A look that cannot be used is left out.
+pub fn start(given: Option<str>) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let (basis, alone) = user(given, true)?
+    try {
+        match layer(basis)? {
+            .Nowhere | .Missing { .. } => {}
+            .Dangling { path } => return bare(basis, alone, ["look layer: ${path} is a dangling link, starting without a look layer"])
+            .Ready { path, settings } => return dressed(basis, path, settings)?
+        }
+        bare(basis, alone, [])
+    } catch { Refused { why } => bare(basis, alone, [why]) }
+}
+
+/// Reads all of it again.
+pub fn again(given: Option<str>, was: Basis) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let (basis, alone) = user(given, false)?
+    match layer(basis)? {
+        .Nowhere => bare(basis, alone, [])
+        .Missing { path } => bare(basis, alone, if was.worn { ["look layer ${path} is gone, reloading without a look layer"] } else { [] })
+        .Dangling { path } => bare(basis, alone, ["look layer: ${path} is a dangling link, reloading without a look layer"])
+        .Ready { path, settings } => dressed(basis, path, settings)?
+    }
+}
+
+/// Reads the look alone again. Anything amiss, and the bar stays as it is.
+pub fn relook(was: Basis) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    match layer(was)? {
+        .Nowhere => fail Refused { why: "no look layer is configured, refusing the look-scoped reload" }
+        .Missing { path } => fail Refused { why: "look layer ${path} is missing, refusing: the running bar stands" }
+        .Dangling { path } => fail Refused { why: "look layer ${path} is a dangling link, refusing: the running bar stands" }
+        .Ready { path, settings } => dressed(was, path, settings)?
+    }
+}
+
+priv fn bare(b: Basis, move c: Config, move notes: Vec<str>) -> Fresh { Fresh { config: c, basis: Basis { root: b.root.clone(), path: b.path.clone(), built_in: b.built_in }, notes } }
+
+priv fn dressed(b: Basis, path: str, settings: [scoot_look.Setting]) -> Fresh needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    let c = try {
+        let c = of_table(lay(b.root, settings, b.built_in))?
+        c.arts.open()?
+        c
+    } catch { Refused { why } => fail Refused { why: "look layer: ${path}: ${why}" } }
+    let kept: Vec<scoot_look.Setting> = []
+    for s in settings { kept.push(scoot_look.Setting { key: s.key.clone(), value: s.value.clone() }) }
+    Fresh { config: c, basis: Basis { root: b.root.clone(), path: b.path.clone(), built_in: b.built_in, worn: true }, settings: kept, from: path.clone() }
+}
+
+/// The command line's settings go over the user's and the look's.
+pub fn Fresh.over(mut f: Fresh, given: [scootbar.flags.Given]) fails { scootbar.flags.Usage } { over(mut f.config, given, f.basis.root, !f.basis.built_in)? }
+
+/// Whether the look named a font and the user none.
+pub fn Fresh.lent_font(f: Fresh) -> bool { f.settings.any({ s => is_font(s.key) && !has(f.basis.root, s.key) }) }
+
+/// The same without the look's fonts, which cannot be used for `why`.
+pub fn Fresh.without_font(f: Fresh, why: str) -> Fresh needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    let rest: Vec<scoot_look.Setting> = []
+    for s in f.settings { if !is_font(s.key) { rest.push(scoot_look.Setting { key: s.key.clone(), value: s.value.clone() }) } }
+    let g = dressed(f.basis, f.from, rest)?
+    g.notes.push("look layer: its font fails to load (${why}), the layer's font is dropped")
+    g
+}
+
+priv fn is_font(key: str) -> bool { key == "bar.font" || key == "bar.fallback-fonts" }
+
+/// Reads `given`, or the default file. Only at the `start` may that one be
+/// absent: a reload that lost its file keeps the bar as it is.
+priv fn user(given: Option<str>, start: bool) -> (Basis, Config) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let path = if given is .Some(p) { p.clone() } else { default_path() ?? "" }
+    let nowhere = path == "" && given is .None
+    if nowhere && !start { fail Refused { why: "no config file to reload: no usable config home, start with `--config PATH`" } }
+    let found: Option<Vec<u8>> = if nowhere { .None } else {
+        try { .Some(read(path)?) } catch {
+            std.os.Errno { code } => {
+                if !(start && given is .None && code == std.os.ENOENT) { fail Refused { why: "${path}: ${std.os.Errno.message(std.os.Errno { code })}" } }
+                .None
+            }
+            Refused { why } => fail Refused { why: "${path}: ${why}" }
+        }
+    }
+    let .Some(bytes) = found else { return (Basis { root: tree(std.bytes.of_str(OURS))?, path, built_in: true }, built_in()) }
+    try {
+        let root = tree(bytes)?
+        let c = of_table(root)?
+        c.arts.open()?
+        c.source = bytes.clone()
+        (Basis { root, path: path.clone(), built_in: false }, c)
+    } catch { Refused { why } => fail Refused { why: "${path}: ${why}" } }
+}
+
+/// The look's settings: from the file the user's config names, else from the
+/// look that is worn.
+priv fn layer(b: Basis) -> Layer needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    if at(b.root, "look.layer") is .Some(value) {
+        let path = fixed(value, b.path)?
+        let bytes = try { read(path)? } catch {
+            std.os.Errno { code } => fail Refused { why: "look layer ${path}: ${std.os.Errno.message(std.os.Errno { code })}" }
+            Refused { why } => fail Refused { why: "look layer: ${path}: ${why}" }
+        }
+        return found(path, scoot_look.Reader.Bar.settings(bytes))?
+    }
+    let .Some(state) = scoot_look.state_folder(.None) else { return .Nowhere }
+    found(scoot_look.Reader.Bar.path(state), scoot_look.Reader.Bar.follow(state))?
+}
+
+priv fn found(path: str, what: scoot_look.Layer) -> Layer fails { Refused } {
+    match what {
+        .Absent => .Missing { path: path.clone() }
+        .Dangling => .Dangling { path: path.clone() }
+        .Broken { why } => {
+            let twice = "cannot read ${path}: "
+            fail Refused { why: "look layer ${path}: ${if why.starts_with(twice) { why[twice.len()..] } else { why }}" }
+        }
+        .Ready { settings, .. } => .Ready { path: path.clone(), settings: settings.clone() }
+    }
+}
+
+/// The path `look.layer` gives, from the folder of the config file on.
+priv fn fixed(value: toml.Value, config: str) -> str fails { Refused } {
+    let .Str { v } = value else { fail Refused { why: "`look.layer` takes a path to a look layer file" } }
+    if v == "" || v.contains("\0") { fail Refused { why: "`look.layer` takes a path to a look layer file, not `${v}`" } }
+    if v.starts_with("/") { return v.clone() }
+    let folder = std.path.parent(config) ?? ""
+    if folder == "" { fail Refused { why: "`look.layer` is relative but no config file directory resolves it" } }
+    std.path.join(folder, v)
+}
+
+/// A key's table and option.
+priv fn halves(key: str) -> (str, str) {
+    let dot = std.bytes.of_str(key).find_index({ b => b == '.' }) ?? return (key.clone(), "")
+    (key[..dot].clone(), key[dot + 1..].clone())
+}
+
+/// What `table.option` is in `root`.
+priv fn at(root: toml.Value, key: str) -> Option<toml.Value> {
+    let (table, option) = halves(key)
+    let .Some(inner) = root.get(table) else { return .None }
+    inner.get(option)
+}
+
+priv fn has(root: toml.Value, key: str) -> bool { at(root, key) is .Some(_) }
+
+/// `root` with `settings` under it; or over it, if they `win`. A drawing is as
+/// good as a glyph: a module has one icon, whoever sets it.
+fn lay(root: toml.Value, settings: [scoot_look.Setting], win: bool) -> toml.Value {
+    let .Table { entries } = root else { return root.clone() }
+    let tables = entries.clone()
+    let chosen = if win { copies(settings) } else { scoot_look.under(copies(settings), { key => has(root, key) || has(root, "${key}-path") || has(root, "${key}-image") }) }
+    for s in chosen {
+        let (table, option) = halves(s.key)
+        let n = tables.find_index({ t => t.key == table }) ?? tables.len()
+        if n == tables.len() { tables.push(toml.Entry { key: table.clone(), value: .Table { entries: [] } }) }
+        // What the user has there instead of a table is refused as it is read.
+        let .Table { entries: inner } = tables[n].value else { continue }
+        let options = inner.clone()
+        // The look's glyph stands in for a drawing of the built-in bar.
+        let drawn = if win { "${option}-path" } else { "" }
+        options.retain { o => o.key != option && o.key != drawn }
+        options.push(toml.Entry { key: option.clone(), value: s.value.clone() })
+        tables[n].value = .Table { entries: options }
+    }
+    .Table { entries: tables }
+}
+
+priv fn copies(settings: [scoot_look.Setting]) -> Vec<scoot_look.Setting> {
+    let out: Vec<scoot_look.Setting> = []
+    for s in settings { out.push(scoot_look.Setting { key: s.key.clone(), value: s.value.clone() }) }
+    out
+}

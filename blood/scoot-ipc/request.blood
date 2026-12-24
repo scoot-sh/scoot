@@ -10,40 +10,51 @@ pub const SCREENSHOT_CURSOR_DEFAULT: bool = true
 @derive(Eq)
 pub enum OutputTarget { Id(u64), Name(str) }
 
+impl Json for OutputTarget {
+    fn put(x: OutputTarget, mut out: std.bytes.Bytes) { match x { .Id(id) => out.push_u64(id), .Name(name) => std.json.push_str(mut out, name) } }
+    fn read(node: std.json.DocNode, _skip: u64, _says: str) -> OutputTarget fails { Wrong } {
+        if node.as_str() is .Some(name) { return .Name(name) }
+        if node.is_number() && number(node) is .Whole(id) { return .Id(id) }
+        fail Wrong { why: "data did not match any variant of untagged enum OutputTarget" }
+    }
+}
+
+@derive(ipc.Word, ipc.Json)
+@ipc.Json(tag: "type")
 pub enum Request {
     Version
     Outputs
     Windows
     Action(Action)
-    Screenshot { output: Option<u64>, cursor: Option<bool> }
+    Screenshot { output: Option<u64>, cursor: Option<bool> = .None }
     PointerMove { x: f64, y: f64 }
     PointerButton { button: PointerButton, pressed: bool }
     /// Move, press and release in one step.
-    Click { x: f64, y: f64, button: PointerButton }
+    Click { x: f64, y: f64, button: PointerButton = .Left }
     Scroll { dx: f64, dy: f64 }
-    Key(KeyCombo)
-    Type(str)
+    Key { keys: KeyCombo }
+    Type { text: str }
     WaitIdle { quiet_ms: u64, timeout_ms: u64 }
     /// Three tags, not one with options: an older server would ignore an
     /// option and reload what it was told to leave alone.
     Reload
     ReloadLook
     ReloadWaitWallpaper
-    Subscribe(Vec<EventKind>)
+    Subscribe { events: Vec<EventKind> }
     /// `output` is `.None` for all of them.
     OutputPower { output: Option<u64>, powered: bool }
     /// `scale` is `.None` to go back to the config's.
-    OutputScale { output: OutputTarget, scale: Option<f64> }
+    OutputScale { output: OutputTarget, @ipc.Json(must, null) scale: Option<f64> }
     Keyboard
     Locked
     Switcher
     Binds
-    LookApply { name: str, for_ms: Option<u64> }
+    LookApply { name: str, for_ms: Option<u64> = .None }
     Looks
-    ShortcutRegister { app_id: str, shortcut_id: str, preferred_trigger: Option<str>, description: Option<str> }
+    ShortcutRegister { app_id: str, shortcut_id: str, preferred_trigger: Option<str> = .None, description: Option<str> = .None }
     ShortcutUnregister { app_id: str, shortcut_id: str }
     Shortcuts
     /// `combo` is `.None` to unbind.
-    ShortcutBind { app_id: str, shortcut_id: str, combo: Option<KeyCombo> }
-    Toast { source: str, message: Option<str>, value: Option<u32>, max: Option<u32>, muted: bool }
+    ShortcutBind { app_id: str, shortcut_id: str, @ipc.Json(must, null) combo: Option<KeyCombo> }
+    Toast { source: str, message: Option<str> = .None, value: Option<u32> = .None, max: Option<u32> = .None, muted: bool = false }
 }

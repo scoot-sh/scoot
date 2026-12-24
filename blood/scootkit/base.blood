@@ -16,3 +16,13 @@ pub fn runtime_dir() -> str needs { std.sys.Env } {
     if dir != "" { return dir }
     "/run/user/${std.os.current_euid() ?? 0}"
 }
+
+/// Fills the places of the standard input, output and error that whoever
+/// started us left closed. Else the first files we open land there, and what
+/// we print goes into a client's socket. Before all else in `main`.
+pub fn keep_std() needs { std.os.Libc } {
+    while true {
+        let fd = try { std.os.into_raw(std.os.open("/dev/null", std.os.O_RDWR, 0)?) } catch { std.os.Errno { .. } => return }
+        if fd > 2 { std.os.close_quiet(std.os.from_raw(fd)); return }
+    }
+}

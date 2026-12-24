@@ -24,7 +24,7 @@ pub struct Dress {
     pub padding: i64
     pub cast: scootkit.depth.Cast
     pub shade: scootkit.tile.Color
-    pub timing: scootbar.slide.Timing
+    pub timing: scootkit.timing.Timing
 }
 
 const BLACK: scootkit.tile.Color = scootkit.tile.Color { r: 0, g: 0, b: 0 }
@@ -56,7 +56,7 @@ pub fn Dress.for_tip(d: Dress, background: scootkit.tile.Color) -> Dress {
     t.fill = scootkit.depth.even(background)
     t.alpha = 255
     t.cast = scootkit.depth.Cast { down: 0, blur: 0, alpha: 0 }
-    t.timing = scootbar.slide.STILL
+    t.timing = scootkit.timing.Timing {}
     t
 }
 
@@ -86,12 +86,14 @@ pub fn Canvas.strip(c: Canvas, i: u64, y: i64, scroll: i64) -> scootkit.tile.Spa
 pub struct Brush {
     priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
     priv line: Vec<u8> = []
+    /// The shadow in the squares of round corners.
+    priv under: Vec<u32> = []
 }
 
 pub fn Brush.new() -> Brush { Brush {} }
 
 /// Paints `rows` of the surface, the card at `y`, into `shared`.
-pub fn Brush.paint(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
+pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
     let most = std.num.max(BAND / (c.width * 4), 1)
     let lo = rows.lo
     while lo < rows.hi {
@@ -104,12 +106,13 @@ pub fn Brush.paint(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas,
 }
 
 /// One band, its first row at row `from` of the surface.
-priv fn Brush.band(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, from: i64) needs { std.os.Libc } {
+priv fn Brush.band(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, from: i64) needs { std.os.Libc } {
     let p = c.plan
     let across = scootkit.tile.Span { lo: c.x, hi: c.x + p.width }
     let card = scootkit.depth.card(across, scootkit.tile.Span { lo: y - from, hi: y - from + p.height }, c.radius)
     scootkit.depth.clear(mut b.tile)
     scootkit.depth.shadow(mut b.tile, card, c.cast, d.shade)
+    keep_corners(b.tile, card, mut b.under)
     scootkit.depth.lay(mut b.tile, card, d.fill, d.alpha)
     scootkit.depth.outline(mut b.tile, card, p.frame, d.hairline.color, d.hairline.alpha)
     scootkit.depth.edge_light(mut b.tile, card, p.frame, d.highlight.color, d.highlight.alpha)
@@ -119,10 +122,10 @@ priv fn Brush.band(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas,
         if top + p.tall <= y || top >= y + p.height || top + p.tall <= from || top >= from + b.tile.height { continue }
         b.row(mut t, d, c, s, h, i, y, top, from)
     }
-    trim(mut b.tile, card, p.frame, scootkit.depth.mix(d.fill.bottom, d.hairline.color, d.hairline.alpha), d.fill.bottom)
+    trim(mut b.tile, card, p.frame, d, b.under)
 }
 
-priv fn Brush.row(mut b: Brush, mut t: scootkit.font.Text, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, i: u64, y: i64, top: i64, from: i64) needs { std.os.Libc } {
+priv fn Brush.row(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, i: u64, y: i64, top: i64, from: i64) needs { std.os.Libc } {
     let (p, row) = (c.plan, s.rows[i])
     let lo = c.x + p.frame + p.pad
     let clip = scootkit.tile.Span { lo, hi: std.num.max(c.x + p.width - p.frame - p.pad, lo) }
@@ -160,21 +163,48 @@ priv fn Brush.slider(mut b: Brush, d: Dress, c: Canvas, at: i64, top: i64, from:
     b.tile.pill(scootkit.tile.Span { lo: left, hi: left + knob }, scootkit.tile.Span { lo: middle - knob / 2, hi: middle - knob / 2 + knob }, knob / 2, d.foreground)
 }
 
-/// Cuts what the rows drew beyond round corners off again. The corners become the
-/// frame's color, solid, whatever was under them: as the Rust bar has it.
-priv fn trim(mut t: scootkit.tile.Tile, c: scootkit.depth.Card, frame: i64, edge: scootkit.tile.Color, fill: scootkit.tile.Color) {
+/// Column `i` of the `2 * c.radius` that the squares of a row's two corners have.
+priv fn corner(c: scootkit.depth.Card, i: i64) -> i64 { if i < c.radius { c.x.lo + i } else { c.x.hi - 1 - (i - c.radius) } }
+
+priv fn has_corners(c: scootkit.depth.Card, y: i64) -> bool { y < c.y.lo + c.radius || y >= c.y.hi - c.radius }
+
+/// Notes what is in the squares of the corners, for `trim`.
+priv fn keep_corners(t: scootkit.tile.Tile, c: scootkit.depth.Card, mut into: Vec<u32>) {
+    into.clear()
+    for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
+        if !has_corners(c, y) { continue }
+        for i in 0..2 * c.radius {
+            let x = corner(c, i)
+            into.push(if x < t.span.lo || x >= t.span.hi { 0 } else { t.pixel(x, y) })
+        }
+    }
+}
+
+/// A color's bytes as a tile has them, at `alpha`.
+priv fn bytes(c: scootkit.tile.Color, alpha: u32) -> [u32; 4] { [(c.b.to_u32() * alpha + 127) / 255, (c.g.to_u32() * alpha + 127) / 255, (c.r.to_u32() * alpha + 127) / 255, alpha] }
+
+/// Cuts what the rows drew beyond round corners off again: there is only the frame,
+/// and `under` it what `keep_corners` found.
+priv fn trim(mut t: scootkit.tile.Tile, c: scootkit.depth.Card, frame: i64, d: Dress, under: [u32]) {
     if c.radius == 0 { return }
     let inside = scootkit.depth.card(scootkit.tile.Span { lo: c.x.lo + frame, hi: c.x.hi - frame }, scootkit.tile.Span { lo: c.y.lo + frame, hi: c.y.hi - frame }, c.radius - frame)
-    let (old, new): ([u32; 4], [u32; 4]) = ([edge.b.to_u32(), edge.g.to_u32(), edge.r.to_u32(), 255], [fill.b.to_u32(), fill.g.to_u32(), fill.r.to_u32(), 255])
+    let (line, old, new) = (d.hairline, bytes(d.fill.bottom, d.alpha), bytes(d.fill.bottom, d.alpha))
+    let hair = bytes(line.color, 255)
+    for k: u64 in 0..4 { old[k] = (old[k] * (255 - line.alpha) + hair[k] * line.alpha + 127) / 255 }
+    let n: u64 = 0
     for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
-        if y >= c.y.lo + c.radius && y < c.y.hi - c.radius { continue }
+        if !has_corners(c, y) { continue }
         for i in 0..2 * c.radius {
-            let x = if i < c.radius { c.x.lo + i } else { c.x.hi - 1 - (i - c.radius) }
+            let below = under[n]
+            n += 1
+            let x = corner(c, i)
             if x < t.span.lo || x >= t.span.hi { continue }
             let (all, whole) = (scootkit.tile.covered(x, y, c.x, c.y, c.radius), scootkit.tile.covered(x, y, inside.x, inside.y, inside.radius))
             if all == 255 && whole == 255 { continue }
             let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
-            for k: u64 in 0..4 { t.pixels[at + k] = ((new[k] * whole + (old[k] * all + 127) / 255 * (255 - whole) + 127) / 255).to_u8() }
+            let card: [u32; 4] = [0; 4]
+            for k: u64 in 0..4 { card[k] = (new[k] * whole + (old[k] * all + 127) / 255 * (255 - whole) + 127) / 255 }
+            for k: u64 in 0..4 { t.pixels[at + k] = (card[k] + ((below >> (k * 8).to_u32() & 0xff) * (255 - card[3]) + 127) / 255).to_u8() }
         }
     }
 }

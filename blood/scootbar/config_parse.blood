@@ -16,34 +16,9 @@ pub fn default_path() -> Option<str> needs { std.sys.Env } {
     if home == "" { .None } else { .Some("${home}/.config/scoot/bar.toml") }
 }
 
-/// Reads `given`, or the default file. Only at the `start` may that one be
-/// absent: a reload that lost its file keeps the bar as it is.
-pub fn load(given: str, start: bool) -> Config needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
-    let path = given.clone()
-    if path == "" {
-        let .Some(found) = default_path() else { return built_in() }
-        path = found
-    }
-    let bytes = try { read(path)? } catch {
-        std.os.Errno { code } => {
-            if start && given == "" && code == std.os.ENOENT { return built_in() }
-            let said = std.os.Errno.message(std.os.Errno { code })
-            fail Refused { why: "${path}: ${said}" }
-        }
-        Refused { why } => fail Refused { why: "${path}: ${why}" }
-    }
-    let c = try {
-        let read = parse(bytes)?
-        read.arts.open()?
-        read
-    } catch { Refused { why } => fail Refused { why: "${path}: ${why}" } }
-    c.source = bytes
-    c
-}
-
 /// The whole of a regular file, bounded. Opened without blocking, so a FIFO
 /// cannot hold the bar.
-priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
+fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
     let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
     defer std.os.close_quiet(move fd)
     let regular = try { std.sys.Fs.stat_fd(fd)?.kind is .File } catch { std.sys.IoError { .. } => false }
@@ -58,10 +33,16 @@ priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std
 pub const SECTIONS: [(str, scootbar.layout.Section); 3] = [("left", .Left), ("center", .Center), ("right", .Right)]
 const KINDS: [(str, scootbar.custom.Kind); 4] = [("button", .Button), ("push", .Push), ("bell", .Bell), ("exec", .Exec)]
 
-pub fn parse(bytes: [u8]) -> Config fails { Refused } {
-    let root = try { toml.parse_bytes(bytes)? } catch {
+pub fn parse(bytes: [u8]) -> Config fails { Refused } { of_table(tree(bytes)?)? }
+
+fn tree(bytes: [u8]) -> toml.Value fails { Refused } {
+    try { toml.parse_bytes(bytes)? } catch {
         toml.Error { line, msg, .. } => fail Refused { why: "line ${line}: ${msg}" }
     }
+}
+
+/// Reads a whole file's settings, whether it is one or a look lies under it.
+fn of_table(root: toml.Value) -> Config fails { Refused } {
     let c = plain()
     let .Table { entries } = root else { return c }
     // What the file defines, before anything places it.
@@ -79,6 +60,11 @@ pub fn parse(bytes: [u8]) -> Config fails { Refused } {
     for e in entries {
         if is_section(e.key) || KINDS.any({ k => k.0 == e.key }) || e.key == "output" || e.key == "outputs" || e.key == "effects" { continue }
         let .Table { entries: inner } = e.value else { return unknown(e.key)? }
+        if e.key == "look" {
+            // Where the look comes from: `worn` reads that.
+            for i in inner { if i.key != "layer" { return unknown("look.${i.key}")? } }
+            continue
+        }
         let takes = c.take_drawing(e.key, inner)?
         for i in inner { if !takes || !is_drawing(i.key) { c.set(e.key, i.key, "${e.key}.${i.key}", i.value)? } }
     }

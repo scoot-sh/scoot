@@ -6,9 +6,8 @@ pub struct No { pub why: str }
 
 pub struct Claim {
     pub listener: i32
-    priv path: str
-    /// Held until the program ends.
-    priv lock: i32
+    /// Until the program ends.
+    priv held: scootkit.claim.Held
 }
 
 priv const WAIT_MS: u64 = 2000
@@ -33,42 +32,34 @@ pub fn path() -> str needs { std.sys.Env } fails { No } {
     p
 }
 
-/// Takes the display for this panel. None when there was one, which closes.
-pub fn claim(path: str) -> Option<Claim> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { No } {
-    if tell(path)? { return .None }
-    let lock_path = "${path[..path.len() - 5]}.lock"
-    let end = std.sys.Clock.now() + WAIT_MS * 1_000_000
-    let lock = loop {
-        let got: i32 = try { std.os.into_raw(std.os.lock_file(lock_path)?) } catch { std.os.Errno { code } => {
-            if code != std.os.EAGAIN { fail No { why: "cannot open ${lock_path}: ${scootlaunch.files.told(code)}" } }
-            -1
-        } }
-        if got >= 0 { break got }
-        // Another is just opening: it is told once it listens.
-        if tell(path)? { return .None }
-        if std.sys.Clock.now() >= end { fail No { why: "another opener holds ${lock_path} but no panel answered within ${WAIT_MS / 1000}s; refusing to yield silently" } }
-        std.sys.Clock.sleep(std.time.millis(20))
-    }
-    errdefer std.os.close_quiet(std.os.from_raw(lock))
-    // It may have opened since we asked.
-    if tell(path)? { std.os.close_quiet(std.os.from_raw(lock)); return .None }
-    let other = try { !(std.sys.Fs.stat(path)?.kind is .Other) } catch { std.sys.IoError { .. } => false }
-    if other { fail No { why: "${path} exists and is not a socket; refusing to replace it" } }
-    let listener = scootkit.control.listen(path) catch { std.os.Errno { code } => fail No { why: "cannot listen on ${path}: ${scootlaunch.files.told(code)}" } }
-    .Some(Claim { listener, path: path.clone(), lock })
+/// Where the gallery of looks answers.
+pub fn looks_path() -> str needs { std.sys.Env } fails { No } {
+    let p = path()?
+    let at = (scoot_look.rfind(p, "/") ?? 0) + 1
+    let looks = "${p[..at]}scootlaunch-looks-${p[at + "scootlaunch-".len()..]}"
+    if looks.len() > MAX_PATH { fail No { why: "the socket path is ${looks.len()} bytes; a unix socket path can be at most ${MAX_PATH}: ${looks}" } }
+    looks
 }
 
-/// Tells the panel at `path` to close; false when there is none.
-priv fn tell(path: str) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails { No } {
-    let fd: i32 = try { std.os.into_raw(std.os.unix_connect_nonblocking(path)?) } catch { std.os.Errno { code } => {
-        if code == std.os.ENOENT || code == std.os.ECONNREFUSED { return false }
-        // One with a full house is there all the same, and closing.
-        if code == std.os.EAGAIN { return true }
-        fail No { why: "cannot probe ${path}: ${scootlaunch.files.told(code)}" }
-    } }
-    defer std.os.close_quiet(std.os.from_raw(fd))
-    let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str(CLOSE), scootkit.sys.MSG_NOSIGNAL) ?? 0
-    true
+/// Takes the display for this panel. None when there was one, which closes.
+pub fn claim(path: str) -> Option<Claim> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { No } {
+    let end = std.sys.Clock.now() + WAIT_MS * 1_000_000
+    let held = scootkit.claim.take(.Panel, path, CLOSE, || {
+        std.sys.Clock.sleep(std.time.millis(20))
+        std.sys.Clock.now() < end
+    }) catch { scootkit.claim.Refused { why } => fail No { why: refusal(why, path) } }
+    if held is .Some(held) { .Some(Claim { listener: held.listener, held }) } else { .None }
+}
+
+priv fn refusal(why: scootkit.claim.Why, path: str) -> str {
+    let lock = scootkit.claim.lock_path(path)
+    match why {
+        .Silent | .Held => "another opener holds ${lock} but no panel answered within ${WAIT_MS / 1000}s; refusing to yield silently"
+        .NotSocket | .Listened => "${path} exists and is not a socket; refusing to replace it"
+        .Failed { step: .Lock, code } => "cannot open ${lock}: ${scootlaunch.files.told(code)}"
+        .Failed { step: .Ask, code } => "cannot probe ${path}: ${scootlaunch.files.told(code)}"
+        .Failed { code, .. } => "cannot listen on ${path}: ${scootlaunch.files.told(code)}"
+    }
 }
 
 /// Whether somebody of ours came and said to close.
@@ -89,7 +80,6 @@ pub fn Claim.closed(c: Claim) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
 }
 
 pub fn Claim.release(c: Claim) needs { std.os.Libc } {
-    std.os.unlink_quiet(c.path)
-    std.os.close_quiet(std.os.from_raw(c.listener))
-    std.os.close_quiet(std.os.from_raw(c.lock))
+    let held = c.held.clone()
+    held.release()
 }

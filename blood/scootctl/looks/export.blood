@@ -15,7 +15,8 @@ pub fn belongs(rel: str) -> bool {
     if parts[0] == "fonts" { scoot_look.is_font_file(parts[1]) } else { scoot_look.is_word(APP_FILES, rel) }
 }
 
-priv fn cap(rel: str) -> u64 { if rel.starts_with("fonts/") { MOST_FONT } else if scoot_look.is_image(rel) { MOST_IMAGE } else { scoot_look.MAX_FILE } }
+/// The most bytes a file of that name may have.
+pub fn cap(rel: str) -> u64 { if rel.starts_with("fonts/") { MOST_FONT } else if scoot_look.is_image(rel) { MOST_IMAGE } else { scoot_look.MAX_FILE } }
 
 /// The files a look uses out of its folder, and a note for each other one.
 pub struct Bundle { pub files: Vec<scoot_look.File> = [], pub notes: Vec<str> = [], priv total: u64 = 0 }

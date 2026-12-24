@@ -23,17 +23,23 @@ pub fn Toaster.new() -> Toaster { Toaster { size: (0, 0) } }
 pub fn Toaster.shows(t: Toaster) -> bool { t.surface != 0 }
 
 /// Shows `toast`; says why it cannot.
-pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Host } {
+pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Fs } {
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "no toast surface: no font (${why})" }
     if s.sh.outputs.len() == 0 { return "no toast surface: the compositor has no output" }
-    let shape = toast.lay(s.closet.look, mut s.brush.text)
-    let room = s.closet.look.shade.room()
     s.toaster.stay = .In(now)
     s.toaster.until = now + toast.ms * 1_000_000
-    s.toaster.size = (shape.w + room[1] + room[3], shape.h + room[0] + room[2])
     // The corner of the first counts until it is gone.
     if s.toaster.surface != 0 && s.toaster.toast.len() > 0 { toast.corner = s.toaster.toast[0].corner }
     s.toaster.toast = [move toast]
+    s.lay_toast(now)
+    ""
+}
+
+/// Has the toast's surface be as the look has it.
+priv fn Screen.lay_toast(mut s: Screen, now: u64) {
+    let shape = s.toaster.toast[0].lay(s.closet.look, mut s.brush.text)
+    let room = s.closet.look.shade.room()
+    s.toaster.size = (shape.w + room[1] + room[3], shape.h + room[0] + room[2])
     s.toaster.shape = [move shape]
     s.toaster.margin = s.toast_margin(now)
     s.toaster.dirty = true
@@ -43,7 +49,13 @@ pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std
         s.toaster.surface = s.sh.layer(0, wish)
         s.sh.takes(s.toaster.surface, [])
     }
-    ""
+}
+
+/// Gives the toast that is up the new look: often it tells of just that.
+pub fn Screen.dress_toast(mut s: Screen) needs { std.sys.Env, std.sys.Fs } {
+    if s.toaster.surface == 0 { return }
+    s.letters() catch { scootui.draw.font.Unusable { .. } => return }
+    s.lay_toast(std.perf.now_ns())
 }
 
 priv fn Screen.toast_wish(s: Screen) -> scootui.shell.Layer {
@@ -103,7 +115,7 @@ priv fn Screen.unpop(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages
 
 /// Moves it along, draws it if that is owed, and takes it away when its time is
 /// over.
-pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
     let id = s.toaster.surface
     if id == 0 { return }
     if s.toaster.stay is .In(_) && now >= s.toaster.until { s.toaster.stay = .Out(now) }
