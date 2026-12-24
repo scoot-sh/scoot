@@ -75,11 +75,8 @@ priv fn wrapped(tip: str, most: u64) -> Vec<str> {
 }
 
 test "a tooltip breaks at spaces, within words that are too long, and ends in dots" {
-    provide { std.sys.Host, std.os.Libc } {
-        let path = "/tmp/blood-popups-tip-${std.sys.Clock.now()}.ttf"
-        std.sys.Fs.write(path, scootbar.painter.squares())?
-        let text = scootkit.font.Text.open([path.clone()])?
-        std.sys.Fs.remove(path)?
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let text = scootbar.painter.square_text()?
         let (cut, broken) = (false, false)
         let t = std.tape.fresh(9)
         for _ in 0..1500 {

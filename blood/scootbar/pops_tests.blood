@@ -244,10 +244,7 @@ const LOOK: str = "[bar]\nshadow = 'soft'\nradius = 9\n"
 priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootkit.font.Unusable, std.os.Errno, std.sys.IoError } {
     let both: [u8; 8] = [0; 8]
     let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
-    let path = "/tmp/blood-popups-font-${std.sys.Clock.now()}.ttf"
-    std.sys.Fs.write(path, scootbar.painter.squares())?
-    let text = scootkit.font.Text.open([path.clone()])?
-    std.sys.Fs.remove(path)?
+    let text = scootbar.painter.square_text()?
     let link = scootbar.link.Link.new(std.bytes.load_u32_le(both, 0).to_i32())
     let c = Compositor { fd: std.bytes.load_u32_le(both, 4).to_i32(), mail: scootkit.sys.Message.new() }
     c.mail.keep()
