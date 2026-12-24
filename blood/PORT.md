@@ -48,6 +48,9 @@ alone, so it can be done, in this order: generated protocol code, a headless
 scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 `--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU.
 
+Step 4 so far: scootnotify's daemon, bus service, rules and popup layout are done
+(`NOTIFY.md`); its drawing and the center wait for the shared widgets.
+
 ## scootbar's modules
 
 | Module | State |
