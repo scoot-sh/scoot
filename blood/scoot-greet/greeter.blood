@@ -108,7 +108,7 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
         card: scootui.draw.card.Card { name: "", state: .Idle, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: look.motion == .Still },
         kit: scootui.draw.screen.Kit.new(look, scootui.draw.text.Text.none(), "", ""),
         clock: scootui.draw.clock.Clock.new(),
-        cycle: scootui.draw.clock.Cycle.of(locale),
+        cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
         trouble: if notes.len() > 0 { troubled(notes[0]) } else { "" },
         switch: switch_keys(std.os.env("XKB_DEFAULT_OPTIONS") ?? ""),
     }
