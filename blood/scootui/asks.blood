@@ -1,0 +1,189 @@
+/// What some apps ask of the compositor besides surfaces and keys: which part
+/// of a surface takes clicks, a finger on it, leave to raise another program's
+/// window, and whether the user is away. None of it is news; it is asked for.
+namespace scootui.shell
+
+priv struct Asks {
+    /// The last press, by the compositor's count, and the time of the last
+    /// thing the pointer or finger did.
+    pressed: u32 = 0
+    at: u32 = 0
+    touch: u32 = 0
+    /// The finger that counts; others are passed over.
+    finger: Option<u32> = .None
+    token: u32 = 0
+    granted: Option<str> = .None
+    idle: u32 = 0
+    away: bool = false
+    old_idler: bool = false
+    /// The outputs each surface is on.
+    on: Vec<(u32, u32)> = []
+}
+
+/// A press and the pointer's moves, by the compositor's clock.
+pub fn Shell.pressed(sh: Shell) -> u32 { sh.asks.pressed }
+pub fn Shell.stamp(sh: Shell) -> u32 { sh.asks.at }
+
+/// Whether there is a touch screen, and whether a finger is on it now. Its
+/// moves come as the pointer's, its press as the left button.
+pub fn Shell.can_touch(sh: Shell) -> bool { sh.asks.touch != 0 }
+pub fn Shell.touched(sh: Shell) -> bool { sh.asks.finger is .Some(_) }
+
+/// Whether the last picture of a surface was not taken yet.
+pub fn Shell.waits(sh: Shell, id: u32) -> bool { sh.surfaces.any({ s => s.id == id && s.frame != 0 }) }
+
+/// The output a surface is on; none before it is shown, or on several.
+pub fn Shell.stands_on(sh: Shell, id: u32) -> Option<u32> {
+    let found: Option<u32> = .None
+    for (surface, output) in sh.asks.on {
+        if surface != id { continue }
+        if found is .Some(_) { return .None }
+        found = .Some(output)
+    }
+    found
+}
+
+priv fn stands(mut sh: Shell, id: u32, output: u32, there: bool) {
+    let at = sh.asks.on.find_index({ p => p.0 == id && p.1 == output })
+    if there && at is .None { sh.asks.on.push((id, output)) }
+    if !there { if at is .Some(i) { let _ = sh.asks.on.try_remove(i) } }
+}
+
+/// Forgets where a surface was.
+priv fn left(mut sh: Shell, id: u32) {
+    let i = sh.asks.on.len()
+    while i > 0 {
+        i -= 1
+        if sh.asks.on[i].0 == id { let _ = sh.asks.on.try_remove(i) }
+    }
+}
+
+/// Lets clicks through a surface but for these places, in its own pixels, from
+/// the next picture on.
+pub fn Shell.takes(mut sh: Shell, id: u32, places: [scootui.draw.geom.Rect]) {
+    let area = object(mut sh, .Quiet)
+    sh.wire.begin(sh.have.compositor, 1)
+    sh.wire.uint(area)
+    sh.wire.end()
+    for r in places {
+        sh.wire.begin(area, 1)
+        for v in [r.x, r.y, r.w, r.h] { sh.wire.int(v) }
+        sh.wire.end()
+    }
+    sh.wire.begin(id, 5)
+    sh.wire.uint(area)
+    sh.wire.end()
+    end_object(mut sh, area, 0)
+}
+
+/// Asks for a token that lets another program raise its window, for the press
+/// numbered `serial`. False if there is nobody to ask.
+pub fn Shell.ask_token(mut sh: Shell, id: u32, serial: u32) -> bool {
+    if sh.have.activation == 0 || sh.have.seat == 0 { return false }
+    sh.drop_token()
+    let token = object(mut sh, .Token)
+    sh.wire.begin(sh.have.activation, 1)
+    sh.wire.uint(token)
+    sh.wire.end()
+    sh.wire.begin(token, 0)
+    sh.wire.uint(serial)
+    sh.wire.uint(sh.have.seat)
+    sh.wire.end()
+    sh.wire.begin(token, 2)
+    sh.wire.uint(id)
+    sh.wire.end()
+    sh.wire.call(token, 3)
+    sh.asks.token = token
+    true
+}
+
+/// The token asked for, once it is there; empty if it was refused.
+pub fn Shell.granted(mut sh: Shell) -> Option<str> {
+    if sh.asks.granted is .None { return .None }
+    let said = sh.asks.granted.clone()
+    sh.drop_token()
+    said
+}
+
+pub fn Shell.drop_token(mut sh: Shell) {
+    end_object(mut sh, sh.asks.token, 4)
+    sh.asks.token = 0
+    sh.asks.granted = .None
+}
+
+priv fn token_event(mut sh: Shell, e: scootkit.wire.Event) {
+    if e.opcode != 0 || e.object != sh.asks.token { return }
+    let said = sh.wire.bytes(e, 0)
+    sh.asks.granted = .Some(std.text.from_utf8_lossy(said[0..std.num.max(said.len(), 1) - 1]))
+}
+
+/// Watches whether the user does nothing for `ms`; 0 stops watching. False if
+/// the compositor cannot tell the user's hands from what programs keep awake.
+pub fn Shell.watch_idle(mut sh: Shell, ms: u32) -> bool {
+    end_object(mut sh, sh.asks.idle, 0)
+    sh.asks.idle = 0
+    sh.asks.away = false
+    if ms == 0 || sh.have.seat == 0 { return true }
+    if sh.have.idler == 0 { return !sh.asks.old_idler }
+    sh.asks.idle = object(mut sh, .Idle)
+    sh.wire.begin(sh.have.idler, 2)
+    sh.wire.uint(sh.asks.idle)
+    sh.wire.uint(ms)
+    sh.wire.uint(sh.have.seat)
+    sh.wire.end()
+    true
+}
+
+pub fn Shell.away(sh: Shell) -> bool { sh.asks.away }
+
+priv fn idle_event(mut sh: Shell, e: scootkit.wire.Event) { if e.object == sh.asks.idle { sh.asks.away = e.opcode == 0 } }
+
+priv fn touch_has(mut sh: Shell, there: bool) {
+    if there && sh.asks.touch == 0 {
+        sh.asks.touch = object(mut sh, .Touch)
+        sh.wire.begin(sh.have.seat, 2)
+        sh.wire.uint(sh.asks.touch)
+        sh.wire.end()
+    } else if !there && sh.asks.touch != 0 {
+        end_object(mut sh, sh.asks.touch, 0)
+        sh.asks.touch = 0
+        if sh.asks.finger is .Some(_) { lifted(mut sh) }
+    }
+}
+
+/// The left button, as the kernel numbers it.
+const LEFT: u32 = 0x110
+
+priv fn lifted(mut sh: Shell) {
+    sh.asks.finger = .None
+    sh.over = 0
+    sh.news.push(.PointerLeft)
+}
+
+priv fn touch_event(mut sh: Shell, e: scootkit.wire.Event) {
+    match e.opcode {
+        0 => {
+            // A second finger is no second pointer.
+            if sh.asks.finger is .Some(_) { return }
+            sh.asks.finger = .Some(sh.wire.word(e, 3))
+            sh.asks.pressed = sh.wire.word(e, 0)
+            sh.asks.at = sh.wire.word(e, 1)
+            sh.over = sh.wire.word(e, 2)
+            moved(mut sh, e, 4)
+            sh.news.push(.Button { button: LEFT, down: true })
+        }
+        1 => {
+            if sh.asks.finger != .Some(sh.wire.word(e, 2)) { return }
+            sh.asks.at = sh.wire.word(e, 1)
+            sh.news.push(.Button { button: LEFT, down: false })
+            lifted(mut sh)
+        }
+        2 => {
+            if sh.asks.finger != .Some(sh.wire.word(e, 1)) { return }
+            sh.asks.at = sh.wire.word(e, 0)
+            moved(mut sh, e, 2)
+        }
+        4 => { if sh.asks.finger is .Some(_) { lifted(mut sh) } }
+        _ => {}
+    }
+}

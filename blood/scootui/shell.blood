@@ -22,6 +22,10 @@ pub struct Wants {
     pub power: bool = false
     /// When surfaces were first seen (`News.Shown`).
     pub shown: bool = false
+    /// What `asks.blood` adds.
+    pub touch: bool = false
+    pub activation: bool = false
+    pub idle: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -79,6 +83,9 @@ priv enum Is {
     /// Let go, but a keymap may still come, and its descriptor with it.
     LateKeyboard
     Pointer
+    Touch
+    Token
+    Idle
 }
 
 /// An output, by its object's number.
@@ -110,6 +117,8 @@ priv struct Globals {
     shapes: u32 = 0
     seat: u32 = 0
     seat_global: u32 = 0
+    activation: u32 = 0
+    idler: u32 = 0
 }
 
 pub struct Shell {
@@ -136,6 +145,7 @@ pub struct Shell {
     priv notches: i64 = 0
     priv slide: i64 = 0
     priv answered: bool = false
+    priv asks: Asks = Asks {}
 }
 
 /// The compositor the environment names.
@@ -252,8 +262,11 @@ priv fn take(mut sh: Shell) -> bool needs { std.os.Libc, std.sys.Clock, scootkit
         .Keyboard => keyboard_event(mut sh, e)
         .LateKeyboard => if e.opcode == 0 { drop_descriptor(mut sh) }
         .Pointer => pointer_event(mut sh, e)
+        .Touch => touch_event(mut sh, e)
+        .Token => token_event(mut sh, e)
+        .Idle => idle_event(mut sh, e)
         .Lock => if e.opcode == 0 { sh.news.push(.Locked) } else if e.opcode == 1 { sh.news.push(.LockEnded) }
-        .Surface => if e.opcode == 2 { prefer(mut sh, id, sh.wire.word(e, 0)) }
+        .Surface => if e.opcode < 2 { stands(mut sh, id, sh.wire.word(e, 0), e.opcode == 0) } else if e.opcode == 2 { prefer(mut sh, id, sh.wire.word(e, 0)) }
         .Fraction(surface) => if e.opcode == 0 { fraction(mut sh, surface, sh.wire.word(e, 0)) }
         .Layer(surface) => if e.opcode == 0 { configured(mut sh, surface, id, 6, e) } else if e.opcode == 1 {
             sh.close(surface)
@@ -315,6 +328,11 @@ priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
         "zwlr_output_power_manager_v1\0" => if sh.wants.power && have.power_manager == 0 {
             sh.have.power_manager = bind(mut sh, e, .Quiet, 1)
             for i in 0..sh.outputs.len() { watch_power(mut sh, i) }
+        }
+        "xdg_activation_v1\0" => if sh.wants.activation && have.activation == 0 { sh.have.activation = bind(mut sh, e, .Quiet, 1) }
+        "ext_idle_notifier_v1\0" => if sh.wants.idle && have.idler == 0 {
+            sh.asks.old_idler = offered < 2
+            if offered >= 2 { sh.have.idler = bind(mut sh, e, .Quiet, 2) }
         }
         "wl_seat\0" => if have.seat == 0 && offered >= 5 {
             // 10 has the compositor say when a key is held.

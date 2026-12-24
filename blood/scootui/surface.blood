@@ -227,6 +227,7 @@ pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
         sh.surfaces[n].buffers[i].shared.unmap()
     }
     let _ = sh.surfaces.try_remove(n)
+    left(mut sh, id)
     if sh.focus == id { sh.focus = 0 }
     if sh.over == id { sh.over = 0 }
 }

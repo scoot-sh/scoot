@@ -1,0 +1,282 @@
+/// Finds and reads the pictures that apps go by: PNG files of the icon theme the
+/// look names, of those it builds on, of `hicolor`, or loose files beside them.
+namespace scootui.draw.theme
+
+@derive(Copy, Eq)
+priv enum Kind { Fixed, Scalable, Threshold }
+
+/// A directory of a theme, and the sizes it is good for.
+priv struct Shelf {
+    path: str
+    kind: Kind = .Fixed
+    size: i64 = 48
+    least: i64 = 1
+    most: i64 = 512
+    slack: i64 = 2
+}
+
+/// One theme in one place; `shelves` are those from `first` to `last` of all.
+priv struct Rack {
+    root: str
+    first: u64
+    last: u64
+}
+
+/// The themes a name is looked up in, read once.
+pub struct Themes {
+    pub name: str = ""
+    priv bases: Vec<str> = []
+    priv shelves: Vec<Shelf> = []
+    priv racks: Vec<Rack> = []
+}
+
+priv const MAX_INDEX: u64 = 262_144
+priv const MAX_ENTRY: u64 = 65_536
+priv const MAX_PNG: u64 = 8_388_608
+priv const MAX_SHELVES: u64 = 1024
+priv const MAX_THEMES: u64 = 16
+priv const MAX_SIDE: u32 = 1024
+priv const MAX_LOOKUP: i64 = 256
+
+/// Where programs keep what they share, the user's own place first.
+pub fn data_dirs() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    let own = std.os.env("XDG_DATA_HOME") ?? ""
+    if !own.starts_with("/") {
+        let home = std.os.env("HOME") ?? ""
+        own = if home == "" { "" } else { "${home}/.local/share" }
+    }
+    if own != "" { all.push(own) }
+    let shared = all.len()
+    for d in (std.os.env("XDG_DATA_DIRS") ?? "").split(":") { if d.starts_with("/") { all.push(d.clone()) } }
+    if all.len() == shared {
+        all.push("/usr/local/share")
+        all.push("/usr/share")
+    }
+    all
+}
+
+/// Whether `name` can be a file's name in a theme.
+pub fn is_name(name: [u8]) -> bool {
+    if name.len() == 0 || name.len() > 128 || name[0] == '.' { return false }
+    for c in name { if c == '/' || c == '\\' || c == 0 { return false } }
+    true
+}
+
+pub fn Themes.read(name: str) -> Themes needs { std.sys.Env, std.sys.Fs } {
+    let bases: Vec<str> = []
+    let home = std.os.env("HOME") ?? ""
+    if home.starts_with("/") { bases.push("${home}/.icons") }
+    for d in data_dirs() { bases.push("${d}/icons") }
+    Themes.within(name, move bases)
+}
+
+pub fn Themes.within(name: str, move bases: Vec<str>) -> Themes needs { std.sys.Fs } {
+    let t = Themes { name: name.clone(), bases: move bases }
+    let done: Vec<str> = []
+    // The last is next, so a theme's own parents come before its siblings.
+    let waiting: Vec<str> = [name.clone()]
+    while waiting.try_pop() is .Some(next) {
+        if done.len() >= MAX_THEMES || done.contains(next) { continue }
+        done.push(next.clone())
+        for parent in t.add(next) { waiting.push(parent.clone()) }
+    }
+    if !done.contains("hicolor") { let _ = t.add("hicolor") }
+    t
+}
+
+/// Adds a theme, and says what it builds on, the most important last.
+priv fn Themes.add(mut t: Themes, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let first = t.shelves.len()
+    let parents: Vec<str> = []
+    let roots: Vec<str> = []
+    let told = false
+    for base in t.bases {
+        let root = "${base}/${name}"
+        if !(std.sys.Fs.exists(root) ?? false) { continue }
+        if !told {
+            if bytes_of("${root}/index.theme", MAX_INDEX) is .Some(index) {
+                told = true
+                parents = t.index(index)
+            }
+        }
+        roots.push(root)
+    }
+    let last = t.shelves.len()
+    for root in roots { t.racks.push(Rack { root: root.clone(), first, last }) }
+    parents
+}
+
+/// Reads an `index.theme`: the directories it lists, each with its group.
+priv fn Themes.index(mut t: Themes, text: [u8]) -> Vec<str> {
+    let first = t.shelves.len()
+    let parents: Vec<str> = []
+    // The list comes before the groups of what it lists, but it need not.
+    for pass in 0..2 {
+        let (at, group): (u64, Option<u64>) = (0, .None)
+        let main = false
+        while at < text.len() {
+            let end = text.find_byte(at, text.len(), '\n')
+            let line = trimmed(text[at..end])
+            at = end + 1
+            if line.len() == 0 || line[0] == '#' { continue }
+            if line[0] == '[' && line[line.len() - 1] == ']' {
+                let name = line[1..line.len() - 1]
+                main = name.eq("Icon Theme")
+                group = .None
+                if pass == 1 { for i in first..t.shelves.len() { if group is .None && name.eq(t.shelves[i].path) { group = .Some(i) } } }
+                continue
+            }
+            let cut = line.find_byte(0, line.len(), '=')
+            if cut == line.len() { continue }
+            let (key, value) = (trimmed(line[..cut]), trimmed(line[cut + 1..]))
+            if pass == 0 {
+                if !main { continue }
+                if key.eq("Directories") {
+                    for d in listed(value) { if d.len() <= 256 && !d.contains("..") && t.shelves.len() - first < MAX_SHELVES { t.shelves.push(Shelf { path: d.clone() }) } }
+                } else if key.eq("Inherits") {
+                    parents.clear()
+                    for p in listed(value) { if is_name(std.bytes.of_str(p)) { parents.insert(0, p.clone()) ?? () } }
+                }
+            } else if group is .Some(i) { t.shelves[i].set(key, value) }
+        }
+    }
+    parents
+}
+
+priv fn Shelf.set(mut s: Shelf, key: [u8], value: [u8]) {
+    if key.eq("Type") { s.kind = if value.eq("Scalable") { .Scalable } else if value.eq("Threshold") { .Threshold } else { .Fixed } }
+    let n: i64 = 0
+    for c in value { if c >= '0' && c <= '9' && n <= 1024 { n = n * 10 + (c - '0').to_i64() } else { return } }
+    if value.len() == 0 || n < 1 || n > 1024 { return }
+    if key.eq("Size") { s.size = n } else if key.eq("MinSize") { s.least = n } else if key.eq("MaxSize") { s.most = n } else if key.eq("Threshold") { s.slack = n }
+}
+
+priv fn trimmed(s: [u8]) -> [u8] from { s } {
+    let (a, b): (u64, u64) = (0, s.len())
+    while a < b && blank(s[a]) { a += 1 }
+    while b > a && blank(s[b - 1]) { b -= 1 }
+    s[a..b]
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
+
+priv fn listed(value: [u8]) -> Vec<str> {
+    let all: Vec<str> = []
+    let at: u64 = 0
+    while at < value.len() {
+        let end = value.find_byte(at, value.len(), ',')
+        let item = trimmed(value[at..end])
+        if item.len() > 0 { all.push(std.text.from_utf8_lossy(item)) }
+        at = end + 1
+    }
+    all
+}
+
+/// Whether pictures of this directory are meant for `side`.
+priv fn Shelf.suits(s: Shelf, side: i64) -> bool {
+    match s.kind {
+        .Scalable => side >= s.least && side <= s.most
+        .Threshold => (side - s.size).abs() <= s.slack
+        .Fixed => (side - s.size).abs() <= 2
+    }
+}
+
+/// The file for `name` at `side` pixels: from a directory for that size, else
+/// the nearest size, the larger of two as near, else a loose file.
+pub fn Themes.find(t: Themes, name: str, side: i64) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    if !is_name(std.bytes.of_str(name)) { return .None }
+    let side = std.num.clamp(side, 1, MAX_LOOKUP)
+    let best: Option<(i64, i64, str)> = .None
+    for exact in [true, false] {
+        for r in t.racks {
+            for i in r.first..r.last {
+                let suits = t.shelves[i].suits(side)
+                if suits != exact { continue }
+                let near = if t.shelves[i].kind == .Scalable { std.num.clamp(side, t.shelves[i].least, std.num.max(t.shelves[i].most, t.shelves[i].least)) } else { t.shelves[i].size }
+                let off = (near - side).abs()
+                if best is .Some(b) && (off > b.0 || off == b.0 && near <= b.1) { continue }
+                let path = "${r.root}/${t.shelves[i].path}/${name}.png"
+                if !is_png(path) { continue }
+                if exact { return .Some(path) }
+                best = .Some((off, near, path))
+            }
+        }
+    }
+    if best is .Some(b) { return .Some(b.2.clone()) }
+    for base in t.bases {
+        let path = "${base}/${name}.png"
+        if is_png(path) { return .Some(path) }
+    }
+    let path = "/usr/share/pixmaps/${name}.png"
+    if is_png(path) { .Some(path) } else { .None }
+}
+
+priv fn is_png(path: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    // Opened, not asked by name: a link may lead to what nobody can read.
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { .. } => return false }
+    defer std.os.close_quiet(move fd)
+    let s = std.sys.Fs.stat_fd(fd) catch { std.sys.IoError { .. } => return false }
+    s.kind is .File && s.len > 0 && s.len <= MAX_PNG
+}
+
+priv fn bytes_of(path: str, most: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_regular_bounded(path, most)?.into_vec()) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The picture that the desktop entry `id` names, if it names one.
+pub fn entry_icon(id: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if !is_name(std.bytes.of_str(id)) { return .None }
+    let names: Vec<str> = ["${id}.desktop"]
+    if id.ends_with(".desktop") { names.push(id.clone()) }
+    for name in names {
+        for d in data_dirs() {
+            let path = "${d}/applications/${name}"
+            if !(std.sys.Fs.exists(path) ?? false) { continue }
+            let .Some(text) = bytes_of(path, MAX_ENTRY) else { return .None }
+            let f = scootkit.desktop.read(text) catch { scootkit.desktop.Unfit { .. } => return .None }
+            let .Some(icon) = f.get(0, b"Icon") else { return .None }
+            let .Some(said) = scootkit.desktop.unescape(f.bytes(icon)) else { return .None }
+            return if said == "" { .None } else { .Some(said) }
+        }
+    }
+    .None
+}
+
+/// Whether `path` can be a picture's: absolute, and up no directory.
+pub fn is_path(path: str) -> bool {
+    if !path.starts_with("/") || path.len() > 4096 || path.contains("\0") { return false }
+    for part in path.split("/") { if part == ".." { return false } }
+    true
+}
+
+/// The PNG file at `path`, fitted into a square of `side`.
+pub fn load(path: str, side: i64) -> Option<scootui.draw.layer.Picture> needs { std.sys.Fs } {
+    let .Some(bytes) = bytes_of(path, MAX_PNG) else { return .None }
+    decode(bytes, side)
+}
+
+pub fn decode(bytes: [u8], side: i64) -> Option<scootui.draw.layer.Picture> {
+    if bytes.len() < 24 { return .None }
+    // The size is told before anything is unpacked.
+    let (w, h) = (std.bytes.load_u32_be(bytes, 16), std.bytes.load_u32_be(bytes, 20))
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE { return .None }
+    let from = image.png_decode(bytes, image.Caps { max_pixels: 1_048_576 }, .Libpng) catch { _ => return .None }
+    fitted(from.pixels, from.w.to_u64(), from.h.to_u64(), side)
+}
+
+/// Pixels as senders have them, red first and not multiplied, as a picture of
+/// `side`.
+pub fn fitted(rgba: [u8], width: u64, height: u64, side: i64) -> Option<scootui.draw.layer.Picture> {
+    let n = width * height * 4
+    if n == 0 || rgba.len() < n || side <= 0 { return .None }
+    let pixels: Vec<u8> = Vec.zeroed_u8(n)
+    let i: u64 = 0
+    while i < n {
+        let a = rgba[i + 3].to_u32()
+        for k in 0..3u64 { pixels[i + k] = scootui.draw.layer.of(rgba[i + 2 - k].to_u32(), a).to_u8() }
+        pixels[i + 3] = rgba[i + 3]
+        i += 4
+    }
+    .Some(scootui.draw.layer.Picture { side, pixels: scootkit.fit.square(pixels, width, height, side.to_u64()) })
+}

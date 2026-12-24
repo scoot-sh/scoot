@@ -13,6 +13,7 @@ priv fn seat_has(mut sh: Shell, capabilities: u32) needs { scootui.keyboard.Xkb 
         sh.keys = 0
         unfocus(mut sh)
     }
+    if sh.wants.touch { touch_has(mut sh, capabilities & 4 != 0) }
     if !sh.wants.pointer { return }
     if capabilities & 1 != 0 && sh.pointer == 0 {
         sh.pointer = object(mut sh, .Pointer)
@@ -128,8 +129,15 @@ priv fn pointer_event(mut sh: Shell, e: scootkit.wire.Event) {
             if sh.over != 0 { sh.news.push(.PointerLeft) }
             sh.over = 0
         }
-        2 => moved(mut sh, e, 1)
-        3 => sh.news.push(.Button { button: sh.wire.word(e, 2), down: sh.wire.word(e, 3) == 1 })
+        2 => {
+            sh.asks.at = sh.wire.word(e, 0)
+            moved(mut sh, e, 1)
+        }
+        3 => {
+            sh.asks.pressed = sh.wire.word(e, 0)
+            sh.asks.at = sh.wire.word(e, 1)
+            sh.news.push(.Button { button: sh.wire.word(e, 2), down: sh.wire.word(e, 3) == 1 })
+        }
         4 => if sh.wire.word(e, 1) == 0 { sh.slide += signed(sh, e, 2) * 120 }
         8 => if sh.wire.word(e, 0) == 0 { sh.notches += signed(sh, e, 1) * 120 }
         9 => if sh.wire.word(e, 0) == 0 { sh.notches += signed(sh, e, 1) }
