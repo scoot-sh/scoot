@@ -6,7 +6,7 @@ set -u
 blood=$1 rust=$2 rounds=${3:-3}
 export MSG=$rust
 one() { # name binary
-    local dir; dir=$(mktemp -d /tmp/blood-compositor/cpu.XXXXXX)
+    local dir; dir=$(mkdir -p /tmp/blood-compositor && mktemp -d /tmp/blood-compositor/cpu.XXXXXX) || exit 1
     export XDG_RUNTIME_DIR=$dir XDG_CONFIG_HOME=$dir/config SCOOT_SOCKET=$dir/ipc.sock
     mkdir -p "$dir/config/scoot" "$dir/config/foot"; : > "$dir/config/scoot/config.toml"
     printf 'font=DejaVu Sans Mono:size=11\n' > "$dir/config/foot/foot.ini"

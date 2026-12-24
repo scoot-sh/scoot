@@ -47,7 +47,7 @@ priv fn ask(token: u64) -> Ask {
     if kind == 0 { .Rule } else if kind == 1 { .Names } else if kind == 2 { .Owner(n) } else { .State(n) }
 }
 
-@derive(std.Default)
+@derive(Eq, std.Default)
 pub struct Settings {
     /// The player to prefer, by its short name.
     pub player: str = ""

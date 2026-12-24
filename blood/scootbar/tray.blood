@@ -70,7 +70,7 @@ fn ask(token: u64) -> Ask {
 /// Whether an answer with this token is the tray's.
 pub fn is_mine(token: u64) -> bool { scootbar.asking.kind(token) >= FIRST }
 
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Settings {
     /// Scrolling up is positive and counted in eighths of a degree, as Qt does
     /// it; else in steps, up negative, as GTK does.
