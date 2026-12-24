@@ -5,7 +5,7 @@ priv fn put(path: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError }
 }
 
 /// What was found and said, without the folder it was in.
-priv fn told_of(d: str, p: Places) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+priv fn told_of(d: str, p: Places) -> str needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let ix = index(p)
     let out = ""
     for e in ix.entries { out.push("${e.id}=${e.name} ") }
@@ -58,7 +58,7 @@ test "a pipe holds nobody up, and a file has a bound" {
             assert (try { let _ = load("${d}/pipe", mut bytes)?; "" } catch { Unread { why } => why }) == "not a regular file"
             std.sys.Fs.write_atomic("${d}/most", Vec.zeroed_u8(MAX_FILE))?
             std.sys.Fs.write_atomic("${d}/more", Vec.zeroed_u8(MAX_FILE + 1))?
-            assert load("${d}/most", mut bytes)? == MAX_FILE
+            assert load("${d}/most", mut bytes)?.0 == MAX_FILE
             assert (try { let _ = load("${d}/more", mut bytes)?; "" } catch { Unread { why } => why }) == "larger than 64 KiB"
         }?
     }
