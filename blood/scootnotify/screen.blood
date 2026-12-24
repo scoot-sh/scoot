@@ -81,6 +81,8 @@ priv const MAX_CLICKS: u64 = 8
 priv const THEMES_LAST: u64 = 60_000_000_000
 /// How long what drawing needs is kept after the last card.
 priv const COOLING: u64 = 5_000_000_000
+/// Until a motion that shows nothing now is looked at again.
+priv const UNSEEN: u64 = 16_000_000
 priv const RELABEL_AFTER: u64 = 100
 priv const RELABEL_LEAST: u64 = 250
 
@@ -561,7 +563,12 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
     }
     let sweep = s.sweep(now)
     let dirty = s.dirty.union(sweep).union(s.swept)
-    if dirty.is_empty() { return }
+    if dirty.is_empty() {
+        // On its way into the bell a card can cover no pixel. Nothing is shown then, so
+        // the compositor would call for no next picture: the clock has to.
+        if s.moves.active() { s.waits = .Some(now + UNSEEN) }
+        return
+    }
     let .Some(owed) = s.sh.open(s.surface, dirty, !s.moves.active() && s.grip.at is .None)? else { return }
     s.swept = sweep
     s.dirty = scootui.draw.geom.NONE

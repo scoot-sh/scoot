@@ -170,7 +170,7 @@ pub fn Daemon.say(mut b: Daemon) needs { std.sys.Stdio } {
 /// Rests this long when a client cannot be taken in, in nanoseconds.
 const REST: u64 = 1_000_000_000
 
-pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
+pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
     while !b.stop {
         b.settle()?
@@ -224,7 +224,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Fs, std.sys.Random
 }
 
 /// Answers what client `i` asks, one thing after another.
-pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Random, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let id = b.server.id(i)
     let line: Vec<u8> = []
     b.server.flush(i)

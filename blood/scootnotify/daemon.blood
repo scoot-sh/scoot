@@ -396,7 +396,7 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
 
 priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if at is .Some(ms) { turn.wake(who, ms * 1_000_000) } else { turn.still(who) } }
 
-priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone, Kin } {
+priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, Zone } {
     // Whoever spoke may have changed the history, but for the screen itself.
     if who != .Screen && who != .Redraw && who != .Center && who != .Toast { h.touched = true }
     match who {

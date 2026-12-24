@@ -32,7 +32,7 @@ test "whatever an index is damaged to, no other file is named" {
 priv fn ask(outputs: str) -> Option<Vec<(str, scootui.draw.frost.Area)>> { areas_of("{\"type\":\"outputs\",\"outputs\":[${outputs}]}") }
 
 test "what bars leave is told by scoot" {
-    let one = "{\"name\":\"A\",\"rect\":{\"x\":1920,\"y\":0,\"width\":1000,\"height\":800},\"usable\":{\"x\":1920,\"y\":40,\"width\":1000,\"height\":760}}"
+    let one = "{\"name\":\"A\",\"rect\":{\"x\":1920,\"y\":500,\"width\":1000,\"height\":800},\"usable\":{\"x\":1920,\"y\":540,\"width\":1000,\"height\":760}}"
     let whole = scootui.draw.frost.Area { x: 0, y: 0, w: 1000, h: 800 }
     let part = scootui.draw.frost.Area { x: 0, y: 40, w: 1000, h: 760 }
     assert ask(one) == .Some([("A", part)])

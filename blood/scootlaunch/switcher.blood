@@ -87,7 +87,7 @@ priv fn alone() -> bool needs { std.sys.Env, std.os.Libc } {
     try { let _ = std.os.into_raw(std.os.lock_file(path)?); true } catch { std.os.Errno { .. } => false }
 }
 
-priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } fails { scootui.shell.Lost } {
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, ipc.Wire } fails { scootui.shell.Lost } {
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     loop {
         while feed.next() is .Some(m) { if m is .Switcher(s) { a.hear(s, mut sh) } }
@@ -152,7 +152,7 @@ priv fn App.gone(mut a: App) {
     a.band = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
 }
 
-priv fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, socket: str) needs { ipc.Wire, std.os.Libc, std.sys.Clock, std.sys.Stdio } {
+priv fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, socket: str) needs { ipc.Wire, std.os.Libc, std.sys.Clock } {
     match news {
         .Sized(id) if id == a.id => { a.waits = false; a.stale = .All }
         .Closed(id) if id == a.id => a.gone()

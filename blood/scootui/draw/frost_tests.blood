@@ -111,3 +111,10 @@ test "only a whole head is one" {
         assert head(fine) is .Some(_)
     }
 }
+
+test "a pixel's middle is half a pixel in, and a picture goes on as it ends" {
+    for (at, first, second, share) in [(0.5f32, 0i64, 1i64, 0u32), (1.0, 0, 1, 128), (1.25, 0, 1, 192), (1.5, 1, 2, 0), (0.0, 0, 1, 0), (-9.0, 0, 1, 0), (3.5, 3, 3, 0), (99.0, 3, 3, 0)] {
+        assert between(at, 4) == Between { first, second, share }
+    }
+    assert between(7.0, 1) == Between { first: 0, second: 0, share: 0 }
+}

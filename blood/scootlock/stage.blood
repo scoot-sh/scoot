@@ -73,7 +73,7 @@ priv fn found(program: str) -> str needs { std.sys.Env, std.sys.Fs, scootkit.sys
 }
 
 /// Returns only when nothing is to run, or cannot.
-pub fn run() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     // The reader prints to the locker's log; what it has as its output is the
     // way to say that it failed.
     let report = std.os.Libc.fcntl(1, 1030, 3i32) ?? -1
