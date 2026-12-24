@@ -232,7 +232,9 @@ def far_switcher(w): _switch(w)
 far_switcher.config = BINDS + '[switcher]\ncommand = []\n'
 
 
-def far_switcher_no_binds(w): _switch(w)
+def far_switcher_no_binds(w):
+    w.known(r'c: wl_keyboard1.key\(#, t, (56|15), 0\)', 'which of the keys of a device that is gone goes up first is by chance in Rust')
+    _switch(w)
 far_switcher_no_binds.config = ON + '[switcher]\ncommand = []\n'
 
 
@@ -284,6 +286,8 @@ far_idle.config = ON
 def far_input_method(w):
     """An input method that gives back keys through a keyboard of its own."""
     from compositor_scenes import _type
+    w.known(r'm: zwp_input_method_keyboard_grab_v2\S*\.(key\(#, t, (48|42|46)|modifiers|keymap)', 'Rust gives the input method its own keys to deal with once more')
+    w.known(r'a: wl_keyboard1\.(key\(#, t, (48|42|46)|modifiers)', 'so they never reach the application, as they do here')
     a = _app(w); a.input = a.bind('zwp_text_input_manager_v3').get_text_input(a.seat); a.sync()
     m = _hands(w, 'm', _map()); m.method = m.bind('zwp_input_method_manager_v2').get_input_method(m.seat); m.sync(); _type(a); w.fresh()
     grab = m.method.grab_keyboard(); m.sync(); w.look('a grab')
